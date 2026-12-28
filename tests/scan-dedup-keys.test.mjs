@@ -3,11 +3,6 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { pass, fail, ROOT } from './helpers.mjs';
 
-// Guards scan-time duplicate identity: the scanner keys company+role dedup on
-// the provider's company name and on a title that a company mutates per
-// requisition/location ("Engineer (Berlin)"). normalizeRoleForDedup collapses
-// it so the same role is not re-evaluated.
-
 console.log('Scan company+role dedup (title normalization)');
 try {
   const {
@@ -15,7 +10,6 @@ try {
     companyRoleDedupKey,
   } = await import(pathToFileURL(join(ROOT, 'engine/scan.mjs')).href);
 
-  // -- Title normalization (location suffix + punctuation + requisition-agnostic) --
   if (normalizeRoleForDedup('AI Infrastructure Engineer (Berlin)') === normalizeRoleForDedup('AI Infrastructure Engineer')) {
     pass('normalizeRoleForDedup strips a trailing location tag "(Berlin)"');
   } else {
@@ -41,15 +35,13 @@ try {
   } else {
     fail('punctuation/whitespace not normalized');
   }
-  // A mid-title parenthetical is NOT a trailing tag; its words are kept so two
-  // genuinely different disciplines do not collapse.
+  // A bracket in the middle is not a place at the end: it tells two disciplines apart.
   if (normalizeRoleForDedup('Engineer (Backend), Platform') !== normalizeRoleForDedup('Engineer (Frontend), Platform')) {
     pass('normalizeRoleForDedup keeps mid-title parentheticals distinct (no over-merge)');
   } else {
     fail('mid-title parentheticals over-merged distinct roles');
   }
 
-  // -- End-to-end: the exact URL-new duplicate pairs that leaked before --
   const cases = [
     ['Acme', 'AI Infrastructure Engineer (Berlin)', 'Acme', 'AI Infrastructure Engineer'],
     ['Acme Inc.', 'Engineering Manager, AI Models Infrastructure', 'Acme', 'Engineering Manager — AI Models Infrastructure'],
@@ -63,7 +55,6 @@ try {
   if (allMatch) pass('companyRoleDedupKey matches scan-side (location-suffixed title) to tracker-side across URL-new duplicate pairs');
   else fail('companyRoleDedupKey failed to unify a real-world URL-new duplicate pair');
 
-  // Distinct companies must still stay distinct.
   if (companyRoleDedupKey('Acme', 'Engineer') !== companyRoleDedupKey('Globex', 'Engineer')) {
     pass('companyRoleDedupKey keeps unrelated companies distinct');
   } else {
@@ -73,13 +64,7 @@ try {
   fail(`scan company+role dedup tests crashed: ${e.message}`);
 }
 
-// scan.mjs carried a private [a-z0-9] strip.
-// On a non-Latin pipeline that strip erases the whole string, so:
-//   - normalizeRoleForDedup keyed EVERY Japanese title to '', making two
-//     genuinely different roles at one company share a dedupe key — the scan
-//     then discarded the second as already-seen.
-// Both directions are asserted: distinct inputs must stay distinct, and the
-// controls confirm the checks still fire on genuinely identical input.
+// Titles outside the Latin script: with only [a-z0-9] each would become '', and two jobs of one company would share a key.
 
 console.log('Scan dedup/match keys are Unicode-aware (non-Latin pipelines)');
 try {
@@ -89,7 +74,6 @@ try {
   } = await import(pathToFileURL(join(ROOT, 'engine/scan.mjs')).href);
   const { normalizeTextKey } = await import(pathToFileURL(join(ROOT, 'engine/tracker-parse.mjs')).href);
 
-  // -- Discrimination: distinct non-Latin roles must not share a dedupe key --
   const beKey = companyRoleDedupKey('株式会社アカネ', 'バックエンドエンジニア');
   const feKey = companyRoleDedupKey('株式会社アカネ', 'フロントエンドエンジニア');
   if (beKey !== feKey) {
@@ -98,19 +82,14 @@ try {
     fail(`distinct Japanese roles collapsed to one dedupe key: ${JSON.stringify(beKey)}`);
   }
 
-  // The role half must actually carry the title, not an empty remainder.
+  // The key holds the title and not an empty rest.
   if (normalizeRoleForDedup('バックエンドエンジニア') !== '') {
     pass('normalizeRoleForDedup preserves a non-Latin title instead of keying it to ""');
   } else {
     fail('normalizeRoleForDedup erased a non-Latin title');
   }
 
-  // -- Controls: the checks must still fire on equivalent input --
-  // Comparing a call against itself would be a tautology (a pure function on
-  // the same arguments), so these vary the surface form instead — half-width
-  // katakana and full-width spacing — and additionally require the shared key
-  // to carry the role. Equality alone would still hold if both sides keyed to
-  // '', which is precisely the bug being fixed.
+  // The same title in another form: half-width katakana, full-width space. The key must also hold the title, because two empty keys are equal too.
   const ctrlKey = companyRoleDedupKey('株式会社アカネ', 'バックエンドエンジニア');
   const ctrlKeyVariant = companyRoleDedupKey('株式会社アカネ', '　ﾊﾞｯｸｴﾝﾄﾞｴﾝｼﾞﾆｱ　');
   if (ctrlKey === ctrlKeyVariant && ctrlKey !== '株式会社アカネ::') {
@@ -118,10 +97,6 @@ try {
   } else {
     fail(`control failed: ${JSON.stringify(ctrlKey)} vs ${JSON.stringify(ctrlKeyVariant)}`);
   }
-  // NFKC folds half-width katakana onto the canonical form, so the same title
-  // typed either way is one role rather than two.
-  // Assert non-empty as well as equal: with the old [a-z0-9] strip both sides
-  // keyed to '' and an equality-only assertion would have passed vacuously.
   const halfWidthKey = normalizeRoleForDedup('ｴﾝｼﾞﾆｱ');
   if (halfWidthKey !== '' && halfWidthKey === normalizeRoleForDedup('エンジニア')) {
     pass('normalizeRoleForDedup folds half-width katakana onto full-width (NFKC)');
@@ -129,12 +104,8 @@ try {
     fail(`half-width/full-width katakana keys wrong: ${JSON.stringify(halfWidthKey)}`);
   }
 
-  // The NFKC pass in normalizeRoleForDedup runs BEFORE the trailing-suffix loop,
-  // which is the only thing it is there for: normalizeTextKey already NFKCs at
-  // the end, so any assertion on the final key alone cannot detect whether the
-  // early pass exists. Full-width brackets are the observable difference — the
-  // suffix matcher only recognizes ASCII "(" / "[", so without the early fold
-  // "Engineer （Remote）" keeps its tag and keys as 'engineer remote'.
+  // NFKC has to come before the loop that takes the place off, which knows only "(" and "[". The key alone does not show
+  // that, because normalizeTextKey does NFKC too, so full-width brackets test it.
   if (normalizeRoleForDedup('Engineer （Remote）') === 'engineer'
       && normalizeRoleForDedup('Engineer ［Berlin］') === 'engineer') {
     pass('normalizeRoleForDedup strips full-width bracketed location/remote tags (NFKC before suffix loop)');
@@ -142,13 +113,12 @@ try {
     fail(`full-width bracketed suffix not stripped: ${JSON.stringify(normalizeRoleForDedup('Engineer （Remote）'))}`);
   }
 
-  // -- Regression: Latin behavior and the space-separated key shape are unchanged --
   if (normalizeRoleForDedup('Senior Engineer (Senior) (Berlin, Germany)') === 'senior engineer senior') {
     pass('regression: Latin role keys keep their space-separated shape');
   } else {
     fail(`Latin role key shape changed: ${JSON.stringify(normalizeRoleForDedup('Senior Engineer (Senior) (Berlin, Germany)'))}`);
   }
-  // normalizeTextKey's separator arg must not disturb its existing callers.
+  // The separator does not change what other callers get.
   if (normalizeTextKey('株式会社アカネ') === '株式会社アカネ'
       && normalizeTextKey('Acme, Inc.') === 'acmeinc'
       && normalizeTextKey('Acme, Inc.', ' ') === 'acme inc') {

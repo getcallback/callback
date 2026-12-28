@@ -1,7 +1,4 @@
-// tests/scan-ats-full-listing-precheck.test.mjs — the reverse sweep rules a
-// Greenhouse board out from its cheap listing (no posting bodies) before
-// paying for the full fetch, and the pre-check never drops a board that
-// processJobs() could have kept.
+// The sweep rules a Greenhouse board out from a cheap list before the full fetch, but never one that processJobs() could keep.
 import { join } from 'path';
 import { pathToFileURL } from 'url';
 import { pass, fail, ROOT } from './helpers.mjs';
@@ -27,7 +24,7 @@ check(undatedInListing([job('Account Executive', null), job('Solidity Engineer',
   'a ruled-out board still reports its undated postings, as processJobs() would');
 check(undatedInListing([{ title: 'No URL', postedAt: null }], cutoff) === 0, 'a posting without a URL is not counted as undated');
 
-// greenhouse.fetchListing(): the list endpoint without content=true, mapped to title/url/postedAt
+// The list endpoint without content=true.
 {
   let requested = null;
   let requestedOpts = null;

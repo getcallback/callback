@@ -86,8 +86,7 @@ const { parallelEach, withTimeout, datasetFingerprint } = mod;
   else fail(`losing promise leaked an unhandled rejection: ${seen.join(', ')}`);
 }
 
-// resumeAt is the lowest unfinished index, not the number done.
-// `done` count would skip the slow item's work).
+// resumeAt is the lowest unfinished index. The number done would skip the work of the slow item.
 {
   let release;
   const gate = new Promise((r) => { release = r; });
@@ -134,7 +133,6 @@ const { loadCheckpoint, checkpointMismatch } = mod;
   if (checkpointMismatch(null, opts) === 'missing checkpoint') pass('checkpointMismatch reports missing checkpoint');
   else fail(`null checkpoint mismatch: ${checkpointMismatch(null, opts)}`);
 
-  // 1. Added ATS sources
   const addedMismatch = checkpointMismatch(cp, { ...opts, ats: ['lever', 'ashby', 'greenhouse'] });
   if (addedMismatch && addedMismatch.includes('added: ashby, greenhouse') && !addedMismatch.includes('removed:')) {
     pass('checkpointMismatch names added ATS sources');

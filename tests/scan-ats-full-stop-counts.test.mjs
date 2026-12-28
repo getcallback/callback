@@ -1,5 +1,4 @@
-// A stop inside a source reports the boards it really asked: its whole list is
-// counted up front, so the unfinished tail and the retired boards come off.
+// A stop inside a source reports only the boards it really asked: the unfinished ones and the retired ones come off.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { stoppedScanCounts } from '../engine/scan-ats-full.mjs';

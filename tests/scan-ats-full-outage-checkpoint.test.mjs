@@ -1,5 +1,5 @@
-// A sweep stopped by the resolver circuit breaker (EAI_AGAIN) must keep its checkpoint for --resume, and one
-// that ends normally (ENOTFOUND: dead boards) must delete it. The whole run is driven with a stubbed dns.lookup.
+// A sweep that the resolver stops (EAI_AGAIN) must keep its checkpoint for a resume, and one that ends normally
+// (ENOTFOUND: dead boards) must delete it. The whole run goes with a stubbed dns.lookup.
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
@@ -13,7 +13,7 @@ const COMPANIES = 120;
 const CHECKPOINT_REL = join('data', 'cache', 'ats-full-checkpoint.json');
 
 /**
- * A sandbox data root and the launcher that stubs DNS.
+ * A data root with a script that stubs DNS and then starts the sweep.
  *
  * @returns {string} Sandbox directory.
  */
@@ -33,10 +33,8 @@ function makeSandbox() {
   // dns.lookup is patched before the import: _dns-cache.mjs captures it then. argv[1] makes the scanner's
   // "invoked directly?" check pass, without the --import flag that older Node lacks.
   const scanUrl = pathToFileURL(join(ROOT, 'engine/scan-ats-full.mjs')).href;
-  //
-  // Every lookup fails, so every board spends the provider's retry backoff
-  // (engine/providers/_http.mjs RETRY_DEFAULTS: two waits of about 0.5 s and 1 s)
-  // does not count as failed. The retry waits are run at once; longer timers keep their real delay.
+  // Every lookup fails, so every board would wait between its tries (RETRY_DEFAULTS in engine/providers/_http.mjs). Those
+  // waits run at once, and longer timers keep their real delay.
   writeFileSync(join(dir, 'launch.mjs'), `
 const realSetTimeout = globalThis.setTimeout;
 globalThis.setTimeout = (fn, ms, ...args) => realSetTimeout(fn, ms < 2000 ? 0 : ms, ...args);
@@ -57,8 +55,6 @@ await import(${JSON.stringify(scanUrl)});
 }
 
 /**
- * Run one sandboxed sweep to completion.
- *
  * @param {string} dir - Sandbox directory.
  * @param {string} dnsCode - Error code every dns.lookup call fails with.
  * @param {string[]} [extraArgs=[]] - Additional scanner flags.

@@ -1,31 +1,14 @@
 #!/usr/bin/env node
 
 /**
- * scan-ats-full.mjs — Reverse ATS discovery scanner.
+ * The wide search: goes through every company on Greenhouse, Lever and Ashby, not only those in portals.yml, and keeps
+ * fresh postings that match `title_filter` and `location_filter`. The app runs it when the person asks to look wider (agent/wider.mjs).
  *
- * Where scan.mjs scans the companies you track in portals.yml, this script
- * inverts the direction: it walks public directories of companies per ATS
- * (Greenhouse, Lever, Ashby) and surfaces fresh postings that match your
- * portals.yml `title_filter` / `location_filter`, with no list of companies to
- * keep. The app runs it when the person asks to look wider (agent/wider.mjs).
+ * Two optional settings of portals.yml are for this scan alone: `title_filter_full` takes the place of `title_filter`,
+ * and `domain_filter` leaves out whole boards where no title names the person's field.
  *
- * Optional `title_filter_full` in portals.yml overrides `title_filter` for
- * THIS scanner only, so the keywords tuned for scan.mjs's curated company
- * list do not have to double as the filter for every public board. Absent,
- * `title_filter` is used exactly as before.
- *
- * Optional `domain_filter` in portals.yml gates whole BOARDS before any title
- * is tested: a board with no domain-bearing posting is not this user's
- * industry, and is skipped entirely. Absent — the default — every board is
- * swept exactly as before.
- *
- * Company directories come from the public job-board-aggregator dataset
- * (github.com/Feashliaa/job-board-aggregator). Each is cached in data/cache/
- * for 24h.
- *
- * Zero LLM tokens — pure HTTP + JSON, same engine/providers/ modules as scan.mjs.
- * Postings without a usable publish date are skipped: a reverse scan is only
- * useful for fresh postings, and stale results would flood the pipeline.
+ * The company lists come from github.com/Feashliaa/job-board-aggregator and stay in data/cache/ for 24 hours.
+ * A posting without a usable date is dropped, because this search is for fresh ones.
  *
  * Usage: see USAGE below, or run it with --help.
  */
@@ -53,62 +36,29 @@ import { boardKey, boardRestorer, loadDeadBoards, recordBoardResult, saveDeadBoa
 import { getCallbackRoot } from './path-resolver.mjs';
 import { barePrefixDomainKeywords, buildDomainFilter, buildTitleFilter } from './title-keywords.mjs';
 
-// ── Config ──────────────────────────────────────────────────────────
-
-// PORTALS_PATH and PIPELINE_PATH are imported from scan.mjs rather than
-// re-derived here. This file appends results through scan.mjs's
-// appendToPipeline, so its own bare-relative copy meant it could create an empty
-// data/pipeline.md in the cwd and then write the actual matches somewhere else.
-// Its portals fallback had the same split: it honored CALLBACK_PORTALS but
-// otherwise looked in the cwd instead of the data root.
 const DATA_ROOT = getCallbackRoot();
 const CACHE_DIR = path.join(DATA_ROOT, 'data/cache/ats-companies');
 const CACHE_TTL_HOURS = 24;
-// Tracks `main` deliberately: the dataset's value is freshness (new boards
-// appear weekly), so pinning a commit would defeat the purpose. Integrity rests
-// on two layers instead: SLUG_RE validates every entry against a safe charset
-// before interpolation, and entryOnHost (below) re-parses each finished
-// careers_url and drops anything that does not resolve to the ATS's own host —
-// so a tampered dataset can at worst name boards that do not exist.
+// Not pinned to a commit, because new boards appear every week. A tampered list can at worst name boards that do not
+// exist: SLUG_RE checks each entry, and entryOnHost checks the host of each finished URL.
 const DATASET_BASE = 'https://raw.githubusercontent.com/Feashliaa/job-board-aggregator/main/data';
 
-// Greenhouse, Lever and Ashby each serve their ENTIRE directory from a single
-// hostname (boards-api.greenhouse.io, api.lever.co, api.ashbyhq.com), so a wide
-// fan-out is many sustained connections to ONE API across thousands of boards.
-// That earns an HTTP throttle, and a throttled sweep loses live boards rather
-// than failing loudly: two full sweeps an hour apart saw lever's unreachable
-// count go 2,436 -> 4,100 and ashby's 683 -> 1,675, then recover to 2,525 / 684
-// after a cooldown with no change to the dataset. The boards were never dead —
-// they were refused, and the matches on them were silently missed.
+// Greenhouse, Lever and Ashby each serve their whole directory from one host. Too many connections at once get
+// refused, and a refused board looks like a dead one: its matches are lost without a word.
 const SINGLE_HOST_CONCURRENCY = 6;
-// boards-api.greenhouse.io limits each client by request rate, not by
-// concurrency. The host pacing of the `greenhouse` family sets the rate
-// (engine/providers/_host-pacing.mjs, 360 requests/min unless portals.yml
-// `host_pacing` sets another) and holds every worker after a 429 or a
-// rate-limit 403 until the limit has ended. Workers only hide a slow board's
-// latency: with four, the sweep holds the paced rate while one board downloads
-// a large body. With pacing turned off (CALLBACK_HOST_PACING=0) nothing caps
-// the rate, so the sweep keeps two workers.
+// Greenhouse limits by request rate, and the host pacing sets that rate (engine/providers/_host-pacing.mjs). More workers only
+// hide one slow board. Without pacing nothing caps the rate, so then two.
 const GREENHOUSE_CONCURRENCY = process.env.CALLBACK_HOST_PACING === '0' ? 2 : 4;
-// A refusing resolver fails every lookup in milliseconds, so a sweep that
-// keeps going just feeds it. Stop after this many consecutive
-// resolver-level failures — high enough that a handful of unlucky boards
-// cannot trip it, low enough to stop within seconds of a real outage.
+// A resolver that refuses fails every lookup in milliseconds, and going on only feeds it. So many in a row are no longer a few dead boards.
 const RESOLVER_FAILURE_LIMIT = 50;
 
-// Crash insurance for multi-hour directory sweeps: progress + matches are
-// checkpointed every CHECKPOINT_EVERY companies so --resume-if-compatible can continue a
-// dead run (with its ORIGINAL date window) instead of restarting from zero.
-// Anchored too: a sweep resumed from a different directory found no
-// checkpoint and silently restarted a multi-hour run from zero — the one failure
-// mode a resume exists to prevent.
+// A sweep takes hours, so its progress and its matches are saved every CHECKPOINT_EVERY companies.
+// --resume-if-compatible goes on from there, with the first run's date window.
 const CHECKPOINT_PATH = path.join(DATA_ROOT, 'data/cache/ats-full-checkpoint.json');
 const CHECKPOINT_EVERY = 500;
 const DEAD_BOARDS_PATH = path.join(DATA_ROOT, 'data/dead-boards.tsv');
-// A source that refuses this many boards in a row is parked: its resume point
-// goes into the checkpoint's `parked` map and the sweep moves on to the next
-// source, because the throttle belongs to that vendor's host, not to this
-// machine. --resume-if-compatible continues a parked source from where it stopped.
+// A source that refuses this many boards in a row is parked with its resume point, and the sweep goes on with the next:
+// the limit belongs to the host of that source.
 const SUSTAINED_429_LIMIT = 8;
 
 export function loadCheckpoint(file = CHECKPOINT_PATH) {
@@ -116,11 +66,7 @@ export function loadCheckpoint(file = CHECKPOINT_PATH) {
   try {
     const cp = JSON.parse(readFileSync(file, 'utf-8'));
     if (cp?.version !== 1) return null;
-    // A version tag alone is not enough: `current` is consumed unchecked below
-    // (`entriesAll.slice(resumeAt)`), so a truncated or hand-edited record with
-    // a missing/non-numeric resumeAt would silently rescan from zero and then
-    // persist `startAt + resumeAt === NaN` into every later checkpoint — a state
-    // no subsequent resume can recover from. Reject the malformed record instead.
+    // A broken `resumeAt` would scan again from zero and then write NaN into every later checkpoint.
     if (cp.current !== null && cp.current !== undefined && !validCheckpointCurrent(cp.current)) return null;
     if (cp.parked !== undefined && !validParkedSources(cp.parked)) return null;
     return cp;
@@ -136,16 +82,14 @@ function validCheckpointCurrent(cur) {
     && Number.isInteger(cur.datasetLen) && cur.datasetLen >= 0;
 }
 
-// `parked` maps a source name to the same record `current` holds, for each
-// source the sweep left behind on a sustained throttle.
+// `parked` maps the name of a source to the same record that `current` holds.
 function validParkedSources(parked) {
   return parked !== null && typeof parked === 'object' && !Array.isArray(parked)
     && Object.entries(parked).every(([name, cur]) => validCheckpointCurrent(cur) && cur.name === name);
 }
 
 /**
- * The record a source resumes from: the checkpoint's `current` when the
- * interrupted run was inside that source, otherwise its entry in `parked`.
+ * Where a source resumes: `current` when the run stopped inside it, or else its entry in `parked`.
  * @param {{ current?: { name?: string } | null, parked?: Record<string, object> } | null | undefined} checkpoint
  * @param {string} name
  */
@@ -155,8 +99,7 @@ function checkpointResumeRecord(checkpoint, name) {
   return parked && Object.hasOwn(parked, name) ? parked[name] : null;
 }
 
-// Explains specifically what settings differed between an existing checkpoint and
-// the current run options. Returns null when the settings are compatible.
+// Which settings differ between a checkpoint and this run, in words, or null when none does.
 export function checkpointMismatch(cp, opts) {
   if (!cp) return 'missing checkpoint';
   const reasons = [];
@@ -184,14 +127,8 @@ export function checkpointMismatch(cp, opts) {
   return reasons.length > 0 ? reasons.join('; ') : null;
 }
 
-// Flags are not the only settings a resume can mix. The portals.yml filters
-// decide which boards and postings the swept part kept, so a filter edited
-// between a run and its resume leaves the checkpointed matches judged by one
-// configuration and the rest by another. Each filter is fingerprinted under its
-// own key, so the refusal can name what changed. title_filter_full replaces
-// title_filter when present, so the pair is recorded under whichever key the
-// sweep actually read. Keys are sorted before hashing: reordering a YAML
-// mapping changes nothing the sweep does.
+// The filters decide what the swept part kept, so a resume under other filters would mix two searches. One fingerprint for
+// each, so that the message can name what changed. Keys are sorted: their order in the YAML changes nothing.
 export function filterFingerprints(config) {
   const titleKey = config?.title_filter_full ? 'title_filter_full' : 'title_filter';
   const fp = (v) => datasetFingerprint(sortKeys(v ?? null));
@@ -210,8 +147,7 @@ function sortKeys(v) {
   return v;
 }
 
-// A checkpoint written before filters were recorded carries no fingerprints, so
-// there is nothing to compare and it resumes as it did before.
+// An older checkpoint has no fingerprints, so there is nothing to compare and it resumes.
 export function changedFilterKeys(cp, fingerprints) {
   if (!cp?.filters) return [];
   return Object.keys(fingerprints).filter((k) => cp.filters[k] !== fingerprints[k]);
@@ -224,10 +160,7 @@ function assertNotSymlink(targetPath) {
   }
 }
 
-// Never throws: this runs from parallelEach's `finally`, so an escaping error
-// (ENOSPC, EACCES, read-only volume) would reject the whole sweep and discard
-// every in-memory match from a multi-hour run — the checkpoint killing the work
-// it exists to protect. A failed write costs resumability, not the results.
+// Never throws: it runs in the `finally` of parallelEach, where an error (a full disk) would end the sweep and lose every match in memory.
 function writeCheckpoint(cp) {
   try {
     const checkpointDir = path.dirname(CHECKPOINT_PATH);
@@ -242,9 +175,7 @@ function writeCheckpoint(cp) {
   }
 }
 
-// Dead-board memory is useful resumability metadata, but a cache write must
-// never discard the matches from a long-running sweep. Keep it best-effort,
-// just like the main checkpoint write above.
+// Never throws either: a list of dead boards is not worth the matches of a long sweep.
 function saveDeadBoardsBestEffort(rows) {
   try {
     saveDeadBoards(DEAD_BOARDS_PATH, rows);
@@ -255,19 +186,15 @@ function saveDeadBoardsBestEffort(rows) {
   }
 }
 
-// Cheap content fingerprint of a source's company list. A resume relies on the
-// dataset order being byte-for-byte reproducible; a same-length regeneration
-// with different members would pass a bare length check and silently resume at
-// the wrong offset (companies skipped or re-scanned). Hashing the list detects
-// that drift so we can fail loudly instead.
+// A resume counts positions, so the list must be the same one. Its length alone is not enough: a new list of the same
+// length would skip some companies and scan others twice.
 export function datasetFingerprint(list) {
   return createHash('sha1').update(JSON.stringify(list)).digest('hex').slice(0, 16);
 }
 
 /**
- * What a stop inside one source should report. The sweep total is bumped by
- * that source's whole list up front, so the boards skipped as retired and the
- * unfinished tail come off again, and its errors are added.
+ * The counts when a run stops inside a source. The total holds the whole list of that source from the start, so its
+ * unfinished part and its retired boards come off again.
  *
  * @param {{ totalCompaniesScanned: number, totalErrors: number, totalRateLimitedBoards: number, entries: number, lastDone: number, deadBoardsSkipped: number, errors: number, rateLimitedBoards: number }} state
  */
@@ -290,25 +217,13 @@ function isRateLimitedBoardError(err) {
 }
 
 /**
- * Where a source parked for a sustained throttle resumes, and what its counts
- * give back. The breaker trips on the SUSTAINED_429_LIMIT-th board in a row
- * that answered 429, and the resume point used to be
- * the lowest unfinished index at that moment, which lies past every board of
- * the streak. Those boards were counted unreachable and never fetched again
- * in that sweep: about 130 Greenhouse boards a sweep, the single largest
- * group of rate-limited boards. Resuming from the first board of the streak
- * fetches them again once the host has cooled down.
- *
- * Everything from that index on is fetched again, whatever it did this pass,
- * so all it added comes off this pass's counts. That includes boards outside
- * the streak: ones still in flight when the breaker tripped, ones skipped or
- * answered before the first 429 of the streak came back.
+ * Where a parked source resumes: at the first board of its run of 429s. The lowest unfinished index lies behind all of them,
+ * and they would never be read. Everything from there on is read again, so what it added to the counts comes off.
  *
  * @param {{ streak: Iterable<number>, tallies?: Map<number, Record<string, number>>, resumeAt: number }} state
- *   Local indices of the boards in the current 429 streak, what each board
- *   added to the counts keyed by its index, and parallelEach's resumeAt.
+ *   The indexes of the boards in the run of 429s, what each board added to the counts, and the resumeAt of parallelEach.
  * @returns {{ resumeAt: number, replayed: Record<string, number> }}
- *   The rewound resume index and how much to take off each count.
+ *   `replayed` is what to take off each count.
  */
 export function rateLimitRewind({ streak, tallies = new Map(), resumeAt }) {
   const indices = [...streak];
@@ -322,19 +237,16 @@ export function rateLimitRewind({ streak, tallies = new Map(), resumeAt }) {
   return { resumeAt: from, replayed };
 }
 
-// Dataset entries are external input destined for URL interpolation — reject
-// anything outside a conservative slug charset.
+// The list comes from outside and its entries go into URLs, so only these characters pass.
 const SLUG_RE = /^[A-Za-z0-9._-]+$/;
 
-/** Whether a source's company list is another one than its checkpoint was written on. The hash is absent in older checkpoints. */
+/** Is the company list another one than the checkpoint was written on? An older checkpoint has no hash. */
 function datasetChanged(record, list) {
   return record.datasetLen !== list.length
     || (record.datasetHash != null && record.datasetHash !== datasetFingerprint(list));
 }
 
-// SSRF guard / defense in depth: confirm a constructed careers_url actually
-// resolves to the expected ATS host before it reaches provider.fetch. Returns
-// the synthetic entry, or null if the URL will not parse or the host is not canonical.
+// The finished URL must be on the host of the job system before anything is fetched. Null when it is not.
 export function entryOnHost(name, careersUrl, isCanonicalHost) {
   let hostname;
   try {
@@ -345,13 +257,9 @@ export function entryOnHost(name, careersUrl, isCanonicalHost) {
   return isCanonicalHost(hostname) ? { name, careers_url: careersUrl } : null;
 }
 
-// Each source: the provider module that does the fetching, plus how to turn a
-// dataset entry into a synthetic PortalEntry the provider can detect/fetch.
 const SOURCES = {
   greenhouse: {
     provider: greenhouse,
-    // Whole directory behind one host that throttles a long sweep — see
-    // GREENHOUSE_CONCURRENCY.
     concurrency: GREENHOUSE_CONCURRENCY,
     stopOn429: true,
     dataset: `${DATASET_BASE}/greenhouse_companies.json`,
@@ -361,7 +269,6 @@ const SOURCES = {
   },
   lever: {
     provider: lever,
-    // Whole directory behind one host — see SINGLE_HOST_CONCURRENCY.
     concurrency: SINGLE_HOST_CONCURRENCY,
     dataset: `${DATASET_BASE}/lever_companies.json`,
     toEntry: (slug) => SLUG_RE.test(String(slug))
@@ -370,7 +277,6 @@ const SOURCES = {
   },
   ashby: {
     provider: ashby,
-    // Whole directory behind one host — see SINGLE_HOST_CONCURRENCY.
     concurrency: SINGLE_HOST_CONCURRENCY,
     dataset: `${DATASET_BASE}/ashby_companies.json`,
     toEntry: (slug) => SLUG_RE.test(String(slug))
@@ -379,12 +285,9 @@ const SOURCES = {
   },
 };
 
-// ── CLI args ────────────────────────────────────────────────────────
-
 const KNOWN_FLAGS = ['--since', '--limit', '--ats', '--dry-run', '--json', '--resume-if-compatible', '--help', '-h'];
 
-// Flags that consume the next argv token as a value (space-separated form —
-// the `--flag=value` form is self-contained and never needs this).
+// Their value can be the next word of the command line.
 const VALUE_FLAGS = ['--since', '--limit', '--ats'];
 
 const USAGE = `Usage:
@@ -398,16 +301,13 @@ const USAGE = `Usage:
   node engine/scan-ats-full.mjs --help               # print this usage block and exit`;
 
 /**
- * Parse and validate `--since <days>`. A malformed operand is an error and never
- * a silent default: the person would believe they searched the days they typed.
+ * A broken `--since` is an error and never the default: the person would believe they searched the days they typed.
  *
  * @param {string[]} args - argv slice.
  * @returns {{days: number|null, error: string|null}} `days` is null when the flag is absent.
  */
 export function parseSinceDays(args) {
-  // Every occurrence is collected, not just the first match of either form:
-  // picking one and ignoring the rest means `--since=7 --since` succeeds while
-  // an occurrence with no value goes unread.
+  // All of them, or `--since=7 --since` would pass with the empty one unread.
   const occurrences = args.filter((a) => a === '--since' || a.startsWith('--since='));
   if (occurrences.length > 1) {
     return { days: null, error: `--since given ${occurrences.length} times; pass it once` };
@@ -419,15 +319,11 @@ export function parseSinceDays(args) {
     ? occ.slice('--since='.length)
     : (next != null && !next.startsWith('--') ? next : null);
   const n = raw == null || raw === '' ? NaN : Number(raw);
-  // Number.isFinite also rejects Infinity and 1e309, which pass a bare `> 0`
-  // test and would yield an -Infinity cutoff (i.e. silently no window).
+  // Not Infinity or 1e309 either: they pass `> 0` and mean no window at all.
   if (!Number.isFinite(n) || n <= 0) {
     return { days: null, error: `--since expects a positive number of days, got ${raw == null || raw === '' ? '(no value)' : `"${raw}"`}` };
   }
-  // Finite and positive is not enough: 1e300 days lands outside the ±8.64e15ms
-  // range a Date can represent, so the derived cutoff is an Invalid Date and
-  // toISOString() throws. Reject it here rather than let it surface as an
-  // unhandled "Invalid time value" mid-scan.
+  // 1e300 days is finite but outside what a Date can hold, and toISOString() would throw in the middle of the scan.
   if (Number.isNaN(new Date(Date.now() - n * 86_400_000).getTime())) {
     return { days: null, error: `--since ${raw} is too large to express as a date` };
   }
@@ -437,12 +333,6 @@ export function parseSinceDays(args) {
 export function parseArgs(argv) {
   const args = argv.slice(2);
 
-  // Shared with scan.mjs via
-  // engine/lib/cli-flags.mjs. This also fixes a latent ordering bug this
-  // script had before the pattern was consolidated: the unrecognized-flag
-  // check now runs BEFORE --help, so `--help --bogus` still errors instead
-  // of exiting 0 having never looked at `--bogus` (the same ordering
-  // a review flagged).
   validateFlags(args, KNOWN_FLAGS, USAGE, { valueFlags: VALUE_FLAGS });
 
   const consumed = new Set();
@@ -452,8 +342,7 @@ export function parseArgs(argv) {
     if (typeof next === 'string' && !next.startsWith('-')) consumed.add(idx + 1);
   });
   const unexpected = args.find((token, idx) => !consumed.has(idx) && typeof token === 'string' && !token.startsWith('-'));
-  // "" is a present argument. A truthiness check treated it as absent and the
-  // run selected every source.
+  // "" counts as given: taken as absent, the run would scan every source.
   if (unexpected !== undefined) {
     console.error(`Error: unexpected argument "${unexpected}". Pass a source with --ats, for example --ats ${unexpected}.`);
     process.exit(1);
@@ -471,17 +360,11 @@ export function parseArgs(argv) {
     process.exit(1);
   }
   const sinceDays = sinceArg.days ?? 3;
-  // The same rule --since follows: a malformed operand is an error,
-  // never a silent default. `Number(...) || Infinity` turned `--limit abc`,
-  // `--limit 0`, a typo like `--limit 1O`, and a bare `--limit` into an
-  // UNBOUNDED sweep, the slowest and most network-hungry run this script has,
-  // while the user believed they had capped it. The pattern alone is not
-  // enough: a long enough run of digits passes it and converts to Infinity,
-  // the same sweep, so the value must also be a safe integer.
+  // As with --since: a broken value is an error. Taken as "no limit", a typo would start the longest run there is.
+  // Digits alone are not enough, because a long row of them becomes Infinity.
   let limit = Infinity;
   if (hasFlag(args, '--limit')) {
-    // Two caps are refused, as two --since windows are: which one applied
-    // depended on how each was spelled, not on the order typed.
+    // Two limits are refused: which one counted would depend on how each is written.
     const occurrences = args.filter((a) => a === '--limit' || a.startsWith('--limit='));
     if (occurrences.length > 1) {
       console.error(`Error: --limit given ${occurrences.length} times; pass it once`);
@@ -517,13 +400,8 @@ export function parseArgs(argv) {
   };
 }
 
-// ── Company list cache (24h TTL) ────────────────────────────────────
-
-// Returns { list, status } where status is:
-//   'ok'    — fresh fetch, or a cache entry still within TTL
-//   'stale' — network fetch failed; falling back to an expired cache
-//   'empty' — no data at all (no cache, fetch failed/non-array)
-// The status lets callers (and --json) distinguish a degraded scan from an empty one.
+// status: 'ok' is fresh or still valid, 'stale' an old copy after a failed download, 'empty' nothing at all.
+// It lets the caller tell a scan on poor data from one that found nothing.
 export async function loadCompanyList(name, url, { cacheDir = CACHE_DIR, fetchJsonFn = fetchJson } = {}) {
   if (typeof name !== 'string' || !name || name === '.' || name === '..' || /[\/\\]/.test(name)) {
     throw new Error(`invalid company cache source name: ${JSON.stringify(name)}`);
@@ -544,51 +422,42 @@ export async function loadCompanyList(name, url, { cacheDir = CACHE_DIR, fetchJs
         assertNotSymlink(cacheFile);
         writeFileAtomic(cacheFile, JSON.stringify(data));
       } catch {
-        // Cache persistence is best-effort; keep the fresh fetched list.
+        // Without a saved copy the fresh list still works.
       }
       return { list: data, status: 'ok' };
     }
   } catch (err) {
     console.error(`⚠️  ${name}: could not download company list — ${err.message}`);
   }
-  // Stale cache beats nothing.
+  // An old list is better than none.
   if (existsSync(cacheFile)) {
     try { return { list: JSON.parse(readFileSync(cacheFile, 'utf-8')), status: 'stale' }; } catch { /* fall through */ }
   }
   return { list: [], status: 'empty' };
 }
 
-// Date gate for one posting in a reverse (fresh-first) scan:
-//   'stale'   — dated, but older than the cutoff → always dropped
-//   'undated' — no usable publish date → dropped, and counted
-//   'keep'    — dated and within the window
+// 'stale' is older than the cutoff, 'undated' has no usable date. Both are dropped, and the second is counted.
 export function classifyPostingDate(job, cutoff) {
   if (job.postedAt && job.postedAt < cutoff) return 'stale';
   if (!job.postedAt) return 'undated';
   return 'keep';
 }
 
-// Can this board hold a match? Asked of a provider's cheap listing (titles and
-// dates, no posting bodies) before its full fetch. Only the two checks that
-// need no body run here, the same ones processJobs() starts with, so a board
-// that might match still goes through fetch() and processJobs() unchanged.
-// Undated postings count as possible: processJobs() decides them.
+// Can this board hold a match? Asked of a cheap list of titles and dates, before the full fetch. It runs only the first
+// checks of processJobs() and lets undated postings through, so it never rules out what processJobs() would keep.
 export function listingMayMatch(listing, { cutoff, titleFilter }) {
   return listing.some(job => job.url && job.title
     && classifyPostingDate(job, cutoff) !== 'stale'
     && titleFilter(job.title));
 }
 
-// Undated postings on a board the listing ruled out. processJobs() counts
-// these into "Undated dropped" before its title filter, so a skipped board
-// must report them too, or the pre-check would hide the degraded-scan signal.
+// processJobs() counts undated postings before its title filter, so a board that was ruled out has to report its own too.
 export function undatedInListing(listing, cutoff) {
   return listing.filter(job => job.url && job.title
     && classifyPostingDate(job, cutoff) === 'undated').length;
 }
 
-// Apply the same user-owned do-not-apply gate as scan.mjs to reverse-scan
-// results. Absent/empty blacklist is a no-op. Skips are counted, never silent.
+// The person's own blacklist, as in scan.mjs. What it drops is counted.
 export function filterBlacklistedOffers(offers, blacklist) {
   if (!blacklist || blacklist.size === 0) return { offers, filteredBlacklist: 0 };
 
@@ -596,79 +465,29 @@ export function filterBlacklistedOffers(offers, blacklist) {
   return { offers: kept, filteredBlacklist: offers.length - kept.length };
 }
 
-// `title_filter` is written for scan.mjs, whose corpus is the curated
-// tracked_companies list. That corpus is what makes a broad keyword safe:
-// "Backend" at a company you already vetted is a real lead, and dropping it
-// costs real roles — so tightening the shared key to protect this sweep is a
-// regression for the scanner that actually produces applications.
-//
-// This sweep removes the corpus and leaves the same keywords carrying the
-// whole burden against every public board. Broad keywords then match on a
-// scale they were never chosen for, and ordinary English words land as
-// unrelated product names: one 38,854-board sweep wrote 426 postings, of
-// which 142 passed on "Backend" alone and the rest on Fuel Associate,
-// Traffic Anchor, ICP Mass Spec, Principal Mechanical Canister Eng. Across
-// 194 distinct companies, one matched a crypto name — a gas-station chain.
-//
-// Optional `title_filter_full` lets one portals.yml carry a strict profile
-// for this sweep and a broad one for scan.mjs. Absent — the default — this
-// returns `title_filter` and behaviour is byte-identical to before.
+// `title_filter` is made for companies the person chose, where a broad word like "Backend" is safe. Over every public
+// board it matches "Fuel Associate" and worse, so `title_filter_full` can be stricter for this sweep.
 export function resolveTitleFilterConfig(config) {
   return config?.title_filter_full ?? config?.title_filter;
 }
 
-// The company-level gate. `title_filter` runs on the wrong axis for a
-// reverse sweep: it asks the TITLE to answer both "is this the right role" and
-// "is this employer in my industry", and a title cannot answer the second one —
-// "Senior Backend Engineer" is character-for-character identical at a Solana
-// infrastructure company and at a supermarket chain. scan.mjs never had that
-// problem because tracked_companies settles the employer before a title is
-// read; the sweep deletes that premise and hands the whole burden to keywords
-// that were never chosen for it.
-//
-// So ask the cheaper question of the board as a whole first, using data already
-// paid for — the board is fully in memory before filtering starts, so this
-// costs one extra pass over an array and no HTTP request at all.
-//
-// THRESHOLD IS ONE, and that is measured rather than cautious. Over 546
-// postings on 249 boards, raising it does not trade recall for precision, it
-// inverts the gate: at two, twelve boards survive and every genuine crypto
-// employer is gone, because ten of the twelve qualify on `defi` appearing
-// repeatedly inside a Portuguese "Deficiência" or an Ohio "Defiance". A
-// repeated false-positive substring is a property of large boards; the real
-// finds are single openings at small companies — conduit, ethereum-foundation,
-// mesh and ing each had exactly one domain-bearing posting, which is precisely
-// the find the sweep exists for.
-//
-// KNOWN LIMIT: the gate assumes one board is one employer, and an aggregator
-// breaks that premise. `jobgether` carried 25 domain-bearing postings among 93
-// and so passes at every threshold under every matcher, admitting 68 unrelated
-// ones on the strength of its crypto listings. No threshold fixes it — the
-// board is simply not an employer. There the gate degrades to today's
-// behaviour, which is a bounded failure and one of the reasons the whole
-// feature is opt-in.
+// A title cannot say what field an employer is in: "Senior Backend Engineer" reads the same at a bank and at a supermarket.
+// So the whole board is asked first, from data that is already here. One title is enough: small companies have one opening,
+// and a part of a word that matches by accident repeats on big boards ("defi" in "Deficiência").
+// Known limit: a board that holds many employers passes with all of them.
 export function boardInDomain(jobs, domainFilter) {
   return jobs.some(job => job?.title && domainFilter(job.title));
 }
 
-/**
- * Whether a match may claim its listing identity now. Not when the blacklist
- * drops it at the end of the run: scan.mjs rejects such a posting before its
- * dedup check, so it never claims the identity and an allowed URL of the same
- * posting is saved.
- */
+/** A match that the blacklist drops at the end must not claim its identity: an allowed URL of the same posting is still to be saved. */
 function identityClaimable(offer, blacklist) {
   return !findBlacklistEntry(blacklist, offer.company || '', offer.url);
 }
 
 /**
- * The sweep's dedup check for one match, under the rule scan.mjs applies
- * (isOfferSeen / markOfferSeen). A seen URL or listing identity is a
- * duplicate; a seen URL whose history row may hold this listing (no
- * listing_key, or the same one; never a skipped_expired row) also claims the
- * listing identity, so a later alias stays a duplicate.
+ * The dedup check of one match, by the rule of scan.mjs (isOfferSeen and markOfferSeen).
  *
- * @returns {boolean} true when the match is new and was marked seen
+ * @returns {boolean} true when the match is new, and is now marked as seen
  */
 export function claimSweepOffer(job, seenUrls, { identityPromotableUrls = null, claimIdentity = true } = {}) {
   refreshListingKey(job);
@@ -677,29 +496,12 @@ export function claimSweepOffer(job, seenUrls, { identityPromotableUrls = null, 
   return true;
 }
 
-// ── Parallel fetch with concurrency limit ───────────────────────────
-
-// One company's whole fetch may not exceed this — even with per-request
-// timeouts in _http.mjs, an unforeseen hang (DNS, a provider bug) must cost
-// one company, not freeze a worker slot for the rest of a 12k-company sweep.
+// For one company, all requests together: a hang that no single timeout catches must not hold a worker for the rest of the sweep.
 const COMPANY_TIMEOUT_MS = 5 * 60_000;
 
-// Run one board's unit of work.
-// The watchdog races the board's work against a timer, and on timeout it
-// aborts the board's AbortController. That signal rides in the abort
-// scope, so every request the board issues folds it into its own timeout: a
-// timed-out board stops issuing requests and retries at once, instead
-// of paginating on in the background until it finishes on its own — which kept
-// the process alive minutes past its own summary and burned a 4-attempt retry
-// on every abandoned request.
-// Time the board spends waiting for a host-pacing slot does not count against
-// timeoutMs: the scope carries a pace meter, and the watchdog moves its
-// deadline by what the meter holds. Under a sustained throttle a queued board
-// therefore still sends its requests, gets its own 429 and extends the streak
-// that parks the source, instead of timing out first as an ordinary failure.
-// The deadline stays finite: every hold ends and lets at least one queued
-// request through (engine/providers/_host-pacing.mjs), and a board makes a bounded
-// number of attempts.
+// On a timeout the signal stops every request of the board. Without it the board would go on in the background, retry, and keep the process alive.
+// Waiting for a slot of the host pacing does not count: a queued board must still get its own 429, which is what parks the source.
+// Each hold ends and lets a request through, so the deadline stays finite.
 export function boardScope(label, timeoutMs, fn) {
   const controller = new AbortController();
   const paceMeter = createPaceMeter();
@@ -708,9 +510,7 @@ export function boardScope(label, timeoutMs, fn) {
 }
 
 /**
- * Race `promise` against `ms`. `extraMs`, if given, is read each time the timer
- * fires: while it has grown, the deadline moves out by it and the timer waits
- * again (boardScope passes the board's host-pacing wait this way).
+ * `extraMs` is read each time the timer fires, and the deadline moves by it (boardScope: the time spent waiting for pacing).
  *
  * @param {Promise<any>} promise
  * @param {number} ms
@@ -742,8 +542,7 @@ export async function parallelEach(items, limit, fn, onItemDone = null, shouldSt
   const inFlight = new Set();
   async function worker() {
     while (next < items.length) {
-      // Checked before claiming an index, so a stopped run leaves `next` where
-      // the unclaimed work starts and onItemDone's resumeAt stays truthful.
+      // Before an index is taken, so that `next` stays where the untouched work begins.
       if (shouldStop && shouldStop()) return;
       const idx = next++;
       inFlight.add(idx);
@@ -752,8 +551,7 @@ export async function parallelEach(items, limit, fn, onItemDone = null, shouldSt
       } finally {
         inFlight.delete(idx);
         done++;
-        // Lowest not-yet-finished index: everything below it is complete, so
-        // a resumed run can restart exactly here without skipping work.
+        // The lowest unfinished index: all below it is done, so a resumed run can start here.
         const resumeAt = inFlight.size ? Math.min(...inFlight) : next;
         if (onItemDone) onItemDone({ done, resumeAt });
       }
@@ -762,18 +560,14 @@ export async function parallelEach(items, limit, fn, onItemDone = null, shouldSt
   await Promise.all(Array.from({ length: Math.min(limit, items.length) }, () => worker()));
 }
 
-// ── Main ────────────────────────────────────────────────────────────
-
-// A provider can hand back an unparseable postedAt; new Date(bad).toISOString()
-// throws on an invalid Date, which in the SIGTERM partial path would abort the
-// whole dump and lose every collected offer. Degrade one bad value to null.
+// toISOString() throws on a broken date, and in the SIGTERM path that would lose every match.
 function isoDay(v) {
   if (!v) return null;
   const d = new Date(v);
   return Number.isNaN(d.getTime()) ? null : d.toISOString().slice(0, 10);
 }
 
-/** Whether a checkpoint cannot be continued under this run's settings. Says so, since the sweep then starts fresh. */
+/** Can this checkpoint not be continued with the settings of this run? Says so, because the sweep then starts again. */
 function resumeRejected(cp, opts, filters) {
   const changed = changedFilterKeys(cp, filters);
   const why = [checkpointMismatch(cp, opts), changed.length > 0 && `portals.yml ${changed.join(', ')}`].filter(Boolean).join('; ');
@@ -782,8 +576,7 @@ function resumeRejected(cp, opts, filters) {
   return true;
 }
 
-// Set when main() settles (see exitWhenDrained at the end of this file). From
-// then on, the --json SIGTERM handler in main() leaves the result as it is.
+// Set when main() has settled: from then on SIGTERM leaves the result as it is.
 let mainSettled = false;
 
 async function main() {
@@ -794,9 +587,7 @@ async function main() {
   }
   const config = loadYaml(readFileSync(PORTALS_PATH, 'utf-8'));
   const filters = filterFingerprints(config);
-  // A portals.yml key this sweep does not read would otherwise vanish without a
-  // word: the user set a filter and the run behaves as if it were not
-  // there. filterFingerprints() above is what this path actually applies.
+  // A setting that this sweep does not read would else be ignored without a word.
   const ignoredScanSettings = ignoredSettings(config, 'scan-ats-full.mjs');
   warnIgnoredSettings(ignoredScanSettings, 'scan-ats-full.mjs');
   let checkpoint = loadCheckpoint();
@@ -806,29 +597,18 @@ async function main() {
   } else if (checkpoint && resumeRejected(checkpoint, opts, filters)) {
     checkpoint = null;
   }
-  // Resume reuses the ORIGINAL cutoff so the date window stays consistent
-  // across the interruption instead of silently sliding forward. A discarded
-  // checkpoint resets this below to the current --since window.
+  // A resume keeps the first run's cutoff, so its date window does not move.
   let cutoff = checkpoint ? checkpoint.cutoffMs : Date.now() - opts.sinceDays * 86_400_000;
-  // In --json mode, stdout is reserved for the single machine-readable result,
-  // so every human-facing line goes to stderr instead.
+  // With --json, stdout holds the one result, so every line for a person goes to stderr.
   const log = opts.json ? (...a) => console.error(...a) : (...a) => console.log(...a);
-  // Same rule as `log` above: under --json the counter goes to stderr rather
-  // than being dropped. Suppressing it left a sweep with no progress signal on
-  // either stream, and `--dry-run --json` has no checkpoint to fall back on
-  // (dry runs write no state), so a long run was indistinguishable from a hung
-  // one.
-  // `--json` consumers parse stderr as newline-delimited lines. The human
-  // path overwrites one TTY row with `\r`; converting that to `\n` on stderr
-  // puts each progress tick on a line of its own.
+  // To stderr as well, not dropped: a long run without any sign looks like one that hangs. There each tick is a line of its
+  // own, because the readers of stderr split it at line breaks.
   const progress = (s) => {
     if (opts.json) process.stderr.write(String(s).replace(/\r$/, '\n'));
     else process.stdout.write(s);
   };
 
-  // One request budget for every Greenhouse board, which are all read from one
-  // API host (see GREENHOUSE_CONCURRENCY); portals.yml `host_pacing.greenhouse`
-  // can change its rate, as in scan.mjs. CALLBACK_HOST_PACING=0 turns pacing off.
+  // One budget of requests for all Greenhouse boards. CALLBACK_HOST_PACING=0 turns it off.
   if (process.env.CALLBACK_HOST_PACING !== '0') {
     configureHostPacing(config?.host_pacing, { warn: (m) => console.error(`⚠️  ${m}`), only: ['greenhouse'] });
   }
@@ -836,13 +616,7 @@ async function main() {
   const fullTitleFilterConfig = resolveTitleFilterConfig(config);
   const titleFilter = buildTitleFilter(fullTitleFilterConfig);
   const locationFilter = buildLocationFilter(config?.location_filter);
-  // Opt-in, and the opt-in IS the key: `domain_filter` does not exist in any
-  // portals.yml written before this feature, so every existing install keeps
-  // its exact behaviour and nobody loses a board without having asked for the
-  // gate. buildDomainFilter returns null for an absent or empty list, which is
-  // why the summary can tell "off" from "on and nothing was skipped".
-  // A bare `word:`/`stem:` would build a gate that matches nothing and drops
-  // every complete board, so refuse to start rather than sweep blind.
+  // A bare `word:` or `stem:` matches nothing and would drop every board, so the sweep does not start.
   const bareDomain = barePrefixDomainKeywords(config?.domain_filter);
   if (bareDomain.length) {
     console.error(`Error: portals.yml domain_filter[${bareDomain.join(', ')}]: a word:/stem: prefix needs a term after it.`);
@@ -855,49 +629,27 @@ async function main() {
   }
   log(`Reverse ATS scan — ats: ${opts.ats.join(', ')} | since ${opts.sinceDays}d${opts.limit < Infinity ? ` | limit ${opts.limit}/ats` : ''}${domainFilter ? ' | domain gate' : ''}${opts.dryRun ? ' | DRY RUN' : ''}`);
 
-  // extraTokensFor: `listingKey` is a history row's provider listing identity,
-  // the token scan.mjs matches a posting on when its URL changed; scan.mjs and
-  // this sweep share the history, so each needs the other's identities.
+  // Both scans share the history, so each needs the listing identities the other one wrote.
   const { seen: seenUrls, identityPromotableUrls } = loadSeenUrls({
     extraTokensFor: (_url, _portal, listingKey) => (listingKey ? `listing:${listingKey}` : null),
   });
   const blacklist = loadBlacklist();
   const ctx = {
     ...makeHttpCtx(),
-    // A provider's per-board notes (providerInfo) are not printed: a full sweep
-    // produced thousands of them, burying the lines that need a look. Warnings
-    // are not routed here and always print.
+    // A sweep would print thousands of notes about single boards. Warnings do not come this way and are always printed.
     info: () => {},
   };
-  // The LOCAL calendar day, not the UTC one. This value lands in
-  // scan-history.tsv's first_seen, which the scanner compares with the local day.
+  // The local day, as in scan.mjs: first_seen is compared with it.
   const date = localToday();
 
-  // Same defensive default as completedSources/counters below: a version-1
-  // checkpoint that lost its offers array degrades to an empty resume instead
-  // of throwing.
-  //
-  // Minus the matches this data root already holds. A sweep the resolver
-  // breaker stopped saves its matches AND keeps its checkpoint (so a resume can
-  // finish the source), so by the time the next run reads them they are already in
-  // pipeline.md and scan-history: seeding them again appended every one a
-  // second time at this run's persist step. A match from a run that died
-  // before persisting is in neither file, so it is not in seenUrls and stays.
-  // Each kept match is marked seen, so the overlap a resume scans again does
-  // not add it twice.
-  //
-  // The company list is not known when settings and filters are checked. A
-  // resume has to drop the checkpoint before its offers and counters are
-  // copied. The list compared here is the list the sweep uses for that source.
+  // The list of the source that was interrupted is compared before the checkpoint's offers and counts are taken over.
   /** @type {{ name: string, loaded: { list: any[], status: string } } | null} */
   let comparedList = null;
   const currentSource = checkpoint?.current?.name;
   if (currentSource && Object.hasOwn(SOURCES, currentSource)) {
     const loaded = await loadCompanyList(currentSource, SOURCES[currentSource].dataset);
     comparedList = { name: currentSource, loaded };
-    // A failed download with no cache is an empty list. That is not a new
-    // dataset. Comparing it discards the checkpoint, and the empty sweep
-    // then deletes the file and its unsaved offers.
+    // A failed download without a copy is an empty list, not another one. As another one it would discard the checkpoint and its unsaved matches.
     if (loaded.status === 'empty' && checkpoint.current.datasetLen > 0) {
       console.error(`⚠️  ${currentSource}: company list unavailable, so the checkpoint at ${CHECKPOINT_PATH} is unchanged.`);
       process.exit(1);
@@ -905,11 +657,13 @@ async function main() {
     if (datasetChanged(checkpoint.current, loaded.list)) {
       console.error(`⚠️  Checkpoint at ${CHECKPOINT_PATH} does not match this run (${currentSource} company list). Starting a fresh sweep. The checkpoint will be overwritten.`);
       checkpoint = null;
-      // The discarded sweep's cutoff is not this run's --since window.
+      // The cutoff of the old sweep is not the window of this one.
       cutoff = Date.now() - opts.sinceDays * 86_400_000;
     }
   }
 
+  // Matches that are saved already are left out: a sweep that the resolver stopped saves them and also keeps its checkpoint.
+  // Those of a run that died before saving are in no file, so they stay.
   const newOffers = (checkpoint?.offers || []).filter((o) => claimSweepOffer(o, seenUrls, {
     identityPromotableUrls, claimIdentity: identityClaimable(o, blacklist),
   }));
@@ -922,24 +676,14 @@ async function main() {
   let totalRetiredBoardsSkipped = cc.totalRetiredBoardsSkipped || 0;
   let droppedNoDate = cc.droppedNoDate || 0;
   let capHit = false;
-  // Skipped boards are COUNTED, never silent. The gate's real failure mode is a
-  // term missing from the domain list, and a missing term costs a whole board —
-  // so the run has to say how much it declined to look at.
+  // Counted and shown: one word missing in `domain_filter` costs whole boards.
   let domainGatedBoards = cc.domainGatedBoards || 0;
   let domainGatedPostings = cc.domainGatedPostings || 0;
   const datasetStatus = {};
 
-  // Graceful stop for a caller that SIGTERMs us when its scan budget elapses.
-  // A full sweep only prints its result
-  // at the very end, so a plain kill loses everything found so far. In --json mode
-  // we instead flush the matches collected up to this point as a well-formed but
-  // PARTIAL result (`stoppedEarly: true`) so the caller can still surface those
-  // roles. A plain run gets its own handler below.
-  // spawnSync with a timeout drops the JSON this handler writes to stdout.
-  // Live deltas for the partial (stoppedEarly) report, so a mid-source SIGTERM
-  // reports the work ACTUALLY done. totalCompaniesScanned is bumped by a whole
-  // source's planned entries up front, and its errors fold into totalErrors only
-  // once it finishes. The handler and the checkpoint both read stoppedScanCounts.
+  // A caller sends SIGTERM when its time is over. The matches so far then go out as a partial result (`stoppedEarly: true`),
+  // because the full one is only written at the end. A plain run has its own handler below.
+  // The counts come from stoppedScanCounts, so the report and the checkpoint say what was really done.
   let writeStopCheckpoint = () => false;
   let flushBoardStores = () => {};
   const restingCounters = () => ({ totalCompaniesScanned, totalErrors, totalRateLimitedBoards });
@@ -947,13 +691,8 @@ async function main() {
   if (opts.json) {
     let flushed = false;
     process.on('SIGTERM', () => {
-      // Once main() has settled, its complete result or its error is already
-      // out, the exit code is set, and the process is only waiting for its
-      // event loop to drain. A partial result then would be a second JSON
-      // document after the complete one and, without --dry-run, would save the
-      // same roles again. The handler returns instead of being removed: with no
-      // listener, the signal would kill the process, and the web's scheduled
-      // runner counts only exit 0 as a finished sweep.
+      // The result is out and the process only waits for its last events. A second one would break the JSON and save the matches
+      // again. The handler stays, because without one the signal would end the process with an error.
       if (flushed || mainSettled) return;
       flushed = true;
       void (async () => {
@@ -976,9 +715,7 @@ async function main() {
           }
         }
         try {
-          // The stop write is the resume point. If it fails, a checkpoint
-          // already on disk still lets the next run continue. With neither,
-          // the report must not promise a resume.
+          // When this write fails, an older checkpoint still lets the next run go on. Without either, the report must not promise it.
           let checkpointAvailable = false;
           if (!opts.dryRun) {
             flushBoardStores();
@@ -998,7 +735,7 @@ async function main() {
             source: o.source,
           }));
           const live = liveCounters();
-          // What a pending rewind will fetch again is not part of this result.
+          // What will be read again is not part of this result.
           const back = (key) => live.replayed?.[key] || 0;
           process.stdout.write(JSON.stringify({
             date,
@@ -1026,10 +763,7 @@ async function main() {
       })();
     });
   } else {
-    // A plain run (a terminal, cron, or a systemd unit with a time limit) had no
-    // handler, so SIGTERM or Ctrl-C lost every match since the last periodic
-    // checkpoint. Write the resume point and the dead-board memory, save the
-    // matches found so far, and exit nonzero so the run reads as interrupted.
+    // A plain run saves its resume point, its dead boards and its matches, and ends with an error code so that it reads as interrupted.
     let stopping = false;
     const stopOn = (signal, code) => {
       if (stopping || mainSettled) return;
@@ -1059,19 +793,14 @@ async function main() {
     process.on('SIGINT', () => stopOn('SIGINT', 130));
   }
 
-
   const snapshotCounters = () => ({
     totalCompaniesScanned, totalErrors, totalRateLimitedBoards, totalRetiredBoardsSkipped,
     droppedNoDate, domainGatedBoards, domainGatedPostings,
   });
-  // Sources stopped by a sustained throttle, each with its resume record (see
-  // SUSTAINED_429_LIMIT). A resumed checkpoint's entries stay here until their
-  // source runs again, so a stop in an earlier source does not lose them.
+  // The parked sources with their resume records. Those of a resumed checkpoint stay until their source runs, so that a
+  // stop in an earlier source does not lose them.
   const parkedSources = new Map(Object.entries(checkpoint?.parked || {}));
-  // The resumed checkpoint's `current` belongs to a source that has not run
-  // again yet. A parked source earlier in the order runs first and writes its
-  // own `current`, so the record is carried in `parked` until its source runs;
-  // an interrupted run then still resumes that source from its offset.
+  // The same for the resumed `current`: a parked source that comes first writes its own `current` over it.
   const carriedCurrent = new Map(checkpoint?.current?.name ? [[checkpoint.current.name, checkpoint.current]] : []);
   const checkpointBase = () => ({
     version: 1,
@@ -1087,21 +816,14 @@ async function main() {
     savedAt: new Date().toISOString(),
   });
 
-  // Per-job filter chain for one board. `count` keeps the board's own share of
-  // each counter, which a rewind takes off again.
+  // `count` keeps what this board added to each counter, because a rewind takes it off again.
   const processJobs = (jobs, sourceName, count) => {
     for (const job of jobs) {
       if (!job.url || !job.title) continue;
-      // Confirmed-stale postings are always dropped. Undated postings are
-      // dropped (a reverse scan targets *fresh* roles) but COUNTED so
-      // callers see the gap.
       const dateClass = classifyPostingDate(job, cutoff);
       if (dateClass === 'stale') continue;
       if (dateClass === 'undated') { droppedNoDate++; count('droppedNoDate'); continue; }
       if (!titleFilter(job.title)) continue;
-      // job.url is passed so the location filter can fall back to the URL's own
-      // location segment when the provider reports a rolled-up "N Locations" string;
-      // job.title so a title-stated remote role survives a city-only location.
       if (!locationFilter(job.location, job.url, job.title, job)) continue;
       if (!claimSweepOffer(job, seenUrls, { // intra-scan dedup too
         identityPromotableUrls, claimIdentity: identityClaimable(job, blacklist),
@@ -1110,21 +832,13 @@ async function main() {
     }
   };
 
-  // Run-level, because resolverOutage below is per-source and long out of
-  // scope by the time the checkpoint's fate is decided at the end of main().
   let stoppedByOutage = false;
-  // True only when the outage branch's own write succeeded. A failed write
-  // must not be reported as a resume point.
+  // True only when the write of the outage succeeded: a failed one is no resume point.
   let outageCheckpointWritten = false;
 
   for (const name of opts.ats) {
     const source = SOURCES[name];
-    // Stats are accumulated BEFORE the completed-source
-    // skip: on a resume a source finished before the checkpoint was written
-    // still contributed its companies to the sweep, so it must still count
-    // toward the availability / cap figures the final report and --json output
-    // show. Reading its list again is cheap, since the list comes from the 24h
-    // directory cache.
+    // Before the check for finished sources: on a resume, their companies still count in the report.
     const { list, status } = comparedList?.name === name
       ? comparedList.loaded
       : await loadCompanyList(name, source.dataset);
@@ -1140,14 +854,12 @@ async function main() {
 
     let startAt = 0;
     const resumeRecord = checkpointResumeRecord(checkpoint, name);
-    // This source runs now; whatever it leaves behind is written afresh below.
+    // This source runs now, so what it leaves behind is written new below.
     parkedSources.delete(name);
     carriedCurrent.delete(name);
     if (resumeRecord && datasetChanged(resumeRecord, list)) {
-      // Only a parked source gets here: `current` was compared before the
-      // sweep. A failed download with no cache is an empty list, not a new
-      // dataset: the source stays parked for a later run instead of finishing
-      // on nothing.
+      // Only a parked source gets here, because `current` was compared above. An empty list after a failed download is not another
+      // one: the source stays parked and does not finish on nothing.
       if (status === 'empty' && resumeRecord.datasetLen > 0) {
         log(`\n  ⏸ ${name} — company list unavailable, so it stays parked`);
         parkedSources.set(name, resumeRecord);
@@ -1166,24 +878,20 @@ async function main() {
     let deadBoardsSkipped = 0;
     const deadBoards = loadDeadBoards(DEAD_BOARDS_PATH);
     let consecutive429 = 0;
-    // Local indices of the boards in the current run of 429s, and what each
-    // board added to the counts; see rateLimitRewind().
+    // See rateLimitRewind().
     const rateLimitStreak = new Set();
     const boardTallies = new Map();
-    // Undo for every write to the dead-board list of this pass, oldest first:
-    // the board's local index and the restorer.
+    // How to undo each write to the dead boards in this pass, oldest first.
     const boardUndos = [];
     let rewound = false;
     const endRateLimitStreak = () => {
       consecutive429 = 0;
-      // Once the breaker has tripped, the streak is what the rewind needs: a
-      // board still in flight that succeeds must not erase it.
+      // Once the source stops, the rewind needs this run of 429s: a board still in flight that succeeds must not erase it.
       if (!resolverOutage) rateLimitStreak.clear();
     };
     let stopReason = 'dns';
-    // The rewind a tripped breaker still owes. It is applied once the boards in
-    // flight return, so a stop or a periodic write before then works it out
-    // here and writes the rewound state without touching the live one.
+    // The rewind is applied when the boards in flight are back. A stop or a write before that works it out here and leaves
+    // the live counts alone.
     const pendingRewind = () => (!rewound && resolverOutage && stopReason === 'rate-limit'
       ? rateLimitRewind({ streak: rateLimitStreak, tallies: boardTallies, resumeAt: lastResumeAt })
       : null);
@@ -1195,13 +903,9 @@ async function main() {
     };
     let consecutiveResolverFailures = 0;
     let resolverOutage = false;
-    // The board whose failure tripped the breaker. `name` is only the ATS
-    // vendor, and the resume offset is only a position — neither tells the user
-    // which board to try by hand once the resolver is back.
+    // The board that stopped the source, so that the person can try it by hand.
     let resolverOutageCompany = null;
-    // Latest progress reported by parallelEach. It computes both on every item
-    // but keeps neither, and a run stopped mid-source needs them after the
-    // call returns to checkpoint where it actually stopped.
+    // parallelEach reports these and keeps neither, but a stop inside a source needs them.
     let lastDone = 0;
     let lastResumeAt = 0;
     liveCounters = () => {
@@ -1230,7 +934,6 @@ async function main() {
         totalErrors: live.totalErrors,
         totalRateLimitedBoards: live.totalRateLimitedBoards,
       };
-      // The other counts are named as their tallies are.
       for (const [key, n] of Object.entries(rewind?.replayed || {})) {
         if (key in counters) counters[key] -= n;
       }
@@ -1244,7 +947,7 @@ async function main() {
     };
     await parallelEach(entries, source.concurrency, async (entry, idx) => {
       const deadBoard = boardKey(entry);
-      // Only a source that can park is ever rewound, so only it keeps tallies.
+      // Only a source that can park is ever rewound.
       const tally = {};
       if (source.stopOn429) boardTallies.set(idx, tally);
       const count = (key, n = 1) => { tally[key] = (tally[key] || 0) + n; };
@@ -1253,17 +956,13 @@ async function main() {
         count('deadSkipped');
         return;
       }
-      // Taken right before each write, not before the fetch: a board listed
-      // twice may be recorded by the other copy while this one is in flight.
+      // Right before each write: a board that is listed twice can be recorded by its other copy meanwhile.
       const undoDeadBoard = () => {
         if (source.stopOn429) boardUndos.push([idx, boardRestorer(deadBoards, name, deadBoard)]);
       };
       try {
-        // The whole per-company unit runs inside one watchdog.
         await boardScope(`${name}/${entry.name}`, COMPANY_TIMEOUT_MS, async () => {
-          // Most boards in a public directory hold nothing the title filter
-          // wants; where the provider can list a board cheaply, find that out
-          // first.
+          // Most boards hold nothing the title filter wants. Where a cheap list exists, it says so first.
           if (typeof source.provider.fetchListing === 'function') {
             const listing = await source.provider.fetchListing(entry, ctx);
             if (!listingMayMatch(listing, { cutoff, titleFilter })) {
@@ -1282,7 +981,6 @@ async function main() {
           recordBoardResult(deadBoards, name, deadBoard, 200);
           endRateLimitStreak();
           consecutiveResolverFailures = 0;
-          // Ahead of processJobs: the board as a whole is asked first.
           if (domainFilter && !boardInDomain(jobs, domainFilter)) {
             domainGatedBoards++;
             domainGatedPostings += jobs.length;
@@ -1293,8 +991,7 @@ async function main() {
           processJobs(jobs, name, count);
         });
       } catch (err) {
-        // Mostly defunct boards in the public dataset: expected noise, so they
-        // are counted, not named.
+        // Mostly dead boards of the public list, so they are counted and not named.
         errors++;
         count('errors');
         if (isRateLimitedBoardError(err)) {
@@ -1315,13 +1012,9 @@ async function main() {
             endRateLimitStreak();
           }
         }
-        // A dead board and a dead resolver look identical one at a time; only
-        // the *consecutive* run tells them apart, so any non-resolver outcome
-        // resets the count.
+        // One dead board and a dead resolver look the same. Only a row of failures tells them apart, so any other outcome starts the count again.
         if (isResolverFailure(err)) {
-          // Record only the first board past the limit: in-flight boards keep
-          // failing after the flag is set, and the last of them is not the one
-          // that tripped it.
+          // Only the first board past the limit: those in flight fail after it.
           if (++consecutiveResolverFailures >= RESOLVER_FAILURE_LIMIT && !resolverOutage) {
             resolverOutage = true;
             resolverOutageCompany = entry.name;
@@ -1341,8 +1034,6 @@ async function main() {
         writeStopCheckpoint();
       }
     }, () => resolverOutage);
-    // A source parked for a throttle resumes from the first board of the 429
-    // streak, not past it; see rateLimitRewind().
     if (resolverOutage && stopReason === 'rate-limit') {
       const { resumeAt, replayed } = rateLimitRewind({
         streak: rateLimitStreak,
@@ -1356,36 +1047,26 @@ async function main() {
       droppedNoDate -= back('droppedNoDate');
       domainGatedBoards -= back('domainGatedBoards');
       domainGatedPostings -= back('domainGatedPostings');
-      // Newest first: a board listed twice has two records, and the older one
-      // holds the row from before this pass, so it has to run last.
+      // Newest first: of a board that is listed twice, the older record holds the row from before this pass and must be restored last.
       for (const [index, restore] of boardUndos.reverse()) if (index >= resumeAt) restore();
       rewound = true;
       lastResumeAt = resumeAt;
       lastDone = Math.min(lastDone, resumeAt);
     }
-    // parallelEach reports a completed callback even when a retired board was
-    // skipped, so remove those entries from the live scan total after the
-    // source pass. The retired count remains visible separately.
+    // parallelEach counts a retired board that was skipped as done.
     totalCompaniesScanned -= deadBoardsSkipped;
-    // An outage leaves a tail nobody contacted; it was counted up front.
+    // Nobody asked the rest of the list.
     if (resolverOutage) totalCompaniesScanned -= entries.length - lastDone;
     totalErrors += errors;
     totalRateLimitedBoards += rateLimitedBoards;
     totalRetiredBoardsSkipped += deadBoardsSkipped;
     if (!opts.dryRun) flushBoardStores();
     if (resolverOutage) {
-      // Deliberately before completedSources/checkpoint: this source did NOT
-      // finish, and marking it done would make a resume skip the rest of it.
-      // Pin the resume point here rather than leaving the last periodic write
-      // to stand for it. That one fires every CHECKPOINT_EVERY companies, so
-      // it can be up to 500 boards behind where the breaker actually stopped —
-      // and a resume would replay all of them against the host that just
-      // refused.
+      // This source did not finish, so it is not in completedSources. The resume point is written here, because the last
+      // periodic one can be hundreds of boards behind, and a resume would ask them all again.
       const resumePoint = { name, resumeAt: startAt + lastResumeAt, datasetLen: list.length, datasetHash };
       const parking = stopReason === 'rate-limit';
-      // A throttle belongs to this source's host, so the sweep parks the
-      // source and goes on with the next one. A refusing resolver fails every
-      // host alike, so it still stops the run.
+      // A throttle belongs to one host, so the sweep goes on with the next source. A resolver that refuses fails every host, so it stops the run.
       if (parking) parkedSources.set(name, resumePoint);
       else stoppedByOutage = true;
       let checkpointWritten = false;
@@ -1402,9 +1083,7 @@ async function main() {
       if (parking) {
         log(`\n  ⏸ parked ${name}/${resolverOutageCompany}: ${SUSTAINED_429_LIMIT} boards in a row answered HTTP 429 or a rate-limit 403.`);
         log(`     The host is throttling this client, so the sweep moves on to the next source.`);
-        // Only claim resumability when a checkpoint actually exists: --dry-run
-        // writes none, and a failed write (ENOSPC, read-only volume) leaves at
-        // best the last periodic checkpoint — nothing at the offset named here.
+        // Promise a resume only when the checkpoint is there: a dry run and a failed write leave none.
         if (checkpointWritten) log(`     Rerun with --resume-if-compatible later to continue ${name} from company ${resumePoint.resumeAt}.`);
         continue;
       }
@@ -1416,8 +1095,7 @@ async function main() {
       break;
     }
     completedSources.add(name);
-    // Source finished and folded into the totals. A stop between sources
-    // reports those totals, not this source's slice a second time.
+    // A stop between two sources reports the totals, not this source a second time.
     if (!opts.dryRun) {
       writeCheckpoint({ ...checkpointBase(), current: null, counters: snapshotCounters() });
     }
@@ -1434,14 +1112,11 @@ async function main() {
   log(`Companies scanned:  ${totalCompaniesScanned}${capHit ? ` of ${totalCompaniesAvailable} (capped)` : ''}`);
   log(`Unreachable boards: ${totalErrors}${totalRateLimitedBoards ? ` (${totalRateLimitedBoards} rate-limited)` : ''}`);
   if (parkedNames.length) log(`Parked (throttled): ${parkedNames.join(', ')} — continue with --resume-if-compatible`);
-  // Reported whenever the gate RAN, including when it skipped nothing: a zero
-  // there is the useful reading that the domain list admitted every board, and
-  // silence would be indistinguishable from the gate being off.
+  // Also when it skipped nothing: no line would read as if the filter were off.
   if (domainFilter) {
     log(`Domain-gated boards: ${domainGatedBoards} skipped, ${domainGatedPostings} posting${domainGatedPostings === 1 ? '' : 's'} never filtered`);
   }
-  // A paced sweep is slower on purpose. Say so, or the operator reads the
-  // wall-clock time as a hang.
+  // Pacing makes a sweep slow on purpose. Said here, so that it does not look like a hang.
   const pacing = dnsPacingStats();
   if (pacing.delayed > 0) {
     log(`DNS pacing:         ${pacing.delayed} lookup${pacing.delayed === 1 ? '' : 's'} delayed, ${Math.round(pacing.waitedMs / 1000)}s total wait (CALLBACK_DNS_LOOKUPS_PER_MIN to tune, 0 disables)`);
@@ -1462,7 +1137,6 @@ async function main() {
     }
   }
 
-  // Persist (unless dry-run, or nothing to save).
   let saved = false;
   if (offers.length && !opts.dryRun) {
     await appendToPipeline(offers);
@@ -1471,17 +1145,13 @@ async function main() {
     log(`\nResults saved to ${PIPELINE_PATH} and data/scan-history.tsv`);
   }
 
-  // Sweep completed — the checkpoint's job is done. A run the breaker stopped, or
-  // one with a parked source, did NOT complete: deleting here would destroy its
-  // resume point.
+  // Finished, so the checkpoint goes. A run that was stopped or has a parked source still needs it.
   if (!opts.dryRun && !stoppedByOutage && !parkedNames.length) {
     const cpStat = lstatSync(CHECKPOINT_PATH, { throwIfNoEntry: false });
     if (cpStat && !cpStat.isSymbolicLink()) unlinkSync(CHECKPOINT_PATH);
   }
 
-  // The authoritative machine-readable result: lets a caller (e.g. the web)
-  // tell a *degraded* scan (capped / stale dataset / undated dropped) apart
-  // from a genuinely *empty* one. In --json mode stdout carries ONLY this.
+  // The result for a program. It lets a caller tell a scan on poor data from one that found nothing.
   if (opts.json) {
     process.stdout.write(JSON.stringify({
       date,
@@ -1491,12 +1161,10 @@ async function main() {
       companiesAvailable: totalCompaniesAvailable,
       companiesScanned: totalCompaniesScanned,
       capHit,
-      // Nothing could be reached any more, so the sweep did not finish its
-      // sources, and a checkpoint is waiting for the next run.
+      // No host could be reached any more, and a checkpoint waits for the next run.
       stoppedByOutage,
       outageCheckpointWritten,
-      // Sources a sustained throttle parked; the sweep went on with the rest, and
-      // a checkpoint is waiting for these.
+      // The sweep went on without these, and a checkpoint waits for them.
       parkedSources: parkedNames,
       datasetStatus,
       postingsKept: offers.length,
@@ -1505,16 +1173,11 @@ async function main() {
       unreachableBoards: totalErrors,
       rateLimitedBoards: totalRateLimitedBoards,
       retiredBoardsSkipped: totalRetiredBoardsSkipped,
-      // `domainFilterActive` is not derivable from the two counts: zero skipped
-      // boards is equally what an absent domain_filter and a permissive one
-      // produce, and a caller comparing two sweeps needs to know which.
+      // Two zeros below can mean no filter or one that let every board pass.
       domainFilterActive: Boolean(domainFilter),
       domainGatedBoards,
       domainGatedPostings,
       dnsPacing: { delayed: pacing.delayed, waitedMs: Math.round(pacing.waitedMs) },
-      // portals.yml settings this sweep ignored because it does not read them
-      // while another scan path does. Absent when nothing is ignored,
-      // so a payload for a plain portals.yml stays what it was.
       ...(ignoredScanSettings.length ? { ignoredSettings: ignoredScanSettings } : {}),
       saved,
       offers: offers.map(o => ({
@@ -1541,32 +1204,17 @@ async function main() {
   log(`\n${pipelineRunHint()}`);
 }
 
-// Only run main() when invoked directly, not when imported by tests.
 if (isMainModule(import.meta.url)) {
-  // Once main() settles, set the exit code and let the process end on its own
-  // when the event loop drains. On Windows, calling process.exit() right away
-  // made the run abort: Node 23 and later assert in libuv when process.exit()
-  // runs right after a request, until the fix in 24.20.0 and 26.7.0
-  // (nodejs/node#56645), and the run ends with a crash code instead of 0 or 1.
-  // Measured 2026-11-13 on Node 24.14.1 with --limit 3 --dry-run: a Greenhouse
-  // sweep aborted 4 times out of 4, and so did one that failed after the sweep;
-  // an Ashby sweep aborted 3 times out of 4.
-  //
-  // The timer keeps an earlier change's guarantee: if something still holds the loop open
-  // after the summary (a keep-alive socket, or a request aborting just as the
-  // summary prints), the process exits anyway after EXIT_BACKSTOP_MS. unref()
-  // keeps the timer itself from holding the process open, so a run whose loop
-  // drains never waits for it.
+  // The process ends by itself when its last events are done. On Windows, process.exit() right after a request ends some
+  // Node versions with a crash code (nodejs/node#56645). The timer is for a socket that stays open after the summary, and
+  // unref() keeps the timer itself from holding the process.
   const EXIT_BACKSTOP_MS = 5_000;
   const exitWhenDrained = (code) => {
     mainSettled = true;
     process.exitCode = code;
     setTimeout(() => {
-      // Exit from a write-completion callback, queued after whatever is already
-      // buffered, so a piped summary flushes first. `writableLength > 0` is not a
-      // reliable "wait for drain" signal — `drain` only fires for a write that
-      // returned false (past the high-water mark), so bytes queued below it would
-      // never drain and the process would hang (the opposite of the intent).
+      // In the callback of a write, so that a piped summary is out first. Waiting for `drain` could wait forever: it comes only
+      // after a write that returned false.
       process.stdout.write('', () => process.exit(code));
     }, EXIT_BACKSTOP_MS).unref();
   };

@@ -1,6 +1,4 @@
-// The full sweep hands a provider that pays extra per posting (Workday's detail
-// requests) the title decision processJobs() applies afterwards, so no request
-// goes to a title the sweep then drops.
+// A provider that needs one more request per posting (Workday) gets the title filter, so it asks for none that the sweep then drops.
 import { readFileSync } from 'fs';
 import { join } from 'path';
 import { pass, fail, ROOT } from './helpers.mjs';

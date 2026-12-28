@@ -1,25 +1,6 @@
-// tests/scan-dedup-requisition.test.mjs — company+role dedupe honours
-// requisition IDs.
-//
-// The company+role key collapses same-titled postings so a role re-listed at a
-// new URL is not evaluated twice. That is wrong when the employer runs two
-// genuinely different requisitions under one title at the same time. Live
-// shape: UBC posted "Programmer Analyst I" as JR25919 (Automation Solution
-// Delivery) and JR25853 (Facilities). JR25919 was in the tracker with
-// "req JR25919" in its notes, and the scan dropped JR25853 as a duplicate on
-// the day it closed.
-//
-// The halves this file gates:
-//   - the requisition parse: Workday URL tails and labelled notes agree, and
-//     Workday's `-N` repost suffix is the same requisition;
-//   - a seeded row that named no requisition does not hide a later posting
-//     that names one, including an Applied row. A candidate that names none
-//     stays a duplicate;
-//   - end to end through the CLI: the labelled tracker row lets JR25853 through
-//     once (not again on a second run), and an Applied row with no requisition
-//     lets later labelled openings through;
-//   - a pipeline row whose scan-history write never landed keeps the
-//     duplicate, since its requisition id was lost rather than absent.
+// Two openings with one title are told apart by their requisition ids: UBC had "Programmer Analyst I" as JR25919 and as
+// JR25853, and the second was hidden by the first. A known row without an id does not hide a later one that names an id,
+// not even an application. A posting that names none stays a duplicate.
 import { pass, fail, ROOT, NODE, rmSync } from './helpers.mjs';
 import { mkdtempSync, writeFileSync, readFileSync, existsSync, mkdirSync } from 'fs';
 import { tmpdir } from 'os';
@@ -47,11 +28,7 @@ const trackerWith = (notes, { company = 'UBC', role = 'Programmer Analyst I' } =
 | 1 | 2026-09-14 | ${company} | ${role} | 4.2/5 | Applied | ✅ | [001](../reports/001-ubc-2026-09-14.md) | ${notes} |
 `;
 
-// ── 1. Requisition parse ─────────────────────────────────────────────────────
-// Each case lists EVERY form the source may name. One form when the source is
-// known (a Workday URL strips the -N repost suffix, a non-Workday URL keeps the
-// label whole); both forms when only a labelled note is available, so the
-// decision never has to guess which board the note came from.
+// Each case lists every form a source can mean: one for a known URL (Workday drops its -N, others keep it), and both for a note alone.
 {
   const cases = [
     [{ url: `${WD}/Programmer-Analyst-I_JR25853` }, ['JR25853'], 'Workday URL tail'],
@@ -85,7 +62,6 @@ const trackerWith = (notes, { company = 'UBC', role = 'Programmer Analyst I' } =
   }
 }
 
-// ── 2. Decision is conservative ──────────────────────────────────────────────
 {
   const checks = [
     [new Set(['JR25919']), ['JR25853'], true, 'different labelled requisition is distinct'],
@@ -108,7 +84,6 @@ const trackerWith = (notes, { company = 'UBC', role = 'Programmer Analyst I' } =
   }
 }
 
-// ── 3. Seeding reads every source ────────────────────────────────────────────
 {
   const requisitionsByBase = new Map();
   collectSeenCompanyRoles({
@@ -117,8 +92,7 @@ const trackerWith = (notes, { company = 'UBC', role = 'Programmer Analyst I' } =
     scanHistoryText: `url\tfirst_seen\tportal\ttitle\tcompany\tstatus\tlocation\n${WD}/Programmer-Analyst-I_JR25919\t2026-09-14\tUBC\tProgrammer Analyst I\tUBC\tadded\tVancouver\n`,
   }, { requisitionsByBase });
   const seeded = requisitionsByBase.get(companyRoleDedupKey('UBC', 'Programmer Analyst I'));
-  // The note has no -N suffix, so it contributes one form — the same one the
-  // two URLs contribute.
+  // The note has no -N, so it gives one form, the same as the two URLs.
   if (seeded && seeded.size === 1 && seeded.has('JR25919')) {
     pass('collectSeenCompanyRoles: tracker note, pipeline URL and scan-history URL all seed the same requisition');
   } else {
@@ -126,7 +100,7 @@ const trackerWith = (notes, { company = 'UBC', role = 'Programmer Analyst I' } =
   }
 }
 
-// ── 3a. Google: a second opening with the same title and city is not a duplicate
+// Google: a second opening with the same title and city is not a duplicate.
 {
   const G = 'https://www.google.com/about/careers/applications/jobs/results/';
   const seenOpening = `${G}100000000000000001-software-engineer`;
@@ -147,10 +121,7 @@ const trackerWith = (notes, { company = 'UBC', role = 'Programmer Analyst I' } =
   const same = requisitionIdsForDedup({ url: `${G}100000000000000001` });
   if (!isDistinctRequisition(seeded, same)) pass('the same Google job id, slugged or not, is still a duplicate');
   else fail('the same Google job id was treated as a distinct requisition');
-  // A Google URL that names no posting (the results page) is a real row that
-  // names no requisition: it seeds the wildcard. That is not proof of which
-  // opening it was, so a later opening that names a job id comes back, and a
-  // later row that names none stays hidden.
+  // The results page of Google names no posting, so its row names no requisition: a later opening with an id comes back, and one without stays hidden.
   const noId = seed(`url\tfirst_seen\tportal\ttitle\tcompany\tstatus\tlocation\n${G}?q=software-engineer\t2026-10-01\tGoogle\tSoftware Engineer\tGoogle\tadded\tZurich\n`);
   const wildcard = noId.requisitionsByBase.get(noId.base);
   if (wildcard && wildcard.size === 1 && wildcard.has(ANY_REQUISITION)) pass('a Google URL with no job id seeds the wildcard requisition');
@@ -159,16 +130,13 @@ const trackerWith = (notes, { company = 'UBC', role = 'Programmer Analyst I' } =
   else fail('a Google row with no job id hid a later opening that names a job id');
   if (wildcard && !isDistinctRequisition(wildcard, [])) pass('a Google row with no job id still hides a later row that names none');
   else fail('a Google row with no job id let a later row with no id through');
-  // A row with an empty URL is skipped by the seeder outright, so it seeds
-  // nothing at all (kept apart from the wildcard case above).
+  // A row without a URL gives no key at all.
   const noUrl = seed(`url\tfirst_seen\tportal\ttitle\tcompany\tstatus\tlocation\n\t2026-10-01\tGoogle\tSoftware Engineer\tGoogle\tadded\tZurich\n`);
   if (noUrl.requisitionsByBase.get(noUrl.base) === undefined) pass('a scan-history row with an empty URL seeds nothing');
   else fail('a scan-history row with an empty URL was seeded');
 }
 
-// An Applied row with no requisition in its notes is not proof of which
-// opening was applied to. The same title posted again with an id comes back.
-// The same title posted again with no id stays hidden.
+// An applied row without an id does not say which opening it was: the same title with an id comes back, without one it stays hidden.
 {
   const requisitionsByBase = new Map();
   collectSeenCompanyRoles({
@@ -193,7 +161,6 @@ const trackerWith = (notes, { company = 'UBC', role = 'Programmer Analyst I' } =
   }
 }
 
-// ── 3b. A tracker with a URL column passes the URL through ───────────────────
 {
   const requisitionsByBase = new Map();
   collectSeenCompanyRoles({
@@ -212,7 +179,6 @@ const trackerWith = (notes, { company = 'UBC', role = 'Programmer Analyst I' } =
   }
 }
 
-// ── 4. END-TO-END: two scan runs over the two-requisition board ─────────────
 const UBC_BOARD = {
   company: 'UBC', role: 'Programmer Analyst I', titleFilter: 'Programmer Analyst',
   careersUrl: 'https://ubc.wd10.myworkdayjobs.com/ubcstaffjobs', script: 'tests/fixtures/two-requisition-board.mjs',
@@ -252,8 +218,7 @@ tracked_companies:
       script: ${board.script}
 `);
 
-    // An inherited CALLBACK_* override (a shell or CI setting) could point
-    // the child away from this temp folder, so none of them pass through.
+    // None of the shell's CALLBACK_* settings, which could lead the child out of this folder.
     const inherited = Object.fromEntries(Object.entries(process.env)
       .filter(([k]) => !k.toUpperCase().startsWith('CALLBACK_')));
     const scan = () => execFileSync(NODE, [join(ROOT, 'engine/scan.mjs')], {
@@ -318,9 +283,7 @@ for (const notes of ['Req #25919; applied', 'req 25919; applied']) {
 }
 
 {
-  // Mixed representations of one requisition: the note carries Workday's -N
-  // repost suffix, the board URL does not. Before the suffix rule was shared,
-  // the note read as a third requisition and the applied JR25919 was re-queued.
+  // The note has the -N of Workday and the URL of the board does not: still the job the person applied to.
   try {
     const { afterFirst, afterSecond } = runScanTwice('req JR25919-1; applied');
     if (afterFirst.length === 1 && afterFirst[0].includes('_JR25853') && afterSecond.length === 1) {
@@ -334,11 +297,7 @@ for (const notes of ['Req #25919; applied', 'req 25919; applied']) {
 }
 
 {
-  // The other half of the same ambiguity, on a board where the -N suffix is
-  // part of the ID. The tracker note names `req ABC123-1` with no URL column;
-  // the Lever posting's own form is `ABC123-1`. Guessing the Workday reading
-  // (`123`) for the note made the applied posting look distinct and re-queued
-  // it; carrying both forms recognises it, and only ABC123-2 is queued.
+  // On a board where -N is part of the id, the note `req ABC123-1` without a URL is the posting ABC123-1, so only ABC123-2 is new.
   try {
     const { afterFirst, afterSecond } = runScanTwice('req ABC123-1; applied', LEVER_BOARD);
     if (afterFirst.length === 1 && afterFirst[0].includes('/acme/a2') && afterSecond.length === 1) {
@@ -368,9 +327,6 @@ for (const notes of ['Req #25919; applied', 'req 25919; applied']) {
   }
 }
 
-
-// ── 5. Review regressions (second round) ───────────────────────────
-// Each block pins one finding from the review of the both-forms parser.
 {
   const eq = (label, actual, expected) => {
     const a = JSON.stringify(actual);
@@ -381,9 +337,7 @@ for (const notes of ['Req #25919; applied', 'req 25919; applied']) {
   const ids = requisitionIdsForDedup;
   const lever = 'https://jobs.lever.co/acme/a1';
 
-  // 5a. Prefixes and punctuation identify a requisition. Stripping the
-  // leading letters made ABC123-1 and XYZ123-1 both read 1231, so one seeded
-  // requisition suppressed the other.
+  // The letters count: without them ABC123-1 and XYZ123-1 would be one.
   for (const [a, b] of [['ABC123-1', 'XYZ123-1'], ['ABC123-1', 'ABC1231']]) {
     eq(`prefix kept: ${a} and ${b} on a non-Workday board are distinct`,
       isDistinctRequisition(new Set(ids({ url: lever, text: `req ${a}` })), ids({ url: lever, text: `req ${b}` })), true);
@@ -393,8 +347,7 @@ for (const notes of ['Req #25919; applied', 'req 25919; applied']) {
   eq('prefix kept: glued JR-10423 is literal', ids({ text: 'JR-10423' }), ['JR-10423']);
   eq('prefix kept: bare R_ token keeps its prefix', ids({ text: 'R_1488728' }), ['R_1488728']);
 
-  // 5b. A separated label (`JR 25919`, `JR:25919`) is the same requisition as
-  // the URL tail `_JR25919`; glued punctuation (`JR-25919`) is part of the ID.
+  // `JR 25919` and `JR:25919` are the `_JR25919` of the URL. In `JR-25919` the dash is part of the id.
   for (const text of ['JR 25919', 'JR:25919', 'jr: #25919', 'JR #25919']) {
     eq(`separated label: "${text}" re-attaches JR`, ids({ text }), ['JR25919']);
   }
@@ -406,10 +359,8 @@ for (const notes of ['Req #25919; applied', 'req 25919; applied']) {
   eq('separated label: literal JR-25919 and JR25919 stay distinct on a non-Workday board',
     isDistinctRequisition(new Set(ids({ url: lever, text: 'JR-25919' })), ids({ url: lever, text: 'JR25919' })), true);
 
-  // 5c. Numeric-only text (`Req #25919`) may have dropped a prefix, so it is
-  // not a requisition id. As a candidate it yields no form and stays a
-  // duplicate. As a seed it records only the wildcard, which does not hide a
-  // later row that names an id. A numeric Workday URL tail is still usable.
+  // A number alone (`Req #25919`) can lack its prefix, so it is no id: such a posting stays a duplicate, and such a row does
+  // not hide one that names an id. The number of a Workday URL is one.
   for (const text of ['Req #25919', 'req 25919', 'req 25919-1']) {
     eq(`numeric-only note: "${text}" yields no form`, ids({ text }), []);
     eq(`numeric-only note: "${text}" as a candidate is never distinct`,
@@ -426,20 +377,15 @@ for (const notes of ['Req #25919; applied', 'req 25919; applied']) {
   }
   eq('numeric Workday URL tail is still a form', ids({ url: 'https://acme.wd1.myworkdayjobs.com/jobs/job/Engineer_25919' }), ['25919']);
 
-  // 5d. A known Workday URL whose last segment has no underscore yields no
-  // URL form; the labelled text must then use ONLY the stripped form, or a
-  // non-Workday JR25919-1 seen earlier could suppress the Workday candidate
-  // through the unstripped one.
+  // A Workday URL without an id: its text gives only the form without -N, or JR25919-1 of another board could hide it.
   const workday = 'https://acme.wd1.myworkdayjobs.com/careers/job/London/Engineer';
   eq('known Workday URL without an underscore: only the stripped text form', ids({ url: workday, text: 'req JR25919-1' }), ['JR25919']);
   eq('known Workday URL without an underscore: a seeded literal JR25919-1 does not suppress it',
     isDistinctRequisition(new Set(['JR25919-1']), ids({ url: workday, text: 'req JR25919-1' })), true);
   eq('no URL: both forms, as before', ids({ text: 'req JR25919-1' }), ['JR25919-1', 'JR25919']);
 
-  // 5e. Requisitions are recorded under the key that matched, so a
-  // requisition seen only in New York cannot suppress a new London opening,
-  // while a locationless candidate still meets the aggregate of located rows
-  // and a locationless wildcard row still meets every located candidate.
+  // Ids count under the key that matched: one seen only in New York does not hide a job in London. A posting without a place
+  // still meets all rows, and a row without a place all postings.
   const history = `url\tfirst_seen\tportal\ttitle\tcompany\tstatus\tlocation
 ${workday}_JR100\t2026-09-22\tAcme\tEngineer\tAcme\tadded\tLondon
 ${workday.replace('London', 'New-York')}_JR200\t2026-09-22\tAcme\tEngineer\tAcme\tadded\tNew York
@@ -474,12 +420,8 @@ ${workday.replace('London', 'New-York')}_JR200\t2026-09-22\tAcme\tEngineer\tAcme
   }
 }
 
-// ── 6. Only the pipeline write landed ──────────────────────
-// The scanner writes pipeline.md first and scan-history second, and a
-// provider-only requisition id lives in scan-history alone. When the history
-// write fails, the pipeline row has lost its id, not named none, so a new URL
-// for the same requisition must stay a duplicate. Once history has the row,
-// the id is back; a history row that names no id lets a labelled opening in.
+// When only the pipeline write landed, the id is lost, not missing. So a new URL of that requisition stays a duplicate,
+// until history has the row again.
 {
   const offer = (url, requisitionId) => ({
     url, company: 'Acme', title: 'Engineer', source: 'fixture', ...(requisitionId ? { requisitionId } : {}),

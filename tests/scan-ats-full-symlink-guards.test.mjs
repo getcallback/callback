@@ -1,5 +1,4 @@
-// Regression guards for scan-ats-full.mjs loadCompanyList(): symlink refusal,
-// atomic cache writes, and path traversal rejection.
+// loadCompanyList() refuses links and names that lead out of its folder, and writes its cache in one step.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

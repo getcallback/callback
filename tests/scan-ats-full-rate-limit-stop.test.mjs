@@ -1,5 +1,4 @@
 // Lasting throttling parks a source with a checkpoint, and the sweep goes on.
-// Run: node --test tests/scan-ats-full-rate-limit-stop.test.mjs
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

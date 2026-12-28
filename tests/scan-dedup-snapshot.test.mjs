@@ -1,16 +1,6 @@
-// tests/scan-dedup-snapshot.test.mjs — one read per dedup source per scan run.
-//
-// A scan run used to parse scan-history.tsv three separate times and
-// pipeline.md/applications.md twice each. `loadDedupSnapshot` reads each file once and hands the text to the
-// three collectors, so the run operates on one coherent snapshot.
-//
-// The expected values below are written by hand. They must never be regenerated
-// from the code under test: that would prove nothing.
-//
-// The fixture has a row for each rule that could silently diverge: an old
-// `added` row (its URL stays known, its company and title are free again after
-// 90 days), a posting that closed, two rows of an older version's cooldown, a
-// legacy 7-column row, and a cosmetic utm query param.
+// One read of each file per scan gives all that dedup needs. The expected values are written by hand and never made by the
+// code under test. The fixture has a row for each rule: an old `added` row, a closed posting, the cooldown of an older
+// version, a row with 7 columns and a utm parameter.
 import { pass, fail } from './helpers.mjs';
 import { mkdtempSync, writeFileSync, mkdirSync, rmSync } from 'fs';
 import { tmpdir } from 'os';
@@ -75,9 +65,7 @@ const GOLDEN = {
   ],
 };
 
-// The module-level data/ paths are anchored to CALLBACK_ROOT (frozen at
-// module load), so a chdir can no longer retarget them: each call receives the
-// sandbox's explicit paths through loadDedupSnapshot's path-options seam.
+// Each call gets explicit paths, because the module's own are fixed when it loads.
 function inSandbox(files, fn) {
   const dir = mkdtempSync(join(tmpdir(), 'dedup-snapshot-'));
   mkdirSync(join(dir, 'data'), { recursive: true });
@@ -100,7 +88,6 @@ function sameArray(actual, expected) {
   return actual.length === expected.length && actual.every((v, i) => v === expected[i]);
 }
 
-// ── 1. Golden equivalence on the full fixture ───────────────────────────────
 {
   const snapshot = inSandbox(
     { 'scan-history.tsv': HISTORY, 'pipeline.md': PIPELINE, 'applications.md': APPLICATIONS },
@@ -120,7 +107,7 @@ function sameArray(actual, expected) {
   }
 }
 
-// ── 2. The day must actually reach the collectors ───────────────────────────
+// The day reaches the readers.
 {
   const files = { 'scan-history.tsv': HISTORY, 'pipeline.md': PIPELINE, 'applications.md': APPLICATIONS };
   const early = inSandbox(files, (paths) => loadDedupSnapshot({ ...paths, today: '2026-02-01' }));
@@ -131,7 +118,7 @@ function sameArray(actual, expected) {
   }
 }
 
-// ── 3. Fresh install: absent files degrade to empty, never throw ────────────
+// A fresh install: missing files are empty.
 {
   try {
     const snapshot = inSandbox({}, (paths) => loadDedupSnapshot({ ...paths, today: TODAY }));
@@ -148,9 +135,7 @@ function sameArray(actual, expected) {
   }
 }
 
-// ── 4. Empty file ≡ absent file ─────────────────────────────────────────────
-// readIfExists hands '' to the collectors for an absent file; a zero-byte file
-// must land in the same place.
+// An empty file is the same as none.
 {
   const snapshot = inSandbox(
     { 'scan-history.tsv': '', 'pipeline.md': '', 'applications.md': '' },

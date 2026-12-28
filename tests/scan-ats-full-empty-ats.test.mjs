@@ -1,4 +1,4 @@
-// A bare --ats, an empty --ats, or a leftover word used to mean every source.
+// A bare --ats, an empty --ats and a leftover word are errors: none may mean every source.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';

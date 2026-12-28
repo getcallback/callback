@@ -1,12 +1,5 @@
-// tests/scan-dedup-expired-release.test.mjs — a company+role key seeded by an
-// `added` scan-history row is released once a later `skipped_expired` row
-// records the same URL.
-//
-// Live shape: Acme posts "Staff Platform Engineer", a scan adds it, the posting
-// closes and a later scan records the URL as skipped_expired. Acme then opens a
-// new requisition with the same title at a new URL and no requisition id. The
-// `added` row kept seeding the key, so the new req was dropped as a duplicate
-// on every scan.
+// A company and title are free again when a later `skipped_expired` row records the URL of the `added` row. A company that
+// opens the job again under a new URL, without a requisition id, would else be hidden in every scan.
 import { pass, fail } from './helpers.mjs';
 import {
   collectSeenCompanyRoles,
@@ -23,7 +16,7 @@ const row = (url, date, status) => `${url}\t${date}\tgreenhouse\tStaff Platform 
 const history = (...rows) => `${[HEADER, ...rows].join('\n')}\n`;
 
 const key = companyRoleDedupKey('Acme', 'Staff Platform Engineer', 'Remote');
-// A new requisition at a new URL that names no requisition id.
+// It names no requisition id.
 const isDuplicate = (scanHistoryText) => {
   const requisitions = new Map();
   const seen = collectSeenCompanyRoles({ scanHistoryText }, { requisitionsByBase: requisitions, today: '2026-12-02' });
