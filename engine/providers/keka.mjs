@@ -5,6 +5,7 @@ import { fetchJsonWithRetry } from './_http.mjs';
 import { htmlToText } from './_html-to-text.mjs';
 import { coerceId } from './_ids.mjs';
 import { safeEncodeURIComponent } from './_safe-url.mjs';
+import { toEpochMs } from './_dates.mjs';
 
 // Keka provider — a single-company ATS adapter (→ tracked_companies:). Keka
 // is an HR/ATS platform used by many mid-size employers in India; each tenant
@@ -60,13 +61,6 @@ export function resolveOrigin(entry) {
     return `https://${host}`;
   }
   return null;
-}
-
-/** @param {unknown} value @returns {number | undefined} */
-function toEpochMs(value) {
-  if (typeof value !== 'string' || !value) return undefined;
-  const parsed = Date.parse(value);
-  return Number.isNaN(parsed) ? undefined : parsed;
 }
 
 /**

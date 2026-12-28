@@ -162,9 +162,6 @@ test('parseHireHiveJob drops rows without a title or a trusted posting URL, keep
   assert.equal('description' in bare, false);
   assert.equal('requisitionId' in bare, false, 'the posting id is never a requisition id');
 
-  const epoch = parseHireHiveJob(item({ published_date: '1970-01-01T00:00:00Z' }), 'Acme');
-  assert.equal(epoch?.postedAt, 0);
-
   const textOnly = parseHireHiveJob(item({ description: { html: '', text: 'Plain text body' } }), 'Acme');
   assert.equal(textOnly?.description, 'Plain text body');
 });

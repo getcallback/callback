@@ -273,7 +273,7 @@ export function isBlockedAddress(address) {
 // DNS. No site is published at either address, so an answer whose only
 // private addresses are these is a filter at work, not a host resolving into
 // private space.
-export const SINKHOLE_ADDRESSES = new Set(['0.0.0.0', '::']);
+const SINKHOLE_ADDRESSES = new Set(['0.0.0.0', '::']);
 
 /**
  * Is this address a DNS filter's answer for a blocked name?

@@ -52,7 +52,6 @@ test('a clean CV scores A and passes', () => {
   assert.equal(critical(clean), false);
   assert.ok(isPass(clean, DEFAULT_MIN_SCORE));
   assert.equal(has(clean, 'no phone number'), false);
-  assert.equal(clean.keywordCoverage, null);
 });
 
 test('two missing sections are critical', () => {
@@ -200,11 +199,4 @@ test('an email and a phone number count only where a reader can see them', () =>
 test('columns are flagged', () => {
   assert.ok(has(audit({ extraBody: '<style>.grid{column-count:10;}</style>' }), 'multi-column'));
   assert.ok(has(audit({ extraBody: '<div style="columns: 2">a b</div>' }), 'multi-column'));
-});
-
-test('keywords are counted beside the score, never in it', () => {
-  const result = auditAts(buildCleanHtml(), { keywords: 'python, kubernetes, rust' });
-  assert.equal(result.keywordCoverage.percent, 67);
-  assert.ok(result.keywordCoverage.missing.includes('rust'));
-  assert.equal(result.score, audit().score);
 });

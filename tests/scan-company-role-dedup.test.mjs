@@ -10,7 +10,7 @@
 // key in memory only), run 2 re-seeded from applications.md, found the key
 // absent, and the DC req cleared both the URL check and the role check.
 //
-// The unit checks exercise `loadSeenCompanyRoles` (the filesystem wrapper)
+// The unit checks exercise `loadDedupSnapshot`, which reads the files,
 // rather than the pure collector, because the defect was in which sources get
 // wired in, not in how any one source is parsed. The last check is end-to-end —
 // two real `scan.mjs` runs over a fixture board — because the defect is in the
@@ -20,7 +20,7 @@ import { mkdtempSync, writeFileSync, readFileSync, existsSync, rmSync, mkdirSync
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { execFileSync } from 'child_process';
-import { loadSeenCompanyRoles, companyRoleDedupKey } from '../engine/scan.mjs';
+import { loadDedupSnapshot, companyRoleDedupKey } from '../engine/scan.mjs';
 
 console.log('\nscan.mjs — company+role dedupe survives between runs');
 
@@ -50,11 +50,11 @@ function sandbox({ tracker = EMPTY_TRACKER, history = '', pipeline = '' } = {}) 
 }
 
 function seenFor(paths, policy = {}) {
-  return loadSeenCompanyRoles(paths.appsPath, undefined, {
-    policy,
+  return loadDedupSnapshot(policy, undefined, {
     scanHistoryPath: paths.scanHistoryPath,
     pipelinePath: paths.pipelinePath,
-  });
+    applicationsPath: paths.appsPath,
+  }).seenCompanyRoles;
 }
 
 const KEY = companyRoleDedupKey('Anduril', 'Strategic Finance');

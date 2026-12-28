@@ -17,7 +17,7 @@
 //
 // The prefix cannot collide with a real keyword: a job title never contains a
 // colon-suffixed "word", and an entry is one keyword, not a sentence.
-export const WORD_PREFIX = 'word:';
+const WORD_PREFIX = 'word:';
 
 // `stem:` is the other half of the same question, and it exists because the two
 // halves are NOT the same setting seen from two sides.
@@ -31,7 +31,7 @@ export const WORD_PREFIX = 'word:';
 // and only one of them is usually wanted. `stem:` lets an entry ask for the one
 // it means. Under today's substring default that is already a narrowing rather
 // than a no-op: it is what separates Agentforce from Reagents.
-export const STEM_PREFIX = 'stem:';
+const STEM_PREFIX = 'stem:';
 
 function escapeForRegExp(s) {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -117,7 +117,7 @@ function compilePrefixedKeyword(kw) {
 // so the comparison stays symmetric.
 // Not engine/lib/ascii-fold.mjs: that one deletes everything outside [a-z0-9]
 // (spaces, ".NET", "L&D"), and here those characters are part of the keyword.
-export function foldAccents(s) {
+function foldAccents(s) {
   return String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 }
 
@@ -219,7 +219,7 @@ export function compileContentTraits(value) {
 // Each side keeps compileKeyword's rule (`word:`, `stem:`, short acronyms).
 // An old build reads the whole entry as one substring that no title contains,
 // so the entry fails open there rather than vetoing too much.
-export const UNLESS_SEPARATOR = /\s+unless\s+/;
+const UNLESS_SEPARATOR = /\s+unless\s+/;
 
 /**
  * Compile one `title_filter.negative` entry into a matcher.
@@ -227,7 +227,7 @@ export const UNLESS_SEPARATOR = /\s+unless\s+/;
  * @param {string} kw - already trimmed and lowercased.
  * @returns {(lower: string) => boolean} true when the entry vetoes the title.
  */
-export function compileNegativeKeyword(kw) {
+function compileNegativeKeyword(kw) {
   const parts = kw.split(UNLESS_SEPARATOR);
   if (parts.length !== 2 || !parts[0].trim()) return compileKeyword(kw);
   const veto = compileKeyword(parts[0].trim());
@@ -343,7 +343,7 @@ function normalizeKeywords(arr, compile) {
  * @param {string} kw - already trimmed and lowercased.
  * @returns {(lower: string) => boolean}
  */
-export function compileDomainKeyword(kw) {
+function compileDomainKeyword(kw) {
   return compileAndGroup(kw, compileDomainTerm);
 }
 

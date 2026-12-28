@@ -7,6 +7,8 @@ import { safeEncodeURIComponent } from './_safe-url.mjs';
 import { coerceId } from './_ids.mjs';
 import { cachedLookup } from './_cached-lookup.mjs';
 import { markTruncated } from '../lib/board-truncation.mjs';
+import { toEpochMs } from './_dates.mjs';
+import { maxPagesOf } from './_config-utils.mjs';
 
 // Lumesse TalentLink (Cornerstone) career sites — one employer per entry, so
 // entries go under `tracked_companies:`.
@@ -129,7 +131,7 @@ export function resolveBoard(raw, { vendorOnly = true } = {}) {
  * @param {unknown} raw
  * @returns {{foHost: string, siteId: string} | null}
  */
-export function resolveSiteLink(raw) {
+function resolveSiteLink(raw) {
   if (typeof raw !== 'string' || !raw) return null;
   let u;
   try {
@@ -229,14 +231,6 @@ function isSiteValues(v) {
   if (typeof v !== 'string') return false;
   const [host, id, detail, extra] = v.split(' ');
   return extra === undefined && FO_HOST_RE.test(host || '') && SITE_ID_RE.test(id || '') && /^https:\/\/[^\s?#]+$/.test(detail || '');
-}
-
-/** @param {unknown} value */
-function toEpochMs(value) {
-  if (typeof value === 'number') return Number.isFinite(value) ? value : undefined;
-  if (typeof value !== 'string' || !value) return undefined;
-  const parsed = /^\d+$/.test(value) ? Number(value) : Date.parse(value);
-  return Number.isNaN(parsed) ? undefined : parsed;
 }
 
 /** @param {unknown} s */
@@ -346,13 +340,6 @@ export function parseJobsResponse(json, { detailPage, company, locations, jobIdP
   return { jobs, rawCount: rows.length, total };
 }
 
-/** @param {any} entry */
-function resolveMaxPages(entry) {
-  const v = entry?.max_pages;
-  if (Number.isInteger(v) && v > 0) return Math.min(v, MAX_PAGES_CAP);
-  return DEFAULT_MAX_PAGES;
-}
-
 /** @param {string} siteId */
 function apiHeaders(siteId) {
   return {
@@ -441,7 +428,7 @@ export default {
       }
     }
 
-    const maxPages = Math.min(resolveMaxPages(entry), probing ? ctxMaxPages : Infinity);
+    const maxPages = Math.min(maxPagesOf(entry, DEFAULT_MAX_PAGES, MAX_PAGES_CAP), probing ? ctxMaxPages : Infinity);
     const jobs = [];
     const seen = new Set();
     /** @type {'complete'|'cap'|'fetch-error'} */

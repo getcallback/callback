@@ -2,9 +2,8 @@
 // parseAmount() lets a unit written on one bound of a range apply to the other
 // ("80-90k", "60-80 万"). It did that even when the other bound was already
 // written out in full, so "$90,000 - 120k" read as $120,000 to $90,000,000 and
-// "6000-1万" as 10,000 to 60,000,000. prescore, salary-gap and the providers
-// that read a free-text salary range (Homerun, Zoho Recruit, d.vinci) all go
-// through it.
+// "6000-1万" as 10,000 to 60,000,000. The providers that read a free-text salary
+// range (Homerun, Zoho Recruit, d.vinci) all go through it.
 //
 // Run:  node --test tests/salary-text-range-unit.test.mjs
 

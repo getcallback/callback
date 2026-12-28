@@ -12,7 +12,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { appendToPipeline, appendToScanHistory, collectSeenCompanyRoles, collectSeenUrls, isOfferSeen, matchesSeenCompanyRole, companyRoleDedupKey, requisitionIdsForDedup, unrecordedOffers } from '../engine/scan.mjs';
+import { appendToPipeline, appendToScanHistory, collectSeenCompanyRoles, collectSeenUrls, isOfferSeen, matchesSeenCompanyRole, companyRoleDedupKey, requisitionIdsForDedup, unrecordedOffersInHistory } from '../engine/scan.mjs';
 
 const REMOTE = 'https://mx.linkedin.com/jobs/view/manager-4492212791';
 const offer = (over = {}) => ({
@@ -168,7 +168,7 @@ test('the same posting cached under two filenames writes one observational histo
     writeFileSync(f.scanHistoryPath, '');
     const second = offer({ url: 'local:jds/clarios-commodity-manager-other0000.md' });
     for (let scan = 0; scan < 2; scan++) {
-      const fresh = unrecordedOffers([offer(), second], 'skipped_title', readFileSync(f.scanHistoryPath, 'utf8'));
+      const [fresh] = unrecordedOffersInHistory([['skipped_title', [offer(), second]]], f.scanHistoryPath);
       await appendToScanHistory(fresh, '2026-11-26', 'skipped_title', { historyPath: f.scanHistoryPath, historyPolicy: f.historyPolicy });
     }
     const rows = readFileSync(f.scanHistoryPath, 'utf8').split('\n').filter((line) => line.includes('skipped_title'));

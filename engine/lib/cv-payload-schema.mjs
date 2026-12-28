@@ -89,7 +89,7 @@ function hasText(value) {
  * "JavaScript, [object Object]". A quantifier of `some` would let exactly the
  * junk this module exists to catch through on the strength of its neighbours.
  */
-export function hasRenderableItems(value) {
+function hasRenderableItems(value) {
   if (Array.isArray(value)) return value.length > 0 && value.every(item => hasText(item));
   return hasText(value);
 }

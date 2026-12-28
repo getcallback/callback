@@ -51,9 +51,11 @@
 
 import { decodeEntities } from './_html-entities.mjs';
 import { fetchJsonWithRetry, sleep } from './_http.mjs';
-import { safeEncodeURIComponent } from './_safe-url.mjs';
+import { assertTrustedUrl, safeEncodeURIComponent } from './_safe-url.mjs';
 import { isWorkModelOnly } from './greenhouse.mjs';
 import { markTruncated } from '../lib/board-truncation.mjs';
+import { toEpochMs } from './_dates.mjs';
+import { maxPagesOf } from './_config-utils.mjs';
 
 // `oraclecloud(?:[1-9][0-9]?)?` = oraclecloud.com plus oraclecloud1.com …
 // oraclecloud99.com. No leading zero, at most two digits — a bounded family,
@@ -89,7 +91,7 @@ const BRANDED_HOST_RE = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-
  * @param {any} entry
  * @returns {string|null}
  */
-export function brandedOracleHost(entry) {
+function brandedOracleHost(entry) {
   const raw = entry?.oracle_host;
   if (typeof raw !== 'string') return null;
   const host = raw.trim().toLowerCase();
@@ -101,31 +103,7 @@ function isTrustedOracleHost(hostname, branded) {
   return ORACLE_HOST_RE.test(hostname) || (branded !== null && hostname.toLowerCase() === branded);
 }
 
-/** @param {string} url @param {string|null} [branded] */
-function assertOracleUrl(url, branded = null) {
-  let parsed;
-  try {
-    parsed = new URL(url);
-  } catch {
-    throw new Error(`oraclecloud: invalid URL: ${url}`);
-  }
-  if (parsed.protocol !== 'https:') throw new Error(`oraclecloud: URL must use HTTPS: ${url}`);
-  if (parsed.username || parsed.password || parsed.port) {
-    throw new Error(`oraclecloud: URL must not specify credentials or a custom port: ${url}`);
-  }
-  if (!isTrustedOracleHost(parsed.hostname, branded)) {
-    throw new Error(`oraclecloud: untrusted hostname "${parsed.hostname}" — must match *.fa[.<region>][.ocs].oraclecloud[1-99].com or the entry's oracle_host`);
-  }
-  return url;
-}
-
-// NaN-safe Date.parse — `|| undefined` would also coerce a valid epoch 0.
-// (copied from greenhouse.mjs)
-function toEpochMs(value) {
-  if (!value) return undefined;
-  const parsed = Date.parse(value);
-  return Number.isNaN(parsed) ? undefined : parsed;
-}
+const assertOracleUrl = (/** @type {string} */ url, /** @type {string | null} */ branded) => assertTrustedUrl(url, 'oraclecloud', (host) => isTrustedOracleHost(host, branded), "*.fa[.<region>][.ocs].oraclecloud[1-99].com or the entry's oracle_host");
 
 /**
  * Resolve ORC coordinates from a portal entry. `entry.api` takes precedence
@@ -177,7 +155,7 @@ export function resolveSite(entry) {
  * @param {number} offset
  * @param {number} limit
  */
-export function buildApiUrl(site, offset = 0, limit = PAGE_SIZE) {
+function buildApiUrl(site, offset = 0, limit = PAGE_SIZE) {
   // Finder grammar: `findReqs;key=val,key=val,...` — a ';' after the finder
   // name, then comma-separated key/value pairs. (A comma after findReqs 400s.)
   const finderParams = [
@@ -301,18 +279,6 @@ export function parseOracleResponse(json, site, companyName) {
   return out;
 }
 
-/**
- * Page cap for an entry: a positive integer `max_pages` up to HARD_MAX_PAGES,
- * else the default. Exported for unit tests.
- * @param {{max_pages?: unknown}} entry
- */
-export function resolveMaxPages(entry) {
-  const v = entry?.max_pages;
-  return Number.isInteger(v) && /** @type {number} */ (v) > 0
-    ? Math.min(/** @type {number} */ (v), HARD_MAX_PAGES)
-    : MAX_PAGES;
-}
-
 /** @type {Provider} */
 export default {
   id: 'oraclecloud',
@@ -330,7 +296,7 @@ export default {
     const site = resolveSite(entry);
     if (!site) throw new Error(`oraclecloud: cannot derive API URL for ${entry?.name}`);
 
-    let entryMaxPages = resolveMaxPages(entry);
+    let entryMaxPages = maxPagesOf(entry, MAX_PAGES, HARD_MAX_PAGES);
     // An entry's own max_pages is the user's choice and is kept as set. Without
     // one, a tenant that reports TotalJobsCount already bounds the walk, so the
     // default rises to cover that total, up to HARD_MAX_PAGES: a fixed 25 pages

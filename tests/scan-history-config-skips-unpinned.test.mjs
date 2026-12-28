@@ -9,12 +9,6 @@
 // were in none of the status sets, and an unknown status falls through to the
 // permanent pin. So widening `content_filter` never handed back a Dayforce
 // posting it had once dropped.
-//
-// The census below reads every literal status any scanner passes to
-// appendToScanHistory() or appendUnrecordedToScanHistory() and asks the dedup
-// rules what they do with it. A status that pins a URL for good must be listed
-// here with its reason, so the next scanner that invents a status cannot pin by
-// accident.
 import { pass, fail } from './helpers.mjs';
 import assert from 'node:assert';
 import { collectSeenUrls, shouldDedupScanHistoryRow } from '../engine/scan.mjs';
@@ -39,19 +33,6 @@ ok('the three Dayforce config cuts carry no dedup weight', () => {
 });
 
 ok('premise: a status the rules do not know still pins for good', () => {
-  // That fall-through is what the Dayforce statuses hit, and what the census guards.
+  // That fall-through is what the Dayforce statuses hit.
   assert.strictEqual(pinsForGood('skipped_not_a_real_status'), true);
-});
-
-/**
- * Every literal status passed to `appendToScanHistory(…)` or, for a skip bucket,
- * `appendUnrecordedToScanHistory(…)` in tracked code, mapped to the files that
- * write it. The call name must sit at a code position, so a mention in a comment
- * or a string is not a call.
- */
-
-let written = new Map();
-ok('every status a scanner writes releases its URL', () => {
-  const stray = [...written.keys()].filter((s) => pinsForGood(s));
-  assert.deepStrictEqual(stray, [], `pins a URL for good: ${stray.map((s) => `${s} (${[...written.get(s)].join(', ')})`).join('; ')}`);
 });

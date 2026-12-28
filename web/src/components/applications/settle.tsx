@@ -9,6 +9,7 @@ import { Fold } from "@/components/ui/fold";
 import { Note } from "@/components/ui/note";
 import { Press } from "@/components/ui/press";
 import type { FirstDays, Settling } from "@/lib/agent/types";
+import { unnamed } from "@/lib/applications.mjs";
 import { dayWords, midSentence } from "@/lib/interviews/words.mjs";
 import { Band, send, today } from "./band";
 import { longDay } from "./offer-figures";
@@ -55,7 +56,7 @@ export function Settle({ n, settling: s }: { n: string; settling: Settling }) {
   };
   const save: Save = (change) => put(`/api/applications/${n}/settle`, "PATCH", change);
   const askNotice = s.now && s.stage === "resign" && !s.notice_days && <Ask name="notice" type="number" min={0} max={365} label="How many days’ notice do you have to give?" hint={`Your contract with ${s.now.company} says. I work out your last day from it.`} onSave={(value) => put("/api/you/note", "POST", { key: "notice", value })} />;
-  const askStart = !s.start_on && <Ask name="start" min={today()} label={`When do you start at ${s.company}?`} hint="The offer did not say, or I have not read it." onSave={(start_on) => save({ start_on })} />;
+  const askStart = !s.start_on && <Ask name="start" min={today()} label={unnamed(`When do you start at ${s.company}?`)} hint="The offer did not say, or I have not read it." onSave={(start_on) => save({ start_on })} />;
   const unknown = [askNotice && "your notice", askStart && "your first day"].filter(Boolean).join(" and ");
   return (
     <div className="space-y-10">
@@ -89,11 +90,11 @@ function Now({ s, save, onNoJob, children }: { s: Settling; save: Save; onNoJob:
   const unpaid = gap !== null && gap > 6 ? `${gap} days lie between the two jobs, most likely without pay.` : "";
   const [telling, setTelling] = useState(false);
   const resigned = <Ask name="resigned" max={today()} label="I resigned on" initial={today()} primary={!late} focus onSave={(resigned_on) => save({ resigned_on })} />;
-  const agreed = <Ask key={start} name="start" min={today()} label={`Your new first day at ${company}`} hint="Once they agree to it." onSave={(start_on) => save({ start_on })} />;
+  const agreed = <Ask key={start} name="start" min={today()} label={unnamed(`Your new first day at ${company}`)} hint="Once they agree to it." onSave={(start_on) => save({ start_on })} />;
   if (s.stage === "resign") {
     return (
       <Band title={late ? `Agree on a later start with ${company} first.` : s.visa ? `Resign from ${now!.company} once your visa is settled.` : by ? (by <= today() ? `Resign from ${now!.company} today.` : `Resign from ${now!.company} by ${longDay(by)}.`) : `Resign from ${now!.company} once both of you have signed.`} why={<>
-        {late ? `With your full notice, your last day is ${longDay(last!)}, and they want you on ${longDay(start!)}. Both letters are below.` : s.visa ? null : last && !by ? `If you resign today, your last day is ${longDay(last)}.` : start && by ? `That leaves time for your full notice before you start at ${company} on ${longDay(start)}.` : null}{unpaid && !s.visa && ` If you resign today, ${unpaid}`} {s.wait}
+        {late ? `With your full notice, your last day is ${longDay(last!)}, and they want you on ${longDay(start!)}. Both letters are below.` : s.visa ? null : last && !by ? `If you resign today, your last day is ${longDay(last)}.` : start && by ? unnamed(`That leaves time for your full notice before you start at ${company} on ${longDay(start)}.`) : null}{unpaid && !s.visa && ` If you resign today, ${unpaid}`} {s.wait}
       </>}>
         {late && agreed}
         {telling ? resigned : <Button variant={late ? "secondary" : "primary"} onClick={() => setTelling(true)}>{late ? "I have already resigned" : "I have resigned"}</Button>}
@@ -106,7 +107,7 @@ function Now({ s, save, onNoJob, children }: { s: Settling; save: Save; onNoJob:
   }
   if (s.stage === "notice") {
     return (
-      <Band title={last ? `Your last day at ${now!.company} is ${/^To/.test(dayWords(last)) ? midSentence(dayWords(last)) : longDay(last)}.` : `Agree on your last day with ${now!.company}.`} why={<>You resigned on {longDay(s.resigned_on!)}.{late && start! <= today() ? ` Your last day is after your first day at ${company}, ${longDay(start!)}. If one of the two has changed, tell me.` : late ? ` That is after ${company} wants you, ${longDay(start!)}, so agree on one of the two dates now.` : start ? ` You start at ${company} on ${longDay(start)}. ${unpaid}` : ""} <Press type="button" className="link" onClick={() => save({ resigned_on: null })}>I have not resigned</Press></>}>
+      <Band title={last ? `Your last day at ${now!.company} is ${/^To/.test(dayWords(last)) ? midSentence(dayWords(last)) : longDay(last)}.` : `Agree on your last day with ${now!.company}.`} why={<>You resigned on {longDay(s.resigned_on!)}.{unnamed(late && start! <= today() ? ` Your last day is after your first day at ${company}, ${longDay(start!)}. If one of the two has changed, tell me.` : late ? ` That is after ${company} wants you, ${longDay(start!)}, so agree on one of the two dates now.` : start ? ` You start at ${company} on ${longDay(start)}. ${unpaid}` : "")} <Press type="button" className="link" onClick={() => save({ resigned_on: null })}>I have not resigned</Press></>}>
         {children}
         {late && agreed}
         <Ask key={last} name="last" min={s.resigned_on!} label={last ? "If you agreed another day" : "Your last day"} initial={last ?? ""} onSave={(last_day) => save({ last_day })} />
@@ -130,7 +131,7 @@ const Letter = ({ letter: { note, subject, body } }: { letter: Settling["letters
   </>
 );
 
-const WHEN = { old: (s: Settling) => `Get these from ${s.now?.company}`, before: () => "Do these before your last day", new: (s: Settling) => `For your start at ${s.company}` };
+const WHEN = { old: (s: Settling) => `Get these from ${s.now?.company}`, before: () => "Do these before your last day", new: (s: Settling) => unnamed(`For your start at ${s.company}`) };
 
 function Papers({ s, save }: { s: Settling; save: Save }) {
   // Ticked at once, and put back when it did not save.
@@ -190,7 +191,7 @@ function Days({ plan, company }: { plan: FirstDays; company: string }) {
         </div>
       ))}
       <div>
-        <h3 className="font-semibold">Ask your manager at {company} in the first week</h3>
+        <h3 className="font-semibold">{unnamed(`Ask your manager at ${company} in the first week`)}</h3>
         <ul className="mt-3 list-disc space-y-1 pl-5">{plan.ask.map((question) => <li key={question}>{question}</li>)}</ul>
       </div>
     </div>

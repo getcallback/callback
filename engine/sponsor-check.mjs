@@ -76,14 +76,12 @@
  * the arguments were unusable.
  */
 
-import { randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from 'fs';
+import { existsSync, mkdirSync, readFileSync, statSync } from 'fs';
 import { join } from 'path';
 import './providers/_dns-cache.mjs';
 import { DEFAULT_MAX_BODY_BYTES } from './providers/_http.mjs';
 import { providerFetchContext } from './providers/_ip-guard.mjs';
-import { normalizeCompany } from './tracker-utils.mjs';
-import { renameSyncWithRetry } from './lib/rename-retry.mjs';
+import { normalizeCompany, writeFileAtomic } from './tracker-utils.mjs';
 import { companyTokens, fillerTokens, matchCompany, parseCsv } from './linkedin-join.mjs';
 import { resolveColumns, parseTrackerRow } from './tracker-parse.mjs';
 import { entryPosting, pipelineEntries } from './lib/pipeline-md.mjs';
@@ -104,7 +102,7 @@ export const REGISTER_CONTENT_API =
   'https://www.gov.uk/api/content/government/publications/register-of-licensed-sponsors-workers';
 
 /** Human page, printed in output so a reader can verify a verdict by hand. */
-export const REGISTER_PAGE =
+const REGISTER_PAGE =
   'https://www.gov.uk/government/publications/register-of-licensed-sponsors-workers';
 
 /**
@@ -113,10 +111,10 @@ export const REGISTER_PAGE =
  * an 11MB download on every invocation is not: the point of the cache is that
  * a tracker sweep over 100+ employers costs one fetch, not one per lookup.
  */
-export const DEFAULT_MAX_AGE_DAYS = 7;
+const DEFAULT_MAX_AGE_DAYS = 7;
 
 /** The route this candidate's visa question is about. */
-export const SKILLED_WORKER_ROUTE = 'Skilled Worker';
+const SKILLED_WORKER_ROUTE = 'Skilled Worker';
 
 /**
  * Candidate organisations listed before the list is truncated.
@@ -126,7 +124,7 @@ export const SKILLED_WORKER_ROUTE = 'Skilled Worker';
  * is reported in full and the list is capped, so the output stays readable
  * without hiding how wide the match actually was.
  */
-export const MAX_CANDIDATES = 25;
+const MAX_CANDIDATES = 25;
 
 const VALUE_FLAGS = ['--company', '--file', '--register', '--max-age-days'];
 const KNOWN_FLAGS = [
@@ -978,7 +976,7 @@ export function pickRegisterCsvUrl(payload) {
 const REGISTER_ASSET_HOSTS = new Set(['assets.publishing.service.gov.uk', 'www.gov.uk']);
 
 /** Ceiling for the GOV.UK sponsor CSV body (currently ~11 MB; bounded to prevent OOM on hostile responses). */
-export const MAX_REGISTER_CSV_BYTES = 64 * 1024 * 1024;
+const MAX_REGISTER_CSV_BYTES = 64 * 1024 * 1024;
 
 /**
  * Resolve `href` against `base` and refuse anything that is not https (without
@@ -1141,7 +1139,7 @@ export async function refreshCache({
   }
 
   mkdirSync(cacheDir, { recursive: true });
-  writeAtomic(csvPath, csvText);
+  writeFileAtomic(csvPath, csvText);
 
   const meta = {
     fetchedAt: new Date().toISOString(),
@@ -1156,21 +1154,9 @@ export async function refreshCache({
     bytes: Buffer.byteLength(csvText, 'utf-8'),
     columns: parsed.header,
   };
-  writeAtomic(metaPath, `${JSON.stringify(meta, null, 2)}\n`);
+  writeFileAtomic(metaPath, `${JSON.stringify(meta, null, 2)}\n`);
 
   return { meta, csvText };
-}
-
-/** Write via temp file + rename, so a reader never sees a partial file. */
-function writeAtomic(filePath, text) {
-  const tempPath = `${filePath}.tmp-${process.pid}-${randomUUID()}`;
-  try {
-    writeFileSync(tempPath, text, 'utf-8');
-    renameSyncWithRetry(tempPath, filePath);
-  } catch (err) {
-    try { unlinkSync(tempPath); } catch { /* best effort */ }
-    throw err;
-  }
 }
 
 /**
@@ -1184,7 +1170,7 @@ function writeAtomic(filePath, text) {
  *
  * @returns {Promise<{csvText: string, meta: object, stale: boolean, fetched: boolean, warnings: string[]}>}
  */
-export async function loadRegister({ registerPath = null, maxAgeDays = DEFAULT_MAX_AGE_DAYS, refresh = false, offline = false } = {}) {
+async function loadRegister({ registerPath = null, maxAgeDays = DEFAULT_MAX_AGE_DAYS, refresh = false, offline = false } = {}) {
   const warnings = [];
 
   if (registerPath) {
@@ -1269,7 +1255,7 @@ function renderOrgLine(org, indent = '    ') {
   ].join('\n');
 }
 
-export function renderCompanySummary(result, meta, stale, warnings = []) {
+function renderCompanySummary(result, meta, stale, warnings = []) {
   const lines = ['', `SPONSOR LICENCE CHECK — ${result.query || '(no name)'}`, ''];
   for (const w of warnings) lines.push(`  ⚠️  ${w}`);
   if (warnings.length) lines.push('');
@@ -1292,7 +1278,7 @@ export function renderCompanySummary(result, meta, stale, warnings = []) {
   return lines.join('\n');
 }
 
-export function renderAnnotationSummary({ employers, totals }, meta, stale, label, warnings = []) {
+function renderAnnotationSummary({ employers, totals }, meta, stale, label, warnings = []) {
   const lines = ['', `SPONSOR LICENCE CROSS-CHECK — ${label}`, ''];
   for (const w of warnings) lines.push(`  ⚠️  ${w}`);
   if (warnings.length) lines.push('');

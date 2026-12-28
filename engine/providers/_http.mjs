@@ -382,7 +382,7 @@ function resolveMaxBytes(value) {
  * @param {{truncate?: boolean, charset?: string}} [opts]
  * @returns {Promise<string>} The body, decoded as UTF-8 unless `charset` names another encoding.
  */
-export async function readBodyCapped(res, maxBytes, { truncate = false, charset } = {}) {
+async function readBodyCapped(res, maxBytes, { truncate = false, charset } = {}) {
   const decode = charset ? charsetDecoder(charset) : null;
   const declared = Number(res.headers.get('content-length'));
   if (!truncate && Number.isFinite(declared) && declared > maxBytes) {

@@ -6,8 +6,8 @@
 // postings end a range with "a year" ("$100,000 - $120,000 a year"). Before
 // this change parseAmount read "6,00,000" as 6 (the first comma is not
 // followed by three digits, so it was kept as a decimal point) and returned
-// null for the suffix and ₹ shapes, so an Indian report's advertised pay went
-// into prescore and salary-gap either wrong by 100,000x or as "—".
+// null for the suffix and ₹ shapes, so an Indian post's advertised pay was
+// either wrong by 100,000x or missing.
 import { pass, fail } from './helpers.mjs';
 import { parseAmount, compensationPeriod, compensationCurrency } from '../engine/providers/_salary-text.mjs';
 

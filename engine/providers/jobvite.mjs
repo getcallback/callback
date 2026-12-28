@@ -8,6 +8,8 @@ import { fetchTextWithRetry } from './_http.mjs';
 // exists to end. The numeric references this feed really carries (`&#8217;`,
 // `&#x2013;`) decode identically there.
 import { decodeEntities } from './_html-entities.mjs';
+import { toEpochMs } from './_dates.mjs';
+import { assertTrustedUrl } from './_safe-url.mjs';
 
 // Jobvite provider — per-tenant public jobs feed.
 // Used by ~3,000 companies across a wide range of industries.
@@ -91,31 +93,7 @@ const ALLOWED_HOSTS = new Set([BOARD_HOST, FEED_HOST]);
 // board page (a normal HTML document) keeps the default.
 const FEED_TIMEOUT_MS = 45_000;
 
-/**
- * Pin a URL to the two known Jobvite hosts over HTTPS.
- * @param {string} url
- */
-function assertJobviteHost(url) {
-  let parsed;
-  try {
-    parsed = new URL(url);
-  } catch {
-    throw new Error(`jobvite: invalid URL: ${url}`);
-  }
-  if (parsed.protocol !== 'https:' || parsed.username || parsed.password || parsed.port)
-    throw new Error(`jobvite: URL must use HTTPS on default port without credentials: ${url}`);
-  if (!ALLOWED_HOSTS.has(parsed.hostname))
-    throw new Error(`jobvite: untrusted hostname "${parsed.hostname}" — must be ${BOARD_HOST} or ${FEED_HOST}`);
-  return url;
-}
-
-// NaN-safe Date.parse → epoch ms.
-/** @param {string} value */
-function toEpochMs(value) {
-  if (!value) return undefined;
-  const parsed = Date.parse(value);
-  return Number.isNaN(parsed) ? undefined : parsed;
-}
+const assertJobviteHost = (/** @type {string} */ url) => assertTrustedUrl(url, 'jobvite', (host) => ALLOWED_HOSTS.has(host), [...ALLOWED_HOSTS].join(' or '));
 
 /**
  * The vanity slug from a Jobvite careers URL, or null.

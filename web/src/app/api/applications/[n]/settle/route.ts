@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { agent, readApplications } from "@/lib/agent/server";
 import { callbackRoot } from "@/lib/callback";
-import { isRealISODate } from "@/lib/followups";
+import { isDay } from "@/lib/you/start.mjs";
 import { readJsonObject } from "@/lib/json-body";
 
 export const runtime = "nodejs";
@@ -19,7 +19,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ n: str
   for (const key of DAYS) {
     const day = body?.[key];
     if (day === undefined) continue;
-    if (day !== null && (typeof day !== "string" || !isRealISODate(day))) return NextResponse.json({ error: "Give the day as a date." }, { status: 400 });
+    if (day !== null && (typeof day !== "string" || !isDay(day))) return NextResponse.json({ error: "Give the day as a date." }, { status: 400 });
     change[key] = day;
   }
   if (typeof body?.looking === "boolean") change.looking = body.looking;

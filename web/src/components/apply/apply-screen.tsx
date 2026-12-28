@@ -16,6 +16,7 @@ import { say } from "@/lib/keep-focus";
 import { whyNotSaved } from "@/lib/stopped";
 import { focusHere } from "@/lib/use-opener";
 import { spoken } from "@/lib/typeset.mjs";
+import { Doubts } from "@/components/applications/words";
 import { AnswerRow, CopyRow, FilledRow, QuestionField, Row } from "./questions";
 import { useApply } from "./use-apply";
 
@@ -72,27 +73,46 @@ export function Header({ application: { n, company }, heading, text, children }:
 
 const Body = ({ children, className }: { children: React.ReactNode; className?: string }) => <div className={cn("page-edge pb-24 pt-10", className)}><div className="max-w-reading">{children}</div></div>;
 
-function Cv({ n, state: { cv, phase, questions } }: { n: string; state: ApplyState }) {
-  const unnamed = questions.some((q) => q.by_hand === "file" && q.why === "unread");
-  const said = {
-    waiting: phase === "stopped" ? "" : "I will attach this one.",
-    attached: "Attached to the form.",
-    refused: "The form did not take it. Download it and attach it yourself.",
-    unasked: `${phase === "filled" ? "I did not attach it. " : ""}${unnamed ? "The form takes a file, and I cannot tell if it is for this. If it is, attach it yourself." : "I do not see a place for it on this page of the form. If there is one, attach it yourself."}`,
-    missing: "The file is not there. Make the CV again on the application’s page.",
-  }[cv.state];
-  const file = `/api/applications/${n}/file`;
+const WAITS = "I will attach this one.";
+const ATTACHED = "Attached to the form.";
+const REFUSED = "The form did not take it. Download it and attach it yourself.";
+
+const Files = ({ file, more = "" }: { file: string; more?: string }) => <p className="mt-1 flex gap-6 text-sm"><a href={`${file}${more && `?${more}`}`} target="_blank" rel="noreferrer" className={LINK}>Open the PDF</a><a href={`${file}?${more && `${more}&`}download`} className={LINK}>Download</a></p>;
+
+/** The letter, where the form takes it as a file. */
+function Letter({ n, question: { letter, doubts } }: { n: string; question: ApplyQuestion }) {
   return (
-    <Section title="Your CV">
-      {cv.name && <p className="font-medium [overflow-wrap:anywhere]">{cv.name}</p>}
-      {said && <p className={cv.state === "refused" || cv.state === "missing" ? "text-sm font-medium text-problem" : cv.state === "unasked" ? "text-sm font-medium text-careful" : "text-sm text-quiet"}>{said}</p>}
-      {cv.state !== "missing" && <p className="mt-1 flex gap-6 text-sm"><a href={file} target="_blank" rel="noreferrer" className={LINK}>Open the PDF</a><a href={`${file}?download`} className={LINK}>Download</a></p>}
+    <Section title="Your letter">
+      <p className={letter === "refused" ? "text-sm font-medium text-problem" : "text-sm text-quiet"}>{letter === "refused" ? REFUSED : letter === "attached" ? ATTACHED : WAITS}</p>
+      <Files file={`/api/applications/${n}/file`} more="letter" />
+      <Doubts claims={doubts} />
     </Section>
   );
 }
 
-function ByHand({ n, title, state, extra = [] }: { n: string; title: string; state: ApplyState; extra?: ApplyQuestion[] }) {
-  const own = state.questions.filter((q) => q.by_hand);
+function Cv({ n, state: { cv, phase, questions } }: { n: string; state: ApplyState }) {
+  const unnamed = questions.some((q) => q.by_hand === "file" && q.why === "unread");
+  const said = {
+    waiting: phase === "stopped" ? "" : WAITS,
+    attached: ATTACHED,
+    refused: REFUSED,
+    unasked: `${phase === "filled" ? "I did not attach it. " : ""}${unnamed ? "The form takes a file, and I cannot tell if it is for this. If it is, attach it yourself." : "I do not see a place for it on this page of the form. If there is one, attach it yourself."}`,
+    missing: "The file is not there. Make the CV again on the application’s page.",
+  }[cv.state];
+  return (
+    <>
+    <Section title="Your CV">
+      {cv.name && <p className="font-medium [overflow-wrap:anywhere]">{cv.name}</p>}
+      {said && <p className={cv.state === "refused" || cv.state === "missing" ? "text-sm font-medium text-problem" : cv.state === "unasked" ? "text-sm font-medium text-careful" : "text-sm text-quiet"}>{said}</p>}
+      {cv.state !== "missing" && <Files file={`/api/applications/${n}/file`} />}
+    </Section>
+    {phase !== "stopped" && questions.filter((q) => q.letter).map((q) => <Letter key={q.id} n={n} question={q} />)}
+    </>
+  );
+}
+
+function ByHand({ title, state, extra = [] }: { title: string; state: ApplyState; extra?: ApplyQuestion[] }) {
+  const own = state.questions.filter((q) => q.by_hand && !q.letter);
   const notes = state.notes.filter((code) => NOTES[code]);
   if (!own.length && !notes.length && !extra.length) return null;
   return (
@@ -100,9 +120,8 @@ function ByHand({ n, title, state, extra = [] }: { n: string; title: string; sta
       <ul className="divide-y divide-line">
         {extra.map((q) => q.value ? <CopyRow key={q.id} label={spoken(q.label)} value={q.value} note="This did not go in as written." /> : <Row key={q.id} label={spoken(q.label)} note="The form needs this." />)}
         {own.map((q) => {
-          const letter = q.by_hand === "file" && /letter/i.test(q.label);
-          const todo = letter ? "Download it and attach it in the form." : q.why === "unread" ? "Look at the form to see what goes there." : q.by_hand === "file" ? "A file only you have. Attach it in the form." : "Read it, then tick it yourself.";
-          return <Row key={q.id} label={spoken(q.label)} note={`${todo}${q.required ? "" : " The form does not mark it as needed."}`} action={letter && <a href={`/api/applications/${n}/file?letter&download`} className={LINK}>Download</a>} />;
+          const todo = q.why === "unread" ? "Look at the form to see what goes there." : q.by_hand === "file" ? "A file only you have. Attach it in the form." : "Read it, then tick it yourself.";
+          return <Row key={q.id} label={spoken(q.label)} note={`${todo}${q.required ? "" : " The form does not mark it as needed."}`} />;
         })}
         {notes.map((code) => <Row key={code} label={NOTES[code]} />)}
       </ul>
@@ -194,7 +213,7 @@ export function ApplyScreen({ application }: { application: Application }) {
     const refused = state.cv.state === "refused";
     const [heading, text] = state.closed ? ["The form’s window is closed", "If you pressed Submit, tell me. If you did not, I can open the form again."]
       : !state.shown ? [refused ? "The form did not take your CV" : "Some answers did not go in", refused ? "The rest is filled in. Attach the CV below yourself, then check the form and press Submit." : "The rest is filled in. Finish what is below in the form, then press Submit there."]
-      : ["Your form is filled in, and not sent yet", `${/^(unasked|missing)$/.test(state.cv.state) ? "Your CV is not attached. " : ""}Check the form in the other window and press Submit there. Keep this page open: when theirs thanks you, I save that you applied.`];
+      : ["Your form is filled in, and not sent yet", `${/^(unasked|missing)$/.test(state.cv.state) ? "Your CV is not attached. " : ""}${state.questions.some((q) => q.letter === "refused") ? "Your letter is not attached. " : ""}Check the form in the other window and press Submit there. Keep this page open: when theirs thanks you, I save that you applied.`];
     return (
       <>
         <Header application={application} heading={heading} text={text}>
@@ -204,7 +223,7 @@ export function ApplyScreen({ application }: { application: Application }) {
         <Body key={phase}>
           {alert}
           {state.shown && !state.closed && <p className="mb-6 text-sm text-quiet">If you cannot see the window, look behind this one. It is a second browser among your open apps.</p>}
-          <ByHand n={n} title="Still for you in the form" state={state} extra={todo} />
+          <ByHand title="Still for you in the form" state={state} extra={todo} />
           <Cv n={n} state={state} />
           {inForm.length > 0 && <Fold title="What I filled in"><ul className="divide-y divide-line">{inForm.map((q) => <FilledRow key={q.id} question={q} />)}</ul></Fold>}
         </Body>
@@ -230,7 +249,7 @@ export function ApplyScreen({ application }: { application: Application }) {
         )}
         {questions.length > yours.length && <Section title="What I will fill in" className={needed.length ? undefined : "first-of-type:border-t first-of-type:pt-10"}><ul className="divide-y divide-line">{questions.filter((q) => !q.yours).map((q) => <AnswerRow key={q.id} question={q} save={save} />)}</ul></Section>}
         <Cv n={n} state={state} />
-        <ByHand n={n} title={`You do these in ${company}’s form`} state={state} />
+        <ByHand title={`You do these in ${company}’s form`} state={state} />
         <div className="foot">
           {problem && <Note kind="problem" title={problem} className="mb-4" />}
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2">

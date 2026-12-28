@@ -17,6 +17,7 @@ import path from 'node:path';
 import { dump } from 'js-yaml';
 import { loadDeadBoards, shouldSkipDeadBoard } from '../engine/dead-boards.mjs';
 import { insertIntoTrackedCompanies, partitionBlacklisted, splicedCorrectly } from '../engine/discover-ats.mjs';
+import { dropOldCopies } from '../engine/lib/old-copies.mjs';
 import { backupStamp } from '../engine/lib/portal-entries.mjs';
 import { loadYaml } from '../engine/lib/yaml-document.mjs';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
@@ -130,6 +131,7 @@ export async function addEmployers(want = {}, { root = getCallbackRoot(), dryRun
     const backup = `${file}.bak-${backupStamp(new Date())}`;
     copyFileSync(file, backup, constants.COPYFILE_EXCL);
     writeWhole(file, next);
+    dropOldCopies(file, backup);
     return { added, backup };
   });
 }

@@ -47,7 +47,8 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { auditAts, isPass, DEFAULT_MIN_SCORE } from '../engine/verify-ats.mjs';
-import { verifyFacts, metricClaims, auditClaims, diagnoseCoverage } from '../engine/verify-cv-facts.mjs';
+import { verifyFacts, metricClaims, diagnoseCoverage } from '../engine/verify-cv-facts.mjs';
+import { auditClaims } from './helpers/audit-claims.mjs';
 import { METRIC_NOUN_FORMS, SUPPORTED_LANGUAGES, headingPatterns, languageFromHtml, metricNounIndex } from '../engine/cv-lexicons.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');

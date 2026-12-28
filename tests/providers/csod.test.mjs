@@ -7,7 +7,7 @@ console.log('\nProvider — csod (Cornerstone OnDemand career-site API)');
 try {
   const csodModule = await import(pathToFileURL(join(ROOT, 'engine/providers/csod.mjs')).href);
   const csod = csodModule.default;
-  const { resolveConfig, extractToken, parseCsodDate, cleanLocations, parseRequisitions } = csodModule;
+  const { resolveConfig, extractToken, cleanLocations, parseRequisitions } = csodModule;
 
   if (csod.id === 'csod') pass('csod.id is "csod"');
   else fail(`csod.id is ${JSON.stringify(csod.id)}`);
@@ -43,15 +43,6 @@ try {
   else fail(`csod.extractToken() wrong: ${JSON.stringify(extractToken('x{"token":"eyJab.c-d_e"}y'))}`);
   if (extractToken('<html>no token</html>') === '' && extractToken(undefined) === '') pass('csod.extractToken() returns "" when absent');
   else fail('csod.extractToken() should return "" when absent');
-
-  // parseCsodDate — US M/D/YYYY; junk → undefined.
-  if (parseCsodDate('7/3/2026') === Date.UTC(2026, 6, 3)) pass('csod.parseCsodDate() reads M/D/YYYY');
-  else fail(`csod.parseCsodDate() wrong: ${parseCsodDate('7/3/2026')}`);
-  if (parseCsodDate('13/40/2026') === undefined && parseCsodDate('garbage') === undefined && parseCsodDate(null) === undefined) {
-    pass('csod.parseCsodDate() rejects junk and out-of-range dates');
-  } else {
-    fail('csod.parseCsodDate() should reject junk / out-of-range input');
-  }
 
   // cleanLocations — city+country per location, " / " join, dedup, tolerant.
   if (cleanLocations([{ city: 'Bremen', state: 'Bremen', country: 'DE' }]) === 'Bremen, DE') pass('csod.cleanLocations() renders "City, CC"');

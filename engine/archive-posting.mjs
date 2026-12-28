@@ -28,7 +28,7 @@ import { mkdirSync } from 'fs';
 import { join } from 'path';
 import { getCallbackRoot } from './path-resolver.mjs';
 import { captureSlug, reportPrefix } from './jd-capture.mjs';
-import { LIVENESS_CONTEXT_OPTIONS, rejectPrivateOrInvalid, turnedAway, validateUrlSecurity } from './liveness-browser.mjs';
+import { LIVENESS_CONTEXT_OPTIONS, rejectUnreadable, turnedAway, validateUrlSecurity } from './liveness-browser.mjs';
 import { cloudflareInterstitial } from './liveness-core.mjs';
 import { validateFlags } from './lib/cli-flags.mjs';
 import { isMainModule } from './lib/is-main-module.mjs';
@@ -226,14 +226,6 @@ function parseCliArgs(args) {
 
 // ── Utilities ────────────────────────────────────────────────────────────────
 
-// The LOCAL calendar day. This names the capture file, and AGENTS.md is explicit
-// that a date-named capture "stops resolving the day after it is written" -- with
-// the UTC day an evening run west of Greenwich writes TOMORROW's date, so the
-// name is already stale at the moment it is created, before a single day passes.
-function today() {
-  return localToday();
-}
-
 /**
  * Build the capture filename. With --report the name leads with the zero-padded
  * report number, which is what makes the capture findable later: the date and
@@ -246,7 +238,8 @@ function captureFilename(company, role, url) {
   // gets when no company was detected at all: an empty field (`015-…__role_…`)
   // matched no lookup, so outcome.mjs reported the posting missing after
   // archiving it, and archived it again on every run.
-  const base = `${today()}_${captureSlug(company) || 'unknown'}_${captureSlug(role)}_${identity}.pdf`;
+  // The day where the person is: on an evening in the Americas the UTC day is already tomorrow.
+  const base = `${localToday()}_${captureSlug(company) || 'unknown'}_${captureSlug(role)}_${identity}.pdf`;
   return reportNum ? `${reportPrefix(reportNum)}-${base}` : base;
 }
 
@@ -338,7 +331,7 @@ export async function installEgressGuard(context) {
   await context.route('**/*', async (route) => {
     const requestUrl = route.request().url();
 
-    const verdict = rejectPrivateOrInvalid(requestUrl);
+    const verdict = rejectUnreadable(requestUrl);
     if (verdict) {
       console.warn(`   Blocked request to restricted destination: ${requestUrl} (${verdict.reason})`);
       return route.abort('blockedbyclient');
@@ -384,7 +377,7 @@ export async function archiveUrl(browser, url, { company: companyHint, role: rol
 
   // Refuse before launching any navigation, so an obviously-internal target
   // never reaches Playwright at all.
-  const preGuard = rejectPrivateOrInvalid(url);
+  const preGuard = rejectUnreadable(url);
   if (preGuard) {
     throw new Error(`refusing to archive restricted destination: ${preGuard.reason}`);
   }
@@ -409,7 +402,7 @@ export async function archiveUrl(browser, url, { company: companyHint, role: rol
       if (turnedAway(response)) throw new Error(`refusing to archive: HTTP ${httpStatus}, the site does not let software read it`);
 
       // Re-check where we actually landed (defence-in-depth after the route guard).
-      const postGuard = rejectPrivateOrInvalid(page.url());
+      const postGuard = rejectUnreadable(page.url());
       if (postGuard) {
         throw new Error(`refusing to archive restricted destination after redirect: ${postGuard.reason}`);
       }

@@ -30,7 +30,7 @@ export const FINGERPRINT_MIN_TEXT = 200;
 export const CROSSLIST_THRESHOLD = 0.92;
 
 /** Only compare against history this recent (mirrors detect-reposts.mjs). */
-export const CROSSLIST_WINDOW_DAYS = 90;
+const CROSSLIST_WINDOW_DAYS = 90;
 
 /**
  * Normalize JD text for shingling: strip tags/entities/URLs, lowercase,

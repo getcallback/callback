@@ -48,6 +48,7 @@
 import { htmlToText } from './_html-to-text.mjs';
 import { safeEncodeURIComponent } from './_safe-url.mjs';
 import { hasWholeWord as containsWholeWord } from './_country.mjs';
+import { toEpochMs } from './_dates.mjs';
 
 const HIBOB_CAREERS_SUFFIX = '.careers.hibob.com';
 const TENANT_LABEL_RE = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/;
@@ -78,13 +79,6 @@ export function resolveHibobTenant(raw) {
 function tenantOf(entry) {
   if (!entry || typeof entry !== 'object') return null;
   return resolveHibobTenant(entry.api) || resolveHibobTenant(entry.careers_url);
-}
-
-/** @param {unknown} value */
-function toEpochMs(value) {
-  if (typeof value !== 'string' || !value) return undefined;
-  const parsed = Date.parse(value);
-  return Number.isNaN(parsed) ? undefined : parsed;
 }
 
 /** @param {unknown} value */

@@ -4,6 +4,8 @@
 import { fetchJsonWithRetry, sleep } from './_http.mjs';
 import { safeEncodeURIComponent } from './_safe-url.mjs';
 import { markTruncated } from '../lib/board-truncation.mjs';
+import { toEpochMs } from './_dates.mjs';
+import { maxPagesOf } from './_config-utils.mjs';
 
 // Polymer Hire provider (→ tracked_companies:). A tenant's public board is
 // https://jobs.polymer.co/<slug>, and the board reads a public no-auth JSON
@@ -40,7 +42,7 @@ const PAGE_DELAY_MS = 200;
  * @param {unknown} raw
  * @returns {string | null}
  */
-export function extractSlug(raw) {
+function extractSlug(raw) {
   if (typeof raw !== 'string' || !raw.trim()) return null;
   let u;
   try {
@@ -71,27 +73,13 @@ export function extractSlug(raw) {
  * @param {import('./_types.js').PortalEntry} entry
  * @returns {string | null}
  */
-export function resolveSlug(entry) {
+function resolveSlug(entry) {
   return extractSlug(entry?.api) || extractSlug(entry?.careers_url);
-}
-
-/** @param {import('./_types.js').PortalEntry} entry */
-export function resolveMaxPages(entry) {
-  const v = entry?.max_pages;
-  if (Number.isInteger(v) && v > 0) return Math.min(v, MAX_PAGES_CAP);
-  return DEFAULT_MAX_PAGES;
 }
 
 /** @param {unknown} value @returns {string} */
 function text(value) {
   return typeof value === 'string' ? value.trim() : '';
-}
-
-/** @param {unknown} value @returns {number | undefined} */
-function toEpochMs(value) {
-  if (typeof value !== 'string' || !value) return undefined;
-  const parsed = Date.parse(value);
-  return Number.isNaN(parsed) ? undefined : parsed;
 }
 
 /**
@@ -137,11 +125,7 @@ function postingUrl(row, slug) {
  * @returns {number | undefined}
  */
 function postedAtOf(row) {
-  const fromIso = toEpochMs(row?.published_at);
-  if (fromIso !== undefined) return fromIso;
-  const ts = row?.published_at_timestamp;
-  if (typeof ts === 'number' && Number.isFinite(ts)) return ts * 1000;
-  return undefined;
+  return toEpochMs(row?.published_at) ?? toEpochMs(row?.published_at_timestamp);
 }
 
 /**
@@ -187,7 +171,7 @@ export default {
     if (!slug) {
       throw new Error(`polymer: cannot derive the organization slug for ${entry?.name}. Set careers_url to https://${BOARD_HOST}/<slug>`);
     }
-    const maxPages = resolveMaxPages(entry);
+    const maxPages = maxPagesOf(entry, DEFAULT_MAX_PAGES, MAX_PAGES_CAP);
     const ctxMaxPages = Number(ctx?.maxPages);
     const probing = Number.isInteger(ctxMaxPages) && ctxMaxPages > 0;
     const pagesToFetch = Math.min(maxPages, probing ? ctxMaxPages : Infinity);

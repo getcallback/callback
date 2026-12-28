@@ -181,14 +181,13 @@ await check('parseVarbiFeed skips links outside the exact posting URL pattern', 
   assert.deepEqual(parse(feed(urls.map((url) => item({ url })).join('') + item())), [engineer]);
 });
 
-await check('parseVarbiFeed preserves epoch zero and omits invalid or missing item dates', () => {
+await check('parseVarbiFeed omits invalid or missing item dates', () => {
   const xml = feed([
     item(),
-    item({ title: 'Coordinator', url: swedishPostingUrl, pubDate: 'Thu, 01 Jan 1970 01:00:00 +0100' }),
     item({ title: 'Coordinator', url: swedishPostingUrl, pubDate: 'invalid' }),
     item({ title: 'Coordinator', url: swedishPostingUrl, pubDate: null }),
   ].join(''));
-  assert.deepEqual(parse(xml), [engineer, { ...coordinator, postedAt: 0 }, coordinator, coordinator]);
+  assert.deepEqual(parse(xml), [engineer, coordinator, coordinator]);
 });
 
 await check('parseVarbiFeed returns no jobs for a channel with no items', () => {

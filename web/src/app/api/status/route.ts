@@ -11,26 +11,7 @@ import { readJsonObject } from "@/lib/json-body";
 
 export const runtime = "nodejs"; // delegates to the core CLI via child_process
 
-// Writeback: UPDATE the status cell of an EXISTING tracker row only. Never adds
-// rows — per the core data contract, new rows go through the TSV + merge flow.
-//
-// This route used to read data/applications.md, rewrite the Status cell in
-// memory and atomically write the file back. It was the only tracker writer
-// that took no lock: atomicWrite is atomic about the *file*, not about the
-// read-modify-write around it, so a change committed by merge-tracker.mjs or
-// set-status.mjs between the read and the write was silently overwritten by a
-// copy of the tracker that predated it.
-//
-// So it delegates. set-status.mjs is the path every other writer already uses:
-// it holds the shared tracker lock across the whole read-modify-write,
-// validates the state against templates/states.yml, and appends the transition
-// ledger. Routing through it closes the race, drops this file's duplicate
-// Status-column detection, and produces the ledger row as a consequence of the
-// write rather than as a second writer racing beside it. `--source web` keeps
-// rows written from here distinguishable in the ledger.
-//
-// What stays here is the HTTP contract: reject a bad request before spawning
-// anything, and map the CLI's exit codes onto status codes.
+// engine/set-status.mjs makes the change, because it holds the lock of the tracker from the read to the write.
 
 // set-status.mjs exit codes (CLI_EXIT in tracker-utils.mjs) → HTTP.
 // 4 means another writer holds the tracker lock: transient, so the caller should
@@ -151,11 +132,7 @@ async function writeStatus(n: unknown, canon: string | null, expect: string | nu
     return Response.json({ error: "n must be a tracker row number" }, { status: 400 });
   }
 
-  // The web can run against a CALLBACK_ROOT that holds data and no scripts.
-  // Delegation needs a defined answer there, and "spawn it and see" is not one:
-  // the child's failure is a Node module-resolution stack trace, which is both
-  // useless to the caller and an absolute-path disclosure if echoed. Same
-  // existsSync feature-detection /api/followups already uses.
+  // Without the script the child would answer with a stack trace and the folders of this computer.
   const script = rootScript("engine/set-status");
   if (!fs.existsSync(script)) {
     return Response.json(
@@ -173,10 +150,10 @@ async function writeStatus(n: unknown, canon: string | null, expect: string | nu
       identity = await expectedTrackerIdentity(row, report.trim());
     } catch (error) {
       console.error("/api/status: tracker identity could not be checked", error);
-      return Response.json({ error: clientErrorMessage(null, "") }, { status: 500 });
+      return Response.json({ error: clientErrorMessage(null) }, { status: 500 });
     }
     if (!identity) {
-      return Response.json({ error: clientErrorMessage({ code: "row-changed" }, ""), code: "row-changed" }, { status: 409 });
+      return Response.json({ error: clientErrorMessage({ code: "row-changed" }), code: "row-changed" }, { status: 409 });
     }
   }
 
@@ -184,8 +161,7 @@ async function writeStatus(n: unknown, canon: string | null, expect: string | nu
   // matched on. It is NOT a report number — the two counters diverge
   // permanently — so naming the number space is required, not cosmetic.
   // --detach-jd-archive: a move into Interview may start a JD archive that can
-  // run past this request's 30s budget. Waiting for it turned a saved status
-  // into a 504, and this route never reads the archive's outcome anyway.
+  // run past this request's 30s budget, and nobody here reads its outcome.
   // --expect-status: the row the caller selected is resolved when the picker is
   // drawn and sent when it is confirmed, so another session renumbering rows in
   // between can point `--row` at a different application (consent
@@ -210,7 +186,7 @@ async function writeStatus(n: unknown, canon: string | null, expect: string | nu
     // Child stderr is a Node stack trace carrying absolute server paths. It
     // belongs in the server log, never in the response body.
     console.error(`/api/status: set-status.mjs failed to run: ${stderr.trim()}`);
-    return Response.json({ error: clientErrorMessage(null, stderr) }, { status: 500 });
+    return Response.json({ error: clientErrorMessage(null) }, { status: 500 });
   }
 
   // Killed by our own timeout. The child gets a shorter lock wait than this, so
@@ -236,7 +212,7 @@ async function writeStatus(n: unknown, canon: string | null, expect: string | nu
     if (!parsed && stderr.trim()) {
       console.error(`/api/status: set-status.mjs exited ${code} without JSON: ${stderr.trim()}`);
     }
-    const error = clientErrorMessage(parsed, stderr);
+    const error = clientErrorMessage(parsed);
     return Response.json(
       { error, ...(cliCode ? { code: cliCode } : {}) },
       {

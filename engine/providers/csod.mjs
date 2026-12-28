@@ -35,6 +35,8 @@ import { decodeEntities } from './_html-entities.mjs';
 import { sleep } from './_http.mjs';
 import { safeEncodeURIComponent } from './_safe-url.mjs';
 import { markTruncated } from '../lib/board-truncation.mjs';
+import { parseShortDate } from './_dates.mjs';
+import { maxPagesOf } from './_config-utils.mjs';
 
 const PAGE_SIZE = 25; // server default; verified OHB serves exactly 25/page
 const MAX_PAGES = 40; // safety cap on request count (40*25 = 1000 postings)
@@ -84,7 +86,7 @@ export function resolveConfig(entry) {
  * caller treats as "send no cookie header at all".
  * @param {string[]} setCookies @returns {string}
  */
-export function cookieHeaderFrom(setCookies) {
+function cookieHeaderFrom(setCookies) {
   const jar = new Map();
   for (const raw of Array.isArray(setCookies) ? setCookies : []) {
     if (typeof raw !== 'string') continue;
@@ -103,21 +105,6 @@ export function cookieHeaderFrom(setCookies) {
 export function extractToken(html) {
   const m = typeof html === 'string' ? html.match(/"token"\s*:\s*"([A-Za-z0-9._-]+)"/) : null;
   return m ? m[1] : '';
-}
-
-// postingEffectiveDate is US-format M/D/YYYY ("7/3/2026") → epoch ms (UTC for
-// determinism; consumers only use this for coarse recency ranking).
-/** @param {unknown} raw @returns {number | undefined} */
-export function parseCsodDate(raw) {
-  const m = typeof raw === 'string' ? raw.trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/) : null;
-  if (!m) return undefined;
-  const month = Number(m[1]);
-  const day = Number(m[2]);
-  const year = Number(m[3]);
-  if (month < 1 || month > 12 || day < 1 || day > 31) return undefined;
-  const ms = Date.UTC(year, month - 1, day);
-  if (new Date(ms).getUTCDate() !== day) return undefined; // catches 4/31, 2/30, etc.
-  return Number.isFinite(ms) ? ms : undefined;
 }
 
 // locations is an array of {city, state, country}. City is the useful part;
@@ -158,17 +145,10 @@ export function parseRequisitions(json, cfg) {
       title,
       url: `${cfg.origin}/ux/ats/careersite/${cfg.siteId}/home/requisition/${seg}?c=${encodeURIComponent(cfg.corpName)}`,
       location: cleanLocations(r.locations),
-      postedAt: parseCsodDate(r.postingEffectiveDate),
+      postedAt: parseShortDate(r.postingEffectiveDate),
     });
   }
   return out;
-}
-
-/** Resolve the page cap: positive integer `max_pages`, else default. */
-function resolveMaxPages(entry) {
-  const v = entry?.max_pages;
-  if (Number.isInteger(v) && v > 0) return Math.min(v, MAX_PAGES);
-  return MAX_PAGES;
 }
 
 /** @type {Provider} */
@@ -214,7 +194,7 @@ export default {
     const token = extractToken(html);
     if (!token) throw new Error(`csod: no anonymous token on ${cfg.homeUrl}`);
 
-    const entryMaxPages = resolveMaxPages(entry);
+    const entryMaxPages = maxPagesOf(entry, MAX_PAGES, MAX_PAGES);
     const ctxCap = Number.isInteger(ctx?.maxPages) && ctx.maxPages > 0 ? ctx.maxPages : Infinity;
     const maxPages = Math.min(entryMaxPages, ctxCap);
     const jobs = [];

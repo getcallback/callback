@@ -32,6 +32,8 @@
 
 import { fetchTextWithRetry, sleep } from './_http.mjs';
 import { htmlToText } from './_html-to-text.mjs';
+import { toEpochMs } from './_dates.mjs';
+import { assertTrustedUrl } from './_safe-url.mjs';
 
 const HOST_RE = /^[a-z0-9][a-z0-9-]*\.applytojob\.com$/i;
 const MAX_JOBS = 1000; // generous cap; a single tenant's board is never this large
@@ -60,19 +62,7 @@ function resolveOrigin(entry) {
 
 const boardUrl = (origin) => `${origin}/apply`;
 
-/** Re-gates a URL against the same host allowlist before a network call —
- * used for a posting permalink before its detail fetch. Only HTTPS + the
- * `HOST_RE` hostname match are checked; the path is not otherwise
- * constrained, since it is a specific posting's own permalink, not a board
- * root to normalize. */
-function assertJazzHRUrl(raw) {
-  let parsed;
-  try { parsed = new URL(String(raw).trim()); } catch { parsed = null; }
-  if (!parsed || parsed.protocol !== 'https:' || !HOST_RE.test(parsed.hostname)) {
-    throw new Error(`jazzhr: untrusted or invalid public board URL: ${raw}`);
-  }
-  return parsed;
-}
+const assertJazzHRUrl = (/** @type {string} */ url) => assertTrustedUrl(url, 'jazzhr', (host) => HOST_RE.test(host), '<tenant>.applytojob.com');
 
 function clean(value) {
   return htmlToText(typeof value === 'string' ? value : '').replace(/\s+/g, ' ').trim();
@@ -189,10 +179,8 @@ export function parseJazzHRDetail(html, job) {
     const location = locationText(node.jobLocation);
     if (location) job.location = location;
   }
-  if (typeof node.datePosted === 'string') {
-    const parsed = Date.parse(node.datePosted);
-    if (!Number.isNaN(parsed)) job.postedAt = parsed;
-  }
+  const postedAt = toEpochMs(node.datePosted);
+  if (postedAt !== undefined) job.postedAt = postedAt;
   return job;
 }
 
@@ -224,7 +212,7 @@ export default {
         const job = targets[i];
         try {
           const detailUrl = assertJazzHRUrl(job.url);
-          const detail = await fetchTextWithRetry(ctx, detailUrl.href, { redirect: 'error', headers: { Accept: 'text/html' } });
+          const detail = await fetchTextWithRetry(ctx, detailUrl, { redirect: 'error', headers: { Accept: 'text/html' } });
           parseJazzHRDetail(detail, job);
         } catch { /* optional enrichment must not erase a valid list row */ }
       }
@@ -233,4 +221,3 @@ export default {
   },
 };
 
-export { resolveOrigin, assertJazzHRUrl };

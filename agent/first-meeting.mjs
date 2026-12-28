@@ -277,7 +277,8 @@ function rowWords(m, id, facts = factsOf(m)) {
   if (answer?.said && !answer.read) return [...questionsOf(m).find((q) => q.id === id).options.filter(({ value }) => answer.picked.includes(value)).map(({ name }) => name), answer.said].join(', ');
   const words = { work: [workWords(facts), !answer?.skipped && answer?.read?.note].filter(Boolean).join('. '), where: [placeWords(facts), !answer?.skipped && answer?.read?.note].filter(Boolean).join('. '), pay: facts.payWords ? `${facts.goal}. You said: “${facts.payWords}”` : facts.goal, lowest: facts.floor, never: capital([...facts.avoid.map((name) => `jobs at ${name}`), ...facts.rules.map(ruledOut)].join(', ')), start: capital(facts.start) || (facts.notice === null ? '' : startWords(facts.notice)) }[id];
   const told = [answer, m.answers[`${id}+`]].filter((a) => a && !a.skipped).map((a) => a.read?.note || a.said || (a.picked ?? []).join(', ')).filter(Boolean);
-  return words || told.join('. ') || (answer ? 'Nothing' : '');
+  // A question of theirs goes once the answer after it is there.
+  return words || told.filter((part, i) => i === told.length - 1 || !part.endsWith('?')).join('. ') || (answer ? 'Nothing' : '');
 }
 
 /** The ticks of an answer, with those for what I understood from the words beside them. "Not remote" takes that tick away. */

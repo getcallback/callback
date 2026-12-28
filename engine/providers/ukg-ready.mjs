@@ -4,7 +4,7 @@
 import { fetchJsonWithRetry, sleep } from './_http.mjs';
 import { decodeEntities } from './_html-entities.mjs';
 import { htmlToText } from './_html-to-text.mjs';
-import { intInRange } from './_config-utils.mjs';
+import { intInRange, maxPagesOf } from './_config-utils.mjs';
 import { identityId } from './_ids.mjs';
 import { markTruncated } from '../lib/board-truncation.mjs';
 
@@ -97,7 +97,7 @@ function placeName(location) {
  * @param {{ origin: string, company: string }} board
  * @param {string} companyName
  */
-export function parseRequisitions(json, board, companyName) {
+function parseRequisitions(json, board, companyName) {
   const rows = json && typeof json === 'object' ? json.job_requisitions : null;
   if (!Array.isArray(rows)) {
     const got = json && typeof json === 'object' ? Object.keys(json).join(', ') : typeof json;
@@ -132,20 +132,13 @@ export function parseRequisitions(json, board, companyName) {
  * and the requirements, as plain text. Missing parts are skipped.
  * @param {any} json
  */
-export function parseDetailText(json) {
+function parseDetailText(json) {
   if (!json || typeof json !== 'object') return '';
   return [json.job_preview, json.job_description, json.job_requirement]
     .filter((part) => typeof part === 'string' && part.trim())
     .map((part) => htmlToText(part))
     .filter(Boolean)
     .join('\n\n');
-}
-
-/** @param {any} entry */
-function resolveMaxPages(entry) {
-  const v = entry?.max_pages;
-  if (Number.isInteger(v) && v > 0) return Math.min(v, MAX_PAGES_CAP);
-  return DEFAULT_MAX_PAGES;
 }
 
 /** @type {Provider} */
@@ -164,7 +157,7 @@ export default {
     }
     const companyName = text(entry?.name);
     const base = requisitionsBase(board);
-    const maxPages = resolveMaxPages(entry);
+    const maxPages = maxPagesOf(entry, DEFAULT_MAX_PAGES, MAX_PAGES_CAP);
     const ctxCap = Number.isInteger(ctx?.maxPages) && ctx.maxPages > 0 ? ctx.maxPages : Infinity;
     const probing = ctxCap !== Infinity;
     const pagesToFetch = Math.min(maxPages, ctxCap);

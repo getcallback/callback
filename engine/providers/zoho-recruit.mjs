@@ -44,6 +44,7 @@ import { htmlToText } from './_html-to-text.mjs';
 import { fetchTextWithRetry, sleep } from './_http.mjs';
 import { compensationCurrency, parseAnnualCompensation } from './_salary-text.mjs';
 import { safeEncodeURIComponent } from './_safe-url.mjs';
+import { toEpochMs } from './_dates.mjs';
 
 // Closed list of Zoho regional domains; the tenant is captured as group 1.
 export const ZOHO_HOST_RE = /^([a-z0-9][a-z0-9-]*)\.zohorecruit\.(?:com|ca|eu|in|com\.au|jp|sa|com\.cn)$/;
@@ -53,13 +54,6 @@ const DETAIL_PACE_MS = 250;
 /** @param {unknown} value */
 function str(value) {
   return typeof value === 'string' ? value.trim() : '';
-}
-
-/** @param {unknown} value */
-function toEpochMs(value) {
-  if (!value || typeof value !== 'string') return undefined;
-  const parsed = Date.parse(value);
-  return Number.isNaN(parsed) ? undefined : parsed;
 }
 
 /**
@@ -89,7 +83,7 @@ function parseZohoUrl(entry) {
  * @param {any} entry
  * @returns {{ origin: string, boardUrl: string } | null}
  */
-export function resolveZohoBoard(entry) {
+function resolveZohoBoard(entry) {
   const parsed = parseZohoUrl(entry);
   if (!parsed) return null;
   const origin = `https://${parsed.hostname}`;
@@ -107,7 +101,7 @@ const INPUT_TAG_RE = /<input\b(?:[^>"']|"[^"]*"|'[^']*')*>/gi;
  * @param {unknown} html
  * @returns {any[]}
  */
-export function extractZohoListRecords(html) {
+function extractZohoListRecords(html) {
   if (typeof html !== 'string' || !html.trim()) {
     throw new Error('zoho-recruit: empty careers page');
   }
@@ -182,16 +176,6 @@ function normalizeRecord(record, board, company) {
   const description = htmlToText(record.Job_Description);
   if (description) job.description = description;
   return job;
-}
-
-/**
- * List page → normalized jobs. Exported for tests.
- * @param {unknown} html
- * @param {{ origin: string }} board
- * @param {string} company
- */
-export function parseZohoJobsPage(html, board, company) {
-  return pairRecords(extractZohoListRecords(html), board, company).map(({ job }) => job);
 }
 
 /**

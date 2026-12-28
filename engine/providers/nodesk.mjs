@@ -1,5 +1,7 @@
 // @ts-check
-import { decodeEntities } from './_html-entities.mjs';
+import { decodeEntities, tagText } from './_html-entities.mjs';
+import { toEpochMs } from './_dates.mjs';
+import { assertTrustedUrl, httpsLink } from './_safe-url.mjs';
 /** @typedef {import('./_types.js').Provider} Provider */
 
 // NoDesk provider - board-wide RSS feed
@@ -12,27 +14,7 @@ import { decodeEntities } from './_html-entities.mjs';
 const FEED_URL = 'https://nodesk.co/remote-jobs/index.xml';
 const TRUSTED_HOST = 'nodesk.co';
 
-/** @param {string} url */
-function assertNodeskUrl(url) {
-  let parsed;
-  try {
-    parsed = new URL(url);
-  } catch {
-    throw new Error(`nodesk: invalid URL: ${url}`);
-  }
-  if (parsed.protocol !== 'https:') throw new Error(`nodesk: URL must use HTTPS: ${url}`);
-  if (parsed.hostname !== TRUSTED_HOST) {
-    throw new Error(`nodesk: untrusted hostname "${parsed.hostname}" - must be ${TRUSTED_HOST}`);
-  }
-  return url;
-}
-
-// NaN-safe Date.parse - `|| undefined` would also coerce a valid epoch 0.
-function toEpochMs(value) {
-  if (!value) return undefined;
-  const parsed = Date.parse(value);
-  return Number.isNaN(parsed) ? undefined : parsed;
-}
+const assertNodeskUrl = (/** @type {string} */ url) => assertTrustedUrl(url, 'nodesk', (host) => host === TRUSTED_HOST, TRUSTED_HOST);
 
 function fallbackCompany(entry) {
   return typeof entry?.name === 'string' && entry.name.trim() ? entry.name.trim() : 'NoDesk';
@@ -54,33 +36,6 @@ export default {
     return parseNodeskFeed(text, fallbackCompany(entry));
   },
 };
-
-// Resolve a tag's inner text: unwrap a CDATA section, else decode entities.
-function extractText(inner) {
-  const cdata = inner.match(/^\s*<!\[CDATA\[([\s\S]*?)\]\]>\s*$/);
-  if (cdata) return cdata[1].trim();
-  return decodeEntities(inner).trim();
-}
-
-// Extract the text of the first <tag>...</tag> in a block. Returns '' when absent.
-function tagText(block, tag) {
-  const m = block.match(new RegExp(`<${tag}\\b[^>]*>([\\s\\S]*?)</${tag}>`, 'i'));
-  return m ? extractText(m[1]) : '';
-}
-
-// Keep only absolute HTTPS links hosted on the trusted board domain.
-function cleanUrl(value) {
-  if (!value) return '';
-  const trimmed = value.trim();
-  try {
-    const parsed = new URL(trimmed);
-    const host = parsed.hostname.toLowerCase();
-    const trusted = host === TRUSTED_HOST || host.endsWith(`.${TRUSTED_HOST}`);
-    return parsed.protocol === 'https:' && trusted ? parsed.href : '';
-  } catch {
-    return '';
-  }
-}
 
 // NoDesk encodes the company in the RSS title as "Role at Company".
 function splitTitle(rawTitle, defaultCompany) {
@@ -114,7 +69,7 @@ export function parseNodeskFeed(xml, defaultCompany = 'NoDesk') {
   const blocks = xml.match(/<item\b[^>]*>[\s\S]*?<\/item>/gi) || [];
 
   for (const item of blocks) {
-    const url = cleanUrl(tagText(item, 'link'));
+    const url = httpsLink(tagText(item, 'link'), TRUSTED_HOST);
     if (!url) continue;
 
     // The feed escapes titles twice: the raw XML carries `Hybrid Platform

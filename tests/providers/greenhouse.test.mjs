@@ -296,15 +296,6 @@ try {
     pass('contentToText() returns "" for missing / non-string / empty content');
   else fail('contentToText() should return "" for non-string and empty input');
 
-  // Epoch-0 first_published must survive (the `|| undefined` trap toEpochMs avoids).
-  const epochZero = await greenhouse.fetch(
-    { name: 'Acme', careers_url: 'https://job-boards.greenhouse.io/acme' },
-    { fetchJson: async () => ({ jobs: [{ title: 'Old', absolute_url: 'https://job-boards.greenhouse.io/acme/jobs/1', first_published: '1970-01-01T00:00:00.000Z' }] }) },
-  );
-  if (epochZero[0]?.postedAt === 0)
-    pass('greenhouse.fetch() preserves a valid epoch-0 first_published as postedAt 0');
-  else fail(`greenhouse.fetch() epoch-0 postedAt = ${JSON.stringify(epochZero[0]?.postedAt)}`);
-
   // Empty vs broken (ADDING_A_PROVIDER.md "Defensive parsing"): only the
   // documented container, present and empty, is an empty board. Any other
   // envelope throws, naming the keys (or the type) it got, so a changed API or

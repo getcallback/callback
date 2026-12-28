@@ -69,6 +69,5 @@ if (!fs.existsSync(path.join(checkout, 'web', 'src'))) {
     assert.equal(child.CALLBACK_PORTALS, env.CALLBACK_PORTALS);
     assert.equal(child.CUSTOM_VALUE, 'kept');
     assert.deepEqual(env, before);
-    assert.equal(profilePaths.getProfilePath(path.resolve('/data'), { explicitRoot: true, env }), path.resolve('/data/config/profile.yml'));
   });
 }

@@ -1,4 +1,7 @@
 // @ts-check
+// What the readers do with an address: put an id into one, check one before a
+// request, keep one that a posting gives.
+//
 // encodeURIComponent for a job-URL path segment: returns null when the value
 // holds a lone surrogate, instead of letting encodeURIComponent throw URIError.
 //
@@ -44,4 +47,50 @@ export function safeEncodeURIComponent(value) {
     if (err instanceof URIError) return null;
     throw err;
   }
+}
+
+/**
+ * The address of a request, unchanged, when it may be sent: https, no name or
+ * password in it, no port of its own, on a host the reader trusts. It throws
+ * before anything is sent otherwise.
+ *
+ * @param {string} url
+ * @param {string} reader the reader's id, for the message
+ * @param {(host: string) => boolean} isTrusted gets the host in small letters
+ * @param {string} trusted the trusted hosts in words, for the message
+ * @returns {string}
+ */
+export function assertTrustedUrl(url, reader, isTrusted, trusted) {
+  let parsed;
+  try {
+    parsed = new URL(url);
+  } catch {
+    throw new Error(`${reader}: invalid URL: ${url}`);
+  }
+  if (parsed.protocol !== 'https:' || parsed.username || parsed.password || parsed.port) {
+    throw new Error(`${reader}: URL must use HTTPS on default port without credentials: ${url}`);
+  }
+  if (!isTrusted(parsed.hostname)) {
+    throw new Error(`${reader}: untrusted hostname "${parsed.hostname}" — must be ${trusted}`);
+  }
+  return url;
+}
+
+/**
+ * A link a posting gives, or '' unless it is https and, when a `host` is given,
+ * on that host or below it. For links that are kept, not for ones that are fetched.
+ *
+ * @param {unknown} raw
+ * @param {string} [host]
+ * @returns {string}
+ */
+export function httpsLink(raw, host = '') {
+  let parsed;
+  try {
+    parsed = new URL(typeof raw === 'string' ? raw.trim() : '');
+  } catch {
+    return '';
+  }
+  const onHost = !host || parsed.hostname === host || parsed.hostname.endsWith(`.${host}`);
+  return parsed.protocol === 'https:' && onHost ? parsed.href : '';
 }

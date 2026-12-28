@@ -609,7 +609,7 @@ function boundedProbeCtx(base) {
  *   every scan). `partial` marks a live board whose exact count the bounded
  *   probe did not measure.
  */
-export async function probeProvider(entry, provider, baseCtx) {
+async function probeProvider(entry, provider, baseCtx) {
   const { ctx, wasTripped } = boundedProbeCtx(baseCtx);
   try {
     const jobs = await provider.fetch(entry, ctx);

@@ -42,7 +42,7 @@ export const PAGE_FORMATS = new Set(['a4', 'letter']);
 export const DEFAULT_PAGE_FORMAT = 'letter';
 
 /** The `config/profile.yml` key holding the user's standing preference. */
-export const PROFILE_PAGE_FORMAT_KEY = 'page_format';
+const PROFILE_PAGE_FORMAT_KEY = 'page_format';
 
 /**
  * Body width per format, for the HTML the CV template lays out.
@@ -57,7 +57,7 @@ export const PAGE_WIDTHS = { a4: '210mm', letter: '8.5in' };
 export const PAGE_CSS_SIZE = { a4: 'A4', letter: 'Letter' };
 
 /** The `page_format` value that defers the sheet to the employer's country. */
-export const AUTO_PAGE_FORMAT = 'auto';
+const AUTO_PAGE_FORMAT = 'auto';
 
 /**
  * Countries whose primary paper size is US Letter, as ISO 3166-1 alpha-2 codes:

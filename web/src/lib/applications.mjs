@@ -20,7 +20,7 @@ const REFERENCES = /\breferences\b|\breferees?\b|\b(?:a|an|one)(?: [\w-]+)? refe
  */
 export function referenceNote({ title, company, status }, kit, name = "") {
   if (!/^(?:Applied|Responded|Assessment|Interview|Offer)$/.test(status) || !kit?.replies?.some(({ scam, asks }) => !scam && asks?.some((ask) => REFERENCES.test(ask)))) return null;
-  return `Hi [their name],
+  return unnamed(`Hi [their name],
 
 I have applied to ${company} for the role of ${title}, and I would like to name you as somebody who knows my work. Is that all right with you?
 
@@ -29,7 +29,7 @@ If you say yes, somebody from ${company} may write to you or call you. I can sen
 If you would rather not, just tell me. That is fine too.
 
 Thank you!
-${name}`.trim();
+${name}`.trim());
 }
 
 /** After a no in one of the last two of `STAGES` in agent/outcome.mjs they know each other, so a thank-you is worth a minute. @param {string} status @param {string} stage */
@@ -93,6 +93,9 @@ export function namedIn(text) {
 
 /** "What ? wrote" as "What the company wrote": "?" stands for an employer that the post does not name. @param {string} text */
 export const unnamed = (text) => text.replace(/^\?(?=[ '’])/, "The company").replace(/ \?(?=[ .,?'’”]|$)/g, " the company");
+
+/** What the part of the page is called where they put what a company wrote. @param {string} company */
+export const pasteName = (company) => unnamed(`Paste what ${company} wrote`);
 
 /** What the study said, after "I would skip this one." has been said already. @param {Kit | null} kit */
 const whySkip = (kit) => kit?.evaluation?.verdict?.replace(/^Skip (?:it|this(?: one)?)\.\s*/, "") || "“The job” below says why.";
@@ -232,7 +235,7 @@ export function rowOf(entry, today, work = null) {
   const since = waits?.since ?? null;
   if (wrote) return say(since);
   if (test && !test.later && next !== "Thank them") return say(test.hours_left < 0 ? "Past its deadline" : test.due ? `Due ${test.due}` : since);
-  if (day && stage === "interview" && (!message || ((owes || test) && day >= today))) return say(callWords(day, time), clash ? `Overlaps with ${clash.company}` : closing);
+  if (day && stage === "interview" && (!message || ((owes || test) && day >= today))) return say(callWords(day, time), clash ? unnamed(`Overlaps with ${clash.company}`) : closing);
   if (inPlay(entry) && !yours) return say(waits ? since : next);
   if (inPlay(entry)) return say(!owes && due && due < today && message && "purpose" in message && message.purpose !== "reply" ? `Due since ${midSentence(dayWords(due))}` : since);
   if (stage === "closed") return say(entry.no_answer ? null : next); // the group says it already

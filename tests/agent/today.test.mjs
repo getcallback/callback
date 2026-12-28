@@ -185,7 +185,7 @@ test('when I am stuck I say what still works and when I go on', () => {
   const [opus, sonnet] = ['for Opus until Dec 31', 'for Sonnet until 5pm'].map((what) => ({ status: 'waiting', error: `Your Claude account is used up ${what}.` }));
   const { title, why } = stuck({ work: [opus, sonnet, opus], last: null, now });
   assert.equal(title, opus.error);
-  assert.match(why, /^Two things wait for it, and .* is back\. Your Claude account is used up for Sonnet until 5pm\. One thing waits for that\. Everything/);
+  assert.match(why, /^You pay nothing more\. Two things wait for it, and .* is back\. Your Claude account is used up for Sonnet until 5pm\. One thing waits for that\. Everything/);
   const waits = (...kinds) => stuck({ work: kinds.map((kind) => ({ kind, status: 'waiting', error: 'x' })), last: null, now }).why;
   assert.deepEqual([/^One thing waits for it, and I continue by/.test(waits('cv', 'talk')), /^I continue by myself/.test(waits('talk'))], [true, true], 'my own bookkeeping is not counted, because Activity does not show it');
   const last = { at: '2026-01-09T01:30Z', problems: ['Finding logos: x', 'Finding and reading jobs: No network.'] };

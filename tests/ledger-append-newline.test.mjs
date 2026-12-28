@@ -1,7 +1,7 @@
 // tests/ledger-append-newline.test.mjs — an append-only ledger whose last row has
 // no trailing newline must not swallow the next row.
 //
-// scan-history.tsv, scan-runs.tsv, portal-health.tsv and status-log.tsv are
+// scan-history.tsv, portal-health.tsv and status-log.tsv are
 // appended to with a bare appendFileSync. A file saved
 // by an editor that drops the final newline then took the new row on the same
 // line: the old row's last cell grew by the new row's first cell, and the new
@@ -193,18 +193,12 @@ try {
     assert.deepEqual([rows[1][0], rows[1][2], rows[1][3]], ['1', 'Evaluated', 'Applied']);
   });
 
-  ok('scan-runs and portal-health: the new row lands on its own line', () => {
-    const runs = join(dataDir, 'scan-runs.tsv');
+  ok('portal-health: the new row lands on its own line', () => {
     const health = join(dataDir, 'portal-health.tsv');
-    node(`import { SCAN_RUNS_HEADER, appendScanRunSummary, appendPortalHealth } from '${href('engine/scan.mjs')}';
+    node(`import { appendPortalHealth } from '${href('engine/scan.mjs')}';
       import { writeFileSync } from 'node:fs';
-      writeFileSync(${JSON.stringify(runs)}, SCAN_RUNS_HEADER + '2026-07-01T00:00:00Z\\tcompleted');
-      appendScanRunSummary({ timestamp: '2026-07-02T00:00:00Z', companies: 1, boards: 1, found: 1, newAdded: 1 }, ${JSON.stringify(runs)});
       writeFileSync(${JSON.stringify(health)}, 'timestamp\\tcompany\\tstatus\\n2026-07-01\\tAcme\\treachable');
       await appendPortalHealth([{ timestamp: '2026-07-02', company: 'Beta', status: 'reachable' }], ${JSON.stringify(health)});`);
-    const runRows = lines(readFileSync(runs, 'utf-8')).slice(1);
-    assert.equal(runRows.length, 2);
-    assert.ok(runRows[1].startsWith('2026-07-02T00:00:00Z\tcompleted'));
     assert.deepEqual(lines(readFileSync(health, 'utf-8')).slice(1), ['2026-07-01\tAcme\treachable', '2026-07-02\tBeta\treachable']);
   });
 } finally {

@@ -50,7 +50,7 @@ const run = promisify(execFile);
 const HERE = fileURLToPath(import.meta.url);
 const CODE_ROOT = path.dirname(path.dirname(HERE));
 const LABEL = 'app.callback.morning';
-export const HOUR = 7;
+const HOUR = 7;
 const PREPARE_EACH_MORNING = 3;
 /** With this many written and not sent, one more only makes the pile harder to start on. */
 const READY_AT_MOST = 6;
@@ -238,8 +238,6 @@ const LEARNING = 'Learning'; // it comes last and the next morning does it too, 
 /** Everything in the morning that needs the outside world. One part failing must not stop the others. `asked`: how to find jobs when this runs in the queue itself, which must not wait for the queue. */
 async function lookOutside(root, part, { asked, step } = {}) {
   const script = (file, ...args) => run(process.execPath, [path.join(CODE_ROOT, file), ...args], { cwd: CODE_ROOT, maxBuffer: 32e6, timeout: 60 * 60_000 });
-  // LinkedIn alerts the user saved as files. Nothing here opens LinkedIn or a mailbox.
-  await part('Adding LinkedIn alerts', () => script('engine/linkedin-watch.mjs'));
   const found = await part(FINDING, async () => {
     await online(asked && { forMs: 0 }); // someone is waiting for the answer
     return asked ? asked() : throughQueue({ kind: 'find', subject: 'all', label: 'Finding new jobs' }, root);

@@ -12,7 +12,7 @@ import { Press } from "@/components/ui/press";
 import { ToPart } from "@/components/ui/to-part";
 import type { Application, Correction, Fact, Kit, Message, MoreTime, PayTalk, Person, Question, Settling, Reason } from "@/lib/agent/types";
 import type { Known } from "@/lib/you/types";
-import { pasteAt, stillNew, unnamed, WORTH_APPLYING } from "@/lib/applications.mjs";
+import { pasteAt, pasteName, stillNew, unnamed, WORTH_APPLYING } from "@/lib/applications.mjs";
 import { STATUSES, statusName } from "@/lib/statuses.mjs";
 import { whyNotSaved } from "@/lib/stopped";
 import { Busy, today } from "./band";
@@ -46,7 +46,7 @@ const toCheck = (list: unknown[] | undefined, one: string) => (list?.length ? `$
 export type PayNotes = { goal: string; happy: string; floor: string };
 
 /** `client`: a client of the user's employer, where I never suggest writing to anyone before they apply. */
-export function ApplicationScreen({ application, kit, past, connected, people, client, pay, ask, post, sources, study, known, upNext, ending, named, backing, short, time, reason, beside, talk, settling, took, practice, references, planned, justApplied }: { application: Application; kit: Kit | null; /** Their schools and past employers. */ past: string[]; /** They gave me their LinkedIn connections. */ connected: boolean; people: Person[]; client: boolean | "maybe"; pay: PayNotes | null; ask: Question | null; post: string | null; sources: Fact[]; /** What I wrote about the job before studies had parts. */ study: string | null; known: Known[]; /** The application to go on with, once this one is sent. */ upNext: { n: string; company: string } | null; ending: Ending | null; named: string | null; backing: string[]; short: string | null; time: MoreTime | null; reason: Reason | null; beside: boolean; /** A practice for this job they stopped partway. */ practice: string | null; /** There is something to read right before their interview. */ planned: boolean; talk: PayTalk; settling: Settling | null; /** What the search took, once they have signed. */ took: { applications: number; conversations: number } | null; /** What to send each person they name, once the company asked for some. */ references: string | null; justApplied: boolean | "seen" }) {
+export function ApplicationScreen({ application, kit, past, connected, people, client, pay, ask, post, sources, study, known, upNext, ending, named, backing, short, time, reason, beside, talk, settling, took, practice, references, planned, justApplied }: { application: Application; kit: Kit | null; /** Their schools and past employers. */ past: string[]; /** They gave me their LinkedIn connections. */ connected: boolean; people: Person[]; client: boolean | "maybe"; pay: PayNotes | null; ask: Question | null; post: string | null; sources: Fact[]; /** What I wrote about the job before studies had parts. */ study: string | null; known: Known[]; /** The application to go on with, once this one is sent. */ upNext: { n: string; company: string; title: string } | null; ending: Ending | null; named: string | null; backing: string[]; short: string | null; time: MoreTime | null; reason: Reason | null; beside: boolean; /** A practice for this job they stopped partway. */ practice: string | null; /** There is something to read right before their interview. */ planned: boolean; talk: PayTalk; settling: Settling | null; /** What the search took, once they have signed. */ took: { applications: number; conversations: number } | null; /** What to send each person they name, once the company asked for some. */ references: string | null; justApplied: boolean | "seen" }) {
   const { n, company, title, stage, status, job_id: jobId } = application;
   const url = /^https?:/.test(application.url) ? application.url : null; // a job they pasted has no page
   const router = useRouter();
@@ -134,7 +134,7 @@ export function ApplicationScreen({ application, kit, past, connected, people, c
   const job: Part = { id: "job", name: "The job", about: before && ready && application.score !== null ? `${application.score.toFixed(1)}, ${application.words?.toLowerCase()}` : null, body: <JobPart application={application} kit={kit} people={people} post={post} study={study} pay={before ? <PayPart n={n} company={company} talk={talk} named={null} /> : null} /> };
   const papers: Part[] = [
     ...(kit?.cv ? [{ id: "cv", name: "Your CV", state: toCheck(kit.cv.new_wording, "line"), body: <CvPart n={n} kit={kit} cv={kit.cv} jobId={jobId} company={company} open={before} /> }] : []),
-    ...(kit?.letter ? [{ id: "letter", name: "Letter", state: toCheck(kit.letter_doubts, "claim"), body: <LetterPart n={n} kit={kit} letter={kit.letter} jobId={before ? jobId : null} company={company} locked={rewriting} sent={!before} sources={before ? sources : []} /> }] : []),
+    ...(kit?.letter ? [{ id: "letter", name: !before && kit.letter_unasked ? "Letter, which their form had no place for" : "Letter", state: toCheck(kit.letter_doubts, "claim"), body: <LetterPart n={n} kit={kit} letter={kit.letter} jobId={before ? jobId : null} company={company} locked={rewriting} sent={!before} sources={before ? sources : []} /> }] : []),
     ...(kit?.answers?.length ? [{ id: "answers", name: "Answers", state: [unanswered && `${unanswered} for you`, toCheck(kit.answers.flatMap((answer) => answer.doubts ?? []), "claim")].filter(Boolean).join(", ") || undefined, body: <AnswersPart n={n} answers={kit.answers} intro={!before ? null : kit.real_questions ? "These are the questions on their form." : kit.form_read ? "I have read their form. What it asks is here, with what I had written before that." : `Their form is not public, so these are the ones ${kit.evaluation?.to_answer?.length ? "in the post, and the ones " : ""}most companies ask. I will read the real ones when we fill it in.`} locked={rewriting} sent={!before} /> }] : []),
   ];
   const plan = kit?.evaluation?.interview;
@@ -152,12 +152,12 @@ export function ApplicationScreen({ application, kit, past, connected, people, c
   const out = purpose === "withdraw";
   const thread = (mine: Message[]): Part[] => (mine.length + received.length ? [{ id: "messages", name: "Messages", body: (
     <ul className="max-w-reading divide-y divide-line">
-      {[...mine.map((message) => ({ at: message.at, body: <><Written message={message} /><Copy text={message.body} what="what you wrote" /></> })), ...received.map((entry) => ({ at: entry.at, body: <><p className="text-sm text-quiet">{entry.posed ? `Somebody else wrote this in the name of ${company}` : "They wrote"}</p><p className="mt-2 whitespace-pre-line break-words">{entry.text}</p></> }))].sort((a, b) => b.at.localeCompare(a.at)).map(({ at, body }) => <li key={at} className="py-6 first:pt-0">{body}</li>)}
+      {[...mine.map((message) => ({ at: message.at, body: <><Written message={message} /><Copy text={message.body} what="what you wrote" /></> })), ...received.map((entry) => ({ at: entry.at, body: <><p className="text-sm text-quiet">{entry.posed ? unnamed(`Somebody else wrote this in the name of ${company}`) : "They wrote"}</p><p className="mt-2 whitespace-pre-line break-words">{entry.text}</p></> }))].sort((a, b) => b.at.localeCompare(a.at)).map(({ at, body }) => <li key={at} className="py-6 first:pt-0">{body}</li>)}
     </ul>
   ) }] : []);
   // In their own order it never moves: the first line once it is sent, and the last one before.
   const paste = theirs || sent || before || stage === "closed" || (stage === "offer" && !out) ? "folded" : pasteAt(application, kit, today());
-  const wrote: Part[] = paste === "top" ? [] : [{ id: "wrote", name: unnamed(`Paste what ${company} wrote`), open: paste === "open" || (reply?.status === "failed" && !theirs), body: <div className="max-w-reading"><PasteReply n={n} company={company} asked /></div> }];
+  const wrote: Part[] = paste === "top" ? [] : [{ id: "wrote", name: pasteName(company), open: paste === "open" || (reply?.status === "failed" && !theirs), body: <div className="max-w-reading"><PasteReply n={n} company={company} asked /></div> }];
   const toWrite = kit?.people?.found.find((person) => person.message && !person.message.sent);
   // After they applied it opens for as long as I speak of a note, and for the day they sent one. Then it is theirs to open.
   const writing = Boolean(application.person) || (known.length > 0 && stillNew(application.applied, today())) || kit?.people?.found.some(({ message }) => message?.sent === today());
@@ -167,7 +167,7 @@ export function ApplicationScreen({ application, kit, past, connected, people, c
     ...(client ? [] : [someone]), ...thread(kit?.messages ?? []), ...wrote,
   ] : [
     ...wrote,
-    ...(references && !out ? [{ id: "references", name: "For the people you name", about: `${company} asked for references`, body: <div className="max-w-reading"><p className="text-quiet">Send this to each of them before you give {company} their names. Put their own name where the brackets are.</p><p className="my-4 whitespace-pre-line break-words">{references}</p><Copy text={references} what="the note to the people you name" /></div> }] : []),
+    ...(references && !out ? [{ id: "references", name: "For the people you name", about: unnamed(`${company} asked for references`), body: <div className="max-w-reading"><p className="text-quiet">{unnamed(`Send this to each of them before you give ${company} their names.`)} Put their own name where the brackets are.</p><p className="my-4 whitespace-pre-line break-words">{references}</p><Copy text={references} what="the note to the people you name" /></div> }] : []),
     ...(status === "Applied" && !out && (!client || known.length > 0) ? [someone] : []),
     ...(plan && /^(applied|interview)$/.test(stage) ? [{ id: "interview", name: "What they will ask", open: application.ahead, body: <InterviewPart n={n} kit={kit} practise={status !== "Interview"} /> }] : []),
     ...(/^(applied|interview)$/.test(stage) ? [{ id: "pay", name: "What pay to ask for", open: Boolean(talk.on) && /^(Responded|Interview)$/.test(status), body: <PayPart n={n} company={company} talk={talk} named={named} /> }] : []),

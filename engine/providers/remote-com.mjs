@@ -42,6 +42,7 @@
 // field, not from the company name.
 
 import { safeEncodeURIComponent } from './_safe-url.mjs';
+import { toEpochMs } from './_dates.mjs';
 
 const HOST = 'apply.remote.com';
 const API_URL = `https://${HOST}/api/public/jobs`;
@@ -65,13 +66,6 @@ const WORKPLACE_LABELS = Object.freeze({
   'on-site': 'On-site',
   office: 'On-site',
 });
-
-/** @param {unknown} value */
-function toEpochMs(value) {
-  if (typeof value !== 'string' || !value) return undefined;
-  const parsed = Date.parse(value);
-  return Number.isNaN(parsed) ? undefined : parsed;
-}
 
 /**
  * The posting's pay range, or undefined. `pay.rows` has one row per region; a

@@ -4,9 +4,7 @@ import { randomUUID } from "node:crypto";
 import { createRequire } from "node:module";
 import { rootFile } from "./code-root.mjs";
 
-// THE one place every user-layer write goes through. The core's #1 historical
-// pain was data-loss; these guards make a web write
-// crash-safe + non-clobbering by construction:
+// Every write to a file of the person goes through here, so that none of them can lose it:
 //   - atomic: write a UNIQUE temp file (pid + uuid → no concurrent-write race on
 //     a single long-lived Next pid) in the SAME dir, then rename (atomic on POSIX),
 //     so a kill mid-write can never truncate the real file. The words are on the
@@ -14,6 +12,7 @@ import { rootFile } from "./code-root.mjs";
 //   - the file stays what it was: a link stays a link, and its rights stay.
 //   - backup: optionally snapshot the prior contents to {file}.bak-{ts} before
 //     overwriting, so a bad write is recoverable even though user files are gitignored.
+//     The newest twenty stay.
 //
 // Both intermediate files carry the SAME content as the user-layer file they
 // stand in for, so both have to stay unstageable: see .gitignore's `*.bak*` and
@@ -57,21 +56,20 @@ export function resolveUserFileWriteTarget(file: string): string {
   throw new Error(`${file}: too many levels of symbolic links`);
 }
 
-/** The engine's rename. On Windows it waits up to a fifth of a second for a program that has the file open.
- *  The engine is outside what Next bundles, so it is loaded when it is needed. */
-function rename(from: string, to: string): void {
-  const engine = rootFile("engine/lib/rename-retry");
-  createRequire(engine)(engine).renameSyncWithRetry(from, to);
+/** A file of the engine's. The engine is outside what Next bundles, so it is loaded when it is needed. */
+function fromEngine(name: string) {
+  const file = rootFile(name);
+  return createRequire(file)(file);
 }
+
+/** The engine's rename. On Windows it waits up to a fifth of a second for a program that has the file open. */
+const rename = (from: string, to: string): void => fromEngine("engine/lib/rename-retry").renameSyncWithRetry(from, to);
 
 /** The one way the app replaces a file of the user's. */
 export function atomicWrite(file: string, content: string): void {
   const target = resolveUserFileWriteTarget(file);
   fs.mkdirSync(path.dirname(target), { recursive: true });
-  // Same shape as the core's writeFileAtomic (tracker-utils.mjs): dot-prefixed,
-  // in the destination's own directory, `.tmp` suffixed. It used to be
-  // `${file}.tmp-${pid}-${uuid}`, a SECOND shape that .gitignore's atomic-write
-  // rule then had to cover separately — and did not.
+  // The shape of the engine's writeFileAtomic (tracker-utils.mjs), so that one rule in .gitignore covers both.
   const tmp = path.join(path.dirname(target), `.${path.basename(target)}.${process.pid}.${Date.now()}.${randomUUID()}.tmp`);
   try {
     const mode = fs.statSync(/* turbopackIgnore: true */ target, { throwIfNoEntry: false })?.mode;
@@ -133,5 +131,6 @@ export function backup(file: string): string | null {
 export function atomicWriteWithBackup(file: string, content: string): string | null {
   const bak = backup(file);
   atomicWrite(file, content);
+  if (bak) fromEngine("engine/lib/old-copies").dropOldCopies(file, bak);
   return bak;
 }

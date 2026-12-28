@@ -248,7 +248,7 @@ function entries(pipelinePath) {
 
 
 // 6. Importing scan.mjs must not create data/ on its own - the module has three
-//    write-time paths (pipeline, scan-history, scan-runs) and none of them
+//    write-time paths (pipeline, scan-history, portal-health) and none of them
 //    should fire before a caller actually asks for a write.
 //
 //    CALLBACK_ROOT is pinned to the temp dir, and that pin is the whole test.

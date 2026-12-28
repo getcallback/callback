@@ -21,7 +21,7 @@ const { startFields } = await import('../../web/src/lib/you/notes.mjs');
 const { listWork } = await import('../../agent/work.mjs');
 const { saveCorrection } = await import('../../agent/corrections.mjs');
 const { lookForLimits, passPatterns, wrongLimit } = await import('../../agent/habits.mjs');
-const INBOX = new URL('../../web/src/lib/inbox-skip.mjs', import.meta.url);
+const INBOX = new URL('../../web/src/lib/core/inbox-skip.mjs', import.meta.url);
 const { setInboxSkip } = existsSync(INBOX) ? await import(INBOX) : {};
 test.after(() => rmSync(root, { recursive: true, force: true }));
 

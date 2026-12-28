@@ -1,9 +1,10 @@
 // @ts-check
 /** @typedef {import('./_types.js').Provider} Provider */
 import { decodeEntities } from './_html-entities.mjs';
-import { replaceScriptStyleBlocks, stripHtmlComments } from './_html-to-text.mjs';
+import { inlineText, replaceScriptStyleBlocks, stripHtmlComments } from './_html-to-text.mjs';
 import { fetchTextWithRetry, isRetryableError, sleep } from './_http.mjs';
 import { markTruncated } from '../lib/board-truncation.mjs';
+import { toEpochMs } from './_dates.mjs';
 
 // Avature provider — parses the public Avature career-site job list.
 // Auto-detects from a careers_url on `*.avature.net`; a branded custom domain
@@ -95,8 +96,6 @@ const TITLE_LINK = [
   new RegExp(String.raw`<a[^>]*href="(${DETAIL_HREF})"[^>]*>([\s\S]*?)<\/a>`),
 ];
 
-const MONTHS = { jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5, jul: 6, aug: 7, sep: 8, oct: 9, nov: 10, dec: 11 };
-
 // Reserved keys the provider itself controls per page request. Stripped out
 // of any facet query string on the entry so a stray same-named facet can
 // never collide with (or be silently overwritten by) our own pagination key.
@@ -152,20 +151,10 @@ function isListingPage(html) {
   return LISTING_PAGE.test(replaceScriptStyleBlocks(markup, ' '));
 }
 
-/** @param {string} s */
-function clean(s) {
-  return decodeEntities(s.replace(/<[^>]*(>?)/g, (tag, close) => (close ? ' ' : tag))).replace(/\s+/g, ' ').trim();
-}
-
 // "Posted 02-May-2026" → epoch ms (UTC midnight). Undefined when absent/unparseable.
 /** @param {string} block */
 function parsePosted(block) {
-  const m = block.match(/Posted\s+(\d{1,2})-([A-Za-z]{3})-(\d{4})/);
-  if (!m) return undefined;
-  const mon = MONTHS[m[2].toLowerCase()];
-  if (mon === undefined) return undefined;
-  const ms = Date.UTC(Number(m[3]), mon, Number(m[1]));
-  return Number.isNaN(ms) ? undefined : ms;
+  return toEpochMs(block.match(/Posted\s+(\d{1,2}-[A-Za-z]{3}-\d{4})/)?.[1]);
 }
 
 /**
@@ -198,12 +187,12 @@ function parseLocation(block) {
     block.match(/class="[^"]*\blocation\b[^"]*"[^>]*>([\s\S]*?)<\/(?:span|div|li)>/i) ||
     block.match(/glyphicon-map-marker[\s\S]{0,80}?>([^<]{2,60})</i) ||
     block.match(/icon-address[^>]*><\/span>([^<]{2,80})</i);
-  if (m) return clean(m[1]);
+  if (m) return inlineText(m[1]);
   // FolderDetail tenants put the cities in a bare span under the title. Scoped to
   // those cards: elsewhere the same subtitle holds job ids and dates.
   if (!FOLDER_LINK.test(block)) return '';
   const sub = block.match(/article__header__text__subtitle[^>]*>\s*<span>([^<]*)<\/span>/);
-  return sub ? clean(sub[1]) : '';
+  return sub ? inlineText(sub[1]) : '';
 }
 
 /**
@@ -268,9 +257,9 @@ function splitCards(htmlText) {
 }
 
 /**
- * Number of result cards on a page, before `parseArticles` drops any (no
+ * Number of result cards on a page, before `parseArticlesDetailed` drops any (no
  * posting link, empty title). The short-page stop compares this count, not
- * the parsed one. Shares `ARTICLE_PATTERN` with `parseArticles`.
+ * the parsed one. Shares `ARTICLE_PATTERN` with `parseArticlesDetailed`.
  * @param {string} htmlText
  */
 export function countArticles(htmlText) {
@@ -278,7 +267,7 @@ export function countArticles(htmlText) {
 }
 
 /**
- * Like parseArticles, and also counts the cards whose posting link was
+ * The postings on a page, and the cards whose posting link was
  * rejected (credentials, other scheme, unparseable), which are bad rows and not
  * a sign that the selector stopped matching.
  * @param {string} htmlText @param {string} origin
@@ -301,7 +290,7 @@ export function parseArticlesDetailed(htmlText, origin) {
     // holds for a `Job-Description` page in place of `JobDetail`.
     const urlM = TITLE_LINK.reduce((m, re) => m || block.match(re), /** @type {RegExpMatchArray | null} */ (null));
     if (!urlM) continue;
-    const title = clean(urlM[2]);
+    const title = inlineText(urlM[2]);
     if (!title) continue;
     let url = decodeEntities(urlM[1]);
     // Always validate and resolve through new URL so malformed https:// links
@@ -329,11 +318,6 @@ export function parseArticlesDetailed(htmlText, origin) {
     });
   }
   return { articles: out, rejected, rejectedKeys };
-}
-
-/** @param {string} htmlText @param {string} origin */
-export function parseArticles(htmlText, origin) {
-  return parseArticlesDetailed(htmlText, origin).articles;
 }
 
 /** @type {Provider} */

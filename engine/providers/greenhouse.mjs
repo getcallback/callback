@@ -16,6 +16,8 @@ import { fetchJsonWithRetry, sleep, providerInfo } from './_http.mjs';
 import { isCloudflareChallenge } from '../lib/refusal.mjs';
 import { intInRange } from './_config-utils.mjs';
 import { markTruncated } from '../lib/board-truncation.mjs';
+import { toEpochMs } from './_dates.mjs';
+import { assertTrustedUrl } from './_safe-url.mjs';
 
 // A board too big to read with every body inline (content=true) is read as the
 // plain list instead. With the entry's opt-in
@@ -67,21 +69,7 @@ const ALLOWED_GREENHOUSE_HOSTS = new Set([
   'job-boards.eu.greenhouse.io',
 ]);
 
-/** @param {string} url */
-function assertGreenhouseUrl(url) {
-  let parsed;
-  try {
-    parsed = new URL(url);
-  } catch {
-    throw new Error(`greenhouse: invalid URL: ${url}`);
-  }
-  if (parsed.protocol !== 'https:' || parsed.username || parsed.password || parsed.port) {
-    throw new Error(`greenhouse: URL must use HTTPS on default port without credentials: ${url}`);
-  }
-  if (!ALLOWED_GREENHOUSE_HOSTS.has(parsed.hostname))
-    throw new Error(`greenhouse: untrusted hostname "${parsed.hostname}" — must be one of: ${[...ALLOWED_GREENHOUSE_HOSTS].join(', ')}`);
-  return url;
-}
+const assertGreenhouseUrl = (/** @type {string} */ url) => assertTrustedUrl(url, 'greenhouse', (host) => ALLOWED_GREENHOUSE_HOSTS.has(host), [...ALLOWED_GREENHOUSE_HOSTS].join(', '));
 
 /** @param {import('./_types.js').PortalEntry} entry */
 function resolveApiUrl(entry) {
@@ -124,13 +112,6 @@ function resolveApiUrl(entry) {
   return `https://boards-api.greenhouse.io/v1/boards/${slug}/jobs`;
 }
 
-// NaN-safe Date.parse — `|| undefined` would also coerce a valid epoch 0.
-function toEpochMs(value) {
-  if (typeof value !== 'string') return undefined;
-  const parsed = Date.parse(value);
-  return Number.isNaN(parsed) ? undefined : parsed;
-}
-
 // The documented envelope is { jobs: [...] }. Only that container, present and
 // empty, is an empty board; anything else ({}, { error }, { jobs: null }, a bare
 // string) is an API change or an error served with a 200, and returning [] for
@@ -164,8 +145,8 @@ function usableBoardJobs(json, entry) {
 // board, and every run aborted, leaving each Stripe role as a bare "Hybrid"
 // the location filter cannot place. 64 MB / 60 s leaves 2x headroom on the
 // largest board seen while still bounding a hostile endpoint.
-export const OFFICES_MAX_BYTES = 64 * 1024 * 1024;
-export const OFFICES_TIMEOUT_MS = 60_000;
+const OFFICES_MAX_BYTES = 64 * 1024 * 1024;
+const OFFICES_TIMEOUT_MS = 60_000;
 
 const WORK_MODEL = /^(?:hybrid|in[-\s]?office|on[-\s]?site|distributed|remote|flexible)$/i;
 

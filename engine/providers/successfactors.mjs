@@ -3,6 +3,8 @@
 import { decodeEntities } from './_html-entities.mjs';
 import { boardTruncation, markTruncated } from '../lib/board-truncation.mjs';
 import { fetchTextWithRetry } from './_http.mjs';
+import { parseShortDate } from './_dates.mjs';
+import { inlineText } from './_html-to-text.mjs';
 
 // SAP SuccessFactors provider — Recruiting Marketing (RMK, ex-jobs2web) career
 // sites (Career Site Builder's branded job boards). These are the portals big
@@ -99,7 +101,7 @@ const CSB_LOCALE_PRIORITY = ['de_DE', 'en_US', 'en_GB', 'en_EN'];
 // "public named host": no credentials, no loopback/private/link-local/metadata
 // address, no bare IP, no non-default port, and https only.
 /** @param {URL} u */
-export function isAllowedHost(u) {
+function isAllowedHost(u) {
   if (u.protocol !== 'https:') return false;
   if (u.username || u.password || u.port) return false;
   const h = u.hostname.toLowerCase().replace(/\.$/, '');
@@ -163,11 +165,6 @@ export function resolveConfig(entry) {
   };
 }
 
-/** @param {string} s */
-function clean(s) {
-  return decodeEntities(s.replace(/<[^>]*(>?)/g, (tag, close) => (close ? ' ' : tag))).replace(/\s+/g, ' ').trim();
-}
-
 // RMK job paths encode the city as the leading slug segment:
 //   /job/{City-Words}-{Title-Words}-{reqCode}/{id}/
 // When the tenant does not render a dedicated city field we recover the city by
@@ -225,7 +222,7 @@ export function parseTiles(htmlText, jobBase) {
     const urlM = block.match(/data-url="([^"]+)"/);
     if (!urlM) continue;
     const titleM = block.match(/class="jobTitle-link[^"]*"[^>]*>([\s\S]*?)<\/a>/);
-    const title = titleM ? clean(titleM[1]) : '';
+    const title = titleM ? inlineText(titleM[1]) : '';
     if (!title) continue;
     // data-url is an HTML attribute, so a literal "&" in the path arrives as
     // &amp;. Decode entities (but not percent-encoding — %28 etc. stays) before
@@ -236,7 +233,7 @@ export function parseTiles(htmlText, jobBase) {
     // span references the same id via aria-describedby, so a looser match would
     // swallow the "City" label text too.
     const cityM = block.match(/id="[^"]*-section-city-value">([\s\S]*?)<\/div>/);
-    const city = cityM ? clean(cityM[1]) : cityFromSlug(path, title);
+    const city = cityM ? inlineText(cityM[1]) : cityFromSlug(path, title);
     const trimmedPath = path.trim();
     if (!trimmedPath) continue;
     if (trimmedPath.startsWith('//')) {
@@ -277,7 +274,7 @@ export function parseTiles(htmlText, jobBase) {
 // markup carries none. listLocales returns the whole list, so a caller can tell
 // which locales the limit left out.
 /** @param {string} html */
-export function listLocales(html) {
+function listLocales(html) {
   const found = new Set();
   const re = /locale=([a-z]{2}_[A-Z]{2})\b/g;
   let m;
@@ -299,51 +296,22 @@ export function extractLocales(html) {
 // CSB posting dates are rendered in the query locale's short format: en_US
 // sends M/D/YY ("6/18/26"), de_DE D.M.YY ("20.11.23"), fr_FR and pt_BR
 // D/M/YYYY ("05/10/2026"), hu_HU "2025. 07. 03.". Slashes are month-first only
-// for the US locales; with no locale they stay month-first as before. A 2-digit
-// year is 20YY. Anything unexpected yields undefined so a consumer sees
-// "unknown date" rather than a bogus timestamp.
+// for the US locales.
 const CSB_MONTH_FIRST_LOCALES = new Set(['en_US', 'es_US']);
-
-/** @param {unknown} raw @param {string} [locale] */
-export function parseCsbDate(raw, locale) {
-  if (typeof raw !== 'string') return undefined;
-  const s = raw.trim();
-  let month, day, year;
-  const slash = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})$/);
-  const dot = s.match(/^(\d{1,2})\.(\d{1,2})\.(\d{2,4})$/);
-  const yearFirst = s.match(/^(\d{4})[.\-/]\s*(\d{1,2})[.\-/]\s*(\d{1,2})\.?$/);
-  if (slash) {
-    [, month, day, year] = slash;
-    if (locale && !CSB_MONTH_FIRST_LOCALES.has(locale)) [month, day] = [day, month];
-  } else if (dot) {
-    [, day, month, year] = dot;
-  } else if (yearFirst) {
-    [, year, month, day] = yearFirst;
-  } else {
-    return undefined;
-  }
-  const m = Number(month);
-  const d = Number(day);
-  let y = Number(year);
-  if (y < 100) y += 2000;
-  if (m < 1 || m > 12 || d < 1 || d > 31) return undefined;
-  const ms = Date.UTC(y, m - 1, d);
-  return new Date(ms).getUTCDate() === d ? ms : undefined;
-}
 
 // jobLocationShort is an array of strings like "Karlovy Vary, CZE, 36004<br/>"
 // (one per work location). Strip the trailing <br/> and any other markup, drop
 // empties, and join multiple locations with " / ".
 //
 // The jobs API also appends a comma after the last field ("Bend, OR, USA, ").
-// clean() is shared with titles, which may legitimately end in a comma, so
+// inlineText() is shared with titles, which may legitimately end in a comma, so
 // the extra comma comes off here only. Interior commas and a postal code stay.
 /** @param {unknown} raw */
 export function cleanCsbLocation(raw) {
   const parts = Array.isArray(raw) ? raw : raw == null ? [] : [raw];
   const cleaned = [];
   for (const p of parts) {
-    const s = clean(String(p)).replace(/,+$/, '').trim();
+    const s = inlineText(String(p)).replace(/,+$/, '').trim();
     if (s && !cleaned.includes(s)) cleaned.push(s);
   }
   return cleaned.join(' / ');
@@ -360,7 +328,7 @@ export function parseCsbJobs(json, cfg, locale) {
     const r = item?.response;
     if (!r) continue;
     const id = r.id != null ? String(r.id) : '';
-    const title = clean(String(r.unifiedStandardTitle || r.jobTitle || ''));
+    const title = inlineText(String(r.unifiedStandardTitle || r.jobTitle || ''));
     if (!id || !title) continue;
     // The site builds the slug from urlTitle/unifiedUrlTitle. The slug is purely
     // cosmetic — the server keys only on the {id}-{locale} tail (a stub slug
@@ -382,7 +350,7 @@ export function parseCsbJobs(json, cfg, locale) {
       title,
       url,
       location: cleanCsbLocation(r.jobLocationShort),
-      postedAt: parseCsbDate(r.unifiedStandardStart, locale),
+      postedAt: parseShortDate(r.unifiedStandardStart, !CSB_MONTH_FIRST_LOCALES.has(locale)),
     });
   }
   return out;

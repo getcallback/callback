@@ -2,10 +2,11 @@
 
 import { useSyncExternalStore } from "react";
 import type { Account } from "@/components/settings/claude";
+import { askWhileSeen } from "@/lib/once.mjs";
 
 // One answer for the whole app, so the menu, Today and Settings cannot disagree about who is signed in to Claude.
 let account: Account | null = null;
-let timer: ReturnType<typeof setInterval> | null = null;
+let stop: (() => void) | null = null;
 const listeners = new Set<() => void>();
 
 export async function askAccount(): Promise<Account> {
@@ -22,16 +23,16 @@ const cameBack = () => { if (!account?.email) askWho(); };
 
 function subscribe(tell: () => void) {
   listeners.add(tell);
-  if (!timer) {
+  if (!stop) {
     askWho();
-    timer = setInterval(askWho, 5 * 60_000);
+    stop = askWhileSeen(askAccount, 5 * 60_000);
     window.addEventListener("focus", cameBack);
   }
   return () => {
     listeners.delete(tell);
-    if (listeners.size || !timer) return;
-    clearInterval(timer);
-    timer = null;
+    if (listeners.size || !stop) return;
+    stop();
+    stop = null;
     window.removeEventListener("focus", cameBack);
   };
 }

@@ -14,7 +14,7 @@
  *
  * The GET is the only network step, so it carries the egress guard every other
  * fetcher has, in three layers:
- *   1. a literal-host check (rejectPrivateOrInvalid) and a DNS pre-check
+ *   1. a literal-host check (rejectUnreadable) and a DNS pre-check
  *      (validateUrlSecurity) on the URL and on every redirect hop, which are
  *      followed by hand;
  *   2. each hop runs inside providerFetchContext, so the patched dns.lookup
@@ -26,8 +26,7 @@
  *
  * Four more refusals keep a wrong JD from reaching the evaluate worker, which
  * trusts what it is handed instead of fetching it:
- *   - LinkedIn is never fetched here (AGENTS.md "LinkedIn JD loading guard":
- *     one bounded browser attempt, no automatic extraction retry);
+ *   - LinkedIn is never fetched: its terms keep software out;
  *   - a posting whose `validThrough` is past is closed, so it is a miss and the
  *     worker's own closed-posting rule decides;
  *   - a page answering HTTP 404 or 410 is closed, as in classifyLiveness;
@@ -35,11 +34,12 @@
  *     longest description on it.
  */
 
-import { rejectPrivateOrInvalid, validateUrlSecurity } from '../liveness-browser.mjs';
+import { rejectUnreadable, validateUrlSecurity } from '../liveness-browser.mjs';
 import { DEFAULT_USER_AGENT } from '../user-agent.mjs';
 import { asciiLower, fromLdJson, fromEmbeddedDescription, embeddedDescriptionStrings, ldJsonBlocks, wordCount } from './jd-parse.mjs';
 import { decodeEntities } from '../providers/_html-entities.mjs';
 import { isRefusal } from './refusal.mjs';
+import { isLinkedInHost } from './linkedin-url.mjs';
 import { classifyLiveness } from '../liveness-core.mjs';
 // Imported for its side effect: it installs the connect-time dns.lookup guard
 // that providerFetchContext switches on. _http.mjs gets it the same way.
@@ -50,12 +50,6 @@ const MAX_REDIRECTS = 5;
 const MAX_BODY_BYTES = 3 * 1024 * 1024;
 // Below it the "JD" is a stub, not a posting.
 export const MIN_PAGE_JD_WORDS = 80;
-
-/** LinkedIn hosts, which this module never requests. */
-export function isLinkedInHost(hostname) {
-  const host = String(hostname || '').toLowerCase().replace(/\.$/, '');
-  return host === 'linkedin.com' || host.endsWith('.linkedin.com');
-}
 
 async function readCapped(res, maxBytes) {
   const reader = res.body?.getReader();
@@ -96,8 +90,7 @@ async function fetchHtml(url, timeoutMs) {
   try {
     let current = url;
     for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
-      if (rejectPrivateOrInvalid(current)) return null;
-      if (isLinkedInHost(new URL(current).hostname)) return null;
+      if (rejectUnreadable(current)) return null;
       await validateUrlSecurity(current);
       const targetHost = new URL(current).hostname.replace(/^\[|\]$/g, '');
       // The whole hop, body read included, runs inside the provider-fetch
@@ -180,26 +173,6 @@ function embeddedDescriptionCount(html) {
   return seen.size;
 }
 
-/**
- * Pick the JD out of already-downloaded page HTML. Pure — exported for tests.
- * Null when the page holds no single posting of at least MIN_PAGE_JD_WORDS
- * words. A posting past its `validThrough` date returns `{closed: true,
- * evidence}` instead, so the caller can pass the closure on rather than
- * letting a fallback fetch score a posting the page itself calls closed.
- *
- * @param {string} html
- * @param {number} [now] epoch ms, injectable for tests
- * @returns {{text: string, method: string, closed?: boolean, evidence?: string}|null}
- */
-export function jdFromPageHtml(html, now = Date.now()) {
-  return inspectPage(html, now).found;
-}
-
-/**
- * Like jdFromPageHtml, but says when the page is ambiguous (several postings or several
- * description-sized payloads): nothing on such a page, closure included, belongs to one URL.
- * @returns {{found: object|null, ambiguous: boolean}}
- */
 const collapseWs = (v) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim() : v);
 
 /** Stable form of a JSON value: object keys sorted at every depth, strings whitespace-collapsed. */
@@ -253,6 +226,19 @@ function postingNamesOtherJob(node, requestedUrl) {
   return !want.some((t) => got.includes(t));
 }
 
+/**
+ * Pick the JD out of already-downloaded page HTML. `found` is null when the page
+ * holds no single posting of at least MIN_PAGE_JD_WORDS words. A posting past its
+ * `validThrough` date gives `{closed: true, evidence}` instead, so the caller can
+ * pass the closure on rather than letting a fallback fetch score a posting the
+ * page itself calls closed. An ambiguous page has several postings or several
+ * description-sized payloads: nothing on it, closure included, belongs to one URL.
+ *
+ * @param {string} html
+ * @param {number} [now] epoch ms, injectable for tests
+ * @param {string} [requestedUrl]
+ * @returns {{found: {text: string, method: string, title?: string, closed?: boolean, evidence?: string}|null, ambiguous: boolean}}
+ */
 export function inspectPage(html, now = Date.now(), requestedUrl = '') {
   const postings = jobPostingNodes(html);
   // A page that names more than one posting is a listing, or a page whose other

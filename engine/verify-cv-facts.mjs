@@ -1,19 +1,5 @@
 #!/usr/bin/env node
 
-/** Compare generated metric claims against source text without reading files. */
-export function auditClaims(targetText, sourceText, config = {}) {
-  const metricOptions = { zhOwned: comparisonUsesZh(targetText, sourceText, ...(config.allow_metrics || [])) };
-  const allowed = allowedMetricSet(sourceText, config.allow_metrics, metricOptions);
-  const invented = [...metricClaims(targetText, metricOptions)].filter(claim => !allowed.has(claim));
-  // Hoisted: stripMarkup re-ran the whole markup pass once per configured
-  // phrase. Same result, one pass.
-  const targetPlain = stripMarkup(targetText).toLowerCase();
-  const forbidden = (config.forbidden_phrases || [])
-    .filter(Boolean)
-    .filter(phrase => targetPlain.includes(String(phrase).toLowerCase()));
-  return { invented, forbidden };
-}
-
 /**
  * Verify generated candidate-facing documents against the user's source facts.
  *
@@ -646,7 +632,7 @@ const DIGIT_ZEROS = [
  * @param {string} text
  * @returns {string}
  */
-export function foldDigits(text) {
+function foldDigits(text) {
   // NFKC first: it maps full-width digits and ％ to ASCII outright.
   let out = text.normalize('NFKC');
   out = out.replace(/\p{Nd}/gu, (char) => {
@@ -1564,7 +1550,7 @@ function pushSkillTokens(claims, seen, text) {
   }
 }
 
-export function skillToolClaims(text) {
+function skillToolClaims(text) {
   const raw = String(text ?? '');
   const claims = [];
   const seen = new Set();
@@ -5007,7 +4993,7 @@ function entryWithheld(entry, allowAsk) {
 }
 
 /** Blank the withheld entries of a cv.md text, keeping line breaks so line numbers stay put. */
-export function maskWithheldEntries(markdown, entries, allowAsk = []) {
+function maskWithheldEntries(markdown, entries, allowAsk = []) {
   let text = String(markdown ?? '');
   for (const entry of [...entries].sort((a, b) => b.start - a.start)) {
     if (!entryWithheld(entry, allowAsk)) continue;
@@ -5118,7 +5104,7 @@ function withheldNames(title, employment = false) {
 }
 
 /** Why a hidden or ask-first claim blocked, and what to do about it. */
-export function withheldClaimAdvice({ kind, id }) {
+function withheldClaimAdvice({ kind, id }) {
   return kind === 'hidden'
     ? 'cv.md marks this entry hidden: it never goes in a generated document'
     : `cv.md marks this entry ask-first: use it only after the candidate agrees for this application, then rerun with --allow-ask=${id}`;
@@ -5623,7 +5609,7 @@ function plannedClaims(targetText, planTexts, options = {}) {
 }
 
 /** Say which sources the gate read, so nobody looks for evidence it never checked. */
-export function factSourceAdvice({ letterAnswers = false } = {}) {
+function factSourceAdvice({ letterAnswers = false } = {}) {
   if (!letterAnswers) {
     return 'cv.md and article-digest.md do not contain these claims. Add career evidence to one of them. A verified exception belongs in config/cv-facts.json.';
   }
@@ -5641,7 +5627,7 @@ export function factSourceAdvice({ letterAnswers = false } = {}) {
  *
  * The value is the exact string `allow_facts` matches, so the user can copy it.
  */
-export function scopeClaimAdvice({ value }) {
+function scopeClaimAdvice({ value }) {
   return `the source gives this work a weaker verb than the CV. If the CV is right, add "${value}" to allow_facts in config/cv-facts.json`;
 }
 

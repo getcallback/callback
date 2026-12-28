@@ -6,7 +6,7 @@ import { SwitchAccount } from "@/components/settings/claude";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { ClientNote, Note } from "@/components/ui/note";
 import type { Application, Kit } from "@/lib/agent/types";
-import { beforeApplying } from "@/lib/applications.mjs";
+import { beforeApplying, unnamed } from "@/lib/applications.mjs";
 import { cn } from "@/lib/cn";
 import { youKnow } from "@/lib/you/known-words.mjs";
 import { Papers } from "./papers";
@@ -45,7 +45,7 @@ export function BeforePart({ application, kit, ready, known, client, step, weigh
     <div className={cn("panel relative overflow-hidden bg-canvas gap-x-4 lg:flex lg:items-center", ready && "lg:min-h-panel")}>
       <div className="relative z-10 min-w-0 max-w-sentence flex-1">
         <div role="status">
-          <h2 className="text-balance text-xl font-semibold md:text-2xl">{title}</h2>
+          <h2 className="text-balance text-xl font-semibold md:text-2xl">{unnamed(title)}</h2>
           <p className="mt-3 text-pretty text-quiet">{why}{act === "form" && unanswered > 0 && <> <a href="#answers" className="link">{unanswered === 1 ? "1 question is" : `${unanswered} questions are`} for you.</a></>}</p>
         </div>
         {client && <div className="mt-6"><ClientNote client={client} /></div>}

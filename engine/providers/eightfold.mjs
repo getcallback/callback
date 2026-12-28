@@ -74,6 +74,9 @@ import { isRefusal } from '../lib/refusal.mjs';
 import { currentAbortSignal } from './_connection-scope.mjs';
 import { coerceId } from './_ids.mjs';
 import { markKeywordScope, markTruncated } from '../lib/board-truncation.mjs';
+import { toEpochMs } from './_dates.mjs';
+import { assertTrustedUrl } from './_safe-url.mjs';
+import { maxPagesOf } from './_config-utils.mjs';
 
 const EIGHTFOLD_HOST_RE = /^[a-z0-9-]+\.eightfold\.ai$/i;
 // A bare DNS name with at least two labels and an alphabetic TLD. That shape
@@ -194,40 +197,8 @@ function isTrustedHost(hostname, branded) {
   return EIGHTFOLD_HOST_RE.test(hostname) || (branded !== null && hostname.toLowerCase() === branded);
 }
 
-/**
- * SSRF guard — every request URL passes through here before it is fetched.
- *
- * @param {string} url
- * @param {string|null} [branded] - the entry's `eightfold_host`, if any.
- * @returns {string} the same URL, when it is a trusted Eightfold endpoint.
- */
-function assertEightfoldUrl(url, branded = null) {
-  let parsed;
-  try {
-    parsed = new URL(url);
-  } catch {
-    throw new Error(`eightfold: invalid URL: ${url}`);
-  }
-  if (parsed.protocol !== 'https:') throw new Error(`eightfold: URL must use HTTPS: ${url}`);
-  if (!isTrustedHost(parsed.hostname, branded)) {
-    throw new Error(`eightfold: untrusted hostname "${parsed.hostname}" — must match *.eightfold.ai or the entry's eightfold_host`);
-  }
-  return url;
-}
-
-/**
- * Eightfold reports timestamps as epoch SECONDS (`t_create`, `t_update`), not
- * the ISO strings every other provider gets. Converted here; anything
- * non-finite or non-positive is dropped rather than guessed at.
- *
- * @param {unknown} value
- * @returns {number|undefined} epoch ms, or undefined.
- */
-function epochSecondsToMs(value) {
-  const n = typeof value === 'number' ? value : Number(value);
-  if (!Number.isFinite(n) || n <= 0) return undefined;
-  return Math.round(n * 1000);
-}
+// Every request passes here before it is sent.
+const assertEightfoldUrl = (/** @type {string} */ url, /** @type {string | null} */ branded) => assertTrustedUrl(url, 'eightfold', (host) => isTrustedHost(host, branded), "*.eightfold.ai or the entry's eightfold_host");
 
 /**
  * Resolve the tenant host from a portal entry. `entry.api` takes precedence
@@ -318,7 +289,7 @@ export function buildPcsxUrl(tenant, start = 0, search = {}) {
  * @returns {{positions: any[], count: (number|undefined)} | null} null when the
  *   body is not a recognizable PCSX page.
  */
-export function normalizePcsxPage(json) {
+function normalizePcsxPage(json) {
   const data = json && typeof json === 'object' ? /** @type {any} */ (json).data : null;
   if (!data || typeof data !== 'object' || !Array.isArray(data.positions)) return null;
   // PCSX also renames fields the v2 parser reads: postedTs (epoch seconds) for
@@ -427,7 +398,7 @@ export function parseEightfoldResponse(json, tenant, companyName) {
       company: companyName,
       location: assembleLocation(p),
     };
-    const postedAt = epochSecondsToMs(p.t_create) ?? epochSecondsToMs(p.t_update);
+    const postedAt = toEpochMs(p.t_create) ?? toEpochMs(p.t_update);
     if (postedAt !== undefined) job.postedAt = postedAt;
 
     // ATS-native identifier capture. Eightfold's own position id, plus
@@ -462,8 +433,7 @@ export function parseEightfoldResponse(json, tenant, companyName) {
  * @returns {number}
  */
 function resolveMaxPages(entry, ctx) {
-  const v = entry?.max_pages;
-  const fromEntry = Number.isInteger(v) && v > 0 ? Math.min(v, MAX_PAGES_CAP) : DEFAULT_MAX_PAGES;
+  const fromEntry = maxPagesOf(entry, DEFAULT_MAX_PAGES, MAX_PAGES_CAP);
   const hint = Number(ctx?.maxPages);
   return Number.isFinite(hint) && hint > 0 ? Math.min(fromEntry, Math.floor(hint)) : fromEntry;
 }

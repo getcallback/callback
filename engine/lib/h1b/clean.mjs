@@ -16,7 +16,7 @@ import { stripVTControlCharacters } from 'node:util';
 const OSC_SEQUENCES = /(?:\u001b\]|\u009d)[\s\S]*?(?:\u0007|\u001b\\|\u009c)/g;
 
 // eslint-disable-next-line no-control-regex
-export const CONTROL_CHARS = /[\u0000-\u001f\u007f-\u009f]/g;
+const CONTROL_CHARS = /[\u0000-\u001f\u007f-\u009f]/g;
 
 export function cleanForDisplay(s) {
   const withoutOsc = String(s ?? '').replace(OSC_SEQUENCES, '');

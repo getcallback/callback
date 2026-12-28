@@ -7,7 +7,7 @@ console.log('\nProvider — softgarden (hosted jobs widget parser)');
 try {
   const softgardenModule = await import(pathToFileURL(join(ROOT, 'engine/providers/softgarden.mjs')).href);
   const softgarden = softgardenModule.default;
-  const { resolveWidgetUrl, parseSoftgardenDate, parseWidget } = softgardenModule;
+  const { resolveWidgetUrl, parseWidget } = softgardenModule;
 
   if (softgarden.id === 'softgarden') pass('softgarden.id is "softgarden"');
   else fail(`softgarden.id is ${JSON.stringify(softgarden.id)}`);
@@ -40,12 +40,6 @@ try {
     pass('softgarden.parseWidget() drops a non-http(s) href and keeps a relative one');
   } else {
     fail(`softgarden.parseWidget() href handling wrong: hostile=${JSON.stringify(hostileRows)} normal=${JSON.stringify(normalRows.map((r) => r.url))}`);
-  }
-
-  if (parseSoftgardenDate('04.07.26') === Date.UTC(2026, 6, 4) && parseSoftgardenDate('7/4/26') === Date.UTC(2026, 6, 4) && parseSoftgardenDate('junk') === undefined) {
-    pass('softgarden.parseSoftgardenDate() reads D.M.YY and M/D/YY, rejects junk');
-  } else {
-    fail('softgarden.parseSoftgardenDate() wrong');
   }
 
   // parseWidget — matchElement blocks; relative ../../job/ hrefs resolve

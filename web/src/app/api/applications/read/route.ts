@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { agent, readApplications } from "@/lib/agent/server";
-import { MAX_CV_UPLOAD_BYTES } from "@/lib/cv/upload.mjs";
+import { MAX_CV_UPLOAD_BYTES, TOO_LARGE } from "@/lib/cv/upload.mjs";
 import { readBytesUpTo } from "@/lib/json-body";
 import { readGiven } from "@/lib/you/document";
 
@@ -10,7 +10,7 @@ export const dynamic = "force-dynamic";
 /** The words in what a company sent, pasted or as a file, and the applications it may be about. Nothing is kept. */
 export async function POST(req: Request) {
   const bytes = await readBytesUpTo(req, MAX_CV_UPLOAD_BYTES + 64 * 1024);
-  if (!bytes) return NextResponse.json({ error: "That file is too large. Use one under 10 MB." }, { status: 413 });
+  if (!bytes) return NextResponse.json({ error: TOO_LARGE }, { status: 413 });
   const body = { method: "POST", headers: { "content-type": req.headers.get("content-type") ?? "" }, body: bytes as BodyInit };
   const file = await new Response(body.body, body).formData().then((form) => form.get("file"), () => null);
   let text: string;

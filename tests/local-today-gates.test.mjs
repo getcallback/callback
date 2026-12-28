@@ -22,7 +22,7 @@ import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { trackedFiles } from '../engine/lib/mjs-files.mjs';
+import { trackedFiles } from './helpers/mjs-files.mjs';
 import { codeMask, isCodeRange } from './helpers.mjs';
 import { shouldDedupScanHistoryRow } from '../engine/scan.mjs';
 import { parseScanHistory, detectReposts } from '../engine/detect-reposts.mjs';
@@ -210,15 +210,12 @@ test('the week premise: this instant is a different ISO week in New York', () =>
 
 /**
  * The argument list of every `appendToScanHistory(...)` CALL in `src`,
- * paren-matched over CODE positions only. `appendUnrecordedToScanHistory` is
- * the same writer for a scanner's skip buckets (date second, as here), so its
- * calls count too: otherwise moving a scanner's skip rows onto it would take
- * them out of this census.
+ * paren-matched over CODE positions only.
  *
- * `(?<!function )` skips the definitions in scan.mjs — their own `date`
+ * `(?<!function )` skips the definition in scan.mjs — its own `date`
  * parameter is not stamped by anything and would read as an offender.
  */
-const SCAN_HISTORY_WRITER = /(?<!function )\b(?:appendToScanHistory|appendUnrecordedToScanHistory)\s*\(/g;
+const SCAN_HISTORY_WRITER = /(?<!function )\bappendToScanHistory\s*\(/g;
 
 function scanHistoryCallArgs(src) {
   const isCode = codeMask(src);
@@ -261,7 +258,7 @@ function topLevelArgs({ list, isCode }) {
 /**
  * Every tracked .mjs source file in the repo, at any depth, tests excluded.
  *
- * Enumerated through engine/lib/mjs-files.mjs rather than a private walk. The
+ * Enumerated through tests/helpers/mjs-files.mjs rather than a private walk. The
  * walk this replaces named `node_modules`, `.git`, `.next`, `coverage`, `dist`,
  * `build`, `.tmp-script-test-*` and — via isNestedCheckout() — a linked
  * worktree, whose stale sources once failed this very gate by naming files that
@@ -311,7 +308,7 @@ test('the scanner resolves every call the two known writers contain', () => {
   // The shapes above are synthetic. This is the real files, and it is what
   // would catch masking that is correct in miniature and wrong at scale.
   // Both scanners pass the same localToday() date in every call.
-  for (const [file, expected] of [['engine/scan.mjs', 7], ['engine/scan-ats-full.mjs', 3]]) {
+  for (const [file, expected] of [['engine/scan.mjs', 6], ['engine/scan-ats-full.mjs', 3]]) {
     const src = readFileSync(join(ROOT, file), 'utf-8');
     const naive = [...src.matchAll(SCAN_HISTORY_WRITER)].length;
     assert.equal(naive, expected, `${file}: expected ${expected} call sites, source has ${naive} — update this expectation deliberately`);
@@ -327,23 +324,19 @@ test('every scan-history writer stamps the local day', () => {
   // shut after two reintroductions.
   const sources = sourceFiles();
 
-  // The four known writers all sit directly in `engine/`, so the floor below
-  // ("at least four") stays true even when the enumeration has narrowed to that
-  // folder and stopped covering `scripts/`, `engine/providers/` and everything
-  // else — the derived gate quietly reverts to the hard-coded list it was written
-  // to replace, and reads exactly as green. So assert the REACH separately from
-  // the count.
+  // The known writers all sit directly in `engine/`, so the count below stays true even when the
+  // search has narrowed to that folder. So the reach of the search is checked apart from the count.
   assert.ok(
     sources.some((f) => relative(ROOT, f).split('\\').join('/').startsWith('engine/providers/')),
     'the enumeration stopped above engine/providers/ — a scan-history writer added in any other ' +
-      'folder would silently leave this gate while it kept reporting the four it already knew',
+      'folder would silently leave this gate while it kept reporting the two it already knew',
   );
 
   const writers = sources
     .map((file) => ({ file, calls: scanHistoryCallArgs(readFileSync(file, 'utf-8')), src: readFileSync(file, 'utf-8') }))
     .filter((w) => w.calls.length > 0);
 
-  assert.ok(writers.length >= 3, `expected at least the three known scan-history writers, found ${writers.map((w) => w.file).join(', ')}`);
+  assert.ok(writers.length >= 2, `expected at least the two known scan-history writers, found ${writers.map((w) => w.file).join(', ')}`);
 
   const offenders = [];
   for (const { file, calls, src } of writers) {

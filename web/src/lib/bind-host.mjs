@@ -24,9 +24,7 @@
 //
 // It does import node:net for isIP. Only server.mjs and the tests import this
 // module — proxy.ts imports origin-guard.mjs, which stays free of node imports
-// for the edge runtime — so the dependency costs nothing here, and hand-rolling
-// an address parser instead proved to be exactly the wrong trade: the version
-// that counted colons admitted `2001:db8:1` as a bind target.
+// for the edge runtime — so the dependency costs nothing here.
 
 import { isIP } from "node:net";
 import { parseAllowedHosts, isLoopbackHost } from "./origin-guard.mjs";
@@ -56,11 +54,8 @@ const HOSTNAME_LABEL = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/;
 /**
  * An IPv4 or IPv6 literal, already unbracketed by parseAllowedHosts.
  *
- * Node's own parser rather than a hand-rolled one. The first version here
- * counted colons and hex digits, which accepted incomplete addresses like
- * `2001:db8:1` — enough to be treated as a bindable literal and handed to
- * `next -H`, where listen() then refused to start the server. Being lenient here
- * cannot fail safe, because whatever this admits becomes a bind target.
+ * Node's own parser rather than a hand-rolled one, because whatever this admits
+ * becomes a bind target, and `2001:db8:1` only looks like an address.
  *
  * isIP also rejects the leading-zero form `010.0.0.1`, which some resolvers read
  * as octal and others as decimal — a poor thing to bind or to compare an
@@ -276,9 +271,8 @@ export function isWidenedBind(bindHost) {
  *
  * Presence only — not the value. next parses with commander, and reproducing its
  * resolution here (attached `-H0.0.0.0`, `--hostname=`, last-of-repeated) is a
- * standing bet against a dependency, one this launcher has already lost once:
- * a missed spelling made it announce loopback while every interface was open.
- * Knowing only that the flag is there is enough to hand the decision back to
+ * standing bet against a dependency: one missed spelling, and the launcher says
+ * loopback while every interface is open. Knowing only that the flag is there is enough to hand the decision back to
  * next and say so, and it cannot drift as next's parser changes.
  *
  * Erring towards a false positive is safe — the launcher forwards argv untouched

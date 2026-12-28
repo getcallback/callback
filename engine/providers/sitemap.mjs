@@ -65,6 +65,7 @@ import { decodeEntities } from './_html-entities.mjs';
 import { htmlToText } from './_html-to-text.mjs';
 import { fetchTextWithRetry, sleep } from './_http.mjs';
 import { flattenJsonLd, isJobPosting } from './_json-ld.mjs';
+import { toEpochMs } from './_dates.mjs';
 
 const ACRONYMS = new Map([
   ['ai', 'AI'], ['api', 'API'], ['cio', 'CIO'], ['cto', 'CTO'], ['eu', 'EU'],
@@ -92,7 +93,7 @@ export function titleFromSlug(slug) {
 }
 
 /** sitemaps.org: at most 50,000 URLs per sitemap file. */
-export const MAX_URLS_PER_SITEMAP = 50_000;
+const MAX_URLS_PER_SITEMAP = 50_000;
 /** sitemaps.org: at most 50 MB (52,428,800 bytes) per file, uncompressed. */
 export const MAX_SITEMAP_BYTES = 52_428_800;
 const DEFAULT_MAX_SITEMAPS = 50;
@@ -182,7 +183,7 @@ function warn(message) {
  * @param {unknown} raw
  * @returns {URL|null}
  */
-export function resolveSitemapUrl(raw) {
+function resolveSitemapUrl(raw) {
   let parsed;
   try {
     parsed = new URL(text(raw));
@@ -390,7 +391,7 @@ export function parseJobPostingJsonLd(html) {
     if (!posting) continue;
     const jobLocations = Array.isArray(posting.jobLocation) ? posting.jobLocation : [posting.jobLocation];
     const location = jobLocations.map((item) => locationFromAddress(item?.address)).filter(Boolean).join('; ');
-    const date = Date.parse(text(posting.datePosted));
+    const postedAt = toEpochMs(posting.datePosted);
     /** @type {{title?: string, location?: string, description?: string, postedAt?: number}} */
     const out = {};
     const title = decodeEntities(text(posting.title));
@@ -398,7 +399,7 @@ export function parseJobPostingJsonLd(html) {
     if (location) out.location = location;
     const description = htmlToText(posting.description);
     if (description) out.description = description;
-    if (Number.isFinite(date)) out.postedAt = date;
+    if (postedAt !== undefined) out.postedAt = postedAt;
     return out;
   }
   return {};

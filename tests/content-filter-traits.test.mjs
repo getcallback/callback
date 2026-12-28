@@ -25,12 +25,9 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { spawnSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
-import {
-  buildContentFilter, compileContentTraits, matchContentTraits, foldContentText,
-  matchedTitleKeywords, buildTitleGate,
-} from '../engine/scan.mjs';
+import { buildContentFilter, buildLocationFilter, buildTitleGate, matchContentTraits, matchedTitleKeywords } from '../engine/scan.mjs';
+import { buildTitleFilter, compileContentTraits, foldContentText } from '../engine/title-keywords.mjs';
 import { warnRescueTitleMissesIgnored, RESCUE_TITLE_MISSES_IGNORED_WARNING } from '../engine/scan-ats-full.mjs';
-import { buildTitleFilter, buildLocationFilter } from '../engine/scan.mjs';
 
 // The child scanners get none of the caller's CALLBACK_* settings: each one
 // points at the developer's own data.

@@ -56,9 +56,9 @@ const ADD_VALUE_FLAGS = ['--company', '--report', '--platform', '--subject', '--
   '--kind', '--deadline', '--deliverable', '--requirements-url', '--submitted-at', '--proof'];
 const OPEN_VALUE_FLAGS = ['--tz'];
 const OPEN_FLAGS = ['--json'];
-export const KINDS = ['skills-test', 'take-home'];
-export const DELIVERABLES = ['video', 'file', 'link'];
-export const WARN_HOURS = 48;
+const KINDS = ['skills-test', 'take-home'];
+const DELIVERABLES = ['video', 'file', 'link'];
+const WARN_HOURS = 48;
 
 const USAGE = `Usage:
   node engine/assessment-log.mjs add --company <name> [--report <num>] --platform <vendor> --subject <topic> [--threshold <pct>] [--score <pct>] [--stale "<note>"]
@@ -237,7 +237,7 @@ export function isOffsetDateTime(v) {
   return oh <= 14 && om <= 59;
 }
 
-export function isValidTimeZone(tz) {
+function isValidTimeZone(tz) {
   if (!tz || typeof tz !== 'string') return false;
   try { new Intl.DateTimeFormat('en-CA', { timeZone: tz }); return true; } catch { return false; }
 }
@@ -274,7 +274,7 @@ const takeHomeKey = (r) => [r.company, String(r.reportNum ?? '').replace(/^0+(?=
 
 // Fold append-only rows into one current record per assignment
 // (company + report# + subject); a later non-empty value overrides an earlier one.
-export function foldTakeHomes(rows) {
+function foldTakeHomes(rows) {
   const byKey = new Map();
   for (const r of rows) {
     if (r.kind !== 'take-home') continue;

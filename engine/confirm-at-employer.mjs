@@ -44,7 +44,7 @@ import { forEachScanHistoryLine, forEachScanHistoryTextLine, scanHistoryCell } f
 import { loadYaml } from './lib/yaml-document.mjs';
 import { boardTruncation, markTruncated } from './lib/board-truncation.mjs';
 
-export const TITLE_MATCH = 0.8;
+const TITLE_MATCH = 0.8;
 
 // ── Title matching ─────────────────────────────────────────────────────
 // role-matcher.mjs is built for tracker dedup and never matches on baseline
@@ -199,7 +199,7 @@ export function companySlugs(company) {
 }
 
 /** Probe candidates for a company: the discover-ats vendors, then Personio. */
-export function probeCandidates(company) {
+function probeCandidates(company) {
   const out = [];
   for (const slug of companySlugs(company)) {
     const { candidates } = buildCandidateUrls({ name: company, slug });

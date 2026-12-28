@@ -15,14 +15,10 @@ import {
   scanHistoryDataLines,
 } from '../engine/lib/scan-history-columns.mjs';
 import {
-  collectFingerprintHistory,
   collectSeenCompanyRoles,
   collectSeenUrls,
   loadDedupSnapshot,
-  loadFingerprintHistory,
-  loadSeenCompanyRoles,
   loadSeenUrls,
-  unrecordedOffers,
   unrecordedOffersInHistory,
 } from '../engine/scan.mjs';
 import { knownBoards } from '../engine/confirm-at-employer.mjs';
@@ -173,37 +169,29 @@ for (const [label, policy] of [['no recheck window', {}], ['a recheck window', {
         assert.deepEqual(snap.locatedRequisitionsByBase, maps.locatedRequisitionsByBase);
         assert.deepEqual(snap.seenCompanyRoleLanguages, maps.languagesByBase);
         assert.deepEqual(snap.locatedLanguagesByBase, maps.locatedLanguagesByBase);
-        assert.deepEqual(snap.fingerprintHistory, collectFingerprintHistory(historyText));
+        assert.deepEqual(snap.fingerprintHistory.map(({ url }) => url), ['https://boards.greenhouse.io/acme/jobs/42', 'https://jobs.example.com/skip', 'https://jobs.example.com/live']);
         // The observational rows' attributes still reach the queued pipeline row.
         // The queued pipeline row's requisition is recorded only on observational rows.
         const plain = (value) => JSON.stringify(value, (_k, v) => (v instanceof Map || v instanceof Set ? [...v] : v));
         assert.match(plain(maps.requisitionsByBase), /r-9/i, 'fixture exercises an attribute from an observational row');
 
         assert.deepEqual(loadSeenUrls(policy, paths).seen, collectSeenUrls(sources, policy).seen);
-        assert.deepEqual(
-          loadSeenCompanyRoles(paths.applicationsPath, fold, { policy, scanHistoryPath: paths.scanHistoryPath, pipelinePath: paths.pipelinePath, includeLocation }),
-          collectSeenCompanyRoles(sources, policy, fold, { includeLocation }),
-        );
-        assert.deepEqual(loadFingerprintHistory(paths.scanHistoryPath), collectFingerprintHistory(historyText));
       });
     });
   }
 }
 
-test('unrecordedOffersInHistory checks several buckets in one pass, as unrecordedOffers does', () => {
+test('unrecordedOffersInHistory checks several buckets in one pass', () => {
   withDir((dir) => {
-    const historyText = fixtureHistory();
     const file = join(dir, 'scan-history.tsv');
-    writeFileSync(file, historyText);
+    writeFileSync(file, fixtureHistory());
     const title = [{ url: 'https://jobs.example.com/skip' }, { url: 'https://jobs.example.com/new' }, { url: 'https://jobs.example.com/new' }];
     const location = [{ url: 'https://jobs.example.com/queued' }, { url: 'https://jobs.example.com/skip' }];
     const age = [];
     const buckets = [['skipped_title', title], ['skipped_location', location], ['skipped_age', age], ['skipped_title', title]];
-    assert.deepEqual(
-      unrecordedOffersInHistory(buckets, file),
-      buckets.map(([status, offers]) => unrecordedOffers(offers, status, historyText)),
-    );
-    assert.deepEqual(unrecordedOffersInHistory([['skipped_title', title]], join(dir, 'missing.tsv')), [unrecordedOffers(title, 'skipped_title', '')]);
+    const fresh = [title[1]];
+    assert.deepEqual(unrecordedOffersInHistory(buckets, file), [fresh, [location[1]], [], fresh]);
+    assert.deepEqual(unrecordedOffersInHistory([['skipped_title', title]], join(dir, 'missing.tsv')), [title.slice(0, 2)]);
   });
 });
 

@@ -191,6 +191,11 @@ function stripMarkup(content) {
   return stripMediaBlocks(stripHtmlComments(content)).replace(HTML_TAG_RE, ' ');
 }
 
+/** A short piece of markup, such as a title in a list, as one line of text. @param {string} s */
+export function inlineText(s) {
+  return decodeEntities(s.replace(/<[^>]*(>?)/g, (tag, close) => (close ? ' ' : tag))).replace(/\s+/g, ' ').trim();
+}
+
 /**
  * Entity-decoded markup → stripped plain text.
  *

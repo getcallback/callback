@@ -18,7 +18,7 @@
  * @param {string} numStr - The numeric run, currency already stripped.
  * @returns {string} The same number with `.` as its only separator.
  */
-export function canonicalizeSeparators(numStr) {
+function canonicalizeSeparators(numStr) {
   const lastComma = numStr.lastIndexOf(',');
   const lastDot = numStr.lastIndexOf('.');
 
@@ -66,7 +66,7 @@ export function canonicalizeSeparators(numStr) {
  * @param {unknown} raw
  * @returns {string}
  */
-export function unifyRangeDashes(raw) {
+function unifyRangeDashes(raw) {
   return String(raw ?? '').replace(/[\u2010-\u2012\u2212\uFE63\uFF0D]/g, '-');
 }
 
@@ -321,7 +321,7 @@ const ANNUAL_THEN_REVIEW_RE = new RegExp(String.raw`\b${ANNUAL_WORD}\s+(?:salary
  * @param {unknown} raw
  * @returns {string}
  */
-export function withoutReviewTiming(raw) {
+function withoutReviewTiming(raw) {
   return String(raw ?? '').replace(REVIEW_THEN_ANNUAL_RE, ' ').replace(ANNUAL_THEN_REVIEW_RE, ' ');
 }
 
@@ -381,7 +381,7 @@ function pcmLineOk(text, match) {
  * @param {string} text
  * @returns {number}
  */
-export function pcmAfterMoneyIndex(text) {
+function pcmAfterMoneyIndex(text) {
   const value = String(text ?? '');
   for (const match of value.matchAll(PCM_RE)) if (pcmCodeOk(match) && pcmLineOk(value, match)) return match.index;
   return -1;

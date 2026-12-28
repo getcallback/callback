@@ -23,6 +23,7 @@ import { employmentTypeField } from './_employment-type.mjs';
 import { htmlToText } from './_html-to-text.mjs';
 import { safeEncodeURIComponent } from './_safe-url.mjs';
 import { markTruncated } from '../lib/board-truncation.mjs';
+import { maxPagesOf } from './_config-utils.mjs';
 
 const BOARD_HOSTS = new Set(['careers-page.com', 'www.careers-page.com']);
 const API_BASE = 'https://api.manatal.com/open/v3/career-page';
@@ -59,13 +60,6 @@ function resolveSlug(entry) {
 /** @param {string} slug @param {number} page */
 function pageUrl(slug, page) {
   return `${API_BASE}/${slug}/jobs/?page=${page}&page_size=${PAGE_SIZE}`;
-}
-
-/** @param {any} entry */
-function resolveMaxPages(entry) {
-  const v = entry?.max_pages;
-  if (Number.isInteger(v) && v > 0) return Math.min(v, MAX_PAGES_CAP);
-  return DEFAULT_MAX_PAGES;
 }
 
 /**
@@ -131,7 +125,7 @@ export default {
     }
 
     const probeCap = Number(ctx?.maxPages) > 0 ? Number(ctx.maxPages) : Infinity;
-    const entryCap = resolveMaxPages(entry);
+    const entryCap = maxPagesOf(entry, DEFAULT_MAX_PAGES, MAX_PAGES_CAP);
     const pages = Math.min(entryCap, probeCap);
     /** @type {import('./_types.js').Job[]} */
     const jobs = [];

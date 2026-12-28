@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import atlassian from '../../engine/providers/atlassian.mjs';
-import avature, { parseArticles as parseAvatureArticles } from '../../engine/providers/avature.mjs';
+import avature, { parseArticlesDetailed } from '../../engine/providers/avature.mjs';
 import breezy, { parseBreezyResponse } from '../../engine/providers/breezy.mjs';
 
 const PROVIDERS = [atlassian, avature, breezy];
@@ -31,7 +31,7 @@ test('providers normalize trailing dots on allowed hostnames in detect() and res
 });
 
 test('avature and breezy drop malformed or credential-bearing items without crashing', () => {
-  const av = parseAvatureArticles(
+  const { articles: av } = parseArticlesDetailed(
     '<article class="article article--result"><a class="link" href="https://user@acme.avature.net/careers/JobDetail/X/1">Userinfo</a></article>' +
     '<article class="article article--result"><a class="link" href="https://[bad/careers/JobDetail/Y/2">BadURL</a></article>' +
     '<article class="article article--result"><a class="link" href="https://acme.avature.net/careers/JobDetail/Ok/3">Ok Role</a></article>',

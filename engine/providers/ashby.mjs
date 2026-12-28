@@ -13,11 +13,12 @@
 // Diagnosis: an earlier change
 import { fetchJsonWithRetry, fetchTextWithRetry, providerInfo } from './_http.mjs';
 import { coerceId } from './_ids.mjs';
-import { safeEncodeURIComponent } from './_safe-url.mjs';
+import { assertTrustedUrl, safeEncodeURIComponent } from './_safe-url.mjs';
 import { departmentTeamFields } from './_department-team.mjs';
 import { employmentTypeField } from './_employment-type.mjs';
 import { workplaceField } from './_workplace-type.mjs';
 import { isWorkModelOnly } from './greenhouse.mjs';
+import { toEpochMs } from './_dates.mjs';
 
 // verify-portals.mjs probes Ashby boards with it too, so both read the same board.
 export const ASHBY_TIMEOUT_MS = 30_000;
@@ -202,21 +203,7 @@ export function parseCompensation(job) {
 
 const ALLOWED_ASHBY_HOSTS = new Set(['api.ashbyhq.com']);
 
-/** @param {string} url */
-function assertAshbyUrl(url, hosts = ALLOWED_ASHBY_HOSTS) {
-  let parsed;
-  try {
-    parsed = new URL(url);
-  } catch {
-    throw new Error(`ashby: invalid URL: ${url}`);
-  }
-  if (parsed.protocol !== 'https:' || parsed.username || parsed.password || parsed.port) {
-    throw new Error(`ashby: URL must use HTTPS on default port without credentials: ${url}`);
-  }
-  if (!hosts.has(parsed.hostname))
-    throw new Error(`ashby: untrusted hostname "${parsed.hostname}" — must be one of: ${[...hosts].join(', ')}`);
-  return url;
-}
+const assertAshbyUrl = (/** @type {string} */ url, hosts = ALLOWED_ASHBY_HOSTS) => assertTrustedUrl(url, 'ashby', (host) => hosts.has(host), [...hosts].join(', '));
 
 /** @param {import('./_types.js').PortalEntry} entry */
 function resolveApiUrl(entry) {
@@ -360,13 +347,6 @@ export function parseEmbedAppData(html) {
     throw new Error('ashby: embed jobBoard carried no jobPostings array — Ashby changed the embed payload');
   }
   return { jobPostings: board.jobPostings };
-}
-
-// NaN-safe Date.parse — `|| undefined` would also coerce a valid epoch 0.
-function toEpochMs(value) {
-  if (!value) return undefined;
-  const parsed = Date.parse(value);
-  return Number.isNaN(parsed) ? undefined : parsed;
 }
 
 // Build the full location string from primary + secondary locations: the

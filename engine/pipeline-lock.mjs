@@ -15,15 +15,6 @@
 import { acquireDirLock, releaseOrWarn } from './lib/dir-lock.mjs';
 import { canonicalLockPath } from './lib/lock-path.mjs';
 
-export {
-  OWNERLESS_GRACE_MS,
-  RECOVER_STALE,
-  RECOVER_VANISHED,
-  RECOVER_LIVE,
-  lockRecoveryVerdict,
-  createLockWaitPolicy,
-} from './lib/dir-lock.mjs';
-
 const DEFAULT_STALE_MS = 30_000;
 const DEFAULT_RETRY_MS = 80;
 const DEFAULT_TIMEOUT_MS = 8_000;

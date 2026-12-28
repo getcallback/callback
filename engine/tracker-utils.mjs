@@ -17,7 +17,7 @@ import { loadYaml } from './lib/yaml-document.mjs';
 import { acquireDirLock } from './lib/dir-lock.mjs';
 // The rename retry lives in a dependency-free module.
 import { renameSyncWithRetry } from './lib/rename-retry.mjs';
-export { RENAME_RETRY_DELAYS_MS, isRenameContention, renameSyncWithRetry } from './lib/rename-retry.mjs';
+export { renameSyncWithRetry } from './lib/rename-retry.mjs';
 import { normalizeTextKey, firstLinkTarget, unwrapReportUrlToken, stripStatusDecoration } from './tracker-parse.mjs';
 
 
@@ -451,7 +451,7 @@ function collapseInitialisms(tokens) {
  *
  */
 // eslint-disable-next-line no-control-regex
-export const CONTROL_CHARS = /[\x00-\x08\x0B\x0C\x0E-\x1F\x7F-\x9F]/g;
+const CONTROL_CHARS = /[\x00-\x08\x0B\x0C\x0E-\x1F\x7F-\x9F]/g;
 
 /**
  * Neutralize characters that would corrupt the applications.md table.
@@ -622,7 +622,7 @@ export function pathIsInside(childPath, parentDir, pathMod = { relative, isAbsol
  * @param {string} pathValue - Absolute candidate path.
  * @returns {string} The candidate, or its nearest existing ancestor.
  */
-function nearestExistingPath(pathValue) {
+export function nearestExistingPath(pathValue) {
   let candidate = pathValue;
   while (true) {
     try {
@@ -921,7 +921,7 @@ export function replaceUserFile(path, content) {
  * @param {string} path
  * @returns {string}
  */
-export function userFileWriteTarget(path) {
+function userFileWriteTarget(path) {
   let current = canonicalizeTrackerPath(path);
   for (let hops = 0; hops < 40; hops++) {
     let stat;
@@ -945,7 +945,7 @@ export function statusLogPath(trackerPath) {
 
 /**
  * Append whole rows to a line-oriented user file (status-log.tsv, scan-history.tsv,
- * scan-runs.tsv, portal-health.tsv), first closing an unterminated last row.
+ * portal-health.tsv), first closing an unterminated last row.
  *
  * These ledgers are plain text a user may open and save by hand. An editor that
  * drops the final newline leaves the last row unterminated, and a bare

@@ -14,7 +14,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
-const { intInRange, hasControlChar } = await import(pathToFileURL(join(ROOT, 'engine', 'providers', '_config-utils.mjs')).href);
+const { intInRange, hasControlChar, maxPagesOf } = await import(pathToFileURL(join(ROOT, 'engine', 'providers', '_config-utils.mjs')).href);
 
 test('a value inside the range is returned unchanged', () => {
   assert.equal(intInRange(50, 100, 1, 100), 50);
@@ -85,4 +85,11 @@ test('hasControlChar: plain text is false; a newline, a tab and DEL are true', (
   assert.equal(hasControlChar('a\nb'), true, 'newline');
   assert.equal(hasControlChar('a\tb'), true, 'tab');
   assert.equal(hasControlChar('a\u007fb'), true, 'DEL');
+});
+
+test('max_pages counts when it is a whole number above 0, and never goes past the ceiling', () => {
+  for (const [value, pages] of [[3, 3], [100, 100], [5000, 100], [undefined, 25], [null, 25], [0, 25], [-2, 25], [1.5, 25], ['7', 25], [Infinity, 25]]) {
+    assert.equal(maxPagesOf({ max_pages: value }, 25, 100), pages, String(value));
+  }
+  assert.equal(maxPagesOf(undefined, 25, 100), 25);
 });

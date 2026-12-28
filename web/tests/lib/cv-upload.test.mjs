@@ -4,9 +4,9 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { docxFixture } from "../helpers/docx-fixture.mjs";
 import { fileText } from "../../src/lib/cv/file-text.mjs";
-import { CV_UPLOAD_ACCEPT, cvUploadError, MAX_CV_UPLOAD_BYTES } from "../../src/lib/cv/upload.mjs";
-import { jdUploadError, REFUSED } from "../../src/lib/jd-upload.mjs";
+import { CV_UPLOAD_ACCEPT, cvUploadError, MAX_CV_UPLOAD_BYTES, REFUSED, TOO_LARGE } from "../../src/lib/cv/upload.mjs";
 
 // test-all runs this from the checkout, and the PDF reader is looked for next to the folder it runs in.
 process.env.CALLBACK_CODE_ROOT ||= fileURLToPath(new URL("../../..", import.meta.url));
@@ -71,16 +71,22 @@ test("upload validation accepts PDF and TeX and rejects empty, oversized and uns
     assert.ok(CV_UPLOAD_ACCEPT.includes(name.slice(name.lastIndexOf(".")).toLowerCase()));
   }
   assert.match(cvUploadError({ name: "resume.pdf", size: 0 }), /empty/);
-  assert.match(cvUploadError({ name: "resume.tex", size: MAX_CV_UPLOAD_BYTES + 1 }), /too large/);
+  assert.equal(cvUploadError({ name: "resume.tex", size: MAX_CV_UPLOAD_BYTES + 1 }), TOO_LARGE);
   assert.match(cvUploadError({ name: "resume.exe", size: 100 }), /Choose/);
-  // A format people do send gets its own way out, in the words the job post upload uses.
+  // A format people do send gets its own way out.
   for (const name of ["resume.doc", "Resume.RTF", "resume.odt", "resume.pages"]) {
     assert.match(cvUploadError({ name, size: 100 }), /(?:Save it as \.docx or PDF|Export to PDF or Word), or paste the text\.$/, name);
-    assert.equal(cvUploadError({ name, size: 100 }), jdUploadError({ name, size: 100 }), name);
   }
   // A picker that leaves them out shows them grey, and nobody reads that way out.
   for (const [ending, words] of Object.entries(REFUSED)) {
     assert.ok(CV_UPLOAD_ACCEPT.split(",").includes(ending), ending);
     assert.equal(cvUploadError({ name: `resume${ending}`, size: 100 }), words);
   }
+});
+
+test("a file that is let in is read, up to the last byte, and the form around it still fits what Next lets through", async () => {
+  assert.equal(cvUploadError({ name: "resume.docx", size: MAX_CV_UPLOAD_BYTES }), null);
+  assert.equal(await fileText(docxFixture("Alex Example", { size: MAX_CV_UPLOAD_BYTES }), "resume.docx"), "Alex Example");
+  assert.equal(cvUploadError({ name: "resume.docx", size: 10_200_421 }), TOO_LARGE);
+  assert.ok(MAX_CV_UPLOAD_BYTES + 64 * 1024 <= 10 * 1024 * 1024);
 });

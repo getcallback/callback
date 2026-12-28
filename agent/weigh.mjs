@@ -50,7 +50,7 @@ export function weighAgain(root = getCallbackRoot()) {
   return weighed(loadApplications(root), root)?.said === null ? addWork({ kind: 'weigh', subject: 'offers', label: 'Your offers beside each other', input: { auto: true } }, root) : null;
 }
 
-export function checkWeighed({ rests_on, why, change }, { told, wants }) {
+function checkWeighed({ rests_on, why, change }, { told, wants }) {
   const given = [wants, ...told.map(({ says }) => says)].join('\n');
   const stray = rests_on.find((words) => !standsIn(words, wants));
   const fields = { '`why`': why, '`change`': change };

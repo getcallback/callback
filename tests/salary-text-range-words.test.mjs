@@ -3,7 +3,7 @@
 //
 // Postings write "$100,000 to $120,000" or "between 90k and 110k". parseAmount
 // only accepted a dash between the bounds, so both came back null and
-// salary-gap.mjs and prescore.mjs dropped the advertised pay.
+// the advertised pay was lost.
 import { pass, fail } from './helpers.mjs';
 import { parseAmount, parseAnnualCompensation } from '../engine/providers/_salary-text.mjs';
 

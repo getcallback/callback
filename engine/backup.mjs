@@ -48,12 +48,12 @@ import { walkTree } from './lib/walk-tree.mjs';
 import { loadYaml } from './lib/yaml-document.mjs';
 import { getCallbackRoot, getProfilePath, hasProfileOverride } from './path-resolver.mjs';
 import { USER_PATHS, isGeneratedTemplateArtifact, isUserConfiguredTemplateVariant } from './lib/user-paths.mjs';
-import { renameSyncWithRetry } from './lib/rename-retry.mjs';
+import { renameSyncWithRetry, sleepSync } from './lib/rename-retry.mjs';
 
 const CODE_ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 
-export const DEFAULT_FOLDER = join('Backups', 'callback');
-export const PROVIDERS = ['google-drive', 'dropbox', 'onedrive', 'icloud'];
+const DEFAULT_FOLDER = join('Backups', 'callback');
+const PROVIDERS = ['google-drive', 'dropbox', 'onedrive', 'icloud'];
 export const MANIFEST_NAME = '.callback-backup.json';
 
 /** Waits between manifest write attempts: up to 4 retries, ~1.1s worst case. */
@@ -76,10 +76,6 @@ export function describeFsError(error) {
   if (error?.errno !== undefined) bits.push(`errno ${error.errno}`);
   if (error?.syscall) bits.push(`syscall ${error.syscall}`);
   return bits.length ? `${error.message} (${bits.join(', ')})` : String(error?.message ?? error);
-}
-
-function sleepSync(ms) {
-  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 }
 
 /**
@@ -247,7 +243,7 @@ const subdirs = (dir) => {
  * Candidate sync roots for a provider on this machine. Each is
  * `{ label, path }`; `label` is what `--account` matches against.
  */
-export function providerRoots(provider, { home = homedir(), platform = osPlatform(), exists = existsSync } = {}) {
+function providerRoots(provider, { home = homedir(), platform = osPlatform(), exists = existsSync } = {}) {
   const out = [];
   const add = (label, path) => { if (exists(path)) out.push({ label, path }); };
   const cloud = join(home, 'Library', 'CloudStorage');
@@ -343,7 +339,7 @@ const within = (child, parent) => {
  * The provider whose sync folder holds `dest`, or null. Uses the same folders
  * `--provider` resolves, so a `--dest` pointed into one is recognised too.
  */
-export function syncProviderOf(dest, machine = {}) {
+function syncProviderOf(dest, machine = {}) {
   // Compared case-insensitively: macOS and Windows volumes ignore case, and a
   // false match only refuses a flag, so erring wide is safe.
   const d = canonical(dest).toLowerCase();
@@ -418,7 +414,7 @@ export function claudeMemoryDir({ codeRoot = CODE_ROOT, home = homedir(), env = 
 }
 
 /** The destination and the memory folder must not hold one another (it would copy itself, or onto itself). */
-export function assertMemoryApartFromDestination(dest, memoryDir) {
+function assertMemoryApartFromDestination(dest, memoryDir) {
   const d = canonical(dest);
   const m = canonical(memoryDir);
   if (within(d, m) || within(m, d)) {

@@ -1,5 +1,5 @@
 import type { OfferFigures, Signs } from "@/lib/agent/types";
-import { answerWords } from "@/lib/applications.mjs";
+import { answerWords, unnamed } from "@/lib/applications.mjs";
 import { money } from "@/lib/money.mjs";
 import { leftOut, months, sharesWorth } from "@/lib/offers.mjs";
 import { capital, ended } from "@/lib/typeset.mjs";
@@ -60,7 +60,7 @@ export function Ties({ figures: f, at, company }: { figures: OfferFigures; at: s
           {leaving.resign_by && !leaving.short_by ? answer && leaving.resign_by < answer ? `To serve all of it before that day, you would resign by ${longDay(leaving.resign_by)}, and they give you until ${longDay(answer)} to answer. Ask for a later start.` : `To serve all of it, resign by ${longDay(leaving.resign_by)}, once you have their signed letter.` : `If you resign today, your last day is ${longDay(leaving.last_day)}. Wait for their signed letter first.`}
         </Row>
       )}
-      {notice && <Row name={`Notice to leave ${company}`} value={`${notice.days} days`} />}
+      {notice && <Row name={unnamed(`Notice to leave ${company}`)} value={`${notice.days} days`} />}
       {probation && <Row name="Probation" value={months(probation.months)}>{probation.says}</Row>}
       {bond && <Row name="A bond">{bond.says}</Row>}
     </dl>
@@ -72,7 +72,7 @@ export function SignsNote({ signs, company }: { signs: Signs; company: string })
   if (signs.level === "none") return null;
   return (
     <section aria-labelledby="signs" className="rounded-2xl bg-fill px-5 py-4">
-      <h3 id="signs" className="text-lg font-semibold">{signs.level === "warning" ? `Think again about ${company} before you accept` : "What I noticed in your interviews"}</h3>
+      <h3 id="signs" className="text-lg font-semibold">{signs.level === "warning" ? unnamed(`Think again about ${company} before you accept`) : "What I noticed in your interviews"}</h3>
       <p className="mt-3">{signs.means}</p>
       <p className="mt-4 font-semibold">Ask them</p>
       <ul className="mt-1 list-disc space-y-1 pl-5">{signs.ask.map((question) => <li key={question}>{question}</li>)}</ul>

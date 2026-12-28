@@ -414,6 +414,7 @@ test('years of doctoral research are work, they are named, and nobody with a doc
   assert.match(read('modes/_profile.md'), /5 years of doctoral research\. .*A junior, trainee or fresher job is below their level/);
   assert.equal(loadYaml(read('config/profile.yml')).candidate.doctoral_years, 5);
   assert.deepEqual([[7, 5], [3, 5], [0, 0], [6, null], [null, null]].map(([years, doctorate]) => yearsWords({ years, doctorate })), ['7 years of experience, 5 of them in doctoral research', '3 years of experience and 5 years of doctoral research', '0 years of experience and a doctorate', '6 years of experience', 'years not given']);
+  assert.deepEqual([0.8, 0.02].map((years) => yearsWords({ years })), ['10 months of experience', '1 month of experience']);
 });
 
 test('the pay example is one of the figures beside it, and "what is normal?" gets an answer from what I know', async (t) => {
@@ -425,6 +426,11 @@ test('the pay example is one of the figures beside it, and "what is normal?" get
   const known = 'Pay: my own rough estimate is ₹35 lakh fixed, ₹45 lakh fixed, ₹60 lakh fixed a year.';
   assert.equal(checkAnswer(back('My estimate is ₹35 lakh to ₹60 lakh fixed. Which should I ask for?'), 'what is normal?', 'India', { known }), null);
   assert.match(checkAnswer(back('Most get ₹80 lakh. Which should I ask for?'), 'what is normal?', 'India', { known }), /80/);
+  await saveAnswer({ id: 'pay', said: 'What is normal?' }, root);
+  await understood(root, 'pay', back('Which should I ask for?'));
+  await saveAnswer({ id: 'pay+', picked: ['₹35 lakh fixed'] }, root);
+  await understood(root, 'pay+', { note: 'About ₹35 lakh' });
+  assert.equal(viewMeeting(root).questions.find(({ id }) => id === 'pay').words, 'About ₹35 lakh', 'their question goes once it is answered');
 });
 
 test('when they can start is one tap, or a month from their CV or in their own words', async (t) => {

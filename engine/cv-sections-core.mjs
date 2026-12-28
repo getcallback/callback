@@ -108,7 +108,7 @@ const PATTERNS = {
   interests: new RegExp(String.raw`<!--\s+INTERESTS\s+-->[\s\S]*?` + BOUNDARY),
 };
 
-export const OPTIONAL_SECTIONS = ['summary', 'competencies', 'experience', 'projects', 'education', 'certifications', 'awards', 'interests', 'skills'];
+const OPTIONAL_SECTIONS = ['summary', 'competencies', 'experience', 'projects', 'education', 'certifications', 'awards', 'interests', 'skills'];
 
 // ── The marker-shape fail-safe ───────────────────────────────────────────────
 //

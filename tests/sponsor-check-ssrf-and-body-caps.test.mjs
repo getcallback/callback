@@ -5,7 +5,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import {
-  MAX_REGISTER_CSV_BYTES,
   REGISTER_CONTENT_API,
   fetchRegisterCsv,
   pickRegisterCsvUrl,
@@ -38,11 +37,6 @@ function makeTrackedStream(chunks) {
   }, { highWaterMark: 0 });
   return { body, stats: () => ({ pulls, cancelled }) };
 }
-
-test('MAX_REGISTER_CSV_BYTES is a positive finite bound', () => {
-  assert.equal(typeof MAX_REGISTER_CSV_BYTES, 'number');
-  assert.ok(Number.isFinite(MAX_REGISTER_CSV_BYTES) && MAX_REGISTER_CSV_BYTES > 10 * 1024 * 1024);
-});
 
 test('pickRegisterCsvUrl normalizes trailing dots and rejects userinfo URLs', () => {
   const picked = pickRegisterCsvUrl({

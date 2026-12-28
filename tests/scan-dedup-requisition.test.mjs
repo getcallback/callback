@@ -34,7 +34,6 @@ import {
   isDistinctRequisition,
   loadDedupSnapshot,
   matchesSeenCompanyRole,
-  requisitionIdForDedup,
   requisitionIdsForDedup,
 } from '../engine/scan.mjs';
 
@@ -84,9 +83,6 @@ const trackerWith = (notes, { company = 'UBC', role = 'Programmer Analyst I' } =
     if (JSON.stringify(got) === JSON.stringify(want)) pass(`requisitionIdsForDedup: ${label}`);
     else fail(`requisitionIdsForDedup: ${label} — got ${JSON.stringify(got)}, want ${JSON.stringify(want)}`);
   }
-  const single = requisitionIdForDedup({ text: 'req JR25919-1' });
-  if (single === 'JR25919-1') pass('requisitionIdForDedup: returns the as-labelled form first');
-  else fail(`requisitionIdForDedup: got ${JSON.stringify(single)}, want "JR25919-1"`);
 }
 
 // ── 2. Decision is conservative ──────────────────────────────────────────────

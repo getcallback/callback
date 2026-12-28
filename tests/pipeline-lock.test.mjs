@@ -25,13 +25,12 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { Worker } from 'node:worker_threads';
 import { execFileSync, spawn } from 'node:child_process';
-import { tryAcquireDirLockSync } from '../engine/lib/dir-lock.mjs';
 import {
-  acquirePipelineLock, LockTimeoutError, OWNERLESS_GRACE_MS,
-  lockRecoveryVerdict, RECOVER_STALE, RECOVER_VANISHED, RECOVER_LIVE,
-  createLockWaitPolicy,
-} from '../engine/pipeline-lock.mjs';
-import { trackedFiles } from '../engine/lib/mjs-files.mjs';
+  createLockWaitPolicy, lockRecoveryVerdict, OWNERLESS_GRACE_MS,
+  RECOVER_LIVE, RECOVER_STALE, RECOVER_VANISHED, tryAcquireDirLockSync,
+} from '../engine/lib/dir-lock.mjs';
+import { acquirePipelineLock, LockTimeoutError } from '../engine/pipeline-lock.mjs';
+import { trackedFiles } from './helpers/mjs-files.mjs';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const SELF = fileURLToPath(import.meta.url);

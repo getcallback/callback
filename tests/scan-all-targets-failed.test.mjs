@@ -9,7 +9,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -58,17 +58,13 @@ function runScan(portalsYml, args = []) {
 
 const lastLine = (text) => text.trim().split('\n').at(-1) || '';
 
-test('exits 2 when every target failed, after writing the scan-runs row', () => {
+test('exits 2 when every target failed, after writing how the boards answered', () => {
   const { dir, result } = runScan(portals(FAILING));
   try {
     assert.equal(result.status, 2, describeSpawn(result));
     assert.match(lastLine(result.stderr), /^Error: every scan target failed \(1 of 1\)/);
 
-    const runs = join(dir, 'data', 'scan-runs.tsv');
-    assert.ok(existsSync(runs), 'the run is still recorded');
-    const [header, row] = readFileSync(runs, 'utf-8').trim().split('\n').map(line => line.split('\t'));
-    assert.equal(row[header.indexOf('status')], 'completed');
-    assert.equal(row[header.indexOf('errors')], '1');
+    assert.match(readFileSync(join(dir, 'data', 'portal-health.tsv'), 'utf-8'), /\tFailing Co\t/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

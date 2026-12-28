@@ -388,7 +388,7 @@ try {
 
   // Cap boundary from both directions: max_pages=1000 is NOT clamped
   // (exactly 1000 calls), max_pages=1001 IS (also 1000) — pins the cap at
-  // exactly 1000 against off-by-one regressions in resolveMaxPages.
+  // exactly 1000 against off-by-one regressions.
   const atCapCalls = [];
   const atCapReal = console.error;
   try {
@@ -409,7 +409,7 @@ try {
   else fail(`cap boundary = ${JSON.stringify({ at: atCapCalls.length, over: overCapCalls.length })}`);
 
   // Invalid max_pages values (0, non-integer string) fall back to the
-  // 6-page default — pins resolveMaxPages' guard to the new default.
+  // 6-page default.
   for (const [label, bad] of [['0', 0], ['"350" (string)', '350']]) {
     const badCalls = [];
     const badReal = console.error;

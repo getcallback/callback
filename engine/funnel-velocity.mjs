@@ -29,7 +29,7 @@ const VALID_SOURCES = new Set(['set-status', 'web', 'correction', 'backfill', 'm
 // not observed.
 const DAY_MATH_SOURCES = new Set(['set-status', 'web', 'correction', 'reply-watch']);
 
-export function parseISODate(s) {
+function parseISODate(s) {
   if (!DATE_RE.test(String(s ?? '').trim())) return null;
   const d = new Date(`${String(s).trim()}T00:00:00Z`);
   return Number.isNaN(d.getTime()) ? null : d;

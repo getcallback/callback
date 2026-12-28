@@ -438,7 +438,7 @@ export async function startEgressProxy({ resolve = lookupAll, vet = cachedVetter
 let shared = null;
 
 /** The process-wide egress proxy, started on first use. */
-export function sharedEgressProxy() {
+function sharedEgressProxy() {
   if (!shared) {
     shared = startEgressProxy().catch((err) => {
       shared = null;

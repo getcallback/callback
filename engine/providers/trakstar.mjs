@@ -4,6 +4,7 @@
 import { fetchJsonWithRetry, sleep } from './_http.mjs';
 import { htmlToText } from './_html-to-text.mjs';
 import { safeEncodeURIComponent } from './_safe-url.mjs';
+import { maxPagesOf } from './_config-utils.mjs';
 
 // Trakstar Hire provider (→ tracked_companies:). The product was Recruiterbox.
 // A tenant board is https://<client>.hire.trakstar.com (legacy host
@@ -65,15 +66,8 @@ export function extractClient(raw) {
  * @param {import('./_types.js').PortalEntry} entry
  * @returns {string | null}
  */
-export function resolveClient(entry) {
+function resolveClient(entry) {
   return extractClient(entry?.api) || extractClient(entry?.careers_url);
-}
-
-/** @param {import('./_types.js').PortalEntry} entry */
-export function resolveMaxPages(entry) {
-  const v = entry?.max_pages;
-  if (Number.isInteger(v) && v > 0) return Math.min(v, MAX_PAGES_CAP);
-  return DEFAULT_MAX_PAGES;
 }
 
 /** @param {unknown} value @returns {string} */
@@ -163,7 +157,7 @@ export default {
     if (!client) {
       throw new Error(`trakstar: cannot derive the client name for ${entry?.name}. Set careers_url to https://<client>.hire.trakstar.com`);
     }
-    const maxPages = resolveMaxPages(entry);
+    const maxPages = maxPagesOf(entry, DEFAULT_MAX_PAGES, MAX_PAGES_CAP);
     const ctxMaxPages = Number(ctx?.maxPages);
     const probing = Number.isInteger(ctxMaxPages) && ctxMaxPages > 0;
     const pagesToFetch = Math.min(maxPages, probing ? ctxMaxPages : Infinity);

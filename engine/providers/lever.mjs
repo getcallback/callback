@@ -7,6 +7,7 @@ import { departmentTeamFields } from './_department-team.mjs';
 import { employmentTypeField } from './_employment-type.mjs';
 import { workplaceField } from './_workplace-type.mjs';
 import { isWorkModelOnly } from './greenhouse.mjs';
+import { assertTrustedUrl } from './_safe-url.mjs';
 
 // Lever provider — hits the public postings endpoint.
 // Auto-detects from careers_url via jobs.(eu.)?lever.co/<slug>.
@@ -21,21 +22,7 @@ const ALLOWED_LEVER_HOSTS = new Set(['api.lever.co', 'api.eu.lever.co']);
 // verify-portals.mjs probes Lever boards with it too, so both read the same board.
 export const LEVER_TIMEOUT_MS = 30_000;
 
-/** @param {string} url */
-function assertLeverUrl(url) {
-  let parsed;
-  try {
-    parsed = new URL(url);
-  } catch {
-    throw new Error(`lever: invalid URL: ${url}`);
-  }
-  if (parsed.protocol !== 'https:' || parsed.username || parsed.password || parsed.port) {
-    throw new Error(`lever: URL must use HTTPS on default port without credentials: ${url}`);
-  }
-  if (!ALLOWED_LEVER_HOSTS.has(parsed.hostname))
-    throw new Error(`lever: untrusted hostname "${parsed.hostname}" — must be one of: ${[...ALLOWED_LEVER_HOSTS].join(', ')}`);
-  return url;
-}
+const assertLeverUrl = (/** @type {string} */ url) => assertTrustedUrl(url, 'lever', (host) => ALLOWED_LEVER_HOSTS.has(host), [...ALLOWED_LEVER_HOSTS].join(', '));
 
 /** @param {import('./_types.js').PortalEntry} entry */
 function resolveApiUrl(entry) {
@@ -79,11 +66,10 @@ function resolveRawPlaces(categories) {
 /**
  * Deduplicated individual places from `categories.location` and `categories.allLocations`,
  * in order, case-insensitively deduped, without appended "Remote" or work models.
- * Exported for tests.
  * @param {any} categories
  * @returns {string[]}
  */
-export function resolvePlaces(categories) {
+function resolvePlaces(categories) {
   return resolveRawPlaces(categories).filter(l => !isWorkModelOnly(l));
 }
 
@@ -167,12 +153,11 @@ const LEVER_INTERVAL_MULTIPLIERS = {
  * from the other, bounds are ordered, and an unrecognised interval
  * leaves salary off. A range with no bound above 0 is no salary.
  *
- * Exported for tests.
  *
  * @param {any} j - one posting from the v0 postings list
  * @returns {{min: number, max: number, currency: string} | undefined}
  */
-export function leverSalary(j) {
+function leverSalary(j) {
   const range = j?.salaryRange;
   if (!range || typeof range !== 'object') return undefined;
   // An interval naming an inherited Object property (e.g. 'constructor')

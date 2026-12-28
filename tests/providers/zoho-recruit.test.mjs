@@ -12,7 +12,6 @@ console.log('\nProvider — zoho-recruit');
 
 const fixture = (name) => readFileSync(join(ROOT, 'tests', 'fixtures', name), 'utf8');
 const BOARD_URL = 'https://exampleco.zohorecruit.com/jobs/Careers';
-const BOARD = { origin: 'https://exampleco.zohorecruit.com' };
 
 try {
   const mod = await import(pathToFileURL(join(ROOT, 'engine/providers/zoho-recruit.mjs')).href);
@@ -80,7 +79,8 @@ try {
   else fail(`registry route=${JSON.stringify(routed)}`);
 
   // ── list page parsing ──
-  const jobs = mod.parseZohoJobsPage(fixture('zoho-recruit-list.html'), BOARD, 'ExampleCo');
+  const listed = (html) => zoho.fetch({ name: 'ExampleCo', careers_url: BOARD_URL }, { fetchText: async () => html });
+  const jobs = await listed(fixture('zoho-recruit-list.html'));
   const byTitle = Object.fromEntries(jobs.map((job) => [job.title, job]));
   if (jobs.length === 3) pass('list parser keeps the 3 open postings out of 8 records');
   else fail(`list parser returned ${jobs.length}: ${JSON.stringify(jobs.map((j) => j.title))}`);
@@ -124,7 +124,7 @@ try {
   } else fail('a repeated id was emitted twice');
 
   // ── empty vs broken ──
-  const empty = mod.parseZohoJobsPage(fixture('zoho-recruit-list-empty.html'), BOARD, 'ExampleCo');
+  const empty = await listed(fixture('zoho-recruit-list-empty.html'));
   if (Array.isArray(empty) && empty.length === 0) pass('id="jobs" present with [] → [] (live, empty board)');
   else fail(`empty board=${JSON.stringify(empty)}`);
 
@@ -138,7 +138,7 @@ try {
   ];
   for (const [label, html, re] of brokenCases) {
     let message = '';
-    try { mod.parseZohoJobsPage(html, BOARD, 'ExampleCo'); }
+    try { await listed(html); }
     catch (err) { message = err.message; }
     if (re.test(message)) pass(`${label} throws descriptively`);
     else fail(`${label}: got ${JSON.stringify(message)}`);

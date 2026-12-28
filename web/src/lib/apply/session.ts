@@ -9,7 +9,7 @@ import type { Ask } from "./types";
 import { handOver } from "./drive-action.mjs";
 import { pickComboboxOption } from "./option-match.mjs";
 import { checkboxOptionWanted, checkboxSelections, confirmCheckbox } from "./checkbox-options.mjs";
-import { isResumeLabel } from "./resume-label.mjs";
+import { isLetterLabel, isResumeLabel } from "./resume-label.mjs";
 import { cvUploadFile } from "./upload-name.mjs";
 import { assertSafeApplyUrl, installApplyEgressGuard, isUnsafeApplyUrlError, isBlockedNavigation, UnsafeApplyUrlError } from "./url-guard.mjs";
 import { rootFile } from "../core/code-root.mjs";
@@ -27,8 +27,7 @@ type EgressLaunch = ApplyLaunch & { proxy?: { server: string; bypass?: string } 
 
 /** The launch options with the core egress filter (engine/lib/egress-proxy.mjs) as the
  *  browser's proxy. installApplyEgressGuard's route() sees only the first URL of
- *  a redirected request, so a page that redirected into private space was
- *  loaded (GHSA-wwfx); the filter sees every connection, redirect hops included,
+ *  a redirected request; the filter sees every connection, redirect hops included,
  *  and checks the address it dials. */
 async function withEgressFilter(options: ApplyLaunch): Promise<EgressLaunch> {
   const file = rootFile("engine/lib/egress-proxy");
@@ -83,9 +82,6 @@ async function gotoResilient(page: Page, url: string): Promise<Response | null> 
   throw lastErr instanceof Error ? lastErr : new Error("could not open the page");
 }
 
-/** Distinguish a real APPLICATION form from a careers-listing / job-search form
- *  (a closed Greenhouse posting redirects to the board, whose keyword/department
- *  filters would otherwise look like a fillable form). */
 /** A password box is a sign-in or account page, even when it also asks for an email. */
 function formHasPassword(form: ExtractedForm): boolean {
   return form.fields.some((f) => f.type === "password" || /\bpassword\b/i.test(f.label || ""));
@@ -102,6 +98,7 @@ async function pageHasPassword(page: Page): Promise<boolean> {
   return false;
 }
 
+/** A closed posting can lead to the list of jobs, and the filters there are no application form. */
 function looksLikeApplicationForm(form: ExtractedForm): boolean {
   if (formHasPassword(form)) return false;
   const fs = form.fields;
@@ -408,9 +405,6 @@ export function isApplicationFormFn(form: ExtractedForm): boolean {
   return looksLikeApplicationForm(form);
 }
 
-/** After the streamed drive loop reaches a form, extract+enrich it (Tier-3
- *  interpret as a last resort), UPDATE the open session, and return the fields +
- *  issues. Returns null if no real application form materialised. */
 /** Whether an open session's page has moved onto a refused host (Workday,
  *  iCIMS, UKG or the apply.handoff_hosts read when it opened): the page itself,
  *  or the frame its form would be read from. A hit closes the session's window,
@@ -437,6 +431,7 @@ async function refuseSessionAt(id: string, s: Session, hrefs: string[]): Promise
   return null;
 }
 
+/** Reads the form that the drive reached into the open session, with the AI only when the page does not say enough. Null when there is no application form. */
 export async function finalizeDrivenSession(id: string, ask: Ask): Promise<{ title: string; fields: ApplyField[]; issues: ApplyIssue[] } | { unsupported: UnsupportedApplySession["unsupported"] } | null> {
   const s = SESSIONS.get(id);
   if (!s) return null;
@@ -480,14 +475,8 @@ export async function closeSession(id: string): Promise<void> {
 
 type FillStep = { fieldId: string; ok: boolean };
 
-/** True for a file field that wants the candidate's résumé/CV (vs. cover letter,
- *  portfolio, or a generic attachment we leave for the user). */
-function isResumeField(f: ApplyField): boolean {
-  return f.type === "file" && isResumeLabel(f.label);
-}
-
 /** Fill the real form with verified answers.
- *  Attaches the tailored CV PDF to résumé/CV file fields (cvPath). NEVER clicks a
+ *  Attaches the tailored CV PDF to résumé/CV file fields (cvPath), and the letter to its own. NEVER clicks a
  *  submit/apply control — only fills/selects/checks/attaches. */
 export async function fillSession(
   id: string,
@@ -495,6 +484,7 @@ export async function fillSession(
   fieldsMeta: ApplyField[],
   cvPath?: string,
   cvUploadName?: string,
+  letter?: { path: string; name: string } | null,
 ): Promise<{ steps: FillStep[]; navigated: boolean; issues: ApplyIssue[] }> {
   const s = SESSIONS.get(id);
   if (!s) throw new Error("apply session not found (it may have expired)");
@@ -515,35 +505,32 @@ export async function fillSession(
   })();
 
   // 1) Attach the tailored CV to every résumé/CV file field (even with no text
-  //    answer). The real <input type=file> was tagged data-co-field at extract
+  //    answer), and the letter to a field for the letter. The real <input type=file> was tagged data-co-field at extract
   //    time; setInputFiles works even when the ATS visually hides it behind a
-  //    dropzone. Other file fields (cover letter, portfolio) are left to the user.
-  if (cvPath) {
-    // The employer sees the uploaded file's name, so send cvUploadName when
-    // given; the file on disk keeps its own name.
-    const cvFile = cvUploadFile(cvPath, cvUploadName);
-    for (const meta of fieldsMeta) {
-      if (!isResumeField(meta)) continue;
-      let ok = false;
-      try {
-        await s.frame.locator(`[data-co-field="${cssAttr(meta.id)}"]`).first().setInputFiles(cvFile);
-        ok = true;
-      } catch {
-        // A replaced/missing resume control does not identify another upload.
-        // The first file input may be a cover letter or portfolio: leave it for
-        // the user rather than attach the CV to an unrelated field.
-        ok = false;
-      }
-      steps.push({ fieldId: meta.id, ok });
+  //    dropzone. Other file fields (portfolio) are left to the user.
+  const attached: Record<string, string> = {};
+  for (const meta of fieldsMeta) {
+    const mine = meta.type !== "file" ? null : isResumeLabel(meta.label) ? cvPath && { path: cvPath, name: cvUploadName } : isLetterLabel(meta.label) ? letter : null;
+    if (!mine) continue;
+    let ok = false;
+    try {
+      // The employer sees the uploaded file's name, so it goes under the name
+      // given; the file on disk keeps its own.
+      await s.frame.locator(`[data-co-field="${cssAttr(meta.id)}"]`).first().setInputFiles(cvUploadFile(mine.path, mine.name));
+      ok = true;
+      attached[meta.id] = mine.name || path.basename(mine.path);
+    } catch {
+      // A replaced/missing control does not identify another upload: leave it
+      // for the user rather than attach a file to an unrelated field.
     }
+    steps.push({ fieldId: meta.id, ok });
   }
-  const attached = cvPath ? Object.fromEntries(steps.filter((step) => step.ok).map((step) => [step.fieldId, cvUploadName || path.basename(cvPath)])) : {};
 
   for (const [fid, raw] of Object.entries(answers)) {
     const meta = byId.get(fid);
     const value = (raw ?? "").toString();
     if (!meta || value === "") continue;
-    if (meta.type === "file") continue; // handled above (CV) — never auto-fill other uploads
+    if (meta.type === "file") continue; // handled above — never auto-fill other uploads
     // Defense-in-depth: NEVER auto-tick a legal consent/agreement checkbox — the
     // human must affirmatively accept. (The planner already flags these
     // needs_confirmation; this guarantees it even if it slips.)
@@ -653,7 +640,7 @@ export async function fillSession(
         const current = (await loc.inputValue().catch(() => "")).trim();
         // Remember only values this session wrote, without surrounding spaces.
         // The live value is trimmed too, so a padded answer still matches on
-        // the next run and a dashboard correction can replace it. A different
+        // the next run and a correction in Callback can replace it. A different
         // value already on the form was typed there, so a later run leaves it.
         const answer = value.trim();
         const remembered = s.written?.get(fid);

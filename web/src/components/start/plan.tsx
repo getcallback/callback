@@ -58,17 +58,21 @@ export function Plan({ view, act, busy, error }: { view: Meeting; act: Act; busy
     );
   };
   const pending = questions.some((q) => q.pending);
+  // The answer they just gave can lead to one more question. So until I have read it, this is not yet the last page.
+  const [fresh, setFresh] = useState(true);
+  if (fresh && !pending) setFresh(false);
+  const waits = fresh && pending;
   const failed = questions.find((q) => q.problem);
   const looking = progress(look);
   const who = (
     <details ref={about} open={Boolean(incomplete) || undefined} className={cn("border-line [&_:is(summary,input)]:scroll-mb-40", incomplete ? "mt-6 border-b" : "border-y")}>
-      <summary className="press py-3 text-sm font-medium hover:text-link">{incomplete || `Your name, ${facts.contact.phone ? "email, phone" : "email"} and ${yearsWords({ years: facts.years ?? 0, doctorate: facts.doctorate })}, as employers will see them`}</summary>
+      <summary className="press py-3 text-sm font-medium hover:text-link">{incomplete || `Your name, ${[facts.contact.phone ? "email, phone" : "email", (facts.years || facts.doctorate) && yearsWords({ years: facts.years ?? 0, doctorate: facts.doctorate })].filter(Boolean).join(" and ")}, as employers will see them`}</summary>
       <div className="grid gap-x-4 gap-y-4 pb-6 pt-1 sm:grid-cols-2">
         {field("name", "Name", facts.contact.full_name, (value) => ({ contact: { full_name: value } }), { autoComplete: "name" })}
         {field("email", "Email", facts.contact.email, (value) => ({ contact: { email: value } }), { type: "email", autoComplete: "email" })}
         {field("phone", "Phone (optional)", facts.contact.phone, (value) => ({ contact: { phone: value } }), { type: "tel", autoComplete: "tel" })}
         {field("country", "Country you live in", facts.country, (value) => ({ country: value }), { autoComplete: "country-name" })}
-        {field("years", "Years of experience", facts.years === null ? "" : String(facts.years), (value) => ({ years: value === "" ? null : Number(value) }), { inputMode: "decimal", hint: facts.doctorate ? "The years of your doctorate are counted in it" : undefined })}
+        {field("years", "Years of experience", facts.years === null ? "" : String(facts.years), (value) => ({ years: value === "" ? null : Number(value) }), { inputMode: "decimal", hint: `Paid work in software, data or research${facts.doctorate ? ", with the years of your doctorate" : ""}. Other jobs stay on your CV` })}
         {/* Only to put right what I heard. Nobody is asked for it here. */}
         {facts.current && field("current", "What you earn now, or earned last", facts.current, (value) => ({ current: value }), { hint: "Private. I never write it in an application" })}
       </div>
@@ -76,7 +80,7 @@ export function Plan({ view, act, busy, error }: { view: Meeting; act: Act; busy
   );
   return (
     <>
-      <Title>Is all of this right?</Title>
+      <Title key={String(waits)}>{waits ? "One moment, I am reading your answer" : "Is all of this right?"}</Title>
       {incomplete && who}
       {/* The button stays at the bottom, so what has the focus stops above it. */}
       <ul ref={list} className={cn("divide-y divide-line [&_:is(button,input,textarea)]:scroll-mb-40", !incomplete && "mt-6")}>

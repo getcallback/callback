@@ -21,7 +21,6 @@ The app and the agent start these by name, and you can run them yourself. `node 
 |---|---|
 | `node engine/scan.mjs` | Reads the employers and job boards in `portals.yml`, without Claude. [SCAN_SUMMARY_TABLE.md](SCAN_SUMMARY_TABLE.md) explains what it prints |
 | `node engine/scan-ats-full.mjs` | Reads the public lists of companies on Greenhouse, Lever and Ashby instead of your own list |
-| `node engine/linkedin-watch.mjs` | Adds the jobs in LinkedIn alert emails that you saved as `.eml`, `.txt` or `.mbox` in `data/linkedin-alerts/`. The morning search does it too. It never opens LinkedIn |
 | `node engine/discover-ats.mjs "<Company>"` | Finds the job board of a company. `--write` adds it to `portals.yml` |
 | `node engine/discover-new-companies.mjs` | Lists companies the scans have seen and `portals.yml` does not have |
 
@@ -98,29 +97,3 @@ CALLBACK_PIPELINE=data/pipeline.second.md CALLBACK_SCAN_HISTORY=data/scan-histor
 ```
 
 **A page nobody can read yet.** [local-parser-cookbook.md](local-parser-cookbook.md) shows how to read it with a script of your own.
-
-## data/scan-runs.tsv
-
-`engine/scan.mjs` adds one line for each run that is not a `--dry-run`. Read it by the names of the columns, not by their place: new ones are added at the end.
-
-* `timestamp`: when it ran
-* `status`: `completed`, or `failed` when it stopped half way
-* `companies`: how many employers it read
-* `boards`: how many job boards it read
-* `found`: posts found
-* `filtered_title`: left out for their title
-* `filtered_tier`: for being too junior or too senior
-* `filtered_location`: for their place
-* `filtered_posting_age`: for being too old
-* `filtered_salary`: for their pay
-* `filtered_content`: for words in the post
-* `filtered_cooldown`: left out because you applied for the same job at the same company a short while ago
-* `dupes`: seen before
-* `new_added`: new ones
-* `errors`: what went wrong
-* `filtered_blacklist`: the company is in `data/blacklist.md`
-* `filtered_visa`: left out by `visa_filter`
-* `filtered_posted_date`: outside the days you asked for
-* `filtered_country_eligibility`: only for people in another country
-* `boards_failed`: boards that could not be read at all
-* `boards_recovered`: boards that failed at first and were read on a second try

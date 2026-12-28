@@ -149,15 +149,6 @@ try {
     try { return { result: await fn(), lines }; } finally { console.error = orig; }
   };
 
-  // resolveMaxPages — default, entry override, hard ceiling, junk.
-  const { resolveMaxPages } = ibmModule;
-  if (resolveMaxPages({}) === 20 && resolveMaxPages({ max_pages: 3 }) === 3 && resolveMaxPages({ max_pages: 5000 }) === 300
-    && resolveMaxPages({ max_pages: -1 }) === 20 && resolveMaxPages({ max_pages: '7' }) === 20) {
-    pass('resolveMaxPages: default 20, entry override, 300 ceiling, junk ignored');
-  } else {
-    fail(`resolveMaxPages = ${[{}, { max_pages: 3 }, { max_pages: 5000 }, { max_pages: -1 }, { max_pages: '7' }].map(resolveMaxPages).join(',')}`);
-  }
-
   // The liveness probe: exactly one list request, no truncation warning.
   const probe = fullBoard({ maxPages: 1 });
   const probed = await captureStderr(() => ibm.fetch({ name: 'IBM' }, probe.ctx));

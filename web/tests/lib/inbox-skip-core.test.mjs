@@ -14,7 +14,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 
-const web = await import(pathToFileURL(path.join(HERE, "..", "..", "src", "lib", "inbox-skip.mjs")).href);
+const web = await import(pathToFileURL(path.join(HERE, "..", "..", "src", "lib", "core", "inbox-skip.mjs")).href);
 
 const BETA = "https://jobs.lever.co/beta/2";
 const PENDING = `## Pending\n\n- [ ] ${BETA} | Beta | Platform Engineer | NYC\n`;

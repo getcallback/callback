@@ -15,6 +15,7 @@ import { createKeyedLimiter, fetchJsonWithRetry, sleep, providerInfo } from './_
 import { isCloudflareChallenge, isRefusal } from '../lib/refusal.mjs';
 import { markKeywordScope, markTruncated } from '../lib/board-truncation.mjs';
 import { currentAbortSignal } from './_connection-scope.mjs';
+import { maxPagesOf } from './_config-utils.mjs';
 
 // Why one paginated pass (the unfaceted root crawl, or one facet-split slice)
 // stopped. COMPLETE covers both "ran out of pages" and "hit the offset
@@ -65,7 +66,7 @@ function envLimit(name, fallback) {
 // Workday requests overall: every tenant sits behind the same edge, and a full
 // Workday sweep takes hours anyway, so the low rate costs little. Tune with
 // CALLBACK_WORKDAY_TENANT_CONCURRENCY and CALLBACK_WORKDAY_CONCURRENCY.
-export const WORKDAY_TENANT_CONCURRENCY = envLimit('CALLBACK_WORKDAY_TENANT_CONCURRENCY', 1);
+const WORKDAY_TENANT_CONCURRENCY = envLimit('CALLBACK_WORKDAY_TENANT_CONCURRENCY', 1);
 const WORKDAY_CONCURRENCY = envLimit('CALLBACK_WORKDAY_CONCURRENCY', 4);
 const workdayLimiter = createKeyedLimiter({ perKey: WORKDAY_TENANT_CONCURRENCY, total: WORKDAY_CONCURRENCY });
 
@@ -188,13 +189,6 @@ const MIN_SPLIT_FACET_COVERAGE = 0.5;
 // margin only needs to clear that; 2 is double it as a plain safety factor,
 // not a second measurement.
 const EARLY_STOP_MARGIN_MS = 2 * 86_400_000;
-
-/** Resolve the page cap: a positive integer `max_pages` on the entry, capped. */
-function resolveMaxPages(entry) {
-  const v = entry?.max_pages;
-  if (Number.isInteger(v) && v > 0) return Math.min(v, MAX_PAGES_CAP);
-  return DEFAULT_MAX_PAGES;
-}
 
 // ── Dead-tenant detection ────────────────────────────────────────
 //
@@ -759,7 +753,7 @@ function locationFromPath(externalPath) {
  * exactly the rule they had, so no key they produced before moves (scan
  * history is re-keyed through workdayDedupKey).
  *
- * Shared with scan.mjs's `requisitionIdForDedup` so that a tracker note which
+ * Shared with scan.mjs's `requisitionIdsForDedup` so that a tracker note which
  * copied the URL tail (`req JR25919-1`) and the URL itself name the same
  * requisition: without one rule for both, the note read as `259191` while the
  * URL read as `25919`, and the already-applied posting was re-queued as a new
@@ -1019,7 +1013,7 @@ export function isLocationCountPlaceholder(location) {
 // A count ("6 Locations") or "Multiple Locations" label names no place, with
 // or without the " · Remote" marker. A posting still carrying one after the
 // detail attempt has an undecided location, not a rejected one.
-export function isUnresolvedMultiLocation(location) {
+function isUnresolvedMultiLocation(location) {
   const bare = String(location || '').replace(REMOTE_SUFFIX_RE, '');
   return isLocationCountPlaceholder(bare) || /^\s*multiple\s+locations?\s*$/i.test(bare);
 }
@@ -1139,7 +1133,7 @@ export default {
     };
     const makeBody = (offset, appliedFacets, searchText) => JSON.stringify({ limit: PAGE_SIZE, offset, searchText, appliedFacets });
     const sinceMs = typeof ctx?.sinceMs === 'number' ? ctx.sinceMs : null;
-    const maxPages = resolveMaxPages(entry);
+    const maxPages = maxPagesOf(entry, DEFAULT_MAX_PAGES, MAX_PAGES_CAP);
 
     // Honor a context page cap — verify-portals' liveness probe sets
     // `ctx.maxPages: 1` so it only needs to know a board is live, not its full

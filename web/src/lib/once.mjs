@@ -15,3 +15,14 @@ export function oneAtATime(landed, tell = () => {}) {
     try { return await going; } finally { void landed().then(() => now(false)); }
   };
 }
+
+/**
+ * Asks again and again, only while the page is on the screen and never before the last answer is here.
+ * @param {() => Promise<unknown>} ask @param {number} every in milliseconds @param {{ visibilityState: string }} [page] for the tests
+ * @returns {() => void} stops it
+ */
+export function askWhileSeen(ask, every, page = document) {
+  const once = oneAtATime(async () => {});
+  const timer = setInterval(() => { if (page.visibilityState === "visible") once(ask).catch(() => {}); }, every); // after a failure the next one asks again
+  return () => clearInterval(timer);
+}

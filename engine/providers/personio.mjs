@@ -1,7 +1,9 @@
 // @ts-check
 import { employmentTypeField } from './_employment-type.mjs';
-import { decodeEntities } from './_html-entities.mjs';
+import { decodeEntities, feedText } from './_html-entities.mjs';
 import { fetchTextWithRetry, sleep } from './_http.mjs';
+import { toEpochMs } from './_dates.mjs';
+import { assertTrustedUrl } from './_safe-url.mjs';
 /** @typedef {import('./_types.js').Provider} Provider */
 /** @typedef {import('./_types.js').Job} Job */
 
@@ -66,22 +68,7 @@ const INTER_LANGUAGE_DELAY_MS = 200;
 // portals.yml entry makes; live tenants carry a handful at most.
 const MAX_EXTRA_LANGUAGES = 5;
 
-/** @param {string} url */
-function assertPersonioUrl(url) {
-  let parsed;
-  try {
-    parsed = new URL(url);
-  } catch {
-    throw new Error(`personio: invalid URL: ${url}`);
-  }
-  if (parsed.protocol !== 'https:') throw new Error(`personio: URL must use HTTPS: ${url}`);
-  if (parsed.username || parsed.password || parsed.port) {
-    throw new Error(`personio: URL must not specify credentials or a custom port: ${url}`);
-  }
-  if (!PERSONIO_HOST_RE.test(parsed.hostname))
-    throw new Error(`personio: untrusted hostname "${parsed.hostname}" — must match <slug>.jobs.personio.(de|com)`);
-  return url;
-}
+const assertPersonioUrl = (/** @type {string} */ url) => assertTrustedUrl(url, 'personio', (host) => PERSONIO_HOST_RE.test(host), '<slug>.jobs.personio.(de|com)');
 
 /**
  * Resolve the tenant host (e.g. `acme.jobs.personio.de`) from a careers_url.
@@ -158,13 +145,6 @@ function languageQuery(language) {
 /** @param {string} host @param {string|null} language */
 function careersPageUrl(host, language) {
   return assertPersonioUrl(`https://${host}/${languageQuery(language)}`);
-}
-
-// NaN-safe Date.parse — `|| undefined` would also coerce a valid epoch 0.
-function toEpochMs(value) {
-  if (!value) return undefined;
-  const parsed = Date.parse(value);
-  return Number.isNaN(parsed) ? undefined : parsed;
 }
 
 /** @type {Provider} */
@@ -409,13 +389,6 @@ function jsonObjectEnd(text, start) {
   return -1;
 }
 
-// Resolve a tag's inner text: unwrap a CDATA section, else decode entities.
-function extractText(inner) {
-  const cdata = inner.match(/^\s*<!\[CDATA\[([\s\S]*?)\]\]>\s*$/);
-  if (cdata) return cdata[1].trim();
-  return decodeEntities(inner).trim();
-}
-
 // Looped to a fixed point rather than a single pass: a single global replace
 // only removes non-overlapping matches in one left-to-right sweep, which
 // CodeQL flags as an incomplete sanitizer (js/incomplete-sanitization) since
@@ -433,7 +406,7 @@ function stripTags(s) {
 // Extract the text of the first <tag>…</tag> in a block. Returns '' when absent.
 function tagText(block, tag) {
   const m = block.match(new RegExp(`<${tag}\\b[^>]*>([\\s\\S]*?)</${tag}>`));
-  return m ? extractText(m[1]) : '';
+  return m ? feedText(m[1]) : '';
 }
 
 /**
@@ -496,7 +469,7 @@ export function parsePersonioXml(xml, companyName, host) {
     const offices = [];
     const seen = new Set();
     for (const om of scalar.matchAll(/<office\b[^>]*>([\s\S]*?)<\/office>/g)) {
-      const name = extractText(om[1]);
+      const name = feedText(om[1]);
       if (name && !seen.has(name)) {
         seen.add(name);
         offices.push(name);

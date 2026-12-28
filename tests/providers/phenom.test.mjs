@@ -7,7 +7,7 @@ console.log('\nProvider — phenom (Phenom People CareerConnect widgets API)');
 try {
   const phenomModule = await import(pathToFileURL(join(ROOT, 'engine/providers/phenom.mjs')).href);
   const phenom = phenomModule.default;
-  const { resolveConfig: phConfig, slugify, parsePhenomDate, jobLocation, parseRefineSearch } = phenomModule;
+  const { resolveConfig: phConfig, slugify, jobLocation, parseRefineSearch } = phenomModule;
 
   if (phenom.id === 'phenom') pass('phenom.id is "phenom"');
   else fail(`phenom.id is ${JSON.stringify(phenom.id)}`);
@@ -39,9 +39,6 @@ try {
   else fail(`phenom.slugify() umlaut wrong: ${slugify('München HR (m/w/d)')}`);
   if (slugify('###') === 'job') pass('phenom.slugify() falls back to "job" for an all-symbol title');
   else fail(`phenom.slugify() fallback wrong: ${slugify('###')}`);
-
-  if (parsePhenomDate('2026-05-07T18:25:30.000+0000') === Date.parse('2026-05-07T18:25:30.000+0000') && parsePhenomDate('') === undefined) pass('phenom.parsePhenomDate() reads ISO instants, rejects empty');
-  else fail('phenom.parsePhenomDate() wrong');
 
   // jobLocation — prefers explicit location, else assembles city/state/country.
   if (jobLocation({ location: 'Munich, Germany' }) === 'Munich, Germany') pass('phenom.jobLocation() prefers the explicit location field');

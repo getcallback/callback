@@ -141,16 +141,14 @@ try {
     (jobs) => jobs.length === 1 && jobs[0].url === 'https://jobs.polymer.co/acme/1008',
   );
 
-  // zoho-recruit.parseZohoJobsPage — for…of over the id="jobs" records; id feeds the posting URL.
-  const { parseZohoJobsPage } = await load('zoho-recruit.mjs');
+  // zoho-recruit — for…of over the id="jobs" records; id feeds the posting URL.
+  const { default: zoho } = await load('zoho-recruit.mjs');
   const zohoRecord = (id, title) => ({ id, Posting_Title: title, Is_Locked: false, Publish: true });
+  const zohoPage = `<input type="hidden" value="${JSON.stringify([zohoRecord(`${LONE}bad`, 'Bad Id'), zohoRecord('101', 'Good Id')]).replace(/"/g, '&#34;')}" id="jobs">`;
+  const zohoJobs = await zoho.fetch({ name: 'Acme', careers_url: 'https://acme.zohorecruit.com/jobs/Careers' }, { fetchText: async () => zohoPage }).catch((e) => e);
   check(
-    'zoho-recruit.parseZohoJobsPage',
-    () => parseZohoJobsPage(
-      `<input type="hidden" value="${JSON.stringify([zohoRecord(`${LONE}bad`, 'Bad Id'), zohoRecord('101', 'Good Id')]).replace(/"/g, '&#34;')}" id="jobs">`,
-      { origin: 'https://acme.zohorecruit.com' },
-      'Acme',
-    ),
+    'zoho-recruit.fetch',
+    () => { if (zohoJobs instanceof Error) throw zohoJobs; return zohoJobs; },
     (jobs) => jobs.length === 1 && jobs[0].url === 'https://acme.zohorecruit.com/jobs/Careers/101',
   );
 

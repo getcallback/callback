@@ -415,7 +415,7 @@ const SOFT_EXPIRED_PATTERNS = [
 // live jobs to scan-history and permanently filtered them out. Treat as
 // uncertain, with a code that names the wall.
 // Exported so that browser-extract.mjs and others recognise the same walls.
-export const BOT_CHALLENGE_PATTERNS = [
+const BOT_CHALLENGE_PATTERNS = [
   /just a moment/i,
   /performing security verification/i,
   /checking your browser before/i,
@@ -642,7 +642,7 @@ const JOB_ID_TOKEN = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{1
 // Its source, for browser-extract.mjs, which reads the ids of two addresses.
 export const JOB_ID_PATTERN = JOB_ID_TOKEN.source;
 
-export function jobIdToken(url = '') {
+function jobIdToken(url = '') {
   const matches = url.match(JOB_ID_TOKEN);
   return matches ? matches[matches.length - 1].toLowerCase() : null;
 }
@@ -662,7 +662,7 @@ const NUMERIC_ID_ONLY = /^\d{5,}$/;
 // board's id kind, so both still read as off the posting. A redirect to a
 // sign-in path under the new id (/careers/12345/login) is the board's sign-in,
 // not the posting, so it keeps the sign_in_required verdict.
-export function reissuedPostingId(requestedUrl, finalUrl, jobId = jobIdToken(requestedUrl)) {
+function reissuedPostingId(requestedUrl, finalUrl, jobId = jobIdToken(requestedUrl)) {
   if (!jobId || !finalUrl) return false;
   let from;
   let to;

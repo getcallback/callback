@@ -19,6 +19,7 @@ import { localToday } from './lib/local-today.mjs';
 import { validateFlags } from './lib/cli-flags.mjs';
 import { isMainModule } from './lib/is-main-module.mjs';
 import { parseStatusLog, foldObservations } from './funnel-velocity.mjs';
+import { parseDate } from './lib/parse-date.mjs';
 
 // templates/states.yml is System Layer — resolved from the codebase, not from
 // the user's data root.
@@ -158,18 +159,6 @@ function today() {
   // The arithmetic below is unchanged: parseDate() still anchors at UTC
   // midnight, so only WHICH day this is moves.
   return new Date(localToday());
-}
-
-export function parseDate(dateStr) {
-  if (!dateStr || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr.trim())) return null;
-  const s = dateStr.trim();
-  const d = new Date(s);
-  // Reject impossible calendar dates (2026-13-45, 2026-02-31): they match the
-  // regex but produce an Invalid Date, which is TRUTHY — without this check it
-  // slips through `if (!date)` guards and addDays().toISOString() throws,
-  // killing the whole analysis over one bad row.
-  if (Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== s) return null;
-  return d;
 }
 
 // The tracker `date` column is often the evaluation date, while the real

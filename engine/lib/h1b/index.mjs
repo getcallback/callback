@@ -176,7 +176,7 @@ let cachedDigest = null;
  * is trusted only when it still describes a file of that size, so an index
  * swapped underneath a stale sidecar gets hashed rather than mislabelled.
  */
-export async function indexDigest(file = indexPath()) {
+async function indexDigest(file = indexPath()) {
   if (cachedDigest && cachedDigest.file === file) return cachedDigest.digest;
 
   let size;

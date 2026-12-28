@@ -1,10 +1,11 @@
 // @ts-check
 /** @typedef {import('./_types.js').Provider} Provider */
 
-import { hasControlChar } from './_config-utils.mjs';
+import { hasControlChar, maxPagesOf } from './_config-utils.mjs';
 import { decodeEntities } from './_html-entities.mjs';
 import { fetchJsonWithRetry, sleep } from './_http.mjs';
 import { markTruncated } from '../lib/board-truncation.mjs';
+import { toEpochMs } from './_dates.mjs';
 
 // Jobicy provider — board-wide remote-jobs aggregator feed, for a `job_boards:`
 // entry with `provider: jobicy` (https://jobicy.com/api/v2/remote-jobs).
@@ -87,19 +88,6 @@ export function buildJobicyUrl(filters = {}, cursor = null) {
 }
 
 /**
- * Resolve the page cap: a positive integer `max_pages` on the entry, capped.
- * Exported for unit tests.
- *
- * @param {any} entry
- * @returns {number}
- */
-export function resolveMaxPages(entry) {
-  const v = entry?.max_pages;
-  if (Number.isInteger(v) && v > 0) return Math.min(v, MAX_PAGES_CAP);
-  return DEFAULT_MAX_PAGES;
-}
-
-/**
  * The shared HTTP error says only "HTTP 400 Bad Request". Jobicy's JSON body
  * says which filter it refused and where the valid slugs are listed, so a
  * typo in portals.yml reads as one.
@@ -145,7 +133,7 @@ export default {
   async fetch(entry, ctx) {
     const name = entry?.name || 'Jobicy';
     const filters = jobicyFilters(entry);
-    const maxPages = resolveMaxPages(entry);
+    const maxPages = maxPagesOf(entry, DEFAULT_MAX_PAGES, MAX_PAGES_CAP);
     // verify-portals' liveness probe sets ctx.maxPages: 1. It needs to know the
     // feed answers, not how big it is, and the cap warning below must not fire
     // for it.
@@ -240,12 +228,6 @@ export default {
  */
 export function parseJobicyResponse(json, defaultCompany = 'Jobicy') {
   if (!json || !Array.isArray(json.jobs)) return [];
-
-  const toEpochMs = (value) => {
-    if (!value) return undefined;
-    const parsed = Date.parse(value);
-    return Number.isNaN(parsed) ? undefined : parsed;
-  };
 
   return json.jobs
     .map(j => {

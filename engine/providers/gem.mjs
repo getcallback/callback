@@ -20,7 +20,8 @@
 
 import { htmlToText as sharedHtmlToText } from './_html-to-text.mjs';
 import { countryNameFromIso, hasWholeWord as containsWholeWord } from './_country.mjs';
-import { safeEncodeURIComponent } from './_safe-url.mjs';
+import { assertTrustedUrl, safeEncodeURIComponent } from './_safe-url.mjs';
+import { toEpochMs } from './_dates.mjs';
 
 const GEM_API_URL = 'https://jobs.gem.com/api/public/graphql/batch';
 const ALLOWED_GEM_HOSTS = new Set(['jobs.gem.com', 'api.gem.com']);
@@ -74,21 +75,6 @@ const JOB_DETAIL_QUERY = `query ExternalJobPostingQuery($boardId: String!, $extI
 }
 `;
 
-// NaN-safe — firstPublishedTsSec is unix SECONDS, unlike most providers' ms epochs.
-function toEpochMsFromSeconds(value) {
-  if (value == null) return undefined;
-  const n = Number(value);
-  return Number.isFinite(n) && n > 0 ? n * 1000 : undefined;
-}
-
-// REST uses ISO timestamps (`first_published_at`); keep invalid/missing dates
-// as an omitted field so recency filters do not mistake them for epoch zero.
-function toEpochMs(value) {
-  if (typeof value !== 'string' && typeof value !== 'number') return undefined;
-  const parsed = typeof value === 'number' ? value * 1000 : Date.parse(value);
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : undefined;
-}
-
 // The shared engine/providers/_html-to-text.mjs pipeline: strip real markup, then
 // decode, then strip whatever the decode revealed. Decoding first turned an
 // escaped "&lt;" in prose into a tag opener, and the strip then deleted
@@ -114,22 +100,7 @@ function buildJobDescriptionText(posting) {
   return compensation ? [text, `Compensation: ${compensation}`].filter(Boolean).join('\n\n') : text;
 }
 
-/** @param {string} url */
-function assertGemUrl(url) {
-  let parsed;
-  try {
-    parsed = new URL(url);
-  } catch {
-    throw new Error(`gem: invalid URL: ${url}`);
-  }
-  if (parsed.protocol !== 'https:') throw new Error(`gem: URL must use HTTPS: ${url}`);
-  if (parsed.username || parsed.password || parsed.port) {
-    throw new Error(`gem: URL must not specify credentials or a custom port: ${url}`);
-  }
-  if (!ALLOWED_GEM_HOSTS.has(parsed.hostname))
-    throw new Error(`gem: untrusted hostname "${parsed.hostname}" — must be one of: ${[...ALLOWED_GEM_HOSTS].join(', ')}`);
-  return url;
-}
+const assertGemUrl = (/** @type {string} */ url) => assertTrustedUrl(url, 'gem', (host) => ALLOWED_GEM_HOSTS.has(host), [...ALLOWED_GEM_HOSTS].join(', '));
 
 /** Resolve an explicitly pinned URL for Gem's documented REST job-board API. */
 function resolveRestApiUrl(entry) {
@@ -280,7 +251,7 @@ export default {
               ? posting.extId.trim()
               : (typeof posting?.extId === 'number' && Number.isFinite(posting.extId) ? String(posting.extId) : '');
             if (detailId) {
-              postedAtByExtId.set(detailId, toEpochMsFromSeconds(posting.firstPublishedTsSec));
+              postedAtByExtId.set(detailId, toEpochMs(posting.firstPublishedTsSec));
               descriptionByExtId.set(detailId, buildJobDescriptionText(posting));
             }
           }

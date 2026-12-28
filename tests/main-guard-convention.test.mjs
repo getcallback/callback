@@ -28,7 +28,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { isMainModule } from '../engine/lib/is-main-module.mjs';
-import { trackedFiles } from '../engine/lib/mjs-files.mjs';
+import { trackedFiles } from './helpers/mjs-files.mjs';
 import { describeSpawn } from './helpers/describe-spawn.mjs';
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
@@ -168,7 +168,7 @@ const ENTRY_REF = /process\.argv\[1\]|process\.argv\.at\(\s*1\s*\)/;
 const COMMENT_LINE = /^\s*(\/\/|\*|\/\*)/;
 
 // The enforced set is what the repository TRACKS, enumerated once in
-// engine/lib/mjs-files.mjs. This used to be a private walk with a
+// tests/helpers/mjs-files.mjs. This used to be a private walk with a
 // hand-maintained skip-list — `node_modules`, `.git`, `output`, `data`,
 // `reports`, `jds`, `documents`, `interview-prep`, every name starting with a
 // dot, plus an isNestedCheckout() call for the linked worktree the `.git` name

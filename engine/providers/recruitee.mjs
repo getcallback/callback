@@ -11,6 +11,8 @@
 import { employmentTypeField } from './_employment-type.mjs';
 import { departmentTeamFields } from './_department-team.mjs';
 import { htmlToText } from './_html-to-text.mjs';
+import { toEpochMs } from './_dates.mjs';
+import { assertTrustedUrl } from './_safe-url.mjs';
 
 const RECRUITEE_HOST_RE = /^[a-z0-9][a-z0-9-]*\.recruitee\.com$/;
 // /api/offers/ carries every offer's full text and settings: 11.05 MB for
@@ -19,19 +21,7 @@ const RECRUITEE_HOST_RE = /^[a-z0-9][a-z0-9-]*\.recruitee\.com$/;
 // that size; the cap still stops one endless response.
 export const RECRUITEE_MAX_BYTES = 32 * 1024 * 1024;
 
-function assertRecruiteeUrl(url) {
-  let parsed;
-  try {
-    parsed = new URL(url);
-  } catch {
-    throw new Error(`recruitee: invalid URL: ${url}`);
-  }
-  if (parsed.protocol !== 'https:') throw new Error(`recruitee: URL must use HTTPS: ${url}`);
-  if (!RECRUITEE_HOST_RE.test(parsed.hostname)) {
-    throw new Error(`recruitee: untrusted hostname "${parsed.hostname}" — must match <slug>.recruitee.com`);
-  }
-  return url;
-}
+const assertRecruiteeUrl = (/** @type {string} */ url) => assertTrustedUrl(url, 'recruitee', (host) => RECRUITEE_HOST_RE.test(host), '<slug>.recruitee.com');
 
 function resolveApiUrl(entry) {
   const raw = typeof entry?.careers_url === 'string' ? entry.careers_url : '';
@@ -316,35 +306,6 @@ function assembleLocation(j) {
   if (country && !parts.some(p => containsWholeWord(p, country))) parts.push(country);
   if (j.remote && !parts.some(p => p.toLowerCase().includes('remote'))) parts.push('Remote');
   return parts.join(', ');
-}
-
-// Recruitee publishes a timestamp as `YYYY-MM-DD HH:MM:SS UTC`, which is not an
-// ISO 8601 string, so its components are read directly rather than left to
-// Date.parse's implementation-defined handling of non-ISO input.
-const RECRUITEE_TIMESTAMP_RE = /^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2}):(\d{2}) UTC$/;
-
-/**
- * Epoch ms of a Recruitee timestamp, or undefined when absent, malformed, or
- * not a real calendar date and time.
- *
- * @param {unknown} value
- * @returns {number|undefined}
- */
-function toEpochMs(value) {
-  if (typeof value !== 'string') return undefined;
-  const m = RECRUITEE_TIMESTAMP_RE.exec(value.trim());
-  if (!m) return undefined;
-  const [year, month, day, hour, minute, second] = m.slice(1).map(Number);
-  const ms = Date.UTC(year, month - 1, day, hour, minute, second);
-  // Date.UTC rolls an impossible value over (Feb 30 → Mar 2, 24:00 → the next
-  // day) instead of returning NaN, so every component has to survive the round
-  // trip unchanged.
-  const d = new Date(ms);
-  if (
-    d.getUTCFullYear() !== year || d.getUTCMonth() !== month - 1 || d.getUTCDate() !== day
-    || d.getUTCHours() !== hour || d.getUTCMinutes() !== minute || d.getUTCSeconds() !== second
-  ) return undefined;
-  return ms;
 }
 
 // Annualization multipliers for the `salary.period` values Recruitee tenants

@@ -5,6 +5,7 @@ import { SwitchAccount } from "@/components/settings/claude";
 import { Button } from "@/components/ui/button";
 import { Note } from "@/components/ui/note";
 import type { Application, Weighed } from "@/lib/agent/types";
+import { unnamed } from "@/lib/applications.mjs";
 import { apart, offerRows } from "@/lib/offers.mjs";
 import { isRunning, usePageWork } from "./use-page-work";
 
@@ -19,7 +20,7 @@ export function CompareOffers({ applications, weighed }: { applications: Applica
   const said = weighed?.said;
   return (
     <details id="beside">
-      <summary className="flex flex-wrap items-baseline justify-between gap-x-6 text-lg font-semibold"><h2>Your offers beside each other</h2>{said && <span className="text-sm font-normal text-quiet">{said.close ? `I would lean to ${said.company}` : `I would take ${said.company}`}</span>}</summary>
+      <summary className="flex flex-wrap items-baseline justify-between gap-x-6 text-lg font-semibold"><h2>Your offers beside each other</h2>{said && <span className="text-sm font-normal text-quiet">{unnamed(said.close ? `I would lean to ${said.company}` : `I would take ${said.company}`)}</span>}</summary>
       <div className="mt-3">
       {weighed && <Weigh said={weighed.said} />}
       {offers.length > 3 && <p className="text-sm text-quiet md:hidden">Slide the table sideways to see all {offers.length}.</p>}
@@ -48,7 +49,7 @@ function Weigh({ said }: { said: Weighed["said"] }) {
       {isRunning(work) ? <p className="text-quiet">I am weighing them against what you told me you want. It takes less than half a minute.</p>
         : said ? (
           <>
-            <h3 className="font-semibold">{said.close ? `It is close. I would lean to ${said.company}.` : `I would take ${said.company}.`}</h3>
+            <h3 className="font-semibold">{unnamed(said.close ? `It is close. I would lean to ${said.company}.` : `I would take ${said.company}.`)}</h3>
             <p className="mt-1">{said.why}</p>
             <p className="mt-3"><span className="font-medium">What would change my mind.</span> {said.change}</p>
             <p className="mt-3 text-sm text-quiet">I go by what these offers say and by <Link href="/you" className="link">what you told me you want</Link>. The choice is yours.</p>

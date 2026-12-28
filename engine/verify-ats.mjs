@@ -10,13 +10,10 @@
  *
  * Usage:
  *   node engine/verify-ats.mjs <generated-cv.html>
- *   node engine/verify-ats.mjs <generated-cv.html> --keywords "python,kubernetes,rag"
- *   node engine/verify-ats.mjs <generated-cv.html> --role "Senior Backend Engineer"
  *   node engine/verify-ats.mjs <generated-cv.html> --min-score 80 --json
  *
  * Exit code: 0 when the structural score >= --min-score (default 70) and no
- * critical issue is present; 1 otherwise. Keyword coverage is reported but never
- * changes the structural score (it is advisory and only computed when supplied).
+ * critical issue is present; 1 otherwise.
  */
 
 import { readFileSync, statSync } from 'fs';
@@ -1292,44 +1289,6 @@ function matchesHeading(patterns, raw, folded) {
   return patterns.some(re => re.test(raw) || (folded && re.test(folded)));
 }
 
-// Conjunctions a compound ROLE TITLE splits on, across the markets this
-// project already targets. German is the one this list was missing: a
-// German CV's `--role "Commercial Manager und Teamleiter"` matched neither
-// half, because only the English "and" was recognized, and the unsplit
-// German phrase then had to match the CV text verbatim — which it never will,
-// so a role check on a non-English title silently reported 0% coverage
-// instead of splitting the same way an English title does.
-//
-// A data reference, not instruction logic: extending it for another market
-// never requires touching normalizeKeywords itself, same as the jurisdiction
-// tables. Multi-letter words only — a single-letter
-// conjunction (Italian/Portuguese "e") is one word-boundary regex away from
-// also matching a stray initial or a "Bereich E" style job-family label
-// inside a role title, which would silently mis-split something that was
-// never a conjunction at all. Add a new language's conjunction here only
-// when it is unambiguously multi-letter, or gate it with more context than
-// a bare word-boundary can provide.
-const ROLE_CONJUNCTIONS = ['and', 'und'];
-const ROLE_SPLIT_RE = new RegExp(`[,/]|\\b(?:${ROLE_CONJUNCTIONS.join('|')})\\b`, 'i');
-
-/**
- * Build the target keyword set for the advisory coverage check. `--keywords` is
- * split on commas; `--role` is split only on commas, slashes, and a conjunction
- * from ROLE_CONJUNCTIONS, so a plain title like "Senior Backend Engineer" stays
- * a single phrase matched verbatim against the CV text (it is NOT tokenized
- * into words).
- * @param {string|string[]|undefined} keywords
- * @param {string|undefined} role
- * @returns {string[]} De-duplicated, trimmed keyword phrases (length >= 2).
- */
-function normalizeKeywords(keywords, role) {
-  const list = [];
-  if (Array.isArray(keywords)) list.push(...keywords);
-  else if (typeof keywords === 'string') list.push(...keywords.split(','));
-  if (role) list.push(...String(role).split(ROLE_SPLIT_RE));
-  return [...new Set(list.map(k => k.trim()).filter(k => k.length >= 2))];
-}
-
 /**
  * Map a 0-100 structural score to a letter grade.
  * @param {number} score
@@ -1367,10 +1326,9 @@ const CHECK_SCOPE = {
 /**
  * Score a CV HTML string for ATS-friendliness.
  * @param {string} html
- * @param {{keywords?: string|string[], role?: string}} [opts]
- * @returns {{score:number, grade:string, issues:{id:string,scope:'structural'|'content',severity:string,message:string}[], keywordCoverage:null|{total:number,found:number,percent:number,missing:string[]}}}
+ * @returns {{score:number, grade:string, issues:{id:string,scope:'structural'|'content',severity:string,message:string}[]}}
  */
-function auditAts(html, opts = {}) {
+function auditAts(html) {
   const htmlNoCS = stripCommentScriptRegions(html);
   const contentHtml = stripNonContentRegions(htmlNoCS);
   const visibleLines = visibleTextWithBreaks(contentHtml);
@@ -1563,23 +1521,8 @@ function auditAts(html, opts = {}) {
     add('contact-glyphs', 'warning', 'Decorative contact icons may disappear during ATS extraction. Use plain text for contact details.');
   }
 
-  // Optional, advisory keyword coverage — never folded into the structural score.
-  let keywordCoverage = null;
-  const keywords = normalizeKeywords(opts.keywords, opts.role);
-  if (keywords.length) {
-    const haystack = text.toLowerCase();
-    const found = keywords.filter(k => haystack.includes(k.toLowerCase()));
-    const missingKeywords = keywords.filter(k => !haystack.includes(k.toLowerCase()));
-    keywordCoverage = {
-      total: keywords.length,
-      found: found.length,
-      percent: Math.round((found.length / keywords.length) * 100),
-      missing: missingKeywords,
-    };
-  }
-
   score = Math.max(0, Math.min(100, Math.round(score)));
-  return { score, grade: gradeFor(score), issues, keywordCoverage };
+  return { score, grade: gradeFor(score), issues };
 }
 
 /**
@@ -1597,19 +1540,15 @@ export {
   extractVisibleText,
   extractHeadings,
   auditAts,
-  CHECK_SCOPE,
-  gradeFor,
   isPass,
-  normalizeKeywords,
   DEFAULT_MIN_SCORE,
 };
 
 // ── CLI ──────────────────────────────────────────────────────────────
 
 /**
- * Print a human-readable ATS report (score, grade, issues, keyword coverage,
- * pass/fail) to stdout.
- * @param {{score:number, grade:string, issues:{severity:string,message:string}[], keywordCoverage:null|{found:number,total:number,percent:number,missing:string[]}}} result
+ * Print a human-readable ATS report (score, grade, issues, pass/fail) to stdout.
+ * @param {{score:number, grade:string, issues:{severity:string,message:string}[]}} result
  * @param {string} file - Display name for the checked file.
  * @param {number} minScore
  * @returns {void}
@@ -1622,11 +1561,6 @@ function printHuman(result, file, minScore) {
     console.log('\nIssues:');
     for (const i of result.issues) console.log(`  [${i.severity}] ${i.message}`);
   }
-  if (result.keywordCoverage) {
-    const k = result.keywordCoverage;
-    console.log(`\nKeyword coverage: ${k.found}/${k.total} (${k.percent}%)`);
-    if (k.missing.length) console.log(`  Missing: ${k.missing.join(', ')}`);
-  }
   console.log(`\nATS check ${pass ? 'passed' : 'failed'}: ${file}`);
   if (!pass) {
     console.log('Fix the critical/warning items above, or lower the bar with --min-score if you accept the risk.');
@@ -1637,24 +1571,12 @@ if (isMainModule(import.meta.url)) {
   const args = process.argv.slice(2);
 
   let targetArg = '';
-  let keywords = '';
-  let role = '';
   let minScore = DEFAULT_MIN_SCORE;
   let asJson = false;
 
-  // A value is "missing" if there is no next token or the next token is itself
-  // an option flag (e.g. `--keywords --json` must error, not swallow --json).
-  const missingValue = (t) => t === undefined || t.startsWith('-');
-
   for (let i = 0; i < args.length; i++) {
     const arg = args[i];
-    if (arg === '--keywords') {
-      if (missingValue(args[i + 1])) { console.error('ERROR: --keywords requires a comma-separated list'); process.exit(1); }
-      keywords = args[++i];
-    } else if (arg === '--role') {
-      if (missingValue(args[i + 1])) { console.error('ERROR: --role requires a value'); process.exit(1); }
-      role = args[++i];
-    } else if (arg === '--min-score') {
+    if (arg === '--min-score') {
       if (!args[i + 1]) { console.error('ERROR: --min-score requires a number'); process.exit(1); }
       minScore = Number(args[++i]);
       if (!Number.isFinite(minScore) || minScore < 0 || minScore > 100) {
@@ -1678,13 +1600,11 @@ if (isMainModule(import.meta.url)) {
 
   const helpRequested = args.includes('--help') || args.includes('-h');
   if (!targetArg || helpRequested) {
-    console.log(`Usage: node engine/verify-ats.mjs <generated-cv.html> [--keywords "a,b,c"] [--role "..."] [--min-score N] [--json]
+    console.log(`Usage: node engine/verify-ats.mjs <generated-cv.html> [--min-score N] [--json]
 
 Scores a generated CV's HTML for ATS parseability (0-100 + letter grade) and lists
 concrete, fixable issues. Deterministic, read-only. Exits 0 when score >= --min-score
-(default ${DEFAULT_MIN_SCORE}) and no critical issue is present, else 1.
-
-Keyword coverage (--keywords / --role) is advisory and never changes the score.`);
+(default ${DEFAULT_MIN_SCORE}) and no critical issue is present, else 1.`);
     // An explicit --help is a success; a missing target is a usage error.
     process.exit(helpRequested ? 0 : 1);
   }
@@ -1698,7 +1618,7 @@ Keyword coverage (--keywords / --role) is advisory and never changes the score.`
     console.error(`ERROR: cannot read target file: ${targetArg} (${err.code || err.message})`);
     process.exit(1);
   }
-  const result = auditAts(html, { keywords, role });
+  const result = auditAts(html);
   const pass = isPass(result, minScore);
   const file = basename(targetPath);
 

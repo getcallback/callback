@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { load } from 'js-yaml';
-import { trackedFiles } from '../engine/lib/mjs-files.mjs';
+import { trackedFiles } from './helpers/mjs-files.mjs';
 
 const files = trackedFiles(join(import.meta.dirname, '..'), (rel) => /^\.github\/workflows\/[^/]+\.ya?ml$/.test(rel));
 const steps = files.flatMap((file) => Object.values(load(readFileSync(file, 'utf8')).jobs)

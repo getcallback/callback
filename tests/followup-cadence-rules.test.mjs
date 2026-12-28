@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { pathToFileURL } from 'node:url';
 import { pass, fail, warn, run, linkNodeModules, rmSync, ROOT, NODE, ownRootEnv } from './helpers.mjs';
+import { parseDate } from '../engine/lib/parse-date.mjs';
 
 console.log('Follow-up cadence logic');
 
@@ -83,17 +84,17 @@ try {
   }
 
   // Date helpers
-  if (cadence.addDays(cadence.parseDate('2026-05-01'), 7) === '2026-05-08') {
+  if (cadence.addDays(parseDate('2026-05-01'), 7) === '2026-05-08') {
     pass('addDays advances a parsed date by N days (UTC)');
   } else {
-    fail(`addDays produced ${cadence.addDays(cadence.parseDate('2026-05-01'), 7)}`);
+    fail(`addDays produced ${cadence.addDays(parseDate('2026-05-01'), 7)}`);
   }
-  if (cadence.daysBetween(cadence.parseDate('2026-05-01'), cadence.parseDate('2026-05-08')) === 7) {
+  if (cadence.daysBetween(parseDate('2026-05-01'), parseDate('2026-05-08')) === 7) {
     pass('daysBetween counts whole days between two dates');
   } else {
     fail('daysBetween miscounted');
   }
-  if (cadence.parseDate('not-a-date') === null && cadence.parseDate('2026-05-01') instanceof Date) {
+  if (parseDate('not-a-date') === null && parseDate('2026-05-01') instanceof Date) {
     pass('parseDate rejects malformed input and accepts ISO dates');
   } else {
     fail('parseDate validation wrong');
@@ -412,6 +413,7 @@ try {
       // ...and tracker-utils imports its rename retry from engine/lib/rename-retry.mjs.
       copyFileSync(join(ROOT, 'engine', 'lib', 'rename-retry.mjs'), join(e2eTmp, 'engine', 'lib', 'rename-retry.mjs'));
       copyFileSync(join(ROOT, 'engine', 'lib', 'yaml-document.mjs'), join(e2eTmp, 'engine', 'lib', 'yaml-document.mjs'));
+      copyFileSync(join(ROOT, 'engine', 'lib', 'parse-date.mjs'), join(e2eTmp, 'engine', 'lib', 'parse-date.mjs'));
       // ...and followup-cadence now delegates flag validation to the shared
       // engine/lib/cli-flags.mjs helper, so the fixture carries that too.
       copyFileSync(join(ROOT, 'engine', 'lib', 'cli-flags.mjs'), join(e2eTmp, 'engine', 'lib', 'cli-flags.mjs'));
@@ -570,7 +572,7 @@ try {
   // Impossible calendar dates: regex-valid strings that yield an Invalid Date
   // (TRUTHY!) used to crash addDays().toISOString() and kill the whole analysis
   // over one bad row — parseDate must reject them and the scheduler must degrade.
-  if (cadence.parseDate('2026-13-45') === null && cadence.parseDate('2026-02-31') === null) {
+  if (parseDate('2026-13-45') === null && parseDate('2026-02-31') === null) {
     pass('parseDate rejects impossible calendar dates (2026-13-45, 2026-02-31)');
   } else {
     fail('parseDate should reject impossible calendar dates');

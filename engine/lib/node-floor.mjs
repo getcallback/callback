@@ -7,7 +7,7 @@
 // Node 18 and 20 are past end of life, and nothing in CI ran either of them, so
 // the old ">= 18" floor promised compatibility no one was checking.
 //
-// package.json and web/package.json `engines` (NODE_ENGINES, plus
+// package.json and web/package.json `engines` (plus
 // web/package-lock.json's root entry) carry the same numbers;
 // tests/node-floor.test.mjs fails if one of them drifts from these.
 
@@ -16,8 +16,6 @@ export const NODE_MIN = '22.19.0';
 // The early 23.x releases are older than 22.19 though their number is higher.
 // (23.x is EOL; this only keeps the verdict honest for anyone still on it.)
 export const NODE_MIN_23 = '23.4.0';
-
-export const NODE_ENGINES = `^${NODE_MIN} || >=${NODE_MIN_23}`;
 
 const minorOf = (v) => v.split('.').slice(0, 2).join('.');
 

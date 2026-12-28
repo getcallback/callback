@@ -25,7 +25,7 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'fs';
 import { join, relative, sep } from 'path';
 import { tmpdir } from 'os';
 import { localToday } from '../engine/lib/local-today.mjs';
-import { trackedFiles } from '../engine/lib/mjs-files.mjs';
+import { trackedFiles } from './helpers/mjs-files.mjs';
 import { collectSeenCompanyRoles, collectSeenUrls, formatScanHistoryRow, seenJobKey, shouldDedupScanHistoryRow } from '../engine/scan.mjs';
 
 console.log('\nscan_history.recheck_after_days — the gate and the sibling scanners apply it too');

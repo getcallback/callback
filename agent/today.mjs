@@ -318,7 +318,7 @@ export function stuck({ work, last, looks, now = Date.now() }) {
   const waits = (n) => count(n, 'thing waits', 'things wait');
   if (first) return {
     title: first.why,
-    why: `${first.wait ? `${waits(first.wait)} for it, and I continue` : 'I continue'} by myself when it is back. ${others.map(({ why, wait }) => `${why} ${wait ? `${waits(wait)} for that. ` : ''}`).join('')}Everything I have written so far is here to read and send.`,
+    why: `${/used up/.test(first.why) ? 'You pay nothing more. ' : ''}${first.wait ? `${waits(first.wait)} for it, and I continue` : 'I continue'} by myself when it is back. ${others.map(({ why, wait }) => `${why} ${wait ? `${waits(wait)} for that. ` : ''}`).join('')}Everything I have written so far is here to read and send.`,
   };
   const since = last && work.some((item) => /^(morning|find)$/.test(item.kind) && item.status === 'done' && item.endedAt > last.at); // I went on by myself
   const problem = last && !since && now - Date.parse(last.at) < 86_400_000 && last.problems.find((line) => line.startsWith('Finding and reading jobs: '));

@@ -34,7 +34,7 @@ export function Meeting({ interview }: { interview: Interview }) {
 }
 
 /** This interview and another at the same hour. */
-export const Overlap = ({ clash }: { clash: NonNullable<Application["clash"]> }) => <Note title={`This overlaps with ${clash.company}.`} action={<Link href={`/applications/${clash.n}#next`} className={buttonVariants({ size: "sm", variant: "secondary" })}>Open that one</Link>}>{clash.say}</Note>;
+export const Overlap = ({ clash }: { clash: NonNullable<Application["clash"]> }) => <Note title={unnamed(`This overlaps with ${clash.company}.`)} action={<Link href={`/applications/${clash.n}#next`} className={buttonVariants({ size: "sm", variant: "secondary" })}>Open that one</Link>}>{clash.say}</Note>;
 
 /** Where I am wrong about a scam. Somebody else used the company's name, so the job goes on. Or it is real, and I read it again as such. */
 function NotTheirs({ n, company, reply, variant, saving, onDone, onProblem }: { n: string; company: string; reply: Reply; variant: "secondary" | "ghost"; saving: boolean; onDone: () => void; onProblem: (wrong: string | null) => void }) {

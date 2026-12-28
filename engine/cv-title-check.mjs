@@ -359,7 +359,7 @@ export function normalizeDates(s) {
     .trim();
 }
 
-export function normalizeTitle(s) {
+function normalizeTitle(s) {
   return String(s ?? '').replace(/\s+/g, ' ').trim().toLowerCase();
 }
 

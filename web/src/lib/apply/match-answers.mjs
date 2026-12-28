@@ -10,7 +10,7 @@ import { classifyApplyQuestion, prepareFillAnswers, statedAnswer } from "./blank
 import { checkboxOptionWanted, checkboxSelections } from "./checkbox-options.mjs";
 import { screeningKind } from "./handoff-gate.mjs";
 import { pickComboboxOption } from "./option-match.mjs";
-import { isResumeLabel } from "./resume-label.mjs";
+import { isLetterLabel, isResumeLabel } from "./resume-label.mjs";
 import { asksPresentPay, isSensitiveQuestion, sensitiveCategory } from "./sensitive-questions.mjs";
 import { namesAnother, namesPlace, noticeAnswer, officeAnswer, othersIn, payAnswer } from "./told-once.mjs";
 
@@ -87,13 +87,14 @@ function isPersonal(field) {
 const WHERE_THEY_WILL_BE = /\byou (?:will|would|plan to) (?:be (?:based|located|working)|work)\b/i;
 const WHERE_THEY_LIVE = /\b(?:current (?:location|country)|country of residence|where you (?:currently )?(?:live|reside|are based))\b/i;
 
-/** The country a form means when it names none: the one of the job, or the one where they live. Null when there is more than one, or when it names another place. */
-function countryMeant(label, { evaluation, company } = {}, home) {
+/** The country a form means when it names none: the one of the job, the one where they live, or the one another question of the form names. Null when there is more than one, or when it names another place. */
+function countryMeant(label, { evaluation, company, beside } = {}, home) {
   if (namesAnother(label, company)) return null;
   const all = evaluation?.where?.countries ?? [];
   // A remote job that names no country is done from where they live.
   if (WHERE_THEY_LIVE.test(label) || (evaluation?.where && !all.length && WHERE_THEY_WILL_BE.test(label))) return home ?? null;
-  return all.find((one) => one === home) ?? (all.length === 1 ? all[0] : null);
+  const [only, more] = all.length ? all : beside ?? [];
+  return all.find((one) => one === home) ?? (more ? null : only ?? null);
 }
 
 /** The words that ask whether they may work there or need a sponsor, and nothing else: not the past, not until when, not which paper, not "unable". */
@@ -111,7 +112,7 @@ function visaAnswer(category, field, { location, ...profile } = {}, kit = null) 
   const names = (places) => (places ?? []).some((place) => namesPlace(label, place));
   const needs = names(location?.needs_visa_in);
   const can = names(location?.authorized_in);
-  if (!needs && !can) return { note: meant ? `You have not told me about a work permit for ${meant}.` : "I cannot tell which country they mean." };
+  if (!needs && !can) return { note: meant ? `You have not told me about a work permit for ${meant}.` : `${/sponsor/i.test(field.label) ? "A sponsor is a company that gets you the visa to work there. " : ""}I cannot tell which country they mean.` };
   // About the paper itself, and a citizen has none.
   if (/\b(?:hold|have|possess) (?:an? )?(?:\w+ ){0,3}(?:visa|permit)\b/i.test(field.label)) return { note: "This asks which permit you hold, and I do not know that." };
   // Many forms ask about "now or in the future", so where their own permit can end, only they can answer.
@@ -173,11 +174,13 @@ export function matchFields({ fields: read, kit, profile, asks = null, today = n
   const fields = read.map((field) => ({ ...field, label: plainLabel(field.label) }));
   const answers = kit?.answers ?? [];
   const facts = profileFacts(profile);
+  const { authorized_in: can = [], needs_visa_in: needed = [] } = profile?.location ?? {};
+  const beside = [...can, ...needed].filter((place) => fields.some((field) => RIGHT_TO_WORK.test(classifyApplyQuestion(field) ?? "") && namesPlace(field.label, place)));
   return fields.filter((field) => !(field.type === "file" && isResumeLabel(field.label))).map((field) => {
     const { id, type, label, required, options = [], maxLength } = field;
     const question = { id, type, label: label || (type === "file" ? "A file with no name" : "A question I could not read"), required: Boolean(required), options, maxLength, value: "", from: null, yours: true };
     const answered = (value, from) => ({ ...question, value, from, yours: false });
-    if (type === "file") return { ...question, by_hand: "file", ...(label ? {} : { why: "unread" }) };
+    if (type === "file") return { ...question, by_hand: "file", ...(label ? {} : { why: "unread" }), ...(kit?.letter && isLetterLabel(label) && { letter: "waiting", doubts: kit.letter_doubts }) };
     if (isConsentBox(field)) return { ...question, by_hand: "consent" };
     if (!label) return { ...question, why: "unread" }; // an answer to an unknown question can only be a guess
     question.must = question.required && screeningKind(label) !== null;
@@ -190,10 +193,10 @@ export function matchFields({ fields: read, kit, profile, asks = null, today = n
     const category = classifyApplyQuestion(field);
     const visa = RIGHT_TO_WORK.test(category ?? "");
     const once = asksPay(label) ? payAnswer(field, profile, { answers: answers.filter((a) => asksPay(a.question)), asks })
-      : visa ? visaAnswer(category, field, profile, kit) : officeAnswer(field, profile, { place: placeOf(kit), company: kit?.company }) ?? noticeAnswer(field, profile, today);
+      : visa ? visaAnswer(category, field, profile, { ...kit, beside }) : officeAnswer(field, profile, { place: placeOf(kit), company: kit?.company }) ?? noticeAnswer(field, profile, today);
     const said = once ? once.value : category && category !== "salary" ? statedAnswer(category, field, profile) : null;
     const stated = fitted(field, said);
-    const isLetter = /\b(cover|covering|motivation) letter\b/i.test(label ?? "");
+    const isLetter = isLetterLabel(label);
     const draft = saved?.answer || (isLetter ? fullLetter(kit, profile) : "");
     const offered = (why, suggestion) => ({ ...question, why, note: once?.note ?? (suggestion ? undefined : whyTheirs(label, category)), ...(suggestion ? { suggestion, fits: fitted(field, suggestion) !== null } : {}) });
     const fromThem = stated && { ...answered(stated, once?.from ?? "profile"), ...(once?.matched && { matched: once.matched }), ...(!visa && once?.note && { note: once.note }) };

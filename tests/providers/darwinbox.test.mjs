@@ -7,7 +7,7 @@ console.log('\nProvider — darwinbox (Darwinbox careers alljobs API)');
 
 const mod = await import(pathToFileURL(join(ROOT, 'engine/providers/darwinbox.mjs')).href);
 const darwinbox = mod.default;
-const { parseDarwinboxResponse, jobLocation, resolveBoard, resolveMaxPages } = mod;
+const { parseDarwinboxResponse, jobLocation, resolveBoard } = mod;
 const { loadProviders, resolveProvider } = await import(pathToFileURL(join(ROOT, 'engine/providers/_registry.mjs')).href);
 
 const ORIGIN = 'https://acme.darwinbox.in';
@@ -221,13 +221,6 @@ for (const [body, label] of [
   if (/\[error, jobs\]/.test(msg)) pass('the unexpected-response error names the keys it got');
   else fail(`error does not name the keys: ${msg}`);
 }
-
-// resolveMaxPages()
-if (
-  resolveMaxPages({}) === 20 && resolveMaxPages({ max_pages: 3 }) === 3 && resolveMaxPages({ max_pages: 99999 }) === 200 &&
-  resolveMaxPages({ max_pages: 0 }) === 20 && resolveMaxPages({ max_pages: 'many' }) === 20
-) pass('resolveMaxPages() honours a positive integer up to the hard ceiling');
-else fail('resolveMaxPages() wrong');
 
 // fetch() — the host guard runs before any request.
 {

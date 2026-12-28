@@ -1,16 +1,10 @@
 /**
- * inbox-skip.mjs — the Inbox Skip/undo write to data/pipeline.md.
- *
- * Skip flips `- [ ]` to `- [x]` on the Pending rows whose posting URL is one
- * URL (or whose `local:jds/` reference is one reference), and undo flips it
- * back. Only the checkbox character changes: company, role and every other
- * line stay byte-identical. The URL is a matcher, never a filesystem path.
- *
- * The app's "Not for me" runs it. The lock is passed in: pipeline-lock.mjs
- * withPipelineLock, which the app loads at request time, so it writes under the
- * same lock as the scanner.
+ * "Not for me" and taking it back: ticks or unticks the job's row in data/pipeline.md, under the lock that the scanner takes too.
+ * Only the character in the box changes. The address of the job finds its row and is never used as a path.
  */
 import { readFileSync } from "node:fs";
+import { pathToFileURL } from "node:url";
+import { rootFile } from "./code-root.mjs";
 import { sectionKind } from "./pipeline-sections.mjs";
 import { atomicWrite } from "./safe-write.ts";
 
@@ -116,10 +110,7 @@ export function applyInboxSkip(text, url, done) {
   const parsed = inboxRowTarget(url);
   if (!parsed) return { ok: false, error: "invalid-url" };
 
-  // Split on the line terminators themselves, keeping each one, so the file is
-  // rebuilt byte for byte: choosing ONE terminator for the whole file (the
-  // previous reading) rewrote every LF line of a CRLF file, and vice versa, on a
-  // change that is meant to touch one checkbox character.
+  // Each line keeps its own ending, because a file can hold both kinds.
   const parts = text.split(/(\r?\n)/);
   const lineOffsets = [];
   for (let i = 0; i < parts.length; i += 2) lineOffsets.push(i);
@@ -154,21 +145,15 @@ export function applyInboxSkip(text, url, done) {
 }
 
 /**
- * Read pipeline.md, flip the matching Pending rows and write it back, all
- * inside `withLock`. The file is written only when a checkbox changed.
- *
  * @param {string} pipelinePath absolute path to pipeline.md
- * @param {string} url posting URL
+ * @param {string} url posting URL or `local:jds/` reference
  * @param {boolean} done true = Skip (`[x]`), false = undo (`[ ]`)
- * @param {(path: string, fn: () => unknown, options: object) => Promise<unknown>} withLock
- *   the core's withPipelineLock (pipeline-lock.mjs)
- * @param {{ timeoutMs?: number, retryMs?: number, maxWaitMs?: number }} [lockOptions]
+ * @param {{ lockModule?: string }} [options] for the tests
  * @returns {Promise<{ ok: true, text: string, matched: number, changed: number }
  *   | { ok: false, error: "invalid-url" | "unmatched" | "not-found" | "busy" }>}
  */
-export async function setInboxSkip(pipelinePath, url, done, withLock, lockOptions = {}) {
-  const parsed = inboxRowTarget(url);
-  if (!parsed) return { ok: false, error: "invalid-url" };
+export async function setInboxSkip(pipelinePath, url, done, { lockModule = rootFile("engine/pipeline-lock") } = {}) {
+  if (!inboxRowTarget(url)) return { ok: false, error: "invalid-url" };
 
   const run = () => {
     let md;
@@ -178,14 +163,14 @@ export async function setInboxSkip(pipelinePath, url, done, withLock, lockOption
       if (err && err.code === "ENOENT") return { ok: false, error: "not-found" };
       throw err;
     }
-    const result = applyInboxSkip(md, parsed, done);
-    if (!result.ok) return result;
-    if (result.changed > 0) atomicWrite(pipelinePath, result.text);
+    const result = applyInboxSkip(md, url, done);
+    if (result.ok && result.changed > 0) atomicWrite(pipelinePath, result.text);
     return result;
   };
 
+  const { withPipelineLock } = await import(/* webpackIgnore: true */ pathToFileURL(lockModule).href);
   try {
-    return await withLock(pipelinePath, run, lockOptions);
+    return await withPipelineLock(pipelinePath, run, { timeoutMs: Number(process.env.CALLBACK_WEB_LOCK_TIMEOUT_MS) || 5_000, retryMs: 50 });
   } catch (err) {
     if (err && err.name === "LockTimeoutError") return { ok: false, error: "busy" };
     throw err;

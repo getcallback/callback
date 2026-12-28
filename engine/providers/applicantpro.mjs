@@ -64,6 +64,7 @@ import { htmlToText } from './_html-to-text.mjs';
 import { fetchJsonWithRetry, fetchTextWithRetry, sleep } from './_http.mjs';
 import { flattenJsonLd, isJobPosting } from './_json-ld.mjs';
 import { compensationPeriod, parseAmount } from './_salary-text.mjs';
+import { toEpochMs } from './_dates.mjs';
 
 const HOST_RE = /^[a-z0-9][a-z0-9-]*\.applicantpro\.com$/;
 // Platform hosts that are not employer tenants.
@@ -133,17 +134,6 @@ async function resolveDomainId(entry, origin, ctx) {
     isValid: (v) => Number.isSafeInteger(v) && v > 0,
     isGone: (err) => err?.status === 404 || err?.status === 410,
   });
-}
-
-/** @param {unknown} value */
-function toEpochMs(value) {
-  if (typeof value !== 'string' || !value.trim()) return undefined;
-  // The list gives "Sep 02, 2026" and the JSON-LD "2026-09-02 00:00:00", both
-  // calendar dates with no zone: read them as UTC so the day does not depend
-  // on the machine's timezone.
-  const text = value.trim();
-  const parsed = Date.parse(/(?:Z|[+-]\d\d:?\d\d)$/.test(text) ? text : `${text} UTC`);
-  return Number.isNaN(parsed) ? undefined : parsed;
 }
 
 /** @param {any} row */

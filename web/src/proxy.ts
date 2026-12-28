@@ -17,8 +17,7 @@ import { FOLDER_HEADER } from "@/lib/whose.mjs";
 // CALLBACK_WEB_ALLOWED_HOSTS; unset means loopback only.
 //
 // Opt in to extra *origins* the same way with CALLBACK_ALLOWED_ORIGINS;
-// unset means none, which is the default and leaves the guard as strict as it
-// was. It is what a local companion client needs: a browser extension calls
+// unset means none, which is the default. It is what a local companion client needs: a browser extension calls
 // from a chrome-extension:// origin, which Fetch Metadata always reports as
 // "cross-site", so every one of its requests is refused otherwise.
 export function proxy(req: NextRequest) {
@@ -38,10 +37,9 @@ export function proxy(req: NextRequest) {
   return answer;
 }
 
-// Everything except build assets. Scoping this to /api left every page route
-// ungated, which loopback does not cover: a page that re-resolves its own domain
-// to 127.0.0.1 (DNS rebinding) fetches /pipeline same-origin from the user's own
-// browser, and force-dynamic pages read the tracker off disk on each request.
+// Everything except build assets. The pages count as much as /api, and loopback
+// does not cover them: a page that re-resolves its own domain to 127.0.0.1 (DNS
+// rebinding) reads /applications same-origin from the user's own browser.
 // The Host header carries the attacker's domain there, so the guard refuses it —
 // but only if it runs. Build assets stay out: they are the same for every user,
 // carry nothing of theirs, and a caller who cannot read a page has no use for

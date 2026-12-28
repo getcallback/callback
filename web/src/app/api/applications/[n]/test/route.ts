@@ -5,7 +5,7 @@ import { callbackRoot } from "@/lib/callback";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-type TestModule = Record<"sentTest" | "unsentTest", (n: string, root: string) => unknown>;
+type TestModule = { sentTest(n: string, root: string): unknown; unsentTest(n: string, root: string): unknown };
 type Params = { params: Promise<{ n: string }> };
 
 async function change(what: keyof TestModule, params: Params["params"]) {

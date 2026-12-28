@@ -10,8 +10,8 @@ import { pass, fail, ROOT } from './helpers.mjs';
 console.log('\nscan — declared-field whitelists (filter_on / field_filters)');
 
 const scan = await import(pathToFileURL(join(ROOT, 'engine/scan.mjs')).href);
-const { normalizeFilterOn, buildTitleFilter } = scan;
-const titleKeywords = await import(pathToFileURL(join(ROOT, 'engine/title-keywords.mjs')).href);
+const { normalizeFilterOn } = scan;
+const { buildTitleFilter } = await import(pathToFileURL(join(ROOT, 'engine/title-keywords.mjs')).href);
 
 // ── normalizeFilterOn ──────────────────────────────────────────────
 // The default is the whole backward-compatibility guarantee: every existing
@@ -57,13 +57,6 @@ const titleKeywords = await import(pathToFileURL(join(ROOT, 'engine/title-keywor
 // field_filters blocks go through the same compiler as title_filter, so the
 // word-boundary rules from an earlier change cannot drift between fields.
 {
-  if (typeof titleKeywords.buildTitleFilter === 'function'
-      && buildTitleFilter === titleKeywords.buildTitleFilter) {
-    pass('field blocks compile with the same buildTitleFilter as title_filter');
-  } else {
-    fail('scan.mjs re-exports a different compiler than title-keywords.mjs');
-  }
-
   const f = buildTitleFilter({ positive: ['stem:22'], negative: ['22222'] });
   if (f('22221')) pass('stem: prefix matches on a non-title field');
   else fail('stem:22 should match 22221');

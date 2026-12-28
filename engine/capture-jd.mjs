@@ -26,6 +26,7 @@ import { captureSlug } from './jd-capture.mjs';
 import { renameSyncWithRetry } from './lib/rename-retry.mjs';
 import { postingUrlRelation } from './url-key.mjs';
 import { cutText } from './lib/cut-text.mjs';
+import { localToday } from './lib/local-today.mjs';
 
 const PIPELINE_SKELETON = '# Pipeline\n\n## Pending\n\n## Processed\n';
 
@@ -60,12 +61,6 @@ export function atomicWrite(filePath, text, { followSymlinks = true } = {}) {
     try { unlinkSync(tempPath); } catch { /* never created, or already renamed */ }
     throw err;
   }
-}
-
-/** Today in YYYY-MM-DD, local time (a capture belongs to the day it was made). */
-export function today(now = new Date()) {
-  const pad = (n) => String(n).padStart(2, '0');
-  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
 }
 
 /** Collapse a capture field onto one line so it cannot break the pipeline table. */
@@ -144,7 +139,7 @@ export function pastedIdentity(text) {
  * @param {string} company
  * @param {string} role
  */
-export function pastedRow(reference, company, role) {
+function pastedRow(reference, company, role) {
   const cells = [reference, company, role];
   while (cells.length > 1 && !cells.at(-1)) cells.pop();
   return `- [ ] ${cells.join(' | ')}`;
@@ -247,7 +242,7 @@ export async function captureJd(input) {
   const text = checked.text;
 
   const dataRoot = path.resolve(input.dataRoot || getCallbackRoot());
-  const date = input.date || today();
+  const date = input.date || localToday();
   try {
     assertCaptureDate(date);
   } catch (error) {

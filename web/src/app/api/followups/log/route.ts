@@ -1,7 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
 import { atomicWrite } from "@/lib/core/safe-write";
-import { CHANNELS, localISODate } from "@/lib/followups";
 import { parseFollowupId } from "@/lib/followup-id.mjs";
 import { followupsLogPath, withFollowupsWrite, followupsWriteError } from "@/lib/followups-server";
 import { readJsonObject } from "@/lib/json-body";
@@ -9,15 +8,9 @@ import { readJsonObject } from "@/lib/json-body";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-// Append-only follow-up log → data/follow-ups.md (NEVER clobber; the cadence
-// calculator reads this to advance the schedule). Writes the canonical TABLE row
-// the core's followup-cadence.mjs parses:
-//   | num | appNum | date | company | role | channel | contact | notes |
-// (Earlier builds wrote bullet lines; those stay in place — the core parser now
-// reads both formats — but every new log is a full-fidelity table row.)
+const CHANNELS = ["Email", "LinkedIn", "Phone", "Other"];
 
-/** Table cells must stay single-line and pipe-free. `max` optional — notes are
- *  deliberately uncapped (user decision), identity fields keep a sanity cap. */
+/** One cell: a line break or a bar in it would break the table. What they wrote in `notes` is never cut. */
 function cell(v: unknown, max?: number): string {
   const s = String(v ?? "")
     .replace(/[\r\n]+/g, " ")
@@ -28,6 +21,7 @@ function cell(v: unknown, max?: number): string {
 
 const TABLE_HEADER = "| num | appNum | date | company | role | channel | contact | notes |\n|---|---|---|---|---|---|---|---|\n";
 
+// One row more in data/follow-ups.md, in the columns that engine/followup-cadence.mjs reads.
 export async function POST(req: Request) {
   const body = await readJsonObject<{
     appNum?: string | number;
@@ -66,14 +60,13 @@ export async function POST(req: Request) {
       if (fs.existsSync(file)) existing = fs.readFileSync(file, "utf8");
       else fs.writeFileSync(file, "# Follow-ups\n\n", "utf8");
 
-      // Auto-increment num = max existing TABLE num + 1 (legacy bullets carry none).
+      // A line written as a bullet has no number.
       let maxNum = 0;
       let hasHeader = false;
       for (const line of existing.split("\n")) {
         if (!line.startsWith("|")) continue;
         const first = line.split("|")[1]?.trim() ?? "";
-        // Both header spellings exist in the wild: "num" (this writer) and
-        // "#". Recognize either, or a second header block gets appended.
+        // A file can say "#" where this writes "num".
         if (/^(num|#)$/i.test(first)) hasHeader = true;
         const n = Number.parseInt(first, 10);
         if (Number.isInteger(n) && n > maxNum) maxNum = n;
@@ -81,11 +74,10 @@ export async function POST(req: Request) {
       const num = maxNum + 1;
 
       let out = "";
-      // CLI-created files may lack a trailing newline — guard regardless of
-      // whether we are also inserting the header, or the row glues to the last line.
+      // Without this the row would stand on the last line of a file that does not end in a line break.
       if (existing && !existing.endsWith("\n")) out += "\n";
       if (!hasHeader) out += TABLE_HEADER;
-      out += `| ${num} | ${appNum} | ${localISODate()} | ${company} | ${role} | ${channel} |  | ${notes} |\n`;
+      out += `| ${num} | ${appNum} | ${new Date().toLocaleDateString("en-CA")} | ${company} | ${role} | ${channel} |  | ${notes} |\n`;
       fs.appendFileSync(file, out, "utf8");
       return Response.json({ ok: true, num });
     });
@@ -94,10 +86,7 @@ export async function POST(req: Request) {
   }
 }
 
-// Remove ONE logged follow-up by its `num` (mistake correction — user-initiated
-// from the history panel). Only the matching table row is dropped; every other
-// byte of the file (header, other rows, legacy bullets) is preserved. Legacy
-// bullets carry no num and cannot be deleted here.
+// Takes one row out again and leaves every other byte as it is. A bullet has no number, so it stays.
 export async function DELETE(req: Request) {
   const body = await readJsonObject<{ num?: string | number }>(req);
   if (!body) return Response.json({ error: "bad json" }, { status: 400 });

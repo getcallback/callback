@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
-  entryLocalRef, entryPosting, entryUrl, parsePipelineEntry, pipelineEntries, pipelineUrls,
+  entryLocalRef, entryPosting, entryUrl, parsePipelineEntry, pipelineEntries,
 } from '../engine/lib/pipeline-md.mjs';
 import { resolvePipelinePath } from '../engine/path-resolver.mjs';
 import { extractPipelineCompanies } from '../engine/sponsor-check.mjs';
@@ -128,10 +128,6 @@ test('sections follow heading depth, in any language pipeline-sections knows', (
   assert.equal(byUrl.get(U(1)).index, 4);
 });
 
-test('pipelineUrls lists every entry URL once, in file order', () => {
-  assert.deepEqual(pipelineUrls(FILE), [U(1), U(9), U(6), U(20), U(21), U(3), U(22)]);
-});
-
 test('the readers built on the module agree on the same file', () => {
   // sponsor-check: every row that names a posting, report-led rows included.
   const companies = extractPipelineCompanies(FILE).map((c) => c.company).sort();
@@ -159,7 +155,6 @@ test('resolvePipelinePath honours CALLBACK_PIPELINE, trimmed, else data/pipeline
 // their own. Writers join this list as they move.
 const READERS = [
   'engine/learn.mjs',
-  'engine/lib/linkedin-mail-drop.mjs',
   'engine/scan.mjs',
   'engine/sponsor-check.mjs',
 ];

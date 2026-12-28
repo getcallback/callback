@@ -261,7 +261,7 @@ try {
   else fail('parseTiles should return [] for an empty fragment');
 
   // ── CSB (Career Site Builder) strategy — JSON jobs API ────────────────────
-  const { extractLocales, parseCsbDate, cleanCsbLocation, parseCsbJobs } = successfactorsModule;
+  const { extractLocales, cleanCsbLocation, parseCsbJobs } = successfactorsModule;
 
   // extractLocales — pull the language-switcher locales from a /search/ page,
   // deduped and priority-ordered (de_DE, en_US first; then alphabetical).
@@ -294,17 +294,6 @@ try {
     if (JSON.stringify(got) === JSON.stringify(want)) pass('parseCsbJobs reads the posting date in the query locale order');
     else fail(`parseCsbJobs locale dates wrong: ${JSON.stringify(got.map((t) => (t ? new Date(t).toISOString().slice(0, 10) : t)))}`);
   }
-  // parseCsbDate — locale-dependent short date; separator infers field order.
-  if (parseCsbDate('6/18/26') === Date.UTC(2026, 5, 18)) pass('parseCsbDate reads US M/D/YY');
-  else fail(`parseCsbDate US wrong: ${parseCsbDate('6/18/26')}`);
-  if (parseCsbDate('20.11.23') === Date.UTC(2023, 10, 20)) pass('parseCsbDate reads European D.M.YY (dots)');
-  else fail(`parseCsbDate DE wrong: ${parseCsbDate('20.11.23')}`);
-  if (parseCsbDate('garbage') === undefined && parseCsbDate('13/40/99') === undefined && parseCsbDate('') === undefined) {
-    pass('parseCsbDate returns undefined for junk / out-of-range / empty');
-  } else {
-    fail('parseCsbDate should reject junk, out-of-range, and empty input');
-  }
-
   // cleanCsbLocation — array of "City, CC, ZIP<br/>" strings → joined, stripped.
   if (cleanCsbLocation(['Karlovy Vary, CZE, 36004<br/>']) === 'Karlovy Vary, CZE, 36004') pass('cleanCsbLocation strips trailing <br/>');
   else fail(`cleanCsbLocation single wrong: ${JSON.stringify(cleanCsbLocation(['Karlovy Vary, CZE, 36004<br/>']))}`);

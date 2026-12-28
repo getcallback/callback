@@ -41,11 +41,7 @@ const FALLBACK: CanonicalState[] = CANONICAL_STATES.map((label) => ({
  * Cached per resolved states.yml path and keyed on the file's mtime+size (one
  * statSync per call, no full read).
  *
- * A bare `if (cache) return cache` would make the live read above true only
- * for the first request a server process ever served: a core update that
- * rewrote templates/states.yml (a git pull) was then
- * invisible until restart, so a newly canonical status was rejected by
- * POST /api/status and a removed one kept being accepted.
+ * Not kept for good, because an update can change states.yml while the app runs.
  *
  * Failures are NEVER cached, so a states.yml that is momentarily unreadable
  * falls back for that call only, instead of pinning FALLBACK for the lifetime
@@ -91,11 +87,10 @@ function readCanonicalStates(): CanonicalState[] {
  * Fold a raw status the SAME way the core's foldStatusInput does
  * (tracker-utils.mjs). A bare toLowerCase() is not enough: JS lowercases the
  * Turkish dotted capital `İ` to `i` + U+0307 and the mark survives, so every
- * all-caps Turkish status ("TEKLİF", "KABUL EDİLDİ") missed every alias here
- * while the CLI resolved it — the web answered HTTP 400 for rows the core
- * considered perfectly canonical.
+ * all-caps Turkish status ("TEKLİF", "KABUL EDİLDİ") would miss every alias
+ * here while the CLI resolves it.
  *
- * NO `NFD`, and that is the whole safety property (5df43e7): NFKC leaves ż, ė
+ * NO `NFD`, and that is the whole safety property: NFKC leaves ż, ė
  * and ġ as single precomposed code points this strip cannot reach, while
  * `i` + U+0307 has no precomposed form and stays exposed. Decomposing first
  * looks equivalent and collapses Żubr/Zubr.

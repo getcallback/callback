@@ -192,7 +192,7 @@ export function LetterPart({ n, kit, letter, jobId, company, locked, sent, sourc
       )}
       {jobId && (
         <form className="mt-6 flex flex-wrap items-end gap-3" onSubmit={sends(async () => { if (await flush()) setProblem(await askAgent("letter", jobId, `${company}: rewrite the letter and answers`, { wish })); })}>
-          <Field label="Ask for a change" hint={locked ? "You can leave this page." : "I will rewrite the letter and the answers, and keep any answer you typed yourself."} className="min-w-64 flex-1"><Input value={wish} readOnly={locked !== null} onChange={(e) => setWish(e.target.value)} maxLength={400} placeholder="Shorter, and start with the evaluation work" /></Field>
+          <Field label="Ask for a change" hint={locked ? "You can leave this page." : "I will rewrite the letter and the answers, and keep any answer you typed yourself."} className="min-w-64 flex-1"><Input value={wish} readOnly={locked !== null} onChange={(e) => setWish(e.target.value)} maxLength={400} placeholder="Shorter, and start with my newest project" /></Field>
           <Button type="submit" variant="secondary" className="min-h-11" disabled={!wish.trim() || locked !== null}>{locked ? "Rewriting" : "Rewrite"}</Button>
           {wrong && <p role="alert" className="w-full text-sm font-medium text-problem">{wrong}</p>}
         </form>

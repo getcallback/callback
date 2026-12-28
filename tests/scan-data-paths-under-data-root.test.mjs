@@ -3,7 +3,7 @@
 //
 // scan.mjs anchored some of its data paths to DATA_ROOT (SCAN_HISTORY_PATH,
 // PIPELINE_PATH, PORTALS_PATH, APPLICATIONS_PATH) and left others as bare
-// relative strings resolved against process.cwd() (blacklist, scan-runs,
+// relative strings resolved against process.cwd() (blacklist,
 // portal-health), with the sibling scanners carrying their own cwd-relative
 // copies of paths they then WROTE to through scan.mjs's anchored ones. One
 // command, one dataset, two destinations.
@@ -61,16 +61,16 @@ try {
     ? pass('loadBlacklist() reads the data root’s blacklist, not the cwd’s')
 : fail(`loadBlacklist() read the wrong file — saw [${seen}], expected [realco]`);
 
-  // 2. scan-runs.tsv is written with the rest of the person's files.
+  // 2. portal-health.tsv is written with the rest of the person's files.
   inChild(`
     const m = await import(${scanUrl});
-    m.appendScanRunSummary({ companies: 1, boards: 1, found: 0 });
+    await m.appendPortalHealth([{ timestamp: '2026-07-02', company: 'Acme', status: 'reachable' }]);
   `);
-  const runsAtRoot = join(dataRoot, 'data', 'scan-runs.tsv');
-  const runsAtCwd = join(decoyCwd, 'data', 'scan-runs.tsv');
-  existsSync(runsAtRoot) && !existsSync(runsAtCwd)
-    ? pass('appendScanRunSummary() writes under the data root')
-: fail(`scan-runs.tsv landed wrong — root:${existsSync(runsAtRoot)} cwd:${existsSync(runsAtCwd)}`);
+  const healthAtRoot = join(dataRoot, 'data', 'portal-health.tsv');
+  const healthAtCwd = join(decoyCwd, 'data', 'portal-health.tsv');
+  existsSync(healthAtRoot) && !existsSync(healthAtCwd)
+    ? pass('appendPortalHealth() writes under the data root')
+: fail(`portal-health.tsv landed wrong — root:${existsSync(healthAtRoot)} cwd:${existsSync(healthAtCwd)}`);
 
   // 3. The ATS sweep's resume checkpoint. Reading the cwd's copy means a
   //    multi-hour sweep resumed from another directory restarts from zero — the

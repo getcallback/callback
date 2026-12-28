@@ -8,6 +8,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { askAccount, useAccount } from "@/components/shell/use-account";
 import { send } from "@/components/you/post";
 import { copyText } from "@/lib/copy";
+import { askWhileSeen } from "@/lib/once.mjs";
 
 export type Account = { installed: boolean; /** Claude Code has to be updated first. Nobody is asked who is signed in then. */ old?: boolean; email: string | null; /** Claude turned a saved sign-in away. */ refused?: boolean; limits: { rows: { label: string; percent: number; resets: string | null }[] } | null; accounts: { dir: string; email: string; active: boolean }[]; /** What to type, and where, when a button fails. */ by_hand: { place: string; install: string; /** No button can update it, so they type `update`. */ admin: boolean; update: string | null; signIn: string } };
 
@@ -36,15 +37,12 @@ export function SwitchAccount() {
 }
 
 /** Install Claude Code, update it, or sign in to it. Each is one button, with a command to run by hand only when the button fails. */
-export function ClaudeSetup({ account, onCheck }: { account: Account; onCheck: () => void }) {
+export function ClaudeSetup({ account, onCheck }: { account: Account; onCheck: () => Promise<unknown> }) {
   const [installing, setInstalling] = useState(false);
   const [signingIn, setSigningIn] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  // They install it or sign in, here or by hand, and this goes on with nothing more to press.
-  useEffect(() => {
-    const timer = setInterval(onCheck, 3_000);
-    return () => clearInterval(timer);
-  }, [onCheck]);
+  // They install it or sign in, here or by hand, and this goes on with nothing more to press. Each look starts Claude Code, so a page that nobody sees asks nothing.
+  useEffect(() => askWhileSeen(onCheck, 3_000), [onCheck]);
   const signIn = async () => {
     const { error } = await send("/api/account", { signIn: true });
     setProblem(error);
@@ -56,7 +54,7 @@ export function ClaudeSetup({ account, onCheck }: { account: Account; onCheck: (
     const { error } = await send("/api/account", { install: true });
     setInstalling(false);
     setProblem(error);
-    if (!error) onCheck();
+    if (!error) void onCheck();
   };
   const active = account.accounts.find((entry) => entry.active);
   const { old } = account;
@@ -83,7 +81,7 @@ export function ClaudeSetup({ account, onCheck }: { account: Account; onCheck: (
   );
   return (
     <div className="space-y-4">
-      <p>{active ? `${active.email} is signed out of Claude.` : account.refused ? "Claude no longer accepts the sign-in on this computer. Sign in again, and I continue where I stopped." : <>I read and write with your own Claude plan. I cost nothing, but the plan has to be a paid one, which you pay to Anthropic. <Price /></>}</p>
+      <p>{active ? `${active.email} is signed out of Claude.` : account.refused ? "Claude no longer accepts the sign-in on this computer. Sign in again, and I continue where I stopped." : <>I read and write with Claude, the AI made by Anthropic, on your own plan. I cost nothing, but the plan has to be a paid one, which you pay to Anthropic. <Price /></>}</p>
       <Button onClick={signIn}>{signingIn ? "Open the page again" : "Sign in"}</Button>
       {account.refused && <p>If that does not help, look at the plan of this account. The free one does not include Claude Code. <Price /></p>}
       {problem && <p role="alert" className="text-sm font-medium text-problem">{problem}</p>}

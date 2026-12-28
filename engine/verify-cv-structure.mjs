@@ -128,7 +128,7 @@ function entryDates(entry) {
  * @param {{company: string, text?: string}[]} cvMdExperience
  * @returns {number[]}
  */
-export function pairExperience(payloadExperience, cvMdExperience) {
+function pairExperience(payloadExperience, cvMdExperience) {
   const taken = new Set();
   const pairing = [];
   const undated = [];
@@ -227,7 +227,7 @@ function findCompanyIndex(entries, company, sourceEntries = []) {
  * @param {{company: string}[]} cvMdExperience
  * @returns {string[]} human-readable violations, empty when order is fine
  */
-export function checkExperienceOrder(payloadExperience, cvMdExperience) {
+function checkExperienceOrder(payloadExperience, cvMdExperience) {
   const violations = [];
   const pairing = pairExperience(payloadExperience, cvMdExperience);
   const resolved = payloadExperience
@@ -258,7 +258,7 @@ export function checkExperienceOrder(payloadExperience, cvMdExperience) {
  * @param {{company: string, location: string}[]} cvMdExperience
  * @returns {string[]} human-readable violations, empty when all descriptors survive
  */
-export function checkLocationDescriptors(payloadExperience, cvMdExperience) {
+function checkLocationDescriptors(payloadExperience, cvMdExperience) {
   const violations = [];
   const pairing = pairExperience(payloadExperience, cvMdExperience);
   for (const [cvMdIndex, cvMdEntry] of cvMdExperience.entries()) {
@@ -401,7 +401,7 @@ A cv.md written another way parses to zero entries; the check then reports
 UNVERIFIED rather than a false "passed".`;
 }
 
-export function runCli(args = process.argv.slice(2)) {
+function runCli(args = process.argv.slice(2)) {
   let targetArg = '';
   let sourcePath = DEFAULT_SOURCE;
   for (let i = 0; i < args.length; i++) {

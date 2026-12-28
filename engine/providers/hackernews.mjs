@@ -1,6 +1,7 @@
 // @ts-check
 /** @typedef {import('./_types.js').Provider} Provider */
 import { safeEncodeURIComponent } from './_safe-url.mjs';
+import { toEpochMs } from './_dates.mjs';
 
 // Hacker News "Ask HN: Who is hiring?" provider — no auth required.
 //
@@ -349,9 +350,7 @@ export default {
         company: parsed.company || (entry.name || 'HN Hiring'),
         location: parsed.location,
         // Algolia returns created_at as ISO string.
-        ...(child.created_at
-          ? { postedAt: Date.parse(child.created_at) || undefined }
-          : {}),
+        ...(child.created_at ? { postedAt: toEpochMs(child.created_at) } : {}),
       });
     }
 

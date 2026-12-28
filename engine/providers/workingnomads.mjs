@@ -2,6 +2,7 @@
 /** @typedef {import('./_types.js').Provider} Provider */
 
 import { htmlToText } from './_html-to-text.mjs';
+import { toEpochMs } from './_dates.mjs';
 
 // Working Nomads provider — board-wide aggregator feed
 // (https://www.workingnomads.com/api/exposed_jobs/). Returns a JSON array of
@@ -10,13 +11,6 @@ import { htmlToText } from './_html-to-text.mjs';
 // Wire in via a `job_boards:` entry with `provider: workingnomads`.
 
 const FEED_URL = 'https://www.workingnomads.com/api/exposed_jobs/';
-
-/** Epoch ms for a feed date string, or undefined when absent or unparseable. */
-function toEpochMs(value) {
-  if (typeof value !== 'string' || !value.trim()) return undefined;
-  const parsed = Date.parse(value.trim());
-  return Number.isNaN(parsed) ? undefined : parsed;
-}
 
 /** @type {Provider} */
 export default {

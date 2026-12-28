@@ -7,6 +7,8 @@ import { fetchJsonWithRetry, sleep } from './_http.mjs';
 import { coerceId } from './_ids.mjs';
 import { safeEncodeURIComponent } from './_safe-url.mjs';
 import { markTruncated } from '../lib/board-truncation.mjs';
+import { toEpochMs } from './_dates.mjs';
+import { maxPagesOf } from './_config-utils.mjs';
 
 
 const DARWINBOX_HOST_RE = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.darwinbox\.(?:in|com)$/;
@@ -39,13 +41,6 @@ export function resolveBoard(entry) {
   return null;
 }
 
-/** @param {any} entry @returns {number} */
-export function resolveMaxPages(entry) {
-  const v = entry?.max_pages;
-  if (Number.isInteger(v) && v > 0) return Math.min(v, MAX_PAGES_CAP);
-  return DEFAULT_MAX_PAGES;
-}
-
 /**
  * Every listed location, joined with "; ". `locations` is the display string
  * (literally "Multiple Locations" on a multi-site posting), so it is only the
@@ -72,10 +67,7 @@ export function jobLocation(row) {
  * @returns {number | undefined}
  */
 function postedAtMs(row) {
-  if (Number.isFinite(row?.posted_on) && row.posted_on > 0) return row.posted_on * 1000;
-  if (typeof row?.created_on !== 'string' || !row.created_on) return undefined;
-  const parsed = Date.parse(row.created_on);
-  return Number.isNaN(parsed) ? undefined : parsed;
+  return toEpochMs(row?.posted_on) ?? toEpochMs(row?.created_on);
 }
 
 /** @param {unknown} value @returns {number | undefined} */
@@ -162,7 +154,7 @@ export default {
     }
     const endpoint = `${board.origin}/ms/candidateapi/job/alljobs?companyId=${board.companyId}`;
 
-    const maxPages = resolveMaxPages(entry);
+    const maxPages = maxPagesOf(entry, DEFAULT_MAX_PAGES, MAX_PAGES_CAP);
     const ctxMaxPages = Number(ctx?.maxPages);
     const probing = ctxMaxPages > 0;
     const pagesToFetch = probing ? Math.min(maxPages, ctxMaxPages) : maxPages;

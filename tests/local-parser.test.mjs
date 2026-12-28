@@ -355,17 +355,15 @@ try {
   fail(`scan.mjs blacklist tests crashed: ${err.message}`);
 }
 
-// Blacklist wiring: skips are counted and reported (never silent), persisted to
-// scan-runs.tsv by header name.
+// Blacklist wiring: skips are counted and reported, never silent.
 if (
   scanScript.includes('findBlacklistEntry(blacklist') &&
   scanScript.includes('totalFilteredBlacklist') &&
-  scanScript.includes('skipped (blacklist)') &&
-  scanScript.includes('filtered_blacklist')
+  scanScript.includes('skipped (blacklist)')
 ) {
-  pass('scan.mjs wires blacklist counter, summary line, and scan-runs column');
+  pass('scan.mjs wires the blacklist counter and the summary line');
 } else {
-  fail('scan.mjs missing blacklist counter/summary/scan-runs wiring');
+  fail('scan.mjs missing the blacklist counter or summary line');
 }
 
 if (readFile('docs/DATA_CONTRACT.md').includes('data/blacklist.md')) {

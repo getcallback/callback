@@ -72,20 +72,6 @@ function slugify(text) {
   return kebab(text).slice(0, 60).replace(/-+$/, '') || captureSlug(text) || 'unknown';
 }
 
-// LOCAL calendar day, not the UTC one. This stamps the outcome journal
-// under data/outcomes/ — the `## Entry:` header and `**Date**:` — which
-// calibrate.mjs and funnel-velocity.mjs then read.
-//
-// tests/local-today-gates.test.mjs already covers assessment-log.mjs for
-// exactly this reason ("the date written into a user's assessments.tsv row").
-// This is the same kind of date, in an append-only file, and it was the UTC
-// one: an outcome recorded on a Sunday evening anywhere in the Americas was
-// journaled as Monday, moving it into the next week and the next funnel bucket.
-function today() {
-  return localToday();
-}
-
-
 const USAGE = `Usage: node engine/outcome.mjs <tracker#|company> <outcome_type> [options]
 
   <tracker#|company> Tracker selector (# or company name)
@@ -425,7 +411,7 @@ try {
         if (existsSync(masterCv)) {
           copyFileSync(masterCv, cvDestPath);
         } else {
-          writeFileSync(cvDestPath, `# Submitted CV — #${matchedRow.num} ${matchedRow.company}\n\nNo CV source file found at ${masterCv} on ${today()}.\n`);
+          writeFileSync(cvDestPath, `# Submitted CV — #${matchedRow.num} ${matchedRow.company}\n\nNo CV source file found at ${masterCv} on ${localToday()}.\n`);
         }
       }
     }
@@ -527,7 +513,7 @@ if (postingArchived && resolvedPostingPath) {
 } else {
   const stubContent = `# Job Posting Snapshot — Unavailable
 
-- **Date**: ${today()}
+- **Date**: ${localToday()}
 - **Company**: ${matchedRow.company}
 - **Role**: ${matchedRow.role}
 - **Tracker #**: #${matchedRow.num}
@@ -542,7 +528,8 @@ if (postingArchived && resolvedPostingPath) {
 
 // 4. Prepare the journal entry (no write until the tracker confirms it)
 const outcomeLogPath = join(outcomeDir, 'outcome.md');
-const entryHeader = `## Entry: ${today()}`;
+// The day where the person is: with the UTC day a Sunday evening in the Americas went into the next week.
+const entryHeader = `## Entry: ${localToday()}`;
 const newEntry = `${entryHeader}
 - **Outcome Type**: ${normalizedOutcomeKey}
 - **Canonical State**: ${outcomeConfig.state}

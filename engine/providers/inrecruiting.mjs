@@ -36,6 +36,7 @@
 import { fetchTextWithRetry, sleep } from './_http.mjs';
 import { decodeEntities } from './_html-entities.mjs';
 import { markTruncated } from '../lib/board-truncation.mjs';
+import { maxPagesOf } from './_config-utils.mjs';
 
 const INRECRUITING_HOST_RE = /^[a-z0-9][a-z0-9-]*\.intervieweb\.it$/;
 
@@ -117,7 +118,7 @@ export function resolveTenant(entry) {
  * @param {string} host - The tenant hostname every posting URL must carry.
  * @returns {{ title: string, url: string, location: string }[]}
  */
-export function parseCards(html, host) {
+function parseCards(html, host) {
   const source = String(html ?? '');
   /** @type {{ url: string, title: string, start: number, end: number }[]} */
   const cards = [];
@@ -151,7 +152,7 @@ export function parseCards(html, host) {
  * @param {string} html
  * @param {string} url
  */
-export function assertParsedSomething(html, url) {
+function assertParsedSomething(html, url) {
   if (!POSTING_LINK_RE.test(String(html ?? ''))) return;
   throw new Error(`inrecruiting: ${url} still links postings but none could be parsed — the career page markup changed`);
 }
@@ -163,7 +164,7 @@ export function assertParsedSomething(html, url) {
  * @param {string} host
  * @returns {{ announcesUrl: string, section: string } | null}
  */
-export function parsePagingConfig(html, host) {
+function parsePagingConfig(html, host) {
   const source = String(html ?? '');
   const urlMatch = ANNOUNCES_URL_RE.exec(source);
   const sectionMatch = SECTION_RE.exec(source);
@@ -184,7 +185,7 @@ export function parsePagingConfig(html, host) {
  * @param {string} html
  * @returns {{ page: number, order: string } | null}
  */
-export function parseNextPage(html) {
+function parseNextPage(html) {
   const m = NEXT_PAGE_RE.exec(String(html ?? ''));
   return m ? { page: Number(m[1]), order: m[2] } : null;
 }
@@ -209,13 +210,6 @@ export function parsePageResponse(text) {
   return json.data;
 }
 
-/** @param {import('./_types.js').PortalEntry} entry */
-function resolveMaxPages(entry) {
-  const v = entry?.max_pages;
-  if (Number.isInteger(v) && v > 0) return Math.min(v, MAX_PAGES_CAP);
-  return DEFAULT_MAX_PAGES;
-}
-
 /** @type {Provider} */
 export default {
   id: 'inrecruiting',
@@ -230,7 +224,7 @@ export default {
     if (!tenant) throw new Error(`inrecruiting: cannot derive a <tenant>.intervieweb.it career URL for ${entry.name}`);
     const careerUrl = `${tenant.origin}/${tenant.lang}/career`;
 
-    const maxPages = resolveMaxPages(entry);
+    const maxPages = maxPagesOf(entry, DEFAULT_MAX_PAGES, MAX_PAGES_CAP);
     // verify-portals' liveness probe sets ctx.maxPages: 1 — kept apart from
     // maxPages so the "raise max_pages" warning never fires on a probe cap.
     const probing = Number.isInteger(ctx?.maxPages) && ctx.maxPages > 0;

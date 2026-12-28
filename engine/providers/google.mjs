@@ -4,6 +4,7 @@ import { coerceId } from './_ids.mjs';
 import { htmlToText } from './_html-to-text.mjs';
 import { decodeEntities } from './_html-entities.mjs';
 import { fetchTextWithRetry } from './_http.mjs';
+import { toEpochMs } from './_dates.mjs';
 
 // Google provider. Google publishes every open posting in one public file, no login:
 //   GET https://www.google.com/about/careers/applications/jobs/feed.xml
@@ -110,7 +111,7 @@ export function parseFeed(xml, { minJobs = FEED_MIN_JOBS } = {}) {
     const employer = feedText(feedTag(block, 'employer'));
     const places = feedPlaces(block);
     const locations = places.map((p) => [p.city, p.state, p.country].filter(Boolean).join(', ')).filter(Boolean);
-    const posted = Date.parse(feedTag(block, 'published').trim());
+    const postedAt = toEpochMs(feedTag(block, 'published'));
     out.push({
       jobId,
       // The row is read from the trimmed id, but a posting identity is never built
@@ -121,7 +122,7 @@ export function parseFeed(xml, { minJobs = FEED_MIN_JOBS } = {}) {
       company: FEED_COMPANY[employer.toLowerCase()] || employer || 'Google',
       location: locations.join('; '),
       locations,
-      ...(Number.isNaN(posted) ? {} : { postedAt: posted }),
+      ...(postedAt !== undefined && { postedAt }),
       // Entity-escaped HTML: one XML decode here, then htmlToText strips tags and decodes again.
       description: htmlToText(decodeEntities(feedTag(block, 'description'))),
       places,

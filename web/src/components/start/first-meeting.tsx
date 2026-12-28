@@ -54,13 +54,13 @@ export function FirstMeeting({ initial, claude, copies }: { initial: View; claud
   useEffect(() => { if (over) for (const key of Object.keys(localStorage)) if (/^callback:(draft|words):first-/.test(key)) localStorage.removeItem(key); }, [over]);
   const [back, setBack] = useState(false);
   const [account, setAccount] = useState<Account | null>(claude && { installed: claude.installed, old: claude.old, email: claude.signedIn ? "Signed in" : null, limits: null, accounts: [], by_hand: claude.by_hand });
-  const [checked, setChecked] = useState(0);
   // An older look that lands after a newer move would put the screen back a step.
   const moves = useRef(0);
 
   // A step that stopped may have stopped because nobody is signed in any more.
   const trouble = "problem" in view && view.problem !== null;
-  useEffect(() => { askAccount().then(setAccount, () => {}); }, [checked, trouble]);
+  const check = useCallback(() => askAccount().then(setAccount, () => {}), []);
+  useEffect(() => { void check(); }, [check, trouble]);
   useEffect(() => () => { if (paper) URL.revokeObjectURL(paper); }, [paper]);
   const every = pace(view);
   useEffect(() => {
@@ -108,7 +108,7 @@ export function FirstMeeting({ initial, claude, copies }: { initial: View; claud
       <Room>
         <Title>{!account.installed ? "First, get Claude Code" : account.old ? "First, update Claude Code" : "First, sign in to Claude"}</Title>
         {!("questions" in view) && <p className="mt-3 max-w-sentence text-pretty text-lg text-quiet">Then give me your CV and answer a few questions. {PROMISE}</p>}
-        <div className="mt-6"><ClaudeSetup account={account} onCheck={() => setChecked(checked + 1)} /></div>
+        <div className="mt-6"><ClaudeSetup account={account} onCheck={check} /></div>
       </Room>
     );
   }
