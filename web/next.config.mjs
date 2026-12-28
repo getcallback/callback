@@ -12,6 +12,8 @@ const nextConfig = {
   // Next cuts what a page sends after 10 MB, without an error. The archive from LinkedIn may have 60 MB
   // (web/src/app/api/you/people/route.ts), and one megabyte more lets that route say that a file is too large.
   experimental: { proxyClientMaxBodySize: "61mb" },
+  // `npm run typecheck` does this, and so does GitHub for every change. At an installation it finds nothing new, and takes longest on a slow computer.
+  typescript: { ignoreBuildErrors: true },
   // Another build folder (BUILD_DIST=.next-prod), so `next build` can run beside a live `next dev`.
   ...(process.env.BUILD_DIST ? { distDir: process.env.BUILD_DIST } : {}),
 };

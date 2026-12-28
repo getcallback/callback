@@ -65,7 +65,7 @@ tie_histories() {
 }
 
 # The line of the newest Node.js for this computer: its checksum, and the name of its file.
-newest_node() { curl -fsSL "$NODE_FROM/SHASUMS256.txt" | grep -- "-$OS-$1.tar.gz\$"; }
+newest_node() { curl -fsSL "$NODE_FROM/SHASUMS256.txt" | grep -- "-$OS-$1.tar.$PACK\$"; }
 
 # The Node.js I downloaded gets no security fixes by itself. Without an answer, or when anything goes wrong, the one that is here goes on.
 renew_node() {
@@ -81,7 +81,7 @@ get_node() (
     x86_64 | amd64) kind=x64 ;;
     *) stop "nodejs.org has no Node.js for this kind of computer ($(uname -m)). Install Node.js 22.19 or later yourself, then run the same line again." ;;
   esac
-  may_i "Callback needs Node.js 22.19 or later, and I cannot find it here. May I download it from nodejs.org? It is about 55 MB and stays inside $SHOWN." ||
+  may_i "Callback needs Node.js 22.19 or later, and I cannot find it here. May I download it from nodejs.org? It is about $([ $PACK = xz ] && echo 30 || echo 60) MB and stays inside $SHOWN." ||
     stop "Install Node.js from https://nodejs.org, then run the same line again."
   echo "Downloading Node.js"
   new=$DIR/.callback/node.new
@@ -89,10 +89,10 @@ get_node() (
   mkdir -p "$new"
   line=$(newest_node $kind) || stop "I could not reach nodejs.org. Check your connection, then run the same line again."
   file=${line##* }
-  curl -fsSL "$NODE_FROM/$file" -o "$new/$file" || stop "The Node.js download broke off. Run the same line again."
+  curl "$LOUD" "$NODE_FROM/$file" -o "$new/$file" || stop "The Node.js download broke off. Run the same line again."
   if command -v sha256sum > /dev/null; then check=sha256sum; else check="shasum -a 256"; fi
   (cd "$new" && echo "$line" | $check -c -) > /dev/null 2>&1 || stop "The Node.js download does not match the checksum nodejs.org publishes, so I did not use it. Run the same line again."
-  tar -xzf "$new/$file" -C "$new" --strip-components 1
+  tar -xf "$new/$file" -C "$new" --strip-components 1
   rm "$new/$file"
   new_enough "$new/bin/node" || stop "The Node.js from nodejs.org does not run on this computer. Install Node.js 22.19 or later yourself, then run the same line again."
   rm -rf "$DIR/.callback/node"
@@ -107,6 +107,10 @@ main() {
     *) stop "This line is for a Mac and Linux. On Windows, open PowerShell from the Start menu and paste this one:
 irm https://raw.githubusercontent.com/$REPO/main/install.ps1 | iex" ;;
   esac
+
+  # The smaller of the two packages of Node.js, where it can be unpacked. A long download shows how far it is.
+  if [ "$OS" = darwin ] || command -v xz > /dev/null; then PACK=xz; else PACK=gz; fi
+  if [ -t 2 ]; then LOUD=-fL#; else LOUD=-fsSL; fi
 
   [ "$(id -u)" != 0 ] || [ -z "${SUDO_USER:-}" ] || stop "Callback goes into your own folder, so it does not need sudo. Run the same line without it."
 
@@ -125,7 +129,7 @@ irm https://raw.githubusercontent.com/$REPO/main/install.ps1 | iex" ;;
   elif [ -e "$DIR" ] && [ -n "$(ls -A "$DIR")" ]; then
     stop "$SHOWN already has something else in it, so I left it alone. To put Callback somewhere else, end the line with: | CALLBACK_DIR=~/somewhere sh"
   else
-    echo "Getting Callback into $SHOWN"
+    echo "Getting Callback into $SHOWN, about 25 MB"
     # Beside it, and moved once it is whole: what a power cut leaves is then begun again, and never taken for Callback or for something of theirs.
     # An empty folder makes room for it. One that cannot, such as a disk or a link to another folder, is filled as it is.
     # So is the one this runs in: without it, git does not know where it is.

@@ -73,7 +73,7 @@ function context() {
 
 // A service has a near-empty PATH; npm's `#!/usr/bin/env node` needs node on it. What npm downloads
 // stays in this folder, as in setup.mjs, so removing Callback removes it.
-const forNpm = (env) => ({ ...withFolders(env, [path.dirname(process.execPath)]), npm_config_cache: path.join(repoRoot, ".callback", "npm") });
+const forNpm = (env) => ({ ...withFolders(env, [path.dirname(process.execPath)]), npm_config_cache: path.join(repoRoot, ".callback", "npm"), npm_config_audit: "false", npm_config_fund: "false" });
 
 // Install and build if anything changed. `run` does this at every start; setup.mjs does it once, before the first.
 function prepare({ env, stdio, log }) {
