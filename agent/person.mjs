@@ -8,6 +8,7 @@ import { loadYaml } from '../engine/lib/yaml-document.mjs';
 import { canonicalCountryName, homeCountryCodes } from '../engine/providers/_country.mjs';
 import { asksPresentPay } from '../web/src/lib/apply/sensitive-questions.mjs';
 import { inDigits, moneyIn, readPay } from '../web/src/lib/money.mjs';
+import { spacedPhone, TOLD } from '../web/src/lib/you/start.mjs';
 import { hidePay, sentences } from './grounding.mjs';
 import { allKits, readJson, readText } from './kits.mjs';
 
@@ -101,13 +102,21 @@ export const TEMPLATE = ['I hope this', 'reach out', 'pick your brain'];
 export const neverSay = (more = [], root) => { const all = [...forbiddenPhrases(root), ...more]; return all.length ? `\n\nForbidden phrases: ${all.join('; ')}` : ''; };
 // Setup starts everyone's profile from the engine's example, whose address is nobody's.
 const SAMPLE_EMAIL = 'jane@example.com';
-/** A CV with the name, email and phone number it lacks, from what they told me on the You page. */
+/** Where they live, for a CV made from what they told me: one from before 1.8 does not say it. The place in their profile can be a city they only want to work in, so it only tells whether they took theirs off. */
+function homeTold(root, { candidate, location }) {
+  const { file, intro } = readJson(path.join(root, 'data', 'first-meeting.json')) ?? {};
+  if (file !== TOLD || !candidate.location || !location?.country) return null;
+  const same = canonicalCountryName(String(intro?.country ?? '')) === canonicalCountryName(String(location.country));
+  return [same && intro.city, location.country].filter(Boolean).join(', ');
+}
+/** A CV with the name, email, phone number and place it lacks, from what they told me at the start or on the You page. */
 function withContact(cv, root) {
-  const { full_name: name, email, phone } = readProfile(root).candidate ?? {};
-  if (email === SAMPLE_EMAIL) return cv;
-  const told = { name, email, phone };
-  const missing = Object.keys(told).filter((field) => told[field] && !cv.candidate[field]);
-  return missing.length ? { ...cv, candidate: { ...cv.candidate, ...Object.fromEntries(missing.map((field) => [field, String(told[field])])) } } : cv;
+  const [profile, has] = [readProfile(root), cv.candidate ?? {}];
+  const { full_name: name, email, phone } = profile.candidate ?? {};
+  const told = email === SAMPLE_EMAIL ? {} : { name, email, phone, location: profile.candidate && !has.location ? homeTold(root, profile) : null };
+  const missing = Object.keys(told).filter((field) => told[field] && !has[field]);
+  const candidate = { ...has, ...Object.fromEntries(missing.map((field) => [field, String(told[field])])) };
+  return { ...cv, candidate: { ...candidate, ...(candidate.phone && { phone: spacedPhone(String(candidate.phone)) }) } };
 }
 /** Time away from work has a dated row between the jobs, and is no job: nobody held that title or worked there. */
 export const isBreak = ({ role }) => /^career break$/i.test(role);
