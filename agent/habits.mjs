@@ -8,7 +8,7 @@ import { askClaude } from './claude.mjs';
 import { whoHires } from './companies.mjs';
 import { reasonsToPass } from './corrections.mjs';
 import { flat, inventedNumber, problems, sentences } from './grounding.mjs';
-import { readJson, readText, writeWhole } from './kits.mjs';
+import { asOneStep, readJson, readText, writeWhole } from './kits.mjs';
 import { houseRules, voice } from './person.mjs';
 import { run } from './run.mjs';
 
@@ -64,11 +64,13 @@ const habitsFile = (root) => path.join(root, 'data', 'habits.json');
 /** Keep what I wrote beside what they made of it. Saving twice while typing is one edit. `key` names the text: a letter, one answer, one line. */
 export function keepEdit({ key, what, company, before, after }, root = getCallbackRoot()) {
   if (!before?.trim() || flat(before) === flat(after)) return;
-  const edits = readJson(editsFile(root)) ?? {};
-  const last = edits[key];
-  edits[key] = { what, company, before: last?.after === before ? last.before : before, after, at: new Date().toISOString() };
-  if (flat(edits[key].before) === flat(after)) delete edits[key];
-  writeWhole(editsFile(root), JSON.stringify(edits, null, 1));
+  asOneStep(editsFile(root), () => {
+    const edits = readJson(editsFile(root)) ?? {};
+    const last = edits[key];
+    edits[key] = { what, company, before: last?.after === before ? last.before : before, after, at: new Date().toISOString() };
+    if (flat(edits[key].before) === flat(after)) delete edits[key];
+    writeWhole(editsFile(root), JSON.stringify(edits, null, 1));
+  });
 }
 
 const HABITS_SCHEMA = {

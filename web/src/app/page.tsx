@@ -54,7 +54,7 @@ async function lastDone() {
 export default async function TodayPage({ searchParams }: { searchParams: Promise<{ all?: string }> }) {
   // Someone new starts with the first meeting. There is nothing to show them here before it.
   if (readUser() === null) redirect("/start");
-  const [{ next: first, waiting: others, list, list_is: kind, ready, open, fresh, closest, sent, questions, away, aside, stuck, signed, permit, newer, copy }, { listWork }, { all: everything }, claude, done] = await Promise.all([readToday(), work(), searchParams, findClaude(), lastDone()]);
+  const [{ next: first, waiting: others, list, list_is: kind, ready, open, fresh, closest, sent, questions, away, aside, stuck, unread, signed, permit, newer, copy }, { listWork }, { all: everything }, claude, done] = await Promise.all([readToday(), work(), searchParams, findClaude(), lastDone()]);
   const none = first.href === "/start";
   const works = listWork(callbackRoot());
   // What stopped without them is said whatever else waits. The note on top, or the one thing on top, has said some of it already.
@@ -117,6 +117,9 @@ export default async function TodayPage({ searchParams }: { searchParams: Promis
             {sent && <p className={cn("text-sm", shown.length > 0 && "mt-3")}><Link href="/applications?wrote" className="link-alone">Paste what a company wrote</Link></p>}
           </section>
         )}
+        {unread.map(({ title, lines, button }) => (
+          <Note key={title} title={title} action={button && <Link href="/settings#copy" className={buttonVariants({ size: "sm", variant: "secondary" })}>{button}</Link>}>{lines.map((line, i) => <p key={i} className="mt-1 break-words">{line}</p>)}</Note>
+        ))}
         {aside && <Done title={aside.title} path="/api/applications/no-answer" body={{ numbers: aside.numbers }}>{aside.why}</Done>}
         <Questions questions={questions} />
         {signed ? <Looking {...signed} /> : !none && <section aria-labelledby="best-jobs">

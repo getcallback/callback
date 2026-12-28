@@ -23,7 +23,7 @@ const root = mkdtempSync(path.join(tmpdir(), 'three-weeks-'));
 process.env.CALLBACK_ROOT = root;
 const { answersOf, evaluationOf, jobFrom, letterFor, makeDemo } = await import('../../agent/demo.mjs');
 const { applicationsNow } = await import('../../agent/applications.mjs');
-const { loadOwners, ownerKey, saveOwners } = await import('../../agent/boards.mjs');
+const { ownerKey, saveOwners } = await import('../../agent/boards.mjs');
 const { keepEdit } = await import('../../agent/habits.mjs');
 const { saveNote, savePost, saveRead } = await import('../../agent/job-reads.mjs');
 const { loadJobs, viewOf } = await import('../../agent/jobs.mjs');
@@ -55,7 +55,7 @@ function post(company, title, over = {}) {
   job.read.closes_on = closes;
   saveRead({ ...job, at: new Date().toISOString() }, root);
   savePost(job.id, words, root);
-  if (view === 'own') saveOwners({ ...loadOwners(root), [ownerKey(job.url, company)]: { linked: true, site: `${company.toLowerCase().replace(/\W+/g, '-')}.example.com`, at: job.at } }, root);
+  if (view === 'own') saveOwners({ [ownerKey(job.url, company)]: { linked: true, site: `${company.toLowerCase().replace(/\W+/g, '-')}.example.com`, at: job.at } }, root);
   const list = readFileSync(file('data/pipeline.md'), 'utf8');
   writeFileSync(file('data/pipeline.md'), list.replace('## Pending\n', `## Pending\n\n- [ ] ${job.url} | ${company} | ${title} | ${job.place} | posted: ${job.posted}`));
 }

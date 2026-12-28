@@ -5,7 +5,11 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { claudeEnv } from '../../agent/account.mjs';
+import { saveOwners } from '../../agent/boards.mjs';
+import { keepEdit } from '../../agent/habits.mjs';
+import { saveRead } from '../../agent/job-reads.mjs';
 import { fromLastTime, holdsUp, loadKit, saveKit, shareAnswer, studyDoubt, whereFound, writeWhole } from '../../agent/kits.mjs';
+import { findLogos, loadLogos } from '../../agent/logos.mjs';
 import { markThese } from '../../agent/more-on-cvs.mjs';
 import { keepAsk } from '../../agent/network.mjs';
 import { answerQuestion, changeAsked } from '../../agent/questions.mjs';
@@ -114,6 +118,17 @@ test('a save that waits for its turn reads what the other one wrote, and keeps i
 
   keepAsk('noor, a', { sent: null }, root);
   assert.deepEqual(Object.keys(await during('referrals.json', { 'imran, b': { sent: null } }, () => keepAsk('mira, c', { sent: null }, root))), ['noor, a', 'imran, b', 'mira, c']);
+
+  const words = (key) => ({ key, what: 'the letter', company: 'Quill', before: 'I built the search.', after: 'I built the search alone.' });
+  keepEdit(words('letter 1'), root);
+  assert.deepEqual(Object.keys(await during('edits.json', { 'letter 2': words('letter 2') }, () => keepEdit(words('letter 3'), root))), ['letter 1', 'letter 2', 'letter 3']);
+  saveOwners({ quill: { linked: true } }, root);
+  assert.deepEqual(Object.keys(await during('board-owners.json', { fern: { linked: true } }, () => saveOwners({ sol: { linked: false } }, root))), ['quill', 'fern', 'sol']);
+  // A look for logos takes minutes, and another one can end in the meantime.
+  saveRead({ id: 'a1', url: 'https://careers.orbit.example/1', company: 'Orbit', title: 'Engineer', at: '2027-01-02T08:00:00.000Z', state: 'read', score: 5 }, root);
+  writeWhole(path.join(root, 'data', 'logos', 'index.json'), '{}');
+  await during('logos/index.json', { lumen: { file: 'lumen.png' } }, () => findLogos(root, { find: async () => ({ picture: Buffer.from('x'), kind: 'png' }) }));
+  assert.deepEqual(loadLogos(root), { lumen: 'lumen.png', orbit: 'orbit.png' });
 
   const [line, other] = ['Taught physics to 150 pupils', 'Ran the school library'];
   writeWhole(path.join(root, 'output', '2.json'), JSON.stringify({ experience: [{ company: 'Fernway', role: 'Teacher', bullets: [line, other] }], skills: [] }));

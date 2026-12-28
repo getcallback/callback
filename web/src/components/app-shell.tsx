@@ -6,32 +6,39 @@ import { Page } from "@/components/ui/page";
 import { callbackRoot } from "@/lib/callback";
 import { getProfilePath } from "@/lib/core/profile-path.mjs";
 import { resolveUserFileWriteTarget } from "@/lib/core/safe-write";
+import { loadYaml } from "@/lib/core/yaml-document.mjs";
+import { portalsConfigPath } from "@/lib/portals-config.mjs";
 import { readUser } from "@/lib/you/server";
 
-/** Every page reads the profile, and it is a file they can change by hand. With a mistake in it no page can load, so I say where the mistake is. */
-function readProfile() {
+/** Every page reads the profile and the companies I watch, and both are files they can change by hand. With a mistake in one no page can load, so I say where the mistake is. */
+function readTheirs(): { newHere: boolean; wrong?: { file: string; mistake: string; older: boolean } } {
+  const portals = portalsConfigPath(callbackRoot());
+  let [newHere, file] = [false, getProfilePath(callbackRoot())];
   try {
-    return { newHere: readUser() === null };
+    newHere = readUser() === null;
+    file = portals;
+    if (fs.existsSync(portals)) loadYaml(fs.readFileSync(portals, "utf8"));
+    return { newHere };
   } catch (err) {
     if ((err as Error).name !== "YAMLException") throw err;
-    const file = resolveUserFileWriteTarget(getProfilePath(callbackRoot()));
+    const target = resolveUserFileWriteTarget(file);
     const mistake = String(err).replace(/^YAMLException: /, ""); // with the lines around it, which its message leaves out for the logs
-    return { newHere: false, mistake, older: fs.readdirSync(path.dirname(file)).some((name) => name.startsWith(`${path.basename(file)}.bak-`)) };
+    return { newHere, wrong: { file, mistake, older: fs.readdirSync(path.dirname(target)).some((name) => name.startsWith(`${path.basename(target)}.bak-`)) } };
   }
 }
 
 export function AppShell({ children }: { children: React.ReactNode }) {
-  const { newHere, mistake, older } = readProfile();
+  const { newHere, wrong } = readTheirs();
   return (
     <>
       <a href="#main-content" className="sr-only rounded-xl bg-action px-4 py-3 text-sm font-medium text-action-ink focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50">Skip to the page</a>
       <div className="flex min-h-dvh max-md:flex-col">
         <Menu />
         <main id="main-content" tabIndex={-1} className="sheet min-w-0 flex-1 focus:outline-none">
-          {mistake ? (
-            <Page title="I cannot read one of your files" intro={`Nothing is lost. There is a mistake in ${getProfilePath(callbackRoot())}. Open that file in a text editor, correct the place below, save it, and load this page again.`}>
-              <pre tabIndex={0} aria-label="Where the mistake is" className="code max-w-reading overflow-x-auto rounded-2xl bg-soft px-5 py-4">{mistake}</pre>
-              {older && <p className="mt-4">Older versions are beside it. Their names start with profile.yml.bak.</p>}
+          {wrong ? (
+            <Page title="I cannot read one of your files" intro={`Nothing is lost. There is a mistake in ${wrong.file}. Open that file in a text editor, correct the place below, save it, and load this page again.`}>
+              <pre tabIndex={0} aria-label="Where the mistake is" className="code max-w-reading overflow-x-auto rounded-2xl bg-soft px-5 py-4">{wrong.mistake}</pre>
+              {wrong.older && <p className="mt-4">Older versions are beside it. Their names start with {path.basename(wrong.file)}.bak.</p>}
             </Page>
           ) : children}
         </main>

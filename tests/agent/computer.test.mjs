@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -66,6 +66,28 @@ test('a program that runs apart goes on by itself, and is known by what it was s
     process.kill(pid, 'SIGKILL');
   }
   await until(() => commandLine(pid) === '');
+});
+
+test('a log that has grown past 1 MB is put beside a new one, and no line of a program that still writes is lost', async (t) => {
+  const dir = folder(t);
+  const [log, morning, small] = ['worker.log', 'morning.log', 'small.log'].map((name) => path.join(dir, name));
+  const read = (file) => (existsSync(file) ? readFileSync(file, 'utf8') : '');
+  const pid = startApart(['-e', 'let n = 0; setInterval(() => console.log(`line ${n += 1}.`), 5)'], log);
+  try {
+    await until(() => read(log).includes('line 3.'));
+    for (const file of [log, morning]) appendFileSync(file, `${'x'.repeat(1_000_001)}\n`);
+    writeFileSync(small, 'one line\n');
+    startApart(['-e', 'console.log("the next one")'], log);
+    await until(() => read(log).includes('the next one'));
+    const now = Number(read(`${log}.old`).match(/line (\d+)\.\s*$/)?.[1] ?? 0);
+    await until(() => read(`${log}.old`).includes(`line ${now + 5}.`));
+  } finally {
+    process.kill(pid, 'SIGKILL');
+  }
+  const lines = [...`${read(`${log}.old`)}${read(log)}`.matchAll(/line (\d+)\./g)].map(([, n]) => Number(n));
+  assert.deepEqual(lines, lines.map((_, i) => i + 1), 'every line is there once');
+  assert.deepEqual([statSync(log).size < 100, existsSync(morning), statSync(`${morning}.old`).size > 1_000_000, read(small)], [true, false, true, 'one line\n']);
+  assert.deepEqual(readdirSync(dir).filter((name) => name.includes('lock')), []);
 });
 
 test('no program that runs apart opens a black window', ON_WINDOWS, async (t) => {

@@ -5,7 +5,7 @@ import { atsVendorOf, KNOWN_ATS_VENDORS } from '../engine/ats-vendor.mjs';
 import { boardOfPosting } from '../engine/confirm-at-employer.mjs';
 import { asciiFold } from '../engine/lib/ascii-fold.mjs';
 import { loadYaml } from '../engine/lib/yaml-document.mjs';
-import { readJson, readText, writeWhole } from './kits.mjs';
+import { asOneStep, readJson, readText, writeWhole } from './kits.mjs';
 import { hostOf } from './same-job.mjs';
 
 const EMPLOYERS = fileURLToPath(new URL('./employers/list.json', import.meta.url));
@@ -102,8 +102,9 @@ export function isNamedIn(text, company) {
 const ownersFile = (root) => path.join(root, 'data', 'board-owners.json');
 /** What I found when I asked employers' own sites which board is theirs. Keyed by board and company. */
 export const loadOwners = (root) => readJson(ownersFile(root)) ?? {};
-export function saveOwners(owners, root) {
-  writeWhole(ownersFile(root), JSON.stringify(owners, null, 1));
+/** Adds to what is known: another job may have asked in the meantime. */
+export function saveOwners(more, root) {
+  asOneStep(ownersFile(root), () => writeWhole(ownersFile(root), JSON.stringify({ ...loadOwners(root), ...more }, null, 1)));
 }
 export const ownerKey = (url, company) => `${boardOf(url).key} ${namesIn(company).map((words) => forms(words).at(-1) ?? words.join('')).join('/')}`;
 

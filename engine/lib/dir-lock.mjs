@@ -6,8 +6,9 @@
 //              lands in a lock that replaced ours in between.
 //   Read back: another process can delete our lock just after the stamp, and no error tells us. So the stamp and the
 //              identity of the directory are checked before the caller gets the lock.
-//   Reclaim:   a lock is stale when its owner is dead, or when it is older than the computer's last start. Age decides
-//              only when there is no stamp, and never under OWNERLESS_GRACE_MS: a new lock has no stamp yet.
+//   Reclaim:   a lock is stale when its owner is dead, when its number belongs to a program that began later, or when it
+//              is older than the computer's last start. Age decides only when there is no stamp, and never under
+//              OWNERLESS_GRACE_MS: a new lock has no stamp yet.
 //   Guard:     a reclaim stands behind a second directory, "<path>.lock.recover", and checks the identity again before
 //              it deletes. Otherwise two callers judge one lock stale, and the second deletes the first one's new lock.
 //   Release:   deletes only a directory that is still ours: the work can outlive the lock.
@@ -15,6 +16,7 @@
 // "Could not look" is never "not there". On Windows a live lock is unreadable for a moment while others touch it
 // (EPERM, EACCES, EBUSY), so it counts as held.
 
+import { spawnSync } from 'child_process';
 import { mkdirSync, rmSync, statSync, existsSync, writeFileSync, readFileSync } from 'fs';
 import { join, dirname } from 'path';
 import { randomUUID } from 'crypto';
@@ -197,6 +199,46 @@ function isFromBeforeStart(lockDir) {
   }
 }
 
+/** @type {Map<number, {began: number, at: number}>} */
+const asked = new Map();
+/**
+ * When the program with this number began, in ms: on Linux since the start of the computer, which no change of the clock
+ * moves, and elsewhere since 1970. NaN or 0 when nobody can say.
+ * @param {number} pid
+ * @returns {number}
+ */
+function beganAt(pid) {
+  if (process.platform === 'linux') {
+    // Field 22, in hundredths of a second. The name before it is in brackets and can have spaces and brackets of its own.
+    try { return Number(readFileSync(`/proc/${pid}/stat`, 'utf8').split(') ').pop()?.split(' ')[19]) * 10; } catch { return NaN; }
+  }
+  const known = asked.get(pid);
+  if (known && Date.now() - known.at < 60_000) return known.began; // Windows needs half a second to tell
+  const [program, ...args] = process.platform === 'win32'
+    ? ['powershell', '-NoProfile', '-NonInteractive', '-Command', `([DateTimeOffset](Get-CimInstance Win32_Process -Filter "ProcessId=${Number(pid)}").CreationDate).ToUnixTimeMilliseconds()`]
+    : ['ps', '-o', 'lstart=', '-p', String(pid)];
+  const { stdout } = spawnSync(program, args, { encoding: 'utf8', timeout: 5_000, windowsHide: true, env: { ...process.env, LC_ALL: 'C', TZ: 'UTC0' } });
+  const began = process.platform === 'win32' ? Number(stdout) : Date.parse(`${stdout} UTC`);
+  asked.set(pid, { began, at: Date.now() });
+  return began;
+}
+
+/** The same for this program, from what it wrote down when it began. */
+const ownStart = () => (process.platform === 'linux' ? beganAt(process.pid) : performance.timeOrigin);
+
+/**
+ * After a crash or a restart the number of the owner can go to another program, and that one always began later. Asked
+ * only of a lock that stands for longer than a moment, and never guessed: without an answer it is held.
+ * @param {string} lockDir
+ * @param {{pid: number, began?: Record<string, number>}} owner
+ * @returns {boolean}
+ */
+function isNumberOfAnother(lockDir, { pid, began }) {
+  const start = began?.[process.platform];
+  const made = statOrNull(lockDir)?.mtimeMs ?? Infinity;
+  return Number.isFinite(start) && Date.now() - made > OWNERLESS_GRACE_MS && beganAt(pid) > Number(start) + START_MARGIN_MS;
+}
+
 // Only STALE allows a delete. VANISHED means that nothing was there when we looked, and somebody can have taken the lock
 // since. LIVE means that somebody holds it, or that we could not tell.
 export const RECOVER_STALE = 'stale';
@@ -221,7 +263,7 @@ export function lockRecoveryVerdict(lockDir, staleMs) {
   if (owner?.pid) {
     if (!processIsAlive(owner.pid)) return RECOVER_STALE;
     if (activeTokens.has(owner.token)) return RECOVER_LIVE;
-    if (owner.pid !== process.pid) return isFromBeforeStart(lockDir) ? RECOVER_STALE : RECOVER_LIVE;
+    if (owner.pid !== process.pid) return isFromBeforeStart(lockDir) || isNumberOfAnother(lockDir, owner) ? RECOVER_STALE : RECOVER_LIVE;
     // Our pid, but no handle of ours: fall through to the age rule.
   }
   try {
@@ -392,6 +434,7 @@ function attemptDirLock(lockDir, state, options) {
       pid: process.pid,
       token: state.token,
       started_at: new Date().toISOString(),
+      began: { [process.platform]: ownStart() }, // by its system: a folder can be shared between two, and they count differently
       ...options.owner,
     }, null, 2), { flag: 'wx' });
   } catch (ownerErr) {
