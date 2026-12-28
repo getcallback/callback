@@ -1,0 +1,78 @@
+/** What the person keeps here and I could not read. Today says it, so that nothing is missing without a word. */
+import { existsSync } from 'node:fs';
+import path from 'node:path';
+import { loadTrackerRows, trackerStates } from '../engine/company-history.mjs';
+import { localToday } from '../engine/lib/local-today.mjs';
+import { listTree } from '../engine/lib/walk-tree.mjs';
+import { getCallbackRoot, resolveTrackerPath } from '../engine/path-resolver.mjs';
+import { unclearRow } from '../engine/tracker-utils.mjs';
+import { plainName } from './jobs.mjs';
+import { dayWords } from './timeline.mjs';
+
+const AT_ONCE = 3;
+/** The first few, and how many more there are. */
+const few = (lines, rest) => [...lines.slice(0, AT_ONCE), ...(lines.length > AT_ONCE ? [rest(lines.length - AT_ONCE)] : [])];
+const cut = (line) => (line.length > 60 ? `${line.slice(0, 59)}…` : line);
+/** The number of the report, which every screen knows an application by. */
+const reportOf = (row) => Number(row.report?.match(/\[(\d+)\]/)?.[1] ?? 0);
+
+/** Every row of the tracker that is on no list, or on one with its cells mixed up. `key`: the row as it stands, so it is a new one once they have changed it. */
+export function rowsLeftOut(root = getCallbackRoot()) {
+  const file = resolveTrackerPath(root).split(path.sep).slice(-2).join('/'); // with its folder, and short
+  const { rows, unread } = loadTrackerRows(root);
+  const states = trackerStates();
+  const taken = new Set(rows.map(reportOf));
+  let last = Math.max(0, ...taken, ...[...rows, ...unread].map(({ num }) => num ?? 0));
+  const numbered = (row) => {
+    const which = `Row #${row.num}, ${plainName(row.company) || 'with no company'},`;
+    if (taken.has(row.num)) return `${which} has no report number, and another application has its number. Write ${last += 1} under # and [${last}] under Report.`;
+    taken.add(row.num);
+    return `${which} has no report number. Write [${row.num}] under Report.`;
+  };
+  return [
+    ...unread.map(({ num, line }) => ({ key: line, say: num ? `Row #${num} is not written like the others: "${cut(line)}". Give it as many cells as they have, with a "|" at both ends.` : `This row has no number that I can read: "${cut(line)}". Write ${last += 1} under #.` })),
+    ...rows.flatMap((row) => {
+      const say = unclearRow(row, states, file) ?? (reportOf(row) ? null : numbered(row));
+      return say ? [{ key: row.raw, say }] : [];
+    }),
+  ].map((one) => ({ ...one, file }));
+}
+
+/** The note about these rows, or nothing. */
+export function aboutRows(rows) {
+  if (!rows.length) return [];
+  const one = rows.length === 1;
+  return [{
+    title: `I cannot read ${one ? 'one row' : `${rows.length} rows`} of ${rows[0].file}.`,
+    lines: [...few(rows.map(({ say }) => say), (more) => `I name the other ${more === 1 ? 'one' : more} when these are right.`), `Until ${one ? 'it is right, its application is' : 'they are right, their applications are'} missing or wrong here. I changed nothing in the file.`],
+  }];
+}
+
+/** I make these again by myself, so nothing of theirs is gone with one. */
+const MADE_AGAIN = /^data\/(?:(?:cache|logos)\/|(?:board-check|board-owners|claude-refused|morning|newest-version|source-reads|today)\.json)/;
+
+/** Every file that readJson put aside because it could not be read. `key`: where what it held is now. */
+export function putAside(applications, root = getCallbackRoot()) {
+  const found = ['data', 'output'].map((folder) => path.join(root, folder)).filter((folder) => existsSync(folder)).flatMap((folder) => listTree(folder, { match: /\.damaged-\d+$/, skip: ({ name }) => name === 'job-posts' }));
+  return found.map((file) => path.relative(root, file).split(path.sep).join('/')).flatMap((key) => {
+    const [, file, at] = key.match(/^(.+)\.damaged-(\d+)$/);
+    if (MADE_AGAIN.test(file)) return [];
+    const n = file.match(/^data\/applications\/0*(\d+)\.json$/)?.[1];
+    const company = applications.find((a) => a.n === n)?.company;
+    return [{ key, say: `On ${dayWords(localToday(new Date(Number(at))))} I found ${file} damaged${company ? `. It has what I prepared for ${company}` : ''}. What is left of it is in ${key}.` }];
+  });
+}
+
+/** The note about these files, or nothing. `copy`: when they last made a copy of everything. */
+export function aboutFiles(files, copy) {
+  if (!files.length) return [];
+  const [one, it] = files.length === 1 ? [true, 'it'] : [false, 'them'];
+  return [{
+    title: `I could not read ${one ? 'one' : files.length} of your files.`,
+    lines: [
+      ...few(files.map(({ say }) => say), (more) => `${more === 1 ? 'One more is' : `${more} more are`} in the same folders, with "damaged" in the name.`),
+      `${one ? 'It is' : 'They are'} missing here now. ${copy ? `Your copy from ${dayWords(localToday(new Date(copy)))} may have ${it}. Bring ${it} back before you save a new copy.` : `There is no copy of your files to bring ${it} back from, so ask me again for what you miss. Save a copy now, and the next time I can bring such a file back.`}`,
+    ],
+    button: copy ? `Bring ${it} back` : 'Keep a copy',
+  }];
+}

@@ -1141,9 +1141,9 @@ export async function mergeTracker(options = {}) {
     }
     for (const { num, line } of unreadRows(appLines, COLMAP)) {
       if (parseAppLine(line)) continue;
-      usedNumbers.add(num);
-      maxNum = Math.max(maxNum, num);
-      console.warn(`⚠️  Row #${num} cannot be read, so it stays as it is and its job is missing in the app. Write it like the other rows, with as many cells and a | at both ends: ${line}`);
+      if (num) usedNumbers.add(num);
+      maxNum = Math.max(maxNum, num ?? 0);
+      console.warn(`⚠️  ${num ? `Row #${num}` : 'A row without a number'} cannot be read, so it stays as it is and its job is missing in the app. Write it like the other rows, with as many cells and a | at both ends: ${line}`);
     }
 
     console.log(`📊 Existing: ${existingApps.length} entries, max #${maxNum}`);

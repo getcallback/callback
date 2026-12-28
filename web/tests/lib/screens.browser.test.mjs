@@ -387,19 +387,20 @@ test("every screen works in light, in dark and on a phone", { skip: liveServerSk
     await page.close();
   });
 
-  await t.test("a mistake in the profile is said in words, with the place, and the page is back once it is fixed", async () => {
-    const profile = path.join(root, "config", "profile.yml");
-    const was = fs.readFileSync(profile, "utf8");
+  await t.test("a mistake in the profile or in the companies I watch is said in words, with the place, and the page is back once it is fixed", async () => {
     const page = await browser.newPage();
     const title = async () => { await page.goto(url, { waitUntil: "load" }); return page.locator("h1").first().innerText(); };
-    fs.writeFileSync(profile, `${was}\nbroken: [one\n`);
-    try {
-      assert.equal(await title(), "I cannot read one of your files");
-      assert.match(await page.locator("main pre").innerText(), /broken: \[one/);
-    } finally {
-      fs.writeFileSync(profile, was);
+    for (const file of [path.join(root, "config", "profile.yml"), path.join(root, "portals.yml")]) {
+      const was = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : null;
+      fs.writeFileSync(file, `${was ?? ""}\nbroken: [one\n`);
+      try {
+        assert.equal(await title(), "I cannot read one of your files");
+        assert.match(await page.locator("main").innerText(), new RegExp(`${path.basename(file)}[^]*broken: \\[one`));
+      } finally {
+        if (was === null) fs.rmSync(file); else fs.writeFileSync(file, was);
+      }
+      assert.notEqual(await title(), "I cannot read one of your files");
     }
-    assert.notEqual(await title(), "I cannot read one of your files");
     await page.close();
   });
 

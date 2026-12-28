@@ -3,10 +3,11 @@
 // Imports nothing that npm brings, so setup.mjs can use it before the parts are there.
 
 import { spawn, spawnSync } from 'node:child_process';
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { releaseOrWarn, tryAcquireDirLockSync } from './dir-lock.mjs';
 import { renameSyncWithRetry } from './rename-retry.mjs';
 
 export const [MAC, WIN] = [process.platform === 'darwin', process.platform === 'win32'];
@@ -48,8 +49,25 @@ export function commandLine(pid) {
   try { return MAC ? spawnSync('ps', ['-o', 'command=', '-p', String(pid)], { encoding: 'utf8' }).stdout : readFileSync(`/proc/${pid}/cmdline`, 'utf8').replaceAll('\0', ' '); } catch { return ''; }
 }
 
+const LOG_SIZE = 1_000_000;
+/**
+ * A log that has grown past 1 MB becomes `<name>.log.old`, over the one before, and a new one begins. A program that is
+ * still writing goes on in the old one, so no line of it is lost. All logs of the folder, because on a Mac and on Linux
+ * the computer itself opens the one of the morning.
+ */
+function trimLogs(folder) {
+  let lock;
+  try {
+    lock = tryAcquireDirLockSync(path.join(folder, 'logs.lock'), { staleMs: 2_000 }); // two at once would put a new log over the old one
+    if (lock) for (const file of readdirSync(folder).filter((name) => name.endsWith('.log')).map((name) => path.join(folder, name))) if (statSync(file).size > LOG_SIZE) renameSyncWithRetry(file, `${file}.old`);
+  } catch { /* It is open on Windows, or the disk is full. What was asked for starts all the same, and the next start tries again. */ } finally {
+    if (lock) releaseOrWarn(lock);
+  }
+}
+
 /** Run a script of ours apart from this program, so that it goes on when this one ends. What it prints goes to the end of `log`. @returns its number */
 export function startApart(argv, log, { cwd = ROOT, env = process.env } = {}) {
+  trimLogs(path.dirname(log));
   const out = openSync(log, 'a');
   const child = spawn(process.execPath, [...(WIN ? ['--import', new URL('./no-console.mjs', import.meta.url).href] : []), ...argv], { cwd, env, detached: true, windowsHide: true, stdio: ['ignore', out, out] });
   child.unref();

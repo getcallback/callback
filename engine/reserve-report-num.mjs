@@ -76,7 +76,7 @@ function occupiedFromTracker(trackerPath) {
       if (reportNum > 0) occupied.add(reportNum);
     }
   }
-  for (const { num } of unreadRows(lines, colmap, parseOptions)) occupied.add(num);
+  for (const { num } of unreadRows(lines, colmap, parseOptions)) if (num) occupied.add(num);
   return occupied;
 }
 

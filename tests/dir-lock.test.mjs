@@ -281,6 +281,32 @@ test('a lock from before the computer started does not count, even when its numb
   lock.release();
 });
 
+test('a number that went to another program after a crash does not hold a lock, and the program that made a lock does', async (t) => {
+  const lockDir = join(scratch(t, 'dir-lock-number-'), 'x.lock');
+  const holder = spawn(process.execPath, ['--input-type=module', '-e', `const { tryAcquireDirLockSync } = await import(${JSON.stringify(new URL('../engine/lib/dir-lock.mjs', import.meta.url).href)});
+    tryAcquireDirLockSync(${JSON.stringify(lockDir)}, { staleMs: 60_000 }); console.log('held'); setInterval(() => {}, 1 << 30);`], { stdio: ['ignore', 'pipe', 'inherit'] });
+  t.after(() => holder.kill());
+  await new Promise((resolve) => holder.stdout.once('data', resolve));
+  const stampFile = join(lockDir, 'owner.json');
+  const stamp = JSON.parse(readFileSync(stampFile, 'utf-8'));
+  assert.equal(stamp.pid, holder.pid);
+  assert.ok(Number.isFinite(stamp.began[process.platform]), 'it says when its program began');
+  const verdict = (began) => {
+    fs.writeFileSync(stampFile, JSON.stringify({ ...stamp, began }));
+    utimesSync(lockDir, new Date(Date.now() - 10_000), new Date(Date.now() - 10_000));
+    return lockRecoveryVerdict(lockDir, 1);
+  };
+  const earlier = (ms) => ({ [process.platform]: stamp.began[process.platform] - ms });
+  assert.equal(verdict(stamp.began), RECOVER_LIVE, 'its own program still runs, however long it takes');
+  assert.equal(verdict(earlier(2_000)), RECOVER_LIVE, 'too close to tell');
+  assert.equal(verdict(undefined), RECOVER_LIVE, 'an older version did not say when it began');
+  assert.equal(verdict({ another: 0 }), RECOVER_LIVE, 'another system counts in its own way');
+  assert.equal(verdict(earlier(60_000)), RECOVER_STALE, 'who has the number now began a minute later');
+  const lock = tryAcquireDirLockSync(lockDir, { staleMs: 60_000 });
+  assert.equal(lock?.staleRecovered, true);
+  lock.release();
+});
+
 // A plain file at the lock path is a leftover of an older O_EXCL lock. It has no owner, so the age rule decides.
 test('a leftover lock file at the lock path is judged by age, not pinned live for ever', async (t) => {
   const dir = scratch(t, 'dir-lock-file-');

@@ -299,13 +299,13 @@ export function parseTrackerRow(line, colmap = LEGACY_COLMAP, { allowTabs = fals
 }
 
 /**
- * The rows of the tracker's own table that have a number and cannot be read, such as one typed with too few cells.
- * Their numbers are taken. Another table in the file is not ours.
+ * The rows of the tracker's own table that cannot be read, such as one typed with too few cells. Their numbers are
+ * taken, and `num` is null for a row without one. Another table in the file is not ours.
  *
  * @param {string[]} lines - All lines of applications.md.
  * @param {Object<string,number>} colmap - From resolveColumns().
  * @param {{allowTabs?: boolean, allowIndentation?: boolean}} [options] - As the caller gives them to parseTrackerRow().
- * @returns {{num: number, line: string}[]}
+ * @returns {{num: number|null, line: string}[]}
  */
 export function unreadRows(lines, colmap, options) {
   let ours = false;
@@ -315,7 +315,11 @@ export function unreadRows(lines, colmap, options) {
     // Without its first pipe a row is still one in Markdown.
     const cell = splitTrackerCells(/^\s*\|/.test(line) ? line : `|${line}`)[colmap.num]?.trim() ?? '';
     const num = /^\d+$/.test(cell) ? Number(cell) : 0;
-    return num > 0 && Number.isSafeInteger(num) ? [{ num, line: line.trim() }] : [];
+    const text = line.trim();
+    if (num > 0 && Number.isSafeInteger(num)) return [{ num, line: text }];
+    // Prose with a "|" in it, an empty row and the head of the next table have no number either, and are no rows of ours.
+    const isRow = text.startsWith('|') && /[\p{L}\p{N}]/u.test(text) && !isHeaderRow(text) && !isSeparatorRow((lines[i + 1] ?? '').trim());
+    return isRow ? [{ num: null, line: text }] : [];
   });
 }
 

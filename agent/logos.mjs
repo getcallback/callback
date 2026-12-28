@@ -10,7 +10,7 @@ import { loadCompanies } from './companies.mjs';
 import { loadEmployers } from './employers.mjs';
 import { loadPost, loadReads } from './job-reads.mjs';
 import { loadJobs } from './jobs.mjs';
-import { readJson, writeWhole } from './kits.mjs';
+import { asOneStep, readJson, writeWhole } from './kits.mjs';
 import { isOnline } from './online.mjs';
 import { loadResearch } from './research.mjs';
 import { closedToRobots, refusesSoftware } from './refused.mjs';
@@ -167,6 +167,7 @@ export async function findLogos(root = getCallbackRoot(), { find = findLogo, rea
     if (website && companies.has(logoKey(name))) companies.get(logoKey(name)).website = website;
   }
   const index = Object.assign(Object.create(null), readIndex(root));
+  const looked = {};
   const wanted = [...companies].filter(([key]) => !index[key] || (!index[key].file && now - Date.parse(index[key].at) > ASK_AGAIN_DAYS * 86_400_000));
   const queue = wanted.values();
   // Known by hand, so it holds for Google or GitHub too, whose sites are otherwise somebody else's page.
@@ -176,9 +177,12 @@ export async function findLogos(root = getCallbackRoot(), { find = findLogo, rea
       const logo = await find({ ...company, own: sites.get(key), text: `${company.id ? loadPost(company.id, root) ?? '' : ''} ${JSON.stringify(loadResearch(company.name, root) ?? '')}` }).catch(() => null);
       const file = logo ? `${key}.${logo.kind}` : null;
       if (logo) writeWhole(path.join(root, 'data', 'logos', file), logo.picture);
-      if (logo || await reach()) index[key] = { file, at: new Date(now).toISOString() }; // without internet no site has one
+      if (logo || await reach()) looked[key] = { file, at: new Date(now).toISOString() }; // without internet no site has one
     }
   }));
-  writeWhole(indexFile(root), `${JSON.stringify(index, null, 1)}\n`);
-  return { looked: wanted.length, found: wanted.filter(([key]) => index[key]?.file).length, have: Object.values(index).filter((entry) => entry.file).length };
+  return asOneStep(indexFile(root), () => {
+    const all = { ...readIndex(root), ...looked }; // read again: another look may have ended in the meantime
+    writeWhole(indexFile(root), `${JSON.stringify(all, null, 1)}\n`);
+    return { looked: wanted.length, found: Object.values(looked).filter(({ file }) => file).length, have: Object.values(all).filter(({ file }) => file).length };
+  });
 }

@@ -18,6 +18,7 @@ import { WORTH_APPLYING } from './score.mjs';
 import { settling, signedFor } from './settle.mjs';
 import { permitDay, permitPace } from './sponsor.mjs';
 import { clock, daysFrom, dayWords, plus } from './timeline.mjs';
+import { aboutFiles, aboutRows, putAside, rowsLeftOut } from './unread.mjs';
 import { listWork } from './work.mjs';
 
 const ON_SCREEN = 3;
@@ -281,6 +282,18 @@ function keepShown(root, day, list, jobs) {
   if (added.length || kept.length < Object.keys(since).length) saveVisit(path.join(root, 'data', VISIT), { ...readJson(path.join(root, 'data', VISIT)), jobs: Object.fromEntries([...kept, ...added]) });
 }
 
+/** What I could not read of theirs stands here for this many days from the first one it was shown on. */
+const UNREAD_STANDS = 7;
+function unreadNow(applications, root, day, { visit = false } = {}) {
+  const file = path.join(root, 'data', VISIT);
+  const [rows, files] = [rowsLeftOut(root), putAside(applications, root)];
+  const since = readJson(file)?.unread ?? {};
+  const from = Object.fromEntries([...rows, ...files].map(({ key }) => [key, since[key] ?? day]));
+  if (visit && JSON.stringify(from) !== JSON.stringify(since)) saveVisit(file, { ...readJson(file), unread: from });
+  const [newRows, newFiles] = [rows, files].map((all) => all.filter(({ key }) => daysFrom(from[key], day) < UNREAD_STANDS));
+  return [...aboutRows(newRows), ...aboutFiles(newFiles, newFiles.length ? lastCopy(root) : null)];
+}
+
 /** A copy older than this many days is worth a line, and so is having none after as many days here. */
 const COPY_AGES = 30;
 /** Said on one day, and not again for as many days. */
@@ -378,7 +391,7 @@ export function todayNow({ applications, jobs, schedule = null }, root = getCall
   if (screen.next.kind === 'quiet' && questions.length) Object.assign(screen.next, { title: `${count(questions.length, 'question')} for you, and nothing else today.`, why: 'I continue without the answer if you would rather not say.', button: null });
   return {
     ...screen, questions, signed: signed && { n: signed.n, company: signed.company, keeps: signed.keeps }, permit: permit && { ...permit, pace }, away: since && !signed ? whileAway({ since, day, back, applications, jobs, looked: lookedAt(schedule?.last), resting: resting.filter((q) => daysFrom(q.shown, since) < RESTS_AFTER) }) : null,
-    stuck: signed ? null : stuck({ work: listWork(root), last: schedule?.last ?? null, looks, now }),
+    unread: unreadNow(applications, root, day, { visit }), stuck: signed ? null : stuck({ work: listWork(root), last: schedule?.last ?? null, looks, now }),
     // One line at a time: what can be said on any other day waits for the next one.
     aside, newer: aside ? null : newerVersion(root), copy: aside ? null : copyDue(root, day, { visit }),
   };

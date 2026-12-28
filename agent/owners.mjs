@@ -73,7 +73,7 @@ export async function findOwners(doubts, { root = getCallbackRoot(), step = () =
   await inParallel(asked, AT_ONCE, async ([key, { url, company, website }]) => {
     const answer = await askSite(url, company, { website });
     // Without internet no site answers, and that is not a no.
-    if (answer.linked || await reach()) saveOwners({ ...loadOwners(root), [key]: { ...answer, at: new Date(now).toISOString() } }, root); // read again: another job may have asked in the meantime
+    if (answer.linked || await reach()) saveOwners({ [key]: { ...answer, at: new Date(now).toISOString() } }, root);
     if (answer.linked) linked += 1;
     done += 1;
     step(`Checking whose hiring pages these are: ${done} of ${asked.length}`);
