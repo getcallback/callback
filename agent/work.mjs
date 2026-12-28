@@ -114,6 +114,17 @@ export const listWork = (root) => listIn(workDir(root));
 /** The app and the worker both change the queue, and neither may undo the other. */
 const inQueue = (root, step) => asOneStep(path.join(workDir(root), 'queue'), step);
 
+const pastDir = (root) => path.join(workDir(root), 'past');
+const pastFile = ({ id, endedAt }, root) => path.join(pastDir(root), `${id}-${Date.parse(endedAt)}.json`);
+/** What was finished, and then asked for again. Only Activity reads it, so that a day keeps all that was done on it. */
+export const pastWork = (root) => listIn(pastDir(root));
+/** Save it under a name that finished work may still have. @param {object[]} known the queue as it stands */
+function takePlace(item, known, root) {
+  const before = known.find(({ id, status }) => id === item.id && status === 'done');
+  if (before) writeWhole(pastFile(before, root), JSON.stringify({ ...before, input: null }, null, 1));
+  save(item, root);
+}
+
 /** Who asked, me or them, makes no difference to the work. */
 const wordsOf = (input) => JSON.stringify({ ...input, auto: undefined });
 /** I chose it myself and said nothing more, so any request about the same covers it. */
@@ -150,7 +161,7 @@ export function addWork({ kind, subject, label, input = null }, root) {
     const item = { id: twin?.id ?? freeId(kind, subject, all), kind, subject: String(subject), label: label || KINDS[kind], input: twin?.status === 'waiting' && input?.auto ? twin.input : input, status: 'queued', step: null, addedAt: new Date().toISOString() };
     // The same thing asked for again after a stop: what was finished then still is.
     if (twin?.kept && wordsOf(twin.input) === wordsOf(item.input)) item.kept = twin.kept;
-    save(item, root);
+    takePlace(item, all, root);
     return item;
   });
 }
@@ -184,6 +195,7 @@ function tidy(root) {
       if (kinds.has(kind) && now - Date.parse(endedAt) > KEPT_FOR_MS && !isTheirs(input)) rmSync(fileOf(id, root), { force: true });
       kinds.add(kind);
     }
+    for (const item of pastWork(root)) if (now - Date.parse(item.endedAt) > KEPT_FOR_MS) rmSync(pastFile(item, root), { force: true });
   });
   tidyReads(root);
 }
@@ -265,7 +277,7 @@ export function wakeWork(root, { start = startWorker } = {}) {
       const known = listWork(root);
       const covers = isTheirs(item.input) ? (one) => wordsOf(one.input) === wordsOf(item.input) : (one) => one.status !== 'failed';
       if (tooOld(item) || known.filter(isWork(item.kind, item.subject)).some(covers)) continue;
-      save({ ...item, id: freeId(item.kind, item.subject, known), status: 'queued', step: null, error: null }, root);
+      takePlace({ ...item, id: freeId(item.kind, item.subject, known), status: 'queued', step: null, error: null }, known, root);
     }
   });
   rmSync(restingDir(root), { recursive: true, force: true });

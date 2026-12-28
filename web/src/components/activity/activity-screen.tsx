@@ -34,14 +34,15 @@ const lastAt = (item: Work) => item.endedAt ?? item.addedAt;
 const link = "inline-flex min-h-11 items-center link";
 const QUIET = "inline-flex min-h-11 items-center text-quiet press -mx-2 rounded-lg px-2 hover:bg-fill hover:text-ink";
 
-export function ActivityScreen({ loaded, runs, morning, loadedAt }: { loaded: Work[]; runs: Day[]; morning: Morning | null; loadedAt: number }) {
+/** `past`: what was done and has been asked for again since. */
+export function ActivityScreen({ loaded, past, runs, morning, loadedAt }: { loaded: Work[]; past: Work[]; runs: Day[]; morning: Morning | null; loadedAt: number }) {
   const router = useRouter();
   const live = useWork();
   const blocked = useBlocked();
   const [removed, setRemoved] = useState<ReadonlySet<string>>(new Set());
   const [problem, setProblem] = useState<string | null>(null);
   const all = live.length ? live : loaded;
-  const work = useMemo(() => worthSaying(all).filter((item) => !removed.has(keyOf(item))).sort((a, b) => lastAt(b).localeCompare(lastAt(a))), [all, removed]);
+  const work = useMemo(() => worthSaying([...all, ...past]).filter((item) => !removed.has(keyOf(item))).sort((a, b) => lastAt(b).localeCompare(lastAt(a))), [all, past, removed]);
 
   const [now, setNow] = useState(loadedAt);
   useEffect(() => {
