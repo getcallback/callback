@@ -48,7 +48,9 @@ test('an answer settles what it says in passing, and one unclear answer gets one
 
 test('an answer keeps the question it was given to, which is no proof by itself', async (t) => {
   const root = home(t);
-  askInTalk([{ ...WHO, kind: 'changed' }], root);
+  askInTalk([{ ...WHO, kind: 'changed' }, HOW_MANY], root);
+  await answerTalk(id(root, HOW_MANY.ask), { words: 'About 40' }, root, { ask: heard() });
+  assert.match(theirWords(digest(root)), /^- Built the order screens in React: Said by them on [\d-]+: "About 40"$/m); // so a CV may say both in one line
   await answerTalk(id(root, WHO.ask), { words: 'Around 90 thousand on a Monday' }, root, { ask: heard() });
   assert.match(digest(root), /^- Kite: A small thing: Asked "Who uses Kite\?" Said by them on [\d-]+: "Around 90 thousand on a Monday"$/m);
   assert.doesNotMatch(theirWords(digest(root)), /Who uses/);
