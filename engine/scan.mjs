@@ -24,12 +24,11 @@
  *   node engine/scan.mjs                  # scan all enabled companies
  *   node engine/scan.mjs --dry-run        # preview without writing files
  *   node engine/scan.mjs --company Cohere # scan a single company
- *   node engine/scan.mjs --since 7                    # postings from the last 7 days
  *   node engine/scan.mjs --quiet                      # accepted for scripts that pass it; the output is the same
  *   node engine/scan.mjs --help                       # print this usage block and exit
  */
 
-import { buildWorkplacePolicy, countryKeywordCodes, countrySlot, homeCountryCodes, isCountryKeyword, isRemoteAtHome, namesHome, namesPlaceOutsideHome, placeCountryCodes, withUsStateComma, withoutCityCountryCode, withoutForeignRegionCode } from './providers/_country.mjs';
+import { countryKeywordCodes, countryName, countrySlot, homeCountryCodes, isCountryKeyword, isRemoteAtHome, knownCity, namesHome, namesPlaceOutsideHome, placeCountryCodes, withUsStateComma, withoutCityCountryCode, withoutForeignRegionCode } from './providers/_country.mjs';
 import {
   closeSync,
   existsSync,
@@ -51,15 +50,13 @@ import { loadYaml } from './lib/yaml-document.mjs';
 
 import { makeHttpCtx } from './providers/_http.mjs';
 import { isCloudflareChallenge, isRefusal } from './lib/refusal.mjs';
-import { configureHostPacing, hostPacingStats } from './providers/_host-pacing.mjs';
+import { configureHostPacing } from './providers/_host-pacing.mjs';
 import { formatHttpCacheWindow, httpCacheStats, resolveHttpCacheTtlMs, withHttpCache } from './providers/_http-cache.mjs';
-import { buildTrustValidator } from './providers/_trust-validator.mjs';
 import { loadProviders, resolveProvider } from './providers/_registry.mjs';
 import { normalizeWorkplaceType } from './providers/_workplace-type.mjs';
 import { openProviderIdCache, PROVIDER_ID_CACHE_DIR } from './provider-id-cache.mjs';
 import { classifyFetchError } from './verify-portals.mjs';
 import { portalTopLevelTypos } from './validate-portals.mjs';
-import { fingerprintText, findCrossListings } from './fingerprint-core.mjs';
 import { listingKeyOf } from './listing-fingerprint.mjs';
 import { resolveColumns, parseTrackerRow, normalizeTextKey, extractReqNumber, REQ_NUMBER_RE } from './tracker-parse.mjs';
 import { workdayDedupKey, stripWorkdayRepostSuffix, isWorkdayJobUrl } from './providers/workday.mjs';
@@ -67,22 +64,20 @@ import { normalizeCompany, appendLedgerRows, companiesMatchIgnoringCorporateForm
 import { renameSyncWithRetry } from './lib/rename-retry.mjs';
 import { normalizeCompanyName } from './invite-match.mjs';
 import { withPipelineLock } from './pipeline-lock.mjs';
-import { compileKeyword, compilePositiveKeyword, compileContentKeyword, buildTitleFilter, foldTitle, foldContentText, compileContentTraits } from './title-keywords.mjs';
+import { buildTitleFilter } from './title-keywords.mjs';
 import { flagValue, hasFlag, validateFlags } from './lib/cli-flags.mjs';
-import { withPortalHealthLock } from './portal-health-lock.mjs';
 import { localToday } from './lib/local-today.mjs';
 import { printScanSummaryHeader } from './lib/scan-summary-marker.mjs';
 import { isMainModule } from './lib/is-main-module.mjs';
-import { ignoredSettings, warnIgnoredSettings } from './lib/scan-settings.mjs';
+import { fromTheirFiles, ignoredSettings, retiredSettings, warnIgnoredSettings } from './lib/scan-settings.mjs';
 import { OBSERVATIONAL_SCAN_HISTORY_STATUSES, SCAN_HISTORY_COLUMNS, forEachScanHistoryLine, parseScanHistoryLine, parsedScanHistory, scanHistoryCell, scanHistoryRawCell } from './lib/scan-history-columns.mjs';
 import { closesAtIso } from './lib/posting-close.mjs';
 import { normalizeLocation, USPS_STATES } from './lib/location-normalize.mjs';
 import { escapeFormulaCell } from './lib/tsv-formula-escape.mjs';
 import { sectionKind } from './lib/pipeline-sections.mjs';
-import { canonicalJobKey, stripTrackingParams, LANGUAGE_PARAMS, languageSubtag, promoteKnownFragmentIdentity, canonicalizeKnownPostingUrl, googleCareersJobId } from './url-key.mjs';
+import { canonicalJobKey, stripTrackingParams, LANGUAGE_PARAMS, promoteKnownFragmentIdentity, canonicalizeKnownPostingUrl, googleCareersJobId } from './url-key.mjs';
 import { getCallbackRoot, getProfilePath, hasProfileOverride, resolvePipelinePath } from './path-resolver.mjs';
-import { resolveExperienceFilter, applyExperienceFilter } from './jd-years.mjs';
-import { normalizeEmploymentType, parseEmploymentTypeFilterConfig } from './providers/_employment-type.mjs';
+import { normalizeEmploymentType } from './providers/_employment-type.mjs';
 import { buildStaffingAgencyFilter, AGENCY_FLAG_NOTE } from './lib/staffing-agency-filter.mjs';
 
 const CODE_ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
@@ -101,16 +96,13 @@ const parseYaml = loadYaml;
 // ── Config ──────────────────────────────────────────────────────────
 import { resolveTrackerPath } from './path-resolver.mjs';
 import { applyEntryResponseCap } from './lib/entry-response-cap.mjs';
-import { locationNameVariants, localizedTitleSignalsRemote } from './providers/_location-names.mjs';
+import { locationNameVariants, localizedTitleSignalsRemote, placeName } from './providers/_location-names.mjs';
 import { applyEntryTimeout } from './lib/entry-timeout.mjs';
-import { boardTruncation, describeTruncation, partialBoardsNote, partialRepeatHints } from './lib/board-truncation.mjs';
+import { boardTruncation } from './lib/board-truncation.mjs';
 import { LOCAL_JD_REF, entryLocalRef, entryPosting, entryUrl, pipelineEntries } from './lib/pipeline-md.mjs';
 
 export const PORTALS_PATH = process.env.CALLBACK_PORTALS || path.join(DATA_ROOT, 'portals.yml');
-// An explicit override wins; otherwise the root fixed above, since the .env just
-// loaded may name another CALLBACK_ROOT that getProfilePath() would follow.
-const PROFILE_PATH = hasProfileOverride() ? getProfilePath() : getProfilePath(DATA_ROOT);
-// Overridable for the same reason the two inputs above are. A second
+// Overridable for the same reason the input above is. A second
 // search lane - a bridge/income track, a career-change track, a partner sharing
 // the checkout - already gets its own portals.yml and profile, but without these
 // two it still writes into the one inbox and the one dedup history. That is not
@@ -133,8 +125,7 @@ export const APPLICATIONS_PATH = resolveTrackerPath(DATA_ROOT);
 const PROVIDERS_DIR = path.resolve(CODE_ROOT, 'engine', 'providers');
 
 // No directory creation at import time. Every writer below creates its
-// own parent before its first write — scan-history (appendToScanHistory),
-// portal-health (appendPortalHealth) — and
+// own parent before its first write — scan-history (appendToScanHistory) — and
 // pipeline.md goes through pipeline-lock.mjs, which creates data/ for the same
 // reason. applications.md and blacklist.md are read-only here. Importing this
 // module must stay side-effect free: a sibling that only reads a constant used
@@ -249,167 +240,6 @@ export function emitJsonReceipt(receipt, exitCode) {
 // How a keyword matches text lives in title-keywords.mjs, because
 // other code needs it too and cannot import this file (scan.mjs
 // creates data/ at import time).
-
-// ── Declared-field whitelists ──────────────────────────────
-// A title whitelist cannot express "this posting is in an occupation I want"
-// on a board that publishes an occupation code, because one title maps to
-// several occupations and one occupation to unboundedly many titles.
-//
-// A target therefore declares WHICH FIELD its whitelist reads. Default is
-// `title`, so a portals.yml that says nothing behaves byte-for-byte as before.
-//
-//   field_filters:            # top level, optional
-//     noc:
-//       positive: ["stem:22", "stem:13"]
-//   job_boards:
-//     - name: Job Bank — help desk
-//       filter_on: noc        # string, or array (AND), default ["title"]
-//
-// No new matching semantics anywhere: each block is compiled by the same
-// buildTitleFilter() as title_filter, so `word:`/`stem:`/substring and the
-// word-boundary rules from an earlier change stay identical across every field.
-//
-// `title` is deliberately not a key in field_filters: it routes to the
-// existing top-level config.title_filter, the same compiled object as before.
-
-/**
- * @param {unknown} value - a target's `filter_on`: string, array, or absent.
- * @returns {string[]} unique field names to gate on, in declared order,
- *   defaulting to ["title"]. Unique, because presence is counted once per
- *   field per job: a repeated field would double every count in the warning.
- */
-export function normalizeFilterOn(value) {
-  const list = (Array.isArray(value) ? value : [value])
-    .filter(f => typeof f === 'string')
-    .map(f => f.trim())
-    .filter(Boolean);
-  return list.length > 0 ? [...new Set(list)] : ['title'];
-}
-
-// Key for the per-(target, field) presence counters. Keyed by the target's
-// index in `targets`, not its name: two enabled targets may share a name,
-// and their counters must stay apart.
-export function declaredFieldKey(targetId, field) {
-  return JSON.stringify([targetId, field]);
-}
-
-/**
- * Whether a posting lacks a declared field. The gate cannot judge such a
- * posting, so it passes and is counted — dropping it would be the same silent
- * loss this feature exists to end, with the sign flipped.
- * @param {unknown} value - `job[field]`
- * @returns {boolean}
- */
-export function isFieldAbsent(value) {
-  return value === undefined || value === null || String(value).trim() === '';
-}
-
-// Own scalar properties only: `filter_on: constructor` must not read
-// Object.prototype, and an object value has no safe String() to judge.
-export function declaredFieldValue(job, field) {
-  const value = Object.hasOwn(job, field) ? job[field] : undefined;
-  return ['string', 'number', 'boolean'].includes(typeof value) ? value : undefined;
-}
-
-// ── Title filter overrides (per-company broadened title net) ───────
-// Optional. `title_filter_overrides` in portals.yml lets specific companies
-// (matched by an explicit slug list — the company/tenant slug the scanner
-// already derives from the job-board-aggregator dataset entry, e.g. the
-// Workday tenant "uwaterloo") opt into a WIDER positive keyword net than the
-// global `title_filter.positive`, without loosening the global filter for
-// every other company in the sweep. Distinct from (and composes cleanly
-// with) `content_filter.by_title_keyword`, which scopes a stricter
-// description-level check to specific title keywords — this scopes a
-// broader title-level net to specific companies.
-//
-// Shape:
-//   title_filter_overrides:
-//     - companies: ["uwaterloo", "ubc", "fanshawec"]
-//       positive_extra:
-//         - "Administrator"
-//         - "Coordinator"
-//
-// v1 keeps matching simple and explicit: a literal (case-insensitive) slug
-// list, no fuzzy company-type inference, no domain heuristics.
-export function buildTitleFilterOverrides(overrides) {
-  const map = new Map();
-  if (!Array.isArray(overrides)) return map;
-  for (const entry of overrides) {
-    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue;
-    const companies = Array.isArray(entry.companies) ? entry.companies : [];
-    const extraRaw = Array.isArray(entry.positive_extra) ? entry.positive_extra : [];
-    // compilePositiveKeyword (not compileKeyword) so positive_extra supports
-    // the same AND-groups / `word:`/`stem:` prefixes as title_filter.positive —
-    // it is an additive positive list, so it should behave like one. foldTitle
-    // (not toLowerCase) for the same reason: buildTitleFilter folds both sides
-    // (accents, an earlier change whitespace), and so must an extra keyword.
-    const matchers = extraRaw
-      .filter(k => typeof k === 'string')
-      .map(k => foldTitle(k).trim())
-      .filter(k => k.length > 0)
-      .map(compilePositiveKeyword);
-    if (matchers.length === 0) continue; // nothing to add — skip the entry entirely
-    for (const slug of companies) {
-      if (typeof slug !== 'string' || !slug.trim()) continue;
-      const key = slug.trim().toLowerCase();
-      map.set(key, (map.get(key) || []).concat(matchers));
-    }
-  }
-  return map;
-}
-
-// Wraps buildTitleFilter() with per-company overrides from
-// buildTitleFilterOverrides(). Returns (title, companySlug) => boolean:
-//   - if the global title_filter already matches, pass (companySlug unused)
-//   - else, if companySlug has override entries, pass when any of its
-//     positive_extra keywords match AND no global negative keyword matches
-//   - a company with no override entry behaves EXACTLY like the plain
-//     buildTitleFilter(titleFilter) — the mechanism is a strict no-op for
-//     everyone not explicitly listed.
-export function buildTitleFilterWithOverrides(titleFilter, overridesMap) {
-  const base = buildTitleFilter(titleFilter);
-  const overrides = overridesMap instanceof Map ? overridesMap : new Map();
-  if (overrides.size === 0) return (title) => base(title);
-
-  const negativeOnly = buildTitleFilter({ negative: titleFilter?.negative });
-
-  return (title, companySlug) => {
-    if (base(title)) return true;
-    const extra = overrides.get(String(companySlug ?? '').trim().toLowerCase());
-    if (!extra || extra.length === 0) return false;
-    const lower = foldTitle(title);
-    if (!negativeOnly(title)) return false;
-    return extra.some(m => m(lower));
-  };
-}
-
-// Compiled-matcher cache for matchedTitleKeywords(), keyed by the
-// `title_filter.positive` array reference. The scan loop calls this once per
-// job with the same titleFilter config object, so caching avoids recompiling
-// every keyword (compileKeyword()) on every single job.
-const compiledPositiveCache = new WeakMap();
-
-function compiledPositiveMatchers(positiveList) {
-  if (compiledPositiveCache.has(positiveList)) return compiledPositiveCache.get(positiveList);
-  const compiled = positiveList
-    .filter(k => typeof k === 'string' && k.trim().length > 0)
-    .map(k => ({ raw: k, match: compilePositiveKeyword(foldTitle(k).trim()) }));
-  compiledPositiveCache.set(positiveList, compiled);
-  return compiled;
-}
-
-// Returns the raw (as-written in portals.yml) `title_filter.positive` keywords
-// that matched a given title — used to scope `content_filter.by_title_keyword`
-// overrides to only the categories that opted into a stricter content check.
-// "Raw" includes a `word:` prefix if the entry carries one, so a
-// `by_title_keyword` key must be written exactly as the positive entry is.
-export function matchedTitleKeywords(title, titleFilter) {
-  const raw = Array.isArray(titleFilter?.positive) ? titleFilter.positive : [];
-  const lower = foldTitle(title || '');
-  return compiledPositiveMatchers(raw)
-    .filter(({ match }) => match(lower))
-    .map(({ raw: kw }) => kw);
-}
 
 // ── Location filter ─────────────────────────────────────────────────
 // Optional. If `location_filter` is absent from portals.yml, all locations pass.
@@ -789,7 +619,6 @@ function matchesMetro(original, matchers) {
 // location-only semantics, which is what the existing unit tests exercise.
 export function buildLocationFilter(locationFilter) {
   if (!locationFilter) return () => true;
-  const workplacePolicy = buildWorkplacePolicy(locationFilter.workplace_policy);
   const alwaysAllowKeywords = normalizeKeywordList(locationFilter.always_allow).map(foldLocationWhitespace);
   const alwaysAllow = compileLocationKeywordList(locationFilter.always_allow, { stateNameSkipsDc: true });
   // US-targeted configs list the country in always_allow and foreign cities
@@ -856,8 +685,7 @@ export function buildLocationFilter(locationFilter) {
   const strict = locationFilter.strict === true
     && (allow.length > 0 || block.length > 0 || blockHard.length > 0);
 
-  const filter = (location, url, title, offer) => {
-    if (!workplacePolicy(location, title, offer).eligible) return false;
+  return (location, url, title, offer) => {
     const original = typeof location === 'string' ? foldLocationWhitespace(location).trim() : '';
     const lower = original.toLowerCase();
     // "Pune, IN" and "Toronto, ON, CA" name their country by its code.
@@ -909,11 +737,6 @@ export function buildLocationFilter(locationFilter) {
     if (outsideHome(original, hint)) return false;
     return locationFilter.remote_title_fallback !== false && titleSignalsRemote(title);
   };
-  // Detail readers may recheck this opt-in policy without repeating legacy
-  // location tiers. Arbitrary caller-provided filters have no such capability.
-  return Object.assign(filter, {
-    workplacePolicyOnly: (location, url, title, offer) => workplacePolicy(location, title, offer).eligible,
-  });
 }
 
 // ── Posting-age filter ──────────────────────────────────────────────
@@ -990,315 +813,26 @@ export function earliestHistoryDates(cutoff) {
   return { add, dates };
 }
 
-// ── Posted-date lower bound (shared by the filter and the early-stop) ──
-// --since <days> ANDs with max_posting_age_days, so the NEWEST bound is what
-// actually decides eligibility. Both consumers must agree on it: the downstream
-// filter and the provider early-stop hint. Kept as one function so they cannot
-// drift.
-
 /**
- * Parse and validate `--since <days>` from an argv slice.
+ * Where a reader that goes from new to old may stop on one board. It is only a
+ * hint, which drops no job: a job the person has seen is kept out by its link.
  *
- * Shared by scan.mjs and scan-ats-full.mjs so ONE flag name cannot mean two
- * different things. scan-ats-full.mjs used `Number(valueOf('--since')) || 3`,
- * which silently swallowed every malformed operand: `--since abc` and
- * `--since 0` both became 3 (the user believes they scanned the window they
- * typed), `--since -5` produced a cutoff in the FUTURE so nothing was ever
- * eligible (indistinguishable from "no new postings"), and `--since 1e400`
- * became Infinity → an -Infinity cutoff, i.e. no window at all.
+ * `since` is the day agent/sources.mjs writes on each place that was read to its
+ * end before. Without one the board is read in full. Nothing older than
+ * max_posting_age_days would be kept, so there is no need to go further back.
  *
- * Returns the day count, or null when the flag is absent — the DEFAULT is the
- * caller's to choose (scan.mjs: no bound; scan-ats-full.mjs: 3 days), only the
- * validation is shared. `error` is a ready-to-print message; callers print and
- * exit rather than this throwing, so both CLIs fail the same way.
- *
- * @param {string[]} args - argv slice.
- * @returns {{days: number|null, error: string|null}}
- */
-export function parseSinceDays(args) {
-  // Every occurrence is collected, not just the first match of either form:
-  // picking one and ignoring the rest means `--since=7 --since` succeeds while
-  // an occurrence with no value goes unread.
-  const occurrences = args.filter((a) => a === '--since' || a.startsWith('--since='));
-  if (occurrences.length > 1) {
-    return { days: null, error: `--since given ${occurrences.length} times; pass it once` };
-  }
-  if (occurrences.length === 0) return { days: null, error: null };
-  const occ = occurrences[0];
-  const next = args[args.indexOf('--since') + 1];
-  const raw = occ.startsWith('--since=')
-    ? occ.slice('--since='.length)
-    : (next != null && !next.startsWith('--') ? next : null);
-  const n = raw == null || raw === '' ? NaN : Number(raw);
-  // Number.isFinite also rejects Infinity and 1e309, which pass a bare `> 0`
-  // test and would yield an -Infinity cutoff (i.e. silently no window).
-  if (!Number.isFinite(n) || n <= 0) {
-    return { days: null, error: `--since expects a positive number of days, got ${raw == null || raw === '' ? '(no value)' : `"${raw}"`}` };
-  }
-  // Finite and positive is not enough: 1e300 days lands outside the ±8.64e15ms
-  // range a Date can represent, so the derived cutoff is an Invalid Date and
-  // toISOString() throws. Reject it here rather than let it surface as an
-  // unhandled "Invalid time value" mid-scan.
-  if (Number.isNaN(new Date(Date.now() - n * 86_400_000).getTime())) {
-    return { days: null, error: `--since ${raw} is too large to express as a date` };
-  }
-  return { days: n, error: null };
-}
-
-/**
- * The day --since reaches back to.
- *
- * @param {number|null} sinceDays - Positive day count from --since, or null.
- * @param {number} [now] - Injectable clock for tests.
- * @returns {string|null} YYYY-MM-DD, or null without a usable day count.
- */
-export function resolveEffectiveAfter(sinceDays, now = Date.now()) {
-  // Truncating --since to a date rather than an exact timestamp makes it
-  // marginally more permissive, which is the safe direction for a bound that
-  // also stops pagination.
-  // Guarded rather than assumed valid: this is exported and unit-tested, so it
-  // must not throw for any input. A day count large enough to push the cutoff
-  // outside the representable Date range yields an Invalid Date, and
-  // toISOString() would throw RangeError on it.
-  const cutoff = Number.isFinite(sinceDays) && sinceDays > 0 ? new Date(now - sinceDays * 86_400_000) : null;
-  return cutoff && !Number.isNaN(cutoff.getTime()) ? cutoff.toISOString().slice(0, 10) : null;
-}
-
-/**
- * The oldest posting the filters would still accept — the early-stop floor.
- *
- * Stopping pagination any NEWER than this would leave eligible postings
- * unfetched, which is the one thing the optimisation must never do. Returns
- * null when no CLI window is active: max_posting_age_days constrains the floor
- * but must not by itself switch early stopping on for configs that never asked.
- *
- * @param {string|null} effectiveAfter - Output of resolveEffectiveAfter.
+ * @param {unknown} since - YYYY-MM-DD, or absent.
  * @param {*} maxAgeDays - config.max_posting_age_days (may be absent/invalid).
  * @param {number} [now] - Injectable clock for tests.
- * @returns {number|null} Epoch ms floor, or null to disable early stopping.
+ * @returns {number|null} Epoch ms, or null to read the whole board.
  */
-export function resolveEarlyStopMs(effectiveAfter, maxAgeDays, now = Date.now()) {
-  if (!effectiveAfter) return null;
+export function resolveEarlyStopMs(since, maxAgeDays, now = Date.now()) {
+  const from = Date.parse(`${since}T00:00:00Z`);
+  if (Number.isNaN(from)) return null;
   const max = Number(maxAgeDays);
-  const ageFloor = Number.isInteger(max) && max > 0 ? now - max * 86_400_000 : -Infinity;
-  return Math.max(Date.parse(`${effectiveAfter}T00:00:00Z`), ageFloor);
+  return Math.max(from, Number.isInteger(max) && max > 0 ? now - max * 86_400_000 : -Infinity);
 }
 
-// ── Absolute posted-date filter ─────────────────────────────────────
-// CLI-only (--since), unlike the config-driven relative max_posting_age_days
-// above. The bound is inclusive. A job with no postedAt passes — same
-// "do not penalize missing data" convention as buildPostingAgeFilter — unless
-// its `minAgeDays` lower bound means it was posted before the bound.
-export function buildPostedDateFilter(afterIso, now) {
-  const afterMs = afterIso ? Date.parse(afterIso) : NaN;
-  if (!Number.isFinite(afterMs)) return () => true;
-  return (postedAt, minAgeDays) => {
-    if (typeof postedAt !== 'number' || !Number.isFinite(postedAt)) {
-      // Use the filtering time by default, after the board was read, so the
-      // latest possible posting date errs toward keeping the posting.
-      const latest = Number.isFinite(minAgeDays) ? (now ?? Date.now()) - minAgeDays * 86_400_000 : Infinity;
-      return latest >= afterMs;
-    }
-    return postedAt >= afterMs;
-  };
-}
-
-// ── Content filter ──────────────────────────────────────────────────
-// Optional. If `content_filter` is absent from portals.yml, all jobs pass.
-// Filters on the job DESCRIPTION text to separate same-titled roles with
-// different stacks (a "Software Engineer" listing that mentions "PHP" vs one
-// that mentions "Rust"). Semantics (case-insensitive substring, in order):
-//   - Empty / whitespace-only / non-string description → PASS. The scanner is
-//     zero-token and only sees descriptions a provider already returns in its
-//     list payload; providers without one must never be silently dropped.
-//   - any `negative` keyword present → reject
-//   - `positive` empty → pass (already cleared negatives)
-//   - `positive` non-empty → at least one keyword must be present
-//
-// A keyword may opt in to boundary-anchored matching with a `word:` or `stem:`
-// prefix (identical to `title_filter` — see title-keywords.mjs). Without a
-// prefix an entry is a plain substring, so a bare negative `java` rejects every
-// posting mentioning "JavaScript" and `ios` rejects "curiosity"; `word:java` /
-// `stem:ios` fix that one entry while leaving the rest of the list untouched. The substring default is deliberate and unchanged: flipping it would
-// silently narrow every configured install.
-//
-// `content_filter.by_title_keyword` (optional): scopes a stricter positive/
-// negative pair to only the jobs whose title matched a specific
-// `title_filter.positive` keyword, so e.g. an "AI Engineer" title-match can
-// require the description to actually mention a concrete AI tool, without
-// that requirement leaking onto unrelated categories like "Instructional
-// Designer". When one or more of a job's matched title keywords has an
-// override, the overrides govern (any override passing is enough); the
-// global `positive`/`negative` pair is the fallback for jobs whose matched
-// keyword(s) have no override entry.
-//
-// `min_match` (optional, the global pair and each by_title_keyword rule):
-// require that many distinct positive entries, with " | " synonym groups. See
-// "Trait matching" below. `rescue_title_misses` (optional, global only): let a
-// posting the title filter would drop still pass on its description. See
-// buildContentFilter.
-//
-// Provider support: `job.description` is populated only when the provider's
-// list API returns the description body without a per-job request (the
-// zero-token constraint). Providers that do not supply one leave it empty, and
-// those jobs always pass this filter. The set shifts as providers are updated
-// — check it with `grep -l 'description:' engine/providers/*.mjs`.
-
-// Normalize a keyword list (lowercase/trim/drop-empties) and compile each
-// survivor into a matcher, so a `word:`/`stem:` prefix is honoured and a bare
-// keyword keeps its substring behaviour. The `.length` checks downstream still
-// read as "did the user configure any keyword here".
-function compileContentKeywordList(value) {
-  return normalizeKeywordList(value).map(compileContentKeyword);
-}
-
-// ── Trait matching ──────────────────────────────────────────
-// `min_match` turns a positive list into a list of TRAITS: a posting passes
-// when at least `min_match` distinct entries appear in its description, not
-// just one. It exists because the same work hides under different titles, and
-// one generic word ("demo", "customers") is a weak signal on its own while two
-// or three together describe the role. Absent `min_match`, a rule keeps the
-// any-one-keyword behaviour above, byte-for-byte.
-//
-// Only in a rule that sets `min_match`:
-//   - " | " (whitespace-delimited) separates alternative spellings of ONE
-//     trait, so "pre-sales | presales" counts once however many spellings
-//     appear. The separator needs the surrounding spaces, so a keyword such as
-//     "c|c++" stays one literal.
-//   - Entries are deduplicated case-insensitively, so "Demo" and "demo" are
-//     one trait rather than two cheap hits toward the threshold.
-//   - Both sides read the description folded the way title_filter folds a
-//     title (lowercase, accents removed, whitespace collapsed), plus the
-//     typographic hyphens JD text uses (U+2010 to U+2012) folded to "-" and
-//     soft hyphens dropped, so "customer‑facing" with a non-breaking hyphen
-//     still matches a configured "customer-facing".
-//   - Any `negative` entry present still rejects, whatever the count.
-
-// Evaluate one description against compiled traits. `matched` is the verdict;
-// the two lists say why, for tests and for any caller that wants to report it.
-export function matchContentTraits(description, { positive = [], negative = [], minMatch = 1 } = {}) {
-  const folded = foldContentText(description);
-  const negativeMatches = negative.filter(t => t.match(folded)).map(t => t.original);
-  const matchedTraits = positive.filter(t => t.match(folded)).map(t => t.original);
-  return {
-    matched: negativeMatches.length === 0 && matchedTraits.length >= minMatch,
-    matchedTraits,
-    negativeMatches,
-  };
-}
-
-// Compile one positive/negative pair (the global one or a by_title_keyword
-// rule). Throws on an unusable `min_match` rather than guessing: a threshold
-// above the number of traits can never pass and would drop every posting.
-function compileContentRule(rule, path) {
-  if (rule?.min_match === undefined) {
-    return {
-      traits: false,
-      positive: compileContentKeywordList(rule?.positive),
-      negative: compileContentKeywordList(rule?.negative),
-    };
-  }
-  const positive = compileContentTraits(rule.positive);
-  const negative = compileContentTraits(rule.negative);
-  const minMatch = rule.min_match;
-  if (!Number.isInteger(minMatch) || minMatch < 1 || minMatch > positive.length) {
-    throw new Error(positive.length === 0
-      ? `${path}.min_match needs a non-empty ${path}.positive list`
-      : `${path}.min_match must be an integer from 1 to ${positive.length} (the number of distinct ${path}.positive entries)`);
-  }
-  return { traits: true, positive, negative, minMatch };
-}
-
-function contentRuleAccepts(rule, description) {
-  if (rule.traits) return matchContentTraits(description, rule).matched;
-  const lower = description.toLowerCase();
-  if (rule.negative.length > 0 && rule.negative.some(m => m(lower))) return false;
-  if (rule.positive.length === 0) return true;
-  return rule.positive.some(m => m(lower));
-}
-
-// `rescue_title_misses: true` lets a posting that title_filter would
-// drop still reach this check. scan.mjs consults it before booking a title
-// miss; the returned filter is then called with `{ titleMissed: true }` and is
-// stricter than for a posting whose title matched:
-//   - an empty or missing description FAILS (there is nothing to rescue on;
-//     the pass-on-empty rule exists so a title MATCH is never lost to a
-//     provider without descriptions, and does not apply to a title miss),
-//   - only the global positive/negative pair (with its min_match) decides:
-//     a title miss matched no title_filter.positive keyword, so no
-//     by_title_keyword rule is in scope,
-//   - a non-empty `positive` list is required, enforced when the filter is built.
-// The flag is exposed as `filter.rescueTitleMisses` so a caller can tell
-// whether to ask.
-export function buildContentFilter(contentFilter) {
-  if (!contentFilter) return () => true;
-  const globalRule = compileContentRule(contentFilter, 'content_filter');
-
-  const rescue = contentFilter.rescue_title_misses;
-  if (rescue !== undefined && typeof rescue !== 'boolean') {
-    throw new Error('content_filter.rescue_title_misses must be true or false');
-  }
-  // Counted as traits, so a list holding only a bare `word:` or `stem:` is
-  // refused, not silently kept.
-  if (rescue === true && compileContentTraits(contentFilter.positive).length === 0) {
-    throw new Error('content_filter.rescue_title_misses needs a non-empty content_filter.positive list');
-  }
-
-  const byTitleKeyword = new Map();
-  if (contentFilter.by_title_keyword && typeof contentFilter.by_title_keyword === 'object' && !Array.isArray(contentFilter.by_title_keyword)) {
-    for (const [kw, rule] of Object.entries(contentFilter.by_title_keyword)) {
-      if (typeof kw !== 'string' || !kw.trim()) continue;
-      byTitleKeyword.set(kw.trim().toLowerCase(), compileContentRule(rule, `content_filter.by_title_keyword.${kw}`));
-    }
-  }
-
-  const filter = (description, matchedKeywords = [], { titleMissed = false } = {}) => {
-    const empty = typeof description !== 'string' || description.trim() === '';
-    if (titleMissed) {
-      if (rescue !== true || empty) return false;
-      return contentRuleAccepts(globalRule, description);
-    }
-    if (empty) return true;
-
-    const overrides = matchedKeywords
-      .filter(k => typeof k === 'string')
-      .map(k => byTitleKeyword.get(k.trim().toLowerCase()))
-      .filter(Boolean);
-
-    if (overrides.length > 0) {
-      return overrides.some(rule => contentRuleAccepts(rule, description));
-    }
-
-    return contentRuleAccepts(globalRule, description);
-  };
-  filter.rescueTitleMisses = rescue === true;
-  return filter;
-}
-
-// A content_filter that cannot be honoured (a min_match above its trait
-// count, rescue_title_misses without a positive list) stops a scanner before
-// any network call: guessing would drop every posting or keep all of them
-// while the config reads as in force. Shared so every scanner that reads
-// content_filter fails the same way.
-export function buildContentFilterOrExit(contentFilter) {
-  try {
-    return buildContentFilter(contentFilter);
-  } catch (err) {
-    console.error(`Error: ${err.message}`);
-    process.exit(1);
-  }
-}
-
-// The one title decision for content_filter.rescue_title_misses, so
-// every scanner that honours the key applies the same rule:
-//   'match'  — title_filter keeps the title; content_filter judges it as usual,
-//   'rescue' — the title misses title_filter.positive and hits no
-//              title_filter.negative, and rescue_title_misses is on; the caller
-//              calls contentFilter(description, [], { titleMissed: true }) and
-//              books a failure there as a title rejection,
-//   'reject' — a title rejection, as without the key.
-// `titleFilter` defaults to buildTitleFilter(titleFilterConfig); a caller with
-// its own compiled filter (per-company overrides, declared fields) passes it.
 // The title_filter config an entry's own block resolves to. The block
 // replaces the global filter for that entry; an entry without usable positive
 // keywords keeps the global positives, with or without its own negatives.
@@ -1311,781 +845,7 @@ function entryTitleFilterConfig(entryFilter, globalTitleFilter) {
   return entryFilter;
 }
 
-export function buildTitleGate(titleFilterConfig, contentFilter, titleFilter = buildTitleFilter(titleFilterConfig)) {
-  const rescue = contentFilter?.rescueTitleMisses === true;
-  const notVetoed = rescue ? buildTitleFilter({ negative: titleFilterConfig?.negative }) : null;
-  return (title) => {
-    if (titleFilter(title)) return 'match';
-    if (rescue && notVetoed(title)) return 'rescue';
-    return 'reject';
-  };
-}
-
-// ── Country-eligibility filter ──────────────────────────────
-// Optional, opt-in. If `country_eligibility_filter` is absent from
-// portals.yml, all jobs pass — byte-identical to earlier behavior.
-//
-// Problem it solves: `location_filter` only reads the ATS provider's
-// STRUCTURED location field (e.g. "Remote"), which many US companies use
-// identically regardless of actual country eligibility. The real
-// restriction — "US-based candidates only" vs. "US or Canada eligible" —
-// often lives only in the JD DESCRIPTION body text, which this filter reads
-// (same field `content_filter` already reads — `job.description`).
-//
-// Semantics (case-insensitive substring), mirroring location_filter's
-// "do not penalize missing data" discipline exactly:
-//   - Candidate's own `location.country` (config/profile.yml) is "United
-//     States" → always pass, unconditionally. An exclusionary "US only"
-//     phrase can never legitimately block a US-based candidate, so the
-//     filter no-ops entirely rather than special-casing every keyword check.
-//   - Empty / whitespace-only / non-string description → pass (no signal).
-//   - No `exclusionary` phrase matched → pass (ambiguous stays ambiguous,
-//     never guessed — this also means an `inclusive`-only match with no
-//     exclusionary wording present is a no-op pass, same as having no
-//     signal at all).
-//   - `exclusionary` phrase matched AND an `inclusive` phrase is also
-//     present → pass (the posting explicitly widens eligibility).
-//   - `exclusionary` phrase matched AND the candidate's own country is
-//     literally named in the JD text (e.g. a Canadian candidate scanning a
-//     posting that separately mentions "Canada" elsewhere) → pass.
-//   - `exclusionary` phrase matched, no `inclusive` phrase, and the
-//     candidate's own country is not named → reject.
-//
-// Config shape (portals.yml):
-//   country_eligibility_filter:
-//     exclusionary: ["must be located in the united states", ...]
-//     inclusive: ["united states or canada", "north america", ...]
-//
-// Kept as a sibling block to `content_filter` rather than folded into its
-// positive/negative shape: this filter cross-references
-// `config/profile.yml`'s `location.country` and has its own three-way
-// exclusionary/inclusive/candidate-country-named semantics, which does not
-// fit content_filter's simpler two-list reject/require shape.
-
-export function buildCountryEligibilityFilter(countryEligibilityFilter, candidateCountry) {
-  if (!countryEligibilityFilter) return () => true;
-
-  const candidateCountryLower = typeof candidateCountry === 'string'
-    ? candidateCountry.toLowerCase().trim()
-    : '';
-
-  // A "US-based candidates only" restriction can never legitimately exclude
-  // a candidate who is themselves US-based — no-op the whole filter rather
-  // than relying on the literal-country-name check below (which would miss
-  // phrasing like "US-based candidates only" that never spells out "united
-  // states").
-  if (candidateCountryLower === 'united states') return () => true;
-
-  const exclusionary = normalizeKeywordList(countryEligibilityFilter.exclusionary);
-  const inclusive = normalizeKeywordList(countryEligibilityFilter.inclusive);
-
-  return (description) => {
-    if (typeof description !== 'string' || description.trim() === '') return true;
-    const lower = description.toLowerCase();
-
-    if (exclusionary.length === 0) return true;
-    if (!exclusionary.some(k => lower.includes(k))) return true;
-    if (inclusive.length > 0 && inclusive.some(k => lower.includes(k))) return true;
-    if (candidateCountryLower && lower.includes(candidateCountryLower)) return true;
-
-    return false;
-  };
-}
-
-// ── Visa / work-authorization filter ────────────────────────────────
-// Optional. If `visa_filter` is absent (or `enabled: false`), all jobs pass.
-// Surfaces roles that sponsor a work visa — US (H-1B / H-1B1 / O-1),
-// Singapore (Employment Pass / S Pass / ONE Pass / Work Pass), EU (Blue Card),
-// UK (Skilled Worker), plus the generic "visa sponsorship" wording — and drops
-// roles that explicitly refuse sponsorship. Like content_filter it reads the job
-// DESCRIPTION text, so it only has signal for providers that populate
-// job.description (see the content_filter header above); jobs without one fall
-// back to the require_mention rule below.
-//
-// Semantics (case-insensitive substring):
-//   - any `negative` keyword present → reject (an explicit "no sponsorship")
-//   - require_mention: false (default) → after clearing negatives, PASS —
-//     including jobs with no description. Use this to only weed out the
-//     explicit rejections while keeping everything unstated.
-//   - require_mention: true → keep only jobs whose description contains at least
-//     one `positive` keyword; a missing/empty description is rejected. Use this
-//     to surface *only* postings that actively advertise sponsorship.
-//   - location_pass (opt-in, only read with require_mention: true) → a job whose
-//     structured LOCATION matches one of these keywords passes require_mention
-//     without a `positive` keyword, missing description included. For a
-//     candidate who needs no sponsorship in some places (a citizen, a resident,
-//     a holder of a work permit for that region) but does elsewhere. A
-//     `negative` keyword in the description still rejects. Keywords match the
-//     way location_filter's do: case-insensitive, on word boundaries, and a
-//     two-letter uppercase entry ("ON") is an ISO-style code matched by case.
-//
-// `positive` / `negative` default to a curated sponsorship vocabulary (US,
-// Singapore, EU, UK work-visa wording) when omitted, so
-// `visa_filter: { enabled: true }` works out of the box; supplying either list
-// overrides that default.
-
-export const DEFAULT_VISA_POSITIVE = [
-  'visa sponsorship',
-  'sponsor a visa',
-  'sponsor visas',
-  'will sponsor',
-  'sponsorship available',
-  'sponsorship is available',
-  'eligible for sponsorship',
-  'provide sponsorship',
-  'offer sponsorship',
-  'immigration support',
-  'h-1b',
-  'h1b',
-  'h-1b1',
-  'h1b1',
-  'o-1 visa',
-  // Singapore (Ministry of Manpower work passes). Multi-word forms only:
-  // bare 's pass' / 'one pass' false-positive on ordinary English
-  // ("Class Pass", "makes one pass"), so they are deliberately absent.
-  'employment pass',
-  's pass sponsorship',
-  's pass application',
-  's pass holder',
-  'one pass scheme',
-  'one pass application',
-  'one pass holder',
-  'work pass sponsorship',
-  'work pass application',
-  // EU Blue Card. Bare 'blue card' is kept: in employment text it is the EU
-  // permit far more often than anything else.
-  'eu blue card',
-  'blue card',
-  // UK Skilled Worker route.
-  'skilled worker visa',
-  'skilled worker sponsorship',
-];
-
-export const DEFAULT_VISA_NEGATIVE = [
-  'no visa sponsorship',
-  'no sponsorship',
-  'without sponsorship',
-  'unable to sponsor',
-  'not able to sponsor',
-  'cannot sponsor',
-  'do not sponsor',
-  'does not sponsor',
-  'not offer sponsorship',
-  'not provide sponsorship',
-  'sponsorship is not available',
-  'sponsorship not available',
-  'not offer visa sponsorship',
-  // Unambiguous sponsorship refusals phrased for non-US postings.
-  // (Relocation wording is deliberately excluded: relocation != sponsorship.)
-  'citizens and permanent residents only',
-  'permanent residents only',
-  ...visaRefusalPhrases(),
-].filter((k, i, all) => all.indexOf(k) === i);
-
-// Refusals that contain a positive keyword. Negatives are checked first and
-// matching is a plain substring test, so a refusal has to be listed here or
-// the positive inside it ("visa sponsorship", "eligible for sponsorship")
-// wins: strict mode keeps a posting that says it will NOT sponsor, and
-// default mode keeps it too. Measured on 7,168 public Greenhouse, Ashby and
-// Lever postings (2026-11-19): strict mode kept 939, and in 93 of them every
-// mention of sponsorship was a refusal, most often "visa sponsorship is not
-// offered for this role" and "we are unable to offer visa sponsorship".
-// Curly apostrophes are folded to straight ones before matching, so "n't"
-// covers "can’t" and "won’t" as well. Reading whole Greenhouse bodies
-// (2026-11-26, 7,933 postings) turned up four more refusals that sat past the
-// old 4,000-character cut, so they are listed too ("does not include visa
-// sponsorship", "without the need for new visa sponsorship", "visa
-// sponsorship and relocation support are not available" and "Visa
-// Sponsorship is not offer").
-function visaRefusalPhrases() {
-  const sponsorship = ['sponsorship', 'visa sponsorship', 'work visa sponsorship'];
-  const anySponsorship = [...sponsorship, 'company sponsorship', 'employer sponsorship'];
-  const cross = (prefixes, objects) => prefixes.flatMap(p => objects.map(o => `${p} ${o}`));
-  return [
-    // "we are unable to offer visa sponsorship", "this role does not support
-    // visa sponsorship", "we cannot provide sponsorship"
-    ...cross(
-      ['not', "n't", 'unable to', 'not able to', 'not currently able to', 'not in a position to']
-        .flatMap(neg => ['offer', 'provide', 'support'].map(verb => `${neg} ${verb}`)),
-      sponsorship,
-    ),
-    // "this position does not include visa sponsorship". Visa objects only,
-    // because "the benefits do not include sponsorship for conferences" is
-    // about something else.
-    ...cross(
-      ['not', "n't", 'unable to', 'not able to', 'not currently able to', 'not in a position to']
-        .map(neg => `${neg} include`),
-      ['visa sponsorship', 'work visa sponsorship'],
-    ),
-    // "work authorization that does not require sponsorship", "applicants
-    // must not require visa sponsorship now or in the future". Only in these
-    // framings: "we sponsor visas and welcome those who do not require
-    // sponsorship" offers sponsorship, so a bare "not require sponsorship"
-    // would drop it.
-    ...cross(
-      [
-        ...['authorization', 'authorisation']
-          .flatMap(a => [`${a} that does not require`, `${a} that doesn't require`]),
-        'must not require',
-        'must not now or in the future require',
-      ],
-      anySponsorship,
-    ),
-    // "you must be able to work without requiring visa sponsorship"
-    ...cross(['without requiring', 'without needing', 'without the need for'], anySponsorship),
-    // "Ability to legally work in the US without need for Visa Sponsorship".
-    // Only as a US work requirement: "we welcome candidates who can work
-    // without need for sponsorship" can sit in a posting that sponsors.
-    ...cross(['work in the us without need for', 'work in the united states without need for'], anySponsorship),
-    // "You must be work authorized in the United States without the need for
-    // new visa sponsorship". Only in this measured framing, because "we
-    // welcome candidates who can work without the need for new visa
-    // sponsorship" can also be welcome text in a posting that sponsors.
-    'authorized in the united states without the need for new visa sponsorship',
-    'without visa sponsorship',
-    // "this position is not eligible for visa sponsorship"
-    'not eligible for sponsorship',
-    'not eligible for visa sponsorship',
-    'ineligible for sponsorship',
-    'ineligible for visa sponsorship',
-    // "visa sponsorship is not offered for this role"
-    'sponsorship is not offered',
-    'sponsorship not offered',
-    'sponsorship is not provided',
-    'sponsorship not provided',
-    'sponsorship will not be offered',
-    'sponsorship will not be provided',
-    'sponsorship cannot be offered',
-    'sponsorship cannot be provided',
-    // "Visa Sponsorship is not offer for this position", a typo one employer
-    // repeats on every posting
-    'sponsorship is not offer',
-    // "visa sponsorship and relocation support are not available"
-    'sponsorship and relocation support are not available',
-    'sponsorship and relocation are not available',
-    // "we won't sponsor visas", "we are not currently able to sponsor visas"
-    "n't sponsor",
-    'will not sponsor',
-    'not currently sponsor',
-    'not currently able to sponsor',
-    'not in a position to sponsor',
-    // "WSI will not now or in the future commence an immigration case or
-    // "sponsor" an individual for this position (for example, H-1B ...)".
-    // The quotes split "not sponsor", and the H-1B example is a positive, so
-    // strict mode kept every one of these postings.
-    'not commence an immigration case',
-    'not now or in the future commence an immigration case',
-  ];
-}
-
-// Fold curly apostrophes so "can’t" and "can't" match the same keyword.
-function foldApostrophes(text) {
-  return text.replace(/[\u2018\u2019\u02bc]/g, "'");
-}
-
-export function buildVisaFilter(visaFilter) {
-  if (!visaFilter || visaFilter.enabled === false) return () => true;
-  const positive = (visaFilter.positive != null
-    ? normalizeKeywordList(visaFilter.positive)
-    : DEFAULT_VISA_POSITIVE.slice()).map(foldApostrophes);
-  const negative = (visaFilter.negative != null
-    ? normalizeKeywordList(visaFilter.negative)
-    : DEFAULT_VISA_NEGATIVE.slice()).map(foldApostrophes);
-  const requireMention = visaFilter.require_mention === true;
-  const locationPass = compileLocationKeywordList(visaFilter.location_pass);
-  // `location` is optional: callers that pass only the text keep the
-  // text-only semantics.
-  const inPassLocation = (location) => {
-    if (locationPass.length === 0 || typeof location !== 'string') return false;
-    const original = foldLocationWhitespace(location).trim();
-    if (original === '') return false;
-    const lower = original.toLowerCase();
-    return locationPass.some(m => m(lower, original));
-  };
-
-  return (description, location) => {
-    const hasText = typeof description === 'string' && description.trim() !== '';
-    if (!hasText) return !requireMention || inPassLocation(location);
-    const lower = foldApostrophes(description.toLowerCase());
-    if (negative.length > 0 && negative.some(k => lower.includes(k))) return false;
-    if (!requireMention) return true;
-    if (positive.length === 0) return true;
-    return positive.some(k => lower.includes(k)) || inPassLocation(location);
-  };
-}
-
-// ── Employment-type filter ──────────────────────────────────────────
-// Optional. If `employment_type_filter` is absent from portals.yml, all jobs
-// pass, byte-identical to before the filter existed.
-//
-// Reads the structured `job.employmentType` a provider sets from the source's
-// own field (engine/providers/_employment-type.mjs; templates/portals.example.yml
-// lists the providers that set it), never the title or description. A local parser
-// may emit a raw label ("Contractor"); it is normalized here the same way.
-//
-// Semantics:
-//   - a type in `allow` → pass
-//   - a type not in `allow` → reject
-//   - no type (the source does not say, or says something unrecognized) → pass,
-//     unless `include_unknown: false`. Most providers expose no type at all,
-//     so dropping unknowns by default would silently empty every such board.
-//
-// Config shape (portals.yml), parsed once by parseEmploymentTypeFilterConfig():
-//   employment_type_filter:
-//     allow: [contract, part_time]
-//     include_unknown: true   # default
-
-/**
- * Build the employment_type_filter predicate.
- * @param {unknown} block - portals.yml `employment_type_filter`.
- * @returns {(employmentType: unknown) => boolean} true when the job passes.
- * @throws {Error} when the block is malformed (see parseEmploymentTypeFilterConfig).
- */
-export function buildEmploymentTypeFilter(block) {
-  const cfg = parseEmploymentTypeFilterConfig(block);
-  if (!cfg) return () => true;
-  return (employmentType) => {
-    const type = normalizeEmploymentType(employmentType);
-    return type ? cfg.allow.has(type) : cfg.includeUnknown;
-  };
-}
-
-// ── Salary filter ───────────────────────────────────────────────────
-// Optional. If `salary_filter` is absent from portals.yml, all salaries pass.
-// Semantics:
-//   - min/max are annual compensation filters (use annualized values)
-//   - max: 0 means "no upper limit"
-//   - If no salary data exists on a job, it passes (conservative behavior)
-//   - If both currencies are known and mismatch (e.g., USD filter, EUR job), it fails
-//   - Partial ranges (min only or max only) work correctly via overlap logic
-//   - min_by_currency (map of currency -> annual floor) replaces min/max/currency
-//     when present: a job is compared only against the floor for its own
-//     currency, and a job with no salary or an unlisted currency passes
-// Uses null-safe checks (!= null, ??) to preserve 0 values correctly.
-
-export function buildSalaryFilter(salaryFilter) {
-  if (!salaryFilter) return () => true;
-
-  // `min_by_currency`: one floor per currency, for searches across markets.
-  // The flat `min`/`currency` pair cannot express that. With `currency` set,
-  // every job quoted in another currency is rejected by the mismatch rule; with
-  // it empty, a figure in one currency is compared numerically against a floor
-  // in another. Either way those roles drop out of the scan silently.
-  // Here a job in a currency with no listed floor passes, the same conservative
-  // default as a job with no salary data.
-  const byCurrency = salaryFilter.min_by_currency;
-  const isPlainMap = byCurrency !== null && typeof byCurrency === 'object' && !Array.isArray(byCurrency);
-  if (byCurrency != null && !isPlainMap) {
-    console.error('Warning: salary_filter.min_by_currency must be a map of currency -> floor, ignored');
-  }
-  if (isPlainMap) {
-    const floors = new Map();
-    for (const [cur, val] of Object.entries(byCurrency)) {
-      // Number(null) and Number('') are 0, which would silently become a floor of 0.
-      const blank = val == null || (typeof val === 'string' && val.trim() === '');
-      const n = blank ? NaN : Number(val);
-      if (!Number.isFinite(n) || n < 0) {
-        console.error(`Warning: salary_filter.min_by_currency.${cur} must be a non-negative number, entry ignored`);
-        continue;
-      }
-      floors.set(String(cur).trim().toUpperCase(), n);
-    }
-    if (floors.size === 0) return () => true;
-    return (salary) => {
-      if (!salary) return true;
-      const jobMax = salary.max ?? salary.min ?? null;
-      if (jobMax == null) return true;
-      const cur = (salary.currency || '').trim().toUpperCase();
-      if (!cur || !floors.has(cur)) return true;
-      return jobMax >= floors.get(cur);
-    };
-  }
-
-  // Coerce and validate bounds — malformed YAML must not silently mis-filter
-  const min = Number(salaryFilter.min ?? 0);
-  const max = Number(salaryFilter.max ?? 0);
-  const filterCurrency = (salaryFilter.currency || '').trim().toUpperCase();
-
-  if (!Number.isFinite(min) || !Number.isFinite(max) || min < 0 || max < 0) {
-    console.error('Warning: salary_filter.min/max must be non-negative numbers — salary filter disabled');
-    return () => true;
-  }
-  if (max > 0 && min > max) {
-    console.error('Warning: salary_filter.min cannot exceed salary_filter.max — salary filter disabled');
-    return () => true;
-  }
-
-  // If both min and max are 0, no filtering applied
-  if (min === 0 && max === 0) return () => true;
-
-  return (salary) => {
-    // If no salary data exists, pass (conservative - many providers do not expose salary)
-    if (!salary) return true;
-
-    const jobMin = salary.min ?? salary.max ?? null;
-    const jobMax = salary.max ?? salary.min ?? null;
-
-    // If we have no usable salary values, pass conservatively
-    if (jobMin == null && jobMax == null) return true;
-
-    // Currency handling - reject only if BOTH currencies exist and mismatch
-    const jobCurrency = (salary.currency || '').trim().toUpperCase();
-    if (filterCurrency && jobCurrency && filterCurrency !== jobCurrency) {
-      return false;
-    }
-
-    // Range overlap logic - reject ONLY if job is completely outside filter range
-    // Job entirely below user minimum
-    if (min > 0 && jobMax != null && jobMax < min) {
-      return false;
-    }
-    // Job entirely above user maximum
-    if (max > 0 && jobMin != null && jobMin > max) {
-      return false;
-    }
-
-    // Otherwise pass (overlap exists or no valid range to compare)
-    return true;
-  };
-}
-
-// ── Workplace filter ────────────────────────────────────────────────
-// Optional. If `workplace_filter` is absent from portals.yml, all pass.
-// Semantics:
-//   - allow: array of workplace types ('remote' | 'hybrid' | 'onsite')
-//   - include_unknown: boolean (default true) — whether jobs with no
-//     workplaceType pass or are dropped.
-//   - If allow is absent, invalid, or empty, the filter is a no-op (all pass).
-
-export function buildWorkplaceFilter(workplaceFilter) {
-  if (!workplaceFilter || typeof workplaceFilter !== 'object') return () => true;
-  if (!Array.isArray(workplaceFilter.allow)) return () => true;
-  const allowed = new Set(
-    workplaceFilter.allow
-      .map(normalizeWorkplaceType)
-      .filter(Boolean),
-  );
-  if (allowed.size === 0) return () => true;
-  const includeUnknown = typeof workplaceFilter.include_unknown === 'boolean'
-    ? workplaceFilter.include_unknown
-    : true;
-  return (workplaceType) => {
-    if (!workplaceType) return includeUnknown;
-    const norm = normalizeWorkplaceType(workplaceType);
-    if (!norm) return includeUnknown;
-    return allowed.has(norm);
-  };
-}
-
-// CJK/Korean corporate-form markers, kept as a list local to this
-// file rather than folded into invite-match.mjs's LEGAL_SUFFIXES. Two reasons
-// they cannot share one list: LEGAL_SUFFIXES strips a *trailing, space-
-// delimited* word (`\s${suffix}$`), but 株式会社 is usually written unspaced,
-// as a *prefix* (株式会社メルカリ) and sometimes as a suffix (メルカリ株式会社),
-// so LEGAL_SUFFIXES's anchor fires on neither. (The spaced variant
-// 株式会社 メルカリ is ordinary orthography too, and it already matched before
-// this change — via the punctuation-to-space key and the containment
-// fallback. The unspaced form is the actual gap.) And
-// invite-match.mjs's normalizeCompanyName is deliberately stricter than
-// companyMatch (loosely-quoted email text vs. an identity key that must never
-// merge two different companies) — folding a CJK list into that stricter
-// normalizer risks loosening its callers too, which the "splits, never
-// merges" rule protects was written to prevent.
-const CORPORATE_FORMS = [
-  '株式会社', '合同会社', '有限会社',   // Japanese
-  '合名会社', '合資会社', '一般社団法人',
-  '股份有限公司',                       // Chinese (longer forms first)
-  '有限责任公司', '有限責任公司',       // no 有限公司 suffix: 责任 sits between
-  '有限公司',
-  '주식회사', '유한회사',               // Korean
-];
-
-// Split a string that normalizeTextKey has cleaned into [forms, remainder], where
-// `forms` names the corporate-form markers found at its leading and trailing
-// edges, in that order, or null when there are none. Order is kept rather than
-// sorted: 株式会社アカネ有限会社 and 有限会社アカネ株式会社 stay apart, the
-// conservative reading when a name carries two forms.
-// No space anchor: unlike LEGAL_SUFFIXES these forms are frequently written
-// unspaced (株式会社メルカリ), which is exactly the case the \b-based approach
-// cannot reach. The spaced variant (株式会社 メルカリ) already matched before, through the punctuation-to-space key and the containment fallback
-// below; the unspaced one is the gap. Longer forms are checked first
-// (股份有限公司 before 有限公司) so a strip cannot leave a dangling 股份 behind.
-//
-// BOTH edges are inspected, not just the first form list order finds. A name
-// carrying a form at each end (合同会社 アカネ株式会社) is rare, but reading
-// only one of them let the other slip past the different-form check below:
-// the shared 株式会社 was compared, the 合同会社 never was, and containment
-// merged the pair.
-//
-// Returning the forms rather than just the remainder is what lets companyMatch
-// tell "one side omitted the form" from "the two sides carry DIFFERENT forms".
-// A bare remainder cannot express that difference, and collapsing it merges
-// 株式会社アカネ with 合同会社アカネ — a KK and a GK are two different legal
-// entities sharing a trade name, so that is a false merge, the one direction
-// an earlier change's "splits, never merges" rule exists to forbid.
-function stripCorporateForm(key) {
-  const forms = [];
-  let rest = key;
-  const prefix = CORPORATE_FORMS.find((form) => rest.startsWith(form));
-  if (prefix) {
-    forms.push(prefix);
-    rest = rest.slice(prefix.length);
-  }
-  const suffix = CORPORATE_FORMS.find((form) => rest.endsWith(form));
-  if (suffix) {
-    forms.push(suffix);
-    rest = rest.slice(0, -suffix.length);
-  }
-  return [forms.length ? forms.join('|') : null, rest];
-}
-
-// Apply the strip to a pair of keys, or return null: a verdict that the pair
-// is NOT the same company, which companyMatch returns before any equality or
-// containment check. Two cases earn it:
-//
-//  - DIFFERENT explicit forms on the two sides are positive evidence of two
-//    different entities, the same way a mismatched req number is.
-//    Merely declining to strip was not enough: the raw keys still reached the
-//    containment fallback, where 株式会社アカネ is a bounded substring of
-//    合同会社 株式会社アカネ.
-//  - Exactly one side is ONLY a marker ("株式会社" alone). That side carries no
-//    trade name to compare, and falling back to its raw key let it equal
-//    株式会社株式会社 once that was stripped. Two identical bare markers still
-//    compare equal, since both then keep their raw keys.
-//
-// Otherwise strip, falling back to the raw key when the strip empties it, so
-// neither the equality check nor the containment fallback is ever handed an
-// empty "no signal" string.
-function stripFormPair(rawA, rawB) {
-  const [formsA, restA] = stripCorporateForm(rawA);
-  const [formsB, restB] = stripCorporateForm(rawB);
-  if (formsA && formsB && formsA !== formsB) return null;
-  if (Boolean(formsA && !restA) !== Boolean(formsB && !restB)) return null;
-  return [restA || rawA, restB || rawB];
-}
-
-export function companyMatch(jobCompany, windowCompany) {
-  // Unicode-aware: the [a-z0-9] strip this used to carry erased
-  // non-Latin scripts outright, so 株式会社アカネ and 合同会社ゾロ both cleaned
-  // to '' and the equality check below reported two unrelated companies as the
-  // same one. The empty guard is part of the fix, not decoration — "no usable
-  // signal on either side" must never read as "identical".
-  //
-  // Corporate-form stripping happens right here, before either the
-  // equality check or the containment fallback below, so both benefit. See
-  // stripFormPair: it returns null when the forms show two different
-  // entities, and that ends the comparison, so this stays a split, never a
-  // merge. The no-space key reaches every such verdict first in practice (an
-  // exhaustive search over prefix/suffix/separator combinations found no
-  // exception); the spaced key's null check is defensive, and keeps a null
-  // from ever being destructured.
-  const noSpaces = stripFormPair(
-    normalizeTextKey(jobCompany),
-    normalizeTextKey(windowCompany),
-  );
-  if (!noSpaces) return false;
-  const [c1NoSpaces, c2NoSpaces] = noSpaces;
-  if (c1NoSpaces && c1NoSpaces === c2NoSpaces) return true;
-
-  const withSpaces = stripFormPair(
-    normalizeTextKey(jobCompany, ' '),
-    normalizeTextKey(windowCompany, ' '),
-  );
-  if (!withSpaces) return false;
-  const [c1WithSpaces, c2WithSpaces] = withSpaces;
-  if (!c1WithSpaces || !c2WithSpaces) return false;
-
-  // Containment: a short window name should still match a longer official one
-  // ("Acme" vs "Acme Corp"), bounded so "Acme" does not match "Acmetric".
-  //
-  // The anchors are lookarounds, not \b: JS defines \b against ASCII \w even
-  // under the u flag. Keeping the accent (rather than stripping it to a space,
-  // as the [a-z0-9] filter did before) means '\bnestlé\b' can never hold —
-  // neither side of the trailing anchor is a word character — so Nestlé
-  // Deutschland vs Nestlé would silently stop matching. Same for Ørsted, Zoë
-  // and every other name whose first or last letter is non-ASCII.
-  //
-  // The anchor class is the one normalizeTextKey keeps, deliberately. An anchor
-  // class without \p{M} would treat a Devanagari matra as a boundary and split
-  // कंपनी mid-word — the key and its boundaries have to agree on what a letter
-  // is, or they drift the way an earlier change fixed elsewhere.
-  //
-  // 株式会社メルカリ vs メルカリ never reaches this containment fallback at
-  // all now: the corporate-form strip above already resolves it via
-  // the equality check, since 社 being a letter still means no anchor rule
-  // here could have matched it directly — Japanese is not space-delimited, so
-  // no boundary exists for the lookbehind to find.
-  //
-  // compileLocationKeyword() above reached for lookarounds too, for a related
-  // reason ("\b behaves surprisingly at a punctuation edge"); its escape set is
-  // reused here because '\-' is an invalid identity escape under u. Both
-  // operands are already normalizeTextKey output — letters, marks, digits and
-  // spaces only — so the escape is defensive, not load-bearing.
-  const bounded = (name) => new RegExp(
-    `(?<![\\p{L}\\p{M}\\p{N}])${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{M}\\p{N}])`,
-    'u',
-  );
-  return bounded(c2WithSpaces).test(c1WithSpaces) || bounded(c1WithSpaces).test(c2WithSpaces);
-}
-
-export function addDays(dateStr, days) {
-  const date = new Date(`${dateStr}T00:00:00Z`);
-  date.setUTCDate(date.getUTCDate() + days);
-  return date.toISOString().slice(0, 10);
-}
-
-// Reads config/profile.yml's `location.country` (already a documented
-// profile field — see config/profile.example.yml) for the country-
-// eligibility filter. Missing file, missing field, or a malformed
-// profile all resolve to '' — buildCountryEligibilityFilter treats an empty
-// candidate country the same as "not the candidate's own country's US
-// no-op" and simply skips the literal-country-name pass-through, which is
-// the same conservative "do not penalize missing data" default used
-// throughout this file.
-export function loadCandidateCountry(profilePath = PROFILE_PATH) {
-  if (!existsSync(profilePath)) return '';
-  try {
-    const raw = loadYaml(readFileSync(profilePath, 'utf-8')) || {};
-    const country = raw?.location?.country;
-    return typeof country === 'string' ? country.trim() : '';
-  } catch {
-    return '';
-  }
-}
-
-// config/profile.yml `candidate.years_of_experience`, the candidate's side of
-// experience_filter. Unset reads as undefined, and resolveExperienceFilter then
-// keeps the filter off and says why. A value that is set but not a number, or
-// a profile that does not parse, is named here: "no years are set" would send
-// the user looking for a key they already wrote.
-export function loadCandidateYears(profilePath = PROFILE_PATH) {
-  if (!existsSync(profilePath)) return undefined;
-  let raw;
-  try {
-    raw = loadYaml(readFileSync(profilePath, 'utf-8')) || {};
-  } catch (err) {
-    console.warn(`⚠️  experience_filter could not read ${profilePath}: ${String(err?.message ?? err).split('\n')[0]}`);
-    return undefined;
-  }
-  const years = raw?.candidate?.years_of_experience;
-  if (years === undefined || years === null) return undefined;
-  if (typeof years === 'number' && Number.isFinite(years)) return years;
-  console.warn(`⚠️  candidate.years_of_experience in ${profilePath} must be a number, got ${JSON.stringify(years)}`);
-  return undefined;
-}
-
-export function loadReApplyWindows(profilePath = PROFILE_PATH) {
-  if (!existsSync(profilePath)) return {};
-  try {
-    const raw = loadYaml(readFileSync(profilePath, 'utf-8')) || {};
-    const windows = raw.re_apply_windows || {};
-    const validWindows = {};
-    for (const [company, win] of Object.entries(windows)) {
-      if (!win || typeof win !== 'object') continue;
-      const lastApplyDate = win.last_apply_date;
-      if (typeof lastApplyDate !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(lastApplyDate)) continue;
-      if (isNaN(Date.parse(lastApplyDate))) continue;
-
-      const sameRoleDays = win.same_role_days;
-      if (sameRoleDays !== undefined && (!Number.isInteger(sameRoleDays) || sameRoleDays < 0)) continue;
-
-      if (win.applied_to !== undefined && !Array.isArray(win.applied_to)) continue;
-      if (win.applied_to !== undefined && win.applied_to.some(x => typeof x !== 'string')) continue;
-
-      if (win.cross_role_bucket !== undefined && typeof win.cross_role_bucket !== 'string') continue;
-
-      validWindows[company] = win;
-    }
-    return validWindows;
-  } catch {
-    return {};
-  }
-}
-
-export function buildCooldownFilter(windows, today) {
-  if (!windows || Object.keys(windows).length === 0) {
-    return () => ({ skip: false });
-  }
-
-  const genericKeywords = new Set(['all', 'roles', 'role', 'family', 'bucket', 'group', 'team']);
-  // applied_to roles and bucket words match a title as a single title_filter
-  // keyword does (foldTitle + compileKeyword; no " + " groups). Case and
-  // accents are folded and runs of spacing collapse, so a board's "SENIOR
-  // SOFTWARE  ENGINEER" is still the role applied to. A word of two or three
-  // letters matches only as a whole word, so all_PM_roles does not hide
-  // "Equipment Specialist" and all_AI_roles does not hide "Retail Account
-  // Manager". A blank role matches nothing; as a substring it matched every
-  // title. Compiled once, with the windows as they are when the filter is built.
-  const compiled = Object.entries(windows).map(([company, window]) => ({
-    company,
-    window,
-    applied: Array.isArray(window?.applied_to)
-      ? window.applied_to.map((role) => foldTitle(role).trim()).filter(Boolean).map(compileKeyword)
-      : [],
-    bucket: typeof window?.cross_role_bucket === 'string'
-      ? window.cross_role_bucket.split('_').map((kw) => foldTitle(kw).trim())
-        .filter((kw) => kw && !genericKeywords.has(kw))
-        .map((kw) => {
-          const match = compileKeyword(kw);
-          return kw === 'em' ? (title) => match(title) || title.includes('engineering manager') : match;
-        })
-      : [],
-  }));
-
-  return (job) => {
-    const jobCompany = job.company || '';
-    let jobTitleLower = null;
-
-    for (const { company: windowCompany, window, applied, bucket } of compiled) {
-      if (companyMatch(jobCompany, windowCompany)) {
-        const lastApplyDate = window.last_apply_date;
-        const sameRoleDays = Number(window.same_role_days || 0);
-        if (!lastApplyDate) continue;
-
-        const cooldownUntil = addDays(lastApplyDate, sameRoleDays);
-        if (today >= cooldownUntil) {
-          continue;
-        }
-
-        jobTitleLower ??= foldTitle(job.title || '');
-        if (applied.some((match) => match(jobTitleLower)) || bucket.some((match) => match(jobTitleLower))) {
-          return { skip: true, reason: `cooldown:${windowCompany}:${cooldownUntil}`, cooldownUntil };
-        }
-      }
-    }
-
-    return { skip: false };
-  };
-}
-
-
 // ── Dedup ───────────────────────────────────────────────────────────
-
-const PERMANENT_SCAN_HISTORY_STATUSES = new Set([
-  'skipped_invalid_url',
-  'skipped_blocked_host',
-]);
-
-/**
- * Statuses the `scan_history.recheck_after_days` TTL is allowed to release.
- *
- * `added` is the row a live posting leaves behind. `skipped_expired` is the row
- * a dead one leaves, and it belongs here because a posting can be
- * relisted: pinning the retirement for good would put the recheck the user
- * configured out of reach for exactly the URLs most likely to come back.
- *
- * `skipped_dup` says a scanner met a seen URL again, so it can pin no longer than
- * whatever made the URL seen. As a permanent pin, the first repeat sighting kept
- * an aged posting out for good. Its `first_seen` is the day of that repeat,
- * not of the posting, so the TTL reads it only for a row with no original in
- * scan-history; otherwise collectSeenUrls lets the row go with its original.
- *
- * Everything else keeps its permanent pin. The distinction is whether the status
- * describes a POSTING, which can change, or the URL itself — an invalid URL does
- * not become valid and a blocked host does not become reachable because a window
- * elapsed.
- */
-const RECHECKABLE_SCAN_HISTORY_STATUSES = new Set(['added', 'skipped_expired', 'skipped_dup']);
 
 /**
  * The offers of each bucket not yet recorded under its status, one per URL, in
@@ -2144,167 +904,24 @@ function daysBetweenIsoDates(start, end) {
   return Math.floor((endDate - startDate) / (1000 * 60 * 60 * 24));
 }
 
-// `today` defaults to the LOCAL calendar day, not the UTC one. This function
-// gates a COOLDOWN (`today < cooldownUntil`) — the user asked not to see a
-// posting until a date — and the UTC day is tomorrow for a west-of-Greenwich
-// evening run, so the cooldown opened a day early. The recheck window
-// below reads one day high the same way. Callers may still pass `today`
-// explicitly; only the default moves.
-export function shouldDedupScanHistoryRow({ firstSeen, status = 'added' }, { recheckAfterDays = null, today = localToday() } = {}) {
-  if (PERMANENT_SCAN_HISTORY_STATUSES.has(status)) return true;
-  if (OBSERVATIONAL_SCAN_HISTORY_STATUSES.has(status)) return false;
-  if (status.startsWith('cooldown:')) {
-    const parts = status.split(':');
-    const cooldownUntil = parts[parts.length - 1];
-    return today < cooldownUntil;
-  }
-  if (!RECHECKABLE_SCAN_HISTORY_STATUSES.has(status)) return true;
-  if (recheckAfterDays == null) return true;
-  const ageDays = daysBetweenIsoDates(firstSeen, today);
-  if (ageDays == null) return true;
-  return ageDays < recheckAfterDays;
-}
-
 /** After this many days, a new link with a known company and title is a new opening. The old link stays known. */
 const SAME_JOB_DAYS = 90;
-
-/**
- * The `scan_history` recheck policy portals.yml sets, in the shape
- * collectSeenUrls and loadSeenUrls take. Exported so every scanner that builds
- * a seen set releases the rows scan.mjs releases: a policy left out reads as
- * "dedup forever", so a scanner that skipped it kept a URL seen after
- * scan.mjs had let it back in.
- *
- * @param {object|null} [config] - Parsed portals.yml.
- * @returns {{recheckAfterDays: number|null}}
- */
-export function scanHistoryPolicy(config = {}) {
-  const raw = config?.scan_history?.recheck_after_days;
-  const parsed = Number.parseInt(raw, 10);
-  return {
-    recheckAfterDays: Number.isFinite(parsed) && parsed >= 0 ? parsed : null,
-  };
+/** Whether a row of that day still makes a post with the same company, title and place the same job. A row without a day does. */
+function stillSameJob(day, today = localToday()) {
+  const age = daysBetweenIsoDates(day, today);
+  return age === null || age < SAME_JOB_DAYS;
 }
-
-function historyPolicyFromPortals() {
-  try {
-    if (!PORTALS_PATH || !existsSync(PORTALS_PATH)) return {};
-    const raw = parseYaml(readFileSync(PORTALS_PATH, 'utf-8'));
-    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
-    return scanHistoryPolicy(raw);
-  } catch {
-    return {};
-  }
-}
-
-/**
- * Whether the company+role dedupe key includes location.
- *
- * True when `scan_history.dedup_include_location` is true. An explicit
- * `false` stays off. When the flag is missing, a non-array
- * `location_filter.workplace_policy` turns it on.
- *
- * @param {object} [config] - Parsed portals.yml.
- * @returns {boolean} Whether the location joins the company+role dedupe key.
- */
-function resolveDedupIncludeLocation(config = {}) {
-  if (config.scan_history?.dedup_include_location === true) return true;
-  if (config.scan_history?.dedup_include_location === false) return false;
-  const policy = config.location_filter?.workplace_policy;
-  return !!policy && typeof policy === 'object' && !Array.isArray(policy);
-}
-
-/**
- * Read the opt-in `scan_history.dedup_include_language` switch.
- *
- * An employer can publish one requisition in more than one language, with the
- * same title and location in each. The company+role key collapses those
- * versions into whichever one the provider returned first — correct for a
- * candidate who reads every language, wrong for one who only applies to
- * postings in some of them: the survivor may be the version they discard.
- * With the switch on, two postings whose languages are both known and differ
- * are not duplicates. An unknown language on either side keeps the default
- * answer.
- *
- * Strict boolean `true` only, for the same reason as
- * {@link resolveDedupIncludeLocation}.
- *
- * @param {object} [config] - Parsed portals.yml.
- * @returns {boolean} Whether differing posting languages keep postings apart.
- */
-export function resolveDedupIncludeLanguage(config = {}) {
-  return config.scan_history?.dedup_include_language === true;
-}
-
-/**
- * Read the top-level `preferred_languages` list: the languages the candidate
- * wants a posting in, best first.
- *
- * Each entry is reduced the way posting languages are (languageFormsForDedup),
- * so `en-GB` and `en` name one language. A single string counts as a one-entry
- * list; anything that is not a non-empty string is skipped, and a repeated
- * language keeps its first place.
- *
- * @param {object} [config] - Parsed portals.yml.
- * @returns {string[]} Language forms, best first; empty when unset.
- */
-export function resolvePreferredLanguages(config = {}) {
-  const raw = config.preferred_languages;
-  const list = typeof raw === 'string' ? [raw] : Array.isArray(raw) ? raw : [];
-  return [...new Set(list.flatMap(entry => languageFormsForDedup(entry)))];
-}
-
-/**
- * Rank a posting language against the preferred list: its place in the list,
- * or -1 when it is not there or unknown.
- *
- * Handed to providers as `ctx.preferredLanguageRank`, so a provider compares
- * its own codes by the same rules without its own copy of them.
- *
- * @param {string[]} preferred - From resolvePreferredLanguages.
- * @returns {(language: unknown) => number}
- */
-export function preferredLanguageRanker(preferred) {
-  return (language) => {
-    const [form] = languageFormsForDedup(language);
-    return form === undefined ? -1 : preferred.indexOf(form);
-  };
-}
-
-/**
- * Order one provider's jobs so that postings in a preferred language come
- * first, best language first; the rest keep the provider's order.
- *
- * The sort is stable. Where several language versions of one posting come
- * back, the dedup below keeps the first one it meets when dedup_include_language
- * is off, so this is what makes it keep the preferred version; when it is on,
- * every version is kept, in this order. The provider's own order — each
- * posting's default language first — is what the language-aware URL dedup
- * resolves seen rows against, so siblingsByUrl is built from the unsorted list.
- *
- * @template {{language?: unknown}} T
- * @param {T[]} jobs
- * @param {(language: unknown) => number} rank - From preferredLanguageRanker.
- * @returns {T[]} A new array; `jobs` is left as it was.
- */
-export function orderByPreferredLanguage(jobs, rank) {
-  const keyOf = (job) => {
-    const r = rank(job?.language);
-    return r < 0 ? Number.POSITIVE_INFINITY : r;
-  };
-  return jobs
-    .map((job, index) => ({ job, index, key: keyOf(job) }))
-    .sort((a, b) => a.key - b.key || a.index - b.index)
-    .map(({ job }) => job);
-}
+/** Nothing is under way in these, so they age like a job that waits. agent/jobs.mjs has the same rule. */
+const NOT_UNDER_WAY = new Set(['Evaluated', 'Rejected', 'Discarded', 'SKIP', 'Hired']);
+/** Nothing was sent for these, so they say nothing about the same title in another city. */
+const NEVER_SENT = new Set(['Evaluated', 'SKIP']);
 
 // Query params that carry no identity information for a job posting. Safe to
 // strip when computing the URL-shaped dedup key. An allowlist on purpose:
 // several ATSes key the posting off a query param (Greenhouse's gh_jid), so a
 // blanket strip would collapse distinct roles.
 const DEDUP_STRIP_PARAMS = new Set([
-  // The language a page renders in: the language versions of one posting
-  // share a key, and languageFormsFromUrl reads the param back to tell them apart.
+  // The language a page renders in: the language versions of one posting share a key.
   ...LANGUAGE_PARAMS,
   'utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content',
   'ref', 'src', 'source', 'gh_src', 'lever-origin', 'lever-source',
@@ -2363,91 +980,6 @@ export function seenJobKey(url) {
 }
 
 /**
- * The posting language a URL asks for, as dedup forms; none when it names none.
- *
- * {@link normalizeUrlForDedup} drops these params, so the language versions of
- * one posting share a URL key. Reading the param back tells those versions
- * apart on rows that carry no `language` cell of their own (pipeline.md,
- * applications.md, scan-history rows written without one).
- *
- * @param {unknown} url
- * @returns {string[]} Zero or one form, as {@link languageFormsForDedup}.
- */
-export function languageFormsFromUrl(url) {
-  if (typeof url !== 'string' || !url) return [];
-  let parsed;
-  try {
-    parsed = new URL(url);
-  } catch {
-    return [];
-  }
-  for (const [name, value] of parsed.searchParams) {
-    if (LANGUAGE_PARAMS.includes(name.toLowerCase())) return languageFormsForDedup(value);
-  }
-  return [];
-}
-
-/**
- * Title form for telling apart the language versions of one posting: the same
- * provider wrote both sides, so only case and whitespace are folded.
- *
- * @param {unknown} title
- * @returns {string}
- */
-export function variantTitleKey(title) {
-  return String(title ?? '').normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase();
-}
-
-/**
- * Record one seen version of a posting under its URL key, in the shape
- * {@link isUnseenLanguageVersion} reads.
- *
- * @param {Map<string, Array<{languages: string[], title: string}>>} variantsByUrl
- * @param {string} key - From {@link normalizeUrlForDedup}.
- * @param {string[]} languages - Language forms; empty when unknown.
- * @param {unknown} [title] - Raw title; omitted when the source records none.
- */
-export function recordUrlVariant(variantsByUrl, key, languages, title) {
-  let rows = variantsByUrl.get(key);
-  if (!rows) variantsByUrl.set(key, (rows = []));
-  rows.push({ languages, title: variantTitleKey(title) });
-}
-
-/**
- * Whether a candidate whose URL key was already seen is a language version of
- * that posting which none of the seen rows was in.
- *
- * Some ATSes serve every language version of a posting at one URL with a
- * language param, which {@link normalizeUrlForDedup} drops, so the versions
- * share a URL key. A seen row's language is its own when it recorded one.
- * Otherwise it is resolved against `siblings`, this scan's versions of the same
- * posting in provider order: the one sibling whose title matches the row's,
- * else the first sibling — a provider emits a posting's own default language
- * first. True only when every seen row resolves to a language and none is the
- * candidate's; a candidate of unknown language stays a duplicate.
- *
- * @param {Array<{languages: string[], title: string}>|undefined} seenRows - From {@link recordUrlVariant}.
- * @param {{languages: string[], title: unknown}} candidate
- * @param {Array<{languages: string[], title: unknown}>} siblings - Including the candidate.
- * @returns {boolean}
- */
-export function isUnseenLanguageVersion(seenRows, candidate, siblings = []) {
-  if (!Array.isArray(seenRows) || seenRows.length === 0) return false;
-  if (!candidate.languages.length) return false;
-  const known = siblings.filter(sibling => sibling.languages.length > 0);
-  const resolve = (row) => {
-    if (row.languages.length) return row.languages;
-    const titled = row.title ? known.filter(sibling => variantTitleKey(sibling.title) === row.title) : [];
-    if (titled.length === 1) return titled[0].languages;
-    return known[0]?.languages ?? [];
-  };
-  return seenRows.every((row) => {
-    const languages = resolve(row);
-    return languages.length > 0 && !candidate.languages.some(language => languages.includes(language));
-  });
-}
-
-/**
  * Build the seen-URL set from already-read source texts. An absent file is
  * passed as '' (the readIfExists convention shared with
  * `collectSeenCompanyRoles`) — every parse below yields nothing on ''.
@@ -2466,129 +998,37 @@ function scanHistoryRows(text, rows) {
   return rows ?? parsedScanHistory(text);
 }
 
-export function collectSeenUrls(sources = {}, policy = {}, { extraTokensFor, resolveLocalRef = null } = {}) {
+export function collectSeenUrls(sources = {}, { extraTokensFor, resolveLocalRef = null } = {}) {
   const { scanHistoryText = '', pipelineText = '', applicationsText = '', historyRows = null } = sources;
   const seen = new Set();
-  // Which language versions each seen URL key stands for — read by
-  // isUnseenLanguageVersion under scan_history.dedup_include_language.
-  const variants = new Map();
   const identityPromotableUrls = new Map();
-  // Rows the age policy has released. Held rather than counted here: the two
-  // sources parsed below carry no age policy of their own, so a row the TTL has
-  // just freed can be re-pinned a few lines later. The count is taken at the end,
-  // against the finished set, so it reports what is actually rescannable.
-  const recheckCandidates = new Set();
-  const recheckListingTokens = new Map();
-  const addIdentityPromotableUrl = (urlToken, listingKey = '') => {
-    if (!identityPromotableUrls.has(urlToken)) identityPromotableUrls.set(urlToken, new Set());
-    identityPromotableUrls.get(urlToken).add(listingKey || null);
-  };
-  const pinHistoryRow = (urlToken, url, title, language) => {
-    seen.add(urlToken);
-    const recorded = languageFormsForDedup(language);
-    recordUrlVariant(variants, urlToken, recorded.length ? recorded : languageFormsFromUrl(url), title);
-  };
-  const dupRows = [];
-  const agedOrphanDups = new Set();
 
   // scan-history.tsv
   // Line 0 only when it is the header; a headerless legacy file starts with a data row.
   // `historyRows` is that parse already done, so a snapshot does not repeat it.
   for (const row of scanHistoryRows(scanHistoryText, historyRows)) {
-    const { url, first_seen: firstSeen, portal, status: rawStatus, title, language, listing_key: listingKey } = row;
-    const status = rawStatus || 'added';
-    if (!url) continue;
-    // Not pinned, no listing identity, and not a recheck candidate either: the
-    // row records a config rejection or an inconclusive Apply-control check,
-    // and the URL was never queued, so counting it as "eligible again" would
-    // overstate what the TTL released. See OBSERVATIONAL_SCAN_HISTORY_STATUSES.
-    if (OBSERVATIONAL_SCAN_HISTORY_STATUSES.has(status)) continue;
-    // Under a recheck window a repeat sighting takes its verdict from the URL's
-    // other rows, which can sit anywhere in the file, so it waits for all of
-    // them (next loop). With no window it pins like any other row.
-    if (status === 'skipped_dup' && policy.recheckAfterDays != null) {
-      dupRows.push({ url, firstSeen, title, language });
-      continue;
-    }
-    if (shouldDedupScanHistoryRow({ firstSeen, status }, policy)) {
-      const urlToken = seenJobKey(url);
-      pinHistoryRow(urlToken, url, title, language);
-      // Only accepted or intentionally deferred posting rows can teach this
-      // scan a strong identity. A rejected row such as an expired URL may pin
-      // that URL, but must not suppress a different live alias with the same
-      // provider identity.
-      const identityMayPromote = status === 'added' || status.startsWith('cooldown:');
-      if (identityMayPromote) {
-        addIdentityPromotableUrl(urlToken, listingKey);
-      }
-      if (extraTokensFor && identityMayPromote) {
-        for (const token of [].concat(extraTokensFor(url, portal, listingKey) || [])) {
-          if (token) seen.add(token);
-        }
-      }
-    } else {
-      const urlToken = seenJobKey(url);
-      recheckCandidates.add(urlToken);
-      if (status === 'added' && listingKey) {
-        recheckListingTokens.set(urlToken, `listing:${listingKey}`);
-      }
-    }
-  }
-
-  // A `skipped_dup` row is dated the day of the repeat, and a scanner writes one
-  // on every run that lists the URL, so reading that date would restart the
-  // clock each time. The URL's own rows decide instead, whatever the repeat's
-  // age: one still pinned keeps it seen, and once they are all released the
-  // repeat goes with them.
-  //
-  // Only a row with no original here falls back on its own `first_seen`: its
-  // original lives in the tracker or pipeline. An aged one stops pinning and nothing more. It
-  // stays out of recheckCandidates, which the pipeline pass below reads as
-  // "scan-history released this URL": a row repeating a `- [x]` entry would
-  // otherwise un-pin the very entry it repeats.
-  for (const { url, firstSeen, title, language } of dupRows) {
+    const { url, portal, listing_key: listingKey } = row;
+    const status = row.status || 'added';
+    // An observational row records a config rejection or an inconclusive check, and
+    // the URL was never queued. A `cooldown:` row is from a setting that is gone.
+    if (!url || OBSERVATIONAL_SCAN_HISTORY_STATUSES.has(status) || status.startsWith('cooldown:')) continue;
     const urlToken = seenJobKey(url);
-    if (!seen.has(urlToken) && recheckCandidates.has(urlToken)) continue;
-    if (seen.has(urlToken) || shouldDedupScanHistoryRow({ firstSeen, status: 'skipped_dup' }, policy)) {
-      pinHistoryRow(urlToken, url, title, language);
-    } else {
-      agedOrphanDups.add(urlToken);
+    seen.add(urlToken);
+    // Only accepted posting rows can teach this scan a strong identity. A
+    // rejected row such as an expired URL may pin that URL, but must not
+    // suppress a different live alias with the same provider identity.
+    if (status !== 'added') continue;
+    if (!identityPromotableUrls.has(urlToken)) identityPromotableUrls.set(urlToken, new Set());
+    identityPromotableUrls.get(urlToken).add(listingKey || null);
+    if (!extraTokensFor) continue;
+    for (const token of [].concat(extraTokensFor(url, portal, listingKey) || [])) {
+      if (token) seen.add(token);
     }
   }
 
   // pipeline.md — extract URLs from checkbox lines, wherever the URL sits in the
   // line (see engine/lib/pipeline-md.mjs: five of the six documented shapes lead with a
   // report number, a report link, or a strikethrough rather than the URL).
-  //
-  // This loop carried no age policy, which is what made
-  // `scan_history.recheck_after_days` a no-op: on an install that has been
-  // scanning for a while every URL the TTL releases above is listed here too, so
-  // it was re-pinned immediately and the window never freed anything.
-  //
-  // What may be released is decided by whether the row is still ACTIONABLE. A
-  // `- [ ]` row is a line the user can still pull from, and re-scanning it would
-  // append a SECOND copy of a job already on the list. A `- [x]` row, or any row
-  // under `## Processed`, is finished work (`entry.finished`): no queue entry can be duplicated, so
-  // the scan-history TTL is allowed to govern it alone. Release also requires the
-  // URL to be a recheck candidate, so a pipeline-only URL is never un-pinned.
-  // Sections are `##` in PIPELINE_SKELETON — `# Pipeline` is the document title,
-  // `## Pending` and `## Processed` are the sections. Heading depth decides what
-  // a heading does, in both directions:
-  //
-  //   deeper than a section (`###`)  a subdivision INSIDE it; changes nothing,
-  //                                  so `### August` under `## Processed` stays
-  //                                  released and `### Processed leftovers`
-  //                                  under `## Pending` releases nothing
-  //   at section level (`##`)        ends the previous section and opens this
-  //                                  one; released only if it is `Processed`
-  //                                  or a localized Processed heading
-  //   shallower (`#`)                outranks a section, so it ends it too — a
-  //                                  `# Backlog` after `## Processed` must not
-  //                                  inherit the released state
-  //
-  // Both failures are the same failure: a row that is still queued gets handed
-  // back to the scanner, which appends a second copy of a job already on the
-  // list. That duplication is what this function exists to prevent.
   for (const entry of pipelineEntries(pipelineText)) {
     const posting = entryPosting(entry);
     let url = entryUrl(entry);
@@ -2597,43 +1037,20 @@ export function collectSeenUrls(sources = {}, policy = {}, { extraTokensFor, res
       // posting, so the row pins that posting like any queued url would.
       url = posting && LOCAL_JD_REF.test(posting.url) ? resolveLocalRef(posting.url) : null;
     }
-    if (!url) continue;
-    const key = seenJobKey(url);
-    if (entry.finished && recheckCandidates.has(key)) continue;
-    seen.add(key);
-    recordUrlVariant(variants, key, languageFormsFromUrl(url), posting?.role);
-    // A stale history row is still pinned while its actionable pipeline entry
-    // exists. Keep its strong identity pinned for the same period, or an ATS
-    // alias could slip through while the original URL remains queued.
-    const listingToken = recheckListingTokens.get(key);
-    if (listingToken) {
-      seen.add(listingToken);
-      addIdentityPromotableUrl(key, recheckListingTokens.get(key)?.slice('listing:'.length));
-    }
+    if (url) seen.add(seenJobKey(url));
   }
 
   // applications.md — each row's URL cell, read whole (extractCellUrl).
   // The inline scan below stops at the first `)`, which cuts a URL with
   // parentheses (a Workday slug such as `…Engineer-(Remote)_R1234`) short.
-  const pinTrackerUrl = (url) => {
-    const key = seenJobKey(url);
-    seen.add(key);
-    recordUrlVariant(variants, key, languageFormsFromUrl(url));
-  };
   for (const { url } of trackerRoleRows(applicationsText)) {
-    if (/^https?:\/\//i.test(url)) pinTrackerUrl(url);
+    if (/^https?:\/\//i.test(url)) seen.add(seenJobKey(url));
   }
 
   // Every inline URL as before, for Notes and lines outside the table.
-  for (const match of applicationsText.matchAll(/https?:\/\/[^\s|)]+/g)) pinTrackerUrl(match[0]);
+  for (const match of applicationsText.matchAll(/https?:\/\/[^\s|)]+/g)) seen.add(seenJobKey(match[0]));
 
-  // Counted against the finished set: a released row that applications.md or an
-  // actionable pipeline row pinned again is not eligible, and saying so keeps the
-  // number the scanners print honest.
-  let recheckEligible = 0;
-  for (const key of [...recheckCandidates, ...agedOrphanDups]) if (!seen.has(key)) recheckEligible++;
-
-  return { seen, recheckEligible, identityPromotableUrls, variants };
+  return { seen, identityPromotableUrls };
 }
 
 // Path options mirror mergeIntoPipeline's seam below: the defaults are the
@@ -2641,7 +1058,7 @@ export function collectSeenUrls(sources = {}, policy = {}, { extraTokensFor, res
 // (or a test with a fixture) passes explicit paths. Before CALLBACK_ROOT the
 // defaults were cwd-relative strings, so callers could retarget them by
 // chdir'ing; an anchored default needs a real parameter instead.
-export function loadSeenUrls(policy = {}, {
+export function loadSeenUrls({
   scanHistoryPath = SCAN_HISTORY_PATH,
   pipelinePath = PIPELINE_PATH,
   applicationsPath = APPLICATIONS_PATH,
@@ -2655,22 +1072,7 @@ export function loadSeenUrls(policy = {}, {
     historyRows,
     pipelineText: readIfExists(pipelinePath),
     applicationsText: readIfExists(applicationsPath),
-  }, policy, { extraTokensFor, resolveLocalRef });
-}
-
-/**
- * Normalize a company label when no alias map is configured.
- *
- * This deliberately does only the pre-existing behavior: trim and lowercase the
- * raw company name. `buildCompanyCanonicalizer` wraps this with the optional
- * alias map so installs without `company_aliases` keep byte-for-byte dedupe
- * semantics.
- *
- * @param {unknown} name - Raw company value from a tracker row or provider job.
- * @returns {string} Lowercased, trimmed company key.
- */
-function defaultCompanyNormalizer(name) {
-  return String(name ?? '').trim().toLowerCase();
+  }, { extraTokensFor, resolveLocalRef });
 }
 
 // Longer forms first so "incorporated" is taken whole. The separator is only
@@ -2697,126 +1099,6 @@ function companyStemForDedup(name) {
     key = key.slice(0, match.index).replace(/[\s,.]+$/u, '').trim();
   }
   return key || folded;
-}
-
-// "Acme, Inc." and "Acme Inc." are the same explicit alias as "Acme Inc".
-// The suffix word stays, so the label is not the stem "acme". Punctuation
-// inside the remaining name stays.
-function companyAliasSpelling(name) {
-  const key = String(name ?? '')
-    .normalize('NFKC')
-    .toLowerCase()
-    .replace(/\s+/g, ' ')
-    .trim();
-  const match = TRAILING_LEGAL_SUFFIX_RE.exec(key);
-  if (!match || match.index === 0) return key;
-  const suffixWord = match[0].replace(/^[\s,.]+/u, '').replace(/\.+$/u, '');
-  const head = key.slice(0, match.index).replace(/[\s,.]+$/u, '').trim();
-  if (!head || !suffixWord) return key;
-  return `${head} ${suffixWord}`;
-}
-
-/**
- * Build a company-name canonicalizer from `config.company_aliases`.
- *
- * The map is `{ CanonicalName: [alias, ...] }`; every alias and the canonical
- * name itself resolve to the lowercased canonical name. This closes the gap
- * where an ATS org name, for example Greenhouse "Intercom", differs from the
- * tracker/brand label, for example "Fin". Without it, the company+role dedupe
- * key never matches the tracker and the same role is re-scanned every run.
- *
- * Unknown names pass through as plain lowercased text, so behavior is unchanged
- * for companies with no alias entry.
- *
- * Canonical names always keep their own identity when an alias collides with
- * one. An alias claimed by multiple canonical companies also passes through
- * unchanged so malformed config cannot silently merge unrelated companies.
- *
- * @param {Record<string, unknown>|undefined|null} aliases - Optional canonical
- *   company name to alias list map.
- * @returns {(name: unknown) => string} Canonicalizer for tracker and scan-side
- *   company labels.
- */
-export function buildCompanyCanonicalizer(aliases) {
-  const map = new Map();
-  // An explicit alias claimed by two canonical names. Lookup returns that
-  // label unchanged, before the suffix stem can fold it into one of them.
-  const ambiguousExplicit = new Set();
-  if (aliases && typeof aliases === 'object' && !Array.isArray(aliases)) {
-    const entries = Object.entries(aliases);
-    const canonicalKeys = new Set();
-
-    // Canonical names always own their identity, independent of YAML key order.
-    for (const [canonical] of entries) {
-      const canon = defaultCompanyNormalizer(canonical);
-      if (!canon) continue;
-      map.set(canon, canon);
-      canonicalKeys.add(canon);
-    }
-
-    const explicitTargets = new Map();
-    const stemTargets = new Map();
-    const claim = (bucket, form, canon) => {
-      // A canonical key keeps its own identity, even when it is also the
-      // suffix-stripped form of someone else's alias.
-      if (!form || canonicalKeys.has(form)) return;
-      if (!bucket.has(form)) bucket.set(form, new Set());
-      bucket.get(form).add(canon);
-    };
-    for (const [canonical, list] of entries) {
-      const canon = defaultCompanyNormalizer(canonical);
-      if (!canon) continue;
-      const arr = Array.isArray(list) ? list : [list];
-      for (const a of arr) {
-        const alias = defaultCompanyNormalizer(a);
-        claim(explicitTargets, alias, canon);
-        const spelled = companyAliasSpelling(alias);
-        if (spelled !== alias) claim(explicitTargets, spelled, canon);
-        const stemmed = companyStemForDedup(alias);
-        if (stemmed && stemmed !== alias) claim(stemTargets, stemmed, canon);
-      }
-    }
-
-    // An explicit alias wins over a stem inferred from a different alias.
-    // An ambiguous explicit alias stays out of the map. A punctuated form
-    // of that alias is the same collision, so it stays out too.
-    for (const [alias, targets] of explicitTargets) {
-      const spelled = companyAliasSpelling(alias);
-      if ((explicitTargets.get(spelled)?.size ?? 0) > 1) {
-        ambiguousExplicit.add(spelled);
-        if (spelled !== alias) ambiguousExplicit.add(alias);
-        continue;
-      }
-      if (targets.size === 1) map.set(alias, targets.values().next().value);
-      else ambiguousExplicit.add(alias);
-    }
-    for (const [stem, targets] of stemTargets) {
-      if (explicitTargets.has(stem) || targets.size !== 1) continue;
-      map.set(stem, targets.values().next().value);
-    }
-  }
-
-  /**
-   * Canonicalize one raw company label through the alias map.
-   *
-   * @param {unknown} name - Raw company value from a tracker row or provider job.
-   * @returns {string} Canonical lowercased company key.
-   */
-  return function canonicalizeCompany(name) {
-    const key = defaultCompanyNormalizer(name);
-    const spelled = companyAliasSpelling(key);
-    // A canonical name keeps its identity. Any other spelling of an
-    // ambiguous alias stays unresolved, including "Acme Inc." when "acme inc"
-    // is already claimed twice.
-    const ownName = map.has(key) && map.get(key) === key;
-    if (!ownName && ambiguousExplicit.has(spelled)) return spelled;
-    if (ambiguousExplicit.has(key)) return key;
-    if (map.has(key)) return map.get(key);
-    if (spelled !== key && map.has(spelled)) return map.get(spelled);
-    const stemmed = companyStemForDedup(key);
-    if (stemmed !== key && map.has(stemmed)) return map.get(stemmed);
-    return key;
-  };
 }
 
 const ROLE_LOCATION_SUFFIXES = new Set([
@@ -3046,6 +1328,18 @@ export function normalizeRoleForDedup(role) {
  */
 const LOCATION_LIST_SEPARATOR_RE = /\s*(?:[;|\u00b7/]|\bor\b)\s*/iu;
 
+/** One place under one name: "Bangalore", "Bengaluru, India" and "Bengaluru, Karnataka, India" are one, "Hyderabad, Pakistan" and "Hyderabad, India" are two. */
+function placeForDedup(place) {
+  const cities = place.split(',').map(knownCity).filter(Boolean);
+  if (new Set(cities.map(({ name }) => name)).size > 1) return place; // "Bengaluru, Hyderabad, India"
+  const { location, workMode } = place.includes(',') ? normalizeLocation(place) : { location: place };
+  if (workMode) return place;
+  const [city, ...rest] = location.split(', ');
+  const known = knownCity(city);
+  const own = known?.alone && (!rest.length || rest.at(-1) === countryName(known.code) || placeCountryCodes(location).includes(known.code));
+  return own ? known.name : [placeName(city), ...rest].join(' ');
+}
+
 /**
  * Normalize a posting location into a dedupe-key component.
  *
@@ -3065,9 +1359,7 @@ const LOCATION_LIST_SEPARATOR_RE = /\s*(?:[;|\u00b7/]|\bor\b)\s*/iu;
  * the key depend on WHICH places a posting names and not on the order it names
  * them in, and deduplicating it absorbs the boards that repeat a city.
  *
- * A single-place value is unaffected: it splits into one segment and joins back
- * to exactly the string this function returned before, so keys already seeded
- * from single-place rows keep matching.
+ * Two spellings of one place give one key, see {@link placeForDedup}.
  *
  * @param {unknown} location - Raw location label from a provider or a data file.
  * @returns {string} Normalized location key, or '' when unknown.
@@ -3076,7 +1368,7 @@ export function normalizeLocationForDedup(location) {
   if (typeof location !== 'string') return '';
   const places = new Set();
   for (const segment of location.split(LOCATION_LIST_SEPARATOR_RE)) {
-    const place = normalizeTextKey(segment, ' ');
+    const place = normalizeTextKey(placeForDedup(segment), ' ');
     if (place) places.add(place);
   }
   // `+` cannot appear inside a component: normalizeTextKey keeps only letters,
@@ -3089,20 +1381,17 @@ export function normalizeLocationForDedup(location) {
  * Build the canonical company+role dedupe key.
  *
  * This shared helper is used by both the tracker-side load and the scan-side
- * check so those two code paths cannot drift. `canonicalize` defaults to plain
- * lowercase/trim behavior when no alias map is configured.
+ * check so those two code paths cannot drift.
  *
- * `location` is the opt-in fourth component (`scan_history.dedup_include_location`,
- * see `resolveDedupIncludeLocation`). Callers that omit it — every caller before
- * the flag existed — get the identical `company::role` string they always did,
- * which is what makes the flag inert by default.
+ * The place is part of the key: one title in two cities is two jobs, and
+ * agent/same-job.mjs joins the copies of one job after both were read.
  *
  * A key with NO location is deliberately a wildcard rather than a fourth
  * component that happens to be empty: the seed sources do not all record a
  * location (applications.md usually has no Location column, and a report-led
  * pipeline row puts a score where a pending row puts the city), so a bare key
  * has to keep matching every city. Losing that would let a role the user has
- * already applied to resurface once per city the moment the flag went on.
+ * already applied to resurface once per city.
  *
  * The location component is the canonical SET of the places the posting names
  * (see {@link normalizeLocationForDedup}), not the provider's display string, so
@@ -3110,23 +1399,20 @@ export function normalizeLocationForDedup(location) {
  *
  * @param {unknown} company - Raw company label.
  * @param {unknown} role - Raw role title.
- * @param {(name: unknown) => string} [canonicalize] - Company canonicalizer.
  * @param {unknown} [location] - Optional posting location. Blank/absent/non-string
  *   → the bare two-component key.
  * @returns {string} Stable dedupe key: `company::role`, or `company::role@@places`.
  */
-export function companyRoleDedupKey(company, role, canonicalize = defaultCompanyNormalizer, location = undefined) {
-  const base = `${companyStemForDedup(canonicalize(company))}::${normalizeRoleForDedup(role)}`;
+export function companyRoleDedupKey(company, role, location = undefined) {
+  const base = `${companyStemForDedup(company)}::${normalizeRoleForDedup(role)}`;
   const places = normalizeLocationForDedup(location);
   // `@@` and not a third `::`: normalizeTextKey strips punctuation, so neither
-  // the role nor the location component can ever contain the separator, and a
-  // company alias carrying one cannot forge a located key out of a bare one.
+  // the role nor the location component can ever contain the separator.
   return places ? `${base}@@${places}` : base;
 }
 
 /**
- * Marker for a seeded company+role row whose requisition is unknown (in the
- * language sets: whose language is unknown). It means this row named none, not
+ * Marker for a seeded company+role row whose requisition is unknown. It means this row named none, not
  * that every id was seen. A later posting that names an id is a different
  * opening. A later posting that also names none stays a duplicate.
  */
@@ -3276,85 +1562,26 @@ export function isDistinctRequisition(seededRequisitions, candidateRequisitions)
   return forms.every((form) => !seededRequisitions.has(form));
 }
 
-/**
- * The posting language as dedup forms, or none when the source did not say:
- * the one form languageSubtag (url-key.mjs) reduces it to, shared with the
- * tracker's URL comparison.
- *
- * @param {unknown} language - `Job.language`, or a scan-history `language` cell.
- * @returns {string[]} Zero or one form.
- */
-export function languageFormsForDedup(language) {
-  const form = languageSubtag(language);
-  return form ? [form] : [];
-}
-
-/**
- * Whether a candidate that matched a seen company+role key is nevertheless
- * another language version of a seeded posting.
- *
- * Languages are compared per requisition, so a requisition seen on one posting
- * and a language seen on another never add up to a duplicate. Only seeded rows
- * that could be the candidate's requisition take part: rows naming one of its
- * forms, rows of unknown requisition, and every row when the candidate names
- * none. True only when at least one such row exists, every one of them named
- * its language, and none of those is the candidate's. A row with no known
- * language keeps the duplicate.
- *
- * @param {Map<string, Set<string>>|undefined} seededLanguages - Languages seen
- *   for matching keys, by requisition form ({@link ANY_REQUISITION} for a row
- *   that named none), as recorded by {@link recordLanguages}.
- * @param {string[]} candidateLanguages - From {@link languageFormsForDedup}.
- * @param {string[]|string|null} [candidateRequisitions] - From {@link requisitionIdsForDedup}.
- * @returns {boolean}
- */
-export function isDistinctLanguage(seededLanguages, candidateLanguages, candidateRequisitions = []) {
-  if (!(seededLanguages instanceof Map)) return false;
-  const requisitions = toRequisitionForms(candidateRequisitions);
-  const overlapping = [...seededLanguages]
-    .filter(([requisition]) => requisitions.length === 0
-      || requisition === ANY_REQUISITION
-      || requisitions.includes(requisition))
-    .map(([, languages]) => languages);
-  return overlapping.length > 0
-    && overlapping.every(languages => unseenOnEveryRow(languages, candidateLanguages));
-}
-
-function unseenOnEveryRow(seeded, candidate) {
-  const forms = toRequisitionForms(candidate);
-  return forms.length > 0
-    && seeded instanceof Set
-    && seeded.size > 0
-    && !seeded.has(ANY_REQUISITION)
-    && forms.every(form => !seeded.has(form));
-}
-
 function toRequisitionForms(requisitions) {
   if (Array.isArray(requisitions)) return requisitions.filter(Boolean);
   return requisitions ? [requisitions] : [];
 }
 
-/** Match only the requisition and language sets belonging to keys that match
+/** Match only the requisition sets belonging to keys that match
  * this location. A locationless candidate overlaps every located row, but a
  * located candidate overlaps only its exact key and genuinely locationless
  * wildcard rows. A seen key stops being a duplicate when the candidate is a
- * different requisition OR (with language-aware dedup, i.e. a non-empty
- * `candidateLanguages`) a language version no seeded posting of its
- * requisition was in.
+ * different requisition.
  */
-export function matchesSeenCompanyRole({ key, baseKey, seen, requisitions, locatedRequisitions, languages = new Map(), locatedLanguages = new Map() }, candidate, candidateLanguages = []) {
+export function matchesSeenCompanyRole({ key, baseKey, seen, requisitions, locatedRequisitions }, candidate) {
   if (key === null) return false;
-  const distinct = (requisitionSets, languageSets, k) =>
-    isDistinctRequisition(requisitionSets.get(k), candidate)
-    || isDistinctLanguage(languageSets.get(k), candidateLanguages, candidate);
-  if (seen.has(key) && !distinct(requisitions, languages, key)) return true;
-  if (key !== baseKey && seen.has(baseKey)
-    && !distinct(requisitions, languages, baseKey)) return true;
+  if (seen.has(key) && !isDistinctRequisition(requisitions.get(key), candidate)) return true;
+  if (key !== baseKey && seen.has(baseKey) && !isDistinctRequisition(requisitions.get(baseKey), candidate)) return true;
   return key === baseKey && locatedRequisitions.has(baseKey)
-    && !distinct(locatedRequisitions, locatedLanguages, baseKey);
+    && !isDistinctRequisition(locatedRequisitions.get(baseKey), candidate);
 }
 
-/** Record a row's forms (requisitions or languages) under a key, or the
+/** Record a row's requisition forms under a key, or the
  * {@link ANY_REQUISITION} marker when the row named none. */
 function recordForms(formsByKey, key, forms) {
   let seen = formsByKey.get(key);
@@ -3364,25 +1591,11 @@ function recordForms(formsByKey, key, forms) {
   for (const form of list) seen.add(form);
 }
 
-/** Record a row's languages under a key, filed under each of its requisition
- * forms ({@link ANY_REQUISITION} when it named none) — the shape
- * {@link isDistinctLanguage} reads. */
-function recordLanguages(languagesByKey, key, requisitions, languages) {
-  let byRequisition = languagesByKey.get(key);
-  if (!byRequisition) languagesByKey.set(key, (byRequisition = new Map()));
-  // A row that lost its requisition is filed with the unknown ones here; only
-  // the requisition check reads UNRECORDED_REQUISITION.
-  const list = toRequisitionForms(requisitions).filter((form) => form !== UNRECORDED_REQUISITION);
-  for (const requisition of list.length > 0 ? list : [ANY_REQUISITION]) {
-    recordForms(byRequisition, requisition, languages);
-  }
-}
-
 /**
  * Build the seen-role set from the same three sources as `loadSeenUrls`.
  *
- * Existing rows are canonicalized with the same company aliasing and role-title
- * normalization used for freshly scanned jobs. That lets URL-new duplicates match
+ * Existing rows get the same company and role-title normalization as freshly
+ * scanned jobs. That lets URL-new duplicates match
  * older entries instead of being evaluated again.
  *
  * Seeding from applications.md alone made the key effectively intra-run: a role
@@ -3401,44 +1614,32 @@ function recordLanguages(languagesByKey, key, requisitions, languages) {
  *   so when the canonical posting dies, its city variants and a new requisition
  *   with the same title become eligible again on the next scan. A tracker
  *   or pending pipeline row for the same role still seeds the key.
- * - Seeding ends after the days `policy` gives, by the same
- *   `shouldDedupScanHistoryRow` predicate as the URL. A waiting `- [ ]` pipeline
- *   row ends with the history rows of its URL, and a tracker row that is still
- *   "Evaluated" ends by its own date. A `- [x]` row and any other tracker row
- *   never end: those are the jobs the person applied to or turned down.
+ * - Seeding ends after SAME_JOB_DAYS. A waiting `- [ ]` pipeline
+ *   row ends with the history rows of its URL, and a tracker row with nothing
+ *   under way ends by its own date. A job the person applied to, and a `- [x]`
+ *   row, never end.
  *
  * @param {{applicationsText?: string, scanHistoryText?: string, pipelineText?: string}} sources
  *   Raw text of each dedupe source; absent sources default to empty.
- * @param {{recheckAfterDays?: number|null, today?: string}} [policy] - How long a
- *   role stays known. Without it, for ever.
- * @param {(name: unknown) => string} [canonicalize=defaultCompanyNormalizer] -
- *   Company canonicalizer shared with scan-side dedupe.
- * @param {{includeLocation?: boolean, locatedBases?: Set<string>|null}} [options] -
- *   When `includeLocation` is true (`scan_history.dedup_include_location`), each
- *   row seeds a location-qualified key wherever its source records a location, and
- *   the bare wildcard key where it does not. Default false = the historical keys,
- *   byte for byte. `locatedBases`, when a Set is supplied, additionally collects
- *   the BARE key of every row that seeded a located one — see
- *   {@link loadDedupSnapshot} for what reads it. `requisitionsByBase`, when a Map
+ * @param {{requisitionsByBase?: Map<string, Set<string>>|null, today?: string}} [options] -
+ *   A row seeds a key with its place where its source records one, and the bare
+ *   wildcard key where it does not. `requisitionsByBase`, when a Map
  *   is supplied, collects every requisition seen per actual dedup key (or
  *   {@link ANY_REQUISITION} for a row that named none) — see
  *   {@link isDistinctRequisition}. `locatedRequisitionsByBase` separately
  *   aggregates located rows for matching a locationless candidate; it never
- *   acts as a bare wildcard against a located candidate. `languagesByBase` and
- *   `locatedLanguagesByBase` do the same for posting languages, filed per key
- *   under each requisition form of the row that carried them (see
- *   {@link isDistinctLanguage}).
+ *   acts as a bare wildcard against a located candidate.
  *
- * Requisition id and language are recorded per posting URL in scan-history
- * (`requisition_id`, `language`). A tracker or pipeline row carries neither, so
- * it inherits them from the scan-history row with the same URL; a row whose URL
- * scan-history never recorded them for stays unknown. A pipeline row whose URL
+ * The requisition id is recorded per posting URL in scan-history
+ * (`requisition_id`). A tracker or pipeline row carries none, so
+ * it inherits it from the scan-history row with the same URL; a row whose URL
+ * scan-history never recorded one for stays unknown. A pipeline row whose URL
  * scan-history has no row for at all, and whose URL names no id itself, is
  * seeded as {@link UNRECORDED_REQUISITION}: its history write never landed, so
  * the id it may have had is missing rather than absent.
  * @returns {Set<string>} Existing company+role dedupe keys.
  */
-export function collectSeenCompanyRoles(sources = {}, policy = {}, canonicalize = defaultCompanyNormalizer, { includeLocation = false, locatedBases = null, requisitionsByBase = null, locatedRequisitionsByBase = null, languagesByBase = null, locatedLanguagesByBase = null, resolveLocalRef = null, postingAttributes: givenAttributes = null } = {}) {
+export function collectSeenCompanyRoles(sources = {}, { requisitionsByBase = null, locatedRequisitionsByBase = null, resolveLocalRef = null, postingAttributes: givenAttributes = null, today } = {}) {
   const { applicationsText = '', scanHistoryText = '', pipelineText = '', historyRows = null } = sources;
   const seen = new Set();
   // A caller that streamed the history passes the attributes it kept for the
@@ -3449,38 +1650,18 @@ export function collectSeenCompanyRoles(sources = {}, policy = {}, canonicalize 
     const key = postingAttributeKey(url);
     return key ? postingAttributes.get(key) ?? {} : {};
   };
-  const add = (company, role, location, requisition = null, language = null) => {
+  const add = (company, role, location, requisition = null) => {
     const c = String(company ?? '').trim();
     const r = String(role ?? '').trim();
     if (!c || !r) return;
     // Header and markdown-separator cells are not roles.
     if (c.toLowerCase() === 'company') return;
     if (/^[-:]+$/.test(c) || /^[-:]+$/.test(r)) return;
-    const key = companyRoleDedupKey(c, r, canonicalize, includeLocation ? location : undefined);
+    const key = companyRoleDedupKey(c, r, location);
     seen.add(key);
-    // Reverse index, recorded where the key is BUILT rather than by splitting a
-    // finished key back apart. `defaultCompanyNormalizer` only trims and
-    // lowercases, so a company label may legitimately contain the `@@`
-    // separator; a parsed base would then be wrong for exactly the rows that
-    // matter. Skipped entirely when the flag is off — no key can carry a
-    // location, so the set stays empty and every reader of it is inert.
-    if (locatedBases && includeLocation) {
-      const base = companyRoleDedupKey(c, r, canonicalize);
-      if (key !== base) locatedBases.add(base);
-    }
-    if (requisitionsByBase) {
-      recordForms(requisitionsByBase, key, requisition);
-    }
-    if (languagesByBase) {
-      recordLanguages(languagesByBase, key, requisition, language);
-    }
-    const base = companyRoleDedupKey(c, r, canonicalize);
-    if (locatedRequisitionsByBase && key !== base) {
-      recordForms(locatedRequisitionsByBase, base, requisition);
-    }
-    if (locatedLanguagesByBase && key !== base) {
-      recordLanguages(locatedLanguagesByBase, base, requisition, language);
-    }
+    if (requisitionsByBase) recordForms(requisitionsByBase, key, requisition);
+    const base = companyRoleDedupKey(c, r);
+    if (locatedRequisitionsByBase && key !== base) recordForms(locatedRequisitionsByBase, base, requisition);
   };
 
   // applications.md — header-aware parse (tracker-parse.mjs). The old
@@ -3489,28 +1670,29 @@ export function collectSeenCompanyRoles(sources = {}, policy = {}, canonicalize 
   //
   // `row.location` is present only when the user's tracker actually has a
   // Location column; the default layout has none, so an applied role seeds the
-  // wildcard and no city variant of it can resurface.
+  // wildcard and no city variant of it can resurface. A job that was only read
+  // or skipped holds its own place, which scan-history knows by its link.
+  const rows = scanHistoryRows(scanHistoryText, historyRows);
+  const placeByUrl = new Map(rows.filter((row) => row.url && row.location).map((row) => [seenJobKey(row.url.trim()), row.location]));
   const tracked = new Set();
   const states = loadCanonicalStates(path.join(CODE_ROOT, 'templates', 'states.yml'));
   for (const row of trackerRoleRows(applicationsText)) {
-    // Looked at and never sent: the person decided nothing, so it ages like a job that waits.
-    if (resolveCanonicalState(stripStatusDecoration(row.status), states) === 'Evaluated' && !shouldDedupScanHistoryRow({ firstSeen: row.date }, policy)) continue;
-    tracked.add(postingAttributeKey(row.url));
-    const attributes = attributesFor(row.url);
-    add(row.company, row.role, row.location,
-      requisitionIdsForDedup({ url: row.url, text: row.notes, requisitionId: attributes.requisitionId }),
-      languageFormsForDedup(attributes.language));
+    const status = resolveCanonicalState(stripStatusDecoration(row.status), states);
+    if (NOT_UNDER_WAY.has(status) && !stillSameJob(row.date, today)) continue;
+    const urlKey = postingAttributeKey(row.url);
+    tracked.add(urlKey);
+    add(row.company, row.role, row.location || (NEVER_SENT.has(status) ? placeByUrl.get(urlKey) : ''),
+      requisitionIdsForDedup({ url: row.url, text: row.notes, requisitionId: attributesFor(row.url).requisitionId }));
   }
 
   // scan-history.tsv — url, first_seen, portal, title, company, status, location,
-  // and (trailing) requisition_id + language. This is the source that carries a
-  // location for every scanned posting, and so the one that makes the opt-in key
-  // discriminate between two cities of one role.
+  // and (trailing) requisition_id. This is the source that carries a
+  // location for every scanned posting, and so the one that tells two cities of
+  // one role apart.
   //
   // scan-history is append-only, so row order is time order. An `added` row
   // whose URL a later `skipped_expired` row records is a posting that has since
   // closed, and it seeds nothing.
-  const rows = scanHistoryRows(scanHistoryText, historyRows);
   const lastExpiredAt = new Map();
   rows.forEach((row, i) => {
     if (row.url && row.status === 'skipped_expired') lastExpiredAt.set(seenJobKey(row.url.trim()), i);
@@ -3522,13 +1704,11 @@ export function collectSeenCompanyRoles(sources = {}, policy = {}, canonicalize 
     if (!row.url) continue;
     if (status !== 'added') continue;
     const urlKey = seenJobKey(row.url.trim());
-    const known = tracked.has(urlKey) || shouldDedupScanHistoryRow({ firstSeen: row.first_seen, status }, policy);
+    const known = tracked.has(urlKey) || stillSameJob(row.first_seen, today);
     stillKnown.set(urlKey, known || stillKnown.get(urlKey) === true);
     if ((lastExpiredAt.get(urlKey) ?? -1) > i) continue;
     if (!known) continue;
-    add(row.company, row.title, row.location,
-      requisitionIdsForDedup({ url: row.url, requisitionId: row.requisition_id }),
-      languageFormsForDedup(row.language));
+    add(row.company, row.title, row.location, requisitionIdsForDedup({ url: row.url, requisitionId: row.requisition_id }));
   }
 
   // An `added` row is the history write for the posting that entered the
@@ -3547,20 +1727,18 @@ export function collectSeenCompanyRoles(sources = {}, policy = {}, canonicalize 
   };
 
   // pipeline.md — company/title are the two cells after the URL cell, plus
-  // optional trailing columns (location, compensation, posted:/trust:/note:
+  // optional trailing columns (location, compensation, posted:/note:
   // segments). The URL is not always first, and expired/pre-screen shapes
   // contribute no pair at all — see entryPosting in engine/lib/pipeline-md.mjs. Same failure the
   // applications.md branch above fixed earlier: a positional regex read the
   // wrong cells, so the seen-set keyed on garbage.
   for (const { pair, postingUrl, finished } of pipelineRoleRows(pipelineText, resolveLocalRef)) {
     if (!finished && stillKnown.get(postingAttributeKey(postingUrl)) === false) continue;
-    const attributes = attributesFor(postingUrl);
-    let requisition = requisitionIdsForDedup({ url: postingUrl, requisitionId: attributes.requisitionId });
+    let requisition = requisitionIdsForDedup({ url: postingUrl, requisitionId: attributesFor(postingUrl).requisitionId });
     if (requisition.length === 0 && typeof postingUrl === 'string' && postingUrl && !recordedInHistory(postingUrl)) {
       requisition = [UNRECORDED_REQUISITION];
     }
-    add(pair.company, pair.role, pair.location, requisition,
-      languageFormsForDedup(attributes.language));
+    add(pair.company, pair.role, pair.location, requisition);
   }
 
   return seen;
@@ -3624,18 +1802,16 @@ function postingAttributeLookupKeys(applicationsText = '', pipelineText = '', re
 }
 
 /**
- * Requisition id and language per posting URL, from every scan-history row that
- * recorded them (whatever its status: these describe the posting, not whether it
- * was surfaced). Keyed by {@link seenJobKey}, the same form the URL
+ * Requisition id per posting URL, from every scan-history row that recorded one
+ * (whatever its status: it describes the posting, not whether it was surfaced). Keyed by {@link seenJobKey}, the same form the URL
  * dedup uses, so a tracker or pipeline row spelling the URL differently still
- * finds its posting. One URL can have several rows (a re-add, a
- * closed posting); they merge field by field, a later non-empty value replacing an
- * earlier one and an empty cell keeping it.
+ * finds its posting. One URL can have several rows (a re-add, a closed
+ * posting); a later non-empty value replaces an earlier one.
  *
  * @param {string} scanHistoryText - Full scan-history.tsv contents.
  * @param {Array<Record<string, string>>|null} [historyRows] - Rows from
  *   {@link parsedScanHistory} when the caller already parsed the file.
- * @returns {Map<string, {requisitionId?: string, language?: string}>}
+ * @returns {Map<string, {requisitionId: string}>}
  */
 export function collectPostingAttributes(scanHistoryText, historyRows = null) {
   const attributes = new Map();
@@ -3643,19 +1819,14 @@ export function collectPostingAttributes(scanHistoryText, historyRows = null) {
   return attributes;
 }
 
-// Fold one row's requisition id and language into the per-URL map. With
+// Fold one row's requisition id into the per-URL map. With
 // `onlyKeys`, a URL outside that set is ignored.
 function mergePostingAttributes(attributes, row, onlyKeys = null) {
   const requisitionId = row.requisition_id.trim();
-  const language = row.language.trim();
-  if (!row.url || (!requisitionId && !language)) return;
+  if (!row.url || !requisitionId) return;
   const key = seenJobKey(row.url.trim());
   if (onlyKeys && !onlyKeys.has(key)) return;
-  attributes.set(key, {
-    ...attributes.get(key),
-    ...(requisitionId ? { requisitionId } : {}),
-    ...(language ? { language } : {}),
-  });
+  attributes.set(key, { requisitionId });
 }
 
 function readIfExists(filePath) {
@@ -3746,31 +1917,6 @@ export function formatCompensation(salary) {
   return sanitizeMarkdownField(currency ? `${range} ${currency}` : range);
 }
 
-// Trust/legitimacy signal: the scanner sets offer.trustScore (0-100) +
-// offer.trustFlags on every job (see buildTrustValidator). Surface it only when
-// it is meaningful — a score below 100 means the validator penalized the posting
-// (e.g. missing_apply_url, invalid_url, suspicious_domain). A clean posting
-// (score 100) or a scan without trust_filter configured stays byte-identical
-// (empty), exactly like the posted:/note: segments.
-function trustIsFlagged(offer) {
-  return typeof offer.trustScore === 'number' && Number.isFinite(offer.trustScore) && offer.trustScore < 100;
-}
-
-function trustFlagList(offer) {
-  return Array.isArray(offer.trustFlags)
-    ? offer.trustFlags.filter((f) => typeof f === 'string' && f.trim())
-    : [];
-}
-
-// Labeled pipeline segment, e.g. `trust: 60 missing_apply_url,suspicious_domain`.
-// '' when the posting is not flagged, so an unflagged offer produces no segment.
-function formatTrustSegment(offer) {
-  if (!trustIsFlagged(offer)) return '';
-  const flags = trustFlagList(offer);
-  const body = flags.length ? `${offer.trustScore} ${flags.join(',')}` : String(offer.trustScore);
-  return sanitizeMarkdownField(`trust: ${body}`);
-}
-
 export function formatPipelineOffer(offer) {
   const url = LOCAL_JD_REF.test(offer?.url ?? '') && offerPostingUrl(offer)
     ? offer.url
@@ -3797,16 +1943,6 @@ export function formatPipelineOffer(offer) {
   // 1/3/4/5-column contract of data/pipeline.md intact.
   const posted = postedAtIsoDate(offer.postedAt);
   if (posted) line = `${line} | posted: ${posted}`;
-  // Labeled trust/legitimacy segment — rides like posted:/note:, emitted
-  // only when the scanner flagged the posting (score < 100). Ordered after
-  // posted:, before note:, for a stable serialization.
-  const trust = formatTrustSegment(offer);
-  if (trust) line = `${line} | ${trust}`;
-  // Labeled years-of-experience segment (experience_filter): the JD's stated
-  // requirement ("5+", "3-5", "none stated", "unread"). Absent when the filter
-  // is off, so such a row stays byte-identical. After trust:, before note:.
-  const yrs = typeof offer.years?.label === 'string' ? sanitizeMarkdownField(offer.years.label) : '';
-  if (yrs) line = `${line} | yrs: ${yrs}`;
   // Optional free-text ranking signal (e.g. a curated-list flag an importer
   // attaches). Labeled — not positional like location/compensation — so it can
   // ride on any row shape (bare URL, 3-, 4-, or 5-column) without a reader
@@ -3838,17 +1974,7 @@ export function formatScanHistoryRow(offer, date, status = 'added') {
     company: offer.company,
     status,
     location: offer.location || '',
-    // JD-content fingerprint: 16 hex chars when the provider's list
-    // API shipped a usable description, '' otherwise. Lets later scans flag
-    // the same body re-posted under a different company (agency cross-listing)
-    // without storing the body.
-    fingerprint: offer.fingerprint ?? fingerprintText(offer.description),
     posted_at: postedAtIsoDate(offer.postedAt),
-    // Trust/legitimacy signal: score (only when the scanner flagged the
-    // posting, i.e. < 100) + comma-joined flags; a clean posting or a scan
-    // without trust_filter leaves both empty.
-    trust_score: trustIsFlagged(offer) ? String(offer.trustScore) : '',
-    trust_flags: trustIsFlagged(offer) ? trustFlagList(offer).join(',') : '',
     // Normalized company key: the canonical company form shared across
     // the tracker (normalizeCompanyName — lowercased, punctuation/whitespace
     // folded, trailing legal-entity suffixes stripped) so "Acme Inc.",
@@ -3857,9 +1983,8 @@ export function formatScanHistoryRow(offer, date, status = 'added') {
     // the raw display `company` stays faithful to what the provider returned.
     normalized_company: normalizeCompanyName(offer.company || ''),
     // Requisition id and posting language, as the provider reported them
-    // (Job.requisitionId / Job.language); '' when it did not. They let
-    // company+role dedup tell apart two same-titled postings with different
-    // requisitions or language variants, across runs.
+    // (Job.requisitionId / Job.language); '' when it did not. The id lets
+    // company+role dedup tell apart two same-titled postings, across runs.
     requisition_id: typeof offer.requisitionId === 'string' ? offer.requisitionId : '',
     language: typeof offer.language === 'string' ? offer.language : '',
     listing_key: typeof offer.listingKey === 'string' ? offer.listingKey : '',
@@ -3875,7 +2000,8 @@ export function formatScanHistoryRow(offer, date, status = 'added') {
     work_mode: place.workMode || offerWorkMode(offer),
     metro: place.metro,
   };
-  return SCAN_HISTORY_COLUMNS.map((name) => sanitizeTsvField(record[name])).join('\t');
+  // A column without a value here (fingerprint, trust_score, trust_flags) is one an older version filled.
+  return SCAN_HISTORY_COLUMNS.map((name) => sanitizeTsvField(record[name] ?? '')).join('\t');
 }
 
 // The provider must explicitly supply all three ATS-native identity fields;
@@ -3928,19 +2054,6 @@ export function markOfferSeen(offer, seenUrls, { includeIdentity = true } = {}) 
   }
 }
 
-function fingerprintRecordOf(row) {
-  // The header's url cell is the word "url". A real row never is.
-  if (row.url === 'url') return null;
-  if (!row.fingerprint.trim()) return null;
-  return {
-    url: row.url.trim(),
-    dateStr: row.first_seen.trim(),
-    title: row.title.trim(),
-    company: row.company.trim(),
-    fingerprint: row.fingerprint.trim(),
-  };
-}
-
 /**
  * Stream scan-history once and keep what the dedup readers use, instead of
  * parsing every row of a file that is mostly observational rows (an earlier change's
@@ -3950,21 +2063,18 @@ function fingerprintRecordOf(row) {
  *   (OBSERVATIONAL_SCAN_HISTORY_STATUSES). collectSeenUrls skips observational
  *   rows, and collectSeenCompanyRoles reads `added` rows only, so both give the
  *   same result from these as from every row.
- * - `postingAttributes` (with `attributeKeys`): requisition id and language for
+ * - `postingAttributes` (with `attributeKeys`): the requisition id for
  *   those URLs only, merged in file order as collectPostingAttributes does.
- * - `fingerprintHistory` (with `fingerprints`): the fingerprint records of the
- *   postings that have one, from any status.
  * - `historyDates` (with `ageCutoff`): earliestHistoryDates' map, from any
  *   status, for the posting-age filter.
  *
  * @param {(fn: (line: string) => void) => void} eachLine - Line source:
  *   forEachScanHistoryLine for a path, forEachScanHistoryTextLine for text.
- * @param {{attributeKeys?: Set<string>|null, fingerprints?: boolean, rows?: boolean, ageCutoff?: number|null}} [want]
+ * @param {{attributeKeys?: Set<string>|null, rows?: boolean, ageCutoff?: number|null}} [want]
  */
-function readDedupHistory(eachLine, { attributeKeys = null, fingerprints = false, rows = false, ageCutoff = null } = {}) {
+function readDedupHistory(eachLine, { attributeKeys = null, rows = false, ageCutoff = null } = {}) {
   const historyRows = [];
   const postingAttributes = new Map();
-  const fingerprintHistory = [];
   const wantAttributes = attributeKeys && attributeKeys.size > 0;
   const ages = Number.isFinite(ageCutoff) ? earliestHistoryDates(ageCutoff) : null;
   eachLine((line) => {
@@ -3972,19 +2082,13 @@ function readDedupHistory(eachLine, { attributeKeys = null, fingerprints = false
     if (ages) ages.add(line);
     const observational = OBSERVATIONAL_SCAN_HISTORY_STATUSES.has(scanHistoryCell(line, 'status') || 'added');
     const keepRow = rows && !observational;
-    const keepFingerprint = fingerprints && scanHistoryCell(line, 'fingerprint').trim() !== '';
-    const keepAttributes = wantAttributes
-      && (scanHistoryCell(line, 'requisition_id').trim() !== '' || scanHistoryCell(line, 'language').trim() !== '');
-    if (!keepRow && !keepFingerprint && !keepAttributes) return;
+    const keepAttributes = wantAttributes && scanHistoryCell(line, 'requisition_id').trim() !== '';
+    if (!keepRow && !keepAttributes) return;
     const row = parseScanHistoryLine(line);
     if (keepRow) historyRows.push(row);
     if (keepAttributes) mergePostingAttributes(postingAttributes, row, attributeKeys);
-    if (keepFingerprint) {
-      const record = fingerprintRecordOf(row);
-      if (record) fingerprintHistory.push(record);
-    }
   });
-  return { historyRows, postingAttributes, fingerprintHistory, historyDates: ages ? ages.dates : new Map() };
+  return { historyRows, postingAttributes, historyDates: ages ? ages.dates : new Map() };
 }
 
 /**
@@ -4000,57 +2104,42 @@ function readDedupHistory(eachLine, { attributeKeys = null, fingerprints = false
  * (the previous re-read at the cross-listing step could not safely observe
  * them anyway — scan-history appends are not locked).
  *
- * @param {{recheckAfterDays?: number|null, today?: string}} [policy] -
- *   Scan-history recheck policy of the URLs, and of the company+role keys
- *   unless `rolePolicy` gives them their own.
- * @param {(name: unknown) => string} [canonicalize=defaultCompanyNormalizer] -
- *   Company canonicalizer for the role keys.
- * @returns {{seen: Set<string>, recheckEligible: number, seenCompanyRoles: Set<string>, seenCompanyRoleBases: Set<string>, seenCompanyRoleRequisitions: Map<string, Set<string>>, locatedRequisitionsByBase: Map<string, Set<string>>, seenCompanyRoleLanguages: Map<string, Set<string>>, locatedLanguagesByBase: Map<string, Set<string>>, fingerprintHistory: Array<{url: string, dateStr: string, company: string, title: string, fingerprint: string}>, historyDates: Map<string, number>}}
+ * @returns {{seen: Set<string>, identityPromotableUrls: Map<string, Set<string|null>>, seenCompanyRoles: Set<string>, seenCompanyRoleRequisitions: Map<string, Set<string>>, locatedRequisitionsByBase: Map<string, Set<string>>, historyDates: Map<string, number>}}
  */
 // Same path seam as loadSeenUrls/appendToPipeline: anchored defaults, explicit
 // paths for a caller with its own lane or a test with a fixture.
-export function loadDedupSnapshot(policy = {}, canonicalize = defaultCompanyNormalizer, {
+export function loadDedupSnapshot({
   scanHistoryPath = SCAN_HISTORY_PATH,
   pipelinePath = PIPELINE_PATH,
   applicationsPath = APPLICATIONS_PATH,
-  includeLocation = false,
   ageCutoff = null,
-  rolePolicy = policy,
+  today,
 } = {}) {
   const pipelineText = readIfExists(pipelinePath);
   const applicationsText = readIfExists(applicationsPath);
   // One streamed pass over the history, keeping only what the readers below
-  // use (seen URLs, posting attributes, company roles, fingerprints). The file
+  // use (seen URLs, posting attributes, company roles). The file
   // is never held whole: at a few hundred MB that alone cost over a GB.
-  const { historyRows, postingAttributes, fingerprintHistory, historyDates } = readDedupHistory(
+  const { historyRows, postingAttributes, historyDates } = readDedupHistory(
     (fn) => forEachScanHistoryLine(scanHistoryPath, fn),
-    { rows: true, fingerprints: true, ageCutoff, attributeKeys: postingAttributeLookupKeys(applicationsText, pipelineText, localJdPostingUrl) },
+    { rows: true, ageCutoff, attributeKeys: postingAttributeLookupKeys(applicationsText, pipelineText, localJdPostingUrl) },
   );
-  const { seen, recheckEligible, identityPromotableUrls, variants: seenUrlVariants } = collectSeenUrls(
+  const { seen, identityPromotableUrls } = collectSeenUrls(
     { pipelineText, applicationsText, historyRows },
-    policy,
     { extraTokensFor: (_url, _portal, listingKey) => listingKey ? `listing:${listingKey}` : null, resolveLocalRef: localJdPostingUrl },
   );
-  // Preserve the exported snapshot field for existing callers. The scanner's
-  // decision uses locatedRequisitionsByBase, not this legacy set.
-  const seenCompanyRoleBases = new Set();
   // Keep exact/wildcard keys separate from the aggregate of located rows.
   // Only locationless candidates consult the latter.
   const seenCompanyRoleRequisitions = new Map();
   const locatedRequisitionsByBase = new Map();
-  const seenCompanyRoleLanguages = new Map();
-  const locatedLanguagesByBase = new Map();
-  const seenCompanyRoles = collectSeenCompanyRoles({ applicationsText, pipelineText, historyRows }, rolePolicy, canonicalize, {
-    includeLocation,
-    locatedBases: seenCompanyRoleBases,
+  const seenCompanyRoles = collectSeenCompanyRoles({ applicationsText, pipelineText, historyRows }, {
     requisitionsByBase: seenCompanyRoleRequisitions,
     locatedRequisitionsByBase,
-    languagesByBase: seenCompanyRoleLanguages,
-    locatedLanguagesByBase,
+    today,
     resolveLocalRef: localJdPostingUrl,
     postingAttributes,
   });
-  return { seen, identityPromotableUrls, recheckEligible, seenUrlVariants, seenCompanyRoles, seenCompanyRoleBases, seenCompanyRoleRequisitions, locatedRequisitionsByBase, seenCompanyRoleLanguages, locatedLanguagesByBase, fingerprintHistory, historyDates };
+  return { seen, identityPromotableUrls, seenCompanyRoles, seenCompanyRoleRequisitions, locatedRequisitionsByBase, historyDates };
 }
 
 // The inbox a fresh install starts with.
@@ -4104,38 +2193,7 @@ function offerWriteKey(offer) {
   return sameJobWriteKey(offerPostingUrl(offer));
 }
 
-// Keys whose history rows no longer pin. A still-pinning row of the same
-// posting wins, so an older released row cannot un-pin a newer one.
-function releasedHistoryKeys(historyRows, policy) {
-  const pinned = new Set();
-  const released = new Set();
-  const dupRows = [];
-  for (const row of historyRows) {
-    const status = row.status || 'added';
-    if (!row.url || OBSERVATIONAL_SCAN_HISTORY_STATUSES.has(status)) continue;
-    const key = sameJobWriteKey(row.url);
-    if (!key) continue;
-    // A repeat sighting takes its verdict from the URL's other rows, as in
-    // collectSeenUrls, so the gate and this write agree on what was released.
-    if (status === 'skipped_dup' && policy?.recheckAfterDays != null) {
-      dupRows.push({ key, firstSeen: row.first_seen });
-      continue;
-    }
-    if (shouldDedupScanHistoryRow({ firstSeen: row.first_seen, status }, policy)) pinned.add(key);
-    else released.add(key);
-  }
-  for (const { key, firstSeen } of dupRows) {
-    // Its original was released: the repeat goes with it.
-    if (released.has(key) && !pinned.has(key)) continue;
-    // No original here: it pins while young, and an aged one releases nothing,
-    // so it never un-pins the checked-off entry it repeats.
-    if (shouldDedupScanHistoryRow({ firstSeen, status: 'skipped_dup' }, policy)) pinned.add(key);
-  }
-  for (const key of pinned) released.delete(key);
-  return released;
-}
-
-function keysInPipeline(text, released = new Set(), resolveLocalRef = null) {
+function keysInPipeline(text, resolveLocalRef = null) {
   const keys = new Set();
   for (const entry of pipelineEntries(text)) {
     let url = entryUrl(entry);
@@ -4147,74 +2205,43 @@ function keysInPipeline(text, released = new Set(), resolveLocalRef = null) {
     }
     if (!url) continue;
     const key = sameJobWriteKey(url);
-    if (!key) continue;
-    // An open `- [ ]` stays pinned even when history released the posting.
-    // Releasing it would queue a second copy of a job still on the list.
-    if (entry.finished && released.has(key)) continue;
-    keys.add(key);
+    if (key) keys.add(key);
   }
   return keys;
 }
 
-// Same pinning rule as keysInPipeline, for a row that carries the local JD
-// reference instead of an http(s) url: an open row stays pinned, a finished
-// one (under ## Processed or ticked) only until history releases the posting.
-function localRefPinned(pipelineText, ref, key, released) {
-  // Cells are read the way the http parser reads them, so a struck-through
-  // row (`- [ ] ~~local:jds/a.md | Company | Role~~`) still matches.
-  return pipelineEntries(pipelineText)
-    .some((entry) => entry.cells.includes(ref) && !(entry.finished && released.has(key)));
-}
-
-// `historyRows` needs only the non-observational rows: releasedHistoryKeys
-// skips the others.
-function offersMissingFromPipeline(offers, pipelineText, historyRows = [], policy = {}, resolveLocalRef = null) {
-  const released = releasedHistoryKeys(historyRows, policy);
-  const keys = keysInPipeline(pipelineText, released, resolveLocalRef);
-  const fresh = [];
-  for (const offer of offers) {
+function offersMissingFromPipeline(offers, pipelineText, resolveLocalRef = null) {
+  const keys = keysInPipeline(pipelineText, resolveLocalRef);
+  const entries = pipelineEntries(pipelineText);
+  return offers.filter((offer) => {
     const key = offerWriteKey(offer);
-    if (!key || keys.has(key)) continue;
+    if (!key || keys.has(key)) return false;
     // A row that already carries this offer's local JD reference has no http
-    // key of its own, so it is matched on the reference itself.
-    if (LOCAL_JD_REF.test(offer?.url ?? '') && localRefPinned(pipelineText, offer.url, key, released)) continue;
+    // key of its own, so it is matched on the reference itself. Cells are read the
+    // way the http parser reads them, so a struck-through
+    // row (`- [ ] ~~local:jds/a.md | Company | Role~~`) still matches.
+    if (LOCAL_JD_REF.test(offer?.url ?? '') && entries.some((entry) => entry.cells.includes(offer.url))) return false;
     keys.add(key);
-    fresh.push(offer);
-  }
-  return fresh;
+    return true;
+  });
 }
 
-// Only keys in `candidates` (the offers about to be written) are kept, so a
-// skip bucket with millions of rows costs a pass, not a set of millions.
-function keysInScanHistory(eachLine, status, policy = {}, candidates = null) {
+// Only the keys of the offers about to be written are kept, so a skip bucket
+// with millions of rows costs a pass, not a set of millions.
+function offersMissingFromHistory(offers, status, eachLine) {
+  const candidates = new Set(offers.map(offerWriteKey).filter(Boolean));
   const keys = new Set();
-  // `added` and `skipped_expired` stop blocking once the recheck window
-  // releases them. Every other status blocks on any earlier row, so a skip
-  // bucket and a permanent rejection stay one row.
-  const recheckable = RECHECKABLE_SCAN_HISTORY_STATUSES.has(status);
   eachLine((line) => {
     if (scanHistoryCell(line, 'status') !== status) return;
-    const url = scanHistoryCell(line, 'url');
-    if (!url) return;
-    if (recheckable && !shouldDedupScanHistoryRow({ firstSeen: scanHistoryCell(line, 'first_seen'), status }, policy)) return;
-    const key = sameJobWriteKey(url);
-    if (key && (!candidates || candidates.has(key))) keys.add(key);
+    const key = sameJobWriteKey(scanHistoryCell(line, 'url'));
+    if (candidates.has(key)) keys.add(key);
   });
-  return keys;
-}
-
-
-function offersMissingFromHistory(offers, status, eachLine, policy = {}) {
-  const candidates = new Set(offers.map(offerWriteKey).filter(Boolean));
-  const keys = keysInScanHistory(eachLine, status, policy, candidates);
-  const fresh = [];
-  for (const offer of offers) {
+  return offers.filter((offer) => {
     const key = offerWriteKey(offer);
-    if (!key || keys.has(key)) continue;
+    if (!key || keys.has(key)) return false;
     keys.add(key);
-    fresh.push(offer);
-  }
-  return fresh;
+    return true;
+  });
 }
 
 // Locked (pipeline-lock.mjs) so scan.mjs and scan-ats-full.mjs
@@ -4229,8 +2256,6 @@ function offersMissingFromHistory(offers, status, eachLine, policy = {}) {
 // only this function knows which they are.
 export async function appendToPipeline(offers, {
   pipelinePath = PIPELINE_PATH,
-  scanHistoryPath = SCAN_HISTORY_PATH,
-  historyPolicy = null,
   resolveLocalRef = localJdPostingUrl,
   onWritten = null,
 } = {}) {
@@ -4243,17 +2268,7 @@ export async function appendToPipeline(offers, {
     let text = existsSync(pipelinePath)
       ? readFileSync(pipelinePath, 'utf-8')
       : PIPELINE_SKELETON;
-    const policy = historyPolicy ?? historyPolicyFromPortals();
-    // A directory at the history path is not a history. readFileSync throws
-    // EISDIR, and that throw used to land here, before the pipeline write,
-    // so a failed history update discarded the jobs about to be saved.
-    let historyRows = [];
-    try {
-      historyRows = readDedupHistory((fn) => forEachScanHistoryLine(scanHistoryPath, fn), { rows: true }).historyRows;
-    } catch (err) {
-      if (err?.code !== 'EISDIR') throw err;
-    }
-    const fresh = offersMissingFromPipeline(offers, text, historyRows, policy, resolveLocalRef);
+    const fresh = offersMissingFromPipeline(offers, text, resolveLocalRef);
     if (fresh.length === 0) return 0;
     // formatPipelineOffer returns '' for an offer with no safe http(s) URL. The
     // filter is belt-and-braces: offersMissingFromPipeline already drops those
@@ -4302,10 +2317,7 @@ export async function appendToPipeline(offers, {
 // `historyPath` is for a caller that resolves its own data root at call time,
 // as the LinkedIn mail drop does. SCAN_HISTORY_PATH is fixed when this module
 // first loads. The dedup read, the append, and the lock share that path.
-export async function appendToScanHistory(offers, date, status = 'added', {
-  historyPolicy = null,
-  historyPath = SCAN_HISTORY_PATH,
-} = {}) {
+export async function appendToScanHistory(offers, date, status = 'added', { historyPath = SCAN_HISTORY_PATH } = {}) {
   const write = () => {
     // Ensure file + header exist. The header is SCAN_HISTORY_COLUMNS, the same
     // list the row writer (formatScanHistoryRow) emits in order. Written ONLY
@@ -4316,11 +2328,7 @@ export async function appendToScanHistory(offers, date, status = 'added', {
     }
 
     // Re-read under the lock.
-    // A same-status row still blocks a duplicate while it pins. `added` and
-    // `skipped_expired` stop blocking once the recheck window releases them,
-    // so a later scan can record the posting coming back or closing again.
-    const policy = historyPolicy ?? historyPolicyFromPortals();
-    const fresh = offersMissingFromHistory(offers, status, (fn) => forEachScanHistoryLine(historyPath, fn), policy);
+    const fresh = offersMissingFromHistory(offers, status, (fn) => forEachScanHistoryLine(historyPath, fn));
     if (fresh.length === 0) return 0;
     // A direct caller (not the scanner) can hand this an offer whose URL is not
     // http(s). sameJobWriteKey already drops those; the filter keeps a future
@@ -4433,149 +2441,6 @@ export function loadBlacklist(filePath = BLACKLIST_PATH) {
   return parseBlacklist(readFileSync(filePath, 'utf-8'));
 }
 
-/**
- * Parse templates/aggregator-domains.txt into a Map keyed by domain.
- * Format: `domain.com # reason`
- * Skips blank lines and lines starting with `#`.
- *
- * @param {string} text - Raw templates/aggregator-domains.txt content.
- * @returns {Map<string, {domain: string, reason: string}>}
- */
-export function parseAggregatorDomains(text) {
-  const entries = new Map();
-  for (let line of String(text ?? '').replace(/\r/g, '').split('\n')) {
-    line = line.trim();
-    if (!line || line.startsWith('#')) continue;
-    const hashIdx = line.indexOf('#');
-    let domain = line;
-    let reason = '';
-    if (hashIdx !== -1) {
-      domain = line.slice(0, hashIdx);
-      reason = line.slice(hashIdx + 1);
-    }
-    domain = domain.trim().toLowerCase();
-    reason = reason.trim();
-    if (!domain) continue;
-    entries.set(domain, { domain, reason });
-  }
-  return entries;
-}
-
-export const AGGREGATOR_DOMAINS_PATH = process.env.CALLBACK_AGGREGATOR_DOMAINS || path.join(CODE_ROOT, 'templates/aggregator-domains.txt');
-
-/**
- * Load templates/aggregator-domains.txt dataset.
- *
- * @param {string} [filePath] - Override for tests.
- * @returns {Map<string, {domain: string, reason: string}>}
- */
-export function loadAggregatorDomains(filePath = AGGREGATOR_DOMAINS_PATH) {
-  if (!existsSync(filePath)) return new Map();
-  return parseAggregatorDomains(readFileSync(filePath, 'utf-8'));
-}
-
-/**
- * Check if an offer's URL hostname matches a known aggregator domain.
- * Uses the same `new URL(offer.url).hostname` pattern as `extractCareersUrlDomain()`.
- *
- * @param {{url: string}} offer - Offer object with a url property.
- * @param {Map<string, {domain: string, reason: string}>} [domainsMap] - Optional map of aggregator domains.
- * @returns {{domain: string, reason: string}|null} Matched entry or null.
- */
-export function checkAggregatorRepost(offer, domainsMap = loadAggregatorDomains()) {
-  if (!offer || !offer.url || !domainsMap || domainsMap.size === 0) return null;
-  let hostname;
-  try {
-    hostname = new URL(offer.url).hostname.toLowerCase();
-  } catch {
-    return null;
-  }
-  if (hostname.endsWith('.')) {
-    hostname = hostname.slice(0, -1);
-  }
-  if (!hostname) return null;
-  for (const [domain, entry] of domainsMap) {
-    if (hostname === domain || hostname.endsWith('.' + domain)) {
-      return entry;
-    }
-  }
-  return null;
-}
-
-// ── Portal health persistence ───────────────────────────────
-
-// Anchored to the data root.
-//
-// This path has moved twice. It was dirname(dirname(fileURLToPath(import.meta.url))) —
-// the script's own directory — until 96c578b made it cwd-relative, because a
-// sandboxed run was writing fixture rows into the live data/portal-health.tsv of
-// whatever checkout owned scan.mjs. That problem was real; the mechanism traded
-// one unanchored path for another, and left this file with two different rules
-// for where user data lives. Isolation now comes from CALLBACK_ROOT, which is
-// how the rest of the suite already sandboxes writes — see
-// tests/portal-health-path.test.mjs, which still asserts the checkout's own data
-// directory is never touched.
-const PORTAL_HEALTH_PATH = path.join(DATA_ROOT, 'data/portal-health.tsv');
-const PORTAL_HEALTH_HEADER = 'timestamp\tcompany\tstatus\n';
-
-// Locked (portal-health-lock.mjs) so a concurrent read-modify-write of this
-// same file — e.g. tests/portal-health-guard.mjs's regression-cleanup path —
-// can never interleave with this append and silently discard one side.
-export async function appendPortalHealth(healthRecords, filePath = PORTAL_HEALTH_PATH) {
-  await withPortalHealthLock(filePath, async () => {
-    mkdirSync(path.dirname(filePath), { recursive: true });
-    if (!existsSync(filePath)) atomicWriteFile(filePath, PORTAL_HEALTH_HEADER);
-    let lines = '';
-    for (const r of healthRecords) {
-      lines += [r.timestamp, r.company, r.status].join('\t') + '\n';
-    }
-    if (lines) appendLedgerRows(filePath, lines);
-  });
-}
-
-function loadPortalHealth(filePath = PORTAL_HEALTH_PATH) {
-  if (!existsSync(filePath)) return [];
-  const lines = readFileSync(filePath, 'utf-8').split('\n');
-  const records = [];
-  for (let i = 1; i < lines.length; i++) {
-    const line = lines[i].trim();
-    if (!line) continue;
-    const parts = line.split('\t');
-    if (parts.length >= 3) {
-      records.push({ timestamp: parts[0], company: parts[1], status: parts[2] });
-    }
-  }
-  return records;
-}
-
-export function computeConsecutiveFailures(healthRecords) {
-  const streaks = new Map();
-  for (const r of healthRecords) {
-    // Healthy statuses reset the streak; every other status counts toward it.
-    // Inverted (vs. listing failure statuses) so the newer error kinds
-    // (auth/server/unknown) cannot silently fall outside the streak again.
-    // 'empty' is deliberately healthy: a live board with 0 jobs is reachable.
-    // 'partial' is reachable too: the board answered, it was only cut short,
-    // often by a cap the user set on purpose. verify-portals and a new slug
-    // cannot fix that, so it has its own streak (computePartialStreaks).
-    if (r.status === 'reachable' || r.status === 'empty' || r.status === 'partial') {
-      streaks.set(r.company, 0);
-    } else {
-      streaks.set(r.company, (streaks.get(r.company) || 0) + 1);
-    }
-  }
-  return streaks;
-}
-
-// Consecutive `partial` runs per company: any other status resets it.
-export function computePartialStreaks(healthRecords) {
-  const streaks = new Map();
-  for (const r of healthRecords) {
-    streaks.set(r.company, r.status === 'partial' ? (streaks.get(r.company) || 0) + 1 : 0);
-  }
-  return streaks;
-}
-
 export function emptyTargetStatus(observation) {
   // A provider outside this HTTP context (local-parser or a keyed plugin)
   // gives no transport evidence. Preserve its previous empty classification.
@@ -4683,44 +2548,17 @@ function progressTicker(total, { every = PROGRESS_EVERY, write = (line) => proce
 // never checked at all. Same shape as scan-ats-full.mjs, shared
 // via engine/lib/cli-flags.mjs's validateFlags().
 const KNOWN_FLAGS = [
-  '--dry-run', '--company', '--since', '--quiet', '--json', '--help', '-h',
+  '--dry-run', '--company', '--quiet', '--json', '--help', '-h',
 ];
-
-const TRACKED_COMPANIES_ROW = '(tracked companies)';
-
-function newBoardStat() {
-  return { fetched: 0, title: 0, location: 0, age: 0, other: 0, seen: 0, new: 0, error: false };
-}
-
-/**
- * Print where every source's jobs went. Columns add up per row:
- * fetched = title + location + age + other + seen + new.
- * @param {Map<string, ReturnType<typeof newBoardStat>>} stats
- */
-export function printBoardStats(stats) {
-  if (stats.size === 0) return;
-  const cols = ['fetched', 'title', 'location', 'age', 'other', 'seen', 'new'];
-  const rows = [...stats.entries()].sort((x, y) => y[1].new - x[1].new || x[0].localeCompare(y[0]));
-  const nameWidth = Math.max(6, ...rows.map(([name]) => name.length + (rows.some(([, st]) => st.error) ? 2 : 0)));
-  const total = newBoardStat();
-  for (const [, st] of rows) for (const col of Object.keys(total)) if (typeof total[col] === 'number') total[col] += st[col];
-  const line = (label, st) => `  ${label.padEnd(nameWidth)}${cols.map(col => String(st[col]).padStart(col === 'location' ? 9 : 8)).join('')}`;
-  console.log('\nPer source (each row: fetched = title + location + age + other + seen + new):');
-  console.log(`  ${'Source'.padEnd(nameWidth)}${cols.map(col => col.padStart(col === 'location' ? 9 : 8)).join('')}`);
-  for (const [name, st] of rows) console.log(line(st.error ? `${name} ✗` : name, st));
-  console.log(line('Total', total));
-  console.log('  other = tier, declared field, salary, employment type, content, country, visa, cooldown, blacklist and no safe URL; seen = already in your history');
-}
 
 // Flags whose space-separated value is the NEXT argv token (the `--flag=value`
 // form is self-contained and never needs this).
-const VALUE_FLAGS = ['--company', '--since'];
+const VALUE_FLAGS = ['--company'];
 
 const USAGE = `Usage:
   node engine/scan.mjs                              # scan all enabled companies
   node engine/scan.mjs --dry-run                    # preview without writing files
   node engine/scan.mjs --company Cohere             # scan a single company
-  node engine/scan.mjs --since 7                    # postings from the last 7 days
   node engine/scan.mjs --json                       # emit one machine-readable receipt on stdout
   node engine/scan.mjs --quiet                      # accepted for scripts that pass it; the output is the same
   node engine/scan.mjs --help                       # print this usage block and exit
@@ -4767,26 +2605,6 @@ async function main() {
   const filterCompany = filterCompanyRaw?.toLowerCase() ?? null;
   // --company may ignore a legal suffix. It must not ignore a place name.
   const legalSuffixes = new Set(LEGAL_SUFFIXES);
-  // --since <days>: a RELATIVE lower bound on the employer's posting date.
-  // Matches scan-ats-full.mjs, which has always treated --since
-  // as a filter; one flag name should not mean two different things.
-  //
-  // It additionally unlocks an optimisation. engine/providers/workday.mjs returns
-  // postings newest-first when no words are searched, and can then stop paginating once a page is entirely past
-  // the window, but that only fires when ctx carries sinceMs — and scan.mjs
-  // built a bare makeHttpCtx(), so every Workday tenant paginated to its
-  // max_pages cap on every run however stale the deep pages were.
-  //
-  // Flag presence, operand validity, duplicate occurrences and the
-  // out-of-Date-range case are all handled by the SHARED parseSinceDays(), so
-  // scan-ats-full.mjs cannot disagree about what --since means.
-  const since = parseSinceDays(args);
-  if (since.error) {
-    console.error(`Error: ${since.error}`);
-    process.exit(1);
-  }
-  const effectiveAfter = resolveEffectiveAfter(since.days);
-
   // 1. Load providers
   const providers = await loadProviders(PROVIDERS_DIR);
   if (providers.size === 0) {
@@ -4822,6 +2640,13 @@ async function main() {
   // vanish without a word: the run reports success having ignored it.
   const ignoredScanSettings = ignoredSettings(config, 'scan.mjs');
   warnIgnoredSettings(ignoredScanSettings, 'scan.mjs');
+  let profile;
+  try {
+    profile = parseYaml(readFileSync(hasProfileOverride() ? getProfilePath() : getProfilePath(DATA_ROOT), 'utf-8'));
+  } catch { /* the scan needs nothing from it, so one that is missing or broken does not stop it */ }
+  const retired = retiredSettings(config, profile);
+  const hasRetired = Object.keys(retired).length > 0;
+  if (hasRetired) console.error(`⚠️  Some settings are not used any more. You can delete ${fromTheirFiles(retired)}.`);
 
   const companies = Array.isArray(config.tracked_companies) ? config.tracked_companies : [];
   const boards = Array.isArray(config.job_boards) ? config.job_boards : [];
@@ -4834,34 +2659,10 @@ async function main() {
     configureHostPacing(config.host_pacing, { warn: (m) => console.error(`⚠️  ${m}`) });
   }
 
-  // Seniority tier classifier integration
-  let classifyTier = null;
-  const TIERS = ['intern', 'entry', 'mid', 'senior'];
-  const tierList = list => list.filter(t => typeof t === 'string').map(t => t.toLowerCase());
-  const skipTiers = Array.isArray(config.skip_tiers) ? tierList(config.skip_tiers) : [];
-  // An entry's own skip_tiers replaces the global list for that entry;
-  // [] turns the tier filter off there.
-  const entrySkipTiers = entry => (Array.isArray(entry.skip_tiers) ? tierList(entry.skip_tiers) : skipTiers);
-
   const locationFilter = buildLocationFilter(config.location_filter);
   const postingAgeFilter = buildPostingAgeFilter(config.max_posting_age_days);
-  const postedDateFilter = buildPostedDateFilter(effectiveAfter);
-
-  // Same bound the filter above uses, widened by max_posting_age_days when set.
-  // Derived by the same helper so the hint and the filter cannot disagree.
-  const earlyStopSinceMs = resolveEarlyStopMs(effectiveAfter, config.max_posting_age_days);
-  const salaryFilter = buildSalaryFilter(config.salary_filter);
-  // A malformed block exits here, before any network call: a typo in `allow`
-  // would otherwise drop every posting of the type it meant to keep.
-  let employmentTypeFilter;
-  try {
-    employmentTypeFilter = buildEmploymentTypeFilter(config.employment_type_filter);
-  } catch (err) {
-    console.error(`Error: ${err.message}`);
-    process.exit(1);
-  }
-  // The user's own staffing-agency list, separate from the aggregator
-  // list. Same early exit: a typo must not leave the filter on and matching nothing.
+  // The user's own staffing-agency list. A typo must not leave the filter on and
+  // matching nothing, so a malformed block exits here, before any network call.
   let staffingAgencyFilter;
   try {
     staffingAgencyFilter = buildStaffingAgencyFilter(config.staffing_agency_filter);
@@ -4869,60 +2670,22 @@ async function main() {
     console.error(`Error: ${err.message}`);
     process.exit(1);
   }
-  const workplaceFilter = buildWorkplaceFilter(config.workplace_filter);
-  const trustValidator = buildTrustValidator(config.trust_filter);
-  const contentFilter = buildContentFilterOrExit(config.content_filter);
-  // Postings that title_filter.positive missed (and no title_filter
-  // negative vetoed) still reach the content check, and pass it only on their
-  // description. See the title gate in the scan loop.
-  const rescueTitleMisses = contentFilter.rescueTitleMisses === true;
-  const titleGate = buildTitleGate(config.title_filter, contentFilter, titleFilter);
-
   // A tracked_companies / job_boards entry may carry its own title_filter,
   // which replaces the global filter for that entry only.
-  const entryTitleGates = new WeakMap();
-  const resolveEntryTitleGate = (entry) => {
-    const entryFilter = (entry?.title_filter && typeof entry.title_filter === 'object' && !Array.isArray(entry.title_filter))
-      ? entry.title_filter
-      : null;
-    if (!entryFilter) {
-      return { titleFilter, titleGate, rawFilter: config.title_filter };
-    }
-    const cached = entryTitleGates.get(entryFilter);
-    if (cached) return cached;
-
-    const raw = entryTitleFilterConfig(entryFilter, config.title_filter);
-    const tf = buildTitleFilter(raw);
-    const tg = buildTitleGate(raw, contentFilter, tf);
-    const compiled = { titleFilter: tf, titleGate: tg, rawFilter: raw };
-    entryTitleGates.set(entryFilter, compiled);
-    return compiled;
+  const entryTitleFilters = new WeakMap();
+  const titleFilterOf = (entry) => {
+    const entryFilter = entry?.title_filter;
+    if (!entryFilter || typeof entryFilter !== 'object' || Array.isArray(entryFilter)) return titleFilter;
+    if (!entryTitleFilters.has(entryFilter)) entryTitleFilters.set(entryFilter, buildTitleFilter(entryTitleFilterConfig(entryFilter, config.title_filter)));
+    return entryTitleFilters.get(entryFilter);
   };
-  const candidateCountry = loadCandidateCountry();
-  const countryEligibilityFilter = buildCountryEligibilityFilter(config.country_eligibility_filter, candidateCountry);
-  const visaFilter = buildVisaFilter(config.visa_filter);
-  const visaEnabled = Boolean(config.visa_filter) && config.visa_filter.enabled !== false;
-  // Stated years of experience (jd-years.mjs). Runs on the new offers only,
-  // after every other cut, so it costs at most one JD request per posting
-  // that would otherwise reach pipeline.md. Independent of skip_tiers: that
-  // reads the title, this reads the JD body.
-  // The profile is read only when an enabled block needs its years, so a
-  // profile problem is never reported for a filter that is off.
-  const experienceBlock = config.experience_filter;
-  const needsProfileYears = experienceBlock !== null && typeof experienceBlock === 'object'
-    && !Array.isArray(experienceBlock) && (experienceBlock.enabled === undefined || experienceBlock.enabled === true)
-    && experienceBlock.years == null;
-  const experienceFilter = resolveExperienceFilter(experienceBlock, needsProfileYears ? loadCandidateYears() : undefined);
-  if (!experienceFilter.enabled && experienceFilter.reason) console.warn(`⚠️  ${experienceFilter.reason}`);
 
   // 3. Resolve a provider for each enabled company / board
   const targets = [];
-  let skippedCount = 0;
+  const skipped = [];
   let boardCount = 0;
   let companyFilterMatched = filterCompanyRaw == null;
   const resolveErrors = [];
-  const agentHandoff = [];
-  const unclaimed = [];
   const enabledWarnings = [];
 
   /**
@@ -4964,15 +2727,7 @@ async function main() {
 
       const resolved = resolveProvider(entry, providers);
       if (!resolved) {
-        skippedCount++;
-        unclaimed.push(entry);
-        if (entry.scan_method === 'websearch') {
-          agentHandoff.push({
-            company: entry.name,
-            method: 'websearch',
-            query: entry.scan_query || entry.search_query || entry.careers_url || '',
-          });
-        }
+        skipped.push(entry.name);
         continue;
       }
 
@@ -4994,78 +2749,11 @@ async function main() {
     process.exit(1);
   }
 
-  // Startup checks for field_filters / filter_on, before any network
-  // call. Each shape rejected below would otherwise leave the whitelist
-  // narrower than written, or compile to "no positive constraint" and pass
-  // every posting while the config looks in force.
   const exitOnConfigError = (message) => {
     console.error(`Error: ${message}`);
     process.exit(1);
   };
-  const isPlainObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
-  const FIELD_FILTER_KEYS = ['positive', 'negative'];
-  if (config.field_filters !== undefined && !isPlainObject(config.field_filters)) {
-    exitOnConfigError('field_filters must be an object keyed by field name');
-  }
-  for (const [name, block] of Object.entries(config.field_filters ?? {})) {
-    // `title` routes to the top-level title_filter, so a block under this key
-    // is never read — and with no title_filter present, the scan would pass
-    // every title while this list looks like a whitelist in force.
-    if (name === 'title') {
-      exitOnConfigError('field_filters.title is never read - filter_on "title" uses the top-level title_filter. Move these keywords there.');
-    }
-    if (!isPlainObject(block)) {
-      exitOnConfigError(`field_filters.${name} must be an object with positive and/or negative lists`);
-    }
-    for (const key of Object.keys(block)) {
-      if (!FIELD_FILTER_KEYS.includes(key)) {
-        exitOnConfigError(`field_filters.${name}.${key} is not a recognized key - expected one of ${FIELD_FILTER_KEYS.join(', ')}`);
-      }
-    }
-    // buildTitleFilter silently drops a list written as a bare string and any
-    // non-string or blank entry. title_filter keeps that leniency for existing
-    // configs; field_filters is new, so it has none to preserve.
-    let keywordCount = 0;
-    for (const key of FIELD_FILTER_KEYS) {
-      const list = block[key];
-      if (list === undefined || list === null) continue;
-      if (!Array.isArray(list)) {
-        exitOnConfigError(`field_filters.${name}.${key} must be a list of strings - a bare string is ignored`);
-      }
-      if (list.some(k => typeof k !== 'string' || k.trim() === '')) {
-        exitOnConfigError(`field_filters.${name}.${key} entries must be non-empty strings`);
-      }
-      keywordCount += list.length;
-    }
-    if (keywordCount === 0) {
-      exitOnConfigError(`field_filters.${name} has no usable keyword in positive or negative - it would match every posting`);
-    }
-  }
-  // One compiled predicate per declared field, built by the same compiler as
-  // titleFilter so no field gets its own matching dialect.
-  const fieldFilters = new Map(
-    Object.entries(config.field_filters ?? {}).map(([name, block]) => [name, buildTitleFilter(block)]),
-  );
   for (const target of targets) {
-    if (target.filter_on !== undefined) {
-      const declared = Array.isArray(target.filter_on) ? target.filter_on : [target.filter_on];
-      if (declared.length === 0) {
-        exitOnConfigError(`${target.name}: filter_on must not be an empty list - omit the key to gate on title`);
-      }
-      if (declared.some(f => typeof f !== 'string' || f.trim() === '')) {
-        exitOnConfigError(`${target.name}: filter_on must be a non-empty string or a list of them`);
-      }
-    }
-    for (const field of normalizeFilterOn(target.filter_on)) {
-      if (field !== 'title' && !fieldFilters.has(field)) {
-        exitOnConfigError(`${target.name}: filter_on "${field}" has no field_filters.${field} block in portals.yml`);
-      }
-    }
-    if (target.skip_tiers !== undefined
-      && (!Array.isArray(target.skip_tiers)
-        || target.skip_tiers.some(t => typeof t !== 'string' || !TIERS.includes(t.toLowerCase())))) {
-      exitOnConfigError(`${target.name}: skip_tiers must be a list of ${TIERS.join(', ')}, or [] to turn the tier filter off`);
-    }
     if (target.title_filter !== undefined) {
       if (!target.title_filter || typeof target.title_filter !== 'object' || Array.isArray(target.title_filter)) {
         exitOnConfigError(`${target.name}: title_filter must be an object with positive and/or negative keyword lists`);
@@ -5077,69 +2765,33 @@ async function main() {
       }
     }
   }
-  const tierFilterActive = skipTiers.length > 0 || targets.some(t => entrySkipTiers(t).length > 0);
-  if (tierFilterActive) {
-    const mod = await import('./classify-tier.mjs');
-    classifyTier = mod.classifyTier || mod.default;
-  }
-
   const localParserCount = targets.filter(t => t._provider.id === 'local-parser').length;
   const companyCount = targets.length - boardCount;
   const parts = [`${companyCount} companies`];
   if (boardCount > 0) parts.push(`${boardCount} job boards`);
   parts.push(`${localParserCount} local parser`);
-  parts.push(`${skippedCount} skipped — no provider matched`);
+  parts.push(`${skipped.length} skipped — no provider matched${skipped.length ? ` (${skipped.join(', ')})` : ''}`);
   console.log(`Scanning ${parts.join('; ')} via providers`);
   if (dryRun) console.log('(dry run — no files will be written)\n');
   for (const warning of enabledWarnings) console.error(`Warning: ${warning}`);
-  if (unclaimed.length > 0) {
-    console.log('No provider matched these entries. Set provider to an id this scanner loads, point careers_url at a board a provider detects, or set scan_method: websearch so the handoff list names the company:');
-    for (const entry of unclaimed) {
-      const where = typeof entry.careers_url === 'string' && entry.careers_url
-        ? entry.careers_url
-        : (typeof entry.api === 'string' && entry.api ? entry.api : '(no careers_url)');
-      const method = entry.scan_method ? ` (scan_method: ${entry.scan_method})` : '';
-      console.log(`  • ${entry.name} — ${where}${method}`);
-    }
-  }
 
   // 3.5. Load the user's do-not-apply list. Opt-in: absent file =
   // empty Map = the filter below never fires.
   const blacklist = loadBlacklist();
 
   // 4. Load dedup sets — one read per source file for the whole run.
-  const historyPolicy = scanHistoryPolicy(config);
-  const canonicalizeCompany = buildCompanyCanonicalizer(config.company_aliases);
-  const dedupIncludeLocation = resolveDedupIncludeLocation(config);
-  const dedupIncludeLanguage = resolveDedupIncludeLanguage(config);
-  const preferredLanguages = resolvePreferredLanguages(config);
-  const preferredLanguageRank = preferredLanguages.length ? preferredLanguageRanker(preferredLanguages) : null;
-  const dedupSnapshot = loadDedupSnapshot(historyPolicy, canonicalizeCompany, {
-    includeLocation: dedupIncludeLocation,
-    ageCutoff: postingAgeFilter.cutoff,
-    rolePolicy: { recheckAfterDays: historyPolicy.recheckAfterDays ?? SAME_JOB_DAYS },
-  });
+  const dedupSnapshot = loadDedupSnapshot({ ageCutoff: postingAgeFilter.cutoff });
   // The earliest date scan-history knows for a URL, for the age filter.
   const historyDates = dedupSnapshot.historyDates ?? new Map();
   const seenUrls = dedupSnapshot.seen;
-  const seenUrlVariants = dedupSnapshot.seenUrlVariants ?? new Map();
   const seenCompanyRoles = dedupSnapshot.seenCompanyRoles;
   const seenCompanyRoleRequisitions = dedupSnapshot.seenCompanyRoleRequisitions ?? new Map();
   const locatedRequisitionsByBase = dedupSnapshot.locatedRequisitionsByBase ?? new Map();
-  const seenCompanyRoleLanguages = dedupSnapshot.seenCompanyRoleLanguages ?? new Map();
-  const locatedLanguagesByBase = dedupSnapshot.locatedLanguagesByBase ?? new Map();
 
   // 5. Fetch from each target
-  // LOCAL day. This one value does two things that both care which day it is:
-  // it is the `today` buildCooldownFilter compares against, and it is the
-  // firstSeen date written into scan-history.tsv. On the UTC day a
-  // west-of-Greenwich evening scan opened cooldowns early AND stamped history
-  // rows with tomorrow, which then read one day old on the next recheck.
+  // The LOCAL day: it is the firstSeen date written into scan-history.tsv. On the
+  // UTC day a west-of-Greenwich evening scan stamped rows with tomorrow.
   const date = localToday();
-  const windows = loadReApplyWindows();
-  const cooldownFilter = buildCooldownFilter(windows, date);
-  let totalFilteredCooldown = 0;
-  const cooldownOffers = [];
   // Config-rejected offers, kept so the scan-history row can say what the
   // summary counter only counts. All three lists stay empty under --dry-run,
   // the same as every other history write below.
@@ -5148,31 +2800,11 @@ async function main() {
   const ageFilteredOffers = [];
   let totalFound = 0;
   let totalFilteredTitle = 0;
-  let totalFilteredTier = 0;
-  // Rejections by a declared non-title field, kept apart from
-  // totalFilteredTitle so the summary says which whitelist did the work.
-  let totalFilteredDeclaredField = 0;
-  // Jobs that cleared the declared-field gate with a declared field absent,
-  // i.e. passed without that whitelist ever judging them.
-  let totalPassedFieldAbsent = 0;
-  const declaredFieldSeen = new Map();
-  const declaredFieldAbsent = new Map();
   let totalFilteredLocation = 0;
   let totalFilteredPostingAge = 0;
-  let totalFilteredPostedDate = 0;
-  let totalFilteredSalary = 0;
-  let totalFilteredEmploymentType = 0;
   // `skip` removes, `flag` keeps and notes.
   let totalFilteredAgency = 0;
-  let totalFlaggedAgency = 0;
-  let totalFilteredWorkplace = 0;
-  let totalFilteredContent = 0;
-  // Title misses that content_filter.rescue_title_misses kept on their
-  // description. Summary line only: the receipt is unchanged.
-  let totalRescuedByContent = 0;
-  let totalFilteredCountryEligibility = 0;
   let totalFilteredBlacklist = 0;
-  let totalFilteredVisa = 0;
   let totalDupes = 0;
   const newOffers = [];
   const errors = [...resolveErrors];
@@ -5182,32 +2814,19 @@ async function main() {
   // Boards that could not be read, keyed by company name -> { reason, kind }.
   // An entry is removed when a retry reads the board, so what is left at the
   // end is exactly the set of boards whose postings this run never saw: they
-  // are listed in their own summary block, and never mistaken for a board with zero postings.
+  // are listed by name, and never mistaken for a board with zero postings.
   // Keyed by target id (two entries may share a name); `name` is the label.
   /** @type {Map<number, { name: string, reason: string, kind: string }>} */
   const failedBoards = new Map();
   // Boards that failed during the sweep and were read on a retry: target id -> name.
   /** @type {Map<number, string>} */
   const recoveredBoards = new Map();
-  const emptyTargets = [];
   const unverifiedZeroTargets = [];
   // Boards a provider read only partly (page cap, 429, fetch error), keyed by
-  // company: see engine/lib/board-truncation.mjs. Logged `partial`, never `reachable`.
+  // company: see engine/lib/board-truncation.mjs.
   /** @type {Map<string, import('./lib/board-truncation.mjs').BoardTruncation>} */
   const partialTargets = new Map();
   const queryScopedTargets = new Map();
-
-  // Per-source funnel for the run summary: where each source's jobs went.
-  // Every job board gets its own row; tracked companies share one.
-  const boardStats = new Map();
-  const offerStat = new Map(); // offer -> its source row
-  const urlStat = new Map(); // offer url -> its source row, for offers a later step copied
-  const statOf = (offer) => offerStat.get(offer) ?? urlStat.get(offer.url);
-  const boardStat = (company) => {
-    const key = company._isBoard ? company.name : TRACKED_COMPANIES_ROW;
-    if (!boardStats.has(key)) boardStats.set(key, newBoardStat());
-    return boardStats.get(key);
-  };
 
   // Values providers resolve once and reuse on later scans (provider-id-cache.mjs).
   const idCaches = openProviderIdCache(path.join(DATA_ROOT, PROVIDER_ID_CACHE_DIR));
@@ -5234,10 +2853,6 @@ async function main() {
     if (at !== -1) errors.splice(at, 1);
     failedTargets--;
     failedBoards.delete(company._targetId);
-    // The row stays marked failed only while a board in it still has a failure.
-    const retriedStat = boardStat(company);
-    retriedStat.failures = Math.max(0, (retriedStat.failures || 0) - 1);
-    retriedStat.error = retriedStat.failures > 0;
   };
   // For the first search, whose screen shows each board as it is read (agent/first-look.mjs). The size is what the open
   // index, one board as big as all the others, has sent so far.
@@ -5245,11 +2860,8 @@ async function main() {
   let boardsDone = 0;
   let bytesRead = 0;
   const sayHowFar = () => process.stderr.write(`scan: ${boardsDone}/${targets.length} boards, ${totalFound} jobs, ${Math.round(bytesRead / 1e6)} MB\n`);
-  // Whether any filter reads the text of a posting. When none does, a board that has a plain list is read as one.
-  const textFilters = Boolean(config.content_filter || config.country_eligibility_filter || config.visa_filter || experienceFilter.enabled);
   const tasks = targets.map(company => async () => {
     let provider = company._provider;
-    const st = boardStat(company);
     const observation = { requests: 0, successfulResponses: 0, lastStatus: null, refused: false };
     const ctx = {
       ...makeHttpCtx({
@@ -5260,23 +2872,17 @@ async function main() {
           if (isRefusal({ status })) observation.refused = true;
         },
       }),
-      sinceMs: earlyStopSinceMs,
+      sinceMs: resolveEarlyStopMs(company.since, config.max_posting_age_days),
       ...(eachBoard ? { heard: (bytes) => { bytesRead += bytes; sayHowFar(); } } : {}),
       locationHints: config.location_filter,
-      // A provider that serves extra language versions of a posting at extra
-      // cost fetches them only when the scan will keep them.
-      dedupIncludeLanguage,
-      // Present only when portals.yml sets preferred_languages: a provider that
-      // returns language versions selectively also returns the preferred ones.
-      ...(preferredLanguageRank ? { preferredLanguageRank } : {}),
       // This scan's own title decision, for a provider that pays extra per
       // posting (Workday's multi-location detail GETs) and can skip postings
-      // the title filter below will drop. Absent when this company's filter_on
-      // leaves the title out, since then no title is dropped.
-      ...(normalizeFilterOn(company.filter_on).includes('title') ? { titleWanted: (title) => resolveEntryTitleGate(company).titleGate(title) === 'match' } : {}),
+      // the title filter below will drop.
+      titleWanted: titleFilterOf(company),
       // The same for the place, before the link is known.
       placeWanted: (job) => locationFilter(job.location, '', job.title, job),
-      textsUnused: !textFilters && normalizeFilterOn(company.filter_on).join() === 'title',
+      // The scan decides on the title and the place, so a board that has a plain list is read as one.
+      textsUnused: true,
       idCache: idCaches.forProvider(provider.id),
     };
     applyEntryResponseCap(ctx, company);
@@ -5284,14 +2890,12 @@ async function main() {
     let sourceName = provider.id === 'local-parser' ? 'local-parser' : `${provider.id}-api`;
     const recordError = (err, { retryable = false } = {}) => {
       failedTargets++;
-      st.failures = (st.failures || 0) + 1;
-      st.error = true;
       const entry = {
         company: company.name,
         error: err.message,
         // A 429 or a Cloudflare challenge is its own kind: classifyFetchError
-        // files it under 'unknown', which reads like a broken board in
-        // portal-health.tsv rather than one the edge turned away this run.
+        // files it under 'unknown', which reads like a broken board rather than
+        // one the edge turned away this run.
         kind: err?.status === 429 || isCloudflareChallenge(err) ? 'rate_limited' : classifyFetchError(err),
         status: err.status ?? observation.lastStatus,
       };
@@ -5326,7 +2930,6 @@ async function main() {
       }
       totalFound += jobs.length;
       company._found = jobs.length;
-      st.fetched += jobs.length;
       const truncation = boardTruncation(jobs);
       // Readers call a page that failed by several names. When the site said no, the caller must know, to leave it alone for a while.
       if (truncation && observation.refused && /fetch-error|transient|incomplete/.test(truncation.reason)) truncation.reason = 'rate-limited';
@@ -5336,100 +2939,22 @@ async function main() {
       // Boards (job_boards: aggregators) too: unlike an empty result, which is
       // routine for a keyword search, a capped or failed walk is a real gap.
       if (truncation) partialTargets.set(company.name, truncation);
-      if (!company._isBoard && jobs.length === 0) {
-        if (emptyTargetStatus(observation) === 'empty') emptyTargets.push(company.name);
-        else unverifiedZeroTargets.push(company.name);
-      }
+      if (!company._isBoard && jobs.length === 0 && emptyTargetStatus(observation) !== 'empty') unverifiedZeroTargets.push(company.name);
 
       const processJobs = async () => {
-      // This fetch's language versions of each posting, in provider order and
-      // before any filter: a seen row is matched against every version, also
-      // those a filter rejects (a German title can fail a title filter that its
-      // English version passes).
-      const siblingsByUrl = new Map();
-      if (dedupIncludeLanguage) {
-        for (const job of jobs) {
-          const languages = languageFormsForDedup(job?.language);
-          if (!languages.length) continue;
-          const key = seenJobKey(job.url);
-          if (!siblingsByUrl.has(key)) siblingsByUrl.set(key, []);
-          siblingsByUrl.get(key).push({ languages, title: job.title });
-        }
-      }
-
-      const declaredFields = normalizeFilterOn(company.filter_on);
-      const companySkipTiers = entrySkipTiers(company);
-      const { titleGate: companyTitleGate, rawFilter: companyRawTitleFilter } = resolveEntryTitleGate(company);
-      const orderedJobs = preferredLanguageRank ? orderByPreferredLanguage(jobs, preferredLanguageRank) : jobs;
-      for (const job of orderedJobs) {
+      const companyTitleFilter = titleFilterOf(company);
+      for (const job of jobs) {
         refreshListingKey(job);
-        // Presence accounting only — no verdict, no rejection. It runs
-        // before every filter below, including the blacklist skip, because it
-        // answers "does this provider publish this field at all", which no
-        // later filter's opinion can change.
-        for (const field of declaredFields) {
-          if (field === 'title') continue;
-          const key = declaredFieldKey(company._targetId, field);
-          declaredFieldSeen.set(key, (declaredFieldSeen.get(key) || 0) + 1);
-          if (isFieldAbsent(declaredFieldValue(job, field))) {
-            declaredFieldAbsent.set(key, (declaredFieldAbsent.get(key) || 0) + 1);
-          }
-        }
-        // Trust enrichment — runs before filters, never drops
-        const trustResult = trustValidator(job);
-        job.trustScore = trustResult.score;
-        job.trustFlags = trustResult.flags;
-        job.trustLevel = trustResult.level;
-
         // Company blacklist — the user's own do-not-apply decision,
-        // checked first: it is company-level, not a per-posting signal. Never
-        // silent: skips are counted and reported in the run summary.
+        // checked first: it is company-level, not a per-posting signal.
         if (blacklist.size > 0 && findBlacklistEntry(blacklist, job.company || company.name || '', job.url)) {
           totalFilteredBlacklist++;
-          st.other++;
           continue;
         }
 
-        // Absent filter_on → normalizeFilterOn returns ["title"] and
-        // this is the same titleFilter(job.title) call as before, against the
-        // same compiled object. Declared fields are ANDed, and a rejection is
-        // booked to the field that failed: with filter_on: [title, noc], a
-        // matching title and a rejected noc is a field rejection.
-        let failedField = null;
-        let sawAbsentField = false;
-        // With content_filter.rescue_title_misses, a title that misses
-        // title_filter.positive (and hits no title_filter.negative) is not
-        // rejected here: the decision moves to the content check below, where
-        // the description alone can keep it. If that check fails, the miss is
-        // booked as a title rejection (and a skipped_title row) as before. A
-        // filter between the two that drops it first books it as its own.
-        let titleMissed = false;
-        for (const field of declaredFields) {
-          if (field === 'title') {
-            const verdict = companyTitleGate(job.title);
-            if (verdict === 'rescue') { titleMissed = true; continue; }
-            if (verdict === 'reject') { failedField = field; break; }
-          } else {
-            const value = declaredFieldValue(job, field);
-            if (isFieldAbsent(value)) sawAbsentField = true;
-            else if (!fieldFilters.get(field)(String(value))) { failedField = field; break; }
-          }
-        }
-        if (failedField === 'title') {
+        if (!companyTitleFilter(job.title)) {
           totalFilteredTitle++;
-          st.title++;
           if (!dryRun) titleFilteredOffers.push({ ...job, source: sourceName });
-          continue;
-        }
-        if (failedField !== null) {
-          totalFilteredDeclaredField++;
-          st.other++;
-          continue;
-        }
-        if (sawAbsentField) totalPassedFieldAbsent++;
-        if (classifyTier && companySkipTiers.includes(classifyTier(job.title))) {
-          totalFilteredTier++;
-          st.other++;
           continue;
         }
         // job.title is passed so a role whose remoteness is stated in the title
@@ -5440,7 +2965,6 @@ async function main() {
         if (employerRejected || !locationFilter(job.location, job.url, job.title, job)) {
           if (!company._isBoard) employerLocationRejected.add(locationUrl);
           totalFilteredLocation++;
-          st.location++;
           if (!dryRun) locationFilteredOffers.push({ ...job, source: sourceName });
           continue;
         }
@@ -5448,28 +2972,7 @@ async function main() {
         const knownSince = historyDates.get(seenJobKey(offerPostingUrl(job) || job.url));
         if (!postingAgeFilter(job.postedAt, job.minAgeDays, knownSince)) {
           totalFilteredPostingAge++;
-          st.age++;
           if (!dryRun) ageFilteredOffers.push({ ...job, source: sourceName });
-          continue;
-        }
-        if (!postedDateFilter(job.postedAt, job.minAgeDays)) {
-          totalFilteredPostedDate++;
-          st.age++;
-          continue;
-        }
-        if (!salaryFilter(job.salary)) {
-          totalFilteredSalary++;
-          st.other++;
-          continue;
-        }
-        if (!workplaceFilter(job.workplaceType)) {
-          totalFilteredWorkplace++;
-          st.other++;
-          continue;
-        }
-        if (!employmentTypeFilter(job.employmentType)) {
-          totalFilteredEmploymentType++;
-          st.other++;
           continue;
         }
         // A listed staffing agency posts without naming the employer. `skip`
@@ -5478,57 +2981,17 @@ async function main() {
         const agencyHit = staffingAgencyFilter(job);
         if (agencyHit?.mode === 'skip') {
           totalFilteredAgency++;
-          st.other++;
           continue;
         }
-        if (titleMissed) {
-          if (!contentFilter(job.description, [], { titleMissed: true })) {
-            totalFilteredTitle++;
-            st.title++;
-            if (!dryRun) titleFilteredOffers.push({ ...job, source: sourceName });
-            continue;
-          }
-          totalRescuedByContent++;
-        } else if (!contentFilter(job.description, matchedTitleKeywords(job.title, companyRawTitleFilter))) {
-          totalFilteredContent++;
-          st.other++;
-          continue;
-        }
-        if (!countryEligibilityFilter(job.description)) {
-          totalFilteredCountryEligibility++;
-          st.other++;
-          continue;
-        }
-        if (!visaFilter(job.description, job.location)) {
-          totalFilteredVisa++;
-          st.other++;
-          continue;
-        }
-        const dedupUrl = seenJobKey(offerPostingUrl(job) || job.url);
-        const language = languageFormsForDedup(job.language);
-        // A seen URL key passes only as a language version of that posting no
-        // seen row was in; a match on the provider's listing identity stays a
-        // duplicate. Such a version skips the company+role check below as
-        // well: the row it would match there is the same posting's, already
-        // resolved here, and an unknown-language row would hold it back again.
-        let newLanguageVersion = false;
         if (isOfferSeen(job, seenUrls, dedupSnapshot.identityPromotableUrls)) {
-          newLanguageVersion = dedupIncludeLanguage && seenUrls.has(dedupUrl) && isUnseenLanguageVersion(
-            seenUrlVariants.get(dedupUrl),
-            { languages: language, title: job.title },
-            siblingsByUrl.get(dedupUrl),
-          );
-          if (!newLanguageVersion) {
-            totalDupes++;
-            st.seen++;
-            continue;
-          }
+          totalDupes++;
+          continue;
         }
         // Compare requisitions only in overlapping locations: the exact key,
         // truly locationless wildcard rows, and (for a locationless candidate)
         // the prebuilt aggregate of located rows. An unknown ID keeps the
         // historical duplicate decision. Aggregators use URL dedup only.
-        const baseKey = companyRoleDedupKey(job.company, job.title, canonicalizeCompany);
+        const baseKey = companyRoleDedupKey(job.company, job.title);
         // No employer, no company+role identity. A board that cannot name a
         // posting's employer returns `company: ''` (engine/providers/_types.js allows
         // it), and `::{title}`
@@ -5537,30 +3000,13 @@ async function main() {
         // duplicate of the first. Seeding already skips such rows
         // (collectSeenCompanyRoles), so they dedup by URL only, as an
         // aggregator's do.
-        const key = company.aggregator === true || !canonicalizeCompany(job.company)
+        const key = company.aggregator === true || !String(job.company ?? '').trim()
           ? null
-          : (dedupIncludeLocation
-            ? companyRoleDedupKey(job.company, job.title, canonicalizeCompany, job.location)
-            : baseKey);
+          : companyRoleDedupKey(job.company, job.title, job.location);
         const requisition = requisitionIdsForDedup({ url: job.url, text: job.title, requisitionId: job.requisitionId });
-        if (!newLanguageVersion && matchesSeenCompanyRole({ key, baseKey, seen: seenCompanyRoles,
-          requisitions: seenCompanyRoleRequisitions, locatedRequisitions: locatedRequisitionsByBase,
-          languages: seenCompanyRoleLanguages, locatedLanguages: locatedLanguagesByBase },
-        requisition, dedupIncludeLanguage ? language : [])) {
+        if (matchesSeenCompanyRole({ key, baseKey, seen: seenCompanyRoles,
+          requisitions: seenCompanyRoleRequisitions, locatedRequisitions: locatedRequisitionsByBase }, requisition)) {
           totalDupes++;
-          st.seen++;
-          continue;
-        }
-        const cooldownResult = cooldownFilter(job);
-        if (cooldownResult.skip) {
-          markOfferSeen(job, seenUrls);
-          recordUrlVariant(seenUrlVariants, dedupUrl, language, job.title);
-          totalFilteredCooldown++;
-          st.other++;
-          cooldownOffers.push({
-            job: { ...job, source: sourceName },
-            status: cooldownResult.reason,
-          });
           continue;
         }
         // Mark as seen to avoid intra-scan dupes. The index is maintained in the
@@ -5568,27 +3014,19 @@ async function main() {
         // city THIS run also suppresses a locationless twin later in the run —
         // not only across runs.
         markOfferSeen(job, seenUrls);
-        recordUrlVariant(seenUrlVariants, dedupUrl, language, job.title);
         if (key !== null) {
           seenCompanyRoles.add(key);
           recordForms(seenCompanyRoleRequisitions, key, requisition);
-          recordLanguages(seenCompanyRoleLanguages, key, requisition, language);
-          if (key !== baseKey) {
-            recordForms(locatedRequisitionsByBase, baseKey, requisition);
-            recordLanguages(locatedLanguagesByBase, baseKey, requisition, language);
-          }
+          if (key !== baseKey) recordForms(locatedRequisitionsByBase, baseKey, requisition);
         }
         const newOffer = { ...job, source: sourceName };
         // An earlier change `flag` mode: ride the existing labeled `note:` column of the pipeline
         // line, after any note the provider already set.
         if (agencyHit) {
-          totalFlaggedAgency++;
           newOffer.note = [typeof job.note === 'string' ? job.note : '', AGENCY_FLAG_NOTE]
             .filter(Boolean).join('; ');
         }
         newOffers.push(newOffer);
-        offerStat.set(newOffer, st);
-        urlStat.set(newOffer.url, st);
       }
       };
       if (company._isBoard) {
@@ -5674,89 +3112,18 @@ async function main() {
     }
   }
 
-  // 5.5. Experience filter: read each new offer's stated years. Only a required
-  // overall bar whose lowest reading is beyond the band drops (action: drop);
-  // an unread JD, or one with no such bar, is kept and labelled.
-  let keptOffers = newOffers;
-  let experienceDropped = [];
-  if (experienceFilter.enabled && keptOffers.length > 0) {
-    console.log(`\nReading stated years of experience for ${keptOffers.length} new offer(s)...`);
-    // A first scan with the filter on can read hundreds of JDs; say how far along.
-    const { kept, dropped } = await applyExperienceFilter(keptOffers, experienceFilter, {
-      onProgress: (done, total) => {
-        if (done % PROGRESS_EVERY === 0 || done === total) process.stderr.write(`[${new Date().toTimeString().slice(0, 8)}] scan: ${done}/${total} JDs read\n`);
-      },
-    });
-    keptOffers = kept;
-    experienceDropped = dropped;
-    // Experience rejections count under `other`, like the other declared-field filters.
-    for (const offer of dropped) {
-      const owner = statOf(offer);
-      if (owner) { owner.other++; }
-    }
-  }
-
-  // 5.6. Cross-listing check: fingerprint each new offer's JD body and
-  // compare against recent history rows from a DIFFERENT company — the same
-  // requirements text under two names is usually an agency re-post of a direct
-  // listing (or vice versa), which URL and company+role dedup both miss.
-  // Fingerprints are computed once here and reused by appendToScanHistory.
-  for (const offer of keptOffers) {
-    offer.fingerprint = fingerprintText(offer.description);
-  }
-  // History rows come from the run-start snapshot: nothing has appended to
-  // scan-history.tsv yet at this point in the run (all writes happen below),
-  // so this sees the same bytes a re-read would — minus the third full parse.
-  const crossListings = findCrossListings(keptOffers, dedupSnapshot.fingerprintHistory);
-
   // 6. Write results
-  let pipelined = 0;
   // What the run reports as new. Another scan may have written some of these
   // offers since this one read the pipeline. A dry run has no write to ask, so
   // it previews the offers with a URL the pipeline takes.
-  let addedOffers = dryRun ? keptOffers.filter(offer => offerPostingUrl(offer)) : [];
-  if (!dryRun && keptOffers.length > 0) {
-    pipelined = await appendToPipeline(keptOffers, { onWritten: (written) => { addedOffers = written; } });
-    await appendToScanHistory(keptOffers, date);
+  let addedOffers = dryRun ? newOffers.filter(offer => offerPostingUrl(offer)) : [];
+  if (!dryRun && newOffers.length > 0) {
+    await appendToPipeline(newOffers, { onWritten: (written) => { addedOffers = written; } });
+    await appendToScanHistory(newOffers, date);
   }
-  // The rest is a duplicate by now, or has no URL the pipeline takes.
-  const unsafeOffers = keptOffers.filter(offer => !offerPostingUrl(offer));
-  const added = new Set(addedOffers);
-  for (const offer of keptOffers) {
-    if (added.has(offer)) continue;
-    const column = offerPostingUrl(offer) ? 'seen' : 'other';
-    if (column === 'seen') totalDupes++;
-    const owner = statOf(offer);
-    if (owner) { owner[column]++; }
-  }
-  // The postings are saved by now. A side file that cannot be written must not
-  // turn the scan into a failed one with no receipt.
-  const saveOrWarn = async (file, save) => {
-    try {
-      await save();
-    } catch (err) {
-      console.warn(`⚠️  could not save ${path.basename(file)}: ${err.message}`);
-    }
-  };
-  // Postings the experience filter dropped: recorded for visibility, no dedup
-  // weight (OBSERVATIONAL_SCAN_HISTORY_STATUSES), so changing your years or
-  // stretch_years hands them back on the next scan. Once per posting.
-  if (!dryRun && experienceDropped.length > 0) {
-    const [newRows] = unrecordedOffersInHistory([['skipped_experience', experienceDropped]]);
-    if (newRows.length > 0) await appendToScanHistory(newRows, date, 'skipped_experience');
-  }
-  if (!dryRun && cooldownOffers.length > 0) {
-    const cooldownGroups = {};
-    for (const item of cooldownOffers) {
-      if (!cooldownGroups[item.status]) {
-        cooldownGroups[item.status] = [];
-      }
-      cooldownGroups[item.status].push(item.job);
-    }
-    for (const [status, group] of Object.entries(cooldownGroups)) {
-      await appendToScanHistory(group, date, status);
-    }
-  }
+  // The rest has no URL the pipeline takes, or is a duplicate by now.
+  const unsafe = newOffers.filter(offer => !offerPostingUrl(offer)).length;
+  totalDupes += newOffers.length - unsafe - addedOffers.length;
   // Offers the title, location and posting-age cuts removed: recorded for
   // visibility, never added to pipeline.md. All three are
   // OBSERVATIONAL_SCAN_HISTORY_STATUSES, so the rows carry no dedup weight —
@@ -5778,340 +3145,21 @@ async function main() {
 
   // 7. Print summary
   printScanSummaryHeader('Portal Scan', date);
-  const summaryCompanies = targets.filter(t => !t._isBoard).length;
-  const summaryBoards = targets.filter(t => t._isBoard).length;
-  console.log(`Companies scanned:     ${summaryCompanies}`);
-  if (summaryBoards > 0) console.log(`Job boards scanned:    ${summaryBoards}`);
-  console.log(`Total jobs found:      ${totalFound}`);
-  if (failedBoards.size > 0 || recoveredBoards.size > 0) {
-    console.log(`Boards failed:         ${failedBoards.size} (not read; listed below)`);
-    console.log(`Boards recovered:      ${recoveredBoards.size} (failed in the sweep, read on retry)`);
-  }
-  if (config.title_filter || totalFilteredTitle > 0) {
-    console.log(`Filtered by title:     ${totalFilteredTitle} removed`);
-  }
-  if (fieldFilters.size > 0) {
-    console.log(`Filtered by field:     ${totalFilteredDeclaredField} removed`);
-    console.log(`Passed, field absent:  ${totalPassedFieldAbsent} ungated`);
-  }
-  if (tierFilterActive) {
-    console.log(`Filtered by tier:      ${totalFilteredTier} removed`);
-  }
-  if (config.location_filter || totalFilteredLocation > 0) {
-    console.log(`Filtered by location:  ${totalFilteredLocation} removed`);
-  }
-  if (config.max_posting_age_days != null || totalFilteredPostingAge > 0) {
-    console.log(`Filtered by age:       ${totalFilteredPostingAge} removed`);
-  }
-  if (effectiveAfter) {
-    console.log(`Filtered by posted date: ${totalFilteredPostedDate} removed`);
-  }
-  if (config.salary_filter || totalFilteredSalary > 0) {
-    console.log(`Filtered by salary:    ${totalFilteredSalary} removed`);
-  }
-  if (config.employment_type_filter) {
-    console.log(`Filtered by employment type: ${totalFilteredEmploymentType} removed`);
-  }
-  if (staffingAgencyFilter.mode === 'skip') {
-    console.log(`Filtered by staffing agency: ${totalFilteredAgency} removed`);
-  } else if (staffingAgencyFilter.mode === 'flag') {
-    console.log(`Flagged as staffing agency: ${totalFlaggedAgency} kept, noted "${AGENCY_FLAG_NOTE}"`);
-  }
-  if (config.workplace_filter || totalFilteredWorkplace > 0) {
-    console.log(`Filtered by workplace: ${totalFilteredWorkplace} removed`);
-  }
-  if (config.content_filter || totalFilteredContent > 0) {
-    console.log(`Filtered by content:   ${totalFilteredContent} removed`);
-  }
-  if (rescueTitleMisses) {
-    console.log(`Title misses kept by content: ${totalRescuedByContent}`);
-  }
-  if (config.country_eligibility_filter || totalFilteredCountryEligibility > 0) {
-    console.log(`Filtered by country eligibility: ${totalFilteredCountryEligibility} removed`);
-  }
-  if (visaEnabled) {
-    console.log(`Filtered by visa:      ${totalFilteredVisa} removed`);
-  }
-  if (Object.keys(windows).length > 0 || totalFilteredCooldown > 0) {
-    console.log(`Filtered by cooldown:  ${totalFilteredCooldown} removed`);
-  }
-  if (experienceFilter.enabled) {
-    const band = `${experienceFilter.years} yrs + ${experienceFilter.stretchYears} stretch`;
-    console.log(experienceFilter.action === 'drop'
-      ? `Filtered by experience: ${experienceDropped.length} removed (band: JD minimum ≤ ${band})`
-      : `Experience filter:     label only, nothing removed (band: JD minimum ≤ ${band})`);
-  }
-  console.log(`Duplicates:            ${totalDupes} skipped`);
-  if (blacklist.size > 0) {
-    console.log(`Blacklisted:           ${totalFilteredBlacklist} skipped (blacklist)`);
-  }
-  for (const offer of addedOffers) {
-    const owner = statOf(offer);
-    if (owner) owner.new++;
-  }
-  printBoardStats(boardStats);
-
-  if (experienceDropped.length > 0) {
-    console.log(`\nRemoved by experience_filter (the JD's lowest stated requirement is above your band):`);
-    for (const offer of experienceDropped) {
-      console.log(`  - ${offer.company} — ${offer.title}: requires ${offer.years.req?.display}`);
-      console.log(`    "${offer.years.req?.mentions.find(m => m.kind === 'required' && m.scope === 'overall' && m.floor === offer.years.req?.min)?.quote ?? ''}"`);
-      console.log(`    ${offer.url}`);
-    }
-  }
-  if (experienceFilter.enabled && keptOffers.length > 0) {
-    const counts = { in: 0, out: 0, unknown: 0 };
-    for (const o of keptOffers) if (o.years) counts[o.years.verdict]++;
-    const unread = keptOffers.filter(o => o.years && !o.years.req).length;
-    console.log(`Stated years (kept):   ${counts.in} in band, ${counts.unknown} unknown (${unread} unread)${counts.out ? `, ${counts.out} above band (labelled)` : ''}`);
-  }
-  if (crossListings.length > 0) {
-    console.log(`\n⚠️  Possible cross-listings (same JD text, different company) — warn only, nothing was dropped:`);
-    for (const { offer, row, score } of crossListings) {
-      console.log(`  - ${offer.company} — ${offer.title}`);
-      console.log(`    ≈ ${Math.round(score * 100)}% of ${row.company} — ${row.title} (seen ${row.dateStr})`);
-      console.log(`    ${offer.url}`);
-      console.log(`    vs ${row.url}`);
-    }
-    console.log(`  If one side is an agency, apply through ONE channel only — a double submission burns both.`);
-  }
-  const aggregatorMap = loadAggregatorDomains();
-  if (aggregatorMap.size > 0 && keptOffers.length > 0) {
-    const aggregatorMatches = [];
-    for (const offer of keptOffers) {
-      const match = checkAggregatorRepost(offer, aggregatorMap);
-      if (match) {
-        aggregatorMatches.push({ offer, match });
-      }
-    }
-    if (aggregatorMatches.length > 0) {
-      console.log(`\n⚠️  Possible aggregator reposts (listed on a known aggregator domain) — warn only, nothing was dropped:`);
-      for (const { offer, match } of aggregatorMatches) {
-        console.log(`  - ${offer.company} — ${offer.title}`);
-        console.log(`    ${offer.url}`);
-        console.log(`    (${match.domain}: ${match.reason || 'known aggregator'})`);
-      }
-      console.log(`  Aggregators often scrape primary boards — consider applying directly on the employer's career site.`);
-    }
-  }
-  // A declared field that never appeared on a single posting means
-  // the provider does not supply it: the whitelist silently passed everything
-  // for that target. That is precisely the failure this feature exists to
-  // surface, so it is reported even though nothing was dropped.
-  const deadDeclarations = [];
-  for (const target of targets) {
-    for (const field of normalizeFilterOn(target.filter_on)) {
-      if (field === 'title') continue;
-      const key = declaredFieldKey(target._targetId, field);
-      const seen = declaredFieldSeen.get(key) || 0;
-      const absent = declaredFieldAbsent.get(key) || 0;
-      if (seen > 0 && absent === seen) deadDeclarations.push({ name: target.name, field, seen });
-    }
-  }
-  if (deadDeclarations.length > 0) {
-    console.log(`
-⚠️  Declared field never observed — that whitelist is effectively OFF:`);
-    for (const d of deadDeclarations) {
-      console.log(`  ${d.name}: "${d.field}" absent on all ${d.seen} job(s) from this target`);
-    }
-    console.log(`  Check the field name and whether the provider supplies it.`);
-  }
-  if (historyPolicy.recheckAfterDays != null) {
-    console.log(`Recheck eligible:      ${dedupSnapshot.recheckEligible} old scan-history URL(s)`);
-  }
-  console.log(`New offers added:      ${addedOffers.length}${unsafeOffers.length > 0 ? ` (${unsafeOffers.length} dropped: no safe http(s) URL)` : ''}`);
-  for (const o of unsafeOffers) console.log(`  - ${o.company} | ${o.title}`);
-  // Trust validation summary (only when trust_filter is configured)
-  if (config.trust_filter && config.trust_filter.enabled !== false && keptOffers.length > 0) {
-    const trustHigh = keptOffers.filter(o => o.trustLevel === 'high').length;
-    const trustMedium = keptOffers.filter(o => o.trustLevel === 'medium').length;
-    const trustLow = keptOffers.filter(o => o.trustLevel === 'low').length;
-    console.log(`Trust validation:      ${trustHigh} high, ${trustMedium} medium, ${trustLow} low`);
-    // Flag breakdown
-    /** @type {Record<string, number>} */
-    const flagCounts = {};
-    for (const o of keptOffers) {
-      for (const f of (o.trustFlags || [])) {
-        flagCounts[f] = (flagCounts[f] || 0) + 1;
-      }
-    }
-    if (Object.keys(flagCounts).length > 0) {
-      const parts = Object.entries(flagCounts).map(([k, v]) => `${k}: ${v}`);
-      console.log(`Trust flags:           ${parts.join(', ')}`);
-    }
-  }
-
-  if (agentHandoff.length > 0) {
-    console.log(`Agent/WebSearch handoff: ${agentHandoff.length} compan${agentHandoff.length === 1 ? 'y' : 'ies'} not handled by zero-token providers`);
-    for (const item of agentHandoff.slice(0, 25)) {
-      const hint = item.query ? ` — ${item.query}` : '';
-      console.log(`  • ${item.company} (${item.method})${hint}`);
-    }
-    if (agentHandoff.length > 25) {
-      console.log(`  … ${agentHandoff.length - 25} more omitted; narrow with --company or inspect portals.yml`);
-    }
-  }
-
-  const unreachableTargets = errors.filter((e) => e.kind === 'slug_gone');
-  const networkTargets = errors.filter((e) => e.kind === 'network');
-  const otherErrors = errors.filter((e) => e.kind !== 'slug_gone' && e.kind !== 'network');
-
-  const STREAK_THRESHOLD = config.portal_health_threshold || 3;
-  const nowStr = new Date().toISOString();
-  const healthRecords = [];
-
-  // Record each errored target under its real classifyFetchError kind. Before
-  // this, only slug_gone/network were recorded and auth (401/403), server
-  // (5xx), and unknown fell through to 'reachable' — so a portal WAF-403ing
-  // every run was logged as healthy forever and never reached the 🚨 streak
-  // escalation. The TSV status vocabulary is additive: auth/server/unknown
-  // join the existing reachable|slug_gone|network|empty.
-  const errorKindByCompany = new Map(
-    errors.filter((e) => e.kind).map((e) => [e.company, e.kind])
-  );
-  for (const t of targets) {
-    const isEmpty = emptyTargets.includes(t.name);
-    const isUnverifiedZero = unverifiedZeroTargets.includes(t.name);
-
-    let status = errorKindByCompany.get(t.name) || 'reachable';
-    // A board read only partly is not healthy coverage: logged `partial`, never
-    // `reachable`, with its own repeat warning below (not the 🚨 dead-board
-    // streak). Checked before `empty`, so a tagged empty read cannot pass as
-    // healthy.
-    if (status === 'reachable' && partialTargets.has(t.name)) status = 'partial';
-    if (status === 'reachable' && isEmpty) status = 'empty';
-    if (status === 'reachable' && isUnverifiedZero) status = 'unverified_zero';
-
-    healthRecords.push({ timestamp: nowStr, company: t.name, status });
-  }
-
-  let pastHealth = [];
-  try {
-    pastHealth = loadPortalHealth();
-  } catch (err) {
-    console.warn(`⚠️  could not read ${path.basename(PORTAL_HEALTH_PATH)}: ${err.message}. Failure streaks count from this run.`);
-  }
-  const currentStreaks = computeConsecutiveFailures([...pastHealth, ...healthRecords]);
-  const partialStreaks = computePartialStreaks([...pastHealth, ...healthRecords]);
-
-  const persistentlyDead = [];
-  const newlyDeadSlug = [];
-  const newlyDeadNetwork = [];
-
-  // All error kinds can reach the 🚨 persistent list (auth/server/unknown
-  // included — a WAF that 403s the scanner every run is coverage decay too).
-  // Below threshold, only slug_gone/network keep their dedicated warnings;
-  // auth/server/unknown stay in the one-off `Errors (N):` print below.
-  for (const e of [...unreachableTargets, ...networkTargets, ...otherErrors.filter((x) => x.kind),
-    ...unverifiedZeroTargets.map(company => ({ company, kind: 'unverified_zero' }))]) {
-    const streak = currentStreaks.get(e.company) || 1;
-    if (streak >= STREAK_THRESHOLD) {
-      if (!persistentlyDead.includes(e.company)) persistentlyDead.push(e.company);
-    } else if (e.kind === 'slug_gone') {
-      if (!newlyDeadSlug.some(x => x.company === e.company)) newlyDeadSlug.push(e);
-    } else if (e.kind === 'network') {
-      newlyDeadNetwork.push(e);
-    }
-  }
-
-  if (persistentlyDead.length > 0) {
-    console.log(`\n🚨 FIX NEEDED: ${persistentlyDead.length} target(s) have been unreachable for ${STREAK_THRESHOLD}+ runs:`);
-    console.log(`   ${persistentlyDead.join(', ')}`);
-    console.log(`   Open their careers pages and put the new board address in portals.yml.`);
-  }
-  if (newlyDeadSlug.length > 0) {
-    const names = newlyDeadSlug.map(x => x.company).join(', ');
-    console.log(`\n⚠️  ${newlyDeadSlug.length} target(s) unreachable (slug?): ${names} — check their addresses in portals.yml`);
-  }
-  if (emptyTargets.length > 0) {
-    console.log(`🟡 ${emptyTargets.length} target(s) live but empty: ${emptyTargets.join(', ')}`);
-  }
-  if (partialTargets.size > 0) {
-    const listed = [...partialTargets.values()];
-    const parts = [...partialTargets].map(([company, t]) => describeTruncation(company, t));
-    console.log(`\n⚠️  ${partialTargets.size} ${partialBoardsNote(listed)}:`);
-    for (const p of parts) console.log(`   • ${p}`);
-    // A repeat is not a dead board: the board answers every run. The hint
-    // depends on why. Raising max_pages does not fetch descriptions a
-    // Greenhouse board left off.
-    const repeated = [...partialTargets.keys()].filter((c) => (partialStreaks.get(c) || 0) >= STREAK_THRESHOLD);
-    if (repeated.length > 0) {
-      console.log(`   Partly read for ${STREAK_THRESHOLD}+ runs in a row: ${repeated.join(', ')}`);
-      const reasons = repeated.map((c) => partialTargets.get(c)?.reason);
-      for (const line of partialRepeatHints(reasons)) console.log(`   ${line}`);
-    }
-  }
-  const queryScoped = targets.flatMap(target => queryScopedTargets.has(target) ? [queryScopedTargets.get(target)] : []);
-  if (queryScoped.length > 0) {
-    console.log(`\n⚠️  ${queryScoped.length} target(s) read through keyword queries only:`);
-    for (const { company, config, queries } of queryScoped) {
-      console.log(`   • ${company} (${config}): ${queries.map(query => JSON.stringify(query)).join(', ')}`);
-    }
-  }
-  if (unverifiedZeroTargets.length > 0) {
-    console.log(`⚠️  ${unverifiedZeroTargets.length} target(s) returned zero jobs without a successful HTTP response: ${unverifiedZeroTargets.join(', ')}`);
-  }
-  if (newlyDeadNetwork.length > 0) {
-    console.log(`\nNetwork errors (${newlyDeadNetwork.length}):`);
-    for (const e of newlyDeadNetwork) {
-      console.log(`  ✗ ${e.company}: ${e.error}`);
-    }
-  }
-  if (otherErrors.length > 0) {
-    console.log(`\nErrors (${otherErrors.length}):`);
-    for (const e of otherErrors) {
-      console.log(`  ✗ ${e.company}: ${e.error}`);
-    }
-  }
-  // Every board this run could not read, in one block, whatever the cause:
-  // its postings were never seen, which is not the same as a board with no
-  // postings.
-  if (failedBoards.size > 0) {
-    console.log(`\n❌ ${failedBoards.size} board(s) NOT read this run — their postings were not seen (this is not an empty board):`);
-    for (const { name, reason } of failedBoards.values()) {
-      console.log(`  ✗ ${name}: ${reason}`);
-    }
-  }
-  if (recoveredBoards.size > 0) {
-    console.log(`\n🔁 ${recoveredBoards.size} board(s) failed in the sweep and were read on retry: ${[...recoveredBoards.values()].join(', ')}`);
-  }
-  for (const [family, st] of Object.entries(hostPacingStats())) {
-    if (st.requests === 0) continue;
-    console.log(`ℹ️  ${family} pacing: ${st.requests} request(s) at ${Math.round(60_000 / st.intervalMs)}/min${st.rateLimited ? `, ${st.rateLimited} rate-limited (slowed to ${Math.round(60_000 / st.maxIntervalMs)}/min at worst)` : ''}, ${Math.round(st.waitedMs / 1000)}s queued in total`);
-  }
-
-  if (addedOffers.length > 0) {
-    console.log('\nNew offers:');
-    for (const o of addedOffers) {
-      const trustSuffix = o.trustScore != null && o.trustScore < 100
-        ? ` [Trust: ${o.trustScore}/100${o.trustFlags?.length ? ' — ' + o.trustFlags.join(', ') : ''}]`
-        : '';
-      console.log(`  + ${o.company} | ${o.title} | ${o.location || 'N/A'}${trustSuffix}`);
-    }
-    if (dryRun) {
-      console.log('\n(dry run — run without --dry-run to save results)');
-    } else if (pipelined > 0) {
-      console.log(`\nResults saved to ${PIPELINE_PATH} and ${SCAN_HISTORY_PATH}`);
-    }
-  }
-
-  // Guarded like the other writes: a --dry-run must leave no trace.
-  if (!dryRun) {
-    await saveOrWarn(PORTAL_HEALTH_PATH, () => appendPortalHealth(healthRecords));
-  }
-
+  console.log(`New offers added: ${addedOffers.length}${dryRun ? ' (dry run, nothing was saved)' : ''}`);
+  if (dryRun) for (const { company, title, location } of addedOffers) console.log(`  + ${[company, title, location || 'N/A'].map(normalizeScanScalar).join(' | ')}`);
+  if (unsafe > 0) console.log(`Dropped, no safe http(s) URL: ${unsafe}`);
+  // Every board this run could not read: its postings were never seen, which is
+  // not the same as a board with no postings. agent/first-look.mjs reads these lines.
+  for (const { company, error } of errors) console.log(`  ✗ ${company}: ${error}`);
   console.log(`\n${pipelineRunHint()}`);
 
   if (jsonMode) {
-    const filtered = totalFilteredTitle + totalFilteredDeclaredField + totalFilteredTier + totalFilteredLocation
-      + totalFilteredPostingAge + totalFilteredPostedDate + totalFilteredSalary + totalFilteredWorkplace
-      + totalFilteredEmploymentType + totalFilteredAgency + totalFilteredContent + totalFilteredCountryEligibility + totalFilteredBlacklist
-      + totalFilteredVisa + totalFilteredCooldown;
+    const filtered = totalFilteredTitle + totalFilteredLocation + totalFilteredPostingAge + totalFilteredAgency + totalFilteredBlacklist;
     emitJsonReceipt({
       version: 'callback.scan.receipt@1',
       date,
       scanned: targets.length,
-      skipped: skippedCount,
+      skipped: skipped.length,
       found: totalFound,
       filtered,
       duplicates: totalDupes,
@@ -6128,11 +3176,12 @@ async function main() {
       // Boards read only partly (engine/lib/board-truncation.mjs), so automation can
       // tell a short read from a complete one without parsing stdout.
       partial: [...partialTargets].map(([company, { source: _source, ...t }]) => ({ company, ...t })),
-      ...(queryScoped.length ? { query_scoped: queryScoped } : {}),
+      ...(queryScopedTargets.size ? { query_scoped: targets.flatMap(target => queryScopedTargets.get(target) ?? []) } : {}),
       // portals.yml settings this run ignored because scan.mjs does not read
       // them while another scan path does, so automation can tell two
       // runs of the same portals.yml apart instead of guessing.
       ...(ignoredScanSettings.length ? { ignored_settings: ignoredScanSettings } : {}),
+      ...(hasRetired ? { retired_settings: retired } : {}),
       ...(noConnection ? { no_connection: true } : {}),
       dry_run: dryRun,
     }, errors.length > 0 ? 2 : 0);
@@ -6142,8 +3191,7 @@ async function main() {
   // told cron and the web scheduler it succeeded with zero new offers. Exit 2,
   // the receipt's failure code, so the outage is visible. Only when all failed:
   // a few dead boards are routine, and every run would turn red. An empty
-  // config tried nothing and still exits 0. This runs after the bookkeeping
-  // above, so the portal-health rows are written by now; the message goes to stderr last, where a scheduler reads the cause.
+  // config tried nothing and still exits 0. The message goes to stderr last, where a scheduler reads the cause.
   const attempted = targets.length + resolveErrors.length;
   const everyTargetFailed = attempted > 0 && failedTargets + resolveErrors.length === attempted;
   if (everyTargetFailed && !jsonMode) {

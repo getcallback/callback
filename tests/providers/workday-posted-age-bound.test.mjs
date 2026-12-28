@@ -10,7 +10,7 @@ const DAY = 86_400_000;
 
 try {
   const { parseWorkdayResponse } = await import(pathToFileURL(join(ROOT, 'engine/providers/workday.mjs')).href);
-  const { buildPostingAgeFilter, buildPostedDateFilter, resolveEffectiveAfter } = await import(pathToFileURL(join(ROOT, 'engine/scan.mjs')).href);
+  const { buildPostingAgeFilter } = await import(pathToFileURL(join(ROOT, 'engine/scan.mjs')).href);
 
   const entry = { name: 'Example Co', careers_url: 'https://example.wd3.myworkdayjobs.com/careers' };
   const jobs = parseWorkdayResponse({
@@ -56,33 +56,6 @@ try {
     pass('a real postedAt wins over minAgeDays');
   } else {
     fail('minAgeDays overrode a real postedAt');
-  }
-
-  // --since
-  const dateCases = [
-    [resolveEffectiveAfter(2, NOW), false, '--since 2 rejects a 30+ day posting'],
-    [resolveEffectiveAfter(29, NOW), false, '--since 29 rejects a 30+ day posting'],
-    [resolveEffectiveAfter(30, NOW), true, '--since 30 keeps a 30+ day posting'],
-  ];
-  for (const [after, expected, label] of dateCases) {
-    const got = buildPostedDateFilter(after, NOW)(undefined, 30);
-    if (got === expected) pass(label); else fail(`${label} (after=${after}): got ${got}`);
-  }
-  const realNow = Date.now;
-  try {
-    Date.now = () => Date.parse('2026-11-20T23:59:00Z');
-    const startTime = Date.now();
-    const matchesDate = buildPostedDateFilter('2026-10-22');
-    const matchesDateAtStart = buildPostedDateFilter('2026-10-22', startTime);
-    Date.now = () => Date.parse('2026-11-21T00:00:00Z');
-    if (stale && matchesDate(stale.postedAt, stale.minAgeDays) &&
-        !matchesDateAtStart(stale.postedAt, stale.minAgeDays)) {
-      pass('--since keeps a possible boundary match when the board is read after UTC midnight');
-    } else {
-      fail('--since did not distinguish the filtering time from the injected scan start time');
-    }
-  } finally {
-    Date.now = realNow;
   }
 } catch (e) {
   fail(`workday posted-age bound tests crashed: ${e.message}`);

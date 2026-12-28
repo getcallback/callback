@@ -14,7 +14,7 @@ import { jobId, savePost } from '../../agent/job-reads.mjs';
 import { NO_LINE } from '../../agent/online.mjs';
 import { isStarted, onePerCompanyFirst, prepareBest } from '../../agent/prepare-best.mjs';
 import { dueForRecheck } from '../../agent/recheck.mjs';
-import { partOf } from '../../agent/sources.mjs';
+import { partOf, readsAfter } from '../../agent/sources.mjs';
 import { addWork, listWork, runQueue } from '../../agent/work.mjs';
 
 test('the alert is one sentence, about the most urgent thing', () => {
@@ -65,6 +65,24 @@ test('a page read in part is worth a line when they added it themselves, and not
   const [employer] = loadEmployers();
   const lines = ['Acme', 'Their Board', employer.name, 'My Feed'].map(partOf);
   assert.deepEqual(wentQuiet(lines, { tracked_companies: [{ name: 'Acme' }, { name: employer.name }], job_boards: [{ name: 'Their Board' }] }), lines.slice(0, 2));
+});
+
+test('old settings in their files are said once, and again when they change', async (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), 'morning-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  mkdirSync(path.join(root, 'data'));
+  // What the Activity page shows under "I looked for jobs at", from what the scan wrote down.
+  const shownAfter = async (...names) => {
+    const { warnings } = readsAfter({ retired_settings: names.length ? { 'portals.yml': names } : undefined }, {}, localToday());
+    await morning(root, { asked: true, start: () => {}, ask: async () => ({ habits: [], limits: [] }), look: async () => ({ looked: true, quiet: wentQuiet([...warnings, partOf('Acme')], { job_boards: [{ name: 'Acme' }] }) }) });
+    return JSON.parse(readFileSync(path.join(root, 'data', 'morning.json'), 'utf8')).quiet;
+  };
+  const line = 'I do not use some of your settings any more. You can delete visa_filter from portals.yml.';
+  assert.deepEqual(await shownAfter('visa_filter'), [line, partOf('Acme')]);
+  assert.deepEqual(await shownAfter('visa_filter'), [partOf('Acme')], 'once is enough');
+  assert.deepEqual(await shownAfter(), [partOf('Acme')]);
+  assert.deepEqual(await shownAfter('visa_filter'), [partOf('Acme')], 'also after a look that could not tell');
+  assert.deepEqual(await shownAfter('visa_filter', 'salary_filter'), [line.replace('visa_filter', 'visa_filter, salary_filter'), partOf('Acme')]);
 });
 
 test('messages are written the day before, and never twice', (t) => {

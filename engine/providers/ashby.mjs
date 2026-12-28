@@ -162,8 +162,7 @@ export function parseCompensation(job) {
   const rawCurrency = source.currencyCode ?? source.currency ?? comp.currency;
   const currency = typeof rawCurrency === 'string' ? rawCurrency.trim() : '';
 
-  // A { min: 0, max: 0 } range (seen live) is a placeholder, not a salary:
-  // emitting { min: 0, max: 0 } makes salary_filter drop the posting.
+  // A { min: 0, max: 0 } range (seen live) is a placeholder, not a salary.
   if ((minValue ?? 0) <= 0 && (maxValue ?? 0) <= 0) return null;
 
   // Annualize the values
@@ -613,7 +612,7 @@ export default {
     }
     const jobs = json.jobs;
     const boardSlug = new URL(apiUrl).pathname.match(/^\/posting-api\/job-board\/([^/]+)\/?$/)?.[1] || '';
-    return jobs.map(/** @param {any} j */ (j) => {
+    return jobs.filter(Boolean).map(/** @param {any} j */ (j) => {
       const places = resolvePlaces(j);
       return {
         title: j.title || '',
@@ -629,8 +628,7 @@ export default {
         location: formatLocation(j),
         ...(places.length > 0 ? { locations: places } : {}),
         // Ashby's posting-api list ships `descriptionPlain` for free (same
-        // payload, no per-job request) — mirrors lever. Enables scan.mjs's
-        // content_filter / visa_filter.
+        // payload, no per-job request) — mirrors lever.
         description: typeof j.descriptionPlain === 'string' ? j.descriptionPlain : '',
         salary: parseCompensation(j),
         postedAt: toEpochMs(j.publishedAt),

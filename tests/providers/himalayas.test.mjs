@@ -82,6 +82,9 @@ try {
     fail(`row 0 title/company = ${JSON.stringify({ title: jobs[0]?.title, company: jobs[0]?.company })}`);
   }
 
+  if (jobs.every((job) => job.isRemote === true)) pass('parseHimalayasResponse marks every job as remote');
+  else fail(`isRemote = ${JSON.stringify(jobs.map((job) => job.isRemote))}`);
+
   if (jobs[0]?.location === 'Worldwide, Europe') {
     pass('parseHimalayasResponse joins locationRestrictions');
   } else {

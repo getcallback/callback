@@ -95,8 +95,7 @@ function resolveLocation(categories, workplaceType) {
 }
 
 /**
- * The text the description filters (content_filter, its by_title_keyword
- * gates, visa_filter) match against: the same four parts browser-extract's
+ * The text of the posting: the same four parts browser-extract's
  * normalizeLeverJob() builds a JD from, in page order. `descriptionPlain` alone
  * is the intro only; the requirements live in `lists`, the pay section in
  * `salaryDescriptionPlain` and the trailing copy in `additionalPlain`, all
@@ -136,7 +135,7 @@ export function leverDescription(j) {
 // 'bi-month-salary' and 'one-time'. They are rare, and many of their figures
 // are in another unit (an hourly 16-20 under 'per-week-salary', a yearly
 // 290000-322000 under 'bi-week-salary'). Annualized, those would turn into
-// salaries that salary_filter wrongly rejects or accepts.
+// wrong salaries.
 const LEVER_INTERVAL_MULTIPLIERS = {
   'per-hour-wage': 2080,
   'per-day-wage': 260,
@@ -172,8 +171,7 @@ function leverSalary(j) {
   const minValue = num(range.min);
   const maxValue = num(range.max);
   // No usable bound, or no bound above 0. A { min: 0, max: 0 } range (seen
-  // live) is a placeholder, not a salary: kept as salary { min: 0, max: 0 },
-  // any salary_filter min would reject it and drop the job. A 0 floor under
+  // live) is a placeholder, not a salary. A 0 floor under
   // a real maximum ("up to 150000") still counts.
   if ((minValue ?? 0) <= 0 && (maxValue ?? 0) <= 0) return undefined;
   const annualizedMin = minValue !== undefined ? minValue * multiplier : undefined;
@@ -331,7 +329,7 @@ export default {
       throw new Error(`lever: unexpected response for ${entry.name} — expected an array of postings, got: [${got}]`);
     }
     const boardSlug = new URL(apiUrl).pathname.match(/^\/v0\/postings\/([^/]+)\/?$/)?.[1] || '';
-    const mapped = json.map(j => {
+    const mapped = json.filter(Boolean).map(j => {
       const places = resolvePlaces(j.categories);
       const country = typeof j.country === 'string' && j.country.trim() ? j.country.trim() : undefined;
       return {
@@ -345,7 +343,7 @@ export default {
         ...(places.length > 0 ? { locations: places } : {}),
         ...(country ? { country } : {}),
         // Lever's v0 postings list ships the full description for free (same
-        // payload, no per-job request) — enables scan.mjs content_filter.
+        // payload, no per-job request).
         description: leverDescription(j),
         postedAt: typeof j.createdAt === 'number' ? j.createdAt : undefined,
         // Lever's salaryRange ({ currency, interval, min, max }) maps to

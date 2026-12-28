@@ -253,8 +253,8 @@ export default {
     }
     if (stoppedAtCap) {
       console.warn(`hirehive: ${entry.name} has more than ${pagesToFetch * PAGE_SIZE} postings; raise max_pages on this entry`);
-      // The same stop marks the result, so scan.mjs logs the board partial
-      // instead of reachable (engine/lib/board-truncation.mjs).
+      // The same stop marks the result, so scan.mjs names the board
+      // as partly read (engine/lib/board-truncation.mjs).
       markTruncated(jobs, 'page-cap', { fetched: jobs.length });
     }
     return jobs;

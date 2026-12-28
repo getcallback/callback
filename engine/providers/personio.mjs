@@ -1,7 +1,7 @@
 // @ts-check
 import { employmentTypeField } from './_employment-type.mjs';
 import { decodeEntities, feedText } from './_html-entities.mjs';
-import { fetchTextWithRetry, sleep } from './_http.mjs';
+import { fetchTextWithRetry } from './_http.mjs';
 import { toEpochMs } from './_dates.mjs';
 import { assertTrustedUrl } from './_safe-url.mjs';
 /** @typedef {import('./_types.js').Provider} Provider */
@@ -28,21 +28,9 @@ import { assertTrustedUrl } from './_safe-url.mjs';
 // language. So `/` is the primary source, and each Job is one language version
 // of a posting, with URL `/job/<id>?language=<code>`:
 //
-// - Default: one fetch of `/`, each posting in its own default language. A
-//   `?language=xx` on careers_url asks for that language instead, wherever a
-//   posting has it.
-// - `ctx.preferredLanguageRank` (portals.yml preferred_languages), no
-//   careers_url language: one more fetch of `/` per preferred language some
-//   posting has, up to MAX_EXTRA_LANGUAGES, so those versions come back next
-//   to the default one and scan.mjs keeps the best-ranked one.
-// - `ctx.dedupIncludeLanguage` (scan_history.dedup_include_language): one more
-//   fetch of `/` per further language, up to MAX_EXTRA_LANGUAGES, so every
-//   version comes back; each posting's default-language version first, which
-//   scan.mjs's language-aware URL dedup relies on. A careers_url language does
-//   not narrow this: it and then the preferred languages are only fetched
-//   first, so the cap skips the other languages before a preferred one.
-// The extra fetches are skipped under a health probe (`ctx.maxPages`), which
-// needs one listing request and nothing more.
+// One fetch of `/` gives each posting in its own default language. A
+// `?language=xx` on careers_url asks for that language instead, wherever a
+// posting has it.
 //
 // The payload is undocumented, so when `/` yields nothing (fetch failure, or a
 // changed page build) the provider falls back to `/xml`, parsed in-process
@@ -57,16 +45,8 @@ const LANGUAGE_PARAM = 'language';
 
 // A language code as Personio writes it (`de`, `en`). Codes from the payload
 // and from careers_url go into request and job URLs verbatim, so this gate
-// keeps them to tag characters; scan.mjs canonicalizes them for comparison.
+// keeps them to tag characters.
 const LANGUAGE_RE = /^[a-z]{2,3}(?:-[a-z0-9]{2,8})*$/;
-
-// Spacing between the per-language careers-page fetches of one tenant.
-const INTER_LANGUAGE_DELAY_MS = 200;
-
-// Ceiling on the per-language fetches of one tenant. The languages come from
-// the payload, so the source alone must never decide how many requests one
-// portals.yml entry makes; live tenants carry a handful at most.
-const MAX_EXTRA_LANGUAGES = 5;
 
 const assertPersonioUrl = (/** @type {string} */ url) => assertTrustedUrl(url, 'personio', (host) => PERSONIO_HOST_RE.test(host), '<slug>.jobs.personio.(de|com)');
 
@@ -159,16 +139,7 @@ export default {
   async fetch(entry, ctx) {
     const host = resolveHost(entry);
     if (!host) throw new Error(`personio: cannot derive feed URL for ${entry?.name}`);
-    const probing = Number(ctx.maxPages) > 0;
-    const allLanguages = ctx.dedupIncludeLanguage === true && !probing;
-    const preferred = preferredLanguage(entry);
-    const rank = typeof ctx.preferredLanguageRank === 'function' ? ctx.preferredLanguageRank : null;
-    // A careers_url language is a per-entry choice and wins over the scan-wide
-    // preferred_languages, so those are fetched only when the entry names none.
-    const preferredVersions = !allLanguages && !probing && preferred === null && rank !== null;
-    // When further languages are fetched, the first fetch is the defaults one:
-    // it is what puts each posting's default-language version first.
-    const language = allLanguages || preferredVersions ? null : preferred;
+    const language = preferredLanguage(entry);
 
     // redirect:'error' prevents SSRF via server-side redirects; combined with
     // assertPersonioUrl it guarantees the final hostname stays in-domain.
@@ -180,12 +151,7 @@ export default {
     }
     const postings = page === null ? [] : parsePersonioListing(page);
     if (postings.length > 0) {
-      const versions = postings.map(posting => [posting]);
-      if (allLanguages) await addLanguageVersions(entry.name, host, postings, versions, ctx, preferred, rank);
-      else if (preferredVersions) {
-        await addLanguageVersions(entry.name, host, postings, versions, ctx, null, rank, language => rank(language) >= 0);
-      }
-      return versions.flat()
+      return postings
         .map(posting => listingPostingToJob(posting, entry.name, host))
         .filter(job => job !== null);
     }
@@ -207,57 +173,6 @@ export default {
     }
   },
 };
-
-/**
- * Fetch the careers page once per language some posting has beyond the one it
- * was first rendered in, and append each posting's version in that language to
- * its entry in `versions`. Best-effort: a language whose fetch fails is skipped
- * and the versions already collected stand. Languages past MAX_EXTRA_LANGUAGES
- * are not fetched, with a warning; the order is the careers_url language
- * first, then the preferred languages best first, then code order, so the cap
- * skips the languages nobody asked for before one that was asked for.
- *
- * @param {string} companyName
- * @param {string} host
- * @param {ListingPosting[]} postings - From the defaults fetch.
- * @param {ListingPosting[][]} versions - Parallel to `postings`; appended to.
- * @param {any} ctx
- * @param {string|null} preferred - The careers_url language, if any.
- * @param {((language: string) => number)|null} rank - ctx.preferredLanguageRank, if set.
- * @param {(language: string) => boolean} [keep] - Fetch only the languages it accepts.
- */
-async function addLanguageVersions(companyName, host, postings, versions, ctx, preferred, rank, keep = () => true) {
-  const indexById = new Map(postings.map((posting, i) => [posting.id, i]));
-  const order = (language) => {
-    if (language === preferred) return -1;
-    const r = rank ? rank(language) : -1;
-    return r < 0 ? Number.MAX_SAFE_INTEGER : r;
-  };
-  const wanted = [...new Set(postings.flatMap(posting =>
-    posting.availableLanguages.filter(language => language !== posting.currentLocale && keep(language))))]
-    .sort((a, b) => order(a) - order(b) || a.localeCompare(b));
-  const languages = wanted.slice(0, MAX_EXTRA_LANGUAGES);
-  if (languages.length < wanted.length) {
-    console.warn(`personio: ${companyName}: ${wanted.length} further languages exceed the cap of ${MAX_EXTRA_LANGUAGES}; skipped ${wanted.slice(MAX_EXTRA_LANGUAGES).join(', ')}`);
-  }
-  for (const [n, language] of languages.entries()) {
-    if (n > 0) await sleep(INTER_LANGUAGE_DELAY_MS, ctx);
-    let page;
-    try {
-      page = await fetchTextWithRetry(ctx, careersPageUrl(host, language), { redirect: 'error' });
-    } catch {
-      continue;
-    }
-    for (const posting of parsePersonioListing(page)) {
-      const i = indexById.get(posting.id);
-      // A posting without this language comes back in its default one, which
-      // the defaults fetch already holds.
-      if (i === undefined || posting.currentLocale !== language) continue;
-      if (postings[i].currentLocale === language) continue;
-      versions[i].push(posting);
-    }
-  }
-}
 
 /**
  * @param {ListingPosting} posting

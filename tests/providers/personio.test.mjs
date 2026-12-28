@@ -509,22 +509,17 @@ try {
     [`${BASE}?language=fr`]: flightPage(
       posting(1, 'A de', ['de', 'en'], 'de'), posting(2, 'B en', ['en'], 'en'), posting(3, 'C fr', ['de', 'fr'], 'fr')),
   };
-  const tenantCtx = (extra = {}, failing = new Set()) => {
+  const tenantCtx = () => {
     const calls = [];
-    let sleeps = 0;
     return {
       calls,
-      sleeps: () => sleeps,
       ctx: {
         fetchText: async (url, opts) => {
           calls.push(url);
           if (opts?.redirect !== 'error') throw new Error(`redirect:'error' missing for ${url}`);
-          if (failing.has(url)) { const err = new Error('HTTP 500'); err.status = 500; throw err; }
           if (url in tenantPages) return tenantPages[url];
           const err = new Error(`HTTP 404 ${url}`); err.status = 404; throw err;
         },
-        sleep: async () => { sleeps++; },
-        ...extra,
       },
     };
   };
@@ -555,144 +550,6 @@ try {
       pass('personio.fetch(): a ?language= on careers_url asks for that language wherever a posting has it');
     } else {
       fail(`personio.fetch() preferred language: calls=${JSON.stringify(calls)} jobs=${JSON.stringify(brief(jobs))}`);
-    }
-  }
-
-  {
-    const { ctx, calls, sleeps } = tenantCtx({ dedupIncludeLanguage: true });
-    const jobs = await personio.fetch({ name: 'Acme', careers_url: `${BASE}?language=en` }, ctx);
-    const expected = [
-      'job/1?language=de|de|A de', 'job/1?language=en|en|A en',
-      'job/2?language=en|en|B en',
-      'job/3?language=fr|fr|C fr', 'job/3?language=de|de|C de',
-    ];
-    if (JSON.stringify(calls) === JSON.stringify([BASE, `${BASE}?language=en`, `${BASE}?language=de`])) {
-      pass('personio.fetch() with dedupIncludeLanguage: defaults page, then one page per further language, the careers_url one first');
-    } else {
-      fail(`personio.fetch() all languages: calls=${JSON.stringify(calls)}`);
-    }
-    if (JSON.stringify(brief(jobs)) === JSON.stringify(expected)) {
-      pass('personio.fetch() with dedupIncludeLanguage: every version, each posting\'s default language first');
-    } else {
-      fail(`personio.fetch() all languages: jobs=${JSON.stringify(brief(jobs))}`);
-    }
-    if (sleeps() === 1) pass('personio.fetch(): the per-language fetches are paced');
-    else fail(`personio.fetch(): expected 1 pacing sleep, got ${sleeps()}`);
-  }
-
-  {
-    const { ctx } = tenantCtx({ dedupIncludeLanguage: true }, new Set([`${BASE}?language=de`]));
-    const jobs = await personio.fetch({ name: 'Acme', careers_url: BASE }, ctx);
-    if (JSON.stringify(brief(jobs)) === JSON.stringify(['job/1?language=de|de|A de', 'job/1?language=en|en|A en', 'job/2?language=en|en|B en', 'job/3?language=fr|fr|C fr'])) {
-      pass('personio.fetch(): a failing language fetch drops only that language\'s versions');
-    } else {
-      fail(`personio.fetch() failing language: jobs=${JSON.stringify(brief(jobs))}`);
-    }
-  }
-
-  // The languages to fetch come from the payload, so their number is capped.
-  {
-    const extra = ['ar', 'cs', 'da', 'es', 'fi', 'fr', 'it'];
-    const calls = [];
-    const page = flightPage(posting(1, 'A de', ['de', ...extra], 'de'));
-    const { warnings } = await withWarnings(() => personio.fetch({ name: 'Acme', careers_url: BASE }, {
-      fetchText: async (url) => { calls.push(url); return page; },
-      sleep: async () => {},
-      dedupIncludeLanguage: true,
-    }));
-    const fetched = calls.slice(1).map(url => url.replace(`${BASE}?language=`, ''));
-    if (JSON.stringify(fetched) === JSON.stringify(extra.slice(0, 5))) {
-      pass('personio.fetch(): at most 5 further languages are fetched, in code order');
-    } else {
-      fail(`personio.fetch() language cap: fetched ${JSON.stringify(fetched)}`);
-    }
-    if (warnings.length === 1 && /Acme: 7 further languages exceed the cap of 5; skipped fr, it/.test(warnings[0])) {
-      pass('personio.fetch(): the language cap names the languages it skipped');
-    } else {
-      fail(`personio.fetch() language-cap warning: ${JSON.stringify(warnings)}`);
-    }
-
-    // The careers_url language is fetched even when code order would put it past the cap.
-    const preferredCalls = [];
-    const { warnings: preferredWarnings } = await withWarnings(() => personio.fetch({ name: 'Acme', careers_url: `${BASE}?language=it` }, {
-      fetchText: async (url) => { preferredCalls.push(url); return page; },
-      sleep: async () => {},
-      dedupIncludeLanguage: true,
-    }));
-    const preferredFetched = preferredCalls.slice(1).map(url => url.replace(`${BASE}?language=`, ''));
-    if (JSON.stringify(preferredFetched) === JSON.stringify(['it', 'ar', 'cs', 'da', 'es'])
-      && /skipped fi, fr/.test(preferredWarnings[0] ?? '')) {
-      pass('personio.fetch(): the careers_url language comes first, so the cap never drops it');
-    } else {
-      fail(`personio.fetch() preferred language under the cap: fetched ${JSON.stringify(preferredFetched)}, warnings ${JSON.stringify(preferredWarnings)}`);
-    }
-  }
-
-  // A health probe (ctx.maxPages) gets the one listing request and no fan-out.
-  {
-    const { ctx, calls } = tenantCtx({ dedupIncludeLanguage: true, maxPages: 1 });
-    const jobs = await personio.fetch({ name: 'Acme', careers_url: BASE }, ctx);
-    if (JSON.stringify(calls) === JSON.stringify([BASE]) && jobs.length === 3) {
-      pass('personio.fetch(): under ctx.maxPages the language fan-out is skipped');
-    } else {
-      fail(`personio.fetch() probe: calls=${JSON.stringify(calls)} jobs=${jobs.length}`);
-    }
-  }
-
-  // portals.yml preferred_languages reaches the provider as
-  // ctx.preferredLanguageRank: a language's place in the list, -1 when absent.
-  const rankOf = (...languages) => (language) => languages.indexOf(language);
-
-  {
-    const { ctx, calls } = tenantCtx({ preferredLanguageRank: rankOf('en') });
-    const jobs = await personio.fetch({ name: 'Acme', careers_url: BASE }, ctx);
-    if (JSON.stringify(calls) === JSON.stringify([BASE, `${BASE}?language=en`])) {
-      pass('personio.fetch() with preferred languages: defaults page, then one page per preferred language');
-    } else {
-      fail(`personio.fetch() preferred languages: calls=${JSON.stringify(calls)}`);
-    }
-    if (JSON.stringify(brief(jobs)) === JSON.stringify([
-      'job/1?language=de|de|A de', 'job/1?language=en|en|A en', 'job/2?language=en|en|B en', 'job/3?language=fr|fr|C fr'])) {
-      pass('personio.fetch() with preferred languages: the preferred version next to the default one, never another language');
-    } else {
-      fail(`personio.fetch() preferred languages: jobs=${JSON.stringify(brief(jobs))}`);
-    }
-  }
-
-  {
-    const { ctx, calls } = tenantCtx({ preferredLanguageRank: rankOf('fr') });
-    const jobs = await personio.fetch({ name: 'Acme', careers_url: `${BASE}?language=en` }, ctx);
-    if (JSON.stringify(calls) === JSON.stringify([`${BASE}?language=en`]) && jobs.length === 3) {
-      pass('personio.fetch(): a careers_url language wins over the preferred languages (one fetch, no fan-out)');
-    } else {
-      fail(`personio.fetch() careers_url over preferred: calls=${JSON.stringify(calls)} jobs=${jobs.length}`);
-    }
-  }
-
-  {
-    const { ctx, calls } = tenantCtx({ preferredLanguageRank: rankOf('en'), maxPages: 1 });
-    await personio.fetch({ name: 'Acme', careers_url: BASE }, ctx);
-    if (JSON.stringify(calls) === JSON.stringify([BASE])) {
-      pass('personio.fetch(): under ctx.maxPages the preferred-language fetches are skipped too');
-    } else {
-      fail(`personio.fetch() probe with preferred languages: calls=${JSON.stringify(calls)}`);
-    }
-  }
-
-  {
-    const calls = [];
-    const page = flightPage(posting(1, 'A de', ['de', 'ar', 'cs', 'da', 'es', 'fi', 'fr', 'it'], 'de'));
-    await withWarnings(() => personio.fetch({ name: 'Acme', careers_url: BASE }, {
-      fetchText: async (url) => { calls.push(url); return page; },
-      sleep: async () => {},
-      dedupIncludeLanguage: true,
-      preferredLanguageRank: rankOf('it', 'fr'),
-    }));
-    const fetched = calls.slice(1).map(url => url.replace(`${BASE}?language=`, ''));
-    if (JSON.stringify(fetched) === JSON.stringify(['it', 'fr', 'ar', 'cs', 'da'])) {
-      pass('personio.fetch() with dedupIncludeLanguage: the preferred languages come first, best first, so the cap skips the other languages first');
-    } else {
-      fail(`personio.fetch() preferred languages under the cap: fetched ${JSON.stringify(fetched)}`);
     }
   }
 

@@ -232,8 +232,7 @@ try {
 
   // The list payload splits the body in two: `description` holds the
   // introduction and `requirements` the tasks and candidate profile. Both reach
-  // the description, introduction first, so content_filter / visa_filter see
-  // the whole posting; either one alone is enough.
+  // the description, introduction first, either one alone is enough.
   const bodyOffers = parseRecruiteeResponse(
     {
       offers: [
@@ -329,7 +328,7 @@ try {
   // ── Language versions ──
   // `translations` carries every language version of an offer. The default
   // one is the translation whose Job text equals the top-level one, whatever
-  // its key order; it always comes first, and the others only with allLanguages.
+  // its key order.
   const bilingual = {
     title: 'Senior QA Engineer (m/w/d)',
     careers_url: 'https://acme.recruitee.com/o/senior-qa',
@@ -352,73 +351,9 @@ try {
     fail(`default-only versions = ${JSON.stringify(oneVersion)}`);
   }
 
-  const allVersions = parseRecruiteeResponse({ offers: [bilingual] }, 'Acme', { allLanguages: true });
-  const [deVersion, enVersion] = allVersions;
-  if (allVersions.length === 2 && deVersion?.language === 'de' && enVersion?.language === 'en') {
-    pass('parseRecruiteeResponse with allLanguages returns the default version first, though its key comes second in translations');
-  } else {
-    fail(`all-language order = ${JSON.stringify(allVersions.map(v => v.language))}`);
-  }
-  if (enVersion?.title === 'Senior QA Engineer (m/f/d)'
-    && enVersion?.description === 'Acme builds software. Playwright. German is not required.'
-    && enVersion?.url === 'https://acme.recruitee.com/o/senior-qa?lang=en') {
-    pass('parseRecruiteeResponse builds a further version from its own translation: title, description + requirements, ?lang= URL');
-  } else {
-    fail(`en version = ${JSON.stringify(enVersion)}`);
-  }
-  if (enVersion?.location === deVersion?.location && enVersion?.postedAt === deVersion?.postedAt
-    && JSON.stringify(enVersion?.salary) === JSON.stringify(deVersion?.salary) && enVersion?.company === 'Acme') {
-    pass('parseRecruiteeResponse gives every language version the offer\'s location, date, salary and company');
-  } else {
-    fail(`shared fields differ: de=${JSON.stringify(deVersion)} en=${JSON.stringify(enVersion)}`);
-  }
-
-  // A translation identical to the default one is a copy under another label;
-  // an untitled or badly keyed translation is unusable. None of them is a version.
-  const unusableTranslations = parseRecruiteeResponse({
-    offers: [{
-      title: 'Founder Associate (m/w/d)',
-      careers_url: 'https://acme.recruitee.com/o/founder-associate',
-      description: '<p>Same text</p>',
-      requirements: '<p>Same list</p>',
-      translations: {
-        de: { title: 'Founder Associate (m/w/d)', description: '<p>Same text</p>', requirements: '<p>Same list</p>' },
-        en: { title: 'Founder Associate (m/w/d)', description: '<p>Same text</p>', requirements: '<p>Same list</p>' },
-        fr: { title: '  ', description: '<p>Texte</p>', requirements: '<p>Liste</p>' },
-        'en US/../x': { title: 'Bad key', description: '<p>x</p>', requirements: '<p>y</p>' },
-      },
-    }],
-  }, 'Acme', { allLanguages: true });
-  if (unusableTranslations.length === 1 && unusableTranslations[0].language === 'de') {
-    pass('parseRecruiteeResponse skips a byte-identical copy, an untitled translation and a malformed language key');
-  } else {
-    fail(`unusable translations = ${JSON.stringify(unusableTranslations.map(v => [v.language, v.title]))}`);
-  }
-
-  // A copy is judged by the Job it would produce, not by the raw payload: a
-  // translation that differs from the default one only in markup and
-  // whitespace yields the same title and description, so it is skipped too.
-  const markupCopy = parseRecruiteeResponse({
-    offers: [{
-      title: 'Founder Associate (m/w/d)',
-      careers_url: 'https://acme.recruitee.com/o/founder-associate',
-      description: '<p>Same text</p>',
-      requirements: '<p>Same list</p>',
-      translations: {
-        de: { title: 'Founder Associate (m/w/d)', description: '<p>Same text</p>', requirements: '<p>Same list</p>' },
-        en: { title: ' Founder Associate (m/w/d) ', description: '<div>Same   text</div>', requirements: '<ul><li>Same list</li></ul>' },
-      },
-    }],
-  }, 'Acme', { allLanguages: true });
-  if (markupCopy.length === 1 && markupCopy[0].language === 'de') {
-    pass('parseRecruiteeResponse skips a translation that differs from the default one only in markup and whitespace');
-  } else {
-    fail(`markup copy = ${JSON.stringify(markupCopy.map(v => [v.language, v.title, v.description]))}`);
-  }
-
   // The default version is matched by the whole Job text, requirements
   // included: a translation with the top-level title and description but other
-  // requirements is a further version, even when its key comes first. A
+  // requirements is another version, even when its key comes first. A
   // missing field and an empty one produce the same text.
   const requirementsDiffer = parseRecruiteeResponse({
     offers: [{
@@ -431,17 +366,15 @@ try {
         de: { title: 'Data Engineer (m/w/d)', description: '<p>Acme</p>', requirements: '' },
       },
     }],
-  }, 'Acme', { allLanguages: true });
-  if (JSON.stringify(requirementsDiffer.map(v => [v.language, v.description])) === JSON.stringify([['de', 'Acme'], ['en', 'Acme English is enough.']])) {
+  }, 'Acme');
+  if (JSON.stringify(requirementsDiffer.map(v => [v.language, v.description])) === JSON.stringify([['de', 'Acme']])) {
     pass('parseRecruiteeResponse matches the default version by title, description and requirements together');
   } else {
     fail(`requirements differ = ${JSON.stringify(requirementsDiffer.map(v => [v.language, v.description]))}`);
   }
 
   // No translation equal to the top-level fields → the default language is
-  // unknown. Without allLanguages: one Job, top-level fields, no `language`,
-  // URL unchanged. With it: every translation, tagged, in the API's order, and
-  // no untagged top-level Job next to them.
+  // unknown: one Job, top-level fields, no `language`, URL unchanged.
   const unknownDefaultOffer = {
     title: 'Backend Engineer (m/w/d)',
     careers_url: 'https://acme.recruitee.com/o/backend',
@@ -458,29 +391,6 @@ try {
   } else {
     fail(`unknown default = ${JSON.stringify(unknownDefault)}`);
   }
-  const unknownDefaultAll = parseRecruiteeResponse({ offers: [unknownDefaultOffer] }, 'Acme', { allLanguages: true });
-  if (JSON.stringify(unknownDefaultAll.map(v => [v.language, v.url, v.description])) === JSON.stringify([
-    ['de', 'https://acme.recruitee.com/o/backend?lang=de', 'Top level, edited'],
-    ['en', 'https://acme.recruitee.com/o/backend?lang=en', 'English'],
-  ])) {
-    pass('parseRecruiteeResponse with allLanguages returns every translation, tagged, when none matches the top-level fields');
-  } else {
-    fail(`unknown default, all languages = ${JSON.stringify(unknownDefaultAll.map(v => [v.language, v.url, v.description]))}`);
-  }
-
-  // fetch() reads the language switch from ctx.dedupIncludeLanguage.
-  const stubCtx = (extra) => ({ ...extra, fetchJson: async () => ({ offers: [bilingual] }) });
-  const fetchedDefault = await recruitee.fetch({ name: 'Acme', careers_url: 'https://acme.recruitee.com' }, stubCtx({}));
-  const fetchedAll = await recruitee.fetch({ name: 'Acme', careers_url: 'https://acme.recruitee.com' }, stubCtx({ dedupIncludeLanguage: true }));
-  if (fetchedDefault.length === 1 && fetchedAll.length === 2) {
-    pass('recruitee.fetch() returns further language versions only when ctx.dedupIncludeLanguage is true');
-  } else {
-    fail(`fetch language switch: default=${fetchedDefault.length}, all=${fetchedAll.length}`);
-  }
-
-  // portals.yml preferred_languages reaches the provider as
-  // ctx.preferredLanguageRank. Without the switch, the preferred translations
-  // come back next to the default version, and no other language does.
   const trilingual = {
     ...bilingual,
     translations: {
@@ -488,30 +398,6 @@ try {
       fr: { title: 'Ingénieur QA senior (h/f)', description: '<p>Acme crée des logiciels.</p>', requirements: '<p>Playwright</p>' },
     },
   };
-  const rankOf = (...languages) => (language) => languages.indexOf(language);
-  const preferredOnly = parseRecruiteeResponse({ offers: [trilingual] }, 'Acme', { preferredLanguageRank: rankOf('fr') });
-  if (JSON.stringify(preferredOnly.map(v => v.language)) === JSON.stringify(['de', 'fr'])) {
-    pass('parseRecruiteeResponse with preferred languages returns the default version and the preferred one only');
-  } else {
-    fail(`preferred-only versions = ${JSON.stringify(preferredOnly.map(v => v.language))}`);
-  }
-  const noPreferredTranslation = parseRecruiteeResponse({ offers: [bilingual] }, 'Acme', { preferredLanguageRank: rankOf('fr') });
-  if (JSON.stringify(noPreferredTranslation.map(v => v.language)) === JSON.stringify(['de'])) {
-    pass('parseRecruiteeResponse with preferred languages returns the default version alone when no translation is preferred');
-  } else {
-    fail(`no preferred translation = ${JSON.stringify(noPreferredTranslation.map(v => v.language))}`);
-  }
-  const fetchedPreferred = await recruitee.fetch({ name: 'Acme', careers_url: 'https://acme.recruitee.com' },
-    { fetchJson: async () => ({ offers: [trilingual] }), preferredLanguageRank: rankOf('en') });
-  if (JSON.stringify(fetchedPreferred.map(v => v.language)) === JSON.stringify(['de', 'en'])) {
-    pass('recruitee.fetch() reads the preferred languages from ctx.preferredLanguageRank');
-  } else {
-    fail(`fetch preferred languages = ${JSON.stringify(fetchedPreferred.map(v => v.language))}`);
-  }
-
-  // No translation matches the top-level fields: without the switch the offer
-  // still comes back once — the translation in the best-ranked preferred
-  // language the offer has, else the top-level fields with no language.
   const unknownDefaultTrilingual = {
     ...unknownDefaultOffer,
     translations: {
@@ -519,35 +405,20 @@ try {
       fr: { title: 'Ingénieur backend (h/f)', description: '<p>Français</p>' },
     },
   };
-  const unknownDefaultCases = [
-    ['de, en preferred → de', rankOf('de', 'en'), ['de|?lang=de']],
-    ['en, de preferred → en', rankOf('en', 'de'), ['en|?lang=en']],
-    ['es, fr, en preferred → fr, the best-ranked the offer has', rankOf('es', 'fr', 'en'), ['fr|?lang=fr']],
-    ['only languages the offer lacks → top-level fields, no language', rankOf('es'), ['undefined|']],
-  ];
-  for (const [label, rank, expected] of unknownDefaultCases) {
-    const actual = parseRecruiteeResponse({ offers: [unknownDefaultTrilingual] }, 'Acme', { preferredLanguageRank: rank })
-      .map(v => `${v.language}|${v.url.replace('https://acme.recruitee.com/o/backend', '')}`);
-    if (JSON.stringify(actual) === JSON.stringify(expected)) pass(`parseRecruiteeResponse, no default version: ${label}`);
-    else fail(`no default version, ${label} — got ${JSON.stringify(actual)}`);
-  }
-
   // A ?lang= on one entry's careers_url (Recruitee's own param) asks for that
   // language for that entry: it replaces the default version wherever the offer
-  // has it, and wins over the preferred languages. With dedupIncludeLanguage
-  // every version comes back regardless.
-  const fetchLanguages = async (offer, careersUrl, extra = {}) => (await recruitee.fetch(
+  // has it.
+  const fetchLanguages = async (offer, careersUrl) => (await recruitee.fetch(
     { name: 'Acme', careers_url: careersUrl },
-    { fetchJson: async () => ({ offers: [offer] }), ...extra },
+    { fetchJson: async () => ({ offers: [offer] }) },
   )).map(v => `${v.language}|${v.url.replace(/^https:\/\/acme\.recruitee\.com\/o\/[a-z-]+/, '')}`);
   const entryCases = [
     ['?lang=en on careers_url → the English version alone', await fetchLanguages(trilingual, 'https://acme.recruitee.com/?lang=en'), ['en|?lang=en']],
     ['?lang= the offer lacks → the default version', await fetchLanguages(trilingual, 'https://acme.recruitee.com/?lang=es'), ['de|?lang=de']],
-    ['?lang= wins over the preferred languages', await fetchLanguages(trilingual, 'https://acme.recruitee.com/?lang=EN', { preferredLanguageRank: rankOf('fr') }), ['en|?lang=en']],
+    ['?lang= in capitals', await fetchLanguages(trilingual, 'https://acme.recruitee.com/?lang=EN'), ['en|?lang=en']],
     ['a malformed ?lang= is ignored', await fetchLanguages(trilingual, 'https://acme.recruitee.com/?lang=en%20US'), ['de|?lang=de']],
-    ['with dedupIncludeLanguage every version comes back', await fetchLanguages(trilingual, 'https://acme.recruitee.com/?lang=en', { dedupIncludeLanguage: true }), ['de|?lang=de', 'en|?lang=en', 'fr|?lang=fr']],
     ['no default version, ?lang=en → the English translation', await fetchLanguages(unknownDefaultTrilingual, 'https://acme.recruitee.com/?lang=en'), ['en|?lang=en']],
-    ['no default version, ?lang= the offer lacks → top-level fields, no language', await fetchLanguages(unknownDefaultTrilingual, 'https://acme.recruitee.com/?lang=es', { preferredLanguageRank: rankOf('fr') }), ['undefined|']],
+    ['no default version, ?lang= the offer lacks → top-level fields, no language', await fetchLanguages(unknownDefaultTrilingual, 'https://acme.recruitee.com/?lang=es'), ['undefined|']],
   ];
   for (const [label, actual, expected] of entryCases) {
     if (JSON.stringify(actual) === JSON.stringify(expected)) pass(`recruitee.fetch(): ${label}`);
@@ -977,12 +848,9 @@ try {
       title: 'QA Engineer (m/w/d)',
       careers_url: 'https://acme.recruitee.com/o/qa',
       translations: { en: { title: 'QA Engineer (m/f/d)' }, de: { title: 'QA Engineer (m/w/d)' } },
-    }] }, 'Acme', { allLanguages: true, boardSlug: 'acme' });
-    if (versions.length === 2
-        && versions[0].listingIdentity?.posting_id === '42'
-        && JSON.stringify(versions[0].listingIdentity) === JSON.stringify(versions[1].listingIdentity)
-        && versions[0].url !== versions[1].url) {
-      pass('every language version of one recruitee offer carries the same listingIdentity');
+    }] }, 'Acme', { boardSlug: 'acme' });
+    if (versions.length === 1 && versions[0].listingIdentity?.posting_id === '42') {
+      pass('a recruitee offer in two languages is one job with one listingIdentity');
     } else {
       fail(`language versions = ${JSON.stringify(versions.map(v => [v.url, v.listingIdentity]))}`);
     }

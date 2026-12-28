@@ -4,10 +4,8 @@
 // Greenhouse provider — hits the public boards-api JSON endpoint.
 // Handles both explicit `api:` URLs and auto-detection from `careers_url`.
 // Requests the board with `content=true` so each posting carries its
-// full body as plain-text `description`; scan.mjs's content_filter,
-// country_eligibility filter and visa_filter all read that field, and without
-// it every Greenhouse board passed those filters blind. A scan with none of
-// those filters says so (ctx.textsUnused) and gets the plain list.
+// full body as plain-text `description`. A caller that reads no texts, as
+// both scans, says so (ctx.textsUnused) and gets the plain list.
 
 import { departmentTeamFields, sourceLabels } from './_department-team.mjs';
 import { htmlToText } from './_html-to-text.mjs';
@@ -298,7 +296,7 @@ export default {
     let json;
     let bodiesInline = true;
     const wantedTitle = typeof ctx?.titleWanted === 'function' ? ctx.titleWanted : () => true;
-    // No filter of this scan reads the texts, so the plain list is enough: 40 KB instead of 2 MB for a board of 700.
+    // The caller does not read the texts, so the plain list is enough: 40 KB instead of 2 MB for a board of 700.
     // Only a board where many wanted postings name no city still needs offices[], which come with the texts.
     if (ctx?.textsUnused) {
       const bare = new URL(apiUrl);
@@ -341,15 +339,14 @@ export default {
     if (!bodiesInline && !ctx?.textsUnused) {
       if (!fetchDetails || probing || !titleWanted || !boardSlug) {
         // No opt-in, a probe, or no title filter to narrow the reads to: the
-        // board stays readable, but description-based filters (content_filter,
-        // visa, country eligibility) cannot judge these postings. Say so.
+        // board stays readable, without texts. Say so.
         // Suggest the opt-in only where it would change something: without a
         // title filter (the full ATS scan, or a portal entry with no title
         // filter) fetchDetails has no postings to narrow the reads to.
         const hint = !fetchDetails && titleWanted && boardSlug
           ? ' Set greenhouse.fetchDetails: true on this entry to fetch bodies for title-matched postings.'
           : '';
-        if (!probing) console.warn(`[greenhouse] ${entry.name}: board too large for content=true; read without descriptions, so description-based filters (content_filter, visa, country eligibility) cannot judge these postings.${hint}`);
+        if (!probing) console.warn(`[greenhouse] ${entry.name}: board too large for content=true; read without descriptions.${hint}`);
       } else {
         const wanted = usable.filter(/** @param {any} j */ j => j.id != null && titleWanted(j.title));
         const candidates = wanted.slice(0, detailLimit);

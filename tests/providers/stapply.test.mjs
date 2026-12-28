@@ -71,6 +71,16 @@ for (const [name, file] of Object.entries(FILES)) {
   });
 }
 
+await check('a row that is older than the last look is kept when its group has something newer', async () => {
+  const realNow = Date.now;
+  Date.now = () => Date.parse('2026-12-28T00:00:00Z');
+  try {
+    const jobs = await stapply.fetch({ systems: ['ashby'] }, { ...serve({ ashby: FILES.plain }), sinceMs: Date.parse('2026-12-20T00:00:00Z'), titleWanted });
+    deepStrictEqual(jobs.map(({ company }) => company), ['Acme', 'Müller']); // Müller is from 19 December
+  } finally {
+    Date.now = realNow;
+  }
+});
 await check('one system that fails is named, and the others are still read', async () => {
   const jobs = await stapply.fetch({ systems: ['ashby', 'lever'] }, { ...serve({ ashby: FILES.plain }), sinceMs, titleWanted });
   deepStrictEqual(jobs.length, 2);

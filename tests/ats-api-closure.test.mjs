@@ -19,7 +19,6 @@ import { spawnSync } from 'node:child_process';
 import { describeSpawn } from './helpers/describe-spawn.mjs';
 import { fetchJdViaKnownApi } from '../engine/browser-extract.mjs';
 import { classifyLiveness } from '../engine/liveness-core.mjs';
-import { fetchJdText } from '../engine/jd-years.mjs';
 
 const ROOT = fileURLToPath(new URL('../', import.meta.url));
 const fixture = (name) => readFileSync(join(ROOT, 'tests', 'fixtures', name), 'utf8');
@@ -125,10 +124,6 @@ for (const c of CASES) {
     // SmartRecruiters is on the list of sites that keep software out, so its address is not opened at all.
     assert.deepEqual(JSON.parse(run.stderr.trim()), c.api === 'api.smartrecruiters.com' ? { error: 'SmartRecruiters does not let software read its pages', code: 'access_blocked' } : { error: c.flag, code: 'unavailable', url: c.url });
   });
-
-  test(`${c.flag}: jd-years reads it as closed, not as a JD`, async () => {
-    await withFetch(stub(c), () => assert.rejects(fetchJdText(c.url), new RegExp(`says the posting is closed \\(${c.flag}\\)`)));
-  });
 }
 
 // A live description can match liveness-core's weaker `expired` verdicts, which
@@ -144,7 +139,6 @@ test('a live API description that matches the listing-page heuristic is still a 
   assert.equal(classifyLiveness({ status: 200, requestedUrl: c.url, finalUrl: c.url, bodyText: result.text || result.closedPostingText }).code, 'listing_page', 'the case must hit the heuristic');
   assert.equal(result.closed, undefined, result.evidence);
   assert.match(result.text, /3 jobs found/);
-  assert.match(await withFetch(stub(c), () => fetchJdText(c.url)), /3 jobs found/);
   const run = runCli(c, 'engine/fetch-jd.mjs', [c.url]);
   assert.equal(run.status, 0, describeSpawn(run));
   assert.match(run.stdout, /3 jobs found/);

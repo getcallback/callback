@@ -258,7 +258,7 @@ export default {
         }
       } catch {
         // Listing still stands without dates/description — recency filtering
-        // and content_filter just will not apply to this board.
+        // just will not apply to this board.
       }
     }
 

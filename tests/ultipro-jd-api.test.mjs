@@ -8,7 +8,6 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { normalizeUltiproJob, fetchJdViaKnownApi, JD_FETCHERS } from '../engine/browser-extract.mjs';
 import { JD_TEXT_API_ATS } from '../engine/liveness-api.mjs';
-import { fetchJdText } from '../engine/jd-years.mjs';
 
 const FIXTURES = join(dirname(fileURLToPath(import.meta.url)), 'fixtures');
 const fixture = (name) => readFileSync(join(FIXTURES, name), 'utf8');
@@ -199,11 +198,4 @@ test('a failed request is a miss, even when the error page carries a record', as
   ]) {
     assert.equal(await mocked(reply, () => fetchJdViaKnownApi(DETAIL)), null);
   }
-});
-
-test("the scan's experience filter reads the JD, and a posting without one falls back to the listing", async () => {
-  const text = await mocked(async () => new Response(page(record({ Description: '<p>3+ years of retail experience.</p>' }))), () => fetchJdText(DETAIL));
-  assert.ok(text.endsWith('3+ years of retail experience.'));
-  // A throw is what makes applyExperienceFilter label the row from its listing.
-  await assert.rejects(mocked(async () => new Response(fixture('ultipro-detail-unavailable.html')), () => fetchJdText(DETAIL)), /ultipro JD fetch returned nothing/);
 });

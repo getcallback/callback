@@ -1,9 +1,8 @@
 // @ts-check
 // Shared employment-type normalization: one reading of the many ways a source
 // says "contract" or "part-time" ("Contractor", "PartTime", "Full-Time",
-// "freelance", "Fixed-Term") for every provider that exposes the field and for
-// scan.mjs's employment_type_filter. Files prefixed with _ are never loaded as
-// providers (see _registry.mjs).
+// "freelance", "Fixed-Term") for every provider that exposes the field. Files
+// prefixed with _ are never loaded as providers (see _registry.mjs).
 //
 // The values follow schema.org/JobPosting `employmentType` (FULL_TIME,
 // PART_TIME, CONTRACTOR, TEMPORARY, INTERN), lower-cased and with the two
@@ -15,21 +14,9 @@
 // Remotive's "other", Lever's "Permanent", which states the term but not the
 // hours) has no value here: the normalizer returns undefined and the provider
 // leaves `employmentType` off the Job, the same "the source did not say" a
-// posting with no field at all gets. A guess would be worse than a gap: a
-// filter that keeps contract roles must not drop a posting because it read
-// "Permanent" as full-time.
+// posting with no field at all gets. A guess would be worse than a gap.
 
 /** @typedef {'full_time'|'part_time'|'contract'|'temporary'|'internship'} EmploymentType */
-
-/**
- * Every value `employmentType` can take, most specific first. When a source
- * states more than one ("Full-time Contract", "Part-time, Temporary"), the
- * first one in this order wins: a full-time contract is a contract to someone
- * looking for (or avoiding) contracts, and the hours are the less specific
- * fact. The order is also the order the values are listed in messages.
- * @type {readonly EmploymentType[]}
- */
-export const EMPLOYMENT_TYPES = Object.freeze(['internship', 'temporary', 'contract', 'part_time', 'full_time']);
 
 // A term right after a negation ("Non-Contract", "No contractors", "Not a
 // contract role", "Without freelancers") states the opposite of the type, so it
@@ -60,7 +47,13 @@ const termPattern = (terms) => new RegExp(String.raw`${NOT_NEGATED}\b(?:${terms}
 // on the folded text (see foldEmploymentText), so "contract" never matches
 // inside "contractual obligations" text — the inputs here are short labels, not
 // job descriptions, but a label like "Contract-to-hire" still has to work.
-/** @type {ReadonlyArray<[EmploymentType, RegExp]>} */
+/**
+ * Most specific first. When a source states more than one ("Full-time
+ * Contract", "Part-time, Temporary"), the first one in this order wins: a
+ * full-time contract is a contract to someone looking for (or avoiding)
+ * contracts, and the hours are the less specific fact.
+ * @type {ReadonlyArray<[EmploymentType, RegExp]>}
+ */
 const PATTERNS = [
   ['internship', termPattern([
     'intern|interns|internship|internships',
@@ -204,70 +197,4 @@ export function normalizeEmploymentType(raw) {
 export function employmentTypeField(raw) {
   const employmentType = normalizeEmploymentType(raw);
   return employmentType ? { employmentType } : {};
-}
-
-/**
- * Whether `value` is one of {@link EMPLOYMENT_TYPES}, exactly as written.
- * Used to validate config, where a near miss ("contractor", "part-time") must
- * be reported rather than normalized silently.
- * @param {unknown} value
- * @returns {value is EmploymentType}
- */
-export function isEmploymentType(value) {
-  return typeof value === 'string' && /** @type {readonly string[]} */ (EMPLOYMENT_TYPES).includes(value);
-}
-
-/**
- * @typedef {object} EmploymentTypeFilterConfig
- * @property {ReadonlySet<EmploymentType>} allow  The types a posting may have.
- * @property {boolean} includeUnknown  Whether a posting whose source states no
- *   type passes. Default true.
- */
-
-/**
- * Parse portals.yml's `employment_type_filter` block. scan.mjs
- * exits on an error before any network call.
- *
- *   employment_type_filter:
- *     allow: [contract, part_time]   # required, non-empty, values from EMPLOYMENT_TYPES
- *     include_unknown: true          # optional, default true
- *
- * A value outside EMPLOYMENT_TYPES is an error rather than a warning: a typo
- * such as "contractor" would otherwise leave `allow` narrower than written and
- * drop every contract posting while the config looks right.
- *
- * @param {unknown} block - the raw `employment_type_filter` value.
- * @returns {EmploymentTypeFilterConfig | null} null when the block is absent.
- * @throws {Error} with a message naming the offending key when the block is malformed.
- */
-export function parseEmploymentTypeFilterConfig(block) {
-  if (block === undefined || block === null) return null;
-  if (typeof block !== 'object' || Array.isArray(block)) {
-    throw new Error('employment_type_filter must be an object with an `allow` list');
-  }
-  const cfg = /** @type {Record<string, unknown>} */ (block);
-  for (const key of Object.keys(cfg)) {
-    if (key !== 'allow' && key !== 'include_unknown') {
-      throw new Error(`employment_type_filter: unknown key "${key}" (expected allow, include_unknown)`);
-    }
-  }
-  const { allow, include_unknown: includeUnknown } = cfg;
-  if (!Array.isArray(allow) || allow.length === 0) {
-    throw new Error(`employment_type_filter.allow must be a non-empty list of: ${EMPLOYMENT_TYPES.join(', ')}`);
-  }
-  const bad = allow.filter((v) => !isEmploymentType(v));
-  if (bad.length > 0) {
-    const hints = bad.map((v) => {
-      const near = normalizeEmploymentType(v);
-      return near ? `${JSON.stringify(v)} (did you mean "${near}"?)` : JSON.stringify(v);
-    });
-    throw new Error(`employment_type_filter.allow has unknown value(s) ${hints.join(', ')}; expected: ${EMPLOYMENT_TYPES.join(', ')}`);
-  }
-  if (includeUnknown !== undefined && typeof includeUnknown !== 'boolean') {
-    throw new Error('employment_type_filter.include_unknown must be true or false');
-  }
-  return {
-    allow: new Set(/** @type {EmploymentType[]} */ (allow)),
-    includeUnknown: includeUnknown !== false,
-  };
 }

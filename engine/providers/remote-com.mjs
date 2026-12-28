@@ -25,8 +25,8 @@
 // The list's `description` is only the posting's opening paragraph, and often
 // just "." (22 of 52 on 2026-11-01); the body sits in `advert_sections` of the
 // per-posting endpoint (/api/public/jobs/{public_id}). That endpoint is not
-// called (one request per posting), and the opening paragraph is left off
-// rather than fed to content_filter as if it were the posting text.
+// called (one request per posting), and the opening paragraph is left off:
+// it is not the posting text.
 //
 // Location — the reason this provider exists. Remote states a posting's
 // eligibility as region codes: "EMEA", "NORAM", "LATAM", "APAC", or a

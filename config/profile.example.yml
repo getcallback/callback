@@ -9,9 +9,7 @@ candidate:
   # no title element.
   # title: "Senior Backend Engineer"
   email: "jane@example.com"
-  # Optional. Total years of professional experience. portals.yml
-  # experience_filter compares it with the minimum each JD states; nothing
-  # reads it unless that filter is on. A number (2.5 is fine).
+  # Optional. Total years of professional experience. A number (2.5 is fine).
   # years_of_experience: 6
   # Optional. Any other mailboxes that are also you. Follow-up contact extraction uses these to
   # avoid reporting your own address as somebody to chase, when a tracker note happens to cite it.
@@ -231,21 +229,3 @@ cover_letter:
 #
 # apply:
 #   handoff_hosts: ["gupy.io", "linkedin.com", "apply.workable.com"]
-
-# ── Re-apply Cooldown Windows ──────────────────────────────────────────────
-#
-# Define cooldown windows for companies where you have recently applied.
-# The scanner will skip new postings at these companies during the window.
-# `applied_to` roles and the words of `cross_role_bucket` match a posting title
-# as a single title_filter keyword does: case and accents are ignored and runs
-# of spaces count as one. A word of two or three letters (PM, AI, EM) matches
-# only as a whole word, so `all_ops_roles` does not hold back "DevOps Engineer"
-# and `applied_to: ["PM"]` does not hold back "PMs" or "TPM"; list those words
-# too. A `word:` or `stem:` prefix works as it does in title_filter.
-#
-# re_apply_windows:
-#   CompanyA:
-#     same_role_days: 180
-#     cross_role_bucket: "all_EM_roles"
-#     applied_to: ["Senior Software Engineer"]
-#     last_apply_date: "2026-01-01"

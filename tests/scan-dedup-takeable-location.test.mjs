@@ -1,7 +1,5 @@
-// A workplace policy already says which places a person can take. The scan
-// still collapsed one company and title to whichever posting arrived first,
-// so a later allowed city never reached the pipeline, and a city already
-// stored as added kept blocking it on the next run.
+// One company and title in several cities: a city outside the person's places
+// must not stand in for one inside them, in this scan or a later one.
 import { pass, fail, ROOT, NODE, rmSync } from './helpers.mjs';
 import { mkdtempSync, writeFileSync, readFileSync, existsSync, mkdirSync } from 'fs';
 import { tmpdir } from 'os';
@@ -16,13 +14,9 @@ const EMPTY_TRACKER = `# Applications Tracker
 |---|------|---------|------|-------|--------|-----|--------|-------|
 `;
 
-const POLICY = `location_filter:
+const PLACES = `location_filter:
   allow: ["Harbor Bay", "Remote", "United States"]
   always_allow: ["Harbor Bay"]
-  workplace_policy:
-    onsite_locations: ["Harbor Bay"]
-    remote_countries: ["United States"]
-    remote_regions: ["United States"]
 `;
 
 const HISTORY_HEADER = 'url\tfirst_seen\tportal\ttitle\tcompany\tstatus\tlocation';
@@ -104,62 +98,28 @@ function expectTakeable(label, urls) {
 }
 
 {
-  const { dir, portals } = sandbox({ portalsBlock: POLICY });
+  const { dir, portals } = sandbox({ portalsBlock: PLACES });
   try {
     runScan(dir, portals);
-    const afterFirst = urlsOf('policy scan', dir);
+    const afterFirst = urlsOf('first scan', dir);
     expectTakeable('an earlier untakeable city loses to the later allowed cities', afterFirst);
     runScan(dir, portals);
-    const afterSecond = urlsOf('second policy scan', dir);
+    const afterSecond = urlsOf('second scan', dir);
     expectTakeable('a later scan keeps the allowed cities and does not put the untakeable city back', afterSecond);
   } catch (err) {
-    fail(`policy scan failed: ${err.stderr || err.message}`);
+    fail(`scan failed: ${err.stderr || err.message}`);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
 }
 
 {
-  const { dir, portals } = sandbox({ portalsBlock: POLICY, history: SEEDED_UNTAKEABLE });
+  const { dir, portals } = sandbox({ portalsBlock: PLACES, history: SEEDED_UNTAKEABLE });
   try {
     runScan(dir, portals);
     expectTakeable('a stored untakeable city does not block a later allowed city', urlsOf('stored city scan', dir));
   } catch (err) {
     fail(`stored-city scan failed: ${err.stderr || err.message}`);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-}
-
-{
-  const { dir, portals } = sandbox({ portalsBlock: 'scan_history:\n  dedup_include_location: false\n' + POLICY });
-  try {
-    runScan(dir, portals);
-    const urls = urlsOf('explicit-off scan', dir);
-    if (urls && urls.length === 1 && urls[0] === 'https://boards.example.com/fixture/remote') {
-      pass('an explicit dedup_include_location false still collapses allowed cities');
-    } else if (urls) {
-      fail(`explicit false did not collapse: ${JSON.stringify(urls)}`);
-    }
-  } catch (err) {
-    fail(`explicit-off scan failed: ${err.stderr || err.message}`);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-}
-
-{
-  const { dir, portals } = sandbox({ portalsBlock: '' });
-  try {
-    runScan(dir, portals);
-    const urls = urlsOf('no-policy scan', dir);
-    if (urls && urls.length === 1 && urls[0] === 'https://boards.example.com/fixture/pebbleford') {
-      pass('without a workplace policy, one company and title still collapses to one row');
-    } else if (urls) {
-      fail(`no-policy collapse changed: ${JSON.stringify(urls)}`);
-    }
-  } catch (err) {
-    fail(`no-policy scan failed: ${err.stderr || err.message}`);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

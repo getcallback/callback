@@ -310,7 +310,7 @@ export default {
     if (probeCap === Infinity) {
       console.error(`⚠️  himalayas: ${entry.name || 'Himalayas'} truncated at max_pages=${maxPages} (${jobs.length} jobs)`);
       // A cursor was left when max_pages ran out: the result says so too, so
-      // scan.mjs logs the board partial instead of reachable (engine/lib/board-truncation.mjs).
+      // scan.mjs names the board as partly read (engine/lib/board-truncation.mjs).
       markTruncated(jobs, 'page-cap', { fetched: jobs.length });
     }
     return jobs;
@@ -351,7 +351,7 @@ export function parseHimalayasResponse(json) {
       location: locationText(item.locationRestrictions),
       // Himalayas lists only remote jobs, and locationRestrictions names the
       // countries a candidate may live in ("United States", "Spain"), with no
-      // Remote word. Without isRemote, workplace_policy reads it as an office.
+      // Remote word. isRemote says it.
       isRemote: true,
     };
     // The API docs call pubDate "last updated". It runs months after the first

@@ -13,7 +13,7 @@ import { pass, fail, ROOT, captureConsoleErrors } from '../helpers.mjs';
 import { join } from 'path';
 import { pathToFileURL } from 'url';
 import { spawnSync } from 'child_process';
-import { buildPostingAgeFilter, buildPostedDateFilter } from '../../engine/scan.mjs';
+import { buildPostingAgeFilter } from '../../engine/scan.mjs';
 
 console.log('\nProvider — workday multi-location placeholders');
 
@@ -637,19 +637,6 @@ for (const [label, detailImpl] of [
       pass('an undated posting passes a 30-day window filter (missing data is not penalized)');
     } else {
       fail('buildPostingAgeFilter(30) rejected an undated posting — that breaks the "undated passes" contract');
-    }
-    // Confirm via buildPostedDateFilter too, since scan.mjs can use either.
-    const cutoffDate = new Date(NOW_MS - 30 * 86_400_000).toISOString().split('T')[0];
-    const dateFilter = buildPostedDateFilter(cutoffDate);
-    if (!dateFilter(OLD_DATE_MS)) {
-      pass('buildPostedDateFilter also excludes the accurately dated 30+ posting from a 30-day window');
-    } else {
-      fail(`buildPostedDateFilter(${cutoffDate}) passed a posting from ${OLD_DATE}`);
-    }
-    if (dateFilter(undefined)) {
-      pass('buildPostedDateFilter passes an undated posting (missing data is not penalized)');
-    } else {
-      fail('buildPostedDateFilter rejected an undated posting — that breaks the "undated passes" contract');
     }
   }
 }

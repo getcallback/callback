@@ -148,8 +148,7 @@ console.log('\nvalidateFlags — every value-taking caller handles a missing ope
 // go up without someone saying so out loud.
 const OWN_GUARD = new Map([
   ['engine/scan.mjs',
-    'requireValue() (scan.mjs) + the shared parseSinceDays(): distinguishes a missing value from a zero, ' +
-    'a negative, a non-finite, an out-of-range cutoff and a repeated flag — five diagnostics one generic line would replace.'],
+    'requireValue(): --company with no name exits before it can scan every company.'],
   ['engine/scan-ats-full.mjs',
     'valueOf() only accepts a next token that is not `--`-prefixed, and parseSinceDays()/the seed-source check reject the malformed rest.'],
 ]);

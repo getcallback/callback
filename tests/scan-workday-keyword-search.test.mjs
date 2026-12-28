@@ -47,7 +47,7 @@ function runScan(portalsYml) {
     const env = { ...process.env };
     // Every inherited CALLBACK_* setting points at the developer's own data.
     for (const name of Object.keys(env)) if (name.startsWith('CALLBACK_')) delete env[name];
-    const run = spawnSync(process.execPath, ['--import', pathToFileURL(preload).href, join(ROOT, 'engine/scan.mjs'), '--dry-run'], {
+    const run = spawnSync(process.execPath, ['--import', pathToFileURL(preload).href, join(ROOT, 'engine/scan.mjs'), '--dry-run', '--json'], {
       cwd: dir,
       encoding: 'utf-8',
       timeout: 60_000,
@@ -62,7 +62,7 @@ function runScan(portalsYml) {
     const out = `${run.stdout ?? ''}${run.stderr ?? ''}`;
     const requests = existsSync(log) ? readFileSync(log, 'utf-8').trim().split('\n').filter(Boolean).map((line) => JSON.parse(line)) : [];
     const searchTexts = requests.filter((r) => r.method === 'POST' && r.url === `${CXS}/jobs`).map((r) => r.searchText);
-    return { out, status: run.status, searchTexts };
+    return { out, scoped: JSON.parse(run.stdout).query_scoped, status: run.status, searchTexts };
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -74,16 +74,15 @@ const company = `tracked_companies:
 `;
 
 test('keywords become one CXS searchText query each, and the scan reports the scope', () => {
-  const { out, status, searchTexts } = runScan(`title_filter:\n  positive:\n    - "Engineer"\n${company}    keywords: ["Engineer", "Data"]\n`);
+  const { out, scoped, status, searchTexts } = runScan(`title_filter:\n  positive:\n    - "Engineer"\n${company}    keywords: ["Engineer", "Data"]\n`);
   assert.equal(status, 0, out);
   assert.deepEqual(searchTexts, ['Engineer', 'Data'], out);
-  assert.match(out, /read through keyword queries only/, out);
-  assert.match(out, /"Engineer", "Data"/, out);
+  assert.deepEqual(scoped, [{ company: 'Acme', provider: 'workday', config: 'keywords', queries: ['Engineer', 'Data'] }]);
 });
 
 test('a Workday entry without keywords keeps the whole-board blind walk', () => {
-  const { out, status, searchTexts } = runScan(`title_filter:\n  positive:\n    - "Engineer"\n${company}`);
+  const { out, scoped, status, searchTexts } = runScan(`title_filter:\n  positive:\n    - "Engineer"\n${company}`);
   assert.equal(status, 0, out);
   assert.deepEqual(searchTexts, [''], out);
-  assert.doesNotMatch(out, /read through keyword queries only/, out);
+  assert.equal(scoped, undefined);
 });

@@ -1,8 +1,8 @@
 // tests/dir-lock.test.mjs — the one directory-lock protocol, and the failures
 // its former copies each carried.
 //
-// Until this was fixed the core had four acquire/recover/release bodies — pipeline-lock,
-// tracker-utils, followup-seed, portal-health-lock — sharing the helpers but
+// Until this was fixed the core had several acquire/recover/release bodies — pipeline-lock,
+// tracker-utils, followup-seed — sharing the helpers but
 // not the loop, and the loops had drifted. Each test below fails on the copy
 // that had the defect and passes on engine/lib/dir-lock.mjs, which every wrapper now
 // calls. They run against the wrappers, not just the primitive, because "the
@@ -26,8 +26,7 @@ import { join } from 'node:path';
 import {
   acquireDirLock, tryAcquireDirLockSync, lockRecoveryVerdict, releaseOrWarn, DirLockTimeoutError, RECOVER_LIVE, RECOVER_STALE,
 } from '../engine/lib/dir-lock.mjs';
-import { acquirePortalHealthLock, LockTimeoutError as PortalLockTimeoutError } from '../engine/portal-health-lock.mjs';
-import { acquirePipelineLock } from '../engine/pipeline-lock.mjs';
+import { acquirePipelineLock, LockTimeoutError } from '../engine/pipeline-lock.mjs';
 import { acquireTrackerLock } from '../engine/tracker-utils.mjs';
 import { withFollowupsLock } from '../engine/followup-seed.mjs';
 
@@ -94,13 +93,12 @@ function scratch(t, prefix) {
   return dir;
 }
 
-// portal-health-lock answered ANY failed owner write by removing lockDir and
-// rethrowing. ENOENT means our directory was already taken from us, so by the
+// One copy answered ANY failed owner write by removing lockDir and rethrowing. ENOENT means our directory was already taken from us, so by the
 // time the catch runs the path can hold a newer caller's live lock — and the
 // rm freed it, putting two processes inside the critical section.
 test('an ENOENT owner write is a lost race: the newer lock at the path is left alone', async (t) => {
   const dir = scratch(t, 'dir-lock-enoent-');
-  const filePath = join(dir, 'portal-health.tsv');
+  const filePath = join(dir, 'pipeline.md');
   const lockDir = `${filePath}.lock`;
   const fault = interceptOwnerWrite(lockDir, (realWrite, path) => {
     // Our directory is reclaimed out from under us, a peer takes the path, and
@@ -112,8 +110,8 @@ test('an ENOENT owner write is a lost race: the newer lock at the path is left a
   t.after(() => fault.restore());
 
   await assert.rejects(
-    acquirePortalHealthLock(filePath, FAST),
-    (err) => err instanceof PortalLockTimeoutError,
+    acquirePipelineLock(filePath, FAST),
+    (err) => err instanceof LockTimeoutError,
     'the caller must go back to waiting on the peer, not throw the raw ENOENT',
   );
   assert.ok(fault.fired, 'the injected owner-write failure was reached');
@@ -173,7 +171,6 @@ test('every wrapper stamps pid, token and started_at plus its own diagnostic fie
   const dir = scratch(t, 'dir-lock-stamp-');
   const cases = [
     ['pipeline', () => acquirePipelineLock(join(dir, 'pipeline.md'), FAST), join(dir, 'pipeline.md.lock'), 'pipeline'],
-    ['portal-health', () => acquirePortalHealthLock(join(dir, 'portal-health.tsv'), FAST), join(dir, 'portal-health.tsv.lock'), 'file'],
     ['tracker', () => acquireTrackerLock(join(dir, 'tracker.lock'), { ...FAST, tracker: 'x' }), join(dir, 'tracker.lock'), 'tracker'],
   ];
   for (const [label, acquire, lockDir, field] of cases) {

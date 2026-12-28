@@ -393,8 +393,8 @@ try {
     else fail(`successfactors.parseTiles() out-of-range entity wrong: ${JSON.stringify(badTiles)}`);
   }
   // CSB: when every locale fails without one successful jobs-API request, the
-  // board is unreachable, not empty. fetch() must throw so scan/portal-health
-  // record a failure instead of "live but empty".
+  // board is unreachable, not empty. fetch() must throw so the scan
+  // records a failure instead of "live but empty".
   {
     let csbErr = null;
     let csbCalls = 0;

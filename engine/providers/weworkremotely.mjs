@@ -132,14 +132,12 @@ export function parseWwrFeed(xml, defaultCompany = 'We Work Remotely') {
       url,
       // Every posting on this board is remote, and its location field is an
       // eligibility label ("Worldwide", "Europe", "USA") with no Remote word.
-      // Without isRemote, workplace_policy reads it as an office location.
+      // isRemote says it.
       isRemote: true,
       postedAt: toEpochMs(tagText(item, 'pubDate')),
     };
     // The posting's HTML is in this same feed, so it costs no request.
-    // content_filter, country_eligibility_filter and visa_filter read it, and
-    // formatScanHistoryRow() fingerprints it. Omitted when the text is empty,
-    // the "no signal" path each of those filters handles.
+    // Omitted when the text is empty.
     const description = htmlToText(tagText(item, 'description'));
     if (description) job.description = description;
     // <type> is the posting's employment type ("Full-Time", "Contract").

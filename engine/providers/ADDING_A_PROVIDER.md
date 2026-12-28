@@ -89,13 +89,6 @@ export default {
 - `fetch(entry, ctx)` — required. Use `ctx.fetchJson` / `ctx.fetchText`
   (never bare `fetch`); `ctx.fetchResponse` returns the raw `Response` when
   you need headers. Optional `ctx.maxPages`, `ctx.sleep(ms)` and
-  `ctx.dedupIncludeLanguage` (whether the scan keeps a posting's language
-  versions apart — fetch extra versions only when it is `true`) and
-  `ctx.preferredLanguageRank(code)` (present when `portals.yml` sets
-  `preferred_languages`: a provider that returns language versions
-  selectively also returns the ranked ones, after each posting's default
-  version, so the scan can keep the preferred one; references
-  `engine/providers/personio.mjs` and `engine/providers/recruitee.mjs`) and
   `ctx.idCache` (`get` / `set` / `delete` on this provider's slice of
   `provider-id-cache.mjs`: a value resolved on one scan, such as a board id
   only a careers page shows, kept for the next ones; absent in
@@ -156,14 +149,10 @@ export default {
   per-posting detail on every scan, with no config switch, defeats the
   opt-in and puts the per-posting request fan-out back on the default path;
   `detailLimit` is the cap on that loop, never the thing that turns it on.
-- Keep the `description` whole: do not cut it to a fixed length. The
-  description filters read the end of a JD too, where visa and location
-  wording usually sits. A cut saves no memory: the response is already
+- Keep the `description` whole: do not cut it to a fixed length. A cut saves no memory: the response is already
   downloaded and parsed, and the HTTP body cap (`DEFAULT_MAX_BODY_BYTES` in
   `engine/providers/_http.mjs`) is what bounds its size.
-- A teaser, summary or excerpt is not a `description`: `content_filter`
-  reads any description as the full JD, so a short blurb that lacks a
-  required keyword drops the posting. Leave the blurb out, and leave
+- A teaser, summary or excerpt is not a `description`. Leave the blurb out, and leave
   `location` empty rather than guessing "Remote" when the payload says
   nothing.
 - When the payload exposes **more than one** candidate URL for a posting —
@@ -439,11 +428,8 @@ Also say it in the return value, so `scan.mjs` can act on it: set
 `jobs.truncated = { reason, fetched?, total? }` on the returned array
 (`markTruncated()` in `engine/lib/board-truncation.mjs` does this), with a short
 machine-readable `reason` such as `'page-cap'` or `'rate-limited'`. A board
-marked this way is logged `partial` in `data/portal-health.tsv` instead of
-`reachable` and listed in the run summary and the `--json` receipt (Google
-AIP-217: a partly successful read must say what it did not reach). It does
-not count toward the persistent-failure streak, because the board answered;
-consecutive partial reads get their own repeat warning instead. The older per-provider tags
+marked this way is listed in the `--json` receipt (Google AIP-217: a partly
+successful read must say what it did not reach). The older per-provider tags
 (`workdayTruncated`, `eightfoldTruncated`, ...) are still recognized.
 
 `max_pages` and `ctx.maxPages` count **pages of results**. A one-shot

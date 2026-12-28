@@ -19,7 +19,7 @@ The app and the agent start these by name, and you can run them yourself. `node 
 
 | Command | What it does |
 |---|---|
-| `node engine/scan.mjs` | Reads the employers and job boards in `portals.yml`, without Claude. [SCAN_SUMMARY_TABLE.md](SCAN_SUMMARY_TABLE.md) explains what it prints |
+| `node engine/scan.mjs` | Reads the employers and job boards in `portals.yml`, without Claude |
 | `node engine/scan-ats-full.mjs` | Reads the public lists of companies on Greenhouse, Lever and Ashby instead of your own list |
 | `node engine/discover-ats.mjs "<Company>"` | Finds the job board of a company. `--write` adds it to `portals.yml` |
 | `node engine/discover-new-companies.mjs` | Lists companies the scans have seen and `portals.yml` does not have |
@@ -33,7 +33,6 @@ The app and the agent start these by name, and you can run them yourself. `node 
 | `node engine/fetch-jd.mjs <url>` | Prints the text of a post, for the job systems that give it without a browser. `5` when the site refuses: stop there |
 | `node engine/browser-extract.mjs <url>` | The same with a browser, for any page |
 | `node engine/archive-posting.mjs <url>` | Saves a post as a PDF before it disappears |
-| `node engine/classify-tier.mjs "<title>"` | Intern, entry, mid or senior |
 | `node engine/sponsor-check.mjs --company "<Company>"` | Looks an employer up in the British list of visa sponsors |
 
 ## Writing the CV
@@ -73,7 +72,7 @@ The app and the agent start these by name, and you can run them yourself. `node 
 
 ## Settings of a scan
 
-`templates/portals.example.yml` explains the filters and settings of `portals.yml` beside each one, and [WORKPLACE_GEOGRAPHY.md](WORKPLACE_GEOGRAPHY.md) the one for remote work by country. These are not in it:
+`templates/portals.example.yml` explains the filters and settings of `portals.yml` beside each one. These are not in it:
 
 **How fast it asks.** A board that answers "too many requests" or asks for a bot check is not asked again in that run. `host_pacing` in `portals.yml` spreads the requests to all boards of one kind. Greenhouse gets 360 a minute unless you say otherwise, and Workday has no limit until you set one.
 

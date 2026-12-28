@@ -70,7 +70,7 @@ export default {
           location: typeof j.location === 'string' ? repairFeedText(j.location).trim() : '',
           // Every posting on this board is remote, and its location field is an
           // eligibility label ("Worldwide", "Europe", "USA") with no Remote word.
-          // Without isRemote, workplace_policy reads it as an office location.
+          // isRemote says it.
           isRemote: true,
         };
         // `date` is ISO 8601 with an offset; without it max_posting_age_days
@@ -91,9 +91,7 @@ export default {
           };
         }
         // Every row carries the posting's HTML in `description`, so it costs no
-        // request. content_filter, country_eligibility_filter and visa_filter
-        // read it, and formatScanHistoryRow() fingerprints it. Omitted when the
-        // text is empty, the "no signal" path each of those filters handles.
+        // request. Omitted when the text is empty.
         if (typeof j.description === 'string') {
           const description = htmlToText(repairFeedText(j.description));
           if (description) job.description = description;

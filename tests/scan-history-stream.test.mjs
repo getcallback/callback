@@ -133,53 +133,40 @@ const APPLICATIONS = [
   '| 1 | 2026-11-01 | Acme | Engineer | 4.2/5 | Applied | ❌ | — | https://boards.greenhouse.io/acme/jobs/42 |',
 ].join('\n');
 
-for (const [label, policy] of [['no recheck window', {}], ['a recheck window', { recheckAfterDays: 30, today: '2026-11-20' }]]) {
-  for (const includeLocation of [false, true]) {
-    test(`loadDedupSnapshot streamed equals the text readers (${label}, includeLocation=${includeLocation})`, () => {
-      withDir((dir) => {
-        const historyText = fixtureHistory();
-        const paths = {
-          scanHistoryPath: join(dir, 'scan-history.tsv'),
-          pipelinePath: join(dir, 'pipeline.md'),
-          applicationsPath: join(dir, 'applications.md'),
-        };
-        writeFileSync(paths.scanHistoryPath, historyText);
-        writeFileSync(paths.pipelinePath, PIPELINE);
-        writeFileSync(paths.applicationsPath, APPLICATIONS);
-        const snap = loadDedupSnapshot(policy, fold, { ...paths, includeLocation });
+test('loadDedupSnapshot streamed equals the text readers', () => {
+  withDir((dir) => {
+    const historyText = fixtureHistory();
+    const paths = {
+      scanHistoryPath: join(dir, 'scan-history.tsv'),
+      pipelinePath: join(dir, 'pipeline.md'),
+      applicationsPath: join(dir, 'applications.md'),
+    };
+    writeFileSync(paths.scanHistoryPath, historyText);
+    writeFileSync(paths.pipelinePath, PIPELINE);
+    writeFileSync(paths.applicationsPath, APPLICATIONS);
+    const snap = loadDedupSnapshot({ ...paths, today: '2026-11-20' });
 
-        const sources = { scanHistoryText: historyText, pipelineText: PIPELINE, applicationsText: APPLICATIONS };
-        const urls = collectSeenUrls(sources, policy, { extraTokensFor: (_u, _p, key) => (key ? `listing:${key}` : null) });
-        const maps = {
-          locatedBases: new Set(),
-          requisitionsByBase: new Map(),
-          locatedRequisitionsByBase: new Map(),
-          languagesByBase: new Map(),
-          locatedLanguagesByBase: new Map(),
-        };
-        const roles = collectSeenCompanyRoles(sources, policy, fold, { includeLocation, ...maps });
+    const sources = { scanHistoryText: historyText, pipelineText: PIPELINE, applicationsText: APPLICATIONS };
+    const urls = collectSeenUrls(sources, { extraTokensFor: (_u, _p, key) => (key ? `listing:${key}` : null) });
+    const maps = {
+      requisitionsByBase: new Map(),
+      locatedRequisitionsByBase: new Map(),
+    };
+    const roles = collectSeenCompanyRoles(sources, { ...maps, today: '2026-11-20' });
 
-        assert.deepEqual(snap.seen, urls.seen);
-        assert.equal(snap.recheckEligible, urls.recheckEligible);
-        assert.deepEqual(snap.identityPromotableUrls, urls.identityPromotableUrls);
-        assert.deepEqual(snap.seenUrlVariants, urls.variants);
-        assert.deepEqual(snap.seenCompanyRoles, roles);
-        assert.deepEqual(snap.seenCompanyRoleBases, maps.locatedBases);
-        assert.deepEqual(snap.seenCompanyRoleRequisitions, maps.requisitionsByBase);
-        assert.deepEqual(snap.locatedRequisitionsByBase, maps.locatedRequisitionsByBase);
-        assert.deepEqual(snap.seenCompanyRoleLanguages, maps.languagesByBase);
-        assert.deepEqual(snap.locatedLanguagesByBase, maps.locatedLanguagesByBase);
-        assert.deepEqual(snap.fingerprintHistory.map(({ url }) => url), ['https://boards.greenhouse.io/acme/jobs/42', 'https://jobs.example.com/skip', 'https://jobs.example.com/live']);
-        // The observational rows' attributes still reach the queued pipeline row.
-        // The queued pipeline row's requisition is recorded only on observational rows.
-        const plain = (value) => JSON.stringify(value, (_k, v) => (v instanceof Map || v instanceof Set ? [...v] : v));
-        assert.match(plain(maps.requisitionsByBase), /r-9/i, 'fixture exercises an attribute from an observational row');
+    assert.deepEqual(snap.seen, urls.seen);
+    assert.deepEqual(snap.identityPromotableUrls, urls.identityPromotableUrls);
+    assert.deepEqual(snap.seenCompanyRoles, roles);
+    assert.deepEqual(snap.seenCompanyRoleRequisitions, maps.requisitionsByBase);
+    assert.deepEqual(snap.locatedRequisitionsByBase, maps.locatedRequisitionsByBase);
+    // The observational rows' attributes still reach the queued pipeline row.
+    // The queued pipeline row's requisition is recorded only on observational rows.
+    const plain = (value) => JSON.stringify(value, (_k, v) => (v instanceof Map || v instanceof Set ? [...v] : v));
+    assert.match(plain(maps.requisitionsByBase), /r-9/i, 'fixture exercises an attribute from an observational row');
 
-        assert.deepEqual(loadSeenUrls(policy, paths).seen, collectSeenUrls(sources, policy).seen);
-      });
-    });
-  }
-}
+    assert.deepEqual(loadSeenUrls(paths).seen, collectSeenUrls(sources).seen);
+  });
+});
 
 test('unrecordedOffersInHistory checks several buckets in one pass', () => {
   withDir((dir) => {

@@ -9,7 +9,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -58,13 +58,11 @@ function runScan(portalsYml, args = []) {
 
 const lastLine = (text) => text.trim().split('\n').at(-1) || '';
 
-test('exits 2 when every target failed, after writing how the boards answered', () => {
+test('exits 2 when every target failed', () => {
   const { dir, result } = runScan(portals(FAILING));
   try {
     assert.equal(result.status, 2, describeSpawn(result));
     assert.match(lastLine(result.stderr), /^Error: every scan target failed \(1 of 1\)/);
-
-    assert.match(readFileSync(join(dir, 'data', 'portal-health.tsv'), 'utf-8'), /\tFailing Co\t/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

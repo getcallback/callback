@@ -1,8 +1,8 @@
 // @ts-check
 // engine/lib/dir-lock.mjs — the one cross-process directory lock.
 //
-// Every core lock (data/pipeline.md, the applications tracker, follow-ups.md,
-// portal-health.tsv) is this protocol with a different path, owner stamp and
+// Every core lock (data/pipeline.md, the applications tracker, follow-ups.md)
+// is this protocol with a different path, owner stamp and
 // timeout error. Each used to carry its own acquire/recover/release body, and
 // the copies drifted apart one fix at a time: an earlier change (Windows EPERM) was learned
 // by one copy at a time, another (lockstep wakeups) reached three of
@@ -902,9 +902,8 @@ export async function acquireDirLock(lockDir, options) {
     return options.timeoutError ? options.timeoutError(info) : new DirLockTimeoutError(lockDir, expiredMs);
   };
 
-  // A fresh install may not have data/ yet: appendPortalHealth()
-  // creates data/ only after its lock is taken — so create it here rather
-  // than letting mkdirSync(lockDir) throw a raw ENOENT.
+  // A fresh install may not have data/ yet, so create it here rather than
+  // letting mkdirSync(lockDir) throw a raw ENOENT.
   if (options.createParent) mkdirSync(dirname(lockDir), { recursive: true });
 
   for (;;) {

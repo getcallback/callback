@@ -39,10 +39,3 @@ test('--company still accepts the name that follows it', () => {
   assert.match(`${r.stdout}\n${r.stderr}`, /portals\.yml not found/);
   assert.doesNotMatch(r.stderr, /unexpected argument/);
 });
-
-test('--since still accepts the number that follows it', () => {
-  const r = scan('--since', '7', '--dry-run');
-  assert.equal(r.status, 1, `${r.stdout}\n${r.stderr}`);
-  assert.match(`${r.stdout}\n${r.stderr}`, /portals\.yml not found/);
-  assert.doesNotMatch(r.stderr, /unexpected argument/);
-});

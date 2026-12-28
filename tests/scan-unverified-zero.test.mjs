@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { makeHttpCtx } from '../engine/providers/_http.mjs';
-import { computeConsecutiveFailures, emptyTargetStatus } from '../engine/scan.mjs';
+import { emptyTargetStatus } from '../engine/scan.mjs';
 import { describeSpawn } from './helpers/describe-spawn.mjs';
 
 function observedContext() {
@@ -44,12 +44,6 @@ test('parallel provider contexts distinguish a healthy empty board from a swallo
     assert.equal(emptyTargetStatus(healthy.observation), 'empty');
     assert.equal(emptyTargetStatus(failed.observation), 'unverified_zero');
     assert.equal(emptyTargetStatus(observedContext().observation), 'empty');
-    assert.equal(computeConsecutiveFailures([
-      { company: 'Failed', status: 'unverified_zero' },
-      { company: 'Failed', status: 'unverified_zero' },
-      { company: 'Healthy', status: 'empty' },
-      { company: 'Failed', status: 'unverified_zero' },
-    ]).get('Failed'), 3);
   } finally {
     globalThis.fetch = originalFetch;
   }
@@ -101,8 +95,6 @@ test('scan records a swallowed first-page HTTP failure as unverified_zero', () =
     const receipt = JSON.parse(result.stdout);
     assert.deepEqual(receipt.errors, []);
     assert.deepEqual(receipt.unverified_zero, ['Failed Board']);
-    const health = readFileSync(join(dataRoot, 'data', 'portal-health.tsv'), 'utf8');
-    assert.match(health, /\tFailed Board\tunverified_zero(?:\r?\n|$)/);
   } finally {
     rmSync(dataRoot, { recursive: true, force: true });
   }

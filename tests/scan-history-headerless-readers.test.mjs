@@ -47,7 +47,7 @@ for (const [label, text] of [['headed', headed], ['headerless', headerless]]) {
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
   ok(`${label}: the company+role index has the first row`, () => {
-    const seen = collectSeenCompanyRoles({ scanHistoryText: text });
+    const seen = collectSeenCompanyRoles({ scanHistoryText: text }, { today: '2026-09-10' });
     assert.ok([...seen].some((k) => k.includes('platform engineer')), `keys: ${JSON.stringify([...seen])}`);
   });
   ok(`${label}: the posting attributes include the first row's requisition`, () => {

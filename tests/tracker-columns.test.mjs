@@ -237,20 +237,18 @@ describe('legacy 9-column tracker', () => {
 // ── Test 5: removeRowByNum resolves the Report column by header ─────────────
 // ── Test 6: scan.mjs seen-set maps company/role by header ───────────────────
 // The seen-set used a positional regex, so a 10-col tracker produced
-// keys like "engineer::remote" and scan dedup missed real matches.
+// keys like "engineer::remote" and scan dedup missed real matches. The place is
+// the last part of a key.
 describe('scan.mjs seen-set: 10-column tracker', () => {
   let sb, seen;
   before(() => {
     sb = makeSandbox(HEADER_10);
-    seen = loadDedupSnapshot({}, undefined, sandboxSources(sb)).seenCompanyRoles;
+    seen = loadDedupSnapshot(sandboxSources(sb)).seenCompanyRoles;
   });
   after(() => removeSandbox(sb));
 
-  test('scan.mjs: seen-set keys company::role on 10-col tracker', () => {
-    assert.ok(seen.has('acme::engineer'), `got [${[...seen].join(', ')}]`);
-  });
-  test('scan.mjs: seen-set has no shifted-column garbage keys', () => {
-    assert.ok(![...seen].some(k => k.includes('remote') || k.includes('4.0/5')), `got [${[...seen].join(', ')}]`);
+  test('scan.mjs: seen-set keys company, role and place on 10-col tracker', () => {
+    assert.deepEqual([...seen], ['acme::engineer@@remote']);
   });
 });
 
@@ -264,7 +262,7 @@ describe('contract: an unknown extra column', () => {
   let sb, seen;
   before(async () => {
     sb = makeSandbox(HEADER_UNKNOWN);
-    seen = loadDedupSnapshot({}, undefined, sandboxSources(sb)).seenCompanyRoles;
+    seen = loadDedupSnapshot(sandboxSources(sb)).seenCompanyRoles;
   });
   after(() => removeSandbox(sb));
 

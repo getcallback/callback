@@ -94,18 +94,3 @@ test('placeholders whose title the scan will drop get no detail request', () => 
   assert.deepEqual(details, [`GET ${CXS}/job/USA---Austin-TX/Platform-Engineer_R1`], out);
   assert.match(out, /resolved 1 of 1 multi-location placeholder\(s\).*2 skipped by the title filter/);
 });
-
-test('a company whose filter_on leaves out the title still resolves every placeholder', () => {
-  const { out, details } = runScan(`title_filter:\n  positive:\n    - "Engineer"\nfield_filters:\n  location:\n    positive: ["Austin"]\n${company}    filter_on: [location]\n`);
-  assert.equal(details.length, 3, out);
-  assert.match(out, /resolved 3 of 3 multi-location placeholder\(s\)/);
-});
-
-test('with rescue_title_misses, a title miss spends no detail request', () => {
-  const { out, status, details } = runScan(`title_filter:\n  positive:\n    - "Engineer"\n  negative:\n    - "Payroll"\ncontent_filter:\n  positive: ["ledger"]\n  rescue_title_misses: true\n${company}`);
-  // Workday postings carry no description, so the content check can never keep
-  // a title miss here. Resolving its locations would only spend the shared
-  // detail budget, so only the matching title gets a request.
-  assert.equal(status, 0, out);
-  assert.deepEqual(details, [`GET ${CXS}/job/USA---Austin-TX/Platform-Engineer_R1`], out);
-});

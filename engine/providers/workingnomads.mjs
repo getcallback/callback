@@ -41,16 +41,14 @@ export default {
           location: typeof j.location === 'string' ? j.location.trim() : '',
           // Every posting on this board is remote, and its location field is an
           // eligibility label ("Worldwide", "Europe", "USA") with no Remote word.
-          // Without isRemote, workplace_policy reads it as an office location.
+          // isRemote says it.
           isRemote: true,
         };
         // `pub_date` is ISO 8601 with an offset (2026-10-29T09:50:51-04:00).
         const postedAt = toEpochMs(j.pub_date);
         if (postedAt !== undefined) job.postedAt = postedAt;
         // Every posting carries its HTML in `description`, so it costs no
-        // request. content_filter, country_eligibility_filter and visa_filter
-        // read it, and formatScanHistoryRow() fingerprints it. Omitted when the
-        // text is empty, the "no signal" path each of those filters handles.
+        // request. Omitted when the text is empty.
         if (typeof j.description === 'string') {
           const description = htmlToText(j.description);
           if (description) job.description = description;

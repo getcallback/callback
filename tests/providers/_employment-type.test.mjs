@@ -1,6 +1,5 @@
 // tests/providers/_employment-type.test.mjs — the shared employment-type
-// normalizer (engine/providers/_employment-type.mjs) and the employment_type_filter
-// config parser that scan.mjs calls.
+// normalizer (engine/providers/_employment-type.mjs).
 //
 // The raw strings below are the values each source actually sends, read from
 // its public feed or API on 2026-11-10: Himalayas `employmentType`, We Work
@@ -13,11 +12,8 @@ import { pathToFileURL } from 'url';
 console.log('\nProvider — _employment-type normalizer');
 
 const {
-  EMPLOYMENT_TYPES,
   normalizeEmploymentType,
   employmentTypeField,
-  isEmploymentType,
-  parseEmploymentTypeFilterConfig,
 } = await import(pathToFileURL(join(ROOT, 'engine/providers/_employment-type.mjs')).href);
 
 const check = (label, cases) => {
@@ -120,7 +116,7 @@ check('empty, blank and non-string input is unknown', [
 ]);
 
 {
-  const notIdempotent = EMPLOYMENT_TYPES.filter((t) => normalizeEmploymentType(t) !== t);
+  const notIdempotent = ['internship', 'temporary', 'contract', 'part_time', 'full_time'].filter((t) => normalizeEmploymentType(t) !== t);
   if (notIdempotent.length === 0) pass('every canonical value normalizes to itself (safe to normalize twice)');
   else fail(`not idempotent: ${JSON.stringify(notIdempotent)}`);
 }
@@ -133,53 +129,4 @@ check('empty, blank and non-string input is unknown', [
   } else {
     fail(`employmentTypeField: known=${JSON.stringify(known)} unknown=${JSON.stringify(unknown)}`);
   }
-}
-
-if (isEmploymentType('part_time') && !isEmploymentType('part-time') && !isEmploymentType('Contract') && !isEmploymentType(undefined)) {
-  pass('isEmploymentType accepts only the canonical spelling');
-} else {
-  fail('isEmploymentType should accept exactly the canonical values');
-}
-
-// ── parseEmploymentTypeFilterConfig ─────────────────────────────────
-{
-  if (parseEmploymentTypeFilterConfig(undefined) === null && parseEmploymentTypeFilterConfig(null) === null) {
-    pass('an absent employment_type_filter parses to null (no filter)');
-  } else {
-    fail('absent block should parse to null');
-  }
-
-  const cfg = parseEmploymentTypeFilterConfig({ allow: ['contract', 'part_time'] });
-  if (cfg && cfg.includeUnknown === true && cfg.allow.has('contract') && cfg.allow.has('part_time') && cfg.allow.size === 2) {
-    pass('include_unknown defaults to true');
-  } else {
-    fail(`default parse: ${JSON.stringify(cfg && { allow: [...cfg.allow], includeUnknown: cfg.includeUnknown })}`);
-  }
-
-  const strict = parseEmploymentTypeFilterConfig({ allow: ['full_time'], include_unknown: false });
-  if (strict && strict.includeUnknown === false) pass('include_unknown: false is honoured');
-  else fail('include_unknown: false not honoured');
-
-  const throwsWith = (block, fragment) => {
-    try {
-      parseEmploymentTypeFilterConfig(block);
-      return `did not throw for ${JSON.stringify(block)}`;
-    } catch (err) {
-      return err.message.includes(fragment) ? null : `message "${err.message}" lacks "${fragment}"`;
-    }
-  };
-  const problems = [
-    throwsWith(['contract'], 'must be an object'),
-    throwsWith('contract', 'must be an object'),
-    throwsWith({}, 'allow must be a non-empty list'),
-    throwsWith({ allow: [] }, 'allow must be a non-empty list'),
-    throwsWith({ allow: 'contract' }, 'allow must be a non-empty list'),
-    throwsWith({ allow: ['contractor'] }, 'did you mean "contract"'),
-    throwsWith({ allow: ['part-time'] }, 'did you mean "part_time"'),
-    throwsWith({ allow: ['gig'] }, '"gig"'),
-    throwsWith({ allow: ['contract'], include_unknown: 'no' }, 'include_unknown must be true or false'),
-    throwsWith({ allow: ['contract'], deny: ['internship'] }, 'unknown key "deny"'),
-  ].filter(Boolean);
-  if (problems.length === 0) pass('malformed blocks throw a message naming the key, with a "did you mean" for near misses');
-  else fail(problems.join('; '));
 }

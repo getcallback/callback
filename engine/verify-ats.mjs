@@ -1223,8 +1223,7 @@ function extractHeadings(html) {
   // construction. Without it `Compétences` never matches `competenc` and
   // `Expérience` never matches `experience`, so an accented heading reads
   // as a missing section. Same fix engine/lib/ascii-fold.mjs documents for
-  // verify-portals.mjs and engine/providers/_trust-validator.mjs; this was the third
-  // instance. The unfolded text is kept too: folding is lossy for scripts with
+  // verify-portals.mjs. The unfolded text is kept too: folding is lossy for scripts with
   // no ASCII base letter (スキル, مهارات), whose patterns must match the original.
   return out
     .flatMap(s => [s.toLowerCase(), asciiFold(s).toLowerCase()])

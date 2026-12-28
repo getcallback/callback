@@ -212,8 +212,8 @@ export default {
       const summary = `${jobs.length}${reportedTotal !== undefined ? ` of ${reportedTotal}` : ''} jobs`;
       console.error(`⚠️  darwinbox: ${entry.name} truncated at max_pages=${maxPages} (${summary}) — raise max_pages on this entry for more`);
     }
-    // A partly read board says so in the return value, so scan.mjs logs it
-    // `partial` instead of `reachable` (engine/lib/board-truncation.mjs).
+    // A partly read board says so in the return value, so scan.mjs names it
+    // as such (engine/lib/board-truncation.mjs).
     if (!probing && stopReason !== 'complete') {
       markTruncated(jobs, stopReason === 'cap' ? 'page-cap' : 'fetch-error', { fetched: jobs.length, ...(reportedTotal !== undefined ? { total: reportedTotal } : {}) });
     }

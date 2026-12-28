@@ -28,7 +28,3 @@ The address, the company, the title, the place and the text of the post are not 
 ```
 
 The keys are in people's files. A change to the parts or to this list needs a new version number, and old keys are never made again under new rules.
-
-## Not the same as `fingerprint`
-
-The `fingerprint` column of `data/scan-history.tsv` says how alike the texts of two posts are (`engine/fingerprint-core.mjs`). It is a hint, and it never says that two postings are the same one.

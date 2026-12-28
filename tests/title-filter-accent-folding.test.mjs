@@ -12,7 +12,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildTitleFilter } from '../engine/title-keywords.mjs';
-import { matchedTitleKeywords } from '../engine/scan.mjs';
 
 test('an accented keyword matches an unaccented title', () => {
   const f = buildTitleFilter({ positive: ['Producción'] });
@@ -39,9 +38,4 @@ test('short-acronym word-boundary matching is unchanged', () => {
   const f = buildTitleFilter({ positive: ['it'] });
   assert.equal(f('IT Communications Network Engineer'), true);
   assert.equal(f('Digital Transformation Lead'), false);
-});
-
-test('matchedTitleKeywords() folds the same way and returns the raw keyword', () => {
-  const kws = matchedTitleKeywords('TECNICO CONTROL DE PRODUCCION', { positive: ['Producción'] });
-  assert.deepEqual(kws, ['Producción']);
 });

@@ -14,7 +14,7 @@ const greenhouse = (await import(pathToFileURL(join(ROOT, 'engine/providers/gree
 const check = (ok, msg) => (ok ? pass(msg) : fail(msg));
 const cutoff = Date.parse('2026-10-01T00:00:00Z');
 const titleFilter = (title) => /solidity/i.test(title);
-const opts = { cutoff, titleFilter, companySlug: 'acme' };
+const opts = { cutoff, titleFilter };
 const job = (title, postedAt) => ({ title, url: `https://job-boards.greenhouse.io/acme/jobs/${title.length}`, postedAt });
 
 check(listingMayMatch([job('Solidity Engineer', Date.parse('2026-10-05'))], opts), 'a fresh title match keeps the board');
@@ -23,11 +23,6 @@ check(!listingMayMatch([job('Solidity Engineer', Date.parse('2026-09-01'))], opt
 check(listingMayMatch([job('Solidity Engineer', null)], opts), 'an undated title match keeps the board: processJobs() decides it');
 check(!listingMayMatch([], opts), 'an empty board is ruled out');
 check(!listingMayMatch([{ title: 'Solidity Engineer', postedAt: Date.parse('2026-10-05') }], opts), 'a posting without a URL never counts');
-{
-  let slugSeen = null;
-  listingMayMatch([job('Solidity Engineer', null)], { cutoff, titleFilter: (t, slug) => { slugSeen = slug; return true; }, companySlug: 'acme' });
-  check(slugSeen === 'acme', 'the company slug reaches the title filter (title_filter_overrides are per company)');
-}
 check(undatedInListing([job('Account Executive', null), job('Solidity Engineer', Date.parse('2026-10-05')), job('Old', Date.parse('2026-09-01'))], cutoff) === 1,
   'a ruled-out board still reports its undated postings, as processJobs() would');
 check(undatedInListing([{ title: 'No URL', postedAt: null }], cutoff) === 0, 'a posting without a URL is not counted as undated');

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -103,7 +104,13 @@ test('a board that went quiet, refused or broke off is a warning, and a small on
     'I could read only part of New one this time.',
     'I could read only part of New this time.',
   ]);
-  assert.deepEqual(reads, { Acme: { day: TODAY, jobs: 0 }, Tiny: { day: TODAY, jobs: 0 }, New: { day: TODAY, jobs: 7, refused: TODAY }, Shut: { day: '2026-12-23', jobs: 9, refused: TODAY }, Down: {}, Gone: {} });
+  assert.deepEqual(reads, { Acme: { day: TODAY, jobs: 0, whole: TODAY }, Tiny: { day: TODAY, jobs: 0, whole: TODAY }, New: { day: TODAY, jobs: 7, cut: TODAY, refused: TODAY }, Shut: { day: '2026-12-23', jobs: 9, refused: TODAY }, Down: {}, Gone: {} });
+});
+
+test('settings of an older version are one warning, with the file each one is in', () => {
+  const said = (retired_settings) => readsAfter({ retired_settings }, {}, TODAY).warnings;
+  assert.deepEqual(said({ 'portals.yml': ['visa_filter', 'skip_tiers'] }), ['I do not use some of your settings any more. You can delete visa_filter, skip_tiers from portals.yml.']);
+  assert.deepEqual(said({ 'portals.yml': ['visa_filter'], 'config/profile.yml': ['re_apply_windows'] }), ['I do not use some of your settings any more. You can delete visa_filter from portals.yml and re_apply_windows from config/profile.yml.']);
 });
 
 test('a scan reads the merged list, leaves portals.yml alone and says when nothing answered', async () => {
@@ -112,9 +119,9 @@ test('a scan reads the merged list, leaves portals.yml alone and says when nothi
   const portals = '# mine\ntracked_companies:\n  - name: Acme\n';
   writeFileSync(path.join(root, 'portals.yml'), portals);
   let scanned;
-  const scan = async (args, _root, file) => {
+  const scan = async (_root, file) => {
     const list = loadYaml(readFileSync(file, 'utf8'));
-    scanned = { args, names: [...list.tracked_companies, ...list.job_boards].map((entry) => entry.name) };
+    scanned = { names: [...list.tracked_companies, ...list.job_boards].map((entry) => entry.name) };
     return { scanned: 2, added: 3, board_counts: [{ company: 'NoDesk', jobs: 10 }] };
   };
   assert.deepEqual(await scanSources({ root, today: TODAY, scan }), { added: 3, warnings: [] });
@@ -131,33 +138,67 @@ test('a scan reads the merged list, leaves portals.yml alone and says when nothi
   await assert.rejects(scanSources({ root, today: TODAY, scan: async () => ({ scanned: 20, added: 0, no_connection: true, board_counts: [{ company: 'Acme', jobs: 1 }] }) }), /Nearly no job board could be read. Check the internet connection/);
 });
 
-test('a look goes back to the last one that finished, and over the full time once after a change', async () => {
+test('each place is looked at back to the last time it was read to its end, and in full once after a change', async () => {
   const root = mkdtempSync(path.join(tmpdir(), 'sources-'));
   mkdirSync(path.join(root, 'data'));
-  const want = (text) => writeFileSync(path.join(root, 'portals.yml'), text);
-  let scanned;
-  const look = async (today, boards = [{ company: 'Acme', jobs: 10 }], failed = []) => {
-    await scanSources({ root, today, scan: async (args, _root, file) => {
-      scanned = { args, names: loadYaml(readFileSync(file, 'utf8')).job_boards.map(({ name }) => name) };
-      return { scanned: 8, added: 0, board_counts: boards, failed_boards: failed.map((kind, i) => ({ company: `Down ${i}`, kind })) };
-    } }).catch((err) => assert.match(err.message, /No job board could be read/));
-    return scanned.args;
+  const want = (title, more = '') => writeFileSync(path.join(root, 'portals.yml'), `title_filter:\n  positive: [${title}]\n${more}tracked_companies:\n  - name: Acme\n  - name: Globex\n`);
+  let names;
+  const read = (company, jobs = 10) => ({ company, jobs });
+  const look = async (today, receipt = {}) => {
+    let since;
+    await scanSources({ root, today, scan: async (_root, file) => {
+      const { tracked_companies: companies, job_boards: boards } = loadYaml(readFileSync(file, 'utf8'));
+      since = companies.map((entry) => entry.since ?? 'all');
+      names = boards.map(({ name }) => name);
+      return { scanned: 8, added: 0, board_counts: [read('Acme'), read('Globex'), read('NoDesk')], ...receipt };
+    } }).catch((err) => assert.match(err.message, /job board could be read/));
+    return since;
   };
-  want('title_filter:\n  positive: [Engineer]\ntracked_companies:\n  - name: Acme\n');
-  assert.deepEqual(await look('2026-11-01'), [], 'the first look has the full time');
-  assert.deepEqual(await look('2026-11-02'), ['--since', '14'], 'a normal day');
-  assert.deepEqual(await look('2026-11-23', []), ['--since', '22'], 'a break of three weeks');
-  assert.deepEqual(await look('2026-11-24'), ['--since', '23'], 'the look before read nothing, so it does not count');
-  assert.deepEqual(await look('2026-11-25', [{ company: 'NoDesk', jobs: 5 }]), ['--since', '14']);
-  assert.deepEqual(await look('2026-12-20', undefined, ['network', 'server', 'unknown']), ['--since', '26'], 'three of eight did not answer');
-  assert.deepEqual(await look('2026-12-21', undefined, ['network', 'network', 'auth', 'slug_gone']), ['--since', '27'], 'so the next look goes back as far');
-  assert.deepEqual(await look('2026-12-22'), ['--since', '14'], 'a quarter may be missing, and one that is gone or turned me away does not count');
-  for (const [what, text] of [['a title', 'title_filter:\n  positive: [Designer]\ntracked_companies:\n  - name: Acme\n'], ['a place', 'title_filter:\n  positive: [Designer]\nlocation_filter:\n  allow: [Pune]\ntracked_companies:\n  - name: Acme\n'], ['a company', 'title_filter:\n  positive: [Designer]\nlocation_filter:\n  allow: [Pune]\ntracked_companies:\n  - name: Acme\n  - name: Globex\n']]) {
-    want(text);
-    assert.deepEqual(await look('2026-11-25'), [], `after ${what} changed`);
-    assert.ok(scanned.names.includes('NoDesk'), 'also in a feed that was read today');
-    assert.deepEqual(await look('2026-11-25'), ['--since', '14'], 'once');
+  want('Engineer');
+  assert.deepEqual(await look('2026-11-01', { board_counts: [read('Acme')], failed_boards: [{ company: 'Globex', kind: 'network' }] }), ['all', 'all'], 'the first look');
+  assert.deepEqual(await look('2026-11-02'), ['2026-10-19', 'all'], 'one that was never read is still looked at in full');
+  const down = { board_counts: [read('Acme')], failed_boards: [{ company: 'Globex', kind: 'server' }] };
+  for (const day of ['2026-11-03', '2026-11-12', '2026-11-21']) await look(day, down);
+  assert.deepEqual(await look('2026-11-22'), ['2026-11-08', '2026-11-01'], 'Globex did not answer for 20 days');
+  assert.deepEqual(await look('2026-11-23', { board_counts: [] }), ['2026-11-09', '2026-11-09']);
+  assert.deepEqual(await look('2026-12-20', { partial: [{ company: 'Acme', reason: 'fetch-error' }], unverified_zero: ['Globex'] }), ['2026-11-21', '2026-11-21'], 'the look before read nothing, so it does not count');
+  assert.deepEqual(await look('2026-12-21', { partial: [{ company: 'Acme', reason: 'page-cap' }] }), ['2026-11-21', '2026-11-21'], 'and neither does one that read only a part');
+  assert.deepEqual(await look('2026-12-22'), ['2026-12-08', '2026-12-08'], 'a board cut at a limit of its reader was read');
+  for (const [what, ...search] of [['a title', 'Designer'], ['a place', 'Designer', 'location_filter:\n  allow: [Pune]\n']]) {
+    want(...search);
+    assert.deepEqual(await look('2026-12-22', down), ['all', 'all'], `after ${what} changed`);
+    assert.ok(names.includes('NoDesk'), 'also in a feed that was read today');
+    assert.deepEqual(await look('2026-12-22'), ['2026-12-08', 'all'], 'until it was read once');
   }
+});
+
+test('a board that breaks off each time is asked for its new jobs, and for all of it again after two weeks', async () => {
+  const root = mkdtempSync(path.join(tmpdir(), 'sources-'));
+  mkdirSync(path.join(root, 'data'));
+  writeFileSync(path.join(root, 'portals.yml'), 'tracked_companies:\n  - name: Lumenfield\n');
+  const look = async (today, breaksOff) => {
+    let since;
+    await scanSources({ root, today, scan: async (_root, file) => {
+      since = loadYaml(readFileSync(file, 'utf8')).tracked_companies[0].since ?? 'all';
+      return { scanned: 1, added: 0, board_counts: [{ company: 'Lumenfield', jobs: 40 }], partial: breaksOff && since === 'all' ? [{ company: 'Lumenfield', reason: 'fetch-error' }] : [] };
+    } });
+    return since;
+  };
+  const looks = [];
+  for (const day of ['01', '02', '03', '14', '15', '16', '17']) looks.push(await look(`2026-11-${day}`, true));
+  assert.deepEqual(looks, ['all', 'all', '2026-10-20', '2026-10-31', 'all', 'all', '2026-11-03']);
+  assert.deepEqual([await look('2026-11-28', true), await look('2026-11-29'), await look('2026-11-30')], ['2026-11-14', 'all', '2026-11-16'], 'and once it was read to its end, as any other');
+});
+
+test('a job that was never seen is not dropped for its age, up to the oldest the person wants', () => {
+  const root = mkdtempSync(path.join(tmpdir(), 'sources-'));
+  mkdirSync(path.join(root, 'local'));
+  const ago = (days) => new Date(Date.now() - days * 86_400_000).toISOString().slice(0, 10);
+  const board = [2, 21, 80].map((days) => ({ title: `Engineer ${days}`, url: `https://boards.example.com/lumenfield/${days}`, company: 'Lumenfield', location: 'Berlin', postedAt: ago(days) }));
+  writeFileSync(path.join(root, 'local/board.mjs'), `console.log(${JSON.stringify(JSON.stringify(board))});`);
+  writeFileSync(path.join(root, 'portals.yml'), JSON.stringify({ max_posting_age_days: 45, title_filter: { positive: ['Engineer'] }, tracked_companies: [{ name: 'Lumenfield', since: ago(14), careers_url: 'https://boards.example.com/lumenfield', parser: { command: 'node', script: 'local/board.mjs' } }] }));
+  const { added_urls: added } = JSON.parse(execFileSync(process.execPath, [path.join(import.meta.dirname, '../../engine/scan.mjs'), '--json'], { cwd: root, env: { ...process.env, CALLBACK_ROOT: root, CALLBACK_PORTALS: path.join(root, 'portals.yml') }, stdio: ['ignore', 'pipe', 'ignore'] }));
+  assert.deepEqual(added.map((url) => url.split('/').at(-1)), ['2', '21']);
 });
 
 test('the board says whose it is and when the job was first posted', async () => {

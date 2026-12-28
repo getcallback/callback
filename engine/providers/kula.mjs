@@ -83,9 +83,8 @@ const FEED_TIMEOUT_MS = 30_000;
 // amounts. In a one-off sweep of tenant boards every non-placeholder range
 // filed under them carried annual figures (a BI_WEEKLY 164100–222100 for a
 // posting whose JD states the same as a yearly range), so ×26 / ×24 would
-// have emitted seven-figure salaries and let salary_filter drop real postings.
-// With the unit unknowable, no figure is emitted: an absent salary always
-// passes salary_filter, a wrong one silently drops the job.
+// have emitted seven-figure salaries. With the unit unknowable, no figure is
+// emitted.
 const INTERVAL_MULTIPLIERS = {
   YEARLY: 1,
   QUARTERLY: 4,
@@ -252,7 +251,7 @@ function officeLabel(block, postingIsRemote) {
 /**
  * Annualized ranges from an item's <job:salary> blocks. Skipped, never
  * guessed: non-BASE pay; an interval not in INTERVAL_MULTIPLIERS; non-positive
- * bounds (a 0 would read as the floor in scan.mjs's salary_filter); the
+ * bounds (a 0 would read as the floor); the
  * "0.0–1.0" placeholder tenants file to hide the pay (an upper bound ≤ 1,
  * which ×2080 would read as a $2,080 job); and a sub-annual range whose
  * figures are annual-sized (see ANNUAL_SIZED_AMOUNT). `raw` is the range as

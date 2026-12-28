@@ -12,7 +12,7 @@ Callback's own files: an update replaces them. Put yours in `data/templates/` (l
 | `blacklist.example.md` | A person | The shape of `data/blacklist.md` |
 | `story-bank.template.md` | `agent/interview.mjs` | The start of `interview-prep/story-bank.md` |
 | `voice-dna.template.md` | `agent/first-meeting.mjs` | The start of a person's `voice-dna.md`: how they write |
-| `aggregator-domains.txt` | `engine/scan.mjs`, `engine/url-key.mjs` | Sites that copy jobs from others, so the employer's own post wins |
+| `aggregator-domains.txt` | `engine/url-key.mjs` | Sites that copy jobs from others, so the employer's own post wins |
 | `cv-example.md` | A person | The shape of `cv.md` |
 | `fonts/` | `engine/generate-pdf.mjs`, `web/` | Barlow, the font of the CV |
 

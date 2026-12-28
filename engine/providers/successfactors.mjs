@@ -408,7 +408,7 @@ async function fetchCsb(entry, cfg, ctx, { probe = false, quiet = false } = {}) 
   const truncated = [];
   const seen = new Set();
   // When EVERY locale fails without a single successful request the board is
-  // unreachable, not empty — THROW so scan/portal-health record a failure
+  // unreachable, not empty — THROW so the scan records a failure
   // instead of "live but empty". The FIRST failure is
   // retained and surfaced: later locales usually fail for the same root cause,
   // and keeping the first makes the thrown error deterministic.

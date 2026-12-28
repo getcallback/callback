@@ -925,12 +925,10 @@ export async function fetchJdViaKnownApi(url, textCap = JD_TEXT_CAP, timeoutMs =
 
 /**
  * An API's own description can carry the closure ("This role is closed.")
- * with no flag set. Every reader of a JD normalizer's result passes it through
- * here (fetchJdViaKnownApi, and jd-years.mjs's direct JSON path), so that text
- * reads as a closure exactly as a flag does: `closed: true` with no text,
+ * with no flag set. fetchJdViaKnownApi passes a JD normalizer's result through
+ * here, so that text reads as a closure exactly as a flag does: `closed: true` with no text,
  * never a JD to score. Only isClosureEvidence() counts: a live description
  * can match a page-layout heuristic ("the search UI displays 3 jobs found").
- * Pure — exported for jd-years.mjs and tests.
  * @template {{text?: string, title?: string, closed?: true}} R
  * @param {R|null} result a normalizer's result
  * @param {string} url the posting URL

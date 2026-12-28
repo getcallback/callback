@@ -328,7 +328,7 @@ try {
   // --- salary intervals: annual figures filed under a payroll frequency.
   // Observed live: BI_WEEKLY / SEMI_MONTHLY ranges that carry annual amounts
   // (e.g. BI_WEEKLY 164100–222100, matching the JD's yearly figures); ×26
-  // would read as $4.3M and salary_filter would drop the posting. Such ranges
+  // would read as $4.3M. Such ranges
   // must yield no salary, never a guess.
   const salaryCase = (n, blocks) => item({ title: `Pay ${n}`, link: `https://careers.kula.ai/acme/${600 + n}`, extra: blocks });
   const pay = Object.fromEntries(parseKulaFeed(feed([

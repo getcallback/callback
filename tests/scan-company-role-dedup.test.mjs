@@ -5,10 +5,7 @@
 // applications.md). Its company+role counterpart read applications.md alone, so
 // the role key was effectively intra-run: a role surfaced by a prior scan lives
 // in scan-history and pipeline, and does not reach applications.md until the
-// user evaluates and applies it. Companies that open one req per city therefore
-// leaked one city variant per scan — run 1 added the Costa Mesa req (marking the
-// key in memory only), run 2 re-seeded from applications.md, found the key
-// absent, and the DC req cleared both the URL check and the role check.
+// user evaluates and applies it.
 //
 // The unit checks exercise `loadDedupSnapshot`, which reads the files,
 // rather than the pure collector, because the defect was in which sources get
@@ -49,15 +46,16 @@ function sandbox({ tracker = EMPTY_TRACKER, history = '', pipeline = '' } = {}) 
   return paths;
 }
 
-function seenFor(paths, policy = {}) {
-  return loadDedupSnapshot(policy, undefined, {
+function seenFor(paths, today = '2026-07-20') {
+  return loadDedupSnapshot({
     scanHistoryPath: paths.scanHistoryPath,
     pipelinePath: paths.pipelinePath,
     applicationsPath: paths.appsPath,
+    today,
   }).seenCompanyRoles;
 }
 
-const KEY = companyRoleDedupKey('Anduril', 'Strategic Finance');
+const KEY = companyRoleDedupKey('Anduril', 'Strategic Finance', 'Costa Mesa');
 
 // ── 1. The cross-run leak ───────────────────────────────────────────────────
 // The regression itself: a role recorded as `added` in scan-history seeds the
@@ -85,13 +83,13 @@ const KEY = companyRoleDedupKey('Anduril', 'Strategic Finance');
   });
   const seen = seenFor(sb);
   const want = [
-    ['Anduril', 'Strategic Finance', 'with location column'],
+    ['Anduril', 'Strategic Finance', 'with location column', 'Costa Mesa'],
     ['Brex', 'BizOps Manager', 'bare 3-column form'],
-    ['Harvey', 'GTM Finance Lead', 'checked row with trailing segments'],
+    ['Harvey', 'GTM Finance Lead', 'checked row with trailing segments', 'NY'],
   ];
   let ok = true;
-  for (const [co, role, label] of want) {
-    if (!seen.has(companyRoleDedupKey(co, role))) { ok = false; fail(`pipeline.md ${label} did not seed the key`); }
+  for (const [co, role, label, place] of want) {
+    if (!seen.has(companyRoleDedupKey(co, role, place))) { ok = false; fail(`pipeline.md ${label} did not seed the key`); }
   }
   if (ok) pass('pipeline.md seeds the role key (3-col, location column, trailing segments)');
   rmSync(sb.dir, { recursive: true, force: true });
@@ -183,18 +181,17 @@ const KEY = companyRoleDedupKey('Anduril', 'Strategic Finance');
   }
 }
 
-// ── 5. Seeding honours the recheck TTL ──────────────────────────────────────
-// The role key mirrors the URL key, so it must not outlive it.
+// ── 5. Seeding ends after 90 days ───────────────────────────────────────────
 {
   const sb = sandbox({
     history: `${HISTORY_HEADER}\nhttps://ex.com/a/1\t2026-01-01\tgreenhouse\tStrategic Finance\tAnduril\tadded\tCosta Mesa\n`,
   });
-  const fresh = seenFor(sb, { recheckAfterDays: 30, today: '2026-01-10' });
-  const stale = seenFor(sb, { recheckAfterDays: 30, today: '2026-06-01' });
+  const fresh = seenFor(sb, '2026-03-31');
+  const stale = seenFor(sb, '2026-04-01');
   if (fresh.has(KEY) && !stale.has(KEY)) {
-    pass('role key honours scan_history.recheck_after_days (cannot outlive the URL key)');
+    pass('the role key holds for 89 days and not for 90');
   } else {
-    fail(`recheck TTL not honoured — inside window: ${fresh.has(KEY)}, past window: ${stale.has(KEY)}`);
+    fail(`90 days not honoured — on day 89: ${fresh.has(KEY)}, on day 90: ${stale.has(KEY)}`);
   }
   rmSync(sb.dir, { recursive: true, force: true });
 }
@@ -212,7 +209,7 @@ const KEY = companyRoleDedupKey('Anduril', 'Strategic Finance');
 `,
   });
   const seen = seenFor(sb);
-  if (seen.has(KEY) && seen.size === 1) {
+  if (seen.has(companyRoleDedupKey('Anduril', 'Strategic Finance')) && seen.size === 1) {
     pass('applications.md still seeds the key, unknown extra column skipped');
   } else {
     fail(`applications.md seeding regressed — [${[...seen].join(', ')}]`);
@@ -299,10 +296,10 @@ tracked_companies:
     scan();
     const afterSecond = entries().length;
 
-    if (afterFirst === 1 && afterSecond === 1) {
-      pass('two scan runs over a one-role/three-city board yield exactly 1 pipeline entry');
+    if (afterFirst === 3 && afterSecond === 3) {
+      pass('one title in three cities is three jobs, and a second scan adds none');
     } else {
-      fail(`same-role/different-city leak: ${afterFirst} entr(y/ies) after run 1, ${afterSecond} after run 2 (want 1 and 1)`);
+      fail(`one title in three cities: ${afterFirst} entries after run 1, ${afterSecond} after run 2 (want 3 and 3)`);
     }
   } catch (err) {
     fail(`e2e scan run failed: ${err.message}`);
@@ -314,7 +311,7 @@ tracked_companies:
 // ── 10. END-TO-END: a job posted again long after ───────────────────────────
 // A board gives no number, so the company and the title are all there is. After
 // 90 days a new URL is a new opening, but not when the person applied to that
-// job or turned it down.
+// job. The company's no, or the person's, ends with the job it was about.
 {
   const OLD = 'https://boards.example.com/fixture/900';
   const daysAgo = (n) => new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10);
@@ -328,7 +325,9 @@ tracked_companies:
     ['applied to 400 days ago, so it stays known', { age: 400, tracker: tracked('Strategic Finance Manager') }, false],
     ['prepared 400 days ago and never sent, so the new post is shown', { age: 400, box: ' ', tracker: tracked('Strategic Finance Manager', { url: OLD, status: 'Evaluated' }) }, true],
     ['prepared 60 days ago, so it is the same job', { age: 400, box: ' ', tracker: tracked('Strategic Finance Manager', { age: 60, status: 'Evaluated' }) }, false],
-    ['answered 400 days ago, so it stays known', { age: 400, box: ' ', tracker: tracked('Strategic Finance Manager', { status: 'Rejected' }) }, false],
+    ['answered 60 days ago, so it is the same job', { age: 400, box: ' ', tracker: tracked('Strategic Finance Manager', { age: 60, status: 'Rejected' }) }, false],
+    ...['Rejected', 'Discarded', 'SKIP', 'Hired'].map((status) => [`${status} 400 days ago, so the new post is shown`, { age: 400, box: ' ', tracker: tracked('Strategic Finance Manager', { url: OLD, status }) }, true]),
+    ...['Responded', 'Interview', 'Offer'].map((status) => [`${status} 400 days ago, so it stays known`, { age: 400, box: ' ', tracker: tracked('Strategic Finance Manager', { status }) }, false]),
     ['applied to under another title, so its link keeps it known', { age: 400, box: ' ', tracker: tracked('Finance Manager', { url: OLD }) }, false],
   ];
   for (const [label, { age, box, tracker = EMPTY_TRACKER }, wanted] of CASES) {

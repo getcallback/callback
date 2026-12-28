@@ -1,8 +1,7 @@
 // tests/providers/lever.test.mjs — direct provider-contract tests.
 // Covers the id/detect/fetch contract scan.mjs calls: hostname-anchored
 // detection for both jobs.lever.co and jobs.eu.lever.co, normalization from
-// the v0 postings shape (including the free description text for
-// content_filter), and malformed-input tolerance.
+// the v0 postings shape (including the free description text), and malformed-input tolerance.
 // (Indirect coverage elsewhere: tests/providers/ats-ssrf-hardening.test.mjs
 // asserts the redirect:'error' guard per instance; liveness tests cover URL
 // resolution. This file tests the provider module contract itself.)
@@ -486,9 +485,7 @@ try {
   }
 
   // A { min: 0, max: 0 } salaryRange is a placeholder seen on public Lever
-  // boards (62 postings in a 576-board sample, 2026-11-24). Mapped as salary
-  // { min: 0, max: 0 }, it failed any salary_filter min and so dropped the
-  // job. A 0 floor under a real maximum is a real range and stays.
+  // boards (62 postings in a 576-board sample, 2026-11-24). A 0 floor under a real maximum is a real range and stays.
   const zeroRows = await lever.fetch(
     { name: 'Acme', careers_url: 'https://jobs.lever.co/acme' },
     { fetchJson: async () => [
@@ -557,6 +554,14 @@ try {
   } else {
     fail(`lever.fetch() London remote = location: ${JSON.stringify(locRows[5]?.location)}, locations: ${JSON.stringify(locRows[5]?.locations)}`);
   }
+
+  // One empty row in the answer does not cost the rest of the board.
+  const holed = await lever.fetch(
+    { name: 'Larkspur', careers_url: 'https://jobs.lever.co/larkspur' },
+    { fetchJson: async () => [null, { text: 'Baker', hostedUrl: 'https://jobs.lever.co/larkspur/1' }] },
+  );
+  if (holed.length === 1 && holed[0].title === 'Baker') pass('lever.fetch() passes over an empty row');
+  else fail(`lever.fetch() with an empty row = ${JSON.stringify(holed)}`);
 
 } catch (e) {
   fail(`lever provider tests crashed: ${e.message}`);

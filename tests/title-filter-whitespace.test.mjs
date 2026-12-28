@@ -1,7 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildTitleFilter, buildDomainFilter } from '../engine/title-keywords.mjs';
-import { matchedTitleKeywords } from '../engine/scan.mjs';
 
 const titleFilter = { positive: ['product manager'], negative: ['sales engineer'] };
 const filter = buildTitleFilter(titleFilter);
@@ -17,8 +16,7 @@ test('a no-break space cannot slip a title past a multi-word negative', () => {
   assert.equal(filter('Product Manager, Sales  Engineer'), false);
 });
 
-test('content override scoping and the domain filter read the same title', () => {
-  assert.deepEqual(matchedTitleKeywords('Product\u00a0Manager', titleFilter), ['product manager']);
+test('the domain filter reads the same title', () => {
   assert.equal(buildDomainFilter(['product manager'])('Product\u00a0Manager'), true);
 });
 

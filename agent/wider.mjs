@@ -5,10 +5,12 @@ import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
 import { KEEP_OUT } from './refused.mjs';
+import { addWork } from './work.mjs';
 
 const CODE_ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const SYSTEMS = { greenhouse: 'Greenhouse', ashby: 'Ashby', lever: 'Lever' };
 const SINCE_DAYS = 14;
+const both = new Intl.ListFormat('en-GB');
 
 /** Turns the sweep's own lines into what the person sees. */
 export function stepReader(step) {
@@ -21,7 +23,7 @@ export function stepReader(step) {
   };
 }
 
-/** @returns {Promise<{ postingsKept: number }>} the sweep's own summary */
+/** What was found is read also when the search ended early. @returns {Promise<{ found: number, note?: string }>} `note` names a source that asked for a break */
 export function lookWider(step, { script = path.join(CODE_ROOT, 'engine/scan-ats-full.mjs'), root = getCallbackRoot() } = {}) {
   step('Getting the list of companies');
   return new Promise((resolve, reject) => {
@@ -34,8 +36,10 @@ export function lookWider(step, { script = path.join(CODE_ROOT, 'engine/scan-ats
       let result;
       try { result = JSON.parse(out); } catch { /* it died before it could say anything */ }
       if (!result) return reject(new Error("The search stopped before the end. Start it again, and I continue from there."));
+      const { postingsKept: found, parkedSources: resting = [] } = result;
+      if (found) addWork({ kind: 'read', subject: 'all', label: 'Reading the new jobs' }, root);
       if (result.stoppedByOutage) return reject(new Error('The internet connection was lost. Start the search again, and I continue from there.'));
-      resolve(result);
+      resolve({ found, ...(resting.length && { note: `${both.format(resting.map((name) => SYSTEMS[name]))} asked for a break, so I did not get to all the companies there. Look again later, and I go on from there.` }) });
     });
   });
 }

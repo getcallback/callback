@@ -82,6 +82,9 @@ try {
     fail(`row 0 url = ${JSON.stringify(jobs[0]?.url)}`);
   }
 
+  if (jobs.every((job) => job.isRemote === true)) pass('parseWwrFeed marks every job as remote');
+  else fail(`isRemote = ${JSON.stringify(jobs.map((job) => job.isRemote))}`);
+
   if (jobs[0]?.location === 'Anywhere in the World') {
     pass('parseWwrFeed maps <region> to location');
   } else {
@@ -107,9 +110,7 @@ try {
   }
 
   // description: every item carries the posting's HTML, entity-escaped or in
-  // CDATA. Dropped, it left content_filter, country_eligibility_filter and
-  // visa_filter nothing to read for any We Work Remotely posting, and the
-  // scan-history fingerprint empty.
+  // CDATA.
   const item = (slug, description) => `<item><title>Acme: Data Engineer</title><link>https://weworkremotely.com/remote-jobs/${slug}</link>${description ?? ''}</item>`;
   const described = parseWwrFeed(`<rss><channel>${[
     item('d1', '<description>&lt;p&gt;You will write &lt;strong&gt;Python&lt;/strong&gt; &amp;amp; dbt.&lt;/p&gt;</description>'),

@@ -1,7 +1,6 @@
-// The filters of the scan (age, place, text, visa, country) and the rows it writes.
+// The filters of the scan (age, place) and the rows it writes.
 import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
-import { join, relative } from 'node:path';
+import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { pass, fail, ROOT, NODE } from './helpers.mjs';
 
@@ -12,18 +11,12 @@ try {
     buildLocationFilter,
     locationHintFromUrl,
     titleSignalsRemote,
-    buildContentFilter,
     buildPostingAgeFilter,
-    buildPostedDateFilter,
-    resolveEffectiveAfter,
     resolveEarlyStopMs,
-    parseSinceDays,
-    buildVisaFilter,
-    buildCountryEligibilityFilter,
-    shouldDedupScanHistoryRow,
     formatPipelineOffer,
     formatScanHistoryRow,
   } = await import(pathToFileURL(join(ROOT, 'engine/scan.mjs')).href);
+  const { parseSinceDays } = await import(pathToFileURL(join(ROOT, 'engine/scan-ats-full.mjs')).href);
   const { SCAN_HISTORY_COLUMNS, parseScanHistoryLine } = await import(pathToFileURL(join(ROOT, 'engine/lib/scan-history-columns.mjs')).href);
 
   // ── posting-age filter (max_posting_age_days) ──
@@ -55,46 +48,8 @@ try {
     fail('posting-age filter should be a pass-all no-op when unconfigured or misconfigured');
   }
 
-  // ── --since as a lower bound, and the early-stop floor derived from it ──
-  // The invariant: the early-stop floor must never be NEWER than the oldest
-  // posting the filters still accept, or pagination stops with eligible
-  // postings unfetched.
-  const SINCE_NOW = Date.parse('2026-08-01T00:00:00Z');
-  const SINCE_DAY = 86_400_000;
-  const JUL18 = Date.parse('2026-07-18T00:00:00Z');
-  if (
-    buildPostedDateFilter(null)(JUL18) === true && // no bound → pass-all
-    buildPostedDateFilter('2026-07-18')(JUL18) === true && // inclusive
-    buildPostedDateFilter('2026-07-18')(JUL18 - 1) === false &&
-    buildPostedDateFilter('2026-07-18')(undefined) === true && // no provider date → pass (don't penalize missing data)
-    buildPostedDateFilter('2026-07-18')(Number.NaN) === true
-  ) {
-    pass('posted-date filter gates on its day; missing dates always pass');
-  } else {
-    fail('posted-date filter did not gate on its day correctly');
-  }
-  if (
-    resolveEffectiveAfter(null, SINCE_NOW) === null && // no --since → no filtering
-    resolveEffectiveAfter(7, SINCE_NOW) === '2026-07-25' && // relative to now
-    resolveEffectiveAfter(0, SINCE_NOW) === null && // invalid day counts contribute nothing
-    resolveEffectiveAfter(Number.POSITIVE_INFINITY, SINCE_NOW) === null &&
-    // Finite and positive is not sufficient: a day count this large pushes the
-    // cutoff outside the representable Date range, where toISOString() throws.
-    // The helper is exported, so it must return rather than raise.
-    resolveEffectiveAfter(1e300, SINCE_NOW) === null
-  ) {
-    pass('--since resolves to an absolute lower bound');
-  } else {
-    fail('--since did not resolve to the day it reaches back to');
-  }
-
-  // ── --since means the SAME thing in both scanners ──────────────
-  // scan-ats-full.mjs parsed it as `Number(valueOf('--since')) || 3`, which
-  // swallowed every malformed operand: `abc`/`0` silently became 3 (the user
-  // believes they scanned the window they typed), `-5` produced a cutoff in the
-  // FUTURE so nothing was ever eligible (reads exactly like "no new postings"),
-  // and `1e400` became Infinity → an -Infinity cutoff, i.e. no window at all.
-  // Both CLIs now share parseSinceDays, so the flag cannot mean two things.
+  // ── --since of the wider search ──────────────
+  // A malformed operand must not become the default, a day in the future or no window at all.
   {
     const bad = [
       [['--since', 'abc'], 'a non-numeric operand'],
@@ -107,78 +62,32 @@ try {
       [['--since=7', '--since'], 'duplicate occurrences'],
     ];
     const leaked = bad.filter(([args]) => parseSinceDays(args).error === null);
-    if (leaked.length === 0) {
-      pass('parseSinceDays rejects every malformed --since operand instead of coercing it');
-    } else {
-      fail(`parseSinceDays accepted malformed --since: ${JSON.stringify(leaked.map(([a]) => a))}`);
-    }
-    const good =
+    if (leaked.length === 0) pass('parseSinceDays rejects every malformed --since operand instead of coercing it');
+    else fail(`parseSinceDays accepted malformed --since: ${JSON.stringify(leaked.map(([a]) => a))}`);
+    if (
       parseSinceDays(['--since', '7']).days === 7 &&
       parseSinceDays(['--since=7']).days === 7 &&
-      // Absent is NOT an error — the default is the caller's to choose
-      // (scan.mjs: no bound; scan-ats-full.mjs: 3 days).
-      parseSinceDays([]).days === null && parseSinceDays([]).error === null;
-    if (good) {
-      pass('parseSinceDays accepts both spellings and leaves the default to the caller');
-    } else {
-      fail('parseSinceDays mishandled a valid --since or the absent case');
-    }
-    // Source-level: neither scanner may re-introduce a private coercion.
-    const atsSrc = readFileSync(join(ROOT, 'engine/scan-ats-full.mjs'), 'utf-8');
-    if (/parseSinceDays\(/.test(atsSrc) && !/Number\(valueOf\('--since'\)\)/.test(atsSrc)) {
-      pass('scan-ats-full.mjs derives --since from the shared parser, not its own Number() coercion');
-    } else {
-      fail('scan-ats-full.mjs parses --since itself again — the two scanners can disagree');
-    }
+      parseSinceDays([]).days === null && parseSinceDays([]).error === null
+    ) pass('parseSinceDays accepts both spellings and leaves the default to the caller');
+    else fail('parseSinceDays mishandled a valid --since or the absent case');
   }
 
+  // ── Where a reader may stop ──
+  const SINCE_NOW = Date.parse('2026-08-01T00:00:00Z');
+  const SINCE_DAY = 86_400_000;
   if (
-    resolveEarlyStopMs(null, null, SINCE_NOW) === null && // no CLI window → early stop disabled
-    resolveEarlyStopMs(null, 30, SINCE_NOW) === null && // config alone must not enable it
+    resolveEarlyStopMs(undefined, 30, SINCE_NOW) === null && // never read before → the whole board
+    resolveEarlyStopMs('soon', 30, SINCE_NOW) === null &&
     resolveEarlyStopMs('2026-07-25', null, SINCE_NOW) === Date.parse('2026-07-25T00:00:00Z') &&
-    // max_posting_age_days is the newer bound here (Jul 27 vs Jul 25), so it
-    // decides — stopping at Jul 25 would page deeper than eligibility requires,
-    // which is merely wasteful; stopping NEWER than the filter would be a bug.
-    resolveEarlyStopMs('2026-07-25', 5, SINCE_NOW) === SINCE_NOW - 5 * SINCE_DAY &&
-    // ...and when the CLI window is the newer bound, it wins.
-    resolveEarlyStopMs('2026-07-25', 60, SINCE_NOW) === Date.parse('2026-07-25T00:00:00Z') &&
-    resolveEarlyStopMs('2026-07-25', 0, SINCE_NOW) === Date.parse('2026-07-25T00:00:00Z') && // invalid config ignored
-    resolveEarlyStopMs('2026-07-25', 'abc', SINCE_NOW) === Date.parse('2026-07-25T00:00:00Z')
-  ) {
-    pass('early-stop floor is the newest active lower bound, and stays off without a CLI window');
-  } else {
-    fail('early-stop floor is not derived from every active lower bound');
-  }
+    resolveEarlyStopMs('2026-07-25', 'abc', SINCE_NOW) === Date.parse('2026-07-25T00:00:00Z') &&
+    // Older than max_posting_age_days would not be kept, so there is no need to go there.
+    resolveEarlyStopMs('2026-05-01', 45, SINCE_NOW) === SINCE_NOW - 45 * SINCE_DAY &&
+    resolveEarlyStopMs('2026-07-25', 45, SINCE_NOW) === Date.parse('2026-07-25T00:00:00Z')
+  ) pass('a reader may stop at the last day the board was read, and reads all of one that is new');
+  else fail('resolveEarlyStopMs does not follow the day on the entry');
 
-  // The contract, stated as one assertion: for a range of bound combinations,
-  // nothing the early-stop skips would have survived the filter anyway.
-  {
-    const cases = [
-      { since: 7, maxAge: null },
-      { since: 3, maxAge: 10 },
-      { since: 14, maxAge: 5 },
-    ];
-    const violations = cases.filter(({ since, maxAge }) => {
-      const eff = resolveEffectiveAfter(since, SINCE_NOW);
-      const floor = resolveEarlyStopMs(eff, maxAge, SINCE_NOW);
-      if (floor === null) return false;
-      const dateOk = buildPostedDateFilter(eff);
-      const ageOk = buildPostingAgeFilter(maxAge, SINCE_NOW);
-      // One second older than the floor: the first posting pagination would
-      // skip. It must already be ineligible.
-      const justOutside = floor - 1000;
-      return dateOk(justOutside) && ageOk(justOutside);
-    });
-    if (violations.length === 0) {
-      pass('early stop never skips a dated posting the filters would have accepted');
-    } else {
-      fail(`early stop would skip eligible postings for: ${JSON.stringify(violations)}`);
-    }
-  }
-
-  // The contract above holds for dated postings only. Undated ones pass every
-  // date filter, so the early stop CAN narrow results — pinned here so that a
-  // change of this behaviour is a decision, not an accident.
+  // Undated postings pass every date filter, so the early stop CAN narrow
+  // results — pinned here so that a change of this behaviour is a decision.
   {
     const { pageIsPastWindow } = await import(pathToFileURL(join(ROOT, 'engine', 'providers', 'workday.mjs')).href);
     const floor = SINCE_NOW - 7 * SINCE_DAY;
@@ -206,16 +115,14 @@ try {
     }
   }
 
-  // The assertions above exercise the resolver in-process. --since is rejected
-  // earlier than that, in main()'s argv parsing, so nothing above would catch a
-  // regression there — hence the real binary. Each case fails before scan.mjs
-  // loads config or opens a socket, so these stay offline and quick.
+  // --since is refused in main()'s argv parsing, hence the real binary. Each case
+  // fails before the sweep loads config or opens a socket.
   //
   // stderr is matched, not just the exit code: every one of these paths exits 1,
   // and so would an unrelated startup failure. The message is what proves the
   // flag was read and refused.
   {
-    const sinceCli = (...argv) => spawnSync(NODE, [join(ROOT, 'engine/scan.mjs'), ...argv], {
+    const sinceCli = (...argv) => spawnSync(NODE, [join(ROOT, 'engine/scan-ats-full.mjs'), ...argv], {
       cwd: ROOT,
       encoding: 'utf-8',
       timeout: 30000,
@@ -242,9 +149,9 @@ try {
       return r.status !== 1 || !String(r.stderr).includes(want);
     });
     if (badCases.length === 0) {
-      pass('scan.mjs --since rejects bad input at the CLI (exit 1, with the reason named)');
+      pass('scan-ats-full.mjs --since rejects bad input at the CLI (exit 1, with the reason named)');
     } else {
-      fail(`scan.mjs --since accepted or misreported: ${badCases.map((c) => c.why).join(', ')}`);
+      fail(`scan-ats-full.mjs --since accepted or misreported: ${badCases.map((c) => c.why).join(', ')}`);
     }
   }
 
@@ -720,19 +627,6 @@ try {
   // location_filter.strict coverage lives in tests/location-filter-strict.test.mjs.
   // Keep this central harness focused on broad scan integration behavior.
 
-  if (
-    shouldDedupScanHistoryRow({ firstSeen: '2026-06-01', status: 'added' }, { recheckAfterDays: 30, today: '2026-06-10' }) === true &&
-    shouldDedupScanHistoryRow({ firstSeen: '2026-05-01', status: 'added' }, { recheckAfterDays: 30, today: '2026-06-10' }) === false &&
-    shouldDedupScanHistoryRow({ firstSeen: '2026-02-31', status: 'added' }, { recheckAfterDays: 30, today: '2026-06-10' }) === true &&
-    shouldDedupScanHistoryRow({ firstSeen: '2026-05-01', status: 'skipped_blocked_host' }, { recheckAfterDays: 30, today: '2026-06-10' }) === true &&
-    shouldDedupScanHistoryRow({ firstSeen: '2026-05-01', status: 'added' }, { today: '2026-06-10' }) === true &&
-    readFileSync(join(ROOT, 'engine/scan.mjs'), 'utf-8').includes('Recheck eligible:')
-  ) {
-    pass('scan-history TTL rechecks old added URLs while permanent statuses stay deduped');
-  } else {
-    fail('scan-history TTL policy did not match expected recheck/permanent behavior');
-  }
-
   const hostileOffer = {
     url: 'https://jobs.example.com/123|evil\nhttps://evil.example/later',
     source: 'local-parser',
@@ -831,345 +725,6 @@ try {
   } else {
     fail(`pipeline postedAt segment wrong: dated="${datedPipeline}" / noDate="${noDatePipeline}" / bad="${badDatePipeline}" / nan="${nanDatePipeline}"`);
   }
-
-  // The scanner scores every job, but shows trust only when it is flagged (below 100).
-  const trustBase = { url: 'https://jobs.example.com/77', source: 'lever-api', title: 'SRE', company: 'Acme', location: 'Remote', description: '' };
-  const flaggedOffer = { ...trustBase, trustScore: 60, trustFlags: ['missing_apply_url', 'suspicious_domain'] };
-  const cleanOffer = { ...trustBase, trustScore: 100, trustFlags: [] };
-  const untrustedOffer = { ...trustBase }; // no trust fields (trust_filter disabled)
-  const flaggedHist = parseScanHistoryLine(formatScanHistoryRow(flaggedOffer, '2026-07-09'));
-  const cleanHist = parseScanHistoryLine(formatScanHistoryRow(cleanOffer, '2026-07-09'));
-  if (
-    flaggedHist.trust_score === '60' && flaggedHist.trust_flags === 'missing_apply_url,suspicious_domain' &&
-    flaggedHist.normalized_company === 'acme' &&
-    flaggedHist.listing_key === '' &&
-    cleanHist.trust_score === '' && cleanHist.trust_flags === '' && cleanHist.listing_key === ''
-  ) {
-    pass('scan-history writer appends trust score + flags trailing columns when flagged, empty otherwise');
-  } else {
-    fail(`scan-history trust columns wrong: flagged=${JSON.stringify(flaggedHist)} / clean=${JSON.stringify(cleanHist)}`);
-  }
-
-  const flaggedPipeline = formatPipelineOffer(flaggedOffer);
-  const cleanPipeline = formatPipelineOffer(cleanOffer);
-  const untrustedPipeline = formatPipelineOffer(untrustedOffer);
-  const flaggedNoFlags = formatPipelineOffer({ ...trustBase, trustScore: 80, trustFlags: [] });
-  const withDateAndTrust = formatPipelineOffer({ ...trustBase, postedAt: Date.parse('2026-06-18T00:00:00Z'), trustScore: 70, trustFlags: ['invalid_url'], note: 'pick' });
-  if (
-    flaggedPipeline === '- [ ] https://jobs.example.com/77 | Acme | SRE | Remote | trust: 60 missing_apply_url,suspicious_domain' &&
-    cleanPipeline === '- [ ] https://jobs.example.com/77 | Acme | SRE | Remote' && // score 100 → no segment
-    untrustedPipeline === cleanPipeline && // no trust fields → byte-identical
-    flaggedNoFlags === '- [ ] https://jobs.example.com/77 | Acme | SRE | Remote | trust: 80' && // score-only when no flags
-    withDateAndTrust === '- [ ] https://jobs.example.com/77 | Acme | SRE | Remote | posted: 2026-06-18 | trust: 70 invalid_url | note: pick' // stable order posted→trust→note
-  ) {
-    pass('pipeline writer appends a labeled trust: segment ordered posted→trust→note, byte-identical when clean/unset');
-  } else {
-    fail(`pipeline trust segment wrong: flagged="${flaggedPipeline}" / clean="${cleanPipeline}" / untrusted="${untrustedPipeline}" / noFlags="${flaggedNoFlags}" / combo="${withDateAndTrust}"`);
-  }
-
-  // ── content_filter ──
-  // Absent config → all jobs pass.
-  const noContentFilter = buildContentFilter(null);
-  if (noContentFilter('any description') === true && noContentFilter('') === true) {
-    pass('content_filter absent → all jobs pass');
-  } else {
-    fail('content_filter absent should pass all jobs');
-  }
-
-  // Empty / missing description always passes (providers without descriptions
-  // must never be silently dropped).
-  const cf = buildContentFilter({ positive: ['rust'], negative: ['php'] });
-  if (cf('') === true && cf('   ') === true && cf(undefined) === true && cf(null) === true && cf(42) === true) {
-    pass('content_filter passes empty/missing/non-string descriptions');
-  } else {
-    fail('content_filter should pass empty/missing/non-string descriptions');
-  }
-
-  // Negative keyword present → reject (even if a positive also matches).
-  if (cf('We build in PHP and Rust') === false && cf('Legacy PHP shop') === false) {
-    pass('content_filter rejects descriptions containing a negative keyword');
-  } else {
-    fail('content_filter should reject negative-keyword descriptions');
-  }
-
-  // Positive required when positive list is non-empty.
-  if (cf('We write everything in Rust') === true && cf('A Python and Go team') === false) {
-    pass('content_filter requires a positive keyword when positives are set');
-  } else {
-    fail('content_filter should require a positive keyword');
-  }
-
-  // Positive empty → pass after clearing negatives.
-  const negOnly = buildContentFilter({ negative: ['wordpress'] });
-  if (negOnly('Modern TypeScript stack') === true && negOnly('WordPress maintenance') === false) {
-    pass('content_filter with only negatives blocks them and passes the rest');
-  } else {
-    fail('content_filter negative-only behavior wrong');
-  }
-
-  // Case-insensitive.
-  const caseCf = buildContentFilter({ positive: ['Kubernetes'] });
-  if (caseCf('deploys on KUBERNETES daily') === true) {
-    pass('content_filter matches case-insensitively');
-  } else {
-    fail('content_filter should be case-insensitive');
-  }
-
-  // ── content_filter.by_title_keyword ──
-  const { matchedTitleKeywords } = await import(pathToFileURL(join(ROOT, 'engine/scan.mjs')).href);
-
-  // matchedTitleKeywords returns the raw positive keywords that matched a title.
-  const tf = { positive: ['AI Engineer', 'Instructional Designer'] };
-  if (
-    JSON.stringify(matchedTitleKeywords('Senior AI Engineer', tf)) === JSON.stringify(['AI Engineer']) &&
-    matchedTitleKeywords('Instructional Designer II', tf).length === 1 &&
-    matchedTitleKeywords('HR Coordinator', tf).length === 0
-  ) {
-    pass('matchedTitleKeywords returns the title_filter.positive keyword(s) that matched');
-  } else {
-    fail('matchedTitleKeywords did not return expected matches');
-  }
-
-  const scopedCf = buildContentFilter({
-    by_title_keyword: {
-      'AI Engineer': { positive: ['gpt', 'llm', 'claude'] },
-    },
-  });
-
-  // A job matched via "AI Engineer" is held to the stricter override — no
-  // AI-tool mention in the description → rejected, even with no global positive set.
-  if (
-    scopedCf('Build internal tools, no ML involved', ['AI Engineer']) === false &&
-    scopedCf('Fine-tune LLM pipelines with GPT-4', ['AI Engineer']) === true
-  ) {
-    pass('content_filter.by_title_keyword applies its stricter rule only to jobs matched via that keyword');
-  } else {
-    fail('content_filter.by_title_keyword override did not gate AI Engineer jobs correctly');
-  }
-
-  // A job matched via a keyword with NO override (e.g. Instructional Designer)
-  // must NOT inherit the AI Engineer override — falls back to the global rule
-  // (absent here, so it passes).
-  if (scopedCf('Designs onboarding curricula', ['Instructional Designer']) === true) {
-    pass('content_filter.by_title_keyword does not leak onto unrelated title keywords');
-  } else {
-    fail('content_filter.by_title_keyword leaked its override onto an unrelated keyword');
-  }
-
-  // Global negative still applies as a backstop even when overrides exist,
-  // for jobs whose matched keyword has no override entry.
-  const scopedCfWithGlobal = buildContentFilter({
-    negative: ['wordpress'],
-    by_title_keyword: { 'AI Engineer': { positive: ['gpt'] } },
-  });
-  if (scopedCfWithGlobal('WordPress plugin maintenance', ['Instructional Designer']) === false) {
-    pass('content_filter global negative still applies to jobs without a matching override');
-  } else {
-    fail('content_filter global negative should still gate jobs with no by_title_keyword override');
-  }
-
-  // A malformed by_title_keyword (an array instead of an object) must not be
-  // silently iterated via Object.entries as if it were a keyed map — it
-  // should be treated as absent (no overrides), same as the validator rejects it.
-  const arrayGuardCf = buildContentFilter({
-    positive: ['rust'],
-    by_title_keyword: ['not', 'an', 'object'],
-  });
-  if (
-    arrayGuardCf('We write everything in Rust', ['AI Engineer']) === true &&
-    arrayGuardCf('A Python and Go team', ['AI Engineer']) === false
-  ) {
-    pass('content_filter.by_title_keyword as an array is ignored (falls back to global rule), not silently iterated');
-  } else {
-    fail('content_filter.by_title_keyword array should be ignored, not treated as a keyed override map');
-  }
-
-  // ── visa_filter (US work-authorization sponsorship) ──
-  // Absent config (or enabled: false) → all jobs pass.
-  const noVisaFilter = buildVisaFilter(null);
-  const offVisaFilter = buildVisaFilter({ enabled: false, negative: ['no sponsorship'] });
-  if (
-    noVisaFilter('no visa sponsorship, must be authorized') === true &&
-    noVisaFilter('') === true &&
-    offVisaFilter('no sponsorship offered') === true
-  ) {
-    pass('visa_filter absent or disabled → all jobs pass');
-  } else {
-    fail('visa_filter absent/disabled should pass all jobs');
-  }
-
-  // Default mode (require_mention: false): drop only explicit rejections,
-  // keep everything else — including jobs with no description.
-  const visa = buildVisaFilter({ enabled: true });
-  if (
-    visa('We are unable to sponsor visas for this role') === false &&
-    visa('This role does not offer visa sponsorship') === false &&
-    visa('Applicants must be authorized to work with no sponsorship') === false
-  ) {
-    pass('visa_filter rejects postings that explicitly refuse sponsorship');
-  } else {
-    fail('visa_filter should reject explicit no-sponsorship postings');
-  }
-  if (
-    visa('We happily provide visa sponsorship including H-1B') === true &&
-    visa('A generic engineering role with a collaborative team') === true &&
-    visa('') === true &&
-    visa(undefined) === true
-  ) {
-    pass('visa_filter default keeps sponsoring and unstated postings');
-  } else {
-    fail('visa_filter default should keep sponsoring and unstated postings');
-  }
-
-  // Strict mode (require_mention: true): keep only postings that advertise
-  // sponsorship; unstated / missing descriptions are rejected.
-  const strictVisa = buildVisaFilter({ enabled: true, require_mention: true });
-  if (
-    strictVisa('We sponsor H1B1 and H-1B candidates') === true &&
-    strictVisa('Relocation and visa sponsorship provided') === true
-  ) {
-    pass('visa_filter strict keeps postings that advertise sponsorship');
-  } else {
-    fail('visa_filter strict should keep sponsoring postings');
-  }
-  if (
-    strictVisa('A generic engineering role with a collaborative team') === false &&
-    strictVisa('') === false &&
-    strictVisa(null) === false &&
-    strictVisa('no visa sponsorship available') === false
-  ) {
-    pass('visa_filter strict drops unstated, empty, and no-sponsorship postings');
-  } else {
-    fail('visa_filter strict should drop unstated/empty/no-sponsorship postings');
-  }
-
-  // Custom keyword lists override the built-in defaults.
-  const customVisa = buildVisaFilter({ enabled: true, require_mention: true, positive: ['tier 2 sponsorship'] });
-  if (
-    customVisa('We hold a Tier 2 sponsorship licence') === true &&
-    customVisa('We sponsor H-1B visas') === false
-  ) {
-    pass('visa_filter honors custom positive keyword lists over defaults');
-  } else {
-    fail('visa_filter should honor custom positive keyword lists');
-  }
-
-  // ── visa_filter international vocabulary ──
-  // Strict mode must recognize Singapore (Employment Pass / S Pass / ONE Pass /
-  // Work Pass), EU Blue Card, and UK Skilled Worker sponsorship wording —
-  // not just US visas.
-  const intlVisa = buildVisaFilter({ enabled: true, require_mention: true });
-  if (
-    intlVisa('We will sponsor your Employment Pass application via MOM') === true &&
-    intlVisa('S Pass sponsorship available for foreign candidates') === true &&
-    intlVisa('We assist with your ONE Pass application') === true &&
-    intlVisa('Work Pass sponsorship provided for this role') === true &&
-    intlVisa('We support EU Blue Card applications for non-EU hires') === true &&
-    intlVisa('Skilled Worker visa sponsorship available') === true
-  ) {
-    pass('visa_filter strict recognizes international sponsorship vocabulary');
-  } else {
-    fail('visa_filter strict should recognize SG/EU/UK sponsorship wording');
-  }
-
-  // Hazardous short forms are deliberately absent from the defaults: bare
-  // 's pass' would fire on "Class Pass", bare 'one pass' on ordinary English.
-  if (
-    intlVisa('Free Class Pass to the downtown yoga studio each month') === false &&
-    intlVisa('The compiler makes one pass over the syntax tree') === false
-  ) {
-    pass('visa_filter strict has no false positives on pass-adjacent wording');
-  } else {
-    fail('visa_filter strict must not treat Class Pass / one pass as sponsorship');
-  }
-
-  // Default mode must reject unambiguous international no-sponsorship phrasing.
-  const intlNegVisa = buildVisaFilter({ enabled: true });
-  if (intlNegVisa('Singapore citizens and permanent residents only') === false) {
-    pass('visa_filter rejects international no-sponsorship phrasing');
-  } else {
-    fail('visa_filter should reject citizens/PR-only postings');
-  }
-
-  // "Local candidates only" usually rules out relocation, not sponsorship
-  // (relocation != sponsorship), so the minimal mode keeps those postings.
-  if (intlNegVisa('Local candidates only') === true) {
-    pass('visa_filter default keeps "local candidates only" postings');
-  } else {
-    fail('visa_filter default should not treat "local candidates only" as a sponsorship refusal');
-  }
-
-  // ── country_eligibility_filter ──
-  // Absent config → all jobs pass, regardless of candidate country.
-  const noCountryFilter = buildCountryEligibilityFilter(null, 'Canada');
-  if (
-    noCountryFilter('Must be located in the United States') === true &&
-    noCountryFilter('') === true
-  ) {
-    pass('country_eligibility_filter absent config → all jobs pass');
-  } else {
-    fail('country_eligibility_filter absent config should pass all jobs');
-  }
-
-  const countryCfg = {
-    exclusionary: ['must be located in the united states', 'us-based candidates only'],
-    inclusive: ['united states or canada', 'north america'],
-  };
-
-  // Missing / empty description → pass (no signal to act on).
-  const caFilter = buildCountryEligibilityFilter(countryCfg, 'Canada');
-  if (
-    caFilter('') === true &&
-    caFilter(undefined) === true &&
-    caFilter(null) === true
-  ) {
-    pass('country_eligibility_filter passes jobs with no description text');
-  } else {
-    fail('country_eligibility_filter should pass jobs with no description text');
-  }
-
-  // Ambiguous text (no exclusionary or inclusive phrase) → pass unchanged.
-  if (caFilter('A generic remote engineering role with a collaborative team') === true) {
-    pass('country_eligibility_filter passes ambiguous text with no matched phrases');
-  } else {
-    fail('country_eligibility_filter should pass ambiguous text unchanged');
-  }
-
-  // Exclusionary phrase matched, no inclusive phrase, candidate's own
-  // country ("Canada") not named anywhere → rejected.
-  if (caFilter('This role is open only to US-based candidates only.') === false) {
-    pass('country_eligibility_filter rejects an exclusionary-only US posting for a Canadian candidate');
-  } else {
-    fail('country_eligibility_filter should reject exclusionary-only postings for a non-US candidate');
-  }
-
-  // Exclusionary phrase matched, but an inclusive phrase widens eligibility → pass.
-  if (caFilter('Must be located in the United States or Canada to apply.') === true) {
-    pass('country_eligibility_filter passes when an inclusive phrase widens eligibility');
-  } else {
-    fail('country_eligibility_filter should pass when an inclusive phrase is also present');
-  }
-
-  // Exclusionary phrase matched, candidate's own country literally named
-  // elsewhere in the text (even without a configured "inclusive" phrase) → pass.
-  if (caFilter('US-based candidates only. Note: our Canada office handles onboarding.') === true) {
-    pass('country_eligibility_filter passes when the candidate\'s own country is literally named in the text');
-  } else {
-    fail('country_eligibility_filter should pass when the candidate\'s own country is named in the text');
-  }
-
-  // Candidate's own location.country is "United States" → filter no-ops
-  // entirely, even against an explicit US-only exclusionary phrase.
-  const usFilter = buildCountryEligibilityFilter(countryCfg, 'United States');
-  if (
-    usFilter('US-based candidates only, no exceptions.') === true &&
-    usFilter('Must be located in the United States') === true
-  ) {
-    pass('country_eligibility_filter no-ops for a candidate whose own country is United States');
-  } else {
-    fail('country_eligibility_filter should no-op entirely for a US-based candidate');
-  }
-
 } catch (e) {
   fail(`always_allow tests crashed: ${e.message}`);
 }
