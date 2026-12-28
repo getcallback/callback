@@ -162,7 +162,9 @@ function carryOver() {
   const folder = given.CALLBACK_ROOT ?? given.CALLBACK_DATA_DIR;
   if (who === 'gone' && folder && !existsSync(path.resolve(HERE, folder))) return; // it moved along with the rest
   if (who === 'gone' && ['cv.md', 'data/applications.md'].some((file) => existsSync(path.join(HERE, file)))) return; // that was another copy, and this one has files of its own
-  for (const name of CARRIED_ENV) if (name !== 'PORT' && given[name] && !process.env[name]) env[name] = process.env[name] = given[name];
+  // An empty proxy in the terminal says that there is none any more.
+  const unknown = (name) => (/_proxy$/i.test(name) ? process.env[name] === undefined : !process.env[name]);
+  for (const name of CARRIED_ENV) if (name !== 'PORT' && given[name] && unknown(name)) env[name] = process.env[name] = given[name];
 }
 
 /** Whether this process is still what it was when its number was written down: numbers are used again. */
@@ -451,6 +453,9 @@ function open(address, app) {
 async function install() {
   const mine = await personalFolder();
   if (!existsSync(mine)) throw new Stop(`Your files belong in ${short(mine)}, and that folder is not there. If it is on another disk, connect that. Otherwise make the folder, or set CALLBACK_ROOT to the right one. Then run: ${AGAIN}`);
+  const { PORT: asked } = process.env;
+  // Said now, and not after all the downloads.
+  if (asked && !(Number.isInteger(Number(asked)) && asked >= 1 && asked <= 65535)) throw new Stop(`PORT is set to “${asked}”, and it has to be a number from 1 to 65535, such as: PORT=${PORT} ${AGAIN}`);
   if (has('--update') || has('--back')) {
     const wasRunning = running();
     const pages = [...MENU, SETTINGS].map(({ href }) => href);
@@ -536,6 +541,7 @@ async function install() {
     login = 'none';
     notes.push(`I could not make Callback start when you log in. The reason is at the end of ${short(LOG)}.`);
   }
+  if (login === 'ours' && CARRIED_ENV.some((name) => /_proxy$/i.test(name) && env[name]?.includes('@'))) notes.push('Your proxy has a password in its address. Other accounts on this computer could read it in what starts at login, so I left the proxy out, and Callback may not reach Claude. A proxy without a password in its address works.');
   // From here on the questions count as answered, but not by a dry run. The app is remembered before it is made, so one that was cut off is made next time.
   if (!dry || state.port) remember({ port, ...(wantsApp && !dry && { app }) });
   if (!leave && (login !== 'ours' || dry)) startHere(port);

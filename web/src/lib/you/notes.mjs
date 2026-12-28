@@ -6,6 +6,7 @@ import * as yaml from "js-yaml";
 import { loadYaml } from "../core/yaml-document.mjs";
 import { inDigits, moneyIn, readPay } from "../money.mjs";
 import { patchProfileText } from "../profile-yaml-edit.mjs";
+import { isDay } from "./start.mjs";
 
 const RULES = "Dealbreakers (hard no)";
 const ROLES = "Your Target Roles";
@@ -68,6 +69,21 @@ export const namedNotice = (said) => partsOf(said).filter((part) => /\bnotice\b/
 const MONTH = "(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)";
 /** "June 2027", "15 June", "in May", "2027-06-15". */
 const A_DATE = new RegExp(`\\b\\d{4}-\\d{2}\\b|\\b\\d{1,2}[/.]\\d{1,2}[/.]\\d{2,4}\\b|\\b${MONTH}\\b[.,]?\\s*(?:\\d|$)|\\d(?:st|nd|rd|th)?\\s+(?:of\\s+)?${MONTH}\\b|\\b(?:in|by|from|until|till|after|early|mid|late|of)[\\s-]+${MONTH}\\b`, "i");
+const NOT_A_LENGTH = "(?![\\s-]*(?:days?|weeks?|months?)\\b)";
+/** A day with its month, in each order people write it: "31st of June 2027", "Feb. 30", "2027-02-31", "31/02/2027". */
+const A_DAY = new RegExp(`(?<!\\d)(?<d>[0-3]?\\d)(?:st|nd|rd|th)?\\s+(?:of\\s+)?(?<m>${MONTH})\\b(?:[.,]?\\s+(?<y>\\d{4}))?|\\b(?<m2>${MONTH})\\b\\.?\\s+(?<d2>[0-3]?\\d)(?:st|nd|rd|th)?\\b${NOT_A_LENGTH}(?:,?\\s+(?<y2>\\d{4}))?|\\b(?<iso>\\d{4}-\\d\\d-\\d\\d)\\b|(?<![\\d/.])(?<one>\\d{1,2})[/.](?<two>\\d{1,2})[/.](?<y3>\\d{4}|\\d\\d)(?!\\d)`, "gi");
+const MONTHS = "janfebmaraprmayjunjulaugsepoctnovdec";
+/** Without a year it can be a leap year. @param {string | number} day @param {string | number} month @param {string} [year] */
+const isReal = (day, month, year = "2028") => isDay(`${year.padStart(4, "20")}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`);
+/** What to say to a day that no calendar has, such as 31 February, or "" when there is none in it. @param {string} said */
+export function noSuchDay(said) {
+  for (const { 0: words, groups: g = {} } of said.matchAll(A_DAY)) {
+    const [day, month] = [g.d ?? g.d2, g.m ?? g.m2];
+    const real = g.iso ? isDay(g.iso) : month ? isReal(day, MONTHS.indexOf(month.slice(0, 3).toLowerCase()) / 3 + 1, g.y ?? g.y2) : isReal(g.one, g.two, g.y3) || isReal(g.two, g.one, g.y3);
+    if (!real) return `There is no ${words.replace(/\b[a-z](?=[a-z]{2})/, (letter) => letter.toUpperCase())}. Write the day again, or only the month.`;
+  }
+  return "";
+}
 /** "next summer", "after my defence", "in 2027". */
 const A_TIME = /\b20\d\d\b|\b(?:spring|summer|autumn|fall|winter)\b|\b(?:after|once|when|until)\s+\w/i;
 /**
@@ -75,6 +91,7 @@ const A_TIME = /\b20\d\d\b|\b(?:spring|summer|autumn|fall|winter)\b|\b(?:after|o
  * It goes on forms, so how or when they left the last job is no part of it. @param {string} said @returns {number | string | null}
  */
 export function startWhen(said) {
+  if (noSuchDay(said)) return null;
   const parts = partsOf(said), others = parts.filter((part) => !saysLeft(part));
   if (!hasLeft(said)) {
     const words = (others.length < parts.length ? others.join(", ") : said).replace(new RegExp(`^.*${NO_JOB.source}\\s*`, "i"), "").trim();

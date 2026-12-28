@@ -86,7 +86,7 @@ function Row({ n, company, person, busy, writing, onAsk }: { n: string; company:
   const mark = async (sent: boolean) => {
     const left = await patch(n, { person: name, sent });
     setProblem(left && typeof left === "object" && "error" in left ? left.error : left === "waiting" ? "Callback is not running, so this is not saved. Try again when it runs." : null);
-    if (left !== "waiting") router.refresh();
+    if (!left) router.refresh();
   };
   const there = profile ?? search(`${name} ${company}`);
   const [copied, setCopied] = useState(false);

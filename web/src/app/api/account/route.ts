@@ -1,6 +1,6 @@
 import { execFile, spawn, type ChildProcess } from "node:child_process";
 import { NextResponse } from "next/server";
-import { accountModule, findClaude, signedInAs } from "@/lib/agent/claude-account";
+import { accountModule, findClaude, keepClaude, signedInAs } from "@/lib/agent/claude-account";
 import { agent, work } from "@/lib/agent/server";
 import { callbackRoot } from "@/lib/callback";
 import { limitsHere, readPlanUsage } from "@/lib/claude-plan-usage.mjs";
@@ -40,6 +40,7 @@ export async function GET(req?: Request) {
   const { active, accounts, shown_as: shownAs } = readAccounts(root);
   // Claude Code can call a sign-in good that Claude itself no longer accepts. Only a real call finds out, and then they have to sign in again.
   const refused = cache.body.email !== null && wasRefused(root);
+  keepClaude({ installed: cache.body.installed, old: cache.body.old, signedIn: Boolean(cache.body.email) && !refused });
   return NextResponse.json({ ...cache.body, ...(refused ? { refused, email: null, limits: null } : { email: cache.body.email && (shownAs ?? cache.body.email) }), accounts: accounts.map((a) => ({ ...a, active: a.dir === active })), by_hand: byHand(await findClaude(), active) });
 }
 

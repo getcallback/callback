@@ -28,7 +28,7 @@ A reader needs no browser, no Claude and nothing in `web/`. The rest of this fil
    ```
 
 5. Run its test: `node tests/test-all.mjs --only providers/breezy`
-6. Add its row to `docs/SUPPORTED_JOB_BOARDS.md`, and go through the checklist in section 5.
+6. Add its row to `docs/SUPPORTED_JOB_BOARDS.md`, with what a person has to know under Details, and go through the checklist in section 5.
 
 ## Before the code: is the source eligible?
 
@@ -793,7 +793,8 @@ provider whose tuning needs differ from the shared default
       [`../docs/SUPPORTED_JOB_BOARDS.md`](../../docs/SUPPORTED_JOB_BOARDS.md), in
       case-insensitive alphabetical position by board name (the table is
       sorted — a lowercase name like `softgarden` sorts among the `S…` rows,
-      not after `Z`).
+      not after `Z`). The row says only how the board is found. Limits, settings
+      and what fails go under Details, in short lines.
 - [ ] A provider with **no** `detect()` has a commented example with its
       `provider:` line in `templates/portals.example.yml`, under
       "Job boards" or "Companies"

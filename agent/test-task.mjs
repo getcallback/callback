@@ -10,7 +10,7 @@ import { askClaude } from './claude.mjs';
 import { whoHires } from './companies.mjs';
 import { run } from './evaluate.mjs';
 import { inventedNumber, plainPauses, problems, within } from './grounding.mjs';
-import { loadKit, readText, saveKit, writeWhole } from './kits.mjs';
+import { asOneStep, loadKit, readText, saveKit, writeWhole } from './kits.mjs';
 import { knownOf, theirWords } from './told.mjs';
 import { readProfile } from './person.mjs';
 import { list, shape } from './schema.mjs';
@@ -34,15 +34,17 @@ export async function addTest(n, test, root = getCallbackRoot()) {
   const subject = (before && !before.sent && before.subject) || (wentIn ? `${same} (${localToday()})` : same);
   await log(root, 'add', '--kind', 'take-home', '--company', company, '--platform', 'From the company', '--subject', subject, '--report', String(Number(n)),
     ...(test.starts ? ['--deadline', test.starts] : []), ...(test.hand_in ? ['--deliverable', test.hand_in] : []));
-  return saveKit(n, { test: { ...test, subject, plan: null, sent: null } }, root);
+  return saveKit(n, { test: { ...test, subject, plan: null, sent: null }, no_test: null }, root);
 }
 
 /** Take the last line about this test that `is` picks out of the log. */
 function takeLine(n, root, is) {
   const file = path.join(root, 'data', 'assessments.tsv');
-  const lines = readText(file).split('\n');
-  const last = lines.findLastIndex((line) => { const [row] = parseAssessments(line).rows; return row && is(row) && Number(row.reportNum) === Number(n); });
-  if (last !== -1) writeWhole(file, lines.toSpliced(last, 1).join('\n'));
+  asOneStep(file, () => {
+    const lines = readText(file).split('\n');
+    const last = lines.findLastIndex((line) => { const [row] = parseAssessments(line).rows; return row && is(row) && Number(row.reportNum) === Number(n); });
+    if (last !== -1) writeWhole(file, lines.toSpliced(last, 1).join('\n'));
+  });
 }
 
 /** It was no test after all, or not this one. */
@@ -60,6 +62,10 @@ export function unsentTest(n, root = getCallbackRoot()) {
   takeLine(n, root, (row) => row.submittedAt);
   return saveKit(n, (kit) => ({ test: { ...kit.test, sent: null } }), root);
 }
+
+/** They will not do this test. Nothing asks for it again, and the application stays where it is: only they close it. */
+export const declineTest = (n, root = getCallbackRoot()) => saveKit(n, { no_test: localToday() }, root);
+export const takeTest = (n, root = getCallbackRoot()) => saveKit(n, { no_test: null }, root);
 
 const text = (description) => ({ type: 'string', description });
 const PLAN_SCHEMA = shape({

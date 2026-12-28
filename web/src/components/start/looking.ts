@@ -1,4 +1,4 @@
-import type { Look, Question, Stopped } from "./types";
+import type { Look, Question, Stopped, View } from "./types";
 
 export const some = (n: number, one: string, more: string) => `${n.toLocaleString("en-IN")} ${n === 1 ? one : more}`;
 
@@ -38,9 +38,22 @@ export function progress(look: Look): string | null {
 /** The questions I really ask. One I know the answer to is on the last page, unless they have it open. */
 export const asked = <Q extends Pick<Question, "id" | "known">>(questions: Q[], open: string) => questions.filter((q) => !q.known || q.id === open);
 
-/** "3 of 7", or null for one that only asks more about the answer before it, a work permit for a place they picked included. So the first number goes up by one each time. */
+/** "3 of 7", or null for one that comes only with some answers: more about one of them, a work permit for a place they picked, the lowest pay beside the one to ask for. So the first number goes up by one each time, and skipping one does not change the second. */
 export function count(questions: Pick<Question, "id" | "known" | "follows">[], open: string): string | null {
-  const own = asked(questions, open).filter((q) => !q.follows && !q.id.startsWith("permit:"));
+  const own = asked(questions, open).filter((q) => !q.follows && q.id !== "lowest" && !q.id.startsWith("permit:"));
   const at = own.findIndex((q) => q.id === open);
   return at < 0 ? null : `${at + 1} of ${own.length}`;
+}
+
+/** The ways to give me a CV. */
+export type Way = "file" | "paste" | "tell";
+const WAYS = ["file", "paste", "tell"];
+export const isWay = (step: string): step is Way => WAYS.includes(step);
+/** Where the meeting is by itself: a way to give the CV, the next question, or the page of the moment. */
+export const here = (view: View): string => (!("questions" in view) ? "file" : view.moment === "talk" ? view.questions.find((q) => !q.answered)!.id : view.moment);
+/** The step they see: the one they went to, for as long as the meeting has it. */
+export function stepAt(view: View, at: string): string {
+  if (!("questions" in view)) return isWay(at) ? at : here(view);
+  const open = view.moment === "talk" || view.moment === "plan";
+  return (view.moment !== "job" && isWay(at)) || (open && (at === "introduction" || view.questions.some((q) => q.id === at))) ? at : here(view);
 }

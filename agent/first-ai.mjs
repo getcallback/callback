@@ -10,7 +10,7 @@ import { isMainModule } from '../engine/lib/is-main-module.mjs';
 import { localToday } from '../engine/lib/local-today.mjs';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
 import { homeCurrency, inDigits, moneyOf, readPay } from '../web/src/lib/money.mjs';
-import { namedNotice, startInFull, startWhen } from '../web/src/lib/you/notes.mjs';
+import { namedNotice, noSuchDay, startInFull, startWhen } from '../web/src/lib/you/notes.mjs';
 import { isDay, RIGHTS, TOLD, TRACKS, yearsWords } from '../web/src/lib/you/start.mjs';
 import { askClaude } from './claude.mjs';
 import { change, factsOf, KINDS, guessesFor, loadMeeting, payGuess, questionsOf, startLooking } from './first-meeting.mjs';
@@ -93,7 +93,7 @@ export function checkIntro(intro, cv, theirs = '', today = localToday()) {
 }
 
 /** Is this when they can start, in their own words? Each part of it is copied, so what an employer need not read can be left out between two. A length of time alone is a notice. */
-const isStart = (start, said) => start.split(/[,.;]\s+/).every((part) => flat(said).includes(flat(part.replace(/\.$/, '')))) && (typeof startWhen(start) === 'string' || startInFull(start) !== '');
+const isStart = (start, said) => !noSuchDay(start) && start.split(/[,.;]\s+/).every((part) => flat(said).includes(flat(part.replace(/\.$/, '')))) && (typeof startWhen(start) === 'string' || startInFull(start) !== '');
 
 /** The languages whose words for a country and for a length of time I know. */
 const LANGUAGES = 'ar bn cs da de el en es fa fi fr gu he hi hu id it ja kn ko ml mr ms nb nl pa pl pt ro ru sv ta te th tr uk ur vi zh'.split(' ');
@@ -125,7 +125,7 @@ export function checkAnswer(read, said, country, { today = localToday(), known =
     ...unread.map((key) => `\`${key}\` is "${read[key]}", and that does not say what it comes to for a year before tax. Use null, and ask them for that figure in \`follow_up\`.`),
     ...unnamed.map((name) => `they never named "${name}". Leave it out.`),
     typeof read.notice === 'number' && read.notice > 0 && !/[1-9]|week|month|day|half|one|two|three|six|fortnight/i.test(plainDigits(inDigits(said))) && !namesLength(said) && 'they gave no notice period. Use null for `notice`.',
-    read.start && !isStart(read.start, said) && '`start` needs their own words, copied, for the month, the day, the event or the condition they named. A length of time by itself is `notice`.',
+    read.start && !isStart(read.start, said) && '`start` needs their own words, copied, for the month, the day, the event or the condition they named. A length of time by itself is `notice`. A day that no calendar has is null.',
     read.permit_ends && !namedDay(read.permit_ends, said, today) && noDay('permit_ends'),
     inventedNumber({ note: read.note }, said),
     known && read.follow_up && inventedNumber({ follow_up: [read.follow_up.ask, ...read.follow_up.options].join(' ') }, `${said} ${known}`),

@@ -335,6 +335,14 @@ title_filter:
     - "Customer Care Agent"
     - "Kundenbetreuung"
 
+# -- Another title filter for the wide search --
+# Read only by `scan-ats-full.mjs`, in place of title_filter and with the same
+# parts. Thousands of companies have more titles that nearly match than your own
+# list has, so it can be stricter.
+#
+# title_filter_full:
+#   positive: ["AI Engineer", "Machine Learning Engineer"]
+
 # -- Domain filter (reverse sweep only, opt-in) --
 # Read ONLY by `scan-ats-full.mjs`, the reverse sweep that
 # walks every public ATS board instead of your tracked_companies. Commented out
@@ -480,7 +488,7 @@ title_filter:
 # agent/sources.yml without an entry here; one with the same name here replaces it.
 # Settings turns them on and off. Your own go here:
 #
-#   # A daily index of the boards of over 100 hiring systems. About 120 MB is read.
+#   # A daily index of the boards of over 100 hiring systems. About 90 MB is read.
 #   - name: Open job index
 #     provider: stapply
 #

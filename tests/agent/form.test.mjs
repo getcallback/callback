@@ -177,6 +177,9 @@ test('questions in the post come first, once each, and one the post does not hol
   assert.deepEqual(questionsFor(usual, ['How many hours a day do you want to work?', 'Notice period?', 'What is your age?'], post).map((q) => q.question), ['How many hours a day do you want to work?', 'Notice period?', 'Why do you want to work here?']);
   assert.deepEqual(questionsFor(usual), usual);
   assert.deepEqual(questionsFor([{ question: 'What is your expected salary?' }], ['Expected CTC?'], 'Send your CV. Expected CTC?').map((q) => q.question), ['Expected CTC?'], 'one question about pay is enough');
+  const pay = [{ question: 'What is your expected pay?' }];
+  for (const asks of ['What salary would you like?', 'How much do you want to earn?', 'What are your pay expectations at Lumen Labs?', 'State your expected salary and notice period.']) assert.deepEqual(questionsFor(pay, [asks], asks).map((q) => q.question), [asks], asks);
+  for (const asks of ['What are your equity expectations?', 'What is your current salary?', 'What is the lowest pay you would accept?']) assert.equal(questionsFor(pay, [asks], asks).length, 2, `${asks} is another question`);
 });
 
 test('a question about pay is left to them when the job pays more than they planned to ask for', async (t) => {

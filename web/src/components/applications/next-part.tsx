@@ -15,7 +15,7 @@ import { Done } from "./done";
 import { Send, SentToday, unsent, waitFor, Write } from "./message";
 import { PasteReply } from "./paste-reply";
 import { Meeting, Overlap } from "./reply-card";
-import { TestPart } from "./their-test";
+import { NoTest, TestPart } from "./their-test";
 
 const WRITE: Record<string, (company: string) => string> = {
   reply: (company) => `Reply to ${company}.`, follow_up: (company) => `Follow up with ${company}.`, thank_you: (company) => `Thank ${company} for the interview.`, chase: (company) => `Ask ${company} for news.`, withdraw: (company) => `Tell ${company} you are no longer applying.`, sooner: (company) => `Ask ${company} to answer faster.`,
@@ -100,8 +100,28 @@ function Coming({ application, kit, practice, planned, main }: { application: Ap
   );
 }
 
+/** They will not do the test, and nothing else is on with this company. */
+function Refused({ n, company, saving, onClose }: { n: string; company: string; saving: boolean; onClose: () => void }) {
+  const router = useRouter();
+  const [problem, setProblem] = useState<string | null>(null);
+  const undo = async () => {
+    const wrong = await send(`/api/applications/${n}/test`, "PATCH", { declined: false });
+    setProblem(wrong);
+    if (!wrong) router.refresh();
+  };
+  return (
+    <Band title={`You will not do the test from ${company}.`} why="I do not ask about it again, and the application stays open. They may still be waiting for it, so tell them in a line or two. If you no longer want this job, close it.">
+      {problem && <Note kind="problem" title={problem} />}
+      <div className="flex flex-wrap items-center gap-2">
+        <Button variant="secondary" disabled={saving} onClick={onClose}>Close it</Button>
+        <Button variant="ghost" onClick={undo}>Undo</Button>
+      </div>
+    </Band>
+  );
+}
+
 /** After applying: the one thing to do now. A test and an interview stand side by side, the nearest first, then the message whose day has come. */
-export function NextPart({ application, kit, people, practice, planned }: { application: Application; kit: Kit | null; people: Person[]; practice: string | null; planned: boolean }) {
+export function NextPart({ application, kit, people, practice, planned, saving, onClose }: { application: Application; kit: Kit | null; people: Person[]; practice: string | null; planned: boolean; saving: boolean; onClose: () => void }) {
   const { n, company, status, message, person, interview_on: day } = application;
   const draft = unsent(kit, application);
   const waiting = message && "on" in message && message.on > today();
@@ -140,6 +160,8 @@ export function NextPart({ application, kit, people, practice, planned }: { appl
       {now.purpose === "chase" && named}
     </Band>
   );
+  // Once they said no to the test, the application waits for the company, until they close it themselves.
+  const refused = Boolean(kit?.no_test) && status === "Assessment" && !coming && !answer && !note;
   const owed = application.promised.length > 0 && <Promised application={application} />;
   const noteFirst = Boolean(answer || coming || test || (now && now.purpose !== "chase"));
   const comes = coming && <Coming application={application} kit={kit} practice={practice} planned={planned} main={meeting || (!first && (!test || Boolean(later)))} />;
@@ -152,9 +174,10 @@ export function NextPart({ application, kit, people, practice, planned }: { appl
       {thanks && !application.test!.soon && note}
       {kit && test ? <TestPart application={application} kit={kit} test={test} main={!first && !later && !(thanks && !application.test!.soon)} beside={(!first && ask && <>{ask}{comes}</>) || (!later && comes) || (thanks && application.test!.soon && note)} />
         : coming ? comes
-        : pasteAt(application, kit, today()) === "top" ? <Band title={application.test ? `${company} sent you a test.` : `${company} wrote back.`} why={application.test ? "Paste what they sent. I will find the deadline and plan it with you." : "Paste it here and I will tell you what it means and write your reply."}><PasteReply n={n} company={company} main /></Band>
+        : pasteAt(application, kit, today()) === "top" ? <Band title={application.test ? `${company} sent you a test.` : `${company} wrote back.`} why={application.test ? "Paste what they sent. I will find the deadline and plan it with you." : "Paste it here and I will tell you what it means and write your reply."}><PasteReply n={n} company={company} main />{application.test && <NoTest n={n} />}</Band>
         : answer ? null
         : note ? note
+        : refused ? <Refused n={n} company={company} saving={saving} onClose={onClose} />
         : message && "stop" in message ? <Band title={message.out ? `You are done with ${company}.` : `${company} has not answered.`} why={message.stop}>{goOver}{named}</Band>
         : person ? <Band title={`Now ${company} has to answer.`} why={<>Only {person.written ? "the" : "a"} message to {person.name} is left for you. <a href="#follow-up" className="link">{person.written ? "Read your message and send it" : "See who it is"}</a></>} />
         : <Band title={owed ? `After that, ${company} has to answer.` : waiting && !goOver ? waitFor(message.on, company) : `Now ${company} has to answer.`} why={waiting ? (kit?.hear_by ? message.why : `If they do not answer by ${goOver ? onDay(message.on).replace(/^on /, "") : "then"}, I will help you write a short note.`) : "I will tell you when it is time to write."}>{goOver}{named}</Band>}
@@ -162,6 +185,7 @@ export function NextPart({ application, kit, people, practice, planned }: { appl
       {noteFirst && owed}
       {kit?.promised?.filter(({ done }) => done === today()).map(({ what }) => <Done key={what} title={`Done: ${what}`} path={`/api/applications/${n}`} method="PATCH" body={{ promised: what, done: false }} />)}
       {kit?.test?.sent === today() && <Done title="You sent the test in." path={`/api/applications/${n}/test`} />}
+      {!refused && kit?.no_test === today() && <Done title="You said no to the test." path={`/api/applications/${n}/test`} method="PATCH" body={{ declined: false }} />}
       {!now && !answer && <SentToday application={application} />}
     </div>
   );

@@ -54,14 +54,24 @@ const hash = (words) => createHash('sha256').update(words).digest('hex').slice(0
 /** The site a link is on, when it is one that people know by name. */
 const siteOf = (url) => refusesSoftware(url) || null;
 
-/** Whether an email or pasted words look like a list of jobs: links to two places where jobs stand, and the way out that every alert has. When I am wrong here, whoever reads it notices, and hands it on. */
-export const looksLikeAlert = ({ text: words, links }) => /unsubscribe|job alert|e-?mail (?:preferences|settings)|abbestellen|abmelden|desuscri|darse de baja|descadastr|cancelar (?:a )?(?:inscri|assinatura|subscri)|se d[ée]sabonner|सदस्यता|अनसब्सक्राइब/i.test(words)
-  && new Set(links.filter((url) => refusesSoftware(url) || isJobBoard(url) || boardOfPosting(url))).size > 1;
+const isJobPlace = (url) => Boolean(refusesSoftware(url) || isJobBoard(url) || boardOfPosting(url));
+/** The page of one job carries its number. */
+const isOneJob = (url) => isJobPlace(url) && /\d{5}/.test(url);
+/** A list says less than this about each of its jobs, and a post that links to others says more. */
+const WORDS_A_JOB = 30;
+/** Whether an email or pasted words look like a list of jobs: links to two places where jobs stand, and the way out that every alert has, or without that end three jobs in few words. When I am wrong here, whoever reads it notices, and hands it on. */
+export const looksLikeAlert = ({ text: words, links }) => (jobsLinked(links) > 2 && words.split(/\s+/).length < jobsLinked(links) * WORDS_A_JOB) || /unsubscribe|job alert|e-?mail (?:preferences|settings)|abbestellen|abmelden|desuscri|darse de baja|descadastr|cancelar (?:a )?(?:inscri|assinatura|subscri)|se d[ée]sabonner|सदस्यता|अनसब्सक्राइब/i.test(words)
+  && new Set(links.filter(isJobPlace)).size > 1;
+const jobsLinked = (links) => new Set(links.filter(isOneJob)).size;
+
+const idOf = (mails) => hash(mails.map((mail) => flat(withoutLinks(mail.text))).sort().join('\n'));
+/** They gave me these words before, and I found then that they are an alert. */
+export const isKept = (mail, root) => loadAlert(idOf([mail]), root) !== null;
 
 /** Keep what they brought, to be read by `readAlert`. The same emails given again are one alert, with what I found then. @param {{ text: string, links: string[] }[]} mails @returns {string} its id */
 export function keepAlert(mails, root) {
   const all = [...new Map(mails.map((mail) => [flat(withoutLinks(mail.text)), mail])).values()];
-  const id = hash(all.map((mail) => flat(withoutLinks(mail.text))).sort().join('\n'));
+  const id = idOf(all);
   const now = Date.now();
   for (const old of loadAlerts(root)) if (now - Date.parse(old.at) > KEPT_FOR_DAYS * 86_400_000) rmSync(fileOf(old.id, root), { force: true });
   if (!loadAlert(id, root)) writeWhole(fileOf(id, root), JSON.stringify({ id, at: new Date(now).toISOString(), from: [...new Set(all.flatMap(({ links }) => links.map(siteOf)).filter(Boolean))].slice(0, 5), mails: all, jobs: [] }, null, 1));

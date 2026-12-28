@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { changeNote, hasLeft, namedNotice, noticeDays, readNotes, startFields, startWhen, yearsOf } from "../../src/lib/you/notes.mjs";
+import { changeNote, hasLeft, namedNotice, noSuchDay, noticeDays, readNotes, startFields, startWhen, yearsOf } from "../../src/lib/you/notes.mjs";
 
 const profile = `# About me
 candidate:
@@ -117,6 +117,12 @@ test("a month, a day or an event is an answer to when they can start, and takes 
   const { files } = changeNote({ profile: "cover_letter:\n  notice_period_days: 60\n", notes: "", brief: "" }, "notice", "June 2027");
   assert.equal(readNotes(files.profile, "").notice, "June 2027");
   assert.equal(readNotes(changeNote(files, "notice", 30).files.profile, "").notice, "30 days after you sign");
+});
+
+test("a day that no calendar has is no day to start, however it is written", () => {
+  for (const said of ["31 February", "from 30 Feb", "31st of June", "February 31", "Feb. 30, 2027", "29 February 2027", "2027-02-31", "31/02/2027", "31.4.27", "I left, and can start on 31 April"]) assert.deepEqual([startWhen(said), noSuchDay(said).slice(0, 12)], [null, "There is no "], said);
+  assert.match(noSuchDay("from 31 february on"), /^There is no 31 February\./);
+  for (const said of ["28 February", "29 February", "29 February 2028", "31 May", "June 2027", "12/31/2027", "31/12/2027", "2027-06-15", "in 60 days", "my notice ends in Feb, 30 days from now", "after Feb 30 days"]) assert.equal(noSuchDay(said), "", said);
 });
 
 test("someone who has left can start now or on the day they say, and a form never hears how they left", () => {

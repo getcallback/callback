@@ -94,3 +94,23 @@ test('a file that could not be read is named on Today, with where its words are 
   assert.match(shown()[0].lines[2], /Your copy from \w+,? 3 January may have them\. Bring them back before you save a new copy\.$/);
   assert.deepEqual(shown(Date.now() + 7 * DAY), [], 'said for a week');
 });
+
+test('a line of my smaller lists that I cannot read is named too, and what is no entry is left alone', (t) => {
+  const root = folder(t);
+  const lists = {
+    'might-be-hiring.jsonl': [['{"company":"Quill","signal":"New funding"}', ''], '{"company":"Fern","signal":"New off'],
+    'contacts.tsv': [['# name\tcompany', 'Ada Ashby\tQuill'], 'Noor Vale  Fern  recruiter'],
+    'follow-ups.md': [['# Follow-ups', 'Call before noon.', '- a note of mine', '| num | appNum | date | company | role | channel | contact | notes |', '|---|---|---|---|---|---|---|---|', '| | | | | | | | |', '| 1 | 1 | 2026-01-02 | Quill | Engineer | Email | Ada | |', '- next #1 2026-01-09 (set 2026-01-02)', '- cleared #2 2026-01-03', '- moved #4 → #2 (2026-01-02)', '- 2026-01-04 · #1 Quill — called'], '| 2 | 1 | 5 January | Quill | Engineer | Email | Ada | |', '- next 1 2026-01-12', '- 2026-01-05 · Quill — wrote'],
+    'assessments.tsv': [['# the log', '2026-01-02\tQuill\t1\tEmail\tA parser'], '2026-01-02\tFern\t2'],
+    'blacklist.md': [['# Company Blacklist', '- a rule of the file', '', '| Company | Since |', '|---|---|', '| Quill | 2026-01-02 |'], '| | 2026-01-02 | company | |', 'Fern | 2026-01-02', 'Harrow'],
+  };
+  const put = (name, lines) => writeFileSync(path.join(root, 'data', name), `${lines.join('\r\n')}\r\n`);
+  for (const [name, [good]] of Object.entries(lists)) put(name, good);
+  assert.deepEqual(rowsLeftOut(root), []);
+  for (const [name, [good, ...bad]] of Object.entries(lists)) put(name, [...good, ...bad]);
+  assert.deepEqual(rowsLeftOut(root).map(({ file, key }) => [file, key]), Object.entries(lists).flatMap(([name, [, ...bad]]) => bad.map((line) => [`data/${name}`, line])));
+  assert.match(rowsLeftOut(root)[1].say, /^Line 3 is not written like the others: "Noor Vale Fern recruiter"\. Start it with the name, a tab and the company\.$/);
+  const notes = todayNow({ applications: [], jobs: [] }, root, { now: Date.parse('2026-01-10T09:00') }).unread;
+  assert.deepEqual(notes.map(({ title }) => title), ['one row of data/might-be-hiring.jsonl', 'one row of data/contacts.tsv', '3 rows of data/follow-ups.md', 'one row of data/assessments.tsv', '3 rows of data/blacklist.md'].map((what) => `I cannot read ${what}.`));
+  assert.deepEqual([notes[0].lines.at(-1), notes[4].lines.at(-1)], ['Until it is right, I go on without it. I changed nothing in the file.', 'Until they are right, I go on without them. I changed nothing in the file.']);
+});

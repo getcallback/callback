@@ -34,3 +34,19 @@ export async function claudeReady(): Promise<{ installed: boolean; old?: boolean
   if (await isOld(callbackRoot())) return { installed: true, old: true, signedIn: false, by_hand };
   return { installed: true, by_hand, signedIn: !wasRefused(callbackRoot()) && (await signedInAs(bin, claudeEnv(process.env, callbackRoot()))) !== null };
 }
+
+export type Claude = { installed: boolean; old?: boolean; signedIn: boolean };
+// A page and /api/account each get their own copy of this module, and what one of them found the other has to know.
+const shared = globalThis as { callbackClaude?: Promise<Claude> };
+export const keepClaude = (found: Claude) => { shared.callbackClaude = Promise.resolve(found); };
+
+/** A page does not wait longer than this for Claude Code to say who is signed in. */
+const WAIT_MS = 2_000;
+/** What I know of their Claude while I make a page, so that a note about it stands there from the start. Only the first page asks. After that the menu does, through `/api/account`. */
+export async function claudeNow(): Promise<Claude> {
+  const look = async () => {
+    const { installed, old, signedIn } = await (shared.callbackClaude ??= claudeReady());
+    return { installed, old, signedIn: signedIn && !(await accountModule()).wasRefused(callbackRoot()) };
+  };
+  return (await Promise.race([look(), new Promise<null>((resolve) => { setTimeout(resolve, WAIT_MS, null); })])) ?? { installed: true, signedIn: true };
+}

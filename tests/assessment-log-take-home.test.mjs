@@ -177,3 +177,21 @@ ok('CLI: --flag=value with an embedded newline or U+2028 behaves like the separa
   assert.strictEqual(eqLs.r.status, sepLs.r.status, describeSpawn(eqLs.r, 'equals form diverged from separated'));
   assert.strictEqual(eqLs.row, sepLs.row);
 });
+ok('CLI: a full disk leaves no half row, and a row waits for whoever has the log', () => {
+  const root = mkdtempSync(join(tmpdir(), 'al-full-'));
+  const log = join(root, 'data', 'assessments.tsv');
+  const add = (subject, { env, node = [] } = {}) => spawnSync(NODE, [...node, join(ROOT, 'engine/assessment-log.mjs'), 'add', '--kind', 'take-home', '--company', 'ExampleCorp', '--platform', 'portal', '--subject', subject], {
+    cwd: root, encoding: 'utf-8', env: { ...process.env, CALLBACK_ROOT: root, ...env },
+  });
+  try {
+    assert.equal(add('First').status, 0);
+    const before = readFileSync(log, 'utf-8');
+    const full = add('Second', { node: ['--require', join(ROOT, 'tests/helpers/full-disk.cjs')], env: { CALLBACK_TEST_FULL: 'assessments' } });
+    assert.ok(exitedNonZero(full), describeSpawn(full, 'a full disk must be an error'));
+    assert.equal(readFileSync(log, 'utf-8'), before);
+    mkdirSync(`${log}.lock`);
+    const held = add('Third', { env: { CALLBACK_PIPELINE_LOCK_TIMEOUT_MS: '100' } });
+    assert.ok(exitedNonZero(held), describeSpawn(held, 'somebody else has the log'));
+    assert.equal(readFileSync(log, 'utf-8'), before);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});

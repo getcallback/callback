@@ -7,7 +7,7 @@ import path from 'node:path';
 import { awayIn, BUSY, ClaudeLimitError, MISSING, OLD, OUT } from '../../agent/claude.mjs';
 import { asOneStep } from '../../agent/kits.mjs';
 import { NO_LINE } from '../../agent/online.mjs';
-import { addWork, alive, isBack, listWork, pauseWork, reasonFor, removeWork, restWork, runQueue, seePages, seeWork, stopWork, waitFor, wakeWork, watchWork, WorkBusyError } from '../../agent/work.mjs';
+import { addWork, alive, isBack, listWork, pastWork, pauseWork, reasonFor, removeWork, restWork, runQueue, seePages, seeWork, stopWork, waitFor, wakeWork, watchWork, WorkBusyError } from '../../agent/work.mjs';
 
 function scratch(t) {
   const root = mkdtempSync(path.join(os.tmpdir(), 'callback-work-'));
@@ -368,6 +368,22 @@ test('what is done goes after a month, and what they said, what failed and the l
   had('backup', 'all', 0);
   await runQueue(async () => {}, root);
   assert.deepEqual(listWork(root).map(({ id }) => id).sort(), ['backup--all', 'cv--a', 'lines--talk', 'message--2', 'people--3', 'people--4', 'people--5', 'reply--1', 'reply--2']);
+});
+
+test('what was done and is asked for again stays on the day it was done, without their words, and goes after a month', async (t) => {
+  const root = scratch(t);
+  const run = async (input) => { addWork({ kind: 'cv', subject: 'a', label: 'CV for Acme', input }, root); await runQueue(async () => ({ pages: 1 }), root, { idleMs: 5 }); };
+  await run({ wish: 'Shorter' });
+  await run({ wish: 'More about Kafka' });
+  await run({ wish: 'More about Kafka' });
+  assert.equal(listWork(root).length, 1, 'the queue has it once');
+  assert.deepEqual(pastWork(root).map(({ label, status, input }) => [label, status, input]), [['CV for Acme', 'done', null], ['CV for Acme', 'done', null]]);
+  const month = path.join(root, 'data', 'work', 'past');
+  const old = { ...pastWork(root)[0], endedAt: new Date(Date.now() - 31 * 86_400_000).toISOString() };
+  writeFileSync(path.join(month, `${old.id}-${Date.parse(old.endedAt)}.json`), JSON.stringify(old));
+  assert.equal(pastWork(root).length, 3);
+  await runQueue(async () => {}, root);
+  assert.equal(pastWork(root).length, 2);
 });
 
 test('a clock that is far ahead when the computer starts clears nothing that was done today', async (t) => {

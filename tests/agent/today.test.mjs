@@ -5,7 +5,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { SIGNED_OUT } from '../../agent/claude.mjs';
 import { halfDone } from '../../agent/interview.mjs';
-import { copyDue, daysSinceVisit, naukriDue, notToday, pauseNow, screenNow, setPause, stuck, today, todayNow, visited, whileAway } from '../../agent/today.mjs';
+import { byToday, copyDue, daysSinceVisit, naukriDue, notToday, pauseNow, screenNow, setPause, stuck, today, todayNow, visited, whileAway } from '../../agent/today.mjs';
 import { avoider } from '../../agent/jobs.mjs';
 import { cannotSave } from '../../agent/work.mjs';
 
@@ -188,7 +188,7 @@ test('after a while away the dates that passed come first, and "nothing is lost"
     application({ n: '5', company: 'Late Co', late: true, job_id: 'a' }), application({ n: '6', company: 'Ahead', stage: 'interview', status: 'Interview', interview_on: '2026-01-15' }), application({ n: '7', company: 'Before', stage: 'offer', status: 'Offer', answer_by: '2026-01-02' }),
   ], [{ ...job, read: { closes_on: '2026-01-14' } }]);
   assert.equal(title, 'You were away for 10 days.');
-  assert.equal(lines[0].replaceAll('day,', 'day'), 'These dates passed: the test from Orbit on Monday 5 January, your answer to the offer from Sol on Friday 9 January, your interview with Kite on Tuesday 13 January, and the closing date at Late Co on Wednesday 14 January. What you can still do is below.');
+  assert.equal(lines[0].replaceAll('day,', 'day'), 'These dates passed: the test from Orbit on Monday 5 January, your answer to the offer from Sol on Friday 9 January, your interview with Kite on Tuesday 13 January, and the closing date at Late Co on Wednesday 14 January. What you can still do is below, and the rest is on Applications.');
   assert.equal(lines[1], 'Tern still waits for your reply.');
   const kept = back([application(), application({ n: '2', stage: 'interview', status: 'Interview', interview_on: '2026-01-16' })]);
   assert.deepEqual([kept.title, kept.lines], ['You were away for 10 days. Nothing is lost.', ['I found nothing new worth your time.']]);
@@ -475,6 +475,18 @@ test('the short exercise waits for a day when nobody waits for them, and "Not to
   assert.deepEqual(['2026-03-04', '2026-03-05'].map((day) => Boolean(on(day))), [false, true], 'a second press on one day changes nothing');
   notToday(root, '2026-03-05');
   assert.deepEqual(['2026-03-06', '2026-03-07'].map((day) => Boolean(on(day))), [false, true], 'and said twice in a row it holds for two days');
+});
+
+test('the list of applications puts the same company first as Today, and what Today leaves out comes after', () => {
+  const now = Date.parse('2026-03-02T09:00:00');
+  const applications = [
+    application({ n: '4', company: 'Quiet', stage: 'interview', status: 'Interview', yours: false, due: null, message: { purpose: 'chase', on: '2026-03-20' }, interview_on: '2026-02-27' }),
+    application({ n: '1', company: 'Oak', stage: 'interview', status: 'Interview', interview_on: '2026-03-12' }),
+    application({ n: '2', company: 'Red', stage: 'applied', status: 'Applied', wrote: true }),
+  ];
+  const { next, waiting } = today({ applications, jobs: [], now });
+  assert.deepEqual([next, ...waiting].map(({ company }) => company), ['Red', 'Oak']);
+  assert.deepEqual(byToday(applications, os.tmpdir(), now).map(({ company }) => company), ['Red', 'Oak', 'Quiet']);
 });
 
 test('when nothing can be saved Today still opens, because it is where I say so', { skip: process.platform === 'win32' || process.getuid() === 0 }, (t) => {

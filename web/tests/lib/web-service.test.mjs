@@ -31,6 +31,12 @@ test("carriedEnv keeps only set variables, in the carried order", () => {
   assert.ok(CARRIED_ENV.includes("CALLBACK_CODE_ROOT"), "an isolated web runtime finds the engine scripts through it");
 });
 
+test("what starts at login knows the proxy and the folder for copies, but never a password in the address of a proxy", () => {
+  const env = { HTTPS_PROXY: "http://proxy.example:8080", no_proxy: "localhost", CALLBACK_BACKUP_DIR: "/disk/copy", CALLBACK_TRUST_PROXY_EGRESS: "1" };
+  assert.deepEqual(Object.fromEntries(carriedEnv(env)), env);
+  assert.deepEqual(carriedEnv({ HTTPS_PROXY: "http://tara:secret@proxy.example:8080", https_proxy: "tara:secret@proxy.example:8080" }), []);
+});
+
 test("carriedEnv refuses a value that would not survive a plist and a unit", () => {
   for (const bad of ['a"b', "a\nb", "a\rb", "a\0b"]) {
     assert.throws(() => carriedEnv({ CALLBACK_ROOT: bad }), /CALLBACK_ROOT must not contain/);

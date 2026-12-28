@@ -16,7 +16,7 @@ import { leftOpen } from '../web/src/lib/calls.mjs';
 import { namesPay } from '../web/src/lib/money.mjs';
 import { approvedCv, forbiddenPhrases, hidePrivatePay, keepsPay, neverSay, noticeWords, privatePay, profileSections, TEMPLATE, voice, whatTheyEarn, whyLooking } from './person.mjs';
 import { knownOf, theirWords } from './told.mjs';
-import { dayWords, invitations } from './timeline.mjs';
+import { countriesOf, dayWords, invitations, workingDayBy } from './timeline.mjs';
 
 const PROMPT = path.join(path.dirname(fileURLToPath(import.meta.url)), 'prompts', 'message.md');
 const PURPOSES = Object.freeze({ reply: 'Reply to what the company wrote', follow_up: 'Follow up on an application', intro: 'Introduce themselves to someone at the company, who has never heard of them unless the engineer says so', thank_you: 'Thank an interviewer', chase: 'Ask where things stand after an interview, a test or a date they gave, in two or three warm sentences', withdraw: 'Tell the company they are out, because they took another job', more_time: 'Ask for more time to answer their offer', sooner: 'Ask whether they can decide sooner, because the engineer has an offer from another company', after_no: 'Thank the company after it said no, and leave the door open' });
@@ -59,11 +59,11 @@ const WANTS_CV = /\b(?:send|share|attach|forward|provide|e-?mail)\b(?:[ ,]+(?:(?
 
 /** What has happened with this company, as the application has it. */
 const talkOf = (on, about) => `${dayWords(on)}${about?.round_name ? `, ${about.round_name}` : ''}${about?.with?.length ? `, with ${about.with.join(' and ')}` : ''}.`;
-const soFar = ({ interview_on: on, interview, met, test, hear_by: by, offered, replies = [] }) => [
+const soFar = ({ interview_on: on, interview, met, test, no_test, hear_by: by, offered, replies = [] }) => [
   ...replies.filter(({ call, kept, scam, elsewhere }) => call && kept && !scam && !elsewhere).map(({ at, facts }) => hidePrivatePay(`They talked on the phone on ${dayWords(localToday(new Date(at)))}. ${facts.map(({ says }) => says).join(' ')}`)),
   met && `The interview before: ${talkOf(met.on, met)}`, on && `Their interview: ${talkOf(on, interview)}`,
   // I only know that nobody told me, and a talk after that day says that the company had it.
-  test?.sent ? `They sent the test on ${dayWords(test.sent)}.` : test?.on && test.on < localToday() && ![on, met?.on].some((day) => day > test.on) && `The test was due on ${dayWords(test.on)}, and I do not know whether they sent it.`, by && `The company said it would write by ${dayWords(by)}.`,
+  test?.sent ? `They sent the test on ${dayWords(test.sent)}.` : no_test ? 'They decided not to do the test.' : test?.on && test.on < localToday() && ![on, met?.on].some((day) => day > test.on) && `The test was due on ${dayWords(test.on)}, and I do not know whether they sent it.`, by && `The company said it would write by ${dayWords(by)}.`,
   offered && 'The company made them an offer.',
 ].filter(Boolean).join('\n');
 
@@ -103,7 +103,9 @@ export async function writeMessage({ job, post = '', purpose, channel, person = 
   const carries = purpose === 'thank_you' && job.review && job.review.on === job.interview_on ? job.review.thank_you.map((point) => `- ${point}`).join('\n') : '';
   const more = purpose === 'more_time' && until ? `The company wants an answer to its offer${job.answer_by ? ` by ${dayWords(job.answer_by)}` : ''}. They ask for until ${dayWords(until)}.` : purpose === 'chase' && !job.interview_on && invitations(job).length ? 'The company asked to talk, and no day is set yet. That day is what the engineer asks for.' : '';
   const hand = purpose === 'sooner' ? job.in_hand : null;
-  const has = hand ? `The engineer has an offer from another company${hand.by ? ` and has to answer it by ${dayWords(hand.by)}.` : '. Nobody said by which day they have to answer it, so name no day for it.'}` : '';
+  // Nobody at the company answers on a weekend, so a day there that is one leaves them less time than it says.
+  const hear = hand?.by && workingDayBy(hand.by, countriesOf(job));
+  const has = hand ? `The engineer has an offer from another company${hand.by ? ` and has to answer it by ${dayWords(hand.by)}.${hear < hand.by && hear >= localToday() ? ` That day is on a weekend, so the engineer asks to hear from the company by ${dayWords(hear)}.` : ''}` : '. Nobody said by which day they have to answer it, so name no day for it.'}` : '';
   const taken = purpose === 'reply' && Boolean(job.clash);
   const { times = [], picked = null, none = false } = (purpose === 'reply' && job.choice) || {};
   const open = times.length > 0 && !picked && !none;

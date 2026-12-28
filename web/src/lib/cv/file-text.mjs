@@ -7,6 +7,7 @@ const REASONS = /** @type {const} */ ([
   [/no text layer|no readable text/i, "That file is a picture, with no words in it I can read. Choose the Word file it was made from, or tell me what is on it."],
   [/took too long/i, "Your computer is busy, and reading that file took too long. Try it again, or paste the text instead."],
   [/more than [\d,]+ (?:pages|characters)/i, "That is longer than any CV. Give me just the CV."],
+  [/^That \.docx/, "I could not read that file. If Word opens it, save it there as a PDF and choose the PDF. If not, paste the text instead."],
 ]);
 
 /**

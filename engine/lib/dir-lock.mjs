@@ -17,7 +17,7 @@
 // (EPERM, EACCES, EBUSY), so it counts as held.
 
 import { spawnSync } from 'child_process';
-import { mkdirSync, rmSync, statSync, existsSync, writeFileSync, readFileSync } from 'fs';
+import { accessSync, constants, mkdirSync, rmSync, statSync, existsSync, writeFileSync, readFileSync } from 'fs';
 import { join, dirname } from 'path';
 import { randomUUID } from 'crypto';
 import os from 'os';
@@ -136,8 +136,8 @@ function sameLockDirectory(left, right) {
 
 /**
  * Windows answers EPERM or EACCES, not only EEXIST, while another process creates or removes the directory. As a
- * failure it would kill a waiting writer and lose its line. A real lack of permission ends as a timeout that names
- * this error.
+ * failure it would kill a waiting writer and lose its line. A lack of permission that acquireDirLock() cannot see
+ * before it waits ends as a timeout that names this error.
  * @param {unknown} err
  * @returns {err is NodeJS.ErrnoException}
  */
@@ -589,6 +589,8 @@ export async function acquireDirLock(lockDir, options) {
 
   // A new install may have no data/ yet.
   if (options.createParent) mkdirSync(dirname(lockDir), { recursive: true });
+  // Nobody holds a lock in a folder that is closed to us, and waiting for it would take minutes and end as "busy".
+  accessSync(dirname(lockDir), constants.W_OK);
 
   for (;;) {
     // First and on every pass: the checks below do not run after each outcome.

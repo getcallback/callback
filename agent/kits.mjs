@@ -1,6 +1,6 @@
 /** Everything prepared for one application, in data/applications/<report number>.json, and the way every file of ours is read and written. setup.mjs needs this before the parts are here, so it may import nothing from node_modules. */
 import { randomUUID } from 'node:crypto';
-import { accessSync, constants, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { accessSync, constants, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { DirLockTimeoutError, releaseOrWarn, tryAcquireDirLockSync } from '../engine/lib/dir-lock.mjs';
 import { renameSyncWithRetry } from '../engine/lib/rename-retry.mjs';
@@ -59,32 +59,41 @@ export function readShared(file, read = readJson) {
 
 /** The disk is full, or I may not write there. */
 export const isUnsaved = (err) => /^(ENOSPC|EDQUOT|EACCES|EPERM|EROFS)$/.test(err.code);
+/** The same in a sentence for them, or null for any other error. */
+export const whyUnsaved = (err) => (!isUnsaved(err) ? null : /^E(NOSPC|DQUOT)$/.test(err.code) ? 'There is no room left on this computer, so I could not save my work. Make some room, then try again.' : 'This computer does not let me write in my own folder, so I could not save my work. Restart it, then try again.');
+/** Some pages show the words of an error as they are. Its code and its path stay with it, for the log. */
+const toldPlainly = (err) => { err.message = whyUnsaved(err) ?? err.message; return err; };
 
 /** Write a file of ours whole or not at all. The app and the worker can both be saving. @param {string | Buffer} content */
-export function writeWhole(file, content) {
-  mkdirSync(path.dirname(file), { recursive: true });
+export function writeWhole(named, content) {
+  const file = existsSync(named) ? realpathSync(named) : named; // they can keep a file elsewhere and have a link to it here
   const temp = `${file}.${randomUUID()}.tmp`;
   try {
+    mkdirSync(path.dirname(file), { recursive: true });
     // On the disk before it takes the name, or a computer that goes off could keep the name and lose the words.
     writeFileSync(temp, content, { mode: statSync(file, { throwIfNoEntry: false })?.mode, flush: true });
     renameSyncWithRetry(temp, file);
   } catch (err) {
     rmSync(temp, { force: true });
-    throw err;
+    throw toldPlainly(err);
   }
 }
 
 /** Read, change and write a file as one step. The app and the worker write the same ones, and neither may undo the other. */
 export function asOneStep(file, step) {
   const lockDir = `${file}.lock`;
-  mkdirSync(path.dirname(file), { recursive: true });
-  accessSync(path.dirname(file), constants.W_OK); // or it would wait for a lock that nobody may make
   const started = Date.now();
   let lock;
-  // The other one is done within a few thousandths of a second, so this waits in place.
-  while (!(lock = tryAcquireDirLockSync(lockDir, { staleMs: 2_000 }))) {
-    if (Date.now() - started > 5_000) throw new DirLockTimeoutError(lockDir, 5_000);
-    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5);
+  try {
+    mkdirSync(path.dirname(file), { recursive: true });
+    accessSync(path.dirname(file), constants.W_OK); // or it would wait for a lock that nobody may make
+    // The other one is done within a few thousandths of a second, so this waits in place.
+    while (!(lock = tryAcquireDirLockSync(lockDir, { staleMs: 2_000 }))) {
+      if (Date.now() - started > 5_000) throw new DirLockTimeoutError(lockDir, 5_000);
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5);
+    }
+  } catch (err) {
+    throw toldPlainly(err);
   }
   try {
     return step();

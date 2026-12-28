@@ -3,6 +3,7 @@ import { mkdirSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
 import { withPipelineLock } from '../engine/pipeline-lock.mjs';
+import { parseContacts } from '../engine/contacts.mjs';
 import { asciiFold } from '../engine/lib/ascii-fold.mjs';
 import { canonicalCountryName, hasWholeWord, isCountryKeyword } from '../engine/providers/_country.mjs';
 import { locationNameVariants } from '../engine/providers/_location-names.mjs';
@@ -10,15 +11,8 @@ import { GENERIC_DESCRIPTORS, LEGAL_SUFFIXES, companiesMatchIgnoringCorporateFor
 import { readJson, readText, writeWhole } from './kits.mjs';
 import { wherePerson } from './person.mjs';
 
-function loadPeople(root = getCallbackRoot()) {
-  return readText(path.join(root, 'data', 'contacts.tsv')).split('\n')
-    .filter((line) => line.trim() && !line.startsWith('#'))
-    .map((line) => {
-      const [name, company, type, title, , email, link, , notes] = line.split('\t').map((cell) => cell?.trim() ?? '');
-      return { name, company, type, title, email, link: /^https:\/\//.test(link) ? link : '', notes: notes ?? '' };
-    })
-    .filter((person) => person.name && person.company);
-}
+const loadPeople = (root = getCallbackRoot()) => parseContacts(readText(path.join(root, 'data', 'contacts.tsv'))).contacts
+  .map(({ name, company, type, title, email, linkedin, notes }) => ({ name, company, type, title, email, link: /^https:\/\//.test(linkedin) ? linkedin : '', notes }));
 
 /** "Acme (listed as Beta)" is Acme. */
 export const companyKey = (name) => normalizeCompany(String(name ?? '').replace(/\s*\([^()]*\)\s*$/, '')) || normalizeCompany(String(name ?? ''));
@@ -46,17 +40,18 @@ const webAddress = (text) => {
   return /^https?:\/\//i.test(url ?? '') && URL.canParse(url) ? url : '';
 };
 
-/** Signs that a company may hire soon, newest first. Never a confirmed opening. */
-function loadSignals(root) {
-  return readText(path.join(root, 'data', 'might-be-hiring.jsonl')).split('\n').flatMap((line) => {
-    try {
-      const { company, website, signal, signal_date: date, signal_url: url, why_fits: why, who, who_url: whoUrl } = JSON.parse(line);
-      return company && signal ? [{ company, website: webAddress(website), signal, date: date ?? null, url: webAddress(url), why: why ?? '', who: who ?? null, whoUrl: webAddress(whoUrl) }] : [];
-    } catch {
-      return []; // blank, or a line still being written
-    }
-  }).sort((a, b) => String(b.date ?? '').localeCompare(String(a.date ?? '')));
-}
+/** Signs that a company may hire soon, one on each line. */
+export const signalsIn = (text) => text.split('\n').flatMap((line) => {
+  try {
+    const { company, website, signal, signal_date: date, signal_url: url, why_fits: why, who, who_url: whoUrl } = JSON.parse(line);
+    return company && signal ? [{ company, website: webAddress(website), signal, date: date ?? null, url: webAddress(url), why: why ?? '', who: who ?? null, whoUrl: webAddress(whoUrl) }] : [];
+  } catch {
+    return []; // blank, or one that Today names (unread.mjs)
+  }
+});
+
+/** The newest first. Never a confirmed opening. */
+const loadSignals = (root) => signalsIn(readText(path.join(root, 'data', 'might-be-hiring.jsonl'))).sort((a, b) => String(b.date ?? '').localeCompare(String(a.date ?? '')));
 
 /** The file a company's notes are kept in. A name in any script gets its own. */
 export const companyFile = (name) => `${companyKey(name).replace(/[^\p{L}\p{N}]+/gu, '-') || 'company'}.json`;

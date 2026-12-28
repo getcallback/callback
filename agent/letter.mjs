@@ -20,6 +20,7 @@ import { classifyApplyQuestion, holdsYears } from '../web/src/lib/apply/blank-un
 import { aboutPay, asksPresentPay, isSensitiveQuestion } from '../web/src/lib/apply/sensitive-questions.mjs';
 import { shownUrl } from '../web/src/lib/cv-page/one-row.mjs';
 import { inDigits, moneyIn } from '../web/src/lib/money.mjs';
+import { spacedPhone } from '../web/src/lib/you/start.mjs';
 
 const CODE_ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const TEMPLATE = path.join(CODE_ROOT, 'templates', 'one-page', 'cv-template.one-page.html');
@@ -32,7 +33,7 @@ export const shortCompany = (name) => String(name).replace(/(?:[,\s]+(?:private|
 
 export function letterHtml({ company, title, letter, letter_to: to }, { full_name: name, email, phone, linkedin } = {}, paper = 'a4') {
   const style = readFileSync(TEMPLATE, 'utf8').match(/<style>([\s\S]*?)<\/style>/)[1].replace('{{PAGE_WIDTH}}', PAGE_WIDTHS[paper]);
-  const contact = [email, phone, linkedin && shownUrl(linkedin)].filter(Boolean).map(escape).join(' &nbsp;|&nbsp; ');
+  const contact = [email, phone && spacedPhone(String(phone)), linkedin && shownUrl(linkedin)].filter(Boolean).map(escape).join(' &nbsp;|&nbsp; ');
   const body = [title && `Application for ${title}`, `Hi ${to ?? `${shortCompany(company)} team`},`, ...letter.trim().split(/\n{2,}/), `Kind regards,\n${name ?? ''}`].filter(Boolean).map((part) => `<p>${escape(part).replace(/\n/g, '<br>')}</p>`).join('\n');
   return `<!DOCTYPE html>\n<html lang="en"><head><meta charset="UTF-8"><title>${escape(name)}, letter to ${escape(company)}</title><style>${style}${LETTER_STYLE}</style></head>\n<body><div class="page"><h1>${escape(name)}</h1><div class="contact">${contact}</div>\n${body}\n</div></body></html>\n`;
 }

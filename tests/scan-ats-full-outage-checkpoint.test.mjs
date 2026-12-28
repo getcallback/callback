@@ -1,6 +1,6 @@
 // A sweep that the resolver stops (EAI_AGAIN) must keep its checkpoint for a resume, and one that ends normally
 // (ENOTFOUND: dead boards) must delete it. The whole run goes with a stubbed dns.lookup.
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync } from 'fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readdirSync, readFileSync, existsSync, rmSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { pathToFileURL } from 'url';
@@ -58,10 +58,11 @@ await import(${JSON.stringify(scanUrl)});
  * @param {string} dir - Sandbox directory.
  * @param {string} dnsCode - Error code every dns.lookup call fails with.
  * @param {string[]} [extraArgs=[]] - Additional scanner flags.
+ * @param {string} [full] - Part of the path of a file that the disk has no room for.
  * @returns {string|null} Trimmed stdout, or null when the child failed.
  */
-function sweep(dir, dnsCode, extraArgs = []) {
-  return run(NODE, [join(dir, 'launch.mjs'), '--ats', 'greenhouse', '--json', ...extraArgs], {
+function sweep(dir, dnsCode, extraArgs = [], full) {
+  return run(NODE, [...(full ? ['--require', join(ROOT, 'tests/helpers/full-disk.cjs')] : []), join(dir, 'launch.mjs'), '--ats', 'greenhouse', '--json', ...extraArgs], {
     cwd: dir,
     // CALLBACK_ROOT isolates the sweep. cwd is pinned too, so a path that follows the shell again is still
     // caught by scan-data-paths-under-data-root.test.mjs.
@@ -70,6 +71,7 @@ function sweep(dir, dnsCode, extraArgs = []) {
       CALLBACK_ROOT: dir,
       CALLBACK_DATA_DIR: '',
       STUB_DNS_CODE: dnsCode,
+      CALLBACK_TEST_FULL: full ?? '',
       CALLBACK_DNS_LOOKUPS_PER_MIN: '0', CALLBACK_HOST_PACING: '0',
     },
     timeout: 120_000,
@@ -184,13 +186,12 @@ function sweep(dir, dnsCode, extraArgs = []) {
 {
   const dir = makeSandbox();
   try {
-    mkdirSync(join(dir, 'data', 'dead-boards.tsv.tmp'));
-    const out = sweep(dir, 'ENOTFOUND');
+    const out = sweep(dir, 'ENOTFOUND', [], 'dead-boards');
     if (out === null) {
       fail(`dead-board cache failure aborted the sweep${formatRunFailure()}`);
     } else if (
       JSON.parse(out).companiesScanned === COMPANIES
-      && !existsSync(join(dir, 'data', 'dead-boards.tsv'))
+      && !readdirSync(join(dir, 'data')).some((name) => name.includes('dead-boards'))
     ) {
       pass('dead-board cache failure is best-effort and does not abort the sweep');
     } else {

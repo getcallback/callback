@@ -10,6 +10,7 @@ import { loadKit, readJson, readText, saveKit } from './kits.mjs';
 import { approvedCv, pagesFor, readProfile } from './person.mjs';
 import { letterWithPermit, permitWords, placeFor } from './sponsor.mjs';
 import { reasonFor } from './work.mjs';
+import { spacedPhone } from '../web/src/lib/you/start.mjs';
 
 const LABELS = { email: 'Email', phone: 'Phone', location: 'Location', linkedin: 'LinkedIn', github: 'GitHub', portfolio: 'Portfolio' };
 const LINKS = new Set(['linkedin', 'github', 'portfolio']);
@@ -69,7 +70,8 @@ function outdated(root, only = null) {
   if (!approved) return [];
   const { location } = readProfile(root);
   const asWritten = withDates(approved, readText(file('cv.md'))); // a new CV gets its dates this way too, or it would be old at once
-  const first = !only && existsSync(pdf) && statSync(json).mtimeMs > statSync(pdf).mtimeMs ? [{ files: { json, html, pdf }, cv: approved, name: 'Your main CV', most: pagesFor(null) }] : [];
+  const isOld = () => statSync(json).mtimeMs > statSync(pdf).mtimeMs || JSON.stringify(detailsOf(readJson(json))) !== JSON.stringify(detailsOf(approved));
+  const first = !only && existsSync(pdf) && isOld() ? [{ files: { json, html, pdf }, cv: approved, name: 'Your main CV', most: pagesFor(null) }] : [];
   return [...first, ...loadApplications(root).filter((entry) => (!only || entry.n === only) && (entry.stage === 'ready' || entry.stage === 'looked')).flatMap((entry) => {
     const { cv: made, evaluation, letter_permit: said } = loadKit(entry.n, root) ?? {};
     const { line } = permitWords(evaluation?.where, location);
@@ -79,7 +81,7 @@ function outdated(root, only = null) {
     const now = cv && withDetails(cv, asWritten, evaluation, root);
     const is = now ? detailsOf(now) : [];
     const pairs = (cv ? detailsOf(cv) : []).map((was, i) => [was, is[i]]).filter((both) => new Set(both.map((one) => JSON.stringify(one))).size > 1);
-    const untrue = pairs.filter(([was]) => was).map((both) => { const [line, instead] = both.map((one) => one?.display ?? one?.url ?? one); return { line, instead }; });
+    const untrue = pairs.filter(([was, now]) => was && spacedPhone(String(was)) !== now).map((both) => { const [line, instead] = both.map((one) => one?.display ?? one?.url ?? one); return { line, instead }; });
     const old = pairs.length > 0;
     return !old && !letter ? [] : [{ n: entry.n, letter, ...(old && { files: { json: file(made.json), html: file(made.html), pdf: file(made.pdf) }, cv: now, untrue, name: `Your CV for ${entry.company}`, most: pagesFor(made) }) }];
   })];

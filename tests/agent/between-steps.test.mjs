@@ -27,7 +27,7 @@ const { alertText } = await import('../../agent/morning.mjs');
 const { openQuestions } = await import('../../agent/questions.mjs');
 const { answerReply, interviewCalendar, keepReply, keepReview, keptPromise, setInterview, undoReply } = await import('../../agent/reply.mjs');
 const { setStatus } = await import('../../agent/status.mjs');
-const { sentTest } = await import('../../agent/test-task.mjs');
+const { declineTest, sentTest, takeTest } = await import('../../agent/test-task.mjs');
 const { today } = await import('../../agent/today.mjs');
 
 const on = (day) => at(day).toLocaleDateString('en-CA');
@@ -46,7 +46,7 @@ rmSync(file('follow-ups.md'), { force: true });
 async function company(name) {
   const find = async () => (await applicationsNow(root)).find((entry) => entry.company === name);
   const { n, row, title } = await find();
-  saveKit(n, { replies: [], messages: [], test: undefined, interview_on: undefined, interview: undefined, hear_by: undefined, offer: undefined, outcome: undefined, people: undefined }, root);
+  saveKit(n, { replies: [], messages: [], test: undefined, no_test: undefined, interview_on: undefined, interview: undefined, hear_by: undefined, offer: undefined, outcome: undefined, people: undefined }, root);
   rmSync(file('assessments.tsv'), { force: true });
   let count = 0;
   const it = {
@@ -348,4 +348,43 @@ test('what they promised in an interview stays on Today until they say that it i
   keptPromise(x.n, what, true, root);
   await keepReview(x.n, { on: on(251), hear_by: null, thank_you: [], promised: [{ what: 'Send your code sample to Ana', by: null }, { what: 'Send the link of the map to Ana', by: on(255) }] }, root);
   assert.deepEqual((await x.find()).promised.map((one) => one.what), ['Send your code sample to Ana'], 'going over it again does not bring back what they have done');
+});
+
+test('a test they will not do is asked for no more, the application stays open, and Undo or another test asks again', async () => {
+  const x = await company('Saltmarsh');
+  clock(260);
+  await setStatus(root, '--report', x.n, 'Applied');
+  await x.wrote('test', { test: task(265), answer: true });
+  await x.says('Your reply to X is ready.', "X's test is due on Sunday at 6 pm.");
+  await declineTest(x.n, root);
+  await x.says(); // the reply I had written says yes to it
+  await takeTest(x.n, root);
+  await x.says('Your reply to X is ready.', "X's test is due on Sunday at 6 pm.");
+  await declineTest(x.n, root);
+  for (const day of [264, 272, 300]) {
+    clock(day);
+    const { status, yours, waits } = await x.says();
+    assert.deepEqual([status, yours, waits.on], ['Assessment', false, 'them']);
+  }
+  await x.wrote('test', { test: { ...task(305), what: 'A shorter one.' } });
+  assert.equal((await x.find()).test.what, 'A shorter one.');
+  await undoReply(x.n, loadKit(x.n, root).replies[0].at, root);
+  saveKit(x.n, ({ replies }) => ({ replies: replies.slice(1) }), root);
+  await x.says();
+});
+
+test('two weeks after its last day a test, a promise or an offer is brought up no more, and stays on its page', async () => {
+  const x = await company('Saltmarsh');
+  clock(320);
+  await setStatus(root, '--report', x.n, 'Applied');
+  await x.wrote('test', { test: task(323) });
+  const late = async (day, ...says) => { clock(day); return (await x.says(...says)).yours; };
+  assert.deepEqual([await late(337, "X's test is past its deadline."), await late(338)], [true, false]);
+  assert.ok((await x.find()).test, 'they can still say that they sent it');
+
+  saveKit(x.n, { test: undefined, replies: [], promised: [{ what: 'Your salary slips', by: on(340), done: null }] }, root);
+  assert.equal(await late(355), false);
+  await setStatus(root, '--report', x.n, 'Offer');
+  await x.wrote('offer', { answer_by: on(360) });
+  assert.deepEqual([await late(374, 'X made you an offer.'), await late(375)], [true, false]);
 });

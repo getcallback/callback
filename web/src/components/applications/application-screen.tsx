@@ -16,7 +16,7 @@ import type { Known } from "@/lib/you/types";
 import { whereToWrite } from "@/lib/apply/where-to-write.mjs";
 import { doubtsOnce, pasteAt, pasteName, stillNew, unnamed, WORTH_APPLYING } from "@/lib/applications.mjs";
 import { STATUSES, statusName } from "@/lib/statuses.mjs";
-import { STOPPED, whyNotSaved } from "@/lib/stopped";
+import { whyNotSaved } from "@/lib/stopped";
 import { whenBack } from "@/lib/when-back.mjs";
 import { Band, Busy, today } from "./band";
 import { BeforePart } from "./before-part";
@@ -129,8 +129,9 @@ export function ApplicationScreen({ application, kit, past, connected, people, c
   const unsay = async () => {
     const wrong = await takeBack(right!.id);
     setProblem(wrong);
-    if (!wrong) setRight(null);
-    if (wrong !== STOPPED) router.refresh();
+    if (wrong) return;
+    setRight(null);
+    router.refresh();
   };
 
   const { unanswered } = application;
@@ -255,12 +256,13 @@ export function ApplicationScreen({ application, kit, past, connected, people, c
             : stage === "offer" && !out ? settling ? <Settle n={n} settling={settling} dates={dates !== null} /> : (
               <div className="space-y-10">
                 {kit?.test?.sent === today() && <Done title="You sent the test in." path={`/api/applications/${n}/test`} />}
+                {kit?.no_test === today() && <Done title="You said no to the test." path={`/api/applications/${n}/test`} method="PATCH" body={{ declined: false }} />}
                 {test && <p className="mb-4 text-sm"><a href={testFirst ? "#offer" : "#test"} className="link">{testFirst ? "Their offer" : "The test they sent"}</a> is further down.</p>}
                 {testFirst ? offers.toReversed() : offers}
               </div>
             )
             : stage === "closed" ? <Closed application={application} kit={kit} people={people} ending={ending} />
-            : <NextPart application={application} kit={kit} people={people} practice={practice} planned={planned} />}
+            : <NextPart application={application} kit={kit} people={people} practice={practice} planned={planned} saving={saving} onClose={() => setStatus("Discarded")} />}
             {out && !theirs && stage === "offer" && <p className="mt-3 text-sm"><Press type="button" className="link min-h-11" disabled={saving} onClick={() => setStatus("Discarded")}>I have told them already</Press></p>}</div>
         </section>
         {before && !askFirst && questions && <div className="mt-10 empty:hidden">{questions}</div>}

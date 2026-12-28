@@ -68,6 +68,12 @@ test('a program that runs apart goes on by itself, and is known by what it was s
   await until(() => commandLine(pid) === '');
 });
 
+test('a program is known in a folder with accents too, also when the computer was given no language', () => {
+  const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(?:LANG|LC_)/.test(name)));
+  const asks = `import(${JSON.stringify(new URL('../../engine/lib/computer.mjs', import.meta.url).href)}).then(({ commandLine }) => console.log(commandLine(process.pid)))`;
+  assert.match(spawnSync(process.execPath, ['-e', asks, 'Noël Müller'], { encoding: 'utf8', env }).stdout, /Noël Müller/);
+});
+
 test('a log that has grown past 1 MB is put beside a new one, and no line of a program that still writes is lost', async (t) => {
   const dir = folder(t);
   const [log, morning, small] = ['worker.log', 'morning.log', 'small.log'].map((name) => path.join(dir, name));

@@ -1,9 +1,9 @@
 // Remembers which job boards are gone. Only a real 404 counts: a refusal, a timeout or a DNS error says
 // nothing about the board.
 
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { dirname } from 'node:path';
-import { renameSyncWithRetry } from './lib/rename-retry.mjs';
+import { writeFileAtomic } from './tracker-utils.mjs';
 
 const DEAD_BOARD_HEADER = 'ats\tboard\tmisses\tlast_checked';
 const DEAD_BOARD_MISSES = 3;
@@ -88,7 +88,5 @@ export function saveDeadBoards(file, rows) {
   const body = [...rows.values()]
     .sort((a, b) => a.ats.localeCompare(b.ats) || a.board.localeCompare(b.board))
     .map((row) => `${row.ats}\t${row.board}\t${row.misses}\t${new Date(row.lastChecked).toISOString()}`);
-  const tmp = `${file}.tmp`;
-  writeFileSync(tmp, `${DEAD_BOARD_HEADER}\n${body.length ? `${body.join('\n')}\n` : ''}`, 'utf8');
-  renameSyncWithRetry(tmp, file);
+  writeFileAtomic(file, `${DEAD_BOARD_HEADER}\n${body.length ? `${body.join('\n')}\n` : ''}`);
 }

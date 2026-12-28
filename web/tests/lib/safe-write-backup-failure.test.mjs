@@ -19,8 +19,9 @@ for (const code of ["EACCES", "ENOSPC", "ENOENT"]) {
     const originalWrite = fs.writeFileSync;
     const error = Object.assign(new Error(`backup ${code}`), { code });
     t.mock.method(fs, "writeFileSync", (target, ...args) => {
-      if (String(target).startsWith(`${file}.bak-`)) throw error;
-      return originalWrite(target, ...args);
+      if (!String(target).startsWith(`${file}.bak-`)) return originalWrite(target, ...args);
+      originalWrite(target, "ORIG"); // a full disk takes what still fits
+      throw error;
     });
     assert.throws(() => atomicWriteWithBackup(file, "REPLACED"), (e) => e === error);
     assert.equal(fs.readFileSync(file, "utf8"), "ORIGINAL\n");

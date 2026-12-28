@@ -9,7 +9,7 @@ import { askWho } from "@/components/shell/use-account";
 
 // One poller for the whole app: everything that shows the agent's work reads the same copy.
 let work: Work[] = [];
-let blocked: string | null = null;
+let blocked: string | null | undefined; // undefined until I have asked
 /** How often in a row the app did not answer. Once can be a moment in which it starts again. */
 let missed = 0;
 let timer: ReturnType<typeof setTimeout> | null = null;
@@ -66,8 +66,11 @@ export function useWork(): Work[] {
   return useSyncExternalStore(subscribe, () => work, () => NONE);
 }
 
-/** Why nothing I make can be saved now, in a sentence, or null. */
-export const useBlocked = () => useSyncExternalStore(subscribe, () => blocked, () => null);
+/** Why nothing I make can be saved now, in a sentence, or null. `known`: what the page was made with, which counts until I have asked. */
+export function useBlocked(known: string | null = null) {
+  const now = useSyncExternalStore(subscribe, () => blocked, () => undefined);
+  return now === undefined ? known : now;
+}
 
 /** The app does not answer any more. */
 export const useGone = () => useSyncExternalStore(subscribe, () => missed > 1, () => false);
