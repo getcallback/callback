@@ -35,11 +35,15 @@ export function askAboutShares(shares) {
   ].filter((one) => one !== false && one !== undefined);
 }
 
+/** Whether the yearly sum has the shares in it. @param {OfferFigures} figures */
+export const sharesCount = ({ stock, stock_terms: shares }) => Boolean(stock && shares?.listed);
+
 /** What the sum for a full year leaves out, as a sentence, or null when it has everything. @param {OfferFigures} figures */
-export function leftOut({ once, stock, stock_terms: shares, currency }) {
+export function leftOut(figures) {
+  const { once, stock, stock_terms: shares, currency } = figures;
   const parts = [
     once.length && "what is paid once",
-    shares && stock === null && (shares.value ? `the shares, which are in ${moneyName(shares.value.currency)}` : `the shares, because the offer gives them no value${currency ? ` in ${moneyName(currency)}` : ""}`),
+    shares && !sharesCount(figures) && (stock !== null ? "the shares, because I see no stock exchange where you could sell them" : shares.value ? `the shares, which are in ${moneyName(shares.value.currency)}` : `the shares, because the offer gives them no value${currency ? ` in ${moneyName(currency)}` : ""}`),
   ].filter(Boolean);
   return parts.length ? `${capital(parts.map((part) => `without ${part}`).join(", and "))}.` : null;
 }
@@ -83,7 +87,7 @@ export function offerRows(offers, today = new Date()) {
   const rows = /** @type {[string, (entry: (typeof offers)[number]) => Cell, string?][]} */ ([
     ["In your bank, a month", ({ offer: { figures: f } }) => say(f.month && monthly(f.month)), "Not clear yet"],
     ["Fixed pay, a year", ({ offer: { figures: f, now } }) => say(f.fixed && money(f.fixed, f.currency), insideFixed(f), now?.pay && `You earn ${now.pay} now`)],
-    ["In a full year", ({ offer: { figures: f } }) => say(f.whole && money(f.whole, f.currency), Boolean(f.variable) && `${money(f.variable, f.currency)} of it is variable`, paidOnce(f), f.stock_terms && f.stock === null && "Without the shares")],
+    ["In a full year", ({ offer: { figures: f } }) => say(f.sure && money(f.sure, f.currency), Boolean(f.variable) && (f.unsure ? `${money(f.unsure, f.currency)} more is variable, and not certain` : `${money(f.variable, f.currency)} of it is variable, and guaranteed`), paidOnce(f), f.stock_terms && !sharesCount(f) && "Without the shares")],
     ["Shares", ({ offer: { figures: f } }) => say(sharesWorth(f.stock_terms) ?? f.stock_terms?.what, Boolean(f.stock_terms?.value && f.stock_terms.first_months) && `The first part after ${months(/** @type {number} */ (f.stock_terms?.first_months))}`), "None named"],
     ["Answer by", ({ answer_by: by }) => say(by && capital(lastDay(by, today)))],
     [FIRST_DAY, ({ keeps, offer: { figures: f } }) => (keeps ? say("You work there already", f.start_on && `What they offer starts on ${longDay(f.start_on)}`) : firstDay(f))],
@@ -101,7 +105,7 @@ export function offerRows(offers, today = new Date()) {
 
 /** What the offer of the company they work for changes: what they have now beside it, for their own eyes. @param {Application & { offer: NonNullable<Application["offer"]> }} entry @returns {{ what: string, why: string, state: string }[]} */
 export function againstNow({ title, offer: { figures: f, now } }) {
-  const pay = f.fixed ?? f.whole;
+  const pay = f.fixed ?? f.sure;
   const from = f.start_on ? ` from ${longDay(f.start_on)}` : "";
   return [
     ...(pay ? [{ what: "Your pay", why: `They offer ${money(pay, f.currency)} a year${from}. ${now?.pay ? `You told me that you earn ${now.pay} now.` : "You have not told me what you earn now, so hold it against your payslip."}`, state: "New" }] : []),

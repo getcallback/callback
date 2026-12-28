@@ -75,9 +75,9 @@ export async function readOffer({ company, title, offer, stated = null, place = 
   return { ...data, reply, doubts: toSettle(reply, known).filter((one) => !(/^\d+ \p{L}+$/u.test(one) && terms.includes(` ${one}`))) };
 }
 
-/** What another offer pays, in words they can say to a company, and never who made it. */
-const pays = ({ fixed, whole, currency, stock_terms: shares }) => [
-  fixed && `${sayMoney(fixed, currency)} fixed a year`, whole && whole !== fixed && `${sayMoney(whole, currency)} in a full year`, shares?.value && `shares worth ${sayMoney(shares.value.amount, shares.value.currency)}${shares.years ? ` over ${shares.years} years` : ''}`,
+/** What another offer pays for certain, in words they can say to a company, and never who made it. */
+const pays = ({ fixed, sure, currency, stock_terms: shares }) => [
+  fixed && `${sayMoney(fixed, currency)} fixed a year`, sure && sure !== fixed && `${sayMoney(sure, currency)} in a full year`, shares?.value && `shares worth ${sayMoney(shares.value.amount, shares.value.currency)}${shares.years ? ` over ${shares.years} years` : ''}`,
 ].filter(Boolean).join(', ');
 /** The offers of other companies that still stand. A second offer from the same one is no reason to give it. */
 const elsewhere = (applications, n, ...today) => { const here = applications.find((a) => a.n === n)?.company; return openOffers(applications, n, ...today).filter((a) => a.company !== here); };
@@ -90,7 +90,7 @@ export const inHand = (applications, except = null) => toMention(applications, e
 export function reasonToGive({ n, offer }, applications) {
   const here = offer?.figures;
   const more = ({ figures }, part) => (here && figures.currency === here.currency && here[part] && figures[part] > here[part] ? figures[part] : null);
-  return toMention(applications, n).map(({ n: other, company, offer: held }) => ({ n: other, company, better: (held && pays({ currency: held.figures.currency, fixed: more(held, 'fixed'), whole: more(held, 'whole') })) || null, by: held ? more(held, 'fixed') ?? more(held, 'whole') ?? 0 : 0 }))
+  return toMention(applications, n).map(({ n: other, company, offer: held }) => ({ n: other, company, better: (held && pays({ currency: held.figures.currency, fixed: more(held, 'fixed'), sure: more(held, 'sure') })) || null, by: held ? more(held, 'fixed') ?? more(held, 'sure') ?? 0 : 0 }))
     .sort((a, b) => b.by - a.by).map(({ by, ...reason }) => reason)[0] ?? null;
 }
 

@@ -27,9 +27,9 @@ export function Money({ figures: f }: { figures: OfferFigures }) {
         {variable && f.variable === 0 && <Row name="Variable, a year" value="None">The offer says there is none.</Row>}
         {variable && f.variable !== 0 && <Row name="Variable, a year" value={pay(f.variable)}>{variable.promised ? "They guarantee it." : variable.depends_on ? `Not certain. It depends on ${variable.depends_on}.` : "Not certain, and the offer does not say what it depends on."}{variable.paid && ` Paid ${lower(variable.paid)}.`}{f.month?.more ? ` If they pay all of it, you keep about ${pay(f.month.more)} after tax.` : ""}</Row>}
         {f.once.map((one) => <Row key={one.name} name={`${one.name}, once`} value={money(one.amount, one.currency)}>{one.back}</Row>)}
-        {f.kept.length > 0 && <Row name="Counted in, but not paid to you as salary" value={pay(kept)}>{f.kept.map((line) => `${line.name}${line.yearly ? ` ${line.guess ? "about " : ""}${pay(line.yearly)}` : ""}`).join(", ")}</Row>}
+        {f.kept.length > 0 && <Row name="Counted in, but not paid to you as salary" value={kept ? pay(kept) : undefined}>{f.kept.map((line) => `${line.name}${line.yearly ? ` ${line.guess ? "about " : ""}${pay(line.yearly)}` : ""}`).join(", ")}</Row>}
         {stock && <Row name={f.stock ? "Shares, a year" : "Shares"} value={f.stock ? pay(f.stock) : sharesWorth(stock) ?? undefined}>{ended(stock.what)}{stock.first_months ? ` The first part is yours after ${months(stock.first_months)}` : ""}{stock.first_months && stock.years ? `, all of it after ${months(stock.years * 12)}.` : stock.years ? ` All of it is yours after ${months(stock.years * 12)}.` : stock.first_months ? "." : ""}{stock.leaving && ` ${stock.leaving}`}</Row>}
-        {f.whole && (f.whole !== f.paid || leftOut(f)) && <Row name="In a full year" value={pay(f.whole)}>{leftOut(f)}</Row>}
+        {f.sure && (f.sure !== f.paid || f.unsure > 0 || leftOut(f)) && <Row name="Certain in a full year" value={pay(f.sure)}>{[f.unsure > 0 && `Another ${pay(f.unsure)} comes only if they pay all of the variable part.`, leftOut(f)].filter(Boolean).join(" ")}</Row>}
       </dl>
       {f.month && (
         <details className="mt-3 text-sm">

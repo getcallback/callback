@@ -16,7 +16,7 @@ import { addressFor, answerWords, offerWait, unnamed } from "@/lib/applications.
 import { MAX_CV_SOURCE_CHARS, TOO_LONG } from "@/lib/cv/upload.mjs";
 import { isNear, lastDay } from "@/lib/interviews/words.mjs";
 import { holdsOffer, money, moneyName } from "@/lib/money.mjs";
-import { againstNow, askAboutShares, leftOut, longDay, monthly, sayNo, sayYes } from "@/lib/offers.mjs";
+import { againstNow, askAboutShares, leftOut, longDay, monthly, sayNo, sayYes, sharesCount } from "@/lib/offers.mjs";
 import { useDraft } from "@/lib/use-draft";
 import { Band, Busy, send } from "./band";
 import type { PayNotes } from "./application-screen";
@@ -102,7 +102,7 @@ export function OfferPart({ application, kit, work, pay: mine, named, backing, s
   const known = ([["The post says", kit?.evaluation?.pay.stated], ["You told them", named], ["You ask for", mine?.goal], ["You would be happy with", mine?.happy], ["You will not take less than", mine?.floor]] as const).filter(([, figure]) => figure);
   const unread = work?.status === "failed" ? work.error : null; // the new version, whose words are still in the box
   const figures = application.offer.figures;
-  const { month, total, currency, whole, leaving, missing } = figures;
+  const { month, total, currency, sure, unsure, leaving, missing } = figures;
   const answer = application.answer_by;
   const later = kit.messages?.find((message) => message.purpose === "more_time");
   const draft = unsent(kit, application);
@@ -136,7 +136,7 @@ export function OfferPart({ application, kit, work, pay: mine, named, backing, s
     </div>
   ) } : null;
   const rest: Part[] = [
-    { id: "money", name: "Where the money is", about: whole && month ? `${money(whole, currency)} in a full year${figures.stock_terms && !figures.stock ? ", without the shares" : ""}` : null, body: (
+    { id: "money", name: "Where the money is", about: sure && month ? `${money(sure, currency)} in a full year for certain${figures.stock_terms && !sharesCount(figures) ? ", without the shares" : ""}` : null, body: (
       <div className="max-w-reading space-y-6">
         <Money figures={figures} />
         {known.length > 0 && <div><h3 className="font-semibold">To compare it with</h3><dl className="rows">{known.map(([name, figure]) => <div key={name} className="flex justify-between gap-6 text-sm"><dt>{name}</dt><dd className="text-right font-medium">{figure}</dd></div>)}</dl></div>}
@@ -164,8 +164,8 @@ export function OfferPart({ application, kit, work, pay: mine, named, backing, s
         </div>
       )}
       <Band
-        title={month ? `About ${monthly(month)} a month in your bank.` : whole ? `${money(whole, currency)} in a full year.` : "I could not find what it pays in the offer."}
-        why={<>{[soon && `They want your answer by ${answerWords(application)}.`, short].filter(Boolean).map((line) => <span key={String(line)} className="mb-1 block font-medium text-careful">{line}</span>)}{[month ? total && `They call it ${money(total.amount, currency)} a year.` : leftOut(figures), wrote ?? (answer && !soon && (answer < new Date().toLocaleDateString("en-CA") ? `They wanted your answer by ${lastDay(answer)}, so ask if it still stands.` : `They want your answer by ${answerWords(application)}.`)), settle.length ? "Settle a few things in writing before you sign." : "I found nothing missing from what they promised."].filter(Boolean).join(" ")}{beside && <> <Link href="/applications#beside" className="link">See it beside your other offers</Link></>}</>}
+        title={month ? `About ${monthly(month)} a month in your bank.` : sure ? `You can count on ${money(sure, currency)} a year.` : "I could not find what it pays in the offer."}
+        why={<>{[soon && `They want your answer by ${answerWords(application)}.`, short].filter(Boolean).map((line) => <span key={String(line)} className="mb-1 block font-medium text-careful">{line}</span>)}{[month ? total && `They call it ${money(total.amount, currency)} a year.` : unsure > 0 && `Another ${money(unsure, currency)} comes only if they pay all of the variable part.`, !month && leftOut(figures), wrote ?? (answer && !soon && (answer < new Date().toLocaleDateString("en-CA") ? `They wanted your answer by ${lastDay(answer)}, so ask if it still stands.` : `They want your answer by ${answerWords(application)}.`)), settle.length ? "Settle a few things in writing before you sign." : "I found nothing missing from what they promised."].filter(Boolean).join(" ")}{beside && <> <Link href="/applications#beside" className="link">See it beside your other offers</Link></>}</>}
       />
       {soon && wait && <LookUp part={wait} />}
       <div className="max-w-reading space-y-10">
@@ -179,6 +179,8 @@ export function OfferPart({ application, kit, work, pay: mine, named, backing, s
             : waiting ? <div className="mt-1 space-y-3"><p className="max-w-sentence text-quiet">{unnamed(`When ${company} answers`)}, <a href="#wrote" className="link">paste it here</a>. I tell you what it means and write your next reply.</p><SentToday application={application} /></div>
             : answered ? <div className="mt-3"><Write n={n} company={company} purpose="reply" people={people} received={kit.replies?.find((reply) => reply.kept && reply.answer && !reply.test)?.text} main={main && !soon} /></div>
             : <>
+              {/* Hart, Bear and Ren 2024, doi 10.1016/j.obhdp.2024.104319: 1.73 of 26.9 offers, as the managers remembered it. */}
+              {!keeps && Boolean(offer.settle?.length) && <p className="mt-1 max-w-sentence text-sm text-quiet">Asking once rarely costs an offer. Managers in <a href="https://phys.org/news/2024-07-job.html" target="_blank" rel="noreferrer" className="link">one study</a> remembered making about 27 offers each, and taking back fewer than two after somebody asked for more.</p>}
               <p className="mt-3 whitespace-pre-line rounded-2xl px-5 py-4 shadow-ring">{offer.lever?.reply ?? offer.reply}</p>
               <Doubts claims={(offer.lever ?? offer).doubts} />
               <div className="mt-3 flex flex-wrap items-center gap-2">

@@ -106,7 +106,7 @@ function currencyOf({ amount, quote: words }, salary) {
   return known || (amount && beside.find((name) => CODES.has(name) || /[^\w$€£₹¥]/.test(name))) || salary;
 }
 
-/** The yearly sums of an offer, and what it leaves in the bank each month. */
+/** The yearly sums of an offer, and what it leaves in the bank each month. `sure`: the year without the part they may decide not to pay, which is `unsure`. */
 export function packageSums(offer, today = localToday()) {
   // A salary can be paid 13 or 14 times a year. What they pay for you beside it is counted by the month.
   const yearly = ({ kind, amount, per }) => (amount === null ? null : per === 'month' ? amount * (KEPT.includes(kind) ? 12 : offer.salaries_a_year ?? 12) : amount);
@@ -132,9 +132,11 @@ export function packageSums(offer, today = localToday()) {
   const pf = add(kept.filter((line) => line.kind === 'employer_pf').map((line) => line.yearly));
   // "Employer PF, gratuity and insurance: 3,00,000" has their share in it, without saying how much of it.
   const pfInside = !pf && kept.some((line) => /\bE?PF\b|provident fund/i.test(`${line.name} ${line.quote}`));
-  const whole = paid ? computeAllIn({ base: paid, bonusPct: (100 * (variable ?? 0)) / paid, matchPct: (100 * pf) / paid, health: add(kept.map((line) => line.yearly)) - pf, ptoDays: 0, equity: stock ?? 0 }).allIn : null;
+  // Shares that nobody can sell are worth nothing in a year's pay, whatever the offer says of them.
+  const whole = paid ? computeAllIn({ base: paid, bonusPct: (100 * (variable ?? 0)) / paid, matchPct: (100 * pf) / paid, health: add(kept.map((line) => line.yearly)) - pf, ptoDays: 0, equity: (offer.stock?.listed && stock) || 0 }).allIn : null;
+  const unsure = offer.variable?.promised ? 0 : variable ?? 0;
   return {
-    paid, fixed: fixed ?? (paid && byLine ? paid + keptIn('in fixed') : paid), kept, variable, stock, whole, missing: offer.total && Math.abs(missing) > offer.total.amount * 0.01 ? missing : 0,
+    paid, fixed: fixed ?? (paid && byLine ? paid + keptIn('in fixed') : paid), kept, variable, stock, whole, sure: whole && whole - unsure, unsure, missing: offer.total && Math.abs(missing) > offer.total.amount * 0.01 ? missing : 0,
     month: inTheBank({ offer, paid, basic, said, pf, pfInside, guessed: kept.find((line) => line.guess), variable, byLine }, today),
   };
 }

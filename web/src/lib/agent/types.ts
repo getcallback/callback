@@ -159,7 +159,7 @@ export type Application = {
 type Quoted = { quote: string };
 /** An offer taken apart by `offerFigures` in agent/ctc.mjs: yearly sums, the month, and the dates. */
 export type OfferFigures = {
-  currency: string | null; total: ({ amount: number } & Quoted) | null; paid: number | null; /** The fixed pay as the offer counts it, with what is never paid as salary. */ fixed: number | null; variable: number | null; stock: number | null; whole: number | null; missing: number;
+  currency: string | null; total: ({ amount: number } & Quoted) | null; paid: number | null; /** The fixed pay as the offer counts it, with what is never paid as salary. */ fixed: number | null; variable: number | null; stock: number | null; /** All they may pay. `sure` is without the part they may decide not to pay, which is `unsure`. */ whole: number | null; sure: number | null; unsure: number; missing: number;
   kept: ({ kind: string; name: string; counted: string; yearly: number | null; /** The offer gives no figure, so I worked one out. */ guess: boolean } & Quoted)[];
   month: { low: number; high: number; more: number | null; assumed: string[] } | null;
   variable_terms: { promised: boolean; paid: string | null; depends_on: string | null } | null;
