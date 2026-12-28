@@ -179,15 +179,15 @@ function factQuestion({ same, question, options, company }) {
 }
 /** Change the answer to one question on every form that has not gone out. */
 function onForms(root, same, edit) {
+  const asks = (q) => q.needs_you && sameQuestion(q.question) === same;
   for (const { n, stage } of loadApplications(root)) {
-    const { answers } = (stage === 'ready' && loadKit(n, root)) || {};
-    if (answers?.some((q) => q.needs_you && sameQuestion(q.question) === same)) saveKit(n, { answers: answers.map((q) => (q.needs_you && sameQuestion(q.question) === same ? edit(q) : q)) }, root);
+    if (stage === 'ready' && loadKit(n, root)?.answers?.some(asks)) saveKit(n, ({ answers = [] }) => ({ answers: answers.map((q) => (asks(q) ? edit(q) : q)) }), root);
   }
 }
 
 /** Change what is kept about a line on every CV that says it. */
 function onCvs(root, line, edit) {
-  for (const { n, cv } of allKits(root)) if (cv?.json && says(readJson(path.join(root, cv.json)), line)) saveKit(n, { cv: { ...cv, ...edit(cv) } }, root);
+  for (const { n, cv } of allKits(root)) if (cv?.json && says(readJson(path.join(root, cv.json)), line)) saveKit(n, ({ cv: now = cv }) => ({ cv: { ...now, ...edit(now) } }), root);
 }
 
 const NOT_SENT = /^(ready|looked)$/;

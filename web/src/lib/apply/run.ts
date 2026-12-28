@@ -204,15 +204,14 @@ export async function answerApply(n: string, id: string, answer: string) {
   if (value === null) throw new ApplyProblem(question.maxLength && answer.trim().length > question.maxLength ? `The form takes ${question.maxLength} letters at most. This has ${answer.trim().length}.` : "The form will not take that here. Check how it is written.");
   Object.assign(question, { value, from: "you", matched: undefined, doubts: undefined });
   const { loadKit, saveKit, shareAnswer } = await kits();
-  const kit = loadKit(n, callbackRoot());
-  if (!kit) return;
-  const answers = [...(kit.answers ?? [])];
-  const at = answerIndex(answers, state.questions, question);
+  if (!loadKit(n, callbackRoot())) return;
   const mine = { answer: value, from_you: true, from_last: undefined, doubts: undefined };
-  if (at >= 0) answers[at] = { ...answers[at], ...mine };
-  else answers.push({ question: question.label, needs_you: false, options: question.options, ...mine });
-  saveKit(n, { answers }, callbackRoot());
-  if (value && at >= 0 && answers[at].needs_you) shareAnswer(n, answers[at].question, value, callbackRoot());
+  const { answers = [] } = saveKit(n, ({ answers: now = [] }) => {
+    const at = answerIndex(now, state.questions, question);
+    return { answers: at >= 0 ? now.with(at, { ...now[at], ...mine }) : [...now, { question: question.label, needs_you: false, options: question.options, ...mine }] };
+  }, callbackRoot());
+  const kept = answers[answerIndex(answers, state.questions, question)];
+  if (value && kept?.needs_you) shareAnswer(n, kept.question, value, callbackRoot());
 }
 
 /** Fill the form in the background. The page follows along through readApply. */

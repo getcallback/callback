@@ -124,7 +124,7 @@ export function shareAnswer(n, question, answer, root) {
   for (const kit of allKits(root)) {
     if (kit.n === kitNumber(n)) continue;
     const open = (a) => a.needs_you && !a.note && (!a.answer || a.from_last) && a.answer !== answer && sameQuestion(a.question) === same && takes(a, answer);
-    if (kit.answers?.some(open)) saveKit(kit.n, { answers: kit.answers.map((a) => (open(a) ? { ...a, answer, from_last: true } : a)) }, root);
+    if (kit.answers?.some(open)) saveKit(kit.n, ({ answers = [] }) => ({ answers: answers.map((a) => (open(a) ? { ...a, answer, from_last: true } : a)) }), root);
   }
 }
 

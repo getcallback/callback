@@ -3,6 +3,8 @@
 // Run from web/: node --experimental-strip-types --test tests/lib/apply-run.test.mjs
 // With a real browser and a form served from this machine: APPLY_UPLOAD_BROWSER_TEST=1 in front.
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { register } from "node:module";
@@ -113,6 +115,21 @@ test("a form does not get a CV with a line they put right after the form was ope
   writeFileSync(kitFile, JSON.stringify({ ...kit, cv: { ...kit.cv, untrue: [{ line: "Taught 150 pupils", instead: "Taught 180 pupils" }] } }));
   await post({ do: "fill" });
   assert.deepEqual([(await until("stopped")).stop, typed], [{ code: "untrue" }, false]);
+});
+
+test("an answer typed on the form keeps what the agent saved at that moment", async (t) => {
+  t.after(() => { clearTimeout(globalThis.__coIdleTimer); globalThis.__applyRuns.delete("7"); });
+  const field = { id: "car", label: "Do you have a car?", type: "text" };
+  globalThis.__applyRuns.set("7", { state: { phase: "ready", questions: [field] }, sessionId: "x7" });
+  // The agent has read the file, and writes a moment later.
+  const code = `const [, kits, file] = process.argv; const { asOneStep, readJson, writeWhole } = await import(kits);
+    asOneStep(file, () => { const now = readJson(file); process.stdout.write("read"); Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 500); writeWhole(file, JSON.stringify({ ...now, answers: [...now.answers, { question: "Do you have a badge?", answer: "No" }] })); });`;
+  const agent = spawn(process.execPath, ["--input-type=module", "-e", code, new URL("../../../agent/kits.mjs", import.meta.url).href, kitFile], { stdio: ["ignore", "pipe", "inherit"] });
+  const over = once(agent, "exit");
+  await once(agent.stdout, "data");
+  await post({ do: "answer", id: "car", value: "Yes" });
+  await over;
+  assert.deepEqual(JSON.parse(readFileSync(kitFile, "utf8")).answers.slice(answers.length).map((a) => [a.question, a.answer]), [["Do you have a badge?", "No"], ["Do you have a car?", "Yes"]]);
 });
 
 test("a window stays for a while after they say it was sent, with the form as it was, and none stays for ever", async (t) => {

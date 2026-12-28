@@ -107,7 +107,7 @@ const TWISTED = /\b(?<!without (?:any )?)restrict\w*|\b(?:current|present) emplo
  */
 function visaAnswer(category, field, { location, ...profile } = {}, kit = null) {
   const told = [...location?.authorized_in ?? [], ...location?.needs_visa_in ?? []];
-  const meant = told.some((place) => namesPlace(field.label, place)) ? null : countryMeant(field.label, kit, location?.country);
+  const meant = told.some((place) => namesPlace(field.label, place)) ? null : countryMeant(field.label, kit ?? {}, location?.country);
   const label = meant ? `${field.label} (${meant})` : field.label;
   const names = (places) => (places ?? []).some((place) => namesPlace(label, place));
   const needs = names(location?.needs_visa_in);
@@ -152,7 +152,7 @@ function whyTheirs(label, category) {
 const asksPay = (text) => (sensitiveCategory(text) === "salary" || /\bwages?\b/i.test(text)) && !asksPresentPay(text);
 
 /** What the post says about where the job is. */
-const placeOf = ({ evaluation } = {}) => [evaluation?.where?.quote, evaluation?.role?.place, ...evaluation?.where?.countries ?? []].filter(Boolean).join(". ");
+const placeOf = (kit) => [kit?.evaluation?.where?.quote, kit?.evaluation?.role?.place, ...kit?.evaluation?.where?.countries ?? []].filter(Boolean).join(". ");
 
 /**
  * What they told me once, in the answers of a new application that would otherwise wait for them.

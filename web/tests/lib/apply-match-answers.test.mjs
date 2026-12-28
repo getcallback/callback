@@ -71,6 +71,34 @@ test("the pay they want is asked in many words, and where the job may pay more t
   }
 });
 
+// The form is for a job without an application of its own, so all there is comes from the profile.
+test("what they earn now is left to them in every language, and the pay they want is offered", () => {
+  const paid = { ...profile, compensation: { target_range: "€75,000", currency: "EUR" } };
+  const ask = (label) => matchFields({ fields: [field(label)], kit: null, profile: paid })[0];
+  for (const [now, wanted] of [
+    [["Current salary", "What do you earn now?"], ["Current salary expectations", "What are your current pay expectations?", "Expected salary"]],
+    [["Aktuelles Gehalt", "Derzeitige Vergütung", "Letzter Bruttolohn"], ["Gehaltsvorstellung", "Aktuelle Gehaltsvorstellung", "Vergütungswunsch", "Lohnansprüche"]],
+    [["Salaire actuel", "Rémunération annuelle brute actuelle", "Dernier salaire", "Situation salariale actuelle", "Combien gagnez-vous ?"], ["Prétentions salariales", "Prétentions salariales actuelles", "Rémunération souhaitée"]],
+    [["Salario actual", "Sueldo actual", "Último salario bruto", "Nivel salarial actual", "¿Cuánto gana actualmente?", "Salario actual y expectativas salariales"], ["Salario deseado", "Expectativas salariales actuales", "Sueldo pretendido"]],
+    [["Salário atual", "Remuneração atual", "Último salário", "Quanto você ganha hoje?"], ["Pretensão salarial", "Remuneração pretendida"]],
+    [["Stipendio attuale", "RAL attuale", "Retribuzione percepita", "Quanto guadagna?"], ["RAL desiderata", "Retribuzione desiderata", "Aspettative salariali"]],
+    [["Huidig salaris", "Laatstverdiende salaris", "Huidige bruto maandloon", "Wat verdien je nu?"], ["Salarisindicatie", "Gewenst salaris"]],
+    [["Nuvarande lön", "Nuvarande månadslön", "Senaste lönen", "Vad tjänar du idag?"], ["Löneanspråk", "Nuvarande löneanspråk", "Önskad lön"]],
+    [["Nuværende løn", "Seneste månedsløn", "Nåværende lønn", "Hva tjener du nå?"], ["Lønforventninger", "Lønnskrav", "Ønsket løn"]],
+    [["Obecne wynagrodzenie", "Aktualne zarobki", "Ile obecnie zarabiasz?"], ["Oczekiwane wynagrodzenie", "Oczekiwania finansowe"]],
+  ]) {
+    for (const label of now) assert.deepEqual([ask(label).value, ask(label).suggestion, ask(label).note], ["", undefined, "What you earn now is yours to give or to leave out."], label);
+    for (const label of wanted) assert.equal(ask(label).value || ask(label).suggestion, "€75,000", label);
+  }
+  for (const label of ["Is this work lönsam?", "Haben Sie Erfahrung mit Lohnbuchhaltung?", "Describe a brute-force solution", "Haben Sie Vorträge gehalten?", "Haben Sie ein Stipendium erhalten?", "Combien de salariés avez-vous dirigés ?"]) assert.equal(ask(label).suggestion, undefined, label);
+});
+
+test("a form for a job without an application of its own is filled in from the profile", () => {
+  const q = match([field("First Name"), field("Email"), field("Notice period in days", { type: "number" }), field("Cover letter", { type: "textarea" }), field("Can you work from our office?"), field("Are you authorized to work in Testland?", { type: "radio", options: ["Yes", "No"] })], { kit: null });
+  assert.deepEqual(Object.values(q).map(({ value }) => value), ["Ada", "ada@example.test", "45", "", "", "Yes"]);
+  assert.equal(rightToWork(field("Do you have the right to work here?"), { profile }).about, true);
+});
+
 test("whether they need a visa is said only for a country they told me about", () => {
   const answer = (label, location) => matchFields({ fields: [field(label, { type: "radio", options: ["Yes", "No"], required: true })], kit, profile: { ...profile, location: { ...profile.location, ...location } } })[0];
   const abroad = { needs_sponsorship: true, needs_visa_in: ["Farland"] };

@@ -126,12 +126,12 @@ test('a private figure is caught by the month, in millions and in words, and is 
 test('a limit for their pay is hidden without a word for pay, and a true line with the same number stays', () => {
   const amounts = [62_000];
   for (const note of [
-    'Never go below 62k for any job', 'Not under 62,000.', 'At least 62k', '- At least 62,000 gross', 'I would not go below 62,000.', "I won't work for less than 62k.", 'Nothing under 62k please.', 'Never below sixty-two thousand.', 'I would move for 62,000 at the very least.',
+    'Never go below 62k for any job', 'Not under 62,000.', 'At least 62k', '- At least 62,000 gross', 'I would not go below 62,000.', "I won't work for less than 62k.", 'Nothing under 62k please.', 'Never below sixty-two thousand.', 'I would move for 62,000 at the very least.', 'Never below 62', 'I did not want to go below 62k.', 'Below 62k I say no.', 'At least 62k in Berlin',
     'Nie unter 62.000 für eine Stelle', 'Mindestens 62.000 brutto', 'Unter 62.000 gehe ich nicht.', 'Mein Gehalt soll 62.000 sein.',
     'Asked "What pay do you expect from your next job, wherever in the world it is?" "62,000"', 'Asked "Gehaltsvorstellung" Said by them on 2027-01-02: "62.000"', 'Asked "What pay do you expect?" "It depends. Sixty-two thousand."',
   ]) assert.doesNotMatch(hidePay(note, amounts), /62|sixty/i, note);
   for (const line of [
-    'At least 62,000 users', 'Serves at least 62,000 users', 'Grew the list to at least 62,000', 'Latency under 62 ms', 'Errors below 62 percent', '62k requests a day', 'Never below 62k requests a second', 'Not under 62,000 rows', 'At least 62k a day', 'Load never fell below 62k', 'Cut open tickets from 62 to 40', 'A team of 62',
+    'At least 62,000 users', 'Serves at least 62,000 users', 'Grew the list to at least 62,000', 'Latency under 62 ms', 'Errors below 62 percent', '62k requests a day', 'Never below 62k requests a second', 'Not under 62,000 rows', 'At least 62k a day', 'Load never fell below 62k', 'Load does not go below 62k.', 'At least 62,000 in one day', 'At least 62 in Berlin', 'At least 62,000 in Berlin used it', 'The score was not below 62.', 'Below 62 I pass the test', 'Cut open tickets from 62 to 40', 'A team of 62',
     'Mindestens 62.000 Nutzer', 'Antwortzeit unter 62 ms', 'Nie unter 62.000 Anfragen am Tag', 'Unter 62.000 Zeilen läuft es nicht langsamer', 'Fehlerquote unter 62 Prozent', 'Tickets von 62 auf 40 gesenkt', 'Gehaltsabrechnung für 62.000 Mitarbeiter',
     'Asked "How many people used it?" "62,000"',
   ]) assert.deepEqual([hidePay(line, amounts), leakedPay(line, amounts)], [line, null]);
