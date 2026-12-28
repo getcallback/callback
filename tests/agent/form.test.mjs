@@ -136,6 +136,26 @@ test('an answer that cannot pass is left to them, and takes neither the letter n
   await assert.rejects(writeApplication({ job, post: '', evaluation, research: {}, ask: asks(4, { letter: 'A fast-paced place.', answers: usual.map(() => ({ answer: '', needs_you: true })) }) }), /fast-paced/, 'a letter that cannot pass is no letter');
 });
 
+test('the writer hears what they want of a job, without the reason at home, the pay or the question I asked', async (t) => {
+  const { writeAnswers } = await import('../../agent/application.mjs');
+  const root = mkdtempSync(path.join(tmpdir(), 'wishes-'));
+  const was = process.env.CALLBACK_ROOT;
+  process.env.CALLBACK_ROOT = root;
+  t.after(() => { if (was === undefined) delete process.env.CALLBACK_ROOT; else process.env.CALLBACK_ROOT = was; rmSync(root, { recursive: true, force: true }); });
+  mkdirSync(path.join(root, 'modes'));
+  const kit = { company: 'Pine Lab', title: 'Engineer', letter: 'A letter.', evaluation: { needs: [], gaps: [], strengths: [] } };
+  const hears = async (more, company) => {
+    writeFileSync(path.join(root, 'modes', '_profile.md'), `# Tara Quill\n\n## Your Target Roles\n\n| Role | The work |\n|---|---|\n| **Data Engineer** | Pipelines |\n\nWhat they want more of. Said by them on 2026-03-02: "${more}"\n\n## Companies They Want\n\nAsked "You have worked at a flour mill. What suits you now?" Said by them on 2026-03-02: "${company}"\n\n## Your Comp Targets\n\n- **Walk-away:** €61,000. Never tell an employer that.\n`);
+    let asked;
+    await writeAnswers({ kit, post: '', questions: [{ question: 'Why us?', options: [] }], ask: async (request) => { asked = request; return { answers: [{ answer: 'I want calm work.', needs_you: false }] }; } });
+    return [asked.system.match(/<what_they_want>\n([\s\S]*?)\n<\/what_they_want>/)?.[1], asked.check({ answers: [{ question: 'Why us?', answer: 'I want to work 28 hours a week here.', needs_you: false }] }, 0), asked.check({ answers: [{ question: 'Why us?', answer: 'I built a pipeline in Rust that serves 28 shops.', needs_you: false }] }, 0)];
+  };
+  const [told, wish, claim] = await hears('data work, 28 hours a week if possible, my son is 4. not under 61,000 euros', 'A small team because my mother is ill, she lives with us');
+  assert.equal(told, '- data work; 28 hours a week if possible\n- A small team');
+  assert.equal(wish, null, 'the hours they wish for are no made-up number');
+  assert.match(claim, /28/, 'and prove nothing they did');
+});
+
 test('how often they would come to an office is theirs to say, unless their notes give a number of days', async () => {
   const { checkApplication } = await import('../../agent/application.mjs');
   const check = (question, own, answer = { answer: 'Yes', needs_you: false }) => checkApplication({ letter: '', answers: [answer] }, { questions: [{ question, options: [] }], sources: `${own} ${question}`, own, forbidden: [] });

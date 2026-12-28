@@ -19,7 +19,7 @@ import { forbiddenPhrases, neverSay, privatePay, readProfile, underMinimum, voic
 import { tellable } from './research.mjs';
 import { shape } from './schema.mjs';
 import { letterWithPermit, permitTold, permitWords } from './sponsor.mjs';
-import { aboutThem, theirWords } from './told.mjs';
+import { aboutThem, theirWords, wishes } from './told.mjs';
 import { AI_IS_THEIRS, isAboutAiHere, isAiDirectedField } from '../web/src/lib/apply/ai-directed-field.mjs';
 import { rightToWork } from '../web/src/lib/apply/match-answers.mjs';
 import { aboutPay, asksPresentPay, sensitiveCategory } from '../web/src/lib/apply/sensitive-questions.mjs';
@@ -115,7 +115,7 @@ function forWriter({ needs = [], strengths = [] } = {}, research) {
 /** The page that goes out with it, so the two add to each other. */
 const withPage = (page) => (page ? `\n\n<cv_that_goes_with_it>\n${page}\n</cv_that_goes_with_it>` : '');
 /** `letter`: false when only answers are asked for, so the part about the letter is left out. */
-const systemWith = (about, letter = true) => `${letter ? readFileSync(PROMPT, 'utf8') : readFileSync(PROMPT, 'utf8').replace(/## The letter\n[\s\S]*?(?=## The answers)/, '')}\n\n<their_voice>\n${voice()}\n</their_voice>\n\n<engineer>\n${about}\n</engineer>\n\n${marketRules('form')}${neverSay(TELLS)}`;
+const systemWith = (about, letter = true) => `${letter ? readFileSync(PROMPT, 'utf8') : readFileSync(PROMPT, 'utf8').replace(/## The letter\n[\s\S]*?(?=## The answers)/, '')}\n\n<their_voice>\n${voice()}\n</their_voice>\n\n<engineer>\n${about}\n</engineer>\n\n<what_they_want>\n${wishes()}\n</what_they_want>\n\n${marketRules('form')}${neverSay(TELLS)}`;
 /** What to put beside a question about pay when the job pays more than they planned to ask for, or the most in the post is less. Which number to give is theirs to weigh. */
 const payNote = ({ pay } = {}) => {
   const { target_range: goal, currency } = readProfile().compensation ?? {};
@@ -181,7 +181,7 @@ export async function writeAnswers({ kit, post, questions, ask = askClaude }) {
   const task = `Answer these questions for ${kit.title} at ${whoHires(kit.company)}. The letter is written already and stays as it is.\n\n<questions>\n${listed(questions, own)}\n</questions>`;
   const { answers } = await ask({
     task: 'answer_form', schema: shape({ answers: ANSWERS }), prompt: `${given}${used.text}\n\n${task}${underThem(questions)}`, retries: 2, system: systemWith(about, false),
-    check: (data, attempt) => checkEach(own, { questions, sources: `${facts} ${given} ${task}`, own: facts, company: kit.company, title: kit.title, forbidden: forbiddenPhrases(), secretPay: privatePay(), used, theirs: kit.letter }, 2)({ letter: '', ...data }, attempt),
+    check: (data, attempt) => checkEach(own, { questions, sources: `${facts} ${wishes()} ${given} ${task}`, own: facts, company: kit.company, title: kit.title, forbidden: forbiddenPhrases(), secretPay: privatePay(), used, theirs: kit.letter }, 2)({ letter: '', ...data }, attempt),
   });
   return asSaved(answers, questions, kit, { kit, post });
 }
@@ -208,7 +208,7 @@ export async function writeApplication({ job, post, evaluation, research, page =
   const written = await ask({
     task: 'write', schema: wish ? REWRITE_SCHEMA : APPLICATION_SCHEMA, prompt: `${given}${now ? '' : used.text}\n\n${task}${underThem(questions)}`, retries: 3,
     system: systemWith(about),
-    check: checkEach(own, { questions, sources: `${facts} ${given} ${task}`, own: facts, company: job.company, title: job.title, forbidden: forbiddenPhrases(), secretPay: privatePay(), ...(now ? {} : { used }), theirs: said, needsSponsor: Boolean(permit().note) && !permitTold((evaluation.to_answer ?? []).join('\n')) }, 3),
+    check: checkEach(own, { questions, sources: `${facts} ${wishes()} ${given} ${task}`, own: facts, company: job.company, title: job.title, forbidden: forbiddenPhrases(), secretPay: privatePay(), ...(now ? {} : { used }), theirs: said, needsSponsor: Boolean(permit().note) && !permitTold((evaluation.to_answer ?? []).join('\n')) }, 3),
   });
   const known = { kit: { ...job, research, evaluation }, post, said: wish ?? '' };
   const letter = plainPauses(written.letter);

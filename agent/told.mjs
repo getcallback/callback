@@ -2,6 +2,7 @@
 import path from 'node:path';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
 import { asksPresentPay, sensitiveCategory } from '../web/src/lib/apply/sensitive-questions.mjs';
+import { namesPay } from '../web/src/lib/money.mjs';
 import { inTheirWords, yearsWords } from '../web/src/lib/you/start.mjs';
 import { flat, historyLines, numbers, sentences, sharedWords } from './grounding.mjs';
 import { listSessions, loadStories, TO_CONFIRM, withoutUnconfirmed } from './interview.mjs';
@@ -57,6 +58,14 @@ export function knownOf(root = getCallbackRoot(), { stories = true } = {}) {
   const told = toldElsewhere(root, { stories });
   const untrue = untrueLines(root).map(({ line, instead }) => `- Not true of them: "${line}"${instead ? ` What is true: "${instead}"` : ''}`).join('\n');
   return [history(root), told && `## What they told me since\n\n${told}`, untrue && `## What they said is not true of them, so do not claim it\n\n${untrue}`].filter(Boolean).join('\n\n');
+}
+
+/** Home, health, a permit and pay: the reason behind a wish, and no employer's to know. */
+const NOT_THEIRS_TO_KNOW = /\[private\]|\b(?:because|since|as i|so(?: that)? i|(?:he|she|her|him|his)\b|kids?|child(?:ren)?|sons?|daughters?|baby|(?:young|old|eld)est|family|husband|wife|partner|parents?|mother|father|mum|mom|dad|pick(?:ing)?[- ]?(?:up|them)|day ?care|nursery|pregnan\w*|(?:be|get|stay) (?:at )?home|health\b(?! ?(?:care|tech))|ill(?:ness)?|sick|doctors?|therapy|depress\w*|anxi\w*|disab\w*|burn\w* ?out|divorc\w*|visas?|permits?|sponsor\w*|pay|paid|pays|salary|ctc|lpa|money|earn\w*)\b/i;
+/** What they want of a job, as far as an employer may hear it: the kind of work and of company, the hours, the place. "Part time if possible, my youngest is 6" is part time. It proves nothing about them, so no claim is checked against it. */
+export function wishes(root = getCallbackRoot()) {
+  const lines = hidePrivatePay(theirWords(profileSections(['Your Target Roles', 'Companies They Want'], root)), root).split('\n').filter((line) => /[^\s|#]/.test(line) && !/^\s*[|#]/.test(line));
+  return lines.map((line) => line.replace(/^.*?Said by them on \S+: /, '').replaceAll('"', '').split(/[.!?]+(?:\s+|$)|,(?!\d)\s*|;\s*|\s+(?=(?:because|since|as i|so(?: that)? i)\b)/i).filter((part) => part.trim() && !NOT_THEIRS_TO_KNOW.test(part) && !namesPay(part)).join('; ')).filter(Boolean).map((line) => `- ${line}`).join('\n');
 }
 
 /** Everything a letter or a form may say about them. */
