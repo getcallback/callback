@@ -137,7 +137,11 @@ irm https://raw.githubusercontent.com/$REPO/main/install.ps1 | iex" ;;
     new=$DIR.callback-unfinished
     rm -rf "$new"
     [ ! -e "$DIR" ] || { [ ! "$DIR" -ef . ] && rmdir "$DIR" 2> /dev/null; } || new=$DIR
-    git clone --quiet --single-branch --no-checkout "https://github.com/$REPO.git" "$new" || stop "I could not download Callback. Check your connection, then run the same line again."
+    mkdir -p "$new" 2> /dev/null && [ -w "$new" ] || stop "This computer does not let me write in $(dirname "$SHOWN"). To put Callback somewhere else, end the line with: | CALLBACK_DIR=~/somewhere sh"
+    git clone --quiet --single-branch --no-checkout "https://github.com/$REPO.git" "$new" || {
+      [ "$new" = "$DIR" ] || rm -rf "$new"
+      stop "I could not download Callback. Check your connection and the room on the disk, then run the same line again."
+    }
     # The newest release: what reached main after it is not released yet. The whole history comes along, so an update can tell which release goes on from which.
     release=$(git -C "$new" tag --list --sort=-v:refname 'v[0-9]*' | grep -E '^v[0-9]+(\.[0-9]+)*$' | head -n 1)
     [ -n "$release" ] && git -C "$new" reset --quiet --hard "$release" || { rm -rf "$new"; stop "I found no release of Callback to install, so I left nothing in $SHOWN. Run the same line again later."; }

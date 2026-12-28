@@ -132,6 +132,24 @@ test('install.sh leaves a folder with something else in it alone', { skip: proce
   }
 });
 
+test('install.sh says when it may not write there, and does not blame the connection', { skip: process.platform === 'win32' }, (t) => {
+  const home = mkdtempSync(path.join(tmpdir(), 'callback-install-'));
+  const closed = path.join(home, 'closed');
+  t.after(() => { chmodSync(closed, 0o755); rmSync(home, { recursive: true, force: true }); });
+  for (const dir of ['bin', 'closed/taken']) mkdirSync(path.join(home, dir), { recursive: true });
+  for (const [name, does] of [['uname', 'echo Linux'], ['git', 'echo "$*"; exit 1']]) writeFileSync(path.join(home, 'bin', name), `#!/bin/sh\n${does}\n`, { mode: 0o755 });
+  copyFileSync(path.join(ROOT, 'install.sh'), path.join(home, 'install.sh'));
+  for (const dir of ['closed/taken', 'closed']) chmodSync(path.join(home, dir), 0o555);
+  const into = (dir) => spawnSync('sh', [path.join(home, 'install.sh')], { env: { HOME: home, PATH: `${path.join(home, 'bin')}:/usr/bin:/bin`, CALLBACK_DIR: path.join(home, dir) }, encoding: 'utf8' });
+  for (const dir of ['closed/callback', 'closed/taken']) {
+    const { stdout, stderr } = into(dir);
+    assert.match(stderr, /^\nThis computer does not let me write in ~\/closed\. To put Callback somewhere else, end the line with: \| CALLBACK_DIR=~\/somewhere sh\n$/, dir);
+    assert.doesNotMatch(stdout, /clone/, dir);
+  }
+  assert.match(into('callback').stderr, /could not download Callback\. Check your connection and the room/);
+  assert.deepEqual(readdirSync(home).sort(), ['bin', 'closed', 'install.sh'], 'nothing is left of it');
+});
+
 test('install.sh says how to get git with the package manager that is there', { skip: process.platform === 'win32' }, () => {
   const home = mkdtempSync(path.join(tmpdir(), 'callback-install-'));
   try {
@@ -269,6 +287,16 @@ function published(t, address) {
 const OFFICIAL = 'https://github.com/getcallback/callback.git';
 /** No process has this number: Linux and macOS stop far below it. */
 const NOBODY = 2 ** 30;
+
+test('a PORT that is no port is said before anything is fetched or taken apart', UNIX, (t) => {
+  const { env, setup, same } = published(t, OFFICIAL);
+  for (env.PORT of ['callback', '70000']) {
+    const { status, stderr } = setup('--yes');
+    assert.equal(status, 1);
+    assert.match(stderr, new RegExp(`^\\nPORT is set to “${env.PORT}”, and it has to be a number from 1 to 65535, such as: PORT=3100 sh .*install\\.sh\\n$`));
+  }
+  same();
+});
 
 test('an update that loses the connection, or is cut off, leaves the version that worked', UNIX, (t) => {
   const { app, release, git, setup, cutOff, same } = published(t, OFFICIAL);

@@ -93,7 +93,7 @@ function Start-Setup($Here, $Flags) {
       else { try { Remove-Item -LiteralPath $folder -Force } catch { $new = $folder } }
     }
     & git clone --quiet --single-branch --no-checkout "https://github.com/$Repo.git" $new
-    if ($LASTEXITCODE -ne 0) { throw 'I could not download Callback. Check your connection, then run the same line again.' }
+    if ($LASTEXITCODE -ne 0) { throw "I could not download Callback into $folder. Check your connection, the room on the disk and that you may write there, then run the same line again." }
     # The newest release: what reached main after it is not released yet. The whole history comes along, so an update can tell which release goes on from which.
     $release = @(& git -C $new tag --list '--sort=-v:refname' 'v[0-9]*' | Where-Object { $_ -match '^v[0-9]+(\.[0-9]+)*$' })[0]
     if ($release) { & git -C $new reset --quiet --hard $release }
