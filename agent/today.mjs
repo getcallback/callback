@@ -113,8 +113,8 @@ export function today({ applications, jobs, looks = null, daily = true, now = Da
   const tests = settled.filter((entry) => entry.test && !offers.includes(entry)).sort((x, y) => (x.test.hours_left ?? Infinity) - (y.test.hours_left ?? Infinity));
   const write = (a) => {
     const [unwritten, written, about] = WRITE[a.message.purpose](a);
-    // The title of an offer says already that they wait.
-    const waits = a.stage === 'offer' ? a.waits?.since && `${a.waits.since}.` : a.waits?.line;
+    // The title of an offer says already that they wait, and nobody waits for a thank-you.
+    const waits = a.message.purpose === 'thank_you' ? null : a.stage === 'offer' ? a.waits?.since && `${a.waits.since}.` : a.waits?.line;
     return { ...step(a.message.purpose.replace('_', '-'), a.drafted ? written : unwritten, [waits, a.message.why].filter(Boolean).join(' '), a.drafted ? 'Read your message and send it' : a.next === DO_TEST ? BUTTON[a.message.purpose] : a.next, `/applications/${a.n}#next`, a.company, which(a, about)), ...(a.message.passed && { passed: true }) };
   };
   // They wait for this one, so it goes before what comes later with them. On the day itself, the interview goes first, and so does a test before a note that can wait an hour.
