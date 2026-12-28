@@ -39,17 +39,20 @@ ${name}`.trim());
 export const endedLate = (status, stage) => status === "Rejected" && /^The (?:later rounds|last round)$/.test(stage);
 
 const MAILBOX = /\b(?:careers?|jobs?|teams?|hiring|recruit(?:ing|ment|ers?)|talent|hr|people|human resources|no-?reply|notifications?|support|admin|info|hello)\b/i;
+/** A stranger writes the name, and it goes into the prompt, so a sentence is no name. @param {string} name @param {string} places the company and its address */
+const isPerson = (name, places) => {
+  const words = name.toLowerCase().split(/\s+/);
+  return name.length <= 60 && words.length <= 5 && words.every((word) => /^\p{L}[\p{L}\p{M}'’.-]*$/u.test(word)) && !MAILBOX.test(name)
+    && !words.some((word) => places.toLowerCase().split(/[\s.]+/).some((place) => place === word || (word.length > 3 && place.startsWith(word))));
+};
 /** The person in "Haddad, Noor (Kite) <noor@kite.example>". Null when a mailbox, a program or the company itself wrote, and when I cannot tell. @param {string | null | undefined} from @param {string} [company] */
 export function senderIn(from, company = "") {
   const [, shown = "", address = ""] = from?.match(/^\s*"?([^"<>@]+?)"?\s*(?:<([^<>]*)>\s*)?$/)?.map((part) => part ?? "") ?? [];
   const name = shown.replace(/^([\p{L}'’-]+), ([\p{L}'’-]+)$/u, "$2 $1").replace(/\s+(?:from|at|via)\s.*$|\s*[(,|].*$/i, "");
-  const words = name.toLowerCase().split(/\s+/);
-  const places = `${company} ${address.split("@")[1] ?? ""}`.toLowerCase().split(/[\s.]+/);
-  // A stranger writes the name, and it goes into the prompt, so a sentence is no name.
-  const person = name.length <= 60 && words.length <= 5 && words.every((word) => /^\p{L}[\p{L}\p{M}'’.-]*$/u.test(word)) && (words.length > 1 || address.toLowerCase().startsWith(words[0]))
-    && !MAILBOX.test(name) && !words.some((word) => places.some((place) => place === word || (word.length > 3 && place.startsWith(word))));
-  return person ? name : null;
+  return isPerson(name, `${company} ${address.split("@")[1] ?? ""}`) && (/\s/.test(name) || address.toLowerCase().startsWith(name.toLowerCase())) ? name : null;
 }
+/** Who wrote a message: its sender, or the name under it when they pasted only the words. @param {Pick<Reply, "from" | "signed">} reply @param {string} [company] */
+const writerOf = ({ from, signed }, company = "") => senderIn(from, company) ?? (signed && isPerson(signed, company) ? signed : null);
 
 /**
  * Who a note about this application is for when they name nobody: whoever `wrote` to them about it, or else whom they have `written` to, or else the best person I `found` for it.
@@ -63,7 +66,7 @@ export function toWhom(kit, purpose, gone = 0) {
   const replies = kit.replies?.filter(({ scam }) => !scam) ?? [];
   const found = kit.people?.found ?? [];
   const titleOf = (/** @type {string} */ name) => found.find((person) => person.name === name)?.title ?? "";
-  const wrote = replies.map(({ from }) => senderIn(from, company)).find(Boolean);
+  const wrote = replies.map((reply) => writerOf(reply, company)).find(Boolean);
   if (wrote) return { name: wrote, title: titleOf(wrote), how: "wrote" };
   if (replies.some(({ kind, answer }) => answer || !/^(?:receipt|other)$/.test(kind))) return { name: null, title: "", how: "wrote" };
   // One went out when the count had grown by the time I wrote the next.
@@ -80,7 +83,7 @@ export function toWhom(kit, purpose, gone = 0) {
  * @param {{ to?: string | null }} message @param {Kit["replies"]} replies newest first @param {{ name: string, email?: string | null }[]} people
  */
 export function addressFor({ to }, replies, people) {
-  const wrote = replies?.filter((reply) => !reply.scam && (!to || senderIn(reply.from) === to)).map((reply) => addressIn(reply.from)).find(Boolean);
+  const wrote = replies?.filter((reply) => !reply.scam && (!to || writerOf(reply) === to)).map((reply) => addressIn(reply.from)).find(Boolean);
   return wrote || people.find((person) => person.name === to)?.email || null;
 }
 

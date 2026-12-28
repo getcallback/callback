@@ -132,6 +132,9 @@ export function whatTheyEarn(root = getCallbackRoot()) {
   return [...answers.flatMap((words) => { const clear = clearAmounts(words); return clear.length ? clear : moneyIn(inDigits(words)).slice(0, 1); }), ...reasons.flatMap(clearAmounts)].flatMap(({ could }) => could);
 }
 
+/** Do their notes keep what they earn now to themselves? */
+export const keepsPay = (root = getCallbackRoot()) => /^- \*\*Current pay:\*\*.*\bPrivate\b/m.test(readText(path.join(root, 'modes', '_profile.md')));
+
 /** Pay an employer must never read, as plain numbers: where they would walk away, what they would settle for, and what they earn now. A figure they also ask for in the open is no secret. */
 export function privatePay(root = getCallbackRoot()) {
   const { compensation: { minimum, target_range: goal } = {} } = readProfile(root);

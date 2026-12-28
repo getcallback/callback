@@ -43,6 +43,8 @@ test('a no says whether they had talked and why, in the words of the message', a
   assert.deepEqual((await read(said, no(ended))).ended, ended);
   assert.match(checkReply({ ...nothing, ...no({ ...ended, quote: 'too junior for us' }) }, said), /too junior for us/);
   assert.match(checkReply({ ...nothing, ...no({ ...ended, quote: null }) }, said), /words that give the reason/);
+  assert.equal((await read(said, { ...no(ended), signed: 'Imran' })).signed, 'Imran', 'the name under it, because pasted words have no sender');
+  assert.match(checkReply({ ...nothing, ...no(ended), signed: 'Sara' }, said), /"Sara" is not named/);
 });
 
 test('a time changed into their own keeps the one the company wrote, only when the two differ', async () => {

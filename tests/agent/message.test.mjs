@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
@@ -159,6 +159,15 @@ test('what they earn now goes to nobody they did not tell it to, also from what 
   assert.match(leaked, /private pay/);
   assert.doesNotMatch((await write('Hello,\n\nI am on 18 LPA now.', { note: 'Tell them I am on 18 LPA.' }))[1], /private pay/, 'they asked me to say it');
   assert.doesNotMatch((await write('Hello,\n\nThe 18 LPA you offer is under the band.', { received: 'We can offer 18 LPA.' }))[1], /private pay/, 'the company named it');
+  const gap = 'Hello,\n\nI earn [what you earn now, or take this sentence out].';
+  const [asked, fine] = await write(gap);
+  assert.deepEqual([/earns now is private/.test(asked), /Leave that question out/.test(fine)], [false, false], 'they never said whether to tell it');
+  const notes = path.join(root, 'modes', '_profile.md');
+  writeFileSync(notes, `${readFileSync(notes, 'utf8')}\n- **Current pay:** 18 LPA. Private: never tell an employer.\n`);
+  const [hushed, wrong] = await write(gap);
+  assert.match(hushed, /earns now is private/);
+  assert.match(wrong, /Leave that question out/);
+  assert.doesNotMatch((await write(gap, { note: 'Say what I earn, I will fill it in.' }))[1], /Leave that question out/, 'they asked for it this time');
 
   // Nobody writes an answer to such a question, and a rewrite does not read what they typed there.
   const questions = ['What is your current package?', 'How much do you earn?', 'Why us?'];

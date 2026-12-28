@@ -61,6 +61,7 @@ const REPLY_SCHEMA = shape({
   kind: { enum: Object.keys(STATUS_AFTER), description: 'interview: any call or meeting about the job, set, proposed, moved or taken off. test: a task or an online test to do alone. offer: they want to hire. rejection: this job is over. question: they need something from the engineer before the next step. receipt: an automatic note that changes nothing.' },
   meaning: text('What it means for the engineer, in one or two sentences'),
   quote: text('The few words that settle it, copied exactly'),
+  signed: maybe('The name of the person who wrote it, as it stands under the message. Null when a team or a program signs, and when no name is there'),
   interview: orNull('The next call or meeting, also beside a test in the same message. Null when the message only speaks of one that was set before', {
     ...WHEN, date: maybe('YYYY-MM-DD, only once one time is set. Null when they offer several or ask the engineer to choose'),
     off: { type: 'boolean', description: 'They take a call off that was set before, or have to move it, and name no new time yet' },
@@ -92,7 +93,7 @@ export function checkReply(data, said) {
   const days = [data.interview?.date, ...offered.map(({ date }) => date), data.interview?.was, data.test?.date, data.hear_by, data.answer_by, data.permit_by?.date, data.start_on?.date].filter(Boolean);
   const times = [data.interview?.time, ...offered.map(({ time }) => time), data.test?.time, data.answer_at].filter(Boolean);
   const zones = [data.interview?.zone, data.test?.zone].filter(Boolean);
-  const people = data.interview?.with.find((name) => inventedQuote([name], said));
+  const people = [...(data.interview?.with ?? []), data.signed].find((name) => name && inventedQuote([name], said));
   return problems(
     inventedQuote([data.quote, data.permit_by?.quote ?? null, data.start_on?.quote ?? null, data.ended?.quote ?? null, ...(data.against ?? []).map(({ quote }) => quote), ...(data.interview?.says ?? [])], said)?.replace('not in the post', 'not in the message').replace(', or use null', ''),
     people && `"${people}" is not named in the message.`,
@@ -203,7 +204,7 @@ export async function readReply({ company, title, status, received, wrong = '', 
   const start = !scam && !kit?.keeps && /^hired$/i.test(status) && data.start_on?.date >= today && data.start_on.date !== (kit?.settle?.start_on ?? kit?.offer?.package?.start_on) && settledIn(data.start_on, said) ? { on: data.start_on.date, quote: data.start_on.quote } : null;
   const clear = data.kind === 'rejection' && FITS_A_NO.test(type) && !scam && !data.answer && !data.asks.length && !data.hear_by && !data.interview && !data.test && !invites(said);
   return {
-    ...(clear && { clear }), ...(data.kind === 'rejection' && data.ended && { ended: data.ended }), at: new Date().toISOString(), dated: writtenOn(said, today), text: said, from: letter.from || null, kind: data.kind, scam, status: scam ? null : statusAfter(data.kind, status, { interview, kit }), meaning: plainPauses(data.meaning), quote: data.quote,
+    ...(clear && { clear }), ...(data.kind === 'rejection' && data.ended && { ended: data.ended }), at: new Date().toISOString(), dated: writtenOn(said, today), text: said, from: letter.from || null, signed: data.signed ?? null, kind: data.kind, scam, status: scam ? null : statusAfter(data.kind, status, { interview, kit }), meaning: plainPauses(data.meaning), quote: data.quote,
     interview, test, ...(start && { start_on: start }), hear_by: scam ? null : data.hear_by, answer_by: scam ? null : data.answer_by ?? null, ...(!scam && data.answer_by && data.answer_at && { answer_at: data.answer_at }), asks: scam ? [] : data.asks.map(plainPauses), against, answer: data.answer && !scam, clash: scam ? null : [data.interview?.date, data.test?.date, start?.on, ...(data.interview?.times ?? []).map(({ date }) => date)].map((day) => dayClash(day, said)).find(Boolean) ?? null, kept: null,
   };
 }

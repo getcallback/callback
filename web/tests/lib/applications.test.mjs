@@ -127,6 +127,9 @@ test("a note is for whoever wrote, then whom they wrote to, then the person I fo
   assert.deepEqual([who({ replies: [{ ...wrote, scam: true }] }), who({ replies: [{ from: "Kite Careers <careers@kite.example>", kind: "receipt" }] })], [["Jose Marin", "found"], ["Jose Marin", "found"]]);
   assert.deepEqual([who({ replies: [{ from: null, kind: "question" }] }), who({ interview_on: "2026-03-01" }), who({}, "chase")], [[null, "wrote"], null, null], "somebody there knows them, so a stranger is a wrong guess");
   assert.deepEqual([who({ replies: [wrote] }, "after_no"), who({}, "after_no")], [["Noor Haddad", "wrote"], null], "a thank-you after a no is for somebody they met");
+  const pasted = (signed, from = null) => ({ from, signed, kind: "interview" });
+  assert.deepEqual([who({ replies: [pasted("Lena Voigt")] }, "withdraw"), who({ replies: [pasted("Kite Talent Team")] }, "withdraw")], [["Lena Voigt", "wrote"], [null, "wrote"]], "pasted words have no sender, and the name under them says who");
+  assert.equal(addressFor({ to: "Lena Voigt" }, [pasted("Lena Voigt", "careers@kite.example")], []), "careers@kite.example");
   assert.deepEqual([who({ replies: [wrote] }, "reply"), who({ replies: [wrote] }, "thank_you")], [null, null]);
 });
 
