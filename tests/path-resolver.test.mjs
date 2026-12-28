@@ -59,6 +59,14 @@ try {
     } else {
       fail(`getCallbackRoot() with marker returned ${resolved}, expected ${tempMarkerRoot}`);
     }
+
+    rmSync(join(tempMarkerCode, MARKER_FILE));
+    mkdirSync(join(tempMarkerCode, MARKER_FILE)); // there, but not readable as a file
+    try {
+      fail(`getCallbackRoot() returned ${getRootWithMarker()} for a marker it cannot read`);
+    } catch {
+      pass('getCallbackRoot() stops at a marker it cannot read');
+    }
   } finally {
     pinSandboxDataRoot();
     rmSync(tempMarkerCode, { recursive: true, force: true });

@@ -1447,10 +1447,6 @@ export async function mergeTracker(options = {}) {
           const appVia = normalizeVia(app.via || '');
           if (!additionVia || !appVia || additionVia !== appVia) return false;
         }
-        // Without a Via column there is no more than this to compare.
-        if (COLMAP.via == null
-            && (String(addition.company).trim() === '?' || String(app.company).trim() === '?')
-            && normalizeVia(addition.via || '') !== normalizeVia(app.via || '')) return false;
         // An unnamed employer is no evidence, so two addresses that differ are two jobs. A pasted post has
         // its file as its address.
         if ((String(addition.company).trim() === '?' || String(app.company).trim() === '?')
@@ -1489,14 +1485,6 @@ export async function mergeTracker(options = {}) {
         console.warn(
           `⚠️  ${file}: #${protectedSubmitted.num} is ${protectedSubmitted.status} and this posting is not the same URL. Left that row unchanged and added a new one.`,
         );
-      }
-
-      // A last check: a submitted row that was matched after all is let go.
-      if (duplicate && submittedStatus(duplicate.status) && wouldRetargetSubmittedRow(duplicate)) {
-        console.warn(
-          `⚠️  ${file}: #${duplicate.num} is ${duplicate.status} and this posting is not the same URL. Left that row unchanged and added a new one.`,
-        );
-        duplicate = null;
       }
 
       const unclear = duplicate && unclearRow(duplicate, _canonicalStates, APPS_FILE);
@@ -1764,10 +1752,7 @@ export async function mergeTracker(options = {}) {
         newLines.push(newLine);
         // Known from now on, so that a second addition for this job in the same run updates it.
         const parsedNew = parseAppLine(newLine);
-        if (parsedNew) {
-          parsedNew.addedThisRun = true;
-          existingApps.push(parsedNew);
-        }
+        if (parsedNew) existingApps.push(parsedNew);
         added++;
         console.log(`➕ Add #${entryNum}: ${addition.company} — ${addition.role} (${addition.score})`);
       }

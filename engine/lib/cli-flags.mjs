@@ -104,21 +104,3 @@ export function validateFlags(args, knownFlags, usage, { valueFlags = [], requir
     process.exit(0);
   }
 }
-
-/**
- * The value as a whole number from 0, or `fallback`.
- *
- * parseInt reads "7abc" as 7, Number('') is 0, and a very long number becomes Infinity or another number. A value that is
- * of no use counts as missing.
- *
- * @param {string|undefined} raw - The flag's value (from flagValue()).
- * @param {number} fallback - Used when absent or unusable.
- * @returns {number}
- */
-export function safeIntFlag(raw, fallback) {
-  if (raw === undefined) return fallback;
-  const text = String(raw).trim();
-  if (!/^\d+$/.test(text)) return fallback;
-  const parsed = Number(text);
-  return Number.isSafeInteger(parsed) ? parsed : fallback;
-}

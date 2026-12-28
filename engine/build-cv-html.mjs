@@ -504,14 +504,15 @@ function linkedTitle(entry) {
   return url ? `<a href="${url}">${text}</a>` : text;
 }
 
-function buildCertifications(entries, partial) {
+// Certifications and awards: a title, who gave it and the year. `css` starts the names of their classes.
+function buildTitleOrgYear(section, css, entries, partial) {
   if (!Array.isArray(entries) || entries.length === 0) return '';
   if (!partial) {
-    return entries.filter(e => hasRequiredFields(e, 'certifications')).map(e => {
-      const org = e.org ? `<span class="cert-org">${escapeHtml(e.org)}</span>` : '<span class="cert-org"></span>';
-      const year = e.year ? `<span class="cert-year">${escapeHtml(e.year)}</span>` : '<span class="cert-year"></span>';
-      return `<div class="cert-item">
-      <span class="cert-title">${linkedTitle(e)}</span>
+    return entries.filter(e => hasRequiredFields(e, section)).map(e => {
+      const org = e.org ? `<span class="${css}-org">${escapeHtml(e.org)}</span>` : `<span class="${css}-org"></span>`;
+      const year = e.year ? `<span class="${css}-year">${escapeHtml(e.year)}</span>` : `<span class="${css}-year"></span>`;
+      return `<div class="${css}-item">
+      <span class="${css}-title">${linkedTitle(e)}</span>
       ${org}
       ${year}
     </div>`;
@@ -519,37 +520,9 @@ function buildCertifications(entries, partial) {
   }
 
   const { entryTemplate, blocks } = partial;
-  return entries.filter(e => hasRequiredFields(e, 'certifications')).map(e => {
+  return entries.filter(e => hasRequiredFields(e, section)).map(e => {
     const blockValues = new Map([
       // An empty field gives the _EMPTY markup, so the columns stay in line.
-      ['ORG_BLOCK',  { value: escapeHtml(e.org || ''),  present: Boolean(e.org) }],
-      ['YEAR_BLOCK', { value: escapeHtml(e.year || ''), present: Boolean(e.year) }],
-    ]);
-    return fillEntry(entryTemplate, blocks, {
-      TITLE: linkedTitle(e),
-      ORG:   escapeHtml(e.org || ''),
-      YEAR:  escapeHtml(e.year || ''),
-    }, blockValues);
-  }).join('\n    ');
-}
-
-function buildAwards(entries, partial) {
-  if (!Array.isArray(entries) || entries.length === 0) return '';
-  if (!partial) {
-    return entries.filter(e => hasRequiredFields(e, 'awards')).map(e => {
-      const org = e.org ? `<span class="award-org">${escapeHtml(e.org)}</span>` : '<span class="award-org"></span>';
-      const year = e.year ? `<span class="award-year">${escapeHtml(e.year)}</span>` : '<span class="award-year"></span>';
-      return `<div class="award-item">
-      <span class="award-title">${linkedTitle(e)}</span>
-      ${org}
-      ${year}
-    </div>`;
-    }).join('\n    ');
-  }
-
-  const { entryTemplate, blocks } = partial;
-  return entries.filter(e => hasRequiredFields(e, 'awards')).map(e => {
-    const blockValues = new Map([
       ['ORG_BLOCK',  { value: escapeHtml(e.org || ''),  present: Boolean(e.org) }],
       ['YEAR_BLOCK', { value: escapeHtml(e.year || ''), present: Boolean(e.year) }],
     ]);
@@ -667,9 +640,9 @@ function renderReport(payload, partials) {
     SECTION_EDUCATION: escapeHtml(sectionTitles.education),
     EDUCATION: buildEducation(payload.education, partials.get('education')),
     SECTION_CERTIFICATIONS: escapeHtml(sectionTitles.certifications),
-    CERTIFICATIONS: buildCertifications(payload.certifications, partials.get('certifications')),
+    CERTIFICATIONS: buildTitleOrgYear('certifications', 'cert', payload.certifications, partials.get('certifications')),
     SECTION_AWARDS: escapeHtml(sectionTitles.awards),
-    AWARDS: buildAwards(payload.awards, partials.get('awards')),
+    AWARDS: buildTitleOrgYear('awards', 'award', payload.awards, partials.get('awards')),
     SECTION_INTERESTS: escapeHtml(sectionTitles.interests),
     INTERESTS: buildInterests(payload.interests),
     SECTION_SKILLS: escapeHtml(sectionTitles.skills),

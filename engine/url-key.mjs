@@ -100,8 +100,6 @@ const AGGREGATOR_SUPPLEMENT = [
   'weworkremotely.com',
   'nodesk.co',
   'themuse.com',
-  'arbeitsagentur.de',
-  'welcometothejungle.com',
   'echojobs.io',
   // More boards and search sites.
   'builtinchicago.org',

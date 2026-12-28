@@ -16,18 +16,9 @@ function getDataRoot() {
     return resolve(CODE_ROOT, env);
   }
   const markerFile = join(CODE_ROOT, '.callback-data');
-  if (existsSync(markerFile)) {
-    let content = '';
-    try {
-      content = readFileSync(markerFile, 'utf-8').trim();
-    } catch {
-      // not readable: the program's own folder
-    }
-    if (content) {
-      return resolve(CODE_ROOT, content);
-    }
-  }
-  return CODE_ROOT;
+  // One that cannot be read throws: the program's own folder would look like a person who starts anew.
+  const content = existsSync(markerFile) && readFileSync(markerFile, 'utf-8').trim();
+  return content ? resolve(CODE_ROOT, content) : CODE_ROOT;
 }
 
 export const getCallbackRoot = getDataRoot;

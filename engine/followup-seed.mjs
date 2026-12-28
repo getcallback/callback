@@ -81,7 +81,7 @@ export function resolveAppliedDate(row, explicitDate, statusChangeDate) {
   const notesDate = parseAppliedDate(row?.notes);
   if (notesDate) {
     if (!isValidCalendarDate(notesDate)) {
-      throw new SeedError('INVALID_DATE', `Application #${row?.num ?? '?'} notes carry an impossible "Applied ${notesDate}" date; fix the notes or pass --date`);
+      throw new SeedError('INVALID_DATE', `Application #${row?.num ?? '?'} notes carry an impossible "Applied ${notesDate}" date; fix the notes`);
     }
     return { appliedDate: notesDate, appDateSource: 'notes' };
   }

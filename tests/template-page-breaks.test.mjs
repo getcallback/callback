@@ -9,12 +9,12 @@ import { SHIPPED_DESIGNS } from './helpers/shipped-designs.mjs';
 console.log('\nCV template page-break control — no orphaned project tech line');
 
 /**
-//  * Innermost CSS rules as {selectors, declarations} pairs, also inside `@media print`.
-//  * Comments and `{{PLACEHOLDER}}` are removed first: their braces would break the matching.
-//  *
-//  * @param {string} css - Stylesheet text (a full template file is fine).
-//  * @returns {Array<{selectors: string[], decls: string}>}
-//  */
+ * Innermost CSS rules as {selectors, declarations} pairs, also inside `@media print`.
+ * Comments and `{{PLACEHOLDER}}` are removed first: their braces would break the matching.
+ *
+ * @param {string} css - Stylesheet text (a full template file is fine).
+ * @returns {Array<{selectors: string[], decls: string}>}
+ */
 function rules(css) {
   const clean = css
     .replace(/\/\*[\s\S]*?\*\//g, '')
@@ -37,9 +37,9 @@ function declares(parsed, selector, prop, value) {
 }
 
 /**
-//  * Whether a template renders `.project-tech`, styled or not. Only a template pack whose own
-//  * sections/projects.html has no such class does not.
-//  */
+ * Whether a template renders `.project-tech`, styled or not. Only a template pack whose own
+ * sections/projects.html has no such class does not.
+ */
 function emitsProjectTech(t) {
   if (!t.pack) return true;
   const partial = join(dirname(t.path), 'sections', 'projects.html');

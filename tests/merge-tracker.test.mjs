@@ -22,13 +22,13 @@ function runMerge(additions) {
 }
 
 /**
-//  * Like runMerge, also returning the output, exit code and archived TSVs.
-//  *
-//  * @param {Record<string,string>} additions - TSV filename → file content.
-//  * @param {{rows?: string, header?: string, keepWorkspace?: boolean, reuse?: object}} [opts] -
-//  *   `reuse` runs again in a workspace that `keepWorkspace` kept.
-//  * @returns {{tracker: string, output: string, exitCode: number, archived: string[], pending: string[], work?: string}}
-//  */
+ * Like runMerge, also returning the output, exit code and archived TSVs.
+ *
+ * @param {Record<string,string>} additions - TSV filename → file content.
+ * @param {{rows?: string, header?: string, keepWorkspace?: boolean, reuse?: object}} [opts] -
+ *   `reuse` runs again in a workspace that `keepWorkspace` kept.
+ * @returns {{tracker: string, output: string, exitCode: number, archived: string[], pending: string[], work?: string}}
+ */
 function runMergeDetailed(additions, opts = {}) {
   const work = opts.reuse?.work ?? mkdtempSync(join(tmpdir(), 'cops-merge-'));
   try {

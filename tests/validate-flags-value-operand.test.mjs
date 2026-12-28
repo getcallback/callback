@@ -45,11 +45,11 @@ function sourceFiles() {
 }
 
 /**
-//  * Index of the closing quote of the string that starts at `start`.
-//  * A nested backtick inside `${…}` ends it early, which fails loudly.
-//  *
-//  * @returns {number} closing-quote index, or -1 when unterminated.
-//  */
+ * Index of the closing quote of the string that starts at `start`.
+ * A nested backtick inside `${…}` ends it early, which fails loudly.
+ *
+ * @returns {number} closing-quote index, or -1 when unterminated.
+ */
 function endOfString(text, start) {
   const quote = text[start];
   for (let i = start + 1; i < text.length; i++) {
@@ -62,11 +62,11 @@ function endOfString(text, start) {
 }
 
 /**
-//  * Top-level arguments of the call whose opening paren is at `openIdx`.
-//  * Strings are skipped and comments dropped, so neither can change the reading.
-//  *
-//  * @returns {string[]|null} one string per argument, or null when unterminated.
-//  */
+ * Top-level arguments of the call whose opening paren is at `openIdx`.
+ * Strings are skipped and comments dropped, so neither can change the reading.
+ *
+ * @returns {string[]|null} one string per argument, or null when unterminated.
+ */
 function callArgs(text, openIdx) {
   const args = [];
   let buf = '';
@@ -112,9 +112,9 @@ function callArgs(text, openIdx) {
 }
 
 /**
-//  * Whether the match at `idx` sits inside a comment.
-//  * It reads one line only: tracking the whole file would trip on regex literals and hide real calls.
-//  */
+ * Whether the match at `idx` sits inside a comment.
+ * It reads one line only: tracking the whole file would trip on regex literals and hide real calls.
+ */
 function inComment(text, idx) {
   const lineStart = text.lastIndexOf('\n', idx) + 1;
   if (text.slice(lineStart, idx).includes('//')) return true;
@@ -123,11 +123,11 @@ function inComment(text, idx) {
 }
 
 /**
-//  * Classify every validateFlags() call in a source text.
-//  *
-//  * @returns {{index:number, kind:'none'|'guarded'|'noSharedGuard'|'opaque'|'unterminated'}[]}
-//  *   `noSharedGuard` is not yet a fault: OWN_GUARD may list the file. `opaque`: options in a variable.
-//  */
+ * Classify every validateFlags() call in a source text.
+ *
+ * @returns {{index:number, kind:'none'|'guarded'|'noSharedGuard'|'opaque'|'unterminated'}[]}
+ *   `noSharedGuard` is not yet a fault: OWN_GUARD may list the file. `opaque`: options in a variable.
+ */
 function scanCalls(text) {
   const calls = [];
   const re = /\bvalidateFlags\s*\(/g;
@@ -143,7 +143,7 @@ function scanCalls(text) {
     if (opts === undefined) { calls.push({ index: idx, kind: 'none' }); continue; }
     // Options in a variable cannot be read, which must not count as "no valueFlags".
     if (!/^\s*\{/.test(opts)) { calls.push({ index: idx, kind: 'opaque' }); continue; }
-    if (!/\bvalueFlags\s*:/.test(opts)) { calls.push({ index: idx, kind: 'none' }); continue; }
+    if (!/\bvalueFlags\b/.test(opts)) { calls.push({ index: idx, kind: 'none' }); continue; }
     const guarded = /\brequireOperand\s*:\s*true\b/.test(opts);
     calls.push({ index: idx, kind: guarded ? 'guarded' : 'noSharedGuard' });
   }

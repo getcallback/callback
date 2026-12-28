@@ -76,7 +76,7 @@ export function appendStatusTransition(trackerPath, { num, date, from, to, sourc
     appendLedgerRows(statusLogPath(trackerPath), `${num}\t${date}\t${from}\t${to}\t${source}\t${note}\n`);
     return true;
   } catch (err) {
-    console.error(`⚠ status-log append failed (status change itself succeeded): ${err.message}`);
+    console.error(`⚠ status-log.tsv could not be written: ${err.message}`);
     return false;
   }
 }

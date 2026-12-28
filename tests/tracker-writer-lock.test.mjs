@@ -67,9 +67,9 @@ ${rows.join('\n')}
 }
 
 /**
-//  * Hold the tracker lock, start a writer, and report what it did. The assertions are in writerCase().
-//  * The verify callbacks run here, while the fixture folder still exists.
-//  */
+ * Hold the tracker lock, start a writer, and report what it did. The assertions are in writerCase().
+ * The verify callbacks run here, while the fixture folder still exists.
+ */
 async function runWhileLocked({
   name,
   script,

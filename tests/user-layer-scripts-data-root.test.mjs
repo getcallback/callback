@@ -46,8 +46,8 @@ function importClosure(entry) {
 }
 
 /**
-//  * A code root with `entry`'s import closure, and an empty data root, under one temp folder.
-//  */
+ * A code root with `entry`'s import closure, and an empty data root, under one temp folder.
+ */
 function fixture(t, entry, { nodeModules = false, assets = [] } = {}) {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'callback-ul-root-')));
   const code = join(dir, 'code');

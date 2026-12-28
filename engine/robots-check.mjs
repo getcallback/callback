@@ -144,10 +144,11 @@ function agentKey(value) {
  * The rules of each agent. Empty lines end nothing, and groups with the same name are joined, as RFC 9309 asks.
  *
  * @param {string} text
- * @returns {Map<string, {allow: boolean, pattern: string}[]>}
+ * @returns {{groups: Map<string, {allow: boolean, pattern: string}[]>, delays: Map<string, number>}} The rules and the first Crawl-delay of each agent.
  */
 function parseRobotsGroups(text) {
   const groups = new Map();
+  const delays = new Map();
   let agents = [];
   let expectingAgents = true;
   for (const raw of lines(text)) {
@@ -169,9 +170,12 @@ function parseRobotsGroups(text) {
       for (const agent of agents) groups.get(agent).push({ allow: field === 'allow', pattern: value });
     } else if (field === 'crawl-delay' && agents.length > 0) {
       expectingAgents = false;
+      if (/^\d+(?:\.\d+)?$/.test(value)) {
+        for (const agent of agents) if (!delays.has(agent)) delays.set(agent, Number(value));
+      }
     }
   }
-  return groups;
+  return { groups, delays };
 }
 
 /**
@@ -217,7 +221,7 @@ export function matchLength(rawPattern, path) {
  * @returns {boolean}
  */
 export function isPathAllowed(text, agent, path) {
-  const groups = parseRobotsGroups(text);
+  const { groups } = parseRobotsGroups(text);
   const own = groups.get(agentKey(agent));
   const rules = own?.length ? own : (groups.get('*') ?? []);
   let bestLength = -1;
@@ -241,30 +245,7 @@ export function isPathAllowed(text, agent, path) {
  * @returns {number|null}
  */
 export function crawlDelaySeconds(text, agent) {
-  const delays = new Map();
-  let agents = [];
-  let expectingAgents = true;
-  for (const raw of lines(text)) {
-    const line = uncomment(raw).trim();
-    const colon = line.indexOf(':');
-    if (!line || colon === -1) continue;
-    const field = line.slice(0, colon).trim().toLowerCase();
-    const value = line.slice(colon + 1).trim();
-    if (field === 'user-agent') {
-      if (!expectingAgents) {
-        agents = [];
-        expectingAgents = true;
-      }
-      agents.push(agentKey(value));
-    } else if ((field === 'allow' || field === 'disallow') && agents.length > 0) {
-      expectingAgents = false;
-    } else if (field === 'crawl-delay' && agents.length > 0) {
-      expectingAgents = false;
-      if (/^\d+(?:\.\d+)?$/.test(value)) {
-        for (const a of agents) if (!delays.has(a)) delays.set(a, Number(value));
-      }
-    }
-  }
+  const { delays } = parseRobotsGroups(text);
   const own = delays.get(agentKey(agent));
   return own !== undefined ? own : (delays.get('*') ?? null);
 }
