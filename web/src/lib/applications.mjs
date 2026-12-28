@@ -91,8 +91,11 @@ export function namedIn(text) {
   return { company: company.trim(), title: title.trim() };
 }
 
+/** "What ? wrote" as "What the company wrote": "?" stands for an employer that the post does not name. @param {string} text */
+export const unnamed = (text) => text.replace(/^\?(?=[ '’])/, "The company").replace(/ \?(?=[ .,?'’”]|$)/g, " the company");
+
 /** What the study said, after "I would skip this one." has been said already. @param {Kit | null} kit */
-const whySkip = (kit) => kit?.evaluation?.verdict?.replace(/^Skip (?:it|this(?: one)?)\.\s*/, "") || "The study below says why.";
+const whySkip = (kit) => kit?.evaluation?.verdict?.replace(/^Skip (?:it|this(?: one)?)\.\s*/, "") || "“The job” below says why.";
 
 /** "15:30" as "3:30 pm". @param {string} time */
 export const clock = (time) => {
@@ -125,12 +128,14 @@ export function offerWait({ waits, answer_by: by, answer_at }, today = new Date(
 /** The CV, the letter and the answers I wrote, and what to do with them. @param {Kit | null} kit @param {number} unanswered */
 function written(kit, unanswered) {
   const answers = (kit?.answers?.length ?? 0) - unanswered;
+  const check = [kit?.cv?.new_wording, kit?.letter_doubts, ...(kit?.answers ?? []).map((answer) => answer.doubts)].flatMap((claims) => claims ?? []).length;
+  if (check) return `Everything is written. I could not find ${check === 1 ? "one thing in it" : `${check} things in it`} in your history, and marked ${check === 1 ? "it" : "each"} below. Check ${check === 1 ? "it" : "them"}, then open their form.`;
   return answers > 0 ? `Your CV, a letter and ${plural(answers, "answer")} are written. Read the CV and the letter now. You see every answer again before it goes into their form.` : "Your CV and a letter are written. Read them once, then open their form.";
 }
 
 /**
  * Before it is sent: what stands at the top, and which button calls.
- * `form` open theirs, `first` see the other application, `post` see the post, `back` read my answer to someone there, `prepare` get it ready, `again` try once more, `cv` write another CV, `choose` apply or skip, `skip` let it go, `none` nothing to press.
+ * `form` open theirs, `first` see the other application, `post` see the post, `back` read their reply to someone there, `prepare` get it ready, `again` try once more, `cv` write another CV, `choose` apply or skip, `skip` let it go, `none` nothing to press.
  * @param {{ application: Application, kit: Kit | null, ready: boolean, step?: string | null, weighing?: boolean, asks?: boolean, away?: string | null, failed?: string | null, final?: boolean }} it `step`: what I am doing on it now, "" before I have begun. `weighing`: I weigh it again with what they told me. `asks`: a question for them above can change what I think of it. `away`: why it waits for Claude. `failed`: why I stopped.
  * @returns {{ title: string, why: string, act: "form" | "first" | "post" | "back" | "prepare" | "again" | "cv" | "choose" | "skip" | "none", ask?: string }} `ask`: `why` is a question for the employer
  */
@@ -148,7 +153,7 @@ export function beforeApplying({ application, kit, ready, step = null, weighing 
   if (late) return { title: `${company} may have closed.`, why: `${lateWhy} Open the post before you ${ready ? "send anything" : "spend time on it"}.`, act: "post" };
   if (!ready) {
     if (found) return { title: "Check this before you spend time on it.", why: found, act: "choose" };
-    if (doubt || (score !== null && score < WORTH_APPLYING)) return { title: asks ? "As it stands, I would skip this one." : "I would skip this one.", why: `${score !== null && score < WORTH_APPLYING ? `It scores ${score.toFixed(1)}, and I would not apply to anything under ${WORTH_APPLYING.toFixed(1)}.` : "The study below says why."} You decide.`, act: "choose" };
+    if (doubt || (score !== null && score < WORTH_APPLYING)) return { title: asks ? "As it stands, I would skip this one." : "I would skip this one.", why: `${score !== null && score < WORTH_APPLYING ? `It scores ${score.toFixed(1)}, and I would not apply to anything under ${WORTH_APPLYING.toFixed(1)}.` : "“The job” below says why."} You decide.`, act: "choose" };
     if (check && question && !kit?.cv && !kit?.letter) return { title: `${company} fits you, with one thing to ask first.`, why: question, act: "prepare", ask: question };
     const next = kit?.cv ? "Your CV is written. The letter and the answers come next." : kit?.letter ? "Your letter and answers are written. The CV comes next." : "I write your CV, a letter and the answers to their questions. You check all of it before you send anything.";
     return { title: score === null ? `Do you want to apply to ${company}?` : `${company} is worth applying to.`, why: next, act: "prepare" };
@@ -159,8 +164,8 @@ export function beforeApplying({ application, kit, ready, step = null, weighing 
   }
   if (found) return { title: "Check this before you send it.", why: found, act: "none" };
   if (doubt && (kit?.evaluation?.decision === "Skip" || (score !== null && score < WORTH_APPLYING))) return { title: asks ? "As it stands, I would skip this one." : "I would skip this one.", why: whySkip(kit), act: "skip" };
-  if (doubt) return question ? { title: "I would ask this before you send it.", why: question, act: "none", ask: question } : { title: "I would not send this one yet.", why: kit?.evaluation?.verdict ?? "The study below says why.", act: "none" };
-  if (asked?.back) return { title: `${asked.name ?? "The one you wrote to there"} answered.`, why: "Send what I wrote back before you apply. Many companies only count a referral that comes first.", act: "back" };
+  if (doubt) return question ? { title: "I would ask this before you send it.", why: question, act: "none", ask: question } : { title: "I would not send this one yet.", why: kit?.evaluation?.verdict ?? "“The job” below says why.", act: "none" };
+  if (asked?.back) return { title: `${asked.name ?? "The one you wrote to there"} answered.`, why: "Send your reply before you apply. Many companies only count a referral that comes first.", act: "back" };
   if (asked?.wait) return { title: `Give ${asked.name ?? "them"} until ${asked.until}, then apply.`, why: `You wrote to ${asked.name ?? "someone there"} ${asked.when}. Many companies only count a referral that comes first.`, act: "none" };
   return { title: `Your application to ${company} is ready.`, why: written(kit, unanswered), act: "form" };
 }
@@ -233,7 +238,7 @@ export function rowOf(entry, today, work = null) {
   if (stage === "closed") return say(entry.no_answer ? null : next); // the group says it already
   if (late) return say(null);
   if (stage === "looked" && work) return work === "failed" ? { ...say("I stopped halfway"), act: "Try again" } : say(work === "waiting" ? "It waits for Claude" : "I am getting it ready");
-  if (stage === "looked") return say(found ?? (/^(Get ready to apply|Decide: apply or skip)$/.test(next) ? null : next));
+  if (stage === "looked") return say(found ?? (/^(Get ready to apply|Decide if you want it)$/.test(next) ? null : next));
   if (doubt) return say(found ?? (groupOf(entry) === "weak" ? null : question));
   return say(yours ? unanswered ? `${plural(unanswered, "question")} for you` : null : next);
 }

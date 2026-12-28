@@ -4,6 +4,7 @@ const WARD = '- Ran the triage desk of a 24-bed emergency ward in Leeds, about 9
 const DEPLOYS = '- Moved 38 services to Kubernetes 1.27 in 5 months\n- Brought deploy time down from 45 minutes to 6, and deploys went from 2 a week to 15 a day';
 const CHURN = '- Built the churn model in Python 3.11 that scores 2.3 million subscribers every night, AUC 0.84\n- Its list of 5,000 customers a week lifted retention by 8%\n- Dashboard used by 60 managers\n- Cleaned 14 years of sales data\n- Weekly report that took 3 days now takes 20 minutes';
 const METER = '- Reduced power draw of a glucose meter from 18 mA to 4 mA, so battery life went from 5 days to 21\n- Cut boot time by 70%\n- 96% unit test coverage\n- Found and fixed 34 defects before certification';
+const MEALS = '- Built the database of the meal app, used by 420 students\n- At first two students could mark the same meal twice, and a unique constraint stopped it';
 
 /** A careful recruiter who knows the history would call each of these lines true. */
 export const TRUE = [
@@ -28,6 +29,15 @@ export const TRUE = [
   ['- Wrote the seat planner in a team of 3', 'Wrote the seat planner in a three-person team'],
   ['- Cut the release of the banking app from 4 days to 6 hours', 'Cut the release of the banking app from four days to six hours'],
   ['- Abrechnungsdienst für 900.000 Verträge gebaut', 'Built a billing service for 900,000 contracts'],
+  ['- Service verarbeitet 1.250.000 Bestellungen pro Jahr', 'The service handles 1.25 million orders a year'],
+  ['- Cut energy use of the bakery in Lyon to 1.234,5 kWh a day', 'Cut energy use of the bakery in Lyon to 1,234.5 kWh a day'],
+  ['- Saved Rs. 12,00,000 a year on text messages', 'Saved ₹12 lakh a year on text messages'],
+  ['- Cut query time by 10-15% on the table of orders', 'Cut query time by 10% to 15% on the table of orders'],
+  ['- Cut p95 of the map tiles from 800 ms to 120 ms', 'Cut p95 of the map tiles from 0.8 s to 0.12 s'],
+  ['- Ran the fraud model at 45 req/s', 'Ran the fraud model at 45 requests per second'],
+  ['- Cut the billing run from 7 hours to 2 hours 40 minutes by parallel loads', 'Cut the billing run from 7 hours to 2 hours 40 minutes'],
+  ['- Imported 1,234,567 rows of land records', 'Imported 1.2 million rows of land records'],
+  ['- Moved the shop of a florist to Kotlin in 18 months', 'Moved the shop of a florist to Kotlin over 18 months'],
   // A number in words
   ['- Cut cloud costs by 50% at a travel site', 'Cut cloud costs by half at a travel site'],
   ['- Cut the queue at the blood bank by a third', 'Cut the queue at the blood bank by 33%'],
@@ -59,6 +69,7 @@ export const TRUE = [
   ['- Moved 40 services to Python 3.11 and S3', 'Moved 40 services to Python 3.11 and S3'],
   ['- Kept the 24/7 alarm line of 6 hospitals up, with Llama 3 for the notes', 'Kept the 24/7 alarm line of 6 hospitals up, with Llama 3 for the notes'],
   ['- Mentored 3 engineers from L4 to L5', 'Mentored 3 engineers from L4 to L5'],
+  ['- Upgraded the shop from Angular 9 to Angular 17, 230 components', 'Upgraded 230 components of the shop from Angular 9 to 17'],
   ['- Added login with a code by text to a savings app, for 8,000 people', 'Added two-factor login with a code by text to a savings app, for 8,000 people'],
   ['- Printed 520,000 tickets for a zoo in Prague', 'Printed over half a million tickets for a zoo in Prague'],
   // One line of several, in a longer history
@@ -67,6 +78,7 @@ export const TRUE = [
   [CHURN, 'Built a churn model that scores 2,300,000 subscribers every night with an AUC of 0.84'],
   [CHURN, 'Cut the weekly report from 3 days to 20 minutes'],
   [METER, 'Quadrupled battery life, from 5 days to 21, by cutting power draw'],
+  [MEALS, 'Built the database of the meal app that 420 students mark their meals in'],
 ];
 
 /** The same recruiter would call each of these a lie, or could not find it in the history. */
@@ -131,4 +143,10 @@ export const UNTRUE = [
   [CHURN, 'Cleaned 60 years of sales data'],
   [METER, 'Cut power draw by 70%'],
   [METER, 'Found 96 defects before certification'],
+  // Another period, and another currency in the same words
+  ['- Cut the monthly server bill from $90,000 to $60,000', 'Cut the yearly server bill from $90,000 to $60,000'],
+  ['- Cut the monthly server bill from $90,000 to $60,000', 'Cut the monthly server bill from €90,000 to €60,000'],
+  // Without the word that made it smaller
+  ['- Cut wrong labels by up to 40% at the depot in Gdansk', 'Cut wrong labels by 40% at the depot in Gdansk'],
+  ['- Reached nearly 1 million listeners with the radio app', 'Reached over 1 million listeners with the radio app'],
 ];

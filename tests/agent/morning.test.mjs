@@ -6,13 +6,15 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { test } from 'node:test';
 import { localToday } from '../../engine/lib/local-today.mjs';
 import { awayIn, ClaudeLimitError } from '../../agent/claude.mjs';
+import { loadEmployers } from '../../agent/employers.mjs';
 import { keepEdit } from '../../agent/habits.mjs';
 import { saveKit } from '../../agent/kits.mjs';
-import { alertArgs, alertText, draftMessages, findMissingPeople, install, lastLook, launchdPlist, morning, online, rootIn, schedule, systemdUnits, throughQueue, uninstall, wentQuiet } from '../../agent/morning.mjs';
+import { alertArgs, alertText, draftMessages, findMissingPeople, install, lastLook, launchdPlist, morning, online, renew, rootIn, schedule, systemdUnits, throughQueue, uninstall, wentQuiet } from '../../agent/morning.mjs';
 import { jobId, savePost } from '../../agent/job-reads.mjs';
 import { NO_LINE } from '../../agent/online.mjs';
 import { isStarted, onePerCompanyFirst } from '../../agent/prepare-best.mjs';
 import { dueForRecheck } from '../../agent/recheck.mjs';
+import { partOf } from '../../agent/sources.mjs';
 import { addWork, listWork, runQueue } from '../../agent/work.mjs';
 
 test('the alert is one sentence, about the most urgent thing', () => {
@@ -34,16 +36,27 @@ test('the alert is one sentence, about the most urgent thing', () => {
   assert.equal(alertText({ next: quiet, signedOut: true, said: [out] }), null, 'and that is said once too');
 });
 
-test('a Mac that has just woken up gets time to come online, and one that stays offline says so', async () => {
+test('a Mac that has just woken up gets time to come online, and one that stays offline says so', async (t) => {
   let tries = 0;
   await online({ find: async () => { tries += 1; if (tries < 3) throw new Error('ENOTFOUND'); }, everyMs: 1 });
   assert.equal(tries, 3);
   await assert.rejects(online({ find: async () => { throw new Error('ENOTFOUND'); }, everyMs: 1, forMs: 5 }), /cannot reach Claude/);
+  // Asleep between two tries: the clock is hours on, and it waited for a moment.
+  let clock = Date.now();
+  t.mock.method(Date, 'now', () => (clock += 5 * 3_600_000));
+  tries = 0;
+  await online({ find: async () => { tries += 1; if (tries < 3) throw new Error('ENOTFOUND'); }, everyMs: 1 });
 });
 
 test('a company they follow whose jobs all went is worth a line, a busy board is not', () => {
   const lines = ['Acme had 50 openings on 2 January and shows none now. Its page may have changed.', "Acme did not answer. I try again next time.", 'Big Feed had 900 openings on 2 January and shows none now. Its page may have changed.'];
-  assert.deepEqual([wentQuiet(lines, [{ name: 'Acme' }]), wentQuiet(lines, undefined)], [[lines[0]], []]);
+  assert.deepEqual([wentQuiet(lines, { tracked_companies: [{ name: 'Acme' }], job_boards: null }), wentQuiet(lines, null)], [[lines[0]], []]);
+});
+
+test('a page read in part is worth a line when they added it themselves, and not when it is one of the employers on my list', () => {
+  const [employer] = loadEmployers();
+  const lines = ['Acme', 'Their Board', employer.name, 'My Feed'].map(partOf);
+  assert.deepEqual(wentQuiet(lines, { tracked_companies: [{ name: 'Acme' }, { name: employer.name }], job_boards: [{ name: 'Their Board' }] }), lines.slice(0, 2));
 });
 
 test('messages are written the day before, and never twice', (t) => {
@@ -141,6 +154,45 @@ test('a new Mac account has no LaunchAgents folder yet, and the morning run make
   assert.equal(schedule(path.join(home, 'callback')).installed, false, 'what the Mac refused is not shown as on');
 });
 
+test('an update writes the morning run again with the Node and the folder of today, and only when one of them changed', { skip: process.platform !== 'darwin' }, async (t) => {
+  const home = mkdtempSync(path.join(tmpdir(), 'morning-home-'));
+  const { HOME, PATH } = process.env;
+  t.after(() => { Object.assign(process.env, { HOME, PATH }); rmSync(home, { recursive: true, force: true }); });
+  const [root, log, file] = [path.join(home, 'mine'), path.join(home, 'log'), path.join(home, 'Library', 'LaunchAgents', 'app.callback.morning.plist')];
+  const launchctl = (code) => { writeFileSync(path.join(home, 'launchctl'), `#!/bin/sh\necho "$1" >> '${log}'\nexit ${code}\n`, { mode: 0o755 }); writeFileSync(log, ''); };
+  const asked = () => readFileSync(log, 'utf8').trim();
+  const now = () => readFileSync(file, 'utf8');
+  launchctl(0);
+  Object.assign(process.env, { HOME: home, PATH: home });
+  mkdirSync(root);
+  await renew(root);
+  assert.equal(existsSync(file), false, 'it was off');
+
+  await install(root);
+  const right = now();
+  launchctl(0);
+  await renew(root);
+  assert.equal(asked(), '', 'nothing changed, so one that runs now goes on');
+
+  const old = right.replaceAll(path.dirname(right.match(/<array><string>([^<]*)/)[1]), '/old/node/bin');
+  writeFileSync(file, old);
+  launchctl(1);
+  await assert.rejects(renew(root), /did not accept/);
+  assert.equal(now(), old, 'it was on, and stays on');
+  launchctl(0);
+  await renew(root);
+  assert.deepEqual([now(), asked()], [right, 'bootout\nbootstrap']);
+
+  // The whole folder moved, and the run with it.
+  const moved = launchdPlist({ node: process.execPath, script: '/nowhere/agent/morning.mjs', workDir: '/nowhere', log: '/nowhere/log' });
+  writeFileSync(file, moved);
+  await renew(root);
+  assert.equal(now(), right);
+  writeFileSync(file, moved.replace('/nowhere/agent/morning.mjs', path.join(home, 'launchctl')));
+  await renew(root);
+  assert.notEqual(now(), right, 'a demo that was deleted is not a folder that moved');
+});
+
 test('the last run is read back', (t) => {
   const root = mkdtempSync(path.join(tmpdir(), 'morning-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
@@ -181,7 +233,7 @@ test('what I learn last never holds up a search they asked for', async (t) => {
   t.mock.method(console, 'error', () => {});
   for (const n of [1, 2, 3]) keepEdit({ key: `${n}:letter`, what: 'a cover letter', company: `Company ${n}`, before: 'I am extremely excited to apply for this role.', after: 'I would like to apply for this role.' }, root);
   const { at, problems } = await morning(root, { asked: async () => ({}), look: async () => ({ looked: true }), start: () => {}, ask: async () => { throw new ClaudeLimitError("You've hit your Opus limit · resets 3:45pm"); } });
-  assert.deepEqual([problems, lastLook(root)?.at], [['Learning how you write: Your Claude account is used up for Opus until 3:45pm.'], at]);
+  assert.deepEqual([problems, lastLook(root)?.at], [['Learning how you write: Your Claude account is used up for Opus until 3:45 pm.'], at]);
 });
 
 test('a morning without internet is made up for, also while something else waits for Claude', async (t) => {
@@ -296,10 +348,17 @@ test('the morning waits for its turn in the queue, and passes on why it failed',
   // One function for both, as in the app: a worker still finishing the first may take the second as well.
   let online = true;
   const work = async () => { if (!online) throw new Error('No network'); };
-  const ask = () => throughQueue({ kind: 'find', subject: 'all', input: { since: 14 } }, root, { start: () => void runQueue(work, root, { idleMs: 1 }), everyMs: 5 });
+  const workers = [];
+  const ask = () => throughQueue({ kind: 'find', subject: 'all', input: { since: 14 } }, root, { start: () => void workers.push(runQueue(work, root, { idleMs: 1 })), everyMs: 5 });
   await ask();
   online = false;
   await assert.rejects(ask(), /No network/);
+  await Promise.all(workers); // or one of them could take the next one too
+
+  // A laptop that slept while the work ran: the clock is hours on, and the wait was a moment.
+  const now = Date.now;
+  const sleep = () => { t.mock.method(Date, 'now', () => now() + 5 * 3_600_000); return runQueue(async () => {}, root, { idleMs: 1 }); };
+  await throughQueue({ kind: 'find', subject: 'all' }, root, { start: () => void setTimeout(sleep, 20), everyMs: 5 });
 });
 
 test('the name of a company in an alert is only ever words', { skip: process.platform !== 'darwin' }, () => {

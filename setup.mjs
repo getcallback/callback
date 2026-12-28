@@ -14,19 +14,20 @@
  * This file has to start on an old Node, to say so: anything newer is imported after the check.
  */
 import { spawn, spawnSync } from 'node:child_process';
-import { appendFileSync, chmodSync, createWriteStream, existsSync, mkdirSync, readFileSync, readdirSync, rmdirSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmdirSync, rmSync, writeFileSync } from 'node:fs';
 import { connect } from 'node:net';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { validateFlags } from './engine/lib/cli-flags.mjs';
-import { appFile, commandLine, forgetWindows, installLine, MAC, makeApp, MORNING, moveFolder, npmCommand, OPENER, OURS, PORT, SERVICE, serverPid, setupState, short, startServer, stopServer, WIN, withFolders } from './engine/lib/computer.mjs';
+import { appFile, commandLine, forgetWindows, installLine, LOGIN_SHORTCUT, MAC, makeApp, MORNING, moveFolder, npmCommand, OPENER, OURS, PORT, readShortcut, SERVICE, serverPid, setupState, short, startServer, stopServer, WIN, withFolders, words } from './engine/lib/computer.mjs';
 import { isMainModule } from './engine/lib/is-main-module.mjs';
 import { nodeFloor } from './engine/lib/node-floor.mjs';
 import { newestIn, RELEASES } from './engine/lib/releases.mjs';
 import { renameSyncWithRetry } from './engine/lib/rename-retry.mjs';
-import { carriedEnv, runArgs } from './web/src/lib/web-service.mjs';
+import { argsIn, CARRIED_ENV, carriedEnv, definitionPath, runArgs } from './web/src/lib/web-service.mjs';
+import { whoAnswers } from './web/src/lib/whose.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const LOG = path.join(OURS, 'setup.log');
@@ -49,6 +50,8 @@ const env = { ...withFolders(process.env, [path.dirname(process.execPath)]), npm
 class Stop extends Error {}
 
 const say = (line = '') => console.log(line);
+/** For the log. A full disk must not end a run that still has the old version to put back. */
+const toLog = (text) => { try { appendFileSync(LOG, text); } catch { /* what the person has to do is on the screen */ } };
 
 let state = setupState();
 function remember(facts) {
@@ -70,10 +73,10 @@ function ask(question) {
 }
 
 /** The one thing to do about a step that failed, from what the tools printed. */
-export function whatToDo(printed, again = has('--updated') ? `${AGAIN} --update` : AGAIN, log = short(LOG)) {
-  if (/ENOSPC|no space left/i.test(printed)) return `The disk is full. Free up about 2 GB, then run: ${again}`;
-  if (WIN && /EACCES|EPERM|EBUSY/.test(printed)) return `Windows would not let me change a file, because another program has it open. Close Callback and any editor that has this folder open, then run: ${again}`;
-  if (/EACCES|EPERM/.test(printed)) return `Something in this folder belongs to another user, often after using sudo. Make it yours with: sudo chown -R $(whoami) ${short(HERE)}   Then run: ${again}`;
+export function whatToDo(printed, again = has('--update') || has('--updated') ? `${AGAIN} --update` : AGAIN, log = short(LOG)) {
+  if (/ENOSPC|no space left|out of diskspace|unable to write/i.test(printed)) return `The disk is full. Free up about 2 GB, then run: ${again}`;
+  if (WIN && /EACCES|EPERM|EBUSY|permission denied/i.test(printed)) return `Windows would not let me change a file, because another program has it open. Close Callback and any editor that has this folder open, then run: ${again}`;
+  if (/EACCES|EPERM|permission denied/i.test(printed)) return `Something in this folder belongs to another user, often after using sudo. Make it yours with: sudo chown -R $(whoami) ${short(HERE)}   Then run: ${again}`;
   if (/ENOTFOUND|EAI_AGAIN|ETIMEDOUT|ECONNRESET|ECONNREFUSED|ERR_SOCKET_TIMEOUT|could not resolve host/i.test(printed)) return `I lost the internet connection. When it is back, run: ${again}`;
   return `Run it once more: ${again}\nIf it stops here again, the reason is at the end of ${log}. Open an issue with those lines and we will fix it.`;
 }
@@ -87,16 +90,14 @@ function step([doing, done], about, command, argv) {
   const ticking = process.stdout.isTTY ? setInterval(draw, 1000) : null;
   if (ticking) draw(); else say(`    ${doing}, ${about}`);
   let printed = '';
-  const log = createWriteStream(LOG, { flags: 'a' });
-  log.write(`\n[${new Date().toISOString()}] ${command} ${argv.join(' ')}\n`);
+  toLog(`\n[${new Date().toISOString()}] ${command} ${argv.join(' ')}\n`);
   return new Promise((resolve, reject) => {
     const child = stepping = spawn(command, argv, { cwd: HERE, env, stdio: ['ignore', 'pipe', 'pipe'] });
     for (const stream of [child.stdout, child.stderr]) {
-      stream.on('data', (chunk) => { log.write(chunk); printed = (printed + chunk).slice(-20_000); });
+      stream.on('data', (chunk) => { toLog(chunk); printed = (printed + chunk).slice(-20_000); });
     }
     const finish = (failed) => {
       clearInterval(ticking);
-      log.end();
       if (ticking) process.stdout.write('\r\x1b[K');
       say(failed ? `  ✗ ${doing}` : `  ✓ ${done}  ${took()}`);
       if (failed) reject(new Stop(whatToDo(`${printed}${failed}`))); else resolve(printed);
@@ -108,20 +109,39 @@ function step([doing, done], about, command, argv) {
 
 function service(...argv) {
   const { status, stdout, stderr } = spawnSync(process.execPath, [SERVICE, ...argv], { cwd: HERE, env, encoding: 'utf8' });
-  appendFileSync(LOG, `\n[${new Date().toISOString()}] web-service ${argv.join(' ')}\n${stdout}${stderr}`);
+  toLog(`\n[${new Date().toISOString()}] web-service ${argv.join(' ')}\n${stdout}${stderr}`);
   return { status, printed: `${stdout}${stderr}` };
 }
 
-/** Who starts Callback at login: 'ours', 'other' (another folder), 'none', or 'never' when this system cannot. */
+/** What starts at login, after Node: the script, one word, and then what it is given. */
+function loginEntry() {
+  if (WIN) return words(readShortcut(LOGIN_SHORTCUT) ?? '').slice(1);
+  try { return argsIn(readFileSync(definitionPath({ platform: process.platform, home: homedir(), xdgConfigHome: process.env.XDG_CONFIG_HOME }), 'utf8')); } catch { return []; } // it is not there
+}
+
+/** Who starts Callback at login: 'ours', 'gone' (a folder that was moved or deleted), 'other' (another folder), 'none', or 'never' when this system cannot. */
 function atLogin() {
   const { status, printed } = service('status');
   if (status === 3) return 'none';
   if (status !== 0) return 'never';
-  return printed.includes(WIN ? OPENER : SERVICE) ? 'ours' : 'other';
+  if (printed.includes(WIN ? OPENER : SERVICE)) return 'ours';
+  const [script] = loginEntry();
+  return script && !existsSync(script) ? 'gone' : 'other';
 }
 
 /** Where their CV, jobs and applications are: this folder, unless they chose another. */
 const personalFolder = async () => (await import('./engine/path-resolver.mjs')).getCallbackRoot();
+
+/** The folder they chose, and what else they set, is in what starts at login. A terminal that does not know it must not make an update forget it. */
+function carryOver() {
+  const who = atLogin();
+  if (!['ours', 'gone'].includes(who) || process.env.CALLBACK_ROOT || process.env.CALLBACK_DATA_DIR) return;
+  const given = Object.fromEntries(loginEntry().filter((_, at, all) => all[at - 1] === '--env').map((pair) => [pair.slice(0, pair.indexOf('=')), pair.slice(pair.indexOf('=') + 1)]));
+  const folder = given.CALLBACK_ROOT ?? given.CALLBACK_DATA_DIR;
+  if (who === 'gone' && folder && !existsSync(path.resolve(HERE, folder))) return; // it moved along with the rest
+  if (who === 'gone' && ['cv.md', 'data/applications.md'].some((file) => existsSync(path.join(HERE, file)))) return; // that was another copy, and this one has files of its own
+  for (const name of CARRIED_ENV) if (name !== 'PORT' && given[name] && !process.env[name]) env[name] = process.env[name] = given[name];
+}
 
 /** Whether this process is still what it was when its number was written down: numbers are used again. */
 const runs = (pid, what) => Boolean(pid) && pid !== process.pid && commandLine(pid).includes(what);
@@ -130,10 +150,12 @@ const running = () => serverPid() ?? (runs(state.pid, SERVICE) ? state.pid : nul
 /** Another run of this script that is taking things apart, or putting them together. */
 const busy = () => runs(state.by, path.basename(SELF));
 
-async function stopRunning() {
+/** `atLogin`: the one that starts at login is ours, and has to stop too. */
+async function stopRunning(atLogin = false) {
   const pid = running();
   stopServer(pid);
-  for (let i = 0; pid && i < 50 && await taken(state.port); i++) await new Promise((resolve) => setTimeout(resolve, 100));
+  if (atLogin) service('stop');
+  for (let i = 0; (pid || atLogin) && i < 50 && await taken(state.port ?? PORT); i++) await new Promise((resolve) => setTimeout(resolve, 100));
 }
 
 /** Whether something already answers on this port, on either kind of localhost. */
@@ -145,11 +167,10 @@ export function taken(port) {
   });
 }
 
-const startHere = () => startServer([], { ...env, PORT: String(state.port) });
+const startHere = (port = state.port ?? PORT) => startServer([], { ...env, PORT: String(port) });
 
-async function choosePort(isUp) {
+async function choosePort() {
   const wanted = Number(process.env.PORT || state.port || PORT);
-  if (isUp && wanted === state.port) return wanted;
   if (process.env.PORT && await taken(wanted)) throw new Stop(`Something else is using port ${wanted}. Choose another: PORT=${wanted + 1} ${AGAIN}`);
   let port = wanted;
   while (await taken(port)) port++;
@@ -184,6 +205,9 @@ async function getClaude() {
   return signedIn() ? null : `One thing is left: sign in to Claude. Callback has a button for that${existsSync(path.join(await personalFolder(), 'cv.md')) ? ' in Settings' : ' on its first page'}.`;
 }
 
+/** The line that gets that browser. The download can be what failed. PowerShell takes a path in quotes for a program only after `&`, and Playwright gets system libraries only with apt. */
+export const browserLine = (node = process.execPath, windows = WIN, apt = existsSync('/usr/bin/apt-get')) => `${windows && /\s/.test(node) ? '& ' : ''}${short(node)} ${short(PLAYWRIGHT)} install ${apt ? '--with-deps ' : ''}chromium`;
+
 const canDraw = () => step(['Checking that it can make a PDF', 'It can make a PDF'], 'a few seconds', process.execPath, ['--input-type=module', '-e', "import { chromium } from 'playwright'; await (await chromium.launch()).close();"]);
 
 /** A fresh Ubuntu, which is what WSL gives, lacks libraries the browser that draws the PDFs needs. */
@@ -194,14 +218,11 @@ async function getLibraries(problem) {
   await canDraw();
 }
 
-/** Files of the person's that a new version would write over. They are never in git, and git replaces an ignored file without asking. */
-export function inTheWay(changed, tracked, userPaths, onDisk) {
-  return changed.filter((file) => !tracked.has(file) && onDisk(file) && userPaths.some((mine) => (mine.endsWith('/') ? file.startsWith(mine) : file === mine)));
-}
-
+let gitSaid = '';
 function git(...argv) {
   const { status, stdout, stderr } = spawnSync('git', argv, { cwd: HERE, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
-  appendFileSync(LOG, `\n[${new Date().toISOString()}] git ${argv.join(' ')}\n${stderr ?? ''}`);
+  gitSaid = stderr ?? '';
+  toLog(`\n[${new Date().toISOString()}] git ${argv.join(' ')}\n${gitSaid}`);
   return status === 0 ? stdout : null;
 }
 
@@ -211,6 +232,8 @@ const differ = (...versions) => list(git('diff', '--name-only', '--no-renames', 
 // Replacing these takes minutes and the internet, so what worked waits in KEPT until the new version answers.
 const PARTS = ['node_modules', 'web/node_modules', 'web/.next'];
 const KEPT = path.join(OURS, 'before');
+/** Windows does not remove what a virus scanner, or an npm that is still stopping, has open. That is over in a moment. */
+const FIRMLY = { recursive: true, force: true, maxRetries: 10, retryDelay: 200 };
 const keptAs = (part) => path.join(KEPT, part.replace('/', '-'));
 let cut = false;
 /** Ctrl+C or a closed window ends the step that is running, and what worked is put back before this ends too. */
@@ -228,14 +251,33 @@ function setAside(parts) {
   for (const part of parts) if (existsSync(path.join(HERE, part))) moveFolder(path.join(HERE, part), keptAs(part));
 }
 
-/** Puts the files of another version here. False, with nothing changed, when one of those files was edited. */
+/**
+ * What another version would write over: a file of ours that they changed, and whatever they put where it has a file or a folder.
+ * The disk is asked too, because git replaces an ignored file without a word, and most disks do not tell capitals apart.
+ */
+function inTheWay(version) {
+  const [edited, ours] = [new Set(differ('HEAD')), new Set(list(git('ls-files', '-z')).map((file) => file.toLowerCase()))];
+  const theirs = (name, file) => {
+    let there;
+    try { there = lstatSync(path.join(HERE, name)); } catch { return false; } // nothing is there
+    if (ours.has(name.toLowerCase())) return edited.has(name);
+    return !there.isDirectory() || (name === file && list(git('--literal-pathspecs', 'ls-files', '--others', '-z', '--', name)).length > 0);
+  };
+  const found = new Set();
+  for (const file of differ('HEAD', version)) for (let name = file; name !== '.'; name = path.posix.dirname(name)) if (theirs(name, file)) found.add(name);
+  return [...found];
+}
+const names = (files) => `${files.slice(0, 5).join(', ')}${files.length > 5 ? `, and ${files.length - 5} more` : ''}`;
+
+/** Puts the files of another version here. What is in the way comes back, and then nothing was changed. */
 function moveTo(version) {
-  const edited = new Set(differ('HEAD'));
-  if (differ('HEAD', version).some((file) => edited.has(file))) return false;
+  const mine = inTheWay(version);
+  if (mine.length) return mine;
   remember({ moving: [git('rev-parse', 'HEAD').trim(), version] });
-  const moved = git('reset', '--quiet', '--keep', version) !== null;
+  // Git that stops halfway, because the disk is full or a file is locked, leaves files of both versions. `moving` stays, and putBack sorts them out.
+  if (git('reset', '--quiet', '--keep', version) === null) throw new Stop(whatToDo(gitSaid));
   remember({ moving: null });
-  return moved;
+  return [];
 }
 
 /** Git that was cut off leaves these behind, and refuses to go on while they are there. */
@@ -247,17 +289,20 @@ function unlock() {
 /** Git itself was cut off, so some files are of one version, some of the other, and one may be half written. None of them was edited, or moveTo would not have started. */
 function finishMoving() {
   const files = differ(...state.moving);
-  git('reset', '--quiet', state.before);
-  const has = new Set(list(git('ls-files', '-z')));
+  const stuck = () => new Stop(`I could not put back the version you had. ${whatToDo(gitSaid)}`);
+  const had = git('ls-tree', '-r', '-z', '--name-only', state.before);
+  if (had === null) throw stuck();
+  const has = new Set(list(had));
   const [older, newer] = [files.filter((file) => has.has(file)), files.filter((file) => !has.has(file))];
-  if (older.length && git('--literal-pathspecs', 'checkout', '--', ...older) === null) throw new Stop(`I could not put back the version you had. ${whatToDo('')}`);
-  for (const file of newer) rmSync(path.join(HERE, file), { force: true });
+  for (const file of newer.map((name) => path.join(HERE, name))) if (existsSync(file)) rmSync(file); // first, because the others need the room, and git too
+  if (git('reset', '--quiet', state.before) === null) throw stuck();
+  if (older.length && git('--literal-pathspecs', 'checkout', '--', ...older) === null) throw stuck();
   remember({ moving: null });
 }
 
 /** The parts of the version before go once the new one answers. Cut off here, what is left of them must never be put back. */
 function dropKept() {
-  rmSync(KEPT, { recursive: true, force: true });
+  rmSync(KEPT, FIRMLY);
   remember({ spent: null });
 }
 
@@ -266,14 +311,15 @@ function putBack({ stop = WIN } = {}) {
   if (stop && existsSync(KEPT)) stopServer();
   if (state.spent) dropKept();
   if (state.by && state.by !== process.pid) unlock(); // that run is gone, or this one would not have started
-  if (state.before || existsSync(KEPT)) remember({ by: process.pid });
+  if (state.before || existsSync(KEPT)) try { remember({ by: process.pid }); } catch { /* the disk is full, and has room again once the new parts are gone */ }
   if (state.moving) finishMoving();
   for (const part of PARTS.filter((name) => existsSync(keptAs(name)))) {
-    rmSync(path.join(HERE, part), { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); // npm may still be stopping
+    rmSync(path.join(HERE, part), FIRMLY);
     moveFolder(keptAs(part), path.join(HERE, part));
   }
-  if (state.before && !moveTo(state.before)) throw new Stop(`I could not put back the version you had. ${whatToDo('')}`);
-  rmSync(KEPT, { recursive: true, force: true });
+  const mine = state.before ? moveTo(state.before) : [];
+  if (mine.length) throw new Stop(`I could not put back the version you had, because it would write over what you changed or added here: ${names(mine)}. Move it somewhere else, then run: ${AGAIN}`);
+  rmSync(KEPT, FIRMLY);
   if (state.before || state.by) remember({ before: null, by: null });
 }
 
@@ -343,12 +389,11 @@ async function getNewest() {
   // A release that the fetch did not bring is from before everything here: this copy was made from a change that came after it.
   if (git('cat-file', '-e', `${newest}^{commit}`) === null || goesOnFrom(newest, before)) return say('  ✓ This is the newest version');
   if (!goesOnFrom(before, newest)) mayStartOver(before, newest);
-  const { USER_PATHS } = await import('./engine/lib/user-paths.mjs');
-  const mine = inTheWay(differ('HEAD', newest), new Set(list(git('ls-files', '-z'))), USER_PATHS, (file) => existsSync(path.join(HERE, file)));
-  if (mine.length) throw new Stop(`The new version would write over ${mine.join(', ')}, which is yours. I changed nothing. Move it somewhere else, then run: ${AGAIN} --update`);
+  const stopFor = (mine) => { if (mine.length) throw new Stop(`The new version would write over what you changed or added here: ${names(mine)}. I changed nothing. Move it somewhere else, then run: ${AGAIN} --update`); };
+  stopFor(inTheWay(newest));
   await keepCopy();
   remember({ before });
-  if (!moveTo(newest)) throw new Stop(`Callback's own files were changed in this folder, so I cannot put the new version on top. I changed nothing. Set your changes aside with: git -C ${short(HERE)} stash   Then run: ${AGAIN} --update`);
+  stopFor(moveTo(newest)); // copying took a while
   say('  ✓ Got the newest version');
 }
 
@@ -359,6 +404,8 @@ function open(address, app) {
 }
 
 async function install() {
+  const mine = await personalFolder();
+  if (!existsSync(mine)) throw new Stop(`Your files belong in ${short(mine)}, and that folder is not there. If it is on another disk, connect that. Otherwise make the folder, or set CALLBACK_ROOT to the right one. Then run: ${AGAIN}`);
   const updating = has('--update');
   if (updating) {
     const wasRunning = running();
@@ -377,19 +424,20 @@ async function install() {
   }
   const notes = [];
   // Other accounts on this computer could read a new folder. The server and the agent keep new files private themselves.
-  for (const folder of [HERE, await personalFolder()]) chmodSync(folder, 0o700);
+  for (const folder of [HERE, mine]) chmodSync(folder, 0o700);
 
   // Everything that needs the person comes first, so they can walk away after it.
   const claudeNote = await getClaude();
   if (claudeNote) notes.push(claudeNote);
 
   let login = atLogin();
-  const wasUp = login === 'ours' || running();
+  const leave = dry && login === 'ours'; // a dry run leaves the service as it is, and its port with it
+  if (login === 'gone') login = 'ours'; // this copy takes its place
   if (login === 'other') notes.push(`Another copy of Callback already starts when you log in, so I left that as it is.`);
   const app = appFile;
   let wantsApp = Boolean(app && state.app);
   if (app && !wantsApp && existsSync(app)) notes.push(`${short(app)} belongs to another copy of Callback, so I left it as it is.`);
-  if (!has('--updated')) {
+  if (!has('--updated') || !state.port) { // pasted again after a first install that stopped, the same line counts as an update
     const canStart = login === 'none';
     const canBeApp = app && !wantsApp && !existsSync(app);
     const question = canBeApp ? `Make Callback an app on this ${COMPUTER}${canStart ? ', ready whenever you log in' : ''}?` : 'Start Callback by itself when you log in?';
@@ -407,46 +455,62 @@ async function install() {
   await step(['Getting the parts Callback is built from', 'Got the parts'], 'about a minute', ...npmCommand('ci', '--no-audit', '--no-fund'));
   await step(['Building the app', 'Built the app'], 'about a minute', process.execPath, [SERVICE, 'prepare']);
   if (dry) say('  Would download the Chromium browser that draws PDFs, unless it is there already');
-  else await canDraw().catch(getLibraries).catch(() => notes.push(`Callback cannot make PDFs yet, because the browser that draws them does not start. Run: ${short(process.execPath)} ${short(PLAYWRIGHT)} ${MAC ? 'install' : 'install-deps'} chromium`));
+  else await canDraw().catch(getLibraries).catch(() => notes.push(`Callback cannot make PDFs yet, because the browser that draws them does not start. Run: ${browserLine()}`));
 
-  const port = await choosePort(wasUp);
-  env.PORT = String(port);
-  await stopRunning();
-  remember({ port, pid: null, by: null }); // the new version is whole
-
-  if (wantsApp && dry) say(`  Would put a Callback app at ${short(app)}`);
-  else if (wantsApp) {
-    const make = MAC ? step(['Making the Mac app', 'Made the Mac app'], 'about a minute', process.execPath, [path.join(HERE, 'desktop', 'build.mjs'), '--port', env.PORT])
-      : (async () => { makeApp(runArgs('', carriedEnv(env)).slice(2)); say('  ✓ Made the app'); })();
-    await make.then(() => remember({ app }), (err) => {
-      wantsApp = false;
-      if (!(err instanceof Stop)) appendFileSync(LOG, `\n${err.stack}\n`);
-      notes.push(`I could not make the app. Callback works the same in your browser. The reason is at the end of ${short(LOG)}.`);
-    });
+  const { port: hadPort = PORT, app: hadApp } = state;
+  const isService = login === 'ours' && !dry;
+  if (!leave) await stopRunning(isService); // so who still answers on its port is somebody else
+  let port = hadPort;
+  try {
+    if (!leave) port = await choosePort();
+    remember({ pid: null, by: null }); // the new version is whole
+  } catch (err) {
+    if (isService) service('restart');
+    throw err;
   }
+  env.PORT = String(port);
+  if (state.port && port !== hadPort && !process.env.PORT) notes.push('Another program uses the address Callback had, so Callback has a new one.');
 
   if (login === 'ours' && dry) say(service('install', '--dry-run').status === 0 ? '  Would start Callback when you log in' : `  Could not start Callback when you log in. The reason is at the end of ${short(LOG)}.`);
   else if (login === 'ours' && service('install').status !== 0) {
     login = 'none';
     notes.push(`I could not make Callback start when you log in. The reason is at the end of ${short(LOG)}.`);
   }
-  if (login !== 'ours' || dry) startHere();
+  // From here on the questions count as answered, but not by a dry run. The app is remembered before it is made, so one that was cut off is made next time.
+  if (!dry || state.port) remember({ port, ...(wantsApp && !dry && { app }) });
+  if (!leave && (login !== 'ours' || dry)) startHere(port);
 
   const address = `http://127.0.0.1:${port}`; // not localhost, where another program could answer on the other kind of address
-  for (let tries = 0; ; tries++) {
-    const answer = await fetch(address, { redirect: 'manual' }).catch(() => null);
-    if (answer && answer.status < 500) break;
-    if (cut || tries === 60) throw new Stop(cut ? 'Stopped.' : `Callback is built but it did not start. ${whatToDo('', undefined, short(path.join(login === 'ours' && !dry ? path.join(HERE, 'data', 'web-service.log') : path.join(OURS, 'server.log'))))}`);
+  for (let tries = 0; !leave && await whoAnswers(address, HERE) !== 'ours'; tries++) {
+    if (cut || tries === 60) throw new Stop(cut ? 'Stopped.' : `Callback is built but it did not start. ${whatToDo('', undefined, short(login === 'ours' && !dry ? path.join(mine, 'data', 'web-service.log') : path.join(OURS, 'server.log')))}`);
     await new Promise((resolve) => setTimeout(resolve, 1000));
   }
   const { before } = state;
   remember({ before: null, spent: true });
-  dropKept();
+  try { dropKept(); } catch (err) { toLog(`\n${err.stack}\n`); } // the new version works, so a file that is still locked waits for the next run
   if (before) bringAlong(before);
+
+  // Only now: the window accepts this version, and not the one before it, which would be back if this one had not started.
+  if (wantsApp && dry) say(`  Would put a Callback app at ${short(app)}`);
+  else if (wantsApp) {
+    const make = MAC ? step(['Making the Mac app', 'Made the Mac app'], 'about a minute', process.execPath, [path.join(HERE, 'desktop', 'build.mjs'), '--port', env.PORT])
+      : (async () => { makeApp(runArgs('', carriedEnv(env)).slice(2)); say('  ✓ Made the app'); })();
+    await make.catch((err) => {
+      wantsApp = false;
+      remember({ app: hadApp });
+      if (!(err instanceof Stop)) toLog(`\n${err.stack}\n`);
+      notes.push(`I could not make the app. Callback works the same in your browser. The reason is at the end of ${short(LOG)}.`);
+    });
+  }
+  // The morning search names the Node and the folder of the day it was switched on, and either can be gone by now.
+  if (!dry) await import('./agent/morning.mjs').then(({ renew }) => renew()).catch((err) => {
+    toLog(`\n${err.stack}\n${err.cause ?? ''}\n`);
+    notes.push('I could not check the morning search. If you use it, switch it off and on again in Settings.');
+  });
   if (!dry) open(address, wantsApp);
 
   say(`\nCallback is open: ${address}`);
-  if (!existsSync(path.join(await personalFolder(), 'cv.md'))) say('It starts with your CV, so have that ready. No CV is fine too.');
+  if (!existsSync(path.join(mine, 'cv.md'))) say('It starts with your CV, so have that ready. No CV is fine too.');
   if (wantsApp) say(`From now on, open it like any other app. It is in ${MAC ? 'the Applications folder of your user folder' : WIN ? 'the Start menu' : 'your list of apps'}.`);
   else if (login !== 'ours') say(`After a restart, open it again with: ${AGAIN}`);
   for (const note of notes) say(`\n${note}`);
@@ -460,9 +524,10 @@ function copies() {
 }
 
 async function uninstall() {
-  const login = atLogin() === 'ours';
+  const who = atLogin();
+  const login = who === 'ours' || who === 'gone';
   // The app this copy made, by this script or by hand. One made by another copy is left alone.
-  const app = state.app ?? (MAC && login ? appFile : null);
+  const app = state.app ?? (MAC && who === 'ours' ? appFile : null);
   const window = MAC && app ? ['WebKit/app.callback.desktop', 'Caches/app.callback.desktop', 'HTTPStorages/app.callback.desktop', 'Preferences/app.callback.desktop.plist'].map((name) => path.join(homedir(), 'Library', name)) : [];
   const parts = [app, ...window, ...['node_modules', 'web/node_modules', 'web/.next', '.callback'].map((name) => path.join(HERE, name))].filter((file) => file && existsSync(file));
   const units = path.join(process.env.XDG_CONFIG_HOME || path.join(homedir(), '.config'), 'systemd', 'user', 'callback-morning');
@@ -506,7 +571,7 @@ async function uninstall() {
   for (const folder of [path.join(browsers, '.links'), browsers, path.join(next, 'Config'), next]) try { rmdirSync(folder); } catch { /* not empty, or not there */ }
   process.chdir(homedir()); // Windows does not delete the folder a program stands in
   for (const file of keep ? parts : [...parts, HERE]) {
-    try { rmSync(file, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); } catch (err) {
+    try { rmSync(file, FIRMLY); } catch (err) {
       if (!WIN) throw err;
       process.exitCode = keep ? 3 : 4; // the Node.js I downloaded runs this, and cannot delete itself. install.ps1 does the rest
     }
@@ -519,9 +584,10 @@ async function uninstall() {
 }
 
 async function main() {
-  // --updated is this script calling itself after --update: the questions were answered the first time.
+  // --updated is this script calling itself after --update.
   validateFlags(args, ['--update', '--updated', '--put-back', '--uninstall', '--yes', '--dry-run', '--help', '-h'], 'Usage: node setup.mjs [--update | --uninstall] [--yes] [--dry-run]', { rejectPositionals: true });
   mkdirSync(OURS, { recursive: true });
+  if (!has('--put-back')) carryOver(); // the service asks for that one, and has it all
   if (has('--uninstall')) return uninstall();
   if (!nodeFloor(process.versions.node).pass) {
     const [command, ...first] = WIN ? ['powershell', '-ExecutionPolicy', 'Bypass', '-File', path.join(HERE, 'install.ps1')] : ['sh', path.join(HERE, 'install.sh')];
@@ -554,7 +620,7 @@ async function main() {
 if (isMainModule(import.meta.url)) {
   main().catch((err) => {
     if (err instanceof Stop) console.error(`\n${err.message}`);
-    else console.error(err);
+    else console.error(err, /^(?:ENOSPC|EACCES|EPERM|EBUSY)$/.test(err.code) ? `\n\n${whatToDo(err.code)}` : '');
     process.exitCode = 1;
   });
 }

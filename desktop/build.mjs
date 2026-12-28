@@ -14,6 +14,8 @@ import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { flagValue, validateFlags } from '../engine/lib/cli-flags.mjs';
 import { renameSyncWithRetry } from '../engine/lib/rename-retry.mjs';
+import { markOf } from '../web/src/lib/whose.mjs';
+import { stoppedPage } from './open.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const args = process.argv.slice(2);
@@ -32,6 +34,7 @@ const plist = `<?xml version="1.0" encoding="UTF-8"?>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>${version}</string>
   <key>CallbackPort</key><string>${port}</string>
+  <key>CallbackFolder</key><string>${markOf(path.dirname(HERE))}</string>
   <key>LSMinimumSystemVersion</key><string>13.0</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSMicrophoneUsageDescription</key><string>So you can answer practice questions out loud.</string>
@@ -67,6 +70,7 @@ try {
   mkdirSync(path.join(contents, 'MacOS'), { recursive: true });
   mkdirSync(path.join(contents, 'Resources'));
   writeFileSync(path.join(contents, 'Info.plist'), plist);
+  writeFileSync(path.join(contents, 'Resources', 'stopped.html'), stoppedPage());
   await drawIcon(work);
   cpSync(path.join(work, 'Callback.icns'), path.join(contents, 'Resources', 'Callback.icns'));
   execFileSync('swiftc', ['-O', path.join(HERE, 'Callback.swift'), '-o', path.join(contents, 'MacOS', 'Callback')], { stdio: 'inherit' });

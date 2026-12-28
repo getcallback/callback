@@ -27,7 +27,7 @@ export function TellMe({ n, about, as, told = [] }: { n: string; about: string; 
     return (
       <div data-said className="w-full text-sm text-quiet">
         <p>You told me: &ldquo;{said.words}&rdquo;</p>
-        <p>{said.done ? "It is in your history now, but no line on this page proves it yet. If there is more, tell me." : "It goes on the page next."}</p>
+        <p>{said.done ? "It is under Your work now, but no line on this page proves it yet. If there is more, tell me." : "It goes on the page next."}</p>
         {said.done && <button ref={opener} type="button" onClick={() => setOpen(true)} aria-label={`Say more: ${about}`} className="link min-h-11 md:min-h-8">Say more</button>}
       </div>
     );
@@ -64,5 +64,5 @@ export function NotOnPage({ told = [], jobId, company }: { told?: Told; jobId: s
   const [problem, setProblem] = useState<string | null>(null);
   if (!told.some((said) => !said.done) || !all.length || work.some((item) => /^(queued|running|waiting)$/.test(item.status))) return null;
   const again = async () => setProblem(await askAgent("cv", jobId, `${company}: CV`, { told: true }));
-  return <Note className="mt-6 max-w-reading" title="What you told me is not on this page yet." action={<Button size="sm" variant="secondary" onClick={again}>Write it in</Button>}>{problem ?? work.find((item) => item.kind === "cv")?.error ?? "It is safe in your history."}</Note>;
+  return <Note className="mt-6 max-w-reading" title="What you told me is not on this page yet." action={<Button size="sm" variant="secondary" onClick={again}>Write it in</Button>}>{problem ?? work.find((item) => item.kind === "cv")?.error ?? "It is saved under Your work."}</Note>;
 }

@@ -180,13 +180,13 @@ export default {
 
     for (; page < pagesToFetch; page++) {
       if (page > 0) await sleep(PAGE_DELAY_MS, ctx);
-      let json;
+      let parsed;
       try {
-        json = await fetchJsonWithRetry(ctx, `${base}?offset=${page + 1}&size=${PAGE_SIZE}&sort=desc`, {
+        parsed = parseRequisitions(await fetchJsonWithRetry(ctx, `${base}?offset=${page + 1}&size=${PAGE_SIZE}&sort=desc`, {
           redirect: 'error',
           headers: { accept: 'application/json' },
           timeoutMs: TIMEOUT_MS,
-        });
+        }), board, companyName);
       } catch (err) {
         // A probe needs the budget error unwrapped; a first-page failure is a broken board.
         if (page === 0 || probing) throw err;
@@ -195,7 +195,6 @@ export default {
         stopReason = 'fetch-error';
         break;
       }
-      const parsed = parseRequisitions(json, board, companyName);
       if (total === null) total = parsed.total;
       let fresh = 0;
       for (const row of parsed.rows) {

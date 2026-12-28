@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Field, Input, Select, Textarea } from "@/components/ui/field";
 import { Changed } from "@/components/ui/changed";
 import { Note } from "@/components/ui/note";
+import { sends } from "@/components/ui/press";
 import { Source } from "@/components/ui/source";
 import type { Doubt, Fact, Kit } from "@/lib/agent/types";
 import { copyText } from "@/lib/copy";
@@ -151,7 +152,7 @@ function Rewritten({ n, kit }: { n: string; kit: Kit }) {
   const [fresh, gone] = [without(answers, before.answers ?? []), without(before.answers ?? [], answers)];
   const same = !before.back && !fresh && !gone && kit.letter === before.letter && answers.every((a, i) => a.answer === before.answers?.[i]?.answer);
   const some = (count: number) => (count === 1 ? "One answer is" : `${count} answers are`);
-  const unproven = !before.back && before.left_out?.length ? `I left out ${and.format(before.left_out)}: nothing you have told me shows it. If it is true, add it to your CV first.` : null;
+  const unproven = !before.back && before.left_out?.length ? `I left out ${and.format(before.left_out)}: nothing you have told me shows it. If it is true, add it to Your work first.` : null;
   if (same) return <Note className="mb-4" title="I did not change anything.">{unproven ?? "What you asked for was there already."}</Note>;
   return (
     <div className="mb-4">
@@ -190,7 +191,7 @@ export function LetterPart({ n, kit, letter, jobId, company, locked, sent, sourc
         </div>
       )}
       {jobId && (
-        <form className="mt-6 flex flex-wrap items-end gap-3" onSubmit={async (e) => { e.preventDefault(); if (await flush()) setProblem(await askAgent("letter", jobId, `${company}: rewrite the letter and answers`, { wish })); }}>
+        <form className="mt-6 flex flex-wrap items-end gap-3" onSubmit={sends(async () => { if (await flush()) setProblem(await askAgent("letter", jobId, `${company}: rewrite the letter and answers`, { wish })); })}>
           <Field label="Ask for a change" hint={locked ? "You can leave this page." : "I will rewrite the letter and the answers, and keep any answer you typed yourself."} className="min-w-64 flex-1"><Input value={wish} readOnly={locked !== null} onChange={(e) => setWish(e.target.value)} maxLength={400} placeholder="Shorter, and start with the evaluation work" /></Field>
           <Button type="submit" variant="secondary" className="min-h-11" disabled={!wish.trim() || locked !== null}>{locked ? "Rewriting" : "Rewrite"}</Button>
           {wrong && <p role="alert" className="w-full text-sm font-medium text-problem">{wrong}</p>}

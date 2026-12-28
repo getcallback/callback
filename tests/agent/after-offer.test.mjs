@@ -72,7 +72,7 @@ test('two offers at once: what I sent, who waits, and the no to the second one',
   offer('2', 'Paperlantern', { start_on: '2027-03-01', answer_by: '2027-01-12' });
   assert.match(top().next.why, /^I read it\. See what is missing/, 'before they write back it is as it was');
 
-  const sent = { 1: [['2027-01-05', 'Your answer to the offer']] };
+  const sent = { 1: [['2027-01-05', 'Your reply to the offer']] };
   const row = (screen, company) => [screen.next, ...screen.waiting].find((step) => step.company === company);
   assert.equal(top(sent).next.company, 'Paperlantern', 'the one that still waits for them goes first');
   assert.deepEqual([row(top(sent), 'Brindle').title, row(top(sent), 'Brindle').why], ['You are waiting for Brindle.', 'You wrote yesterday. They want to hear by Friday 8 January, in 2 days.']);

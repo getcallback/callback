@@ -12,7 +12,9 @@
 import assert from "node:assert/strict";
 import http from "node:http";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 import { liveServerSkip } from "../helpers/live-server.mjs";
+import { FOLDER_HEADER, markOf } from "../../src/lib/whose.mjs";
 
 const url = process.env.PROXY_GATE_TEST_URL;
 
@@ -37,7 +39,7 @@ function send(base, { method, path }, headers) {
         let body = "";
         res.setEncoding("utf8");
         res.on("data", (chunk) => { body += chunk; });
-        res.on("end", () => resolve({ status: res.statusCode, body }));
+        res.on("end", () => resolve({ status: res.statusCode, headers: res.headers, body }));
       },
     );
     req.on("timeout", () => req.destroy(new Error(`${method} ${path} timed out`)));
@@ -51,6 +53,7 @@ function send(base, { method, path }, headers) {
 function assertRefused(res, reason, where) {
   assert.equal(res.status, 403, `${where}: status`);
   assert.match(JSON.parse(res.body).error, reason, `${where}: refusal reason`);
+  assert.equal(res.headers[FOLDER_HEADER], undefined, `${where}: only our own learns which copy this is`);
 }
 
 test("the built app's proxy refuses cross-site and foreign-Host requests and lets its own through", { skip: liveServerSkip("PROXY_GATE_TEST_URL"), timeout: 180_000 }, async () => {
@@ -92,5 +95,6 @@ test("the built app's proxy refuses cross-site and foreign-Host requests and let
     const res = await send(base, route, { Host: base.host, "Sec-Fetch-Site": "same-origin", Origin: self });
     assert.notEqual(res.status, 403, `${route.method} ${route.path} same-origin: ${res.body.slice(0, 200)}`);
     assert.ok(res.status < 500, `${route.method} ${route.path} same-origin answered ${res.status}`);
+    assert.equal(res.headers[FOLDER_HEADER], markOf(fileURLToPath(new URL("../../../", import.meta.url))), `${route.path}: says which copy this is`);
   }
 });

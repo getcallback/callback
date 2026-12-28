@@ -5,6 +5,7 @@ import { useRouter } from "@/lib/use-router";
 import { askAgent, useNewer, useWorkItem } from "@/components/job-list/use-work";
 import { Button } from "@/components/ui/button";
 import { Note } from "@/components/ui/note";
+import { Press } from "@/components/ui/press";
 import type { Work } from "@/lib/agent/types";
 import { clockAt } from "@/lib/applications.mjs";
 import type { Copy } from "@/lib/you/types";
@@ -68,8 +69,8 @@ export function Backup({ at, folder, shown, copies }: { at: string; folder: stri
         <>
           <p className="text-sm text-quiet">Keep a second one on another disk. On a new computer, put the folder in the same place and I will offer to bring it back.</p>
           <div className="mt-1 flex flex-wrap gap-x-6 text-sm">
-            {copy && <button type="button" className={link} onClick={() => compare("leave out", copy.folder)}>Leave out what I deleted</button>}
-            {copies.map((one) => <button key={one.folder} type="button" className={link} onClick={() => compare("bring back", one.folder)}>Bring things back from {copies.length > 1 ? when(one.at) : "the copy"}</button>)}
+            {copy && <Press type="button" className={link} onClick={() => compare("leave out", copy.folder)}>Leave out what I deleted</Press>}
+            {copies.map((one) => <Press key={one.folder} type="button" className={link} onClick={() => compare("bring back", one.folder)}>Bring things back from {copies.length > 1 ? when(one.at) : "the copy"}</Press>)}
           </div>
         </>
       )}

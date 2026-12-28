@@ -34,12 +34,12 @@ export function MoreTitles({ has, onAdd }: { has: string[]; onAdd: (title: strin
           {titles.map(({ title, why }) => (
             <li key={title} className="flex items-start justify-between gap-6">
               <div><p className="font-semibold">{title}</p><p className="text-sm">{why}</p></div>
-              {has.includes(title) ? <p ref={focusHere} tabIndex={-1} aria-live="off" className="min-h-8 content-center text-sm font-medium text-good focus-visible:outline-none!">Added</p> : <Button size="sm" variant="secondary" disabled={busy !== null} onClick={() => void add(title)} aria-label={`Add ${title}`}>Add</Button>}
+              {has.includes(title) ? <p ref={focusHere} tabIndex={-1} aria-live="off" className="min-h-8 content-center text-sm font-medium text-good focus-visible:outline-none!">Added</p> : <Button size="sm" variant="secondary" disabled={busy !== null} onClick={() => add(title)} aria-label={`Add ${title}`}>Add</Button>}
             </li>
           ))}
         </ul>
       )}
-      {!titles?.length && <Button size="sm" variant="ghost" className="-ml-3" disabled={busy !== null} onClick={() => void look()}>{busy === "look" ? "Reading your history" : "Suggest more titles"}</Button>}
+      {!titles?.length && <Button size="sm" variant="ghost" className="-ml-3" disabled={busy !== null} onClick={() => look()}>{busy === "look" ? "Reading your history" : "Suggest more titles"}</Button>}
     </div>
   );
 }

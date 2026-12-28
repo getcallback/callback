@@ -5,7 +5,7 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { clearNextPin, replaceNextPin } from '../engine/followup-seed.mjs';
+import { clearNextPin, pinLines, replaceNextPin, restorePins } from '../engine/followup-seed.mjs';
 import { extractConstraints, isAIInterviewerPlatform } from '../engine/invite-match.mjs';
 import { findMeetingUrl, formatInZone, isValidZone, parseIcs, resolveDisplayZone, wallToInstant } from '../engine/ics-interview.mjs';
 import { inviteEvidence } from '../engine/lib/invite-evidence.mjs';
@@ -21,7 +21,7 @@ import { whoHires } from './companies.mjs';
 import { guessedPronoun, inventedQuote, plainPauses, problems, within } from './grounding.mjs';
 import { planAhead, ROUNDS } from './interview.mjs';
 import { loadPost } from './job-reads.mjs';
-import { loadKit, neverAnswered, saveKit } from './kits.mjs';
+import { loadKit, neverAnswered, readText, saveKit } from './kits.mjs';
 import { TIME_GAP, writeMessage } from './message.mjs';
 import { comeBack } from './no-answer.mjs';
 import { houseRules, hidePrivatePay, profileSections, readProfile } from './person.mjs';
@@ -216,7 +216,7 @@ export async function answerReply(n, kit, step, { text: received, wrong, instead
     return;
   }
   if (!reply.answer) return;
-  step('Writing your answer');
+  step('Writing your reply');
   const { clash } = await here();
   const asRead = (now) => now?.replies?.find((entry) => entry.at === reply.at)?.interview;
   const message = await writeMessage({ job: { ...kit, ...without(kit, instead), clash, against: reply.against, choice: asRead(loadKit(n)) }, post: loadPost(kit.job_id) ?? '', answers: kit.answers, purpose: 'reply', channel: 'Email', received: reply.text, ask });
@@ -225,8 +225,9 @@ export async function answerReply(n, kit, step, { text: received, wrong, instead
 }
 
 const rowOf = (n, root) => loadTrackerRows(root).rows.find((entry) => Number(entry.report?.match(/\[(\d+)\]/)?.[1]) === Number(n));
+const followUps = (root) => path.join(root, 'data', 'follow-ups.md');
 /** They said they would write by this day, so asking for news waits until it has passed. */
-const waitFor = (row, day, root) => replaceNextPin(Number(row.num), { date: workingDayAfter(day), why: `they said they would write by ${day}`, followupsPath: path.join(root, 'data', 'follow-ups.md') });
+const waitFor = (row, day, root) => replaceNextPin(Number(row.num), { date: workingDayAfter(day), why: `they said they would write by ${day}`, followupsPath: followUps(root) });
 
 /** A call that moves keeps what I knew about it, until the new message says otherwise. After an earlier one, or for another kind of round, it is a new call. */
 function carriedOver(before, now) {
@@ -248,15 +249,16 @@ export async function keepReply(n, at, { date = null, time = null, none = false 
   const set = none ? { none } : picked ? { on: picked.on, at: picked.at, starts: picked.starts, picked: picked.theirs } : date ? momentOf({ date, time, zone: null }, resolveDisplayZone().zone, part === 'test') : null;
   const reply = read[part] && set ? { ...read, [part]: { ...read[part], ...set } } : read;
   const row = rowOf(n, root);
+  const pins = row ? pinLines(readText(followUps(root)), Number(row.num)) : [];
   if (reply.hear_by && reply.kind !== 'rejection' && row) await waitFor(row, reply.hear_by, root);
-  else if (kit.hear_by && row && reply.status) await clearNextPin(Number(row.num), { followupsPath: path.join(root, 'data', 'follow-ups.md') });
+  else if (kit.hear_by && row && reply.status) await clearNextPin(Number(row.num), { followupsPath: followUps(root) });
   if (reply.test) await addTest(n, reply.test, root);
   const { on, off, was, link } = reply.interview ?? {};
   const ahead = isBooked(kit);
   const next = reply.interview && !off && !ahead && on !== kit.interview_on;
   // What stood before, for Undo.
   const { interview_on = null, interview = null, met = null, hear_by = null, test = null } = kit;
-  const stood = { interview_on, interview, met, hear_by, test, read: { interview: read.interview, test: read.test }, ...(none && { messages: (kit.messages ?? []).filter((message) => message.purpose === 'reply' && message.at >= at) }) };
+  const stood = { interview_on, interview, met, hear_by, test, pins, read: { interview: read.interview, test: read.test }, ...(none && { messages: (kit.messages ?? []).filter((message) => message.purpose === 'reply' && message.at >= at) }) };
   const saved = saveKit(n, (now) => ({
     replies: now.replies.map((entry) => (entry.at === at ? { ...reply, kept: new Date().toISOString(), stood } : entry.stood ? { ...entry, stood: undefined } : entry)),
     ...(next && kit.interview_on && heldBefore(kit)),
@@ -277,14 +279,16 @@ function planIt(n, root) {
 /** "Undo" right after a message was saved: the talk, the test and the promise stand where they stood, and the page asks what the message is. */
 async function unkeep(n, kit, { at, stood, test, hear_by, interview }, root) {
   const row = rowOf(n, root);
-  if (row && stood.hear_by) await waitFor(row, stood.hear_by, root);
-  else if (row && hear_by) await clearNextPin(Number(row.num), { followupsPath: path.join(root, 'data', 'follow-ups.md') });
+  const { read, messages, pins = [], ...before } = stood;
+  if (row && (stood.hear_by || hear_by)) {
+    await clearNextPin(Number(row.num), { followupsPath: followUps(root) });
+    if (pins.length) await restorePins(Number(row.num), { pins, before: pins }, { followupsPath: followUps(root) });
+  }
   if (test) dropTest(n, root);
-  const { read, messages, ...before } = stood;
   const gap = (message) => (interview?.picked && message.at > at && message.purpose === 'reply' ? { ...message, body: message.body.replaceAll(interview.picked, TIME_GAP) } : message);
   return saveKit(n, (now) => ({
     ...before, replies: now.replies.map((entry) => (entry.at === at ? { ...entry, ...read, kept: null, stood: undefined } : entry)),
-    ...(now.messages && { messages: messages ? [...messages, ...now.messages.filter((message) => !message.none)] : now.messages.map(gap) }),
+    ...(now.messages && { messages: messages ? [...messages, ...now.messages.filter((message) => !message.none)].sort((a, b) => b.at.localeCompare(a.at)) : now.messages.map(gap) }),
   }), root);
 }
 

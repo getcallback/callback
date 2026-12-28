@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Changed } from "@/components/ui/changed";
 import { Field, Select, Textarea } from "@/components/ui/field";
+import { Press } from "@/components/ui/press";
 import { Source } from "@/components/ui/source";
 import { trend } from "@/lib/interviews/words.mjs";
 import type { LikelyRound, PastRow, Round, RoundId, RoundSet, Target, Tracks } from "@/lib/interviews/types";
@@ -50,7 +51,7 @@ export function RoundsPart({ target, rounds, tracks, past, onStart, onChanged }:
           {"from" in round && <Origin round={round} known={round.from === main} />}
           {tries.length > 0 && <p className="text-sm">Your practice: {trend(tries)}.</p>}
         </div>
-        {stopped ? <Link href={`/interviews/${stopped.id}`} {...press}>Continue</Link> : <button type="button" onClick={() => onStart(round.id)} {...press}>Practise</button>}
+        {stopped ? <Link href={`/interviews/${stopped.id}`} {...press}>Continue</Link> : <Press type="button" onClick={() => onStart(round.id)} {...press}>Practise</Press>}
       </li>
     );
   };

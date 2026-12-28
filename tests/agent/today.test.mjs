@@ -142,7 +142,7 @@ test('a message I have written is said to be ready, and many that only ask for n
   const now = Date.parse('2026-01-05T10:00Z');
   const show = (applications, at = now) => today({ jobs: [], looks: '07:00', now: at, applications });
   const one = show([chase(1)]).next;
-  assert.deepEqual([one.title, one.button], ['Your follow-up to Co 1 is ready.', 'Read it and send it']);
+  assert.deepEqual([one.title, one.button], ['Your follow-up to Co 1 is ready.', 'Read your message and send it']);
   const { next, waiting } = show([chase(1), chase(2), chase(3)]);
   assert.deepEqual([next.title, waiting.length], ['Three follow-ups are ready to send.', 0]);
   assert.match(show([chase(1), chase(2), chase(3, { drafted: false })]).next.title, /can go out/);
@@ -166,7 +166,7 @@ test('after a while away the dates that passed come first, and "nothing is lost"
   ], [{ ...job, read: { closes_on: '2026-01-14' } }]);
   assert.equal(title, 'You were away for 10 days.');
   assert.equal(lines[0].replaceAll('day,', 'day'), 'These dates passed: the test from Orbit on Monday 5 January, your answer to the offer from Sol on Friday 9 January, your interview with Kite on Tuesday 13 January, and the closing date at Late Co on Wednesday 14 January. What you can still do is below.');
-  assert.equal(lines[1], 'Tern still waits for your answer.');
+  assert.equal(lines[1], 'Tern still waits for your reply.');
   const kept = back([application(), application({ n: '2', stage: 'interview', status: 'Interview', interview_on: '2026-01-16' })]);
   assert.deepEqual([kept.title, kept.lines], ['You were away for 10 days. Nothing is lost.', ['I found nothing new worth your time.']]);
   assert.equal(back([application({ stage: 'applied', status: 'Responded', owes: true })]).title, 'You were away for 10 days.', 'somebody still waits for them');

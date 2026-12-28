@@ -125,6 +125,13 @@ try {
     sleep: async () => {},
   });
   if (retried.length === 2 && attempts === 2) pass('retries transient 503 once and returns parsed jobs'); else fail(`retry path failed: attempts=${attempts}`);
+  let laterCalls = 0;
+  const kept = await provider.fetch({ name: 'LaterCo', careers_url: url }, {
+    fetchText: async () => shell,
+    fetchJson: async () => { if (++laterCalls === 1) return { ...response, pagingData: { totalCount: 60, pageSize: 25 } }; throw Object.assign(new Error('gone'), { status: 404 }); },
+    sleep: async () => {},
+  });
+  if (kept.length === 2 && kept.truncated?.reason === 'fetch-error') pass('a later page that fails keeps the pages read and marks the board partial'); else fail(`later page failure: ${kept.length} jobs, ${JSON.stringify(kept.truncated)}`);
   const probeError = new Error('ProbePageBudgetReached');
   let sameError = false;
   try { await provider.fetch({ name: 'ProbeErrorCo', careers_url: url }, { maxPages: 1, fetchText: async () => shell, fetchJson: async () => { throw probeError; } }); } catch (e) { sameError = e === probeError; }

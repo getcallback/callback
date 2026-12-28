@@ -10,6 +10,7 @@ import { SwitchAccount } from "@/components/settings/claude";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Textarea } from "@/components/ui/field";
 import { Note } from "@/components/ui/note";
+import { sends } from "@/components/ui/press";
 import { dayWords } from "@/lib/interviews/words.mjs";
 import { useDraft } from "@/lib/use-draft";
 import type { Ask, Known } from "@/lib/you/types";
@@ -62,7 +63,7 @@ function Row({ person, company, n, onSent }: { person: Known; company: string; n
   // Which box is open: how they know each other, or what came back.
   const [open, setOpen] = useState<"how" | "said" | null>(null);
   const [how, setHow] = useDraft(`know-${subject}`);
-  // They go once my answer to them is written, and not with a reminder.
+  // They go once my next message is written, and not with a reminder.
   const [said, setSaid] = useDraft(`said-${subject}`, work?.input?.said ? work.status : undefined);
   const [problem, setProblem] = useState<string | null>(null);
   const row = useRef<HTMLLIElement>(null);
@@ -115,7 +116,7 @@ function Row({ person, company, n, onSent }: { person: Known; company: string; n
         </span>
       </div>
       {open === "how" && !busy && (
-        <form onSubmit={(event) => { event.preventDefault(); void ask({ how, last: new FormData(event.currentTarget).get("last") }); }} onKeyDown={(event) => { if (event.key === "Escape") close(); }} className="mt-4 space-y-3">
+        <form onSubmit={sends((form) => ask({ how, last: new FormData(form).get("last") }))} onKeyDown={(event) => { if (event.key === "Escape") close(); }} className="mt-4 space-y-3">
           <Field label={`How do you know ${name.split(" ")[0]}?`} hint="Leave it empty if you have never really talked. Then I ask about the work, not for a referral.">
             <Input autoFocus value={how} maxLength={300} onChange={(e) => setHow(e.target.value)} placeholder="We worked on the same team for two years" />
           </Field>
@@ -125,15 +126,15 @@ function Row({ person, company, n, onSent }: { person: Known; company: string; n
               {([["recent", "In the last year or so"], ["years", "Years ago"]] as const).map(([value, say]) => <label key={value} className="flex min-h-11 cursor-pointer items-center gap-3"><input type="radio" name="last" value={value} required />{say}</label>)}
             </fieldset>
           )}
-          <div className="flex flex-wrap gap-2"><Button type="submit" variant="secondary">Write the message</Button><Button variant="ghost" onClick={close}>Not now</Button></div>
+          <div className="flex flex-wrap gap-2"><Button type="submit" variant="secondary">Write it for me</Button><Button variant="ghost" onClick={close}>Not now</Button></div>
         </form>
       )}
       {open === "said" && !busy && (
-        <form onSubmit={(event) => { event.preventDefault(); void ask({ said }); }} onKeyDown={(event) => { if (event.key === "Escape") close(); }} className="mt-4 space-y-3">
+        <form onSubmit={sends(() => ask({ said }))} onKeyDown={(event) => { if (event.key === "Escape") close(); }} className="mt-4 space-y-3">
           <Field label={`What did ${name.split(" ")[0]} say?`} hint="Paste it, or say it in a line. I write your next message from it.">
             <Textarea autoFocus required value={said} maxLength={4000} onChange={(e) => setSaid(e.target.value)} />
           </Field>
-          <div className="flex flex-wrap gap-2"><Button type="submit" variant="secondary">Write my answer</Button><Button variant="ghost" onClick={close}>Not now</Button></div>
+          <div className="flex flex-wrap gap-2"><Button type="submit" variant="secondary">Write it for me</Button><Button variant="ghost" onClick={close}>Not now</Button></div>
         </form>
       )}
       {failed && !busy && <Note className="mt-3" kind="problem" title={failed} action={work?.status === "waiting" && <SwitchAccount />} />}
@@ -147,7 +148,7 @@ function Row({ person, company, n, onSent }: { person: Known; company: string; n
           {words}
           <div className="mt-4 flex flex-wrap items-center gap-2">
             <Button variant="secondary" onClick={sent}>I sent it</Button>
-            <Button variant="ghost" onClick={again}>Rewrite</Button>
+            <Button variant="ghost" onClick={again}>Change it</Button>
             {draft.reminder && answered}
           </div>
         </>

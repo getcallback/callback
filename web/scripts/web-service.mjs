@@ -2,7 +2,7 @@
 // web-service.mjs — run the dashboard as a login service of the current user.
 //
 //   node web/scripts/web-service.mjs install [--dry-run]
-//   node web/scripts/web-service.mjs prepare | uninstall | restart | status
+//   node web/scripts/web-service.mjs prepare | uninstall | stop | restart | status
 //
 // macOS gets a launchd LaunchAgent, Linux a systemd user unit, Windows a shortcut in the Startup folder. All run `run` below,
 // which installs dependencies and builds only when the lockfile, the Node runtime or the checkout changed (see
@@ -22,6 +22,7 @@ import {
   installService,
   restartService,
   serviceStatus,
+  stopService,
   uninstallService,
 } from "../src/lib/web-service-ops.mjs";
 import {
@@ -42,6 +43,7 @@ const USAGE = `Usage: node web/scripts/web-service.mjs <command>
                        --dry-run prints the service definition and changes nothing.
   prepare              Install what the app needs and build it, if anything changed.
   uninstall            Stop and remove the service (keeps the log).
+  stop                 Stop it until the next login or restart.
   restart              Restart it; rebuilds first if the code changed.
   status               Show the service's state.
 `;
@@ -182,7 +184,7 @@ function onWindows(command, dryRun) {
     if (command === "uninstall") fs.rmSync(LOGIN_SHORTCUT, { force: true });
     if (command === "install") makeShortcut(LOGIN_SHORTCUT, args);
     stopServer();
-    if (command !== "uninstall") startServer(carried);
+    if (command === "install" || command === "restart") startServer(carried);
   }
 }
 
@@ -190,7 +192,7 @@ const [command, ...rest] = process.argv.slice(2);
 try {
   if (command === "run") {
     await runService(rest);
-  } else if (WIN && /^(?:install|uninstall|restart|status)$/.test(command) && !rest.some((arg) => arg !== "--dry-run")) {
+  } else if (WIN && /^(?:install|uninstall|stop|restart|status)$/.test(command) && !rest.some((arg) => arg !== "--dry-run")) {
     onWindows(command, rest.includes("--dry-run"));
   } else if (command === "install") {
     const unknown = rest.filter((arg) => arg !== "--dry-run");
@@ -198,10 +200,11 @@ try {
     await installService(context(), { dryRun: rest.includes("--dry-run") });
   } else if (command === "prepare" && !rest.length) {
     prepare({ env: forNpm(process.env), stdio: "inherit", log: (line) => console.log(line) });
-  } else if (command === "uninstall" || command === "restart" || command === "status") {
+  } else if (["uninstall", "stop", "restart", "status"].includes(command)) {
     if (rest.length) throw Object.assign(new Error(`unknown argument: ${rest[0]}`), { usage: true });
     const ctx = context();
     if (command === "uninstall") uninstallService(ctx);
+    else if (command === "stop") await stopService(ctx);
     else if (command === "restart") restartService(ctx);
     else if (!serviceStatus(ctx)) process.exitCode = 3;
   } else if (command === "--help" || command === "-h") {

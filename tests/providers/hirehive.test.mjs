@@ -311,24 +311,28 @@ test('a fetch rejection while probing propagates unchanged', async () => {
   await assert.rejects(() => hirehive.fetch({ name: 'Acme', careers_url: ORIGIN }, /** @type {any} */ (ctx)), (err) => err === boom);
 });
 
-test('a failed later page fails the fetch instead of returning a partial board', async () => {
+test('a failed later page keeps the pages read and marks the board partial', async () => {
   const err = Object.assign(new Error('HTTP 503'), { status: 503 });
   const ctx = makeCtx((page) => (page === 1 ? envelope(fullPage('a'), { hasNext: true }) : err));
   const warnings = [];
   const orig = console.warn;
   console.warn = (m) => warnings.push(String(m));
   try {
-    await assert.rejects(() => hirehive.fetch({ name: 'Acme', careers_url: ORIGIN, max_pages: 2 }, /** @type {any} */ (ctx)), (e) => e === err);
+    const jobs = await hirehive.fetch({ name: 'Acme', careers_url: ORIGIN, max_pages: 2 }, /** @type {any} */ (ctx));
+    assert.deepEqual(jobs.truncated, { fetched: PAGE_SIZE, reason: 'fetch-error' });
+    assert.equal(jobs.length, PAGE_SIZE);
   } finally {
     console.warn = orig;
   }
-  assert.deepEqual(warnings, [], 'the max_pages warning does not fire on a fetch error');
+  assert.equal(warnings.length, 1);
+  assert.doesNotMatch(warnings[0], /raise max_pages/, 'the max_pages warning does not fire on a fetch error');
 });
 
 test('a 404 on a later page is not reported as a missing tenant', async () => {
   const err = Object.assign(new Error('HTTP 404'), { status: 404 });
   const ctx = makeCtx((page) => (page === 1 ? envelope(fullPage('a'), { hasNext: true }) : err));
-  await assert.rejects(() => hirehive.fetch({ name: 'Acme', careers_url: ORIGIN }, /** @type {any} */ (ctx)), (e) => e === err);
+  const jobs = await hirehive.fetch({ name: 'Acme', careers_url: ORIGIN }, /** @type {any} */ (ctx));
+  assert.equal(jobs.length, PAGE_SIZE);
 });
 
 test('an unknown tenant (404) is reported as a missing tenant with status 404', async () => {

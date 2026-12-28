@@ -702,8 +702,9 @@ export default {
           // for the rest of the walk, and ask for the SAME page again — until
           // the per-board patience budget is spent. Probes still fail fast
           // (verify-portals needs the error), and an aborted board stops
-          // waiting at once (abortableSleep).
-          if (!probing && !currentAbortSignal()?.aborted && requestErrors.has(err) && isTransientError(err)) {
+          // waiting at once (abortableSleep). A board that never answered has
+          // nothing to lose: the scan asks it once more at the end.
+          if (pagesReadTotal > 0 && !probing && !currentAbortSignal()?.aborted && requestErrors.has(err) && isTransientError(err)) {
             slowDown(); // before the wait is sized against the page delay
             const retryAfterMs = parseRetryAfterMs(/** @type {any} */ (err)?.retryAfter);
             const backoffMs = Math.floor(Math.min(TRANSIENT_BACKOFF_CAP_MS, TRANSIENT_BACKOFF_BASE_MS * 2 ** transientAttempt) * Math.random());
@@ -734,10 +735,11 @@ export default {
             rateLimited = true;
             stoppedOn = status ?? 'error';
             break;
-          } else if (query !== null && !probing && !isRefusal(err)) {
+          } else if ((query !== null || all.length > 0) && !probing && !isRefusal(err)) {
             // One query failing (a 5xx or network error after retries, a failed
             // PCSX fallback, a malformed PCSX page)
-            // keeps what the other queries read, as google.mjs does. A probe
+            // keeps what the other queries read, as google.mjs does. A full walk
+            // that fails after its first page keeps the pages read. A probe
             // still rethrows unwrapped (verify-portals needs it).
             failed = err;
             if (pagesRead === 0) {
@@ -783,7 +785,7 @@ export default {
       if (query === null) fullWalkTotal = total;
       if (rateLimited) {
         console.error(`⚠️  eightfold: ${label} stopped early on ${typeof stoppedOn === 'number' ? `HTTP ${stoppedOn}` : 'a transient error'} (${read}${total === null ? '' : ` of ${total}`} jobs) — the board is partial, not empty`);
-        partialReasons.add('rate-limited');
+        partialReasons.add(isRefusal({ status: stoppedOn }) ? 'rate-limited' : 'fetch-error');
       } else if (failed) {
         const cause = failed instanceof Error ? failed.message : String(failed);
         console.error(`⚠️  eightfold: ${label} failed after ${read} jobs (${cause}) — the board is partial`);

@@ -2,16 +2,17 @@
 /**
  * Where Callback looks for jobs, and what each place did last time.
  *
- *   node agent/sources.mjs [--since N]   scan the person's list and the sources that are due
+ *   node agent/sources.mjs   scan the person's list and the sources that are due
  *
  * The feeds are in agent/sources.yml. The person's own portals.yml is only read, and it wins
  * over a feed both of them name.
  */
 import { spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { atsVendorOf, KNOWN_ATS_VENDORS } from '../engine/ats-vendor.mjs';
-import { flagValue, validateFlags } from '../engine/lib/cli-flags.mjs';
+import { validateFlags } from '../engine/lib/cli-flags.mjs';
 import { isMainModule } from '../engine/lib/is-main-module.mjs';
 import { loadYaml } from '../engine/lib/yaml-document.mjs';
 import { resolveAtsApi } from '../engine/liveness-api.mjs';
@@ -33,7 +34,8 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const readsFile = (root) => path.join(root, 'data', 'source-reads.json');
 
 const REST_AFTER_REFUSAL = 3;
-const daysBetween = (from, to) => (from ? Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000) : Infinity);
+/** A day in the future, from a clock that was once wrong, counts like one in the past: it must not keep a feed quiet until then. */
+const daysBetween = (from, to) => (from ? Math.abs(Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000)) : Infinity);
 
 /** One that turned us away is left alone for a few days. */
 const rests = (read, today) => daysBetween(read?.refused, today) < REST_AFTER_REFUSAL;
@@ -83,7 +85,12 @@ export async function placesIRead(portals, root) {
 }
 
 const WENT_QUIET_FROM = 20;
+/** A board cut at a limit of its reader, or read whole but for some descriptions. Any other reason means I missed jobs. */
+const AS_PLANNED = /^(?:(?:(?:page|job|item)-)?cap|(?:page|time)-budget|structural|counted|descriptions-omitted)$/;
 const dayWords = (day) => new Date(`${day}T00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' });
+
+export const partOf = (company) => `I could read only part of ${company} this time.`;
+const turnedAway = (kind) => kind === 'auth' || kind === 'rate_limited';
 
 /** What this scan learned about each place, and what the person should hear about. */
 export function readsAfter(receipt, before, today) {
@@ -95,12 +102,14 @@ export function readsAfter(receipt, before, today) {
     reads[company] = { day: today, jobs };
   }
   for (const { company, kind } of receipt.failed_boards ?? []) {
-    const refused = kind === 'auth' || kind === 'rate_limited';
+    const refused = turnedAway(kind);
     warnings.push(refused ? `${company} turned software away, so I left it alone.` : kind === 'slug_gone' ? `${company} has no job board at the address I have.` : `${company} did not answer. I try again next time.`);
     reads[company] = { ...before[company], ...(refused && { refused: today }) };
   }
-  // A board cut at its own page limit is as planned. One cut by an error is not.
-  for (const { company, reason } of receipt.partial ?? []) if (reason === 'fetch-error' || reason === 'rate-limited') warnings.push(`${company} stopped answering halfway, so I read only part of it.`);
+  for (const { company, reason } of receipt.partial ?? []) {
+    if (!AS_PLANNED.test(reason)) warnings.push(partOf(company));
+    if (reason === 'rate-limited') reads[company] = { ...reads[company], refused: today };
+  }
   return { reads, warnings };
 }
 
@@ -127,15 +136,32 @@ function runScan(args, root, portalsFile) {
   });
 }
 
-export async function scanSources({ since, root = getCallbackRoot(), today = new Date().toLocaleDateString('en-CA'), scan = runScan } = {}) {
+/** Where the reads file keeps the last look that finished. The scan passes over a place without a name, so none can be called this. */
+const LAST_LOOK = '';
+const SHORTEST_LOOK = 14;
+
+/** What the search looks for, as one short mark. Another mark means they changed their titles, places or companies. */
+const lookedFor = ({ title_filter, location_filter, tracked_companies, job_boards }) => createHash('sha256').update(JSON.stringify([title_filter, location_filter, tracked_companies, job_boards])).digest('hex');
+
+/** Looks back to the last look that finished, and over the full time once after they changed what they look for. */
+export async function scanSources({ root = getCallbackRoot(), today = new Date().toLocaleDateString('en-CA'), scan = runScan } = {}) {
   const before = readJson(readsFile(root)) ?? {};
-  const all = scanList(loadYaml(readText(path.join(root, 'portals.yml'))) ?? {}, dueSources(today, before, wherePerson(root).country));
+  const portals = loadYaml(readText(path.join(root, 'portals.yml'))) ?? {};
+  const mark = lookedFor(portals);
+  const last = before[LAST_LOOK]?.mark === mark ? before[LAST_LOOK] : null;
+  const all = scanList(portals, dueSources(today, last ? before : {}, wherePerson(root).country));
   const awake = (entries) => entries.filter(({ name }) => !rests(before[name], today));
   const list = { ...all, ...(all.tracked_companies && { tracked_companies: awake(all.tracked_companies) }), job_boards: awake(all.job_boards) };
-  const receipt = await scan(since ? ['--quiet', '--since', String(since)] : [], root, listFile('scan-list.yml', list, root));
+  // One day more, because that look was somewhere in the middle of its day.
+  const receipt = await scan(last ? ['--since', String(Math.max(SHORTEST_LOOK, daysBetween(last.day, today) + 1))] : [], root, listFile('scan-list.yml', list, root));
   const { reads, warnings } = readsAfter(receipt, before, today);
-  writeWhole(readsFile(root), `${JSON.stringify(reads, null, 1)}\n`);
-  if (receipt.scanned && !receipt.board_counts?.length) throw new Error('No job board could be read. Check the internet connection.');
+  const read = receipt.board_counts?.length;
+  const reached = Boolean(read && !receipt.no_connection);
+  // One that turned us away rests, and one that is gone stays gone. Only those that did not answer can have more next time.
+  const silent = (receipt.failed_boards ?? []).filter(({ kind }) => !turnedAway(kind) && kind !== 'slug_gone').length;
+  const finished = reached && silent <= receipt.scanned / 4;
+  writeWhole(readsFile(root), `${JSON.stringify({ ...reads, ...(finished && { [LAST_LOOK]: { day: today, mark } }) }, null, 1)}\n`);
+  if (receipt.scanned && !reached) throw new Error(`${read ? 'Nearly no' : 'No'} job board could be read. Check the internet connection.`);
   return { added: receipt.added, warnings };
 }
 
@@ -194,10 +220,9 @@ export async function boardFacts(url, http = makeHttpCtx()) {
 }
 
 if (isMainModule(import.meta.url)) {
-  const args = process.argv.slice(2);
-  validateFlags(args, ['--since', '--help'], 'Usage: node agent/sources.mjs [--since N]', { valueFlags: ['--since'], requireOperand: true, rejectPositionals: true });
+  validateFlags(process.argv.slice(2), ['--help'], 'Usage: node agent/sources.mjs', { rejectPositionals: true });
   try {
-    const { added, warnings } = await scanSources({ since: flagValue(args, '--since') });
+    const { added, warnings } = await scanSources();
     for (const warning of warnings) console.log(warning);
     console.log(`${added} new jobs`);
   } catch (err) {

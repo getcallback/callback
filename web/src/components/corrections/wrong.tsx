@@ -44,7 +44,7 @@ export function SomethingWrong({ company = false, view, onSay }: { company?: boo
     box.current?.querySelector("button")?.focus();
     box.current?.scrollIntoView({ block: "nearest" });
   }, [open]);
-  if (!open) return <Button ref={opener} variant="ghost" onClick={() => setState("open")}>Something is wrong here</Button>;
+  if (!open) return <Button ref={opener} variant="ghost" onClick={() => setState("open")}>Tell me what is wrong</Button>;
   const kinds = (company ? Object.keys(COMPANY) : [view === "closed" ? "open" : "closed", view === "fake" ? "real" : "not_real", "not_them", "pay", "place"]) as Wrong[];
   const say = async (kind: Wrong) => {
     setState("saving");
@@ -57,7 +57,7 @@ export function SomethingWrong({ company = false, view, onSay }: { company?: boo
     <section ref={box} aria-label="What is wrong?" onKeyDown={(e) => { if (e.key === "Escape") setState("closed"); }} className="ml-4 w-[calc(100%-1rem)] rounded-2xl bg-soft px-5 py-4">
       <h3 className="font-semibold">What is wrong?</h3>
       <div className="mt-3 flex flex-wrap gap-2">
-        {kinds.map((kind) => <Button key={kind} variant="secondary" disabled={state === "saving"} onClick={() => void say(kind)}>{(company ? COMPANY[kind as keyof typeof COMPANY] : JOB[kind]).says}</Button>)}
+        {kinds.map((kind) => <Button key={kind} variant="secondary" disabled={state === "saving"} onClick={() => say(kind)}>{(company ? COMPANY[kind as keyof typeof COMPANY] : JOB[kind]).says}</Button>)}
         <Button variant="ghost" onClick={() => setState("closed")}>Cancel</Button>
       </div>
       <p className="mt-3 text-sm text-quiet">I change it at once, and you can undo it.</p>

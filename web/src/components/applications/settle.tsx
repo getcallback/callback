@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/field";
 import { Fold } from "@/components/ui/fold";
 import { Note } from "@/components/ui/note";
+import { Press } from "@/components/ui/press";
 import type { FirstDays, Settling } from "@/lib/agent/types";
 import { dayWords, midSentence } from "@/lib/interviews/words.mjs";
 import { Band, send, today } from "./band";
@@ -98,14 +99,14 @@ function Now({ s, save, onNoJob, children }: { s: Settling; save: Save; onNoJob:
         {telling ? resigned : <Button variant={late ? "secondary" : "primary"} onClick={() => setTelling(true)}>{late ? "I have already resigned" : "I have resigned"}</Button>}
         <div className="space-y-1">
           {children}
-          <p className="text-sm"><button type="button" className="link min-h-11" onClick={onNoJob}>I have no job to leave</button></p>
+          <p className="text-sm"><Press type="button" className="link min-h-11" onClick={onNoJob}>I have no job to leave</Press></p>
         </div>
       </Band>
     );
   }
   if (s.stage === "notice") {
     return (
-      <Band title={last ? `Your last day at ${now!.company} is ${/^To/.test(dayWords(last)) ? midSentence(dayWords(last)) : longDay(last)}.` : `Agree on your last day with ${now!.company}.`} why={<>You resigned on {longDay(s.resigned_on!)}.{late && start! <= today() ? ` Your last day is after your first day at ${company}, ${longDay(start!)}. If one of the two has changed, tell me.` : late ? ` That is after ${company} wants you, ${longDay(start!)}, so agree on one of the two dates now.` : start ? ` You start at ${company} on ${longDay(start)}. ${unpaid}` : ""} <button type="button" className="link" onClick={() => save({ resigned_on: null })}>I have not resigned</button></>}>
+      <Band title={last ? `Your last day at ${now!.company} is ${/^To/.test(dayWords(last)) ? midSentence(dayWords(last)) : longDay(last)}.` : `Agree on your last day with ${now!.company}.`} why={<>You resigned on {longDay(s.resigned_on!)}.{late && start! <= today() ? ` Your last day is after your first day at ${company}, ${longDay(start!)}. If one of the two has changed, tell me.` : late ? ` That is after ${company} wants you, ${longDay(start!)}, so agree on one of the two dates now.` : start ? ` You start at ${company} on ${longDay(start)}. ${unpaid}` : ""} <Press type="button" className="link" onClick={() => save({ resigned_on: null })}>I have not resigned</Press></>}>
         {children}
         {late && agreed}
         <Ask key={last} name="last" min={s.resigned_on!} label={last ? "If you agreed another day" : "Your last day"} initial={last ?? ""} onSave={(last_day) => save({ last_day })} />

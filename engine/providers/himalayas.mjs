@@ -245,6 +245,8 @@ function toEpochMs(value) {
   return undefined;
 }
 
+const unexpected = (json) => `himalayas: unexpected API response - expected { jobs: [...] }, got keys: [${json ? Object.keys(json).join(', ') : 'null'}]`;
+
 /** @type {Provider} */
 export default {
   id: 'himalayas',
@@ -277,6 +279,12 @@ export default {
     const probeCap = Number.isInteger(ctx.maxPages) && ctx.maxPages > 0 ? ctx.maxPages : Infinity;
     const pageLimit = Math.min(maxPages, probeCap);
     const retryOpts = probeCap === Infinity ? {} : { retries: 0 };
+    // A page after the first that fails keeps the pages already read and marks the board partial. A probe needs the error as it is.
+    const keepRead = (jobs, page, err) => {
+      if (probeCap !== Infinity) throw err;
+      console.error(`⚠️  himalayas: ${entry.name || 'Himalayas'} truncated at page ${page} (${jobs.length} jobs): ${err.message}`);
+      return markTruncated(jobs, 'fetch-error', { fetched: jobs.length });
+    };
 
     if (Object.keys(filters).length > 0) {
       const jobs = [];
@@ -287,14 +295,12 @@ export default {
         let json;
         try {
           json = await fetchJsonWithRetry(ctx, searchUrl, { redirect: 'error' }, retryOpts);
+          if (!json || !Array.isArray(json.jobs)) throw new Error(unexpected(json));
         } catch (err) {
-          if (probeCap !== Infinity) throw err;
+          if (page > 1 || probeCap !== Infinity) return keepRead(jobs, page, err);
           const rejection = himalayasRejection(err);
           if (rejection) throw new Error(`himalayas: ${entry.name || 'Himalayas'}: ${rejection}`, { cause: err });
           throw err;
-        }
-        if (!json || !Array.isArray(json.jobs)) {
-          throw new Error(`himalayas: unexpected API response - expected { jobs: [...] }, got keys: [${json ? Object.keys(json).join(', ') : 'null'}]`);
         }
         if (json.jobs.length === 0) return jobs;
         for (const job of parseHimalayasResponse(json)) {
@@ -326,20 +332,19 @@ export default {
       // No retry while probing: a probe-budget rejection has no status, so
       // the retry helper would read it as a transport error and spend the
       // probe's remaining requests on it. A normal scan keeps the default policy.
-      const json = await fetchJsonWithRetry(
-        ctx,
-        feedUrl,
-        { redirect: 'error' },
-        retryOpts,
-      );
-      if (!json || !Array.isArray(json.jobs)) {
-        throw new Error(`himalayas: unexpected API response - expected { jobs: [...] }, got keys: [${json ? Object.keys(json).join(', ') : 'null'}]`);
+      let json;
+      try {
+        json = await fetchJsonWithRetry(ctx, feedUrl, { redirect: 'error' }, retryOpts);
+        if (!json || !Array.isArray(json.jobs)) throw new Error(unexpected(json));
+      } catch (err) {
+        if (page === 0) throw err;
+        return keepRead(jobs, page + 1, err);
       }
       jobs.push(...parseHimalayasResponse(json));
       cursor = json.nextCursor;
       if (cursor === undefined || cursor === null || cursor === '') return jobs;
-      if (typeof cursor !== 'string') throw new Error('himalayas: nextCursor must be a string');
-      if (cursors.has(cursor)) throw new Error('himalayas: repeated cursor in API response');
+      if (typeof cursor !== 'string') return keepRead(jobs, page + 1, new Error('himalayas: nextCursor must be a string'));
+      if (cursors.has(cursor)) return keepRead(jobs, page + 1, new Error('himalayas: repeated cursor in API response'));
       cursors.add(cursor);
     }
     if (probeCap === Infinity) {

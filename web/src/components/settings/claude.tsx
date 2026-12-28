@@ -70,7 +70,7 @@ export function ClaudeSetup({ account, onCheck }: { account: Account; onCheck: (
     <div className="space-y-4">
       {old ? <p>I read and write with Claude Code, and the one on this computer is too old for the models I use. Once it is updated, I continue by myself.</p>
         : <p>I read and write with Claude, the AI made by Anthropic. Its program, Claude Code, is not on this computer yet. I cost nothing, but Claude Code needs a paid Claude plan, which you pay to Anthropic. <Price /></p>}
-      <Button disabled={installing} onClick={() => void install()}>{`${old ? installing ? "Updating" : "Update" : installing ? "Installing" : "Install"} Claude Code`}</Button>
+      <Button disabled={installing} onClick={() => install()}>{`${old ? installing ? "Updating" : "Update" : installing ? "Installing" : "Install"} Claude Code`}</Button>
       <p role="status" className="text-sm text-quiet">{installing ? `This takes about a minute.${old ? "" : " Then you sign in."}` : old ? `This runs: ${account.by_hand.update}` : "This runs Anthropic’s own installer, from claude.ai. It may replace a copy that you installed with npm."}</p>
       {problem && (
         <div className="space-y-3 text-sm">
@@ -114,7 +114,7 @@ export function Claude() {
     if (data) void ask();
   };
 
-  if (!account) return problem ? <Note kind="problem" title={problem} action={<Button size="sm" variant="secondary" onClick={() => void ask()}>Try again</Button>} /> : <div aria-label="Asking Claude Code"><Skeleton className="h-6 max-md:h-12" /><div className="rows"><div><Skeleton className="h-12" /></div><div><Skeleton className="h-12" /></div></div></div>;
+  if (!account) return problem ? <Note kind="problem" title={problem} action={<Button size="sm" variant="secondary" onClick={() => ask()}>Try again</Button>} /> : <div aria-label="Asking Claude Code"><Skeleton className="h-6 max-md:h-12" /><div className="rows"><div><Skeleton className="h-12" /></div><div><Skeleton className="h-12" /></div></div></div>;
   const others = account.accounts.filter((entry) => !entry.active);
   return (
     <div>
@@ -145,7 +145,7 @@ export function Claude() {
             {others.map((entry) => (
               <li key={entry.dir} className="flex min-h-11 items-center justify-between gap-6">
                 <span className="min-w-0 truncate">{entry.email}</span>
-                <Button size="sm" variant="secondary" disabled={switching !== null} onClick={() => void use(entry.dir)} aria-label={`Use ${entry.email}`}>{switching === entry.dir ? "Switching" : "Use this one"}</Button>
+                <Button size="sm" variant="secondary" disabled={switching !== null} onClick={() => use(entry.dir)} aria-label={`Use ${entry.email}`}>{switching === entry.dir ? "Switching" : "Use this one"}</Button>
               </li>
             ))}
           </ul>

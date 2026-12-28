@@ -8,7 +8,7 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Filter } from "@/components/ui/field";
 import { Note } from "@/components/ui/note";
 import type { Application, Kit, Person } from "@/lib/agent/types";
-import { endedLate, toWhom } from "@/lib/applications.mjs";
+import { endedLate, toWhom, unnamed } from "@/lib/applications.mjs";
 import { Band, send } from "./band";
 import { Send, SentToday, unsent, Write } from "./message";
 
@@ -27,7 +27,7 @@ export function Closed({ application, kit, people, ending }: { application: Appl
   const said = kit?.replies?.find((reply) => reply.kind === "rejection")?.quote ?? null;
   if (!ending) return status === "Evaluated"
     ? <Band title="This job has closed." why="They stopped taking applications before you sent yours. What I wrote stays here in case it opens again." />
-    : <Band title="You said this one is not for you." why="Change the status above if you want it back." />;
+    : <Band title="You said this one is not for you." why="If you want it back, change “Not for me” above to “Not applied yet”." />;
   const keep = async (reason: string) => {
     const wrong = (await send(`/api/applications/${n}/outcome`, "POST", { reason, stage: no ? stage : null, said })) ?? (await askAgent("outcome", n, `${company}: save how it ended`));
     setProblem(wrong);
@@ -43,7 +43,7 @@ export function Closed({ application, kit, people, ending }: { application: Appl
     : <details><summary className="text-sm font-medium">Thank them and stay in touch, if you like</summary><div className="mt-4"><Write n={n} company={company} purpose="after_no" first={toWhom(kit, "after_no", application.sent.length)} people={people} received={kit?.replies?.find((reply) => reply.kind === "rejection")?.text} main={false} /></div></details>;
   const title = no ? `${company} said no.` : silent ? `${company} did not answer.` : "You closed this one.";
   if (kept && !changing) return (
-    <Band title={title} why={silent ? `${aside ? "I put it aside after a month without a word." : "I have kept what you sent."} If they write, paste it under “${company} wrote to me”, and it comes back by itself.` : <>Your reason: {(/^I /.test(kept.reason) ? "I" : kept.reason[0].toLowerCase()) + kept.reason.slice(1)}. {no && kept.stage && `It ended ${kept.stage === ending.stages[0] ? "before any call" : `after ${kept.stage.toLowerCase()}`}. `}{no && kept.reason !== ending.reasons[0] ? "We will work on that when you practise." : "I have kept what you sent."}</>}>
+    <Band title={title} why={silent ? `${aside ? "I put it aside after a month without a word." : "I have kept what you sent."} If they write, ${unnamed(`paste it under “Paste what ${company} wrote”`)}, and it comes back by itself.` : <>Your reason: {(/^I /.test(kept.reason) ? "I" : kept.reason[0].toLowerCase()) + kept.reason.slice(1)}. {no && kept.stage && `It ended ${kept.stage === ending.stages[0] ? "before any call" : `after ${kept.stage.toLowerCase()}`}. `}{no && kept.reason !== ending.reasons[0] ? "We will work on that when you practise." : "I have kept what you sent."}</>}>
       <div className="flex flex-wrap items-center gap-2">
         {no && kept.stage !== ending.stages[0] ? <Link href={`/interviews?open=real&job=${n}`} className={buttonVariants()}>Go over what they asked</Link> : kept.reason !== "I took another job" && <Link href="/jobs" className={buttonVariants({ variant: "secondary" })}>See your best jobs</Link>}
         <Button variant="ghost" onClick={() => setChanging(true)}>Change</Button>

@@ -220,17 +220,17 @@ try {
   }
 
   {
-    // Pagination + transient failure: keep nothing partial silently — page-2 5xx exhausts retry and throws, no "raise max_pages" warning.
+    // Pagination + transient failure: a page-2 5xx that exhausts retry keeps page 1 and marks the board partial, no "raise max_pages" warning.
     const warns = [];
     const origErr = console.error; console.error = (...a) => warns.push(a.join(' '));
-    let threw = false;
+    let jobs = [];
     try {
-      await adp.fetch({ ...entry, adpMyjobs: { orgoid: ORGOID } }, mkCtx((url) => {
+      jobs = await adp.fetch({ ...entry, adpMyjobs: { orgoid: ORGOID } }, mkCtx((url) => {
         if (skipOf(url) === 0) return { count: 400, jobRequisitions: mkRows(1, 200) };
         const e = new Error('HTTP 503'); e.status = 503; throw e;
       }));
-    } catch { threw = true; } finally { console.error = origErr; }
-    check(threw && !warns.some(w => /raise max_pages/.test(w)), 'fetch() fails loud on a page-2 5xx and never blames max_pages');
+    } finally { console.error = origErr; }
+    check(jobs.length === 200 && jobs.truncated?.reason === 'fetch-error' && !warns.some(w => /raise max_pages/.test(w)), 'fetch() keeps page 1 on a page-2 5xx, marks the board partial and never blames max_pages');
   }
 
   {

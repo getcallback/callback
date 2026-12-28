@@ -15,7 +15,7 @@ import { loadPost, loadReads } from './job-reads.mjs';
 import { loadJobs } from './jobs.mjs';
 import { readJson, writeWhole } from './kits.mjs';
 import { loadResearch } from './research.mjs';
-import { refusesSoftware } from './refused.mjs';
+import { closedToRobots, refusesSoftware } from './refused.mjs';
 import { HIRING_SYSTEMS } from './trust.mjs';
 
 export { logoKey };
@@ -96,7 +96,7 @@ export function pictureKind(bytes) {
 /** One page or picture, as bytes. Every hop goes through the guard that keeps a stranger's link away from this computer's own network. */
 export async function get(url, maxBytes) {
   for (let hop = 0; hop < 5; hop++) {
-    if (refusesSoftware(url)) throw new Error('This site refuses software.');
+    if (refusesSoftware(url) || await closedToRobots(url)) throw new Error('This site refuses software.');
     await validateUrlSecurity(url);
     const step = await providerFetchContext.run({ url, targetHost: new URL(url).hostname }, async () => {
       const res = await fetch(url, { redirect: 'manual', signal: AbortSignal.timeout(12_000), headers: { 'user-agent': DEFAULT_USER_AGENT } });

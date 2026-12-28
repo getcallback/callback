@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { GIVE_THEM } from "../../../agent/network.mjs";
 import { plus } from "../../../agent/timeline.mjs";
-import { addressFor, beforeApplying, clock, clockAt, grouped, namedIn, pasteAt, referenceNote, rowOf, senderIn, stillNew, toWhom } from "../../src/lib/applications.mjs";
+import { addressFor, beforeApplying, clock, clockAt, grouped, namedIn, pasteAt, referenceNote, rowOf, senderIn, stillNew, toWhom, unnamed } from "../../src/lib/applications.mjs";
 
 const entry = (over = {}) => ({ n: "1", company: "Lumen Labs", title: "AI Engineer", status: "Evaluated", stage: "ready", next: "Check it and apply", yours: true, score: 4.5, unanswered: 0, doubt: false, late: false, found: null, question: null, after: null, asked: null, wrote: false, owes: false, test: null, message: null, due: null, clash: null, closing: null, answer_by: null, interview_on: null, interview_at: null, ...over });
 const kit = { cv: {}, letter: "Hello", answers: [{}, {}, {}] };
@@ -16,6 +17,9 @@ test("the top of an application says one thing, and only calls for the form when
   const says = (over, more = {}) => { const { title, act } = beforeApplying({ application: entry(over), kit, ready: true, ...more }); return [title, act]; };
   assert.deepEqual(says(), ["Your application to Lumen Labs is ready.", "form"]);
   assert.equal(beforeApplying({ application: entry({ unanswered: 1 }), kit, ready: true }).why, "Your CV, a letter and 2 answers are written. Read the CV and the letter now. You see every answer again before it goes into their form.");
+  const unproven = { ...kit, cv: { new_wording: ["Ran the move to Kafka"] }, answers: [{ doubts: ["Rust"] }, {}] };
+  assert.match(beforeApplying({ application: entry({}), kit: unproven, ready: true }).why, /could not find 2 things in it in your history/);
+  assert.match(beforeApplying({ application: entry({}), kit: { ...kit, letter_doubts: ["Rust"] }, ready: true }).why, /could not find one thing in it.* Check it, then open/);
   assert.deepEqual(says({ after: { n: "2", title: "ML Engineer", sent: true, chosen: false } }), ["You already applied to Lumen Labs.", "first"]);
   assert.deepEqual(says({ doubt: true, question: "Is it remote?" }), ["I would ask this before you send it.", "none"]);
   const no = beforeApplying({ application: entry({ doubt: true, score: 3.8, question: "What is the pay?" }), kit: { ...kit, evaluation: { decision: "Skip", verdict: "Skip this one. They ask for a degree you do not have." } }, ready: true });
@@ -138,4 +142,14 @@ test("the company and the job come from the mail when it names them, and stay em
   assert.deepEqual(namedIn("From: Farah <farah@tallgrass.example>\nWe would like to talk about the position of Data Engineer, Payments."), { company: "Tallgrass", title: "Data Engineer" });
   assert.deepEqual(namedIn("From: Sam <sam@gmail.com>\nare you free tomorrow?"), { company: "", title: "" });
   assert.deepEqual(["priya@kitelabs.co.in", "hr@mail.kitelabs.com", "no-reply@bamboohr.com"].map((from) => namedIn(`From: ${from}\nHello`).company), ["Kitelabs", "Kitelabs", ""]);
+});
+
+test("an employer without a name is called the company, and a question keeps its mark", () => {
+  assert.deepEqual(["? said no.", "What ? wrote", "It is not from ?", "Did ? write to you?", "Do you want to apply to ??", "Do you want Kite?"].map(unnamed), ["The company said no.", "What the company wrote", "It is not from the company", "Did the company write to you?", "Do you want to apply to the company?", "Do you want Kite?"]);
+});
+
+test("beside a test or a talk, every note says whether its button is the green one", () => {
+  const notes = readFileSync(new URL("../../src/components/applications/next-part.tsx", import.meta.url), "utf8").match(/<(?:Send|Write) .*?\/>/g);
+  assert.equal(notes.length, 4);
+  for (const note of notes) assert.match(note, / main=\{/, note);
 });

@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Textarea } from "@/components/ui/field";
 import { Note } from "@/components/ui/note";
+import { Takes } from "@/components/ui/takes";
 import { cn } from "@/lib/cn";
 import { CV_UPLOAD_ACCEPT, cvUploadError } from "@/lib/cv/upload.mjs";
 import { useDraft } from "@/lib/use-draft";
@@ -89,13 +90,6 @@ export function GiveCv({ found, own, busy, error, told, onTold, onGive, onExisti
 export function Reading({ view, act, busy, onAnother }: { view: Meeting; act: Act; busy: boolean; onAnother: () => void }) {
   const { told } = view;
   const what = told ? "what you told me" : "your CV";
-  // A slow connection still gets there, so it says that and does not stop.
-  const [slow, setSlow] = useState(false);
-  useEffect(() => {
-    if (view.problem) return;
-    const timer = setTimeout(() => setSlow(true), 40_000);
-    return () => { clearTimeout(timer); setSlow(false); };
-  }, [view.problem]);
   const steps = [
     { words: `${told ? "Read" : "Opened"} ${view.file ?? "what you pasted"}: ${view.count.toLocaleString("en-IN")} words`, done: true },
     { words: told ? (view.copied ? "Made a first CV from it, and checked every number against yours" : "Making a first CV from it") : view.copied ? "Put it into my format, and checked every number against yours" : "Putting your CV into my format", done: view.copied },
@@ -106,12 +100,12 @@ export function Reading({ view, act, busy, onAnother }: { view: Meeting; act: Ac
       <Title>{view.problem?.limit ? "I am waiting for Claude" : view.problem ? `I could not finish reading ${what}` : `I am reading ${what}`}</Title>
       {view.problem ? (
         <>
-          <Note kind={view.problem.limit ? "plain" : "problem"} title={view.problem.message} className="mt-4" action={view.problem.limit && <Button size="sm" variant="secondary" disabled={busy} onClick={() => void act({ do: "retry" })}>Try now</Button>}>{view.problem.limit && "What you gave me is saved. You can close this page and come back later."}</Note>
+          <Note kind={view.problem.limit ? "plain" : "problem"} title={view.problem.message} className="mt-4" action={view.problem.limit && <Button size="sm" variant="secondary" disabled={busy} onClick={() => act({ do: "retry" })}>Try now</Button>}>{view.problem.limit && "What you gave me is saved. You can close this page and come back later."}</Note>
           {!view.problem.limit && <div className="mt-4 flex flex-wrap gap-2">
-            {view.problem.more ? <Button onClick={onAnother}>Tell me more</Button> : <>{!view.problem.final && <Button disabled={busy} onClick={() => void act({ do: "retry" })}>Try again</Button>}<Button variant="ghost" onClick={onAnother}>{told ? "Change what I told you" : "Use another file"}</Button></>}
+            {view.problem.more ? <Button onClick={onAnother}>Tell me more</Button> : <>{!view.problem.final && <Button disabled={busy} onClick={() => act({ do: "retry" })}>Try again</Button>}<Button variant="ghost" onClick={onAnother}>{told ? "Change what I told you" : "Use another file"}</Button></>}
           </div>}
         </>
-      ) : <p role="status" className="mt-3 text-pretty text-quiet">{slow ? "This is taking longer than usual. Your connection or Claude is slow, and I am still working." : "This takes about twenty seconds."}</p>}
+      ) : <p role="status" className="mt-3 text-pretty text-quiet"><Takes seconds={20} /></p>}
       <Steps steps={steps} stopped={view.problem !== null} />
     </>
   );

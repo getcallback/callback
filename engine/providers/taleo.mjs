@@ -8,6 +8,7 @@
 
 import { fetchJsonWithRetry, fetchTextWithRetry, sleep } from './_http.mjs';
 import { htmlToText } from './_html-to-text.mjs';
+import { markTruncated } from '../lib/board-truncation.mjs';
 
 const TALEO_HOST_RE = /^[a-z0-9-]+\.taleo\.net$/i;
 const TALEO_BUSINESS_EDITION_HOST = 'tre.taleo.net';
@@ -260,16 +261,25 @@ export default {
     const maxPages = Math.min(maxEntry, MAX_PAGES_CAP, Number.isInteger(ctx.maxPages) && ctx.maxPages > 0 ? ctx.maxPages : MAX_PAGES_CAP);
     const apiUrl = buildSearchUrl(board, portal);
     const all = [];
+    const probing = Number.isInteger(ctx.maxPages) && ctx.maxPages > 0;
     for (let page = 1; page <= maxPages; page++) {
       if (page > 1) await sleep(INTER_PAGE_DELAY_MS, ctx);
-      const json = await fetchJsonWithRetry(ctx, apiUrl, {
-        method: 'POST',
-        redirect: 'error',
-        headers: { Accept: 'application/json, text/javascript, */*; q=0.01', 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest', tz: 'America/Toronto', tzname: 'America/Toronto' },
-        body: JSON.stringify(buildBody(page)),
-      });
-      const jobs = parseTaleoResponse(json, board, headings, entry.name);
-      all.push(...jobs);
+      let json;
+      try {
+        json = await fetchJsonWithRetry(ctx, apiUrl, {
+          method: 'POST',
+          redirect: 'error',
+          headers: { Accept: 'application/json, text/javascript, */*; q=0.01', 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest', tz: 'America/Toronto', tzname: 'America/Toronto' },
+          body: JSON.stringify(buildBody(page)),
+        });
+        all.push(...parseTaleoResponse(json, board, headings, entry.name));
+      } catch (err) {
+        // A failed first page is a broken board, and a probe needs the error as it is.
+        if (page === 1 || probing) throw err;
+        console.error(`⚠️  taleo: ${entry.name} truncated at page ${page} (${all.length} jobs): ${err.message}`);
+        markTruncated(all, 'fetch-error', { fetched: all.length });
+        break;
+      }
       const rawCount = Array.isArray(json?.requisitionList) ? json.requisitionList.length : 0;
       const paging = json?.pagingData || {};
       const rawTotal = paging.totalCount;
@@ -288,7 +298,6 @@ export default {
 
     // Health probes are deliberately list-only. Normal scans enrich a bounded
     // prefix so a very large board cannot trigger an unbounded request fanout.
-    const probing = Number.isInteger(ctx.maxPages) && ctx.maxPages > 0;
     if (entry.fetchDetails === true && !probing) {
       const jobs = all.slice(0, detailLimit(entry));
       for (let i = 0; i < jobs.length; i++) {

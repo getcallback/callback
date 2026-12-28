@@ -50,7 +50,7 @@ import path from 'path';
 import { loadYaml } from './lib/yaml-document.mjs';
 
 import { makeHttpCtx } from './providers/_http.mjs';
-import { isCloudflareChallenge } from './lib/refusal.mjs';
+import { isCloudflareChallenge, isRefusal } from './lib/refusal.mjs';
 import { configureHostPacing, hostPacingStats } from './providers/_host-pacing.mjs';
 import { formatHttpCacheWindow, httpCacheStats, resolveHttpCacheTtlMs, withHttpCache } from './providers/_http-cache.mjs';
 import { buildTrustValidator } from './providers/_trust-validator.mjs';
@@ -63,7 +63,7 @@ import { fingerprintText, findCrossListings } from './fingerprint-core.mjs';
 import { listingKeyOf } from './listing-fingerprint.mjs';
 import { resolveColumns, parseTrackerRow, normalizeTextKey, extractReqNumber, REQ_NUMBER_RE } from './tracker-parse.mjs';
 import { workdayDedupKey, stripWorkdayRepostSuffix, isWorkdayJobUrl } from './providers/workday.mjs';
-import { normalizeCompany, appendLedgerRows, companiesMatchIgnoringCorporateForm, LEGAL_SUFFIXES } from './tracker-utils.mjs';
+import { normalizeCompany, appendLedgerRows, companiesMatchIgnoringCorporateForm, LEGAL_SUFFIXES, loadCanonicalStates, resolveCanonicalState, stripStatusDecoration } from './tracker-utils.mjs';
 import { renameSyncWithRetry } from './lib/rename-retry.mjs';
 import { normalizeCompanyName } from './invite-match.mjs';
 import { withPipelineLock } from './pipeline-lock.mjs';
@@ -2197,6 +2197,9 @@ export function shouldDedupScanHistoryRow({ firstSeen, status = 'added' }, { rec
   return ageDays < recheckAfterDays;
 }
 
+/** After this many days, a new link with a known company and title is a new opening. The old link stays known. */
+const SAME_JOB_DAYS = 90;
+
 /**
  * The `scan_history` recheck policy portals.yml sets, in the shape
  * collectSeenUrls and loadSeenUrls take. Exported so every scanner that builds
@@ -3442,14 +3445,16 @@ function recordLanguages(languagesByKey, key, requisitions, languages) {
  *   so when the canonical posting dies, its city variants and a new requisition
  *   with the same title become eligible again on the next scan. A tracker
  *   or pending pipeline row for the same role still seeds the key.
- * - Seeding honours `scan_history.recheck_after_days` via the existing
- *   `shouldDedupScanHistoryRow` predicate, so the role key cannot outlive the URL
- *   key it mirrors.
+ * - Seeding ends after the days `policy` gives, by the same
+ *   `shouldDedupScanHistoryRow` predicate as the URL. A waiting `- [ ]` pipeline
+ *   row ends with the history rows of its URL, and a tracker row that is still
+ *   "Evaluated" ends by its own date. A `- [x]` row and any other tracker row
+ *   never end: those are the jobs the person applied to or turned down.
  *
  * @param {{applicationsText?: string, scanHistoryText?: string, pipelineText?: string}} sources
  *   Raw text of each dedupe source; absent sources default to empty.
- * @param {{recheckAfterDays?: number|null, today?: string}} [policy] - Scan-history
- *   recheck policy, shared with `loadSeenUrls`.
+ * @param {{recheckAfterDays?: number|null, today?: string}} [policy] - How long a
+ *   role stays known. Without it, for ever.
  * @param {(name: unknown) => string} [canonicalize=defaultCompanyNormalizer] -
  *   Company canonicalizer shared with scan-side dedupe.
  * @param {{includeLocation?: boolean, locatedBases?: Set<string>|null}} [options] -
@@ -3529,7 +3534,12 @@ export function collectSeenCompanyRoles(sources = {}, policy = {}, canonicalize 
   // `row.location` is present only when the user's tracker actually has a
   // Location column; the default layout has none, so an applied role seeds the
   // wildcard and no city variant of it can resurface.
+  const tracked = new Set();
+  const states = loadCanonicalStates(path.join(CODE_ROOT, 'templates', 'states.yml'));
   for (const row of trackerRoleRows(applicationsText)) {
+    // Looked at and never sent: the person decided nothing, so it ages like a job that waits.
+    if (resolveCanonicalState(stripStatusDecoration(row.status), states) === 'Evaluated' && !shouldDedupScanHistoryRow({ firstSeen: row.date }, policy)) continue;
+    tracked.add(postingAttributeKey(row.url));
     const attributes = attributesFor(row.url);
     add(row.company, row.role, row.location,
       requisitionIdsForDedup({ url: row.url, text: row.notes, requisitionId: attributes.requisitionId }),
@@ -3549,12 +3559,17 @@ export function collectSeenCompanyRoles(sources = {}, policy = {}, canonicalize 
   rows.forEach((row, i) => {
     if (row.url && row.status === 'skipped_expired') lastExpiredAt.set(seenJobKey(row.url.trim()), i);
   });
+  // Per URL, whether one of its `added` rows still seeds: a young one, or one in the tracker, which can spell the title its own way.
+  const stillKnown = new Map();
   for (const [i, row] of rows.entries()) {
     const status = row.status || 'added';
     if (!row.url) continue;
     if (status !== 'added') continue;
-    if ((lastExpiredAt.get(seenJobKey(row.url.trim())) ?? -1) > i) continue;
-    if (!shouldDedupScanHistoryRow({ firstSeen: row.first_seen, status }, policy)) continue;
+    const urlKey = seenJobKey(row.url.trim());
+    const known = tracked.has(urlKey) || shouldDedupScanHistoryRow({ firstSeen: row.first_seen, status }, policy);
+    stillKnown.set(urlKey, known || stillKnown.get(urlKey) === true);
+    if ((lastExpiredAt.get(urlKey) ?? -1) > i) continue;
+    if (!known) continue;
     add(row.company, row.title, row.location,
       requisitionIdsForDedup({ url: row.url, requisitionId: row.requisition_id }),
       languageFormsForDedup(row.language));
@@ -3581,7 +3596,8 @@ export function collectSeenCompanyRoles(sources = {}, policy = {}, canonicalize 
   // contribute no pair at all — see entryPosting in engine/lib/pipeline-md.mjs. Same failure the
   // applications.md branch above fixed earlier: a positional regex read the
   // wrong cells, so the seen-set keyed on garbage.
-  for (const { pair, postingUrl } of pipelineRoleRows(pipelineText, resolveLocalRef)) {
+  for (const { pair, postingUrl, finished } of pipelineRoleRows(pipelineText, resolveLocalRef)) {
+    if (!finished && stillKnown.get(postingAttributeKey(postingUrl)) === false) continue;
     const attributes = attributesFor(postingUrl);
     let requisition = requisitionIdsForDedup({ url: postingUrl, requisitionId: attributes.requisitionId });
     if (requisition.length === 0 && typeof postingUrl === 'string' && postingUrl && !recordedInHistory(postingUrl)) {
@@ -3618,7 +3634,7 @@ function pipelineRoleRows(pipelineText, resolveLocalRef) {
     const pair = entryPosting(entry);
     if (!pair) continue;
     const postingUrl = (typeof resolveLocalRef === 'function' && LOCAL_JD_REF.test(pair.url) && resolveLocalRef(pair.url)) || pair.url;
-    rows.push({ pair, postingUrl });
+    rows.push({ pair, postingUrl, finished: entry.finished });
   }
   return rows;
 }
@@ -4101,7 +4117,8 @@ function readDedupHistory(eachLine, { attributeKeys = null, fingerprints = false
  * them anyway — scan-history appends are not locked).
  *
  * @param {{recheckAfterDays?: number|null, today?: string}} [policy] -
- *   Scan-history recheck policy, shared by the URL and company+role sets.
+ *   Scan-history recheck policy of the URLs, and of the company+role keys
+ *   unless `rolePolicy` gives them their own.
  * @param {(name: unknown) => string} [canonicalize=defaultCompanyNormalizer] -
  *   Company canonicalizer for the role keys.
  * @returns {{seen: Set<string>, recheckEligible: number, seenCompanyRoles: Set<string>, seenCompanyRoleBases: Set<string>, seenCompanyRoleRequisitions: Map<string, Set<string>>, locatedRequisitionsByBase: Map<string, Set<string>>, seenCompanyRoleLanguages: Map<string, Set<string>>, locatedLanguagesByBase: Map<string, Set<string>>, fingerprintHistory: Array<{url: string, dateStr: string, company: string, title: string, fingerprint: string}>, historyDates: Map<string, number>}}
@@ -4114,6 +4131,7 @@ export function loadDedupSnapshot(policy = {}, canonicalize = defaultCompanyNorm
   applicationsPath = APPLICATIONS_PATH,
   includeLocation = false,
   ageCutoff = null,
+  rolePolicy = policy,
 } = {}) {
   const pipelineText = readIfExists(pipelinePath);
   const applicationsText = readIfExists(applicationsPath);
@@ -4138,7 +4156,7 @@ export function loadDedupSnapshot(policy = {}, canonicalize = defaultCompanyNorm
   const locatedRequisitionsByBase = new Map();
   const seenCompanyRoleLanguages = new Map();
   const locatedLanguagesByBase = new Map();
-  const seenCompanyRoles = collectSeenCompanyRoles({ applicationsText, pipelineText, historyRows }, policy, canonicalize, {
+  const seenCompanyRoles = collectSeenCompanyRoles({ applicationsText, pipelineText, historyRows }, rolePolicy, canonicalize, {
     includeLocation,
     locatedBases: seenCompanyRoleBases,
     requisitionsByBase: seenCompanyRoleRequisitions,
@@ -4988,7 +5006,7 @@ async function main() {
   // as a filter; one flag name should not mean two different things.
   //
   // It additionally unlocks an optimisation. engine/providers/workday.mjs returns
-  // postings newest-first and can stop paginating once a page is entirely past
+  // postings newest-first when no words are searched, and can then stop paginating once a page is entirely past
   // the window, but that only fires when ctx carries sinceMs — and scan.mjs
   // built a bare makeHttpCtx(), so every Workday tenant paginated to its
   // max_pages cap on every run however stale the deep pages were.
@@ -5333,6 +5351,7 @@ async function main() {
   const dedupSnapshot = loadDedupSnapshot(historyPolicy, canonicalizeCompany, {
     includeLocation: dedupIncludeLocation,
     ageCutoff: postingAgeFilter.cutoff,
+    rolePolicy: { recheckAfterDays: historyPolicy.recheckAfterDays ?? SAME_JOB_DAYS },
   });
   // The earliest date scan-history knows for a URL, for the age filter.
   const historyDates = dedupSnapshot.historyDates ?? new Map();
@@ -5467,6 +5486,10 @@ async function main() {
   // sweep (see retryTransientFailures below).
   const TRANSIENT_KINDS = new Set(['network', 'server']);
   const TRANSIENT_RETRY_GAP_MS = 3_000;
+  // Nearly every one of ten boards or more: that is this computer's connection, not the boards.
+  const NO_CONNECTION_FROM = 10;
+  const NO_CONNECTION_SHARE = 0.9;
+  let noConnection = false;
   /** @type {Array<{ company: any, entry: any }>} */
   const transientFailures = [];
   const retriedTargets = new Set();
@@ -5492,13 +5515,14 @@ async function main() {
   const tasks = targets.map(company => async () => {
     let provider = company._provider;
     const st = boardStat(company);
-    const observation = { requests: 0, successfulResponses: 0, lastStatus: null };
+    const observation = { requests: 0, successfulResponses: 0, lastStatus: null, refused: false };
     const ctx = {
       ...makeHttpCtx({
         onRequest: () => { observation.requests++; },
         onResponse: status => {
           observation.lastStatus = status;
           if (status >= 200 && status < 300) observation.successfulResponses++;
+          if (isRefusal({ status })) observation.refused = true;
         },
       }),
       sinceMs: earlyStopSinceMs,
@@ -5569,6 +5593,8 @@ async function main() {
       company._found = jobs.length;
       st.fetched += jobs.length;
       const truncation = boardTruncation(jobs);
+      // Readers call a page that failed by several names. When the site said no, the caller must know, to leave it alone for a while.
+      if (truncation && observation.refused && /fetch-error|transient|incomplete/.test(truncation.reason)) truncation.reason = 'rate-limited';
       if (jobs.queryScope) {
         queryScopedTargets.set(company, { company: company.name, provider: provider.id, ...jobs.queryScope });
       }
@@ -5854,8 +5880,16 @@ async function main() {
   // Library advice to retry with the load reduced rather than amplify it
   // ("Timeouts, retries, and backoff with jitter"). Bounded: one extra attempt
   // per board, never for a 4xx (a 403 or 404 will not change in seconds).
+  // shortcut: a connection that breaks halfway still has its other half tried again, look at the connection itself if that happens.
   const retryTransientFailures = async () => {
     if (transientFailures.length === 0) return;
+    // A server that answers with an error was reached.
+    const unreached = transientFailures.filter(({ entry }) => entry.kind === 'network').length;
+    noConnection = targets.length >= NO_CONNECTION_FROM && unreached >= targets.length * NO_CONNECTION_SHARE;
+    if (noConnection) {
+      process.stderr.write(`scan: ${unreached} of ${targets.length} boards could not be reached, so there is no connection and none is tried again\n`);
+      return;
+    }
     const pending = transientFailures.splice(0);
     process.stderr.write(`scan: retrying ${pending.length} board(s) that failed on a transient error, one at a time: ${pending.map((p) => p.company.name).join(', ')}\n`);
     for (const { company, entry } of pending) {
@@ -6384,6 +6418,7 @@ async function main() {
       // them while another scan path does, so automation can tell two
       // runs of the same portals.yml apart instead of guessing.
       ...(ignoredScanSettings.length ? { ignored_settings: ignoredScanSettings } : {}),
+      ...(noConnection ? { no_connection: true } : {}),
       dry_run: dryRun,
     }, errors.length > 0 ? 2 : 0);
   }

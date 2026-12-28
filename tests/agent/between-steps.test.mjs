@@ -28,7 +28,7 @@ const { makeDemo } = await import('../../agent/demo.mjs');
 const { loadKit, saveKit } = await import('../../agent/kits.mjs');
 const { alertText } = await import('../../agent/morning.mjs');
 const { openQuestions } = await import('../../agent/questions.mjs');
-const { answerReply, interviewCalendar, keepReply, keepReview, setInterview } = await import('../../agent/reply.mjs');
+const { answerReply, interviewCalendar, keepReply, keepReview, setInterview, undoReply } = await import('../../agent/reply.mjs');
 const { setStatus } = await import('../../agent/status.mjs');
 const { sentTest } = await import('../../agent/test-task.mjs');
 const { today } = await import('../../agent/today.mjs');
@@ -50,6 +50,7 @@ async function company(name) {
   const find = async () => (await applicationsNow(root)).find((entry) => entry.company === name);
   const { n, row, title } = await find();
   saveKit(n, { replies: [], messages: [], test: undefined, interview_on: undefined, interview: undefined, hear_by: undefined, offer: undefined, outcome: undefined, people: undefined }, root);
+  rmSync(file('assessments.tsv'), { force: true });
   let count = 0;
   const it = {
     n,
@@ -163,4 +164,70 @@ test('a no after an invitation and a test', async () => {
   await x.wrote('rejection');
   clock(100);
   await x.says(); // they never met, so I do not ask how it went
+});
+
+test('a test without a last day is still there after the talk, for two weeks', async () => {
+  const x = await company('Paperlantern');
+  await setStatus(root, '--report', x.n, 'Applied');
+  clock(101);
+  await x.wrote('interview', { interview: talk(102) });
+  await x.wrote('test', { test: task(null) });
+  clock(102, 12);
+  await x.says('Thank X for the interview.', 'X sent you a test.');
+  x.sent('Your thank-you');
+  clock(103);
+  assert.equal((await x.says('X sent you a test.')).next, 'Do their test');
+  clock(117);
+  await x.says('Ask X for news.');
+});
+
+test('a test in the words of one that went in before is a new one', async () => {
+  const x = await company('Saltmarsh');
+  clock(120);
+  for (const what of ['Do an online test.', 'Build a small search box.']) {
+    await x.wrote('test', { test: { ...task(125), what } });
+    await sentTest(x.n, root);
+  }
+  await x.wrote('test', { test: { ...task(125), what: 'Do an online test.' } });
+  await x.says("X's test is due on Sunday at 6 pm.");
+});
+
+test('a talk about an offer is on Today', async () => {
+  const x = await company('Oakline Health');
+  clock(130);
+  await setStatus(root, '--report', x.n, 'Offer');
+  await x.wrote('interview', { interview: talk(131) });
+  await x.says('You talk to X tomorrow at 10 am.');
+  clock(131);
+  await x.says('You talk to X today at 10 am.');
+  clock(131, 12);
+  await x.says('X made you an offer.');
+});
+
+test('Undo puts the day to write again and my messages back as they were', async () => {
+  const x = await company('Kestrel Maps');
+  clock(140);
+  const { row } = await x.find();
+  const pin = `- next #${row} ${on(150)} (set ${on(139)}) — my own day`;
+  writeFileSync(file('follow-ups.md'), `${readFileSync(file('follow-ups.md'), 'utf8')}${pin}\n`);
+  await x.wrote('interview', { interview: talk(null, { times: [{ date: on(145), time: '10:00' }] }), answer: true, hear_by: on(143) });
+  const [{ at: when }] = loadKit(x.n, root).replies;
+  await undoReply(x.n, when, root);
+  assert.ok(readFileSync(file('follow-ups.md'), 'utf8').endsWith(`${pin}\n`));
+  const { messages } = saveKit(x.n, (kit) => ({ messages: [{ ...kit.messages[0], purpose: 'chase', at: new Date(Date.now() + 1000).toISOString() }, ...kit.messages] }), root);
+  await keepReply(x.n, when, { none: true }, root);
+  await undoReply(x.n, when, root);
+  assert.deepEqual(loadKit(x.n, root).messages, messages);
+});
+
+test('an answer from before a talk does not come back with the second round, or with a test', async () => {
+  const x = await company('Kestrel Maps');
+  clock(160);
+  await x.wrote('interview', { interview: talk(162), answer: true });
+  clock(163);
+  await x.wrote('interview', { interview: talk(168) });
+  await x.says('X interviews you on Monday at 10 am.');
+  clock(169);
+  await x.wrote('test', { test: task(174) });
+  await x.says("X's test is due on Sunday at 6 pm.");
 });

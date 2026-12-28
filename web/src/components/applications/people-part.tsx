@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/field";
 import { Note } from "@/components/ui/note";
 import { PersonLink } from "@/components/ui/person-link";
+import { sends } from "@/components/ui/press";
 import type { Application, Found, Kit, Person } from "@/lib/agent/types";
 import { copyText } from "@/lib/copy";
 import { useDraft } from "@/lib/use-draft";
@@ -60,13 +61,13 @@ export function PeoplePart({ application: { n, company }, kit, people, past, con
       )}
       <details>
         <summary className="text-sm font-medium">Write to somebody you found</summary>
-        <form className="mt-3 space-y-4" onSubmit={(event) => { event.preventDefault(); void ask(`write to ${other.name}`, other); }}>
+        <form className="mt-3 space-y-4" onSubmit={sends(() => ask(`write to ${other.name}`, other))}>
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label="Their name"><Input required maxLength={100} value={other.name} onChange={(e) => setOther({ ...other, name: e.target.value })} /></Field>
             <Field label="What they do there"><Input maxLength={150} value={other.title} onChange={(e) => setOther({ ...other, title: e.target.value })} placeholder="Engineering Manager" /></Field>
             <Field label="What you share, if anything" className="sm:col-span-2"><Input maxLength={400} value={other.note} onChange={(e) => setOther({ ...other, note: e.target.value })} placeholder="We went to the same college" /></Field>
           </div>
-          <Button type="submit" variant="secondary" disabled={busy}>Write the message</Button>
+          <Button type="submit" variant="secondary" disabled={busy}>Write it for me</Button>
         </form>
       </details>
     </div>
@@ -79,7 +80,7 @@ function Row({ n, company, person, busy, writing, onAsk }: { n: string; company:
   const [open, setOpen] = useState(false);
   const [note, setNote] = useDraft(`mention-${n}-${name}`);
   const [problem, setProblem] = useState<string | null>(null);
-  const write = () => { setOpen(false); void onAsk(`write to ${name}`, { name, title, note }); };
+  const write = () => { setOpen(false); return onAsk(`write to ${name}`, { name, title, note }); };
   const mark = async (sent: boolean) => {
     const left = await patch(n, { person: name, sent });
     setProblem(left && typeof left === "object" && "error" in left ? left.error : left === "waiting" ? "Callback is not running, so this is not saved. Try again when it runs." : null);
@@ -116,7 +117,7 @@ function Row({ n, company, person, busy, writing, onAsk }: { n: string; company:
           <span className="block">{[title, ROLES[role ?? ""]].filter(Boolean).join(". ")}</span>
           {why && <span className="mt-1 block text-pretty text-quiet">{why}</span>}
         </span>
-        {writing ? <Button size="sm" variant="secondary" aria-disabled>Writing</Button> : !message && <Button size="sm" variant="secondary" disabled={busy} aria-label={`Write to ${name}`} onClick={write}>Write to them</Button>}
+        {writing ? <Button size="sm" variant="secondary" aria-disabled>Writing</Button> : !message && <Button size="sm" variant="secondary" disabled={busy} aria-label={`Write it for me, to ${name}`} onClick={write}>Write it for me</Button>}
       </div>
       <div className="flex flex-wrap gap-x-6 text-sm">
         {profile ? <PersonLink person={{ name, link: profile }} className="" /> : <a href={there} target="_blank" rel="noreferrer" aria-label={`Find ${name} on LinkedIn`} className="link-alone">Find on LinkedIn</a>}
@@ -128,9 +129,9 @@ function Row({ n, company, person, busy, writing, onAsk }: { n: string; company:
         <>
           {words}
           {open && (
-            <form className="mt-4 space-y-3" onSubmit={(event) => { event.preventDefault(); write(); }}>
+            <form className="mt-4 space-y-3" onSubmit={sends(write)}>
               <Field label="Anything to mention"><Input autoFocus value={note} maxLength={400} onChange={(e) => setNote(e.target.value)} placeholder="I use your product at work" /></Field>
-              <div className="flex flex-wrap gap-2"><Button type="submit" variant="secondary" disabled={busy}>Write it again</Button><Button variant="ghost" onClick={() => setOpen(false)}>Not now</Button></div>
+              <div className="flex flex-wrap gap-2"><Button type="submit" variant="secondary" disabled={busy}>Rewrite</Button><Button variant="ghost" onClick={() => setOpen(false)}>Not now</Button></div>
             </form>
           )}
           {!open && <div className="mt-4 flex flex-wrap items-center gap-2"><Button variant="secondary" onClick={() => mark(true)}>{message.note ? "I sent the invitation" : "I sent it"}</Button><Button variant="ghost" disabled={busy} onClick={() => setOpen(true)}>Change it</Button></div>}

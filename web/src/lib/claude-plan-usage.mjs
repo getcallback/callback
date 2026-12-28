@@ -35,7 +35,7 @@ export function parsePlanUsage(text) {
  * @param {{ rows: { label: string, percent: number, resets: string | null }[] } | null} limits
  */
 export function limitsHere(limits) {
-  const rows = (limits?.rows ?? []).filter((row) => !/\((?!all models|haiku|sonnet|opus)/i.test(row.label)).map((row) => ({ ...row, resets: row.resets?.replace(/\s*\(.*\)$/, "") ?? null }));
+  const rows = (limits?.rows ?? []).filter((row) => !/\((?!all models|haiku|sonnet|opus)/i.test(row.label)).map((row) => ({ ...row, resets: row.resets?.replace(/\s*\(.*\)$/, "").replace(/(\d)([ap]m)\b/i, "$1\u00a0$2") ?? null }));
   return rows.length ? { rows } : null;
 }
 

@@ -170,7 +170,7 @@ export function nextMessage({ status, entry, kit, offer = null, today }) {
     return notes.length >= MOST_UNANSWERED ? { stop: `You have written ${notes.length} times with no answer. Now they have to write.` } : { purpose: 'chase', on: on && onWorkingDay(on), why };
   };
   if (at === 'responded') {
-    if (owes || !word) return { purpose: 'reply', on: today, why: 'Answer them today.' };
+    if (owes || !word) return { purpose: 'reply', on: today, why: 'Reply to them today.' };
     return sooner ?? promise ?? ask(heard, sentSince(sent, word), 'If they do not answer, ask for news.');
   }
   const week = last && plus(last, 7);

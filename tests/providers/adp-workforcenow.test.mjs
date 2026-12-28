@@ -463,6 +463,16 @@ try {
     else fail(`adp-workforcenow.fetch() made ${calls} calls above MAX_PAGES_CAP, expected 1500`);
   }
 
+  {
+    let calls = 0;
+    const jobs = await adp.fetch({ name: 'X', careers_url: CAREERS_URL }, {
+      sleep: async () => {},
+      fetchJson: async () => { if (++calls === 1) return { jobRequisitions: fullPage(1), meta: { totalNumber: 60 } }; throw Object.assign(new Error('HTTP 404'), { status: 404 }); },
+    });
+    if (jobs.length === 20 && jobs.truncated?.reason === 'fetch-error') pass('adp-workforcenow.fetch() keeps the pages read when a later page fails, and marks the board partial');
+    else fail(`adp-workforcenow later page failure: ${jobs.length} jobs, ${JSON.stringify(jobs.truncated)}`);
+  }
+
   // Hitting the page-count ceiling before meta.totalNumber is reached must
   // mark the result incomplete (a console warning + the adpTruncated tag),
   // not silently "done" — a 2000-posting sweep of a 3000-posting tenant is

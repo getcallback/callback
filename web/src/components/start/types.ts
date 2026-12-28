@@ -13,7 +13,7 @@ export type Question = {
 /** `more`: what they gave me is too little to work from, so trying again would not help. */
 export type Stopped = { limit: boolean; more?: boolean; /** Neither would it for another reason. */ final?: boolean; message: string };
 /** How far the search for the first job is, in true numbers. */
-export type Look = { stage: string | null; found: number; chosen: number; read: number; good: number;
+export type Look = { stage: string | null; found: number; /** The biggest list of jobs did not answer. */ missed: boolean; chosen: number; read: number; good: number;
   /** The boards I have checked, how many jobs they list, and how much of the biggest one is here. */ boards: { done: number; all: number; seen: number; mb: number } | null;
   /** The job I am on at this moment. */ now: { company: string; title: string } | null; /** The seconds since anything of this moved. */ quiet: number;
   best: { company: string; title: string }[]; preparing: { company: string; step: string | null }[]; stopped: Stopped | null };

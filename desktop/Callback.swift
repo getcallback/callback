@@ -3,7 +3,10 @@
 import Cocoa
 import WebKit
 
-let home = URL(string: "http://127.0.0.1:\(Bundle.main.object(forInfoDictionaryKey: "CallbackPort") as? String ?? "3100")/")!
+/// What desktop/build.mjs wrote for this window. Read from the disk each time, because a repair can move Callback to another port while the window is open.
+func written(_ key: String) -> String? { NSDictionary(contentsOf: Bundle.main.bundleURL.appendingPathComponent("Contents/Info.plist"))?[key] as? String }
+func address() -> URL { URL(string: "http://127.0.0.1:\(written("CallbackPort") ?? "3100")/")! }
+var home = address()
 
 /// The app's own background, so the window and the page read as one surface.
 let canvas = NSColor(name: nil) { look in
@@ -16,10 +19,15 @@ body{height:100%;margin:0;display:grid;place-content:center;text-align:center}sm
 <body>Starting Callback<small>The first start after an update takes about a minute.</small>
 """
 
+/// The line that repairs it. desktop/build.mjs puts it here.
+let stopped = Bundle.main.url(forResource: "stopped", withExtension: "html").flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? waiting
+
 final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
   var window: NSWindow!
   var web: WKWebView!
   var saved: [ObjectIdentifier: URL] = [:]
+  var asking = false
+  var patience: Date?
 
   func applicationDidFinishLaunching(_ note: Notification) {
     let config = WKWebViewConfiguration()
@@ -46,16 +54,32 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDele
 
   func start() {
     web.loadHTMLString(waiting, baseURL: nil)
-    tryHome()
+    patience = Date(timeIntervalSinceNow: 180)
+    if !asking { asking = true; tryHome() }
   }
 
   // The service may still be starting (at login, or after an update), so keep asking until it answers.
+  // Another program, or another copy of Callback, can have taken the port: only the mark of our own folder counts (web/src/lib/whose.mjs).
+  // When somebody else answers, or nobody does for too long, say what repairs it. Once that is done, this goes on by itself.
   func tryHome() {
+    home = address()
     var request = URLRequest(url: home, timeoutInterval: 60)
     request.httpMethod = "HEAD"
     URLSession.shared.dataTask(with: request) { _, response, _ in
+      let answer = response as? HTTPURLResponse
+      let ready = answer.map { $0.statusCode < 500 } ?? false
+      let ours = ready && answer?.value(forHTTPHeaderField: "X-Callback-Folder") == written("CallbackFolder")
       DispatchQueue.main.async {
-        if response != nil { self.web.load(URLRequest(url: home)) } else { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { self.tryHome() } }
+        if ours {
+          self.asking = false
+          self.web.load(URLRequest(url: home))
+          return
+        }
+        if let until = self.patience, ready || Date() > until {
+          self.patience = nil
+          self.web.loadHTMLString(stopped, baseURL: nil)
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { self.tryHome() }
       }
     }.resume()
   }
@@ -132,7 +156,7 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDele
   func webViewWebContentProcessDidTerminate(_ view: WKWebView) { view.reload() }
 
   @objc func reload() { if web.url?.host == home.host { web.reload() } else { start() } }
-  @objc func goHome() { web.load(URLRequest(url: home)) }
+  @objc func goHome() { if web.url?.host == home.host { web.load(URLRequest(url: home)) } else { start() } }
   @objc func back() { web.goBack() }
   @objc func forward() { web.goForward() }
   @objc func bigger() { web.pageZoom = min(web.pageZoom + 0.1, 2) }

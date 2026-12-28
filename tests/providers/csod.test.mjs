@@ -144,6 +144,15 @@ try {
   if (shortLastJobs.length === 27 && shortLastCtx.calls.search === 2) pass('csod.fetch() still stops on a short last page that carries an untitled requisition');
   else fail(`csod.fetch() returned ${shortLastJobs.length} jobs after ${shortLastCtx.calls.search} calls, expected 27 after 2`);
 
+  // A later page that fails keeps the pages read and marks the board partial.
+  let searches = 0;
+  const brokenLaterJobs = await csod.fetch(pagedEntry, {
+    ...mockCtx,
+    fetchJson: async () => { if (++searches === 1) return { data: { totalCount: 60, requisitions: secondFullPage } }; throw Object.assign(new Error('HTTP 503'), { status: 503 }); },
+  });
+  if (brokenLaterJobs.length === 25 && brokenLaterJobs.truncated?.reason === 'fetch-error') pass('csod.fetch() keeps the pages read when a later page fails, and marks the board partial');
+  else fail(`csod.fetch() later page failure: ${brokenLaterJobs.length} jobs, ${JSON.stringify(brokenLaterJobs.truncated)}`);
+
   // Token missing → hard error (never a silent empty scan).
   let tokenErr = '';
   await csod.fetch({ name: 'X', api: 'https://x.csod.com/ux/ats/careersite/1/home?c=x' }, { ...mockCtx, fetchText: async () => '<html/>' }).catch((e) => { tokenErr = e.message; });

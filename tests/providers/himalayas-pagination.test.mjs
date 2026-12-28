@@ -100,27 +100,34 @@ await check('Himalayas enforces the configured page budget and its absolute ceil
   }
 });
 
-await check('Himalayas rejects repeated cursor cycles before repeating a page', async () => {
+await check('Himalayas stops at a repeated cursor, and keeps the pages read as a partial board', async () => {
   let calls = 0;
-  await assert.rejects(himalayas.fetch(entry, {
+  const jobs = await himalayas.fetch(entry, {
     sleep: async () => {},
     fetchJson: async () => { calls++; return { jobs: [job(calls)], nextCursor: 'same' }; },
-  }), /repeated cursor/);
+  });
   assert.equal(calls, 2);
+  assert.equal(jobs.length, 2);
+  assert.deepEqual(jobs.truncated, { fetched: 2, reason: 'fetch-error' });
 });
 
-await check('Himalayas rejects a malformed continuation token', async () => {
-  await assert.rejects(himalayas.fetch(entry, {
-    fetchJson: async () => ({ jobs: [job(1)], nextCursor: { url: 'https://other.example/' } }),
-  }), /nextCursor/);
-});
-
-await check('Himalayas still rejects malformed later pages', async () => {
+await check('Himalayas does not follow a malformed continuation token, and keeps the page read', async () => {
   let calls = 0;
-  await assert.rejects(himalayas.fetch(entry, {
+  const jobs = await himalayas.fetch(entry, {
+    fetchJson: async () => { calls++; return { jobs: [job(1)], nextCursor: { url: 'https://other.example/' } }; },
+  });
+  assert.equal(calls, 1);
+  assert.deepEqual(jobs.truncated, { fetched: 1, reason: 'fetch-error' });
+});
+
+await check('Himalayas rejects a malformed first page, and keeps the pages read before a malformed later one', async () => {
+  await assert.rejects(himalayas.fetch(entry, { fetchJson: async () => ({ error: 'broken' }) }), /unexpected API response/);
+  let calls = 0;
+  const jobs = await himalayas.fetch(entry, {
     sleep: async () => {},
     fetchJson: async () => ++calls === 1 ? { jobs: [job(1)], nextCursor: 'second' } : { error: 'broken' },
-  }), /unexpected API response/);
+  });
+  assert.deepEqual(jobs.truncated, { fetched: 1, reason: 'fetch-error' });
 });
 
 for (const status of [503, undefined]) {
@@ -148,16 +155,18 @@ for (const status of [503, undefined]) {
 }
 
 for (const [status, attempts] of [[404, 1], [503, 3]]) {
-  await check(`Himalayas surfaces a later-page HTTP ${status} after ${attempts} attempt(s)`, async () => {
+  await check(`Himalayas keeps the pages read when a later page answers HTTP ${status} after ${attempts} attempt(s)`, async () => {
     let calls = 0;
     const error = Object.assign(new Error('page unavailable'), { status });
-    await assert.rejects(himalayas.fetch(entry, {
+    const jobs = await himalayas.fetch(entry, {
       sleep: async () => {},
       fetchJson: async () => {
         if (++calls === 1) return { jobs: [job(1)], nextCursor: 'second' };
         throw error;
       },
-    }), (actual) => actual === error && actual.status === status && actual.attempts === attempts);
+    });
+    assert.deepEqual(jobs.map(({ title }) => title), ['Engineer 1']);
+    assert.deepEqual(jobs.truncated, { fetched: 1, reason: 'fetch-error' });
     assert.equal(calls, 1 + attempts);
   });
 }

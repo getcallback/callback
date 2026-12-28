@@ -581,14 +581,20 @@ async function fetchRmk(entry, cfg, ctx) {
   // The cap that stopped each read, for the marker: the final job count alone
   // cannot tell a page cap from a board that ended on its own at max_jobs.
   const capReasons = new Set();
-  // A failed default read fails the board; a failed locale read only marks the
-  // result as partial.
-  const defaultCap = await readRmkPass(entry, cfg, ctx, { locale: null, maxPages, maxJobs, probeLimit, jobs, seen });
+  // A default read that fails on its first page fails the board. One that fails
+  // later, or a failed locale read, only marks the result as partial.
+  let defaultCap = null;
+  try {
+    defaultCap = await readRmkPass(entry, cfg, ctx, { locale: null, maxPages, maxJobs, probeLimit, jobs, seen });
+  } catch (err) {
+    if (probeLimit || jobs.length === 0) throw err;
+    unread.push(`default list stopped after ${jobs.length} jobs, other locales not read: ${err?.message || err}`);
+  }
   if (defaultCap) {
     capReasons.add(defaultCap);
     truncated.push(`stopped at ${Math.min(jobs.length, maxJobs)} jobs, more were still being returned`);
   }
-  if (!probeLimit && jobs.length > 0) {
+  if (!probeLimit && jobs.length > 0 && unread.length === 0) {
     let locales = [];
     try {
       const all = listLocales(await fetchTextWithRetry(ctx, cfg.searchPage, { redirect: 'error', headers: { accept: 'text/html' } }));

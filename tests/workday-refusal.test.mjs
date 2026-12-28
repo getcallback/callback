@@ -1,13 +1,8 @@
-// tests/workday-429-breaker.test.mjs — a 429 ends the requests to that tenant for
-// the run, and refusals from WORKDAY_BREAKER_HOSTS distinct tenant hosts in a row
-// end every Workday request.
+// tests/workday-refusal.test.mjs — a 429 ends the requests to that tenant for the
+// run, and to no other tenant.
 import { test, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import workday, {
-  resetWorkdayRefusals,
-  WORKDAY_BREAKER_HOSTS,
-  workdayBreakerOpen,
-} from '../engine/providers/workday.mjs';
+import workday, { resetWorkdayRefusals } from '../engine/providers/workday.mjs';
 
 const entry = (host) => ({
   name: host,
@@ -56,37 +51,20 @@ async function scan(ctx, host) {
   }
 }
 
-test('breaker threshold is 3 distinct tenant hosts', () => {
-  assert.equal(WORKDAY_BREAKER_HOSTS, 3);
-});
-
-test('429s on N distinct hosts open the breaker and later tenants make no request', async () => {
-  const { ctx, calls } = makeCtx(() => { throw make429(); });
-  for (const h of ['alpha', 'bravo', 'charlie']) await scan(ctx, h);
-  assert.equal(workdayBreakerOpen(), true);
-  const before = calls.length;
-  await scan(ctx, 'delta');
-  assert.equal(calls.length, before, 'no request after the breaker opens');
-  const lines = logs.filter((l) => l.includes('circuit breaker'));
-  assert.equal(lines.length, 1, 'one clear breaker line');
-});
-
-test('a success between 429s resets the streak', async () => {
-  const ok = { total: 0, jobPostings: [] };
+test('three tenants that refuse do not stop the others', async () => {
   const { ctx } = makeCtx((host) => {
-    if (host.startsWith('charlie.')) return ok;
+    if (host.startsWith('delta.')) return { total: 1, jobPostings: [{ title: 'AML Analyst', externalPath: '/job/Pune/AML-Analyst_R1', locationsText: 'Pune' }] };
     throw make429();
   });
-  for (const h of ['alpha', 'bravo', 'charlie', 'delta', 'echo']) await scan(ctx, h);
-  assert.equal(workdayBreakerOpen(), false);
+  for (const h of ['alpha', 'bravo', 'charlie']) assert.equal((await scan(ctx, h)).status, 429);
+  assert.equal((await scan(ctx, 'delta')).length, 1);
 });
 
-test('a tenant that answered 429 is asked once, and does not open the breaker alone', async () => {
+test('a tenant that answered 429 is asked once', async () => {
   const { ctx, calls } = makeCtx(() => { throw make429(); });
   for (let i = 0; i < 3; i++) assert.equal((await scan(ctx, 'alpha')).status, 429);
   assert.equal(calls.length, 1);
   assert.equal(logs.filter((l) => l.includes('not asked again this run')).length, 1);
-  assert.equal(workdayBreakerOpen(), false);
 });
 
 test('detail enrichment stops at the first refusal', async () => {

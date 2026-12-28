@@ -76,7 +76,7 @@ test('every kind of work waits for an account that is used up, goes on by itself
   const same = (value) => Object.fromEntries(kinds.map((kind) => [kind, value]));
   claude.now('limit');
   await run(...kinds);
-  assert.deepEqual([all('status'), all('error')], [same('waiting'), same('Your Claude account is used up until 3:30am.')]);
+  assert.deepEqual([all('status'), all('error')], [same('waiting'), same('Your Claude account is used up until 3:30 am.')]);
   claude.now('refuses');
   await run(...kinds);
   assert.deepEqual(all('error'), same("Claude's own safety checks stopped this one, and asking again will not change that."));

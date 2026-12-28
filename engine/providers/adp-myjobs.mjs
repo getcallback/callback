@@ -59,6 +59,7 @@ import { intInRange } from './_config-utils.mjs';
 import { htmlToText } from './_html-to-text.mjs';
 import { coerceId } from './_ids.mjs';
 import { safeEncodeURIComponent } from './_safe-url.mjs';
+import { markTruncated } from '../lib/board-truncation.mjs';
 
 const HOST = 'myjobs.adp.com';
 const API_BASE = `https://${HOST}/public/staffing/v1`;
@@ -273,11 +274,21 @@ export default {
     let repeatPages = 0; // consecutive pages that yielded no new reqId
     let sawRepeat = false; // a repeated page left a possible gap, even if later pages had new rows
     let stalled = false; // the API stopped advancing ($skip ignored) before the board's own end
+    let failed = false; // a page after the first did not answer
 
     for (let page = 0; page < pageLimit; page++) {
       if (page > 0) await sleep(INTER_PAGE_DELAY_MS, ctx);
-      const json = await fetchJsonWithRetry(ctx, buildListUrl(skip), { redirect: 'error', headers }, RETRY_POLICY);
-      const { jobs: pageJobs, total: pageTotal, rawCount } = parseListPage(json, cfg);
+      let parsed;
+      try {
+        parsed = parseListPage(await fetchJsonWithRetry(ctx, buildListUrl(skip), { redirect: 'error', headers }, RETRY_POLICY), cfg);
+      } catch (err) {
+        // A failed first page is a broken board, and a probe needs the error as it is.
+        if (page === 0 || ctxCap !== Infinity) throw err;
+        console.error(`⚠️  adp-myjobs: ${entry.name} truncated at page ${page + 1} (${jobs.length} jobs): ${err.message}`);
+        failed = true;
+        break;
+      }
+      const { jobs: pageJobs, total: pageTotal, rawCount } = parsed;
       if (pageTotal !== null) total = pageTotal;
       if (rawCount === 0) break;
 
@@ -343,7 +354,10 @@ export default {
     }
 
     const result = jobs.map(({ _reqId, ...job }) => job);
-    if (truncated || incomplete) /** @type {any} */ (result).adpMyjobsTruncated = true;
+    if (truncated || incomplete || failed) {
+      /** @type {any} */ (result).adpMyjobsTruncated = true;
+      markTruncated(result, failed ? 'fetch-error' : incomplete ? 'repeated-page' : 'page-cap', { fetched: result.length });
+    }
     return /** @type {any} */ (result);
   },
 };

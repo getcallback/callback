@@ -74,13 +74,13 @@ Git, Node.js and Claude Code are installed for you if they are missing, after yo
 - **Every morning at seven**, once you say yes to it, it looks for new jobs, reads the ones that suit you best and gets the best few ready, until six are waiting for you to send. It alerts you at most once a day, and only when something needs you.
 - **While you fill in a form**, it opens the employer's own page and puts in what it knows. You check it and press Submit. When their page thanks you, it saves that you applied.
 - **After you apply**, it keeps the days: when to write to somebody there, when to follow up, and when to stop. No follow-up falls on a weekend.
-- **When a company writes back**, paste the message. It says what they mean, writes your answer, and turns the times they offer into buttons in your own time zone. One press puts the time into your answer and the interview on its day.
+- **When a company writes back**, paste the message. It says what they mean, writes your reply, and turns the times they offer into buttons in your own time zone. One press puts the time into your reply and the interview on its day.
 - **Before an interview**, it knows the CV and letter you sent and practises with you on what they are likely to ask.
 - **When an offer comes**, it reads it line by line, says what is missing and what to ask for.
 
 ## Who to write to
 
-For each application worth sending, Callback looks up who leads the team, who hires for it, and who would be a colleague there. It names somebody only when a web page it read says that they work there, and it shows you that page. When it is not sure of anybody, it says so.
+For each application worth sending, Callback looks up who leads the team, who hires for it, and who would be a colleague there. It names somebody only when a page that Claude's web search found says that they work there, and it shows you that page. When it is not sure of anybody, it says so.
 
 - **The message is ready before you open the job:** a short line for the LinkedIn invitation, and a message for after they accept. One press copies it and opens LinkedIn. You send it.
 - **One person at a time.** If nobody answers in three days, it brings you the next one. After two weeks, the follow-up takes over.
@@ -100,9 +100,9 @@ Your CV, jobs, contacts and pay are kept in the Callback folder, which only your
 
 | To | What |
 |---|---|
-| Anthropic, through your own Claude Code | Your CV, your notes, what you want to be paid, job posts, the emails and offers you paste in, what you say when you practise an interview, your public work on GitHub, the text of the documents and links you give it, the notes, file names, package names and change messages of the repositories you tick or link to (never the code files), and the person you want to write to. Claude Code sends requests to Anthropic only. Whether Anthropic may train on it is your choice, at claude.ai/settings/data-privacy-controls. |
+| Anthropic, through your own Claude Code | Your CV, your notes, what you want to be paid, the least you would take and what you earn now if you say so, job posts, the emails and offers you paste in, what you say when you practise an interview, your public work on GitHub, the text of the documents and links you give it, the notes, file names, package names and change messages of the repositories you tick or link to (never the code files), and the person you want to write to. Claude Code sends requests to Anthropic only. Whether Anthropic may train on it is your choice, at claude.ai/settings/data-privacy-controls. |
 | Claude's web search | The company and its website, the job title, level and place, what the job is about, the link to the post, the country you live in, and skills that jobs ask for and your CV does not show. Never your CV or your notes, also when it looks for who to write to. |
-| The employer's own page, while its form is filled in with you | Your answers and your CV. The page, and anything it loads, can see them before you press Submit. |
+| The employer's own page, while its form is filled in with you | Your answers and your CV. The page, and anything it loads, can see them before you press Submit, and a page can send them by itself. |
 | Job boards such as Greenhouse, Lever and Ashby, companies' own sites, links you give it, and pages Claude's web search finds | Requests for their pages, in Callback's own name. |
 | `storage.stapply.ai`, GitHub and gov.uk | Requests for public lists: open jobs, about 90 of the 110 MB of each search, companies that hire, and employers that can sponsor a visa. |
 | GitHub | Your username, if you give it, to read your public work. If GitHub's own program is signed in on your computer, your account, only to read what you ask Callback to look at. |
@@ -180,7 +180,7 @@ Everything Callback makes and downloads is in the folder `callback` in your user
 
 Removing Callback asks whether to keep your CV, jobs and applications, which are in that folder, and keeps them unless you say no. It removes the rest of these lists, except the copies of your files, and Claude Code, which is a program of its own. The browser stays when another program uses it too.
 
-When something does not work, [open an issue](https://github.com/getcallback/callback/issues) and say what you did and what you saw. Leave out your CV, names and pay.
+When something does not work, [open an issue](https://github.com/getcallback/callback/issues) and say what you did and what you saw. Leave out your CV, names and pay. When a company writes back, [tell the next person what helped](https://github.com/getcallback/callback/issues/new?template=callback.yml).
 
 ## Look around with a made-up person
 

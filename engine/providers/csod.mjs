@@ -225,34 +225,43 @@ export default {
 
     for (; page <= maxPages; page++) {
       if (page > 1) await sleep(PAGE_DELAY_MS, ctx);
-      const json = await ctx.fetchJson(cfg.searchApi, {
-        method: 'POST',
-        redirect: 'error',
-        headers: {
-          'content-type': 'application/json',
-          accept: 'application/json',
-          authorization: `Bearer ${token}`,
-          ...(cookie ? { cookie } : {}),
-        },
-        body: JSON.stringify({
-          careerSiteId: cfg.siteId,
-          careerSitePageId: cfg.siteId,
-          pageNumber: page,
-          pageSize: PAGE_SIZE,
-          cultureId: 1,
-          cultureName: 'en-US',
-          searchText: '',
-          states: [],
-          countryCodes: [],
-          cities: [],
-          placeID: '',
-          radius: null,
-          postingsWithinDays: null,
-          customFieldCheckboxKeys: [],
-          customFieldDropdowns: [],
-          customFieldRadios: [],
-        }),
-      });
+      let json;
+      try {
+        json = await ctx.fetchJson(cfg.searchApi, {
+          method: 'POST',
+          redirect: 'error',
+          headers: {
+            'content-type': 'application/json',
+            accept: 'application/json',
+            authorization: `Bearer ${token}`,
+            ...(cookie ? { cookie } : {}),
+          },
+          body: JSON.stringify({
+            careerSiteId: cfg.siteId,
+            careerSitePageId: cfg.siteId,
+            pageNumber: page,
+            pageSize: PAGE_SIZE,
+            cultureId: 1,
+            cultureName: 'en-US',
+            searchText: '',
+            states: [],
+            countryCodes: [],
+            cities: [],
+            placeID: '',
+            radius: null,
+            postingsWithinDays: null,
+            customFieldCheckboxKeys: [],
+            customFieldDropdowns: [],
+            customFieldRadios: [],
+          }),
+        });
+      } catch (err) {
+        // A failed first page is a broken board, and a probe needs the error as it is.
+        if (page === 1 || ctxCap !== Infinity) throw err;
+        console.error(`⚠️  csod: ${entry.name} truncated at page ${page} (${jobs.length} jobs): ${err.message}`);
+        stopReason = 'fetch-error';
+        break;
+      }
       if (total === null && Number.isFinite(json?.data?.totalCount) && json.data.totalCount >= 0) {
         total = json.data.totalCount;
       }

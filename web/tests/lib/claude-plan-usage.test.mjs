@@ -37,7 +37,7 @@ test("unrecognised or non-string output is null", () => {
 test("only the limits that can stop the work here are left, and none is null", () => {
   const opus = { label: "Current week (Opus)", percent: 20, resets: "Nov 28 at 5:29am (Asia/Tokyo)" };
   const other = { label: "Current week (Other model)", percent: 90, resets: null };
-  assert.deepEqual(limitsHere({ rows: [opus, other] }), { rows: [{ ...opus, resets: "Nov 28 at 5:29am" }] });
+  assert.deepEqual(limitsHere({ rows: [opus, other] }), { rows: [{ ...opus, resets: "Nov 28 at 5:29\u00a0am" }] });
   assert.equal(limitsHere({ rows: [other] }), null);
   assert.equal(limitsHere(null), null);
 });

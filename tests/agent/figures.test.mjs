@@ -47,7 +47,10 @@ test('a figure in an answer that does not say of what is for them to check', () 
   const close = 'Cut the month-end close from 40 minutes to 12';
   assert.deepEqual(wrongFigures([close], '- Cut the invoice run from 9 minutes to 2\n- "From 40 minutes to 12, the finance people were happy"'), { wrong: null, unsure: [close] });
   assert.deepEqual(wrongFigures(['Trained 40 nurses'], '- Built 40 screens for nurses'), { wrong: null, unsure: ['Trained 40 nurses'] });
-  assert.deepEqual(wrongFigures(['Nurse with 6 years in intensive care'], '- 6 years of experience\n- Worked in intensive care'), { wrong: null, unsure: [] });
+  const fares = 'Cut p95 latency of the fare search from 800 ms to 120 ms';
+  assert.deepEqual(wrongFigures([fares], '- Cut p95 latency of the statement service from 800 ms to 120 ms\n- Built the fare search in Go').unsure, [fares], 'two lines joined, or mixed up');
+  // All of it in intensive care, or some of it: only they know.
+  assert.deepEqual(wrongFigures(['Nurse with 6 years in intensive care'], '- 6 years of experience\n- Worked in intensive care'), { wrong: null, unsure: ['Nurse with 6 years in intensive care'] });
   assert.ok(wrongFigures(['Nurse with 6 years in intensive care'], '- 6 years of experience\n- Intensive care, 2 years').wrong);
 });
 

@@ -329,7 +329,7 @@ try {
   if (badLocations.length === 0) pass('join.formatLocation() labels on-site, hybrid and remote postings like the careers page');
   else fail(`join.formatLocation() wrong: ${JSON.stringify(badLocations)}`);
 
-  // fetch() — a later page that fails after every retry fails the board, and
+  // fetch() — a later page that fails after every retry keeps the pages read, and
   // the "raise max_pages" warning stays silent (it is for the page cap only).
   const brokenPage2Ctx = makeCtx(({ paginationPage }) => {
     if (paginationPage.page === 1) return gqlPage([job(1)], 3);
@@ -338,18 +338,16 @@ try {
   const page2Warnings = [];
   const consoleErrorBefore = console.error;
   console.error = (...args) => page2Warnings.push(args.join(' '));
-  let page2Error = null;
+  let page2Jobs = [];
   try {
-    await joinProvider.fetch(entry, brokenPage2Ctx);
-  } catch (err) {
-    page2Error = err;
+    page2Jobs = await joinProvider.fetch(entry, brokenPage2Ctx);
   } finally {
     console.error = consoleErrorBefore;
   }
-  if (page2Error?.status === 503 && brokenPage2Ctx.jsonCalls.length === 7 && !page2Warnings.some(w => w.includes('max_pages'))) {
-    pass('join.fetch() fails the board when page 2 still fails after the retries, without the max_pages warning');
+  if (page2Jobs.length === 1 && page2Jobs.truncated?.reason === 'fetch-error' && brokenPage2Ctx.jsonCalls.length === 7 && !page2Warnings.some(w => w.includes('max_pages'))) {
+    pass('join.fetch() keeps page 1 when page 2 still fails after the retries, without the max_pages warning');
   } else {
-    fail(`join.fetch() page-2 failure wrong: error=${page2Error?.message}, calls=${brokenPage2Ctx.jsonCalls.length}, warnings=${JSON.stringify(page2Warnings)}`);
+    fail(`join.fetch() page-2 failure wrong: jobs=${page2Jobs.length}, calls=${brokenPage2Ctx.jsonCalls.length}, warnings=${JSON.stringify(page2Warnings)}`);
   }
 
   // fetch() — under the health probe a ctx.fetch* rejection propagates unwrapped.
@@ -380,22 +378,22 @@ try {
   await expectThrow('publicJobs returns any other GraphQL error', () =>
     joinProvider.fetch(entry, makeCtx(() => ({ errors: [{ message: 'Server error' }], data: { publicJobs: null } }))));
   await expectThrow('publicJobs items is not an array on the first page', () => joinProvider.fetch(entry, makeCtx(() => gqlPage({ not: 'an array' }))));
-  await expectThrow('publicJobs items is not an array on a later page', () =>
-    joinProvider.fetch(entry, makeCtx(({ paginationPage }) => (paginationPage.page === 1 ? gqlPage([job(1)], 2) : gqlPage(null, 2)))));
   await expectThrow('publicJobs has no pageInfo', () =>
     joinProvider.fetch(entry, makeCtx(() => ({ data: { publicJobs: { items: [job(1)] } } }))));
   await expectThrow('pageInfo.pageCount is not a non-negative integer', () =>
     joinProvider.fetch(entry, makeCtx(() => ({ data: { publicJobs: { items: [job(1)], pageInfo: { pageCount: '2' } } } }))));
-  await expectThrow('a later page has no pageInfo.pageCount', () =>
-    joinProvider.fetch(entry, makeCtx(({ paginationPage }) => (paginationPage.page === 1
-      ? gqlPage([job(1)], 2)
-      : { data: { publicJobs: { items: [job(2)], pageInfo: {} } } }))));
   await expectThrow('a page with jobs reports pageInfo.pageCount 0', () =>
     joinProvider.fetch(entry, makeCtx(() => gqlPage([job(1)], 0))));
-  await expectThrow('a later page with jobs reports a pageCount below its own number', () =>
-    joinProvider.fetch(entry, makeCtx(({ paginationPage }) => (paginationPage.page === 1
-      ? gqlPage([job(1)], 2)
-      : gqlPage([job(2)], 1)))));
+  // The same faults on a later page keep the pages read, as a partial board.
+  for (const [label, later] of [
+    ['items is not an array', gqlPage(null, 2)],
+    ['there is no pageInfo.pageCount', { data: { publicJobs: { items: [job(2)], pageInfo: {} } } }],
+    ['the pageCount is below its own number', gqlPage([job(2)], 1)],
+  ]) {
+    const kept = await joinProvider.fetch(entry, makeCtx(({ paginationPage }) => (paginationPage.page === 1 ? gqlPage([job(1)], 2) : later)));
+    if (kept.length === 1 && kept.truncated?.reason === 'fetch-error') pass(`join.fetch() keeps page 1 when on page 2 ${label}`);
+    else fail(`join.fetch() page 2, ${label}: ${kept.length} jobs, ${JSON.stringify(kept.truncated)}`);
+  }
 
   // ctx.idCache — the company id is kept per slug between scans.
   const memCache = (initial = {}) => {

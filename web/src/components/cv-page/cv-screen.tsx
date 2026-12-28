@@ -220,18 +220,18 @@ export function CvScreen({ file, job }: { file: CvFile; job: ForJob | null }) {
       {(failure || stays || notice) && (
         <div ref={answer} className="px-5 pb-4">
           {failure ? (
-            <Note kind="problem" title={failure.error} action={failure.stale ? <Button size="sm" variant="secondary" onClick={() => router.refresh()}>Show the new version</Button> : <span className="flex flex-wrap gap-2">{failure.vouch && <Button size="sm" variant="secondary" aria-disabled={saving} onClick={() => askSave(failure.vouch)}>{saving ? "Checking the facts" : "It is true. Change my history too"}</Button>}<Button size="sm" variant="ghost" onClick={() => { setFailure(null); setPicked({ need: null, path: null }); }}>Close</Button></span>}>
+            <Note kind="problem" title={failure.error} action={failure.stale ? <Button size="sm" variant="secondary" onClick={() => router.refresh()}>Show the new version</Button> : <span className="flex flex-wrap gap-2">{failure.vouch && <Button size="sm" variant="secondary" aria-disabled={saving} onClick={() => askSave(failure.vouch)}>{saving ? "Checking the facts" : "It is true. Change Your work too"}</Button>}<Button size="sm" variant="ghost" onClick={() => { setFailure(null); setPicked({ need: null, path: null }); }}>Close</Button></span>}>
               {!failure.vouch && unproven.length > 0 && (unproven.every(({ before }) => before)
                 ? <p>If it is true, change it under <Link href="/you/work#all" className="link">Your work</Link> first, then save here again. If it is not, take it out. Your edits here stay.</p>
-                : <p>If it is true, <Link href="/you/work" onClick={carry} className="link">add it to your history</Link>. I put the line there for you. If it is not, take it out. Your edits here stay.</p>)}
+                : <p>If it is true, <Link href="/you/work" onClick={carry} className="link">add it to Your work</Link>. I put the line there for you. If it is not, take it out. Your edits here stay.</p>)}
               {failure.problems?.map(({ path, title, why }) => (
                 <p key={title + why} className="mt-1"><span className="font-semibold text-ink">{title}</span> {why} {path && <button type="button" onClick={() => setPicked({ need: null, path })} className="link">Show the line</button>}</p>
               ))}
-              {failure.vouch && [...new Set(unproven.map(({ before }) => before))].map((before) => <p key={before} className="mt-1">Your history says: “{before}”</p>)}
+              {failure.vouch && [...new Set(unproven.map(({ before }) => before))].map((before) => <p key={before} className="mt-1">Your work says: “{before}”</p>)}
               {failure.vouch && <p className="mt-1">If it is not true, take it out. Your edits here stay.</p>}
             </Note>
           ) : stays ? !dirty && (
-            <Note kind="good" title="Saved." action={stays.still.length > 0 && <Button size="sm" variant="secondary" disabled={saving} onClick={() => void alsoInHistory()}>{saving ? "Changing it" : `Change ${stays.still.length > 1 ? "them" : "it"} there too`}</Button>}>
+            <Note kind="good" title="Saved." action={stays.still.length > 0 && <Button size="sm" variant="secondary" disabled={saving} onClick={() => alsoInHistory()}>{saving ? "Changing it" : `Change ${stays.still.length > 1 ? "them" : "it"} there too`}</Button>}>
               {stays.same && <p>Your work says the same now.</p>}
               {stays.still.map(({ was }) => <p key={was}>Your work still says “{plain(was).replace(/^[-*+•]\s+/, "")}”</p>)}
               {stays.unsent > 0 && <p>The <Link href="/applications" className="link">{stays.unsent === 1 ? "CV" : `${stays.unsent} CVs`} you have not sent yet</Link> {stays.unsent === 1 ? "stays as it is" : "stay as they are"}.</p>}

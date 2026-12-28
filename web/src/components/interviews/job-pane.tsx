@@ -8,6 +8,7 @@ import remarkGfm from "remark-gfm";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Field, Input, Select, Textarea } from "@/components/ui/field";
 import { Note } from "@/components/ui/note";
+import { Press } from "@/components/ui/press";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Source } from "@/components/ui/source";
 import { askAgent, useWorkItem } from "@/components/job-list/use-work";
@@ -246,5 +247,5 @@ function TaskState({ task, past, onStart }: { task: Plan["days"][number]["tasks"
   const press = "link-alone -my-2 shrink-0";
   if (past.some((entry) => entry.ended === today())) return <span className="shrink-0 text-quiet">Done</span>;
   return stopped ? <Link href={`/interviews/${stopped.id}`} aria-label={`Continue: ${task.do}`} className={press}>Continue</Link>
-    : <button type="button" onClick={onStart} aria-label={`Start it: ${task.do}`} className={press}>Start it</button>;
+    : <Press type="button" onClick={onStart} aria-label={`Start it: ${task.do}`} className={press}>Start it</Press>;
 }

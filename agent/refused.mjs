@@ -4,6 +4,7 @@
  */
 import { readFileSync } from 'node:fs';
 import { loadYaml } from '../engine/lib/yaml-document.mjs';
+import { robotsAllows } from '../engine/robots-check.mjs';
 
 export const loadSources = () => loadYaml(readFileSync(new URL('./sources.yml', import.meta.url), 'utf8'));
 
@@ -23,6 +24,9 @@ export function refusesSoftware(url) {
   }
   return false;
 }
+
+/** Whether the site's own robots.txt closes this address to everyone. One that is missing or does not answer closes nothing. */
+export const closedToRobots = async (url) => (await robotsAllows(url)).code === 'robots_disallowed';
 
 /** For `node`, ahead of an engine script that opens links: keep-out.mjs holds the script, and the browser it starts, to this list. */
 export const KEEP_OUT = ['--import', new URL('./keep-out.mjs', import.meta.url).href];

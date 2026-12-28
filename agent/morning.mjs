@@ -23,6 +23,7 @@ import { localToday } from '../engine/lib/local-today.mjs';
 import { loadYaml } from '../engine/lib/yaml-document.mjs';
 import { applicationsNow } from './applications.mjs';
 import { awayIn, claudeIsAway, OUT, whyAway } from './claude.mjs';
+import { loadEmployers } from './employers.mjs';
 import { lookForHabits, lookForLimits } from './habits.mjs';
 import { loadKit, readJson, readText, writeWhole } from './kits.mjs';
 import { loadReads } from './job-reads.mjs';
@@ -39,10 +40,11 @@ import { KEEPS_FAILING, leftToRead } from './read-jobs.mjs';
 import { askEmployers, findEmployers, recheck } from './recheck.mjs';
 import { WORTH_APPLYING } from './score.mjs';
 import { signedFor } from './settle.mjs';
+import { partOf } from './sources.mjs';
 import { daysSinceVisit, lastCall, lookedAt, screenNow } from './today.mjs';
 import { checkBoards } from './watching.mjs';
 import { addWork, listWork, reasonFor, startWorker } from './work.mjs';
-import { stableNodePath, systemdQuote } from '../web/src/lib/web-service.mjs';
+import { argsIn, stableNodePath, systemdQuote } from '../web/src/lib/web-service.mjs';
 
 const run = promisify(execFile);
 const HERE = fileURLToPath(import.meta.url);
@@ -120,26 +122,45 @@ const owner = () => (WIN ? readJson(MORNING)?.root ?? null : rootIn(readText(MAC
 /** Whether this computer can start it by itself. Linux needs systemd for it. */
 const canRun = () => MAC || WIN || (process.platform === 'linux' && existsSync('/run/systemd/system'));
 
+/** What this computer is told, as [file, text]. */
+function entries(root) {
+  const how = { node: stableNodePath(process.execPath, { exists: existsSync, realpath: realpathSync }), script: HERE, workDir: CODE_ROOT, root: path.resolve(root), log: path.join(path.resolve(root), 'data', 'work', 'morning.log') };
+  if (WIN) return [[MORNING, JSON.stringify(morningPlan({ ...how, hour: HOUR }))]];
+  return MAC ? [[plistFile(), launchdPlist(how)]] : Object.entries(systemdUnits(how)).map(([kind, text]) => [unit(kind), text]);
+}
+
 export async function install(root = getCallbackRoot()) {
   if (!canRun()) throw new Error('This computer cannot start the morning run by itself. On Linux it needs systemd.');
   const other = owner();
   if (other && other !== path.resolve(root) && existsSync(other)) throw new Error(`The morning run on this computer belongs to ${other}. Turn it off there first.`);
   mkdirSync(path.join(root, 'data', 'work'), { recursive: true });
-  const how = { node: stableNodePath(process.execPath, { exists: existsSync, realpath: realpathSync }), script: HERE, workDir: CODE_ROOT, root: path.resolve(root), log: path.join(path.resolve(root), 'data', 'work', 'morning.log') };
-  if (WIN) return writeWhole(MORNING, JSON.stringify(morningPlan({ ...how, hour: HOUR })));
+  for (const [file, text] of entries(root)) writeWhole(file, text);
+  if (WIN) return;
   if (!MAC) {
-    const units = systemdUnits(how);
-    for (const kind of ['service', 'timer']) writeWhole(unit(kind), units[kind]);
     return void await systemctl('daemon-reload').then(() => systemctl('enable', '--now', `${TIMER}.timer`)).catch((err) => {
       for (const kind of ['service', 'timer']) rmSync(unit(kind), { force: true });
       throw new Error('Your computer did not accept this, so it is still off. Log out and in again, then try once more.', { cause: err });
     });
   }
-  writeWhole(plistFile(), launchdPlist(how));
   await run('launchctl', ['bootout', `${domain()}/${LABEL}`]).catch(() => {});
   await run('launchctl', ['bootstrap', domain(), plistFile()]).catch((err) => {
     rmSync(plistFile(), { force: true }); // the file alone would read as switched on
     throw new Error('Your Mac did not accept this, so it is still off. Restart your Mac, then try again.', { cause: err });
+  });
+}
+
+/** After an update: a morning run that is on here names the Node and the folder of today. One that a moved folder left behind is ours too. */
+export async function renew(root = getCallbackRoot()) {
+  const now = entries(root);
+  const was = now.map(([file]) => [file, readText(file)]);
+  const script = WIN ? readJson(MORNING)?.script : argsIn(was[0][1])[0];
+  const moved = Boolean(script) && !existsSync(script) && !existsSync(owner() ?? root);
+  if (!schedule(root).installed && !moved) return;
+  if (WIN) return writeWhole(MORNING, JSON.stringify({ ...readJson(MORNING), script: HERE, root: path.resolve(root) })); // whether it ran today stays
+  if (now.every(([, text], at) => text === was[at][1])) return;
+  await install(root).catch((err) => {
+    for (const [file, text] of was) writeWhole(file, text); // it was on, and is again after the next login
+    throw err;
   });
 }
 
@@ -173,11 +194,11 @@ export function lastLook(root = getCallbackRoot()) {
   return at && { at, left: leftToRead(root), ...(at === last.at && { found: last.found, good: last.good }) };
 }
 
-/** Hand work to the queue and wait for it, so the morning and a button in the app never do the same thing twice. */
+/** Hand work to the queue and wait for it, so the morning and a button in the app never do the same thing twice. Here and below the waits count, not the clock, which goes on while a laptop sleeps. */
 export async function throughQueue(work, root, { start = startWorker, everyMs = 5_000, forMs = 3 * 60 * 60_000 } = {}) {
   const { id } = addWork(work, root);
   start(root);
-  for (const until = Date.now() + forMs; Date.now() < until;) {
+  for (let waited = 0; waited < forMs; waited += everyMs) {
     const item = listWork(root).find((entry) => entry.id === id);
     if (item?.status === 'waiting') throw awayIn(item.error);
     if (item?.status === 'failed') throw new Error(item.error ?? 'It stopped without saying why.');
@@ -189,9 +210,9 @@ export async function throughQueue(work, root, { start = startWorker, everyMs = 
 
 /** A computer that has just woken up is often not online yet. */
 export async function online({ find = lookup, everyMs = 20_000, forMs = 10 * 60_000 } = {}) {
-  for (const until = Date.now() + forMs; ;) {
+  for (let waited = 0; ; waited += everyMs) {
     if (await find('claude.ai').then(() => true, () => false)) return;
-    if (Date.now() >= until) throw awayIn(NO_LINE);
+    if (waited >= forMs) throw awayIn(NO_LINE);
     await new Promise((resolve) => setTimeout(resolve, everyMs));
   }
 }
@@ -200,8 +221,17 @@ export async function online({ find = lookup, everyMs = 20_000, forMs = 10 * 60_
 export const alertArgs = (text) => ['-e', 'on run argv', '-e', 'display notification (item 1 of argv) with title "Callback"', '-e', 'end run', '--', text];
 const showAlert = async (text) => (WIN ? showToast(text) : MAC ? run('osascript', alertArgs(text)) : run('notify-send', ['--app-name=Callback', '--', 'Callback', text]));
 
-/** What the scan noticed that they would want to know: a company they follow whose jobs are all gone at once. A board that was busy, or a feed of mine, is mine to sort out. */
-export const wentQuiet = (warnings, followed) => warnings.filter((line) => / shows none now\b/.test(line) && (followed ?? []).some(({ name }) => line.startsWith(`${name} had `)));
+/**
+ * What the scan noticed that they would want to know: a company they follow whose jobs are all gone at once, and a page
+ * they added themselves that I could read only in part. A board that was busy, a feed of mine, or a part of one of the
+ * hundreds of employers on my own list is mine to sort out.
+ */
+export function wentQuiet(warnings, portals) {
+  const [followed, boards] = [portals?.tracked_companies ?? [], portals?.job_boards ?? []];
+  const mine = new Set(loadEmployers().map(({ name }) => name));
+  const added = new Set([...followed.filter(({ name }) => !mine.has(name)), ...boards].map(({ name }) => partOf(name)));
+  return warnings.filter((line) => added.has(line) || (/ shows none now\b/.test(line) && followed.some(({ name }) => line.startsWith(`${name} had `))));
+}
 
 const FINDING = 'Finding and reading jobs';
 const LEARNING = 'Learning'; // it comes last and the next morning does it too, so a search never waits for it
@@ -212,7 +242,7 @@ async function lookOutside(root, part, { asked, step } = {}) {
   await part('Adding LinkedIn alerts', () => script('engine/linkedin-watch.mjs'));
   const found = await part(FINDING, async () => {
     await online(asked && { forMs: 0 }); // someone is waiting for the answer
-    return asked ? asked() : throughQueue({ kind: 'find', subject: 'all', label: 'Finding new jobs', input: { since: 14 } }, root);
+    return asked ? asked() : throughQueue({ kind: 'find', subject: 'all', label: 'Finding new jobs' }, root);
   });
   await part('Asking for the newest version', () => askNewest(root));
   await part('Finding logos', () => findLogos(root));
@@ -220,7 +250,7 @@ async function lookOutside(root, part, { asked, step } = {}) {
   await part('Checking whose hiring pages they are', () => askEmployers({ root, step }));
   await part("Finding employers' own links", () => findEmployers({ root, step }));
   await part('Checking the companies you follow', () => checkBoards({ root }));
-  return { looked: found !== null, closed: again?.closed.length ?? 0, quiet: wentQuiet(found?.warnings ?? [], loadYaml(readText(path.join(root, 'portals.yml')))?.tracked_companies) };
+  return { looked: found !== null, closed: again?.closed.length ?? 0, quiet: wentQuiet(found?.warnings ?? [], loadYaml(readText(path.join(root, 'portals.yml')))) };
 }
 
 /** Write the messages due today or tomorrow, so on the day they only have to read one and send it. An answer to a company is written when its message comes in. */
@@ -242,7 +272,7 @@ export function findMissingPeople(applications, root, limit = PEOPLE_EACH_MORNIN
 
 /** Wait for the queue to empty: what I say about a job this morning has to hold after I have studied it. */
 async function settled(root, everyMs, forMs = 2 * 60 * 60_000) {
-  for (const until = Date.now() + forMs; Date.now() < until && listWork(root).some((item) => /^(queued|running)$/.test(item.status));) await new Promise((resolve) => setTimeout(resolve, everyMs));
+  for (let waited = 0; waited < forMs && listWork(root).some((item) => /^(queued|running)$/.test(item.status)); waited += everyMs) await new Promise((resolve) => setTimeout(resolve, everyMs));
 }
 
 /**

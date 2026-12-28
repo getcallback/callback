@@ -97,6 +97,7 @@ test('a partial board is not a dead-board failure; it has its own streak', () =>
   assert.equal(partial.get('Dead'), 1);
 });
 
+const ORDER = ['Capped Board', 'Empty Tagged Board', 'Refused Board', 'Capped And Refused Board', 'Broken Board'];
 test('scan logs a partly-read board `partial` in health and the --json receipt, even when it read nothing', () => {
   const dataRoot = mkdtempSync(join(tmpdir(), 'callback-partial-board-'));
   try {
@@ -108,6 +109,12 @@ test('scan logs a partly-read board `partial` in health and the --json receipt, 
       '    provider: nodesk',
       '  - name: Empty Tagged Board',
       '    provider: nodesk',
+      '  - name: Refused Board',
+      '    provider: nodesk',
+      '  - name: Capped And Refused Board',
+      '    provider: nodesk',
+      '  - name: Broken Board',
+      '    provider: nodesk',
       '  - name: Whole Board',
       '    provider: nodesk',
       'job_boards: []',
@@ -116,9 +123,13 @@ test('scan logs a partly-read board `partial` in health and the --json receipt, 
     const preload = join(dataRoot, 'stub-provider.mjs');
     writeFileSync(preload, [
       `import provider from ${JSON.stringify(new URL('../engine/providers/nodesk.mjs', import.meta.url).href)};`,
-      `provider.fetch = async (entry) => {`,
+      `globalThis.fetch = async (url) => new Response('', { status: String(url).includes('Broken') ? 500 : 403 });`,
+      `provider.fetch = async (entry, ctx) => {`,
       `  const job = { title: 'Some Role', url: 'https://nodesk.co/remote-jobs/' + encodeURIComponent(entry.name), company: entry.name, location: 'Remote' };`,
       `  if (entry.name === 'Capped Board') return Object.assign([job], { truncated: { reason: 'page-cap', fetched: 1, total: 40 } });`,
+      `  if (/Refused|Broken/.test(entry.name)) await ctx.fetchText('https://nodesk.co/' + encodeURIComponent(entry.name)).catch(() => {});`,
+      `  if (entry.name === 'Capped And Refused Board') return Object.assign([job], { truncated: { reason: 'page-cap' } });`,
+      `  if (/Refused|Broken/.test(entry.name)) return Object.assign([job], { truncated: { reason: 'fetch-error' } });`,
       `  if (entry.name === 'Empty Tagged Board') return Object.assign([], { workdayTruncated: 'transient' });`,
       `  return [job];`,
       `};`,
@@ -138,9 +149,12 @@ test('scan logs a partly-read board `partial` in health and the --json receipt, 
     });
     assert.equal(result.status, 0, describeSpawn(result));
     const receipt = JSON.parse(result.stdout);
-    assert.deepEqual(receipt.partial, [
+    assert.deepEqual(receipt.partial.sort((a, b) => ORDER.indexOf(a.company) - ORDER.indexOf(b.company)), [
       { company: 'Capped Board', reason: 'page-cap', fetched: 1, total: 40 },
       { company: 'Empty Tagged Board', reason: 'transient' },
+      { company: 'Refused Board', reason: 'rate-limited' },
+      { company: 'Capped And Refused Board', reason: 'page-cap' },
+      { company: 'Broken Board', reason: 'fetch-error' },
     ]);
     const health = readFileSync(join(dataRoot, 'data', 'portal-health.tsv'), 'utf8');
     assert.match(health, /\tCapped Board\tpartial(?:\r?\n|$)/);

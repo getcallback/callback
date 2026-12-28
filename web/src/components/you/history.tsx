@@ -67,7 +67,7 @@ function Thing({ part, item, onSaved }: { part: string; item: Item; onSaved: (sa
       </Field>
       {state.now !== undefined ? <Changed now={state.now} onMine={() => void save(state.now)} onOther={() => done()} /> : state.problem && <p role="alert" className="mt-2 text-sm font-medium text-problem">{state.problem}</p>}
       <div className="mt-4 flex flex-wrap gap-2">
-        <Button variant="secondary" disabled={!text.trim() || state.saving} onClick={() => void save()}>{state.saving ? "Saving" : "Save"}</Button>
+        <Button variant="secondary" disabled={!text.trim() || state.saving} onClick={() => save()}>{state.saving ? "Saving" : "Save"}</Button>
         <Button variant="ghost" onClick={() => setOpen(false)}>Cancel</Button>
         <DeleteButton url="/api/you/work" body={{ part, title: item.title, was: item.text }} onDeleted={(answer) => done(answer as Saved)} onProblem={(problem) => setState({ saving: false, problem })} />
       </div>

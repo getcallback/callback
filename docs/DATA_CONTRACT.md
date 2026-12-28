@@ -68,7 +68,7 @@ Everything else: the app in `web/`, the agent in `agent/`, the engine in `engine
 By default, a checkout keeps all User Layer files inside the project repository root. You can configure a separate, external directory for your personal data.
 
 ### Resolution Precedence:
-1. **Environment Variables (`CALLBACK_ROOT` or `CALLBACK_DATA_DIR`):** Set this to the absolute or relative path of your custom data directory.
+1. **Environment Variables (`CALLBACK_ROOT` or `CALLBACK_DATA_DIR`):** Set this to the absolute or relative path of your custom data directory. When Callback starts at login, it keeps the one it was installed with, and an update from a terminal that does not set it keeps it too.
 2. **Marker File (`.callback-data`):** A repository-level marker file named `.callback-data` containing the path (absolute or relative) to the user data directory.
 3. **Repository Default:** Otherwise, defaults to the codebase/repository root directory.
 

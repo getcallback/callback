@@ -6,10 +6,10 @@ import { askAgent, useWorkItem } from "@/components/job-list/use-work";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Select, Textarea } from "@/components/ui/field";
 import { Note } from "@/components/ui/note";
-import { namedIn } from "@/lib/applications.mjs";
+import { sends } from "@/components/ui/press";
+import { namedIn, unnamed } from "@/lib/applications.mjs";
 import { cn } from "@/lib/cn";
 import { draftKey, useDraft } from "@/lib/use-draft";
-import { useOnce } from "@/lib/use-once";
 
 const LONGEST = 20_000;
 
@@ -68,7 +68,6 @@ export function PasteReply({ n, company, applications = [], main = false, asked:
     if (!made?.n) setProblem(made?.error ?? "That did not save. Try again.");
     return made?.n;
   };
-  const once = useOnce();
   const read = async () => {
     if (picked === NEW && !(them.company.trim() && them.title.trim())) return setProblem("Tell me the company and the title of the job, so that I can start a page for it.");
     let to = n ?? (picked === NEW ? await start() : picked);
@@ -92,8 +91,8 @@ export function PasteReply({ n, company, applications = [], main = false, asked:
   // The ones it may be about come first, and the rest stay in reach.
   const choices = asked && [...applications].sort((a, b) => Number(asked.includes(b.n)) - Number(asked.includes(a.n)));
   return (
-    <form ref={form} onSubmit={(event) => { event.preventDefault(); void once(read); }} className="space-y-4" onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)} onDrop={(e) => { e.preventDefault(); setOver(false); void take(e.dataTransfer.files[0]); }}>
-      <Field label={known ? `What ${company ?? "they"} wrote` : `Did ${company ?? "a company"} write to you?`} hint="Paste the email or message, or drop its file here. I will say what it means, keep the dates and write your answer.">
+    <form ref={form} onSubmit={sends(read)} className="space-y-4" onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)} onDrop={(e) => { e.preventDefault(); setOver(false); void take(e.dataTransfer.files[0]); }}>
+      <Field label={unnamed(known ? `What ${company ?? "they"} wrote` : `Did ${company ?? "a company"} write to you?`)} hint="Paste the email or message, or drop its file here. I will say what it means, keep the dates and write your reply.">
         <Textarea value={text} maxLength={LONGEST} readOnly={busy} onChange={(e) => { setText(e.target.value); setAsked(null); setProblem(null); }} className={cn("field-sizing-content max-h-64 min-h-24 read-only:bg-fill", over && "border-accent")} />
       </Field>
       {choices && <Field label="Which one is it from?" hint={asked?.length ? "It could be more than one." : "I could not match it to one of your applications."}><Select value={picked} onChange={(e) => { setPicked(e.target.value); if (e.target.value === NEW && !them.company && !them.title) setThem(namedIn(text)); }}><option value="">Choose one</option>{choices.map((entry) => <option key={entry.n} value={entry.n}>{entry.company}, {entry.title}</option>)}<option value={NEW}>Another company</option></Select></Field>}

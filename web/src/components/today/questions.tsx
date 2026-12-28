@@ -5,11 +5,11 @@ import Link from "next/link";
 import { useRouter } from "@/lib/use-router";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Field, Input, Select, Textarea } from "@/components/ui/field";
+import { Press } from "@/components/ui/press";
 import { send } from "@/components/you/post";
 import { cn } from "@/lib/cn";
 import type { Question as Asked, QuestionAnswer } from "@/lib/agent/types";
 import { ended } from "@/lib/typeset.mjs";
-import { useOnce } from "@/lib/use-once";
 import { useDraft } from "@/lib/use-draft";
 import { focusHere } from "@/lib/use-opener";
 
@@ -62,9 +62,9 @@ export function Answers({ question: { id, choices, words, what }, onAnswer, onCa
         <div className="flex flex-wrap gap-2">
           {choices.map(({ value, say, href, best, words: more }) => (href ? (/^https:/.test(href)
             // A page outside the app opens in their browser, and that press is the answer.
-            ? <a key={value} href={href} target="_blank" rel="noreferrer" className={buttonVariants({ variant: "secondary" })} onClick={() => void give(value)}>{say}</a>
+            ? <a key={value} href={href} target="_blank" rel="noreferrer" className={buttonVariants({ variant: "secondary" })} onClick={() => give(value)}>{say}</a>
             : <Link key={value} href={href} className={buttonVariants({ variant: "secondary" })}>{say}</Link>) : (
-            <Button key={value} variant={best || !choices.some((other) => other.best) ? "secondary" : "ghost"} className="max-w-full whitespace-normal text-left" disabled={saving} onClick={() => (more ? setOpen({ value, label: more.label, date: false, pick: more.pick }) : void give(value))}>{say}</Button>
+            <Button key={value} variant={best || !choices.some((other) => other.best) ? "secondary" : "ghost"} className="max-w-full whitespace-normal text-left" disabled={saving} onClick={() => (more ? setOpen({ value, label: more.label, date: false, pick: more.pick }) : give(value))}>{say}</Button>
           )))}
           {words && <Button variant="ghost" disabled={saving} onClick={() => setOpen({ value: "", label: words.label, date: words.type === "date" })}>{words.label}</Button>}
           {onCancel && <Button variant="ghost" onClick={onCancel}>Cancel</Button>}
@@ -77,19 +77,18 @@ export function Answers({ question: { id, choices, words, what }, onAnswer, onCa
 
 function Row({ question, answer, onChange }: { question: Asked; answer: QuestionAnswer | null; onChange: (answer: QuestionAnswer | null) => void }) {
   const [problem, setProblem] = useState<string | null>(null);
-  const once = useOnce();
-  const undo = () => once(async () => {
+  const undo = async () => {
     const { error } = await send("/api/questions", { id: question.id }, "DELETE");
     setProblem(error);
     if (!error) onChange(null);
-  });
+  };
   return (
     <li>
       <p className="max-w-reading text-pretty font-medium">{question.what}</p>
       {answer ? (
         <div className="mt-1 flex flex-wrap items-baseline gap-x-4">
           <p ref={focusHere} tabIndex={-1} className="text-sm text-quiet outline-none"><span className="font-medium text-good">{ended(answer.words || answer.say)}</span> {answer.done}</p>
-          <button type="button" onClick={undo} aria-label={`Undo: ${question.what}`} className="link min-h-11 text-sm">Undo</button>
+          <Press type="button" onClick={undo} aria-label={`Undo: ${question.what}`} className="link min-h-11 text-sm">Undo</Press>
         </div>
       ) : (
         <>

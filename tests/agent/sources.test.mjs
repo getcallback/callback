@@ -38,6 +38,7 @@ test('the best source comes first, one read today waits, and one that refused re
   assert.deepEqual(due({}), ['Employer', 'Thread', 'Feed']);
   assert.deepEqual(due({ Employer: { day: '2026-12-22' }, Thread: { day: '2026-12-21' }, Feed: { day: '2026-12-23' } }), ['Thread', 'Feed']);
   assert.deepEqual(due({ Thread: { day: '2026-12-01', refused: '2026-12-22' } }), ['Employer', 'Feed']);
+  assert.deepEqual(due({ Employer: { day: '2027-12-24' } }), ['Employer', 'Thread', 'Feed'], 'a day that has not come yet, from a wrong clock');
 });
 
 test("the person's own list wins, also where they turned a feed off", () => {
@@ -90,16 +91,19 @@ test('a board that went quiet, refused or broke off is a warning, and a small on
   const { reads, warnings } = readsAfter({
     board_counts: [{ company: 'Acme', jobs: 0 }, { company: 'Tiny', jobs: 0 }, { company: 'New', jobs: 7 }],
     failed_boards: [{ company: 'Shut', kind: 'rate_limited' }, { company: 'Down', kind: 'network' }, { company: 'Gone', kind: 'slug_gone' }],
-    partial: [{ company: 'Big', reason: 'page-cap' }, { company: 'Half', reason: 'fetch-error' }],
+    partial: [{ company: 'Big', reason: 'page-cap' }, { company: 'Long', reason: 'time-budget' }, { company: 'Half', reason: 'fetch-error' }, { company: 'Odd', reason: 'repeated-page' }, { company: 'New one', reason: 'a reason I do not know' }, { company: 'New', reason: 'rate-limited' }],
   }, before, TODAY);
   assert.deepEqual(warnings, [
     'Acme had 50 openings on 23 December and shows none now. Its page may have changed.',
     'Shut turned software away, so I left it alone.',
     "Down did not answer. I try again next time.",
     'Gone has no job board at the address I have.',
-    'Half stopped answering halfway, so I read only part of it.',
+    'I could read only part of Half this time.',
+    'I could read only part of Odd this time.',
+    'I could read only part of New one this time.',
+    'I could read only part of New this time.',
   ]);
-  assert.deepEqual(reads, { Acme: { day: TODAY, jobs: 0 }, Tiny: { day: TODAY, jobs: 0 }, New: { day: TODAY, jobs: 7 }, Shut: { day: '2026-12-23', jobs: 9, refused: TODAY }, Down: {}, Gone: {} });
+  assert.deepEqual(reads, { Acme: { day: TODAY, jobs: 0 }, Tiny: { day: TODAY, jobs: 0 }, New: { day: TODAY, jobs: 7, refused: TODAY }, Shut: { day: '2026-12-23', jobs: 9, refused: TODAY }, Down: {}, Gone: {} });
 });
 
 test('a scan reads the merged list, leaves portals.yml alone and says when nothing answered', async () => {
@@ -113,8 +117,7 @@ test('a scan reads the merged list, leaves portals.yml alone and says when nothi
     scanned = { args, names: [...list.tracked_companies, ...list.job_boards].map((entry) => entry.name) };
     return { scanned: 2, added: 3, board_counts: [{ company: 'NoDesk', jobs: 10 }] };
   };
-  assert.deepEqual(await scanSources({ root, today: TODAY, since: '14', scan }), { added: 3, warnings: [] });
-  assert.deepEqual(scanned.args, ['--quiet', '--since', '14']);
+  assert.deepEqual(await scanSources({ root, today: TODAY, scan }), { added: 3, warnings: [] });
   assert.ok(scanned.names.includes('Acme') && scanned.names.includes('NoDesk'));
   assert.equal(readFileSync(path.join(root, 'portals.yml'), 'utf8'), portals);
   await scanSources({ root, today: TODAY, scan });
@@ -125,6 +128,36 @@ test('a scan reads the merged list, leaves portals.yml alone and says when nothi
   await scanSources({ root, today: '2026-12-28', scan });
   assert.ok(scanned.names.includes('Acme'), 'and is asked again after a few days');
   await assert.rejects(scanSources({ root, today: TODAY, scan: async () => ({ scanned: 9, added: 0, board_counts: [] }) }), /No job board could be read/);
+  await assert.rejects(scanSources({ root, today: TODAY, scan: async () => ({ scanned: 20, added: 0, no_connection: true, board_counts: [{ company: 'Acme', jobs: 1 }] }) }), /Nearly no job board could be read. Check the internet connection/);
+});
+
+test('a look goes back to the last one that finished, and over the full time once after a change', async () => {
+  const root = mkdtempSync(path.join(tmpdir(), 'sources-'));
+  mkdirSync(path.join(root, 'data'));
+  const want = (text) => writeFileSync(path.join(root, 'portals.yml'), text);
+  let scanned;
+  const look = async (today, boards = [{ company: 'Acme', jobs: 10 }], failed = []) => {
+    await scanSources({ root, today, scan: async (args, _root, file) => {
+      scanned = { args, names: loadYaml(readFileSync(file, 'utf8')).job_boards.map(({ name }) => name) };
+      return { scanned: 8, added: 0, board_counts: boards, failed_boards: failed.map((kind, i) => ({ company: `Down ${i}`, kind })) };
+    } }).catch((err) => assert.match(err.message, /No job board could be read/));
+    return scanned.args;
+  };
+  want('title_filter:\n  positive: [Engineer]\ntracked_companies:\n  - name: Acme\n');
+  assert.deepEqual(await look('2026-11-01'), [], 'the first look has the full time');
+  assert.deepEqual(await look('2026-11-02'), ['--since', '14'], 'a normal day');
+  assert.deepEqual(await look('2026-11-23', []), ['--since', '22'], 'a break of three weeks');
+  assert.deepEqual(await look('2026-11-24'), ['--since', '23'], 'the look before read nothing, so it does not count');
+  assert.deepEqual(await look('2026-11-25', [{ company: 'NoDesk', jobs: 5 }]), ['--since', '14']);
+  assert.deepEqual(await look('2026-12-20', undefined, ['network', 'server', 'unknown']), ['--since', '26'], 'three of eight did not answer');
+  assert.deepEqual(await look('2026-12-21', undefined, ['network', 'network', 'auth', 'slug_gone']), ['--since', '27'], 'so the next look goes back as far');
+  assert.deepEqual(await look('2026-12-22'), ['--since', '14'], 'a quarter may be missing, and one that is gone or turned me away does not count');
+  for (const [what, text] of [['a title', 'title_filter:\n  positive: [Designer]\ntracked_companies:\n  - name: Acme\n'], ['a place', 'title_filter:\n  positive: [Designer]\nlocation_filter:\n  allow: [Pune]\ntracked_companies:\n  - name: Acme\n'], ['a company', 'title_filter:\n  positive: [Designer]\nlocation_filter:\n  allow: [Pune]\ntracked_companies:\n  - name: Acme\n  - name: Globex\n']]) {
+    want(text);
+    assert.deepEqual(await look('2026-11-25'), [], `after ${what} changed`);
+    assert.ok(scanned.names.includes('NoDesk'), 'also in a feed that was read today');
+    assert.deepEqual(await look('2026-11-25'), ['--since', '14'], 'once');
+  }
 });
 
 test('the board says whose it is and when the job was first posted', async () => {

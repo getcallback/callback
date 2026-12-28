@@ -2,7 +2,7 @@
 
 import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
-import { Copy } from "@/components/applications/words";
+import { Copy, Doubts } from "@/components/applications/words";
 import { Button } from "@/components/ui/button";
 import { Changed } from "@/components/ui/changed";
 import { Field, Input, Select, Textarea } from "@/components/ui/field";
@@ -127,7 +127,7 @@ export function QuestionField({ question: q, save, missing, focus }: { question:
 const shown = (q: ApplyQuestion) => (q.type === "checkbox" && !q.options.length ? (q.value === "yes" ? "Ticked" : "Not ticked") : q.value);
 const FROM = { profile: "From your profile", letter: "Your letter", you: "You wrote this", kit: "" };
 
-export function Row({ label, value, note, action }: { label: string; value?: string; note?: string; action?: React.ReactNode }) {
+export function Row({ label, value, note, doubts, action }: { label: string; value?: string; note?: string; doubts?: ApplyQuestion["doubts"]; action?: React.ReactNode }) {
   return (
     <li className="py-4 first:pt-0 last:pb-0">
       <div className="flex items-baseline justify-between gap-6">
@@ -136,6 +136,7 @@ export function Row({ label, value, note, action }: { label: string; value?: str
       </div>
       {value && <p className={quoted}>{value}</p>}
       {note && <p className="mt-1 text-xs text-quiet">{note}</p>}
+      <Doubts claims={doubts} />
     </li>
   );
 }
@@ -152,11 +153,11 @@ export function AnswerRow({ question: q, save }: { question: ApplyQuestion; save
     );
   }
   return (
-    <Row label={spoken(q.label)} value={shown(q) || "Left blank"} note={q.matched ? `From your answer to “${q.matched}”` : q.from === "profile" && q.note ? q.note : FROM[q.from ?? "kit"]}
+    <Row label={spoken(q.label)} value={shown(q) || "Left blank"} doubts={q.doubts} note={q.matched ? `From your answer to “${q.matched}”` : q.from === "profile" && q.note ? q.note : FROM[q.from ?? "kit"]}
       action={<Button variant="ghost" size="sm" className="-my-2 -mr-3" aria-label={`Change: ${spoken(q.label)}`} onClick={() => setOpen(true)}>Change</Button>} />
   );
 }
 
-export const CopyRow = ({ label, value, note }: { label: string; value: string; note?: string }) => <Row label={label} value={value || "Only you can answer this one."} note={note} action={value ? <Copy text={value} what={label} /> : undefined} />;
+export const CopyRow = ({ label, value, note, doubts }: { label: string; value: string; note?: string; doubts?: ApplyQuestion["doubts"] }) => <Row label={label} value={value || "Only you can answer this one."} note={note} doubts={doubts} action={value ? <Copy text={value} what={label} /> : undefined} />;
 
 export const FilledRow = ({ question: q }: { question: ApplyQuestion }) => <Row label={spoken(q.label)} value={shown(q)} />;

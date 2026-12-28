@@ -38,7 +38,7 @@ export const DO_TEST = 'Do their test';
 
 const weekday = (day) => new Date(`${day}T00:00`).toLocaleDateString('en-GB', { weekday: 'long' });
 
-/** The one thing to do next, in the words the button and the lists use. `reading`: I am going through their offer. `due`: the message whose day has come. `wrote`: a message I read and they have not saved. `been`: the interview is over. `after`: another one here goes first. `untrue`: a line on its CV is not true, and I am writing it again ("writing") or could not ("stopped"). `rests`: they signed elsewhere, and only a note asking for news was left. `owes`: my answer to what the company wrote has not gone out. `scam`: a message from them reads like a scam. `asked`: someone there who may put in a word first, or who is waiting for theirs (`back`). */
+/** The one thing to do next, in the words the button and the lists use. `reading`: I am going through their offer. `due`: the message whose day has come. `wrote`: a message I read and they have not saved. `been`: the interview is over. `after`: another one here goes first. `untrue`: a line on its CV is not true, and I am writing it again ("writing") or could not ("stopped"). `rests`: they signed elsewhere, and only a note asking for news was left. `owes`: their reply to what the company wrote has not gone out. `scam`: a message from them reads like a scam. `asked`: someone there who may put in a word first, or who is waiting for theirs (`back`). */
 export function nextStep({ stage, status, score, skip = false, due = null, offered = true, reading = false, doubt = false, late = false, test = null, wrote = false, been = false, after = null, untrue = null, signed_with = null, owes = false, scam = null, asked = null, no_answer = false }) {
   if (wrote) return 'See what they wrote';
   if (due === 'withdraw') return WRITE.withdraw;
@@ -51,15 +51,15 @@ export function nextStep({ stage, status, score, skip = false, due = null, offer
   if (stage === 'interview') return been || /assessment/i.test(status) ? 'Wait for their answer' : 'Practise for the interview';
   if (stage === 'applied') return /responded/i.test(status) ? 'Wait for their answer' : 'Wait, then follow up';
   if (no_answer) return 'They never answered';
-  if (stage === 'closed') return { rejected: 'They said no', discarded: 'You closed it', skip: 'You skipped it' }[status.toLowerCase()] ?? 'The job has closed';
+  if (stage === 'closed') return { rejected: 'They said no', discarded: 'You closed it', skip: 'Not for you' }[status.toLowerCase()] ?? 'The job has closed';
   if (late) return "Check that it is still open";
   if (stage === 'ready' && after) return after.sent ? 'Wait for the one you sent' : after.chosen ? 'Send the one you chose first' : 'Send the better one first';
   if (stage === 'ready' && doubt && !skip && !(score !== null && score < WORTH_APPLYING)) return 'Read what I would check first';
   if (untrue === 'writing') return 'Wait for the new CV';
-  if (stage === 'ready' && asked?.back) return `Write back to ${asked.name ?? 'them'} first`;
+  if (stage === 'ready' && asked?.back) return `Reply to ${asked.name ?? 'them'} first`;
   if (stage === 'ready' && asked?.wait) return `Give ${asked.name ?? 'them'} until ${asked.until}, then apply`;
   if (stage === 'ready' && !doubt) return 'Check it and apply';
-  return doubt || (score !== null && score < WORTH_APPLYING) ? 'Decide: apply or skip' : 'Get ready to apply';
+  return doubt || (score !== null && score < WORTH_APPLYING) ? 'Decide if you want it' : 'Get ready to apply';
 }
 
 /** Is the next move the user's? The rest is waiting on the employer, or over. `theirs`: they answered this offer, and its last day is not today. */
@@ -74,8 +74,8 @@ export const lapsed = ({ due, message }, today) => Boolean(due) && !FIRST.test(m
 export const stillAhead = ({ status, message, interview_on: on, off = false }, today) => (/^interview$/i.test(status) || (/^assessment$/i.test(status) && on >= today)) && !off && (!message || (message.purpose === 'sooner' && !(on < today)));
 /** Of a test and a talk with one company, the one whose day is nearest comes first, and on the day of the talk the talk does. */
 const talkFirst = ({ on: due, hours_left: left }, day, today) => day === today || !due || due >= day || left < 0;
-/** Under an interview their test still counts while there is time for it, and until they meet. One that was due before the last invitation came is behind them. */
-const besideTalk = ({ hoursLeft: left, deadline }, kit, today) => left > 0 || (!(kit.interview_on < today) && (left === null || localToday(new Date(deadline)) >= localToday(new Date(invitations(kit)[0]?.at ?? deadline))));
+/** Under an interview their test still counts while there is time for it, and until they meet. Without a last day it counts for two weeks more. One that was due before the last invitation came is behind them. */
+const besideTalk = ({ hoursLeft: left, deadline }, kit, today) => left > 0 || (left === null ? !(daysFrom(kit.interview_on, today) > LAPSES_AFTER) : !(kit.interview_on < today) && localToday(new Date(deadline)) >= localToday(new Date(invitations(kit)[0]?.at ?? deadline)));
 /** Whose turn it is, most pressing first: their own words, a test with hours left, a talk, a reply, any test, a note. The rest can wait. */
 const turn = ({ wrote, owes, test, stage, yours, due, message, ahead }) => (wrote ? 0 : test?.soon && !test.later ? 1 : test && ahead ? 2 : test ? (owes ? 3 : 4) : due ? (owes || FIRST.test(message.purpose) ? 3 : 5) : stage === 'interview' && yours ? 2 : owes ? 3 : 6);
 
@@ -168,7 +168,7 @@ function oneAtATime(list) {
 
 /**
  * Two calls at the same hour, said on both. One a company has only asked for counts too. A call with no length gets an hour, as in the calendar file.
- * @param {{ n: string, company: string, at: string, starts: string, minutes: number | null, asks: 'draft' | 'sent' | null }[]} calls `asks`: my answer asks for another time
+ * @param {{ n: string, company: string, at: string, starts: string, minutes: number | null, asks: 'draft' | 'sent' | null }[]} calls `asks`: their reply asks for another time
  */
 function pointOutClashes(list, calls) {
   const over = ({ starts, minutes }) => Date.parse(starts) + (minutes ?? 60) * 60_000;
@@ -178,8 +178,8 @@ function pointOutClashes(list, calls) {
     const other = calls.find((call) => call !== mine && Date.parse(call.starts) < over(mine) && Date.parse(mine.starts) < over(call));
     if (!other) continue;
     const { n, company } = other;
-    const asked = mine.asks ? { draft: ', so my answer asks for another time.', sent: '. You asked for another time.' }[mine.asks]
-      : { draft: `. My answer to ${company} asks for another time.`, sent: `. You asked ${company} for another time.` }[other.asks] ?? ', so the two overlap. Ask one of them for another time.';
+    const asked = mine.asks ? { draft: ', so your reply asks for another time.', sent: '. You asked for another time.' }[mine.asks]
+      : { draft: `. Your reply to ${company} asks for another time.`, sent: `. You asked ${company} for another time.` }[other.asks] ?? ', so the two overlap. Ask one of them for another time.';
     list.find((entry) => entry.n === mine.n).clash = { n, company, asked: Boolean(mine.asks ?? other.asks), say: `${company} is at ${clock(other.at)} the same day${asked}` };
   }
   return list;
@@ -244,8 +244,9 @@ export function loadApplications(root = getCallbackRoot(), { followUps = new Map
     const wrote = Boolean(kit?.replies?.[0] && !kit.replies[0].kept);
     const newest = kit?.messages?.[0];
     const { sent, word, asked: request, draft, owes: waiting } = standing(kit, entry);
-    // An answer from before the interview has nothing left to settle once it is over.
-    const owes = waiting && !scam && !signed_with && !kit.out_since && MOVING.test(row.status) && !(been && beforeTalk(kit, (request ?? word ?? draft).at));
+    // An answer from before an interview has nothing left to settle once it is over, whatever comes after it.
+    const about = request ?? word ?? draft;
+    const owes = waiting && !scam && !signed_with && !kit.out_since && MOVING.test(row.status) && !(!isBooked(kit, today) && beforeTalk(kit, about.at)) && !(kit.met && (about.interview?.on === kit.met.on || localToday(new Date(about.kept ?? about.at)) < kit.met.on));
     const wants = owes ? { purpose: 'reply' } : planned;
     const drafted = Boolean(draft) && draft.purpose === wants?.purpose && draft.by === wants.by; // a note that names a day they no longer have is written again
     const offer = read(kit);

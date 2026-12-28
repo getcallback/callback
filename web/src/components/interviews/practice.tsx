@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Head } from "@/components/ui/head";
 import { Note } from "@/components/ui/note";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Takes } from "@/components/ui/takes";
 import { byQuestion, noStop, starterOf, stillOpen, testsWords, timeWords } from "@/lib/interviews/words.mjs";
 import type { Practice, Round, Turn } from "@/lib/interviews/types";
 import { useDraft } from "@/lib/use-draft";
@@ -102,7 +103,7 @@ function Asking({ session, round, languages, error, act, unsent }: { session: Pr
           {waiting || !current ? <>
             {problems.question
               ? <Stopped problem={problems.question} what="I could not think of a question." safe="Everything so far is saved." onRetry={() => act({ do: "next" })} />
-              : <Thinking>{turns.length ? "Thinking of the next question. This takes about 10 seconds." : round.code ? "Writing a problem for you. This takes about a minute." : session.job ? `Reading the ${session.job.company} post and your CV. This takes about 10 seconds.` : "Reading your CV. This takes about 10 seconds."}{!answered && <span className="sr-only"> Until your first answer you can choose when you get feedback, just before this.</span>}</Thinking>}
+              : <Thinking>{turns.length ? "Thinking of the next question." : round.code ? "Writing a problem for you." : session.job ? `Reading the ${session.job.company} post and your CV.` : "Reading your CV."} <Takes seconds={!turns.length && round.code ? 60 : 10} />{!answered && <span className="sr-only"> Until your first answer you can choose when you get feedback, just before this.</span>}</Thinking>}
             {finish && <div className="-mx-4 mt-6">{finish}</div>}
           </> : <Current key={turns.length} turn={current} past={past} round={round} languages={languages} spent={spent} onSent={clearSpent} session={session} act={act} last={last} finish={finish} unsent={unsent} />}
         </div>
@@ -221,7 +222,7 @@ function Current({ turn, past, round, languages, spent, onSent, session, act, la
         </> : <FoldRow title="Your answer" side={<span className="text-quiet"><Length turn={turn} /></span>}><Words turn={turn} /></FoldRow>}
         {turn.answer !== null && !feedback && (problems.feedback && !working.feedback
           ? <Stopped problem={problems.feedback} what="I could not finish reading your answer." safe="Your answer is saved." onRetry={() => act({ do: "feedback" })} onSkip={() => act({ do: last && past.some((entry) => entry.feedback) ? "debrief" : "next" })} />
-          : <Thinking>{turn.ran && <span className="sr-only">{testsWords(turn.ran)} </span>}{turn.code ? `${turn.ran ? "Reading your code line by line" : turn.code.language === turn.runs ? "Running your code" : "Following your code line by line"}. This takes about half a minute.` : "Reading your answer. This takes about half a minute."}</Thinking>)}
+          : <Thinking>{turn.ran && <span className="sr-only">{testsWords(turn.ran)} </span>}{turn.code ? `${turn.ran ? "Reading your code line by line" : turn.code.language === turn.runs ? "Running your code" : "Following your code line by line"}.` : "Reading your answer."} <Takes seconds={30} /></Thinking>)}
         {turn.ran && !feedback && <div><p className="font-semibold">{testsWords(turn.ran)}</p><Tests ran={turn.ran} /></div>}
         <div ref={verdict} tabIndex={-1} className="scroll-mt-24 focus-visible:outline-none!">{feedback && <Verdict turn={turn} feedback={feedback} />}</div>
       </div>

@@ -1,24 +1,17 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
-import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { nodeFloor } from '../../engine/lib/node-floor.mjs';
-import { inTheWay, taken, whatToDo } from '../../setup.mjs';
+import { browserLine, taken, whatToDo } from '../../setup.mjs';
 import { addWork, listWork, pauseWork } from '../../agent/work.mjs';
+import { argsIn } from '../../web/src/lib/web-service.mjs';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
-
-test('an update stops for a file of theirs, and for nothing else', () => {
-  const tracked = new Set(['agent/work.mjs']);
-  const there = (file) => file !== 'data/new.json';
-  const changed = ['agent/work.mjs', 'cv.md', 'data/jobs.json', 'data/new.json', 'setup.mjs'];
-  assert.deepEqual(inTheWay(changed, tracked, ['cv.md', 'data/'], there), ['cv.md', 'data/jobs.json']);
-  assert.deepEqual(inTheWay(['data/.gitkeep'], new Set(['data/.gitkeep']), ['data/'], () => true), [], 'git has this one already');
-});
 
 test('a failed step names the one thing to do', () => {
   assert.match(whatToDo('npm error code ENOSPC', 'again', 'log'), /disk is full/);
@@ -27,6 +20,14 @@ test('a failed step names the one thing to do', () => {
   const unknown = whatToDo('Type error: nope', 'again', 'the log');
   assert.match(unknown, /again/);
   assert.match(unknown, /the log/);
+});
+
+test('the line that repairs the browser downloads it too, and is one that the terminal takes', () => {
+  const line = (...how) => browserLine(...how).replace(/ \S*playwright\S* /, ' cli ');
+  assert.equal(line('/n/node', false, false), '/n/node cli install chromium');
+  assert.equal(line('/n/node', false, true), '/n/node cli install --with-deps chromium');
+  assert.equal(line('C:\\n\\node.exe', true, false), 'C:\\n\\node.exe cli install chromium');
+  assert.equal(line('C:\\Program Files\\node.exe', true, false), '& "C:\\Program Files\\node.exe" cli install chromium');
 });
 
 test('signing in is left to the app, because Claude Code crashes on the terminal of a piped installer', () => {
@@ -116,7 +117,8 @@ const UNIX = { timeout: 110_000, skip: process.platform === 'win32' };
 /** The public repository (`from`), somebody's copy that worked (`app`), and one newer version. The copy is as the installer made one before it took releases: cut off at a change that reached main after the newest release. npm has no internet, and nothing here can reach a real installer. */
 function published(t, address) {
   const base = mkdtempSync(path.join(tmpdir(), 'callback-update-'));
-  t.after(() => rmSync(base, { recursive: true, force: true }));
+  const ends = [];
+  t.after(() => { for (const end of ends) end(); rmSync(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); });
   const [from, app, home, bin, mine] = ['from', 'app', 'home', 'bin', 'mine'].map((name) => path.join(base, name));
   for (const dir of [home, bin, mine]) mkdirSync(dir);
   const standIn = (name, does) => writeFileSync(path.join(bin, name), `#!/bin/sh\n${does}\n`, { mode: 0o755 });
@@ -155,6 +157,8 @@ function published(t, address) {
   const run = (command, ...args) => spawnSync(command, args, { cwd: app, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
   return {
     from, app, worked, change, release, run, env, standIn,
+    /** Ends what the test started, before its folder goes. */
+    atEnd: (does) => ends.push(does),
     git: (...args) => git(app, ...args),
     /** Git in any other folder, such as the public repository. */
     gitIn: git,
@@ -196,6 +200,53 @@ test('an update that loses the connection, or is cut off, leaves the version tha
   cutOff({});
   assert.notEqual(setup().status, 0, 'still no internet');
   same();
+});
+
+test('a full disk, which cannot take the log either, leaves the version that worked', UNIX, (t) => {
+  const { app, release, setup, standIn, env, same } = published(t, OFFICIAL);
+  release('2.0.0');
+  mkdirSync(path.join(app, '.callback', 'setup.log'), { recursive: true }); // nothing can be written to it
+  assert.match(setup('--update').stdout, /back on the version you had, and works as it did before\.\n$/);
+  same();
+
+  // Git fills the disk halfway: one file is gone, one is new, and one is half written. It can write nothing more until the new one is gone. These are its own words.
+  const full = path.join(app, '..', 'full');
+  const real = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8', env: { ...env, PATH: process.env.PATH } }).trim();
+  standIn('git', `case "$*" in 'reset --quiet --keep'*) [ -e '${full}' ] || { touch '${full}'; rm only-old.txt; echo two > only-new.txt; echo '{ "na' > package.json; echo 'error: unable to write file x' >&2; exit 128; } ;; 'reset --quiet '*) [ ! -e only-new.txt ] || { echo "fatal: sha1 file 'index.lock' write error. Out of diskspace" >&2; exit 128; } ;; esac\nexec '${real}' "$@"`);
+  assert.match(setup('--update').stderr, /The disk is full\. .*install\.sh --update$/m);
+  assert.ok(existsSync(full));
+  same();
+  assert.match(readFileSync(path.join(app, 'package.json'), 'utf8'), /"quill":"1\.0\.0"/);
+});
+
+test('what they changed or put where the new version has a file stops the update, and stays', UNIX, (t) => {
+  const { from, app, worked, release, git, setup } = published(t, OFFICIAL);
+  const at = (name) => path.join(app, name);
+  mkdirSync(path.join(from, 'own'));
+  writeFileSync(path.join(from, 'own', 'new.txt'), 'two');
+  release('2.0.0');
+  const stops = (name, says = name) => {
+    const was = existsSync(at(name)) && readFileSync(at(name));
+    mkdirSync(path.dirname(at(name)), { recursive: true });
+    writeFileSync(at(name), 'mine');
+    const { stderr } = setup('--update');
+    assert.ok(stderr.includes(`write over what you changed or added here: ${says}. I changed nothing. Move it`), `${name}: ${stderr}`);
+    assert.deepEqual([readFileSync(at(name), 'utf8'), git('rev-parse', 'HEAD')], ['mine', worked], name);
+    rmSync(at(says), { recursive: true });
+    if (was) writeFileSync(at(name), was);
+  };
+  stops('only-new.txt');
+  stops('only-new.txt/note.txt', 'only-new.txt'); // a folder of theirs
+  stops('own'); // a file, where the new version has a folder
+  if (existsSync(at('PACKAGE.json'))) stops('Only-New.txt', 'only-new.txt'); // most disks of a Mac and of Windows do not tell capitals apart
+  git('init', '-q', 'own');
+  stops('own/new.txt'); // git does not look into a repository of theirs
+  rmSync(at('own'), { recursive: true });
+  writeFileSync(at('.git/info/exclude'), 'only-new.txt');
+  stops('only-new.txt'); // git would replace an ignored one without a word
+  stops('package.json');
+  rmSync(at('package.json')); // moved somewhere else, as it says
+  assert.match(setup('--update').stdout, /Got the newest version/);
 });
 
 test('what a power cut left of the old parts is never put back over the ones that work', UNIX, (t) => {
@@ -369,6 +420,43 @@ test('a new install is the newest release, and the same line takes the next one 
   assert.equal(gitIn(fresh, 'rev-parse', 'HEAD'), next);
 });
 
+test('a first install that was stopped is made again by the same line, wherever it stopped', UNIX, (t) => {
+  const { from, app, release, gitIn, run, env, standIn } = published(t, OFFICIAL);
+  const [line, fresh] = ['line.sh', 'fresh'].map((name) => path.join(app, '..', name));
+  env.CALLBACK_DIR = fresh;
+  copyFileSync(path.join(ROOT, 'install.sh'), line);
+  mkdirSync(path.join(from, 'data'));
+  writeFileSync(path.join(from, 'data', '.gitkeep'), '');
+  const newest = release('2.0.0');
+  mkdirSync(fresh); // an empty folder of their own is fine, also when their terminal is in it
+  const inside = spawnSync('sh', ['-c', 'sh ../line.sh --help && ls setup.mjs'], { cwd: fresh, env, encoding: 'utf8' });
+  assert.equal(inside.status, 0, inside.stderr);
+  rmSync(fresh, { recursive: true });
+  mkdirSync(fresh);
+  // The power goes between the download and the files.
+  standIn('git', `case " $* " in *' reset '*) kill -9 $PPID; exit 1 ;; esac\nPATH='${process.env.PATH}' exec git "$@"`);
+  assert.equal(run('sh', line, '--help').signal, 'SIGKILL');
+  rmSync(path.join(env.PATH.split(':')[0], 'git'));
+  const { status, stdout, stderr } = run('sh', line, '--help');
+  assert.equal(status, 0, stderr);
+  assert.match(stdout, /^Getting Callback into /);
+  assert.deepEqual([gitIn(fresh, 'rev-parse', 'HEAD'), gitIn(fresh, 'status', '--porcelain')], [newest, '']);
+  assert.deepEqual(readdirSync(path.join(app, '..')).filter((name) => name.startsWith('fresh')), ['fresh'], 'nothing is left beside it');
+
+  // It stopped once more, before the questions were answered. A person is there, who says no.
+  for (const [name, code] of [['launchctl', 113], ['systemctl', 4]]) standIn(name, `exit ${code}`); // nothing starts at login yet
+  const person = path.join(app, '..', 'person.cjs');
+  writeFileSync(person, 'process.stdin.isTTY = true;');
+  delete env.CALLBACK_ROOT; // their files will be in this folder, and there are none yet
+  const update = () => spawnSync(process.execPath, ['setup.mjs', '--update'], { cwd: fresh, env: { ...env, NODE_OPTIONS: `--require "${person}"` }, encoding: 'utf8', input: 'n\n' }).stdout;
+  const asks = () => / log in\? \[Y\/n\]/.test(update());
+  assert.equal(asks(), true);
+  release('3.0.0'); // and by now there is a newer one
+  assert.match(update(), /between programs\.\n\n  ✓ Got the newest version\n/, 'nothing of theirs is there to copy first');
+  writeFileSync(path.join(fresh, '.callback', 'setup.json'), JSON.stringify({ port: 3987 }));
+  assert.equal(asks(), false, 'an update of one that was set up asks nothing');
+});
+
 test('when the newest release cannot be read, nothing is installed and nothing is updated', UNIX, (t) => {
   const { from, app, gitIn, run, env, setup, same } = published(t, OFFICIAL);
   const line = path.join(app, '..', 'line.sh');
@@ -401,7 +489,7 @@ test('a replaced history is not taken over their own work, nor from another repo
     assert.doesNotMatch(stdout, /Got the newest version/);
   };
   writeFileSync(path.join(app, 'package.json'), 'mine');
-  refused(/files were changed in this folder.*stash/);
+  refused(/changed or added here: package\.json\./);
   assert.equal(readFileSync(path.join(app, 'package.json'), 'utf8'), 'mine');
 
   git('commit', '-qam', 'mine');
@@ -493,4 +581,175 @@ test('what a person added to a folder that moved goes along, and nothing of thei
   assert.deepEqual(['lib', 'fonts', 'providers/quill-jobs.mjs'].filter((name) => existsSync(path.join(app, name))), []);
   assert.equal(at('providers/_http.mjs'), 'mine', 'one with the name of a file of ours stays');
   assert.notEqual(at('engine/providers/_http.mjs'), 'mine');
+});
+
+// These run a whole install, with an app of a few lines in place of the real one. What opens a page is a stand-in too, and they are skipped where the real one is beside Node, because setup looks there first.
+const NOTHING_OPENS = { ...UNIX, skip: UNIX.skip || (['open', 'xdg-open', 'claude'].some((name) => existsSync(path.join(path.dirname(process.execPath), name))) && 'a program that would really open something is beside Node') };
+/** A copy that can be installed without the internet. Its server is ended with the test. */
+function whole(t) {
+  const it = published(t, OFFICIAL);
+  const put = (name, text) => { mkdirSync(path.dirname(path.join(it.app, name)), { recursive: true }); writeFileSync(path.join(it.app, name), text); };
+  const nothing = (name, more = {}) => {
+    put(`${name}package.json`, JSON.stringify({ name: 'callback', version: '1.0.0', type: 'module', ...more }));
+    put(`${name}package-lock.json`, JSON.stringify({ name: 'callback', version: '1.0.0', lockfileVersion: 3, requires: true, packages: { '': { name: 'callback', version: '1.0.0' } } }));
+  };
+  nothing('');
+  nothing('web/', { scripts: { build: 'node build.mjs' } });
+  put('web/build.mjs', "import { mkdirSync, writeFileSync } from 'node:fs'; mkdirSync('.next', { recursive: true }); writeFileSync('.next/BUILD_ID', 'new');");
+  put('web/server.mjs', "import { createServer } from 'node:http';\nimport { FOLDER_HEADER, markOf } from './src/lib/whose.mjs';\ncreateServer((_, answer) => { answer.setHeader(FOLDER_HEADER, markOf('..')); answer.end(`mine, for ${process.env.CALLBACK_ROOT}`); }).listen(process.env.PORT, '127.0.0.1');");
+  put('agent/morning.mjs', "export const renew = async () => console.log('The morning search was checked');"); // the real one needs parts that are not here
+  const opened = path.join(it.app, '..', 'opened');
+  for (const name of ['open', 'xdg-open']) it.standIn(name, `echo "$*" >> '${opened}'`);
+  const pid = path.join(it.app, '.callback', 'web.pid');
+  it.atEnd(() => { try { process.kill(-Number(readFileSync(pid, 'utf8')), 'SIGKILL'); } catch { /* it had ended */ } });
+  return {
+    ...it, put, pid,
+    /** What was opened since the last time. It is opened apart, so it can take a moment. */
+    async opened() {
+      for (let i = 0; i < 100 && !(existsSync(opened) && readFileSync(opened, 'utf8')); i += 1) await new Promise((go) => setTimeout(go, 100));
+      const said = readFileSync(opened, 'utf8').trim();
+      rmSync(opened);
+      return said;
+    },
+    state: () => JSON.parse(readFileSync(path.join(it.app, '.callback', 'setup.json'), 'utf8')),
+    /** What setup printed at the end, and the port it named. */
+    install(...flags) {
+      const { status, stdout, stderr } = it.setup(...flags);
+      return { status, stdout, stderr, port: Number(stdout.match(/Callback is open: http:\/\/127\.0\.0\.1:(\d+)$/m)?.[1]) };
+    },
+  };
+}
+/** Another program, with a page of its own. @returns its port */
+async function somebodyElse(t) {
+  const other = spawn(process.execPath, ['-e', "require('node:http').createServer((_, answer) => answer.end('not yours')).listen(0, '127.0.0.1', function () { console.log(this.address().port); })"], { stdio: ['ignore', 'pipe', 'inherit'] });
+  t.after(() => other.kill('SIGKILL'));
+  return Number(await new Promise((go) => other.stdout.once('data', go)));
+}
+const page = async (port) => (await fetch(`http://127.0.0.1:${port}`)).text();
+
+test('another program on the port is never taken for Callback, by setup or by the window', NOTHING_OPENS, async (t) => {
+  const { app, env, put, pid, run, install, opened, state } = whole(t);
+  const taken = await somebodyElse(t);
+  // As after a restart: the other program was first, and ours tries again and again to get its port.
+  const ours = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60_000)', path.join(app, 'web', 'scripts', 'web-service.mjs')], { detached: true, stdio: 'ignore' });
+  t.after(() => ours.kill('SIGKILL'));
+  put('.callback/setup.json', JSON.stringify({ port: taken }));
+  writeFileSync(pid, String(ours.pid));
+  cpSync(path.join(ROOT, 'desktop'), path.join(app, 'desktop'), { recursive: true });
+  const window = async (port) => { const { status, stderr } = run(process.execPath, 'desktop/open.mjs', '--env', `PORT=${port}`); assert.equal(status, 0, stderr); return opened(); };
+  assert.match(await window(taken), /\.callback\/stopped\.html$/, 'the window shows the line that repairs it');
+  assert.match(readFileSync(path.join(app, '.callback', 'stopped.html'), 'utf8'), /<code>sh .*install\.sh<\/code>/);
+
+  const first = install();
+  assert.equal(first.status, 0, first.stderr);
+  assert.notEqual(first.port, taken);
+  assert.match(first.stdout, /Another program uses the address Callback had/);
+  assert.deepEqual([await page(first.port), await page(taken), state().port], [`mine, for ${env.CALLBACK_ROOT}`, 'not yours', first.port]);
+  assert.equal(await opened(), `http://127.0.0.1:${first.port}`);
+  assert.equal(await window(first.port), `http://127.0.0.1:${first.port}/`);
+
+  const again = install();
+  assert.equal(again.status, 0, again.stderr);
+  assert.equal(again.port, first.port, 'its own server is not somebody else');
+  assert.equal(await opened(), `http://127.0.0.1:${first.port}`);
+
+  // After a `git pull`, the server of a version that could not say whose it is still runs.
+  const newer = readFileSync(path.join(app, 'web', 'server.mjs'), 'utf8');
+  put('web/server.mjs', "import { createServer } from 'node:http';\ncreateServer((_, answer) => answer.end('older')).listen(process.env.PORT, '127.0.0.1');");
+  assert.equal(run(process.execPath, '-e', `import('./engine/lib/computer.mjs').then(({ startServer, stopServer }) => { stopServer(); startServer(['--env', 'PORT=${first.port}']); })`).status, 0);
+  while (await page(first.port).catch(() => '') !== 'older') await new Promise((go) => setTimeout(go, 100));
+  put('web/server.mjs', newer);
+  assert.equal(await window(first.port), `http://127.0.0.1:${first.port}/`);
+  assert.equal(await page(first.port), `mine, for ${env.CALLBACK_ROOT}`);
+});
+
+test('a dry run does not count as an answer to the questions', NOTHING_OPENS, (t) => {
+  const { install, state } = whole(t);
+  const tried = install('--dry-run');
+  assert.deepEqual([tried.status, tried.port > 0, state().port], [0, true, undefined], tried.stderr);
+  const { port } = install();
+  assert.equal(state().port, port);
+  assert.equal(install('--dry-run').status, 0);
+  assert.equal(state().port, port, 'one that was set up keeps its address');
+});
+
+test('a file of the old version that cannot be removed yet does not undo a good update', NOTHING_OPENS, (t) => {
+  const { app, put, install, state, atEnd } = whole(t);
+  put('.callback/setup.json', JSON.stringify({ before: null, port: 3000 }));
+  put('node_modules/open/file', 'in use');
+  const [locked, kept] = [path.join(app, 'node_modules', 'open'), path.join(app, '.callback', 'before')];
+  chmodSync(locked, 0o555);
+  atEnd(() => { for (const dir of [locked, path.join(kept, 'node_modules', 'open')]) if (existsSync(dir)) chmodSync(dir, 0o755); });
+  const { status, stderr } = install();
+  assert.equal(status, 0, stderr);
+  if (process.getuid() === 0) return; // nothing is locked for root
+  assert.deepEqual([existsSync(kept), state().spent], [true, true]);
+  chmodSync(path.join(kept, 'node_modules', 'open'), 0o755);
+  assert.equal(install().status, 0);
+  assert.deepEqual([existsSync(kept), state().spent], [false, null]);
+});
+
+const ON_A_MAC = { ...NOTHING_OPENS, skip: NOTHING_OPENS.skip || (process.platform !== 'darwin' && 'only a Mac has launchd') };
+/** launchd, as far as Callback asks it. `loaded` is the definition of what runs, which knows nothing of the terminal that setup ran in. */
+function launchd({ app, env, put, standIn, atEnd }) {
+  const [loaded, pid] = ['loaded', 'loaded.pid'].map((name) => path.join(app, '..', name));
+  put('../launchd.mjs', `import { spawn } from 'node:child_process'; import { readFileSync, writeFileSync } from 'node:fs'; import { argsIn } from './app/web/src/lib/web-service.mjs';
+const child = spawn(process.execPath, argsIn(readFileSync('${loaded}', 'utf8')), { detached: true, stdio: 'ignore', env: { HOME: process.env.HOME, PATH: process.env.PATH } }); child.on('error', () => {}).unref(); writeFileSync('${pid}', String(child.pid));`);
+  const end = `[ -e '${pid}' ] && kill -9 -$(cat '${pid}') 2> /dev/null; rm -f '${pid}' '${loaded}'`;
+  standIn('launchctl', `case $1 in\nprint) cat '${loaded}' 2> /dev/null || exit 113 ;;\nbootout) ${end} ;;\nbootstrap) cp "$3" '${loaded}'; '${process.execPath}' '${path.join(app, '..', 'launchd.mjs')}' ;;\nkickstart) [ -e '${loaded}' ] || exit 113 ;;\nesac`);
+  atEnd(() => spawnSync(path.join(app, '..', 'bin', 'launchctl'), ['bootout'], { env }));
+  return loaded;
+}
+const free = () => new Promise((go) => { const server = createServer().listen(0, '127.0.0.1', () => { const { port } = server.address(); server.close(() => go(port)); }); });
+
+test('a service that was stopped to look at its port runs again when setup cannot go on', ON_A_MAC, async (t) => {
+  const it = whole(t);
+  const loaded = launchd(it);
+  assert.equal(it.run(process.execPath, 'web/scripts/web-service.mjs', 'install').status, 0);
+  it.env.PORT = String(await somebodyElse(t));
+  const { status, stderr } = it.install();
+  assert.equal(status, 1);
+  assert.match(stderr, /Something else is using port \d+\. Choose another/);
+  assert.ok(existsSync(loaded));
+});
+
+test('an update keeps the folder that the service had, and takes the place of one whose folder is gone', ON_A_MAC, async (t) => {
+  const it = whole(t);
+  const { app, env, run, setup, install, put } = it;
+  const [mine, loaded] = [env.CALLBACK_ROOT, launchd(it)];
+  const script = path.join(realpathSync(app), 'web', 'scripts', 'web-service.mjs');
+  const starts = () => argsIn(readFileSync(loaded, 'utf8'));
+  /** The service as it was installed once, from a terminal that knew the folder. */
+  const from = (folder) => {
+    env.CALLBACK_ROOT = mine;
+    assert.equal(run(process.execPath, 'web/scripts/web-service.mjs', 'install').status, 0);
+    delete env.CALLBACK_ROOT;
+    writeFileSync(loaded, readFileSync(loaded, 'utf8').replaceAll(realpathSync(app), folder));
+    copyFileSync(loaded, path.join(env.HOME, 'Library', 'LaunchAgents', 'app.callback.web.plist'));
+  };
+  const removes = () => /Starting Callback when you log in/.test(setup('--uninstall', '--dry-run').stdout);
+  put('.callback/setup.json', JSON.stringify({ port: await free() }));
+
+  from(path.join(realpathSync(app), '..', 'from'));
+  assert.equal(removes(), false, 'another copy, which is still there');
+  from('/nowhere/callback');
+  assert.equal(removes(), true, 'one that moved');
+  for (const time of ['moved', 'updated']) {
+    const { status, stdout, stderr, port } = install();
+    assert.equal(status, 0, stderr);
+    assert.deepEqual([starts()[0], await page(port)], [script, `mine, for ${mine}`], time);
+    assert.match(stdout, /The morning search was checked/);
+  }
+
+  put('cv.md', '# CV of Tara Quill');
+  from('/nowhere/callback');
+  const own = install();
+  assert.equal(own.status, 0, own.stderr);
+  assert.deepEqual([starts()[0], await page(own.port)], [script, 'mine, for undefined'], 'this copy has files of its own, and never opens those of another one');
+  rmSync(path.join(app, 'cv.md'));
+  from(realpathSync(app));
+
+  rmSync(mine, { recursive: true });
+  assert.match(install().stderr, /Your files belong in .*mine, and that folder is not there/);
+  assert.equal(starts()[0], script, 'and it still starts at login');
 });

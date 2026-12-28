@@ -8,6 +8,7 @@ import { startPractice } from "@/components/interviews/start";
 import { Button } from "@/components/ui/button";
 import { Field, Textarea } from "@/components/ui/field";
 import { Note } from "@/components/ui/note";
+import { sends } from "@/components/ui/press";
 import type { Kit, TestCheck } from "@/lib/agent/types";
 import { aiRule } from "@/lib/their-task.mjs";
 import { useDraft } from "@/lib/use-draft";
@@ -43,8 +44,7 @@ export function CheckTest({ n, company, test, brief: known, main, plan }: { n: s
     setProblem("error" in found ? found.error : null);
     if ("text" in found) setBrief(found.text);
   };
-  const check = async (event: React.FormEvent) => {
-    event.preventDefault();
+  const check = async () => {
     if (!given.trim()) return setProblem("Give me your work first: a folder, a public address or the text.");
     const failed = await askAgent("check", n, `${company}: check the test`, { ai, brief, given });
     setProblem(failed);
@@ -55,7 +55,7 @@ export function CheckTest({ n, company, test, brief: known, main, plan }: { n: s
     <section id="check">
       <h3 ref={form ? focusHere : undefined} tabIndex={-1} className="text-lg font-semibold focus-visible:outline-none!">Check it before you send it</h3>
       <p className="mt-3 max-w-sentence text-quiet">I compare your finished work with their task and tell you what is missing. I read your files and never run them.</p>
-      <form onSubmit={check} className="mt-6 max-w-reading space-y-6">
+      <form onSubmit={sends(check)} className="mt-6 max-w-reading space-y-6">
         <fieldset disabled={busy}>
           <legend className="text-sm font-medium">Does {company} let you use AI on it?</legend>
           {rule && <p className="mt-1 text-sm text-quiet">Their task says: “{rule.quote}”</p>}

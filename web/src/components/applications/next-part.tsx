@@ -7,6 +7,7 @@ import { useWorkItem } from "@/components/job-list/use-work";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/field";
 import { Note } from "@/components/ui/note";
+import { sends } from "@/components/ui/press";
 import type { Application, Kit, Person } from "@/lib/agent/types";
 import { pasteAt, toWhom } from "@/lib/applications.mjs";
 import { Band, clock, onDay, send, today } from "./band";
@@ -17,7 +18,7 @@ import { Meeting, Overlap } from "./reply-card";
 import { TestPart } from "./their-test";
 
 const WRITE: Record<string, (company: string) => string> = {
-  reply: (company) => `Answer ${company}.`, follow_up: (company) => `Follow up with ${company}.`, thank_you: (company) => `Thank ${company} for the interview.`, chase: (company) => `Ask ${company} for news.`, withdraw: (company) => `Tell ${company} you are no longer applying.`, sooner: (company) => `Ask ${company} to answer faster.`,
+  reply: (company) => `Reply to ${company}.`, follow_up: (company) => `Follow up with ${company}.`, thank_you: (company) => `Thank ${company} for the interview.`, chase: (company) => `Ask ${company} for news.`, withdraw: (company) => `Tell ${company} you are no longer applying.`, sooner: (company) => `Ask ${company} to answer faster.`,
 };
 
 /** The day of an interview, as they were told it. */
@@ -25,8 +26,7 @@ function DayForm({ n, day, at, onSaved }: { n: string; day: string; at: string; 
   const router = useRouter();
   const [[date, time], setWhen] = useState([day, at]);
   const [problem, setProblem] = useState<string | null>(null);
-  const save = async (event: React.FormEvent) => {
-    event.preventDefault();
+  const save = async () => {
     const wrong = await send(`/api/applications/${n}`, "PATCH", { interview_on: date, interview_at: time });
     setProblem(wrong);
     if (wrong) return;
@@ -35,7 +35,7 @@ function DayForm({ n, day, at, onSaved }: { n: string; day: string; at: string; 
   };
   return (
     <>
-      <form onSubmit={save} className="flex max-w-field flex-wrap items-end gap-3">
+      <form onSubmit={sends(save)} className="flex max-w-field flex-wrap items-end gap-3">
         <Field label="Day" className="min-w-40 flex-1"><Input type="date" required value={date} onChange={(e) => setWhen([e.target.value, time])} /></Field>
         <Field label="Your time" className="min-w-24 flex-1"><Input type="time" value={time} onChange={(e) => setWhen([date, e.target.value])} /></Field>
         <Button type="submit" variant="secondary" className="min-h-11">Save the day</Button>
@@ -90,17 +90,21 @@ export function NextPart({ application, kit, people, practice, planned }: { appl
   const meeting = coming && day === today();
   const later = coming && application.test?.later; // they meet before the test is due
   const thanks = test && now?.purpose === "thank_you" && !application.owes;
-  const words = now && (draft?.purpose === now.purpose && draft.by === now.by ? <Send key={draft.at} application={application} replies={kit?.replies} message={draft} people={people} main={!meeting && !(thanks && application.test!.soon)} /> : <Write key={now.purpose} n={n} company={company} purpose={now.purpose} first={toWhom(kit, now.purpose, application.sent.length)} people={people} />);
+  // As on Today and in the list: a test can go before a note that can wait an hour.
+  const testFirst = application.next === "Do their test";
+  const main = !meeting && !testFirst;
+  const words = now && (draft?.purpose === now.purpose && draft.by === now.by ? <Send key={draft.at} application={application} replies={kit?.replies} message={draft} people={people} main={main} /> : <Write key={now.purpose} n={n} company={company} purpose={now.purpose} first={toWhom(kit, now.purpose, application.sent.length)} people={people} main={main} />);
   const reading = useWorkItem("reply", n);
-  // I write the answer right after I have read their message.
+  // I write the reply right after I have read their message.
   const writing = /^(queued|running)$/.test(reading?.status ?? "");
   const answer = application.owes && (
-    <Band title={WRITE.reply(company)} why={writing ? "I am writing it now. It takes about half a minute." : draft && application.clash ? `${application.clash.say}${application.clash.asked ? "" : " This answer does not, so change it before you send it."}` : undefined}>
+    <Band title={WRITE.reply(company)} why={writing ? "I am writing it now. It takes about half a minute." : draft && application.clash ? `${application.clash.say}${application.clash.asked ? "" : " This reply does not, so change it before you send it."}` : undefined}>
       {application.drafted && draft ? <Send key={draft.at} application={application} replies={kit?.replies} message={draft} people={people} main={!meeting} />
         : !writing && <Write n={n} company={company} purpose="reply" people={people} received={kit?.replies?.find((reply) => reply.kept && reply.answer)?.text} main={!meeting} />}
     </Band>
   );
-  const first = answer || (early && now && (coming || test) && <Band title={WRITE.sooner(company)} why={now.why}>{words}</Band>);
+  const ask = early && now && (coming || test) && <Band title={WRITE.sooner(company)} why={now.why}>{words}</Band>;
+  const first = answer || (!testFirst && ask);
   const went = !coming && day && day <= today() ? day : application.met?.on;
   const named = status === "Interview" && !coming && <NextDay n={n} />;
   // Before the note to them, because what they promised goes into it. And after it, because the day they promised to write by is only asked there.
@@ -119,13 +123,13 @@ export function NextPart({ application, kit, people, practice, planned }: { appl
       {!meeting && first}
       {later && comes}
       {thanks && !application.test!.soon && note}
-      {kit && test ? <TestPart application={application} kit={kit} test={test} main={!first && !later && !(thanks && !application.test!.soon)} beside={(!later && comes) || (thanks && application.test!.soon && note)} />
+      {kit && test ? <TestPart application={application} kit={kit} test={test} main={!first && !later && !(thanks && !application.test!.soon)} beside={(!first && ask && <>{ask}{comes}</>) || (!later && comes) || (thanks && application.test!.soon && note)} />
         : coming ? comes
-        : pasteAt(application, kit, today()) === "top" ? <Band title={application.test ? `${company} sent you a test.` : `${company} wrote back.`} why={application.test ? "Paste what they sent. I will find the deadline and plan it with you." : "Paste it here and I will tell you what it means and write your answer."}><PasteReply n={n} company={company} main /></Band>
+        : pasteAt(application, kit, today()) === "top" ? <Band title={application.test ? `${company} sent you a test.` : `${company} wrote back.`} why={application.test ? "Paste what they sent. I will find the deadline and plan it with you." : "Paste it here and I will tell you what it means and write your reply."}><PasteReply n={n} company={company} main /></Band>
         : answer ? null
         : note ? note
         : message && "stop" in message ? <Band title={`Wait for ${company}.`} why={message.stop}>{goOver}{named}</Band>
-        : person ? <Band title={`Now ${company} has to answer.`} why={<>Only {person.written ? "the" : "a"} note to {person.name} is left for you. <a href="#follow-up" className="link">{person.written ? "Read it and send it" : "See who it is"}</a></>} />
+        : person ? <Band title={`Now ${company} has to answer.`} why={<>Only {person.written ? "the" : "a"} message to {person.name} is left for you. <a href="#follow-up" className="link">{person.written ? "Read your message and send it" : "See who it is"}</a></>} />
         : <Band title={waiting && !goOver ? waitFor(message.on, company) : `Now ${company} has to answer.`} why={waiting ? (kit?.hear_by ? message.why : `If they do not answer by ${goOver ? onDay(message.on).replace(/^on /, "") : "then"}, I will help you write a short note.`) : "I will tell you when it is time to write."}>{goOver}{named}</Band>}
       {meeting && first}
       {kit?.test?.sent === today() && <Done title="You sent the test in." path={`/api/applications/${n}/test`} />}

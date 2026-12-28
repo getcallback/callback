@@ -386,7 +386,8 @@ function lastPin(content, appNum) {
   return found;
 }
 
-function pinLines(content, appNum) {
+/** Every line that sets the next day of a row. */
+export function pinLines(content, appNum) {
   const pattern = pinLinePattern(appNum);
   return String(content ?? '').split(/\r?\n/).filter((line) => pattern.test(line));
 }

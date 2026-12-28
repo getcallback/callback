@@ -3,10 +3,10 @@
 import { Fragment, useEffect, useState } from "react";
 import { useRouter } from "@/lib/use-router";
 import type { DetailKey, NoteKey, Notes as NotesData, Searched } from "@/lib/you/types";
-import { useOnce } from "@/lib/use-once";
 import { MoreTitles } from "@/components/settings/more-titles";
 import { Fact, type Refused } from "./fact";
 import { send } from "./post";
+import { Press } from "@/components/ui/press";
 
 type Row = { key: Exclude<NoteKey, "pages">; says: string; hint: string; secret?: boolean; long?: boolean; missing: string };
 const WANTS: { title: string; rows: Row[] }[] = [
@@ -56,15 +56,14 @@ export function Notes({ notes: loaded, details = false, after = {} }: { notes: N
   useEffect(() => setNotes(loaded), [loaded]);
   const [saved, setSaved] = useState<(Saved & { key: NoteKey; before: string | string[] }) | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
-  const once = useOnce();
-  const undo = () => once(async () => {
+  const undo = async () => {
     const { data, error } = await send<Saved>("/api/you/note", { key: saved!.key, value: saved!.before, back: saved!.searched!.was });
     setProblem(error);
     if (!data) return;
     setNotes(data.notes);
     setSaved(null);
     router.refresh();
-  });
+  };
   const save = (key: Row["key"]) => async (value: string | string[], from?: string): Promise<Refused> => {
     const { data, error, now } = await send<Saved>("/api/you/note", { key, value, from: key === "years" ? undefined : from });
     if (!data) return { error, now };
@@ -86,7 +85,7 @@ export function Notes({ notes: loaded, details = false, after = {} }: { notes: N
             {saved?.key === key && (
               <p data-said className="mt-1 text-pretty text-sm">
                 <span className="font-medium text-good">Saved.</span>{saved.cvs ? ` I am putting it on ${saved.cvs === 1 ? "your CV" : `your ${saved.cvs} unsent CVs`} now.` : ""}{saved.searched && ` ${searchWords(key, saved.searched)}`}
-                {saved.searched && <> <button type="button" onClick={undo} className="link min-h-8 finger:min-h-11">Take this back</button></>}
+                {saved.searched && <> <Press type="button" onClick={undo} className="link min-h-8 finger:min-h-11">Take this back</Press></>}
               </p>
             )}
             {saved?.key === key && problem && <p role="alert" className="mt-1 text-sm font-medium text-problem">{problem}</p>}

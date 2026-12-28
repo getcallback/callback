@@ -27,8 +27,8 @@ test('a story part the agent left for them counts as missing', () => {
 });
 
 test('one claim that is not on the CV is "it", and two are "them"', () => {
-  assert.deepEqual(notOnCv(['Rust']), { title: '“Rust” is not on your CV.', says: 'So I leave it out of the answers I suggest. If it is true,', add: 'add it to your CV' });
-  assert.deepEqual(notOnCv(['Rust', '40 people']), { title: '“Rust” and “40 people” are not on your CV.', says: 'So I leave them out of the answers I suggest. If they are true,', add: 'add them to your CV' });
+  assert.deepEqual(notOnCv(['Rust']), { title: '“Rust” is not on your CV.', says: 'So I leave it out of the answers I suggest. If it is true,', add: 'add it to Your work' });
+  assert.deepEqual(notOnCv(['Rust', '40 people']), { title: '“Rust” and “40 people” are not on your CV.', says: 'So I leave them out of the answers I suggest. If they are true,', add: 'add them to Your work' });
 });
 
 test('progress and time read as words, not as marks', () => {

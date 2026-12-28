@@ -18,7 +18,7 @@ import { dayName, dayOf, howLong } from "./run-days.mjs";
 
 type Day = { day: string; did: string };
 /** What the 7 o'clock run wrote down. */
-export type Morning = { at: string; found: number; good: number; closed: number; /** Companies they follow whose jobs all went at once. */ quiet?: string[]; problems: string[] };
+export type Morning = { at: string; found: number; good: number; closed: number; /** What the scan noticed at companies they follow and pages they added. */ quiet?: string[]; problems: string[] };
 
 const posts = (n: number) => `${n.toLocaleString("en-IN")} new ${n === 1 ? "post" : "posts"}`;
 
@@ -148,7 +148,7 @@ export function ActivityScreen({ loaded, runs, morning, loadedAt }: { loaded: Wo
           action={failed.length > 1 && <span className="flex flex-wrap gap-2">{retry.length > 1 && <Button size="sm" variant="secondary" onClick={() => again(...retry)}>Try {retry.length === failed.length ? "all " : "the other "}{retry.length} again</Button>}<Button size="sm" variant="ghost" onClick={() => remove(failed)}>Clear these {failed.length}</Button></span>}
         >
           <Rows items={failed} render={(item) => (
-            <Row key={keyOf(item)} title={nameOf(item)} actions={<>{!item.final ? <button type="button" className={link} onClick={() => again(item)}>Try again</button> : resultOf(item) && <Link href={resultOf(item)![0]} className={link}>Open it</Link>}<Remove item={item} onRemove={remove} /></>}>
+            <Row key={keyOf(item)} title={nameOf(item)} actions={<>{!item.final ? <Press type="button" className={link} onClick={() => again(item)}>Try again</Press> : resultOf(item) && <Link href={resultOf(item)![0]} className={link}>Open it</Link>}<Remove item={item} onRemove={remove} /></>}>
               <span className="line-clamp-3 break-words"><Said>{item.error ?? "It stopped without saying why."}</Said></span>
             </Row>
           )} />

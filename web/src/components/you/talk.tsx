@@ -8,6 +8,7 @@ import { Title } from "@/components/start/title";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Back } from "@/components/ui/back";
 import { Note } from "@/components/ui/note";
+import { Press } from "@/components/ui/press";
 import { useRouter } from "@/lib/use-router";
 import type { TalkView } from "@/lib/you/types";
 import { AddedNote, Lines, type Added } from "./lines";
@@ -38,7 +39,7 @@ export function TalkScreen({ initial }: { initial: TalkView }) {
     return (
       <div className="page-edge page-top pb-24"><div className="max-w-sentence">
         <OneQuestion key={q.id} q={q} place={where} first={place === 0} moved={moved} busy={busy} error={error} act={act} onBack={() => (place > 0 ? go(view.questions[place - 1].id) : router.push("/you"))} onward={() => go(null)} />
-        <p className="mt-10 border-t border-line pt-4 text-sm text-quiet">Everything you say is saved. <button type="button" disabled={busy} onClick={async () => { if (await act({ do: "stop" })) setResting(true); }} className="min-h-11 link">Stop for today</button></p>
+        <p className="mt-10 border-t border-line pt-4 text-sm text-quiet">Everything you say is saved. <Press type="button" disabled={busy} onClick={async () => { if (await act({ do: "stop" })) setResting(true); }} className="min-h-11 link">Stop for today</Press></p>
       </div></div>
     );
   }

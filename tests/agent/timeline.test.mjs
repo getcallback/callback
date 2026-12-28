@@ -45,7 +45,7 @@ test('a company they want an answer from sooner is asked once, after what it is 
   const wrote = { ...kit, replies: [{ at: '2027-01-07T06:00:00Z', kept: 'x', answer: true }] };
   assert.equal(purposes('Responded', { kit: wrote })[0], 'reply');
   const sent = (notes) => ({ nextFollowupDate: null, followups: [{ date: '2027-01-08', notes }] });
-  assert.deepEqual(purposes('Responded', { kit: wrote, entry: sent('Your answer') }), ['sooner', '2027-01-09'], 'one note a day');
+  assert.deepEqual(purposes('Responded', { kit: wrote, entry: sent('Your reply') }), ['sooner', '2027-01-09'], 'one note a day');
   for (const said of ['Asking them to answer faster', 'Asking them to decide sooner']) assert.equal(purposes('Responded', { kit: wrote, entry: sent(said) })[0], 'chase');
   assert.equal(purposes('Applied', { today: '2027-01-13' })[0], undefined, 'the day has gone');
   assert.equal(purposes('Applied', { offer: null })[0], undefined, 'and so has the offer');
@@ -84,7 +84,7 @@ test('a word from them starts the count again, and three notes with no answer ar
   assert.equal(next('Responded', { replies: [thu] }, day('2027-01-07', '2027-01-08', '2027-01-08')), 'stop');
   assert.deepEqual(next('Interview', { interview_on: '2026-12-30', replies: [thu] }, day('2026-12-31', '2027-01-02', '2027-01-05')), ['chase', '2027-01-14']);
   assert.equal(next('Interview', { interview_on: '2026-12-30' }, day('2026-12-31', '2027-01-02', '2027-01-05')), 'stop');
-  assert.deepEqual(next('Interview', { interview_on: '2027-01-08' }, { nextFollowupDate: '2027-01-11', followups: [{ num: 1, date: '2027-01-08', notes: 'Your answer' }] }), ['thank_you', '2027-01-08'], 'an answer that morning is no thank-you');
+  assert.deepEqual(next('Interview', { interview_on: '2027-01-08' }, { nextFollowupDate: '2027-01-11', followups: [{ num: 1, date: '2027-01-08', notes: 'Your reply' }] }), ['thank_you', '2027-01-08'], 'an answer that morning is no thank-you');
 });
 
 test('what they wrote lately makes a draft for before it out of date, and a test that is in answers the message it came with', () => {

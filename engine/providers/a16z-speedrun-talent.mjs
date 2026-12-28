@@ -403,15 +403,22 @@ export default {
       const url = `${FEED_BASE}?${params}`;
       // redirect:'error' prevents SSRF via server-side redirects.
       // Retried on transient upstream failures (5xx/timeout): this board
-      // paginates into the hundreds of pages, so a single blip mid-sweep used
-      // to abort the whole provider and return NOTHING. Retries are bounded
-      // and, once exhausted, the error still propagates — a silent partial
-      // board would be worse than an loud empty one.
-      const json = await fetchJsonWithRetry(ctx, url, { redirect: 'error' });
-      if (!json || !Array.isArray(json.jobs)) {
-        throw new Error(
-          `a16z-speedrun-talent: unexpected API response on page ${page} — expected { jobs: [...] }, got keys: [${json ? Object.keys(json).join(', ') : 'null'}]`,
-        );
+      // paginates into the hundreds of pages, so a single blip mid-sweep is
+      // likely. A page after the first that still fails keeps the pages read
+      // and marks the board partial.
+      let json;
+      try {
+        json = await fetchJsonWithRetry(ctx, url, { redirect: 'error' });
+        if (!json || !Array.isArray(json.jobs)) {
+          throw new Error(
+            `a16z-speedrun-talent: unexpected API response on page ${page} — expected { jobs: [...] }, got keys: [${json ? Object.keys(json).join(', ') : 'null'}]`,
+          );
+        }
+      } catch (err) {
+        if (page === 0 || probing) throw err;
+        console.error(`⚠️  a16z-speedrun-talent: ${fallbackCompany} truncated at page ${page + 1} (${out.length} jobs): ${err.message}`);
+        markTruncated(out, 'fetch-error', { fetched: out.length });
+        break;
       }
       for (const j of json.jobs) {
         const normalized = normalizeSpeedrunJob(j, fallbackCompany);

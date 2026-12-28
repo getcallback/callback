@@ -41,12 +41,12 @@ export function Talk({ view, act, busy, error, onStart }: { view: Meeting; act: 
         <div className="mt-6">
           <Ask q={q} busy={busy} button="Next" onAnswer={answer}>
             {/* With something ticked for them, or where nothing is an answer, Next already is the way past. */}
-            {!q.needed && !q.suggested.length && q.id !== "never" && <Button variant="ghost" className="order-last" disabled={busy} onClick={() => void answer({ picked: [], said: "", skipped: true })}>Skip</Button>}
+            {!q.needed && !q.suggested.length && q.id !== "never" && <Button variant="ghost" className="order-last" disabled={busy} onClick={() => answer({ picked: [], said: "", skipped: true })}>Skip</Button>}
           </Ask>
         </div>
       </div>
       {error && <Note kind="problem" title={error} className="mt-6" />}
-      {failed && !error && <Note kind={failed.limit ? "plain" : "problem"} title={`I could not read your answer about “${failed.name}”. ${failed.problem}`} className="mt-6" action={!failed.final && <Button size="sm" variant="secondary" disabled={busy} onClick={() => void act({ do: "retry" })}>{failed.limit ? "Try now" : "Try again"}</Button>} />}
+      {failed && !error && <Note kind={failed.limit ? "plain" : "problem"} title={`I could not read your answer about “${failed.name}”. ${failed.problem}`} className="mt-6" action={!failed.final && <Button size="sm" variant="secondary" disabled={busy} onClick={() => act({ do: "retry" })}>{failed.limit ? "Try now" : "Try again"}</Button>} />}
       {looking && <p className="mt-10 text-sm text-quiet">{looking}</p>}
     </>
   );

@@ -162,6 +162,20 @@ await check('fetch() surfaces HTTP 400 JSON errors from /jobs/api/search cleanly
   );
 });
 
+await check('a search keeps the pages read when its third page fails', async () => {
+  let calls = 0;
+  const jobs = await himalayas.fetch({ name: 'Himalayas Search', provider: 'himalayas', q: 'engineer' }, {
+    sleep: async () => {},
+    fetchJson: async () => {
+      if (++calls > 2) throw Object.assign(new Error('page unavailable'), { status: 404 });
+      return { jobs: Array.from({ length: 20 }, (_, i) => job(calls * 20 + i)), offset: (calls - 1) * 20, limit: 20, totalCount: 100 };
+    },
+  });
+  assert.equal(calls, 3);
+  assert.equal(jobs.length, 40);
+  assert.deepEqual(jobs.truncated, { fetched: 40, reason: 'fetch-error' });
+});
+
 await check('fetch() respects probe maxPages without retrying or marking truncated', async () => {
   let calls = 0;
   const jobs = await himalayas.fetch(

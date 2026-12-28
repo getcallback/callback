@@ -429,15 +429,15 @@ const WORK = {
   async morning(_, step, input, { kept, addedAt }) {
     const since = Date.now() - Date.parse(kept?.since) < PAGES_HOLD_MS ? kept.since : addedAt; // started again after a stop, it is the same look
     step('Starting', { since });
-    const { found, good } = await morning(getCallbackRoot(), { step, since, auto: Boolean(input?.auto), asked: () => WORK.find('all', step, { since: 14 }, { kept }) });
+    const { found, good } = await morning(getCallbackRoot(), { step, since, auto: Boolean(input?.auto), asked: () => WORK.find('all', step, {}, { kept }) });
     return { found, good };
   },
-  /** `since`: only posts this many days old, for the run each morning. When Claude stopped me after the pages, I go on with the reading and do not get the pages again. */
-  async find(_, step, input, { kept }) {
+  /** When Claude stopped me after the pages, I go on with the reading and do not get the pages again. */
+  async find(_, step, _input, { kept }) {
     let pages = kept?.pages;
     if (!pages || Date.now() - Date.parse(pages.at) > PAGES_HOLD_MS) {
       step('Checking hiring pages');
-      const { stdout } = await script('agent/sources.mjs', input?.since ? ['--since', String(input.since)] : [], countIn(/(\d+)\/(\d+) sources done/g, (done, all) => `Checked ${done} of ${all} hiring pages`, step));
+      const { stdout } = await script('agent/sources.mjs', [], countIn(/(\d+)\/(\d+) sources done/g, (done, all) => `Checked ${done} of ${all} hiring pages`, step));
       pages = { at: new Date().toISOString(), warnings: stdout.trim().split('\n').slice(0, -1) }; // the last line counts the new jobs
     }
     step('Reading the new jobs', { pages });

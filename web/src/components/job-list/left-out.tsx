@@ -33,7 +33,7 @@ export function LeftOut({ query, searched, none, onPick }: { query: string; sear
     <details open={open} onToggle={(event) => setOpen(event.currentTarget.open)} className="mt-6 border-t border-line pt-2">
       <summary className="text-sm font-semibold">Jobs I left out by their title</summary>
       <p className="text-sm text-quiet">I did not read these. When you change what you want, I look once more at the ones from the last 30 days.</p>
-      {failed ? <p role="alert" className="mt-3 text-sm text-problem">That did not load. <button type="button" onClick={() => setAgain(again + 1)} className="link finger:min-h-11">Try again</button></p>
+      {failed ? <p role="alert" className="mt-3 text-sm text-problem">That did not load. <button type="button" onClick={() => { setFailed(false); setAgain(again + 1); }} className="link finger:min-h-11">Try again</button></p>
         : !left ? <p role="status" className="mt-3 text-sm text-quiet">One moment.</p>
         : <>
           <p role="status" className="mt-3 text-sm text-quiet">{!left.total ? (query ? `Nothing left out has “${query}” in it.` : "There are none now.") : more > 0 ? `The newest ${left.jobs.length} of ${left.total.toLocaleString("en-IN")}.${searched ? " The search at the top finds the others." : ""}` : null}</p>
@@ -56,7 +56,7 @@ function OneLeft({ job: { id, title, company, place, why }, onPick }: { job: Lef
       {wrong && <p role="alert" className="mt-1 text-problem">{wrong}</p>}
       {item?.status === "done" ? <button type="button" onClick={() => onPick(String(item.result?.job ?? id))} className="link mt-1 finger:min-h-11">See the job</button>
         : item && item.status !== "failed" ? <p role="status" className="mt-1 text-quiet">{item.status === "waiting" ? `${item.error} I read it when it is back.` : `${item.step ?? "I read it next"}.`}</p>
-        : <Button size="sm" variant="secondary" className="mt-2" aria-label={`Read it: ${name}`} onClick={async () => setProblem(await askAgent("reread", id, `Reading ${name}`))}>Read it</Button>}
+        : <Button size="sm" variant="secondary" className="mt-2" aria-label={`Read it: ${name}`} onClick={async () => setProblem(await askAgent("reread", id, `Reading ${name}`))}>Read it for me</Button>}
     </li>
   );
 }
