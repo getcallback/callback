@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { count, doing, kept, progress } from "../../src/components/start/looking.ts";
+import { count, doing, here, kept, progress, stepAt } from "../../src/components/start/looking.ts";
 
 test("the line about the first search never says I am looking once it has stopped", () => {
   const look = { stage: "search", found: 0, missed: false, chosen: 0, read: 0, good: 0, best: [], boards: null, now: null, quiet: 0, preparing: [], stopped: null };
@@ -35,4 +35,16 @@ test("the count of the first questions goes up by one, and holds only what I rea
   assert.equal(count(ask("work", "where", "own1", "pay", "lowest", "never"), "where"), "2 of 6");
   assert.deepEqual(counts(ask("work", "where", "permit:India?", "own1", "pay", "lowest", "never")).slice(2), ["3 of 6", "4 of 6", "5 of 6", "6 of 6"], "nobody is asked whether they may work at home");
   assert.deepEqual(counts(ask("work", "where", "where+", "permit:Germany", "own1", "pay?", "never")), ["1 of 4", "2 of 4", null, null, "3 of 4", "4 of 4"]);
+});
+
+test("the step before is still there to go back to, and one that is gone leads to where the meeting is", () => {
+  const talk = { moment: "talk", questions: [{ id: "work", answered: true }, { id: "where", answered: false }, { id: "pay", answered: false }] };
+  const plan = { moment: "plan", questions: talk.questions.map((q) => ({ ...q, answered: true })) };
+  assert.deepEqual([{ moment: "cv" }, { ...talk, moment: "reading" }, talk, plan].map(here), ["file", "reading", "where", "plan"]);
+  for (const step of ["work", "pay", "introduction", "file", "tell"]) assert.equal(stepAt(talk, step), step);
+  assert.deepEqual([stepAt(talk, "plan"), stepAt(talk, "pay+"), stepAt(talk, "reading")], ["where", "where", "where"]);
+  assert.deepEqual([stepAt(plan, "pay"), stepAt(plan, "plan")], ["pay", "plan"], "from the last page Back goes to the last question");
+  assert.equal(stepAt({ moment: "cv" }, "paste"), "paste");
+  assert.equal(stepAt({ ...talk, moment: "introduction" }, "work"), "introduction", "a new CV has to be agreed to first");
+  assert.equal(stepAt({ ...plan, moment: "job" }, "file"), "job", "with the first job the meeting is over");
 });

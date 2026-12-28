@@ -1,4 +1,4 @@
-import type { Look, Question, Stopped } from "./types";
+import type { Look, Question, Stopped, View } from "./types";
 
 export const some = (n: number, one: string, more: string) => `${n.toLocaleString("en-IN")} ${n === 1 ? one : more}`;
 
@@ -43,4 +43,17 @@ export function count(questions: Pick<Question, "id" | "known" | "follows">[], o
   const own = asked(questions, open).filter((q) => !q.follows && !q.id.startsWith("permit:"));
   const at = own.findIndex((q) => q.id === open);
   return at < 0 ? null : `${at + 1} of ${own.length}`;
+}
+
+/** The ways to give me a CV. */
+export type Way = "file" | "paste" | "tell";
+const WAYS = ["file", "paste", "tell"];
+export const isWay = (step: string): step is Way => WAYS.includes(step);
+/** Where the meeting is by itself: a way to give the CV, the next question, or the page of the moment. */
+export const here = (view: View): string => (!("questions" in view) ? "file" : view.moment === "talk" ? view.questions.find((q) => !q.answered)!.id : view.moment);
+/** The step they see: the one they went to, for as long as the meeting has it. */
+export function stepAt(view: View, at: string): string {
+  if (!("questions" in view)) return isWay(at) ? at : here(view);
+  const open = view.moment === "talk" || view.moment === "plan";
+  return (view.moment !== "job" && isWay(at)) || (open && (at === "introduction" || view.questions.some((q) => q.id === at))) ? at : here(view);
 }
