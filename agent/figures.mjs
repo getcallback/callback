@@ -97,6 +97,7 @@ export function read(text) {
     const rest = (clue ? front.slice(0, front.toLowerCase().search(clue)) : front).trimEnd();
     const dated = plain && !mark && ((/^(?:19|20)\d\d$/.test(n)) || (value < 32 && [before, after].some((one) => MONTH.test(one.toLowerCase()))));
     const named = plain && !mark && !clue && !(value > 0 && value < 1) && /[\p{L}@#]$/u.test(front) && (/[@#]$/.test(front) || WHICH.test(before.toLowerCase()) || extractSkills(before).size > 0 || (/^\p{Lu}/u.test(before) && /[\p{L}\p{N},]\s+\S+$/u.test(front)));
+    if (plain && ((value < 10 && /\b(?:these|those)$/i.test(front)) || (value === 2 && /\bthe$/i.test(front) && (!after || LINK.test(after.toLowerCase()))))) return; // "these two systems" and "compared the two" are the ones named before
     if (!Number.isFinite(value) || /^0\d/.test(n) || dated || named) { figures.push({ said: n, which: true, value }); return; }
     const kind = share || (plain && value > 0 && value < 1) ? '%' : times ? 'x' : time ? 'time' : bytes ? 'bytes' : sign || money ? 'money' : 'count';
     const nouns = [];
@@ -111,6 +112,7 @@ export function read(text) {
       size: (scale ? scaleOf(scale.trim().toLowerCase()) ?? 1 : 1) * (time ? secondsIn(time.toLowerCase()) : bytes ? 1000 ** ' KMGTP'.indexOf(bytes) : 1), value: kind === '%' && !share ? value * 100 : value,
       currency: kind === 'money' ? moneyIn(token[0])[0]?.currency : null, years: /^y/i.test(time ?? ''), lasted: lead.match(/\b(for|in|over)(?: (?:about|around|over|nearly|almost|more than|the (?:last|past)))?\s+$/i)?.[1].toLowerCase(), who: /^y/i.test(time ?? '') ? rest.match(/.*\b(?:who|which|that|where)\b([^.;:]*)$/is)?.[1] : null, across: kind === 'count' && /\bover$/i.test(front), back: /\bof (?:the|those|these)$/i.test(rest), crew: /\b(?:team|group|squad|crew) of$/i.test(rest), alone: loose && !nouns.length, scaled: Boolean(scale), joined: /^-\p{L}/u.test(tail) && !time,
       per: tail.match(/^(?:\s+[\p{L}-]+){0,4}?\s*(?:\b(?:per|an?|each|every)\s+|\/\s?)(second|sec|s|minute|min|hour|day|week|month|quarter|year)\b/iu)?.[1].toLowerCase().replace(/^(?:s|sec|min)$/, (short) => (short === 'min' ? 'minute' : 'second')) ?? null,
+      span: /\b(?:for|in|over)$/i.test(rest), others: /^(?:\s+[\p{L}-]+)?\s+(?:for|by|with|from) (?:an?|the|our|other)\b/iu.test(tail), against: /\b(?:against|versus|vs\.?|instead of)$/i.test(rest), since: /(?:[,(]|\b(?:down|up))\s*from$/i.test(rest),
       role: /^(?:\s+[\p{L}-]+){0,3}\s*(?:->|→)/u.test(tail) || /\b(?:from|(?:was|were)(?: taking| at)?|against|versus|vs\.?|instead of)$|\b(?:before (?:this|that|it)|earlier)\b[^.,;]{0,30}$/i.test(rest) || /^[^.;\d]{0,30}\bnow\b/i.test(tail) ? 'from' : /(?:\b(?:to|now(?: (?:it )?(?:is|takes?|at))?)|->|→)$|\bafter (?:this|that|it)\b[^.,;]{0,20}$/i.test(rest) ? 'to'
         : /\b(?:by|down|up)$/i.test(rest) || new RegExp(`^\\s*(?:${CHANGE}|down|up|${MOVE})\\b`, 'i').test(tail) ? 'by' : null,
     });
@@ -122,6 +124,10 @@ export function read(text) {
     const other = one.role === 'from' ? (next?.role === 'to' ? one.alone && !next.alone && next : one.alone && last) : one.role === 'to' && one.alone && last;
     // "600 students installed it, and about 200 used it": those are students too.
     if (one.alone && one.kind === 'count' && last?.kind === 'count' && one.did && Number(one.n) <= last.value) one.nouns = last.nouns;
+    // "6 minutes against 110" says from 110 to 6, so the one it is held against is where it went.
+    if (one.against && !one.others && last && !last.role && (one.alone || (one.kind === last.kind && one.kind !== 'count'))) last.role = 'to';
+    // "25 kg a day, from 40 kg before".
+    if (one.since && last && !last.role && next?.role !== 'to' && (one.alone || (one.kind === last.kind && (one.kind !== 'count' || shares(one, last) > 0)))) last.role = 'to';
     if (other && !(one.kind === '%' && other.kind === 'count')) Object.assign(one, { kind: other.kind, nouns: other.nouns, years: other.years, per: one.per ?? other.per, value: Number(one.n), size: one.scaled ? one.size : other.kind === 'time' || other.kind === 'bytes' || (other === next && Number(one.n) < 1000) ? other.size : 1 });
   });
   for (const one of counted) one.value *= one.size;
@@ -130,7 +136,7 @@ export function read(text) {
     if (!one.role || !next || [one.role, next.role].sort().join() !== 'from,to') return;
     const [from, to] = one.role === 'from' ? [one, next] : [next, one];
     from.pair = to.pair = true;
-    to.was = from.value;
+    [to.was, from.now] = [from.value, to.value];
   });
   // "Used by 12 teams" and "feedback from 12 teams" say nothing about a change.
   for (const one of counted) if (one.kind === 'count' && !one.pair) one.role = null;
@@ -242,7 +248,12 @@ function proofs(line, own) {
     // And where theirs gives a figure of before and one of now, "now" in front of this one says which.
     const isNow = /\bnow\b/i.test((line.split(/[,;:]\s+/).find((piece) => piece.includes(said.said)) ?? '').split(said.said)[0]);
     const same = (part, one) => (said.kind === 'time' && inTheirWords(line, said, part.line, one)) || (isNow && one.pair && one.role === 'to' && sharedWords(line, part.line) >= 2);
-    const first = top.find(({ part, one }) => same(part, one) || (one.did && shares(said, one) > 0 && ` ${flat(line)} `.includes(` ${flat(one.did)} `)) || !rivals.some((other) => other.part === part && !unlike(said, other.one) && (same(part, other.one) || (shares(said, other.one) >= shares(said, one) && inPlace(part, other.one) > inPlace(part, one) * 1.1))));
+    // One end of "from 110 minutes to 6" is no "in 2 months", "$4K a month" no sum without a month, and a sum that the line gives too, for its own month, is not this one.
+    const oneClause = ({ line: text }, ...two) => { const [a, b] = two.map(({ said: own }) => [text.indexOf(own), own.length]).sort((x, y) => x[0] - y[0]); return a[0] >= 0 && !/[,;:]|\band\b/i.test(text.slice(a[0] + a[1], b[0])); };
+    const unalike = (part, one, other) => !other.pair && ((said.pair && one.pair && other.span && near(said.was ?? said.now, one.was ?? one.now)) || (said.per && one.per === said.per && !other.per && oneClause(part, one, other)) || figures.some((own) => own !== said && own.per && own.per === other.per && own.kind === other.kind && near(own.value, other.value)));
+    // "$40 a month" is no $40 that stands beside a "$1.1K a month".
+    const onceOnly = (part, one) => said.per && !one.per && !one.pair && one.kind !== 'count' && part.figures.some((other) => other.kind === one.kind && other.per === said.per && oneClause(part, one, other));
+    const first = top.filter(({ part, one }) => !onceOnly(part, one)).find(({ part, one }) => same(part, one) || (one.did && shares(said, one) > 0 && ` ${flat(line)} `.includes(` ${flat(one.did)} `)) || !rivals.some((other) => other.part === part && !unlike(said, other.one) && !unalike(part, one, other.one) && (same(part, other.one) || (shares(said, other.one) >= shares(said, one) && inPlace(part, other.one) > inPlace(part, one) * 1.1))));
     if (!first) return elsewhere;
     // "The yearly bill" is not the monthly one.
     // In "before it was 40 kg a day, and now it is 25 kg" both are a day.

@@ -336,8 +336,8 @@ export async function morning(root = getCallbackRoot(), { look = lookOutside, st
   await part('Putting aside what nobody answered', async () => putAside(await applicationsNow(root), root));
   await part('Writing the messages that are due', async () => draftMessages(await applicationsNow(root), root));
   if (!rests) await part('Finding who to write to', async () => findMissingPeople(await applicationsNow(root), root));
-  // A permit that ended yesterday may stand on a CV, and one from before an update may lack a line.
-  if (!rests) await part('Looking over your CVs', () => printAgain(root));
+  // A permit that ended yesterday may stand on a CV, and one from before an update may lack a line, or still ask about one that I can prove today.
+  if (!rests) await part('Looking over your CVs', async () => { await (await import('./cv.mjs')).checkMarksAgain(root); await printAgain(root); });
   if (!rests && !problems.some((line) => line.startsWith(FINDING))) {
     await part(`${LEARNING} how you write`, () => lookForHabits(root, ask && { ask }));
     await part(`${LEARNING} what you pass on`, () => lookForLimits(root, ask && { ask }));

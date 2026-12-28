@@ -18,7 +18,8 @@ const NOT_SENT = /^(?:ready|looked)$/;
 const skillsIn = (words) => [...extractSkills(words), ...Object.entries(TOPICS).filter(([, re]) => re.test(words)).map(([name]) => name)];
 /** What of the things a job asks for these words show. */
 const shown = ({ skills, keywords }, words) => { const has = skillsIn(words); return [...skills.filter((skill) => has.includes(skill)), ...keywords.filter((word) => !skillsIn(word).length && inHistory(word.split(/\s+/), words))]; };
-const waiting = (root) => loadApplications(root).filter(({ stage, job_id: job }) => job && NOT_SENT.test(stage)).flatMap((one) => { const kit = loadKit(one.n, root); return kit?.cv?.json && kit.evaluation ? [{ ...one, kit }] : []; });
+/** The applications that are written and not sent, each with its page. */
+export const waiting = (root) => loadApplications(root).filter(({ stage, job_id: job }) => job && NOT_SENT.test(stage)).flatMap((one) => { const kit = loadKit(one.n, root); return kit?.cv?.json && kit.evaluation ? [{ ...one, kit }] : []; });
 
 /** Remember which of them ask for these new lines of their history. */
 export function noteAdded(lines, root = getCallbackRoot()) {

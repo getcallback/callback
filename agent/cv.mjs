@@ -14,6 +14,9 @@ import { injectThemeStyle, readStyleTokens } from '../engine/theme-style.mjs';
 import { resolvePdfIndexPath, writeFileAtomic } from '../engine/tracker-utils.mjs';
 import { byFacts, lineSaying, projectLines } from '../web/src/lib/cv-page/edits.mjs';
 import { askClaude } from './claude.mjs';
+import { loadPost } from './job-reads.mjs';
+import { readJson, saveKit } from './kits.mjs';
+import { waiting } from './more-on-cvs.mjs';
 import { onPage, plainSkills, RANK, titlesIn, unheldDegree } from './claims.mjs';
 import { whoHires } from './companies.mjs';
 import { run, slug, today } from './evaluate.mjs';
@@ -227,6 +230,7 @@ export function unproven(payload, approved, facts, post = '') {
   const { title } = payload.candidate;
   const figures = wrongFigures(lines, all, own);
   const skills = newSkills(payload.skills, approved, own);
+  const parts = togetherIn(facts, approved);
   const claims = onPage([...lines, ...(payload.projects ?? []).filter((project) => project.badge).map((project) => project.badge)], own.join('\n\n'), approved);
   return {
     wrong: problems(
@@ -234,7 +238,7 @@ export function unproven(payload, approved, facts, post = '') {
       foreignName([...payload.projects.map((p) => p.name), ...payload.awards.map((a) => a.title), ...payload.certifications.map((c) => c.title)], own),
       unknownName([namesOnly(title, post), ...lines], all), droppedCredit(lines, own), figures.wrong, ledNobody(lines, own), claims.wrong, plainSkills(payload.skills ?? [], facts), skills.wrong,
     ),
-    fresh: [...newWording(lines, own).filter((sentence) => !inOnePart(sentence, historyParts(facts))), ...figures.unsure, ...claims.unsure, ...skills.fresh, ...(newNames(title, all).length ? [title] : [])],
+    fresh: [...newWording(lines, own).filter((sentence) => !inOnePart(sentence, parts)), ...figures.unsure, ...claims.unsure, ...skills.fresh, ...(newNames(title, all).length ? [title] : [])],
   };
 }
 
@@ -353,9 +357,18 @@ export function factFixes({ invented = [], unsupportedFacts = [], forbidden = []
   ].join('\n');
 }
 
+const figuresOf = (text) => new Set((text.match(/\d[\d.,]*\d/g) ?? []).filter((n) => !/^(?:19|20)\d\d$/.test(n)));
+/** What belongs together in all they told me: each part of their history, and each line of the CV they approved with the lines that give two of its figures, because those are about the same work. */
+const togetherIn = (facts, approved) => {
+  const own = historyLines(facts).map((line) => ({ line, figures: figuresOf(line) }));
+  return [...historyParts(facts), ...(approved ? plainLines(approved) : []).map((line) => {
+    const figures = figuresOf(line);
+    return [line, ...own.filter((other) => figures.intersection(other.figures).size > 1).map((other) => other.line)].join('\n');
+  })];
+};
 /** The sentences of `lines`, as they read on this page, that bring together what their history says of different work: true or not, a rule cannot tell. */
-export function mixed(lines, payload, facts) {
-  const parts = historyParts(facts);
+export function mixed(lines, payload, facts, approved = null) {
+  const parts = togetherIn(facts, approved);
   const page = plainLines(payload);
   return lines.flatMap((line) => sentences(page.find((own) => standsIn(line, own)) ?? line)).filter((sentence) => !inOnePart(sentence, parts));
 }
@@ -524,7 +537,7 @@ async function canDraw() {
 }
 
 /**
- * Check a CV and turn it into a PDF. `fill` is in percent of one page at the usual size, so 140 is a second page that is 40% full. `most`: the pages it may take. `vouched`: lines of it that they say are true, which their history does not have yet.
+ * Check a CV and turn it into a PDF. `fill` is in percent of one page at the usual size, so 140 is a second page that is 40% full. `most`: the pages it may take, and 0 when the lines are only checked and nothing is printed. `vouched`: lines of it that they say are true, which their history does not have yet.
  * @returns {Promise<{ wrong: string, needs: string | null, facts?: object } | { polish: string | null, fill: number | null, unsure: string[] }>}
  *   `wrong` must be fixed. `needs`: the same for them to read, when only they can fix it. `facts`: the claims their history does not hold. `polish` would only make the page look better. `unsure`: lines for them to check.
  */
@@ -561,12 +574,13 @@ export async function buildCv(payload, { json, html, pdf }, most = pagesOf(), vo
       const against = { ...facts, unsupportedFacts: facts.unsupportedFacts.filter((fact) => !open.includes(fact)) };
       return failed(factFixes(against), against);
     }
-    unsure = mixed(open.filter(({ kind }) => kind === 'drift').map(({ line, value }) => line ?? value), payload, known)
+    unsure = mixed(open.filter(({ kind }) => kind === 'drift').map(({ line, value }) => line ?? value), payload, known, approved)
       .map((line) => line.replace(/ +(?=[,;:)]|\.(?:\s|$))/g, '')); // a word in bold leaves a space behind
     const page = readFileSync(html, 'utf8');
     const voice = voiceTellMessage(voiceIssues(page, `${readFileSync(path.join(getCallbackRoot(), 'cv.md'), 'utf8')}\n${candidateOwnWords(getCallbackRoot())}`), 'the CV');
     if (voice) return failed(voice);
     await script('engine/verify-ats.mjs', html);
+    if (!most) return { polish: null, fill: null, unsure };
     printed = last = await print();
     ({ fill } = printed);
     const larger = largerType();
@@ -683,6 +697,25 @@ export const workLeft = ({ polish, fill }, more) => {
   const asked = more && (fill > 100 || fill < HALF_EMPTY || (fill < FULL && fill + (more * 200) / LINES.a4 >= FULL)) ? polish : polish?.replace(/Page fill:.*?(?=Line check|$)/s, '');
   return asked && !/^(?:\s*Line check: (?:(?!Line check).)* ends on a line holding only a word or two)*\s*$/s.test(asked) ? asked : null;
 };
+
+/** The lines on their CVs, of applications not sent yet, that wait for "Is this true of you?", checked once more. A later version of me can prove one, or something they told me since. Without Claude. */
+export async function checkMarksAgain(root = getCallbackRoot()) {
+  const facts = theirWords(knownOf(root));
+  for (const { n, job_id, kit: { cv } } of waiting(root).filter(({ kit }) => kit.cv.new_wording?.length)) {
+    const page = readJson(path.join(root, cv.json));
+    if (!page) continue;
+    const draft = draftFiles(root);
+    try {
+      const { wrong, fresh } = unproven(page, approvedCv(root), facts, loadPost(job_id, root) ?? '');
+      const built = await buildCv(page, draft, 0);
+      if (wrong || built.wrong) continue; // what no longer passes keeps its marks
+      const open = new Set([...fresh, ...built.unsure].map(flat));
+      saveKit(n, (now) => ({ cv: { ...now.cv, new_wording: now.cv.new_wording.filter((line) => open.has(flat(line))) } }), root);
+    } finally {
+      draft.clear();
+    }
+  }
+}
 
 /**
  * @param {{ number: string, job: object, post: string, evaluation: object, step?: (text: string) => void, wish?: string, asked?: string | null, byThem?: boolean, now?: object, asks?: { need: string, line: string | null }[], stillWanted?: () => boolean, ask?: typeof askClaude }} input
