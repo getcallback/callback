@@ -46,7 +46,7 @@ test('the CV in the demo passes every check a real one goes through, and so do t
 test('opening the interview in the demo asks Claude for nothing, because its plan is there', async () => {
   const { planAhead, viewSession } = await import('../../agent/interview.mjs');
   const { listWork } = await import('../../agent/work.mjs');
-  const { n } = loadApplications(root).find((a) => a.stage === 'interview');
+  const { n } = loadApplications(root).find((a) => a.company === 'Oakline Health');
   const { plan, working, problems } = viewSession(planAhead(n, root), root);
   assert.deepEqual([working.plan, problems.plan, listWork(root)], [false, null, []]);
   const { checkPlan } = await import('../../agent/interview-ai.mjs');
