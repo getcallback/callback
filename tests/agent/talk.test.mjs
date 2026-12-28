@@ -154,3 +154,25 @@ test('what they said outside the talk makes lines for their CV too, once', async
   assert.equal(from.length, 2);
   assert.deepEqual((await writeLines(() => {}, root, () => assert.fail('nothing is left to write'))).lines, []);
 });
+
+test('what they say while I choose the questions is not asked again', async (t) => {
+  const root = home(t);
+  writeFileSync(path.join(root, 'data/first-meeting.json'), JSON.stringify({ done: new Date().toISOString(), first: null }));
+  t.mock.method(console, 'error', () => {});
+  const quick = { ask: 'What did a wrong order cost?', line: LINE, kind: 'changed', quick: true };
+  /** They answer the first question while the others are chosen. `reads`: how I hear that answer, with the new ones to come. */
+  const planned = async (reads) => {
+    askInTalk([quick], root);
+    await planTalk(() => {}, root, async (call) => {
+      if (!('questions' in call.schema.properties)) return reads(call);
+      await answerTalk(id(root, quick.ask), { words: 'A day of work, and 40 people use the screens' }, root, { ask: heard() });
+      return { questions: [{ ...HOW_MANY, best: true }, { ...BEFORE, best: true }] };
+    });
+    return states(root).map(([ask]) => ask);
+  };
+  let prompt;
+  assert.deepEqual(await planned(async (call) => { prompt = call.prompt; return { known: [1], follow_up: null }; }), [quick.ask, BEFORE.ask]);
+  assert.match(prompt, /40 people use the screens[\s\S]*<coming>\n1\. [^\n]*How many people use the order screens\?\n2\. /);
+  rmSync(path.join(root, 'data/questions.json'));
+  assert.deepEqual(await planned(async () => { throw new Error('no Claude'); }), [quick.ask, HOW_MANY.ask, BEFORE.ask], 'without Claude nothing is left out');
+});

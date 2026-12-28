@@ -12,7 +12,7 @@ const { withDates } = await import('../../agent/grow.mjs');
 const { makeDemo } = await import('../../agent/demo.mjs');
 const { loadApplications } = await import('../../agent/applications.mjs');
 const { loadKit, saveKit } = await import('../../agent/kits.mjs');
-const { readProfile } = await import('../../agent/person.mjs');
+const { approvedCv, readProfile } = await import('../../agent/person.mjs');
 const { answerVisa } = await import('../../agent/sponsor.mjs');
 const { writeApplication } = await import('../../agent/application.mjs');
 const { printAgain } = await import('../../agent/questions.mjs');
@@ -41,6 +41,46 @@ test('a contact detail they gave one CV alone stays on it, and the others follow
   const main = { candidate: { name: 'Tara Quill', email: 'new@example.com', phone: '1' }, experience: [] };
   const made = (own) => withDetails({ candidate: { name: 'Tara Quill', email: 'old@example.com', phone: '1', ...own && { own } }, experience: [] }, main, { where: {} }, root).candidate;
   assert.deepEqual([made().email, made({ phone: '2' }).phone, made({ phone: '2' }).email], ['new@example.com', '2', 'new@example.com']);
+});
+
+test('a CV made from what they told me gets the place they live in and a phone number in groups, and never a city they only want to work in', (t) => {
+  const home = mkdtempSync(path.join(tmpdir(), 'callback-place-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  for (const folder of ['config', 'data']) mkdirSync(path.join(home, folder));
+  const put = (name, data) => writeFileSync(path.join(home, name), JSON.stringify(data));
+  const page = (intro, { file = 'what you told me', place = 'Berlin, Germany', country = 'India', kept = '' } = {}) => {
+    put('data/first-meeting.json', { file, intro, done: '2026-12-01T10:00:00.000Z' });
+    put('config/profile.yml', { candidate: { full_name: 'Nour Example', email: 'nour@example.com', phone: '+919000000001', location: place }, location: { country, city: 'Berlin' } });
+    put('data/cv-approved.json', { candidate: { name: 'Nour Example', email: 'nour@example.com', phone: '+919000000001', location: kept }, experience: [] });
+    return approvedCv(home).candidate;
+  };
+  const pune = { country: 'India', city: 'Pune' };
+  assert.deepEqual([page(pune), page({ country: 'India', city: null }), page({ country: 'Canada', city: 'Toronto' }), page(pune, { place: '' }), page(pune, { file: 'cv.pdf' }), page(pune, { kept: 'Goa, India' })].map(({ location }) => location),
+    ['Pune, India', 'India', 'India', '', '', 'Goa, India'], 'the country alone when they put it right, and nothing when they took it off or gave a CV without it');
+  assert.equal(page(pune).phone, '+91 90000 00001');
+  assert.equal(readProfile(home).candidate.phone, '+919000000001', 'a form is filled in with the number as they gave it');
+});
+
+test('a phone number in groups prints a CV again, and is nothing that was not true', async (t) => {
+  const home = mkdtempSync(path.join(tmpdir(), 'callback-phone-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  await makeDemo(home, { pdfs: false });
+  const main = path.join(home, 'data', 'cv-approved.json');
+  const cv = JSON.parse(readFileSync(main, 'utf8'));
+  const old = { ...cv, candidate: { ...cv.candidate, phone: '4165550142' } };
+  writeFileSync(main, JSON.stringify(old));
+  const { n } = loadApplications(home).find(({ stage, after }) => stage === 'looked' && !after);
+  mkdirSync(path.join(home, 'output'), { recursive: true });
+  const made = withDetails(withDates(old, readFileSync(path.join(home, 'cv.md'), 'utf8')), withDates(old, readFileSync(path.join(home, 'cv.md'), 'utf8')), loadKit(n, home).evaluation, home);
+  writeFileSync(path.join(home, 'output', 'cv.json'), JSON.stringify(made));
+  saveKit(n, (kit) => ({ cv: { ...kit.cv, json: 'output/cv.json', html: 'output/cv.html', pdf: 'output/cv.pdf' } }), home);
+  const before = countOutdated(home);
+  // This page does not pass my checks, so it is not printed again, and all that is left is what I say of the old one.
+  writeFileSync(path.join(home, 'output', 'cv.json'), JSON.stringify({ ...made, summary: 'Saved $9,999,999 for 77 banks.' }));
+  assert.deepEqual([before > 0, await whyKept(n, home)], [true, null]);
+  // The PDF of their own CV is newer than what they approved, and still has the number in one row.
+  writeFileSync(path.join(home, 'output', 'approved-cv.pdf'), '');
+  assert.equal(countOutdated(home), before + 1);
 });
 
 test('a new CV with a career break, dated like the jobs around it, is not old at once', async (t) => {

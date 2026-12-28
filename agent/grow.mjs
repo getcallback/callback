@@ -20,7 +20,7 @@ import { askClaude } from './claude.mjs';
 import { whoHires } from './companies.mjs';
 import { jobsOf, LISTED, partsOf, plain } from './cv-text.mjs';
 import { wordsNeverGiven } from './figures.mjs';
-import { droppedCredit, flat, historyLines, inventedLink, inventedNumber, inventedQuote, MONTH, newNames, newWording, plainDigits, plainPauses, problems, sentences, standsIn, tookCredit, unknownName, unlinked } from './grounding.mjs';
+import { droppedCredit, flat, historyLines, inHistory, inventedLink, inventedNumber, inventedQuote, MONTH, newNames, newWording, plainDigits, plainPauses, problems, sentences, standsIn, tookCredit, unknownName, unlinked } from './grounding.mjs';
 import { loadJobs, viewOf } from './jobs.mjs';
 import { allKits, readJson, readText, writeWhole } from './kits.mjs';
 import { get } from './logos.mjs';
@@ -94,6 +94,20 @@ export function readGaps(root = getCallbackRoot(), most = WORTH_NAMING, jobs = l
   const named = namedInANo(root, about);
   const first = [...named].map(([skill, no]) => ({ jobs: [], ...gaps.find((gap) => gap.skill === skill), skill, no }));
   return { ...rest, gaps: [...first, ...gaps.filter(({ skill }) => !named.has(skill))].slice(0, most) };
+}
+
+/** The words around a skill that ask for nothing more than the skill. */
+const AROUND = /^(?:no|not|never|has|have|had|is|are|any|the|a|an|and|with|in|on|of|to|for|using|used?|run|shown?|your|cv|experience|knowledge|skills?|work(?:ed|ing)?|hands)$/i;
+/** A line about what they have not done, or would like to do. */
+const NOT_DONE = /\b(?:not|never|want|would|hope|plan(?:ning)? to|(?:am|still|now|started) learning)\b|n['’]t\b|(?:^\W*|[.:]\W+)(?:no|learning)\b/i;
+/** What I missed when I read a post, without what one line of theirs shows by now. A word that their line does not have, as in "Kubernetes in production" or "5 years of Kubernetes", keeps it. */
+export function stillMissing(missing, root = getCallbackRoot()) {
+  const lines = [...historyLines(theirWords(knownOf(root))), ...[readProfile(root).narrative?.superpowers ?? []].flat().map(String)].filter((line) => !NOT_DONE.test(line)).map((line) => ({ line, has: extractSkills(line) }));
+  return missing.filter((gap) => {
+    const skills = [...extractSkills(gap)];
+    const more = (gap.match(/[\p{L}\p{N}][\p{L}\p{N}.+#]*/gu) ?? []).filter((word) => !AROUND.test(word) && !extractSkills(word).size);
+    return !skills.length || !lines.some(({ line, has }) => skills.every((skill) => has.has(skill)) && inHistory(more, line));
+  });
 }
 
 /**

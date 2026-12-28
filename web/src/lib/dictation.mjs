@@ -6,6 +6,13 @@ const STARTS = /(?:^|\n|[.!?…]["”’)\]]*)\s*(?:[-*•]\s+)?$/;
 const SMALL = /^(?:An?|And|As|At|Because|But|By|For|From|If|In|It|My|Of|On|Or|So|That|The|Then|There|They|This|To|We|When|Which|While|With|You)(?=\s|$)/;
 /** A full stop inside what they said, but not the one of "e.g." or "10 a.m.". */
 const INSIDE = /(?<!\b(?:e\.g|i\.e|etc|vs|a\.m|p\.m))([.!?…]\s+)(\p{Ll})/gu;
+/** Japanese, Chinese and Thai put no space between two words. */
+const UNSPACED = /[\p{scx=Hani}\p{scx=Hira}\p{scx=Kana}\p{scx=Thai}]/u;
+const spaced = (left, right) => !UNSPACED.test(left) || !UNSPACED.test(right);
+const WORDS = new Intl.Segmenter(undefined, { granularity: "word" });
+/** Where each word begins: after a space, or where the word lists of the platform say so. */
+const beginnings = (text) => [...text.matchAll(/\S+/g)].flatMap(({ 0: piece, index }) => (UNSPACED.test(piece) ? [...WORDS.segment(piece)].filter(({ isWordLike }) => isWordLike).map((word) => index + word.index) : index));
+export const countWords = (text) => beginnings(text).length;
 
 /** What they said, as it has to stand between what is before the caret and what is after it. */
 export function joined(before, said, after) {
@@ -13,11 +20,9 @@ export function joined(before, said, after) {
   if (!words) return "";
   words = STARTS.test(before) ? words[0].toUpperCase() + words.slice(1) : words.replace(SMALL, (word) => word.toLowerCase());
   if (/^\s*[\p{Ll},;:.!?)]/u.test(after)) words = words.replace(/\.$/, ""); // the sentence goes on
-  const space = before && !/[\s([“‘/-]$/.test(before) && !/^[,.;:!?)]/.test(words) ? " " : "";
-  return space + words + (/^[\p{L}\p{N}(“]/u.test(after) ? " " : "");
+  const space = before && !/[\s([“‘/-]$/.test(before) && !/^[,.;:!?)]/.test(words) && spaced(before.at(-1), words[0]) ? " " : "";
+  return space + words + (/^[\p{L}\p{N}(“]/u.test(after) && spaced(words.at(-1), after[0]) ? " " : "");
 }
-
-const count = (words) => words.split(/\s+/).filter(Boolean).length;
 
 /**
  * Puts words into a box while they are said. `type(from, to, text)` writes like a hand does, so the page saves it and Undo takes it
@@ -31,12 +36,11 @@ export function typist(box, type) {
     write(words, late = false) {
       if (from < 0 || touched()) {
         if (late && from >= 0) return;
-        if (from >= 0) settled = count(said);
+        if (from >= 0) settled = countWords(said);
         [from, was, whole] = [box.selectionStart, box.value.slice(box.selectionStart, box.selectionEnd), box.value];
       }
       said = words;
-      // shortcut: counted in words, so in a language without spaces the rest of that phrase is left out. Count with Intl.Segmenter if somebody needs it.
-      const now = joined(box.value.slice(0, from), words.trim().split(/\s+/).slice(settled).join(" "), box.value.slice(from + was.length));
+      const now = joined(box.value.slice(0, from), words.slice(beginnings(words)[settled] ?? words.length), box.value.slice(from + was.length));
       if (!now || now === was) return;
       let same = 0;
       while (same < was.length && was[same] === now[same]) same++;

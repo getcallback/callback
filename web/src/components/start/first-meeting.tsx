@@ -14,6 +14,7 @@ import type { Copy } from "@/lib/you/types";
 import { FirstJob } from "./first-job";
 import { GiveCv, PROMISE, Reading } from "./give-cv";
 import { Introduction } from "./introduction";
+import { here, isWay, stepAt } from "./looking";
 import { Plan } from "./plan";
 import { Talk } from "./talk";
 import { Sheet } from "./sheet";
@@ -22,6 +23,10 @@ import type { View } from "./types";
 
 /** Null when it did not save, and undefined when it was changed somewhere else, so that sending the same again is their choice. */
 export type Act = (body: Record<string, unknown> | FormData) => Promise<View | null | undefined>;
+
+/** What the history of the browser keeps with each step: its name, the one before it, and how many lie behind it. */
+type Place = { meeting?: string; before?: string; depth: number };
+const placeIn = (state: Partial<Place> | null): Place => ({ meeting: state?.meeting, before: state?.before, depth: state?.depth ?? 0 });
 
 /** How soon to look again, or null when nothing changes by itself. */
 function pace(view: View): number | null {
@@ -45,7 +50,9 @@ export function FirstMeeting({ initial, claude, copies }: { initial: View; claud
   const [busy, setBusy] = useState(false);
   /** Their CV as a picture, and "" while it is drawn, so that nothing beside it moves when it is there. */
   const [paper, setPaper] = useState<string | null>(null);
-  const [another, setAnother] = useState<"file" | "tell" | null>(null);
+  const [at, setAt] = useState(() => here(initial));
+  const step = stepAt(view, at);
+  if (step !== at) setAt(step);
   // Kept, so adding to it does not mean typing it again.
   const [name, setName] = useDraft("first-name");
   const [words, setWords] = useDraft("first-words");
@@ -54,7 +61,29 @@ export function FirstMeeting({ initial, claude, copies }: { initial: View; claud
   // Once the first job is here, nothing of it is typed again.
   const over = view.moment === "job";
   useEffect(() => { if (over) for (const key of Object.keys(localStorage)) if (/^callback:(draft|words):first-/.test(key)) localStorage.removeItem(key); }, [over]);
-  const [back, setBack] = useState(false);
+  const place = useRef<Place>(null);
+  // After every render, because a refresh of the page takes the name off again.
+  useEffect(() => {
+    place.current = { ...(place.current ?? placeIn(window.history.state)), meeting: step };
+    if (window.history.state?.meeting !== step) window.history.replaceState({ ...window.history.state, ...place.current }, "");
+  });
+  useEffect(() => {
+    // Nothing of it can be opened again, so Back leads out of it in one press.
+    if (over && place.current!.depth) window.history.go(-place.current!.depth);
+  }, [over]);
+  useEffect(() => {
+    const back = (event: PopStateEvent) => { if (!event.state?.meeting) return; place.current = placeIn(event.state); setAt(event.state.meeting); };
+    window.addEventListener("popstate", back);
+    return () => window.removeEventListener("popstate", back);
+  }, []);
+  /** Each step they take is one for the browser too, so its Back does what mine does. `back`: to the step before, and never one more to go back over. */
+  const go = useCallback((to: string, back = false) => {
+    const { meeting, before, depth } = place.current!;
+    if (meeting === to) return;
+    if (back && before === to) return window.history.back();
+    if (!back) window.history.pushState({ ...(place.current = { meeting: to, before: meeting, depth: depth + 1 }) }, "");
+    setAt(to);
+  }, []);
   const [account, setAccount] = useState<Account | null>(claude && { installed: claude.installed, old: claude.old, email: claude.signedIn ? "Signed in" : null, limits: null, accounts: [], by_hand: claude.by_hand });
   // An older look that lands after a newer move would put the screen back a step.
   const moves = useRef(0);
@@ -101,8 +130,9 @@ export function FirstMeeting({ initial, claude, copies }: { initial: View; claud
     const form = new FormData();
     form.set(typeof cv === "string" ? "text" : "file", cv);
     if (own) form.set("told", "yes");
-    if (!(await act(form))) return;
-    setAnother(null);
+    const next = await act(form);
+    if (!next) return;
+    go(here(next));
     const drawn = typeof cv !== "string" && /\.pdf$/i.test(cv.name);
     setPaper(drawn ? "" : null);
     if (!drawn) return;
@@ -119,13 +149,17 @@ export function FirstMeeting({ initial, claude, copies }: { initial: View; claud
       </Room>
     );
   }
-  if (!("questions" in view) || another) return <Room>{copies.length > 0 && !another && <BringBack copies={copies} />}<GiveCv found={!another && "found" in view && view.found} own={"told" in view ? view.told || another === "tell" : words.trim() !== ""} busy={busy} error={error} told={told} onTold={setTold} onGive={give} onExisting={() => void act({ do: "existing" })} onCancel={another ? () => setAnother(null) : undefined} /></Room>;
+  /** Agree to it, or answer, and then go where that leads. */
+  const on: Act = async (body) => { const next = await act(body); if (next) go(here(next)); return next; };
+  const another = "questions" in view;
+  if (!another || isWay(step)) return <Room>{copies.length > 0 && !another && <BringBack copies={copies} />}<GiveCv found={!another && view.found} way={isWay(step) ? step : "file"} own={!another && words.trim() !== ""} busy={busy} error={error} told={told} onTold={setTold} onWay={go} onDraft={setAt} onGive={give} onExisting={() => void on({ do: "existing" })} onCancel={another ? () => go(here(view), true) : undefined} /></Room>;
   if (view.moment === "job") return <FirstJob view={view} />;
   const shared = { view, act, busy, error };
-  if (view.moment === "reading") return <Room paper={paper}><Reading {...shared} onAnother={setAnother} /></Room>;
-  if (view.moment === "introduction" || back) return <Room paper={paper}><Introduction {...shared} onRight={async () => { if (view.moment !== "introduction" || (await act({ do: "agree" }))) setBack(false); }} onAnother={() => setAnother("file")} /></Room>;
-  if (view.moment === "talk") return <Room><Talk {...shared} onStart={() => setBack(true)} /></Room>;
-  return <Room><Plan {...shared} onStart={() => setBack(true)} /></Room>;
+  const anew = (way: "file" | "tell") => go(view.told ? "tell" : way);
+  if (step === "reading") return <Room paper={paper}><Reading {...shared} onAnother={anew} /></Room>;
+  if (step === "introduction") return <Room paper={paper}><Introduction {...shared} onRight={() => { if (view.moment === "introduction") void on({ do: "agree" }); else go(here(view)); }} onAnother={() => anew("file")} /></Room>;
+  if (step === "plan") return <Room><Plan {...shared} onStart={() => go("introduction", true)} /></Room>;
+  return <Room><Talk {...shared} act={on} at={step} onBack={(to) => go(to, true)} /></Room>;
 }
 
 /** One quiet page with nothing beside it but, at first, their own CV. The menu comes with the first job. */

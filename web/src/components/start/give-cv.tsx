@@ -9,6 +9,7 @@ import { cn } from "@/lib/cn";
 import { CV_UPLOAD_ACCEPT, cvUploadError } from "@/lib/cv/upload.mjs";
 import { useDraft } from "@/lib/use-draft";
 import type { Act } from "./first-meeting";
+import type { Way } from "./looking";
 import { Steps } from "./steps";
 import { Title } from "./title";
 import type { Meeting } from "./types";
@@ -18,14 +19,13 @@ export const PROMISE = "I come back with one real job, and a CV and letter writt
 
 type Told = { name: string; words: string };
 
-export function GiveCv({ found, own, busy, error, told, onTold, onGive, onExisting, onCancel }: { found: boolean; /** They started without a CV, or have written some of it here. */ own: boolean; busy: boolean; error: string | null; told: Told; onTold: (told: Told) => void; onGive: (cv: File | string, own?: boolean) => void; onExisting: () => void; onCancel?: () => void }) {
+export function GiveCv({ found, way, own, busy, error, told, onTold, onWay, onDraft, onGive, onExisting, onCancel }: { found: boolean; way: Way; /** They have written some of it here. */ own: boolean; busy: boolean; error: string | null; told: Told; onTold: (told: Told) => void; onWay: (way: Way, back: boolean) => void; /** To what they began here before, which is no step of theirs. */ onDraft: (step: string | ((now: string) => string)) => void; onGive: (cv: File | string, own?: boolean) => void; onExisting: () => void; onCancel?: () => void }) {
   const [over, setOver] = useState(false);
-  const [way, setWay] = useState<"file" | "paste" | "tell">(own ? "tell" : "file");
   const [text, setText] = useDraft("first-cv");
   // Whoever comes back to words they had not sent finds them open.
   const pasted = text.trim() !== "" && !onCancel;
-  useEffect(() => { if (own) setWay("tell"); }, [own]);
-  useEffect(() => { if (pasted) setWay((now) => (now === "file" ? "paste" : now)); }, [pasted]);
+  useEffect(() => { if (own) onDraft("tell"); }, [own, onDraft]);
+  useEffect(() => { if (pasted) onDraft((now) => (now === "file" ? "paste" : now)); }, [pasted, onDraft]);
   const [wrong, setWrong] = useState<string | null>(null);
   /** They went another way since, so what went wrong before is over. */
   const [past, setPast] = useState(false);
@@ -37,7 +37,9 @@ export function GiveCv({ found, own, busy, error, told, onTold, onGive, onExisti
     setWrong(problem);
     if (!problem) hand(file);
   };
-  const to = (next: typeof way) => { setWrong(null); setPast(true); setWay(next); };
+  const [was, setWas] = useState(way);
+  if (was !== way) { setWas(way); setWrong(null); setPast(true); }
+  const to = (next: Way) => onWay(next, next === "file");
   const said = wrong ?? (past ? null : error);
   /** Where the button beside a problem leads. A picture has no text that they could paste. */
   const out = way === "file" && !/ is a picture\b/.test(said ?? "") ? "paste" : "tell";

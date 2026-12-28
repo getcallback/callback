@@ -187,10 +187,13 @@ export async function writeAnswers({ kit, post, questions, ask = askClaude }) {
   return asSaved(answers, questions, kit, { kit, post });
 }
 
+/** Asks for the pay they want, in whatever words. What they earn now, the least they would take and shares are other questions. */
+const asksWish = (question) => asksFigure(question) || (sensitiveCategory(question) === 'salary' && !asksPresentPay(question) && !/\b(?:equity|stock|shares|bonus|minimum|lowest|least)\b/i.test(question));
+
 /** With no public form, what the post asks applicants to answer comes before what most forms ask. Only questions that really stand in the post count. */
 export function questionsFor(usual, asked = [], post = '') {
   const inPost = asked.filter((question) => flat(post).includes(flat(question))).map((question) => ({ question, required: false, options: [] }));
-  return [...inPost, ...usual.filter((q) => !inPost.some((own) => (asksFigure(own.question) && asksFigure(q.question)) || (sameQuestion(own.question) !== null && sameQuestion(own.question) === sameQuestion(q.question))))];
+  return [...inPost, ...usual.filter((q) => !inPost.some((own) => (asksWish(own.question) && asksWish(q.question)) || (sameQuestion(own.question) !== null && sameQuestion(own.question) === sameQuestion(q.question))))];
 }
 
 /** @param {{ job: object, post: string, evaluation: object, research: object, page?: string, wish?: string | null }} input `page`: the words of the CV that goes with it. */

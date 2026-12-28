@@ -14,6 +14,7 @@ import { monthName, questionKey, twoDigits } from "./past-fields.mjs";
 import { isLetterLabel, isResumeLabel } from "./resume-label.mjs";
 import { asksPresentPay, isSensitiveQuestion, sensitiveCategory } from "./sensitive-questions.mjs";
 import { namesAnother, namesPlace, noticeAnswer, officeAnswer, othersIn, payAnswer } from "./told-once.mjs";
+import { isDay } from "../you/start.mjs";
 
 /** Lever's place box carries its own menu's messages in its label, and forms mark required fields with a star. */
 const plainLabel = (label) => String(label ?? "").replace(/\s*No location found\. Try entering a different location.*$/i, "").replace(/[\s*\u2731]+$/, "").trim();
@@ -37,7 +38,7 @@ export function fitted(field, answer) {
   if (options.length) return options[pickComboboxOption(options, text)] ?? null;
   if (field.type === "checkbox") return /^(yes|no)$/i.test(text) ? text.toLowerCase() : null;
   if (field.type === "number") return /^-?\d+(\.\d+)?$/.test(text) ? text : null;
-  if (field.type === "date") return /^\d{4}-\d{2}-\d{2}$/.test(text) ? text : null;
+  if (field.type === "date") return isDay(text) ? text : null;
   return field.maxLength && text.length > field.maxLength ? null : text;
 }
 

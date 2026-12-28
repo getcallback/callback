@@ -38,7 +38,7 @@ import { readText } from './kits.mjs';
 import { secondLook } from './left-out.mjs';
 import { marketRules } from './market.mjs';
 import { findOwners } from './owners.mjs';
-import { isNew, yearsWords } from '../web/src/lib/you/start.mjs';
+import { isDay, isNew, yearsWords } from '../web/src/lib/you/start.mjs';
 import { codesOf, experienceOf, hidePrivatePay, profileSections, readProfile, underMinimum, wherePerson } from './person.mjs';
 import { knownOf } from './told.mjs';
 import { isOnline } from './online.mjs';
@@ -372,6 +372,7 @@ export async function readPost(job, text, { country = wherePerson().country, sys
   });
   read.pay_below_floor = underMinimum(read.pay);
   if (read.legal_name && inventedQuote([read.legal_name], clean)) read.legal_name = null; // the name on the listing, or one it knew: not worth a second reading
+  if (read.closes_on && !isDay(read.closes_on)) read.closes_on = null;
   if (read.open_to_them === 'no' && !read.dealbreakers.length) read.dealbreakers.push({ what: `It is not open to people ${country ? `in ${country}` : 'where you live'}`, quote: null });
   return { read, score: fitScore(read) };
 }

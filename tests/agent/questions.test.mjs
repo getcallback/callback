@@ -40,6 +40,7 @@ const show = async (id) => {
 test('the day of a call is read from the answer they sent, and only when it names one', () => {
   const day = (text) => dayNamed(text, '2026-12-25');
   assert.deepEqual([day('Tuesday 29 December at 10 works for me.'), day('January 5th at 4 pm, thank you.'), day('See you on the 3rd of Jan.')], ['2026-12-29', '2027-01-05', '2027-01-03']);
+  assert.deepEqual([day('Tuesday 30 February.'), day('31 April at 10.')], [null, null], 'no calendar has them');
   assert.deepEqual([day('29 December or 30 December both work.'), day('Any day after 3 is fine.'), day('')], [null, null, null]);
   for (const text of ['I cannot make 29 December.', '29 December does not work for me.', '28-30 December suits me.', 'The 29th or 30th of December.', 'Dec 28 to 30', 'We run 12 marketplaces.', 'Any day except 29 December.']) assert.equal(day(text), null, text);
 });
@@ -93,6 +94,7 @@ test('every kind of question can be answered and taken back, and changes the rea
     }
     await answerQuestion(q.id, { value: 'None' }, root);
     assert.deepEqual([q.choices[0].say, loadKit(ready.n, root).answers[0].answer, readProfile(root).cover_letter.notice_period_days], ['I have already left', 'None', 0], 'the form does not hear that they left');
+    await assert.rejects(answerQuestion(q.id, { value: 'typed', words: 'from 31 February' }, root), /There is no 31 February/);
     await answerQuestion(q.id, { value: 'typed', words: 'It depends on the handover' }, root);
     await takeBack(q.id, root);
     assert.equal(loadKit(ready.n, root).answers[0].answer, '');

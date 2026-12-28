@@ -1,6 +1,5 @@
 "use client";
 
-import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Note } from "@/components/ui/note";
 import { cn } from "@/lib/cn";
@@ -13,28 +12,21 @@ import type { Meeting, Question } from "./types";
 /** What I took from an answer. Their own words stand there, breathing, until I have understood them. */
 export const Noted = ({ q }: { q: Question }) => <span className={cn("relative", q.pending && "animate-breathe")}>{q.words}{q.pending && <span className="sr-only">, I am saving this</span>}</span>;
 
-/** One question at a time. Back goes to the one before, and all of them are on the last page. */
-export function Talk({ view, act, busy, error, onStart }: { view: Meeting; act: Act; busy: boolean; error: string | null; onStart: () => void }) {
+/** One question at a time. Back goes to the one before, and all of them are on the last page. `act` goes on to the next one. */
+export function Talk({ view, act, busy, error, at, onBack }: { view: Meeting; act: Act; busy: boolean; error: string | null; at: string; onBack: (to: string) => void }) {
   const { questions, look } = view;
-  const open = questions.find((q) => !q.answered)!;
-  const [at, setAt] = useState(open.id);
-  // A question can be answered in passing while I read another answer.
-  const q = questions.find((entry) => entry.id === at) ?? open;
+  const q = questions.find((entry) => entry.id === at)!;
   const mine = asked(questions, q.id);
   const place = mine.indexOf(q);
-  const answer = async (given: Answer) => {
-    const next = await act({ do: "answer", id: q.id, ...given });
-    if (next && "questions" in next) setAt(next.questions.find((entry) => !entry.answered)?.id ?? q.id);
-    return next;
-  };
+  const answer = (given: Answer) => act({ do: "answer", id: q.id, ...given });
   const failed = questions.find((entry) => entry.problem);
   const looking = progress(look);
   return (
     <>
       <div key={q.id} className="animate-settle">
         <div className="-ml-3 mb-3 flex items-center gap-1 text-sm text-quiet">
-          <Button size="sm" variant="ghost" disabled={busy} onClick={() => (place ? setAt(mine[place - 1].id) : onStart())}>Back</Button>
-          <span className="tabular-nums">{count(questions, q.id) ?? "One more thing about that"}</span>
+          <Button size="sm" variant="ghost" disabled={busy} onClick={() => onBack(place ? mine[place - 1].id : "introduction")}>Back</Button>
+          <span className="tabular-nums">{count(questions, q.id) ?? "One more thing"}</span>
         </div>
         <Title>{q.ask}</Title>
         {q.why && <p className="mt-3 text-pretty text-quiet">{q.why}</p>}
