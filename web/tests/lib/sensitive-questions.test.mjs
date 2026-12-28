@@ -317,3 +317,30 @@ What drew you to us?
 How much notice do you have to give?
 What is your current gross weight limit?`.trim().split("\n")) assert.ok(!asksPresentPay(question), question);
 });
+
+test("what they made is work, and what they make is pay", () => {
+  for (const question of `
+How much do you make?
+How much do you make a year?
+How much did you make there?
+How much did you make and when?
+What do you make?
+What do you make now?
+What do you make a year?
+What do you make per year?
+What do you make there?
+What do you make or earn now?
+What do you make and what do you want?
+What did you make and what was your title?
+What did you make there per month?
+What did you make that year?
+What did you make at your last job?
+Tell us what you make per year`.trim().split("\n")) assert.ok(asksPresentPay(question), question);
+  for (const question of `
+Besides the reports, what did you make or change at Pinewell that others kept using?
+What did you make and who used it?
+What did you make better?
+What did you make faster in the search?
+What did you make there?
+What did you make at Pinewell that others still use?`.trim().split("\n")) assert.ok(!asksPresentPay(question), question);
+});
