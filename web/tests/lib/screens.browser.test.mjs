@@ -454,8 +454,9 @@ test("every screen works in light, in dark and on a phone", { skip: liveServerSk
     await page.goto(new URL("/applications/5", url).href, { waitUntil: "networkidle" });
     await page.getByRole("button", { name: "Tell me what is wrong" }).click();
     await page.getByRole("button", { name: "The pay is wrong" }).click();
-    const undo = page.getByRole("button", { name: "Undo", exact: true });
-    await undo.waitFor();
+    const note = page.getByRole("textbox", { name: /^What does it pay/ });
+    await note.waitFor();
+    const undo = page.getByRole("button", { name: "Undo", exact: true }).last(); // an earlier check leaves one above it
     await page.waitForLoadState("networkidle");
     await page.route("**/api/corrections", (route) => route.fulfill({ status: 500, json: {} }));
     let read = 0;
@@ -466,7 +467,7 @@ test("every screen works in light, in dark and on a phone", { skip: liveServerSk
     assert.equal(read, 0);
     await page.unrouteAll({ behavior: "wait" });
     await undo.click();
-    await undo.waitFor({ state: "detached" });
+    await note.waitFor({ state: "detached" });
     await page.close();
   });
 
