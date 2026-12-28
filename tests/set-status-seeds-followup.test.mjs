@@ -1,18 +1,5 @@
-// tests/set-status-seeds-followup.test.mjs — the transition into Applied is
-// where the first follow-up gets scheduled, for every caller.
-//
-// set-status.mjs used to only ANNOUNCE that: it emitted
-// `followupSeedCandidate: true` and nothing consumed the flag. The only callers
-// of followup-seed.mjs were modes/apply.md and modes/followup.md — agent
-// instructions — so recording an application from the web UI or from this CLI
-// wrote the tracker and the transition ledger correctly and scheduled nothing,
-// silently.
-//
-// Seeding in set-status.mjs is what makes that one fix rather than three: an earlier change
-// converged /api/status onto this script, so the web path inherits it, and so
-// does every future caller that delegates here instead of editing the table.
-//
-// Run:  node --test tests/set-status-seeds-followup.test.mjs
+// The change into Applied schedules the first follow-up, for every caller of set-status.mjs.
+// Run: node --test tests/set-status-seeds-followup.test.mjs
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -26,7 +13,7 @@ import { localToday } from '../engine/lib/local-today.mjs';
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 const followups = (dir) => join(dir, 'data', 'follow-ups.md');
-// A developer shell may point these at real files. The child must not.
+// A developer shell may point these at real files.
 const CLEARED = [
   'CALLBACK_DATA_DIR', 'CALLBACK_PIPELINE', 'CALLBACK_SCAN_HISTORY',
   'CALLBACK_PORTALS', 'CALLBACK_PROFILE', 'CALLBACK_REPORTS', 'CALLBACK_CV',
@@ -82,10 +69,7 @@ test('a transition into Applied seeds the first follow-up', () => {
 });
 
 test('it seeds beside the tracker it just wrote, not beside the repo', () => {
-  // followup-seed's own default is the REPO's data/follow-ups.md. Left to it,
-  // an install whose data lives outside the checkout — which is the whole point
-  // of CALLBACK_TRACKER, and how the web configures its root — would get the
-  // status written to one tracker and the follow-up seeded next to another.
+  // Without this the follow-up would be seeded in the repository, not next to the tracker.
   const dir = sandbox();
   const repoFollowups = join(ROOT, 'data', 'follow-ups.md');
   const existedBefore = existsSync(repoFollowups);
@@ -150,8 +134,6 @@ test('the JSON result reports what actually happened', () => {
   try {
     const r = setStatus(dir, ['--row', '7', 'Applied', '--json']);
     const parsed = JSON.parse(r.stdout.slice(r.stdout.indexOf('{')));
-    // followupSeedCandidate is kept for anything already reading it; the
-    // outcome now travels beside it instead of only the intention.
     assert.equal(parsed.followupSeedCandidate, true);
     assert.equal(parsed.followupSeeded?.seeded, true);
     assert.match(parsed.followupSeeded.nextDate, /^\d{4}-\d{2}-\d{2}$/);
@@ -161,9 +143,7 @@ test('the JSON result reports what actually happened', () => {
 });
 
 test('a seeding failure never fails the status change', () => {
-  // The write has already committed by the time seeding runs, and the exit code
-  // is about that write. Made unwritable rather than mocked, so this exercises
-  // the real failure path.
+  // Made unwritable instead of mocked. The status is already written by then.
   const dir = sandbox();
   try {
     mkdirSync(followups(dir), { recursive: true });   // a DIRECTORY where the file goes
@@ -181,10 +161,7 @@ const daysBetween = (a, b) =>
   Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86_400_000);
 
 test('--on anchors the follow-up on the day the application was really sent', () => {
-  // The tracker's date column is the EVALUATION date (2026-02-01 in the
-  // fixture). The anchor is --on when given and today otherwise, the same day
-  // the transition ledger records. Compared as offsets so the cadence length
-  // stays configurable.
+  // The date column is the day of evaluation, so the follow-up counts from --on or today.
   const withOn = sandbox();
   const withoutOn = sandbox();
   try {

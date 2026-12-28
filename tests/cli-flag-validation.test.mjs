@@ -1,13 +1,4 @@
-// tests/cli-flag-validation.test.mjs — CLIs must reject a mistyped flag
-// instead of answering from their defaults.
-//
-// The failure class engine/lib/cli-flags.mjs exists to end: an unrecognized flag is
-// ignored, the value flag it was meant to be falls back to its default, and
-// the script reports a result for inputs nobody asked for at exit 0. Already
-// fixed in scan-ats-full.mjs, reply-watch.mjs,
-// scan.mjs and application-artifacts.mjs.
-//
-// HERMETIC: paths use tmpdir fixtures; nothing reads or writes the real data.
+// A mistyped flag is refused instead of being answered from the defaults. Only temporary files are used.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -19,9 +10,7 @@ import { describeSpawn } from './helpers/describe-spawn.mjs';
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 
-// `env` overrides entries of the inherited environment; pass CALLBACK_ROOT
-// here for any script that reads the tracker, so the child never touches the
-// checkout's data/ (or whatever root the developer's env already points at).
+// Pass CALLBACK_ROOT for a script that reads the tracker.
 function runScriptWithEnv(env, script, ...args) {
   const r = spawnSync(process.execPath, [join(ROOT, script), ...args], {
     cwd: ROOT,
@@ -38,7 +27,6 @@ function runScript(script, ...args) {
   return runScriptWithEnv({}, script, ...args);
 }
 
-// --- analyze-patterns specific: numeric value flags must be strict ----------
 for (const [form, args] of [
   ['space-separated', ['--min-threshold', 'abc']],
   ['negative', ['--min-threshold', '-5']],
@@ -79,19 +67,9 @@ test('analyze-patterns rejects a trailing --min-vendor-n without an operand', ()
   assert.match(r.all, /--min-vendor-n requires a value/);
 });
 
-// --- missing operand for a RECOGNIZED value-taking flag ------------
-//
-// A different defect than an unrecognized flag: the flag is spelled right,
-// but nothing (or another flag) follows it, so flagValue()/indexOf() reads
-// the wrong thing as the value and the script proceeds on it silently at
-// exit 0. validateFlags's `requireOperand` option closes this for
-// callers that opt in; each case below fails inside validateFlags itself,
-// before any data/ access, so — like the --today/--summary case above — no
-// fixture is needed.
+// A known flag with no value, or with the next flag as its value.
 
-// archive-posting.mjs hand-rolls its own argv loop rather than going through
-// validateFlags, so its --company/--role handling needed its own adjacency
-// check (the same class of bug through a different door — see archive-posting.mjs).
+// archive-posting.mjs parses argv itself.
 test('archive-posting: --company --dry-run does not set the company slug to "--dry-run"', () => {
   const r = runScript('engine/archive-posting.mjs', 'https://example.com/job', '--company', '--dry-run');
   assert.equal(r.status, 1, describeSpawn(r, `want exit 1, got ${r.status}`));
@@ -104,12 +82,7 @@ test('archive-posting: --role --dry-run does not set the role slug to "--dry-run
   assert.match(r.all, /--role requires a value/);
 });
 
-// merge-tracker.mjs read every flag with process.argv.includes() and never
-// looked for one it did not know, so `--dryrun` ran the real merge: it rewrote
-// applications.md and moved the TSV into merged/, the outcome --dry-run exists
-// to prevent. Like the rank-pipeline cases above these are not SCRIPTS rows: a
-// regression would merge into whatever tracker the environment points at, so
-// each case gets a throwaway tracker, additions dir, lock, index and reports dir.
+// Each case gets a throwaway tracker: a miss here would run a real merge.
 function runMergeTracker(root, ...args) {
   const r = spawnSync(process.execPath, [join(ROOT, 'engine/merge-tracker.mjs'), ...args], {
     cwd: ROOT,

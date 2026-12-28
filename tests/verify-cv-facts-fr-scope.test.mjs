@@ -1,14 +1,4 @@
-// tests/verify-cv-facts-fr-scope.test.mjs — the scope-verb, bullet-drift and
-// adoption checks of verify-cv-facts.mjs on a French document checked against
-// a French cv.md.
-//
-// Before the `fr` profile a French CV or letter got `scope-not-checked`: the
-// three checks did not run and the agent flow read the warning as a pass. Each
-// case below runs the French wording and expects the verdict its English
-// counterpart gets, and the cases that keep a language unchecked pin that it
-// still says so, never a clean pass.
-//
-// All names and figures are synthetic.
+// The scope, drift and adoption checks on a French document against a French cv.md. All data is made up.
 import { pass, fail, rmSync, ROOT } from './helpers.mjs';
 import assert from 'node:assert';
 import { spawnSync } from 'node:child_process';
@@ -46,7 +36,6 @@ const drift = (target, source = FR_SOURCE) => bulletDriftClaims(list(target), so
 try {
   console.log('\nverify-cv-facts — French scope, adoption and drift checks');
 
-  // ── Coverage: the checks run, and the warning is gone ──
   ok('a French CV against a French cv.md is read: no "not checked" coverage', () => {
     const result = check(list(
       'Participé à la migration du système de facturation, contribué au basculement de la base de données.',
@@ -91,7 +80,6 @@ try {
     assert.strictEqual(result.unsupportedFacts.some(claim => claim.kind === 'adoption'), false);
   });
 
-  // ── Languages without a profile stay unchecked, and say so ──
   ok('Spanish, German, Italian and Portuguese documents are still reported as not checked', () => {
     const cases = [
       ['Lideré la migración de facturación para el equipo de pagos y los clientes.', 'Contribuí a la migración de facturación para el equipo de pagos.'],
@@ -130,15 +118,13 @@ try {
     assert.strictEqual(result.coverage?.reason, 'scope-not-checked');
     assert.match(result.coverage.message, /French/);
     assert.notStrictEqual(result.verdict, 'pass');
-    // One side short is enough: the document is read as French either way.
     const long = check(list('Dirigé la migration du système de facturation pour les équipes.'), src);
     assert.strictEqual(long.coverage?.reason, 'scope-not-checked');
     assert.match(long.coverage.message, /French/);
   });
 
   ok('positive French evidence is read before the English default', () => {
-    // "cette", "chez", "ces" and "sont" are French-only words that the English
-    // default does not count: these used to read as English and pass.
+    // These are French-only words that the English default does not count.
     const src = join(work, 'evidence-src.md');
     writeFileSync(src, '- Contribué à cette migration chez Acme.\n- Ces outils sont conçus chez Initech.\n');
     const inflated = check("J'ai dirigé cette migration chez Acme.", src);
@@ -168,7 +154,6 @@ try {
   });
 
   ok('"Chez Acme" opening a sentence, or "chez Acme" in lower case, is still French evidence', () => {
-    // Only "chez" and "pour" are French here: without "chez" the text is too short to read as French.
     for (const target of [
       'Chez Acme, dirigé la migration pour le client.',
       'Travaillé chez Acme, dirigé la migration pour le client.',
@@ -176,7 +161,6 @@ try {
       const result = check(list(target));
       assert.strictEqual(result.coverage, null, target);
     }
-    // The same two words as part of a name are not.
     const name = check(list('Travaillé à Des Moines, dirigé la migration pour le client.'));
     assert.strictEqual(name.coverage?.reason, 'scope-not-checked');
   });
@@ -184,15 +168,12 @@ try {
   ok('a heading or paragraph boundary keeps "Chez Acme" a sentence start, not a name', () => {
     const src = join(work, 'fr-chez.md');
     writeFileSync(src, '- Chez Acme, participé à la migration pour le client.');
-    // The heading and the paragraph are one line once joined: "Expérience Chez Acme" must not read as a name.
     const result = check('## Expérience\n\nChez Acme, dirigé la migration pour le client.', src);
     assert.strictEqual(result.coverage, null);
     assert.strictEqual(result.verdict, 'block');
     assert.strictEqual(result.unsupportedFacts.filter(claim => claim.kind === 'scope').length, 1);
-    // A name inside a line stays a name, after a heading as anywhere else.
     const name = check('## Expérience\n\nTravaillé à Des Moines, dirigé la migration pour le client.', src);
     assert.strictEqual(name.coverage?.reason, 'scope-not-checked');
-    // The same inline name in an English paragraph keeps the document English.
     const enSrc2 = join(work, 'en-moines.md');
     writeFileSync(enSrc2, '- Contributed to migrations in Des Moines, working with Chez Panisse.');
     const en = check('## Experience\n\nLed migrations in Des Moines, working with Chez Panisse.', enSrc2);
@@ -207,7 +188,6 @@ try {
     assert.strictEqual(result.coverage, null);
     assert.strictEqual(result.verdict, 'block');
     assert.strictEqual(result.unsupportedFacts.filter(claim => claim.kind === 'scope').length, 1);
-    // The same wrap inside a longer paragraph and a numbered item.
     const numbered = check('1. Led migrations in\nDes Moines, working with\nChez Panisse.', src);
     assert.strictEqual(numbered.coverage, null);
     assert.strictEqual(numbered.verdict, 'block');
@@ -233,12 +213,10 @@ try {
   ok('trailing spaces are whitespace in HTML, a hard break only in Markdown', () => {
     const enSrc = join(work, 'en-html-spaces.md');
     writeFileSync(enSrc, '- Contributed to migrations in Des Moines, working with Chez Panisse.');
-    // HTML: the two trailing spaces are not a boundary, so the wrapped names stay English and the scope gap blocks.
     const html = check('<ul><li>Led migrations in  \nDes Moines, working with  \nChez Panisse.</li></ul>', enSrc);
     assert.strictEqual(html.coverage, null);
     assert.strictEqual(html.verdict, 'block');
     assert.strictEqual(html.unsupportedFacts.filter(claim => claim.kind === 'scope').length, 1);
-    // Markdown: the same two trailing spaces, and a backslash, still end the line.
     const frSrc2 = join(work, 'fr-md-hard-break.md');
     writeFileSync(frSrc2, '- Chez Acme, participé à la migration pour le client.');
     for (const target of [
@@ -264,7 +242,6 @@ try {
       assert.strictEqual(result.verdict, 'block');
       assert.strictEqual(result.unsupportedFacts.filter(claim => claim.kind === 'scope').length, 1);
     }
-    // The order of the sources does not matter.
     const reversed = verifyFacts(target, { sourcePaths: [htmlSrc, mdSrc], configPath: cfg });
     assert.strictEqual(reversed.coverage, null);
     assert.strictEqual(reversed.verdict, 'block');
@@ -275,7 +252,6 @@ try {
     writeFileSync(htmlSrc, '<ul><li>Contributed to migrations in  \nDes Moines, working with  \nChez Panisse.</li></ul>');
     const mdSrc = join(work, 'en-md-unrelated.md');
     writeFileSync(mdSrc, 'Experience  \nWorked on the billing service.');
-    // The HTML target and the HTML source: the trailing spaces are not boundaries, the pair stays blocked.
     const result = verifyFacts('<ul><li>Led migrations in  \nDes Moines, working with  \nChez Panisse.</li></ul>', { sourcePaths: [htmlSrc, mdSrc], configPath: cfg });
     assert.strictEqual(result.coverage, null);
     assert.strictEqual(result.verdict, 'block');
@@ -285,7 +261,6 @@ try {
   ok('a real continuation line stays joined: a wrapped name is not French evidence, under a label or inline emphasis too', () => {
     const enSrc3 = join(work, 'en-soft-wrap-2.md');
     writeFileSync(enSrc3, '- Contributed to migrations in Des Moines, working with Chez Panisse.');
-    // A pair of soft wraps, and the same pair under a bold label: the label is a boundary, the wraps are not.
     for (const target of [
       '- Led migrations in\nDes Moines, working with\nChez Panisse.',
       '**Experience**\n- Led migrations in\nDes Moines, working with\nChez Panisse.',
@@ -294,10 +269,8 @@ try {
       assert.strictEqual(result.coverage, null, target);
       assert.strictEqual(result.verdict, 'block', target);
     }
-    // In French text a name a wrap puts at the start of a line is still a name, after a label too.
     const name = check('**Expérience**\nTravaillé à la migration à\nDes Moines, dirigé la migration pour le client.', frSrc);
     assert.strictEqual(name.coverage?.reason, 'scope-not-checked');
-    // An emphasised word inside a line is no label.
     const inline = check('Travaillé à la **migration** à\nDes Moines, dirigé la migration pour le client.', frSrc);
     assert.strictEqual(inline.coverage?.reason, 'scope-not-checked');
   });
@@ -316,7 +289,6 @@ try {
       assert.strictEqual(result.coverage, null, target);
       assert.strictEqual(result.verdict, 'block', target);
     }
-    // A name that a wrap puts at the start of a line is still a name, in French text too.
     const name = check('Travaillé à la migration à\nDes Moines, dirigé la migration pour le client.', src);
     assert.strictEqual(name.coverage?.reason, 'scope-not-checked');
   });
@@ -327,7 +299,6 @@ try {
     const result = check('Les dirigí la migración de la plataforma de facturación y les asigné tareas.', src);
     assert.strictEqual(result.coverage?.reason, 'scope-not-checked');
     assert.notStrictEqual(result.verdict, 'pass');
-    // A French text keeps its evidence without "les": "des", "du" and "pour" carry it.
     const fr = check(list('Dirigé des migrations du système de facturation pour les équipes.'));
     assert.strictEqual(fr.coverage, null);
   });
@@ -341,7 +312,6 @@ try {
     assert.deepStrictEqual(result.unsupportedFacts.filter(claim => claim.kind === 'scope').map(claim => claim.value), ['led the billing migration for the payments team']);
   });
 
-  // ── Scope inflation: detected ──
   ok('an ownership verb over a participation source is reported, in every form a CV writes it', () => {
     for (const target of [
       'Dirigé la migration du système de facturation.',
@@ -387,7 +357,6 @@ try {
     assert.deepStrictEqual(inflated, ['dirigé la migration du système de facturation']);
   });
 
-  // ── Scope inflation: accepted ──
   ok('the source verb, a weaker verb and a restatement are accepted', () => {
     for (const target of [
       'Participé à la migration du système de facturation.',
@@ -411,7 +380,6 @@ try {
     assert.deepStrictEqual(scope('Responsable de la migration du système de facturation.'), []);
     assert.deepStrictEqual(scope('Dirigé la migration de la plateforme de paiement.'), []);
     assert.deepStrictEqual(scope('Dirigé la migration du système de facturation.', '### Migration du système de facturation'), []);
-    // A heading naming a role supports the claim.
     assert.deepStrictEqual(scope('Dirigé la migration du système de facturation.', '### Responsable de la migration du système de facturation'), []);
   });
 
@@ -434,10 +402,8 @@ try {
     ]) {
       assert.deepStrictEqual(scope(target), [], target);
     }
-    // Before a determiner it is still the verb, as before.
     assert.strictEqual(scope('Pilote la migration du système de facturation.').length, 1);
     assert.strictEqual(scope("Dirige l'ensemble de la migration du système de facturation.").length, 1);
-    // The participle needs no object opener: "dirigé des migrations" is a claim.
     assert.strictEqual(scope('Dirigé des migrations du système de facturation.').length, 1);
   });
 
@@ -450,12 +416,9 @@ try {
     ]) {
       assert.strictEqual(scope(target, source).length, 1, target);
     }
-    // The participle was already caught, so both tenses now agree.
     assert.strictEqual(scope('Dirigé des migrations du système de facturation pour les équipes.', source).length, 1);
-    // Without a subject the same words stay a noun, and a subject before a non-verb adds nothing.
     assert.deepStrictEqual(scope('Dirige des migrations du système de facturation pour les équipes.', source), []);
     assert.deepStrictEqual(scope('Pilote du projet de migration du système de facturation.', source), []);
-    // A subject over a participation verb is still no inflation.
     assert.deepStrictEqual(scope('Je participe à des migrations du système de facturation pour les équipes.', source), []);
   });
 
@@ -475,7 +438,6 @@ try {
     ]) {
       assert.strictEqual(scope(target, '- Participé à une migration du système de facturation.').length, 1, target);
     }
-    // The letter boundary still holds after "de", "du" and "des".
     assert.deepStrictEqual(scope("J'ai été responsable desservi la migration du système de facturation.", '- Participé à une migration du système de facturation.'), []);
   });
 
@@ -484,7 +446,6 @@ try {
     assert.strictEqual(scope('Dirigé la migration du système de facturation.', '- Participé à la migration du systeme de facturation.').length, 1);
   });
 
-  // ── Adoption ──
   ok('adoption wording the sources never make is reported', () => {
     assert.deepStrictEqual(adoption("Outil adopté par toute l'entreprise."), ['adopté par', "par toute l'entreprise"]);
     assert.deepStrictEqual(adoption("Outil utilisé par plusieurs équipes."), ['utilisé par']);
@@ -509,20 +470,16 @@ try {
       assert.deepStrictEqual(adoption(`Outil ${word.toLowerCase()} par les équipes du service de paiement.`, `- ${word} par les équipes du service de paiement.`), [], word);
     }
     assert.deepStrictEqual(adoption("Outil repris par l'équipe support.", '- Repris par les équipes du service de paiement.'), []);
-    // "Utilisé Kafka" is not evidence for "repris par".
     assert.deepStrictEqual(adoption("Outil repris par l'équipe support.", '- Utilisé Kafka pour ingérer des événements.'), ['repris par']);
   });
 
   ok('a tool the CV merely used, or a place it deployed to, is not an adoption claim', () => {
-    // "Utilisé Kafka" in the source does not vouch for "utilisé par", and an
-    // environment after "déployé dans" is not a reach.
     assert.deepStrictEqual(adoption('Utilisé Kafka pour ingérer des événements.'), []);
     assert.deepStrictEqual(adoption('Déployé dans le cloud AWS.'), []);
     assert.deepStrictEqual(adoption("Au sein de l'entreprise Acme, j'ai développé un outil."), []);
     assert.deepStrictEqual(adoption('Déployé sur AWS avec Terraform.'), []);
   });
 
-  // ── Bullet drift ──
   ok('a keyword-preserving bullet that changes what was done is reported', () => {
     const dirige = drift("Dirigé une migration Kafka pour le service de paiement");
     assert.strictEqual(dirige.length, 1);
@@ -565,19 +522,15 @@ try {
       assert.strictEqual(found[0].blocking, false, target);
     }
     assert.strictEqual(drift('Dirigé la migration du système de facturation avec le prestataire').find(claim => claim.blocking)?.added[0], 'dirige');
-    // A verb with an adjunct ("en", "avec"), or none, is still a verb.
     assert.strictEqual(drift('Développé en Python un service de paiement avec Kafka pour le service de paiement')[0]?.blocking, true);
-    // A subject makes any participle a verb.
     assert.strictEqual(drift("J'ai dirigé Kafka pour l'ingestion d'événements dans le service de paiement")[0]?.blocking, true);
   });
 
   ok('a later clause is read by what it holds, not by the ending of its first word', () => {
     const base = "Utilisé Kafka pour l'ingestion d'événements dans le service de paiement";
-    // "-ité" is a verb before an object, a noun otherwise.
     const audit = drift(`${base} et audité le service de paiement`);
     assert.deepStrictEqual(audit.map(claim => [claim.added, claim.blocking]), [[['audite'], true]]);
     assert.deepStrictEqual(drift(`${base} et sécurité des données du service de paiement`), []);
-    // The infinitives of the irregular table count, and still need an object.
     for (const verb of ['écrire', 'mettre', 'prendre', 'conduire']) {
       const found = drift(`${base} et ${verb} le service de paiement`);
       assert.strictEqual(found.length, 1, verb);
@@ -594,7 +547,6 @@ try {
       assert.strictEqual(found[0].blocking, false, noun);
       assert.deepStrictEqual(found[0].added, [noun.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '')], noun);
     }
-    // An adverb before a verb is skipped, as before, so the verb is read.
     for (const adverb of ['Activement', 'Rigoureusement', 'Également']) {
       const found = drift(`${adverb} dirigé la refonte du portail client avec l'équipe produit`);
       assert.deepStrictEqual(found.map(claim => [claim.added, claim.blocking]), [[['dirige'], true]], adverb);
@@ -606,7 +558,6 @@ try {
     const source = 'Participé à la migration du système de facturation avec le prestataire.';
     assert.deepStrictEqual(drift('Dirigée par le prestataire, la migration du système de facturation a abouti', source), []);
     assert.deepStrictEqual(drift('Dirigé par le prestataire, la migration du système de facturation a abouti', source), []);
-    // The active form of the same verb is not.
     assert.strictEqual(drift('Dirigé la migration du système de facturation avec le prestataire', source)[0]?.blocking, true);
   });
 
@@ -616,7 +567,6 @@ try {
       const found = drift(`Développé ${manner} un service de paiement avec Kafka pour les équipes`, source);
       assert.deepStrictEqual(found.map(claim => [claim.added, claim.blocking]), [[['developpe'], true]], manner);
     }
-    // An agent after "par" still removes the predicate: a determiner, a name, a plural.
     for (const agent of ['par le prestataire', 'par Acme', 'par des consultants', "par l'équipe"]) {
       assert.deepStrictEqual(drift(`Développé ${agent} un service de paiement avec Kafka pour les équipes`, source), [], agent);
     }
@@ -624,11 +574,10 @@ try {
 
   ok('"par" + a capitalised name is a passive agent even when the name is a manner word', () => {
     const source = 'Utilisé Kafka pour les équipes du service de paiement.';
-    // "Cycle" is lower-cased by the clause reader and then matches the manner list: the capital is the evidence.
+    // The clause reader lowercases "Cycle", which then matches the list of manners: the capital is the evidence.
     for (const agent of ['par Cycle Conseil', 'par Étape Conseil', 'par Lot Express']) {
       assert.deepStrictEqual(drift(`Développé ${agent}, le service de paiement utilise Kafka pour les équipes.`, source), [], agent);
     }
-    // In lower case the same words stay manners: the active predicate is still read.
     for (const manner of ['par cycles', 'par étapes', 'par lots']) {
       const found = drift(`Développé ${manner} un service de paiement avec Kafka pour les équipes`, source);
       assert.deepStrictEqual(found.map(claim => [claim.added, claim.blocking]), [[['developpe'], true]], manner);
@@ -643,10 +592,8 @@ try {
     for (const swap of ['utilisé l’outil -> supervisé', "utilisé l'outil -> supervisé", 'utilisé -> supervisé']) {
       assert.strictEqual(bulletDriftClaims(target, source, { ...base, allowSwaps: [swap] }).length, 0, swap);
     }
-    // The source side must still be in the anchor: "l'outil" is not in this one.
     const other = 'Utilisé Kafka pour le traitement des événements dans le service de paiement.';
     assert.strictEqual(bulletDriftClaims(target, other, { ...base, allowSwaps: ['utilisé l’outil -> supervisé'] }).length, 1);
-    // Function words still do not link two bullets: a shared "l" is no anchor.
     const unrelated = bulletDriftClaims(list("Supervisé l'équipe de recrutement"), "Utilisé l'outil de comptabilité.", base);
     assert.deepStrictEqual(unrelated, []);
   });

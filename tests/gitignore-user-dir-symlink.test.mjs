@@ -1,7 +1,4 @@
-// tests/gitignore-user-dir-symlink.test.mjs
-// User-layer directories may be symlinked to storage outside the checkout.
-// Their child globs do not match the link itself, so `git add -A` would stage
-// a mode-120000 link containing a local filesystem path.
+// A person's folders can be links to storage outside the checkout, and git must not stage the link.
 
 import { spawnSync } from 'child_process';
 import { lstatSync, mkdtempSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'fs';
@@ -14,13 +11,8 @@ console.log('\n🔗 user-layer directory rules cover symlinks without hiding pla
 const names = ['data', 'output', 'jds', 'documents', 'writing-samples'];
 const lines = readFileSync(join(ROOT, '.gitignore'), 'utf-8').split(/\r?\n/).map((line) => line.trim());
 
-// The un-slashed, root-anchored rule catches both directories and symlinks.
-// It must be paired with a trailing-slash negation. A trailing slash matches
-// DIRECTORIES only and a symlink is not a directory to git, so `!data/`
-// re-includes a real directory and leaves a link ignored. Measured below in
-// both directions. Without the negation the anchored rule also excludes the
-// directory itself, and git does not descend into an excluded directory, so
-// every `!data/...` rule beneath it stops applying.
+// The rule without a slash also ignores a link. `!name/` takes back a real directory only,
+// and without it every negation below the directory stops applying.
 for (const name of names) {
   const ignore = lines.indexOf(`/${name}`);
   const dirOnly = lines.includes(`/${name}/`);
@@ -39,13 +31,7 @@ try {
   else fail('control failed: check-ignore did not report an unignored path as unignored');
 
   for (const name of names) {
-    // 'dir', never 'junction'. A junction is an NTFS reparse point that git
-    // reads as a real directory, so the `!name/` negation re-includes it and the
-    // probe judges the symlink rule against something that is not a symlink. It
-    // then reports the rule as broken on Windows while it is doing its job.
-    // lstat confirms what was actually created rather than what was requested,
-    // because the third argument is advisory: POSIX ignores it, and Windows may
-    // refuse a 'dir' link without the privilege it needs.
+    // 'dir', never 'junction': git reads a junction as a real directory. lstat checks what was made.
     let link = null;
     try {
       symlinkSync('target', join(dir, name), 'dir');
@@ -61,8 +47,7 @@ try {
     }
   }
 
-  // .gitignore does not untrack existing files, so these system scaffolds stay
-  // in the index even though their paths are now ignored for new files.
+  // .gitignore does not untrack these.
   const trackedPlaceholders = [
     'data/.gitkeep', 'data/offers/.gitkeep', 'data/parser-output/.gitkeep',
     'output/.gitkeep', 'jds/.gitkeep',
@@ -76,9 +61,7 @@ try {
   rmSync(dir, { recursive: true, force: true });
 }
 
-// Probe content paths in real directories. Git cannot resolve paths beneath a
-// symlinked directory in this check-ignore invocation (it exits 128), so keep
-// this independent from the symlink probes above.
+// git exits 128 for a path below a linked directory, so real directories are probed here.
 const contentDir = mkdtempSync(join(tmpdir(), 'gitignore-user-dir-content-'));
 try {
   spawnSync('git', ['init', '-q', '.'], { cwd: contentDir });
@@ -102,16 +85,7 @@ try {
   rmSync(contentDir, { recursive: true, force: true });
 }
 
-// ── The anchored rule must not switch off the negations beneath it ──────────
-//
-// `git ls-files --error-unmatch` above proves these paths are still TRACKED,
-// which .gitignore cannot change and which is therefore true either way. It
-// says nothing about whether the patterns now claim them. `--no-index` asks
-// the pattern question directly, and that is the one that regressed: with a
-// bare `/data` and no `!data/`, git excludes the directory itself and never
-// descends, so `!data/.gitkeep`, `!data/offers/` and `!data/parser-output/`
-// stop applying. It surfaces on a fresh scaffold or after a directory is
-// removed and restored, never in a working tree where the files are tracked.
+// A tracked file proves nothing about the patterns, so --no-index asks them directly.
 {
   const probe = mkdtempSync(join(tmpdir(), 'gitignore-user-dir-negations-'));
   try {

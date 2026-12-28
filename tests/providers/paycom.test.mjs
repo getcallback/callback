@@ -1,4 +1,3 @@
-// tests/providers/paycom.test.mjs
 import { join } from 'path';
 import { pathToFileURL } from 'url';
 import { pass, fail, ROOT } from '../helpers.mjs';
@@ -37,7 +36,6 @@ const entry = { name: 'Acme', careers_url: CAREERS };
 if (paycom.id === 'paycom') pass('paycom.id is "paycom"');
 else fail(`paycom.id is ${JSON.stringify(paycom.id)}`);
 
-// resolvePaycomClientKey() / detect()
 {
   if (resolvePaycomClientKey({ name: 'X', careers_url: CAREERS }) === KEY) pass('client key from careers_url path');
   else fail('client key not resolved from path');
@@ -70,7 +68,6 @@ else fail(`paycom.id is ${JSON.stringify(paycom.id)}`);
   else fail(`detect(): ${JSON.stringify(hit)}`);
 }
 
-// extractPaycomSession()
 {
   const s = extractPaycomSession(pageHtml());
   if (s && s.jwt === JWT) pass('anonymous JWT extracted');
@@ -81,7 +78,6 @@ else fail(`paycom.id is ${JSON.stringify(paycom.id)}`);
   else fail('returned a session for tokenless html');
 }
 
-// fetch(): normalization, redirect: 'error' on both requests, identity
 {
   const ctx = makeCtx({
     jobPostingPreviews: [
@@ -136,7 +132,6 @@ else fail(`paycom.id is ${JSON.stringify(paycom.id)}`);
   }
 }
 
-// fetch(): a tenant reporting more postings than were returned is marked truncated
 {
   const origWarn = console.warn;
   const warnings = [];
@@ -153,7 +148,6 @@ else fail(`paycom.id is ${JSON.stringify(paycom.id)}`);
   }
 }
 
-// parsePaycom(): one malformed row never aborts the board
 {
   const jobs = parsePaycom({ jobPostingPreviews: [
     row({ toString: null }, 'Object id'),
@@ -165,7 +159,6 @@ else fail(`paycom.id is ${JSON.stringify(paycom.id)}`);
   else fail(`malformed ids: ${JSON.stringify(jobs)}`);
 }
 
-// fetch(): guards that run before the search request
 {
   const ctx = makeCtx({ jobPostingPreviews: [] }, pageHtml('https://evil.example/'));
   let threw = false;
@@ -186,7 +179,6 @@ else fail(`paycom.id is ${JSON.stringify(paycom.id)}`);
   else fail('bad entry reached the network');
 }
 
-// Empty board vs broken envelope
 {
   if (parsePaycom({ jobPostingPreviews: [], jobPostingPreviewsCount: 0 }, KEY, 'X').length === 0) pass('present, empty jobPostingPreviews → []');
   else fail('empty board did not yield []');

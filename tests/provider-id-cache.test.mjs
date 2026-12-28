@@ -1,4 +1,3 @@
-// tests/provider-id-cache.test.mjs — the store behind ctx.idCache.
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -9,7 +8,6 @@ console.log('\nProvider id cache (ctx.idCache store)');
 const dir = mkdtempSync(join(tmpdir(), 'callback-provider-ids-'));
 const read = (id) => JSON.parse(readFileSync(join(dir, `${id}.json`), 'utf8'));
 try {
-  // A fresh store has nothing, and an unchanged slice writes no file.
   {
     const store = openProviderIdCache(dir);
     const acme = store.forProvider('acme');
@@ -20,7 +18,6 @@ try {
     else fail('save() wrote a file for an unchanged slice');
   }
 
-  // set / get / delete, saved as one sorted JSON object per provider with nested values intact.
   {
     const store = openProviderIdCache(dir);
     const acme = store.forProvider('acme');
@@ -39,7 +36,6 @@ try {
     }
   }
 
-  // A later run reads the saved values; each provider has its own file.
   {
     const store = openProviderIdCache(dir);
     if (store.forProvider('acme').get('zeta')?.id === 2 && store.forProvider('bigco').get('zeta') === undefined) {
@@ -49,7 +45,6 @@ try {
     }
   }
 
-  // Two runs that overlap keep each other's entries, also when they save at the same time.
   {
     const first = openProviderIdCache(dir);
     const second = openProviderIdCache(dir);
@@ -67,7 +62,6 @@ try {
     else fail('save() left acme.json.lock behind');
   }
 
-  // A change made while a save is running is kept for the next save.
   {
     const store = openProviderIdCache(dir);
     const acme = store.forProvider('acme');
@@ -81,7 +75,6 @@ try {
     else fail(`a change made during save() was lost: ${JSON.stringify(saved)}`);
   }
 
-  // A provider id that is not a plain name gets no slice; a corrupt file reads as empty.
   {
     const store = openProviderIdCache(dir);
     if (store.forProvider('../evil') === undefined && store.forProvider('') === undefined && store.forProvider(undefined) === undefined) {
@@ -107,8 +100,6 @@ try {
     else fail(`corrupt cache save error=${error && error.message} bytes=${JSON.stringify(bytes)}`);
   }
 
-  // A slice that cannot be written does not stop the others: they are saved,
-  // the failed slice keeps its changes for the next save(), and the error is thrown.
   {
     mkdirSync(join(dir, 'blocked.json'), { recursive: true });
     const store = openProviderIdCache(dir);

@@ -1,7 +1,4 @@
-/**
- * tests/contacts.test.mjs: reading data/contacts.tsv: well-formed and malformed
- * rows, comments, and `-` for a contact with no application.
- */
+/** Reading data/contacts.tsv. */
 
 import { parseContacts } from '../engine/contacts.mjs';
 import { pass, fail } from './helpers.mjs';
@@ -17,9 +14,6 @@ function eq(label, actual, expected) {
 
 const row = (cells) => cells.join('\t');
 
-// ============================================================================
-// 1. parseContacts — input validation
-// ============================================================================
 console.log('\n--- 1. parseContacts input validation ---');
 
 eq('null input -> no contacts', parseContacts(null).contacts, []);
@@ -28,9 +22,6 @@ eq('empty string -> no contacts', parseContacts('').contacts, []);
 eq('whitespace-only -> no contacts', parseContacts('   \n  \n').contacts, []);
 eq('comment-only store -> no contacts', parseContacts('# name\tcompany\ttype\ttitle\tphone\temail\tlinkedin\ttracker\tnotes').contacts, []);
 
-// ============================================================================
-// 2. parseContacts — well-formed rows
-// ============================================================================
 console.log('\n--- 2. well-formed rows ---');
 
 const full = parseContacts(row(['Jane Doe', 'Acme', 'recruiter', 'Talent Partner', '+49 151 1234567', 'jane@acme.io', 'https://linkedin.com/in/janedoe', '012', 'met at screen'])).contacts;
@@ -62,9 +53,6 @@ const multi = parseContacts([
 eq('comments and blank lines skipped, 2 contacts parsed', multi.contacts.length, 2);
 eq('CRLF store parses identically', parseContacts(row(['A One', 'Acme', 'recruiter', '']) + '\r\n' + row(['B Two', 'Globex', 'peer', '']) + '\r\n').contacts.length, 2);
 
-// ============================================================================
-// 3. parseContacts — malformed rows are left out, the rest stays
-// ============================================================================
 console.log('\n--- 3. malformed rows ---');
 
 const bad = parseContacts([
@@ -77,8 +65,7 @@ const bad = parseContacts([
 eq('valid rows kept alongside malformed ones, an unknown type too', bad.contacts.map(c => c.name), ['Good Row', 'Typo Type']);
 eq('empty type is allowed', parseContacts(row(['A One', 'Acme', '', ''])).contacts.length, 1);
 
-// A stray tab inside the notes column must not silently drop the tail cells —
-// notes is the LAST column, so cells past the 9th fold back in (tab -> space).
+// notes is the last column, so a stray tab folds back into it.
 const tabbed = parseContacts(row(['Tab Note', 'Hooli', 'other', '', '', '', '', '-', 'part one', 'part two']));
 eq('tab inside notes: contact still parses', tabbed.contacts.length, 1);
 eq('tab inside notes folds back into the notes cell', tabbed.contacts[0].notes, 'part one part two');

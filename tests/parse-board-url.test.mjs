@@ -1,8 +1,5 @@
-// tests/parse-board-url.test.mjs: parseBoardUrl() reads a URL back to its board, the reverse of the builders in
-// engine/lib/ats-board-url.mjs. Job links, legacy hosts and locale prefixes name the same board as the canonical URL, and a URL
-// that names no board is refused with a reason.
-//
-// Run:  node --test tests/parse-board-url.test.mjs
+// parseBoardUrl() reads a URL back to its board.
+// Run: node --test tests/parse-board-url.test.mjs
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -66,24 +63,19 @@ test('every ATS, region and Workday host form round-trips through its builder', 
 });
 
 const VARIANTS = [
-  // Workday
   ['https://nvidia.wd5.myworkdayjobs.com/en-US/NVIDIAExternalCareerSite/job/US-CA-Santa-Clara/Engineer_JR1', { ats: 'workday', board: 'nvidia/wd5/NVIDIAExternalCareerSite', workday_host: 'jobs' }],
   ['https://nvidia.wd5.myworkdayjobs.com/wday/cxs/nvidia/NVIDIAExternalCareerSite/jobs', { ats: 'workday', board: 'nvidia/wd5/NVIDIAExternalCareerSite', workday_host: 'jobs' }],
   ['https://CrowdStrike.wd5.myworkdayjobs.com/crowdstrikecareers?q=x', { ats: 'workday', board: 'crowdstrike/wd5/crowdstrikecareers', workday_host: 'jobs' }],
   ['https://wd5.myworkdaysite.com/en-US/recruiting/Guidewire/external/job/Remote/Engineer_R1', { ats: 'workday', board: 'guidewire/wd5/external', workday_host: 'site' }],
-  // Greenhouse
   ['https://boards.greenhouse.io/anthropic/jobs/4020305008', { ats: 'greenhouse', region: 'us', board: 'anthropic' }],
   ['https://boards.greenhouse.io/embed/job_board?for=vercel', { ats: 'greenhouse', region: 'us', board: 'vercel' }],
   ['http://job-boards.greenhouse.io/airtable/', { ats: 'greenhouse', region: 'us', board: 'airtable' }],
   ['https://boards.eu.greenhouse.io/eucorp', { ats: 'greenhouse', region: 'eu', board: 'eucorp' }],
   ['job-boards.greenhouse.io/stripe#app', { ats: 'greenhouse', region: 'us', board: 'stripe' }],
-  // Lever
   ['https://jobs.lever.co/palantir/1d2c3b4a-aaaa-bbbb-cccc-1234567890ab/apply', { ats: 'lever', region: 'us', board: 'palantir' }],
   ['https://jobs.eu.lever.co/eurocorp?team=Eng', { ats: 'lever', region: 'eu', board: 'eurocorp' }],
-  // Ashby
   ['https://jobs.ashbyhq.com/DeepL/8e2a-uuid', { ats: 'ashby', board: 'DeepL' }],
   ['jobs.ashbyhq.com/linear', { ats: 'ashby', board: 'linear' }],
-  // The rest
   ['https://apply.workable.com/huggingface/j/ABC123/', { ats: 'workable', board: 'huggingface' }],
   ['https://jobs.smartrecruiters.com/Foo/7430000-engineer', { ats: 'smartrecruiters', board: 'Foo' }],
   ['https://ats.rippling.com/acme-inc/jobs/123', { ats: 'rippling', board: 'acme-inc' }],
@@ -116,7 +108,6 @@ const VARIANTS = [
   ['https://acme.zohorecruit.eu/jobs/Emplois', { ats: 'zoho-recruit', region: 'eu', board: 'acme' }],
   ['https://Acme.ZohoRecruit.com.au/recruit/Portal.na', { ats: 'zoho-recruit', region: 'au', board: 'acme' }],
   ['acme.zohorecruit.in', { ats: 'zoho-recruit', region: 'in', board: 'acme' }],
-  // Avature and Jobvite
   ['https://acme.avature.net/en_US/careers/JobDetail/Backend-Engineer/1234', { ats: 'avature', board: 'acme' }],
   ['https://Acme.Avature.net/careers', { ats: 'avature', board: 'acme' }],
   ['https://jobs.jobvite.com/acme/job/oAbC123', { ats: 'jobvite', board: 'acme' }],
@@ -149,7 +140,7 @@ const REJECTS = [
   ['https://boards.greenhouse.io/embed/job_board', /without a board id/],
   ['https://jobs.lever.co/12345', /numeric-only/],
   ['https://jobs.ashbyhq.com/jobs', /placeholder/],
-  // Rippling: Cloudflare's own scripts and the API share the host; neither is a board.
+  // Cloudflare scripts share the host with Rippling boards.
   ['https://ats.rippling.com/cdn-cgi/challenge-platform/scripts/jsd/main.js', /rippling URL without a board id/],
   ['https://ats.rippling.com/en-GB/embed/', /rippling URL without a board id/],
   ['https://apply.workable.com/j/ABC123', /does not name the company/],
@@ -169,10 +160,8 @@ const REJECTS = [
   ['https://feed.homerun.co/', /feed\.homerun\.co\/<company>/],
   ['https://static.homerun.co/app.js', /"static" is one of homerun's own subdomains/],
   ['https://mail.keka.com/', /"mail" is one of keka's own subdomains/],
-  // Trakstar's API names the client in a query, but it is the API, not a board
-  // address: only <id>.hire.trakstar.com and <id>.recruiterbox.com are read.
+  // This is the API host, not a board address.
   ['https://jsapi.recruiterbox.com/v1/openings?client_name=acme', /"jsapi" is one of trakstar's own subdomains/],
-  // The provider reads www.applicantpro.com/openings/…, not the bare domain.
   ['https://applicantpro.com/openings/acme/jobs/1', /not a board host/],
   ['https://aide.taleez.com/', /"aide" is one of taleez's own subdomains/],
   ['https://taleez.com/apply/backend-engineer-abc', /does not name the company/],
@@ -205,8 +194,6 @@ for (const [url, why] of REJECTS) {
   });
 }
 
-// The aliases are read from the path the way their providers read it: an empty
-// segment is not skipped, so a URL the provider refuses is refused here too.
 const ALIAS_PROVIDERS = { homerun, applicantpro };
 const ALIASES = [
   ['https://feed.homerun.co/acme', 'homerun', 'acme'],

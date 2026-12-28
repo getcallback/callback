@@ -1,21 +1,6 @@
-// tests/generate-pdf-manifest-concurrency.test.mjs — concurrent renders do not
-// erase each other's rows from data/pdf-index.tsv.
-//
-// Recording a PDF in the manifest is a read-modify-write of one shared file:
-// read the rows, supersede the report's own row, write everything back. It ran
-// with no lock and a plain writeFileSync, and every render is a separate
-// process — batch-runner.sh --parallel N starts N workers and each one runs
-// generate-pdf.mjs. Two renders that read the same manifest each wrote back
-// "the old rows plus my own", so whichever wrote last erased the other's row,
-// silently: the PDF existed, its manifest row did not, and the
-// dashboard and outcome.mjs could no longer locate it.
-//
-// The children are released together at a shared start time and the manifest is
-// seeded with enough rows that a read-modify-write takes long enough to overlap
-// for certain, so the unlocked version loses rows on every run instead of once
-// in a while. The browser is a test double: no Chromium is started.
-//
-// Run:  node --test tests/generate-pdf-manifest-concurrency.test.mjs
+// Parallel renders must not erase each other's rows in data/pdf-index.tsv.
+// A shared start time and many seeded rows make the renders overlap every time. No Chromium is started.
+// Run: node --test tests/generate-pdf-manifest-concurrency.test.mjs
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

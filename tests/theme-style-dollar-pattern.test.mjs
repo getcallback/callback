@@ -1,16 +1,5 @@
-// tests/theme-style-dollar-pattern.test.mjs — the same $-pattern class an earlier change
-// fixed in the CV builders, in the two <head>-injection sites it did not reach.
-//
-// injectThemeStyle() splices a <style> block carrying values straight from the
-// user's config/profile.yml `style:` section, and did so with a STRING
-// replacement argument. JS scans that argument for $&, $', $` and $$, so a
-// style value containing one of them was interpreted as a replacement pattern
-// rather than inserted literally.
-//
-// The sharp case is $': it means "everything after the match", so the entire
-// document BODY was spliced into the <head>, inside the style element — with
-// no error and a valid-looking exit 0. buildThemeStyleBlock drops `; { } < >`
-// but has no reason to drop `$`, which is a legal character in a CSS value.
+// A `$` pattern in the `style:` section of the profile must go into <head> literally.
+// As a string replacement, $' would copy the whole body into the style element.
 import { pass, fail } from './helpers.mjs';
 import { injectThemeStyle, styleTokensFrom } from '../engine/theme-style.mjs';
 import { injectPrintPageCss } from '../engine/generate-pdf.mjs';
@@ -19,8 +8,6 @@ console.log('\ntheme-style / generate-pdf — $-pattern head injection');
 
 const HTML = '<html><head><title>CV</title></head><body>BODY-SENTINEL</body></html>';
 
-// Every $-pattern must land in the CSS value verbatim, and none may drag
-// document content into the head.
 for (const [label, value] of [
   ["$' (everything after the match)", "Fira$'Sans"],
   ['$& (the matched text)', 'Fira$&Sans'],
@@ -43,7 +30,6 @@ for (const [label, value] of [
   }
 }
 
-// A style block with no $-patterns must be byte-identical to before.
 {
   const out = injectThemeStyle(HTML, styleTokensFrom({ accent_color: '#2563eb' }));
   if (out.includes('--accent-color: #2563eb;') && out.includes('BODY-SENTINEL') && out.split('BODY-SENTINEL').length === 2) {
@@ -53,9 +39,6 @@ for (const [label, value] of [
   }
 }
 
-// generate-pdf's <head> branch interpolates only internal constants today, so
-// this pins the safe spelling rather than a live bug — and keeps it consistent
-// with the <html> branch beside it, which already used a replacer function.
 {
   const out = injectPrintPageCss(HTML, 'a4');
   const head = out.split('</head>')[0];

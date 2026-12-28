@@ -1,9 +1,4 @@
-// tests/helpers/listen-safe-port.mjs — listen on an OS-assigned port that fetch() accepts.
-//
-// fetch() (undici) refuses every port on the WHATWG "bad port" list with
-// "fetch failed" (cause: "bad port"), so a loopback test server that the OS put
-// on one of them fails its own requests. The default ephemeral ranges never
-// reach that list, but a host whose ip_local_port_range starts lower can.
+// Listen on a port that fetch() accepts. It refuses the "bad ports", which a low port range can hand out.
 // https://fetch.spec.whatwg.org/#port-blocking
 import { createServer } from 'node:net';
 
@@ -27,10 +22,8 @@ function listen(server, port, host) {
   });
 }
 
-/** Listen on an OS-assigned port that fetch() allows; resolves with the port. */
 export async function listenOnSafePort(server, host = '127.0.0.1') {
-  // Linux hands the same free port back after a close, so each refused port is
-  // held by a placeholder until a usable one comes up.
+  // Linux hands the same port back after a close, so a refused one is held.
   const held = [];
   try {
     for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
@@ -42,7 +35,7 @@ export async function listenOnSafePort(server, host = '127.0.0.1') {
       try {
         await listen(placeholder, port, host);
       } catch (err) {
-        // Another process took the port after the close; try the next one.
+        // Another process took the port after the close.
         if (err.code !== 'EADDRINUSE') throw err;
         continue;
       }

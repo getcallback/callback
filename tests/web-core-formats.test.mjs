@@ -1,27 +1,12 @@
-// The app reads these files. A change of their form must be made on both sides.
 import { readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { pass, fail, run, ROOT } from './helpers.mjs';
 
-// The first-party web (web/) READS these exact core formats. This file
-// freezes each surface's canonical shape: a PR that changes a surface must
-// ALSO edit these assertions, which makes the change loud in the diff and
-// forces the web-coordination step (prefer ADDITIVE — append new columns/
-// statuses/blocks at the end; renaming, removing or reordering is BREAKING
-// and needs the web updated in lockstep).
+// The web app reads these formats. Prefer additive changes: renaming, removing or reordering breaks it.
 console.log('Core↔web contract freeze');
 try {
-  // The tracker URL CELL form. The header label stays `URL`; what
-  // changed is the cell, which merge-tracker now writes as `[label](href)`.
-  //
-  // This belongs in this file for the reason the file exists: the
-  // cell is read outside merge-tracker too — by the shared Node row parser and,
-  // were the web ever to start reading it, the web. A reader that has not
-  // learned the link form does not fail loudly; `normalizeUrl('[l](u)')` is '',
-  // and '' means "no URL", so the row silently loses its exact-match dedup
-  // tier. Freezing the writer AND both readers here makes any future change to
-  // the form edit this assertion.
+  // The URL cell is a `[label](href)` link. A reader that does not know the form gets '' and loses the exact match.
   const mergeSrc = readFileSync(join(ROOT, 'engine/merge-tracker.mjs'), 'utf-8');
   const parseSrc = readFileSync(join(ROOT, 'engine/tracker-parse.mjs'), 'utf-8');
   const urlCellReaders = [
@@ -30,11 +15,7 @@ try {
     ["merge-tracker.mjs reads its rows with the shared parser", /parseTrackerRow\(line, COLMAP\)/.test(mergeSrc)],
     ["tracker-parse.mjs returns the href on parsed rows", /url: extractCellUrl\(at\('url'\)\)/.test(parseSrc)],
   ];
-  // The greps above prove the extraction is WRITTEN, not that it WINS. A later
-  // `row.url = at('url')` in parseTrackerRow overwrote the href with the raw
-  // cell after a merge from main, and every grep still passed. So also assert
-  // the behaviour: the shared parser hands back the href for a linked cell.
-  // scan.mjs's same-title requisition dedup reads row.url from here.
+  // A later line of parseTrackerRow could overwrite the href, so the behaviour is checked too.
   {
     const { resolveColumns, parseTrackerRow } = await import(pathToFileURL(join(ROOT, 'engine/tracker-parse.mjs')).href);
     const href = 'https://jobs.ashbyhq.com/acme/8a65908d';
@@ -53,8 +34,6 @@ try {
     fail(`tracker URL cell contract broken — ${brokenReaders.join('; ')}. A reader that misses the link form reads the row as having NO url and silently drops it to fuzzy dedup`);
   }
 
-  // scan-history.tsv header prefix (engine/lib/scan-history-columns.mjs, the
-  // scanner's header and row order → the web's first_seen map)
   const { SCAN_HISTORY_COLUMNS: scanHistoryColumns } = await import(pathToFileURL(join(ROOT, 'engine/lib/scan-history-columns.mjs')).href);
   const SCAN_HISTORY_PREFIX = 'url\tfirst_seen\tportal\ttitle\tcompany\tstatus\tlocation';
   if (scanHistoryColumns.slice(0, 7).join('\t') === SCAN_HISTORY_PREFIX) {
@@ -63,15 +42,8 @@ try {
     fail('scan-history.tsv column prefix changed — BREAKING for web readers; appending new columns at the END is the additive path');
   }
 
-  // canonical statuses (templates/states.yml → web status pills/actions)
   const statesSrc = readFileSync(join(ROOT, 'templates', 'states.yml'), 'utf-8');
-  // Every id in states.yml, hardcoded ON PURPOSE — deriving this list from the
-  // file it guards would make the check vacuous. It protected only 6 of the 9,
-  // so `responded`, `skip` and `hired` could be deleted from states.yml and this
-  // check still passed while claiming it "keeps every canonical status id".
-  // The next check reads states.yml dynamically, so it inherits any such loss
-  // instead of catching it: with `hired` removed both checks went green while
-  // set-status.mjs would reject the terminal-success state as invalid.
+  // Hardcoded on purpose: a list read from states.yml would check nothing.
   const CANONICAL_STATE_IDS = ['evaluated', 'speculative', 'applied', 'responded', 'assessment', 'interview', 'offer', 'hired', 'rejected', 'discarded', 'skip'];
   const missingStates = CANONICAL_STATE_IDS.filter((s) => !new RegExp(`^  - id: ${s}$`, 'm').test(statesSrc));
   if (missingStates.length === 0) {
@@ -80,9 +52,7 @@ try {
     fail(`templates/states.yml lost canonical status id(s): ${missingStates.join(', ')} — BREAKING for the web status mapping`);
   }
 
-  // The list the app falls back to when states.yml cannot be read must
-  // carry every canonical state. `Hired` once drifted out of such a copy, and a
-  // landed job could not be recorded.
+  // The fallback list of the app must carry every state.
   const aclPath = join(ROOT, 'web', 'src', 'lib', 'core', 'states.ts');
   if (existsSync(aclPath)) {
     const stateLabels = [...statesSrc.matchAll(/^\s+label:\s*"?([A-Za-z]+)"?\s*$/gm)].map((m) => m[1]);
@@ -96,12 +66,7 @@ try {
     else pass('the app\'s fallback list of statuses covers every state in states.yml');
   }
 
-  // The engine says what its own defaults are for the days between follow-ups, and an empty list of applications does not take them away.
   {
-    // Assert the EMITTED payload, not just the source text: a regex over the
-    // source proves the literal is present, not that the contract the web
-    // parses is intact. analyzeFromContent() is the same code path --json
-    // prints, driven from strings so it needs no tracker on disk.
     const { analyzeFromContent, DEFAULT_CADENCE } = await import(pathToFileURL(join(ROOT, 'engine/followup-cadence.mjs')).href);
     const emitted = analyzeFromContent(
       '# Applications Tracker\n\n| # | Date | Company | Role | Score | Status | PDF | Report | Notes |\n' +
@@ -122,7 +87,6 @@ try {
     } else {
       fail(`cadenceDefaults payload broken — the web cadence form loses its baseline: ${JSON.stringify(defaults)}`);
     }
-    // Every key the web maps must exist under the core's un-suffixed spelling.
     const webKeys = ['applied_first_days', 'applied_subsequent_days', 'applied_max_followups', 'responded_initial_days', 'responded_subsequent_days', 'interview_thankyou_days'];
     const mapped = webKeys.every((k) => {
       const coreKey = k === 'applied_max_followups' ? k : k.replace(/_days$/, '');
@@ -133,20 +97,14 @@ try {
     } else {
       fail('the web _days key mapping no longer lines up with the core cadenceDefaults keys');
     }
-    // The defaults are a CONSTANT, so an empty tracker must not withhold them.
-    // That is the first-run state (onboarding creates a header-only tracker),
-    // and it is precisely when the web form has no profile overrides to fall
-    // back on, so a missing baseline leaves every field blank.
+    // A first run has an empty tracker and still needs the defaults.
     const emptyEmitted = analyzeFromContent(
       '# Applications Tracker\n\n| # | Date | Company | Role | Score | Status | PDF | Report | Notes |\n' +
       '|---|------|---------|------|-------|--------|-----|--------|-------|\n',
       '',
     );
     const emptyDefaults = emptyEmitted?.cadenceDefaults;
-    // Value equality, not just shape. Returning CADENCE here (defaults PLUS the
-    // user's profile overrides) would satisfy every structural check while
-    // handing the form one of the user's own overrides as the baseline they
-    // would be reverting to, which is the mistake exactly.
+    // The defaults alone, without the overrides of the profile.
     const emptyOk = emptyDefaults && typeof emptyDefaults === 'object'
       && Object.keys(emptyDefaults).length === cadKeys.length
       && cadKeys.every((k) => emptyDefaults[k] === DEFAULT_CADENCE[k]);
@@ -155,8 +113,7 @@ try {
     } else {
       fail(`an empty tracker withholds cadenceDefaults, so a first-run web cadence form renders blank: ${JSON.stringify(emptyEmitted)}`);
     }
-    // The error must SURVIVE alongside the defaults: a caller reads result.error
-    // before it reads entries.
+    // A caller reads result.error before the entries.
     if (emptyEmitted?.error === 'No applications found in tracker.') {
       pass('the empty-tracker payload still reports its error alongside the defaults');
     } else {
@@ -164,11 +121,9 @@ try {
     }
   }
 
-  // The company/role matching key: casing artifacts fold, typed marks do not.
   {
     const { normalizeTextKey: key } = await import(pathToFileURL(join(ROOT, 'engine/tracker-parse.mjs')).href);
     const pairs = [
-      // [a, b, mustMatch, why]
       ['İstanbul Tekstil', 'Istanbul Tekstil', true, 'Turkish dotted capital: the dot is an artifact of toLowerCase, not typed'],
       ['Türk İlaç', 'Türk Ilaç', true, 'same artifact mid-word'],
       ['Żubr', 'Zubr', false, 'Polish ż: the dot is a letter the user typed'],

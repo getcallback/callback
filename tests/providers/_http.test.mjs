@@ -1,5 +1,3 @@
-// tests/providers/_http.test.mjs — direct coverage for the shared HTTP layer
-// (engine/providers/_http.mjs).
 import { pass, fail, ROOT } from '../helpers.mjs';
 import { join } from 'path';
 import { pathToFileURL } from 'url';
@@ -9,7 +7,6 @@ console.log('\nProvider — _http retry helpers');
 const { isRetryableError, isRefusedRedirectError, fetchJsonWithRetry, fetchResponse, makeHttpCtx, sleep } =
   await import(pathToFileURL(join(ROOT, 'engine/providers/_http.mjs')).href);
 
-// isRetryableError() — status-based classification.
 if ([401, 403, 429].every((status) => isRetryableError({ status }) === false)) pass('isRetryableError() is false for a refusal (401, 403, 429)');
 else fail('a refusal (401, 403, 429) should never be retried');
 
@@ -31,17 +28,8 @@ if (isRetryableError(new Error('network down')) === true) {
   fail('isRetryableError(generic no-status network error) should be true');
 }
 
-// A redirect refused by the mandatory SSRF guard — redirect:'error' meeting a
-// 3xx — arrives as a bare TypeError with no .status, indistinguishable
-// by shape from a timeout or a DNS failure; only err.cause.message tells them
-// apart. It is deterministic, so it must NOT be retried — unlike the plain
-// network error just above.
-//
-// undici's message for that case is pinned as REDIRECT_REFUSAL_CAUSE_MESSAGE in
-// engine/providers/_http.mjs. Hardcoded here rather than imported — pinning it catches
-// a typo/drift in the production constant instead of comparing it to itself, so
-// a Node/undici bump that changes the wording fails loudly here instead of
-// silently reverting to over-retrying.
+// A refused redirect is a bare TypeError with no status, told apart only by err.cause.message. It must not be retried.
+// The message is written out here so a change in Node or undici fails loudly.
 const UNEXPECTED_REDIRECT_CAUSE_MESSAGE = 'unexpected redirect';
 const redirectRefusal = Object.assign(new TypeError('fetch failed'), {
   cause: { message: UNEXPECTED_REDIRECT_CAUSE_MESSAGE },
@@ -52,8 +40,7 @@ if (isRetryableError(redirectRefusal) === false) {
   fail('isRetryableError(refused redirect) should be false — it will never succeed on retry');
 }
 
-// Node <18.5 reports cause===undefined for a refused redirect too — falls
-// through to the old (retryable) classification.
+// Node before 18.5 gives no cause, so it stays retryable.
 const oldNodeShape = Object.assign(new TypeError('fetch failed'), { cause: undefined });
 if (isRetryableError(oldNodeShape) === true) {
   pass('isRetryableError(cause===undefined, old-Node fallback) is true');
@@ -61,9 +48,7 @@ if (isRetryableError(oldNodeShape) === true) {
   fail('isRetryableError(cause===undefined) should fall back to retryable');
 }
 
-// A non-TypeError error carrying the same cause.message by coincidence must
-// NOT be treated as a redirect refusal — only fetch()'s own TypeError shape
-// is trusted, since the message string alone is not a reliable signal.
+// Only the TypeError of fetch() is trusted, not the message alone.
 const nonTypeErrorLookalike = Object.assign(new Error('boom'), {
   cause: { message: UNEXPECTED_REDIRECT_CAUSE_MESSAGE },
 });
@@ -73,12 +58,6 @@ if (isRetryableError(nonTypeErrorLookalike) === true) {
   fail('isRetryableError(non-TypeError with matching cause.message) should stay retryable');
 }
 
-// isRefusedRedirectError() — the same verdict, now reachable by name so a
-// second consumer (discover-ats.mjs, which reports it to a human) cannot drift
-// from the retry layer's answer. Asserted directly rather than only through
-// isRetryableError: a caller that needs "is this a refused redirect" gets a
-// wrong answer from "is this retryable" for every 4xx, which is not a redirect
-// and is equally non-retryable.
 if (isRefusedRedirectError(redirectRefusal) === true) {
   pass('isRefusedRedirectError(refused redirect) is true');
 } else {
@@ -97,17 +76,13 @@ if (isRefusedRedirectError(oldNodeShape) === false) {
   fail('isRefusedRedirectError(cause===undefined) should be false — nothing identifies it');
 }
 
-// The discriminating pair: a 404 is non-retryable but is NOT a refused
-// redirect. Without this, a predicate that simply returned !isRetryableError()
-// would pass every assertion above.
+// A 404 is not retried either, but it is no redirect.
 if (isRefusedRedirectError({ status: 404 }) === false && isRetryableError({ status: 404 }) === false) {
   pass('isRefusedRedirectError(404) is false while isRetryableError(404) is also false');
 } else {
   fail('isRefusedRedirectError must not fire on a 404 — non-retryable is a wider set than refused-redirect');
 }
 
-// A plain transport failure (timeout/DNS) has the TypeError shape and no
-// status, and must not be mistaken for a redirect.
 const transportFailure = Object.assign(new TypeError('fetch failed'), {
   cause: { message: 'getaddrinfo ENOTFOUND example.invalid' },
 });
@@ -117,8 +92,6 @@ if (isRefusedRedirectError(transportFailure) === false) {
   fail('isRefusedRedirectError(DNS-shaped TypeError) should be false');
 }
 
-// End-to-end: fetchJsonWithRetry must call ctx.fetchJson exactly once on a
-// redirect-refusal error, not retries+1 times.
 {
   let calls = 0;
   const ctx = {
@@ -137,18 +110,11 @@ if (isRefusedRedirectError(transportFailure) === false) {
   }
 }
 
-// ── fetchResponse() ─────────────────────────────────────────────────────────
-// Regression: fetchResponse() previously called the internal fetchWithTimeout
-// WITHOUT its required `consume` callback, so every call threw
-// "consume is not a function". It had no callers, so nothing caught it until
-// csod.mjs needed Set-Cookie off the bootstrap response. These tests pin the
-// contract it is meant to provide.
 {
   const realFetch = globalThis.fetch;
   const stub = (body, init) => { globalThis.fetch = async () => new Response(body, init); };
   try {
-    // Repeated Set-Cookie must survive — this is the whole reason the helper
-    // exists, and a naive header copy collapses them into one comma-joined value.
+    // A naive header copy joins repeated Set-Cookie into one value.
     const headers = new Headers();
     headers.append('set-cookie', 'ASP.NET_SessionId=abc; path=/; HttpOnly');
     headers.append('set-cookie', 'tenant=kln; Secure');
@@ -163,15 +129,11 @@ if (isRefusedRedirectError(transportFailure) === false) {
     if (await res.text() === '{"token":"tok"}') pass('fetchResponse() body is still readable by the caller');
     else fail('fetchResponse() body should be readable');
 
-    // A null-body status must not blow up the Response reconstruction.
     stub(null, { status: 204 });
     const empty = await fetchResponse('https://example.com/empty');
     if (empty.status === 204) pass('fetchResponse() handles null-body statuses (204) without throwing');
     else fail(`fetchResponse() 204 wrong: status=${empty.status}`);
 
-    // Stateful providers must be able to inspect a manual redirect and
-    // validate Location themselves. This exercises the production makeHttpCtx
-    // path rather than a provider-local fake that returns 302 directly.
     stub(null, { status: 302, headers: { location: '/session/bootstrap', 'set-cookie': 'PSJSESSIONID=abc' } });
     const redirected = await makeHttpCtx().fetchResponse('https://example.com/start', { redirect: 'manual' });
     if (redirected.status === 302 && redirected.headers.get('location') === '/session/bootstrap') {
@@ -186,11 +148,7 @@ if (isRefusedRedirectError(transportFailure) === false) {
   }
 }
 
-// redirect:'manual' — a 3xx is a non-ok response, not a followed hop and not a
-// thrown TypeError, so the error carries the status AND the Location. jobvite
-// and telegram-channel branch on exactly this shape (an empty board vs a
-// retired tenant; a private channel vs a network fault), and until now it was
-// only ever exercised through their mocks.
+// jobvite and telegram-channel branch on the status and Location of a 3xx.
 {
   const realFetch = globalThis.fetch;
   try {
@@ -219,9 +177,7 @@ if (isRefusedRedirectError(transportFailure) === false) {
   }
 }
 
-// A Cloudflare managed challenge served as 429 (seen live on every
-// Workday tenant from one egress): the error names the challenge, keeps the
-// header, and is not retried. Neither is a plain 429.
+// Cloudflare can serve its challenge as a 429, which a retry cannot pass.
 {
   const realFetch = globalThis.fetch;
   const { fetchJson } = await import(pathToFileURL(join(ROOT, 'engine/providers/_http.mjs')).href);
@@ -271,10 +227,7 @@ if (isRefusedRedirectError(transportFailure) === false) {
   else fail('isRetryableError(challenged 503) should be false: a retry gets the same challenge');
 }
 
-// The default redirect policy is the SSRF guard's second half: the
-// ip guard checks the host that was asked for, and only redirect:'error'
-// stops a 3xx from pointing the follow-up request somewhere else. It has to
-// be the default, not something every provider remembers to pass.
+// Only redirect:'error' stops a 3xx from leaving the host that was checked.
 {
   const { fetchText, fetchJson } = await import(pathToFileURL(join(ROOT, 'engine/providers/_http.mjs')).href);
   const realFetch = globalThis.fetch;
@@ -299,13 +252,7 @@ if (isRefusedRedirectError(transportFailure) === false) {
   else fail(`explicit redirect:'follow' should pass through — got ${JSON.stringify(seen[2])}`);
 }
 
-// ── sleep() ─────────────────────────────────────────────────────────────────
-// The ctx-aware delay every provider's inter-page pacing now routes through.
-// Exercised indirectly by each provider's "paces between pages" assertion, but
-// those only see the ctx.sleep branch; the setTimeout fallback and the
-// bad-clock guard have no other coverage.
 {
-  // No ctx at all — the setTimeout fallback path must still resolve.
   try {
     await sleep(0);
     pass('sleep(0) with no ctx resolves via the setTimeout fallback');
@@ -313,7 +260,6 @@ if (isRefusedRedirectError(transportFailure) === false) {
     fail(`sleep(0) with no ctx threw: ${e.message}`);
   }
 
-  // A ctx clock is called with exactly the ms value and nothing else.
   {
     /** @type {any[]} */
     let args = null;
@@ -325,7 +271,6 @@ if (isRefusedRedirectError(transportFailure) === false) {
     }
   }
 
-  // A ctx whose `sleep` is not a function is ignored — fall back, do not throw.
   try {
     await sleep(0, { sleep: 'not-a-fn' });
     pass('sleep() ignores a non-function ctx.sleep and takes the fallback');
@@ -334,10 +279,7 @@ if (isRefusedRedirectError(transportFailure) === false) {
   }
 }
 
-// A request that already spent its whole timeout fails the same way on a
-// retry, and the retry spends that budget again. One hung board was measured
-// at three full timeouts (about 94s for Ashby's 30s budget). Fast transport
-// errors leave timedOut unset and still retry.
+// A request that spent its whole timeout would only spend it again on a retry.
 {
   const spent = Object.assign(new Error('This operation was aborted'), { name: 'AbortError', timedOut: true });
   if (isRetryableError(spent) === false) {
@@ -397,7 +339,6 @@ if (isRefusedRedirectError(transportFailure) === false) {
     fail('fetchJsonWithRetry should throw when the server never answers');
   } catch (e) {
     const ms = Date.now() - t0;
-    // One attempt. A retry would be calls=3 and about 3x the timeout.
     if (calls === 1 && e?.timedOut === true && ms < 1000) {
       pass('fetchJsonWithRetry does not retry a request that already spent its timeout');
     } else {
@@ -408,14 +349,12 @@ if (isRefusedRedirectError(transportFailure) === false) {
   }
 }
 
-// Limits on the retries, and the keyed limiter.
 {
   const { createKeyedLimiter } = await import(pathToFileURL(join(ROOT, 'engine/providers/_http.mjs')).href);
   const policy = { retries: 4, baseDelayMs: 1, maxDelayMs: 1000 };
   let calls = 0;
   const http503 = (retryAfter) => Object.assign(new Error('HTTP 503'), { status: 503, retryAfter });
 
-  // retryBudget: a shared { spentMs, maxMs } stops retrying once the next sleep would overspend it.
   {
     const slept = [];
     const budget = { spentMs: 0, maxMs: 250 };
@@ -442,7 +381,6 @@ if (isRefusedRedirectError(transportFailure) === false) {
     else fail(`maxAttempts: ${calls} attempts, expected 2`);
   }
 
-  // createKeyedLimiter: per-key and total limits, FIFO, slot freed on rejection.
   const limiter = createKeyedLimiter({ perKey: 1, total: 2 });
   const log = [];
   let peakA = 0;

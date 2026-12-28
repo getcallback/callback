@@ -1,4 +1,3 @@
-// When a job page or its board says that a job is open, closed or unclear.
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { pass, fail, ROOT } from './helpers.mjs';
@@ -53,9 +52,7 @@ try {
     fail(`Closed mycareersfuture posting misclassified as ${closedMycareersfuture.result}`);
   }
 
-  // Welcome to the Jungle renders its closure banner with a typographic
-  // apostrophe (U+2019), not the ASCII one the pattern was spelled with, so the
-  // banner never matched and a closed posting came back "uncertain".
+  // The banner uses a typographic apostrophe (U+2019).
   const closedWttjTypographicApostrophe = classifyLiveness({
     status: 200,
     finalUrl: 'https://www.welcometothejungle.com/fr/companies/acme/jobs/graphiste_paris',
@@ -75,8 +72,7 @@ try {
     fail(`WTTJ closed posting misclassified as ${closedWttjTypographicApostrophe.result}`);
   }
 
-  // Same normalization, accent side: the pattern is spelled "pourvu" but the
-  // page says "pourvue"/"déjà" with diacritics.
+  // The page says "pourvue" and "déjà", with accents.
   const closedAccentedBanner = classifyLiveness({
     status: 200,
     finalUrl: 'https://example.fr/offres/directeur-artistique',
@@ -156,7 +152,6 @@ try {
     fail(`Same-job redirect misclassified as ${redirectKeepingJobId.result} (${redirectKeepingJobId.code})`);
   }
 
-  // The address of a posting at its hiring system, and the guard on what it is built from.
   const { resolveAtsApi } = await import(pathToFileURL(join(ROOT, 'engine/liveness-api.mjs')).href);
   const ghApi = resolveAtsApi('https://boards.greenhouse.io/acme/jobs/4567890');
   if (ghApi?.ats === 'greenhouse' && ghApi.apiUrl === 'https://boards-api.greenhouse.io/v1/boards/acme/jobs/4567890') {
@@ -187,9 +182,7 @@ try {
   } else {
     fail('resolveAtsApi guard failed (bad id or http accepted)');
   }
-  // Workday: per-job CXS endpoint. Job path is genuinely multi-segment (a location
-  // slug + a title slug), which is why resolveAtsApi's SSRF guard uses isSafeValue
-  // (component-by-component) instead of the single-segment SAFE_SEGMENT check.
+  // A Workday job path has several segments, so the guard checks each component.
   const wdApi = resolveAtsApi('https://acme.wd1.myworkdayjobs.com/en-US/External/job/Toronto-ON-CAN/Agentic-AI-Engineer_R260010125');
   if (wdApi?.ats === 'workday'
       && wdApi.apiUrl === 'https://acme.wd1.myworkdayjobs.com/wday/cxs/acme/External/job/Toronto-ON-CAN/Agentic-AI-Engineer_R260010125'
@@ -198,7 +191,6 @@ try {
   } else {
     fail(`Workday API URL wrong: ${JSON.stringify(wdApi)}`);
   }
-  // Same tenant, no locale prefix in the URL.
   const wdApiNoLocale = resolveAtsApi('https://acme.wd5.myworkdayjobs.com/External/job/Toronto-ON-CAN/Agentic-AI-Engineer_R260010125');
   if (wdApiNoLocale?.ats === 'workday'
       && wdApiNoLocale.apiUrl === 'https://acme.wd5.myworkdayjobs.com/wday/cxs/acme/External/job/Toronto-ON-CAN/Agentic-AI-Engineer_R260010125') {
@@ -206,9 +198,7 @@ try {
   } else {
     fail(`Workday (no locale) API URL wrong: ${JSON.stringify(wdApiNoLocale)}`);
   }
-  // Directory traversal embedded inside one segment (not a bare ".." dot-segment,
-  // which the URL parser itself would normalize away before we ever see it) must
-  // still be rejected by isSafeValue's per-segment "..": ownership check.
+  // ".." inside one segment survives the URL parser.
   if (resolveAtsApi('https://acme.wd1.myworkdayjobs.com/External/job/Toronto-ON-CAN/Role..R1') === null) {
     pass('resolveAtsApi rejects ".." embedded in a Workday jobPath segment (SSRF guard)');
   } else {
@@ -220,7 +210,6 @@ try {
     fail('resolveAtsApi should not match a lookalike Workday host');
   }
 
-  // Ashby: the address of the whole board, with the id of the one posting kept beside it.
   const AS_UUID = '00fd8024-7804-4278-a38b-c9d60d929dbb';
   const asApi = resolveAtsApi(`https://jobs.ashbyhq.com/deepgram/${AS_UUID}`);
   if (asApi?.ats === 'ashby'
@@ -230,24 +219,18 @@ try {
   } else {
     fail(`Ashby API URL wrong: ${JSON.stringify(asApi)}`);
   }
-  // The /application apply-link variant must resolve to the same org + job id.
   const asApply = resolveAtsApi(`https://jobs.ashbyhq.com/deepgram/${AS_UUID}/application`);
   if (asApply?.ats === 'ashby' && asApply.parts?.org === 'deepgram' && asApply.parts?.jobId === AS_UUID) {
     pass('resolveAtsApi handles the Ashby /application apply-link variant');
   } else {
     fail(`Ashby /application variant not resolved: ${JSON.stringify(asApply)}`);
   }
-  // A bare board root (no job id) is not a specific posting.
   if (resolveAtsApi('https://jobs.ashbyhq.com/deepgram') === null) {
     pass('resolveAtsApi returns null for an Ashby board root (no job id)');
   } else {
     fail('resolveAtsApi should not treat an Ashby board root as a posting');
   }
-  // SSRF guard — `rejectPrivateOrInvalid` has to refuse every URL whose host
-  // resolves to loopback / private / link-local space. The earlier guard only
-  // matched literal IPv4 patterns and bracketless IPv6, so several Chromium-
-  // routable bypasses (0.0.0.0, [::], [::1] (bracketed), [::ffff:127.0.0.1],
-  // localhost.) slipped through. These cases keep that regression covered.
+  // Forms of loopback that a plain IPv4 and IPv6 match misses.
   const { rejectPrivateOrInvalid } = await import(
     pathToFileURL(join(ROOT, 'engine/liveness-browser.mjs')).href
   );

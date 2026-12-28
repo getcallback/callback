@@ -1,11 +1,4 @@
-// tests/cv-markdown-linked-company.test.mjs — engine/lib/cv-markdown.mjs reads a
-// linked company heading (`### [Acme](https://acme.example) — Remote`) as its
-// link text.
-//
-// parseCompanyHeading() kept the link markup in the company name, so the ATS
-// plain-text export wrote "Senior Engineer at [Acme](https://acme.example)"
-// into text meant for pasting into an application form, and the web CV
-// studio listed the company as the raw markup.
+// A linked company heading in cv.md is read as the link text.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as cvMarkdown from '../engine/lib/cv-markdown.mjs';
@@ -23,11 +16,9 @@ test('a linked company heading is read as its link text', () => {
 });
 
 test('a link after a literal backslash is still a link', () => {
-  // `\\` is a literal backslash; only an odd run of backslashes escapes a bracket.
   assert.deepEqual(heading('### \\\\[Acme](https://acme.example) — Remote'), { company: '\\Acme', location: 'Remote' });
   assert.deepEqual(heading('### [Acme\\\\](https://acme.example) — Remote'), { company: 'Acme\\', location: 'Remote' });
   assert.equal(cvMarkdown.stripMarkdownLinks('\\\\[Acme](https://acme.example)'), '\\\\Acme');
-  // Three: a literal backslash, then an escaped bracket.
   assert.deepEqual(heading('### \\\\\\[Acme\\](https://acme.example) — Remote'), { company: '\\[Acme](https://acme.example)', location: 'Remote' });
 });
 
@@ -44,7 +35,6 @@ test('control: brackets without a link and plain headings stay as written', () =
   assert.deepEqual(heading('### Acme — Remote'), { company: 'Acme', location: 'Remote' });
   assert.equal(heading('### [Acme](https://acme.example)'), null, 'a heading without a separator is still not an entry');
   assert.deepEqual(heading('### Acme [EU] (Holdings) — Berlin'), { company: 'Acme [EU] (Holdings)', location: 'Berlin' });
-  // Escaped brackets are literal text in Markdown, not a link.
   assert.deepEqual(heading('### \\[Acme\\](https://acme.example) — Remote'), { company: '[Acme](https://acme.example)', location: 'Remote' });
 });
 

@@ -1,8 +1,4 @@
-// tests/local-parser-field-passthrough.test.mjs — an earlier change provider contract.
-// normalizeParserJob() returns a closed object, so a jobs-json-v1 parser that
-// publishes an occupation code would have it dropped before scan.mjs sees it —
-// and a declared-field whitelist could never read it on a local-parser
-// board, the transport Job Bank targets actually use.
+// normalizeParserJob() passes extra fields through, such as an occupation code of a parser.
 import { join } from 'path';
 import { pathToFileURL } from 'url';
 import { pass, fail, ROOT } from './helpers.mjs';
@@ -13,7 +9,6 @@ const mod = await import(pathToFileURL(join(ROOT, 'engine/providers/local-parser
 const { normalizeParserJob } = mod;
 const entry = { name: 'Job Bank — help desk', careers_url: 'https://www.jobbank.gc.ca/jobsearch/jobsearch' };
 
-// The case the issue turns on.
 {
   const got = normalizeParserJob(
     { title: 'Analyst, Client Services', url: 'https://www.jobbank.gc.ca/jobsearch/jobposting/1', noc: '22221' },
@@ -23,8 +18,6 @@ const entry = { name: 'Job Bank — help desk', careers_url: 'https://www.jobban
   else fail(`expected noc to survive, got ${JSON.stringify(got)}`);
 }
 
-// Behaviour-neutral today: no existing parser emits anything beyond the four
-// normalized keys, so the object is byte-for-byte what it was.
 {
   const got = normalizeParserJob(
     { title: 'Order Picker', url: 'https://example.com/1', company: 'Acme', location: 'Mississauga, ON' },
@@ -35,8 +28,7 @@ const entry = { name: 'Job Bank — help desk', careers_url: 'https://www.jobban
   else fail(`expected ${JSON.stringify(want)}, got ${JSON.stringify(got)}`);
 }
 
-// The normalized keys are authoritative: a parser that emits both `name` and
-// `title`, or a raw `locations` array, must not have the raw form win.
+// The raw form of a normalized key must not win.
 {
   const got = normalizeParserJob(
     { name: 'raw name', title: 'Real Title', url: 'https://example.com/2',
@@ -54,9 +46,7 @@ const entry = { name: 'Job Bank — help desk', careers_url: 'https://www.jobban
   else fail('expected dept to survive');
 }
 
-// Posting dates are validated, not passed through. The date aliases
-// are consumed like the other normalized keys, so an unparseable raw date
-// cannot ride along in the passthrough beside the validated postedAt.
+// A raw date that does not parse must not ride along beside postedAt.
 {
   const bad = normalizeParserJob(
     { title: 'Analyst', url: 'https://example.com/4', postedAt: 'not a date', date_posted: 'also not', noc: '22221' },
@@ -79,7 +69,6 @@ const entry = { name: 'Job Bank — help desk', careers_url: 'https://www.jobban
   }
 }
 
-// Guard rails unchanged.
 {
   if (normalizeParserJob(null, entry) === null) pass('null job still rejected');
   else fail('expected null');

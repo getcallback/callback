@@ -1,13 +1,8 @@
 /**
- * tests/followup-cadence.test.mjs — tests for computeNextFollowupDate cadence selection.
- *
- * Focuses on the `responded` branch, where the first follow-up after a recruiter
- * reply must be scheduled with `responded_initial`, not `responded_subsequent`.
+ * Which cadence computeNextFollowupDate picks.
  *
  * Run: node tests/test-all.mjs --only followup-cadence
- *      Running the file directly prints the same ✅/❌ lines, but a
- *      discovered suite reports through the shared counters and never
- *      exits — so a direct run returns 0 even when assertions fail.
+ *      A direct run returns 0 even when assertions fail.
  */
 
 import { dirname, join } from 'path';
@@ -21,29 +16,8 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const DEFAULT_CADENCE_PROFILE = join(ROOT, 'tests', 'fixtures', 'profile-default-cadence.yml');
 const CUSTOM_CADENCE_PROFILE = join(ROOT, 'tests', 'fixtures', 'profile-custom-cadence.yml');
 
-// Pin the cadence source BEFORE followup-cadence.mjs is evaluated. Its
-// module-level `CADENCE = resolveCadenceConfig()` reads CALLBACK_PROFILE at
-// import time and otherwise falls back to the USER's config/profile.yml — so
-// on a machine where the user customized followup_cadence, assertions written
-// against DEFAULT_CADENCE failed on a perfectly healthy install.
-//
-// The import below must stay DYNAMIC: ESM hoists static imports above every
-// statement in this file, so a static import would run the module before this
-// assignment and the pin would do nothing.
-//
-// The pin is scoped to the import and restored in a finally, so it is live for
-// exactly the statement that needs it. As a standalone script it died with the
-// process; discovered suites share ONE process, so leaving it set leaked this
-// fixture forward — providers/_profile-keywords.mjs reads CALLBACK_PROFILE at
-// module scope, and three provider suites then read this cadence fixture
-// instead of the profile their own tmpdir had just written.
-//
-// Restoring here rather than at the end of the file is what makes that
-// airtight: a throw anywhere below would skip a trailing restore, and
-// discovery CONTAINS the throw and runs the next suite regardless — so the
-// leak would come back on precisely the run that was already going wrong.
-// Nothing below needs the variable: every later call passes profilePath
-// explicitly.
+// followup-cadence.mjs reads CALLBACK_PROFILE when it is imported, so pin it first and import dynamically.
+// Restored at once: suites share one process, and provider suites read the same variable.
 const PRIOR_PROFILE_ENV = process.env.CALLBACK_PROFILE;
 process.env.CALLBACK_PROFILE = DEFAULT_CADENCE_PROFILE;
 
@@ -76,16 +50,12 @@ function eq(label, actual, expected) {
 
 const APP = '2026-06-30';
 
-// The first follow-up after a recruiter response is due at appDate + responded_initial.
-// responded_initial (and its profile override responded_initial_days) is otherwise only
-// read by computeUrgency, so before the fix it had no effect on the scheduled date.
 eq(
   'responded, no prior follow-up uses responded_initial',
   computeNextFollowupDate('responded', APP, null, 0),
   addDays(parseDate(APP), DEFAULT_CADENCE.responded_initial),
 );
 
-// Subsequent follow-ups still use responded_subsequent, counted from the last follow-up.
 eq(
   'responded, with prior follow-up uses responded_subsequent',
   computeNextFollowupDate('responded', APP, '2026-07-02', 1),
@@ -104,9 +74,7 @@ eq(
   addDays(parseDate('2026-07-02'), DEFAULT_CADENCE.responded_subsequent),
 );
 
-// The initial next-date must not land after the overdue threshold, otherwise a row can be
-// flagged "overdue" (daysSinceApp >= responded_subsequent) while its own next-follow-up
-// date is still in the future, which is impossible for a date meant to trigger "overdue".
+// The next date must not fall after the row already counts as overdue.
 eq(
   'initial next follow-up is not later than the overdue threshold',
   computeNextFollowupDate('responded', APP, null, 0) <=
@@ -114,14 +82,11 @@ eq(
   true,
 );
 
-// Regression: the applied branch is unchanged.
 eq(
   'applied, no follow-ups uses applied_first',
   computeNextFollowupDate('applied', APP, null, 0),
   addDays(parseDate(APP), DEFAULT_CADENCE.applied_first),
 );
-
-// --- parseFollowups (exported content-param parser) ---
 
 const FOLLOWUPS_MD = `# Follow-ups
 
@@ -178,8 +143,6 @@ eq(
   [],
 );
 
-// analyzeFromContent: the content-based core, on rows and follow-ups
-// given as text.
 const trackerMd = [
   '| # | Date | Company | Role | Score | Status | PDF | Report | Notes |',
   '|---|------|---------|------|-------|--------|-----|--------|-------|',
@@ -200,9 +163,6 @@ eq(
   [1],
 );
 
-// Missing/empty follow-ups content must degrade gracefully — no follow-up
-// log means followupCount stays 0 for every row, so nothing can reach the
-// 'cold' threshold. No error, no guessing.
 const noFollowups = analyzeFromContent(trackerMd, '');
 eq(
   'analyzeFromContent with no follow-ups content classifies nothing as cold',
@@ -216,18 +176,13 @@ eq(
   false,
 );
 
-// Hired aliases from templates/states.yml must normalize to 'hired'. Before
-// this, 'Accepted'/'Contratado' normalized to themselves, so stats/funnel/
-// company-history consumers looking for 'hired' silently dropped those rows.
 for (const raw of ['Hired', 'Accepted', 'accept', 'Contratado', 'contratada']) {
   eq(`normalizeStatus('${raw}') canonicalizes to hired`, normalizeStatus(raw), 'hired');
 }
 eq('normalizeStatus(Assessment) canonicalizes to assessment', normalizeStatus('Assessment'), 'assessment');
 eq('normalizeStatus(online screening) canonicalizes to assessment', normalizeStatus('online screening'), 'assessment');
 
-// The suite pins the profile so a user's own followup_cadence cannot
-// turn a healthy install red. These two guard the pin from the opposite
-// failure: pinning must not degrade into ignoring the profile altogether.
+// The pin must not become ignoring the profile.
 eq(
   'a fixture profile with no followup_cadence yields the defaults',
   loadProfileCadence(DEFAULT_CADENCE_PROFILE),
@@ -252,14 +207,7 @@ eq(
   DEFAULT_CADENCE,
 );
 
-// ── parseAppliedDate: a requisition hash is not a row reference ──────────────
-// `isCrossReferencedMention` skips an apply-date that is cited ABOUT ANOTHER
-// ROW (`see #12, applied 2026-09-01`). A `#` preceded by a requisition label
-// is the row's own req number, not a row reference, and REQ_LABELLED_HASH_RE
-// shares tracker-parse.mjs's label vocabulary so the two never disagree. The
-// `r_` label was missing from that list, so
-// `R_#1311 Applied 2026-09-01` lost its own applied date while the equivalent
-// `req #1311` kept it.
+// A `#` after a requisition label is the row's own number, not a row reference.
 console.log('\nfollowup-cadence.mjs — parseAppliedDate vs requisition hashes');
 for (const label of ['R_#1311', 'r_#1311', 'req #1311', 'Req #1311']) {
   eq(`parseAppliedDate: ${label} is the row's own requisition, so its applied date is kept`,

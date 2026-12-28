@@ -1,10 +1,5 @@
-// tests/providers/example-portals-routable.test.mjs: every example in
-// templates/portals.example.yml works when a person takes the # away.
-//
-// An entry that no reader claims is passed over on every run while it still
-// looks as if it is read, so an example like that teaches a mistake.
-//
-// Run:  node --test tests/providers/example-portals-routable.test.mjs
+// Every commented example in templates/portals.example.yml works when the # is taken away.
+// Run: node --test tests/providers/example-portals-routable.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -15,7 +10,6 @@ import { loadProviders, resolveProvider } from '../../engine/providers/_registry
 
 const TEMPLATE = readFileSync(join(ROOT, 'templates', 'portals.example.yml'), 'utf-8');
 
-/** The entries written as comments in one section, up to the key they belong to. */
 function examples(section, key) {
   const from = TEMPLATE.indexOf(`# -- ${section} --`);
   const lines = TEMPLATE.slice(from, TEMPLATE.indexOf(`\n${key}:`, from)).split('\n').map((line) => line.replace(/^#/, ''));

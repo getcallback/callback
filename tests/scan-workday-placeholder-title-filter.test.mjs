@@ -1,14 +1,5 @@
-// tests/scan-workday-placeholder-title-filter.test.mjs — Workday answers a
-// multi-location posting with a count ("3 Locations") and the real places need
-// one detail GET per posting. That enrichment ran before scan.mjs's
-// title_filter, so every placeholder posting on a tenant cost a request on every
-// scan, including the ones the title filter then threw away. scan.mjs now
-// passes its title decision to the provider as ctx.titleWanted.
-//
-// Drives the real scan.mjs (--dry-run) against a scratch data root, with
-// globalThis.fetch replaced by an --import preload that serves a fake tenant and
-// logs each request.
-//
+// The title filter runs before the detail request that a "3 Locations" posting of Workday needs.
+// The real scan.mjs runs against a fake tenant.
 // Run: node --test tests/scan-workday-placeholder-title-filter.test.mjs
 
 import { test } from 'node:test';
@@ -32,7 +23,6 @@ const PAGE = {
 };
 const DETAIL = { jobPostingInfo: { location: 'USA - Austin, TX', additionalLocations: ['USA - Remote'], startDate: '2026-10-15' } };
 
-// Values come from the environment, never spliced into this source.
 const PRELOAD = [
   "import { appendFileSync } from 'node:fs';",
   'const log = process.env.FAKE_WD_LOG;',
@@ -60,7 +50,7 @@ function runScan(portalsYml) {
     writeFileSync(preload, PRELOAD);
     const log = join(dir, 'requests.log');
     const env = { ...process.env };
-    // Every inherited CALLBACK_* setting points at the developer's own data.
+    // Inherited CALLBACK_* settings point at the developer's own data.
     for (const name of Object.keys(env)) if (name.startsWith('CALLBACK_')) delete env[name];
     const run = spawnSync(process.execPath, ['--import', pathToFileURL(preload).href, join(ROOT, 'engine/scan.mjs'), '--dry-run'], {
       cwd: dir,

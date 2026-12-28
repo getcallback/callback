@@ -1,17 +1,4 @@
-// tests/providers/_http-body-cap.test.mjs — fetchJson/fetchText must refuse
-// an oversized response body instead of buffering it whole.
-//
-// fetchTextHead already caps at maxBytes and cancels the body; the full-fetch
-// siblings had no cap at all, so one hostile or merely enormous board could
-// pin the scanner's memory with a single response. The cap THROWS rather than
-// truncating: a cut-off JSON document must never masquerade as the board's
-// answer. Default is generous (DEFAULT_MAX_BODY_BYTES) because real board JSON
-// is legitimately megabyte-sized; tests pass small maxBytes explicitly.
-//
-// The refusal also has to RELEASE the connection: a body nobody reads keeps
-// its socket, and a provider sweep holds many of them at once. Both the
-// over-cap header and the mid-stream cap cancel, and the server side proves
-// it by reporting the response as aborted.
+// An oversized body is refused, never cut short or held whole, and its connection is released.
 import { createServer } from 'node:http';
 import { listenOnSafePort } from '../helpers/listen-safe-port.mjs';
 import { join } from 'path';
@@ -25,12 +12,10 @@ const { fetchJson, fetchText, fetchResponse, fetchJsonWithRetry, DEFAULT_MAX_BOD
 const BIG = 2 * 1024 * 1024; // honest 2MiB body
 const bigJson = JSON.stringify({ jobs: 'x'.repeat(BIG) });
 
-// Server-side evidence that the client gave up on the body.
 const aborted = { declared: false, chunked: false, error: false };
-// How many times the over-cap body was requested — the retry evidence.
 const hits = { sized1025: 0 };
 
-/** Write a body slowly and never finish it, so a cancel is observable. */
+/** Never finishes the body, so a cancel is observable. */
 async function streamForever(res, chunk, flag) {
   res.on('close', () => { if (!res.writableFinished) aborted[flag] = true; });
   try {
@@ -51,14 +36,12 @@ const server = createServer(async (req, res) => {
     return;
   }
   if (req.url === '/big-chunked') {
-    // No content-length: the cap must hold mid-stream, not only on the header.
     res.writeHead(200, { 'content-type': 'application/json' });
     streamForever(res, 'y'.repeat(64 * 1024), 'chunked');
     return;
   }
   if (req.url === '/sized-1024') {
-    // Fixed lengths, never a length taken from the request: a repeat count
-    // derived from the request is an allocation an attacker controls.
+    // A length taken from the request would be an allocation an attacker controls.
     res.writeHead(200, { 'content-type': 'application/json', 'content-length': '1024' });
     res.end('x'.repeat(1024));
     return;
@@ -75,8 +58,6 @@ const server = createServer(async (req, res) => {
     return;
   }
   if (req.url === '/error-big') {
-    // A failing endpoint with a huge error page: the body is diagnostic, so
-    // it is capped instead of being buffered whole.
     res.writeHead(500, { 'content-type': 'text/html' });
     streamForever(res, 'z'.repeat(64 * 1024), 'error');
     return;
@@ -87,15 +68,8 @@ const server = createServer(async (req, res) => {
     return;
   }
   if (req.url === '/error-marker') {
-    // The marker sits in the last bytes that still fit under the cap, and it
-    // arrives in a piece that crosses the ceiling: the chunk that straddles
-    // the cap has to keep the part that fits, or the marker is lost.
-    //
-    // Two writes, not many small ones: every timer wait costs up to the
-    // platform's timer resolution (on some Windows machines about 15ms), and
-    // enough of them push the read past fetchText's default timeout, which
-    // reports the body as empty. If the two writes arrive as one chunk, that chunk still
-    // crosses the cap with the marker in it.
+    // The marker is in the last bytes under the cap, in a piece that crosses it.
+    // Two writes only: many timer waits are slow on Windows and can pass the timeout.
     res.writeHead(500, { 'content-type': 'text/html' });
     const body = 'x'.repeat(MAX_ERROR_BODY_BYTES - 3) + 'END' + 'z'.repeat(600);
     const split = MAX_ERROR_BODY_BYTES - 300;
@@ -120,7 +94,6 @@ try {
 
   const isTooLarge = (err) => err?.code === 'response_too_large';
 
-  /** Wait for a server-side fact, so a slow 'close' event is not a false negative. */
   async function waitFor(predicate, timeoutMs = 3000) {
     const deadline = Date.now() + timeoutMs;
     while (Date.now() < deadline) {
@@ -130,7 +103,6 @@ try {
     return predicate();
   }
 
-  // 1. Under the cap, unchanged behaviour.
   try {
     const text = await viaLocal(() => fetchText(`${base}/ok`, { maxBytes: 1024 }));
     text === '{"ok":true}' ? pass('fetchText under the cap is unchanged') : fail(`fetchText under the cap returned ${text}`);
@@ -138,7 +110,6 @@ try {
     fail(`fetchText under the cap threw: ${err?.message}`);
   }
 
-  // 2. fetchJson under the cap still parses through the capped reader.
   try {
     const json = await viaLocal(() => fetchJson(`${base}/ok`, { maxBytes: 1024 }));
     json?.ok === true ? pass('fetchJson under the cap still parses') : fail('fetchJson under the cap returned unexpected JSON');
@@ -146,7 +117,6 @@ try {
     fail(`fetchJson under the cap threw: ${err?.message}`);
   }
 
-  // 3. Declared content-length over the cap: refused before the body is read.
   try {
     await viaLocal(() => fetchText(`${base}/big`, { maxBytes: 64 * 1024 }));
     fail('fetchText resolved on a body declaring more than maxBytes');
@@ -154,7 +124,6 @@ try {
     isTooLarge(err) ? pass('fetchText refuses an over-cap content-length') : fail(`fetchText failed another way: ${err?.message}`);
   }
 
-  // 4. Same for fetchJson.
   try {
     await viaLocal(() => fetchJson(`${base}/big`, { maxBytes: 64 * 1024 }));
     fail('fetchJson resolved on a body declaring more than maxBytes');
@@ -162,7 +131,6 @@ try {
     isTooLarge(err) ? pass('fetchJson refuses an over-cap content-length') : fail(`fetchJson failed another way: ${err?.message}`);
   }
 
-  // 5. Chunked, no content-length: the mid-stream cap must cancel and throw.
   try {
     await viaLocal(() => fetchText(`${base}/big-chunked`, { maxBytes: 16 * 1024 }));
     fail('fetchText resolved on a chunked body exceeding maxBytes');
@@ -170,8 +138,6 @@ try {
     isTooLarge(err) ? pass('fetchText refuses a chunked body past maxBytes') : fail(`fetchText failed another way: ${err?.message}`);
   }
 
-  // 6. A refused body releases its connection — otherwise a sweep accumulates
-  // sockets that nobody reads.
   await waitFor(() => aborted.declared);
   aborted.declared
     ? pass('the refused declared-length body is cancelled, not left open')
@@ -181,7 +147,6 @@ try {
     ? pass('the chunked body is cancelled mid-stream')
     : fail('the chunked body was refused but its connection stayed open');
 
-  // 7. The exact limit is allowed: a body of exactly maxBytes is not over it.
   try {
     const text = await viaLocal(() => fetchText(`${base}/sized-1024`, { maxBytes: 1024 }));
     text.length === 1024 ? pass('a body of exactly maxBytes is accepted') : fail(`expected 1024 bytes, got ${text.length}`);
@@ -189,7 +154,6 @@ try {
     fail(`a body of exactly maxBytes was refused: ${err?.message}`);
   }
 
-  // 8. One byte over the limit is refused.
   try {
     await viaLocal(() => fetchText(`${base}/sized-1025`, { maxBytes: 1024 }));
     fail('a body one byte over maxBytes was accepted');
@@ -197,7 +161,7 @@ try {
     isTooLarge(err) ? pass('a body one byte over maxBytes is refused') : fail(`fetchText failed another way: ${err?.message}`);
   }
 
-  // 9. A BOM-prefixed JSON body still parses: res.json() used to strip it.
+  // res.json() strips a BOM, so the capped reader has to as well.
   try {
     const json = await viaLocal(() => fetchJson(`${base}/bom`, { maxBytes: 1024 }));
     json?.ok === true ? pass('a BOM-prefixed JSON body still parses') : fail('a BOM-prefixed JSON body did not parse');
@@ -205,7 +169,6 @@ try {
     fail(`a BOM-prefixed JSON body threw: ${err?.message}`);
   }
 
-  // 10. A nonsense maxBytes is refused instead of silently disabling the cap.
   for (const bad of [0, -1, Number.NaN, 'lots', 0.5, 0.9]) {
     const label = Number.isNaN(bad) ? 'NaN' : JSON.stringify(bad);
     try {
@@ -218,13 +181,10 @@ try {
     }
   }
 
-  // 11. The default exists and is generous but finite.
   typeof DEFAULT_MAX_BODY_BYTES === 'number' && DEFAULT_MAX_BODY_BYTES > BIG
     ? pass(`default cap is ${DEFAULT_MAX_BODY_BYTES} bytes`)
     : fail(`DEFAULT_MAX_BODY_BYTES is ${DEFAULT_MAX_BODY_BYTES}`);
 
-  // 12. A failing response's body is capped too: the abort timer limits how
-  // long the read takes, not how many bytes it buffers.
   try {
     await viaLocal(() => fetchText(`${base}/error-big`, { maxBytes: 64 * 1024 }));
     fail('a 500 with a large body resolved instead of throwing');
@@ -241,8 +201,6 @@ try {
     ? pass('the capped error body releases its connection')
     : fail('the capped error body left its connection open');
 
-  // 13. A small error body is attached unchanged — the cap must not alter the
-  // diagnostic a caller reads.
   try {
     await viaLocal(() => fetchText(`${base}/error-small`));
     fail('a 404 resolved instead of throwing');
@@ -252,8 +210,6 @@ try {
       : fail(`a small error body was altered: status=${err?.status} body=${JSON.stringify(err?.body)}`);
   }
 
-  // 14. fetchResponse is capped too: it rebuilds a Response, and the read
-  // behind that rebuild was the last unbounded one in the transport.
   try {
     await viaLocal(() => fetchResponse(`${base}/big`, { maxBytes: 64 * 1024 }));
     fail('fetchResponse resolved on a body over maxBytes');
@@ -270,8 +226,6 @@ try {
     fail(`fetchResponse under the cap threw: ${err?.message}`);
   }
 
-  // 15. An over-cap body is not retried. The same response would be refused
-  // again, so retrying only downloads the oversize body a second and third time.
   hits.sized1025 = 0;
   try {
     const ctx = { fetchJson: (u, o) => fetchJson(u, o), sleep: async () => {} };
@@ -286,8 +240,6 @@ try {
     ? pass('an over-cap body is fetched once, not three times')
     : fail(`an over-cap body was fetched ${hits.sized1025} times`);
 
-  // 16. A diagnostic marker that sits in the last bytes under the cap survives
-  // the truncation: dropping the whole crossing chunk would throw it away.
   try {
     await viaLocal(() => fetchText(`${base}/error-marker`));
     fail('the marker route resolved instead of throwing');
@@ -298,9 +250,6 @@ try {
       : fail(`the marker was lost: body is ${body.length} bytes and ends with ${JSON.stringify(body.slice(-10))}`);
   }
 
-  // 17. An over-cap response still carries its headers: fetchResponse exists
-  // for the headers (Set-Cookie, Location), so the size error must not take
-  // them away with it.
   try {
     await viaLocal(() => fetchResponse(`${base}/big-headers`, { maxBytes: 64 * 1024 }));
     fail('fetchResponse resolved on an over-cap body');
@@ -311,8 +260,6 @@ try {
   }
 
   } finally {
-    // The listening server keeps the event loop busy, so an unexpected throw
-    // above must not leave it open for the rest of the run.
     server.closeAllConnections?.();
     server.close();
   }

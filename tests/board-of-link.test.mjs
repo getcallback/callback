@@ -25,8 +25,6 @@ try {
     ['https://acme.recruitmentplatform.com.evil.example/details.html', 'acme.recruitmentplatform.com.evil.example'],
     ['https://careers.example.com/jobs/1', 'careers.example.com'],
     ['https://evil.example/https://jobs.lever.co/acme', 'evil.example'],
-    // Shared hosts of the other zero-auth providers. Tenant-subdomain vendors
-    // match by suffix; vendors whose provider pins hosts match those exactly.
     ['https://acme.applicantpro.com/jobs/12345.html', 'applicantpro'],
     ['https://acme.applytojob.com/apply/AbC123/Backend', 'jazzhr'],
     ['https://acme.breezy.hr/p/abc123-backend', 'breezy'],
@@ -60,12 +58,10 @@ try {
     ['https://workforcenow.adp.com/mascsr/default/mdf/recruitment/recruitment.html?cid=c1&ccId=c2', 'adp-workforcenow'],
     ['https://www.comeet.co/careers-api/2.0/company/12.345/positions', 'comeet'],
     ['https://www.comeet.com/jobs/acme/12.345/backend/67.890', 'comeet'],
-    // A vendor domain inside a longer host is not that vendor.
     ['https://acme.breezy.hr.evil.example/p/1', 'acme.breezy.hr.evil.example'],
     ['https://acme.recruitee.com.evil.example/o/1', 'acme.recruitee.com.evil.example'],
     ['https://acme.zohorecruit.com.evil.example/jobs/1', 'acme.zohorecruit.com.evil.example'],
     ['https://evilbreezy.hr/p/1', 'evilbreezy.hr'],
-    // Off the pinned hosts, the vendor's domain is its own site or another product.
     ['https://careers.jobvite.com/jobs', 'careers.jobvite.com'],
     ['https://jobs.adp.com/job/1', 'jobs.adp.com'],
     ['https://myjobs.adp.com/acme/cx/job-details?reqId=1', 'adp-myjobs'],
@@ -73,16 +69,14 @@ try {
     ['https://www.paylocity.com/careers', 'www.paylocity.com'],
     ['https://www.rippling.com/careers', 'www.rippling.com'],
     ['https://www.workable.com/careers', 'www.workable.com'],
-    // A fully-qualified host with the root-label dot is the same host, so it
-    // still routes to its provider (and an unknown host keeps that dot off the
-    // label). A doubled trailing dot is not an alias and stays in the long tail.
+    // A trailing root dot is the same host, two dots are not.
     ['https://jobs.lever.co./acme/id', 'lever'],
     ['https://acme.wd5.myworkdayjobs.com./Careers/job/X/R1', 'workday'],
     ['https://careers.example.com./jobs/1', 'careers.example.com'],
     ['https://jobs.lever.co../acme/id', 'jobs.lever.co.'],
   ];
   for (const [url, expected] of cases) assert.equal(atsVendorOf(url), expected, url);
-  // The adp-workforcenow rule pins its own host: ADP's myjobs board is the other product.
+  // ADP's myjobs board is another product.
   assert.notEqual(atsVendorOf('https://myjobs.adp.com/acme/cx/job-details?reqId=1'), 'adp-workforcenow');
   for (const invalid of ['', null, 'not a url', 'file:///tmp/jobs']) assert.equal(atsVendorOf(invalid), null);
   pass('atsVendorOf identifies known ATS hosts, rejects spoofing, and preserves an unknown hostname');
@@ -174,8 +168,6 @@ try {
   }
   pass('posting URLs collapse to provider-compatible board URLs without query or fragment data');
 
-  // Two postings on one board give one board URL, and the provider whose id
-  // the vendor label names accepts that URL.
   const sharedBoards = [
     ['adp-workforcenow',
       'https://workforcenow.adp.com/mascsr/default/mdf/recruitment/recruitment.html?cid=c1&ccId=19000101_000001&jobId=55&lang=en_CA',
@@ -239,8 +231,6 @@ try {
   ]) {
     assert.equal(atsBoardUrlOf(refused), null, refused);
   }
-  // These providers read only HTTPS boards, so an http:// posting link is
-  // upgraded rather than kept as a board detect() refuses.
   for (const [vendor, , , board] of sharedBoards) {
     const http = board.replace(/^https:/, 'http:');
     assert.equal(atsBoardUrlOf(http, vendor), board, http);

@@ -1,4 +1,3 @@
-// tests/providers/hackernews.test.mjs — moved verbatim from test-all.mjs.
 import { pass, fail, ROOT } from '../helpers.mjs';
 import { join } from 'path';
 import { pathToFileURL } from 'url';
@@ -10,7 +9,6 @@ try {
   const hn = hackernewsModule.default;
   const { parseHnComment, resolveLatestThreadId } = hackernewsModule;
 
-  // resolveLatestThreadId ─ happy path
   const fakeSearch = {
     hits: [
       { objectID: '99999999', title: 'Ask HN: Who is hiring? (June 2025)' },
@@ -23,7 +21,6 @@ try {
     fail(`resolveLatestThreadId returned ${resolveLatestThreadId(fakeSearch)}`);
   }
 
-  // resolveLatestThreadId ─ no matching hit
   const noMatch = { hits: [{ objectID: '11111', title: 'Ask HN: Who wants to be hired?' }] };
   if (resolveLatestThreadId(noMatch) === null) {
     pass('resolveLatestThreadId returns null when no thread matches');
@@ -31,14 +28,12 @@ try {
     fail('resolveLatestThreadId should return null for non-hiring threads');
   }
 
-  // resolveLatestThreadId ─ bad input
   if (resolveLatestThreadId(null) === null && resolveLatestThreadId({}) === null) {
     pass('resolveLatestThreadId handles null / empty input gracefully');
   } else {
     fail('resolveLatestThreadId should return null for bad input');
   }
 
-  // parseHnComment ─ full pipe-delimited format
   const fullFmt = 'Acme Corp | Senior Engineer | Remote | https://acme.com/jobs/123\nWe are hiring…';
   const parsed = parseHnComment(fullFmt, 'https://news.ycombinator.com/item?id=1');
   if (parsed && parsed.company === 'Acme Corp' && parsed.location === 'Remote') {
@@ -52,14 +47,12 @@ try {
     fail(`parseHnComment url: ${JSON.stringify(parsed?.url)}`);
   }
 
-  // parseHnComment ─ URL in first line stripped from title
   if (parsed && !parsed.title.includes('https://')) {
     pass('parseHnComment strips URLs from the title field');
   } else {
     fail(`parseHnComment title still contains URL: ${JSON.stringify(parsed?.title)}`);
   }
 
-  // parseHnComment ─ free-form (no pipes, no URL in text)
   const freeFmt = 'Looking for a Rails dev, anywhere, part-time.';
   const parsedFree = parseHnComment(freeFmt, 'https://news.ycombinator.com/item?id=1');
   if (parsedFree && parsedFree.title === freeFmt && parsedFree.url === 'https://news.ycombinator.com/item?id=1') {
@@ -73,7 +66,6 @@ try {
     fail(`parseHnComment free-form company/location: ${JSON.stringify(parsedFree)}`);
   }
 
-  // parseHnComment ─ HTML entities and tags
   const htmlFmt = '<p>Beta &amp; Co | Staff SWE | New York, NY | <a href="https://beta.io/jobs">https://beta.io/jobs</a></p>';
   const parsedHtml = parseHnComment(htmlFmt, '');
   if (parsedHtml && parsedHtml.company === 'Beta & Co') {
@@ -87,10 +79,7 @@ try {
     fail(`parseHnComment anchor URL: ${JSON.stringify(parsedHtml?.url)}`);
   }
 
-  // parseHnComment ─ <p> paragraph body must not bleed into location field
-  // Real HN posts often have "Company | Role | Location<p>Body text..." where the
-  // second <p> paragraph (job description) runs on without a 4th pipe segment.
-  // The parser must convert block tags to newlines so parts[2] stays clean.
+  // A <p> body runs on without a 4th pipe, so block tags must become newlines.
   const bleedFmt = '<p>Linear | Product Engineer | Remote<p>We are hiring at https://linear.app/careers/pe-2025';
   const parsedBleed = parseHnComment(bleedFmt, 'https://news.ycombinator.com/item?id=1');
   if (parsedBleed && parsedBleed.location === 'Remote') {
@@ -104,8 +93,7 @@ try {
     fail(`parseHnComment body-paragraph URL: ${JSON.stringify(parsedBleed?.url)}`);
   }
 
-  // parseHnComment ─ posting URL selection. Taking the first URL anywhere picked
-  // up company homepages, links to other HN comments, videos and referral links.
+  // The first URL anywhere is often a homepage, a video or a referral link.
   const PERMALINK = 'https://news.ycombinator.com/item?id=7001';
   const homepageFirst = '<p>Acme | Backend Engineer | Remote<p>Acme (<a href="https://acme.example.com">https://acme.example.com</a>) builds rockets. '
     + 'Demo: https://video.example.com/watch?v=abc. Apply: <a href="https://boards.greenhouse.io/acme/jobs/123">here</a>';
@@ -142,7 +130,6 @@ try {
     fail(`parseHnComment permalink fallback: ${JSON.stringify(pickedFallback?.url)}`);
   }
 
-  // parseHnComment ─ company is the cleaned first header field
   const urlCompany = parseHnComment('Acme https://acme.example.com | Engineer | Remote', PERMALINK);
   if (urlCompany?.company === 'Acme') {
     pass('parseHnComment strips a URL out of the company field');
@@ -182,14 +169,12 @@ try {
     fail(`parseHnComment bracketed ipv6 url: ${JSON.stringify(bracketedIpv6?.url)}`);
   }
 
-  // parseHnComment ─ deleted / empty comments return null
   if (parseHnComment('', '') === null && parseHnComment(null, '') === null) {
     pass('parseHnComment returns null for empty / null input');
   } else {
     fail('parseHnComment should return null for empty/null input');
   }
 
-  // provider.fetch() — integration with mock ctx
   const FAKE_THREAD_ID = '42424242';
   const FAKE_THREAD_URL = `https://news.ycombinator.com/item?id=${FAKE_THREAD_ID}`;
 
@@ -279,7 +264,6 @@ try {
     fail(`hackernews.fetch() fallback url: ${JSON.stringify(jobs[1]?.url)}`);
   }
 
-  // provider.fetch() — throws when no thread found
   let threw = false;
   try {
     await hn.fetch({ name: 'HN' }, {

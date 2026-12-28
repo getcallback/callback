@@ -1,16 +1,8 @@
-// tests/verify-cv-facts-education-aliases.test.mjs — degree and school records
-// are read under every title the section table maps to Education.
-//
-// sourceEducation() read records only under a heading that was exactly
-// "Education". Under `## Educación`, `## Ausbildung` or `## Education &
-// Certifications`, which engine/lib/cv-section-aliases.mjs maps to education, it
-// found no records. A tailored CV that paired a degree with the wrong school
-// then got only a warning, and a faithful one got the same warning.
+// Degrees are read under every heading that maps to Education.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { structuredAssociationClaims } from '../engine/verify-cv-facts.mjs';
 
-// The flat `Degree, School (Year)` lines of templates/cv-example.md.
 const cv = (heading) => `# Alex Doe
 
 ## ${heading}
@@ -25,7 +17,6 @@ function eduItem(degree, school, year) {
 }
 
 const HEADINGS = [
-  // Control: an exact "Education" title was always read.
   'Education',
   'Educación',
   'Ausbildung',

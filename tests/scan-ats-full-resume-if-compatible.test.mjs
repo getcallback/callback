@@ -1,6 +1,4 @@
-// The app passes --resume-if-compatible on every sweep. A checkpoint written for
-// another --ats list or another portals.yml is not continued: the run says so
-// and starts a fresh sweep.
+// --resume-if-compatible starts afresh when the --ats list or portals.yml changed.
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -121,9 +119,7 @@ try {
   rmSync(matchDir, { recursive: true, force: true });
 }
 
-// A discarded checkpoint must not keep its own date window. --since 1 wrote
-// cutoffMs one day back. This run asks for 7. Leaving that cutoff in place
-// drops postings from three days ago.
+// A discarded checkpoint must not keep its date window.
 const cutoffDir = mkdtempSync(join(tmpdir(), 'ats-full-cutoff-reset-'));
 try {
   const { preload, fetched } = prepare(cutoffDir);
@@ -148,9 +144,7 @@ try {
   rmSync(cutoffDir, { recursive: true, force: true });
 }
 
-// A failed download with no cache is an empty list. That must not read as a
-// changed dataset: the fresh sweep would finish nothing and delete the
-// checkpoint, including offers the interrupted run had not saved yet.
+// A failed download with no cache is an empty list, which must not read as a changed dataset.
 function unavailableList() {
   const flag = '--resume-if-compatible';
   const dir = mkdtempSync(join(tmpdir(), 'ats-full-list-missing-'));

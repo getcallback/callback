@@ -1,10 +1,7 @@
-// Two titles are the same role, or two roles at one company.
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { pass, fail, ROOT } from './helpers.mjs';
 
-// A weak matcher collapsed sibling roles at the same company when they shared
-// generic title words such as "Full Stack Engineer". Every reader shares one now.
 console.log('shared role matcher...');
 try {
   const { roleFuzzyMatch, roleTokens } = await import(pathToFileURL(join(ROOT, 'engine/role-matcher.mjs')).href);
@@ -27,9 +24,7 @@ try {
     fail('role matcher ignored a real short-acronym overlap');
   }
 
-  // 'product' is a baseline token: "ai" is dropped by the tokenizer (2-letter,
-  // not in SHORT_SPECIALTY), so without this these titles collapse to
-  // [product, manager] and merge-tracker skips one as a false duplicate.
+  // The tokenizer drops "ai", so "product" must not count as the only difference.
   if (!roleFuzzyMatch('Product Manager - Marketplace', 'Product Manager - AI')) {
     pass('role matcher keeps Product Manager sibling specialties distinct');
   } else {
@@ -42,34 +37,25 @@ try {
     fail('role matcher rejected an identical Product Manager title');
   }
 
-  // A generic base title (no suffix of its own) shares every one of its tokens
-  // with a specialized sibling, so the shared tokens alone used to cross the
-  // Jaccard threshold — even though the sibling's extra word is exactly the
-  // signal that these are two different, separately-postable openings.
   if (!roleFuzzyMatch('Senior Analytics Engineer', 'Senior Analytics Engineer, People Analytics')) {
     pass('role matcher keeps a base title distinct from its specialized-suffix sibling');
   } else {
     fail('role matcher collapsed a base title into its specialized-suffix sibling');
   }
 
-  // A true repost of the same base title must still match.
   if (roleFuzzyMatch('Senior Analytics Engineer', 'Senior Analytics Engineer')) {
     pass('role matcher still matches an exact-title repost');
   } else {
     fail('role matcher rejected an exact-title repost');
   }
 
-  // Seniority omitted on one side is not a specialization suffix — still a repost.
   if (roleFuzzyMatch('Data Engineer', 'Senior Data Engineer')) {
     pass('role matcher still matches when seniority is only stated on one side');
   } else {
     fail('role matcher rejected a repost that only adds a seniority word');
   }
 
-  // A sub-baseline qualifier on ONE side is a level disagreement, not a loose
-  // rewrite: the tokenizer drops seniority words as stopwords, so these pairs
-  // otherwise tokenize identically and scored a perfect Jaccard ratio, silently
-  // collapsing two genuinely different requisitions.
+  // Seniority words are stopwords, so a level on one side only must still tell the titles apart.
   for (const [lower, bare] of [
     ['Associate Product Manager, TeamName', 'Product Manager, TeamName'],
     ['Junior Product Manager, TeamName', 'Product Manager, TeamName'],
@@ -82,31 +68,25 @@ try {
     }
   }
 
-  // Direction must not matter — the lone qualifier can be on either side.
   if (!roleFuzzyMatch('Product Manager, TeamName', 'Associate Product Manager, TeamName')) {
     pass('role matcher applies the sub-baseline gate in both argument orders');
   } else {
     fail('role matcher only applied the sub-baseline gate in one argument order');
   }
 
-  // Both sides sub-baseline at the same level is still the same opening.
   if (roleFuzzyMatch('Associate Product Manager, TeamName', 'Associate Product Manager, TeamName')) {
     pass('role matcher still matches two same-level Associate reposts');
   } else {
     fail('role matcher rejected a genuine Associate-level repost');
   }
 
-  // A repost annotation is tracking metadata, not a specialization — must still match.
   if (roleFuzzyMatch('Learning Development Designer III', 'Learning Development Designer III (Repost)')) {
     pass('role matcher does not treat a "(Repost)" annotation as a specialization marker');
   } else {
     fail('role matcher wrongly treated a "(Repost)" annotation as a distinct sibling role');
   }
 
-  // "Member of Technical Staff" is a boilerplate level-prefix used by several
-  // companies for senior IC titles. Without stripping it, "member" and
-  // "technical" leaked through as apparently-discriminating tokens and made two
-  // genuinely different roles register as a fuzzy-match false positive.
+  // "Member of Technical Staff" is a level prefix at several companies.
   if (!roleFuzzyMatch('Member of Technical Staff, Connector Platform', 'Member of Technical Staff, Backend Platform')) {
     pass('role matcher keeps distinct "Member of Technical Staff" sibling roles apart');
   } else {
@@ -119,29 +99,20 @@ try {
     fail('role matcher rejected an exact "Member of Technical Staff" repost');
   }
 
-  // The MTS fix strips the literal "member of technical staff" phrase, not a
-  // blanket stopword on "member"/"technical" — those words must keep their
-  // normal discriminating role in titles where the phrase is not present.
+  // Only the whole phrase is stripped: "technical" still counts elsewhere.
   if (!roleFuzzyMatch('Technical Writer, API Docs', 'Technical Writer, Onboarding Guides')) {
     pass('role matcher still treats "technical" as discriminating outside the MTS phrase');
   } else {
     fail('role matcher over-stripped "technical" outside the MTS phrase');
   }
 
-  // A blanket "technical" stopword would also break real reposts: stripped from
-  // both sides here, only "recruiter" is left, which alone cannot clear the
-  // 2-token overlap minimum. Phrase-aware stripping keeps "technical" as a
-  // normal contributing token outside the MTS phrase, so the repost still matches.
   if (roleFuzzyMatch('Senior Technical Recruiter, EMEA', 'Technical Recruiter, EMEA')) {
     pass('role matcher still matches a real repost that happens to contain "technical"');
   } else {
     fail('role matcher rejected a real repost because "technical" was over-stripped');
   }
 
-  // Stripping the MTS phrase can leave 0-1 tokens for a bare or short-suffix
-  // title, which would otherwise fall short of the 2-token overlap minimum —
-  // even for an exact repost of itself. The exact-match fast path in
-  // roleFuzzyMatch guards this regardless of tokenization.
+  // Stripping the phrase can leave under two tokens, so an exact repost needs the fast path.
   if (roleFuzzyMatch('Member of Technical Staff', 'Member of Technical Staff')) {
     pass('role matcher matches a bare "Member of Technical Staff" exact repost');
   } else {
@@ -154,10 +125,6 @@ try {
     fail('role matcher rejected an exact repost of a short-suffix MTS title');
   }
 
-  // A non-identical repost (different punctuation) with a genuinely
-  // discriminating one-word suffix still needs 2+ tokens to clear the
-  // overlap minimum — the "engineer" filler (a BASELINE_TOKENS entry) pads
-  // that count without ever being the sole reason two titles match.
   if (roleFuzzyMatch('Member of Technical Staff, Connector', 'Member of Technical Staff - Connector')) {
     pass('role matcher matches a punctuation-variant repost of a short-suffix MTS title');
   } else {
@@ -170,11 +137,7 @@ try {
     pass('role matcher keeps distinct one-word-suffix MTS roles apart despite the "engineer" filler');
   }
 
-  // Slashed short acronyms used to vanish in tokenization ("(CI/CD)" → "ci cd"
-  // → both dropped by the length filter), so a sibling req whose ONLY
-  // distinguishing qualifier is a slashed acronym tokenized identically to the
-  // bare title — the subset guard never saw an extra token — and
-  // merge-tracker overwrote the Applied row's title/score/report.
+  // Both parts of a slashed acronym such as "(CI/CD)" are too short to survive on their own.
   if (!roleFuzzyMatch(
     'Senior Software Engineer, Infrastructure',
     'Senior Software Engineer, Infrastructure (CI/CD)'
@@ -193,13 +156,8 @@ try {
     fail('role matcher stopped matching identical slash-acronym roles');
   }
 
-  // Accented Latin titles used to split at the accent instead of folding it, so
-  // "Sênior" tokenized to ["s", "nior"]: "s" fell to the length filter and
-  // "nior" survived as a phantom token that is in no stopword list. Every
-  // downstream rule then misfired at once.
-  // Assert the whole token list, not just the absence of "nior": a fix that
-  // merely deleted non-ASCII would still leave a phantom ("snior") and pass a
-  // negative check.
+  // Accents must be folded, not split: "Sênior" must not become "s" and "nior".
+  // The whole list is checked, because deleting non-ASCII would leave "snior".
   const accentTokens = roleTokens('Software Engineer Node.js Sênior');
   const plainTokens = roleTokens('Software Engineer Node.js Senior');
   if (JSON.stringify(accentTokens) === JSON.stringify(plainTokens)) {
@@ -208,9 +166,7 @@ try {
     fail(`accented title tokenized differently from its plain spelling: ${JSON.stringify(accentTokens)} vs ${JSON.stringify(plainTokens)}`);
   }
 
-  // Folding must delete combining marks only. Standalone characters such as
-  // "·" are separators in a title; deleting them would glue two words into a
-  // single token and turn a real repost into a duplicate row.
+  // "·" separates words and must not be deleted like a combining mark.
   const separatorTokens = roleTokens('Backend Engineer·Payments');
   if (separatorTokens.includes('payments') && !separatorTokens.some(w => w.includes('engineerpayments'))) {
     pass('accent folding leaves standalone separator characters splitting words');
@@ -218,52 +174,31 @@ try {
     fail(`accent folding swallowed a separator character: ${JSON.stringify(separatorTokens)}`);
   }
 
-  // The phantom token is shared by every accented title, so it acted as a
-  // discriminating overlap and pushed two unrelated roles past the Jaccard
-  // threshold — exactly what the baseline-token guard exists to prevent.
   if (!roleFuzzyMatch('Software Engineer Node.js Sênior', 'Software Engineer Flutter Sênior')) {
     pass('role matcher keeps accented sibling roles distinct');
   } else {
     fail('role matcher collapsed two accented sibling roles via the phantom accent token');
   }
 
-  // Worse than a generic collision: "Sênior" and "Júnior" both reduce to the
-  // same "nior" phantom, so opposite seniority levels matched each other while
-  // the seniority-disagreement gate saw no seniority token at all.
   if (!roleFuzzyMatch('Engenheiro de Dados Sênior', 'Engenheiro de Dados Júnior')) {
     pass('role matcher keeps accented Sênior and Júnior requisitions distinct');
   } else {
     fail('role matcher merged an accented Sênior req into an accented Júnior req');
   }
 
-  // The same defect also caused false negatives: a genuine repost written once
-  // with the accent and once without tokenized differently and never matched.
   if (roleFuzzyMatch('Engenheiro de Software Sênior, Pagamentos', 'Engenheiro de Software Senior, Pagamentos')) {
     pass('role matcher matches a repost across accented and unaccented spellings');
   } else {
     fail('role matcher missed a repost that differs only by an accent');
   }
 
-  // Folding must not over-merge: accented specialty words have to survive as
-  // their own distinct tokens, not collapse into one another.
   if (!roleFuzzyMatch('Ingeniero de Software Sênior, Búsqueda', 'Ingeniero de Software Sênior, Pagos')) {
     pass('role matcher keeps accented specialty suffixes distinct after folding');
   } else {
     fail('accent folding collapsed two distinct accented specialty suffixes');
   }
 
-  // Folding is what lets the seniority gate see an accented qualifier at all.
-  // Before it, "Sênior"/"Júnior" both reduced to the same "nior" phantom, which
-  // survived as a non-baseline token on the qualified side only — so the
-  // specialization-marker rule (strict subset + extra non-baseline word) fired
-  // and returned false for BOTH. The gate itself never ran: extractSeniorities
-  // saw no seniority token either way. That produced a right answer for the
-  // wrong reason on "Júnior" and a plain false negative on "Sênior".
-  //
-  // After folding, the two cases separate on their actual meaning (an earlier change's
-  // SUB_BASELINE_SENIORITY rule): "senior" is routinely added or dropped
-  // between reposts of one req, while "junior" marks a genuinely lower-level
-  // req with its own scope and req ID.
+  // "senior" comes and goes between reposts, "junior" is a lower opening of its own.
   if (roleFuzzyMatch('Sênior Product Manager, Marketplace', 'Product Manager, Marketplace')) {
     pass('accent folding lets a lone accented "Sênior" be read as the same req');
   } else {
@@ -280,12 +215,7 @@ try {
   fail(`shared role matcher tests crashed: ${e.message}`);
 }
 
-// roleTokens ran an [a-z0-9\s] strip, so every non-Latin role title tokenized
-// to []. merge-tracker's dedup then never matched two spellings of the SAME
-// role at the same company, and a re-evaluation was appended as a duplicate row
-// instead of updating the existing one — while the Latin equivalent merged
-// cleanly. normalizeTitle also stripped every \p{Mn}, folding Devanagari
-// matras, Cyrillic breve and Japanese dakuten onto their bases.
+// Titles in other scripts must give tokens too, and marks such as matras and dakuten must stay.
 console.log('role tokenization across scripts...');
 try {
   const { roleTokens, roleFuzzyMatch } = await import(pathToFileURL(join(ROOT, 'engine/role-matcher.mjs')).href);
@@ -313,7 +243,6 @@ try {
     ? pass('different roles stay distinct in every script')
     : fail(`widening merged different roles: ${wronglyMatched.map(([a, b]) => `${a}/${b}`).join('; ')}`);
 
-  // Marks that carry meaning survive; Latin accent-folding is unchanged.
   const marks = [
     ['\u0915\u0902\u092A\u0928\u0940', '\u0915\u092A\u0928\u0940', false, 'Devanagari matra'],
     ['\u0419\u043E\u0433\u0443\u0440\u0442', '\u0418\u043E\u0433\u0443\u0440\u0442', false, 'Cyrillic breve'],

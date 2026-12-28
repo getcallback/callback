@@ -1,13 +1,5 @@
-// tests/title-filter-accent-folding.test.mjs — the title filter must ignore
-// diacritics on BOTH sides of the comparison.
-//
-// Spanish-language boards (YPF, for one) publish titles in uppercase without
-// accents: "TECNICO CONTROL DE PRODUCCION". A portals.yml keyword written as
-// "Producción" never matched it under toLowerCase() alone, and one real scan
-// dropped 37 relevant postings this way. The symptom is silent — they count as
-// filtered_title, not as an error — so only a test like this catches it.
-//
-// Run:  node --test tests/title-filter-accent-folding.test.mjs
+// Accents are ignored on both sides: some boards publish titles in capitals without them.
+// Run: node --test tests/title-filter-accent-folding.test.mjs
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

@@ -1,12 +1,4 @@
-// tests/status-aliases-from-states.test.mjs — analyze-patterns resolves
-// statuses through templates/states.yml.
-//
-// It carried a hand-copied alias table that had drifted from states.yml (no
-// Turkish alias in it), so a localized interview, offer or hire row was counted
-// as "pending" by the pattern analysis.
-//
-// Every assertion below iterates states.yml itself, so an alias added there is
-// covered here without touching this file.
+// analyze-patterns takes every status spelling from templates/states.yml.
 import { pass, fail, ROOT } from './helpers.mjs';
 import assert from 'node:assert';
 import { readFileSync } from 'node:fs';
@@ -18,7 +10,6 @@ const load = (file) => import(pathToFileURL(join(ROOT, file)).href);
 
 const { loadCanonicalStates, resolveCanonicalStateId } = await load('engine/tracker-utils.mjs');
 const states = loadCanonicalStates(join(ROOT, 'templates', 'states.yml'));
-// Every spelling states.yml accepts for a state: its id, label and aliases.
 const spellings = (s) => [s.id, s.label, ...s.aliases];
 
 ok('resolveCanonicalStateId maps every states.yml spelling to its id', () => {
@@ -37,8 +28,7 @@ ok('analyze-patterns carries no alias table of its own', () => {
   const src = readFileSync(join(ROOT, 'engine/analyze-patterns.mjs'), 'utf-8');
   assert.match(src, /resolveCanonicalStateId\(/, 'analyze-patterns.mjs resolves through states.yml');
   assert.match(src, /loadCanonicalStates\(/, 'analyze-patterns.mjs loads states.yml');
-  // An alias is by definition not an id; a quoted one is a
-  // table growing back.
+  // A quoted alias in the script would be a second table growing back.
   for (const s of states) {
     for (const alias of s.aliases.filter(a => !states.some(o => o.id === a))) {
       assert.ok(!src.includes(`'${alias}':`), `analyze-patterns.mjs hardcodes the alias '${alias}'`);

@@ -1,9 +1,4 @@
-// followup urgency: a live thread with a person to write to is `urgent`.
-//
-// `urgent` used to be reachable for a `responded` row only while daysSinceApp was below
-// responded_initial (1 day), so in practice only on the day the reply landed. Every live
-// thread then aged into `overdue` within a day and was reported the same as a dead no-reply
-// row, which buries the one conversation that can still convert.
+// A live thread with a person to write to is `urgent`, not merely overdue.
 // Run: node tests/test-all.mjs --only followup-urgency-repliable
 import { execFileSync } from 'child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'fs';
@@ -30,21 +25,18 @@ check('interview past thank-you, no contact -> overdue',
 check('responded, last follow-up 4d ago, repliable contact -> urgent',
   computeUrgency('responded', 40, 4, 1, true), 'urgent');
 
-// Not due yet: a contact does not make a fresh follow-up due.
 check('responded, followed up 1d ago, repliable contact -> waiting',
   computeUrgency('responded', 40, 1, 1, true), 'waiting');
 check('interview inside the thank-you window, repliable contact -> waiting',
   computeUrgency('interview', 0, null, 0, true), 'waiting');
 
-// Backward compatibility: the fifth argument is optional and defaults to the old behaviour.
 check('4-arg call still returns overdue',
   computeUrgency('responded', 32, null, 0), 'overdue');
 
-// `applied` is not escalated: no reply has arrived, so an address is not a live conversation.
+// No reply has arrived, so an address is not yet a live conversation.
 check('applied, repliable contact stays overdue',
   computeUrgency('applied', 30, null, 0, true), 'overdue');
 
-// End to end through the CLI: the notes decide whether the row has a contact.
 function daysAgo(n) {
   const d = new Date(`${localToday()}T00:00:00Z`);
   d.setUTCDate(d.getUTCDate() - n);

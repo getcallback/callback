@@ -1,5 +1,3 @@
-// tests/providers/recruitee.test.mjs — Recruitee provider: detect(), the
-// offers-API fetch, and the offer parser.
 import { pass, fail, ROOT } from '../helpers.mjs';
 import { join } from 'path';
 import { pathToFileURL } from 'url';
@@ -28,8 +26,6 @@ try {
     fail('recruitee.detect() should return null for non-recruitee URLs');
   }
 
-  // A tenant host behind http:, a string that is not a URL, and an entry with
-  // no careers_url at all are junk input: detect() answers null, never throws.
   const junkDetects = [
     { name: 'Acme', careers_url: 'http://acme.recruitee.com' },
     { name: 'Acme', careers_url: 'not a url' },
@@ -41,7 +37,6 @@ try {
     fail(`recruitee.detect() junk input returned ${JSON.stringify(junkDetects)}`);
   }
 
-  // parseRecruiteeResponse
   const sample = {
     offers: [
       { title: 'Senior PM', careers_url: 'https://acme.recruitee.com/o/senior-pm', city: 'Utrecht', country: 'Netherlands', remote: false },
@@ -71,9 +66,7 @@ try {
     fail(`row 2 location = ${JSON.stringify(jobs[2]?.location)}`);
   }
 
-  // The flat primary `location` gets the same country fold as locations[]
-  // entries: a subdivision-only name must not hide the country from
-  // location_filter, and a name that already carries it is left alone.
+  // A subdivision-only name must not hide the country from location_filter.
   const primaryCountry = parseRecruiteeResponse({
     offers: [
       { title: 'SRE', careers_url: 'https://x.recruitee.com/o/sre', location: 'London, England', country: 'United Kingdom' },
@@ -91,8 +84,6 @@ try {
     fail(`flat-location no-duplicate = ${JSON.stringify(primaryCountry[1]?.location)}`);
   }
 
-  // Empty vs broken: a present-and-empty `offers` array is an empty board; any
-  // other envelope is not the documented shape and throws, naming what it got.
   if (parseRecruiteeResponse({ offers: [] }, 'X').length === 0) {
     pass('parseRecruiteeResponse returns [] for a present-and-empty offers array');
   } else {
@@ -121,26 +112,19 @@ try {
     fail(`envelope check: ${envelopeResults.join('; ')}`);
   }
 
-  // careers_url with non-string value → detect() returns null without crashing
   if (recruitee.detect({ name: 'X', careers_url: null }) === null && recruitee.detect({ name: 'X', careers_url: 7 }) === null) {
     pass('recruitee.detect() returns null for non-string careers_url (null and 7)');
   } else {
     fail('recruitee.detect() should treat non-string careers_url as missing');
   }
 
-  // SSRF: malicious URL with recruitee.com in the PATH (not host) must not be detected.
   if (recruitee.detect({ name: 'Spoof', careers_url: 'https://evil.example/acme.recruitee.com/foo' }) === null) {
     pass('recruitee.detect() rejects path-spoofed URLs');
   } else {
     fail('recruitee.detect() must NOT misdetect path-spoofed URLs');
   }
 
-  // Per-offer URL validation: custom-domain https URLs are KEPT (Recruitee
-  // tenants serve postings on their own domain, e.g. careers.hostaway.com);
-  // the per-offer URL is display-only and not host-locked to *.recruitee.com.
-  // A non-https, malformed, or missing URL drops the WHOLE
-  // offer (url is this provider's own dedup key downstream — see the Drop
-  // rule doc on parseRecruiteeResponse), not just the url field.
+  // A tenant can serve postings on its own domain, so the offer URL is not locked to recruitee.com.
   const offerUrlOffers = parseRecruiteeResponse(
     {
       offers: [
@@ -162,8 +146,6 @@ try {
     fail(`URL validation: got ${offerUrlOffers.length} offer(s) = ${JSON.stringify(offerUrlOffers)}`);
   }
 
-  // fetch() — derives the API URL, forwards the SSRF guard (redirect:'error'),
-  // and returns parsed offers.
   let fetchedUrl = null;
   let fetchedOpts = null;
   const fetchJobs = await recruitee.fetch(
@@ -175,17 +157,14 @@ try {
   } else {
     fail(`recruitee.fetch() url=${JSON.stringify(fetchedUrl)} opts=${JSON.stringify(fetchedOpts)} jobs=${fetchJobs.length}`);
   }
-  // A large board's offers document runs past the shared 10 MB body cap
-  // (11.05 MB for 761 offers, 2026-12-15), so the request carries its own.
+  // A large board runs past the shared 10 MB body cap.
   if (fetchedOpts?.maxBytes === recruiteeModule.RECRUITEE_MAX_BYTES && recruiteeModule.RECRUITEE_MAX_BYTES > 10 * 1024 * 1024) {
     pass('recruitee.fetch() passes a body cap above the shared 10 MB default');
   } else {
     fail(`recruitee.fetch() url=${JSON.stringify(fetchedUrl)} opts=${JSON.stringify(fetchedOpts)} jobs=${fetchJobs.length}`);
   }
 
-  // fetch() refuses entries whose careers_url cannot derive a trusted
-  // <slug>.recruitee.com API URL — the guard chain runs before any request,
-  // so the fetch stub is never entered.
+  // The guard runs before any request.
   let untrustedFetchCalls = 0;
   try {
     await recruitee.fetch(
@@ -201,10 +180,6 @@ try {
     }
   }
 
-  // ── Description ──
-  // Recruitee's list payload embeds each offer's HTML body for free — same
-  // request, no per-job fetch. It must arrive as plain text (tags stripped,
-  // entities decoded), and offers without a body omit the key entirely.
   const descOffers = parseRecruiteeResponse(
     {
       offers: [
@@ -230,9 +205,7 @@ try {
     fail(`rows 1-2 = ${JSON.stringify(descOffers.slice(1))}`);
   }
 
-  // The list payload splits the body in two: `description` holds the
-  // introduction and `requirements` the tasks and candidate profile. Both reach
-  // the description, introduction first, either one alone is enough.
+  // `description` is the introduction, `requirements` the tasks and profile.
   const bodyOffers = parseRecruiteeResponse(
     {
       offers: [
@@ -259,7 +232,6 @@ try {
     fail(`single-field descriptions = ${JSON.stringify(bodyOffers.slice(1).map(o => o.description))}`);
   }
 
-  // ── postedAt from published_at ──
   // Recruitee writes `YYYY-MM-DD HH:MM:SS UTC`.
   const dateOffers = parseRecruiteeResponse(
     {
@@ -284,9 +256,6 @@ try {
     fail(`bad-date rows = ${JSON.stringify(dateOffers.slice(1))}`);
   }
 
-  // ── salary annualized by period ──
-  // Shapes observed on live tenants: string bounds, year / month / hour
-  // periods, a one-sided range, and a period-less object.
   const salaryOffers = parseRecruiteeResponse(
     {
       offers: [
@@ -325,10 +294,7 @@ try {
     fail(`unusable salary rows = ${JSON.stringify(salaryOffers.slice(4).map(o => o.salary))}`);
   }
 
-  // ── Language versions ──
-  // `translations` carries every language version of an offer. The default
-  // one is the translation whose Job text equals the top-level one, whatever
-  // its key order.
+  // The default language is the translation whose Job text equals the top-level one, whatever the key order.
   const bilingual = {
     title: 'Senior QA Engineer (m/w/d)',
     careers_url: 'https://acme.recruitee.com/o/senior-qa',
@@ -351,10 +317,7 @@ try {
     fail(`default-only versions = ${JSON.stringify(oneVersion)}`);
   }
 
-  // The default version is matched by the whole Job text, requirements
-  // included: a translation with the top-level title and description but other
-  // requirements is another version, even when its key comes first. A
-  // missing field and an empty one produce the same text.
+  // Requirements count too, and a missing field equals an empty one.
   const requirementsDiffer = parseRecruiteeResponse({
     offers: [{
       title: 'Data Engineer (m/w/d)',
@@ -373,8 +336,6 @@ try {
     fail(`requirements differ = ${JSON.stringify(requirementsDiffer.map(v => [v.language, v.description]))}`);
   }
 
-  // No translation equal to the top-level fields → the default language is
-  // unknown: one Job, top-level fields, no `language`, URL unchanged.
   const unknownDefaultOffer = {
     title: 'Backend Engineer (m/w/d)',
     careers_url: 'https://acme.recruitee.com/o/backend',
@@ -405,9 +366,7 @@ try {
       fr: { title: 'Ingénieur backend (h/f)', description: '<p>Français</p>' },
     },
   };
-  // A ?lang= on one entry's careers_url (Recruitee's own param) asks for that
-  // language for that entry: it replaces the default version wherever the offer
-  // has it.
+  // ?lang= is Recruitee's own parameter.
   const fetchLanguages = async (offer, careersUrl) => (await recruitee.fetch(
     { name: 'Acme', careers_url: careersUrl },
     { fetchJson: async () => ({ offers: [offer] }) },
@@ -425,9 +384,7 @@ try {
     else fail(`recruitee.fetch(): ${label} — got ${JSON.stringify(actual)}`);
   }
 
-  // ── Demo-tenant filtering ──────────────────────────────────────────────────
-  // Recruitee itself stamps "(Sample)" on its own seeded posting — captured
-  // live, byte-identical, from two unrelated tenants (adecco, accenture).
+  // Recruitee stamps "(Sample)" on the posting it seeds in a new tenant.
   const demoOffers = parseRecruiteeResponse(
     {
       offers: [
@@ -444,9 +401,7 @@ try {
     fail(`parseRecruiteeResponse demo-filter kept ${demoOffers.length} offers: ${JSON.stringify(demoOffers.map(o => o.title))}`);
   }
 
-  // Negative control: a real title merely containing the word "sample"
-  // without parentheses (e.g. a QA/sample-testing role) must survive — the
-  // marker is specifically the parenthesized "(Sample)" tag, not the word.
+  // Only the "(Sample)" tag counts, not the word.
   const realSampleWord = parseRecruiteeResponse(
     { offers: [{ title: 'Sample Preparation Technician', careers_url: 'https://acme.recruitee.com/o/1' }] },
     'Acme',
@@ -457,9 +412,6 @@ try {
     fail('parseRecruiteeResponse should only match the parenthesized "(Sample)" marker, not the bare word');
   }
 
-  // A tenant whose ONLY posting is the seeded sample must resolve as empty —
-  // this is what makes discover-ats.mjs's existing "empty board" handling
-  // apply automatically, with no changes needed there.
   const onlySample = parseRecruiteeResponse(
     { offers: [{ title: 'Senior Marketer (Sample)', careers_url: 'https://deadtenant.recruitee.com/o/sample' }] },
     'Dead Tenant',
@@ -470,11 +422,7 @@ try {
     fail('a sample-only tenant should parse to zero jobs');
   }
 
-  // ── Multi-location (`locations[]` beats the flat `location` field) ──
-  // The flat `location` field carries only the PRIMARY place even when the
-  // offer is open in more than one (Zürich hybrid + remote-in-Germany is a
-  // shape observed live on a real Recruitee tenant, reproduced here with a
-  // fictional company).
+  // The flat `location` field names only the primary place.
   const multiLocOffers = parseRecruiteeResponse(
     {
       offers: [
@@ -488,14 +436,12 @@ try {
           ],
         },
         {
-          // Single-entry `locations[]` must not override a more useful flat field.
           title: 'Single location array',
           careers_url: 'https://acmecorp.recruitee.com/o/single-location',
           location: 'Remote, EMEA',
           locations: [{ name: 'Remote, EMEA' }],
         },
         {
-          // No usable `.name` values → falls back to the flat field.
           title: 'Unusable locations array',
           careers_url: 'https://acmecorp.recruitee.com/o/unusable-locations',
           location: 'Berlin, Germany',
@@ -521,8 +467,6 @@ try {
     fail(`row 2 location = ${JSON.stringify(multiLocOffers[2]?.location)}`);
   }
 
-  // Dedup: a tenant repeating the same place twice in locations[] must not
-  // surface it twice in the joined string.
   const dedupOffers = parseRecruiteeResponse(
     {
       offers: [
@@ -541,12 +485,6 @@ try {
     fail(`dedup row location = ${JSON.stringify(dedupOffers[0]?.location)}`);
   }
 
-  // ── Defensive parsing: title is a required field (ADDING_A_PROVIDER.md) ──
-  // A row missing/blank `title` is dropped, never emitted half-formed with
-  // `title: ''` — same convention as ibm.mjs / eightfold.mjs. Every row here
-  // carries a valid `careers_url` so only the title check is under test (a
-  // missing/invalid URL is covered separately by the "URL validation" case
-  // above, which drops the whole offer).
   const titleDropOffers = parseRecruiteeResponse(
     {
       offers: [
@@ -565,9 +503,6 @@ try {
     fail(`title-drop: got ${titleDropOffers.length} offer(s) = ${JSON.stringify(titleDropOffers)}`);
   }
 
-  // ── Malformed offer entries (null / primitive) do not crash the whole batch ──
-  // A single bad entry in offers[] must not throw out of fetch() and lose
-  // every other offer in the response.
   const malformedEntryOffers = parseRecruiteeResponse(
     {
       offers: [
@@ -591,9 +526,6 @@ try {
     fail(`malformed-entry: got ${malformedEntryOffers.length} offer(s) = ${JSON.stringify(malformedEntryOffers)}`);
   }
 
-  // ── locations[] with only duplicate names falls back to the flat field ──
-  // Distinct-count, not raw-count: 2 entries naming the SAME place must not
-  // "join" down to that one place when the flat `location` field is richer.
   const dupNameFallback = parseRecruiteeResponse(
     {
       offers: [
@@ -613,12 +545,10 @@ try {
     fail(`dup-name-fallback location = ${JSON.stringify(dupNameFallback[0]?.location)}`);
   }
 
-  // ── Country is appended to a bare location name, without duplicating it ──
   const countryOffers = parseRecruiteeResponse(
     {
       offers: [
         {
-          // Bare city names with no country baked in — country appended.
           title: 'Bare city names',
           careers_url: 'https://x.recruitee.com/o/bare-city-names',
           locations: [
@@ -627,7 +557,6 @@ try {
           ],
         },
         {
-          // Name already contains the country (case-insensitive) — not duplicated.
           title: 'Country already in name',
           careers_url: 'https://x.recruitee.com/o/country-already-in-name',
           locations: [
@@ -650,29 +579,22 @@ try {
     fail(`no-duplicate-country location = ${JSON.stringify(countryOffers[1]?.location)}`);
   }
 
-  // ── Top-level `remote` flag is honored in the joined multi-place path ──
-  // `remote` is a separate signal from the named places: a fully-remote role
-  // across 2+ named countries, none of which literally say "remote", must
-  // still surface as remote. Never duplicated when a place name already says so.
   const remoteFlagOffers = parseRecruiteeResponse(
     {
       offers: [
         {
-          // remote: true, no place name says "remote" → appended once.
           title: 'Fully remote across countries',
           careers_url: 'https://x.recruitee.com/o/fully-remote',
           remote: true,
           locations: [{ name: 'Berlin, Germany' }, { name: 'Paris, France' }],
         },
         {
-          // remote: true, but a place name already says "remote" → not duplicated.
           title: 'Remote already named',
           careers_url: 'https://x.recruitee.com/o/remote-already-named',
           remote: true,
           locations: [{ name: 'Zürich, Switzerland' }, { name: 'remote in Germany' }],
         },
         {
-          // remote: false → never appended, even with 2+ distinct places.
           title: 'Not remote',
           careers_url: 'https://x.recruitee.com/o/not-remote',
           remote: false,
@@ -698,14 +620,10 @@ try {
     fail(`remote-flag-false location = ${JSON.stringify(remoteFlagOffers[2]?.location)}`);
   }
 
-  // ── City is appended to a non-geographic location name, without duplicating it ──
-  // Uses internal/non-place labels (not city or country names themselves) so
-  // the city-append logic is exercised independently of the name text.
   const cityOffers = parseRecruiteeResponse(
     {
       offers: [
         {
-          // Name is an internal label with no city/country baked in — both appended.
           title: 'Internal building label',
           careers_url: 'https://x.recruitee.com/o/internal-building-label',
           locations: [
@@ -714,8 +632,6 @@ try {
           ],
         },
         {
-          // City already present in the name (case-insensitive) — not duplicated;
-          // country still gets appended independently.
           title: 'City already in name',
           careers_url: 'https://x.recruitee.com/o/city-already-in-name',
           locations: [
@@ -738,13 +654,7 @@ try {
     fail(`city-no-dup location = ${JSON.stringify(cityOffers[1]?.location)}`);
   }
 
-  // ── Whole-word matching, not substring: "Parisian" must not shadow "Paris" ──
-  // A substring check would wrongly see "paris" inside "parisian" and skip
-  // appending the real city. The second offer covers the Unicode-accented edge
-  // this fix exists for: "Örebro" sits at the very start of the name, exactly
-  // where JS's ASCII-only \b misfires (no boundary between start-of-string and
-  // a non-ASCII letter) — so the city must be recognized as already present and
-  // NOT duplicated, proving the Unicode-aware lookaround actually works there.
+  // ASCII \b finds no boundary before "Örebro", so the match has to be Unicode aware.
   const nearMissOffers = parseRecruiteeResponse(
     {
       offers: [
@@ -766,26 +676,20 @@ try {
     fail(`near-miss location = ${JSON.stringify(nearMissOffers[0]?.location)}`);
   }
 
-  // ── URL fallback: careers_url and url are validated independently ──
-  // One bad field must not shadow an otherwise-usable other one — only when
-  // NEITHER candidate resolves is the offer dropped.
   const urlFallbackOffers = parseRecruiteeResponse(
     {
       offers: [
         {
-          // careers_url is non-https (invalid) but url is a valid https URL — kept via fallback.
           title: 'Invalid careers_url, valid url',
           careers_url: 'http://x.recruitee.com/o/insecure',
           url: 'https://x.recruitee.com/o/valid-fallback',
         },
         {
-          // careers_url is malformed but url is valid — kept via fallback.
           title: 'Malformed careers_url, valid url',
           careers_url: 'not a url',
           url: 'https://x.recruitee.com/o/valid-fallback-2',
         },
         {
-          // Both invalid — dropped.
           title: 'Both invalid',
           careers_url: 'http://x.recruitee.com/o/insecure-2',
           url: 'not a url either',
@@ -800,8 +704,7 @@ try {
     fail(`url-fallback: got ${urlFallbackOffers.length} offer(s) = ${JSON.stringify(urlFallbackOffers)}`);
   }
 
-  // listingIdentity: the tenant label of the board's host and the
-  // offer's integer id from the payload, never parsed out of a URL.
+  // The identity comes from the payload, never from a parsed URL.
   {
     const { recruiteeListingIdentity } = recruiteeModule;
     const identityRows = await recruitee.fetch(
@@ -856,11 +759,7 @@ try {
     }
   }
 
-  // Single-location flat `location` folds missing city, country, and `remote`
-  // consistently with the multi-place and no-location paths. Live Recruitee
-  // boards set flat `location` to a localized work-mode label ("Remote job",
-  // "Homeoffice", "Poste à distance", "Werken op afstand") on remote roles
-  // while keeping the city and country in top-level fields.
+  // Live boards put a work-mode label such as "Homeoffice" in the flat `location`.
   {
     const singleRemote = parseRecruiteeResponse({
       offers: [

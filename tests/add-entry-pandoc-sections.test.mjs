@@ -1,12 +1,4 @@
-// tests/add-entry-pandoc-sections.test.mjs — `add` finds a cv.md section whose
-// heading came from Pandoc (`## **[Projects]{.smallcaps}**`, `## Projects {#projects}`).
-//
-// locateSection() compared the raw heading text, so a Pandoc span or attribute
-// block kept the section from ever matching. Re-adding an entry that was
-// already there reported "added" and appended a second `## Projects` at the
-// end of the file, and a new role opened a second Experience section after
-// Skills. engine/lib/cv-markdown.mjs, which every cv.md check reads through, reads
-// those headings as plain "Projects" and "Professional Experience".
+// `add` must find a cv.md heading written by Pandoc, such as `## Projects {#projects}`.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { addEntry, locateSection } from '../engine/add-entry.mjs';
@@ -80,10 +72,7 @@ test('a new role joins the Pandoc Experience section', () => {
 });
 
 test('a heading indented up to three spaces ends the section, as it starts one', () => {
-  // `   ## Skills` is a level-two heading to engine/lib/cv-markdown.mjs (and to
-  // CommonMark). Read as body text, it let Projects run on through Skills: a
-  // bold Skills entry made a new project a duplicate, or the project landed
-  // under Skills.
+  // `   ## Skills` is still a level-two heading in CommonMark.
   const indented = (t) => (t === 'Skills' ? `   ## ${t}` : HEADINGS.smallcaps(t));
   const text = cv(indented).replace('-   Python, Go', '-   **Ledger**, Python, Go');
   assert.doesNotMatch(locateSection(text, 'Projects').body, /Python, Go/);

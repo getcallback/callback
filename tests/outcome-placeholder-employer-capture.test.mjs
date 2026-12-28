@@ -1,17 +1,5 @@
-// tests/outcome-placeholder-employer-capture.test.mjs — outcome.mjs keeps the
-// posting it archives for a row whose employer is the `?` placeholder.
-//
-// For a row with no capture, outcome.mjs runs archive-posting.mjs with
-// --company=?. captureSlug('?') is empty, so the capture was written as
-// `015-{date}__platform-engineer_{hash}.pdf`, and the lookup that follows,
-// which uses `unknown` for a company with no slug, matched nothing: the run
-// filed a "posting missing" stub, and the next run archived the posting again.
-// archive-posting.mjs now names that company `unknown`, as it does when no
-// company was detected at all.
-//
-// Both CLIs run for real. A fake `playwright`, loaded through NODE_OPTIONS so
-// that the archive-posting child gets it too, serves the posting, so nothing
-// opens a browser or touches the network.
+// outcome.mjs finds the capture it archived for a row whose employer is `?`: both sides call it `unknown`.
+// The fake playwright is loaded through NODE_OPTIONS so that the child gets it too.
 import { pass, fail, rmSync, ROOT, NODE } from './helpers.mjs';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -34,8 +22,7 @@ try {
     '',
   ].join('\n'));
 
-  // The archive reads the saved PDF's own text, so the fake serves a real PDF
-  // whose text is the page text.
+  // The archive reads the text of the saved PDF, so the fake serves a real one.
   const savedPdf = readFileSync(join(ROOT, 'tests', 'fixtures', 'saved-posting.pdf'));
   const body = 'Platform Engineer at Example. Build reliable services, support production operations, and improve platform observability. Work with engineering teams on software delivery and incident response.';
   const fake = join(root, 'fake-playwright.mjs');

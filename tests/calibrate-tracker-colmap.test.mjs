@@ -1,24 +1,6 @@
 /**
- * calibrate-tracker-colmap.test.mjs — regression suite for calibrate.mjs's
- * tracker loader.
- *
- * calibrate.test.mjs covers computeCalibration() against in-memory
- * rows, so it never exercises the step that turns applications.md into those
- * rows. That gap hid a column-map bug: loadTrackerRows() called
- * `resolveColumns(headerLine)` with a single string, but resolveColumns()
- * takes the LINE ARRAY and finds the header itself. detectColumns() iterated
- * the string character by character, matched no header, and fell back to
- * LEGACY_COLMAP — the 9-column order with no Via column.
- *
- * On a tracker carrying the optional Via column, which sits between
- * Company and Role, every field from `role` onward then reads one column to
- * the left: `status` reads the score cell ("4.5/5"), no canonical status
- * matches, and every row drops out of the population. The failure is silent —
- * the report renders "0 resolved / 0 in-flight" and an "insufficient data"
- * verdict rather than an error, so a user reads it as "not enough history yet"
- * on a tracker full of recorded outcomes.
- *
- * Every other resolveColumns() caller in the repo passes `lines`.
+ * The tracker loader of calibrate.mjs reads the optional Via column.
+ * A wrong column map fails silently, as "not enough data".
  *
  * Run: node tests/calibrate-tracker-colmap.test.mjs
  */
@@ -38,8 +20,6 @@ function ok(label, cond) {
 
 const dir = mkdtempSync(join(tmpdir(), 'calibrate-colmap-'));
 
-// A tracker WITH the Via column, in its documented position: between Company
-// and Role (see AGENTS.md, "Optional Via field").
 const withVia = `# Applications Tracker
 
 | # | Date | Company | Via | Role | Score | Status | PDF | Report | Notes |
@@ -59,7 +39,6 @@ ok('Via tracker: score reads the Score column',
 ok('Via tracker: company is not shifted into Via',
   viaRows[0].company === 'Acme' && viaRows[1].company === 'Globex');
 
-// The legacy 9-column tracker (no Via) must keep loading identically.
 const legacy = `# Applications Tracker
 
 | # | Date | Company | Role | Score | Status | PDF | Report | Notes |

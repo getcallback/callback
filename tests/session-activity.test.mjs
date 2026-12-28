@@ -1,11 +1,5 @@
-// tests/session-activity.test.mjs — advisory in-progress claims for concurrent
-// sessions, mirroring reserve-report-num.mjs's own test conventions.
-//
-// This module never blocks or throws on collision (see session-activity.mjs's
-// header) — it only answers honestly so a caller can warn instead of silently
-// duplicating another session's work.
-//
-// Run:  node --test tests/session-activity.test.mjs
+// Claims that warn parallel sessions about work in progress.
+// Run: node --test tests/session-activity.test.mjs
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -19,8 +13,6 @@ import {
 } from '../engine/session-activity.mjs';
 import { describeSpawn } from './helpers/describe-spawn.mjs';
 
-// Every test gets its own scratch dir passed as `activityDir`, so nothing here
-// ever touches the real repo's .callback-locks/.
 function sentinelPathFor(activityDir, key) {
   const hash = createHash('sha1').update(String(key)).digest('hex');
   return join(activityDir, `${hash}.json`);
@@ -88,13 +80,10 @@ test('releaseActivity with a wrong or missing token does not release someone els
     const wrongToken = releaseActivity('report:042', { activityDir, token: 'not-the-real-token' });
     assert.equal(wrongToken, false);
 
-    // Still active: the wrong-token release must not have touched it.
     assert.equal(claimActivity('report:042', { activityDir }).claimed, false);
 
-    // No token and no force is a programmer error, not a silent no-op.
     assert.throws(() => releaseActivity('report:042', { activityDir }));
 
-    // Still active after the throw too.
     assert.equal(claimActivity('report:042', { activityDir }).claimed, false);
   } finally {
     rmSync(activityDir, { recursive: true, force: true, maxRetries: 10 });
@@ -104,10 +93,7 @@ test('releaseActivity with a wrong or missing token does not release someone els
 test('a stale claim (dead pid) can be reclaimed', () => {
   const activityDir = mkdtempSync(join(tmpdir(), 'session-activity-'));
   try {
-    // A PID vanishingly unlikely to be alive on any real machine. isStale()
-    // only skips the age check when the recorded pid IS alive, so a dead pid
-    // alone still needs an expired TTL. Age the file explicitly so filesystem
-    // timestamp precision cannot leave a freshly-written sentinel unexpired.
+    // A dead PID alone is not stale: the TTL must have expired too.
     const deadPid = 999_999_999;
     const path = sentinelPathFor(activityDir, 'report:042');
     writeFileSync(path, JSON.stringify({
@@ -187,8 +173,7 @@ test('a claim past its TTL (no live pid recorded) can be reclaimed', () => {
   const activityDir = mkdtempSync(join(tmpdir(), 'session-activity-'));
   try {
     const path = sentinelPathFor(activityDir, 'report:042');
-    // No pid at all — isStale() falls straight to the age check. Set an old
-    // mtime rather than relying on a fresh file and a negative TTL.
+    // No pid, so only the age counts.
     writeFileSync(path, JSON.stringify({
       key: 'report:042',
       token: 'stale-token',

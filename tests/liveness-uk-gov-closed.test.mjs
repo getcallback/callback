@@ -1,14 +1,4 @@
-// tests/liveness-uk-gov-closed.test.mjs — closed adverts on two UK public-sector
-// job sites read as expired.
-//
-// Apply for a public appointment (GOV.UK) and NHS Jobs keep a closed advert's
-// whole page up under a banner, and neither banner matched a closure pattern.
-// Both pages also carry controls that read as Apply on a closed advert: the
-// service's name, "Apply for a public appointment", and a "How to apply"
-// accordion button on every role page; an attachment named "HOW TO APPLY.pdf"
-// on some NHS adverts. Measured 2026-12-07: 5 of 5 closed public appointments
-// read active, and of 4 closed NHS Jobs adverts one read active and three
-// uncertain.
+// Public appointments and NHS Jobs keep a closed advert's page up under a banner, with controls that read as Apply.
 import { pass, fail } from './helpers.mjs';
 import { classifyLiveness } from '../engine/liveness-core.mjs';
 
@@ -19,8 +9,7 @@ const PA_OPEN_URL = 'https://apply-for-public-appointment.service.gov.uk/roles/1
 const NHS_CLOSED_URL = 'https://www.jobs.nhs.uk/candidate/jobadvert/C1234-25-0001';
 const NHS_OPEN_URL = 'https://www.jobs.nhs.uk/candidate/jobadvert/C1234-26-00002';
 
-// The controls the page walk reads on each page, as it reported them on the
-// live sites (labels joined with their aria-label).
+// The controls of each live page, with their aria-labels.
 const PA_CHROME = ['Skip to main content', 'Apply for a public appointment', 'Back', 'How to apply , Show How to apply , Show this section'];
 const NHS_ATTACHMENTS = ['Skip to main content', 'Role Profile.pdf (PDF, 154 KB)', 'HOW TO APPLY.pdf (PDF, 193 KB)'];
 
@@ -35,14 +24,10 @@ function expect(label, verdict, result, code) {
   else fail(`${label}: got ${verdict.result}/${verdict.code}, expected ${result}/${code} (${verdict.reason})`);
 }
 
-// -- Apply for a public appointment ------------------------------------------
-
 expect('closed public appointment, banner and the service\'s chrome',
   classify(PA_CLOSED_URL, `Apply for a public appointment\nBack\n${PA_BANNER}\nAppointment details\n${ROLE_COPY}`, PA_CHROME),
   'expired', 'expired_body');
 
-// Each sentence of the banner decides it on its own, so a change to one of
-// them still leaves the other.
 expect('closed public appointment, the heading over the deadline sentence',
   classify(PA_CLOSED_URL, `Important\nYou cannot apply for this appointment\nThe application deadline has passed.\n${ROLE_COPY}`, PA_CHROME),
   'expired', 'expired_body');
@@ -50,9 +35,7 @@ expect('closed public appointment, the explanation alone',
   classify(PA_CLOSED_URL, `Important\nThe appointment has been closed for applications.\n${ROLE_COPY}`, PA_CHROME),
   'expired', 'expired_body');
 
-// An open role: the service's chrome, the real Apply button, and copy that
-// shares the banner's words. Eligibility copy may say who cannot apply, and
-// the guidance says what happens after the deadline.
+// An open role whose text shares words with the banner.
 const PA_OPEN_BODY = [
   'Apply for a public appointment', 'Appointment details', 'Example Standards Agency - Chair',
   'Application deadline\t11pm on 11 January 2027', 'Apply for this appointment', ROLE_COPY,
@@ -61,12 +44,8 @@ const PA_OPEN_BODY = [
 ].join('\n');
 expect('open public appointment with eligibility copy',
   classify(PA_OPEN_URL, PA_OPEN_BODY, [...PA_CHROME, 'Apply for this appointment']), 'active', 'apply_control_visible');
-// The eligibility sentence is not a banner even with no Apply control to
-// outvote it.
 expect('eligibility copy with no Apply control',
   classify(PA_OPEN_URL, PA_OPEN_BODY, []), 'uncertain', 'no_apply_control');
-
-// -- NHS Jobs -----------------------------------------------------------------
 
 const NHS_CLOSED_BODY = `Example NHS Foundation Trust\nNon-Executive Director\nInformation:\nThis job is now closed\nJob summary\n${ROLE_COPY}`;
 expect('closed NHS Jobs advert with a "HOW TO APPLY.pdf" attachment (read active before)',
@@ -81,14 +60,11 @@ expect('open NHS Jobs advert',
     ['Skip to main content', 'Apply for this job', 'Job Description.pdf (PDF, 388 KB)']),
   'active', 'apply_control_visible');
 
-// The compound-adjective guard holds with "now" too.
 expect('"this role is now closed-loop" prose',
   classify(NHS_OPEN_URL, `This role is now closed-loop: the team owns the service end to end. ${ROLE_COPY}`, ['Apply for this job']),
   'active', 'apply_control_visible');
 
-// A posting closed to one group of applicants and open to another is not
-// closed, with or without "now" and whichever group it names.
-// With its Apply control it reads active; without one it stays uncertain.
+// Closed to one group of applicants is not closed.
 for (const sentence of [
   'This role is now closed to external applicants; internal candidates can still apply.',
   'This role is now closed to internal candidates. External candidates can still apply.',
@@ -101,7 +77,6 @@ for (const sentence of [
     classify(NHS_OPEN_URL, `${sentence}\n${ROLE_COPY}`, []), 'uncertain', 'no_apply_control');
 }
 
-// Closed to every applicant is still a closure, over an Apply control.
 for (const sentence of [
   'This job is now closed to new applicants.',
   'This job is now closed to applications.',

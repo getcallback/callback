@@ -1,14 +1,4 @@
-// tests/confirm-at-employer-history-vendors.test.mjs — confirm-at-employer
-// reads the employer's board from scan history on every ATS whose posting
-// links the scanner's history-seed rule reduces to the board.
-//
-// boardOfPosting() mapped Greenhouse, Lever, Ashby, Workable,
-// Workday, HiBob, HireHive, Zoho Recruit, Recruitee, Breezy,
-// JOIN and Personio postings to their board and gave ''
-// for every other ATS. knownBoards() drops '', so a scan-history posting on a
-// Teamtailor, JazzHR, ApplicantPro or Oracle Cloud board was never read
-// as the employer's board: the aggregator listing went to slug probing, which
-// covers none of those ATSs, and came back `no_board`.
+// confirm-at-employer reads the employer's board from scan history, on every ATS.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
@@ -88,8 +78,7 @@ test('a known board without the role establishes the absence', async () => {
 });
 
 test('an InRecruiting posting keeps its language, so the board read is the one it is listed on', async () => {
-  // /en/career lists the English postings and /it/career the Italian ones. A
-  // bare tenant host reads as /it/career, where an English title is missing.
+  // A bare tenant host reads as /it/career, where an English title is missing.
   const providers = await loadProviders(fileURLToPath(new URL('../engine/providers', import.meta.url)));
   const posting = 'https://acme.intervieweb.it/jobs/data-analyst-123/en/';
   const board = boardOfPosting(posting);
@@ -109,9 +98,7 @@ test('an InRecruiting posting keeps its language, so the board read is the one i
 });
 
 test('an Oracle posting that names no site is not read as a board', async () => {
-  // A requisition's link can sit outside /sites/<site>/ (an ExternalURL, as in
-  // tests/providers/oraclecloud.test.mjs). The provider reads such a URL as
-  // the default site CX_1, which can be another board than the posting's.
+  // A link outside /sites/<site>/ reads as the default site CX_1, which can be another board.
   const posting = 'https://acme.fa.us2.oraclecloud.com/some/external/link';
   assert.equal(boardOfPosting(posting), '');
   let probed = 0;
@@ -126,7 +113,6 @@ test('an Oracle posting that names no site is not read as a board', async () => 
 });
 
 test('a known ApplicantPro board read in part does not establish the absence', async () => {
-  // The list answers with fewer rows than its jobCount: the rest are unread.
   const posting = 'https://acme.applicantpro.com/jobs/123456';
   const listBoard = makeBoardLister({
     fetchText: async () => '<script>new Listing({ organizationId : 1, domainId : 7, getParams : {} })</script>',

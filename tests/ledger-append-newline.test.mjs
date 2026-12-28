@@ -1,14 +1,4 @@
-// tests/ledger-append-newline.test.mjs — an append-only ledger whose last row has
-// no trailing newline must not swallow the next row.
-//
-// scan-history.tsv and status-log.tsv are
-// appended to with a bare appendFileSync. A file saved
-// by an editor that drops the final newline then took the new row on the same
-// line: the old row's last cell grew by the new row's first cell, and the new
-// row never existed. Every reader skips a malformed line quietly, so the loss
-// was invisible (a posting seen again as new, a status transition missing from
-// the funnel). agent-inbox.mjs and assessment-log.mjs already start such an
-// append on a fresh line; the other ledgers now do the same.
+// A ledger whose last row has no newline must not swallow the next row, which readers would skip unseen.
 import { pass, fail, ROOT, NODE, rmSync } from './helpers.mjs';
 import assert from 'node:assert';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync } from 'node:fs';
@@ -47,11 +37,8 @@ try {
   ok('a failed append puts the ledger back to the size it had before', () => {
     const f = join(root, 'rollback.tsv');
     writeFileSync(f, 'kept\n');
-    // A permission error fails before any byte is written, so the file staying
-    // put does not by itself show the rollback. The child below writes the new
-    // row and then throws, which is the close-failed case. The refusal is
-    // injected: chmod does not withhold read on Windows, and a privileged
-    // process can ignore the mode.
+    // This child writes the row and then throws, like a failed close. The refusal is
+    // injected, because chmod does not stop a read on Windows or a privileged process.
     const denied = spawnSync(NODE, ['--experimental-test-module-mocks', '--input-type=module', '-e', `
       import { mock } from 'node:test';
       import fs from 'node:fs';
@@ -94,8 +81,7 @@ try {
   ok('a ledger that cannot be read is left untouched', () => {
     const f = join(root, 'write-only.tsv');
     writeFileSync(f, 'kept\n');
-    // Open is refused here. chmod 0o222 still leaves the file readable on
-    // Windows, so a mode bit would not exercise this branch.
+    // chmod 0o222 leaves a file readable on Windows, so open is refused by the mock.
     const denied = spawnSync(NODE, ['--experimental-test-module-mocks', '--input-type=module', '-e', `
       import { mock } from 'node:test';
       import fs from 'node:fs';

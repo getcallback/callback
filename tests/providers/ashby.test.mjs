@@ -1,11 +1,3 @@
-// tests/providers/ashby.test.mjs — direct provider-contract tests.
-// Covers the id/detect/fetch contract scan.mjs calls plus the exported
-// parseCompensation() normalizer: careers_url detection, the posting-api
-// request shape (includeCompensation, 30s timeout, redirect:'error'),
-// secondary-location folding, salary annualization, and the retry loop's
-// recover/exhaust behavior.
-// (Indirect coverage elsewhere: tests/providers/ats-ssrf-hardening.test.mjs
-// asserts the redirect:'error' guard; this file tests the module contract.)
 import { pass, fail, ROOT } from '../helpers.mjs';
 import { join } from 'path';
 import { pathToFileURL } from 'url';
@@ -20,7 +12,6 @@ try {
   if (ashby.id === 'ashby') pass('ashby.id is "ashby"');
   else fail(`ashby.id is ${JSON.stringify(ashby.id)}`);
 
-  // detect() — positive / negative cases.
   const hit = ashby.detect({ name: 'Acme', careers_url: 'https://jobs.ashbyhq.com/acme' });
   if (hit && hit.url === 'https://api.ashbyhq.com/posting-api/job-board/acme?includeCompensation=true') {
     pass('ashby.detect() resolves jobs.ashbyhq.com/<slug> → posting-api URL with includeCompensation=true');
@@ -34,9 +25,7 @@ try {
     fail('ashby.detect() should return null for non-ashby URLs');
   }
 
-  // A careers_url that only MENTIONS an Ashby board names none. A regex over the
-  // raw string read the slug out of another site's path or query and scanned
-  // othercorp's board under this entry's name.
+  // A URL that only mentions an Ashby board names none.
   const mentions = [
     'https://careers.acme.com/apply/jobs.ashbyhq.com/othercorp',
     'https://example.com/?next=https://jobs.ashbyhq.com/othercorp',
@@ -53,10 +42,7 @@ try {
     fail('ashby.detect() should return null when careers_url is absent');
   }
 
-  // detect() — api: takes precedence over careers_url and is used verbatim
-  // when its host is on the allowlist. Lets an entry keep a human-facing
-  // corporate careers_url (e.g. https://openai.com/careers) while pinning
-  // the Ashby board explicitly.
+  // `api:` wins over careers_url, so a corporate careers page can keep its own link.
   const hitApi = ashby.detect({
     name: 'Pinned',
     careers_url: 'https://openai.com/careers',
@@ -68,28 +54,24 @@ try {
     fail(`ashby.detect(api-pinned) returned ${JSON.stringify(hitApi)}`);
   }
 
-  // detect() — api: with an untrusted host must NOT be claimed (SSRF guard).
   if (ashby.detect({ name: 'Evil', api: 'https://evil.example/posting-api/job-board/acme' }) === null) {
     pass('ashby.detect() returns null for an api: on an untrusted host');
   } else {
     fail('ashby.detect() must reject an untrusted api: host');
   }
 
-  // detect() — api: must be HTTPS.
   if (ashby.detect({ name: 'Insecure', api: 'http://api.ashbyhq.com/posting-api/job-board/acme' }) === null) {
     pass('ashby.detect() returns null for a non-HTTPS api:');
   } else {
     fail('ashby.detect() must reject an http:// api:');
   }
 
-  // detect() — malformed api: URL → null, not a crash.
   if (ashby.detect({ name: 'Broken', api: 'not a url' }) === null) {
     pass('ashby.detect() returns null for a malformed api: URL');
   } else {
     fail('ashby.detect() must reject a malformed api: URL');
   }
 
-  // parseCompensation() — annualization, coercion, and rejection paths.
   const annual = parseCompensation({ compensation: { interval: '1 YEAR', minValue: 90000, maxValue: 120000, currency: 'usd' } });
   if (annual && annual.min === 90000 && annual.max === 120000 && annual.currency === 'USD') {
     pass('parseCompensation() keeps annual values as-is and uppercases the currency');
@@ -143,7 +125,6 @@ try {
     fail(`parseCompensation(swapped) = ${JSON.stringify(swapped)}`);
   }
 
-  // Keep pay period and posted bounds next to annualized salary
   const hourlyWithPeriod = parseCompensation({ compensation: { interval: '1 HOUR', minValue: 50, maxValue: 65, currency: 'USD' } });
   if (
     hourlyWithPeriod &&
@@ -185,8 +166,6 @@ try {
     fail(`parseCompensation(2 WEEK) = ${JSON.stringify(biweekly)}`);
   }
 
-  // fetch() — request shape and normalization from the real posting-api
-  // payload: { jobs: [{ title, jobUrl, location, secondaryLocations, publishedAt, compensation }] }.
   const sample = {
     jobs: [
       {
@@ -203,7 +182,6 @@ try {
         compensation: { interval: '1 YEAR', minValue: 150000, maxValue: 180000, currency: 'usd' },
       },
       {
-        // no title/jobUrl → '' ; no locations → '' ; bad publishedAt → undefined ; no comp → null
         publishedAt: 'soon',
       },
     ],
@@ -247,15 +225,7 @@ try {
     pass('ashby.fetch() folds secondaryLocations (region/locality/country) into location, deduped, " · "-joined');
   else fail(`ashby.fetch() row 0 location = ${JSON.stringify(fetched[0]?.location)}`);
 
-  // Primary-location address block — added 2026-09-29. Ashby's `location`
-  // field is often a first-level subdivision name ("England", "Scotland")
-  // rather than the country a location_filter matches on; the country lives
-  // in `address.postalAddress.addressCountry` instead, and only the
-  // SECONDARY-location version of that field was being folded in (test
-  // above). A UK-primary + US-secondary posting composed to
-  // "England · United States · Remote" — no "United Kingdom" substring
-  // anywhere — which silently dropped two live Docker reqs behind a
-  // location_filter.block entry meant only for US-only postings.
+  // Ashby's `location` is often a subdivision ("England"). The country a filter matches is in `address.postalAddress.addressCountry`.
   const primaryAddr = await ashby.fetch(
     { name: 'Acme', careers_url: 'https://jobs.ashbyhq.com/acme' },
     {
@@ -307,7 +277,6 @@ try {
   } else {
     fail(`ashby.fetch() work models in locations = ${JSON.stringify(wmJobs.map(j => [j.title, j.locations]))}`);
   }
-  // A primary location that already names its country must not repeat it.
   const namedCountry = await ashby.fetch(
     { name: 'Acme', careers_url: 'https://jobs.ashbyhq.com/acme' },
     {
@@ -334,11 +303,7 @@ try {
     fail(`ashby.fetch() no-address-block location = ${JSON.stringify(primaryAddr[1]?.location)}`);
   }
 
-  // Remote work model — `workplaceType` / `isRemote` live outside `location`,
-  // which keeps naming the office city on a fully remote posting. Without
-  // folding them in, a location_filter blocking that city silently drops a
-  // remote role. `workplaceType` is authoritative when present; `isRemote` is
-  // the fallback. See formatLocation() in engine/providers/ashby.mjs.
+  // A remote posting can keep the office city in `location`, so the work model is folded in.
   const workModel = await ashby.fetch(
     { name: 'Acme', careers_url: 'https://jobs.ashbyhq.com/acme' },
     {
@@ -370,9 +335,7 @@ try {
     fail(`ashby.fetch() work-model locations = ${JSON.stringify(workModelActual)} (expected ${JSON.stringify(workModelExpected)})`);
   }
 
-  // workplaceType: dedicated field mapped to 'remote' | 'hybrid' | 'onsite'.
-  // Whitespace and case are trimmed/folded, 'on-site' mapped to 'onsite'.
-  // Blank, unspecified, or unknown values are omitted. isRemote alone never sets it.
+  // isRemote alone never sets the work model.
   const ashbyWtJobs = await ashby.fetch(
     { name: 'Acme', careers_url: 'https://jobs.ashbyhq.com/acme' },
     {
@@ -410,9 +373,6 @@ try {
     pass('ashby.fetch() tolerates a sparse job (empty strings, null salary, undefined postedAt for a bad date)');
   else fail(`ashby.fetch() row 1 = ${JSON.stringify(fetched[1])}`);
 
-  // Empty vs broken (ADDING_A_PROVIDER.md "Defensive parsing"): only
-  // { jobs: [] } is an empty board. Any other envelope throws, naming the keys
-  // (or the type) it got, instead of reading as "no open roles".
   const ashbyEntry = { name: 'Acme', careers_url: 'https://jobs.ashbyhq.com/acme' };
   const ashbyEmpty = await ashby.fetch(ashbyEntry, { fetchJson: async () => ({ jobs: [] }) });
   if (Array.isArray(ashbyEmpty) && ashbyEmpty.length === 0) pass('ashby.fetch() returns [] for { jobs: [] }');
@@ -440,9 +400,7 @@ try {
   }
   if (ashbyBrokenOk) pass('ashby.fetch() throws, naming what it got, for a body that is not { jobs: [...] }');
 
-  // Retry loop — a transient failure on the first attempt recovers
-  // transparently on the second (ASHBY_RETRIES=2 allows up to 3 attempts).
-  // ctx.sleep replaces the real backoff setTimeout so the suite does not wait.
+  // ctx.sleep stands in for the backoff, so the suite does not wait.
   let recoverAttempts = 0;
   const recoverSleeps = [];
   const recovered = await ashby.fetch(
@@ -461,8 +419,6 @@ try {
     fail(`ashby.fetch() retry recovery: attempts=${recoverAttempts}, sleeps=${JSON.stringify(recoverSleeps)}, jobs=${JSON.stringify(recovered)}`);
   }
 
-  // Retry loop — persistent failure exhausts all 3 attempts and rethrows the
-  // LAST error (lastErr), not the first.
   let exhaustAttempts = 0;
   try {
     await ashby.fetch(
@@ -479,7 +435,6 @@ try {
     }
   }
 
-  // fetch() — a pinned api: is used verbatim, bypassing careers_url parsing entirely.
   let pinnedUrl = null;
   await ashby.fetch(
     { name: 'OpenAI', careers_url: 'https://openai.com/careers', api: 'https://api.ashbyhq.com/posting-api/job-board/openai?includeCompensation=true' },
@@ -491,7 +446,6 @@ try {
     fail(`ashby.fetch() pinned api: requested ${JSON.stringify(pinnedUrl)}`);
   }
 
-  // fetch() — an untrusted api: host throws before any request (SSRF guard).
   let evilFetchCalled = false;
   try {
     await ashby.fetch(
@@ -507,7 +461,6 @@ try {
     }
   }
 
-  // Underivable entry → typed error before any request (and before the retry loop).
   let underiveFetchCalled = false;
   try {
     await ashby.fetch(
@@ -523,10 +476,6 @@ try {
     }
   }
 
-  // ── Description ──
-  // Ashby's posting-api list ships descriptionPlain for free (same payload,
-  // no per-job request) — mapped verbatim, mirroring lever. A non-string
-  // value degrades to '' rather than leaking a wrong type into the pipeline.
   const withDesc = await ashby.fetch(
     { name: 'Acme', careers_url: 'https://jobs.ashbyhq.com/acme' },
     {
@@ -550,10 +499,7 @@ try {
     fail(`descriptions = ${JSON.stringify([withDesc[1]?.description, withDesc[2]?.description])}`);
   }
 
-  // ── opt-in embed source (ashby: { embed: true }) ──────────────────────────
-  // Some companies disable the public posting API while the board stays
-  // published — api.ashbyhq.com answers 404, and the embed page every careers
-  // site loads still serves the whole board.
+  // Some companies turn off the public posting API (404) while the embed page still serves the board.
   const embedHtml = (appData) => `<!doctype html><script>window.__appData = ${JSON.stringify(appData)}; // trailing comment\n</script>`;
   const POSTING = {
     id: 'c7509615-34bb-4ca8-b6a0-adbdb63f6c1a',
@@ -590,9 +536,6 @@ try {
       : fail(`ashby embed request: ${JSON.stringify(calls.map((c) => [c.url, c.opts?.redirect, !!c.json]))}`);
   }
 
-  // The embed path renders location exactly as the posting API path does,
-  // including the "Remote" marker scan.mjs's location_filter matches on: a
-  // remote posting whose locationName is a city must not fail allow: ["Remote"].
   {
     const postings = [
       { ...POSTING, id: 'a1', title: 'Remote role', locationName: 'San Francisco, CA', workplaceType: 'Remote', secondaryLocations: [] },
@@ -631,8 +574,6 @@ try {
     }
   }
 
-  // A mangled row is dropped on its own: a null entry must not throw, and a row
-  // with no usable id must not mint a ".../undefined" link.
   {
     const postings = [null, { ...POSTING, id: undefined, title: 'No id' }, { ...POSTING, id: '', title: 'Blank id' }, POSTING];
     const { ctx } = recording(() => embedHtml({ organization: { name: 'Whatnot' }, jobBoard: { jobPostings: postings } }));
@@ -643,8 +584,6 @@ try {
       : fail(`ashby embed bad rows: err=${err && err.message} jobs=${JSON.stringify(jobs)}`);
   }
 
-  // detect() claims an opted-in embed entry whose careers_url is a corporate
-  // page, via ashby.board, and names the page fetch() will read.
   {
     const corporate = { name: 'Whatnot', careers_url: 'https://www.whatnot.com/careers', ashby: { embed: true, board: 'whatnot' } };
     const hit = ashby.detect(corporate);
@@ -654,8 +593,6 @@ try {
       : fail(`ashby.detect() embed routing: ${JSON.stringify(hit)}`);
   }
 
-  // Without the flag nothing changes: the posting API path must not gain an
-  // embed request (that is the whole reason this is opt-in).
   {
     const { ctx, calls } = recording((c) => {
       if (!c.json) fail('ashby made an embed request without the opt-in flag');
@@ -667,9 +604,7 @@ try {
       : fail(`unflagged entry made an embed request: ${calls.map((c) => c.url).join(' ')}`);
   }
 
-  // A slug that does not exist renders with jobBoard: null. That must stay a
-  // loud 404, or a typo reads as "no open roles" forever — and scan-ats-full's
-  // dead-board cache only counts a real 404.
+  // A missing slug renders jobBoard: null. It must stay a 404, or a typo reads as an empty board.
   {
     const { ctx } = recording(() => embedHtml({ organization: null, posting: null, jobBoard: null }));
     let caught = null;
@@ -679,7 +614,6 @@ try {
       : fail(`ashby embed missing board: ${caught && caught.message} status=${caught && caught.status}`);
   }
 
-  // Markup changes must be loud, not empty.
   {
     const { ctx } = recording(() => '<!doctype html><p>nothing here</p>');
     let msg = '';
@@ -697,8 +631,6 @@ try {
       : fail(`ashby embed bad-payload error: ${JSON.stringify(msg)}`);
   }
 
-  // An explicit board slug wins over the careers_url, for an entry that keeps a
-  // corporate careers page as its human-facing link.
   {
     const { ctx, calls } = recording(() => embedHtml({ jobBoard: { jobPostings: [POSTING] } }));
     await ashby.fetch({ name: 'Whatnot', careers_url: 'https://www.whatnot.com/careers', ashby: { embed: true, board: 'whatnot' } }, ctx);
@@ -707,8 +639,7 @@ try {
       : fail(`ashby embed slug resolution: ${calls[0]?.url}`);
   }
 
-  // The embed payload is host-controlled, so a lone surrogate in an id must cost
-  // that one posting, not abort the map and lose the whole board.
+  // The embed payload is host controlled: a lone surrogate must cost only that posting.
   {
     const { ctx } = recording(() => embedHtml({ jobBoard: { jobPostings: [
       { ...POSTING, id: 'bad-\ud800-id', title: 'Dropped' },
@@ -720,7 +651,6 @@ try {
       : fail(`ashby embed surrogate id: ${JSON.stringify(jobs)}`);
   }
 
-  // An empty-but-real board is a legitimate answer.
   {
     const { ctx } = recording(() => embedHtml({ jobBoard: { jobPostings: [] } }));
     const jobs = await ashby.fetch(EMBED_ENTRY, ctx);
@@ -729,9 +659,7 @@ try {
       : fail(`ashby embed empty board: ${JSON.stringify(jobs)}`);
   }
 
-  // __appData is JSON, so a "};" inside a string value (a title, a team name,
-  // custom CSS) is data. A lazy regex up to the first "};" cut the object
-  // there and the whole board threw "Ashby changed the embed markup".
+  // A "};" inside a JSON string is data.
   {
     const { parseEmbedAppData } = ashbyModule;
     const tricky = { ...POSTING, id: 'b1', title: 'Engineer, C++ {templates}; "quoted" \\ path' };
@@ -749,10 +677,7 @@ try {
       : fail(`ashby embed unterminated: ${unterminated && unterminated.message}`);
   }
 
-  // verify-portals: an embed-only board's posting API answers 404 by design, so
-  // tier 1's direct API probe reported Whatnot as "slug not found" (and failed
-  // --strict). An entry that opts into the embed source must be verified
-  // through the provider, which reads the embed page.
+  // An embed-only board answers 404 on the API, so verify-portals must go through the provider.
   {
     const { verifyCompanies } = await import(pathToFileURL(join(ROOT, 'engine/verify-portals.mjs')).href);
     const apiCalls = [];
@@ -772,7 +697,6 @@ try {
       : fail(`verify-portals embed board: ${JSON.stringify(rows)} apiCalls=${JSON.stringify(apiCalls)}`);
   }
 
-  // Oversized posting-API body → embed listing, never a lost board.
   {
     const { ASHBY_MAX_BYTES } = ashbyModule;
     const embedHtml = '<script>window.__appData = ' + JSON.stringify({ jobBoard: { jobPostings: [
@@ -792,8 +716,6 @@ try {
       fail(`ashby oversized fallback opts=${JSON.stringify(apiOpts)} rows=${JSON.stringify(rows)}`);
     }
 
-    // api: pins the board while careers_url is a corporate site: the
-    // fallback takes its slug from the api URL.
     let embedUrl = null;
     const pinnedRows = await ashby.fetch(
       { name: 'Pinned', careers_url: 'https://www.example.com/careers', api: 'https://api.ashbyhq.com/posting-api/job-board/big?includeCompensation=true' },
@@ -808,8 +730,6 @@ try {
       fail(`ashby api-pinned fallback embedUrl=${embedUrl} rows=${JSON.stringify(pinnedRows)}`);
     }
 
-    // api: and careers_url name DIFFERENT Ashby boards: the fallback reads the
-    // board the posting API was asked for, never the careers_url one.
     let twoBoardUrl = null;
     await ashby.fetch(
       { name: 'Two boards', careers_url: 'https://jobs.ashbyhq.com/other', api: 'https://api.ashbyhq.com/posting-api/job-board/big?includeCompensation=true' },
@@ -825,7 +745,6 @@ try {
     }
   }
 
-  // One empty row in the answer does not cost the rest of the board.
   const holed = await ashby.fetch(
     { name: 'Larkspur', careers_url: 'https://jobs.ashbyhq.com/larkspur' },
     { fetchJson: async () => ({ jobs: [null, { title: 'Baker', jobUrl: 'https://jobs.ashbyhq.com/larkspur/1' }] }) },

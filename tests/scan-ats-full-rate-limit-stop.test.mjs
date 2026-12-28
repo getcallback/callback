@@ -1,8 +1,4 @@
-// tests/scan-ats-full-rate-limit-stop.test.mjs — sustained Greenhouse
-// throttling must park that source with a resumable checkpoint, instead of
-// converting every remaining live board into an unreachable one, and the
-// sweep must go on with the next source.
-//
+// Lasting throttling parks a source with a checkpoint, and the sweep goes on.
 // Run: node --test tests/scan-ats-full-rate-limit-stop.test.mjs
 
 import { test } from 'node:test';
@@ -30,11 +26,7 @@ function makeSandbox(datasets) {
   return dir;
 }
 
-// A throttled board spends the provider's retry backoff (engine/providers/_http.mjs
-// RETRY_DEFAULTS: two waits of about 0.5 s and 1 s) before it counts as
-// rate-limited. These checks are about parking and resuming, not about how
-// long a retry waits, so every preload runs those short waits at once. Longer
-// timers (the board watchdog, the exit backstop) keep their real delay.
+// The retry backoff waits run at once. Longer timers (watchdog, exit backstop) keep their real delay.
 const SKIP_RETRY_WAITS = `const realSetTimeout = globalThis.setTimeout;
 globalThis.setTimeout = (fn, ms, ...args) => realSetTimeout(fn, ms < 2000 ? 0 : ms, ...args);
 `;
@@ -85,10 +77,7 @@ function throttledPreload(status) {
 `;
 }
 
-// Each board host answers its status: 200 is an empty board, another number is
-// that HTTP status, and 'dns' is a refusing resolver (EREFUSED). Every other
-// URL, the company directories included, answers 404. Every requested board
-// slug is logged as "{host} {slug}".
+// A status of 'dns' is a resolver that refuses. Other URLs answer 404. Each slug asked for is logged.
 function loggingPreload(logFile, greenhouseStatus, leverStatus = 200) {
   return `import { appendFileSync } from 'node:fs';
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
@@ -133,8 +122,7 @@ for (const status of [429, 403]) {
       assert.equal(summary.stoppedByOutage, false, 'a source that asks for a break is no outage');
       assert.equal(summary.outageCheckpointWritten, true, JSON.stringify(summary));
       assert.deepEqual(summary.parkedSources, ['greenhouse'], JSON.stringify(summary));
-      // Every board of the streak is fetched again on resume, so none is
-      // reported unreachable now (rateLimitRewind).
+      // The whole streak is fetched again on resume (rateLimitRewind).
       assert.equal(summary.rateLimitedBoards, 0, JSON.stringify(summary));
       assert.equal(existsSync(checkpointPath), true);
       const checkpoint = readCheckpoint();
@@ -142,8 +130,6 @@ for (const status of [429, 403]) {
       const parked = checkpoint.parked?.greenhouse;
       assert.equal(parked?.name, 'greenhouse');
       assert.equal(Number.isInteger(parked?.resumeAt), true);
-      // The first board already answered 429, so the streak, and the resume
-      // point, start at the first company.
       assert.equal(parked.resumeAt, 0);
       assert.deepEqual(checkpoint.completedSources, []);
       assert.match(result.stderr, /throttling this client/i);
@@ -222,7 +208,6 @@ test('a parked source whose company list cannot be downloaded stays parked', () 
   const logFile = join(dir, 'requests.log');
   try {
     const resumeAt = parkGreenhouse(dir, logFile);
-    // No cached list, and the directory download answers 404.
     rmSync(join(dir, 'data', 'cache', 'ats-companies', 'greenhouse.json'));
     const resumed = runIn(dir, { preloadBody: loggingPreload(logFile, 200), ats: 'greenhouse,lever', args: ['--resume-if-compatible'] });
     assert.equal(resumed.status, 0, resumed.stderr);
@@ -238,10 +223,7 @@ test('a parked source whose company list cannot be downloaded stays parked', () 
 });
 
 test('a stop inside a parked source keeps the resume point of the source interrupted before it', () => {
-  // Run 1: Greenhouse is parked, then a refusing resolver stops the sweep
-  // inside Lever, so the checkpoint holds both a parked Greenhouse and a
-  // current Lever. Run 2 resumes Greenhouse first and the resolver stops it
-  // too: Lever's resume point must still be in the checkpoint.
+  // Lever's resume point must survive a second stop inside Greenhouse.
   const dir = makeSandbox({
     greenhouse: Array.from({ length: 90 }, (_, i) => `gh-co-${i}`),
     lever: Array.from({ length: 90 }, (_, i) => `lever-co-${i}`),
@@ -316,7 +298,6 @@ test('a parked source resumes from the first board of the 429 streak, not past i
   const greenhouse = [...live, ...throttled];
   const dir = makeSandbox({ greenhouse, lever: [] });
   const logFile = join(dir, 'requests.log');
-  // live-co-* answer an empty board, every other board 429.
   const preloadBody = `import { appendFileSync } from 'node:fs';
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 globalThis.fetch = async (url) => {
@@ -359,19 +340,14 @@ test('rateLimitRewind moves the resume point to the streak start and gives back 
     { resumeAt: 10, replayed: { errors: 2, rateLimited: 2, deadSkipped: 1, droppedNoDate: 3 } },
   );
   assert.deepEqual(rateLimitRewind({ streak: [], tallies, resumeAt: 7 }), { resumeAt: 7, replayed: {} });
-  // Never moves the resume point forward.
   assert.equal(rateLimitRewind({ streak: [20], resumeAt: 18 }).resumeAt, 18);
 });
 
-// Greenhouse runs two workers, so one slow board can still be in flight while
-// the other worker trips the breaker. Each case below puts board 0 or 1 in that
-// position: everything from the streak start is fetched again on resume, so
-// none of it may stay in this pass's counts.
+// Greenhouse runs two workers, so one slow board can still be in flight when the other trips the breaker.
 function replaySweep(options) {
   return replaySweepAt(0, options);
 }
 
-// The same sweep, for a case whose 429 streak starts past the first board.
 function replaySweepAt(resumeAt, { slow, slugs, portals, retired = [], missedOnce = [], gone = [] }) {
   const dir = makeSandbox({ greenhouse: slugs, lever: [] });
   if (portals) writeFileSync(join(dir, 'portals.yml'), portals, 'utf8');
@@ -380,7 +356,6 @@ function replaySweepAt(resumeAt, { slow, slugs, portals, retired = [], missedOnc
     const rows = missRows.map(([slug, misses]) => `greenhouse\thttps://job-boards.greenhouse.io/${slug}\t${misses}\t${new Date().toISOString()}`);
     writeFileSync(join(dir, 'data', 'dead-boards.tsv'), `ats\tboard\tmisses\tlast_checked\n${rows.join('\n')}\n`, 'utf8');
   }
-  // `slow.slug` answers late; a `gone` board 404s and every other one 429s, at once.
   const preloadBody = `const SLOW = ${JSON.stringify(slow)};
 const missed = new Set();
 const json = (body, status) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
@@ -463,15 +438,12 @@ test('a 404 in the replayed range adds no strike toward retiring the board until
 });
 
 test('a board listed twice gets back both of its 404 strikes', () => {
-  // board-0 stays in flight, so the resume point rewinds past both 404s.
   const slugs = ['board-0', 'twice', 'twice', ...SLOW_THEN_THROTTLED.slice(1)];
   const slow = { slug: 'board-0', status: 429 };
   assert.equal(replaySweep({ slugs, slow, gone: ['twice'] }).misses.twice, undefined);
   assert.equal(replaySweep({ slugs, slow, gone: ['twice'], missedOnce: ['twice'] }).misses.twice, 1);
 });
 
-// A retired board that is due for its recheck must still be due when the
-// resumed run reaches it, so a replayed 429 may not leave today's date on it.
 test('a 429 in the replayed range leaves a retired board due for its recheck', () => {
   const dir = makeSandbox({ greenhouse: SLOW_THEN_THROTTLED, lever: [] });
   const deadPath = join(dir, 'data', 'dead-boards.tsv');
@@ -498,15 +470,11 @@ test('a success in the replayed range gives the board back the strike it cleared
   assert.equal(replaySweep({ slugs: SLOW_THEN_THROTTLED, slow, missedOnce: ['board-1'] }).misses['board-1'], 1);
 });
 
-// The breaker trips while another board is still in flight, and the rewind
-// waits for that board. A stop in between has to write the rewound state.
 test('a stop after the breaker trips checkpoints the start of the 429 streak', () => {
   const dir = makeSandbox({ greenhouse: SLOW_THEN_THROTTLED, lever: [] });
   const deadPath = join(dir, 'data', 'dead-boards.tsv');
   const stale = new Date(Date.now() - 40 * 86_400_000).toISOString();
   writeFileSync(deadPath, `ats\tboard\tmisses\tlast_checked\ngreenhouse\thttps://job-boards.greenhouse.io/board-1\t3\t${stale}\n`, 'utf8');
-  // board-7 never answers. The other eight boards refuse, which trips the
-  // breaker, and the signal follows.
   const preloadBody = `let throttled = 0;
 globalThis.fetch = async (url) => {
   if (!String(url).includes('boards-api.greenhouse.io')) return new Response('{}', { status: 404 });
@@ -533,7 +501,6 @@ globalThis.fetch = async (url) => {
 });
 
 test('a replayed copy of a board listed twice keeps the strike the first copy added', () => {
-  // Both copies are in flight together; only the second is in the replayed range.
   const slugs = ['twice', 'twice', ...SLOW_THEN_THROTTLED];
   const { checkpoint, misses } = replaySweepAt(1, { slugs, slow: { slug: 'twice', status: 429 }, gone: ['twice'] });
   assert.equal(misses.twice, 1, JSON.stringify(checkpoint.parked));
@@ -541,7 +508,6 @@ test('a replayed copy of a board listed twice keeps the strike the first copy ad
 
 test('a stop after the breaker trips leaves replayed postings out of the partial result', () => {
   const dir = makeSandbox({ greenhouse: SLOW_THEN_THROTTLED, lever: [] });
-  // board-0 never answers, so the rewind is still pending when the signal lands.
   const preloadBody = `let throttled = 0;
 globalThis.fetch = async (url) => {
   const json = (body, status) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });

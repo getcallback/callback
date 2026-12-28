@@ -1,9 +1,4 @@
-// tests/scan-ignored-settings.test.mjs. The scan paths share one
-// portals.yml but not one reader, and a key the running path never reads used
-// to be dropped without a word: the run reported success having ignored it, and
-// the same file gave different results depending on which path ran. Each path
-// now names the keys it ignores, and the machine-readable result carries the
-// same list so a caller can tell two runs of one portals.yml apart.
+// The scan paths read different keys of portals.yml, and each must name the keys it ignores.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -18,7 +13,6 @@ import { filterFingerprints } from '../engine/scan-ats-full.mjs';
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const SCAN = join(ROOT, 'engine/scan.mjs');
 
-// One portals.yml that touches every axis the three paths read differently.
 const CONFIG = {
   title_filter: { positive: ['Help Desk'], seniority_boost: ['senior'] },
   title_filter_full: { positive: ['Support Engineer'] },
@@ -35,7 +29,6 @@ test('the full sweep names the portals.yml keys it does not read', () => {
 });
 
 test('title_filter is applied by the full sweep only while title_filter_full is absent', () => {
-  // resolveTitleFilterConfig() is title_filter_full ?? title_filter
   const both = { title_filter: { positive: ['a'] }, title_filter_full: { positive: ['b'] } };
   assert.deepEqual(ignoredSettings(both, 'scan-ats-full.mjs'), ['title_filter']);
   assert.deepEqual(ignoredSettings({ title_filter: { positive: ['a'] } }, 'scan-ats-full.mjs'), []);
@@ -62,8 +55,7 @@ test('a sub-key is not repeated when its parent is already reported', () => {
 });
 
 test('the registry agrees with the filters the full sweep fingerprints', () => {
-  // filterFingerprints() is what scan-ats-full.mjs records a run under, so a key
-  // it names must never be reported as ignored by that path.
+  // A key the wider search records a run under is never reported as ignored.
   for (const key of Object.keys(filterFingerprints(CONFIG))) {
     assert.ok(!ignoredSettings(CONFIG, 'scan-ats-full.mjs').includes(key), `${key} is applied there`);
   }
