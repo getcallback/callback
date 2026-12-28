@@ -27,7 +27,7 @@ import { flat } from './grounding.mjs';
 import { habitsFound, limitsFound, passPatterns, plain as plainRule, teach, waysOf } from './habits.mjs';
 import { asOneStep, allKits, isUnsaved, loadKit, readJson, readText, sameQuestion, saveKit, scamFrom, takes, writeWhole } from './kits.mjs';
 import { lastChanges } from './jobs.mjs';
-import { stillOld, writeMarked } from './more-on-cvs.mjs';
+import { markThese, stillOld, writeMarked } from './more-on-cvs.mjs';
 import { reasonsFor, stageReached } from './outcome.mjs';
 import { install, lastLook, schedule, uninstall } from './morning.mjs';
 import { backToSent, firstName, oneOf, placesAsked, waitingAsks } from './network.mjs';
@@ -368,7 +368,7 @@ const KINDS = {
       if (fact) addFact(root, fact);
       onCvs(root, line, (cv) => ({ new_wording: (cv.new_wording ?? []).filter((other) => other !== line), ...(value !== 'yes' && { untrue: [...(cv.untrue ?? []), { line, instead: words || null }] }) }));
       // A CV being written now is checked against what they said before it is saved, so only the rest are asked for.
-      writeMarked(root);
+      writeMarked(root, allKits(root).filter(({ cv }) => cv?.untrue?.some((one) => one.line === line)).map(({ n }) => String(Number(n))));
       return { fact };
     },
     back({ line }, { fact }, root) {
@@ -728,8 +728,9 @@ const KINDS = {
     from: () => [],
     async keep({ start, was, now }, { value }, root) {
       // As it is on the page, with its bold words, until they change it here.
-      const line = `${start}${now.replaceAll('**', '') === value ? now : value}`;
-      if (!await changeLine(root, `${start}${was}`, line)) throw new Error('That line is not in your history any more. Open Your work to see what it says now.');
+      const onPage = now.replaceAll('**', '') === value;
+      const line = `${start}${onPage ? now : value}`;
+      if (!await changeLine(root, `${start}${was}`, line, onPage)) throw new Error('That line is not in your history any more. Open Your work to see what it says now.');
       return { line };
     },
     // What they have changed in that line since is theirs, and stays.
@@ -1043,8 +1044,8 @@ async function endJob(root, job, day, notice) {
   setProfile(root, 'cover_letter', { notice_period_days: notice ?? '', start_from: '' });
   return { dates, before: { notice_period_days, start_from } };
 }
-/** One line of their history, in other words. The CV that every other one starts from follows, and one that is not sent goes on no form with the old words. False when the line is not there. */
-async function changeLine(root, from, to) {
+/** One line of their history, in other words. The CV that every other one starts from follows, and one that is not sent goes on no form with the old words. False when the line is not there. `shown`: a screen lists what I am not sure of. */
+async function changeLine(root, from, to, shown = false) {
   const [cv, approved] = [path.join(root, 'cv.md'), path.join(root, 'data', 'cv-approved.json')];
   const was = readText(cv);
   const now = changeHistory(was, from, to);
@@ -1052,7 +1053,8 @@ async function changeLine(root, from, to) {
   const page = readJson(approved);
   writeWhole(cv, now);
   if (page) writeWhole(approved, JSON.stringify(afterEdit(page, was, now).page, null, 1));
-  stillOld(was, now, root);
+  const old = stillOld(was, now, root);
+  if (!shown) markThese(old, root);
   await printAgain(root);
   return true;
 }

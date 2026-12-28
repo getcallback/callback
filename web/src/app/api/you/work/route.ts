@@ -22,7 +22,7 @@ export const GET = () => show();
 /** One move under Your work. Looking only lists what is there. I read what they ticked, and nothing I find is on their CV before they say so. */
 export async function POST(req: Request) {
   const root = callbackRoot();
-  const body = await readJsonObject<{ do?: unknown; folder?: unknown; picks?: unknown; title?: unknown; entries?: unknown; numbers?: unknown; best?: unknown }>(req);
+  const body = await readJsonObject<{ do?: unknown; folder?: unknown; picks?: unknown; title?: unknown; entries?: unknown; numbers?: unknown; best?: unknown; lines?: unknown }>(req);
   const [find, wait] = await Promise.all([finder(), waiting()]);
   try {
     switch (body?.do) {
@@ -62,7 +62,9 @@ export async function POST(req: Request) {
         // What they do best in the new words they saw, and the CVs written again without the old ones.
         const best = new Map((Array.isArray(body.best) ? body.best : []).map(({ line, now } = {}) => [words(line), words(now, 500).trim()]));
         if (best.size) saveNote("strengths", [...new Set((readUser()?.strengths ?? []).map((line) => best.get(line) ?? line))].filter(Boolean));
-        (await moreOnCvs()).writeMarked(root, all(body.numbers));
+        const { markThese, writeMarked } = await moreOnCvs();
+        markThese((Array.isArray(body.lines) ? body.lines : []).map(({ n, line, now } = {}) => ({ n: words(n), line: words(line), now: words(now) || null })), root);
+        writeMarked(root, all(body.numbers));
         (await work()).startWorker(root);
         break;
       }
@@ -81,6 +83,8 @@ async function change(req: Request, taken: boolean) {
   const body = await readJsonObject<{ part?: unknown; title?: unknown; was?: unknown; text?: unknown }>(req);
   const [was, text] = [words(body?.was, 40_000), taken ? "" : words(body?.text, 40_000)];
   if (!was || (!taken && !text.trim())) return no("Write something first, or press Delete to take it out.");
+  // Loaded first: two changes at once would both read the same history while they wait for this.
+  const [{ afterEdit }, { noteAdded, stillOld }] = await Promise.all([grow(), moreOnCvs()]);
   const cv = readOwn(inRoot("cv.md")) ?? "";
   const next = changeHistory(cv, was, text);
   if (next === null) {
@@ -88,8 +92,7 @@ async function change(req: Request, taken: boolean) {
     return NextResponse.json(now ? { error: CHANGED, now: now.text } : { error: "This is not in your history any more. Copy your words if you want to keep them, and add them again at the top of this page." }, { status: 409 });
   }
   const approved = readOwn(inRoot("data/cv-approved.json"));
-  const { page, still } = approved === null ? { page: null, still: [] } : (await grow()).afterEdit(JSON.parse(approved), cv, next);
-  const { noteAdded, stillOld } = await moreOnCvs();
+  const { page, still } = approved === null ? { page: null, still: [] } : afterEdit(JSON.parse(approved), cv, next);
   const old = stillOld(cv, next, callbackRoot());
   const cvs = await saveHistory(next, page && JSON.stringify(page) !== JSON.stringify(JSON.parse(approved!)) ? page : null);
   const had = new Set(was.split("\n"));

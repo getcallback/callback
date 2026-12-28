@@ -48,7 +48,7 @@ export const waiting = () => agent<{
   loadFound(root: string): { entries: { entry: string }[]; stories: NewStory[] }; addFound(more: { entries?: object[]; stories?: NewStory[] }, root: string): void;
   settleFound(settled: { entries?: string[]; stories?: string[]; left?: boolean }, root: string): void;
 }>("found");
-export const moreOnCvs = () => agent<{ noteAdded(lines: string[], root: string): void; cvsToUpdate(root: string): Found["cvs"]; updateCvs(numbers: string[], root: string): string[]; stillOld(before: string, after: string, root: string): Old[]; writeMarked(root: string, only: string[]): void }>("more-on-cvs");
+export const moreOnCvs = () => agent<{ noteAdded(lines: string[], root: string): void; cvsToUpdate(root: string): Found["cvs"]; updateCvs(numbers: string[], root: string): string[]; stillOld(before: string, after: string, root: string): Old[]; markThese(old: Pick<Old, "n" | "line" | "now">[], root: string): void; writeMarked(root: string, only: string[]): void }>("more-on-cvs");
 export async function readFound(): Promise<Found> {
   const [{ viewFound }, { cvsToUpdate }] = await Promise.all([finder(), moreOnCvs()]);
   return { ...viewFound(callbackRoot()), cvs: cvsToUpdate(callbackRoot()) };

@@ -12,7 +12,7 @@ export const plainLines = (cv) => [...sentences((cv.summary ?? '').replaceAll('*
 const bare = (sentence) => flat(fullWords(sentence)).replace(/^i /, '').replace(/[.!?]+$/, '');
 /** A job by the words above its lines: a title or a company can be put right too. */
 export const jobHead = ({ role, company }) => `${role}, ${company}`;
-const among = (lines, line) => lines.flatMap((text) => sentences(unlinked(text))).some((sentence) => bare(sentence) === bare(line));
+const among = (lines, line) => lines.flatMap((text) => sentences(unlinked(text))).some((sentence) => bare(sentence) === bare(unlinked(line)));
 /** Does this CV say this line? A longer sentence that begins the same is another claim. @param {object | null} cv the CV's own file, or null when it is gone */
 export const says = (cv, line) => Boolean(cv) && among([...plainLines(cv), ...cv.experience.map(jobHead), ...(cv.skills ?? []).map(({ items }) => items)], line);
 

@@ -40,7 +40,7 @@ import { refreshCvs } from './contact.mjs';
 import { findPay } from './pay-range.mjs';
 import { setStatus } from './status.mjs';
 import { writeProfiles } from './profiles.mjs';
-import { stillOld } from './more-on-cvs.mjs';
+import { markThese, stillOld } from './more-on-cvs.mjs';
 import { printAgain } from './questions.mjs';
 import { planFirstDays } from './settle.mjs';
 import { lookBack } from './redflags.mjs';
@@ -50,7 +50,7 @@ import { sponsorOf } from './sponsor.mjs';
 import { planTalk, writeLines } from './talk.mjs';
 import { findWork } from './find-work.mjs';
 import { openedOn } from './trust.mjs';
-import { withoutThem } from './untrue.mjs';
+import { markAgain, says, withoutThem } from './untrue.mjs';
 import { weighAgain, weighOffers } from './weigh.mjs';
 import { lookWider } from './wider.mjs';
 import { answeredBefore } from '../web/src/lib/apply/match-answers.mjs';
@@ -113,8 +113,10 @@ async function tracked(n) {
 }
 
 const historyNow = () => readText(path.join(getCallbackRoot(), 'cv.md'));
+/** What they put right in their history while I wrote. Nobody was shown the lines I have just written (`fresh`), so all of those wait that may say it the old way. */
+const markNew = (n, history, fresh) => markThese(stillOld(history, historyNow()).filter((one) => one.n === String(Number(n)) && fresh(one.line)));
 
-/** `mine`: the change is my own idea, not theirs. */
+/** `mine`: the change is my own idea, not theirs. @returns false when they changed the page meanwhile, and 'right' when a line that is not true came off it too */
 async function cv({ n, job, post, evaluation, cv: made }, step, asked, mine = false) {
   step('Writing the CV');
   const told = (made?.told ?? []).filter((said) => !said.done);
@@ -128,11 +130,15 @@ async function cv({ n, job, post, evaluation, cv: made }, step, asked, mine = fa
   if (!written) return false;
   if (made?.untrue?.length) await letterWithout(made.untrue, { ...loadKit(n), n, job, post, evaluation, cv: written }, step);
   // What was said about a page stands for as long as the page does.
-  const same = before && pageText(JSON.parse(before)) === pageText(readJson(path.join(getCallbackRoot(), written.json)));
-  saveKit(n, (kit) => ({ cv: { ...written, told: toldAfter(kit.cv?.told ?? [], told, written.asks), ...(same && { review: kit.cv?.review }) } }));
-  stillOld(history, historyNow()); // and put something right in their history
+  const page = readJson(path.join(getCallbackRoot(), written.json));
+  const same = before && pageText(JSON.parse(before)) === pageText(page);
+  // A line they pressed for while I wrote is still to do.
+  const since = (kit) => (kit.cv?.untrue ?? []).filter(({ line }) => !made?.untrue?.some((one) => one.line === line));
+  saveKit(n, (kit) => ({ cv: { ...written, untrue: [...written.untrue, ...since(kit)], told: toldAfter(kit.cv?.told ?? [], told, written.asks), ...(same && { review: kit.cv?.review }) } }));
+  markAgain(n);
+  markNew(n, history, (line) => says(page, line));
   const { cv: kept } = loadKit(n);
-  if (kept.untrue.length) return cv({ n, job, post, evaluation, cv: kept }, step);
+  if (kept.untrue.length) return await cv({ n, job, post, evaluation, cv: kept }, step) && 'right';
   await printAgain(getCallbackRoot()); // they may have told me something about themselves while I wrote it
   await script('engine/sync-pdf-flags.mjs');
   return true;
@@ -179,7 +185,7 @@ async function improve(kit, step, asked = false) {
     const page = readText(at(after).json);
     const again = await review(kit, step);
     // A line that is not true, or something they told me or put right, is on the new page only.
-    const owed = before.untrue?.length || before.told?.some((said) => !said.done) || historyNow() !== history;
+    const owed = mine === 'right' || loadKit(n).cv.untrue?.length || before.untrue?.length || before.told?.some((said) => !said.done) || historyNow() !== history;
     if (!mine || owed || !readsWorse(again, found) || readText(at(after).json) !== page) return;
     await publishCv(kept, at(before), { format: readJson(kept.json).page_format });
     saveKit(n, (now) => ({ cv: { ...before, told: now.cv.told, review: { ...found, improving: undefined, kept: true } } }));
@@ -199,12 +205,12 @@ export async function letterWithout(untrue, kit, step) {
 async function application({ n, job, post, evaluation, research, letter, answers, cv: made }, step, wish) {
   step('Writing the letter and answers');
   const history = historyNow();
-  const page = made ? pageText(readJson(path.join(getCallbackRoot(), made.json))) : '';
-  const { left_out, ...written } = await writeApplication({ job, post, evaluation, research, page, wish, now: wish && letter ? { letter, answers } : null });
+  const page = made ? readJson(path.join(getCallbackRoot(), made.json)) : null;
+  const { left_out, ...written } = await writeApplication({ job, post, evaluation, research, page: made ? pageText(page) : '', wish, now: wish && letter ? { letter, answers } : null });
   const live = loadKit(n);
   if (wish && letter) keepEdit({ key: `${n}:letter:asked`, what: `a cover letter, written again after they asked: ${wish.replace(/["\s]+/g, ' ').slice(0, 300)}`, company: job.company, before: letter, after: written.letter });
   saveKit(n, { ...written, ...(wish && letter && { letter_before: { ...beforeRewrite(live), left_out } }), ...(live.letter === letter ? {} : { letter: live.letter, letter_doubts: live.letter_doubts }), answers: answeredBefore(fromLastTime(whereFound(keepTyped(written.answers, live.answers, wish && answers), job)), { kit: live, profile: readProfile() }) });
-  stillOld(history, historyNow());
+  markNew(n, history, (line) => !says(page, line));
 }
 
 /** After a day the list of open jobs is an old one, and I get it again. */

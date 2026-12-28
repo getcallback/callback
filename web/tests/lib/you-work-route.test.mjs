@@ -15,6 +15,22 @@ import { readHistory } from "../../src/lib/you/history.mjs";
 process.chdir(fileURLToPath(new URL("../..", import.meta.url))); // the app finds the agent from the folder it runs in
 process.env.NODE_OPTIONS = "--import=data:text/javascript,process.exit()"; // the queue is only looked at here, and no worker runs it
 
+test("two changes at once are both kept, also while the app has only just started", async (t) => {
+  const root = path.join(mkdtempSync(path.join(tmpdir(), "callback-both-")), "files");
+  t.after(() => rmSync(path.dirname(root), { recursive: true, force: true }));
+  await makeDemo(root, { pdfs: false });
+  process.env.CALLBACK_ROOT = root;
+  const own = () => readFileSync(path.join(root, "cv.md"), "utf8");
+  const { PATCH } = await import("../../src/app/api/you/work/route.ts");
+  const change = (from, to) => {
+    const part = readHistory(own()).find(({ items }) => items.some(({ text }) => text.includes(from)));
+    const { title, text } = part.items.find((one) => one.text.includes(from));
+    return PATCH(new Request("http://127.0.0.1/api/you/work", { method: "PATCH", body: JSON.stringify({ part: part.name, title, was: text, text: text.replace(from, to) }) }));
+  };
+  const said = await Promise.all([change("14% to 3%", "14% to 5%"), change("88% to 97%", "88% to 96%")]);
+  assert.deepEqual([...said.map(({ status }) => status), own().includes("14% to 5%"), own().includes("88% to 96%")], [200, 200, true, true]);
+});
+
 test("a date and a number put right are printed again, said to them, and put right with one press", async (t) => {
   const root = path.join(mkdtempSync(path.join(tmpdir(), "callback-right-")), "files");
   t.after(() => rmSync(path.dirname(root), { recursive: true, force: true }));
@@ -48,4 +64,15 @@ test("a date and a number put right are printed again, said to them, and put rig
   assert.equal(done, 200);
   assert.match(readFileSync(file("config/profile.yml"), "utf8"), /14% to 5% with a hybrid search index[\s\S]*Explains hard things/);
   assert.deepEqual(listWork(root).filter(({ kind }) => kind === "cv").map(({ subject, input }) => [subject, input]), [[loadKit(n, root).job_id, { untrue: true }]]);
+
+  // A line they take out may still be true, so it is shown, and only their press takes it off the CV.
+  const last = job.bullets.at(-1);
+  writeFileSync(file(`output/${other}.json`), JSON.stringify({ ...cv, experience: [{ ...job, bullets: [last] }] }));
+  const whole = readHistory(readFileSync(file("cv.md"), "utf8")).flatMap(({ items }) => items).find(({ text }) => text.includes(last));
+  const [, { old: asked }] = await send(PATCH, { part: part.name, title: whole.title, was: whole.text, text: whole.text.split("\n").filter((one) => !one.includes(last)).join("\n") });
+  const mine = asked.filter((one) => one.n === other);
+  assert.deepEqual([mine.map(({ line: words, now, sure }) => [words, now, sure]), loadKit(other, root).cv.untrue], [[[last.replaceAll("**", ""), null, false]], []]);
+  await send(POST, { do: "right", numbers: [other], best: [], lines: mine });
+  assert.deepEqual(loadKit(other, root).cv.untrue, [{ line: last.replaceAll("**", ""), instead: null }]);
+  assert.ok(listWork(root).some(({ kind, subject }) => kind === "cv" && subject === loadKit(other, root).job_id));
 });

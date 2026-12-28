@@ -246,6 +246,8 @@ async function fill(run: Run & { sessionId: string }, n: string) {
   const fields = getSession(sessionId)?.fields ?? [];
   const values = fillValues({ questions: state.questions, profile: readApplyProfile(callbackRoot()) });
   const letter = await letterFile(run, n);
+  // They can have put something right in their history while the form was open.
+  if (!(await mayLeave(n))) return stop(run, n, { code: "untrue" });
   // The page itself refuses to submit until the window is handed over, whatever its own scripts do with a click or a change.
   await getSession(sessionId)!.frame.locator("body").evaluate(armSubmitBlock, SUBMIT_WORDING);
   // Checked last, so nothing waited for in between can move the page past it.

@@ -30,8 +30,8 @@ export type Found = {
   reading: boolean; step: string | null; problem: { limit: boolean; message: string } | null; /** How many questions the last look left me with. */ asked: number; entries: FoundEntry[]; stories: NewStory[]; left: { id: string; name: string; why: string }[]; seen: number;
   cvs: { n: string; company: string; title: string; lines: number }[];
 };
-/** What still says it the old way after they put their history right: what they do best (`n` is null), or an application that has not gone out. `now`: what is true, or null when nothing took its place. `job`: null when I cannot write that one again. */
-export type Old = { n: string | null; job: string | null; company: string | null; line: string; now: string | null };
+/** What still says it the old way after they put their history right: what they do best (`n` is null), or an application that has not gone out. `now`: what is true, or null when nothing took its place. `job`: null when I cannot write that one again. `sure`: false when it may be about something else, so nothing happens to it until they press. */
+export type Old = { n: string | null; job: string | null; company: string | null; line: string; now: string | null; sure: boolean };
 /** What is there to read. `shut`: folders this computer keeps closed. `more`: there is more than I show. */
 export type Listing = { repos: Repo[]; papers?: Paper[]; where?: string; shut?: string[]; more?: boolean };
 /** `stories`: how many wait under Your work. `problem`: what I could not read of it. `page`: the project page an employer should not open yet. */

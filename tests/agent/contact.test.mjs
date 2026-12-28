@@ -7,7 +7,7 @@ import test from 'node:test';
 const root = mkdtempSync(path.join(tmpdir(), 'contact-'));
 process.env.CALLBACK_ROOT = root;
 test.after(() => rmSync(root, { recursive: true, force: true }));
-const { countOutdated, inHistory, mayLeave, onCv, refreshCvs } = await import('../../agent/contact.mjs');
+const { countOutdated, inHistory, mayLeave, onCv, refreshCvs, withDetails } = await import('../../agent/contact.mjs');
 const { makeDemo } = await import('../../agent/demo.mjs');
 const { loadApplications } = await import('../../agent/applications.mjs');
 const { loadKit, saveKit } = await import('../../agent/kits.mjs');
@@ -109,4 +109,18 @@ test('a date put right is on every CV that has not gone out, and one that cannot
   putRight('Mar 2015 - Present');
   assert.equal(await mayLeave(waits, root), false);
   assert.deepEqual(loadKit(waits, root).cv.untrue, [{ line: 'Feb 2015 - Present', instead: 'Mar 2015 - Present' }]);
+
+  // They shorten that CV themselves while I find out that it does not fit.
+  saveKit(waits, (kit) => ({ cv: { ...kit.cv, untrue: [] } }), root);
+  const going = mayLeave(waits, root);
+  writeFileSync(file(`output/${waits}.json`), JSON.stringify(main));
+  assert.deepEqual([await going, dates(waits), loadKit(waits, root).cv.untrue], [true, 'Mar 2015 - Present', []], 'what they saved is right, so nothing is marked');
+});
+
+test('of two jobs with one name, the one whose start they put right gets it', () => {
+  const job = (dates) => ({ company: 'Kitebird Labs', role: 'Engineer', dates, bullets: [] });
+  const cv = (...dates) => ({ candidate: {}, experience: dates.map(job) });
+  const dates = (page, approved) => withDetails(page, approved, null, root).experience.map((one) => one.dates);
+  assert.deepEqual(dates(cv('2022 - Present', '2018 - 2019'), cv('2022 - Present', '2017 - 2019')), ['2022 - Present', '2017 - 2019']);
+  assert.deepEqual(dates(cv('2022 - Present', '2018 - 2019'), cv('2021 - Present', '2017 - 2019')), ['2022 - Present', '2018 - 2019'], 'with both changed, I cannot tell which is which');
 });

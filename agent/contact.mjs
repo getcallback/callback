@@ -40,10 +40,12 @@ export function onCv(cv, field, value) {
 }
 
 const began = ({ dates }) => JSON.stringify(parseExperienceStart(dates));
-/** This job of a page as the approved CV has it. By when it began too: someone can come back to the same job. With one job of that name on both, a start they put right is still that job. */
+/** This job of a page as the approved CV has it. By when it began too: someone can come back to the same job. With one left over on both, a start they put right is still that job. */
 function sameJob(job, page, approved) {
   const [mine, theirs] = [page, approved].map((jobs) => jobs.filter((one) => one.company === job.company && one.role === job.role));
-  return theirs.find((one) => began(one) === began(job)) ?? (mine.length === 1 && theirs.length === 1 ? theirs[0] : job);
+  const alone = (jobs, others) => jobs.filter((one) => !others.some((other) => began(other) === began(one)));
+  const [left, right] = [alone(mine, theirs), alone(theirs, mine)];
+  return theirs.find((one) => began(one) === began(job)) ?? (left.length === 1 && right.length === 1 ? right[0] : job);
 }
 
 /** A CV with their details, and the place and the dates of their jobs and studies, as they are on the approved one, and what they told me about working where the job of this `study` is. */
@@ -100,10 +102,11 @@ export async function refreshCvs(step, root = getCallbackRoot(), only = null) {
     const draft = draftFiles(root);
     try {
       const { wrong, needs } = await buildCv(cv, draft, most);
+      // Someone who edited this CV in the meantime keeps their edit, and it is printed on the next turn.
+      if (readFileSync(files.json, 'utf8') !== before) continue;
       if (wrong && n) saveKit(n, (kit) => ({ cv: { ...kit.cv, untrue } }), root);
       if (wrong) failed.set(files.json, needs ?? (/pages; the allowed maximum/.test(wrong) ? `${name} no longer fits with your new details. Open it, take a line out and save it.` : `${name} did not pass my checks with your new details. Open it, change a line and save it, and I say what is wrong.`));
-      // Someone who edited this CV in the meantime keeps their edit, and it is printed on the next turn.
-      else if (readFileSync(files.json, 'utf8') === before) await publishCv(draft, files, { root, format: cv.page_format });
+      else await publishCv(draft, files, { root, format: cv.page_format });
       done += wrong ? 0 : 1;
     } finally {
       draft.clear();

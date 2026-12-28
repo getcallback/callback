@@ -23,7 +23,7 @@ import { unnamed } from "@/lib/applications.mjs";
 import { Paper, type ChangedBy } from "./paper";
 import { SidePanel } from "./side-panel";
 
-type ForJob = { n: string; jobId: string; company: string; title: string; asks: { need: string; line: string | null }[]; leftOut: LeftOut[] };
+type ForJob = { n: string; jobId: string; company: string; title: string; asks: { need: string; line: string | null }[]; leftOut: LeftOut[]; /** What on it they said is not true. */ untrue: string[] };
 
 type State = { cv: Cv; past: Cv[]; future: Cv[]; by: ChangedBy; last: { path: string; at: number } | null };
 type Action = { type: "change"; cv: Cv; path: string | null; at: number } | { type: "undo" } | { type: "redo" };
@@ -178,11 +178,11 @@ export function CvScreen({ file, job }: { file: CvFile; job: ForJob | null }) {
 
   const alsoInHistory = async () => {
     setSaving(true);
-    const old = [...stays!.old];
+    let { old } = stays!;
     for (const line of stays!.still) {
       const { data, error } = await post<{ old: Old[] }>("/api/you/work", line, "PATCH");
       if (error !== null) { setSaving(false); return setFailure({ error }); }
-      old.push(...data.old.filter((one) => !old.some(({ n, line }) => n === one.n && line === one.line)));
+      old = [...old.filter((one) => !data.old.some(({ n, line }) => n === one.n && line === one.line)), ...data.old];
     }
     setSaving(false);
     setStays({ ...stays!, still: [], old, same: true });
@@ -222,6 +222,9 @@ export function CvScreen({ file, job }: { file: CvFile; job: ForJob | null }) {
           <span className="flex items-center gap-2 max-lg:hidden">{saveButton()}</span>
         </div>
       </header>
+      {job && job.untrue.length > 0 && saved.version === file.version && (
+        <div className="px-5 pb-4"><Note title="This CV is not ready to send.">You told me this is not true: {job.untrue.map((line) => `“${line.replace(/\.$/, "")}”`).join(", ")}. Change it here, then save.</Note></div>
+      )}
       {(failure || stays || notice) && (
         <div ref={answer} className="px-5 pb-4">
           {failure ? (

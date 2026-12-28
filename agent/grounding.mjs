@@ -110,7 +110,7 @@ export function borrowedNumber(text, own) {
   return bad.length ? `${bad.join(' ')} If it is about the company, say it in a sentence about the company only. If it is about the engineer, take it out.` : null;
 }
 
-const PERSON = '(?:person|people|employees|engineers|developers|designers|reviewers|analysts|scientists|colleagues|staff)';
+export const PERSON = '(?:person|people|employees|engineers|developers|designers|reviewers|analysts|scientists|colleagues|staff)';
 const EACH = '(?:a|per|each|every)';
 const SHORT_FORM = { seconds: '(?:s|secs?)', minutes: '(?:m|mins?)', hours: '(?:h|hrs?)', requests: '(?:req/s|rps|r/s)', queries: '(?:qps|q/s)' };
 const OTHER_LANGUAGE = /[^\x00-\x7f\p{P}\p{S}\p{Z}]|(?<!\p{L})(?:und|mit|auf|von|der|das|eine|pour|avec|des|les|une|dans|para|los|las|del|dos|das|voor|het|een|della|och|pro (?:jahr|monat|woche|tag|stunde|minute|sekunde))(?!\p{L})/iu;

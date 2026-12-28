@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { afterEdit, firstCv } from '../../agent/grow.mjs';
 import { loadKit, saveKit } from '../../agent/kits.mjs';
-import { cvsToUpdate, noteAdded, stillOld, updateCvs, writeMarked } from '../../agent/more-on-cvs.mjs';
+import { cvsToUpdate, markThese, noteAdded, stillOld, updateCvs, writeMarked } from '../../agent/more-on-cvs.mjs';
+import { loadApplications } from '../../agent/applications.mjs';
 import { listWork } from '../../agent/work.mjs';
 
 const root = mkdtempSync(path.join(tmpdir(), 'callback-more-'));
@@ -104,4 +105,82 @@ test('a number they put right is found wherever I still say the old one, and suc
   assert.deepEqual(stillOld(CV, CV.replace('2022 - 2023', '2021 - 2023'), root), [], 'a date is printed again, and no words change');
   says(2, 'Moved training to a pipeline');
   assert.deepEqual(at(stillOld(CV, CV.replace('### Fernway', '### Fernway Labs'), root)).filter(([company]) => company === 'Kitebird'), [['Kitebird', 'Engineer, Fernway', 'Engineer, Fernway Labs']]);
+});
+
+/** The history of one job with this line in it, or without one. */
+const withLine = (line, ...more) => CV.replace('- Moved training to a pipeline', [line, ...more].filter(Boolean).map((one) => `- ${one}`).join('\n') || '- Moved training to a pipeline');
+/** The first application has one line on its CV. */
+function onPage(line) {
+  writeFileSync(path.join(root, 'output', '0.json'), JSON.stringify({ experience: [{ company: 'Fernway', role: 'Engineer', bullets: [line] }], skills: [] }));
+  saveKit(1, (kit) => ({ letter: 'Hello', answers: [], cv: { ...kit.cv, untrue: [] } }), root);
+}
+const marksOf = (n) => (loadKit(n, root).cv.untrue ?? []).map(({ line, instead }) => [line, instead]);
+const listed = (old) => old.filter(({ n }) => n === '1').map(({ line, sure }) => [line, sure]);
+
+test('I mark a line by myself only when it surely says what they corrected, show what may, and leave the rest', () => {
+  const costs = (share) => `Reduced hosting costs by ${share} with spot machines`;
+  const cases = {
+    mark: [
+      [costs('40%'), costs('14%'), 'Cut hosting costs with spot machines, by forty per cent'],
+      ['Moved 12,000 customer records to the new system', 'Moved 1,200 customer records to the new system', 'Moved 12k customer records to the new system'],
+      ['Saved ₹40 lakh a year in licence fees', 'Saved ₹14 lakh a year in licence fees', 'Saved ₹4,000,000 a year in licence fees'],
+      ['Led the move to Kubernetes', 'Helped with the move to Kubernetes', 'Led the move to Kubernetes'],
+      ['Built the fraud model for card payments', 'Built the fraud model for card payments with two colleagues', 'Built the fraud model for card payments'],
+    ],
+    show: [
+      [costs('40%'), costs('14%'), 'Cut the hosting bill by 40%'],
+      ['Senkte die Kosten um 40 % durch neue Verträge', 'Senkte die Kosten um 14 % durch neue Verträge', 'Cut costs by 40% with new contracts'],
+      ['नए अनुबंधों से लागत 40% घटाई', 'नए अनुबंधों से लागत 14% घटाई', 'नए अनुबंधों से लागत 40% घटाई'],
+      ['Wrote the deploy tool for 12 teams in Go', 'Wrote the deploy tool in Go', 'Wrote the deploy tool for 12 teams in Go'],
+      ['Taught physics to 150 pupils', '', 'Taught physics to 150 pupils'],
+    ],
+    leave: [
+      ['Handled 25,000 invoices a month', 'Handled 25k invoices a month', 'Handled 25,000 invoices a month'],
+      ['Saved ₹40 lakh a year in licence fees', 'Saved ₹40,00,000 a year in licence fees', 'Saved ₹40 lakh a year in licence fees'],
+      ['Read 2.4 million claims', 'Read 2,400,000 claims', 'Read 2.4 million claims'],
+      [costs('40%'), costs('14%'), 'Worked 40 hours a week on hosting costs'],
+    ],
+  };
+  for (const [how, all] of Object.entries(cases)) {
+    for (const [was, now, line] of all) {
+      onPage(line);
+      const old = listed(stillOld(withLine(was), withLine(now), root));
+      assert.deepEqual([old, marksOf(1).map(([marked]) => marked)], [how === 'leave' ? [] : [[line, how === 'mark']], how === 'mark' ? [line] : []], `${how}: "${line}" after "${now}"`);
+    }
+  }
+  const [build, tests] = ['Cut build time by 40% with a shared cache', 'Cut test time by 40% with parallel runs'];
+  onPage('Cut build and test time by 40% with a shared cache and parallel runs');
+  assert.deepEqual(listed(stillOld(withLine(build, tests), withLine(build.replace('40', '14'), tests), root)).map(([, sure]) => sure), [false], 'the figure can be about the other line');
+});
+
+test('a press marks a line I only showed, and a line that is in their history again loses its mark', () => {
+  const line = 'Taught physics to 150 pupils';
+  onPage(line);
+  const old = stillOld(withLine(line), withLine(''), root);
+  markThese([...old, { n: '2', line, now: null }, { n: '1', line: 'Nothing says this', now: null }], root);
+  assert.deepEqual([marksOf(1), marksOf(2)], [[[line, null]], []], 'not on one that was sent, and only what the CV says');
+  assert.deepEqual(stillOld(withLine(line), '', root), [], 'a file that is not there corrects nothing');
+  assert.deepEqual(marksOf(1), [[line, null]]);
+  stillOld(withLine(''), withLine('Taught physics to 90 pupils'), root);
+  assert.equal(marksOf(1).length, 1, 'another figure is not that line');
+  stillOld(withLine(''), withLine(line), root);
+  assert.deepEqual(marksOf(1), []);
+  // A date on a CV that could not be printed again.
+  const dates = 'Feb 2015 - Present';
+  const from = (when) => CV.replace('2022 - 2023', when);
+  saveKit(1, (kit) => ({ cv: { ...kit.cv, untrue: [{ line: dates, instead: 'Mar 2015 - Present' }] } }), root);
+  stillOld(from('Mar 2015 - Present'), from('Apr 2015 - Present'), root);
+  assert.equal(marksOf(1).length, 1);
+  stillOld(from('Apr 2015 - Present'), from(dates), root);
+  assert.deepEqual(marksOf(1), []);
+});
+
+test('an application they passed on is not ready with the old number when it is opened again', () => {
+  const [file, line] = [path.join(root, 'data', 'applications.md'), 'Taught physics to 150 pupils'];
+  const table = readFileSync(file, 'utf8');
+  onPage(line);
+  writeFileSync(file, table.replace('| Evaluated |', '| SKIP |'));
+  assert.deepEqual(listed(stillOld(withLine(line), withLine('Taught physics to 180 pupils'), root)), [], 'it is closed, so I do not speak of it');
+  writeFileSync(file, table);
+  assert.deepEqual([loadApplications(root).find(({ n }) => n === '1').stage, marksOf(1)], ['looked', [[line, 'Taught physics to 180 pupils']]]);
 });

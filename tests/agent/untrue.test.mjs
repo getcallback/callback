@@ -14,6 +14,7 @@ const { history } = await import('../../agent/person.mjs');
 const { answerQuestion, openQuestions, questionsNow, takeBack } = await import('../../agent/questions.mjs');
 const { today } = await import('../../agent/today.mjs');
 const { deniedClaim, deniedWords, markAgain, says, untrueLines, untrueOn, withoutThem } = await import('../../agent/untrue.mjs');
+const { doWork } = await import('../../agent/tasks.mjs');
 const { listWork } = await import('../../agent/work.mjs');
 test.after(() => rmSync(root, { recursive: true, force: true }));
 
@@ -112,6 +113,7 @@ test('a longer sentence is another claim', () => {
 });
 
 test('a line that is not true stays marked until it is off the page and out of the letter', async () => {
+  assert.equal(says(page('Taught 150 pupils with [the atlas](https://example.com/atlas).'), 'Taught 150 pupils with [the atlas](https://example.com/atlas).'), true, 'a link in it changes nothing');
   const [n] = await twoReady('Taught 150 pupils.');
   const marks = () => { markAgain(n, root); return loadKit(n, root).cv.untrue.map(({ line }) => line); };
   saveKit(n, { cv: { ...loadKit(n, root).cv, untrue: [{ line: 'Taught 150 pupils.', instead: 'Taught 180 pupils' }] }, letter: 'I taught 150 pupils.' }, root);
@@ -120,4 +122,68 @@ test('a line that is not true stays marked until it is off the page and out of t
   assert.deepEqual(marks(), ['Taught 150 pupils.'], 'the letter still says it');
   saveKit(n, { letter: 'I taught 180 pupils.' }, root);
   assert.deepEqual(marks(), []);
+});
+
+test('an answer about one line asks for a new CV only where that line stands', async () => {
+  const [n, other] = await twoReady(LED);
+  const rota = [{ line: ON_CALL, instead: null }];
+  writeFileSync(file(other), JSON.stringify(page(ON_CALL)));
+  saveKit(other, { cv: { ...loadKit(other, root).cv, new_wording: [], untrue: rota } }, root);
+  const id = await say(LED, { value: 'yes' });
+  const asked = () => listWork(root).filter(({ kind }) => kind === 'cv').map(({ subject }) => subject);
+  assert.deepEqual(asked(), []);
+  await answerQuestion(id, { value: 'no' }, root);
+  assert.deepEqual([asked(), loadKit(other, root).cv.untrue], [[loadKit(n, root).job_id], rota]);
+});
+
+/** A stand-in for Claude. Each time it is asked, it first does `before`, and then answers with the next of these. */
+function writer(t, answers, before) {
+  const bin = path.join(root, 'bin');
+  mkdirSync(bin, { recursive: true });
+  writeFileSync(path.join(bin, 'claude.mjs'), `import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+const [root, count] = ${JSON.stringify([root, path.join(bin, 'count')])};
+if (process.argv[2] === 'auth') { console.log('{"loggedIn": true}'); process.exit(); }
+let asked = '';
+for await (const some of process.stdin) asked += some;
+const n = existsSync(count) ? Number(readFileSync(count, 'utf8')) : 0;
+writeFileSync(count, String(n + 1));
+if (!n) { ${before} }
+const said = ${JSON.stringify(answers)}[n];
+if (said.letter) said.answers = asked.match(/<questions>\\n([^]*?)\\n<\\/questions>/)[1].match(/^\\d+\\./gm).map(() => ({ question: 'x', answer: '', needs_you: true }));
+console.log(JSON.stringify({ is_error: false, structured_output: said, usage: {} }));
+`);
+  writeFileSync(path.join(bin, 'claude'), `#!/bin/sh\nexec '${process.execPath}' '${path.join(bin, 'claude.mjs')}' "$@"\n`, { mode: 0o755 });
+  const { PATH } = process.env;
+  process.env.PATH = `${bin}:${PATH}`;
+  t.after(() => { process.env.PATH = PATH; });
+  return () => Number(readFileSync(path.join(bin, 'count'), 'utf8'));
+}
+
+test('a letter that I wrote while they took a line out of their history waits for them, as nobody has seen it', async (t) => {
+  const [n] = await twoReady();
+  const own = path.join(root, 'cv.md');
+  const line = 'Taught 6 backend engineers to read an evaluation report';
+  writeFileSync(own, readFileSync(own, 'utf8').replace(/^- Taught \*\*6 backend.*$/m, `- ${line}`));
+  writeFileSync(file(n), readFileSync(path.join(root, 'data', 'cv-approved.json')));
+  writer(t, [{ letter: 'Hello. I taught 6 backend engineers to read an evaluation report.' }], `writeFileSync('${own}', readFileSync('${own}', 'utf8').replace('- ${line}\\n', ''));`);
+  await doWork({ kind: 'letter', subject: loadKit(n, root).job_id, input: null }, () => {});
+  assert.match(loadKit(n, root).letter, /^Hello\. I taught 6/);
+  assert.deepEqual(loadKit(n, root).cv.untrue, [{ line: 'I taught 6 backend engineers to read an evaluation report.', instead: null }]);
+});
+
+test('a line they press for while I write that CV comes off it, also when the page before it read better', async (t) => {
+  const [n, other] = await twoReady();
+  const main = JSON.parse(readFileSync(path.join(root, 'data', 'cv-approved.json'), 'utf8'));
+  for (const one of [n, other]) writeFileSync(file(one), JSON.stringify(main));
+  for (const name of ['x.html', 'x.pdf']) writeFileSync(path.join(root, 'output', name), 'the page before');
+  const doubts = [{ quote: null, doubt: 'No scale is given.', fix: 'Say how many people used it.', needs_fact: false }];
+  saveKit(n, (kit) => ({ letter: null, cv: { ...kit.cv, review: { advance: 'maybe', doubts } } }), root);
+  const kit = readdirSync(path.join(root, 'data', 'applications')).map((name) => path.join(root, 'data', 'applications', name)).find((name) => Number(path.basename(name, '.json')) === Number(n));
+  const line = main.experience[0].bullets.at(-1);
+  const draft = (jobs) => ({ headline: main.candidate.title, experience: jobs.map((job) => ({ job: `${job.role}, ${job.company}`, bullets: job.bullets })), projects: main.projects ?? [], skills: main.skills, awards: [], certifications: [], asks: [], left_out: [] });
+  const without = main.experience.map((job) => ({ ...job, bullets: job.bullets.filter((one) => one !== line) }));
+  const times = writer(t, [draft(main.experience), draft(without), { advance: 'no', doubts: [] }], `const kit = JSON.parse(readFileSync('${kit}', 'utf8')); kit.cv.untrue = [{ line: ${JSON.stringify(line.replaceAll('**', ''))}, instead: null }]; writeFileSync('${kit}', JSON.stringify(kit));`);
+  await doWork({ kind: 'cv', subject: loadKit(n, root).job_id, input: { improve: true } }, () => {});
+  const { cv } = loadKit(n, root);
+  assert.deepEqual([says(JSON.parse(readFileSync(path.join(root, cv.json), 'utf8')), line.replaceAll('**', '')), cv.untrue, times()], [false, [], 3]);
 });

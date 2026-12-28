@@ -44,9 +44,9 @@ export async function PUT(req: Request) {
   const body = await readJsonObject<{ talk?: unknown; found?: unknown; entries?: { section?: unknown; role?: unknown; title?: unknown; entry?: unknown; instead?: unknown }[] }>(req);
   const entries = (Array.isArray(body?.entries) ? body.entries : []).map((e) => ({ section: text(e?.section), role: text(e?.role) || null, title: text(e?.title), entry: text(e?.entry), instead: text(e?.instead) || null }));
   if (!entries.length || entries.some((e) => !e.section || !e.title || !e.entry)) return no("Nothing was picked to add.");
+  const { placeEntry, onPage } = await grow(); // before the file is read, so that two changes at once do not read the same one
   const before = readOwn(inRoot("cv.md"));
   if (before === null) return no("Your CV is not there any more, so I added nothing.", 409);
-  const { placeEntry, onPage } = await grow();
   const approved = readOwn(inRoot("data/cv-approved.json"));
   let cv = before;
   let page = approved === null ? null : (JSON.parse(approved) as object);

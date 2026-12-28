@@ -404,7 +404,7 @@ const promoted = (entry, theirs) => { const [word] = IN_CHARGE.find(([, re]) => 
 
 export const figures = (line) => inDigits(line).replace(/(?<=\d),(?=\d{2,3}\b)/g, '').match(/\d+(?:\.\d+)?/g) ?? [];
 /** What a line says and other words lost: a figure, or the name of a tool. */
-export const lost = (line, others) => [...figures(line).filter((n) => !figures(others).includes(n)), ...newNames(line.replace(/^[-*]\s+/, ''), others)];
+const lost = (line, others) => [...figures(line).filter((n) => !figures(others).includes(n)), ...newNames(line.replace(/^[-*]\s+/, ''), others)];
 /** What the line of today says and the new one lost. */
 export function dropped(entry, instead) {
   const gone = lost(instead, entry);

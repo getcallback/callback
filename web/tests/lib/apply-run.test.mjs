@@ -100,6 +100,21 @@ test("nothing is filled before the form is open, and no action submits", async (
   assert.equal(await state(), null);
 });
 
+test("a form does not get a CV with a line they put right after the form was opened", async (t) => {
+  t.after(() => clearTimeout(globalThis.__coIdleTimer)); // it closes an empty browser in five minutes
+  let typed = false;
+  globalThis.__openForm = async () => {
+    globalThis.__coApplySessions.set("x7", { id: "x7", fields: [], createdAt: Date.now(), page: { isClosed: () => false }, frame: { locator: () => { typed = true; throw new Error("the form was touched"); } }, context: { close: async () => {} } });
+    return { id: "x7", fields: [], issues: [] };
+  };
+  await post({ do: "open" });
+  assert.equal((await until("ready")).cv.state, "unasked");
+  const kit = JSON.parse(readFileSync(kitFile, "utf8"));
+  writeFileSync(kitFile, JSON.stringify({ ...kit, cv: { ...kit.cv, untrue: [{ line: "Taught 150 pupils", instead: "Taught 180 pupils" }] } }));
+  await post({ do: "fill" });
+  assert.deepEqual([(await until("stopped")).stop, typed], [{ code: "untrue" }, false]);
+});
+
 test("a window stays for a while after they say it was sent, with the form as it was, and none stays for ever", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
   const closed = [];

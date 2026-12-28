@@ -353,12 +353,16 @@ test('every kind of question can be answered and taken back, and changes the rea
     saveKit(n, { cv: { ...made, json: 'output/says.json', untrue: [] } }, root);
     await putRight({ start: '- ', was, now: as('5%') }, root);
     assert.deepEqual(loadKit(n, root).cv.untrue.map(({ line, instead }) => [line, instead]), [[was, as('5%')].map((line) => line.replaceAll('**', ''))], 'a CV that waits goes on no form with the old number');
-    saveKit(n, { cv: made }, root);
+    const loose = (share) => `Fewer wrong replies, only ${share}`;
+    const marks = (...bullets) => { writeFileSync(path.join(root, 'output/says.json'), JSON.stringify({ ...page, experience: [{ ...page.experience[0], bullets }] })); saveKit(n, { cv: { ...made, json: 'output/says.json', untrue: [] } }, root); return () => loadKit(n, root).cv.untrue.map(({ line }) => line); };
     assert.equal(file('cv.md'), cv.replace(was, as('5%')), 'only that line changes, and its bold words stay');
     assert.ok(bullets().includes(as('5%')), 'the CV that others start from follows');
     await putRight({ start: '- ', was: as('5%'), now: as('4%') }, root);
     assert.deepEqual(said().map(({ what, answer }) => [what.includes('14% to 3%'), answer.say.includes('14% to 4%')]), [[true, true]], 'put right twice, it is one answer');
+    const marked = marks(loose('4%'));
     await answerQuestion(said()[0].id, { value: '', words: as('6%').replaceAll('**', '') }, root);
+    assert.deepEqual(marked(), [loose('4%')], 'no screen lists the lines I am not sure of here, so they wait too');
+    saveKit(n, { cv: made }, root);
     assert.ok(file('cv.md').includes(`\n- ${as('6%').replaceAll('**', '')}\n`));
     await takeBack(said()[0].id, root);
     assert.deepEqual([file('cv.md'), bullets().includes(was), said()], [cv, true, []]);
