@@ -11,10 +11,11 @@ import { locationNameVariants } from '../engine/providers/_location-names.mjs';
 import { namesIn } from '../engine/lib/h1b/api.mjs';
 import { permitSentence } from '../web/src/lib/applications.mjs';
 import { isDay, RIGHTS, rightWords } from '../web/src/lib/you/start.mjs';
-import { codesOf } from './person.mjs';
+import { codesOf, history, profileSections, wherePerson } from './person.mjs';
 import { marketOf } from './market.mjs';
 import { loadResearch } from './research.mjs';
 import { dayWords, daysFrom, plus } from './timeline.mjs';
+import { theirWords } from './told.mjs';
 
 const run = promisify(execFile);
 const CODE_ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -108,6 +109,20 @@ export function permitWords({ countries = [], permission = null } = {}, location
     line: free.length && !(here && permission === 'offered') ? `${says}${own ? ' for any employer' : ''}` : null,
     note: needed.length ? `${needed.map(rightWords).join(' ')} I leave that off your CV and out of your letter. You decide when to tell them.` : null,
   };
+}
+
+const MOVES = /([^.!?;"\n]{0,40})\b(?:move|moving|relocate|relocating) to ([^.!?;,"\n]{2,40})/gi;
+/** Where they live, for the top of a CV, with where they said they will move when this job is there: the city that the post names, or else the country. A wish to move is not said, and neither is a move they also said no to. */
+export function placeFor(home, where, root) {
+  const moves = [...theirWords(`${history(root)}\n${profileSections(undefined, root)}`).replaceAll('\u2019', "'").matchAll(MOVES)];
+  const willMove = (name) => {
+    const said = moves.filter(([, , to]) => hasWholeWord(to, name)).map(([, before]) => before);
+    return said.some((words) => /\b(?:I|we)(?:'ll|'m|'re| will| am| are)(?: \w+)? $/i.test(words)) && !said.some((words) => /\b(?:not|never|no longer)\b|n't\b/i.test(words));
+  };
+  const { country, cities } = wherePerson(root);
+  const to = cities.find((city) => locationNameVariants(city).some((name) => hasWholeWord(where?.quote ?? '', name)) && willMove(city))
+    ?? where?.countries?.find((land) => !sameCountry(land, country) && (willMove(land) || cities.some((city) => isPlaceIn(city, codesOf(land)) && willMove(city))));
+  return to && !hasWholeWord(home, to) ? `${home} (moving to ${to})` : home;
 }
 
 /** Words about a permit or a sponsor of their own. "Our sponsors use my dashboard" and a payment with Visa are not about them. */

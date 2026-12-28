@@ -425,6 +425,9 @@ test('after the last try a line I cannot prove comes off the page, and without a
   writeFileSync(path.join(root, 'cv.md'), own.replace('## Work Experience', '## Summary\n\nResearch assistant who built the search. I explain hard things in plain words.\n\n## Work Experience'));
   const fine = { ...draft(lines[1]), experience: roles.map((job) => ({ job: `${job.role}, ${job.company}`, bullets: job.bullets })) };
   assert.match((await write(fine)).left_out[0].why, /Ask for it back/);
+  // A page for a job in the United States is on their paper, and one that is only changed stays on the paper it is on.
+  const paper = async (more) => { const { json } = await writeCv({ number: '7', job: { title: 'Engineer', company: 'Lumen Labs' }, post: 'Search', evaluation: { where: { countries: ['United States'] } }, ...more, ask: async ({ check }) => { await check(fine, 4); return fine; } }); return JSON.parse(readFileSync(path.join(root, json), 'utf8')).page_format; };
+  assert.deepEqual([await paper({}), await paper({ now: cv, wish: 'Say less' }), await paper({ evaluation: {} })], ['letter', 'a4', 'a4']);
   assert.deepEqual((await write({ ...fine, summary: 'Research assistant who built the search that 200 people use every day.' })).left_out, []);
   const offered = async (more) => { let schema; await writeCv({ number: '7', job: { title: 'Research Assistant', company: 'Lumen Labs' }, post: 'Search', evaluation: {}, stillWanted: () => false, ask: async (asked) => { schema = asked.schema; await asked.check(fine, 4); }, ...more }); return 'summary' in schema.properties; };
   assert.deepEqual([await offered({}), await offered({ wish: 'Say at the top what I am, in one sentence' }), await offered({ now: { ...cv, summary: 'Research assistant.' } })], [false, true, true], 'the same kind of work needs none, unless they ask for it or have it already');

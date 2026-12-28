@@ -21,7 +21,7 @@ import { droppedCredit, flat, historyLines, inventedLink, inventedNumber, invent
 import { loadJobs, viewOf } from './jobs.mjs';
 import { allKits, readJson, readText, writeWhole } from './kits.mjs';
 import { get } from './logos.mjs';
-import { experienceOf, history, isBreak, isIntern, profileSections, readProfile, yearsOfExperience, yearsWorked } from './person.mjs';
+import { experienceOf, history, isBreak, isIntern, paperFor, profileSections, readProfile, yearsOfExperience, yearsWorked } from './person.mjs';
 import { trackOf } from './rounds.mjs';
 import { list, shape } from './schema.mjs';
 import { ownPermit } from './sponsor.mjs';
@@ -664,5 +664,5 @@ export async function approveFirstCv(root = getCallbackRoot(), copy = null) {
   const made = firstCv(cv) ?? (copy ? null : firstCv((await importCv(cv)).markdown));
   if (!made) throw new Error("I could not find a job or a project on your CV. Open Your CV under You and check that it lists what you worked on.");
   const file = path.join(root, 'data', 'cv-approved.json');
-  if (!existsSync(file)) writeWhole(file, JSON.stringify({ ...made, order: sectionOrder(made, readProfile(root)) }, null, 1));
+  if (!existsSync(file)) writeWhole(file, JSON.stringify({ ...made, page_format: paperFor(null, readProfile(root)), order: sectionOrder(made, readProfile(root)) }, null, 1));
 }

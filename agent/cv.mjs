@@ -23,11 +23,11 @@ import { ownSummary, sectionOrder, withDates } from './grow.mjs';
 import { candidateOwnWords, voiceIssues, voiceTellMessage } from '../engine/cv-voice.mjs';
 import { CARRIES, CO_WORK, droppedCredit, flat, foreignName, historyLines, historyParts, inHistory, inOnePart, inventedLink, leakedPay, ledNobody, namesOnly, newNames, newWording, problems, sameCount, saysMore, sentences, sharedWords, standsIn, unknownName, unlinked } from './grounding.mjs';
 import { pagePicture } from './page-picture.mjs';
-import { approvedCv, hidePrivatePay, houseRules, isBreak, isIntern, mayHaveLeft, neverSay, pagesOf, privatePay, profileSections, readProfile } from './person.mjs';
+import { approvedCv, hidePrivatePay, houseRules, isBreak, isIntern, mayHaveLeft, neverSay, pagesOf, paperFor, privatePay, profileSections, readProfile } from './person.mjs';
 import { knownOf, theirWords, toldElsewhere } from './told.mjs';
 import { trackOf } from './rounds.mjs';
 import { list, shape } from './schema.mjs';
-import { ownPermit, permitTold, permitWords } from './sponsor.mjs';
+import { ownPermit, permitTold, permitWords, placeFor } from './sponsor.mjs';
 import { deniedClaim, plainLines, untrueOn } from './untrue.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -632,7 +632,8 @@ export async function writeCv({ number, job, post, evaluation, step = () => {}, 
   const kept = approvedCv();
   if (!kept) throw new Error('Approve a CV first, on the You page. Every tailored CV starts from it.');
   const own = readFileSync(path.join(getCallbackRoot(), 'cv.md'), 'utf8');
-  const approved = withDates(kept, own);
+  // A page that is only changed stays on the paper it is on: what fits on one can run over on the other.
+  const approved = { ...withDates(kept, own), page_format: now ? now.page_format : paperFor(evaluation.where), candidate: { ...kept.candidate, location: placeFor(kept.candidate.location, evaluation.where) } };
   if (!approved.candidate.email) throw theirs(onlyThey('No email address found'));
   const pages = pagesOf();
   const known = knownOf();

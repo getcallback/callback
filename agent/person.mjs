@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { getCallbackRoot, getProfilePath } from '../engine/path-resolver.mjs';
+import { normalizePageFormat } from '../engine/lib/page-format.mjs';
 import { loadYaml } from '../engine/lib/yaml-document.mjs';
 import { canonicalCountryName, homeCountryCodes } from '../engine/providers/_country.mjs';
 import { asksPresentPay } from '../web/src/lib/apply/sensitive-questions.mjs';
@@ -41,6 +42,13 @@ export function yearsWorked(jobs, now = new Date()) {
   }
   const months = Math.round([...worked.values()].reduce((sum, part) => sum + part, undated) * 100) / 100;
   return months < 24 ? Math.round((months * 100) / 12) / 100 : Math.floor(months / 12); // under two years `yearsWords` says the months, so they have to come back whole
+}
+
+/** The paper of a page for this job: Letter in the United States and Canada, A4 elsewhere, and what they chose in their profile before both. A job in no country, or in some of each, goes by where they live. @param {{ countries?: string[] } | null} [where] of the study of the job */
+export function paperFor(where, { location, page_format: chosen } = readProfile()) {
+  const letter = (name) => [...codesOf(String(name))].some((code) => code === 'US' || code === 'CA');
+  const papers = new Set((where?.countries ?? []).map(letter));
+  return normalizePageFormat(chosen) ?? ((papers.size === 1 ? papers.has(true) : letter(location?.country ?? '')) ? 'letter' : 'a4');
 }
 
 /** Two pages are offered from here on. With fewer years the second page has nothing to add. */

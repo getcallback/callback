@@ -6,12 +6,13 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { kebab } from '../engine/lib/output-names.mjs';
+import { PAGE_WIDTHS } from '../engine/lib/page-format.mjs';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
 import { byDates, toSettle } from './claims.mjs';
 import { factProblems, theirFiles } from './cv.mjs';
 import { flat, historyLines, inventedPay, leakedPay, sameCount, saysMore, sentences, thingsIn, yearsGiven, yearsIn } from './grounding.mjs';
 import { loadKit } from './kits.mjs';
-import { privatePay, readProfile } from './person.mjs';
+import { paperFor, privatePay, readProfile } from './person.mjs';
 import { permitWords } from './sponsor.mjs';
 import { aboutThem, theirWords } from './told.mjs';
 import { tellable } from './research.mjs';
@@ -29,8 +30,8 @@ const bare = (link) => String(link).replace(/^https?:\/\/(www\.)?/, '').replace(
 /** The name people use: "Acme Labs Private Limited" is Acme Labs. */
 export const shortCompany = (name) => String(name).replace(/(?:[,\s]+(?:private|pvt|pte|pty|limited|ltd|inc|incorporated|llc|llp|plc|gmbh|corp|corporation)\b\.?)+$/i, '');
 
-export function letterHtml({ company, title, letter }, { full_name: name, email, phone, linkedin } = {}, template = readFileSync(TEMPLATE, 'utf8')) {
-  const style = template.match(/<style>([\s\S]*?)<\/style>/)[1].replace('{{PAGE_WIDTH}}', '8.27in');
+export function letterHtml({ company, title, letter }, { full_name: name, email, phone, linkedin } = {}, paper = 'a4') {
+  const style = readFileSync(TEMPLATE, 'utf8').match(/<style>([\s\S]*?)<\/style>/)[1].replace('{{PAGE_WIDTH}}', PAGE_WIDTHS[paper]);
   const contact = [phone, email, linkedin && bare(linkedin)].filter(Boolean).map(escape).join(' &nbsp;|&nbsp; ');
   const body = [title && `Application for ${title}`, `Hi ${shortCompany(company)} team,`, ...letter.trim().split(/\n{2,}/), `Kind regards,\n${name ?? ''}`].filter(Boolean).map((part) => `<p>${escape(part).replace(/\n/g, '<br>')}</p>`).join('\n');
   return `<!DOCTYPE html>\n<html lang="en"><head><meta charset="UTF-8"><title>${escape(name)}, letter to ${escape(company)}</title><style>${style}${LETTER_STYLE}</style></head>\n<body><div class="page"><h1>${escape(name)}</h1><div class="contact">${contact}</div>\n${body}\n</div></body></html>\n`;
@@ -123,7 +124,8 @@ export async function letterPdf(n, root = getCallbackRoot()) {
   if (!kit?.letter) return null;
   const base = path.join(root, 'output', `${n}-${kebab(kit.company)}-letter`);
   mkdirSync(path.dirname(base), { recursive: true });
-  writeFileSync(`${base}.html`, letterHtml(kit, readProfile().candidate));
-  await promisify(execFile)(process.execPath, [path.join(CODE_ROOT, 'engine/generate-pdf.mjs'), `${base}.html`, `${base}.pdf`, '--format=a4', '--kind=cover', `--report=${n}`, '--max-pages=1', '--strict-pages', '--skip-fact-check'], { cwd: root, maxBuffer: 8e6 });
+  const [profile, paper] = [readProfile(), paperFor(kit.evaluation?.where)];
+  writeFileSync(`${base}.html`, letterHtml(kit, profile.candidate, paper));
+  await promisify(execFile)(process.execPath, [path.join(CODE_ROOT, 'engine/generate-pdf.mjs'), `${base}.html`, `${base}.pdf`, `--format=${paper}`, '--kind=cover', `--report=${n}`, '--max-pages=1', '--strict-pages', '--skip-fact-check'], { cwd: root, maxBuffer: 8e6 });
   return `${base}.pdf`;
 }
