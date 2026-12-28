@@ -111,10 +111,11 @@ export function Menu() {
       <aside className="sticky top-0 z-40 hidden h-dvh w-[14rem] shrink-0 flex-col overflow-y-auto md:flex print:hidden">
         <Link href="/" aria-label="Callback, go to Today" className="press ml-5 mt-5 w-fit hover:opacity-70"><Wordmark /></Link>
         <nav aria-label="Main" className="mt-6 space-y-1 px-3">{MENU.map((item) => <Tab key={item.href} {...item} />)}</nav>
+        {/* The first two come and go, so they stand where nothing is above them to move. */}
         <div className="mt-auto space-y-1 px-3 pb-3 pt-6">
-          <OnTheCall />
           <WorkStatus />
           <AccountStatus />
+          <OnTheCall />
           <Tab {...SETTINGS} />
         </div>
       </aside>
@@ -134,9 +135,9 @@ export function Menu() {
         className="mx-0 mb-0 mt-auto w-screen max-w-none rounded-t-3xl bg-page text-ink shadow-float backdrop:bg-black/40 md:hidden"
       >
         <div className="space-y-1 px-3 pt-3">
-          <OnTheCall />
           <WorkStatus />
           <AccountStatus />
+          <OnTheCall />
           {REST.map((item) => <Tab key={item.href} {...item} />)}
         </div>
         {/* It is where More was, so the thumb stays where it is. */}
