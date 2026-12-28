@@ -1,5 +1,4 @@
-// tests/providers/workday-posted-age-bound.test.mjs — "Posted 30+ Days Ago"
-// is a known lower bound on a posting's age, not a missing date.
+// "Posted 30+ Days Ago" is a lowest age of a posting and not a missing date.
 import { pass, fail, ROOT } from '../helpers.mjs';
 import { join } from 'path';
 import { pathToFileURL } from 'url';
@@ -22,7 +21,7 @@ try {
   const fresh = jobs.find((j) => j.title === 'Role A');
   const stale = jobs.find((j) => j.title === 'Role C');
 
-  // The date column stays honest: no synthetic now - 30d is written.
+  // No made-up date.
   if (stale && stale.postedAt === undefined && stale.minAgeDays === 30) {
     pass('a "Posted 30+ Days Ago" posting carries minAgeDays: 30 and no synthetic postedAt');
   } else {
@@ -34,7 +33,6 @@ try {
     fail(`exact posting: ${JSON.stringify({ postedAt: fresh?.postedAt, minAgeDays: fresh?.minAgeDays })}`);
   }
 
-  // max_posting_age_days
   const NOW = Date.parse('2026-11-20T12:00:00Z');
   const cases = [
     [2, false, 'max_posting_age_days: 2 rejects a 30+ day posting'],

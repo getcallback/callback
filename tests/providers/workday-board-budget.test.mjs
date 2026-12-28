@@ -1,14 +1,5 @@
-// tests/providers/workday-board-budget.test.mjs — what a Workday tenant does
-// when it runs out of time.
-//
-// scan-ats-full.mjs aborts a board after 5 minutes (boardScope). A live sweep
-// (2026-12-06) showed a clamped tenant (greystar, eiffage, circlek, hitachi)
-// running past that: every slice and multi-location detail GET still queued
-// then rejected at once and logged its own "This operation was aborted" line,
-// ~270 of them in one run, and the board's postings were discarded with it.
-// The provider now stops at the first sign of the abort and logs once, stops
-// itself at a soft time budget a minute earlier so the partial board survives,
-// and counts a detail 404 (posting taken down since the list read) quietly.
+// What the Workday reader does when the time of a board runs out. It stops by itself before scan-ats-full.mjs aborts the board and
+// throws its postings away, and it logs an abort once, not once for each request that is left.
 import { pass, fail, ROOT, captureConsoleErrors } from '../helpers.mjs';
 import { join } from 'path';
 import { pathToFileURL } from 'url';
@@ -40,7 +31,6 @@ const mkCtx = (fetchJson, extra = {}) => ({
 
 const isDetail = (url) => String(url).includes('/job/');
 
-// ── facetAccountsForTotal ─────────────────────────────────────────────────
 if (facetAccountsForTotal(1371, [
   { facetParameter: 'jobFamily', values: [{ id: 'a', count: 1000 }, { id: 'b', count: 371 }] },
   { facetParameter: 'Skills', values: [{ id: 's', count: 10664 }] },
@@ -57,15 +47,13 @@ if (!facetAccountsForTotal(2000, [
   fail('facetAccountsForTotal() explained away a clamped total');
 }
 
-// ── abort: one line, no cascade ───────────────────────────────────────────
 {
   const controller = new AbortController();
   let detailCalls = 0;
   const { errors } = await captureConsoleErrors(() => withAbortScope(controller.signal, () => workday.fetch(ENTRY, mkCtx(async (url) => {
     if (isDetail(url)) {
       detailCalls++;
-      // The watchdog fires during the first detail GET; the rest of the queue
-      // would reject at once with the scope's abort.
+      // The abort comes during the first detail request.
       controller.abort();
       throw Object.assign(new Error('This operation was aborted'), { name: 'AbortError' });
     }
@@ -80,7 +68,6 @@ if (!facetAccountsForTotal(2000, [
   }
 }
 
-// ── soft time budget: return the partial board in time ────────────────────
 {
   const realNow = Date.now;
   let clock = realNow();
@@ -90,7 +77,7 @@ if (!facetAccountsForTotal(2000, [
     const { result: jobs, errors } = await captureConsoleErrors(() => workday.fetch(ENTRY, mkCtx(async (url) => {
       if (isDetail(url)) {
         detailCalls++;
-        // Each detail GET "takes" a third of the budget.
+        // Each detail request takes a third of the time.
         clock += Math.ceil(WORKDAY_SOFT_BUDGET_MS / 3);
         return { jobPostingInfo: { location: 'A', additionalLocations: ['B', 'C'] } };
       }
@@ -107,8 +94,7 @@ if (!facetAccountsForTotal(2000, [
   }
 }
 
-// The deadline can cut off the LAST pending detail request, leaving nothing
-// unattempted to count. A caller that quiets ctx.info must still be told.
+// The time can end in the last request, and then nothing is left to count. A caller that hides ctx.info must still be told.
 {
   const quieted = [];
   const { errors } = await captureConsoleErrors(() => workday.fetch(ENTRY, mkCtx(async (url) => {
@@ -123,7 +109,6 @@ if (!facetAccountsForTotal(2000, [
   }
 }
 
-// ── 404 detail documents: counted, not logged one by one ──────────────────
 {
   const { errors } = await captureConsoleErrors(() => workday.fetch(ENTRY, mkCtx(async (url) => {
     if (isDetail(url)) throw Object.assign(new Error('HTTP 404 Not Found'), { status: 404 });
@@ -138,11 +123,9 @@ if (!facetAccountsForTotal(2000, [
   }
 }
 
-// ── at the offset ceiling, no facet match proves the total ────────────────
 {
   const facet = (facetParameter, counts) => ({ facetParameter, values: counts.map((count, i) => ({ id: `${facetParameter}${i}`, count })) });
-  // A 2,010-posting board (near agreement), then a 2,700-posting board whose
-  // timeType facet is partial and sums to exactly the clamped 2,000.
+  // A board of 2,010 postings, and one of 2,700 whose timeType facet is incomplete and adds up to exactly 2,000.
   if (!facetAccountsForTotal(2000, [facet('jobFamily', [1005, 1005])])
     && !facetAccountsForTotal(2000, [facet('timeType', [1500, 500]), facet('jobFamily', [1350, 1350])])) {
     pass('facetAccountsForTotal() never accepts a clamped total at the offset ceiling');
@@ -150,8 +133,7 @@ if (!facetAccountsForTotal(2000, [
     fail('facetAccountsForTotal() accepted a total sitting at the offset ceiling');
   }
 
-  // Skills counts each posting once per skill, which drags the median above
-  // the coverage of the facet that really partitions the 2,700 postings.
+  // Skills counts a posting once for each skill, which lifts the median above the facet that really partitions the board.
   const picked = chooseSplitFacet([facet('jobFamily', [1350, 1350]), facet('Skills', Array(6).fill(2000))]);
   if (picked?.facetParameter === 'jobFamily') {
     pass('chooseSplitFacet() keeps a complete partition beside a multi-valued facet');
@@ -160,7 +142,6 @@ if (!facetAccountsForTotal(2000, [
   }
 }
 
-// ── the soft budget is checked before each keyword query ──────────────────
 {
   const realNow = Date.now;
   let clock = realNow();
@@ -173,7 +154,7 @@ if (!facetAccountsForTotal(2000, [
         if (isDetail(url)) return { jobPostingInfo: { location: 'A' } };
         const body = JSON.parse(opts.body);
         queried.push(body.searchText);
-        clock += WORKDAY_SOFT_BUDGET_MS; // the first keyword's one page spends the budget
+        clock += WORKDAY_SOFT_BUDGET_MS; // the one page of the first keyword uses up the time
         return { total: 1, facets: [], jobPostings: [{ title: `${body.searchText} job`, externalPath: `/job/X/${body.searchText}_R1`, locationsText: 'X', postedOn: 'Posted Today' }] };
       }),
     ));
@@ -187,7 +168,6 @@ if (!facetAccountsForTotal(2000, [
   }
 }
 
-// ── retries stop at a caller's deadline ───────────────────────────────────
 {
   const { fetchJsonWithRetry } = await import(pathToFileURL(join(ROOT, 'engine/providers/_http.mjs')).href);
   let attempts = 0;
@@ -203,7 +183,6 @@ if (!facetAccountsForTotal(2000, [
   }
 }
 
-// ── a sleep that overruns its backoff does not start a late attempt ───────
 {
   const { fetchJsonWithRetry } = await import(pathToFileURL(join(ROOT, 'engine/providers/_http.mjs')).href);
   const realNow = Date.now;
@@ -213,7 +192,7 @@ if (!facetAccountsForTotal(2000, [
   try {
     const err = await fetchJsonWithRetry({
       fetchJson: async () => { attempts++; throw Object.assign(new Error('HTTP 503'), { status: 503 }); },
-      sleep: async () => { clock += 1000; }, // the backoff overruns by a second
+      sleep: async () => { clock += 1000; }, // the pause takes a second too long
     }, 'https://x.example/api', {}, { retries: 3, baseDelayMs: 10, maxDelayMs: 20, deadlineAt: clock + 30 }).catch((e) => e);
     if (attempts === 1 && err?.deadlineExceeded === true) {
       pass('fetchJsonWithRetry() rechecks deadlineAt after the backoff sleep');
