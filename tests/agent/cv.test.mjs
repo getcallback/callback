@@ -208,6 +208,12 @@ test('true lines in other words than theirs stay, and each one that says more is
   assert.deepEqual([left('Before that, taught chemistry for 6 years, led a choir', 3, ['taught', 'led'], { summary: 'Web developer. Before that, taught chemistry for 6 years, led a choir.' }), left('led a school', 4, ['led'], { summary }), left('Led a choir', 3, ['led'])], [[], ['led'], ['led']]);
 });
 
+test('an A/B test in their history says that they measured, and nothing else does', () => {
+  const theirs = ['- A/B test on 10% traffic: wrong orders down 23%, rolled out to all', '- Wrong orders down 23% after the new form'];
+  const left = (line, i, verb) => unprovenVerbs({ line, sourceLine: theirs[i].slice(2), added: [verb] }, theirs);
+  assert.deepEqual([left('Measured wrong orders down 23% in an **A/B test** on 10% of traffic', 0, 'measured'), left('Measured wrong orders down 23%', 1, 'measured'), left('Measured wrong orders down 23% in an A/B test', 1, 'measured'), left('Led an A/B test on 10% of traffic', 0, 'led')], [[], ['measured'], ['measured'], ['led']]);
+});
+
 test('"brought down by 60%" is their "cut by 60%", and never the other way', () => {
   const own = ['- Cut the baking time by 60% with a second oven', '- Raised the baking time by 60% with a slower oven'];
   const left = (line, i) => unprovenVerbs({ line, sourceLine: own[i].slice(2), added: ['brought'] }, own);

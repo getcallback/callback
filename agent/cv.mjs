@@ -428,6 +428,9 @@ const ENDED = /^(?:fixed|solved|resolved|ended|stopped)$/;
 /** "I changed it to send less often. After that the drivers stopped complaining" says that they fixed it. */
 const THEN_IT_ENDED = /\bi (?:changed|fixed|rewrote|added|removed|replaced|moved)\b.*\b(?:after (?:that|this)|since(?: then)?|now)\b[^.;]*\b(?:stop(?:s|ped)?|no (?:more|longer)|gone|(?:not|never)(?: \p{L}+)? again)\b/u;
 
+/** Whoever ran an A/B test tested, compared and measured. */
+const TRIED = /^(?:tested|compared|measured)$/;
+const AB_TEST = /\ba\W?b[- ]test/;
 /** "Brought the time down by 60%" says that they cut it. */
 const CUT = new RegExp(`\\b(?:${Object.keys(MOVES).filter((verb) => MOVES[verb] === -1).join('|')})\\b`);
 /**
@@ -460,7 +463,7 @@ export function unprovenVerbs({ line = '', sourceLine = '', added = [] }, own) {
   const withWhom = plain(line).match(/\b(?:done|held) (with (?:\p{L}+ ){1,2}\p{L}+)/u)?.[1];
   // "Doubled" and "halved" are figures, and stand when their history gives them for the same thing.
   const proven = (verb) => (/^(?:doubl|tripl|quadrupl|halv)/.test(verb) && !wrongFigures([line], own.join('\n'), own).wrong) || (/^(?:done|held)$/.test(verb) && withWhom && from.includes(withWhom)) || (MOVES[verb] === 0 && (way || (moved && from.includes(moved)) || (new RegExp(`\\b${verb} [^.;]*\\bdown (?:by|to)\\b`).test(plain(line)) && CUT.test(from)))) || (way && MOVES[verb] === way) || named(verb) || from.includes(`-${verb}`) || (MADE.test(verb) && [from, plain(sourceLine)].some((said) => MADE.test(said)))
-    || (MADE.test(from) && tookItsPlace(verb, plain(line), from)) || (ENDED.test(verb) && THEN_IT_ENDED.test(from))
+    || (MADE.test(from) && tookItsPlace(verb, plain(line), from)) || (ENDED.test(verb) && THEN_IT_ENDED.test(from)) || (TRIED.test(verb) && AB_TEST.test(from) && AB_TEST.test(plain(line)))
     || [...from.matchAll(/\bi (\p{L}+)\b([^.;]*)/gu)].some(([, did, what]) => did === verb && sharedWords(line, what) > 0);
   return added.filter((verb) => !(tookPart && /^t(?:ook|ake)$/.test(verb)) && !(verb === 'helped' && next ? inHistory([next], from) || [next, `${next}d`, `${next}ed`].some(proven) : proven(verb)));
 }
