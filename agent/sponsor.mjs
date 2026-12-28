@@ -133,7 +133,7 @@ const ABOUT_PERMIT = new RegExp(String.raw`${WAITS_FOR_IT}|\b(?:(?:need|require|
 export const permitTold = (text) => String(text).replaceAll('\u2019', "'").match(ABOUT_PERMIT)?.[0] ?? null;
 /** Whether they ask for words about their permit on the page. "Leave the visa out" does not, and neither does an answer that only speaks of one. */
 export const wantsPermit = (asked) => String(asked ?? '').replaceAll('\u2019', "'").split(/(?<=[.!?;])\s+|\n/).some((one) => (permitTold(one) || /\b(?:visa|permit)\b/i.test(one)) && /\b(?:say|add|put|mention|write|show|state|tell|include)\b/i.test(one)
-  && !/\b(?:do not|don't|never|not to) (?:say|add|put|mention|write|show|state|tell|include)\b|\b(?:remove|delete|without)\b|\b(?:leave|take|keep)\b.*\b(?:out|off|away)\b/i.test(one));
+  && !/\b(?:do not|don['’]t|never|not to) (?:say|add|put|mention|write|show|state|tell|include)\b|\b(?:remove|delete|without)\b|\b(?:leave|take|keep)\b.*\b(?:out|off|away)\b/i.test(one));
 
 /** Their own permit, whatever the sentence opens with. */
 const THEIR_PERMIT = new RegExp(String.raw`${WAITS_FOR_IT}|\bmy (?:[\w-]+ ){0,2}(?:visa|permit|h-?1b|opt|(?:green|blue) card)\b(?!-)|\b(?:sponsor(?:s|ing)?|fil(?:es?|ing) for) me\b`, 'i');
