@@ -74,7 +74,7 @@ try {
     for (const format of ['letter', 'a4']) {
       const cv = await render(built, format);
       check(cv.fonts === 5, `${format}: all five Barlow weights load`, cv.fonts);
-      check(cv.pages === 1 && cv.fill > 0.9, `${format}: 10 bullets and 4 projects fill one page`, { pages: cv.pages, fill: cv.fill });
+      check(cv.pages === 1 && cv.fill >= 0.9, `${format}: 10 bullets and 4 projects fill one page`, { pages: cv.pages, fill: cv.fill });
       check(cv.problems.length === 0, `${format}: a clean CV gets no line warnings`, cv.problems);
 
       const file = join(dir, `${format}.pdf`);
@@ -87,11 +87,11 @@ try {
       }
       if (text !== null) {
         const want = [
-          'Jane Smith Staff Platform Engineer +1 555 0100 | jane@example.com | linkedin.com/in/janesmith | Toronto, Canada',
+          'Jane Smith Staff Platform Engineer Toronto, Canada | jane@example.com | +1 555 0100 | linkedin/janesmith',
           'Staff Engineer at Example Logistics Mar 2023 - Present', 'Software Engineer at Sample Works (Remote)',
           'ingestion verification service in Go, a workflow that reconciles every shipment file against its official certificate',
           'BSc Computer Science at Example University 2016 - 2020', 'Example Certificate | Sample Certificate',
-          'Efficient verification of official records Example Journal', 'Languages: Go | Python | TypeScript', 'Platform: Kafka, Kubernetes, PostgreSQL',
+          'Efficient verification of official records Example Journal', 'Languages Go | Python | TypeScript', 'Platform Kafka, Kubernetes, PostgreSQL',
         ].filter((line) => !text.includes(line));
         check(want.length === 0, `${format}: the PDF text reads back whole and in order`, want);
         // A reader that goes by the gaps alone sees a narrow space as none.

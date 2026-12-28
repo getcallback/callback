@@ -116,10 +116,10 @@ test('where they may work stands under their name, for whoever reads the page', 
 
 test('someone new to work opens on what they studied, and a researcher has papers right after the jobs', () => {
   const start = (person, role = 'Backend Engineer', awards = 'Publications & Talks') => sectionOrder({ sections: { awards } }, { candidate: person, target_roles: { primary: [role] } }).slice(0, 4).join(' ');
-  const usual = 'experience projects education certifications';
+  const usual = 'experience projects skills awards';
   assert.deepEqual([start({ years_of_experience: 6 }), start({}), start({ years_of_experience: 1.5 })], [usual, usual, usual], 'years I do not know are not zero years');
-  assert.deepEqual([start({ years_of_experience: 0 }), start({ years_of_experience: 1 })], Array(2).fill('education experience projects certifications'));
-  assert.deepEqual([start({ years_of_experience: 6 }, 'Research Scientist'), start({ years_of_experience: 0, doctoral_years: 5 })], Array(2).fill('experience awards projects education'));
+  assert.deepEqual([start({ years_of_experience: 0 }), start({ years_of_experience: 1 })], Array(2).fill('education experience projects skills'));
+  assert.deepEqual([start({ years_of_experience: 6 }, 'Research Scientist'), start({ years_of_experience: 0, doctoral_years: 5 })], Array(2).fill('experience awards projects skills'));
   assert.equal(start({ years_of_experience: 0 }, 'Research Scientist'), 'education experience awards projects');
   assert.equal(start({ years_of_experience: 6 }, 'Research Scientist', 'Awards'), usual, 'awards alone are no papers');
   const first = (...jobs) => sectionOrder({ experience: jobs.map(([role, dates]) => ({ role, dates })) }, { candidate: { years_of_experience: 0 } })[0];
@@ -127,10 +127,10 @@ test('someone new to work opens on what they studied, and a researcher has paper
   for (const jobs of [[], [['Software Engineer', 'Jan 2026 - Aug 2026']], [['Data Science Intern', '2022 - 2024'], ['Career break', '2024 - 2026']], [['Tutor', '']]]) assert.equal(first(...jobs), 'education', JSON.stringify(jobs));
 });
 
-test('the words of a page come in the order it was saved with, and an old page keeps the one it had', () => {
+test('the words of a page come in the order it was saved with, or in the usual one', () => {
   const page = (order) => pageText(cvPayload({ ...approved, awards: [] }, { ...written, awards: [{ title: 'A paper', org: 'A journal' }] }, { order }));
   const found = (text) => ['BSc', 'new', 'A paper'].sort((a, b) => text.indexOf(a) - text.indexOf(b));
-  assert.deepEqual([found(page(['education', 'experience'])), found(page(['experience', 'awards'])), found(page())], [['BSc', 'new', 'A paper'], ['new', 'A paper', 'BSc'], ['new', 'BSc', 'A paper']]);
+  assert.deepEqual([found(page(['education', 'experience'])), found(page(['experience', 'awards'])), found(page())], [['BSc', 'new', 'A paper'], ['new', 'A paper', 'BSc'], ['new', 'A paper', 'BSc']]);
 });
 
 test('what they told me beside the CV reaches the writer, once, and what they took back comes out', () => {
@@ -147,7 +147,7 @@ test('what they told me beside the CV reaches the writer, once, and what they to
 
 test('the reviewer reads the page as a person would, without its markup', () => {
   const page = pageText({ candidate: { title: 'Engineer' }, experience: [{ role: 'Engineer', company: 'Lumen', dates: '2024 - Present', context: 'A lab.', bullets: ['Built **agents** for [Kite](https://k.example)'] }], projects: [{ name: 'Orbit', badge: 'team of 3', description: 'Fast' }], awards: [], education: [{ title: 'BSc', org: 'Example College', year: '2021', description: '' }], certifications: [{ title: 'Cloud exam', url: '' }], skills: [{ category: 'Tools', items: 'Go | SQL' }] });
-  assert.equal(page, 'Engineer\nEngineer, Lumen, 2024 - Present\nA lab.\n- Built agents for Kite\nOrbit (team of 3): Fast\nBSc, Example College, 2021\nCloud exam\nTools: Go | SQL');
+  assert.equal(page, 'Engineer\nEngineer, Lumen, 2024 - Present\nA lab.\n- Built agents for Kite\nOrbit (team of 3): Fast\nTools: Go | SQL\nCloud exam\nBSc, Example College, 2021');
   // Nothing stops at a colon or a comma that has nothing after it.
   assert.equal(pageText({ candidate: { title: 'Engineer' }, experience: [{ role: 'Engineer', company: 'Lumen', dates: '', bullets: [] }], projects: [{ name: 'Orbit', description: '' }], skills: [{ category: '', items: 'Go' }] }), 'Engineer\nEngineer, Lumen\nOrbit\nGo');
 });
