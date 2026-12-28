@@ -58,7 +58,7 @@ test('no monthly figure for another currency, or once the rates are out of date'
 test('their notice against the start date', () => {
   assert.deepEqual(leaving('2027-01-18', 60, day), { mine: 60, last_day: '2027-02-22', resign_by: null, short_by: 36 }, 'the day to resign has gone');
   assert.equal(leaving('2027-04-05', 30, day).resign_by, '2027-03-05', 'the Friday before, as on the page after they sign');
-  assert.equal(leaving('2027-04-05', 30, day, 'germany').resign_by, '2027-03-01', 'and there a notice ends with the month');
+  assert.equal(leaving('2027-04-05', 30, day, 'germany').resign_by, '2027-02-26', 'one given in March ends with April');
   assert.equal(leaving('2027-04-01', 30, day).short_by, 0);
   assert.equal(leaving('2027-04-01', null, day), null);
 });

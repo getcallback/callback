@@ -20,6 +20,7 @@ import { knownOf, theirWords } from './told.mjs';
 import { shape } from './schema.mjs';
 import { countryOf, visaAnswers } from './sponsor.mjs';
 import { howFar } from './stuck.mjs';
+import { plus, workingDayAfter } from './timeline.mjs';
 import { restWork, wakeWork } from './work.mjs';
 import { isDay } from '../web/src/lib/you/start.mjs';
 
@@ -27,7 +28,6 @@ const PROMPT = path.join(path.dirname(fileURLToPath(import.meta.url)), 'prompts'
 const DAY = 86_400_000;
 const utc = (day) => new Date(`${day}T00:00Z`);
 const iso = (date) => date.toISOString().slice(0, 10);
-const plus = (day, days) => iso(new Date(Date.parse(day) + days * DAY));
 const monthEnd = (day, months = 0) => { const d = utc(day); return iso(new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + months + 1, 0))); };
 /** The same day of the month some months on, or the last one that month has. */
 const monthsOn = (day, months) => [monthEnd(day, months), `${monthEnd(day, months).slice(0, 8)}${day.slice(8)}`].sort()[0];
@@ -54,9 +54,8 @@ export function lastDay(country, day, days) {
     const free = plus(day, 28);
     return Number(free.slice(8)) <= 15 ? `${free.slice(0, 8)}15` : monthEnd(free);
   }
-  const months = Math.round(days / 30);
-  const free = [plus(day, days), monthEnd(day, months)].sort()[0];
-  return monthEnd(free);
+  // Months count from the day the company gets it (BGB, sections 187 and 188): three from 1 July are over after 1 October.
+  return monthEnd(day, Math.round(days / 30));
 }
 
 /** In Germany they register as looking for work three months before the end, or within three days of knowing the end when that is nearer (SGB III, section 38). */
@@ -90,7 +89,7 @@ function letters({ country, now, company, name, dates: { last_day: last, gap }, 
   return [
     gap !== null && gap < 0 && {
       id: 'start', to: company, name: `Ask ${company} for a later start`, subject: `My start date`, note: resigned ? 'Send it today, so they know the day you can come.' : 'Send this one before you resign, so the new date is agreed first.',
-      body: `Hi [the person who sent your offer],\n\nI am looking forward to joining. My notice where I am now runs until ${fullDay(last)}, so I cannot be with you on ${fullDay(start)}.\n\nCould we move my start to ${fullDay(workday(plus(last, 1)))}? I will also ask to leave earlier, and tell you as soon as I know.\n\n${name}`,
+      body: `Hi [the person who sent your offer],\n\nI am looking forward to joining. My notice where I am now runs until ${fullDay(last)}, so I cannot be with you on ${fullDay(start)}.\n\nCould we move my start to ${fullDay(workingDayAfter(last))}? I will also ask to leave earlier, and tell you as soon as I know.\n\n${name}`,
     },
     !resigned && {
       id: 'resign', to: now.company, name: 'Your resignation', subject: german ? null : `Resignation, ${name}`,
@@ -106,7 +105,6 @@ function letters({ country, now, company, name, dates: { last_day: last, gap }, 
     },
   ].filter(Boolean);
 }
-const workday = (day) => (weekend(day) ? workday(plus(day, 1)) : day);
 
 /** The country the new job is in, as the rules name it: the offer says it best, then my study, then the post. '' when none of them does. */
 function jobCountry(kit, home, root) {
