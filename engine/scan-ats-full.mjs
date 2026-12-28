@@ -567,10 +567,14 @@ function isoDay(v) {
   return Number.isNaN(d.getTime()) ? null : d.toISOString().slice(0, 10);
 }
 
-/** Can this checkpoint not be continued with the settings of this run? Says so, because the sweep then starts again. */
+// What was read days ago is no search of today, and the boards it finished would not be asked again.
+const CHECKPOINT_MAX_AGE_MS = 2 * 86_400_000;
+
+/** Can this checkpoint not be continued by this run? Says so, because the sweep then starts again. */
 function resumeRejected(cp, opts, filters) {
   const changed = changedFilterKeys(cp, filters);
-  const why = [checkpointMismatch(cp, opts), changed.length > 0 && `portals.yml ${changed.join(', ')}`].filter(Boolean).join('; ');
+  const old = Date.now() - Date.parse(cp.savedAt) > CHECKPOINT_MAX_AGE_MS;
+  const why = [old && `it is from ${isoDay(cp.savedAt)}`, checkpointMismatch(cp, opts), changed.length > 0 && `portals.yml ${changed.join(', ')}`].filter(Boolean).join('; ');
   if (!why) return false;
   console.error(`⚠️  Checkpoint at ${CHECKPOINT_PATH} does not match this run (${why}). Starting a fresh sweep. The checkpoint will be overwritten.`);
   return true;

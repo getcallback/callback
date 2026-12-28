@@ -39,7 +39,7 @@ export function lookWider(step, { script = path.join(CODE_ROOT, 'engine/scan-ats
       const { postingsKept: found, parkedSources: resting = [] } = result;
       if (found) addWork({ kind: 'read', subject: 'all', label: 'Reading the new jobs' }, root);
       if (result.stoppedByOutage) return reject(new Error('The internet connection was lost. Start the search again, and I continue from there.'));
-      resolve({ found, ...(resting.length && { note: `${both.format(resting.map((name) => SYSTEMS[name]))} asked for a break, so I did not get to all the companies there. Look again later, and I go on from there.` }) });
+      resolve({ found, ...(resting.length && { note: `${both.format(resting.map((name) => SYSTEMS[name]))} asked for a break, so I did not get to all the companies there. Look again within two days, and I go on from there.` }) });
     });
   });
 }

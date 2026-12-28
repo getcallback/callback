@@ -325,7 +325,10 @@ export const whyNoCv = (wrong, words) => (/allowed maximum is/.test(wrong) ? 'I 
 /** What the fact check has against a page, as instructions for whoever wrote it. */
 export function factFixes({ invented = [], unsupportedFacts = [], forbidden = [] }) {
   const said = (source) => (source ? ` Their history says: "${source.replace(/^[-*]\s+/, '')}"` : '');
+  const keptBack = (f) => `Leave out "${f.value}" and everything about it: they keep it back.`;
   const fixes = {
+    'ask-first': keptBack,
+    hidden: keptBack,
     award: (f) => `"${f.value}" is not how their history words this award. Copy its line from the approved CV word for word, and keep it out of the bullets.`,
     drift: (f) => `"${f.value}" claims something their history does not${f.added?.length ? ` (${f.added.join(', ')})` : ''}.${said(f.sourceLine)} Keep to that claim and its verb.`,
     headline: (f) => f.fix,

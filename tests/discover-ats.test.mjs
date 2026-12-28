@@ -48,6 +48,7 @@ eq('collapses runs of punctuation', deriveSlug('Foo & Bar, Inc.'), 'foo-bar-inc'
 eq('empty name → empty', deriveSlug(''), '');
 eq('null → empty', deriveSlug(null), '');
 eq('already-slug unchanged', deriveSlug('mistral'), 'mistral');
+eq('accents are folded', ['Telefónica', 'Zoé', 'Ørsted Straße'].map(deriveSlug), ['telefonica', 'zoe', 'orsted-strasse']);
 
 console.log('\n--- 2. parseCompanyInput ---');
 
@@ -90,6 +91,12 @@ eq('common vendors probed first', b1.candidates.slice(0, 3).map(c => c.vendor), 
 eq('GH careers_url', b1.candidates[0].careers_url, 'https://job-boards.greenhouse.io/adyen');
 eq('Ashby careers_url', b1.candidates[1].careers_url, 'https://jobs.ashbyhq.com/adyen');
 eq('Lever careers_url', b1.candidates[2].careers_url, 'https://jobs.lever.co/adyen');
+
+const bTwo = buildCandidateUrls({ name: 'Scale AI' }, ['gh', 'lever']);
+eq('two words are tried with a dash and as one', bTwo.candidates.map(c => c.slug), ['scale-ai', 'scaleai', 'scale-ai', 'scaleai']);
+const zoe = buildCandidateUrls({ name: 'Zoé' });
+eq('a name with an accent is never cut short', [...new Set(zoe.candidates.map(c => c.slug))], ['zoe']);
+eq('one word is asked once at each vendor', zoe.candidates.length, b1.candidates.length);
 
 const b2 = buildCandidateUrls({ name: 'X', slug: 'bad/slug' });
 eq('unsafe slug builds NO candidate URLs (SSRF guard)', b2.candidates.length, 0);
@@ -345,7 +352,7 @@ ok('all-404 → not reported as unknown', !/status unknown/i.test(all404.unresol
 ok('all-404 → no advice to re-run the same probe', !/errors\[\] and re-run/i.test(all404.unresolved.reason));
 ok('all-404 → says no board was found', /no .*board found/i.test(all404.unresolved.reason));
 ok('all-404 → each error is marked definitive',
-  all404.unresolved.errors.length === 3 && all404.unresolved.errors.every(e => e.definitive === true));
+  all404.unresolved.errors.length === 6 && all404.unresolved.errors.every(e => e.definitive === true));
 
 const all410 = await resolveCompany({ name: 'Gone Co' },
   { vendors: SLUG_VENDORS, includeWorkday: false, ctx: httpErrorCtx({ gh: 410, ashby: 410, lever: 410 }) });
@@ -356,6 +363,7 @@ const all503 = await resolveCompany({ name: 'Flaky Co' },
 ok('all-503 → still reported as unknown', /status unknown/i.test(all503.unresolved.reason));
 ok('all-503 → still advises a re-run', /re-run/i.test(all503.unresolved.reason));
 ok('all-503 → errors are not marked definitive', all503.unresolved.errors.every(e => e.definitive !== true));
+eq('all-503 → the second form of the name is not asked of a vendor that is down', all503.unresolved.errors.map(e => e.vendor), SLUG_VENDORS);
 
 const mixed = await resolveCompany({ name: 'Mixed Co' },
   { vendors: SLUG_VENDORS, includeWorkday: false, ctx: httpErrorCtx({ gh: 404, ashby: 503, lever: 404 }) });
@@ -436,7 +444,7 @@ const ghEmptyCtx = () => ({
   fetchJson: async () => ({ jobs: [] }),
   fetchText: async () => { throw new Error('unused'); },
 });
-const ghEmpty = await resolveCompany({ name: 'Real But Jobless Co' },
+const ghEmpty = await resolveCompany({ name: 'Jobless' },
   { vendors: ['gh'], includeWorkday: false, ctx: ghEmptyCtx() });
 ok('Greenhouse-only, genuinely empty → still reported as "board(s) found"',
   /board\(s\) found/i.test(ghEmpty.unresolved.reason));

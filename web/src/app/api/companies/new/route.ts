@@ -3,7 +3,7 @@ import { agent, readJobs } from "@/lib/agent/server";
 import type { AgentJob, KnownCompany, NewCompany } from "@/lib/agent/types";
 import { callbackRoot } from "@/lib/callback";
 import { readJsonObject } from "@/lib/json-body";
-import { readPortals } from "@/lib/you/server";
+import { listBusy, readPortals } from "@/lib/you/server";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -28,6 +28,10 @@ export async function POST(req: Request) {
   const names: unknown[] = Array.isArray(body?.names) ? body.names : [];
   const chosen = [...companies, ...known.filter(({ entries }) => entries)].filter(({ name }) => names.includes(name));
   if (!chosen.length) return NextResponse.json({ error: "Choose at least one company." }, { status: 400 });
-  await watching.watchCompanies(chosen, callbackRoot());
+  try {
+    await watching.watchCompanies(chosen, callbackRoot());
+  } catch (err) {
+    return NextResponse.json({ error: listBusy(err) ?? (err as Error).message }, { status: 409 });
+  }
   return NextResponse.json(await readPortals());
 }

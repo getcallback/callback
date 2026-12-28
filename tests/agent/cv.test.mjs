@@ -259,6 +259,8 @@ test('a rejected claim goes back with what the history says', () => {
   assert.match(text, /\(led\)\. Their history says: "Helped with the launch"/);
   assert.match(text, /The tool "Rust"/);
   assert.match(text, /Take out "Project X"/);
+  const back = factFixes({ unsupportedFacts: [{ kind: 'ask-first', value: 'Pantry Jar', id: 'pantry-jar' }, { kind: 'hidden', value: 'Harbor Scanner', id: 'harbor-scanner' }] });
+  assert.equal(back, 'Leave out "Pantry Jar" and everything about it: they keep it back.\nLeave out "Harbor Scanner" and everything about it: they keep it back.');
 });
 
 test('a CV without an email takes the one they told me, and says what is missing when there is none', async (t) => {

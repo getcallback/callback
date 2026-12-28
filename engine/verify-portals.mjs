@@ -625,7 +625,7 @@ async function verifyOne(company, { fetchJson, fetchText, providers, httpCtx }) 
  *
  * @param {string} filePath - Path to a portals.yml.
  * @param {{fetchJson?: Function}} [deps]
- * @returns {Promise<{found: boolean, results: Array<object>}>} found=false when the file is absent.
+ * @returns {Promise<{found: boolean, results: Array<object>}>} found=false when the file is absent. Each row says in `list` which of the two it is from.
  */
 export async function verifyPortalsFile(
   filePath,
@@ -633,10 +633,10 @@ export async function verifyPortalsFile(
 ) {
   if (!existsSync(filePath)) return { found: false, results: [] };
   const config = loadYaml(readFileSync(filePath, 'utf-8'));
-  const entries = [
-    ...(Array.isArray(config?.tracked_companies) ? config.tracked_companies : []),
-    ...(Array.isArray(config?.job_boards) ? config.job_boards : []),
-  ];
-  const results = await verifyCompanies(entries, { fetchJson, providers, httpCtx });
+  const results = [];
+  for (const list of ['tracked_companies', 'job_boards']) {
+    const rows = await verifyCompanies(config?.[list], { fetchJson, providers, httpCtx });
+    results.push(...rows.map((row) => ({ ...row, list })));
+  }
   return { found: true, results };
 }

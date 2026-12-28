@@ -33,6 +33,7 @@ import { getCallbackRoot } from './path-resolver.mjs';
 import { isSmallBoard, smallBoardDetail } from './lib/small-board.mjs';
 import { findBlacklistEntry, loadBlacklist } from './scan.mjs';
 import { BOARD_URL_BUILDERS, SLUG_RE } from './lib/ats-board-url.mjs';
+import { asciiFold } from './lib/ascii-fold.mjs';
 
 const DATA_ROOT = getCallbackRoot();
 const PORTALS_PATH = process.env.CALLBACK_PORTALS || join(DATA_ROOT, 'portals.yml');
@@ -97,15 +98,13 @@ Input YAML shape:
       workday: { tenant: salesforce, site: External_Career_Site }`;
 
 /**
- * Lowercase, so an Ashby board like DeepL needs an explicit `slug` in the input.
+ * Lowercase, so an Ashby board like DeepL needs an explicit `slug` in the input. Without its accents: "Zoé"
+ * is zoe, and never zo, which can be another company.
  * @param {string} name
  * @returns {string}
  */
 export function deriveSlug(name) {
-  return String(name || '')
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-|-$/g, '');
+  return asciiFold(name).replace(/ /g, '-');
 }
 
 /**
@@ -172,19 +171,20 @@ export function parseCompanyInput(rawYaml, cliNames = []) {
 }
 
 /**
- * The addresses to try for one company. SLUG_RE is checked before a slug goes into any address, so an
- * input cannot choose the host. `skipped` lists vendors that failed this, `unsupported` those whose
- * provider does not accept the shape of the slug.
+ * The addresses to try for one company: its name with dashes between the words, and as one word. SLUG_RE is
+ * checked before a slug goes into any address, so an input cannot choose the host. `skipped` lists vendors
+ * that failed this, `unsupported` those whose provider does not accept the shape of the slug.
  * @param {{name:string, slug?:string}} company
  * @param {string[]} [vendors]  Subset of VENDOR_ORDER.
  * @returns {{candidates: {vendor:string, slug:string, careers_url:string}[], skipped: string[], unsupported: string[]}}
  */
 export function buildCandidateUrls(company, vendors = VENDOR_ORDER) {
-  const slug = company.slug || deriveSlug(company.name);
+  const dashed = deriveSlug(company.name);
+  const slugs = company.slug ? [company.slug] : [...new Set([dashed, dashed.replace(/-/g, '')])];
   const candidates = [];
   const skipped = [];
   const unsupported = [];
-  for (const vendor of vendors) {
+  for (const [vendor, slug] of vendors.flatMap((one) => slugs.map((form) => [one, form]))) {
     const cfg = VENDORS[vendor];
     if (!cfg) continue;
     if (!SLUG_RE.test(slug)) {
@@ -209,7 +209,7 @@ export function buildCandidateUrls(company, vendors = VENDOR_ORDER) {
     }
     candidates.push({ vendor, slug, careers_url });
   }
-  return { candidates, skipped, unsupported };
+  return { candidates, skipped: [...new Set(skipped)], unsupported: [...new Set(unsupported)] };
 }
 
 // Workday's site names hold letters, digits, `_` and `-`; an instance is wdNN.
@@ -534,9 +534,14 @@ export async function resolveCompany(company, { vendors = VENDOR_ORDER, ctx, inc
   const triedVendors = [];
   const emptyBoards = [];
   const errors = [];
+  // Asking again cannot change the answer: a 404 or 410 says that the board is not there, a refused
+  // redirect says "not this slug". The second does not prove that there is no board, so it gets its own message.
+  const isSettled = (e) => isDefinitiveAbsence(e) || e.refusedRedirect === true;
 
   for (const candidate of candidates) {
-    triedVendors.push(candidate.vendor);
+    // A vendor that did not answer for one form of the name is not asked for the other.
+    if (errors.some((e) => e.vendor === candidate.vendor && !isSettled(e))) continue;
+    if (!triedVendors.includes(candidate.vendor)) triedVendors.push(candidate.vendor);
     const result = await probeVendor(company, candidate, ctx);
     if (result.status === 'match') {
       const cfg = VENDORS[candidate.vendor];
@@ -585,9 +590,6 @@ export async function resolveCompany(company, { vendors = VENDOR_ORDER, ctx, inc
   const workdayHintProvided = includeWorkday
     && (typeof company.workday === 'string' ? !!company.workday.trim()
       : (company.workday && typeof company.workday === 'object'));
-  // Asking again cannot change the answer: a 404 or 410 says that the board is not there, a refused
-  // redirect says "not this slug". The second does not prove that there is no board, so it gets its own message.
-  const isSettled = (e) => isDefinitiveAbsence(e) || e.refusedRedirect === true;
   const reason = emptyBoards.length
     ? 'board(s) found but currently list 0 jobs — re-run later or force-add manually'
     // One failure that can pass leaves the question open, so say "unknown" and not "no board".
@@ -596,7 +598,7 @@ export async function resolveCompany(company, { vendors = VENDOR_ORDER, ctx, inc
       // A redirect: the slug is the thing to correct.
       : (errors.length && !coords && errors.some((e) => e.refusedRedirect))
         ? 'vendor(s) redirected off-tenant ('
-          + errors.filter((e) => e.refusedRedirect).map((e) => e.vendor).join(', ')
+          + [...new Set(errors.filter((e) => e.refusedRedirect).map((e) => e.vendor))].join(', ')
           + ') — the slug is wrong, or no board exists under it. The same probe '
           + 'will redirect again, so set an explicit `slug` and re-run.'
         : (workdayHintProvided && !coords)

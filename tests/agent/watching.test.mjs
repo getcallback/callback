@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { checkBoards, fixBoards, loadBoardCheck, knownCompanies, newCompanies, openSystems, watchCompanies } from '../../agent/watching.mjs';
+import { changeList, checkBoards, fixBoards, loadBoardCheck, knownCompanies, newCompanies, openSystems, watchCompanies } from '../../agent/watching.mjs';
 import { loadEmployers } from '../../agent/employers.mjs';
 import { saveConnections } from '../../agent/network.mjs';
 import { lookWider, stepReader } from '../../agent/wider.mjs';
@@ -82,6 +82,26 @@ test('a dead page is found once a week and put right only when asked', async (t)
   assert.ok(!later.broken.some(({ name }) => name === 'Otter Labs'), 'left as it was, so not brought up again');
 });
 
+test('a fix that would damage the list is not saved, and one of two with the same name is found by its list', async (t) => {
+  const { root, portals } = folder(t);
+  const broken = (...list) => writeFileSync(path.join(root, 'data', 'board-check.json'), JSON.stringify({ at: '2026-12-24T07:00:00Z', left: [], broken: list }));
+  const moved = { name: 'Moved', kind: 'moved', row: { name: 'Moved', list: 'tracked_companies', ats: 'lever', slug: 'moved-old', status: 'missing', suggested: { ats: 'ashby', slug: 'moved' } } };
+  // A note over two lines, as a person writes it.
+  const byHand = PORTALS.replace('moved-old\n', 'moved-old\n    notes: Met their recruiter at a fair,\n      she said to write in May\n');
+  writeFileSync(path.join(root, 'portals.yml'), byHand);
+  broken(moved);
+  await assert.rejects(fixBoards(['Moved'], root), /^Error: I could not change your list without damaging it, so it is as it was: .*by hand\.$/);
+  assert.deepEqual([portals(), loadBoardCheck(root).broken.length], [byHand, 1], 'nothing is saved, and it stays on the list of what is wrong');
+
+  const twice = PORTALS.replace('Quiet Board', 'Slow');
+  writeFileSync(path.join(root, 'portals.yml'), twice);
+  broken({ name: 'Slow', kind: 'unreadable', row: { name: 'Slow', list: 'job_boards', status: 'skipped' } });
+  await fixBoards(['Slow'], root);
+  assert.equal(portals(), twice.replace(/(quiet\.example\n {4}enabled: )true/, '$1false'));
+
+  await assert.rejects(changeList(root, (text) => text.replace(/ {2}- name: Gone[^]*?enabled: true\n/, '')), /could not change your list/, 'an entry that got lost');
+});
+
 test('a company to watch is looked for on the systems that let software in', () => {
   assert.equal(openSystems(), 'gh,ashby,lever,workable,recruitee,breezy,join,workday');
 });
@@ -136,6 +156,6 @@ test('the long search says how far it is, and an internet that went away is said
   await assert.rejects(ends({ postingsKept: 1, stoppedByOutage: true }), /internet connection was lost/);
   assert.equal(reading(), 1, 'what was found before the connection went is read');
   const { found, note } = await ends({ postingsKept: 12, parkedSources: ['greenhouse', 'lever'] });
-  assert.deepEqual([found, note], [12, 'Greenhouse and Lever asked for a break, so I did not get to all the companies there. Look again later, and I go on from there.']);
+  assert.deepEqual([found, note], [12, 'Greenhouse and Lever asked for a break, so I did not get to all the companies there. Look again within two days, and I go on from there.']);
   await assert.rejects(sweep('process.exitCode = 1'), /continue from there/);
 });
