@@ -21,7 +21,8 @@ jobs:
       matrix:
         os: ${{ fromJSON(github.event_name == 'push' && '["ubuntu-latest"]' || '["ubuntu-latest", "macos-latest", "windows-latest"]') }}
     # shortcut: GitHub's Macs with Apple silicon are so few that a run waited for an hour or never got one, and its Intel Macs with macOS 26
-    # freeze now and then (actions/runner-images#15596). Those with macOS 15 do neither. Back to `matrix.os` when GitHub takes them away.
+    # freeze now and then (actions/runner-images#15596). Those with macOS 15 come soonest. Back to `matrix.os` when GitHub takes them away.
+    # When none of them comes for fifteen minutes, GitHub stops the job without a log: start it again.
     runs-on: ${{ matrix.os == 'macos-latest' && 'macos-15-intel' || matrix.os }}
     timeout-minutes: 30
     defaults:
