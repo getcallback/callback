@@ -274,7 +274,7 @@ export function rowOf(entry, today, work = null) {
   if (wrote) return say(since);
   if (day && stage === "interview" && (!message || ((owes || test) && day >= today))) return say(callWords(day, time, there), clash ? unnamed(`Overlaps with ${clash.company}`) : closing);
   if (inPlay(entry) && !yours) return say(waits ? since : next);
-  if (inPlay(entry)) return say(!owes && due && due < today && message && "purpose" in message && message.purpose !== "reply" ? `Due since ${midSentence(dayWords(due))}` : since);
+  if (inPlay(entry)) return say(!owes && due && due < today && message && "purpose" in message && message.purpose !== "reply" ? `Due since ${midSentence(dayWords(due, new Date(`${today}T12:00`)))}` : since);
   if (stage === "closed") return say(entry.no_answer ? null : next); // the group says it already
   if (late) return say(null);
   if (stage === "looked" && work) return work === "failed" ? { ...say("I stopped halfway"), act: "Try again" } : say(work === "waiting" ? "It waits for Claude" : "I am getting it ready");

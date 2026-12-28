@@ -20,9 +20,9 @@ jobs:
       fail-fast: false
       matrix:
         os: ${{ fromJSON(github.event_name == 'push' && '["ubuntu-latest"]' || '["ubuntu-latest", "macos-latest", "windows-latest"]') }}
-    # shortcut: GitHub's Macs with Apple silicon are so few that a run waited for an hour or never got one. Its Intel Macs with the same
-    # macOS start at once. Back to `matrix.os` when GitHub takes the Intel ones away.
-    runs-on: ${{ matrix.os == 'macos-latest' && 'macos-26-intel' || matrix.os }}
+    # shortcut: GitHub's Macs with Apple silicon are so few that a run waited for an hour or never got one, and its Intel Macs with macOS 26
+    # freeze now and then (actions/runner-images#15596). Those with macOS 15 do neither. Back to `matrix.os` when GitHub takes them away.
+    runs-on: ${{ matrix.os == 'macos-latest' && 'macos-15-intel' || matrix.os }}
     timeout-minutes: 30
     defaults:
       run:
@@ -35,6 +35,8 @@ jobs:
         with:
           node-version: 24
       - name: Install Callback the way a person does
+        env: # the older Mac starts with older tools, and those leave dictation out of the window
+          DEVELOPER_DIR: ${{ matrix.os == 'macos-latest' && '/Applications/Xcode_26.3.app/Contents/Developer' || '' }}
         run: node setup.mjs
       - name: The app answers
         run: curl --fail --silent --show-error --location --output /dev/null http://localhost:3100
