@@ -181,6 +181,9 @@ const CREW = /^(?:peopl|perso|engin|devel|desig|analy|scien|resea|stude|frien|co
 const CONTACT = /^\W*(?:phone|mobile|tel\w*|e-?mail|linkedin|github|portfolio|address)\b/i;
 /** "Raised the marks in 4 years" says how long a change took, and "taught for 9 years" how long the work was. */
 const CHANGED = new Set(['in', 'over']);
+/** What stands around a figure, each time it is there: the two words before it and the one after, unless that one only links. */
+const around = (text, { said }) => { const [all, own] = [text, said].map((part) => ` ${(flat(inDigits(part)).match(/[\p{L}\p{N}$€£₹%]+(?:[.,']\p{N}+)*/gu) ?? []).join(' ')} `); return all.split(own).slice(1).map((after, i) => [/^(?:before|after) /.test(after) || !LINK.test(after.split(' ')[0]) ? after.split(' ')[0] : '', all.split(own)[i].trim().split(' ').slice(-2).join(' ')]); };
+const inTheirWords = (line, said, theirs, one) => around(line, said).some((mine) => around(theirs, one).some((own) => mine.some((words, i) => words && words === own[i])));
 const unlike = (one, other) => one.role && other.role && one.role !== other.role;
 const fits = (said, own) => !unlike(said, own) && !(said.per && own.per && said.per !== own.per);
 const shares = (one, other) => one.nouns.filter((noun) => other.nouns.includes(noun)).length;
@@ -232,7 +235,9 @@ function proofs(line, own) {
     const career = !best && said.years && right.find(({ part }) => part.has.has(start('experience')));
     if (career) return { said, why: 'unsure', by: career.one };
     if (!best) return elsewhere;
-    const first = top.find(({ part, one }) => !rivals.some((other) => other.part === part && !unlike(said, other.one) && shares(said, other.one) >= shares(said, one) && inPlace(part, other.one) > inPlace(part, one) * 1.1));
+    // "Over 8 weeks, against 1 week before" has two lengths of time. The words right before or after one say which is meant.
+    const same = (part, one) => said.kind === 'time' && inTheirWords(line, said, part.line, one);
+    const first = top.find(({ part, one }) => same(part, one) || !rivals.some((other) => other.part === part && !unlike(said, other.one) && (same(part, other.one) || (shares(said, other.one) >= shares(said, one) && inPlace(part, other.one) > inPlace(part, one) * 1.1))));
     if (!first) return elsewhere;
     // "The yearly bill" is not the monthly one.
     const when = said.per ? (first.one.per ? [] : [said.per]) : first.part.periods.size ? [...periods] : [];
