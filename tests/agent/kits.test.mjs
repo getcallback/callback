@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
@@ -8,13 +8,14 @@ import { claudeEnv } from '../../agent/account.mjs';
 import { saveOwners } from '../../agent/boards.mjs';
 import { keepEdit } from '../../agent/habits.mjs';
 import { saveRead } from '../../agent/job-reads.mjs';
-import { fromLastTime, holdsUp, loadKit, readJson, readShared, saveKit, shareAnswer, studyDoubt, whereFound, writeWhole } from '../../agent/kits.mjs';
+import { asOneStep, fromLastTime, holdsUp, loadKit, readJson, readShared, saveKit, shareAnswer, studyDoubt, whereFound, writeWhole } from '../../agent/kits.mjs';
 import { findLogos, loadLogos } from '../../agent/logos.mjs';
 import { markThese } from '../../agent/more-on-cvs.mjs';
 import { keepAsk } from '../../agent/network.mjs';
 import { answerQuestion, changeAsked } from '../../agent/questions.mjs';
 import { saveSettle } from '../../agent/settle.mjs';
 import { scanSources } from '../../agent/sources.mjs';
+import { dropTest } from '../../agent/test-task.mjs';
 import { listWork } from '../../agent/work.mjs';
 
 const ask = (question, extra = {}) => ({ question, answer: '', needs_you: true, options: [], ...extra });
@@ -80,6 +81,16 @@ test('a write that fails leaves the file as it was, and nothing beside it', (t) 
   mkdirSync(path.join(root, 'taken')); // a folder in the file's place, so the last step cannot work
   assert.throws(() => writeWhole(path.join(root, 'taken'), 'x'));
   assert.deepEqual(readdirSync(root), ['taken']);
+});
+
+test('a folder that is closed to me is told in words for them, and the log still says what the system said', { skip: process.platform === 'win32' }, (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), 'kits-'));
+  t.after(() => { chmodSync(root, 0o755); rmSync(root, { recursive: true, force: true }); });
+  chmodSync(root, 0o555);
+  const file = path.join(root, 'circle.json');
+  for (const save of [() => writeWhole(file, 'x'), () => writeWhole(path.join(root, 'data', 'circle.json'), 'x'), () => asOneStep(file, () => {})]) {
+    assert.throws(save, (err) => /^This computer does not let me write/.test(err.message) && err.code === 'EACCES' && err.path.startsWith(root));
+  }
 });
 
 test('the app and the worker saving at the same moment lose nothing of each other', async (t) => {
@@ -148,6 +159,22 @@ test('a save that waits for its turn reads what the other one wrote, and keeps i
   assert.deepEqual((await during('applications/002.json', drives, answers('fact', { same: 'do you have a forklift badge' }, 'No'))).answers.map((a) => a.answer), ['No', 'Yes']);
   const { cv: read } = await during('applications/002.json', { cv: { ...asked, review: { doubts: ['Which school?'] } } }, answers('line', { line }, 'yes'));
   assert.deepEqual([read.new_wording, read.review.doubts], [[], ['Which school?']]);
+});
+
+test('a test taken off the list does not undo what somebody else writes there at that moment', async (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), 'kits-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const [log, ready] = [path.join(root, 'data', 'assessments.tsv'), path.join(root, 'ready')];
+  const row = (n, what) => `2027-01-02\tQuill\t${n}\tFrom the company\t${what}\t-\t-\t\ttake-home\n`;
+  writeWhole(log, row(1, 'A map'));
+  const code = `const [, kits, file, ready, more] = process.argv; const { asOneStep, readText, writeWhole } = await import(kits);
+    asOneStep(file, () => { const now = readText(file); writeWhole(ready, ''); Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 500); writeWhole(file, now + more); });`;
+  const other = spawn(process.execPath, ['--input-type=module', '-e', code, new URL('../../agent/kits.mjs', import.meta.url).href, log, ready, row(2, 'A queue')], { stdio: 'inherit' });
+  const over = new Promise((done) => other.on('exit', done));
+  while (!existsSync(ready)) await new Promise((next) => setTimeout(next, 10));
+  dropTest('1', root);
+  await over;
+  assert.equal(readFileSync(log, 'utf8'), row(2, 'A queue'));
 });
 
 test('a study holds up only when it says apply and finds nothing against the job', () => {

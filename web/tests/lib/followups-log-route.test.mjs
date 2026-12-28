@@ -6,6 +6,9 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { tmpdir } from "node:os";
 import "../helpers/web-ts-alias-loader.mjs";
 
 const { POST } = await import("../../src/app/api/followups/log/route.ts");
@@ -17,3 +20,22 @@ for (const channel of [20261124, true, {}, ["Email"]]) {
     assert.equal((await res.json()).error, "channel must be a string");
   });
 }
+
+test("a full disk leaves the follow-ups as they were, and says that nothing was saved", async (t) => {
+  const file = path.join(fs.mkdtempSync(path.join(tmpdir(), "followups-")), "follow-ups.md");
+  process.env.CALLBACK_FOLLOWUPS = file;
+  t.after(() => { delete process.env.CALLBACK_FOLLOWUPS; fs.rmSync(path.dirname(file), { recursive: true, force: true }); });
+  const save = () => POST(new Request("http://127.0.0.1/api/followups/log", { method: "POST", body: JSON.stringify({ appNum: 1, company: "Acme", channel: "Email" }) }));
+  assert.equal((await save()).status, 200);
+  const before = fs.readFileSync(file, "utf8");
+  for (const name of ["writeFileSync", "appendFileSync"]) {
+    const write = fs[name];
+    t.mock.method(fs, name, (to, text, ...rest) => {
+      if (!String(to).includes("follow-ups.md") || String(to).includes(".lock")) return write(to, text, ...rest);
+      write(to, String(text).slice(0, String(text).length / 2), ...rest);
+      throw Object.assign(new Error("no space left on device"), { code: "ENOSPC" });
+    });
+  }
+  assert.equal((await save()).status, 500);
+  assert.equal(fs.readFileSync(file, "utf8"), before);
+});

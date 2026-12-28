@@ -21,7 +21,7 @@ import { renameSyncWithRetry } from '../engine/lib/rename-retry.mjs';
 import { isOld, readAccounts, signedIn, wasRefused } from './account.mjs';
 import { awayIn, backAt, BUSY, claudeIsAway, ClaudeLimitError, MISSING, OLD, OUT, whyAway } from './claude.mjs';
 import { tidyReads } from './job-reads.mjs';
-import { asOneStep, isUnsaved, readJson, readShared, readText, writeWhole } from './kits.mjs';
+import { asOneStep, isUnsaved, readJson, readShared, readText, whyUnsaved, writeWhole } from './kits.mjs';
 import { isOnline, NO_LINE } from './online.mjs';
 import { waitWords } from '../web/src/lib/when-back.mjs';
 
@@ -289,9 +289,7 @@ async function claimWorker(root) {
 /** A failure in a sentence for the user. Anything that is not one of ours stays in the worker's log. */
 export function reasonFor(err) {
   if (err instanceof ClaudeLimitError) return whyAway(err);
-  if (/^(ENOSPC|EDQUOT)$/.test(err.code)) return 'There is no room left on this computer, so I could not save my work. Make some room, then try again.';
-  if (/^(EACCES|EPERM|EROFS)$/.test(err.code)) return 'This computer does not let me write in my own folder, so I could not save my work. Restart it, then try again.';
-  return err.name === 'Error' && !err.code && !err.cmd ? err.message : 'It stopped before the end. What I finished is saved, so try again.';
+  return whyUnsaved(err) ?? (err.name === 'Error' && !err.code && !err.cmd ? err.message : 'It stopped before the end. What I finished is saved, so try again.');
 }
 
 /** Why a step they sit and wait for stopped. `limit`: Claude is away, so I go on by myself (`resumeSteps`). `held`: how often in a row it was, up to now. */

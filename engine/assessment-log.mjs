@@ -11,11 +11,13 @@
  *      node engine/assessment-log.mjs             (JSON)
  */
 
-import { readFileSync, existsSync, appendFileSync, mkdirSync } from 'fs';
-import { join, dirname } from 'path';
+import { readFileSync, existsSync } from 'fs';
+import { join } from 'path';
 import { getCallbackRoot } from './path-resolver.mjs';
 import { localToday } from './lib/local-today.mjs';
 import { isMainModule } from './lib/is-main-module.mjs';
+import { withPipelineLock } from './pipeline-lock.mjs';
+import { replaceUserFile } from './tracker-utils.mjs';
 
 const CALLBACK = getCallbackRoot();
 const LOG_PATH = join(CALLBACK, 'data/assessments.tsv');
@@ -182,7 +184,7 @@ export function openTakeHomes(rows, { now = new Date() } = {}) {
   });
 }
 
-function addEntry(args, mode = 'add') {
+async function addEntry(args, mode = 'add') {
   const fields = {};
   for (let i = 0; i < args.length; i++) {
     const m = args[i].match(/^--(company|report|platform|subject|kind|deadline|deliverable|submitted-at)(?:=([\s\S]*))?$/);
@@ -223,22 +225,16 @@ function addEntry(args, mode = 'add') {
     console.error(USAGE);
     process.exit(1);
   }
-  mkdirSync(dirname(LOG_PATH), { recursive: true });
-  let prefix;
-  let eol = '\n';
-  if (existsSync(LOG_PATH)) {
-    const existing = readFileSync(LOG_PATH, 'utf-8');
-    // A file with Windows line ends keeps them in every row.
-    if (existing.includes('\r\n')) eol = '\r\n';
-    prefix = existing.endsWith('\n') || existing === '' ? '' : eol;
-  } else {
-    prefix = HEADER_COMMENT + '\n';
-  }
-  appendFileSync(LOG_PATH, prefix + row + eol);
+  // The app and the agent can both be adding a row, and a full disk must not leave half of one.
+  await withPipelineLock(LOG_PATH, () => {
+    const before = existsSync(LOG_PATH) ? readFileSync(LOG_PATH, 'utf-8') : HEADER_COMMENT + '\n';
+    const eol = before.includes('\r\n') ? '\r\n' : '\n'; // a file with Windows line ends keeps them in every row
+    replaceUserFile(LOG_PATH, before + (before === '' || before.endsWith('\n') ? '' : eol) + row + eol);
+  });
   console.log(JSON.stringify({ added: true, row: row.split('\t') }, null, 2));
 }
 
-function main() {
+async function main() {
   const args = process.argv.slice(2);
 
   if (args.includes('--help') || args.includes('-h')) {
@@ -270,7 +266,7 @@ function main() {
     process.exit(1);
   }
 
-  if (args[0] === 'add' || args[0] === 'submit') { addEntry(args.slice(1), args[0]); return; }
+  if (args[0] === 'add' || args[0] === 'submit') return addEntry(args.slice(1), args[0]);
 
   const content = existsSync(LOG_PATH) ? readFileSync(LOG_PATH, 'utf-8') : '';
   const { rows, malformed } = parseAssessments(content);
@@ -278,5 +274,5 @@ function main() {
 }
 
 if (isMainModule(import.meta.url)) {
-  main();
+  await main();
 }

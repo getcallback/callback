@@ -1,5 +1,5 @@
 /** Opus's full judgment of one job, saved as the engine's report and a tracker row. */
-import { copyFileSync, existsSync, readdirSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, readdirSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as yaml from 'js-yaml';
@@ -338,7 +338,7 @@ async function fileReport({ job, markdown, score, note, number: kept = null }, r
     const date = kept && job.tracked?.date && job.tracked.status !== 'Evaluated' ? job.tracked.date : today();
     const notes = [cell(note), job.posted ? `posted: ${job.posted}` : null].filter(Boolean).join('; ');
     const line = path.join(additions, `${number}-${slug(job.company)}.tsv`);
-    writeFileSync(line, [
+    writeWhole(line, [
       ['num', 'date', 'company', 'role', 'status', 'score', 'pdf', 'report', 'notes', 'url'],
       [Number(number), date, cell(job.company) || '?', cell(job.title), 'Evaluated', score ? `${score.toFixed(1)}/5` : 'N/A', '❌', `[${number}](reports/${name})`, notes, job.url],
     ].map((row) => row.join('\t')).join('\n'));

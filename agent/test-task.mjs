@@ -10,7 +10,7 @@ import { askClaude } from './claude.mjs';
 import { whoHires } from './companies.mjs';
 import { run } from './evaluate.mjs';
 import { inventedNumber, plainPauses, problems, within } from './grounding.mjs';
-import { loadKit, readText, saveKit, writeWhole } from './kits.mjs';
+import { asOneStep, loadKit, readText, saveKit, writeWhole } from './kits.mjs';
 import { knownOf, theirWords } from './told.mjs';
 import { readProfile } from './person.mjs';
 import { list, shape } from './schema.mjs';
@@ -40,9 +40,11 @@ export async function addTest(n, test, root = getCallbackRoot()) {
 /** Take the last line about this test that `is` picks out of the log. */
 function takeLine(n, root, is) {
   const file = path.join(root, 'data', 'assessments.tsv');
-  const lines = readText(file).split('\n');
-  const last = lines.findLastIndex((line) => { const [row] = parseAssessments(line).rows; return row && is(row) && Number(row.reportNum) === Number(n); });
-  if (last !== -1) writeWhole(file, lines.toSpliced(last, 1).join('\n'));
+  asOneStep(file, () => {
+    const lines = readText(file).split('\n');
+    const last = lines.findLastIndex((line) => { const [row] = parseAssessments(line).rows; return row && is(row) && Number(row.reportNum) === Number(n); });
+    if (last !== -1) writeWhole(file, lines.toSpliced(last, 1).join('\n'));
+  });
 }
 
 /** It was no test after all, or not this one. */
