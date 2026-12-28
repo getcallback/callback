@@ -85,6 +85,7 @@ test("the CLI's own error text is what the client is told", () => {
 
 test("a change made in another tab is said in the user's words, with where it stands now", () => {
   assert.equal(clientErrorMessage({ error: "Tracker #7 is now Interview, not Applied; review it again before retrying", code: "status-changed", currentStatus: "Interview" }), "This changed after you opened the page. It now says “Interviewing”.");
+  assert.match(clientErrorMessage({ error: "Cannot write tracker at /home/someone/callback/data/applications.md: ENOSPC", code: "write-failure" }), /^This computer did not let me save that\. Check that there is room/);
   assert.doesNotMatch(clientErrorMessage({ error: "#7 has no logged status change to undo", code: "nothing-to-undo" }), /#7|logged/);
 });
 

@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { loadYaml } from '../../engine/lib/yaml-document.mjs';
 import { answersFor, yearsWords } from '../../web/src/lib/you/start.mjs';
 import { checkAnswer, checkIntro, copy, doctorateIn, namesTitle, take } from '../../agent/first-ai.mjs';
@@ -722,6 +724,14 @@ test('a day their CV or a correction names stands beside the permit question, an
   assert.equal((await settled({ picked: ['tied'], ends: '' })).ends, undefined, 'a day they take out is gone');
   assert.equal((await settled({ picked: ['free'] })).ends, undefined);
   for (const ends of ['0028-02-26', '20280-02-2', '2028-02']) await assert.rejects(settled({ picked: ['tied'], ends }), /a year of four figures/, 'a slip is never read as a permit with no end');
+});
+
+test('a full disk leaves no half CV, which would stay for good', (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), 'half-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const code = `const { writeSetup } = await import(${JSON.stringify(new URL('../../agent/first-meeting.mjs', import.meta.url).href)}); await writeSetup(${JSON.stringify(root)}, { cv: { markdown: 'Nour Example. '.repeat(40) } }, {}).catch((err) => console.log(err.code));`;
+  const { stdout } = spawnSync(process.execPath, ['--require', fileURLToPath(new URL('../helpers/full-disk.cjs', import.meta.url)), '--input-type=module', '-e', code], { encoding: 'utf8', env: { ...process.env, CALLBACK_ROOT: root, CALLBACK_TEST_FULL: 'cv\\.md' } });
+  assert.deepEqual([stdout.trim(), readdirSync(root).filter((name) => name.startsWith('cv.md'))], ['ENOSPC', []]);
 });
 
 test('files that are already there are left alone, and a notice period nobody gave is not made up', async (t) => {

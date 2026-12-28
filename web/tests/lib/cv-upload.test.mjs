@@ -50,8 +50,16 @@ test("PDF text extraction preserves CV names, dates and metrics", { skip: skipPd
 
 test("a file with nothing to read says so, and what to do instead", { skip: skipPdf }, async () => {
   await assert.rejects(fileText(cvPdf([]), "scan.pdf"), /a picture.*or tell me what is on it\.$/, "a scan has no text to paste");
-  for (const name of ["broken.pdf", "broken.docx"]) await assert.rejects(fileText(new TextEncoder().encode("This is not one"), name), /could not read that file. Paste the text instead/);
+  await assert.rejects(fileText(new TextEncoder().encode("This is not one"), "broken.pdf"), /could not read that file. Paste the text instead/);
   await assert.rejects(fileText(cvPdf().slice(0, 300), "cut-short.pdf"), /Paste the text instead/);
+});
+
+test("a Word file that is damaged, locked or of an old kind says how Word itself can help", async () => {
+  const good = docxFixture("Alex Example");
+  // A cut at the start, a lost end, and the first bytes of the old format, which Word also uses for a file with a password.
+  for (const bytes of [Buffer.concat([Buffer.alloc(30), good.subarray(30)]), good.subarray(0, -40), Buffer.concat([Buffer.from("d0cf11e0a1b11ae1", "hex"), Buffer.alloc(600)])]) {
+    await assert.rejects(fileText(bytes, "cv.docx"), /^Error: I could not read that file\. If Word opens it, save it there as a PDF and choose the PDF\. If not, paste the text instead\.$/);
+  }
 });
 
 test("a PDF that never finishes is stopped, and the app goes on meanwhile", async (t) => {

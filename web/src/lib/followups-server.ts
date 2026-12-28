@@ -1,5 +1,6 @@
 import path from "node:path";
 
+import { agent } from "@/lib/agent/server";
 import { callbackRoot } from "@/lib/callback";
 import { resolveCodeRoot } from "@/lib/core/code-root.mjs";
 
@@ -32,13 +33,14 @@ export function withFollowupsWrite<T>(file: string, fn: () => T | Promise<T>): P
 }
 
 // A busy lock is no failure: 409 tells the page to try again.
-export function followupsWriteError(e: unknown, fallback = "write failed"): Response {
+export async function followupsWriteError(e: unknown, fallback = "write failed"): Promise<Response> {
   if (e instanceof FollowupsBusyError) {
     return Response.json(
       { error: "follow-ups file is busy — try again in a moment" },
       { status: 409, headers: { "Retry-After": "1" } },
     );
   }
-  return Response.json({ error: e instanceof Error ? e.message : fallback }, { status: 500 });
+  const { whyUnsaved } = await agent<{ whyUnsaved(err: unknown): string | null }>("kits");
+  return Response.json({ error: e instanceof Error ? whyUnsaved(e) ?? e.message : fallback }, { status: 500 });
 }
 

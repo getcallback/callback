@@ -1,5 +1,4 @@
 import fs from "node:fs";
-import path from "node:path";
 import { agent } from "@/lib/agent/server";
 import { callbackRoot } from "@/lib/callback";
 import { atomicWrite } from "@/lib/core/safe-write";
@@ -68,10 +67,7 @@ export async function POST(req: Request) {
   const file = followupsLogPath();
   try {
     const num = await withFollowupsWrite(file, () => {
-      fs.mkdirSync(path.dirname(file), { recursive: true });
-      let existing = "";
-      if (fs.existsSync(file)) existing = fs.readFileSync(file, "utf8");
-      else fs.writeFileSync(file, "# Follow-ups\n\n", "utf8");
+      const existing = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "# Follow-ups\n\n";
 
       // A line written as a bullet has no number.
       let maxNum = 0;
@@ -91,7 +87,7 @@ export async function POST(req: Request) {
       if (existing && !existing.endsWith("\n")) out += "\n";
       if (!hasHeader) out += TABLE_HEADER;
       out += `| ${num} | ${appNum} | ${new Date().toLocaleDateString("en-CA")} | ${company} | ${role} | ${channel} |  | ${notes} |\n`;
-      fs.appendFileSync(file, out, "utf8");
+      atomicWrite(file, existing + out);
       return num;
     });
     if (body.message) await keepPromises(body.n, num, body.message);

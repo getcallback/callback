@@ -1,6 +1,6 @@
 # Company Blacklist
 
-Your own do-not-apply list (user layer, opt-in). Copy this file to `data/blacklist.md` and edit it — the system never creates or populates it for you, and no update ever touches it.
+Your own do-not-apply list (user layer, opt-in). Copy this file to `data/blacklist.md` and edit it. Callback adds a company only when you say in the app that you want to avoid it, and no update ever touches the file.
 
 When `data/blacklist.md` exists:
 

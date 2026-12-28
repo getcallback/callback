@@ -414,6 +414,20 @@ test('a replayed apply reports only the decisions it recorded', () => {
   }
 });
 
+test('a decision that a full disk cut in half does not stop the next one', () => {
+  const root = scratchRoot();
+  try {
+    const { pending } = check(root, [FIRST_PERSON]);
+    const full = spawnSync(NODE, ['--require', join(ROOT, 'tests/helpers/full-disk.cjs'), join(ROOT, 'engine/learn.mjs'), 'apply', pending, '--accept', '1', '--reply', 'yes'], {
+      cwd: root, encoding: 'utf8', env: { ...process.env, CALLBACK_ROOT: root, CALLBACK_HEADLESS: '0', CALLBACK_TEST_FULL: 'ledger' },
+    });
+    assert(full.status !== 0, describeSpawn(full, 'a full disk should be an error'));
+    assert(check(root, [VERDICT]).candidates[0].status === 'ok', 'the next decision was refused');
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test('learn.mjs imports no network module', () => {
   const src = readFileSync(join(ROOT, 'engine/learn.mjs'), 'utf8');
   const imports = [...src.matchAll(/from\s+['"]([^'"]+)['"]/g)].map((m) => m[1]);

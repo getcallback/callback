@@ -1,12 +1,17 @@
 /** What the person keeps here and I could not read. Today says it, so that nothing is missing without a word. */
 import { existsSync, statSync } from 'node:fs';
 import path from 'node:path';
+import { parseAssessments } from '../engine/assessment-log.mjs';
 import { loadTrackerRows, trackerStates } from '../engine/company-history.mjs';
+import { parseContacts } from '../engine/contacts.mjs';
+import { parseClearedDirectives, parseFollowups, parseNextOverrides, parseRedirects } from '../engine/followup-cadence.mjs';
 import { localToday } from '../engine/lib/local-today.mjs';
+import { parseDate } from '../engine/lib/parse-date.mjs';
 import { listTree } from '../engine/lib/walk-tree.mjs';
 import { getCallbackRoot, resolveTrackerPath } from '../engine/path-resolver.mjs';
+import { parseBlacklist } from '../engine/scan.mjs';
 import { unclearRow } from '../engine/tracker-utils.mjs';
-import { companyKey } from './companies.mjs';
+import { companyKey, signalsIn } from './companies.mjs';
 import { plainName } from './jobs.mjs';
 import { allKits, readText } from './kits.mjs';
 import { dayWords } from './timeline.mjs';
@@ -18,7 +23,20 @@ const cut = (line) => (line.length > 60 ? `${line.slice(0, 59)}…` : line);
 /** The number of the report, which every screen knows an application by. */
 const reportOf = (row) => Number(row.report?.match(/\[(\d+)\]/)?.[1] ?? 0);
 
-/** Every row of the tracker that is on no list, or on one with its cells mixed up. `key`: the row as it stands, so it is a new one once they have changed it. */
+/** The line of dashes under the names of the columns. */
+const rule = (line) => /^[\s|:-]*-[\s|:-]*$/.test(line ?? '');
+/** The other files of theirs with one thing on a line: whether I can read a line or it is not one of those, and how such a line is written. */
+const LISTS = {
+  'data/might-be-hiring.jsonl': [(line) => signalsIn(line).length, 'Give it one whole {...} with a "company" and a "signal" in it.'],
+  'data/contacts.tsv': [(line) => line.trim().startsWith('#') || parseContacts(line).contacts.length, 'Start it with the name, a tab and the company.'],
+  'data/follow-ups.md': [(line) => !/\||^\s*[-*]\s*(?:\d+[-/.]\d|(?:next|cleared|moved)\b.*\d)/i.test(line) || parseNextOverrides(line).size || parseClearedDirectives(line).size || parseRedirects(line).size || parseDate(parseFollowups(line)[0]?.date), 'A row has its number, the number of the application, the day as 2026-01-31 and the company, with a "|" at both ends. The day of the next one is written "- next #42 2026-01-31".'],
+  'data/assessments.tsv': [(line) => !parseAssessments(line).malformed.length, 'It has the day, the company, the report number, who sent the test and what it is about, with a tab between them. A ninth cell says take-home or skills-test.'],
+  'data/blacklist.md': [(line, at, lines) => at < lines.findIndex(rule) || line.startsWith('#') || parseBlacklist(line).size, 'Write it as "| Company |".'],
+};
+const linesLeftOut = (root) => Object.entries(LISTS).flatMap(([file, [fine, how]]) => readText(path.join(root, file)).split(/\r?\n/).flatMap((line, at, lines) => (
+  /^[\s|:-]*$/.test(line) || rule(lines[at + 1]) || fine(line, at, lines) ? [] : [{ file, key: line, say: `Line ${at + 1} is not written like the others: "${cut(line.trim().replace(/\s+/g, ' '))}". ${how}` }])));
+
+/** Every row of the tracker that is on no list, or on one with its cells mixed up. `key`: the row as it stands, so it is a new one once they have changed it. Then the lines of their other lists. */
 export function rowsLeftOut(root = getCallbackRoot()) {
   const file = resolveTrackerPath(root).split(path.sep).slice(-2).join('/'); // with its folder, and short
   const { rows, unread } = loadTrackerRows(root);
@@ -31,24 +49,24 @@ export function rowsLeftOut(root = getCallbackRoot()) {
     taken.add(row.num);
     return `${which} has no report number. Write [${row.num}] under Report.`;
   };
-  return [
+  return [...[
     ...unread.map(({ num, line }) => ({ key: line, say: num ? `Row #${num} is not written like the others: "${cut(line)}". Give it as many cells as they have, with a "|" at both ends.` : `This row has no number that I can read: "${cut(line)}". Write ${last += 1} under #.` })),
     ...rows.flatMap((row) => {
       const say = unclearRow(row, states, file) ?? (reportOf(row) ? null : numbered(row));
       return say ? [{ key: row.raw, say }] : [];
     }),
-  ].map((one) => ({ ...one, file }));
+  ].map((one) => ({ ...one, file })), ...linesLeftOut(root)];
 }
 
-/** The note about these rows, or nothing. */
-export function aboutRows(rows) {
-  if (!rows.length) return [];
+/** One note for each file with such rows. */
+export const aboutRows = (all) => [...Map.groupBy(all, ({ file }) => file)].map(([file, rows]) => {
   const one = rows.length === 1;
-  return [{
-    title: `I cannot read ${one ? 'one row' : `${rows.length} rows`} of ${rows[0].file}.`,
-    lines: [...few(rows.map(({ say }) => say), (more) => `I name the other ${more === 1 ? 'one' : more} when these are right.`), `Until ${one ? 'it is right, its application is' : 'they are right, their applications are'} missing or wrong here. I changed nothing in the file.`],
-  }];
-}
+  const until = file in LISTS ? (one ? 'it is right, I go on without it.' : 'they are right, I go on without them.') : `${one ? 'it is right, its application is' : 'they are right, their applications are'} missing or wrong here.`;
+  return {
+    title: `I cannot read ${one ? 'one row' : `${rows.length} rows`} of ${file}.`,
+    lines: [...few(rows.map(({ say }) => say), (more) => `I name the other ${more === 1 ? 'one' : more} when these are right.`), `Until ${until} I changed nothing in the file.`],
+  };
+});
 
 /** The companies I prepared something for that have no row at all, not even one I cannot read: the end of the file is cut off, or somebody took them out. */
 export function rowsGone(root = getCallbackRoot()) {

@@ -8,12 +8,12 @@ import { spawnSync } from 'node:child_process';
 
 const ok = (name, fn) => { try { fn(); pass(name); } catch (e) { fail(`${name} — ${e.message}`); } };
 
-function applyRowOne(withOverride) {
+function applyRowOne(withOverride, folder = 'data') {
   const dir = mkdtempSync(join(tmpdir(), 'followups-override-'));
   try {
     mkdirSync(join(dir, 'data'), { recursive: true });
     mkdirSync(join(dir, 'elsewhere'), { recursive: true });
-    const tracker = join(dir, 'data', 'applications.md');
+    const tracker = join(dir, folder, 'applications.md');
     writeFileSync(tracker, [
       '# Applications Tracker', '',
       '| # | Date | Company | Role | Score | Status | PDF | Report | Notes |',
@@ -29,7 +29,7 @@ function applyRowOne(withOverride) {
     });
     assert.strictEqual(r.status, 0, `set-status exited ${r.status}: ${r.stdout}${r.stderr}`);
     const read = (p) => (existsSync(p) ? readFileSync(p, 'utf-8') : null);
-    return { besideTracker: read(join(dir, 'data', 'follow-ups.md')), override: read(override) };
+    return { besideTracker: read(join(dir, 'data', 'follow-ups.md')), override: read(override), inMain: read(join(dir, 'follow-ups.md')) };
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -46,4 +46,10 @@ ok('with CALLBACK_FOLLOWUPS set, the pin lands in that file', () => {
 ok('premise: without it, the pin lands beside the tracker as before', () => {
   const { besideTracker } = applyRowOne(false);
   assert.match(besideTracker ?? '', /next #1 \d{4}-\d{2}-\d{2}/, `beside tracker: ${JSON.stringify(besideTracker)}`);
+});
+
+ok('an old tracker in the main folder has its follow-ups in data, where all others read them', () => {
+  const { besideTracker, inMain } = applyRowOne(false, '.');
+  assert.match(besideTracker ?? '', /next #1 \d{4}-\d{2}-\d{2}/);
+  assert.strictEqual(inMain, null);
 });

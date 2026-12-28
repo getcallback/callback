@@ -149,7 +149,7 @@ export function readsAfter(receipt, before, today) {
   if (first) warnings.push(`${GIVES_LESS}${new Intl.ListFormat('en-GB').format([first, second, third, more.length && `${more.length} more`].filter(Boolean))}. You can switch a place off in Settings.`);
   if (receipt.retired_settings) warnings.push(`${OLD_SETTINGS} You can delete ${fromTheirFiles(receipt.retired_settings)}.`);
   warnings.push(...(receipt.not_sites ?? []).map(notASite));
-  return { reads, warnings, reached };
+  return { reads, warnings: [...new Set(warnings)], reached }; // two boards can have one name
 }
 
 /** A list of places in a file of its own, for the engine to read instead of portals.yml. */

@@ -96,3 +96,19 @@ CALLBACK_PIPELINE=data/pipeline.second.md CALLBACK_SCAN_HISTORY=data/scan-histor
 ```
 
 **A page nobody can read yet.** [local-parser-cookbook.md](local-parser-cookbook.md) shows how to read it with a script of your own.
+
+## Settings from the terminal
+
+Nobody needs these for a normal installation. Set one in the terminal, then run the line that installs Callback again, for example `PORT=3200 sh ~/callback/install.sh`. The ones with a star are kept from then on, also when Callback starts at login. What a search and the browser read is in [.env.example](../.env.example).
+
+| Setting | What it does |
+|---|---|
+| `CALLBACK_DIR` | The folder that a new installation goes into, instead of `callback` in your user folder |
+| `PORT` | The port of the app, instead of 3100. Callback remembers it |
+| `CALLBACK_ROOT`\* | The folder of your own files. [DATA_CONTRACT.md](DATA_CONTRACT.md#custom-data-directory) has this one, and the ones for a single file |
+| `CALLBACK_BACKUP_DIR`\* | Where the button in Settings saves a copy of your files, instead of `Callback backup` in your user folder. A folder that is copied to the internet is refused |
+| `CALLBACK_WEB_ALLOWED_HOSTS`\* | The names or addresses under which another device may open the app, with a comma between them. Everyone who can reach it can read and change your files |
+| `HTTPS_PROXY`\*, `HTTP_PROXY`\*, `NO_PROXY`\* | The proxy of your company, for Claude Code and downloads. An address with a password in it is not kept, because other accounts on the computer could read it. To take a proxy away, run the line with `HTTPS_PROXY=` in front of it |
+| `CALLBACK_TRUST_PROXY_EGRESS`\* | `1` sends a search through that proxy too. [.env.example](../.env.example) says when |
+
+For what you start from the terminal yourself, `CLAUDE_CONFIG_DIR` names the Claude Code sign-in to use, and in the app you choose it in Settings. `H1B_INDEX_PATH` names another place for the list of H-1B employers.

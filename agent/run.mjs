@@ -2,6 +2,7 @@
 import { execFile } from 'node:child_process';
 import path from 'node:path';
 import { promisify } from 'node:util';
+import { whyUnsaved } from './kits.mjs';
 
 const start = promisify(execFile);
 
@@ -17,8 +18,11 @@ export function run(file, args = [], options = {}) {
 function withoutTheirs(err, file, args) {
   const name = path.basename(args.find((arg) => arg.endsWith('.mjs') && !arg.startsWith('file:')) ?? file);
   const where = String(err.stderr ?? '').match(/^ {4}at .+:\d+:\d+\)?$/gm) ?? [];
+  // It met a full disk or a closed folder, and so will the next one. Its number alone would read as a fault of what it was given.
+  if (typeof err.code === 'number') err.code = String(err.stderr).match(/\b(ENOSPC|EDQUOT|EACCES|EPERM|EROFS): /)?.[1] ?? err.code;
   err.message = `${name} stopped with ${err.code ?? err.signal ?? 'an error'}`;
   err.stack = [`Error: ${err.message}`, ...where].join('\n');
+  err.message = whyUnsaved(err) ?? err.message;
   for (const key of ['cmd', 'stdout', 'stderr', 'spawnargs']) if (key in err) Object.defineProperty(err, key, { enumerable: false });
   return err;
 }

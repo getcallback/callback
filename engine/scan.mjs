@@ -2090,8 +2090,8 @@ async function main() {
   /** @type {Map<number, string>} */
   const recoveredBoards = new Map();
   const unverifiedZeroTargets = [];
-  // Boards read only in part, by company: see engine/lib/board-truncation.mjs.
-  /** @type {Map<string, import('./lib/board-truncation.mjs').BoardTruncation>} */
+  // Boards read only in part, by the target itself for the same reason: see engine/lib/board-truncation.mjs.
+  /** @type {Map<{ name: string }, import('./lib/board-truncation.mjs').BoardTruncation>} */
   const partialTargets = new Map();
   const queryScopedTargets = new Map();
 
@@ -2197,7 +2197,7 @@ async function main() {
         queryScopedTargets.set(company, { company: company.name, provider: provider.id, ...jobs.queryScope });
       }
       // Job boards too: no result is normal for a search there, but a walk that was cut short is a gap.
-      if (truncation) partialTargets.set(company.name, truncation);
+      if (truncation) partialTargets.set(company, truncation);
       if (!company._isBoard && jobs.length === 0 && emptyTargetStatus(observation) !== 'empty') unverifiedZeroTargets.push(company.name);
 
       const processJobs = async () => {
@@ -2389,7 +2389,7 @@ async function main() {
       unverified_zero: unverifiedZeroTargets,
       // Before any filter, so that a board that went quiet can be told from one that never had a job.
       board_counts: targets.filter((t) => t._found !== undefined).map((t) => ({ company: t.name, jobs: t._found, ...(t.since && t._provider.onlyNew && { only_new: true }) })),
-      partial: [...partialTargets].map(([company, { source: _source, ...t }]) => ({ company, ...t })),
+      partial: [...partialTargets].map(([{ name: company }, { source: _source, ...t }]) => ({ company, ...t })),
       ...(queryScopedTargets.size ? { query_scoped: targets.flatMap(target => queryScopedTargets.get(target) ?? []) } : {}),
       ...(ignoredScanSettings.length ? { ignored_settings: ignoredScanSettings } : {}),
       ...(hasRetired ? { retired_settings: retired } : {}),

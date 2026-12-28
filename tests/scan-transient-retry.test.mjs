@@ -127,3 +127,10 @@ test('a board that never ends is given up after its time, and the others are sti
   assert.deepEqual(receipt.board_counts, [{ company: 'Next Co', jobs: 0 }]);
   assert.doesNotMatch(said, /retrying/, 'it had its time');
 });
+
+test('two boards under one name are each named when they were read only in part', () => {
+  const { receipt } = scanWith(`
+    nodesk.fetch = async ({ careers_url: at }) => Object.assign([], { truncated: { reason: at.endsWith('/one') ? 'fetch-error' : 'page-cap' } });`,
+  { tracked_companies: ['one', 'two'].map((at) => ({ name: 'Acme', provider: 'nodesk', careers_url: `https://acme.test/${at}` })) });
+  assert.deepEqual(receipt.partial.toSorted((a, b) => a.reason.localeCompare(b.reason)), [{ company: 'Acme', reason: 'fetch-error' }, { company: 'Acme', reason: 'page-cap' }]);
+});

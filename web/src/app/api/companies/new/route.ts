@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { agent, readJobs } from "@/lib/agent/server";
+import { agent, readJobs, work } from "@/lib/agent/server";
 import type { AgentJob, KnownCompany, NewCompany } from "@/lib/agent/types";
 import { callbackRoot } from "@/lib/callback";
 import { readJsonObject } from "@/lib/json-body";
@@ -31,7 +31,7 @@ export async function POST(req: Request) {
   try {
     await watching.watchCompanies(chosen, callbackRoot());
   } catch (err) {
-    return NextResponse.json({ error: listBusy(err) ?? (err as Error).message }, { status: 409 });
+    return NextResponse.json({ error: listBusy(err) ?? (await work()).reasonFor(err) }, { status: 409 });
   }
   return NextResponse.json(await readPortals());
 }

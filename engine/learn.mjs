@@ -11,7 +11,7 @@
  */
 
 import { createHash, randomBytes } from 'node:crypto';
-import { appendFileSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { join, relative, resolve, sep } from 'node:path';
 import { defaultPipelinePath, getCallbackRoot, resolvePipelinePath } from './path-resolver.mjs';
 import { acquireDirLock, releaseOrWarn } from './lib/dir-lock.mjs';
@@ -19,6 +19,7 @@ import { flagValue, hasFlag } from './lib/cli-flags.mjs';
 import { isMainModule } from './lib/is-main-module.mjs';
 import { scanHeadings } from './lib/personalization.mjs';
 import { renameSyncWithRetry } from './lib/rename-retry.mjs';
+import { appendLedgerRows } from './tracker-utils.mjs';
 
 const CUSTOM = 'modes/_custom.md';
 const KIND = 'output-pref';
@@ -324,7 +325,7 @@ async function apply(root, pendingPath, args) {
     const at = new Date().toISOString();
     for (const c of accepted.map((id) => byId.get(id))) {
       const entry = { at, pending: pending.name, id: c.id, decision: 'accepted', kind: c.kind, file: c.file, key: decisionKey(c), change: c.change, reply };
-      appendFileSync(join(root, LEDGER), `${JSON.stringify(entry)}\n`);
+      appendLedgerRows(join(root, LEDGER), `${JSON.stringify(entry)}\n`);
     }
     return { accepted, alreadyDecided: accept.filter((id) => stamped.has(id)), written, recorded: accepted.length };
   } finally {

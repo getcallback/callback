@@ -102,7 +102,12 @@ export function backup(file: string): string | null {
   const ts = new Date().toISOString().replace(/[:.]/g, "-");
   const bak = `${file}.bak-${ts}`;
   // Once there is content, a failed backup must stop the replacement, also on ENOENT.
-  fs.writeFileSync(bak, cur);
+  try {
+    fs.writeFileSync(bak, cur);
+  } catch (err) {
+    fs.rmSync(bak, { force: true }); // half a copy would look like a whole one
+    throw err;
+  }
   return bak;
 }
 

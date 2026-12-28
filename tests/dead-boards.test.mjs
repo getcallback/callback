@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pass, fail } from './helpers.mjs';
@@ -63,6 +63,10 @@ try {
   recordBoardResult(partial, 'lever', board, 500, now);
   if (!partial.has(`lever\t${board}`)) pass('transient errors clear partial 404 progress');
   else fail('transient errors kept partial 404 progress');
+  writeFileSync(`${file}.tmp`, 'half of another search');
+  saveDeadBoards(file, rows);
+  if (existsSync(`${file}.tmp`)) pass('two searches at once do not write into one unfinished file');
+  else fail('a search wrote into the unfinished file of another one');
 } finally {
   rmSync(root, { recursive: true, force: true });
 }

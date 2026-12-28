@@ -14,7 +14,7 @@ import { companyKey, sameCompany, whoHires } from './companies.mjs';
 import { boardReader } from './confirm.mjs';
 import { currencyIn, likely, moneyAt, moneyIn, readPay, sayMoney, sayPay } from '../web/src/lib/money.mjs';
 import { placeName } from '../web/src/lib/you/start.mjs';
-import { flat, inventedQuote, leakedPay } from './grounding.mjs';
+import { flat, inventedQuote, leakedPay, nameIn } from './grounding.mjs';
 import { jobId } from './job-reads.mjs';
 import { get } from './logos.mjs';
 import { loadJobs } from './jobs.mjs';
@@ -74,7 +74,9 @@ export async function findPay(kit, { root = getCallbackRoot(), post = '', ask = 
     }
     if (![entry.low, entry.high ?? entry.low].every((amount) => seen.some((shown) => about(shown, amount)))) continue;
     const times = { year: 1, month: 12, hour: HOURS_A_YEAR }[entry.per];
-    const named = companyKey(kit.company) && (flat(page).includes(companyKey(kit.company)) || flat(page).includes(flat(kit.company)));
+    const [words, key] = [flat(page), companyKey(kit.company)];
+    // "Arc" is not on a page about Monarch. A script without spaces has no edge to look for.
+    const named = key && [key, flat(kit.company)].some((name) => (/\p{Script=Latin}/u.test(name) ? nameIn(name).test(words) : words.includes(name)));
     figures.push({ ...entry, who: named ? entry.who : 'similar', site: siteOf(entry.url), low: entry.low * times, high: (entry.high ?? entry.low) * times, as_of: entry.as_of && page.includes(entry.as_of.match(/20\d\d/)?.[0] ?? '\0') ? entry.as_of : null });
   }
   const post_says = statedIn(kit, post);
