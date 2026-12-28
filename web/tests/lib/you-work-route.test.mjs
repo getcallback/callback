@@ -17,7 +17,7 @@ process.env.NODE_OPTIONS = "--import=data:text/javascript,process.exit()"; // th
 
 test("two changes at once are both kept, also while the app has only just started", async (t) => {
   const root = path.join(mkdtempSync(path.join(tmpdir(), "callback-both-")), "files");
-  t.after(() => rmSync(path.dirname(root), { recursive: true, force: true }));
+  t.after(() => rmSync(path.dirname(root), { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
   await makeDemo(root, { pdfs: false });
   process.env.CALLBACK_ROOT = root;
   const own = () => readFileSync(path.join(root, "cv.md"), "utf8");
@@ -33,7 +33,7 @@ test("two changes at once are both kept, also while the app has only just starte
 
 test("a date and a number put right are printed again, said to them, and put right with one press", async (t) => {
   const root = path.join(mkdtempSync(path.join(tmpdir(), "callback-right-")), "files");
-  t.after(() => rmSync(path.dirname(root), { recursive: true, force: true }));
+  t.after(() => rmSync(path.dirname(root), { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
   await makeDemo(root, { pdfs: false });
   process.env.CALLBACK_ROOT = root;
   const file = (name) => path.join(root, name);
