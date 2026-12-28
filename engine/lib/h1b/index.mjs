@@ -1,14 +1,9 @@
-// Local backend for the H-1B sponsorship check: same three functions as
-// api.mjs, answered from a gzipped NDJSON index on disk instead of an HTTP
-// endpoint. This is the default path, and the reason is the query rather than
-// the answer: asking whether a company sponsors says that the person asking
-// needs a visa and names the employers they are considering. Over HTTP that
-// leaves the machine and reaches whoever runs the endpoint. Here it does not
-// leave the machine at all.
+// The local index of the H-1B sponsorship check: a gzipped NDJSON file on disk.
+// Nothing here reaches the network, and the reason is the query rather than the
+// answer: asking whether a company sponsors says that the person asking needs a
+// visa and names the employers they are considering.
 //
-// The data is the same public DOL disclosure material the API serves, built
-// into one file per release. Matching rules are imported from api.mjs
-// rather than restated, so both backends resolve a name identically.
+// The data is public DOL disclosure material, built into one file per release.
 
 import { createReadStream, existsSync, statSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
@@ -50,14 +45,9 @@ export function preferredIndexPath(dataRootCopy, checkoutCopy) {
 }
 
 // The staffing-shop numbers in an index record are the secondary-worksite
-// counts the API reports under this basis. It is a constant here because the
+// counts the publisher reports under this basis. It is a constant here because the
 // index carries one measure; the field exists so a consumer can tell which.
 const STAFFING_BASIS = 'secondary_entity_share';
-
-// What --search shows at once. Mirrors the page the HTTP endpoint serves, so
-// the CLI's "narrow the query to see the rest" header means the same thing on
-// both backends.
-const SEARCH_PAGE = 50;
 
 // Ceiling on how many non-exact candidates a resolve keeps. Without it a bare
 // query like "American" would hold every employer with that leading token in
@@ -66,31 +56,26 @@ const SEARCH_PAGE = 50;
 const MAX_CANDIDATES = 500;
 
 /**
- * The order the API publishes its search buckets in: descending sponsorship
- * evidence, then name, then key. The HTTP backend's results arrive already
- * sorted this way and pickBestMatch leans on it, taking the first exact match
- * and otherwise the first plausible one, so the highest-volume match is what it
- * lands on.
+ * Descending sponsorship evidence, then name, then key. pickBestMatch takes the
+ * first exact match and otherwise the first plausible one, so with this order
+ * it lands on the highest-volume match.
  *
- * Records come off the index in the publisher's NAME order instead, so without
+ * Records come off the index in the publisher's NAME order, so without
  * this the alphabet decides the answer and a zero-filing lookalike beats the
  * company being asked about: "Meta" resolved to "META 4 LLC" (0 LCAs) over
  * "Meta Platforms, Inc" (38,117), "Google" to "Google Client Services LLC" (2)
  * over "Google LLC" (70,985). A tier of `none` for an employer that filed
  * 38,117 LCAs is precisely the confident wrong answer this check exists to
- * prevent, so the local candidate list is sorted into the server's order and
- * both backends resolve a name identically again.
+ * prevent.
  *
  * The key is the same sum classifyTier adds up, filings plus the two green card
- * steps, and etl/publish.py's search_volume() now ranks the server's buckets by
- * that same sum. Ranking on any narrower number lets resolution seat an entity
- * ahead of a same-named sibling that has more evidence than it does: measured
- * on the 2026Q2 build, grouped the way this file matches names, ranking by
- * certified alone did that for 6,929 shared-name groups and by raw LCA count
- * alone for 6,617 (the publisher counts the same failure against its own bucket
- * normalization, which is why its numbers differ). Most of them are the 156,616
- * employers with green card filings and no LCA rows at all, which carry zero
- * volume under either single number and rank correctly under this one.
+ * steps. Ranking on any narrower number lets resolution seat an entity ahead
+ * of a same-named sibling that has more evidence than it does: measured on the
+ * 2026Q2 build, grouped the way this file matches names, ranking by certified
+ * alone did that for 6,929 shared-name groups and by raw LCA count alone for
+ * 6,617. Most of them are the 156,616 employers with green card filings and no
+ * LCA rows at all, which carry zero volume under either single number and rank
+ * correctly under this one.
  *
  * Plain `<` on the tie-breakers rather than localeCompare: the publisher sorts
  * in Python, whose string comparison is by code point and does not move with a
@@ -143,8 +128,8 @@ function boundedTop(limit) {
 /**
  * Where the index lives. H1B_INDEX_PATH relocates it (a shared read-only copy,
  * a scratch fixture in the test suite). Present-but-blank is a misconfiguration
- * rather than "unset", exactly as H1B_API_BASE treats it: silently falling back
- * would read an index the user believed they had replaced.
+ * rather than "unset": silently falling back would read an index the user
+ * believed they had replaced.
  */
 export function indexPath() {
   const raw = process.env.H1B_INDEX_PATH;
@@ -161,7 +146,7 @@ export function metaPath(file = indexPath()) {
   return `${file}.meta.json`;
 }
 
-/** Whether a local index is installed. Decides the backend, so it never throws on a missing file. */
+/** Whether a local index is installed. It never throws on a missing file. */
 export function hasIndex(file = indexPath()) {
   return existsSync(file);
 }
@@ -207,7 +192,7 @@ async function indexDigest(file = indexPath()) {
 }
 
 /**
- * How an answer from this backend is labelled: in the `source` field of the
+ * How an answer from this index is labelled: in the `source` field of the
  * CLI output, and as the provenance key on its cache entry. Naming the digest
  * rather than the file path is what makes a refreshed index invalidate the
  * answers the previous one produced.
@@ -220,10 +205,9 @@ export async function indexSource(file = indexPath()) {
  * Stream the index one record at a time.
  *
  * Whole-file scan by design, and the name-matching callers read to the end.
- * The index is a single gzip member, so there is no seeking into it, and
- * neither resolve nor search can stop
- * early: the file is ordered by the publisher's normalizer rather than this
- * one, so passing the query alphabetically proves nothing, and a match found
+ * The index is a single gzip member, so there is no seeking into it, and a
+ * resolve cannot stop early: the file is ordered by the publisher's normalizer
+ * rather than this one, so passing the query alphabetically proves nothing, and a match found
  * part-way through can still be beaten on filing volume by one further down
  * (see byRank). Measured on the shipped 335,626-record index, a lookup costs
  * ~1.9s against a ~0.95s floor for decompressing and splitting lines with no
@@ -290,11 +274,9 @@ function indexFile(opts) {
   return opts.indexPath || indexPath();
 }
 
-// The same flat profile api.mjs produces from the HTTP envelope, so
-// classifyTier and the CLI's output builder cannot tell the backends apart.
-// The index publishes the two filing numbers separately, `filed` and `cert`,
-// which is the same pair the API reports as filings.lca and filings.certified;
-// the tier reads the first and the report prints both.
+// The flat profile classifyTier and the CLI's output builder read. The index
+// publishes the two filing numbers separately, `filed` and `cert`: the tier
+// reads the first and the report prints both.
 function recordToProfile(rec) {
   const nPwd = num(rec.pwd) ?? 0;
   const nPerm = num(rec.perm) ?? 0;
@@ -305,11 +287,8 @@ function recordToProfile(rec) {
     n_certified: num(rec.cert) ?? null,
     n_pwd: nPwd,
     n_perm: nPerm,
-    // The same belt the HTTP path wears in normalizeProfile: the gc flag, or
-    // any GC filing at all. Every published build already satisfies the
-    // implication (zero rows carry filings without the flag), so this changes
-    // no answer today; it keeps the backends agreeing by construction if the
-    // upstream flag ever drifts from the counts it summarizes.
+    // The gc flag, or any GC filing at all, in case the flag ever drifts from
+    // the counts it summarizes.
     does_gc: rec.gc === true || nPwd > 0 || nPerm > 0,
     first_year: num(rec.fy),
     last_year: num(rec.ly),
@@ -343,7 +322,7 @@ export async function resolveEmployer(name, opts = {}) {
   // index) and the volumes inside a group are not close: stopping at the first
   // one took "Amazon.com Services LLC" at 1 LCA over the 92,132-LCA entity of
   // the same name, and "Bank of America N.A." at 0 over 5,142. The scan has to
-  // see every one of them for byRank to pick the same record the API would.
+  // see every one of them for byRank to pick the right one.
   for await (const rec of readRecords(file)) {
     const isExact = normalize(rec.n) === target;
     if (!isExact && !plausibleMatch(q, rec.n)) continue;
@@ -357,37 +336,13 @@ export async function resolveEmployer(name, opts = {}) {
     else plausible.push(rec);
   }
 
-  // One list in the order the API publishes its search buckets, so
-  // pickBestMatch reaches the same record on both backends: exact normalized
-  // name first, else the first plausible one, each now the highest-volume of
-  // its kind rather than the alphabetically earliest.
+  // One ranked list, so pickBestMatch reaches the exact normalized name first,
+  // else the first plausible one, each now the highest-volume of its kind
+  // rather than the alphabetically earliest.
   const candidates = [...exact, ...plausible.drain()].sort(byRank);
   const match = pickBestMatch(q, candidates.map(r => ({ id: String(r.k), name: String(r.n) })));
   if (!match || !match.id) return null;
   return { id: String(match.id), displayName: String(match.name || q) };
-}
-
-// Every entity whose name contains the query, not just the best pick, so a
-// broad name like "Amazon" surfaces each distinct filing entity (they file
-// under separate FEINs and the numbers differ). Substring rather than the
-// prefix rule resolveEmployer uses: this is the command someone runs when the
-// exact legal name is what they are missing. `total` counts every match so the
-// caller can say how much the page is hiding.
-export async function searchEmployers(name, opts = {}) {
-  const q = String(name || '').trim();
-  if (q.length < 2) return { total: 0, results: [] };
-
-  const target = normalize(q);
-  const page = boundedTop(SEARCH_PAGE);
-  let total = 0;
-  for await (const rec of readRecords(indexFile(opts))) {
-    if (!normalize(rec.n).includes(target)) continue;
-    total++;
-    page.push(rec);
-  }
-  // Same order the endpoint pages in, so the one page a broad query shows holds
-  // the entities that actually file rather than the ones that sort first.
-  return { total, results: page.drain().map(r => ({ id: String(r.k), name: String(r.n) })) };
 }
 
 export async function getEmployerProfile(id, opts = {}) {
@@ -403,7 +358,6 @@ export async function getEmployerProfile(id, opts = {}) {
     seen.set(memoKey(file, sanitized), rec);
     return recordToProfile(rec);
   }
-  // The HTTP path 404s here and reports the same thing: an id that resolves to
-  // no employer is unknown, not an employer with zero filings.
+  // An id that resolves to no employer is unknown, not an employer with zero filings.
   return null;
 }

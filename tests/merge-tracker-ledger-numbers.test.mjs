@@ -25,7 +25,6 @@ function fixture(t, requested, ledger) {
   const env = {
     ...process.env, CALLBACK_ROOT: dir, CALLBACK_DATA_DIR: '',
     CALLBACK_TRACKER: tracker, CALLBACK_ADDITIONS: additions,
-    CALLBACK_BATCH_STATE: join(dir, 'batch/batch-state.tsv'),
     CALLBACK_FOLLOWUPS: '', CALLBACK_REPORTS_DIR: '', CALLBACK_PDF_INDEX: '',
   };
   if (ledger) {

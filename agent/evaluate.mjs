@@ -348,7 +348,8 @@ async function fileReport({ job, markdown, score, note, number: kept = null }, r
       rmSync(line);
       console.error(stderr);
       // Final: a second try would study it again, and the line would be the same.
-      throw Object.assign(new Error(`I could not add this job to your list, because ${cell(job.title) ? 'the list did not take its line' : 'its post gives no job title'}. What I found is in reports/${name}.`), { final: true });
+      const why = stderr.match(/Skipping .*?: (Row #\d+ has .*)/)?.[1];
+      throw Object.assign(new Error(`I could not add this job to your list${why ? `. ${why}` : `, because ${cell(job.title) ? 'the list did not take its line' : 'its post gives no job title'}.`} What I found is in reports/${name}.`), { final: true });
     }
   } finally {
     if (held) await releaseReportNumbers(held);

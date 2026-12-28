@@ -10,8 +10,7 @@ import { getCallbackRoot } from '../../path-resolver.mjs';
 // Under the data root, like every other writer, so a split install keeps its
 // cache with the rest of the user layer instead of in the code tree. Never
 // process.cwd(): running the CLI from another directory must reuse the one cache
-// tree rather than create a stray one and use up the 30 an hour that an
-// anonymous caller has.
+// tree rather than create a stray one.
 export const defaultCacheDir = () => path.join(getCallbackRoot(), 'data', 'cache', 'h1b');
 const DEFAULT_TTL_DAYS = 90;
 const DEFAULT_NEG_TTL_DAYS = 30;

@@ -18,7 +18,7 @@ import { acquireDirLock } from './lib/dir-lock.mjs';
 // The rename retry lives in a dependency-free module.
 import { renameSyncWithRetry } from './lib/rename-retry.mjs';
 export { renameSyncWithRetry } from './lib/rename-retry.mjs';
-import { normalizeTextKey, firstLinkTarget, unwrapReportUrlToken, stripStatusDecoration } from './tracker-parse.mjs';
+import { looksLikeScoreCell, normalizeTextKey, firstLinkTarget, unwrapReportUrlToken, stripStatusDecoration } from './tracker-parse.mjs';
 
 
 /**
@@ -456,10 +456,9 @@ const CONTROL_CHARS = /[\x00-\x08\x0B\x0C\x0E-\x1F\x7F-\x9F]/g;
 /**
  * Neutralize characters that would corrupt the applications.md table.
  *
- * Tracker rows are read with a raw `line.split('|')`, so a literal pipe or a
- * newline in a free-text value (company/role/location/notes) would shift every
- * later column. Replace rather than backslash-escape: `\|` would still split
- * on the inner pipe. Additive — normal cells are unchanged; only values that
+ * A literal pipe or a newline in a free-text value (company/role/location/notes)
+ * would shift every later column. Replace rather than backslash-escape: older
+ * versions split on the pipe of `\|` too. Additive — normal cells are unchanged; only values that
  * would already break the table get sanitized.
  *
  * Control characters get the same treatment for the same reason, and
@@ -1106,6 +1105,29 @@ export function resolveCanonicalState(input, states) {
 // reads the same cells and the web app loads it without an npm install.
 export { stripStatusDecoration, statusTextAfterDate, statusDateInCell } from './tracker-parse.mjs';
 
+/** The state that a Status cell names, in the one word everybody compares, or the cell as it is when it names none. */
+export const readStatus = (cell, states) => resolveCanonicalState(stripStatusDecoration(cell), states) ?? String(cell ?? '').trim();
+
+/**
+ * What to tell the person about a row that is not safe to write to, or null. A "|" in the company or the title moves every
+ * cell after it, and a new status or score would then be written over something else. A status that nobody knows
+ * is no reason: the row is safe when nothing shows that its cells moved.
+ *
+ * @param {object} row - From parseTrackerRow().
+ * @param {{id:string,label:string,aliases:string[]}[]} states - From loadCanonicalStates().
+ * @param {string} file - The tracker, for the message.
+ * @returns {string|null}
+ */
+export function unclearRow(row, states, file) {
+  const isState = (cell) => resolveCanonicalState(stripStatusDecoration(cell), states) !== null;
+  const isScore = (cell) => /\d/.test(cell) && looksLikeScoreCell(cell);
+  const scoreStands = looksLikeScoreCell(row.score) || /^[\d.,/%\s*]*$/.test(row.score);
+  const moved = isScore(row.status) || (!scoreStands && [row.score, row.pdf, row.report].some((cell) => isState(cell) || isScore(cell)));
+  if (isState(row.status) || !moved) return null;
+  return `Row #${row.num} has ${row.status ? `"${row.status}"` : 'nothing'} under Status, where a status should be. Look at that row in ${file}: `
+    + 'a "|" in the company or the title moves every cell after it, so write "/" there. If there is none, give the row all its cells, with a status under Status.';
+}
+
 /**
  * A Notes cell with `entry` put first, as its own entry. set-status.mjs reads
  * Notes as "; "-separated entries (--note), so text a writer
@@ -1225,18 +1247,15 @@ export function makeCliFailUsage({ argv, usage, defaultMessage }) {
  * writer surfaces lock errors identically (LOCK_TIMEOUT → CLI_EXIT.LOCK_TIMEOUT,
  * anything else → CLI_EXIT.USAGE as a non-retryable config/filesystem error).
  *
- * Dry-run never writes, so it must not hold the exclusive lock: a read-only
- * preview should not block (or be blocked by) another writer — returns null
- * in that case. Registers the `process.exit` release safety net these CLIs
+ * Registers the `process.exit` release safety net these CLIs
  * rely on (failWith/failUsage/row-resolution all exit directly and skip an
  * explicit release — release() is idempotent, so both firing is fine).
  *
  * @param {string} appsFile - Canonical tracker path (resolveTrackerPath()).
- * @param {{dryRun: boolean, failWith: (exitCode: number, code: string, message: string, extra?: object) => never}} options
- * @returns {Promise<{release: Function}|null>}
+ * @param {{failWith: (exitCode: number, code: string, message: string, extra?: object) => never}} options
+ * @returns {Promise<{release: Function}>}
  */
-export async function acquireTrackerLockForCli(appsFile, { dryRun, failWith }) {
-  if (dryRun) return null;
+export async function acquireTrackerLockForCli(appsFile, { failWith }) {
   let lock;
   try {
     lock = await acquireTrackerLock(trackerLockDirFor(appsFile), {

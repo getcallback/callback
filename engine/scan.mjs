@@ -88,15 +88,12 @@ import { buildStaffingAgencyFilter, AGENCY_FLAG_NOTE } from './lib/staffing-agen
 const CODE_ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 export const DATA_ROOT = getCallbackRoot();
 
+// .env is the person's own file, so it is read beside their data and not from
+// the folder the scan was started in. A value that is already set stays.
 try {
-  const { config } = await import('dotenv');
-  // quiet: dotenv's startup banner goes to stdout, which --json reserves for a
-  // single JSON object. Secrets are user-layer data, so a split
-  // checkout reads them beside the configured data root rather than from the
-  // caller's cwd (which may be the code checkout or an unrelated directory).
-  config({ path: path.join(DATA_ROOT, '.env'), quiet: true });
-} catch {
-  // dotenv is optional — fall back to process.env if not installed
+  process.loadEnvFile(path.join(DATA_ROOT, '.env'));
+} catch (err) {
+  if (err.code !== 'ENOENT') console.error(`⚠️  I could not read .env, so its settings are not used: ${err.message}`);
 }
 
 const parseYaml = loadYaml;

@@ -35,7 +35,7 @@ import { join } from 'path';
 import { fileURLToPath } from 'url';
 import { dirname } from 'path';
 import { parseTrackerRow, resolveColumns, isSeparatorRow, isHeaderRow, parseScore } from './tracker-parse.mjs';
-import { resolveTrackerPath, resolveWorkspaceRoot, loadCanonicalStates } from './tracker-utils.mjs';
+import { resolveTrackerPath, resolveWorkspaceRoot, loadCanonicalStates, readStatus } from './tracker-utils.mjs';
 import { getCallbackRoot } from './path-resolver.mjs';
 import { canonicalOutcome } from './lib/outcome-types.mjs';
 import { outcomeDirsFor } from './lib/outcome-dir.mjs';
@@ -164,7 +164,7 @@ export function computeCalibration(rows, journals, opts = {}) {
       // interview, so reachedInterview is always true on this branch.
       verdict = { source: 'ledger', type: led.reachedOffer ? 'offer' : 'interview', reachedInterview: true, reachedOffer: !!led.reachedOffer };
     } else {
-      const s = String(row.status || '').replace(/\*\*/g, '').trim().toLowerCase().replace(/\s+\d{4}-\d{2}-\d{2}.*$/, '');
+      const s = String(row.status || '').toLowerCase();
       if (closedNoResponse.get(row.num) === s) verdict = { source: 'ledger', type: 'no_response', ...JOURNAL_OUTCOMES.no_response };
       else if (TRACKER_TERMINAL[s]) verdict = { source: 'tracker', type: s, ...TRACKER_TERMINAL[s] };
       // Assessment sits between Applied and Interview, so a row there is
@@ -239,6 +239,7 @@ export function loadTrackerRows(appsFile) {
   // drops out of the population. The report renders 0 resolved / 0 in-flight
   // and a false "insufficient data" verdict on a tracker full of outcomes.
   const colmap = resolveColumns(lines);
+  const states = loadCanonicalStates(STATES_FILE);
   const rows = [];
   for (const line of lines) {
     if (!line.trim().startsWith('|') || isHeaderRow(line) || isSeparatorRow(line)) continue;
@@ -248,7 +249,7 @@ export function loadTrackerRows(appsFile) {
     // Its 0 means the cell holds no number; that becomes null, not 0 — a zero
     // would silently land the row in the lowest band.
     const score = parseScore(row.score);
-    rows.push({ num: row.num, company: row.company || '', score: score > 0 ? score : null, status: row.status || '' });
+    rows.push({ num: row.num, company: row.company || '', score: score > 0 ? score : null, status: readStatus(row.status, states) });
   }
   return rows;
 }

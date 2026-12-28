@@ -43,7 +43,6 @@ The app and the agent start these by name, and you can run them yourself. `node 
 | `node engine/build-cv-html.mjs <payload.json> <out.html>` | Fills a CV design. A third argument names the file of another design |
 | `node engine/generate-pdf.mjs <in.html> <out.pdf>` | Prints it as a PDF. It refuses a CV with a number `cv.md` does not have, or with jobs out of order |
 | `node engine/verify-cv-facts.mjs <cv.html>` | Compares each number and claim in a CV with your own files |
-| `node engine/verify-cv-structure.mjs <payload.json>` | Compares the order and the places of your jobs with `cv.md` |
 | `node engine/verify-ats.mjs <cv.html>` | Scores how well an employer's system can read it |
 
 ## The tracker
@@ -52,7 +51,7 @@ The app and the agent start these by name, and you can run them yourself. `node 
 |---|---|
 | `node engine/set-status.mjs <row or company> <State>` | Changes a status. `--undo` takes the last change back. `2` when there is no such row, `3` when more than one fits, `4` when something else is writing |
 | `node engine/merge-tracker.mjs` | Adds the rows that wait in `batch/tracker-additions/` |
-| `node engine/outcome.mjs <row or company> <outcome>` | Notes how an application ended, with the CV that was sent |
+| `node engine/outcome.mjs <row> <outcome>` | Notes how an application ended, with the CV that was sent |
 | `node engine/sync-pdf-flags.mjs` | Marks the rows that have a CV |
 
 **A row number is not a report number.** They are two counts, and they drift apart as soon as one row has no report. `engine/set-status.mjs 5` stops when it could mean two applications; `--row 5` or `--report 5` says which. `data/salary-observations.tsv` uses the row number.
@@ -62,7 +61,7 @@ The app and the agent start these by name, and you can run them yourself. `node 
 | Command | What it does |
 |---|---|
 | `node engine/followup-cadence.mjs` | When to follow up on each application |
-| `node engine/assessment-log.mjs` | Your test tasks: `add`, `submit` and `open` |
+| `node engine/assessment-log.mjs` | Your test tasks: `add` and `submit` |
 
 ## Learning from it
 

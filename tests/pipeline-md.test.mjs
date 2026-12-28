@@ -1,6 +1,5 @@
 // tests/pipeline-md.test.mjs — engine/lib/pipeline-md.mjs is the one parser of
-// data/pipeline.md, and the readers built on it agree on every documented
-// row shape.
+// data/pipeline.md, and it reads every documented row shape.
 //
 // Run:  node --test tests/pipeline-md.test.mjs
 
@@ -12,7 +11,6 @@ import {
   entryLocalRef, entryPosting, entryUrl, parsePipelineEntry, pipelineEntries,
 } from '../engine/lib/pipeline-md.mjs';
 import { resolvePipelinePath } from '../engine/path-resolver.mjs';
-import { extractPipelineCompanies } from '../engine/sponsor-check.mjs';
 import { ROOT } from './helpers.mjs';
 
 const U = (n) => `https://jobs.example.com/acme/${n}`;
@@ -128,14 +126,6 @@ test('sections follow heading depth, in any language pipeline-sections knows', (
   assert.equal(byUrl.get(U(1)).index, 4);
 });
 
-test('the readers built on the module agree on the same file', () => {
-  // sponsor-check: every row that names a posting, report-led rows included.
-  const companies = extractPipelineCompanies(FILE).map((c) => c.company).sort();
-  assert.deepEqual(companies, ['Acme', 'Beta', 'Delta', 'Gamma']);
-  const acme = extractPipelineCompanies(FILE).find((c) => c.company === 'Acme');
-  assert.deepEqual(acme.rows.map((r) => r.url), [U(1), U(9), 'local:jds/acme-engineer.md', U(3)]);
-});
-
 test('resolvePipelinePath honours CALLBACK_PIPELINE, trimmed, else data/pipeline.md', () => {
   const prev = process.env.CALLBACK_PIPELINE;
   try {
@@ -156,7 +146,6 @@ test('resolvePipelinePath honours CALLBACK_PIPELINE, trimmed, else data/pipeline
 const READERS = [
   'engine/learn.mjs',
   'engine/scan.mjs',
-  'engine/sponsor-check.mjs',
 ];
 
 test('migrated readers carry no private pipeline.md parser or path', () => {

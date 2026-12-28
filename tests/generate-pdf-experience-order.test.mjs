@@ -103,32 +103,13 @@ expectThrows('rejects a finished role above the one held now, though the two ove
 expectThrows('rejects finished roles out of order under a role still held', () =>
   validateCvExperienceOrder(html(['Jan 2019 – Present', '2015 – 2016', '2017 – 2018'])));
 
-// --- Escape hatch ------------------------------------------------------------
-
-{
-  const warnings = [];
-  const originalWarn = console.warn;
-  console.warn = (...args) => { warnings.push(args.join(' ')); };
-  try {
-    expectOk('downgrades to a warning when allowNonChronological is set', () =>
-      validateCvExperienceOrder(html(['2010 – 2014', '2020 – 2024']), { allowNonChronological: true }));
-  } finally {
-    console.warn = originalWarn;
-  }
-  if (warnings.length === 1 && /reverse-chronological/.test(warnings[0]) && /--allow-nonchronological/.test(warnings[0])) {
-    pass('the escape hatch warns once, naming the inversion and the flag');
-  } else {
-    fail(`the escape hatch should warn exactly once, got ${warnings.length}: ${JSON.stringify(warnings)}`);
-  }
-}
-
 {
   let message = null;
   try { validateCvExperienceOrder(html(['2015 – 2018', '2019 – 2022'])); } catch (err) { message = err && err.message; }
-  if (message && /newest-first/.test(message) && /--allow-nonchronological/.test(message)) {
-    pass('the error says to list the roles newest-first and names the flag for a deliberate order');
+  if (message && /newest-first/.test(message)) {
+    pass('the error says to list the roles newest-first');
   } else {
-    fail(`the error should say how to fix the order and name --allow-nonchronological: ${JSON.stringify(message)}`);
+    fail(`the error should say how to fix the order: ${JSON.stringify(message)}`);
   }
 }
 
@@ -207,21 +188,13 @@ expectOk('reads each nested job-period element up to its own closing tag', () =>
     '<div class="job-period"><div><div class="badge"></div></div>2019 – 2022</div><div class="job-period"><div class="badge"></div>2015 – 2018</div>'));
 
 {
-  const warnings = [];
-  const originalWarn = console.warn;
-  console.warn = (...args) => { warnings.push(args.join(' ')); };
-  try {
-    expectOk('proceeds under the escape hatch when a quoted attribute after the class contains ">"', () =>
-      validateCvExperienceOrder(
-        "<div class='job-period' data-note='a > b'>2015 – 2018</div><div class='job-period' data-note='a > b'>2019 – 2022</div>",
-        { allowNonChronological: true }));
-  } finally {
-    console.warn = originalWarn;
-  }
-  if (warnings.length === 1 && warnings[0].includes('"2019 – 2022" appears after "2015 – 2018"')) {
+  const message = thrownMessage(() =>
+    validateCvExperienceOrder(
+      "<div class='job-period' data-note='a > b'>2015 – 2018</div><div class='job-period' data-note='a > b'>2019 – 2022</div>"));
+  if (message?.includes('"2019 – 2022" appears after "2015 – 2018"')) {
     pass('reads the period from the end of the start tag, not from a ">" inside a quoted attribute');
   } else {
-    fail(`the warning should quote both periods without attribute text: ${JSON.stringify(warnings)}`);
+    fail(`the error should quote both periods without attribute text: ${JSON.stringify(message)}`);
   }
 }
 
@@ -250,23 +223,6 @@ function thrownMessage(fn) {
     pass('strips terminal controls and bidi overrides from the periods an error quotes');
   } else {
     fail(`the error should name the inversion without control or bidi characters: ${JSON.stringify(message)}`);
-  }
-}
-
-{
-  const warnings = [];
-  const originalWarn = console.warn;
-  console.warn = (...args) => { warnings.push(args.join(' ')); };
-  try {
-    expectOk('still proceeds under the escape hatch when a quoted period carries terminal controls', () =>
-      validateCvExperienceOrder(html(['2015 – 2018\u001b]0;pwned\u0007', '2019 – 2022']), { allowNonChronological: true }));
-  } finally {
-    console.warn = originalWarn;
-  }
-  if (warnings.length === 1 && !CONTROL_OR_BIDI.test(warnings[0].replace(/^⚠️\s+/, ''))) {
-    pass('strips terminal controls from the periods the escape-hatch warning quotes');
-  } else {
-    fail(`the warning should quote the periods without control characters: ${JSON.stringify(warnings)}`);
   }
 }
 

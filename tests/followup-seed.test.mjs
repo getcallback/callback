@@ -79,8 +79,10 @@ test('only an Applied row gets a follow-up, and a preview writes nothing', async
   const { options } = scratch(t, [row(1, { status: 'Evaluated' })]);
   await assert.rejects(seedFollowup(1, options), { code: 'NOT_APPLIED' });
   await assert.rejects(seedFollowup(9, options), { code: 'ROW_NOT_FOUND' });
-  assert.equal((await seedFollowup(1, { ...options, assumeApplied: true, dryRun: true })).seeded, true);
   assert.equal(existsSync(options.followupsPath), false);
+  const applied = scratch(t, [row(1)]).options;
+  assert.equal((await seedFollowup(1, { ...applied, dryRun: true })).seeded, true);
+  assert.equal(existsSync(applied.followupsPath), false);
 });
 
 test('the day it was set is the local day, not the UTC one', async (t) => {

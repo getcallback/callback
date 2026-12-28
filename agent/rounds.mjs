@@ -272,9 +272,9 @@ function expected({ track, level, india = false, away = false, told = '', post =
 
 /**
  * The round to practise first, and why.
- * `booked`: the round they said is next. `unnamed`: they set a day and did not say for which round. `held`: rounds this company has already held. `practised`: { round, score }, oldest first.
+ * `booked`: the round they said is next. `unnamed`: there is a day, and I know no round for it. `wrote`: what they wrote about it, or null when I have read no message about it. `held`: rounds this company has already held. `practised`: { round, score }, oldest first.
  */
-export function startWith(likely, { booked = null, unnamed = false, held = [], practised = [] } = {}) {
+export function startWith(likely, { booked = null, unnamed = false, wrote = null, held = [], practised = [] } = {}) {
   if (booked && booked !== 'full') return { id: booked, why: 'It is the one you have a date for.' };
   const last = likely.findLastIndex((round) => held.includes(round.id));
   const ahead = likely.slice(last + 1);
@@ -282,7 +282,7 @@ export function startWith(likely, { booked = null, unnamed = false, held = [], p
   if (!left.length) return { id: 'pay', why: 'It is the only talk left.' };
   const how = new Map(practised.map(({ round, score }) => [round, score]));
   const fresh = left.find((round) => !how.has(round.id));
-  if (fresh) return { id: fresh.id, why: unnamed && fresh === left[0] ? 'They did not say which round it is, so this is my guess.' : last >= 0 && fresh === left[0] ? 'It usually comes after the one you have had.' : fresh === likely[0] ? 'It usually comes first.' : 'You have not practised it yet.' };
+  if (fresh) return { id: fresh.id, why: unnamed && fresh === left[0] ? `${!wrote ? 'I do not know which round it is' : wrote.length ? 'What they wrote names no round that I know' : 'They did not say which round it is'}, so this is my guess.` : last >= 0 && fresh === left[0] ? 'It usually comes after the one you have had.' : fresh === likely[0] ? 'It usually comes first.' : 'You have not practised it yet.' };
   return { id: left.reduce((worst, round) => (how.get(round.id) < how.get(worst.id) ? round : worst)).id, why: 'It went worst of the ones you have practised.' };
 }
 

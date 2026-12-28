@@ -3,7 +3,7 @@
 // row already holds (a run killed after the tracker write, before the TSVs
 // moved to merged/) leaves the row unchanged instead of adding a false
 // `Re-eval` marker.
-import { pass, fail, isolatedBatchStatePath } from './helpers.mjs';
+import { pass, fail } from './helpers.mjs';
 import { describeSpawn, exitedNonZero } from './helpers/describe-spawn.mjs';
 import { extractCellUrl, extractReqNumber } from '../engine/tracker-parse.mjs';
 import assert from 'node:assert';
@@ -47,7 +47,6 @@ function runMerge(env, { killAfterTrackerWrite = false, args = [] } = {}) {
     CALLBACK_ROOT: env.base,
     CALLBACK_TRACKER: env.tracker,
     CALLBACK_ADDITIONS: env.addDir,
-    CALLBACK_BATCH_STATE: isolatedBatchStatePath(env.addDir),
   };
   delete childEnv.CALLBACK_DATA_DIR;
   delete childEnv.CALLBACK_CODE_ROOT;
@@ -424,25 +423,6 @@ ok('a re-evaluation whose note appears only after a colon in ordinary text still
     const run = runMerge(env);
     assert.equal(run.status, 0, run.output);
     assert.match(cells(rows(env)[0]).notes, /Re-eval 2026-12-09 \(4→4\.2\): Remote$/);
-  } finally { cleanup(env); }
-});
-
-ok('a replay of a headerless TSV whose date has spaces around it adds no second Re-eval marker', () => {
-  const env = makeEnv();
-  try {
-    writeTracker(env, [reportRow(7, '2026-12-05', '3.0/5', 7)]);
-    // A legacy TSV with no header row keeps the spaces around its Date cell,
-    // and mergeNotes() writes them into the marker.
-    writeFileSync(join(env.addDir, '7-fixture-co.tsv'), `${[7, ' 2026-12-07 ', 'Fixture Co', 'Platform Lead', 'Evaluated', '4.0/5', '❌',
-      '[7](reports/007-fixture-co-2026-12-07.md)', 'new note', URL].join('\t')}\n`);
-    const first = runMerge(env, { args: ['--allow-headerless'] });
-    assert.equal(first.status, 0, first.output);
-    assert.match(cells(rows(env)[0]).notes, /Re-eval\s+2026-12-07\s+\(3→4\): new note$/);
-    const once = readFileSync(env.tracker, 'utf-8');
-    unarchive(env, '7-fixture-co.tsv');
-    const again = runMerge(env, { args: ['--allow-headerless'] });
-    assert.equal(again.status, 0, again.output);
-    assert.equal(readFileSync(env.tracker, 'utf-8'), once);
   } finally { cleanup(env); }
 });
 

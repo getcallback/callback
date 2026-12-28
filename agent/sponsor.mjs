@@ -236,7 +236,7 @@ export async function checkSponsor(company, country, names = [], root = getCallb
   const script = (file, args) => runScript(process.execPath, [path.join(CODE_ROOT, file), ...args], { env: { ...process.env, CALLBACK_ROOT: root }, maxBuffer: 32e6, timeout: 300_000 }).then(({ stdout }) => stdout, () => null);
   const look = async (name) => {
     if (country === 'UK') return JSON.parse(await script('engine/sponsor-check.mjs', ['--company', name])); // gets a new list by itself when its own is a week old
-    const us = async () => { const found = JSON.parse(await script(`${H1B}/check.mjs`, [name, '--json'])); return found?.error ? null : found; };
+    const us = async () => { const found = JSON.parse(await script(`${H1B}/check.mjs`, [name])); return found?.error ? null : found; };
     return await us() ?? (await script(`${H1B}/install.mjs`, []) === null ? null : us()); // no list here yet
   };
   let words = null;

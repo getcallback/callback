@@ -57,7 +57,6 @@ function fixture(t, { reportColumn = false, urlColumn = true } = {}) {
   const merge = () => mergeTracker({
     appsFile: tracker,
     dataRoot: root,
-    batchStateFile: join(root, 'batch/batch-state.tsv'),
     pdfIndexFile: join(root, 'data/pdf-index.tsv'),
     logger: { log() {}, warn() {}, error() {} },
   });
@@ -321,8 +320,7 @@ for (const reportColumn of [false, true]) {
       const contribution = trackerTsvLine({ num: incomingNum, today: '2026-01-01', company: 'Different Brand', role: 'Product Lead', score: '3.7/5', reportFile: incomingFile, notes: 'fictional contribution', url: SECOND });
       writeFileSync(pending, contribution);
       writeFileSync(join(root, 'data/pdf-index.tsv'), '');
-      writeFileSync(join(root, 'batch/batch-state.tsv'), '');
-      const code = await mergeTracker({ appsFile: tracker, dataRoot: root, batchStateFile: join(root, 'batch/batch-state.tsv'), pdfIndexFile: join(root, 'data/pdf-index.tsv'), logger: { log() {}, warn() {}, error() {} } });
+      const code = await mergeTracker({ appsFile: tracker, dataRoot: root, pdfIndexFile: join(root, 'data/pdf-index.tsv'), logger: { log() {}, warn() {}, error() {} } });
       assert.equal(code, sharedTarget ? 1 : 0);
       const after = readFileSync(tracker, 'utf8');
       const rows = after.split('\n').filter(line => /^\|\s*\d+\s*\|/.test(line));

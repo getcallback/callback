@@ -4,7 +4,7 @@
  * generate-pdf.mjs — HTML → PDF via Playwright
  *
  * Usage:
- *   node callback/generate-pdf.mjs <input.html> <output.pdf> [--format=letter|a4] [--country=XX] [--report=NNN] [--kind=cv|cover] [--allow-reorder] [--allow-nonchronological] [--max-pages=N] [--strict-pages] [--strict-fact-check] [--skip-fact-check] [--allow-ask=<id>] [--upload-copy] [--upload-role="Role"]
+ *   node engine/generate-pdf.mjs <input.html> <output.pdf> [--format=letter|a4] [--report=NNN] [--kind=cv|cover] [--allow-reorder] [--max-pages=N] [--strict-pages] [--skip-fact-check]
  *
  * A relative path is taken from the current directory when that location is
  * already inside the tracker workspace, and otherwise from the workspace root. `output/cv.html` then finds the file
@@ -22,12 +22,6 @@
  * role) rather than accidentally scrambled by an agent. Without this flag,
  * any divergence from cv.md's section order still fails generation.
  *
- * --allow-nonchronological downgrades the work-experience ordering guard from
- * a thrown error to a console warning. By default a CV whose experience entries
- * are not newest-first fails generation: promoting "the most relevant role" to
- * the top is a functional-resume technique that buries the candidate's most
- * recent senior title and reads as concealment to ATS parsers and recruiters.
- *
  * --max-pages=N sets the preferred rendered CV length (default: 2 pages).
  * The actual page count is read from the PDF Chromium produced, before anything
  * is written to the output path. An overflow never lands there: the render goes
@@ -36,44 +30,17 @@
  * exits 0; --strict-pages turns it into a hard rejection. Either way the draft
  * is never logged as a successful render or indexed in data/pdf-index.tsv.
  *
- * --strict-fact-check makes a `warn` verdict from the fact gate fatal, the same
- * way --strict-pages makes a page-budget overflow fatal. The gate's `warn`
- * covers findings that are advisory by nature — claims it could not read,
- * a missing config/cv-facts.json — so a careful caller may still
- * want them to stop a render instead of scrolling past them. The warnings are
- * printed exactly as they are without the flag; only the exit changes. It does
- * not make the gate RUN: --skip-fact-check, or a workspace with no cv.md, still
- * means no gate, and combining the two is rejected rather than silently
- * honouring one over the other. A `block` verdict already fails without it.
- * One `warn` stays a note under the flag: the unverifiable-count note (a
- * number the lexicon-free reading could not compare). It is printed as
- * always, and a run whose only warning is that note still completes — check
- * the printed counts yourself before sending the PDF out.
- *
- * --allow-ask=<id> (repeatable, or comma-separated) names an ask-first cv.md
- * entry (`<!-- visibility: ask -->`) the candidate approved for this document, so
- * the fact gate lets it through. Hidden entries are never allowed. See
- * verify-cv-facts.mjs.
- *
- * --upload-copy also writes a copy of a CV under the name an employer should
- * see, for uploads made by hand (LinkedIn Easy Apply, email):
- * {output dir}/upload/{output stem}/First-Last-Role-CV.pdf. The name comes from
- * candidate.full_name in config/profile.yml and the role: --upload-role="…",
- * else the tracker row linked to --report, else the CV's printed headline
- * (engine/lib/upload-name.mjs, the builder the web apply flow uses).
- * --upload-role implies --upload-copy. The copy
- * is never indexed in data/pdf-index.tsv and never replaces the output; one
- * folder per output file means two applications for the same role never
- * collide, and a re-render refreshes its own copy. `cv.upload_copy: true` in
- * config/profile.yml turns it on for every single-file CV render.
+ * --skip-fact-check prints without the voice check and the fact check, for a
+ * caller that ran both. Without it, a number that cv.md does not have stops the
+ * PDF. An ask-first entry of cv.md is checked with verify-cv-facts.mjs --allow-ask.
  *
  * Requires: @playwright/test (or playwright) installed.
  * Uses Chromium headless to render the HTML and produce a clean, ATS-parseable PDF.
  */
 
-import { resolve, dirname, relative, sep, isAbsolute, basename, join } from 'path';
+import { resolve, dirname, relative, sep, isAbsolute, basename } from 'path';
 import { readFile } from 'fs/promises';
-import { copyFileSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'fs';
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'fs';
 import { fileURLToPath, pathToFileURL } from 'url';
 import { randomUUID } from 'node:crypto';
 import { getCallbackRoot, getProfilePath, hasProfileOverride } from './path-resolver.mjs';
@@ -82,11 +49,10 @@ import { loadYaml } from './lib/yaml-document.mjs';
 import { validateCvExperienceOrder } from './cv-experience-order.mjs';
 import { nearestExistingPath, resolvePdfIndexPath, resolveTrackerPath, resolveWorkspaceRootFor, writeFileAtomic } from './tracker-utils.mjs';
 import { withPipelineLock } from './pipeline-lock.mjs';
-import { linkedReportNumbers, parseTrackerRow, resolveColumns } from './tracker-parse.mjs';
 import { isMainModule } from './lib/is-main-module.mjs';
 import { localToday } from './lib/local-today.mjs';
 import { stripEmptyRenderedSections } from './cv-sections-core.mjs';
-import { PAGE_CSS_SIZE, PAGE_FORMATS, normalizePageFormat, pageFormatForCountry, resolvePageFormat } from './lib/page-format.mjs';
+import { PAGE_CSS_SIZE, PAGE_FORMATS, normalizePageFormat, resolvePageFormat } from './lib/page-format.mjs';
 import { browserLaunchOptions } from './lib/browser-launch.mjs';
 import { unwrapPandocLine } from './lib/cv-markdown.mjs';
 // The section-title table and its folding live in engine/lib/cv-section-aliases.mjs, so
@@ -721,184 +687,6 @@ function displayTitle(raw) {
   const kept = points.slice(0, DISPLAY_TITLE_MAX - 1);
   while (kept.length > 0 && /\p{M}/u.test(kept[kept.length - 1])) kept.pop();
   return `${kept.join('')}…`;
-}
-
-// Application portals reported to reject longer values. Advisory only.
-const PORTAL_LENGTH_LIMIT = 64;
-const NAMED_ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', hellip: '…', ndash: '–', mdash: '—' };
-
-// Plain text of the first <div> whose class list holds the whole token
-// `header-title`, in any attribute order. Tags inside it are skipped by a
-// character scan and entities are decoded in one pass, so no text is rebuilt
-// by repeated pattern replacement.
-function headlineText(html) {
-  for (const m of html.matchAll(/<div\b([^>]*)>/gi)) {
-    const cls = /(?:^|\s)class\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(m[1]);
-    const tokens = (cls?.[1] ?? cls?.[2] ?? '').split(/\s+/);
-    if (!tokens.includes('header-title')) continue;
-    const start = m.index + m[0].length;
-    // The matching </div>: count nested <div> opens and closes from here.
-    let depth = 1;
-    let end = html.length;
-    for (const t of html.slice(start).matchAll(/<(\/?)div\b[^>]*>/gi)) {
-      depth += t[1] ? -1 : 1;
-      if (depth === 0) { end = start + t.index; break; }
-    }
-    const inner = html.slice(start, end);
-    let text = '';
-    let inTag = false;
-    for (const ch of inner) {
-      if (ch === '<') inTag = true;
-      else if (ch === '>' && inTag) inTag = false;
-      else if (!inTag) text += ch;
-    }
-    return text.replace(/&(#x[0-9a-f]+|#[0-9]+|[a-z]+);/gi, (whole, ref) => {
-      if (ref[0] === '#') {
-        const code = ref[1].toLowerCase() === 'x' ? parseInt(ref.slice(2), 16) : parseInt(ref.slice(1), 10);
-        return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : whole;
-      }
-      return NAMED_ENTITIES[ref.toLowerCase()] ?? whole;
-    }).trim();
-  }
-  return '';
-}
-
-/**
- * Warn, never fail, when the CV headline or the output PDF filename is longer
- * than some application portals accept. Reads the headline from the
- * rendered header-title element, so it judges what actually prints.
- *
- * @param {string} html - The CV HTML about to be rendered.
- * @param {string} outputPath - Destination PDF path (only the basename counts).
- * @param {number} [limit] - Length above which a warning is printed.
- * @returns {string[]} The warning messages printed (empty when none).
- */
-export function warnLongPortalFields(html, outputPath, limit = PORTAL_LENGTH_LIMIT) {
-  const warnings = [];
-  const plain = headlineText(html);
-  if (plain) {
-    const len = [...plain].length;
-    if (len > limit) {
-      warnings.push(`CV headline is ${len} characters (limit ${limit}): "${displayTitle(plain)}". Some application portals reject longer values; aim for a job title plus two or three keywords.`);
-    }
-  }
-  const name = basename(outputPath || '');
-  const nameLen = [...name].length;
-  if (nameLen > limit) {
-    warnings.push(`Output filename is ${nameLen} characters (limit ${limit}): "${displayTitle(name)}". Some application portals reject longer file names; use a shorter name.`);
-  }
-  for (const w of warnings) console.warn(`⚠️  ${w}`);
-  return warnings;
-}
-
-/**
- * The manual-upload copy of a CV: {output dir}/upload/{output stem}/{name},
- * where {name} is `First-Last-Role-CV.pdf` (engine/lib/upload-name.mjs) from the
- * profile's full name and the role: the caller's (--upload-role, else the
- * tracker row), else the CV's printed headline. A name over the portal limit drops the role. Exported for tests.
- *
- * The name builder loads only when a copy is asked for, so a render that
- * wants none needs nothing beyond what it needed before.
- *
- * @param {string} outputPath - The canonical PDF path.
- * @param {{ fullName?: string, role?: string, html?: string }} opts
- * @returns {Promise<string>}
- */
-export async function uploadCopyPath(outputPath, { fullName = '', role = '', html = '' } = {}) {
-  const { cvUploadName } = await import('./lib/upload-name.mjs');
-  let name = cvUploadName({ fullName, role: role || headlineText(html) });
-  if ([...name].length > PORTAL_LENGTH_LIMIT) name = cvUploadName({ fullName });
-  const stem = basename(outputPath).replace(/\.pdf$/i, '');
-  return join(dirname(outputPath), 'upload', stem, name);
-}
-
-/**
- * What config/profile.yml says about the upload copy: the candidate's full
- * name, and whether `cv.upload_copy` turns the copy on. A value that is not
- * true or false is reported, not guessed at. Exported for tests.
- *
- * @param {string} profilePath
- * @returns {{ fullName: string, uploadCopy: boolean, invalid?: string }}
- */
-export function readUploadCopySettings(profilePath) {
-  let doc;
-  try {
-    if (!existsSync(profilePath)) return { fullName: '', uploadCopy: false };
-    doc = loadYaml(readFileSync(profilePath, 'utf-8')) || {};
-  } catch {
-    return { fullName: '', uploadCopy: false };
-  }
-  const fullName = typeof doc?.candidate?.full_name === 'string' ? doc.candidate.full_name.trim() : '';
-  const raw = doc?.cv?.upload_copy;
-  if (raw == null || typeof raw === 'boolean') return { fullName, uploadCopy: raw === true };
-  return { fullName, uploadCopy: false, invalid: `cv.upload_copy "${raw}" is not true or false` };
-}
-
-/**
- * The Role cell of the tracker row whose report link is `reportNum`, or ''.
- * The posting's own title, which is what the web apply flow names its upload
- * after; a CV headline often joins two titles. Exported for tests.
- *
- * @param {string} reportNum
- * @param {string} trackerFile
- * @returns {string}
- */
-export function trackerRoleForReport(reportNum, trackerFile) {
-  if (!reportNum) return '';
-  let lines;
-  try {
-    lines = readFileSync(trackerFile, 'utf-8').split(/\r?\n/);
-  } catch {
-    return '';
-  }
-  const colmap = resolveColumns(lines);
-  for (const line of lines) {
-    const row = parseTrackerRow(line, colmap);
-    if (row && linkedReportNumbers(row.report, row.notes).some((n) => Number(n) === Number(reportNum))) return row.role;
-  }
-  return '';
-}
-
-/**
- * Copy a rendered CV to its manual-upload path. Only a plain file copy: the
- * canonical PDF and data/pdf-index.tsv are left as they are. Exported for
- * tests.
- *
- * @param {string} outputPath - The canonical PDF, already written.
- * @param {{ fullName?: string, role?: string, html?: string, workspaceRoot?: string }} opts
- * @returns {Promise<string>} The copy's path. Rejects when the copy would land outside the workspace.
- */
-export async function writeUploadCopy(outputPath, opts = {}) {
-  const target = await uploadCopyPath(outputPath, opts);
-  // Checked before mkdirSync: the canonical PDF's own check ran before
-  // upload/ existed, so a symlinked output/upload would escape it.
-  if (!isWorkspaceOutputPath(target, opts.workspaceRoot)) {
-    throw new Error(`${target} is outside the tracker workspace`);
-  }
-  mkdirSync(dirname(target), { recursive: true });
-  copyFileSync(outputPath, target);
-  return target;
-}
-
-/**
- * writeUploadCopy for a render that already wrote its PDF and index row. A
- * failed copy is a warning, as a failed manifest update is: failing the run
- * here would make a caller restore the old HTML beside the
- * new PDF, two revisions on disk. Exported for tests.
- *
- * @param {string} outputPath - The canonical PDF, already written.
- * @param {{ fullName?: string, role?: string, html?: string, workspaceRoot?: string }} opts
- * @returns {Promise<string|null>} The copy's path, or null when none was written.
- */
-export async function writeUploadCopyOrWarn(outputPath, opts = {}) {
-  try {
-    const copy = await writeUploadCopy(outputPath, opts);
-    console.log(`📎 Upload copy: ${copy}`);
-    return copy;
-  } catch (err) {
-    console.error(`⚠️  Upload copy not written: ${err.message}. The PDF itself is fine.`);
-    return null;
-  }
 }
 
 /**
@@ -1699,15 +1487,12 @@ export function isWorkspaceOutputPath(pathValue, rootDir = currentWorkspaceRoot(
   }
 }
 
-export function injectPrintPageCss(html, format, country) {
+export function injectPrintPageCss(html, format) {
   // The only place the sheet size is set: page.pdf() below runs with
   // preferCSSPageSize, so this @page rule IS the paper. It resolves through
   // engine/lib/page-format.mjs so a caller that passes nothing gets the user's
   // configured size instead of a fallback private to this file.
-  const pageSize = PAGE_CSS_SIZE[resolvePageFormat(format, {
-    profilePath: workspaceProfilePath(),
-    country,
-  })];
+  const pageSize = PAGE_CSS_SIZE[resolvePageFormat(format, { profilePath: workspaceProfilePath() })];
   // Read --page-margin (set by the template's own :root default, and overridden
   // by injectThemeStyle's block when style.margin is configured) instead of
   // hardcoding PDF_PAGE_MARGIN outright — this @page rule is injected last, so a
@@ -1925,13 +1710,10 @@ async function updatePDFManifest(reportNum, pdfPath, htmlPath, format, kind) {
  * @param {string} html - Normalized HTML, as it will be printed.
  * @param {string} label - Document name for the error and warning lines.
  * @param {string} [rawHtml] - HTML before ATS normalization, so an em dash is still visible.
- * @param {{strictFactCheck?: boolean, allowAsk?: string[]}} [options] - `strictFactCheck` makes a `warn` verdict fatal,
- *   except a warning that is only the unverifiable-count note (see the header);
- *   `allowAsk` names the ask-first cv.md entries the candidate approved for this document.
- * @returns {Promise<void>} Resolves when the document passes, or only warns without strict mode.
- * @throws {Error} When the voice check or the fact gate rejects the document, or a warning is fatal under strict mode.
+ * @returns {Promise<void>} Resolves when the document passes, or only warns.
+ * @throws {Error} When the voice check or the fact gate rejects the document.
  */
-async function runFactGate(html, label, rawHtml = html, { strictFactCheck = false, allowAsk = [] } = {}) {
+async function runFactGate(html, label, rawHtml = html) {
   // Imported lazily, by the callers' guard. A static import is resolved at module
   // load whether or not the gate runs, and the page-budget suites copy
   // generate-pdf.mjs alone into a temp workspace — a static import of a sibling
@@ -1952,7 +1734,7 @@ async function runFactGate(html, label, rawHtml = html, { strictFactCheck = fals
   if (voiceError) throw new Error(voiceError);
   const dashWarning = voiceDashWarning(found, label);
   if (dashWarning) console.warn(`⚠️  ${dashWarning}`);
-  const factCheck = assertFacts(html, { label, ...inputs, allowAsk });
+  const factCheck = assertFacts(html, { label, ...inputs });
   // Ahead of the verdict, because it qualifies it: with no config the phrase
   // lists are empty, so a "passed" below covers metrics and facts only.
   if (factCheck.configMissing) {
@@ -1961,17 +1743,6 @@ async function runFactGate(html, label, rawHtml = html, { strictFactCheck = fals
   if (factCheck.verdict === 'warn') {
     console.warn(`⚠️  CV fact check warning: ${label}`);
     printFactWarnings(factCheck, console.warn);
-    // Same output either way; only the exit differs. Thrown AFTER the warnings
-    // print, so a CI log carries the reason the render stopped.
-    // The unverifiable-count note is not a finding the strict flag can stand
-    // on: without the noun lexicon this reading cannot tell a count from any
-    // word after a number, so it stays a printed note and never fails a
-    // strict render on its own.
-    const onlyCountNotes = (factCheck.unverifiableCounts?.length ?? 0) > 0
-      && !factCheck.warnings?.length && !factCheck.advisoryFacts?.length && !factCheck.coverage;
-    if (strictFactCheck && !onlyCountNotes) {
-      throw new Error(`Fact check failed for ${label} (--strict-fact-check: a warning is fatal)`);
-    }
   } else {
     console.log(`✅ Fact check passed: ${label}`);
   }
@@ -2009,7 +1780,7 @@ function warnFactGateNotRun() {
 }
 
 function printUsage(print) {
-  print('Usage: node engine/generate-pdf.mjs <input.html> <output.pdf> [--format=letter|a4] [--country=XX] [--report=NNN] [--kind=cv|cover] [--allow-reorder] [--allow-nonchronological] [--max-pages=N] [--strict-pages] [--strict-fact-check] [--skip-fact-check] [--allow-ask=<id>] [--upload-copy] [--upload-role="Role"]');
+  print('Usage: node engine/generate-pdf.mjs <input.html> <output.pdf> [--format=letter|a4] [--report=NNN] [--kind=cv|cover] [--allow-reorder] [--max-pages=N] [--strict-pages] [--skip-fact-check]');
   print('This script only converts an already-built HTML file to PDF.');
   print('The input HTML is a CV template filled with content for one job; Callback');
   print('makes it when you ask for a CV on a job page.');
@@ -2028,9 +1799,6 @@ async function generatePDF() {
     return;
   }
   let skipFactCheck = false;
-  let strictFactCheck = false;
-  const allowAsk = [];
-  let uploadCopyFlag = false, uploadRole = '';
 
   // Parse arguments
   // Empty, not 'cv': an omitted --kind must fall through to inference from the
@@ -2040,24 +1808,18 @@ async function generatePDF() {
   let kindFlag = '', kindSupplied = false, reportSupplied = false;
   // No flag seen yet: null, not a paper size. The default belongs to
   // engine/lib/page-format.mjs, which ranks it below the user's config/profile.yml.
-  let inputPath, outputPath, format = null, country = null, reportNum = '', allowReorder = false, allowNonChronological = false;
+  let inputPath, outputPath, format = null, reportNum = '', allowReorder = false;
   let maxPages = 2, maxPagesInput = '2', maxPagesSupplied = false, strictPages = false;
 
   for (const arg of args) {
     if (arg.startsWith('--format=')) {
       format = arg.split('=')[1].toLowerCase();
     } else if (arg === '--format') {
-      // A flag missing its operand, like the bare --country below. Left alone it
+      // A flag missing its operand, not an absent flag. Left alone it
       // falls through to the positional arms and is dropped, so `--format letter`
       // printed the PDF on the profile's sheet instead of the one asked for.
       // The empty value fails the format check below before any work.
       format = '';
-    } else if (arg.startsWith('--country=')) {
-      country = arg.slice('--country='.length);
-    } else if (arg === '--country') {
-      // A flag missing its operand, not an absent flag: left alone it falls through
-      // to the positional arms and the render succeeds on the default sheet.
-      country = '';
     } else if (arg.startsWith('--report=')) {
       reportSupplied = true;
       reportNum = arg.split('=')[1].trim();
@@ -2093,33 +1855,15 @@ async function generatePDF() {
       maxPages = Number(maxPagesInput);
     } else if (arg === '--allow-reorder') {
       allowReorder = true;
-    } else if (arg === '--allow-nonchronological') {
-      allowNonChronological = true;
     } else if (arg === '--strict-pages') {
       strictPages = true;
-    } else if (arg === '--strict-fact-check') {
-      strictFactCheck = true;
-    } else if (arg.startsWith('--allow-ask=')) {
-      // An ask-first cv.md entry the candidate approved for this document (verify-cv-facts.mjs).
-      const ids = arg.slice('--allow-ask='.length).split(',').map((id) => id.trim()).filter(Boolean);
-      // Rejected like verify-cv-facts.mjs does: an empty list is a typo, and
-      // dropping it would render with no approval and no message.
-      if (!ids.length) {
-        console.error('Invalid --allow-ask "". Name the entry, e.g. --allow-ask=pantry-jar.');
-        process.exit(1);
-      }
-      allowAsk.push(...ids);
-    } else if (arg === '--allow-ask') {
-      // The space form would otherwise fall through to the positional arms.
-      console.error('--allow-ask takes its id after "=": --allow-ask=<id>.');
-      process.exit(1);
     } else if (arg === '--skip-fact-check') {
       skipFactCheck = true;
-    } else if (arg === '--upload-copy') {
-      uploadCopyFlag = true;
-    } else if (arg.startsWith('--upload-role=')) {
-      uploadCopyFlag = true;
-      uploadRole = arg.slice('--upload-role='.length).trim();
+    } else if (arg.startsWith('--')) {
+      // Dropped without a word, a flag that no longer exists would look obeyed.
+      console.error(`Unknown option "${arg}".`);
+      printUsage(console.error);
+      process.exit(1);
     } else if (!inputPath) {
       inputPath = arg;
     } else if (!outputPath) {
@@ -2149,14 +1893,6 @@ async function generatePDF() {
     process.exit(1);
   }
 
-  // Contradictory pair: one flag asks for the gate to run and be fatal, the other asks for
-  // it not to run at all. Letting either win silently turns a CI gate into a
-  // no-op the day someone adds --skip-fact-check to a shared invocation.
-  if (strictFactCheck && skipFactCheck) {
-    console.error('--strict-fact-check cannot be combined with --skip-fact-check: one runs the fact gate, the other skips it.');
-    process.exit(1);
-  }
-
   // cv.max_pages / cv.strict_pages in config/profile.yml, read once and
   // applied per document by pageBudgetFor().
   const flagBudget = { maxPages, maxPagesSupplied, strictPages };
@@ -2172,18 +1908,7 @@ async function generatePDF() {
     }
     format = normalized;
   }
-  // --country only matters under `page_format: auto`. It is validated like
-  // --format, because a typo that quietly fell back to the default would print a
-  // German employer's CV on Letter.
-  if (country !== null) {
-    const sheet = pageFormatForCountry(country);
-    if (!sheet) {
-      console.error(`Invalid country "${country}". Use a two-letter ISO 3166-1 code, e.g. --country=DE.`);
-      process.exit(1);
-    }
-    country = country.trim().toUpperCase();
-  }
-  format = resolvePageFormat(format, { profilePath: workspaceProfilePath(), country });
+  format = resolvePageFormat(format, { profilePath: workspaceProfilePath() });
 
   if (!inputPath || !outputPath) {
     printUsage(console.error);
@@ -2264,24 +1989,22 @@ async function generatePDF() {
   html = reorderCvSections(html, readCvSectionOrder(workspaceProfilePath()));
 
   validateCvSectionOrder(html, cvMarkdown, { allowReorder });
-  validateCvExperienceOrder(html, { allowNonChronological });
+  validateCvExperienceOrder(html);
   validateLockedSections(html, cvMarkdown, readLockedSections(workspaceProfilePath(), sectionKey));
 
   const rawHtml = html;
   // Normalize text for ATS compatibility (issue #1)
   const normalized = normalizeTextForATS(html);
   html = normalized.html;
-  // After normalization, so the length is that of the text that prints.
-  warnLongPortalFields(html, outputPath);
   reportAtsReplacements(normalized.replacements);
 
   // Fact gate, on the normalized HTML: the document that actually prints.
   if (!skipFactCheck) {
-    if (cvMarkdown) await runFactGate(html, basename(inputPath), rawHtml, { strictFactCheck, allowAsk });
+    if (cvMarkdown) await runFactGate(html, basename(inputPath), rawHtml);
     else warnFactGateNotRun();
   }
 
-  const result = await renderHtmlToPdf(html, outputPath, {
+  return await renderHtmlToPdf(html, outputPath, {
     format,
     baseDir: dirname(inputPath),
     reportNum,
@@ -2292,20 +2015,6 @@ async function generatePDF() {
     styleTokens: readStyleTokens(workspaceProfilePath()),
   });
 
-  // The manual-upload copy: a CV only, and only once the output path holds
-  // the render (an overflow draft is not the CV anyone should send).
-  const upload = readUploadCopySettings(workspaceProfilePath());
-  if (upload.invalid) console.warn(`⚠️  ${upload.invalid}; no upload copy from config/profile.yml. Pass --upload-copy for this render.`);
-  if ((uploadCopyFlag || upload.uploadCopy) && !result.draftPath) {
-    if (resolveArtifactKind(kindFlag, outputPath).kind === 'cv') {
-      const role = uploadRole || trackerRoleForReport(reportNum, trackerPath);
-      const copy = await writeUploadCopyOrWarn(result.outputPath || outputPath, { fullName: upload.fullName, role, html });
-      if (copy) result.uploadCopyPath = copy;
-    } else if (uploadCopyFlag) {
-      console.warn('⚠️  --upload-copy applies to a CV only; no copy written for this document.');
-    }
-  }
-  return result;
 }
 
 /**
@@ -2544,7 +2253,7 @@ function configuredPhotoPath(profilePath) {
  */
 async function renderInPage(browser, html, outputPath, opts = {}) {
   const outputRoot = opts.workspaceRoot || workspaceRoot;
-  const format = resolvePageFormat(opts.format, { profilePath: workspaceProfilePath(opts.workspaceRoot), country: opts.country });
+  const format = resolvePageFormat(opts.format, { profilePath: workspaceProfilePath(opts.workspaceRoot) });
   const requestedBaseDir = resolve(opts.baseDir || outputRoot);
   // Temporary HTML is an output too: never let an external input path or
   // caller-supplied baseDir choose an arbitrary directory. If the requested
@@ -2591,7 +2300,7 @@ async function renderInPage(browser, html, outputPath, opts = {}) {
   const styleTokens = opts.styleTokens ?? readStyleTokens(workspaceProfilePath(opts.workspaceRoot));
   html = injectThemeStyle(html, styleTokens);
 
-  html = injectPrintPageCss(html, format, opts.country);
+  html = injectPrintPageCss(html, format);
   html = await inlineLocalFonts(html);
   html = injectRenderCsp(html);
 

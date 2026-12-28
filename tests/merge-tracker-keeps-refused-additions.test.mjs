@@ -6,9 +6,9 @@
 // actually applied", because an archived TSV whose row never reached the
 // tracker is out of the re-run's sight. Only the (unreachable) failed-update
 // path was excluded, though. A TSV the parser refused (a header that labels
-// `score` twice, a blank required cell, a column swap) or the batch-state
-// guard refused was moved into merged/ with the rest, right after a warning
-// that asks the user to fix the file and re-run.
+// `score` twice, a blank required cell, a column swap) was moved into merged/
+// with the rest, right after a warning that asks the user to fix the file and
+// re-run.
 //
 // Only the archiving changes: a refusal still counts as skipped and the run
 // still exits 0 (tracker-columns.test.mjs and the column-order checks in
@@ -48,14 +48,10 @@ function workspace(rows = '') {
     work,
     adds,
     write: (name, text) => writeFileSync(join(adds, name), text),
-    run(stateRows = null) {
-      const state = join(work, 'batch-state.tsv');
-      if (stateRows) {
-        writeFileSync(state, ['id\turl\tstatus\tstarted_at\tcompleted_at\treport_num\tscore\terror\tretries', ...stateRows, ''].join('\n'));
-      }
+    run() {
       const r = spawnSync(NODE, [join(ROOT, 'engine/merge-tracker.mjs')], {
         encoding: 'utf-8', timeout: 30000,
-        env: { ...process.env, CALLBACK_TRACKER: join(work, 'applications.md'), CALLBACK_ADDITIONS: adds, CALLBACK_BATCH_STATE: state },
+        env: { ...process.env, CALLBACK_TRACKER: join(work, 'applications.md'), CALLBACK_ADDITIONS: adds },
       });
       const merged = join(adds, 'merged');
       return {
@@ -100,19 +96,6 @@ ok('fixing the kept TSV in place and re-running merges it', () => {
     assert.deepStrictEqual(r.pending, []);
     assert.deepStrictEqual(r.archived, ['002-globex.tsv']);
     assert.strictEqual(r.rows.length, 1);
-  } finally { ws.close(); }
-});
-
-ok('a TSV the batch-state guard refuses is kept too', () => {
-  // Its own warning offers "set report_num to - on the failed row and re-run".
-  const ws = workspace();
-  try {
-    ws.write('001-acme.tsv', GOOD);
-    const r = ws.run(['36\thttps://example.com/job/a\tfailed\t-\t-\t1\t-\t-\t0']);
-    assert.match(r.out, /is marked "failed" in batch-state\.tsv/, 'premise: the guard refuses it');
-    assert.deepStrictEqual(r.pending, ['001-acme.tsv']);
-    assert.deepStrictEqual(r.archived, []);
-    assert.strictEqual(r.status, 0);
   } finally { ws.close(); }
 });
 

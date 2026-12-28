@@ -26,7 +26,6 @@ function runMergeTrackerCli(dataRoot, ...args) {
   delete env.CALLBACK_DATA_DIR;
   delete env.CALLBACK_TRACKER;
   delete env.CALLBACK_ADDITIONS;
-  delete env.CALLBACK_BATCH_STATE;
   delete env.CALLBACK_PDF_INDEX;
   const result = spawnSync(process.execPath, [join(CODE_ROOT, 'engine/merge-tracker.mjs'), ...args], {
     cwd: CODE_ROOT,

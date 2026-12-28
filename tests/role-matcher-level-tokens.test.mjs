@@ -145,7 +145,6 @@ try {
         CALLBACK_ROOT: work,
         CALLBACK_TRACKER: tracker,
         CALLBACK_ADDITIONS: additions,
-        CALLBACK_BATCH_STATE: join(work, 'batch-state.tsv'),
       },
     });
     const merged = readFileSync(tracker, 'utf8');

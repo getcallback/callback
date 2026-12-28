@@ -56,7 +56,6 @@ function startReserve(label) {
       CALLBACK_TRACKER_LOCK: lockDir,
       CALLBACK_TRACKER_LOCK_RETRY_MS: '20',
       CALLBACK_TRACKER_LOCK_TIMEOUT_MS: String(HARNESS_WAIT_MS),
-      CALLBACK_BATCH_STATE: join(dir, 'batch-state.tsv'),
       NODE_ENV: 'test',
       CALLBACK_TRACKER_TEST_LOCK_WAIT_MARKER: marker,
     },

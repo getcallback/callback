@@ -10,7 +10,7 @@ console.log('Data contract validation');
 
 // Check system files exist
 const systemFiles = [
-  'docs/DATA_CONTRACT.md', 'modes/_profile.template.md',
+  'docs/DATA_CONTRACT.md',
   'templates/states.yml', 'templates/cv-template.html',
 ];
 

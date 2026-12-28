@@ -50,7 +50,6 @@ require('module').syncBuiltinESMExports();
         env: {
           ...process.env, CALLBACK_ROOT: work, CALLBACK_DATA_DIR: '', CALLBACK_FOLLOWUPS: '',
           CALLBACK_TRACKER: join(work, 'applications.md'), CALLBACK_ADDITIONS: adds,
-          CALLBACK_BATCH_STATE: join(work, 'batch-state.tsv'),
           PENDING: pending, SECOND: addition('4.6'), THIRD: addition('4.8'),
         },
       });

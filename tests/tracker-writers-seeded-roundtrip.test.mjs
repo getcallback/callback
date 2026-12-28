@@ -12,8 +12,8 @@
 //   - no row is lost or duplicated: final rows = seeded rows + new postings
 //   - `#` stays unique and the table is sorted ascending, sentinel `#` last
 //   - free-text fields round-trip through cell(), the one table sanitizer
-//   - the posting URL's dedup key survives link rendering, headed and
-//     headerless TSVs, permuted header order, and a URL derived from
+//   - the posting URL's dedup key survives link rendering,
+//     permuted header order, and a URL derived from
 //     the linked report when the TSV carries none
 //   - a re-evaluation under another spelling of the same URL updates its row
 //     instead of adding one, and keeps the row's status; one dated before the
@@ -232,21 +232,16 @@ function buildScenario(seed) {
 
 const HEADED_FIELDS = ['num', 'date', 'company', 'role', 'status', 'score', 'pdf', 'report', 'notes'];
 
-/** Render one addition as a TSV file body: headed (any column order) or legacy. */
+/** Render one addition as a TSV file body, in any column order. */
 function renderTsv(rng, a, reportFile) {
   const values = {
     num: String(a.num), date: a.date, company: a.company, role: a.role, status: a.status,
     score: a.score, pdf: '❌', report: `[${a.report}](reports/${reportFile})`, notes: a.notes,
   };
   const withUrl = a.urlVia === 'tsv';
-  if (rng.chance(0.5)) {
-    const fields = rng.shuffle([...HEADED_FIELDS, ...(withUrl ? ['url'] : [])]);
-    const row = fields.map((f) => (f === 'url' ? a.url : values[f]));
-    return `${fields.join('\t')}\n${row.join('\t')}\n`;
-  }
-  const row = HEADED_FIELDS.map((f) => values[f]);
-  if (withUrl) row.push(a.url);
-  return `${row.join('\t')}\n`;
+  const fields = rng.shuffle([...HEADED_FIELDS, ...(withUrl ? ['url'] : [])]);
+  const row = fields.map((f) => (f === 'url' ? a.url : values[f]));
+  return `${fields.join('\t')}\n${row.join('\t')}\n`;
 }
 
 function parseTable(text) {
@@ -302,12 +297,8 @@ for (const seed of SEEDS) {
     };
     const options = {
       appsFile, dataRoot: dir, additionsDir,
-      batchStateFile: join(dir, 'batch', 'batch-state.tsv'),
       pdfIndexFile: join(dataDir, 'pdf-index.tsv'),
       lockDir: sandbox.lockDir, logger: quiet,
-      // The seeded additions below are positional (no header row), which the
-      // merge accepts only with the opt-in flag.
-      flags: { allowHeaderless: true },
     };
 
     for (const r of rows) writeFileSync(join(reportsDir, r.reportFile), `# ${r.company}\n\n**URL:** ${r.url.replace(/ /g, '%20')}\n`);

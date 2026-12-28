@@ -14,7 +14,7 @@
  */
 
 import { readFileSync, existsSync } from 'fs';
-import { extractTrackerReportLinks, resolveColumns, parseTrackerRow } from './tracker-parse.mjs';
+import { extractTrackerReportLinks, resolveColumns, parseTrackerRow, trackerRowCells } from './tracker-parse.mjs';
 import { rebuildRow, resolveTrackerPath, resolvePdfIndexPath, resolveWorkspaceRoot, resolveWorkspaceRootFor, openTrackerTransaction, backupFileAtomically } from './tracker-utils.mjs';
 import { getCallbackRoot } from './path-resolver.mjs';
 import { isMainModule } from './lib/is-main-module.mjs';
@@ -150,9 +150,7 @@ export async function syncTrackerPdfFlags(options = {}) {
 
       if (hasPdf) {
         if (row.pdf !== '✅') {
-          const parts = lines[i].split('|').map(s => s.trim());
-          // parts includes leading empty string, so its length is at least colmap max + 1
-          while (parts.length <= colmap.pdf) parts.push('');
+          const parts = trackerRowCells(lines[i], colmap).map(s => s.trim());
           parts[colmap.pdf] = '✅';
           lines[i] = rebuildRow(parts) + (lines[i].endsWith('\r') ? '\r' : '');
           updated++;

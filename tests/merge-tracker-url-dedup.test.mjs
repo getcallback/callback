@@ -5,7 +5,7 @@
 // where the bug lived, so asserting on the resulting tracker rows is what
 // actually proves the fix. normalizeUrl's own unit cases live in
 // tests/url-key.test.mjs.
-import { pass, fail, isolatedBatchStatePath } from './helpers.mjs';
+import { ADDITION_LABELS, pass, fail } from './helpers.mjs';
 import assert from 'node:assert';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
 import { join, dirname } from 'node:path';
@@ -39,21 +39,16 @@ function writeTracker(env, rows) {
   writeFileSync(env.tracker, ['# Applications Tracker', '', HEADER, SEP, ...rows, ''].join('\n'));
 }
 function addTsv(env, name, cols) {
-  writeFileSync(join(env.addDir, name), cols.join('\t'));
+  writeFileSync(join(env.addDir, name), ADDITION_LABELS + cols.join('\t'));
 }
 function runMerge(env, args = []) {
-  // Pin the data root and the batch state to the fixture and drop every other
-  // CALLBACK_* override, the way merge-tracker-cli-roots.test.mjs does.
-  // Spreading process.env alone let CALLBACK_ROOT, CALLBACK_DATA_DIR,
-  // CALLBACK_BATCH_STATE and CALLBACK_CODE_ROOT through from whoever ran the
-  // suite, so a developer's real batch-state could decide whether a fixture row
-  // merged. Unset, the batch state is the checkout's, which has the same effect.
+  // Pin the data root to the fixture and drop every other CALLBACK_* override,
+  // the way merge-tracker-cli-roots.test.mjs does.
   const childEnv = {
     ...process.env,
     CALLBACK_ROOT: env.base,
     CALLBACK_TRACKER: env.tracker,
     CALLBACK_ADDITIONS: env.addDir,
-    CALLBACK_BATCH_STATE: isolatedBatchStatePath(env.addDir),
   };
   delete childEnv.CALLBACK_DATA_DIR;
   delete childEnv.CALLBACK_CODE_ROOT;
@@ -61,7 +56,7 @@ function runMerge(env, args = []) {
   // boards; a developer's override without a board these cases name splits them.
   delete childEnv.CALLBACK_AGGREGATOR_DOMAINS;
   // CSV-import mode turns off the fuzzy company+title tier these cases test.
-  return execFileSync('node', [MERGE, '--allow-headerless', ...args], { encoding: 'utf-8', env: childEnv });
+  return execFileSync('node', [MERGE, ...args], { encoding: 'utf-8', env: childEnv });
 }
 function trackerRows(env) {
   // Exclude the markdown separator PRECISELY (not any `---`) so rows whose URL
@@ -919,42 +914,6 @@ ok('row with `---` in its URL (Workday slug) stays visible to dedup', () => {
     assert.equal(rows.length, 1, 'updated in place, not duplicated, despite --- in the URL');
     assert.ok(rows[0].includes('4.0/5'), 'the row was found and LWW-updated');
   } finally { cleanup(env); }
-});
-
-// runMerge spreads process.env and overrides only CALLBACK_TRACKER and
-// CALLBACK_ADDITIONS, so CALLBACK_ROOT, CALLBACK_DATA_DIR,
-// CALLBACK_BATCH_STATE and CALLBACK_CODE_ROOT leak in from whatever shell
-// runs the suite. merge-tracker.mjs:68 says CALLBACK_BATCH_STATE exists "used
-// by tests", and this suite was the one not using it.
-//
-// The leak is observable because a batch-state row marked `failed` for a report
-// number blocks that TSV from merging at all, by design: the worker's JSON
-// status is the authority on whether an offer was really read. So an inherited
-// batch-state can make a correct merge fail, for a reason nothing in the
-// fixture explains.
-ok('the merge ignores a batch-state inherited from the environment', () => {
-  const env = makeEnv();
-  const canary = join(env.base, '..', `leaked-batch-state-${process.pid}.tsv`);
-  const saved = process.env.CALLBACK_BATCH_STATE;
-  try {
-    // Six columns, status 'failed' at index 2 and the report number at index 5,
-    // which is the shape loadFailedReportNumbers() reads.
-    writeFileSync(canary, ['id\tx\tstatus\tx\tx\treport', 'w1\t-\tfailed\t-\t-\t7'].join('\n'));
-    process.env.CALLBACK_BATCH_STATE = canary;
-
-    writeTracker(env, []);
-    addTsv(env, '7-acme.tsv', ['7', '2026-06-25', 'Acme', 'Head of Marketing', 'Evaluated', '4.0/5', '❌',
-      '[7](reports/7-acme-2026-06-25.md)', 'n', 'https://boards.greenhouse.io/acme/jobs/7']);
-    runMerge(env);
-
-    const rows = trackerRows(env);
-    assert.equal(rows.length, 1, 'the row merged, so the inherited batch-state was not consulted');
-  } finally {
-    if (saved === undefined) delete process.env.CALLBACK_BATCH_STATE;
-    else process.env.CALLBACK_BATCH_STATE = saved;
-    rmSync(canary, { force: true });
-    cleanup(env);
-  }
 });
 
 // normalizeUrl drops a fragment that is not a recognized posting

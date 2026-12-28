@@ -46,7 +46,7 @@ import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { auditAts, isPass, DEFAULT_MIN_SCORE } from '../engine/verify-ats.mjs';
+import { auditAts, isPass, MIN_SCORE } from '../engine/verify-ats.mjs';
 import { verifyFacts, metricClaims, diagnoseCoverage } from '../engine/verify-cv-facts.mjs';
 import { auditClaims } from './helpers/audit-claims.mjs';
 import { METRIC_NOUN_FORMS, SUPPORTED_LANGUAGES, headingPatterns, languageFromHtml, metricNounIndex } from '../engine/cv-lexicons.mjs';
@@ -98,10 +98,10 @@ for (const [lang, headings] of [
       `${lang}: unexpected critical issues: ${JSON.stringify(result.issues, null, 2)}`,
     );
     assert.ok(
-      result.score >= DEFAULT_MIN_SCORE,
-      `${lang}: scored ${result.score}, below the ${DEFAULT_MIN_SCORE} threshold`,
+      result.score >= MIN_SCORE,
+      `${lang}: scored ${result.score}, below the ${MIN_SCORE} threshold`,
     );
-    assert.ok(isPass(result, DEFAULT_MIN_SCORE), `${lang}: a CV the tool generated must pass its own ATS check`);
+    assert.ok(isPass(result), `${lang}: a CV the tool generated must pass its own ATS check`);
   });
 }
 

@@ -3,7 +3,7 @@ import { readFileSync, mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { pathToFileURL } from 'node:url';
-import { pass, fail, run, rmSync, ROOT, NODE } from './helpers.mjs';
+import { ADDITION_LABELS, pass, fail, run, rmSync, ROOT, NODE } from './helpers.mjs';
 
 // roleFuzzyMatch over-matched whenever the token overlap dominated the
 // SMALLER side: two distinct roles sharing a long prefix ("Full-Stack
@@ -33,13 +33,13 @@ try {
     }
     // Two DISTINCT roles (long shared prefix / shared brand token) + one true repost (score bump).
     writeFileSync(join(additionsDir, '003-streamco.tsv'),
-      '3\t2026-01-05\tStreamCo\tFull-Stack Engineer 5, AI Insights & Visualizations\tEvaluated\t4.6/5\t❌\t[3](reports/003-streamco-2026-01-05.md)\tdistinct role\n');
+      ADDITION_LABELS + '3\t2026-01-05\tStreamCo\tFull-Stack Engineer 5, AI Insights & Visualizations\tEvaluated\t4.6/5\t❌\t[3](reports/003-streamco-2026-01-05.md)\tdistinct role\n');
     writeFileSync(join(additionsDir, '004-uber.tsv'),
-      '4\t2026-01-05\tUber\tSenior Software Engineer, UberEats Feed\tEvaluated\t4.1/5\t❌\t[4](reports/004-uber-2026-01-05.md)\tdistinct team\n');
+      ADDITION_LABELS + '4\t2026-01-05\tUber\tSenior Software Engineer, UberEats Feed\tEvaluated\t4.1/5\t❌\t[4](reports/004-uber-2026-01-05.md)\tdistinct team\n');
     writeFileSync(join(additionsDir, '005-streamco.tsv'),
-      '5\t2026-01-06\tStreamCo\tFull Stack Engineer 5, Ads Reporting\tEvaluated\t4.5/5\t❌\t[5](reports/005-streamco-2026-01-06.md)\trepost\n');
+      ADDITION_LABELS + '5\t2026-01-06\tStreamCo\tFull Stack Engineer 5, Ads Reporting\tEvaluated\t4.5/5\t❌\t[5](reports/005-streamco-2026-01-06.md)\trepost\n');
 
-    const mergeResult = run(NODE, ['engine/merge-tracker.mjs', '--allow-headerless'], { env: { ...process.env, CALLBACK_TRACKER: tracker, CALLBACK_ADDITIONS: additionsDir } });
+    const mergeResult = run(NODE, ['engine/merge-tracker.mjs'], { env: { ...process.env, CALLBACK_TRACKER: tracker, CALLBACK_ADDITIONS: additionsDir } });
     if (mergeResult === null) {
       fail('merge-tracker.mjs crashed during fuzzy dedup regression test');
     } else {
@@ -99,12 +99,12 @@ try {
     }
     // Sibling req whose only qualifier is a slashed acronym → must be ADDED.
     writeFileSync(join(additionsDir, '003-globex.tsv'),
-      '3\t2026-01-09\tGlobex\tSenior Software Engineer, Infrastructure (CI/CD)\tEvaluated\t4.5/5\t✅\t[3](reports/003-globex-2026-01-09.md)\tdistinct req\n');
+      ADDITION_LABELS + '3\t2026-01-09\tGlobex\tSenior Software Engineer, Infrastructure (CI/CD)\tEvaluated\t4.5/5\t✅\t[3](reports/003-globex-2026-01-09.md)\tdistinct req\n');
     // True repost with reworded title → fuzzy update keeps the EXISTING title.
     writeFileSync(join(additionsDir, '004-acme.tsv'),
-      '4\t2026-01-09\tAcme\tSr Platform Engineer, Observability (Remote)\tEvaluated\t4.2/5\t❌\t[4](reports/004-acme-2026-01-09.md)\trepost re-eval\n');
+      ADDITION_LABELS + '4\t2026-01-09\tAcme\tSr Platform Engineer, Observability (Remote)\tEvaluated\t4.2/5\t❌\t[4](reports/004-acme-2026-01-09.md)\trepost re-eval\n');
 
-    const clobberResult = run(NODE, ['engine/merge-tracker.mjs', '--allow-headerless'], { env: { ...process.env, CALLBACK_TRACKER: tracker, CALLBACK_ADDITIONS: additionsDir } });
+    const clobberResult = run(NODE, ['engine/merge-tracker.mjs'], { env: { ...process.env, CALLBACK_TRACKER: tracker, CALLBACK_ADDITIONS: additionsDir } });
     if (clobberResult === null) {
       fail('merge-tracker.mjs crashed during sibling-req clobber guard test');
     } else {
@@ -138,7 +138,7 @@ try {
 // numbering and tracker-row numbering drift independently, so a tier-2 hit is
 // "these two numbers coincide at this company" — a coincidence, not an
 // expressed intent to update. The collision can also be manufactured: a
-// hand-computed "max + 1", a legacy headerless TSV value, or a number
+// hand-computed "max + 1" or a number
 // re-reserved after its stale sentinel was collected. Before this was fixed the tier
 // then overwrote the row's score, date, report and notes while keeping its
 // title, so the result looked like a re-evaluation of a req the user never
@@ -169,7 +169,7 @@ try {
     // the only tier that can match: the roles are far too different to fuzzy
     // match, which is what isolates tier-2 here.
     writeFileSync(join(additionsDir, '007-initech.tsv'),
-      '7\t2026-02-02\tInitech\tTechnical Program Manager, Compliance\tEvaluated\t4.4/5\t❌\t[22](reports/022-initech-2026-02-02.md)\tnum collision, distinct role\n');
+      ADDITION_LABELS + '7\t2026-02-02\tInitech\tTechnical Program Manager, Compliance\tEvaluated\t4.4/5\t❌\t[22](reports/022-initech-2026-02-02.md)\tnum collision, distinct role\n');
 
     // The isolation above is load-bearing: if these two titles ever DID fuzzy
     // match, tier-2 could satisfy the assertions below and this would silently
@@ -180,7 +180,7 @@ try {
       fail('tier-2 fixture roles now fuzzy-match — this test no longer isolates tier-2');
     }
 
-    const tier2Result = run(NODE, ['engine/merge-tracker.mjs', '--allow-headerless'], { env: { ...process.env, CALLBACK_TRACKER: tracker, CALLBACK_ADDITIONS: additionsDir } });
+    const tier2Result = run(NODE, ['engine/merge-tracker.mjs'], { env: { ...process.env, CALLBACK_TRACKER: tracker, CALLBACK_ADDITIONS: additionsDir } });
     if (tier2Result === null) {
       fail('merge-tracker.mjs crashed during tier-2 collision test');
     } else {
@@ -230,12 +230,12 @@ try {
     // submission that must be ADDED as its own row. (Role carries a
     // discriminating token — roleFuzzyMatch rejects baseline-only titles.)
     writeFileSync(join(additionsDir, '002-unknown.tsv'),
-      '2\t2026-01-05\t?\tBackend Engineer, Payments Platform\tEvaluated\t4.1/5\t❌\t[2](reports/002-unknown-2026-01-05.md)\tsecond agency\tvia=パーソル\n');
+      ADDITION_LABELS.replace('url', 'via') + '2\t2026-01-05\t?\tBackend Engineer, Payments Platform\tEvaluated\t4.1/5\t❌\t[2](reports/002-unknown-2026-01-05.md)\tsecond agency\tパーソル\n');
     // Same role, SAME agency re-blasting the listing → duplicate, update in place.
     writeFileSync(join(additionsDir, '003-unknown.tsv'),
-      '3\t2026-01-06\t?\tBackend Engineer, Payments Platform\tEvaluated\t4.2/5\t❌\t[3](reports/003-unknown-2026-01-06.md)\tre-blast\tvia=リクルート\n');
+      ADDITION_LABELS.replace('url', 'via') + '3\t2026-01-06\t?\tBackend Engineer, Payments Platform\tEvaluated\t4.2/5\t❌\t[3](reports/003-unknown-2026-01-06.md)\tre-blast\tリクルート\n');
 
-    const viaResult = run(NODE, ['engine/merge-tracker.mjs', '--allow-headerless'], { env: { ...process.env, CALLBACK_TRACKER: tracker, CALLBACK_ADDITIONS: additionsDir } });
+    const viaResult = run(NODE, ['engine/merge-tracker.mjs'], { env: { ...process.env, CALLBACK_TRACKER: tracker, CALLBACK_ADDITIONS: additionsDir } });
     if (viaResult === null) {
       fail('merge-tracker.mjs crashed during non-Latin via guard test');
     } else {
@@ -326,9 +326,9 @@ try {
     // DIFFERENT company, same role title → a real second application that must
     // be ADDED, not silently merged over the first.
     writeFileSync(join(additionsDir, '002-globex.tsv'),
-      '2\t2026-01-05\tグロベックス合同会社\tBackend Engineer, Payments Platform\tEvaluated\t4.1/5\t❌\t[2](reports/002-globex-2026-01-05.md)\tsecond company\n');
+      ADDITION_LABELS + '2\t2026-01-05\tグロベックス合同会社\tBackend Engineer, Payments Platform\tEvaluated\t4.1/5\t❌\t[2](reports/002-globex-2026-01-05.md)\tsecond company\n');
 
-    const coResult = run(NODE, ['engine/merge-tracker.mjs', '--allow-headerless'], { env: { ...process.env, CALLBACK_TRACKER: tracker, CALLBACK_ADDITIONS: additionsDir } });
+    const coResult = run(NODE, ['engine/merge-tracker.mjs'], { env: { ...process.env, CALLBACK_TRACKER: tracker, CALLBACK_ADDITIONS: additionsDir } });
     if (coResult === null) {
       fail('merge-tracker.mjs crashed during non-Latin company test');
     } else {

@@ -135,11 +135,10 @@ function followupsPathFor(trackerPath) {
  * @param {string} [options.date] - The day the user says the application was sent.
  * @param {string} [options.authoredNotes] - Notes the user wrote, plus --note. The pin reads this instead of the cell, so text moved out of the old status does not count as an apply date.
  * @param {string} [options.statusChangeDate] - The day the row became Applied. Today on a fresh transition. The cell's day when rewriting a dated Applied cell.
- * @param {boolean} [options.dryRun]
  * @param {boolean} [options.quiet] - Suppress the success line (machine output).
  * @returns {Promise<{seeded: boolean, nextDate?: string|null, reason?: string, error?: string}>}
  */
-export async function seedFollowupOnApplied(num, { trackerPath, date, authoredNotes, statusChangeDate, dryRun = false, quiet = false }) {
+export async function seedFollowupOnApplied(num, { trackerPath, date, authoredNotes, statusChangeDate, quiet = false }) {
   try {
     const { seedFollowup } = await import('../followup-seed.mjs');
     // followupsPath is derived from the tracker's own directory, not left to
@@ -160,20 +159,9 @@ export async function seedFollowupOnApplied(num, { trackerPath, date, authoredNo
       date,
       authoredNotes,
       statusChangeDate,
-      dryRun,
-      // assumeApplied on a DRY RUN only, and deliberately not `force`.
-      // seedFollowup refuses a row that is not Applied, and on a dry run the
-      // tracker was not written — so the row it re-reads still holds the old
-      // status and the preview would report a failure for the one thing the
-      // real run is about to do. `force` would fix that by ALSO suppressing
-      // the already-seeded check, which is the opposite of a preview: a row
-      // that already has a pin would be promised a new one here and refused
-      // on the real run. assumeApplied relaxes the status guard only. In a
-      // real run the row IS Applied by this point and neither is needed.
-      ...(dryRun ? { assumeApplied: true } : {}),
     });
     if (!quiet && seed.seeded) {
-      console.log(`📅 Follow-up ${dryRun ? 'would be seeded' : 'seeded'} for #${num}: next ${seed.nextDate}`);
+      console.log(`📅 Follow-up seeded for #${num}: next ${seed.nextDate}`);
     }
     return { seeded: seed.seeded, nextDate: seed.nextDate ?? null, ...(seed.reason ? { reason: seed.reason } : {}) };
   } catch (err) {
@@ -222,16 +210,15 @@ export async function isFollowupMissing(num, { trackerPath }) {
  * @param {string} options.since - The day the undone move into Applied was logged.
  * @param {string} [options.authoredNotes] - The row's notes, read for an Applied date.
  * @param {boolean} [options.beforeWrite] - The row still reads Applied, and the caller holds the tracker lock.
- * @param {boolean} [options.dryRun]
  * @param {boolean} [options.quiet] - Suppress the success line (machine output).
  * @returns {Promise<{retracted: boolean, pins?: string[], before?: string[], reason?: string, error?: string}>}
  */
-export async function retractFollowupOnUndo(num, { trackerPath, since, authoredNotes, beforeWrite = false, dryRun = false, quiet = false }) {
+export async function retractFollowupOnUndo(num, { trackerPath, since, authoredNotes, beforeWrite = false, quiet = false }) {
   try {
     const { retractSeededPin } = await import('../followup-seed.mjs');
-    const result = await retractSeededPin(num, { trackerPath, followupsPath: followupsPathFor(trackerPath), since, authoredNotes, beforeWrite, dryRun });
+    const result = await retractSeededPin(num, { trackerPath, followupsPath: followupsPathFor(trackerPath), since, authoredNotes, beforeWrite });
     if (!quiet && result.retracted) {
-      console.log(`📅 Follow-up pin ${dryRun ? 'would be removed' : 'removed'} for #${num}`);
+      console.log(`📅 Follow-up pin removed for #${num}`);
     }
     return result;
   } catch (err) {

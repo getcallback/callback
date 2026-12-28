@@ -1,7 +1,7 @@
 // tests/merge-tracker-report-url-guard.test.mjs — on the default nine-column
 // tracker (no URL column), the posting URL in each row's linked report keeps
 // two postings with fuzzy-equal titles apart.
-import { pass, fail, isolatedBatchStatePath } from './helpers.mjs';
+import { pass, fail } from './helpers.mjs';
 import assert from 'node:assert';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
 import { join, dirname } from 'node:path';
@@ -39,7 +39,6 @@ function runMerge(env) {
     CALLBACK_ROOT: env.base,
     CALLBACK_TRACKER: env.tracker,
     CALLBACK_ADDITIONS: env.addDir,
-    CALLBACK_BATCH_STATE: isolatedBatchStatePath(env.addDir),
   };
   delete childEnv.CALLBACK_DATA_DIR;
   delete childEnv.CALLBACK_CODE_ROOT;

@@ -112,7 +112,7 @@ try {
   // CALLBACK_PIPELINE outranks the root pinned above, and scan.mjs also loads
   // .env at import, so a developer's own value received this fixture row. An
   // empty value keeps the default path (PIPELINE_PATH reads it with ||), and
-  // dotenv never overwrites a variable that is already set.
+  // .env never overwrites a variable that is already set.
   process.env.CALLBACK_PIPELINE = '';
   const { appendToPipeline } = await import(pathToFileURL(join(ROOT, 'engine/scan.mjs')).href + '?cachebust=' + Date.now());
   try {

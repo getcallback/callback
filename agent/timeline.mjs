@@ -70,6 +70,14 @@ const wroteOn = ({ dated, at }) => dated ?? dayOf(at);
 /** What they wrote about a call or a meeting, newest first. */
 export const invitations = (kit) => kit?.replies?.filter((reply) => reply.kept && !reply.scam && reply.interview) ?? [];
 
+/** The newest message that says what happens in the talk that is ahead, or else the newest about it. Null when I have read none: one about a talk they have had, or about another round, is not about this one. */
+export function aboutTalk(kit, today = localToday()) {
+  const ahead = kit?.interview_on >= today;
+  const last = kit?.interview_on < today ? kit.interview_on : kit?.met?.on;
+  const theirs = invitations(kit).filter(({ at, interview: { on, round, says } }) => says && !(on ? on <= last : dayOf(at) < last) && !(ahead && round && kit.interview?.round && round !== kit.interview.round));
+  return theirs.find(({ interview }) => interview.says.length) ?? theirs[0] ?? null;
+}
+
 /** The tracker has room for one of the two. A talk on or after the day their test came is still what this is about, so the test does not push it out. */
 export function standsAt(status, kit, today) {
   const test = kit?.replies?.find((reply) => reply.kept && !reply.scam && reply.test);

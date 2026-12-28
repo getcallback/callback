@@ -109,7 +109,6 @@ try {
         CALLBACK_ROOT: work,
         CALLBACK_TRACKER: tracker,
         CALLBACK_ADDITIONS: additions,
-        CALLBACK_BATCH_STATE: join(work, 'batch-state.tsv'),
       },
     });
     const rows = readFileSync(tracker, 'utf8').split('\n').filter(line => /^\|\s*\d+\s*\|/.test(line));

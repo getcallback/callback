@@ -4,14 +4,13 @@
  * outcome.mjs — Record application outcomes, archive artifacts, and sync tracker.
  *
  * Usage:
- *   node engine/outcome.mjs <tracker#|company> <outcome_type> [--stage "..."] [--feedback "..."] [--note "..."] [--role "..."] [--cv "..."] [--cover "..."] [--dry-run] [--json]
+ *   node engine/outcome.mjs <tracker#> <outcome_type> [--stage "..."] [--feedback "..."] [--note "..."] [--cv "..."] [--expect-status STATE] [--json]
  *
  * Outcomes:
  *   interview_progress | offer_received | hired | offer_declined | rejected | no_response | interview_only
  *
  * Artifacts saved in data/outcomes/{num}_{company_slug}_{role_slug}/:
  *   - submitted_cv.md
- *   - submitted_cover_letter.md (if provided)
  *   - posting.pdf or posting_missing.md (explicit stub)
  *   - outcome.md (append-only outcome journal)
  *
@@ -27,11 +26,8 @@ import { parseTrackerRow, resolveColumns, extractTrackerReportNumbers, linkedRep
 // import this file (top-level CLI, exits on load). Shared so the two cannot
 // drift — they already had (shipped a 7-entry copy of these 14).
 import { OUTCOME_MAP } from './lib/outcome-types.mjs';
-import { roleFuzzyMatch } from './role-matcher.mjs';
 import { kebab } from './lib/output-names.mjs';
 import {
-  companiesMatchIgnoringCorporateForm,
-  normalizeCompany,
   resolvePdfIndexPath,
   resolveTrackerPath,
   resolveWorkspaceRoot,
@@ -72,19 +68,15 @@ function slugify(text) {
   return kebab(text).slice(0, 60).replace(/-+$/, '') || captureSlug(text) || 'unknown';
 }
 
-const USAGE = `Usage: node engine/outcome.mjs <tracker#|company> <outcome_type> [options]
+const USAGE = `Usage: node engine/outcome.mjs <tracker#> <outcome_type> [options]
 
-  <tracker#|company> Tracker selector (# or company name)
+  <tracker#>         The number of the row in the tracker
   <outcome_type>     interview_progress | offer_received | hired | offer_declined | rejected | no_response | interview_only
   --stage "..."      Stage reached (e.g. "Tech Screen", "Final Round")
   --feedback "..."   Verbatim candidate/recruiter feedback
   --note "..."       Custom note to append to tracker
-  --role "..."       Disambiguate company match
   --cv "..."         Path to submitted CV (relative to the tracker workspace; defaults to cv.md)
-  --cover "..."      Path to submitted cover letter (relative to the tracker workspace)
-  --url "..."        Job posting URL (overrides auto-detection from tracker notes)
   --expect-status STATE  Record nothing if the row no longer has this status
-  --dry-run          Preview outcome logging without writing
   --json             Machine-readable JSON output`;
 
 const rawArgs = process.argv.slice(2);
@@ -93,11 +85,7 @@ const flags = {
   stage: null,
   feedback: null,
   note: null,
-  role: null,
   cv: null,
-  cover: null,
-  url: null,
-  dryRun: false,
   json: rawArgs.includes('--json'),
 };
 
@@ -112,7 +100,7 @@ function failExit(msg, code, exitCode) {
 
 for (let i = 0; i < rawArgs.length; i++) {
   const a = rawArgs[i];
-  if (['--stage', '--feedback', '--note', '--role', '--cv', '--cover', '--url', '--expect-status'].includes(a)) {
+  if (['--stage', '--feedback', '--note', '--cv', '--expect-status'].includes(a)) {
     const val = rawArgs[i + 1];
     if (val === undefined || val.startsWith('--')) {
       failExit(`Missing value for ${a}`, 'usage', EXIT_USAGE);
@@ -120,8 +108,6 @@ for (let i = 0; i < rawArgs.length; i++) {
     const key = a.slice(2);
     flags[key] = val;
     i++;
-  } else if (a === '--dry-run') {
-    flags.dryRun = true;
   } else if (a === '--json') {
     flags.json = true;
   } else if (a === '--help' || a === '-h') {
@@ -135,10 +121,13 @@ for (let i = 0; i < rawArgs.length; i++) {
 }
 
 if (positional.length < 2) {
-  failExit(`Expected 2 positional arguments: <selector> <outcome_type>\n\n${USAGE}`, 'usage', EXIT_USAGE);
+  failExit(`Expected 2 positional arguments: <tracker#> <outcome_type>\n\n${USAGE}`, 'usage', EXIT_USAGE);
 }
 
 const [selector, rawOutcomeType] = positional;
+if (!/^\d+$/.test(selector)) {
+  failExit(`"${selector}" is not a row number. Pass the number of the row in the tracker`, 'usage', EXIT_USAGE);
+}
 const normalizedOutcomeKey = rawOutcomeType.toLowerCase().replace(/-/g, '_');
 const outcomeConfig = OUTCOME_MAP[normalizedOutcomeKey];
 
@@ -169,60 +158,16 @@ if (rows.length === 0) {
   failExit(`Tracker at ${appsFile} is empty`, 'tracker-empty', EXIT_NOT_FOUND);
 }
 
-let matchedRow = null;
-let candidates = [];
-
-if (/^\d+$/.test(selector)) {
-  const num = parseInt(selector, 10);
-  candidates = rows.filter(r => r.num === num);
-  if (candidates.length === 0) {
-    failExit(`No tracker row with #${num}`, 'row-not-found', EXIT_NOT_FOUND);
-  }
-} else {
-  const key = normalizeCompany(selector);
-  // The rule set-status.mjs applies, and this script hands it the write. An
-  // empty key (`?`, or a name in a script normalizeCompany folds away) names
-  // no company; it matched every row whose own key is empty.
-  if (!key) {
-    failExit(`Selector "${selector}" is empty after normalization — pass the tracker row # instead`, 'empty-selector', EXIT_USAGE);
-  }
-  candidates = rows.filter(r => normalizeCompany(r.company) === key);
-  if (candidates.length === 0) {
-    // The same employer under another corporate form ("Acme" for "Acme
-    // Corp"), by the rule merge-tracker uses. This was a raw
-    // substring test: `key.includes('')` is true for every blind-employer `?`
-    // row, so an outcome for a company never tracked was recorded on one of
-    // them, and "Meta" selected "Metabase". set-status cannot catch either,
-    // since it receives this row's own number and role.
-    candidates = rows.filter(r => companiesMatchIgnoringCorporateForm(selector, r.company));
-  }
-  if (candidates.length === 0) {
-    // A near miss is offered, never selected.
-    const near = rows.filter(r => {
-      const rowKey = normalizeCompany(r.company);
-      return rowKey && (rowKey.includes(key) || key.includes(rowKey));
-    }).slice(0, 3);
-    const hint = near.length
-      ? ` — did you mean ${near.map(r => `#${r.num} ${r.company}`).join(' or ')}? Pass the row # to select it`
-      : '';
-    failExit(`No tracker row for company matching "${selector}"${hint}`, 'company-not-found', EXIT_NOT_FOUND);
-  }
+const rowNum = parseInt(selector, 10);
+const candidates = rows.filter(r => r.num === rowNum);
+if (candidates.length === 0) {
+  failExit(`No tracker row with #${rowNum}`, 'row-not-found', EXIT_NOT_FOUND);
 }
-
-// Disambiguate if multiple rows are found
-if (candidates.length > 1 && flags.role) {
-  const narrowed = candidates.filter(r => roleFuzzyMatch(r.role, flags.role));
-  if (narrowed.length === 1) {
-    candidates = narrowed;
-  }
-}
-
 if (candidates.length > 1) {
-  const listMsg = candidates.map(c => `#${c.num}: ${c.company} (${c.role})`).join(', ');
-  failExit(`Multiple tracker rows matched "${selector}" (${listMsg}) — pass --role or row #`, 'ambiguous-match', EXIT_AMBIGUOUS);
+  const listMsg = candidates.map(c => `${c.company} (${c.role})`).join(', ');
+  failExit(`Several rows are #${rowNum}: ${listMsg}. Give each row its own number in the tracker`, 'ambiguous-match', EXIT_AMBIGUOUS);
 }
-
-matchedRow = candidates[0];
+const [matchedRow] = candidates;
 
 const companySlug = slugify(matchedRow.company);
 const roleSlug = slugify(matchedRow.role);
@@ -254,8 +199,7 @@ const noteToAppend = flags.note || (flags.stage ? `${outcomeConfig.defaultNote}:
 // with the tracker without moving the workspace's generated output/.
 const pdfWorkspaceRoot = realpathSync(resolveWorkspaceRootFor(DATA_ROOT));
 
-// Resolve the submitted CV artifact up front (read-only lookups) so both the
-// --dry-run preview and the real run agree on exactly what would be archived.
+// The submitted CV is found before anything is written.
 let cvResolvedPath = null;
 let isPdf = false;
 let explicitCvBytes = null;
@@ -323,41 +267,6 @@ if (flags.cv !== null) {
   }
 }
 
-// An explicit --cover gets the same treatment as --cv, before the dry run and
-// before anything is written. It was copied only when existsSync() said yes,
-// from a path resolved against the process cwd: a cover letter that was not
-// found was dropped without a word while the run reported success, and a
-// directory reached copyFileSync() and crashed with a stack trace.
-let explicitCoverBytes = null;
-if (flags.cover !== null) {
-  try {
-    explicitCoverBytes = readSelectedFile(resolve(repoRoot, flags.cover));
-  } catch (err) {
-    failExit(`Selected cover letter is not a readable file: ${flags.cover} (${err.message})`, 'invalid-cover', 1);
-  }
-}
-
-if (flags.dryRun) {
-  const dryRunResult = {
-    dryRun: true,
-    num: matchedRow.num,
-    company: matchedRow.company,
-    role: matchedRow.role,
-    outcomeType: normalizedOutcomeKey,
-    canonicalState: outcomeConfig.state,
-    stage: flags.stage,
-    feedback: flags.feedback,
-    note: noteToAppend,
-    outcomeDir,
-  };
-  if (flags.json) {
-    console.log(JSON.stringify(dryRunResult, null, 2));
-  } else {
-    console.log(`🔍 Dry-run: would record outcome "${normalizedOutcomeKey}" for #${matchedRow.num} ${matchedRow.company} (${outcomeConfig.state}) in ${outcomeDir}`);
-  }
-  process.exit(EXIT_OK);
-}
-
 mkdirSync(outcomeDir, { recursive: true });
 
 // 1. Snapshot submitted CV
@@ -423,15 +332,7 @@ try {
   throw err;
 }
 
-// 2. Snapshot submitted cover letter if provided, preserving existing files instead of overwriting.
-if (explicitCoverBytes) {
-  const coverDestPath = join(outcomeDir, 'submitted_cover_letter.md');
-  if (!existsSync(coverDestPath)) {
-    writeFileSync(coverDestPath, explicitCoverBytes);
-  }
-}
-
-// 3. Archive job posting or write explicit stub, preserving existing files instead of overwriting.
+// 2. Archive job posting or write explicit stub, preserving existing files instead of overwriting.
 let postingArchived = false;
 let resolvedPostingPath = null;
 // The tracker's URL column before Notes: merge-tracker writes a row's posting
@@ -439,7 +340,7 @@ let resolvedPostingPath = null;
 // from and got a "None provided" stub. A placeholder cell ("—", "N/A") names
 // no posting and is skipped.
 const cellUrl = /^https?:\/\//i.test(matchedRow.url || '') ? matchedRow.url : null;
-const targetUrl = flags.url || cellUrl || (matchedRow.notes && matchedRow.notes.match(/https?:\/\/[^\s|)]+/)?.[0]);
+const targetUrl = cellUrl || (matchedRow.notes && matchedRow.notes.match(/https?:\/\/[^\s|)]+/)?.[0]);
 // Captures are keyed by REPORT number: archive-posting --report=N names them
 // `{N}-…`, jd-capture.mjs looks them up that way, and the PDF lookup above
 // already keys by it. matchedRow.num is the TRACKER #, and the two differ once
@@ -526,7 +427,7 @@ if (postingArchived && resolvedPostingPath) {
   }
 }
 
-// 4. Prepare the journal entry (no write until the tracker confirms it)
+// 3. Prepare the journal entry (no write until the tracker confirms it)
 const outcomeLogPath = join(outcomeDir, 'outcome.md');
 // The day where the person is: with the UTC day a Sunday evening in the Americas went into the next week.
 const entryHeader = `## Entry: ${localToday()}`;
@@ -539,7 +440,7 @@ const newEntry = `${entryHeader}
 - **Notes**: ${noteToAppend}
 `;
 
-// 5. Update tracker via set-status.mjs
+// 4. Update tracker via set-status.mjs
 const setStatusArgs = [
   SET_STATUS_SCRIPT,
   String(matchedRow.num),
@@ -574,12 +475,9 @@ try {
   // then guard the complete refreshed row under set-status's own tracker lock.
   const currentLines = readFileSync(appsFile, 'utf-8').split('\n');
   const currentColumns = resolveColumns(currentLines, parseOptions);
-  let currentMatches = currentLines
+  const currentMatches = currentLines
     .map(line => parseTrackerRow(line, currentColumns, parseOptions))
     .filter(row => row?.num === matchedRow.num);
-  if (currentMatches.length > 1 && flags.role) {
-    currentMatches = currentMatches.filter(row => roleFuzzyMatch(row.role, flags.role));
-  }
   const [currentRow] = currentMatches;
   const previousNotes = matchedRow.notes;
   const notesMatch = currentRow && (currentRow.notes === previousNotes

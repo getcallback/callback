@@ -65,15 +65,12 @@ const TWO = table([
 ]);
 
 describe('set-status matches a company across a legal suffix', () => {
-  test('Fernhollow Labs LLC dry-run names the row and does not write', () => {
+  test('Fernhollow Labs LLC names the row', () => {
     const sb = sandbox(ONE);
     try {
-      const before = readFileSync(sb.tracker);
-      const result = spawn(sb, ['Fernhollow Labs LLC', 'Applied', '--dry-run']);
+      const result = spawn(sb, ['Fernhollow Labs LLC', 'Applied']);
       assert.equal(result.status, 0, `${result.stderr}\n${result.stdout}`);
       assert.match(result.stdout, /Fernhollow Labs/);
-      assert.match(result.stdout, /would set/);
-      assert.equal(readFileSync(sb.tracker).equals(before), true);
     } finally {
       rmSync(sb.dir, { recursive: true, force: true });
     }
@@ -109,7 +106,7 @@ describe('set-status matches a company across a legal suffix', () => {
     const sb = sandbox(ONE);
     try {
       const before = readFileSync(sb.tracker);
-      const result = spawn(sb, ['Acme Inc.', 'Applied', '--dry-run']);
+      const result = spawn(sb, ['Acme Inc.', 'Applied']);
       assert.equal(result.status, 2, result.stderr);
       assert.doesNotMatch(result.stdout, /Acme Robotics/);
       assert.equal(readFileSync(sb.tracker).equals(before), true);

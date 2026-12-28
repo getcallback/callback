@@ -124,17 +124,21 @@ try {
     fail(`--skip-fact-check: status=${singleSkipped.status}\n${singleSkipped.output.trim()}`);
   }
 
-  // An older job above a newer one is not printed, unless the caller says so.
+  // A flag that does not exist, or no longer does, is refused by name: ignored, it would look obeyed.
+  const unknown = run(['honest.html', 'single/unknown.pdf', '--strict-fact-check']);
+  if (unknown.status === 1 && /Unknown option "--strict-fact-check"/.test(unknown.output) && !existsSync(join(sandbox, 'single', 'unknown.pdf'))) {
+    pass('an unknown option stops before the PDF');
+  } else {
+    fail(`unknown option: status=${unknown.status}\n${unknown.output.trim()}`);
+  }
+
+  // An older job above a newer one is not printed.
   writeFileSync(join(sandbox, 'unordered.html'), cvDoc('<span class="job-period">2015 – 2018</span><span class="job-period">2019 – 2022</span>'), 'utf-8');
   const unordered = run(['unordered.html', 'single/unordered.pdf', '--skip-fact-check']);
-  const unorderedLeftNoPdf = !existsSync(join(sandbox, 'single', 'unordered.pdf'));
-  const allowed = run(['unordered.html', 'single/unordered.pdf', '--skip-fact-check', '--allow-nonchronological']);
-  if (unordered.status !== 0 && unorderedLeftNoPdf && /not in reverse-chronological order/.test(unordered.output)
-      && allowed.status === 0 && existsSync(join(sandbox, 'single', 'unordered.pdf'))
-      && allowed.output.includes('--allow-nonchronological set')) {
-    pass('jobs out of order block the PDF, and --allow-nonchronological prints them with a warning');
+  if (unordered.status !== 0 && !existsSync(join(sandbox, 'single', 'unordered.pdf')) && /not in reverse-chronological order/.test(unordered.output)) {
+    pass('jobs out of order block the PDF');
   } else {
-    fail(`experience order: status=${unordered.status} allowed=${allowed.status}\n${unordered.output.trim()}\n${allowed.output.trim()}`);
+    fail(`experience order: status=${unordered.status}\n${unordered.output.trim()}`);
   }
 
   // A section the person locked is printed as they wrote it, or not at all.

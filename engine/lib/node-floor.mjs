@@ -1,8 +1,9 @@
 // engine/lib/node-floor.mjs — the project's minimum Node.js version, stated once.
 //
-// 22.19 is the lowest 22.x release where every dependency runs: undici 8 (the
-// scanner's HTTP client) declares engines ">=22.19.0", so below 22.19 npm warns
-// on install and nothing tests the code that runs.
+// 22.19 is the lowest 22.x release where every dependency runs: undici 8, which
+// the scanner uses only with CALLBACK_TRUST_PROXY_EGRESS=1, declares engines
+// ">=22.19.0", so below 22.19 npm warns on install and nothing tests the code
+// that runs.
 //
 // Node 18 and 20 are past end of life, and nothing in CI ran either of them, so
 // the old ">= 18" floor promised compatibility no one was checking.
@@ -20,7 +21,7 @@ export const NODE_MIN_23 = '23.4.0';
 const minorOf = (v) => v.split('.').slice(0, 2).join('.');
 
 // Why the floor sits where it does, for the fix list.
-const WHY = `undici, the scanner's HTTP client, needs Node ${minorOf(NODE_MIN)} or later.`;
+const WHY = `undici, which the scanner uses with CALLBACK_TRUST_PROXY_EGRESS=1, needs Node ${minorOf(NODE_MIN)} or later.`;
 
 // Take only the numeric major.minor.patch core: "-rc.1" / "-nightly" suffixes
 // must not turn the patch into NaN before the floor comparison.

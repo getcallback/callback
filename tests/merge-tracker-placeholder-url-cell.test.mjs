@@ -2,7 +2,7 @@
 // placeholder names no posting, so a row's report still decides which posting
 // it is. Read as a URL, the placeholder hid the report and let a different
 // requisition fold into an Applied row.
-import { pass, fail, isolatedBatchStatePath } from './helpers.mjs';
+import { pass, fail } from './helpers.mjs';
 import assert from 'node:assert';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
 import { join, dirname } from 'node:path';
@@ -43,7 +43,6 @@ function merge(env, url, role = 'Solutions Engineer') {
     CALLBACK_ROOT: env.base,
     CALLBACK_TRACKER: env.tracker,
     CALLBACK_ADDITIONS: env.addDir,
-    CALLBACK_BATCH_STATE: isolatedBatchStatePath(env.addDir),
     // Blanked so the child falls back to this fixture: merge-tracker reads the
     // PDF manifest on every run and can re-key a row in it.
     CALLBACK_FOLLOWUPS: '',

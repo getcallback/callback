@@ -1,13 +1,9 @@
-// tests/merge-tracker-rejects-headerless.test.mjs — merge-tracker.mjs refuses
-// headerless tracker-addition TSVs unless --allow-headerless is passed
-// (audit candidate C-007, F-002).
+// tests/merge-tracker-rejects-headerless.test.mjs: merge-tracker.mjs refuses an
+// addition without column labels.
 //
-// The undecidable case: `—` is both a score sentinel and the Discarded
-// status, so a headerless discarded, never-scored row
-// carries `—` in both cells and no content rule can order them. The headed form has no such case — columns resolve
-// by NAME via tracker-parse.mjs's resolveTsvColumns. A discarded row can only
-// be merged safely with labels; therefore merge-tracker refuses headerless
-// additions unless the caller opts in with --allow-headerless.
+// `—` is both a score sentinel and the Discarded status, so a discarded,
+// never-scored row carries `—` in both cells and no content rule can order
+// them. With labels the columns resolve by NAME, and there is no such case.
 //
 // Run:  node --test tests/merge-tracker-rejects-headerless.test.mjs
 
@@ -17,7 +13,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { NODE, ROOT, rmSync as rmSyncWin, isolatedBatchStatePath, ownRootEnv } from './helpers.mjs';
+import { NODE, ROOT, rmSync as rmSyncWin, ownRootEnv } from './helpers.mjs';
 
 const TRACKER = [
   '# Applications Tracker',
@@ -28,13 +24,11 @@ const TRACKER = [
 ].join('\n');
 
 const D = '2026-09-04';
-// Headerless batch-TSV order per AGENTS.md: num date company role status score pdf report notes
 const headerless = (n) =>
   `${n}\t${D}\tAcme\tEngineer\tEvaluated\t4.0/5\t❌\t[${n}](reports/${n}-acme-${D}.md)\tnote\n`;
 const headedCells = (n) =>
   `num\tdate\tcompany\trole\tstatus\tscore\tpdf\treport\tnotes\n${n}\t${D}\tAcme\tEngineer\tEvaluated\t4.0/5\t❌\t[${n}](reports/${n}-acme-${D}.md)\tnote\n`;
-// The pipe path is score-before-status, matching applications.md (see
-// parseTsvContent). It is the same positional form and hits the same guard.
+// A row copied from the tracker itself.
 const headerlessPipe = (n) =>
   `| ${n} | ${D} | Acme | Engineer | 4.0/5 | Evaluated | ❌ | [${n}](reports/${n}-acme-${D}.md) | note |\n`;
 
@@ -42,7 +36,7 @@ const rowOf = (text) =>
   text.split('\n').find((l) => /^\|\s*\d/.test(l));
 
 /** Spawn merge-tracker on one addition file; return {row, code, out}. */
-function mergeOne(content, extraArgs = []) {
+function mergeOne(content) {
   const work = mkdtempSync(join(tmpdir(), 'cops-headerless-'));
   try {
     const tracker = join(work, 'applications.md');
@@ -50,7 +44,7 @@ function mergeOne(content, extraArgs = []) {
     mkdirSync(adds, { recursive: true });
     writeFileSync(tracker, TRACKER);
     writeFileSync(join(adds, 'a.tsv'), content);
-    const res = spawnSync(NODE, [join(ROOT, 'engine/merge-tracker.mjs'), ...extraArgs], {
+    const res = spawnSync(NODE, [join(ROOT, 'engine/merge-tracker.mjs')], {
       encoding: 'utf-8',
       timeout: 30000,
       stdio: ['ignore', 'pipe', 'pipe'],
@@ -64,7 +58,6 @@ function mergeOne(content, extraArgs = []) {
         CALLBACK_ROOT: work,
         CALLBACK_TRACKER: tracker,
         CALLBACK_ADDITIONS: adds,
-        CALLBACK_BATCH_STATE: isolatedBatchStatePath(adds),
         CALLBACK_PDF_INDEX: '',
         CALLBACK_FOLLOWUPS: '',
         CALLBACK_FOLLOWUPS_LOCK: '',
@@ -84,7 +77,7 @@ function mergeOne(content, extraArgs = []) {
   }
 }
 
-test('default (no flag): headerless TSV is refused, warning names --allow-headerless', () => {
+test('a headerless TSV is refused, and the warning names every label', () => {
   const { row, out, code, additionKept } = mergeOne(headerless(42));
   assert.equal(row, null, `expected refusal, but row "${row?.trim()}" was merged`);
   assert.equal(code, 0, `a refused addition is a skip, not a failed run: ${out.trim().split('\n').pop()}`);
@@ -94,8 +87,7 @@ test('default (no flag): headerless TSV is refused, warning names --allow-header
     /headerless/i,
     `expected a headerless warning, got: ${out.trim().split('\n').pop()}`,
   );
-  assert.match(out, /--allow-headerless/i, `expected the opt-in flag named: ${out.trim().split('\n').pop()}`);
-  // The label list names the optional columns too: a legacy row that carries
+  // The label list names the optional columns too: a row that carries
   // via/location/url and is re-headed with the nine core labels only would leave
   // the extra cell unlabelled, and parseHeadedAddition reads by label, so the
   // value would be dropped. The warning has to say so.
@@ -108,26 +100,15 @@ test('default (no flag): headerless TSV is refused, warning names --allow-header
   }
 });
 
-test('default (no flag): a markdown pipe row falls under the same guard', () => {
+test('a markdown pipe row falls under the same guard', () => {
   const { row, out, code, additionKept } = mergeOne(headerlessPipe(42));
   assert.equal(row, null, `expected refusal, but row "${row?.trim()}" was merged`);
   assert.equal(code, 0, `a refused addition is a skip, not a failed run: ${out.trim().split('\n').pop()}`);
   assert.equal(additionKept, true, 'the refused addition must stay on disk so the re-run it asks for finds it');
-  assert.match(out, /--allow-headerless/i, `expected the opt-in flag named: ${out.trim().split('\n').pop()}`);
+  assert.match(out, /headerless/i, `expected a headerless warning, got: ${out.trim().split('\n').pop()}`);
 });
 
-test('--allow-headerless: headerless TSV still merges (legacy behavior preserved)', () => {
-  const { row, out } = mergeOne(headerless(42), ['--allow-headerless']);
-  assert.equal(row?.includes('| 42 |'), true, `expected num 42 merged, got row "${row?.trim()}" output: ${out.trim().split('\n').pop()}`);
-  assert.match(out, /merged|merge/i, `expected a merge confirmation: ${out.trim().split('\n').pop()}`);
-});
-
-test('--allow-headerless: markdown pipe row still merges', () => {
-  const { row, out } = mergeOne(headerlessPipe(42), ['--allow-headerless']);
-  assert.equal(row?.includes('| 42 |'), true, `expected num 42 merged, got row "${row?.trim()}" output: ${out.trim().split('\n').pop()}`);
-});
-
-test('control: headed TSV merges without any flag', () => {
+test('control: a headed TSV merges', () => {
   const { row, out } = mergeOne(headedCells(42));
   assert.equal(row?.includes('| 42 |'), true, `expected headed num 42 merged, got row "${row?.trim()}" output: ${out.trim().split('\n').pop()}`);
 });

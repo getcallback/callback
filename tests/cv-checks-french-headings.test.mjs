@@ -4,9 +4,8 @@
 //
 // SECTION_ALIASES already reads most French titles, but three common ones
 // still fell through:
-//   - `## Expériences` (the bare plural) was not an Experience heading, so
-//     cv-title-check / verify-cv-structure reported "did not
-//     run" for such a cv.md;
+//   - `## Expériences` (the bare plural) was not an Experience heading,
+//     so the checks found no jobs in such a cv.md;
 //   - `## Compétences` was not a skills heading for jd-skill-gap, unlike the
 //     English "Competencies", the Spanish "Competencias", the Portuguese
 //     "Competências" and the Italian "Competenze", so every skill a French CV

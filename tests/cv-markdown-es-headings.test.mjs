@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { ROOT } from './helpers.mjs';
 
-const { findExperienceSections, isExperienceHeading, EXPERIENCE_HEADING_NAMES } = await import(
+const { findExperienceSections, isExperienceHeading } = await import(
   pathToFileURL(join(ROOT, 'engine', 'lib', 'cv-markdown.mjs')).href
 );
 
@@ -13,7 +13,6 @@ test('a Spanish Experience heading is recognized by the CV checks', () => {
   assert.ok(isExperienceHeading('Experiencia Laboral'), 'isExperienceHeading(Experiencia Laboral)');
   assert.ok(isExperienceHeading('Experiencia'), 'isExperienceHeading(Experiencia)');
   assert.ok(isExperienceHeading('EXPERIENCIA PROFESIONAL'), 'isExperienceHeading(EXPERIENCIA PROFESIONAL)');
-  assert.ok(EXPERIENCE_HEADING_NAMES.includes('Experiencia Laboral'), 'EXPERIENCE_HEADING_NAMES lists the Spanish name');
   const cv = ['## Experiencia Laboral', '', '### Example Corp — Santiago, Chile', '', '**Ingeniera**', '2020', ''].join('\n');
   const sections = findExperienceSections(cv);
   assert.equal(sections.length, 1, 'one Experience section found');

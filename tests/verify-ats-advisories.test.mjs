@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { auditAts, DEFAULT_MIN_SCORE, isPass } from '../engine/verify-ats.mjs';
+import { auditAts, isPass } from '../engine/verify-ats.mjs';
 
 const phone = '+1 555 010 0199';
 const email = 'test@example.invalid';
@@ -30,7 +30,7 @@ test('both warnings preserve the clean score, grade and default gate', () => {
   assert.match(message, /YYYY-MM/);
   assert.equal(result.score, clean.score);
   assert.equal(result.grade, clean.grade);
-  assert.ok(isPass(result, DEFAULT_MIN_SCORE));
+  assert.ok(isPass(result));
 });
 
 test('quoted years and numeric months are distinct, and a missing email still fails', () => {
@@ -39,7 +39,7 @@ test('quoted years and numeric months are distinct, and a missing email still fa
   assert.match(message, /Mon 'YY/);
   assert.match(message, /MM\/YYYY/);
   assert.ok(result.issues.some(i => i.id === 'email-missing' && i.severity === 'critical'));
-  assert.equal(isPass(result, DEFAULT_MIN_SCORE), false);
+  assert.equal(isPass(result), false);
 });
 
 test('consistent ranges, single ranges and non-content dates stay quiet', () => {

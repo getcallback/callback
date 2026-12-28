@@ -102,5 +102,5 @@ test('the title of the page names what is open, so two tabs and the way back can
     rounds: { likely: [{ id: 'coding', name: 'Practical coding' }], others: [] },
   };
   const title = (address) => openTitle(new URLSearchParams(address), lists);
-  assert.deepEqual(['application=007', 'past=p1', 'round=coding', 'story=The%20late%20release', 'open=real', 'application=9', ''].map(title), ['ML Engineer, Lumen Labs, Interviews', 'Hiring manager, Interviews', 'Practical coding, Interviews', 'The late release, Interviews', 'Go over what they asked, Interviews', 'Interviews', 'Interviews']);
+  assert.deepEqual(['application=007', 'past=p1', 'round=coding', 'story=The%20late%20release', 'open=real', 'open=wrote', 'application=9', ''].map(title), ['ML Engineer, Lumen Labs, Interviews', 'Hiring manager, Interviews', 'Practical coding, Interviews', 'The late release, Interviews', 'Go over what they asked, Interviews', 'Paste what a company wrote, Interviews', 'Interviews', 'Interviews']);
 });

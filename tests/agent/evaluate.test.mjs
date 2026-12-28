@@ -59,6 +59,18 @@ test('a post that names no employer is in the list with a question mark, and a s
   assert.deepEqual(readdirSync(path.join(root, 'batch', 'tracker-additions')).filter((file) => file.endsWith('.tsv')), []);
 });
 
+test('a row with a "|" in its title is named when its job cannot be added', async () => {
+  const tracker = path.join(root, 'data', 'applications.md');
+  const before = readFileSync(tracker, 'utf8');
+  const url = 'https://jobs.example.com/heron-1';
+  const typed = `${before.trimEnd()}\n| 90 | 2026-10-01 | Heron Health | Data Engineer | Remote | 4.2/5 | Applied | ❌ | — | nice team | ${url} |\n`;
+  writeFileSync(tracker, typed);
+  await assert.rejects(recordJob({ job: { id: 'heron-1', url, company: 'Heron Health', title: 'Data Engineer', score: 4.3, trust: { verdict: 'verified' } }, post: 'A post.' }, root),
+    /could not add this job to your list\. Row #90 has "4\.2\/5" under Status, where a status should be\. .* What I found is in reports\//);
+  assert.equal(readFileSync(tracker, 'utf8'), typed);
+  writeFileSync(tracker, before);
+});
+
 test('a job studied again keeps its number, its place in the tracker and how far it got', async () => {
   const applied = loadApplications(root).find((entry) => entry.status === 'Applied' && loadKit(entry.n, root)?.evaluation);
   const job = loadJobs(root).find((entry) => entry.id === applied.job_id);

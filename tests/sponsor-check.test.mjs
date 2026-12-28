@@ -18,12 +18,10 @@
 //     jurisdiction-folded)
 //   - cache staleness arithmetic and the corrupt/partial-download guard
 //   - GOV.UK Content API attachment selection (the CSV URL is not hardcodable)
-//   - tracker/pipeline employer extraction and the resolution roll-up
-//   - the CLI: --help, unknown flag, mutually exclusive modes, --offline with
-//     no cache, --register for a hermetic run, JSON and --summary shapes
+//   - the CLI: --help, unknown flag, no company, the JSON it prints
 //
-// HERMETIC: every CLI case passes --register <fixture> or runs against a
-// tmpdir data root, so nothing here touches the network or the real tracker.
+// HERMETIC: every CLI case runs against a tmpdir data root with a register
+// fetched a moment ago in its cache, so nothing here touches the network.
 // Fictional employers throughout, except where a real registered name is the
 // point of the case.
 //
@@ -32,18 +30,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import {
   REGISTER_CONTENT_API,
-  annotateCompanies,
   buildRegisterIndex,
   cacheAgeDays,
-  extractCompanies,
-  extractPipelineCompanies,
-  extractTrackerCompanies,
   fetchRegisterCsv,
   initialismCandidates,
   initialismKey,
@@ -431,7 +425,7 @@ test('isCacheFresh: within the window is fresh, past it is stale', () => {
   assert.equal(isCacheFresh(metaAt('2026-10-22T12:00:00Z'), 7, NOW), true);
   assert.equal(isCacheFresh(metaAt('2026-10-16T12:00:00Z'), 7, NOW), true, 'exactly 7 days still counts');
   assert.equal(isCacheFresh(metaAt('2026-10-15T11:00:00Z'), 7, NOW), false);
-  assert.equal(isCacheFresh(metaAt('2026-10-23T12:00:00Z'), 0, NOW), true, '--max-age-days 0 accepts this instant');
+  assert.equal(isCacheFresh(metaAt('2026-10-23T12:00:00Z'), 0, NOW), true, 'a limit of 0 days accepts this instant');
 });
 
 test('isCacheFresh: a future-dated or unparseable marker is stale, not trusted forever', () => {
@@ -595,99 +589,20 @@ test('fetchRegisterCsv: a redirect loop gives up instead of following forever', 
   await assert.rejects(fetchRegisterCsv(`${ASSET}/a/reg.csv`, { fetchImpl }), /redirected more than/);
 });
 
-// --- 6. Employer extraction and roll-up -------------------------------------
-
-const TRACKER_FIXTURE = [
-  '# Applications Tracker',
-  '',
-  '| # | Date | Company | Role | Score | Status | PDF | Report | Notes |',
-  '|---|------|---------|------|-------|--------|-----|--------|-------|',
-  '| 1 | 2026-10-05 | Corvane | AI Engineer | 4.1/5 | Evaluated | ✅ | [1](r1.md) | n |',
-  '| 2 | 2026-10-06 | CORVANE | Junior SWE | 4.0/5 | Applied | ✅ | [2](r2.md) | n |',
-  '| 3 | 2026-10-06 | Globex Creative | Designer | 3.2/5 | Evaluated | ❌ | [3](r3.md) | n |',
-  '| 4 | 2026-10-07 | Zetatech Research | Research Analyst | 3.8/5 | SKIP | ❌ | [4](r4.md) | n |',
-].join('\n');
-
-const PIPELINE_FIXTURE = [
-  '# Pipeline — Pending URLs',
-  '',
-  '## Pending',
-  '',
-  '- [ ] https://jobs.ashbyhq.com/corvane/abc | Corvane | AI Engineer | London | rank: 4.0/5',
-  '- [x] https://job-boards.greenhouse.io/globex/1 | Globex Creative | Designer | Manchester',
-  '- [ ] https://example.invalid/bare-url-with-no-company',
-  '- [ ] not-a-url | Nope | Role',
-].join('\n');
-
-test('extractTrackerCompanies: one entry per distinct employer, rows kept as context', () => {
-  const companies = extractTrackerCompanies(TRACKER_FIXTURE);
-  assert.equal(companies.length, 3, 'Corvane and CORVANE are one employer');
-  const corvane = companies.find((c) => /corvane/i.test(c.company));
-  assert.equal(corvane.rows.length, 2);
-  assert.deepEqual(corvane.rows.map((r) => r.num), [1, 2]);
-});
-
-test('extractTrackerCompanies: a file with no table yields nothing rather than guessing', () => {
-  assert.deepEqual(extractTrackerCompanies('# Notes\n\njust prose\n'), []);
-});
-
-test('extractPipelineCompanies: reads the company field, never the ATS hostname', () => {
-  const companies = extractPipelineCompanies(PIPELINE_FIXTURE);
-  assert.deepEqual(companies.map((c) => c.company).sort(), ['Corvane', 'Globex Creative']);
-  assert.ok(!companies.some((c) => c.company === 'Nope'), 'a row whose first field is not a URL is skipped');
-});
-
-test('extractPipelineCompanies: processed rows lead with #NNN, so the company follows the URL field', () => {
-  const companies = extractPipelineCompanies([
-    '- [ ] https://jobs.ashbyhq.com/corvane/abc | Corvane | AI Engineer | London',
-    '- [x] #143 | https://jobs.example.com/posting/789 | Acme Corp | AI PM | 4.2/5 | PDF ✅',
-    '- [x] #-- | https://jobs.example.com/posting/790 | skipped (pre-screen mismatch: seniority)',
-  ].join('\n'));
-  assert.deepEqual(companies.map((c) => c.company).sort(), ['Acme Corp', 'Corvane']);
-  const acme = companies.find((c) => c.company === 'Acme Corp');
-  assert.deepEqual(acme.rows, [{ url: 'https://jobs.example.com/posting/789', role: 'AI PM' }]);
-  const corvane = companies.find((c) => c.company === 'Corvane');
-  assert.deepEqual(corvane.rows, [{ url: 'https://jobs.ashbyhq.com/corvane/abc', role: 'AI Engineer' }]);
-  assert.ok(!companies.some((c) => /skipped/.test(c.company)), 'a pre-screen discard reason is not an employer');
-});
-
-test('extractCompanies: picks the extractor by content shape so --file takes either format', () => {
-  assert.equal(extractCompanies(TRACKER_FIXTURE).source, 'tracker');
-  assert.equal(extractCompanies(PIPELINE_FIXTURE).source, 'pipeline');
-});
-
-test('annotateCompanies: verdict counts and the resolution rate', () => {
-  const { employers, totals } = annotateCompanies(index, extractTrackerCompanies(TRACKER_FIXTURE));
-  assert.equal(employers.length, 3);
-  assert.equal(totals.licensed, 2, 'Corvane and Globex Creative resolve');
-  assert.equal(totals.licensedSkilledWorker, 1, 'only Corvane covers Skilled Worker');
-  assert.equal(totals.licensedOtherRouteOnly, 1, 'Globex Creative is licensed for another route only');
-  assert.equal(totals.notFound, 1);
-  assert.equal(totals.resolvedRate, Number((2 / 3).toFixed(4)));
-  assert.equal(totals.byTier['token-trimmed'], 2, 'Corvane and Globex Creative both match on the token-trimmed tier');
-});
-
-test('annotateCompanies: no employers yields zeros rather than dividing by zero', () => {
-  const { employers, totals } = annotateCompanies(index, []);
-  assert.deepEqual(employers, []);
-  assert.equal(totals.resolvedRate, 0);
-});
-
-// --- 7. CLI -----------------------------------------------------------------
+// --- 6. CLI -----------------------------------------------------------------
 
 function fixtureDir() {
   const dir = mkdtempSync(join(tmpdir(), 'callback-sponsor-cli-'));
-  mkdirSync(join(dir, 'data'), { recursive: true });
-  writeFileSync(join(dir, 'register.csv'), REGISTER_FIXTURE);
-  writeFileSync(join(dir, 'data', 'applications.md'), TRACKER_FIXTURE);
-  writeFileSync(join(dir, 'data', 'pipeline.md'), PIPELINE_FIXTURE);
+  const cache = join(dir, 'data/cache/sponsor-register');
+  mkdirSync(cache, { recursive: true });
+  writeFileSync(join(cache, 'register.csv'), REGISTER_FIXTURE);
+  writeFileSync(join(cache, 'register.meta.json'), JSON.stringify({ fetchedAt: new Date().toISOString() }));
   return dir;
 }
 
 function run(dir, args) {
   const env = { ...process.env, CALLBACK_ROOT: dir };
   delete env.CALLBACK_DATA_DIR;
-  delete env.CALLBACK_TRACKER;
   const r = spawnSync(process.execPath, [SCRIPT, ...args], {
     cwd: CODE_ROOT, env, encoding: 'utf-8', timeout: 60_000,
   });
@@ -701,7 +616,6 @@ test('CLI --help exits 0 and documents the UNCONFIRMED rule', () => {
     assert.equal(r.status, 0, r.all);
     assert.match(r.stdout, /Usage:/);
     assert.match(r.stdout, /--company/);
-    assert.match(r.stdout, /--tracker/);
     assert.match(r.stdout, /UNCONFIRMED/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -734,7 +648,7 @@ test('CLI --help --bogus still errors rather than exiting 0', () => {
 test('CLI: a value flag with no operand is a usage error, never a silent default', () => {
   const dir = fixtureDir();
   try {
-    const r = run(dir, ['--company', '--summary']);
+    const r = run(dir, ['--company', '--help']);
     assert.equal(r.status, 1, r.all);
     assert.match(r.all, /requires a value/);
   } finally {
@@ -742,10 +656,10 @@ test('CLI: a value flag with no operand is a usage error, never a silent default
   }
 });
 
-test('CLI: no mode at all explains itself and exits 1 without fetching', () => {
+test('CLI: no company explains itself and exits 1 without fetching', () => {
   const dir = fixtureDir();
   try {
-    const r = run(dir, ['--offline']);
+    const r = run(dir, []);
     assert.equal(r.status, 1, r.all);
     assert.match(r.all, /nothing to check/);
   } finally {
@@ -753,44 +667,10 @@ test('CLI: no mode at all explains itself and exits 1 without fetching', () => {
   }
 });
 
-test('CLI: two modes at once is refused rather than guessing which output to print', () => {
+test('CLI --company: JSON carries the verdict, evidence and the UNCONFIRMED note', () => {
   const dir = fixtureDir();
   try {
-    const r = run(dir, ['--company', 'Corvane', '--tracker', '--register', join(dir, 'register.csv')]);
-    assert.equal(r.status, 1, r.all);
-    assert.match(r.all, /exactly ONE of/);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-});
-
-test('CLI --offline with no cache fails loudly and says how to fix it', () => {
-  const dir = fixtureDir();
-  try {
-    const r = run(dir, ['--company', 'Corvane', '--offline']);
-    assert.equal(r.status, 1, r.all);
-    assert.match(r.all, /--offline and no usable cached register/);
-    assert.match(r.all, /--register/);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-});
-
-test('CLI --max-age-days rejects a non-integer instead of silently using the default', () => {
-  const dir = fixtureDir();
-  try {
-    const r = run(dir, ['--company', 'Corvane', '--max-age-days', 'soon', '--register', join(dir, 'register.csv')]);
-    assert.equal(r.status, 1, r.all);
-    assert.match(r.all, /--max-age-days must be a non-negative integer/);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-});
-
-test('CLI --company with --register: JSON carries the verdict, evidence and the UNCONFIRMED note', () => {
-  const dir = fixtureDir();
-  try {
-    const r = run(dir, ['--company', 'Corvane', '--register', join(dir, 'register.csv')]);
+    const r = run(dir, ['--company', 'Corvane']);
     assert.equal(r.status, 0, r.all);
     const out = JSON.parse(r.stdout);
     assert.equal(out.verdict, 'licensed');
@@ -798,114 +678,20 @@ test('CLI --company with --register: JSON carries the verdict, evidence and the 
     assert.equal(out.skilledWorker, true);
     assert.equal(out.organisations[0].name, 'Corvane Technologies Ltd');
     assert.match(out.unconfirmedMeans, /never "does not sponsor"/);
-    assert.equal(out.register.source, 'local');
+    assert.equal(out.register.fetchedThisRun, false, 'a fresh cache answers without a request');
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
 });
 
-test('CLI --company --summary: an absent employer reads as UNCONFIRMED, not as a refusal', () => {
+test('CLI --company: an absent employer is an answer, not a failure', () => {
   const dir = fixtureDir();
   try {
-    const r = run(dir, ['--company', 'Zetatech Research', '--register', join(dir, 'register.csv'), '--summary']);
-    assert.equal(r.status, 0, `an honest "not found" is a successful check, not a failure: ${r.all}`);
-    assert.match(r.stdout, /NOT-FOUND/);
-    assert.match(r.stdout, /UNCONFIRMED, not a refusal/);
-    // The only place this output may utter the phrase is the footer telling the
-    // reader NOT to read it that way.
-    assert.match(r.stdout, /NEVER AS "DOES NOT SPONSOR"/);
-    const beforeFooter = r.stdout.split('READ "not-found"')[0];
-    assert.doesNotMatch(beforeFooter, /does not sponsor|cannot sponsor|will not sponsor/i);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-});
-
-test('CLI --company: a missing --register file is an error, not an empty register', () => {
-  const dir = fixtureDir();
-  try {
-    const r = run(dir, ['--company', 'Corvane', '--register', join(dir, 'nope.csv')]);
-    assert.equal(r.status, 1, r.all);
-    assert.match(r.all, /register file not found/);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-});
-
-test('CLI --tracker: annotates every employer and reports the resolution rate', () => {
-  const dir = fixtureDir();
-  try {
-    const r = run(dir, ['--tracker', '--register', join(dir, 'register.csv')]);
+    const r = run(dir, ['--company', 'Zetatech Research']);
     assert.equal(r.status, 0, r.all);
     const out = JSON.parse(r.stdout);
-    assert.equal(out.source, 'tracker');
-    assert.equal(out.employers.length, 3);
-    assert.equal(out.totals.licensed, 2);
-    assert.equal(out.totals.notFound, 1);
-    assert.equal(out.totals.resolvedRate, Number((2 / 3).toFixed(4)));
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-});
-
-test('CLI --tracker --summary: the table flags a licensed sponsor on the wrong route', () => {
-  const dir = fixtureDir();
-  try {
-    const r = run(dir, ['--tracker', '--register', join(dir, 'register.csv'), '--summary']);
-    assert.equal(r.status, 0, r.all);
-    assert.match(r.stdout, /SPONSOR LICENCE CROSS-CHECK/);
-    assert.match(r.stdout, /NOT Skilled Worker/);
-    assert.match(r.stdout, /3 employer\(s\)/);
-    assert.match(r.stdout, /UNCONFIRMED/);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-});
-
-test('CLI --tracker is read-only: the tracker file is byte-identical afterwards', () => {
-  const dir = fixtureDir();
-  try {
-    const r = run(dir, ['--tracker', '--register', join(dir, 'register.csv')]);
-    assert.equal(r.status, 0, r.all);
-    assert.equal(readFileSync(join(dir, 'data', 'applications.md'), 'utf-8'), TRACKER_FIXTURE);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-});
-
-test('CLI --pipeline: reads pipeline.md employers from the data root', () => {
-  const dir = fixtureDir();
-  try {
-    const r = run(dir, ['--pipeline', '--register', join(dir, 'register.csv')]);
-    assert.equal(r.status, 0, r.all);
-    const out = JSON.parse(r.stdout);
-    assert.equal(out.source, 'pipeline');
-    assert.deepEqual(out.employers.map((e) => e.query).sort(), ['Corvane', 'Globex Creative']);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-});
-
-test('CLI --file: accepts a pipeline-shaped file by content, not by filename', () => {
-  const dir = fixtureDir();
-  try {
-    const r = run(dir, ['--file', join(dir, 'data', 'pipeline.md'), '--register', join(dir, 'register.csv')]);
-    assert.equal(r.status, 0, r.all);
-    assert.equal(JSON.parse(r.stdout).source, 'pipeline');
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-});
-
-test('CLI --cache-status makes no network request and reports an empty cache', () => {
-  const dir = fixtureDir();
-  try {
-    const r = run(dir, ['--cache-status']);
-    assert.equal(r.status, 0, r.all);
-    const out = JSON.parse(r.stdout);
-    assert.equal(out.cached, false);
-    assert.equal(out.ageDays, null);
-    assert.equal(out.fresh, false);
+    assert.equal(out.verdict, 'not-found');
+    assert.match(out.note, /UNCONFIRMED, not a refusal/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

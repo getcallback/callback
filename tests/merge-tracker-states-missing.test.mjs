@@ -11,7 +11,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { linkNodeModules } from './helpers.mjs';
+import { ADDITION_LABELS, linkNodeModules } from './helpers.mjs';
 import { dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
@@ -53,11 +53,11 @@ test('merge-tracker merges with the status as written when templates/states.yml 
       '',
     ].join('\n'));
     writeFileSync(join(dataRoot, 'batch', 'tracker-additions', '002-globex.tsv'),
-      '2\t2026-01-02\tGlobex\tEngineer\tApplied\t4.1/5\t❌\t—\tqueued\n');
+      ADDITION_LABELS + '2\t2026-01-02\tGlobex\tEngineer\tApplied\t4.1/5\t❌\t—\tqueued\n');
 
     const env = { ...process.env, CALLBACK_ROOT: dataRoot };
-    for (const k of ['CALLBACK_DATA_DIR', 'CALLBACK_TRACKER', 'CALLBACK_ADDITIONS', 'CALLBACK_BATCH_STATE']) delete env[k];
-    const r = spawnSync(process.execPath, [join(codeRoot, 'engine/merge-tracker.mjs'), '--allow-headerless'], {
+    for (const k of ['CALLBACK_DATA_DIR', 'CALLBACK_TRACKER', 'CALLBACK_ADDITIONS']) delete env[k];
+    const r = spawnSync(process.execPath, [join(codeRoot, 'engine/merge-tracker.mjs')], {
       cwd: tmp, env, encoding: 'utf-8', timeout: 60_000,
     });
     const out = `${r.stdout ?? ''}${r.stderr ?? ''}`;
@@ -97,11 +97,11 @@ test('an Applied row keeps its posting when templates/states.yml is missing', (t
       '',
     ].join('\n'));
     writeFileSync(join(dataRoot, 'batch', 'tracker-additions', '002-fixture.tsv'),
-      `2\t2026-06-03\tFixture Co\tDirector of Marketing\tEvaluated\t3.4/5\t❌\t[2](reports/2-fixture.md)\tn\t${incomingUrl}\n`);
+      ADDITION_LABELS + `2\t2026-06-03\tFixture Co\tDirector of Marketing\tEvaluated\t3.4/5\t❌\t[2](reports/2-fixture.md)\tn\t${incomingUrl}\n`);
 
     const env = { ...process.env, CALLBACK_ROOT: dataRoot };
-    for (const k of ['CALLBACK_DATA_DIR', 'CALLBACK_TRACKER', 'CALLBACK_ADDITIONS', 'CALLBACK_BATCH_STATE']) delete env[k];
-    const r = spawnSync(process.execPath, [join(codeRoot, 'engine/merge-tracker.mjs'), '--allow-headerless'], {
+    for (const k of ['CALLBACK_DATA_DIR', 'CALLBACK_TRACKER', 'CALLBACK_ADDITIONS']) delete env[k];
+    const r = spawnSync(process.execPath, [join(codeRoot, 'engine/merge-tracker.mjs')], {
       cwd: tmp, env, encoding: 'utf-8', timeout: 60_000,
     });
     const out = `${r.stdout ?? ''}${r.stderr ?? ''}`;

@@ -14,8 +14,6 @@ import { today } from "./band";
 import { CompareOffers } from "./compare-offers";
 import { PasteReply } from "./paste-reply";
 
-const inPlay = ({ stage }: Application) => /^(applied|interview|offer)$/.test(stage);
-
 /** `work`: where getting it ready stands, while it is not done. */
 function Row({ entry, work }: { entry: Application; work?: string }) {
   const { act, fact, careful } = rowOf(entry, today(), work);
@@ -43,8 +41,6 @@ export function ApplicationsScreen({ applications, weighed, wrote, preparing }: 
   const paste = useRef<HTMLElement>(null);
   useEffect(() => { if (wrote) setPasting(true); }, [wrote]);
   useEffect(() => { if (pasting) paste.current?.querySelector("textarea")?.focus(); }, [pasting]);
-  // They may have sent one without telling me, so every application can be picked. The ones in play come first.
-  const mayWrite = [...applications].sort((a, b) => Number(inPlay(b)) - Number(inPlay(a)));
   const groups = grouped(applications);
   const making = preparing.filter(({ status }) => status !== "failed").map(({ company }) => company);
   const list = (items: Application[]) => <ul className="-mx-3 mt-1">{items.map((entry) => <Row key={entry.n} entry={entry} work={preparing.find(({ job }) => job === entry.job_id)?.status} />)}</ul>;
@@ -60,7 +56,7 @@ export function ApplicationsScreen({ applications, weighed, wrote, preparing }: 
       </div>
       {pasting && (
         <section ref={paste} aria-label="Paste what a company wrote" className="panel mt-6 bg-canvas">
-          <PasteReply applications={mayWrite.map(({ n, company, title }) => ({ n, company, title }))} main asked />
+          <PasteReply applications={applications} main asked />
         </section>
       )}
       {!groups.length && !pasting && (

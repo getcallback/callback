@@ -33,7 +33,7 @@ function merge(header, rows, additions) {
     for (const [name, line] of Object.entries(additions)) writeFileSync(join(adds, name), `${TSV_HEADER}\n${line}\n`);
     const r = spawnSync(NODE, [join(ROOT, 'engine/merge-tracker.mjs')], {
       encoding: 'utf-8', timeout: 30000,
-      env: { ...process.env, CALLBACK_TRACKER: tracker, CALLBACK_ADDITIONS: adds, CALLBACK_BATCH_STATE: join(work, 'no-batch-state.tsv') },
+      env: { ...process.env, CALLBACK_TRACKER: tracker, CALLBACK_ADDITIONS: adds },
     });
     assert.strictEqual(r.status, 0, `merge-tracker exited ${r.status}: ${r.stdout}${r.stderr}`);
     return readFileSync(tracker, 'utf-8').split('\n')

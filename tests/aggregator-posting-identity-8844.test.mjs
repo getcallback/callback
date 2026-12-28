@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { aggregatorPostingId } from '../engine/url-key.mjs';
+import { ADDITION_LABELS } from './helpers.mjs';
 
 const cases = [
   {
@@ -54,16 +55,16 @@ function mergePair(url, incoming) {
     '|---|---|---|---|---|---|---|---|---|---|',
     `| 1 | 2026-06-01 | Acme | Software Engineer | 4.0/5 | Evaluated | ❌ | [1](reports/1-acme.md) | fixture | ${url} |`, '',
   ].join('\n'));
-  writeFileSync(join(additions, '2-acme.tsv'), [
+  writeFileSync(join(additions, '2-acme.tsv'), ADDITION_LABELS + [
     '2', '2026-06-03', 'Acme', 'Software Engineer', 'Evaluated', '4.1/5', '❌',
     '[2](reports/2-acme.md)', 'fixture', incoming,
   ].join('\t'));
   const env = { ...process.env, CALLBACK_ROOT: root, CALLBACK_TRACKER: tracker,
-    CALLBACK_ADDITIONS: additions, CALLBACK_BATCH_STATE: join(root, 'unused-batch-state.tsv'), CALLBACK_PDF_INDEX: '' };
+    CALLBACK_ADDITIONS: additions, CALLBACK_PDF_INDEX: '' };
   delete env.CALLBACK_DATA_DIR;
   delete env.CALLBACK_CODE_ROOT;
   try {
-    execFileSync(process.execPath, [fileURLToPath(new URL('../engine/merge-tracker.mjs', import.meta.url)), '--allow-headerless'],
+    execFileSync(process.execPath, [fileURLToPath(new URL('../engine/merge-tracker.mjs', import.meta.url))],
       { env, encoding: 'utf8', timeout: 30000, stdio: ['ignore', 'pipe', 'pipe'] });
     return readFileSync(tracker, 'utf8').split('\n')
       .filter(line => /^\|\s*\d+\s*\|/.test(line))

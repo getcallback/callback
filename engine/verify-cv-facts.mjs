@@ -1355,9 +1355,8 @@ export function factClaims(text, sourceNormalized = null) {
 // AGENTS.md treats as most serious.
 //
 // Employer, education, certification and award fields BLOCK when no source contains
-// them. The job title only WARNS: cv-title-check.mjs is deliberately warn-only
-// about titles, because reframing one is sometimes the candidate's call, and a
-// second check that blocked on the same field would overrule that choice.
+// them. The job title only WARNS, because reframing one is sometimes the
+// candidate's call.
 // A skills line is not one claim. skillToolClaims reads each token. A single
 // capitalised name, or a token with a digit or a product mark, blocks when no
 // source contains it. A Title Case phrase of more than one plain word
@@ -5107,7 +5106,7 @@ function withheldNames(title, employment = false) {
 function withheldClaimAdvice({ kind, id }) {
   return kind === 'hidden'
     ? 'cv.md marks this entry hidden: it never goes in a generated document'
-    : `cv.md marks this entry ask-first: use it only after the candidate agrees for this application, then rerun with --allow-ask=${id}`;
+    : `cv.md marks this entry ask-first: use it only after the candidate agrees for this application, then check it with verify-cv-facts.mjs --allow-ask=${id}`;
 }
 
 /** Blank raw HTML comments without touching literal examples in Markdown code. */

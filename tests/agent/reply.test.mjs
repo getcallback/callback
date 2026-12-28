@@ -63,6 +63,19 @@ test('they offer three times, one press picks one, and it stands in the answer i
   saveKit(n, { replies, messages, interview_on, interview }, root);
 });
 
+test('what they wrote about the interview is kept in their words, without the pay that is private', async () => {
+  const says = ['First you show us something you built.', 'Then we fix a small bug in React together.'];
+  const pay = 'We will also go over the 31 lakh you earn now.';
+  const said = `Hi Tara,\nWe would like to meet you on Wednesday 6 January at 10:00. ${says.join(' ')} ${pay}\nImran`;
+  const made = { kind: 'interview', meaning: 'They want to meet you.', quote: 'We would like to meet you', interview: { date: '2027-01-06', time: '10:00', zone: null, minutes: null, round: null, with: [], says: [...says, pay] } };
+  const notes = path.join(root, 'modes', '_profile.md');
+  const before = readFileSync(notes, 'utf8');
+  writeFileSync(notes, `${before}\nCurrent CTC: 31 lakh\n`);
+  const reply = await read(said, made).finally(() => writeFileSync(notes, before));
+  assert.deepEqual(reply.interview.says, says);
+  assert.match(checkReply({ ...nothing, ...made, interview: { ...made.interview, says: ['Bring your own laptop.'] } }, said), /"Bring your own laptop\." is not in the message/);
+});
+
 test('one person on the call is not a panel, and two are', async () => {
   const said = 'Subject: Interview with Lumen Labs\n\nHi Tara,\nYou will speak with Asha Rao, Head of Data, and Noor Ashby on Wednesday 6 January at 10:00.';
   const notes = async (people) => (await read(said, { kind: 'interview', meaning: 'They want to meet you.', quote: 'You will speak with', interview: { date: '2027-01-06', time: '10:00', zone: null, minutes: null, round: null, with: people } })).interview.notes.join(' ');

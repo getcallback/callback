@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { roleFuzzyMatch } from '../engine/role-matcher.mjs';
-import { isolatedBatchStatePath, rmSync } from './helpers.mjs';
+import { rmSync } from './helpers.mjs';
 
 const MERGE = join(dirname(fileURLToPath(import.meta.url)), '..', 'engine/merge-tracker.mjs');
 
@@ -60,7 +60,7 @@ test('merge-tracker updates the row when the title differs only in spacing', () 
         encoding: 'utf-8',
         // Blank the follow-up ledger override: merge-tracker reads it for report
         // numbers already in use, and this fixture must not read a real one.
-        env: { ...process.env, CALLBACK_TRACKER: tracker, CALLBACK_ADDITIONS: additions, CALLBACK_BATCH_STATE: isolatedBatchStatePath(additions), CALLBACK_FOLLOWUPS: '' },
+        env: { ...process.env, CALLBACK_TRACKER: tracker, CALLBACK_ADDITIONS: additions, CALLBACK_FOLLOWUPS: '' },
       });
       const rows = readFileSync(tracker, 'utf-8').split('\n').filter((line) => /^\| \d+ \|/.test(line));
       assert.equal(rows.length, 1, `${JSON.stringify(role)}: expected the row to be updated, got ${rows.length} rows`);

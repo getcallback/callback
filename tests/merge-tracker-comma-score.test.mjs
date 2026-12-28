@@ -1,4 +1,4 @@
-import { pass, fail, NODE, ROOT, rmSync, isolatedBatchStatePath } from './helpers.mjs';
+import { ADDITION_LABELS, pass, fail, NODE, ROOT, rmSync } from './helpers.mjs';
 import assert from 'node:assert';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -20,11 +20,11 @@ ok('merge reads a decimal-comma tracker score as 4.2, not 4', () => {
       '|---|------|---------|------|-------|--------|-----|--------|-------|',
       '| 7 | 2026-02-01 | ExampleCorp | Payments PM | 4,2/5 | Evaluated | ✅ | [7](../reports/7-examplecorp-2026-02-01.md) | original eval |', ''].join('\n'));
     writeFileSync(join(adds, '11-examplecorp.tsv'),
-      '11\t2026-03-03\tExampleCorp\tPayments PM\tEvaluated\t4.1/5\t✅\t[11](reports/11-examplecorp-2026-03-03.md)\tre-scored\n');
-    const output = execFileSync(NODE, [join(ROOT, 'engine/merge-tracker.mjs'), '--allow-headerless'], {
+      ADDITION_LABELS + '11\t2026-03-03\tExampleCorp\tPayments PM\tEvaluated\t4.1/5\t✅\t[11](reports/11-examplecorp-2026-03-03.md)\tre-scored\n');
+    const output = execFileSync(NODE, [join(ROOT, 'engine/merge-tracker.mjs')], {
       encoding: 'utf-8',
       stdio: ['ignore', 'pipe', 'pipe'],
-      env: { ...process.env, CALLBACK_TRACKER: tracker, CALLBACK_ADDITIONS: adds, CALLBACK_BATCH_STATE: isolatedBatchStatePath(adds) },
+      env: { ...process.env, CALLBACK_TRACKER: tracker, CALLBACK_ADDITIONS: adds },
     });
     const row = readFileSync(tracker, 'utf-8').split('\n').find(l => /\bExampleCorp\b/.test(l)) || '';
     assert.match(row, /Superseded report/);

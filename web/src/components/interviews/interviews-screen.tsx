@@ -9,9 +9,12 @@ import { useAddress } from "@/lib/use-address";
 import { useOnce } from "@/lib/use-once";
 import { useTitle } from "@/lib/use-title";
 import { dayWords, isMissing, openTitle, pastWords, roundWords } from "@/lib/interviews/words.mjs";
+import type { Application } from "@/lib/agent/types";
 import type { JobRow, PastRow, RoundSet, Start, Story, Tracks } from "@/lib/interviews/types";
 import { callWords } from "@/components/applications/band";
+import { PasteReply } from "@/components/applications/paste-reply";
 import { JobPane } from "./job-pane";
+import { Pane } from "./pane";
 import { PastPane } from "./past-pane";
 import { RealForm } from "./real-form";
 import { RoundPane } from "./round-pane";
@@ -48,9 +51,9 @@ function addressOf(key: string): Record<string, string> {
 }
 const hrefOf = (key: string) => `/interviews?${new URLSearchParams(addressOf(key))}`;
 
-type InterviewsData = { rounds: RoundSet; tracks: Tracks; jobs: JobRow[]; past: PastRow[]; stories: Story[]; plan: string };
+type InterviewsData = { rounds: RoundSet; tracks: Tracks; jobs: JobRow[]; past: PastRow[]; stories: Story[]; plan: string; /** Every one, for what a company wrote. */ applications: Pick<Application, "n" | "company" | "title" | "stage">[] };
 
-function groupsOf(view: View, { rounds, jobs: all, past, stories, plan }: Omit<InterviewsData, "tracks">): Group[] {
+function groupsOf(view: View, { rounds, jobs: all, past, stories, plan }: Omit<InterviewsData, "tracks" | "applications">): Group[] {
   const jobs = all.filter((job) => !job.closed);
   const stopped = (n: string | null) => past.filter((entry) => entry.kind === "practice" && !entry.ended && entry.n === n);
   const jobRow = (job: JobRow): Row => ({ key: `job-${job.n}`, tile: job.company, title: job.title, sub: job.company, side: job.date ? callWords(job.date, job.time) : job.booked ? statusName(job.status) : stopped(job.n).length ? "Continue" : undefined });
@@ -73,7 +76,7 @@ function groupsOf(view: View, { rounds, jobs: all, past, stories, plan }: Omit<I
     ];
   }
   return [
-    { title: "Coming up", rows: jobs.filter((job) => job.booked).map(jobRow) },
+    { title: "Coming up", rows: [...jobs.filter((job) => job.booked).map(jobRow), { key: "wrote", title: "Paste what a company wrote", sub: "I keep the day and plan your practice." }] },
     { title: "For any job", tracks: true, rows: rounds.likely.map((round) => {
       const last = past.find((entry) => entry.kind === "practice" && entry.round === round.id && entry.done);
       // An interview they have booked says itself which round to start with, and it can be another one.
@@ -99,10 +102,10 @@ export function InterviewsScreen(data: InterviewsData) {
   const groups = useMemo(() => groupsOf(view, { rounds: all ? { ...rounds, likely: [...rounds.likely, ...rounds.others.filter((round) => round.id !== "full")] as RoundSet["likely"] } : rounds, jobs, past, stories, plan }).filter((group) => group.rows.length > 0 || group.empty), [view, rounds, all, jobs, past, stories, plan]);
   const rows = groups.flatMap((group) => group.rows);
   // A closed application has no row here, and still opens from its own page.
-  // With nothing picked, open the newest thing on a wide screen: a past round before the form for a new one.
+  // With nothing picked, open the newest thing on a wide screen: a past round or an interview before a form.
   // A debrief can name a story they have renamed or deleted since. Another story in its place would mislead.
   const lost = picked?.startsWith("story-") && !rows.some((row) => row.key === picked);
-  const chosen = lost ? undefined : (rows.find((row) => row.key === picked) ?? (picked?.startsWith("job-") ? { key: picked } : null) ?? rows.find((row) => (row.key.startsWith("round-") ? row.key === `round-${rounds.start.id}` : row.key !== "real")) ?? rows[0])?.key;
+  const chosen = lost ? undefined : (rows.find((row) => row.key === picked) ?? (picked?.startsWith("job-") ? { key: picked } : null) ?? rows.find((row) => (row.key.startsWith("round-") ? row.key === `round-${rounds.start.id}` : !/^(real|wrote)$/.test(row.key))) ?? rows[0])?.key;
   const list = useRef<HTMLDivElement>(null);
   const pane = useRef<HTMLDivElement>(null);
   // A link can open a row far down its list.
@@ -180,6 +183,7 @@ export function InterviewsScreen(data: InterviewsData) {
         {round && <RoundPane key={round.id} round={round} past={past} jobs={jobs} problem={problem} onStart={start} onPick={pick} />}
         {kind === "job" && <JobPane key={value} n={value} row={jobs.find((job) => job.n === value)} past={past.filter((entry) => entry.n === value)} tracks={tracks} problem={problem} onStart={start} onDebrief={() => change({ ...NOTHING, open: "real", job: value })} />}
         {kind === "past" && <PastPane key={value} id={value} name={past.find((entry) => entry.id === value)?.title ?? null} onGone={() => reopen({ view: "past" })} />}
+        {chosen === "wrote" && <Pane title="Paste what a company wrote" facts={<span>When they invite you to an interview, I keep the day and plan your practice.</span>}><PasteReply applications={data.applications} main asked /></Pane>}
         {chosen === "real" && <RealForm rounds={every} jobs={jobs} job={address.get("job")} />}
         {story && <StoryPane key={story.title} story={story} round={every.find((r) => r.id === "behaviour")!} problem={problem} onStart={() => start("behaviour", null, { story: story.title })} onMoved={(title) => reopen(title ? { story: title } : { view: "stories" })} />}
         {chosen === "plan" && <PlanFilePane plan={plan} />}

@@ -41,9 +41,9 @@ const USER_AGENT = 'callback-h1b-sponsor/1.0';
 const USAGE = 'Usage: node engine/lib/h1b/install.mjs [--tag <release>] [--force]';
 
 // A release download starts on github.com and is answered by whichever asset
-// host GitHub redirects to, so the egress guard is given all of them rather
-// than the single API host it uses on the read path. Everything outside this
-// list is still refused mid-redirect, before the request is issued to it.
+// host GitHub redirects to, so the egress guard is given all of them.
+// Everything outside this list is refused mid-redirect, before the request is
+// issued to it.
 const RELEASE_ORIGINS = [
   'https://github.com',
   'https://objects.githubusercontent.com',
@@ -57,7 +57,7 @@ const MAX_REDIRECTS = 5;
 const MAX_INDEX_BYTES = 64 * 1024 * 1024;
 const MAX_POINTER_BYTES = 4 * 1024;
 const POINTER_TIMEOUT_MS = 30_000;
-// 8 MiB over a slow link takes longer than any API call, and the abort timer
+// 8 MiB takes long over a slow link, and the abort timer
 // covers the whole streamed body rather than just the headers.
 const ASSET_TIMEOUT_MS = 300_000;
 
@@ -136,9 +136,8 @@ async function fetchPointer(fetchImpl, url) {
  * Stream the asset to `tmpFile`, hashing as it goes, and return the digest.
  *
  * Streamed rather than buffered: the body is millions of times the size of
- * anything else this check reads, and readBoundedText's 1 MiB ceiling exists
- * precisely because nothing on the API path should ever be this big. Hashing
- * during the write means the file is never read a second time to verify it.
+ * anything else this check reads. Hashing during the write means the file is
+ * never read a second time to verify it.
  */
 async function downloadAsset(fetchImpl, url, tmpFile) {
   return fetchImpl(url, { timeoutMs: ASSET_TIMEOUT_MS }, async res => {

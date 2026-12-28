@@ -93,3 +93,27 @@ describe('a stray pipe in Notes when Notes is left of the number', () => {
     assert.equal(r.url, 'https://acme.test/jobs/1');
   });
 });
+
+describe('a row that a person wrote by hand', () => {
+  const short = '| 5 | 2026-10-01 | Acme | Backend Engineer | 4.2/5 | Applied | ❌ | — | nice team |';
+
+  test('is read when only the URL cell at its end is missing', () => {
+    for (const row of [short, short.replace(/ \|$/, ''), `${short}\r`, short.replace('—', '[5](reports/005-acme.md)'), short.replace('4.2/5', '4,2/5')]) {
+      const r = parse([HEADER, row], row);
+      assert.deepEqual([r?.status, r?.notes, r?.url], ['Applied', 'nice team', ''], row);
+    }
+  });
+
+  test('is not read when the missing cell is another one, or two are missing', () => {
+    const linked = short.replace('—', '[5](reports/005-acme.md)').replace('nice team', '');
+    for (const row of [short, linked].flatMap((line) => ['2026-10-01', 'Backend Engineer', '4.2/5', 'Applied', '❌'].map((cell) => `${line} https://acme.test/jobs/1 |`.replace(` ${cell} |`, ''))).concat(short.replace(' nice team |', ''))) {
+      assert.equal(parse([HEADER, row], row), null, row);
+    }
+  });
+
+  test('keeps a pipe with a backslash before it in its cell', () => {
+    const row = '| 5 | 2026-10-01 | Acme \\| Labs | Backend Engineer | 4.2/5 | Applied | ❌ | — | C\\|C++ | https://acme.test/jobs/1 |';
+    const r = parse([HEADER, row], row);
+    assert.deepEqual([r.company, r.role, r.score, r.status, r.notes, r.url], ['Acme | Labs', 'Backend Engineer', '4.2/5', 'Applied', 'C|C++', 'https://acme.test/jobs/1']);
+  });
+});

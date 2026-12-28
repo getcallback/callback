@@ -31,7 +31,6 @@ async function reserveWith(rows) {
     rootDir: dir,
     reportsDir: join(dir, 'reports'),
     trackerPath: join(dir, 'data/applications.md'),
-    batchStateFile: join(dir, 'batch', 'batch-state.tsv'),
   };
   const saved = process.env.CALLBACK_FOLLOWUPS;
   delete process.env.CALLBACK_FOLLOWUPS;

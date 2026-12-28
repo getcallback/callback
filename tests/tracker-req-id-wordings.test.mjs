@@ -10,7 +10,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { NODE, ROOT, isolatedBatchStatePath, rmSync } from './helpers.mjs';
+import { NODE, ROOT, rmSync } from './helpers.mjs';
 import { extractReqNumber } from '../engine/tracker-parse.mjs';
 import { parseAppliedDate } from '../engine/followup-cadence.mjs';
 
@@ -95,7 +95,6 @@ function runTracker(t, script, rows, addition) {
     CALLBACK_ROOT: base,
     CALLBACK_TRACKER: tracker,
     CALLBACK_ADDITIONS: additions,
-    CALLBACK_BATCH_STATE: isolatedBatchStatePath(additions),
   };
   delete env.CALLBACK_DATA_DIR;
   delete env.CALLBACK_CODE_ROOT;

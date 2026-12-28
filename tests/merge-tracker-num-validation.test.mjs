@@ -1,11 +1,10 @@
 // tests/merge-tracker-num-validation.test.mjs — an addition's tracker number
-// must be a whole positive integer, on every parser path.
+// must be a whole positive integer, separated by tabs or in a table row.
 //
 // `parseInt` stops at the first character that cannot continue a number, so
 // `17oops` and `17.5` both became 17 and the row merged under a tracker number
 // the file never claimed. The downstream `isNaN || === 0` guard could not catch
-// it: by then the value is a perfectly valid-looking number. Three paths parse
-// a num — headed, headerless tab, headerless pipe — and all three had it.
+// it: by then the value is a perfectly valid-looking number.
 //
 // The other half of this suite is the regression the obvious fix causes.
 // `reserve-report-num.mjs` returns a zero-padded 3-digit string (`padStart(3,
@@ -17,7 +16,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync } from 'fs';
 import { join } from 'path';
 import { tmpdir } from 'os';
 import { execFileSync } from 'child_process';
-import { pass, fail, rmSync, NODE, ROOT, isolatedBatchStatePath } from './helpers.mjs';
+import { pass, fail, rmSync, NODE, ROOT } from './helpers.mjs';
 
 console.log('\nmerge-tracker.mjs — tracker number validation');
 
@@ -33,16 +32,10 @@ const D = '2026-09-04';
 const HEADER = 'num\tdate\tcompany\trole\tstatus\tscore\tpdf\treport\tnotes';
 const cells = (n) => [n, D, 'Acme', 'Engineer', 'Evaluated', '4.0/5', '❌', `[${n}](reports/${n}-acme-${D}.md)`, 'note'];
 
-/** Render one addition file in the shape each parser path expects. */
+/** Render one addition file in each shape the parser reads. */
 const shapes = {
-  headed: (n) => `${HEADER}\n${cells(n).join('\t')}\n`,
-  'headerless tab': (n) => `${cells(n).join('\t')}\n`,
-  // The pipe path is score-before-status, matching applications.md.
-  'headerless pipe': (n) => {
-    const c = cells(n);
-    [c[4], c[5]] = [c[5], c[4]];
-    return `| ${c.join(' | ')} |\n`;
-  },
+  tabs: (n) => `${HEADER}\n${cells(n).join('\t')}\n`,
+  pipes: (n) => `| ${HEADER.replaceAll('\t', ' | ')} |\n| ${cells(n).join(' | ')} |\n`,
 };
 
 /** Merge one addition and report the tracker row that landed, if any. */
@@ -56,9 +49,9 @@ function mergeOne(shape, num) {
     writeFileSync(join(adds, 'a.tsv'), shapes[shape](num));
     let out = '';
     try {
-      out = execFileSync(NODE, [join(ROOT, 'engine/merge-tracker.mjs'), '--allow-headerless'], {
+      out = execFileSync(NODE, [join(ROOT, 'engine/merge-tracker.mjs')], {
         encoding: 'utf-8', timeout: 30000, stdio: ['ignore', 'pipe', 'pipe'],
-        env: { ...process.env, CALLBACK_TRACKER: tracker, CALLBACK_ADDITIONS: adds, CALLBACK_BATCH_STATE: isolatedBatchStatePath(adds) },
+        env: { ...process.env, CALLBACK_TRACKER: tracker, CALLBACK_ADDITIONS: adds },
       });
     } catch (e) { out = String(e.stdout ?? '') + String(e.stderr ?? ''); }
     const row = readFileSync(tracker, 'utf-8').split('\n').find((l) => /^\|\s*\d/.test(l));

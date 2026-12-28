@@ -222,6 +222,34 @@ test("every screen works in light, in dark and on a phone", { skip: liveServerSk
     await page.close();
   });
 
+  await t.test("the page of an interview begins with what they wrote, and the evening before one practice is enough", async () => {
+    const files = applications.map((n) => path.join(root, "data", "applications", `${String(n).padStart(3, "0")}.json`));
+    const file = files.find((one) => JSON.parse(fs.readFileSync(one, "utf8")).company === "Oakline Health");
+    const was = fs.readFileSync(file, "utf8");
+    const kit = JSON.parse(was);
+    const [day, at] = [new Date(Date.now() + 86_400_000).toLocaleDateString("en-CA"), new Date().toISOString()];
+    const interview = { ...kit.interview, on: day, starts: null, round: null, round_name: null, says: ["Show us something you built, then a small fix in React."] };
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    const open = async () => { await page.goto(new URL(`/interviews?application=${Number(kit.n)}`, url).href, { waitUntil: "networkidle" }); await page.getByRole("heading", { name: "What they wrote about it" }).waitFor(); return page.locator("article").innerText(); };
+    let done;
+    try {
+      fs.writeFileSync(file, JSON.stringify({ ...kit, interview_on: day, interview, replies: [{ at, kept: at, kind: "interview", text: "x", from: null, status: "Interview", meaning: "", quote: "", test: null, hear_by: null, asks: [], answer: false, clash: null, interview }] }));
+      assert.match(await open(), /“Show us something you built, then a small fix in React\.”[\s\S]+Next: [\s\S]+What they wrote names no round that I know/);
+      done = startPractice({ round: "projects", n: String(kit.n) }, root).id;
+      await change(done, () => ({ ended: at, wants_next: false, turns: [{ ...freshTurn({ question: "Why?", tests: "Nothing", follow_up: false }), answer: "Because.", feedback: { score: 3 } }] }), root);
+      const after = await open();
+      assert.match(after, /Rest now\./);
+      assert.doesNotMatch(after, /Next: /);
+    } finally {
+      fs.writeFileSync(file, was);
+      if (done) fs.rmSync(path.join(root, "data", "interviews", `${done}.json`), { force: true });
+    }
+    await page.goto(new URL("/interviews", url).href, { waitUntil: "networkidle" });
+    await page.getByRole("link", { name: "Paste what a company wrote" }).click();
+    await page.getByLabel(/^What they wrote/).waitFor();
+    await page.close();
+  });
+
   await t.test("a list of jobs that did not come whole says so, and a press brings the rest", async () => {
     const file = path.join(root, "data", "job-reads.jsonl");
     const was = fs.readFileSync(file, "utf8");

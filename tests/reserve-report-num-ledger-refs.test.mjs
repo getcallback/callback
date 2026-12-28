@@ -34,7 +34,6 @@ async function peek(dir, { trackerPath = join(dir, 'data/applications.md') } = {
     rootDir: dir,
     reportsDir: join(dir, 'reports'),
     trackerPath,
-    batchStateFile: join(dir, 'batch/batch-state.tsv'),
   };
   const saved = process.env.CALLBACK_FOLLOWUPS;
   process.env.CALLBACK_FOLLOWUPS = '';

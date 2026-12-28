@@ -2,10 +2,9 @@
  * engine/lib/cv-markdown.mjs — read cv.md's structure through Pandoc-flavored
  * Markdown.
  *
- * cv-title-check.mjs and verify-cv-structure.mjs each find
- * cv.md's sections and entries with regexes. Those regexes were written
- * against templates/cv-example.md, and a cv.md converted from a Word file with
- * Pandoc carries the same content in a different shape:
+ * verify-cv-facts.mjs and add-entry.mjs find cv.md's sections and entries with
+ * regexes. A cv.md converted from a Word file with Pandoc carries the same
+ * content as templates/cv-example.md in a different shape:
  *
  *   ## **[Professional Experience]{.smallcaps}**
  *
@@ -14,10 +13,8 @@
  *   **Senior Director, Platform Engineering**\
  *   **09/2021 -- Present**
  *
- * Every check read that as "no Experience section" and degraded without a
- * word: cv-title-check compared 0 entries and still printed ✅. This module is
- * the one place that knows how to see through that shape, so the three checks
- * cannot drift apart again.
+ * This module is the one place that knows how to see through that shape, so
+ * the scripts that read cv.md cannot drift apart.
  *
  * Normalization is deliberately split in two:
  *   - normalizePandocLine() keeps structure: it drops hard breaks, unwraps
@@ -132,7 +129,7 @@ export function headingText(line, level) {
  *
  * Links are read from the heading's source. The closing hashes and the
  * attribute block are gone by then, so a link label ending in `#` or `{US}`
- * keeps it. Backslash escapes are still unresolved, as in cv-title-check.mjs:
+ * keeps it. Backslash escapes are still unresolved:
  * once `\[Acme\]` is unescaped it reads as a link.
  *
  * @param {string} line a line already passed through normalizePandocLine()
@@ -173,15 +170,11 @@ export function boldLineText(line) {
 //
 // The Spanish aliases close the same gap the English list once had for the
 // Spanish market: a cv.md whose Experience section is `## Experiencia Laboral`
-// was read as "no Experience section" by every check built on this module
-// (cv-title-check, verify-cv-structure), which degraded them to a silent
-// non-comparison. `modes/es/` makes the Spanish market a supported one, so
-// the section name a Spanish CV actually uses belongs here.
+// was read as "no Experience section" by every check built on this module.
 //
-// The Chinese names do the same for `modes/zh/` and `modes/zh-TW/`. They are
-// the ones generate-pdf.mjs's SECTION_ALIASES already maps to `experience`, in
-// both scripts, so a section the PDF build reads as Experience is one these
-// checks read too.
+// The Chinese names do the same. They are the ones generate-pdf.mjs's
+// SECTION_ALIASES already maps to `experience`, in both scripts, so a section
+// the PDF build reads as Experience is one these checks read too.
 //
 // The Polish, Portuguese and Italian names follow the same rule: they are the
 // ones SECTION_ALIASES maps to `experience` for modes/pl, modes/pt and
@@ -194,21 +187,6 @@ export function boldLineText(line) {
 // The names below stay for the English variants the table does not carry
 // ("Employment History") and for the forms the earlier languages accept.
 const EXPERIENCE_HEADING_RE = /^(?:(?:work|professional)\s+)?experience$|^(?:employment|work)\s+history$|^(?:experiencia(?:\s+(?:laboral|profesional))?)$|^(?:工作|专业)(?:经历|经验)$|^(?:工作|專業)(?:經歷|經驗)$|^(?:do[śs]wiadczenie(?:\s+zawodowe)?|przebieg\s+kariery)$|^(?:experi[êe]ncias?(?:\s+profissiona(?:l|is))?|hist[óo]rico\s+profissional)$|^(?:esperienz[ae](?:\s+(?:professional[ei]|lavorativ[ae]))?|percorso\s+professionale)$/i;
-
-/**
- * Human-readable list of names, for warnings and usage text. Not exhaustive:
- * isExperienceHeading() also accepts every title SECTION_ALIASES maps to
- * `experience` (German, French, Dutch, Japanese…), which would make this list
- * too long to print.
- */
-export const EXPERIENCE_HEADING_NAMES = [
-  'Experience', 'Work Experience', 'Professional Experience', 'Employment History', 'Work History',
-  'Experiencia', 'Experiencia Laboral', 'Experiencia Profesional',
-  '工作经历', '工作经验', '专业经历', '工作經歷', '工作經驗', '專業經歷',
-  'Doświadczenie', 'Doświadczenie zawodowe', 'Przebieg kariery',
-  'Experiência', 'Experiência Profissional', 'Experiências Profissionais', 'Histórico Profissional',
-  'Esperienza', 'Esperienza professionale', 'Esperienze professionali', 'Esperienza lavorativa', 'Esperienze lavorative', 'Percorso professionale',
-];
 
 /**
  * @param {string} text plain heading text
@@ -224,9 +202,8 @@ export function isExperienceHeading(text) {
 
 /**
  * `[text](url)` and `[text](url "title")` → `text`. Only inline links are
- * rewritten; brackets without a following `(…)` stay as written. The rule
- * cv-title-check.mjs uses, except that an escaped `\[text\](url)`,
- * which Markdown renders as literal text, is left alone.
+ * rewritten; brackets without a following `(…)` stay as written. An
+ * escaped `\[text\](url)`, which Markdown renders as literal text, is left alone.
  *
  * A bracket is escaped when an odd run of backslashes precedes it. In
  * `\\[text](url)` the pair is a literal backslash, so the link still counts.

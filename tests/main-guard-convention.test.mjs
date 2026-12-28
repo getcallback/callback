@@ -191,10 +191,6 @@ const EXEMPT = new Map([
   // Assigns argv[1] inside a spawned child's preamble so the copied script's
   // main-guard fires under `node -e` — the child's entry path, not a guard.
   ['tests/scan-ats-full-outage-checkpoint.test.mjs', 'sets a child process\u2019s argv[1] in a spawn preamble'],
-  // Spawns lib/api.mjs via `node -e` to test it under specific env vars; the
-  // -e script imports the module from ITS OWN argv[1], the URL passed as the
-  // next execFile array element. Not this file's main-guard.
-  ['tests/h1b-sponsor.test.mjs', 'imports a module via a spawned child\u2019s own argv[1] in -e scripts'],
 ]);
 
 function entryRefViolations(src) {

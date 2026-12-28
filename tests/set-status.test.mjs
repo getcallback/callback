@@ -6,7 +6,7 @@
  * set-status.mjs is the canonical write path for tracker status updates, so
  * these tests pin down the full CLI contract: row resolution (by number, by
  * company, --role disambiguation), strict state validation against
- * templates/states.yml, idempotent note appends, dry-run, JSON output, exit
+ * templates/states.yml, idempotent note appends, JSON output, exit
  * codes, and layout tolerance (9-col and 10-col Location trackers).
  *
  * Tests provision a throwaway tracker via the CALLBACK_TRACKER /
@@ -584,21 +584,6 @@ const TRACKER_REPORT_MISMATCH = `# Applications Tracker
   rmSync(sb.dir, { recursive: true, force: true });
 }
 
-// ── 9. Dry-run: reports change, writes nothing ──────────────────
-{
-  const sb = makeSandbox(TRACKER_9);
-  const before = readTracker(sb);
-  const r = runSetStatus(['2', 'Applied', '--dry-run', '--json'], sb);
-  let parsed = null;
-  try { parsed = JSON.parse(r.stdout); } catch {}
-  if (r.code === 0 && readTracker(sb) === before && parsed && parsed.changed === true && parsed.dryRun === true) {
-    pass('dry-run: reports change without writing');
-  } else {
-    fail(`dry-run: code=${r.code}\n${r.stdout}${r.stderr}`);
-  }
-  rmSync(sb.dir, { recursive: true, force: true });
-}
-
 // ── 10. JSON output shape + the follow-up hook ────────────────
 {
   const sb = makeSandbox(TRACKER_9);
@@ -667,10 +652,9 @@ const TRACKER_REPORT_MISMATCH = `# Applications Tracker
 {
   const sb = makeSandbox(TRACKER_9);
   const before = readTracker(sb);
-  // "--note --dry-run" once consumed "--dry-run" as the note text — silently
-  // disabling dry-run and turning a preview into a real write. It must be a
+  // "--note --undo" must not write "--undo" as the note text. It must be a
   // usage error, and nothing may be written.
-  const r = runSetStatus(['2', 'Applied', '--note', '--dry-run'], sb);
+  const r = runSetStatus(['2', 'Applied', '--note', '--undo'], sb);
   if (r.code === 1 && readTracker(sb) === before) {
     pass('flag-eating: --note followed by a flag exits 1 without writing');
   } else {
@@ -891,25 +875,11 @@ const TRACKER_REPORT_MISMATCH = `# Applications Tracker
   } else {
     fail(`--on: future date accepted (code=${future.code})`);
   }
-  const missingValue = runSetStatus(['2', 'Applied', '--on', '--dry-run'], sb);
+  const missingValue = runSetStatus(['2', 'Applied', '--on', '--undo'], sb);
   if (missingValue.code === 1) {
     pass('--on: refuses to consume a following flag as its value');
   } else {
-    fail(`--on: consumed --dry-run as a date (code=${missingValue.code})`);
-  }
-  rmSync(sb.dir, { recursive: true, force: true });
-}
-
-// ── dry-run never writes the ledger ──────────────────────────────
-{
-  const sb = makeSandbox(TRACKER_9);
-  runSetStatus(['2', 'Applied', '--dry-run'], sb);
-  let logExists = true;
-  try { readFileSync(join(sb.dir, 'status-log.tsv'), 'utf-8'); } catch { logExists = false; }
-  if (!logExists) {
-    pass('ledger: --dry-run appends nothing');
-  } else {
-    fail('ledger: --dry-run wrote to the log');
+    fail(`--on: consumed --undo as a date (code=${missingValue.code})`);
   }
   rmSync(sb.dir, { recursive: true, force: true });
 }
@@ -930,45 +900,6 @@ const TRACKER_REPORT_MISMATCH = `# Applications Tracker
     pass('ledger: append failure → exit 1, tracker stays Evaluated, status-not-logged');
   } else {
     fail(`ledger: append-failure contract broken (code=${r.code}, json=${parsed?.code}, still=${stillEvaluated})\n${r.stdout}${r.stderr}`);
-  }
-  rmSync(sb.dir, { recursive: true, force: true });
-}
-
-// A dashboard retry may repair the ledger after the tracker was saved Applied
-// and a later edit dropped that observation. The repair is explicit and
-// idempotent; a second retry must not add another correction.
-{
-  const sb = makeSandbox(TRACKER_9);
-  const applied = runSetStatus(['2', 'Applied', '--json'], sb);
-  if (applied.code !== 0) fail(`ledger repair setup could not apply (code=${applied.code})`);
-  writeFileSync(join(sb.dir, 'status-log.tsv'), '2\t2026-06-02\t-\tEvaluated\timport\t\n');
-  const repaired = runSetStatus(['2', 'Applied', '--repair-status-log', '--json'], sb);
-  const parsed = JSON.parse(repaired.stdout);
-  const log = readFileSync(join(sb.dir, 'status-log.tsv'), 'utf8');
-  const retry = runSetStatus(['2', 'Applied', '--repair-status-log', '--json'], sb);
-  const retryLog = readFileSync(join(sb.dir, 'status-log.tsv'), 'utf8');
-  if (repaired.code === 0 && parsed.statusLogRepaired === true
-      && /\t-\tApplied\tcorrection\t/.test(log)
-      && retry.code === 0 && retryLog === log) {
-    pass('ledger: explicit Applied retry repairs a missing observation exactly once');
-  } else {
-    fail(`ledger repair contract broken (code=${repaired.code}, repaired=${parsed.statusLogRepaired})`);
-  }
-  rmSync(sb.dir, { recursive: true, force: true });
-}
-
-// A repair flag on a row with no earlier ledger entry must not invent history.
-{
-  const sb = makeSandbox(TRACKER_9);
-  runSetStatus(['2', 'Applied', '--json'], sb);
-  rmSync(join(sb.dir, 'status-log.tsv'), { force: true });
-  const r = runSetStatus(['2', 'Applied', '--repair-status-log', '--json'], sb);
-  const parsed = JSON.parse(r.stdout);
-  const exists = existsSync(join(sb.dir, 'status-log.tsv'));
-  if (r.code === 0 && !parsed.statusLogRepaired && !exists) {
-    pass('ledger: repair without earlier ledger history appends nothing');
-  } else {
-    fail(`ledger repair invented history (code=${r.code}, exists=${exists})`);
   }
   rmSync(sb.dir, { recursive: true, force: true });
 }
@@ -1095,16 +1026,6 @@ const TRACKER_REPORT_MISMATCH = `# Applications Tracker
       pass('selectors: --row without a value exits 1 without writing');
     } else {
       fail(`selectors: bare --row → code=${r.code}`);
-    }
-  });
-
-  sandboxed(sandbox => {
-    const before = readTracker(sandbox);
-    const r = runSetStatus(['--row', '5', 'Applied', '--dry-run'], sandbox);
-    if (r.code === 0 && readTracker(sandbox) === before) {
-      pass('selectors: --row honours --dry-run (no write)');
-    } else {
-      fail(`selectors: --row + --dry-run → code=${r.code}, changed=${readTracker(sandbox) !== before}`);
     }
   });
 }
@@ -1363,7 +1284,7 @@ for (const bad of ['correction', 'backfill', 'cell-edit', 'nonsense']) {
 
   const sandbox = makeSandbox(TRACKER_9);
   try {
-    const r = runSetStatus(['Globex', 'Interview', '--on', nzToday, '--dry-run'], sandbox, { TZ: 'Pacific/Auckland' });
+    const r = runSetStatus(['Globex', 'Rejected', '--on', nzToday], sandbox, { TZ: 'Pacific/Auckland' });
     if (r.code === 0) pass('--on accepts the local today east of UTC');
     else fail(`--on rejected Auckland's own today (${nzToday}): code=${r.code} ${(r.stderr || r.stdout).split('\n')[0]}`);
   } finally {
@@ -1374,7 +1295,7 @@ for (const bad of ['correction', 'backfill', 'cell-edit', 'nonsense']) {
   // deleting the check entirely would pass the assertion above.
   const sandbox2 = makeSandbox(TRACKER_9);
   try {
-    const r = runSetStatus(['Globex', 'Interview', '--on', '2099-01-01', '--dry-run'], sandbox2, { TZ: 'Pacific/Auckland' });
+    const r = runSetStatus(['Globex', 'Rejected', '--on', '2099-01-01'], sandbox2, { TZ: 'Pacific/Auckland' });
     if (r.code === 1) pass('a genuinely future --on is still rejected');
     else fail(`future date not rejected (code=${r.code})`);
   } finally {
@@ -1400,7 +1321,7 @@ for (const bad of ['correction', 'backfill', 'cell-edit', 'nonsense']) {
   // midnight and is deliberately untouched, so a malformed date still fails.
   const sandbox3 = makeSandbox(TRACKER_9);
   try {
-    const r = runSetStatus(['Globex', 'Interview', '--on', '2026-02-30', '--dry-run'], sandbox3, { TZ: 'Pacific/Auckland' });
+    const r = runSetStatus(['Globex', 'Rejected', '--on', '2026-02-30'], sandbox3, { TZ: 'Pacific/Auckland' });
     if (r.code === 1) pass('an impossible calendar date is still rejected');
     else fail(`2026-02-30 accepted (code=${r.code})`);
   } finally {
@@ -1424,7 +1345,7 @@ for (const bad of ['correction', 'backfill', 'cell-edit', 'nonsense']) {
   {
     const sb = makeSandbox(CUSTOM);
     try {
-      const r = runSetStatus(['--report', '12', 'Interview', '--dry-run'], sb);
+      const r = runSetStatus(['--report', '12', 'Rejected'], sb);
       if (r.code === 0) pass('--report resolves a report link kept in the Notes cell');
       else fail(`--report 12 failed on a custom layout (code=${r.code}) ${(r.stderr || r.stdout).split('\n')[0]}`);
     } finally { rmSync(sb.dir, { recursive: true, force: true }); }
@@ -1435,7 +1356,7 @@ for (const bad of ['correction', 'backfill', 'cell-edit', 'nonsense']) {
   {
     const sb = makeSandbox(CUSTOM);
     try {
-      const r = runSetStatus(['--report', '99', 'Interview', '--dry-run'], sb);
+      const r = runSetStatus(['--report', '99', 'Rejected'], sb);
       if (refused({ status: r.code, signal: r.signal, stderr: r.stderr }, { status: 2, stderr: 'No tracker row links report #99' })) pass('an unlinked report number is still not found');
       else fail('--report 99 resolved a row nothing links');
     } finally { rmSync(sb.dir, { recursive: true, force: true }); }
@@ -1450,7 +1371,7 @@ for (const bad of ['correction', 'backfill', 'cell-edit', 'nonsense']) {
     );
     const sb = makeSandbox(NOISY);
     try {
-      const r = runSetStatus(['--report', '9', 'Interview', '--dry-run'], sb);
+      const r = runSetStatus(['--report', '9', 'Rejected'], sb);
       if (refused({ status: r.code, signal: r.signal, stderr: r.stderr }, { status: 2, stderr: 'No tracker row links report #9' })) pass('a non-report link in Notes does not claim a report number');
       else fail('--report 9 matched a non-report markdown link in Notes');
     } finally { rmSync(sb.dir, { recursive: true, force: true }); }
@@ -1464,10 +1385,9 @@ for (const bad of ['correction', 'backfill', 'cell-edit', 'nonsense']) {
     );
     const sb = makeSandbox(CONFLICT);
     try {
-      const r = runSetStatus(['--report', '77', 'Interview', '--dry-run'], sb);
+      const r = runSetStatus(['--report', '77', 'Rejected'], sb);
       if (refused({ status: r.code, signal: r.signal, stderr: r.stderr }, { status: 2, stderr: 'No tracker row links report #77' })) pass('Notes is a fallback only — a populated Report cell wins');
       else fail('a Notes link overrode a populated Report cell');
     } finally { rmSync(sb.dir, { recursive: true, force: true }); }
   }
 }
-

@@ -2,7 +2,7 @@
 import { readFileSync, mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
-import { pass, fail, run, rmSync, NODE } from './helpers.mjs';
+import { ADDITION_LABELS, pass, fail, run, rmSync, NODE } from './helpers.mjs';
 
 // generate-pdf.mjs can run after the tracker row already exists. The
 // gitignored data/pdf-index.tsv manifest is the source of truth that the row's
@@ -35,7 +35,7 @@ try {
     }
 
     try {
-    const result = run(NODE, ['engine/merge-tracker.mjs', '--allow-headerless'], {
+    const result = run(NODE, ['engine/merge-tracker.mjs'], {
       env: { ...process.env, CALLBACK_TRACKER: tracker, CALLBACK_ADDITIONS: additionsDir },
     });
     const merged = readFileSync(tracker, 'utf-8');
@@ -88,7 +88,7 @@ try {
       '041\toutput/cv-umbrella.pdf\toutput/cv-umbrella.html\tletter\t2026-01-07\n',
     [{
       name: '001-umbrella.tsv',
-      content: '1\t2026-01-07\tUmbrella\tEngineer\t4.1/5\tEvaluated\t❌\t[41](../reports/041-umbrella-2026-01-07.md)\tok\n',
+      content: ADDITION_LABELS + '1\t2026-01-07\tUmbrella\tEngineer\tEvaluated\t4.1/5\t❌\t[41](../reports/041-umbrella-2026-01-07.md)\tok\n',
     }],
     ['output/cv-umbrella.pdf'],
   );
@@ -106,7 +106,7 @@ try {
   const reevalRow = '| 3 | 2026-01-04 | Acme | Backend Engineer, Payments | 4.5/5 | Evaluated | ✅ | [1](../reports/001-acme-2026-01-04.md) | first |';
   const reevalTsv = (n) => ({
     name: `00${n}-acme.tsv`,
-    content: `${n}\t2026-02-01\tAcme\tBackend Engineer, Payments\tEvaluated\t3.9/5\t❌\t[${n}](reports/00${n}-acme-2026-02-01.md)\tre-eval\n`,
+    content: ADDITION_LABELS + `${n}\t2026-02-01\tAcme\tBackend Engineer, Payments\tEvaluated\t3.9/5\t❌\t[${n}](reports/00${n}-acme-2026-02-01.md)\tre-eval\n`,
   });
 
   const staleFlag = runPdfSyncFixture(

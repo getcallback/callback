@@ -2,7 +2,7 @@
 // and what it can read is left alone.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { DEFAULT_MIN_SCORE, auditAts, isPass } from '../engine/verify-ats.mjs';
+import { auditAts, isPass } from '../engine/verify-ats.mjs';
 
 function buildCleanHtml(overrides = {}) {
   const {
@@ -50,7 +50,7 @@ test('a clean CV scores A and passes', () => {
   assert.ok(clean.score >= 90);
   assert.equal(clean.grade, 'A');
   assert.equal(critical(clean), false);
-  assert.ok(isPass(clean, DEFAULT_MIN_SCORE));
+  assert.ok(isPass(clean));
   assert.equal(has(clean, 'no phone number'), false);
 });
 
@@ -192,7 +192,7 @@ test('an email and a phone number count only where a reader can see them', () =>
   assert.ok(has(page('<!-- <a href="mailto:ghost@example.com">x</a> --><script>var t = "tel:+15551234567";</script>'), 'no email'));
   const header = page('<header><div>jane@example.com | +1 415 555 0100</div></header>');
   assert.ok(has(header, '<header>') && critical(header));
-  assert.equal(isPass(header, DEFAULT_MIN_SCORE), false);
+  assert.equal(isPass(header), false);
   assert.ok(has(page('<p>jane@example.com. Employed 2019 - 2024.</p>'), 'no phone number'), 'years are not a phone number');
 });
 

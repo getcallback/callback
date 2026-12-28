@@ -6,7 +6,7 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { detectColumns, isHeaderRow, parseTrackerRow, resolveColumns, resolveTsvColumns } from '../engine/tracker-parse.mjs';
-import { pass, fail, NODE, ROOT, rmSync, isolatedBatchStatePath } from './helpers.mjs';
+import { pass, fail, NODE, ROOT, rmSync } from './helpers.mjs';
 
 function check(label, run) {
   try { run(); pass(label); } catch (error) { fail(`${label}: ${error.message}`); }
@@ -76,7 +76,7 @@ for (const [mode, date, company, role] of markets) {
       writeFileSync(join(additions, '041-acme.tsv'), `${fields.map(k => labels[k]).join('\t')}\n${fields.map(k => values[k]).join('\t')}\n`);
       const env = {
         ...process.env, CALLBACK_ROOT: work, CALLBACK_DATA_DIR: work,
-        CALLBACK_TRACKER: tracker, CALLBACK_ADDITIONS: additions, CALLBACK_BATCH_STATE: isolatedBatchStatePath(additions),
+        CALLBACK_TRACKER: tracker, CALLBACK_ADDITIONS: additions,
         CALLBACK_REPORTS: join(work, 'reports'), CALLBACK_TRACKER_DB: join(work, 'tracker.db'),
         CALLBACK_PDF_INDEX: join(work, 'data', 'pdf-index.tsv'),
         CALLBACK_TRACKER_LOCK: join(work, 'tracker.lock'),

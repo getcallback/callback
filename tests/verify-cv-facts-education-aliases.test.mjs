@@ -5,8 +5,7 @@
 // "Education". Under `## Educación`, `## Ausbildung` or `## Education &
 // Certifications`, which engine/lib/cv-section-aliases.mjs maps to education, it
 // found no records. A tailored CV that paired a degree with the wrong school
-// then got only a warning, and a faithful one got the same warning, which
-// --strict-fact-check turns into a failure.
+// then got only a warning, and a faithful one got the same warning.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { structuredAssociationClaims } from '../engine/verify-cv-facts.mjs';

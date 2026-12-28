@@ -4,7 +4,7 @@
 // in the TSV, so without this read the dashboard's LOCATION column showed only
 // the work mode. On a tracker with no Location column the value goes into Notes
 // as a `Location:` segment, which the dashboard reads.
-import { pass, fail, isolatedBatchStatePath } from './helpers.mjs';
+import { pass, fail } from './helpers.mjs';
 import { describeSpawn } from './helpers/describe-spawn.mjs';
 import assert from 'node:assert';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
@@ -53,7 +53,6 @@ function merge(env, { postingLocation, tsvHead = TSV_HEAD, extra = '' } = {}) {
     CALLBACK_ROOT: env.base,
     CALLBACK_TRACKER: env.tracker,
     CALLBACK_ADDITIONS: env.addDir,
-    CALLBACK_BATCH_STATE: isolatedBatchStatePath(env.addDir),
     CALLBACK_FOLLOWUPS: '',
     CALLBACK_REPORTS_DIR: '',
     CALLBACK_PDF_INDEX: '',
@@ -135,7 +134,7 @@ ok('a Machine Summary inside the archived JD is not read', () => {
     writeFileSync(join(env.reportsDir, REPORT_FILE), planted);
     writeFileSync(join(env.addDir, '11.tsv'),
       `${TSV_HEAD}\n11\t2026-10-02\tAcme\tSolutions Engineer\tEvaluated\t4.0/5\t❌\t[11](reports/${REPORT_FILE})\tStrong fit\n`);
-    const childEnv = { ...process.env, CALLBACK_ROOT: env.base, CALLBACK_TRACKER: env.tracker, CALLBACK_ADDITIONS: env.addDir, CALLBACK_BATCH_STATE: isolatedBatchStatePath(env.addDir), CALLBACK_FOLLOWUPS: '', CALLBACK_REPORTS_DIR: '', CALLBACK_PDF_INDEX: '' };
+    const childEnv = { ...process.env, CALLBACK_ROOT: env.base, CALLBACK_TRACKER: env.tracker, CALLBACK_ADDITIONS: env.addDir, CALLBACK_FOLLOWUPS: '', CALLBACK_REPORTS_DIR: '', CALLBACK_PDF_INDEX: '' };
     delete childEnv.CALLBACK_DATA_DIR;
     delete childEnv.CALLBACK_CODE_ROOT;
     const run = spawnSync('node', [MERGE], { encoding: 'utf-8', env: childEnv });

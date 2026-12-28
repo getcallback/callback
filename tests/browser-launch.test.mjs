@@ -93,7 +93,7 @@ const relativeEnvRoot = mkdtempSync(join(tmpdir(), 'co-browser-relative-env-'));
 const sandboxOffRoot = mkdtempSync(join(tmpdir(), 'co-browser-sandbox-off-'));
 // No trailing newline: Node 22.13's parser needs the resolver to normalize one
 // or it retains the inline comment as part of the executable path.
-writeFileSync(join(envRoot, '.env'), `${EXE}=/opt/fromdotenv/browser # browser override`);
+writeFileSync(join(envRoot, '.env'), `${EXE}=/opt/fromenvfile/browser # browser override`);
 writeFileSync(join(relativeEnvRoot, '.env'), `${EXE}=browsers/brave\n`);
 writeFileSync(join(sandboxOffRoot, '.env'), `${SANDBOX_ENV}=off\n`);
 
@@ -130,7 +130,7 @@ try {
   // stripped by Node's built-in .env parser.
   setEnv({ root: envRoot });
   const fromFile = resolveBrowserExecutable();
-  if (fromFile?.path === '/opt/fromdotenv/browser' && fromFile.source === 'env') {
+  if (fromFile?.path === '/opt/fromenvfile/browser' && fromFile.source === 'env') {
     pass(`the data-root .env supplies ${EXE} and strips inline comments`);
   } else {
     fail(`.env override should be read: ${JSON.stringify(fromFile)}`);
@@ -142,8 +142,8 @@ try {
   setEnv({ root: emptyRoot });
   const fromTarget = resolveBrowserExecutable({ projectRoot: envRoot });
   const targetOpts = browserLaunchOptions({ headless: true }, { projectRoot: envRoot });
-  if (fromTarget?.path === '/opt/fromdotenv/browser'
-      && targetOpts.executablePath === '/opt/fromdotenv/browser') {
+  if (fromTarget?.path === '/opt/fromenvfile/browser'
+      && targetOpts.executablePath === '/opt/fromenvfile/browser') {
     pass('an explicit project root supplies the browser setting for targeted checks');
   } else {
     fail(`explicit project root ignored: ${JSON.stringify(fromTarget)} / ${JSON.stringify(targetOpts)}`);
@@ -163,18 +163,18 @@ try {
     fail(`relative executable path resolution is wrong: ${JSON.stringify(relativeFromFile)} / ${JSON.stringify(relativeFromShell)}`);
   }
 
-  // scan.mjs loads DATA_ROOT/.env through dotenv before it needs a browser.
-  // Passing the pre-dotenv shell snapshot makes the resolver re-read the file,
+  // scan.mjs loads DATA_ROOT/.env before it needs a browser.
+  // Passing the shell as it was before that makes the resolver re-read the file,
   // retaining the path's origin instead of misclassifying it as a shell value.
   setEnv({ exe: 'browsers/brave', root: relativeEnvRoot });
-  const fromDotenvLoadedProcess = resolveBrowserExecutable({
+  const fromLoadedEnv = resolveBrowserExecutable({
     projectRoot: relativeEnvRoot,
     processEnv: {},
   });
-  if (fromDotenvLoadedProcess?.path === join(relativeEnvRoot, 'browsers', 'brave')) {
-    pass('a dotenv-loaded relative path retains the data-root .env as its origin');
+  if (fromLoadedEnv?.path === join(relativeEnvRoot, 'browsers', 'brave')) {
+    pass('a relative path from a loaded .env retains the data-root .env as its origin');
   } else {
-    fail(`dotenv-loaded path lost its file origin: ${JSON.stringify(fromDotenvLoadedProcess)}`);
+    fail(`the path from a loaded .env lost its file origin: ${JSON.stringify(fromLoadedEnv)}`);
   }
 
   // A shell variable that is present but empty switches off what .env sets.

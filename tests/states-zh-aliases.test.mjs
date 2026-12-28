@@ -5,7 +5,7 @@
 // "Evaluated": merge-tracker.mjs defaults an unknown status to Evaluated, and
 // the only trace was one warning line.
 // set-status reported the same spellings as non-canonical.
-import { pass, fail, NODE, ROOT, rmSync, isolatedBatchStatePath } from './helpers.mjs';
+import { pass, fail, NODE, ROOT, rmSync } from './helpers.mjs';
 import assert from 'node:assert';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -78,7 +78,7 @@ function mergeStatuses(statuses) {
       encoding: 'utf-8',
       // The data root is the fixture too: the merge reads its ledgers for
       // occupied numbers, and the developer's own would renumber these rows.
-      env: { ...process.env, CALLBACK_ROOT: work, CALLBACK_DATA_DIR: '', CALLBACK_FOLLOWUPS: '', CALLBACK_TRACKER: tracker, CALLBACK_ADDITIONS: adds, CALLBACK_BATCH_STATE: isolatedBatchStatePath(adds) },
+      env: { ...process.env, CALLBACK_ROOT: work, CALLBACK_DATA_DIR: '', CALLBACK_FOLLOWUPS: '', CALLBACK_TRACKER: tracker, CALLBACK_ADDITIONS: adds },
     });
     assert.strictEqual(run.status, 0, run.stderr);
     const rows = readFileSync(tracker, 'utf-8').split('\n').filter(l => /^\|\s*\d+\s*\|/.test(l));

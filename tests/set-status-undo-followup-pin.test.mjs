@@ -354,17 +354,6 @@ test('a pin seeded while the undo runs is removed too', () => {
   }
 });
 
-test('undo --dry-run reports the pin it would remove and writes nothing', () => {
-  const followups = `${LOGGED}\n- next #7 2026-02-10 (set 2026-02-03)\n`;
-  const s = sandbox({ status: 'Applied', ledger: '7\t2026-02-03\tEvaluated\tApplied\tset-status\t\n', followups });
-  try {
-    const r = s.run(['--row', '7', '--undo', '--dry-run', '--json']);
-    assert.equal(r.status, 0, describeSpawn(r));
-    assert.equal(JSON.parse(r.stdout).followupRetracted.retracted, true);
-    assert.equal(s.followupsText(), followups);
-  } finally { s.cleanup(); }
-});
-
 test('undo that leaves the row Applied, or of a move out of Applied, keeps the pin', () => {
   const pin = '- next #7 2026-02-10 (set 2026-02-03)\n';
   for (const [status, ledger] of [

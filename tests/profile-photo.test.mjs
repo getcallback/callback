@@ -42,35 +42,18 @@ function buildWith(inputPayload, profilePhoto) {
   return { result, output };
 }
 
-function render(inputPayload, { preview = false, profilePhoto } = {}) {
+function render(inputPayload, { profilePhoto } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'photo-cv-'));
   const input = join(dir, 'input.json');
   const output = join(dir, 'output.html');
   writeFileSync(input, JSON.stringify(inputPayload));
-  const args = preview
-    ? ['engine/build-cv-html.mjs', '--preview', input, TEMPLATE]
-    : ['engine/build-cv-html.mjs', input, output, TEMPLATE];
-
-  // --preview ignores the output argument and resolves its destination from the
-  // DATA ROOT (build-cv-html.mjs's only use of it), which is the candidate's own
-  // output/ -- not the checkout. Unqualified, this test drops a "Test Candidate"
-  // fixture into a real user's CV output directory on every run, from any
-  // checkout, and then reads it back from the CHECKOUT's output/. Those two
-  // paths are the same file only on a layout where the data root is the repo,
-  // so the assertion passes by luck and the write escapes the sandbox.
-  // Point the data root at this render's own temp dir: the preview lands there,
-  // is read back from there, and nothing outside the sandbox is touched.
   const env = { ...process.env };
-  let previewRoot;
-  if (preview || profilePhoto !== undefined) {
-    previewRoot = join(dir, 'data-root');
-    mkdirSync(join(previewRoot, 'output'), { recursive: true });
-    env.CALLBACK_ROOT = previewRoot;
+  if (profilePhoto !== undefined) {
+    env.CALLBACK_ROOT = join(dir, 'data-root');
+    writeProfile(env.CALLBACK_ROOT, profilePhoto);
   }
-  if (profilePhoto !== undefined) writeProfile(previewRoot, profilePhoto);
-
-  const stdout = execFileSync(process.execPath, args, { cwd: ROOT, encoding: 'utf8', env });
-  return { html: readFileSync(preview ? join(previewRoot, 'output', 'cv-preview.html') : output, 'utf8'), stdout, output };
+  execFileSync(process.execPath, ['engine/build-cv-html.mjs', input, output, TEMPLATE], { cwd: ROOT, encoding: 'utf8', env });
+  return { html: readFileSync(output, 'utf8'), output };
 }
 
 test('no photo emits no img and reserves no photo markup', () => {
@@ -200,10 +183,4 @@ test('missing, unsupported, and invalid-style photos fail clearly', () => {
     assert.match(result.stderr, expected);
     assert.equal(existsSync(output), false);
   }
-});
-
-test('--preview writes a browser-openable local HTML artifact', () => {
-  const { html, stdout } = render(payload('', 'rounded'), { preview: true });
-  assert.match(stdout, /"status": "preview-ready"/);
-  assert.match(html, /<!DOCTYPE html>/);
 });

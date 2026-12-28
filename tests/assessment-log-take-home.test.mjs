@@ -122,7 +122,7 @@ ok('timezone resolution: --tz wins, invalid --tz throws, abbreviation in profile
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
-ok('CLI: add take-home, submit appends a row (append-only), open lists then drops it', () => {
+ok('CLI: add take-home, submit appends a row (append-only), and it is no longer open', () => {
   const root = mkdtempSync(join(tmpdir(), 'al-cli-'));
   mkdirSync(join(root, 'data'), { recursive: true });
   const cli = (...a) => spawnSync(NODE, [join(ROOT, 'engine/assessment-log.mjs'), ...a], {
@@ -135,24 +135,19 @@ ok('CLI: add take-home, submit appends a row (append-only), open lists then drop
       '--deadline', '2099-01-01T17:00:00-08:00', '--deliverable', 'video');
     assert.equal(r.status, 0, describeSpawn(r));
     const before = readFileSync(log, 'utf-8');
-    r = cli('open', '--tz', 'America/Toronto', '--json');
-    assert.equal(r.status, 0, describeSpawn(r));
-    const out = JSON.parse(r.stdout);
-    assert.equal(out.open.length, 1);
-    assert.equal(out.open[0].deadlineLocal, '2099-01-01 20:00 EST');
+    const open = (tz) => openTakeHomes(parseAssessments(readFileSync(log, 'utf-8')).rows, { tz });
+    assert.deepEqual(open('America/Toronto').map(o => o.deadlineLocal), ['2099-01-01 20:00 EST']);
     r = cli('submit', '--company', 'ExampleCorp', '--subject', 'Demo', '--submitted-at', '2098-12-30', '--proof', 'on-screen thanks');
     assert.equal(r.status, 0, describeSpawn(r));
     assert.ok(readFileSync(log, 'utf-8').startsWith(before), 'earlier rows untouched');
-    assert.equal(JSON.parse(cli('open', '--tz', 'UTC', '--json').stdout).open.length, 0);
+    assert.equal(open('UTC').length, 0);
     assert.notEqual(cli('submit', '--company', 'Ghost', '--subject', 'x', '--submitted-at', '2098-12-30').status, 0);
-    assert.notEqual(cli('open', '--bogus').status, 0);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
 ok('CLI: value flags read in both spellings — `--flag value` and `--flag=value`', () => {
   // The hand-rolled validation matched only the bare flag token, so
-  // `open --tz=Europe/Berlin` was refused as an unrecognized flag and
-  // `add --company=Acme` with it. session-activity, gemini-eval and
+  // `add --company=Acme` was refused as an unrecognized flag. session-activity, gemini-eval and
   // agent-inbox read both spellings; this CLI did not.
   const root = mkdtempSync(join(tmpdir(), 'al-eqforms-'));
   mkdirSync(join(root, 'data'), { recursive: true });
@@ -160,20 +155,13 @@ ok('CLI: value flags read in both spellings — `--flag value` and `--flag=value
     cwd: root, encoding: 'utf-8', env: { ...process.env, CALLBACK_ROOT: root },
   });
   try {
-    let r = cli('add', '--kind=take-home', '--company=EqCorp', '--platform=portal', '--subject=Demo',
+    const r = cli('add', '--kind=take-home', '--company=EqCorp', '--platform=portal', '--subject=Demo',
       '--deadline=2099-01-01T17:00:00-08:00', '--deliverable=video');
     assert.equal(r.status, 0, describeSpawn(r));
-    r = cli('open', '--tz=America/Toronto', '--json');
-    assert.equal(r.status, 0, describeSpawn(r));
-    const out = JSON.parse(r.stdout);
-    assert.equal(out.timeZone, 'America/Toronto');
-    assert.equal(out.open.length, 1);
-    assert.equal(out.open[0].company, 'EqCorp');
+    const [saved] = openTakeHomes(parseAssessments(readFileSync(join(root, 'data', 'assessments.tsv'), 'utf-8')).rows, { tz: 'UTC' });
+    assert.equal(saved.company, 'EqCorp');
     // A boolean flag stays boolean: the `=` form on one is still unknown.
-    assert.notEqual(cli('open', '--json=yes').status, 0);
-    // A missing value keeps its own message, in either spelling.
-    assert.match(cli('open', '--tz=').stderr, /--tz requires an IANA timezone/);
-    assert.match(cli('open', '--tz', '--json').stderr, /--tz requires an IANA timezone/);
+    assert.notEqual(cli('--help=yes').status, 0);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
@@ -202,18 +190,6 @@ ok('buildRow rejects an invalid --submitted-at but accepts a date, a local date-
     assert.doesNotThrow(() => buildRow({ ...base, 'submitted-at': good }, '2026-10-22'), good);
   }
 });
-ok('open --tz with no value fails instead of falling back silently', () => {
-  const root = mkdtempSync(join(tmpdir(), 'al-tz-missing-'));
-  mkdirSync(join(root, 'data'), { recursive: true });
-  try {
-    const r = spawnSync(NODE, [join(ROOT, 'engine/assessment-log.mjs'), 'open', '--tz'], {
-      cwd: root, encoding: 'utf-8', env: { ...process.env, CALLBACK_ROOT: root },
-    });
-    assert.ok(exitedNonZero(r), describeSpawn(r, 'expected a non-zero exit'));
-    assert.match(r.stderr, /--tz requires/);
-  } finally { rmSync(root, { recursive: true, force: true }); }
-});
-
 ok('CLI: --flag=value with an embedded newline or U+2028 behaves like the separated form, not dropped', () => {
   const run = (proof, spelling) => {
     const root = mkdtempSync(join(tmpdir(), 'al-eq-'));
