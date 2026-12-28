@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import test, { mock } from 'node:test';
+import test from 'node:test';
 import { dayWords, midSentence } from '../../web/src/lib/interviews/words.mjs';
 
 process.env.TZ = 'Asia/Kolkata'; // where the made-up person lives, wherever this test runs
@@ -58,7 +58,8 @@ test('a time changed into their own keeps the one the company wrote, only when t
   assert.match(interviewCalendar({ n: '1', company: 'Saltmarsh', title: 'AI Engineer', interview }).replace(/\r\n /g, ''), /DTSTART:20270107T103000Z.*DESCRIPTION:10:30 in London\r/s, 'the hour there, and not "your time", which is another one on a trip');
 });
 
-test('they offer three times, one press picks one, and it stands in the answer in the words of the company', async () => {
+test('they offer three times, one press picks one, and it stands in the answer in the words of the company', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2027-01-02T09:30Z') });
   const said = 'Hi Tara,\nWe would like to meet you. Could you do Wednesday 6 January at 10:00, Thursday 7 January at 16:30 or Friday 1 January at 9:00, London time?\nImran';
   const offer = { date: null, time: null, zone: 'Europe/London', minutes: 45, round: 'manager', with: ['Imran'], times: [{ date: '2027-01-06', time: '10:00' }, { date: '2027-01-07', time: '16:30' }, { date: '2027-01-01', time: '09:00' }] };
   const made = { ...nothing, kind: 'interview', meaning: 'They want to meet you.', quote: 'We would like to meet you', interview: offer, answer: true };
@@ -378,13 +379,13 @@ test('a message I had read when I was stopped is on the page once, and only the 
   assert.equal(loadKit('4', root).replies.filter((reply) => reply.text === text).length, 1);
 });
 
-test('from the day it goes out to the offer, Today and the application say who waits for whom, and nothing I wrote hides', async () => {
+test('from the day it goes out to the offer, Today and the application say who waits for whom, and nothing I wrote hides', async (t) => {
   const start = new Date();
   start.setHours(20, 0, 0, 0);
-  mock.timers.enable({ apis: ['Date'], now: Math.max(start.getTime(), Date.now()) });
+  t.mock.timers.enable({ apis: ['Date'], now: Math.max(start.getTime(), Date.now()) });
   const zero = Date.now();
   let day = 0;
-  const on = (days) => { day = days; mock.timers.setTime(zero + days * 86_400_000); };
+  const on = (days) => { day = days; t.mock.timers.setTime(zero + days * 86_400_000); };
   const date = (days) => localToday(new Date(zero + days * 86_400_000));
   const words = (days) => { const said = midSentence(dayWords(date(days))); return /^(today|yesterday|tomorrow)$/.test(said) ? said : `on ${said}`; };
   const { n, row, company, title } = loadApplications(root).find((entry) => entry.stage === 'looked');
@@ -435,13 +436,14 @@ test('from the day it goes out to the offer, Today and the application say who w
   send('Your thank-you');
   assert.deepEqual(await now(), [them('You wrote today'), 'Wait for their answer', 'Nothing needs you today.', false]);
 
-  on(21);
+  const week = 21 + ({ 6: 2, 0: 1 }[new Date(zero).getDay()] ?? 0); // I never ask for news on a weekend
+  on(week);
   await draft('chase');
   assert.deepEqual(await now(), [them(`You wrote ${words(14)}`), 'Ask for news', `Your note to ${company} is ready.`, true]);
   send('Asking for news');
-  on(22);
+  on(week + 1);
   await wrote({ kind: 'receipt' });
-  assert.equal((await now())[0], them(`You wrote ${words(21)}`), 'an automatic note is no word from them');
+  assert.equal((await now())[0], them(`You wrote ${words(week)}`), 'an automatic note is no word from them');
   await wrote({ kind: 'question', hear_by: date(25) });
   assert.equal((await now())[0], them(`They said they would write by ${words(25).replace('on ', '')}`));
 
@@ -462,10 +464,9 @@ test('from the day it goes out to the offer, Today and the application say who w
   assert.deepEqual((await now()).slice(0, 2), [you(`They want your answer by ${words(33).replace('on ', '')}. You talk to them ${words(30)}`), 'Paste the offer']);
   send('Asking for more time');
   assert.equal((await now())[0], them('You wrote today'));
-  mock.timers.reset();
 });
 
-test('a question they never answered, a call taken off and a message after the talk each keep their place', async () => {
+test('a question they never answered, a call taken off and a message after the talk each keep their place', async (t) => {
   const { n, row } = loadApplications(root).filter((entry) => entry.stage === 'looked').at(-1);
   const now = async () => { const { waits, next, owes, interview_on: on } = (await applicationsNow(root)).find((entry) => entry.n === n); return [waits?.line ?? null, next, owes, on]; };
   const read = (made) => ({ ...nothing, meaning: 'It says something.', quote: 'Hello', ...made });
@@ -475,9 +476,9 @@ test('a question they never answered, a call taken off and a message after the t
     await keepReply(n, loadKit(n, root).replies[0].at, {}, root);
   };
   const talk = (at, over) => ({ kind: 'interview', interview: { off: false, date: at && localToday(at), time: at && at.toTimeString().slice(0, 5), zone: null, minutes: 30, round: null, with: [], ...over } });
-  mock.timers.enable({ apis: ['Date'], now: new Date().setHours(9, 0, 0, 0) });
+  t.mock.timers.enable({ apis: ['Date'], now: new Date().setHours(9, 0, 0, 0) });
   const zero = Date.now();
-  const clockTo = (days, hours = 0) => mock.timers.setTime(zero + days * 86_400_000 + hours * 3_600_000);
+  const clockTo = (days, hours = 0) => t.mock.timers.setTime(zero + days * 86_400_000 + hours * 3_600_000);
   const in3 = new Date(zero + 3 * 86_400_000);
 
   await wrote('Send two references', { kind: 'question', answer: true }, 'Responded');
@@ -501,7 +502,6 @@ test('a question they never answered, a call taken off and a message after the t
   clockTo(4, 1);
   await wrote('We have to move it', { ...talk(null, { off: true }), answer: true });
   assert.equal((await now())[3], null, 'the old day is gone');
-  mock.timers.reset();
 });
 
 test('one message can hold a test and a talk, and what it only mentions is not set again', async () => {
