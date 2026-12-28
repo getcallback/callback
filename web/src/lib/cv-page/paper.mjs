@@ -148,6 +148,7 @@ function contact({ phone, email, linkedin, github, portfolio, location, permit }
     .filter(Boolean).join("\n      ");
 }
 
+const bulletsOf = ({ bullets = [] }, at) => bullets.map((bullet, n) => `<li${item(`${at}.bullets.${n}`)}${line(`${at}.bullets.${n}`)}>${toHtml(bullet)}</li>`).join("\n    ");
 const LISTS = {
   experience: (job, at) => `<div class="job">
   <div class="job-header"${fact("job", `/you/work?${new URLSearchParams({ company: job.company ?? "", title: job.role ?? "", dates: job.dates ?? "" })}`)}>
@@ -156,7 +157,7 @@ const LISTS = {
   </div>
   ${has(job.context) && job.context !== "" ? `<div class="job-context"${line(`${at}.context`)}>${toHtml(job.context)}</div>` : ""}
   <ul>
-    ${(job.bullets ?? []).map((bullet, n) => `<li${item(`${at}.bullets.${n}`)}${line(`${at}.bullets.${n}`)}>${toHtml(bullet)}</li>`).join("\n    ")}
+    ${bulletsOf(job, at)}
   </ul>
 </div>`,
   projects: (project, at) => `<div class="project"${item(at)}>
@@ -165,6 +166,9 @@ const LISTS = {
     ${project.badge ? `<div class="project-badge"${fact("dates")}>${toHtml(project.badge)}</div>` : ""}
   </div>
   ${has(project.description) ? `<div class="project-desc"${line(`${at}.description`)}>${toHtml(project.description)}</div>` : ""}
+  ${project.bullets?.length ? `<ul>
+    ${bulletsOf(project, at)}
+  </ul>` : ""}
   ${project.tech ? `<div class="project-tech"${line(`${at}.tech`)}>${toHtml(project.tech)}</div>` : ""}
 </div>`,
   education: (school) => `<div class="edu-item"${fact("education")}>

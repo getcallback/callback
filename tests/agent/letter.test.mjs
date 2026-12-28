@@ -18,9 +18,11 @@ test('the letter page greets, signs and never lets text become markup', () => {
   assert.match(html, /<p>Application for Data &lt;Lead&gt;<\/p>\n<p>Hi A&amp;B team,<\/p>\n<p>First &lt;b&gt;part&lt;\/b&gt;\.<\/p>\n<p>Second<br>line\.<\/p>\n<p>Kind regards,<br>Ada Test<\/p>/);
   assert.match(html, /ada@example\.test &nbsp;\|&nbsp; linkedin\.com\/in\/ada</);
   assert.doesNotMatch(html, /\{\{/);
+  assert.deepEqual([html.includes('width: 210mm'), letterHtml({ company: 'A', letter: 'B' }, {}, 'letter').includes('width: 8.5in')], [true, true]);
 });
 
 test('a letter greets a company by the name people use', () => {
+  assert.match(letterHtml({ company: 'Pine Lab', letter: 'B', letter_to: 'Mina' }), /<p>Hi Mina,<\/p>/, 'or the person the post names');
   assert.deepEqual(['Acme Labs Private Limited', 'Acme Pvt. Ltd.', 'Acme, Inc.', 'The Browser Company', 'Ltd'].map(shortCompany), ['Acme Labs', 'Acme', 'Acme', 'The Browser Company', 'Ltd']);
 });
 
@@ -90,6 +92,26 @@ test('a number their history holds in other words is not doubted, and one it doe
   writeFileSync(path.join(root, 'cv.md'), '# Tara Quill\n\n## Experience\n\n### Kitebird Labs\n\n- Read 30 SEC reports a week, and answered 12 HR questions a day\n');
   assert.deepEqual([await doubts('It took 30 seconds.'), await doubts('I read 30 SEC reports a week.')], [['30 seconds'], []], 'the SEC is no unit of time');
   assert.deepEqual(await doubts('Your studio does CAD and 3D engineering work for clients, on the 2nd floor for customers.'), [], 'neither is a count');
+});
+
+test('their own pay wish, a before and an after, and "both" are not doubted, and the figures beside them are', async (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), 'cb-own-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  mkdirSync(path.join(root, 'config'));
+  writeFileSync(path.join(root, 'cv.md'), '# Tara Quill\n\n## Experience\n\n### Kitebird Ferries\n\n- Rewrote the page where people search for a sailing in 2019; it took 9 seconds to load before and 2 after\n- Made shop websites with jQuery\n- Answered about 300 calls a year\n- Online course in React and node\n');
+  const wants = (pay) => writeFileSync(path.join(root, 'config', 'profile.yml'), `compensation:\n  target_range: "${pay}"\n`);
+  const doubts = (text) => claimsWithoutProof(text, { kit: {} }, root);
+  wants('C$90,000');
+  assert.deepEqual(await doubts('C$90,000 a year for full time, and the same per hour for part time.'), []);
+  assert.notDeepEqual(await doubts('C$95,000 a year for full time, and the same per hour for part time.'), []);
+  wants('40.000 euros');
+  assert.deepEqual(await doubts('40.000 euros brutos por ano.'), []);
+  assert.notDeepEqual(await doubts('48.000 euros brutos por ano.'), []);
+  assert.deepEqual(await doubts('The search page took 9 seconds to load. In 2019 I rewrote the page, and after that it took 2 seconds to load.'), []);
+  assert.deepEqual(await doubts('The search page took 9 seconds to load. In 2019 I rewrote the page, and after that it took 3 seconds to load.'), ['3 seconds']);
+  assert.deepEqual(await doubts('Since 2019 I have worked with both: jQuery for shops, and React in a course.'), []);
+  assert.deepEqual(await doubts('Since 2019 I have worked with both React and Kafka.'), ['kafka', 'Kafka']);
+  assert.deepEqual(await doubts('In 2019 I made pages using React and Node.js.'), []);
 });
 
 test('years with one thing are doubted unless a line of theirs gives them', async (t) => {

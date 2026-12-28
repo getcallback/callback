@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { loadYaml } from '../../engine/lib/yaml-document.mjs';
-import { yearsWords } from '../../web/src/lib/you/start.mjs';
+import { answersFor, yearsWords } from '../../web/src/lib/you/start.mjs';
 import { checkAnswer, checkIntro, copy, doctorateIn, namesTitle, take } from '../../agent/first-ai.mjs';
 import { bestEmployers } from '../../agent/employers.mjs';
 import { ClaudeLimitError } from '../../agent/claude.mjs';
@@ -398,6 +398,27 @@ test('one second question for a vague answer, never two, and no search until it 
   assert.ok(lookFor(loadMeeting(root)));
 });
 
+test('more work they say yes to in a second question comes on top of what they ticked, and only "only" takes its place', async (t) => {
+  const root = await meeting(t);
+  const work = () => viewMeeting(root).questions.find((q) => q.id === 'work').words;
+  const second = async (said, read) => {
+    await saveAnswer({ id: 'work', picked: ['data'], said: 'analytics engineer, I think' }, root);
+    await understood(root, 'work', { work: ['data'], titles: ['Analytics Engineer'], note: 'Analytics engineering', follow_up: { ask: 'Do you want to see backend jobs too?', options: ['Data only', 'Yes, show backend too'] } });
+    await saveAnswer({ id: 'work+', picked: [said] }, root);
+    await understood(root, 'work+', { note: said, ...read });
+    const { tracks, titles } = factsOf(loadMeeting(root));
+    return [tracks, titles];
+  };
+  for (const said of ['Yes, show backend too', 'Backend is fine, but only in Pune']) assert.deepEqual(await second(said, { work: ['backend'] }), [['data', 'backend'], ['Analytics Engineer']], said);
+  assert.equal(work(), 'Data, Backend. Analytics engineering', 'the page they agree to has both');
+  await saveAnswer({ id: 'where', picked: ['remote'] }, root);
+  assert.match(lookFor(loadMeeting(root)), /"data","backend"/, 'and so has the search');
+  const { target_roles: roles } = answersFor(wantOf(loadMeeting(root)).want);
+  assert.ok(['Analytics Engineer', 'Backend Engineer'].every((role) => roles.includes(role)), `and so have the target roles: ${roles}`);
+  assert.deepEqual(await second('Only backend, please', { work: ['backend'] }), [['backend'], []]);
+  assert.deepEqual(await second('Data only', { work: ['data'] }), [['data'], []]);
+});
+
 test('the search cannot start without a country, so that question cannot be skipped', async (t) => {
   const root = await meeting(t, { intro: { ...intro, country: null, city: null, cities: [] } });
   await assert.rejects(saveAnswer({ id: 'where', skipped: true }, root), /cannot start looking/);
@@ -657,6 +678,9 @@ test('an introduction is held to the CV', () => {
   assert.equal(checkIntro({ ...intro }, `${CV} 2022`), null);
   assert.match(checkIntro({ ...intro, text: 'She cut scrap by 30%.' }, CV), /30.*Also: you wrote "She"/);
   assert.match(checkIntro({ ...intro, unsure: [{ what: 'Was that with his flatmates?', quote: null }] }, CV), /you wrote "his"/);
+  const he = { ...intro, text: 'He cut scrap, and his team uses it.' };
+  for (const said of ['"he" is fine. Not sure about principal', 'My pronouns are he/him']) assert.equal(checkIntro(he, CV, said), null, said);
+  for (const said of ['do not write "he"', 'please don’t say "he"', '"he" is wrong', 'she/her', 'he was my manager', 'it is fine']) assert.match(checkIntro(he, CV, said), /you wrote "He"/, said);
   const since = { ...intro, text: 'Ira has been at Mock Metals since January 2009.' };
   assert.deepEqual([checkIntro(since, `${CV} Jan'09 - till date`), /uses the number 2009/.test(checkIntro(since, CV))], [null, true], 'a year the CV gives with two digits may be said in full');
   const jobs = [{ dates: 'Aug 2021 - Dec 2026', from: '2021-08', to: '2026-12' }];

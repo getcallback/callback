@@ -11,10 +11,11 @@ import { locationNameVariants } from '../engine/providers/_location-names.mjs';
 import { namesIn } from '../engine/lib/h1b/api.mjs';
 import { permitSentence } from '../web/src/lib/applications.mjs';
 import { isDay, RIGHTS, rightWords } from '../web/src/lib/you/start.mjs';
-import { codesOf } from './person.mjs';
+import { codesOf, history, profileSections, wherePerson } from './person.mjs';
 import { marketOf } from './market.mjs';
 import { loadResearch } from './research.mjs';
 import { dayWords, daysFrom, plus } from './timeline.mjs';
+import { theirWords } from './told.mjs';
 
 const run = promisify(execFile);
 const CODE_ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -110,13 +111,32 @@ export function permitWords({ countries = [], permission = null } = {}, location
   };
 }
 
+const MOVES = /([^.!?;"\n]{0,40})\b(?:move|moving|relocate|relocating) to ([^.!?;,"\n]{2,40})/gi;
+/** Where they live, for the top of a CV, with where they said they will move when this job is there: the city that the post names, or else the country. A wish to move is not said, and neither is a move they also said no to. */
+export function placeFor(home, where, root) {
+  const moves = [...theirWords(`${history(root)}\n${profileSections(undefined, root)}`).replaceAll('\u2019', "'").matchAll(MOVES)];
+  const willMove = (name) => {
+    const said = moves.filter(([, , to]) => hasWholeWord(to, name)).map(([, before]) => before);
+    return said.some((words) => /\b(?:I|we)(?:'ll|'m|'re| will| am| are)(?: \w+)? $/i.test(words)) && !said.some((words) => /\b(?:not|never|no longer)\b|n't\b/i.test(words));
+  };
+  const { country, cities } = wherePerson(root);
+  const to = cities.find((city) => locationNameVariants(city).some((name) => hasWholeWord(where?.quote ?? '', name)) && willMove(city))
+    ?? where?.countries?.find((land) => !sameCountry(land, country) && (willMove(land) || cities.some((city) => isPlaceIn(city, codesOf(land)) && willMove(city))));
+  return to && !hasWholeWord(home, to) ? `${home} (moving to ${to})` : home;
+}
+
+/** "As soon as I have the job and the visa": a permit that somebody waits for. */
+const WAITS_FOR_IT = String.raw`\bI(?:'ll| will| would)? (?:have|get|got|hold|receive|wait for) (?:(?:the|a|an|my) )?(?:\w+ and (?:the |a |an |my )?)?(?:work |residence )?(?:visa|permit)\b(?! (?:card|payment))`;
 /** Words about a permit or a sponsor of their own. "Our sponsors use my dashboard" and a payment with Visa are not about them. */
-const ABOUT_PERMIT = new RegExp(String.raw`\b(?:(?:need|require|without|seek)\w*(?: \w+){0,2} (?:sponsor\w*|visas?)|visa (?:sponsor\w*|support|transfer|status)|sponsor(?:s|ing)? (?:me|my|(?:an? |the )?(?:\w+ )?(?:visa|permit))|sponsorship (?:is|would|will|for)|my (?:\w+ ){0,2}(?:visa|permit)|work(?:ing)? (?:visa|permit|authori[sz]ation)s?|residence permit|right to work|I(?: am|'m)(?: \w+){0,2} (?:authori[sz]ed|allowed|permitted|eligible|entitled) to work in|may work in|for any employer|blue card|h-?1b|I(?: am|'m) an? (?:[\w-]+ ){0,2}(?:citizen|permanent resident))\b`, 'i');
+const ABOUT_PERMIT = new RegExp(String.raw`${WAITS_FOR_IT}|\b(?:(?:need|require|without|seek)\w*(?: \w+){0,2} (?:sponsor\w*|visas?)|visa (?:sponsor\w*|support|transfer|status)|sponsor(?:s|ing)? (?:me|my|(?:an? |the )?(?:\w+ )?(?:visa|permit))|sponsorship (?:is|would|will|for)|my (?:\w+ ){0,2}(?:visa|permit)|work(?:ing)? (?:visa|permit|authori[sz]ation)s?|residence permit|right to work|I(?: am|'m)(?: \w+){0,2} (?:authori[sz]ed|allowed|permitted|eligible|entitled) to work in|may work in|for any employer|blue card|h-?1b|I(?: am|'m) an? (?:[\w-]+ ){0,2}(?:citizen|permanent resident))\b`, 'i');
 /** What a text says about a permit or a sponsor of theirs, or null. */
 export const permitTold = (text) => String(text).replaceAll('\u2019', "'").match(ABOUT_PERMIT)?.[0] ?? null;
+/** Whether they ask for words about their permit on the page. "Leave the visa out" does not, and neither does an answer that only speaks of one. */
+export const wantsPermit = (asked) => String(asked ?? '').replaceAll('\u2019', "'").split(/(?<=[.!?;])\s+|\n/).some((one) => (permitTold(one) || /\b(?:visa|permit)\b/i.test(one)) && /\b(?:say|add|put|mention|write|show|state|tell|include)\b/i.test(one)
+  && !/\b(?:do not|don['’]t|never|not to) (?:say|add|put|mention|write|show|state|tell|include)\b|\b(?:remove|delete|without)\b|\b(?:leave|take|keep)\b.*\b(?:out|off|away)\b/i.test(one));
 
 /** Their own permit, whatever the sentence opens with. */
-const THEIR_PERMIT = /\bmy (?:[\w-]+ ){0,2}(?:visa|permit|h-?1b|opt|(?:green|blue) card)\b(?!-)|\b(?:sponsor(?:s|ing)?|fil(?:es?|ing) for) me\b/i;
+const THEIR_PERMIT = new RegExp(String.raw`${WAITS_FOR_IT}|\bmy (?:[\w-]+ ){0,2}(?:visa|permit|h-?1b|opt|(?:green|blue) card)\b(?!-)|\b(?:sponsor(?:s|ing)?|fil(?:es?|ing) for) me\b`, 'i');
 const ASKS_FOR_IT = /^\W*(?:(?:I|will|and|but) )*(?:needs?|needed|requires?|required|requiring|seeking|looking)\b/i;
 /** What a CV says of a permit in few words, and a letter in whole sentences. */
 const PERMIT_LINE = /\b(?:(?:authori[sz]ed|allowed|permitted|eligible|entitled) to work in|permanent resident|green card|(?:on|stem) opt\b(?!-)|visa holder)\b/i;

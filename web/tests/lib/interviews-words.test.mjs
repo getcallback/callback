@@ -57,8 +57,9 @@ test('the evening before an interview says when to stop', () => {
   const said = (day, practised) => restWords(day, practised, now);
   assert.deepEqual([said(null, false), said('2026-03-01', true), said('2026-03-04', false)], [null, null, null]);
   assert.match(said('2026-03-03', false), /tomorrow\. Do this once today, then stop/);
-  assert.match(said('2026-03-03', true), /Rest now/);
-  assert.match(said('2026-03-02', true), /is today\. Read the likely questions once more/);
+  assert.match(said('2026-03-03', true), /Do the one short exercise from it, then rest/);
+  assert.match(said('2026-03-02', false), /is today\. Read the likely questions once more/);
+  assert.match(said('2026-03-02', true), /is today\. Do the one short exercise from your practice, and read the likely questions once more, then rest/);
   assert.deepEqual([answeredWords(3, 6), answeredWords(6, 6)], ['You have answered 3 of about 6 questions.', 'You have answered 6 questions, so you can finish it.']);
 });
 

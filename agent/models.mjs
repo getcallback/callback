@@ -2,6 +2,7 @@
  * Which Claude model does which job. One table, read by the agent scripts and the app.
  *
  * Haiku sorts, Sonnet reads, Opus judges and writes. `effort` is how long the model may think.
+ * Measured on 28 December 2026 with `tests/agent/quality*.mjs`: a smaller model or less time to think made reading and writing worse, a smaller model made judging worse, and less time to think did not make judging faster. Measure again before you change a row.
  * `web` lets it search and read the internet, and means the prompt must hold nothing about the user.
  */
 const MODELS = Object.freeze({

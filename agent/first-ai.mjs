@@ -55,7 +55,10 @@ const ANSWER_SCHEMA = shape({
   note: text, follow_up: orNull(shape({ ask: text, options: list(4) })),
 });
 
-const GENDERED = /\b(?:he|she|him|her|his|hers|himself|herself)\b/i;
+const GENDERED = /\b(?:he|she|him|her|his|hers|himself|herself)\b/gi;
+/** The word they chose for themselves: "he" in quotes, or he/him. "Do not write 'he'" chooses none. */
+const chosen = (said) => said.match(/(?<!\b(?:not|never|no|without|instead of|leave out|don['’]?t)\b[^.;\n]{0,25})(?:["'“‘](he|she)["'”’]|\b(he|she)\/(?:him|her)\b)(?![^.;\n]{0,20}\b(?:not|wrong|never|no)\b)/i)?.slice(1).find(Boolean)?.toLowerCase();
+const WORDS_FOR = { he: /^(?:he|him|his|himself)$/i, she: /^(?:she|her|hers|herself)$/i };
 
 /** Every number of years a text names: "nine years", "10+ years". */
 const yearsIn = (words) => (inDigits(words).match(/\b\d+(?:\.\d+)?\+?(?= years?\b)/g) ?? []).map((n) => Number.parseFloat(n));
@@ -74,7 +77,7 @@ export function checkIntro(intro, cv, theirs = '', today = localToday()) {
   const thai = /\p{Script=Thai}/u.test(source);
   const off = intro.jobs.flatMap(({ dates, from, to }) => [from, to].filter(Boolean).map((day) => [day, dates])).find(([day, dates]) => !/^\d{4}(?:-\d\d)?$/.test(day) || !fullYears(`${dates}\n${theirs}`, thai).includes(day.slice(2, 4)));
   const open = !theirs && intro.jobs.find(({ dates, from, to }) => from && !to && dates.match(/\b(?:19|20)\d\d\b/g)?.length > 1);
-  const gendered = [intro.text, intro.proof, ...intro.questions.map((q) => q.ask), ...intro.unsure.map((u) => u.what)].join(' ').match(GENDERED)?.[0];
+  const gendered = [intro.text, intro.proof, ...intro.questions.map((q) => q.ask), ...intro.unsure.map((u) => u.what)].join(' ').match(GENDERED)?.find((word) => !WORDS_FOR[chosen(theirs)]?.test(word));
   return problems(
     inventedNumber({ text: intro.text, proof: intro.proof, ...Object.fromEntries(intro.questions.map((q) => [q.name, `${q.ask} ${q.options.join(' ')}`])) }, `${source}\n${fullYears(source)}`),
     inventedQuote([...intro.jobs.map((job) => job.dates), ...intro.unsure.map((u) => u.quote), ...intro.questions.map((q) => q.about), intro.permit?.quote ?? null, intro.abroad?.quote ?? null], source)?.replace('the post', 'the CV'),

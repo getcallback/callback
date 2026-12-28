@@ -25,7 +25,7 @@ const PAYLOAD = {
   },
   sections: { awards: 'Publications' },
   experience: [
-    { company: 'Example Logistics', role: 'Staff Engineer', dates: 'Mar 2023 - Present', context: 'Freight platform used by 400 carriers.', bullets: Array(8).fill(BULLET) },
+    { company: 'Example Logistics', role: 'Staff Engineer', dates: 'Mar 2023 - Present', context: 'Freight platform used by 400 carriers.', bullets: Array(6).fill(BULLET) },
     { company: 'Sample Works', role: 'Software Engineer', location: 'Remote', dates: 'Jul 2020 - Feb 2023', bullets: Array(4).fill(BULLET) },
   ],
   projects: Array.from({ length: 4 }, (_, i) => ({ name: `[Tool ${i}](https://example.com/tool): Stock Counts`, badge: '2025', description: BULLET })),
@@ -73,7 +73,7 @@ try {
     for (const format of ['letter', 'a4']) {
       const cv = await render(built, format);
       check(cv.fonts === 5, `${format}: all five Barlow weights load`, cv.fonts);
-      check(cv.pages === 1 && cv.fill > 0.9, `${format}: 12 bullets and 4 projects fill one page`, { pages: cv.pages, fill: cv.fill });
+      check(cv.pages === 1 && cv.fill > 0.9, `${format}: 10 bullets and 4 projects fill one page`, { pages: cv.pages, fill: cv.fill });
       check(cv.problems.length === 0, `${format}: a clean CV gets no line warnings`, cv.problems);
 
       const file = join(dir, `${format}.pdf`);
@@ -93,6 +93,9 @@ try {
           'Efficient verification of official records Example Journal', 'Languages: Go | Python | TypeScript', 'Platform: Kafka, Kubernetes, PostgreSQL',
         ].filter((line) => !text.includes(line));
         check(want.length === 0, `${format}: the PDF text reads back whole and in order`, want);
+        // A reader that goes by the gaps alone sees a narrow space as none.
+        const words = (how) => execFileSync('pdftotext', [how, file, '-'], { encoding: 'utf-8' }).split(/\s+/).length;
+        check(words('-raw') >= words('-layout') - 2, `${format}: a reader that goes by the gaps keeps the words apart`, [words('-raw'), words('-layout')]);
       }
     }
 

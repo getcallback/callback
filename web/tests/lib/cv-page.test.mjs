@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { addAfter, byFacts, joinWithPrevious, lineSaying, moveItem, removeItem, splitBullet, withEdits } from "../../src/lib/cv-page/edits.mjs";
+import { addAfter, byFacts, joinWithPrevious, lineSaying, moveItem, onlyListed, removeItem, splitBullet, withEdits } from "../../src/lib/cv-page/edits.mjs";
 import { historyOf, namedIn, putOnPage, standing } from "../../src/lib/cv-page/left-out.mjs";
 import { orderOf, paperHtml, paperText, runsOf, splitLine, toHtml, toMarkdown, toggleBold } from "../../src/lib/cv-page/paper.mjs";
 import { inWords } from "../../src/lib/cv-page/problems.mjs";
@@ -22,7 +22,7 @@ const CV = {
     { company: "Lumen & Co", role: "Senior Engineer", location: "India", dates: "Mar 2023 - Present", context: "A 40-person rail company.", bullets: ["Built a **timetable checker** that cut review from **3 days to 2 hours**; “quoted” – it's R&D {live}.", "Ran evals → 97% recall… with [Harness](https://example.com/a_(b)?x=1&y=2) · daily"] },
     { company: "Lumen & Co", role: "Engineer", dates: "Aug 2020 - Feb 2023", bullets: ["Shipped `snake_case_name` and _one_ search-and-rank service for €2M."] },
   ],
-  projects: [{ name: "[Kite](https://example.com/kite): Fast Builds", badge: "2026 - Present", description: "**70 builds** a day." }, { name: "Plain Tool", description: "No date." }],
+  projects: [{ name: "[Kite](https://example.com/kite): Fast Builds", badge: "2026 - Present", description: "**70 builds** a day.", bullets: ["Chose a queue over a timer, so **no build waits**", "Used by 2 teams"] }, { name: "Plain Tool", description: "No date." }],
   education: [{ title: "BSc in Physics", org: "Pune University", year: "2018 - 2021", description: "First in class." }],
   certifications: [{ title: "ML Basics", url: "https://example.com/ml" }, { title: "SQL", org: "Acme", year: "2024" }],
   awards: [{ title: "[A Paper](https://example.com/p)", org: "Example Journal" }, { title: "Won 1st of 9 teams" }],
@@ -74,6 +74,8 @@ test("items move, go and come back, and a job always has a line to click", () =>
   assert.equal(moveItem(CV, "projects.0", -1), null);
   assert.equal(moveItem(CV, "projects.0", 1).cv.projects[1].badge, "2026 - Present");
   assert.deepEqual(removeItem(CV, "experience.1.bullets.0").experience[1].bullets, [""]);
+  const [one, none] = [removeItem(CV, "projects.0.bullets.0"), removeItem(removeItem(CV, "projects.0.bullets.0"), "projects.0.bullets.0")];
+  assert.deepEqual([one.projects[0].bullets, none.projects[0].bullets, addAfter(CV, "projects.0.bullets.1").cv.projects[0].bullets.length], [["Used by 2 teams"], [], 3]);
   assert.equal(addAfter(CV, "certifications.0"), null);
   assert.deepEqual(addAfter(CV, "awards.0").cv.awards[1], { title: "", org: "" });
 });
@@ -95,7 +97,7 @@ test("saving never changes a job, a date, contact details or education, and drop
   assert.equal(saved.experience[0].location, "India");
   assert.equal(saved.experience[0].bullets.length, 3);
   assert.deepEqual(saved.certifications, [CV.certifications[1]]);
-  assert.equal(saved.projects.length, 2);
+  assert.deepEqual(saved.projects, CV.projects);
   const summed = (summary) => withEdits(CV, { ...CV, summary }, [CV]);
   assert.deepEqual([summed(" Teaches  **Python** ").summary, "summary" in summed(" "), "summary" in saved], ["Teaches **Python**", false, false]);
 });
@@ -129,6 +131,7 @@ test("a need stays with its line while the line is edited, and loses it when the
   assert.equal(lineSaying(edited, proof), "experience.0.bullets.1");
   assert.equal(lineSaying(removeItem(edited, "experience.0.bullets.1"), proof), null);
   assert.deepEqual(["Mar 2023 – Present; Aug 2020 - Feb 2023", "Jan 2019 - Present", null, "BSc in Physics, Pune University"].map((quote) => byFacts(CV, quote)), ["dates", null, null, "studies"], "how long they worked is on the page as dates");
+  assert.deepEqual([CV.skills[0].items, CV.experience[0].bullets[0]].map((quote) => onlyListed(lineSaying(CV, quote))), [true, false], "a tool in the list of skills proves no work with it");
 });
 
 const HISTORY = `# Asha\n\n## Work Experience\n\n### Lumen & Co -- India\n\n**Senior Engineer**\nMar 2023 - Present\n\n- Shipped Redact, a tool that hides rider names in 12 languages.\n\n### Lumen & Co -- India\n\n**Engineer**\nAug 2020 - Feb 2023\n\n- Moved 40 dashboards to one warehouse.\n\n## Projects\n\n- **Glider: Tiny Planner** (2025) -- Plans a week in 3 taps. [Link](https://example.com/g)\n\n## Certifications\n\n- Cloud Basics [Link](https://example.com/c)\n\n## Skills\n\n- **Agents:** MCP, Memory, Planning\n`;

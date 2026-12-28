@@ -7,6 +7,7 @@ import { verifyFacts } from '../../engine/verify-cv-facts.mjs';
 import { cvPayload, joined, notProven, unproven } from '../../agent/cv.mjs';
 import { stillInvented, wordsNeverGiven, wrongFigures } from '../../agent/figures.mjs';
 import { historyLines } from '../../agent/grounding.mjs';
+import { theirWords } from '../../agent/told.mjs';
 import { TRUE, UNTRUE } from './figures.mjs';
 
 /** What both checks of a CV have against this line, for somebody with this history. */
@@ -35,6 +36,24 @@ test('a figure that is bigger than theirs, or belongs to something else, never r
   assert.deepEqual(UNTRUE.filter(([history, line]) => !wrongFigures([line], history).wrong).map(([, line]) => line), [], 'the figure is the reason');
 });
 
+test('two figures side by side are no before and after, and a change that went the other way or had help is refused', () => {
+  const page = '- Worked on the tickets of a ferry line: the search page took 9 seconds to load before and 2 after.';
+  const lies = [
+    ['- The night rota covers 2 days and not 5 days a week', 'Cut the night rota from 5 days a week to 2 days'],
+    ['- Took 9 phone orders at the shop desk before noon and 2 after lunch', 'Cut phone orders at the shop desk from 9 to 2'],
+    ['- Moved 60 lists of a vet clinic to a database, so nurses wait 2 minutes and not 2 days', 'Raised the wait of nurses for 60 lists of a vet clinic from 2 days to 2 minutes'],
+    [`${page} I wrote the manual`, 'Cut the load time of the search page of a ferry line from 9 seconds to 2'],
+    [`${page.replace(':', ' with an agency:')} I wrote the search page`, 'Cut the load time of the search page of a ferry line from 9 seconds to 2'],
+  ];
+  assert.deepEqual(lies.filter(([history, line]) => !refused(history, line)).map(([, line]) => line), []);
+  assert.equal(refused(`${page} I wrote the search page`, 'Cut the load time of the search page of a ferry line from 9 seconds to 2'), null);
+});
+
+test('years of one work are not years of another in the same line', () => {
+  const own = '- Junior web developer who taught chemistry for 9 years\n### Hill School\n**Chemistry Teacher**\n- Raised the marks of the lab class in 4 years';
+  assert.deepEqual(['Taught chemistry for 9 years', 'Web developer for 9 years', 'Chemistry teacher for 4 years'].map((line) => wrongFigures([line], own).unsure.length), [0, 1, 1]);
+});
+
 test('what is wrong with a figure is said with the line it belongs to', () => {
   const own = '- Failover time in the yearly exercise 47 minutes -> 6 minutes\n- The month-end close runs every night\n- Merged 3,100 duplicate records';
   assert.match(wrongFigures(['Cut the month-end close from 47 minutes to 6 minutes'], own).wrong, /puts 47 minutes on something else than their history does: “Failover time/);
@@ -54,6 +73,54 @@ test('a figure in an answer that does not say of what is for them to check', () 
   assert.ok(wrongFigures(['Nurse with 6 years in intensive care'], '- 6 years of experience\n- Intensive care, 2 years').wrong);
 });
 
+test('an answer belongs to what I asked about, so its figure is theirs for that and for nothing else', () => {
+  const asked = (question, words) => `- Asked "${question}" Said by them on 2026-12-28: "${words}"`;
+  const own = theirWords(`# CV\n\n**Phone:** +55 11 5550-0187\n\n- Built the weekly plan in Python that 38 bakeries order flour by, which cut waste by 21%\n- Ran 17 taste tests with the kitchen team, and the 5 that won added 3 shops\n- **Mensa** (University Project) -- A web app where 340 students say if they will eat\n\n${asked('Your plan cut waste by 21%. Over how long was that counted?', '6 months, against the same months of the year before')}\n${asked('On a normal day, about how many students tell Mensa if they will eat?', 'around 280 on a weekday')}\n- Wrote the SQL models behind the report that 90 people open: Said by them on 2026-12-28: "about 40 models"`);
+  assert.doesNotMatch(own, /Asked|counted|normal day/);
+  const says = (line) => { const { wrong, unsure } = wrongFigures([line], own); return wrong ? 'refused' : unsure.length ? 'shown' : 'passes'; };
+  const lines = {
+    'Built the weekly plan in Python that 38 bakeries order flour by, which cut waste by 21% over 6 months': 'passes',
+    'Mensa: A web app where 340 students say if they will eat, around 280 on a weekday': 'passes',
+    'Ran 17 taste tests with the kitchen team: 5 of the 17 won, and those 5 added 3 shops': 'passes',
+    'Wrote the SQL models, about 40, behind the report that 90 people open': 'passes',
+    'Wrote the SQL models, about 90, behind the report': 'shown',
+    'Ran 17 taste tests with the kitchen team, and those 17 added 3 shops': 'refused',
+    'Built the weekly plan in Python that 38 bakeries order flour by, which cut waste by 11% over 6 months': 'refused',
+    'Built the weekly plan in Python that 280 bakeries order flour by, which cut waste by 21%': 'shown',
+    'Built the weekly plan in Python that 55 bakeries order flour by, which cut waste by 21%': 'refused',
+  };
+  assert.deepEqual(Object.fromEntries(Object.keys(lines).map((line) => [line, says(line)])), lines);
+});
+
+test('two true lines in one keep each figure with its own words, and "was 0" is nothing of anything', () => {
+  const own = ['Owned the checkout web app for 4 chains, around 250,000 orders a week', 'Checkout page load from 6.8 s to 2.1 s, all 61 issues closed in 4 months', 'Responsible for release of web app every 2 weeks',
+    'Built an agent that reads loan applications, 87% go through with no human edit (was 0, all manual)'];
+  const on = (line) => { const { wrong, unsure } = wrongFigures([line], own.join('\n'), own); return wrong ? 'wrong' : unsure.length ? 'theirs to check' : 'right'; };
+  assert.equal(on('Owned the checkout web app for 4 chains, around 250,000 orders a week, and released it every 2 weeks'), 'theirs to check');
+  assert.equal(on('Owned the checkout web app for 4 chains and closed 61 issues every 2 weeks'), 'wrong');
+  assert.deepEqual(stillInvented(['0 applications'], ['Took loan applications with no human edit from 0 to 87%'], own), []);
+  assert.deepEqual(stillInvented(['3 applications'], ['Took loan applications with no human edit from 3 to 87%'], own), ['3 applications']);
+});
+
+test('"600 students installed it, and about 200 used it" counts 200 students', () => {
+  const own = ['An Android app that shows 11 buses on a map. 600 students installed it, and about 200 used it in a college week'];
+  assert.deepEqual(stillInvented(['200 students'], ['About 200 students used it in a college week'], own), []);
+  assert.match(wrongFigures(['About 200 students installed it'], own.join('\n')).wrong, /puts 200 on something else/);
+  assert.deepEqual(stillInvented(['200 buses'], ['An app for about 200 buses in a college week'], own), ['200 buses']);
+});
+
+test('two lengths of time in one line each stay with their own words', () => {
+  const own = '# CV\n\n- **Mensa** (University Project) -- A web app where 340 students say if they will eat. Waste went from 46 to 19 kg a day over 8 weeks, against 1 week before';
+  const says = (when) => Boolean(wrongFigures([`Mensa: Built a web app where students say if they will eat. Waste went from 46 to 19 kg a day ${when}`], own).wrong);
+  assert.deepEqual([says('over 8 weeks, against 1 week before'), says('over 1 week, against 8 weeks before'), says('over 1 week')], [false, true, true]);
+});
+
+test('the size of a team is not the number of those who use what it made', () => {
+  const own = '# CV\n\n- **Mensa** (University Project) -- A web app where 340 students say if they will eat, around 280 on a weekday. We were 3 people in the team, and I made the backend';
+  const open = (size) => wrongFigures([`Mensa: Made the backend in a team of ${size}, for a web app where 340 students say if they will eat, around 280 on a weekday`], own).unsure.length;
+  assert.deepEqual([open(3), open(280)], [0, 1]);
+});
+
 test('a new line cannot say in words what they never gave in figures', () => {
   assert.match(wordsNeverGiven(['- Cut the wait at the clinic by half'], 'It went down by 20%'), /gives 50%, a figure their history never gives/);
   for (const line of ['- Halved the wait at the clinic', '- Cut the wait at the clinic by 40%']) assert.equal(wordsNeverGiven([line], 'It went from 10 days to 5'), null, line);
@@ -71,4 +138,10 @@ test('"12.000 Kunden" in a German history is twelve thousand, also in a line tha
   assert.deepEqual(stillInvented(['12 kunden'], ['Betreute 12 Kunden im Jahr'], own), ['12 kunden']);
   assert.equal(wrongFigures(['Supported 12,000 customers'], own).wrong, null);
   assert.match(wrongFigures(['Supported 12 customers'], own).wrong, /12/);
+});
+
+test('where they give a figure of before and one of now, "now" says which one a line means', () => {
+  const own = ['Bakery app: the baker said they throw away less bread, before it was around 60 kg a day and now it is around 35 kg'];
+  const wrong = (line) => Boolean(wrongFigures([line], own.join('\n'), own).wrong);
+  assert.deepEqual(['The bakery now throws away around 35 kg of bread a day, against around 60 kg before', 'The bakery now throws away around 60 kg of bread a day, against around 35 kg before', 'The bakery now throws away around 35 kg of bread a week'].map(wrong), [false, true, true]);
 });

@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { countGaps, covered, findCourses, findMissing, firstCv, githubWork, hardened, importCv, leftOff, onPage, placeEntry, planProblem, proposeEntries, proposeFromAnswers, readGaps, thinLines, whatWorked } from '../../agent/grow.mjs';
+import { countGaps, covered, findCourses, findMissing, firstCv, githubWork, hardened, importCv, leftOff, onPage, placeEntry, planProblem, proposeEntries, proposeFromAnswers, readGaps, thinLines, whatWorked, dropped } from '../../agent/grow.mjs';
 
 const CV = `# CV -- Asha Example
 
@@ -130,9 +130,9 @@ test('one more fact about a line joins that line, in the history and on the page
   const degree = '- BE computer engineering, Vidarbha College (2026)';
   const cv = `# CV -- Mira\n\n## Projects\n\n- **Kite** -- A site\n\n## Education\n\n${degree}\n- 12th -- 78%\n`;
   const page = firstCv(cv);
-  assert.deepEqual([page.candidate.title, page.education[1]], ['BE computer engineering', { title: '12th', org: '78%', year: '', description: '' }]);
+  assert.deepEqual([page.candidate.title, page.education[1]], ['BE computer engineering', { title: '12th, 78%', org: '', year: '', description: '' }]);
   const now = placeEntry(cv, { section: 'Education', role: null, title: 'CGPA', entry: `${degree}, CGPA 7.4`, instead: degree });
-  assert.deepEqual(onPage(page, cv, now).education.map(({ title, description }) => [title, description]), [['BE computer engineering', 'CGPA 7.4'], ['12th', '']]);
+  assert.deepEqual(onPage(page, cv, now).education.map(({ title, description }) => [title, description]), [['BE computer engineering', 'CGPA 7.4'], ['12th, 78%', '']]);
   const root = mkdtempSync(path.join(tmpdir(), 'callback-joins-'));
   writeFileSync(path.join(root, 'cv.md'), cv);
   const propose = (entry) => proposeEntries({ given: 'My CGPA is 7.4', from: 'what they typed' }, root, async ({ check }) => check({ entries: [{ section: 'Education', role: null, title: 'CGPA', entry, instead: degree, facts: [{ fact: 'x', quote: 'CGPA is 7.4' }] }], questions: [] }));
@@ -217,12 +217,19 @@ test('a line from what they said claims no more than that, keeps what the old li
   assert.equal(await judge('- Helped build the order screens in React for the shop, used by about 40 people'), null);
   assert.match(await judge('- Helped build the order screens in React, used by 40 people'), /40 as a rough figure/);
   assert.match(await judge('- Led the order screens in React, used by about 40 people'), /says they led it/);
+  assert.equal(await judge('- Helped build the React order screens for about 40 people, after a paper list that led to double orders'), null, 'a list that leads to something leads nobody');
   assert.match(await judge('- Helped build the order screens, used by about 40 people'), /leaves out "React"/);
   assert.match(await judge('- Helped make the React order screens 30% faster', '30% faster'), /30%/, 'the question was mine');
   assert.match(await judge('- Helped with [x] of the React order screens'), /blank/);
   assert.match(await judge(`- Helped build the order screens in React ${'for the shop '.repeat(20)}`), /two printed lines/);
   assert.match(await judge('- Helped build the React order screens', undefined, { instead: '- Built it' }), /not a line of the CV/);
+  assert.equal(dropped('- Built the food app in React in a team of 3', '- We were 3 people: I built the food app in React, my friend Oskar did the database and Mina did the reports'), null, 'who did the rest does not have to be named again');
+  assert.match(dropped('- Built the food app in a team of 3', '- We were 3 people: I built the food app in React for Harbour Foods, my friend Oskar did the database'), /leaves out "React" and "Harbour"/);
+  assert.equal(dropped('- **Club site** -- made a small site in React for 90 families', '- **Club site** -- made one small site'), null, '"one" before a thing is no figure');
+  assert.match(dropped('- Cut the search to a single query', '- Cut the search from 9 queries to one query'), /leaves out "9" and "1"/);
   assert.equal(hardened('- Cut an order from 10 minutes to 2', said[0].answer), null, 'these two are exact');
+  assert.equal(hardened('- Used by an estimated 600 pupils', 'maybe 600 kids?'), null, 'an estimate is a rough figure');
+  assert.equal(hardened('- Shared with 4 teachers', 'the technicians still use it I think, the 4 of us in physics did'), null, 'the doubt was about something else');
   assert.equal(hardened('- Used by 1,200 people', 'It has 1200 users. Before, around 1200 calls came in.'), null, 'they gave it as exact once');
   const now = '- Helped build the order screens in React for the shop, used by about 40 people';
   assert.deepEqual(onPage(firstCv(cv), cv, placeEntry(cv, { section: 'Work Experience', role: null, title: 'x', entry: now, instead: old })).experience[0].bullets, [now.slice(2)]);
@@ -460,6 +467,7 @@ Cricket, chess
   const degree = (line) => { const { title, org } = firstCv(cv.replace(/^- B\.E\..*$/m, `- ${line}`)).education[0]; return [title, org]; };
   assert.deepEqual(degree('B.Tech, Computer Science, Example Institute of Technology (2013 - 2017)'), ['B.Tech, Computer Science', 'Example Institute of Technology']);
   assert.deepEqual(degree('Bachelor in Computer Science, Universidade do Exemplo, Campinas (2012 - 2016)'), ['Bachelor in Computer Science', 'Universidade do Exemplo, Campinas']);
+  for (const course of ['Online course in React and Node, with a bit of TypeScript', 'Course in React, TypeScript']) assert.deepEqual(degree(course), [course, ''], 'no part of it is a place');
   assert.deepEqual([degree('High School Diploma, Springfield'), degree('Self-taught')], [['High School Diploma', 'Springfield'], ['Self-taught', '']]);
   assert.deepEqual(leftOff(`${cv}\nVolunteer at the library.`, cv), ['My copy leaves this out: “Volunteer at the library”. Should I put it back?'], 'and what the page has no place for needs nothing from them');
   assert.deepEqual(leftOff(`${cv}\nTraining and certificates\nWork & Projects:`, cv), leftOff(cv, cv), 'a section has another name in my copy, and nothing is lost');
@@ -484,6 +492,10 @@ test('what they say of their own permit is no line of a job, and is not offered 
   await importCv(cv(theirs), async (input) => { check = input.check; });
   assert.equal(check({ markdown: cv(theirs) }, 1), null, 'a line of their own CV is never refused for it');
   assert.deepEqual(leftOff(`${cv(portal)}\n${plea}`, cv(portal)), []);
+  assert.deepEqual(leftOff(`${cv(portal)}\nLaid off in December. On an H-1B visa, last day of\nthe 60 day period 14 February 2027.\n`, `${cv(portal)}\nLaid off in December.`), [], 'its second line has no word of the visa');
+  assert.match(leftOff(`${cv(portal)}\nOn an H-1B visa.\nTaught chess to school children`, cv(portal)).join(), /“Taught chess/, 'the line after it is asked about');
+  for (const line of ['Date of Birth: 14 March 1999', "Father's Name - Ravi Example", 'Passport No.: X0000000', 'Nationality: Indian', 'I hereby declare that all of this is true']) assert.deepEqual(leftOff(`${cv(portal)}\n${line}`, cv(portal)), [], line);
+  assert.match(leftOff(`${cv(portal)}\nPassport office: built its booking page`, cv(portal)).join(), /“Passport office/);
 });
 
 test('a year the CV gives with two digits may stand in full in my copy, and no other year may', async () => {

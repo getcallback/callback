@@ -11,7 +11,11 @@ import {
 } from '../../agent/interview.mjs';
 import { cannotRun, checkCodeFeedback, checksFor, checkTested, proveTests, UNTESTED } from '../../agent/interview-code.mjs';
 import { loadKit, saveKit } from '../../agent/kits.mjs';
+import { writeMessage } from '../../agent/message.mjs';
+import { payTalk } from '../../agent/pay-range.mjs';
+import { wentOut } from '../../agent/reply.mjs';
 import { plus } from '../../agent/timeline.mjs';
+import { restWords } from '../../web/src/lib/interviews/words.mjs';
 import { listWork, removeWork, runQueue } from '../../agent/work.mjs';
 import { localToday } from '../../engine/lib/local-today.mjs';
 import { notBacked } from '../../agent/suggest.mjs';
@@ -814,6 +818,80 @@ test('going over a real interview keeps the day they promised, and writes a than
   assert.deepEqual([listWork(root).map(({ kind, subject, input }) => [kind, subject, input.purpose]), started], [[['message', '7', 'thank_you']], 1]);
 });
 
+test('a promise is kept by the note they sent when its gap is filled in, and is owed again when they take the note back', async (t) => {
+  const root = rootWith(t);
+  const on = localToday();
+  const [map, sample] = ['Send Ana the link to the map', 'Send Ana a sample of the timetable data'].map((what) => ({ what, by: null, on, done: null }));
+  saveKit('7', { company: 'Lapwing Rail', title: 'Engineer', interview_on: on, promised: [map, sample] }, root);
+  const words = 'Hello Ana,\n\nThank you.\n\nHere is the map: [link to the map]. It is live.\n\nThe sample is here: [the timetable data]\n\nSam';
+  const written = await writeMessage({ job: loadKit('7', root), purpose: 'thank_you', channel: 'Email', ask: async () => ({ subject: 'Thank you', note: null, body: words }) });
+  const open = () => loadKit('7', root).promised.filter(({ done }) => !done).map(({ what }) => what);
+  const sent = (body) => {
+    saveKit('7', { messages: [{ ...written, body }] }, root);
+    wentOut('7', 5, written.at, root);
+    return open();
+  };
+  assert.deepEqual(sent(words), [map.what, sample.what], 'both gaps are open');
+  assert.deepEqual(sent(words.replace(' [link to the map]', '')), [map.what, sample.what], 'the gap was taken out');
+  assert.deepEqual(sent(words.replace('Here is the map: [link to the map]. It is live.\n\n', '')), [map.what, sample.what], 'and here its sentence too');
+  assert.deepEqual(sent(words.replace('[link to the map].', 'https://map.example')), [sample.what]);
+  wentOut('7', 4, null, root);
+  assert.deepEqual(open(), [sample.what], 'another note was taken back');
+  wentOut('7', 5, null, root);
+  assert.deepEqual(open(), [map.what, sample.what]);
+});
+
+test('what the interviewer hoped to hear is not put in their mouth, and nerves are not told to an employer', async (t) => {
+  const root = rootWith(t);
+  tracked(root, 'Interview');
+  const day = localToday();
+  saveKit('7', { company: 'Lumen Labs', title: 'Engineer', interview_on: day }, root);
+  const right = 'Name the talk about the search you moved to Rust.';
+  const wish = 'Put right the answer about flaky tests: you would delete the test the same day.';
+  const told = (hers) => `They liked that I moved the search to Rust. Ana asked what I do with a flaky test and I said I run it again, and ${hers}. Then pay came up.`;
+  const debrief = (thank_you, ...sentences) => ({ headline: 'h', questions: [{ question: 'What pay do you expect?', said: null, went: 'gap', missing: 'a number', better: { asks_about: 'them', sentences: sentences.map((one) => said(one)) }, build: null }], they_care_about: [], about_them: [], next_round: [], do_next: [], thank_you, hear_by: null, new_story: null });
+  for (const hers of ['she said "we would delete the test the same day"', 'she said they want people to delete the test the same day']) {
+    const { id } = startReal({ n: '7', company: '', date: day, told: told(hers) }, root);
+    await debriefReal(id, root, async ({ check }) => {
+      assert.match(check(debrief([right, wish]), 0), /^"Put right the answer about flaky tests[^"]+" in `thank_you` says something of them that they did not tell you/);
+      assert.equal(check(debrief([right, 'Put right the answer about flaky tests: [what you really do with one].', 'You said that you run it again.']), 0), null);
+      return debrief([right, wish]);
+    });
+    assert.deepEqual(loadKit('7', root).review.thank_you, [right, 'Put right the answer about flaky tests: [what is true of you, in your own words].'], 'the last try can still have it');
+  }
+  const { id } = startReal({ n: '7', company: '', date: day, told: told('she frowned') }, root);
+  const link = 'Include the link to the map, because you promised to send it.';
+  await debriefReal(id, root, async ({ check }) => {
+    assert.match(check(debrief([], '[the pay you want].', 'I was nervous when you asked.'), 1), /tells the employer about nerves/);
+    assert.deepEqual([[], [{ what: 'Send Ana the link to the map', by: null }]].map((promised) => check({ ...debrief([link], '[the pay you want].'), promised }, 0) === null), [false, true], 'what they promised is theirs');
+    assert.equal(check(debrief([], '[the pay you want].'), 1), null);
+    return debrief([], '[the pay you want].');
+  });
+});
+
+test('the pay they named in the interview is kept for the pay page, and never what they earn now or what the interviewer named', async (t) => {
+  const root = rootWith(t);
+  tracked(root, 'Interview');
+  const day = localToday();
+  saveKit('7', { company: 'Lumen Labs', title: 'Engineer', interview_on: day, pay_range: { on: day, currency: 'EUR', figures: [], links: [] } }, root);
+  const made = (pay) => ({ headline: 'h', questions: [], they_care_about: [], about_them: [], next_round: [], do_next: [], thank_you: [], hear_by: null, pay, new_story: null });
+  const after = async (told, pay, right, date = day) => {
+    const { id } = startReal({ n: '7', company: '', date, told }, root);
+    await debriefReal(id, root, async ({ check }) => {
+      if (right) assert.equal(check(made(pay), 0), null, pay);
+      else assert.match(check(made(pay), 0), /^`pay` must be one run of their own words/, pay);
+      return made(pay);
+    });
+    return payTalk(loadKit('7', root), root).told;
+  };
+  const told = 'She asked about pay and I said I am on 51 now and I would take 58. She said the range is 55 to 63.';
+  for (const pay of ['51', '55 to 63', 'I am on 51 now and I would take 58', 'I would take 60']) assert.equal(await after(told, pay, false), null);
+  assert.equal(await after('I earn 51. I said I want to earn 58.', '51', false), null);
+  assert.equal(await after('I earn 51. I said I want to earn 58.', '58', true), '€58,000');
+  assert.equal(await after(told, 'I would take 58', true), '€58,000');
+  assert.equal(await after('They asked about queues.', null, true, plus(day, 1)), '€58,000', 'a later talk without a figure changes nothing');
+});
+
 test('a question from a real interview is offered once, and the turn keeps who reported it', async (t) => {
   const root = rootWith(t);
   const url = 'https://notes.example/a';
@@ -865,6 +943,27 @@ test('what was told badly gets better words, and what was never done gets someth
     return made;
   });
   assert.deepEqual([loadSession(real.id, root).debrief.questions[0].better, loadSession(real.id, root).debrief.questions[0].build], [null, asked.build]);
+});
+
+test('today or tomorrow, a practice leaves one exercise of ten minutes at most, and the screen says the same', async (t) => {
+  const root = rootWith(t);
+  tracked(root, 'Interview');
+  const exercise = (how) => ({ what: 'The recall number', kind: 'habit', how, better: null });
+  const debrief = (...work_on) => ({ move_on: 'no', headline: 'h', ready: [], not_ready: [], improved: [], stories: [], new_story: null, work_on });
+  for (const [away, most] of [[0, 1], [1, 1], [2, 3]]) {
+    const day = plus(localToday(), away);
+    saveKit('7', { company: 'Lumen Labs', title: 'Engineer', interview_on: day }, root);
+    const { id } = startPractice({ round: 'projects', n: '7' }, root);
+    await change(id, () => ({ turns: [{ question: 'How good is the search?', tests: 't', follow_up: false, again: false, answer: 'it was fine', feedback: { ...feedback, stronger: null, score: 2 } }], ended: 'now' }), root);
+    await writeDebrief(id, root, async ({ schema, prompt, check }) => {
+      assert.equal(schema.properties.work_on.maxItems, most, `${away} days before`);
+      assert.equal(/at most 10 minutes/.test(prompt), most === 1);
+      for (const how of ['Say it aloud for 15 minutes.', 'Say it aloud. It takes half an hour.']) assert.equal(/too close/.test(check(debrief(exercise(how)), 0)), most === 1, how);
+      assert.equal(check(debrief(exercise('Say it aloud twice. It takes ten minutes.')), 0), null);
+      return debrief(exercise('Say it aloud twice. It takes ten minutes.'));
+    });
+    assert.equal(Boolean(restWords(day, true)?.includes('one short exercise')), most === 1);
+  }
 });
 
 test('after a real interview the next round opens, and starts from what that one showed', async (t) => {

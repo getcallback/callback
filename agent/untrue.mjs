@@ -1,12 +1,13 @@
 /** Lines I put on a CV that they said are not true of them. No CV may say one again, for any job. */
 import path from 'node:path';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
+import { projectLines } from '../web/src/lib/cv-page/edits.mjs';
 import { fullWords } from './full-words.mjs';
 import { flat, historyLines, knownNumbers, newWording, numbers, plainNumber, problems, sentences, sharedWords, unlinked } from './grounding.mjs';
 import { readJson, readText, saveKit } from './kits.mjs';
 
 /** A CV's lines about their work, as they read on the page. A summary speaks of several pieces of work, so each of its sentences is a line. */
-export const plainLines = (cv) => [...sentences((cv.summary ?? '').replaceAll('**', '')), ...cv.experience.flatMap((job) => job.bullets), ...(cv.projects ?? []).map((project) => `${project.name}: ${project.description}`)].map((line) => line.replaceAll('**', ''));
+export const plainLines = (cv) => [...sentences((cv.summary ?? '').replaceAll('**', '')), ...cv.experience.flatMap((job) => job.bullets), ...(cv.projects ?? []).flatMap((project) => projectLines(project).map((line, i) => (i ? line : `${project.name}: ${line}`)))].map((line) => line.replaceAll('**', ''));
 
 // A letter says "I led" where the CV says "Led".
 const bare = (sentence) => flat(fullWords(sentence)).replace(/^i /, '').replace(/[.!?]+$/, '');

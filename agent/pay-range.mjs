@@ -214,6 +214,7 @@ export function payTalk(kit, root = getCallbackRoot()) {
     fixed, total, on: found?.on ?? null, place: found?.place ?? null, figures, links: found?.links ?? [], must_tell: found?.must_tell ?? null,
     asks: year ? sentenceFor(year) : null,
     sentence: year ? `I am looking for ${sentenceFor(year)}. Does that fit your budget for this role?` : 'What is the budget for this role?',
+    told: theirPay(kit?.review?.pay, currency)?.words ?? null,
     now_line: currency === 'INR' && year ? `I would rather talk about what this role is worth. I am looking for ${sentenceFor(year)}.` : null,
     // For their eyes only, on their own page. `too_far`: a figure was there, and more than one and a half times this.
     too_far: wanted.length && !year ? (post ? 'post' : 'goal') : null,

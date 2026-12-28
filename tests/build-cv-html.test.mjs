@@ -15,7 +15,7 @@ const CV = {
   candidate: { name: 'Test Candidate', email: 'test@example.com', github: { url: 'https://github.com/test', display: 'github.com/test' }, location: 'City, State' },
   summary: 'Backend engineer.', competencies: ['Kubernetes & Docker'],
   experience: [{ company: 'Test Corp', role: 'Test Engineer', location: 'Remote', context: 'Seed-stage startup.', dates: '2024', bullets: ['Built test pipelines'] }],
-  projects: [{ name: 'Test Project', bullets: ['First', 'Uses {{DESC}} syntax', 'Third'] }, { name: 'Other Project', description: 'A REST API.' }],
+  projects: [{ name: 'Test Project', bullets: ['First', 'Uses {{DESC}} syntax', 'Third'] }, { name: 'Other Project', description: 'A REST API.', bullets: ['Answers in 20 ms'] }],
   education: [{ title: 'BSc Computer Science', org: 'Test University', year: '2024' }],
   certifications: [{ title: 'No Org' }, { title: 'With Org', org: 'CNCF', year: '2025' }], awards: [{ title: 'Gold Medal', org: 'IOI', year: '2023' }],
   skills: [{ category: 'Languages', items: 'Python' }, { category: 'Frameworks', items: ['React'] }], interests: ['Reading sci-fi & fantasy', 'Hiking'],
@@ -39,6 +39,7 @@ test('every part of the CV is on the page, as text and in its order', () => {
   const places = ['class="job-role"', '<div class="job-context">Seed-stage startup.</div>', 'class="job-location"'].map((part) => html.indexOf(part));
   assert.ok(places[0] > 0 && places[0] < places[1] && places[1] < places[2], String(places));
   assert.equal(times(html, 'class="project-desc"'), 4, 'three lines of one project and one of the other');
+  assert.match(html, /A REST API\.<\/div>\s*<ul>\s*<li>Answers in 20 ms<\/li>\s*<\/ul>/, 'what comes under the description is a list');
   assert.ok(html.includes('&#123;&#123;DESC&#125;&#125;'), 'marks of the design in the text of the person stay text');
   assert.equal(times(html, 'class="cert-org"'), 2, 'the column stays when one has no organization');
 });

@@ -41,7 +41,8 @@ export function PayPart({ n, company, talk, named }: { n: string; company: strin
   const wants = said && said.length <= 60 && !/\b(?:i|my|we|is|am|are|would|want|looking)\b/i.test(said) ? `I am looking for ${said}.` : null;
   const sentence = said ? wants && `${wants} Does that fit your budget for this role?` : talk.sentence;
   const nowLine = said ? talk.now_line && wants && `I would rather talk about what this role is worth. ${wants}` : talk.now_line;
-  const told = said && <Note title={unnamed(`You told ${company} ${said}.`)}>I use that figure in every letter and practice for them, and never a lower one.</Note>;
+  const later = talk.told && !said?.includes(talk.told) ? `In the interview you said ${talk.told}.` : null;
+  const told = said ? <Note title={unnamed(`You told ${company} ${said}.`)}>{`${later ? `${later} I use the first figure` : "I use that figure"} in every letter and practice for them, and never a lower one.`}</Note> : later && <Note title={later} />;
   if (!talk.on) return <div className="space-y-4">{told}<p>{unnamed(`I can look up what ${company} pays for this job in that place,`)} and tell you one number to say on the first call. It takes about a minute.</p>{wrong}{again}</div>;
   const { say, currency, fixed, total, figures, links, must_tell: law, warn, too_far: tooFar, post } = talk;
   const others = links.filter(({ site }) => !figures.some((figure) => figure.site === site));

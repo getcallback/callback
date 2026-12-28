@@ -35,7 +35,7 @@ const HINTS: [RegExp, string][] = [[/bullets/, "What you did, how, and what it c
 function nameOf(path: string, cv: Cv) {
   const [list, at, key, n] = path.split(".");
   if (list === "experience") return key === "bullets" ? `Bullet ${Number(n) + 1}, ${cv.experience[Number(at)].role}` : `About ${cv.experience[Number(at)].company}`;
-  if (list === "projects") return `Project ${Number(at) + 1}, ${key}`;
+  if (list === "projects") return `Project ${Number(at) + 1}, ${key === "bullets" ? `bullet ${Number(n) + 1}` : key}`;
   if (list === "awards") return `Award or talk ${Number(at) + 1}, ${key === "org" ? "where" : "title"}`;
   if (list === "skills") return `Skills row ${Number(at) + 1}, ${key === "items" ? "skills" : "kind"}`;
   return list === "candidate" ? "Headline" : list === "summary" ? "Summary" : `Strength ${Number(at) + 1}`;
@@ -63,7 +63,7 @@ function textLines(el: Element) {
 
 // The template keeps a heading with what stands under it, and never splits one of the others.
 const HEADINGS = ".section-title, .job-header, .job-context, .project-header";
-const BLOCKS = `${HEADINGS}, .job li, .project-desc, .edu-item, .award-item, .skill-item`;
+const BLOCKS = `${HEADINGS}, .job li, .project li, .project-desc, .edu-item, .award-item, .skill-item`;
 /** Where print starts the second page, when the first ends at `end`. */
 function turnOf(page: Element, end: number) {
   const blocks = [...page.querySelectorAll(BLOCKS)];
@@ -149,6 +149,8 @@ export function Paper({ cv, main, pages, by, css, larger, shown, onChange, onUnd
 
   const lineAt = (path: string) => doc?.querySelector<HTMLElement>(`[data-path="${path}"]`) ?? null;
   const itemAt = (item: string) => doc?.querySelector<HTMLElement>(`[data-item="${item}"]`) ?? null;
+  /** A project's bullets are items inside it. */
+  const within = (el: Element | null, item: string) => `${itemOf(el)}.`.startsWith(`${item}.`);
   const itemOf = (el: Element | null) => el?.closest<HTMLElement>("[data-item]")?.dataset.item ?? null;
 
   const measure = useCallback(() => {
@@ -158,12 +160,14 @@ export function Paper({ cv, main, pages, by, css, larger, shown, onChange, onUnd
     const onePage = sheet.height - 2 * margin;
     const end = margin + pages * onePage;
     const used = (all: { bottom: number }[]) => ((Math.max(...all.map((line) => line.bottom)) - margin) / onePage) * 100;
-    // The type size the PDF gets, chosen as `buildCv` in agent/cv.mjs does.
+    // The look the PDF gets, chosen as `buildCv` in agent/cv.mjs does.
     const { style } = doc.documentElement;
-    style.removeProperty("--font-size");
+    const looks = Object.entries(larger?.style ?? {});
+    const usual = () => looks.forEach(([name]) => style.removeProperty(name));
+    usual();
     if (larger && used(textLines(page)) < larger.under) {
-      style.setProperty("--font-size", larger.size);
-      if (page.getBoundingClientRect().bottom > end + 0.5) style.removeProperty("--font-size");
+      looks.forEach(([name, value]) => style.setProperty(name, value));
+      if (page.getBoundingClientRect().bottom > end + 0.5) usual();
     }
     const lines = textLines(page);
     const last = page.getBoundingClientRect().bottom;
@@ -303,7 +307,7 @@ export function Paper({ cv, main, pages, by, css, larger, shown, onChange, onUnd
     if (item === path && path.includes("bullets")) {
       const split = length(el) ? splitBullet(now(), path, caretIn(el)?.end ?? length(el)) : null;
       if (split) commit(split.cv, split.item);
-    } else if (item && itemOf(next ?? null) !== item) {
+    } else if (item && !within(next ?? null, item)) {
       const added = all.some((line) => itemOf(line) === item && length(line)) ? addAfter(now(), item) : null;
       if (added) commit(added.cv, added.item);
     } else if (next) select(next, length(next));
@@ -314,7 +318,7 @@ export function Paper({ cv, main, pages, by, css, larger, shown, onChange, onUnd
     const item = itemOf(el);
     const all = lines();
     const above = all[all.indexOf(el) - 1];
-    if (item && all.every((line) => itemOf(line) !== item || !length(line))) return remove(item);
+    if (item && all.every((line) => !within(line, item) || !length(line))) return remove(item);
     if (item === path && path.includes("bullets")) {
       const joined = joinWithPrevious(now(), path);
       if (joined) commit(joined.cv, joined.item, joined.offset);

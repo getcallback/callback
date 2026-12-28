@@ -5,7 +5,7 @@
 import { extractSkills } from '../engine/skill-extract.mjs';
 import { inDigits, moneyIn } from '../web/src/lib/money.mjs';
 import { isPast } from './full-words.mjs';
-import { CARRIES, digitsOnly, flat, foreignLines, historyLines, knownNumbers, MONTH, NUMBER, numbers, plainNumber, start, unlinked } from './grounding.mjs';
+import { CARRIES, digitsOnly, flat, foreignLines, historyLines, knownNumbers, MONTH, NUMBER, numbers, plainNumber, sharedWords, start, unlinked } from './grounding.mjs';
 
 /** Whether a verb says that a figure went down, up, or only that it moved. */
 export const MOVES = { cut: -1, reduced: -1, lowered: -1, shortened: -1, decreased: -1, raised: 1, increased: 1, grew: 1, lifted: 1, took: 0, brought: 0, moved: 0 };
@@ -22,13 +22,13 @@ const MOVE = 'reduction|increase|improvement|drop|decrease|growth|rise|cut';
 /** "By a third" and "a third of" are parts. "A third party" and "one release a quarter" are none. */
 const part = (words) => new RegExp(`(?<=\\b(?:by|to|than|over|under|nearly|almost|about|around|roughly) )(?:${words})\\b(?!-| part)|(?<!\\b(?:first|second|latter|other) )\\b(?:${words})(?= (?:of|${CHANGE})\\b)`, 'gi');
 /** Words that end the name of what is counted. */
-const LINK = /^(?:an?|the|and|or|but|in|on|at|for|to|from|by|with|without|across|over|under|per|each|every|which|that|who|as|after|before|while|then|since|during|using|via|into|within|between|of|was|were|is|are|now|against|it|its|our|their|his|her|all|has|had|have|not)$/;
+const LINK = /^(?:an?|the|and|or|but|in|on|at|for|to|from|by|with|without|across|over|under|per|each|every|which|that|who|as|after|before|while|then|since|during|using|via|into|within|between|behind|among|through|around|about|of|was|were|is|are|now|against|it|its|our|their|his|her|all|has|had|have|not)$/;
 /** "Reduced threefold" and "by a fifth" are sizes. "A twofold approach", "joined by a fifth engineer" and "read by a tenth of the team" are none: there a noun or "of" comes next. */
 const ALONE = `(?!-| of\\b)(?= ?(?:$|[^\\s\\p{L}\\p{N}]|(?:${LINK.source.slice(1, -1)}|when|because|compared|thanks|last|this|year|month|overall|worldwide|\\p{L}+ly)\\b))`;
 const FOLD = new RegExp(`\\b(${FOLDS.join('|')}|several|many)[ -]?fold(?:(?= (?:(?:${CHANGE}|${MOVE}|gain|jump|boost|decline)|[\\p{L}-]+ (?:increase|reduction|improvement|growth|decrease))\\b)|(?<!\\b(?:is|are|was|were|be|been) \\S+)${ALONE})`, 'giu');
 const step = (words) => new RegExp(`(?<=\\bby (?:(?:nearly|almost|about|around|roughly|over|under|at least|up to|(?:more|less) than) )?)${words}${ALONE}|\\b${words}(?= (?:${CHANGE})\\b)`, 'giu');
 /** The same text with every number in figures. "≈" stands before a part or a multiple said in words, and "≳" before a word that only says "many". */
-const spelled = (text) => inDigits(unlinked(text).replaceAll('**', '').replace(/\bsub-(?=\d)/gi, 'under ').replace(/\breqs?\/s(?:ec)?\b|\brps\b/gi, 'requests/s')
+const spelled = (text) => inDigits(unlinked(text).replaceAll('**', '').replace(/\b((?:19|20)\d\d)-\d\d-\d\d\b/g, '$1').replace(/\bsub-(?=\d)/gi, 'under ').replace(/\breqs?\/s(?:ec)?\b|\brps\b/gi, 'requests/s')
   .replace(/\b(tens|hundreds) of thousands\b(?: of\b)?/gi, (_, many) => (/^t/i.test(many) ? '≳20000' : '≳200000'))
   .replace(/\b(dozens|hundreds|thousands|millions|billions)\b(?: of\b)?/gi, (_, many) => `≳${MANY[many.toLowerCase()]}`)
   .replace(/\bone\b(?![ -](?:hundred|thousand|million|billion|lakh|crore|dozen|third|quarter|second|minute|hour|day|week|month|year)s?\b)/gi, 'a')
@@ -44,6 +44,10 @@ const spelled = (text) => inDigits(unlinked(text).replaceAll('**', '').replace(/
   .replace(/(\d)(?=(?:[-–]| to )\d[\d.,]*\s?%)/g, '$1%').replace(/\b(\d+) ?h(?:ours?|rs?)? (?:and )?(\d+) ?m(?:in(?:ute)?s?)?\b/gi, (_, hours, minutes) => `${hours * 60 + Number(minutes)} minutes`);
 
 const TIME = '(?:ms|milliseconds?|s|secs?|seconds?|mins?|minutes?|h|hrs?|hours?|days?|weeks?|months?|quarters?|years?|yrs?)';
+/** "9 seconds to load before and 2 after" and "so they wait 2 minutes and not 2 days" are a before and an after, and read as "from 9 seconds to load to 2" and "from 2 days to 2 minutes". "9 orders before noon and 2 after lunch" is none. */
+export const asChange = (text) => text
+  .replace(/(?<![\d.,]|\b(?:from|to|of) )(\d[\d.,]*[^\n.,;:\d]{0,40}?),? before(?: (?:that|this|it))?(?:,? (?:and|but)|[,;])(?: (?:only|just|now))? (\d[\d.,]*(?: ?(?!after\b)[\p{L}%]+){0,3}),? (?:after(?=\s*(?:[.,;:)]|$)|(?: (?:that|this|it|I|we)\b))|afterwards\b)/giu, 'from $1 to $2')
+  .replace(new RegExp(`(\\b(?:so|now|which means)\\b[^\\n.;:\\d]{0,60}?)(\\d[\\d.,]*\\s?${TIME}\\b),? (?:(?:and |but )?not|rather than|instead of) (\\d[\\d.,]*\\s?${TIME}\\b)`, 'giu'), '$1from $3 to $2');
 const END = '(?![\\p{L}\\p{N}])';
 const TOKEN = new RegExp([
   `(?<sign>(?:[A-Z]{0,2}[$€£₹¥]|\\b(?:USD|EUR|GBP|INR|CHF|SGD|AUD|CAD|AED|[Rr]s\\.?)(?!\\p{L}))\\s?)?(?<n>${NUMBER})(?<scale>[kKmMbBlL]${END}|\\s?(?:[KM]|[mb]n|Bn|[Cc]r|[Tt]housand|[Mm]illion|[Bb]illion|[Ll]akhs?|[Cc]rores?)${END})?`
@@ -65,7 +69,7 @@ const says = (word) => word.length > 2 && !LINK.test(word) && !CARRIES.has(word)
  * `kind`: what the figure can be compared with. `role`: "by", "from" or "to". `which`: a number that only names something, such as a year, "S3" or "Java 17".
  */
 export function read(text) {
-  const all = spelled(text);
+  const all = asChange(spelled(text));
   const tokens = [...all.matchAll(TOKEN)];
   const [figures, words, periods] = [[], new Map(), new Set()];
   let at = 0;
@@ -98,14 +102,14 @@ export function read(text) {
     const nouns = [];
     for (let next = i + 1; kind === 'count' && next < tokens.length && nouns.length < 4; next += 1) {
       const { word: noun } = tokens[next].groups;
-      if (!noun || LINK.test(noun.toLowerCase())) break;
+      if (!noun || LINK.test(noun.toLowerCase()) || (isPast(noun.toLowerCase()) && /^(?:it|them)?$/i.test(tokens[next + 1]?.groups.word ?? ''))) break; // "5 of the 17 won", "600 installed it"
       if (!PERIODS[noun.toLowerCase()]) nouns.push(...noun.toLowerCase().split('-').map(start));
     }
     const tail = all.slice(token.index + token[0].length);
     figures.push({
-      said: token[0].trim(), n: plainNumber(n), kind, at, nouns, words: Boolean(mark), many: mark === '≳', bound: mark === '≳' ? 'least' : plus ? 'least' : bound ?? (mark ? 'part' : null),
+      said: token[0].trim(), n: plainNumber(n), kind, at, nouns, did: all.slice(token.index + token[0].length).match(/^\s+(\p{L}+) (?:it|them)\b/iu)?.[1], words: Boolean(mark), many: mark === '≳', bound: mark === '≳' ? 'least' : plus ? 'least' : bound ?? (mark ? 'part' : null),
       size: (scale ? scaleOf(scale.trim().toLowerCase()) ?? 1 : 1) * (time ? secondsIn(time.toLowerCase()) : bytes ? 1000 ** ' KMGTP'.indexOf(bytes) : 1), value: kind === '%' && !share ? value * 100 : value,
-      currency: kind === 'money' ? moneyIn(token[0])[0]?.currency : null, years: /^y/i.test(time ?? ''), across: kind === 'count' && /\bover$/i.test(front), alone: loose && !nouns.length, scaled: Boolean(scale), joined: /^-\p{L}/u.test(tail) && !time,
+      currency: kind === 'money' ? moneyIn(token[0])[0]?.currency : null, years: /^y/i.test(time ?? ''), lasted: lead.match(/\b(for|in|over)(?: (?:about|around|over|nearly|almost|more than|the (?:last|past)))?\s+$/i)?.[1].toLowerCase(), who: /^y/i.test(time ?? '') ? rest.match(/.*\b(?:who|which|that|where)\b([^.;:]*)$/is)?.[1] : null, across: kind === 'count' && /\bover$/i.test(front), back: /\bof (?:the|those|these)$/i.test(rest), crew: /\b(?:team|group|squad|crew) of$/i.test(rest), alone: loose && !nouns.length, scaled: Boolean(scale), joined: /^-\p{L}/u.test(tail) && !time,
       per: tail.match(/^(?:\s+[\p{L}-]+){0,4}?\s*(?:\b(?:per|an?|each|every)\s+|\/\s?)(second|sec|s|minute|min|hour|day|week|month|quarter|year)\b/iu)?.[1].toLowerCase().replace(/^(?:s|sec|min)$/, (short) => (short === 'min' ? 'minute' : 'second')) ?? null,
       role: /^(?:\s+[\p{L}-]+){0,3}\s*(?:->|→)/u.test(tail) || /\b(?:from|(?:was|were)(?: taking| at)?|against|versus|vs\.?|instead of)$|\b(?:before (?:this|that|it)|earlier)\b[^.,;]{0,30}$/i.test(rest) || /^[^.;\d]{0,30}\bnow\b/i.test(tail) ? 'from' : /(?:\b(?:to|now(?: (?:it )?(?:is|takes?|at))?)|->|→)$|\bafter (?:this|that|it)\b[^.,;]{0,20}$/i.test(rest) ? 'to'
         : /\b(?:by|down|up)$/i.test(rest) || new RegExp(`^\\s*(?:${CHANGE}|down|up|${MOVE})\\b`, 'i').test(tail) ? 'by' : null,
@@ -116,6 +120,8 @@ export function read(text) {
   counted.forEach((one, i) => {
     const [last, next] = [counted[i - 1], counted[i + 1]];
     const other = one.role === 'from' ? (next?.role === 'to' ? one.alone && !next.alone && next : one.alone && last) : one.role === 'to' && one.alone && last;
+    // "600 students installed it, and about 200 used it": those are students too.
+    if (one.alone && one.kind === 'count' && last?.kind === 'count' && one.did && Number(one.n) <= last.value) one.nouns = last.nouns;
     if (other && !(one.kind === '%' && other.kind === 'count')) Object.assign(one, { kind: other.kind, nouns: other.nouns, years: other.years, per: one.per ?? other.per, value: Number(one.n), size: one.scaled ? one.size : other.kind === 'time' || other.kind === 'bytes' || (other === next && Number(one.n) < 1000) ? other.size : 1 });
   });
   for (const one of counted) one.value *= one.size;
@@ -131,16 +137,23 @@ export function read(text) {
   return { figures, words, periods };
 }
 
-/** The history, each line with its figures and the words of the heading it stands under. `answer`: they said it to me, and the question it belongs to is not there. @param {string[]} lines */
+const MONTHS = 'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(' ');
+/** "Measured over October and November" gives two months, and "from March to August 2024" six. */
+const withLength = (line) => line.replace(new RegExp(`\\b(${MONTHS.join('|')})[a-z]*\\.?( \\d{4})? (and|to|until|[-–]) (${MONTHS.join('|')})[a-z]*\\.?( \\d{4})?(?!\\w)`, 'g'), (all, first, year, link, last, end) => {
+  const months = MONTHS.indexOf(last) - MONTHS.indexOf(first) + 1;
+  return months < 2 || (link === 'and' && months > 2) || (year && year !== end) ? all : `${all} ${months} months`;
+});
+
+/** The history, each line with its figures and the words of the heading it stands under. `answer`: what they said to me, where the question it belongs to is not there. @param {string[]} lines */
 function readHistory(lines) {
   let head = [];
   const abroad = new Set(foreignLines(lines));
-  return lines.map((line) => {
+  return lines.filter((line) => !CONTACT.test(line)).map((line) => {
     const foreign = abroad.has(line);
-    const one = { ...read(foreign ? digitsOnly(line) : line), line: line.replace(/^[-*]\s+/, ''), foreign };
+    const one = { ...read(foreign ? digitsOnly(line) : withLength(line)), line: line.replace(/^[-*]\s+/, ''), foreign };
     const heading = /^#{1,6} |^\*\*[^*]+\*\*$/.test(line);
     if (heading) head = [...one.words.keys()];
-    return { ...one, has: new Set([...one.words.keys(), ...head]), answer: /(?:^\W*|: )".*"$/.test(line) };
+    return { ...one, has: new Set([...one.words.keys(), ...head]), answer: line.match(/(?:^\W*|: )(".*")$/)?.[1] ?? '' };
   });
 }
 
@@ -165,6 +178,15 @@ function holds(said, own) {
   if (said.bound === 'nearly') return own.value < said.value && own.value >= said.value * (said.words ? 0.9 : 0.95);
   return said.bound === 'about' && near(said.value, own.value, 0.07);
 }
+const CREW = /^(?:peopl|perso|engin|devel|desig|analy|scien|resea|stude|frien|colle|membe|teach|nurse|inter)/;
+/** Who they are and how to reach them, where no figure counts anything. */
+const CONTACT = /^\W*(?:phone|mobile|tel\w*|e-?mail|linkedin|github|portfolio|address)\b/i;
+/** "Raised the marks in 4 years" says how long a change took, and "taught for 9 years" how long the work was. */
+const CHANGED = new Set(['in', 'over']);
+const COMPARED = /\b(?:before|earlier|used to|was)\b.*\bnow\b|\bnow\b.*\b(?:before|earlier|used to|was)\b/i;
+/** What stands around a figure, each time it is there: the two words before it and the one after, unless that one only links. */
+const around = (text, { said }) => { const [all, own] = [text, said].map((part) => ` ${(flat(inDigits(part)).match(/[\p{L}\p{N}$€£₹%]+(?:[.,']\p{N}+)*/gu) ?? []).join(' ')} `); return all.split(own).slice(1).map((after, i) => [/^(?:before|after) /.test(after) || !LINK.test(after.split(' ')[0]) ? after.split(' ')[0] : '', all.split(own)[i].trim().split(' ').slice(-2).join(' ')]); };
+const inTheirWords = (line, said, theirs, one) => around(line, said).some((mine) => around(theirs, one).some((own) => mine.some((words, i) => words && words === own[i])));
 const unlike = (one, other) => one.role && other.role && one.role !== other.role;
 const fits = (said, own) => !unlike(said, own) && !(said.per && own.per && said.per !== own.per);
 const shares = (one, other) => one.nouns.filter((noun) => other.nouns.includes(noun)).length;
@@ -180,7 +202,8 @@ function proofs(line, own) {
   const far = (all, one) => (places) => Math.min(...(all.get(places) ?? [Infinity]).map((at) => Math.abs(at - one.at)));
   // "Two-factor login" names a kind of login. "A three-person team" is a figure, because their history counts such a team.
   // "In one year" is "in a year", and the 17 of "from Angular 9 to 17" is a version when it is one there.
-  const names = (one) => one.which || (one.alone && one.kind === 'count' && !one.pair && own.some((part) => part.figures.some((other) => other.which && other.said === one.said))) || (one.joined && !own.some((part) => part.figures.some((other) => !other.which && shares(one, other)))) || (one.kind === 'count' && one.value < 2)
+  const names = (one) => one.which || (one.alone && one.kind === 'count' && !one.pair && own.some((part) => part.figures.some((other) => other.which && other.said === one.said))) || (one.joined && !own.some((part) => part.figures.some((other) => !other.which && shares(one, other)))) || (one.kind === 'count' && one.value < 2 && !one.pair)
+    || (one.back && figures.some((other) => other.at < one.at && other.value === one.value)) // the 17 of "ran 17 tests: 5 of the 17 won"
     || (one.kind === 'time' && one.n === '1' && one.size > 3600 && !one.role && !line.includes(one.said));
   return { named: figures.filter(names), counted: figures.filter((one) => !names(one)).map(prove) };
 
@@ -193,32 +216,48 @@ function proofs(line, own) {
       const theirs = new Map([...part.words.keys()].map((word) => [word, 1 / far(part.words, one)(word)]));
       return about.reduce((sum, [word, mine]) => sum + mine * (theirs.get(word) ?? 0), 0) / Math.hypot(...theirs.values());
     };
-    const all = own.flatMap((part) => [...part.figures.filter(({ which }) => !which), ...(said.words ? changes(part, said.said.endsWith('fold')) : [])].filter((one) => one.kind === said.kind).map((one) => ({ part, one, true: holds(said, one) })));
+    const all = own.flatMap((part) => [...part.figures.filter(({ which }) => !which), ...(said.words ? changes(part, said.said.endsWith('fold')) : [])].filter((one) => one.kind === said.kind || (!said.value && !one.value)).map((one) => ({ part, one, true: holds(said, one) }))); // nothing is nothing in every unit
     const [right, others] = [all.filter(({ one, true: holds }) => holds && fits(said, one) && (near(said.value, one.value) || said.kind !== 'count' || shares(said, one) > 0)), all.filter((one) => !one.true)];
     const abroad = own.find((part) => part.foreign && part.figures.some(({ n, value }) => Number(n) === Number(said.n) || value === said.value));
     if (abroad) return { said, by: { said: said.said, n: said.n, kind: said.kind, nouns: said.nouns } };
     if (!right.length) return { said, why: 'unknown' };
-    const told = right.find(({ part }) => part.answer);
+    const told = right.find(({ part, one }) => part.answer.includes(one.said));
     const best = Math.max(...right.map(({ part }) => weight(part)));
     const top = right.filter(({ part }) => weight(part) === best);
     const elsewhere = told ? { said, why: 'unsure', by: told.one } : { said, why: 'elsewhere', from: top[0].part.line };
     const nouns = Math.max(...right.map(({ one }) => shares(said, one)));
-    const rivals = others.filter(({ one }) => said.kind !== 'count' || shares(said, one) > 0 || (!said.nouns.length && !one.nouns.length));
+    // Another figure that the line gives too, with its own noun, is no rival of this one.
+    const placed = (one) => said.alone && figures.some((other) => other !== said && !other.which && !other.pair === !one.pair && near(other.value, one.value) && (shares(other, one) > 0 || !one.nouns.length));
+    const rivals = others.filter(({ one }) => !placed(one) && !(said.years && said.lasted === 'for' && (!one.years || CHANGED.has(one.lasted))) && (said.kind !== 'count' || shares(said, one) > 0 || (!said.nouns.length && !one.nouns.length)));
     const meant = (part, by) => !right.some((one) => one.part === part) && weight(part) > best * by;
-    if (rivals.some(({ part }) => meant(part, 1.2))) return elsewhere;
+    const apart = rivals.some(({ part }) => meant(part, 1.2));
+    // "Owned the checkout app for 4 chains, and released it every 2 weeks": what stands with the figure is all in their line on releases. Whether "it" is the same app is theirs to say.
+    const beside = apart && (line.split(/[,;:]\s+|\s+and\s+/).find((piece) => piece.includes(said.said)) ?? '').replace(said.said, ' ');
+    if (apart && !(sharedWords(beside, beside) && right.some(({ part }) => sharedWords(beside, part.line) === sharedWords(beside, beside)))) return elsewhere;
     // "5 years of experience" is said of all their work. Whether it was all in what the line names is theirs to say.
     const career = !best && said.years && right.find(({ part }) => part.has.has(start('experience')));
     if (career) return { said, why: 'unsure', by: career.one };
     if (!best) return elsewhere;
-    const first = top.find(({ part, one }) => !rivals.some((other) => other.part === part && !unlike(said, other.one) && shares(said, other.one) >= shares(said, one) && inPlace(part, other.one) > inPlace(part, one) * 1.1));
+    // "Over 8 weeks, against 1 week before" has two lengths of time. The words right before or after one say which is meant.
+    // And where theirs gives a figure of before and one of now, "now" in front of this one says which.
+    const isNow = /\bnow\b/i.test((line.split(/[,;:]\s+/).find((piece) => piece.includes(said.said)) ?? '').split(said.said)[0]);
+    const same = (part, one) => (said.kind === 'time' && inTheirWords(line, said, part.line, one)) || (isNow && one.pair && one.role === 'to' && sharedWords(line, part.line) >= 2);
+    const first = top.find(({ part, one }) => same(part, one) || (one.did && shares(said, one) > 0 && ` ${flat(line)} `.includes(` ${flat(one.did)} `)) || !rivals.some((other) => other.part === part && !unlike(said, other.one) && (same(part, other.one) || (shares(said, other.one) >= shares(said, one) && inPlace(part, other.one) > inPlace(part, one) * 1.1))));
     if (!first) return elsewhere;
     // "The yearly bill" is not the monthly one.
-    const when = said.per ? (first.one.per ? [] : [said.per]) : first.part.periods.size ? [...periods] : [];
+    // In "before it was 40 kg a day, and now it is 25 kg" both are a day.
+    const alike = first.one.per || (COMPARED.test(first.part.line) && first.part.figures.some((one) => one.per === said.per && one !== first.one && shares(one, first.one) > 0));
+    const when = said.per ? (alike ? [] : [said.per]) : first.part.periods.size ? [...periods] : [];
     if (when.length && !when.some((period) => first.part.periods.has(period))) return elsewhere;
     // "40 nurses" where they have "40 screens for nurses" is the same thing in another word, or another thing. And a line that says more of a second
     // thing they did than of the one with the figure joins two true lines, or mixes them up. Only they know.
-    const open = (said.kind === 'count' && !nouns && said.nouns.length && first.one.nouns.length) || own.some((part) => meant(part, 2));
-    return { said, by: first.one, ...(open && { why: 'unsure' }) };
+    // In "web developer who taught physics for 9 years" the years are those of the teacher.
+    const [did, mine] = [first.one.who ?? '', line].map((text) => new Set(flat(text).match(/\p{L}[\p{L}\p{N}+#]*/gu)?.filter((word) => !LINK.test(word) && !CARRIES.has(word)).map(start)));
+    // "Models in dbt, about 90" where the 90 are people: what theirs counts has to stand on the line, and not with a figure of its own. A team counts people.
+    const counts = said.alone && said.kind === 'count' && !said.pair && (said.crew || first.one.nouns.length);
+    const other = counts && ((said.crew ? !first.one.crew && !first.one.nouns.some((noun) => CREW.test(noun)) : !first.one.nouns.some((noun) => words.has(noun))) || figures.some((one) => one !== said && near(one.value, said.value) && shares(one, first.one) > 0));
+    const open = apart || other || (said.lasted === 'for' && CHANGED.has(first.one.lasted)) || (did.size && ![...did].some((word) => mine.has(word))) || (said.kind === 'count' && !nouns && said.nouns.length && first.one.nouns.length) || own.some((part) => meant(part, 2));
+    return { said, by: first.one, counts: nouns > 0, ...(open && { why: 'unsure' }) };
   }
 }
 
@@ -228,8 +267,8 @@ export function stillInvented(invented, lines, history) {
   const found = lines.flatMap((line) => proofs(line, own).counted);
   return invented.filter((claim) => {
     const [one] = read(claim).figures;
-    const same = one ? found.filter(({ said }) => (said.kind === one.kind && near(said.value, one.value)) || ((one.alone || one.which) && said.n === one.said)) : [];
-    return !same.length || same.some(({ said, by, why }) => (why && why !== 'unsure') || (said.kind === 'count' && said.nouns.length > 0 && !shares(said, by)));
+    const same = one ? found.filter(({ said }) => (said.kind === one.kind && near(said.value, one.value)) || (!said.value && !one.value) || ((one.alone || one.which) && said.n === one.said)) : [];
+    return !same.length || same.some(({ said, by, counts, why }) => (why && why !== 'unsure') || (said.kind === 'count' && said.value > 0 && said.nouns.length > 0 && !shares(said, by) && !(counts && !by.nouns.length))); // "was 0" names nothing, and is no bigger with a name
   });
 }
 

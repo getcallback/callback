@@ -3,10 +3,11 @@ import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFile
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { awardsForRoom, buildCv, changesWork, withAwards, countedThere, headlineProblem, cvPayload, cvSchema, factFixes, joined, largerType, mixed, notProven, overTwoLines, publishCv, roomFor, roomForMore, sameNeeds, sameOpening, toldAfter, unheldTitles, unproven, unprovenVerbs, whyNoCv, withoutLines, withoutLong, withTold, workLeft, writeCv, isMade } from '../../agent/cv.mjs';
+import { awardsForRoom, buildCv, changesWork, withAwards, countedThere, headlineProblem, cvPayload, cvSchema, factFixes, joined, largerType, mixed, notProven, overTwoLines, publishCv, roomFor, roomForMore, sameNeeds, sameOpening, toldAfter, unheldTitles, unproven, unprovenVerbs, whyNoCv, withoutLines, withoutLong, withTold, workLeft, writeCv, isMade, yearsOfTools } from '../../agent/cv.mjs';
 import { sectionOrder, withDates } from '../../agent/grow.mjs';
 import { approvedCv, pagesFor, pagesOf } from '../../agent/person.mjs';
 import { goesOn, jobsOf, pageText } from '../../agent/cv-text.mjs';
+import { plainLines } from '../../agent/untrue.mjs';
 
 const approved = {
   candidate: { name: 'Asha Rao', title: 'AI Engineer' }, education: [{ title: 'BSc' }],
@@ -78,11 +79,13 @@ test('a CV cannot claim a rank, an employer, a tool, a project or a clearance th
   assert.equal(check({ projects: [{ name: '[Pine Search](https://pine.example)', badge: '', description: 'A search tool in Go for library catalogues' }] }).wrong, null);
 });
 
-test('a summary is offered only to someone whose last job was another kind of work', () => {
+test('a summary is offered only to someone whose last job, or most of whose years, were another kind of work', () => {
   const after = (...roles) => ({ experience: roles.map((role, i) => ({ role, company: 'Fern', dates: `${2020 - i} - ${2021 - i}`, bullets: [] })) });
   const changes = (title, ...roles) => changesWork(after(...roles), title);
   assert.deepEqual([changes('Software Developer', 'Physics Teacher'), changes('AI Engineer', 'Data Analyst'), changes('Backend Engineer', 'Career break', 'Physics Teacher')], [true, true, true]);
   assert.deepEqual([changes('Backend Engineer', 'Software Developer', 'Physics Teacher'), changes('Senior AI Engineer', 'ML Engineer'), changes('Software Developer', 'Internship'), changes('Software Developer')], [false, false, false, false]);
+  const teacher = (from) => ({ experience: [{ role: 'Junior Web Developer', company: 'Harbour', dates: `${from} - 2026`, bullets: [] }, { role: 'Physics Teacher', company: 'Fern', dates: '2016 - 2020', bullets: [] }] });
+  assert.deepEqual([changesWork(teacher(2025), 'Junior Frontend Engineer'), changesWork(teacher(2020), 'Junior Frontend Engineer')], [true, false], 'a first year as a developer does not explain the years before');
   assert.ok(!('summary' in cvSchema(approved).properties) && 'summary' in cvSchema(approved, [], null, true).properties);
 });
 
@@ -190,6 +193,45 @@ test('what stands under Projects is what they made, when its line has no verb an
   assert.deepEqual([made('A web app in React where 60 students log the night sky'), made('Maintains a web app in React'), made('A web app in React, made with two friends'), isMade({ sourceLine: 'Star Log -- A web app' }, null)], [true, false, false, false]);
 });
 
+test('true lines in other words than theirs stay, and each one that says more is refused', () => {
+  const theirs = ['- Made a key list for the workshop in Airtable, used by the 3 technicians in place of a paper logbook that went missing', '- The office used tablets in place of a paper logbook', '- Led a choir of 30 singers', '- Taught chemistry to 90 pupils', '- My manager led a school',
+    '- Garden Map: the pump was failing at night because the timer was always on. i changed so it runs every 20 minutes. after that the neighbours stop complaining', '- Garden Map: the lamp was failing at night because the cable was old. the vendor changed it, after that the neighbours stop complaining',
+    '- Said by them on 2026-12-01: "before it was letters in the lockers mostly. we have about 90 families, most of them use it"'];
+  const site = (description) => ({ projects: [{ name: 'Site for the chess club', description }] });
+  const left = (line, i, added, { summary, description = 'made one small site with the dates and the club news' } = {}) => notProven({ invented: [], unsupportedFacts: [{ kind: 'drift', value: line, line, sourceLine: theirs[i].slice(2), added }] },
+    { summary, experience: [], projects: [{ name: 'Site for the chess club', description: 'A site', bullets: [line] }] }, theirs, site(description)).unsupportedFacts.flatMap((fact) => fact.added);
+  assert.deepEqual([left('Replaced a paper logbook with a key list in Airtable for 3 technicians', 0, ['replaced']), left('Replaced a paid key system with a key list in Airtable', 0, ['replaced']), left('Replaced a paper logbook with tablets', 1, ['replaced'], { description: 'made with two friends' })], [[], ['replaced'], ['replaced']]);
+  assert.deepEqual([left('Moved club news onto the site; before, it was mostly letters in lockers', 7, ['moved']), left('Moved club payments onto the site', 7, ['moved']), left('Moved the site to letters', 7, ['moved'])], [[], ['moved'], ['moved']]);
+  assert.deepEqual([left('Made for a club with about 90 families', 7, ['made']), left('Led a club with about 90 families', 7, ['led']), left('Made for a club with about 90 families', 7, ['made'], { description: 'made with two friends' })], [[], ['led'], ['made']]);
+  assert.deepEqual([left('Fixed the pump that was failing at night', 5, ['fixed']), left('Ended the complaints about the pump, changed the timer to every 20 minutes', 5, ['ended', 'changed']), left('Fixed the lamp that was failing at night', 6, ['fixed']), left('Designed the timer of the pump', 5, ['designed'])], [[], [], ['fixed'], ['designed']]);
+  const summary = 'Web developer. Before that, taught chemistry for 6 years, led a choir and led a school';
+  assert.deepEqual([left('Before that, taught chemistry for 6 years, led a choir', 3, ['taught', 'led'], { summary: 'Web developer. Before that, taught chemistry for 6 years, led a choir.' }), left('led a school', 4, ['led'], { summary }), left('Led a choir', 3, ['led'])], [[], ['led'], ['led']]);
+});
+
+test('a tool with its parts in brackets is theirs when one line of theirs has all of them', () => {
+  const left = (value, ...own) => notProven({ invented: [], unsupportedFacts: [{ kind: 'tool', value }] }, { experience: [], projects: [] }, own).unsupportedFacts.map((fact) => fact.value);
+  const [one, two] = ['hybrid search (bm25 + embeddings)', 'hybrid search (bm25 + splade)'];
+  assert.deepEqual([left(one, '- Built RAG over 60k recipes, hybrid BM25 + embeddings'), left(two, '- Built RAG over 60k recipes, hybrid BM25 + embeddings'), left(one, '- Used BM25', '- Hybrid car with embeddings'), left(one, '- I have not tried hybrid BM25 + embeddings')], [[], [two], [one], [one]]);
+});
+
+test('"lowered by 60%" is their "cut by 60%", and "raised by 60%" is not', () => {
+  const own = ['- Cut the baking time by 60% with a second oven'];
+  const left = (verb) => unprovenVerbs({ line: `${verb} the baking time by 60% with a second oven`, sourceLine: own[0].slice(2), added: [verb.toLowerCase()] }, own);
+  assert.deepEqual([left('Lowered'), left('Raised')], [[], ['raised']]);
+});
+
+test('an A/B test in their history says that they measured, and nothing else does', () => {
+  const theirs = ['- A/B test on 10% traffic: wrong orders down 23%, rolled out to all', '- Wrong orders down 23% after the new form'];
+  const left = (line, i, verb) => unprovenVerbs({ line, sourceLine: theirs[i].slice(2), added: [verb] }, theirs);
+  assert.deepEqual([left('Measured wrong orders down 23% in an **A/B test** on 10% of traffic', 0, 'measured'), left('Measured wrong orders down 23%', 1, 'measured'), left('Measured wrong orders down 23% in an A/B test', 1, 'measured'), left('Led an A/B test on 10% of traffic', 0, 'led')], [[], ['measured'], ['measured'], ['led']]);
+});
+
+test('"brought down by 60%" is their "cut by 60%", and never the other way', () => {
+  const own = ['- Cut the baking time by 60% with a second oven', '- Raised the baking time by 60% with a slower oven'];
+  const left = (line, i) => unprovenVerbs({ line, sourceLine: own[i].slice(2), added: ['brought'] }, own);
+  assert.deepEqual([left('Brought the **baking time down by 60%** with a second oven', 0), left('Brought the baking time up by 60% with a second oven', 0), left('Brought in a second oven', 0), left('Brought the baking time down by 60% with a slower oven', 1)], [[], ['brought'], ['brought'], ['brought']]);
+});
+
 test('two true lines in one are theirs to check, and a stronger verb is not', () => {
   const own = '- Cut the endpoint to 140 ms by removing a lock and batching writes\n- Solved 350+ problems on LeetCode\n- Helped with the launch';
   assert.equal(joined({ kind: 'drift', value: 'own the ledger; removed a lock and batched writes', added: ['removed', 'batched'] }, own), true);
@@ -251,6 +293,10 @@ test('a line that brings one project together is not theirs to check, and one th
   // The engine reads the page without its markup, which leaves a space before a comma.
   assert.deepEqual(mixed([`${one}. Kept it in step with Redux , and with sorting`, two], payload, facts), ['Kept it in step with Redux, and with sorting.', two]);
   assert.deepEqual(mixed([one], { experience: [{ bullets: [one] }], projects: [] }, facts), []);
+  const told = '## What they told me\n\n- Said by them on 2026-12-28: "the same cabin got sold two times, about 15 times a week in summer 2018. I fixed the bug. I stopped 9 of those early"';
+  const says = (line) => mixed([line], { experience: [{ bullets: [line] }], projects: [] }, told);
+  assert.deepEqual(says('Fixed a bug that sold the same cabin twice, about 15 times a week in summer 2018, and stopped 9 cases early'), []);
+  for (const lie of ['Fixed a bug that sold the same cabin twice, about 15 times a week in summer 2019', 'Fixed a payment bug that sold the same cabin twice']) assert.deepEqual(says(lie), [lie]);
 });
 
 test('a rejected claim goes back with what the history says', () => {
@@ -291,16 +337,18 @@ test('a CV without an email takes the one they told me, and says what is missing
   assert.match((await buildCv(other, files)).needs, /^Your CV says ".*2019 - now", and cv\.md does not say that any more/i);
   writeFileSync(path.join(root, 'config', 'profile.yml'), 'candidate:\n  full_name: "Tara Quill"\n  email: "tara@example.com"\n  phone: "+91 90000 00000"\n');
   assert.deepEqual([approvedCv(root).candidate.email, approvedCv(root).candidate.phone], ['tara@example.com', '+91 90000 00000']);
-  // A page with little on it is printed larger, unless they chose a size. One that is nearly full stays as it was.
-  const [short, sized] = [() => readFileSync(files.html, 'utf8').includes('--font-size: 10pt;'), { ...cv, candidate: { ...cv.candidate, email: 'tara@example.com' } }];
+  // A page with little on it is printed larger and with more air, unless they chose a size, and says how full it is at the usual one. One that is nearly full stays as it was.
+  const [short, sized] = [() => readFileSync(files.html, 'utf8').includes('--font-size: 10pt; --air: 2;'), { ...cv, candidate: { ...cv.candidate, email: 'tara@example.com' } }];
   const roomy = await buildCv(sized, files);
-  assert.deepEqual([short(), roomy.fill < 70], [true, true], JSON.stringify(roomy));
-  // 420 letters: three lines in the usual type, and four in the larger one, which is what they see.
-  const summary = `Engineer who ${Array(7).fill('built the search that 200 people use every day to find a claim').join(', ')}.`.slice(0, 420);
-  assert.match((await buildCv({ ...sized, summary }, files)).polish, /"Engineer who .* runs to 4 lines \(limit 3\)/);
+  assert.deepEqual([short(), roomy.polish.includes(`${roomy.fill}% `)], [true, true], JSON.stringify(roomy));
+  // 390 letters: three lines in the usual type, and four in the larger one. So the type stays, and only the air grows.
+  const summary = `Engineer who ${Array(7).fill('built the search that 200 people use every day to find a claim').join(', ')}.`.slice(0, 390);
+  assert.doesNotMatch((await buildCv({ ...sized, summary }, files)).polish ?? '', /Line check/);
+  assert.deepEqual([short(), readFileSync(files.html, 'utf8').includes('--air: 2;')], [false, true]);
+  assert.match((await buildCv({ ...sized, summary: `${summary} ${summary}` }, files)).polish, /"Engineer who .* runs to \d lines \(limit 3\)/);
   const many = Array.from({ length: 40 }, (_, i) => lines[i % 3]);
   const full = await buildCv({ ...sized, experience: [{ ...cv.experience[0], bullets: many }] }, files);
-  assert.deepEqual([short(), full.fill >= 70], [false, true], JSON.stringify(full));
+  assert.deepEqual([short(), full.fill >= 75], [false, true], JSON.stringify(full));
   writeFileSync(path.join(root, 'config', 'profile.yml'), 'style:\n  font_size: 9pt\n');
   assert.equal(largerType(), null);
   writeFileSync(path.join(root, 'config', 'profile.yml'), 'candidate:\n  email: "jane@example.com"\n');
@@ -348,6 +396,15 @@ test('a result against the old way, one that another line of theirs settles, and
   assert.deepEqual(left('Reduced prep of release notes from ~2.5 days to 20 minutes per month by shipping Relay', own[6].slice(2), 'reduced'), []);
 });
 
+test('ordinary words for what they did open a line: held with a team, took part in, and a 1 that has a unit', () => {
+  const own = ['- **Canteen page** -- The page was taking 9 seconds at noon. I found that it was doing one query for each guest, changed it to one query, after that it took under 1 second',
+    '- Participated in code reviews and mentoring of 2 juniors', '- Responsible for the yearly recovery exercise with the SRE team, failover time 47 minutes -> 6 minutes'];
+  const left = (line, i, ...added) => unprovenVerbs({ line, sourceLine: own[i].slice(2), added }, own);
+  assert.deepEqual([left('Cut the page from 9 seconds to under 1 second at noon', 0, 'cut'), left('Raised the page from 9 seconds to under 1 second at noon', 0, 'raised')], [[], ['raised']]);
+  assert.deepEqual([left('Mentored 2 juniors and took part in code reviews', 1, 'took'), left('Led code reviews and took part in mentoring of 2 juniors', 1, 'led', 'took')], [[], ['led']]);
+  assert.deepEqual([left('Brought failover time from 47 minutes to 6 in the yearly exercise held with the SRE team', 2, 'held'), left('Held the SRE team together', 2, 'held')], [[], ['held']]);
+});
+
 test('a page whose lines open with the same word is sent back once, and two may', () => {
   assert.equal(sameOpening(['Built a queue', '**Built** a cache', 'Cut the wait from 9 seconds to 2', 'Ran the rota']), null);
   assert.match(sameOpening(['Built a queue', '**Built** a cache', 'built a parser', 'Ran the rota']), /3 lines open with "built"/);
@@ -385,9 +442,9 @@ test('a line can open with the result when their own words give the before and t
 
 test('the writer is told how many lines the page has for what it chooses', () => {
   const job = { bullets: [], context: 'What they make' };
-  assert.equal(roomFor({ page_format: 'a4', experience: [job, { bullets: [] }], skills: [{}], education: [{}] }), 56 - 6 - 3 - 1);
+  assert.equal(roomFor({ page_format: 'a4', experience: [job, { bullets: [] }], skills: [{}], education: [{}] }), 52 - 6 - 3 - 1);
   assert.ok(roomFor({ page_format: 'letter', experience: [job], education: [{}] }) < roomFor({ page_format: 'a4', experience: [job], education: [{}] }));
-  assert.equal(roomFor({ page_format: 'a4', experience: [job] }, 2) - roomFor({ page_format: 'a4', experience: [job] }), 56, 'a second page is all room');
+  assert.equal(roomFor({ page_format: 'a4', experience: [job] }, 2) - roomFor({ page_format: 'a4', experience: [job] }), 52, 'a second page is all room');
 });
 
 test('after the last try a line I cannot prove comes off the page, and without a page they hear what to change', async (t) => {
@@ -416,6 +473,8 @@ test('after the last try a line I cannot prove comes off the page, and without a
   assert.deepEqual([plead.page.includes(plea), plead.page.includes('downtime'), plead.left], [false, true, []]);
   assert.doesNotMatch((await said(draft('Built the visa sponsorship portal for 300 employers'))).heard[0] ?? '', /own permit/);
   assert.doesNotMatch((await said(draft(plea), { wish: 'Say on it that I need visa sponsorship' })).heard[0] ?? '', /own permit/);
+  const answered = 'I will move to Lisbon as soon as I have the job and the visa, about 3 months';
+  assert.match((await said({ ...draft(lines[1]), summary: `${answered}.` }, { wish: withTold([{ about: 'Based in Lisbon', words: answered }], null), asked: null })).heard[0], /own permit/, 'an answer that speaks of a visa is no wish to have it on the page');
   let heard;
   await writeCv({ number: '7', job: { title: 'Engineer', company: 'Lumen Labs' }, post: 'Search', evaluation: {}, stillWanted: () => false, ask: async ({ check }) => { heard = await check({ ...draft('x'), experience: [], asks: [] }, 0); } });
   assert.match(heard, /none of their jobs/, 'a page without one of their jobs is no CV');
@@ -425,6 +484,13 @@ test('after the last try a line I cannot prove comes off the page, and without a
   writeFileSync(path.join(root, 'cv.md'), own.replace('## Work Experience', '## Summary\n\nResearch assistant who built the search. I explain hard things in plain words.\n\n## Work Experience'));
   const fine = { ...draft(lines[1]), experience: roles.map((job) => ({ job: `${job.role}, ${job.company}`, bullets: job.bullets })) };
   assert.match((await write(fine)).left_out[0].why, /Ask for it back/);
+  // A half-empty page is asked for again when strong proof was left out for room, and not for a detail that would only fill it.
+  const again = async (for_room) => { let wrong; await writeCv({ number: '7', job: { title: 'Engineer', company: 'Lumen Labs' }, post: 'Search', evaluation: {}, stillWanted: () => false, ask: async ({ check }) => { wrong = await check({ ...fine, left_out: [{ what: 'The two days with the log', why: 'A story for the interview', for_room, weak: false }] }, 0); } }); return wrong; };
+  assert.equal(await again(false), null);
+  assert.match(await again(true), /Page fill/);
+  // A page for a job in the United States is on their paper, and one that is only changed stays on the paper it is on.
+  const paper = async (more) => { const { json } = await writeCv({ number: '7', job: { title: 'Engineer', company: 'Lumen Labs' }, post: 'Search', evaluation: { where: { countries: ['United States'] } }, ...more, ask: async ({ check }) => { await check(fine, 4); return fine; } }); return JSON.parse(readFileSync(path.join(root, json), 'utf8')).page_format; };
+  assert.deepEqual([await paper({}), await paper({ now: cv, wish: 'Say less' }), await paper({ evaluation: {} })], ['letter', 'a4', 'a4']);
   assert.deepEqual((await write({ ...fine, summary: 'Research assistant who built the search that 200 people use every day.' })).left_out, []);
   const offered = async (more) => { let schema; await writeCv({ number: '7', job: { title: 'Research Assistant', company: 'Lumen Labs' }, post: 'Search', evaluation: {}, stillWanted: () => false, ask: async (asked) => { schema = asked.schema; await asked.check(fine, 4); }, ...more }); return 'summary' in schema.properties; };
   assert.deepEqual([await offered({}), await offered({ wish: 'Say at the top what I am, in one sentence' }), await offered({ now: { ...cv, summary: 'Research assistant.' } })], [false, true, true], 'the same kind of work needs none, unless they ask for it or have it already');
@@ -456,6 +522,7 @@ test('a page is written again for the room on it only when the room shows and so
   const polish = 'Page fill: 70% of the page is used. Line check: one line ends in a single word.';
   assert.equal(workLeft({ polish, fill: 70 }, 5), polish);
   assert.equal(workLeft({ polish, fill: 70 }, 3), 'Line check: one line ends in a single word.', 'three more bullets do not fill it');
+  assert.deepEqual([workLeft({ polish, fill: 42 }, 1), workLeft({ polish, fill: 42 }, 0)], [polish, 'Line check: one line ends in a single word.'], 'on a half-empty page anything helps');
   assert.equal(workLeft({ polish, fill: 89 }, 5), 'Line check: one line ends in a single word.');
   assert.equal(workLeft({ polish, fill: 70 }, 0), 'Line check: one line ends in a single word.');
   assert.equal(workLeft({ polish: 'Page fill: 88% of the page is used.', fill: 88 }, 5), null);
@@ -510,4 +577,27 @@ test('a job that goes on is known by every way people write it', () => {
     assert.ok(goesOn(dates), dates);
   }
   assert.ok(!goesOn('2019 - 2021') && !goesOn('2 months') && !goesOn(''));
+});
+
+test('where the jobs fill little of the page, a project has bullets, and each is held to what a bullet of a job is', () => {
+  const job = (n) => ({ company: 'Kite', role: 'Intern', dates: '2025', bullets: Array(n).fill('Fixed the search') });
+  const tide = { name: 'Tide Tables', badge: '', description: 'Draws the tides of 70 years' };
+  const offered = (jobs, projects = [tide], more = []) => 'bullets' in cvSchema({ experience: jobs, projects }, [], null, false, ...more).properties.projects.items.properties;
+  assert.deepEqual([offered([]), offered([job(8)]), offered([job(9)]), offered([job(9)], [tide], [true]), offered([], [])], [true, true, false, true, false]);
+  const data = { headline: 'Intern', experience: [], projects: [{ ...tide, bullets: ['Read 41 harbours by hand', 'Chose a map over a list'] }], awards: [], certifications: [], skills: [], asks: [], left_out: [] };
+  const page = cvPayload({ candidate: {}, experience: [], projects: [tide] }, data);
+  assert.deepEqual(plainLines(page), ['Tide Tables: Draws the tides of 70 years', 'Read 41 harbours by hand', 'Chose a map over a list']);
+  assert.match(pageText(page), /^Tide Tables: Draws the tides of 70 years\n- Read 41 harbours by hand\n- Chose/m);
+  const kept = ({ projects: [{ bullets }] }) => bullets;
+  assert.deepEqual(kept(withoutLines(data, ['41'], { experience: [], candidate: {} })), ['Chose a map over a list'], 'the line goes and the project stays');
+  assert.deepEqual(kept(withoutLong(data, overTwoLines('Line check: "Chose a map…" runs to 3 lines (limit 2)', data))), ['Read 41 harbours by hand']);
+  const named = (own) => cvPayload({ candidate: {}, experience: [], projects: [{ ...tide, name: own }] }, { ...data, projects: [{ ...tide, name: '[Tide Tables](https://example.com/found)' }] }).projects[0].name;
+  assert.deepEqual([named('Tide Tables'), named('[Tide Tables](https://example.com/own)')], ['[Tide Tables](https://example.com/found)', '[Tide Tables](https://example.com/own)'], 'an address found in their history stays, and their own link wins');
+});
+
+test('years in a headline stand only beside tools they used at work for that long', () => {
+  const their = { experience: [{ role: 'Software Developer', company: 'Fern', dates: '2015 - 2020', bullets: ['Built the booking page in Java'] }, { role: 'Software Developer', company: 'Pine', dates: '2012 - 2015', bullets: ['Made shops in PHP and Java'] }] };
+  const wrong = (headline, facts = '') => yearsOfTools(headline, their, facts);
+  assert.match(wrong('Software Developer, about 8 years: Java, PHP, React'), /8 years of PHP and of React, and their jobs show fewer/);
+  assert.deepEqual([wrong('Software Developer, about 8 years: Java'), wrong('Software Developer: Java, React'), wrong('Software Developer, 8 years'), wrong('Software Developer, 8 years: Java, PHP', '- PHP for 8 years, also for friends')], [null, null, null, null]);
 });

@@ -74,7 +74,7 @@ const factFor = (facts, field) => {
 };
 
 /** The letter as it is sent. The kit keeps only its body. */
-const fullLetter = (kit, profile) => (kit?.letter ? `Hi ${kit.company} team,\n\n${kit.letter.trim()}\n\nKind regards,\n${words(profile?.candidate?.full_name)}`.trim() : "");
+const fullLetter = (kit, profile) => (kit?.letter ? `Hi ${kit.letter_to ?? `${kit.company} team`},\n\n${kit.letter.trim()}\n\nKind regards,\n${words(profile?.candidate?.full_name)}`.trim() : "");
 
 const isConsentBox = (field) => field.type === "checkbox" && [field.label, ...(field.options ?? [])].some((text) => sensitiveCategory(text) === "consent");
 

@@ -55,7 +55,7 @@ export function pageText(cv) {
   const facts = ({ title, org, year, description }) => [title, org, year, description].filter(Boolean).join(', ');
   const LINES = {
     experience: (job) => [[job.role, job.company, job.dates].filter(Boolean).join(', '), job.context, ...job.bullets.map((bullet) => `- ${bullet}`)],
-    projects: (project) => [`${project.name}${project.badge ? ` (${project.badge})` : ''}`, project.description].filter(Boolean).join(': '),
+    projects: (project) => [[`${project.name}${project.badge ? ` (${project.badge})` : ''}`, project.description].filter(Boolean).join(': '), ...(project.bullets ?? []).map((bullet) => `- ${bullet}`)],
     education: facts, certifications: facts, awards: ({ title, org }) => facts({ title, org }),
     skills: (skill) => [skill.category, skill.items].filter(Boolean).join(': '),
   };

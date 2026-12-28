@@ -50,7 +50,7 @@ export function Send({ application, replies, message, people, main = true, name 
     if (!(await flush())) return;
     // Once they know, this application is over. That goes first: it can be sent again, and each line in the log is one message.
     const wrong = (message.purpose === "withdraw" ? await send("/api/status", "POST", { n: row, expectStatus: application.status, expectReport: application.report_link, status: "Discarded" }) : null)
-      ?? (await send("/api/followups/log", "POST", { appNum: row, company, role: title, channel: message.channel, notes: name }));
+      ?? (await send("/api/followups/log", "POST", { appNum: row, company, role: title, channel: message.channel, notes: name, n, message: message.at }));
     setProblem(wrong);
     if (!wrong) router.refresh();
   };
@@ -75,7 +75,7 @@ export function Send({ application, replies, message, people, main = true, name 
 /** `test`: only my reply about a test beside an offer, and without it only the rest. */
 export function SentToday({ application, test = false }: { application: Application; test?: boolean }) {
   const last = [...application.sent].reverse().find((sent) => sent.num !== null && sent.date === today() && Boolean(sent.test) === test);
-  return last ? <Done title="You wrote to them today." path="/api/followups/log" body={{ num: last.num }} /> : null;
+  return last ? <Done title="You wrote to them today." path="/api/followups/log" body={{ num: last.num, n: application.n }} /> : null;
 }
 
 /** Ask for a message. `purpose`: why, which I have chosen. `first`: who it goes to when they choose nobody. `until`: the day to ask for, which they can change. `fixed`: the words are always the same, so nothing can be added to them here. `main`: nothing else on the page is more pressing. */

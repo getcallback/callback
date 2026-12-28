@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/field";
 import { Note } from "@/components/ui/note";
 import { cn } from "@/lib/cn";
-import { byFacts, getAt, lineSaying } from "@/lib/cv-page/edits.mjs";
+import { byFacts, getAt, lineSaying, onlyListed } from "@/lib/cv-page/edits.mjs";
 import { putOnPage, standing } from "@/lib/cv-page/left-out.mjs";
 import { plain } from "@/lib/cv-page/paper.mjs";
 import type { Cv, LeftOut } from "@/lib/cv-page/types";
@@ -42,7 +42,7 @@ export function SidePanel({ cv, dirty, jobId, company, asks, leftOut, picked, on
   };
 
   const needs = asks.map(({ need, line }) => ({ need, path: lineSaying(cv, line), facts: byFacts(cv, line) }));
-  const proven = needs.filter(({ path, facts }) => path || facts).length;
+  const proven = needs.filter(({ path, facts }) => (path && !onlyListed(path)) || facts).length;
   return (
     <>
       <form onSubmit={ask} className="px-5 py-6">
@@ -70,7 +70,7 @@ export function SidePanel({ cv, dirty, jobId, company, asks, leftOut, picked, on
                   {path ? (
                     <button type="button" aria-pressed={on} onClick={() => onPick(on ? null : need, on ? null : path)} className="row block w-full text-left text-sm aria-pressed:bg-wash">
                       <span className="font-medium">{need}</span>
-                      <span className="line-clamp-2 text-xs text-quiet">{plain(getAt(cv, path))}</span>
+                      <span className={cn("line-clamp-2 text-xs", onlyListed(path) ? "text-careful" : "text-quiet")}>{onlyListed(path) ? "Only in your list of skills" : plain(getAt(cv, path))}</span>
                     </button>
                   ) : (
                     <div className="px-3 py-2 text-sm"><span className="font-medium">{need}</span><span className={cn("block text-xs", facts ? "text-quiet" : "text-careful")}>{facts ? { dates: "Your dates show it", studies: "Your education shows it" }[facts] : "Nothing on the page proves this"}</span></div>

@@ -8,7 +8,7 @@ import { buildCv, draftFiles, publishCv } from './cv.mjs';
 import { site } from './grow.mjs';
 import { loadKit, readJson, saveKit } from './kits.mjs';
 import { approvedCv, pagesFor, readProfile } from './person.mjs';
-import { letterWithPermit, permitWords } from './sponsor.mjs';
+import { letterWithPermit, permitWords, placeFor } from './sponsor.mjs';
 
 const LABELS = { email: 'Email', phone: 'Phone', location: 'Location', linkedin: 'LinkedIn', github: 'GitHub', portfolio: 'Portfolio' };
 const LINKS = new Set(['linkedin', 'github', 'portfolio']);
@@ -55,7 +55,7 @@ export function withDetails(cv, approved, study, root) {
   const { line: permit } = permitWords(study?.where, readProfile(root).location);
   const experience = cv.experience?.map((job) => { const { dates, location } = sameJob(job, cv.experience, approved.experience); return { ...job, dates: dates || job.dates, ...(location !== undefined && { location }) }; });
   const education = cv.education?.map((one) => ({ ...one, year: approved.education?.find(({ title, org }) => title === one.title && org === one.org)?.year || one.year }));
-  return { ...cv, candidate: { ...kept, ...details, ...(permit && { permit }) }, experience, ...(education && { education }) };
+  return { ...cv, candidate: { ...kept, ...details, ...(details.location && { location: placeFor(details.location, study?.where, root) }), ...(permit && { permit }) }, experience, ...(education && { education }) };
 }
 
 const detailsOf = ({ candidate, experience = [], education = [] }) => [...SHOWN.map((field) => candidate[field]), ...experience.flatMap(({ dates, location }) => [dates, location]), ...education.map(({ year }) => year)].map((one) => one || null);

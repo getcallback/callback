@@ -108,6 +108,9 @@ const waitsForMore = (answers, id) => Boolean(answers[id]?.read?.follow_up && !a
 
 const joinLists = (a = [], b = []) => [...new Set([...a, ...b])];
 
+/** "Only full-stack" takes the place of the work they named before. "Full-stack too", or full-stack on its own, comes on top of it. */
+const takesPlace = (said) => /\binstead\b|\b(?:only|just)\b(?!\s+(?:if|when|in|at|for|with|from|on|as|remote))/i.test(said) && !/\b(?:too|also|as well|both)\b/i.test(said);
+
 /** An answer in their own words, without the part that holds their pay: these words go into notes that every writer reads. */
 function withoutPay({ said, read }) {
   const pay = [read?.goal, read?.floor, read?.current].filter(Boolean).map(flat);
@@ -151,6 +154,7 @@ export function factsOf(m) {
 
   const country = details.country || first('where', (a) => a.country)?.country || intro?.country || '';
   const work = first('work', (a) => a.work?.length || a.own || a.titles?.length);
+  const before = answers['work+'] && !takesPlace(answers['work+'].said) ? said('work') : null;
   // Asked, and still no place to go by: remote, or an office where they live. The last page shows it.
   const where = first('where', (a) => a.remote === true || a.cities?.length) ?? (answers.where && !waitsForMore(answers, 'where') ? { remote: said('where')?.remote !== false, cities: [intro?.abroad?.country, intro?.city].filter(Boolean).slice(0, 1) } : null);
   // Every country they would work in, with what they said about a permit there. Without an answer it is null, and never guessed.
@@ -184,7 +188,7 @@ export function factsOf(m) {
   const left = Boolean(when.left) || when.notice === 0; // no job to leave, so no notice either
   return {
     contact, country, years: details.years ?? intro?.years ?? null, doctorate: intro?.doctorate ?? null,
-    tracks: work?.work ?? [], titles: work?.titles ?? [], own: work?.own ?? null, remote: where?.remote === true, from, base, cities: where?.cities ?? [], permits, office: first('where', (a) => a.office_days)?.office_days ?? null,
+    tracks: joinLists(before?.work, work?.work), titles: joinLists(before?.titles, work?.titles), own: before?.own ?? work?.own ?? null, remote: where?.remote === true, from, base, cities: where?.cities ?? [], permits, office: first('where', (a) => a.office_days)?.office_days ?? null,
     dayTold, permitEnds: /^(?:open|tied|need)$/.test(permits[country]) ? answers[`permit:${country}`]?.ends ?? dayTold?.on ?? null : null,
     goal, payWords, floor, current: details.current ? payIn(details.current, country)?.words ?? details.current : pay('', 'current', country),
     rules: all('rules'), avoid: all('avoid'), left, notice: when.notice ?? (left ? 0 : null), start: when.start || '',

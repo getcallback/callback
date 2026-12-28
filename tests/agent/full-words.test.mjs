@@ -32,19 +32,26 @@ test('what they copied stays: a quote, a choice on a form, a name', () => {
 // Any mark an apostrophe is written with: straight, curly, escaped in a string, or as HTML.
 const MARK = String.raw`(?:\\?['’]|&(?:apos|rsquo|#39|#x27);)`;
 const SHORT = new RegExp(String.raw`(?<![\p{L}\p{N}_])(?:\p{L}+n${MARK}t|I${MARK}m|\p{L}+${MARK}(?:re|ve|ll)|(?:I|you|we|they|he|she|it|that|there|here|what|who|where|when|how|why|let|this)${MARK}[sd]|\p{L}+${MARK}(?:s (?:been|not|an?|the|got|going to)|d (?:be|have|like|love|rather)))(?![\p{L}\p{N}])`, 'giu');
-const READ = ['agent', 'web/src', 'site', 'modes', 'desktop', 'config', 'templates/states.yml', 'templates/voice-dna.template.md', 'README.md', 'CONTRIBUTING.md', 'CREDITS.md', 'docs/DESIGN.md', 'web/README.md', 'setup.mjs', 'install.sh'];
+const READ = [':!tests', ':!web/tests'];
 /** Somebody else's words, and lists of what others write. Everything else is ours. */
 const THEIRS = {
   'agent/claude.mjs': ["can't help with this"], // what Claude says when it refuses
   'web/src/lib/apply/blank-unknown.mjs': ["|don't|"], // how a form asks
   'web/src/lib/apply/told-once.mjs': [" what's "], // and this
+  // What a company, a job board or a CV says, for the engine to know it by.
+  'engine/invite-match.mjs': ["|don't|"],
+  'engine/learn.mjs': ["|I've|"],
+  'engine/lib/invite-evidence.mjs': ["Don't forget to schedule", "|we're)"],
+  'engine/liveness-core.mjs': ["we're|", "can't|", "can't view this job because it's not"],
+  'engine/posting-guard.mjs': [`"Don't", 'Don\\u2019t'`, `anyCase("don't")`, "|don't|"],
+  'engine/verify-cv-facts.mjs': ["I'd built"],
 };
 
 test('nothing a person can read here has a contraction', () => {
   const root = fileURLToPath(new URL('../..', import.meta.url));
   for (const short of ["'It’s ready'", "'no, I don't'", "you\\'re", 'I&rsquo;m', 'It&apos;s', "the role's not", "they'd"]) assert.equal(short.match(SHORT)?.length, 1, `the check misses ${short}`);
   assert.equal("the company's own page, O'Brien's team, the engineers' room, one's".match(SHORT), null);
-  const files = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', ...READ], { cwd: root, encoding: 'utf8' }).split('\0').filter((file) => /\.(?:mjs|js|tsx?|md|html|css|json|ya?ml|sh|swift|webmanifest)$/.test(file) && file !== 'agent/full-words.mjs');
+  const files = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', '.', ...READ], { cwd: root, encoding: 'utf8' }).split('\0').filter((file) => /\.(?:mjs|js|tsx?|md|html|css|json|ya?ml|sh|ps1|swift|webmanifest|gitignore)$/.test(file) && file !== 'agent/full-words.mjs');
   assert.ok(files.length > 400);
   const found = files.flatMap((file) => {
     const text = (THEIRS[file] ?? []).reduce((all, words) => all.replaceAll(words, ''), readFileSync(path.join(root, file), 'utf8'));

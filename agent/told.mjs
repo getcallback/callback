@@ -2,8 +2,9 @@
 import path from 'node:path';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
 import { asksPresentPay, sensitiveCategory } from '../web/src/lib/apply/sensitive-questions.mjs';
+import { namesPay } from '../web/src/lib/money.mjs';
 import { inTheirWords, yearsWords } from '../web/src/lib/you/start.mjs';
-import { flat, sentences } from './grounding.mjs';
+import { flat, historyLines, numbers, sentences, sharedWords } from './grounding.mjs';
 import { listSessions, loadStories, TO_CONFIRM, withoutUnconfirmed } from './interview.mjs';
 import { allKits, readJson, readText, sameQuestion } from './kits.mjs';
 import { experienceOf, hidePrivatePay, history, houseRules, noticeWords, profileSections, readProfile, whyLooking } from './person.mjs';
@@ -39,14 +40,32 @@ const inFiles = (root) => [readText(path.join(root, 'article-digest.md')).trim()
 
 /** All of it, for whoever asks next. `practice`: false where it is proof for a CV, because in a practice they also say what they would do. */
 export const everythingTold = (root = getCallbackRoot(), { practice = true } = {}) => [hidePrivatePay(inFiles(root), root), toldElsewhere(root, { practice })].filter(Boolean).join('\n');
+/** What a question of mine is about, in front of the answer: the project it names, or the line of their CV whose figure it repeats. "Your forecast cut waste by 21%. Over how long?" makes "6 months" the time of the forecast. */
+function aboutWhat(question, lines) {
+  const line = lines.find((one) => numbers(one).some((n) => !/^(?:\d|(?:19|20)\d\d)$/.test(n) && numbers(question).includes(n)) && sharedWords(question, one, ['minutes hours days weeks months years']) >= 2);
+  const name = lines.map((one) => one.match(/^- \*\*([^*:]{3,60})\*\* (?:\(|--|—)/)?.[1]).find((one) => one && ` ${flat(question).replace(/[^\p{L}\p{N} ]/gu, ' ')} `.includes(` ${flat(one)} `));
+  return line || name ? `${(line ?? name).replaceAll('**', '').replace(/^\W+/, '').replace(/[\s.;:]+$/, '')}: ` : '';
+}
 /** The same without my questions and without what they keep out, because no fact about them comes from either. Only after a plain "Yes" is the question itself what they said, and "3" says how many years only with the question that asked for them. */
-export const theirWords = (told) => told.replace(/^## Claims To Keep Out\n[\s\S]*?(?=^#{1,2} |^<|(?![\s\S]))/gm, '').replace(/^(\W*|- .+?: )Asked "(How many years\b[^"\d]*)" (?:Said by them on \S+ )?"([1-9][\d.]*)\+?(?: years?)?\.?"$/gim, '$1$3 years: $2').replace(/^(?:Asked:|- Not true of them:) .*$/gm, '').replace(/^(\W*|- .+?: )Asked ".*?" (?!"Yes\b[^"]{0,20}"$)(?=Said by them|")/gm, '$1');
+export function theirWords(told) {
+  const known = told.replace(/^## Claims To Keep Out\n[\s\S]*?(?=^#{1,2} |^<|(?![\s\S]))/gm, '').replace(/^(\W*|- .+?: )Asked "(How many years\b[^"\d]*)" (?:Said by them on \S+ )?"([1-9][\d.]*)\+?(?: years?)?\.?"$/gim, '$1$3 years: $2').replace(/^(?:Asked:|- Not true of them:) .*$/gm, '');
+  const lines = historyLines(known).filter((line) => line.startsWith('- ') && !line.includes('Asked "'));
+  return known.replace(/^(\W*|- .+?: )Asked "(.*?)" (?!"Yes\b[^"]{0,20}"$)(?=Said by them|")/gm, (_, about, question) => (/\w/.test(about) ? about : `${about}${aboutWhat(question, lines)}`));
+}
 
 /** Their history and all they told me since: what every step knows about them, and what every claim about them is checked against. A fact is good everywhere or nowhere. `stories`: false for a step that has the saved stories beside it. */
 export function knownOf(root = getCallbackRoot(), { stories = true } = {}) {
   const told = toldElsewhere(root, { stories });
   const untrue = untrueLines(root).map(({ line, instead }) => `- Not true of them: "${line}"${instead ? ` What is true: "${instead}"` : ''}`).join('\n');
   return [history(root), told && `## What they told me since\n\n${told}`, untrue && `## What they said is not true of them, so do not claim it\n\n${untrue}`].filter(Boolean).join('\n\n');
+}
+
+/** Home, health, a permit and pay: the reason behind a wish, and no employer's to know. */
+const NOT_THEIRS_TO_KNOW = /\[private\]|\b(?:because|since|as i|so(?: that)? i|(?:he|she|her|him|his)\b|kids?|child(?:ren)?|sons?|daughters?|baby|(?:young|old|eld)est|family|husband|wife|partner|parents?|mother|father|mum|mom|dad|pick(?:ing)?[- ]?(?:up|them)|day ?care|nursery|pregnan\w*|(?:be|get|stay) (?:at )?home|health\b(?! ?(?:care|tech))|ill(?:ness)?|sick|doctors?|therapy|depress\w*|anxi\w*|disab\w*|burn\w* ?out|divorc\w*|visas?|permits?|sponsor\w*|pay|paid|pays|salary|ctc|lpa|money|earn\w*)\b/i;
+/** What they want of a job, as far as an employer may hear it: the kind of work and of company, the hours, the place. "Part time if possible, my youngest is 6" is part time. It proves nothing about them, so no claim is checked against it. */
+export function wishes(root = getCallbackRoot()) {
+  const lines = hidePrivatePay(theirWords(profileSections(['Your Target Roles', 'Companies They Want'], root)), root).split('\n').filter((line) => /[^\s|#]/.test(line) && !/^\s*[|#]/.test(line));
+  return lines.map((line) => line.replace(/^.*?Said by them on \S+: /, '').replaceAll('"', '').split(/[.!?]+(?:\s+|$)|,(?!\d)\s*|;\s*|\s+(?=(?:because|since|as i|so(?: that)? i)\b)/i).filter((part) => part.trim() && !NOT_THEIRS_TO_KNOW.test(part) && !namesPay(part)).join('; ')).filter(Boolean).map((line) => `- ${line}`).join('\n');
 }
 
 /** Everything a letter or a form may say about them. */

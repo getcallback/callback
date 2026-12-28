@@ -174,6 +174,12 @@ test("the part to paste in is called one thing, and what points to it uses that 
   for (const file of ["application-screen", "closed", "sent-part"]) assert.match(readFileSync(new URL(`../../src/components/applications/${file}.tsx`, import.meta.url), "utf8"), /pasteName\(company\)/, file);
 });
 
+test("an answer that is blank here may be blank on their form too, so I do not say that they wrote one", () => {
+  const card = readFileSync(new URL("../../src/components/applications/sent-part.tsx", import.meta.url), "utf8");
+  assert.match(card, /blank here\. If you wrote more on their form, <a href="#answers"/);
+  assert.doesNotMatch(card, /what you wrote on their form/);
+});
+
 test("beside a test or a talk, every note says whether its button is the green one", () => {
   const notes = readFileSync(new URL("../../src/components/applications/next-part.tsx", import.meta.url), "utf8").match(/<(?:Send|Write) .*?\/>/g);
   assert.equal(notes.length, 4);

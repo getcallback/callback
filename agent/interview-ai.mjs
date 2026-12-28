@@ -13,7 +13,7 @@ import { localToday } from '../engine/lib/local-today.mjs';
 import { loadApplications } from './applications.mjs';
 import { askClaude, claudeIsAway } from './claude.mjs';
 import { whoHires } from './companies.mjs';
-import { asksLess, bannedPhrase, flat, guessedPronoun, inventedNumber, inventedPay, inventedQuote, leakedPay, nameIn, problems, saysNothing, sentences, withoutGaps, within } from './grounding.mjs';
+import { asksLess, asThem, bannedPhrase, flat, guessedPronoun, historyLines, inventedNumber, inventedPay, inventedQuote, leakedPay, nameIn, problems, saysMore, saysNothing, sentences, withoutGaps, within } from './grounding.mjs';
 import { answerScore, change, freshTurn, listSessions, loadSession, loadStories, loadTarget, mark, practicePlan, ROUNDS, TO_CONFIRM, viewSession, withoutUnconfirmed } from './interview.mjs';
 import { cannotRun, checkCodeFeedback, checkProblem, checksFor, checkTested, CODE_FEEDBACK, CODE_QUESTION, graded, problemRules, proveTests, runTests, TESTED_FEEDBACK, TESTED_QUESTION, testResults, UNTESTED, withCode } from './interview-code.mjs';
 import { loadLibrary, reported, turnedDown } from './library.mjs';
@@ -31,8 +31,8 @@ import { COPIED, notBacked, spoken, suggested } from './suggest.mjs';
 import { knownOf, theirWords } from './told.mjs';
 import { problemOf, startWorker } from './work.mjs';
 import { aboutPay } from '../web/src/lib/apply/sensitive-questions.mjs';
-import { byQuestion } from '../web/src/lib/interviews/words.mjs';
-import { moneyIn, sayMoney } from '../web/src/lib/money.mjs';
+import { byQuestion, restWords } from '../web/src/lib/interviews/words.mjs';
+import { inDigits, moneyIn, sayMoney } from '../web/src/lib/money.mjs';
 import { isDay } from '../web/src/lib/you/start.mjs';
 
 const prompt = (name) => readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'prompts', `interview-${name}.md`), 'utf8');
@@ -56,10 +56,13 @@ const debriefParts = {
 const DEBRIEF = shape(debriefParts);
 /** After a call about an offer, the better words stand beside what they said, so what to work on has none. */
 const OFFER_DEBRIEF = shape({ ...debriefParts, work_on: list(3, shape({ what: text, how: text }), 3), say_better: { ...list(3, shape({ said: { ...text, description: '3 to 30 of their words in a row, copied exactly from one answer' }, better: suggested(4) }), 1), description: 'What they said on the call that a better sentence would have served, most costly first, with what to say in its place' } });
+/** The evening before an interview, and on its day, one short exercise is enough. The screen says so too (`restWords`). */
+const justOne = ({ properties }) => shape({ ...properties, work_on: { ...properties.work_on, minItems: 1, maxItems: 1 } });
+const tooLong = ({ how }) => ([...inDigits(how).matchAll(/(\d+)[\s-]*min/gi)].some(([, minutes]) => minutes > 10) || /\b(?:takes?|spend)\b[^.]*\bhours?\b/i.test(how)) && `"${how}" takes more than 10 minutes, and the interview is too close for that. Make it shorter.`;
 const REAL = shape({
   headline: text, questions: list(12, shape({ question: text, said: maybe, went: { enum: ['strong', 'fair', 'gap'] }, missing: maybe, better: orNull(suggested(10)), build: maybe }), 1),
   they_care_about: list(4, shape({ what: text, quote: maybe, use: text })), about_them: list(3, shape({ sign: text, quote: text, ask: text })),
-  next_round: list(5), do_next: list(4), promised: { ...list(3, shape({ what: text, by: { ...maybe, description: 'YYYY-MM-DD, or null when they named no day' } })), description: 'What they told the company they would send or do' }, thank_you: list(3), hear_by: { ...maybe, description: 'YYYY-MM-DD. The last day by which the company said it would write or call. A call or a round that is planned is no such promise' }, new_story: NEW_STORY,
+  next_round: list(5), do_next: list(4), promised: { ...list(3, shape({ what: text, by: { ...maybe, description: 'YYYY-MM-DD, or null when they named no day' } })), description: 'What they told the company they would send or do' }, thank_you: list(3), hear_by: { ...maybe, description: 'YYYY-MM-DD. The last day by which the company said it would write or call. A call or a round that is planned is no such promise' }, pay: { ...maybe, description: 'The pay they told the interviewer they want or would take, copied from the notes, or null when they named none' }, new_story: NEW_STORY,
 });
 const PLAN = shape({
   days: list(14, shape({ date: text, focus: text, tasks: list(5, shape({ do: text, minutes: { type: 'integer', minimum: 5, maximum: 240 }, round: { enum: [...Object.keys(ROUNDS), null] } }), 1) }), 1),
@@ -315,13 +318,27 @@ export function checkDebrief(data, { sources, told, backed = told, asked, job, t
     ?? (attempt ? null : problems(...data.work_on.map((w) => workProblem(w, { given: backed, question: asked, job })), storyProblem(data.new_story, told)));
 }
 
-function checkReal(data, { told, date, sources, given: known, backed, job, forbidden }, attempt = 0) {
+/** Their account without the interviewer's own words and wishes: "we would rather you asked early" says nothing about them. */
+const theirPart = (told) => told.replace(/"[^"\n]*"|“[^”\n]*”|\b(?:rather|prefer|want|hope|hoping|expect|look(?:ing|ed|s)? for)\w*\b[^.,;\n"“]*/gi, (words, at) => (/\b(?:I|we)\b[^.\n]{0,12}$/i.test(told.slice(0, at)) ? words : ' '));
+const THEIRS_TO_SAY = '[what is true of you, in your own words]';
+/** The thank-you goes out in their name, so what a point says they do, did or would do has to stand in one line of theirs. The rest is a gap for them. */
+const onlyTheirs = (point, lines) => point.replace(/\[[^\]]*\]|\byou\s+(?!(?:the|a|an|their|how|what|why|that|to|about|for|with|on|in|and|or)\b)(?:\[[^\]]*\]|[^.!?;[])*/gi, (part) => (part.startsWith('[') || lines.some((line) => !saysMore(asThem(part), line, 1)) ? part : THEIRS_TO_SAY));
+
+const NOW = /\b(?:now|current(?:ly)?|today|i(?:'m| am| was) (?:on|earning|making|paid)|i (?:earn|make|get))\b/;
+/** Is this the pay they named themselves? What the interviewer named, and what they earn now, is not. */
+const theirAsk = (quote, told) => flat(told).split(/[.;,?!]\s|\b(?:and|but)\b(?! ?[^ a-z])/).some((part) => part.includes(flat(quote)) && !NOW.test(part) && /\b(?:i|my)\b(?!.*\b(?:she|he|they|their)\b)/.test(part.slice(0, part.indexOf(flat(quote)) + flat(quote).length)));
+
+/** "When you asked about pay, I panicked" is for us two, and never for the employer. An answer to a question about nerves may name them. */
+const NERVES = /\bI (?:(?:was|got|felt|am|had) )?(?:(?:so|very|really|just|a bit|a little) )?(?:panic\w*|nervous|nerves|scared|afraid|anxious|stressed)\b/i;
+const namesNerves = ({ question, better }) => !/\b(?:nerv|afraid|scared|anxious|stress|fear|panic|pressure)/i.test(question) && NERVES.test(says(better)) && `the better answer to "${question}" tells the employer about nerves or fear. Leave that out, and give only the answer and the reason for it.`;
+
+function checkReal(data, { told, date, sources, given: known, backed, own, job, forbidden }, attempt = 0) {
   if (data.hear_by && (!isDay(data.hear_by) || data.hear_by < date)) return `\`hear_by\` must be a real day from ${date} on, written like ${date}, or null.`;
   if (data.promised?.some(({ by }) => by && (!isDay(by) || by < date))) return `\`by\` in \`promised\` must be a real day from ${date} on, written like ${date}, or null.`;
   const better = data.questions.map((q) => says(q.better)).join('\n');
   return theirs(inventedQuote([...data.they_care_about, ...data.about_them].map((x) => x.quote), told))
     ?? inventedNumber({ 'a better answer': better, 'the new story': storyWords(data.new_story), 'the thank-you': (data.thank_you ?? []).join('\n') }, withSaid(sources)) ?? bannedPhrase(`${better}\n${storyWords(data.new_story)}`, forbidden)
-    ?? (attempt ? null : problems(...data.questions.map((q) => (q.better && q.build ? `"${q.question}" has both \`better\` and \`build\`. If ${NOT_DONE}.` : q.better && notBacked(q.better, { given: backed, question: q.question, job }))), storyProblem(data.new_story, known)));
+    ?? problems(...(attempt < LAST_TRY ? data.questions.map(namesNerves) : []), ...(attempt ? [] : [...(data.thank_you ?? []).filter((point) => onlyTheirs(point, own) !== point).map((point) => `"${point}" in \`thank_you\` says something of them that they did not tell you, such as what the interviewer hoped to hear. Put what only they can say in square brackets.`), data.pay && !theirAsk(data.pay, told) && '`pay` must be one run of their own words from the notes, with only the figure that they asked for in it: not what they earn now, and not what the interviewer named. Null when there is none.', ...data.questions.map((q) => (q.better && q.build ? `"${q.question}" has both \`better\` and \`build\`. If ${NOT_DONE}.` : q.better && notBacked(q.better, { given: backed, question: q.question, job }))), storyProblem(data.new_story, known)]));
 }
 
 export function checkPlan(data, { from, to, minutes, sources, given: known, job }, attempt = 0) {
@@ -483,13 +500,15 @@ export function writeDebrief(id, root, ask = askClaude, run = runCases) {
     const backed = `${told}\n${sent.join('\n')}`;
     const asked = turns.map((t) => t.question).join(' ');
     const day = session.job?.n ? loadTarget(session.job.n, root)?.day : null;
+    const near = Boolean(day && restWords(day, true));
+    const whole = session.offer ? OFFER_DEBRIEF : DEBRIEF;
     const known = { given: `${backed}\n${offered}\n${otherWords(others)}`, question: `${asked} ${ANYONE_MAY_SAY}`, job };
     const sources = `${proven(root)} ${weak.join(' ')} ${answers} ${openFigures(session, root)} ${otherWords(others)}`;
     const better = (made) => made.say_better ?? [];
     const debrief = await ask({
-      task: 'interview', schema: session.offer ? OFFER_DEBRIEF : DEBRIEF, exact: [...COPIED, 'said'], system: coach('debrief', session, root), prompt: `The round: ${roundFor(session.round, session).name}.${day ? ` Today is ${localToday()}. The real interview is on ${day}.` : ''}\n\n${weak.length ? `<earlier_weak_spots>\n${weak.map((w) => `- ${w}`).join('\n')}\n</earlier_weak_spots>\n\n` : ''}<answers>\n${answers}\n</answers>`,
+      task: 'interview', schema: near ? justOne(whole) : whole, exact: [...COPIED, 'said'], system: coach('debrief', session, root), prompt: `The round: ${roundFor(session.round, session).name}.${day ? ` Today is ${localToday()}. The real interview is on ${day}.${near ? ' That is so close that they need rest: give one thing in `work_on`, with an exercise of at most 10 minutes in all.' : ''}` : ''}\n\n${weak.length ? `<earlier_weak_spots>\n${weak.map((w) => `- ${w}`).join('\n')}\n</earlier_weak_spots>\n\n` : ''}<answers>\n${answers}\n</answers>`,
       check: (made, attempt) => checkDebrief(made, { sources, told, backed, asked, job, titles, forbidden: forbiddenPhrases(root) }, attempt)
-        ?? problems(theirs(inventedQuote(better(made).map((one) => one.said), said.join('\n'))), ...[...better(made), ...made.work_on].map((one) => givesAway(says(one.better), offered, root, onPay(session, one.what))), asksUnder(better(made).map((one) => says(one.better)).join('\n'), offered, session, root), ...(attempt ? [] : [...better(made).map((one) => notBacked(one.better, known)), session.offer && guessedPronoun([made.headline, ...made.ready, ...made.not_ready, ...made.work_on.map((one) => one.how)].join(' '), `${offered} ${said.join(' ')}`), wrongAboutOthers([made.headline, ...made.ready, ...made.not_ready, ...made.work_on.flatMap((one) => [one.what, one.how])].join(' '), [...better(made), ...made.work_on].map((one) => says(one.better)).join(' '), others)])),
+        ?? problems(theirs(inventedQuote(better(made).map((one) => one.said), said.join('\n'))), ...[...better(made), ...made.work_on].map((one) => givesAway(says(one.better), offered, root, onPay(session, one.what))), asksUnder(better(made).map((one) => says(one.better)).join('\n'), offered, session, root), ...(attempt ? [] : [...(near ? made.work_on.map(tooLong) : []), ...better(made).map((one) => notBacked(one.better, known)), session.offer && guessedPronoun([made.headline, ...made.ready, ...made.not_ready, ...made.work_on.map((one) => one.how)].join(' '), `${offered} ${said.join(' ')}`), wrongAboutOthers([made.headline, ...made.ready, ...made.not_ready, ...made.work_on.flatMap((one) => [one.what, one.how])].join(' '), [...better(made), ...made.work_on].map((one) => says(one.better)).join(' '), others)])),
     });
     // One that is all gaps tells them nothing.
     const say_better = better(debrief).map((one) => ({ said: one.said, better: onlyKnownNumbers(spoken(one.better, known), sources) })).filter((one) => /\p{L}/u.test(withoutGaps(one.better)));
@@ -505,13 +524,16 @@ export function debriefReal(id, root, ask = askClaude, start = startWorker) {
     const { sent, job } = paperOf(session, root);
     const known = given([session.told], root);
     const backed = `${known}\n${sent.join('\n')}`;
+    const said = [...sentences(theirPart(session.told)), ...historyLines(given(sent, root))];
+    const ownFor = (made) => [...said, ...(made.promised ?? []).map(({ what }) => `I promised to ${what}`)];
     const debrief = await ask({
-      task: 'interview', schema: REAL, exact: COPIED, system: coach('real', session, root),
+      task: 'interview', schema: REAL, exact: [...COPIED, 'pay'], system: coach('real', session, root),
       prompt: `${session.round ? `The round: ${ROUNDS[session.round].name}. ` : ''}It was on ${WEEKDAY.format(new Date(`${session.date}T12:00`))} ${session.date}. What they told you:\n\n<notes>\n${session.told}\n</notes>`,
-      check: (made, attempt) => checkReal(made, { told: session.told, date: session.date, sources: `${proven(root)} ${session.told} ${openFigures(session, root)}`, given: known, backed, job, forbidden: forbiddenPhrases(root) }, attempt) ?? problems(...made.questions.map((q) => givesAway(says(q.better), session.told, root, onPay(session, q.question)))),
+      check: (made, attempt) => checkReal(made, { told: session.told, date: session.date, sources: `${proven(root)} ${session.told} ${openFigures(session, root)}`, given: known, backed, own: ownFor(made), job, forbidden: forbiddenPhrases(root) }, attempt) ?? problems(...made.questions.map((q) => givesAway(says(q.better), session.told, root, onPay(session, q.question)))),
     });
-    if (session.job.n && await keepReview(session.job.n, { on: session.date, hear_by: debrief.hear_by, thank_you: debrief.thank_you, promised: debrief.promised }, root)) start(root);
-    return () => ({ debrief: { ...debrief, questions: debrief.questions.map((q) => ({ ...q, better: q.build || !q.better ? null : spoken(q.better, { given: backed, question: q.question, job }) })), new_story: onlyTold(debrief.new_story, known) } });
+    const thank_you = debrief.thank_you?.map((point) => onlyTheirs(point, ownFor(debrief)));
+    if (session.job.n && await keepReview(session.job.n, { on: session.date, hear_by: debrief.hear_by, thank_you, pay: debrief.pay && theirAsk(debrief.pay, session.told) ? debrief.pay : null, promised: debrief.promised }, root)) start(root);
+    return () => ({ debrief: { ...debrief, thank_you, questions: debrief.questions.map((q) => ({ ...q, better: q.build || !q.better ? null : spoken(q.better, { given: backed, question: q.question, job }) })), new_story: onlyTold(debrief.new_story, known) } });
   }, root);
 }
 

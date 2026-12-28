@@ -56,24 +56,24 @@ AI engineer with 5 years of building search and document tools that people use a
 **Senior AI Engineer**
 Mar 2024 - Now
 
-- Built **the assistant that answers questions over 2.4 million insurance claims**, used by **310 adjusters every week**: it finds the pages that matter, writes a short answer and links each sentence to the line it came from
-- Cut **wrong answers from 14% to 3%** with a hybrid search index, **a reranker trained on 9,000 pairs that adjusters had judged**, and a rule that an answer must quote its source or not be given
-- Wrote **the evaluation set of 1,800 real questions** that every release is now measured against, with two adjusters agreeing on each right answer, so a change that makes search worse is caught **before it ships**
+- Built the assistant that answers questions over 2.4 million insurance claims, used by **310 adjusters every week**: it finds the pages that matter, writes a short answer and links each sentence to the line it came from
+- Cut **wrong answers from 14% to 3%** with a hybrid search index, a reranker trained on 9,000 pairs that adjusters had judged, and a rule that an answer must quote its source or not be given
+- Wrote **the evaluation set of 1,800 real questions** that every release is now measured against, with two adjusters agreeing on each right answer, so a change that makes search worse is caught before it ships
 - Brought **the slowest answers down from 11 seconds to 3** by caching search results, reranking 40 passages instead of 200 and streaming the reply, with no loss on the evaluation set
 - **Halved the cost of each answer** by sending easy questions to a smaller model, and passing a question up when the small model's answer and its source do not agree
-- Moved all 2.4 million claims to a new search index **with no downtime**, by filling it beside the old one and sending both the same questions until **their answers matched for two weeks**
-- Turned wrong answers into **200 new test questions a month** by building **the screen where adjusters mark them**, which also shows the team which kinds of claim still need work
-- Runs the on-call rota for the service with two other engineers, and wrote the guide that took **the usual outage from 50 minutes to 12**
+- Moved all 2.4 million claims to a new search index **with no downtime**, by filling it beside the old one and sending both the same questions until their answers matched for two weeks
+- Turned wrong answers into **200 new test questions a month** by building the screen where adjusters mark them, which also shows the team which kinds of claim still need work
+- Runs the on-call rota with two other engineers, and wrote the guide that took **the usual outage from 50 minutes to 12**
 
 ### Fernway Systems -- Pune
 
 **Machine Learning Engineer**
 Jul 2021 - Feb 2024
 
-- Built **the model that reads scanned invoices in 6 languages**, replacing manual entry for **40 finance teams**, with a queue that sends a person only the fields the model is unsure about
+- Built the model that reads scanned invoices in 6 languages, replacing manual entry for **40 finance teams**, with a queue that sends a person only the fields the model is unsure about
 - Raised **field accuracy from 88% to 97%** by fine-tuning on 25,000 corrected invoices, picked from the suppliers, languages and page layouts that the model of the day got wrong most often
-- Moved training from one laptop to a scheduled pipeline, so **a new model ships every week instead of every quarter**, and only when it beats the last one on the same 2,000 invoices
-- Wrote the service that serves the model to **9 internal products, at 300 pages a minute on two machines**, with a queue that holds the work when one of them restarts, so no page is ever lost
+- Moved training from one laptop to a scheduled pipeline, so a new model ships **every week instead of every quarter**, and only when it beats the last one on the same 2,000 invoices
+- Wrote the service that serves the model to 9 internal products, at **300 pages a minute on two machines**, with a queue that holds the work when one of them restarts, so no page is ever lost
 - Taught **6 backend engineers** to read an evaluation report, so they could release without waiting for the team
 
 ### Example Institute of Technology -- Pune
@@ -86,7 +86,7 @@ Jan 2021 - Jun 2021
 
 ## Projects
 
-- **Second Reader** (Open Source) -- A command line tool, with **640 stars**, that checks whether an answer is backed by the text it quotes. It reads the two side by side and names each sentence that has nothing behind it
+- **Second Reader** (Open Source) -- A command line tool, with **640 stars**, that checks whether an answer is backed by the text it quotes
 - **Ledgerlark** (Open Source) -- A small Python library that finds and explains mistakes in extracted tables, such as a total that does not add up or a row that slipped into the wrong column, and shows the cell on the page where it began
 - **Quiet Hours** (Side Project) -- A paging tool that groups alerts, used by **3 teams at Kitebird Labs**
 - **Tide Tables** (Side Project) -- A site that reads **70 years of scanned harbour records** and draws the tides, built in two weekends
@@ -95,10 +95,6 @@ Jan 2021 - Jun 2021
 
 - "Quote or stay quiet: answers people can check", talk at a Python meetup in Bengaluru, 2025
 - "What receipts teach a table model", workshop paper, 2021
-
-## Certifications
-
-- Example Cloud Practitioner
 
 ## Education
 

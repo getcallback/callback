@@ -348,6 +348,8 @@ function buildCompetencies(entries, partial) {
     .join('\n      ');
 }
 
+const bulletItems = (bullets) => (Array.isArray(bullets) ? bullets.filter(Boolean).map(b => `<li>${escapeHtml(b)}</li>`).join('\n    ') : '');
+
 function buildExperience(entries, partial) {
   if (!Array.isArray(entries) || entries.length === 0) return '';
   if (!partial) {
@@ -376,9 +378,7 @@ ${bullets}
 
   const { entryTemplate, blocks } = partial;
   return entries.filter(e => hasRequiredFields(e, 'experience')).map(e => {
-    const bullets = Array.isArray(e.bullets)
-      ? e.bullets.filter(Boolean).map(b => `<li>${escapeHtml(b)}</li>`).join('\n    ')
-      : '';
+    const bullets = bulletItems(e.bullets);
     const blockValues = new Map([
       ['LOCATION_BLOCK', { value: escapeHtml(e.location || ''), present: Boolean(e.location) }],
       ['CONTEXT_BLOCK', { value: escapeHtml(e.context || ''), present: Boolean(e.context) }],
@@ -412,22 +412,27 @@ function buildProjects(entries, partial) {
       const desc = descText
         ? `\n    <div class="project-desc">${escapeHtml(descText)}</div>`
         : '';
+      const points = e.description ? bulletItems(e.bullets) : '';
+      const list = points && `\n    <ul>\n    ${points}\n    </ul>`;
       const tech = e.tech
         ? `\n    <div class="project-tech">${escapeHtml(e.tech)}</div>`
         : '';
       return `<div class="project">
-    <div class="project-title">${nameHtml}${badge}</div>${desc}${tech}
+    <div class="project-title">${nameHtml}${badge}</div>${desc}${list}${tech}
   </div>`;
     }).join('\n  ');
   }
 
   const { entryTemplate, blocks } = partial;
+  const hasList = blocks.has('BULLETS_BLOCK');
   return entries.filter(e => hasRequiredFields(e, 'projects')).map(e => {
-    const descText = e.description
-      || (Array.isArray(e.bullets) ? e.bullets.filter(Boolean).join(' ') : '');
+    const points = Array.isArray(e.bullets) ? e.bullets.filter(Boolean) : [];
+    const descText = e.description && hasList ? e.description : [e.description, ...points].filter(Boolean).join(' ');
+    const listed = e.description ? bulletItems(points) : '';
     const blockValues = new Map([
       ['BADGE_BLOCK', { value: escapeHtml(e.badge || ''), present: Boolean(e.badge) }],
       ['DESC_BLOCK',  { value: escapeHtml(descText),      present: Boolean(descText) }],
+      ['BULLETS_BLOCK', { value: listed, present: Boolean(listed) }],
       ['TECH_BLOCK',  { value: escapeHtml(e.tech || ''),  present: Boolean(e.tech) }],
     ]);
     const nameText = escapeHtml(e.name || '');
@@ -437,8 +442,7 @@ function buildProjects(entries, partial) {
       : nameText;
     // Two bullets or more without a description: one DESC_BLOCK for each.
     let entryBlocks = blocks;
-    const multi = !e.description && Array.isArray(e.bullets)
-      ? e.bullets.filter(Boolean) : [];
+    const multi = e.description ? [] : points;
     const descBlock = blocks.get('DESC_BLOCK');
     if (multi.length > 1 && descBlock) {
       const present = multi
@@ -454,6 +458,7 @@ function buildProjects(entries, partial) {
       NAME:  nameHtml,
       BADGE: escapeHtml(e.badge || ''),
       DESC:  escapeHtml(descText),
+      BULLETS: listed,
       TECH:  escapeHtml(e.tech || ''),
     }, blockValues);
   }).join('\n  ');
