@@ -1,11 +1,9 @@
 // @ts-check
-// Reads a few columns out of a remote Parquet file without downloading the rest of it.
+// Reads a few columns of a remote Parquet file without the rest of it.
 //
-// A Parquet file keeps each column of each row group in one block and says where the blocks are in
-// a footer at its end, so title, place and date can be read from a file whose job texts alone
-// weigh gigabytes. Covers what the job index in stapply.mjs is made of: flat columns of text and
-// booleans, zstd, plain or dictionary-encoded. Anything else throws, so a changed file is an error
-// and never a wrong job.
+// Each column of each row group is one block, and a footer at the end says where the blocks are. So title, place and date can
+// be read from a file whose job texts weigh gigabytes. It knows what the job index in stapply.mjs is made of: flat columns of
+// text and booleans, zstd, plain or with a dictionary. Anything else throws, so a changed file is never a wrong job.
 import { zstdDecompressSync } from 'node:zlib';
 
 /** @typedef {(range: string) => Promise<Buffer>} ReadRange `range` as in an HTTP Range header, without its unit */

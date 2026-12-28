@@ -1,12 +1,7 @@
 // @ts-check
 /** @typedef {import('./_types.js').Provider} Provider */
 
-// IBM careers provider — POSTs to IBM's careers search API (Elasticsearch-style;
-// the same endpoint the ibm.com/careers/search UI calls). One endpoint serves
-// every locale, so results are language-agnostic (lang: "zz").
-//
-// Configure via a `job_boards` (or `tracked_companies`) entry with `provider: ibm`
-// and an optional `ibm:` block of facet filters:
+// IBM's own careers search, the address that ibm.com/careers/search calls. `lang: "zz"` means every language.
 //
 //   - name: IBM Germany — SWE & Data
 //     provider: ibm
@@ -15,8 +10,7 @@
 //       categories: ["Software Engineering", "Data & Analytics"]  # field_keyword_08
 //     enabled: true
 //
-// Omit `country` / `categories` to widen the search. Paginates via `from` until
-// a short page, or until `max_pages` (default DEFAULT_MAX_PAGES) is reached.
+// Without `country` or `categories` the search is wider.
 
 import { fetchJsonWithRetry, sleep } from './_http.mjs';
 import { hasWholeWord as containsWholeWord } from './_country.mjs';
@@ -26,21 +20,15 @@ import { maxPagesOf } from './_config-utils.mjs';
 
 const API_URL = 'https://www-api.ibm.com/search/api/v2';
 const PAGE_SIZE = 30;
-// IBM's `total` is unreliable (often capped at the page size), so the walk is
-// bounded by these, never by the response. 20 pages is the 600-record cap this
-// provider always had; an entry can raise it with `max_pages`.
+// `total` in the answer is often just the page size, so only these end the reading.
 const DEFAULT_MAX_PAGES = 20;
 const MAX_PAGES_CAP = 300;
 const PAGE_DELAY_MS = 200;
 
-/**
- * Builds the Elasticsearch post_filter from the entry's `ibm:` config.
- * @param {{ country?: string, categories?: string[] }} cfg
- */
+/** @param {{ country?: string, categories?: string[] }} cfg */
 export function buildPostFilter(cfg) {
   const must = [];
-  // Sanitize operator config: keep only non-empty trimmed strings so a stray/
-  // mistyped entry cannot inject empty or non-string filter terms.
+  // Written by hand in portals.yml, so empty and wrong values are dropped.
   const categories = Array.isArray(cfg.categories)
     ? cfg.categories.filter(c => typeof c === 'string' && c.trim()).map(c => c.trim())
     : [];
@@ -53,10 +41,8 @@ export function buildPostFilter(cfg) {
 }
 
 /**
- * Normalizes one page of the IBM careers API response into job entries.
- * Throws if the response does not carry the expected `hits.hits[]` shape, so a
- * silent endpoint change surfaces as a hard error instead of empty results.
- * @param {any} json - A single API response page.
+ * One page of the answer. A missing `hits.hits[]` throws, so that a changed API does not look like an empty board.
+ * @param {any} json
  * @returns {Array<{title: string, url: string, company: string, location: string, postedAt?: number}>}
  */
 export function parseIbmResponse(json) {
@@ -73,9 +59,8 @@ export function parseIbmResponse(json) {
     const city = typeof s.field_keyword_19 === 'string' ? s.field_keyword_19.trim() : '';
     const mode = typeof s.field_keyword_17 === 'string' ? s.field_keyword_17.trim() : '';
     const country = typeof s.field_keyword_05 === 'string' ? s.field_keyword_05.trim() : '';
-    // "Multiple Cities" names no country, so a country-based location filter
-    // rejected every such posting. Add the country IBM files the job under,
-    // unless the city already names one ("London, GB", "Berlin, Germany").
+    // "Multiple Cities" names no country, and a location filter by country would drop it. Add the country, unless the city has
+    // one ("London, GB", "Berlin, Germany").
     const namesCountry = /,\s*[A-Z]{2}$/.test(city) || containsWholeWord(city, country);
     const loc = country && !namesCountry ? [city, country].filter(Boolean).join(', ') : city;
     /** @type {{title: string, url: string, company: string, location: string, postedAt?: number}} */
@@ -85,8 +70,7 @@ export function parseIbmResponse(json) {
       company: 'IBM',
       location: [loc, mode].filter(Boolean).join(' · '),
     };
-    // `dcdate` is the only date the API lets a caller request; it tracks the
-    // job ids (newer id, later date), so it reads as the posting date.
+    // The only date the API gives. Newer ids have later ones, so it is read as the posting date.
     const postedAt = toEpochMs(s.dcdate);
     if (postedAt !== undefined) job.postedAt = postedAt;
     out.push(job);
@@ -99,7 +83,6 @@ export default {
   id: 'ibm',
 
   /**
-   * Fetches and normalizes postings from IBM's careers search API.
    * @param {{ name?: string, max_pages?: number, ibm?: { country?: string, categories?: string[] } }} entry
    * @param {{ fetchJson: (url: string, opts?: object) => Promise<any>, maxPages?: number, sleep?: (ms: number) => Promise<void> }} ctx
    * @returns {Promise<Array<{title: string, url: string, company: string, location: string}>>}
@@ -110,13 +93,11 @@ export default {
     const out = [];
 
     const maxPages = maxPagesOf(entry, DEFAULT_MAX_PAGES, MAX_PAGES_CAP);
-    // verify-portals' liveness probe sets `ctx.maxPages: 1`. Kept apart from
-    // maxPages so the probe's cap never reads as a truncated board.
+    // The health probe of verify-portals.mjs sets ctx.maxPages. Its limit must not be reported as a cut board.
     const ctxCap = Number.isInteger(ctx?.maxPages) && ctx.maxPages > 0 ? ctx.maxPages : Infinity;
     const pagesToFetch = Math.min(maxPages, ctxCap);
 
-    // Why the walk stopped: 'complete' (a short page), 'cap' (max_pages ran out
-    // on a full page) or 'fetch-error' (a later page failed after retries).
+    // 'complete', 'cap' (max_pages ended on a full page) or 'fetch-error'.
     let stopReason = 'complete';
     let page = 0;
     let lastPageFull = false;
@@ -130,8 +111,7 @@ export default {
         post_filter: postFilter,
         size: PAGE_SIZE,
         from,
-        // Newest first, so the page cap keeps the new jobs. The id breaks ties:
-        // without it pages overlap, and some jobs repeat while others are missed.
+        // Newest first, so the limit keeps the new jobs. Without the id, pages overlap and jobs go missing.
         sort: [{ dcdate: 'desc' }, { _id: 'desc' }],
         lang: 'zz',
         localeSelector: {},
@@ -143,7 +123,6 @@ export default {
 
       let json;
       try {
-        // redirect:'error' prevents SSRF via server-side redirects
         json = await fetchJsonWithRetry(ctx, API_URL, {
           method: 'POST',
           headers: { 'content-type': 'application/json', accept: 'application/json' },
@@ -152,29 +131,21 @@ export default {
         });
         out.push(...parseIbmResponse(json));
       } catch (err) {
-        // A failed first page is a broken board, not an empty one, and a probe
-        // needs the rejection unwrapped (ProbePageBudgetReached). Past page one
-        // in a real scan, keep what was collected and say so.
+        // The first page failing is a broken board, not an empty one. A probe needs the error as it is.
         if (page === 0 || ctxCap !== Infinity) throw err;
         console.error(`⚠️  ibm: ${entry.name} truncated at page ${page + 1} of ${maxPages} (${out.length} jobs): ${err.message}`);
         stopReason = 'fetch-error';
         break;
       }
 
-      // Stop on the first short page; IBM's `total` is not trusted.
       lastPageFull = json.hits.hits.length >= PAGE_SIZE;
       if (!lastPageFull) break;
     }
-    // Only a full page at the entry's own cap is a truncation. A short last
-    // page ended the board on its own, and a probe never reports a cap: with
-    // max_pages: 1 on the entry, the probe's one page is also the entry's last,
-    // so the page count alone cannot tell the two apart.
+    // Never for a probe: with max_pages: 1 its one page is also the entry's last.
     if (stopReason === 'complete' && lastPageFull && page === maxPages && ctxCap === Infinity) stopReason = 'cap';
     if (stopReason === 'cap') {
       console.error(`⚠️  ibm: ${entry.name} truncated at max_pages=${maxPages} (${out.length} jobs) — raise max_pages on this entry for more`);
     }
-    // The stop reason that drives the warnings marks the result too, so scan.mjs
-    // names the board as partly read (engine/lib/board-truncation.mjs). 'cap' is named page-cap.
     if (stopReason !== 'complete') markTruncated(out, stopReason === 'cap' ? 'page-cap' : stopReason, { fetched: out.length });
 
     return out;

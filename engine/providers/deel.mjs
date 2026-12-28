@@ -1,31 +1,18 @@
 // @ts-check
 /** @typedef {import('./_types.js').Provider} Provider */
 
-// Deel job-board provider — the multi-tenant ATS hosted at `jobs.deel.com/<slug>`
-// (Klarna, Deel itself, ...). Targets `tracked_companies:`: one entry per employer.
-// Auto-detects from `careers_url` / `api` = `https://jobs.deel.com/<slug>[/...]`.
+// Deel: `https://jobs.deel.com/<slug>`, one employer per entry.
 //
-// The board has no JSON list API (`/api/` is disallowed by robots.txt and the
-// provider never touches it). The tenant landing page is server-rendered by Next.js
-// and ships the whole inventory in its RSC ("flight") stream, so ONE page request
-// returns every posting with title, locations, work arrangement, created/published
-// timestamps and the description — zero per-posting requests, zero tokens:
+// robots.txt closes `/api/`. The page itself has the whole list in its Next.js stream, so one request is enough:
 //
 //   self.__next_f.push([1,"...\"jobPostings\":[{id, title, richtextDescription:\"$1a\",
 //     createdAt, job:{workArrangementEnum, jobLocations:[{location:{name,country}}]},
 //     jobPostingPublications:[{currentState:{stateSlug, createdAt}}]}, ...]..."])
 //
-// `richtextDescription` is a reference ("$1a") to a text row (`1a:T<hexlen>,<html>`)
-// elsewhere in the same stream; it is resolved here, best-effort.
+// `richtextDescription` points ("$1a") to a text row (`1a:T<hexlen>,<html>`) elsewhere in the stream.
 //
-// Compensation is deliberately NOT mapped: the payload carries `minAmount` /
-// `maxAmount` with no pay interval, so annualizing would be a guess (Job.salary is
-// "never inferred"). The description page the pipeline reads later has the figures.
-//
-// A tenant that serves its careers from its own site answers `jobs.deel.com/<slug>`
-// with a redirect (Deel itself 301s to www.deel.com/careers/). The provider never
-// follows it — `redirect: 'error'` is mandatory — and says so by name, so such an
-// entry reads as "not on this board" rather than a generic network failure.
+// Pay is not read, because `minAmount` and `maxAmount` come without a period.
+// A company that shows its jobs on its own site answers with a redirect. It is not followed, and the error says so.
 
 import { fetchTextWithRetry, isRefusedRedirectError } from './_http.mjs';
 import { htmlToText } from './_html-to-text.mjs';
@@ -33,14 +20,11 @@ import { safeEncodeURIComponent } from './_safe-url.mjs';
 import { toEpochMs } from './_dates.mjs';
 
 const DEEL_HOST = 'jobs.deel.com';
-// First path segment = the tenant slug. Restricted to URL-safe characters, so it
-// needs no further encoding when the origin is rebuilt.
+// Safe in a URL as it is.
 const SLUG_RE = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
 
 /**
- * Pull the tenant slug out of an entry. Only the host is a trust boundary: the
- * origin is rebuilt from the fixed host and the validated slug, never from the
- * input's own path or port.
+ * The company's name in the URL of an entry.
  * @param {import('./_types.js').PortalEntry} entry
  * @returns {string | null}
  */
@@ -86,8 +70,7 @@ export default {
 };
 
 /**
- * Concatenate every `self.__next_f.push([1,"..."])` chunk into the one RSC stream.
- * A chunk that will not JSON-decode is skipped (one bad chunk must not lose the board).
+ * All `self.__next_f.push([1,"..."])` chunks joined into one stream. A chunk that cannot be read is skipped.
  * @param {string} html
  * @returns {string}
  */
@@ -102,9 +85,8 @@ export function readFlightStream(html) {
 }
 
 /**
- * Index the stream's text rows (`<id>:T<hexlen>,<payload>`) by id. The length is in
- * UTF-8 bytes, so the walk runs over a Buffer. Best-effort: on an unrecognised row
- * the walk stops and returns what it has — a description is never worth the board.
+ * The text rows of the stream (`<id>:T<hexlen>,<payload>`) by id. The length counts UTF-8 bytes. An unknown row ends the
+ * walk: a missing description is no reason to lose the board.
  * @param {string} stream
  * @returns {Map<string, string>}
  */
@@ -135,7 +117,7 @@ export function readTextRows(stream) {
 }
 
 /**
- * Parse the JSON array that starts at `stream[start]` (a `[`), string-aware.
+ * The JSON array that starts at `stream[start]`. Brackets inside strings do not count.
  * @param {string} stream
  * @param {number} start
  * @returns {unknown}
@@ -160,9 +142,7 @@ function readJsonArrayAt(stream, start) {
 }
 
 /**
- * Location text from a posting's `jobLocations`: each place with its country when
- * the name does not already carry it, plus "Remote" for a remote arrangement so a
- * remote-aware location_filter can see it.
+ * The places of a posting with their countries, and "Remote" for a remote job, so that the location filter sees it.
  * @param {any} job
  * @returns {string}
  */
@@ -182,8 +162,7 @@ function locationOf(job) {
 }
 
 /**
- * Resolve a `richtextDescription` value: a `$<hex>` reference into the text rows,
- * or an inline string. Anything else is no description.
+ * The description: a `$<hex>` reference into the text rows, or the text itself.
  * @param {unknown} ref
  * @param {Map<string, string>} texts
  * @returns {string}
@@ -205,12 +184,8 @@ function postingUrl(slug, id) {
 }
 
 /**
- * Parse a `jobs.deel.com/<slug>` landing page. Exported for unit tests.
- *
- * - `[]` — the documented container is present and empty (a real, empty board).
- * - throws — the page is the "Job Board Not Found" shell, carries no flight stream,
- *   or carries no `jobPostings` container (a markup change).
- * - a malformed row is dropped, never fatal.
+ * Parse the page of a board. An empty `jobPostings` is an empty board. The "Job Board Not Found" page and a page without
+ * `jobPostings` throw.
  *
  * @param {string} html
  * @param {{slug: string, company: string}} opts
@@ -248,8 +223,7 @@ function parseTenantPostings(rows, stream, { slug, company }) {
     const title = typeof r?.title === 'string' ? r.title.trim() : '';
     const url = postingUrl(slug, r?.id);
     if (!title || !url) continue;
-    // Prefer the moment the posting went live over the record's creation (a draft can
-    // sit for weeks); fall back to createdAt when the publication state is absent.
+    // When it went live, because the draft can be weeks older.
     const published = Array.isArray(r.jobPostingPublications)
       ? r.jobPostingPublications.map((p) => p?.currentState).find((s) => typeof s?.stateSlug === 'string' && s.stateSlug.startsWith('published'))
       : undefined;

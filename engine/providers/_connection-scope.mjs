@@ -1,14 +1,11 @@
-// engine/providers/_connection-scope.mjs — what one unit of work (one board in a
-// sweep) carries with it: the signal that aborts it, and the meter of the time
-// it waited for its turn.
+// What the reading of one board carries with it: the signal that stops it, and a meter of the time it waited for its turn.
 
 import { AsyncLocalStorage } from 'node:async_hooks';
 
 const storage = new AsyncLocalStorage();
 
 /**
- * Run `fn` carrying a board-level abort signal, so a timed-out board stops
- * issuing requests.
+ * Runs `fn` with a signal, so that a board that ran out of time sends no more requests.
  *
  * @template T
  * @param {AbortSignal} signal
@@ -20,30 +17,23 @@ export function withAbortScope(signal, fn, paceMeter) {
   return storage.run({ signal, paceMeter }, fn);
 }
 
-/**
- * The board-level abort signal for the unit of work currently running, if any.
- * @returns {AbortSignal | null}
- */
+/** @returns {AbortSignal | null} */
 export function currentAbortSignal() {
   return storage.getStore()?.signal ?? null;
 }
 
 /**
  * @typedef {{ waitedMs: number, active: number, activeSince: number }} PaceMeter
- * Wall-clock time the unit of work has spent waiting for a host-pacing slot
- * (engine/providers/_host-pacing.mjs). A sweep's board watchdog adds it to its
- * deadline, so time spent in the pacer queue never uses up the board's budget.
- * `waitedMs` holds finished waits; `active` counts waits in progress, which
- * started at `activeSince`. Overlapping waits of one board count once.
+ * The time spent waiting for a turn at a host (_host-pacing.mjs). It is added to the board's deadline, so waiting costs the
+ * board nothing. `waitedMs` is what has ended, `active` counts the waits since `activeSince`. Waits at the same time count once.
  */
-
 /** @returns {PaceMeter} */
 export function createPaceMeter() {
   return { waitedMs: 0, active: 0, activeSince: 0 };
 }
 
 /**
- * Run `wait` and record its wall-clock time on `meter`.
+ * Runs `wait` and adds its time to `meter`.
  *
  * @template T
  * @param {PaceMeter|null} meter
@@ -60,18 +50,12 @@ export async function meterWait(meter, wait) {
   }
 }
 
-/**
- * Milliseconds waited so far, including a wait still in progress.
- * @param {PaceMeter} meter
- */
+/** With a wait that is still going on. @param {PaceMeter} meter */
 export function paceMeterWaitedMs(meter) {
   return meter.waitedMs + (meter.active > 0 ? Date.now() - meter.activeSince : 0);
 }
 
-/**
- * The pace meter of the unit of work currently running, if any.
- * @returns {PaceMeter | null}
- */
+/** @returns {PaceMeter | null} */
 export function currentPaceMeter() {
   return storage.getStore()?.paceMeter ?? null;
 }

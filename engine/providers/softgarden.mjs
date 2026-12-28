@@ -4,14 +4,9 @@ import { decodeEntities } from './_html-entities.mjs';
 import { parseShortDate } from './_dates.mjs';
 import { inlineText } from './_html-to-text.mjs';
 
-// softgarden provider — the hosted job widgets at
-// https://{tenant}.softgarden.io/{lang}/widgets/jobs (e.g. RENK:
-// renk-group.softgarden.io/de/widgets/jobs). Companies embed this Wicket page
-// as an iframe on their branded career sites; fetched directly it is a plain
-// server-rendered document that lists EVERY posting — no auth, no JS, no
-// pagination observed (filtering happens client-side via AJAX we do not need).
+// softgarden: https://{tenant}.softgarden.io/{lang}/widgets/jobs (RENK: renk-group.softgarden.io/de/widgets/jobs). Companies
+// show this page inside their own site. It lists every posting in its HTML:
 //
-// One posting renders as:
 //   <div class="matchElement" id="job_id_{id}">
 //     <div class="matchValue date">04.07.26</div>
 //     <div class="matchValue title">
@@ -21,15 +16,11 @@ import { inlineText } from './_html-to-text.mjs';
 //       <span class="location-view-item">{City}</span>…</div>
 //   </div>
 //
-// The href is relative to the /{lang}/widgets/ path — we resolve it against
-// the widget URL so it lands on {origin}/job/{id}/{slug}?… (verified live).
-// The date is the locale's short form (de: D.M.YY with dots; en variants use
-// slashes M/D/YY) — same heuristic as the successfactors CSB parser.
+// The date is short and depends on the language: D.M.YY with dots in German, M/D/YY with slashes in English.
 
-const MAX_JOBS = 1000; // cap postings taken from one widget page
+const MAX_JOBS = 1000;
 
-/** Resolve the widget URL: explicit /widgets/jobs URLs pass through, any other
- * *.softgarden.io URL defaults to the German jobs widget. */
+/** The widget of an entry. A URL that is not a widget gets the one in its language, or in German. */
 export function resolveWidgetUrl(entry) {
   const raw = entry.api || entry.careers_url || '';
   let u;
@@ -39,9 +30,7 @@ export function resolveWidgetUrl(entry) {
     return null;
   }
   if (u.protocol !== 'https:' && u.protocol !== 'http:') return null;
-  // An `http:` entry is upgraded, not fetched in the clear: this page is what the
-  // whole board is read from, and every sibling adapter treats its board URL as
-  // https. The origin we build the widget and posting URLs from follows.
+  // An http: entry is read over https all the same.
   u.protocol = 'https:';
   const host = u.host.toLowerCase();
   if (host !== 'softgarden.io' && !host.endsWith('.softgarden.io')) return null;
@@ -50,10 +39,7 @@ export function resolveWidgetUrl(entry) {
   return `${u.origin}/${lang}/widgets/jobs`;
 }
 
-/**
- * Parse the widget page into raw {id, title, url, location, postedAt} records.
- * @param {string} html @param {string} widgetUrl
- */
+/** @param {string} html @param {string} widgetUrl */
 export function parseWidget(html, widgetUrl) {
   if (typeof html !== 'string') return [];
   const out = [];
@@ -68,12 +54,9 @@ export function parseWidget(html, widgetUrl) {
     if (!title) continue;
     let url;
     try {
-      // hrefs are relative to the /{lang}/widgets/ path ("../../job/…").
+      // Relative to /{lang}/widgets/ ("../../job/…").
       const resolved = new URL(decodeEntities(linkM[1]), widgetUrl);
-      // The href comes from the page, and resolving it keeps an absolute scheme
-      // rather than prefixing the widget origin: `javascript:alert(1)//job/42`
-      // satisfies the /job/ match above and would become the posting URL. Only
-      // http(s) may reach the tracker.
+      // `javascript:alert(1)//job/42` also matches /job/ above and must not become the link of a job.
       if (resolved.protocol !== 'https:' && resolved.protocol !== 'http:') continue;
       url = resolved.href;
     } catch {

@@ -1,36 +1,22 @@
 // @ts-check
 /** @typedef {import('./_types.js').Provider} Provider */
 
-// Cornerstone OnDemand (CSOD) career-site provider — the hosted boards at
-// https://{tenant}.csod.com/ux/ats/careersite/{siteId}/home?c={corpName}
-// (e.g. OHB: career-ohb.csod.com/ux/ats/careersite/4/home?c=career-ohb).
+// Cornerstone OnDemand (CSOD): career sites at https://{tenant}.csod.com/ux/ats/careersite/{siteId}/home?c={corpName}
+// (OHB: career-ohb.csod.com/ux/ats/careersite/4/home?c=career-ohb). A company's own page goes in careers_url, this URL in `api:`.
 //
-// The search API is public but wants a bearer token. The career-site home page
-// is a small (~5 KB) bootstrap document that embeds an ANONYMOUS JWT as
-// `"token":"eyJ…"` — no login needed. It ALSO sets session cookies, and some
-// tenants (verified live on careers-kln) reject the search call with
-// "HTTP 401 CSOD Unauthorized" unless those cookies come back alongside the
-// token, so both halves of the bootstrap response matter. Flow per fetch:
+// The search wants a token, which the home page gives to everyone as `"token":"eyJ…"`. Some companies (careers-kln) also
+// want the cookies of that page back and answer 401 without them.
 //
-//   1. GET  {origin}/ux/ats/careersite/{siteId}/home?c={corpName}
-//                                          → extract token AND session cookies
-//   2. POST {origin}/services/x/career-site/v1/search               → page through
+//   1. GET  {origin}/ux/ats/careersite/{siteId}/home?c={corpName}   → token and cookies
+//   2. POST {origin}/services/x/career-site/v1/search
 //      body: {careerSiteId, careerSitePageId, pageNumber (1-based), pageSize,
 //             cultureId, cultureName, searchText:"", …empty facet arrays}
 //      → {data: {totalCount, requisitions: [{requisitionId, displayJobTitle,
 //                postingEffectiveDate: "M/D/YYYY", locations: [{city,state,country}]}]}}
 //
-// Job detail URL (verified live): {origin}/ux/ats/careersite/{siteId}/home/
-// requisition/{requisitionId}?c={corpName}.
-//
-// Detection: *.csod.com hosts auto-claim when the path carries the careersite
-// shape; the branded corporate page goes in careers_url and the csod.com URL in
-// `api:` (same convention as workday/successfactors).
+// A job is at {origin}/ux/ats/careersite/{siteId}/home/requisition/{requisitionId}?c={corpName}.
 
-// Titles arrive HTML-escaped, so the tag strip below is not enough on its own:
-// an undecoded "R&amp;D Engineer" fails the user's own title_filter positive
-// "r&d" and is silently dropped, and a negative like "sales & marketing" never
-// vetoes "Sales &amp; Marketing Lead". Shared decoder, same as softgarden.
+// Titles arrive HTML-escaped, and "R&amp;D Engineer" would not match the title filter "r&d".
 import { decodeEntities } from './_html-entities.mjs';
 import { sleep } from './_http.mjs';
 import { safeEncodeURIComponent } from './_safe-url.mjs';
@@ -38,13 +24,13 @@ import { markTruncated } from '../lib/board-truncation.mjs';
 import { parseShortDate } from './_dates.mjs';
 import { maxPagesOf } from './_config-utils.mjs';
 
-const PAGE_SIZE = 25; // server default; verified OHB serves exactly 25/page
+const PAGE_SIZE = 25; // the server's own page size
 const MAX_PAGES = 40; // safety cap on request count (40*25 = 1000 postings)
 const MAX_JOBS = 1000; // cap total postings pulled per site
 const PAGE_DELAY_MS = 120; // polite pacing between search requests
 
 /**
- * Parse tenant/site/corp out of a careersite URL.
+ * The site that a careersite URL names.
  * @param {import('./_types.js').PortalEntry} entry
  * @returns {{origin: string, siteId: number, corpName: string, homeUrl: string, searchApi: string} | null}
  */
@@ -57,8 +43,7 @@ export function resolveConfig(entry) {
   } catch {
     return null;
   }
-  // HTTPS only: the bootstrap Set-Cookie values are replayed on the search
-  // request, so an http: entry would put session cookies on the wire in clear.
+  // https only, because the cookies of the home page are sent back with the search.
   if (u.protocol !== 'https:') return null;
   if (u.username || u.password || u.port) return null;
   const host = u.hostname.toLowerCase();
@@ -78,12 +63,7 @@ export function resolveConfig(entry) {
 }
 
 /**
- * Build a `Cookie` request header from the bootstrap response's Set-Cookie
- * headers. Only the leading name=value pair is meaningful on a request;
- * attributes (path/HttpOnly/Secure/SameSite/Expires) describe storage rules for
- * a browser jar and are dropped. A repeated name takes its last definition,
- * mirroring jar semantics. Returns '' when nothing usable was set, which the
- * caller treats as "send no cookie header at all".
+ * The `Cookie` header for the cookies a response set: only name=value, and the last one of each name. '' when there is none.
  * @param {string[]} setCookies @returns {string}
  */
 function cookieHeaderFrom(setCookies) {
@@ -98,18 +78,13 @@ function cookieHeaderFrom(setCookies) {
   return [...jar].map(([name, value]) => `${name}=${value}`).join('; ');
 }
 
-/**
- * Pull the anonymous bearer token out of the bootstrap home page.
- * @param {string} html @returns {string}
- */
+/** @param {string} html @returns {string} */
 export function extractToken(html) {
   const m = typeof html === 'string' ? html.match(/"token"\s*:\s*"([A-Za-z0-9._-]+)"/) : null;
   return m ? m[1] : '';
 }
 
-// locations is an array of {city, state, country}. City is the useful part;
-// append the country code when present ("Bremen, DE"). Multiple work locations
-// join with " / ".
+// "Bremen, DE", and several joined with " / ".
 /** @param {unknown} raw @returns {string} */
 export function cleanLocations(raw) {
   const list = Array.isArray(raw) ? raw : [];
@@ -125,9 +100,7 @@ export function cleanLocations(raw) {
 }
 
 /**
- * Map one search response page to raw {id, title, url, location, postedAt}.
- * Records without an id or a title are skipped (no stable dedup key / no
- * meaningful listing).
+ * One page of the search. A job without an id or a title is dropped.
  * @param {any} json @param {{origin:string, siteId:number, corpName:string}} cfg
  */
 export function parseRequisitions(json, cfg) {
@@ -159,8 +132,7 @@ export default {
     const raw = [entry?.api, entry?.careers_url].find((v) => typeof v === 'string' && v.trim());
     if (!raw) return null;
     const url = raw.trim();
-    // Host check (not a path substring) so evil.com/x.csod.com cannot spoof it,
-    // and the URL must carry the careersite path shape we know how to drive.
+    // The parsed host is checked, so evil.com/x.csod.com does not pass.
     return resolveConfig({ api: url }) ? { url } : null;
   },
 
@@ -168,19 +140,8 @@ export default {
     const cfg = resolveConfig(entry);
     if (!cfg) throw new Error(`csod: cannot resolve careersite URL for ${entry?.name}`);
 
-    // The bootstrap page yields two things, not one: the anonymous bearer
-    // token, and — on some tenants — the session cookies the search API
-    // insists on. careers-kln rejects an otherwise valid token+body with
-    // "HTTP 401 CSOD Unauthorized" until those cookies come back with it, so
-    // the token alone is not a sufficient credential. Prefer ctx.fetchResponse
-    // to see Set-Cookie; fall back to fetchText when the caller's ctx predates
-    // it (older embedders and test mocks), which keeps the pre-cookie
-    // behaviour intact for tenants that never needed it.
-    //
-    // cfg.homeUrl and cfg.searchApi are both built from the same parsed
-    // origin, so replaying these cookies cannot reach a third-party host.
-    // redirect:'error' on the bootstrap keeps that true: origin validation
-    // covers the URL we ask for, not wherever a 3xx would send us.
+    // Token and cookies come from one response. A ctx without fetchResponse gives the token only. Both URLs have the same
+    // origin and no redirect is followed, so the cookies cannot reach another host.
     let html;
     let cookie = '';
     if (typeof ctx.fetchResponse === 'function') {
@@ -246,9 +207,7 @@ export default {
         total = json.data.totalCount;
       }
       const rows = parseRequisitions(json, cfg);
-      // Rows the source returned, before parseRequisitions() dropped any. The
-      // short-page stop below must use this: a full page with one untitled
-      // requisition would otherwise read as the last page.
+      // Counted before any was dropped, or a full page with one job without a title would read as the last page.
       const rawCount = Array.isArray(json?.data?.requisitions) ? json.data.requisitions.length : 0;
       if (rawCount === 0) break;
 
@@ -266,7 +225,7 @@ export default {
         }
       }
       if (stopReason !== 'complete') break;
-      // No new ids on a page that yielded rows → server ignored the page number (or we have looped). Stop.
+      // Only known ids: the server ignored the page number.
       if (rows.length > 0 && fresh === 0) break;
       if (total !== null && page * PAGE_SIZE >= total) break;
       if (rawCount < PAGE_SIZE) break;

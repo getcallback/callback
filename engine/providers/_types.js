@@ -1,229 +1,83 @@
-// Type catalog for the provider plugin contract.
-//
-// This file is documentation-only — pure JSDoc @typedef annotations. The
-// project is plain ESM JavaScript with no build step; provider authors can
-// reference these types via `/** @typedef {import('./_types.js').Provider} Provider */`
-// at the top of a `// @ts-check`-enabled file to get IDE hints. The runtime
-// contract is enforced by scan.mjs (id presence, fetch is a function, fetch
-// returns an array), not by these annotations.
-//
-// Prose companion (checklist, mandatory guards, tests): ADDING_A_PROVIDER.md
-// in this directory.
-//
-// Files prefixed with _ are never loaded as providers by scan.mjs.
+// The types of the provider contract, for editors: `/** @typedef {import('./_types.js').Provider} Provider */` at the top
+// of a `// @ts-check` file. At run time scan.mjs checks the contract itself. The rules in prose: ADDING_A_PROVIDER.md.
 
 /**
- * Normalized job posting — the unit of currency throughout the scanner.
+ * One job posting, in the shape the whole scanner uses. A provider leaves a field out when the source does not say it,
+ * and never guesses it from the title or the text.
  *
  * @typedef {object} Job
  * @property {string} title    Required, non-empty after trim.
- * @property {string} url      Required, absolute URL — used as the dedup key.
- * @property {string} company  May be empty when the source cannot expose it
- *                             at the list-page level; populated downstream.
+ * @property {string} url      Required, absolute URL. Duplicates are found by it.
+ * @property {string} company  May be empty when the list page does not show it. It is filled in later.
  * @property {string} location May be empty.
  * @property {'remote' | 'hybrid' | 'onsite'} [workplaceType]
- *                               Workplace model, set only when the source
- *                               exposes a dedicated work-model field; a
- *                               provider without one omits it. Normalized to
- *                               lowercase: 'remote' | 'hybrid' | 'onsite'
- *                               (`_workplace-type.mjs` has the shared normalizer).
- *                               Never inferred from location text, title, or
- *                               `isRemote`. Omitted when unknown or unspecified.
- * @property {string[]} [locations] Places as the source lists them, one per
- *                               entry, before joining, without appended "Remote"
- *                               or work models. Omitted when empty.
- * @property {string} [country]  The source's country code when it exposes a
- *                               dedicated field (Lever's `country`), trimmed but
- *                               otherwise as given. We Work Remotely gives the
- *                               flag in `<country>`, read as its ISO code.
- *                               Omitted when absent or null.
- * @property {string} [description] Job description text, populated ONLY when the
- *                               provider's list payload carries it for free (no
- *                               extra per-job request — the scanner is zero-token),
- *                               or when a board opts into
- *                               `fetchDetails` (bounded per-job enrichment, skipped
- *                               while probing). Lever/Ashby supply it via
- *                               `descriptionPlain`; most providers omit it.
+ *   Only from a field of its own (`_workplace-type.mjs` normalizes it), never from the location text or `isRemote`.
+ * @property {string[]} [locations] The places as the source lists them, one per entry, without "Remote".
+ *   Omitted when empty.
+ * @property {string} [country] The source's country code, trimmed but otherwise as given. We Work Remotely gives a flag,
+ *   read as its ISO code.
+ * @property {string} [description] Only when the list already carries it, or when a board opts into `fetchDetails`:
+ *   the scanner makes no extra request per job for it.
  * @property {'full_time'|'part_time'|'contract'|'temporary'|'internship'} [employmentType]
- *                               The posting's employment type, normalized by
- *                               `normalizeEmploymentType()` in
- *                               `_employment-type.mjs` from the source's own
- *                               field.
- *                               Set ONLY from a dedicated field, never read out
- *                               of the title or description. Omitted when the
- *                               source has no such field or its value names no
- *                               known type ("Volunteer", "Other", "Permanent").
- *                               Spread `...employmentTypeField(raw)` into a Job
- *                               literal to get that. Written to
- *                               scan-history.tsv's `employment_type` column.
- * @property {string} [department] The department name the source gives in a
- *                               dedicated field: Ashby posting API
- *                               `department`, Lever `categories.department`,
- *                               Greenhouse `departments[].name`, Workable
- *                               widget `department`, SmartRecruiters
- *                               `department.label`, Recruitee `department`.
- *                               Whitespace runs collapse to one space and the
- *                               ends are trimmed. When the source lists several
- *                               (Greenhouse), the distinct names, sorted, joined
- *                               with " · ". Set ONLY from a dedicated field,
- *                               never read out of the title or description.
- *                               Omitted when the source has no such field or
- *                               its value is not a non-empty string. Spread
- *                               `...departmentTeamFields(department, team)`
- *                               from `_department-team.mjs` into a Job literal.
- * @property {string} [team]     The team name the source gives in a dedicated
- *                               field: Ashby posting API `team`, Lever
- *                               `categories.team`. Normalized and omitted as
- *                               `department` is.
- * @property {number} [postedAt] Epoch ms when the posting was published.
- *                               Omitted when the source does not expose a
- *                               usable date. scan.mjs ignores it; consumers
- *                               like scan-ats-full.mjs use it for recency
- *                               filtering.
- * @property {number} [minAgeDays] A lower bound on the posting's age in days,
- *                               set only when postedAt is absent but the
- *                               source states one (Workday "Posted 30+ Days
- *                               Ago" → 30). scan.mjs's age and posted-date
- *                               filters drop the posting when the bound puts
- *                               it outside their window.
+ *   Only from a field of its own. Spread `...employmentTypeField(raw)` from `_employment-type.mjs`: it omits a value that
+ *   names no known type ("Volunteer", "Permanent"). Written to scan-history.tsv.
+ * @property {string} [department] Only from a field of its own. Spread `...departmentTeamFields(department, team)` from
+ *   `_department-team.mjs`. Several departments (Greenhouse) are sorted and joined with " · ".
+ * @property {string} [team]     As `department`: Ashby `team`, Lever `categories.team`.
+ * @property {number} [postedAt] Epoch ms when the posting was published. scan-ats-full.mjs filters by it.
+ * @property {number} [minAgeDays] The least age in days, only when postedAt is absent and the source says something like
+ *   Workday's "Posted 30+ Days Ago" (30). The age filters of scan.mjs use it.
  * @property {{min?: number, max?: number, currency?: string, period?: string, posted?: {min?: number, max?: number}}} [salary]
- *                               Annualized compensation, attached ONLY when the
- *                               source exposes real figures — never inferred
- *                               (`ashby.mjs` is the reference shape; most
- *                               providers omit it). `min` / `max` stay annualized;
- *                               at least one of `min` / `max` is present; most
- *                               providers normalize both bounds (filling a
- *                               one-sided range from the other), but some
- *                               leave the absent bound
- *                               off rather than coerce it.
- *                               `period` is the normalized pay period string
- *                               ('hour' | 'day' | 'week' | 'month' | 'year')
- *                               when the source posts in a base unit; omitted for
- *                               sub- or multi-unit intervals ('2 WEEK', '0.5 MONTH').
- *                               `posted` holds the source's as-posted bounds in
- *                               that period: never annualized, no one-sided fill
- *                               (an absent bound stays absent), and omitted when
- *                               `period` is absent or neither bound is given.
- *                               `currency` is the source's currency string,
- *                               upper-cased by most providers (`''` or absent
- *                               when the source gives none); it is not validated
- *                               as an ISO code. Rendered into pipeline.md's
- *                               compensation column via formatCompensation().
- *                               `adp-workforcenow.mjs` is another producer.
- * @property {string} [externalId] The ATS's own id for this POSTING, where the
- *                               source exposes one (`git grep -n externalId
- *                               engine/providers/` lists the providers that set it).
- *                               Unique within that ATS, not across employers —
- *                               pair it with the source if you key on it. Not
- *                               read by the scanner, whose per-posting identity
- *                               is the URL plus, where a provider sets it,
- *                               `listingIdentity` below. Left unset when the
- *                               source exposes no posting id — never filled
- *                               with a requisition id, which is shared by
- *                               sibling postings.
+ *   Only from real figures, never inferred (`ashby.mjs` is a good example). `min` and `max` are per year and at least one
+ *   is there. Most providers fill the missing bound from the other, some leave it out.
+ *   `period` is 'hour' | 'day' | 'week' | 'month' | 'year' as posted, omitted for others such as '2 WEEK'.
+ *   `posted` holds the bounds as posted in that period: not per year, and a missing bound stays missing.
+ *   `currency` is what the source says, mostly upper-cased, and not checked against ISO. `''` or absent when it says none.
+ * @property {string} [externalId] The hiring system's own id of this POSTING. Unique in that system, not across employers.
+ *   Never put a requisition id here: several postings share one. The scanner does not read it.
  * @property {{ats_provider: string, board_slug: string, posting_id: string}} [listingIdentity]
- *                               The posting's ATS-native identity
- *                               (docs/listing-fingerprint.md): which ATS, which
- *                               board on it, which posting on that board. Set it
- *                               only when the payload carries a stable posting
- *                               id; `git grep -l listingIdentity engine/providers/`
- *                               lists the providers that do (`lever.mjs` and
- *                               `join.mjs` are short references).
- *                               - `ats_provider`: a lowercase slug
- *                                 (`/[a-z][a-z0-9_-]*$/`), the provider's `id`.
- *                               - `board_slug`: the full board namespace the
- *                                 provider already resolved to fetch the board
- *                                 (company slug, account slug, tenant subdomain).
- *                               - `posting_id`: the posting's own id from the
- *                                 payload, never parsed out of a URL and never a
- *                                 requisition id (shared by sibling postings).
- *                               All three are opaque strings: no trimming, case
- *                               folding or decoding. A source whose ids are
- *                               integers renders a safe integer in its one
- *                               decimal form (`greenhouse.mjs`, `join.mjs`); a
- *                               source whose ids are strings never coerces a
- *                               stray number, since `1`
- *                               and `"1"` must not become one listing.
- *                               Omit the key when any part is missing, empty,
- *                               padded or carries a control character: the row
- *                               then falls back to URL dedup. scan.mjs uses the
- *                               derived key as a dedup token next to the URL, so
- *                               the same posting reached at two URLs is one row,
- *                               and writes it to scan-history.tsv's
- *                               `listing_key` column. The URL stays the
- *                               primary dedup key.
- * @property {string} [requisitionId] The EMPLOYER's requisition id — the
- *                               schema.org/JobPosting `identifier` concept — from
- *                               wherever the ATS exposes it: a dedicated payload
- *                               field, or the posting URL when the ATS encodes it
- *                               there. `git grep -n requisitionId engine/providers/`
- *                               lists the providers that set it.
- *
- *                               ⚠ MANY-TO-ONE WITH POSTINGS. This is a REQ key,
- *                               not a posting key, and must NEVER be used alone to
- *                               conclude two rows are the same opening. Measured on
- *                               Affirm's live board: 181 postings carry 118 distinct
- *                               requisition_ids, and 61 of those cover more than one
- *                               posting — JR103863 alone spans four, including
- *                               "Engineering Manager, ML Platform" AND "Senior
- *                               Engineering Manager, ML Platform" across US and
- *                               Canada. Keying dedup on it merges two different
- *                               levels of a role. That is by design: Google's own
- *                               guidance calls `identifier` useful "when the same
- *                               role exists at multiple locations".
- *
- *                               Correct use: an ADVISORY grouping signal ("possible
- *                               repost / sibling req"), always paired with employer
- *                               and, where it matters, location. Per-posting
- *                               identity is the URL (and `listingIdentity`,
- *                               where set). scan.mjs's company+role dedup
- *                               reads it only in the safe direction: two
- *                               same-titled postings with DIFFERENT ids are two
- *                               requisitions. Written to scan-history.tsv. The
- *                               scanner compares it as given (case folded), so
- *                               report it in canonical form: any normalization,
- *                               such as dropping an ATS repost suffix, happens in
- *                               the provider.
- * @property {string} [language] Language the posting is written in, as the
- *                               source names it: a code (`de`, `en-GB`,
- *                               `en_GLOBAL`) or a name (`German`). Prefer the
- *                               code when the source offers both. Omitted when the
- *                               source does not say. Written to scan-history.tsv.
+ *   Which system, which board, which posting (docs/listing-fingerprint.md). scan.mjs also finds duplicates by it, so one
+ *   posting at two URLs is one row, and writes it to scan-history.tsv as `listing_key`.
+ *   - `ats_provider`: the provider's `id`, lowercase (`/[a-z][a-z0-9_-]*$/`).
+ *   - `board_slug`: the board's full name, as resolved to fetch it.
+ *   - `posting_id`: from the payload, never from a URL and never a requisition id.
+ *   They are taken as they are: no trimming, case folding or decoding. An integer id is written in its decimal form
+ *   (`greenhouse.mjs`), but where ids are strings a stray number is not converted: `1` and `"1"` are not one listing.
+ *   Omit the key when a part is missing, empty, padded or has a control character.
+ * @property {string} [requisitionId] The EMPLOYER's requisition id, from a field or from the posting URL.
+ *   Several postings can share one, even at different levels of a role ("Engineering Manager" and "Senior Engineering
+ *   Manager"), so it NEVER proves alone that two rows are the same opening. scan.mjs uses it the other way round: the same
+ *   title with DIFFERENT ids is two openings. It compares the ids as given (case folded), so the provider removes
+ *   such things as a repost suffix. Written to scan-history.tsv.
+ * @property {string} [language] The language of the posting as the source names it: a code (`de`, `en-GB`, `en_GLOBAL`) or
+ *   a name (`German`). Prefer the code. Written to scan-history.tsv.
  */
 
 /**
- * A single portal entry from `portals.yml` — `tracked_companies` or `job_boards`.
- *
- * Provider-specific fields are opaque to scan.mjs and validated by the
- * provider itself. Examples in current providers: `api`, `careers_url`.
- * Providers read these directly off the entry object — no schema enforcement
- * at the framework level.
+ * One entry of `portals.yml`, from `tracked_companies` or `job_boards`. scan.mjs does not check the fields that belong
+ * to one provider: the provider reads and checks them itself.
  *
  * @typedef {object} PortalEntry
- * @property {string}             name             User-facing label; appears in logs and placeholders.
+ * @property {string}             name             The name shown to the person.
  * @property {boolean}            [enabled]        Default: true.
- * @property {string}             [careers_url]    Public listing URL; consumed by detect().
- * @property {string}             [api]            JSON API URL; used directly by greenhouse/ashby providers.
- * @property {string}             [provider]       Explicit provider id — bypasses detect().
- * @property {('http')}           [transport]      Default: 'http'. Reserved for future transports.
- * @property {number}             [max_pages]      Provider-specific pagination cap (avature, workday).
- * @property {string}             [offset_param]   avature only: pins the pagination query key and disables the
- *                                                 provider's jobOffset→offset self-heal. Rarely needed — an
- *                                                 escape hatch for a tenant the auto-switch cannot resolve.
+ * @property {string}             [careers_url]    Public listing URL, read by detect().
+ * @property {string}             [api]            JSON API URL, used by greenhouse and ashby.
+ * @property {string}             [provider]       Provider id. detect() is not asked then.
+ * @property {('http')}           [transport]      Default: 'http'.
+ * @property {number}             [max_pages]      The most pages to read (avature, workday).
+ * @property {string}             [offset_param]   avature only: the paging key, for a tenant where the switch from
+ *                                                 jobOffset to offset does not work by itself.
  */
 
 /**
- * Returned by `detect()` when a provider claims an entry. `url` is
- * informational (used in logs); routing only checks for a non-null return.
+ * What `detect()` returns when a provider claims an entry. `url` is only for the logs.
  *
  * @typedef {object} DetectHit
  * @property {string} url
  */
 
 /**
- * Options forwarded to the underlying `fetch` call, plus the body ceiling the
- * capped readers consume themselves (never reaching fetch — undici ignores
- * unknown init keys either way).
+ * Options for `fetch`, and some that _http.mjs uses itself.
  *
  * @typedef {object} FetchOptions
  * @property {number}                [timeoutMs]
@@ -231,76 +85,48 @@
  * @property {string}                [method]
  * @property {(string|null)}         [body]
  * @property {('error'|'follow'|'manual')} [redirect]
- * @property {number}                [maxBytes] Response-body ceiling for fetchJson/fetchText; defaults to _http.mjs DEFAULT_MAX_BODY_BYTES. Over-cap throws `code: 'response_too_large'`.
- * @property {string}                [charset] fetchText / fetchJson: decode the body with this encoding (a WHATWG label such as `windows-1252`) instead of UTF-8, for a page served in a legacy single-byte encoding. An unknown label throws before the request.
+ * @property {number}                [maxBytes] The most a body may hold (default DEFAULT_MAX_BODY_BYTES). More throws `code: 'response_too_large'`.
+ * @property {string}                [charset] The encoding of a page that is not UTF-8, such as `windows-1252`. An unknown label throws before the request.
  * @property {string}                [version] For a `range` request: the ETag of the file this piece is from. The scan then keeps the piece and never asks for it again.
- * @property {(res: { status: number, headers: Headers }) => void} [onResponse] Called with the response (status and headers) before the body is read, including on a non-2xx just before it throws.
+ * @property {(res: { status: number, headers: Headers }) => void} [onResponse] Called before the body is read, also on a non-2xx just before it throws.
  */
 
 /**
- * What scan.mjs hands to provider.fetch(). For Phase A only `transport: 'http'`
- * is implemented; the shape reserves room for future transports without
- * breaking the contract.
+ * What scan.mjs hands to provider.fetch().
  *
  * @typedef {object} Context
  * @property {('http')} transport
  * @property {(url: string, opts?: FetchOptions) => Promise<string>}  fetchText
  * @property {(url: string, opts?: FetchOptions) => Promise<unknown>} fetchJson
- * @property {(url: string, opts?: FetchOptions) => Promise<Response>} fetchResponse  Raw Response (timeout + non-2xx guard applied); for providers needing response headers.
- * @property {number} [maxPages] Optional pagination hint. When set (verify-portals.mjs's
- *                              health probe passes 1), a paginating provider SHOULD stop
- *                              after this many pages — the probe only needs the first page
- *                              to tell a live board from a broken one, and must not walk an
- *                              entire careers site. Providers that ignore it stay correct:
- *                              the probe caps their requests defensively via the context's
- *                              own fetch functions.
- * @property {(ms: number) => Promise<void>} [sleep] Optional cross-provider pacing hook used by
- *                              paginating providers (avature, workday) to throttle between page
- *                              requests. May be absent — providers fall back to a native
- *                              `setTimeout`-based delay.
- * @property {(title: string) => boolean} [titleWanted] Present only in scan.mjs runs whose
- *                              entry filters on title: this scan's own title decision
- *                              (title_filter). A provider that pays an
- *                              extra request per posting (workday's multi-location detail
- *                              GETs, sitemap's fetchDetails) spends it only on postings
- *                              this returns true for, so detail requests scale with the
- *                              relevant postings, not the board. It never drops a row: the
- *                              provider still returns every posting and scan.mjs filters.
- *                              Absent in verify-portals and tests.
+ * @property {(url: string, opts?: FetchOptions) => Promise<Response>} fetchResponse  For a provider that needs the response headers.
+ * @property {number} [maxPages] Stop after this many pages. verify-portals.mjs passes 1: the first page is enough to
+ *   tell a live board from a broken one. It also caps the requests itself.
+ * @property {(ms: number) => Promise<void>} [sleep] The pause between pages. Without it a provider uses `setTimeout`.
+ * @property {(title: string) => boolean} [titleWanted] Whether this scan's title filter keeps a title. A provider that
+ *   pays an extra request per posting spends it only on these. It still returns every posting: scan.mjs does the filtering.
+ *   Only in scan.mjs runs with a title filter.
  * @property {(job: { location: string, title: string, workplaceType?: string }) => boolean} [placeWanted]
- *                              Present in scan.mjs runs: this scan's own place decision,
- *                              made without the link. A provider that pays extra for the
- *                              links reads them only where this returns true.
- * @property {boolean} [textsUnused] True in both scans (scan.mjs and scan-ats-full.mjs):
- *                              neither reads `description`. A provider that can list a
- *                              board without its texts then does so.
+ *   The same for the place, decided without the link. A provider that pays extra for the links reads them only where
+ *   this is true.
+ * @property {boolean} [textsUnused] True in both scans: neither reads `description`, so a provider that can list a board
+ *   without its texts does so.
  * @property {{get: (key: string) => any, set: (key: string, value: any) => void, delete: (key: string) => void}} [idCache]
- *                              This provider's slice of the store in provider-id-cache.mjs:
- *                              values it resolved on an earlier scan (a board id that only
- *                              a careers-page request reveals), kept between runs. Present
- *                              in scan.mjs runs, absent elsewhere (scan-ats-full.mjs,
- *                              verify-portals, tests), so a provider must work without it.
- *                              Values are stored as JSON.
- * @property {(message: string) => void} [info] Where a provider's informational lines go
- *                              (providerInfo() in _http.mjs): notes about one board that
- *                              are not failures. scan-ats-full.mjs passes one that prints
- *                              nothing. Absent, the line goes to stderr.
- *                              Warnings and failures never go through it.
+ *   What this provider found out on an earlier scan, such as a board id that only a careers page reveals
+ *   (provider-id-cache.mjs). Values are kept as JSON. Only in scan.mjs runs, so a provider must work without it.
+ * @property {(message: string) => void} [info] Where notes about one board go that are not failures (providerInfo() in
+ *   _http.mjs). Without it they go to stderr. Warnings and failures never go here.
  */
 
 /**
- * The provider contract — the default export of every engine/providers/*.mjs file
- * (excluding _-prefixed shared helpers).
+ * The default export of every engine/providers/*.mjs file whose name does not start with _.
  *
  * @typedef {object} Provider
  * @property {string} id                                                       Unique across all loaded providers.
  * @property {((entry: PortalEntry) => (DetectHit | null))} [detect]           Optional auto-detection.
- * @property {{limit: number}} [fetchConcurrencyGroup]                      Optional.
- *   A parallel board scan limit shared by every entry for this provider,
- *   including entries that use different hostnames.
+ * @property {{limit: number}} [fetchConcurrencyGroup] How many boards of this provider are read at the same time,
+ *   also when they are on different hosts.
  * @property {(entry: PortalEntry, ctx: Context) => Promise<Job[] & {queryScope?: {config: string, queries: string[]}}>} fetch
- *   Required. Attach queryScope when the returned jobs cover keyword queries
- *   only, even when every query was read to completion.
+ *   Attach queryScope when the jobs only cover keyword queries, even when every query was read to its end.
  */
 
 export {};

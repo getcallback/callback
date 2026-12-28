@@ -7,12 +7,7 @@ import { toEpochMs } from './_dates.mjs';
 import { assertTrustedUrl, httpsLink } from './_safe-url.mjs';
 /** @typedef {import('./_types.js').Provider} Provider */
 
-// We Work Remotely provider - board-wide RSS feed
-// (https://weworkremotely.com/remote-jobs.rss). The feed is public, no-auth,
-// and XML, so it is parsed in-process with the same tiny tag extractor approach
-// as engine/providers/personio.mjs rather than adding an XML dependency.
-//
-// Wire in via a `job_boards:` entry with `provider: weworkremotely`.
+// We Work Remotely: one public RSS feed of the whole board. It needs a `job_boards:` entry with `provider: weworkremotely`.
 
 const FEED_URL = 'https://weworkremotely.com/remote-jobs.rss';
 const TRUSTED_HOST = 'weworkremotely.com';
@@ -33,22 +28,15 @@ export default {
 
   async fetch(entry, ctx) {
     const feedUrl = assertWwrUrl(FEED_URL);
-    // redirect:'error' prevents SSRF via server-side redirects; combined with
-    // assertWwrUrl above it keeps the request pinned to weworkremotely.com.
     const text = await ctx.fetchText(feedUrl, { redirect: 'error' });
     return parseWwrFeed(text, fallbackCompany(entry));
   },
 };
 
 /**
- * The ISO 3166-1 alpha-2 code behind the flag emoji in `<country>`
- * ("🇺🇸 United States of America" → "US"). A flag is two regional-indicator
- * letters; a subdivision flag (England, Scotland, Wales) is a black flag plus
- * tag letters, whose first two give the country ("gbeng" → "GB"). A code
- * counts only when it is an assigned country code, so "🇽🇽" and "🇪🇺" give none. Repeated flags
- * of one country give that country. A posting open to flags for more than one
- * country ("🇨🇦 Canada, 🇵🇱 Poland, and 🇬🇧 United Kingdom ...") gets none, as
- * one code would misstate it, and so does a value with no flag.
+ * The country code behind the flag in `<country>` ("🇺🇸 United States of America" is US). A flag is two letters of its own
+ * alphabet. England, Scotland and Wales are a black flag with tag letters, of which the first two are the country (gbeng
+ * is GB). Flags of more than one country give none, because one code would be wrong.
  * @param {string} value
  * @returns {string | undefined}
  */
@@ -66,10 +54,8 @@ function countryCodeFromFlags(value) {
 }
 
 /**
- * The places in `<country>`, one per flag, as written after it
- * ("🇺🇸 United States, 🇪🇺 Europe" → ["United States", "Europe"]). The joining
- * comma and "and" are dropped; a repeated place is kept once. A value with no
- * flag is one place ("Germany"). Empty gives none.
+ * The places in `<country>`, one after each flag ("🇺🇸 United States, 🇪🇺 Europe" → ["United States", "Europe"]). Without a
+ * flag the whole value is one place.
  * @param {string} value
  * @returns {string[]}
  */
@@ -94,19 +80,11 @@ function splitTitle(rawTitle, defaultCompany) {
 }
 
 /**
- * Parse We Work Remotely's public RSS jobs feed. Exported for unit tests.
+ * Parse the feed. An `<item>` has `<title>` (mostly "Company: Role"), `<link>`, `<pubDate>` and `<description>` (HTML), and
+ * often `<region>`, `<category>`, `<type>` and `<country>`. One without a link on this site is dropped.
  *
- * Shape: `<rss><channel><item>...</item>...</channel></rss>`, each item
- * carrying `<title>`, `<link>`, `<pubDate>`, and often `<region>`,
- * `<category>` and `<type>` (the employment type, normalized into
- * `employmentType`), `<country>` (its flag gives `country`), and
- * `<description>` holds the posting's HTML. The title is usually
- * "Company: Role"; when that split is present, company and title are
- * normalized separately. The RSS `<link>` is the dedup key; items without a
- * usable absolute URL are dropped.
- *
- * @param {string} xml - raw RSS feed body
- * @param {string} [defaultCompany] - fallback company for unsplittable titles
+ * @param {string} xml
+ * @param {string} [defaultCompany] - for a title without a company
  * @returns {Array<{title: string, url: string, company: string, location: string, description?: string, postedAt?: number, employmentType?: string, country?: string, locations?: string[]}>}
  */
 export function parseWwrFeed(xml, defaultCompany = 'We Work Remotely') {
@@ -130,20 +108,14 @@ export function parseWwrFeed(xml, defaultCompany = 'We Work Remotely') {
       company,
       location,
       url,
-      // Every posting on this board is remote, and its location field is an
-      // eligibility label ("Worldwide", "Europe", "USA") with no Remote word.
-      // isRemote says it.
+      // All jobs here are remote, but the place only says who can apply ("Worldwide", "Europe", "USA").
       isRemote: true,
       postedAt: toEpochMs(tagText(item, 'pubDate')),
     };
-    // The posting's HTML is in this same feed, so it costs no request.
-    // Omitted when the text is empty.
     const description = htmlToText(tagText(item, 'description'));
     if (description) job.description = description;
-    // <type> is the posting's employment type ("Full-Time", "Contract").
     const employmentType = normalizeEmploymentType(tagText(item, 'type'));
     if (employmentType) job.employmentType = employmentType;
-    // <country> is the posting's country, with its flag first. Empty on most items.
     const countryText = tagText(item, 'country');
     const country = countryCodeFromFlags(countryText);
     if (country) job.country = country;

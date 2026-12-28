@@ -8,9 +8,8 @@ import { intInRange, maxPagesOf } from './_config-utils.mjs';
 import { identityId } from './_ids.mjs';
 import { markTruncated } from '../lib/board-truncation.mjs';
 
-// UKG Ready (formerly Kronos Workforce Ready, host `secureN.saashr.com`)
-// careers sites. The page `https://secureN.saashr.com/ta/{company}.careers` is a
-// single-page app that reads one public, no-auth JSON endpoint on the same host:
+// UKG Ready (formerly Kronos Workforce Ready). The page `https://secureN.saashr.com/ta/{company}.careers` reads one public
+// address on the same host:
 //
 //   GET /ta/rest/ui/recruitment/companies/%7C{company}/job-requisitions
 //         ?offset={page}&size={n}&sort=desc
@@ -20,32 +19,25 @@ import { markTruncated } from '../lib/board-truncation.mjs';
 //        "job_description":"<teaser ending in ...>"}],
 //      "_paging":{"offset":1,"size":100,"total":8}}
 //
-// `offset` is a 1-based PAGE number, not a row offset: with 8 postings,
-// size=3 returns rows 1-3 for offset 0 and 1, rows 7-8 for offset 3, and
-// nothing for offset 6. `size` above 200 answers 400; the provider asks for 100.
-// The list's `job_description` is a truncated teaser, so it is not mapped to
-// `description`. `ukg_ready.fetchDetails` reads the full text from
+// `offset` is the number of the PAGE, from 1, and not of a row. A `size` above 200 answers 400. There is no posting date, and
+// `job_description` is cut short. `ukg_ready.fetchDetails` reads the full text from
 //
 //   GET /ta/rest/ui/recruitment/companies/%7C{company}/job-requisitions/{id}
 //   → {"job_preview":"<html>","job_description":"<html>","job_requirement":"<html>",…}
 //
-// The listing carries no posting date. The public posting page is
-// `https://secureN.saashr.com/ta/{company}.careers?ShowJob={id}`.
-//
-// A careers page may 302 to another `secureN` host (secure6 → secure10 was
-// seen), but the JSON endpoint answers on whichever host the entry names, so
-// no redirect is followed. An unknown company answers 410.
+// A careers page can redirect to another `secureN` host, but this address answers on any of them, so no redirect is followed.
+// An unknown company answers 410.
 //
 //   - name: Example Co
 //     careers_url: https://secure6.saashr.com/ta/1234567.careers?CareersSearch
 //     ukg_ready:
-//       fetchDetails: false  # optional; full JD text per posting
-//       detailLimit: 25      # 1..100, default 25
+//       fetchDetails: false  # optional, the full text of each posting
+//       detailLimit: 25      # 1 to 100, default 25
 
 const HOST_RE = /^secure\d{0,3}\.saashr\.com$/;
 const PATH_RE = /^\/ta\/([A-Za-z0-9_-]{1,64})\.careers\/?$/;
 const PAGE_SIZE = 100;
-const DEFAULT_MAX_PAGES = 20; // 20*100 = 2,000 postings
+const DEFAULT_MAX_PAGES = 20;
 const MAX_PAGES_CAP = 100;
 const PAGE_DELAY_MS = 250;
 const DETAIL_PACE_MS = 250;
@@ -57,8 +49,7 @@ function text(value) {
 }
 
 /**
- * Only the host (a UKG Ready `secureN` host) and the company id are read from
- * the entry; the path and query are rebuilt, never inspected.
+ * Only the host and the company come from the entry.
  * @param {any} entry
  * @returns {{ origin: string, company: string } | null}
  */
@@ -90,9 +81,8 @@ function placeName(location) {
 }
 
 /**
- * Normalize one page of the list endpoint. A missing `job_requisitions` array
- * throws (an API change must not read as an empty board); a malformed row is
- * dropped. `rawCount` is what the source returned, before any row was dropped.
+ * One page of the list. A missing `job_requisitions` throws, because a changed API must not look like an empty board.
+ * `rawCount` counts the dropped rows too.
  * @param {any} json
  * @param {{ origin: string, company: string }} board
  * @param {string} companyName
@@ -108,7 +98,7 @@ function parseRequisitions(json, board, companyName) {
   for (const row of rows) {
     if (!row || typeof row !== 'object') continue;
     const title = decodeEntities(text(row.job_title));
-    // Ids are decimal integers; anything else is a malformed row, so none is encoded into a URL.
+    // Digits only, because the id becomes part of the URL.
     const id = typeof row.id === 'number' || typeof row.id === 'string' ? String(row.id) : '';
     if (!title || !/^\d{1,20}$/.test(id)) continue;
     const display = decodeEntities(text(row.selected_loc_value_for_cp_display));
@@ -127,11 +117,7 @@ function parseRequisitions(json, board, companyName) {
   return { rows: jobs, rawCount: rows.length, total };
 }
 
-/**
- * The full JD from a detail response: the company preview, the description,
- * and the requirements, as plain text. Missing parts are skipped.
- * @param {any} json
- */
+/** @param {any} json */
 function parseDetailText(json) {
   if (!json || typeof json !== 'object') return '';
   return [json.job_preview, json.job_description, json.job_requirement]
@@ -181,7 +167,7 @@ export default {
           timeoutMs: TIMEOUT_MS,
         }), board, companyName);
       } catch (err) {
-        // A probe needs the budget error unwrapped; a first-page failure is a broken board.
+        // The first page failing is a broken board, not an empty one. A probe needs the error as it is.
         if (page === 0 || probing) throw err;
         const message = err instanceof Error ? err.message : String(err);
         console.error(`⚠️  ukg-ready: ${companyName} truncated at page ${page + 1} (${jobs.length} jobs): ${message}`);
@@ -229,7 +215,7 @@ export default {
         const description = parseDetailText(detail);
         if (description) jobs[i].description = description;
       } catch {
-        // Detail text is opt-in enrichment; the listing row stays as it is.
+        // The posting is good without its text.
       }
     }
     return jobs;

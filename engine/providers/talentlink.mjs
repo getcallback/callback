@@ -10,77 +10,35 @@ import { markTruncated } from '../lib/board-truncation.mjs';
 import { toEpochMs } from './_dates.mjs';
 import { maxPagesOf } from './_config-utils.mjs';
 
-// Lumesse TalentLink (Cornerstone) career sites — one employer per entry, so
-// entries go under `tracked_companies:`.
+// TalentLink (Lumesse, Cornerstone): career sites with the "FO widget", one employer per entry.
 //
-// Supported generation: the "FO widget" career page, served on a tenant
-// subdomain `https://{tenant}.recruitmentplatform.com/{site path}/index.html`,
-// or on an employer's own domain under any page name. The site path differs per
-// tenant (empty, `internal`, `FO`, `FO/{code}/components`, ...). The page, and
-// each posting page of the site, is a static shell whose markup names the FO
-// API host and the site id, in one of two attribute sets:
+// The career page is `https://{tenant}.recruitmentplatform.com/{site path}/index.html`, or any page on the employer's own
+// domain, which needs `provider: talentlink`. The page is an empty shell that names the API host and the site id:
 //   data-lumesse-fo-host="emea3.recruitmentplatform.com"
 //   data-lumesse-site-tech-id="ABCDE0123456789ABCDEFGHIJ"
-// or, on the accessible (WCAG) widget, with the scheme on the host:
+// or, on the accessible widget:
 //   data-talentlink-fo-host="https://emea3.recruitmentplatform.com"
 //   data-talentlink-fo-site-tech-id="ABCDE0123456789ABCDEFGHIJ"
-// The widget then calls the FO REST API on that host with a fixed guest login
-// that every visitor's browser sends:
+// The API takes a guest login that every visitor's browser sends, and answers XML without `accept: application/json`:
 //   headers  username: {siteId}:guest:FO, password: guest
 //   GET  https://{foHost}/fo/rest/config                  → navigationPages.jobDescriptionURL
-//   GET  https://{foHost}/fo/rest/jobs/criteria           → list names (location; skipped while probing)
+//   GET  https://{foHost}/fo/rest/jobs/criteria           → the names of the lists
 //   POST https://{foHost}/fo/rest/jobs?firstResult=N&maxResults=100
 //        &sortBy=DPOSTINGSTART&sortOrder=desc  body {"searchCriteria":{}}
-//        → {globals: {jobsCount}, jobs: [{id, jobFields, customFields}]}, or
-//          {globals: {jobsCount: 0}} without `jobs` for an empty board
-// The API answers XML unless the request asks for JSON, so every call sends
-// `accept: application/json`.
+//        → {globals: {jobsCount}, jobs: [{id, jobFields, customFields}]}
 //
-// Left out: the older "syndicated" generation, a page that loads
-// `/syndicated/lay/jsoutputinitrapido.cfm` scripts from the shared host and has
-// no FO widget. fetch() names it in its error.
+// The older kind of page, with `/syndicated/lay/jsoutputinitrapido.cfm` scripts, is not read.
 //
-// Fields. The list columns are configured per tenant: the title is `jobTitle`;
-// location values sit in numbered list fields (`SLOVLIST{n}`) whose meaning
-// only the tenant's search criteria name (`LOV{n}.lovName`, "Location",
-// "Country", "Based at"). A list item can be bound to an item of another list
-// (a city to its country); a bound value missing from the row is appended. A
-// location in a free-text field has no name in any response and is not read.
-// `WorkMode` ("Remote", "Hybrid", "On-site") appends "Remote" / "Hybrid".
-// `language` is the locale of the posting's own apply link (`langCode=de_DE` →
-// `de-DE`); one posting has one language, so one Job per posting.
-// `requisitionId` is `jobNumber`, the job reference the posting page shows.
-// `postedAt` is `DPOSTINGSTART`, present only when the tenant lists that column.
-// The description sections (`customFields`) come in the list response.
+// The columns differ per employer. Places are in numbered lists (`SLOVLIST{n}`) that only the search criteria name
+// (`LOV{n}.lovName`: "Location", "Country", "Based at"), and an item can be bound to one of another list (a city to its
+// country). A place in a free text field has no name anywhere and is not read. `DPOSTINGSTART` is not always there.
+// The language is the one of the apply link (`langCode=de_DE`). The description is in the list (`customFields`).
 //
-// Posting URLs are `{jobDescriptionURL}?jobId={id}`. The config names that page
-// relative to the career page (`details.html`) or absolute on the career page's
-// own host (`https://careers.example.org/jobdescription.html`); a value on any
-// other host, or not https, falls back to `details.html` next to the career page.
+// The API host, the site id and the posting page are kept in `ctx.idCache`. When the API refuses them (403) they are
+// dropped, so that the next scan reads the page again.
 //
-// The FO host, the site id and the posting page are kept in `ctx.idCache` under
-// the page URL (`cachedLookup`, engine/providers/_cached-lookup.mjs), so a scan reads
-// the page and the config again only when the cached values are old, and the board counts as gone when the
-// page answers 404 / 410. The site id belongs to one career site, not to the
-// tenant: one tenant can run several sites with different ids. When the FO API
-// refuses the cached values (403), they are dropped so the next scan reads the
-// page again.
-//
-// Pagination: PAGE_SIZE rows per request, DEFAULT_MAX_PAGES unless the entry
-// sets max_pages (capped at MAX_PAGES_CAP), and ctx.maxPages for a probe. A
-// short page or reaching `jobsCount` ends the walk. A walk stopped by the page
-// cap or by a failed page marks the returned array (`jobs.truncated`).
-//
-// Failures: an unknown tenant subdomain answers 404. A tenant host answers 403
-// for a path with no career page, and the FO API answers 403 for an unknown
-// site id; both are rethrown with status 404, since there is no board there to
-// authenticate to.
-//
-// Detection: only `*.recruitmentplatform.com` hosts, anchored. An
-// employer-branded domain backed by the platform works with an explicit
-// `provider: talentlink`; its host is then whatever the entry names, and the
-// central IP guard (`_ip-guard.mjs`) is what protects that request. The FO API
-// host read from a page must match FO_HOST_RE in every case.
+// An unknown subdomain answers 404. A host without a career page at that path, and the API for an unknown site id,
+// answer 403, which becomes a 404 here: there is no board to sign in to.
 
 const PAGE_SIZE = 100;
 const DEFAULT_MAX_PAGES = 20; // 2000 postings
@@ -94,11 +52,7 @@ const PAGE_FILE_RE = /^[A-Za-z0-9_-]{1,64}\.html?$/;
 const LOCATION_LIST_RE = /locat|countr|city|county|region|destination|based at|office|standort|\bland\b|\bort\b|pays|ville|lieu|sede|ubicaci|pa[ií]s|ciudad|citt[aà]|miasto|lokalizac/i;
 
 /**
- * Career page and directory for an entry. The host is rebuilt from the
- * hostname alone; the directory segments are checked against PATH_SEGMENT_RE
- * and the page file against PAGE_FILE_RE. A URL that names a page
- * (`index.html`, `details.html`, `jobsearch.html`) keeps it; a directory URL
- * gets `index.html`. The query is dropped.
+ * The career page of an entry and its folder. The URL of a page (`details.html`) keeps it, a folder gets `index.html`.
  * @param {string} raw
  * @param {{vendorOnly?: boolean}} [opts]
  * @returns {{pageUrl: string, boardDir: string} | null}
@@ -124,10 +78,8 @@ export function resolveBoard(raw, { vendorOnly = true } = {}) {
 }
 
 /**
- * An employer page that only links to the vendor's apply form carries the site
- * id in the link: `.../syndicated/...?id=<SITEID>` or
- * `.../apply-app/...?jobId=<SITEID>-<n>`. The FO API answers on the same host,
- * so no career page is read for it.
+ * A link to the vendor's apply form has the site id in it: `.../syndicated/...?id=<SITEID>` or
+ * `.../apply-app/...?jobId=<SITEID>-<n>`. The API is on the same host, so no career page is read.
  * @param {unknown} raw
  * @returns {{foHost: string, siteId: string} | null}
  */
@@ -149,7 +101,6 @@ function resolveSiteLink(raw) {
 }
 
 /**
- * Read the FO host and site id from a career page.
  * @param {string} html
  * @returns {{foHost: string, siteId: string}}
  */
@@ -171,8 +122,7 @@ export function parseBoardPage(html) {
 }
 
 /**
- * Location lists from a criteria response: which `SLOVLIST{n}` fields hold a
- * location, and the values each list item is bound to.
+ * Which `SLOVLIST{n}` fields hold a place, and what each list item is bound to.
  * @param {any} criteria
  * @returns {{fields: Set<string>, boundTo: Map<string, string[]>, boundTargets: Set<string>}}
  */
@@ -205,7 +155,7 @@ export function parseCriteria(criteria) {
 }
 
 /**
- * The posting page a site's config names, resolved against the career page.
+ * The posting page that the config names. One on another host, or not https, becomes `details.html` next to the career page.
  * @param {unknown} configured `navigationPages.jobDescriptionURL`
  * @param {{pageUrl: string, boardDir: string}} board
  * @returns {string}
@@ -259,7 +209,7 @@ function buildLocation(f, loc) {
     seen.add(k);
     return true;
   });
-  // A value another value is bound to (a country) goes after the bound one.
+  // A country goes after its city.
   unique.sort((a, b) => Number(loc.boundTargets.has(a.toLowerCase())) - Number(loc.boundTargets.has(b.toLowerCase())));
   const parts = [unique.join(', ')].filter(Boolean);
   const modes = Array.isArray(f.WorkMode) ? f.WorkMode.map((m) => clean(m).toLowerCase()) : [];
@@ -292,14 +242,12 @@ function descriptionOf(customFields) {
 }
 
 /**
- * Normalize one page of the FO jobs response.
  * @param {any} json
  * @param {{detailPage: string, company: string, locations: ReturnType<typeof parseCriteria>, jobIdPrefix?: string}} opts
  * @returns {{jobs: import('./_types.js').Job[], rawCount: number, total: number | undefined}}
  */
 export function parseJobsResponse(json, { detailPage, company, locations, jobIdPrefix = '' }) {
-  // An empty board, and a page past the end, answer `{globals: {jobsCount: 0}}`
-  // with no `jobs` key at all.
+  // An empty board, and a page past the end, answer `{globals: {jobsCount: 0}}` without `jobs`.
   const globals = json && typeof json === 'object' && json.globals && typeof json.globals === 'object' ? json.globals : null;
   const emptyBoard = globals && globals.jobsCount === 0 && json.jobs === undefined;
   const rows = emptyBoard ? [] : json && typeof json === 'object' && Array.isArray(json.jobs) ? json.jobs : null;
@@ -418,7 +366,7 @@ export default {
     const ctxMaxPages = Number(ctx?.maxPages);
     const probing = ctxMaxPages > 0;
 
-    // Location list names: one request, no postings. Skipped while probing.
+    // A health probe needs no places.
     let locations = parseCriteria(null);
     if (!probing) {
       try {
@@ -457,7 +405,7 @@ export default {
         stopReason = 'fetch-error';
         break;
       }
-      // A past-the-end page reports jobsCount 0, so only a positive count bounds the walk.
+      // A page past the end says jobsCount 0, so only a positive number counts.
       if (page === 0 && parsed.total) total = parsed.total;
       lastRaw = parsed.rawCount;
       for (const job of parsed.jobs) {
@@ -474,8 +422,6 @@ export default {
     if (stopReason === 'cap' && !probing) {
       console.warn(`talentlink: stopped at ${maxPages} pages for ${entry.name}${total !== undefined ? ` (${total} postings listed)` : ''} — raise max_pages on this entry`);
     }
-    // A partly read board says so in the return value, so scan.mjs names it
-    // as such (engine/lib/board-truncation.mjs).
     if (!probing && stopReason !== 'complete') {
       markTruncated(jobs, stopReason === 'cap' ? 'page-cap' : 'fetch-error', { fetched: jobs.length, ...(total !== undefined ? { total } : {}) });
     }

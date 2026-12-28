@@ -1,58 +1,25 @@
 // @ts-check
 /** @typedef {import('./_types.js').Provider} Provider */
 
-// ApplicantPro provider (now branded "isolved Talent Acquisition").
-// Target list: `tracked_companies:` — one entry per employer tenant at
-// `<tenant>.applicantpro.com`. A single-company ATS adapter: there is no
-// public directory of tenants to enumerate, so users list the tenants they
-// want, and a tenant that also runs a second subdomain gets a second entry.
+// ApplicantPro (now "isolved Talent Acquisition"): `<tenant>.applicantpro.com`, one employer per entry.
 //
-// robots.txt on a tenant host disallows only /admin/, /stats/ and the
-// /internaljobs* routes; the listing page, `/core/jobs/…`, the detail pages
-// and the sitemap are all open to `User-agent: *`.
-//
-// ── How the list is read (and why not the sitemap) ──
-//
-// `https://<tenant>.applicantpro.com/job_site_map.xml` lists every open
-// posting, but only as `https://www.applicantpro.com/openings/<tenant>/jobs/<id>`
-// plus `<lastmod>` — no titles, and those URLs 302 to the tenant host (this
-// layer never follows redirects). Titling N postings from the sitemap costs N
-// detail requests per scan. The `/jobs/` listing page itself is a client-side
-// Vue component, so its HTML holds no postings either. But that component
-// fills itself from one public, unauthenticated JSON request on the same host:
+// The `/jobs/` page has no postings in its HTML. Its script gets all of them with one public request:
 //
 //   GET https://<tenant>.applicantpro.com/core/jobs/<domainId>?getParams={}
 //
-// which returns the tenant's whole open inventory in one response (title,
-// id, location, posting date, pay range, …); `jobCount` equals the row count.
-// So a scan is two requests: one for `<domainId>` (the numeric site id the
-// component is given inline on `/jobs/`; cached in `ctx.idCache` after the
-// first scan, or pinned with `applicantpro: { domainId }`) and one for the
-// list.
-// A response with fewer rows than its `jobCount` is marked truncated, so a
-// role missing from it is not read as gone from the board.
+// `<domainId>` is a number in that page. It is kept in `ctx.idCache`, or set with `applicantpro: { domainId }`.
+// The sitemap has no titles, so it would cost one request per posting. A list shorter than its `jobCount` is marked as
+// partly read.
 //
-// Opt-in `applicantpro: { fetchDetails: true, detailLimit: N }` additionally
-// fetches each posting's server-rendered page (capped at `detailLimit`,
-// default 25, max 100; sequential and paced) for the JSON-LD `JobPosting`
-// description. That is the only per-posting request fan-out and it is off by
-// default and skipped while a health probe runs.
+// `applicantpro: { fetchDetails: true, detailLimit: N }` also reads the pages of the postings (25, at most 100) for the
+// description in their JSON-LD.
 //
-// Gotchas, all from live observation of the JSON-LD / list data:
-//   - `validThrough` is written "YYYY-MM-DD 00:00:00THH:MM" and, on a posting
-//     with no deadline, sits years in the future, so it is never used to
-//     decide whether a posting is open. Presence in the list is that signal.
-//     The date part is copied to `closesAt` when it is a real calendar day
-//     within two years of the posted date.
-//   - `employmentType` can be wrong (a permanent management posting tagged
-//     CONTRACTOR), so it is not mapped to anything.
-//   - the JSON-LD title is the posting's title and wins over the list title
-//     on enrichment; the body text is left untouched even when it disagrees.
-//   - pay is attached as `salary` only for an annual range with a positive
-//     figure; hourly or missing ranges are left off, never inferred.
-//   - `identifier` in the JSON-LD carries the POSTING id, so no
-//     `requisitionId` is set (the payload has no employer requisition field);
-//     the posting id goes to `externalId`.
+// What is odd about the data:
+//   - `validThrough` is "YYYY-MM-DD 00:00:00THH:MM", and years ahead when there is no deadline, so it never tells whether a
+//     posting is open.
+//   - `employmentType` can be wrong (CONTRACTOR on a permanent job), so it is not read.
+//   - The title in the JSON-LD is the real one and wins over the one in the list.
+//   - `identifier` is the id of the POSTING, so there is no `requisitionId`.
 
 import { markTruncated } from '../lib/board-truncation.mjs';
 import { closesAtIso } from '../lib/posting-close.mjs';
@@ -67,19 +34,17 @@ import { compensationPeriod, parseAmount } from './_salary-text.mjs';
 import { toEpochMs } from './_dates.mjs';
 
 const HOST_RE = /^[a-z0-9][a-z0-9-]*\.applicantpro\.com$/;
-// Platform hosts that are not employer tenants.
+// Hosts of the vendor that are no employer.
 const NON_TENANT_LABELS = new Set(['www', 'feeds']);
 const TENANT_RE = /^[a-z0-9][a-z0-9-]*$/;
 const DETAIL_DEFAULT_LIMIT = 25;
 const DETAIL_MAX_LIMIT = 100;
-// Courtesy pause between back-to-back detail pages on the same tenant.
+// The pause between two detail pages of one employer.
 const DETAIL_PACE_MS = 250;
 
 /**
- * Tenant origin (`https://<tenant>.applicantpro.com`) from an entry. Only the
- * hostname is trusted: the origin is rebuilt from it, so any path or port on
- * the input is discarded. A `www.applicantpro.com/openings/<tenant>/…` link
- * (what the tenant's sitemap and aggregators hand out) maps to its tenant.
+ * `https://<tenant>.applicantpro.com` for an entry. A `www.applicantpro.com/openings/<tenant>/…` link, as the sitemap and
+ * other sites hand out, leads there too.
  * @param {any} entry
  * @returns {string | null}
  */
@@ -104,10 +69,8 @@ function resolveOrigin(entry) {
 }
 
 /**
- * Numeric site id from a tenant's `/jobs/` page. The listing component is
- * handed it inline (`organizationId : 1, domainId : 2, getParams : …`); the
- * case-sensitive lookbehind keeps `rootDomainId` (a different number, used by
- * the social widget further down the page) from matching.
+ * The site id in the source of a `/jobs/` page (`organizationId : 1, domainId : 2, getParams : …`). The lookbehind keeps
+ * `rootDomainId` out, which is another number.
  * @param {unknown} html
  * @returns {number | null}
  */
@@ -143,7 +106,7 @@ function locationOf(row) {
   return [text(row.city), text(row.abbreviation) || text(row.stateName)].filter(Boolean).join(', ');
 }
 
-/** Annual pay range only; hourly, per-period or zero/missing figures are left off. @param {any} row */
+/** Pay per year only. Nothing is converted. @param {any} row */
 function salaryOf(row) {
   if (compensationPeriod(row.payTypeFrame) !== 'annual') return undefined;
   const lo = parseAmount(row.minSalary);
@@ -155,13 +118,8 @@ function salaryOf(row) {
 }
 
 /**
- * Normalize a `/core/jobs/<domainId>` response. Exported for unit tests.
- *
- * Shape: `{ success: true, data: { jobs: [{ id, title, jobLocation, city,
- * abbreviation, startDateRef, minSalary, maxSalary, payTypeFrame, … }],
- * jobCount } }`. A tenant with no openings answers `jobs: []`. Anything else
- * (no `data.jobs` array, `success: false`) is an API change and throws; one
- * malformed row is dropped.
+ * Parse `{ success: true, data: { jobs: [{ id, title, jobLocation, city, abbreviation, startDateRef, minSalary, maxSalary,
+ * payTypeFrame, … }], jobCount } }`. `jobs: []` is an employer without openings. Any other shape is a changed API and throws.
  * @param {any} json
  * @param {string} origin
  * @param {string} companyName
@@ -180,8 +138,7 @@ export function parseListResponse(json, origin, companyName) {
     if (!row || typeof row !== 'object') continue;
     const id = coerceId(row.id);
     const title = typeof row.title === 'string' ? row.title.replace(/\s+/g, ' ').trim() : '';
-    // The id becomes a URL path segment: digits only, so nothing host
-    // controlled can add a path, query or lone surrogate to the dedup key.
+    // The id becomes a part of the URL, so digits only.
     if (!title || !id || !/^\d+$/.test(id) || seen.has(id)) continue;
     seen.add(id);
     const postedAt = toEpochMs(row.startDateRef);
@@ -199,14 +156,10 @@ export function parseListResponse(json, origin, companyName) {
   return jobs;
 }
 
-// Tenants write every `validThrough` as "2026-11-24 00:00:00T23:59": a date,
-// a midnight time, then a stray "T" and the closing hour. The shared parser
-// rightly refuses that string, so the date prefix is read here.
+// "2026-11-24 00:00:00T23:59", which closesAtIso() rightly refuses. Only the day is read.
 const TENANT_VALID_THROUGH = /^(\d{4}-\d{2}-\d{2}) \d{2}:\d{2}:\d{2}T\d{2}:\d{2}$/;
 
-// A posting with no deadline still gets a `validThrough`, set years past the
-// posted date (five years on live tenants). A day that far out is that
-// default, not a close day.
+// Without a deadline `validThrough` is about five years after the posted date.
 const MAX_CLOSE_AFTER_POSTED_MS = 2 * 365 * 24 * 60 * 60 * 1000;
 
 /**
@@ -223,10 +176,7 @@ function tenantClosesAt(node, postedAt) {
 }
 
 /**
- * Title, description, posted date, and a close day from a detail page's
- * `JobPosting` JSON-LD. `closesAt` is set only when `validThrough` is a real
- * calendar day within two years of the posted date. `employmentType` and
- * `baseSalary` are not read (see the header). Exported for unit tests.
+ * What the JSON-LD `JobPosting` of a detail page says.
  * @param {unknown} html
  * @returns {{ title?: string, description?: string, postedAt?: number, location?: string, closesAt?: string }}
  */
@@ -278,8 +228,7 @@ export default {
     const origin = resolveOrigin(entry);
     if (!origin) throw new Error(`applicantpro: cannot derive an <tenant>.applicantpro.com origin for ${entry?.name}`);
     const domainId = await resolveDomainId(entry, origin, ctx);
-    // `getParams` is the listing's filter object, sent as JSON; `{}` is "no
-    // filter" and returns the full public inventory.
+    // `{}` means no filter.
     const listUrl = `${origin}/core/jobs/${domainId}?getParams=${encodeURIComponent('{}')}`;
     const json = await fetchJsonWithRetry(ctx, listUrl, { redirect: 'error' });
     const jobs = parseListResponse(json, origin, String(entry?.name || ''));

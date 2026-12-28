@@ -1,11 +1,7 @@
-// _config-utils.mjs — shared config-parsing helpers for provider plugins.
-// Files prefixed with _ are never loaded as providers by scan.mjs (see
-// _registry.mjs).
+// For readers that take a setting from portals.yml.
 
 /**
- * Clamp a runtime integer into [min, max], falling back to `def` for NaN, so
- * a stray portals.yml value cannot produce an empty (e.g. size=0) or
- * pathological query.
+ * A whole number between min and max, or `def` when `val` is no number.
  * @param {unknown} val
  * @param {number} def
  * @param {number} min
@@ -20,8 +16,7 @@ export function intInRange(val, def, min, max) {
 }
 
 /**
- * How many pages of a board to read: `max_pages` of the entry when it is a whole
- * number above 0, never more than `most`; else `usual`.
+ * How many pages to read: `max_pages` of the entry, never more than `most`, or `usual` when it has none.
  * @param {any} entry
  * @param {number} usual
  * @param {number} most

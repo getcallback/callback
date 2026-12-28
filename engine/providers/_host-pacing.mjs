@@ -1,64 +1,23 @@
 /**
- * engine/providers/_host-pacing.mjs — one request budget per HOST FAMILY.
+ * One request rate for each family of hosts that share a limit. Every Workday company has its own host name, but one
+ * Cloudflare edge limits the client for all of them, so the cap per host name in scan.mjs is not enough.
  *
- * Why a family and not a hostname: every Workday tenant has its own hostname
- * (`visa.wd5.myworkdayjobs.com`, `adobe.wd5.myworkdayjobs.com`, ...), but all
- * of them sit behind one shared Cloudflare edge that rate-limits the CLIENT,
- * not the tenant. scan.mjs's HOST_CONCURRENCY caps one hostname, so ten
- * Workday boards in parallel were ten separate buckets adding up to one burst
- * against one limit. On 2026-11-19/20 two full scans each had 83-84 of 91
- * Workday boards answer `429 cf-mitigated: challenge` within the first ~30 s
- * of the sweep, while a single request to the same endpoint minutes later
- * returned 200: rate-triggered edge mitigation, not a block.
+ * All requests to a family take turns. A rate-limit answer anywhere in the family doubles the pause and holds every
+ * request until the Retry-After, or a default time, has passed. A run of successes halves the pause again.
  *
- * The fix is to pace the family as a whole: every request to any host in the
- * family takes a slot from ONE scheduler, so the edge sees a steady rate no
- * matter how many tenants the sweep runs at once. The scheduler is a
- * token bucket of capacity 1 (a minimum interval between request starts),
- * the same shape as engine/providers/_dns-cache.mjs's resolver pacing.
- *
- * It is also adaptive, the AIMD pattern TCP congestion control uses: a 429, a
- * Cloudflare challenge, or one of the family's extraRateLimitStatuses anywhere
- * in the family doubles the family's interval
- * (bounded) and holds every request until the Retry-After, or a default
- * cooldown, has passed; a run of successes halves it back toward the
- * configured rate. One tenant's rate signal therefore slows the whole family,
- * which is exactly what a shared edge limit calls for.
- *
- * Polite by construction: pacing only ever waits. It never retries a
- * challenge, never alters headers, never rotates anything.
- *
- * Nothing is paced until a scan calls configureHostPacing() (scan.mjs and
- * scan-ats-full.mjs pass in portals.yml `host_pacing`), so unit tests that
- * stub fetch and the other entry points keep their current timing. Then a
- * family is paced at its portals.yml rate, or at its defaultRequestsPerMinute
- * when portals.yml sets none. Workday has no default: on 2026-11-20 a run of
- * its 90 boards at 60 a minute met the same 83 challenges as an unpaced one.
- * Greenhouse and the open index have one.
+ * Nothing is paced until a scan calls configureHostPacing() with `host_pacing` from portals.yml. Workday has no default
+ * rate, because 60 a minute met as many challenges as no pacing at all.
  */
 
 import { currentAbortSignal, currentPaceMeter, meterWait } from './_connection-scope.mjs';
 
 /**
- * Families of hosts that share one upstream rate limit.
- * `myworkdaysite.com` is Workday's alternate public host for the same CXS API.
+ * `defaultRequestsPerMinute` is the rate when portals.yml sets none. `extraRateLimitStatuses` are the answers that mean a
+ * rate limit here, besides 429 and a Cloudflare challenge.
  *
- * `defaultRequestsPerMinute` paces the family when portals.yml sets no rate.
- * `extraRateLimitStatuses` lists statuses, besides 429 and a Cloudflare
- * challenge, that the family's host sends as a rate limit.
- *
- * Greenhouse: boards-api.greenhouse.io serves every board and limits each
- * client by request rate. The answer comes from Greenhouse's own application
- * (`server: istio-envoy`), not from the CDN: HTTP 429 with
- * `{"error":"Rate limit exceeded. ..."}` and no Retry-After, and under load
- * also 403. From one IP, the full-scan request (`/jobs?content=true`) sent by
- * two unpaced workers ran at about 10 requests/s and got a 429 after about 700
- * requests; the limit ended within about 20 s. Paced at 7 requests/s, 2,500
- * boards in a row answered with no 429. 360/min (6/s) stays below that.
- *
- * Stapply: the open job index is read in many small pieces of large files. A scan
- * that asked for 12 a second was answered in full; a test that asked for hundreds at
- * once on 2026-12-25 got the whole address blocked (403, no Retry-After).
+ * Workday: myworkdaysite.com is its other public host for the same API.
+ * Greenhouse: 429 without a Retry-After, and under load also 403. 7 requests a second were fine, 10 were not.
+ * Stapply: 12 a second were fine. Hundreds at once got the address blocked (403, no Retry-After).
  */
 const HOST_FAMILIES = Object.freeze([
   Object.freeze({
@@ -78,9 +37,7 @@ const HOST_FAMILIES = Object.freeze([
   }),
 ]);
 
-// Cooldown applied to the whole family after a 429/challenge without a usable
-// Retry-After. The edge was measured clear "minutes later"; 30 s is the floor,
-// the doubled interval does the rest.
+// The hold after a 429 or a challenge without a usable Retry-After.
 const DEFAULT_COOLDOWN_MS = 30_000;
 // A hostile or misconfigured Retry-After must not stall a scan for an hour.
 const MAX_COOLDOWN_MS = 5 * 60_000;
@@ -89,8 +46,7 @@ const MAX_BACKOFF_FACTOR = 8;
 // Consecutive successes before the interval halves back toward base.
 const RECOVER_AFTER = 20;
 
-// The longest delay setTimeout supports. A longer one fires after 1 ms, so
-// defaultSleep waits in steps of at most this length.
+// The longest delay of setTimeout. A longer one fires after 1 ms, so defaultSleep waits in steps.
 export const MAX_TIMER_MS = 2_147_483_647;
 
 export function defaultSleep(ms, signal, setTimer = setTimeout) {
@@ -115,7 +71,7 @@ export function defaultSleep(ms, signal, setTimer = setTimeout) {
 }
 
 /**
- * A minimum-interval scheduler with adaptive backoff.
+ * A scheduler with a shortest time between two requests, which grows after a rate limit.
  *
  * @param {{
  *   requestsPerMinute: number,
@@ -142,7 +98,7 @@ export function createPacer({
   let nextAt = -Infinity;
   let successStreak = 0;
   let holdUntil = -Infinity;
-  // Bumped by every new hold, so a queued caller can tell one started while it slept.
+  // Goes up with every new hold, so that a waiting caller notices one.
   let holdSeq = 0;
   const stats = { requests: 0, delayed: 0, waitedMs: 0, rateLimited: 0, maxIntervalMs: baseIntervalMs };
 
@@ -150,10 +106,9 @@ export function createPacer({
     baseIntervalMs,
     get intervalMs() { return intervalMs; },
     /**
-     * Reserve the next slot and wait for it. Reservations are taken
-     * synchronously, so concurrent callers queue in call order.
+     * Take the next slot and wait for it. The slot is taken at once, so callers go in the order they came.
      *
-     * @param {AbortSignal|null} [signal] - Resolve early if aborted (board watchdog).
+     * @param {AbortSignal|null} [signal] - Ends the wait early (board watchdog).
      * @returns {Promise<number>} Milliseconds waited.
      */
     async acquire(signal = null) {
@@ -172,13 +127,10 @@ export function createPacer({
           waited += wait;
           await sleep(wait, signal);
         }
-        // A 429 or challenge that arrived while this caller slept holds the
-        // whole family, this queued request included: take a new slot after
-        // the hold instead of sending inside it.
+        // A hold began while this caller slept: take a new slot after it.
         if (signal?.aborted || seq === holdSeq || now() >= holdUntil) return waited;
       }
     },
-    /** A request in the family succeeded. */
     onSuccess() {
       successStreak++;
       if (successStreak >= recoverAfter && intervalMs > baseIntervalMs) {
@@ -187,18 +139,14 @@ export function createPacer({
       }
     },
     /**
-     * A request in the family got a 429 or a challenge: slow the family down
-     * and hold it until the cooldown has passed.
+     * Slow the family down and hold it for a while.
      *
      * @param {number|null} [retryAfterMs]
      */
     onRateLimited(retryAfterMs = null) {
       stats.rateLimited++;
-      // A signal that lands while the family is already held came from a
-      // request sent before the hold; it must not stack a second hold or slow
-      // the family again. A Retry-After that ends later than the current hold
-      // still moves the end of the hold out, so no queued request is sent
-      // inside the window the server named.
+      // The answer to a request from before the hold must not slow the family twice. A later Retry-After still moves the
+      // end of the hold.
       if (now() < holdUntil) {
         if (Number.isFinite(retryAfterMs) && retryAfterMs >= 0) {
           const until = now() + Math.min(retryAfterMs, maxCooldownMs);
@@ -228,9 +176,7 @@ export function createPacer({
 let pacers = new Map();
 
 /**
- * Validate one `requests_per_minute` value from portals.yml. Unset means the
- * family's default rate (`fallback`), or no pacing when it has none; a bad
- * value warns and uses the same fallback.
+ * One `requests_per_minute` from portals.yml. A missing or bad value gives `fallback` (null: no pacing).
  *
  * @param {unknown} raw
  * @param {(msg: string) => void} [warn]
@@ -250,13 +196,11 @@ export function resolveRequestsPerMinute(raw, warn = () => {}, family = '', fall
 }
 
 /**
- * Turn pacing on for every family that has a rate: its portals.yml rate, or
- * its default. Called once by scan.mjs and scan-ats-full.mjs before the sweep.
- * Replaces any earlier configuration.
+ * Turn pacing on for every family that has a rate. Replaces what was set before.
  *
  * @param {Record<string, { requests_per_minute?: number }>|null|undefined} config - portals.yml `host_pacing`.
  * @param {{ now?: () => number, sleep?: Function, warn?: (msg: string) => void, only?: string[] }} [deps]
- *   `only` limits pacing to the named families; the others stay unpaced.
+ *   `only` names the families to pace.
  */
 export function configureHostPacing(config = {}, deps = {}) {
   const { warn = () => {}, only = null, ...clock } = deps;
@@ -289,9 +233,7 @@ export function pacerForHost(host) {
 }
 
 /**
- * Whether a failed status is one of the family's extra rate-limit statuses
- * (`extraRateLimitStatuses`). 429 and a Cloudflare challenge are checked by
- * the caller for every family.
+ * Whether this family counts the status as a rate limit. The caller checks 429 and a Cloudflare challenge itself.
  *
  * @param {string} host
  * @param {unknown} status
@@ -302,11 +244,7 @@ export function isFamilyRateLimitStatus(host, status) {
   return Boolean(family && 'extraRateLimitStatuses' in family && family.extraRateLimitStatuses.includes(/** @type {number} */ (status)));
 }
 
-/**
- * Wait for a slot if `host` is in a paced family. No-op otherwise. The wait is
- * recorded on the current unit of work's pace meter, if it has one, while it
- * runs, so a board watchdog that fires mid-wait already sees it.
- */
+/** Waits for a slot when `host` is in a paced family. The pace meter counts the wait while it runs. */
 export async function paceHost(host) {
   const pacer = pacerForHost(host);
   if (pacer) await meterWait(currentPaceMeter(), () => pacer.acquire(currentAbortSignal()));

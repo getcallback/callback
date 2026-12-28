@@ -1,57 +1,19 @@
 // @ts-check
 /** @typedef {import('./_types.js').Provider} Provider */
 
-// UKG Pro / UltiPro Recruiting provider — hits the public, no-auth "JobBoard"
-// search API behind a tenant's public job board. A single-company ATS
-// adapter: configure it as a `tracked_companies:` entry, one per tenant.
-// Auto-detects from careers_url pattern
-// `https://{host}/{tenant}/JobBoard/{boardId}/...`
-// where {host} is one of several UKG-owned recruiting hosts a tenant's board
-// may live on (`recruiting.ultipro.ca`, `recruiting.ultipro.com`,
-// `recruiting2.ultipro.com`, `recruiting3.ultipro.com`, possibly others not
-// yet observed) — see HOST_RE below.
+// UKG Pro (UltiPro) Recruiting: the public search behind a company's job board, one company per entry.
 //
 //   List:   POST {origin}/{tenant}/JobBoard/{boardId}/JobBoardView/LoadSearchResults
 //   Detail: GET  {origin}/{tenant}/JobBoard/{boardId}/OpportunityDetail?opportunityId={Id}
 //
-// Pagination is a plain Top/Skip row offset (Top=50, Skip starts at 0,
-// advances by Top each page) — stop once the returned array is empty,
-// shorter than Top, or a full page yields no new IDs. `totalCount` is reported,
-// never trusted as a stop condition because a tenant may clamp it.
-// A dedicated page-count safety cap applies independently of `totalCount`
-// (ADDING_A_PROVIDER.md, "Absolute page ceiling") — a tenant that still has
-// postings left when the cap is hit is flagged incomplete, not silently
-// reported as done.
+// A board is on one of several hosts (`recruiting.ultipro.ca`, `recruiting2.ultipro.com` and so on) and is read there,
+// never on another one. `totalCount` can be too low, so reading stops on an empty, short or repeated page and not on it.
 //
-// ── Host handling (do not "fix" this) ───────────────────────────────────────
-// UKG Pro public boards are NOT all on one canonical host. The origin this
-// provider talks to is whichever host the tenant's own board URL actually
-// uses, preserved verbatim — never rewritten to a single canonical TLD/host.
-// HOST_RE is an allowlist PATTERN (recruiting[N].ultipro.{com,ca}), not a
-// fixed string-equality check: a fixed check against exactly
-// "recruiting.ultipro.com" would incorrectly reject the `.ca` tenants and any
-// numbered host (recruiting2/recruiting3) — a known bug in at least one other
-// open-source UKG client, reproduced here as a regex test instead of `===`.
-//
-// ── The detail page is not JSON ─────────────────────────────────────────────
-// The full JD lives in the detail page's HTML, inside a `<script>` block as
-// `new US.Opportunity.CandidateOpportunityDetail({...})`. That object is
-// extracted with a string-aware brace-balancing walk (see
-// extractCandidateOpportunityDetail below) — real JD text routinely contains
-// unescaped-looking braces/quotes inside JSON string values, which a naive
-// regex extraction breaks on.
-//
-// An invalid/expired opportunityId answers HTTP 200 with an empty app-shell
-// page (no CandidateOpportunityDetail( marker at all) rather than a 404 —
-// extractCandidateOpportunityDetail reports that as status:'not-found', which
-// callers must NOT treat as "zero-content but successful".
-//
-// The list payload does not carry the full JD (only a brief description), so
-// full-JD enrichment is opt-in per tracked_companies entry:
+// The list has only a short description. The full text is in a script of the detail page and is read on request:
 //
 //   ultipro:
-//     fetchDetails: true   # fetch each posting's detail page for a full description
-//     detailLimit: 25      # max detail calls per sweep when fetchDetails=true
+//     fetchDetails: true
+//     detailLimit: 25      # the most detail pages per scan
 
 import { fetchJsonWithRetry, fetchTextWithRetry, sleep } from './_http.mjs';
 import { intInRange, maxPagesOf } from './_config-utils.mjs';
@@ -60,49 +22,26 @@ import { assertTrustedUrl, safeEncodeURIComponent } from './_safe-url.mjs';
 import { markTruncated } from '../lib/board-truncation.mjs';
 import { toEpochMs } from './_dates.mjs';
 
-// Allowlist PATTERN, not a fixed host string — see the header comment above
-// for why a fixed `=== 'recruiting.ultipro.com'` check is wrong here. `\d*`
-// (zero or more digits) covers the bare host and any numbered variant
-// (recruiting2, recruiting3, ...) without hardcoding a finite list of them.
+// Any number, because recruiting2 and recruiting3 are not the only ones.
 export const HOST_RE = /^recruiting\d*\.ultipro\.(?:com|ca)$/i;
 
-// A careers/job-board page or the list API itself:
-// `https://{host}/{tenant}/JobBoard/{boardId}/...`. `tenant` and `boardId`
-// are taken verbatim from the URL's own path segments — no decode/re-encode
-// round trip, so whatever percent-encoding the tenant's own URL already used
-// is preserved exactly.
+// `tenant` and `boardId` keep the percent-encoding of the entry's URL.
 const PATH_RE = /^\/([^/]+)\/JobBoard\/([^/]+)(?:\/|$)/;
 
-const PAGE_SIZE = 50; // Top, per the specified LoadSearchResults request shape.
+const PAGE_SIZE = 50; // `Top` in the request
 
-// Safety cap on pagination, independent of what the API reports as
-// totalCount — a tampered/misbehaving response must not turn one
-// portals.yml line into an unbounded request loop (ADDING_A_PROVIDER.md,
-// "Absolute page ceiling"). Override with max_pages on the entry for a
-// tenant that genuinely has more postings than this covers.
+// A broken answer must not turn into endless requests. `max_pages` on the entry raises the limit.
 const DEFAULT_MAX_PAGES = 100; // 100 * 50 = 5000 postings
 const MAX_PAGES_CAP = 1500; // hard ceiling even for an explicit override
 
-// Retry policy for transient list/detail failures (5xx, timeouts/aborts).
-// No rate-limit behavior has been characterized for this API beyond what is in
-// the issue — the default shared policy (2 retries) is conservative enough
-// without inventing tuning this provider has no evidence for. Values below are
-// identical to withRetry's own default and passed explicitly on purpose, as
-// documentation of that choice — not a different cadence like workday.mjs/oraclecloud.mjs's WAF-fronted override.
+// The same as the defaults of withRetry.
 const RETRY_POLICY = { retries: 2, baseDelayMs: 500, maxDelayMs: 8_000 };
 
-// Delay between successive LIST pages within one tenant's pagination loop,
-// and between successive per-posting detail fetches. Same rationale as
-// workday.mjs's INTER_PAGE_DELAY_MS: a burst of same-host requests with zero
-// delay risks tripping a rate limiter on any tenant deep enough to paginate.
+// A burst of requests to one host could set off a rate limit.
 const INTER_PAGE_DELAY_MS = 250;
 
 /**
- * Resolve {origin, tenant, boardId} from an entry, honouring an explicit
- * `api:` URL over `careers_url` (mirrors greenhouse/workday).
- * `origin` is built from the URL's OWN hostname — never normalized to a
- * canonical host — so the tenant keeps whichever recruiting host it actually
- * uses.
+ * The board of an entry, from `api:` before `careers_url`.
  * @param {import('./_types.js').PortalEntry} entry
  * @returns {{ origin: string, tenant: string, boardId: string } | null}
  */
@@ -162,16 +101,8 @@ function buildListBody(skip, top) {
 }
 
 /**
- * `Locations` on a list-page opportunity is an array of location objects —
- * verified live (several YMCA of Greater Toronto postings, 2026-09):
- * `{ LocalizedName, Address: { City, State: { Code }, Country: { Code } } }`.
- * Prefers "City, StateCode" (matches the convention other providers use —
- * workday.mjs — for a filterable location string) and
- * falls back to `LocalizedName` (a site/branch name, not a city) only when
- * the structured address is absent — some tenants may omit it. A bare string
- * element is also accepted defensively, since nothing in the spec rules it
- * out for every tenant. Deduped and joined with " / ", same convention as
- * csod.mjs / successfactors.mjs.
+ * `Locations` is a list of `{ LocalizedName, Address: { City, State: { Code }, Country: { Code } } }`. LocalizedName is the
+ * name of a branch and not a city, so it is only used when there is no address.
  * @param {any} locations
  */
 export function extractLocations(locations) {
@@ -193,29 +124,14 @@ export function extractLocations(locations) {
 }
 
 /**
- * Parse one `LoadSearchResults` list-page response into raw job rows.
- *
- * UKG returns `{ opportunities: [...], totalCount }`. A row missing a usable
- * `Id` or `Title` is dropped (both required — Id is the dedup/detail key, and
- * a blank job.url would collapse distinct postings — same discipline as
- * adp-workforcenow.mjs's id/title filter). `Id` may come back as a string or a number
- * depending on tenant; normalized to a trimmed string either way.
+ * Parse one page, `{ opportunities: [...], totalCount }`. A row without an `Id` (string or number) or a `Title` is dropped.
  *
  * @param {any} json
  * @param {{ origin: string, tenant: string, boardId: string, companyName: string }} cfg
  * @returns {{ jobs: Array<{title: string, url: string, company: string, location: string, postedAt?: number, description?: string}>, total: number | null, raw: any[] }}
  */
 export function parseListPage(json, cfg) {
-  // A non-null object with an actual `opportunities` array is the documented
-  // shape. null, a scalar body, a top-level array, and an object that has
-  // `totalCount` but no `opportunities` array are NOT "zero postings" — they
-  // are a shape this endpoint does not document, and mapping any of them to
-  // raw = [] would report a silently-empty board instead of surfacing the
-  // unrecognized response (mirrors adp-workforcenow.mjs's parseListPage
-  // guard). fetch()'s own pre-parse check catches most object-shaped cases
-  // with a friendlier "keys: ..." message; this is the safety net for
-  // everything else that reaches here directly (including callers of
-  // parseListPage() itself, which is exported and unit-tested standalone).
+  // Any other shape is a changed API, not an empty board.
   if (!json || typeof json !== 'object' || Array.isArray(json) || !Array.isArray(json.opportunities)) {
     const shape = json && typeof json === 'object' && !Array.isArray(json)
       ? `keys: ${Object.keys(json).join(', ') || '(none)'}`
@@ -250,22 +166,9 @@ export function parseListPage(json, cfg) {
 }
 
 /**
- * Extract the `CandidateOpportunityDetail({...})` JSON object embedded in an
- * OpportunityDetail page's HTML.
- *
- * A regex over the raw HTML would break the moment the JD text itself
- * contains an unescaped-looking `{`/`}`/`"` — real job descriptions do this
- * routinely. This instead walks the string char-by-char from the first `{`
- * after the marker, tracking whether it is currently inside a JSON string
- * value (and whether the next char is escaped) so quotes/braces INSIDE
- * string values never affect the brace-depth count. Depth returning to 0
- * marks the end of the object, which is then parsed with `JSON.parse`.
- *
- * An invalid/expired `opportunityId` answers HTTP 200 with an empty app-shell
- * page — no marker present at all — which is reported as `status:
- * 'not-found'`, distinct from a real parse/shape failure (which throws). A
- * caller must not conflate the two: 'not-found' means "this posting is gone",
- * a throw means "the page changed shape and this needs attention".
+ * The object in `CandidateOpportunityDetail({...})` on a detail page. It counts braces outside strings, because a job text
+ * can contain braces and quotes. A closed posting answers 200 with a page without that marker: 'not-found'.
+ * An error means that the page has changed.
  *
  * @param {string} html
  * @param {string | number} expectedId
@@ -342,8 +245,7 @@ export default {
     const listUrl = assertUltiproUrl(buildListUrl(origin, tenantId, boardId));
 
     const maxPages = maxPagesOf(entry, DEFAULT_MAX_PAGES, MAX_PAGES_CAP);
-    // verify-portals' liveness probe sets ctx.maxPages — cooperate the same
-    // way workday.mjs does, so the probe costs one request.
+    // The health probe of verify-portals.mjs sets ctx.maxPages.
     const ctxCap = Number.isInteger(ctx?.maxPages) && ctx.maxPages > 0 ? ctx.maxPages : Infinity;
     const pageLimit = Math.min(maxPages, ctxCap);
 
@@ -351,11 +253,7 @@ export default {
     const seen = new Set();
     let skip = 0;
     let total = null;
-    // True only when the walk stopped because it ran out of page budget with
-    // known postings still unreached — the difference between "this is the
-    // whole board" and "this is as much of it as the cap allowed" (never set
-    // while ctxCap is finite: a probe's single-page cap is expected, not an
-    // incomplete-board condition).
+    // Reading stopped although there are probably more postings. The page limit of a probe does not count.
     let cappedIncomplete = false;
     // Why the board was not read to its end, when it was not our own page cap.
     let failure = null;
@@ -381,9 +279,6 @@ export default {
       const { jobs: pageJobs, total: pageTotal, raw } = parsed;
       if (pageTotal !== null) total = pageTotal;
 
-      // An empty page — whether "no rows at all" or "every row on this page
-      // was unusable" — is the pagination stop condition either way; a
-      // response that never advances would otherwise loop until pageLimit.
       if (raw.length === 0) break;
 
       let fresh = 0;
@@ -408,8 +303,7 @@ export default {
 
       skip += raw.length;
 
-      // This was the last iteration the for-loop will run — if the board
-      // still has more (or an unknown amount) left, the cap truncated it.
+      // The last page we may read was full.
       if (page === pageLimit - 1) cappedIncomplete = true;
     }
 
@@ -419,16 +313,12 @@ export default {
       console.error(`⚠️  ultipro: ${entry.name} truncated at max_pages=${maxPages} (${jobsSummary}) — raise max_pages on this entry for more`);
     }
 
-    // Detail enrichment answers "what does this job say", not "is this
-    // endpoint alive" — skip it entirely while a health probe is running
-    // (ctx.maxPages set).
+    // A health probe needs no texts.
     const { fetchDetails, detailLimit } = parseUltiproConfig(entry);
     const probing = ctxCap !== Infinity;
     if (fetchDetails && !probing) {
       const targets = jobs.slice(0, detailLimit);
-      // Sequential, not batched/concurrent — no rate-limit behavior has been
-      // characterized for this API, so this stays conservative
-      // until real data says otherwise.
+      // One after another, because the rate limit of this API is not known.
       for (const job of /** @type {any[]} */ (targets)) {
         await sleep(INTER_PAGE_DELAY_MS, ctx);
         try {
@@ -437,24 +327,19 @@ export default {
           assertUltiproUrl(detailUrl);
           const html = await fetchTextWithRetry(ctx, detailUrl, { redirect: 'error' }, RETRY_POLICY);
           const result = extractCandidateOpportunityDetail(html, job._id);
-          // 'not-found' means the posting expired/was pulled between the list
-          // fetch and now — keep the listing row as-is, do NOT treat the
-          // empty page as a successful "no description" result.
+          // The posting was closed in the meantime. Keep the row from the list.
           if (result.status !== 'ok') continue;
           const description = htmlToText(result.detail.Description);
           if (description) job.description = description;
         } catch {
-          // Detail fetch is an enrichment only — keep the listing result.
+          // Keep the row from the list.
         }
       }
     }
 
-    // _id drove dedup/detail lookups above; it is internal plumbing and must
-    // not leak into the pipeline's Job rows.
+    // _id is not a field of a Job.
     const result = jobs.map(({ _id, ...job }) => job);
-    // The tag lives on the returned array (mirrors workday.mjs's
-    // workdayTruncated) — re-applied here because
-    // .map() above produces a fresh array that would not otherwise carry it.
+    // On the final array, because .map() makes a new one.
     if (truncated || failure) {
       /** @type {any} */ (result).ultiproTruncated = true;
       markTruncated(result, failure ?? 'page-cap', { fetched: result.length });
