@@ -1,12 +1,4 @@
-// No Fluff Jobs: only its public address of one posting says if the job is open. A closed posting moves to a search page
-// with an Apply link of its own.
-//
-//   GET https://nofluffjobs.com/api/posting/{slug}
-//   200 {"status":"PUBLISHED"}                       -> active
-//   200 {"status":"EXPIRED","expiredBeforeDays":N}  -> expired
-//   404 {"status":"DOES_NOT_EXIST"}                 -> expired (gone)
-//   any other status on a 200                       -> uncertain, never expired
-//   no status, or a 404 saying anything else        -> null
+// No Fluff Jobs: a closed posting moves to a search page with an Apply link, so only the API says if it is open.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { resolveAtsApi, checkLivenessViaApi, classifyNoFluffJobsPosting } from '../engine/liveness-api.mjs';
@@ -35,8 +27,6 @@ test('the posting URL shapes resolve to the per-posting API, and only on nofluff
     assert.equal(resolved.apiUrl, API, url);
   }
 
-  // A look-alike host, a traversal attempt, the search page a closed posting
-  // moves to, a listing page and a deeper path must not resolve.
   for (const url of [
     `https://nofluffjobs.com.evil.test/pl/job/${SLUG}`,
     'https://nofluffjobs.com/pl/job/%2e%2e',
@@ -76,8 +66,7 @@ test('a slug the board does not have (404 DOES_NOT_EXIST) is gone', async () => 
 });
 
 test('a 404 that does not say DOES_NOT_EXIST says nothing, and is never expired', async () => {
-  // Only DOES_NOT_EXIST says the posting is gone. Any other 404 must not close
-  // a live posting: the scan would record that expired verdict for good.
+  // Any other 404 must not close a live posting: the scan records "expired" for good.
   for (const response of [
     () => new Response('<!DOCTYPE html><html><body>Not Found</body></html>', { status: 404 }),
     () => json({ error: 'Not Found', path: `/api/posting/${SLUG}` }, 404),
@@ -107,7 +96,6 @@ test('classifyNoFluffJobsPosting is pure and conservative', () => {
   assert.equal(classifyNoFluffJobsPosting({ status: 'EXPIRED' }).reason, 'No Fluff Jobs reports the posting expired');
   assert.equal(classifyNoFluffJobsPosting({ status: 'published' }).result, 'uncertain');
   assert.equal(classifyNoFluffJobsPosting({ status: 'DOES_NOT_EXIST' }, 404).result, 'expired');
-  // On a 404 only DOES_NOT_EXIST is a verdict; a body with no status is no answer.
   assert.equal(classifyNoFluffJobsPosting({ status: 'PUBLISHED' }, 404), null);
   assert.equal(classifyNoFluffJobsPosting({}), null);
   assert.equal(classifyNoFluffJobsPosting({ status: '' }), null);

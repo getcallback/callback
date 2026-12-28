@@ -1,8 +1,5 @@
-// discover-ats.mjs must not call process.exit() once its probes have run: on
-// Windows, Node 24 aborts on process.exit() right after a request
-// (nodejs/node#56645, the crash; the numbers are in discover-ats.mjs).
-// The preload stubs fetch and turns any process.exit() call into exit 99, which
-// fails on every platform.
+// discover-ats.mjs must not call process.exit() after its probes: Node 24 on Windows aborts there
+// (nodejs/node#56645). The preload turns any call into exit 99.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
@@ -14,9 +11,6 @@ import { describeSpawn } from './helpers/describe-spawn.mjs';
 
 const ROOT = fileURLToPath(new URL('../', import.meta.url));
 
-// One company, probed on Greenhouse only. Every request answers 404, so the
-// company ends unresolved. A run that never made a request says so on stderr,
-// which fails the stderr checks below.
 function runDiscover(preloadBody = '') {
   const dir = mkdtempSync(join(tmpdir(), 'discover-ats-exit-'));
   try {
@@ -31,7 +25,7 @@ ${preloadBody}`);
     const env = { ...process.env, CALLBACK_ROOT: dir, CALLBACK_DATA_DIR: dir };
     delete env.CALLBACK_PORTALS;
     delete env.CALLBACK_BLACKLIST;
-    // With trusted proxy egress, the request would go through undici, past the stub.
+    // Trusted proxy egress would go through undici, past the stub.
     delete env.CALLBACK_TRUST_PROXY_EGRESS;
     return spawnSync(process.execPath, ['--import', pathToFileURL(preload).href, join(ROOT, 'engine/discover-ats.mjs'),
       'Fictional Employer', '--vendors', 'gh'], { cwd: ROOT, encoding: 'utf8', timeout: 20000, env });
@@ -46,12 +40,10 @@ test('a run that probed a board exits 0 with its report, without calling process
 });
 
 test('an error after the probes exits 1 with its message, without calling process.exit', () => {
-  // main() prints its report last, so a throwing console.log rejects it after
-  // the request, which is what sends it to the catch handler.
+  // A throwing console.log rejects main() after the request.
   const result = runDiscover(`console.log = () => { throw new Error('stdout closed'); };`);
   assert.equal(result.status, 1, describeSpawn(result));
   assert.equal(result.stdout, '');
-  // The handler prints the error's stack: its message, then only "at" frames.
   const [message, ...frames] = result.stderr.trimEnd().split('\n');
   assert.match(message, /^discover-ats: (Error: )?stdout closed$/);
   assert.ok(frames.every((line) => line.startsWith('    at ')), describeSpawn(result));

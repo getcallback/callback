@@ -1,9 +1,4 @@
-// tests/audit-ats-check-scope.test.mjs — every auditAts issue names its check
-// and says whether that check needs rendered output (follow-up to an earlier change).
-//
-// auditAts pushed { severity, message } and nothing else, so a caller could not
-// tell a check that is valid on an unrendered template (a nested table) from one
-// that is not (the contact email, which a template carries as {{EMAIL}}).
+// Every auditAts issue names its check and whether it needs rendered output.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { auditAts } from '../engine/verify-ats.mjs';
@@ -44,9 +39,7 @@ test('the contact email is content-dependent and a table is structural', () => {
 });
 
 test('a baked-in image is content-dependent: the verdict turns on how much text surrounds it', () => {
-  // The critical branch fires only when the page text is short, so it cannot be
-  // judged on a template whose text is still {{PLACEHOLDER}}s. Counting the
-  // images alone is structural.
+  // This branch needs real page text, so a template full of {{PLACEHOLDER}}s cannot judge it.
   const sparse = byId(auditAts('<html><head><meta charset="utf-8"></head><body><img src="resume.png"><p>Resume</p></body></html>'));
   assert.equal(sparse['images-text-baked'].scope, 'content');
   const filler = `<p>${'Delivered the platform migration on schedule and under budget. '.repeat(30)}</p>`;
@@ -62,7 +55,6 @@ test('ids are unique per check, so a caller can key on them', () => {
 
 test('adding id and scope leaves severity, message and score unchanged', () => {
   const result = auditAts(CLEAN);
-  // 95 and 83 are what unmodified upstream/main scores these two inputs.
   assert.equal(result.score, 95);
   assert.deepEqual(result.issues, []);
   const bad = auditAts(CLEAN.replace('</body>', '<table></table></body>'));

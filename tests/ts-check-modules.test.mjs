@@ -1,15 +1,5 @@
-// tests/ts-check-modules.test.mjs — the access-control and lock modules stay type-checked (F67).
-//
-// web/'s TypeScript program reads .ts and .tsx; a .mjs file is checked only when
-// it opts in with `// @ts-check` AND the program includes it. These modules
-// decide who may reach the local server and who holds a lock, so they opt in,
-// and web/tsconfig.json names each one so tsc reads it whether or not a .ts file
-// imports it. CI runs `npm run typecheck` over that program.
-//
-// This suite runs in the required check, where TypeScript is not installed, so
-// it cannot type-check anything. It guards the two switches instead: drop the
-// pragma or the tsconfig entry and tsc stops looking without saying so.
-//
+// The access control and lock modules stay type-checked: each needs `// @ts-check` and a place in
+// web/tsconfig.json. TypeScript is not installed where this runs, so only those two switches are checked.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -18,7 +8,6 @@ import { join } from 'node:path';
 
 const ROOT = join(import.meta.dirname, '..');
 
-// Paths relative to web/, as web/tsconfig.json's "include" spells them.
 const WEB_CHECKED = [
   'src/lib/bind-host.mjs',
   'src/lib/origin-guard.mjs',

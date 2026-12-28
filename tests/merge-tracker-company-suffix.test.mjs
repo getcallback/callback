@@ -1,15 +1,5 @@
-// tests/merge-tracker-company-suffix.test.mjs — corporate-suffix company variants.
-//
-// One employer reaches the tracker under two spellings ("Acme" from one board,
-// "Acme Technologies" from the next). normalizeCompany() folds case and
-// punctuation but not corporate suffixes, so the fuzzy company+role tier never
-// fired and a duplicate row was written.
-//
-// Every case drives the REAL merge-tracker.mjs CLI against a temp tracker via
-// the CALLBACK_TRACKER / CALLBACK_ADDITIONS env hooks: the merge path is
-// where the bug lives, so the resulting rows are what proves the fix. The
-// over-merge guards below matter more than the fix itself, because folding two
-// rows is destructive and splitting them is only untidy.
+// "Acme" and "Acme Technologies" are one employer. The over-merge guards matter most: folding two
+// rows destroys data, splitting them is only untidy.
 import { ADDITION_LABELS, pass, fail } from './helpers.mjs';
 import assert from 'node:assert';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
@@ -51,9 +41,7 @@ function trackerRows(env) {
 }
 const cleanup = (env) => rmSync(env.base, { recursive: true, force: true });
 
-// One row plus one addition, with row and report numbers deliberately different
-// on the two sides so tiers 1 and 2 cannot fire and only the fuzzy company+role
-// tier is left to decide.
+// Row and report numbers differ on both sides, so only the fuzzy company and role tier can decide.
 function mergeOne({ existingCompany, existingRole, existingNotes = 'n',
                     addCompany, addRole, addNotes = 'n' }) {
   const env = makeEnv();
@@ -87,10 +75,7 @@ ok('THE BUG: a legal-suffix variant merges too, and chains', () => {
 });
 
 ok('THE OVER-MERGE GUARD: two employers sharing a stem stay two rows', () => {
-  // Both names end in a word from the descriptor vocabulary, so any rule that
-  // strips descriptors before comparing keys folds these to the same "acme"
-  // and destroys one row. Neither name is a prefix of the other, which is the
-  // property the tier is built on.
+  // Both names end in a descriptor word and neither is a prefix of the other: stripping descriptors would fold them.
   const rows = mergeOne({
     existingCompany: 'Acme Solutions', existingRole: 'Director of Marketing',
     addCompany: 'Acme Technologies', addRole: 'Director of Marketing',
@@ -107,8 +92,7 @@ ok('THE OVER-MERGE GUARD: an extra word that is not a corporate form stays disti
 });
 
 ok('THE OVER-MERGE GUARD: a stem under three characters is refused', () => {
-  // A deliberate miss. Two characters is weak identity, and the cost of
-  // refusing is the duplicate row that exists today anyway.
+  // Two characters is too weak an identity: a duplicate row is the cheaper miss.
   const rows = mergeOne({
     existingCompany: 'AB', existingRole: 'Director of Marketing',
     addCompany: 'AB Inc.', addRole: 'Director of Marketing',
@@ -138,10 +122,7 @@ ok('an employer-board URL mismatch still proves two postings apart', () => {
 });
 
 ok('a URL match carries the incoming company spelling onto the row', () => {
-  // The URL tier is a CONFIRMED same-posting identity (a normalized-URL
-  // match), unlike the fuzzy company+role tier above: the incoming spelling
-  // is authoritative here even though the row otherwise keeps its own name.
-  // A tracking-param tail (utm_source) must still normalize to the same key.
+  // A URL match is certain, so the incoming spelling wins here, even with a tracking parameter on the URL.
   const env = makeEnv();
   try {
     const H = '| # | Date | Company | Role | Score | Status | PDF | Report | Notes | URL |';
@@ -208,9 +189,7 @@ ok('THE ROW KEEPS ITS NAME: with the variant on the incoming side too', () => {
 });
 
 ok('EXACT BEFORE WIDE: an exact-company row further down wins over an earlier corporate-form row', () => {
-  // The state the wider match exists to prevent, already on disk: both
-  // spellings present. The addition must update the row that IS "Acme", not
-  // the first row that merely resembles it.
+  // Both spellings are already on disk: the row that is "Acme" gets the update, not the first similar one.
   const env = makeEnv();
   try {
     writeTracker(env, [

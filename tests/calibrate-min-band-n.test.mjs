@@ -1,10 +1,4 @@
-// tests/calibrate-min-band-n.test.mjs — --min-band-n is read in both flag
-// spellings and has to be a whole number.
-//
-// The CLI found the flag with indexOf('--min-band-n') and read the next token
-// with parseInt. `--min-band-n=2` was invisible to indexOf, so the report ran
-// on the default floor of 5; `--min-band-n 2.5` became 2 and `--min-band-n 3abc`
-// became 3. All three exited 0 with no hint that the floor was not the one asked for.
+// --min-band-n is read in both flag spellings and must be a whole number, not silently cut or ignored.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -58,9 +52,7 @@ test('a --min-band-n that is not a whole number of at least 1 is refused', () =>
 });
 
 test('a --min-band-n with no operand at all is refused by the shared flag guard', () => {
-  // Missing operand, not malformed: validateFlags(requireOperand) rejects a
-  // bare trailing `--min-band-n` and an empty `--min-band-n=` with a usage
-  // error before calibrate's positive-integer check runs.
+  // A missing operand is validateFlags' error, raised before the integer check.
   withRoot((run) => {
     for (const args of [['--min-band-n='], ['--min-band-n'], ['--min-band-n', ''], ['--min-band-n', '  '], ['--min-band-n=  '], ['--min-band-n', '', '--help']]) {
       const r = run(...args);
@@ -71,8 +63,7 @@ test('a --min-band-n with no operand at all is refused by the shared flag guard'
     const rBad = run('--jsoon');
     assert.equal(rBad.status, 1);
     assert.match(rBad.stderr, /unrecognized flag\(s\): --jsoon/);
-    // validateFlags prints the error without the usage text, the convention
-    // its other callers' tests pin (usage on stderr would read as --help).
+    // No usage text: usage on stderr would read as --help.
     assert.doesNotMatch(rBad.stderr, /Usage:/);
   });
 });

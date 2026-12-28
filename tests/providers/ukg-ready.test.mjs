@@ -1,10 +1,4 @@
-// tests/providers/ukg-ready.test.mjs — offline contract tests for the UKG Ready
-// (secureN.saashr.com) careers provider. The response shapes are the ones the
-// careers page's own script reads: a list under `job_requisitions` with a 1-based
-// `offset` page number, and a detail record with job_preview, job_description and
-// job_requirement.
-//
-// Run:  node --test tests/providers/ukg-ready.test.mjs
+// The response shapes are the ones the script of the UKG Ready careers page reads; `offset` is a 1-based page number.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -31,7 +25,6 @@ const page = (rows, total = rows.length) => ({ job_requisitions: rows, _paging: 
 const rowsFrom = (start, count) => Array.from({ length: count }, (_, i) => row(start + i));
 const offsetOf = (url) => new URL(url).searchParams.get('offset');
 
-/** A ctx whose fetchJson answers from `answer(url, opts)` and records every request. */
 function ctxWith(answer, extra = {}) {
   const calls = [];
   return {

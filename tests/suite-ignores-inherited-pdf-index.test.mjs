@@ -1,10 +1,4 @@
-// tests/suite-ignores-inherited-pdf-index.test.mjs — a CALLBACK_PDF_INDEX set
-// in the developer's shell must not reach the suite.
-//
-// The override outranks the workspace a fixture pins, so the render suites
-// appended their fixture rows to the developer's own index and still passed.
-// tests/helpers.mjs blanks it when it loads. The child here starts with the
-// override, the way a suite started from such a shell does.
+// A CALLBACK_PDF_INDEX from the developer's shell must not reach the suite: fixtures would add rows to the real index.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -26,6 +20,5 @@ console.log('INDEX=' + resolvePdfIndexPath(${JSON.stringify(join(fixture, 'appli
     return r.stdout.match(/^INDEX=(.*)$/m)?.[1];
   };
   assert.equal(resolve(`await import(${JSON.stringify(pathToFileURL(join(ROOT, 'tests', 'helpers.mjs')).href)});`), join(fixture, 'pdf-index.tsv'));
-  // Without the helpers the override decides, so the check above can fail.
   assert.equal(resolve(''), theirs);
 });

@@ -1,11 +1,4 @@
-// tests/analyze-patterns-company-size.test.mjs: a comma in the team size.
-//
-// classifyCompanySize() read every run of digits and commas as a number. A
-// comma outside a number ("~120 employees, Series B") was a run of its own,
-// parsed to NaN, and Math.max over the list was NaN, which no size bound
-// matches, so the company landed in "enterprise". A team size with no number
-// but a comma ("Not disclosed, small team") skipped the keyword rules the same
-// way.
+// A comma outside a number must not become NaN and send the company to "enterprise".
 import { pass, fail, ROOT, NODE, rmSync } from './helpers.mjs';
 import { execFileSync } from 'child_process';
 import { mkdtempSync, mkdirSync, writeFileSync } from 'fs';

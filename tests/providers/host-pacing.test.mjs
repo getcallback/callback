@@ -1,9 +1,5 @@
 // Host-family pacing (engine/providers/_host-pacing.mjs).
-//
-// 2026-11-19/20: two full scans each had 83-84 of 91 Workday boards answer
-// `429 cf-mitigated: challenge` within ~30 s, because ten Workday tenants on
-// ten different hostnames shared one Cloudflare edge and per-hostname limits
-// never saw the sum.
+// Workday tenants on different hostnames share one Cloudflare edge, so per-host limits are not enough.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -72,8 +68,6 @@ test('pacing is off until configured', () => {
 });
 
 test('the pacing interval is honored ACROSS two Workday hosts (one shared budget)', async () => {
-  // Time stands still while the reservations are taken, as it does when
-  // concurrent requests arrive in one tick.
   const t0 = 1_000_000;
   configureHostPacing({ workday: { requests_per_minute: 600 } }, { now: () => t0, sleep: async () => {} }); // 100 ms
   try {
@@ -81,7 +75,6 @@ test('the pacing interval is honored ACROSS two Workday hosts (one shared budget
     const b = pacerForHost('adobe.wd5.myworkdayjobs.com');
     assert.equal(a, b, 'two tenants share one pacer');
     assert.notEqual(pacerForHost('boards-api.greenhouse.io'), a, 'another family has its own budget');
-    // Three concurrent reservations from two hosts queue 100 ms apart.
     const waits = await Promise.all([a.acquire(), b.acquire(), a.acquire()]);
     assert.deepEqual(waits, [0, 100, 200]);
     assert.equal(hostPacingStats().workday.requests, 3);
@@ -108,8 +101,6 @@ test('fetchJson to two Workday hosts is spaced by the family interval (stub tran
     assert.equal(starts.length, 4);
     assert.deepEqual(new Set(starts.map((s) => s.host)).size, 2);
     const sorted = starts.map((s) => s.at).sort((x, y) => x - y);
-    // A timer that fires late shrinks one gap and stretches the next, so check
-    // the span of the four starts, not each gap: 3 gaps of 50 ms, 100 ms floor.
     const span = sorted[sorted.length - 1] - sorted[0];
     assert.ok(span >= 100, `four starts spanned ${span} ms, expected ~150`);
   } finally {
@@ -144,7 +135,6 @@ test('a request queued before a challenge waits out the hold that lands while it
   let pacer;
   let fired = false;
   const sleep = async (ms) => {
-    // Request A's 429 arrives halfway through request B's wait.
     if (!fired) {
       fired = true;
       clock.advance(500);
@@ -231,7 +221,6 @@ test('a very low positive rate is accepted; one whose interval is not finite war
 test('a request already waiting when a later Retry-After extends the hold waits until the new end', async () => {
   let t = 1_000_000;
   const timers = [];
-  // Each sleep stays pending until the test releases it, advancing the clock to its end.
   const sleep = (ms) => new Promise((resolve) => timers.push({ until: t + ms, resolve }));
   const release = () => { const timer = timers.shift(); t = Math.max(t, timer.until); timer.resolve(); };
   const pacer = createPacer({ requestsPerMinute: 600, now: () => t, sleep }); // 100 ms

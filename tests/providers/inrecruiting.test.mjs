@@ -1,19 +1,5 @@
-// tests/providers/inrecruiting.test.mjs — provider-contract tests for
-// Zucchetti's InRecruiting career pages (engine/providers/inrecruiting.mjs).
-//
-// The fixtures reproduce the shapes measured on live tenants on 2026-10-26:
-//
-//   - page 1 is the server-rendered `/{lang}/career` page: cards whose title
-//     <h3> sits inside the posting link, a hidden `#url-for-announces` input
-//     carrying the guest AJAX URL (HTML-escaped `&amp;`), and the `section`
-//     token inside the page's own `researchAnnounces()` script;
-//   - every posting URL appears twice per card (title link and a details
-//     button), so a parser keyed on bare links would double-count;
-//   - the location follows the `mi-location_on` icon and a screen-reader
-//     label that must not leak into the value;
-//   - pages 2+ come back as `{"success":true,"data":"<html>"}` from a POST.
-//
-// Fixture tenants are fictional (acme / exampleco).
+// The fixtures have the shapes of live tenants: each posting is linked twice per card, the location
+// follows a screen-reader label, and pages 2+ come back as HTML inside JSON from a POST.
 import { pass, fail, ROOT } from '../helpers.mjs';
 import { join } from 'path';
 import { pathToFileURL } from 'url';
@@ -26,7 +12,7 @@ const provider = mod.default;
 const HOST = 'acme.intervieweb.it';
 const ANNOUNCES = `https://${HOST}/app.php?opmode=guest&amp;module=newcareer&amp;ajax=1&amp;IdAzienda=1&amp;CSRFToken=tok&amp;CSRFHash=hash`;
 
-/** One card as the live markup renders it (trimmed, structure preserved). */
+/** One card as the live markup renders it, trimmed. */
 function card(slug, title, location, host = HOST) {
   const href = `https://${host}/jobs/${slug}/it/`;
   return `
@@ -101,7 +87,6 @@ function mockCtx(firstPage, servePost, extra = {}) {
   return { ctx, calls, slept: () => slept };
 }
 
-/** Capture console.error lines written while `fn` runs. */
 async function captureErrors(fn) {
   const lines = [];
   const original = console.error;
@@ -113,11 +98,9 @@ async function captureErrors(fn) {
   }
 }
 
-// ── id ──
 if (provider.id === 'inrecruiting') pass('provider id is inrecruiting');
 else fail(`provider id: ${provider.id}`);
 
-// ── detect() ──
 {
   const cases = [
     [{ careers_url: 'https://acme.intervieweb.it/it/career' }, 'https://acme.intervieweb.it/it/career'],
@@ -159,7 +142,6 @@ else fail(`provider id: ${provider.id}`);
   else fail(`detect() threw=${threw}, wrongly claimed: ${claimed.join(' | ')}`);
 }
 
-// ── SSRF guard runs before any request ──
 {
   let entered = 0;
   const ctx = { fetchText: async () => { entered++; return ''; } };
@@ -173,7 +155,6 @@ else fail(`provider id: ${provider.id}`);
   else fail(`untrusted host: threw=${threw}, requests=${entered}`);
 }
 
-// ── fetch(): normalization and pagination across three pages ──
 {
   const page1 = careerPage(
     card('r-d-data-analyst-101', 'R&amp;D Data Analyst', 'Bologna Italia')
@@ -227,7 +208,6 @@ else fail(`provider id: ${provider.id}`);
   else fail(`slept ${slept()}ms across 3 pages`);
 }
 
-// ── rows missing a field or pointing off-tenant are dropped ──
 {
   const page = careerPage(
     card('good-201', 'Data Analyst', 'Bologna Italia')
@@ -241,7 +221,6 @@ else fail(`provider id: ${provider.id}`);
   else fail(`filtered rows: ${JSON.stringify(jobs)}`);
 }
 
-// ── empty vs broken ──
 {
   const { ctx } = mockCtx(careerPage('<p>Nessun annuncio disponibile</p>', null), () => '');
   const jobs = await provider.fetch({ name: 'Acme', careers_url: 'https://acme.intervieweb.it/it/career' }, ctx);
@@ -281,7 +260,6 @@ else fail(`provider id: ${provider.id}`);
   else fail(`parsePageResponse threw ${threw}/5, empty data ok=${ok}`);
 }
 
-// ── a failed page 2 keeps page 1 and warns (not "raise max_pages") ──
 {
   const page1 = careerPage(card('data-analyst-401', 'Data Analyst', 'Bologna Italia'), 2);
   const { ctx } = mockCtx(page1, () => JSON.stringify({ success: false }));
@@ -295,7 +273,6 @@ else fail(`provider id: ${provider.id}`);
   }
 }
 
-// ── a restyled page 2 keeps page 1 instead of failing the whole target ──
 {
   const page1 = careerPage(card('data-analyst-501', 'Data Analyst', 'Bologna Italia'), 2);
   const restyled = pageResponse(card('stage-bi-502', 'Stage BI', 'Bologna Italia'), null).replace(/h3/g, 'h4');
@@ -320,7 +297,6 @@ else fail(`provider id: ${provider.id}`);
   else fail(`probe on restyled page 2: ${err ? err.message : 'no throw'}`);
 }
 
-// ── a page holding only already-seen postings does not end the walk ──
 {
   const page1 = careerPage(card('data-analyst-601', 'Data Analyst', 'Bologna Italia'), 2);
   const { ctx, calls } = mockCtx(page1, (page) => {
@@ -336,9 +312,7 @@ else fail(`provider id: ${provider.id}`);
   }
 }
 
-// ── page ceilings ──
 {
-  // Every page links a next one and adds a new posting, so only a cap stops it.
   const endless = (page) => pageResponse(card(`job-${page}-${9000 + page}`, `Job ${page}`, 'Bologna Italia'), page + 1);
   const page1 = careerPage(card('job-1-9001', 'Job 1', 'Bologna Italia'), 2);
 
@@ -368,7 +342,6 @@ else fail(`provider id: ${provider.id}`);
   else fail(`self-referencing pager: ${backwards.calls.length} requests`);
 }
 
-// ── health probe ──
 {
   const page1 = careerPage(card('job-1-7001', 'Job 1', 'Bologna Italia'), 2);
   const probe = mockCtx(page1, () => pageResponse(card('job-2-7002', 'Job 2', 'Bologna Italia'), 3), { maxPages: 1 });

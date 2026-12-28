@@ -1,10 +1,5 @@
-// tests/one-page-template.test.mjs — the one-page template and the line check
-// it opts into (`--max-lines`, read by findLineProblems in generate-pdf.mjs).
-//
-// The template is the only named one that bundles a font. The rule against that
-// exists because the variable fonts in templates/fonts/ make extractors split words, so
-// this reads the text back out of a real PDF instead of trusting the argument
-// that static files are different.
+// The one-page template bundles a font. Variable fonts make extractors split words, so the text
+// is read back from a real PDF to show that these static files do not.
 import { execFileSync } from 'child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
@@ -90,7 +85,6 @@ try {
         warn(`${format}: text check skipped, pdftotext is not installed`);
       }
       if (text !== null) {
-        // "ffi", "fi" and "fl" are where ligatures and split words show up.
         const want = [
           'Jane Smith Staff Platform Engineer +1 555 0100 | jane@example.com | linkedin.com/in/janesmith | Toronto, Canada',
           'Staff Engineer at Example Logistics Mar 2023 - Present', 'Software Engineer at Sample Works (Remote)',
@@ -102,7 +96,6 @@ try {
       }
     }
 
-    // Each flaw on its own, found and named.
     const li = (text) => `<ul><li>${text}</li></ul>`;
     const flaws = [
       ['a last line of one word', li(`${'several words '.repeat(6)}<br>end`), /ends on a line holding only a word or two/],

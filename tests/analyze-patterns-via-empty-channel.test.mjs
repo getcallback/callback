@@ -1,11 +1,4 @@
-// tests/analyze-patterns-via-empty-channel.test.mjs — a via channel nothing
-// went through has no advance rate.
-//
-// buildViaChannelAnalysis() returned 0 for the advance rate of an empty
-// channel (decidedRate, a few functions over, is null in the same case), and
-// the summary printed it: a user who only applies through agencies saw
-// "direct    0 apps    0% advance", a direct channel apparently tried and
-// failed. A rate over no submissions is absent.
+// A via channel that nothing went through has no advance rate (absent, not 0%).
 import { pass, fail, rmSync, ROOT, NODE } from './helpers.mjs';
 import assert from 'node:assert';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
@@ -15,7 +8,6 @@ import { execFileSync } from 'node:child_process';
 
 const ok = (name, fn) => { try { fn(); pass(name); } catch (e) { fail(`${name} — ${e.message}`); } };
 
-/** Five submissions, two advanced, all through `via`; returns the channel part of the JSON. */
 function analyze(via) {
   const root = mkdtempSync(join(tmpdir(), 'ap-via-empty-'));
   try {

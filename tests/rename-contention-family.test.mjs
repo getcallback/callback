@@ -1,17 +1,5 @@
-// tests/rename-contention-family.test.mjs
-//
-// An earlier change fixed the Windows rename-contention class (bare `renameSync` racing a
-// LIVE destination handle, answered with EPERM/EACCES/EBUSY) in
-// `writeFileAtomic`'s closing rename inside tracker-utils.mjs. An earlier change is the
-// census of the other files carrying the same shape: write-tmp-then-rename
-// over a destination that already exists and can be held open by a transient
-// reader (AV scanner, Search indexer, a concurrent readFileSync).
-//
-// This test used to pin five hand-picked files, and ten more write-tmp-then-rename
-// sites kept calling bare renameSync because nothing listed them. The set is now DERIVED from the files git ships, the way tests/lock-rm-contention.test.mjs
-// derives its lock-body scan: every shipped core module is forbidden a direct
-// renameSync call.
-// A new site fails here instead of waiting for the next census.
+// On Windows a bare renameSync over a file that a reader holds open fails with EPERM, EACCES or
+// EBUSY. No shipped module may call it directly. The files are derived from git, not listed.
 
 import { readFileSync } from 'fs';
 import { dirname, join, posix } from 'path';
@@ -22,20 +10,14 @@ console.log('\n📝 rename contention: no shipped core module calls bare renameS
 
 const ok = (cond, msg) => (cond ? pass(msg) : fail(msg));
 
-// engine/lib/rename-retry.mjs defines renameSyncWithRetry and imports only node:fs.
-// tracker-utils.mjs re-exports it and defines writeFileAtomic on top of it.
 const DEFINITIONS = ['engine/lib/rename-retry.mjs', 'engine/tracker-utils.mjs'];
 
-// Every core module git ships. The suites are out (fixtures rename by hand on
-// purpose) and so is web/: its one rename, in web/src/lib/core/safe-write.ts, is
-// this one, and web/tests/lib/safe-write-temp-cleanup.test.mjs watches it.
+// Tests are left out (they rename by hand on purpose), and so is web/: safe-write-temp-cleanup.test.mjs watches its one rename.
 const shipped = trackedFiles(ROOT, (rel) => rel.endsWith('.mjs')
   && !rel.startsWith('tests/') && !rel.startsWith('web/'))
   .map((abs) => abs.slice(ROOT.length + 1).replace(/\\/g, '/'));
 
-// Comments are stripped first: explaining the bare call is not making it.
-// String and template literals are copied through untouched, so the `//` in
-// 'https://...' does not swallow the code after it on the same line.
+// Comments are stripped. Strings are kept, so the `//` in 'https://...' swallows nothing.
 function withoutComments(src) {
   let out = '';
   for (let i = 0; i < src.length; i++) {
@@ -58,13 +40,9 @@ function withoutComments(src) {
   return out;
 }
 
-// `renameSync(`, a call through any namespace (`fs.renameSync(`,
-// `disk.renameSync(` after `import * as disk`), and a renamed binding
-// (`renameSync as mv`, `{ renameSync: mv } = fs`).
 const DIRECT_CALL = /(?<![\w$])renameSync\s*\(|\brenameSync\s+as\s+[\w$]+|\brenameSync\s*:\s*[\w$]+/;
 const SEAM_CALL = /\b(?:renameSyncWithRetry|writeFileAtomic)\s*\(/;
 
-// A guard that cannot look must never pass.
 ok(shipped.length > 100, `scanned ${shipped.length} shipped .mjs files (the guard can see the tree)`);
 ok(DIRECT_CALL.test('fs.renameSync(tmp, file)'), 'the scan recognizes fs.renameSync(');
 ok(DIRECT_CALL.test('disk.renameSync(tmp, file)'), 'the scan recognizes a namespace alias (disk.renameSync()');
@@ -88,11 +66,7 @@ for (const rel of directCallers) {
 }
 if (!directCallers.length) pass('no shipped core module calls renameSync directly');
 
-// Every caller of the seam takes renameSyncWithRetry from the one canonical
-// definition (directly, or through tracker-utils.mjs's re-export), not a local
-// copy: that drift is what an earlier change cost weeks chasing.
-// A local writeFileAtomic wrapper around the imported helper is fine
-// (followup-seed.mjs has one). A lazy `await import(...)` counts too.
+// Callers must use the one definition, not a copy. A lazy `await import(...)` counts too.
 const seamCallers = shipped.filter((f) => !DEFINITIONS.includes(f)
   && SEAM_CALL.test(withoutComments(readFileSync(join(ROOT, f), 'utf-8'))));
 ok(seamCallers.length >= 10, `found ${seamCallers.length} modules that rename through the helper (the scan can see them)`);

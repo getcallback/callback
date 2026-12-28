@@ -1,12 +1,5 @@
-// merge-tracker and pasted job descriptions. A pasted JD's evaluation
-// has no posting URL; web/src/lib/report-persist.mjs leaves its reference in
-// Notes as `; JD: local:jds/{file}.md`. Two different references are two
-// postings, so the guessed tiers (entry number, company + fuzzy role) must not
-// fold one into the other. The same reference, or none on one side, merges as
-// before.
-//
-// Drives the real merge-tracker.mjs CLI against a temp tracker, the way
-// tests/merge-tracker-url-dedup.test.mjs does.
+// A pasted JD has no URL, only `; JD: local:jds/{file}.md` in Notes. Two different references are
+// two postings, so the guessed tiers must not fold one into the other.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -33,8 +26,7 @@ function scratch(t, rows) {
   return { base, tracker, additions: join(base, 'additions') };
 }
 
-// `num` is the TSV entry number; `report` the report number, which is unique to
-// one evaluation, so the provable report tiers never match two pastes.
+// `report` is unique to one evaluation, so the report tiers never match two pastes.
 function merge(env, { num, report = num, role = ROLE, notes }) {
   const reportFile = `${report}-fixture-labs-2026-11-21.md`;
   writeFileSync(join(env.base, 'reports', reportFile), `# Fixture Labs\n\n**URL:** (pasted)\n`);
@@ -77,8 +69,7 @@ test('the same pasted posting evaluated again still updates its row', (t) => {
 });
 
 test('the same pasted posting evaluated twice more still updates one row', (t) => {
-  // After the first re-evaluation mergeNotes closes the clause with a period:
-  // `JD: local:jds/….md. Re-eval …`. That period is not part of the name.
+  // mergeNotes closes the clause with a period, which is not part of the file name.
   const env = scratch(t, [existing(`; JD: ${REF_A}`)]);
   assert.equal(merge(env, { num: 2, notes: `; JD: ${REF_A}` }).length, 1);
   const rows = merge(env, { num: 3, notes: `; JD: ${REF_A}` });

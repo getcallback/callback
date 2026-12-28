@@ -1,10 +1,4 @@
-// tests/providers/eightfold-branded-host.test.mjs — the opt-in `eightfold_host`
-// field: a tenant that serves /api/apply/v2/jobs from its own careers domain
-// instead of <tenant>.eightfold.ai. Auto-discovered by test-all.mjs.
-// Run alone with: node tests/test-all.mjs --only eightfold
-//
-// Every host here is invented (careers.acme.com / acme.com). Nothing in
-// this file touches the network: the guard case stubs the global fetch.
+// The opt-in `eightfold_host`: a tenant that serves the API from its own careers domain.
 
 import { pass, fail, ROOT } from '../helpers.mjs';
 import { join } from 'path';
@@ -38,7 +32,6 @@ function mockCtx(pages) {
   };
 }
 
-/** fetch() must throw before any request; returns [message, requested]. */
 async function refusedBeforeFetch(ef, entry) {
   let touched = false;
   try {
@@ -54,7 +47,6 @@ try {
   const ef = mod.default;
   const { resolveTenant, brandedHost } = mod;
 
-  // ── allowed branded host ────────────────────────────────────────────
   const hit = ef.detect(ENTRY);
   if (hostOf(hit?.url) === BRANDED
       && new URL(hit.url).pathname === '/api/apply/v2/jobs'
@@ -76,8 +68,6 @@ try {
   } else {
     fail(`branded fetch: ${jobs.length} jobs, hosts=${calls.map((c) => hostOf(c.url)).join(',')}, redirect=${calls.map((c) => c.opts?.redirect).join(',')}`);
   }
-  // No canonicalPositionUrl in the fixture, so the fallback posting URL is
-  // built on the same host the API answered from.
   if (hostOf(jobs[0]?.url) === BRANDED && new URL(jobs[0].url).searchParams.get('pid') === '0') {
     pass('eightfold fallback posting URL uses the branded host');
   } else {
@@ -88,25 +78,18 @@ try {
   if (mixedCase?.host === BRANDED) pass('eightfold_host is matched case-insensitively and trimmed');
   else fail(`mixed-case eightfold_host resolved to ${JSON.stringify(mixedCase)}`);
 
-  // api: still takes precedence, and may itself be the branded host.
   const viaApi = ef.detect({ name: 'Acme', api: `https://${BRANDED}/api/apply/v2/jobs`, careers_url: 'https://www.acme.com/careers', eightfold_host: BRANDED });
   if (hostOf(viaApi?.url) === BRANDED) pass('eightfold_host also applies to api:');
   else fail(`api: on the branded host returned ${JSON.stringify(viaApi)}`);
 
-  // The field adds one host; it does not take the tenant pattern away.
   const tenantStill = ef.detect({ name: 'Acme', careers_url: 'https://acme.eightfold.ai/careers', eightfold_host: BRANDED });
   if (hostOf(tenantStill?.url) === 'acme.eightfold.ai') pass('a *.eightfold.ai URL still resolves when eightfold_host is set');
   else fail(`tenant URL with eightfold_host returned ${JSON.stringify(tenantStill)}`);
 
-  // ── unlisted branded host: still rejected ───────────────────────────
   const unlisted = [
-    // no eightfold_host at all — the pre-existing behaviour
     { name: 'B', careers_url: ENTRY.careers_url },
-    // a different host was named
     { name: 'B', careers_url: ENTRY.careers_url, eightfold_host: 'careers.other.com' },
-    // exact match only: a parent domain does not cover its subdomains
     { name: 'B', careers_url: ENTRY.careers_url, eightfold_host: 'acme.net' },
-    // lookalike suffix and userinfo tricks
     { name: 'B', careers_url: `https://${BRANDED}.evil.example/careers`, eightfold_host: BRANDED },
     { name: 'B', careers_url: `https://${BRANDED}@evil.example/careers`, eightfold_host: BRANDED },
     { name: 'B', careers_url: `https://evil.example/${BRANDED}/careers`, eightfold_host: BRANDED },
@@ -122,7 +105,6 @@ try {
       : fail(`unlisted host: message=${msg} fetchJson called=${touched}`);
   }
 
-  // ── malformed eightfold_host: never widens the allowlist ────────────
   const malformed = [
     '*.acme.net', '*', `https://${BRANDED}`, `${BRANDED}:8443`, `${BRANDED}/careers`,
     `${BRANDED}.`, 'localhost', 'user@acme.net', 'acme net', '', '   ', 42, null, [BRANDED], { host: BRANDED },
@@ -131,8 +113,7 @@ try {
   if (widened.length === 0) pass(`brandedHost() rejects all ${malformed.length} malformed eightfold_host values (wildcard, scheme, port, path, …)`);
   else fail(`brandedHost() accepted: ${JSON.stringify(widened)}`);
 
-  // ── private-IP branded host ─────────────────────────────────────────
-  // A literal address can never be named: the field takes a DNS name only.
+  // The field takes a DNS name only, never a literal address.
   const literals = ['169.254.169.254', '10.0.0.1', '127.0.0.1', '192.168.1.10', '[::1]', '::1', '[fd00::1]'];
   const literalLeaks = literals.filter((ip) => {
     const e = { name: 'B', careers_url: `https://${ip.includes(':') && !ip.startsWith('[') ? `[${ip}]` : ip}/careers`, eightfold_host: ip };
@@ -148,10 +129,7 @@ try {
       : fail(`metadata eightfold_host: message=${msg} fetchJson called=${touched}`);
   }
 
-  // A NAME that resolves privately is the shared guard's job: the request has
-  // to run inside providerFetchContext with the branded host as its target, so
-  // the patched dns.lookup validates the address it resolves to. Only
-  // the network layer is stubbed; the real ctx from _http.mjs is used.
+  // A name that resolves privately is left to the shared guard, so only the network is stubbed.
   {
     const { makeHttpCtx } = await import(pathToFileURL(join(ROOT, 'engine/providers/_http.mjs')).href);
     const { providerFetchContext } = await import(pathToFileURL(join(ROOT, 'engine/providers/_ip-guard.mjs')).href);
@@ -171,7 +149,6 @@ try {
       : fail(`branded request guard context: ${JSON.stringify(seen)}`);
   }
 
-  // ── http rejected ───────────────────────────────────────────────────
   const plain = { name: 'B', careers_url: `http://${BRANDED}/careers?domain=acme.com`, eightfold_host: BRANDED };
   if (ef.detect(plain) === null && resolveTenant(plain) === null) pass('eightfold rejects an http:// URL on the branded host');
   else fail(`http branded URL accepted: ${JSON.stringify(ef.detect(plain))}`);

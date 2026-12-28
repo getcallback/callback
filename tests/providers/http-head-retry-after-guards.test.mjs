@@ -1,8 +1,3 @@
-// Regression coverage for engine/providers/_http.mjs, _host-pacing.mjs, and _http-cache.mjs:
-// - parseRetryAfterMs ignores whitespace/negative numeric headers instead of returning 0ms
-// - fetchTextHead strictly enforces maxBytes on oversized chunks, !reader stubs, and UTF-8 boundaries
-// - boolean config values cannot coerce to 1ms/1rpm in timeout/TTL/pacer resolvers
-// - createPacer.acquire returns 0 without advancing nextAt when signal is already aborted
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -33,7 +28,6 @@ test('parseRetryAfterMs returns null on blank and negative numeric headers (no 0
   assert.ok(delta !== null && delta > 30_000 && delta <= 61_000, `unexpected future delta ${delta}`);
   assert.equal(parseRetryAfterMs('Wed, 21 Oct 2015 07:28:00 GMT'), 0);
 
-  // Verify withRetry falls back to exponential backoff rather than 0ms when Retry-After is "-5"
   const sleeps = [];
   let calls = 0;
   const ctx = {
@@ -72,7 +66,7 @@ test('fetchTextHead enforces maxBytes on oversized stream chunks, UTF-8 boundari
     assert.equal(head, 'A'.repeat(128));
     assert.equal(cancelled, true, 'stream body should be cancelled after reaching maxBytes');
 
-    // Multi-byte UTF-8 boundary ('abcd😀' = 4 + 4 bytes; cutting at 6 must drop partial emoji cleanly)
+    // 'abcd😀' is 4 + 4 bytes: cutting at 6 must drop the partial emoji.
     globalThis.fetch = async () => new Response(new ReadableStream({
       start(controller) {
         controller.enqueue(new TextEncoder().encode('abcd😀tail'));
@@ -83,7 +77,6 @@ test('fetchTextHead enforces maxBytes on oversized stream chunks, UTF-8 boundari
     assert.equal(utf8StreamHead, 'abcd');
     assert.ok(!utf8StreamHead.includes('\uFFFD'));
 
-    // Non-stream response stub without .body.getReader() must still cap by UTF-8 bytes
     globalThis.fetch = async () => ({
       ok: true,
       status: 200,
@@ -95,7 +88,6 @@ test('fetchTextHead enforces maxBytes on oversized stream chunks, UTF-8 boundari
     assert.equal(noReaderHead, 'abcd');
     assert.ok(!noReaderHead.includes('\uFFFD'));
 
-    // Invalid maxBytes rejects eagerly instead of returning empty text or misbehaving
     for (const bad of [0, -1, NaN, 'abc', true]) {
       await assert.rejects(fetchTextHead('https://example.com/bad', { maxBytes: bad }), TypeError);
     }
@@ -127,7 +119,7 @@ test('createPacer.acquire returns early for pre-aborted signals without reservin
   assert.equal(await pacer.acquire(aborted.signal), 0);
   assert.equal(await pacer.acquire(aborted.signal), 0);
 
-  // First live caller should start immediately (wait === 0) because aborted callers consumed no slots
+  // Aborted callers took no slot.
   assert.equal(await pacer.acquire(), 0);
   assert.equal(pacer.stats().requests, 1);
 });

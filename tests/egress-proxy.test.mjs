@@ -1,15 +1,5 @@
-// tests/egress-proxy.test.mjs — the egress filter every Chromium launch for
-// third-party pages goes through (engine/lib/egress-proxy.mjs, engine/lib/hardened-chromium.mjs).
-//
-// The route() guards never see a redirect hop: Playwright calls the handler
-// "only for the first url if the response is a redirect". A public page that
-// answered 302 to a private address was loaded through every one of them. The
-// load-bearing check here is the last one: on Chromium itself, a public page
-// that redirects into private space never reaches the private server, whether
-// the hop names a literal address or a name that resolves to one.
-//
-// No test touches the network: names are answered by an injected resolver,
-// and "public" sites are loopback servers a test seam vouches for.
+// The egress filter of every Chromium launch for third party pages. Playwright routes see only the
+// first URL of a redirect. No network: an injected resolver, and loopback servers stand for public sites.
 import { pass, fail, toolUnavailable } from './helpers.mjs';
 import http from 'node:http';
 import net from 'node:net';
@@ -26,7 +16,6 @@ console.log('\nlib/egress-proxy.mjs — the browser egress filter');
 
 const check = (ok, label, detail = '') => (ok ? pass(label) : fail(`${label}${detail ? ` — ${detail}` : ''}`));
 
-// A resolver that answers from a table and records what it was asked.
 function tableResolver(table) {
   const asked = [];
   const resolve = async (host) => {
@@ -41,7 +30,6 @@ function tableResolver(table) {
   return { resolve, asked };
 }
 
-// ── verdicts ────────────────────────────────────────────────────────────────
 {
   const { resolve, asked } = tableResolver({
     'jobs.example': ['93.184.215.14'],
@@ -82,7 +70,6 @@ function tableResolver(table) {
   check(!literalViaUpstream.ok, "a literal private address is refused even when the user's proxy would resolve");
 }
 
-// ── the user's own proxy ────────────────────────────────────────────────────
 {
   const env = { https_proxy: 'http://proxy.corp:3128', HTTP_PROXY: 'http://proxy.corp:8080', NO_PROXY: '.internal.corp,example.org:8443' };
   check(upstreamProxyFor('https:', 'jobs.example', 443, env)?.port === '3128', 'https_proxy carries CONNECT tunnels');
@@ -101,7 +88,6 @@ function tableResolver(table) {
   'credentials are fine over https, or to a loopback proxy');
 }
 
-// ── launch options ──────────────────────────────────────────────────────────
 {
   const seam = { proxy: { server: 'http://127.0.0.1:9' } };
   const opts = await egressLaunchOptions({ headless: true }, seam);
@@ -111,10 +97,8 @@ function tableResolver(table) {
   check(own.proxy.server === 'http://mine:1', 'a caller that set its own proxy keeps it');
 }
 
-// ── wiring: every third-party launch site uses the hardened chromium ───────
 {
   const sites = ['engine/archive-posting.mjs', 'engine/browser-extract.mjs'];
-  // `import('playwright').Page` in a JSDoc type is not a runtime import.
   const bare = /from\s+['"]playwright['"]|import\(\s*['"]playwright['"]\s*\)(?!\.)/;
   const hardened = /['"]\.\/lib\/hardened-chromium\.mjs['"]/;
   const offenders = sites.filter((f) => {
@@ -124,12 +108,8 @@ function tableResolver(table) {
   check(offenders.length === 0, 'every launch site for third-party pages imports chromium from engine/lib/hardened-chromium.mjs',
     `still on bare playwright: ${offenders.join(', ')}`);
 
-  // A launch site added later must join the list above (scan-topdev.mjs came
-  // in on bare playwright after the list was written). A file that launches a
-  // browser it imported from playwright itself is a launch site; one handed its
-  // chromium inherits its caller's. Only
-  // these launch a browser that loads no third-party page: the PDF renderers
-  // open local files, and Callback's setup only checks that the browser starts.
+  // A file that launches a browser from playwright itself is a launch site. localOnly ones load no
+  // third party page (local files, and setup's start check).
   const localOnly = new Set(['engine/generate-pdf.mjs', 'setup.mjs', 'tests/test-all.mjs']);
   const launchCall = /\b(?:chromium|firefox|webkit)\.(?:launch|launchPersistentContext)\(/;
   const unlisted = [];
@@ -145,8 +125,6 @@ function tableResolver(table) {
   check(unlisted.length === 0, 'no browser launch on bare playwright outside the local-only renderers',
     `add to the list and import engine/lib/hardened-chromium.mjs: ${unlisted.join(', ')}`);
 
-  // The dashboard's apply session uses playwright-core from web/, so it puts the
-  // same filter on its two launches (system Chrome, then the bundled fallback).
   const session = readFileSync(new URL('../web/src/lib/apply/session.ts', import.meta.url), 'utf8');
   const launches = session.match(/chromium\.launch\([^)]*\)/g) ?? [];
   check(launches.length === 2 && launches.every((l) => l.startsWith('chromium.launch(await withEgressFilter('))
@@ -154,7 +132,6 @@ function tableResolver(table) {
   'the apply session launches both of its browsers through the egress filter', JSON.stringify(launches));
 }
 
-// ── the proxy itself, without a browser ─────────────────────────────────────
 function listen(server) {
   return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve(server.address().port)));
 }
@@ -216,8 +193,6 @@ function plainGet(proxyPort, url) {
 
   const { resolve } = tableResolver({ 'private.test': ['10.0.0.1'] });
   const warnings = [];
-  // public.test stands in for a public site: the seam vouches for it and pins
-  // it to the loopback test servers. Everything else gets the real verdict.
   const vet = async (host, allowUnresolved) => (host === 'public.test'
     ? { ok: true, host, addresses: ['127.0.0.1'] }
     : vetDestination(host, { resolve, allowUnresolved }));
@@ -258,8 +233,6 @@ function plainGet(proxyPort, url) {
     await proxy.close();
   }
 
-  // The user's own proxy: the tunnel goes through it, with its credentials,
-  // and a literal private address is still refused before it is asked.
   const upstreamSeen = [];
   const upstream = http.createServer();
   upstream.on('connect', (req, clientSocket, head) => {
@@ -296,7 +269,6 @@ function plainGet(proxyPort, url) {
     upstream.close();
   }
 
-  // ── on Chromium itself ────────────────────────────────────────────────────
   let chromium;
   try {
     ({ chromium } = await import('playwright'));
@@ -326,7 +298,7 @@ function plainGet(proxyPort, url) {
           hitB = 0;
           const context = await browser.newContext();
           const seen = [];
-          // The route() guard of the scanners, kept as it is: it sees only the first hop.
+          // Sees only the first hop, as the route() guard of the scanners does.
           await context.route('**/*', (route) => { seen.push(route.request().url()); return route.continue(); });
           const page = await context.newPage();
           await page.goto(`http://public.test:${aPort}${path}`).catch(() => {});

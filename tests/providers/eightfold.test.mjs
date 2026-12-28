@@ -1,24 +1,13 @@
-// tests/providers/eightfold.test.mjs — contract test for the Eightfold AI
-// provider. Auto-discovered by test-all.mjs under tests/**; no registration.
-// Run alone with: node tests/test-all.mjs --only providers/eightfold
-//
-// Every fixture here is synthetic (acme/other/big.eightfold.ai). Nothing in
-// this file touches the network.
-
 import { pass, fail, ROOT } from '../helpers.mjs';
 import { join } from 'path';
 import { pathToFileURL } from 'url';
 
 console.log('\nProvider — eightfold');
 
-// Validate derived URLs by PARSED hostname, never by substring-matching the
-// URL string — a trusted host fragment can appear in a hostile URL's
-// path/query/userinfo (CodeQL js/incomplete-url-substring-sanitization).
-// Mirrors the discipline in tests/providers/oraclecloud.test.mjs.
+// Compare the parsed hostname: a trusted host can appear in the path or userinfo of a hostile URL.
 const hostOf = (u) => { try { return new URL(u).hostname; } catch { return null; } };
 
-// A ctx that records every URL + options it is asked for and replays canned
-// pages keyed by the `start` offset.
+// Replays canned pages keyed by the `start` offset.
 function mockCtx(pages) {
   const calls = [];
   return {
@@ -41,11 +30,9 @@ try {
   const ef = mod.default;
   const { resolveTenant, buildApiUrl, buildJobUrl, parseEightfoldResponse } = mod;
 
-  // ── id ──────────────────────────────────────────────────────────────
   if (ef.id === 'eightfold') pass('eightfold.id is "eightfold"');
   else fail(`eightfold.id is ${JSON.stringify(ef.id)}`);
 
-  // ── detect ──────────────────────────────────────────────────────────
   const hit = ef.detect({ name: 'Acme', careers_url: 'https://acme.eightfold.ai/careers' });
   if (hit && hostOf(hit.url) === 'acme.eightfold.ai'
       && new URL(hit.url).pathname === '/api/apply/v2/jobs'
@@ -55,8 +42,6 @@ try {
     fail(`eightfold.detect(careers) returned ${JSON.stringify(hit)}`);
   }
 
-  // `domain` is optional — the server infers it from the tenant host — but is
-  // forwarded when the entry supplies one, since multi-brand tenants scope by it.
   if (!new URL(hit.url).searchParams.has('domain')) {
     pass('eightfold.detect() omits domain= when the entry does not supply one');
   } else {
@@ -81,7 +66,6 @@ try {
     fail(`domain override returned ${JSON.stringify(overridden?.url)}`);
   }
 
-  // api: takes precedence over careers_url (greenhouse/ashby/oraclecloud house rule).
   const apiFirst = ef.detect({
     name: 'Branded',
     api: 'https://pinned.eightfold.ai/api/apply/v2/jobs',
@@ -93,24 +77,17 @@ try {
     fail(`api precedence returned ${JSON.stringify(apiFirst)}`);
   }
 
-  // ── detect: SSRF pin (do not delete) ────────────────────────────────
-  // The host regex is what stands between a portals.yml entry and an arbitrary
-  // outbound fetch. Every one of these must produce a null detect().
+  // SSRF pin, do not delete: the host regex stands between a portals.yml entry and any outbound fetch.
   const badEntries = [
-    // branded CNAME — a real tenant's board, but not *.eightfold.ai
+    // A real tenant behind a branded CNAME, still not *.eightfold.ai.
     { name: 'B', careers_url: 'https://careers.acme.example/careers' },
     { name: 'B', careers_url: 'https://evil.example/careers' },
-    // the apex itself and multi-label subdomains are not tenant hosts
     { name: 'B', careers_url: 'https://eightfold.ai/careers' },
     { name: 'B', careers_url: 'https://a.b.eightfold.ai/careers' },
-    // lookalike suffix
     { name: 'B', careers_url: 'https://acme.eightfold.ai.evil.example/careers' },
-    // trusted host relegated to the path / hidden in userinfo
     { name: 'B', careers_url: 'https://evil.example/acme.eightfold.ai/careers' },
     { name: 'B', careers_url: 'https://acme.eightfold.ai@evil.example/careers' },
-    // plaintext
     { name: 'B', careers_url: 'http://acme.eightfold.ai/careers' },
-    // nothing to go on
     {}, { name: 'B' }, { name: 'B', careers_url: null }, { name: 'B', careers_url: 42 },
     { name: 'B', careers_url: 'not a url' },
   ];
@@ -121,7 +98,6 @@ try {
     fail(`eightfold.detect() accepted: ${detectLeaks.map((e) => e.careers_url).join(' | ')}`);
   }
 
-  // ── resolveTenant / buildApiUrl / buildJobUrl ───────────────────────
   const tenant = resolveTenant({ name: 'Acme', careers_url: 'https://ACME.eightfold.ai/careers' });
   if (tenant?.host === 'acme.eightfold.ai' && tenant.domain === null) {
     pass('resolveTenant() lowercases the host and reports a null domain when absent');
@@ -144,7 +120,6 @@ try {
     fail(`buildJobUrl returned ${fallbackUrl}`);
   }
 
-  // ── parseEightfoldResponse (pure) ───────────────────────────────────
   const T = { host: 'acme.eightfold.ai', domain: 'acme.example' };
   const fixture = {
     count: 6,
@@ -191,8 +166,7 @@ try {
     fail(`row mapping: ${JSON.stringify(first)}`);
   }
 
-  // t_create is epoch SECONDS — not ms, and not an ISO string like every
-  // other provider's date field. Getting this wrong dates postings to 1970.
+  // t_create is epoch SECONDS; read as ms it dates postings to 1970.
   if (first?.postedAt === 1_780_000_000_000) {
     pass('parseEightfoldResponse() converts t_create (epoch seconds) to epoch ms');
   } else {
@@ -211,7 +185,6 @@ try {
     fail(`posting_name row = ${JSON.stringify(parsed[2])}`);
   }
 
-  // Degenerate payloads must return [] rather than throw.
   const degenerate = [null, undefined, {}, [], 'nope', { positions: null }, { positions: 'x' }];
   if (degenerate.every((j) => {
     const r = parseEightfoldResponse(j, T, 'X');
@@ -222,7 +195,6 @@ try {
     fail('parseEightfoldResponse() should return [] for degenerate payloads');
   }
 
-  // ── fetch: pagination, page-size cap, redirect:"error" ──────────────
   const full = (n, offset) => Array.from({ length: n }, (_, i) => ({
     id: offset + i, name: `Role ${offset + i}`, location: 'Berlin,Germany',
   }));
@@ -239,8 +211,7 @@ try {
     fail(`pagination: ${calls.length} requests, ${jobs.length} jobs (expected 3 / 25)`);
   }
 
-  // The server caps a page at 10 regardless of what `num` asks for, so
-  // pagination is mandatory rather than an optimization.
+  // The server caps a page at 10 whatever `num` asks for.
   if (calls.every((c) => new URL(c.url).searchParams.get('num') === '10')) {
     pass('eightfold.fetch() requests num=10 — the server caps a page at 10 regardless');
   } else {
@@ -265,7 +236,6 @@ try {
     fail(`hosts requested: ${calls.map((c) => hostOf(c.url)).join(',')}`);
   }
 
-  // An empty board is a valid answer, not an error.
   const empty = mockCtx({ 0: { count: 0, positions: [] } });
   const none = await ef.fetch({ name: 'Acme', careers_url: 'https://acme.eightfold.ai/careers' }, empty.ctx);
   if (Array.isArray(none) && none.length === 0 && empty.calls.length === 1) {
@@ -274,7 +244,6 @@ try {
     fail(`empty board: ${none.length} jobs in ${empty.calls.length} requests`);
   }
 
-  // max_pages caps the loop even when the board claims more.
   const bigPages = {};
   for (let s = 0; s <= 500; s += 10) bigPages[s] = { count: 500, positions: full(10, s) };
   const capped = mockCtx(bigPages);
@@ -288,7 +257,6 @@ try {
     fail(`max_pages: ${capped.calls.length} requests, ${cappedJobs.length} jobs (expected 4 / 40)`);
   }
 
-  // ctx.maxPages is verify-portals.mjs's health-probe hint — it must narrow further.
   const probe = mockCtx(bigPages);
   await ef.fetch({ name: 'Big', careers_url: 'https://big.eightfold.ai/careers' }, { ...probe.ctx, maxPages: 1 });
   if (probe.calls.length === 1) {
@@ -297,7 +265,6 @@ try {
     fail(`ctx.maxPages hint: ${probe.calls.length} requests (expected 1)`);
   }
 
-  // An undetectable entry must throw BEFORE any network call.
   let touched = false;
   try {
     await ef.fetch(
@@ -312,11 +279,7 @@ try {
       fail(`unexpected fetch error / fetchJson called=${touched}: ${e.message}`);
     }
   }
-  // ── PCSX tenants: same host, other endpoint ───────────────────────────────
-  // Eightfold is moving tenants from /api/apply/v2/jobs to /api/pcsx/search. A
-  // migrated tenant answers 403 on the classic path, which this provider used to
-  // read as the WAF case: the board returned zero postings on every run, with no
-  // error. Microsoft (2,395 postings) was dark for 3+ scans that way.
+  // Migrated tenants answer 403 on /api/apply/v2/jobs and serve /api/pcsx/search instead.
   const httpErr = (status, message) => Object.assign(new Error(`HTTP ${status}`), { status, body: JSON.stringify({ message }) });
   const pcsxPage = (rows, count) => ({ data: { count, positions: rows } });
   const position = (id, name) => ({ id, name, canonicalPositionUrl: `https://microsoft.eightfold.ai/careers/job/${id}`, locations: ['Redmond, WA'] });
@@ -326,7 +289,6 @@ try {
     return { calls, ctx: { transport: 'http', sleep: async () => {}, fetchText: async () => { throw new Error('no fetchText'); }, fetchJson: async (url, opts) => { const c = { url, opts, n: calls.length }; calls.push(c); return respond(c); } } };
   };
 
-  // v2 403 -> one PCSX probe on the same host -> paging continues on PCSX.
   {
     const { ctx, calls } = recording((c) => {
       if (c.url.includes('/api/apply/v2/jobs')) throw httpErr(403, 'Not authorized for PCSX');
@@ -348,7 +310,6 @@ try {
       : fail(`pcsx mapping: ${JSON.stringify(jobs[0])}`);
   }
 
-  // A classic tenant must never pay for the probe.
   {
     const { ctx, calls } = recording(() => ({ positions: [position('1', 'Classic Role')], count: 1 }));
     const jobs = await ef.fetch({ name: 'Netflix', careers_url: 'https://netflix.eightfold.ai/careers' }, ctx);
@@ -357,7 +318,6 @@ try {
       : fail(`classic tenant made ${calls.length} requests: ${calls.map((c) => c.url).join(' ')}`);
   }
 
-  // A 403 that does not name PCSX is a refusal: it is reported after one request.
   {
     const { ctx, calls } = recording(() => { throw httpErr(403, 'Forbidden'); });
     let caught = null;
@@ -367,9 +327,7 @@ try {
       : fail(`403: ${caught && caught.message} after ${calls.length} request(s)`);
   }
 
-  // Any OTHER probe failure is reported as itself. Swapping in the v2 403 turned a
-  // busy (429), broken (5xx) or unreachable PCSX endpoint into what reads as a
-  // deterministic WAF block.
+  // A busy, broken or unreachable PCSX endpoint must not read as a WAF block.
   for (const [label, probeErr] of [
     ['a 500', httpErr(500, 'Internal Server Error')],
     ['a 429', httpErr(429, 'slow down')],
@@ -386,8 +344,6 @@ try {
       : fail(`pcsx probe ${label}: got ${caught && caught.message} status=${caught && caught.status}`);
   }
 
-  // A later PCSX page that decodes to null must say so with the descriptive error,
-  // not a TypeError from `'positions' in null`, and the page before it is kept.
   {
     const { ctx } = recording((c) => {
       if (c.url.includes('/api/apply/v2/jobs')) throw httpErr(403, 'Not authorized for PCSX');
@@ -403,9 +359,7 @@ try {
       : fail(`null pcsx page: ${kept.length} jobs, ${JSON.stringify(said)}`);
   }
 
-  // Only the first page decides the API. A 403 after v2 has served pages ends
-  // the walk and keeps them: asking PCSX then would splice two endpoints' orderings
-  // into one walk.
+  // Only the first page picks the API: switching later would mix two orderings in one walk.
   {
     const { ctx, calls } = recording((c) => {
       if (c.url.includes('/api/pcsx/search')) return pcsxPage([position('99', 'Should not appear')], 1);
@@ -419,7 +373,6 @@ try {
       : fail(`mid-walk 403: ${jobs.length} jobs, urls=${calls.map((c) => c.url.split('?')[0]).join(' ')}`);
   }
 
-  // A 200 from PCSX that is not a PCSX page means the endpoint moved again.
   {
     const { ctx } = recording((c) => {
       if (c.url.includes('/api/apply/v2/jobs')) throw httpErr(403, 'Not authorized for PCSX');
@@ -432,8 +385,7 @@ try {
       : fail(`unrecognized pcsx body error: ${JSON.stringify(msg)}`);
   }
 
-  // A `data` envelope without a positions array is equally unrecognizable — an
-  // empty board and a changed schema must not look the same.
+  // An empty board and a changed schema must not look the same.
   {
     const { ctx } = recording((c) => {
       if (c.url.includes('/api/apply/v2/jobs')) throw httpErr(403, 'Not authorized for PCSX');
@@ -446,8 +398,6 @@ try {
       : fail(`pcsx data-without-positions error: ${JSON.stringify(msg)}`);
   }
 
-  // A 429 ends the walk: it is not sent again, PCSX is not asked, and the pages
-  // already collected survive with a loud "partial" warning.
   {
     const { ctx, calls } = recording((c) => {
       const start = Number(new URL(c.url).searchParams.get('start') || 0);
@@ -465,8 +415,7 @@ try {
     return { positions: Array.from({ length: n }, (_, i) => position(String(start + i), `R${start + i}`)), count: 1000 };
   };
   {
-    // Retry-After waits inside fetchJsonWithRetry are charged to the same
-    // 5-minute board budget as the walk-level waits.
+    // Retry-After waits inside fetchJsonWithRetry count against the same 5-minute board budget.
     const waits = [];
     const ctx = {
       transport: 'http',
@@ -486,7 +435,6 @@ try {
       : fail(`budget: ${Array.isArray(jobs) ? jobs.length : jobs} jobs, ${patience}ms waited`);
   }
   {
-    // A board whose watchdog fired must not sit out a walk-level wait.
     const { withAbortScope } = await import(pathToFileURL(join(ROOT, 'engine/providers/_connection-scope.mjs')).href);
     const controller = new AbortController();
     const ctx = {
@@ -510,8 +458,6 @@ try {
       : fail('eightfold kept sleeping through a board abort');
   }
   {
-    // A transient failure that outlasts the patience budget keeps the pages
-    // already read and marks the board partial; with nothing read it throws.
     let waited = 0;
     const mk = (okPages) => ({
       transport: 'http',
@@ -540,7 +486,6 @@ try {
       : fail(`first-page 503: ${firstPage}, ${waited}ms waited`);
   }
   {
-    // A 200 whose body is not JSON is not transient: no retries, no budget spent.
     let calls = 0;
     const waits = [];
     const ctx = {
@@ -561,8 +506,6 @@ try {
       : fail(`malformed JSON: ${kept.length} jobs, ${JSON.stringify(kept.truncated)}, ${calls} calls, waits=${waits.join(',')}`);
   }
   {
-    // Page 2 fails once with the given error, then succeeds; returns what the
-    // walk did about it.
     const page2Fails = async (makeErr) => {
       const waits = [];
       let calls = 0;
@@ -585,14 +528,12 @@ try {
       return { jobs, waits, calls };
     };
     {
-      // Retry-After on a 503 is honored in full too, not clamped by the request-level retry.
       const r = await page2Fails(() => Object.assign(new Error('HTTP 503'), { status: 503, body: '{}', retryAfter: '60' }));
       Array.isArray(r.jobs) && r.jobs.length === 12 && r.calls === 3 && Math.max(...r.waits) >= 60000
         ? pass('eightfold honors a long Retry-After on a 5xx as the minimum wait')
         : fail(`503 Retry-After 60: ${Array.isArray(r.jobs) ? r.jobs.length : r.jobs} jobs, ${r.calls} calls, waits=${r.waits.join(',')}`);
     }
     {
-      // A Cloudflare challenge ends the walk: stop, keep page 1.
       const r = await page2Fails(() => Object.assign(new Error('HTTP 429 (Cloudflare challenge, cf-mitigated: challenge)'), { status: 429, body: '{}', cfMitigated: 'challenge' }));
       Array.isArray(r.jobs) && r.jobs.length === 10 && r.jobs.eightfoldTruncated === true && r.calls === 2 && r.waits.every((w) => w <= 250)
         ? pass('eightfold stops the walk on a Cloudflare challenge instead of waiting it out')
@@ -600,7 +541,6 @@ try {
     }
   }
   {
-    // A body that fails validation is not a transient request failure.
     let calls = 0;
     const waits = [];
     const ctx = {
@@ -616,11 +556,7 @@ try {
       : fail(`validation error retried: ${calls} calls, waits=${waits.join(',')}`);
   }
 
-  // PCSX names its fields differently from v2. These keys are a live
-  // /api/pcsx/search position (careers.qualcomm.com, 2026-10-07): postedTs and
-  // atsJobId, never v2's t_create / ats_job_id / canonicalPositionUrl. Fed
-  // through unmapped, every PCSX posting lost its date, so max_posting_age_days
-  // and --since let it through as "unknown age".
+  // Field names of a live /api/pcsx/search position (careers.qualcomm.com): none of the v2 names.
   {
     const live = {
       id: 446718021620, name: 'Strategy Manager', displayJobId: '3089231', atsJobId: 3089231,
@@ -640,8 +576,7 @@ try {
       : fail(`pcsx-native fields dropped: ${JSON.stringify(j)}`);
   }
 
-  // A 429 on the FIRST page has collected nothing, so returning [] would be the
-  // silent empty board this provider exists to prevent. It must throw.
+  // Returning [] here would be a silent empty board.
   {
     const { ctx, calls } = recording(() => { throw httpErr(429, 'slow down'); });
     let caught = null; let jobs = null;
@@ -651,8 +586,7 @@ try {
       : fail(`first-page 429: jobs=${JSON.stringify(jobs)} caught=${caught && caught.status}`);
   }
 
-  // Multi-brand tenants select their board with domain=; PCSX needs it as much
-  // as v2 does, or the walk reads the tenant's default brand.
+  // Without domain= a multi-brand tenant answers with its default brand.
   {
     const { ctx, calls } = recording((c) => {
       if (c.url.includes('/api/apply/v2/jobs')) throw httpErr(403, 'Not authorized for PCSX');
@@ -665,9 +599,7 @@ try {
       : fail(`pcsx domain: ${pcsx.map((c) => c.url).join(' ')}`);
   }
 
-  // A PCSX probe that 404s means PCSX is simply not there, so the v2 403 is the
-  // real story (a WAF or datacenter-IP block). Surfacing the probe's 404 instead
-  // read as "board gone" to dead-boards.mjs, which skips a board after 3 misses.
+  // dead-boards.mjs skips a board after 3 "gone" answers, so a probe 404 must not replace the v2 403.
   {
     const { ctx } = recording((c) => {
       if (c.url.includes('/api/apply/v2/jobs')) throw httpErr(403, 'Not authorized for PCSX');
@@ -680,9 +612,6 @@ try {
       : fail(`pcsx-absent error status: ${caught && caught.status}`);
   }
 
-  // A board cut short by a 429 is tagged on the returned array (the
-  // workdayTruncated / adpTruncated convention), so callers can tell a partial
-  // board from a complete one instead of reading only a console line.
   {
     const { ctx } = recording((c) => {
       const start = Number(new URL(c.url).searchParams.get('start') || 0);
@@ -696,9 +625,6 @@ try {
       : fail(`truncation tag: partial=${jobs.eightfoldTruncated} complete=${complete.eightfoldTruncated}`);
   }
 
-  // The page cap cuts a board short exactly like a 429 does, so it is tagged the
-  // same way. A board that fits under the cap, or one the caller deliberately
-  // probes with ctx.maxPages beyond its end, must stay untagged.
   {
     const page = (start) => Array.from({ length: 10 }, (_, i) => position(String(start + i), `R${start + i}`));
     const walk = (c) => {
@@ -714,9 +640,6 @@ try {
       ? pass('eightfold tags a max_pages-truncated board eightfoldTruncated, and not a complete one')
       : fail(`max_pages tag: capped=${capped.length}/${capped.eightfoldTruncated} roomy=${roomy.length}/${roomy.eightfoldTruncated}`);
 
-    // A response with no `count`: a walk that stops at max_pages on a full page
-    // is still a cut, warned about and tagged; a short page at the ceiling is
-    // still the board's own end.
     const noCountErrors = [];
     const errorBefore = console.error;
     console.error = (...args) => { noCountErrors.push(args.join(' ')); };
@@ -736,9 +659,7 @@ try {
       ? pass('eightfold warns and tags a max_pages cut when the response gives no count, and not a short last page')
       : fail(`no-count cut: capped=${noCount?.length}/${noCount?.eightfoldTruncated} short=${noCountShort?.length}/${noCountShort?.eightfoldTruncated} errors=${JSON.stringify(noCountErrors)}`);
 
-    // A reported count above what the board serves is not a cut either: a walk
-    // that ends on a short page before max_pages is the board's own end, since
-    // `count` is the pre-filter total on some tenants.
+    // `count` is the total before filtering on some tenants, so a short page is the real end.
     const shortErrors = [];
     console.error = (...args) => { shortErrors.push(args.join(' ')); };
     let countShort;
@@ -754,9 +675,6 @@ try {
       ? pass('eightfold does not report a max_pages cut when the board ends on a short page under its count')
       : fail(`short page under count: ${countShort?.length}/${countShort?.eightfoldTruncated} errors=${JSON.stringify(shortErrors)}`);
 
-    // A probe never reports a max_pages cut, whichever cap limited the
-    // walk: a ctx.maxPages below, equal to or above max_pages warns nothing and
-    // tags nothing. With max_pages: 1 an equal probe is every probe.
     const errors = [];
     const origError = console.error;
     console.error = (...args) => { errors.push(args.join(' ')); };
@@ -780,8 +698,7 @@ try {
       : fail(`probe at/above max_pages: equal=${equal.jobs.eightfoldTruncated}/${equal.warned} above=${above.jobs.eightfoldTruncated}/${above.warned}`);
   }
 
-  // PCSX pages are paced for PCSX: Microsoft's edge 429s a walk at the v2
-  // spacing, so PCSX pages wait longer between requests than v2 pages do.
+  // The edge of Microsoft answers 429 to a PCSX walk at the v2 spacing.
   {
     const sleeps = [];
     const { ctx } = recording((c) => {
@@ -803,10 +720,7 @@ try {
       : fail(`pcsx pacing: pcsx=${JSON.stringify(sleeps)} v2=${JSON.stringify(v2Sleeps)}`);
   }
 
-  // ── eightfold.queries: opt-in keyword search ─────────────────────
-  // A large tenant's full walk is long enough for Eightfold's edge to 429 it
-  // partway. An entry may list search terms instead: one walk per query, the
-  // results deduped by posting id, and the board reported as read by keyword.
+  // Keyword search is for tenants too large to walk in full without a 429.
   {
     const { boardTruncation } = await import(pathToFileURL(join(ROOT, 'engine/lib/board-truncation.mjs')).href);
     const { resolveSearch, buildPcsxUrl } = mod;
@@ -825,8 +739,6 @@ try {
       }
     };
 
-    // The default is unchanged: no eightfold block means a full walk with no
-    // search parameters and no query scope.
     {
       const { ctx, calls } = recording(() => ({ positions: rows([1, 2]), count: 2 }));
       const jobs = await ef.fetch(TENANT, ctx);
@@ -835,8 +747,7 @@ try {
         ? pass('eightfold without eightfold.queries walks the full board with no query/location and no queryScope')
         : fail(`default walk: ${calls.map((c) => c.url).join(' ')} scope=${JSON.stringify(jobs.queryScope)}`);
 
-      // The cross-query dedupe is scoped to query runs: this PR leaves the full
-      // walk's output as it was, row for row (scan.mjs dedupes by URL later).
+      // Only query runs dedupe: scan.mjs dedupes the full walk by URL later.
       const repeat = recording((c) => ({ positions: startOf(c) === 0 ? rows(ids(1, 10)) : rows([10, 11]), count: 12 }));
       const walked = await ef.fetch(TENANT, repeat.ctx);
       walked.length === 12
@@ -844,8 +755,6 @@ try {
         : fail(`default walk repeat: ${walked.length} jobs (expected 12)`);
     }
 
-    // Multi-query run: each query is its own paginated walk, and a posting both
-    // queries return appears once.
     {
       const boards = {
         'data engineer': { count: 15, pages: { 0: rows(ids(1, 10)), 10: rows(ids(11, 5)) } },
@@ -875,9 +784,7 @@ try {
         : fail(`query scope: ${JSON.stringify(jobs.queryScope)} tag=${jobs.eightfoldTruncated}`);
     }
 
-    // A query's short-page stop reads the source's own page, not the count left
-    // after dedupe: a second query whose first page the first query already
-    // returned still walks its deeper pages.
+    // The short-page stop counts the page as served, not what is left after dedupe.
     {
       const { ctx, calls } = recording((c) => {
         const q = params(c).get('query');
@@ -891,10 +798,7 @@ try {
         : fail(`overlap walk: ${calls.map((c) => `${params(c).get('query')}@${startOf(c)}`).join(' ')}`);
     }
 
-    // A 429 partway through a query: the postings read so far are kept, the
-    // board is tagged partial (so scan.mjs logs it partial, not reachable), the
-    // warning names the query, and the remaining queries are skipped, since
-    // each would spend a full retry cycle on a host that is throttling.
+    // The other queries are skipped: each would spend a full retry cycle on a throttling host.
     {
       const { ctx, calls } = recording((c) => {
         const q = params(c).get('query');
@@ -917,7 +821,6 @@ try {
         : fail(`429 warning: ${JSON.stringify(errors)}`);
     }
 
-    // The same on the PCSX API, which is the one large tenants rate-limit.
     {
       const { ctx, calls } = recording((c) => {
         if (c.url.includes('/api/apply/v2/jobs')) throw httpErr(403, 'Not authorized for PCSX');
@@ -934,8 +837,6 @@ try {
         : fail(`pcsx mid-query 429: ${jobs.length} jobs, tag=${jobs.eightfoldTruncated}, calls=${calls.map((c) => `${c.url.includes('pcsx') ? 'pcsx' : 'v2'}:${params(c).get('query')}@${startOf(c)}`).join(' ')}, errors=${JSON.stringify(errors)}`);
     }
 
-    // A 429 on the very first request has read nothing: rethrown, as for the
-    // full walk, rather than an empty board that looks complete.
     {
       const { ctx } = recording(() => { throw httpErr(429, 'slow down'); });
       let caught = null;
@@ -945,8 +846,6 @@ try {
         : fail(`first-request 429 with queries: ${caught && caught.message}`);
     }
 
-    // A later query's first page answering 429 keeps the earlier queries'
-    // postings and tags the board partial, instead of throwing them away.
     {
       const { ctx, calls } = recording((c) => {
         const q = params(c).get('query');
@@ -962,9 +861,7 @@ try {
         : fail(`later-query first-page 429: ${jobs.length} jobs, tag=${jobs.eightfoldTruncated}, queries=${calls.map((c) => params(c).get('query')).join(',')}, errors=${JSON.stringify(errors)}`);
     }
 
-    // A query that matched nothing still read a page, so a 429 on the next
-    // query is a partial board, not an outage: the guard counts pages read,
-    // not postings.
+    // The guard counts pages read, not postings: a query that matched nothing still read one.
     {
       const { ctx } = recording((c) => {
         if (params(c).get('query') === 'second') throw httpErr(429, 'slow down');
@@ -980,8 +877,6 @@ try {
         : fail(`429 after an empty query: caught=${caught && caught.message}, jobs=${jobs?.length}, tag=${jobs?.eightfoldTruncated}`);
     }
 
-    // Any other failure in one query (a 5xx after retries, a network error)
-    // keeps what the other queries read and moves on, as google.mjs does.
     {
       const { ctx, calls } = recording((c) => {
         const q = params(c).get('query');
@@ -997,8 +892,6 @@ try {
         : fail(`5xx in one query: ${jobs.length} jobs, tag=${jobs.eightfoldTruncated}, queries=${calls.map((c) => params(c).get('query')).join(',')}, errors=${JSON.stringify(errors)}`);
     }
 
-    // Every query failing on its first page is an outage: thrown, so the board
-    // reads as an error and not as an empty board.
     {
       const { ctx } = recording(() => { throw httpErr(503, 'unavailable'); });
       let caught = null;
@@ -1008,8 +901,7 @@ try {
         : fail(`all queries failed: ${caught && caught.message}`);
     }
 
-    // A probe rethrows a query's failure unwrapped: the same error object, since
-    // verify-portals recognizes its page-budget error with instanceof.
+    // The same error object: verify-portals knows its page-budget error by instanceof.
     {
       const probeError = httpErr(404, 'gone');
       const { ctx } = recording(() => { throw probeError; });
@@ -1020,8 +912,6 @@ try {
         : fail(`probe failure: ${caught && caught.message}`);
     }
 
-    // Pacing: a query whose retries ran out before it read a page still made
-    // requests, so the next query's first request waits like any other.
     {
       const sleeps = [];
       const { ctx, calls } = recording((c) => {
@@ -1036,8 +926,6 @@ try {
         : fail(`pacing after a failed query: firstB=${firstB} sleeps=${JSON.stringify(sleeps)}`);
     }
 
-    // A query whose v2 request answers 403 and whose PCSX fallback also fails
-    // is that query's failure: the next query still runs.
     {
       let vTried = 0;
       const { ctx, calls } = recording((c) => {
@@ -1056,8 +944,6 @@ try {
         : fail(`pcsx fallback failure: ${jobs.length} jobs, truncated=${JSON.stringify(jobs.truncated)}, errors=${JSON.stringify(errors)}`);
     }
 
-    // A malformed PCSX page partway through a query keeps what was read and
-    // moves on, instead of discarding the board.
     {
       const { ctx, calls } = recording((c) => {
         if (c.url.includes('/api/apply/v2/jobs')) throw httpErr(403, 'Not authorized for PCSX');
@@ -1073,9 +959,6 @@ try {
         : fail(`malformed pcsx page: ${jobs.length} jobs, truncated=${JSON.stringify(jobs.truncated)}, errors=${JSON.stringify(errors)}`);
     }
 
-    // A 2xx query page with no positions list is a failed page, not an empty
-    // one: the board is marked partial instead of reading as complete. An
-    // empty list is still a real end of results.
     {
       const { ctx } = recording((c) => {
         const q = params(c).get('query');
@@ -1092,8 +975,6 @@ try {
         : fail(`no positions list: ${jobs.length} jobs, truncated=${JSON.stringify(jobs.truncated)}, errors=${JSON.stringify(errors)}, empty=${none.length}/${JSON.stringify(none.truncated)}`);
     }
 
-    // A probe of a query walk with a budget above one page rethrows a 429
-    // after a page, unwrapped, instead of returning a partial board.
     {
       const limit = httpErr(429, 'slow down');
       const { ctx } = recording((c) => {
@@ -1107,8 +988,6 @@ try {
         : fail(`probe 429 after a page: ${caught ? caught.message : 'returned instead of throwing'}`);
     }
 
-    // The partial board says why, in the canonical shape: a rate limit (scan
-    // again later) and a page cap (raise max_pages) are told apart.
     {
       const limited = recording((c) => {
         if (params(c).get('query') === 'a' && startOf(c) === 10) throw httpErr(429, 'slow down');
@@ -1127,7 +1006,6 @@ try {
         : fail(`truncated reason: rl=${JSON.stringify(rl.truncated)} pc=${JSON.stringify(pc.truncated)} fw=${JSON.stringify(fw.truncated)}`);
     }
 
-    // A posting with no id is deduped by its URL.
     {
       const noId = (n) => ({ name: `No-id role ${n}`, canonicalPositionUrl: `https://microsoft.eightfold.ai/careers/job/noid-${n}`, locations: ['Redmond, WA'] });
       const { ctx } = recording((c) => ({ positions: params(c).get('query') === 'a' ? [noId(1), noId(2)] : [noId(2), noId(3)], count: 2 }));
@@ -1137,7 +1015,6 @@ try {
         : fail(`url-key dedupe: ${jobs.map((j) => j.url).join(' ')}`);
     }
 
-    // max_pages is per query, and a query it cuts short tags the board.
     {
       const { ctx, calls } = recording((c) => {
         const q = params(c).get('query');
@@ -1153,7 +1030,6 @@ try {
         : fail(`per-query cap: ${calls.length} calls, ${jobs.length} jobs, tag=${jobs.eightfoldTruncated}, errors=${JSON.stringify(errors)}`);
     }
 
-    // A verify-portals probe (ctx.maxPages) runs the first query only.
     {
       const { ctx, calls } = recording(() => ({ positions: rows(ids(1, 10)), count: 50 }));
       const jobs = await ef.fetch({ ...TENANT, eightfold: { queries: ['a', 'b'] } }, { ...ctx, maxPages: 1 });
@@ -1163,8 +1039,6 @@ try {
         : fail(`probe with queries: ${calls.map((c) => c.url).join(' ')} scope=${JSON.stringify(jobs.queryScope)}`);
     }
 
-    // A PCSX tenant gets the same search parameters on /api/pcsx/search, and the
-    // API switch happens once for the whole run, not once per query.
     {
       const { ctx, calls } = recording((c) => {
         if (c.url.includes('/api/apply/v2/jobs')) throw httpErr(403, 'Not authorized for PCSX');
@@ -1180,8 +1054,7 @@ try {
         : fail(`pcsx queries: ${calls.map((c) => c.url).join(' ')}`);
     }
 
-    // Search terms come from portals.yml: URLSearchParams encodes them, so a
-    // term cannot add or override a parameter.
+    // A search term from portals.yml must not be able to add or override a parameter.
     {
       const url = buildPcsxUrl({ host: 'acme.eightfold.ai', domain: null }, 0, { query: 'a&start=999#x', location: 'São Paulo' });
       const p = new URL(url).searchParams;
@@ -1190,8 +1063,6 @@ try {
         : fail(`encoded search url: ${url}`);
     }
 
-    // resolveSearch: trims, drops blanks and repeats; an empty list is the full
-    // walk; a malformed block throws before any request is made.
     {
       const s = resolveSearch({ eightfold: { queries: [' Data Engineer ', '', 'data engineer', 'b'], location: ' United States ' } });
       JSON.stringify(s) === JSON.stringify({ queries: ['Data Engineer', 'b'], location: 'United States' })
@@ -1207,8 +1078,7 @@ try {
         { eightfold: { queries: ['ok'], location: ['United States'] } },
         { eightfold: { query: ['data engineer'] } },
         { eightfold: { queries: ['  ', ''] } },
-        // An explicit null (a YAML key left blank) is not an omitted key: it
-        // must not start the full walk the block is there to avoid.
+        // A YAML key left blank is null, and must not start the full walk the block is there to avoid.
         { eightfold: { queries: null } },
         { eightfold: { queries: ['ok'], location: null } },
       ];
@@ -1226,8 +1096,6 @@ try {
         : fail(`malformed config: ${throwing.length}/${bad.length} threw, fetchJson called=${touched}`);
     }
 
-    // location without queries narrows nothing: the full board is read, and the
-    // entry is told why its location had no effect.
     {
       const { ctx, calls } = recording(() => ({ positions: rows([1]), count: 1 }));
       const { result: jobs, errors } = await quiet(() => ef.fetch({ ...TENANT, eightfold: { location: 'United States' } }, ctx));

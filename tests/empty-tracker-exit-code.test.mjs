@@ -1,21 +1,5 @@
-// tests/empty-tracker-exit-code.test.mjs — an empty tracker is the state of a
-// NEW USER, not a failed command.
-//
-// Several analysis scripts read the same tracker. All but one reported "no data
-// yet" and exited 0; analyze-patterns.mjs exited 1 for the same condition, which breaks
-// `&&` chaining and makes the batch runners treat a fresh install as a broken
-// command.
-//
-// Asserted as AGREEMENT across the set rather than against a hardcoded exit
-// code for one script, so this keeps holding if the convention itself is ever
-// revisited — and so a new analysis script joining the family is measured
-// against its siblings rather than against a number in a test.
-//
-// Every required input EXISTS and is empty. That distinction is the whole
-// measurement: a MISSING input file is a legitimate non-zero (the caller has to
-// create it).
-//
-// Run:  node --test tests/empty-tracker-exit-code.test.mjs
+// An empty tracker is a new user, not a failure: the analysis scripts agree and exit 0.
+// Every input exists and is empty. A missing file is a legitimate non-zero.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -28,7 +12,6 @@ import { describeSpawn, exitedNonZero } from './helpers/describe-spawn.mjs';
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 
-// Scripts that read the tracker and report on it.
 const ANALYSIS_SCRIPTS = [
   'engine/calibrate.mjs',
   'engine/analyze-patterns.mjs',
@@ -37,8 +20,6 @@ const ANALYSIS_SCRIPTS = [
 function emptyButValid() {
   const dir = mkdtempSync(join(tmpdir(), 'callback-emptytracker-'));
   mkdirSync(join(dir, 'data'), { recursive: true });
-  // A real header and separator with no rows — a tracker that parses and holds
-  // nothing, which is exactly what a new user has.
   writeFileSync(join(dir, 'data', 'applications.md'), [
     '# Applications Tracker',
     '',
@@ -80,10 +61,7 @@ test('every analysis script agrees on what an empty tracker means', () => {
 });
 
 test('and that shared meaning is success', () => {
-  // The agreement above could in principle be reached by making all of them exit
-  // 1. It should not be: "you have not evaluated anything yet" is the normal
-  // first state of the tool, and AGENTS.md tells users to run these before they
-  // have data.
+  // The scripts could also agree on exit 1, which would be wrong for a new user.
   const dir = emptyButValid();
   try {
     for (const [script, code] of Object.entries(exitCodes(dir))) {
@@ -95,13 +73,10 @@ test('and that shared meaning is success', () => {
 });
 
 test('a real failure still exits non-zero', () => {
-  // The guard on the fix: analyze-patterns now checks the KIND of error, so
-  // only the no-data case is excused. An unreadable tracker must still fail, or
-  // this change would have bought consistency by never reporting anything.
+  // Only "no data" is excused: an unreadable tracker must still fail.
   const dir = mkdtempSync(join(tmpdir(), 'callback-badtracker-'));
   try {
     mkdirSync(join(dir, 'data'), { recursive: true });
-    // A directory where the tracker file belongs: unreadable, not empty.
     mkdirSync(join(dir, 'data', 'applications.md'), { recursive: true });
     const r = spawnSync(process.execPath, [join(ROOT, 'engine/analyze-patterns.mjs')], {
       cwd: dir, encoding: 'utf-8', timeout: 60_000,

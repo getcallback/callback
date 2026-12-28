@@ -1,12 +1,4 @@
-// tests/generate-pdf-bare-flags.test.mjs — generate-pdf refuses `--format`,
-// `--kind` and `--report` without a value, instead of dropping them.
-//
-// A bare one fell through to the positional arms and, once the input and output
-// paths were set, was discarded with its value at exit 0: `--format letter`
-// rendered on the profile's sheet, and a cover letter with a bare `--kind` was
-// filed as the CV of its report.
-//
-// Run:  node --test tests/generate-pdf-bare-flags.test.mjs
+// generate-pdf refuses a bare --format, --kind or --report instead of dropping it.
 
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -22,7 +14,6 @@ after(() => {
   for (const dir of workspaces) rmSync(dir, { recursive: true, force: true, maxRetries: 10 });
 });
 
-// A workspace whose profile prints on A4, so a dropped `--format letter` shows.
 function workspace() {
   const dir = mkdtempSync(join(tmpdir(), 'callback-pdf-bare-flags-'));
   workspaces.push(dir);
@@ -31,12 +22,10 @@ function workspace() {
   return dir;
 }
 
-// The input does not exist: every case here must stop before it is read.
 function runPdf(...flags) {
   const dir = workspace();
   const env = { ...process.env };
-  // Any inherited path override would point the run at the developer's files.
-  // Environment names are case-insensitive on Windows, so every spelling goes.
+  // Inherited overrides would point at real files; names are case-insensitive on Windows.
   for (const key of Object.keys(env)) if (key.toUpperCase().startsWith('CALLBACK_')) delete env[key];
   env.CALLBACK_ROOT = dir;
   return spawnSync(NODE, [join(ROOT, 'engine/generate-pdf.mjs'), join(dir, 'absent.html'), join(dir, 'output', 'cv.pdf'), ...flags], {
@@ -49,13 +38,11 @@ test('a bare --format fails instead of falling back to the profile sheet', () =>
     const res = runPdf(...flags);
     assert.equal(res.status, 1, describeSpawn(res));
     assert.match(res.stderr, /Invalid format ""/, describeSpawn(res));
-    // On main the run printed "📏 Format: A4" here, the profile's sheet.
     assert.doesNotMatch(res.stdout, /📏 Format:/, describeSpawn(res));
   }
 });
 
-// The last occurrence of a flag is what the caller wants, so a bare one after a
-// valued one is an error, and a valued one after a bare one is not.
+// Only the last occurrence counts.
 test('a bare or empty --kind or --report fails instead of being guessed', () => {
   for (const [name, value] of [['kind', 'cover'], ['report', '7']]) {
     for (const flags of [[`--${name}`], [`--${name}=`], [`--${name}=${value}`, `--${name}`]]) {

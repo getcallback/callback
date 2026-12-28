@@ -36,11 +36,9 @@ function setupTestEnvironment() {
 try {
   setupTestEnvironment();
 
-  // Test 1: Help command
   const helpOut = execFileSync(NODE, [OUTCOME_SCRIPT, '--help'], { encoding: 'utf-8' });
   check('outcome.mjs --help returns usage info', helpOut.includes('Usage: node engine/outcome.mjs'));
 
-  // Test 2: Invalid outcome type
   try {
     execFileSync(NODE, [OUTCOME_SCRIPT, '1', 'invalid_outcome_type'], {
       cwd: testDir,
@@ -53,7 +51,6 @@ try {
     check('Invalid outcome type rejects with exit status', err.status === 1);
   }
 
-  // Test 3: Unknown row selector
   try {
     execFileSync(NODE, [OUTCOME_SCRIPT, '999', 'rejected'], {
       cwd: testDir,
@@ -66,7 +63,6 @@ try {
     check('Non-existent row selector exits with code 2', err.status === 2);
   }
 
-  // Test 4: Only a row number names the row
   try {
     execFileSync(NODE, [OUTCOME_SCRIPT, 'Acme Corp', 'rejected'], {
       cwd: testDir,
@@ -79,7 +75,6 @@ try {
     check('A company name is refused and nothing is written', err.status === 1 && /not a row number/.test(err.stderr) && !existsSync(join(testDir, 'data', 'outcomes')));
   }
 
-  // Test 5: Real execution for interview_progress
   const outcome1Out = execFileSync(NODE, [
     OUTCOME_SCRIPT,
     '1',
@@ -107,7 +102,6 @@ try {
   const trackerContent1 = readFileSync(join(testDir, 'data', 'applications.md'), 'utf-8');
   check('Tracker row #1 status updated to Interview', trackerContent1.includes('| 1 | 2026-07-01 | Acme Corp | Senior Backend Engineer | 4.5/5 | Interview |'));
 
-  // Test 6: Append-only and idempotency with second outcome entry
   const outcome2Out = execFileSync(NODE, [
     OUTCOME_SCRIPT,
     '1',
@@ -130,7 +124,6 @@ try {
   const trackerContent2 = readFileSync(join(testDir, 'data', 'applications.md'), 'utf-8');
   check('Tracker row #1 status updated to Offer', trackerContent2.includes('| 1 | 2026-07-01 | Acme Corp | Senior Backend Engineer | 4.5/5 | Offer |'));
 
-  // Test 7: Verify all mapped states
   const testMappings = [
     { type: 'hired', expectedState: 'Hired' },
     { type: 'rejected', expectedState: 'Rejected' },
@@ -153,7 +146,6 @@ try {
     check(`Outcome "${type}" maps to state "${expectedState}"`, parsed.canonicalState === expectedState);
   }
 
-  // Test 8: Verify copying canonical PDF CV from tracker cell and pdf-index.tsv
   mkdirSync(join(testDir, 'output'), { recursive: true });
   writeFileSync(join(testDir, 'output', 'acme.pdf'), 'PDF-CV-CONTENT');
   const outWithPdf = execFileSync(NODE, [
@@ -170,10 +162,7 @@ try {
   check('Copies canonical PDF CV if present', existsSync(join(resWithPdf.outcomeDir, 'submitted_cv.pdf')));
   check('PDF CV content matches', readFileSync(join(resWithPdf.outcomeDir, 'submitted_cv.pdf'), 'utf-8') === 'PDF-CV-CONTENT');
 
-  // Test 9: Resolve a report-keyed capture archived on an earlier day.
-  // Row 3 carries no URL and is touched by no other test, so the live-archive
-  // fallback cannot run and the outcome dir is clean. Before report keying this
-  // produced posting_missing.md even with the capture sitting in jds/.
+  // Row 3 has no URL and no other use, so the live archive fallback cannot run.
   mkdirSync(join(testDir, 'jds'), { recursive: true });
   const capture = join(testDir, 'jds', '003-gamma-labs-director-of-data.txt');
   writeFileSync(capture, 'ARCHIVED-JD-BODY');
@@ -192,12 +181,7 @@ try {
   check('No missing-posting stub when a capture resolved', !existsSync(join(resKeyed.outcomeDir, 'posting_missing.md')));
   check('Original capture is left in place', existsSync(capture));
 
-  // Test 10: Root-layout trackers own the same workspace as data-layout
-  // trackers. Outcome artifacts and an overridden PDF manifest must follow
-  // that workspace rather than the installed script or the workspace parent.
-  // macOS exposes mkdtempSync paths through /var while child processes may
-  // report the canonical /private/var spelling. Compare one canonical path so
-  // this workspace-ownership assertion is platform-independent.
+  // A tracker at the root owns its folder as a data/ tracker does. realpath: macOS spells /var as /private/var.
   const rootLayoutDir = realpathSync(mkdtempSync(join(tmpdir(), 'cops-outcome-root-layout-')));
   try {
     const rootTracker = join(rootLayoutDir, 'applications.md');
@@ -266,12 +250,8 @@ try {
     }
   }
 
-  // Test 11: Windows UNC path containment.
-  // This calls the actual pathIsInside() from tracker-utils.mjs, passing path.win32/path.posix explicitly so the Windows and POSIX
-  // branches are both exercised deterministically regardless of which OS runs
-  // this test suite. A UNC path (\\server\share\...) has no drive letter and
-  // its relative() output does not start with '..', so only a real isAbsolute()
-  // check (not a hand-rolled regex) classifies it as outside output/.
+  // pathIsInside() gets path.win32 and path.posix, so both run on any system. A UNC path has no drive
+  // letter and its relative() does not start with '..'.
   check('Windows UNC path is correctly rejected as outside output/',
     pathIsInside('\\\\server\\share\\cv.pdf', 'C:\\callback\\output', win32Path) === false);
 

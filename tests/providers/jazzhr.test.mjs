@@ -11,9 +11,7 @@ try {
   if (provider.id === 'jazzhr') pass('jazzhr.id is "jazzhr"');
   else fail('wrong provider id');
 
-  // ── detect(): only the host is trusted — any path resolves to the board root ──
-  // Mirrors providers/bamboohr.mjs / engine/providers/breezy.mjs: the input path
-  // is never validated, just discarded and rebuilt as /apply.
+  // Only the host is trusted: the path is dropped and rebuilt as /apply.
   for (const [label, url] of [
     ['bare host with trailing slash', 'https://exampleco.applytojob.com/'],
     ['bare host without trailing slash', 'https://exampleco.applytojob.com'],
@@ -40,9 +38,7 @@ try {
     else fail(`accepted ${String(bad)}`);
   }
 
-  // Regression: detect(null) (and other missing/malformed entry shapes) must
-  // return null, not throw — resolveOrigin used to dereference entry.api
-  // unguarded, so a null/undefined entry crashed instead of being rejected.
+  // A missing or malformed entry returns null, it does not throw.
   try {
     if (provider.detect(null) === null) pass('detect(null) returns null, does not throw');
     else fail('detect(null) did not return null');
@@ -52,7 +48,6 @@ try {
     else fail('detect(undefined) did not return null');
   } catch (e) { fail(`detect(undefined) threw: ${e.message}`); }
 
-  // ── parseJazzHRList(): list-group-item cards, entities, URL pinning ──
   const list = `<ul><li class="list-group-item"><h3 class="list-group-item-heading"><a href="https://exampleco.applytojob.com/apply/A1/Learning-Designer">Learning &amp; Development Designer</a></h3><ul><li><i class="fa fa-map-marker"></i>Toronto, ON</li></ul></li><li class="list-group-item"><h3><a href="/apply/B2/Analyst">Analyst</a></h3><ul><li><i class="fa fa-map-marker"></i>Remote</li></ul></li></ul>`;
   const jobs = mod.parseJazzHRList(list, board, 'Example Co');
   if (jobs.length === 2 && jobs[0].title === 'Learning & Development Designer' && jobs[0].location === 'Toronto, ON') pass('parses list titles, entities, locations, and relative/absolute links');
@@ -60,19 +55,13 @@ try {
   if (jobs[1].url === 'https://exampleco.applytojob.com/apply/B2/Analyst') pass('pins posting URLs to the board host');
   else fail('URL pinning failed');
 
-  // ── parseJazzHRDetail(): JSON-LD enrichment, list-vs-detail location precedence ──
   const detail = `<script type="application/ld+json">${JSON.stringify({ '@type': 'JobPosting', title: 'Learning & Development Designer', description: '<p>Build &amp; deliver courses.</p>', datePosted: '2026-08-30', jobLocation: { address: { addressLocality: 'Toronto', addressRegion: 'ON', addressCountry: 'CA' } } })}</script>`;
-  // jobs[0].location ('Toronto, ON') is already non-empty, so per the
-  // list-wins guard the detail page's location must NOT overwrite it here —
-  // only description/date come from the detail page in this case.
+  // The list page already has a location, so the detail page only adds the description and date.
   const enriched = mod.parseJazzHRDetail(detail, { ...jobs[0] });
   if (enriched.description === 'Build & deliver courses.' && enriched.postedAt && enriched.location === 'Toronto, ON') pass('parses JSON-LD description and date, keeps existing list location');
   else fail(`detail parse failed ${JSON.stringify(enriched)}`);
 
-  // Regression: a fuller list-page location must not be downgraded by a
-  // sparser detail-page one (e.g. list "Berlin, Berlin, Germany" vs. a
-  // detail JSON-LD missing country) — only an empty/"n/a" list location
-  // may be filled in from the detail page.
+  // A sparser detail location must not replace a fuller list one.
   const sparseDetail = `<script type="application/ld+json">${JSON.stringify({ '@type': 'JobPosting', title: 'Berlin Role', jobLocation: { address: { addressLocality: 'Berlin' } } })}</script>`;
   const fullerListJob = { title: 'Berlin Role', url: `${board}/D4/Berlin-Role`, company: 'Example Co', location: 'Berlin, Berlin, Germany' };
   const notOverwritten = mod.parseJazzHRDetail(sparseDetail, { ...fullerListJob });
@@ -84,15 +73,10 @@ try {
   if (filledIn.location === 'Berlin') pass('empty list location is filled in from detail page');
   else fail(`empty list location was not filled in: ${JSON.stringify(filledIn)}`);
 
-  // ── empty/broken board handling ──
   if (mod.parseJazzHRList('', board, 'X').length === 0 && mod.parseJazzHRList('<html>no openings</html>', board, 'X').length === 0) pass('empty/contentless board returns []');
   else fail('empty board failed');
 
-  // Regression: a genuinely empty board (JazzHR's own "There are no open
-  // positions at this time." page, confirmed live on humi/cecp/raptive
-  // .applytojob.com) still carries a hidden "back to listings" nav link
-  // pointing at the bare board root (`/apply/`, no posting segment). That
-  // must not be mistaken for an unparsed posting and throw.
+  // A real empty board still links to /apply/: that is not an unparsed posting.
   const genuinelyEmptyBoard = `<a href="https://exampleco.applytojob.com/apply/" id='resumator-back-button' class="btn btn-link hidden">Back</a><div class='jobs-list'><h2 class='page-title'>There are no open positions at this time.</h2></div>`;
   if (mod.parseJazzHRList(genuinelyEmptyBoard, board, 'X').length === 0) pass('a genuinely empty board with a bare-root nav link returns [] instead of throwing');
   else fail('genuinely empty board with nav link was not handled');
@@ -102,7 +86,6 @@ try {
   if (skipped.length === 1 && skipped[0].title === 'Analyst') pass('skips a card with no title, keeps the rest');
   else fail(`no-title card was not skipped ${JSON.stringify(skipped)}`);
 
-  // ── fetch(): detail-loop pacing, probe cooperation, SSRF guard ──
   const calls = [];
   const delays = [];
   const ctx = {
@@ -140,39 +123,25 @@ try {
   if (guarded && guardCalls === 0) pass('SSRF guard rejects untrusted host before network');
   else fail(`SSRF guard failed: calls=${guardCalls}`);
 
-  // ── wrapper-less markup: fallback recovery vs. genuinely unparseable ──
-  // Regression: a redesign that renames or drops the list-group-item
-  // wrapper must not read as a healthy empty board — a bare permalink
-  // anchor recovers the title (location is not recoverable outside the
-  // wrapper, so it comes back blank).
+  // Without the list-group-item wrapper a permalink still gives the title; the location stays blank.
   const noWrapper = '<div>ignore this list-group-item text, no real card here</div><a href="/apply/D4/Support-Engineer">Support Engineer</a>';
   const recovered = mod.parseJazzHRList(noWrapper, board, 'X');
   if (recovered.length === 1 && recovered[0].title === 'Support Engineer' && recovered[0].location === '') pass('falls back to a bare /apply/ anchor when the card wrapper is absent');
   else fail(`wrapper-less fallback failed ${JSON.stringify(recovered)}`);
 
-  // Regression: an href of "/apply/?ref=1" satisfies the raw-string capture
-  // (something non-quote follows "/apply/") but collapses to pathname
-  // "/apply/" once parsed as a URL — the board root, not a posting. Must be
-  // rejected rather than added as a job pointing at the board root; with no
-  // other posting recovered, this correctly reads as the "links present,
-  // nothing parsed" broken-markup case and throws.
+  // "/apply/?ref=1" is the board root once parsed, not a posting.
   try {
     mod.parseJazzHRList('<a href="/apply/?ref=1">Board root, not a posting</a>', board, 'X');
     fail('an href resolving to the board root should not be accepted as a posting');
   } catch { pass('rejects an href that resolves to the board root, not a posting'); }
 
-  // Regression: "/apply//" satisfies a naive ".+ after /apply/" check (the
-  // extra "/" itself counts as "something"), but it is not a real posting
-  // segment either.
+  // "/apply//" is not a posting either.
   try {
     mod.parseJazzHRList('<a href="/apply//">Double slash, not a posting</a>', board, 'X');
     fail('an "/apply//" href should not be accepted as a posting');
   } catch { pass('rejects an "/apply//" href with no real posting segment'); }
 
-  // Regression: a PARTIAL redesign (one posting still in a list-group-item
-  // card, another already migrated off it) must recover both — the fallback
-  // has to run even when the primary pass already found something, or the
-  // unwrapped posting is dropped with no signal at all.
+  // Half redesigned markup: the fallback must run even when the first pass found something.
   const mixedMarkup = `${list}<a href="/apply/E5/Support-Engineer">Support Engineer</a>`;
   const mixed = mod.parseJazzHRList(mixedMarkup, board, 'X');
   if (mixed.length === 3 && mixed.some((j) => j.title === 'Support Engineer' && j.location === '')) pass('recovers an unwrapped posting alongside cards the primary pass already found');

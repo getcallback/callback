@@ -1,13 +1,5 @@
-// tests/mojibake-canary.test.mjs — double-encoded UTF-8 (mojibake) detection.
-//
-// An earlier change shipped a template with mojibake through a fully green CI: every check
-// passed, and it was only caught in human review before merge. The byte sequences
-// â€ Ã© â– ï¬ are the fingerprint of UTF-8 interpreted as Latin-1 and re-encoded.
-// This invariant test scans templates/ and modes/ (all locales) for these
-// fingerprints and fails naming the file and line.
-// This file contains mojibake-like literals in detector comments and fixtures, so it must stay excluded from its own scan.
-//
-// Run:  node tests/test-all.mjs --only mojibake-canary
+// No mojibake (UTF-8 read as Windows-1252 and encoded again) in templates/ or modes/.
+// This file holds such literals, so it must stay outside its own scan.
 
 import { readFileSync } from 'fs';
 import { relative } from 'path';
@@ -16,8 +8,7 @@ import { pass, fail, ROOT } from './helpers.mjs';
 
 console.log('\nmojibake-canary — double-encoded UTF-8 detection in templates/ and modes/');
 
-// Full WHATWG windows-1252 index table for bytes 0x80-0x9F (0xA0-0xFF
-// are identity-mapped to U+00A0-U+00FF, same as Latin-1).
+// Windows-1252 bytes 0x80-0x9F; 0xA0-0xFF map to the same code points.
 const CP1252_HIGH = [
   0x20ac,0x0081,0x201a,0x0192,0x201e,0x2026,0x2020,0x2021,
   0x02c6,0x2030,0x0160,0x2039,0x0152,0x008d,0x017d,0x008f,
@@ -25,20 +16,12 @@ const CP1252_HIGH = [
   0x02dc,0x2122,0x0161,0x203a,0x0153,0x009d,0x017e,0x0178,
 ];
 
-// codepoint -> the raw byte value it represents, so a mis-decoded
-// character can be mapped back to what it actually was on disk.
 const CODEPOINT_TO_BYTE = new Map();
 for (let b = 0; b < 0x80; b++) CODEPOINT_TO_BYTE.set(b, b);
 for (let b = 0xa0; b <= 0xff; b++) CODEPOINT_TO_BYTE.set(b, b);
 for (let i = 0; i < 32; i++) CODEPOINT_TO_BYTE.set(CP1252_HIGH[i], 0x80 + i);
 
-// The legal range for a UTF-8 sequence's FIRST continuation byte
-// depends on the lead byte, not just "any byte 0x80-0xBF" — E0, ED,
-// F0, and F4 are narrower than the rest to rule out overlong
-// encodings and the surrogate / out-of-Unicode-range gaps. This
-// extra precision is what tells "ôž" (Slovak, not mojibake — ô's
-// byte 0xF4 only legally continues into 0x80-0x8F, and ž's byte
-// 0x9E falls outside that) apart from an actual mis-decode.
+// E0, ED, F0 and F4 allow a narrower first continuation byte: that keeps Slovak "ôž" from matching.
 function allowedContinuationRange(leadByte) {
   if (leadByte >= 0xc2 && leadByte <= 0xdf) return [0x80, 0xbf];
   if (leadByte === 0xe0) return [0xa0, 0xbf];
@@ -51,13 +34,7 @@ function allowedContinuationRange(leadByte) {
   return null;
 }
 
-// How many continuation bytes a given lead byte requires -- checking
-// only the first continuation byte is not enough for 3- and 4-byte
-// sequences: two unrelated legitimate characters can coincidentally
-// satisfy just the first check (e.g. "é" (0xE9, a 3-byte lead) followed
-// by an em dash (0x97, a valid first continuation byte) in ordinary
-// text like "Café—menu" -- there is no real third byte, so this was
-// never a genuine encoded sequence).
+// Every continuation byte is needed: "é—" in "Café—menu" passes a check of the first one only.
 function continuationByteCount(leadByte) {
   if (leadByte >= 0xc2 && leadByte <= 0xdf) return 1;
   if (leadByte >= 0xe0 && leadByte <= 0xef) return 2;
@@ -65,11 +42,6 @@ function continuationByteCount(leadByte) {
   return 0;
 }
 
-// Scans for a lead byte followed by its FULL required run of valid
-// continuation bytes (not just the first). Only the first continuation
-// byte is range-restricted per lead (see allowedContinuationRange);
-// the rest just need the generic 0x80-0xBF continuation range. Returns
-// the matched span and index, or null.
 function findMojibakePair(text) {
   const chars = [...text];
   for (let i = 0; i < chars.length; i++) {
@@ -102,13 +74,8 @@ function containsMojibake(line) {
   return findMojibakePair(line) !== null;
 }
 
-// ---------------------------------------------------------------------------
-// Unit tests: verify the detection logic distinguishes mojibake from legitimate
-// Unicode. This is the regression proof for the "legitimate non-ASCII does not
-// trip it" acceptance criterion.
 console.log('  Unit tests: detection logic');
 
-// Should flag mojibake
 const mojibakeLine = 'This text contains Ã© as a double-encoded artifact';
 containsMojibake(mojibakeLine)
   ? pass('containsMojibake correctly flags a string with Ã©')
@@ -134,7 +101,6 @@ containsMojibake(ligatureMojibakeLine)
   ? pass('containsMojibake correctly flags ligature mojibake (ï¬)')
   : fail('containsMojibake failed to flag ligature mojibake (ï¬)');
 
-// Should NOT flag legitimate Unicode
 const legitimateUnicode = [
   'café',           // French with accent
   '日本語',         // Japanese
@@ -156,13 +122,7 @@ if (allLegitimatePassed) {
   pass('containsMojibake does NOT flag legitimate Unicode (café, 日本語, مرحبا, naïve façade, Мир, 你好)');
 }
 
-// Regression guard for the false-positive class a review flagged:
-// two adjacent accented Latin-Extended letters whose codepoints each *look* like
-// a plausible UTF-8 lead/continuation byte on their own, but do NOT form a legal
-// lead/continuation byte pair. Slovak "ô" (byte 0xF4) is the top of the lead
-// range and only legally continues into 0x80-0x8F, so "ôž"/"ôš" are real words,
-// not mis-decodes — the old flat character class wrongly flagged them. Same shape
-// of bug in German, Portuguese, Czech, Turkish, etc.
+// Accented pairs that look like a lead and a continuation byte but are no legal pair.
 const latinExtendedCleanWords = [
   'môžeš',          // Slovak — a review exact example (ô + ž)
   'kôš',            // Slovak — a review exact example (ô + š)
@@ -183,22 +143,8 @@ if (allLatinExtendedPassed) {
   pass('containsMojibake does NOT flag adjacent-diacritic Latin-Extended words (môžeš, kôš, Größe, não, žluťoučký kůň, güneş)');
 }
 
-// ---------------------------------------------------------------------------
-// Repo-wide scan: walk templates/ and modes/ and check every file.
 console.log('  Repo-wide scan: templates/ and modes/');
 
-// Scoped to the two trees this canary owns, enumerated through
-// tests/helpers/mjs-files.mjs's tracked-file list rather than a private readdir walk. The walk this replaces had no skip-list at all, so it read whatever
-// a given checkout happened to have dropped under templates/ or modes/ — and
-// it would have thrown ENOENT on a path git listed but the working tree did not
-// have, which is an ordinary mid-merge state. Only tracked content can ship
-// mojibake to a user, so tracked content is exactly what this scans.
-//
-// It also subsumes the isNestedCheckout guard the walk carried: a checkout
-// parked under templates/ or modes/ is another tree's content, and mojibake in
-// it is not this repository's defect to report. Its files are untracked
-// HERE, so the index never names them, and an initialised submodule arrives as
-// one gitlink the enumerator drops — no per-directory rule to remember.
 const TREES = ['templates/', 'modes/'];
 let filesScanned = 0;
 let filesWithMojibake = 0;
@@ -212,8 +158,7 @@ for (const file of trackedFiles(ROOT, (rel) => TREES.some((t) => rel.startsWith(
     if (containsMojibake(lines[i])) {
       filesWithMojibake++;
       fail(`Mojibake found in ${relativePath} at line ${i + 1}: "${lines[i].trim()}"`);
-      // Do not report every line in the same file — one failure per file is enough
-      // to signal the problem without spamming the log.
+      // One failure per file is enough.
       break;
     }
   }

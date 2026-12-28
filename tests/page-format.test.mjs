@@ -1,23 +1,5 @@
-/**
- * page-format.test.mjs — paper size has one owner (engine/lib/page-format.mjs).
- *
- * The size a document is laid out at and the size of the sheet it prints on used
- * to be decided in five separate places, and they disagreed. build-cv-html.mjs
- * fell back to letter's 8.5in body width; generate-pdf.mjs and
- * generate-cover-letter.mjs each fell back to a4. A payload declaring
- * `page_format: "letter"` therefore rendered a letter-width CV onto an A4 sheet,
- * and modes/pdf.md had to instruct the user to "Pass the SAME value" twice by
- * hand.
- *
- * The seams: the module's own constants, the exported @page injector, the three
- * renderer CLIs, and the resolver itself. The last test is a source check,
- * because "no renderer keeps its own fallback" is the property that stops the
- * drift coming back and no behavioural assertion can express it.
- *
- * Expected page sizes are written out as literals. An assertion that reads its
- * expected value back out of the module it pins compares that module to itself
- * and stays green whatever the module becomes.
- */
+// Paper size has one owner, engine/lib/page-format.mjs. Expected sizes are written as literals:
+// read back from the module, they would compare it to itself.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -37,14 +19,11 @@ import {
 } from '../engine/lib/page-format.mjs';
 import { describeSpawn, exitedNonZero } from './helpers/describe-spawn.mjs';
 
-// Every workspace and cover sandbox this file makes, removed once its tests
-// have run, failed ones included.
 const scratchDirs = [];
 after(() => {
   for (const dir of scratchDirs) rmSync(dir, { recursive: true, force: true, maxRetries: 10 });
 });
 
-/** A throwaway workspace whose config/profile.yml states `pageFormat`, or none. */
 function workspace(pageFormat) {
   const dir = mkdtempSync(join(tmpdir(), 'callback-page-format-'));
   scratchDirs.push(dir);
@@ -82,8 +61,6 @@ const PAYLOAD = {
   skills: [{ category: 'Languages', items: 'Python' }],
 };
 
-// --- the owner itself ---------------------------------------------------
-
 test('resolvePageFormat: an explicit choice outranks the profile', () => {
   const dir = workspace('a4');
   assert.equal(resolvePageFormat('letter', { profilePath: join(dir, 'config', 'profile.yml') }), 'letter');
@@ -117,29 +94,16 @@ test('normalizePageFormat: forgives case and padding, rejects everything else', 
 });
 
 test('the owner pins its own values', () => {
-  // Written out, never read back from the module. Reading the expected width
-  // out of PAGE_WIDTHS compares the map to itself: with a4 and letter swapped
-  // every test here stayed green, and a payload declaring letter then rendered
-  // a 210mm body onto an 8.5in sheet. That IS the defect this file exists for.
   assert.deepEqual([...PAGE_FORMATS].sort(), ['a4', 'letter']);
   assert.deepEqual(PAGE_WIDTHS, { a4: '210mm', letter: '8.5in' });
   assert.deepEqual(PAGE_CSS_SIZE, { a4: 'A4', letter: 'Letter' });
-  // The project default, as a literal, in the one place no environment can
-  // reach it. Everything below ranks it against whatever profile the machine
-  // carries, so this line is what stops it drifting back to a4.
+  // The project default, as a literal.
   assert.equal(DEFAULT_PAGE_FORMAT, 'letter');
 });
 
-// --- the four consumers -------------------------------------------------
-
 test('injectPrintPageCss: the flagless sheet comes from the profile', () => {
-  // A child process, because injectPrintPageCss anchors the profile to
-  // workspaceRoot and generate-pdf.mjs fixes that at import. In-process the
-  // anchor is this checkout, so the assertion computed its expected value the
-  // way the code does. It then agreed with itself: dropping the profilePath
-  // option left it green on any machine carrying no config/profile.yml.
-  // Both directions, for the same reason the CLI test below runs both. The a4
-  // case alone passed against the old hardcoded `format = 'a4'`.
+  // A child process: generate-pdf.mjs fixes the profile anchor at import. Both sizes, since a4 alone
+  // passes against a hardcoded a4.
   for (const declared of ['letter', 'a4']) {
     const dir = workspace(declared);
     const probe = join(dir, 'probe.mjs');
@@ -175,10 +139,7 @@ test('build-cv-html: a payload with no page_format takes the profile width', () 
 });
 
 test('build-cv-html: a payload stating its own page_format outranks the profile', () => {
-  // The width test above states only the profile tier. Reading a constant in
-  // place of payload.page_format ignored payload and profile alike and stayed
-  // green, so every CV body went out 210mm while generate-pdf printed the sheet
-  // the user asked for. That is the mismatch this PR exists to remove.
+  // The payload must win over the profile.
   const dir = workspace('a4');
   const payloadPath = join(dir, 'payload.json');
   writeFileSync(payloadPath, JSON.stringify({ ...PAYLOAD, page_format: 'letter' }));
@@ -194,8 +155,7 @@ test('build-cv-html: a payload stating its own page_format outranks the profile'
 });
 
 test('generate-pdf: the flagless CLI takes the profile format', () => {
-  // Both directions on purpose. Asserting only the a4 case would pass against
-  // the old hardcoded `format = 'a4'` and prove nothing.
+  // Both sizes on purpose.
   for (const declared of ['letter', 'a4']) {
     const dir = workspace(declared);
     const res = spawnSync(NODE, [join(ROOT, 'engine/generate-pdf.mjs'), join(dir, 'absent.html'), join(dir, 'output', 'cv.pdf')], {
@@ -226,13 +186,8 @@ test('generate-pdf: an unrecognized --format is still a hard error', () => {
 });
 
 /**
- * A throwaway checkout of generate-cover-letter.mjs and its import closure,
- * with generate-pdf.mjs replaced by a recorder.
- *
- * The cover letter imports the renderer lazily, and that import is the one seam
- * where its page-size decision becomes observable without Chromium. CI installs
- * with --ignore-scripts and never downloads a browser, so this suite cannot
- * render a real sheet and read its MediaBox.
+ * A throwaway copy of generate-cover-letter.mjs with generate-pdf.mjs replaced by a recorder:
+ * CI downloads no browser, and the lazy import is where the page size can be seen.
  */
 
 test('no renderer keeps a page-size fallback of its own', () => {

@@ -1,4 +1,3 @@
-// tests/providers/taleez.test.mjs
 import { pass, fail, ROOT } from '../helpers.mjs';
 import { join } from 'path';
 import { pathToFileURL } from 'url';
@@ -13,7 +12,6 @@ try {
   if (taleez.id === 'taleez') pass('taleez.id is "taleez"');
   else fail(`taleez.id is ${JSON.stringify(taleez.id)}`);
 
-  // ── detect() ──
   {
     const hit = taleez.detect({ name: 'Acme', careers_url: 'https://acme.taleez.com/' });
     if (hit && hit.url === 'https://acme.taleez.com/api/careez') pass('detect() resolves <tenant>.taleez.com → /api/careez');
@@ -65,7 +63,6 @@ try {
     else fail('detect() should return null for a null/undefined entry');
   }
 
-  // ── fetch(): request shape and SSRF guard ──
   const sitePayload = {
     id: 1951,
     name: 'EXAMPLECO',
@@ -131,7 +128,6 @@ try {
     else fail(`fetch() untrusted host: threw=${threw}, fetchJson calls=${calls}`);
   }
 
-  // ── parseTaleezResponse(): normalization ──
   {
     const jobs = parseTaleezResponse(sitePayload, 'ExampleCo', 'exampleco');
     const [a, b] = jobs;
@@ -176,7 +172,6 @@ try {
     else fail(`parse double Remote = ${JSON.stringify(dupRemote[0]?.location)}`);
   }
 
-  // ── Empty vs broken ──
   {
     const empty = parseTaleezResponse({ name: 'X', jobs: [] }, 'X', 'x');
     if (Array.isArray(empty) && empty.length === 0) pass('parse: a site with jobs: [] is an empty board → []');
@@ -205,7 +200,6 @@ try {
     if (brokenOk) pass('parse: throws, naming what it got, for a body that is not a site with jobs[]');
   }
 
-  // ── listingIdentity ──
   {
     const { isOfferSeen, markOfferSeen, listingIdentityToken } = await import(pathToFileURL(join(ROOT, 'engine/scan.mjs')).href);
     const [row] = parseTaleezResponse({ jobs: [{ id: 586128, label: 'Data Engineer', slug: 'data-engineer-paris-acme-cdi' }] }, 'Acme', 'acme');
@@ -218,8 +212,7 @@ try {
     if (row?.externalId === '586128') pass('parse: externalId is the posting id');
     else fail(`parse externalId = ${JSON.stringify(row?.externalId)}`);
 
-    // Taleez re-releases a posting under a new slug (the `-1` suffix in the
-    // fixture above): same id, a URL that URL dedup alone treats as new.
+    // Taleez releases a posting again under a new slug: same id, new URL.
     const reslugged = { ...row, url: 'https://taleez.com/apply/data-engineer-paris-acme-cdi-1' };
     const seen = new Set();
     markOfferSeen(row, seen);

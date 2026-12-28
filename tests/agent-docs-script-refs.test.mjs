@@ -1,16 +1,5 @@
-// tests/agent-docs-script-refs.test.mjs — every `*.mjs` a top-level agent
-// document names has to exist.
-//
-// AGENTS.md is loaded into every agent session, so a path in it is not prose:
-// it is an instruction an agent will act on. A name that resolves to nothing
-// costs a tool call every time one goes looking, and the agent has no way to
-// tell "this was renamed" from "I am in the wrong directory".
-//
-// Scoped to .mjs on purpose. These documents also name templates, data files
-// and paths that are created at runtime or belong to the user layer, none of
-// which need to exist in a fresh checkout. A script does.
-//
-// Run:  node --test tests/agent-docs-script-refs.test.mjs
+// Every `*.mjs` that an agent document names must exist: agents act on those paths.
+// Only .mjs: other paths may be made at run time or belong to the user.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -22,9 +11,6 @@ import { listTree } from '../engine/lib/walk-tree.mjs';
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 
-// The documents a CLI loads automatically, plus the mode files and batch prompt
-// it follows. docs/DATA_CONTRACT.md is included because the agent instructions point
-// at it as the authority on file ownership.
 const AGENT_DOCS = [
   'AGENTS.md', 'CLAUDE.md', 
   'docs/DATA_CONTRACT.md',
@@ -33,12 +19,10 @@ const AGENT_DOCS = [
     .sort(),
 ];
 
-// Backticked only. Prose can discuss a script that a user might write, and a
-// code fence can hold an example invocation; a backticked path is a reference.
+// Backticked only: prose and code fences may name a script that the user might write.
 const MJS_REF = /`([A-Za-z0-9_./-]+\.mjs)`/g;
 
-// The updater does not ship the optional web application. Keep checking its
-// script references in full checkouts, while CLI-only installs omit that tree.
+// The updater does not ship web/, so a CLI install lacks that tree.
 function missingScriptRefs(src, root) {
   const webInstalled = existsSync(join(root, 'web'));
   return [...new Set([...src.matchAll(MJS_REF)].map((m) => m[1]))]

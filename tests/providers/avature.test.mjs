@@ -1,4 +1,3 @@
-// tests/providers/avature.test.mjs — moved verbatim from test-all.mjs.
 import { pass, fail, ROOT } from '../helpers.mjs';
 import { join } from 'path';
 import { pathToFileURL } from 'url';
@@ -20,8 +19,6 @@ try {
   if (avature.detect({ name: 'X', careers_url: 'https://evil.example/x.avature.net/y' }) === null) pass('avature.detect() rejects a path-spoofed URL');
   else fail('avature.detect() must reject path-spoofed URLs');
 
-  // parseArticles — a compact fragment: one article with a locale-prefixed
-  // JobDetail path + a posted date, one with no JobDetail link (dropped).
   const origin = 'https://acme.avature.net';
   const fragment = `
     <article class="article article--result" id="article--1">
@@ -65,9 +62,7 @@ try {
   if (bArts.length === 1 && bArts[0].id === '374504' && bArts[0].title === 'Data Engineer') pass('parseArticles reads an article--result card with no leading article class');
   else fail(`parseArticles bare article--result wrong: ${JSON.stringify(bArts)}`);
 
-  // Protocol-relative (//host/...) hrefs must resolve like a browser does —
-  // string concatenation would produce "https://acme.avature.net//other/...".
-  // A href new URL cannot resolve is dropped instead of emitted broken.
+  // String concatenation would turn //host/... into a path on the origin.
   const protocolRel = `
     <article class="article article--result" id="article--1">
       <h3 class="title"><a class="link" href="//jobs.acme-cdn.example/JobDetail?jobId=4242">Rel Host Engineer</a></h3>
@@ -82,8 +77,7 @@ try {
   if (pArts.length === 1) pass('parseArticles drops an unresolvable href instead of emitting a broken URL');
   else fail(`parseArticles returned ${pArts.length}, expected 1 (unresolvable href dropped)`);
 
-  // A href with its own non-http scheme stays absolute through new URL, so it
-  // would reach the pipeline as is: only http(s) links are job links.
+  // new URL keeps another scheme, and only http(s) links are job links.
   const schemes = `
     <article class="article article--result" id="article--1">
       <h3 class="title"><a class="link" href="javascript:alert(1)//JobDetail?jobId=42">Script Link</a></h3>
@@ -98,9 +92,7 @@ try {
   if (sArts.length === 1 && sArts[0].id === '44' && sArts[0].url.startsWith('https://')) pass('parseArticles drops javascript: and data: hrefs and keeps the http(s) one');
   else fail(`parseArticles non-http schemes wrong: ${JSON.stringify(sArts.map((a) => a.url))}`);
 
-  // Tenant markup variants: Siemens appends a position index to the result
-  // class ("article--result 1"); Rohde & Schwarz renders the title anchor with
-  // no class="link". Both must still parse. (Regressions found on live tenants.)
+  // Live tenants: Siemens numbers the result class, Rohde & Schwarz omits class="link".
   const variants = `
     <article class="article article--result 1" id="article--1">
       <h3 class="title"><a class="link" href="https://acme.avature.net/en_US/externaljobs/JobDetail/Head-of-PLM/511918">Head of PLM</a></h3>
@@ -116,11 +108,7 @@ try {
   if (vNoClass && vNoClass.title === 'Director Platform Engineering') pass('parseArticles falls back to a JobDetail anchor without class="link" (Rohde & Schwarz)');
   else fail(`parseArticles missed the no-class-link variant: ${JSON.stringify(vArts.map((a) => a.id))}`);
 
-  // careers.avature.net (the vendor's own board, seen 2026-09-28) renders
-  // `article--jobs` cards: the title anchor sits in the h3 header with no class,
-  // and the only class="link" anchor is a "View more" button in the footer, so
-  // preferring class="link" would title every job "View more". Location is a
-  // footer <p> after an `icon-address` span.
+  // careers.avature.net: the only class="link" anchor is "View more", so preferring it would title every job so.
   const jobsCard = `
     <article class="article article--jobs js_collapsible js_collapsible--enabled">
       <div class="article__header js_collapsible__header"><div class="article__header__text">
@@ -144,8 +132,7 @@ try {
   if (j1 && j1.location === 'Argentina') pass('parseArticles extracts the icon-address location of an "article--jobs" card');
   else fail(`parseArticles article--jobs location wrong: ${JSON.stringify(j1 && j1.location)}`);
 
-  // Query-style links (Macquarie): `/JobDetail?jobId=<id>`, no slug segment.
-  // The path-only regex dropped every article, so the board read as empty.
+  // Query-style links (Macquarie) have no slug segment.
   const queryStyle = `
     <article class="article article--result clearfix ">
       <h3 class="article__header__text__title title title--02">
@@ -172,16 +159,11 @@ try {
     fail(`parseArticles jobId extraction wrong: ${JSON.stringify(qArts.map((a) => a.id))}`);
   }
 
-  // A listing page with no rows: the result-list toolbar every real Avature listing page carries
-  // (captured on Enel, Siemens, Macquarie, Deloitte USI, careers.avature.net), here without cards.
+  // The result-list toolbar is on every real Avature listing page, also with no rows.
   const emptyListing = '<div class="list-controls list-controls--top"></div>';
-  // What those tenants serve past the last page: the toolbar and one card that says "No jobs found".
   const noJobsPage = '<div class="list-controls list-controls--top"></div><div class="article article--result"><div class="article__header"><h3 class="article__header__text__title">No jobs found</h3></div></div>';
-  // A bot-wall or error page served with HTTP 200: no rows, no toolbar.
   const challengePage = '<html><head><title>Just a moment...</title></head><body><div id="challenge-form">Checking your browser before accessing the site.</div></body></html>';
-  // Pagination key — default `jobOffset`, self-heals to `offset` for tenants
-  // that ignore it (Siemens). Mock fetchText with an article-less page so
-  // fetch() stops after one request and we can read the URL it built.
+  // An article-less page stops fetch() after one request, so the URL it built can be read.
   const captureFirstUrl = async (entry) => {
     let firstUrl;
     const ctx = { sleep: async () => {}, fetchText: async (url) => { if (firstUrl === undefined) firstUrl = url; return emptyListing; } };
@@ -196,11 +178,9 @@ try {
   if (await captureFirstUrl({ name: 'X', api: base, offset_param: '  ' }) === `${base}?jobOffset=0`) pass('avature.fetch() falls back to jobOffset for a blank offset_param');
   else fail('avature.fetch() should ignore a blank offset_param');
 
-  // Self-heal — jobOffset→offset when the primary key is inert.
   const originB = 'https://acme.avature.net';
   const mkHtml = (ids) => ids.map((id) =>
     `<article class="article article--result"><h3 class="title"><a class="link" href="${originB}/careers/JobDetail/Role-${id}/${id}">Role ${id}</a></h3></article>`).join('') || emptyListing;
-  // Build a ctx whose fetchText answers from a {param: (pageIndex)=>ids} map.
   const mkCtx = () => {
     const calls = [];
     let sleeps = 0;
@@ -233,7 +213,6 @@ try {
   if (heal.sleeps() > 0) pass('avature.fetch() throttles between pages (sleep called)');
   else fail('avature.fetch() should sleep between pages');
 
-  // No self-heal when jobOffset works: offset= must never be requested.
   const workingCtx = {
     calls: [],
     sleep: async () => {},
@@ -249,10 +228,6 @@ try {
   if (worked.length === 14 && workingCtx.calls.every((u) => /[?&]jobOffset=/.test(u))) pass('avature.fetch() does not self-heal when jobOffset already advances');
   else fail(`avature.fetch() spurious self-heal: ${worked.length} jobs, calls ${JSON.stringify(workingCtx.calls.map((u) => u.split('?')[1]))}`);
 
-  // The short-page stop compares the number of result cards the SOURCE returned,
-  // not the number parseArticles() kept (ADDING_A_PROVIDER.md, "Defensive
-  // parsing"): one card without a JobDetail link on a full page must not end
-  // the walk.
   const noLinkCard = '<article class="article article--result"><h3 class="title">Card without a link</h3></article>';
   const mkPagedCtx = (pages) => ({
     calls: [],
@@ -267,22 +242,19 @@ try {
   if (droppedCardJobs.length === 13 && droppedCardCtx.calls.length === 3) pass('avature.fetch() keeps paging past a full page that carries a card without a JobDetail link');
   else fail(`avature.fetch() returned ${droppedCardJobs.length} jobs after ${droppedCardCtx.calls.length} calls, expected 13 after 3`);
 
-  // Control: a genuinely short page still ends the walk.
   const shortPageCtx = mkPagedCtx([mkHtml([1, 2, 3])]);
   const shortPageJobs = await avature.fetch({ name: 'X', api: base }, shortPageCtx);
   if (shortPageJobs.length === 3 && shortPageCtx.calls.length === 1) pass('avature.fetch() still stops after a short page of valid cards');
   else fail(`avature.fetch() returned ${shortPageJobs.length} jobs after ${shortPageCtx.calls.length} calls, expected 3 after 1`);
 
-  // A full page whose links are all dropped (non-http scheme) is not an empty or
-  // repeated page: the walk must go on to the next one instead of stopping there.
+  // A full page with every link dropped is neither empty nor repeated.
   const scriptCard = (id) => `<article class="article article--result"><h3 class="title"><a class="link" href="javascript:void(0)//JobDetail?jobId=${id}">Role ${id}</a></h3></article>`;
   const droppedPageCtx = mkPagedCtx([mkHtml([1, 2, 3, 4, 5, 6]), emptyListing + [7, 8, 9, 10, 11, 12].map(scriptCard).join(''), mkHtml([13, 14])]);
   const droppedPageJobs = await avature.fetch({ name: 'X', api: base }, droppedPageCtx);
   if (droppedPageJobs.length === 8 && droppedPageCtx.calls.length === 3) pass('avature.fetch() keeps paging past a full page whose links were all dropped');
   else fail(`avature.fetch() returned ${droppedPageJobs.length} jobs after ${droppedPageCtx.calls.length} calls, expected 8 after 3`);
 
-  // Self-heal must fire even when the inert primary key returns an EMPTY page 1
-  // (not a repeat of page 0) — the empty-page break must not pre-empt the heal.
+  // An empty page 1 under the inert key must not stop the walk before the heal.
   const emptyP1Ctx = {
     calls: [],
     sleep: async () => {},
@@ -305,11 +277,7 @@ try {
   if (emptyHealed.length === 14 && emptyP1Ctx.calls.some((u) => /[?&]offset=/.test(u))) pass('avature.fetch() self-heals when the inert key returns an empty page 1');
   else fail(`avature.fetch() failed to heal empty page 1: ${emptyHealed.length} jobs`);
 
-  // Facet pass-through (Siemens) — an entry pinned to a pre-narrowed board
-  // (e.g. ?42386=[812132]&42390=[102157,102158] — country/experience facets
-  // picked in the site's own filter UI) must keep those facets on EVERY
-  // paginated request, not just page 0, or the "narrowed" board silently
-  // widens back out to the full unfiltered board past page 1.
+  // Siemens: facets in the entry URL must stay on every page, or the board widens to everything.
   {
     const facetBase = 'https://acme.avature.net/careers/SearchJobs/?42386=%5B812132%5D&listFilterMode=1&folderRecordsPerPage=6';
     const capturedUrls = [];
@@ -325,8 +293,7 @@ try {
       fail(`avature.fetch() dropped the facet param: ${JSON.stringify(capturedUrls[0])}`);
     }
 
-    // A facet named the same as our own pagination key must never win —
-    // our per-page offset always overwrites it.
+    // A parameter named like the paging key loses to our own offset.
     const collideBase = 'https://acme.avature.net/careers/SearchJobs/?jobOffset=999&42386=%5B812132%5D';
     const collideUrls = [];
     const collideCtx = {
@@ -342,10 +309,7 @@ try {
     }
   }
 
-  // Empty board vs a broken selector — a first page carrying posting-shaped
-  // JobDetail links but zero parsed articles is a markup change, not a quiet
-  // board; assertParsedSomething is the guard, mirrored by itviec.mjs's
-  // assertParsedSomething.
+  // JobDetail links with no parsed article mean changed markup, not an empty board.
   {
     let threw = false;
     try {
@@ -375,10 +339,6 @@ try {
     else fail('a genuinely empty listing page must be allowed, or a quiet board reads as broken');
   }
 
-  // fetch()-level: the same split, wired into the pagination loop. A first
-  // page whose markup broke (JobDetail links present, no <article> the
-  // parser recognizes) must fail the whole fetch() loud, not return []
-  // silently.
   {
     const brokenMarkupCtx = {
       sleep: async () => {},
@@ -411,8 +371,7 @@ try {
     }
   }
 
-  // The same posting served first as a relative href and then as an absolute one is a repeat,
-  // not progress: the inert jobOffset key must still trigger the offset fallback.
+  // The same posting as a relative and as an absolute href is a repeat, not progress.
   {
     const card = (id, href) => `<article class="article article--result"><h3 class="title"><a class="link" href="${href}">Role ${id}</a></h3></article>`;
     const rel = (ids) => ids.map((id) => card(id, `/careers/JobDetail/Role-${id}/${id}`)).join('');
@@ -432,7 +391,6 @@ try {
     else fail(`relative-then-absolute repeat: ${jobs.length} jobs (expected 14), offset fallback requested: ${calls.some((u) => /[?&]offset=/.test(u))}`);
   }
 
-  // A challenge, login or error page served with HTTP 200 is a named failure on every page.
   {
     const page = (n) => mkHtml([1, 2, 3, 4, 5, 6].map((i) => i + n * 6));
     const run = async (ctx, entry = { name: 'X', api: base }) => {
@@ -451,7 +409,6 @@ try {
     if (named(third)) pass('avature.fetch() throws on a challenge page after several good pages');
     else fail(`challenge on page 2: ${JSON.stringify(third.jobs?.length ?? third.err?.message)}`);
 
-    // Self-heal retry: page 1 repeats page 0 under jobOffset, and the offset retry is the challenge.
     const heal = await run({ sleep: async () => {}, fetchText: async (url) => (new URL(url).searchParams.get('offset') !== null && Number(new URL(url).searchParams.get('offset')) > 0 ? challengePage : page(0)) });
     if (named(heal)) pass('avature.fetch() throws when the self-heal retry page is a challenge page');
     else fail(`challenge on the heal retry: ${JSON.stringify(heal.jobs?.length ?? heal.err?.message)}`);
@@ -460,7 +417,6 @@ try {
     if (named(probe) && !probe.err.truncated) pass('avature.fetch() propagates the challenge failure under a verify-portals probe');
     else fail(`challenge under probe: ${JSON.stringify(probe.jobs?.length ?? probe.err?.message)}`);
 
-    // The toolbar must be markup: an error page that only names the class in a script or a comment is still an error page.
     const inScript = await run({ sleep: async () => {}, fetchText: async () => '<html><body><script>const markup = \'<div class="list-controls"></div>\';</script><p>Error</p></body></html>' });
     const inComment = await run({ sleep: async () => {}, fetchText: async () => '<html><body><!-- <div class="list-controls"></div> --><p>Error</p></body></html>' });
     if (named(inScript) && named(inComment)) pass('avature.fetch() does not count a list-controls class inside a script or a comment as the toolbar');
@@ -469,7 +425,6 @@ try {
     if (named(spacedCloser)) pass('avature.fetch() still treats the script as code when its closing tag has a space before the >');
     else fail(`toolbar in a script closed with </script >: ${JSON.stringify(spacedCloser.jobs ?? spacedCloser.err?.message)}`);
 
-    // The page budget ending the walk on a full page is a partial board: marker and warning.
     const endless = { sleep: async () => {}, fetchText: async (url) => page(Number(new URL(url).searchParams.get('jobOffset')) / 6) };
     const capWarnings = [];
     const capErr = console.error;
@@ -494,7 +449,6 @@ try {
     if (shortAtCap.length === 8 && !shortAtCap.truncated) pass('avature.fetch() leaves the board complete when its last page within max_pages is short');
     else fail(`short page at the cap: ${shortAtCap.length} jobs, ${JSON.stringify(shortAtCap.truncated)}`);
 
-    // A real no-results page: [] on page 0, a clean end on a later page.
     const none0 = await run({ sleep: async () => {}, fetchText: async () => noJobsPage });
     if (none0.jobs && none0.jobs.length === 0) pass('avature.fetch() returns [] for a real no-results page ("No jobs found" card)');
     else fail(`no-results page 0: ${JSON.stringify(none0.err?.message ?? none0.jobs)}`);
@@ -506,8 +460,6 @@ try {
     }
   }
 
-  // fetch(): redirect:'error' pinned on every request the provider issues —
-  // list, pagination, self-heal, and facet-filtered alike.
   {
     /** @type {any[]} */
     const opts = [];
@@ -521,14 +473,7 @@ try {
     else fail(`avature.fetch() redirect pin drift: ${JSON.stringify(opts)}`);
   }
 
-  // Regression — a numeric entity above U+10FFFF must not throw
-  // RangeError out of the whole parse. The local decodeEntities copy guarded
-  // only with Number.isFinite (no `<= 0x10FFFF` / surrogate check), so ONE
-  // adversarial/malformed entity (&#99999999;, &#xFFFFFFFF;) crashed the entire
-  // provider parse and scan.mjs's per-company catch dropped EVERY posting for
-  // that run. parseArticles now routes through the shared guarded decoder, which
-  // degrades an out-of-range or lone-surrogate entity to literal text while
-  // still decoding valid ones (&amp;).
+  // An entity above U+10FFFF must not throw: scan.mjs would drop every posting of the company.
   {
     const badFrag = `
     <article class="article article--result" id="article--bad">
@@ -541,11 +486,7 @@ try {
     else fail(`avature.parseArticles() out-of-range entity wrong: ${JSON.stringify(badArts)}`);
   }
 
-  // A per-country opening page (the only listing some branded tenants have,
-  // modelled on a real board whose /careers/SearchJobs is a 404): the user's
-  // list path is honoured on every request, rows are <div class="article
-  // article--result"> with no closing </article>, and the location comes from
-  // the row's own subtitle (no per-posting detail fetch).
+  // Modelled on a real branded board: rows are <div>s with no closing </article>.
   const mkDivRow = (id, title) => `
     <div class="article article--result">
       <div class="article__header"><div class="article__header__text">
@@ -562,7 +503,6 @@ try {
   if (divArts.length === 2 && divArts[0].id === '11' && divArts[0].location === 'Spain' && divArts[1].title === 'Role 12') pass('avature.parseArticles() reads <div class="article article--result"> rows and their subtitle location');
   else fail(`avature.parseArticles() div rows wrong: ${JSON.stringify(divArts)}`);
   {
-    // The last row has no link of its own: the footer's JobDetail link must not become its posting.
     const linkless = mkDivRow(21, 'Role 21') + '<div class="article article--result"><div class="article__header"><h3>No link</h3></div></div>'
       + '<div class="footer"><a href="https://jobs.acme.example.com/en_US/careers/JobDetail/999">Footer</a></div>';
     const arts = parseArticles(linkless, 'https://jobs.acme.example.com');
@@ -589,9 +529,6 @@ try {
   if (JSON.stringify(countryCtx.calls) === JSON.stringify([0, 6].map((n) => ({ url: `${countryUrl}?jobOffset=${n}`, redirect: 'error' })))) pass('avature.fetch() requests exactly the given JobOpenings path at offsets 0 and 6 with redirect:error (no rewrite to /careers/SearchJobs)');
   else fail(`avature.fetch() JobOpenings requests wrong: ${JSON.stringify(countryCtx.calls)}`);
 
-  // Transient failures on a listing page (review follow-up). A 503 that clears
-  // on retry loses nothing; one that outlasts the retries keeps the pages already
-  // read, warns without the max_pages advice and tags the board partial.
   const flaky = (failOn) => {
     const ctx = {
       calls: [],
@@ -642,7 +579,6 @@ try {
   if (probeErr && probeErr.status === 503) pass('avature.fetch() lets a failure propagate unwrapped while verify-portals probes (ctx.maxPages)');
   else fail('avature.fetch() swallowed a failure during a probe');
 
-  // Posting ids come from the path and from ?jobId= only, never from another parameter.
   const idRows = parseArticles(
     mkDivRow(31, 'Path id').replace(/href="[^"]*"/, 'href="https://jobs.acme.example.com/en_US/careers/JobDetail/slug/31?team=Ops"') +
     mkDivRow(32, 'Query id').replace(/href="[^"]*"/, 'href="https://jobs.acme.example.com/en_US/careers/JobDetail?jobId=456&returnUrl=/JobDetail/31"'),
@@ -650,14 +586,13 @@ try {
   if (idRows.map((r) => r.id).join() === '31,456') pass('parseArticles reads the posting id from the path or from jobId, not from another query parameter');
   else fail(`parseArticles ids = ${JSON.stringify(idRows.map((r) => r.id))}`);
 
-  // list-item-location keeps its priority over subtitle--location, wherever they sit in the card.
   const locRows = parseArticles(
     '<article class="article article--result"><span class="subtitle--location">Spain</span><h3 class="title"><a class="link" href="/careers/JobDetail/Role/41">Role</a></h3><span class="list-item-location">Madrid, Spain</span></article>',
     'https://acme.avature.net');
   if (locRows[0]?.location === 'Madrid, Spain') pass('parseArticles prefers list-item-location over an earlier subtitle--location');
   else fail(`parseArticles location = ${JSON.stringify(locRows[0]?.location)}`);
 
-  // FolderDetail tenants: the title anchor has no class and the cities sit in a bare subtitle span.
+  // FolderDetail tenants: no class on the title anchor, and cities in a bare subtitle span.
   const folderRows = parseArticles(
     '<article class="article article--result"><h3 class="article__header__text__title"><a href="https://careers.acme.example.com/jobs/FolderDetail/AI-Lead/111330">AI Lead</a></h3><div class="article__header__text__subtitle"> <span> Boston, London </span></div></article>' +
     '<article class="article article--result"><h3 class="article__header__text__title"><a href="/jobs/FolderDetail?folderId=42">Analyst</a></h3></article>',
@@ -676,13 +611,11 @@ try {
   if (folderThrew) pass('assertParsedSomething throws on unparsed FolderDetail links');
   else fail('assertParsedSomething should throw on unparsed FolderDetail links');
 
-  // A FolderDetail board: 10 rows a page, 21 postings, only folderOffset advances.
   const folderWalk = async (extra, api = 'https://careers.acme.example.com/jobs/SearchJobs', inertPage = '') => {
     const offsets = [];
     const ctx = { sleep: async () => {}, fetchText: async (url) => {
       const at = Number(new URL(url).searchParams.get('folderOffset') ?? 0);
       offsets.push(at);
-      // With inertPage set, any other offset key gets that page instead of page 0.
       if (inertPage && /[?&](jobOffset|offset)=[1-9]/.test(url)) return inertPage;
       return Array.from({ length: Math.max(0, Math.min(10, 21 - at)) }, (_, i) =>
         `<article class="article article--result"><h3 class="article__header__text__title"><a href="/jobs/FolderDetail/Role/${at + i + 1}">Role</a></h3></article>`).join('');
@@ -703,8 +636,7 @@ try {
   if (copiedWalk.count === 21) pass('avature.fetch() ignores a folderOffset copied into api:');
   else fail(`avature.fetch() copied-offset walk = ${JSON.stringify(copiedWalk)}`);
 
-  // Some tenants (Maximus, seen 2026-12-21) name the posting page `Job-Description`.
-  // The card's other links (Refer, Apply, an url-encoded share link) are not the posting.
+  // Some tenants (Maximus) name the posting page `Job-Description`. The other card links are not the posting.
   const jobDescriptionCard = (id, title = 'Employment Advisor') => `
     <article class="article article--result" id="article--${id}">
       <div class="article__header"><div class="article__header__text">
@@ -734,7 +666,6 @@ try {
   if (jdThrew) pass('assertParsedSomething throws on unparsed Job-Description links');
   else fail('assertParsedSomething should throw on unparsed Job-Description links');
 
-  // A Job-Description board: 6 rows a page, 14 postings, jobOffset echoes page 0 and offset advances.
   const jdOffsets = [];
   const jdJobs = await avature.fetch({ name: 'X', careers_url: 'https://acme.avature.net/careers/SearchJobs' }, {
     sleep: async () => {},
@@ -747,7 +678,6 @@ try {
   if (jdJobs.length === 14 && new Set(jdJobs.map((j) => j.url)).size === 14) pass('avature.fetch() walks a Job-Description board, healing to offset');
   else fail(`avature.fetch() Job-Description walk = ${jdJobs.length} jobs, requests ${JSON.stringify(jdOffsets)}`);
 
-  // The same board when only folderOffset advances (jobOffset and offset echo page 0).
   const jdFolderJobs = await avature.fetch({ name: 'X', careers_url: 'https://acme.avature.net/careers/SearchJobs' }, {
     sleep: async () => {},
     fetchText: async (url) => {
@@ -758,7 +688,6 @@ try {
   if (jdFolderJobs.length === 14) pass('avature.fetch() heals a Job-Description board to folderOffset when offset is inert');
   else fail(`avature.fetch() folderOffset-only Job-Description walk = ${jdFolderJobs.length} jobs`);
 
-  // The same, with query-style `/Job-Description?folderId=<id>` posting links.
   const jdQueryJobs = await avature.fetch({ name: 'X', careers_url: 'https://acme.avature.net/careers/SearchJobs' }, {
     sleep: async () => {},
     fetchText: async (url) => {
@@ -770,8 +699,6 @@ try {
   if (jdQueryJobs.length === 14) pass('avature.fetch() heals a query-style Job-Description board to folderOffset');
   else fail(`avature.fetch() query-style Job-Description walk = ${jdQueryJobs.length} jobs`);
 
-  // A transient failure on the offset probe still lets folderOffset heal the walk,
-  // and the board is not tagged partial once it does.
   const jdProbeFailure = (folderWorks) => async (url) => {
     const params = new URL(url).searchParams;
     if (params.has('offset')) throw http(503);
@@ -788,7 +715,6 @@ try {
   if (jdHealed.length === 14 && !jdHealed.truncated) pass('avature.fetch() tries folderOffset after a transient failure on the offset probe');
   else fail(`avature.fetch() offset probe failure: ${jdHealed.length} jobs, truncated ${JSON.stringify(jdHealed.truncated)}`);
 
-  // When no fallback advances, the probe's failure still tags the board partial.
   let jdStuck;
   console.error = () => {};
   try {

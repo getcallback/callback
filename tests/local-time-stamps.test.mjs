@@ -1,16 +1,4 @@
-// tests/local-time-stamps.test.mjs — writers that stamp a record with the
-// UTC clock now use the local one.
-//
-//   generate-pdf.mjs       the date column of data/pdf-index.tsv.
-//   fix-slugs.mjs          the `(slug migrated … <date>, verify-portals)` note
-//                          it writes into portals.yml.
-//
-// Every other "today" in the repo already goes through engine/lib/local-today.mjs. These were missed because they stamp
-// rather than gate.
-//
-// PINNED INSTANT in a zone far from UTC: Pacific/Kiritimati is UTC+14, so
-// 20:30Z on the 17th is 10:30 on the 18th there, and no two readings of the
-// clock can agree by accident.
+// Writers stamp the local day. The instant is pinned in UTC+14, so the local and UTC days cannot agree by accident.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -26,8 +14,6 @@ const INSTANT = '2026-08-17T20:30:00Z';
 const LOCAL_DAY = '2026-08-18';
 const UTC_DAY = '2026-08-17';
 
-// Replace Date so `new Date()` and Date.now() return INSTANT; dated
-// constructions are untouched.
 const FREEZE = `
 const RealDate = Date;
 const FROZEN = new RealDate('${INSTANT}').getTime();
@@ -44,7 +30,6 @@ test('premise: at this instant the UTC day and the local day differ in Kiritimat
   assert.equal(day(TZ), LOCAL_DAY);
 });
 
-/** Runs a module in a child pinned to TZ and to `instant`; `source` is written next to it. */
 function runPinned(dir, { source, script, args = [], env = {}, instant = INSTANT }) {
   const preload = join(dir, 'freeze.mjs');
   writeFileSync(preload, FREEZE.replace(INSTANT, instant));
@@ -61,7 +46,7 @@ test('generate-pdf dates its PDF index row with the local day, not UTC', () => {
   try {
     mkdirSync(join(dir, 'output'));
     const manifest = join(dir, 'pdf-index.tsv');
-    // The browser is a test double, as in generate-pdf-manifest-concurrency.test.mjs.
+    // The browser is a test double.
     const r = runPinned(dir, {
       source: `
 const { renderHtmlToPdf } = await import(${href('engine/generate-pdf.mjs')});

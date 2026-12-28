@@ -1,9 +1,3 @@
-// tests/providers/greenhouse.test.mjs — direct provider-contract tests.
-// Covers the id/detect/fetch contract scan.mjs calls: api: precedence with the
-// host allowlist, careers_url auto-detection, normalization from the
-// boards-api JSON shape, and the guard chain running before any request.
-// (Indirect coverage elsewhere: liveness tests exercise Greenhouse URL
-// resolution; this file tests the provider module itself.)
 import { pass, fail, ROOT } from '../helpers.mjs';
 import { join } from 'path';
 import { pathToFileURL } from 'url';
@@ -18,7 +12,6 @@ try {
   if (greenhouse.id === 'greenhouse') pass('greenhouse.id is "greenhouse"');
   else fail(`greenhouse.id is ${JSON.stringify(greenhouse.id)}`);
 
-  // detect() — careers_url auto-detection (job-boards host → boards-api endpoint)
   const hit = greenhouse.detect({ name: 'Acme', careers_url: 'https://job-boards.greenhouse.io/acme' });
   if (hit && hit.url === 'https://boards-api.greenhouse.io/v1/boards/acme/jobs') {
     pass('greenhouse.detect() resolves job-boards.greenhouse.io/<slug> → boards-api jobs endpoint');
@@ -33,7 +26,6 @@ try {
     fail(`greenhouse.detect(eu) returned ${JSON.stringify(hitEu)}`);
   }
 
-  // detect() — embed boards carry the token in ?for= (the path is "embed")
   const hitEmbed = greenhouse.detect({
     name: 'Stripe',
     careers_url: 'https://job-boards.greenhouse.io/embed/job_board?for=stripe',
@@ -61,8 +53,7 @@ try {
     fail(`greenhouse.detect(boards embed) returned ${JSON.stringify(hitEmbedClassic)}`);
   }
 
-  // ?for= names a board only on a Greenhouse host: elsewhere it is an unrelated
-  // param and must not select another company's board.
+  // Only on a Greenhouse host does ?for= name a board.
   if (greenhouse.detect({ name: 'X', careers_url: 'https://example.com/jobs?for=stripe' }) === null
       && greenhouse.detect({ name: 'X', careers_url: 'https://example.com/job-boards.greenhouse.io/embed/job_board?for=stripe' }) === null) {
     pass('greenhouse.detect() ignores ?for= on a non-Greenhouse host');
@@ -70,10 +61,7 @@ try {
     fail('greenhouse.detect() must not read ?for= from a non-Greenhouse URL');
   }
 
-  // The same for a path slug. The job-boards slug was a regex over the raw
-  // string, so a careers_url that only MENTIONED a board (a redirect wrapper,
-  // a path segment on another site) scanned othercorp's board under this
-  // entry's name. The legacy host was fixed the same way before.
+  // A URL that only mentions a board must not scan the board of another company.
   const mentions = [
     'https://careers.acme.com/apply/job-boards.greenhouse.io/othercorp',
     'https://example.com/?next=https://job-boards.greenhouse.io/othercorp',
@@ -85,9 +73,7 @@ try {
     fail(`greenhouse.detect() resolved a board from another site's URL: ${JSON.stringify(mentions)}`);
   }
 
-  // detect() — legacy boards[.eu].greenhouse.io host. It still 301s to
-  // job-boards[.eu] with the same slug, so an entry written in that form must
-  // resolve instead of being silently skipped as "no provider matched".
+  // The legacy host still redirects to job-boards with the same slug.
   const legacyCases = [
     ['https://boards.greenhouse.io/acme', 'acme'],
     ['https://boards.greenhouse.io/exampleco/', 'exampleco'],
@@ -103,10 +89,6 @@ try {
     fail(`greenhouse.detect() missed legacy careers_urls: ${JSON.stringify(legacyMisses)}`);
   }
 
-  // detect() — the legacy host must not claim a non-slug path: the iframe
-  // embed URL with no ?for=, a boards-api URL given as careers_url (api: is
-  // where that goes), the same URL with a legacy host sitting in its path, or
-  // a legacy URL over plain http.
   const notSlugs = [
     'https://boards.greenhouse.io/embed/job_app?token=4012345',
     'https://boards-api.greenhouse.io/v1/boards/acme/jobs',
@@ -123,8 +105,6 @@ try {
     fail(`greenhouse.detect() claimed non-slug careers_urls: ${JSON.stringify(wrongClaims)}`);
   }
 
-  // detect() — api: takes precedence over careers_url and is used verbatim
-  // when its host is on the allowlist.
   const hitApi = greenhouse.detect({
     name: 'Pinned',
     careers_url: 'https://www.pinned.example/careers',
@@ -136,28 +116,24 @@ try {
     fail(`greenhouse.detect(api-pinned) returned ${JSON.stringify(hitApi)}`);
   }
 
-  // detect() — api: with an untrusted host must NOT be claimed (SSRF guard).
   if (greenhouse.detect({ name: 'Evil', api: 'https://evil.example/v1/boards/acme/jobs' }) === null) {
     pass('greenhouse.detect() returns null for an api: on an untrusted host');
   } else {
     fail('greenhouse.detect() must reject an untrusted api: host');
   }
 
-  // detect() — api: must be HTTPS.
   if (greenhouse.detect({ name: 'Insecure', api: 'http://boards-api.greenhouse.io/v1/boards/acme/jobs' }) === null) {
     pass('greenhouse.detect() returns null for a non-HTTPS api:');
   } else {
     fail('greenhouse.detect() must reject an http:// api:');
   }
 
-  // detect() — malformed api: URL → null, not a crash.
   if (greenhouse.detect({ name: 'Broken', api: 'not a url' }) === null) {
     pass('greenhouse.detect() returns null for a malformed api: URL');
   } else {
     fail('greenhouse.detect() should treat a malformed api: as unclaimable');
   }
 
-  // detect() — negative and non-string careers_url cases.
   if (greenhouse.detect({ name: 'X', careers_url: 'https://example.com/careers' }) === null) {
     pass('greenhouse.detect() returns null for a non-greenhouse careers_url');
   } else {
@@ -172,8 +148,6 @@ try {
     fail('greenhouse.detect() should treat non-string careers_url as missing');
   }
 
-  // fetch() — request URL, SSRF guard, and normalization from the real
-  // boards-api shape: { jobs: [{ title, absolute_url, location: {name}, first_published }] }.
   const sample = {
     jobs: [
       {
@@ -206,7 +180,6 @@ try {
     fail(`greenhouse.fetch() url=${JSON.stringify(capturedUrl)} opts=${JSON.stringify(capturedOpts)}`);
   }
 
-  // content=true must be set idempotently on an entry.api that already pins it.
   let pinnedUrl = null;
   await greenhouse.fetch(
     { name: 'Pinned', api: 'https://boards-api.greenhouse.io/v1/boards/pinned/jobs?content=true' },
@@ -244,26 +217,19 @@ try {
     pass('greenhouse.fetch() yields undefined postedAt for an unparseable first_published (NaN-safe)');
   else fail(`greenhouse.fetch() row 2 postedAt = ${JSON.stringify(fetched[2]?.postedAt)}`);
 
-  // ── content=true → description ──────────────────────────────
-  // The boards API embeds posting bodies as DOUBLE-encoded HTML: one decode
-  // pass reveals the tags, the second (after stripping) resolves text-level
-  // entities. script/style bodies must never leak into the plain text.
+  // Bodies arrive as double-encoded HTML.
   const contentSample = {
     jobs: [
       {
         id: 301,
         title: 'Sponsor',
         absolute_url: 'https://job-boards.greenhouse.io/acme/jobs/301',
-        // &lt;script&gt;tracking()&lt;/script&gt; + &lt;style&gt; must vanish;
-        // "&amp;amp;" proves the second decode pass; "&#39;" proves numeric
-        // entities inside visible text survive to the end.
         content: '&lt;div&gt;&lt;script&gt;tracking()&lt;/script&gt;&lt;style&gt;.x{}&lt;/style&gt;&lt;h2&gt;About &amp;amp; Us&lt;/h2&gt;&lt;p&gt;We offer &#39;visa sponsorship&#39; for &lt;b&gt;H-1B&lt;/b&gt; roles.&lt;/p&gt;&lt;/div&gt;',
       },
       {
         id: 302,
         title: 'No Body',
         absolute_url: 'https://job-boards.greenhouse.io/acme/jobs/302',
-        // no content field — description key must be absent entirely
       },
       {
         id: 303,
@@ -290,15 +256,11 @@ try {
     pass('greenhouse.fetch() does not leak the raw content field into the normalized job');
   else fail('greenhouse.fetch() leaked raw content');
 
-  // Unit: contentToText contract on the shapes the API can produce.
   if (contentToText(null) === '' && contentToText(undefined) === '' && contentToText(42) === '' && contentToText('') === '')
     pass('contentToText() returns "" for missing / non-string / empty content');
   else fail('contentToText() should return "" for non-string and empty input');
 
-  // Empty vs broken (ADDING_A_PROVIDER.md "Defensive parsing"): only the
-  // documented container, present and empty, is an empty board. Any other
-  // envelope throws, naming the keys (or the type) it got, so a changed API or
-  // an error served with a 200 cannot read as "no open roles".
+  // Only the documented container, present and empty, is an empty board (ADDING_A_PROVIDER.md).
   const ghEntry = { name: 'Acme', careers_url: 'https://job-boards.greenhouse.io/acme' };
   for (const method of ['fetch', 'fetchListing']) {
     const emptyBoard = await greenhouse[method](ghEntry, { fetchJson: async () => ({ jobs: [] }) });
@@ -328,8 +290,6 @@ try {
     if (brokenOk) pass(`greenhouse.${method}() throws, naming what it got, for a body that is not { jobs: [...] }`);
   }
 
-  // Guard chain runs BEFORE any request: an untrusted api: must throw without
-  // ever calling fetchJson.
   let untrustedFetchCalled = false;
   try {
     await greenhouse.fetch(
@@ -345,9 +305,7 @@ try {
     }
   }
 
-  // ── Office enrichment (work-model-only locations) ─────────────────
-  // Boards like Cloudflare put "Hybrid"/"In-Office"/"Distributed" in
-  // location.name and the city in offices[], which /jobs does not return.
+  // Some boards put only the work model in location.name; the city is in offices[], which /jobs omits.
 
   if (isWorkModelOnly('Hybrid') && isWorkModelOnly('In-Office') && isWorkModelOnly('Distributed')
       && isWorkModelOnly('Distributed; Hybrid') && isWorkModelOnly(' remote '))
@@ -399,7 +357,6 @@ try {
 
   const tooLargeErr = () => Object.assign(new Error('HTTP body exceeded maxBytes of 10485760'), { code: 'response_too_large' });
 
-  // End-to-end: inline offices on content=true payload fold in with zero /offices calls.
   const inlineRequested = [];
   const inlineEnriched = await greenhouse.fetch(
     { name: 'Cloudflare', careers_url: 'https://job-boards.greenhouse.io/cloudflare' },
@@ -504,7 +461,6 @@ try {
     fail(`greenhouse.fetch() hybrid inline remote = location: ${JSON.stringify(hybridInlineJob?.location)}, locations: ${JSON.stringify(hybridInlineJob?.locations)}`);
   }
 
-  // Inline office order stability: reversed payload offices must give the same sorted string.
   const [reversedInline] = await greenhouse.fetch(
     { name: 'Cloudflare', careers_url: 'https://job-boards.greenhouse.io/cloudflare' },
     {
@@ -525,7 +481,6 @@ try {
     pass('greenhouse.fetch() sorts inline offices, so payload order cannot rewrite the location');
   else fail(`greenhouse.fetch() payload office order leaked into the location: ${JSON.stringify(reversedInline?.location)}`);
 
-  // Fallback: when content=true fails with response_too_large, /offices is still requested.
   const requested = [];
   const enriched = await greenhouse.fetch(
     { name: 'Cloudflare', careers_url: 'https://job-boards.greenhouse.io/cloudflare' },
@@ -545,8 +500,7 @@ try {
     },
   );
 
-  // /offices outgrows the shared 10 MB / 10 s defaults (Stripe's: 29.2 MB), so
-  // the call must carry its own larger ceiling, or every run aborts it.
+  // /offices can be far larger than the shared limits (29 MB for Stripe).
   let officesOpts = null;
   await greenhouse.fetch(
     { name: 'Stripe', careers_url: 'https://stripe.com/jobs/search', api: 'https://boards-api.greenhouse.io/v1/boards/stripe/jobs' },
@@ -609,11 +563,7 @@ try {
     fail(`greenhouse.fetch() hybrid fallback remote = location: ${JSON.stringify(hybridFallbackJob?.location)}, locations: ${JSON.stringify(hybridFallbackJob?.locations)}`);
   }
 
-  // Order stability. The folded city list must not inherit the order
-  // Greenhouse happened to return its offices in: that order is not promised to
-  // be stable, and this string is what lands in scan-history.tsv AND what
-  // scan.mjs keys the location dedupe on. Same two offices as above, declared
-  // the other way round — the emitted location must be byte-identical.
+  // Greenhouse does not promise an office order, and scan.mjs dedupes on this string.
   const reversedOffices = {
     offices: [
       {
@@ -638,7 +588,6 @@ try {
     pass('greenhouse.fetch() sorts the folded offices, so /offices ordering cannot rewrite the location');
   else fail(`greenhouse.fetch() office order leaked into the location: ${JSON.stringify(reversed?.location)}`);
 
-  // Cost guard: a board that already reports cities must not pay for /offices.
   const geoRequests = [];
   await greenhouse.fetch(
     { name: 'Datadog', careers_url: 'https://job-boards.greenhouse.io/datadog' },
@@ -653,9 +602,6 @@ try {
     pass('greenhouse.fetch() skips /offices entirely when locations already carry geography');
   else fail(`greenhouse.fetch() made ${geoRequests.length} requests for a geo-location board (expected 1)`);
 
-  // Enrichment is best-effort: a failing /offices must not fail the scan, but
-  // it must say so — a silent catch makes a systemic /offices regression
-  // indistinguishable from a board that simply has no /offices.
   const degradedWarnings = [];
   const originalConsoleError = console.error;
   console.error = (m) => degradedWarnings.push(m);
@@ -682,9 +628,7 @@ try {
     pass('greenhouse.fetch() logs the board and cause when /offices enrichment fails');
   else fail(`greenhouse.fetch() should warn on failed enrichment, got: ${JSON.stringify(degradedWarnings)}`);
 
-  // A promise may reject with a non-Error. Reading .message off null would
-  // throw *inside* the catch and abort the whole board — the exact failure the
-  // best-effort fallback exists to prevent.
+  // A promise may reject with null or a non-Error.
   for (const thrown of [null, undefined, 'plain string', 42]) {
     const nonErrWarnings = [];
     const nonErrConsole = console.error;
@@ -713,7 +657,6 @@ try {
     else fail(`greenhouse.fetch() non-Error rejection (${label}): threw=${threw?.message}, rows=${JSON.stringify(nonErrRows)}, warnings=${JSON.stringify(nonErrWarnings)}`);
   }
 
-  // Underivable entry → typed error, no request.
   try {
     await greenhouse.fetch(
       { name: 'NoBoard', careers_url: 'https://example.com/careers' },
@@ -728,8 +671,6 @@ try {
     }
   }
 
-  // Oversized board: content=true overflows → plain list; with the opt-in,
-  // bodies for title-kept postings only, capped, paced, retried, no redirects.
   {
     const tooLarge = () => Object.assign(new Error('HTTP body exceeded maxBytes of 10485760'), { code: 'response_too_large' });
     const listing = { jobs: [
@@ -754,8 +695,7 @@ try {
               if (extra.detail) return extra.detail(url);
               return { id: 1, content: '&lt;p&gt;Lead strategy.&lt;/p&gt;' };
             }
-            // A fresh copy per call: the provider writes bodies onto the jobs it
-            // was given, and one run must never see another run's bodies.
+            // A fresh copy: the provider writes bodies onto the jobs it is given.
             return structuredClone(listing);
           },
           ...(extra.ctx || {}),
@@ -765,8 +705,7 @@ try {
     };
     const details = (calls) => calls.filter((c) => /\/jobs\/\d+$/.test(c.url));
 
-    // The fetchDetails hint is only offered where the opt-in would act: a title
-    // filter to narrow the reads to. The full ATS scan passes none.
+    // The full ATS scan has no title filter, so it gets no fetchDetails hint.
     const warnings = async (ctx) => {
       const seen = [];
       const warn = console.warn; const err = console.error;
@@ -807,7 +746,6 @@ try {
       fail(`greenhouse redirect opts: ${JSON.stringify(on.calls.map((c) => c.opts))}`);
     }
 
-    // A percent-encoded slug in an explicit api: stays encoded once in detail URLs.
     const encoded = await run({ name: 'Big', api: 'https://boards-api.greenhouse.io/v1/boards/%62ig/jobs', greenhouse: { fetchDetails: true } });
     const encodedDetails = details(encoded.calls).map((c) => c.url);
     if (encodedDetails.length === 2 && encodedDetails.every((u) => u.startsWith('https://boards-api.greenhouse.io/v1/boards/%62ig/jobs/'))) {

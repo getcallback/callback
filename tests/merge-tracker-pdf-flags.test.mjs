@@ -4,14 +4,10 @@ import { join, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { ADDITION_LABELS, pass, fail, run, rmSync, NODE } from './helpers.mjs';
 
-// generate-pdf.mjs can run after the tracker row already exists. The
-// gitignored data/pdf-index.tsv manifest is the source of truth that the row's
-// PDF was generated, so merge-tracker should flip only matching ❌ cells to ✅.
+// data/pdf-index.tsv says which rows have a PDF; only matching ❌ cells may flip to ✅.
 console.log('merge-tracker PDF flag sync from data/pdf-index.tsv...');
 try {
-  // A manifest row only means PDF-ready while its file is on disk, so a
-  // fixture lists the files it expects to exist. The deleted-PDF cases live in
-  // tests/merge-tracker.test.mjs.
+  // A manifest row counts only while its file is on disk. Deleted PDFs are covered in merge-tracker.test.mjs.
   const runPdfSyncFixture = (name, trackerRow, pdfIndex = null, additions = [], pdfFiles = []) => {
     const tmp = mkdtempSync(join(tmpdir(), `callback-merge-pdf-${name}-`));
     mkdirSync(join(tmp, 'data'), { recursive: true });
@@ -98,11 +94,7 @@ try {
     fail('merge-tracker left a newly merged row at ❌ despite a matching pdf-index.tsv entry');
   }
 
-  // A re-evaluation REPLACES the row's report link, and the PDF flag describes
-  // that report. Inheriting the old flag across the change carried the
-  // superseded report's ✅ onto a report with no PDF: the row then claimed a
-  // tailored CV exists, and the only PDF on disk belonged to the evaluation
-  // that had just been superseded.
+  // A re-evaluation replaces the report link: the old ✅ must not carry over to a report with no PDF.
   const reevalRow = '| 3 | 2026-01-04 | Acme | Backend Engineer, Payments | 4.5/5 | Evaluated | ✅ | [1](../reports/001-acme-2026-01-04.md) | first |';
   const reevalTsv = (n) => ({
     name: `00${n}-acme.tsv`,
@@ -122,10 +114,7 @@ try {
     fail(`stale PDF flag survived a report change: ${staleRow.trim()}`);
   }
 
-  // The `—`-to-`[2]` variant. extractReportNum returns null for `—`, so a guard
-  // demanding BOTH sides be truthy fell straight back to duplicate.pdf and
-  // inherited the stale ✅ exactly as before the fix. A `—` row carrying a ✅ is
-  // ordinary — it is a tracker entry added before its evaluation.
+  // A `—` report gives no number, so requiring both numbers would keep the stale ✅.
   const dashRow = '| 4 | 2026-01-04 | Acme | Backend Engineer, Payments | 4.5/5 | Evaluated | ✅ | — | backfilled |';
   const dashFlag = runPdfSyncFixture(
     'reeval-dash',

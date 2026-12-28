@@ -13,15 +13,8 @@ function readMarker(markerPath) {
 }
 
 /**
- * Wait for a test-only contention marker to become valid JSON.
- *
- * The marker writer creates the file before its JSON bytes are necessarily
- * visible to a concurrent reader. Treat a parse failure like a missing file
- * and keep polling until the caller's bounded deadline.
- *
- * `stopWhen`, when given, ends the wait early once it returns true — e.g. when
- * the writer has exited, after which no marker can still arrive. The marker
- * is read once more at that point, so one written just before the exit counts.
+ * Wait for a contention marker to become valid JSON: the file can exist before its bytes are visible.
+ * `stopWhen` ends the wait early (the writer has exited), after one last read.
  */
 export async function waitForContentionMarker(markerPath, timeoutMs, { stopWhen } = {}) {
   const deadline = Date.now() + timeoutMs;

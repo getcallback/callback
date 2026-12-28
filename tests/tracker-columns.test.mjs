@@ -1,18 +1,4 @@
-/**
- * tracker-columns.test.mjs — regression tests for header-name column mapping.
- *
- * merge-tracker.mjs used to parse applications.md by fixed column position.
- * Inserting a column (e.g. a Location column after Role) shifted every later
- * index by one — Location was read as Score, Score as Status — so it wrote
- * malformed rows. It now maps columns by header NAME.
- *
- * Every case provisions a throwaway tracker + additions dir and asserts that
- * each reader and writer keeps every value in its own column, across layouts.
- *
- * In-process by default: mergeTracker takes its paths, so a case does not need a
- * process of its own. What still spawns is what process isolation is FOR: exit
- * codes and command line flags.
- */
+// Every reader and writer of the tracker maps columns by header name, so each value stays in its own column.
 
 import { describe, test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -33,14 +19,8 @@ const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 const NODE = process.execPath;
 
 
-// ── child processes ────────────────────────────────────────────────────────
-// The few cases that need a real process. Spawned async, never spawnSync:
-// test-all caps this suite at 30s and on timeout SIGTERMs `node --test`, which
-// forwards it here — and a child started by a process that dies is not killed
-// with it. A blocking spawnSync would leave no chance to run the handler below;
-// awaiting a spawn does, so a timeout leaves no stray node processes behind.
-// The handler is `once`, so re-raising the signal afterwards gets the default
-// action and the suite still dies of the signal it was sent.
+// Spawned async, never spawnSync: the handler below must be able to kill the children when the
+// suite times out. It is `once`, so raising the signal again still ends the suite.
 const children = new Set();
 for (const signal of ['SIGTERM', 'SIGINT']) {
   process.once(signal, () => {
@@ -49,9 +29,7 @@ for (const signal of ['SIGTERM', 'SIGINT']) {
   });
 }
 
-// Run a script with tracker/additions redirected to a sandbox. Returns
-// { code, stdout, stderr }. `stdout` folds in stderr on the failure path so an
-// assertion message carries the reason; `stderr` is always the raw stream.
+// stdout takes stderr too on failure, so an assertion message carries the reason.
 function runScript(script, args, sandbox) {
   const env = {
     ...process.env,
@@ -59,12 +37,8 @@ function runScript(script, args, sandbox) {
     CALLBACK_ADDITIONS: sandbox.additions,
     CALLBACK_PDF_INDEX: '',
     CALLBACK_TRACKER_LOCK: sandbox.lock,
-    // The derived SQLite index defaults to sitting beside the tracker it was
-    // built from — pin it into the sandbox so a test run can never create one
-    // next to the developer's real data.
+    // Pinned, so that no index is created next to real data.
     CALLBACK_TRACKER_DB: sandbox.db,
-    // Pinned for the same reason as the tracker: keep the fixture isolated from
-    // the real reports/ dir. See makeSandbox.
     CALLBACK_REPORTS: sandbox.reports,
   };
   return new Promise((resolvePromise) => {
@@ -74,8 +48,6 @@ function runScript(script, args, sandbox) {
     let stderr = '';
     child.stdout.setEncoding('utf-8').on('data', (d) => { stdout += d; });
     child.stderr.setEncoding('utf-8').on('data', (d) => { stderr += d; });
-    // Bounded per child, well inside the suite's own cap, so one hung script
-    // fails its case with a reason instead of consuming the whole budget.
     const timer = setTimeout(() => child.kill('SIGKILL'), 20_000);
     const done = (code, why = '') => {
       clearTimeout(timer);
@@ -89,21 +61,13 @@ function runScript(script, args, sandbox) {
   });
 }
 
-// ── in-process entry points ────────────────────────────────────────────────
-
-// A logger that keeps what merge-tracker printed, every stream in one string:
-// merge-tracker exits 0 when it SKIPS a malformed addition (other files in the
-// run still merge), and every refusal message is a console.warn, so the
-// assertions below need warn/error as much as log.
+// merge-tracker exits 0 when it skips a bad addition and says so with console.warn, so keep every stream.
 function captureLogger() {
   const lines = [];
   const push = (...parts) => { lines.push(format(...parts)); };
   return { logger: { log: push, warn: push, error: push, info: push }, text: () => lines.join('\n') };
 }
 
-// Merge a sandbox's pending additions in-process: the same paths the CLI
-// would resolve from the env runScript sets, and the same code path, the
-// post-merge PDF flag sync included.
 async function merge(sb) {
   const { logger, text } = captureLogger();
   const code = await mergeTracker({
@@ -116,15 +80,10 @@ async function merge(sb) {
   return { code, stdout: text() };
 }
 
-// ── fixtures ───────────────────────────────────────────────────────────────
-
-// Create a sandbox dir holding a tracker file and an additions dir.
 function makeSandbox(trackerContent, additions = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'co-cols-'));
   const tracker = join(dir, 'applications.md');
   const additionsDir = join(dir, 'tracker-additions');
-  // An empty reports dir belongs in the sandbox alongside the tracker, so no
-  // script looks at the REAL reports/ dir.
   const reportsDir = join(dir, 'reports');
   mkdirSync(additionsDir, { recursive: true });
   mkdirSync(reportsDir, { recursive: true });
@@ -136,10 +95,7 @@ function makeSandbox(trackerContent, additions = {}) {
     dir,
     tracker,
     additions: additionsDir,
-    // Not a valid CALLBACK_TRACKER_LOCK (those must carry the
-    // callback-merge-tracker- prefix), so a spawned script falls back to the
-    // lock derived from the sandbox tracker's own path. In-process callers take
-    // it as given. Either way it is unique to this sandbox.
+    // Not a valid CALLBACK_TRACKER_LOCK name, so a spawned script uses the lock of the tracker path instead.
     lock: join(dir, 'lock'),
     db: join(dir, 'applications.db'),
     reports: reportsDir,
@@ -148,10 +104,7 @@ function makeSandbox(trackerContent, additions = {}) {
 
 const removeSandbox = (sb) => rmSync(sb.dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 
-// Pin scan.mjs's extra dedupe sources inside the sandbox. The module-level
-// paths are relative to process.cwd(), so an in-process call would otherwise
-// read the developer's real data/scan-history.tsv and data/pipeline.md — CI
-// only escapes that because both files are gitignored.
+// These paths default to the working folder: unpinned, an in-process call reads real data.
 function sandboxSources(sb) {
   return {
     scanHistoryPath: join(sb.dir, 'scan-history.tsv'),
@@ -160,7 +113,6 @@ function sandboxSources(sb) {
   };
 }
 
-// Return the data rows of a tracker (pipe lines that are not header/separator).
 function dataRows(trackerPath) {
   return readFileSync(trackerPath, 'utf-8')
     .split('\n')
@@ -188,9 +140,7 @@ const WITH_VIA = ADDITION_LABELS.replace('url', 'via');
 const TSV_WITH_LOCATION = WITH_LOCATION + '2\t2026-02-02\tGlobex\tManager\tApplied\tN/A\t✅\t—\tnew row\tSingapore\n';
 const TSV_NO_LOCATION = ADDITION_LABELS + '2\t2026-02-02\tGlobex\tManager\tApplied\tN/A\t✅\t—\tnew row\n';
 
-// ── Test 1: 10-column tracker merges into the correct columns ──────────────
-// Through the CLI: the one end-to-end merge, covering the exit code, the env
-// resolution in merge-tracker's CLI branch, and the sync-pdf-flags child.
+// Through the CLI: the one end-to-end merge (exit code, env paths, sync-pdf-flags child).
 describe('merge-tracker CLI: 10-column tracker', () => {
   let sb, res, cells;
   before(async () => {
@@ -215,7 +165,6 @@ describe('merge-tracker CLI: 10-column tracker', () => {
   });
 });
 
-// ── Test 3: legacy 9-column layout still works (back-compat) ───────────────
 describe('legacy 9-column tracker', () => {
   let sb, mergeRes, cells;
   before(async () => {
@@ -234,11 +183,6 @@ describe('legacy 9-column tracker', () => {
 });
 
 
-// ── Test 5: removeRowByNum resolves the Report column by header ─────────────
-// ── Test 6: scan.mjs seen-set maps company/role by header ───────────────────
-// The seen-set used a positional regex, so a 10-col tracker produced
-// keys like "engineer::remote" and scan dedup missed real matches. The place is
-// the last part of a key.
 describe('scan.mjs seen-set: 10-column tracker', () => {
   let sb, seen;
   before(() => {
@@ -271,8 +215,6 @@ describe('contract: an unknown extra column', () => {
   });
 });
 
-// ═══ Stage 2: Via column ════════════════════════════════════════════
-
 const HEADER_VIA = `# Applications Tracker
 
 | # | Date | Company | Via | Role | Score | Status | PDF | Report | Notes |
@@ -281,7 +223,6 @@ const HEADER_VIA = `# Applications Tracker
 | 2 | 2026-01-05 | ? | Hays | Data Engineer | 4.2/5 | Applied | ✅ | — | fintech, Leeds |
 `;
 
-// ── Test 9: parseTrackerRow surfaces the Via column ─────────────────────────
 describe('parseTrackerRow: Via column', () => {
   const lines = HEADER_VIA.split('\n');
   const colmap = resolveColumns(lines);
@@ -299,7 +240,6 @@ describe('parseTrackerRow: Via column', () => {
   });
 });
 
-// ── Test 10: the agency merges into the Via column ──────────────────────────
 test('merge: the agency lands in the Via column, ? company preserved', async (t) => {
   const TSV_VIA = WITH_VIA + '3\t2026-02-02\t?\tPlatform Engineer\tApplied\t4.1/5\t✅\t—\tblind agency listing\tHays\n';
   const sb = makeSandbox(HEADER_VIA, { '3-blind.tsv': TSV_VIA });
@@ -312,11 +252,7 @@ test('merge: the agency lands in the Via column, ? company preserved', async (t)
   assert.deepEqual([cells[3], cells[4], cells[6], cells[7]], ['?', 'Hays', '4.1/5', 'Applied'], `${row}\n${res.stdout}`);
 });
 
-// ── Test 12: cross-channel guard — ? rows never fuzzy-merge across agencies ─
-// Two blind listings for the same role via DIFFERENT agencies are distinct
-// submissions: merging them silently is exactly the double-submission
-// hazard the Via column exists to surface. Same agency + same role IS the
-// re-blast duplicate and must still merge/update.
+// Same role through two agencies is two submissions; the same agency twice is one.
 describe('merge: cross-channel guard for ? rows', () => {
   const OTHER_AGENCY = WITH_VIA + '6\t2026-02-02\t?\tData Engineer\tApplied\t4.5/5\t✅\t—\tsame role, other agency\tRandstad\n';
   const SAME_AGENCY = WITH_VIA + '7\t2026-02-03\t?\tData Engineer\tApplied\t4.6/5\t✅\t—\tre-blast, higher score\tHays\n';
@@ -343,11 +279,7 @@ describe('merge: cross-channel guard for ? rows', () => {
   });
 });
 
-// ── Test 12b: legacy 9-col tracker — agency dropped WITHOUT breaking dedup ───
-// The tracker has no Via column, so existing rows parse with via=''. The
-// addition's via must be cleared before duplicate matching, or the
-// cross-channel guard would see 'Hays' ≠ '' and add a second ? row instead of
-// updating the same-agency re-blast.
+// No Via column here: the via of the addition is cleared before matching, or a second row is added.
 test('merge: legacy 9-col tracker — same-agency re-blast UPDATES the ? row (no duplicate)', async (t) => {
   const FIRST = WITH_VIA + '2\t2026-02-02\t?\tData Engineer\tApplied\t4.1/5\t✅\t—\tblind listing\tHays\n';
   const REBLAST = WITH_VIA + '3\t2026-02-10\t?\tData Engineer\tApplied\t4.3/5\t✅\t—\tre-blast, higher score\tHays\n';
@@ -364,7 +296,6 @@ test('merge: legacy 9-col tracker — same-agency re-blast UPDATES the ? row (no
   assert.match(res2.stdout, /1 updated/);
 });
 
-// ── Test 17: pipe rows preserve empty interior cells ──────────────────────
 test('merge: empty Notes cell does not shift a later Location', async (t) => {
   const EMPTY_NOTES = '| num | date | company | role | score | status | pdf | report | notes | location |\n'
     + '| 43 | 2026-01-02 | Baz | Platform Engineer | 4.1/5 | Evaluated | ✅ | [43](reports/043-baz-2026-01-02.md) |  | Singapore |';
@@ -376,11 +307,7 @@ test('merge: empty Notes cell does not shift a later Location', async (t) => {
   assert.deepEqual([cells[5], cells[10]], ['Singapore', '']);
 });
 
-// ── Headed tracker additions ───────────────────────────────────────
-// `—` is a score sentinel AND a status meaning Discarded, so a discarded,
-// never-scored row carries `—` in both cells and no content rule can order
-// them. An addition carries a HEADER row, and its columns resolve by NAME
-// through the same alias table as the tracker, so no order is privileged.
+// `—` is both "no score" and Discarded, so only a header can say which cell is which.
 const HEADED_SCORE_FIRST_DASHES =
   'num\tdate\tcompany\trole\tscore\tstatus\tpdf\treport\tnotes\n' +
   '2\t2026-02-02\tGlobex\tManager\t—\t—\t❌\t—\tdiscarded, never scored\n';
@@ -400,8 +327,6 @@ async function mergeOne(tsv, name = '2-globex.tsv') {
   }
 }
 
-// The exact case the maintainer named: `—` / `—` in BOTH orders. Both merge
-// under a header.
 describe('headed additions: — / — in both cells', () => {
   test('headed addition, score-first, — / — in both cells merges', async () => {
     const scoreFirst = await mergeOne(HEADED_SCORE_FIRST_DASHES);
@@ -415,8 +340,6 @@ describe('headed additions: — / — in both cells', () => {
   });
 });
 
-// Distinguishable values, both header orders: the header alone decides which
-// tracker column each value lands in.
 describe('headed additions: header decides the column', () => {
   test('headed score-first: Score and Status land in their own columns', async () => {
     const scoreFirst = await mergeOne(
@@ -434,9 +357,7 @@ describe('headed additions: header decides the column', () => {
   });
 });
 
-// An emitter whose LABELS and VALUES disagree is the silent swap in a new
-// costume. The header is authoritative, so the row is refused rather than
-// quietly un-swapped by content.
+// The header wins: a row that contradicts it is refused, never swapped back by content.
 test('headed addition whose values contradict its labels is refused', async () => {
   const swapped = await mergeOne(
     'num\tdate\tcompany\trole\tscore\tstatus\tpdf\treport\tnotes\n' +
@@ -446,7 +367,6 @@ test('headed addition whose values contradict its labels is refused', async () =
   assert.match(swapped.merge.stdout, /labelled "score"/);
 });
 
-// Malformed headers report at the header instead of merging a shifted row.
 describe('headed additions: malformed headers', () => {
   test('headed addition missing a required column is refused at the header', async () => {
     const missing = await mergeOne(
@@ -475,8 +395,6 @@ describe('headed additions: malformed headers', () => {
   });
 });
 
-// Optional columns resolve by name too: no positional trailing-field rules, and
-// a placeholder in an optional column reads as absent rather than as content.
 describe('headed additions: optional columns by name', () => {
   let sb, res, globex, initech;
   before(async () => {
@@ -504,9 +422,7 @@ describe('headed additions: optional columns by name', () => {
   });
   after(() => removeSandbox(sb));
 
-  // The TSV's url field stays a RAW URL (that boundary is the whole reason the
-  // first-party web, which writes these TSVs, needed no change); the
-  // tracker cell it lands in is written as a markdown link.
+  // The TSV carries a raw URL; only the tracker cell is a markdown link.
   test('headed addition fills Via / Location / URL by name, URL rendered as a markdown link', () => {
     assert.equal(res.code, 0, res.stdout);
     assert.deepEqual(
@@ -515,13 +431,11 @@ describe('headed additions: optional columns by name', () => {
       res.stdout,
     );
   });
-  // Via fills with '—'; the URL column's documented empty form is a blank cell.
   test('placeholder values in optional headed columns read as absent', () => {
     assert.deepEqual([initech[4], initech[12]], ['—', ''], res.stdout);
   });
 });
 
-// A pasted markdown table row may carry a header too — same resolution.
 test('pipe-delimited addition with a header resolves by name', async () => {
   const piped = await mergeOne(
     '| # | Date | Company | Role | Status | Score | PDF | Report | Notes |\n' +
@@ -530,12 +444,8 @@ test('pipe-delimited addition with a header resolves by name', async () => {
   assert.deepEqual([piped.cells[5], piped.cells[6]], ['4.5/5', 'Applied'], piped.merge.stdout);
 });
 
-// ── an empty trailing cell is not a missing cell ────────────
-// A writer whose last value is empty routinely stops at the last tab —
-// openrouter-runner emits `…\treport\t\n` for an absent note — and the whole
-// file used to be trimmed before parsing, so that tab (which IS the final
-// empty cell) was gone and the row read as one cell short of its own header.
-// These are the exact bytes the converted writers emit.
+// Writers like openrouter-runner end with an empty cell (`…\treport\t\n`): trimming the file would lose it.
+// These are the exact bytes they write.
 describe('headed additions: empty trailing cells', () => {
   test('headed row ending in an empty cell (trailing tab) merges', async () => {
     const trailingTab = await mergeOne(
@@ -544,8 +454,6 @@ describe('headed additions: empty trailing cells', () => {
     );
     assert.deepEqual([trailingTab.cells[5], trailingTab.cells[6]], ['4.5/5', 'Evaluated'], trailingTab.merge.stdout);
   });
-  // Absent and empty must read the same, which is what the batch and web
-  // prompts already promise: "leave the last field empty".
   test('headed row omitting its empty trailing cell merges the same way', async () => {
     const noTrailingTab = await mergeOne(
       'num\tdate\tcompany\trole\tstatus\tscore\tpdf\treport\tnotes\n' +
@@ -553,8 +461,6 @@ describe('headed additions: empty trailing cells', () => {
     );
     assert.deepEqual([noTrailingTab.cells[5], noTrailingTab.cells[6]], ['4.5/5', 'Evaluated'], noTrailingTab.merge.stdout);
   });
-  // Only OPTIONAL cells may be absent. A row short of a required one is still
-  // refused, and says which.
   test('headed row missing required cells is refused, naming them', async () => {
     const shortRequired = await mergeOne(
       'num\tdate\tcompany\trole\tstatus\tscore\tpdf\treport\tnotes\n' +
@@ -563,11 +469,7 @@ describe('headed additions: empty trailing cells', () => {
     assert.equal(shortRequired.row, null, shortRequired.row);
     assert.match(shortRequired.merge.stdout, /missing the required cell\(s\): pdf, report/);
   });
-  // The width rule is not the shift defense, so prove the shift is still
-  // caught: omit an INTERIOR cell (role) and every later value slides one
-  // column left, which the score corroboration sees by content. No `url` label
-  // here, so the misplaced-URL guard below cannot be what catches it — this
-  // pins the score check specifically.
+  // An omitted inner cell shifts the values left. No `url` label, so only the score check can catch it.
   test('headed row with an omitted interior cell is caught by content, not width', async () => {
     const shifted = await mergeOne(
       'num\tdate\tcompany\trole\tstatus\tscore\tpdf\treport\tnotes\n' +
@@ -578,14 +480,8 @@ describe('headed additions: empty trailing cells', () => {
   });
 });
 
-// ── what the optional-cell leniency must NOT wave through ───
-// Accepting a short row (absent optional cells read as empty) buys two new
-// ambiguities, and both corrupt exactly the mapping the header protects.
 describe('headed additions: what optional-cell leniency must not accept', () => {
-  // A blank REQUIRED cell is not "none": every required field has a documented
-  // value, and the no-data cases have sentinels. Left through, an empty status
-  // reaches validateStatus(''), which returns "Evaluated" — a real evaluation
-  // state the row never claimed.
+  // An empty status would become "Evaluated", a state the row never claimed.
   test('headed row with a blank required cell is refused, not defaulted', async () => {
     const blankStatus = await mergeOne(
       'num\tdate\tcompany\trole\tstatus\tscore\tpdf\treport\tnotes\n' +
@@ -594,10 +490,7 @@ describe('headed additions: what optional-cell leniency must not accept', () => 
     assert.equal(blankStatus.row, null, blankStatus.row);
     assert.match(blankStatus.merge.stdout, /required cell\(s\) present but empty: status/);
   });
-  // "notes omitted, url written" and "notes written, url omitted" are both one
-  // cell short, so position cannot tell them apart. The typed column is the
-  // corroboration: a cell that IS a URL under a non-url label, while `url` has
-  // no cell, means every optional value sits one column left of its label.
+  // With one optional cell missing, a URL under another label shows the values have shifted.
   test('headed row whose optional tail is shifted (URL in notes) is refused', async () => {
     const shiftedTail = await mergeOne(
       'num\tdate\tcompany\trole\tstatus\tscore\tpdf\treport\tnotes\turl\n' +
@@ -606,8 +499,6 @@ describe('headed additions: what optional-cell leniency must not accept', () => 
     assert.equal(shiftedTail.row, null, shiftedTail.row);
     assert.match(shiftedTail.merge.stdout, /a URL sits under "notes"/);
   });
-  // ...and the shapes that are NOT ambiguous still merge. Written placeholder
-  // for the omitted note:
   test('headed row with an empty placeholder before a supplied URL merges', async () => {
     const placeheld = await mergeOne(
       'num\tdate\tcompany\trole\tstatus\tscore\tpdf\treport\tnotes\turl\n' +
@@ -615,7 +506,6 @@ describe('headed additions: what optional-cell leniency must not accept', () => 
     );
     assert.deepEqual([placeheld.cells[5], placeheld.cells[6]], ['4.1/5', 'Applied'], placeheld.merge.stdout);
   });
-  // Both optional cells simply absent — nothing is shifted, nothing is lost:
   test('headed row omitting every optional cell merges', async () => {
     const bothAbsent = await mergeOne(
       'num\tdate\tcompany\trole\tstatus\tscore\tpdf\treport\tnotes\turl\n' +
@@ -623,8 +513,6 @@ describe('headed additions: what optional-cell leniency must not accept', () => 
     );
     assert.deepEqual([bothAbsent.cells[5], bothAbsent.cells[6]], ['4.2/5', 'Applied'], bothAbsent.merge.stdout);
   });
-  // A note that MENTIONS a url in prose is a note. The guard is anchored to the
-  // whole cell, so only a cell that IS a URL trips it.
   test('a note that merely mentions a URL is not read as a shifted cell', async () => {
     const urlInProse = await mergeOne(
       'num\tdate\tcompany\trole\tstatus\tscore\tpdf\treport\tnotes\turl\n' +
@@ -635,25 +523,7 @@ describe('headed additions: what optional-cell leniency must not accept', () => 
   });
 });
 
-// ═══ tracker.mjs export: the round-trip carries the LAYOUT ══════════
-// `sync` read the tracker by header NAME and `export` wrote it back by fixed
-// POSITION, so a customized layout round-tripped every VALUE correctly and lost
-// the COLUMN — silently, and `--out data/applications.md` writes that result
-// back over the user's own tracker. Losing the URL column also disables
-// merge-tracker's deterministic dedup pass, which is invisible in the file.
-
-
-// ── Test 24: an indented table reads and writes the same layout ────────────
-// ── Test 25: a header Callback cannot name is still preserved ─────────────
-// ── Test 26: CRLF line endings survive ─────────────────────────────────────
-// ── The URL cell is a markdown link, and BOTH forms key the same ───────
-//
-// The dangerous half of this change is invisible: `normalizeUrl` returns '' for
-// a markdown-wrapped cell, and '' means "this row has no URL", so a reader that
-// never learned the link form does not fail — it silently drops the row out of
-// merge-tracker's exact-URL dedup tier and into fuzzy company+role matching,
-// where two distinct postings at one employer merge into one row. These pin the
-// key parity first, then the rendering.
+// normalizeUrl gives '' for a link it cannot read, which drops the row to fuzzy company and role matching.
 describe('tracker URL cell as a markdown link', () => {
   const HREF = 'https://jobs.ashbyhq.com/temporal/8a65908d';
   const HEADER_URL = `# Applications Tracker
@@ -670,7 +540,6 @@ describe('tracker URL cell as a markdown link', () => {
   const urlCellOf = (sb, company) => cellsOf(dataRows(sb.tracker).find(l => l.includes(company)))[10] ?? '';
   const keyOf = (cell) => normalizeUrl(extractCellUrl(cell));
 
-  // ── key parity, no I/O ──
   test('a linked URL cell and a bare one produce the same normalizeUrl key', () => {
     assert.notEqual(normalizeUrl(HREF), '');
     for (const cell of [`[ashby](${HREF})`, `[jobs.ashbyhq.com](${HREF})`, `[ashby](<${HREF}>)`, `[ashby · temporal](${HREF})`]) {
@@ -678,22 +547,16 @@ describe('tracker URL cell as a markdown link', () => {
     }
   });
 
-  // A `\(([^)]+)\)` extraction truncates this, and a truncated href still
-  // parses — a WRONG key rather than none.
+  // `\(([^)]+)\)` would truncate this to a wrong key.
   test('a href containing balanced parens is extracted whole, not truncated', () => {
     const paren = 'https://example.com/jobs/eng(remote)';
     assert.equal(extractCellUrl(`[example.com](${paren})`), paren);
   });
 
-  // normalizeUrl's "no key is not a key" rule is what stops every placeholder
-  // row keying equal to every other one.
   test('placeholders and non-http links still yield no key', () => {
     for (const v of ['', '—', 'N/A', 'local:jds/acme.md', '[jd](local:jds/acme.md)']) assert.equal(keyOf(v), '', v);
   });
 
-  // The shared row parser — not merge-tracker alone — returns the href, so
-  // every script reading `.url` off a parsed row gets the key without knowing
-  // the form (scan.mjs's same-title requisition dedup among them).
   test('parseTrackerRow returns the href for both written forms', () => {
     const lines = trackerWith(
       `| 1 | 2026-01-01 | Temporal | Engineer | 4.0/5 | Applied | ✅ | — | linked | [ashby](${HREF}) |`,
@@ -704,7 +567,6 @@ describe('tracker URL cell as a markdown link', () => {
     assert.equal(parseTrackerRow(lines.find(l => l.startsWith('| 2 ')), cols)?.url, HREF);
   });
 
-  // One table of cells and the address each one holds. merge-tracker keys on this reading.
   const PARITY_FIXTURE = join(ROOT, 'tests', 'fixtures', 'url-cell-parity.json');
   test('Node reader matches the shared URL-cell parity table (also asserted against the Go reader)',
     existsSync(PARITY_FIXTURE) ? {} : { skip: 'tests/fixtures/ not present (bootstrap-only install)' },
@@ -714,9 +576,7 @@ describe('tracker URL cell as a markdown link', () => {
       for (const { name, cell, href } of cases) assert.equal(extractCellUrl(cell), href, name);
     });
 
-  // ── dedup across both forms ──
-  // A tracker still carrying the OLD bare form keeps its exact-URL dedup; only
-  // the URL tier can match this (different title, a tracking param).
+  // Another title and a tracking parameter: only the URL tier can match.
   test('a pre-existing bare URL row still dedups on URL, and is rewritten as a link', async (t) => {
     const sb = makeSandbox(
       trackerWith(`| 1 | 2026-01-01 | Temporal | Engineer | 4.0/5 | Applied | ✅ | — | seed | ${HREF} |`),
@@ -730,8 +590,6 @@ describe('tracker URL cell as a markdown link', () => {
     assert.match(rows[0], /\[ashby\]\(/);
   });
 
-  // The regression the issue predicted: convert the column without teaching
-  // the reader and this merge adds a second row instead of updating the first.
   test('a linked row dedups on URL instead of falling through to fuzzy matching', async (t) => {
     const sb = makeSandbox(
       trackerWith(`| 1 | 2026-01-01 | Temporal | Engineer | 4.0/5 | Applied | ✅ | — | seed | [ashby](${HREF}) |`),
@@ -745,9 +603,6 @@ describe('tracker URL cell as a markdown link', () => {
     assert.ok(rows[0].includes('4.6/5'), rows[0]);
   });
 
-  // ── what the writer emits ──
-  // The merge path passes the extracted HREF back into the writer; without the
-  // previous-cell check a hand-written label is re-derived on every rebuild.
   test('a hand-written URL label survives a merge-driven row rebuild', async (t) => {
     const sb = makeSandbox(
       trackerWith(`| 1 | 2026-01-01 | Temporal | Engineer | 4.0/5 | Applied | ✅ | — | seed | [Temporal · platform team](${HREF}) |`),
@@ -760,9 +615,6 @@ describe('tracker URL cell as a markdown link', () => {
     assert.ok(row.includes(`[Temporal · platform team](${HREF})`) && row.includes('4.6/5'), row);
   });
 
-  // Pass 0 matches a re-eval on the NORMALIZED key, so the incoming URL often
-  // differs from the stored one by a tracking param or trailing slash — the
-  // same posting, and no reason to discard the label or churn the href.
   test('a custom label survives a re-eval whose URL differs only by normalization', async (t) => {
     const sb = makeSandbox(
       trackerWith(`| 1 | 2026-01-01 | Temporal | Engineer | 4.0/5 | Applied | ✅ | — | seed | [Temporal · platform team](${HREF}) |`),
@@ -775,9 +627,7 @@ describe('tracker URL cell as a markdown link', () => {
     assert.ok(row.includes(`[Temporal · platform team](${HREF})`) && row.includes('4.6/5'), row);
   });
 
-  // cell() rewrites a literal `|` to ` / `; in a link destination the reader
-  // would truncate at the injected space — a shorter, still-parseable key for a
-  // different posting scope. Bare is the honest form.
+  // cell() turns `|` into ` / `, which would cut a link destination short, so such a URL stays bare.
   test('a pipe-bearing URL is written bare, never as a link whose destination would be truncated', async (t) => {
     const sb = makeSandbox(trackerWith(SEED_ACME), {
       '2-globex.tsv': tsvRow(2, 'Globex', 'Manager', '4.5/5', 'pipe in url', 'https://example.com/jobs?team=eng|ml'),
@@ -790,8 +640,6 @@ describe('tracker URL cell as a markdown link', () => {
     assert.doesNotMatch(cells[10] ?? '', /\]\(/);
   });
 
-  // ...and the rule fires on an ALREADY-LINKED incoming value too, ahead of the
-  // passthrough that would keep it.
   test('an already-linked incoming value with a pipe href is written bare, not as malformed markdown', async (t) => {
     const sb = makeSandbox(trackerWith(SEED_ACME), {
       '2-globex.tsv': tsvRow(2, 'Globex', 'Manager', '4.5/5', 'linked pipe url', '[Jobs](https://example.com/jobs?team=eng|ml)'),
@@ -802,8 +650,7 @@ describe('tracker URL cell as a markdown link', () => {
     assert.doesNotMatch(urlCellOf(sb, 'Globex'), /\]\(/);
   });
 
-  // A space CAN be fixed without touching the key: new URL() encodes it to %20
-  // itself, so both spellings normalize alike.
+  // new URL() encodes a space itself, so both spellings give the same key.
   test('whitespace in a href is percent-encoded, keeping the destination whole and the key identical', async (t) => {
     const SPACED = 'https://example.com/jobs/a b';
     const sb = makeSandbox(trackerWith(SEED_ACME), { '2-globex.tsv': tsvRow(2, 'Globex', 'Manager', '4.5/5', 'space in url', SPACED) });
@@ -816,9 +663,7 @@ describe('tracker URL cell as a markdown link', () => {
     assert.equal(keyOf(written), normalizeUrl(SPACED));
   });
 
-  // Both readers end a destination by MATCHING parens, so an unmatched one
-  // changes the href on read-back; a backslash is unescaped by both. Each is
-  // written bare. Balanced parens round-trip and stay linked.
+  // Readers match parens and unescape backslashes, so these would read back changed.
   test('an unlinkable href (unmatched paren, backslash) is written bare; balanced parens stay linked — all four round-trip to the same key', async () => {
     const cases = [
       ['unmatched close paren', 'https://example.com/jobs/a)b', false],

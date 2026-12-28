@@ -1,19 +1,5 @@
-// tests/providers/sitemap-crawl-delay.test.mjs — a robots.txt Crawl-delay is a
-// pace the host asked for, and it is honoured as stated.
-//
-// `robotsAllows()` returns `crawlDelay` (seconds, or null) for our product token,
-// and the sitemap provider paced every host at a fixed 250 ms regardless. Two
-// rules follow from taking the statement seriously:
-//
-//   - the stated delay is never shortened. Pacing faster than the host asked is
-//     how a user agent gets blocked, so a value too long to honour refuses the
-//     board rather than being trimmed to something the host never agreed to. That
-//     matches harvest-buildlist.mjs and its MAX_CRAWL_DELAY_S.
-//   - the gap is between individual requests, not between groups of them. A
-//     parallel batch starts its members together, so the host sees three requests
-//     with no gap and then a pause.
-//
-// Run:  node --test tests/providers/sitemap-crawl-delay.test.mjs
+// A robots.txt Crawl-delay is never shortened (a delay too long to honor refuses the board),
+// and it is a gap between single requests, not between parallel batches.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -41,7 +27,6 @@ test("a stated Crawl-delay is used as given", () => {
 });
 
 test("a sub-millisecond statement never speeds the pace up", () => {
-  // Crawl-delay 0.1 is 100 ms, below the floor this provider already applies.
   assert.equal(detailPaceMs({ crawlDelay: 0.1 }), DEFAULT_PACE);
 });
 
@@ -57,21 +42,13 @@ test("a delay past the limit refuses the board instead of being shortened", () =
   assert.match(why, /86400s/);
   assert.match(why, new RegExp(`${MAX_CRAWL_DELAY_S}s`));
 
-  // The pace function still reports what the host asked for. Nothing shortens it
-  // and then fetches anyway; the caller refuses before it gets that far.
   assert.equal(detailPaceMs({ crawlDelay: 86_400 }), 86_400_000);
   assert.notEqual(crawlDelayRefusal({ crawlDelay: MAX_CRAWL_DELAY_S + 1 }), null);
 });
 test("the paced view leaves the stated gap before every request after the first", async () => {
-  // The gap is a property of the host, not of one kind of request, so the root
-  // sitemap, each child sitemap and each detail page all pass through this. The
-  // sleep is injected, so the case asserts the wait it asks for without waiting.
-  // paceRequests reads Date.now(), so the clock is faked too: the stubbed sleep
-  // advances it by the wait it was asked for, and a slow CI runner cannot add
-  // time between two requests.
+  // The clock is faked too: the stubbed sleep advances it, so a slow CI runner adds no time.
   const realNow = Date.now;
-  // paceRequests starts with last = 0, so the clock starts well above the gap;
-  // otherwise the first request would look like it still has to wait.
+  // paceRequests starts with last = 0, so the clock starts well above the gap.
   let clock = 1_000_000;
   Date.now = () => clock;
   try {

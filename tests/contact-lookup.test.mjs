@@ -1,15 +1,4 @@
-// tests/contact-lookup.test.mjs — coverage for contact-lookup.mjs
-//
-// A person already saved in data/contacts.tsv at the SAME company comes before
-// anybody new. This covers:
-//   - findContactsByCompany(): exact, normalized (case/punctuation-folded)
-//     and corporate-form ("Acme" vs "Acme Inc.") matching, order
-//     (most-recently-listed first), no-match and empty/placeholder-query
-//     guards
-//   - a person somebody knows (`internal-referral`) stays apart from a peer
-//
-// Fictional names/companies throughout — data/contacts.tsv is user-layer,
-// gitignored third-party PII and no fixture here resembles anyone real.
+// A person already saved at the same company comes before anybody new. All names are fictional.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { findContactsByCompany } from '../engine/contact-lookup.mjs';
@@ -24,8 +13,6 @@ const FIXTURE = [
   row(['Old Priya', 'Northwind Robotics', 'recruiter', 'Former Recruiter', '', '', '', '007', 'older saved line, same company']),
 ].join('\n');
 
-// --- 1. findContactsByCompany() ---------------------------------------------
-
 test('findContactsByCompany: exact company name matches all rows at that company', () => {
   const { contacts } = parseContacts(FIXTURE);
   const matches = findContactsByCompany(contacts, 'Northwind Robotics');
@@ -34,7 +21,6 @@ test('findContactsByCompany: exact company name matches all rows at that company
 
 test('findContactsByCompany: normalized match tolerates case/punctuation differences', () => {
   const { contacts } = parseContacts(FIXTURE);
-  // Same normalizeCompany() key as "Northwind Robotics" — case-folded, comma added.
   const matches = findContactsByCompany(contacts, 'NORTHWIND, Robotics');
   assert.equal(matches.length, 2);
 });
@@ -70,8 +56,6 @@ test('findContactsByCompany: "?" placeholder query never matches every row', () 
 
 test('findContactsByCompany: a query with a legal suffix finds contacts saved without one', () => {
   const { contacts } = parseContacts(FIXTURE);
-  // normalizeCompany() keys these as northwindroboticsgmbh vs northwindrobotics;
-  // companiesMatchIgnoringCorporateForm() accepts the pair.
   const matches = findContactsByCompany(contacts, 'Northwind Robotics GmbH');
   assert.deepEqual(matches.map((c) => c.name), ['Old Priya', 'Priya Shah']);
 });
@@ -82,8 +66,7 @@ test('findContactsByCompany: a contact saved with a legal suffix surfaces for th
     row(['Sam Ito', 'Northwind Robotics', 'recruiter', '', '', '', '', '022', '']),
   ].join('\n');
   const { contacts } = parseContacts(content);
-  // OR-ed in one pass: the exact "Northwind Robotics" row does not hide the
-  // GmbH one, and file order (newest last) still decides the ranking.
+  // The exact row does not hide the GmbH one, and file order (newest last) still ranks.
   const matches = findContactsByCompany(contacts, 'Northwind Robotics');
   assert.deepEqual(matches.map((c) => c.name), ['Sam Ito', 'Mara Lin']);
 });
@@ -93,8 +76,6 @@ test('findContactsByCompany: an extra token that is not a corporate form is a di
   assert.deepEqual(findContactsByCompany(contacts, 'Northwind'), []);
   assert.deepEqual(findContactsByCompany(contacts, 'Northwind Robotics Labs'), []);
 });
-
-// --- 2. a person somebody knows and a peer ----------------------------------
 
 test('parseContacts: internal-referral stays distinct from peer', () => {
   const { contacts } = parseContacts([

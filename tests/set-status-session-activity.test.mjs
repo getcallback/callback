@@ -1,18 +1,5 @@
-// tests/set-status-session-activity.test.mjs — advisory in-progress claim
-// wired into set-status.mjs, the canonical tracker-row writer.
-//
-// session-activity.mjs is deliberately never a hard lock (see its own header
-// and reserve-report-num.mjs, the sentinel pattern it mirrors): a status
-// change must succeed whether or not another session already claimed the
-// same row, and a collision only ever produces a console.warn advisory line,
-// never a different exit code or JSON shape. These tests prove exactly that
-// — a normal run claims and releases cleanly, and a pre-existing claim on the
-// same key changes nothing about the outcome except the warning.
-//
-// Every claim lives under CALLBACK_ACTIVITY_DIR pointed at a per-test temp
-// dir, so nothing here ever touches the real repo's .callback-locks/.
-//
-// Run:  node --test tests/set-status-session-activity.test.mjs
+// The in-progress claim in set-status.mjs is advice, never a lock: a claim by another session only adds a warning.
+// Claims go to a temp CALLBACK_ACTIVITY_DIR.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -63,8 +50,6 @@ test('a normal status change claims and releases cleanly (no pre-existing claim)
     const r = jsonOf(setStatus(dir, ['--row', '7', 'Applied', '--json'], { activityDir }));
     assert.equal(r.changed, true);
     assert.equal(r.newStatus, 'Applied');
-    // The claim taken during the run must be released by the time the
-    // process exits — no leftover sentinel to leak into a later run.
     const sentinels = readdirSync(activityDir).filter((f) => f.endsWith('.json'));
     assert.deepEqual(sentinels, [], 'claim must be released after the status change finishes');
   } finally { cleanup(dir, activityDir); }
@@ -74,25 +59,20 @@ test('an existing claim on the same report does not block the status change (adv
   const dir = sandbox();
   const activityDir = mkdtempSync(join(tmpdir(), 'session-activity-'));
   try {
-    // Simulate another (still "live", since it is this same test process)
-    // session already claiming report #7 before set-status.mjs runs.
+    // This test process stands for another live session.
     const preExisting = claimActivity('report:7', { activityDir, label: 'another session' });
     assert.equal(preExisting.claimed, true);
 
     const result = setStatus(dir, ['--row', '7', 'Applied', '--json'], { activityDir });
     const r = jsonOf(result);
 
-    // The status change must still fully succeed — advisory, not a lock.
     assert.equal(r.changed, true);
     assert.equal(r.newStatus, 'Applied');
 
-    // And the collision must have been surfaced somewhere observable.
     assert.match(result.stderr, /another session appears to already be active/);
     assert.match(result.stderr, /report:7/);
 
-    // The pre-existing claim (owned by THIS test, not by set-status.mjs) must
-    // still be there afterward — set-status.mjs must never release a claim
-    // it does not own.
+    // set-status must not release a claim it does not own.
     const sentinels = readdirSync(activityDir).filter((f) => f.endsWith('.json'));
     assert.equal(sentinels.length, 1);
   } finally { cleanup(dir, activityDir); }

@@ -1,21 +1,5 @@
-// tests/resolve-provider-skip-explicit.test.mjs — a provider id in `skipIds` is
-// skipped even when the entry names it in an explicit `provider:` field.
-//
-// `skipIds: ['local-parser']` is how verify-portals.mjs stays network-only: local-parser's fetch() executes the command configured in
-// portals.yml, and a health check must not do that. resolveProvider() honored
-// the list for an entry that reaches local-parser through detect() (it has
-// `parser.command` + `parser.script` and no `provider:` field), but returned an
-// explicit `provider: local-parser` before looking at the list, so the same
-// entry written with the field was executed by the check.
-//
-// The other caller is scan.mjs's fallback: when a local parser fails it resolves
-// the entry again with local-parser skipped, to find an API provider to fall
-// back to. For the explicit form that returned local-parser itself, and the
-// failed command ran a second time.
-//
-// Offline: stub providers, and the local-parser stand-in only counts its calls.
-// The last check runs a real scan.mjs in a sandbox over a parser fixture that
-// always fails, and counts how many times the scanner executed it.
+// skipIds beats an explicit `provider:`: local-parser runs a command from portals.yml, which a
+// health check must not do, and scan.mjs's fallback must not run a failed parser twice. Offline.
 import { pass, fail, ROOT, NODE, rmSync } from './helpers.mjs';
 import { execFileSync } from 'child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'fs';
@@ -50,9 +34,7 @@ try {
   const detected = { name: 'Detected Co', careers_url: 'https://self-hosted.example.com/careers', parser };
   const explicitOnBoard = { ...explicit, name: 'Board Co', careers_url: 'https://board.example.com/acme' };
 
-  // ── resolveProvider ──
-  // Control first: without skipIds the explicit field must still win, or the
-  // assertions below would pass on a registry that never resolves it at all.
+  // Control: without skipIds the explicit field wins.
   const plain = resolveProvider(explicit, reg);
   if (plain?.provider?.id === 'local-parser') pass('without skipIds, an explicit provider: local-parser still resolves to it');
   else fail(`explicit provider no longer resolves: ${JSON.stringify(plain)}`);
@@ -61,22 +43,18 @@ try {
   if (skipped === null) pass('with local-parser skipped, an explicit provider: local-parser does not resolve to it');
   else fail(`skipIds did not cover the explicit field: resolved to ${skipped?.provider?.id ?? JSON.stringify(skipped)}`);
 
-  // The two spellings of one entry must resolve alike under the same skip list.
   const viaDetect = resolveProvider(detected, reg, skip);
   if (viaDetect === skipped) pass('the explicit and the detected form of one entry resolve the same way');
   else fail(`the two forms diverge: detected=${JSON.stringify(viaDetect)} explicit=${JSON.stringify(skipped)}`);
 
-  // What scan.mjs's fallback asks for: the next provider that claims the entry.
   const fallback = resolveProvider(explicitOnBoard, reg, skip);
   if (fallback?.provider?.id === 'board') pass('with local-parser skipped, the entry falls through to the provider that detects it');
   else fail(`no fallback provider for a skipped explicit entry: ${JSON.stringify(fallback)}`);
 
-  // A typo is still reported as a typo; skipping one id must not swallow it.
   const typo = resolveProvider({ ...explicit, provider: 'local-praser' }, reg, skip);
   if (/local-praser/.test(typo?.error || '')) pass('an unknown explicit provider is still an error under skipIds');
   else fail(`unknown-provider error lost: ${JSON.stringify(typo)}`);
 
-  // ── the health check, through its real entry point ──
   const deny = async () => { throw new Error('network is not allowed in this test'); };
   const httpCtx = { fetchJson: deny, fetchText: deny };
 
@@ -88,11 +66,7 @@ try {
     fail(`verify-portals ran the local parser ${parserRuns} time(s): ${JSON.stringify(verifyRows)}`);
   }
 
-  // ── scan.mjs itself: a failing explicit local parser runs once, not twice ──
-  // No other provider claims this careers_url, so the fallback has nothing to
-  // fall back to and the scanner must report the parser's own failure. Before
-  // the fix the fallback resolved to local-parser again and re-ran the command.
-  // The detected form is the control: it already ran once.
+  // No other provider claims this URL, so the scanner reports the parser's own failure.
   const TRACKER = '# Applications Tracker\n\n| # | Date | Company | Role | Score | Status | PDF | Report | Notes |\n|---|------|---------|------|-------|--------|-----|--------|-------|\n';
   const portalsYml = (withField) => `title_filter:
   positive:
@@ -104,11 +78,7 @@ ${withField ? '    provider: local-parser\n' : ''}    parser:
       command: node
       script: tests/fixtures/failing-parser.mjs
 `;
-  // The spawn must see the sandbox and nothing else, so every inherited
-  // CALLBACK_* variable is dropped by prefix rather than by a list: a list
-  // goes stale the day scan.mjs learns a new override. CALLBACK_TRACKER was
-  // the one a list missed, and with it set this test followed the developer's
-  // real tracker.
+  // Every inherited CALLBACK_* is dropped by prefix: a list would miss one and follow the real tracker.
   const parserRunsInScan = (withField) => {
     const dir = mkdtempSync(join(tmpdir(), 'co-skip-explicit-'));
     try {
@@ -127,7 +97,6 @@ ${withField ? '    provider: local-parser\n' : ''}    parser:
           stdio: ['ignore', 'pipe', 'pipe'],
         });
       } catch {
-        // A scan whose only board failed may exit non-zero; the count is what matters.
       }
       return existsSync(marker) ? readFileSync(marker, 'utf-8').split('\n').filter(Boolean).length : 0;
     } finally {

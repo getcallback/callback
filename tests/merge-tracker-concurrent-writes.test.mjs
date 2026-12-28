@@ -5,27 +5,14 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { ADDITION_LABELS, pass, fail, warn, rmSync, ROOT, NODE } from './helpers.mjs';
 
-// Report-number reservation is atomic now, but tracker merges are a
-// separate read/modify/write step. If two merge-tracker processes read the same
-// old applications.md snapshot and then write back independently, one process
-// can erase the row added by the other. This fixture gives each process a
-// different additions dir and pauses the first process after it has read the
-// tracker, making the old race deterministic.
+// Two merges reading one snapshot could erase each other's row. The first pauses after reading,
+// which makes that race happen every time.
 console.log('merge-tracker concurrent writes...');
 try {
   let retries = 1;
   while (retries >= 0) {
     const mergeTmp = mkdtempSync(join(tmpdir(), 'callback-merge-lock-'));
     /**
-     * Spawn one isolated `merge-tracker.mjs` process against the temporary fixture.
-     *
-     * Each spawned process receives the same tracker path and lock path but a
-     * different additions directory. Without serialization, both processes can
-     * read the same old tracker and the later write can lose the other row. The
-     * first worker also sends an IPC readiness message after reading the tracker
-     * and before its test hold, which lets the test launch the second worker at
-     * the exact old race point instead of relying on scheduler timing.
-     *
      * @param {string} additionsDir - Directory containing this process's TSV row.
      * @param {number} [holdMs=0] - Optional post-read delay injected into the merge.
      * @returns {{ready: Promise<void>, result: Promise<{code:number|null,stdout:string,stderr:string}>}}
@@ -73,11 +60,7 @@ try {
     }
 
     /**
-     * Fail fast when a worker never reaches the deterministic race checkpoint.
-     *
-     * A missing readiness signal would otherwise hang the test suite. Timing out
-     * turns that broken test contract into a normal assertion failure with a clear
-     * message.
+     * So that a missing readiness signal fails instead of hanging.
      *
      * @param {Promise<void>} ready - Worker readiness promise.
      * @param {number} timeoutMs - Maximum milliseconds to wait.

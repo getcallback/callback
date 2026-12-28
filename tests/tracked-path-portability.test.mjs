@@ -1,27 +1,5 @@
-// tests/tracked-path-portability.test.mjs — every tracked path checks out
-// byte-identical on Linux, macOS and Windows.
-//
-// Four properties of the index, none of which the OS matrix in CI notices on
-// its own, because each one only bites a checkout the matrix never makes:
-//
-//   1. No blob is stored with CRLF. `.gitattributes` normalizes an ordinary
-//      `git add` to LF under every `core.autocrlf` setting, yet an earlier change still
-//      merged tests/upskill-known-skills.test.mjs with CRLF on all 379 lines,
-//      and an earlier change had to repair it. A CRLF blob shows as modified in every
-//      checkout that applies the attributes, `git restore` cannot clear it, and
-//      `git switch` refuses to leave the branch without `-f`.
-//   2. No two paths differ only by case. macOS and Windows fold case, so one
-//      of the two files silently overwrites the other on checkout and the
-//      working tree shows a phantom modification nobody made.
-//   3. No path component is a name Windows cannot create: a reserved device
-//      name (CON, NUL, COM1, ...), a character NTFS rejects, or a trailing dot
-//      or space. Git for Windows aborts the checkout on such a path.
-//   4. Every tracked `.sh` file is executable. A contributor on Windows cannot
-//      see or set the bit without `git update-index --chmod=+x`, and a script
-//      committed without it fails with "Permission denied" on Linux and macOS.
-//
-// Each check is a pure function over git's own listing, so the controls at the
-// bottom can prove it fires on a synthetic offender without building a repo.
+// Every tracked path must check out the same on Linux, macOS and Windows. A CRLF blob shows as
+// modified in every checkout that applies .gitattributes.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -42,13 +20,7 @@ function gitList(args) {
 }
 
 /**
- * Paths whose index blob holds CRLF line endings.
- *
- * Reads `git ls-files --eol` entries (`i/<index> w/<worktree> attr/<attrs>\t<path>`).
- * The `i/` field describes the blob in the index, not the file on disk, so a
- * Windows working tree with CRLF on disk does not trip this: only a committed
- * CRLF blob does. `i/mixed` counts, since it holds at least one CRLF. Binary
- * blobs report `i/-text` and are skipped.
+ * Paths whose index blob holds CRLF. CRLF only on disk does not count.
  *
  * @param {string[]} entries - `git ls-files --eol -z` entries.
  * @returns {string[]} Offending paths, each with its index state.
@@ -65,13 +37,8 @@ export function crlfBlobs(entries) {
 }
 
 /**
- * Groups of tracked paths that a case-insensitive filesystem would merge.
- *
- * Directories count as well as files: `Docs/a.md` beside `docs/b.md` puts two
- * spellings of one directory in the index, and which one a checkout creates
- * depends on the order git writes them. Keys are NFC-normalized before folding,
- * because macOS also treats the composed and decomposed forms of an accented
- * name as one file.
+ * Groups of tracked paths (and folders) that a case-insensitive filesystem would merge.
+ * NFC first: macOS also treats composed and decomposed accents as one name.
  *
  * @param {string[]} paths - Tracked paths, `/`-separated.
  * @returns {string[][]} Each group of colliding spellings, sorted.
@@ -90,14 +57,10 @@ export function caseCollisions(paths) {
   return [...spellings.values()].filter((set) => set.size > 1).map((set) => [...set].sort());
 }
 
-// Device names Windows reserves in every directory, with or without an
-// extension (`nul.txt` is as unusable as `nul`), and with spaces before the
-// extension (`nul .txt`). The list is Microsoft's ("Naming Files, Paths, and
-// Namespaces"): COM0 and LPT0 and the superscript digits count, since Windows
-// treats COM¹ like COM1. CONIN$ and CONOUT$ name the console the same way.
+// Microsoft's list of reserved device names, unusable also with an extension: COM0, LPT0 and
+// superscript digits count.
 const WINDOWS_RESERVED = /^(con|prn|aux|nul|conin\$|conout\$|com[0-9¹²³]|lpt[0-9¹²³]) *(\..*)?$/i;
-// Characters NTFS rejects in a name, plus the ASCII control range. A backslash
-// is an ordinary character to git on Linux and a path separator on Windows.
+// NTFS rejects these. A backslash is an ordinary character to git on Linux.
 const WINDOWS_ILLEGAL_CHAR = /[<>:"|?*\\\u0000-\u001f]/;
 
 /**
@@ -124,10 +87,7 @@ export function windowsUnsafePaths(paths) {
 }
 
 /**
- * Tracked `.sh` files the index does not record as executable.
- *
- * Reads `git ls-files -s` entries (`<mode> <sha> <stage>\t<path>`). A symlink
- * (120000) is skipped: its target carries the mode that matters.
+ * Tracked `.sh` files without the executable bit. Symlinks are skipped: the target carries the mode.
  *
  * @param {string[]} entries - `git ls-files -s -z` entries.
  * @returns {string[]} Offending paths, each with its recorded mode.
@@ -147,12 +107,10 @@ export function nonExecutableShellScripts(entries) {
 
 const eolEntries = gitList(['ls-files', '--eol', '-z']);
 const stageEntries = gitList(['ls-files', '-s', '-z']);
-// One path per stage entry; a conflicted path is listed once per stage.
 const paths = [...new Set(stageEntries.map((e) => e.slice(e.indexOf('\t') + 1)))];
 
 test('git listed the tracked tree', () => {
-  // Guard the guard: an empty listing (not a git checkout, wrong cwd, a changed
-  // flag) would pass every check below by checking nothing.
+  // An empty listing would pass every check below.
   assert.ok(paths.length > 100, `expected to read the tracked tree, got ${paths.length} paths`);
   assert.ok(eolEntries.length > 100, `expected line-ending info for the tracked tree, got ${eolEntries.length} entries`);
 });
@@ -193,7 +151,7 @@ test('every tracked .sh file is executable', () => {
   );
 });
 
-// Controls: each check must fire on an offender, or a green run above means nothing.
+// Controls: each check must fire on an offender.
 
 test('control: crlfBlobs flags CRLF and mixed blobs only', () => {
   assert.deepEqual(
@@ -212,7 +170,7 @@ test('control: caseCollisions flags files and directories', () => {
   assert.deepEqual(caseCollisions(['README.md', 'docs/a.md', 'docs/b.md']), []);
   assert.deepEqual(caseCollisions(['README.md', 'readme.md']), [['README.md', 'readme.md']]);
   assert.deepEqual(caseCollisions(['Docs/a.md', 'docs/b.md']), [['Docs', 'docs']]);
-  // Composed "é" (U+00E9) against "e" plus a combining acute (U+0301).
+  // Composed "é" against "e" plus a combining accent.
   assert.deepEqual(caseCollisions(['caf\u00e9.md', 'cafe\u0301.md']), [['cafe\u0301.md', 'caf\u00e9.md']]);
 });
 

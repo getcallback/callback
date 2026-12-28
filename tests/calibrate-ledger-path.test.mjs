@@ -1,14 +1,4 @@
-// tests/calibrate-ledger-path.test.mjs — calibrate reads the status-log.tsv
-// beside the tracker, the one every writer appends to.
-//
-// loadLedgerReached() opened <workspace>/data/status-log.tsv. set-status
-// writes the ledger beside the tracker
-// (engine/lib/status-hooks.mjs statusLogPath()), and the other readers, including
-// loadClosedNoResponse() in calibrate itself, open it there. The two paths agree
-// only for the default data/applications.md. With CALLBACK_TRACKER elsewhere,
-// or the documented root-level applications.md fallback, calibrate found no
-// ledger, so a row that reached Interview before it was rejected counted as no
-// interview in its score band.
+// calibrate reads the status-log.tsv beside the tracker, where every writer appends it, not always data/.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -21,15 +11,12 @@ import { describeSpawn } from './helpers/describe-spawn.mjs';
 const dirs = [];
 after(() => { for (const dir of dirs) rmSync(dir, { recursive: true, force: true, maxRetries: 10 }); });
 
-// Two rejected rows in the >=4.5 band; the ledger says #1 reached Interview first.
 const TRACKER = '# Applications Tracker\n\n| # | Date | Company | Role | Score | Status | PDF | Report | Notes |\n'
   + '|---|---|---|---|---|---|---|---|---|\n'
   + '| 1 | 2026-09-01 | Acme Corp | Backend Engineer | 4.6/5 | Rejected | ❌ | - | |\n'
   + '| 2 | 2026-09-02 | Globex | Data Engineer | 4.7/5 | Rejected | ❌ | - | |\n';
 const LEDGER = '1\t2026-09-10\tApplied\tInterview\tset-status\t\n1\t2026-09-20\tInterview\tRejected\tset-status\t\n';
 
-// `tracker` is the tracker's path relative to the data root; `override` sets
-// CALLBACK_TRACKER to it instead of leaving resolution to the defaults.
 function topBand(tracker, { override = false } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'calibrate-ledger-'));
   dirs.push(root);
@@ -38,8 +25,7 @@ function topBand(tracker, { override = false } = {}) {
   writeFileSync(trackerPath, TRACKER);
   writeFileSync(join(dirname(trackerPath), 'status-log.tsv'), LEDGER);
   const env = { ...process.env };
-  // Inherited overrides would point the run at the developer's own files, and
-  // environment names are case-insensitive on Windows.
+  // Inherited overrides would point at real files; names are case-insensitive on Windows.
   for (const key of Object.keys(env)) if (key.toUpperCase().startsWith('CALLBACK_')) delete env[key];
   env.CALLBACK_ROOT = root;
   if (override) env.CALLBACK_TRACKER = trackerPath;

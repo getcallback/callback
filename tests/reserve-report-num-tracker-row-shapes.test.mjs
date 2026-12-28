@@ -1,12 +1,4 @@
-// Regression: the allocator must count every tracker row set-status.mjs reads.
-//
-// set-status.mjs and followup-cadence.mjs parse the tracker
-// with { allowTabs: true, allowIndentation: true }, so an indented row or one
-// whose cells are tab-separated is a live application they read and update.
-// reserve-report-num.mjs parsed the tracker without those options and skipped
-// such rows. A hand-added row (no report file) with #N in either shape was
-// invisible to it, so it could hand out N again, and merge-tracker.mjs, which
-// skips the same shapes, then added a second row #N.
+// The number allocator must count every row set-status.mjs reads, indented or tab-separated too.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -26,7 +18,6 @@ async function reserveWith(rows) {
   mkdirSync(join(dir, 'data'), { recursive: true });
   writeFileSync(join(dir, 'data/applications.md'), HEADER + [FIRST, ...rows].join('\n') + '\n');
   writeFileSync(join(dir, 'reports/001-acme-2026-12-01.md'), '# x\n');
-  // Explicit paths, so a developer's CALLBACK_* overrides cannot feed the count.
   const options = {
     rootDir: dir,
     reportsDir: join(dir, 'reports'),

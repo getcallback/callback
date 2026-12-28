@@ -1,5 +1,3 @@
-// tests/tracker-links-parens.test.mjs — Bug 4 regression: normalizeReportLink
-// must not truncate report paths that contain parentheses in the filename.
 import { join } from 'path';
 import { pathToFileURL } from 'url';
 import { pass, fail, ROOT } from './helpers.mjs';
@@ -13,7 +11,6 @@ const { normalizeReportLink } = await import(
 const trackerDir = join(ROOT, 'data');
 const repoRoot = ROOT;
 
-// Plain filename — must still work after the regex change.
 {
   const input = '[42](reports/042-acme-2026-08-31.md)';
   const result = normalizeReportLink(input, trackerDir, repoRoot);
@@ -21,7 +18,6 @@ const repoRoot = ROOT;
   else fail(`plain filename mangled: ${result}`);
 }
 
-// Filename with one level of parentheses — was truncated by the old [^)] class.
 {
   const input = '[42](reports/042-acme-(senior)-2026-08-31.md)';
   const result = normalizeReportLink(input, trackerDir, repoRoot);
@@ -29,7 +25,6 @@ const repoRoot = ROOT;
   else fail(`filename with parens truncated: "${result}"`);
 }
 
-// Non-report link — must be left untouched.
 {
   const input = '[company](https://example.com)';
   const result = normalizeReportLink(input, trackerDir, repoRoot);
@@ -37,7 +32,6 @@ const repoRoot = ROOT;
   else fail(`non-report link modified: ${result}`);
 }
 
-// Multiple links in one cell — both should normalize correctly.
 {
   const input = '[42](reports/042-foo-(bar)-2026-08-01.md) [43](reports/043-baz-2026-08-02.md)';
   const result = normalizeReportLink(input, trackerDir, repoRoot);
@@ -48,8 +42,6 @@ const repoRoot = ROOT;
   }
 }
 
-// Two levels of parentheses — the single-level pattern did not match, so the
-// link was returned unchanged instead of being made relative to the tracker.
 {
   const input = '[42](reports/042-acme-(senior-(eu))-2026-08-31.md)';
   const want = '[42](../reports/042-acme-(senior-(eu))-2026-08-31.md)';
@@ -58,8 +50,6 @@ const repoRoot = ROOT;
   else fail(`two nested levels left unnormalized: "${result}"`);
 }
 
-// An unclosed "](" earlier in the cell must not stop a later valid link from
-// being normalized — the contract is to rewrite every report link.
 {
   const input = '[note](unfinished [42](reports/042-acme-2026-08-31.md)';
   const want = '[note](unfinished [42](../reports/042-acme-2026-08-31.md)';
@@ -68,9 +58,7 @@ const repoRoot = ROOT;
   else fail(`unclosed link blocked a later one: "${result}"`);
 }
 
-// Whole table rows reach this function, so the destination scan must stop at a
-// cell boundary. A stray ')' in a later cell (here the ":)" smiley) must not
-// close an opener in an earlier cell and swallow a report link between them.
+// The scan stops at a cell boundary, so a stray ')' in a later cell cannot swallow a link.
 {
   const input = '| [note](unfinished ((draft)) | [42](reports/042-acme-2026-08-31.md) | Follow up :) |';
   const want = '| [note](unfinished ((draft)) | [42](../reports/042-acme-2026-08-31.md) | Follow up :) |';

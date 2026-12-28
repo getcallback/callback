@@ -1,12 +1,4 @@
-// tests/bom-readers.test.mjs: a UTF-8 byte-order mark (Windows Notepad,
-// PowerShell Set-Content -Encoding UTF8) must not change what a reader finds.
-//
-// The BOM sits in front of the first character of the file, so it breaks any
-// reader that treats the first line specially: the first outcome journal entry
-// header, a `## Pending` heading on line 1 and a scan
-// history header row.
-//
-// Run:  node --test tests/bom-readers.test.mjs
+// A UTF-8 byte-order mark (Windows Notepad, PowerShell) must not change what a reader finds.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { parseOutcomeJournal } from '../engine/calibrate.mjs';
@@ -20,27 +12,23 @@ test('calibrate: the first journal entry of a BOM file is read', () => {
   const want = parseOutcomeJournal(journal);
   assert.equal(want.latestType, 'rejected');
   assert.deepEqual(parseOutcomeJournal(BOM + journal), want);
-  // The BOM only ever leads the file: one inside a quote is left alone.
   assert.deepEqual(parseOutcomeJournal(journal.replace('no thanks', `a${BOM}b`)).feedback, [`a${BOM}b`]);
 });
 
 test('scan history: a BOM header row is a header, not a posting', () => {
   const tsv = 'url\tfirst_seen\tportal\ttitle\tcompany\tstatus\nhttps://boards.greenhouse.io/x/jobs/1\t2026-01-01\tgh\tEng\tX\tadded\n';
   assert.equal(scanHistoryDataLines(BOM + tsv)[0].startsWith('https://'), true);
-  // a headerless file keeps its first row
   const headerless = 'https://boards.greenhouse.io/x/jobs/1\t2026-01-01\tgh\tEng\tX\tadded\n';
   assert.equal(scanHistoryDataLines(BOM + headerless)[0].startsWith('https://'), true);
 });
 
 test('yaml: a BOM before a leading comment does not hide the document', () => {
-  // portals.yml and profile.yml both open with a comment line from their templates.
   const text = '# Portal Scanner Configuration\ntitle_filter:\n  positive: [Operations]\n';
   const want = loadYaml(text);
   assert.deepEqual(loadYaml(BOM + text), want);
   assert.deepEqual(loadYaml(BOM + text.replace(/\n/g, '\r\n')), want);
-  // A BOM-only or BOM-plus-comments file is still an empty document.
   assert.equal(loadYaml(BOM), null);
   assert.equal(loadYaml(BOM + '# only a comment\n'), null);
-  // The BOM only ever leads the file: one inside a value is left alone.
+  // The BOM only ever leads the file: one inside a value stays.
   assert.equal(loadYaml(`a: "x${BOM}y"\n`).a, `x${BOM}y`);
 });
