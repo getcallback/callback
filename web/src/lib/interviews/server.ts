@@ -4,7 +4,7 @@ import { callbackRoot } from "@/lib/callback";
 import { agent, readApplications } from "@/lib/agent/server";
 import type { Application } from "@/lib/agent/types";
 import { byQuestion } from "./words.mjs";
-import type { Code, JobRow, NewStory, PastRow, Ran, Round, RoundId, RoundSet, Session, Story, Target, Tracks } from "./types";
+import type { Code, Exercise, JobRow, NewStory, PastRow, Ran, Round, RoundId, RoundSet, Session, Story, Target, Tracks } from "./types";
 
 type StepName = "question" | "feedback" | "debrief";
 type InterviewModule = {
@@ -22,8 +22,10 @@ type InterviewModule = {
   loadTarget(n: string, root: string): (Target & { post: string; cv: string; letter: string; doubts: string[]; ask_first: string[] }) | null;
   loadStories(root: string): Story[];
   practicePlan(root: string): string;
+  exerciseNow(applications: Application[], root: string): Exercise | null;
+  comesBack(session: Session, root: string): string | null;
   planAhead(n: string, root: string): Session | null;
-  startPractice(input: { round: string | null; after: string | null; n: string | null; story: string | null; track: string | null; write: string | null }, root: string): Session;
+  startPractice(input: { round: string | null; after: string | null; n: string | null; story: string | null; short: boolean; spot: string | null; track: string | null; write: string | null }, root: string): Session;
   startReal(input: { n: string | null; company: string; round: string | null; date: string; told: string }, root: string): Session;
   startPlan(input: { n: string; date: string; round: string; hours: number; notes: string; auto: boolean }, root: string): Session;
   choosePace(id: string, straight: boolean, root: string): Promise<Session>;
@@ -47,7 +49,9 @@ export async function openSession(id: string): Promise<Session | null> {
   const [module, root] = [await interviews(), callbackRoot()];
   await module.resumeSession(id, root).catch((err) => console.error("The interview did not resume:", err)); // it can still be read
   const session = module.loadSession(id, root);
-  return session && module.viewSession(session, root);
+  if (!session) return null;
+  const view = module.viewSession(session, root);
+  return view.kind === "practice" && view.spot && view.debrief ? { ...view, back: module.comesBack(view, root) } : view;
 }
 
 /** The round of a session, as the person in it meets it, with the languages they can write it in. */
@@ -55,20 +59,21 @@ export async function roundOf(session: Session): Promise<{ round: Round; languag
   if (!session.round) return null;
   const { roundFor, languagesFor, LANGUAGES } = await interviews();
   const { ask: _ask, who: _who, ...round } = roundFor(session.round, session);
+  if (session.kind === "practice" && session.spot) round.name = "Short exercise";
   return { round, languages: Object.fromEntries(languagesFor(round).map((name) => [name, LANGUAGES[name]])) };
 }
 
 /** Everything the Interviews screen lists. `track`: the kind of work to list rounds for, when they picked one. */
-export const readInterviews = oncePerPage(async (track: string | null = null): Promise<{ rounds: RoundSet; tracks: Tracks; jobs: JobRow[]; past: PastRow[]; stories: Story[]; plan: string; applications: Pick<Application, "n" | "company" | "title" | "stage">[] }> => {
+export const readInterviews = oncePerPage(async (track: string | null = null): Promise<{ rounds: RoundSet; tracks: Tracks; jobs: JobRow[]; past: PastRow[]; stories: Story[]; plan: string; exercise: Exercise | null; applications: Pick<Application, "n" | "company" | "title" | "stage">[] }> => {
   const root = callbackRoot();
   const module = await interviews();
   const applications = await readApplications();
   const sessions = module.listSessions(root).filter(({ kind }) => kind !== "plan").map((session) => module.viewSession(session, root));
   const today = new Date().toLocaleDateString("en-CA");
   const ahead = (day: string | null) => (day && day >= today ? day : null);
-  const nameOf = (session: Session) => session.round && module.roundFor(session.round, session).name;
+  const nameOf = (session: Session) => (session.kind === "practice" && session.spot) || session.round && module.roundFor(session.round, session).name;
   return {
-    rounds: module.roundsFor({ track }, root), tracks: module.TRACKS, stories: module.loadStories(root), plan: module.practicePlan(root), applications: applications.map(({ n, company, title, stage }) => ({ n, company, title, stage })),
+    rounds: module.roundsFor({ track }, root), tracks: module.TRACKS, stories: module.loadStories(root), plan: module.practicePlan(root), exercise: module.exerciseNow(applications, root), applications: applications.map(({ n, company, title, stage }) => ({ n, company, title, stage })),
     jobs: applications.filter((entry) => entry.stage !== "closed" || entry.status === "Rejected").map(({ n, company, title, status, stage, off, signed_with, interview_on: day, interview_at: time, interview_there: there, interview_round: next, met }) => ({ n, company, title, status, booked: !signed_with && (Boolean(ahead(day)) || (stage === "interview" && !day && !off)), date: ahead(day), time, there, ...(day && day <= today ? { met: day, round: next as RoundId | null } : { met: met?.on ?? null, round: (met ? met.round : next) as RoundId | null }), closed: stage === "closed" }))
       .sort((a, b) => Number(b.booked) - Number(a.booked) || (a.date ?? "9").localeCompare(b.date ?? "9") || (a.time ?? "").localeCompare(b.time ?? "")),
     past: sessions.flatMap((s): PastRow[] => {

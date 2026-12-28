@@ -21,6 +21,14 @@ test('a job that leads people is told from one with "manager" or "lead" in its n
   assert.deepEqual(does_not.filter((title) => levelOf(title, 4) === 'manager'), []);
 });
 
+test('a short exercise is as much of a round as fits in twenty minutes', () => {
+  const { minutes, questions, ask } = roundFor('design', { track: 'backend', short: true });
+  assert.deepEqual([minutes, questions], [20, 3]);
+  assert.match(ask, /short exercise of 20 minutes, with 3 questions in all/);
+  assert.deepEqual(roundFor('recruiter', { short: true }), roundFor('recruiter'), 'one that is short already stays as it is');
+  assert.ok(Object.keys(ROUNDS).every((id) => roundFor(id, { short: true }).questions >= 1));
+});
+
 test('a grade at a bank leads nobody, and an associate or early career architect is at the start', () => {
   assert.deepEqual(['Assistant Vice President, Software Engineering', 'Associate Vice President - Data Platform', 'Software Engineering - Vice President'].map((title) => levelOf(title, 5)), ['mid', 'mid', 'mid']);
   assert.deepEqual(['VP Engineering', 'Vice President, Software Engineering'].map((title) => levelOf(title, 5)), ['manager', 'manager']);

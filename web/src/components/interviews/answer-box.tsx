@@ -9,7 +9,7 @@ import { clock } from "@/lib/interviews/words.mjs";
 
 /** Say it or type it. The words land in the same box, so either can fix the other. `below` goes between the box and its buttons. */
 export function AnswerBox({ label, describedBy, placeholder, value, onChange, dictation, onSend, below, className, children, note = true, speakFirst = false, autoFocus }: {
-  label: string; /** What the box is an answer to. */ describedBy?: string; placeholder: string; value: string; onChange: (text: string) => void; dictation: ReturnType<typeof useDictation>; onSend?: () => void; below?: React.ReactNode; className?: string; children?: React.ReactNode;
+  label: string; /** What the box is an answer to. */ describedBy?: string; placeholder: string; value: string; onChange: (text: string) => void; dictation: Omit<ReturnType<typeof useDictation>, "start"> & { start: () => unknown }; onSend?: () => void; below?: React.ReactNode; className?: string; children?: React.ReactNode;
   /** Off when where the sound goes has just been said. */
   note?: boolean; /** Speaking is the main thing to do now, so the button for it is the green one. */ speakFirst?: boolean; autoFocus?: boolean;
 }) {

@@ -19,7 +19,9 @@ import { send } from "./use-session";
 export function RealForm({ rounds, jobs, job }: { rounds: Round[]; jobs: JobRow[]; job: string | null }) {
   const router = useRouter();
   const known = (row: JobRow | undefined) => ({ n: row?.n ?? "", round: row?.round ?? "", date: row?.met ?? today() });
-  const first = { ...known(jobs.find((row) => row.n === job) ?? jobs.find((row) => row.booked && row.met) ?? jobs.find((row) => row.booked && !row.date)), company: "", link: job };
+  // A company that only sent a test has not asked them anything yet.
+  const talks = jobs.filter((row) => row.booked && /^interview$/i.test(row.status));
+  const first = { ...known(jobs.find((row) => row.n === job) ?? talks.find((row) => row.met) ?? talks.find((row) => !row.date) ?? talks[0]), company: "", link: job };
   const [told, write] = useDraft("real-interview");
   const [saved, save] = useDraft("real-interview-about");
   // What they wrote belongs to the job they wrote it for. With no words yet, a link to another job goes first.

@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import Link from "next/link";
+import { Volume2 } from "lucide-react";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Head } from "@/components/ui/head";
 import { Note } from "@/components/ui/note";
@@ -23,6 +24,7 @@ import { SessionReading } from "./session-reading";
 import { STOP } from "./round-pane";
 import { placeOf } from "./start";
 import { useSession } from "./use-session";
+import { useVoice } from "./use-voice";
 
 /** `languages` maps each language they can write in to its step of indent. `day`: when they meet this company, if it is still ahead. */
 export function PracticeScreen({ initial, round, languages, day }: { initial: Practice; round: Round; languages: Record<string, string>; day: string | null }) {
@@ -40,6 +42,7 @@ export function PracticeScreen({ initial, round, languages, day }: { initial: Pr
   return <Asking session={session} round={round} languages={languages} error={error} deleted={gone} act={act} unsent={unsent} />;
 }
 
+type Voice = ReturnType<typeof useVoice>;
 type Act = (body: Record<string, unknown>) => Promise<boolean>;
 
 /** Seconds this question has been open and in front of them. Reading feedback, or another window, does not count. */
@@ -66,6 +69,9 @@ function Asking({ session, round, languages, error, deleted, act, unsent }: { se
   const straight = Boolean(session.straight);
   const answered = turns.some((turn) => turn.answer !== null);
   const finish = (straight ? answered : turns.some((turn) => turn.feedback)) && <Button variant="ghost" onClick={() => act({ do: "debrief" })}>Finish and see how I did</Button>;
+  // Code is read, so only a round of talking is asked out loud.
+  const voice = useVoice();
+  const aloud = !round.code && voice.on;
   const gone = turns.reduce((sum, turn) => sum + (turn.spent ?? 0), 0) + (current?.answer === null ? spent : 0);
 
   // Bring a new question to the top, with the box ready to type in.
@@ -76,9 +82,9 @@ function Asking({ session, round, languages, error, deleted, act, unsent }: { se
     seen.current = turns.length;
     here.current?.scrollIntoView({ block: "start" });
     // Somebody who is choosing with the keyboard stays there, and hears the question.
-    if (here.current?.querySelector("input:focus-visible")) say(turns.at(-1)!.question.replaceAll("`", ""));
+    if (here.current?.querySelector("input:focus-visible")) { if (!aloud) say(turns.at(-1)!.question.replaceAll("`", "")); }
     else here.current?.querySelector("textarea")?.focus({ preventScroll: true });
-  }, [turns]);
+  }, [turns, aloud]);
 
   return (
     <article>
@@ -87,7 +93,8 @@ function Asking({ session, round, languages, error, deleted, act, unsent }: { se
         facts={<>
           {session.job && <span>{unnamed(`${session.job.company}, ${session.job.title}`)}</span>}
           {session.story && <span>Your story: {session.story}</span>}
-          <span>{asked === 0 ? `About ${round.questions} questions` : `Question ${asked}${last ? ", the last one" : ` of about ${round.questions}`}`}</span>
+          {session.spot && <span>To practise: {session.spot}</span>}
+          <span>{asked === 0 ? round.questions === 1 ? "One question" : `About ${round.questions} questions` : `Question ${asked}${last ? ", the last one" : ` of about ${round.questions}`}`}</span>
           <span className="tabular-nums">{timeWords(gone, round.minutes)}</span>
           {straight && answered && <span>Feedback at the end</span>}
         </>}
@@ -104,11 +111,12 @@ function Asking({ session, round, languages, error, deleted, act, unsent }: { se
           {!answered && !deleted && <Pace straight={straight} onPick={(next) => act({ do: "pace", straight: next })} />}
           {/* Nothing more comes to a deleted one. Only words they have not sent yet stay in reach. */}
           {deleted && (waiting || current?.answer !== null) ? null : waiting || !current ? <>
+            {!round.code && <Aloud voice={voice} />}
             {problems.question
               ? <Stopped problem={problems.question} what="I could not think of a question." safe="Everything so far is saved." onRetry={() => act({ do: "next" })} />
               : <Thinking>{turns.length ? "Thinking of the next question." : round.code ? "Writing a problem for you." : session.job ? session.job.company === "?" ? "Reading the post and your CV." : `Reading the ${session.job.company} post and your CV.` : "Reading your CV."} <Takes seconds={!turns.length && round.code ? 60 : 10} />{!answered && <span className="sr-only"> Until your first answer you can choose when you get feedback, just before this.</span>}</Thinking>}
             {finish && <div className="-mx-4 mt-6">{finish}</div>}
-          </> : <Current key={turns.length} turn={current} past={past} round={round} languages={languages} spent={spent} onSent={clearSpent} session={session} act={act} last={last} finish={finish} unsent={unsent} />}
+          </> : <Current key={turns.length} turn={current} past={past} round={round} languages={languages} spent={spent} onSent={clearSpent} session={session} act={act} last={last} finish={finish} unsent={unsent} voice={voice} />}
         </div>
       </div></div>
     </article>
@@ -129,6 +137,18 @@ function Pace({ straight, onPick }: { straight: boolean; onPick: (straight: bool
   );
 }
 
+/** Who asks: a voice, or the page. Its place is there before the browser has found a voice, so nothing moves. `question`: the one that is open, with what they can do about it. */
+function Aloud({ voice, question }: { voice: Voice; question?: { words: string; asked: boolean; seen: boolean; onShow: () => void } }) {
+  const { can, on, speaking, say: ask, stop, turn } = voice;
+  return (
+    <div className="mb-4 flex min-h-8 flex-wrap items-center gap-2 finger:min-h-11">
+      {on && question && <Button size="sm" variant="secondary" onClick={() => (speaking ? stop() : ask(question.words))}>{speaking ? "Stop" : question.asked ? "Hear it again" : "Hear the question"}</Button>}
+      {on && question && !question.seen && <Button size="sm" variant="secondary" onClick={question.onShow}>Show the question</Button>}
+      {can && !(on && question && !question.seen) && <Button size="sm" variant="secondary" onClick={() => { turn(!on); if (!on && !question) ask("I will ask you out loud."); }}>{on ? "Ask me in writing" : <><Volume2 aria-hidden className="size-4" /> Ask me out loud</>}</Button>}
+    </div>
+  );
+}
+
 function Thinking({ children }: { children: React.ReactNode }) {
   return (
     <div role="status">
@@ -138,8 +158,8 @@ function Thinking({ children }: { children: React.ReactNode }) {
   );
 }
 
-function Current({ turn, past, round, languages, spent, onSent, session, act, last, finish, unsent }: {
-  turn: Turn; past: Turn[]; round: Round; languages: Record<string, string>; spent: number; onSent: () => void; session: Practice; act: Act; last: boolean; finish: React.ReactNode; unsent: React.RefObject<boolean>;
+function Current({ turn, past, round, languages, spent, onSent, session, act, last, finish, unsent, voice }: {
+  turn: Turn; past: Turn[]; round: Round; languages: Record<string, string>; spent: number; onSent: () => void; session: Practice; act: Act; last: boolean; finish: React.ReactNode; unsent: React.RefObject<boolean>; voice: Voice;
 }) {
   const { id, working, problems } = session;
   const [text, write] = useDraft(`answer-${id}`);
@@ -157,7 +177,21 @@ function Current({ turn, past, round, languages, spent, onSent, session, act, la
   /** Theirs, and nowhere but here. The code a follow-up starts from has been sent already. */
   const typed = turn.answer === null && Boolean(text.trim() || (round.code && code !== given));
   useEffect(() => { unsent.current = typed; return () => { unsent.current = false; }; });
-  const dictation = useDictation();
+  const heard = useDictation();
+  // Only one of the two talks at a time: the microphone opens once the question is over, and closes when they want to hear it again.
+  const { say: speak, stop: hush, quietThen } = voice;
+  const dictation = { ...heard, start: () => quietThen(() => void heard.start()) };
+  const open = turn.answer === null;
+  const aloud = voice.on && !round.code && open;
+  const [seen, setSeen] = useState(false);
+  const [asked, setAsked] = useState(false);
+  const { stop: stopListening } = heard;
+  const ask = useCallback(() => { stopListening(); setAsked(true); speak(turn.question); }, [stopListening, speak, turn.question]);
+  // A page they have only just opened says nothing by itself: the browser would not let it, and it would startle them.
+  useEffect(() => {
+    if (aloud && navigator.userActivation?.hasBeenActive !== false) ask();
+    return hush;
+  }, [aloud, ask, hush]);
   // One green button: say something, then send it.
   const speakFirst = dictation.supported && !round.code && !text.trim();
 
@@ -180,11 +214,12 @@ function Current({ turn, past, round, languages, spent, onSent, session, act, la
     const repeat = (event: KeyboardEvent) => {
       if (event.code !== "KeyQ" || !event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
       event.preventDefault();
-      say(turn.question.replaceAll("`", ""));
+      if (aloud) ask();
+      else say(turn.question.replaceAll("`", ""));
     };
     document.addEventListener("keydown", repeat);
     return () => document.removeEventListener("keydown", repeat);
-  }, [turn.question]);
+  }, [turn.question, aloud, ask]);
 
   const { feedback } = turn;
   // Sending folds the editor away and the page jumps, so bring them to the verdict when it comes.
@@ -197,13 +232,15 @@ function Current({ turn, past, round, languages, spent, onSent, session, act, la
     }
     told.current = Boolean(feedback);
   }, [feedback]);
+  const hidden = aloud && !seen && !voice.failed;
   return (
     <div>
+      {!round.code && open && <Aloud voice={{ ...voice, say: ask }} question={{ words: turn.question, asked, seen: !hidden, onShow: () => setSeen(true) }} />}
       <div className="space-y-6">
         {turn.again && <p className="text-sm text-quiet">Second try. Use what you just read, in your own words.</p>}
-        <h2 id={question} className={turn.question.length > 200 ? "whitespace-pre-line text-pretty text-lg leading-relaxed" : "text-xl font-semibold md:text-2xl"}><Coded text={turn.question} /></h2>
+        <h2 id={question} className={turn.question.length > 200 && !hidden ? "whitespace-pre-line text-pretty text-lg leading-relaxed" : "text-xl font-semibold md:text-2xl"}>{hidden ? voice.speaking ? "Listen to the question." : asked ? "Your turn. Take your time." : "Your question is ready." : <Coded text={turn.question} />}</h2>
         <p id={again} className="sr-only">Press Alt and Q, or Option and Q on a Mac, to hear the question again.</p>
-        {turn.real && <WhereFrom real={turn.real} />}
+        {turn.real && !hidden && <WhereFrom real={turn.real} />}
         {problem && round.code && (
           <FoldRow title="The problem" className="space-y-4">
             <p className="whitespace-pre-line"><Coded text={problem.question} /></p>
@@ -214,7 +251,7 @@ function Current({ turn, past, round, languages, spent, onSent, session, act, la
         {screen && !(round.starts && !problem && turn.answer === null && code) && <CodeLines label="On the screen" text={screen} />}
         {turn.answer === null ? <>
           <AnswerBox
-            label={round.code ? "What you say as you work" : "Your answer"} describedBy={`${question} ${again}`} placeholder={round.code && !turn.follow_up ? "Say your approach and what it costs, as you would out loud." : "Answer as you would in the interview."} value={text} onChange={write} dictation={dictation} onSend={answer}
+            label={round.code ? "What you say as you work" : "Your answer"} describedBy={hidden ? again : `${question} ${again}`} placeholder={round.code && !turn.follow_up ? "Say your approach and what it costs, as you would out loud." : "Answer as you would in the interview."} value={text} onChange={(words) => { hush(); write(words); }} dictation={dictation} onSend={answer}
             note={past.length === 0} speakFirst={speakFirst} className={round.code ? "min-h-24" : undefined} below={round.code && <div className="mt-4"><CodeBox describedBy={question} value={code} onChange={writeCode} language={language} languages={languages} onLanguage={writeLanguage} onSend={answer} />{turn.runs && <RunCode id={id} code={{ language, text: code }} runs={turn.runs} />}</div>}
           >
             <Button variant={speakFirst ? "secondary" : "primary"} onClick={answer} disabled={!ready}>{sending ? "Sending" : session.straight && last ? "Send answer and finish" : "Send answer"}</Button>

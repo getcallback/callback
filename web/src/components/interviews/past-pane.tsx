@@ -13,8 +13,8 @@ import { Pane, PaneLoading } from "./pane";
 import { SessionReading } from "./session-reading";
 import { send, useSession } from "./use-session";
 
-/** One past round or interview, opened from the list. */
-export function PastPane({ id, name, onGone }: { id: string; name: string | null; onGone: () => void }) {
+/** One past round or interview, opened from the list. `days`: when they meet each company, by the number of its application. */
+export function PastPane({ id, name, days, onGone }: { id: string; name: string | null; days: Record<string, string | null>; onGone: () => void }) {
   const [session, setSession] = useState<Practice | Real | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [tries, setTries] = useState(0);
@@ -30,12 +30,12 @@ export function PastPane({ id, name, onGone }: { id: string; name: string | null
   }, [id, tries]);
   if (problem) return <div className="page-edge page-top"><Note kind="problem" title={problem} action={<Button size="sm" variant="secondary" onClick={() => setTries((n) => n + 1)}>Try again</Button>} /></div>;
   if (!session) return <PaneLoading />;
-  return session.kind === "practice" && !session.ended ? <Unfinished session={session} name={name ?? "Practice"} onGone={onGone} /> : <Finished session={session} name={name} onGone={onGone} />;
+  return session.kind === "practice" && !session.ended ? <Unfinished session={session} name={name ?? "Practice"} onGone={onGone} /> : <Finished session={session} name={name} day={days[session.job?.n ?? ""] ?? null} onGone={onGone} />;
 }
 
-function Finished({ session: initial, name, onGone }: { session: Practice | Real; name: string | null; onGone: () => void }) {
+function Finished({ session: initial, name, day, onGone }: { session: Practice | Real; name: string | null; day: string | null; onGone: () => void }) {
   const { session, error, gone, act } = useSession(initial);
-  return <SessionReading session={session} roundName={name} act={act} error={error} gone={gone} inList onDeleted={onGone} />;
+  return <SessionReading session={session} day={day} roundName={name} act={act} error={error} gone={gone} inList onDeleted={onGone} />;
 }
 
 function Unfinished({ session, name, onGone }: { session: Practice; name: string; onGone: () => void }) {

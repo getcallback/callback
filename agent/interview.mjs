@@ -11,7 +11,8 @@ import { startApart } from '../engine/lib/computer.mjs';
 import { acquireDirLock, releaseOrWarn } from '../engine/lib/dir-lock.mjs';
 import { localToday } from '../engine/lib/local-today.mjs';
 import { contentLines, findField, parseStories, splitStoryBlocks, STORY_FIELDS } from '../engine/lib/story-bank.mjs';
-import { loadApplications } from './applications.mjs';
+import { loadApplications, stillAhead } from './applications.mjs';
+import { pickExercise, RULE, sameQuestion, weakSpots } from './exercise.mjs';
 import { flat, saysNothing } from './grounding.mjs';
 import { loadPost } from './job-reads.mjs';
 import { loadLibrary, turnedDown } from './library.mjs';
@@ -22,7 +23,7 @@ import { checksFor, runTests } from './interview-code.mjs';
 import { payToAsk } from './offer.mjs';
 import { languageFor, languagesFor, levelOf, likelyRounds, ROUNDS, roundFor, startWith, trackOf, TRACKS } from './rounds.mjs';
 import { OLD } from './claude.mjs';
-import { aboutTalk, plus } from './timeline.mjs';
+import { aboutTalk, dayWords, plus } from './timeline.mjs';
 import { addWork, alive, isBack, listWork, TRY_AGAIN_MS, workId } from './work.mjs';
 import { byQuestion } from '../web/src/lib/interviews/words.mjs';
 
@@ -156,6 +157,7 @@ export function loadStories(root) {
   }));
 }
 
+/** A plan of their own, when they keep one there. Callback does not write it. */
 export const practicePlan = (root) => readText(path.join(root ?? getCallbackRoot(), 'interview-prep', 'practice-plan.md'));
 
 function reportSection(n, letter, root) {
@@ -209,7 +211,7 @@ export function loadTarget(n, root) {
     asks: payToAsk(kit, entry.row, root),
     ask_first: kit?.evaluation?.ask_first ?? [],
     // What lies in front of the interviewer: the page and the letter for this job, and what its first reader doubted.
-    cv: kit?.cv ? pageText(readJson(path.join(root ?? getCallbackRoot(), kit.cv.json))) : '', letter: [kit?.letter, ...openAnswers(kit).map((a) => `On the form: ${a.question}\n${a.answer}`)].filter(Boolean).join('\n\n'), doubts: kit?.cv?.review ? [...kit.cv.review.doubts.map(({ doubt }) => doubt), `They would ask first: ${kit.cv.review.first_question}`] : [],
+    cv: kit?.cv?.json ? pageText(readJson(path.join(root ?? getCallbackRoot(), kit.cv.json))) : '', letter: [kit?.letter, ...openAnswers(kit).map((a) => `On the form: ${a.question}\n${a.answer}`)].filter(Boolean).join('\n\n'), doubts: kit?.cv?.review ? [...kit.cv.review.doubts.map(({ doubt }) => doubt), `They would ask first: ${kit.cv.review.first_question}`] : [],
     test: kit?.test?.check ? { brief: kit.test.brief, ...kit.test.check } : null,
     research: kit?.research ?? null, notes: kit?.evaluation ? '' : reportSection(entry.n, 'F)', root), post: (entry.job_id && loadPost(entry.job_id, root)) || '',
   };
@@ -238,6 +240,38 @@ export function roundsFor({ target = null, track = null }, root) {
     start, carry_on: carry?.round === start.id ? carry.id : null,
   };
 }
+
+const at = ({ company }) => (company && company !== '?' ? ` at ${company}` : '');
+/** Where a weak spot came from, or how it went last. */
+const lastTime = ({ day, well, at: { real, round, job } }, who) => (well ? `It went well on ${dayWords(day)}, so this is to keep it.` : real ? `This went badly in your interview${at(job)} on ${dayWords(day)}.` : `It was weak in your practice on ${dayWords(day)} (${roundFor(round, who).name}${job ? at(job).replace(/^ at /, ', ') : ''}).`);
+
+/**
+ * The short exercise for a day with nothing urgent, in words, or null. One a day, and none while an interview or an offer is ahead: those have a practice of their own.
+ * @param {object[]} applications from applicationsNow
+ */
+export function exerciseNow(applications, root, day = localToday()) {
+  if (applications.some((a) => stillAhead(a, day) || (a.stage === 'offer' && !/hired/i.test(a.status)))) return null;
+  const sessions = listSessions(root).map((s) => ({ ...s, score: sessionScore(s) }));
+  // One they have met already can invite them again before one that has not answered yet.
+  const jobs = applications.filter((a) => /^(applied|interview)$/.test(a.stage) && !a.scam).sort((a, b) => Number(b.stage === 'interview') - Number(a.stage === 'interview') || (b.applied ?? '').localeCompare(a.applied ?? ''));
+  let last = null;
+  const targetOf = (n) => (last?.n === n ? last : (last = loadTarget(n, root)));
+  const found = pickExercise({ sessions, jobs, day, open: (n) => applications.some((a) => a.n === n && a.stage !== 'closed'), roundsOf: (n) => { const { likely } = roundsFor({ target: targetOf(n) }, root); return { likely, held: likely.filter((round) => round.held).map(({ id }) => id) }; } });
+  if (!found) return null;
+  const { id = null, spot, round, n, why } = found;
+  const target = n ? targetOf(n) : null;
+  const who = { ...(target ?? someone(null, root)), short: true };
+  const { name, minutes, questions, code } = roundFor(round, who);
+  const place = target ? `${target.title}${at(target)}` : null;
+  return {
+    id, n, round, spot: spot?.what ?? null, minutes,
+    title: spot?.what ?? (place ? `${name}, for ${place}` : name),
+    why: id ? 'You stopped in the middle of it. I kept your place.' : spot ? `${lastTime(spot, who)} ${RULE}` : `${why} ${code ? 'You write code and say what you are thinking.' : `About ${questions} questions, spoken or typed.`}`,
+  };
+}
+
+/** The day that what this exercise was about comes back, or null once it is over. */
+export const comesBack = ({ spot }, root) => weakSpots(listSessions(root)).find(({ what }) => sameQuestion(what, spot))?.due ?? null;
 
 /** The round to practise after a real interview. When they did not say which one it was and none is booked, I cannot tell what comes next, so it is a mix of everything. */
 function roundAfter({ round, date, job, track, level }, root) {
@@ -313,18 +347,18 @@ const jobOf = (target) => target && { n: target.n, company: target.company, titl
 
 const lastLanguage = (root) => listSessions(root).flatMap((s) => s.turns ?? []).findLast((t) => t.code && t.code.language !== 'SQL')?.code.language;
 
-/** `story` is the title of a saved story they want to practise telling. `track` is the kind of work, when there is no job. `write` is the language they picked for code. `after` is the real interview it follows, in place of a round. */
-export function startPractice({ round: picked, after = null, n = null, story = null, track = null, write = null }, root) {
+/** `story` is the title of a saved story they want to practise telling. `short`: one short exercise, about `spot` when it is there: something that went badly before. `track` is the kind of work, when there is no job. `write` is the language they picked for code. `after` is the real interview it follows, in place of a round. */
+export function startPractice({ round: picked, after = null, n = null, story = null, short = false, spot = null, track = null, write = null }, root) {
   const held = after && loadSession(after, root);
   const round = held ? roundAfter(held, root) : picked;
   if (!ROUNDS[round]) throw new Error('Pick a round to practise.');
   const target = n ? loadTarget(n, root) : null;
   if (n && !target) throw new Error('That application is no longer on your list. Pick another one, or practise without a job.');
   if (round === 'full' && !target) throw new Error('The whole interview needs a job. Pick one, or pick a single round.');
-  const who = target ? { track: target.track, level: target.level, ...(round === 'pay' && target.offer && { offer: true }) } : someone(track, root);
+  const who = { ...(target ? { track: target.track, level: target.level, ...(round === 'pay' && target.offer && { offer: true }) } : someone(track, root)), ...(short && { short }) };
   const { code, ...rules } = roundFor(round, who);
   const language = !code ? null : languagesFor(rules).includes(write) ? write : languageFor(rules, { last: lastLanguage(root), cv: history(root), track: who.track });
-  return save({ id: newId(), kind: 'practice', at: new Date().toISOString(), round, ...who, language, story, ...(held && { after }), job: jobOf(target), turns: [], next: null, wants_next: true, ended: null, debrief: null, working: {}, problems: {} }, root);
+  return save({ id: newId(), kind: 'practice', at: new Date().toISOString(), round, ...who, language, story, ...(spot && { spot }), ...(held && { after }), job: jobOf(target), turns: [], next: null, wants_next: true, ended: null, debrief: null, working: {}, problems: {} }, root);
 }
 
 /** `straight`: no stop after an answer, and all feedback at the end. A practice they have begun to answer stays as it is. */

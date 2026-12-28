@@ -337,7 +337,7 @@ test('the debrief numbers questions as the screen does, and is shown a title it 
   const { id } = startPractice({ round: 'projects' }, root);
   renameStory('The second story', 'The 40 page file', root);
   const turn = (question, again) => ({ question, again, tests: 't', follow_up: false, answer: 'it was fine', feedback: { ...feedback, stronger: '', score: 3 } });
-  await change(id, () => ({ turns: [turn('What did you build?', false), turn('What did you build?', true), turn('What broke?', false)], ended: 'now' }), root);
+  await change(id, () => ({ turns: [turn('What did you build?', false), turn('What did you build?', true), turn('What broke?', false)], ended: new Date().toISOString() }), root);
   const debrief = { move_on: 'no', headline: 'h', ready: [], not_ready: [], improved: [], work_on: [], stories: [{ story: 'The [number to confirm] page file', use_for: 'u', add: null }], new_story: { theme: 'People', title: 'A fine day', situation: 'It was fine.', task: 'Fine.', action: 'I hired three designers and moved the office to Lisbon.', result: 'Fine.', reflection: 'Yours to add', good_for: 'people' } };
   await writeDebrief(id, root, async ({ prompt, check }) => {
     assert.match(prompt, /QUESTION 1\. What did you build\?[\s\S]+QUESTION 1, try 2\. The same question again\.[\s\S]+QUESTION 2\. What broke\?/);
@@ -661,7 +661,7 @@ test('a comment they wrote in their code is their word, and one they were given 
   const root = rootWith(t);
   const { id } = startPractice({ round: 'coding' }, root);
   const code = '# the shop pays twice when the bank is slow\n# before real wages i would run it next to the old numbers for a month\ndef pay(): ...';
-  await change(id, () => ({ turns: [{ question: 'Fix it.', shown: '# the shop pays twice when the bank is slow', tests: 't', follow_up: false, again: false, answer: 'done', code: { language: 'Python', text: code }, feedback: { works: 'yes', verdict: 'v', fix: 'f', score: 3 } }], ended: 'now' }), root);
+  await change(id, () => ({ turns: [{ question: 'Fix it.', shown: '# the shop pays twice when the bank is slow', tests: 't', follow_up: false, again: false, answer: 'done', code: { language: 'Python', text: code }, feedback: { works: 'yes', verdict: 'v', fix: 'f', score: 3 } }], ended: new Date().toISOString() }), root);
   const debrief = (says, from) => ({ move_on: 'no', headline: 'h', ready: [], not_ready: [], improved: [], stories: [], new_story: null, work_on: [{ what: 'How careful you are', kind: 'told_badly', how: 'Say it out loud three times.', better: { asks_about: 'them', sentences: [said(says, from)] } }] });
   const mine = debrief('Before real wages I would run it next to the old numbers for a month.', 'before real wages i would run it next to the old numbers for a month');
   const wrong = [];
@@ -921,7 +921,7 @@ test('a question from a real interview is offered once, and the turn keeps who r
 test('what was told badly gets better words, and what was never done gets something to build', async (t) => {
   const root = rootWith(t);
   const { id } = startPractice({ round: 'projects' }, root);
-  await change(id, () => ({ turns: [{ question: 'How good is the search?', tests: 't', follow_up: false, again: false, answer: 'it was fine', feedback: { ...feedback, stronger: null, score: 2 } }], ended: 'now' }), root);
+  await change(id, () => ({ turns: [{ question: 'How good is the search?', tests: 't', follow_up: false, again: false, answer: 'it was fine', feedback: { ...feedback, stronger: null, score: 2 } }], ended: new Date().toISOString() }), root);
   const words = { asks_about: 'them', sentences: [said('My search service is used by 12 teams, with 91% recall.', 'search service used by 12 teams, with 91% recall')] };
   const badly = { what: 'The recall number', kind: 'told_badly', how: 'Say it out loud three times.', better: words };
   const never = { what: 'A cost for each search', kind: 'never_done', how: 'Measure what 100 searches cost. An hour.', better: null };
@@ -954,7 +954,7 @@ test('today or tomorrow, a practice leaves one exercise of ten minutes at most, 
     const day = plus(localToday(), away);
     saveKit('7', { company: 'Lumen Labs', title: 'Engineer', interview_on: day }, root);
     const { id } = startPractice({ round: 'projects', n: '7' }, root);
-    await change(id, () => ({ turns: [{ question: 'How good is the search?', tests: 't', follow_up: false, again: false, answer: 'it was fine', feedback: { ...feedback, stronger: null, score: 2 } }], ended: 'now' }), root);
+    await change(id, () => ({ turns: [{ question: 'How good is the search?', tests: 't', follow_up: false, again: false, answer: 'it was fine', feedback: { ...feedback, stronger: null, score: 2 } }], ended: new Date().toISOString() }), root);
     await writeDebrief(id, root, async ({ schema, prompt, check }) => {
       assert.equal(schema.properties.work_on.maxItems, most, `${away} days before`);
       assert.equal(/at most 10 minutes/.test(prompt), most === 1);
@@ -964,6 +964,28 @@ test('today or tomorrow, a practice leaves one exercise of ten minutes at most, 
     });
     assert.equal(Boolean(restWords(day, true)?.includes('one short exercise')), most === 1);
   }
+});
+
+test('a short exercise is about one weak spot, and one that went well is counted by its number in the list', async (t) => {
+  const root = rootWith(t);
+  const spot = 'Saying the result first';
+  const { id } = startPractice({ round: 'projects', short: true, spot }, root);
+  await thinkOfQuestion(id, root, async ({ system, check }) => {
+    assert.ok(system.includes(`every question tests this, each from a new angle, and none of them names it:\n- ${spot}`));
+    const made = { question: 'What changed for the teams?', follow_up: false, tests: 'Whether the result comes first', real: null };
+    assert.equal(check(made, 0), null);
+    return made;
+  });
+  await change(id, () => ({ turns: [{ question: 'What changed for the teams?', tests: 't', follow_up: false, again: false, answer: 'They found it at once', feedback: { ...plain, score: 4 } }], next: null, wants_next: false, ended: new Date().toISOString() }), root);
+  const debrief = (improved) => ({ ...summary, improved, work_on: [{ what: 'Naming the number', kind: 'habit', how: 'Say it aloud twice.', better: null }] });
+  await writeDebrief(id, root, async ({ schema, prompt, check }) => {
+    assert.equal(schema.properties.work_on.maxItems, 1);
+    assert.ok(prompt.includes(`1. ${spot}`));
+    assert.match(check(debrief([{ spot: 2, shows: 'You said it first.' }]), 0), /weak spot 2, and the list goes from 1 to 1/);
+    return debrief([{ spot: 1, shows: 'You said it first.' }]);
+  });
+  const { improved, handled } = loadSession(id, root).debrief;
+  assert.deepEqual([improved, handled], [['You said it first.'], [spot]]);
 });
 
 test('after a real interview the next round opens, and starts from what that one showed', async (t) => {
