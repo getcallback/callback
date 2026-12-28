@@ -6,7 +6,7 @@ import test from 'node:test';
 
 const root = mkdtempSync(path.join(os.tmpdir(), 'callback-settle-'));
 process.env.CALLBACK_ROOT = root;
-const { dates, followSigning, itTook, lastDay, planFirstDays, saveSettle, settling, signedFor } = await import('../../agent/settle.mjs');
+const { dates, datesToCheck, followSigning, itTook, lastDay, planFirstDays, saveSettle, settling, signedFor } = await import('../../agent/settle.mjs');
 const { saveKit } = await import('../../agent/kits.mjs');
 const { loadApplications } = await import('../../agent/applications.mjs');
 const { screenNow } = await import('../../agent/today.mjs');
@@ -117,6 +117,29 @@ test('each stage follows from what they told me, and undoing it goes back', () =
   saveSettle('7', { done: { id: 'pf', on: true } }, root);
   assert.deepEqual(saveSettle('7', { done: { id: 'letters', on: false } }, root).settle.done, ['pf']);
   assert.throws(() => saveSettle('7', { last_day: '2027-02-31' }, root), /as a date/);
+});
+
+test('before a background check, the dates on the CV they sent are held against each other and against their own CV', () => {
+  const person = (experience, sent = null, education = []) => {
+    put('config/profile.yml', 'location:\n  country: India\n');
+    put('data/cv-approved.json', { candidate: { name: 'Tara Quill' }, experience, education });
+    if (sent) put('output/lumen/cv.json', { candidate: {}, experience: sent, education });
+    saveKit('8', { company: 'Lumen Labs', cv: sent ? { json: 'output/lumen/cv.json' } : null }, root);
+    return datesToCheck('8', 'Lumen Labs', root);
+  };
+  const job = (company, dates, role = 'Engineer') => ({ company, role, dates, bullets: [] });
+  const asks = (...given) => person(...given).jobs.map(({ ask }) => ask.join(' '));
+  assert.equal(person([]), null);
+  assert.deepEqual(asks([job('Kitebird Labs', 'Mar 2024 - Now'), job('Oakline', 'Jan 2022 - Feb 2024')]), ['', ''], 'one after the other is nothing to ask about');
+  const [now, first] = asks([job('Kitebird Labs', 'Mar 2024 - Now'), job('Oakline', '2021 - 2023')]);
+  assert.deepEqual([now, /only a year/.test(first)], ['', true]);
+  assert.match(asks([job('Kitebird Labs', 'Mar 2024 - Now'), job('Oakline', 'Jan 2022 - Jun 2024')])[0], /begins before Oakline ends/);
+  const gap = [job('Kitebird Labs', 'Mar 2024 - Now'), job('Oakline', 'Jan 2021 - Aug 2023')];
+  assert.match(asks(gap)[0], /^6 months lie between Oakline and this job/);
+  assert.deepEqual([asks([gap[0], job('', 'Sep 2023 - Feb 2024', 'Career break'), gap[1]])[0], asks(gap, null, [{ year: '2023 - 2024' }])[0]], ['', ''], 'a break or a degree says already what they did');
+  const { sent, jobs, left_out: left } = person([job('Kitebird Labs', 'Apr 2024 - Now'), job('Brindle', 'Jan 2020 - Dec 2020')], [job('Kitebird Labs', 'Mar 2024 - Now')]);
+  assert.deepEqual([sent, jobs[0].dates, /Your own CV now says Apr 2024 - Now/.test(jobs[0].ask[0]), left], [true, 'Mar 2024 - Now', true, ['Brindle, Jan 2020 - Dec 2020']]);
+  assert.match(person([job('Kitebird Labs', 'three years')]).jobs[0].ask[0], /cannot read/);
 });
 
 test('someone who leaves no job, or lives where I know no rules, gets only what holds for them', () => {

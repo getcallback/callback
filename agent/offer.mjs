@@ -143,21 +143,21 @@ export function shortfall({ paid, whole, currency }, stated, { minimum, currency
   return post && `${post.what} is ${post.by} under the least their post named, which was ${post.words}.`;
 }
 
-/** The pay they already named to this company: in the form, or in the engine's own notes for this row of the tracker. */
+/** The pay they already named to this company: in the form, in the engine's own notes for this row of the tracker, or on the phone. */
 export function namedPay(kit, row, root = getCallbackRoot()) {
   const noted = getStatedObservations(parseObservations(readText(observationsPath(root))), row).at(-1);
   const { question, answer } = kit?.answers?.find((a) => asksFigure(a.question) && /ctc|salary|compensation|\bpay\b/i.test(a.question) && /\d/.test(a.answer)) ?? {};
+  if (!answer && !noted) return kit?.replies?.find(({ call, kept, scam, told_pay: pay }) => call && kept && !scam && pay)?.told_pay ?? null;
   // A number box names its currency in the question: "Expected salary (USD)".
   const home = question && currencyIn(question);
-  if (answer || !noted) return (home && readPay(answer, { home, own: true })?.words) || (answer ?? null);
+  if (answer) return (home && readPay(answer, { home, own: true })?.words) || answer;
   const words = `${noted.amount} ${noted.currency === 'UNKNOWN' ? '' : noted.currency ?? ''}`.trim();
   return readPay(words, { own: true })?.words ?? words;
 }
 
 /** The one figure that every letter and every practice for this company asks for: what they named to it, or else what I told them to ask for, or null. Never one of their private figures. `low` is for a year. */
-export function payToAsk(kit, row, root = getCallbackRoot()) {
-  const talk = payTalk(kit, root);
-  const secret = privatePay(root);
+export function payToAsk(kit, row, root = getCallbackRoot(), secret = privatePay(root)) {
+  const talk = payTalk(kit, root, secret);
   for (const words of [namedPay(kit, row, root), talk.on && talk.asks]) {
     const pay = words && theirPay(words, talk.currency);
     if (pay && !leakedPay(words, secret, 0)) return { words: pay.per === 'year' && words !== talk.asks ? `${sayMoney(pay.low, pay.currency, pay.high)}${pay.covers === 'fixed' ? ' fixed' : ''}` : words, low: pay.low, currency: pay.currency };

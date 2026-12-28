@@ -5,7 +5,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { SIGNED_OUT } from '../../agent/claude.mjs';
 import { halfDone } from '../../agent/interview.mjs';
-import { copyDue, daysSinceVisit, notToday, stuck, today, todayNow, visited, whileAway } from '../../agent/today.mjs';
+import { copyDue, daysSinceVisit, naukriDue, notToday, pauseNow, screenNow, setPause, stuck, today, todayNow, visited, whileAway } from '../../agent/today.mjs';
 import { avoider } from '../../agent/jobs.mjs';
 import { cannotSave } from '../../agent/work.mjs';
 
@@ -205,6 +205,31 @@ test('any page counts as a visit, and what passed while they were away waits unt
   assert.deepEqual([says('2026-01-23'), says('2026-01-24')], ['You were away for 10 days.', null], 'it stays for that day');
 });
 
+test('a break asks nothing until the day they are back, and then says once what passed', (t) => {
+  const root = mkdtempSync(path.join(os.tmpdir(), 'today-break-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  mkdirSync(path.join(root, 'data'));
+  const now = (day) => Date.parse(`${day}T12:00:00`);
+  const applications = [application({ job_id: 'a' }), application({ n: '2', company: 'Kite', stage: 'interview', status: 'Interview' })];
+  const says = (day, list = applications) => todayNow({ applications: list, jobs: [job] }, root, { visit: true, now: now(day) });
+  for (const wrong of ['2026-01-05', '2026-01-04', 'soon', '2028-01-01']) assert.throws(() => setPause(wrong, root, '2026-01-05'), /Choose a day/);
+  setPause('2026-01-15', root, '2026-01-05');
+  assert.deepEqual([says('2026-01-06').next.kind, says('2026-01-06').waiting, says('2026-01-06').list, says('2026-01-06').questions], ['interview', [], [], []], 'only what another person waits for');
+  assert.match(says('2026-01-06', applications.slice(0, 1)).next.title, /^You are taking a break until /);
+  for (const day of ['2026-01-06', '2026-01-14']) visited(root, { day, onToday: true });
+  assert.equal(says('2026-01-14').away, null, 'looking in does not end it');
+  setPause('2026-01-16', root, '2026-01-14');
+  assert.deepEqual(pauseNow(root, '2026-01-15'), { from: '2026-01-05', until: '2026-01-16' }, 'a new last day keeps the first one');
+  const back = says('2026-01-16');
+  assert.deepEqual([pauseNow(root, '2026-01-16'), back.next.kind === 'quiet', back.away.title.startsWith('You took a break of 11 days.')], [null, false, true]);
+  visited(root, { day: '2026-01-16', onToday: true });
+  assert.deepEqual([says('2026-01-16').away !== null, says('2026-01-17').away], [true, null], 'it stays for that day');
+  setPause('2026-01-25', root, '2026-01-20');
+  setPause(null, root, '2026-01-20');
+  assert.equal(says('2026-01-20').away, null, 'one taken back on its first day never was');
+  assert.equal(screenNow({ applications: applications.slice(0, 1), jobs: [job], now: now('2026-01-20') }, root).next.kind, 'ready');
+});
+
 test('after a while away I say that I found nothing only when I looked', () => {
   const line = (looked, over) => whileAway({ since: '2026-01-05', day: '2026-01-15', applications: [], jobs: [], looked, ...over }).lines[0];
   assert.deepEqual([line('2026-01-12T07:00'), line('2026-01-05T07:00'), line(null)], ['I found nothing new worth your time.', ...Array(2).fill('I have not looked for new jobs since you were last here.')]);
@@ -367,6 +392,25 @@ test('Today speaks of an old copy, or of none, on one day and then not for thirt
   assert.deepEqual([said('2026-04-03', null), said('2026-05-01', null)], [null, null]);
   assert.equal(said('2026-05-02', '2026-04-20T12:00:00'), null, 'the copy is new');
   assert.equal(said('2026-05-21', '2026-04-20T12:00:00'), 'The copy of your files is 31 days old.');
+});
+
+test('a profile on Naukri gets one line on a quiet day, and none again for a month', (t) => {
+  const root = mkdtempSync(path.join(os.tmpdir(), 'today-naukri-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  for (const folder of ['config', 'data']) mkdirSync(path.join(root, folder));
+  const lives = (country) => writeFileSync(path.join(root, 'config', 'profile.yml'), `location:\n  country: ${country}\n`);
+  const pasted = (copied) => writeFileSync(path.join(root, 'data', 'profiles.json'), JSON.stringify({ copied }));
+  const said = (day, visit = true) => naukriDue(root, day, { visit }) !== null;
+  lives('India');
+  pasted({ 'linkedin.about': { text: 'x', on: '2026-01-01' } });
+  assert.equal(said('2026-03-01'), false, 'no profile there');
+  pasted({ 'naukri.summary': { text: 'x', on: '2026-01-01' }, 'naukri.headline': { text: 'x', on: '2026-02-10' } });
+  assert.deepEqual([said('2026-03-01'), said('2026-03-12', false), said('2026-03-12'), said('2026-03-12'), said('2026-03-13'), said('2026-04-10'), said('2026-04-11')], [false, true, true, true, false, false, true]);
+  lives('Germany');
+  assert.equal(said('2026-06-01'), false);
+  lives('India');
+  setPause('2026-06-20', root, '2026-06-01');
+  assert.equal(todayNow({ applications: [], jobs: [] }, root, { now: Date.parse('2026-06-02T12:00') }).naukri, null, 'never on a break');
 });
 
 test('someone whose permit ends hears how many applications a week keep them on time, and only jobs that need a sponsor count', (t) => {

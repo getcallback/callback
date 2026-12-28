@@ -2,15 +2,17 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { localToday } from '../engine/lib/local-today.mjs';
 import { toSettle, untrue } from './claims.mjs';
 import { askClaude } from './claude.mjs';
 import { whoHires } from './companies.mjs';
-import { asksLess, bannedPhrase, employerLinks, flat, guessedPronoun, leakedPay, nameIn, plainPauses, problems, sharedWords, withoutGaps, within } from './grounding.mjs';
+import { asksLess, bannedPhrase, employerLinks, flat, guessedPronoun, leakedPay, nameIn, otherPay, plainPauses, problems, sharedWords, withoutGaps, within } from './grounding.mjs';
 import { marketRules } from './market.mjs';
 import { plainName } from './jobs.mjs';
 import { currentEmployers, firstName } from './network.mjs';
 import { aboutPay, asksPresentPay } from '../web/src/lib/apply/sensitive-questions.mjs';
 import { toWhom } from '../web/src/lib/applications.mjs';
+import { leftOpen } from '../web/src/lib/calls.mjs';
 import { namesPay } from '../web/src/lib/money.mjs';
 import { approvedCv, forbiddenPhrases, hidePrivatePay, keepsPay, neverSay, noticeWords, privatePay, profileSections, TEMPLATE, voice, whatTheyEarn, whyLooking } from './person.mjs';
 import { knownOf, theirWords } from './told.mjs';
@@ -31,12 +33,27 @@ const A_DAY = /\b(?:mon|tues|wednes|thurs|fri|satur|sun)day\b|\bdeadline\b|\b(?:
 
 const MESSAGE_SCHEMA = { type: 'object', additionalProperties: false, required: ['subject', 'note', 'body'], properties: { subject: { type: ['string', 'null'] }, note: { type: ['string', 'null'], description: `Only on LinkedIn: what goes with the invitation, under ${LINKEDIN_LIMIT - 10} characters` }, body: { type: 'string' } } };
 
-/** What this company wrote before `now`, newest first. A message that reads like a scam is not from it. */
-export const wroteBefore = ({ replies = [] }, now = '') => replies.filter(({ text, scam }) => text && !scam && text.trim() !== now.trim()).slice(0, 5).map(({ text }) => text.slice(0, 3000)).join('\n\n---\n\n');
+/** What to ask in the note after a call, when nobody named it on the phone. */
+const STILL_OPEN = { day: 'on which day they want to talk', time: 'at which hour they want to talk', due: 'by which day they want the task back', hear: 'by when the engineer will hear from them' };
+/** The note after a phone call. The company has never seen the engineer's notes of it, so they are no message from it. */
+function afterCall({ kind, facts = [], ...notes }, { interview_on: on, interview, hear_by }) {
+  const agreed = notes.interview?.on && notes.interview.on === on ? `They agreed to talk on ${dayWords(on)}${interview?.at ? ` at ${interview.at}` : ''}.` : '';
+  const open = leftOpen({ ...notes, kind, hear_by: notes.hear_by ?? hear_by });
+  return { agreed, pay: facts.filter(({ about }) => about === 'pay').map(({ quote }) => quote).join('\n'), asks: [
+    'The engineer talked with the company on the phone, and <notes_of_the_call> holds what they typed for themselves. The company has not seen it. Write the short email that puts in writing what was agreed: thanks for the call in half a sentence, the next step with its day and hour, and what each side said it will send or do. Three or four sentences, and no example of their work.',
+    'What is only a thought, a doubt or a wish of theirs in the notes stays out, and so does what they earn now. Agree to nothing that the notes do not say they agreed to.', notes.signed && `They talked with ${notes.signed}, so greet that person by name.`, agreed,
+    kind === 'offer' && 'The company made an offer on the phone. Thank it for that, say neither yes nor no, and ask for the offer in writing, with the day by which it wants an answer.',
+    open && `Nobody said ${STILL_OPEN[open]}, so ask that in one sentence.`,
+  ].filter(Boolean).join(' ') };
+}
+
+/** What this company wrote before `now`, newest first. A message that reads like a scam is not from it, and neither are their notes of a call. */
+export const wroteBefore = ({ replies = [] }, now = '') => replies.filter(({ text, scam, call }) => text && !scam && !call && text.trim() !== now.trim()).slice(0, 5).map(({ text }) => text.slice(0, 3000)).join('\n\n---\n\n');
 
 /** What has happened with this company, as the application has it. */
 const talkOf = (on, about) => `${dayWords(on)}${about?.round_name ? `, ${about.round_name}` : ''}${about?.with?.length ? `, with ${about.with.join(' and ')}` : ''}.`;
-const soFar = ({ interview_on: on, interview, met, test, hear_by: by, offered }) => [
+const soFar = ({ interview_on: on, interview, met, test, hear_by: by, offered, replies = [] }) => [
+  ...replies.filter(({ call, kept, scam }) => call && kept && !scam).map(({ at, facts }) => hidePrivatePay(`They talked on the phone on ${dayWords(localToday(new Date(at)))}. ${facts.map(({ says }) => says).join(' ')}`)),
   met && `The interview before: ${talkOf(met.on, met)}`, on && `Their interview: ${talkOf(on, interview)}`,
   test?.sent && `They sent the test on ${dayWords(test.sent)}.`, by && `The company said it would write by ${dayWords(by)}.`,
   offered && 'The company made them an offer.',
@@ -85,7 +102,11 @@ export async function writeMessage({ job, post = '', purpose, channel, person = 
   const choice = !times.length ? '' : picked ? `Of the times the company offers, the engineer takes ${picked}. Say yes to that one, in these words.\n`
     : none ? 'None of the times the company offers works for the engineer. Say so in one short sentence without a reason, and ask for others, with a gap in square brackets for the times that suit them.\n'
       : `The engineer picks one of the offered times after you have written. Say yes to it with the gap ${TIME_GAP}, exactly once and in these words. It turns into words such as "${times[0].theirs}", so write no day, hour or time zone beside it, and leave no other gap for the time.\n`;
+  const notes = purpose === 'reply' ? job.replies?.find(({ call, text }) => call && text.trim() === received.trim()) : null;
+  const talk = notes && afterCall(notes, job);
   const before = purpose === 'reply' ? wroteBefore(job, received) : '';
+  /** What the company knows of pay because it said so itself. */
+  const theirs = talk ? talk.pay : received;
   const hush = purpose === 'reply' && aboutPay(received) && !aboutPay(note) && keepsPay();
   const against = purpose === 'reply' && job.against?.length ? `What they propose goes against what the engineer needs: ${job.against.join(' ')} Do not agree to that part. Ask for what would work instead.\n` : '';
   const form = answers.filter((a) => a.needs_you && a.answer && !asksPresentPay(a.question));
@@ -93,10 +114,10 @@ export async function writeMessage({ job, post = '', purpose, channel, person = 
   const sent = [job.applied !== null && job.letter, ...(job.messages ?? []).map((message) => message.body), ...(job.people?.found ?? []).filter((one) => one.message?.sent && (purpose !== 'intro' || one.name === person?.name)).map(({ message }) => message.body)].filter(Boolean).join('\n\n');
   const about = hidePrivatePay([whyLooking(), profileSections(['Claims To Keep Out', ...(purpose === 'reply' ? ['Your Negotiation Scripts', 'Your Location Policy'] : [])]), noticeWords(), knownOf()].filter(Boolean).join('\n\n'));
   const facts = theirWords(about);
-  const said = `${facts} ${note} ${against} ${told} ${sent} ${carries} ${more} ${has} ${picked ?? ''} ${soFar(job)} ${job.applied ? dayWords(job.applied) : ''} ${purpose === 'reply' ? job.asks?.words ?? '' : ''}`;
-  const prompt = `${PURPOSES[purpose]}: ${job.title} at ${whoHires(job.company)}. Channel: ${channel}.${job.applied ? ` They applied on ${dayWords(job.applied)}.` : job.applied === null ? ' They have not applied yet.' : ''}\n${to?.name ? `To: ${to.name}${to.title ? `, ${to.title}` : ''}. ${to.how ? KNOWN[to.how](to) : to.notes ?? ''}` : talkedWith.length ? `To: ${talkedWith.join(' and ')}, who held the interview. Greet them by name.` : 'To: the hiring team.'}\n${purpose === 'intro' && /^https:/.test(job.url) ? `The job's page: ${job.url}\n` : ''}${note ? `The engineer adds: ${note}` : ''}\n${soFar(job)}\n${more || has ? `${more}${has}\n` : ''}${carries ? `They went over the interview afterwards. The thank-you carries:\n${carries}\n` : ''}${taken ? 'The engineer is already taken at the time of this interview.\n' : ''}${hush ? 'What the engineer earns now is private.\n' : ''}${choice}${against}${purpose === 'reply' && job.asks ? `They ask this company for ${job.asks.words}. That figure stands in place of the one in the script.\n` : purpose === 'reply' && job.evaluation?.pay?.more ? `This job pays more than the script asks for (${job.evaluation.pay.more}), so what they expect is a gap for them to fill.\n` : ''}${told && `What they told this company on its form:\n${form.map((a) => `- ${a.question} ${a.answer}`).join('\n')}\n`}\n${sent ? `<already_sent>\n${sent}\n</already_sent>\n\n` : ''}${others ? `<sent_to_others_there>\n${others}\n</sent_to_others_there>\n\n` : ''}${before ? `${within('they_wrote_before', before)}\n\n` : ''}${received ? `${within('they_wrote', received.slice(0, 9000))}\n\n` : ''}<post>\n${post.slice(0, 9000)}\n</post>`;
+  const said = `${facts} ${note} ${against} ${told} ${sent} ${carries} ${more} ${has} ${picked ?? ''} ${talk?.agreed ?? ''} ${soFar(job)} ${job.applied ? dayWords(job.applied) : ''} ${purpose === 'reply' ? job.asks?.words ?? '' : ''}`;
+  const prompt = `${talk ? 'Confirm what was agreed on a phone call' : PURPOSES[purpose]}: ${job.title} at ${whoHires(job.company)}. Channel: ${channel}.${job.applied ? ` They applied on ${dayWords(job.applied)}.` : job.applied === null ? ' They have not applied yet.' : ''}\n${to?.name ? `To: ${to.name}${to.title ? `, ${to.title}` : ''}. ${to.how ? KNOWN[to.how](to) : to.notes ?? ''}` : talkedWith.length ? `To: ${talkedWith.join(' and ')}, who held the interview. Greet them by name.` : 'To: the hiring team.'}\n${purpose === 'intro' && /^https:/.test(job.url) ? `The job's page: ${job.url}\n` : ''}${note ? `The engineer adds: ${note}` : ''}\n${talk ? `${talk.asks}\n` : ''}${soFar(job)}\n${more || has ? `${more}${has}\n` : ''}${carries ? `They went over the interview afterwards. The thank-you carries:\n${carries}\n` : ''}${taken ? 'The engineer is already taken at the time of this interview.\n' : ''}${hush ? 'What the engineer earns now is private.\n' : ''}${choice}${against}${purpose === 'reply' && job.asks ? `They ask this company for ${job.asks.words}. That figure stands in place of the one in the script.\n` : purpose === 'reply' && job.evaluation?.pay?.more ? `This job pays more than the script asks for (${job.evaluation.pay.more}), so what they expect is a gap for them to fill.\n` : ''}${told && `What they told this company on its form:\n${form.map((a) => `- ${a.question} ${a.answer}`).join('\n')}\n`}\n${sent ? `<already_sent>\n${sent}\n</already_sent>\n\n` : ''}${others ? `<sent_to_others_there>\n${others}\n</sent_to_others_there>\n\n` : ''}${before ? `${within('they_wrote_before', before)}\n\n` : ''}${received ? `${talk ? within('notes_of_the_call', hidePrivatePay(received.slice(0, 9000))) : within('they_wrote', received.slice(0, 9000))}\n\n` : ''}<post>\n${post.slice(0, 9000)}\n</post>`;
   // What the company named is no secret to it, and neither is what they earn where they ask me to say it.
-  const secret = (from) => privatePay().filter((n) => !leakedPay(`${before}\n${received}`, [n], from) && !(leakedPay(note, [n], from) && whatTheyEarn().includes(n)));
+  const secret = (from) => privatePay().filter((n) => talk || !leakedPay(`${before}\n${received}`, [n], from) && !(leakedPay(note, [n], from) && whatTheyEarn().includes(n)));
   const known = {
     own: `${facts}\n${note}\n${told}`, said, given: `${facts} ${prompt}`, typed: `${note} ${carries}`, secret: secret(), company: job.company, to: `${job.title} ${to?.name ?? ''}`, offer: Boolean(hand) || purpose === 'withdraw', asked: purpose !== 'withdraw' && (Boolean(job.offered ?? job.offer) || /\boffer/i.test(received)),
     // A time or a day in their email can be agreed to. A share in it ("87%") is no result of the engineer's.
@@ -108,8 +129,9 @@ export async function writeMessage({ job, post = '', purpose, channel, person = 
     check: ({ subject, note: invitation, body }) => problems(
       invites !== Boolean(invitation) && (invites ? 'on LinkedIn, `note` holds the line that goes with the invitation.' : '`note` is only for a first message on LinkedIn, so it must be null.'),
       ['follow_up', 'chase', 'withdraw', 'after_no', 'more_time', 'sooner'].includes(purpose) && /\[[^\]]+\]/.test(body) && 'it has a gap in brackets, and they send this one as it stands. Write it without.',
-      purpose === 'reply' && asksLess(body, job.asks, `${before}\n${received}`),
-      aboutPay(received) && leakedPay(body, secret(1000), 1000), // a smaller bare figure in a whole message is a day or a team
+      purpose === 'reply' && asksLess(body, job.asks, `${before}\n${theirs}`),
+      talk && otherPay(body, `${theirs}\n${job.asks?.words ?? ''}`),
+      (talk || aboutPay(received)) && leakedPay(body, secret(1000), 1000), // a smaller bare figure in a whole message is a day or a team
       hush && /\[[^\]]*\bearn/i.test(body) && 'what they earn now is private. Leave that question out, and the gap for it too.',
       taken && !/\[[^\]]+\]/.test(body) && 'they are already taken at the time of this interview. Do not say yes to it: ask for another time, with a gap in square brackets for the times that suit them.',
       ...(carries.match(/\[[^\]]+\]/g) ?? []).filter((gap) => !flat(body).includes(flat(gap))).map((gap) => `only they can say what stands in ${gap}. Leave that gap in the message, in the same words.`),

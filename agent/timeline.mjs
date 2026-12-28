@@ -124,7 +124,8 @@ export function whoWaits({ status, entry, kit, applied, owes, wrote, been, test,
   const day = (date) => midSentence(shortDay(date, new Date(`${today}T12:00`)));
   const when = (date) => (/^(today|tomorrow|yesterday)$/.test(day(date)) ? day(date) : `on ${day(date)}`);
   const you = (since) => ({ on: 'you', since, line: `They are waiting for you.${since ? ` ${since}.` : ''}` });
-  const theyWrote = (reply) => `${reply.dated ? 'They wrote' : 'You showed me their message'} ${when(wroteOn(reply))}`;
+  const how = (reply) => (reply?.call ? 'You talked' : reply?.dated ? 'They wrote' : 'You showed me their message');
+  const theyWrote = (reply) => `${how(reply)} ${when(wroteOn(reply))}`;
   if (wrote) return kit.replies[0].answer ? you(theyWrote(kit.replies[0])) : null;
   const answered = word && sentSince(sent, word).length > 0;
   if (at === 'offer') {
@@ -136,7 +137,7 @@ export function whoWaits({ status, entry, kit, applied, owes, wrote, been, test,
   }
   if (owes) return you(word && theyWrote(asked ?? word));
   const task = test && kit?.replies?.find((reply) => reply.kept && !reply.scam && reply.test);
-  if (test) return you(task ? `${task.dated ? 'They sent' : 'You showed me'} the test ${when(wroteOn(task))}` : null);
+  if (test) return you(task ? `${task.call ? 'They told you about' : task.dated ? 'They sent' : 'You showed me'} the test ${when(wroteOn(task))}` : null);
   if (at === 'responded' && !word) return you(null);
   const meet = at === 'interview' ? kit?.interview_on : null;
   if (meet && !been) return { on: null, since: `You meet ${when(meet)}`, line: 'Nobody is waiting until you meet.' }; // the card under it has the day
@@ -144,7 +145,7 @@ export function whoWaits({ status, entry, kit, applied, owes, wrote, been, test,
   const promised = kit?.hear_by && !(mine > kit.hear_by) ? `They said they would write by ${day(kit.hear_by)}` : null;
   if (at === 'interview' && !meet && !answered && !promised && !calledOff(kit) && !testIn(kit, word)) return null; // they have not told me the day
   // The last thing that happened. On one day, what stands later here came later.
-  const [last, what] = [[applied, 'You applied'], [word && wroteOn(word), word?.dated ? 'They wrote' : 'You showed me their message'], [meet, 'You met'], [kit?.test?.sent, 'You sent the test in'], [mine, 'You wrote']].filter(([date]) => date).sort(([a], [b]) => a.localeCompare(b)).at(-1);
+  const [last, what] = [[applied, 'You applied'], [word && wroteOn(word), how(word)], [meet, 'You met'], [kit?.test?.sent, 'You sent the test in'], [mine, 'You wrote']].filter(([date]) => date).sort(([a], [b]) => a.localeCompare(b)).at(-1);
   const since = promised ?? `${what} ${when(last)}`;
   return { on: 'them', since, line: `You are waiting for them. ${since}.` };
 }

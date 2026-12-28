@@ -47,7 +47,7 @@ const Part = ({ id, title, side, open, children }: { id: string; title: string; 
 const over90 = ({ start_on: start }: Settling) => Boolean(start) && Date.parse(today()) - Date.parse(start!) > 90 * 86_400_000;
 
 /** From a signed offer to being settled in: one thing to do now, and the rest to look up. */
-export function Settle({ n, settling: s }: { n: string; settling: Settling }) {
+export function Settle({ n, settling: s, dates }: { n: string; settling: Settling; /** Their dates are listed further down. */ dates: boolean }) {
   const router = useRouter();
   const [problem, setProblem] = useState<string | null>(null);
   const put = async (path: string, method: string, body: object) => {
@@ -79,7 +79,7 @@ export function Settle({ n, settling: s }: { n: string; settling: Settling }) {
       <div>
         {s.letters.map((letter) => <Part key={letter.id} id={letter.id} title={letter.name} open={letter.id === (s.gap !== null && s.gap < 0 ? "start" : "resign")}><Letter letter={letter} /></Part>)}
         {s.stage === "start" && (s.plan || !over90(s)) && <Plan n={n} s={s} />}
-        <Papers s={s} save={save} />
+        <Papers s={s} save={save} dates={dates} />
         {s.careful.length > 0 && s.stage !== "start" && (
           <Part id="careful" title="What to be careful with" open={false}>
             <ul className="rows">{s.careful.map(({ what, link }) => <li key={what}>{what} <span className="text-sm"><RuleLink link={link} /></span></li>)}</ul>
@@ -142,7 +142,7 @@ const Letter = ({ letter: { note, subject, body } }: { letter: Settling["letters
 
 const WHEN = { old: (s: Settling) => `Get these from ${s.now?.company}`, before: () => "Do these before your last day", new: (s: Settling) => unnamed(`For your start at ${s.company}`) };
 
-function Papers({ s, save }: { s: Settling; save: Save }) {
+function Papers({ s, save, dates }: { s: Settling; save: Save; dates: boolean }) {
   // Ticked at once, and put back when it did not save.
   const [ticked, setTicked] = useState<Record<string, boolean>>({});
   const isDone = (id: string) => ticked[id] ?? s.done.includes(id);
@@ -162,6 +162,7 @@ function Papers({ s, save }: { s: Settling; save: Save }) {
               <span className="min-w-0"><span className={isDone(id) ? "text-quiet line-through" : "font-medium"}>{what}</span><span className="block text-sm text-quiet">{why}</span></span>
             </label>
             {link && <p className="pl-8 text-sm"><RuleLink link={link} /></p>}
+            {id === "check" && dates && <p className="pl-8 text-sm"><a href="#dates" className="link">See your dates, job by job</a></p>}
           </li>
         ))}
       </ul>

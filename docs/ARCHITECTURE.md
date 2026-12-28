@@ -28,9 +28,9 @@ How Callback is put together. [DATA_CONTRACT.md](DATA_CONTRACT.md) says which fi
 4. **Prepare.** `agent/cv.mjs`, `agent/letter.mjs` and `agent/application.mjs` write. `agent/claims.mjs`, `agent/grounding.mjs` and `engine/verify-cv-facts.mjs` refuse a draft that says something the history does not. `engine/build-cv-html.mjs` and `engine/generate-pdf.mjs` make the PDF.
 5. **Find who to write to.** `agent/people.mjs` searches the web for who leads the team and who hires for it, and keeps only people whose name and employer stand in what the search gave back. `agent/message.mjs` writes to the first of them. People the user knows come first: `agent/network.mjs` finds them in the LinkedIn connections the user gave, and `agent/ask.mjs` writes to them.
 6. **Apply.** The app opens the employer's form in its own browser and fills it in (`agent/form.mjs`, `web/src/lib/apply/`). The person checks it and presses the button.
-7. **Follow up.** `engine/set-status.mjs` is the only way a status changes. Replies, interviews, tests and offers each have their module in `agent/`. After a month without a word, `agent/no-answer.mjs` puts an application aside, and brings it back when they write.
+7. **Follow up.** `engine/set-status.mjs` is the only way a status changes. Replies, interviews, tests and offers each have their module in `agent/`. After a month without a word, `agent/no-answer.mjs` puts an application aside, and brings it back when they write. When a recruiter calls, `agent/call.mjs` puts what helps on one page without asking Claude, and `agent/reply.mjs` reads the notes of the call as it reads a message.
 
-`agent/morning.mjs` does steps 1 to 5 every day, on a Mac, on Windows or on Linux with systemd, once the person says yes to it.
+`agent/morning.mjs` does steps 1 to 5 every day, on a Mac, on Windows or on Linux with systemd, once the person says yes to it. It rests after they sign, and during a break they planned (`setPause` in `agent/today.mjs`), until the day they are back.
 
 ## The two layers
 

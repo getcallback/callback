@@ -77,7 +77,7 @@ export type Company = {
 export type Work = {
   id: string; kind: string; subject: string; label: string; status: "queued" | "running" | "waiting" | "done" | "failed"; step: string | null;
   addedAt: string; startedAt?: string; endedAt?: string; /** Why it failed, or what it waits for. */ error?: string | null; /** They stopped it themselves. */ stopped?: boolean; /** It failed, and trying again cannot help. */ final?: boolean; /** They have opened what came of it. */ seen?: boolean; resets?: string | null; result?: Record<string, unknown> | null;
-  /** What was asked for, as it was sent. */ input?: { wish?: string; said?: string; name?: string; auto?: boolean } | null;
+  /** What was asked for, as it was sent. */ input?: { wish?: string; said?: string; name?: string; auto?: boolean; /** What I read is their notes of a phone call. */ call?: boolean } | null;
 };
 
 /** Another company is still deciding: the day this one wants an answer, the day to ask for, and who the others are. */
@@ -132,6 +132,8 @@ export type Application = {
   test: { what: string | null; due: string | null; hours_left: number | null; on: string | null; soon: boolean; /** They meet this company first. */ later?: boolean } | null;
   /** They wrote, I read it, and the user has not saved it. */
   wrote: boolean;
+  /** What waits to be saved or answered is a phone call, from the user's own notes. */
+  called?: boolean;
   /** My answer to what they wrote is still to be sent. */
   owes: boolean;
   /** They signed with this company, and this application never went out. `staying`: it is where they work already. */
@@ -184,6 +186,7 @@ export type Message = { subject: string | null; body: string; doubts?: Doubt[]; 
 
 /** What a company wrote, as I read it. `kept` once the user saved what it sets. */
 export type Reply = {
+  /** It is no message, but the user's own notes of a phone call. The rest of this line is only on one of those. */ call?: boolean; /** They told the company no on it. */ declined?: boolean; facts?: { about: "pay" | "rounds" | "job"; says: string; quote: string }[]; /** The pay they named on it. */ told_pay?: string;
   at: string; /** The day the message itself names as its own. */ dated?: string | null; text: string; from: string | null; /** The name under it. Not on one read before I looked for it. */ signed?: string | null; kind: "interview" | "test" | "offer" | "rejection" | "question" | "receipt" | "other"; /** Not on one read before I looked for it. */ scam?: boolean; /** Somebody else wrote it in their name. */ posed?: boolean; status: string | null; meaning: string; quote: string;
   interview: Interview | null; test: { what: string; hand_in: string | null; on: string | null; at: string | null } | null;
   /** The first day at work they say is settled, when it is not the one I have. */ start_on?: { on: string; quote: string }; hear_by: string | null; answer_by?: string | null; answer_at?: string | null; asks: string[]; /** What in it goes against their limits, in sentences. */ against?: string[]; answer: boolean; clash: string | null; kept: string | null; /** A clear no, saved as it came. */ by_itself?: true; /** What a no says about how it ended. Not on one read before I asked. */ ended?: { talked: boolean; reason: string | null; quote: string | null };
@@ -270,6 +273,8 @@ export type PayTalk = {
 type RuleLink = { name: string; url: string; unread?: boolean } | null;
 export type FirstDays = { proof: string; parts: { when: string; goal: string; steps: { do: string; from: { from: string; note: string; quote: string | null } | null }[] }[]; ask: string[]; from_interviews: boolean };
 /** From a signed offer to the first 90 days. `now`: the job they leave. `gap`: days between the last day and the start. */
+/** The jobs on the CV a company got, as a background check reads them. */
+export type JobDates = { /** From the CV this company got, not the one they have now. */ sent: boolean; papers: string; jobs: { company: string; role: string; dates: string; ask: string[] }[]; left_out: string[] };
 export type Settling = {
   /** They stay where they work: with it come only `company` and `looking`. */ keeps?: boolean; /** What has to be settled before they resign. */ wait: string; /** Where they need a visa for this job, in their own words. */ visa: string | null; probation_ends: string | null;
   company: string; looking: boolean; now: { company: string; role: string } | null; country: string; stage: "resign" | "notice" | "start"; start_on: string | null; notice_days: number | null; last_day: string | null; resign_by: string | null; gap: number | null; resigned_on: string | null;
@@ -278,4 +283,4 @@ export type Settling = {
 
 export type ProfileField = { key: string; name: string; text: string; note: string | null; count: number; doubts: Doubt[]; most?: number; state: "new" | "copied" | "changed"; on: string | null };
 /** Their profiles on other sites. `behind`: the CV has changed since I wrote them. `again`: how many texts they pasted that have changed. */
-export type Profiles = { at: string; checked: string; changes: string[]; behind: boolean; again: number; sites: { id: string; name: string; open: string; fields: ProfileField[]; seen: { says: string; source: string | null } | null }[] };
+export type Profiles = { at: string; checked: string; changes: string[]; behind: boolean; again: number; sites: { id: string; name: string; open: string; fields: ProfileField[]; seen: { says: string; source: string | null } | null; /** Why to open it now and then. */ active?: { says: string; source: string } }[] };

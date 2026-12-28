@@ -593,6 +593,13 @@ export function asksLess(text, asks, theirs) {
   return less ? `it names ${less.said}, and the figure they ask this company for is ${asks.words}. Name that one, or none.` : null;
 }
 
+/** Pay in a text that must name none but what stands in `allowed`. */
+export function otherPay(text, allowed) {
+  const amounts = amountsIn(allowed);
+  const other = moneyIn(text).find((one) => !one.bare && !backed(one, amounts));
+  return other ? `it names ${other.said}. The only pay it may name is what the company said, or what the engineer asks this company for.` : null;
+}
+
 /** @param {number[]} amounts from `privatePay` @param {number} [from] 0 for the answer to a question about pay, where every figure is pay, also a bare "62" */
 export function leakedPay(text, amounts, from) {
   return hasPrivate(text, amounts, from) ? 'it reveals a private pay figure. Name only the pay they ask for in their negotiation script.' : null;
