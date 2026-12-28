@@ -27,7 +27,7 @@ import { afterEdit, countGaps, hasFigure, thinLines, TOPICS, withDates } from '.
 import { reasonsToPass } from './corrections.mjs';
 import { flat, historyLines, sharedWords } from './grounding.mjs';
 import { habitsFound, limitsFound, passPatterns, plain as plainRule, teach, waysOf } from './habits.mjs';
-import { asOneStep, allKits, isUnsaved, loadKit, readJson, readText, sameQuestion, saveKit, scamFrom, takes, writeWhole } from './kits.mjs';
+import { asOneStep, allKits, isUnsaved, loadKit, readJson, readText, sameQuestion, saveKit, scamFrom, seeKit, takes, writeWhole } from './kits.mjs';
 import { lastChanges } from './jobs.mjs';
 import { markThese, stillOld, writeMarked } from './more-on-cvs.mjs';
 import { reasonsFor, stageReached } from './outcome.mjs';
@@ -237,7 +237,7 @@ const metDaysAgo = (root) => (justMet(root) ? null : readJson(path.join(root, 'd
 
 /** What the study of a job would have to know about them, and their history does not say. */
 function studyAsks({ n, stage, late, found, job_id: job, company }, root) {
-  const ask = /^(ready|looked)$/.test(stage) && !late && !found && loadKit(n, root)?.evaluation?.ask_you;
+  const ask = /^(ready|looked)$/.test(stage) && !late && !found && seeKit(n, root)?.evaluation?.ask_you;
   return ask ? [{
     kind: 'study', id: `study:${slug(ask)}`, company, href: `/applications/${n}`, what: ask, why: `It can change what I think of the job at ${company}, and only you know.`,
     choices: [], words: { label: 'Your answer', type: 'text' }, otherwise: 'I judge it by what your CV says.', done: 'I keep it with your history, and I am weighing this job again with it.', to: { ask, job, company },
@@ -264,7 +264,7 @@ const KINDS = {
   fact: {
     weight: 80,
     from({ applications, ready, closes, root }) {
-      const open = ready.filter((a) => !a.doubt && !a.late).flatMap((a) => (loadKit(a.n, root)?.answers ?? []).filter((q) => isFact(q) && !q.answer).map((q) => ({ ...q, a })));
+      const open = ready.filter((a) => !a.doubt && !a.late).flatMap((a) => (seeKit(a.n, root)?.answers ?? []).filter((q) => isFact(q) && !q.answer).map((q) => ({ ...q, a })));
       const asked = [...Map.groupBy(open, (q) => sameQuestion(q.question)).entries()].map(([same, all]) => {
         const names = all.map(({ a }) => a.company);
         return { ...factQuestion({ same, question: all[0].question, options: all[0].options, company: names[0] }), now: true, by: closes(all[0].a), href: `/applications/${all[0].a.n}`, why: `${few(names)} ${new Set(names).size === 1 ? 'asks' : 'ask'} on the form, and only you know.` };
@@ -369,7 +369,7 @@ const KINDS = {
   line: {
     weight: 90,
     // The other lines on a CV I am writing again are asked too, so one rewrite can settle them all.
-    from: ({ applications, ready, closes, root }) => [...Map.groupBy([...ready, ...applications.filter((a) => a.untrue && !a.after)].filter((a) => !a.doubt).flatMap((a) => (loadKit(a.n, root)?.cv?.new_wording ?? []).map((line) => ({ a, line }))), ({ line }) => line)].map(([line, on]) => ({
+    from: ({ applications, ready, closes, root }) => [...Map.groupBy([...ready, ...applications.filter((a) => a.untrue && !a.after)].filter((a) => !a.doubt).flatMap((a) => (seeKit(a.n, root)?.cv?.new_wording ?? []).map((line) => ({ a, line }))), ({ line }) => line)].map(([line, on]) => ({
       id: `line:${slug(line)}`, now: true, by: closes(on[0].a), company: on[0].a.company, href: `/applications/${on[0].a.n}/cv`, quote: line.replace(/\s+(?=[,.;:])/g, ''),
       what: 'Is this true of you?', why: `I put it on your ${on.length > 1 ? 'CVs' : 'CV'} for ${few(on.map(({ a }) => a.company))} in new words, and your history does not say it clearly.`,
       choices: [yes('Yes, it is true'), { value: 'fix', say: 'Not quite', words: { label: 'What is true?' } }, no('No, take it out')], otherwise: 'It stays there, and you can change it before you send it.',
@@ -405,7 +405,7 @@ const KINDS = {
   doubt: {
     weight: 70,
     from: ({ applications, closes, root }) => applications.filter((a) => (a.scam ? !a.wrote : a.doubt && !a.late && !a.after && (a.stage === 'ready' || (a.stage === 'looked' && a.found && a.score >= WORTH_APPLYING)))).flatMap((a) => {
-      const kit = loadKit(a.n, root) ?? {};
+      const kit = seeKit(a.n, root) ?? {};
       const { evaluation } = kit;
       if (a.scam) return [{
         id: `scam:${scamFrom(kit).at}`, now: true, by: null, company: a.company, href: `/applications/${a.n}#messages`, link: 'Read their message',

@@ -21,7 +21,7 @@ import { renameSyncWithRetry } from '../engine/lib/rename-retry.mjs';
 import { isOld, readAccounts, signedIn, wasRefused } from './account.mjs';
 import { awayIn, BUSY, claudeIsAway, ClaudeLimitError, MISSING, OLD, OUT, whyAway } from './claude.mjs';
 import { tidyReads } from './job-reads.mjs';
-import { asOneStep, isUnsaved, readJson, readText, writeWhole } from './kits.mjs';
+import { asOneStep, isUnsaved, readJson, readShared, readText, writeWhole } from './kits.mjs';
 import { isOnline, NO_LINE } from './online.mjs';
 
 const AT_ONCE = 5;
@@ -104,7 +104,7 @@ function listIn(folder) {
     if (err.code === 'ENOENT') return [];
     throw err;
   }
-  return names.map((name) => readJson(path.join(folder, name))).filter(Boolean)
+  return names.map((name) => readShared(path.join(folder, name))).filter(Boolean)
     .sort((a, b) => b.addedAt.localeCompare(a.addedAt));
 }
 export const listWork = (root) => listIn(workDir(root));
