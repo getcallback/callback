@@ -160,8 +160,8 @@ export function factsOf(m) {
   const asHome = (name) => (!name || sameCountry(name, country) ? country : name); // "USA" on the last page, and "United States" in an answer
   const from = !where?.remote ? [] : where.remote_from?.length ? [...new Set(where.remote_from.map(asHome))] : [country];
   const atHome = from.includes(country) || where?.cities?.some((city) => [country, intro?.city, ...(intro?.cities ?? [])].includes(city));
-  // A CV can open with a whole address. An employer needs the city and the country of it, and a form asks for the city by itself.
-  if (/\d/.test(contact.location) && intro?.city && country) contact.location = `${intro.city}, ${country}`;
+  // A CV can open with a whole address, and somebody without a CV tells me where they live in another place. An employer needs the city and the country, and a form asks for the city by itself.
+  if (!contact.location || (/\d/.test(contact.location) && intro?.city && country)) contact.location = [sameCountry(country, intro?.country ?? '') && intro?.city, country].filter(Boolean).join(', ');
   const abroad = where?.cities?.some((city) => [intro?.abroad?.country, ...(intro?.abroad?.cities ?? [])].includes(city));
   const countries = [...new Set([...(atHome && country ? [country] : []), ...from.filter(Boolean), ...(abroad ? [intro.abroad.country] : []), ...all('countries').map(asHome)])];
   // Pay is asked for in the money of the place they want to work in, and employers are looked for there.
@@ -424,7 +424,7 @@ const ROUNDS = 2;
 export const doubtsOf = ({ intro, cv, fixes = [] }) => [...(fixes.filter(({ earlier }) => !earlier).length < ROUNDS ? intro?.unsure ?? [] : []).map(({ what }) => what), ...(cv?.check ?? [])];
 
 /** What they are told when I leave their street out. */
-const withoutStreet = (m, { contact }) => (contact.location === contactFrom(m.cv.markdown).location ? null : `Your CV gives your street. I will take it out and write only “${contact.location}”, because an employer needs no more before an offer.`);
+const withoutStreet = (m, { contact }) => (['', contact.location].includes(contactFrom(m.cv.markdown).location) ? null : `Your CV gives your street. I will take it out and write only “${contact.location}”, because an employer needs no more before an offer.`);
 
 /* Their files */
 
