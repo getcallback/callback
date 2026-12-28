@@ -51,7 +51,8 @@ export function commandLine(pid) {
     asked.set(pid, { said, at: Date.now() });
     return said;
   }
-  try { return MAC ? spawnSync('ps', ['-o', 'command=', '-p', String(pid)], { encoding: 'utf8' }).stdout : readFileSync(`/proc/${pid}/cmdline`, 'utf8').replaceAll('\0', ' '); } catch { return ''; }
+  // Without a language, as for what the system starts, ps writes the "ë" of a folder in signs of its own.
+  try { return MAC ? spawnSync('ps', ['-o', 'command=', '-p', String(pid)], { encoding: 'utf8', env: { ...process.env, LC_ALL: 'en_US.UTF-8' } }).stdout : readFileSync(`/proc/${pid}/cmdline`, 'utf8').replaceAll('\0', ' '); } catch { return ''; }
 }
 
 const LOG_SIZE = 1_000_000;
