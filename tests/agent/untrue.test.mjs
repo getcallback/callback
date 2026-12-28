@@ -136,6 +136,8 @@ test('an answer about one line asks for a new CV only where that line stands', a
   assert.deepEqual([asked(), loadKit(other, root).cv.untrue], [[loadKit(n, root).job_id], rota]);
 });
 
+const unix = { skip: process.platform === 'win32' && 'a script cannot stand in for a program there' };
+
 /** A stand-in for Claude. Each time it is asked, it first does `before`, and then answers with the next of these. */
 function writer(t, answers, before) {
   const bin = path.join(root, 'bin');
@@ -159,7 +161,7 @@ console.log(JSON.stringify({ is_error: false, structured_output: said, usage: {}
   return () => Number(readFileSync(path.join(bin, 'count'), 'utf8'));
 }
 
-test('a letter that I wrote while they took a line out of their history waits for them, as nobody has seen it', async (t) => {
+test('a letter that I wrote while they took a line out of their history waits for them, as nobody has seen it', unix, async (t) => {
   const [n] = await twoReady();
   const own = path.join(root, 'cv.md');
   const line = 'Taught 6 backend engineers to read an evaluation report';
@@ -171,7 +173,7 @@ test('a letter that I wrote while they took a line out of their history waits fo
   assert.deepEqual(loadKit(n, root).cv.untrue, [{ line: 'I taught 6 backend engineers to read an evaluation report.', instead: null }]);
 });
 
-test('a line they press for while I write that CV comes off it, also when the page before it read better', async (t) => {
+test('a line they press for while I write that CV comes off it, also when the page before it read better', unix, async (t) => {
   const [n, other] = await twoReady();
   const main = JSON.parse(readFileSync(path.join(root, 'data', 'cv-approved.json'), 'utf8'));
   for (const one of [n, other]) writeFileSync(file(one), JSON.stringify(main));
