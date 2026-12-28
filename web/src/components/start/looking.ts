@@ -38,9 +38,9 @@ export function progress(look: Look): string | null {
 /** The questions I really ask. One I know the answer to is on the last page, unless they have it open. */
 export const asked = <Q extends Pick<Question, "id" | "known">>(questions: Q[], open: string) => questions.filter((q) => !q.known || q.id === open);
 
-/** "3 of 7", or null for one that only asks more about the answer before it, a work permit for a place they picked included. So the first number goes up by one each time. */
+/** "3 of 7", or null for one that comes only with some answers: more about one of them, a work permit for a place they picked, the lowest pay beside the one to ask for. So the first number goes up by one each time, and skipping one does not change the second. */
 export function count(questions: Pick<Question, "id" | "known" | "follows">[], open: string): string | null {
-  const own = asked(questions, open).filter((q) => !q.follows && !q.id.startsWith("permit:"));
+  const own = asked(questions, open).filter((q) => !q.follows && q.id !== "lowest" && !q.id.startsWith("permit:"));
   const at = own.findIndex((q) => q.id === open);
   return at < 0 ? null : `${at + 1} of ${own.length}`;
 }

@@ -26,7 +26,7 @@ export function Talk({ view, act, busy, error, at, onBack }: { view: Meeting; ac
       <div key={q.id} className="animate-settle">
         <div className="-ml-3 mb-3 flex items-center gap-1 text-sm text-quiet">
           <Button size="sm" variant="ghost" disabled={busy} onClick={() => onBack(place ? mine[place - 1].id : "introduction")}>Back</Button>
-          <span className="tabular-nums">{count(questions, q.id) ?? "One more thing about that"}</span>
+          <span className="tabular-nums">{count(questions, q.id) ?? "One more thing"}</span>
         </div>
         <Title>{q.ask}</Title>
         {q.why && <p className="mt-3 text-pretty text-quiet">{q.why}</p>}

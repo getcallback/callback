@@ -32,8 +32,9 @@ test("while they answer, the first search is one calm line, and the waiting scre
 test("the count of the first questions goes up by one, and holds only what I really ask", () => {
   const ask = (...ids) => ids.map((id) => ({ id: id.replace("?", ""), known: id.endsWith("?"), follows: id.endsWith("+") }));
   const counts = (questions) => questions.filter((q) => !q.known).map((q) => count(questions, q.id));
-  assert.equal(count(ask("work", "where", "own1", "pay", "lowest", "never"), "where"), "2 of 6");
-  assert.deepEqual(counts(ask("work", "where", "permit:India?", "own1", "pay", "lowest", "never")).slice(2), ["3 of 6", "4 of 6", "5 of 6", "6 of 6"], "nobody is asked whether they may work at home");
+  assert.equal(count(ask("work", "where", "own1", "pay", "lowest", "never"), "where"), "2 of 5");
+  assert.deepEqual(counts(ask("work", "where", "permit:India?", "own1", "pay", "never")).slice(2), ["3 of 5", "4 of 5", "5 of 5"], "nobody is asked whether they may work at home");
+  assert.deepEqual(["pay", "never"].map((id) => [ask("work", "where", "own1", "pay", "lowest", "never"), ask("work", "where", "own1", "pay", "never")].map((questions) => count(questions, id))), [["4 of 5", "4 of 5"], ["5 of 5", "5 of 5"]], "the lowest is only asked with a pay to ask for, and the total does not change when they skip that");
   assert.deepEqual(counts(ask("work", "where", "where+", "permit:Germany", "own1", "pay?", "never")), ["1 of 4", "2 of 4", null, null, "3 of 4", "4 of 4"]);
 });
 

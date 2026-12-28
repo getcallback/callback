@@ -81,12 +81,16 @@ export async function planTalk(step = () => {}, root = getCallbackRoot(), ask = 
   const works = [...rolesOf(cv), ...(firstCv(cv)?.projects ?? []).map(({ name }) => name)];
   const told = everythingTold(root);
   const before = Object.values(loadAsked(root)).filter(({ q }) => /^(result|talk|skill|study|proof)$/.test(q?.kind)).map(({ q }) => [q.quote, q.what].filter(Boolean).join(' '));
+  const heard = new Set(inTalk(loadAsked(root)).map(({ answer }) => answer?.at));
   const { questions } = await ask({
     task: 'message', schema: PLAN_SCHEMA, exact: ['work', 'line'], system: readFileSync(path.join(HERE, 'prompts', 'talk-plan.md'), 'utf8'),
     prompt: `Jobs and projects on the CV:\n${works.map((name) => `- ${name}`).join('\n') || '- none'}\n\n<cv>\n${cv}\n</cv>\n\n<told>\n${told}\n</told>\n\n<asked>\n${before.map((one) => `- ${one}`).join('\n')}\n</asked>\n\n<stories>\n${loadStories(root).map(({ theme, title }) => `- ${theme}: ${title}`).join('\n')}\n</stories>\n\n<jobs_ask_for>${readGaps(root, 5).gaps.map(({ skill }) => skill).join(', ')}</jobs_ask_for>`,
     check: (made) => checkPlan(made.questions, { works, cv, told, asked: Object.values(loadAsked(root)).map(({ q }) => flat(q?.what ?? '')) }),
   });
-  const together = [...Map.groupBy(questions, ({ work }) => work).values()].flat();
+  // They answer the first ones while I choose the others, so what they said meanwhile may settle one of these.
+  const since = inTalk(loadAsked(root)).filter((entry) => heardOf(entry) && !heard.has(entry.answer.at));
+  const settled = (await Promise.all(since.map(({ q }) => listen(q.id, root, ask, questions.map((one) => entryFor(one))).then(({ known }) => known, (err) => { console.error(new Date().toISOString(), 'talk', err); return []; })))).flat();
+  const together = [...Map.groupBy(questions.filter((_, i) => !settled.includes(i + 1)), ({ work }) => work).values()].flat();
   // The best ones are asked while they wait for the first job. Once that is over, all of them are the talk.
   const first = quickNow(root) ? together.filter(({ best }) => best).slice(0, QUICK - inTalk(loadAsked(root)).filter(({ quick }) => quick).length) : [];
   askInTalk([...first.map((one) => ({ ...one, quick: true })), ...together.filter((one) => !first.includes(one))], root);
@@ -116,10 +120,9 @@ export const asFact = (words) => words.split(/(?<=[,.;])\s+/).filter((part) => !
 const heardOf = ({ answer }) => (!answer || answer.value === 'none' ? '' : answer.words || answer.value);
 
 /** Which of the questions to come this answer has settled already, and one more about it when it needs one. */
-async function listen(id, root, ask) {
+async function listen(id, root, ask, coming = inTalk(loadAsked(root)).filter(isOpen)) {
   const state = loadAsked(root);
   const { q, answer } = state[id];
-  const coming = inTalk(state).filter(isOpen);
   const words = answer.value;
   const before = inTalk(state).filter((entry) => entry !== state[id] && heardOf(entry)).map((entry) => `- ${entry.q.what} ${heardOf(entry)}`);
   return { coming, at: answer.at, ...await ask({
