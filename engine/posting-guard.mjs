@@ -513,7 +513,7 @@ function* styleSheets(markup) {
 const CSS_NAME = String.raw`[.#](?:\\[^]|[^\s\\.#:,;>+~*()[\]{}&@"'=|])+`;
 const CSS_NAMES_RE = new RegExp(CSS_NAME, 'g');
 const ONLY_NAMES_RE = new RegExp(String.raw`^\s*${CSS_NAME}\s*(?:,\s*${CSS_NAME}\s*)*$`);
-const NOT_CSS_RE = /\/\*[^]*?(?:\*\/|$)|"(?:\\[^]|[^"\\\n])*["\n\\]?|'(?:\\[^]|[^'\\\n])*['\n\\]?|url\([^)"']*|<!--|-->/gi;
+const NOT_CSS_RE = /\/\*[^]*?(?:\*\/|$)|"(?:\\[^]|[^"\\\n])*["\n\\]?|'(?:\\[^]|[^'\\\n])*['\n\\]?|url\([^)"']*/gi;
 /**
  * Each class and id that the page's own <style> names, and how it hides text: for certain, or not at all. It is certain when one plain
  * rule names it, for every screen and state, and nothing else in the styles can show the text again.
@@ -524,7 +524,7 @@ function namesInStyles(markup) {
   let all = '';
   for (const { attrs, css } of styleSheets(markup)) {
     const always = !/\b(?:media|title)\b|\btype\s*=\s*["']?(?!text\/css)/i.test(attrs);
-    const rules = css.replace(NOT_CSS_RE, ' ');
+    const rules = css.replaceAll('<!--', ' ').replaceAll('-->', ' ').replace(NOT_CSS_RE, ' '); // CSS skips these two, and no other end of a comment
     all += `${rules}\n`;
     let depth = 0;
     let plain = null;

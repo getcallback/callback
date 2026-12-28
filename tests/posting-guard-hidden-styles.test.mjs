@@ -62,7 +62,7 @@ test("text that a class or an id certainly hides through the post's own style sh
     // What is inside can be seen again, or it comes into view.
     ['.t{font-size:0}', 'class="t"'], ['.t{visibility:hidden}.a{visibility:visible}', 'class="t"'], ['.t{opacity:0;animation:in 1s forwards}@keyframes in{to{opacity:1}}', 'class="t"'],
     // A browser does not read these styles.
-    ['<!-- <style>.t{display:none}</style> -->', 'class="t"'], ['<noscript><style>.t{display:none}</style></noscript>', 'class="t"'], ['<script>"<style>.t{display:none}</style>"</script>', 'class="t"'],
+    ['<!-- <style>.t{display:none}</style> -->', 'class="t"'], ['<style>--!> .t{display:none}</style>', 'class="t"'], ['<noscript><style>.t{display:none}</style></noscript>', 'class="t"'], ['<script>"<style>.t{display:none}</style>"</script>', 'class="t"'],
   ]) assert.equal(shows(sheet, attrs), true, sheet);
 });
 
