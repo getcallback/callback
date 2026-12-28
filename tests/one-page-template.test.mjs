@@ -10,6 +10,7 @@ import { pass, fail, warn, NODE, ROOT, toolUnavailable } from './helpers.mjs';
 console.log('\nOne-page template — clean text, one page, and the line check');
 
 const { onOneRow, paint, spread } = await import('../web/src/lib/cv-page/one-row.mjs');
+const { runsFrom } = await import('../web/src/lib/cv-page/pasted.mjs');
 const { findLineProblems, layOutAsPrinted, injectPrintPageCss, inlineLocalFonts, measurePageFill, normalizeTextForATS } =
   await import(pathToFileURL(join(ROOT, 'engine/generate-pdf.mjs')).href);
 const TEMPLATE = join(ROOT, 'templates', 'one-page', 'cv-template.one-page.html');
@@ -154,6 +155,17 @@ try {
     check(marked.join() === ',Stock,', 'of lines with the same words, only the one they gave a look has it', marked);
     await designed.close();
     check(looks.join() === 'Platform,Staff Platform Engineer,rgb(180, 35, 24),underline,1.2,center,rgb(29, 78, 216),180,8.0,"\u2013\u00a0\u00a0"', 'the design and the looks of a CV are on the printed page', looks);
+
+    // What they copied from Google Docs, Word or a web page, as the editor reads it.
+    const elsewhere = await browser.newPage();
+    const read = (html) => elsewhere.evaluate(runsFrom, html).then((runs) => runs.filter(({ text }) => text.trim()).map(({ text, bold, em, href }) => [text.trim(), bold && 'bold', em && 'italic', href].filter(Boolean).join(' ')).join(', '));
+    const pasted = [
+      await read('<b style="font-weight:normal" id="docs-internal-guid-1"><span style="font-weight:400;color:#f00;font-size:40pt">Cut it</span><span style="font-weight:700"> by half</span></b>'),
+      await read('<style>p{color:red}</style><p class=MsoNormal><b><span style=\'font-family:"Arial"\'>Led</span></b> <i>two</i> teams<script>window.ran = 1</script></p>'),
+      await read('<a href="https://example.com/a" onclick="x()"><strong>Here</strong></a> <a href="javascript:x()">there</a><img src="https://example.com/x.png" onerror="window.ran = 1">'),
+    ];
+    check(pasted.join(' / ') === 'Cut it, by half bold / Led bold, two italic, teams / Here bold https://example.com/a, there' && !(await elsewhere.evaluate(() => window.ran)), 'bold, italics and links of a page elsewhere are read, and nothing else', pasted);
+    await elsewhere.close();
 
     // A page with room lets its lines stand apart, and one that is full stays as it was.
     const airOf = async (jobs, design) => {

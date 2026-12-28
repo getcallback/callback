@@ -10,6 +10,7 @@ import { addAfter, addBullet, addTo, cutAcross, format, getAt, has, isBullet, jo
 import { offPage, putBack, type Off } from "@/lib/cv-page/left-out.mjs";
 import { SHEETS, cut, lineHtml, onPage, orderOf, paperHtml, plain, runsOf, toHtml, usualName } from "@/lib/cv-page/paper.mjs";
 import { between, onOneRow, paint, shortPlace, spread } from "@/lib/cv-page/one-row.mjs";
+import { dressed, runsFrom } from "@/lib/cv-page/pasted.mjs";
 import type { Cv, CvFile, Format, Row, Run } from "@/lib/cv-page/types";
 import { useRouter } from "@/lib/use-router";
 import { caretIn, length, lineOf, pickedIn, select, selectAcross, spotAt, textLines, type Part } from "./caret";
@@ -619,7 +620,7 @@ export function Paper({ cv, main, pages, by, css, larger, smaller, pick, checks,
   });
   const paste = (data: DataTransfer) => {
     const own = data.getData(CLIP);
-    const pasted = own ? linesFrom(own) : pastedLines(data.getData("text/plain")).map(wordsOf);
+    const pasted = own ? linesFrom(own) : dressed(pastedLines(data.getData("text/plain")), runsFrom(data.getData("text/html")));
     const picked = pickedIn(doc!).some(({ start, end }) => start < end);
     const left = withoutPicked();
     if (!pasted.length || !left) return;

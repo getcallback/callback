@@ -10,6 +10,7 @@ import { addAfter, addBullet, addTo, afterSave, byFacts, cutAcross, factsIn, for
 import { historyOf, inBold, namedIn, offPage, putBack, putOnPage, standing } from "../../src/lib/cv-page/left-out.mjs";
 import { orderOf, paperHtml, paperText, runsOf, toHtml, toMarkdown } from "../../src/lib/cv-page/paper.mjs";
 import { between, elsewhere, shownUrl, siteText } from "../../src/lib/cv-page/one-row.mjs";
+import { dressed } from "../../src/lib/cv-page/pasted.mjs";
 import { inWords, missingOn } from "../../src/lib/cv-page/problems.mjs";
 import { factPutRight, rightAt, saidBefore } from "../../src/lib/cv-page/your-word.mjs";
 import { firstCv } from "../../../agent/grow.mjs";
@@ -158,6 +159,16 @@ test("a list from Word or a web page comes without its marks", () => {
   assert.deepEqual(pastedLines("§\tBuilt a tool\n§ 15a InsO: 12 cases"), ["Built a tool", "§ 15a InsO: 12 cases"], "Word has it as a mark, and a law has it too");
   const theirs = ["3. Platz im Wettbewerb", "-40% waste", "on time", "C) is a language"];
   assert.deepEqual(pastedLines(theirs.join("\n")), theirs);
+});
+
+test("what they paste keeps its bold, its italics and its links, and nothing else", () => {
+  const run = (text, more) => ({ text, bold: false, em: false, href: null, look: null, ...more });
+  // As Word sends it: the mark of the list and other spaces are among the words.
+  const page = [run("\u00b7"), run("\u00a0\u00a0 "), run("Cut the "), run("slow", { bold: true }), run(" part", { bold: true }), run("\n of it\n\n"), run("\u00b7"), run("Wrote "), run("a guide", { href: "https://example.com/g" }), run(" and "), run("ran", { em: true }), run(" it")];
+  const lines = dressed(pastedLines("\u00b7\tCut the slow part of it\n\u00b7\tWrote a guide and ran it\nNot in the page"), page);
+  assert.deepEqual(lines.map(toMarkdown), ["Cut the **slow part** of it", "Wrote [a guide](https://example.com/g) and _ran_ it", "Not in the page"]);
+  const put = putIn(CV, "experience.0.company", 0, 5, [run("Lyra", { bold: true, href: "https://example.com" })]);
+  assert.deepEqual([put.experience[0].company, put.marks], ["Lyra & Co", { "Lyra & Co": [[0, 4, { w: 700 }]] }], "the name of a company stays plain in the file, with its look beside it");
 });
 
 test("whole lines pasted before a line do not run into it", () => {

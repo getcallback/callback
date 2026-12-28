@@ -227,10 +227,12 @@ export function joinWithPrevious(cv, item) {
   return { cv: setRuns(without, `${list}.${at - 1}`, [...above, ...space, ...below]), item: `${list}.${at - 1}`, offset: words.length + space.length };
 }
 
+/** Bold and italics as this line keeps them, and a link only where one can stand. */
+const fitting = (path, runs) => (PLAIN.test(path) ? runs.map(({ bold, em, href, look, ...run }) => ({ ...run, bold: false, em: false, href: linkable(path) ? href : null, look: bold || em ? { ...look, ...(bold && { w: 700 }), ...(em && { i: 1 }) } : look })) : runs);
 /** Put words where a stretch of a line was. @param {Cv} cv @param {string} path @param {number} start @param {number} end @param {import("./types").Run[]} runs @returns {Cv} */
 export function putIn(cv, path, start, end, runs) {
   const [before, rest] = cut(runsAt(cv, path), start);
-  return setRuns(cv, path, [...before, ...runs, ...cut(rest, end - start)[1]]);
+  return setRuns(cv, path, [...before, ...fitting(path, runs), ...cut(rest, end - start)[1]]);
 }
 
 // Word puts a tab after the mark of a list. "3. Platz" with a space is a third place, and "§ 15a" is a law.
