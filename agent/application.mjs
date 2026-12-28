@@ -8,7 +8,7 @@ import { untrue } from './claims.mjs';
 import { askClaude } from './claude.mjs';
 import { sameCompany, whoHires } from './companies.mjs';
 import { formQuestions } from './form.mjs';
-import { bannedPhrase, employerLinks, flat, leakedPay, plainPauses, problems, repeatedRun } from './grounding.mjs';
+import { bannedPhrase, employerLinks, flat, leakedPay, plainPauses, problems, repeatedRun, within } from './grounding.mjs';
 import { pageText } from './cv-text.mjs';
 import { allKits, openAnswers, readJson, sameQuestion, saveKit } from './kits.mjs';
 import { asksFigure } from '../web/src/lib/apply/told-once.mjs';
@@ -19,7 +19,7 @@ import { tellable } from './research.mjs';
 import { shape } from './schema.mjs';
 import { letterWithPermit, permitTold, permitWords } from './sponsor.mjs';
 import { aboutThem, theirWords } from './told.mjs';
-import { AI_IS_THEIRS, isAboutAiHere } from '../web/src/lib/apply/ai-directed-field.mjs';
+import { AI_IS_THEIRS, isAboutAiHere, isAiDirectedField } from '../web/src/lib/apply/ai-directed-field.mjs';
 import { rightToWork } from '../web/src/lib/apply/match-answers.mjs';
 import { aboutPay, asksPresentPay, sensitiveCategory } from '../web/src/lib/apply/sensitive-questions.mjs';
 import { deniedWords } from './untrue.mjs';
@@ -35,6 +35,9 @@ const REWRITE_SCHEMA = shape({ ...APPLICATION_SCHEMA.properties, left_out: LEFT_
 
 /** A writer cannot count letters, and its texts come out longer than it thinks. So a limit is also given in words, at seven letters each. `mine`: the questions I answer myself. */
 const listed = (questions, mine = []) => questions.map((q, i) => `${i + 1}. ${q.question}${q.options.length ? ` [options: ${q.options.join(' | ')}]` : ''}${q.maxLength ? ` [${q.maxLength} letters at most, which is about ${Math.max(5, Math.floor(q.maxLength / 35) * 5)} words]` : ''}${mine[i] ? ' [I fill this one in myself: leave the answer empty and set `needs_you`]' : ''}`).join('\n');
+
+/** What the form says under its questions. It stands apart from what proves anything: "200 to 400 words" is no figure of theirs. */
+const underThem = (questions) => { const lines = questions.flatMap(({ under }, i) => (under ? [`${i + 1}. ${under}`] : [])); return lines.length ? `\n\n${within('small_text', lines.join('\n'))}` : ''; };
 
 const COUNT = '(?:\\d|one|two|three|four|five|every|all)';
 /** How often they would come in: "On-site 3 days a week?" */
@@ -120,8 +123,9 @@ const payNote = ({ pay } = {}) => {
 };
 
 /** What I answer or leave to them myself, whatever the writer says: what is about AI in this application, pay when this job pays other than they planned, and where they may work. Null for a question that is the writer's. */
-function mine({ question, options }, { evaluation, company, said = '' }) {
-  if (isAboutAiHere({ label: question, options })) return { answer: '', needs_you: true, note: AI_IS_THEIRS };
+function mine({ question, options, under }, { evaluation, company, said = '' }) {
+  const field = { label: question, options, under };
+  if (isAboutAiHere(field) || isAiDirectedField(field)) return { answer: '', needs_you: true, note: AI_IS_THEIRS };
   const note = payNote(evaluation);
   // What they earn now is theirs to give, and whatever this job pays has nothing to do with it.
   const now = asksPresentPay(question);
@@ -175,7 +179,7 @@ export async function writeAnswers({ kit, post, questions, ask = askClaude }) {
   const given = `<post>\n${post}\n</post>\n\n${forWriter(kit.evaluation, kit.research)}${withPage(page)}\n\n<letter>\n${kit.letter ?? ''}\n</letter>`;
   const task = `Answer these questions for ${kit.title} at ${whoHires(kit.company)}. The letter is written already and stays as it is.\n\n<questions>\n${listed(questions, own)}\n</questions>`;
   const { answers } = await ask({
-    task: 'answer_form', schema: shape({ answers: ANSWERS }), prompt: `${given}${used.text}\n\n${task}`, retries: 2, system: systemWith(about, false),
+    task: 'answer_form', schema: shape({ answers: ANSWERS }), prompt: `${given}${used.text}\n\n${task}${underThem(questions)}`, retries: 2, system: systemWith(about, false),
     check: (data, attempt) => checkEach(own, { questions, sources: `${facts} ${given} ${task}`, own: facts, company: kit.company, title: kit.title, forbidden: forbiddenPhrases(), secretPay: privatePay(), used, theirs: kit.letter }, 2)({ letter: '', ...data }, attempt),
   });
   return asSaved(answers, questions, kit, { kit, post });
@@ -190,7 +194,7 @@ export function questionsFor(usual, asked = [], post = '') {
 /** @param {{ job: object, post: string, evaluation: object, research: object, page?: string, wish?: string | null }} input `page`: the words of the CV that goes with it. */
 export async function writeApplication({ job, post, evaluation, research, page = '', wish = null, now: live = null, ask = askClaude }) {
   const now = live && { ...live, answers: live.answers?.filter((a) => !asksPresentPay(a.question)) };
-  const { real, questions: usual } = await formQuestions(job.url);
+  const { real, no_letter: noLetter, questions: usual } = await formQuestions(job.url);
   const questions = real ? usual : questionsFor(usual, evaluation.to_answer, post);
   const about = aboutThem();
   const facts = theirWords(about);
@@ -199,9 +203,9 @@ export async function writeApplication({ job, post, evaluation, research, page =
   const own = questions.map((question) => mine(question, { evaluation, company: job.company, said }));
   const permit = () => permitWords(evaluation.where, readProfile().location);
   const given = `<post>\n${post}\n</post>\n\n${forWriter(evaluation, research)}${withPage(page)}`;
-  const task = `${now ? `<application_now>\n${JSON.stringify(now)}\n</application_now>\n\n` : ''}Write the application for ${job.title} at ${whoHires(job.company)}, ${job.place}.\n\n<questions>\n${listed(questions, own)}\n</questions>${wish ? `\n\nThe engineer asked for this change: ${wish}${now ? '\nStart from <application_now>, which holds their own edits. Change only what they asked for.' : ''}` : ''}`;
+  const task = `${now ? `<application_now>\n${JSON.stringify(now)}\n</application_now>\n\n` : ''}Write the application for ${job.title} at ${whoHires(job.company)}, ${job.place}.\n\n<questions>\n${listed(questions, own)}\n</questions>${noLetter ? '\n\nThis form has no place for a letter, so the employer reads only the answers.' : ''}${wish ? `\n\nThe engineer asked for this change: ${wish}${now ? '\nStart from <application_now>, which holds their own edits. Change only what they asked for.' : ''}` : ''}`;
   const written = await ask({
-    task: 'write', schema: wish ? REWRITE_SCHEMA : APPLICATION_SCHEMA, prompt: `${given}${now ? '' : used.text}\n\n${task}`, retries: 3,
+    task: 'write', schema: wish ? REWRITE_SCHEMA : APPLICATION_SCHEMA, prompt: `${given}${now ? '' : used.text}\n\n${task}${underThem(questions)}`, retries: 3,
     system: systemWith(about),
     check: checkEach(own, { questions, sources: `${facts} ${given} ${task}`, own: facts, company: job.company, title: job.title, forbidden: forbiddenPhrases(), secretPay: privatePay(), ...(now ? {} : { used }), theirs: said, needsSponsor: Boolean(permit().note) && !permitTold((evaluation.to_answer ?? []).join('\n')) }, 3),
   });

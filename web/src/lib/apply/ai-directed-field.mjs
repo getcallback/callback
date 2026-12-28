@@ -42,13 +42,13 @@ const AI_DIRECTED_PATTERNS = [
 ];
 
 /**
- * Whether a form field's label, or one of its options, speaks to an AI filling the form.
+ * Whether a form field's label, the small text under it, or one of its options, speaks to an AI filling the form.
  *
- * @param {{ label?: string, options?: string[] }} field
+ * @param {{ label?: string, under?: string, options?: string[] }} field
  * @returns {boolean}
  */
 export function isAiDirectedField(field) {
-  const texts = [field?.label ?? "", ...(Array.isArray(field?.options) ? field.options : [])];
+  const texts = [field?.label ?? "", field?.under ?? "", ...(Array.isArray(field?.options) ? field.options : [])];
   return texts.some((t) => typeof t === "string" && AI_DIRECTED_PATTERNS.some((re) => re.test(t)));
 }
 
