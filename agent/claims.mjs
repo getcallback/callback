@@ -245,7 +245,7 @@ export function untrue(text, about) {
   const words = withoutTimes(withoutGaps(text), root);
   return problems(
     // Each paragraph on its own: "30 days" of notice under an answer about pay is no pay.
-    String(text).split(/\n\s*\n/).map((part) => leakedPay(part, secret)).find(Boolean), payInOtherWords(text, secret, typed), inventedNumber({ 'the text': words }, given ?? figures), given !== null && borrowedNumber(words, figures), inventedLink(text, links), given !== null && inventedMotive(text, typed),
+    String(text).split(/\n\s*\n/).map((part) => leakedPay(part, secret)).find(Boolean), payInOtherWords(text, secret, typed), inventedNumber({ 'the text': words }, given ?? figures), given !== null && borrowedNumber(words, figures), inventedLink(text, links), given !== null && inventedMotive(text, typed, own),
     unsaid(text, `${said}\n${given ?? ''}`, "nobody said it in what you were given. Say it without the quotes and as no one's words, or leave it out."),
     ...new Set(claimed(text, about).filter(({ why }) => why).map(({ claim, why }) => `"${claim}": ${why}.`)),
   );

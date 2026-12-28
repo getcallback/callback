@@ -58,6 +58,11 @@ test('every wrong quote is named at once, and a true one beside them is not', ()
   assert.equal(inventedQuote(['We use Go', 'we love Rust', null, 'we pay well', 'we love Rust'], 'We use Go'), 'the quote "we love Rust", and the quote "we pay well" is not in the post. Copy the words exactly, or use null.');
 });
 
+test('the name of a permit is no number', () => {
+  assert.equal(inventedNumber({ x: 'No company that will not do an H-1B transfer, or an E-3.' }, 'I hold a visa.'), null);
+  assert.match(inventedNumber({ x: 'They raised $1B for 3 teams.' }, 'I hold an H-1B.'), /1B.*3|3.*1B/s);
+});
+
 test('a number in the digits of another script is the same number', () => {
   assert.equal(inventedNumber({ a: 'since 2021, 40 people' }, '٢٠٢١, ４０ 人'), null);
   assert.match(inventedNumber({ a: 'since 2019' }, '٢٠٢١'), /number 2019/);
@@ -93,6 +98,9 @@ test('a letter cannot claim a reading or a motive nobody told us about', () => {
   for (const said of ['I read your post on evals.', 'I recently came across your engineering blog.', 'Your work on search caught my eye.', "That's why I'm applying.", 'Your paper on routing is why I want to join.', 'This is why I wrote to you.']) assert.match(inventedMotive(said), /State the fact/, said);
   for (const said of ['Your agents run inside the customer\'s own cloud.', 'It reads the contract and returns a source.', 'A wrong answer can read as well as a right one.', 'I want to work on retrieval.', 'I saw the role on your site.', 'That is why I wrote the checking tool as well as the copying tool.']) assert.equal(inventedMotive(said), null, said);
   assert.equal(inventedMotive('I read your post on evals.', 'Say that I read your post on evals.'), null);
+  const own = '- I sat with the log for two days until I saw that it was always two bookings in the same second';
+  assert.equal(inventedMotive('I sat with the log, until I saw that it was always two bookings.', '', own), null);
+  assert.match(inventedMotive('I saw that your team books in the same second.', '', own), /"i saw that"/i, 'the rest of the sentence is not theirs');
 });
 
 test('eight words from another letter are named once, however long the copy is', () => {
@@ -197,6 +205,18 @@ test('pay is called too low only when the most it can mean is under their minimu
   assert.deepEqual(['about ₹22 LPA fixed pay for SDE 1', '₹5 to 8 lakh', '$90k', null].map((pay) => aboveGoal(pay, plan)), [true, true, false, false], 'a range that goes well above it counts, wherever it starts, and only in their own money');
   assert.equal(aboveGoal('₹4 to 6.2 lakh', plan), false);
   assert.equal(aboveGoal('₹22 LPA', {}), false);
+});
+
+test('Node.js is the node of somebody who builds for the web, and not that of a cluster', () => {
+  const lost = (own) => newNames('Built the page with Node.js', own);
+  assert.deepEqual([lost('- Online course in React and node'), lost('- Skills: Node.js')], [[], []]);
+  for (const own of ['- Added a node to the cluster', '- Built the page in React. I did not use node there', "- We didn't use node, just react", '- Built the page in React']) assert.deepEqual(lost(own), ['Node.js'], own);
+});
+
+test('a dash before the facts begins a sentence, so its first word is no name', () => {
+  assert.deepEqual(newNames('**PlatePlan** -- Cut food waste with a web app', 'PlatePlan is a web app. Food waste went down.'), []);
+  assert.deepEqual(newNames('**PlatePlan** -- Cut food waste with Terraform', 'PlatePlan is a web app. Food waste went down.'), ['Terraform']);
+  assert.deepEqual(newNames('I am after C$90,000 at Brindle', ''), ['Brindle'], 'a sign for money is no name');
 });
 
 test('what everyone who builds software is called is not a name', () => {

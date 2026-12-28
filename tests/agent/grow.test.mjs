@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { countGaps, covered, findCourses, findMissing, firstCv, githubWork, hardened, importCv, leftOff, onPage, placeEntry, planProblem, proposeEntries, proposeFromAnswers, readGaps, thinLines, whatWorked } from '../../agent/grow.mjs';
+import { countGaps, covered, findCourses, findMissing, firstCv, githubWork, hardened, importCv, leftOff, onPage, placeEntry, planProblem, proposeEntries, proposeFromAnswers, readGaps, thinLines, whatWorked, dropped } from '../../agent/grow.mjs';
 
 const CV = `# CV -- Asha Example
 
@@ -223,6 +223,8 @@ test('a line from what they said claims no more than that, keeps what the old li
   assert.match(await judge('- Helped with [x] of the React order screens'), /blank/);
   assert.match(await judge(`- Helped build the order screens in React ${'for the shop '.repeat(20)}`), /two printed lines/);
   assert.match(await judge('- Helped build the React order screens', undefined, { instead: '- Built it' }), /not a line of the CV/);
+  assert.equal(dropped('- Built the food app in React in a team of 3', '- We were 3 people: I built the food app in React, my friend Oskar did the database and Mina did the reports'), null, 'who did the rest does not have to be named again');
+  assert.match(dropped('- Built the food app in a team of 3', '- We were 3 people: I built the food app in React for Harbour Foods, my friend Oskar did the database'), /leaves out "React" and "Harbour"/);
   assert.equal(hardened('- Cut an order from 10 minutes to 2', said[0].answer), null, 'these two are exact');
   assert.equal(hardened('- Used by an estimated 600 pupils', 'maybe 600 kids?'), null, 'an estimate is a rough figure');
   assert.equal(hardened('- Shared with 4 teachers', 'the technicians still use it I think, the 4 of us in physics did'), null, 'the doubt was about something else');

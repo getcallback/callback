@@ -25,8 +25,10 @@ export const numbers = (text) => String(text).match(new RegExp(NUMBER, 'g')) ?? 
 export const plainNumber = (n) => (/\d\.\d{3}[.,]\d/.test(n) ? n.replaceAll('.', '').replace(',', '.') : n).replace(/^(\d+),(\d{1,2})$/, '$1.$2').replace(/[,\s]/g, '').replace(/^0+(?=\d)/, '');
 /** "12k tickets" is 12,000 of them, whichever way it is written. */
 const thousands = (text) => String(text).replace(/(?<![\p{L}\d.,])(\d+(?:\.\d+)?)\s?k\b/giu, (_, n) => String(Math.round(Number(n) * 1000)));
+/** The numbers and letters of a permit are its name: "H-1B" is no 1 billion. */
+const withoutPermits = (text) => String(text).replace(/\b[A-Z]-\d[A-Z]?\b/g, ' ');
 /** "Three days" in a source backs a 3, and "1.2 million users" backs 1,200,000 of them. */
-export const knownNumbers = (given) => { const source = plainDigits(given); return new Set([...numbers(source), ...numbers(inDigits(source)), ...moneyIn(source).filter(({ bare }) => !bare).flatMap(({ low, high }) => [String(low), String(high)]), ...numbers(thousands(source)), ...numbers(digitsOnly(foreignLines(source.split('\n')).join('\n')))].map(plainNumber)); };
+export const knownNumbers = (given) => { const source = withoutPermits(plainDigits(given)); return new Set([...numbers(source), ...numbers(inDigits(source)), ...moneyIn(source).filter(({ bare }) => !bare).flatMap(({ low, high }) => [String(low), String(high)]), ...numbers(thousands(source)), ...numbers(digitsOnly(foreignLines(source.split('\n')).join('\n')))].map(plainNumber)); };
 // An hour can be right in another time zone, and no rule here can tell.
 const CLOCK = /\b\d{1,2}:\d{2}(?:\s?[ap]m)?\b|\b\d{1,2}\s?[ap]m\b/gi;
 /** A form can ask for years and months, and "5 years 0 months" says no more than 5 years. */
@@ -35,13 +37,14 @@ const NO_MONTHS = /(?<=\d (?:years?|yrs?)(?:,? and|,)? )0 (?:months?|mos?)\b/gi;
 const claimed = (text) => { const said = plainDigits(text).replace(CLOCK, ' ').replace(NO_MONTHS, ' '); const full = numbers(thousands(said)); return numbers(said).map((n, i) => ({ n, also: full[i] ?? n })); };
 
 /** Every amount a text can mean, however it writes them. */
-const amountsIn = (given) => { const text = plainDigits(given); return new Set([text, inDigits(text)].flatMap((form) => moneyIn(form)).flatMap(({ could }) => could)); };
+const amountsIn = (given) => { const text = withoutPermits(plainDigits(given)); return new Set([text, inDigits(text)].flatMap((form) => moneyIn(form)).flatMap(({ could }) => could)); };
 const backed = ({ low, high }, known) => [low, high].every((n) => known.has(Math.round(n)));
 /** The numbers in a text that its source does not have. An amount is compared as an amount: "₹62,00,000" is in "62 lakh", and "₹62 crore" is not. */
-function unbacked(text, numbered, amounts) {
+function unbacked(words, numbered, amounts) {
+  const text = withoutPermits(words);
   const sums = moneyIn(text).filter((one) => !one.bare);
   const wrong = sums.filter((one) => one.unit && !backed(one, amounts));
-  const rest = sums.reduceRight((left, one) => (wrong.includes(one) || backed(one, amounts) ? left.slice(0, one.at) + left.slice(one.at).replace(one.said, ' ') : left), String(text));
+  const rest = sums.reduceRight((left, one) => (wrong.includes(one) || backed(one, amounts) ? left.slice(0, one.at) + left.slice(one.at).replace(one.said, ' ') : left), text);
   return [...wrong.map(({ said }) => said), ...claimed(rest).filter(({ n, also }) => !numbered.has(plainNumber(n)) && !numbered.has(plainNumber(also))).map(({ n }) => n)];
 }
 
@@ -188,10 +191,11 @@ const NEVER_SAID = [
   /\b(?:post|paper|essay|blog|article|talk)\b[^.!?]{0,60}\bis (?:why|what|the reason)\b(?! I (?:have|am|was|did|do)\b)/i,
 ];
 
-/** The research step found the employer's posts and papers. The person may never have seen them. @param {string} theirs what the person typed or wrote themselves */
-export function inventedMotive(text, theirs = '') {
-  const [said, told] = [text, theirs].map((all) => flat(fullWords(all)));
-  const bad = NEVER_SAID.map((claim) => said.match(claim)?.[0]).find((claim) => claim && !told.includes(claim));
+/** The research step found the employer's posts and papers. The person may never have seen them. @param {string} theirs what the person typed or wrote themselves @param {string} own their history, where "I saw that" is about their work and proves only the words that follow it there */
+export function inventedMotive(text, theirs = '', own = '') {
+  const [said, told, lived] = [text, theirs, own].map((all) => flat(fullWords(all)));
+  const goesOn = (claim, at) => said.slice(at).split(' ').slice(0, claim.split(' ').length + 3).join(' ').replace(/[.,;:!?"]+$/, '');
+  const bad = NEVER_SAID.flatMap((claim) => [...said.matchAll(new RegExp(claim, 'gi'))]).find(({ 0: claim, index }) => !told.includes(claim) && !lived.includes(goesOn(claim, index)))?.[0];
   return bad ? `"${bad}" says they read or felt something nobody told you about. State the fact about the company on its own.` : null;
 }
 
@@ -334,8 +338,8 @@ export function foreignName(names, own) {
 
 const TOKEN = /[\p{L}\p{N}]+(?:[.'%][\p{L}\p{N}]+)*/gu;
 export const MONTH = /^(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)$/;
-/** "February" is the "Feb" of their CV. */
-const isKnown = (known, word) => [word, word.replace(/'?s$/, ''), `${word}s`].some((form) => known.has(form)) || (MONTH.test(word) && [...known].some((other) => MONTH.test(other) && other.slice(0, 3) === word.slice(0, 3)));
+/** "February" is the "Feb" of their CV, and "Node" the "Node.js". */
+const isKnown = (known, word) => [word, word.replace(/'?s$/, ''), `${word}s`, `${word}.js`].some((form) => known.has(form)) || (MONTH.test(word) && [...known].some((other) => MONTH.test(other) && other.slice(0, 3) === word.slice(0, 3)));
 
 /** A headline gives ordinary words a capital too. Only a tool, or a name the post has, keeps its own. */
 export function namesOnly(headline, post) {
@@ -346,10 +350,14 @@ export function namesOnly(headline, post) {
 /** What everyone who builds software is called, whatever their CV calls it. */
 const TRADE = /^(?:engineer|developer|programmer)s?$/;
 
+/** "React and node" is Node.js. A node of a cluster is none, so another word of the web has to stand in the line. */
+const usesNode = (own) => historyLines(own).some((line) => /\bnode\.?js\b/i.test(line) || (/(?<!\b(?:no|not|never|without|(?:did|do|does|have|had)n['’]?t)\b[^,;.]{0,20})\bnode\b/i.test(line) && /\b(?:react|javascript|typescript|css|html|npm|express|angular|vue|jquery)\b/i.test(line)));
+/** What the engine's fact check says of the tool, which it compares letter by letter. */
+export const isTheirNode = ({ kind, value }, own) => kind === 'tool' && value === 'node.js' && usesNode(own);
 /** Tools, employers and degrees are written with capitals. These are the ones a text has and their history does not. */
 export function newNames(line, own) {
-  const known = new Set(words(own.replace(/[-/]/g, ' ')));
-  const named = unlinked(line).replace(/\*\*/g, '').replace(/[-/]/g, ' ').split(/(?<=[.:!?;|]["'”’]?)\s+/).flatMap((part) => (part.match(TOKEN) ?? [])
+  const known = new Set([...words(own.replace(/[-/]/g, ' ')), ...(usesNode(own) ? ['node.js'] : [])]);
+  const named = unlinked(line).replace(/\*\*/g, '').replace(/\b[A-Z]{1,3}\$(?=\d)/g, ' ').replace(/\s(?:--|—|–)\s/g, ' | ').replace(/[-/]/g, ' ').split(/(?<=[.:!?;|]["'”’]?)\s+/).flatMap((part) => (part.match(TOKEN) ?? [])
     .filter((word, i) => (i ? /^\p{L}/u.test(word) && /\p{Lu}/u.test(word) : /^\p{L}.*\p{Lu}/u.test(word))));  // the first word of a sentence has a capital anyway
   return [...new Set(named.filter((word) => !TRADE.test(flat(word)) && !isKnown(known, flat(word))))];
 }
@@ -403,7 +411,7 @@ export function toCheck(draft, own, given = null) {
   const [numbered, skills, seen] = [knownNumbers(own), extractSkills(own), flat(all)];
   const about = (given === null ? [text] : sentences(text).filter(speaksOfThem)).map((words) => words.replace(/\bat \p{L}+ in the (?:morning|afternoon|evening)\b/giu, ' '));
   const told = about.flatMap((sentence) => [
-    ...[...extractSkills(sentence)].filter((skill) => !skills.has(skill)),
+    ...[...extractSkills(sentence)].filter((skill) => !skills.has(skill) && !(skill === 'Node.js' && usesNode(own))),
     ...newNames(sentence, all).filter((word) => !I_AM.test(word) && !DAY.test(word) && !extractSkills(word).size),
     ...(inDigits(sentence).match(/\d[\d,.]*(?:%|\s+\p{L}+)?/gu) ?? []).filter((said) => !sentence.includes(said) && !/^1\b/.test(said) && !numbered.has(plainNumber(numbers(said)[0]))), // "one of" counts nothing
   ]);

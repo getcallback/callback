@@ -657,6 +657,9 @@ test('an introduction is held to the CV', () => {
   assert.equal(checkIntro({ ...intro }, `${CV} 2022`), null);
   assert.match(checkIntro({ ...intro, text: 'She cut scrap by 30%.' }, CV), /30.*Also: you wrote "She"/);
   assert.match(checkIntro({ ...intro, unsure: [{ what: 'Was that with his flatmates?', quote: null }] }, CV), /you wrote "his"/);
+  const he = { ...intro, text: 'He cut scrap, and his team uses it.' };
+  for (const said of ['"he" is fine. Not sure about principal', 'My pronouns are he/him']) assert.equal(checkIntro(he, CV, said), null, said);
+  for (const said of ['do not write "he"', 'please don’t say "he"', '"he" is wrong', 'she/her', 'he was my manager', 'it is fine']) assert.match(checkIntro(he, CV, said), /you wrote "He"/, said);
   const since = { ...intro, text: 'Ira has been at Mock Metals since January 2009.' };
   assert.deepEqual([checkIntro(since, `${CV} Jan'09 - till date`), /uses the number 2009/.test(checkIntro(since, CV))], [null, true], 'a year the CV gives with two digits may be said in full');
   const jobs = [{ dates: 'Aug 2021 - Dec 2026', from: '2021-08', to: '2026-12' }];

@@ -21,7 +21,7 @@ import { asChange, MOVES, scaleOf, secondsIn, stillInvented, wrongFigures } from
 import { fullWords } from './full-words.mjs';
 import { ownSummary, sectionOrder, withDates, yearsOn } from './grow.mjs';
 import { candidateOwnWords, voiceIssues, voiceTellMessage } from '../engine/cv-voice.mjs';
-import { CARRIES, CO_WORK, droppedCredit, flat, foreignName, historyLines, historyParts, inHistory, inOnePart, inventedLink, leakedPay, ledNobody, namesOnly, newNames, newWording, problems, sameCount, saysMore, sentences, sharedWords, standsIn, unknownName, unlinked, yearsGiven, yearsIn } from './grounding.mjs';
+import { CARRIES, CO_WORK, droppedCredit, flat, foreignName, historyLines, historyParts, inHistory, inOnePart, inventedLink, isTheirNode, leakedPay, ledNobody, namesOnly, newNames, newWording, problems, sameCount, saysMore, sentences, sharedWords, standsIn, unknownName, unlinked, yearsGiven, yearsIn } from './grounding.mjs';
 import { pagePicture } from './page-picture.mjs';
 import { approvedCv, hidePrivatePay, houseRules, isBreak, isIntern, mayHaveLeft, neverSay, pagesOf, paperFor, privatePay, profileSections, readProfile } from './person.mjs';
 import { knownOf, theirWords, toldElsewhere } from './told.mjs';
@@ -466,9 +466,10 @@ export const joined = ({ kind, value, line, added }, own) => {
 export function notProven(found, payload, own, approved = null) {
   const said = inDigits(plainLines(payload).join('\n'));
   const drifted = ({ kind, added }) => kind === 'drift' && added?.length;
+  const facts = found.unsupportedFacts.filter((fact) => !isTheirNode(fact, own.join('\n')));
   return {
     invented: stillInvented(found.invented, plainLines(payload), own).filter((claim) => !countedThere(claim, own) && !sameCount(claim, said, inDigits(own.join('\n')))),
-    unsupportedFacts: found.unsupportedFacts.map((fact) => (drifted(fact) ? { ...fact, added: unprovenVerbs(fact, own).filter((verb) => !(MADE.test(verb) && isMade(fact, approved))) } : fact)).filter((fact, i) => !drifted(found.unsupportedFacts[i]) || fact.added.length),
+    unsupportedFacts: facts.map((fact) => (drifted(fact) ? { ...fact, added: unprovenVerbs(fact, own).filter((verb) => !(MADE.test(verb) && isMade(fact, approved))) } : fact)).filter((fact, i) => !drifted(facts[i]) || fact.added.length),
   };
 }
 

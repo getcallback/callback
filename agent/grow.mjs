@@ -421,7 +421,9 @@ export const figures = (line) => inDigits(line).replace(/(?<=\d),(?=\d{2,3}\b)/g
 const lost = (line, others) => [...figures(line).filter((n) => !figures(others).includes(n)), ...newNames(line.replace(/^[-*]\s+/, ''), others)];
 /** What the line of today says and the new one lost. */
 export function dropped(entry, instead) {
-  const gone = lost(instead, entry);
+  // Who did the other part does not have to be named again. That others did one is for `droppedCredit`.
+  const helper = (name) => new RegExp(`\\b(?:friend|colleague|classmate|teammate|flatmate) ${name}\\b|\\b${name} (?:did|made|wrote|built|helped)\\b`, 'u').test(instead);
+  const gone = lost(instead, entry).filter((one) => /\d/.test(one) || !helper(one));
   return gone.length ? `"${entry}" leaves out ${gone.map((one) => `"${one}"`).join(' and ')}, which the line it takes the place of has: "${instead}". Keep every figure and every name of that line.` : null;
 }
 
