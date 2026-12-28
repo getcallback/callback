@@ -14,7 +14,7 @@ const bare = (sentence) => flat(fullWords(sentence)).replace(/^i /, '').replace(
 export const jobHead = ({ role, company }) => `${role}, ${company}`;
 const among = (lines, line) => lines.flatMap((text) => sentences(unlinked(text))).some((sentence) => bare(sentence) === bare(unlinked(line)));
 /** Does this CV say this line? A longer sentence that begins the same is another claim. @param {object | null} cv the CV's own file, or null when it is gone */
-export const says = (cv, line) => Boolean(cv) && among([...plainLines(cv), ...cv.experience.map(jobHead), ...(cv.skills ?? []).map(({ items }) => items)], line);
+export const says = (cv, line) => Boolean(cv) && among([...plainLines(cv), ...cv.experience.map(jobHead), ...(cv.skills ?? []).flatMap(({ items }) => [items, ...items.split('|')])], line);
 
 /** Every line they said is not true, and what is true `instead` when they told me. Their answers are the only place this is kept, so taking one back is enough. */
 export const untrueLines = (root = getCallbackRoot()) => Object.values(readJson(path.join(root, 'data', 'questions.json')) ?? {})
@@ -37,7 +37,7 @@ export const deniedClaim = (cv, fresh, root) => denied(plainLines(cv), fresh, ro
 export const deniedWords = (text, own, root) => denied([text], newWording([text], historyLines(own)), root);
 function denied(lines, fresh, root) {
   const untrue = untrueLines(root).map(({ line }) => line);
-  const again = [...untrue.filter((line) => among(lines, line)), ...fresh.filter((sentence) => !newWording([sentence], untrue).length)];
+  const again = [...untrue.filter((line) => among(lines, line)), ...fresh.filter((sentence) => !newWording([sentence], untrue, 1).length)];
   return again.length ? `they said this is not true of them: ${[...new Set(again)].map((line) => `"${line}"`).join(' and ')}. Take it out, and claim nothing like it.` : null;
 }
 
