@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { DeleteButton } from "@/components/interviews/delete-button";
 import { Button } from "@/components/ui/button";
@@ -11,36 +11,44 @@ import { Note } from "@/components/ui/note";
 import { useOpener } from "@/lib/use-opener";
 import { useRewrite } from "@/lib/use-rewrite";
 import { useRouter } from "@/lib/use-router";
+import type { Old } from "@/lib/you/types";
 import { send } from "./post";
+import { StillOld } from "./still-old";
 
 type Item = { title: string; sub: string; text: string };
-/** `still`: what the CV they approved says that their history does not say any more. */
-type Saved = { still: string[] };
+/** `still`: what the CV they approved says that their history does not say any more. `cvs`: how many are printed again. */
+type Saved = { still: string[]; old: Old[]; cvs: number };
 
-/** Everything in their history, part by part. Each thing opens where it stands, to change it or take it out. */
-export function History({ parts }: { parts: { name: string; items: Item[] }[] }) {
+/** Everything in their history, part by part. Each thing opens where it stands, to change it or take it out. `open`: the lines of the one they came for. */
+export function History({ parts, open }: { parts: { name: string; items: Item[] }[]; open?: string }) {
   const [saved, setSaved] = useState<Saved | null>(null);
+  // The box they saved in was long, and what I say about it stands above it.
+  const said = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (saved) said.current?.scrollIntoView({ block: "nearest" }); }, [saved]);
   return (
     <>
-      <div role="status">{saved && (
+      <div ref={said} role="status" className="scroll-mt-6">{saved && (
         <Note kind="good" className="mb-4 max-w-reading" title="Saved.">
+          {saved.cvs > 0 && <p>I am putting it on {saved.cvs === 1 ? "your CV" : `your ${saved.cvs} unsent CVs`} now.</p>}
           {saved.still.length > 0 ? <p>The CV you start from still says “{saved.still[0]}”{saved.still.length > 1 ? " and more of it" : ""}. <Link href="/you/cv" className="link">Change it there too</Link></p> : "I use the new words from now on."}
         </Note>
       )}</div>
+      {saved && saved.old.length > 0 && <StillOld key={JSON.stringify(saved.old)} old={saved.old} className="mb-4 max-w-reading" />}
       {parts.map(({ name, items }) => (
-        <Fold key={name} title={<h3>{name}</h3>} side={items.length}>
-          <ul className="rows max-w-reading">{items.map((item, i) => <Thing key={`${item.title} ${items.slice(0, i).filter(({ title }) => title === item.title).length}`} part={name} item={item} onSaved={setSaved} />)}</ul>
+        <Fold key={name} title={<h3>{name}</h3>} side={items.length} open={items.some(({ text }) => text === open) || undefined}>
+          <ul className="rows max-w-reading">{items.map((item, i) => <Thing key={`${item.title} ${items.slice(0, i).filter(({ title }) => title === item.title).length}`} part={name} item={item} wanted={item.text === open} onSaved={setSaved} />)}</ul>
         </Fold>
       ))}
     </>
   );
 }
 
-function Thing({ part, item, onSaved }: { part: string; item: Item; onSaved: (saved: Saved) => void }) {
+function Thing({ part, item, wanted, onSaved }: { part: string; item: Item; wanted: boolean; onSaved: (saved: Saved) => void }) {
   const router = useRouter();
   const { text, from, write, drop, open, setOpen } = useRewrite(`work-${part}-${item.title}`, item.text);
   const [state, setState] = useState<{ saving: boolean; problem?: string; now?: string }>({ saving: false });
   const edit = useOpener(open);
+  useEffect(() => { if (wanted) setOpen(true); }, [wanted, setOpen]);
   const done = (saved?: Saved) => { drop(); setOpen(false); setState({ saving: false }); if (saved) onSaved(saved); router.refresh(); };
   const save = async (was = from) => {
     if (text.trim() === was.trim()) return done();

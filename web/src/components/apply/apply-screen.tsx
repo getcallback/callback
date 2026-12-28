@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "@/lib/use-router";
 import { ArrowUpRight } from "lucide-react";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -40,6 +41,7 @@ function stopWords({ code, name }: { code: string; name?: string }, site: string
     case "no-link": case "bad-link": return { title: "I have no link to their form", text: `Find the job on the company’s own site. ${byHand}` };
     case "claude": return { title: name!, text: `The post does not open their form by itself, and I need Claude to find it. Open the form again when it is back. ${byHand}`, again: "Try again" };
     case "profile": return { title: "I cannot read one of your files", text: `Nothing is lost. There is a mistake in ${name}. Open that file in a text editor, correct it, save it, then try again.`, again: "Try again" };
+    case "untrue": return { title: "Your CV is not ready any more", text: "You put something right after I opened this form, and your CV does not say it yet, so I closed the form with nothing in it." };
     case "closed": return { title: "The form’s window was closed", text: "Your answers are saved. Open the form again to go on.", again: "Open it again" };
     case "unreachable": case "rate-limited": case "server-error": return { title: `${site || "The site"} did not answer`, text: `Check your connection and try again. ${byHand}`, again: "Try again" };
     default: return { title: "I could not finish with this form", text: `Try once more. If it stops again, fill it in yourself. ${byHand}`, again: "Try again" };
@@ -189,6 +191,8 @@ export function ApplyScreen({ application }: { application: Application }) {
   const questions = state.questions.filter((q) => !q.by_hand);
   if (phase === "stopped") {
     const { title, text, again } = stopWords(state.stop!, state.site);
+    // The old CV, letter and answers are not here to copy or download.
+    if (state.stop!.code === "untrue") return <Header application={application} heading={title} text={text}><Link href={`/applications/${n}`} className={buttonVariants({ variant: "primary" })}>See the application</Link></Header>;
     const noLink = /^(no|bad)-link$/.test(state.stop!.code);
     const gone = /^(expired|not-found)$/.test(state.stop!.code);
     const rows = state.questions.length ? questions.map((q) => ({ label: q.label, value: q.value || q.suggestion || "", doubts: q.doubts })) : state.copy;

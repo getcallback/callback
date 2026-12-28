@@ -9,6 +9,7 @@ import { Back } from "@/components/ui/back";
 import { Note } from "@/components/ui/note";
 import { Tabs } from "@/components/ui/tabs";
 import { send as post } from "@/components/you/post";
+import { StillOld } from "@/components/you/still-old";
 import { cn } from "@/lib/cn";
 import { useDraft } from "@/lib/use-draft";
 import { useMac } from "@/lib/use-mac";
@@ -16,12 +17,13 @@ import { getAt, linesOf, withEdits } from "@/lib/cv-page/edits.mjs";
 import { openKept } from "@/lib/cv-page/kept.mjs";
 import { paperText, plain } from "@/lib/cv-page/paper.mjs";
 import type { Cv, CvFile, LeftOut, Problem, Stays } from "@/lib/cv-page/types";
+import type { Old } from "@/lib/you/types";
 import { Copy } from "@/components/applications/words";
 import { unnamed } from "@/lib/applications.mjs";
 import { Paper, type ChangedBy } from "./paper";
 import { SidePanel } from "./side-panel";
 
-type ForJob = { n: string; jobId: string; company: string; title: string; asks: { need: string; line: string | null }[]; leftOut: LeftOut[] };
+type ForJob = { n: string; jobId: string; company: string; title: string; asks: { need: string; line: string | null }[]; leftOut: LeftOut[]; /** What on it they said is not true. */ untrue: string[] };
 
 type State = { cv: Cv; past: Cv[]; future: Cv[]; by: ChangedBy; last: { path: string; at: number } | null };
 type Action = { type: "change"; cv: Cv; path: string | null; at: number } | { type: "undo" } | { type: "redo" };
@@ -143,7 +145,7 @@ export function CvScreen({ file, job }: { file: CvFile; job: ForJob | null }) {
         setSaved({ cv: sent, version: body.version, hasPdf: true });
         setFailure(null);
         setPicked({ need: null, path: null });
-        if (body.stays?.still.length || body.stays?.unsent) setStays(body.stays);
+        if (body.stays?.still.length || body.stays?.old.length || body.stays?.unsent) setStays(body.stays);
       } else {
         setFailure(body as Failure);
         if (isWide()) setPicked({ need: null, path: (body as Failure).problems?.find((problem) => problem.path)?.path ?? null });
@@ -176,12 +178,14 @@ export function CvScreen({ file, job }: { file: CvFile; job: ForJob | null }) {
 
   const alsoInHistory = async () => {
     setSaving(true);
+    let { old } = stays!;
     for (const line of stays!.still) {
-      const { error } = await post("/api/you/work", line, "PATCH");
-      if (error) { setSaving(false); return setFailure({ error }); }
+      const { data, error } = await post<{ old: Old[] }>("/api/you/work", line, "PATCH");
+      if (error !== null) { setSaving(false); return setFailure({ error }); }
+      old = [...old.filter((one) => !data.old.some(({ n, line }) => n === one.n && line === one.line)), ...data.old];
     }
     setSaving(false);
-    setStays({ ...stays!, still: [], same: true });
+    setStays({ ...stays!, still: [], old, same: true });
   };
 
   /** The lines I refused, ready in the box where they can tell me more. */
@@ -218,6 +222,9 @@ export function CvScreen({ file, job }: { file: CvFile; job: ForJob | null }) {
           <span className="flex items-center gap-2 max-lg:hidden">{saveButton()}</span>
         </div>
       </header>
+      {job && job.untrue.length > 0 && saved.version === file.version && (
+        <div className="px-5 pb-4"><Note title="This CV is not ready to send.">You told me this is not true: {job.untrue.map((line) => `“${line.replace(/\.$/, "")}”`).join(", ")}. Change it here, then save.</Note></div>
+      )}
       {(failure || stays || notice) && (
         <div ref={answer} className="px-5 pb-4">
           {failure ? (
@@ -231,13 +238,14 @@ export function CvScreen({ file, job }: { file: CvFile; job: ForJob | null }) {
               {failure.vouch && [...new Set(unproven.map(({ before }) => before))].map((before) => <p key={before} className="mt-1">Your work says: “{before}”</p>)}
               {failure.vouch && <p className="mt-1">If it is not true, take it out. Your edits here stay.</p>}
             </Note>
-          ) : stays ? !dirty && (
+          ) : stays ? !dirty && (<>
             <Note kind="good" title="Saved." action={stays.still.length > 0 && <Button size="sm" variant="secondary" disabled={saving} onClick={() => alsoInHistory()}>{saving ? "Changing it" : `Change ${stays.still.length > 1 ? "them" : "it"} there too`}</Button>}>
               {stays.same && <p>Your work says the same now.</p>}
               {stays.still.map(({ was }) => <p key={was}>Your work still says “{plain(was).replace(/^[-*+•]\s+/, "")}”</p>)}
-              {stays.unsent > 0 && <p>The <Link href="/applications" className="link">{stays.unsent === 1 ? "CV" : `${stays.unsent} CVs`} you have not sent yet</Link> {stays.unsent === 1 ? "stays as it is" : "stay as they are"}.</p>}
+              {stays.unsent > 0 && !stays.old.some(({ n }) => n) && <p>The <Link href="/applications" className="link">{stays.unsent === 1 ? "CV" : `${stays.unsent} CVs`} you have not sent yet</Link> {stays.unsent === 1 ? "stays as it is" : "stay as they are"}.</p>}
             </Note>
-          ) : notice === "kept" ? dirty && (
+            {stays.old.length > 0 && <StillOld key={JSON.stringify(stays.old)} old={stays.old} className="mt-3" />}
+          </>) : notice === "kept" ? dirty && (
             <Note title="I kept the edits you had not saved." action={<Button size="sm" variant="secondary" onClick={() => { change(saved.cv); setNotice(null); }}>Discard them</Button>}>Save when you are ready.</Note>
           ) : notice === "outdated" ? (
             <Note title={dirty ? "I kept other edits you had not saved." : "This CV changed after your last unsaved edits."} action={<span className="flex flex-wrap gap-2"><Button size="sm" variant="secondary" onClick={() => { change(job ? older[0] : withEdits(saved.cv, older[0], [saved.cv, { ...older[0], experience: [] }])); setOlder([...older.slice(1), ...(dirty ? [cv] : [])]); }}>Bring my edits back</Button><Button size="sm" variant="ghost" onClick={() => setOlder([])}>Discard them</Button></span>}>{dirty ? "If you bring them back, I also keep the ones on the page now." : "This is the newer version."}</Note>

@@ -22,5 +22,5 @@ export default async function ApplicationCvPage({ params }: Props) {
   if (!kit) notFound();
   const file = await openCv(n);
   if (!file || !kit.cv) return <NoCv n={n} jobId={kit.job_id} company={kit.company} />;
-  return <CvScreen key={n} file={file} job={{ n, jobId: kit.job_id, company: kit.company, title: kit.title, asks: kit.cv.asks ?? [], leftOut: await withSources(kit.cv.left_out ?? [], file.cv) }} />;
+  return <CvScreen key={n} file={file} job={{ n, jobId: kit.job_id, company: kit.company, title: kit.title, asks: kit.cv.asks ?? [], leftOut: await withSources(kit.cv.left_out ?? [], file.cv), untrue: (kit.cv.untrue ?? []).map(({ line }) => line) }} />;
 }

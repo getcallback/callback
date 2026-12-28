@@ -255,7 +255,7 @@ export function placeEntry(cv, { section, role, title, entry, instead = null }) 
 }
 
 /** The one job they put right by hand in cv.md, before and after. With nothing left of the old one it is another job, and that is null too. */
-function jobPutRight(before = [], after) {
+export function jobPutRight(before = [], after) {
   const changed = before.length === after.length ? before.map((job, i) => [job, after[i]]).filter(([a, b]) => JSON.stringify(a) !== JSON.stringify(b)) : [];
   const still = ([a, b]) => ['company', 'role', 'dates'].some((fact) => a[fact] && flat(a[fact]) === flat(b[fact])) || a.bullets.some((line) => b.bullets.includes(line));
   return changed.length === 1 && still(changed[0]) ? changed[0] : null;
@@ -402,10 +402,12 @@ const IN_CHARGE = [['led', /\bled\b|\blead(?:ing|s)?\b|\bheaded\b/i], ['managed'
 /** The line claims a part in the work that they never said they had. */
 const promoted = (entry, theirs) => { const [word] = IN_CHARGE.find(([, re]) => re.test(entry) && !re.test(theirs)) ?? []; return word ? `"${entry}" says they ${word === 'alone' ? 'did it alone' : `${word} it`}, and they never said so. Use the verb they used.` : null; };
 
-const figures = (line) => inDigits(line).replace(/(?<=\d),(?=\d{2,3}\b)/g, '').match(/\d+(?:\.\d+)?/g) ?? [];
-/** What the line of today says and the new one lost: a figure, or the name of a tool. */
+export const figures = (line) => inDigits(line).replace(/(?<=\d),(?=\d{2,3}\b)/g, '').match(/\d+(?:\.\d+)?/g) ?? [];
+/** What a line says and other words lost: a figure, or the name of a tool. */
+const lost = (line, others) => [...figures(line).filter((n) => !figures(others).includes(n)), ...newNames(line.replace(/^[-*]\s+/, ''), others)];
+/** What the line of today says and the new one lost. */
 export function dropped(entry, instead) {
-  const gone = [...figures(instead).filter((n) => !figures(entry).includes(n)), ...newNames(instead.replace(/^[-*]\s+/, ''), entry)];
+  const gone = lost(instead, entry);
   return gone.length ? `"${entry}" leaves out ${gone.map((one) => `"${one}"`).join(' and ')}, which the line it takes the place of has: "${instead}". Keep every figure and every name of that line.` : null;
 }
 
@@ -585,6 +587,9 @@ function nested(cv, re) {
 const AWARDS = /publication|talk|award|honou?r|achievement|patent/i;
 /** A tagline that someone put where the summary goes. A sentence about them is not one. */
 const isTitle = (summary) => summary.length > 0 && summary.length <= 120 && !/\bI\b|[.!?](?:\s|$)/.test(summary);
+const topOf = (parts) => plain((parts[Object.keys(parts).find((name) => /summary|profile|about/i.test(name))] ?? []).join(' '));
+/** What they say about themselves at the top of their history. Empty when there is only a title, or nothing. */
+export const ownSummary = (cv) => { const words = topOf(partsOf(cv)); return isTitle(words) ? '' : words; };
 
 /** cv.md, in the layout of import-cv.md, as the CV every other one is written from. Null when no job or project can be read out of it. */
 /** What they made outside a job stands with their projects on the page, whatever its section is called. */
@@ -600,7 +605,7 @@ export function firstCv(cv) {
   const { full_name: name } = contactFrom(cv); // empty when the CV does not say, and the plan asks for it
   // A new graduate has projects and no job yet.
   if (!jobs.length && !bullets(MADE).length) return null;
-  const summary = plain((parts[named(/summary|profile|about/i)[0]] ?? []).join(' '));
+  const summary = topOf(parts);
   const awards = named(AWARDS);
   const spoken = bullets(/^(?:spoken )?languages?$/i).map(plain).join(', ');
   return {

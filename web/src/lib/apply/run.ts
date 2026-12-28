@@ -4,6 +4,7 @@ import { agent, kits, readApplications } from "@/lib/agent/server";
 import type { Kit } from "@/lib/agent/types";
 import { callbackRoot } from "@/lib/callback";
 import { getProfilePath } from "@/lib/core/profile-path.mjs";
+import { mayLeave } from "@/lib/you/server";
 import { readApplyProfile } from "./blank-unknown.mjs";
 import { classifyEmpty } from "./diagnose";
 import { driveSession } from "./drive";
@@ -103,12 +104,13 @@ async function read(run: Run, n: string) {
   const { state } = run;
   const root = callbackRoot();
   const application = (await readApplications()).find((entry) => entry.n === n);
+  const right = await mayLeave(n);
   const kit = (await kits()).loadKit(n, root);
   const url = kit?.url || application?.url;
   if (!application || !url) return stop(run, n, { code: "no-link" });
   state.site = URL.canParse(url) ? new URL(url).hostname.replace(/^www\./, "") : "";
   const profile = readApplyProfile(root) as { candidate?: { full_name?: string } };
-  const cv = kit?.cv?.pdf && !kit.cv.untrue?.length ? path.resolve(/* turbopackIgnore: true */ root, kit.cv.pdf) : "";
+  const cv = kit?.cv?.pdf && right ? path.resolve(/* turbopackIgnore: true */ root, kit.cv.pdf) : "";
   if (cv.startsWith(path.join(/* turbopackIgnore: true */ root, "output") + path.sep) && existsSync(cv)) run.cvPath = cv;
   state.cv = { name: run.cvPath ? cvUploadName({ fullName: profile.candidate?.full_name, role: application.title }) : "", state: run.cvPath ? "waiting" : "missing" };
 
@@ -244,6 +246,8 @@ async function fill(run: Run & { sessionId: string }, n: string) {
   const fields = getSession(sessionId)?.fields ?? [];
   const values = fillValues({ questions: state.questions, profile: readApplyProfile(callbackRoot()) });
   const letter = await letterFile(run, n);
+  // They can have put something right in their history while the form was open.
+  if (!(await mayLeave(n))) return stop(run, n, { code: "untrue" });
   // The page itself refuses to submit until the window is handed over, whatever its own scripts do with a click or a change.
   await getSession(sessionId)!.frame.locator("body").evaluate(armSubmitBlock, SUBMIT_WORDING);
   // Checked last, so nothing waited for in between can move the page past it.

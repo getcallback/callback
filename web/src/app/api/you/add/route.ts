@@ -3,7 +3,7 @@ import { work } from "@/lib/agent/server";
 import { callbackRoot } from "@/lib/callback";
 import { readJsonObject } from "@/lib/json-body";
 import { readGiven } from "@/lib/you/document";
-import { finder, grow, inRoot, moreOnCvs, readOwn, saveOwn, talk, waiting } from "@/lib/you/server";
+import { finder, grow, inRoot, moreOnCvs, readOwn, saveHistory, talk, waiting } from "@/lib/you/server";
 import type { Proposal } from "@/lib/you/types";
 
 export const runtime = "nodejs";
@@ -44,9 +44,9 @@ export async function PUT(req: Request) {
   const body = await readJsonObject<{ talk?: unknown; found?: unknown; entries?: { section?: unknown; role?: unknown; title?: unknown; entry?: unknown; instead?: unknown }[] }>(req);
   const entries = (Array.isArray(body?.entries) ? body.entries : []).map((e) => ({ section: text(e?.section), role: text(e?.role) || null, title: text(e?.title), entry: text(e?.entry), instead: text(e?.instead) || null }));
   if (!entries.length || entries.some((e) => !e.section || !e.title || !e.entry)) return no("Nothing was picked to add.");
+  const { placeEntry, onPage } = await grow(); // before the file is read, so that two changes at once do not read the same one
   const before = readOwn(inRoot("cv.md"));
   if (before === null) return no("Your CV is not there any more, so I added nothing.", 409);
-  const { placeEntry, onPage } = await grow();
   const approved = readOwn(inRoot("data/cv-approved.json"));
   let cv = before;
   let page = approved === null ? null : (JSON.parse(approved) as object);
@@ -65,8 +65,7 @@ export async function PUT(req: Request) {
   } catch (err) {
     return no((err as Error).message, 409);
   }
-  if (cv !== before) saveOwn(inRoot("cv.md"), cv);
-  if (added.length) saveOwn(inRoot("data/cv-approved.json"), JSON.stringify(page, null, 1));
+  if (cv !== before) await saveHistory(cv, added.length ? page : null);
   if (body?.talk === true) (await talk()).settleLines(callbackRoot());
   if (found) (await waiting()).settleFound({ entries: found }, callbackRoot());
   const { noteAdded, cvsToUpdate } = await moreOnCvs();

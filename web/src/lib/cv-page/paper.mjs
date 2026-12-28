@@ -128,17 +128,18 @@ export function toggleBold(markdown, start, end) {
 
 const LOCKED = {
   contact: "Change your name and contact details on the You page.",
-  job: "To change a company, a job title or a date, open Your work. A CV I have already written stays as it is.",
+  job: "To change a company, a job title or a date, open Your work. A CV you have sent stays as it is.",
   dates: "To change this, open Your work.",
   education: "To change your education, open Your work.",
   certificate: "To change its name, open Your work. You can move it or take it off here.",
   section: "Section names are part of the design.",
 };
 
-// `data-path` is where a line lives in the CV, `data-item` is a thing that moves as one, `data-fact` is why it cannot change.
+// `data-path` is where a line lives in the CV, `data-item` is a thing that moves as one, `data-fact` is why it cannot change, and `data-to` is where it can.
 const line = (path) => ` data-path="${path}"`;
 const item = (path) => ` data-item="${path}"`;
-const fact = (kind) => ` data-fact="${LOCKED[kind]}"`;
+const PLACES = { contact: "/you#details", dates: "/you/work#all", education: "/you/work#all", certificate: "/you/work#all" };
+const fact = (kind, to = PLACES[kind]) => ` data-fact="${LOCKED[kind]}"${to ? ` data-to="${escape(to)}"` : ""}`;
 const has = (value) => value !== undefined && value !== null;
 const address = (url) => (/^(https?|mailto|tel):/i.test(url) ? url : /^[a-z][a-z0-9+.-]*:/i.test(url) ? "" : `https://${url}`);
 const link = (url, text) => (address(url) ? `<a href="${escape(address(url))}">${text}</a>` : text);
@@ -151,7 +152,7 @@ function contact({ phone, email, linkedin, github, portfolio, location, permit }
 
 const LISTS = {
   experience: (job, at) => `<div class="job">
-  <div class="job-header"${fact("job")}>
+  <div class="job-header"${fact("job", `/you/work?${new URLSearchParams({ company: job.company ?? "", title: job.role ?? "", dates: job.dates ?? "" })}`)}>
     <div class="job-heading"><span class="job-role">${toHtml(job.role)}</span> <span class="job-company">${toHtml(job.company)}</span>${job.location ? ` <span class="job-location">(${toHtml(job.location)})</span>` : ""}</div>
     <div class="job-period">${toHtml(job.dates || job.period)}</div>
   </div>

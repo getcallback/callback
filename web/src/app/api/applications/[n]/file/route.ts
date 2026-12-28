@@ -4,6 +4,7 @@ import { callbackRoot } from "@/lib/callback";
 import { agent, kits } from "@/lib/agent/server";
 import { readApplyProfile } from "@/lib/apply/blank-unknown.mjs";
 import { cvUploadName, letterUploadName } from "@/lib/apply/upload-name.mjs";
+import { mayLeave } from "@/lib/you/server";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -15,6 +16,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ n: strin
   const root = callbackRoot();
   const kit = /^\d{1,6}$/.test(n) ? (await kits()).loadKit(n, root) : null;
   const letter = query.has("letter");
+  if (kit?.cv && !letter) await mayLeave(n); // with their details as they are now
   const made = letter ? kit && await (await agent<{ letterPdf(n: string, root: string): Promise<string | null> }>("letter")).letterPdf(n, root) : kit?.cv?.pdf;
   if (!made || !kit) return new Response(`There is no ${letter ? "letter" : "CV"} for this job yet.`, { status: 404 });
   const fullName = (readApplyProfile(root) as { candidate?: { full_name?: string } }).candidate?.full_name;

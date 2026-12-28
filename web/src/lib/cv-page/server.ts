@@ -5,7 +5,7 @@ import path from "node:path";
 import { callbackRoot } from "@/lib/callback";
 import { resolveCodeRoot } from "@/lib/core/code-root.mjs";
 import { agent, engine, habits, kits, questions, readApplications } from "@/lib/agent/server";
-import { inRoot, readOwn, sponsor } from "@/lib/you/server";
+import { inRoot, moreOnCvs, printAgain, readOwn, sponsor } from "@/lib/you/server";
 import { historyOf, namedIn } from "./left-out.mjs";
 import { getAt, linesOf as pageLines, tidy, withEdits } from "./edits.mjs";
 import { inWords } from "./problems.mjs";
@@ -19,7 +19,7 @@ type CvModule = {
   publishCv(from: Files, to: Files): Promise<void>;
   draftFiles(root: string): Files & { clear(): void };
 };
-type UntrueModule = { says(cv: Cv, line: string): boolean; untrueOn(cv: Cv, root: string): { line: string; instead: string | null }[] };
+type UntrueModule = { says(cv: Cv, line: string): boolean; markAgain(n: string, root: string): unknown };
 
 const TEMPLATE = "templates/one-page/cv-template.one-page.html";
 const APPROVED = "data/cv-approved.json";
@@ -129,18 +129,21 @@ export async function saveCv(n: string | null, version: string, sent: Cv, vouch:
     if (readCv(files.json)?.version !== version) return { status: 409, stale: true, error: "This CV changed while I was checking yours, so I did not save over it." };
     for (const line of vouched) await (await questions()).putRight(line, callbackRoot());
     await publishCv(draft, files);
+    const wrong = vouched.length ? (await moreOnCvs()).stillOld(history, readOwn(inRoot("cv.md")) ?? "", callbackRoot()) : [];
+    if (vouched.length) await printAgain();
     if (n === null && JSON.stringify(old.map(({ text }) => text)) !== JSON.stringify(lines.map(({ text }) => text))) {
       const still = lines.flatMap(({ text }) => right(text) ?? []).filter(({ path }) => !vouched.some((line) => line.path === path));
       const unsent = (await readApplications()).filter(({ stage, has_cv }) => has_cv && (stage === "ready" || stage === "looked")).length;
-      return { version: next, fill: built.fill, stays: { still: still.map(({ start, was, now }) => ({ was: start + was, text: start + now })), unsent } };
+      return { version: next, fill: built.fill, stays: { still: still.map(({ start, was, now }) => ({ was: start + was, text: start + now })), old: wrong, unsent } };
     }
     if (n !== null) {
       const { loadKit, saveKit } = await kits();
       const kit = loadKit(n, callbackRoot());
       if (kit) (await habits()).keepEdit({ key: `${kit.n}:cv`, what: "the lines of a CV", company: kit.company, before: linesOf(stored.cv), after: linesOf(cv) }, callbackRoot());
-      const { says, untrueOn } = await agent<UntrueModule>("untrue");
+      const { says, markAgain } = await agent<UntrueModule>("untrue");
       // The review was of the old page, and a line they took out themselves needs no answer.
-      if (kit?.cv) saveKit(n, { cv: { ...kit.cv, fill: built.fill, polish: built.polish, review: undefined, new_wording: kit.cv.new_wording?.filter((line) => says(cv, line)), untrue: untrueOn(cv, callbackRoot()) } }, callbackRoot());
+      if (kit?.cv) saveKit(n, { cv: { ...kit.cv, fill: built.fill, polish: built.polish, review: undefined, new_wording: kit.cv.new_wording?.filter((line) => says(cv, line)) } }, callbackRoot());
+      if (kit?.cv) markAgain(n, callbackRoot());
     }
     return { version: next, fill: built.fill };
   } finally {

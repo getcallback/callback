@@ -4,6 +4,7 @@ import { openCv, pdfOf, saveCv } from "@/lib/cv-page/server";
 import type { Cv } from "@/lib/cv-page/types";
 import { inlineDisposition } from "@/lib/content-disposition.mjs";
 import { readJsonObject } from "@/lib/json-body";
+import { mayLeave } from "@/lib/you/server";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -11,6 +12,7 @@ export const dynamic = "force-dynamic";
 /** The PDF of the CV made for application `?n=`, or of the approved CV without it. */
 export async function GET(req: Request) {
   const n = new URL(req.url).searchParams.get("n");
+  if (n !== null) await mayLeave(n); // with their details as they are now
   const [file, open] = await Promise.all([pdfOf(n), openCv(n)]);
   try {
     if (!file || !open) return new Response("There is no CV here yet.", { status: 404 });

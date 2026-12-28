@@ -41,7 +41,7 @@ test("the page in the editor is the page that prints", (t) => {
     const body = printed.slice(printed.indexOf("<body>") + 6, printed.indexOf("</body>")).split(/<!--[\s\S]*?-->/).join("");
     const ours = paperHtml(cv)
       .replace(/<span data-path="skills\.\d+\.category">(.*?)<\/span>:<\/span>/g, "$1:</span>").replace(/<span data-path="skills\.\d+\.items">(.*?)<\/span><\/div>/g, "$1</div>")
-      .replace(/ data-(?:path|item|fact)="[^"]*"/g, "");
+      .replace(/ data-(?:path|item|fact|to)="[^"]*"/g, "");
     assert.equal(flat(ours), flat(body));
   }
 });
@@ -161,4 +161,11 @@ test("a failed check names the line and the reason", () => {
   assert.deepEqual(inWords({ invented: ["1,200 customers", "9 lands", "200 customers"] }, cv).map(({ path }) => path), ["experience.1.bullets.1", null, null], "the check has its own word for a client, and two lines have a 9");
   const [headline, title] = inWords({ unsupportedFacts: [{ kind: "headline", value: "Tech Lead", title: "It names no title.", why: "Start with Engineer." }, { kind: "title", value: "sole owner", line: cv.experience[1].bullets[0] }] }, cv);
   assert.deepEqual([headline, title.path, title.title], [{ path: "candidate.title", title: "It names no title.", why: "Start with Engineer." }, "experience.1.bullets.0", 'Your history does not say that you were "sole owner".']);
+});
+
+test("a line of their work that cannot change on the page leads to the job it is about", () => {
+  const [, header] = paperHtml(CV).match(/class="job-header"[^>]* data-to="([^"]+)"/);
+  const to = new URL(header.replaceAll("&amp;", "&"), "http://127.0.0.1");
+  assert.deepEqual([to.pathname, Object.fromEntries(to.searchParams)], ["/you/work", { company: "Lumen & Co", title: "Senior Engineer", dates: "Mar 2023 - Present" }]);
+  assert.match(paperHtml(CV), /data-to="\/you#details"/);
 });

@@ -110,13 +110,13 @@ export function borrowedNumber(text, own) {
   return bad.length ? `${bad.join(' ')} If it is about the company, say it in a sentence about the company only. If it is about the engineer, take it out.` : null;
 }
 
-const PERSON = '(?:person|people|employees|engineers|developers|designers|reviewers|analysts|scientists|colleagues|staff)';
+export const PERSON = '(?:person|people|employees|engineers|developers|designers|reviewers|analysts|scientists|colleagues|staff)';
 const EACH = '(?:a|per|each|every)';
 const SHORT_FORM = { seconds: '(?:s|secs?)', minutes: '(?:m|mins?)', hours: '(?:h|hrs?)', requests: '(?:req/s|rps|r/s)', queries: '(?:qps|q/s)' };
 const OTHER_LANGUAGE = /[^\x00-\x7f\p{P}\p{S}\p{Z}]|(?<!\p{L})(?:und|mit|auf|von|der|das|eine|pour|avec|des|les|une|dans|para|los|las|del|dos|das|voor|het|een|della|och|pro (?:jahr|monat|woche|tag|stunde|minute|sekunde))(?!\p{L})/iu;
 const ENGLISH = /\b(?:the|and|of|for|with|to|that|from)\b/i;
 /** Whether a line of their history is in another language than the page I write. */
-const isForeign = (line) => OTHER_LANGUAGE.test(line) && !ENGLISH.test(line);
+export const isForeign = (line) => OTHER_LANGUAGE.test(line) && !ENGLISH.test(line);
 /** Those lines. "Betreute 12.000 Kunden" shows no sign of its own, so among others that do, it is one of them. @param {string[]} lines */
 export const foreignLines = (lines) => { const many = lines.filter(isForeign).length > 1; return lines.filter((line) => (many ? !ENGLISH.test(line) : isForeign(line))); };
 /** "900.000" and "1,4" there are 900,000 and 1.4 here, and "0,912" is no thousand. */

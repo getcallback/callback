@@ -21,7 +21,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ n: str
   const { n } = await params;
   const body = await readJsonObject<{ letter?: unknown; question?: unknown; answer?: unknown; interview_on?: unknown; interview_at?: unknown; swap?: unknown; lever?: unknown; message?: unknown; body?: unknown; from?: unknown; person?: unknown; sent?: unknown }>(req);
   // All of it is here before the kit is read, so two windows that save at once are looked at one after the other.
-  const [{ loadKit, saveKit, shareAnswer }, { keepEdit }] = await Promise.all([kits(), habits()]);
+  const [{ loadKit, saveKit, shareAnswer }, { keepEdit }, { markAgain }] = await Promise.all([kits(), habits(), agent<{ markAgain(n: string, root: string): unknown }>("untrue")]);
   if (/^\d{1,6}$/.test(n) && body?.interview_on !== undefined) {
     const day = body.interview_on || null;
     // An application made before Callback has no kit yet, so this can start one.
@@ -53,6 +53,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ n: str
     // Their words are saved first. What the check finds in them is a warning beside them.
     if (kit.letter) keepEdit({ key: `${kit.n}:letter`, what: "a cover letter", company: kit.company, before: kit.letter, after: body.letter }, callbackRoot());
     saveKit(n, { letter: body.letter }, callbackRoot());
+    markAgain(n, callbackRoot());
     saveKit(n, { letter_doubts: await doubts(body.letter, kit) }, callbackRoot());
   } else if (typeof body?.question === "string" && typeof body.answer === "string" && kit.answers?.some((a) => a.question === body.question)) {
     const { question, answer } = body as { question: string; answer: string };
@@ -61,6 +62,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ n: str
     if (other) return NextResponse.json(other, { status: 409 });
     if (!asked.needs_you) keepEdit({ key: `${kit.n}:${question}`, what: "an answer on a form", company: kit.company, before: asked.answer, after: answer }, callbackRoot());
     saveKit(n, ({ answers = [] }) => ({ answers: answers.map((a) => (a.question === question ? { ...a, answer, from_you: true, from_last: undefined } : a)) }), callbackRoot());
+    markAgain(n, callbackRoot());
     const found = await doubts(answer, kit, question);
     saveKit(n, ({ answers = [] }) => ({ answers: answers.map((a) => (a.question === question && a.answer === answer ? { ...a, doubts: found } : a)) }), callbackRoot());
     if (answer && asked.needs_you) {
