@@ -644,7 +644,7 @@ test('why they look, from when they can start and which permit they need reach t
   const plan = { days: [{ date: localToday(), focus: 'The call', tasks: [{ do: 'Say it aloud.', minutes: 10, round: null }] }], anchor: answer(reason), remember: [], likely: [{ question: 'When can you start?', open_with: answer(start) }, { question: 'What pay do you expect?', open_with: answer(pay) }], ask_them: [] };
   const heard = [];
   await writePlan(planId('7'), root, async ({ system, check }) => { heard.push(system, check(plan, 0)); return plan; });
-  assert.match(heard[0], /someone senior who will review my code[\s\S]+They can start from then, in their own words: "before 14 february"[\s\S]+their permit goes with their employer[^.]+: United States/);
+  assert.match(heard[0], /someone senior who will review my code[\s\S]+When they can start, in their own words: "before 14 february"[\s\S]+their permit goes with their employer[^.]+: United States/);
   assert.equal(heard[1], null);
   assert.deepEqual(loadSession(planId('7'), root).plan.likely.map((q) => q.open_with), ['I can start before 14 February.', 'I would like £38,000.']);
   const real = startReal({ company: 'Lumen Labs', date: '2026-12-10', told: 'They asked about pay and I said nothing.' }, root);
