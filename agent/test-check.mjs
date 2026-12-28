@@ -129,7 +129,7 @@ const CHECK_SCHEMA = shape({
   questions: list(3, shape({ question: text('What the person who marks it asks out loud'), about: text('3 to 20 words in a row from the work it is about, copied exactly'), why: text('What they want to find out, in one sentence') }), 3),
 });
 
-/** What the company does itself: "I'll send you a form when you hand it in" asks for nothing. */
+/** What the company does itself: "I will send you a form when you hand it in" asks for nothing. */
 const THEY_DO = /\b(?:I|we)\b(?:['’]ll| will| can| would)?(?: (?:also|then|happily|gladly))? (?:pay|send|provide|include|explain|describe)\b/gi;
 /** The lines of a task that can ask for something, so that I skip none of them in silence. */
 export const demands = (brief) => brief.split(/\n+/).flatMap((line) => (/^\s*(?:[-*•]|\d+[.)])\s/.test(line) ? [line.replace(/^\s*(?:[-*•]|\d+[.)])\s+/, '')] : sentences(line).filter((one) => /\b(?:must|should|needs? to|have to|required?|please|include|submit|send|provide|explain|describe|at (?:most|least)|no more than|do not|only)\b/i.test(one.replace(THEY_DO, ''))))).map((line) => line.trim()).filter((line) => /\w+\W+\w+/.test(line));
