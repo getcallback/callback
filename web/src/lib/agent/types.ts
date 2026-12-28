@@ -149,7 +149,7 @@ export type Application = {
   /** "Closes tomorrow", when the last day to apply is within a week. */
   closing: string | null;
   /** An offer I have read: its pay, how many promises it does not repeat, and what changed since the version before. */
-  offer: { figures: OfferFigures; /** What they have now, when it is from where they work. */ now?: { role: string | null; pay: string | null }; not_written: number; /** Their first answer to it has gone out, whatever came back since. */ answered: boolean; /** They asked something about it that has no answer yet. */ asked: boolean; changes: { what: string; why: string; state: string }[] | null } | null;
+  offer: { figures: OfferFigures; /** What they have now, when it is from where they work. */ now?: { role: string | null; pay: string | null }; not_written: number; /** Their first answer to it has gone out, whatever came back since. */ answered: boolean; /** They asked something about it that has no answer yet. */ asked: boolean; changes: { what: string; why: string; state: string }[] | null; /** What a permit that goes with their employer asks of this offer. */ visa: { what: string; why: string; link: { name: string; url: string } }[] } | null;
   /** I am going through their offer. */
   reading: boolean;
   /** The day they want an answer to the offer, from it or from the message that came with it. */

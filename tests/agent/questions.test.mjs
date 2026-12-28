@@ -125,7 +125,14 @@ test('every kind of question can be answered and taken back, and changes the rea
     live({ open_permit_in: ['United States'] });
     assert.equal(await asked(), 'Does your work permit in the US end on a set day?', 'their own ends as well');
     live({ needs_visa_in: ['United States'] });
-    const { id } = await show('permit:');
+    const { id, why } = await show('permit:');
+    assert.match(why, /what has to happen before that day/);
+    const working = readFileSync(profile, 'utf8');
+    writeFileSync(profile, JSON.stringify({ ...readProfile(root), cover_letter: { notice_period_days: 0 } }));
+    const left = await show('permit:');
+    assert.match(left.why, /up to 60 days, usually counted from the last day you were paid for.*the earlier of the two days/, 'they have no job any more');
+    assert.match(left.href, /^https:\/\/www\.uscis\.gov\//);
+    writeFileSync(profile, working);
     await assert.rejects(answerQuestion(id, { value: '', words: '2027-02-30' }, root), /Give the day/);
     for (const value of ['skip', 'no']) {
       await answerQuestion(id, { value }, root);

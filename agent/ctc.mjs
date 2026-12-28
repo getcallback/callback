@@ -43,6 +43,7 @@ const PACKAGE_SCHEMA = shape({
   notice: maybe(shape({ days: { type: 'integer', description: 'Notice they must give this company, in days. A month is 30' }, quote })),
   probation: maybe(shape({ months: { type: 'number' }, says: text('What is different while it lasts, in one sentence'), quote })),
   place: maybe(shape({ says: text('Where they work and how many days in the office, in under ten words, such as "Pune, two days a week in the office"'), quote })),
+  check: maybe(shape({ days: { type: 'integer', description: 'The most working days that a background check, or another step the offer names, takes after they sign and before the company files for a visa or they can start, as the offer states it. A week is 5' }, quote })),
   bond: maybe(shape({ says: text('What they must stay for or pay back, how much and for how long, in one sentence'), quote })),
 });
 
@@ -57,7 +58,7 @@ export function checkPackage(data, offer) {
   const off = parts.find((part) => part.amount !== null && !isIn(part));
   const { salaries_a_year: salaries } = data;
   return problems(
-    inventedQuote([...[...parts, data.notice, data.probation, data.place, data.bond].filter(Boolean).map((part) => part.quote), data.stock?.of_all, data.stock?.price, data.stock?.last_price], offer)?.replace('in the post', 'in the offer'),
+    inventedQuote([...[...parts, data.notice, data.probation, data.place, data.check, data.bond].filter(Boolean).map((part) => part.quote), data.stock?.of_all, data.stock?.price, data.stock?.last_price], offer)?.replace('in the post', 'in the offer'),
     off && `the amount ${off.amount} is not in its quote "${off.quote}". Quote the words with that figure, as the offer states it, or use null.`,
     salaries && !(salaries >= 12 && salaries <= 16 && new RegExp(`(?<!\\d)${salaries}(?!\\d)|${salaries === 13 ? 'thirteenth' : 'fourteenth'}`, 'i').test(inDigits(offer))) && `\`salaries_a_year\` is ${salaries}, and the offer does not say that. Use null.`,
     [data.start_on, data.answer_by].some((day) => day && !isDay(day)) && '`start_on` and `answer_by` must be real days, written YYYY-MM-DD, or null.',

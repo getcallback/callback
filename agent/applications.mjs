@@ -15,6 +15,7 @@ import { ruleCountry } from './leaving-rules.mjs';
 import { firstName, GIVE_THEM, loadAsks, oneOf, placeOf, placesAsked, presentJobs } from './network.mjs';
 import { earnsNow, readProfile } from './person.mjs';
 import { fitWords, WORTH_APPLYING } from './score.mjs';
+import { offerVisa } from './sponsor.mjs';
 import { openTests } from './test-task.mjs';
 import { besideOffer, cadence, calledOff, daysFrom, dueWords, invitations, nextMessage, offerAnswered, plus, standing, standsAt, whoWaits } from './timeline.mjs';
 import { hasClosed, OLD_AFTER_DAYS } from './trust.mjs';
@@ -207,7 +208,7 @@ export function loadApplications(root = getCallbackRoot(), { followUps = new Map
   const calls = [];
   /** What they have where they work now, to hold its offer against. */
   const haveNow = (kit) => ({ role: presentJobs(root).find((job) => oneOf([kit.company])(job.company))?.role ?? null, pay: earnsNow(root) });
-  const read = (kit) => (kit?.offer ? { ...(kit.keeps && { now: haveNow(kit) }), figures: offerFigures(kit.offer, { today, mine: kit.keeps ? null : mine, country: ruleCountry(location?.country) }), not_written: kit.offer.promised.filter((p) => p.state !== 'in the offer').length, changes: kit.offer_before ? offerChanges(kit.offer_before, kit.offer) : null } : null);
+  const read = (kit) => (kit?.offer ? { ...(kit.keeps && { now: haveNow(kit) }), figures: offerFigures(kit.offer, { today, mine: kit.keeps ? null : mine, country: ruleCountry(location?.country) }), not_written: kit.offer.promised.filter((p) => p.state !== 'in the offer').length, changes: kit.offer_before ? offerChanges(kit.offer_before, kit.offer) : null, visa: kit.keeps ? [] : offerVisa(location, kit.offer, today) } : null);
   /** The offer they told me to mention to this company, while they still have it. */
   const inHand = (kit) => {
     const row = kit?.sooner && rows.find((other) => /^offer$/i.test(other.status) && String(Number(reportOf(other))) === kit.sooner.offer);

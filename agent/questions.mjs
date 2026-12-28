@@ -32,11 +32,11 @@ import { markThese, stillOld, writeMarked } from './more-on-cvs.mjs';
 import { reasonsFor, stageReached } from './outcome.mjs';
 import { install, lastLook, schedule, uninstall } from './morning.mjs';
 import { backToSent, firstName, oneOf, placesAsked, waitingAsks } from './network.mjs';
-import { houseRules, isBreak, noNotice, ownVoice, readProfile, voice, withMore } from './person.mjs';
+import { approvedCv, houseRules, isBreak, noNotice, ownVoice, readProfile, voice, withMore } from './person.mjs';
 import { markScam, setInterview } from './reply.mjs';
 import { WORTH_APPLYING } from './score.mjs';
-import { notOnCv, saveSettle, settling, signedFor } from './settle.mjs';
-import { answerVisa, permitToAsk, visaFor } from './sponsor.mjs';
+import { jobNow, notOnCv, saveSettle, settling, signedFor } from './settle.mjs';
+import { afterAJob, answerVisa, permitToAsk, visaFor } from './sponsor.mjs';
 import { setStatus } from './status.mjs';
 import { silentStretch } from './stuck.mjs';
 import { calledOff, clock, daysFrom, dayWords, invitations, plus } from './timeline.mjs';
@@ -493,10 +493,12 @@ const KINDS = {
   permit: {
     weight: 70,
     from({ root }) {
-      const home = permitToAsk(readProfile(root).location);
+      const [profile, cv] = [readProfile(root), approvedCv(root)];
+      const home = permitToAsk(profile.location);
+      const ended = home && (noNotice(profile) || (cv && !jobNow(cv))) ? afterAJob(home) : null;
       return home ? [{
-        id: `permit:${slug(home.name)}`, by: null, company: '', href: '/you#visa', what: home.can ? `Does your work permit in ${home.where} end on a set day?` : `Do you have a permit in ${home.where} now that ends on a set day?`,
-        why: 'If it does, I can tell you in time what has to happen before that day.', choices: [no(), { value: 'skip', say: 'Skip this' }], words: { label: 'Yes, on this day', type: 'date' },
+        id: `permit:${slug(home.name)}`, by: null, company: '', href: ended?.href ?? '/you#visa', link: ended?.link, what: home.can ? `Does your work permit in ${home.where} end on a set day?` : `Do you have a permit in ${home.where} now that ends on a set day?`,
+        why: ended ? `${ended.why} An immigration lawyer can check it for you.` : 'If it does, I can tell you in time what has to happen before that day.', choices: [no(), { value: 'skip', say: 'Skip this' }], words: { label: 'Yes, on this day', type: 'date' },
         otherwise: 'I cannot remind you of that day.', done: { no: 'I will not ask again.', skip: 'I will not ask again. You can add the day under You.', other: 'From half a year before it, Today says what has to happen by then.' }, to: {},
       }] : [];
     },

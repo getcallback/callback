@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { rightWords } from '../../web/src/lib/you/start.mjs';
-import { answerVisa, checkSponsor, letterWithPermit, ownPermit, permitPace, permitTold, permitWords, ukWords, usWords, visaAnswers, visaFor, visaNeeded, workRights, filesLate, permitDay, permitEnds, countryNamed, movedTo } from '../../agent/sponsor.mjs';
+import { answerVisa, askAboutFiling, checkSponsor, letterWithPermit, ownPermit, permitPace, permitTold, permitWords, offerVisa, ukWords, usWords, visaAnswers, visaFor, visaNeeded, workRights, filesLate, permitDay, permitEnds, countryNamed, movedTo } from '../../agent/sponsor.mjs';
 import { buildRegisterIndex, lookupSponsor, parseRegister } from '../../engine/sponsor-check.mjs';
 
 const job = (city, { view = 'best', workplace = 'office', cities } = {}) => ({ city, place: `${city}, in the office`, view, cities, read: { workplace } });
@@ -215,6 +215,27 @@ test('the last day of a permit is shown to the few who gave one, and only the US
   assert.doesNotMatch(workRights({ ...germany, permit_ends: undefined }), /contractor|last day/);
   assert.match(filesLate('2027-02-28', us.permit_ends), /17 days too late/);
   assert.deepEqual([filesLate('2027-02-11', us.permit_ends), filesLate('2027-02-28', undefined), filesLate(undefined, us.permit_ends)], [null, null, null]);
+});
+
+test('an offer in the US says by when both have to sign, so that the petition is filed before the first day', () => {
+  const us = { country: 'United States', authorized_in: ['United States'], needs_visa_in: ['United States'], permit_ends: '2027-02-14' };
+  const letter = (over, clauses = []) => ({ clauses, package: { start_on: '2027-02-08', place: { says: 'From home in Austin, Texas' }, check: { days: 10 }, ...over } });
+  const said = (location, offer, today = '2027-01-05') => offerVisa(location, offer, today);
+  // By hand: 17 working days back from Monday 8 February are three weeks, to 18 January, and two days more.
+  const [file, ...more] = said(us, letter());
+  assert.equal(file.what, 'They have to file for you before the first day');
+  assert.match(file.why, /check can take 10 working days.*7 working days.*from Monday 8 February, you both sign by Thursday 14 January/);
+  assert.equal(more.length, 0);
+  assert.equal(said(us, letter(), '2027-01-15')[0].what, 'The first day does not leave time to file for you');
+  assert.match(said(us, letter({ start_on: '2027-03-01', check: null }))[0].why, /from Sunday 14 February, you both sign by Thursday 4 February/, 'the permit ends before the first day');
+  assert.equal(said(us, letter({ start_on: null }), '2027-02-10')[0].what, 'Your permit leaves little time to file for you');
+  for (const [why, location, offer] of [['a citizen', { country: 'United States', authorized_in: ['United States'] }, letter()], ['a job elsewhere', us, letter({ place: { says: 'London, United Kingdom' } })], ['a rule I have not read', { country: 'Germany', authorized_in: ['Germany'], needs_visa_in: ['Germany'] }, letter()]]) assert.deepEqual(said(location, offer), [], why);
+
+  const costs = (quote) => said(us, letter({ start_on: null }, [{ quote }])).some(({ what }) => /costs of your visa/.test(what));
+  assert.deepEqual(['You agree to repay the legal and filing fees of the H-1B petition if you leave.', 'You repay the signing bonus if you leave.', 'The company files the H-1B petition at its own cost.', 'The visa fees of your spouse are deducted from your pay.'].map(costs), [true, false, false, false]);
+  assert.match(askAboutFiling(us, 'We sponsor your H-1B.'), /asks to take that out/);
+  assert.doesNotMatch(askAboutFiling(us, 'We sponsor your visa.'), /asks to take that out/, 'the rule on costs is for an H-1B');
+  assert.equal(askAboutFiling({ country: 'Germany', needs_visa_in: ['Germany'] }, 'Your H-1B'), '');
 });
 
 test('the country follows the place they live in only when that names one', () => {
