@@ -21,6 +21,7 @@ import { coerceId } from './_ids.mjs';
 import { fetchJsonWithRetry, fetchTextWithRetry } from './_http.mjs';
 import { compensationPeriod, parseAmount } from './_salary-text.mjs';
 import { toEpochMs } from './_dates.mjs';
+import { entryUrls } from './_safe-url.mjs';
 
 const HOST_RE = /^[a-z0-9][a-z0-9-]*\.applicantpro\.com$/;
 // Hosts of the vendor that are no employer.
@@ -34,11 +35,8 @@ const TENANT_RE = /^[a-z0-9][a-z0-9-]*$/;
  * @returns {string | null}
  */
 function resolveOrigin(entry) {
-  for (const raw of [entry?.api, entry?.careers_url]) {
-    if (typeof raw !== 'string' || !raw.trim()) continue;
-    let parsed;
-    try { parsed = new URL(raw.trim()); } catch { continue; }
-    if (parsed.protocol !== 'https:' || parsed.username || parsed.password) continue;
+  for (const parsed of entryUrls(entry)) {
+    if (parsed.username || parsed.password) continue;
     const host = parsed.hostname.toLowerCase();
     if (host === 'www.applicantpro.com') {
       const tenant = parsed.pathname.match(/^\/openings\/([^/]+)(?:\/|$)/i)?.[1]?.toLowerCase();

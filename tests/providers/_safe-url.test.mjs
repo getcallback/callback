@@ -6,7 +6,7 @@ import { pathToFileURL } from 'url';
 console.log('\nProvider — _safe-url (encodeURIComponent that never throws)');
 
 try {
-  const { assertTrustedUrl, httpsLink, safeEncodeURIComponent } = await import(pathToFileURL(join(ROOT, 'engine/providers/_safe-url.mjs')).href);
+  const { assertTrustedUrl, entryUrls, httpsLink, safeEncodeURIComponent } = await import(pathToFileURL(join(ROOT, 'engine/providers/_safe-url.mjs')).href);
 
   const eq = (label, actual, expected) => {
     if (actual === expected) pass(label);
@@ -52,6 +52,11 @@ try {
   for (const url of ['https://acme.board.example/api?x=1', 'https://ACME.board.example', 'https://acme.board.example:443/api']) eq(`${url} may be sent, unchanged`, check(url), url);
   for (const url of ['http://acme.board.example/', 'ftp://acme.board.example/', 'https://acme.board.example:8443/', 'https://name:word@acme.board.example/', 'https://name@acme.board.example/',
     'https://acme.board.example.evil.example/', 'https://evilboard.example/', 'https://acme.board.example@evil.example/', 'https://evil.example/acme.board.example', 'https://127.0.0.1/', '//acme.board.example/', 'not a url', '', null]) eq(`${url} is refused`, check(url), 'refused');
+
+  const addresses = (entry) => [...entryUrls(entry)].map((url) => url.href).join(' ');
+  eq('api comes before careers_url', addresses({ careers_url: 'https://acme.example/jobs', api: ' https://board.example/acme ' }), 'https://board.example/acme https://acme.example/jobs');
+  eq('an address that cannot be used is skipped, and the next one is still read', addresses({ api: 'not a url', careers_url: 'https://acme.example/jobs' }), 'https://acme.example/jobs');
+  for (const entry of [null, {}, { api: 'http://board.example/acme', careers_url: 42 }, { api: '', careers_url: '/jobs' }]) eq(`${JSON.stringify(entry)} has no https address`, addresses(entry), '');
 
   eq('an https link is kept, without its spaces', httpsLink(' https://jobs.example/1 '), 'https://jobs.example/1');
   eq('a link on the host is kept', httpsLink('https://board.example/1', 'board.example'), 'https://board.example/1');

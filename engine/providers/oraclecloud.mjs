@@ -22,7 +22,7 @@
 
 import { decodeEntities } from './_html-entities.mjs';
 import { fetchJsonWithRetry, sleep } from './_http.mjs';
-import { assertTrustedUrl, safeEncodeURIComponent } from './_safe-url.mjs';
+import { assertTrustedUrl, entryUrls, safeEncodeURIComponent } from './_safe-url.mjs';
 import { markTruncated } from '../lib/board-truncation.mjs';
 import { toEpochMs } from './_dates.mjs';
 import { maxPagesOf } from './_config-utils.mjs';
@@ -72,15 +72,7 @@ const assertOracleUrl = (/** @type {string} */ url, /** @type {string | null} */
 export function resolveSite(entry) {
   if (!entry || typeof entry !== 'object') return null;
   const branded = brandedOracleHost(entry);
-  for (const raw of [entry.api, entry.careers_url]) {
-    if (typeof raw !== 'string' || !raw.trim()) continue;
-    let parsed;
-    try {
-      parsed = new URL(raw.trim());
-    } catch {
-      continue;
-    }
-    if (parsed.protocol !== 'https:') continue;
+  for (const parsed of entryUrls(entry)) {
     if (parsed.username || parsed.password || parsed.port) continue;
     if (!isTrustedOracleHost(parsed.hostname, branded)) continue;
 

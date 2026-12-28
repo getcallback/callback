@@ -1,5 +1,21 @@
 // @ts-check
-// What the readers do with an address: put an id into one, check one before a request, keep one that a posting gives.
+// What the readers do with an address: take it from an entry, put an id into one, check one before a request, keep one that a
+// posting gives.
+
+/**
+ * The https addresses of an entry, `api` before `careers_url`. Anything else in them is skipped.
+ *
+ * @param {any} entry
+ * @returns {Generator<URL>}
+ */
+export function* entryUrls(entry) {
+  for (const raw of [entry?.api, entry?.careers_url]) {
+    if (typeof raw !== 'string') continue;
+    let parsed;
+    try { parsed = new URL(raw.trim()); } catch { continue; }
+    if (parsed.protocol === 'https:') yield parsed;
+  }
+}
 
 /**
  * encodeURIComponent, but null for a lone surrogate, on which it would throw. An id from a job board can have one, and the

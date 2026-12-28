@@ -4,7 +4,7 @@
 import { fetchJsonWithRetry } from './_http.mjs';
 import { htmlToText } from './_html-to-text.mjs';
 import { coerceId } from './_ids.mjs';
-import { safeEncodeURIComponent } from './_safe-url.mjs';
+import { entryUrls, safeEncodeURIComponent } from './_safe-url.mjs';
 import { toEpochMs } from './_dates.mjs';
 
 // Keka, common with mid-size employers in India: `https://<tenant>.keka.com/careers`, one employer per entry. Its page gets the
@@ -28,15 +28,7 @@ const RESERVED_LABELS = new Set(['www', 'app', 'api', 'help', 'support', 'blog',
  * @returns {string | null}
  */
 export function resolveOrigin(entry) {
-  for (const raw of [entry?.api, entry?.careers_url]) {
-    if (typeof raw !== 'string' || !raw.trim()) continue;
-    let parsed;
-    try {
-      parsed = new URL(raw.trim());
-    } catch {
-      continue;
-    }
-    if (parsed.protocol !== 'https:') continue;
+  for (const parsed of entryUrls(entry)) {
     const host = parsed.hostname.toLowerCase();
     if (!KEKA_HOST_RE.test(host)) continue;
     if (RESERVED_LABELS.has(host.slice(0, -'.keka.com'.length))) continue;

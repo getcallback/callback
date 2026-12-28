@@ -1,7 +1,7 @@
 // @ts-check
 /** @typedef {import('./_types.js').Provider} Provider */
 
-import { assertTrustedUrl, safeEncodeURIComponent } from './_safe-url.mjs';
+import { assertTrustedUrl, entryUrls, safeEncodeURIComponent } from './_safe-url.mjs';
 
 // ADP Workforce Now: the public API behind one employer's recruitment page, no sign-in. Claimed from
 //   https://workforcenow.adp.com/mascsr/default/mdf/recruitment/recruitment.html?cid=...&ccId=...
@@ -45,15 +45,7 @@ const INTER_PAGE_DELAY_MS = 250;
 function resolveTenant(entry) {
   let found = null;
   let foundHasExplicitLang = false;
-  for (const raw of [entry?.api, entry?.careers_url]) {
-    if (typeof raw !== 'string' || !raw) continue;
-    let parsed;
-    try {
-      parsed = new URL(raw);
-    } catch {
-      continue;
-    }
-    if (parsed.protocol !== 'https:') continue;
+  for (const parsed of entryUrls(entry)) {
     if (parsed.hostname.toLowerCase() !== ADP_HOST) continue;
     const cid = parsed.searchParams.get('cid');
     const ccId = parsed.searchParams.get('ccId');

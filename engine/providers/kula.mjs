@@ -22,7 +22,7 @@ import { employmentTypeField } from './_employment-type.mjs';
 import { normalizeWorkplaceType } from './_workplace-type.mjs';
 import { markTruncated } from '../lib/board-truncation.mjs';
 import { toEpochMs } from './_dates.mjs';
-import { assertTrustedUrl } from './_safe-url.mjs';
+import { assertTrustedUrl, entryUrls } from './_safe-url.mjs';
 
 const KULA_HOST = 'careers.kula.ai';
 const KULA_ORIGIN = `https://${KULA_HOST}`;
@@ -66,15 +66,8 @@ const INTERVAL_PERIODS = {
  * @returns {string|null}
  */
 function resolveSlug(entry) {
-  for (const raw of [entry?.api, entry?.careers_url]) {
-    if (typeof raw !== 'string' || !raw) continue;
-    let parsed;
-    try {
-      parsed = new URL(raw);
-    } catch {
-      continue;
-    }
-    if (parsed.protocol !== 'https:' || parsed.hostname !== KULA_HOST) continue;
+  for (const parsed of entryUrls(entry)) {
+    if (parsed.hostname !== KULA_HOST) continue;
     const segment = (parsed.pathname.split('/').filter(Boolean)[0] || '').toLowerCase();
     if (!SLUG_RE.test(segment) || RESERVED_SEGMENTS.has(segment)) continue;
     return segment;

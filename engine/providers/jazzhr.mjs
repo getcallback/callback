@@ -8,17 +8,15 @@
 
 import { fetchTextWithRetry } from './_http.mjs';
 import { htmlToText } from './_html-to-text.mjs';
+import { entryUrls } from './_safe-url.mjs';
 
 const HOST_RE = /^[a-z0-9][a-z0-9-]*\.applytojob\.com$/i;
 const MAX_JOBS = 1000; // no single employer has this many
 
 /** `https://<tenant>.applytojob.com` for an entry. Only the host name comes from it, so a path or a port does no harm. */
 function resolveOrigin(entry) {
-  for (const raw of [entry?.api, entry?.careers_url]) {
-    if (typeof raw !== 'string' || !raw.trim()) continue;
-    let parsed;
-    try { parsed = new URL(raw.trim()); } catch { continue; }
-    if (parsed.protocol !== 'https:' || !HOST_RE.test(parsed.hostname)) continue;
+  for (const parsed of entryUrls(entry)) {
+    if (!HOST_RE.test(parsed.hostname)) continue;
     return `https://${parsed.hostname}`;
   }
   return null;

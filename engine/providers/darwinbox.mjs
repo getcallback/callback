@@ -4,7 +4,7 @@
 import { decodeEntities } from './_html-entities.mjs';
 import { fetchJsonWithRetry, sleep } from './_http.mjs';
 import { coerceId } from './_ids.mjs';
-import { safeEncodeURIComponent } from './_safe-url.mjs';
+import { entryUrls, safeEncodeURIComponent } from './_safe-url.mjs';
 import { markTruncated } from '../lib/board-truncation.mjs';
 import { toEpochMs } from './_dates.mjs';
 import { maxPagesOf } from './_config-utils.mjs';
@@ -24,15 +24,8 @@ const INTER_PAGE_DELAY_MS = 200;
  * @returns {{origin: string, companyId: string} | null}
  */
 export function resolveBoard(entry) {
-  for (const raw of [entry?.api, entry?.careers_url]) {
-    if (typeof raw !== 'string' || !raw.trim()) continue;
-    let parsed;
-    try {
-      parsed = new URL(raw.trim());
-    } catch {
-      continue;
-    }
-    if (parsed.protocol !== 'https:' || !DARWINBOX_HOST_RE.test(parsed.hostname)) continue;
+  for (const parsed of entryUrls(entry)) {
+    if (!DARWINBOX_HOST_RE.test(parsed.hostname)) continue;
     const m = parsed.pathname.match(CAREERS_PATH_RE);
     if (m) return { origin: `https://${parsed.hostname}`, companyId: m[1] };
   }

@@ -21,7 +21,7 @@ import { fetchJsonWithRetry, sleep } from './_http.mjs';
 import { cachedLookup } from './_cached-lookup.mjs';
 import { maxPagesOf } from './_config-utils.mjs';
 import { coerceId } from './_ids.mjs';
-import { safeEncodeURIComponent } from './_safe-url.mjs';
+import { entryUrls, safeEncodeURIComponent } from './_safe-url.mjs';
 import { markTruncated } from '../lib/board-truncation.mjs';
 
 const HOST = 'myjobs.adp.com';
@@ -43,15 +43,7 @@ const RESERVED_SEGMENTS = new Set(['public', 'admin', 'myadp_prefix']);
  * @returns {string | null}
  */
 export function resolveSite(entry) {
-  for (const raw of [entry?.api, entry?.careers_url]) {
-    if (typeof raw !== 'string' || !raw) continue;
-    let parsed;
-    try {
-      parsed = new URL(raw);
-    } catch {
-      continue;
-    }
-    if (parsed.protocol !== 'https:') continue;
+  for (const parsed of entryUrls(entry)) {
     if (parsed.hostname.toLowerCase() !== HOST) continue;
     const seg = parsed.pathname.split('/').filter(Boolean)[0];
     if (!seg || !SITE_RE.test(seg) || RESERVED_SEGMENTS.has(seg.toLowerCase())) continue;

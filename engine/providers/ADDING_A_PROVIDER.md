@@ -192,7 +192,8 @@ file's header comment must name the target list — reference
   accepts `evilvendordomain.com`).
 
   Once the host is anchored, resolve **only the hostname**
-  from `entry.api` / `entry.careers_url` and rebuild `https://${hostname}`
+  from `entry.api` / `entry.careers_url` (`entryUrls(entry)` in `_safe-url.mjs`
+  gives both, parsed and https only) and rebuild `https://${hostname}`
   yourself, then append the provider's own canonical path — never parse or
   validate the shape of whatever path (or port) the input happened to
   carry. Reference: the `resolveOrigin`-shaped helper in

@@ -10,7 +10,7 @@
 
 import { fetchJsonWithRetry, sleep } from './_http.mjs';
 import { maxPagesOf } from './_config-utils.mjs';
-import { assertTrustedUrl, safeEncodeURIComponent } from './_safe-url.mjs';
+import { assertTrustedUrl, entryUrls, safeEncodeURIComponent } from './_safe-url.mjs';
 import { markTruncated } from '../lib/board-truncation.mjs';
 import { toEpochMs } from './_dates.mjs';
 
@@ -38,15 +38,7 @@ const INTER_PAGE_DELAY_MS = 250;
  * @returns {{ origin: string, tenant: string, boardId: string } | null}
  */
 function resolveTenant(entry) {
-  for (const raw of [entry?.api, entry?.careers_url]) {
-    if (typeof raw !== 'string' || !raw) continue;
-    let parsed;
-    try {
-      parsed = new URL(raw);
-    } catch {
-      continue;
-    }
-    if (parsed.protocol !== 'https:') continue;
+  for (const parsed of entryUrls(entry)) {
     if (!HOST_RE.test(parsed.hostname)) continue;
     const m = parsed.pathname.match(PATH_RE);
     if (!m) continue;

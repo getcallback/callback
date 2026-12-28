@@ -13,7 +13,7 @@
 // A company that shows its jobs on its own site answers with a redirect. It is not followed, and the error says so.
 
 import { fetchTextWithRetry, isRefusedRedirectError } from './_http.mjs';
-import { safeEncodeURIComponent } from './_safe-url.mjs';
+import { entryUrls, safeEncodeURIComponent } from './_safe-url.mjs';
 import { toEpochMs } from './_dates.mjs';
 
 const DEEL_HOST = 'jobs.deel.com';
@@ -26,15 +26,8 @@ const SLUG_RE = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
  * @returns {string | null}
  */
 function resolveSlug(entry) {
-  for (const raw of [entry?.api, entry?.careers_url]) {
-    if (typeof raw !== 'string' || !raw.trim()) continue;
-    let parsed;
-    try {
-      parsed = new URL(raw.trim());
-    } catch {
-      continue;
-    }
-    if (parsed.protocol !== 'https:' || parsed.hostname !== DEEL_HOST) continue;
+  for (const parsed of entryUrls(entry)) {
+    if (parsed.hostname !== DEEL_HOST) continue;
     const slug = parsed.pathname.split('/').filter(Boolean)[0];
     if (slug && SLUG_RE.test(slug)) return slug;
   }

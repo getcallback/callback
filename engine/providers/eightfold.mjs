@@ -25,7 +25,7 @@ import { currentAbortSignal } from './_connection-scope.mjs';
 import { coerceId } from './_ids.mjs';
 import { markKeywordScope, markTruncated } from '../lib/board-truncation.mjs';
 import { toEpochMs } from './_dates.mjs';
-import { assertTrustedUrl } from './_safe-url.mjs';
+import { assertTrustedUrl, entryUrls } from './_safe-url.mjs';
 import { maxPagesOf } from './_config-utils.mjs';
 
 const EIGHTFOLD_HOST_RE = /^[a-z0-9-]+\.eightfold\.ai$/i;
@@ -129,15 +129,7 @@ const assertEightfoldUrl = (/** @type {string} */ url, /** @type {string | null}
  */
 export function resolveTenant(entry) {
   const branded = brandedHost(entry);
-  for (const raw of [entry?.api, entry?.careers_url]) {
-    if (typeof raw !== 'string' || !raw) continue;
-    let parsed;
-    try {
-      parsed = new URL(raw);
-    } catch {
-      continue;
-    }
-    if (parsed.protocol !== 'https:') continue;
+  for (const parsed of entryUrls(entry)) {
     if (!isTrustedHost(parsed.hostname, branded)) continue;
 
     const override = typeof entry.domain === 'string' && entry.domain.trim()

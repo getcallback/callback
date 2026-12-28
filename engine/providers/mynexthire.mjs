@@ -13,6 +13,7 @@
 import { employmentTypeField } from './_employment-type.mjs';
 import { fetchJsonWithRetry } from './_http.mjs';
 import { toEpochMs } from './_dates.mjs';
+import { entryUrls } from './_safe-url.mjs';
 
 const HOST_RE = /^([a-z0-9](?:[a-z0-9-]*[a-z0-9])?)\.mynexthire\.com$/;
 const VENDOR_LABELS = new Set(['www', 'app', 'api']);
@@ -24,14 +25,8 @@ const text = (/** @type {unknown} */ value) => (typeof value === 'string' ? valu
  * @returns {string | null}
  */
 export function resolveTenant(entry) {
-  for (const raw of [entry?.api, entry?.careers_url]) {
-    let parsed;
-    try {
-      parsed = new URL(raw);
-    } catch {
-      continue;
-    }
-    const tenant = parsed.protocol === 'https:' ? parsed.hostname.match(HOST_RE)?.[1] : undefined;
+  for (const parsed of entryUrls(entry)) {
+    const tenant = parsed.hostname.match(HOST_RE)?.[1];
     if (tenant && !VENDOR_LABELS.has(tenant)) return tenant;
   }
   return null;
