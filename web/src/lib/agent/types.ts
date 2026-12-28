@@ -29,6 +29,8 @@ export type AgentJob = {
   listing: string;
   /** The post's own name for the job, when it is not the title. */
   called: string | null;
+  /** The post is so long that I read only its first part. */
+  cut: boolean;
   /** Openings behind one ad. */
   seats: number;
   quality: { order: number; aside: boolean; note: string | null };

@@ -260,7 +260,7 @@ function Reading({ detail: { job, how, ask, post, known, people }, n, country, u
       {doubted && real}
 
       <section className="space-y-6">
-        <p>{read.summary}{job.called && ` The post itself calls the job “${job.called}”.`}</p>
+        <p>{read.summary}{job.called && ` The post itself calls the job “${job.called}”.`}{job.cut && " The post is very long, so I read only its first part. Look through the rest yourself."}</p>
         <Facts facts={facts(job, country)} />
         {read.permit && !(visa && undecided) && <p className="text-sm">On who may work there, the post says: {ended(`“${read.permit}”`)}</p>}
       </section>

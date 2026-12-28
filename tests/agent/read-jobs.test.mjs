@@ -233,11 +233,12 @@ test("a post on Oracle's hiring site is read from the address the page itself us
   assert.match(text.text, /^AI Lead\n\nBengaluru, India\n\nBuild agents\./);
   assert.match(asked[0], /^https:\/\/acme\.fa\.us2\.oraclecloud\.com\/hcmRestApi\/.*Id=%222108%22,siteNumber=CX_1001$/);
   assert.equal(text.posted, '2026-12-12');
+  assert.ok((await oraclePost(url, get({ Title: 'AI Lead', ExternalDescriptionStr: `<p>${'Build agents. '.repeat(3_000)}</p>` }))).text.length > 40_000, 'a long post is kept whole, so I can tell that I read only a part of it');
   assert.match((await oraclePost(url, get(null))).closed, /no longer has it/);
   assert.deepEqual(await oraclePost(url, async () => ({ ok: false, status: 403 })), { refused: true }, 'a hiring system that says no is not opened another way');
   assert.equal(await oraclePost(url, get({ Title: 'Data Scientist' })), null, 'a job with no description is left to the page itself');
   assert.equal(await oraclePost('https://oraclecloud.com.evil.test/sites/CX_1/job/1', get({ Title: 'x' })), null);
-  assert.equal(asked.length, 3);
+  assert.equal(asked.length, 4);
 });
 
 test('a page that lost the job is closed, and one that never mentions it describes nothing', () => {

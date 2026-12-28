@@ -137,7 +137,7 @@ const HARD_EXPIRED_PATTERNS = [
   /\bjob\b[^.!?\n]{0,120}?\b(?:is|was) no longer open(?!\s+to\b(?!\s+(?:new\s+|all\s+|further\s+)?(?:applicants?|applications?|candidates?|submissions?|everyone|anyone|the\s+public)\b(?!\s+(?:outside|in|from|who|based|residing|living|located|within|except|other|without|that|with|currently|not)\b)))\b/i,
   // Phenom writes "the job you are trying to apply for has been filled" on a page that still has an Apply control.
   // A filled form, "filled out" and "filled through another channel" are not closures: an open job must not read as expired.
-  /\b(?:job|jobs|position|role|posting|opening|vacancy|requisition|req|listing)\b[\s\S]{0,60}?(?<!\b(?:application|form)\s)has been filled\b(?!\s+out)(?!\s+(?:from|via|through)\b)(?!\s+on\s+(?!(?:\d|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b|(?:mon|tues?|wednes|thurs?|fri|satur|sun)day\b)))/i,
+  /\b(?:job|jobs|position|role|posting|opening|vacancy|requisition|req|listing)\b[\s\S]{0,60}?(?<!\b(?:application|form)\s)has (?:now |already |since )?been filled\b(?!\s+out)(?!\s+(?:from|via|through)\b)(?!\s+on\s+(?!(?:\d|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b|(?:mon|tues?|wednes|thurs?|fri|satur|sun)day\b)))/i,
   /this job has expired/i,
   /job posting has expired/i,
   // "no longer accepting applications via email" is about how to apply.
@@ -587,9 +587,12 @@ function pageNamesTitle(bodyText, title) {
 
 const JOB_NOUN = '(?:job|position|role|posting|opening|vacancy|requisition|req|listing)';
 const JOB_NAME = String.raw`((?:(?!(?:this|that|you|your|our|its|the)\b)[^\s.!?;:,]+[ \t]+){0,7}?(?!(?:this|that|you|your|our|its|the)\b)[^\s.!?;:,]+)`;
-const NAMED_FILLED = new RegExp(String.raw`\b(?:the|our|an?)[ \t]+(?:${JOB_NOUN}[ \t]+(?:of|for)[ \t]+(?:(?:an?|the)[ \t]+)?${JOB_NAME}|${JOB_NAME}[ \t]+${JOB_NOUN})(?:[ \t]+(?:at|in|with)\b[^\n.!?;]{0,50}?)?[ \t]+has been filled\b`, 'gi');
+const NAMED_FILLED = new RegExp(String.raw`\b(?:the|our|an?)[ \t]+(?:${JOB_NOUN}[ \t]+(?:of|for)[ \t]+(?:(?:an?|the)[ \t]+)?${JOB_NAME}|${JOB_NAME}[ \t]+${JOB_NOUN})(?:[ \t]+(?:at|in|with)\b[^\n.!?;]{0,50}?)?[ \t]+has (?:now |already |since )?been filled\b`, 'gi');
 // "The advertised position" names no job.
 const SAYS_WHICH = /^(?:above|advertised|applicable|available|corresponding|current|desired|following|full|job|listed|mentioned|open|original|part|permanent|posted|previous|referenced|relevant|requested|respective|said|searched|selected|specific|temporary|time|vacant|work)$/;
+// Nor does "the previously advertised position", unless the post is for a seat after it.
+const ADVERTISED_BEFORE = /\b(?:previously|recently) (?=(?:advertised|announced|listed|mentioned|posted|published)\b)/g;
+const NEXT_SEAT = /^[^\n]{0,20}\bthis (?:job |one |position |post |role )?is (?:an?|another|for)\b/i;
 
 /**
  * The text without each "has been filled" that names another job: on the page of a baker, news about the data analyst says nothing.
@@ -597,8 +600,9 @@ const SAYS_WHICH = /^(?:above|advertised|applicable|available|corresponding|curr
  */
 function withoutOtherJobs(text, title) {
   const about = ` ${squashWords(title ? normalizeForMatch(title) : text.trim().length < MIN_CONTENT_CHARS ? text : text.replace(NAMED_FILLED, ' '))} `;
-  return text.replace(NAMED_FILLED, (notice, after, before) => {
-    const name = squashWords(after ?? before).split(' ').filter((word) => !SAYS_WHICH.test(word)).join(' ');
+  return text.replace(NAMED_FILLED, (notice, after, before, at) => {
+    const named = squashWords(after ?? before);
+    const name = (/^an?\s/i.test(notice) || NEXT_SEAT.test(text.slice(at + notice.length)) ? named : named.replace(ADVERTISED_BEFORE, '')).split(' ').filter((word) => !SAYS_WHICH.test(word)).join(' ');
     return !name || about.includes(` ${name} `) ? notice : ' ';
   });
 }
