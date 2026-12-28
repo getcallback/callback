@@ -88,7 +88,8 @@ test('after an answer comes the next step, after silence one reminder, and after
   const noor = { company: 'Quillstack', name: 'Noor Ashby' };
   let seen;
   const says = (message, more = {}) => async ({ check, prompt }) => { seen = { prompt, wrong: check({ message, forward: null, over: false, ...more }) }; return { message, forward: null, over: false, ...more }; };
-  const draft = () => at('Quillstack')[0].draft;
+  const draftOf = (name) => at('Quillstack').find((person) => person.name === name).draft;
+  const draft = () => draftOf('Noor Ashby');
   const sentOn = (day) => keepAsk(idOf(noor.name, noor.company, root), { ...loadAsks(root)[idOf(noor.name, noor.company, root)], sent: day }, root);
   assert.deepEqual(draft().follows, { then: 'thanks', remind: false }, 'someone they asked today still has time');
   sentOn('2026-01-02');
@@ -110,8 +111,12 @@ test('after an answer comes the next step, after silence one reminder, and after
   assert.deepEqual([draft().follows, draft().forward], [null, null], 'a no ends it');
 
   const omar = { company: 'Quillstack', name: 'Omar Finch' };
-  await writeAsk({ ...omar, how: 'We shared an office in 2019', last: 'years' }, root, says('Hi Omar, it has been years. Is there a job for me?'));
-  assert.match(seen.wrong, /"job"/);
+  await writeAsk({ ...omar, how: 'We shared an office in 2019', last: 'years' }, root, says('Hi Omar, it has been years. I am looking at a job on your team. What is it like there?'));
+  assert.equal(seen.wrong, null, 'a greeting after years says why it comes');
+  await writeAsk({ ...omar, how: 'We shared an office in 2019', last: 'years' }, root, says('Hi Omar, it has been years. Would you refer me?'));
+  assert.match(seen.wrong, /until they have answered/);
+  await writeAsk({ ...omar, how: 'We shared an office for two years. Ask if he can refer me', last: 'years' }, root, says('Hi Omar, would you refer me? A no is fine.'));
+  assert.deepEqual([seen.wrong, draftOf('Omar Finch').step], [null, 'ask'], 'their own wish comes first');
   await writeAsk({ ...omar }, root, says('Hi Omar, how do you test search?'));
   await assert.rejects(writeAsk({ ...omar, said: 'Hello' }, root, says('x')), /first message/);
   await markSent(omar, root);

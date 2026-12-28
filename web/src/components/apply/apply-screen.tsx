@@ -27,7 +27,7 @@ const LINK = "link-alone";
 const count = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 
 /** Why the form could not be filled in, and whether trying again can help. */
-function stopWords({ code, name }: { code: string; name?: string }, site: string): { title: string; text: string; again?: string } {
+function stopWords({ code, name }: { code: string; name?: string }, site: string, says: string | null): { title: string; text: string; again?: string } {
   const byHand = "Everything you need is below, ready to copy. When you have submitted it, tell me here.";
   switch (code) {
     case "own-account": return { title: `${name} forms are yours to fill in`, text: `${name} asks you to make an account with the company first, and I never sign in for you. ${byHand}` };
@@ -39,7 +39,7 @@ function stopWords({ code, name }: { code: string; name?: string }, site: string
     case "expired": case "not-found": return { title: "This job looks closed", text: "The post says it no longer takes applications. Open it to check." };
     case "no-form": case "listing-page": return { title: "I could not find the form", text: `The post does not lead to a form I can read. ${byHand}`, again: "Look again" };
     case "no-browser": return { title: "I need Google Chrome for this", text: "Install Google Chrome, then try again. I open the form in it.", again: "Try again" };
-    case "no-link": case "bad-link": return { title: "I have no link to their form", text: `Find the job on the company’s own site. ${byHand}` };
+    case "no-link": case "bad-link": return says ? { title: "Their post gives an address to write to", text: `It says: “${says}” Everything you need is below, ready to copy. When you have sent it, tell me here.` } : { title: "I have no link to their form", text: `Find the job on the company’s own site. ${byHand}` };
     case "claude": return { title: name!, text: `The post does not open their form by itself, and I need Claude to find it. Open the form again when it is back. ${byHand}`, again: "Try again" };
     case "profile": return { title: "I cannot read one of your files", text: `Nothing is lost. There is a mistake in ${name}. Open that file in a text editor, correct it, save it, then try again.`, again: "Try again" };
     case "untrue": return { title: "Your CV is not ready any more", text: "You put something right after I opened this form, and your CV does not say it yet, so I closed the form with nothing in it." };
@@ -136,7 +136,7 @@ function ByHand({ title, state, extra = [] }: { title: string; state: ApplyState
   );
 }
 
-export function ApplyScreen({ application }: { application: Application }) {
+export function ApplyScreen({ application, says }: { application: Application; /** Whom their post says to write to. */ says: string | null }) {
   const { n, company, url, status, row, report_link: report } = application;
   const router = useRouter();
   const { state, problem, setProblem, act } = useApply(n);
@@ -194,7 +194,7 @@ export function ApplyScreen({ application }: { application: Application }) {
 
   const questions = state.questions.filter((q) => !q.by_hand);
   if (phase === "stopped") {
-    const { title, text, again } = stopWords(state.stop!, state.site);
+    const { title, text, again } = stopWords(state.stop!, state.site, says);
     // The old CV, letter and answers are not here to copy or download.
     if (state.stop!.code === "untrue") return <Header application={application} heading={title} text={text}><Link href={`/applications/${n}`} className={buttonVariants({ variant: "primary" })}>See the application</Link></Header>;
     const noLink = /^(no|bad)-link$/.test(state.stop!.code);
