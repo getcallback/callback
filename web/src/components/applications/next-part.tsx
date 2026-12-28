@@ -155,7 +155,7 @@ export function NextPart({ application, kit, people, practice, planned }: { appl
         : pasteAt(application, kit, today()) === "top" ? <Band title={application.test ? `${company} sent you a test.` : `${company} wrote back.`} why={application.test ? "Paste what they sent. I will find the deadline and plan it with you." : "Paste it here and I will tell you what it means and write your reply."}><PasteReply n={n} company={company} main /></Band>
         : answer ? null
         : note ? note
-        : message && "stop" in message ? <Band title={`Wait for ${company}.`} why={message.stop}>{goOver}{named}</Band>
+        : message && "stop" in message ? <Band title={message.out ? `You are done with ${company}.` : `${company} has not answered.`} why={message.stop}>{goOver}{named}</Band>
         : person ? <Band title={`Now ${company} has to answer.`} why={<>Only {person.written ? "the" : "a"} message to {person.name} is left for you. <a href="#follow-up" className="link">{person.written ? "Read your message and send it" : "See who it is"}</a></>} />
         : <Band title={owed ? `After that, ${company} has to answer.` : waiting && !goOver ? waitFor(message.on, company) : `Now ${company} has to answer.`} why={waiting ? (kit?.hear_by ? message.why : `If they do not answer by ${goOver ? onDay(message.on).replace(/^on /, "") : "then"}, I will help you write a short note.`) : "I will tell you when it is time to write."}>{goOver}{named}</Band>}
       {meeting && first}

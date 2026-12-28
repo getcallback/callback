@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { rightWords } from '../../web/src/lib/you/start.mjs';
-import { answerVisa, askAboutFiling, checkSponsor, letterWithPermit, ownPermit, permitPace, permitTold, permitWords, offerVisa, ukWords, usWords, visaAnswers, visaFor, visaNeeded, workRights, filesLate, permitDay, permitEnds, countryNamed, movedTo, placeFor, wantsPermit } from '../../agent/sponsor.mjs';
+import { answerVisa, askAboutFiling, checkSponsor, letterWithPermit, ownPermit, permitPace, permitTold, permitWords, offerVisa, ukWords, usWords, visaAnswers, visaFor, visaNeeded, workRights, filesLate, permitDay, permitEnds, countryNamed, movedTo, placeFor, wantsPermit, wouldMove } from '../../agent/sponsor.mjs';
 import { paperFor } from '../../agent/person.mjs';
 import { buildRegisterIndex, lookupSponsor, parseRegister } from '../../engine/sponsor-check.mjs';
 
@@ -272,6 +272,17 @@ test('beside their city stands where they said they will move, only when the job
   assert.equal(at(will, 'Lisboa, 3 days a week in the office', ['Portugal']), ' (moving to Lisbon)');
   assert.deepEqual([at(will, 'Remote in Portugal', ['Portugal']), at('I am moving to Portugal in May', 'Porto', ['Portugal'])], Array(2).fill(' (moving to Portugal)'));
   assert.deepEqual([at(will, 'Berlin', ['Germany']), at(will, 'Remote', ['Brazil']), at('I would like to move to Lisbon', 'Lisbon', ['Portugal']), at('I will not move to Lisbon', 'Lisbon', ['Portugal']), at(`${will}. No, I am not moving to Lisbon`, 'Lisbon', ['Portugal']), at('I moved the data to Lisbon', 'Lisbon', ['Portugal'])], Array(6).fill(''));
+});
+
+test('a CV that says they would move says so again for a job in another of their cities', (t) => {
+  assert.deepEqual(['Pune (Open to relocate)', 'Willing to move for the right team', 'Not open to relocation', 'Open to feedback'].map(wouldMove), [true, true, false, false]);
+  for (const said of ['Not currently open to relocation', 'No longer willing to relocate', 'Ready to move into a lead role', 'Happy to move between teams', 'Willing to move data to the cloud']) assert.equal(wouldMove(said), false, said);
+  const root = mkdtempSync(path.join(tmpdir(), 'would-move-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  mkdirSync(path.join(root, 'config'));
+  const at = (more, quote) => { writeFileSync(path.join(root, 'config', 'profile.yml'), `location:\n  country: "Brazil"\n  city: "Natal and Recife"\n${more}`); return placeFor('Recife, Brazil', { quote, countries: ['Brazil'] }, root); };
+  const would = '  willing_to_relocate: true\n';
+  assert.deepEqual([at(would, 'Office in Natal'), at(would, 'Recife or Natal'), at(would, 'Remote'), at(would, 'Manaus'), at('', 'Office in Natal')], ['Recife, Brazil (open to relocate)', ...Array(4).fill('Recife, Brazil')]);
 });
 
 test('of several cities the top of a CV names the one in the post, and otherwise only the country', (t) => {

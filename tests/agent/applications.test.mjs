@@ -22,9 +22,11 @@ test('a tracker status and the prepared files decide where an application stands
 
 test('the next step names what is missing and never pushes a weak match', () => {
   assert.equal(nextStep({ stage: 'ready', status: 'Evaluated', score: 4.5 }), 'Check it and apply');
+  assert.equal(nextStep({ stage: 'ready', status: 'Evaluated', score: 4.5, weak: true }), 'See what is missing');
   assert.equal(nextStep({ stage: 'ready', status: 'Evaluated', score: 4.1, doubt: true }), 'Read what I would check first');
   assert.equal(nextStep({ stage: 'looked', status: 'Evaluated', score: 4.1, doubt: true }), 'Decide if you want it');
   assert.equal(nextStep({ stage: 'ready', status: 'Evaluated', score: 4.2, doubt: true, skip: true }), 'Decide if you want it', 'the study can say skip above 4.0 too');
+  assert.equal(nextStep({ stage: 'looked', status: 'Evaluated', score: 4.5, untrue: 'stopped' }), 'Write a new CV');
   assert.equal(nextStep({ stage: 'applied', status: 'Applied' }), 'Wait, then follow up');
   assert.equal(nextStep({ stage: 'applied', status: 'Applied', due: 'follow_up' }), 'Follow up');
   assert.equal(nextStep({ stage: 'applied', status: 'Responded', due: 'reply' }), 'Reply to them');
@@ -328,6 +330,17 @@ test('after "only remote", an office job leaves the best matches, is not prepare
   assert.deepEqual(prepareBest({ root, start: () => {} }).map(({ company }) => company), ['Tidemill']);
 });
 
+test('a letter they emptied, to write their own, is still their letter, and the application stays ready', (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), 'cb-empty-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  mkdirSync(path.join(root, 'data'));
+  writeFileSync(path.join(root, 'data', 'applications.md'), '| # | Date | Company | Role | Score | Status | PDF | Report | Notes | URL |\n|---|---|---|---|---|---|---|---|---|---|\n| 1 | 2026-01-02 | Acme | Engineer | 4.5/5 | Evaluated |  | [001](reports/001.md) |  | https://a.example/1 |\n');
+  const stage = (kit) => { saveKit('1', { cv: {}, ...kit }, root); return loadApplications(root, { today: '2026-01-05' })[0].stage; };
+  assert.equal(stage({}), 'looked');
+  assert.equal(stage({ letter: 'Hello' }), 'ready');
+  assert.equal(stage({ letter: '' }), 'ready');
+});
+
 test('one company sees one application at a time: the one sent, or else the best one written', (t) => {
   const root = mkdtempSync(path.join(tmpdir(), 'cb-same-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
@@ -362,7 +375,7 @@ test('the offer that runs out first is first, and one that ran out or names no d
   const list = loadApplications(root, { today: day });
   assert.deepEqual(list.map(({ company }) => company), ['Soon', 'Later', 'Gone', 'No day']);
   const { next, waiting } = today({ applications: list, jobs: [], now: Date.parse(`${day}T12:00`) });
-  assert.deepEqual([next, ...waiting].map(({ company, about }) => [company, about]), [['Soon', 'Answer by Monday 28 December, in 4 days'], ['Later', 'Answer by Wednesday 20 January'], ['Gone', 'AI Engineer'], ['No day', 'AI Engineer']]);
+  assert.deepEqual([next, ...waiting].map(({ company, about }) => [company, about]), [['Soon', 'Answer by Monday 28 December, in 4 days'], ['Later', 'Answer by Wednesday 20 January'], ['Gone', 'They wanted your answer by Tuesday 1 December'], ['No day', 'AI Engineer']]);
   assert.deepEqual(openOffers(list, '4', day).map(({ company }) => company), ['Later', 'No day'], 'the others that still stand');
   assert.match(waiting.find(({ company }) => company === 'Gone').why, /They wanted to hear by Tuesday 1 December, so ask if it still stands/);
   // A later message can give more time, and one from before I read the offer cannot.

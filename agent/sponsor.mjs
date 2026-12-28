@@ -11,7 +11,7 @@ import { locationNameVariants } from '../engine/providers/_location-names.mjs';
 import { namesIn } from '../engine/lib/h1b/api.mjs';
 import { permitSentence } from '../web/src/lib/applications.mjs';
 import { isDay, RIGHTS, rightWords } from '../web/src/lib/you/start.mjs';
-import { codesOf, history, profileSections, wherePerson } from './person.mjs';
+import { codesOf, history, profileSections, readProfile, wherePerson } from './person.mjs';
 import { marketOf } from './market.mjs';
 import { loadResearch } from './research.mjs';
 import { dayWords, daysFrom, plus } from './timeline.mjs';
@@ -122,7 +122,11 @@ function onePlace(home, cities, quote) {
   const there = here.find((city) => named(city, quote));
   return here.length < 2 ? home : !there && last.length > 2 && canonicalCountryName(last) ? last : [there ?? here[0], last].filter(Boolean).join(', '); // "CA" alone says less than one of its cities
 }
-/** Where they live, for the top of a CV, with where they said they will move when this job is there: the city that the post names, or else the country. A wish to move is not said, and neither is a move they also said no to. */
+/** To another place, and not "into a lead role", "between teams" or "data to the cloud". */
+const WOULD_MOVE = /\b(?:open|willing|ready|happy|prepared) (?:to|for) (?:relocat\w*|mov(?:e|ing)(?=\s*(?:$|[,)&/|]|(?:for|abroad|anywhere|if|and|or)\b)))/i;
+/** Whether their CV says that they would move for a job. A form answers "Yes" with it, so a sentence with a no in it never counts. */
+export const wouldMove = (cv) => String(cv).split(/[.;!?\n]/).some((said) => WOULD_MOVE.test(said) && !/\b(?:not|never|no longer)\b|n['’]t\b/i.test(said));
+/** Where they live, for the top of a CV, with where they said they will move when this job is there: the city that the post names, or else the country. A wish to move is not said, and neither is a move they also said no to. That they would move, when their CV said so, is said for a job in another of their cities. */
 export function placeFor(place, where, root) {
   const moves = [...theirWords(`${history(root)}\n${profileSections(undefined, root)}`).replaceAll('\u2019', "'").matchAll(MOVES)];
   const willMove = (name) => {
@@ -131,9 +135,11 @@ export function placeFor(place, where, root) {
   };
   const { country, cities } = wherePerson(root);
   const home = onePlace(place, cities, where?.quote ?? '');
-  const to = cities.find((city) => locationNameVariants(city).some((name) => hasWholeWord(where?.quote ?? '', name)) && willMove(city))
+  const there = cities.filter((city) => locationNameVariants(city).some((name) => hasWholeWord(where?.quote ?? '', name)));
+  const to = there.find(willMove)
     ?? where?.countries?.find((land) => !sameCountry(land, country) && (willMove(land) || cities.some((city) => isPlaceIn(city, codesOf(land)) && willMove(city))));
-  return to && !hasWholeWord(home, to) ? `${home} (moving to ${to})` : home;
+  if (to) return hasWholeWord(home, to) ? home : `${home} (moving to ${to})`;
+  return there.length && !there.some((city) => locationNameVariants(city).some((name) => hasWholeWord(home, name))) && readProfile(root).location?.willing_to_relocate === true ? `${home} (open to relocate)` : home;
 }
 
 /** "As soon as I have the job and the visa": a permit that somebody waits for. */
@@ -209,7 +215,7 @@ export function permitDay(location, { today = localToday(), company = null } = {
 const [LEAST_A_WEEK, MOST_A_WEEK] = [5, 10];
 /**
  * How many applications a week leave time for interviews before `offer`, the last day an offer can still help. Nobody knows how fast an employer is, so
- * the rule is plain and the words give it: the good jobs go out in the first half of the days. `aim`: what to do. `why`: how I count. Null with under two weeks left, when no number is honest.
+ * the rule is plain and the words give it: the good jobs go out in the first half of the days. `aim`: what to do. `why`: how I count. `behind`: whether they sent fewer. Null with under two weeks left, when no number is honest.
  * @param {{ today: string, good: number, sent: number }} now `good`: the jobs that wait for them there. `sent`: their applications of the last seven days
  */
 export function permitPace(offer, { today, good, sent }) {
@@ -219,8 +225,9 @@ export function permitPace(offer, { today, good, sent }) {
   const [until, needed] = [dayWords(plus(today, half)), Math.ceil((good + sent) / (half / 7))];
   const jobs = `the ${good === 1 ? 'good job' : `${good} good jobs`} on your list`;
   const rest = `leaves half of the time until ${dayWords(offer)} for answers and interviews. This is my own way to count: I do not know how fast an employer answers.`;
-  if (good + sent < LEAST_A_WEEK) return { aim: `Send ${jobs} in the next seven days.`, why: `That is few, so add a place or a kind of work under You, and I have more to look at. What you send by ${until} ${rest}` };
-  return { aim: `Aim for ${Math.min(MOST_A_WEEK, Math.max(LEAST_A_WEEK, needed))} applications a week until ${until}.`, why: `${sent ? `You sent ${sent} in the last seven days. ` : ''}${needed > MOST_A_WEEK ? `Take the best of ${jobs} first. This` : `That covers ${jobs}, and`} ${rest}` };
+  if (good + sent < LEAST_A_WEEK) return { behind: true, aim: `Send ${jobs} in the next seven days.`, why: `That is few, so add a place or a kind of work under You, and I have more to look at. What you send by ${until} ${rest}` };
+  const aim = Math.min(MOST_A_WEEK, Math.max(LEAST_A_WEEK, needed));
+  return { behind: sent < aim, aim: `Aim for ${aim} applications a week until ${until}.`, why: `${sent ? `You sent ${sent} in the last seven days. ` : ''}${needed > MOST_A_WEEK ? `Take the best of ${jobs} first. This` : `That covers ${jobs}, and`} ${rest}` };
 }
 
 /** Where they live is the US, and their permit there goes with their employer. */

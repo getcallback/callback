@@ -29,7 +29,7 @@ function WhereItStops({ stops: { sent, steps: [first, second, third], at, early 
     <div>
       <p>{found ? `${found.says} ${found.then}` : early ? "It is too early to say at which step your applications stop." : "No step stands out as the one where your applications stop."}</p>
       <p className="mt-1 text-sm text-quiet">
-        You sent {sent}{sent > 1 && `, and ${first.came || "none"} of them ${first.came === 1 ? "has" : "have"} an answer or no answer for a month`}.{" "}
+        You sent {sent}.{sent > 1 && ` One counts when it is answered or a month has gone by, and that is ${first.came || "none"} so far.`}{" "}
         {early ? `I can tell you more after ${early}.` : `${first.passed} led to a call or a test.`}
         {!early && second.came > 0 && ` Of ${second.came} where I know how the first call or the test ended, ${second.passed} went on to later rounds.`}
         {!early && third.came > 0 && ` Of ${third.came} that finished the later rounds, ${third.passed} ended in an offer.`}

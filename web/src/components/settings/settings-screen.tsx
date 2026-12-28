@@ -5,7 +5,7 @@ import { Note } from "@/components/ui/note";
 import { Section } from "@/components/ui/page";
 import type { BrokenBoard } from "@/lib/agent/types";
 import type { Search } from "@/lib/you/types";
-import { Claude } from "./claude";
+import { Claude, Command } from "./claude";
 import { Leaves } from "./leaves";
 import { Look } from "./look";
 import { Morning, type Schedule } from "./morning";
@@ -27,8 +27,20 @@ export function SettingsScreen({ search: loaded, schedule, signed, broken, copy,
       <Section title="Light or dark"><Look /></Section>
       <Section title="What I send out" intro="Your files are saved on this computer. To read and write for you, I send Claude what is in them. There is no tracking."><details><summary className="font-medium">Everything that goes out, and to whom</summary><Leaves /></details></Section>
       <Section id="report" title="Report a problem"><Report /></Section>
-      <p id="update" className="border-t border-line pt-6 text-sm text-quiet">{newer ? `Version ${newer} is out. To get it` : "To get the newest version"}, run <code className="break-words">{lines.update}</code> in {lines.place}. It also puts back what I need and cannot find, such as the browser that draws your PDFs. I copy your files first, and they stay as they are. If a new version is worse for you, <code className="break-words">{lines.back}</code> brings back the one before.</p>
-      <p className="mt-3 text-sm text-quiet">To delete everything, run <code className="break-words">{lines.remove}</code> in {lines.place}, and say no when it asks whether to keep your files. The older versions I keep of your CV and profile go with them.</p>
+      <Section id="update" title={newer ? `Version ${newer} is out` : "Update Callback"}>
+        <div className="space-y-4">
+          <p>To get {newer ? "it" : "the newest version"}, run this in {lines.place}. I copy your files first, and they stay as they are. It also puts back what I need and cannot find, such as the browser that draws your PDFs.</p>
+          <Command>{lines.update}</Command>
+          <p>If a new version is worse for you, this brings back the one before:</p>
+          <Command>{lines.back}</Command>
+        </div>
+      </Section>
+      <Section title="Leave Callback">
+        <div className="space-y-4">
+          <p>To delete everything, run this in {lines.place}, and say no when it asks whether to keep your files. The older versions I keep of your CV and profile go with them.</p>
+          <Command>{lines.remove}</Command>
+        </div>
+      </Section>
     </div>
   );
 }

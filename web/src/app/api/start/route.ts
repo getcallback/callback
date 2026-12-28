@@ -49,8 +49,14 @@ export async function POST(req: Request) {
       case "fix": {
         const words = text(body.words);
         if (!words) return no("Tell me what is not right.");
-        await m.change((now) => ({ fixes: [...now!.fixes, { words, asked: m.doubtsOf(now!) }] }), root);
-        await m.startSteps(["copy", "introduce"], root);
+        // The same words from another window, while the first ones are not in their CV yet, are said once.
+        let twice = false;
+        await m.change((now) => {
+          const last = now!.fixes.at(-1);
+          twice = last?.words === words && !last.on;
+          return twice ? null : { fixes: [...now!.fixes, { words, asked: m.doubtsOf(now!) }] };
+        }, root);
+        if (!twice || (m.viewMeeting(root) as Meeting).problem) await m.startSteps(["copy", "introduce"], root);
         break;
       }
       case "cv": {

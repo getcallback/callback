@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Note } from "@/components/ui/note";
 import { Section } from "@/components/ui/page";
 import { useRouter } from "@/lib/use-router";
+import { whenBack } from "@/lib/when-back.mjs";
 import type { Found } from "@/lib/you/types";
 import { Add } from "./add";
 import { Finder } from "./finder";
@@ -68,7 +69,7 @@ export function YourWork({ initial, hasGithub, folders, open }: { initial: Found
         <Section id="found" title={view.reading ? "I am looking through your work" : lines.length ? `I found ${many(view.entries.length, "line")} for your CV` : view.problem ? "I have not finished looking" : view.stories.length ? `I found ${many(view.stories.length, "story", "stories")} for your interviews` : "What I could not read"}>
           <div className="max-w-reading">
             {view.reading && <p role="status" className="text-quiet"><span className="animate-breathe">{view.step ?? "I start in a moment"}.</span> This takes a minute or two. You can close this page: what I find waits here, and Today says so.</p>}
-            {view.problem && <Note kind={view.problem.limit ? "plain" : "problem"} title={view.problem.message} action={view.problem.limit ? <SwitchAccount /> : <Button size="sm" variant="secondary" onClick={() => act({ do: "again" })}>Try again</Button>}>{view.problem.limit ? "I go on by myself when it is back. What I have read stays read." : "What I have read stays read."}</Note>}
+            {view.problem && <Note kind={view.problem.limit ? "plain" : "problem"} title={view.problem.message} action={view.problem.limit ? <SwitchAccount /> : <Button size="sm" variant="secondary" onClick={() => act({ do: "again" })}>Try again</Button>}>{view.problem.limit && `I go on by myself ${whenBack(view.problem.message)}. `}What I have read stays read.</Note>}
             {!view.reading && lines.length > 0 && (
               <>
                 {view.entries.length > lines.length && <p className="mb-3 text-quiet">The strongest {lines.length} come first. The others follow when you have settled these.</p>}
@@ -115,7 +116,7 @@ export function YourWork({ initial, hasGithub, folders, open }: { initial: Found
   );
 }
 
-/** CVs that are written and not sent, for jobs that ask for what they have just added. */
+/** CVs that are written and not sent, for jobs that ask for what they have just added, or with much white on the page. */
 function Update({ cvs, act, onSaid }: { cvs: Found["cvs"]; act: <T>(body: { do: string; numbers: string[] }) => Promise<(Found & T) | null>; onSaid: (said: React.ReactNode) => void }) {
   const [busy, setBusy] = useState(false);
   const one = cvs.length === 1;
@@ -129,7 +130,7 @@ function Update({ cvs, act, onSaid }: { cvs: Found["cvs"]; act: <T>(body: { do: 
   };
   return (
     <Note inText className="mb-10" title={`What you added would help ${one ? "a CV" : `${cvs.length} CVs`} you have not sent yet`} action={<span className="flex flex-wrap gap-2"><Button size="sm" variant="secondary" disabled={busy} onClick={() => update(cvs.map(({ n }) => n))}>Write {one ? "it" : "them"} again</Button><Button size="sm" variant="ghost" disabled={busy} onClick={() => update([])}>Leave {one ? "it" : "them"}</Button></span>}>
-      {names(cvs.map(({ company }) => company))} {one ? "asks" : "ask"} for it. I start from {one ? "the page" : "each page"} as it is now. A CV you have sent never changes.
+      {one ? "It is the one" : "They are the ones"} for {names(cvs.map(({ company }) => company))}. I start from {one ? "the page" : "each page"} as it is now. A CV you have sent never changes.
     </Note>
   );
 }

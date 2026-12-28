@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { ClaudeLimitError, SIGNED_OUT } from '../../agent/claude.mjs';
 import { can, canAnswer, toImprove } from '../../agent/tasks.mjs';
 import { OFFLINE } from '../../agent/online.mjs';
-import { companyAsKnown, readsWorse } from '../../agent/review.mjs';
+import { companyAsKnown, readsWorse, withoutSettled } from '../../agent/review.mjs';
 import { countIn, KINDS, limitIn, reasonFor } from '../../agent/work.mjs';
 
 test('the agent can do every kind of work the app may ask for, and nothing unnamed', () => {
@@ -27,6 +27,12 @@ test('a CV whose doubts were not answered yet is taken up again after a stop, an
   assert.equal(toImprove({}), true);
   assert.equal(toImprove({ review: { doubts, improving: true } }), true);
   assert.equal(toImprove({ review: { doubts } }), false, 'what no true fact answers stays a doubt');
+});
+
+test('a time without work that they asked to leave out is not asked about again', () => {
+  const doubts = [{ quote: 'Tester at Moss, 2019 - 2021', doubt: 'The next job starts in May 2022. The page does not explain these months.' }, { quote: null, doubt: 'The post asks for Kafka.' }];
+  const told = (words) => withoutSettled(doubts, `Asked "What is not right?" Said by them on 2022-12-28: "${words}"`).length;
+  assert.deepEqual(['Leave the year from 2021 to 2022 out. I was ill.', 'Please do not mention the gap.', 'I was ill in 2022.', 'Leave 2015 out.', 'Leave the reason out.'].map(told), [1, 1, 2, 2, 2]);
 });
 
 test('a page is written again only for a doubt that wording can answer, and it goes back when it then reads worse', () => {

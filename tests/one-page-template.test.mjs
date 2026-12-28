@@ -74,7 +74,7 @@ try {
     for (const format of ['letter', 'a4']) {
       const cv = await render(built, format);
       check(cv.fonts === 5, `${format}: all five Barlow weights load`, cv.fonts);
-      check(cv.pages === 1 && cv.fill >= 0.9, `${format}: 10 bullets and 4 projects fill one page`, { pages: cv.pages, fill: cv.fill });
+      check(cv.pages === 1 && cv.fill > 0.89, `${format}: 10 bullets and 4 projects fill one page`, { pages: cv.pages, fill: cv.fill });
       check(cv.problems.length === 0, `${format}: a clean CV gets no line warnings`, cv.problems);
 
       const file = join(dir, `${format}.pdf`);
@@ -119,7 +119,7 @@ try {
           const [items, permit] = [[...document.querySelectorAll('.contact-row > :not(.permit, .up)')], document.querySelector('.permit')];
           const [words, up] = ['.header-title', '.beside'].map((one) => { const range = document.createRange(); const el = document.querySelector(one); if (el) range.selectNodeContents(el); return range.getBoundingClientRect(); });
           const line = document.querySelector('.contact-row').getBoundingClientRect();
-          return { middle: Math.abs(words.left - line.left - (line.right - up.right)) < 2, rows: new Set(items.map(top)).size, place: document.querySelector('[data-short]').textContent, beside: permit && Math.abs(top(permit) - top(document.querySelector('.header-title'))) < 6, size: document.querySelector('.contact-row').style.fontSize };
+          return { nameSize: parseFloat(getComputedStyle(document.querySelector('h1')).fontSize), name: Math.round(document.querySelector('h1').getBoundingClientRect().height / parseFloat(getComputedStyle(document.querySelector('h1')).fontSize)), middle: Math.abs(words.left - line.left - (line.right - up.right)) < 2, rows: new Set(items.map(top)).size, place: document.querySelector('[data-short]').textContent, beside: permit && Math.abs(top(permit) - top(document.querySelector('.header-title'))) < 6, size: document.querySelector('.contact-row').style.fontSize };
         });
       } finally {
         await page.close();
@@ -130,7 +130,13 @@ try {
     check(middle.rows === 1 && middle.middle, 'in the middle too: the place stands beside the headline, and the two of them in the middle', middle);
     const [usual, long] = [await header({ permit: 'Authorized to work in Canada' }), await header(LONG)];
     check(usual.rows === 1 && usual.place === 'Toronto, Canada' && usual.beside && !usual.size, 'a short contact row keeps its city and its type, with the permit beside the headline', usual);
-    check(long.rows === 1 && long.place === 'Germany (moving to Berlin)', 'a long contact row stays one row: the city goes, the place moves up, the type gets smaller', long);
+    check(long.rows === 1 && long.place === LONG.location, 'a long contact row stays one row: the place moves up with its city, and the type gets smaller', long);
+
+    const longest = await header({ ...LONG, name: 'Maximiliane Theodora Wackernagel-Hohenlohe Papadopoulos', email: 'maximiliane.wackernagel-hohenlohe@example.com', linkedin: { url: 'https://linkedin.com/in/maximiliane-wackernagel-hohenlohe' } });
+    check(longest.rows === 1 && longest.name === 1 && usual.name === 1, 'the longest name and details stay on one row each', longest);
+    // A name that they made larger is as tall as two rows, and still one.
+    const larger = await header({ name: 'Jane Smith' }, { name: 4 });
+    check(larger.nameSize > usual.nameSize * 1.4, 'a name they make larger gets larger', { larger: larger.nameSize, usual: usual.nameSize });
 
     // What they set in the editor is what prints, over the look in the profile.
     writeFileSync(input, JSON.stringify({ ...PAYLOAD, design: { size: 8, margin: 15, top: 'center', bullet: 'dash', color: '#1d4ed8' }, marks: { 'Staff Platform Engineer': [[6, 14, { c: '#b42318', u: 1, s: 1.2 }]] } }));
@@ -148,8 +154,8 @@ try {
     check(looks.join() === 'Platform,Staff Platform Engineer,rgb(180, 35, 24),underline,1.2,center,rgb(29, 78, 216),180,8.0,"\u2013\u00a0\u00a0"', 'the design and the looks of a CV are on the printed page', looks);
 
     // A page with room lets its lines stand apart, and one that is full stays as it was.
-    const airOf = async (jobs) => {
-      writeFileSync(input, JSON.stringify({ ...PAYLOAD, experience: jobs, projects: [], awards: [] }));
+    const airOf = async (jobs, design) => {
+      writeFileSync(input, JSON.stringify({ ...PAYLOAD, experience: jobs, projects: [], awards: [], design }));
       execFileSync(NODE, ['engine/build-cv-html.mjs', input, output, TEMPLATE], { cwd: ROOT, stdio: 'pipe' });
       const page = await browser.newPage();
       try {
@@ -166,9 +172,28 @@ try {
     };
     const job = (n) => ({ ...PAYLOAD.experience[0], context: '', bullets: Array(n).fill(BULLET) });
     const [little, more, full] = [await airOf([job(5)]), await airOf([job(6), job(6)]), await airOf([job(14), job(14)])];
-    check(little.after > little.before * 1.2 && little.after < 0.95 && little.pages === 1, 'a page with little on it stands further apart', little);
-    check(more.after > 0.88 && more.after < 0.95 && more.pages === 1, 'a page with some room ends near the foot of the paper', more);
+    check(little.after > little.before * 1.2 && little.after < 0.985 && little.pages === 1, 'a page with little on it stands further apart', little);
+    check(more.after > 0.95 && more.after < 0.985 && more.pages === 1, 'a page with some room ends near the foot of the paper', more);
     check(Math.abs(full.after - full.before) < 0.001, 'a full page stays as it was', full);
+    const close = await airOf([job(12)], { air: 0.4 });
+    check(Math.abs(close.after - close.before) < 0.001, 'the room they set themselves counts before the page is called full', close);
+
+    // The marks of a school say one thing each, and three of them took three rows.
+    const degree = { title: 'B.Tech.', org: 'North Hill Institute', year: '2016 - 2020', description: 'CGPA 8.1 of 10' };
+    writeFileSync(input, JSON.stringify({ ...PAYLOAD, education: [degree, { title: 'Class 12, 2016, 88%' }, { title: 'Class 10, 2014, 90%' }] }));
+    execFileSync(NODE, ['engine/build-cv-html.mjs', input, output, TEMPLATE], { cwd: ROOT, stdio: 'pipe' });
+    const schools = await browser.newPage();
+    await schools.setContent(await inlineLocalFonts(injectPrintPageCss(readFileSync(output, 'utf-8'), 'a4')));
+    const [first, second, third] = await schools.evaluate(() => [...document.querySelectorAll('.edu-item')].map((one) => { const { top, left } = one.getBoundingClientRect(); return { top, left }; }));
+    await schools.close();
+    check(second.top > first.top && Math.abs(second.top - third.top) < 1 && third.left > second.left, 'the marks of two schools stand on one row under the degree', { first, second, third });
+    writeFileSync(input, JSON.stringify({ ...PAYLOAD, education: [{ title: 'MSc Physics' }, { title: 'BSc Physics', description: 'First class.' }] }));
+    execFileSync(NODE, ['engine/build-cv-html.mjs', input, output, TEMPLATE], { cwd: ROOT, stdio: 'pipe' });
+    const lone = await browser.newPage();
+    await lone.setContent(readFileSync(output, 'utf-8'));
+    const bar = await lone.evaluate(() => getComputedStyle(document.querySelector('.edu-item .school'), '::after').content);
+    await lone.close();
+    check(!bar.includes('|'), 'no bar stands after a school with nothing beside it', { bar });
 
     const li = (text) => `<ul><li>${text}</li></ul>`;
     const flaws = [

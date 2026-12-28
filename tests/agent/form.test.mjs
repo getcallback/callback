@@ -46,13 +46,17 @@ test('the writer is told when a form has no place for a letter', async () => {
   const job = { url: `https://jobs.ashbyhq.com/acme/${ID}`, title: 'Engineer', company: 'Acme', place: 'Pune' };
   const real = globalThis.fetch;
   const prompt = async (...titles) => {
-    let asked;
+    let asked, made;
     globalThis.fetch = replyWith(form(...titles));
-    try { await writeApplication({ job, post: '', evaluation: { needs: [], gaps: [], strengths: [] }, research: {}, ask: async (request) => { asked = request; return { letter: 'Hello.', answers: [{ answer: '', needs_you: true }] }; } }); } finally { globalThis.fetch = real; }
-    return asked.prompt;
+    try { made = await writeApplication({ job, post: '', evaluation: { needs: [], gaps: [], strengths: [] }, research: {}, ask: async (request) => { asked = request; return { letter: 'Hello.', answers: [{ answer: '', needs_you: true }] }; } }); } finally { globalThis.fetch = real; }
+    return [asked.prompt, made.letter_unasked];
   };
-  assert.match(await prompt('Resume', 'Why us?'), /<\/questions>\n\nThis form has no place for a letter/);
-  assert.doesNotMatch(await prompt('Resume', 'Cover letter', 'Why us?'), /no place for a letter/);
+  const [without, unasked] = await prompt('Resume', 'Why us?');
+  assert.match(without, /<\/questions>\n\nThis form has no place for a letter/);
+  assert.equal(unasked, true, 'so the screen says why there is none');
+  const [has, open] = await prompt('Resume', 'Cover letter', 'Why us?');
+  assert.doesNotMatch(has, /no place for a letter/);
+  assert.equal(open, false);
   assert.equal('no_letter' in await formQuestions(`https://jobs.lever.co/acme/${ID}`, replyWith('')), false, 'Lever does not say');
 });
 

@@ -19,7 +19,7 @@ import { readFile } from 'fs/promises';
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'fs';
 import { fileURLToPath, pathToFileURL } from 'url';
 import { randomUUID } from 'node:crypto';
-import { onOneRow, paint, spread } from '../web/src/lib/cv-page/one-row.mjs';
+import { between, onOneRow, paint, spread } from '../web/src/lib/cv-page/one-row.mjs';
 import { getCallbackRoot, getProfilePath, hasProfileOverride } from './path-resolver.mjs';
 import { readStyleTokens, injectThemeStyle, readCvSectionOrder, readLockedSections, readCvPageBudget } from './theme-style.mjs';
 import { loadYaml } from './lib/yaml-document.mjs';
@@ -947,10 +947,9 @@ export async function layOutAsPrinted(page, format) {
     probe.remove();
     return px;
   }, PDF_PAGE_MARGIN);
-  const width = Math.round(paper.width - margin[1] - margin[3]);
-  const height = paper.height - margin[0] - margin[2];
+  const [width, height] = [between(paper.width, margin[1] + margin[3]), between(paper.height, margin[0] + margin[2])];
   if (width < 100 || height < 100) return null;
-  await page.setViewportSize({ width, height: Math.round(height) });
+  await page.setViewportSize({ width, height });
   return height;
 }
 

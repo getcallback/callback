@@ -6,14 +6,16 @@ import { usePathname, useSearchParams } from "next/navigation";
 import { useRouter } from "@/lib/use-router";
 import { BriefcaseBusiness, Building2, Ellipsis, FileText, MessageCircle, SlidersHorizontal, Sun, UserRound, type LucideIcon } from "lucide-react";
 import { eachDay } from "@/lib/each-day.mjs";
+import { stay } from "@/lib/stay.mjs";
 import { IN_REACH, MENU, SETTINGS, isHere } from "@/lib/nav-destinations.mjs";
-import { brokeOff, isAt, worthSaying } from "@/lib/work-result.mjs";
+import { brokeOff, isAt, nameOf, worthSaying } from "@/lib/work-result.mjs";
 import { cn } from "@/lib/cn";
 import { Wordmark } from "@/components/shell/wordmark";
 import { AccountStatus } from "@/components/shell/account-status";
 import { LINE, WorkStatus } from "@/components/shell/work-status";
 import { stepBack } from "@/components/ui/back";
-import { markSeen, useBlocked, useNews, useWork } from "@/components/job-list/use-work";
+import { say } from "@/lib/keep-focus";
+import { isGone, markSeen, useBlocked, useGone, useNews, useWork } from "@/components/job-list/use-work";
 
 const ICONS: Record<string, LucideIcon> = { "/": Sun, "/jobs": BriefcaseBusiness, "/companies": Building2, "/applications": FileText, "/interviews": MessageCircle, "/you": UserRound, "/settings": SlidersHorizontal };
 
@@ -53,11 +55,21 @@ const MARKS = {
   working: { say: "I am working", shape: "rounded-full border-2 border-accent" },
 };
 
-/** On the page of something I finished, they have seen it. */
+/** While the app does not answer, reading a page again would lose it: the browser shows its own page of an error instead. */
+const answers = async () => { if (!(await fetch("/icon.svg", { cache: "no-store" })).ok) throw new Error(); };
+
+/** On the page of something I finished, they have seen it. Anywhere else the menu shows that it is ready or that it stopped, and a screen reader hears it. */
 function Opened() {
-  const [path, search, news] = [usePathname(), useSearchParams(), useNews()];
+  const [path, search, news, work] = [usePathname(), useSearchParams(), useNews(), useWork()];
   const here = news.find(({ href }) => isAt(href, path, search))?.key;
   useEffect(() => { if (here) void markSeen(here); }, [here]);
+  const heard = useRef(new Date().toISOString());
+  useEffect(() => {
+    const since = heard.current;
+    heard.current = new Date().toISOString();
+    for (const { key, at, say: words } of news) if (key !== here && at > since) say(words);
+    for (const item of brokeOff(work)) if ((item.endedAt ?? "") > since) say(`${nameOf(item)}: this stopped.`);
+  }, [work]); // eslint-disable-line react-hooks/exhaustive-deps -- once for each new list of the work
   return null;
 }
 
@@ -71,18 +83,26 @@ export function Menu() {
   const work = worthSaying(useWork());
   const news = useNews();
   // Work that waits for Claude goes on by itself, so it is not a stop.
-  const mark = useBlocked() || brokeOff(work).length ? MARKS.stopped : news.length ? MARKS.ready : work.some((item) => item.status === "running") ? MARKS.working : null;
+  const [blocked, gone] = [useBlocked(), useGone()];
+  const mark = blocked || gone || brokeOff(work).length ? MARKS.stopped : news.length ? MARKS.ready : work.some((item) => item.status === "running") ? MARKS.working : null;
   const more = useRef<HTMLDialogElement>(null);
   const router = useRouter();
   // Back shows the page as it was. The agent may have changed it since, so read it again. Not in the same moment, or the page waits for what is read.
   useEffect(() => {
-    const again = () => setTimeout(() => router.refresh());
+    const again = () => setTimeout(() => void answers().then(() => router.refresh(), () => {}));
     window.addEventListener("popstate", again);
     return () => window.removeEventListener("popstate", again);
   }, [router]);
-  // A page left open says what was true on the day it was read. While the app does not answer, a refresh would lose the page.
+  // Once Callback has stopped the page stays. The menu says why, and on a phone it opens for that.
+  useEffect(() => {
+    const pages = (window as { navigation?: EventTarget }).navigation; // not in every browser
+    const hold = stay({ answers, origin: location.origin, go: (url) => location.assign(url), gone: () => { isGone(); if (!matchMedia("(min-width: 48rem)").matches && !more.current?.open) more.current?.showModal(); } });
+    pages?.addEventListener("navigate", hold);
+    return () => pages?.removeEventListener("navigate", hold);
+  }, []);
+  // A page left open says what was true on the day it was read.
   useEffect(() => eachDay({
-    read: async () => { if (!(await fetch("/icon.svg", { cache: "no-store" })).ok) throw new Error(); router.refresh(); },
+    read: async () => { await answers(); router.refresh(); },
     here: () => void fetch("/api/visit", { method: "POST", body: JSON.stringify({ today: path === "/" }) }).catch(() => {}), // the next page they open says it again
   }), [router, path]);
   return (

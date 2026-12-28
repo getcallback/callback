@@ -8,6 +8,7 @@ import { ClientNote, Note } from "@/components/ui/note";
 import type { Application, Kit } from "@/lib/agent/types";
 import { beforeApplying, unnamed } from "@/lib/applications.mjs";
 import { cn } from "@/lib/cn";
+import { whenBack } from "@/lib/when-back.mjs";
 import { youKnow } from "@/lib/you/known-words.mjs";
 import { Papers } from "./papers";
 import { Copy } from "./words";
@@ -30,15 +31,17 @@ export function BeforePart({ application, kit, ready, known, client, step, weigh
     back: <a href="#follow-up" className={buttonVariants()}>Read your reply</a>,
     prepare, again: <Button onClick={onPrepare}>Try again</Button>,
     stuck: <>{post}<Button variant="secondary" disabled={saving} onClick={onSkip}>Not for me</Button><Button variant="ghost" onClick={onPrepare}>Try again all the same</Button></>,
+    add: <a href="#add-job" className={buttonVariants()}>Add the job</a>,
     cv: <><Button onClick={onPrepare}>Write a new CV</Button><Link href={cv} className={buttonVariants({ variant: "secondary" })}>Take it out myself</Link></>,
     choose: <>{prepare}<Button variant="secondary" disabled={saving} onClick={onSkip}>Not for me</Button></>,
     doubt: <Button variant="secondary" disabled={saving} onClick={onSkip}>Not for me</Button>,
     skip: <Button disabled={saving} onClick={onSkip}>Not for me</Button>,
+    better: <a href="#cv" className={buttonVariants()}>See what is missing</a>,
   }[act];
   const working = step !== null || Boolean(away);
   // Said above the buttons, one at a time: it can change when they send this, and it never stops them.
   const aside = ready && step !== null ? <>{step ? `${step}. The` : "The"} new version replaces this one when it is done. You can wait, or send this one now.</>
-    : ready && away ? <>{away} I write the new version once it is back.</>
+    : ready && away ? <>{away} I write the new version {whenBack(away)}.</>
     : asked?.back && act !== "back" ? <>{asked.name ?? "The one you wrote to there"} answered. <a href="#follow-up" className="link">Read your reply</a></>
     : asked?.when && !/^(none|doubt)$/.test(act) ? <>You wrote to {asked.name ?? "someone there"} {asked.when}. {asked.wait ? `Give them until ${asked.until} before you apply.` : "This job closes before they may answer, so apply now."}</>
     : known.length > 0 && !client && /^(form|prepare)$/.test(act) ? <>{youKnow(known)}. <a href="#follow-up" className="link">Ask before you apply</a>, because many companies only count a referral that comes first.</>

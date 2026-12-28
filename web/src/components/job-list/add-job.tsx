@@ -14,6 +14,7 @@ import type { ReadySearches } from "@/lib/agent/types";
 import { cn } from "@/lib/cn";
 import { readPasted, shortName } from "@/lib/pasted.mjs";
 import { draftKey, useDraft } from "@/lib/use-draft";
+import { whenBack } from "@/lib/when-back.mjs";
 import { markOpened } from "./use-opened";
 import { alertWork, pastedFor, toPaste } from "./alerts-screen";
 import { askAgent, dropWork, useWorkItem } from "./use-work";
@@ -171,7 +172,7 @@ export function AddJob({ newHere }: { newHere: boolean }) {
             <p className="text-sm text-quiet">You can close this and I will continue. What I find shows up in your list when I have read it.</p>
           </div>
         ) : <>
-          {item?.status === "waiting" && <Note title={item.error!} action={<SwitchAccount />}>I will add this job when it is back.</Note>}
+          {item?.status === "waiting" && <Note title={item.error!} action={<SwitchAccount />}>I will add this job {whenBack(item.error)}.</Note>}
           {problem && <Note kind={second ? "plain" : "problem"} title={second ? "I need the text of this one." : "I could not add this one."}>{problem}</Note>}
           {needsText && <a href={at} target="_blank" rel="noreferrer" className={buttonVariants({ variant: "secondary" })}>See the post <ArrowUpRight aria-hidden className="size-4" /></a>}
           <Field label={needsText ? "The text of the post" : "Its link, the whole post, or a job alert"} hint={needsText ? "Everything from the title to the end." : "I read it, check that it is real, and tell you how well it fits you. If it is a strong match, I also get your application ready. For an alert from LinkedIn, Naukri or another site, paste the whole email or drop its file here, and I look for each of its jobs."}>

@@ -18,8 +18,8 @@ const BUTTONS_MAX = 6;
 
 /** The answers to one question: buttons, and a box when only words will do. */
 export function Answers({ question: { id, choices, words, what }, onAnswer, onCancel }: { question: Asked; onAnswer: (answer: QuestionAnswer) => void; onCancel?: () => void }) {
-  // Which box is open: one choice's own, or the free one. A question without choices starts with it.
-  const [open, setOpen] = useState<{ value: string; label: string; date: boolean; pick?: { name: string; on: boolean }[] } | null>(choices.length ? null : { value: "", label: words!.label, date: words!.type === "date" });
+  // Which box is open: one choice's own, or the free one. A question without choices starts with it, and so does one they answered in words of their own.
+  const [open, setOpen] = useState<{ value: string; label: string; date: boolean; pick?: { name: string; on: boolean }[] } | null>(choices.length && !words?.value ? null : { value: "", label: words!.label, date: words!.type === "date" });
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [typed, setTyped] = useDraft(`question-${id}`, undefined, words?.value);
@@ -121,6 +121,7 @@ export function Questions({ questions, className }: { questions: Asked[]; classN
       <ul className="rows">
         {shown.map(({ question, answer }, at) => (
           <Row key={question.id} question={question} answer={answer} onBegin={() => begin(question)} onChange={(next) => {
+            if (!next) begin(question); // one they take back stands here before the page is read again
             setAnswered((before) => [...before.filter((row) => row.question.id !== question.id), ...(next ? [{ question, answer: next, at }] : [])].sort((a, b) => a.at - b.at));
             router.refresh();
           }} />

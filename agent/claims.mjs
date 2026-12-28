@@ -125,6 +125,16 @@ function notAlone(part, { lines, projects, named }) {
   const namedIn = (text) => projects.filter((name) => nameIn(name).test(text));
   // An answer that names one project is about that one all through.
   const mine = namedIn(part).length || named.length !== 1 ? namedIn(part) : named;
+  // Work at a job has no project name. The line of theirs that is nearest to it is about the same work, so what they did alone there they may say here.
+  if (!mine.length) {
+    const near = lines.map((line) => ({ line, shared: sharedWords(part.replace(BY_ONE, ' '), line) }));
+    const most = Math.max(2, ...near.map(({ shared }) => shared));
+    const same = near.filter(({ shared }) => shared === most);
+    const withOthers = (line) => HELPED.test(line.replace(ONLY_USE, ' '));
+    // "I built the page and improved the ranking alone" speaks of a second line too, and that work can be shared. A tool in both says nothing.
+    const alsoIn = ({ line }) => withOthers(line) && sharedWords(part, line, [...same.map((one) => one.line), ...extractSkills(part)]) > 0;
+    if (same.length && same.every(({ line }) => BY_ONE.test(line) && !withOthers(line)) && !near.some(alsoIn)) return false;
+  }
   // What comes after "MessMate is a web app." is about MessMate until another one is named.
   const told = lines.flatMap((line) => { let about = []; return sentences(line).map((said) => { const here = namedIn(said); about = here.length ? here : about; return { line, said, about }; }); });
   const theirs = mine.length > 0 && mine.every((name) => told.some(({ said, about }) => about.includes(name) && BY_ONE.test(said)));
@@ -157,14 +167,14 @@ export function plainSkills(skills, own) {
   return bad.length ? `their history says that they are still learning ${bad.map((item) => `"${item}"`).join(' and ')}. List it the way it stands there, such as “${bad[0]} (beginner)”, or leave it out.` : null;
 }
 
-/** "I worked with Product and Design" names no client, and neither does "German customers". */
-const NO_CLIENT = /^(?:english|german|french|spanish|italian|dutch|portuguese|polish|swedish|danish|norwegian|finnish|european|american|british|irish|indian|chinese|japanese|product|design|sales|marketing|finance|support|legal|operations|security|data|platform|engineering|research|customer|success|people|quality)$/i;
-/** "I spoke with Sam at Harrowgate" says who they met, not who they worked for. */
+/** "I worked with Product and Design" names no client, and neither do "German customers" and "my current CTC". */
+const NO_CLIENT = /^(?:ctc|lpa|hr|english|german|french|spanish|italian|dutch|portuguese|polish|swedish|danish|norwegian|finnish|european|american|british|irish|indian|chinese|japanese|product|design|sales|marketing|finance|support|legal|operations|security|data|platform|engineering|research|customer|success|people|quality)$/i;
+/** "I spoke with Sam at Harrowgate" says who they met, not who they worked for. So does "for you and Sam". */
 const TALKED = /\b(?:spoke|spoken|speaking|talk\w*|met|meet\w*|chat\w*|calls?|conversations?|interview\w*|agreed|appl\w+|email\w*)\b (?:[\p{Ll}'-]+ ){0,4}?(?:with|for|at|by) (?:\p{Lu}[\p{L}.-]*,?(?: and| or)? ?)+/gu;
 /** A client, an employer or a product that only the post or the research names, in words on what they did. A tool is for `toCheck`. */
 function borrowedName(part, { said, given, to }) {
   if (!given || DENIED.test(part) || !(saysTheyDid(part) || /\bmy\b/i.test(part))) return false;
-  const claim = part.replace(TALKED, ' ').replace(/\b(?:(?:what|as|like|where|that|which|how) (?:you|they)|your|their)\b.*$/i, '');
+  const claim = part.replace(TALKED, ' ').replace(/\byou(?:,| and) \p{Lu}[\p{L}-]+/gu, ' ').replace(/\b(?:(?:what|as|like|where|that|which|how) (?:you|they)|your|their)\b.*$/i, '');
   // The first word of a sentence has a capital anyway, so in the post the name stands inside one.
   return newNames(`x ${claim}`, `${said}\n${to}`).some((word) => /^(?:\p{Lu}{2,}|\p{Lu}\p{L}{3,})$/u.test(word) && !DAY.test(word) && !MONTH.test(flat(word)) && !NO_CLIENT.test(word) && !extractSkills(word).size
     && new RegExp(`(?<=[\\p{Ll}\\d,] )${word}(?!\\p{L})`, 'u').test(given) && !new RegExp(`(?<!\\p{L})${word.toLowerCase()}(?!\\p{L})`, 'u').test(given));

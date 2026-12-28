@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { PassThrough } from 'node:stream';
 import { byHand, claudeEnv, claudeFolders, isOld, notRefused, packageUpdate, setOld, tooOld, updateClaude } from '../../agent/account.mjs';
-import { askClaude, awayIn, ClaudeLimitError, inParallel, plainQuotes, SIGNED_OUT, whyAway } from '../../agent/claude.mjs';
+import { askClaude, awayIn, backWords, ClaudeLimitError, inParallel, plainQuotes, SIGNED_OUT, whyAway } from '../../agent/claude.mjs';
 import { modelFor } from '../../agent/models.mjs';
 import { whileOnline } from '../../agent/online.mjs';
 
@@ -136,6 +136,12 @@ test('short forms are written out, and one that can mean two things goes back on
   assert.deepEqual(data, { letter: "I am in. Let's talk.", quote: "We're hiring" });
   assert.equal(seen.length, 2);
   assert.match(seen[1].input, /rejected: these are short forms: "Let's talk"\. Write them in full/);
+});
+
+test('the time the account is back is said as every other time in the app', () => {
+  const now = new Date('2026-12-28T20:00:00');
+  assert.deepEqual(['11:30pm', 'Dec 28 at 11:30pm', 'Dec 29 at 3am', 'Jan 4, 2027 at 3:30am', 'Mon 4 Jan at 3:30 am', 'later'].map((resets) => backWords(resets, now)),
+    ['11:30 pm', '11:30 pm', 'Tue 29 Dec at 3 am', 'Mon 4 Jan at 3:30 am', 'Mon 4 Jan at 3:30 am', 'later']);
 });
 
 test('an answer in words of its own is asked for again, also when it speaks of a login', async () => {

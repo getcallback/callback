@@ -14,6 +14,7 @@ import { Fold } from "@/components/ui/fold";
 import { send } from "@/components/you/post";
 import type { ProfileField, Profiles } from "@/lib/agent/types";
 import { copyText } from "@/lib/copy";
+import { whenBack } from "@/lib/when-back.mjs";
 
 const LONG = 420;
 
@@ -29,7 +30,7 @@ export function ProfilesScreen({ at, profiles, hasCv }: { at: string; profiles: 
   const wrong = <>
     {problem && <Note kind="problem" title={problem} />}
     {status === "failed" && <Note kind="problem" title="I could not write your profiles.">{work!.error}</Note>}
-    {status === "waiting" && <Note title={work!.error!} action={<SwitchAccount />}>I will write them when it is back.</Note>}
+    {status === "waiting" && <Note title={work!.error!} action={<SwitchAccount />}>I will write them {whenBack(work!.error)}.</Note>}
   </>;
   if (!hasCv) return <p>I write these from your approved CV, and you do not have one yet. <Link href="/you" className="link">Make your CV first</Link></p>;
   if (!profiles) return <div className="max-w-reading space-y-4">{wrong}<p>I will write each text to fit the space the site gives it. Nothing goes in that is not on your CV, and nothing says you are looking for a job. It takes less than a minute.</p>{button("Write my profiles")}</div>;
@@ -68,8 +69,9 @@ function Text({ field: { key, name, text, note, count, most, state, on, doubts }
     if (wrong) return setProblem(wrong);
     setCopied(true);
     setTimeout(() => setCopied(false), 1600);
-    setProblem((await send("/api/you/profiles", { copied: key })).error);
-    router.refresh();
+    const { error } = await send("/api/you/profiles", { copied: key });
+    setProblem(error);
+    if (!error) router.refresh();
   };
   return (
     <li>
@@ -77,8 +79,8 @@ function Text({ field: { key, name, text, note, count, most, state, on, doubts }
         <div className="min-w-0">
           <h3 className="break-words font-semibold">{name}</h3>
           <p className="text-sm text-quiet">
-            {most ? <>{count.toLocaleString("en-IN")} of {most.toLocaleString("en-IN")} characters</> : note ? null : `${count.toLocaleString("en-IN")} characters`}
-            {state === "copied" && <>{(most || !note) && ". "}You copied it {onDay(on!)}.</>}
+            {most && <>{count.toLocaleString("en-IN")} of {most.toLocaleString("en-IN")} characters</>}
+            {state === "copied" && <>{most && ". "}You copied it {onDay(on!)}.</>}
           </p>
           {state === "changed" && <p className="text-sm font-medium text-careful">Paste it again. It changed since you copied it {onDay(on!)}.</p>}
         </div>

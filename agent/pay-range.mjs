@@ -176,7 +176,10 @@ export function payTalk(kit, root = getCallbackRoot(), secret = privatePay(root)
   const [goal, floor] = [theirPay(goalWords, ours), theirPay(minimum, ours)];
   const wantsFixed = !/\b(?:total|ctc|all in|overall|package)\b/i.test(goalWords);
   const found = kit?.pay_range ?? null;
-  const said = found?.post_says ? readPay(found.post_says.words, { home: paidIn(kit.evaluation), prefer: wantsFixed ? 'fixed' : 'total' }) : null;
+  const read = (words) => readPay(words, { home: paidIn(kit.evaluation) ?? ours, prefer: wantsFixed ? 'fixed' : 'total' });
+  // What the company said on the phone counts before its post: it is newer, and said to them. All of one call is read together, or a bonus that they named first would be the pay.
+  const heard = kit?.replies?.flatMap(({ call, kept, scam, facts }) => (call && kept && !scam ? [facts.filter(({ about }) => about === 'pay').map(({ says }) => says.replace(/\.$/, '')).join('. ')] : [])).map(read).find((pay) => pay?.low);
+  const said = heard ?? (found?.post_says ? readPay(found.post_says.words, { home: paidIn(kit.evaluation), prefer: wantsFixed ? 'fixed' : 'total' }) : null);
   const post = said?.low ? said : null;
   // Two places, two currencies: pay is said in the one the job is paid in.
   const currency = post?.currency ?? found?.currency ?? ours;
@@ -209,7 +212,7 @@ export function payTalk(kit, root = getCallbackRoot(), secret = privatePay(root)
   const top = post ? (post.open ? 0 : post.high) : Math.max(0, ...figures.filter((entry) => entry.currency === currency).map(({ high }) => high));
   return {
     number: year && year / times, say: year && (per === 'year' ? sayMoney(year, currency) : sayPay([year / times, year / times], currency, per)), currency, sure,
-    post: said && { words: found.post_says.words, say: post && `${post.open ? 'from ' : ''}${sayPay(per === 'year' ? [post.low, post.high] : post.said, currency, per)}` },
+    post: said && { ...(heard && { heard: true }), words: heard?.words ?? found.post_says.words, say: post && `${post.open ? 'from ' : ''}${sayPay(per === 'year' ? [post.low, post.high] : post.said, currency, per)}` },
     fixed, total, on: found?.on ?? null, place: found?.place ?? null, figures, links: found?.links ?? [], must_tell: found?.must_tell ?? null,
     asks: year ? sentenceFor(year) : null,
     sentence: year ? `I am looking for ${sentenceFor(year)}. Does that fit your budget for this role?` : 'What is the budget for this role?',

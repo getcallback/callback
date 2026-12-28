@@ -9,7 +9,7 @@ import { Field, Textarea } from "@/components/ui/field";
 import { Fold } from "@/components/ui/fold";
 import { Note } from "@/components/ui/note";
 import { useOpener } from "@/lib/use-opener";
-import { useRewrite } from "@/lib/use-rewrite";
+import { unfold, useRewrite } from "@/lib/use-rewrite";
 import { useRouter } from "@/lib/use-router";
 import type { Old } from "@/lib/you/types";
 import { send } from "./post";
@@ -17,7 +17,7 @@ import { StillOld } from "./still-old";
 
 type Item = { title: string; sub: string; text: string };
 /** `still`: what the CV they approved says that their history does not say any more. `cvs`: how many are printed again. */
-type Saved = { still: string[]; old: Old[]; cvs: number };
+type Saved = { still: string[]; old: Old[]; cvs: number; /** They took it out. */ gone?: boolean };
 
 /** Everything in their history, part by part. Each thing opens where it stands, to change it or take it out. */
 export function History({ parts }: { parts: { name: string; items: Item[] }[] }) {
@@ -28,9 +28,9 @@ export function History({ parts }: { parts: { name: string; items: Item[] }[] })
   return (
     <>
       <div ref={said} role="status" className="scroll-mt-6">{saved && (
-        <Note kind="good" className="mb-4 max-w-reading" title="Saved.">
-          {saved.cvs > 0 && <p>I am putting it on {saved.cvs === 1 ? "your CV" : `your ${saved.cvs} unsent CVs`} now.</p>}
-          {saved.still.length > 0 ? <p>The CV you start from still says “{saved.still[0]}”{saved.still.length > 1 ? " and more of it" : ""}. <Link href="/you/cv" className="link">Change it there too</Link></p> : "I use the new words from now on."}
+        <Note kind="good" className="mb-4 max-w-reading" title={saved.gone ? "Deleted." : "Saved."}>
+          {saved.cvs > 0 && !saved.still.length && <p>I am {saved.gone ? "taking it off" : "putting it on"} {saved.cvs === 1 ? "your CV" : `your ${saved.cvs} unsent CVs`} now.</p>}
+          {saved.still.length > 0 ? <p>The CV you start from still says “{saved.still[0]}”{saved.still.length > 1 ? " and more of it" : ""}. <Link href="/you/cv" className="link">Change it there too</Link></p> : saved.gone ? "I do not use it any more." : "I use the new words from now on."}
         </Note>
       )}</div>
       {saved && saved.old.length > 0 && <StillOld key={JSON.stringify(saved.old)} old={saved.old} className="mb-4 max-w-reading" />}
@@ -68,15 +68,15 @@ function Thing({ part, item, onSaved }: { part: string; item: Item; onSaved: (sa
     );
   }
   return (
-    <li onKeyDown={(event) => { if (event.key === "Escape") setOpen(false); }}>
-      <Field label={item.title} hint="Change the words, and leave the signs #, ** and - where they are.">
+    <li ref={unfold} onKeyDown={(event) => { if (event.key === "Escape") setOpen(false); }}>
+      <Field label={item.title} hint="Change the words, or add a line of your own. Leave the signs # and ** where they are.">
         <Textarea autoFocus value={text} onChange={(event) => write(event.target.value)} className="field-sizing-content text-sm" />
       </Field>
       {state.now !== undefined ? <Changed now={state.now} onMine={() => void save(state.now)} onOther={() => done()} /> : state.problem && <p role="alert" className="mt-2 text-sm font-medium text-problem">{state.problem}</p>}
       <div className="mt-4 flex flex-wrap gap-2">
         <Button variant="secondary" disabled={!text.trim() || state.saving} onClick={() => save()}>{state.saving ? "Saving" : "Save"}</Button>
         <Button variant="ghost" onClick={() => setOpen(false)}>Cancel</Button>
-        <DeleteButton url="/api/you/work" body={{ part, title: item.title, was: item.text }} onDeleted={(answer) => done(answer as Saved)} onProblem={(problem) => setState({ saving: false, problem })} />
+        <DeleteButton url="/api/you/work" body={{ part, title: item.title, was: item.text }} onDeleted={(answer) => done({ ...(answer as Saved), gone: true })} onProblem={(problem) => setState({ saving: false, problem })} />
       </div>
     </li>
   );

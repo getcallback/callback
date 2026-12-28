@@ -138,7 +138,7 @@ export async function writeNote({ name, said = '', remind = false }, root = getC
   const prompt = `To: ${person.name}${person.company ? `, who works at ${person.company} now` : '. Where they work now is not known'}.\nThis note: ${kind}\n\n<how_they_know_each_other>\n${know}\n</how_they_know_each_other>\n\n<what_they_look_for>\n${wants || 'They have not said.'}\n</what_they_look_for>${talked && `\n\n<so_far>\n${talked}\n</so_far>`}`;
   const theirs = `${know} ${talked}`;
   const about = { own: `${facts}\n${know}`, said: `${facts} ${wants} ${theirs}`, given: `${facts} ${prompt}`, links: `${facts} ${theirs}`, typed: `${wants} ${theirs}`, secret: privatePay(root), company: person.company, to: `${person.name} ${person.through ?? ''}`, root };
-  const self = readProfile(root).candidate?.full_name;
+  const { full_name: self, email, linkedin } = readProfile(root).candidate ?? {};
   const written = await ask({
     task: 'message', schema: before && !remind ? ANSWER_SCHEMA : FIRST_SCHEMA, prompt, system: `${readFileSync(PROMPT, 'utf8')}\n\n<their_voice>\n${voice(root)}\n</their_voice>\n\n<engineer>\n${them}\n</engineer>${neverSay(TEMPLATE, root)}`,
     check: ({ subject, message, forward = null, jobs = [], people: named = [] }) => {
@@ -155,8 +155,10 @@ export async function writeNote({ name, said = '', remind = false }, root = getC
     },
   });
   const { forward = null, over = false, jobs = [], people: named = [] } = written;
+  // Whoever gets these lines has never heard of them, and answers only when the lines say where.
+  const reach = [email, linkedin?.replace(/^(?:https?:\/\/)?(?:www\.)?|\/$/gi, '')].filter(Boolean).join(', ');
   const draft = {
-    step: remind || !before ? 'look' : 'answer', reminder: remind, over, subject: plainPauses(written.subject), message: plainPauses(written.message).trim(), forward: over || !forward ? null : plainPauses(forward).trim(),
+    step: remind || !before ? 'look' : 'answer', reminder: remind, over, subject: plainPauses(written.subject), message: plainPauses(written.message).trim(), forward: over || !forward ? null : [plainPauses(forward).trim(), reach].filter(Boolean).join('\n'),
     doubts: toSettle(`${written.message}\n\n${forward ?? ''}`, about), said: answer, jobs, people: named.map((one) => one.name), at: new Date().toISOString(), sent: null, last: before,
   };
   // A name becomes the next person. What the friend said about them stays with the friend.

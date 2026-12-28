@@ -38,7 +38,7 @@ sections: all
     --line-height: 1.315;
     --name-size: 2.5em;
     --heading-size: 1.163em;
-    --air: 1; /* how far things stand apart. `spread` in web/src/lib/cv-page/one-row.mjs raises it on a page with room, which would look cut off */
+    --air: var(--own-air, 1); /* how far things stand apart: as they set it, or `spread` in web/src/lib/cv-page/one-row.mjs raises it on a page with room, which would look cut off */
     --job-break-inside: auto;
     --project-break-inside: auto;
     /* What else a person can set in the editor: web/src/lib/cv-page/design.mjs has the names and the choices. */
@@ -212,6 +212,11 @@ sections: all
   .project-desc { --max-lines: 2; margin-top: 0.02in; }
   .project-tech { font-size: 0.886em; color: #3f444d; }
   .edu-desc { --max-lines: 2; margin-top: 0.02in; }
+  /* A school that is only a few words, such as the marks of class 12 and of class 10: these stand beside each other. */
+  .edu-item:not(:has(.edu-org, .edu-location, .edu-desc)):has(.edu-year:empty) { display: inline-block; font-size: 0.92em; }
+  .edu-item:not(:has(.edu-org, .edu-location, .edu-desc)):has(.edu-year:empty) .edu-header { gap: 0; }
+  .edu-item:not(:has(.edu-org, .edu-location, .edu-desc)):has(.edu-year:empty) .edu-title { font-size: inherit; font-weight: 600; }
+  .edu-item:not(:has(.edu-org, .edu-location, .edu-desc)):has(.edu-year:empty):has(+ .edu-item .edu-year:empty):not(:has(+ .edu-item :is(.edu-org, .edu-location, .edu-desc))) .school::after { content: "\00a0|"; margin-inline: 0.1in; font-weight: 400; color: #5e6570; }
 
   /* === ONE-LINE LISTS === */
   .competencies-grid, .cert-item, .skill-item { line-height: 1.22; }

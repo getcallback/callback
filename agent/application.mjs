@@ -4,10 +4,10 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { localToday } from '../engine/lib/local-today.mjs';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
+import { toWriters } from './before.mjs';
 import { untrue } from './claims.mjs';
 import { askClaude } from './claude.mjs';
 import { sameCompany, whoHires } from './companies.mjs';
-import { toWriters } from './before.mjs';
 import { formQuestions } from './form.mjs';
 import { bannedPhrase, employerLinks, flat, leakedPay, plainPauses, problems, repeatedRun, within } from './grounding.mjs';
 import { pageText } from './cv-text.mjs';
@@ -216,5 +216,5 @@ export async function writeApplication({ job, post, evaluation, research, page =
   // A letter that is only changed keeps what it says of this, or that it says nothing.
   const { line } = permit();
   const whole = now ? letter : letterWithPermit(letter, line);
-  return { letter: whole, letter_to: firstName(whoReads(post, job.company)), ...(!now && { letter_permit: line }), letter_doubts: await claimsWithoutProof(letter, known), real_questions: real, answers: await asSaved(written.answers, questions, { evaluation, company: job.company, said }, known), ...(wish && { left_out: written.left_out }) };
+  return { letter: whole, letter_to: firstName(whoReads(post, job.company)), ...(!now && { letter_permit: line }), letter_doubts: await claimsWithoutProof(letter, known), real_questions: real, ...(real && { letter_unasked: Boolean(noLetter) }), answers: await asSaved(written.answers, questions, { evaluation, company: job.company, said }, known), ...(wish && { left_out: written.left_out }) };
 }

@@ -29,7 +29,7 @@ export function fuller(line, row, room) {
 /** What they can ask for beside a line in the editor. @param {'stronger' | 'shorter' | 'other'} how @param {'headline' | 'summary' | 'line'} kind */
 export function wanted(how, kind, line, row) {
   const [least, one, from, to] = roomOf(line, row);
-  const size = kind === 'headline' ? 'It is the headline under their name and no line of work: one phrase of five to nine words that a person would say, a title and then what they build or run that this job needs most, as in "Backend Engineer building payment APIs on Kafka", with nothing in bold. A "Senior" or "Lead" that they hold stays in it.'
+  const size = kind === 'headline' ? 'It is the headline under their name and no line of work: one phrase of at most seven words that a person would say, a title and then what they build or run that this job needs most, as in "Backend Engineer building payment APIs on Kafka", with nothing in bold. A "Senior" or "Lead" that they hold stays in it.'
     : kind === 'summary' ? 'It is the summary at the top of the page: at most 330 characters, about who they are and what they have done for a job like this one, and no single piece of work.'
       : how === 'shorter' && row.rows < 2 ? `It has ${long(line)} characters. Say it in fewer.` : how === 'shorter' ? `Make it ${least} to ${one} characters, which is one row.` : `Make it ${least} to ${one} characters, or ${from} to ${to}.`;
   return `${{ stronger: 'Make it as strong as their history allows, with the best proof of this work for this job.', shorter: 'Make it shorter, and keep what this job would miss.', other: 'Say the same with another opening and in another order.' }[how]} ${size}`;

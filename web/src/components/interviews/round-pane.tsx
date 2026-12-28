@@ -5,7 +5,7 @@ import Link from "next/link";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Filter } from "@/components/ui/field";
 import { Note } from "@/components/ui/note";
-import { dayWords, pastWords } from "@/lib/interviews/words.mjs";
+import { dayAndPlace, pastWords } from "@/lib/interviews/words.mjs";
 import type { JobRow, PastRow, Round, Start } from "@/lib/interviews/types";
 import { unnamed } from "@/lib/applications.mjs";
 import { FoldRow, Pane, Points } from "./pane";
@@ -38,7 +38,7 @@ export function RoundPane({ round, past, jobs, problem, onStart, onPick }: {
       </>}
     >
       {problem && <Note kind="problem" title={problem} />}
-      {booked && <Note title={unnamed(`You have this round at ${booked.company}.`)}>This practice is for no company. <Link href={`/interviews?application=${booked.n}`} className="link">Practise it for {booked.company}</Link>, and I ask from their post.</Note>}
+      {booked && <Note title={unnamed(`You have this round at ${booked.company}.`)}>This practice is for no company. <Link href={`/interviews?application=${booked.n}`} className="link">{unnamed(`Practise it for ${booked.company}`)}</Link>, and I ask from their post.</Note>}
       <section>
         <h3 className="text-lg font-semibold">How it goes</h3>
         {round.code
@@ -53,8 +53,8 @@ export function RoundPane({ round, past, jobs, problem, onStart, onPick }: {
             {tried.slice(0, 5).map((entry) => (
               <li key={entry.id}>
                 <button type="button" onClick={() => onPick(`past-${entry.id}`)} className="row -mx-3 flex min-h-11 w-[calc(100%+1.5rem)] items-baseline justify-between gap-6 text-left text-sm">
-                  <span className="font-medium">{[entry.company, dayWords(entry.at)].filter(Boolean).join(", ")}</span>
-                  <span>{pastWords(entry)}</span>
+                  <span className="min-w-0 font-medium wrap-anywhere">{dayAndPlace(entry)}</span>
+                  <span className="shrink-0">{pastWords(entry)}</span>
                 </button>
               </li>
             ))}
@@ -65,7 +65,7 @@ export function RoundPane({ round, past, jobs, problem, onStart, onPick }: {
         <FoldRow title="Why others were rejected">
           <p className="text-sm text-quiet">Each comes from one person, so it may not be true for you.</p>
           <ul className="rows">
-            {round.turned_down.map(({ why, company, by, url }) => <li key={url}>{company && `${company}. `}{why} <a href={url} target="_blank" rel="noreferrer" className="link">Said by {by}</a></li>)}
+            {round.turned_down.map(({ why, company, by, url }) => <li key={why}>{company && `${company}. `}{why} <a href={url} target="_blank" rel="noreferrer" className="link">Said by {by}</a></li>)}
           </ul>
         </FoldRow>
       )}

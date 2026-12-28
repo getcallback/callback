@@ -90,14 +90,23 @@ const ASKS_WORK = /\bexperience\b|\bhave you\b|\b(?:proficien|familiar|skill|exp
 /** What they would do is theirs to wish. */
 const ASKS_WISH = /\b(?:would you(?! rate| describe)|interested|willing|want|open to|happy to|like to)\b/i;
 /** Words of a question that claim nothing. */
-const FILLS = /\b(?:at least|minimum|total|overall|professional)\b/gi;
+const FILLS = /\b(?:at least|minimum|total|overall|professional(?:ly)?|(?:any|one|some|which) of the following)\b/gi;
+/** What the question gives as examples. The tools in them are looked for by name. What comes after them is asked for: "such as designers, for more than three years". */
+const EXAMPLES = /[\s,(]+(?:such as|for example|e\.g\.)\s[^?.;)]*?(?=,\s+(?:(?:for|with|in|at)\b|and \p{L}+ing\b)|[?.;)]|$)/giu;
+/** "Large Language Models (LLMs)" is one thing, said twice. */
+const saidOnce = (text) => text.replace(/((?:\p{L}+[ -]){2,6})\((\p{Lu}{2,6})s?\)/gu, (all, long, short) => {
+  const parts = long.trim().split(/[ -]/);
+  return parts.slice(-short.length).map(([first]) => first.toUpperCase()).join('') === short ? `${parts.slice(0, -short.length).join(' ')} ${short}` : all;
+});
+/** What is left of a question to look for in their history. */
+const claimOf = (question) => saidOnce(question).replace(EXAMPLES, ' ').replace(FILLS, ' ');
 /** A choice from a list, a "Yes" or a number says something about them only beside its question. The two together, when no line of theirs backs that, for them to check. @param {string} own what we know of them */
 export function choiceWithoutProof({ question, options = [] }, answer, own) {
   if (isSensitiveQuestion(question) || ASKS_WISH.test(question) || /^\W*(?:no|none|not|never|0)\b/i.test(answer)) return [];
   const said = `${question.replace(/[\s*:]+$/, '')} ${answer}`;
   const kind = classifyApplyQuestion({ label: question, options });
   const [things, lines, number] = [thingsIn(question), historyLines(own).flatMap(sentences), inDigits(answer).match(/\d+(?:\.\d+)?/g) ?? []];
-  const backs = (line) => !saysMore(said.replace(FILLS, ' '), line);
+  const backs = (line) => !saysMore(`${claimOf(question)} ${answer}`, line);
   let shown;
   if (kind === 'years-specific') {
     // After "Yes" the years are those of the question: "5+ years of experience with Kafka?"

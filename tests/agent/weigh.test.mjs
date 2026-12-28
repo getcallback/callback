@@ -33,6 +33,7 @@ test('offers are weighed once against what they want, and again only when an off
   assert.deepEqual(asked.schema.properties.take.enum, ['Kite', 'Fern']);
   assert.equal(asked.check(made), null);
   assert.match(asked.check({ ...made, why: 'Kite pays ₹8 lakh more.' }), /8/, 'no sums of its own');
+  assert.match(asked.check({ ...made, change: 'Ask Kite for its yes before 28 December.' }), /"28 December" is a day/, 'it can be the day before they gave more time');
   assert.match(asked.check({ ...made, rests_on: ['Wants a big team'] }), /not in what they want/);
   assert.match(asked.check({ ...made, why: 'Fern is safe to sign.' }), /must never appear/);
 

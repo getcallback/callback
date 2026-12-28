@@ -8,8 +8,9 @@ import { statusName } from "@/lib/statuses.mjs";
 import { useAddress } from "@/lib/use-address";
 import { useOnce } from "@/lib/use-once";
 import { useTitle } from "@/lib/use-title";
-import { dayWords, isMissing, openTitle, pastWords, roundWords } from "@/lib/interviews/words.mjs";
+import { dayAndPlace, isMissing, openTitle, pastWords, roundWords } from "@/lib/interviews/words.mjs";
 import type { Application } from "@/lib/agent/types";
+import { unnamed } from "@/lib/applications.mjs";
 import type { Exercise, JobRow, PastRow, RoundSet, Start, Story, Tracks } from "@/lib/interviews/types";
 import { callWords } from "@/components/applications/band";
 import { PasteReply } from "@/components/applications/paste-reply";
@@ -57,10 +58,10 @@ type InterviewsData = { rounds: RoundSet; tracks: Tracks; jobs: JobRow[]; past: 
 function groupsOf(view: View, { rounds, jobs: all, past, stories, plan, exercise }: Omit<InterviewsData, "tracks" | "applications">): Group[] {
   const jobs = all.filter((job) => !job.closed);
   const stopped = (n: string | null) => past.filter((entry) => entry.kind === "practice" && !entry.ended && entry.n === n);
-  const jobRow = (job: JobRow): Row => ({ key: `job-${job.n}`, tile: job.company, title: job.title, sub: job.company, side: job.date ? callWords(job.date, job.time, job.there) : job.booked ? statusName(job.status) : stopped(job.n).length ? "Continue" : undefined });
+  const jobRow = (job: JobRow): Row => ({ key: `job-${job.n}`, tile: job.company, title: job.title, sub: unnamed(job.company), side: job.date ? callWords(job.date, job.time, job.there) : job.booked ? statusName(job.status) : stopped(job.n).length ? "Continue" : undefined });
   if (view === "past") {
     const row = (entry: PastRow): Row => ({
-      key: `past-${entry.id}`, title: entry.title, sub: [entry.company, dayWords(entry.at)].filter(Boolean).join(", "),
+      key: `past-${entry.id}`, title: entry.title, sub: dayAndPlace(entry),
       side: entry.kind === "real" && entry.done ? undefined : pastWords(entry),
     });
     return [

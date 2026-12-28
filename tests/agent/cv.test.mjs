@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { awardsForRoom, buildCv, changesWork, countedThere, cvPayload, cvSchema, factFixes, headlineProblem, isMade, joined, largerType, longHeadline, lookOf, mixed, notProven, overTwoLines, publishCv, roomFor, roomForMore, saidTwice, sameNeeds, sameOpening, toldAfter, unheldTitles, unproven, unprovenVerbs, whyNoCv, withAwards, withoutLines, withoutLong, withTold, workLeft, writeCv, yearsOfTools } from '../../agent/cv.mjs';
-import { sectionOrder, withDates } from '../../agent/grow.mjs';
+import { firstCv, sectionOrder, withDates } from '../../agent/grow.mjs';
 import { approvedCv, pagesFor, pagesOf } from '../../agent/person.mjs';
 import { goesOn, jobsOf, pageText } from '../../agent/cv-text.mjs';
 import { plainLines } from '../../agent/untrue.mjs';
@@ -144,6 +144,16 @@ test('a new CV takes the look of the main one, and a page I change keeps its own
   const again = cvPayload(main, written, { look: lookOf(main, now) });
   assert.deepEqual([again.design, again.order, again.candidate.phone], [undefined, now.order, '123']);
   assert.ok(roomFor(main) < roomFor(approved), 'their own section takes its room');
+});
+
+test('a school they took off a page stays off when I change that page, until they ask for it', () => {
+  const [degree, tenth, twelfth] = [{ title: 'B.E. Computer Engineering', org: 'Deccan Hills', year: '2016 - 2020' }, { title: '10th (SSC), 2014' }, { title: '12th (HSC), 2016' }];
+  const main = { ...approved, education: [degree, twelfth, tenth] };
+  const on = (education, asked) => cvPayload(main, written, { look: lookOf(main, { ...approved, education }, asked) }).education;
+  assert.deepEqual(on([degree]), [degree]);
+  assert.deepEqual(on([degree], 'Put my 10th marks back'), [degree, tenth]);
+  assert.deepEqual(on([{ ...degree, title: 'B.E. Computers' }]), main.education, 'a title put right in their history takes them all as they are now');
+  assert.deepEqual(cvPayload(main, written, { look: lookOf(main) }).education, main.education, 'a new page has them all');
 });
 
 test('what they told me beside the CV reaches the writer, once, and what they took back comes out', () => {
@@ -314,6 +324,12 @@ test('a line that brings one project together is not theirs to check, and one th
   const doubted = (line) => mixed([line], { experience: [{ bullets: [line] }], projects: [] }, history, approved);
   for (const line of ['Built the ordering app that took 36 order books to 5 tablets, and the stock report that warns a kitchen before 12K meals run short', 'Swapped 36 paper order books for 5 tablets: built the ordering app, and the stock report that warns a kitchen before meals run short']) assert.deepEqual(doubted(line), [], line);
   for (const lie of ['Swapped 36 paper order books for 14 tests', 'Built the stock report that warns the login page before 12K meals run short']) assert.deepEqual(doubted(lie), [lie]);
+  // A semicolon joins two statements. The second can stand in another line of theirs, when that is about the same thing.
+  const joined = (line) => mixed([line], { experience: [{ bullets: [line] }], projects: [] }, `${history}, and 3 teams run them\n\n## What they told me\n\n- "The cooks still open the order tablets each morning"`);
+  assert.deepEqual(joined('Swapped 36 paper order books for 5 tablets in the school kitchens; the cooks open the tablets each morning'), []);
+  const twoJobs = (line) => mixed([line], { experience: [{ bullets: [line] }], projects: [] }, '## Work\n\n### Kite\n\n- Cut the error of the demand forecast from 24% to 15%\n\n### Moss\n\n- Built the demand forecast report that 400 shops read every morning');
+  assert.equal(twoJobs('Cut the error of the demand forecast from 24% to 15%; 400 shops read the forecast every morning').length, 1, 'that report was at another company');
+  for (const lie of ['Swapped 36 paper order books for 5 tablets in the school kitchens; 3 teams run them', 'Swapped 36 paper order books for 5 tablets in the school kitchens; the cooks love the tablets']) assert.deepEqual(joined(lie), [lie]);
   for (const lie of ['Fixed a bug that sold the same cabin twice, about 15 times a week in summer 2019', 'Fixed a payment bug that sold the same cabin twice']) assert.deepEqual(says(lie), [lie]);
 });
 
@@ -343,8 +359,8 @@ test('a CV without an email takes the one they told me, and says what is missing
   // A job without a company, a title or its dates is theirs to complete. Of two gaps, the dates are asked for first.
   const asked = async (...jobs) => (await buildCv({ ...cv, experience: jobs.map((job) => ({ ...cv.experience[0], ...job })) }, files)).needs;
   assert.equal(await asked({ dates: ' ' }), 'I cannot finish your CV before I know when you were at Kitebird Labs. Tell me on Today, then try again.');
-  assert.equal(await asked({ role: '' }), 'Your job as Kitebird Labs has no job title on your CV. Add it to cv.md, then try again.');
-  assert.equal(await asked({ company: undefined }), 'Your job as Engineer has no company on your CV. Add it to cv.md, then try again.');
+  assert.equal(await asked({ role: '' }), 'Your job as Kitebird Labs has no job title on your CV. Add it under Your work, then try again.');
+  assert.equal(await asked({ company: undefined }), 'Your job as Engineer has no company on your CV. Add it under Your work, then try again.');
   assert.equal(await asked({ role: '' }, { company: 'Acme', dates: '' }), 'I cannot finish your CV before I know when you were at Acme. Tell me on Today, then try again.');
   // A title they never held is stopped here, whoever wrote it: this is where saving a page by hand and writing one meet.
   const titled = async (title, bullet = lines[0]) => (await buildCv({ ...cv, candidate: { ...cv.candidate, email: 'tara@example.com', title }, experience: [{ ...cv.experience[0], bullets: [bullet, ...lines.slice(1)] }] }, files)).facts?.unsupportedFacts.map(({ kind, title: says, value }) => [kind, says ?? value]);
@@ -352,7 +368,7 @@ test('a CV without an email takes the one they told me, and says what is missing
   assert.deepEqual(await titled('Tech Lead'), [['headline', '"Tech Lead" names no job title from your history.']]);
   assert.deepEqual(await titled('Engineer looking for search work', 'As tech lead, built the search that 200 people use every day to find a claim'), [['title', 'tech lead']]);
   const other = { ...cv, candidate: { ...cv.candidate, email: 'tara@example.com' }, experience: [{ ...cv.experience[0], dates: '2019 - Now' }] };
-  assert.match((await buildCv(other, files)).needs, /^Your CV says ".*2019 - now", and cv\.md does not say that any more/i);
+  assert.match((await buildCv(other, files)).needs, /^Your CV says ".*2019 - now", and Your work does not say that any more/i);
   const next = readFileSync(path.join(root, 'cv.md'), 'utf8').replace('2021 - Now', '2019 - Now');
   assert.equal((await buildCv(other, files, 0, '2019 - Now', null, next)).wrong, undefined, 'dates they put right on the page are checked against what their history will say');
   // What is hidden can come back, and what stands on their main CV counts as true.
@@ -414,6 +430,11 @@ test('a result against the old way, one that another line of theirs settles, and
   own.push('- Shipped Beacon, which draws the charts every support team sends, cutting the work from 3 days to 20 minutes', '- Shipped Harbor with every support team, cutting triage from 3 days to 20 minutes');
   assert.deepEqual(left('Cut the charts from 3 days to 20 minutes by shipping Beacon', own.at(-2).slice(2), 'cut'), [], 'the teams use it, and did not make it');
   assert.deepEqual(left('Cut triage from 3 days to 20 minutes by shipping Harbor', own.at(-1).slice(2), 'cut'), ['cut']);
+  const cut = (from) => unprovenVerbs({ line: 'Cut the time to find an answer from about 6 minutes to 40 seconds', sourceLine: from.slice(2), added: ['cut'] }, [from]);
+  assert.deepEqual(cut('- Built a chatbot which allows the hospital claims team to ask questions, and which improved the productivity of the team: "An answer took them about 6 minutes, now it is 40 seconds"'), [], 'the team it is for did not make it');
+  assert.deepEqual(cut('- Worked for the hospital claims team on a chatbot: "An answer took about 6 minutes, now it is 40 seconds"'), ['cut'], 'that team may have had a part in it');
+  assert.deepEqual(cut('- Tested the new search for the claims team: "An answer took about 6 minutes, now it is 40 seconds"'), ['cut'], 'who tested it did not make it faster');
+  assert.deepEqual(cut('- Interned for the hospital claims team on a chatbot: "An answer took about 6 minutes, now it is 40 seconds"'), ['cut']);
   own.push('- Wrote the release robot. Deploys went from one deploy per month to one per day', '- Wrote the audit script. Audits went from 10 per year to 2 per week');
   assert.deepEqual([left('Raised deploys from one per month to one per day by writing the release robot', own.at(-2).slice(2), 'raised'), left('Cut deploys from one per month to one per day by writing the release robot', own.at(-2).slice(2), 'cut'), left('Raised deploys from one per month to two per day by writing the release robot', own.at(-2).slice(2), 'raised')], [[], ['cut'], ['raised']]);
   assert.deepEqual([left('Raised audits from 10 per year to 2 per week by writing the audit script', own.at(-1).slice(2), 'raised'), left('Cut audits from 10 per year to 2 per week by writing the audit script', own.at(-1).slice(2), 'cut')], [[], ['cut']]);
@@ -444,9 +465,9 @@ test('a page whose lines open with the same word is sent back once, and two may'
   assert.match(sameOpening(['Built a queue', '**Built** a cache', 'built a parser', 'Ran the rota']), /3 lines open with "built"/);
 });
 
-test('a headline is one title and what they build, in at most ten words', () => {
+test('a headline is one title and what they build, in at most seven words', () => {
   for (const fine of ['Backend Engineer building payment APIs on Kafka', 'Backend Engineer building developer tools for nurses', 'Backend Engineer: payment APIs, Kafka, on-call', 'Frontend developer', 'Computer engineering graduate: Python backend, PostgreSQL']) assert.equal(longHeadline(fine, approved), null, fine);
-  for (const long of ['Senior Product Designer, web developer: forms, prototypes', 'Data Engineer, machine learning engineer running hourly pipelines', 'Backend Engineer who builds payment APIs in Go and runs Kafka for many teams']) assert.ok(longHeadline(long, approved), long);
+  for (const long of ['Senior Product Designer, web developer: forms, prototypes', 'Data Engineer, machine learning engineer running hourly pipelines', 'Senior AI Engineer building search and assistants for claims', 'Backend Engineer who builds payment APIs in Go and runs Kafka for many teams']) assert.ok(longHeadline(long, approved), long);
   for (const role of ['Programmer Analyst', 'Developer Relations Engineer (contract)']) assert.equal(longHeadline(`${role.replace(' (contract)', '')}: developer tools, Kafka`, { ...approved, experience: [{ role, company: 'Kite', dates: '2020 - Now', bullets: [] }] }), null, role);
   assert.equal(headlineProblem('Frontend developer: forms', { ...approved, experience: [{ role: 'Web Designer', company: 'Kite', dates: '2020 - Now', bullets: [] }] }, '# Asha Rao\n\n## Summary\n\nFrontend developer who builds forms.\n\n## Work'), null, 'what they call themselves at the top of their own CV');
 });
@@ -575,6 +596,8 @@ test('a refused claim takes its own line off the page and no true one, and the p
   const page = withoutLines(draft('Showed the results to the CTO', 'Built the vector index for 12 teams'), ['CTO', 'Chief Engineer'], approved);
   assert.deepEqual([page.experience[0].bullets, page.skills[0].items, page.headline], [['Built the vector index for 12 teams'], 'pgvector | Kafka', 'Senior Engineer'], 'not "vector", and the newest title');
   assert.deepEqual(page.left_out, [{ what: 'Showed the results to the CTO', why: 'I could not find “CTO” in your history.' }]);
+  const line = 'Cut the wait from 9 seconds to 2';
+  assert.deepEqual(withoutLines(draft('Built the vector index for 12 teams', line.replace('9 seconds to 2', '**9 seconds to 2**')), [line], approved).left_out, [{ what: line, why: 'I could not find this in your history.' }], 'read as a sentence, and said once');
   assert.deepEqual(withoutLines(draft('Cut the wait to 12 seconds', 'Led 12 of the engineers'), ['12 engineers'], approved).experience[0].bullets, ['Cut the wait to 12 seconds'], 'the figure alone is no reason');
   assert.deepEqual(withoutLines(draft('Led 40 people'), ['40 people'], approved).experience[0].bullets, ['Built the vector index for 12 teams'], 'a job never leaves the page');
 });
@@ -609,6 +632,14 @@ test('a project keeps the link of their own CV, and a page with room takes more 
   assert.deepEqual([awardsForRoom([days], left(true), 80), awardsForRoom([days], left(false), 80)], [[], [days]]);
 });
 
+test('a talk has its year at the right, once, and no full stop after its title', () => {
+  const awards = (line) => firstCv(`# Tara Quill\n\n## Work Experience\n\n### Kite -- Pune\n\n**Engineer**\n2021 - Now\n\n- Built maps\n\n## Publications & Talks\n\n- ${line}\n`).awards[0];
+  assert.deepEqual(['Talk about tides at a user group, 2023.', 'Maps of wind (June 2024)', 'Best paper, Kite Inc.', 'Reviewer for the Journal of Air (2019 - 2023)', 'Tide Days 2022'].map(awards), [
+    { title: 'Talk about tides at a user group', year: '2023', org: '' }, { title: 'Maps of wind', year: 'June 2024', org: '' }, { title: 'Best paper, Kite Inc.', org: '' }, { title: 'Reviewer for the Journal of Air (2019 - 2023)', org: '' }, { title: 'Tide Days 2022', org: '' }]);
+  const made = cvPayload({ ...approved, awards: [{ title: 'Maps of wind', year: '2024', org: '' }] }, { ...written, awards: [{ title: 'Maps of wind', org: 'Journal of Air, 2024' }] });
+  assert.deepEqual(made.awards, [{ title: 'Maps of wind', org: 'Journal of Air', year: '2024' }]);
+});
+
 test('a page with room takes their awards and papers, and does not call them left out', () => {
   const [paper, win, talk] = [{ title: '[Kite: maps of wind](https://example.com/p)', org: 'Journal of Air' }, { title: "Won 1st of 32 teams in NCI's Data Challenge", org: '' }, { title: 'Talk: Wind', org: 'AirConf 2026' }];
   const written = { projects: [], awards: [{ title: 'Kite: maps of wind', org: 'Journal of Air' }], left_out: [{ what: 'First place in the NCI Data Challenge', why: 'Not agents' }, { what: 'The NCI classifiers, at ~95% accuracy', why: 'x' }, { what: 'The Moss project', why: 'x' }] };
@@ -630,6 +661,12 @@ test('a job with no dates on their CV takes the ones they wrote in cv.md, and no
   const written = (dates) => `# CV -- Asha Example\n\n## Work Experience\n\n### Paper Kite Web\n\n**Internship**\n${dates}\n\n- Made pages\n\n### Lumen Labs\n\n**Engineer**\n2023 - Present\n`;
   assert.deepEqual(withDates(cv, written('Jun 2026 - Jul 2026')).experience, [{ ...cv.experience[0], dates: 'Jun 2026 - Jul 2026' }, cv.experience[1]]);
   assert.equal(withDates(cv, written('')).experience[0].dates, '');
+});
+
+test('time away has its dates in the way of the jobs around it', () => {
+  const dated = (job, away) => withDates({ experience: [{ company: 'Lumen Labs', role: 'Engineer', dates: job }, { company: 'Family care leave', role: 'Career break', dates: away }] }, '').experience[1].dates;
+  assert.deepEqual([dated('10/2021 - Present', 'August 2020 - September 2021'), dated('10.2021 - Present', 'Since June 2023'), dated('Oct 2021 - Present', 'August 2020 - September 2021'), dated('10/2021 - Present', 'Summer 2020')],
+    ['08/2020 - 09/2021', 'Since 06.2023', 'August 2020 - September 2021', 'Summer 2020']);
 });
 
 test('a job that goes on is known by every way people write it', () => {

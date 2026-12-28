@@ -7,11 +7,11 @@ import { Button } from "@/components/ui/button";
 import { Field, Textarea } from "@/components/ui/field";
 import { Press } from "@/components/ui/press";
 import type { Question, Told } from "@/lib/agent/types";
+import { longDay } from "@/lib/interviews/words.mjs";
 import { ended } from "@/lib/typeset.mjs";
 import { useDraft } from "@/lib/use-draft";
 import { send } from "./post";
 
-const dayOf = (at: string) => new Date(at).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
 
 /** What they wrote in their own words, whole, to change a word of it. */
 function Rewrite({ question: { id, words }, onSaved }: { question: Question; onSaved: () => void }) {
@@ -76,13 +76,13 @@ export const ToldMe = ({ learned, answers, unanswered }: Told) => (
     {learned.length > 0 && (
       <div>
         <h3 className="text-sm font-semibold">Learned from what you do</h3>
-        <ul className="rows">{learned.map((q) => <Row key={q.id} question={q} title={q.rule!} detail={`${q.what.split(/(?<=[.!?]) /)[0]} You said yes on ${dayOf(q.answer!.at)}.`} />)}</ul>
+        <ul className="rows">{learned.map((q) => <Row key={q.id} question={q} title={q.rule!} detail={`${q.what.split(/(?<=[.!?]) /)[0]} You said yes on ${longDay(q.answer!.at)}.`} />)}</ul>
       </div>
     )}
     {answers.length > 0 && (
       <div>
         {learned.length > 0 && <h3 className="text-sm font-semibold">Your answers</h3>}
-        <ul className="rows">{answers.map((q) => <Row key={q.id} question={q} asked={q.kind === "talk" ? q.what : q.quote ?? q.what} title={`${ended(q.answer!.say)}${q.answer!.words ? ` ${q.answer!.words}` : ""}`} detail={dayOf(q.answer!.at)} />)}</ul>
+        <ul className="rows">{answers.map((q) => <Row key={q.id} question={q} asked={q.kind === "talk" ? q.what : q.quote ?? q.what} title={`${ended(q.answer!.say)}${q.answer!.words ? ` ${q.answer!.words}` : ""}`} detail={longDay(q.answer!.at)} />)}</ul>
       </div>
     )}
     {unanswered.length > 0 && (

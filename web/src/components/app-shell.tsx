@@ -31,7 +31,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const { newHere, wrong } = readTheirs();
   return (
     <>
-      <a href="#main-content" className="sr-only rounded-xl bg-action px-4 py-3 text-sm font-medium text-action-ink focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50">Skip to the page</a>
+      <a href="#main-content" className="sr-only rounded-xl bg-action text-sm font-medium text-action-ink focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50 focus:px-4 focus:py-3">Skip to the page</a>
       <div className="flex min-h-dvh max-md:flex-col">
         <Menu />
         <main id="main-content" tabIndex={-1} className="sheet min-w-0 flex-1 focus:outline-none">

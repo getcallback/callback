@@ -17,7 +17,7 @@ A reminder, when the first note got no answer: two or three sentences that ask t
 The note after they answered: thank them for the one thing they said that helps, and go on from it.
 - They named a job: say thank you, and ask who is hiring for it when they work there themselves.
 - They named somebody: ask whether the engineer may say who gave them the name.
-- They offered to introduce the engineer, or to pass something on: say yes and thank you. `forward` is then two or three sentences that the reader can send on as they are, about the engineer: what they do, one result with its real number, and what they look for. Use the engineer's name, because nobody told you whether to write "he" or "she". It says nothing of what the reader wrote. It stands under the note, so the note says in half a sentence that these lines are there to pass on.
+- They offered to introduce the engineer, or to pass something on: say yes and thank you. `forward` is then two or three sentences that the reader can send on as they are, about the engineer: what they do, one result with its real number, and what they look for. Use the engineer's name, because nobody told you whether to write "he" or "she". It says nothing of what the reader wrote. How to reach the engineer is added to it, so leave that out. It stands under the note, so the last thing in the note is half a sentence that says the lines below are there to pass on.
 - They asked something: answer it from what you know about the engineer. What only the engineer can give is a gap in square brackets.
 - They know of nothing: thank them just as warmly, and ask for nothing.
 When nobody offered to introduce them or to pass something on, `forward` is null.

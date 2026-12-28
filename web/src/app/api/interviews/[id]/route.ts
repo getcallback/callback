@@ -42,6 +42,8 @@ export async function POST(req: Request, { params }: Context) {
     }
     return show(agent.startSteps(id, ["debrief"], root));
   }
+  // Another window is further than this one, so what they pressed shows where the practice is now.
+  if (/^(?:next|again)$/.test(body?.do ?? "") && session.kind === "practice" && (session.ended || last?.answer === null)) return NextResponse.json({ session });
   if (session.kind !== "practice" || session.ended) return refuse(body?.do === "answer" ? `This practice was finished in another window. ${KEPT}` : "This one is finished.", 409);
   // `at`: the place of the question they answer. Another window can have gone on to the next one, and this is no answer to that.
   if (body?.do === "answer" && last && (last.answer !== null || (typeof body.at === "number" && body.at !== session.turns.length - 1))) return refuse(`This question was answered in another window. ${KEPT}`, 409);
@@ -80,7 +82,7 @@ export async function POST(req: Request, { params }: Context) {
   }
   if (body?.do === "feedback" && last && last.answer !== null && !last.feedback && !straight) return show(agent.startSteps(id, ["feedback"], root));
   if (body?.do === "next") {
-    if (last && (straight ? last.answer === null : !last.feedback && !session.problems.feedback)) return refuse("Answer this question first.", 409); // one I could not read must not hold them there
+    if (last && !straight && !last.feedback && !session.problems.feedback) return refuse("I am still reading your last answer.", 409); // one I could not read must not hold them there
     const saved = agent.nextQuestion(id, root);
     return (await saved)?.kind === "practice" && !session.next && !session.working.question ? show(agent.startSteps(id, ["question"], root)) : show(saved);
   }

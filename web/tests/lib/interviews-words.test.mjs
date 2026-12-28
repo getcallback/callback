@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { answeredWords, byQuestion, clock, dayWords, dueRound, gradeWords, isMissing, isNear, lastDay, noStop, notOnCv, openTitle, pastWords, restWords, scoreWords, starterOf, stillOpen, testsWords, timeWords, trend } from '../../src/lib/interviews/words.mjs';
+import { answeredWords, byQuestion, clock, dayAndPlace, dayWords, dueRound, gradeWords, isMissing, isNear, lastDay, longDay, noStop, notOnCv, onDay, openTitle, pastWords, restWords, scoreWords, starterOf, stillOpen, testsWords, timeWords, trend } from '../../src/lib/interviews/words.mjs';
 
 test('a score reads as one plain word', () => {
   assert.deepEqual([4, 3.9, 3, 2.9, 2.2, 2.1].map(scoreWords), ['Strong', 'Good', 'Good', 'Fair', 'Fair', 'Weak']);
@@ -10,8 +10,15 @@ test('time and days read the way people say them', () => {
   assert.equal(clock(75), '1:15');
   const day = (offset) => { const d = new Date(); d.setDate(d.getDate() + offset); return d.toLocaleDateString('en-CA'); };
   assert.deepEqual([day(0), day(1), day(-1)].map((d) => dayWords(d)), ['Today', 'Tomorrow', 'Yesterday']);
+  assert.deepEqual(['Lumen Labs', '?', null].map((company) => dayAndPlace({ at: day(0), company })), ['Today, Lumen Labs', 'Today', 'Today']);
   const christmas = new Date(2026, 11, 25);
   assert.deepEqual([dayWords('2027-01-03', christmas), dayWords('2027-12-03', christmas)].map((words) => /202\d/.test(words)), [false, true], 'nobody asks which January comes after Christmas');
+});
+
+test('a day reads the same on every page, and a moment is on the day this computer has then', () => {
+  const now = new Date(2026, 11, 28, 20, 0);
+  assert.deepEqual(['2026-12-28', '2027-01-04', '2025-11-03', new Date(2026, 11, 27, 0, 30).toISOString()].map((day) => onDay(day, now)), ['today', 'on Mon 4 Jan', 'on Mon 3 Nov 2025', 'yesterday']);
+  assert.deepEqual(['2026-12-30', '2025-11-03', new Date(2026, 11, 27, 0, 30).toISOString()].map((day) => longDay(day, now)), ['30 December', '3 November 2025', '27 December']);
 });
 
 test('a last day says how near it is, beside the date', () => {

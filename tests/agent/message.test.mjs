@@ -25,11 +25,17 @@ test('a note asking for news knows what happened, and never has a gap in it', as
   assert.match(wrong, /gap in brackets/);
   assert.equal((await asked('chase', 'Hello,\n\nWhere do things stand after our interview on 5 January?'))[1], null);
   assert.equal((await asked('thank_you', 'Hello Mina,\n\nThank you. I liked [one thing you talked about].'))[1], null, 'only they know what was said in the room');
+  Object.assign(job, { test: { on: '2026-01-06', sent: null } });
+  assert.match((await asked('withdraw', 'Hello,'))[0], /The test was due on Tuesday,? 6 January, and I do not know whether they sent it\./, 'so the note does not speak of it as still to come');
+  Object.assign(job, { test: { on: '2026-01-03', sent: null } });
+  assert.doesNotMatch((await asked('chase', 'Hello,'))[0], /The test/, 'they talked after that day, so the company had it');
+  delete job.test;
   Object.assign(job, { review: { on: '2026-01-05', thank_you: ['You promised to send the design note.'] } });
   assert.match((await asked('thank_you', 'Hello Mina,\n\nThank you.'))[0], /The thank-you carries:\n- You promised to send the design note\./);
   assert.doesNotMatch((await asked('chase', 'Hello,'))[0], /thank-you carries/, 'only the thank-you says it');
   Object.assign(job, { interview: { on: job.interview_on, with: ['Ilse Brandt', 'Tomasz Wrona'] } });
   assert.match((await asked('thank_you', 'Hello Ilse and Tomasz,\n\nThank you.'))[0], /To: Ilse Brandt and Tomasz Wrona, who held the interview\. Greet them by name\./);
+  assert.equal((await writeMessage({ job, purpose: 'thank_you', channel: 'Email', ask: async () => ({ subject: 'x', body: 'Hello Ilse and Tomasz,' }) })).to, 'Ilse Brandt and Tomasz Wrona', 'so it is not sent to whoever wrote last');
   assert.equal((await asked('thank_you', 'Hello Mina,\n\nThank you. I can talk on [Tuesday 29 or Thursday 31, and the times].'))[1], null, 'a gap claims nothing');
   Object.assign(job, { review: { on: '2026-01-05', thank_you: ['Put right the answer about tests: [what you really do].'] } });
   assert.match((await asked('thank_you', 'Hello Mina,\n\nThank you. I would delete the test.'))[1], /only they can say what stands in \[what you really do\]/);
@@ -69,6 +75,24 @@ test('an answer to several times leaves one gap for the one they pick, then says
   assert.equal(wrong, null);
   assert.match((await about({ none: true }, 'Hello,\n\nNone of these times works for me.'))[1], /Ask for others/);
   assert.equal((await about({ none: true }, 'Hello,\n\nNone of these works for me. Could we do [times that suit you]?'))[2].none, true);
+});
+
+test('whoever they will meet is no client that the post names', async () => {
+  const cv = path.join(process.env.CALLBACK_ROOT, 'cv.md');
+  writeFileSync(cv, '# CV -- Tara Quill\n\n## Work Experience\n\n### Kitebird Labs -- Bengaluru\n\n**Engineer**\nMar 2024 - Now\n\n- Built the claims assistant\n');
+  const doubts = async (body) => (await writeMessage({ job: { company: 'Sol', title: 'AI Engineer', choice: { with: ['Rhea Castellan'] } }, post: 'You work with Harbourline.', purpose: 'reply', channel: 'Email', received: 'You would talk with Rhea Castellan.', ask: async () => ({ subject: null, note: null, body }) })).doubts;
+  assert.deepEqual(await doubts('I can walk Rhea through the assistant I built at Kitebird Labs.'), []);
+  assert.deepEqual(await doubts('I built the assistant for Harbourline.'), ['I built the assistant for Harbourline']);
+  rmSync(cv);
+});
+
+test('a CV they ask for goes with the answer when it is ready, and is not promised for later', async () => {
+  const write = async (job) => { let asked; const made = await writeMessage({ job: { company: 'Quillstack', title: 'AI Engineer', wants: ['Send your CV by Tuesday 29 December'], ...job }, purpose: 'reply', channel: 'Email', received: 'wants cv by tmrw', ask: async ({ prompt }) => { asked = prompt; return { subject: 'x', body: 'Hello,' }; } }); return [/say in one short sentence that it is attached/.test(asked), made.cv]; };
+  assert.deepEqual([await write({ cv: { pdf: 'output/x.pdf' } }), await write({})], [[true, true], [false, undefined]]);
+  const cv = { pdf: 'output/x.pdf' };
+  for (const ask of ['Send your updated resume', 'Share a copy of your CV by Friday', 'Reply with two dates, and attach your résumé']) assert.equal((await write({ cv, wants: [ask] }))[1], true, ask);
+  for (const ask of ['Tell them when you can resume the process', 'Send more about the Kafka project on your CV', 'Send a day when you can resume', 'Bring a printed CV to the interview']) assert.equal((await write({ cv, wants: [ask] }))[1], undefined, ask);
+  assert.equal((await write({ cv: { ...cv, untrue: [{ line: 'x' }] } }))[1], undefined, 'one that says something untrue is not sent');
 });
 
 test('an answer knows what the company wrote before, and never a scam', async () => {

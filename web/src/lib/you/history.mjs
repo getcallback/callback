@@ -38,6 +38,30 @@ export function readHistory(cv) {
   });
 }
 
+/**
+ * Their words with the signs of the file, which nobody has to know: the one that the first line had, and a "- " before a line they put under a list or a date.
+ * Null when the line that says where they worked is gone, because the rest would become part of the job above it. @param {string} was @param {string} text
+ */
+export function signed(was, text) {
+  const lines = text.trimStart().split("\n");
+  const had = new Set(was.split("\n"));
+  const sign = was.match(/^(?:### |[-*+•] )/)?.[0] ?? "";
+  const begins = sign === "### " ? /^### / : /^[-*+•] /;
+  if (sign === "### " && !begins.test(lines[0]) && had.has(lines[0])) return null;
+  if (sign && !begins.test(lines[0])) lines[0] = sign + lines[0].replace(/^#+\s*/, "");
+  const isPlain = (/** @type {string | undefined} */ line) => Boolean(line?.trim()) && !/^(?:\s|[-*+•]\s|\d+[.)]\s|#|\*\*|<!--)/.test(line ?? "");
+  const old = was.split("\n");
+  /** A plain line that they put in other words, such as a title or "Technologies: Go", stays one. */
+  const edited = (/** @type {number} */ i) => [old[i], old[i + old.length - lines.length]].some((line) => isPlain(line) && !lines.includes(/** @type {string} */ (line)));
+  let listed = false;
+  return lines.map((line, i) => {
+    if (!line.trim()) return line;
+    const own = listed && !had.has(line) && !edited(i) && isPlain(line) && !DATES.test(line) ? `- ${line}` : line;
+    listed = (listed && /^\s/.test(own)) || /^\s*[-*+•]\s/.test(own) || DATES.test(own);
+    return own;
+  }).join("\n");
+}
+
 /** The file with one thing changed, or without it when `text` is empty. Null when it is not there any more, or stands there twice. @param {string} cv @param {string} was the lines it had @param {string} text */
 export function changeHistory(cv, was, text) {
   const all = `\n${cv.replace(/\r\n/g, "\n")}\n`;

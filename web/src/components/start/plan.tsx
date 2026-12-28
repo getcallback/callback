@@ -109,7 +109,7 @@ export function Plan({ view, act, busy, error, onStart }: { view: Meeting; act: 
             ) : (
               <button type="button" data-row={q.id} onClick={() => setOpen(q.id)} className="row -mx-3 grid w-[calc(100%+1.5rem)] grid-cols-ends items-baseline gap-x-6 py-3 text-left sm:grid-cols-[10rem_minmax(0,1fr)_auto]">
                 <span className="text-sm text-quiet max-sm:col-span-2">{q.name}</span>
-                <span className="min-w-0"><span className="block text-pretty break-words"><Noted q={q} /></span>{WHO_SEES[q.id] && /\d/.test(q.words) && <span className="block text-xs text-quiet">{WHO_SEES[q.id]}</span>}{q.known && q.id.startsWith("permit:") && <span className="block text-xs text-quiet">I took this from your CV and where you live. Change it if it is wrong.</span>}</span>
+                <span className="min-w-0"><span className="block text-pretty break-words"><Noted q={q} /></span>{WHO_SEES[q.id] && /\d/.test(q.words) && <span className="block text-xs text-quiet">{WHO_SEES[q.id]}</span>}{q.known && q.id.startsWith("permit:") && <span className="block text-xs text-quiet">I took this from {view.told ? "what you told me" : "your CV"} and where you live. Change it if it is wrong.</span>}</span>
                 <span className="text-sm text-quiet">Change</span>
               </button>
             )}

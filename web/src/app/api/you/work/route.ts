@@ -5,7 +5,7 @@ import { MAX_CV_SOURCE_CHARS, tooLong } from "@/lib/cv/upload.mjs";
 import { interviews } from "@/lib/interviews/server";
 import { readJsonObject } from "@/lib/json-body";
 import { CHANGED } from "@/lib/kept-words.mjs";
-import { changeHistory, readHistory } from "@/lib/you/history.mjs";
+import { changeHistory, readHistory, signed } from "@/lib/you/history.mjs";
 import { editHistory, finder, grow, inRoot, moreOnCvs, readFound, readOwn, readUser, saveNote, talk, waiting } from "@/lib/you/server";
 import { contactFrom } from "@/lib/you/start.mjs";
 
@@ -82,10 +82,12 @@ export async function POST(req: Request) {
 /** Change one thing in their history, or take it out when no words are left: see `editHistory`. */
 async function change(req: Request, taken: boolean) {
   const body = await readJsonObject<{ part?: unknown; title?: unknown; was?: unknown; text?: unknown }>(req);
-  const [was, text] = [words(body?.was), taken ? "" : words(body?.text)];
-  if (!was || (!taken && !text.trim())) return no("Write something first, or press Delete to take it out.");
-  const long = tooLong(text, MAX_CV_SOURCE_CHARS);
+  const [was, typed] = [words(body?.was), taken ? "" : words(body?.text)];
+  if (!was || (!taken && !typed.trim())) return no("Write something first, or press Delete to take it out.");
+  const long = tooLong(typed, MAX_CV_SOURCE_CHARS);
   if (long) return no(long);
+  const text = taken ? "" : signed(was, typed);
+  if (text === null) return no("The first line said where you worked. Put it back, or this becomes part of the job above it.");
   const { noteAdded } = await moreOnCvs();
   const changed = await editHistory((cv) => changeHistory(cv, was, text));
   if (!changed) {

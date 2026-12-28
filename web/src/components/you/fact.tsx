@@ -6,7 +6,7 @@ import { Changed } from "@/components/ui/changed";
 import { Input, Textarea } from "@/components/ui/field";
 import { useRouter } from "@/lib/use-router";
 import { useOpener } from "@/lib/use-opener";
-import { useRewrite } from "@/lib/use-rewrite";
+import { unfold, useRewrite } from "@/lib/use-rewrite";
 
 type Value = string | string[];
 /** Null when it is saved. `now`: what it is since it was changed somewhere else, and then nothing was saved. */
@@ -46,7 +46,7 @@ export function Fact({ says, hint, note, missing, value, long, children, save, o
       </dt>
       <dd className="min-w-0">
         {open ? (
-          <form onSubmit={(e) => { e.preventDefault(); void submit(); }} onKeyDown={(e) => { if (e.key === "Escape") close(); }}>
+          <form ref={unfold} onSubmit={(e) => { e.preventDefault(); void submit(); }} onKeyDown={(e) => { if (e.key === "Escape") close(); }}>
             {list ? <Textarea {...field} rows={Math.min(14, Math.max(3, lines.length + 1))} className="field-sizing-content" /> : long ? <Textarea {...field} className="field-sizing-content" /> : <Input {...field} />}
             <p id={`${id}-hint`} className="mt-1 text-xs text-quiet">{hint}</p>
             {problem?.now !== undefined ? <Changed now={problem.now} onMine={() => void submit(problem.now)} onOther={() => { close(); router.refresh(); }} /> : problem && <p role="alert" className="mt-1 text-sm font-medium text-problem">{problem.error}</p>}

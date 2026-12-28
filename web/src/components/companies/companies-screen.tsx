@@ -1,17 +1,17 @@
 "use client";
 
-import { useDeferredValue, useEffect, useMemo, useState } from "react";
+import { useCallback, useDeferredValue, useEffect, useMemo, useState } from "react";
 import Form from "next/form";
 import Link from "next/link";
-import { useRouter } from "@/lib/use-router";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Field, Filter, Input, Search } from "@/components/ui/field";
 import { Empty } from "@/components/ui/note";
 import { PickList, PickRow } from "@/components/ui/pick-list";
+import { onDay } from "@/lib/interviews/words.mjs";
 import { useAddress } from "@/lib/use-address";
 import { useTitle } from "@/lib/use-title";
 import { CompanyDetail } from "./company-detail";
-import { dayWords, type Avoided, type CompanyRow } from "./company-row";
+import { dateWords, type Avoided, type CompanyRow } from "./company-row";
 
 const GOOD_FIT = 3.5;
 
@@ -28,17 +28,16 @@ const hrefOf = (name: string | null | undefined) => (name ? `/companies?company=
 function secondLine(row: CompanyRow, list: ListId): string {
   if (list === "hiring" && row.signal) return row.signal.signal;
   if (row.avoid) return row.avoid.reason || "You asked me to avoid it";
-  return row.what || row.studied?.what || (row.goodJobs ? row.bestJob!.title : row.signal?.signal ?? (row.studied ? `Researched on ${dayWords(row.studied.at)}` : "Not researched yet"));
+  return row.what || row.studied?.what || (row.goodJobs ? row.bestJob!.title : row.signal?.signal ?? (row.studied ? `Researched ${onDay(row.studied.at)}` : "Not researched yet"));
 }
 
 function aside(row: CompanyRow, list: ListId): string {
-  if (list === "hiring") return dayWords(row.signal?.date ?? null, false);
-  if (row.avoid) return list === "avoid" ? dayWords(row.avoid.since, false) : "Avoid";
+  if (list === "hiring") return dateWords(row.signal?.date ?? null);
+  if (row.avoid) return list === "avoid" ? dateWords(row.avoid.since) : "Avoid";
   return row.goodJobs > 1 ? `${row.goodJobs} good jobs` : "";
 }
 
 export function CompaniesScreen({ rows: loaded, country, open }: { rows: CompanyRow[]; country: string; open: { name: string; id: string } | null }) {
-  const router = useRouter();
   const [rows, setRows] = useState(loaded);
   useEffect(() => setRows(loaded), [loaded]);
   const [address, change] = useAddress("/companies");
@@ -70,17 +69,20 @@ export function CompaniesScreen({ rows: loaded, country, open }: { rows: Company
     change({ company: rows.find((row) => row.id === id)?.name ?? null, list: listId });
   };
   const filter = (changes: Record<string, string | null>) => { setChanged(null); change({ list: listId, company: null, ...changes }); };
+  // What changed is put in the row here. After router.refresh() Next can load the whole page anew under another address (see jobs-screen.tsx).
+  const put = useCallback((id: string, now: Partial<CompanyRow>) => setRows((all) => all.map((row) => (row.id === id ? { ...row, ...now } : row))), []);
   const setAvoid = (id: string, avoid: Avoided | null) => {
     setChanged(id);
     change({ company: rows.find((row) => row.id === id)?.name ?? null, list: listId });
-    setRows((all) => all.map((row) => (row.id === id ? { ...row, avoid } : row)));
-    router.refresh(); // its jobs leave the lists, or come back
+    put(id, { avoid });
   };
 
   // What they avoid is not a company to look at, so a list of only those is still an empty one.
   const none = !picked && rows.every((row) => row.avoid);
   const filtered = Boolean(query) || place !== "any";
   const unknown = !found.length && place === "any" ? query.trim() : "";
+  /** Part of a name I know can be the whole name of one I do not. */
+  const other = shown.length && !rows.some((row) => row.name.toLowerCase() === search.trim().toLowerCase()) ? search.trim() : "";
   return (
     <PickList
       alone={none}
@@ -94,7 +96,7 @@ export function CompaniesScreen({ rows: loaded, country, open }: { rows: Company
           {!none && <><Search aria-label="Search these companies" placeholder="Search by name" value={query} onChange={(e) => filter({ q: e.target.value })} className="mt-3" />
           <div className="mt-2 flex gap-1">
             <Filter on aria-label="List" value={listId} onChange={(e) => filter({ list: e.target.value })}>
-              {LISTS.filter((l) => l.id === listId || counts[l.id]).map((l) => <option key={l.id} value={l.id}>{l.label} ({counts[l.id]})</option>)}
+              {LISTS.filter((l) => l.id === listId || counts[l.id]).map((l) => <option key={l.id} value={l.id}>{l.label} ({counts[l.id].toLocaleString("en-IN")})</option>)}
             </Filter>
             <Filter on={place !== "any"} aria-label="Where they hire" value={place} onChange={(e) => filter({ place: e.target.value === "any" ? null : e.target.value })}>
               <option value="any">Anywhere</option>
@@ -112,12 +114,13 @@ export function CompaniesScreen({ rows: loaded, country, open }: { rows: Company
         <>
           <p className="font-semibold">{unknown ? "I do not know this company yet." : filtered ? "Nothing on this list matches that." : "Nothing here yet."}</p>
           {filtered && listId !== "all" && found.length > 0
-            ? <Button variant="secondary" size="sm" className="mt-4" onClick={() => filter({ list: "all" })}>Look in all companies ({found.length})</Button>
+            ? <Button variant="secondary" size="sm" className="mt-4" onClick={() => filter({ list: "all" })}>Look in all companies ({found.length.toLocaleString("en-IN")})</Button>
             : unknown ? <Link href={hrefOf(unknown)} className={buttonVariants({ variant: "secondary", size: "sm", className: "mt-4" })}>Open {unknown}</Link>
             : filtered ? <Button variant="secondary" size="sm" className="mt-4" onClick={() => filter({ q: null, place: null })}>Clear the search</Button>
             : listId === "look" && <p className="mt-1 text-sm text-quiet">They come with the first good job I find.</p>}
         </>
       )}
+      foot={other && <p className="mt-6 text-sm text-quiet">Is it another company? <Link href={hrefOf(other)} className="link">Open {other}</Link></p>}
       stateOf={() => listId}
       renderRow={(row) => (
         <PickRow tile={row.name} title={row.name} under={secondLine(row, listId)} score={row.bestJob?.score ?? null}
@@ -126,7 +129,7 @@ export function CompaniesScreen({ rows: loaded, country, open }: { rows: Company
     >
       {/* On a phone the list and its heading are away while a company is open. */}
       {picked && <h1 className="sr-only lg:hidden">Companies</h1>}
-      {chosen && <CompanyDetail country={country} key={chosen.id} row={chosen} onAvoid={setAvoid} />}
+      {chosen && <CompanyDetail country={country} key={chosen.id} row={chosen} onAvoid={setAvoid} onStudied={put} />}
     </PickList>
   );
 }

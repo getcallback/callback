@@ -8,6 +8,7 @@ import { Wordmark } from "@/components/shell/wordmark";
 import { BringBack } from "@/components/you/backup";
 import { send } from "@/components/you/post";
 import { cn } from "@/lib/cn";
+import { STOPPED } from "@/lib/stopped";
 import { useDraft } from "@/lib/use-draft";
 import type { Copy } from "@/lib/you/types";
 import { FirstJob } from "./first-job";
@@ -57,19 +58,23 @@ export function FirstMeeting({ initial, claude, copies }: { initial: View; claud
   const [account, setAccount] = useState<Account | null>(claude && { installed: claude.installed, old: claude.old, email: claude.signedIn ? "Signed in" : null, limits: null, accounts: [], by_hand: claude.by_hand });
   // An older look that lands after a newer move would put the screen back a step.
   const moves = useRef(0);
+  /** How often in a row the app did not answer. Once can be a restart. */
+  const missed = useRef(0);
 
-  // A step that stopped may have stopped because nobody is signed in any more.
-  const trouble = "problem" in view && view.problem !== null;
+  // What stopped may have stopped because nobody is signed in any more.
+  const trouble = "questions" in view && (view.problem !== null || view.questions.some((q) => q.limit) || Boolean(view.look.stopped?.limit));
   const check = useCallback(() => askAccount().then(setAccount, () => {}), []);
-  useEffect(() => { void check(); }, [check, trouble]);
+  useEffect(() => { askAccount(trouble).then(setAccount, () => {}); }, [trouble]);
   useEffect(() => () => { if (paper) URL.revokeObjectURL(paper); }, [paper]);
   const every = pace(view);
   useEffect(() => {
     if (!every) return;
     const timer = setInterval(async () => {
       const move = moves.current;
-      const next = await fetch("/api/start", { cache: "no-store" }).then((res) => (res.ok ? (res.json() as Promise<View>) : null)).catch(() => null);
-      if (next && move === moves.current) setView(next);
+      const next = await fetch("/api/start", { cache: "no-store" }).then((res) => { missed.current = 0; return res.ok ? (res.json() as Promise<View>) : null; }).catch(() => { missed.current += 1; return null; });
+      if (move !== moves.current) return;
+      if (next) setView(next);
+      setError((now) => (missed.current > 1 ? STOPPED : now === STOPPED && !missed.current ? null : now));
     }, every);
     return () => clearInterval(timer);
   }, [every]);

@@ -119,6 +119,16 @@ test('what they put right goes into the CV every other CV is made from', async (
   assert.match(asked[1].prompt, /<their_words>\nYou asked: What did you study\?\nThey said: Physics\n<\/their_words>/, 'a correction is made once, so it cannot undo a later change');
 });
 
+test('somebody with no CV is asked once for what every CV has: the school, and the small things they made', async (t) => {
+  const asked = async (markdown, over = {}) => { const root = await meeting(t, { cv: null, file: 'what you told me', source: markdown, ...over }); await copy(root, async () => ({ markdown, check: [] })); return loadMeeting(root).cv.check; };
+  const [school, made] = await asked(CV);
+  assert.match(school, /what is the degree called, and from when to when/);
+  assert.match(made, /small things count/);
+  assert.deepEqual(await asked(`${CV}\n## Projects\n\n- **Kite** -- Checks the wind\n\n## Education\n\n- BSc in Physics, Example College (2026)\n`), []);
+  assert.deepEqual(await asked(CV, { file: 'cv.pdf' }), [], 'a CV of theirs has what they want on it');
+  assert.deepEqual(await asked(CV, { fixes: [{ words: 'I did not study.' }] }), [], 'they have been asked');
+});
+
 test('nobody goes on with a CV that lacks what they corrected without knowing it, and nobody is stuck there', async (t) => {
   const corrected = async (problem) => {
     const root = await meeting(t, { fixes: [{ words: 'I started in 2019, and it was 21%.' }], problems: { copy: problem } });
@@ -191,7 +201,11 @@ test('another CV in place of the first one keeps what they told me themselves', 
   await begin({ text: CV.replace('12%', '14%'), file: 'new.pdf' }, root, (names) => { started.push(...names); });
   assert.deepEqual(started, ['copy', 'introduce', 'answer:where'], 'words I had not understood yet are read again, beside the new CV');
   const { answers, details, fixes, cv } = loadMeeting(root);
-  assert.deepEqual([Object.keys(answers), details.years, fixes, cv], [['work', 'where', 'lowest'], 5, [], null], 'only the question the old CV raised is gone');
+  assert.deepEqual([Object.keys(answers), details.years, fixes, cv], [['work', 'where', 'lowest'], 5, [{ words: 'It was 14%.', earlier: true }], null], 'only the question the old CV raised is gone');
+  let prompt;
+  await copy(root, async (input) => { prompt = input.prompt; return { markdown: CV.replace('12%', '14%'), check: [] }; });
+  assert.match(prompt, /<their_words>\nAbout the CV they gave before this one: It was 14%\.\n<\/their_words>/, 'what they put right goes into the new copy too');
+  assert.deepEqual([loadMeeting(root).cv.fixed, loadMeeting(root).cv.check], [1, []]);
   await change(() => ({ cv: { markdown: CV, check: [] }, intro, agreed: '2026-12-24T10:05:00Z' }), root);
   assert.deepEqual(open(root), ['own1', 'pay', 'never', 'start']);
 });
@@ -502,7 +516,7 @@ test('everything goes to the files Callback reads, marked with who said it, and 
 
 test('a street stays off the CV and the forms, and what they said about their CV is kept with its day', async (t) => {
   const address = CV.replace('Pune, India', '7 Sample Lane, Pune 411001, India');
-  const root = await meeting(t, { cv: { markdown: address, check: ['One thing'] }, fixes: [{ words: 'Laid off in April, the whole team closed. I earned 28 LPA there.' }] });
+  const root = await meeting(t, { source: `${address}\nOpen to relocate`, cv: { markdown: address, check: ['One thing'] }, fixes: [{ words: 'Laid off in April, the whole team closed. I earned 28 LPA there.' }] });
   await copy(root, async () => ({ markdown: address, check: ['One thing'] }));
   assert.deepEqual([viewMeeting(root).intro.unsure, viewMeeting(root).cv.street], [['One thing'], 'Your CV gives your street. I will take it out and write only “Pune, India”, because an employer needs no more before an offer.']);
   await saveAnswer({ id: 'work', picked: ['ai'] }, root);
@@ -510,6 +524,7 @@ test('a street stays off the CV and the forms, and what they said about their CV
   await settle({ start: () => {} }, root);
   const read = (file) => readFileSync(path.join(root, file), 'utf8');
   assert.equal(loadYaml(read('config/profile.yml')).candidate.location, 'Pune, India');
+  assert.equal(loadYaml(read('config/profile.yml')).location.willing_to_relocate, true, 'the forms and the top of a CV say it too');
   assert.match(read('cv.md'), /^\*\*Location:\*\* Pune, India$/m);
   assert.equal(JSON.parse(read('data/cv-approved.json')).candidate.location, 'Pune, India');
   assert.match(read('modes/_profile.md'), /Never invent a reason for leaving\.\n\nSaid by them on \d{4}-\d\d-\d\d: "Laid off in April, the whole team closed\."\n/, 'and the pay they named is no part of it');
@@ -528,6 +543,7 @@ test('a street stays off the CV and the forms, and what they said about their CV
 test('someone who came without a CV gets a pay example for a first job, and their proof to lead with', async (t) => {
   const root = await meeting(t, { file: 'what you told me', intro: { ...intro, years: 0, pay: [], proof: 'They made the complaint pages of their hostel.' } });
   const asked = (id) => viewMeeting(root).questions.find((q) => q.id === id);
+  assert.match(asked('work').why, /^I ticked what I see in what you told me\./);
   assert.deepEqual([asked('pay').box, asked('lowest').box, asked('lowest').options], ['Such as 8 LPA', 'Such as 8 LPA', []], 'an example that nobody takes for an answer, and no "another number" when I gave none');
   for (const id of ['work', 'where', 'own1', 'pay', 'never']) await saveAnswer({ id, skipped: true }, root);
   await settle({ start: () => {} }, root);
@@ -689,6 +705,7 @@ test('a day their CV or a correction names stands beside the permit question, an
   assert.deepEqual([silent.day.value, silent.ends, silent.asked], ['', undefined, true], 'never a guess, so Today asks');
   assert.equal((await settled({ picked: ['tied'], ends: '' })).ends, undefined, 'a day they take out is gone');
   assert.equal((await settled({ picked: ['free'] })).ends, undefined);
+  for (const ends of ['0028-02-26', '20280-02-2', '2028-02']) await assert.rejects(settled({ picked: ['tied'], ends }), /a year of four figures/, 'a slip is never read as a permit with no end');
 });
 
 test('files that are already there are left alone, and a notice period nobody gave is not made up', async (t) => {
@@ -819,6 +836,37 @@ test('a first search that was stopped goes on from there, and keeps the pages it
   assert.deepEqual(did.slice(7), ['scan with its pages', 'choose', 'read 16', 'read 2']);
 });
 
+test('a wish that changes while I look is looked for at once, not after all of the old one', async (t) => {
+  const root = await meeting(t);
+  await saveAnswer({ id: 'work', picked: ['ai'] }, root);
+  await saveAnswer({ id: 'where', picked: ['remote'] }, root);
+  const dir = path.join(root, 'data', 'first-look');
+  const urls = Array.from({ length: 20 }, (_, i) => `https://jobs.example.com/${i}`);
+  const did = [];
+  const chosen = [];
+  const cities = ['Pune', 'Mumbai', 'Delhi'];
+  const changeAt = async (what) => { did.push(what); if (did.filter((one) => one === what).length === 1) await saveAnswer({ id: 'where', picked: ['remote', `city:${cities.shift()}`] }, root); };
+  const parts = {
+    script: async (name) => {
+      const list = path.join(dir, 'data', 'pipeline.md');
+      if (name === 'engine/scan.mjs') {
+        mkdirSync(path.dirname(list), { recursive: true });
+        writeFileSync(list, urls.map((url, i) => `- [ ] ${url} | Mock ${i} | ML Engineer\n`).join(''));
+        return changeAt('scan');
+      }
+      chosen.push(viewLook(root).chosen);
+      const next = readFileSync(list, 'utf8').split('\n').filter((line) => line.startsWith('- [ ]')).map((line) => line.slice(6).split(' | ')[0]).slice(0, 16).filter((url) => !loadReads(dir).has(jobId(url)));
+      for (const url of next) saveRead({ id: jobId(url), url, state: 'read', score: 4, read: { fit: { work: 5, skills: 4, level: 5, place: 5, company: 3 } } }, dir);
+      return changeAt('read');
+    },
+    pick: async (jobs) => { await changeAt('choose'); return did.includes('read') ? jobs.slice(4) : jobs.slice(0, 16); }, // the second time, four that I had read are not chosen
+    research: async () => { did.push('research'); },
+  };
+  await look(() => {}, root, parts);
+  assert.deepEqual(did.slice(0, 7), ['scan', 'scan', 'choose', 'scan', 'choose', 'read', 'scan']);
+  assert.deepEqual(chosen.slice(0, 2), [16, 20], 'the page never says that it read more than it chose');
+});
+
 test('what the first search found joins their files, and its calls to Claude join the list of calls', async (t) => {
   const root = await meeting(t);
   const dir = path.join(root, 'data', 'first-look', 'data');
@@ -843,7 +891,7 @@ test('a post is read once: another place asks only for the ones it can change, a
       if (name === 'engine/scan.mjs') { mkdirSync(path.dirname(list), { recursive: true }); return writeFileSync(list, listed.map((url, i) => `- [ ] ${url} | Mock ${i} | ML Engineer\n`).join('')); }
       const next = listed.filter((url) => !loadReads(dir).has(jobId(url)));
       did.push([Number(args.at(-1)), next.map((url) => urls.indexOf(url))]);
-      for (const url of next) saveRead({ id: jobId(url), url, state: 'read', score: 3, read: { fit: { work: 5, skills: 4, level: 5, place: urls.indexOf(url) < 4 ? 5 : 3, company: 3 } } }, dir);
+      for (const url of next) saveRead({ id: jobId(url), url, state: 'read', score: 3, read: { city: urls.indexOf(url) === 1 ? 'Pune' : null, fit: { work: 5, skills: 4, level: 5, place: urls.indexOf(url) < 4 ? 5 : 3, company: 3 } } }, dir);
     },
     pick: async (jobs) => jobs,
   };
@@ -853,6 +901,9 @@ test('a post is read once: another place asks only for the ones it can change, a
   await look(() => {}, root, parts);
   assert.deepEqual(did, [[6, [0, 1, 2, 3, 4, 5]], [2, [4, 5]]], 'the ones in a place that was right already are not read again');
   assert.ok(!loadReads(dir).has(jobId(urls[0])), 'and one that is not on the new list is gone');
+  await saveAnswer({ id: 'where', picked: ['remote'] }, root);
+  await look(() => {}, root, parts);
+  assert.deepEqual(did.at(-1), [3, [1, 4, 5]], 'a job in a city they took back is judged again, although the list for remote work still has it');
   await saveAnswer({ id: 'work', picked: ['backend'] }, root);
   await look(() => {}, root, parts);
   assert.equal(did.at(-1)[0], 5, 'other work is another question to every post');
@@ -939,4 +990,11 @@ test('the first search shows the boards it has checked and the job it is on, fro
   for (const line of ['scan: 12/41 boards, 5210 jobs, 46 MB', 'reading | Lumen Labs | Speech Scientist', 'reading | Kitebird Labs | Applied Scientist | Voice', 'a warning', '1/16 read 4.2 verified | Kitebird Labs | Applied Scientist | Voice']) heard(line);
   const { boards, now, quiet } = viewLook(root);
   assert.deepEqual([boards, now, quiet], [{ done: 12, all: 41, seen: 5210, mb: 46 }, { company: 'Lumen Labs', title: 'Speech Scientist' }, 0]);
+});
+
+test('after two answers the introduction asks nothing new, so they get past it', async () => {
+  const { doubtsOf } = await import('../../agent/first-meeting.mjs');
+  const asks = (...fixes) => doubtsOf({ intro: { unsure: [{ what: 'How many people use it?' }] }, cv: { check: ['Two dates overlap.'] }, fixes });
+  assert.deepEqual(asks({}, { earlier: true }), ['How many people use it?', 'Two dates overlap.'], 'an answer about an older CV does not count');
+  assert.deepEqual(asks({}, {}), ['Two dates overlap.'], 'what is wrong in the CV itself is still asked');
 });

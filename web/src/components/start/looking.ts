@@ -27,7 +27,8 @@ export function progress(look: Look): string | null {
   const { stage, found, read, good, stopped } = look;
   if (!stage) return null;
   if (stopped) return stopped.limit ? stopped.message : "My first search stopped early. I look again when you are done here.";
-  const so_far = stage === "search" ? "I am going through employers’ own job boards, a download of about 110 MB."
+  const so_far = stage === "search" ? "I am going through employers’ own job boards."
+    : !found ? "I found no opening yet that fits by title and place. I look further when you are done here."
     : stage === "choose" ? `I found ${some(found, "opening", "openings")} that fit by title and place, and I am choosing which to read.`
     : !read ? `I found ${some(found, "opening", "openings")} that fit by title and place, and I am reading the best of them.`
     : `I have read ${some(read, "post", "posts")} so far${good ? `, and ${some(good, "looks", "look")} worth your time` : ""}.`;

@@ -252,6 +252,7 @@ test('once they have signed, every other company has one next step, and Today sa
   // Before they say who writes the goodbye, the test is no work for them either. A company that made them an offer still waits for a no.
   for (const n of ['8', '9']) saveKit(n, { out_since: undefined }, root);
   assert.deepEqual(loadApplications(root, { today: TODAY, followUps: new Map() }).filter((a) => /Oak|Paper/.test(a.company)).map((a) => [a.next, a.yours, a.test]), [['Tell them you are no longer applying', true, null], ['Nothing to do here', false, null]]);
+  assert.deepEqual([loadApplications(root, { today: TODAY, followUps: new Map() }).find((a) => a.company === 'Paperlantern')].map(({ waits, message }) => [waits, message.out]), [[null, true]], 'nobody waits for an answer about the test');
   for (const n of ['8', '9']) saveKit(n, { out_since: TODAY }, root);
   const screen = screenNow({ applications, jobs: [], now: Date.parse(`${TODAY}T10:00`) }, root);
   assert.equal(screen.next.title, 'Agree on a later start with Lumen Labs first.');

@@ -336,6 +336,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
     add("Edit", [("Undo", Selector(("undo:")), "z"), ("Redo", Selector(("redo:")), "Z"), ("", nil, ""), ("Cut", #selector(NSText.cut(_:)), "x"), ("Copy", #selector(NSText.copy(_:)), "c"), ("Paste", #selector(NSText.paste(_:)), "v"), ("Select All", #selector(NSText.selectAll(_:)), "a")])
     add("View", [("Today", #selector(goHome), "1"), ("Back", #selector(back), "["), ("Forward", #selector(forward), "]"), ("Reload", #selector(reload), "r"), ("", nil, ""), ("Bigger", #selector(bigger), "+"), ("Smaller", #selector(smaller), "-"), ("Actual Size", #selector(actualSize), "0")])
     add("Window", [("Minimise", #selector(NSWindow.performMiniaturize(_:)), "m"), ("Close", #selector(NSWindow.performClose(_:)), "w"), ("Full Screen", #selector(NSWindow.toggleFullScreen(_:)), "f")])
+    bar.items.last?.submenu?.items.last?.keyEquivalentModifierMask = [.control, .command] // as in every Mac app: Command F alone is for finding
     return bar
   }
 }

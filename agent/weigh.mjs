@@ -17,6 +17,8 @@ const PROMPT = path.join(path.dirname(fileURLToPath(import.meta.url)), 'prompts'
 const FILE = path.join('data', 'offers-weighed.json');
 const WANTS = ['Your Target Roles', 'Your Natural Level & Company-Stage Calibration', 'Your Exit Narrative', 'Your Comp Targets', 'Dealbreakers (hard no)', 'Your Location Policy'];
 const NOT_MINE_TO_SAY = ['most people', 'safe to sign', 'risky', 'red flag', 'enforceable', 'you must', 'you should sign', 'no-brainer', 'market rate'];
+/** A letter keeps the last day it had, also after they gave a later one, so a day in my words can be an old one. The table has the days as they stand. */
+const A_DAY = /\b\d{1,2}(?:st|nd|rd|th)? (?:of )?(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b|\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]* \d{1,2}\b|\b\d{4}-\d\d-\d\d\b/i;
 const text = { type: 'string' };
 
 /** The first day an offer names, and whether their notice is over by then. Without a notice I know, only the day. */
@@ -59,7 +61,9 @@ function checkWeighed({ rests_on, why, change }, { told, wants }) {
   const given = [wants, ...told.map(({ says }) => says)].join('\n');
   const stray = rests_on.find((words) => !standsIn(words, wants));
   const fields = { '`why`': why, '`change`': change };
+  const [day] = `${why}\n${change}`.match(A_DAY) ?? [];
   return problems(
+    day && `"${day}" is a day. Name none: the table above your words has them.`,
     stray && `"${stray}" in \`rests_on\` is not in what they want. Copy their words exactly.`,
     inventedNumber(fields, given), inventedPay(fields, given), bannedPhrase(`${why}\n${change}`, NOT_MINE_TO_SAY),
     sentences(why).length > 4 && '`why` is too long. Say it in two or three sentences.', sentences(change).length > 3 && '`change` is too long. Say it in one or two sentences.',

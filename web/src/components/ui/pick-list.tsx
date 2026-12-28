@@ -138,7 +138,7 @@ export function PickList<Row extends { id: string }>({ alone, label, asked = "",
           <div onKeyDown={(event) => { if (last && (event.target as HTMLElement).dataset.row === last) flushSync(() => setDrawn(drawn + STEP)); if ((event.target as HTMLElement).matches("[data-row]")) walkRows(event, list.current!, pane.current!, onPick); }}>
             {shown.map((part) => (
               <section key={part.id} aria-label={part.name ?? label}>
-                {part.name && <h2 id={`part-${part.id}`} className="px-3 pb-1 pt-6 text-sm font-semibold">{part.name} <span className="font-normal text-quiet">{part.count}</span></h2>}
+                {part.name && <h2 id={`part-${part.id}`} className="px-3 pb-1 pt-6 text-sm font-semibold">{part.name} <span className="font-normal text-quiet">{part.count?.toLocaleString("en-IN")}</span></h2>}
                 <ul>
                   {part.some.map((row, i) => {
                     const on = row.id === chosenId;
@@ -195,7 +195,7 @@ export function PickRow({ tile, title, under, score, side, more, opened }: { ope
         </span>
         <span className="flex justify-between gap-x-4 text-xs text-quiet">
           <span className="min-w-0 truncate">{under}</span>
-          <span className="shrink-0">{side}</span>
+          <span className="flex shrink-0">{side}</span>
         </span>
         {more && <span className="block truncate text-xs">{more}</span>}
       </span>

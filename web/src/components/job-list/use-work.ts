@@ -10,6 +10,8 @@ import { askWho } from "@/components/shell/use-account";
 // One poller for the whole app: everything that shows the agent's work reads the same copy.
 let work: Work[] = [];
 let blocked: string | null = null;
+/** How often in a row the app did not answer. Once can be a moment in which it starts again. */
+let missed = 0;
 let timer: ReturnType<typeof setTimeout> | null = null;
 const listeners = new Set<() => void>();
 const NONE: Work[] = [];
@@ -25,7 +27,9 @@ export async function refresh() {
     const res = await fetch("/api/work", { cache: "no-store" });
     if (res.ok) {
       const { work: next, blocked: why } = (await res.json()) as { work: Work[]; blocked: string | null };
-      if (why !== blocked || JSON.stringify(next) !== JSON.stringify(work)) {
+      const back = missed > 1;
+      missed = 0;
+      if (back || why !== blocked || JSON.stringify(next) !== JSON.stringify(work)) {
         blocked = why;
         if (waits(next) !== waits(work)) askWho(); // it stopped for Claude, or Claude is back
         work = next;
@@ -33,9 +37,17 @@ export async function refresh() {
       }
     }
   } catch {
-    // The app is restarting; the next poll finds it again.
+    // The app is restarting, and the next poll finds it again, or it has stopped.
+    missed += 1;
+    if (missed === 2) listeners.forEach((tell) => tell());
   }
   if (listeners.size) timer = setTimeout(refresh, work.some(isLive) ? 2_000 : 15_000);
+}
+
+/** Something else found out first that the app does not answer. */
+export function isGone() {
+  missed = Math.max(missed, 2);
+  listeners.forEach((tell) => tell());
 }
 
 function subscribe(tell: () => void) {
@@ -56,6 +68,9 @@ export function useWork(): Work[] {
 
 /** Why nothing I make can be saved now, in a sentence, or null. */
 export const useBlocked = () => useSyncExternalStore(subscribe, () => blocked, () => null);
+
+/** The app does not answer any more. */
+export const useGone = () => useSyncExternalStore(subscribe, () => missed > 1, () => false);
 
 export function useWorkItem(kind: string, subject: string): Work | undefined {
   return useWork().find((item) => item.kind === kind && item.subject === subject);

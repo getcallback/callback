@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Empty, Note } from "@/components/ui/note";
 import { Page } from "@/components/ui/page";
 import { unnamed } from "@/lib/applications.mjs";
+import { whenBack } from "@/lib/when-back.mjs";
 
 /** The application is here but its CV is not, or its file has gone. */
 export function NoCv({ n, jobId, company }: { n: string; jobId: string; company: string }) {
@@ -31,7 +32,7 @@ export function NoCv({ n, jobId, company }: { n: string; jobId: string; company:
         title={busy ? "I am writing it now." : "It is not written yet."}
         action={busy ? <p role="status" className="font-semibold">{busy.step ?? "Starting"}</p> : !waits && !failed?.final && <Button onClick={write}>Write the CV</Button>}
       >One page, written for this job from your approved CV. You can change any line of it here.</Empty>
-      {waits && <Note title={waits.error!} className="max-w-sentence" action={<SwitchAccount />}>I write it by myself when it is back.</Note>}
+      {waits && <Note title={waits.error!} className="max-w-sentence" action={<SwitchAccount />}>I write it by myself {whenBack(waits.error)}.</Note>}
       {!busy && !waits && (problem || failed) && <Note kind="problem" title={problem ?? "I could not write it last time."} className="max-w-sentence">{!problem && failed?.error}</Note>}
     </Page>
   );

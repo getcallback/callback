@@ -47,6 +47,7 @@ import { rowsLeftOut } from './unread.mjs';
 import { checkBoards } from './watching.mjs';
 import { addWork, listWork, reasonFor, startWorker } from './work.mjs';
 import { argsIn, stableNodePath, systemdQuote } from '../web/src/lib/web-service.mjs';
+import { waitWords } from '../web/src/lib/when-back.mjs';
 
 const HERE = fileURLToPath(import.meta.url);
 const CODE_ROOT = path.dirname(path.dirname(HERE));
@@ -300,7 +301,7 @@ export async function morning(root = getCallbackRoot(), { look = lookOutside, st
       // The search goes on in the queue: it waits there for Claude already, and without a connection it has not begun.
       const waits = name === FINDING && claudeIsAway(err);
       if (waits && !listWork(root).some((item) => item.status === 'waiting' && /^(find|morning)$/.test(item.kind))) addWork({ kind: 'morning', subject: 'all', input: { auto: true } }, root);
-      problems.push(`${name}: ${waits ? `${whyAway(err)} I go on by myself when it is back.` : reasonFor(err)}`);
+      problems.push(`${name}: ${waits ? waitWords(whyAway(err)) : reasonFor(err)}`);
       return null;
     }
   };

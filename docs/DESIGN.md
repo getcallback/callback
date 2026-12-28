@@ -124,4 +124,5 @@ The agent speaks as "I" to "you", like a good agent on the phone: direct, specif
 - An empty screen says what will be here and gives the way to start.
 - Bad news comes with what it means, what is still going and whether anything has to be done, in that order. Questions about it wait a couple of days. After time away, the dates that passed come first, and "Nothing is lost" is said only when it is true.
 - No exclamation marks, no "Welcome back", no "AI-powered", no dashes used as pauses.
+- A day is "Mon 4 Jan" in a list or a fact, "Monday 4 January" in a headline and for a last day, and "4 January" where the day of the week says nothing. The year is said only when the day is far away, and a time is "3:30 pm". `web/src/lib/interviews/words.mjs` and `applications.mjs` beside it write all of them.
 - A thing has one name everywhere: job, company, application, interview, CV, letter, answers, agent.

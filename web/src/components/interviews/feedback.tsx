@@ -3,6 +3,7 @@ import { Note } from "@/components/ui/note";
 import { Source } from "@/components/ui/source";
 import { clock, gradeWords, noStop, scoreWords, testsWords } from "@/lib/interviews/words.mjs";
 import type { CodeFeedback, Feedback, Problem, Reported, Turn } from "@/lib/interviews/types";
+import { whenBack } from "@/lib/when-back.mjs";
 import { CodeLines } from "./code-box";
 import { FoldRow } from "./pane";
 import { Tests } from "./run-code";
@@ -166,7 +167,7 @@ export function Stopped({ problem: { limit, error, message: why, final }, what, 
   }
   return (
     <Note title={error ?? "Your Claude account was used up."} action={<span className="flex flex-wrap gap-2">{press("Try now", onRetry)}<SwitchAccount /></span>}>
-      {safe} I go on by myself when it is back.
+      {safe} I go on by myself {whenBack(error)}.
     </Note>
   );
 }

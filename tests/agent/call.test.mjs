@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -9,7 +9,7 @@ const root = mkdtempSync(path.join(os.tmpdir(), 'callback-call-'));
 process.env.CALLBACK_ROOT = root;
 const { makeDemo } = await import('../../agent/demo.mjs');
 const { applicationsNow } = await import('../../agent/applications.mjs');
-const { onTheCall, sayNotice, toAsk } = await import('../../agent/call.mjs');
+const { onTheCall, sayBreak, sayNotice, sayWhy, toAsk } = await import('../../agent/call.mjs');
 const { recordTalk, run } = await import('../../agent/evaluate.mjs');
 const { loadKit, saveKit } = await import('../../agent/kits.mjs');
 const { payToAsk } = await import('../../agent/offer.mjs');
@@ -24,7 +24,7 @@ test.after(() => rmSync(root, { recursive: true, force: true }));
 
 const ahead = (days) => localToday(new Date(Date.now() + days * 86_400_000));
 const quiet = () => {};
-const nothing = { kind: 'other', meaning: 'You talked with them.', quote: '', signed: null, interview: null, test: null, hear_by: null, answer_by: null, answer_at: null, start_on: null, permit_by: null, against: [], asks: [], ended: null, answer: false, scam: false, when: null, facts: [], told_pay: null, declined: false };
+const nothing = { kind: 'other', meaning: 'You talked with them.', quote: '', signed: null, interview: null, test: null, hear_by: null, answer_by: null, answer_at: null, start_on: null, permit_by: null, against: [], asks: [], ended: null, answer: false, scam: false, when: null, facts: [], told_pay: null, declined: false, elsewhere: null };
 /** Read notes of a call as Claude would, with its answer checked like any other. */
 const notesOf = (n, text, made, more = {}) => answerReply(n, { n, ...loadKit(n, root) }, quiet, { text, call: true, ...more }, async ({ check, prompt }) => {
   assert.match(prompt, /<notes_of_the_call>/);
@@ -46,6 +46,16 @@ test('on the phone they see where they stand and what to say, and never what the
   assert.doesNotMatch(JSON.stringify([shown.pay, shown.why, shown.notice, shown.applications.map(({ pay, asks }) => [pay, asks])]), /\b(?:42|48) ?(?:lakh|LPA)/i);
 });
 
+test('a break on the CV has a sentence ready, and what it was for is left to them', () => {
+  const [job, away, old] = [{ role: 'Engineer', company: 'Kite', dates: '10/2021 - Present' }, { role: 'Career break', company: 'Family care leave', dates: '08/2020 - 09/2021' }, { role: 'Engineer', company: 'Moss', dates: '06/2015 - 07/2020' }];
+  assert.deepEqual(sayBreak([job, away, old], '2026-05-01'), { dates: '08/2020 - 09/2021', say: 'I took a career break, and in October 2021 I started at Kite.', own: 'Family care leave' });
+  assert.equal(sayBreak([{ ...away, company: '', dates: 'Since March 2026' }, old], '2026-05-01').say, 'I took a career break, and I am looking for my next job now.');
+  assert.match(sayBreak([{ ...job, company: 'Tern', dates: '2024 - Present' }, { ...job, dates: '10/2021 - 2023' }, away, old], '2026-05-01').say, /in October 2021 I started at Kite/, 'the job right after it, so the gap is as short as it was');
+  assert.match(sayBreak([{ ...job, dates: 'Mar 2021 - Present' }, { ...away, dates: '2020 - 2021' }, old], '2026-05-01').say, /in March 2021 I started at Kite/, 'an end without a month can be January');
+  assert.equal(sayBreak([{ ...job, dates: '2018 - Present' }, { ...away, dates: 'Jan 2023 - Aug 2023' }], '2026-05-01').say, 'I took a career break, and then I went back to Kite.', 'they have a job');
+  assert.deepEqual([sayBreak([job, old]), sayBreak([job, away], '2031-01-01')], [null, null], 'none, or too long ago to be asked about');
+});
+
 test('they applied, and the company has the CV, only where they told me that it went out', async () => {
   const applications = await applicationsNow(root);
   const [mine, theirs] = ['Quillstack', 'Kestrel Maps'].map((name) => applications.find(({ company }) => company === name));
@@ -55,6 +65,8 @@ test('they applied, and the company has the CV, only where they told me that it 
   assert.deepEqual([/have not told me that you sent it/.test(ready.stands[0]), ready.cv.sent], [true, false]);
   const sent = shown(theirs);
   assert.deepEqual([/^You applied /.test(sent.stands[0]), sent.cv.sent], [true, true]);
+  const called = shown(theirs, { unsent: true });
+  assert.deepEqual([called.stands.some((line) => /You applied/.test(line)), called.cv.sent], [false, false], 'they talked about a job that was only studied');
   const closed = shown(mine, { stage: 'closed', status: 'SKIP', next: 'Not for you' });
   assert.deepEqual([closed.stands, closed.cv.sent], [['Not for you.'], false], 'one they closed before it went out');
 });
@@ -64,6 +76,23 @@ test('their notice is said as they told it, and not made up', () => {
   assert.equal(sayNotice({ cover_letter: { notice_period_days: 60, start_from: 'from 1 March' } }), 'From 1 March.');
   assert.match(sayNotice({ cover_letter: { notice_period_days: 0 }, location: { needs_visa_in: ['Germany'] } }), /need a permit first/);
   assert.equal(sayNotice({}), null);
+});
+
+test('long notes come down to a sentence they can say, and nothing marked private is there', () => {
+  const why = (...lines) => { writeFileSync(path.join(root, 'modes', '_profile.md'), `## Your Exit Narrative\n\n${lines.join('\n')}\n\n## Dealbreakers (hard no)\n\nNone.\n`); return sayWhy(root); };
+  const [given, rule, secret] = ['Given by Noor on 2026-12-01: wants to **teach** and to travel less. Sold the car as well.', '- **On forms:** one short sentence', '- **Private:** the night shifts were too much'];
+  const line = 'I have spent six years on payment systems. Now I want to build them for more people.';
+  assert.deepEqual(why(given, `> "${line}"`, rule, secret), { say: line, own: null });
+  assert.equal(why(given, rule, secret).own, 'wants to teach and to travel less.');
+  assert.match(why(given, rule, secret).say, /^I am looking at /);
+  assert.equal(why(secret, `> "${line}"`).own, null, 'and nothing under it either');
+  assert.equal(why('Said by them on 2026-12-28: "I want to own a product. We are twelve. And more."', '', 'This was said to their agent. To an employer, say it kindly and in a sentence.').own, 'I want to own a product. We are twelve.');
+  assert.equal(why('Asked "Why did you go?" Said by them on 2026-12-28: "Leave it out" Never bring it up. When a form asks, the answer is theirs to give.').own, null);
+  assert.equal(sayNotice({ cover_letter: { notice_period_days: 60, start_from: '- **60 days**, or from 1 March. They may let me go sooner.\n- Private: I would leave today' } }), '60 days, or from 1 March.');
+  assert.equal(toAsk({ evaluation: { ask_first: ['Which team is it? The post names two, so this matters.'] } })[0], 'Which team is it?');
+  assert.match(onTheCall([{ n: '1', company: 'Umber', title: 'Engineer', stage: 'looked' }], root).pay.say, /55 lakh/);
+  saveKit('91', { answers: [{ question: 'What is your expected salary?', answer: '€6,000 a month before tax, but I am open to talk. It depends on the bonus.' }] }, root);
+  assert.equal(onTheCall([{ n: '91', company: 'Umber', title: 'Engineer', stage: 'looked' }], root).applications[0].pay.say, 'I am looking for €6,000 a month. Does that fit your budget for this role?');
 });
 
 test('what I know already is not on the list of what to ask', () => {
@@ -89,7 +118,7 @@ test('one thing at most is asked about the notes, and nothing after a no', () =>
   assert.equal(leftOpen({ ...read, interview: { on: '2027-01-08', at: '16:00' } }), null);
   assert.equal(leftOpen({ ...read, interview: null }), 'due');
   assert.equal(leftOpen({ call: true, kind: 'question' }), 'hear');
-  for (const over of [{ scam: true }, { declined: true }, { kind: 'rejection' }, { call: false }]) assert.equal(leftOpen({ ...read, ...over }), null);
+  for (const over of [{ scam: true }, { declined: true }, { elsewhere: 'Harrow Bikes' }, { kind: 'rejection' }, { call: false }]) assert.equal(leftOpen({ ...read, ...over }), null);
 });
 
 test('notes of a call with a new company become its application, the day, the facts and a note that keeps private pay private', async () => {
@@ -129,6 +158,48 @@ test('notes of a call with a new company become its application, the day, the fa
 
   await undoReply(n, read.at, root);
   assert.deepEqual([loadKit(n, root).interview_on, loadKit(n, root).told_rounds, loadKit(n, root).replies[0].kept], [null, '', null]);
+});
+
+test('a day that does not fit its weekday is asked about, and what they asked for has its date', async () => {
+  const n = await recordTalk({ company: 'Marram', title: 'Data Engineer' }, root);
+  const day = ahead(6);
+  const [right, wrong] = [6, 7].map((days) => new Date(`${ahead(days)}T12:00`).toLocaleDateString('en-GB', { weekday: 'long' }));
+  const date = `${Number(day.slice(8))} ${new Date(`${day}T12:00`).toLocaleDateString('en-GB', { month: 'long' })}`;
+  await notesOf(n, `next talk ${wrong} ${date} 3pm. send cv tomorrow`, {
+    kind: 'interview', quote: 'next talk', when: `${wrong} ${date} 3pm`, asks: [`Send your CV by ${right} ${date}`],
+    interview: { date: day, time: '15:00', zone: null, off: false, was: null, times: [], minutes: null, round: null, with: [], says: [] },
+  });
+  const { at, clash } = loadKit(n, root).replies[0];
+  assert.match(clash, /^Your notes say/);
+  await keepReply(n, at, {}, root);
+  const { writeMessage } = await import('../../agent/message.mjs');
+  const write = async (body) => {
+    let seen;
+    const kit = loadKit(n, root);
+    await writeMessage({ job: { ...kit, applied: null, choice: kit.replies[0].interview }, purpose: 'reply', channel: 'Email', received: kit.replies[0].text, ask: async ({ prompt, check }) => { const data = { subject: 'Our call', note: null, body }; seen = [prompt, check(data)]; return data; } });
+    return seen;
+  };
+  const [prompt, sure] = await write(`Hi,\n\nThank you for the call. We talk on ${right} ${date} at 3 pm.\n\nTara`);
+  assert.doesNotMatch(prompt, /They agreed to talk on/);
+  assert.match(prompt, new RegExp(`What the company asked for: Send your CV by ${right} ${date}`));
+  assert.match(sure, /which of the two/);
+  assert.equal((await write(`Hi,\n\nThank you for the call. Did you mean ${wrong} or ${date}?\n\nTara`))[1], null);
+  await undoReply(n, at, root);
+  await keepReply(n, at, { date: ahead(7), time: '15:00' }, root);
+  assert.equal(loadKit(n, root).replies[0].clash, null, 'they set the day themselves');
+});
+
+test('a call about a job at another company changes nothing here', async () => {
+  const n = await recordTalk({ company: 'Sorrel Staffing', title: 'Data Engineer' }, root);
+  const talk = (elsewhere) => notesOf(n, 'other co Harrow Bikes, Dana Reed. cto tue 3pm, budget 45', {
+    kind: 'interview', quote: 'cto tue 3pm', when: 'tue 3pm', elsewhere, signed: 'Dana Reed', told_pay: '45', facts: [{ about: 'pay', says: 'The budget is 45.', quote: 'budget 45' }],
+    interview: { date: ahead(4), time: '15:00', zone: null, off: false, was: null, times: [], minutes: null, round: null, with: [], says: [] },
+  });
+  await talk('Harrow Bikes');
+  const [read] = loadKit(n, root).replies;
+  assert.deepEqual([read.elsewhere, read.status, read.interview, read.facts, read.told_pay, read.answer, read.signed ?? null], ['Harrow Bikes', null, null, [], undefined, false, null]);
+  assert.match(read.meaning, /Harrow Bikes.*nothing here/);
+  assert.match(checkReply({ ...nothing, elsewhere: 'Pellwood' }, 'other co Harrow Bikes', true), /Pellwood/);
 });
 
 test('the day by which they hear, which only they knew, moves the day to ask for news', async () => {

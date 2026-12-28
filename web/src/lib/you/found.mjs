@@ -1,5 +1,5 @@
 /** What I can read of their work, as a list to tick. */
-import { dayWords } from "../interviews/words.mjs";
+import { onDay } from "../interviews/words.mjs";
 
 /**
  * @typedef {{ id: string, name: string, owner: string | null, own: boolean, private: boolean | null, mine: number, last: string | null, about: string | null, onCv: boolean, read: boolean }} Repo
@@ -14,7 +14,6 @@ export const AT_ONCE = 40;
 const ENOUGH = 5;
 
 const facts = (/** @type {(string | false | null)[]} */ ...all) => all.filter(Boolean).join(" · ");
-const when = (/** @type {string} */ day, /** @type {Date | undefined} */ today) => { const words = dayWords(day, today); return /^(?:Today|Yesterday|Tomorrow)$/.test(words) ? words.toLowerCase() : `on ${words}`; };
 const changes = (/** @type {number} */ n) => `${n.toLocaleString("en-US")} ${n === 1 ? "change" : "changes"} by you`;
 
 /**
@@ -30,10 +29,10 @@ export function groupsOf({ repos, papers = [] }, today) {
     note: owner ? "Not your own, so I leave its names out of your lines. Tick it only if you may tell others about the work." : "",
     items: items.map((repo) => ({
       id: repo.id, name: repo.name, on: tick(repo.own && !repo.read && !repo.onCv && repo.mine >= ENOUGH),
-      about: facts(changes(repo.mine), repo.last && `last ${when(repo.last, today)}`, repo.private && "private", repo.onCv && "on your CV", repo.read && "I have read it"),
+      about: facts(changes(repo.mine), repo.last && `last ${onDay(repo.last, today)}`, repo.private && "private", repo.onCv && "on your CV", repo.read && "I have read it"),
     })),
   }));
-  return papers.length ? [...groups, { name: "Documents", note: "", items: papers.map((paper) => ({ id: paper.id, name: paper.name, on: tick(paper.work && !paper.read), about: facts(`changed ${when(paper.last, today)}`, paper.read && "I have read it") })) }] : groups;
+  return papers.length ? [...groups, { name: "Documents", note: "", items: papers.map((paper) => ({ id: paper.id, name: paper.name, on: tick(paper.work && !paper.read), about: facts(`changed ${onDay(paper.last, today)}`, paper.read && "I have read it") })) }] : groups;
 }
 
 /** A place on this computer that they put in the box, or null when they told me something. @param {string} text */

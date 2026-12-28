@@ -13,7 +13,7 @@ import { StillOld } from "@/components/you/still-old";
 import { cn } from "@/lib/cn";
 import { useDraft } from "@/lib/use-draft";
 import { useMac } from "@/lib/use-mac";
-import { afterSave, getAt, lineSaying, linesOf, lookOf, setAt, withEdits } from "@/lib/cv-page/edits.mjs";
+import { addTo, afterSave, getAt, lineHolding, linesOf, lookOf, setAt, withEdits } from "@/lib/cv-page/edits.mjs";
 import { openKept } from "@/lib/cv-page/kept.mjs";
 import { paperText, plain } from "@/lib/cv-page/paper.mjs";
 import type { Check, Cv, CvFile, LeftOut, Problem, Row, Stays } from "@/lib/cv-page/types";
@@ -53,6 +53,10 @@ type Failure = { error: string; problems?: Problem[]; stale?: boolean; vouch?: s
 /** From this width on only the page scrolls, and the notes over it stay in sight. */
 const isWide = () => matchMedia("(min-width: 1200px)").matches;
 
+type Said = "kept" | "rewritten" | null;
+/** After a change by hand the page is no longer the new version I wrote, and its Undo would take back their own change. */
+const notNew = (said: Said): Said => (said === "rewritten" ? null : said);
+
 export function CvScreen({ file, job }: { file: CvFile; job: ForJob | null }) {
   const router = useRouter();
   const [state, send] = useReducer(step, { cv: file.cv, past: [], future: [], by: "other", last: null });
@@ -63,7 +67,7 @@ export function CvScreen({ file, job }: { file: CvFile; job: ForJob | null }) {
   const [failure, setFailure] = useState<Failure | null>(null);
   /** What their save did not change. `same`: they have just had it changed in their history too. */
   const [stays, setStays] = useState<(Stays & { same?: boolean }) | null>(null);
-  const [said, setNotice] = useState<"kept" | "rewritten" | null>(null);
+  const [said, setNotice] = useState<Said>(null);
   /** Edits they had not saved when the CV changed. They stay until they are brought back or discarded, whatever is edited meanwhile. */
   const [aside, setOlder] = useState<Cv[]>([]);
   const older = useMemo(() => aside.filter((one) => one !== cv), [aside, cv]); // Undo can put one back on the page
@@ -75,7 +79,7 @@ export function CvScreen({ file, job }: { file: CvFile; job: ForJob | null }) {
   const onLine = useCallback((path: string, row: Row) => setAtLine({ path, row }), []);
   /** What stands beside the page follows a moment later, so a key press never waits for it. */
   const calm = useDeferredValue(cv);
-  const checks = useMemo(() => (job?.checks ?? []).flatMap((check) => { const path = lineSaying(calm, check.line); return path && plain(getAt(calm, path) as string) === plain(check.line) ? [{ ...check, path }] : []; }), [job?.checks, calm]);
+  const checks = useMemo(() => (job?.checks ?? []).flatMap((check) => { const path = lineHolding(calm, check.line); return path ? [{ ...check, path }] : []; }), [job?.checks, calm]);
   const checkPaths = useMemo(() => checks.map(({ path }) => path), [checks]);
   const dirty = cv !== saved.cv;
   const [news, setNews] = useDraft("whats-new");
@@ -83,8 +87,9 @@ export function CvScreen({ file, job }: { file: CvFile; job: ForJob | null }) {
   const change = useCallback((next: Cv, path: string | null = null) => {
     send({ type: "change", cv: next, path, at: Date.now() });
     setFresh(null);
+    setNotice(notNew);
   }, []);
-  const undo = useCallback(() => send({ type: "undo" }), []);
+  const undo = useCallback(() => { send({ type: "undo" }); setNotice(notNew); }, []);
   const redo = useCallback(() => send({ type: "redo" }), []);
 
   // Unsaved edits live in this browser until they are saved, so closing the tab loses nothing.
@@ -182,9 +187,9 @@ export function CvScreen({ file, job }: { file: CvFile; job: ForJob | null }) {
   const onKey = useEffectEvent((event: KeyboardEvent) => {
     if (!(event.metaKey || event.ctrlKey)) return;
     const pressed = event.key.toLowerCase();
-    const inField = /^(INPUT|TEXTAREA|SELECT)$/.test((event.target as HTMLElement).tagName);
+    const typing = (event.target as HTMLElement).matches('textarea, input:not([type="range"], [type="radio"], [type="color"])'); // there it takes back what they typed
     if (pressed === "s") askSave();
-    else if (pressed === "z" && !inField) (event.shiftKey ? redo : undo)();
+    else if (/^[zy]$/.test(pressed) && !typing) (event.shiftKey || pressed === "y" ? redo : undo)();
     else return;
     event.preventDefault();
   });
@@ -208,7 +213,7 @@ export function CvScreen({ file, job }: { file: CvFile; job: ForJob | null }) {
 
   /** The lines I refused, ready in the box where they can tell me more. */
   const carry = () => {
-    const lines = failure!.problems!.filter(({ path, why }) => path && !why).map(({ path }) => plain(getAt(cv, path!)));
+    const lines = failure!.problems!.filter(({ path, why, open }) => path && (open || !why)).map(({ path }) => plain(getAt(cv, path!)));
     setNews([news, ...new Set(lines)].filter((line, i) => line && (!i || !news.includes(line))).join("\n"));
   };
   const pdf = job ? `/api/cv-page?n=${job.n}` : "/api/cv-page";
@@ -222,14 +227,14 @@ export function CvScreen({ file, job }: { file: CvFile; job: ForJob | null }) {
   const copy = useMemo(() => <Copy text={paperText(calm)} label="Copy as text" />, [calm]);
   const words = useMemo(() => (
     <>
-      <LinePanel n={job?.n ?? null} cv={calm} at={at} check={checks.find(({ path }) => path === at?.path) ?? null} onUse={(path, text) => change(setAt(calm, path, text))} onBack={(path) => setPicked({ need: null, path, enter: true })} />
+      <LinePanel n={job?.n ?? null} cv={calm} at={at} checks={checks.filter(({ path }) => path === at?.path)} onUse={(path, text) => change(setAt(calm, path, text))} onBack={(path) => setPicked({ need: null, path, enter: true })} />
       {!job && <BareLines cv={calm} onPick={(path) => setPicked({ need: null, path })} />}
       {job && (
         <SidePanel n={job.n} told={job.told} cv={calm} dirty={dirty} jobId={job.jobId} company={job.company} asks={job.asks} leftOut={job.leftOut} picked={picked.need} onPick={(need, path) => setPicked({ need, path })} onChange={(next, item) => { change(next); setPicked({ need: null, path: item }); }} />
       )}
     </>
   ), [calm, at, checks, job, dirty, picked.need, change]);
-  const unproven = failure?.problems?.filter(({ why }) => !why) ?? [];
+  const unproven = failure?.problems?.filter(({ why, open }) => open || !why) ?? [];
   return (
     <div className="flex flex-col lg:h-[calc(100dvh-1rem)]">
       <header className="flex flex-wrap items-end justify-between page-top gap-x-6 gap-y-3 px-5 pb-4 lg:flex-nowrap">
@@ -286,7 +291,7 @@ export function CvScreen({ file, job }: { file: CvFile; job: ForJob | null }) {
         <Paper cv={cv} main={!job} pages={pages} by={state.by} css={file.css} larger={file.larger} smaller={file.smaller} pick={picked} checks={checkPaths} onLine={onLine} fresh={fresh} onChange={change} onUndo={undo} onRedo={redo} canUndo={state.past.length > 0} canRedo={state.future.length > 0} onSave={askSave} save={saveButton("sm")} onLook={() => { setSide("look"); requestAnimationFrame(() => document.getElementById("cv-side")?.scrollIntoView()); }} />
         <aside id="cv-side" aria-label="About this CV" className="min-h-0 scroll-mt-24 border-line pb-10 max-lg:border-t lg:overflow-y-auto lg:border-l">
           <div className="px-5 pt-4"><Tabs label="Beside the page" value={side} options={[["words", "Words"], ["look", "Look"]]} onChange={setSide} /></div>
-          {side === "look" && <LookPanel cv={cv} main={!job} onChange={change} />}
+          {side === "look" && <LookPanel cv={cv} main={!job} onChange={change} onAdd={() => { const own = addTo(cv, "own"); change(own.cv); setPicked({ need: null, path: own.item, enter: true }); }} />}
           {/* What they began to write here stays while they look at the other side. */}
           <div hidden={side !== "words"}>
           {words}

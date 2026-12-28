@@ -29,17 +29,17 @@ export function CodeBox({ describedBy, value, onChange, language, languages, onL
   );
 }
 
-/** Code to read: theirs, or what the interviewer put on the screen. `from` numbers the lines, and `mark` is the one to look at. */
+/** Code to read: theirs, or what the interviewer put on the screen. On a phone a long line goes on under itself, because what an example should give stands at its end. `from` numbers the lines, and `mark` is the one to look at. */
 export function CodeLines({ label, text, from, mark }: { label: string; text: string; from?: number; mark?: number | null }) {
   return (
     <div role="region" aria-label={label} tabIndex={0} className="overflow-x-auto rounded-2xl bg-soft py-3 code [tab-size:4]">
-      <div className="w-max min-w-full">
+      <div className="min-w-full md:w-max">
         {text.split("\n").map((line, i) => {
           const number = from === undefined ? null : from + i;
           return (
             <div key={i} className={cn("flex pr-5", number !== null && number === mark && "bg-problem/12")}>
               <span aria-hidden className={cn("shrink-0 select-none text-right text-quiet", number === null ? "w-5" : "w-12 pr-4")}>{number}</span>
-              <code className="whitespace-pre">{line || " "}</code>
+              <code className="min-w-0 whitespace-pre max-md:whitespace-pre-wrap max-md:wrap-anywhere">{line || " "}</code>
             </div>
           );
         })}

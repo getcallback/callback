@@ -1,6 +1,7 @@
-// The engine's fact check in the user's words: which line, and why it cannot stay. Without a `why`, it can once their history has it.
-import { linesOf } from "./edits.mjs";
+// The engine's fact check in the user's words: which line, and why it cannot stay. Without a `why`, or when it is `open`, it can once their history has it.
+import { factsIn, getAt, linesOf } from "./edits.mjs";
 import { plain } from "./paper.mjs";
+import { CAN_GO } from "./your-word.mjs";
 
 const flat = (text) => plain(text).toLowerCase().replace(/[^\p{L}\p{N}%$.]+/gu, " ").trim();
 
@@ -16,6 +17,20 @@ const REASONS = {
   hidden: (value) => [`Your history marks "${value}" as private.`, "Take it out."],
   "ask-first": (value) => [`Your history says to ask before using "${value}".`, "Take it out, or change that note in your history."],
 };
+
+/** What a CV cannot be without, before anything is checked: the first thing they left empty. @param {import("./types").Cv} stored @param {import("./types").Cv} sent @returns {import("./types").Problem | null} */
+export function missingOn(stored, sent) {
+  const empty = (text) => !plain(String(text ?? "")).trim();
+  if (empty(sent.candidate?.name)) return { path: "candidate.name", title: "Your name is not on the page.", why: "Write it at the top." };
+  if (empty(sent.candidate?.title) && !empty(stored.candidate.title)) return { path: "candidate.title", title: "There is nothing under your name.", why: "Write the job title you go by." };
+  const nameless = (Array.isArray(sent.more) ? sent.more : []).findIndex(({ name, lines }) => empty(name) && lines.some((words) => !empty(words)));
+  if (nameless >= 0) return { path: `more.${nameless}.name`, title: "Your own section has no name.", why: "Write one above its lines, such as “Volunteering”." };
+  for (const { path, was, now } of factsIn(sent).entries) {
+    const gone = Object.keys(now).find((fact) => empty(now[fact]) && !CAN_GO.includes(fact));
+    if (gone) return { path: path.replace(/[^.]+$/, gone), title: `“${plain(was[gone])}” is gone from the page.`, why: `Write it again, or take the whole ${path.startsWith("experience") ? "job" : "entry"} off the page.` };
+  }
+  return null;
+}
 
 /**
  * @param {{ invented?: string[], unsupportedFacts?: { kind: string, value: string, line?: string, sourceLine?: string, title?: string, why?: string }[], forbidden?: string[] }} facts
@@ -38,9 +53,14 @@ export function inWords({ invented = [], unsupportedFacts = [], forbidden = [] }
     const has = lines.filter(({ text }) => alone && alone.test(text));
     return has.length === 1 ? has[0].path : null;
   };
+  /** Their own words, and not the question I asked them, which stands in front of an answer in the file. */
+  const theirs = (source) => source?.replace(/^[-*]\s+/, "").replaceAll("**", "").replace(/:?\s*\bAsked "[^]*$/, "");
   const say = (kind, value, quote, source) => {
-    const [title, why = ""] = (REASONS[kind] ?? REASONS.metric)(value, source?.replace(/^[-*]\s+/, "").replaceAll("**", ""));
-    return { path: where(quote, value) ?? (kind === "metric" ? withFigure(value) : null), title, why };
+    const path = where(quote, value) ?? (kind === "metric" ? withFigure(value) : null);
+    // The check gives a whole line in small letters. They read it as it stands on the page.
+    const own = path && plain(String(getAt(cv, path) ?? ""));
+    const [title, why = ""] = (REASONS[kind] ?? REASONS.metric)(own && flat(own).replace(/\.$/, "") === flat(value) ? own : value, theirs(source));
+    return { path, title, why, ...((kind === "drift" || kind === "scope") && { open: true }) };
   };
   return [
     ...invented.map((value) => say("metric", value)),

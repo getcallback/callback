@@ -14,10 +14,12 @@ import type { Application, Kit, MoreTime, Person, Reason, Work } from "@/lib/age
 import { cn } from "@/lib/cn";
 import { addressFor, answerWords, offerWait, unnamed } from "@/lib/applications.mjs";
 import { MAX_CV_SOURCE_CHARS, TOO_LONG } from "@/lib/cv/upload.mjs";
-import { isNear, lastDay } from "@/lib/interviews/words.mjs";
-import { holdsOffer, money, moneyName } from "@/lib/money.mjs";
-import { againstNow, askAboutShares, dayOff, leftOut, longDay, monthly, sayNo, sayYes, sharesCount } from "@/lib/offers.mjs";
+import { isNear, lastDay, longDay } from "@/lib/interviews/words.mjs";
+import { asChanged, isNewVersion, money, moneyName, partsOf } from "@/lib/money.mjs";
+import { mailLink } from "@/lib/mail-link.mjs";
+import { againstNow, askAboutShares, dayOff, leftOut, monthly, sayNo, sayYes, sharesCount } from "@/lib/offers.mjs";
 import { useDraft } from "@/lib/use-draft";
+import { whenBack } from "@/lib/when-back.mjs";
 import { Band, Busy, send } from "./band";
 import type { PayNotes } from "./application-screen";
 import { Send, SentToday, unsent, Write } from "./message";
@@ -38,7 +40,7 @@ export function OfferPart({ application, kit, work, pay: mine, named, backing, s
   const [again, setAgain] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   // The newest offer they pasted as a message, when I have not read it as the offer.
-  const pasted = kit?.replies?.find((reply) => reply.kind === "offer" && !reply.call && reply.at > (offer?.at ?? "") && holdsOffer(reply.text))?.text;
+  const pasted = kit?.replies?.find((reply) => reply.kind === "offer" && !reply.call && reply.at > (offer?.at ?? "") && isNewVersion(reply.text, offer?.text))?.text;
   const [text, setText] = useDraft(`offer-${n}`, work?.status, offer ? "" : pasted);
   // What they said on the phone, from the notes of those calls, is what the paper is held against.
   const onThePhone = kit?.replies?.filter(({ call, kept, scam }) => call && kept && !scam).flatMap(({ facts = [] }) => facts.map(({ says }) => says)).join("\n") ?? "";
@@ -83,12 +85,12 @@ export function OfferPart({ application, kit, work, pay: mine, named, backing, s
     setStarting(false);
   };
   if (isRunning(work)) return <Busy title={`I am reading the offer from ${company}.`} seconds={60} />;
-  if (work?.status === "waiting" && !offer) return <Band title={`The offer from ${company} waits for Claude.`} why={`${work.error ?? "Your Claude account is used up."} I read it by myself once it is back.`}><SwitchAccount /></Band>;
+  if (work?.status === "waiting" && !offer) return <Band title={`The offer from ${company} waits for Claude.`} why={`${work.error ?? "Your Claude account is used up."} I read it by myself ${whenBack(work.error)}.`}><SwitchAccount /></Band>;
   if (!offer || !application.offer || again) {
     return (
       <form onSubmit={sends(read)} onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); void take(e.dataTransfer.files[0]); }}>
         <Band title={offer ? "Their new version." : `${company} ${keeps ? "wants to keep you" : "made you an offer"}.`} why={`${offer ? "" : keeps ? "If they only told you, agree to nothing yet, and ask for it in writing with the day they want your answer. " : "Congratulations. If they only told you on the phone, thank them, agree to nothing yet, and ask for it in writing with the day they want your answer. "}Before you answer them, paste the letter or drop the file. I will tell you what it pays each month, what is missing and by when they want to hear from you.`}>
-          <Field label="The offer" hint="It is saved on this computer. I send it to Claude to read it, and to nobody else."><Textarea mic={false} value={text} readOnly={opening} onChange={(e) => { setText(e.target.value); setProblem(null); }} className="field-sizing-content max-h-64 min-h-24" /></Field>
+          <Field label="The offer" hint={`${offer && partsOf(text).length > 1 ? "Their message names only what changes, so the offer before it stands under it. " : ""}It is saved on this computer. I send it to Claude to read it, and to nobody else.`}><Textarea mic={false} value={text} readOnly={opening} onChange={(e) => { setText(e.target.value); setProblem(null); }} className="field-sizing-content max-h-64 min-h-24" /></Field>
           <details open={onThePhone !== ""}><summary className="text-sm font-medium">Did they promise you anything else?</summary><Field label="What they promised" hint="On a call or by email: pay, bonus, office days, start date." className="mt-2"><Textarea value={promised} onChange={(e) => setPromised(e.target.value)} className="field-sizing-content min-h-24" /></Field></details>
           {(problem ?? (work?.status === "failed" ? work.error : null)) && <Note kind="problem" title={problem ?? work?.error ?? ""} />}
           <div className="flex flex-wrap items-center gap-2">
@@ -114,8 +116,6 @@ export function OfferPart({ application, kit, work, pay: mine, named, backing, s
   const wrote = offerWait(application);
   /** With a test open they wait for that, and I for their word on the offer. */
   const waiting = answered && (wrote !== null || (application.test !== null && !application.offer.asked));
-  /** A day or two is all they have, so the note that asks for more time goes before everything else, until it is sent. */
-  const soon = Boolean(answer && isNear(answer) && time && !answered && (!later || later === draft));
   const abroad = figures.stock_terms?.in_total && !figures.stock ? figures.stock_terms.value : null;
   const settle = [
     ...offer.promised.filter((item) => item.state !== "in the offer").map((item) => ({ what: item.promise, why: item.note, state: item.state === "missing" ? "Not written" : "Written differently" })),
@@ -127,6 +127,8 @@ export function OfferPart({ application, kit, work, pay: mine, named, backing, s
     ...[...(offer.settle ?? []), ...askAboutShares(figures.stock_terms)].map((item) => ({ ...item, state: "Ask them" })),
   ];
   const { changes } = application.offer;
+  /** A day or two is all they have, so the note that asks for more time goes before everything else, until it is sent. Not when their new version settled everything: then the answer goes first. */
+  const soon = Boolean(answer && isNear(answer) && time && !answered && (!later || later === draft)) && !(changes && !settle.length);
   const against = keeps ? againstNow({ ...application, offer: application.offer }) : [];
   // Where they work already there is no first day.
   const ties = { ...figures, answer_by: answer, ...(keeps && { start_on: null }) };
@@ -160,7 +162,7 @@ export function OfferPart({ application, kit, work, pay: mine, named, backing, s
   return (
     <div className="space-y-10">
       {unread && <Note kind="problem" title="I could not read the new version of their offer." action={<Button size="sm" variant="secondary" onClick={() => setAgain(true)}>Try again</Button>}>{unread}</Note>}
-      {pasted && !unread && <Note title={unnamed(`What ${company} wrote last has an offer in it that I have not read as the new version.`)} action={<Button size="sm" variant="secondary" onClick={() => { setText(pasted); setAgain(true); }}>Read the new version</Button>}>What follows is about the one before.</Note>}
+      {pasted && !unread && <Note title={unnamed(`${company} has changed the offer since.`)} action={<Button size="sm" variant="secondary" onClick={() => { setText(asChanged(pasted, offer.text)); setAgain(true); }}>Read the new version</Button>}>What follows is still about the version before.</Note>}
       {changes && (
         <div className="max-w-reading">
           <h2 className="text-lg font-semibold">What changed since their last version</h2>
@@ -188,7 +190,7 @@ export function OfferPart({ application, kit, work, pay: mine, named, backing, s
               <p className="mt-3 whitespace-pre-line rounded-2xl px-5 py-4 shadow-ring">{offer.lever?.reply ?? offer.reply}</p>
               <Doubts claims={(offer.lever ?? offer).doubts} />
               <div className="mt-3 flex flex-wrap items-center gap-2">
-                <a href={`mailto:${encodeURIComponent(addressFor({}, kit.replies, people) ?? "")}?subject=${encodeURIComponent(`Your offer for ${application.title}`)}&body=${encodeURIComponent(offer.lever?.reply ?? offer.reply)}`} className={buttonVariants({ variant: main && !soon ? "primary" : "secondary" })}>Open in my email</a>
+                <a href={mailLink({ to: addressFor({}, kit.replies, people), subject: `Your offer for ${application.title}`, body: offer.lever?.reply ?? offer.reply })} className={buttonVariants({ variant: main && !soon ? "primary" : "secondary" })}>Open in my email</a>
                 <Button variant="secondary" onClick={sentIt}>I sent it</Button>
                 <span className="px-3"><Copy text={offer.lever?.reply ?? offer.reply} what="your reply" /></span>
               </div>
@@ -212,7 +214,8 @@ export function OfferPart({ application, kit, work, pay: mine, named, backing, s
           <p className="mt-3 max-w-sentence text-sm text-quiet">{keeps ? "If you said yes in a talk, wait until you have it in writing before you turn anything else down." : "If you said yes on the phone, wait until both of you have signed before you resign or turn anything else down."}</p>
         </div>
       </div>
-      <div>{rest.map((part) => <LookUp key={part.id} part={part} />)}</div>
+      {/* The parts of the page go on right under these, with a line of their own. */}
+      <div className="*:last:border-b-0!">{rest.map((part) => <LookUp key={part.id} part={part} />)}</div>
     </div>
   );
 }

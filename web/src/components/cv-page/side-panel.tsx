@@ -15,6 +15,7 @@ import { plain } from "@/lib/cv-page/paper.mjs";
 import { BareLines } from "./line-panel";
 import type { Cv, LeftOut } from "@/lib/cv-page/types";
 import { useDraft } from "@/lib/use-draft";
+import { whenBack } from "@/lib/when-back.mjs";
 
 /** The agent starts from the saved CV, so edits that are not saved yet go along with the request. */
 const withEdits = (wish: string, { candidate, summary, experience, projects, skills, awards, certifications }: Cv) => `${wish}\n\nThey have edited the page since it was saved. Start from this version instead of <cv_now>, and keep every line they did not ask about word for word:\n${JSON.stringify({ headline: candidate.title, summary, experience, projects, skills, awards, certifications })}`;
@@ -58,7 +59,7 @@ export function SidePanel({ n, cv, dirty, jobId, company, asks, told, leftOut, p
         {problem && <Note kind="problem" title={problem} className="mt-4" />}
         {job?.status === "done" && !busy && !wish && Array.isArray(job.result?.not_done) && <Note title="I did not do all of it." className="mt-4">{(job.result.not_done as string[]).join(" ")}</Note>}
         {job?.status === "failed" && !busy && <Note kind="problem" title="I could not make that change." className="mt-4">{job.error}</Note>}
-        {job?.status === "waiting" && <Note title={job.error!} className="mt-4" action={<SwitchAccount />}>I will continue with this when it is back.</Note>}
+        {job?.status === "waiting" && <Note title={job.error!} className="mt-4" action={<SwitchAccount />}>I will continue with this {whenBack(job.error)}.</Note>}
       </form>
 
       {needs.length > 0 && (

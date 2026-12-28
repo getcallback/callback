@@ -7,6 +7,8 @@ import { spawn } from 'node:child_process';
 import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { clockAt } from '../web/src/lib/applications.mjs';
+import { dayWords } from '../web/src/lib/interviews/words.mjs';
 import { claudeEnv, notRefused, setOld, setRefused } from './account.mjs';
 import { noteCall } from './claude-calls.mjs';
 import { emptied, inFull, problems } from './grounding.mjs';
@@ -22,6 +24,30 @@ const OLD_RE = /Claude Code [\d.]+ (?:does not support this model|or later is re
 const BEHIND_RE = /issue with the selected model|\bmodel '[^']*' not found|is not available with the .{0,30}plan|unknown option '--/i; // the same page, and what the program says of an option it no longer has
 const MODEL_RE = /\b(Opus|Sonnet)(?: weekly)? limit/; // a limit for one model names it, and the other models go on
 const RESET_RE = /(?:resets?|until)\s+(?:at\s+)?([^·\n.(]+)/i; // without the "(Europe/Paris)" after it: it is this computer's own time
+
+const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+const [MONTH, DAY] = [`(${MONTHS.join('|')})[a-z]*`, '(\\d{1,2})'];
+const TIME_RE = new RegExp(`(?:\\b(?:${MONTH} ${DAY}|${DAY} ${MONTH})(?:,? (\\d{4}))?,? (?:at )?)?\\b(\\d{1,2})(?::(\\d\\d))?\\s*([ap])m\\b`, 'i');
+const HOUR_MS = 60 * 60_000;
+/** When a used-up account is back, and whether its day was said, from Claude Code's words or from mine: "5:36pm", "Jan 4, 2027 at 3:30am", "Mon 4 Jan at 3:30 am". Null when they hold no time. @param {string | null} resets */
+export function backAt(resets, now = new Date()) {
+  const [, month, day, dayFirst, monthLast, year, hour, minute = 0, half] = resets?.match(TIME_RE) ?? [];
+  if (!hour) return null;
+  const [named, at] = [month ?? monthLast, new Date(now)];
+  if (named) at.setFullYear(year ?? now.getFullYear(), MONTHS.indexOf(named.toLowerCase()), Number(day ?? dayFirst));
+  at.setHours((hour % 12) + (half.toLowerCase() === 'p' ? 12 : 0), minute, 5, 0);
+  // It names the year only when that is another one, and no day when it is soon. A time long past is therefore tomorrow's, or next year's.
+  if (!year && now - at > HOUR_MS) named ? at.setFullYear(at.getFullYear() + 1) : at.setDate(at.getDate() + 1);
+  return { at, dated: Boolean(named) };
+}
+/** That time as the app says one: "5:36 pm", "Mon 4 Jan at 3:30 am". Work keeps these words, so they never say "tomorrow". @param {string} resets */
+export function backWords(resets, now = new Date()) {
+  const back = backAt(resets, now);
+  if (!back) return resets;
+  const { at, dated } = back;
+  const before = new Date(at.getFullYear(), at.getMonth(), at.getDate() - 7); // seen from a week before, a day has its own name
+  return `${dated && at.toDateString() !== now.toDateString() ? `${dayWords(at.toLocaleDateString('en-CA'), before)} at ` : ''}${clockAt(at)}`;
+}
 
 /** The account's allowance is used up, or only what it has for one `model`. Retrying before `resets` cannot work. */
 export class ClaudeLimitError extends Error {
@@ -55,7 +81,7 @@ export function awayIn(text, cause) {
 export const claudeIsAway = (err) => err instanceof ClaudeLimitError || AWAY.some(([name]) => err[name]);
 /** How a call that gave no answer ended, in one word for the list of calls. */
 const endOf = (err) => (err instanceof ClaudeLimitError ? 'limit' : [...AWAY.map(([name]) => name), 'slow', 'refused'].find((name) => err[name]) ?? 'failed');
-export const whyAway = (err) => AWAY.find(([name]) => err[name])?.[1] ?? `Your Claude account is used up${err.model ? ` for ${err.model}` : ''}${err.resets ? ` until ${err.resets.replace(/(\d)([ap]m)\b/i, '$1 $2')}` : ''}.`;
+export const whyAway = (err) => AWAY.find(([name]) => err[name])?.[1] ?? `Your Claude account is used up${err.model ? ` for ${err.model}` : ''}${err.resets ? ` until ${backWords(err.resets)}` : ''}.`;
 
 function isLimitMessage(text) {
   return LIMIT_RE.test(String(text ?? ''));

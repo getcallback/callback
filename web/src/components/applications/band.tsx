@@ -1,7 +1,6 @@
 import { Takes } from "@/components/ui/takes";
 import { send as post } from "@/components/you/post";
 import { unnamed } from "@/lib/applications.mjs";
-import { dayWords } from "@/lib/interviews/words.mjs";
 
 /** The one thing to do now, or that there is nothing to do. */
 export function Band({ title, why, children }: { title: string; why?: React.ReactNode; children?: React.ReactNode }) {
@@ -17,12 +16,7 @@ export function Band({ title, why, children }: { title: string; why?: React.Reac
 /** I am at it, and there is nothing for them to do. */
 export const Busy = ({ title, seconds }: { title: string; seconds: number }) => <div role="status" data-wait><Band title={title} why={<><Takes seconds={seconds} /> You can leave this page.</>} /></div>;
 
-/** "today", "tomorrow", "on Wed 6 Jan". */
-export const onDay = (day: string) => {
-  const words = dayWords(day);
-  return /^(Today|Tomorrow|Yesterday)$/.test(words) ? words.toLowerCase() : `on ${words}`;
-};
-
+export { onDay } from "@/lib/interviews/words.mjs";
 export { atWords, callWords } from "@/lib/applications.mjs";
 
 export const today = () => new Date().toLocaleDateString("en-CA");

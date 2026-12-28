@@ -497,7 +497,7 @@ test('every kind of question can be answered and taken back, and changes the rea
     assert.equal(q.to.all.some(({ company }) => company === offer.company), false);
     const asked = (over) => openQuestions({ applications: others.map((a) => (a.n === offer.n ? a : { ...a, ...over(a) })), jobs: [] }, root).find(({ kind }) => kind === 'sooner')?.to;
     const [slow] = q.to.all;
-    for (const over of [{ owes: true }, { wrote: true }]) {
+    for (const over of [{ owes: true }, { wrote: true }, { test: { hours_left: -1 } }]) {
       const { all, everyone } = asked((a) => (a.n === slow.n ? over : {}));
       assert.equal([...all, ...everyone].some(({ n }) => n === slow.n), false, 'they wait for an answer themselves');
       assert.equal(asked(() => over), undefined, 'nobody is left to ask');

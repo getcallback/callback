@@ -21,6 +21,9 @@ export function moveWords(name: string, to: string) {
   if (kept) keepWords(to, kept);
 }
 
+/** The ref for a box that can stand in a fold: the fold opens with it. Words that came back after a reload would be hidden in there. */
+export const unfold = (box: HTMLElement | null) => { for (let fold = box?.closest("details"); fold; fold = fold.parentElement?.closest("details")) fold.open = true; };
+
 /** One saved text, changed in a box with a Save button. Send `from` with it, so that nothing changed somewhere else is written over. The box opens by itself when unsaved words are in it. */
 export function useRewrite(name: string, saved: string) {
   const [kept, setKept] = useState<Kept | null>(null);

@@ -1,5 +1,7 @@
 /** Where the result of a finished piece of work is, and whether they have still to see it. */
 
+import { unnamed } from "./applications.mjs";
+
 /** @typedef {{ id: string, kind: string, subject: string, label: string, status: string, endedAt?: string, seen?: boolean, final?: boolean, input?: { auto?: boolean } | null, result?: Record<string, unknown> | null }} Item */
 
 const company = (/** @type {string} */ name) => `/companies?company=${encodeURIComponent(name)}`;
@@ -23,8 +25,8 @@ export function resultOf({ kind, subject, result }) {
   return /^[0-9a-f]{12}$/.test(subject) ? [`/jobs?job=${subject}`, "See the job"] : null;
 }
 
-/** What a piece of work is called wherever they read it. @param {Pick<Item, "kind" | "label">} item */
-export const nameOf = ({ kind, label }) => (kind === "prepare" ? label.replace(/^(.+): application$/, "Getting $1 ready") : label);
+/** What a piece of work is called wherever they read it. "?" stands for an employer that the post does not name. @param {Pick<Item, "kind" | "label">} item */
+export const nameOf = ({ kind, label }) => (kind === "prepare" ? label.replace(/^\?(?=: application$)/, "an application").replace(/^(.+): application$/, "Getting $1 ready") : label.replace(/^\?(?=:|$)/, "Company not named"));
 
 /** What to show of the work. Filing how an application ended and choosing what to ask them are my own bookkeeping, so they are said only when they fail. @template {Pick<Item, "kind" | "status">} T @param {T[]} work */
 export const worthSaying = (work) => work.filter(({ kind, status }) => !/^(outcome|talk)$/.test(kind) || status === "failed");
@@ -59,7 +61,7 @@ export const newsIn = (work, now = Date.now()) => work.flatMap((item) => {
   // A note to a friend has a step of its own on Today.
   const result = item.status === "done" && READY[item.kind] && !item.input?.auto && !item.result?.friend ? resultOf(item) : null;
   if (!result || !(now - Date.parse(item.endedAt ?? "") < NEWS_FOR_MS) || item.seen) return [];
-  return [{ key: item.id, at: item.endedAt ?? "", say: READY[item.kind](item.label.split(":")[0], item.result ?? {}), href: result[0], label: result[1] }];
+  return [{ key: item.id, at: item.endedAt ?? "", say: unnamed(READY[item.kind](item.label.split(":")[0], item.result ?? {})), href: result[0], label: result[1] }];
 }).sort((a, b) => b.at.localeCompare(a.at));
 
 /** Are they on the page a link leads to? @param {string} href @param {string} path @param {{ get(name: string): string | null }} search */

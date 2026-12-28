@@ -19,10 +19,11 @@ import { acquireDirLock, releaseOrWarn } from '../engine/lib/dir-lock.mjs';
 import { isMainModule } from '../engine/lib/is-main-module.mjs';
 import { renameSyncWithRetry } from '../engine/lib/rename-retry.mjs';
 import { isOld, readAccounts, signedIn, wasRefused } from './account.mjs';
-import { awayIn, BUSY, claudeIsAway, ClaudeLimitError, MISSING, OLD, OUT, whyAway } from './claude.mjs';
+import { awayIn, backAt, BUSY, claudeIsAway, ClaudeLimitError, MISSING, OLD, OUT, whyAway } from './claude.mjs';
 import { tidyReads } from './job-reads.mjs';
 import { asOneStep, isUnsaved, readJson, readShared, readText, writeWhole } from './kits.mjs';
 import { isOnline, NO_LINE } from './online.mjs';
+import { waitWords } from '../web/src/lib/when-back.mjs';
 
 const AT_ONCE = 5;
 const HERE = fileURLToPath(import.meta.url);
@@ -297,7 +298,7 @@ export function reasonFor(err) {
 export function problemOf(err, held = 0) {
   if (!claudeIsAway(err) || held >= TOO_OFTEN) return { limit: false, message: reasonFor(err), ...(err.final && { final: true }), ...(err.more && { more: true }) };
   const error = whyAway(err);
-  return { limit: true, error, resets: err.resets ?? null, held: err.busy || err.offline ? held + 1 : 0, at: new Date().toISOString(), message: `${error} I go on by myself when it is back.` };
+  return { limit: true, error, resets: err.resets ?? null, held: err.busy || err.offline ? held + 1 : 0, at: new Date().toISOString(), message: waitWords(error) };
 }
 
 /** A script ends with why it stopped, so that the work that ran it can say so too (`limitIn`). */
@@ -455,18 +456,10 @@ export const TRY_AGAIN_MS = 5 * 60_000;
 const HOUR_MS = 60 * 60_000;
 /** No limit of a Claude plan lasts longer, so a time further away than this was read wrong. */
 const LONGEST_MS = 32 * 24 * HOUR_MS;
-const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
-const RESETS = new RegExp(`(?:\\b(${MONTHS.join('|')})[a-z]* (\\d{1,2}),? (?:at )?)?\\b(\\d{1,2})(?::(\\d\\d))?\\s*([ap])m\\b`, 'i');
 /** How long to leave a used-up account alone: until the time it said it is back, or an hour when it said none. @param {string | null} resets "5:36pm" or "Dec 28 at 3:30am" */
 export function waitFor(resets, now = new Date()) {
-  const [, month, day, hour, minute = 0, half] = resets?.match(RESETS) ?? [];
-  if (!hour) return HOUR_MS;
-  const back = new Date(now);
-  if (month) back.setMonth(MONTHS.indexOf(month.toLowerCase()), Number(day));
-  back.setHours((hour % 12) + (half.toLowerCase() === 'p' ? 12 : 0), minute, 5, 0);
-  // It names no year, and no day when it is soon. A time long past is therefore tomorrow's, or next year's.
-  if (now - back > HOUR_MS) month ? back.setFullYear(back.getFullYear() + 1) : back.setDate(back.getDate() + 1);
-  const left = back - now;
+  const back = backAt(resets, now);
+  const left = back ? back.at - now : HOUR_MS;
   return left > LONGEST_MS ? HOUR_MS : left > 0 ? left : TRY_AGAIN_MS; // only just past, so it should be back
 }
 

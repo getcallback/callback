@@ -31,6 +31,7 @@ function Menu({ id: own, name, icon: Icon, can, on, words, children }: { id?: st
   const button = useRef<HTMLButtonElement>(null);
   const sheet = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
+  const from = useRef<Element | null>(null); // where they were, which is mostly the page
   return (
     <>
       <button ref={button} type="button" popoverTarget={can ? id : undefined} aria-label={name} title={name} aria-disabled={!can} onMouseDown={(event) => event.preventDefault()} className={cn(tool, words && "flex w-auto items-center gap-1 px-2 text-sm font-medium finger:w-auto", (on || open) && "bg-wash text-link", !can && "opacity-35 hover:bg-transparent hover:text-quiet")}><Icon aria-hidden className="size-5" />{words}</button>
@@ -38,9 +39,13 @@ function Menu({ id: own, name, icon: Icon, can, on, words, children }: { id?: st
         ref={sheet} id={id} popover="auto" className="m-0 rounded-xl bg-raised p-2 text-ink shadow-float"
         onBeforeToggle={(event) => {
           setOpen(event.newState === "open");
+          const at = document.activeElement;
+          if (event.newState === "open") from.current = (at as HTMLIFrameElement | null)?.contentDocument?.activeElement ?? at;
+          else if (event.currentTarget.contains(document.activeElement)) (from.current as HTMLElement | null)?.focus();
           const { left, bottom } = button.current!.getBoundingClientRect();
           Object.assign(event.currentTarget.style, { top: `${bottom + 4}px`, left: `${Math.max(8, Math.min(left, innerWidth - 296))}px` }); // no sheet is wider than 288 px
         }}
+        onToggle={(event) => { if (event.newState === "open") event.currentTarget.querySelector<HTMLElement>("form input")?.focus(); }} // before it shows, nothing in it can take the focus
       >{open && children(() => sheet.current?.hidePopover())}</div>
     </>
   );
@@ -48,9 +53,17 @@ function Menu({ id: own, name, icon: Icon, can, on, words, children }: { id?: st
 
 function LinkSheet({ href, onSet }: { href: string | null; onSet: (href: string | null) => void }) {
   const [address, setAddress] = useState(href ?? "");
+  const [wrong, setWrong] = useState(false);
+  const set = () => {
+    const words = address.trim();
+    const to = !words || /^https?:\/\//i.test(words) ? words : `https://${words}`;
+    if (to && !/^https?:\/\/[^\s/@?#]+\.[^\s/@?#]+(?:[/?#].*)?$/i.test(to)) return setWrong(true);
+    onSet(to || null);
+  };
   return (
-    <form onSubmit={(event) => { event.preventDefault(); const to = address.trim(); onSet(to ? (/^https?:\/\//i.test(to) ? to : `https://${to}`) : null); }} className="flex w-64 flex-wrap gap-2 p-1">
-      <Input autoFocus aria-label="Address of the link" placeholder="tara.dev/work" value={address} onChange={(event) => setAddress(event.target.value)} />
+    <form onSubmit={(event) => { event.preventDefault(); set(); }} className="flex w-64 flex-wrap gap-2 p-1">
+      <Input aria-label="Address of the link" aria-invalid={wrong} placeholder="tara.dev/work" value={address} onChange={(event) => { setAddress(event.target.value); setWrong(false); }} />
+      {wrong && <p role="alert" className="w-full text-sm text-problem">This is not the address of a page. One looks like tara.dev/work.</p>}
       <Button type="submit" size="sm" variant="secondary">Set the link</Button>
       {href && <Button size="sm" variant="ghost" onClick={() => onSet(null)}>Take it off</Button>}
     </form>

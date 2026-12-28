@@ -96,6 +96,12 @@ test('a figure in an answer that does not say of what is for them to check', () 
   assert.ok(wrongFigures(['Nurse with 6 years in intensive care'], '- 6 years of experience\n- Intensive care, 2 years').wrong);
 });
 
+test('work that starts with a word such as "Address" is work, and a phone number proves nothing', () => {
+  const own = '- Address matching for wrong addresses: "Around 8 percent of the orders had an address the rider could not find, after it about 3 percent."\n- **Phone:** 8 5550 orders';
+  assert.deepEqual(wrongFigures(['Cut orders with an address the rider could not find from around 8 percent to about 3 percent'], own), { wrong: null, unsure: [] });
+  assert.ok(wrongFigures(['Took 5550 orders'], own).wrong);
+});
+
 test('an answer belongs to what I asked about, so its figure is theirs for that and for nothing else', () => {
   const asked = (question, words) => `- Asked "${question}" Said by them on 2026-12-28: "${words}"`;
   const own = theirWords(`# CV\n\n**Phone:** +55 11 5550-0187\n\n- Built the weekly plan in Python that 38 bakeries order flour by, which cut waste by 21%\n- Ran 17 taste tests with the kitchen team, and the 5 that won added 3 shops\n- **Mensa** (University Project) -- A web app where 340 students say if they will eat\n\n${asked('Your plan cut waste by 21%. Over how long was that counted?', '6 months, against the same months of the year before')}\n${asked('On a normal day, about how many students tell Mensa if they will eat?', 'around 280 on a weekday')}\n- Wrote the SQL models behind the report that 90 people open: Said by them on 2026-12-28: "about 40 models"`);

@@ -36,6 +36,12 @@ test('says what they had with this company before, and never more than I know', 
   assert.match(says('Kite'), /^You applied there 2 times before\. The last time was in March 2026, for Engineer 2\./);
 });
 
+test('a job they only talked about on the phone is not said to have gone out', async () => {
+  const { applicationsNow } = await import('../../agent/applications.mjs');
+  track([['Kite', 'Responded', null], ['Quill', 'Responded', '2026-03-04'], ['Sol', 'Applied', null]]);
+  assert.deepEqual((await applicationsNow(root)).map(({ company, unsent }) => [company, unsent]).sort(), [['Kite', true], ['Quill', false], ['Sol', false]]);
+});
+
 test('the study and whoever writes to the company are told, and a company new to them changes nothing', async () => {
   track([['Kite', 'Rejected', '2026-03-04']]);
   const made = { fit: { work: 4, skills: 4, level: 4, place: 4, company: 4 }, fit_why: { work: 'w', skills: 's', level: 'l', place: 'p', company: 'You applied there in March 2026.' }, needs: [], dealbreakers: [], decision: 'Consider', closes_on: null, where: { quote: null, permission_quote: null, countries: [] }, legitimacy: { tier: 'High Confidence', signals: [], doubt: null }, pay: { stated: null, market: '', found: null, more: null } };

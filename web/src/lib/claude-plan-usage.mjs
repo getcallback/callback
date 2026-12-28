@@ -27,9 +27,10 @@ export function parsePlanUsage(text) {
 /**
  * The limits that can stop what I do here, or null when there are none. One on a model I never ask for cannot.
  * @param {{ rows: { label: string, percent: number, resets: string | null }[] } | null} limits
+ * @param {(resets: string) => string} say how the app says that time: `backWords` in agent/claude.mjs
  */
-export function limitsHere(limits) {
-  const rows = (limits?.rows ?? []).filter((row) => !/\((?!all models|haiku|sonnet|opus)/i.test(row.label)).map((row) => ({ ...row, resets: row.resets?.replace(/\s*\(.*\)$/, "").replace(/(\d)([ap]m)\b/i, "$1\u00a0$2") ?? null }));
+export function limitsHere(limits, say) {
+  const rows = (limits?.rows ?? []).filter((row) => !/\((?!all models|haiku|sonnet|opus)/i.test(row.label)).map((row) => ({ ...row, resets: row.resets && say(row.resets.replace(/\s*\(.*\)$/, "")) }));
   return rows.length ? { rows } : null;
 }
 

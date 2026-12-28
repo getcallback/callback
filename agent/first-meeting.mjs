@@ -15,7 +15,7 @@ import { getCallbackRoot, getProfilePath, resolveTrackerPath, resolveTrackerPath
 import { NEW_TRACKER_CONTENT } from '../engine/tracker-parse.mjs';
 import { homeCurrency, moneyIn, moneyOf, readPay, sayMoney } from '../web/src/lib/money.mjs';
 import { hasLeft, setField, startInFull, startWhen } from '../web/src/lib/you/notes.mjs';
-import { answersFor, contactFrom, isDay, isNew, longDate, notesFor, officeWords, placeName, readForm, RIGHTS, rightWords, rulesFor, TRACKS } from '../web/src/lib/you/start.mjs';
+import { answersFor, contactFrom, isDay, isNew, longDate, notesFor, officeWords, placeName, readForm, RIGHTS, rightWords, rulesFor, TOLD, TRACKS } from '../web/src/lib/you/start.mjs';
 import { avoidCompany } from './companies.mjs';
 import { inHistory } from './contact.mjs';
 import { datedJob, isDates, jobsOf } from './cv-text.mjs';
@@ -27,7 +27,7 @@ import { readJson, readText, writeWhole } from './kits.mjs';
 import { marketOf } from './market.mjs';
 import { keepMeeting } from './questions.mjs';
 import { run } from './run.mjs';
-import { answerVisa, sameCountry } from './sponsor.mjs';
+import { answerVisa, sameCountry, wouldMove } from './sponsor.mjs';
 import { askInTalk, queuePlan } from './talk.mjs';
 import { keepKinds } from './wishes.mjs';
 import { addWork, startWorker } from './work.mjs';
@@ -249,10 +249,10 @@ export function questionsOf(m) {
   // The example is one of the figures beside it. One from another stage of a career tells someone new that this is not for them.
   const example = `Such as ${guesses.options[0]?.name ?? (homeCurrency(base) === 'INR' ? (isNew(facts) ? '8 LPA' : '45 LPA') : sayMoney(isNew(facts) ? 50_000 : 95_000, homeCurrency(base)))}`;
   const list = [
-    { id: 'work', name: 'Work', many: true, ask: 'What work should I look for?', why: 'I ticked what I see in your CV. Change it, or say it in your own words.', box: 'Something else, or more exactly',
+    { id: 'work', name: 'Work', many: true, ask: 'What work should I look for?', why: `I ticked what I see in ${m.file === TOLD ? TOLD : 'your CV'}. Change it, or say it in your own words.`, box: 'Something else, or more exactly',
       options: [...(intro.own ? [pick(`own:${intro.own.role}`, intro.own.role)] : []), ...[...TRACKS].sort((a, b) => rank(intro.tracks, a.id) - rank(intro.tracks, b.id)).map((t) => pick(t.id, t.name, t.about))],
       suggested: [...(intro.own ? [`own:${intro.own.role}`] : []), ...intro.tracks.slice(0, intro.own ? 1 : 2)], needed: !intro.tracks.length && !intro.own },
-    { id: 'where', name: 'Where', many: true, ask: 'Where do you want to work?', why: `${abroad ? `${whoSaid(m, abroad.quote)} “${abroad.quote}”, so I ticked that. ` : ''}Pick all you would say yes to. I start looking as soon as I know this.`, box: 'Another place, or more exactly',
+    { id: 'where', name: 'Where', many: true, ask: 'Where do you want to work?', why: `${abroad ? `${whoSaid(m, abroad.quote)} “${abroad.quote}”, so I ticked that. ` : ''}Pick all you would say yes to. I start looking as soon as I know this, and each search is a download of about 110 MB.`, box: 'Another place, or more exactly',
       options: [...goals, ...[...new Set([abroad?.country, ...facts.from, home])].filter((name) => name !== undefined).map((name) => pick(remoteTick(name, home), name ? `Remote, from ${placeName(name)}` : 'Remote')), ...cities.map((city) => pick(`city:${city}`, placeName(city))).filter(({ value }) => !goals.some((goal) => goal.value === value)), ...(home && !cities.includes(home) ? [anywhere(home)] : [])],
       suggested: abroad ? [`city:${abroad.country}`] : ['remote', ...(intro.city ? [`city:${intro.city}`] : [])], needed: !home },
     ...Object.keys(facts.permits).map((country) => {
@@ -333,6 +333,8 @@ export async function saveAnswer({ id, skipped = false, from, ...given }, root =
     const question = questionsOf(m).find((q) => q.id === id);
     if (!question) throw new Error('That question is no longer open.');
     let { picked = [], said = '' } = given;
+    // A year of two or of five figures is a slip of the hand. Without a word from me they would think that I know the day.
+    if (question.day && !skipped && given.ends && !(isDay(given.ends) && given.ends > '2000')) throw new Error('I need the whole day your permit ends: day, month and a year of four figures.');
     // An empty box is an answer only where a day stood in it.
     const ends = question.day && !skipped ? (isDay(given.ends) ? given.ends : given.ends === '' && question.day.value ? '' : undefined) : undefined;
     const before = m.answers[id];
@@ -416,8 +418,10 @@ export function viewMeeting(root = getCallbackRoot()) {
   };
 }
 
+/** Each new introduction finds something more to ask. After two answers what is still open waits for the questions that come later, or they never get past it. */
+const ROUNDS = 2;
 /** What I could not work out, on their CV or in my copy of it. One box answers all of it. */
-export const doubtsOf = ({ intro, cv }) => [...(intro?.unsure ?? []).map(({ what }) => what), ...(cv?.check ?? [])];
+export const doubtsOf = ({ intro, cv, fixes = [] }) => [...(fixes.filter(({ earlier }) => !earlier).length < ROUNDS ? intro?.unsure ?? [] : []).map(({ what }) => what), ...(cv?.check ?? [])];
 
 /** What they are told when I leave their street out. */
 const withoutStreet = (m, { contact }) => (contact.location === contactFrom(m.cv.markdown).location ? null : `Your CV gives your street. I will take it out and write only “${contact.location}”, because an employer needs no more before an offer.`);
@@ -475,7 +479,7 @@ export async function writeSetup(root, m, want) {
   // `work_in`: every country they would work in. Their cities alone do not say it, and a permit is only there once they answered.
   const { start } = m.answers ?? {};
   const left = m.intro?.employer && start && !start.skipped && (start.picked.includes(LEFT) || hasLeft(start.said));
-  const fields = [['location', 'work_in', Object.keys(want.permits)], ...(market ? [['language', 'modes_dir', market]] : []), ...Object.entries(permits).map(([name, value]) => ['location', name, value]), ...(guessed ? [['location', 'permit_guessed', true]] : []), ...(want.permitEnds ? [['location', 'permit_ends', want.permitEnds]] : []), ...(want.doctorate !== null ? [['candidate', 'doctoral_years', want.doctorate]] : []), ...(want.start ? [['cover_letter', 'start_from', want.start]] : []), ...(left ? [['cover_letter', 'left_company', m.intro.employer]] : [])];
+  const fields = [['location', 'work_in', Object.keys(want.permits)], ...(market ? [['language', 'modes_dir', market]] : []), ...Object.entries(permits).map(([name, value]) => ['location', name, value]), ...(guessed ? [['location', 'permit_guessed', true]] : []), ...(wouldMove(m.source ?? '') ? [['location', 'willing_to_relocate', true]] : []), ...(want.permitEnds ? [['location', 'permit_ends', want.permitEnds]] : []), ...(want.doctorate !== null ? [['candidate', 'doctoral_years', want.doctorate]] : []), ...(want.start ? [['cover_letter', 'start_from', want.start]] : []), ...(left ? [['cover_letter', 'left_company', m.intro.employer]] : [])];
   writeWhole(file, fields.reduce((made, [section, name, value]) => setField(made, section, name, value), text));
 }
 
@@ -518,7 +522,7 @@ export async function settle({ start = startWorker, without = false } = {}, root
 export async function begin({ text, file = null }, root = getCallbackRoot(), start = startSteps) {
   if (isSettled(root)) throw new Error('You are already set up. Change your CV on the You page.');
   mkdirSync(path.join(root, 'data'), { recursive: true });
-  const { answers } = await change((before) => ({ at: new Date().toISOString(), source: text, file, words: text.split(/\s+/).length, cv: null, intro: null, agreed: null, fixes: [], answers: Object.fromEntries(Object.entries(before?.answers ?? {}).filter(([id]) => !/^own\d/.test(id))), details: before?.details ?? {}, done: null, first: null, working: {}, problems: {} }), root);
+  const { answers } = await change((before) => ({ at: new Date().toISOString(), source: text, file, words: text.split(/\s+/).length, cv: null, intro: null, agreed: null, fixes: (before?.fixes ?? []).map((fix) => ({ ...fix, earlier: true })), answers: Object.fromEntries(Object.entries(before?.answers ?? {}).filter(([id]) => !/^own\d/.test(id))), details: before?.details ?? {}, done: null, first: null, working: {}, problems: {} }), root);
   return start([...COPY, ...Object.keys(answers).filter((id) => answers[id].said && !answers[id].read).map((id) => `answer:${id}`)], root);
 }
 

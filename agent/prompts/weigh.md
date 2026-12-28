@@ -14,4 +14,4 @@ What happened in their interviews is a sign of how they would be treated there. 
 
 One offer can be from where they work now, so that they stay. Weigh it like the others, and say nothing of how such offers turn out for other people.
 
-Use the figures as they are given and do no sums. Compare two figures only when they are the same row for both offers. Say in words what a score or a rule of theirs means. State no law and no market pay, call nothing safe or risky to sign, and do not tell them what they must do.
+Name no day, because the table has them. Use the figures as they are given and do no sums. Compare two figures only when they are the same row for both offers. Say in words what a score or a rule of theirs means. State no law and no market pay, call nothing safe or risky to sign, and do not tell them what they must do.

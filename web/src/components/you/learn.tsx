@@ -9,6 +9,8 @@ import { Button } from "@/components/ui/button";
 import { Fit } from "@/components/ui/fit";
 import { Note } from "@/components/ui/note";
 import { Press } from "@/components/ui/press";
+import { longDay } from "@/lib/interviews/words.mjs";
+import { whenBack } from "@/lib/when-back.mjs";
 import type { Gap, Gaps, LearningPlan } from "@/lib/you/types";
 import { Add } from "./add";
 
@@ -26,7 +28,7 @@ export function Learn({ at, gaps: { gaps, jobs }, plan }: { at: string; gaps: Ga
   const one = gaps.length === 1;
   const adviceFor = (gap: Gap) => plan?.plan.find((entry) => entry.skill === gap.skill);
   const planned = gaps.every((gap) => adviceFor(gap)?.course !== undefined);
-  const failed = problem ?? (work?.status === "failed" ? work.error : work?.status === "waiting" ? `${work.error} I will continue when it is back.` : null);
+  const failed = problem ?? (work?.status === "failed" ? work.error : work?.status === "waiting" ? `${work.error} I will continue ${whenBack(work.error)}.` : null);
   const look = async () => setProblem(await askAgent("skills", "all", "What to learn next"));
   return (
     <div className="max-w-reading">
@@ -36,7 +38,7 @@ export function Learn({ at, gaps: { gaps, jobs }, plan }: { at: string; gaps: Ga
       </div>
       {failed && !busy && <Note kind="problem" title={failed} className="mt-4" action={work?.status === "waiting" && <SwitchAccount />} />}
       {busy ? <p role="status" className="mt-4 text-sm text-quiet">{work?.step ?? "Starting"}. This takes a few minutes, and you can leave the page.</p>
-        : planned ? <p className="mt-4 text-sm text-quiet">{gaps.some((gap) => adviceFor(gap)?.course) ? `I opened each course on ${new Date(plan!.at).toLocaleDateString("en-GB", { day: "numeric", month: "long" })} to check that it is there.` : "I found no free course I could open."} <Press type="button" onClick={look} className="link">Look again</Press></p>
+        : planned ? <p className="mt-4 text-sm text-quiet">{gaps.some((gap) => adviceFor(gap)?.course) ? `I opened each course on ${longDay(plan!.at)} to check that it is there.` : "I found no free course I could open."} <Press type="button" onClick={look} className="link">Look again</Press></p>
           : <Button variant="secondary" className="mt-4" onClick={look}>Find a free course and a project for each</Button>}
     </div>
   );

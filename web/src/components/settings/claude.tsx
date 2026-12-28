@@ -16,14 +16,14 @@ export type Account = { installed: boolean; /** Claude Code has to be updated fi
 const Price = () => <>The cheapest, Claude Pro, costs 20 dollars a month before tax. <a href="https://claude.com/pricing" target="_blank" rel="noreferrer" className="link">See the prices</a></>;
 
 /** A command to run by hand, with a button that copies it. */
-function Command({ children }: { children: string }) {
+export function Command({ children }: { children: string }) {
   const [copied, setCopied] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const copy = async () => { const wrong = await copyText(children); setProblem(wrong); setCopied(!wrong); };
   return <>
     <div className="flex items-center gap-3 rounded-xl bg-fill py-1 pl-3 pr-1">
-      <code className="min-w-0 flex-1 overflow-x-auto whitespace-nowrap py-2 text-sm">{children}</code>
-      <Button variant="ghost" onClick={copy}>{copied ? "Copied" : "Copy"}</Button>
+      <code className="min-w-0 flex-1 break-words py-2 text-sm">{children}</code>
+      <Button variant="ghost" onClick={copy}>{copied ? "Copied" : "Copy"}<span className="sr-only">: {children}</span></Button>
     </div>
     {problem && <p role="alert" className="text-sm font-medium text-problem">{problem}</p>}
   </>;
@@ -128,7 +128,7 @@ export function Claude() {
                   <div key={label} className="grid grid-cols-ends gap-x-6">
                     <dt className="font-medium">{limitName(label)}</dt>
                     <dd className={left === 0 ? "font-semibold text-problem" : left <= 15 ? "font-semibold text-careful" : "font-semibold"}>{left ? `${left}% left` : "Used up"}</dd>
-                    {resets && <dd className="col-span-2 text-sm text-quiet">Starts again {resets}</dd>}
+                    {resets && <dd className="col-span-2 text-sm text-quiet">Starts again {/^\d/.test(resets) ? "at" : "on"} {resets}</dd>}
                   </div>
                 );
               })}

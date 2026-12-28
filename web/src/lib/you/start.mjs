@@ -66,7 +66,7 @@ export const rightWords = ({ where, can, needs }) => (can && needs ? `Your permi
 
 /** A real day, written YYYY-MM-DD. @param {string} day */
 export const isDay = (day) => /^\d{4}-\d{2}-\d{2}$/.test(day) && !Number.isNaN(Date.parse(day)) && new Date(day).toISOString().startsWith(day);
-/** @param {string} day */
+/** With its year always, for a text that is kept and read later. @param {string} day */
 export const longDate = (day) => new Date(`${day}T00:00`).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
 
 /** @param {number} days the most they would go in, each week */
@@ -92,10 +92,13 @@ export function contactFrom(cv) {
   };
 }
 
+/** Ten figures in a row are hard to read and to dial: "4165550142" is "416 555 0142". A number in groups stays as it is. @param {string} phone */
+export const spacedPhone = (phone) => phone.replace(/^(\+1|\+91)?-?([2-9]\d{2})(\d{3})(\d{4})$/, (_, code, ...parts) => [code, ...(code === "+91" ? [`${parts[0]}${parts[1].slice(0, 2)}`, `${parts[1].slice(2)}${parts[2]}`] : parts.slice(0, 3))].filter(Boolean).join(" "));
+
 const text = (/** @type {unknown} */ value, max = 200) => (typeof value === "string" ? value.replace(/\s+/g, " ").trim().slice(0, max) : "");
 const list = (/** @type {unknown} */ value) => (Array.isArray(value) ? [...new Set(value.map((entry) => text(entry)).filter(Boolean))].slice(0, 20) : []);
 /** What someone said, with the day they said it and what they were asked. @typedef {{ words: string, on: string, ask: string }} Said */
-const said = (/** @type {unknown} */ value) => (Array.isArray(value) ? value.flatMap((entry) => (entry?.words ? [{ words: text(entry.words, Infinity), on: text(entry.on, 10), ask: text(entry.ask) }] : [])) : []);
+const said = (/** @type {unknown} */ value) => (Array.isArray(value) ? value.flatMap((entry) => (entry?.words ? [{ words: text(entry.words, Infinity), on: text(entry.on, 10), ask: text(entry.ask, Infinity) }] : [])) : []);
 const days = (/** @type {unknown} */ value) => (typeof value === "number" && value >= 0 && value <= 365 ? Math.round(value) : null);
 
 /** Does this kind of work have the title they named? Each word of an entry starts a word of it. @param {{ titles: string[] }} track @param {string} title */
@@ -107,7 +110,7 @@ const has = ({ titles }, title) => titles.some((entry) => entry.split(" + ").eve
  */
 export function readForm(form) {
   const want = {
-    name: text(form.name), email: text(form.email), phone: text(form.phone), linkedin: text(form.linkedin), github: text(form.github), portfolio: text(form.portfolio), location: text(form.location),
+    name: text(form.name), email: text(form.email), phone: spacedPhone(text(form.phone)), linkedin: text(form.linkedin), github: text(form.github), portfolio: text(form.portfolio), location: text(form.location),
     country: text(form.country), /** Which of RIGHTS they gave for each country. */ permits: /** @type {Record<string, string>} */ (form.permits ?? {}), permitEnds: isDay(text(form.permitEnds)) ? text(form.permitEnds) : null, cities: list(form.cities), remote: form.remote === true, /** The countries their remote work would be done from. */ from: form.remote === true ? (list(form.from).length ? list(form.from) : [text(form.country)]) : [], /** The one their pay is asked for in. */ base: text(form.base) || text(form.country),
     tracks: list(form.tracks).flatMap((id) => TRACKS.filter((track) => track.id === id)), years: Number(form.years), /** How many of them were doctoral research. Null without a doctorate. */ doctorate: typeof form.doctorate === "number" ? form.doctorate : null, goal: text(form.goal), payWords: text(form.payWords, 300), floor: text(form.floor), office: days(form.office),
     // Worded like the ones habits.mjs adds, so a job is held to it in the same way.
@@ -123,7 +126,7 @@ export function readForm(form) {
   if (others.length) want.tracks.unshift({ id: "named", name: others.join(", "), about: "In their own words", roles: others, titles: others });
   if (!want.tracks.length) return { error: "Pick at least one kind of work." };
   if (!want.name) return { error: "Tell me your name." };
-  if (!/^\S+@\S+\.\S+$/.test(want.email)) return { error: "That email address does not look right." };
+  if (!/^\S+@\S+\.\S+$/.test(want.email)) return { error: want.email ? "That email address does not look right." : "I need your email address for your CV." };
   if (!want.country) return { error: "Tell me which country you work from." };
   if (!want.remote && !want.cities.length) return { error: "Add a city, or say you will work remotely." };
   if (form.years === "" || !Number.isFinite(want.years) || want.years < 0 || want.years > 60) return { error: "Give your years of experience as a number." };

@@ -99,6 +99,7 @@ const BY_NAME = new Map([
 ]);
 // "$" and "kr" are money of more than one country, so the place says which.
 const DOLLARS = ["USD", "CAD", "AUD", "NZD", "SGD", "HKD"];
+const LED = new RegExp(`(?<![a-z])(${DOLLARS.join("|")})\\s?$`, "i");
 const KRONER = ["SEK", "NOK", "DKK", "ISK"];
 const PESOS = ["MXN", "COP", "CLP", "ARS", "PHP"];
 // Rupees and lakhs are India's unless the place says another.
@@ -225,6 +226,22 @@ export const namesPay = (text) => moneyIn(text).some(({ bare }) => !bare);
 /** Whether a message is the offer itself: a letter often lists its amounts in a table, with the currency once or not at all. @param {string} text */
 export const holdsOffer = (text) => namesPay(text) || (text.match(/\b\d{1,3}(?:,\d{2,3})+\b/g)?.length ?? 0) > 2;
 
+const STILL = "The offer before this message. It still holds, except for what the message changes:";
+/** The parts of an offer that a message changed: the message, and under it the offer it is about. @param {string} text */
+export const partsOf = (text) => text.split(STILL).map((part) => part.trim());
+/**
+ * What to read when a company answers an offer. A message that is much shorter than the letter, or has far fewer amounts in it, names only what changes, and read alone it would seem to take all the rest away.
+ * @param {string} message @param {string | undefined} offer
+ */
+export function asChanged(message, offer) {
+  const letter = offer ? partsOf(offer).at(-1) ?? "" : "";
+  const amounts = (/** @type {string} */ text) => moneyIn(text).filter(({ low, bare }) => !bare || low >= 10_000).length;
+  return message.length < letter.length * 0.6 || amounts(message) < amounts(letter) / 2 ? `${message.trim()}\n\n${STILL}\n\n${offer?.trim()}` : message;
+}
+
+/** Whether a message that came after an offer is a new version of it: a whole letter, or a few words with a figure that the offer does not have. @param {string} message @param {string} [offer] */
+export const isNewVersion = (message, offer = "") => holdsOffer(message) && (asChanged(message, offer) === message || moneyIn(message).some(({ low, bare }) => !bare && !moneyIn(offer).some((known) => known.low === low || known.high === low)));
+
 /** Every amount in a text that is not a count, with where it stands. @param {string} text @param {string | null} [home] the currency of the place it is about */
 export function moneyIn(text, home = null) {
   const all = String(text);
@@ -236,14 +253,16 @@ function mentionsIn(all, quiet, home) {
   const single = [...quiet.matchAll(AMOUNT)].map((match) => {
     const [whole, before, number, word = "", after] = match;
     const unit = word.toLowerCase();
-    const [one, other] = [codeOf(before, home), codeOf(after, home)];
+    // "CAD $125,000" says the country first.
+    const led = before === "$" && !after ? quiet.slice(0, match.index).match(LED)?.[1] : undefined;
+    const [one, other] = [codeOf(before, home), codeOf(after ?? led, home)];
     const lakhs = /^(?:l|c)/.test(unit);
     // "$145,000 CAD" is Canadian. Two that differ in any other way make no sense, and neither do lakhs of euros.
     const currency = other && (before === "$" || !one) ? other : one ?? (lakhs ? lakhsIn(home) : null);
     const n = plainNumber(number, Boolean(unit));
     // "30 mil euros" is thirty thousand, and "$1.2 mil" is a million: the word alone does not say.
     const odd = (one && other && one !== other && before !== "$") || (lakhs && (!LAKHS.includes(currency ?? "") || /^\d+,\d{1,2}$/.test(number))) || (/^mil(?:le)?$/.test(unit) && currency !== "EUR" && currency !== "BRL");
-    return { at: match.index, end: match.index + whole.trimEnd().length, n, unit, times: /^mil/.test(unit) && !/^milli/.test(unit) ? 1e3 : TIMES[unit[0]] ?? 0, currency, wrong: Boolean(odd), open: /\+/.test(whole + (quiet[match.index + whole.trimEnd().length] ?? "")), sign: Boolean(before ?? after) };
+    return { at: match.index, end: match.index + whole.trimEnd().length, n, unit, times: /^mil/.test(unit) && !/^milli/.test(unit) ? 1e3 : TIMES[unit[0]] ?? 0, currency, wrong: Boolean(odd), open: /\+/.test(whole + (quiet[match.index + whole.trimEnd().length] ?? "")), sign: Boolean(before ?? after), plain: before === "$" && !other };
   });
   /** @type {Mention[]} */
   const mentions = [];
@@ -262,12 +281,14 @@ function mentionsIn(all, quiet, home) {
       // The unit is said once: "55 to 70 lakh", "$120-150k".
       const [a, b] = [first.times || (first.n <= second.n && second.times) || 0, second.times || (second.n < 1000 && first.n <= second.n && first.times) || 0];
       const [low, top] = [first.n * (a || 1), second.n * (b || 1)];
-      if (!(low > top) && !(first.currency && second.currency && first.currency !== second.currency)) {
+      // "$125,320 - $142,783 CAD": the country is said once too, and a "$" with nothing beside it takes it.
+      const [from, to] = [[first, second], [second, first]].map(([one, other]) => (one.plain && !other.plain && DOLLARS.includes(other.currency ?? "") ? other.currency : one.currency));
+      if (!(low > top) && !(from && to && from !== to)) {
         i += 1;
         next = single[i + 1];
         const ended = whole(second);
-        first = { ...first, times: a, unit: first.unit || (a ? second.unit : "") };
-        high = { ...ended, times: b, unit: second.unit || (b ? first.unit : "") };
+        first = { ...first, currency: from, times: a, unit: first.unit || (a ? second.unit : "") };
+        high = { ...ended, currency: to, times: b, unit: second.unit || (b ? first.unit : "") };
         last = high;
       }
     }
@@ -367,7 +388,7 @@ export function readPay(text, { home = null, own = false, prefer = "fixed" } = {
   const part = quiet.match(/(?<![a-zà-öø-ɏ])(?:fixed|base)(?![a-zà-öø-ɏ])/i)?.[0].toLowerCase();
   // India counts by the year. Elsewhere a month's pay stays one, because a year can hold 12, 13 or 14 of them.
   // Thousands they marked in their own way stay so: to somebody in Portugal, "38,000" is 38.
-  const typed = own && currency !== "INR" && !one.unit && /\d[.’'\s]\d{3}(?!\d)/.test(one.said) ? `${one.sign ? "" : CURRENCY[currency].sign ?? `${currency} `}${one.said}` : null;
+  const typed = own && currency !== "INR" && !one.unit && /\d[.’'\s]\d{3}(?!\d)/.test(one.said) ? (one.sign ? one.said : currency === "EUR" ? `${one.said} €` : `${CURRENCY[currency].sign ?? `${currency} `}${one.said}`) : null; // where they mark thousands that way, the euro stands behind
   const words = [typed ? `${typed}${per === "year" ? "" : ` ${PER_WORDS[per]}`}` : per === "year" || currency === "INR" ? sayMoney(low, currency, high) : sayPay(said, currency, per), covers === "fixed" ? part : ""].filter(Boolean).join(" ");
   return { low, high, most, currency, per, said, covers: /** @type {Pay["covers"]} */ (covers), open: Boolean(open), words, rest: `${all.slice(0, one.at)} ${all.slice(one.at + one.said.length)}` };
 }

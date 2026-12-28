@@ -5,7 +5,7 @@ import { ArrowDown, ArrowUp, Eye, EyeOff } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Tabs } from "@/components/ui/tabs";
 import { AMOUNTS } from "@/lib/cv-page/design.mjs";
-import { addTo, moveItem } from "@/lib/cv-page/edits.mjs";
+import { moveItem } from "@/lib/cv-page/edits.mjs";
 import { onPage, orderOf, usualName } from "@/lib/cv-page/paper.mjs";
 import type { Cv, Design } from "@/lib/cv-page/types";
 import { Colours } from "./colours";
@@ -32,10 +32,10 @@ const CHOICES: [Choice, string, [string, string][]][] = [
   ["links", "Links", [["line", "Underlined"], ["plain", "Plain"]]],
 ];
 
-const small = "press grid size-8 shrink-0 place-items-center rounded-lg text-quiet hover:bg-fill hover:text-ink disabled:opacity-35 finger:size-11";
+const small = "press grid size-8 shrink-0 place-items-center rounded-lg text-quiet hover:bg-fill hover:text-ink aria-disabled:opacity-35 finger:size-11";
 
 /** How the whole page looks, next to what it says. What they pick on the page has its tools over the page. */
-export function LookPanel({ cv, main, onChange }: { cv: Cv; /** The CV all the others start from. */ main: boolean; onChange: (cv: Cv, path?: string | null) => void }) {
+export function LookPanel({ cv, main, onChange, onAdd }: { cv: Cv; /** The CV all the others start from. */ main: boolean; onChange: (cv: Cv, path?: string | null) => void; onAdd: () => void }) {
   const design: Design = cv.design ?? {};
   const set = (key: keyof Design, value: Design[keyof Design]) => onChange({ ...cv, design: { ...design, [key]: value } }, `design.${key}`); // one pull of a slider is one step to undo
   const order = orderOf(cv);
@@ -93,15 +93,15 @@ export function LookPanel({ cv, main, onChange }: { cv: Cv; /** The CV all the o
           return (
             <li key={key} className="flex items-center gap-1 text-sm">
               <span className={shown ? "min-w-0 flex-1 truncate" : "min-w-0 flex-1 truncate text-quiet line-through"}>{name}</span>
-              {at >= 0 && <button type="button" aria-label={`Move ${name} up`} disabled={!to(-1)} onClick={() => move(-1)} className={small}><ArrowUp aria-hidden className="size-4" /></button>}
-              {at >= 0 && <button type="button" aria-label={`Move ${name} down`} disabled={!to(1)} onClick={() => move(1)} className={small}><ArrowDown aria-hidden className="size-4" /></button>}
+              {at >= 0 && <button type="button" aria-label={`Move ${name} up`} aria-disabled={!to(-1)} onClick={() => to(-1) && move(-1)} className={small}><ArrowUp aria-hidden className="size-4" /></button>}
+              {at >= 0 && <button type="button" aria-label={`Move ${name} down`} aria-disabled={!to(1)} onClick={() => to(1) && move(1)} className={small}><ArrowDown aria-hidden className="size-4" /></button>}
               {/* A CV has their work on it. */}
-              <button type="button" aria-label={`${shown ? "Hide" : "Show"} ${name}`} title={shown ? "Hide" : "Show"} disabled={key === "experience"} onClick={() => onChange({ ...cv, hidden: shown ? [...(cv.hidden ?? []), key] : cv.hidden?.filter((one) => one !== key) })} className={small}>{shown ? <Eye aria-hidden className="size-4" /> : <EyeOff aria-hidden className="size-4" />}</button>
+              <button type="button" aria-label={`${shown ? "Hide" : "Show"} ${name}`} title={shown ? "Hide" : "Show"} aria-disabled={key === "experience"} onClick={() => key !== "experience" && onChange({ ...cv, hidden: shown ? [...(cv.hidden ?? []), key] : cv.hidden?.filter((one) => one !== key) })} className={small}>{shown ? <Eye aria-hidden className="size-4" /> : <EyeOff aria-hidden className="size-4" />}</button>
             </li>
           );
         })}
       </ul>
-      <Button size="sm" variant="secondary" className="mt-3" onClick={() => onChange(addTo(cv, "own").cv)}>Add a section of your own</Button>
+      <Button size="sm" variant="secondary" className="mt-3" onClick={onAdd}>Add a section of your own</Button>
 
       {changed && <div className="mt-8 border-t border-line pt-4"><Button size="sm" variant="ghost" className="-ml-3" onClick={() => onChange({ ...cv, design: undefined, marks: undefined })}>Back to the usual look</Button></div>}
     </div>

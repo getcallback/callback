@@ -2,8 +2,8 @@
 
 import { elsewhere, shortPlace, siteText, withBars } from "./one-row.mjs";
 
-/** Sheet sizes in CSS px, 96 to the inch. The printer makes the 793.7 px of A4 whole, and a row can end on that half pixel. */
-export const SHEETS = { a4: { width: 794, height: (297 / 25.4) * 96 }, letter: { width: 816, height: 1056 } };
+/** Sheet sizes in CSS px, 96 to the inch. */
+export const SHEETS = { a4: { width: (210 / 25.4) * 96, height: (297 / 25.4) * 96 }, letter: { width: 816, height: 1056 } };
 
 const SECTION_NAMES = { summary: "Professional Summary", competencies: "Core Competencies", experience: "Work Experience", projects: "Projects", education: "Education", certifications: "Certifications", awards: "Awards & Honors", skills: "Skills" };
 
@@ -91,7 +91,7 @@ export function toMarkdown(runs) {
     for (; i < merged.length && merged[i].bold === bold; i += 1) {
       const { em, href } = merged[i];
       const text = bold ? merged[i].text.replaceAll("*", "") : merged[i].text;
-      const word = em ? `_${text}_` : text;
+      const word = em ? text.replace(/\S(?:[^]*\S)?/, "_$&_") : text; // a space inside the marks makes them plain signs
       inner += !href || /[[\]]/.test(word) ? word : `[${word}](${inMarkdown(href)})`; // a link cannot begin on words in square brackets
     }
     out += bold && inner ? `**${inner}**` : inner;

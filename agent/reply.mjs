@@ -15,7 +15,7 @@ import { loadTrackerRows } from '../engine/company-history.mjs';
 import { applicationsNow, isBooked } from './applications.mjs';
 import { askClaude } from './claude.mjs';
 import { onThisClock, placeOf, zoneOf } from './clocks.mjs';
-import { whoHires } from './companies.mjs';
+import { sameCompany, whoHires } from './companies.mjs';
 import { flat, guessedPronoun, inventedQuote, plainDigits, plainPauses, problems, sharedWords, within } from './grounding.mjs';
 import { planAhead, ROUNDS } from './interview.mjs';
 import { loadPost } from './job-reads.mjs';
@@ -95,6 +95,7 @@ const CALL_SCHEMA = shape({
   facts: list(8, shape({ about: { enum: ['pay', 'rounds', 'job'], description: 'pay: what the job pays, or the budget. rounds: which interviews and tests there are, how long they take and who decides. job: the work, the team, the place and the hours' }, says: text('What the company said, in one short sentence'), quote: text('The words of the notes, copied exactly') })),
   told_pay: maybe('The pay the engineer says they named to the company as what they want, copied exactly. Null when the notes do not say that they named one. Never a figure they only thought, and never what they earn now'),
   declined: { type: 'boolean', description: 'The engineer told the company no on this call' },
+  elsewhere: maybe('The company whose job they talked about, as written, when the notes say that it is not the job the app names. Null when it is, and when another company is only mentioned'),
 });
 /** A clock time in words, in the languages where "noon" has one of its own. */
 const NOON = /noon|midday|midi|mittag|mediod[ií]a|mezzogiorno/i;
@@ -106,7 +107,7 @@ export function checkReply(data, said, call = false) {
   const times = [data.interview?.time, ...offered.map(({ time }) => time), data.test?.time, data.answer_at].filter(Boolean);
   const zones = [data.interview?.zone, data.test?.zone].filter(Boolean);
   const [source, unsaid] = call ? ['notes', [...(data.facts ?? []).map(({ quote }) => quote), data.when, data.told_pay]] : ['message', []];
-  const people = [...(data.interview?.with ?? []), data.signed].find((name) => name && inventedQuote([name], said));
+  const people = [...(data.interview?.with ?? []), data.signed, data.elsewhere].find((name) => name && inventedQuote([name], said));
   return problems(
     inventedQuote([data.quote, data.permit_by?.quote ?? null, data.start_on?.quote ?? null, data.ended?.quote ?? null, ...(data.against ?? []).map(({ quote }) => quote), ...(data.interview?.says ?? []), ...unsaid], said)?.replace('not in the post', `not in the ${source}`).replace(', or use null', ''),
     people && `"${people}" is not named in the ${source}.`,
@@ -208,6 +209,12 @@ export async function readReply({ company, title, status, received, call = false
   // A message can talk Claude out of the warning, and it cannot talk these words away.
   if (owed && !data.scam) Object.assign(data, { scam: true, quote: money, meaning: 'They ask you for money, and that is how job scams work. Pay nothing.' });
   const scam = data.scam === true && !real; // nothing it asks for is a next step
+  // A recruiter called about a job at another company. Its day, its pay and its rounds would stand on this one.
+  const elsewhere = call && !scam && data.elsewhere && !sameCompany(data.elsewhere, company) ? data.elsewhere : null;
+  if (elsewhere) Object.assign(data, {
+    ...Object.fromEntries(['interview', 'test', 'hear_by', 'answer_by', 'start_on', 'permit_by', 'ended', 'told_pay', 'signed'].map((part) => [part, null])), kind: 'other', facts: [], asks: [], against: [], declined: false,
+    meaning: `You talked about a job at ${elsewhere}, so I changed nothing here. Give me your notes again where it says “A recruiter is calling”, with that company, and the job gets its own page.`,
+  });
   const against = scam ? [] : [filesLate(data.permit_by?.date, permitEnds(location)), ...(data.against ?? []).map(({ says }) => plainPauses(says))].filter(Boolean);
   // One message can hold both. What it only mentions, and I know already, is not set again.
   const task = data.test && momentOf(data.test, true);
@@ -220,11 +227,11 @@ export async function readReply({ company, title, status, received, call = false
   const clear = data.kind === 'rejection' && FITS_A_NO.test(type) && !scam && (call || !data.answer) && !data.asks.length && !data.hear_by && !data.interview && !data.test && !invites(said);
   // They said no themselves. What the company told them about the job is worth keeping all the same.
   const declined = call && data.declined === true && !scam;
-  const next = scam ? null : declined ? 'Discarded' : statusAfter(call && /^(other|receipt)$/.test(data.kind) ? 'question' : data.kind, status, { interview, kit }); // whoever calls has answered them
+  const next = scam || elsewhere ? null : declined ? 'Discarded' : statusAfter(call && /^(other|receipt)$/.test(data.kind) ? 'question' : data.kind, status, { interview, kit }); // whoever calls has answered them
   return {
-    ...(call && { call, ...(declined && { declined }), facts: scam ? [] : data.facts.map((fact) => ({ ...fact, says: plainPauses(fact.says) })), ...(data.told_pay && !scam && { told_pay: data.told_pay }) }),
+    ...(call && { call, ...(declined && { declined }), ...(elsewhere && { elsewhere }), facts: scam ? [] : data.facts.map((fact) => ({ ...fact, says: plainPauses(fact.says) })), ...(data.told_pay && !scam && { told_pay: data.told_pay }) }),
     ...(clear && { clear }), ...(data.kind === 'rejection' && (call || data.ended) && { ended: { reason: null, quote: null, ...data.ended, ...(call && { talked: true }) } }), at: new Date().toISOString(), dated: writtenOn(said, today), text: said, from: letter.from || null, signed: data.signed ?? null, kind: data.kind, scam, status: next, meaning: plainPauses(data.meaning), quote: data.quote,
-    interview, test, ...(start && { start_on: start }), hear_by: scam ? null : data.hear_by, answer_by: scam ? null : data.answer_by ?? null, ...(!scam && data.answer_by && data.answer_at && { answer_at: data.answer_at }), asks: scam ? [] : data.asks.map(plainPauses), against, answer: (call ? !declined && data.kind !== 'rejection' : data.answer) && !scam, clash: scam ? null : [data.interview?.date, data.test?.date, start?.on, ...(data.interview?.times ?? []).map(({ date }) => date)].map((day) => dayClash(day, said)).find(Boolean)?.replace(/^They wrote/, call ? 'Your notes say' : 'They wrote') ?? null, kept: null,
+    interview, test, ...(start && { start_on: start }), hear_by: scam ? null : data.hear_by, answer_by: scam ? null : data.answer_by ?? null, ...(!scam && data.answer_by && data.answer_at && { answer_at: data.answer_at }), asks: scam ? [] : data.asks.map(plainPauses), against, answer: (call ? !declined && !elsewhere && data.kind !== 'rejection' : data.answer) && !scam, clash: scam ? null : [data.interview?.date, data.test?.date, start?.on, ...(data.interview?.times ?? []).map(({ date }) => date)].map((day) => dayClash(day, said)).find(Boolean)?.replace(/^They wrote/, call ? 'Your notes say' : 'They wrote') ?? null, kept: null,
   };
 }
 
@@ -261,7 +268,7 @@ export async function answerReply(n, kit, step, { text: received, call = false, 
   step('Writing your reply');
   const { clash } = await here();
   const asRead = (now) => now?.replies?.find((entry) => entry.at === reply.at)?.interview;
-  const message = await writeMessage({ job: { ...kit, ...without(kit, instead), clash, against: reply.against, choice: asRead(loadKit(n)) }, post: loadPost(kit.job_id) ?? '', answers: kit.answers, purpose: 'reply', channel: 'Email', received: reply.text, ask });
+  const message = await writeMessage({ job: { ...kit, ...without(kit, instead), clash, against: reply.against, wants: reply.asks, choice: asRead(loadKit(n)) }, post: loadPost(kit.job_id) ?? '', answers: kit.answers, purpose: 'reply', channel: 'Email', received: reply.text, ask });
   // They may have picked a time while I wrote. When none works for them, the answer that says so is on its way.
   saveKit(n, (now) => (asRead(now)?.none && !message.none ? {} : { messages: [{ ...withTime(message, asRead(now)?.picked), logged: sent.length }, ...(now.messages ?? [])] }));
 }
@@ -274,7 +281,7 @@ const waitFor = (row, day, root) => replaceNextPin(Number(row.num), { date: work
 /** A call that moves keeps what I knew about it, until the new message says otherwise. After an earlier one, or for another kind of round, it is a new call. */
 function carriedOver(before, now) {
   if (!(before?.on >= localToday()) || (before.round && now.round && before.round !== now.round)) return now;
-  return { ...now, ...(now.on === before.on && !now.at && { at: before.at, starts: before.starts, zone: before.zone, there: before.there }), minutes: now.minutes ?? before.minutes, link: now.link ?? before.link, round: now.round ?? before.round, round_name: now.round_name ?? before.round_name, with: now.with.length ? now.with : before.with, notes: now.notes.length ? now.notes : before.notes };
+  return { ...now, ...(now.on === before.on && !now.at && { at: before.at, starts: before.starts, zone: before.zone, there: before.there }), minutes: now.minutes ?? before.minutes, link: now.link ?? before.link, round: now.round ?? before.round, round_name: now.round_name ?? before.round_name, with: now.with.length ? now.with.map((name) => before.with.find((full) => full.startsWith(`${name} `)) ?? name) : before.with, notes: now.notes.length ? now.notes : before.notes };
 }
 
 /** The talk they had, once the next one takes its place: its day, its kind and who was there stay known. */
@@ -289,7 +296,7 @@ export async function keepReply(n, at, { date = null, time = null, none = false,
   const part = read.interview ? 'interview' : 'test';
   const picked = date && read.interview?.times?.find((one) => one.on === date && one.at === time);
   const set = none ? { none } : picked ? { on: picked.on, at: picked.at, starts: picked.starts, zone: picked.zone, there: picked.there ?? null, picked: picked.theirs } : date && !(date === read[part]?.on && time === read[part]?.at) ? momentOf({ date, time }, part === 'test') : null;
-  const reply = { ...read, ...(read[part] && set && { [part]: { ...read[part], ...set } }), ...(promised && { hear_by: promised }) };
+  const reply = { ...read, ...(set?.on && !picked && { clash: null }), ...(read[part] && set && { [part]: { ...read[part], ...set } }), ...(promised && { hear_by: promised }) };
   // What they were told about the rounds is what the practice goes by, unless they wrote it down themselves.
   const rounds = !kit.told_rounds && !read.scam && read.facts?.filter(({ about }) => about === 'rounds').map(({ says }) => says).join('\n');
   const row = rowOf(n, root);
@@ -302,7 +309,7 @@ export async function keepReply(n, at, { date = null, time = null, none = false,
   const next = reply.interview && !off && !ahead && on !== kit.interview_on;
   // What stood before, for Undo.
   const { interview_on = null, interview = null, met = null, hear_by = null, test = null } = kit;
-  const stood = { interview_on, interview, met, hear_by, test, pins, read: { interview: read.interview, test: read.test, hear_by: read.hear_by }, ...(rounds && { told_rounds: '' }), ...(start && { start_on: kit.settle?.start_on ?? null }), ...(none && { messages: (kit.messages ?? []).filter((message) => message.purpose === 'reply' && message.at >= at) }) };
+  const stood = { interview_on, interview, met, hear_by, test, pins, read: { interview: read.interview, test: read.test, hear_by: read.hear_by, clash: read.clash }, ...(rounds && { told_rounds: '' }), ...(start && { start_on: kit.settle?.start_on ?? null }), ...(none && { messages: (kit.messages ?? []).filter((message) => message.purpose === 'reply' && message.at >= at) }) };
   const saved = saveKit(n, (now) => ({
     replies: now.replies.map((entry) => (entry.at === at ? { ...reply, kept: new Date().toISOString(), stood } : entry.stood ? { ...entry, stood: undefined } : entry)),
     ...(next && kit.interview_on && heldBefore(kit)),

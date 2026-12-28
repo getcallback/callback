@@ -7,7 +7,7 @@ import { Points } from "@/components/interviews/pane";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Note } from "@/components/ui/note";
 import type { Application, Kit, Person } from "@/lib/agent/types";
-import { TEST_REPLY } from "@/lib/applications.mjs";
+import { LATE_TEST, TEST_REPLY } from "@/lib/applications.mjs";
 import { aiRule, briefOf } from "@/lib/their-task.mjs";
 import { Band, send, today } from "./band";
 import { Send, SentToday } from "./message";
@@ -38,7 +38,7 @@ export function TestPart({ application, kit, test, main, beside }: { application
   const next = missing ? "again" : test.check ? "send" : !test.plan ? "plan" : aiRule(brief)?.bans ? "send" : "check";
   const look = (what: typeof next) => (main && next === what ? "primary" : "secondary");
   const band = (
-      <Band title={due && !/no deadline/.test(due) ? `The test from ${company} is ${application.test!.hours_left! < 0 ? "" : "due "}${due}.` : `${company} sent you a test.`} why={test.what}>
+      <Band title={due && !/no deadline/.test(due) ? `The test from ${company} is ${application.test!.hours_left! < 0 ? "" : "due "}${due}.` : `${company} sent you a test.`} why={(application.test?.hours_left ?? 0) < 0 ? `${LATE_TEST} ${test.what}` : test.what}>
         {wrong && <Note kind="problem" title={wrong} />}
         <div className="flex flex-wrap items-center gap-2">
           {!test.plan && <Button variant={look("plan")} disabled={busy} onClick={plan}>{busy ? "Planning it" : "Plan it with me"}</Button>}

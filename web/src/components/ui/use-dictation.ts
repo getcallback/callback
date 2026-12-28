@@ -55,11 +55,15 @@ export function useDictation() {
   const supported = useSyncExternalStore(() => () => {}, () => Boolean(speech()), () => false);
   const [listening, setListening] = useState(false);
   const [seconds, setSeconds] = useState(0);
+  /** Words came. Without any, the box holds only what they typed. */
+  const [heard, setHeard] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [way, setWay] = useState<Way | null>(null);
   const running = useRef<Run>(null);
   /** The one started last. After a stop its last words can still come. */
   const latest = useRef<Run>(null);
+  /** While it puts what it heard in the box, so that a page can tell this from typing. */
+  const writing = useRef(false);
 
   /** Stop. The last words can still come. */
   const stop = useCallback(() => {
@@ -120,7 +124,11 @@ export function useDictation() {
     let began = Date.now();
     recognition.onready = (ready) => setWay(ready ? "mac" : "getting");
     recognition.onresult = ({ results }) => {
-      if (!run.closed && !el.readOnly && !el.disabled) write(Array.from(results, (result) => result[0].transcript.trim()).join(" "), running.current !== run);
+      if (run.closed || el.readOnly || el.disabled) return;
+      writing.current = true;
+      write(Array.from(results, (result) => result[0].transcript.trim()).join(" "), running.current !== run);
+      writing.current = false;
+      setHeard(true);
     };
     recognition.onerror = ({ error }) => { if (error !== "no-speech" && (error !== "aborted" || Date.now() - began < SILENCE_MS)) fail(error); };
     // A browser stops by itself after a pause. Thinking in silence is part of it, so carry on.
@@ -162,5 +170,5 @@ export function useDictation() {
   }, [problem]);
   useEffect(() => () => { const run = running.current; running.current = null; run?.recognition?.abort(); }, []);
 
-  return { box, supported, listening, seconds, problem, way, /** Where the sound goes. */ where: way && whereWords(way, typeof navigator === "undefined" ? { userAgent: "" } : navigator), start, stop, finish };
+  return { box, writing, supported, listening, seconds, heard, problem, way, /** Where the sound goes. */ where: way && whereWords(way, typeof navigator === "undefined" ? { userAgent: "" } : navigator), start, stop, finish };
 }

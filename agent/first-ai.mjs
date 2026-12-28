@@ -11,11 +11,11 @@ import { localToday } from '../engine/lib/local-today.mjs';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
 import { homeCurrency, inDigits, moneyOf, readPay } from '../web/src/lib/money.mjs';
 import { namedNotice, startInFull, startWhen } from '../web/src/lib/you/notes.mjs';
-import { isDay, RIGHTS, TRACKS, yearsWords } from '../web/src/lib/you/start.mjs';
+import { isDay, RIGHTS, TOLD, TRACKS, yearsWords } from '../web/src/lib/you/start.mjs';
 import { askClaude } from './claude.mjs';
 import { change, factsOf, KINDS, guessesFor, loadMeeting, payGuess, questionsOf, startLooking } from './first-meeting.mjs';
 import { flat, inventedNumber, inventedQuote, nameIn, plainDigits, plainPauses, problems } from './grounding.mjs';
-import { firstCv, fullYears, importCv, leftOff } from './grow.mjs';
+import { firstCv, fullYears, importCv, leftOff, notToldYet } from './grow.mjs';
 import { codesOf, yearsWorked } from './person.mjs';
 import { list, shape } from './schema.mjs';
 import { problemOf } from './work.mjs';
@@ -133,30 +133,32 @@ export function checkAnswer(read, said, country, { today = localToday(), known =
 }
 
 /** What they said about the introduction, with the questions of mine that stood beside the box: "seven" says nothing without them. */
-const theirWords = (fixes) => fixes.map(({ asked = [], words }) => (asked.length ? `You asked: ${asked.join(' ')}\nThey said: ${words}` : words)).join('\n');
+const theirWords = (fixes) => fixes.map(({ asked = [], words, earlier }) => `${earlier ? 'About the CV they gave before this one: ' : ''}${asked.length ? `You asked: ${asked.join(' ')}\nThey said: ${words}` : words}`).join('\n');
 
 export async function copy(root, ask = askClaude) {
-  const { source, fixes, cv: before } = loadMeeting(root);
-  // What they put right since the last copy. It goes into that copy, which may hold changes they made by hand.
-  const theirs = before ? theirWords(fixes.slice(before.fixed ?? 0)) : '';
+  const { source, file, fixes, cv: before } = loadMeeting(root);
+  // What they put right since the last copy. It goes into that copy, which may hold changes they made by hand. With another CV it is all they put right in the one before.
+  const theirs = theirWords(fixes.slice(before?.fixed ?? 0));
   if (before && !theirs) return; // they put it in by hand meanwhile, and a new copy would undo that
   // A cv.md in our own layout is a copy already.
-  const made = theirs ? await importCv(before.markdown, ask, theirs) : /^# CV -- \S/.test(source) && firstCv(source) ? { markdown: source, check: [] } : await importCv(source, ask);
-  const cv = { ...made, fixed: fixes.length, check: [...made.check, ...leftOff(theirs ? made.markdown : source, made.markdown, made.check)] };
+  const made = theirs ? await importCv(before?.markdown ?? source, ask, theirs) : /^# CV -- \S/.test(source) && firstCv(source) ? { markdown: source, check: [] } : await importCv(source, ask);
+  const cv = { ...made, fixed: fixes.length, check: [...made.check, ...leftOff(theirs && before ? made.markdown : source, made.markdown, made.check)] };
   // The first application is written from a job or a project, so without one I would only get stuck later.
   if (!firstCv(cv.markdown)) throw Object.assign(new Error('I need one job, project or piece of coursework to write your CV from. Tell me one, and what you used for it.'), { more: true });
+  if (file === TOLD && !before && !theirs) cv.check.push(...notToldYet(cv.markdown)); // once, and never again when they leave it out
   await change((m) => (m.source === source && m.cv?.markdown === before?.markdown ? { cv, fixes: m.fixes.map((fix) => ({ on: localToday(), ...fix })) } : null), root);
 }
 
 async function introduce(root) {
-  const { source, fixes } = loadMeeting(root);
+  const { source, file, fixes } = loadMeeting(root);
   const theirs = theirWords(fixes);
   const intro = await askClaude({
     task: 'first_meeting', system: readFileSync(path.join(HERE, 'prompts', 'first-introduce.md'), 'utf8'), schema: INTRO_SCHEMA,
     prompt: `Today is ${new Date().toLocaleDateString('en-GB', { month: 'long', year: 'numeric' })}. The kinds of work:\n${TRACKS.map(({ id, name, about }) => `- ${id}: ${name}. ${about}`).join('\n')}\n\n<cv>\n${source}\n</cv>${theirs ? `\n\n<their_words>\n${theirs}\n</their_words>` : ''}`,
     check: (made) => checkIntro(made, source, theirs),
   });
-  await change((m) => (m.source === source ? { intro: { ...intro, text: plainPauses(intro.text), proof: plainPauses(intro.proof), years: yearsWorked(intro.jobs), doctorate: doctorateIn(intro.jobs) } } : null), root);
+  // Without a CV there is no line to ask about, only all they wrote, and nobody wants to read "nothing big" back over a question.
+  await change((m) => (m.source === source ? { intro: { ...intro, questions: file === TOLD ? intro.questions.map((q) => ({ ...q, about: null })) : intro.questions, text: plainPauses(intro.text), proof: plainPauses(intro.proof), years: yearsWorked(intro.jobs), doctorate: doctorateIn(intro.jobs) } } : null), root);
 }
 
 async function understand(id, root) {

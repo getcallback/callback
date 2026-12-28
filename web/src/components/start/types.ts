@@ -20,7 +20,7 @@ export type Look = { stage: string | null; found: number; /** The biggest list o
 /** Neither `ready` nor `unfinished`: nothing was good enough, and this is only the closest one. */
 export type First = { id: string; ready: boolean; /** Good, but its CV is not finished. */ unfinished: boolean; n: string | null; company: string; title: string; place: string; pay: string; /** What the post says of a permit, when they need a sponsor there. */ permit: string | null; why: string | null; worry: string | null; cv: string | null; url: string; /** The best list with other jobs on it, and how many it has. */ others: { view: "best" | "stretch" | "weak"; count: number };
   /** What is written for it, what I am on now, and what stopped me. `yours`: the answers only they can give. */
-  letter: boolean; answers: number; yours: number; doing: string | null; stopped: Stopped | null; study: Pick<Evaluation, "checked" | "legitimacy"> | null };
+  letter: boolean; /** Their form has no place for one, so there is none. */ letter_unasked: boolean; answers: number; yours: number; /** I read the CV as they would, and they would say no. */ weak: boolean; doing: string | null; stopped: Stopped | null; study: Pick<Evaluation, "checked" | "legitimacy"> | null };
 
 export type Meeting = {
   moment: "reading" | "introduction" | "talk" | "plan" | "job"; file: string | null; /** They have no CV, and said what they did. */ told: boolean; count: number; copied: boolean; introduced: boolean; reading: boolean; problem: Stopped | null; /** Something they corrected is not in the CV yet, with what stopped it. */ behind: { working: boolean; problem: Stopped | null } | null;

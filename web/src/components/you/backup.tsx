@@ -7,10 +7,11 @@ import { Button } from "@/components/ui/button";
 import { Note } from "@/components/ui/note";
 import { Press } from "@/components/ui/press";
 import type { Work } from "@/lib/agent/types";
-import { clockAt } from "@/lib/applications.mjs";
+import { clockAt, whenAt } from "@/lib/applications.mjs";
+import { dayWords, midSentence } from "@/lib/interviews/words.mjs";
 import type { Copy } from "@/lib/you/types";
 
-const when = (at: string) => `${new Date(at).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" })} at ${clockAt(at)}`;
+const when = (at: string) => `${dayWords(at)} at ${clockAt(at)}`;
 const files = (n: number) => `${n.toLocaleString("en-IN")} ${n === 1 ? "file" : "files"}`;
 const isLive = (item?: Work) => item?.status === "queued" || item?.status === "running";
 const restore = (from: string, replace = false) => askAgent("restore", "copy", "Bring your copy back", { from, replace });
@@ -54,12 +55,12 @@ export function Backup({ at, folder, shown, copies }: { at: string; folder: stri
   return (
     <div className="max-w-reading">
       <p>Your CVs, applications and notes are saved only on this computer. One button copies them to <span className="font-medium break-words">{shown}</span>.</p>
-      {others.length > 0 && <p className="mt-1">{others.length === 1 ? `The copy from ${when(others[0].at)} may have things that are not here, so I leave it as it is and save this one beside it.` : `${others.length} other copies may have things that are not here, so I leave them as they are and save this one beside them.`}</p>}
+      {others.length > 0 && <p className="mt-1">{others.length === 1 ? `The copy from ${midSentence(when(others[0].at))} may have things that are not here, so I leave it as it is and save this one beside it.` : `${others.length} other copies may have things that are not here, so I leave them as they are and save this one beside them.`}</p>}
       <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2">
         <Button variant="secondary" disabled={Boolean(live)} onClick={() => save()}>{isLive(saving) ? "Copying" : "Save a copy"}</Button>
         <p role="status" className={!live && asked === "copy" && saving?.status === "done" ? "text-sm font-medium text-good" : "text-sm text-quiet"}>
           {live ? `${live.status === "queued" ? "I will start as soon as I am free." : `${live.step ?? "Starting"}.`} You can leave this page.`
-            : !copy ? "" : copy.missed ? `I tried on ${when(copy.at)} and could not copy ${files(copy.missed)}.` : `Last saved on ${when(copy.at)}.`}
+            : !copy ? "" : copy.missed ? `I tried ${whenAt(copy.at)} and could not copy ${files(copy.missed)}.` : `Last saved ${whenAt(copy.at)}.`}
         </p>
       </div>
       {(problem ?? failed) && <Note kind="problem" title={(problem ?? failed)!} className="mt-4" />}
@@ -70,7 +71,7 @@ export function Backup({ at, folder, shown, copies }: { at: string; folder: stri
           <p className="text-sm text-quiet">Keep a second one on another disk. On a new computer, put the folder in the same place and I will offer to bring it back.</p>
           <div className="mt-1 flex flex-wrap gap-x-6 text-sm">
             {copy && <Press type="button" className={link} onClick={() => compare("leave out", copy.folder)}>Leave out what I deleted</Press>}
-            {copies.map((one) => <Press key={one.folder} type="button" className={link} onClick={() => compare("bring back", one.folder)}>Bring things back from {copies.length > 1 ? when(one.at) : "the copy"}</Press>)}
+            {copies.map((one) => <Press key={one.folder} type="button" className={link} onClick={() => compare("bring back", one.folder)}>Bring things back from {copies.length > 1 ? midSentence(when(one.at)) : "the copy"}</Press>)}
           </div>
         </>
       )}
@@ -109,7 +110,7 @@ export function BringBack({ copies }: { copies: Copy[] }) {
   const [last] = copies;
   const many = copies.length > 1;
   return (
-    <Note className="mb-6" kind={wrong ? "problem" : "good"} title={wrong ?? (many ? `I found ${copies.length} copies of your things.` : `I found a copy of your things from ${when(last.at)}.`)}>
+    <Note className="mb-6" kind={wrong ? "problem" : "good"} title={wrong ?? (many ? `I found ${copies.length} copies of your things.` : `I found a copy of your things from ${midSentence(when(last.at))}.`)}>
       I can bring back your CV, applications and notes as they were then, and you can skip these steps. Files you deleted may come back too.{!many && last.missed > 0 && ` I could not copy ${files(last.missed)} that day, so ${last.missed === 1 ? "it" : "they"} may be missing or older.`}{many && " The other copies stay where they are, and you can bring things back from them later in Settings."}
       {copies.map((one, i) => (
         <span key={one.folder} className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1">

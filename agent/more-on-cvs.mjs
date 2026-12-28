@@ -15,6 +15,8 @@ import { addWork, startWorker, WorkBusyError } from './work.mjs';
 /** What each of these CVs could still say, by the number of its application. */
 const FILE = (root) => path.join(root, 'data', 'more-on-cvs.json');
 const NOT_SENT = /^(?:ready|looked)$/;
+/** Under this much of a page in percent, everybody sees the white. */
+export const HALF_EMPTY = 60;
 const skillsIn = (words) => [...extractSkills(words), ...Object.entries(TOPICS).filter(([, re]) => re.test(words)).map(([name]) => name)];
 /** What of the things a job asks for these words show. */
 const shown = ({ skills, keywords }, words) => { const has = skillsIn(words); return [...skills.filter((skill) => has.includes(skill)), ...keywords.filter((word) => !skillsIn(word).length && inHistory(word.split(/\s+/), words))]; };
@@ -27,8 +29,8 @@ export function noteAdded(lines, root = getCallbackRoot()) {
   for (const { n, kit: { cv, evaluation } } of waiting(root)) {
     const asks = { skills: [...new Set(skillsIn([...evaluation.needs.map(({ need }) => need), ...evaluation.keywords].join('\n')))], keywords: evaluation.keywords };
     const page = JSON.stringify(readJson(path.join(root, cv.json)) ?? {});
-    // One more line about Python is no reason to write a page again. Something the page does not show is, and so is a line about two things they ask for.
-    const helps = (line) => { const hits = shown(asks, line); return hits.length > 1 || (hits.length === 1 && !shown(asks, page).includes(hits[0])); };
+    // One more line about Python is no reason to write a page again. Something the page does not show is, and so is a line about two things they ask for. On a page that is half white, all of it is.
+    const helps = (line) => { if (cv.fill && cv.fill < HALF_EMPTY) return true; const hits = shown(asks, line); return hits.length > 1 || (hits.length === 1 && !shown(asks, page).includes(hits[0])); };
     const fits = lines.filter((line) => helps(line) && !flat(page).includes(flat(plain(line).replace(/^[-*]\s+/, ''))));
     if (fits.length) more[n] = [...new Set([...(more[n] ?? []), ...fits])];
   }

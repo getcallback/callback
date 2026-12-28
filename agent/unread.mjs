@@ -1,12 +1,14 @@
 /** What the person keeps here and I could not read. Today says it, so that nothing is missing without a word. */
-import { existsSync } from 'node:fs';
+import { existsSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { loadTrackerRows, trackerStates } from '../engine/company-history.mjs';
 import { localToday } from '../engine/lib/local-today.mjs';
 import { listTree } from '../engine/lib/walk-tree.mjs';
 import { getCallbackRoot, resolveTrackerPath } from '../engine/path-resolver.mjs';
 import { unclearRow } from '../engine/tracker-utils.mjs';
+import { companyKey } from './companies.mjs';
 import { plainName } from './jobs.mjs';
+import { allKits, readText } from './kits.mjs';
 import { dayWords } from './timeline.mjs';
 
 const AT_ONCE = 3;
@@ -47,6 +49,26 @@ export function aboutRows(rows) {
     lines: [...few(rows.map(({ say }) => say), (more) => `I name the other ${more === 1 ? 'one' : more} when these are right.`), `Until ${one ? 'it is right, its application is' : 'they are right, their applications are'} missing or wrong here. I changed nothing in the file.`],
   }];
 }
+
+/** The companies I prepared something for that have no row at all, not even one I cannot read: the end of the file is cut off, or somebody took them out. */
+export function rowsGone(root = getCallbackRoot()) {
+  const tracker = resolveTrackerPath(root);
+  const { rows, unread } = loadTrackerRows(root);
+  const here = new Set(rows.map(({ company }) => companyKey(company)));
+  const gone = [...new Set(allKits(root).map(({ company }) => company).filter((company) => company && !here.has(companyKey(company)) && !unread.some(({ line }) => line.includes(company))))];
+  const before = readText(`${tracker}.bak`);
+  const file = tracker.split(path.sep).slice(-2).join('/');
+  return gone.length ? [{ key: `gone: ${gone.join(', ')}`, gone, file, copy: gone.every((company) => before.includes(company)) ? { file: `${file}.bak`, on: localToday(statSync(`${tracker}.bak`).mtime) } : null }] : [];
+}
+
+/** The note about them, or nothing. */
+export const aboutGone = (found) => found.map(({ gone, file, copy }) => ({
+  title: `${gone.length === 1 ? 'One company is' : `${gone.length} companies are`} missing from ${file}.`,
+  lines: [
+    `I have what I prepared for ${gone.length > AT_ONCE ? `${gone.slice(0, AT_ONCE).join(', ')}, and ${gone.length - AT_ONCE} more` : new Intl.ListFormat('en').format(gone)}, and no row in that file. If you did not take ${gone.length === 1 ? 'it' : 'them'} out, a part of the file is lost.`,
+    ...(copy ? [`${copy.file}, from ${dayWords(copy.on)}, still has ${gone.length === 1 ? 'its row. Copy it' : 'their rows. Copy them'} from there. What changed after that day is not in it.`] : []),
+  ],
+}));
 
 /** I make these again by myself, so nothing of theirs is gone with one. */
 const MADE_AGAIN = /^data\/(?:(?:cache|logos)\/|(?:board-check|board-owners|claude-refused|morning|newest-version|source-reads|today)\.json)/;

@@ -10,14 +10,15 @@ import { sends } from "@/components/ui/press";
 import type { Application, Interview, Reply } from "@/lib/agent/types";
 import { unnamed } from "@/lib/applications.mjs";
 import { leftOpen } from "@/lib/calls.mjs";
-import { longDay } from "@/lib/offers.mjs";
+import { longDay } from "@/lib/interviews/words.mjs";
 import { statusName } from "@/lib/statuses.mjs";
 import { useDraft } from "@/lib/use-draft";
 import { atWords, Band, callWords, onDay, send } from "./band";
 
-function headline({ kind, scam, interview, test, start_on: start, call, declined }: Reply, company: string, keeps: boolean) {
+function headline({ kind, scam, interview, test, start_on: start, call, declined, elsewhere }: Reply, company: string, keeps: boolean) {
   if (scam) return call ? `The call from ${company} sounds like a job scam.` : `A message from ${company} reads like a job scam.`;
   if (declined) return `You told ${company} no.`;
+  if (elsewhere) return `That call was not about ${company}.`;
   const meet = interview?.off ? "took your interview off" : (interview || kind === "interview") && `wants to meet you${interview?.on ? ` ${onDay(interview.on)}${interview.at ? ` at ${atWords(interview.at, interview.there)}` : ""}` : ""}`;
   const task = (test || kind === "test") && `sent you a test${test?.on ? `, due ${onDay(test.on)}` : ""}`;
   if (meet || task) return `${company} ${[meet, task].filter(Boolean).join(", and ")}.`;
@@ -166,9 +167,9 @@ export function ReplyCard({ n, company, keeps, reply, clash, times, status, firs
       {failed && <Note kind="problem" title={failed} />}
       <div>
         <div className="flex flex-wrap items-center gap-2">
-          {times ? <Button variant="ghost" disabled={saving} onClick={() => keep({ none: true })}>{saving ? "Saving" : "None of these work"}</Button>
+          {times ? <Button variant="secondary" disabled={saving} onClick={() => keep({ none: true })}>{saving ? "Saving" : "None of these work"}</Button>
             : start ? <><Button variant="primary" disabled={saving} onClick={() => keep({ start: true })}>{saving ? "Saving" : "Save this first day"}</Button><Button variant="ghost" disabled={saving} onClick={() => keep()}>{first ? `Leave it at ${longDay(first)}` : "Leave the day open"}</Button></>
-            : <Button variant="primary" disabled={saving} onClick={() => keep()}>{saving ? "Saving" : calendar ? "Save it and add it to my calendar" : reply.status || set || reply.call ? "Save it" : "Got it"}</Button>}
+            : <Button variant="primary" disabled={saving} onClick={() => keep()}>{saving ? "Saving" : calendar ? "Save it and add it to my calendar" : reply.status || set || (reply.call && !reply.elsewhere) ? "Save it" : "Got it"}</Button>}
           {set && !times && !changing && <Button variant="ghost" onClick={() => setChanging(true)}>{set.on ? reply.interview && reply.test ? "Change the day you meet" : "Change the day" : "Set the day"}</Button>}
           {reply.scam ? <NotTheirs n={n} company={company} reply={reply} variant="ghost" saving={saving} onDone={onDone} onProblem={setProblem} />
             : <Button variant="ghost" disabled={saving} onClick={() => setFixing(true)}>Tell me what is wrong</Button>}

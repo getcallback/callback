@@ -1,8 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "@/lib/use-router";
 import { ArrowUpRight } from "lucide-react";
 import { askAgent, useWorkItem } from "@/components/job-list/use-work";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -19,10 +18,12 @@ import { SwitchAccount } from "@/components/settings/claude";
 import { KnownPeople } from "@/components/you/known-people";
 import { VisaPart } from "@/components/you/visa";
 import type { Correction, Person } from "@/lib/agent/types";
+import { midSentence, onDay } from "@/lib/interviews/words.mjs";
 import { STOPPED } from "@/lib/stopped";
 import { ended } from "@/lib/typeset.mjs";
+import { whenBack } from "@/lib/when-back.mjs";
 import { PitchPart } from "./pitch-part";
-import { dayWords, noWarning, siteName, type Avoided, type CompanyDetailData, type CompanyJob, type CompanyRow, type Fact, type Research, type Signal } from "./company-row";
+import { dateWords, noWarning, siteName, type Avoided, type CompanyDetailData, type CompanyJob, type CompanyRow, type Fact, type Research, type Signal } from "./company-row";
 
 const JOBS_AT_FIRST = 6;
 const ROLES: Record<string, string> = { "hiring-manager": "Hiring manager", recruiter: "Recruiter", peer: "Would be a colleague" };
@@ -44,7 +45,7 @@ async function call<T>(path: string, body?: object): Promise<T> {
   return answer;
 }
 
-export function CompanyDetail({ row, country, onAvoid }: { row: CompanyRow; country: string; onAvoid: (id: string, avoid: Avoided | null) => void }) {
+export function CompanyDetail({ row, country, onAvoid, onStudied }: { row: CompanyRow; country: string; onAvoid: (id: string, avoid: Avoided | null) => void; onStudied: (id: string, now: Pick<CompanyRow, "studied">) => void }) {
   const [detail, setDetail] = useState<CompanyDetailData | null>(null);
   /** Why the company did not load, and why the last button they pressed did nothing. */
   const [problem, setProblem] = useState<string | null>(null);
@@ -53,12 +54,9 @@ export function CompanyDetail({ row, country, onAvoid }: { row: CompanyRow; coun
   const [saving, setSaving] = useState(false);
   const research = useWorkItem("research", row.name);
   const pitched = useWorkItem("pitch", row.name)?.status;
-  const router = useRouter();
-  const was = useRef(research?.status);
-  useEffect(() => {
-    if (research?.status === "done" && was.current && was.current !== "done") router.refresh(); // its line in the list says what I found
-    was.current = research?.status;
-  }, [research?.status, router]);
+  // Its line in the list says what I found.
+  const found = detail?.company.studied;
+  useEffect(() => { if (found) onStudied(row.id, { studied: found }); }, [found, row.id, onStudied]);
 
   useEffect(() => {
     let live = true;
@@ -111,7 +109,7 @@ export function CompanyDetail({ row, country, onAvoid }: { row: CompanyRow; coun
             {row.segment && <span className="first-letter:uppercase">{row.segment}</span>}
             {inTheTop(row.stage) && <span className="first-letter:uppercase">{row.stage}</span>}
             {row.hiresHere && <span>{country ? `Hires in ${country}` : "Hires where you live"}</span>}
-            {!row.segment && !row.hiresHere && <span>{studied ? `Researched on ${dayWords(studied.at)}` : "Not researched yet"}</span>}
+            {!row.segment && !row.hiresHere && <span>{studied ? `Researched ${onDay(studied.at)}` : "Not researched yet"}</span>}
           </>}
         />
       }
@@ -127,10 +125,10 @@ export function CompanyDetail({ row, country, onAvoid }: { row: CompanyRow; coun
     >
       {refused && <Note kind="problem" title={refused} />}
       {failed && <Note kind="problem" title="I could not finish the research.">{research.error}</Note>}
-      {research?.status === "waiting" && <Note title={research.error!} action={<SwitchAccount />}>This starts by itself when it is back.</Note>}
+      {research?.status === "waiting" && <Note title={research.error!} action={<SwitchAccount />}>This starts by itself {whenBack(research.error)}.</Note>}
       {problem && <Note kind="problem" title={problem} action={<Button size="sm" variant="secondary" onClick={() => setTries((n) => n + 1)}>Try again</Button>} />}
       {row.client && <ClientNote client={row.client} />}
-      {row.avoid && <Note title="You asked me to avoid this company." action={<Button size="sm" variant="secondary" disabled={saving} onClick={() => setAvoid(false)}>Stop avoiding it</Button>}>{[row.avoid.reason && ended(row.avoid.reason), row.avoid.since && `On your list since ${dayWords(row.avoid.since)}.`, "I skip it when I look for jobs."].filter(Boolean).join(" ")}</Note>}
+      {row.avoid && <Note title="You asked me to avoid this company." action={<Button size="sm" variant="secondary" disabled={saving} onClick={() => setAvoid(false)}>Stop avoiding it</Button>}>{[row.avoid.reason && ended(row.avoid.reason), row.avoid.since && `On your list since ${midSentence(dateWords(row.avoid.since))}.`, "I skip it when I look for jobs."].filter(Boolean).join(" ")}</Note>}
       {!detail && !problem && <div className="space-y-4" aria-label="Loading the company"><Skeleton className="h-6 w-4/5" /><Skeleton className="h-6 w-3/5" /><Skeleton className="h-40 w-full" /></div>}
       {detail && !detail.research && !research && <p className="text-sm text-quiet">I look for funding news, reviews, pay and interview reports. It takes about a minute.</p>}
       {detail && <Reading detail={detail} country={country} avoided={Boolean(row.avoid)} failed={failed} onAgain={busy || failed || research?.status === "waiting" ? undefined : lookUp} />}
@@ -179,7 +177,7 @@ function Signals({ signals, client }: { signals: Signal[]; client: boolean | "ma
           <li key={signal.signal}>
             {signal.signal}
             <span className="block text-sm text-quiet">
-              {signal.date ? dayWords(signal.date) : "Date not given"}
+              {signal.date ? dateWords(signal.date) : "Date not given"}
               {signal.url && <>, from <Source href={signal.url} /></>}
               {signal.who && !client && <>, by {signal.whoUrl ? <a href={signal.whoUrl} target="_blank" rel="noreferrer" className="link">{signal.who}</a> : signal.who}</>}
             </span>
@@ -276,7 +274,7 @@ function Found({ research, onAgain }: { research: Research; onAgain?: () => void
   return (
     <section>
       <h3 className="text-lg font-semibold">What I found on the web</h3>
-      <p className="mt-1 text-sm text-quiet">Read on {dayWords(research.at)}. Each line links to the page it came from.</p>
+      <p className="mt-1 text-sm text-quiet">Read {onDay(research.at)}. Each line links to the page it came from.</p>
       {onAgain && <Press type="button" onClick={onAgain} className="link min-h-11 text-sm">Research it again</Press>}
       <div className="mt-3 space-y-6">
         {FOUND.filter(([part]) => research[part]?.length).map(([part, title]) => (

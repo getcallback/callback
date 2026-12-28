@@ -349,8 +349,11 @@ export function foreignName(names, own) {
 
 const TOKEN = /[\p{L}\p{N}]+(?:[.'%][\p{L}\p{N}]+)*/gu;
 export const MONTH = /^(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)$/;
-/** "February" is the "Feb" of their CV, and "Node" the "Node.js". */
-const isKnown = (known, word) => [word, word.replace(/'?s$/, ''), `${word}s`, `${word}.js`].some((form) => known.has(form)) || (MONTH.test(word) && [...known].some((other) => MONTH.test(other) && other.slice(0, 3) === word.slice(0, 3)));
+const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+/** The months of a CV that dates its jobs in figures: "10/2021" is October. */
+const monthsIn = (own) => [...own.matchAll(/(?<![\d./])(\d{1,2})[/.](?:19|20)\d\d(?!\d)/g)].flatMap(([, n]) => MONTHS[n - 1] ?? []);
+/** "February" is the "Feb" of their CV, "Node" the "Node.js", and the GDPR is called DSGVO on a German one. */
+const isKnown = (known, word) => (word === 'gdpr' && known.has('dsgvo')) || [word, word.replace(/'?s$/, ''), `${word}s`, `${word}.js`].some((form) => known.has(form)) || (MONTH.test(word) && [...known].some((other) => MONTH.test(other) && other.slice(0, 3) === word.slice(0, 3)));
 
 /** A headline gives ordinary words a capital too. Only a tool, or a name the post has, keeps its own. */
 export function namesOnly(headline, post) {
@@ -375,7 +378,7 @@ function inOneLine(value, own) {
 export const isTheirTool = ({ kind, value }, own) => kind === 'tool' && ((value === 'node.js' && usesNode(own)) || inOneLine(value, own));
 /** Tools, employers and degrees are written with capitals. These are the ones a text has and their history does not. */
 export function newNames(line, own) {
-  const known = new Set([...words(own.replace(/[-/]/g, ' ')), ...(usesNode(own) ? ['node.js'] : [])]);
+  const known = new Set([...words(own.replace(/[-/]/g, ' ')), ...(usesNode(own) ? ['node.js'] : []), ...monthsIn(own)]);
   const named = unlinked(line).replace(/\*\*/g, '').replace(/\b[A-Z]{1,3}\$(?=\d)/g, ' ').replace(/\s(?:--|—|–)\s/g, ' | ').replace(/[-/]/g, ' ').split(/(?<=[.:!?;|]["'”’]?)\s+/).flatMap((part) => (part.match(TOKEN) ?? [])
     .filter((word, i) => (i ? /^\p{L}/u.test(word) && /\p{Lu}/u.test(word) : /^\p{L}.*\p{Lu}/u.test(word))));  // the first word of a sentence has a capital anyway
   return [...new Set(named.filter((word) => !TRADE.test(flat(word)) && !isKnown(known, flat(word))))];
@@ -430,7 +433,7 @@ export function toCheck(draft, own, given = null) {
   const text = withoutGaps(draft);
   const all = `${own}\n${given ?? ''}`;
   const [numbered, skills, seen] = [knownNumbers(own), extractSkills(own), flat(all)];
-  const about = (given === null ? [text] : sentences(text).filter(speaksOfThem)).map((words) => words.replace(/\bat \p{L}+ in the (?:morning|afternoon|evening)\b/giu, ' '));
+  const about = (given === null ? [text] : sentences(text).filter(speaksOfThem)).map((words) => words.replace(/\bat \p{L}+ in the (?:morning|afternoon|evening)\b|\bGit(?= (?:repo|repository|link)\b)/giu, ' ')); // a repo they send is no skill they claim
   const told = about.flatMap((sentence) => [
     ...[...extractSkills(sentence)].filter((skill) => !skills.has(skill) && !(skill === 'Node.js' && usesNode(own))),
     ...newNames(sentence, all).filter((word) => !I_AM.test(word) && !DAY.test(word) && !extractSkills(word).size),
@@ -475,11 +478,20 @@ export const sharedWords = (line, other, but = []) => {
 };
 /** A history in the parts its headings and bold lines make: one job, or one project of a job. */
 export const historyParts = (text) => String(text).split(/\n(?=#{1,6} |\*\*[^*\n]+\*\* *(?:\n|$))/);
-/** Whether one of these parts holds every number of a sentence and every word that says anything. Such a sentence only brings lines about the same work together, so there is nothing in it to check. */
+/**
+ * Whether one of these parts holds every number of a sentence and every word that says anything. Such a sentence only brings lines about the same work together, so there is nothing in it to check.
+ * What follows a semicolon can come from another line, when that line is about the same thing: "Cut the error of the forecast to 15%; the planners use it every evening". It stands with the same job, or in what they told me since.
+ */
 export function inOnePart(sentence, parts) {
   const all = (text) => words(unlinked(text).replaceAll('**', '').replace(/\b(?:two|2) times\b/gi, 'twice'));
-  const told = all(sentence).filter((word) => /\d/.test(word) || (word.length > 3 && !CARRIES.has(word) && !/^(?:cases?|times?|people|person)$/.test(word)));
-  return parts.some((part) => { const known = new Set(all(part)); const starts = new Set([...known].map(start)); return told.every((word) => (/\d/.test(word) ? known.has(word) : starts.has(start(word)) || isKnown(known, word))); });
+  const holds = (text) => {
+    const told = all(text).filter((word) => /\d/.test(word) || (word.length > 3 && !CARRIES.has(word) && !/^(?:cases?|times?|people|person|handles?)$/.test(word)));
+    return (part) => { const known = new Set(all(part)); const starts = new Set([...known].map(start)); return told.every((word) => (/\d/.test(word) ? known.has(word) : starts.has(start(word)) || isKnown(known, word))); };
+  };
+  const [first, ...more] = sentence.split(/;\s+/);
+  const same = more.length ? parts.filter(holds(first)) : [];
+  const lines = same.length ? [...same, ...parts.filter((part) => part.startsWith('## What they told'))].flatMap((part) => part.split('\n')) : [];
+  return parts.some(holds(sentence)) || (same.length > 0 && more.every((one) => lines.some((line) => sharedWords(first, line) > 1 && holds(one)(line))));
 }
 /** Whether these words stand in the source in this order, whatever the punctuation and the bold. */
 export const standsIn = (quote, source) => ` ${words(source).join(' ')} `.includes(` ${words(quote).join(' ')} `);
@@ -492,8 +504,8 @@ export function copiedFrom(quote, source) {
   const parts = quote.split(/\[?(?:\.{3}|…)\]?/).filter((part) => words(part).length);
   return parts.length > 0 && parts.every((part) => standsIn(part, source) || standsIn(inOneWay(part), inOneWay(source)) || flat(source).includes(flat(part))); // Japanese has no spaces between words
 }
-/** Whether a sentence says what they did: "I built", "we had". Not "I would build". */
-export const saysTheyDid = (sentence) => [...sentence.matchAll(/\b(?:I|[Ww]e)\s+((?:\p{L}+\s+){0,2}\p{L}+)/gu)].some(([, next]) => { const all = next.toLowerCase().split(/\s+/); return all.some(isPast) && !all.some((word) => /^(?:would|will|could|should|might|may|can|do)$/.test(word)); });
+/** Whether a sentence says what they did: "I built", "we had", "I will show how I built". Not "I would build", and not "the README will say how I built". */
+export const saysTheyDid = (sentence) => [...sentence.replace(/(?<!\b(?:I|[Ww]e) )(\bwill\b.*?\b(?:how|what|why|where)) I\b/g, '$1 it').matchAll(/\b(?:I|[Ww]e)\s+((?:\p{L}+\s+){0,2}\p{L}+)/gu)].some(([, next]) => { const all = next.toLowerCase().split(/\s+/); return all.some(isPast) && !all.some((word) => /^(?:would|will|could|should|might|may|can|do)$/.test(word)); });
 
 /** Punctuation is code's job: a dash used as a pause becomes a comma. Ranges such as 2022–2024 stay. */
 export const plainPauses = (text) => String(text).replace(/(?<=\d)\s+–\s+(?=[₹$€£]?\d|(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.? \d{4}|[Pp]resent\b)/g, '–').replace(/\s+[—–]\s+|—/g, ', ');

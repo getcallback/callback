@@ -5,6 +5,7 @@ import { useRouter } from "@/lib/use-router";
 import { Press } from "@/components/ui/press";
 import type { Correction } from "@/lib/agent/types";
 import { dayWords } from "@/lib/interviews/words.mjs";
+import { STOPPED } from "@/lib/stopped";
 import { ended } from "@/lib/typeset.mjs";
 import { takeBack } from "./wrong";
 
@@ -19,9 +20,10 @@ export function Learned({ corrections }: { corrections: Correction[] }) {
   const [problem, setProblem] = useState<string | null>(null);
   const remove = async (id: string) => {
     setBusy(id);
-    setProblem(await takeBack(id));
+    const wrong = await takeBack(id);
+    setProblem(wrong);
     setBusy(null);
-    router.refresh();
+    if (wrong !== STOPPED) router.refresh();
   };
   return (
     <div className="max-w-reading">

@@ -14,6 +14,7 @@ import { dayWords, midSentence } from "@/lib/interviews/words.mjs";
 import { capital, ended } from "@/lib/typeset.mjs";
 import { draftKey } from "@/lib/use-draft";
 import { useRouter } from "@/lib/use-router";
+import { whenBack } from "@/lib/when-back.mjs";
 import { askAgent, useNewer, useWorkItem } from "./use-work";
 
 const and = new Intl.ListFormat("en", { type: "conjunction" });
@@ -56,13 +57,14 @@ function Alert({ at, alert: { id, from, unread, jobs, work: first } }: { at: str
   useEffect(() => { if (step) router.refresh(); }, [step, router]); // each step can have settled another job
   const read = async () => setProblem(await askAgent(...alertWork(id, from)));
   const of = (state: AlertJob["state"]) => jobs.filter((job) => job.state === state);
-  const [open, waiting] = [unread > 0 || of(null).length > 0, work?.status === "waiting"];
+  const behind = work?.status === "done" && (work.endedAt ?? "") > at; // the page is being read again, and what is on it is a moment old
+  const [open, waiting] = [!behind && (unread > 0 || of(null).length > 0), work?.status === "waiting"];
   const failed = problem ?? (work?.status === "failed" ? work.error : null);
   return (
     <div className="space-y-10">
       <div className="space-y-4 empty:hidden">
         {live && <div role="status"><p className="font-medium">{step ?? "I start with it as soon as I finish what I am doing"}.</p><p className="text-sm text-quiet">You can leave this page and I will continue.</p></div>}
-        {waiting && <Note title={work!.error!} action={<SwitchAccount />}>I go on with this alert when it is back.</Note>}
+        {waiting && <Note title={work!.error!} action={<SwitchAccount />}>I go on with this alert {whenBack(work!.error)}.</Note>}
         {!live && !waiting && (failed ? <Note kind="problem" title="I did not get to the end of this alert." action={<Button size="sm" variant="secondary" onClick={read}>Try again</Button>}>{failed}</Note>
           : open && <Note title="I am not done with this alert." action={<Button size="sm" variant="secondary" onClick={read}>Go on</Button>}>What I found so far is saved.</Note>)}
         {!open && !jobs.length && <Note title="I found no jobs in this email." action={<Link href="/applications?wrote" onClick={() => keepWords(id)} className={buttonVariants({ size: "sm", variant: "secondary" })}>Paste what a company wrote</Link>}>If a company wrote it to you, paste it there, and I say what it means.</Note>}

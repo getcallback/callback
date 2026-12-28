@@ -218,8 +218,8 @@ test('while the app is open, a worker that was killed is started again, one that
 test('work waits until the time the account is back, and an hour when Claude names none', () => {
   const now = new Date('2026-12-24T17:34:00');
   const until = (resets) => new Date(now.getTime() + waitFor(resets, now)).toLocaleString('sv');
-  assert.deepEqual(['5:36pm', '11pm', '12:30am', 'Dec 28 at 3:30am', 'Dec 28, 3am', 'January 2 at 9am'].map(until),
-    ['2026-12-24 17:36:05', '2026-12-24 23:00:05', '2026-12-25 00:30:05', '2026-12-28 03:30:05', '2026-12-28 03:00:05', '2027-01-02 09:00:05']);
+  assert.deepEqual(['5:36pm', '11pm', '12:30am', 'Dec 28 at 3:30am', 'Dec 28, 3am', 'January 2 at 9am', 'Jan 4, 2027 at 3:30am', 'Mon 4 Jan at 3:30 am'].map(until),
+    ['2026-12-24 17:36:05', '2026-12-24 23:00:05', '2026-12-25 00:30:05', '2026-12-28 03:30:05', '2026-12-28 03:00:05', '2027-01-02 09:00:05', '2027-01-04 03:30:05', '2027-01-04 03:30:05']);
   assert.equal(waitFor('5:30pm', now), 300_000, 'it is only just past, so it should be back');
   for (const resets of ['later', null, 'Mar 28 at 3am']) assert.equal(waitFor(resets, now), 3_600_000, resets);
 });

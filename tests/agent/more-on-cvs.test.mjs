@@ -31,6 +31,10 @@ test('only a CV that is not sent, for a job that asks for it, can still get what
   assert.deepEqual(cvsToUpdate(root).map(({ company }) => company), ['Oakline']);
   updateCvs([], root, () => { throw new Error('nothing to do'); });
   assert.deepEqual(cvsToUpdate(root), []);
+  saveKit(3, ({ cv }) => ({ cv: { ...cv, fill: 29 } }), root);
+  noteAdded(['- Baked bread every Sunday'], root);
+  assert.deepEqual(cvsToUpdate(root).map(({ company }) => company), ['Kitebird'], 'a page that is mostly white has room for all they add');
+  updateCvs([], root);
 });
 
 const CV = `# CV -- Mira

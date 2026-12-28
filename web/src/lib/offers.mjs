@@ -1,14 +1,12 @@
 /** What the pages about an offer say in words: the month, the shares, what a sum leaves out, and one offer beside another. */
 import { capital } from "./typeset.mjs";
-import { lastDay } from "./interviews/words.mjs";
+import { lastDay, longDay } from "./interviews/words.mjs";
 import { money, moneyName } from "./money.mjs";
 
 /** @typedef {import("./agent/types").OfferFigures} OfferFigures */
 /** @typedef {import("./agent/types").Application} Application */
 
 const and = new Intl.ListFormat("en", { type: "conjunction" });
-/** "30 December", with the year when it is another one and far away. @param {string} day */
-export const longDay = (day) => new Date(`${day}T00:00`).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: day.startsWith(`${new Date().getFullYear()}`) || Math.abs(Date.parse(day) - Date.now()) < 180 * 86_400_000 ? undefined : "numeric" });
 /** What keeps people away from work on that day, or null. A contract can begin on it all the same. @param {string} day */
 export function dayOff(day) {
   const name = new Date(`${day}T00:00`).toLocaleDateString("en-GB", { weekday: "long" });
@@ -50,7 +48,7 @@ export function leftOut(figures) {
   const { once, stock, stock_terms: shares, currency } = figures;
   const parts = [
     once.length && "what is paid once",
-    shares && !sharesCount(figures) && (stock !== null ? "the shares, because I see no stock exchange where you could sell them" : shares.value ? `the shares, which are in ${moneyName(shares.value.currency)}` : `the shares, because the offer gives them no value${currency ? ` in ${moneyName(currency)}` : ""}`),
+    shares && !sharesCount(figures) && (stock !== null || (shares.last_price && !shares.listed) ? "the shares, because I see no stock exchange where you could sell them" : shares.value ? `the shares, which are in ${moneyName(shares.value.currency)}` : `the shares, because the offer gives them no value${currency ? ` in ${moneyName(currency)}` : ""}`),
   ].filter(Boolean);
   return parts.length ? `${capital(parts.map((part) => `without ${part}`).join(", and "))}.` : null;
 }

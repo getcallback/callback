@@ -4,12 +4,14 @@ import { useState } from "react";
 import Link from "next/link";
 import { SwitchAccount } from "@/components/settings/claude";
 import { count } from "@/components/start/looking";
+import { Steps } from "@/components/start/steps";
 import { Title } from "@/components/start/title";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Back } from "@/components/ui/back";
 import { Note } from "@/components/ui/note";
 import { Press } from "@/components/ui/press";
 import { useRouter } from "@/lib/use-router";
+import { whenBack } from "@/lib/when-back.mjs";
 import type { TalkView } from "@/lib/you/types";
 import { AddedNote, Lines, type Added } from "./lines";
 import { OneQuestion } from "./one-question";
@@ -60,7 +62,7 @@ export function TalkScreen({ initial }: { initial: TalkView }) {
     return (
       <Room>
         <Title>{view.problem.limit ? "I am waiting for Claude" : "I had to stop"}</Title>
-        <Note kind={view.problem.limit ? "plain" : "problem"} title={view.problem.message} className="mt-6" action={view.problem.limit ? <SwitchAccount /> : !view.problem.final && <Button size="sm" disabled={busy} onClick={() => act({ do: "retry" })}>Try again</Button>}>{view.problem.limit ? view.problem.plan ? "When it is back, I choose what to ask you. You can close this page, and find my questions later on the You page." : "What you told me is saved. When it is back, I write new lines for your CV from it, and they will be on Today. You can close this page." : !view.problem.plan && "What you told me is saved."}</Note>
+        <Note kind={view.problem.limit ? "plain" : "problem"} title={view.problem.message} className="mt-6" action={view.problem.limit ? <SwitchAccount /> : !view.problem.final && <Button size="sm" disabled={busy} onClick={() => act({ do: "retry" })}>Try again</Button>}>{view.problem.limit ? view.problem.plan ? `I choose what to ask you ${whenBack(view.problem.message)}. You can close this page, and find my questions later on the You page.` : `What you told me is saved. I write new lines for your CV from it ${whenBack(view.problem.message)}, and they will be on Today. You can close this page.` : !view.problem.plan && "What you told me is saved."}</Note>
       </Room>
     );
   }
@@ -68,7 +70,7 @@ export function TalkScreen({ initial }: { initial: TalkView }) {
     return (
       <Room>
         <Title>I am choosing what to ask you</Title>
-        <p role="status" className="mt-3 text-pretty text-quiet"><span className="animate-breathe">I am reading your CV and everything you told me, so that I ask only what they do not say. This takes less than a minute.</span></p>
+        <Steps steps={[{ words: "I am reading your CV and everything you told me, so that I ask only what they do not say. This takes less than a minute.", done: false }]} stopped={false} />
       </Room>
     );
   }

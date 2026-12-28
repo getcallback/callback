@@ -6,9 +6,9 @@ import { GripVertical, TriangleAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
 import { VARIABLES, styleOf, tighter } from "@/lib/cv-page/design.mjs";
-import { addAfter, addBullet, addTo, cutAcross, format, getAt, has, isBullet, joinWithPrevious, linkable, moveItem, placeOf, putIn, removeItem, runsAt, setRuns, splitBullet, textAt } from "@/lib/cv-page/edits.mjs";
+import { addAfter, addBullet, addTo, cutAcross, format, getAt, has, isBullet, joinWithPrevious, linkable, moveItem, moveWords, pastedLines, placeOf, putIn, putLines, removeItem, runsAt, setRuns, splitBullet, textAt } from "@/lib/cv-page/edits.mjs";
 import { SHEETS, cut, lineHtml, onPage, orderOf, paperHtml, plain, runsOf, toHtml, usualName } from "@/lib/cv-page/paper.mjs";
-import { onOneRow, paint, shortPlace, spread } from "@/lib/cv-page/one-row.mjs";
+import { between, onOneRow, paint, shortPlace, spread } from "@/lib/cv-page/one-row.mjs";
 import type { Cv, CvFile, Format, Row, Run } from "@/lib/cv-page/types";
 import { useRouter } from "@/lib/use-router";
 import { caretIn, length, lineOf, pickedIn, select, selectAcross, spotAt, textLines, type Part } from "./caret";
@@ -17,7 +17,7 @@ import { Toolbar, type NewPart, type Now, type Zoom } from "./toolbar";
 /** What changed the CV last: "undo" puts the caret back at the change, the rest leave it alone. */
 export type ChangedBy = "typing" | "undo" | "saved" | "other";
 type Box = { top: number; left: number; width: number; height: number };
-type Fit = { /** In percent of one page: 140 is a second page that is 40% full. */ fill: number; /** Where the second page starts. */ second: number | null; over: number; /** Lines on the second page. */ past: number; /** Lines that still fit on the first. */ room: number; end: number; height: number; long: (Box & { lines: number })[]; shown: Box | null };
+type Fit = { /** In percent of one page: 140 is a second page that is 40% full. */ fill: number; /** Where the second page starts. */ second: number | null; over: number; /** Lines on the second page. */ past: number; /** Lines that still fit on the first. */ room: number; /** The row with their contact details is printed in less than 7 points. */ tiny: boolean; end: number; height: number; long: (Box & { lines: number })[]; shown: Box | null };
 
 // The paper is white in both themes, as it prints, so its two tints are fixed here and not theme tokens.
 const EDITING = `
@@ -63,12 +63,40 @@ function nameOf(path: string, cv: Cv) {
 // The template keeps a heading with what stands under it, and never splits one of the others.
 const HEADINGS = ".section-title, .job-header, .job-context, .project-header";
 const BLOCKS = `${HEADINGS}, .job li, .project li, .project-desc, .edu-item, .award-item, .skill-item`;
+/** What the screen rounds off. A page that is longer by a fifth of a pixel prints on two. */
+const HAIR = 0.1;
 /** Where print starts the second page, when the first ends at `end`. */
 function turnOf(page: Element, end: number) {
   const blocks = [...page.querySelectorAll(BLOCKS)];
-  let at = blocks.findIndex((el) => el.getBoundingClientRect().bottom > end + 0.5);
+  let at = blocks.findIndex((el) => el.getBoundingClientRect().bottom > end + HAIR);
   while (at > 0 && blocks[at - 1].matches(HEADINGS)) at -= 1;
   return at < 0 ? null : blocks[at].getBoundingClientRect().top - 3;
+}
+
+const TEXTS = "h1, .header-title, .contact-row, .section-title, .summary-text, .competencies-grid, .job-heading, .job-period, .job-context, .project-title, .project-badge, .project-desc, .project-tech, .edu-title, .edu-year, .edu-desc, .award-title, .award-meta, .skill-item, .cv-consent, li, .section:has(> .cert-item)";
+let cuts: boolean | null = null;
+/** WebKit, which draws the window on a Mac, cuts each row down to a whole px: more than a line over a page. Chromium, which prints, cuts the size of the type to a hundredth of one, and a row can break elsewhere for it. So here each block gets the size that prints and the height that its rows lack. */
+function asPrinter(page: HTMLElement) {
+  if (cuts === null) {
+    const row = Object.assign(page.ownerDocument.createElement("div"), { textContent: "x" });
+    row.style.cssText = "position:absolute;line-height:10.5px";
+    page.append(row);
+    cuts = row.getBoundingClientRect().height < 10.4;
+    row.remove();
+  }
+  if (!cuts) return;
+  const blocks = [...page.querySelectorAll<HTMLElement>(TEXTS)];
+  const own = (el: Element) => el.matches("h1, .contact-row, .section"); // the first two have the size that `onOneRow` found, and the last holds other blocks
+  for (const el of blocks) { el.style.paddingBlockEnd = ""; if (!own(el)) el.style.fontSize = ""; }
+  const styles = blocks.map((el) => { const { fontSize, lineHeight } = getComputedStyle(el); return [Number.parseFloat(fontSize), Number.parseFloat(lineHeight)]; });
+  blocks.forEach((el, n) => { if (!own(el)) el.style.fontSize = `${Math.floor(styles[n][0] * 100) / 100}px`; });
+  const lacks = blocks.map((el, n) => {
+    const [, row] = styles[n];
+    const rows = textLines(el).length - (el.matches(".section") ? 1 : 0); // without its heading
+    const lack = rows * row - el.getBoundingClientRect().height + el.offsetHeight - el.clientHeight; // the line under a heading is no row
+    return lack >= 0 && lack < rows ? lack : rows * (row % 1); // words that they made larger make their row taller
+  });
+  blocks.forEach((el, n) => { el.style.paddingBlockEnd = `${lacks[n]}px`; });
 }
 
 const lineLimit = (el: Element) => Number(getComputedStyle(el).getPropertyValue("--max-lines")) || 0;
@@ -140,20 +168,22 @@ export function Paper({ cv, main, pages, by, css, larger, smaller, pick, checks,
   const itemOf = (el: Element | null) => el?.closest<HTMLElement>("[data-item]")?.dataset.item ?? null;
 
   const measure = useCallback(() => {
-    const page = doc?.querySelector(".page");
+    const page = doc?.querySelector<HTMLElement>(".page");
     if (!doc || !page) return 0;
     const design = drawn.current?.design;
-    const margin = Number.parseFloat(getComputedStyle(doc.body).paddingTop);
-    const onePage = sheet.height - 2 * margin;
-    const end = margin + pages * onePage;
-    const used = (all: { bottom: number }[]) => ((Math.max(...all.map((line) => line.bottom)) - margin) / onePage) * 100;
     // The look the PDF gets, chosen as `buildCv` in agent/cv.mjs does.
     const { style } = doc.documentElement;
     const [bigger, small] = design?.size ? [null, null] : [larger, smaller]; // a size they chose stays
     const looks = Object.entries(bigger?.style ?? {});
     const wear = (look: [string, string][]) => look.forEach(([name, value]) => style.setProperty(name, value));
-    const tooLong = () => page.getBoundingClientRect().bottom > end + 0.5;
     const usual = () => { ["--air", ...looks.map(([name]) => name), ...Object.keys(small ?? {})].forEach((name) => style.removeProperty(name)); wear(Object.entries(styleOf(design))); };
+    usual(); // before the margin is read, which they can set
+    const margin = Number.parseFloat(getComputedStyle(doc.body).paddingTop);
+    const onePage = between(sheet.height, 2 * margin);
+    const end = margin + pages * onePage;
+    page.style.width = `${between(sheet.width, 2 * margin)}px`;
+    const used = (all: { bottom: number }[]) => ((Math.max(...all.map((line) => line.bottom)) - margin) / onePage) * 100;
+    const tooLong = () => page.getBoundingClientRect().bottom > end + HAIR;
     const longLines = () => [...page.querySelectorAll("*")].flatMap((el) => {
       const limit = lineLimit(el);
       if (!limit || limit === lineLimit(el.parentElement!)) return [];
@@ -162,14 +192,14 @@ export function Paper({ cv, main, pages, by, css, larger, smaller, pick, checks,
       const extra = rows.slice(limit);
       return [{ lines: rows.length, top: extra[0].top, left: extra[0].left, width: Math.max(...extra.map((row) => row.right)) - extra[0].left, height: extra.at(-1)!.bottom - extra[0].top }];
     });
-    usual();
-    onOneRow(doc);
-    if (small && tooLong()) { wear(Object.entries(small)); onOneRow(doc); }
+    const lay = () => { doc.querySelector<HTMLElement>(".header-title")?.style.removeProperty("font-size"); onOneRow(doc); asPrinter(page); }; // the row is measured beside a headline of its own size
+    lay();
+    if (small && tooLong()) { wear(Object.entries(small)); lay(); }
     if (bigger && used(textLines(page)) < bigger.under) {
       const before = longLines().length;
       wear(looks);
-      onOneRow(doc);
-      if (tooLong() || longLines().length > before) { usual(); onOneRow(doc); }
+      lay();
+      if (tooLong() || longLines().length > before) { usual(); lay(); }
     }
     // How much more could stand there counts before the lines move apart.
     const room = Math.floor((margin + onePage - page.getBoundingClientRect().bottom) / Number.parseFloat(getComputedStyle(doc.body).lineHeight));
@@ -177,17 +207,24 @@ export function Paper({ cv, main, pages, by, css, larger, smaller, pick, checks,
     spread(onePage, doc);
     const lines = textLines(page);
     const last = page.getBoundingClientRect().bottom;
-    const over = last > end + 0.5 ? Math.max(1, lines.filter((line) => line.bottom > end + 0.5).length) : 0;
+    const over = last > end + HAIR ? Math.max(1, lines.filter((line) => line.bottom > end + 0.5).length) : 0;
     const target = shown && (doc.querySelector(`[data-path="${shown}"]`) ?? doc.querySelector(`[data-item="${shown}"]`));
     setFit({
       fill, over, long: longLines(), end, second: turnOf(page, margin + onePage), height: Math.max(sheet.height, last + margin),
-      past: lines.filter((line) => line.bottom > margin + onePage + 0.5).length, room, shown: target ? boxOf(target) : null,
+      past: lines.filter((line) => line.bottom > margin + onePage + 0.5).length, room, tiny: Number.parseFloat(getComputedStyle(doc.querySelector(".contact-row") ?? doc.body).fontSize) < 9.3, shown: target ? boxOf(target) : null,
     });
     return over;
-  }, [doc, sheet.height, larger, smaller, shown, pages]);
+  }, [doc, sheet, larger, smaller, shown, pages]);
 
+  /** Where the caret, or what was picked, last stood in each version of the CV, so Undo and Redo bring that back too. */
+  const spots = useRef(new WeakMap<Cv, Part[]>());
+  const keepSpot = useCallback(() => {
+    const parts = doc && drawnIn.current === doc ? pickedIn(doc) : [];
+    if (parts.length) spots.current.set(drawn.current!, parts);
+  }, [doc]);
   const draw = useCallback((next: Cv) => {
     if (!doc) return 0;
+    keepSpot();
     const root = doc.documentElement;
     for (const name of VARIABLES) root.style.removeProperty(name);
     root.dataset.marks = JSON.stringify(next.marks ?? {});
@@ -210,7 +247,7 @@ export function Paper({ cv, main, pages, by, css, larger, smaller, pick, checks,
     setHover(null);
     setTip(null);
     return measure();
-  }, [doc, measure]);
+  }, [doc, measure, keepSpot]);
 
   // Typing has already changed the page by the time the CV comes back here, so only other changes redraw it.
   useLayoutEffect(() => {
@@ -221,6 +258,10 @@ export function Paper({ cv, main, pages, by, css, larger, smaller, pick, checks,
     draw(cv);
     if (!before) void doc.fonts.ready.then(measure);
     if (!before || by !== "undo") return;
+    const stands = document.activeElement; // someone who presses Undo with the keyboard goes on standing there
+    if (stands && stands !== document.body && stands !== frame.current) return;
+    const spot = spots.current.get(cv);
+    if (spot?.every(({ path }) => lineAt(path))) return spot.length > 1 ? pickAcross(spot) : select(lineAt(spot[0].path)!, spot[0].start, spot[0].end);
     const changed = lines().find(({ dataset: { path = "" } }) => textAt(before, path) !== textAt(cv, path));
     if (!changed) return;
     const [was, now] = [before, cv].map((one) => plain(textAt(one, changed.dataset.path!)));
@@ -473,15 +514,21 @@ export function Paper({ cv, main, pages, by, css, larger, smaller, pick, checks,
     const { top, height } = at.getClientRects()[0] ?? el.getBoundingClientRect();
     return far || !row || Math.abs(row.middle - (top + height / 2)) < height / 2;
   };
-  /** What they picked goes, over as many lines as it is. */
-  const cutPicked = (put: Run[] = []) => {
+  /** The CV without what they picked, over as many lines as it is, and where the caret goes. */
+  const withoutPicked = () => {
     const parts = pickedIn(doc!);
-    if (!parts.length) return;
-    const left = parts.length > 1 ? cutAcross(now(), parts) : { cv: putIn(now(), parts[0].path, parts[0].start, parts[0].end, []), path: parts[0].path, offset: parts[0].start };
+    const [one] = parts;
+    return parts.length > 1 ? cutAcross(now(), parts) : one ? { cv: putIn(now(), one.path, one.start, one.end, []), path: one.path, offset: one.start } : null;
+  };
+  const cutPicked = (put: Run[] = []) => {
+    const left = withoutPicked();
+    if (!left) return;
     const at = left.offset + put.reduce((sum, { text }) => sum + text.length, 0);
     commit(put.length ? putIn(left.cv, left.path, left.offset, left.offset, put) : left.cv, left.path, at);
   };
 
+  /** A press on the page, which is a document of its own, does not close what is open over it. */
+  const closeSheet = () => { const open = document.querySelector<HTMLElement>(":popover-open"); open?.hidePopover(); return open; };
   const onKey = useEffectEvent((event: KeyboardEvent) => {
     const target = event.target as HTMLElement;
     const el = target.dataset?.path ? target : null;
@@ -489,12 +536,13 @@ export function Paper({ cv, main, pages, by, css, larger, smaller, pick, checks,
     const key = event.key.toLowerCase();
     if (event.isComposing) return;
     const done = () => event.preventDefault();
+    const sheet = closeSheet();
     if (command && key === "z") { done(); return event.shiftKey ? onRedo() : onUndo(); }
     if (command && key === "y") { done(); return onRedo(); }
     if (command && key === "s") { done(); return onSave(); }
     const look: Format | null = !command ? null : key === "b" ? { bold: true } : key === "i" ? { italic: true } : key === "u" ? { underline: true } : key === "\\" ? { clear: true } : event.shiftKey && event.code === "Period" ? { scale: 1.08 } : event.shiftKey && event.code === "Comma" ? { scale: 1 / 1.08 } : null;
     if (look) { done(); return act(look); }
-    if (command && key === "k") { done(); return document.getElementById("cv-link")?.showPopover(); }
+    if (command && key === "k") { done(); return document.querySelector<HTMLElement>("[popovertarget=cv-link]")?.click(); } // it has no sheet where no link can stand
     if (wide()) {
       const parts = pickedIn(doc!);
       const back = event.key === "ArrowLeft" || event.key === "ArrowUp";
@@ -510,13 +558,15 @@ export function Paper({ cv, main, pages, by, css, larger, smaller, pick, checks,
       if (to && event.key === "Enter") { done(); router.push(to); }
       return;
     }
-    if (event.key === "Escape") return (document.querySelector<HTMLElement>("#this-line button") ?? { focus: () => el.blur() }).focus(); // Tab takes fifty steps from here to there
+    if (sheet && event.key === "Escape") return done();
+    if (event.key === "Escape") return (document.querySelector<HTMLElement>("#this-line button") ?? document.querySelector<HTMLElement>("#this-line h2"))?.focus(); // Tab takes fifty steps from here to there
     if (event.key === "Enter") { done(); return enter(el); }
     const caret = caretIn(el);
     if (!caret) return;
-    if (command && key === "a" && caret.start === 0 && caret.end === length(el)) { done(); widen(); const all = lines(); return selectAcross(all[0], 0, all.at(-1)!, length(all.at(-1)!)); } // the line first, then all of the page
+    if (command && key === "a" && caret.start === 0 && caret.end > 0 && caret.end === length(el)) { done(); widen(); const all = lines(); return selectAcross(all[0], 0, all.at(-1)!, length(all.at(-1)!)); } // the line first, then all of the page. In an empty line the first press does nothing, or the next letter would wipe the page
+    const end = !command || event.shiftKey ? 0 : /^(?:ArrowUp|Home)$/.test(event.key) ? 1 : /^(?:ArrowDown|End)$/.test(event.key) ? -1 : 0;
+    if (end) { done(); const last = lines().at(end === 1 ? 0 : -1)!; return select(last, end === 1 ? 0 : length(last)); } // the first and the last place on the page
     if (event.shiftKey && event.key.startsWith("Arrow") && leaves(el, event.key, command)) return widen(); // and the browser goes on from there
-    if (command || event.altKey) return;
     if (event.key === "Backspace" && caret.start === 0 && caret.end === 0) { done(); return backspace(el); }
     if (event.key === "Delete" && caret.start === caret.end && caret.end === length(el)) {
       const { list, at } = placeOf(el.dataset.path!);
@@ -525,7 +575,7 @@ export function Paper({ cv, main, pages, by, css, larger, smaller, pick, checks,
       if (joined) commit(joined.cv, joined.item, joined.offset);
       return;
     }
-    if (event.key.startsWith("Arrow") && !event.shiftKey && cross(el, event.key, caret)) done();
+    if (event.key.startsWith("Arrow") && !event.shiftKey && !command && cross(el, event.key, caret)) done();
   });
 
   const onInput = useEffectEvent((event: Event) => {
@@ -534,12 +584,14 @@ export function Paper({ cv, main, pages, by, css, larger, smaller, pick, checks,
   });
   // Phones send these without a key press, and the browser's own undo and formatting would bypass the CV.
   const onBefore = useEffectEvent((event: InputEvent) => {
+    keepSpot();
     const el = lineOf(doc!.getSelection()?.anchorNode);
     const look: Record<string, Format> = { formatBold: { bold: true }, formatItalic: { italic: true }, formatUnderline: { underline: true } };
     const breaks = event.inputType === "insertParagraph" || event.inputType === "insertLineBreak";
     if (event.inputType === "historyUndo") onUndo();
     else if (event.inputType === "historyRedo") onRedo();
     else if (look[event.inputType]) act(look[event.inputType]);
+    else if (event.inputType === "deleteByDrag") { /* `onDrag` has moved the words */ }
     else if (wide()) {
       if (breaks || event.inputType.startsWith("delete")) cutPicked();
       else if (event.inputType.startsWith("insert") && event.inputType !== "insertFromDrop") cutPicked(wordsOf(event.data ?? ""));
@@ -556,29 +608,61 @@ export function Paper({ cv, main, pages, by, css, larger, smaller, pick, checks,
     const runs = parts.map(({ path, start, end }) => cut(cut(runsAt(now(), path), start)[1], end - start)[0]);
     const [plainText, html] = [runs.map((line) => line.map(({ text }) => text).join("")), runs.map((line) => line.map(({ text, bold, em, href }) => { const words = [bold && "b", em && "i"].filter(Boolean).reduce((inner, tag) => `<${tag}>${inner}</${tag}>`, toHtml(text)); return href ? `<a href="${toHtml(href)}">${words}</a>` : words; }).join(""))];
     const all = parts.length > 1;
-    event.clipboardData.setData("text/plain", plainText.map((text, n) => (all && isBullet(parts[n].path) ? `- ${text}` : text)).join("\n"));
+    const whole = all && parts.at(-1)!.end === length(lineAt(parts.at(-1)!.path)!) ? "\n" : ""; // as Word and a web page end a list
+    event.clipboardData.setData("text/plain", plainText.map((text, n) => (all && isBullet(parts[n].path) ? `- ${text}` : text)).join("\n") + whole);
     event.clipboardData.setData("text/html", html.map((line, n) => (!all ? line : isBullet(parts[n].path) ? `<li>${line}</li>` : `<p>${line}</p>`)).join(""));
     event.clipboardData.setData(CLIP, JSON.stringify(runs));
     if (event.type === "cut") cutPicked();
   });
+  const paste = (data: DataTransfer) => {
+    const own = data.getData(CLIP);
+    const pasted = own ? linesFrom(own) : pastedLines(data.getData("text/plain")).map(wordsOf);
+    const picked = pickedIn(doc!).some(({ start, end }) => start < end);
+    const left = withoutPicked();
+    if (!pasted.length || !left) return;
+    const { cv: rest, path, offset } = left;
+    // A cell of a table ends with a new line too: over a word they picked it is only another word.
+    const whole = /\n\s*$/.test(data.getData("text/plain")) && (pasted.length > 1 || (!offset && !picked));
+    if (!isBullet(path) || (pasted.length < 2 && !whole)) return cutPicked(pasted.flatMap((line, n) => (n ? [...wordsOf(" "), ...line] : line)));
+    const put = putLines(rest, path, offset, pasted, whole);
+    commit(put.cv, put.item, put.offset);
+  };
   const onPaste = useEffectEvent((event: ClipboardEvent) => {
     if (!pickedIn(doc!).length || !event.clipboardData) return;
     event.preventDefault();
-    const own = event.clipboardData.getData(CLIP);
-    const pasted = own ? linesFrom(own) : event.clipboardData.getData("text/plain").split(/\r?\n/).map((text) => wordsOf(text.replace(/^\s*[-*•]\s+/, "").replace(/\s+/g, " "))).filter(([run]) => run?.text.trim());
-    if (!pasted.length) return;
-    const [{ path }] = pickedIn(doc!);
-    if (!isBullet(path) || pasted.length < 2) return cutPicked(pasted.flatMap((line, n) => (n ? [...wordsOf(" "), ...line] : line)));
-    // Between two bullets: the first line joins what is before the caret, and the last one what is after it.
-    cutPicked();
-    const [before, after] = cut(runsAt(now(), path), caretIn(lineAt(path)!)!.end);
-    let last = { cv: setRuns(now(), path, [...before, ...pasted[0]]), item: path };
-    for (const line of pasted.slice(1, -1)) { const put = addAfter(last.cv, last.item)!; last = { ...put, cv: setRuns(put.cv, put.item, line) }; }
-    const end = addAfter(last.cv, last.item)!;
-    commit(setRuns(end.cv, end.item, [...pasted.at(-1)!, ...after]), end.item, pasted.at(-1)!.reduce((sum, { text }) => sum + text.length, 0));
+    paste(event.clipboardData);
+  });
+  /** Words they drag move as one change: left to itself the browser takes them out of one line and the CV refuses them in the other. What comes from elsewhere goes in as if pasted, and a file never takes the place of the page. */
+  const dragged = useRef<Part | null>(null);
+  const onDrag = useEffectEvent((event: DragEvent) => {
+    if (event.type === "dragend") return void (dragged.current = null);
+    if (event.type === "dragstart") {
+      picking.current = false;
+      const parts = pickedIn(doc!).filter(({ start, end }) => start < end);
+      dragged.current = parts.length === 1 ? parts[0] : null;
+      if (!dragged.current) event.preventDefault();
+      return;
+    }
+    const spot = spotAt(doc!, event.clientX, event.clientY);
+    const el = lineOf(spot?.[0]);
+    if (event.type === "dragover" && el) return; // the browser shows where they would land
+    event.preventDefault();
+    if (event.type === "dragover") { if (event.dataTransfer) event.dataTransfer.dropEffect = "none"; return; }
+    const from = dragged.current;
+    dragged.current = null;
+    if (!el || !spot || !event.dataTransfer) return;
+    el.focus();
+    doc!.getSelection()!.collapse(...spot);
+    if (!from) return paste(event.dataTransfer);
+    const [path, at] = [el.dataset.path!, caretIn(el)!.end];
+    const moved = moveWords(now(), from, path, at);
+    if (moved) commit(moved.cv, path, moved.start, moved.end);
+    else select(el, from.start, from.end);
   });
   /** Picking with the mouse goes on past the end of a line. */
   const picking = useRef(false);
+  /** They pressed on what is picked, so they drag it, until the browser picks anew from there. */
+  const held = useRef<string | null>(null);
   const onMouse = useEffectEvent((event: MouseEvent) => {
     const { anchorNode, anchorOffset } = doc!.getSelection()!;
     if (event.type === "mouseup") {
@@ -588,9 +672,12 @@ export function Paper({ cv, main, pages, by, css, larger, smaller, pick, checks,
       return;
     }
     if (event.type === "mousedown") {
+      closeSheet();
       picking.current = event.button === 0;
+      const under = spotAt(doc!, event.clientX, event.clientY);
+      held.current = under && !doc!.getSelection()!.isCollapsed && doc!.getSelection()!.getRangeAt(0).isPointInRange(...under) ? JSON.stringify(pickedIn(doc!)) : null;
       if (!event.shiftKey) return void wide()?.removeAttribute("contenteditable");
-    } else if (!picking.current || !(event.buttons & 1)) return;
+    } else if (!picking.current || !(event.buttons & 1) || held.current === JSON.stringify(pickedIn(doc!))) return;
     const [from, to] = [lineOf(anchorNode), spotAt(doc!, event.clientX, event.clientY)];
     if (!anchorNode || !from || !to || !lineOf(to[0]) || (lineOf(to[0]) === from && !wide())) return;
     event.preventDefault();
@@ -627,7 +714,7 @@ export function Paper({ cv, main, pages, by, css, larger, smaller, pick, checks,
 
   useEffect(() => {
     if (!doc) return;
-    const events: [string, (event: never) => void][] = [["keydown", onKey], ["input", onInput], ["compositionend", onInput], ["beforeinput", onBefore], ["copy", onCopy], ["cut", onCopy], ["paste", onPaste], ["mousedown", onMouse], ["mousemove", onMouse], ["mouseup", onMouse], ["selectionchange", onSelect], ["click", onPoint], ["mouseover", onPoint], ["mouseleave", onPoint], ["focusin", onPoint], ["focusout", onPoint]];
+    const events: [string, (event: never) => void][] = [["keydown", onKey], ["input", onInput], ["compositionend", onInput], ["beforeinput", onBefore], ["copy", onCopy], ["cut", onCopy], ["paste", onPaste], ["dragstart", onDrag], ["dragover", onDrag], ["drop", onDrag], ["dragend", onDrag], ["mousedown", onMouse], ["mousemove", onMouse], ["mouseup", onMouse], ["selectionchange", onSelect], ["click", onPoint], ["mouseover", onPoint], ["mouseleave", onPoint], ["focusin", onPoint], ["focusout", onPoint]];
     const stop = new AbortController();
     for (const [name, handler] of events) (name === "mouseleave" ? doc.documentElement : doc).addEventListener(name, (event) => handler(event as never), { signal: stop.signal });
     return () => stop.abort();
@@ -644,7 +731,8 @@ export function Paper({ cv, main, pages, by, css, larger, smaller, pick, checks,
 
   /** The next of the lines I put there in new words. */
   const toCheck = () => {
-    const next = checks[(checks.indexOf(active ?? "") + 1) % checks.length];
+    const lines = [...doc!.querySelectorAll<HTMLElement>("[data-check]")].map((el) => el.dataset.path!); // down the page, and a line that holds two only once
+    const next = lines[(lines.indexOf(active ?? "") + 1) % lines.length];
     setActive(next);
     lineAt(next)?.scrollIntoView({ block: "center" });
   };
@@ -664,9 +752,10 @@ export function Paper({ cv, main, pages, by, css, larger, smaller, pick, checks,
         <p className="flex min-h-8 min-w-24 flex-1 finger:min-h-11 flex-wrap items-center gap-x-4 text-sm">
           <span className={cn("inline-flex items-center gap-2", fit?.over && !main ? "font-semibold text-problem" : "text-ink")}>{Boolean(fit?.over) && !main && <TriangleAlert aria-hidden className="size-4" />}<span>{fits}</span></span>
           {Boolean(fit?.over) && (stuck === cv ? <span className="text-quiet">Closer together it does not fit either. Take a line out</span> : <Button size="sm" variant="secondary" onClick={makeFit}>Make it fit</Button>)}
+          {fit?.tiny && <span className="text-careful">Your contact details are very small. Shorten one, or take one out</span>}
           {fit && !fit.over && fit.fill < 90 && fit.room > 0 && <span className="text-quiet">Room for about {lineWord(fit.room)} more</span>}
           {fit && !fit.over && !main && fit.fill > 100 && fit.fill < 135 && <span className="text-careful">Take out {lineWord(fit.past)} and it is one page, or add more to the second</span>}
-          {checks.length > 0 && <button type="button" onClick={() => toCheck()} className="link">{checks.length === 1 ? "1 line to check" : `${checks.length} lines to check`}</button>}
+          {checks.length > 0 && <button type="button" onClick={() => toCheck()} className="link">{checks.length === 1 ? "1 claim to check" : `${checks.length} claims to check`}</button>}
           {fit && fit.long.length > 0 && <span className="text-careful">{fit.long.length === 1 ? "1 line is" : `${fit.long.length} lines are`} too long</span>}
         </p>
         <span role="status" className="sr-only">{fits}</span>

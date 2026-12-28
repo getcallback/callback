@@ -21,7 +21,7 @@ export function Add({ start, quiet = false, onPlace, onChange }: { start?: { ski
   const [file, setFile] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  const [found, setFound] = useState<Proposal | null>(null);
+  const [found, setFound] = useState<(Proposal & { /** They wanted none of its lines. */ left?: boolean }) | null>(null);
   const [added, setAdded] = useState<Added | null>(null);
   const picker = useRef<HTMLInputElement>(null);
   const result = useRef<HTMLDivElement>(null);
@@ -38,6 +38,7 @@ export function Add({ start, quiet = false, onPlace, onChange }: { start?: { ski
     setBusy(true);
     setProblem(null);
     setAdded(null);
+    setFound(null); // what I said about the last thing is not about this one
     const form = new FormData();
     form.set("text", text);
     if (file) form.set("file", file);
@@ -58,7 +59,7 @@ export function Add({ start, quiet = false, onPlace, onChange }: { start?: { ski
     return (
       <div ref={result} tabIndex={-1} className="max-w-reading focus-visible:outline-none!">
         {problem && <Note kind="problem" title={problem} className="mb-4" />}
-        <Lines entries={found.entries} onNone={() => setFound({ ...found, entries: [] })} onAdded={(now) => { setAdded(now); setFound({ ...found, entries: [] }); setText(""); setFile(null); onChange?.(); }}>{asks > 0 && <p className="mt-4 text-sm text-quiet">After this I have {some} for you about it.</p>}{tale && <div className="mt-4 text-sm text-quiet">{tale}</div>}</Lines>
+        <Lines entries={found.entries} onNone={() => setFound({ ...found, entries: [], left: true })} onAdded={(now) => { setAdded(now); setFound({ ...found, entries: [] }); setText(""); setFile(null); onChange?.(); }}>{asks > 0 && <p className="mt-4 text-sm text-quiet">After this I have {some} for you about it.</p>}{tale && <div className="mt-4 text-sm text-quiet">{tale}</div>}</Lines>
         {found.page && <FirstScreen page={found.page} />}
       </div>
     );
@@ -68,7 +69,7 @@ export function Add({ start, quiet = false, onPlace, onChange }: { start?: { ski
     <form className="max-w-reading" onSubmit={(event) => { event.preventDefault(); void propose(); }}>
       <div ref={result} tabIndex={-1} className="focus-visible:outline-none!">
         {added && <AddedNote added={added} />}
-        {found && !added && !more && !tale && <Note className="mb-4" title="Your CV already covers this." />}
+        {found && !found.left && !added && !more && !tale && <Note className="mb-4" title="Your CV already covers this." />}
         {(more || tale) && <div className="mb-6 space-y-2">{tale}{more}</div>}
       </div>
       <Field label={start ? "What did you build, and what did you find?" : "Tell me about it, or paste a link"} hint={start ? "Put what you counted where the brackets are, and take out what you did not measure. Change any word that is not true." : "New or old: a project, a repository, a paper, a course, an experiment, a case study, a story from work. I work out which it is."}>
