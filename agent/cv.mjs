@@ -275,12 +275,13 @@ const asTheirs = (items, key, theirs = []) => items.map((item) => { const own = 
 
 /**
  * The writer's choices laid over the facts it is not allowed to change. A line copied from their history is written in full here, because `inFull` leaves a copy alone. Jobs in an order that hides newer work are put newest first, because no employer reads a page that does.
- * `permit`: see permitWords. `order`: see sectionOrder.
+ * `permit`: see permitWords. `look`: see lookOf.
  */
-export function cvPayload(approved, written, { permit = null, order } = {}) {
+export function cvPayload(approved, written, { permit = null, look = {} } = {}) {
+  const { own, ...set } = look;
   return {
-    ...approved, order,
-    candidate: { ...approved.candidate, title: written.headline, ...(permit && { permit }) },
+    ...approved, ...set,
+    candidate: { ...approved.candidate, title: written.headline, ...(permit && { permit }), ...own, ...(own && { own }) },
     ...(written.summary && { summary: fullWords(written.summary) }),
     experience: newestFirst(approved.experience, (job) => job.dates).map((job) => ({ ...job, bullets: (written.experience.find((w) => w.job === jobName(job))?.bullets ?? []).map(fullWords) })).filter((job) => job.bullets.length || isBreak(job)),
     projects: asTheirs(written.projects, 'name', approved.projects).map((project) => ({ ...project, description: fullWords(project.description), ...(project.bullets && { bullets: project.bullets.map(fullWords) }) })),
@@ -289,6 +290,11 @@ export function cvPayload(approved, written, { permit = null, order } = {}) {
   };
 }
 
+/** What a new CV takes from their main one, and what a page that is only changed keeps: the order of its sections, their names, what they hid or added, and how it looks. */
+export const lookOf = (approved, now = null) => (now
+  ? { ...Object.fromEntries(['order', 'moved', 'sections', 'hidden', 'more', 'design', 'marks'].map((key) => [key, now[key]])), ...(now.candidate?.own && { own: now.candidate.own }) }
+  : { order: approved.moved ? approved.order : sectionOrder(approved) });
+
 /** For someone who chose two pages. Everything the writer was told is about one. */
 const TWO_PAGES = `They have more than ten years of work and chose up to two pages, so where a rule says one page, read two. Many readers never turn the page, so the first one has to win the interview alone: what this job needs most, and the newest jobs. The second holds the older jobs, the projects and the rest, and is at least half full. When one page says it all, stop there.`;
 
@@ -296,9 +302,9 @@ const TWO_PAGES = `They have more than ten years of work and chose up to two pag
 const LINES = { a4: 52, letter: 48 };
 /** The room for what the writer chooses, once the headings, the jobs and the education have theirs. A page that runs over is refused, and written again from the start. */
 export const roomFor = (approved, pages = 1) => {
-  const { experience = [], education = [], page_format: format } = approved;
-  const sections = ['experience', 'projects', 'skills', 'awards', 'certifications', 'education'].filter((name) => approved[name]?.length).length;
-  return Math.max(12, pages * (LINES[format] ?? LINES.a4) - 2 * sections - experience.reduce((sum, job) => sum + (job.context ? 2 : 1), 0) - education.length);
+  const { experience = [], education = [], more = [], page_format: format } = approved;
+  const sections = ['experience', 'projects', 'skills', 'awards', 'certifications', 'education'].filter((name) => approved[name]?.length && !approved.hidden?.includes(name)).length;
+  return Math.max(12, pages * (LINES[format] ?? LINES.a4) - 2 * sections - more.reduce((sum, { lines }) => sum + 2 + lines.length, 0) - experience.reduce((sum, job) => sum + (job.context ? 2 : 1), 0) - education.length);
 };
 
 const outputOf = (err) => `${err.stdout ?? ''}\n${err.stderr ?? ''}`;
@@ -563,14 +569,14 @@ async function canDraw() {
 }
 
 /**
- * Check a CV and turn it into a PDF. `fill` is in percent of one page at the usual size, so 140 is a second page that is 40% full. `most`: the pages it may take, and 0 when the lines are only checked and nothing is printed. `vouched`: lines of it that they say are true, which their history does not have yet. `was`: the file of this page as it was printed before.
+ * Check a CV and turn it into a PDF. `fill` is in percent of one page at the usual size, so 140 is a second page that is 40% full. `most`: the pages it may take, and 0 when the lines are only checked and nothing is printed. `vouched`: lines of it that they say are true, which their history does not have yet. `was`: the file of this page as it was printed before. `history`: what cv.md will say once this page is saved.
  * @returns {Promise<{ wrong: string, needs: string | null, facts?: object } | { polish: string | null, fill: number | null, unsure: string[] }>}
  *   `wrong` must be fixed. `needs`: the same for them to read, when only they can fix it. `facts`: the claims their history does not hold. `polish` would only make the page look better. `unsure`: lines for them to check.
  */
-export async function buildCv(payload, { json, html, pdf }, most = pagesOf(), vouched = '', was = null) {
-  writeFileSync(json, JSON.stringify(payload, null, 1));
+export async function buildCv(payload, { json, html, pdf }, most = pagesOf(), vouched = '', was = null, history = null) {
   const script = (name, ...args) => run(process.execPath, [path.join(CODE_ROOT, name), ...args], { cwd: getCallbackRoot(), maxBuffer: 8e6 });
   const failed = (wrong, facts) => ({ wrong, needs: onlyThey(wrong, payload), ...(facts && { facts }) });
+  const draw = (page) => { writeFileSync(json, JSON.stringify(page, null, 1)); return script('engine/build-cv-html.mjs', json, html, TEMPLATE); };
   const print = async () => {
     // Its own fact and voice checks are the two below, which have run by then.
     const output = outputOf(await script('engine/generate-pdf.mjs', html, pdf, `--format=${payload.page_format ?? 'a4'}`, `--max-pages=${most}`, '--strict-pages', '--allow-reorder', '--skip-fact-check').catch(async (err) => { await canDraw(); throw err; }));
@@ -581,12 +587,16 @@ export async function buildCv(payload, { json, html, pdf }, most = pagesOf(), vo
   try {
     const gaps = (payload.experience ?? []).map((job) => ['company', 'role', 'dates'].filter((field) => !String(job?.[field] ?? '').trim()).join(', '));
     if (gaps.some(Boolean)) return failed(gaps.flatMap((none, at) => (none ? `experience[${at}] is missing ${none}` : [])).join('; '));
-    await script('engine/build-cv-html.mjs', json, html, TEMPLATE);
+    await draw({ ...payload, hidden: undefined }); // what they hide can come back, and it counts as true from then on
     const known = `${theirWords(knownOf())}\n\n${vouched}`;
     // The engine reads files, and what they told me since is in none of theirs.
     const since = path.join(path.dirname(html), 'told.md');
     writeFileSync(since, `${theirWords(toldElsewhere())}\n${vouched}`);
-    const found = await factProblems(html, [...theirFiles(), since]).finally(() => rmSync(since, { force: true }));
+    const next = path.join(path.dirname(html), 'cv-next.md');
+    if (history !== null) writeFileSync(next, history);
+    const files = theirFiles().map((file) => (history !== null && path.basename(file) === 'cv.md' ? next : file));
+    const found = await factProblems(html, [...files, since]).finally(() => [since, next].forEach((file) => rmSync(file, { force: true })));
+    if (payload.hidden?.length) await draw(payload);
     const approved = approvedCv();
     const own = [...historyLines(known), ...(approved ? plainLines(approved) : [])];
     const { invented, unsupportedFacts: unproved } = notProven(found, payload, own, approved);
@@ -607,14 +617,14 @@ export async function buildCv(payload, { json, html, pdf }, most = pagesOf(), vo
     if (voice) return failed(voice);
     await script('engine/verify-ats.mjs', html);
     if (!most) return { polish: null, fill: null, unsure, rows: [] };
-    const small = smallerType(was);
+    const small = payload.design?.size ? null : smallerType(was);
     printed = last = await print().catch((err) => {
       if (!small || !/pages; the allowed maximum/.test(outputOf(err))) throw err;
       writeFileSync(html, injectThemeStyle(page, small.style));
       return print();
     });
     ({ fill } = printed);
-    const larger = largerType();
+    const larger = payload.design?.size ? null : largerType(); // a size they chose stays
     if (larger && fill && fill < larger.under) {
       // Type that pushes a line onto a third row is no help to the reader. The editor chooses the same way (paper.tsx).
       const long = (page) => said(page, 'Line check').filter((line) => /runs to \d+ lines/.test(line)).length;
@@ -806,11 +816,10 @@ export async function writeCv({ number, job, post, evaluation, step = () => {}, 
   const theirOwn = new Set([now?.summary, ...(now?.experience ?? []).flatMap((job) => job.bullets), ...(now?.projects ?? []).flatMap(projectLines)]);
   const room = Math.floor(roomFor(approved, pages) * (smallerType(was)?.more ?? 1));
   const { line: permit } = permitWords(evaluation.where, readProfile().location);
-  // A page that is only changed keeps the order they know.
-  const { order } = now ?? { order: sectionOrder(approved) };
+  const look = lookOf(approved, now);
   /** A draft against everything I check. `words`: what it was refused for. */
   const judge = async (data) => {
-    const payload = cvPayload(approved, data, { permit, order });
+    const payload = cvPayload(approved, data, { permit, look });
     const loose = inventedLink(JSON.stringify([payload.projects, payload.awards, payload.certifications]).replaceAll('\\"', '"'), `${facts} ${JSON.stringify(approved)}`);
     const secret = leakedPay(JSON.stringify(payload), privatePay());
     const { wrong: claims, fresh } = unproven(payload, approved, facts, post);

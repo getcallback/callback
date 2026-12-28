@@ -48,14 +48,14 @@ function sameJob(job, page, approved) {
   return theirs.find((one) => began(one) === began(job)) ?? (left.length === 1 && right.length === 1 ? right[0] : job);
 }
 
-/** A CV with their details, and the place and the dates of their jobs and studies, as they are on the approved one, and what they told me about working where the job of this `study` is. */
+/** A CV with their details, but for those that they gave this CV alone (`own`), and the place and the dates of their jobs and studies, as they are on the approved one, and what they told me about working where the job of this `study` is. */
 export function withDetails(cv, approved, study, root) {
   const kept = Object.fromEntries(Object.entries(cv.candidate).filter(([field]) => !SHOWN.includes(field)));
   const details = Object.fromEntries(FIELDS.filter((field) => approved.candidate[field] !== undefined).map((field) => [field, approved.candidate[field]]));
   const { line: permit } = permitWords(study?.where, readProfile(root).location);
   const experience = cv.experience?.map((job) => { const { dates, location } = sameJob(job, cv.experience, approved.experience); return { ...job, dates: dates || job.dates, ...(location !== undefined && { location }) }; });
   const education = cv.education?.map((one) => ({ ...one, year: approved.education?.find(({ title, org }) => title === one.title && org === one.org)?.year || one.year }));
-  return { ...cv, candidate: { ...kept, ...details, ...(details.location && { location: placeFor(details.location, study?.where, root) }), ...(permit && { permit }) }, experience, ...(education && { education }) };
+  return { ...cv, candidate: { ...kept, ...details, ...(details.location && { location: placeFor(details.location, study?.where, root) }), ...(permit && { permit }), ...cv.candidate.own }, experience, ...(education && { education }) };
 }
 
 const detailsOf = ({ candidate, experience = [], education = [] }) => [...SHOWN.map((field) => candidate[field]), ...experience.flatMap(({ dates, location }) => [dates, location]), ...education.map(({ year }) => year)].map((one) => one || null);

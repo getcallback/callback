@@ -1,7 +1,7 @@
 /** cv.md taken apart: its sections, and the jobs under Experience. */
 import { parseExperienceStart } from '../engine/cv-experience-order.mjs';
 import { localToday } from '../engine/lib/local-today.mjs';
-import { orderOf } from '../web/src/lib/cv-page/paper.mjs';
+import { onPage, orderOf } from '../web/src/lib/cv-page/paper.mjs';
 
 /** "Feb 2023 - Present", with what they add after it, or only how long it was, as someone new says it: "2 months". */
 const DATES = /^(?:(?=.*(\d{4}|['’]\d\d\b|present|now)).{4,40}|(?:\p{L}{3,10}\.? |\d{1,2}[/.])?\d{4} ?(?:[-–—]|to\b).{1,80}|(?:(?:about|around|roughly|over|almost) )?(?:\d+|an?|one|two|three|four|five|six|nine)[\s-]+(?:weeks?|months?|years?)\b.{0,15})$/iu;
@@ -59,6 +59,9 @@ export function pageText(cv) {
     education: facts, certifications: facts, awards: ({ title, org }) => facts({ title, org }),
     skills: (skill) => [skill.category, skill.items].filter(Boolean).join(': '),
   };
-  const lines = [cv.candidate.title, cv.candidate.location, cv.candidate.permit, cv.summary, ...orderOf(cv).flatMap((key) => (cv[key] ?? []).flatMap(LINES[key]))];
+  const lines = [cv.candidate.title, cv.candidate.location, cv.candidate.permit, onPage(cv, 'summary') && cv.summary, ...orderOf(cv).filter((key) => onPage(cv, key)).flatMap((key) => {
+    const own = cv.more?.find(({ id }) => id === key);
+    return own ? [own.name, ...own.lines.map((line) => `- ${line}`)] : cv[key].flatMap(LINES[key]);
+  })];
   return lines.filter(Boolean).join('\n').replace(/\*\*/g, '').replace(/\[([^\]]+)\]\([^)]+\)/g, '$1');
 }

@@ -6,7 +6,7 @@ import { interviews } from "@/lib/interviews/server";
 import { readJsonObject } from "@/lib/json-body";
 import { CHANGED } from "@/lib/kept-words.mjs";
 import { changeHistory, readHistory } from "@/lib/you/history.mjs";
-import { finder, grow, inRoot, moreOnCvs, readFound, readOwn, readUser, saveHistory, saveNote, talk, waiting } from "@/lib/you/server";
+import { editHistory, finder, grow, inRoot, moreOnCvs, readFound, readOwn, readUser, saveNote, talk, waiting } from "@/lib/you/server";
 import { contactFrom } from "@/lib/you/start.mjs";
 
 export const runtime = "nodejs";
@@ -79,28 +79,22 @@ export async function POST(req: Request) {
   }
 }
 
-/** Change one thing in their history, or take it out when no words are left. The CV they approved follows, and `still` is what it says that their history does not say any more. So do the CVs that have not gone out: `cvs` are printed again, and `old` is what still says it the old way. */
+/** Change one thing in their history, or take it out when no words are left: see `editHistory`. */
 async function change(req: Request, taken: boolean) {
   const body = await readJsonObject<{ part?: unknown; title?: unknown; was?: unknown; text?: unknown }>(req);
   const [was, text] = [words(body?.was), taken ? "" : words(body?.text)];
   if (!was || (!taken && !text.trim())) return no("Write something first, or press Delete to take it out.");
   const long = tooLong(text, MAX_CV_SOURCE_CHARS);
   if (long) return no(long);
-  // Loaded first: two changes at once would both read the same history while they wait for this.
-  const [{ afterEdit }, { noteAdded, stillOld }] = await Promise.all([grow(), moreOnCvs()]);
-  const cv = readOwn(inRoot("cv.md")) ?? "";
-  const next = changeHistory(cv, was, text);
-  if (next === null) {
-    const now = readHistory(cv).find(({ name }) => name === body?.part)?.items.find(({ title }) => title === body?.title);
+  const { noteAdded } = await moreOnCvs();
+  const changed = await editHistory((cv) => changeHistory(cv, was, text));
+  if (!changed) {
+    const now = readHistory(readOwn(inRoot("cv.md")) ?? "").find(({ name }) => name === body?.part)?.items.find(({ title }) => title === body?.title);
     return NextResponse.json(now ? { error: CHANGED, now: now.text } : { error: "This is not in your history any more. Copy your words if you want to keep them, and add them again at the top of this page." }, { status: 409 });
   }
-  const approved = readOwn(inRoot("data/cv-approved.json"));
-  const { page, still } = approved === null ? { page: null, still: [] } : afterEdit(JSON.parse(approved), cv, next);
-  const old = stillOld(cv, next, callbackRoot());
-  const cvs = await saveHistory(next, page && JSON.stringify(page) !== JSON.stringify(JSON.parse(approved!)) ? page : null);
   const had = new Set(was.split("\n"));
   noteAdded(text.split("\n").filter((line) => /^\s*[-*+•]\s/.test(line) && !had.has(line)), callbackRoot());
-  return NextResponse.json({ still, old, cvs });
+  return NextResponse.json(changed);
 }
 export const PATCH = (req: Request) => change(req, false);
 export const DELETE = (req: Request) => change(req, true);

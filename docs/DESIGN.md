@@ -59,7 +59,7 @@ The same thing looks the same everywhere, so use the part that is there:
 
 ## Type
 
-The system font: SF Pro on a Mac or an iPhone. Apple's licence keeps its font files out of the app, so never add them. Numbers that line up use `tabular-nums`.
+The system font: SF Pro on a Mac or an iPhone. Apple's licence keeps its font files out of the app, so never add them. Numbers that line up use `tabular-nums`. The CV has one template and one font, Barlow. Everything inside it can be changed, each size within the limits a reader can still read.
 
 ## Layout
 

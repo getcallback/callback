@@ -38,12 +38,6 @@ export function readHistory(cv) {
   });
 }
 
-/** The entry of a CV in this list, so that a link can open it. Its dates tell two times at one company apart, and can be older than the ones here. @param {Part[]} parts @param {{ company?: string, title?: string, dates?: string }} job */
-export function findJob(parts, { company, title, dates }) {
-  const jobs = parts.flatMap(({ items }) => items).filter(({ text }) => /^### /.test(text));
-  return (company && [[company, title, dates], [company, title], [company]].map((facts) => jobs.find(({ text }) => facts.every((fact) => bare(text).includes(bare(String(fact ?? "")))))).find(Boolean)) || null;
-}
-
 /** The file with one thing changed, or without it when `text` is empty. Null when it is not there any more, or stands there twice. @param {string} cv @param {string} was the lines it had @param {string} text */
 export function changeHistory(cv, was, text) {
   const all = `\n${cv.replace(/\r\n/g, "\n")}\n`;

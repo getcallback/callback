@@ -9,7 +9,7 @@ import { pass, fail, warn, NODE, ROOT, toolUnavailable } from './helpers.mjs';
 
 console.log('\nOne-page template — clean text, one page, and the line check');
 
-const { onOneRow, spread } = await import('../web/src/lib/cv-page/one-row.mjs');
+const { onOneRow, paint, spread } = await import('../web/src/lib/cv-page/one-row.mjs');
 const { findLineProblems, layOutAsPrinted, injectPrintPageCss, inlineLocalFonts, measurePageFill, normalizeTextForATS } =
   await import(pathToFileURL(join(ROOT, 'engine/generate-pdf.mjs')).href);
 const TEMPLATE = join(ROOT, 'templates', 'one-page', 'cv-template.one-page.html');
@@ -101,8 +101,8 @@ try {
     }
 
     // The contact details take one row, whatever is in them, and the right to work stands beside the headline.
-    const header = async (candidate) => {
-      writeFileSync(input, JSON.stringify({ ...PAYLOAD, candidate: { ...PAYLOAD.candidate, ...candidate } }));
+    const header = async (candidate, design) => {
+      writeFileSync(input, JSON.stringify({ ...PAYLOAD, design, candidate: { ...PAYLOAD.candidate, ...candidate } }));
       execFileSync(NODE, ['engine/build-cv-html.mjs', input, output, TEMPLATE], { cwd: ROOT, stdio: 'pipe' });
       const page = await browser.newPage();
       try {
@@ -117,16 +117,35 @@ try {
         return await page.evaluate(() => {
           const top = (el) => Math.round(el.getBoundingClientRect().bottom);
           const [items, permit] = [[...document.querySelectorAll('.contact-row > :not(.permit, .up)')], document.querySelector('.permit')];
-          return { rows: new Set(items.map(top)).size, place: document.querySelector('[data-short]').textContent, beside: permit && Math.abs(top(permit) - top(document.querySelector('.header-title'))) < 6, size: document.querySelector('.contact-row').style.fontSize };
+          const [words, up] = ['.header-title', '.beside'].map((one) => { const range = document.createRange(); const el = document.querySelector(one); if (el) range.selectNodeContents(el); return range.getBoundingClientRect(); });
+          const line = document.querySelector('.contact-row').getBoundingClientRect();
+          return { middle: Math.abs(words.left - line.left - (line.right - up.right)) < 2, rows: new Set(items.map(top)).size, place: document.querySelector('[data-short]').textContent, beside: permit && Math.abs(top(permit) - top(document.querySelector('.header-title'))) < 6, size: document.querySelector('.contact-row').style.fontSize };
         });
       } finally {
         await page.close();
       }
     };
     const LONG = { phone: '+49 170 5550 100', email: 'jane.alexandra.smith@example.com', github: { url: 'https://github.com/janealexandrasmith' }, portfolio: { url: 'https://janealexandrasmith.example.com' }, location: 'Frankfurt am Main, Germany (moving to Berlin)' };
+    const middle = await header(LONG, { top: 'center' });
+    check(middle.rows === 1 && middle.middle, 'in the middle too: the place stands beside the headline, and the two of them in the middle', middle);
     const [usual, long] = [await header({ permit: 'Authorized to work in Canada' }), await header(LONG)];
     check(usual.rows === 1 && usual.place === 'Toronto, Canada' && usual.beside && !usual.size, 'a short contact row keeps its city and its type, with the permit beside the headline', usual);
     check(long.rows === 1 && long.place === 'Germany (moving to Berlin)', 'a long contact row stays one row: the city goes, the place moves up, the type gets smaller', long);
+
+    // What they set in the editor is what prints, over the look in the profile.
+    writeFileSync(input, JSON.stringify({ ...PAYLOAD, design: { size: 8, margin: 15, top: 'center', bullet: 'dash', color: '#1d4ed8' }, marks: { 'Staff Platform Engineer': [[6, 14, { c: '#b42318', u: 1, s: 1.2 }]] } }));
+    execFileSync(NODE, ['engine/build-cv-html.mjs', input, output, TEMPLATE], { cwd: ROOT, stdio: 'pipe' });
+    const designed = await browser.newPage();
+    await designed.setContent(await inlineLocalFonts(injectPrintPageCss(normalizeTextForATS(readFileSync(output, 'utf-8')).html, 'a4')));
+    await layOutAsPrinted(designed, 'a4');
+    await designed.evaluate(paint);
+    const looks = await designed.evaluate(() => {
+      const [mark, title] = [document.querySelector('[data-mark]'), document.querySelector('.header-title')];
+      const css = getComputedStyle(mark);
+      return [mark.textContent, title.textContent, css.color, css.textDecorationLine, (parseFloat(css.fontSize) / parseFloat(getComputedStyle(title).fontSize)).toFixed(1), getComputedStyle(title).textAlign, getComputedStyle(document.querySelector('.section-title')).color, Math.round(document.body.getBoundingClientRect().width / 96 * 25.4), (parseFloat(getComputedStyle(document.body).fontSize) * 0.75).toFixed(1), getComputedStyle(document.querySelector('.job ul')).listStyleType];
+    });
+    await designed.close();
+    check(looks.join() === 'Platform,Staff Platform Engineer,rgb(180, 35, 24),underline,1.2,center,rgb(29, 78, 216),180,8.0,"\u2013\u00a0\u00a0"', 'the design and the looks of a CV are on the printed page', looks);
 
     // A page with room lets its lines stand apart, and one that is full stays as it was.
     const airOf = async (jobs) => {

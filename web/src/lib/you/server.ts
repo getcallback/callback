@@ -127,6 +127,19 @@ export async function saveHistory(history: string | null, approved: object | nul
   return printAgain();
 }
 
+/** Their history with something changed in it. The CV they approved follows, and `still` is what it says that their history does not say any more. So do the CVs that have not gone out: `cvs` are printed again, and `old` is what still says it the old way. Null when `edit` finds nothing to change. `keep`: the approved CV is saved by whoever asks. */
+export async function editHistory(edit: (cv: string) => string | null, keep = false) {
+  // Loaded first: two changes at once would both read the same history while they wait for this.
+  const [{ afterEdit }, { stillOld }] = await Promise.all([grow(), moreOnCvs()]);
+  const cv = readOwn(inRoot("cv.md")) ?? "";
+  const next = edit(cv);
+  if (next === null) return null;
+  const approved = readOwn(inRoot("data/cv-approved.json"));
+  const { page, still } = approved === null ? { page: null, still: [] } : afterEdit(JSON.parse(approved), cv, next);
+  const old = stillOld(cv, next, callbackRoot());
+  return { still, old, cvs: await saveHistory(next, page && !keep && JSON.stringify(page) !== JSON.stringify(JSON.parse(approved!)) ? page : null) };
+}
+
 /** Their country follows the place they live in now, when that names one. When it does not, the country stays, and they see which one I have. */
 async function saveCountry(place: string): Promise<{ is: string; moved: boolean } | null> {
   const { countryNamed, movedTo, sameCountry } = await sponsor();

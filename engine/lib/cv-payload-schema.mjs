@@ -27,7 +27,7 @@ export const ENTRY_FIELD_SPECS = {
 const KNOWN_ROOT_KEYS = [
   'lang', 'page_format', 'candidate', 'sections', 'order', 'summary', 'competencies',
   'experience', 'projects', 'education', 'certifications', 'awards',
-  'interests', 'skills', 'consent',
+  'interests', 'skills', 'consent', 'more', 'hidden', 'moved', 'design', 'marks',
 ];
 
 /**

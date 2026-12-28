@@ -19,7 +19,7 @@ import { readFile } from 'fs/promises';
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'fs';
 import { fileURLToPath, pathToFileURL } from 'url';
 import { randomUUID } from 'node:crypto';
-import { onOneRow, spread } from '../web/src/lib/cv-page/one-row.mjs';
+import { onOneRow, paint, spread } from '../web/src/lib/cv-page/one-row.mjs';
 import { getCallbackRoot, getProfilePath, hasProfileOverride } from './path-resolver.mjs';
 import { readStyleTokens, injectThemeStyle, readCvSectionOrder, readLockedSections, readCvPageBudget } from './theme-style.mjs';
 import { loadYaml } from './lib/yaml-document.mjs';
@@ -1793,6 +1793,7 @@ async function renderInPage(browser, html, outputPath, opts = {}) {
     let filled = null;
     const height = artifactKind === 'cv' ? await layOutAsPrinted(page, format).catch(() => null) : null;
     if (height !== null) {
+      await page.evaluate(paint);
       await page.evaluate(onOneRow);
       filled = await measurePageFill(page, format);
       await page.evaluate(spread, height);

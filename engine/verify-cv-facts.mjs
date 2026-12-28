@@ -3671,6 +3671,8 @@ export function verifyFacts(targetText, {
   cwd = getCallbackRoot(),
   evidence = false,
 } = {}) {
+  // A phone number is no count: beside a link it read as "4930555010 linkedin".
+  targetText = String(targetText).split(/<a\b[^<>]*\bhref="tel:[^<>]*>(?:[\d\s()+./-]|<\/?span\b[^<>]*>){7,}<\/a>/).join('');
   const withheld = [];
   // Read once, so the evidence names the text that was checked. What stands in a comment proves nothing, and line breaks
   // stay, so the line numbers are right.

@@ -34,9 +34,17 @@ sections: all
     /* Every other size is in em, so style.font_size scales the whole page. */
     --font-size: 9.2pt;
     --page-margin: 0.38in;
+    --ink: #111318;
+    --line-height: 1.315;
+    --name-size: 2.5em;
+    --heading-size: 1.163em;
     --air: 1; /* how far things stand apart. `spread` in web/src/lib/cv-page/one-row.mjs raises it on a page with room, which would look cut off */
     --job-break-inside: auto;
     --project-break-inside: auto;
+    /* What else a person can set in the editor: web/src/lib/cv-page/design.mjs has the names and the choices. */
+    --top-align: start; --text-align: start; --dates: space-between; --link-line: 0.75pt;
+    --rule-beside: 1.4px; --rule-under: 0; --heading-case: none;
+    --bullet: disc; --bullet-room: 0.2in;
   }
   @page { margin: var(--page-margin); }
 
@@ -57,9 +65,9 @@ sections: all
     font-family: var(--font-family);
     text-rendering: geometricPrecision; /* without it, Linux Chromium rounds letter widths and the PDF text splits words */
     font-size: var(--font-size);
-    line-height: 1.315;
+    line-height: var(--line-height);
     word-spacing: 0.03em; /* the space of Barlow is so narrow that some PDF readers join the words */
-    color: #111318;
+    color: var(--ink);
     background: #ffffff;
     overflow-wrap: break-word; /* a very long address does not run off the page */
   }
@@ -70,12 +78,14 @@ sections: all
     padding: 0 0.07in;
   }
 
-  a { color: inherit; text-decoration: none; border-bottom: 0.75pt solid currentColor; }
+  a { color: inherit; text-decoration: none; border-bottom: var(--link-line) solid currentColor; }
   strong { font-weight: 700; }
 
   /* === HEADER === */
+  .header { text-align: var(--top-align); }
+
   .header h1 {
-    font-size: 2.5em;
+    font-size: var(--name-size);
     font-weight: 800;
     line-height: 1;
     letter-spacing: -0.012em;
@@ -103,6 +113,7 @@ sections: all
   /* What stands at the end of the headline and not in the row: onOneRow in web/src/lib/cv-page/one-row.mjs decides. */
   .contact-row { position: relative; }
   .contact-row > .up { position: absolute; right: 0; bottom: calc(100% + 0.07in); }
+  .contact-row > .beside::before { content: "|"; position: absolute; left: -10px; color: #5e6570; }
   .contact-row > .up::after, .contact-row > :has(+ .up)::after { content: none !important; }
   .contact-row a { border-bottom: 0; }
 
@@ -125,8 +136,10 @@ sections: all
     align-items: center;
     gap: 0.18in;
     margin-bottom: calc(0.034in * var(--air));
-    font-size: 1.163em;
+    border-bottom: var(--rule-under) solid var(--accent-color);
+    font-size: var(--heading-size);
     font-weight: 800;
+    text-transform: var(--heading-case);
     line-height: 1.15; /* at 1, tall CJK glyphs show on the page before */
     color: var(--accent-color);
   }
@@ -134,7 +147,7 @@ sections: all
   .section-title::after {
     content: "";
     flex: 1;
-    border-top: 1.4px solid var(--accent-color);
+    border-top: var(--rule-beside) solid var(--accent-color);
     transform: translateY(1.75pt);
   }
 
@@ -144,7 +157,7 @@ sections: all
 
   .job-header, .project-header, .edu-header, .award-item {
     display: flex;
-    justify-content: space-between;
+    justify-content: var(--dates);
     align-items: baseline;
     gap: 0.2in;
   }
@@ -180,16 +193,21 @@ sections: all
 
   .job-context { --max-lines: 1; margin-top: 0.012in; }
 
-  .job ul, .project ul {
+  .job ul, .project ul, .own {
     margin-top: 0.035in;
-    padding-inline-start: 0.2in;
+    padding-inline-start: var(--bullet-room);
+    list-style-type: var(--bullet);
   }
+  /* One line alone reads as a sentence, such as the languages they speak. */
+  .own:has(li:only-child) { padding-inline-start: 0; list-style-type: none; }
+  .summary-text, .job-context, .project-desc, .edu-desc, li { text-align: var(--text-align); }
 
-  .job li, .project li {
+  .job li, .project li, .own li {
     --max-lines: 2;
     margin-top: calc(0.031in * var(--air));
     padding-inline-start: 0.025in;
   }
+  .own li:only-child { padding-inline-start: 0; }
 
   .project-desc { --max-lines: 2; margin-top: 0.02in; }
   .project-tech { font-size: 0.886em; color: #3f444d; }
@@ -218,7 +236,7 @@ sections: all
   .cv-consent:empty { display: none; }
 
   /* === PAGE BREAK CONTROL (an overflow draft still has to read well) === */
-  .header, .edu-item, .award-item, .skill-item, .job li, .project li, .project-desc {
+  .header, .edu-item, .award-item, .skill-item, .job li, .project li, .own li, .project-desc {
     break-inside: avoid;
     page-break-inside: avoid;
   }

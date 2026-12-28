@@ -19,8 +19,8 @@ type Item = { title: string; sub: string; text: string };
 /** `still`: what the CV they approved says that their history does not say any more. `cvs`: how many are printed again. */
 type Saved = { still: string[]; old: Old[]; cvs: number };
 
-/** Everything in their history, part by part. Each thing opens where it stands, to change it or take it out. `open`: the lines of the one they came for. */
-export function History({ parts, open }: { parts: { name: string; items: Item[] }[]; open?: string }) {
+/** Everything in their history, part by part. Each thing opens where it stands, to change it or take it out. */
+export function History({ parts }: { parts: { name: string; items: Item[] }[] }) {
   const [saved, setSaved] = useState<Saved | null>(null);
   // The box they saved in was long, and what I say about it stands above it.
   const said = useRef<HTMLDivElement>(null);
@@ -35,20 +35,19 @@ export function History({ parts, open }: { parts: { name: string; items: Item[] 
       )}</div>
       {saved && saved.old.length > 0 && <StillOld key={JSON.stringify(saved.old)} old={saved.old} className="mb-4 max-w-reading" />}
       {parts.map(({ name, items }) => (
-        <Fold key={name} title={<h3>{name}</h3>} side={items.length} open={items.some(({ text }) => text === open) || undefined}>
-          <ul className="rows max-w-reading">{items.map((item, i) => <Thing key={`${item.title} ${items.slice(0, i).filter(({ title }) => title === item.title).length}`} part={name} item={item} wanted={item.text === open} onSaved={setSaved} />)}</ul>
+        <Fold key={name} title={<h3>{name}</h3>} side={items.length}>
+          <ul className="rows max-w-reading">{items.map((item, i) => <Thing key={`${item.title} ${items.slice(0, i).filter(({ title }) => title === item.title).length}`} part={name} item={item} onSaved={setSaved} />)}</ul>
         </Fold>
       ))}
     </>
   );
 }
 
-function Thing({ part, item, wanted, onSaved }: { part: string; item: Item; wanted: boolean; onSaved: (saved: Saved) => void }) {
+function Thing({ part, item, onSaved }: { part: string; item: Item; onSaved: (saved: Saved) => void }) {
   const router = useRouter();
   const { text, from, write, drop, open, setOpen } = useRewrite(`work-${part}-${item.title}`, item.text);
   const [state, setState] = useState<{ saving: boolean; problem?: string; now?: string }>({ saving: false });
   const edit = useOpener(open);
-  useEffect(() => { if (wanted) setOpen(true); }, [wanted, setOpen]);
   const done = (saved?: Saved) => { drop(); setOpen(false); setState({ saving: false }); if (saved) onSaved(saved); router.refresh(); };
   const save = async (was = from) => {
     if (text.trim() === was.trim()) return done();

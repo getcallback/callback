@@ -1,17 +1,33 @@
 import type { Old } from "@/lib/you/types";
 
 type Site = { url: string; display?: string };
+/** The facts of an entry before they changed one on the page. */
+type Facts = Record<string, string | Site | undefined>;
 
 export type Cv = {
   lang?: string; page_format?: "a4" | "letter"; sections?: Record<string, string>; /** The sections from top to bottom, as sectionOrder chose them when it was written. */ order?: string[]; summary?: string; competencies?: string[]; consent?: string;
-  candidate: { name: string; title?: string; phone?: string; email?: string; location?: string; linkedin?: Site; github?: Site; portfolio?: Site; /** That they may work where this job is, in the words of permitWords. */ permit?: string };
-  experience: { company: string; role: string; location?: string; dates: string; context?: string; bullets: string[] }[];
+  candidate: { was?: Facts; /** What only this CV says of them. */ own?: Facts; name: string; title?: string; phone?: string; email?: string; location?: string; linkedin?: Site; github?: Site; portfolio?: Site; /** That they may work where this job is, in the words of permitWords. */ permit?: string };
+  experience: { was?: Facts; company: string; role: string; location?: string; dates: string; context?: string; bullets: string[] }[];
   projects?: { name: string; badge?: string; description?: string; bullets?: string[]; tech?: string }[];
-  education?: { title: string; org?: string; location?: string; year?: string; description?: string }[];
-  certifications?: { title: string; org?: string; year?: string; url?: string }[];
+  education?: { was?: Facts; title: string; org?: string; location?: string; year?: string; description?: string }[];
+  certifications?: { was?: Facts; title: string; org?: string; year?: string; url?: string }[];
   awards?: { title: string; org?: string; year?: string; url?: string }[];
   skills?: { category?: string; items: string }[];
+  /** Sections of their own. `id` is how `order` names one. */ more?: { id: string; name: string; lines: string[] }[];
+  /** Sections that stay in the file and off the page. */ hidden?: string[];
+  /** They put the sections in this order themselves. */ moved?: boolean;
+  design?: Design;
+  /** What they gave a line beyond bold and a link, by the words of that line. */ marks?: Record<string, Mark[]>;
 };
+/** How the whole page looks where it is not as usual: see AMOUNTS and CHOICES in design.mjs. */
+export type Design = { size?: number; lines?: number; air?: number; margin?: number; name?: number; headings?: number; top?: "center"; rule?: "under" | "none"; caps?: "yes"; bullet?: "dash" | "square" | "none"; edge?: "straight"; dates?: "after"; links?: "plain"; /** The colour of headings and the headline. */ color?: string; ink?: string };
+/** Colour, size (1 is that of its line), weight, italic and underlined. */
+export type Look = { c?: string; s?: number; w?: number; i?: 1; u?: 1 };
+export type Mark = [start: number, end: number, look: Look];
+/** A stretch of a line that looks the same all along. */
+export type Run = { text: string; bold: boolean; em: boolean; href: string | null; look: Look | null };
+/** One change from the toolbar. */
+export type Format = { bold?: true; italic?: true; underline?: true; color?: string | null; scale?: number; href?: string | null; clear?: true };
 
 /** A thing in the user's history that is not on this page, ready to go on it. */
 export type Extra = { list: "experience" | "projects" | "awards" | "certifications" | "skills"; job: Cv["experience"][number] | null; text: string; entry: unknown };
