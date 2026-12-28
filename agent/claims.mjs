@@ -255,10 +255,10 @@ export function untrue(text, about) {
 
 /** What only they can settle in a text about to go out under their name, to show beside it. In one they typed that is all of it, because nothing they type is refused. */
 export function toSettle(text, about, asMine = String) {
-  const { own, said = own, given = null, root } = about;
+  const { own, said = own, given = null, company = '', to = '', root } = about;
   const credit = overclaims(plainPauses(text), own, asMine);
   const whole = claimed(text, about, asMine).map(({ claim }) => claim);
-  const found = new Set([...toCheck(asMine(text), said, given).filter((claim) => !byDates(claim, text, root) && !(/^\d/.test(claim) && whole.some((one) => inDigits(one).includes(claim.replace(/[.,]$/, ''))))), ...whole]);
+  const found = new Set([...toCheck(asMine(text), said, given === null ? null : `${given}\n${company} ${to}`).filter((claim) => !byDates(claim, text, root) && !(/^\d/.test(claim) && whole.some((one) => inDigits(one).includes(claim.replace(/[.,]$/, ''))))), ...whole]);
   return [...[...found].filter((claim) => !credit.some((one) => (one.claim ?? one) === claim)), ...credit];
 }
 

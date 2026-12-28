@@ -148,7 +148,7 @@ function answerBy(kit, offer) {
 const waitsUntil = (kit, by, changed) => by ?? plus([changed, ...[kit?.offer?.at, kit?.replies?.[0]?.at].filter(Boolean).map((at) => localToday(new Date(at)))].sort().at(-1), LAPSES_AFTER);
 
 /** What the job itself has against it by now, in the words of the Jobs screen. It can change after I wrote for it: they call the post fake or another company's, avoid the company, raise the least they take, or want other places. */
-const againstJob = (job, least) => (job?.trust.verdict === 'fake' || job?.said === 'not_them' ? { what: `${job.trust.reasons[0].replace(/\.$/, '')}.` } : job?.avoided ? { what: 'You asked me to avoid this company.' } : job?.read?.pay_below_floor ? { what: `It pays ${job.read.pay.replace(/\.$/, '')}. That is less than ${least.replace(/\.$/, '')}, the lowest you told me you would take.` } : job?.elsewhere ? { what: job.elsewhere } : null);
+const againstJob = (job, least) => (job?.trust.verdict === 'fake' || job?.said === 'not_them' ? { what: `${job.trust.reasons[0].replace(/\.$/, '')}.` } : job?.avoided ? { what: 'You asked me to avoid this company.' } : job?.read?.pay_below_floor ? { what: `It pays ${job.read.pay.replace(/\.$/, '')}. That is less than ${String(least).replace(/\.$/, '')}, the lowest you told me you would take.` } : job?.elsewhere ? { what: job.elsewhere } : null);
 /** They looked for themselves, so "it is real" and "it is still open" each take away the doubt they answer. */
 const settledBy = (said, doubt) => (doubt && said === { employer: 'real', closed: 'open' }[doubt.about] ? null : doubt);
 

@@ -121,6 +121,12 @@ test('the least they would take and what they earn are refused in words, rounded
   assert.deepEqual(['fifty-seven and a half thousand', 'fifty-seven thousand five hundred', '2 thousand people'].map(inDigits), ['57.5 thousand', '57500', '2 thousand people']);
 });
 
+test('the company they write to, and the job, are no names to look for in their history', () => {
+  const about = { ...as('staff'), given: 'We are happy to offer you the job.', company: 'Redthread Legal', to: 'Counsel Tools Engineer' };
+  assert.deepEqual(toSettle('I would like to work at Redthread Legal as a Counsel Tools Engineer.', about), []);
+  assert.deepEqual(toSettle('I would like to bring what I did at Harbourline to Redthread Legal.', about), ['Harbourline']);
+});
+
 test('another offer, or a yes or a no to this one, is refused unless they said so', () => {
   const about = { ...as('staff'), asked: true };
   for (const said of ['I have a better offer from another company.', 'A second company has offered me more.', 'I have an offer from Corvane.']) assert.match(untrue(said, about), /none is saved here/, said);
