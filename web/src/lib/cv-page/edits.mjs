@@ -362,13 +362,14 @@ export const tidy = (text) => String(text ?? "").replace(/\*\*(\s*)([^*]*?)(\s*)
 const tidyAll = (entry, keys) => Object.fromEntries(keys.map((key) => [key, tidy(entry[key])]).filter(([, value]) => value));
 const lines = (all) => (Array.isArray(all) ? all : []).slice(0, 40).map(tidy).filter(Boolean);
 const list = (value) => (Array.isArray(value) ? value.slice(0, 40).filter((entry) => entry && typeof entry === "object") : []);
-const keyOf = (kind, entry) => (kind === "experience" ? ["company", "role", "dates"] : ["title", "org", "year"]).map((fact) => entry[fact] ?? "").join("|");
+export const KEYS = { experience: ["company", "role", "dates"], education: ["title", "org", "year"], certifications: ["title", "org", "year"] };
+const keyOf = (kind, entry) => KEYS[kind].map((fact) => String(entry[fact] ?? "").toLowerCase().replace(/[–—]/g, "-").replace(/\s+/g, " ").trim()).join("|"); // their history may write a date with another dash
 const allSites = (value) => (value && typeof value === "object" ? { url: tidy(value.url), display: tidy(value.display || value.url).replace(/\/$/, "") } : tidy(value));
 /** The facts they changed on the page: those that are not what they were when they began. @param {string} kind @param {any} entry @returns {Record<string, any>} */
 const changedFacts = (kind, entry) => (entry?.was && typeof entry.was === "object" ? Object.fromEntries(FACTS[kind].filter((fact) => JSON.stringify(allSites(entry[fact])) !== JSON.stringify(allSites(entry.was[fact]))).map((fact) => [fact, allSites(entry[fact])])) : {});
 
 /** The only job, after they took it off: its place stays on the page, with nothing in it. @param {any} entry */
-const isBlank = (entry) => Object.entries(entry).every(([key, value]) => key === "was" || (Array.isArray(value) ? value.every((one) => !tidy(one)) : typeof value === "string" && !tidy(value)));
+export const isBlank = (entry) => Object.entries(entry).every(([key, value]) => key === "was" || (Array.isArray(value) ? value.every((one) => !tidy(one)) : typeof value === "string" && !tidy(value)));
 /** @param {Cv} sent */
 const contactIn = (sent) => { const { name, ...others } = changedFacts("candidate", sent.candidate); return name ? { name, ...others } : others; }; // nobody has no name
 
@@ -416,32 +417,42 @@ function cleanMarks(sent, cv) {
   return marks.length ? Object.fromEntries(marks) : undefined;
 }
 
+/** The entries of one kind on the page, each with the one on disk that it is, or null. One that was put right there after they opened the page is the entry that the page does not name. @param {string} kind @param {Cv} stored @param {Cv} sent @param {import("./types").History[]} known */
+function onDisk(kind, stored, sent, known) {
+  const there = new Map(known.flatMap((cv) => cv[kind] ?? []).map((entry) => [keyOf(kind, entry), entry]));
+  const first = (entry) => ({ ...entry, ...entry.was });
+  const named = new Set(list(sent[kind]).map((entry) => keyOf(kind, first(entry))));
+  const unnamed = (stored[kind] ?? []).filter((entry) => !named.has(keyOf(kind, entry)));
+  return list(sent[kind]).map((entry) => {
+    const was = first(entry);
+    const found = there.get(keyOf(kind, was));
+    if (found) return [entry, found];
+    const alike = (other) => KEYS[kind].filter((fact) => other[fact] && other[fact] === was[fact]).length;
+    const [closest] = unnamed.filter(alike).sort((a, b) => alike(b) - alike(a));
+    return [entry, closest ? unnamed.splice(unnamed.indexOf(closest), 1)[0] : null];
+  });
+}
+/** The first job, school or certificate on the page that is in none of their files, so a save would leave it out. @param {Cv} stored @param {Cv} sent @param {import("./types").History[]} known @returns {{ path: string, name: string } | null} */
+export function strangerOn(stored, sent, known) {
+  for (const kind of Object.keys(KEYS)) {
+    const at = onDisk(kind, stored, sent, known).findIndex(([entry, found]) => !found && !isBlank(entry));
+    if (at >= 0) { const fact = kind === "experience" ? "role" : "title"; return { path: `${kind}.${at}.${fact}`, name: plain(sent[kind][at][fact] ?? "") }; }
+  }
+  return null;
+}
+
 /**
  * What the editor sent, laid over what is on disk. Jobs, schools and certificates come from `known`, the CVs and the history there, and only a fact that they changed on the page is theirs from the page: see `factsIn`.
- * @param {Cv} stored @param {Cv} sent @param {Cv[]} known @param {{ unsaved?: boolean }} [how] `unsaved`: they go on with it, so each changed fact still says what it was @returns {Cv}
+ * @param {Cv} stored @param {Cv} sent @param {import("./types").History[]} known @param {{ unsaved?: boolean }} [how] `unsaved`: they go on with it, so each changed fact still says what it was @returns {Cv}
  */
 export function withEdits(stored, sent, known, { unsaved = false } = {}) {
   const { summary, competencies, more: _more, hidden: _hidden, order: _order, sections: _sections, design: _design, marks: _marks, moved: _moved, ...rest } = stored;
-  /** The entries of one kind as they are on disk. One that was put right there after they opened the page is the entry that the page does not name. */
-  const laid = (kind) => {
-    const there = new Map(known.flatMap((cv) => cv[kind] ?? []).map((entry) => [keyOf(kind, entry), entry]));
-    const first = (entry) => ({ ...entry, ...entry.was });
-    const named = new Set(list(sent[kind]).map((entry) => keyOf(kind, first(entry))));
-    const unnamed = (stored[kind] ?? []).filter((entry) => !named.has(keyOf(kind, entry)));
-    return list(sent[kind]).filter((entry) => unsaved || !isBlank(entry)).flatMap((entry) => {
-      const was = first(entry);
-      const found = there.get(keyOf(kind, was));
-      if (found) return [[entry, found]];
-      const facts = kind === "experience" ? ["company", "role", "dates"] : ["title", "org", "year"];
-      const alike = (other) => facts.filter((fact) => other[fact] && other[fact] === was[fact]).length;
-      const [closest] = unnamed.filter(alike).sort((a, b) => alike(b) - alike(a));
-      return closest ? [[entry, unnamed.splice(unnamed.indexOf(closest), 1)[0]]] : [];
-    }).map(([entry, { was: _was, ...found }]) => {
-      const changed = changedFacts(kind, entry);
-      const facts = Object.fromEntries(Object.entries({ ...found, ...changed }).filter(([fact, value]) => value !== "" || !(fact in changed)));
-      return [entry, { ...facts, ...(unsaved && Object.keys(changed).length && { was: factsOf(kind, found) }) }];
-    });
-  };
+  /** The entries of one kind as they are on disk. */
+  const laid = (kind) => onDisk(kind, stored, sent, known).filter(([entry, found]) => found && (unsaved || !isBlank(entry))).map(([entry, { was: _was, ...found }]) => {
+    const changed = changedFacts(kind, entry);
+    const facts = Object.fromEntries(Object.entries({ ...found, ...changed }).filter(([fact, value]) => value !== "" || !(fact in changed)));
+    return [entry, { ...facts, ...(unsaved && Object.keys(changed).length && { was: factsOf(kind, found) }) }];
+  });
   const { was: _was, ...candidate } = stored.candidate;
   const contact = contactIn(sent);
   const sections = tidyAll(sent.sections ?? {}, Object.keys(sent.sections ?? {}).filter((key) => usualName(key)));

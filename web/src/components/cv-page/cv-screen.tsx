@@ -169,6 +169,7 @@ export function CvScreen({ file, job }: { file: CvFile; job: ForJob | null }) {
         setFailure(null);
         setPicked({ need: null, path: null });
         if (body.stays?.still.length || body.stays?.old.length || body.stays?.unsent) setStays(body.stays);
+        router.refresh(); // their history can say something else now
       } else {
         setFailure(body as Failure);
         if (isWide()) setPicked({ need: null, path: (body as Failure).problems?.find((problem) => problem.path)?.path ?? null });
@@ -281,14 +282,14 @@ export function CvScreen({ file, job }: { file: CvFile; job: ForJob | null }) {
           </>) : notice === "kept" ? dirty && (
             <Note title="I kept the edits you had not saved." action={<Button size="sm" variant="secondary" onClick={() => { change(saved.cv); setNotice(null); }}>Discard them</Button>}>Save when you are ready.</Note>
           ) : notice === "outdated" ? (
-            <Note title={dirty ? "I kept other edits you had not saved." : "This CV changed after your last unsaved edits."} action={<span className="flex flex-wrap gap-2"><Button size="sm" variant="secondary" onClick={() => { change(job ? older[0] : withEdits(saved.cv, older[0], [saved.cv, { ...older[0], experience: [] }], { unsaved: true })); setOlder([...older.slice(1), ...(dirty ? [cv] : [])]); }}>Bring my edits back</Button><Button size="sm" variant="ghost" onClick={() => setOlder([])}>Discard them</Button></span>}>{dirty ? "If you bring them back, I also keep the ones on the page now." : "This is the newer version."}</Note>
+            <Note title={dirty ? "I kept other edits you had not saved." : "This CV changed after your last unsaved edits."} action={<span className="flex flex-wrap gap-2"><Button size="sm" variant="secondary" onClick={() => { change(job ? older[0] : withEdits(saved.cv, older[0], [file.history, saved.cv, { ...older[0], experience: [] }], { unsaved: true })); setOlder([...older.slice(1), ...(dirty ? [cv] : [])]); }}>Bring my edits back</Button><Button size="sm" variant="ghost" onClick={() => setOlder([])}>Discard them</Button></span>}>{dirty ? "If you bring them back, I also keep the ones on the page now." : "This is the newer version."}</Note>
           ) : (
             <Note kind="good" title="The new version is on the page." action={<Button size="sm" variant="secondary" onClick={() => { undo(); setNotice(null); setFresh(null); }}>Undo</Button>}>{fresh?.size ? `${fresh.size === 1 ? "1 line" : `${fresh.size} lines`} changed. ` : ""}Its PDF is saved.</Note>
           )}
         </div>
       )}
       <div className="min-h-0 flex-1 border-t border-line lg:grid lg:grid-cols-aside">
-        <Paper cv={cv} main={!job} pages={pages} by={state.by} css={file.css} larger={file.larger} smaller={file.smaller} pick={picked} checks={checkPaths} onLine={onLine} fresh={fresh} onChange={change} onUndo={undo} onRedo={redo} canUndo={state.past.length > 0} canRedo={state.future.length > 0} onSave={askSave} save={saveButton("sm")} onLook={() => { setSide("look"); requestAnimationFrame(() => document.getElementById("cv-side")?.scrollIntoView()); }} />
+        <Paper cv={cv} main={!job} pages={pages} by={state.by} css={file.css} larger={file.larger} smaller={file.smaller} pick={picked} checks={checkPaths} onLine={onLine} fresh={fresh} history={file.history} onChange={change} onUndo={undo} onRedo={redo} canUndo={state.past.length > 0} canRedo={state.future.length > 0} onSave={askSave} save={saveButton("sm")} onLook={() => { setSide("look"); requestAnimationFrame(() => document.getElementById("cv-side")?.scrollIntoView()); }} />
         <aside id="cv-side" aria-label="About this CV" className="min-h-0 scroll-mt-24 border-line pb-10 max-lg:border-t lg:overflow-y-auto lg:border-l">
           <div className="px-5 pt-4"><Tabs label="Beside the page" value={side} options={[["words", "Words"], ["look", "Look"]]} onChange={setSide} /></div>
           {side === "look" && <LookPanel cv={cv} main={!job} onChange={change} onAdd={() => { const own = addTo(cv, "own"); change(own.cv); setPicked({ need: null, path: own.item, enter: true }); }} />}

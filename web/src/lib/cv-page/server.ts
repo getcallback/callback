@@ -7,12 +7,12 @@ import { resolveCodeRoot } from "@/lib/core/code-root.mjs";
 import { agent, engine, habits, kits, questions, readApplications } from "@/lib/agent/server";
 import { editHistory, inRoot, moreOnCvs, printAgain, readOwn, saveDetail, sponsor } from "@/lib/you/server";
 import type { DetailKey } from "@/lib/you/types";
-import { historyOf, namedIn } from "./left-out.mjs";
-import { factsIn, getAt, linesOf as pageLines, projectLines, tidy, withEdits } from "./edits.mjs";
+import { historyOf, inBold, namedIn } from "./left-out.mjs";
+import { factsIn, getAt, linesOf as pageLines, projectLines, strangerOn, tidy, withEdits } from "./edits.mjs";
 import { plain } from "./paper.mjs";
 import { inWords, missingOn } from "./problems.mjs";
 import { factPutRight, rightAt, saidBefore } from "./your-word.mjs";
-import type { Cv, CvFile, LeftOut, Problem, Row, Stays, Way } from "./types";
+import type { Cv, CvFile, History, LeftOut, Problem, Row, Stays, Way } from "./types";
 
 type Files = { json: string; html: string; pdf: string };
 type CvModule = {
@@ -58,6 +58,14 @@ async function paperStyles(cv: Cv): Promise<string> {
 const person = () => agent<{ approvedCv(root: string): Cv | null; pagesFor(made: { fill?: number | null } | null): number; pagesOf(): number; yearsOfExperience(): number | null; LONG_CAREER: number }>("person");
 const approved = async () => (await person()).approvedCv(callbackRoot());
 
+/** What their history says of their work and studies. A certificate has its link beside it here, which `firstCv` leaves in its words. */
+async function theirHistory(): Promise<History> {
+  const markdown = readOwn(inRoot("cv.md")) ?? "";
+  const read = (await agent<{ firstCv(markdown: string): Cv | null }>("grow")).firstCv(markdown) ?? { experience: [] };
+  const certifications = historyOf(markdown, { experience: [] } as unknown as Cv).filter(({ list }) => list === "certifications").map(({ entry }) => entry as { title: string; url?: string });
+  return { ...inBold(markdown, read), certifications };
+}
+
 /** A CV with their contact details as they are now. One already sent stays as the employer has it. */
 async function readNow(n: string | null, file: string) {
   const found = readCv(file);
@@ -78,7 +86,7 @@ export async function openCv(n: string | null): Promise<CvFile | null> {
   // Their own CV says what fits on the pages of a job, so it is measured against those.
   const { largerType, smallerType } = await agent<CvModule>("cv");
   const pages = n === null ? pagesOf() : pagesFor((await kits()).loadKit(n, callbackRoot())?.cv ?? {});
-  return { pages, mayChoose: (yearsOfExperience() ?? 0) > LONG_CAREER, cv: found.cv, version: found.version, css: await paperStyles(found.cv), larger: largerType(), smaller: smallerType(files.html)?.style ?? null, hasPdf: printed(files) };
+  return { pages, mayChoose: (yearsOfExperience() ?? 0) > LONG_CAREER, cv: found.cv, version: found.version, css: await paperStyles(found.cv), larger: largerType(), smaller: smallerType(files.html)?.style ?? null, hasPdf: printed(files), history: await theirHistory() };
 }
 
 /** Each "left out" note with the thing it names, so the page can put it back in one click. */
@@ -102,7 +110,7 @@ export async function sayLine(n: string | null, sent: Cv, typed: string, how: Ho
   const line = tidy(typed); // as it stands on the page that is checked
   if (told) await (await questions()).tellOfLine({ line: project ? `${plain(project.name)}: ${line}` : line, of: plain(project?.name ?? sent.experience.find((job) => job.bullets.includes(typed))?.company ?? line), words: told }, callbackRoot());
   const base = await approved();
-  const page = withEdits(stored.cv, sent, [stored.cv, ...(base ? [base] : [])]);
+  const page = withEdits(stored.cv, sent, [await theirHistory(), stored.cv, ...(base ? [base] : [])]);
   const job = n === null ? null : (await kits()).loadKit(n, callbackRoot());
   const { loadPost } = await agent<{ loadPost(id: string, root: string): string | null }>("job-reads");
   const { waysToSay } = await agent<{ waysToSay(input: { page: Cv; line: string; how: How; row: Row; post: string }): Promise<Way[]> }>("say-line");
@@ -124,8 +132,10 @@ export async function saveCv(n: string | null, version: string, sent: Cv, vouch:
   if (missing) return { status: 422, error: "Something is missing, so I did not save it.", problems: [missing] };
   const base = await approved();
   const history = readOwn(inRoot("cv.md")) ?? "";
-  const certifications = historyOf(history, base ?? stored.cv).filter((extra) => extra.list === "certifications").map((extra) => extra.entry);
-  const cv = withEdits(stored.cv, sent, [stored.cv, ...(base ? [base] : []), { experience: [], certifications } as unknown as Cv]);
+  const known = [await theirHistory(), stored.cv, ...(base ? [base] : [])];
+  const stranger = strangerOn(stored.cv, sent, known);
+  if (stranger) return { status: 422, error: "Something on this page is not in Your work, so I did not save it.", problems: [{ path: stranger.path, title: `I do not find “${stranger.name}” there.`, why: "Add it under You, Your work, or take it off the page." }] };
+  const cv = withEdits(stored.cv, sent, known);
   const [old, lines] = [pageLines(stored.cv), pageLines(cv)];
   const lineOf = (words: string) => lines.find(({ text }) => text === words)?.path;
   /** The line of their history to change, for a line of their own CV. */

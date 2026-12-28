@@ -6,6 +6,7 @@ import { AArrowDown, AArrowUp, ArrowDown, ArrowUp, Baseline, Bold, Italic, Link2
 import { Button } from "@/components/ui/button";
 import { Filter, Input } from "@/components/ui/field";
 import { cn } from "@/lib/cn";
+import type { Off } from "@/lib/cv-page/left-out.mjs";
 import type { Format } from "@/lib/cv-page/types";
 import { useMac } from "@/lib/use-mac";
 import { Colours } from "./colours";
@@ -73,10 +74,10 @@ function LinkSheet({ href, onSet }: { href: string | null; onSet: (href: string 
 const PARTS = [["bullet", "Bullet"], ["projects", "Project"], ["awards", "Award or talk"], ["skills", "Row of skills"], ["summary", "Summary at the top"], ["own", "Section of your own"]] as const;
 export type NewPart = (typeof PARTS)[number][0];
 
-export function Toolbar({ now, canUndo, canRedo, canBullet, hasSummary, canUp, canDown, canRemove, zoom, onUndo, onRedo, onFormat, onStep, onRemove, onAdd, onZoom }: {
+export function Toolbar({ now, canUndo, canRedo, canBullet, hasSummary, canUp, canDown, canRemove, zoom, off, onUndo, onRedo, onFormat, onStep, onRemove, onAdd, onBack, onZoom }: {
   /** Null when the caret is on no line. */
-  now: Now | null; canUndo: boolean; canRedo: boolean; canBullet: boolean; hasSummary: boolean; canUp: boolean; canDown: boolean; canRemove: boolean; zoom: Zoom;
-  onUndo: () => void; onRedo: () => void; onFormat: (format: Format) => void; onStep: (by: 1 | -1) => void; onRemove: () => void; onAdd: (part: NewPart) => void; onZoom: (zoom: Zoom) => void;
+  now: Now | null; canUndo: boolean; canRedo: boolean; canBullet: boolean; hasSummary: boolean; canUp: boolean; canDown: boolean; canRemove: boolean; zoom: Zoom; /** What their history has and the page has not. */ off: Off[];
+  onUndo: () => void; onRedo: () => void; onFormat: (format: Format) => void; onStep: (by: 1 | -1) => void; onRemove: () => void; onAdd: (part: NewPart) => void; onBack: (off: Off) => void; onZoom: (zoom: Zoom) => void;
 }) {
   const mac = useMac();
   const key = (letter: string) => (mac ? `⌘${letter}` : `Ctrl+${letter}`);
@@ -102,12 +103,16 @@ export function Toolbar({ now, canUndo, canRedo, canBullet, hasSummary, canUp, c
       {gap}
       <Menu name="Add to the page" words="Add" icon={Plus} can>
         {(close) => (
-          <ul>
+          <ul className="max-h-[50dvh] overflow-y-auto">
             {PARTS.filter(([part]) => (part !== "bullet" || canBullet) && (part !== "summary" || !hasSummary)).map(([part, words]) => (
               <li key={part}><button type="button" onMouseDown={(event) => event.preventDefault()} onClick={() => { close(); onAdd(part); }} className="press block w-full rounded-lg px-3 py-2 text-left text-sm hover:bg-fill">{words}</button></li>
             ))}
             <li className="mt-1 border-t border-line pt-1"><Link href="/you/work" className="press block rounded-lg px-3 py-2 text-sm hover:bg-fill">Job, school or certificate<span className="block text-xs text-quiet">I ask what is true of it first</span></Link></li>
             <li><Link href="/you#details" className="press block rounded-lg px-3 py-2 text-sm hover:bg-fill">Phone, email or a website</Link></li>
+            {off.length > 0 && <li className="mt-1 border-t border-line px-3 pb-1 pt-3 text-xs text-quiet">In your history and not on this page</li>}
+            {off.map((one) => (
+              <li key={`${one.list}.${one.at}`}><button type="button" onMouseDown={(event) => event.preventDefault()} onClick={() => { close(); onBack(one); }} className="press block w-full max-w-64 rounded-lg px-3 py-2 text-left text-sm hover:bg-fill"><span className="line-clamp-2">{one.name}</span>{one.about && <span className="block truncate text-xs text-quiet">{one.about}</span>}</button></li>
+            ))}
           </ul>
         )}
       </Menu>

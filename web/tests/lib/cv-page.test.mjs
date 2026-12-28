@@ -6,12 +6,13 @@ import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { cleanDesign, readable, styleOf, tighter } from "../../src/lib/cv-page/design.mjs";
-import { addAfter, addBullet, addTo, afterSave, byFacts, cutAcross, factsIn, format, has, hide, joinWithPrevious, lineSaying, moveItem, moveWords, onlyListed, pastedLines, putIn, putLines, removeItem, runsAt, setRuns, splitBullet, textAt, withEdits, withoutFigure } from "../../src/lib/cv-page/edits.mjs";
-import { historyOf, namedIn, putOnPage, standing } from "../../src/lib/cv-page/left-out.mjs";
+import { addAfter, addBullet, addTo, afterSave, byFacts, cutAcross, factsIn, format, has, hide, joinWithPrevious, lineSaying, moveItem, moveWords, onlyListed, pastedLines, putIn, putLines, removeItem, runsAt, setRuns, splitBullet, strangerOn, textAt, withEdits, withoutFigure } from "../../src/lib/cv-page/edits.mjs";
+import { historyOf, inBold, namedIn, offPage, putBack, putOnPage, standing } from "../../src/lib/cv-page/left-out.mjs";
 import { orderOf, paperHtml, paperText, runsOf, toHtml, toMarkdown } from "../../src/lib/cv-page/paper.mjs";
 import { between, elsewhere, shownUrl, siteText } from "../../src/lib/cv-page/one-row.mjs";
 import { inWords, missingOn } from "../../src/lib/cv-page/problems.mjs";
 import { factPutRight, rightAt, saidBefore } from "../../src/lib/cv-page/your-word.mjs";
+import { firstCv } from "../../../agent/grow.mjs";
 import { normalizeTextForATS } from "../../../engine/generate-pdf.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
@@ -343,6 +344,24 @@ test("what was left out goes back where it belongs", () => {
   assert.equal(standing(CV, "Redact, hides rider names", redact), "off");
   assert.equal(standing(putOnPage(CV, redact).cv, "Redact, hides rider names", redact), "on");
   assert.equal(standing(CV, "Speed of the timetable checker", null), "detail");
+});
+
+test("a job or a project they took off comes back from their history, in its place and in bold", () => {
+  const markdown = HISTORY.replace("in 12 languages", "in **12 languages**").replace("Plans a week in 3 taps.", "Plans a week in **3 taps**").replace("- Moved 40", "- Moved **40**").replace(/ \[Link\]\(https:\/\/example.com\/g\)/, "").replace("Mar 2023 - Present", "Mar 2023 – Present");
+  const history = inBold(markdown, firstCv(markdown));
+  const page = { ...CV, projects: [{ name: "Glider: Tiny Planner", badge: "2025", description: "x" }], experience: [CV.experience[1]], certifications: [], hidden: ["projects"] };
+  assert.deepEqual(offPage(page, history).map(({ list, name, about }) => [list, name, about]), [["experience", "Senior Engineer", "Lumen & Co, Mar 2023 – Present"], ["certifications", "Cloud Basics Link", ""]]);
+  const [job] = offPage(page, history);
+  const { cv, item } = putBack(page, history, job);
+  assert.deepEqual([item, cv.experience.map(({ role }) => role), cv.experience[0].bullets], ["experience.0", ["Senior Engineer", "Engineer"], ["Shipped Redact, a tool that hides rider names in **12 languages**."]]);
+  const none = { ...page, projects: [], experience: [{ role: "", company: "", dates: "", bullets: [""] }] };
+  const [first, second, project] = offPage(none, history);
+  assert.deepEqual(putBack(putBack(none, history, second).cv, history, first).cv.experience.map(({ role }) => role), ["Senior Engineer", "Engineer"], "the empty place of a job goes");
+  assert.deepEqual([putBack(none, history, project).cv.projects[0].description, putBack(none, history, project).cv.hidden], ["Plans a week in **3 taps**", []], "and its section shows");
+  assert.deepEqual([offPage(CV, { experience: [] }), offPage(CV, { ...CV, experience: [{ ...CV.experience[1], dates: "2020 - 2023" }] })], [[], []], "a job with its dates written in another way is on the page");
+  // Undo after a save that took the job off: the file does not have it any more.
+  const undone = { ...page, experience: [{ ...CV.experience[0] }, CV.experience[1]] };
+  assert.deepEqual([strangerOn(page, undone, [page])?.path, strangerOn(page, undone, [history, page]), withEdits(page, undone, [history, page]).experience.length], ["experience.0.role", null, 2]);
 });
 
 test("a line that a CV cannot be without is asked for by its name, and a place or a year may go", () => {
