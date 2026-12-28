@@ -68,8 +68,8 @@ export function CheckTest({ n, company, test, brief: known, main, plan }: { n: s
         {ai === "unsaid" && <div><p>Then you decide. When you are not sure, ask them first:</p><p className="mt-3 border-l-2 border-line pl-4">{ASK_THEM}</p><Copy text={ASK_THEM} /></div>}
         {(ai === "allowed" || ai === "unsaid") && (
           <>
-            <Field label="Their task" hint="All of it, word for word, so that I miss nothing."><Textarea required value={brief} readOnly={busy} onChange={(e) => setBrief(e.target.value)} className="field-sizing-content max-h-64 min-h-24 read-only:bg-fill" /></Field>
-            <Field label="Your work" hint={`The folder on this computer, a public address, or the text itself.${mac ? " In Finder, pick the folder and press Option, Command and C to copy where it is." : windows ? " In File Explorer, hold Shift, right-click the folder and choose Copy as path." : ""}`}><Textarea value={given} readOnly={busy} onChange={(e) => { setGiven(e.target.value); setProblem(null); }} className="field-sizing-content max-h-64 min-h-11 read-only:bg-fill" /></Field>
+            <Field label="Their task" hint="All of it, word for word, so that I miss nothing."><Textarea mic={false} required value={brief} readOnly={busy} onChange={(e) => setBrief(e.target.value)} className="field-sizing-content max-h-64 min-h-24 read-only:bg-fill" /></Field>
+            <Field label="Your work" hint={`The folder on this computer, a public address, or the text itself.${mac ? " In Finder, pick the folder and press Option, Command and C to copy where it is." : windows ? " In File Explorer, hold Shift, right-click the folder and choose Copy as path." : ""}`}><Textarea mic={false} value={given} readOnly={busy} onChange={(e) => { setGiven(e.target.value); setProblem(null); }} className="field-sizing-content max-h-64 min-h-11 read-only:bg-fill" /></Field>
             <p className="text-sm text-quiet">It is saved on this computer. I send it to Claude to read it, and to nobody else.</p>
             {wrong && <Note kind="problem" title={wrong} />}
             <div className="flex flex-wrap items-center gap-2">

@@ -37,8 +37,8 @@ const plist = `<?xml version="1.0" encoding="UTF-8"?>
   <key>CallbackFolder</key><string>${markOf(path.dirname(HERE))}</string>
   <key>LSMinimumSystemVersion</key><string>13.0</string>
   <key>NSHighResolutionCapable</key><true/>
-  <key>NSMicrophoneUsageDescription</key><string>So you can answer practice questions out loud.</string>
-  <key>NSSpeechRecognitionUsageDescription</key><string>So your spoken answers can be written down and reviewed.</string>
+  <key>NSMicrophoneUsageDescription</key><string>So you can speak instead of typing.</string>
+  <key>NSSpeechRecognitionUsageDescription</key><string>So your Mac can turn what you say into words.</string>
   <key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>
 </dict></plist>
 `;

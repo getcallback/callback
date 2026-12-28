@@ -61,7 +61,7 @@ export function GiveCv({ found, own, busy, error, told, onTold, onGive, onExisti
         </form>
       ) : way === "paste" ? (
         <form className="mt-10" onSubmit={(event) => { event.preventDefault(); hand(text); }}>
-          <Textarea autoFocus aria-label="The text of your CV" placeholder="Paste all of it. How it looks does not matter." value={text} disabled={busy} onChange={(event) => setText(event.target.value)} className="min-h-64" />
+          <Textarea mic={false} autoFocus aria-label="The text of your CV" placeholder="Paste all of it. How it looks does not matter." value={text} disabled={busy} onChange={(event) => setText(event.target.value)} className="min-h-64" />
           <div className="mt-6 flex flex-wrap gap-2"><Button type="submit" disabled={busy || !text.trim()}>{busy ? "Opening it" : "Read my CV"}</Button><Button variant="ghost" disabled={busy} onClick={() => to("file")}>Choose a file</Button></div>
         </form>
       ) : (
