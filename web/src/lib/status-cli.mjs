@@ -9,6 +9,7 @@ const NOTHING_BACK = "I cannot take that back. Pick where it stands from the lis
 const SAID = {
   "status-changed": MOVED_ON, "undo-stale": MOVED_ON, "row-changed": MOVED_ON,
   "lock-timeout": "Something else is saving right now. Try again in a minute.",
+  "write-failure": "This computer did not let me save that. Check that there is room on it, then try again.",
   "not-found": "This application is not in your list any more.",
   "nothing-to-undo": NOTHING_BACK, "undo-unknown-prior": NOTHING_BACK,
 };

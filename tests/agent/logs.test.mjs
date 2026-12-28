@@ -12,7 +12,7 @@ import { morning } from '../../agent/morning.mjs';
 import { readProfile } from '../../agent/person.mjs';
 import { run } from '../../agent/run.mjs';
 import { setStatus } from '../../agent/status.mjs';
-import { addWork, runQueue, sayWhy } from '../../agent/work.mjs';
+import { addWork, reasonFor, runQueue, sayWhy } from '../../agent/work.mjs';
 
 const THEIRS = ['Nilima', 'Harrow', 'nilima.harrow@example.org', '90000 12345', '4150000', '41.5 lakh', 'Rebuilt the billing service of Fernway'];
 const CV = `# Nilima Harrow\n\nnilima.harrow@example.org | +91 90000 12345\n\n- Rebuilt the billing service of Fernway, which now closes a month in two days.\n`;
@@ -52,6 +52,11 @@ test('no log holds their name, contact details, pay or a line of their CV, and e
 
   profile(`${PROFILE} bad: [\n`); // a slip in a file they changed by hand
   for (const read of [() => readProfile(root), () => loadYaml(`${PROFILE} bad: [\n`)]) try { read(); assert.fail('it was read'); } catch (err) { sayWhy(err); }
+
+  const full = await run(process.execPath, ['-e', 'throw new Error("ENOSPC: no space left on device, write")']).catch((err) => err);
+  assert.match(reasonFor(full), /^There is no room left on this computer/, 'what stopped it is no fault of what it was given');
+  assert.equal(full.message, reasonFor(full));
+  assert.match(full.stack, /stopped with ENOSPC/);
 
   for (const [, said] of Object.values(fails)) assert.match(log, said);
   assert.match(log, /YAMLException: .+ \(\d+:\d+\)/);
