@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { countGaps, covered, findCourses, findMissing, firstCv, githubWork, hardened, importCv, leftOff, onPage, placeEntry, planProblem, proposeEntries, proposeFromAnswers, readGaps, thinLines, whatWorked, dropped } from '../../agent/grow.mjs';
+import { countGaps, covered, findCourses, findMissing, firstCv, githubWork, hardened, importCv, leftOff, onPage, placeEntry, planProblem, proposeEntries, proposeFromAnswers, readGaps, stillMissing, thinLines, whatWorked, dropped } from '../../agent/grow.mjs';
 
 const CV = `# CV -- Asha Example
 
@@ -39,6 +39,23 @@ test('counts each missing skill once a job, leaving out what the CV shows and wh
   assert.equal(gaps[0].jobs[1].words, 'No Kubernetes in production');
   const ai = [job('a', 4, 'Daily use of AI coding assistants'), job('b', 4, 'Copilot or Cursor'), job('c', 4, 'Database cursors')];
   assert.deepEqual(countGaps(ai, CV).gaps.map((gap) => [gap.skill, gap.jobs.length]), [['AI coding tools', 2]]);
+});
+
+test('a skill that they have shown since I read a post is not missing any more', (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), 'since-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  mkdirSync(path.join(root, 'config'));
+  const asked = ['Kubernetes', 'No Kubernetes in production', 'Has not run k8s', 'Terraform', '5+ years of Kubernetes', 'Kubernetes and Rust', 'Published research'];
+  const left = (line, strengths = []) => {
+    writeFileSync(path.join(root, 'cv.md'), `${CV}\n${line}\n`);
+    writeFileSync(path.join(root, 'config/profile.yml'), JSON.stringify({ target_roles: { primary: ['Kubernetes Engineer'] }, narrative: { superpowers: strengths } }));
+    return stillMissing(asked, root);
+  };
+  assert.deepEqual(left(''), asked, 'a job they want proves nothing');
+  for (const line of ['- I have never used Kubernetes in production', '- "No, no Kubernetes in production"', '- Still learning Kubernetes']) assert.deepEqual(left(line), asked);
+  for (const line of ['- Moved the shop to Kubernetes', '- Moved machine learning to Kubernetes with no downtime']) assert.deepEqual(left(line), asked.filter((words) => !['Kubernetes', 'Has not run k8s'].includes(words)));
+  assert.deepEqual(left('- Ran Kubernetes in production for two teams'), asked.slice(3));
+  assert.deepEqual(left('', ['Terraform for every server']), asked.filter((words) => words !== 'Terraform'));
 });
 
 test('a skill that a company named in its no counts on its own, until a line about their work shows it', (t) => {

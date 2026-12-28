@@ -7,7 +7,7 @@ import { callbackRoot } from "@/lib/callback";
 import { setInboxSkip } from "@/lib/core/inbox-skip.mjs";
 import { readJsonObject } from "@/lib/json-body";
 import { typeset } from "@/lib/typeset.mjs";
-import { network } from "@/lib/you/server";
+import { grow, network } from "@/lib/you/server";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -26,7 +26,9 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
   const job = (await readJobs()).find((entry) => entry.ids.includes(id));
   if (!job) return NextResponse.json({ error: "This job is no longer on your list." }, { status: 404 });
   const [post, company, { knownAt, othersAt }, application, { studyQuestion }, { scoreWords }, { beforeThere }] = await Promise.all([readAnyPost(job), readDesk().then(({ companies }) => findCompany(companies, job.company)), network(), job.tracked?.report ? readApplications().then((all) => all.find((entry) => entry.n === job.tracked!.report)) : undefined, questions(), agent<{ scoreWords(job: AgentJob): string | null }>("score"), agent<{ beforeThere(company: string, root: string, not: { n?: string; ids: string[] }): { n: string; says: string } | null }>("before")]);
-  return NextResponse.json({ job, post, how: scoreWords(job), ask: application ? typeset(studyQuestion(application, callbackRoot())) : null, client: company.client, known: knownAt(company, callbackRoot()), people: othersAt(company, callbackRoot()), before: typeset(beforeThere(job.company, callbackRoot(), { n: application?.n, ids: job.ids })) });
+  // They can have told me of a skill after I read the post.
+  const read = job.read && { ...job.read, missing: (await grow()).stillMissing(job.read.missing, callbackRoot()) };
+  return NextResponse.json({ job: { ...job, read }, post, how: scoreWords(job), ask: application ? typeset(studyQuestion(application, callbackRoot())) : null, client: company.client, known: knownAt(company, callbackRoot()), people: othersAt(company, callbackRoot()), before: typeset(beforeThere(job.company, callbackRoot(), { n: application?.n, ids: job.ids })) });
 }
 
 /** Put a job the user applied to without the agent among the applications. Its status is set through /api/status, as everywhere. */
