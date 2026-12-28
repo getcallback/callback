@@ -134,10 +134,12 @@ export function saveNote(key: NoteKey, value: string | number | string[]) {
   return { notes: readUser()! };
 }
 
-type ContactModule = { inHistory(cv: string, field: string, value: string): string; onCv(cv: object, field: string, value: string): object; countOutdated(root: string): number; mayLeave(n: string, root: string): Promise<boolean> };
+type ContactModule = { inHistory(cv: string, field: string, value: string): string; onCv(cv: object, field: string, value: string): object; countOutdated(root: string): number; mayLeave(n: string, root: string): Promise<boolean>; whyKept(n: string, root: string): Promise<string | null> };
 const contact = () => agent<ContactModule>("contact");
 /** The last look before a CV leaves: its PDF is printed again when it shows an older detail. False when it still says something that is not true. */
 export const mayLeave = async (n: string) => /^\d{1,6}$/.test(n) && (await contact()).mayLeave(n, callbackRoot());
+/** The same, for a page that says why not. */
+export const whyKept = async (n: string) => (await contact()).whyKept(n, callbackRoot());
 
 /** Their history and the CV they approved (null: that one stays as it is), and with them every CV that has not gone out. Says how many are printed again. */
 export async function saveHistory(history: string | null, approved: object | null) {

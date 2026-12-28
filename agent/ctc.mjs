@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { computeAllIn } from '../engine/all-in-comp.mjs';
 import { localToday } from '../engine/lib/local-today.mjs';
 import { askClaude } from './claude.mjs';
-import { inDigits, moneyIn, namesPay, sayMoney } from '../web/src/lib/money.mjs';
+import { inDigits, moneyIn, namesPay, partsOf, sayMoney } from '../web/src/lib/money.mjs';
 import { isDay } from '../web/src/lib/you/start.mjs';
 import { whoHires } from './companies.mjs';
 import { flat, inventedQuote, plainPauses, problems, within } from './grounding.mjs';
@@ -32,7 +32,7 @@ const PACKAGE_SCHEMA = shape({
     counted: { enum: ['in fixed', 'in total', 'on top'], description: 'in fixed: part of the fixed pay figure. in total: beside the fixed pay, inside the yearly total. on top: in neither' }, quote,
   })),
   variable: maybe(shape({ amount: number('For a year, at target. 0 when the offer says there is none'), percent_of_fixed: number('When it is stated as a share of the fixed pay'), in_total: inTotal, promised: yes('True only when the offer guarantees it'), paid: { type: ['string', 'null'], description: 'When it is paid, such as "every March"' }, depends_on: { type: ['string', 'null'], description: 'What decides how much is paid, as a phrase that follows "it depends on"' }, quote })),
-  once: list(5, shape({ name: text('Such as Joining bonus'), amount: number('As stated, in the currency its quote names'), in_total: inTotal, back: { type: ['string', 'null'], description: 'What is paid back and when, in one sentence' }, quote })),
+  once: list(5, { ...shape({ name: text('Such as Joining bonus'), amount: number('As stated, in the currency its quote names'), in_total: inTotal, back: { type: ['string', 'null'], description: 'What is paid back and when, in one sentence' }, quote }), description: 'Money that is theirs once, such as a joining bonus. Leave out what only pays back a cost they had, such as a notice buyout or a move' }),
   stock: maybe(shape({ what: text('What it is, such as "2,000 stock options at ₹10 each"'), amount: number('The value of the whole grant, only when the offer states one, in the currency its quote names'), in_total: inTotal, years: number('Years until all of it is theirs'), first_months: number('Months until the first part is theirs'), leaving: { type: ['string', 'null'], description: 'What happens to it when they leave, in one sentence' }, quote,
     options: yes('True when they have to buy the shares, as with stock options. False when they are given them, as with stock units'), listed: yes('True only when the shares trade on a stock exchange: the offer names the exchange, a ticker or a closing price, or you know it for certain of this company'),
     of_all: copied('how many shares the company has in all, or what part of the company these are'), price: copied('what they pay for each share'), last_price: copied('what one share was worth when it was last priced, such as in the last round of funding'),
@@ -162,12 +162,12 @@ function inTheBank({ offer, paid, basic, said, pf, pfInside, guessed, variable, 
   };
 }
 
-/** A clause that limits work of their own, when they have a project of their own and neither the offer nor my reading settles it. For the page. @param {string[]} projects */
+/** A clause that limits work of their own, when they have a project of their own and neither the offer nor my reading speaks of it. A clause that says what they build is theirs limits nothing. For the page. @param {string[]} projects */
 export function ownProject(offer, projects) {
   const [name] = projects;
   const { own_work: says } = termsOf(offer.clauses, []);
-  const known = [offer.text, ...(offer.settle ?? []).map(({ what, why }) => `${what} ${why}`)].join('\n').toLowerCase();
-  return says && name && !projects.some((one) => known.includes(one.toLowerCase())) ? { what: `Your own project, ${name}`, why: `${says} Ask for their yes to ${name} in writing before you sign.` } : null;
+  const known = [offer.text, ...(offer.settle ?? []).map(({ what, why }) => `${what} ${why}`), ...(offer.promised ?? []).map(({ promise, note }) => `${promise} ${note}`)].join('\n').toLowerCase();
+  return says && !/\byours\b|\byou (?:also )?keep\b/i.test(says) && name && !projects.some((one) => known.includes(one.toLowerCase())) ? { what: `Your own project, ${name}`, why: `${says} Ask for their yes to ${name} in writing before you sign.` } : null;
 }
 
 /** Leaving the job they have: the last day if they resign today, and how that meets the new start date. `mine`: their notice period in days. */
@@ -193,7 +193,7 @@ const fromPay = ({ currency, fixed, variable, joining, benefits, equity }) => {
 const TERMS = {
   compete: /\bnon-?\s?compet|\bcompetitors?\b|\bcompeting\b|\bafter\b[^.]{0,80}\b(?:may|shall|will) not (?:work|be employed)\b|wettbewerb/i,
   on_call: /\bon[- ]?call\b|\bstand-?by\b|rufbereitschaft/i,
-  own_work: /\bopen[- ]source\b|\b(?:side|outside|other|additional|secondary) (?:paid )?(?:work|jobs?|employment|projects?|activit\w+)\b|nebent(?:ä|ae)tigkeit/i,
+  own_work: /\bopen[- ]source\b|\b(?:side|outside|other|additional|secondary) (?:paid )?(?:work|jobs?|employment|projects?|activit\w+)\b|\b(?:your|their) own projects?\b|nebent(?:ä|ae)tigkeit/i,
 };
 /** @param {string[]} projects the names of their own projects, because a clause can be about one of them by its name */
 function termsOf(clauses = [], projects) {
@@ -265,9 +265,10 @@ export function offerChanges(before, now) {
   hold('Your notice to leave them', both(({ notice }) => notice?.days), { say: (n) => counted(n, 'day'), up: 'longer', down: 'shorter', more: null, asked: true }, [is.notice?.quote]);
   hold('Probation', both(({ probation }) => probation?.months), { say: (n) => counted(n, 'month'), up: 'longer', down: 'shorter', more: false }, [is.probation?.quote]);
   const [old, text, said] = [flat(before.text), flat(now.text), told.filter(Boolean).map(flat)];
+  const letter = flat(partsOf(before.text).at(-1)); // what stood only in an email about it is no part of the letter that is gone
   const isTold = (quote) => said.some((one) => one.includes(quote) || quote.includes(one));
   for (const { about, says, quote } of now.clauses) if (!old.includes(flat(quote)) && !isTold(flat(quote))) add(about, says, 'New words');
-  for (const { about, quote } of before.clauses) if (!text.includes(flat(quote)) && !now.clauses.some((clause) => flat(clause.about) === flat(about)) && !namesPay(quote)) add(about, `I do not find these words in it any more: \u201c${quote.replace(/\.$/, '')}\u201d.`, 'Gone');
+  for (const { about, quote } of before.clauses) if (letter.includes(flat(quote)) && !text.includes(flat(quote)) && !now.clauses.some((clause) => flat(clause.about) === flat(about)) && !namesPay(quote)) add(about, `I do not find these words in it any more: \u201c${quote.replace(/\.$/, '')}\u201d.`, 'Gone');
   for (const { promise, state } of now.promised) if (state === 'missing') add(promise, 'They promised it, and this version does not have it.', 'Still missing');
   return changes.sort((a, b) => STATES.indexOf(a.state) - STATES.indexOf(b.state));
 }

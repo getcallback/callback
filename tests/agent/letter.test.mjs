@@ -141,6 +141,13 @@ test('a choice made for them is doubted when no line of theirs backs it', () => 
     ['Do you have experience with Java?', yesNo, 'Yes'], ['How would you rate your Kubernetes?', ['Beginner', 'Expert'], 'Expert'], ['How many people have you managed in a team?', [], '12'],
   ];
   for (const [question, options, answer] of guessed) assert.deepEqual(choiceWithoutProof({ question, options }, answer, own), [`${question} ${answer}`], question);
+  // Words that every form uses are no claim, and neither are the examples or a name that is spelled out.
+  const claims = `${own}\n- Built a claims chatbot with the OpenAI API and LangChain`;
+  for (const [question, answer, backs] of [
+    ['Have you worked professionally with Large Language Models (LLMs) such as OpenAI, Anthropic, Gemini, or open-source models?', 'Yes', true], ['Have you used any of the following LLM providers professionally?', 'OpenAI', true],
+    ['Have you used any of the following LLM providers professionally?', 'Cohere', false], ['Which LLM providers have you used, such as OpenAI or Gemini?', 'Gemini', false], ['Have you led Data Warehouse Migrations (DWM) such as Teradata to Snowflake?', 'Yes', false], ['Have you worked with Java, for example Spring?', 'Yes', false],
+    ['Have you managed people, such as engineers or designers, for more than eight years?', 'Yes', false], ['Have you managed people (such as engineers or designers) for more than eight years?', 'Yes', false],
+  ]) assert.equal(choiceWithoutProof({ question, options: yesNo }, answer, claims).length, backs ? 0 : 1, `${question} ${answer}`);
   // The years they gave on an earlier form are their own words, with the question that asked for them.
   const told = theirWords('- Asked "How many years of experience do you have with Kafka?" "2"\n- Asked "How many years of experience do you have with Go?" "0"');
   assert.deepEqual([choiceWithoutProof({ question: 'Years of experience with Kafka' }, '2', told), choiceWithoutProof({ question: 'Years of experience with Go' }, '2', told)], [[], ['Years of experience with Go 2']]);

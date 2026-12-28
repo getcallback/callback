@@ -9,6 +9,7 @@ import { Note } from "@/components/ui/note";
 import { sends } from "@/components/ui/press";
 import type { Application, Kit, Message, Person } from "@/lib/agent/types";
 import { addressFor, toWhom, unnamed } from "@/lib/applications.mjs";
+import { mailLink } from "@/lib/mail-link.mjs";
 import { useDraft } from "@/lib/use-draft";
 import { onDay, send, today } from "./band";
 import { Done } from "./done";
@@ -45,7 +46,7 @@ export function Send({ application, replies, message, people, main = true, name 
   const email = addressFor(message, replies, people);
   const other = !email && message.to ? addressFor({}, replies, people) : null;
   const where = useId();
-  const mail = message.channel === "Email" && `mailto:${encodeURIComponent(email ?? "")}?subject=${encodeURIComponent(message.subject ?? "")}&body=${encodeURIComponent(text)}`;
+  const mail = message.channel === "Email" && mailLink({ to: email, subject: message.subject, body: text });
   const log = async () => {
     if (!(await flush())) return;
     // Once they know, this application is over. That goes first: it can be sent again, and each line in the log is one message.
@@ -61,6 +62,7 @@ export function Send({ application, replies, message, people, main = true, name 
       <NotSaved of={saved} />
       {problem && <Note className="mt-4" kind="problem" title={problem} />}
       {mail && <p id={where} className="mt-4 text-sm text-quiet [overflow-wrap:anywhere]">{email ? <>It goes to {email}{!message.to && ", who wrote to you last"}.</> : `I do not have ${message.to ? `the address of ${message.to}` : "their address"}, so you put it in yourself.${other ? ` ${unnamed(`${company} wrote to you from ${other}.`)}` : ""}`}</p>}
+      {message.cv && <p className="mt-4 text-sm font-medium">Attach your CV before you send it. <a href={`/api/applications/${n}/file?download`} className="link">Download it</a></p>}
       {message.found && <p className="mt-4 max-w-sentence text-sm text-quiet">I found {message.to} on the web, and the two of you have never been in touch. If you know somebody better, change the name before you send it.</p>}
       <div className="mt-4 flex flex-wrap items-center gap-2">
         {mail && <a href={mail} aria-describedby={where} className={buttonVariants({ variant: main ? "primary" : "secondary" })}>Open in my email</a>}

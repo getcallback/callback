@@ -226,6 +226,7 @@ test('what everyone who builds software is called is not a name', () => {
 test('a month is theirs in its short and its long form, and another month is not', () => {
   assert.deepEqual(newNames('It began in February and ended in June.', 'Engineer, Feb 2023 - Jun 2024'), []);
   assert.deepEqual(newNames('It began in March, with Marketing.', 'Engineer, Feb 2023 - Present'), ['March', 'Marketing']);
+  assert.deepEqual(newNames('I have been there since October, on deletion under the GDPR. It began in May.', 'Engineer, 10/2021 - Present. Deletion rules (DSGVO)'), ['May'], 'a German CV has its months in figures, and its own name for the GDPR');
 });
 
 test('what others did is not theirs to open a line with, unless the line says with whom', () => {

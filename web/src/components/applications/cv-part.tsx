@@ -4,7 +4,7 @@ import { PagePicture } from "@/components/ui/page-picture";
 import { AskReview, CvReview } from "./cv-review";
 import { TellMe } from "./tell-me";
 import type { Kit } from "@/lib/agent/types";
-import { permitAdded } from "@/lib/applications.mjs";
+import { doubtsOnce, permitAdded } from "@/lib/applications.mjs";
 
 const LINK = "link-alone";
 
@@ -31,7 +31,7 @@ export function CvPart({ n, kit, cv, jobId, company, open }: { n: string; kit: K
           <div>
             <h3 className="font-semibold">New wording, please check</h3>
             <p className="mt-1 text-quiet">Your history does not say this clearly.</p>
-            <ul className="rows">{cv.new_wording.map((line) => <li key={line}>{line}</li>)}</ul>
+            <ul className="rows">{doubtsOnce(cv.new_wording).map((line) => <li key={line}>{line}</li>)}</ul>
           </div>
         )}
         {open && cv.left_out.length > 0 && (

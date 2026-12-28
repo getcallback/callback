@@ -42,7 +42,7 @@ export const KEEP_PROMISE = 'Do what you promised';
 const weekday = (day) => new Date(`${day}T00:00`).toLocaleDateString('en-GB', { weekday: 'long' });
 
 /** The one thing to do next, in the words the button and the lists use. `reading`: I am going through their offer. `due`: the message whose day has come. `wrote`: a message I read and they have not saved. `been`: the interview is over. `after`: another one here goes first. `untrue`: a line on its CV is not true, and I am writing it again ("writing") or could not ("stopped"). `rests`: they signed elsewhere, and only a note asking for news was left. `owes`: their reply to what the company wrote has not gone out. `called`: that was a phone call, and I have their notes of it. `scam`: a message from them reads like a scam. `asked`: someone there who may put in a word first, or who is waiting for theirs (`back`). */
-export function nextStep({ stage, status, score, skip = false, due = null, offered = true, reading = false, doubt = false, late = false, test = null, wrote = false, been = false, after = null, untrue = null, signed_with = null, owes = false, called = false, scam = null, asked = null, no_answer = false, keeps = false, promised = false }) {
+export function nextStep({ stage, status, score, skip = false, due = null, offered = true, reading = false, doubt = false, late = false, test = null, wrote = false, been = false, after = null, untrue = null, signed_with = null, owes = false, called = false, scam = null, asked = null, no_answer = false, keeps = false, promised = false, weak = false }) {
   if (wrote) return called ? 'See what I made of your notes' : 'See what they wrote';
   if (due === 'withdraw') return WRITE.withdraw;
   if (signed_with) return /^interview$/i.test(status) && !been ? 'Decide if you still go' : 'Nothing to do here';
@@ -59,10 +59,10 @@ export function nextStep({ stage, status, score, skip = false, due = null, offer
   if (late) return "Check that it is still open";
   if (stage === 'ready' && after) return after.sent ? 'Wait for the one you sent' : after.chosen ? 'Send the one you chose first' : 'Send the better one first';
   if (stage === 'ready' && doubt && !skip && !(score !== null && score < WORTH_APPLYING)) return 'Read what I would check first';
-  if (untrue === 'writing') return 'Wait for the new CV';
+  if (untrue) return untrue === 'writing' ? 'Wait for the new CV' : 'Write a new CV';
   if (stage === 'ready' && asked?.back) return `Reply to ${asked.name ?? 'them'} first`;
   if (stage === 'ready' && asked?.wait) return `Give ${asked.name ?? 'them'} until ${asked.until}, then apply`;
-  if (stage === 'ready' && !doubt) return 'Check it and apply';
+  if (stage === 'ready' && !doubt) return weak ? 'See what is missing' : 'Check it and apply';
   return doubt || (score !== null && score < WORTH_APPLYING) ? 'Decide if you want it' : 'Get ready to apply';
 }
 
@@ -222,7 +222,7 @@ export function loadApplications(root = getCallbackRoot(), { followUps = new Map
     const url = extractCellUrl(row.url) || kit?.url || '';
     const score = parseScore(row.score) || null; // "N/A" is no score, and never a bad one
     const wrong = kit?.cv?.untrue?.length > 0; // it is not ready until a CV without that line is saved
-    const asked = stageOf(row.status, Boolean(kit?.cv && kit?.letter && !wrong));
+    const asked = stageOf(row.status, Boolean(kit?.cv && kit.letter != null && !wrong));
     // Once it went out, an open question only counts when I know that their form asked it.
     const guessed = !/^(ready|looked)$/.test(asked) && !kit?.real_questions && !kit?.form_read;
     const unanswered = guessed ? 0 : kit?.answers?.filter((a) => a.needs_you && !a.answer).length ?? 0;
@@ -247,7 +247,7 @@ export function loadApplications(root = getCallbackRoot(), { followUps = new Map
     const until = signed_with && /^offer$/i.test(row.status) ? waitsUntil(kit, answer_by, changed.get(String(row.num)) ?? row.date) : null;
     // Nobody holds a place for them after that day, so what they have to do themselves goes before this no.
     const wanted = until < today && asks_for?.purpose === 'withdraw' ? { ...asks_for, on: kit?.out_since > until ? kit.out_since : until, passed: true } : asks_for;
-    const rests = Boolean(signed_with) && Boolean(wanted?.purpose) && wanted.purpose !== 'withdraw';
+    const rests = Boolean(signed_with) && (wanted ? Boolean(wanted.purpose) && wanted.purpose !== 'withdraw' : /^(applied|responded|assessment)$/i.test(at));
     const planned = rests ? { stop: `${choice}, so there is nothing to ask them for. If they write to you, paste it here.`, out: true } : wanted;
     const meets = planned?.purpose === 'thank_you' && planned.on === today && !isOver(kit);
     const message = meets ? null : planned;
@@ -290,10 +290,11 @@ export function loadApplications(root = getCallbackRoot(), { followUps = new Map
     // A good match with one open question: they hear the question before they spend an evening on it.
     const check = stage === 'looked' && !doubt && score >= WORTH_APPLYING && Boolean(said) && said !== 'Apply' && Boolean(kit.evaluation.ask_first?.[0]);
     const who = /^(ready|looked)$/.test(stage) ? wroteTo.get(keyOf(plainName(row.company))) : null;
+    const weak = stage === 'ready' && kit?.cv?.review?.advance === 'no'; // I read the CV as they would, and they would say no
     const hope = who ? askedAt(who, job?.read?.closes_on, today) : null;
     return {
-      n, row: String(row.num), report_link: row.report, job_id: url ? jobId(url) : null, url, company: plainName(row.company), title: row.role, date: row.date, applied, dated: Boolean(entry?.appliedDate), status: row.status, score, words: score === null ? null : fitWords(score),
-      stage, next: nextStep({ stage, status: at, score, skip, due: due && message.purpose, offered: Boolean(kit?.offer), reading, doubt, late, test, wrote, been, untrue, signed_with, owes: owes && (kit.interview_on !== today || been), called, scam, asked: hope, no_answer, keeps: Boolean(kit?.keeps), promised: promised.length > 0 }), doubt, skip, late, untrue, written: kit?.cv ? 'cv' : kit?.letter ? 'letter' : null, yours: isYours({ stage, status: at, due: lapsed({ due, message }, today) ? null : due, test, wrote, been, owes, scam, asked: hope, signed_with, theirs, promised: promised.length > 0 }), promised, check, signed_with, staying: Boolean(signed_with) && staying, keeps: Boolean(kit?.keeps), due, message, test, wrote, ...(called && { called }), owes, scam, asked: hope, sent: sent.map(({ num, date, notes }) => ({ num, date, ...(notes === TEST_REPLY && { test: true }) })), waits, meets, draft: draft?.at ?? null, test_reply: (ofOffer && test && besideOffer(kit, entry, true).draft?.at) || null, drafted, unanswered, question: kit?.evaluation?.ask_first?.[0] ?? null, found: found?.what ?? null, here: 1, after: null, rescored: job?.rescored ?? null, late_why: !late ? null : past ? 'Its closing date has passed, though the page was still up.' : 'I have not opened its page for more than two months.', closing: stage === 'closed' ? null : late ? past ? 'Its closing date has passed' : 'It may have closed' : job?.closing ?? null, off, ahead, met: kit?.met ? { on: kit.met.on, round: kit.met.round } : null, interview_on: kit?.interview_on ?? null, ...(kit?.interview && kit.interview.on === kit.interview_on ? { interview_at: kit.interview.at, interview_there: kit.interview.there ?? null, interview_round: kit.interview.round } : { interview_at: null, interview_there: null, interview_round: null }), clash: null, first: Boolean(kit?.first), has_cv: Boolean(kit?.cv),
+      n, row: String(row.num), report_link: row.report, job_id: url ? jobId(url) : null, url, company: plainName(row.company), title: row.role, date: row.date, applied, dated: Boolean(entry?.appliedDate), unsent: entry?.appDateSource === 'evaluation-date-fallback' && !/^applied$/i.test(row.status), status: row.status, score, words: score === null ? null : fitWords(score),
+      stage, next: nextStep({ stage, status: at, score, skip, due: due && message.purpose, offered: Boolean(kit?.offer), reading, doubt, late, test, wrote, been, untrue, signed_with, owes: owes && (kit.interview_on !== today || been), called, scam, asked: hope, no_answer, keeps: Boolean(kit?.keeps), promised: promised.length > 0, weak }), weak, doubt, skip, late, untrue, written: kit?.cv ? 'cv' : kit?.letter ? 'letter' : null, yours: isYours({ stage, status: at, due: lapsed({ due, message }, today) ? null : due, test, wrote, been, owes, scam, asked: hope, signed_with, theirs, promised: promised.length > 0 }), promised, check, signed_with, staying: Boolean(signed_with) && staying, keeps: Boolean(kit?.keeps), due, message, test, wrote, ...(called && { called }), owes, scam, asked: hope, sent: sent.map(({ num, date, notes }) => ({ num, date, ...(notes === TEST_REPLY && { test: true }) })), waits, meets, draft: draft?.at ?? null, test_reply: (ofOffer && test && besideOffer(kit, entry, true).draft?.at) || null, drafted, unanswered, question: kit?.evaluation?.ask_first?.[0] ?? null, found: found?.what ?? null, here: 1, after: null, rescored: job?.rescored ?? null, late_why: !late ? null : past ? 'Its closing date has passed, though the page was still up.' : 'I have not opened its page for more than two months.', closing: stage === 'closed' ? null : late ? past ? 'Its closing date has passed' : 'It may have closed' : job?.closing ?? null, off, ahead, met: kit?.met ? { on: kit.met.on, round: kit.met.round } : null, interview_on: kit?.interview_on ?? null, ...(kit?.interview && kit.interview.on === kit.interview_on ? { interview_at: kit.interview.at, interview_there: kit.interview.there ?? null, interview_round: kit.interview.round } : { interview_at: null, interview_there: null, interview_round: null }), clash: null, first: Boolean(kit?.first), has_cv: Boolean(kit?.cv),
       person: /^applied$/i.test(row.status) && !kit?.replies?.length && !rests && !scam ? personToWrite(kit, applied, today) : null,
       no_answer, put_aside: no_answer && kit.outcome.by_itself ? kit.outcome.at : null,
       write_first: asks && stage === 'ready' && !doubt && !asks.has(keyOf(plainName(row.company))) ? writeBefore(kit, job?.known) : null,

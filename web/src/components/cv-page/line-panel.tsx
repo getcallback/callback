@@ -1,12 +1,12 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Field, Textarea } from "@/components/ui/field";
 import { Note } from "@/components/ui/note";
 import { send } from "@/components/you/post";
 import { cn } from "@/lib/cn";
-import { getAt, loose, withoutFigure } from "@/lib/cv-page/edits.mjs";
+import { getAt, holds, loose, withoutFigure } from "@/lib/cv-page/edits.mjs";
 import { plain } from "@/lib/cv-page/paper.mjs";
 import type { Check, Cv, Row, Way } from "@/lib/cv-page/types";
 import { useDraft } from "@/lib/use-draft";
@@ -17,19 +17,23 @@ type How = (typeof HOW)[number][0];
 const SAID = /^(?:candidate\.title|summary)$|\.bullets\.|\.description$/;
 
 /** The line they are in: what it still lacks, other ways to say it, and a place to tell me more about that work. */
-export function LinePanel({ n, cv, at, check, onUse, onBack }: { n: string | null; cv: Cv; at: { path: string; row: Row } | null; check: Check | null; onUse: (path: string, text: string) => void; onBack: (path: string) => void }) {
+export function LinePanel({ n, cv, at, checks, onUse, onBack }: { n: string | null; cv: Cv; at: { path: string; row: Row } | null; /** What stands in this line in new words. */ checks: Check[]; onUse: (path: string, text: string) => void; onBack: (path: string) => void }) {
   const router = useRouter();
-  const [busy, setBusy] = useState<How | "told" | "true" | null>(null);
+  const [busy, setBusy] = useState<How | "told" | `true:${string}` | null>(null);
   const [problem, setProblem] = useState<{ path: string; text: string } | null>(null);
   const [found, setFound] = useState<{ path: string; was: string; ways: Way[] } | null>(null);
   const [telling, setTelling] = useState<string | null>(null); // the line whose box is open
-  const text = at && SAID.test(at.path) ? getAt(cv, at.path) as string | undefined : undefined;
-  if (!at || !text?.trim()) return <section id="this-line" className="px-5 pt-6"><h2 className="text-lg font-semibold">This line</h2><p className="mt-1 text-sm text-quiet">Click a line of your work, or the headline. I can say it stronger, shorter or in another way, and you pick. With the keyboard, Escape goes from a line to here and back.</p></section>;
+  const heading = useRef<HTMLHeadingElement>(null);
+  const words = String((at && getAt(cv, at.path)) ?? "");
+  const text = at && SAID.test(at.path) ? words : ""; // the lines that I can say in another way
+  if (!at || (!text.trim() && !checks.length)) return <section id="this-line" onKeyDown={(event) => { if (at && event.key === "Escape") onBack(at.path); }} className="px-5 pt-6"><h2 ref={heading} tabIndex={-1} className="text-lg font-semibold">This line</h2><p className="mt-1 text-sm text-quiet">Click a line of your work, or the headline. I can say it stronger, shorter or in another way, and you pick. With the keyboard, Escape goes from a line to here and back.</p></section>;
 
   const { path, row } = at;
   const here = found?.path === path && (found.was === text || found.ways.some((way) => way.text === text)) ? found : null;
   const options = here ? [{ text: here.was, unsure: false }, ...here.ways] : [];
   const bare = withoutFigure(cv).some((line) => line.path === path);
+  const long = path === "candidate.title" ? plain(words).split(/\s+/).filter((word) => /[\p{L}\p{N}]/u.test(word)).length : 0;
+  const writing = busy !== null && !busy.startsWith("true:");
   const early = path !== "candidate.title" && path !== "summary" && loose(row);
 
   /** Whether it went well. */
@@ -43,39 +47,42 @@ export function LinePanel({ n, cv, at, check, onUse, onBack }: { n: string | nul
     else setFound({ path, was: text, ways: data.ways });
     return error === null;
   };
-  const isTrue = async () => {
-    setBusy("true");
-    const { error } = await send("/api/questions", { id: check!.id, value: "yes" });
+  const isTrue = async (id: string) => {
+    setBusy(`true:${id}`);
+    const { error } = await send("/api/questions", { id, value: "yes" });
     setBusy(null);
-    if (error !== null) setProblem({ path, text: error });
-    else router.refresh();
+    if (error !== null) return setProblem({ path, text: error });
+    heading.current?.focus(); // the button goes
+    router.refresh();
   };
   return (
     <section id="this-line" aria-label="This line" onKeyDown={(event) => { if (event.key === "Escape") onBack(path); }} className="scroll-mt-24 px-5 pt-6">
-      <h2 className="text-lg font-semibold">This line</h2>
-      {!here && <p className="mt-1 line-clamp-3 text-sm text-quiet">{plain(text)}</p>}
-      {check && (
-        <Note title="Is this true of you?" className="mt-3" action={<Button size="sm" variant="secondary" aria-disabled={Boolean(busy)} onClick={() => !busy && void isTrue()}>{busy === "true" ? "Saving" : "Yes, it is true"}</Button>}>I put it in new words, and your history does not say it clearly. If it is not true, change it on the page.</Note>
-      )}
-      {(bare || early) && !here && <p className="mt-2 text-sm text-careful">{[bare && "It has no number.", early && (row.rows > 1 ? "More than half of its second row is empty." : "Nearly half of its row is empty.")].filter(Boolean).join(" ")}</p>}
-      <div className="mt-3 flex flex-wrap gap-2">
-        {HOW.map(([how, label]) => <Button key={how} size="sm" variant="secondary" aria-disabled={Boolean(busy)} onClick={() => void ask(how)}>{busy === how ? "Writing" : label}</Button>)}
-      </div>
-      <p role="status" className={cn("text-sm text-quiet", busy && busy !== "true" && "mt-3")}>{busy && busy !== "true" ? "I write a few ways to say it and check each one against your history. It takes about ten seconds." : here?.ways.length ? <span className="sr-only">{here.ways.length === 1 ? "1 other way" : `${here.ways.length} other ways`} to pick from.</span> : ""}</p>
+      <h2 ref={heading} tabIndex={-1} className="text-lg font-semibold">This line</h2>
+      {!here && <p className="mt-1 line-clamp-3 text-sm text-quiet">{plain(words)}</p>}
+      {checks.map(({ id, line }) => (
+        <Note key={id} title="Is this true of you?" className="mt-3" action={<Button size="sm" variant="secondary" aria-disabled={Boolean(busy)} onClick={() => !busy && void isTrue(id)}>{busy === `true:${id}` ? "Saving" : "Yes, it is true"}</Button>}>{!holds(line, words) && <span className="mb-1 block text-ink">“{line}”</span>}I put it in new words, and your history does not say it clearly. If it is not true, change it on the page.</Note>
+      ))}
       {problem?.path === path && <Note kind="problem" title={problem.text} className="mt-4" />}
-      {here && (here.ways.length > 0 ? (
-        <fieldset className="mt-3">
-          <legend className="sr-only">Pick one. It goes on the page at once.</legend>
-          {options.map((way, i) => (
-            <label key={way.text} className="row flex cursor-pointer gap-3 text-sm has-checked:bg-wash">
-              <input type="radio" name="way" checked={way.text === text} onChange={() => onUse(path, way.text)} className="mt-1 size-4 shrink-0 accent-accent" />
-              <span className="min-w-0">{plain(way.text)}<span className={cn("block text-xs", way.unsure ? "text-careful" : "text-quiet")}>{i === 0 ? "As it was" : way.unsure ? "New words: use it only if it is true" : null}</span></span>
-            </label>
-          ))}
-        </fieldset>
-      ) : <p className="mt-3 text-sm">I found no better way that your history backs up. If there is more to this work, tell me.</p>)}
-      {telling === path ? <TellMore key={path} name={`line-more-${n ?? "approved"}-${path}`} label={bare ? "What changed because of this work, and by how much?" : "What else is true about this work?"} busy={busy} onTell={(words) => ask("stronger", words)} onClose={() => setTelling(null)} />
-        : path !== "candidate.title" && <button type="button" onClick={() => setTelling(path)} className="link mt-2 min-h-11 text-sm md:min-h-8">Tell me more about this work</button>}
+      {text.trim() && (<>
+        {(bare || early || long > 7) && !here && <p className="mt-2 text-sm text-careful">{[long > 7 && `It has ${long} words. Seven or fewer are read in one look.`, bare && "It has no number.", early && (row.rows > 1 ? "More than half of its second row is empty." : "Nearly half of its row is empty.")].filter(Boolean).join(" ")}</p>}
+        <div className="mt-3 flex flex-wrap gap-2">
+          {HOW.map(([how, label]) => <Button key={how} size="sm" variant="secondary" aria-disabled={Boolean(busy)} onClick={() => void ask(how)}>{busy === how ? "Writing" : label}</Button>)}
+        </div>
+        <p role="status" className={cn("text-sm text-quiet", (writing || here?.ways.length === 0) && "mt-3")}>{writing ? "I write a few ways to say it and check each one against your history. It takes about ten seconds." : here?.ways.length ? <span className="sr-only">{here.ways.length === 1 ? "1 other way" : `${here.ways.length} other ways`} to pick from.</span> : here ? "I found no better way that your history backs up. If there is more to this work, tell me." : ""}</p>
+        {here && here.ways.length > 0 && (
+          <fieldset className="mt-3">
+            <legend className="sr-only">Pick one. It goes on the page at once.</legend>
+            {options.map((way, i) => (
+              <label key={way.text} className="row flex cursor-pointer gap-3 text-sm has-checked:bg-wash">
+                <input type="radio" name="way" checked={way.text === text} onChange={() => onUse(path, way.text)} className="mt-1 size-4 shrink-0 accent-accent" />
+                <span className="min-w-0">{plain(way.text)}<span className={cn("block text-xs", way.unsure ? "text-careful" : "text-quiet")}>{i === 0 ? "As it was" : way.unsure ? "New words: use it only if it is true" : null}</span></span>
+              </label>
+            ))}
+          </fieldset>
+        )}
+        {telling === path ? <TellMore key={path} name={`line-more-${n ?? "approved"}-${path}`} label={bare ? "What changed because of this work, and by how much?" : "What else is true about this work?"} busy={busy} onTell={(words) => ask("stronger", words)} onClose={() => setTelling(null)} />
+          : path !== "candidate.title" && <button type="button" onClick={() => setTelling(path)} className="link mt-2 min-h-11 text-sm md:min-h-8">Tell me more about this work</button>}
+      </>)}
     </section>
   );
 }

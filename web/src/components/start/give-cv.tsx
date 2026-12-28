@@ -56,10 +56,10 @@ export function GiveCv({ found, own, busy, error, told, onTold, onGive, onExisti
   return (
     <>
       <Title>Time to find your next job</Title>
-      <p className="mt-3 max-w-sentence text-pretty text-lg text-quiet">{way === "tell" ? "No CV is fine. Tell me what you have done, and I will write a first one from it. Then answer a few questions, and" : "Give me your CV and answer a few questions."} {PROMISE} It takes a few minutes of your time, and about ten of mine.</p>
+      <p id="what-happens" className="mt-3 max-w-sentence text-pretty text-lg text-quiet">{way === "tell" ? "No CV is fine. Tell me what you have done, and I will write a first one from it. Then answer a few questions, and" : "Give me your CV and answer a few questions."} {PROMISE} It takes a few minutes of your time, and about ten of mine.</p>
       {way === "tell" ? (
         <form className="mt-10 space-y-4" onSubmit={(event) => { event.preventDefault(); hand(`${told.name.trim()}\n\n${told.words.trim()}`, true); }}>
-          <Field label="Your name" className="max-w-field"><Input autoFocus autoComplete="name" required value={told.name} disabled={busy} onChange={(event) => onTold({ ...told, name: event.target.value })} /></Field>
+          <Field label="Your name" className="max-w-field"><Input autoFocus autoComplete="name" aria-describedby="what-happens" required value={told.name} disabled={busy} onChange={(event) => onTold({ ...told, name: event.target.value })} /></Field>
           <Field label="What have you done so far?" hint="What you studied or where you worked, one thing you made or did there, and what you used. A few lines are enough.">
             <Textarea required placeholder="I finished a degree in physics in June. For our lab I made a booking app in Python, and the whole department uses it now." value={told.words} disabled={busy} onChange={(event) => onTold({ ...told, words: event.target.value })} className="min-h-40" />
           </Field>
@@ -97,7 +97,7 @@ export function GiveCv({ found, own, busy, error, told, onTold, onGive, onExisti
 }
 
 /** What I am doing with their CV right now, each part ticked as it is really done. */
-export function Reading({ view, act, busy, onAnother }: { view: Meeting; act: Act; busy: boolean; onAnother: (way: "file" | "tell") => void }) {
+export function Reading({ view, act, busy, error, onAnother }: { view: Meeting; act: Act; busy: boolean; error: string | null; onAnother: (way: "file" | "tell") => void }) {
   const { told } = view;
   const what = told ? "what you told me" : "your CV";
   const steps = [
@@ -116,7 +116,7 @@ export function Reading({ view, act, busy, onAnother }: { view: Meeting; act: Ac
             {!(told && view.problem.more) && <Button variant={view.problem.final ? "primary" : "ghost"} onClick={() => onAnother("file")}>{told ? "Change what I told you" : "Use another file"}</Button>}
           </div>}
         </>
-      ) : <p role="status" className="mt-3 text-pretty text-quiet"><Takes seconds={20} /></p>}
+      ) : error ? <Note kind="problem" title={error} className="mt-4" /> : <p role="status" className="mt-3 text-pretty text-quiet"><Takes seconds={20} /></p>}
       <Steps steps={steps} stopped={view.problem !== null} />
     </>
   );

@@ -8,6 +8,7 @@ import path from 'node:path';
 import { localToday } from '../engine/lib/local-today.mjs';
 import { loadYaml } from '../engine/lib/yaml-document.mjs';
 import { getCallbackRoot, getProfilePath } from '../engine/path-resolver.mjs';
+import { doubtsOnce } from '../web/src/lib/applications.mjs';
 import { sensitiveCategory } from '../web/src/lib/apply/sensitive-questions.mjs';
 import { tooLong } from '../web/src/lib/cv/upload.mjs';
 import { changeHistory } from '../web/src/lib/you/history.mjs';
@@ -20,6 +21,7 @@ import { knownSkillsText } from '../engine/upskill.mjs';
 import { FIRST, loadApplications, openOffers, writesFirst } from './applications.mjs';
 import { leaveNote, shortName, waitingFriends } from './circle.mjs';
 import { avoidCompany, loadCompanies, loadNameBook, stopAvoiding } from './companies.mjs';
+import { clock } from '../web/src/lib/applications.mjs';
 import { lastDay } from '../web/src/lib/interviews/words.mjs';
 import { addEmployers, moreEmployers } from './employers.mjs';
 import { datedJob, endedIn, goesOn, isDates, jobsOf } from './cv-text.mjs';
@@ -40,7 +42,7 @@ import { jobNow, notOnCv, saveSettle, settling, signedFor } from './settle.mjs';
 import { afterAJob, answerVisa, permitToAsk, visaFor } from './sponsor.mjs';
 import { setStatus } from './status.mjs';
 import { silentStretch } from './stuck.mjs';
-import { calledOff, clock, daysFrom, dayWords, invitations, plus } from './timeline.mjs';
+import { calledOff, daysFrom, dayWords, invitations, plus } from './timeline.mjs';
 import { says } from './untrue.mjs';
 import { lookingFor, missedTitle } from './wishes.mjs';
 import { everythingTold, knownOf, theirWords } from './told.mjs';
@@ -369,7 +371,7 @@ const KINDS = {
   line: {
     weight: 90,
     // The other lines on a CV I am writing again are asked too, so one rewrite can settle them all.
-    from: ({ applications, ready, closes, root }) => [...Map.groupBy([...ready, ...applications.filter((a) => a.untrue && !a.after)].filter((a) => !a.doubt).flatMap((a) => (seeKit(a.n, root)?.cv?.new_wording ?? []).map((line) => ({ a, line }))), ({ line }) => line)].map(([line, on]) => ({
+    from: ({ applications, ready, closes, root }) => [...Map.groupBy([...ready, ...applications.filter((a) => a.untrue && !a.after)].filter((a) => !a.doubt).flatMap((a) => doubtsOnce(seeKit(a.n, root)?.cv?.new_wording ?? []).map((line) => ({ a, line }))), ({ line }) => line)].map(([line, on]) => ({
       id: `line:${slug(line)}`, now: true, by: closes(on[0].a), company: on[0].a.company, href: `/applications/${on[0].a.n}/cv`, quote: line.replace(/\s+(?=[,.;:])/g, ''),
       what: 'Is this true of you?', why: `I put it on your ${on.length > 1 ? 'CVs' : 'CV'} for ${few(on.map(({ a }) => a.company))} in new words, and your history does not say it clearly.`,
       choices: [yes('Yes, it is true'), { value: 'fix', say: 'Not quite', words: { label: 'What is true?' } }, no('No, take it out')], otherwise: 'It stays there, and you can change it before you send it.',
@@ -378,7 +380,8 @@ const KINDS = {
     keep({ line }, { value, words }, root) {
       const fact = { yes: `- ${line}`, fix: `- ${words}` }[value] ?? null;
       if (fact) addFact(root, fact);
-      onCvs(root, line, (cv) => ({ new_wording: (cv.new_wording ?? []).filter((other) => other !== line), ...(value !== 'yes' && { untrue: [...(cv.untrue ?? []), { line, instead: words || null }] }) }));
+      // A line and one sentence of it are asked about once, so the answer is for both.
+      onCvs(root, line, (cv) => ({ new_wording: (cv.new_wording ?? []).filter((other) => other !== line && doubtsOnce([line, other]).includes(other)), ...(value !== 'yes' && { untrue: [...(cv.untrue ?? []), { line, instead: words || null }] }) }));
       // A CV being written now is checked against what they said before it is saved, so only the rest are asked for.
       writeMarked(root, allKits(root).filter(({ cv }) => cv?.untrue?.some((one) => one.line === line)).map(({ n }) => String(Number(n))));
       return { fact };
@@ -409,8 +412,8 @@ const KINDS = {
       const { evaluation } = kit;
       if (a.scam) return [{
         id: `scam:${scamFrom(kit).at}`, now: true, by: null, company: a.company, href: `/applications/${a.n}#messages`, link: 'Read their message',
-        what: `Do you still want ${a.title} at ${a.company}?`, why: a.scam,
-        choices: [{ value: 'skip', say: /^(ready|looked)$/.test(a.stage) ? 'Not for me' : 'Close it', best: true }, { value: 'posed', say: `It is not from ${a.company}` }, { value: 'send', say: 'It is real, you read it wrong' }], otherwise: 'It stays on hold, and I write nothing to them.',
+        what: `Shall I close ${a.title} at ${a.company}?`, why: a.scam,
+        choices: [{ value: 'skip', say: 'Close it', best: true }, { value: 'posed', say: `It is not from ${a.company}` }, { value: 'send', say: 'It is real, you read it wrong' }], otherwise: 'It stays on hold, and I write nothing to them.',
         done: { send: 'It goes on as before.', posed: 'It goes on as before, and I leave that message out.', skip: 'It is with the closed ones now.' }, to: { n: a.n, sent: !/^(ready|looked)$/.test(a.stage), scam: scamFrom(kit).at },
       }];
       const ready = a.stage === 'ready';
@@ -579,8 +582,8 @@ const KINDS = {
       return openOffers(applications).filter((a) => !a.keeps).slice(0, 1).flatMap((offer) => {
         const open = applications.filter((a) => /^(applied|responded|assessment|interview)$/i.test(a.status) && a.company !== offer.company && !a.scam && !a.message?.stop && loadKit(a.n, root)?.sooner?.offer !== offer.n);
         const talking = open.filter((a) => !/^applied$/i.test(a.status));
-        // One that waits for their reply, or whose message is not read yet, is not the slow one.
-        const everyone = open.filter((a) => !a.owes && !a.wrote).map((a) => ({ n: a.n, company: a.company, later: Boolean(waits(a)) }));
+        // One that waits for their reply or for a test that is late, or whose message is not read yet, is not the slow one.
+        const everyone = open.filter((a) => !a.owes && !a.wrote && !(a.test?.hours_left < 0)).map((a) => ({ n: a.n, company: a.company, later: Boolean(waits(a)) }));
         // A company that has not said a word has nothing to hurry, so I name it only when they look for it.
         const all = talking.length ? everyone.filter(({ n }) => talking.some((a) => a.n === n)) : everyone;
         const later = all.filter((a) => a.later).map((a) => a.company);
@@ -1156,9 +1159,9 @@ export function questionsNow(input, root = getCallbackRoot(), day = localToday()
   });
 }
 
-/** The lines of one unsent CV that I put in new words and they have not answered for yet, to be answered beside that CV. @returns {{ line: string, id: string }[]} */
+/** What I put on one unsent CV in new words and they have not answered for yet, to be answered beside that CV, also while something else about the job is in doubt. @returns {{ line: string, id: string }[]} */
 export function linesToAsk(application, root = getCallbackRoot(), day = localToday()) {
-  const open = KINDS.line.from({ applications: [application], ready: application.stage === 'ready' && !application.after ? [application] : [], closes: () => null, root });
+  const open = KINDS.line.from({ applications: [], ready: NOT_SENT.test(application.stage) && !application.after ? [{ ...application, doubt: false }] : [], closes: () => null, root });
   return open.length ? whileShowing(root, (state) => open.filter((q) => !state[q.id]?.answer).map((q) => {
     state[q.id] = { q: { kind: 'line', weight: KINDS.line.weight, words: null, ...q }, now: true, shown: day, ...state[q.id] };
     return { line: q.to.line, id: q.id };

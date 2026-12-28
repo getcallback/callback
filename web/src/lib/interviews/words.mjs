@@ -9,27 +9,39 @@ export function scoreWords(score) {
 /** @param {number} seconds */
 export const clock = (seconds) => `${Math.floor(seconds / 60)}:${String(Math.round(seconds) % 60).padStart(2, "0")}`;
 
-/** A day as a date, and how many days away it is. @param {string} day @param {Date} today */
+/** A day as a date, and how many days away it is. A moment is on the day this computer has then. @param {string} day "2026-12-31", or a moment @param {Date} today */
 function placed(day, today) {
-  const [y, m, d] = day.slice(0, 10).split("-").map(Number);
+  const [y, m, d] = (day.length > 10 ? new Date(day).toLocaleDateString("en-CA") : day).split("-").map(Number);
   const date = new Date(y, m - 1, d);
   return { date, y, away: Math.round((date.getTime() - new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime()) / 86_400_000) };
 }
 
-/** "Thu 24 Dec", read as a calendar day and not as a moment in some time zone. A day in another year only names it when it is far away. @param {string} day */
+/** A day in another year only names it when it is far away. @param {{ y: number, away: number }} day @param {Date} today @returns {{ year?: "numeric" }} */
+const yearOf = ({ y, away }, today) => (y === today.getFullYear() || Math.abs(away) < 180 ? {} : { year: "numeric" });
+
+/** "Thu 24 Dec", for a list and a fact. @param {string} day */
 export function dayWords(day, today = new Date()) {
   const { date, y, away } = placed(day, today);
   if (away === 0) return "Today";
   if (away === 1) return "Tomorrow";
   if (away === -1) return "Yesterday";
-  return date.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", ...(y === today.getFullYear() || Math.abs(away) < 180 ? {} : { year: "numeric" }) });
+  return date.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", ...yearOf({ y, away }, today) }).replace(",", ""); // it writes a comma only before a year
+}
+
+/** The same in a sentence: "today", "tomorrow", "on Wed 6 Jan". @param {string} day */
+export const onDay = (day, today = new Date()) => midSentence(dayWords(day, today)).replace(/^(?!today|tomorrow|yesterday)/, "on ");
+
+/** "30 December", where the day of the week says nothing. @param {string} day */
+export function longDay(day, today = new Date()) {
+  const { date, y, away } = placed(day, today);
+  return date.toLocaleDateString("en-GB", { day: "numeric", month: "long", ...yearOf({ y, away }, today) });
 }
 
 /** The last day for something, with how near it is: "tomorrow, 26 December", "Monday 28 December, in 3 days". Two weeks away and more, the date says enough. @param {string} day */
 export function lastDay(day, today = new Date()) {
   const { date, y, away } = placed(day, today);
   if (away === 0 || away === 1) return `${away ? "tomorrow" : "today"}, ${date.toLocaleDateString("en-GB", { day: "numeric", month: "long" })}`;
-  const words = date.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", ...(y === today.getFullYear() || Math.abs(away) < 180 ? {} : { year: "numeric" }) });
+  const words = date.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", ...yearOf({ y, away }, today) });
   return away > 1 && away < 14 ? `${words}, in ${away} days` : words;
 }
 
@@ -57,6 +69,9 @@ export const roundWords = ({ score, verdict }) => VERDICTS[/** @type {"yes" | "c
 
 /** The same for one in a list, which can be open still, or over with answers I have not read. @param {{ score: number | null, verdict: string | null, ended: string | null, done: boolean }} round */
 export const pastWords = (round) => (round.done ? roundWords(round) : round.ended ? "Not read yet" : "Not finished");
+
+/** A round in a list: when, then where. The day goes first, because a long name is cut off at its end. @param {{ at: string, company: string | null }} round */
+export const dayAndPlace = ({ at, company }) => [dayWords(at), company === "?" ? null : company].filter(Boolean).join(", ");
 
 /** The last few tries at a round, oldest first: "Not yet, then almost ready". @param {{ score: number | null, verdict: string | null }[]} rounds */
 export const trend = (rounds) => rounds.slice(-3).map((round, i) => (i ? roundWords(round).toLowerCase() : roundWords(round))).join(", then ");

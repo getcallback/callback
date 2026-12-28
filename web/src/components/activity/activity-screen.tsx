@@ -13,6 +13,8 @@ import { Page, Section } from "@/components/ui/page";
 import { cn } from "@/lib/cn";
 import type { Work } from "@/lib/agent/types";
 import { clockAt } from "@/lib/applications.mjs";
+import { STOPPED } from "@/lib/stopped";
+import { whenBack } from "@/lib/when-back.mjs";
 import { nameOf, resultOf, worthSaying } from "@/lib/work-result.mjs";
 import { dayName, dayOf, howLong } from "./run-days.mjs";
 
@@ -28,8 +30,9 @@ const DAYS_AT_FIRST = 7;
 const STUCK_AFTER_MS = 90 * 60_000;
 
 const keyOf = (item: Work) => `${item.id} ${item.addedAt}`;
+const lastAt = (item: Work) => item.endedAt ?? item.addedAt;
 const link = "inline-flex min-h-11 items-center link";
-const QUIET = "inline-flex min-h-11 items-center text-quiet press -mr-2 rounded-lg px-2 hover:bg-fill hover:text-ink";
+const QUIET = "inline-flex min-h-11 items-center text-quiet press -mx-2 rounded-lg px-2 hover:bg-fill hover:text-ink";
 
 export function ActivityScreen({ loaded, runs, morning, loadedAt }: { loaded: Work[]; runs: Day[]; morning: Morning | null; loadedAt: number }) {
   const router = useRouter();
@@ -37,7 +40,8 @@ export function ActivityScreen({ loaded, runs, morning, loadedAt }: { loaded: Wo
   const blocked = useBlocked();
   const [removed, setRemoved] = useState<ReadonlySet<string>>(new Set());
   const [problem, setProblem] = useState<string | null>(null);
-  const work = useMemo(() => worthSaying(live.length ? live : loaded).filter((item) => !removed.has(keyOf(item))), [live, loaded, removed]);
+  const all = live.length ? live : loaded;
+  const work = useMemo(() => worthSaying(all).filter((item) => !removed.has(keyOf(item))).sort((a, b) => lastAt(b).localeCompare(lastAt(a))), [all, removed]);
 
   const [now, setNow] = useState(loadedAt);
   useEffect(() => {
@@ -46,7 +50,7 @@ export function ActivityScreen({ loaded, runs, morning, loadedAt }: { loaded: Wo
   }, []);
 
   // The sentences for each day are made on the server, so they are read again when more work ends.
-  const ended = work.filter((item) => item.endedAt).map(keyOf).join();
+  const ended = worthSaying(all).filter((item) => item.endedAt).map(keyOf).join();
   const seen = useRef(ended);
   useEffect(() => {
     if (seen.current === ended) return;
@@ -73,19 +77,21 @@ export function ActivityScreen({ loaded, runs, morning, loadedAt }: { loaded: Wo
     setProblem(null);
     setRemoved((before) => new Set([...before, ...items.map(keyOf)]));
     const kept: Work[] = [];
+    let gone = false;
     for (const item of items) {
       const res = await fetch(`/api/work?id=${encodeURIComponent(item.id)}`, { method: "DELETE" }).catch(() => null);
       if (!res?.ok) kept.push(item);
+      gone ||= !res;
     }
     if (!kept.length) return;
     setRemoved((before) => new Set([...before].filter((key) => !kept.some((item) => keyOf(item) === key))));
-    setProblem(kept.length === 1 ? `"${nameOf(kept[0])}" is still on the list. It has started, or it was already gone.` : `${kept.length} things are still on the list. Try again.`);
+    setProblem(gone ? STOPPED : kept.length === 1 ? `"${nameOf(kept[0])}" is still on the list. It has started, or it was already gone.` : `${kept.length} things are still on the list. Try again.`);
   };
 
   const by = (status: Work["status"]) => work.filter((item) => item.status === status);
   const [running, queued, waiting, failed, finished] = [by("running"), by("queued").reverse(), by("waiting"), by("failed"), by("done")];
   const retry = failed.filter((item) => !item.final);
-  const days = [...new Set([...(morning ? [dayOf(morning.at)] : []), ...runs.map((run) => run.day), ...finished.map((item) => dayOf(item.endedAt ?? item.addedAt))])].sort().reverse();
+  const days = [...new Set([...(morning ? [dayOf(morning.at)] : []), ...runs.map((run) => run.day), ...finished.map((item) => dayOf(lastAt(item)))])].sort().reverse();
   const [allDays, setAllDays] = useState(false);
 
   return (
@@ -108,7 +114,7 @@ export function ActivityScreen({ loaded, runs, morning, loadedAt }: { loaded: Wo
                   {stuck && <Press type="button" className={link} disabled={stopping !== null} onClick={() => again(item)}>Start it again</Press>}
                   <Press type="button" aria-label={`Stop: ${nameOf(item)}`} disabled={stopping !== null} className={cn(QUIET, "aria-disabled:opacity-60")} onClick={() => stop(item)}>{stopping === keyOf(item) ? "Stopping" : "Stop"}</Press>
                 </>}>
-                  {stuck ? `This started ${howLong(took)} ago and should be done by now. It may have stopped when your computer slept.` : `${item.step ?? "Starting"}. ${took < 60_000 ? "Just started" : `Started ${howLong(took)} ago`}.`}
+                  {stuck ? `This started ${howLong(took)} ago and should be done by now. It may have stopped when your computer slept.` : `${item.step ? `${item.step}. ` : ""}${took < 60_000 ? "Just started" : `Started ${howLong(took)} ago`}.`}
                 </Row>
               );
             })}
@@ -129,7 +135,7 @@ export function ActivityScreen({ loaded, runs, morning, loadedAt }: { loaded: Wo
             return (
               <div key={why} className="[&+&]:mt-6">
                 <Note title={why}>
-                  {items.length === 1 ? "This waits" : `These ${items.length} wait`} for it. I continue by myself when it is back.
+                  {items.length === 1 ? "This waits" : `These ${items.length} wait`} for it. I continue by myself {whenBack(why)}.
                   <span className="my-2 flex flex-wrap gap-3">
                     <Button size="sm" variant="secondary" onClick={() => again(items[0])}>Try now</Button>
                     <SwitchAccount />
@@ -145,7 +151,7 @@ export function ActivityScreen({ loaded, runs, morning, loadedAt }: { loaded: Wo
       {failed.length > 0 && (
         <Section
           title="Did not finish"
-          action={failed.length > 1 && <span className="flex flex-wrap gap-2">{retry.length > 1 && <Button size="sm" variant="secondary" onClick={() => again(...retry)}>Try {retry.length === failed.length ? "all " : "the other "}{retry.length} again</Button>}<Button size="sm" variant="ghost" onClick={() => remove(failed)}>Clear these {failed.length}</Button></span>}
+          action={failed.length > 1 && <span className="flex flex-wrap gap-2">{retry.length > 1 && <Button size="sm" variant="secondary" onClick={() => again(...retry)}>Try {retry.length === failed.length ? "all " : ""}{retry.length} again</Button>}<Button size="sm" variant="ghost" onClick={() => remove(failed)}>Clear these {failed.length}</Button></span>}
         >
           <Rows items={failed} render={(item) => (
             <Row key={keyOf(item)} title={nameOf(item)} actions={<>{!item.final ? <Press type="button" className={link} onClick={() => again(item)}>Try again</Press> : resultOf(item) && <Link href={resultOf(item)![0]} className={link}>Open it</Link>}<Remove item={item} onRemove={remove} /></>}>
@@ -157,7 +163,7 @@ export function ActivityScreen({ loaded, runs, morning, loadedAt }: { loaded: Wo
 
       <div className="divide-y divide-line [section+&]:border-t [section+&]:border-line [section+&]:pt-10">{(allDays ? days : days.slice(0, DAYS_AT_FIRST)).map((day) => {
         const run = runs.find((entry) => entry.day === day);
-        const items = finished.filter((item) => dayOf(item.endedAt ?? item.addedAt) === day);
+        const items = finished.filter((item) => dayOf(lastAt(item)) === day);
         return (
           <section key={day} className="grid gap-x-6 gap-y-3 py-6 first:pt-0 lg:grid-cols-names">
             <h2 className="text-lg font-semibold">{dayName(day, now).replace(/ (?=\p{L}+$)/u, "\u00a0")}</h2>

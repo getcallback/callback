@@ -33,5 +33,5 @@ test("an alert is kept, pasted or from several files, a post is not taken for on
   assert.deepEqual(await send(["text", "Search Engineer at Fernbank. You will build the search that small shops use. Three years of Python."]), [200, { alert: null }]);
   const [refused, { error }] = await send(["file", new File(["x"], "alert.png")]);
   assert.deepEqual([refused, /alert\.png/.test(error)], [400, true]);
-  assert.equal((await send(["file", new File([" "], "alert.txt")]))[0], 400);
+  for (const words of [" ", ""]) assert.equal((await send(["file", new File([words], "alert.txt")]))[0], 400, "a file with nothing in it is not passed over in silence");
 });

@@ -57,6 +57,8 @@ function flagOf({ closing, note, trust }: JobRow, mine: string | null) {
 /** All the jobs, as this window last had them, so that Back finds the list whole. */
 let kept: JobRow[] | null = null;
 
+const figure = (n: number) => n.toLocaleString("en-IN");
+
 export function JobsScreen({ start, cities, country, looked: lastLook, signed, alerts }: { start: Jobs; cities: City[]; country: string; looked: Looked | null; /** They gave me a job alert in the last 30 days. */ alerts: boolean; /** The company they signed with, or stay at: the search rests. */ signed: { n: string; company: string; keeps: boolean } | null }) {
   const [rows, setRows] = useState(start.whole ? start.rows : kept ?? start.rows);
   const [whole, setWhole] = useState(start.whole || kept !== null);
@@ -224,7 +226,7 @@ export function JobsScreen({ start, cities, country, looked: lastLook, signed, a
   const fresh = place === "new";
   /** The best ones have their new ones under them, and so has any other list that a link or a search opened on its new ones. */
   const newOf = fresh ? view : "best";
-  const ofAll = (n: number, on: boolean) => (on && narrowed && shown.length < n ? `${shown.length} of ${n}` : n);
+  const ofAll = (n: number, on: boolean) => (on && narrowed && shown.length < n ? `${figure(shown.length)} of ${figure(n)}` : figure(n));
   const [all, setAll] = useState<JobView[]>([]);
   /** The button is gone after this, so the keyboard goes on from the first row that was not there. */
   const showAll = (id: JobView, first: string) => {
@@ -235,7 +237,7 @@ export function JobsScreen({ start, cities, country, looked: lastLook, signed, a
     const open = all.includes(entry.id) || entry.rows.slice(AT_FIRST).some((row) => row.id === chosenId);
     return {
       ...entry, count: narrowed ? entry.rows.length : counts[entry.id], rows: open ? entry.rows : entry.rows.slice(0, AT_FIRST),
-      more: !open && entry.rows.length > AT_FIRST && <Button variant="ghost" size="sm" className="mt-1" onClick={() => showAll(entry.id, entry.rows[AT_FIRST].id)}>Show all {narrowed ? entry.rows.length : counts[entry.id]}</Button>,
+      more: !open && entry.rows.length > AT_FIRST && <Button variant="ghost" size="sm" className="mt-1" onClick={() => showAll(entry.id, entry.rows[AT_FIRST].id)}>Show all {figure(narrowed ? entry.rows.length : counts[entry.id] ?? 0)}</Button>,
     };
   });
   return (
@@ -251,7 +253,7 @@ export function JobsScreen({ start, cities, country, looked: lastLook, signed, a
       hrefOf={(id) => (id ? `/jobs?job=${id}` : "/jobs")}
       onPick={pick}
       head={<>
-        <div className="flex items-baseline justify-between gap-4">
+        <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-2">
           <h1 className="text-2xl font-semibold">Jobs</h1>
           <span className="flex gap-2">
             <a href="#add-job" className={buttonVariants({ variant: "secondary", size: "sm" })}>Add a job</a>
@@ -286,7 +288,7 @@ export function JobsScreen({ start, cities, country, looked: lastLook, signed, a
       ) : !whole ? !short && <p className="text-sm text-quiet">I am going through all of them.</p> : <>
         <p className="font-semibold">{query ? `Not found in ${nowhere && place === "any" ? "any of your lists" : label}.` : place === "new" ? `Nothing new in ${label} in the last day.` : narrowed ? `None in ${label}.` : "Nothing here yet."}</p>
         {(elsewhere.length > 0 || sent.length > 0) && <ul className="mt-1 text-sm">
-          {elsewhere.map((list) => <li key={list.id}><button type="button" onClick={() => change({ view: inAddress(list.id), job: null })} className="link min-h-11">{list.found} in {list.label}</button></li>)}
+          {elsewhere.map((list) => <li key={list.id}><button type="button" onClick={() => change({ view: inAddress(list.id), job: null })} className="link min-h-11">{figure(list.found)} in {list.label}</button></li>)}
           {sent.length > 0 && <li><Link href={sent.length === 1 ? `/applications/${sent[0].application}` : "/applications"} className="link inline-flex min-h-11 items-center">{sent.length} in Applications</Link></li>}
         </ul>}
         {narrowed

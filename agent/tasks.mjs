@@ -26,10 +26,11 @@ import { pageText } from './cv-text.mjs';
 import { cvOf, fromLastTime, holdsUp, loadKit, readJson, readText, saveKit, studyDoubt, whereFound } from './kits.mjs';
 import { readProfile, yearsOfExperience } from './person.mjs';
 import { writeMessage, wroteBefore } from './message.mjs';
+import { partsOf } from '../web/src/lib/money.mjs';
 import { lookAt, lookForPeople, savedAt, toLookFor, writeTo } from './people.mjs';
 import { morning } from './morning.mjs';
 import { readPackage } from './ctc.mjs';
-import { backing, payToAsk, readOffer, reasonToGive, replyWithReason } from './offer.mjs';
+import { backing, heardOf, payToAsk, readOffer, reasonToGive, replyWithReason } from './offer.mjs';
 import { fileOutcome } from './outcome.mjs';
 import { answerReply } from './reply.mjs';
 import { checkTest } from './test-check.mjs';
@@ -113,7 +114,7 @@ async function study(id, step, { again = false } = {}) {
 async function tracked(n) {
   const row = (await applicationsNow()).find((entry) => entry.n === String(Number(n)));
   if (!row) throw final('This application is no longer in your list.');
-  return { job_id: row.job_id, url: row.url, company: row.company, title: row.title, ...loadKit(n), applied: ['ready', 'looked'].includes(row.stage) ? null : row.applied, gone: row.sent.length, offered: row.stage === 'offer', clash: row.clash, answer_by: row.answer_by, in_hand: row.in_hand, staying: row.staying, asks: payToAsk(loadKit(n), row.row) };
+  return { job_id: row.job_id, url: row.url, company: row.company, title: row.title, ...loadKit(n), applied: ['ready', 'looked'].includes(row.stage) ? null : row.unsent ? undefined : row.applied, gone: row.sent.length, offered: row.stage === 'offer', clash: row.clash, answer_by: row.answer_by, in_hand: row.in_hand, staying: row.staying, asks: payToAsk(loadKit(n), row.row) };
 }
 
 const historyNow = () => readText(path.join(getCallbackRoot(), 'cv.md'));
@@ -200,20 +201,20 @@ async function improve(kit, step, asked = false) {
 
 /** What they said is not true leaves the letter with the CV. Before the CV is saved, so a retry does both. What they typed on the form stays. */
 export async function letterWithout(untrue, kit, step) {
-  if (!kit.letter) return;
+  if (kit.letter == null) return;
   step('Taking it out of the letter');
   const { left_out, ...written } = await writeApplication({ ...kit, page: pageText(cvOf(kit)), wish: `${withoutThem(untrue)}\nIt was on the CV. Where the letter or an answer says it, put that right. Everything else stays word for word.`, now: { letter: kit.letter, answers: kit.answers } });
-  saveKit(kit.n, (now) => (now.letter === kit.letter ? { ...written, letter_before: undefined, answers: keepTyped(written.answers, now.answers) } : {}));
+  saveKit(kit.n, (now) => (now.letter === kit.letter ? { ...written, ...(kit.letter === '' && { letter: '', letter_doubts: [] }), letter_before: undefined, answers: keepTyped(written.answers, now.answers) } : {}));
 }
 
 async function application({ n, job, post, evaluation, research, letter, answers, cv: made }, step, wish) {
   step('Writing the letter and answers');
   const history = historyNow();
   const page = made ? readJson(path.join(getCallbackRoot(), made.json)) : null;
-  const { left_out, ...written } = await writeApplication({ job, post, evaluation, research, page: made ? pageText(page) : '', wish, now: wish && letter ? { letter, answers } : null });
+  const { left_out, ...written } = await writeApplication({ job, post, evaluation, research, page: made ? pageText(page) : '', wish, now: wish && letter != null ? { letter, answers } : null });
   const live = loadKit(n);
   if (wish && letter) keepEdit({ key: `${n}:letter:asked`, what: `a cover letter, written again after they asked: ${wish.replace(/["\s]+/g, ' ').slice(0, 300)}`, company: job.company, before: letter, after: written.letter });
-  saveKit(n, { ...written, ...(wish && letter && { letter_before: { ...beforeRewrite(live), left_out } }), ...(live.letter === letter ? {} : { letter: live.letter, letter_doubts: live.letter_doubts }), answers: answeredBefore(fromLastTime(whereFound(keepTyped(written.answers, live.answers, wish && answers), job)), { kit: live, profile: readProfile() }) });
+  saveKit(n, { ...written, ...(wish && letter != null && { letter_before: { ...beforeRewrite(live), left_out } }), ...(live.letter === letter ? {} : { letter: live.letter, letter_doubts: live.letter_doubts }), answers: answeredBefore(fromLastTime(whereFound(keepTyped(written.answers, live.answers, wish && answers), job)), { kit: live, profile: readProfile() }) });
   markNew(n, history, (line) => !says(page, line));
 }
 
@@ -267,8 +268,8 @@ const WORK = {
     if (wrong && claudeIsAway(wrong)) throw wrong;
     const writing = [wrong ? Promise.reject(wrong) : (async () => {
       if (toImprove(loadKit(kit.n).cv)) await improve(kit, step).catch(unlessAway);
-      if (!loadKit(kit.n).letter) step('Writing the letter and answers');
-    })(), kit.letter ? null : application({ ...kit, cv: loadKit(kit.n).cv }, () => {})];
+      if (loadKit(kit.n).letter == null) step('Writing the letter and answers');
+    })(), kit.letter != null ? null : application({ ...kit, cv: loadKit(kit.n).cv }, () => {})];
     const failed = (await Promise.allSettled(writing)).flatMap(({ reason }) => reason ?? []);
     if (failed.length) throw failed.find(claudeIsAway) ?? failed[0];
     const n = String(Number(kit.n));
@@ -308,7 +309,7 @@ const WORK = {
     const kit = await tracked(n);
     if (input.purpose === 'sooner' && !kit.in_hand) return; // the offer has gone since, or they took it back
     step('Writing the message');
-    const message = await writeMessage({ job: { ...kit, against: kit.replies?.[0]?.against, choice: kit.replies?.[0]?.interview }, post: loadPost(kit.job_id) ?? '', answers: kit.answers, ...(input.purpose === 'more_time' && kit.offer && { received: kit.offer.text }), ...input });
+    const message = await writeMessage({ job: { ...kit, against: kit.replies?.[0]?.against, wants: kit.replies?.[0]?.asks, choice: kit.replies?.[0]?.interview }, post: loadPost(kit.job_id) ?? '', answers: kit.answers, ...(input.purpose === 'more_time' && kit.offer && { received: kit.offer.text }), ...input });
     const { sent } = (await applicationsNow()).find((entry) => entry.n === String(Number(n)));
     saveKit(n, ({ messages = [] }) => ({ messages: [{ ...message, logged: sent.length }, ...messages] }));
   },
@@ -384,14 +385,15 @@ const WORK = {
       saveKit(n, ({ offer_halves: kept }) => ({ offer_halves: { ...(kept?.of === of && kept), of, [half]: made } }));
       return made;
     };
-    const halves = await Promise.allSettled([once('read', () => readOffer({ company: kit.company, title: kit.title, stated: kit.evaluation?.pay?.stated, place: loadJobs().find(({ ids }) => ids.includes(kit.job_id))?.place, asks: kit.asks, proof: backing(kit), wrote: wroteBefore(kit, input.offer), keeps: kit.keeps, ...input })), once('package', () => readPackage({ company: kit.company, title: kit.title, offer: input.offer }))]);
+    const halves = await Promise.allSettled([once('read', () => readOffer({ company: kit.company, title: kit.title, stated: kit.evaluation?.pay?.stated, place: loadJobs().find(({ ids }) => ids.includes(kit.job_id))?.place, asks: kit.asks, proof: backing(kit), wrote: wroteBefore(kit, partsOf(input.offer)[0]), keeps: kit.keeps, ...input })), once('package', () => readPackage({ company: kit.company, title: kit.title, offer: input.offer }))]);
     const failed = halves.flatMap(({ reason }) => reason ?? []);
     if (failed.length) throw failed.find(claudeIsAway) ?? failed[0];
     const [read, parts] = halves.map(({ value }) => value);
-    const { sent } = (await applicationsNow()).find((entry) => entry.n === String(Number(n)));
+    const { sent, offer: was } = (await applicationsNow()).find((entry) => entry.n === String(Number(n)));
+    const heard = heardOf(kit.offer, was?.answered);
     // Read again as it was, it is the same version, and the one before it stays the one before.
-    saveKit(n, ({ offer: last, offer_before: before }) => ({ offer: { at: new Date().toISOString(), logged: sent.length, text: input.offer, ...read, package: parts }, ...(last && { offer_before: last.text.trim() === input.offer.trim() ? before : last }) }));
-    if (kit.offer?.lever) await WORK.reason(n, step); // they agreed to it, and this is a new reply to the same company
+    saveKit(n, ({ offer: last, offer_before: before }) => ({ offer: { at: new Date().toISOString(), logged: sent.length, text: input.offer, ...read, package: parts, ...(heard && { heard }) }, ...(last && { offer_before: last.text.trim() === input.offer.trim() ? before : last }) }));
+    if (kit.offer?.lever && !was?.answered) await WORK.reason(n, step); // they agreed to it, and it has not gone out yet
     step('Looking back at your interviews');
     await lookBack(n).catch(unlessAway).finally(() => weighAgain()); // what they saw there is part of the weighing
     saveKit(n, { offer_halves: undefined });

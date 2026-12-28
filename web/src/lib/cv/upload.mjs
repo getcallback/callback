@@ -26,7 +26,7 @@ export function cvUploadError(file) {
   const ending = file.name.slice(file.name.lastIndexOf(".")).toLowerCase();
   if (Object.hasOwn(REFUSED, ending)) return REFUSED[ending];
   if (!/\.(pdf|tex|md|markdown|txt|docx)$/i.test(file.name)) return PICTURE.test(file.name) ? "That file is a picture. Choose a PDF or a Word file, or tell me what is on it." : "I cannot read that kind of file. Choose a PDF or a Word file, or paste the text.";
-  if (!file.size) return "That file is empty. Choose a CV with text in it.";
+  if (!file.size) return "That file is empty. Choose one with text in it.";
   if (file.size > MAX_CV_UPLOAD_BYTES) return TOO_LARGE;
   return null;
 }

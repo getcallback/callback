@@ -37,7 +37,7 @@ export function JobPart({ application, kit, people, post, study, pay }: { applic
   if (!evaluation) {
     return (
       <div className="max-w-reading space-y-6">
-        <p>This study is from an earlier version of Callback.{/^(ready|looked)$/.test(application.stage) && <> Press &ldquo;Get ready to apply&rdquo; and I study it again.</>}</p>
+        <p>{study ? "This study is from an earlier version of Callback." : "I have not studied this job."}{application.job_id && /^(ready|looked)$/.test(application.stage) && <> Press &ldquo;Get ready to apply&rdquo; and I {study ? "study it again" : "do"}.</>}</p>
         <div>
           {study && <details className="border-t border-line last:border-b"><summary className="py-3 font-semibold">The full study</summary><div className="pb-6 pt-1"><Prose>{study}</Prose></div></details>}
           {saved}

@@ -8,13 +8,14 @@ import { Note } from "@/components/ui/note";
 import { sends } from "@/components/ui/press";
 import { send } from "@/components/you/post";
 import { clock, clockAt } from "@/lib/applications.mjs";
-import { longDay } from "@/lib/offers.mjs";
+import { dayWords, longDay } from "@/lib/interviews/words.mjs";
+import { say } from "@/lib/keep-focus";
 
 export type Schedule = { /** Whether this kind of computer can do it. */ can: boolean; installed: boolean; time: string; next: string | null; last: { at: string; found: number; good: number; closed: number; problems: string[] } | null; /** The break they planned, while it lasts. */ pause: { until: string } | null };
 
-const when = (at: string) => `${new Date(at).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" })} at ${clockAt(at)}`;
+const when = (at: string) => `${dayWords(at)} at ${clockAt(at)}`;
 const tomorrow = () => { const day = new Date(); day.setDate(day.getDate() + 1); return day.toLocaleDateString("en-CA"); };
-const jobs = (n: number) => `${n} ${n === 1 ? "job" : "jobs"}`;
+const count = (n: number, what: string) => `${n.toLocaleString("en-IN")} ${what}${n === 1 ? "" : "s"}`;
 
 /** A wedding, exams, a trip: nothing is searched and nothing asked until the day they name. */
 function Break({ pause, installed, onChange }: { pause: Schedule["pause"]; /** I look by myself each morning. */ installed: boolean; onChange: (schedule: Schedule) => void }) {
@@ -29,11 +30,12 @@ function Break({ pause, installed, onChange }: { pause: Schedule["pause"]; /** I
     if (!data) return;
     onChange(data);
     setDay(until ?? "");
+    say(until ? `You are taking a break until ${longDay(until)}.` : "Your break is over.");
   };
   return (
     <section aria-labelledby="break" className="space-y-3 pt-6">
       <h3 id="break" className="font-semibold">{pause ? `You are taking a break until ${longDay(pause.until)}` : "Take a break"}</h3>
-      <p>{pause ? "I look for no jobs and ask you nothing. An interview, an offer, a test or a reply that cannot wait still shows up on Today." : "For a wedding, exams or a trip. I look for no jobs and ask you nothing, and I still tell you about an interview, an offer or a test."} On the day you are back {installed && "I go on by myself, and "}Today says what passed.</p>
+      <p>{pause ? "I look for no jobs and ask you nothing. An interview, an offer, a test or a reply that cannot wait still shows up on Today." : "For a wedding, exams or a trip. I look for no jobs and ask you nothing, and I still tell you about an interview, an offer or a test."} On the day you are back, {installed && "I go on by myself, and "}Today says what passed.</p>
       <form onSubmit={sends(() => save(day))} className="flex flex-wrap items-end gap-2">
         <Field label="The day you are back" className="min-w-40 max-w-field flex-1"><Input type="date" required min={tomorrow()} value={day} onChange={(event) => { setDay(event.target.value); setProblem(null); }} /></Field>
         <Button type="submit" variant="secondary" className="min-h-11" disabled={busy || day === pause?.until}>{busy ? "Saving" : pause ? "Change the day" : "Take a break"}</Button>
@@ -56,18 +58,20 @@ export function Morning({ schedule: loaded, signed }: { schedule: Schedule; sign
     const { data, error } = await send<Schedule>("/api/schedule", { on: !installed });
     setBusy(false);
     setProblem(error);
-    if (data) setSchedule(data);
+    if (!data) return;
+    setSchedule(data);
+    say(data.installed ? "It is on now." : "It is off now.");
   };
   if (signed) return <p>{signed}, so I do not look for new jobs. To start again, press Look for jobs again on <Link href="/jobs" className="link">Jobs</Link>.</p>;
   const rest = <Break pause={pause} installed={installed} onChange={setSchedule} />;
   if (!schedule.can) return <div><p>This computer cannot start me by itself, because on Linux that needs systemd. After the first search I look when you ask, with the button on <Link href="/jobs" className="link">Jobs</Link>.</p>{rest}</div>;
   return (
     <div className="space-y-4">
-      <p>{installed ? `Every day at ${clock(time)} I look for new jobs, read the 40 that suit you best, remove the ones that closed and get the best few ready, until six are waiting for you to send.` : `I can look for new jobs every day at ${clock(time)}, read the 40 that suit you best and get the best few ready, until six are waiting for you to send. This is off now, so after the first search I look only when you ask.`}</p>
+      <p>{installed ? `Every day at ${clock(time)} I look for new jobs, read the 40 that suit you best, remove the ones that closed and get the best few ready, until six are waiting for you to send. When you have not been here for more than three days, I write nothing new until you are back.` : `I can look for new jobs every day at ${clock(time)}, read the 40 that suit you best and get the best few ready, until six are waiting for you to send. This is off now, so after the first search I look only when you ask.`}</p>
       {(next || last) && (
         <dl className="rows border-y border-line">
           {next && <div className="grid items-baseline gap-x-6 sm:grid-cols-names"><dt className="text-sm text-quiet">Next</dt><dd suppressHydrationWarning>{when(next)}</dd></div>}
-          {last && <div className="grid items-baseline gap-x-6 sm:grid-cols-names"><dt className="text-sm text-quiet">Last time</dt><dd><span suppressHydrationWarning>{when(last.at)}</span><span className="block text-sm text-quiet">{last.found ? `I found ${jobs(last.found)}, ${last.good || "none"} worth your time.` : "I found nothing new."}{last.closed > 0 && ` ${jobs(last.closed)} on your list had closed.`}</span></dd></div>}
+          {last && <div className="grid items-baseline gap-x-6 sm:grid-cols-names"><dt className="text-sm text-quiet">Last time</dt><dd><span suppressHydrationWarning>{when(last.at)}</span><span className="block text-sm text-quiet">{last.found ? `I found ${count(last.found, "new post")}, ${last.good || "none"} worth your time.` : "I found nothing new."}{last.closed > 0 && ` ${count(last.closed, "job")} on your list had closed.`}</span></dd></div>}
         </dl>
       )}
       {last && last.problems.length > 0 && <Note kind="problem" title="Part of it did not work last time."><ul>{last.problems.map((line) => <li key={line}>{line}</li>)}</ul></Note>}

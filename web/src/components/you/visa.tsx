@@ -1,13 +1,14 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/field";
 import { Note } from "@/components/ui/note";
 import { permitSaid } from "@/components/job-list/job-row";
 import { Choice } from "@/components/start/ask";
-import { longDate, RIGHTS, rightWords } from "@/lib/you/start.mjs";
+import { longDay } from "@/lib/interviews/words.mjs";
+import { RIGHTS, rightWords } from "@/lib/you/start.mjs";
 import type { Sponsor, Visa, VisaAnswer, VisaNeed } from "@/lib/you/types";
 import { send } from "./post";
 
@@ -43,7 +44,10 @@ export function VisaFacts({ visas: loaded }: { visas: VisaAnswer[] }) {
   const [problem, setProblem] = useState<string | null>(null);
   /** They just said that they have a permit where they live, so its last day is asked next. */
   const [permit, setPermit] = useState(false);
+  const opener = useRef<HTMLButtonElement>(null);
   if (!visas.length) return null;
+  /** The answers go away with the one that was pressed, so the keyboard goes on from the button that opened them. */
+  const close = () => { setOpen(null); opener.current?.focus({ preventScroll: true }); };
   const save = async (change: { country: string; right: string } | { ends: string }, more = false) => {
     setBusy(true);
     const { data, error } = await send<{ visas: VisaAnswer[] }>("/api/you/visa", change, "PUT");
@@ -53,7 +57,7 @@ export function VisaFacts({ visas: loaded }: { visas: VisaAnswer[] }) {
     if (!data) return;
     setVisas(data.visas);
     setPermit(more);
-    if (!more) setOpen(null);
+    if (!more) close();
   };
   return (
     <div id="visa" className="grid items-baseline gap-x-6 gap-y-1 sm:grid-cols-names">
@@ -61,10 +65,10 @@ export function VisaFacts({ visas: loaded }: { visas: VisaAnswer[] }) {
       <dd className="min-w-0">
         <ul className="space-y-4">
           {visas.map((row) => (
-            <li key={row.name}>
+            <li key={row.name} onKeyDown={(event) => { if (event.key === "Escape" && open === row.name) close(); }}>
               <div className="flex items-baseline justify-between gap-6">
-                <p className="min-w-0 break-words">{rightWords(row)}{row.ends && ` ${row.can ? "The last day of your permit is" : "The one you have now ends on"} ${longDate(row.ends)}.`}{row.guessed && <span className="block text-sm text-quiet">Your CV names no permit, so I took this from where you live. Change it if it is wrong.</span>}</p>
-                <button type="button" aria-expanded={open === row.name} onClick={() => { setPermit(false); setOpen(open === row.name ? null : row.name); }} aria-label={`Change this for ${row.where}`} className="-my-2 min-h-11 link shrink-0 text-sm">{open === row.name ? (permit ? "Close" : "Cancel") : row.can || row.needs ? "Change" : "Tell me"}</button>
+                <p className="min-w-0 break-words">{rightWords(row)}{row.ends && ` ${row.can ? "The last day of your permit is" : "The one you have now ends on"} ${longDay(row.ends)}.`}{row.guessed && <span className="block text-sm text-quiet">Your CV names no permit, so I took this from where you live. Change it if it is wrong.</span>}</p>
+                <button type="button" aria-expanded={open === row.name} onClick={(event) => { opener.current = event.currentTarget; setPermit(false); setOpen(open === row.name ? null : row.name); }} aria-label={`Change this for ${row.where}`} className="-my-2 min-h-11 link shrink-0 text-sm">{open === row.name ? (permit ? "Close" : "Cancel") : row.can || row.needs ? "Change" : "Tell me"}</button>
               </div>
               {open === row.name && <Rights row={row} busy={busy} onPick={(right) => void save({ country: row.name, right }, row.home && /^(open|tied)$/.test(right))} />}
               {open === row.name && row.home && (permit || row.ends || row.needs) && <Ends row={row} busy={busy} onSave={(ends) => void save({ ends })} />}
@@ -84,7 +88,7 @@ function Record({ sponsor, country }: { sponsor: Sponsor; country: "UK" | "US" }
   if (!sponsor) return <p className="mt-1 text-sm">{NO_LIST(country)}</p>;
   return <>
     <p className={sponsor.good ? "mt-1 font-medium text-good" : "mt-1"}>{sponsor.says}</p>
-    <p className="mt-1 text-sm text-quiet">{sponsor.next}{sponsor.at && ` I got the list on ${new Date(sponsor.at).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" })}.`}</p>
+    <p className="mt-1 text-sm text-quiet">{sponsor.next}{sponsor.at && ` I got the list on ${longDay(sponsor.at)}.`}</p>
   </>;
 }
 

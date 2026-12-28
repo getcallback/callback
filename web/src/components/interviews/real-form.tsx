@@ -32,6 +32,7 @@ export function RealForm({ rounds, jobs, job }: { rounds: Round[]; jobs: JobRow[
   const tell = (text: string) => { write(text); change({}); };
   // An interview I know took place needs no form about it, only a way to put it right.
   const row = jobs.find((one) => one.n === n);
+  const named = rounds.find((r) => r.id === round)?.name;
   const sure = Boolean(row && (row.met || row.n === job));
   const [changing, setChanging] = useState(!sure);
   const [problem, setProblem] = useState<string | null>(null);
@@ -53,7 +54,7 @@ export function RealForm({ rounds, jobs, job }: { rounds: Round[]; jobs: JobRow[
   return (
     <Pane title="Go over what they asked" facts={<span>I will find the gaps, write stronger answers and tell you what comes next.</span>}>
       {row && !changing ? (
-        <p className="text-sm"><span className="font-medium">{unnamed(`${row.company}, ${row.title}`)}.</span> {[rounds.find((r) => r.id === round)?.name, midSentence(dayWords(date))].filter(Boolean).join(", ")}. <button type="button" onClick={() => setChanging(true)} className="link">Change</button></p>
+        <p className="text-sm"><span className="font-medium">{unnamed(`${row.company}, ${row.title}`)}.</span> {named ? `${named}, ${midSentence(dayWords(date))}` : dayWords(date)}. <button type="button" onClick={() => setChanging(true)} className="link">Change</button></p>
       ) : <div className="grid gap-4 sm:grid-cols-2">
         <Field label="Which job">
           <Select autoFocus={sure} value={n} onChange={(event) => change(known(jobs.find((row) => row.n === event.target.value)))}>

@@ -15,7 +15,8 @@ const REASONS = {
   Rejected: { "They did not say": 'rejected', 'More experience': 'rejected', 'A skill I lack': 'rejected', 'How a round went': 'rejected', 'Pay': 'rejected', 'Notice period': 'rejected', 'Someone else fitted better': 'rejected' },
   Discarded: { [NO_ANSWER]: 'no_response', 'I turned the offer down': 'offer_declined', 'I took another job': null, 'I stayed in my job': null, "It was not for me": null },
 };
-export const reasonsFor = (status) => Object.keys(REASONS[status] ?? {});
+/** `offered`: they made an offer, so nobody can say that they never answered. */
+export const reasonsFor = (status, offered = false) => Object.keys(REASONS[status] ?? {}).filter((reason) => !(offered && reason === NO_ANSWER));
 /** Why it ended, as they said it. Once they told this company that they took another job, or stay in theirs, I know it, and nobody asks them. */
 export function whyEnded(kit, status) {
   const [last] = kit?.messages ?? [];
@@ -42,7 +43,8 @@ export function stageReached(kit, sessions = [], before = []) {
 const and = new Intl.ListFormat('en', { type: 'conjunction' });
 /** After a no: what it does and does not say about them, and the best of what is still going, so it never reads as the only one. */
 export function afterNo(stage, applications) {
-  const at = (...stages) => [...new Set(applications.filter((a) => stages.includes(a.stage) && !/^hired$/i.test(a.status) && !a.doubt && !a.after).map((a) => a.company))];
+  // One who called them has a page here, and no application of theirs. One that wrote back talks to them too.
+  const at = (...stages) => [...new Set(applications.filter((a) => ((stages.includes(a.stage) && !(a.stage === 'applied' && a.called)) || (stages.includes('interview') && /^responded$/i.test(a.status))) && !/^hired$/i.test(a.status) && !a.doubt && !a.after && !a.scam).map((a) => a.company))];
   const say = (names, one, many) => names.length && `${names.length > 3 ? `${names.length} companies` : and.format(names)} ${names.length === 1 ? one : many}`;
   const still = say(at('offer', 'interview'), 'is still talking to you', 'are still talking to you') || say(at('applied'), 'has your application', 'have your application') || say(at('ready'), 'is ready for you to send', 'are ready for you to send');
   return `${stage === STAGES[0] ? 'They never spoke to you, so it says little about how you would do the job.' : 'They liked what you sent, so your CV did its work.'}${still ? ` ${still}.` : ''}`;

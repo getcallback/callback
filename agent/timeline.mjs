@@ -5,7 +5,7 @@
 import path from 'node:path';
 import { analyze, parseFollowups } from '../engine/followup-cadence.mjs';
 import { localToday } from '../engine/lib/local-today.mjs';
-import { TEST_REPLY } from '../web/src/lib/applications.mjs';
+import { clockAt, TEST_REPLY } from '../web/src/lib/applications.mjs';
 import { dayWords as shortDay, midSentence } from '../web/src/lib/interviews/words.mjs';
 import { readText } from './kits.mjs';
 
@@ -20,6 +20,7 @@ const SOONER = /^Asking them to (?:answer faster|decide sooner)$/; // the second
 const THANKS = 'Your thank-you';
 /** What it says about a note that asks for more time. It answers nothing. */
 const MORE_TIME = 'Asking for more time';
+const ASKED_TIME = 'You asked for more time';
 
 /** Every follow-up sent and due, by tracker row, from the engine's own calculator. It sets no days for an offer, but what went out about one counts too. */
 export async function cadence(root) {
@@ -46,9 +47,6 @@ export const workingDayAfter = (day) => {
 const onWorkingDay = (day) => workingDayAfter(plus(day, -1));
 export const dayWords = (day) => new Date(`${day}T00:00`).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
 
-/** "15:30" as "3:30 pm". */
-export const clock = (time) => new Date(`2000-01-01T${time}`).toLocaleTimeString('en-GB', { hour: 'numeric', minute: '2-digit', hour12: true }).replace(':00', '');
-
 /** "in 5 hours, today at 6 pm", "on Friday at 6 pm": when a test is due, or that it is past. */
 export function dueWords({ deadline, hoursLeft: hours }, now = new Date()) {
   if (hours === null) return 'with no deadline I know of';
@@ -56,7 +54,7 @@ export function dueWords({ deadline, hoursLeft: hours }, now = new Date()) {
   const at = new Date(deadline);
   const left = hours < 1 ? 'within the hour, ' : hours <= 48 ? `in ${Math.floor(hours)} ${Math.floor(hours) === 1 ? 'hour' : 'hours'}, ` : '';
   const day = at.toLocaleDateString('en-CA') === now.toLocaleDateString('en-CA') ? 'today' : `on ${at.toLocaleDateString('en-GB', hours < 144 ? { weekday: 'long' } : { weekday: 'short', day: 'numeric', month: 'short' })}`;
-  return `${left}${day} at ${clock(at.toTimeString().slice(0, 5))}`;
+  return `${left}${day} at ${clockAt(at)}`;
 }
 
 const dayOf = (at) => localToday(new Date(at));
@@ -141,9 +139,9 @@ export function whoWaits({ status, entry, kit, applied, owes, wrote, been, test,
   const promised = kit?.hear_by && !(mine > kit.hear_by) ? `They said they would write by ${day(kit.hear_by)}` : null;
   if (at === 'interview' && !meet && !answered && !promised && !calledOff(kit) && !testIn(kit, word)) return null; // they have not told me the day
   // The last thing that happened. On one day, what stands later here came later.
-  const [last, what] = [[applied, 'You applied'], [word && wroteOn(word), how(word)], [meet, 'You met'], [kit?.test?.sent, 'You sent the test in'], [mine, 'You wrote']].filter(([date]) => date).sort(([a], [b]) => a.localeCompare(b)).at(-1);
+  const [last, what] = [[applied, 'You applied'], [word && wroteOn(word), how(word)], [meet, 'You met'], [kit?.test?.sent, 'You sent the test in'], [mine, sent.at(-1)?.notes === MORE_TIME ? ASKED_TIME : 'You wrote']].filter(([date]) => date).sort(([a], [b]) => a.localeCompare(b)).at(-1);
   const since = promised ?? `${what} ${when(last)}`;
-  return { on: 'them', since, line: `You are waiting for them. ${since}.` };
+  return { on: 'them', since, line: `You are waiting for them. ${since}.`, ...(what === ASKED_TIME && { time: true }) };
 }
 
 /** They wrote last to send a test, on the way to a talk with no day yet, and it has gone in. */
@@ -198,7 +196,7 @@ export function nextMessage({ status, entry, kit, offer = null, today }) {
     // On the day itself, an answer about the time or the place is no thank-you.
     const after = sent.filter(({ date, notes }) => date > day || (date === day && (!notes || notes === THANKS)));
     const alone = kit.interview?.on === day && kit.interview.round === 'recorded'; // nobody was in the room to thank
-    if (!alone && !after.length && today <= plus(day, THANKS_WITHIN)) return { purpose: 'thank_you', on: day, why: 'Send it within a day. Name one thing you talked about.' };
+    if (!alone && !after.length && today <= plus(day, THANKS_WITHIN)) return { purpose: 'thank_you', on: day, why: `${today <= plus(day, 1) ? 'Send it within a day.' : 'A few days later is still fine.'} Name one thing you talked about.` };
     return sooner ?? promise ?? (kit.test?.sent > day ? askTest() : ask(day, after, 'You can ask for news after an interview.', week));
   }
   return null;

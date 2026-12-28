@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { currencyIn, holdsOffer, homeCurrency, money, moneyAt, moneyIn, moneyOf, namesPay, readPay, sayMoney, tidyPay } from "../../src/lib/money.mjs";
+import { asChanged, currencyIn, holdsOffer, homeCurrency, isNewVersion, money, moneyAt, moneyIn, moneyOf, namesPay, partsOf, readPay, sayMoney, tidyPay } from "../../src/lib/money.mjs";
 
 const UNSURE = "not sure";
 const NONE = "no pay";
@@ -171,6 +171,9 @@ test("a currency said with its country is that country's, before the amount or a
     ["110,000 Swiss francs", "CHF 110000"], ["60,000 British pounds", "GBP 60000"], ["400,000 Swedish kronor", "SEK 400000"], ["900,000 Mexican pesos", "MXN 900000"],
   ]) assert.deepEqual([read(text), currencyIn(text)], [says, says.slice(0, 3)], text);
   assert.deepEqual([read("30,000 dollars"), moneyIn("30,000 dollars", "CAD")[0].currency, moneyIn("30,000 US dollars", "CAD")[0].currency], ["USD 30000", "CAD", "USD"]);
+  const range = (text, home) => moneyIn(text, home).map(({ low, high, currency }) => [low, high, currency]);
+  for (const text of ["$125,320 - $142,783 CAD", "$125,320 to $142,783 CAD + equity", "CAD $125,320 - $142,783"]) assert.deepEqual(range(text), [[125_320, 142_783, "CAD"]], `${text}: one range, and the country is said once`);
+  assert.deepEqual([range("$97,600 - $139,000 USD", "CAD"), range("$90,000 - €120,000").length], [[[97_600, 139_000, "USD"]], 2]);
   assert.deepEqual(moneyIn("we told 300 of us dollars matter").filter(({ sign }) => sign), [], "a word before it is no country here");
 });
 
@@ -183,6 +186,7 @@ test("an offer with its pay in it is told from a message that only announces one
 
 test("a pay figure typed in short is kept the way I write one, and more than a figure stays in their words", () => {
   assert.deepEqual(["60L", "40 LPA fixed", "60 lakh, less if it is remote", "a lot"].map((words) => tidyPay(words, { home: "INR", own: true })), ["₹60 lakh", "₹40 lakh fixed", "60 lakh, less if it is remote", "a lot"]);
+  assert.deepEqual(["85.000 €", "78.000"].map((words) => tidyPay(words, { home: "EUR", own: true })), ["85.000 €", "78.000 €"], "the two figures on one page are written in one way");
 });
 
 test("a text made to keep me busy does not", () => {
@@ -190,4 +194,18 @@ test("a text made to keep me busy does not", () => {
   readPay(`₹20 lakh${" pa.".repeat(60)}x`);
   assert.ok(Date.now() - began < 2000);
   assert.equal(readPay("₹20 lakh p.a. or more", { home: "INR" }).open, true);
+});
+
+test("a short answer about an offer is read with the offer it changes, and a whole new letter by itself", () => {
+  const letter = `We offer you ₹51,00,000 fixed. ${"The notice period is 90 days. ".repeat(20)}`;
+  const once = asChanged("The joining bonus is now ₹5,00,000.", letter);
+  assert.deepEqual(partsOf(once), ["The joining bonus is now ₹5,00,000.", letter.trim()]);
+  assert.equal(partsOf(asChanged("You can start on 8 February.", once)).length, 3, "the newest first");
+  assert.equal(asChanged(letter, once), letter);
+  const parts = `Basic ₹24,00,000\nHouse rent ₹12,00,000\nBonus ₹4,00,000\nTotal ₹40,00,000`;
+  const long = `We add a joining bonus of ₹3,00,000. ${"Thank you for your good questions. ".repeat(10)}`;
+  assert.deepEqual([asChanged(long, parts).endsWith(parts), asChanged(`${parts}\nJoining bonus ₹3,00,000`, parts).endsWith("₹3,00,000")], [true, true], "a long friendly answer is no letter either");
+  const isNew = (message) => isNewVersion(message, once);
+  assert.deepEqual([isNew("The letter with the joining bonus of ₹5,00,000 comes tomorrow."), isNew("The joining bonus is now ₹6,00,000."), isNew(letter), isNew("We hold it until Friday."), isNewVersion("It is ₹5,00,000.", `We raise it from ₹3,00,000 to ₹5,00,000. ${letter}`)], [false, true, true, false, false], "a figure they repeat changes nothing");
+  assert.equal(asChanged("The joining bonus is ₹5,00,000.", undefined), "The joining bonus is ₹5,00,000.");
 });

@@ -106,6 +106,15 @@ test('who only uses a thing did not make it, and what they say of one project is
   assert.deepEqual(doubts('I made LanternBus alone.', helped), ['I made LanternBus alone'], 'the 600 students do not hide the two classmates');
 });
 
+test('work at a job that they say they did alone is theirs alone, and other work there is not', () => {
+  as('analyst');
+  const own = '# Aya Lind\n\n## Work\n\n- Parcel sorting for wrong labels: Around 8 percent of the parcels had a label the driver could not read, after it about 3 percent. I built it alone, fuzzy matching and then a model on the past parcels.\n- Built a price model with two analysts for the parcels team\n- Mentoring 2 junior engineers';
+  const doubts = (said) => toSettle(said, { own, given: 'We build pay apps.', cv: { projects: [] }, root });
+  assert.deepEqual(doubts('I built parcel sorting alone, with fuzzy matching and then a model on past parcels.'), []);
+  assert.deepEqual(doubts('I built the price model for parcels alone.'), ['I built the price model for parcels alone']);
+  assert.deepEqual(doubts('I built parcel sorting and wrote the price model alone.'), ['I built parcel sorting and wrote the price model alone'], 'one of the two they built with others');
+});
+
 test('what the company does, or what it wrote, is no claim about them', () => {
   as('analyst');
   const doubts = (said) => toSettle(said, { own: '# Aya Lind\n\n- Built the pay screens in React', given: 'Our engineers talk to two customers a month. The formal letter comes after the budget round.', root });
@@ -165,6 +174,14 @@ test('the company they write to, and the job, are no names to look for in their 
   const about = { ...as('staff'), given: 'We are happy to offer you the job.', company: 'Redthread Legal', to: 'Counsel Tools Engineer' };
   assert.deepEqual(toSettle('I would like to work at Redthread Legal as a Counsel Tools Engineer.', about), []);
   assert.deepEqual(toSettle('I would like to bring what I did at Harbourline to Redthread Legal.', about), ['Harbourline']);
+  assert.deepEqual(toSettle('My current CTC is [what you earn now].', { ...about, given: 'Please share your Current CTC and expected CTC.' }), [], 'a word for pay is no client');
+  assert.deepEqual(toSettle('My CV is attached, for you and Imran.', { ...about, given: 'Could you send your CV? Our lead Imran would like to see it.' }), [], 'and neither is a colleague of theirs');
+});
+
+test('what they promise to send for a test is nothing they say they did', () => {
+  const about = { ...as('staff'), given: 'Send a Git repo with a README that explains how you measured quality. It takes 4 to 5 hours, for 340 records.', company: 'Redthread Legal' };
+  assert.deepEqual(toSettle('I will send the link to the Git repo by Monday. It will have a README that explains how I measured quality. I will keep to the 4 to 5 hours, and the README will say what I left out.', about), []);
+  assert.equal(toSettle('I measured the quality of 340 records.', about).length, 1);
 });
 
 test('another offer, or a yes or a no to this one, is refused unless they said so', () => {

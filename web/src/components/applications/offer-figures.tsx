@@ -1,7 +1,8 @@
 import type { OfferFigures, Signs } from "@/lib/agent/types";
 import { answerWords, unnamed } from "@/lib/applications.mjs";
 import { money } from "@/lib/money.mjs";
-import { leftOut, longDay, months, noticeOf, sharesWorth } from "@/lib/offers.mjs";
+import { longDay } from "@/lib/interviews/words.mjs";
+import { leftOut, months, noticeOf, sharesWorth } from "@/lib/offers.mjs";
 import { capital, ended } from "@/lib/typeset.mjs";
 
 const lower = (text: string) => text[0].toLowerCase() + text.slice(1);

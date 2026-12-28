@@ -23,7 +23,8 @@ function Row({ entry, work }: { entry: Application; work?: string }) {
   const { act, fact, careful } = rowOf(entry, today(), work);
   return (
     <li>
-      <Link href={`/applications/${entry.n}`} className="row grid min-h-14 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 @reading:grid-cols-[auto_minmax(0,1fr)_40%]">
+      {/* Each page asked for ahead reads every application, and 60 of those in a row hold up the one they press. */}
+      <Link href={`/applications/${entry.n}`} prefetch={false} className="row grid min-h-14 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 @reading:grid-cols-[auto_minmax(0,1fr)_40%]">
         <Tile name={entry.company} className="@max-reading:row-span-2 @max-reading:self-start" />
         <span className="min-w-0"><span className="line-clamp-2 text-sm font-medium">{entry.title}</span><span className="block truncate text-xs text-quiet">{unnamed(entry.company)}</span></span>
         {/* The fit is for deciding. Once it is ready or sent, it has done its work. */}

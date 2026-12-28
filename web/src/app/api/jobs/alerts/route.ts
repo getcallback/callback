@@ -20,7 +20,7 @@ export async function POST(req: Request) {
   const form = await new Response(bytes as BodyInit, { headers: { "content-type": req.headers.get("content-type") ?? "" } }).formData().catch(() => null);
   if (!form) return no("Only part of it arrived. Try again.");
   const [{ keepAlert, looksLikeAlert }, { mailsIn, mailWords }] = await Promise.all([agent<AlertModule>("alert"), agent<EmailModule>("email")]);
-  const files = form.getAll("file").filter((file): file is File => file instanceof File && file.size > 0);
+  const files = form.getAll("file").filter((file) => file instanceof File);
   const mails: Mail[] = [];
   for (const file of files) {
     const raw = new Uint8Array(await file.arrayBuffer());

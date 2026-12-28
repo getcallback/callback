@@ -8,13 +8,13 @@ import { Button } from "@/components/ui/button";
 import { Press } from "@/components/ui/press";
 import { Note } from "@/components/ui/note";
 import { cn } from "@/lib/cn";
+import { longDay } from "@/lib/interviews/words.mjs";
 import { STOPPED } from "@/lib/stopped";
 import type { Network } from "@/lib/you/types";
 
 const EXPORT = "https://www.linkedin.com/mypreferences/d/download-my-data";
 const SHOWN = 6;
 const FORGET = { ask: "Forget them", sure: "Forget all of them?", press: "Forget them", going: "Forgetting", keep: "Keep them" };
-const day = (at: string) => new Date(`${at}T12:00:00`).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
 const named = (people: string[]) => (people.length > 2 ? `${people[0]}, ${people[1]} and ${people.length - 2} more` : people.join(" and "));
 
 /** The LinkedIn connections they may have added, and the companies with a job for them where one of those people works. */
@@ -65,7 +65,7 @@ export function PeopleWhoCanHelp({ network }: { network: Network | null }) {
       {problem && <Note kind="problem" title={problem} className="mt-4" />}
       <div className="mt-3 flex flex-wrap items-center gap-x-4 text-sm">
         {input}
-        <span className="text-quiet">From your {total.toLocaleString("en-IN")} connections, as of {day(at)}.</span>
+        <span className="text-quiet">From your {total === 1 ? "one connection" : `${total.toLocaleString("en-IN")} connections`}, as of {longDay(at)}.</span>
         <Press type="button" disabled={busy} onClick={() => picker.current?.click()} className="min-h-11 link">Bring a newer file</Press>
         <DeleteButton url="/api/you/people" words={FORGET} onDeleted={() => router.refresh()} onProblem={setProblem} />
       </div>

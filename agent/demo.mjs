@@ -191,7 +191,7 @@ export function evaluationOf(job) {
       { need: `${read.min_years}+ years of building software`, quote: `${read.min_years}+ years of building software`, importance: 'must', match: read.min_years > FORM.years ? 'partial' : 'strong', proof: '5 years, at Kitebird Labs and Fernway Systems' },
       { need: 'Python and a service in production', quote: 'Python, and a service you kept running', importance: 'must', match: 'strong', proof: 'The claims assistant, used by 310 adjusters every week' },
       { need: 'Language models or search', quote: 'Experience with language models or search', importance: 'should', match: 'strong', proof: 'Cut wrong answers from 14% to 3% with hybrid search and a reranker' },
-      ...read.missing.map((gap) => ({ need: gap, quote: '', importance: 'nice', match: 'none', proof: null })),
+      ...read.missing.map((gap) => ({ need: gap, quote: '', importance: 'nice', ...(gap === 'Published research' ? { match: 'partial', proof: 'One workshop paper, on tables' } : { match: 'none', proof: null }) })),
     ],
     strengths: [read.top_reason, 'An assistant 310 people use every week', 'An evaluation set of 1,800 real questions'], gaps: read.missing.map((gap) => ({ gap, answer: HONEST[gap] ?? `You have not used it at work. Ask how much of the job it is before you spend time learning it.` })),
     level_plan: 'Apply as a senior engineer. Talk first about the claims assistant and the two people you share on-call with.', pay: { stated: read.pay, market: '' }, cv_plan: ['Open with the claims assistant', 'Put the evaluation set second', 'Keep the invoice work shorter than the claims work'],

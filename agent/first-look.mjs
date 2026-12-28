@@ -15,7 +15,7 @@ import { CALLS } from './claude-calls.mjs';
 import { bestEmployers } from './employers.mjs';
 import { change, factsOf, loadMeeting, lookFor, placeWords, wantOf, writeSetup } from './first-meeting.mjs';
 import { loadPost, loadReads, saveRead } from './job-reads.mjs';
-import { loadJobs, viewOf } from './jobs.mjs';
+import { cityName, loadJobs, viewOf } from './jobs.mjs';
 import { loadKit, readJson, readText, writeWhole } from './kits.mjs';
 import { findLogos } from './logos.mjs';
 import { whileOnline } from './online.mjs';
@@ -27,6 +27,7 @@ import { run } from './run.mjs';
 import { WORTH_APPLYING } from './score.mjs';
 import { scanList } from './sources.mjs';
 import { addWork, limitIn, listWork, startWorker, workId } from './work.mjs';
+import { waitWords } from '../web/src/lib/when-back.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const CODE_ROOT = path.dirname(HERE);
@@ -85,8 +86,15 @@ function clearLook(dir) {
 
 /** From here up a place cannot fit much better, whatever other place they name. */
 const PLACE_FITS = 4;
-/** What I read for the wish before this one and need not read again: the same work, in a place that was right already. */
-const stillHolds = (last, want, dir) => (!last || !isDeepStrictEqual(...[last.for, want].map((wish) => JSON.parse(wish)[0])) ? [] : [...loadReads(dir).values()].filter(({ state, read }) => state === 'read' && read?.fit?.place >= PLACE_FITS));
+/** What I read for the wish before this one and need not read again: the same work, in a place that was right already and that they did not take back. The list alone does not say so: "remote in India" also lists an office in Pune. */
+function stillHolds(last, want, dir) {
+  if (!last) return [];
+  const [[work, , cities], [now, remote, named]] = [last.for, want].map((wish) => JSON.parse(wish));
+  if (!isDeepStrictEqual(work, now)) return [];
+  const [gone, wanted] = [cities.filter((city) => !named.includes(city)), named].map((list) => list.map(cityName));
+  const isIn = (list, city) => list.some((name) => cityName(city)?.includes(name));
+  return [...loadReads(dir).values()].filter(({ state, read }) => state === 'read' && read?.fit?.place >= PLACE_FITS && (read.workplace === 'remote' ? remote : !isIn(gone, read.city) || isIn(wanted, read.city)));
+}
 
 /** Runs one of my scripts in `dir`. The page shows each thing it prints (`hearing`). */
 const runIn = (dir, root) => (name, args, signal) => {
@@ -102,6 +110,8 @@ async function lookOnce(want, root, step, { script = runIn(lookDir(root), root),
   const facts = factsOf(m);
   const dir = lookDir(root);
   const list = path.join(dir, 'data', 'pipeline.md');
+  /** They changed the work or the place since. What is left of this look would be for the old wish. */
+  const moved = () => lookFor(loadMeeting(root)) !== want;
   // Their name and address are not needed to look, and may not be known yet.
   const setup = wantOf({ ...m, details: { ...m.details, contact: { full_name: 'New here', email: 'none@example.com' }, years: facts.years ?? 0 } });
   const last = readJson(progressFile(root));
@@ -117,6 +127,7 @@ async function lookOnce(want, root, step, { script = runIn(lookDir(root), root),
     writeFileSync(portals, JSON.stringify(quickPortals(loadYaml(readFileSync(portals, 'utf8')), { ...facts, country: facts.base }))); // JSON is YAML
     const scan = await whileOnline((signal) => script('engine/scan.mjs', ['--quiet'], signal));
     progress(root, { missed: Boolean(scan?.stdout.includes(`✗ ${INDEX}: `)) }); // with --json one silent board would end the whole look
+    if (moved()) return;
   }
 
   let picked = goesOn ? last.picked : undefined;
@@ -128,6 +139,7 @@ async function lookOnce(want, root, step, { script = runIn(lookDir(root), root),
     stage(root, 'choose', { found: found.length });
     step(`Choosing the best of ${found.length} openings`);
     const chosen = found.length ? await pick(found, { work: [setup.want.tracks.map((track) => track.name).join(', '), ...facts.wish.map(({ words }) => `In their own words: "${words}"`)].join('. '), working: setup.want.working, place: placeWords(facts), years: facts.years, doctorate: facts.doctorate }) : [];
+    if (moved()) return;
     // The rest stay on the list, for the full search to read.
     writeWhole(list, pipelineOf([...chosen, ...found.filter((job) => !chosen.includes(job))]));
     picked = chosen.length;
@@ -135,14 +147,16 @@ async function lookOnce(want, root, step, { script = runIn(lookDir(root), root),
   }
 
   const read = async (count) => {
-    stage(root, 'read', { chosen: count });
     const reads = loadReads(dir);
     const left = waitingJobs(readText(list)).slice(0, count).filter(({ id }) => !reads.has(id) || worthAnotherTry(reads.get(id))).length;
+    // Some that I read for the wish before this one can stand further down the list, and the page counts those too.
+    stage(root, 'read', { chosen: Math.max(count, left + [...reads.values()].filter(({ state }) => state === 'read').length) });
     step(`Reading ${count} posts`);
     if (left) await script('agent/read-jobs.mjs', ['--picked', '--parallel', String(READ_AT_ONCE), '--limit', String(left)]).catch((err) => { throw limitIn(err); });
     return ranked(dir, facts.years).filter(canBeFirst);
   };
   let top = await read(Math.min(READ_FIRST, picked));
+  if (moved()) return;
   if (top.length < ENOUGH_GOOD && picked > READ_FIRST) top = await read(picked);
 
   stage(root, 'research');
@@ -284,7 +298,7 @@ function followOn(root) {
 export function viewLook(root = getCallbackRoot()) {
   const now = readJson(progressFile(root));
   const items = listWork(root).filter((item) => item.kind === 'look' || item.kind === 'first').sort((a, b) => b.addedAt.localeCompare(a.addedAt));
-  const stopped = items[0] && ['failed', 'waiting'].includes(items[0].status) ? { limit: items[0].status === 'waiting', final: items[0].final, message: items[0].status === 'waiting' ? `${items[0].error} I go on by myself when it is back.` : items[0].error } : null;
+  const stopped = items[0] && ['failed', 'waiting'].includes(items[0].status) ? { limit: items[0].status === 'waiting', final: items[0].final, message: items[0].status === 'waiting' ? waitWords(items[0].error) : items[0].error } : null;
   const preparing = listWork(root).filter((item) => item.kind === 'prepare' && item.status === 'running').map(({ label, step }) => ({ company: label.replace(/: application$/, ''), step }));
   if (!now) return { stage: items.length ? 'search' : null, best: [], found: 0, missed: false, chosen: 0, read: 0, good: 0, boards: null, now: null, quiet: 0, preparing, stopped };
   const good = ranked(now.carried ? root : lookDir(root)).filter(canBeFirst);

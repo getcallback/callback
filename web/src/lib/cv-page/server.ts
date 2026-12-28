@@ -10,7 +10,7 @@ import type { DetailKey } from "@/lib/you/types";
 import { historyOf, namedIn } from "./left-out.mjs";
 import { factsIn, getAt, linesOf as pageLines, projectLines, tidy, withEdits } from "./edits.mjs";
 import { plain } from "./paper.mjs";
-import { inWords } from "./problems.mjs";
+import { inWords, missingOn } from "./problems.mjs";
 import { factPutRight, rightAt, saidBefore } from "./your-word.mjs";
 import type { Cv, CvFile, LeftOut, Problem, Row, Stays, Way } from "./types";
 
@@ -120,8 +120,7 @@ export async function saveCv(n: string | null, version: string, sent: Cv, vouch:
   const stored = files && await readNow(n, files.json);
   if (!files || !stored?.cv) return { status: 404, error: "This CV is not here any more. Make it again from the application." };
   if (stored.version !== version) return { status: 409, stale: true, error: "This CV changed after you opened it, so I did not save over it." };
-  const nameless = (Array.isArray(sent.more) ? sent.more : []).findIndex(({ name, lines }) => !tidy(name) && lines.some((words) => tidy(words)));
-  const missing = !tidy(sent.candidate?.name) ? { path: "candidate.name", title: "Your name is not on the page.", why: "Write it at the top." } : nameless >= 0 ? { path: `more.${nameless}.name`, title: "Your own section has no name.", why: "Write one above its lines, such as “Volunteering”." } : null;
+  const missing = missingOn(stored.cv, sent);
   if (missing) return { status: 422, error: "Something is missing, so I did not save it.", problems: [missing] };
   const base = await approved();
   const history = readOwn(inRoot("cv.md")) ?? "";
@@ -138,7 +137,7 @@ export async function saveCv(n: string | null, version: string, sent: Cv, vouch:
   const factsRight = (text: string) => facts.reduce<string | null>((so, { was, now }) => so && factPutRight(so, was, now), text);
   const next = facts.length ? factsRight(history) : null;
   if (facts.length && next === null) return { status: 422, error: "I could not find that in Your work, so I did not save it.", problems: facts.map(({ path, before, after }) => ({ path, title: `You changed “${before}” to “${after}”.`, why: "Change it under You, Your work, and this page follows." })) };
-  if (!facts.every(({ key }) => vouch.includes(key))) return { status: 422, error: `You changed what Your work says about you.${n === null ? "" : " If it is true, Your work and your main CV say it too from now on."}`, problems: facts.map(({ path, before, after }) => ({ path, title: after ? `“${after}” in place of “${before}”.` : `“${before}” is gone.`, why: "" })), vouch: [...vouch, ...facts.map(({ key }) => key)] };
+  if (next !== history && !facts.every(({ key }) => vouch.includes(key))) return { status: 422, error: `You changed what Your work says about you.${n === null ? "" : " If it is true, Your work and your main CV say it too from now on."}`, problems: facts.map(({ path, before, after }) => ({ path, title: after ? `“${after}” in place of “${before}”.` : `“${before}” is gone.`, why: "" })), vouch: [...vouch, ...facts.map(({ key }) => key)] };
   if (n !== null && Object.keys(contact).length) cv.candidate.own = { ...stored.cv.candidate.own, ...contact }; // on their main CV it goes everywhere, and here it stays here
   const { buildCv, publishCv, draftFiles } = await agent<CvModule>("cv");
   fs.mkdirSync(inRoot("output"), { recursive: true });

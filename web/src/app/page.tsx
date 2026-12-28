@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { AlertTriangle, Check } from "lucide-react";
+import { AlertTriangle, Check, FileText, UserRound, type LucideIcon } from "lucide-react";
 import { dayName, dayOf, daysDone } from "@/components/activity/run-days.mjs";
 import { Done } from "@/components/applications/done";
 import { Papers } from "@/components/applications/papers";
@@ -19,7 +19,7 @@ import { findClaude } from "@/lib/agent/claude-account";
 import { agent, kits, readToday, work } from "@/lib/agent/server";
 import { callbackRoot } from "@/lib/callback";
 import { cn } from "@/lib/cn";
-import { longDay } from "@/lib/offers.mjs";
+import { longDay } from "@/lib/interviews/words.mjs";
 import { brokeOff, isLook, nameOf, newsIn, stoppedFor } from "@/lib/work-result.mjs";
 import { youKnow } from "@/lib/you/known-words.mjs";
 import { readUser } from "@/lib/you/server";
@@ -33,6 +33,9 @@ const STOPPED_AT_MOST = 2;
 /** Further back, what I did last is on Activity only. */
 const DONE_WITHIN = 7 * 86_400_000;
 const HEADINGS = { new: "New and worth your time", best: "Best jobs you have not started", ready: "Ready for you to send", near: "Close, but under 4.0", rest: "Jobs you have not started" };
+
+/** Steps that are about no company, so no letter stands for one. */
+const ABOUT_NO_COMPANY: Record<string, LucideIcon> = { friend: UserRound, "follow-ups": FileText };
 
 /** With no job to show, whoever has met me is never asked to start again. */
 const NONE_YET = { title: "I have not found a job for you yet.", why: "Add a place or a kind of work, and I have more jobs to look at.", button: "See what I look for", href: "/you#want" };
@@ -68,10 +71,10 @@ export default async function TodayPage({ searchParams }: { searchParams: Promis
   const next = step.kind === "find" && none ? (works.some(isLook) ? LOOKING : NONE_YET) : step;
   const papers = step.kind === "ready" ? await papersFor(next.href) : null;
   // The Jobs page opens on the good ones, or on the closest when there is none.
-  const all = kind === "ready" ? { href: "/applications", words: `See all ${ready}` } : kind === "new" && fresh > list.length && fresh < open ? { href: "/jobs?place=new", words: `See all ${fresh} new jobs` } : kind === "near" ? { href: "/jobs?view=weak", words: "See the rest" } : { href: "/jobs", words: open ? `See all ${open} ${open === 1 ? "job" : "jobs"}` : closest ? "See the closest" : null };
+  const all = kind === "ready" ? { href: "/applications", words: ready > list.length ? `See all ${ready}` : null } : kind === "new" && fresh > list.length && fresh < open ? { href: "/jobs?place=new", words: `See all ${fresh} new jobs` } : kind === "near" ? { href: "/jobs?view=weak", words: "See the rest" } : { href: "/jobs", words: open > list.length ? `See all ${open} ${open === 1 ? "job" : "jobs"}` : !open && closest ? "See the closest" : null };
   // Other people wait for an answer, and what I finished for them does not. It is read here and not in the browser, so nothing moves once the page is there.
   const rows: Waiting[] = [
-    ...waiting.map((item) => ({ key: item.kind + item.href, title: item.company, href: item.href, button: item.button, tile: item.company, about: item.about, closing: item.closing })),
+    ...waiting.map((item) => ({ key: item.kind + item.href, title: item.company, href: item.href, button: item.button, ...(ABOUT_NO_COMPANY[item.kind] ? { icon: ABOUT_NO_COMPANY[item.kind] } : { tile: item.company }), about: item.about, closing: item.closing })),
     ...(signed || pause ? [] : newsIn(works)).map(({ key, say, href, label }) => ({ key, title: say, href, button: label })),
   ];
   const stopped: Waiting[] = broke.length > STOPPED_AT_MOST ? [{ key: "stopped", title: `${broke.length} things stopped`, href: "/activity", button: "See why", stopped: true }]
@@ -104,7 +107,7 @@ export default async function TodayPage({ searchParams }: { searchParams: Promis
           <section aria-label="Your work permit" className="max-w-reading">
             <h2 className="font-medium">{permit.title}</h2>
             {permit.pace && <p className="mt-1 text-pretty">{permit.pace.aim}</p>}
-            <p className="mt-2 text-pretty text-sm text-quiet">{permit.pace?.why} {permit.why} <Link href="/you#visa" className="link">Change the day</Link></p>
+            <p className="mt-2 text-pretty text-sm text-quiet">{permit.pace?.why} {permit.why} <Link href="/you#visa" className="link whitespace-nowrap">Change the day</Link></p>
           </section>
         )}
         {(shown.length > 0 || sent) && (
@@ -125,7 +128,7 @@ export default async function TodayPage({ searchParams }: { searchParams: Promis
         {aside && <Done title={aside.title} path="/api/applications/no-answer" body={{ numbers: aside.numbers }}>{aside.why}</Done>}
         <Questions questions={questions} />
         {exercise && !none && <Exercise exercise={exercise} />}
-        {signed ? <Looking {...signed} /> : pause ? step.kind !== "quiet" && <p className="text-pretty text-sm text-quiet">You are taking a break until {longDay(pause.until)}, so I look for no jobs and ask you nothing. <Link href="/settings#morning" className="link">Change it</Link></p> : !none && <section aria-labelledby="best-jobs">
+        {signed ? <Looking {...signed} said={signed.keeps && step.kind === "signed"} /> : pause ? step.kind !== "quiet" && <p className="text-pretty text-sm text-quiet">You are taking a break until {longDay(pause.until)}, so I look for no jobs and ask you nothing. <Link href="/settings#morning" className="link">Change it</Link></p> : !none && kind !== "top" && <section aria-labelledby="best-jobs">
           <div className="flex items-baseline justify-between gap-6">
             <h2 id="best-jobs" className="text-lg font-semibold">{HEADINGS[kind]}</h2>
             {all.words && <Link href={all.href} className="link-alone -my-2 shrink-0 text-sm">{all.words}</Link>}
@@ -170,13 +173,13 @@ export default async function TodayPage({ searchParams }: { searchParams: Promis
 
 const Reason = ({ name, why }: { name: string; why: string }) => why && <span className="mt-1 block max-w-reading text-pretty text-sm text-quiet"><span className="text-ink">{name}:</span> {why}</span>;
 
-type Waiting = { key: string; title: string; href: string; button: string | null; /** The company it is about. Without one, it is something I finished. */ tile?: string; about?: string; closing?: string | null; /** The row above it is about the same company. */ again?: boolean; /** I could not finish it. */ stopped?: boolean };
+type Waiting = { key: string; title: string; href: string; button: string | null; /** The company it is about. Without one, and without an icon of its own, it is something I finished. */ tile?: string; icon?: LucideIcon; about?: string; closing?: string | null; /** The row above it is about the same company. */ again?: boolean; /** I could not finish it. */ stopped?: boolean };
 
 /** What waits, the facts under it in grey, and what to do about it at the right. On a phone that comes under it. */
-const WaitingRow = ({ row: { title, href, button, tile, about, closing, again, stopped } }: { row: Waiting }) => (
+const WaitingRow = ({ row: { title, href, button, tile, icon: Icon, about, closing, again, stopped } }: { row: Waiting }) => (
   <li>
     <Link href={href} className="row flex flex-wrap items-center gap-x-3 gap-y-1">
-      {again ? <span className="w-10" /> : tile ? <Tile name={tile} /> : <span className="grid size-10 shrink-0 place-items-center">{stopped ? <AlertTriangle aria-hidden className="size-5 text-problem" /> : <Check aria-hidden className="size-5 text-good" />}</span>}
+      {again ? <span className="w-10" /> : tile ? <Tile name={tile} /> : <span className="grid size-10 shrink-0 place-items-center">{Icon ? <Icon aria-hidden className="size-5 text-quiet" /> : stopped ? <AlertTriangle aria-hidden className="size-5 text-problem" /> : <Check aria-hidden className="size-5 text-good" />}</span>}
       <span className="min-w-0 flex-1 text-xs text-quiet">
         <span className={again ? "sr-only" : cn("block text-sm font-medium text-ink", tile ? "truncate" : "text-pretty")}>{title}{again && ", "}</span>
         {(about || closing) && <span className={cn("block", again ? "text-pretty" : "line-clamp-2")}>{closing && <span className="font-medium text-careful">{closing}. </span>}{about}</span>}

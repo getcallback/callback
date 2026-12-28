@@ -7,8 +7,9 @@ import { test } from 'node:test';
 import { setTimeout as wait } from 'node:timers/promises';
 import { awayIn, BUSY, ClaudeLimitError } from '../../agent/claude.mjs';
 import {
-  addStory, change, answerAgain, answerScore, choosePace, editStory, finish, listSessions, loadSession, loadStories, loadTarget, nextQuestion, planAhead, planId, removeStory, renameStory, resumeSession, roundsFor, saveAnswer, sessionScore, startPlan, startPractice, startReal, unconfirmedNumbers, viewSession, withoutUnconfirmed,
+  addStory, change, answerAgain, answerScore, choosePace, editStory, exerciseNow, finish, listSessions, loadSession, loadStories, loadTarget, nextQuestion, planAhead, planId, removeStory, renameStory, resumeSession, roundsFor, saveAnswer, sessionScore, startPlan, startPractice, startReal, unconfirmedNumbers, viewSession, withoutUnconfirmed,
 } from '../../agent/interview.mjs';
+import { loadApplications } from '../../agent/applications.mjs';
 import { cannotRun, checkCodeFeedback, checksFor, checkTested, proveTests, UNTESTED } from '../../agent/interview-code.mjs';
 import { loadKit, saveKit } from '../../agent/kits.mjs';
 import { writeMessage } from '../../agent/message.mjs';
@@ -1009,6 +1010,20 @@ test('a short exercise is about one weak spot, and one that went well is counted
   });
   const { improved, handled } = loadSession(id, root).debrief;
   assert.deepEqual([improved, handled], [['You said it first.'], [spot]]);
+});
+
+test('once they signed, no interview there is ahead, and no short exercise is for a company they no longer wait for', async (t) => {
+  const root = rootWith(t);
+  mkdirSync(path.join(root, 'data'));
+  const row = (num, company, status) => `| ${num} | 2026-12-10 | ${company} | Backend Engineer | 4.4/5 | ${status} | x | [00${num}](reports/00${num}.md) | | https://x.test/${num} |\n`;
+  const tracker = (status) => writeFileSync(path.join(root, 'data', 'applications.md'), `| # | Date | Company | Role | Score | Status | PDF | Report | Notes | URL |\n|---|---|---|---|---|---|---|---|---|---|\n${row(7, 'Lumen Labs', status)}${row(8, 'Harbour Systems', 'Applied')}`);
+  const on = plus(localToday(), 3);
+  saveKit('7', { company: 'Lumen Labs', title: 'Backend Engineer', interview_on: on, interview: { on, round: 'design' } }, root);
+  tracker('Interview');
+  assert.deepEqual([loadTarget('7', root).day, loadTarget('7', root).booked], [on, 'design']);
+  tracker('Hired');
+  assert.deepEqual([loadTarget('7', root).day, loadTarget('7', root).booked], [null, null]);
+  assert.equal(exerciseNow(loadApplications(root), root), null);
 });
 
 test('after a real interview the next round opens, and starts from what that one showed', async (t) => {

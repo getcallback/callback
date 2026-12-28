@@ -11,9 +11,10 @@ const { applicationsNow } = await import('../../agent/applications.mjs');
 const { loadJobs, viewOf } = await import('../../agent/jobs.mjs');
 const { loadKit, saveKit } = await import('../../agent/kits.mjs');
 const { history, profileSections } = await import('../../agent/person.mjs');
-const { answerQuestion, leaveOut, openQuestions, questionsNow, takeBack, told } = await import('../../agent/questions.mjs');
+const { answerQuestion, leaveOut, linesToAsk, openQuestions, questionsNow, takeBack, told } = await import('../../agent/questions.mjs');
 const { today } = await import('../../agent/today.mjs');
 const { deniedClaim, deniedWords, markAgain, says, untrueLines, untrueOn, withoutThem } = await import('../../agent/untrue.mjs');
+const { lineHolding } = await import('../../web/src/lib/cv-page/edits.mjs');
 const { doWork } = await import('../../agent/tasks.mjs');
 const { listWork } = await import('../../agent/work.mjs');
 test.after(() => rmSync(root, { recursive: true, force: true }));
@@ -122,6 +123,26 @@ test('a line on two CVs is one question, and two long lines that start alike are
   assert.equal(lines.length, 2);
   assert.equal(new Set(lines.map((q) => q.id)).size, 2);
   assert.match(lines[0].why, /^I put it on your CVs for \S+.* and /);
+});
+
+test('a claim that is one sentence of its line is asked about beside that line, and settled alone', async () => {
+  const cv = { candidate: { title: 'Billing Engineer' }, experience: [{ role: 'Engineer', company: 'Oakline', bullets: [`Built billing in **Go**. ${LED} ${ON_CALL}`] }], projects: [{ name: '[Orbit](https://example.com/o)', badge: '40 users', description: 'A search for maps. It runs offline.' }], skills: [{ category: 'Tools', items: 'Go | Quiet hours' }] };
+  const claims = { [LED]: 'experience.0.bullets.0', [`${LED} ${ON_CALL}`]: 'experience.0.bullets.0', 'Orbit: A search for maps.': 'projects.0.description', 'It runs offline.': 'projects.0.description', '40 users': 'projects.0.badge', 'Quiet hours': 'skills.0.items', 'Billing Engineer': 'candidate.title', 'Built billing': null, billing: null, 'Led the move': null };
+  for (const [claim, at] of Object.entries(claims)) assert.deepEqual([lineHolding(cv, claim), says(cv, claim)], [at, at !== null], claim);
+
+  const [n, other] = await twoReady(LED);
+  const whole = `${LED} ${ON_CALL}`;
+  writeFileSync(file(n), JSON.stringify(page(whole)));
+  saveKit(n, { cv: { ...loadKit(n, root).cv, new_wording: [LED, ON_CALL] } }, root);
+  const asked = async () => linesToAsk(await find(n), root).map(({ line }) => line);
+  assert.deepEqual(await asked(), [LED, ON_CALL]);
+  await answerQuestion(linesToAsk(await find(n), root)[0].id, { value: 'yes' }, root);
+  assert.deepEqual([await asked(), loadKit(n, root).cv.new_wording, loadKit(other, root).cv.new_wording], [[ON_CALL], [ON_CALL], []]);
+  // A line and a sentence of it are one question, and its answer is for both.
+  saveKit(n, { cv: { ...loadKit(n, root).cv, new_wording: [ON_CALL, whole] } }, root);
+  assert.deepEqual(await asked(), [whole]);
+  await answerQuestion(linesToAsk(await find(n), root)[0].id, { value: 'yes' }, root);
+  assert.deepEqual(loadKit(n, root).cv.new_wording, []);
 });
 
 test('a longer sentence is another claim', () => {

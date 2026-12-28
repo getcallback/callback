@@ -8,8 +8,10 @@ const joining = { name: "Joining bonus", amount: 1e6, currency: "INR", in_total:
 
 test("a full year says what it leaves out, and in which money the shares are", () => {
   assert.equal(leftOut(figures({ stock_terms: shares({ amount: 100_000, currency: "USD" }) })), "Without the shares, which are in US dollars.");
+  assert.equal(leftOut(figures({ stock_terms: { ...shares({ amount: 100_000, currency: "USD" }), listed: true, last_price: "$100, the closing price" } })), "Without the shares, which are in US dollars.", "they can be sold");
   assert.equal(leftOut(figures({ once: [joining], stock_terms: shares(null) })), "Without what is paid once, and without the shares, because the offer gives them no value in Indian rupees.");
   const inRupees = { ...shares({ amount: 2e6, currency: "INR" }), listed: true };
+  assert.equal(leftOut(figures({ stock_terms: { ...shares(null), last_price: "₹900 in the last round" } })), "Without the shares, because I see no stock exchange where you could sell them.", "the offer did say what one was worth");
   assert.equal(leftOut(figures({ stock: 5e5, stock_terms: inRupees })), null);
   assert.equal(leftOut(figures({ stock: 5e5, stock_terms: { ...inRupees, listed: false } })), "Without the shares, because I see no stock exchange where you could sell them.");
 });

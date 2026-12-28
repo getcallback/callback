@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { loadApplications } from '../../agent/applications.mjs';
-import { readJson } from '../../agent/kits.mjs';
+import { readJson, saveKit } from '../../agent/kits.mjs';
 import { todayNow } from '../../agent/today.mjs';
 import { rowsLeftOut } from '../../agent/unread.mjs';
 
@@ -49,6 +49,21 @@ test('a row of the tracker that no list shows is named on Today, with what to do
 
   writeFileSync(file, HEAD + good + wrong['no report number'].replace('—', '[3]'));
   assert.deepEqual([loadApplications(root, { jobs: [] }).map(({ n }) => n).sort(), rowsLeftOut(root)], [['1', '3'], []], 'what I say to do is what brings it back');
+});
+
+test('a list that was cut short says whom it lost, and where they still are', (t) => {
+  const root = folder(t);
+  const file = path.join(root, 'data', 'applications.md');
+  const row = (n, company) => `| ${n} | 2026-01-02 | ${company} | Engineer | 4.1/5 | Applied | ✅ | [00${n}](../reports/00${n}.md) | | - |\n`;
+  const whole = HEAD + row(1, 'Quill') + row(2, 'Fern') + row(3, 'Harrow');
+  for (const [n, company] of [[1, 'Quill'], [2, 'Fern'], [3, 'Harrow']]) saveKit(String(n), { company, title: 'Engineer' }, root);
+  const told = () => todayNow({ applications: [], jobs: [] }, root, { now: Date.parse('2026-01-10T09:00') }).unread;
+  writeFileSync(file, whole);
+  assert.deepEqual(told(), []);
+  writeFileSync(file, HEAD + row(1, 'Quill'));
+  assert.deepEqual(told().map(({ title, lines }) => [title, lines.length]), [['2 companies are missing from data/applications.md.', 1]]);
+  writeFileSync(`${file}.bak`, whole);
+  assert.match(told()[0].lines.join(' '), /prepared for Fern and Harrow, and no row.*data\/applications\.md\.bak, from .+, still has their rows\. Copy them/);
 });
 
 test('only a row of the tracker counts: not prose, an empty row or another table in the file', (t) => {

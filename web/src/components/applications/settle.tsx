@@ -12,9 +12,9 @@ import { Press } from "@/components/ui/press";
 import type { FirstDays, Settling } from "@/lib/agent/types";
 import { chosen, unnamed } from "@/lib/applications.mjs";
 import { cn } from "@/lib/cn";
-import { dayWords, midSentence } from "@/lib/interviews/words.mjs";
+import { dayWords, longDay, midSentence } from "@/lib/interviews/words.mjs";
 import { Band, send, today } from "./band";
-import { dayOff, longDay } from "@/lib/offers.mjs";
+import { dayOff } from "@/lib/offers.mjs";
 import { Looking } from "@/components/today/looking";
 import { Copy } from "./words";
 
@@ -179,20 +179,21 @@ function Plan({ n, s }: { n: string; s: Settling }) {
     <Part id="first-days" title="Your first 90 days" open={s.stage === "start"}>
       {problem && <Note kind="problem" title={problem} className="mb-4" />}
       {!busy && work?.status === "failed" && <Note kind="problem" title="I could not finish the plan." className="mb-4">{work.error}</Note>}
-      {s.plan ? <Days plan={s.plan} company={s.company} /> : <p>I will plan it from {s.interviews ? "what they said in your interviews" : "the job post and what I know about them"}. It takes about a minute.</p>}
+      {s.plan ? <Days plan={s.plan} company={s.company} started={Boolean(s.start_on && s.start_on <= today())} /> : <p>I will plan it from {s.interviews ? "what they said in your interviews" : "the job post and what I know about them"}. It takes about a minute.</p>}
       <Button variant="secondary" className="mt-4" aria-disabled={busy || undefined} onClick={busy ? undefined : ask}>{busy ? work.step ?? "Starting" : s.plan ? "Plan it again" : "Plan my first 90 days"}</Button>
     </Part>
   );
 }
 
-function Days({ plan, company }: { plan: FirstDays; company: string }) {
+/** `started`: their first day has come, so what was for before it is over. */
+function Days({ plan, company, started }: { plan: FirstDays; company: string; started: boolean }) {
   return (
     <div className="space-y-6">
       <div>
         <p className="text-lg leading-relaxed">{plan.proof}</p>
         {!plan.from_interviews && <p className="mt-2 text-sm text-quiet">You have not told me about your interviews there, so this comes from the post and my study of the job.</p>}
       </div>
-      {plan.parts.map((part) => (
+      {plan.parts.filter((part) => !(started && part.when === "Before the first day")).map((part) => (
         <div key={part.when}>
           <h3 className="font-semibold">{part.when}</h3>
           <p className="text-quiet">{part.goal}</p>

@@ -9,8 +9,9 @@ let account: Account | null = null;
 let stop: (() => void) | null = null;
 const listeners = new Set<() => void>();
 
-export async function askAccount(): Promise<Account> {
-  const res = await fetch("/api/account");
+/** `fresh`: something just stopped for Claude, so what I knew a minute ago may be over. */
+export async function askAccount(fresh = false): Promise<Account> {
+  const res = await fetch(`/api/account${fresh ? "?fresh" : ""}`);
   if (!res.ok) throw new Error();
   account = (await res.json()) as Account;
   listeners.forEach((tell) => tell());
@@ -25,7 +26,7 @@ function subscribe(tell: () => void) {
   listeners.add(tell);
   if (!stop) {
     askWho();
-    stop = askWhileSeen(askAccount, 5 * 60_000);
+    stop = askWhileSeen(() => askAccount(), 5 * 60_000);
     window.addEventListener("focus", cameBack);
   }
   return () => {

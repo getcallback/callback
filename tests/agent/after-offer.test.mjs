@@ -81,9 +81,13 @@ test('two offers at once: what I sent, who waits, and the no to the second one',
   assert.deepEqual([row(top(sent), 'Brindle').title, row(top(sent), 'Brindle').why], ['You are waiting for Brindle.', 'You wrote yesterday. They want to hear by Friday 8 January, in 2 days.']);
   const [brindle] = list(sent).filter(({ company }) => company === 'Brindle');
   assert.deepEqual([brindle.answer_by, brindle.due, brindle.message, brindle.yours, brindle.offer.answered], ['2027-01-08', null, null, false, true], 'and no day moves because of it');
-  assert.equal(rowOf(brindle, '2027-01-06').fact, 'You wrote yesterday');
+  assert.equal(rowOf(brindle, '2027-01-06').fact, 'They want to hear by Friday 8 January, in 2 days');
   assert.equal(list({ 1: [['2027-01-05', 'Asking for more time']] }).find(({ company }) => company === 'Brindle').offer.answered, false, 'a note for more time answers nothing');
 
+  on('2027-01-07');
+  assert.deepEqual([row(top(sent), 'Brindle').title, row(top(sent), 'Brindle').why], ['Brindle wants your answer tomorrow.', 'You wrote on Tue 5 Jan. They want to hear by tomorrow, 8 January, so ask today if you need longer.']);
+  const time = row(top({ 1: [...sent[1], ['2027-01-07', 'Asking for more time']] }), 'Brindle');
+  assert.deepEqual([time.title, time.why], ['You are waiting for Brindle.', 'You asked for more time today. They want to hear by tomorrow, 8 January.'], 'it is asked already');
   on('2027-01-08');
   assert.deepEqual([top(sent).next.title, /make sure today that they have your yes or no/.test(top(sent).next.why)], ['Brindle wants your answer today.', true]);
   on('2027-01-11');
@@ -98,6 +102,8 @@ test('two offers at once: what I sent, who waits, and the no to the second one',
     assert.match(other.why, /You signed with Brindle\. Once no background check or visa is open there any more, tell them no\.$/);
     assert.deepEqual(list().filter(({ signed_with }) => signed_with).map(({ yours, next }) => [yours, next]), [[true, 'Tell them you are no longer applying']], 'the list says the same');
   }
+  saveSettle('1', { resigned_on: '2026-12-10', last_day: '2027-01-10', start_on: '2027-01-11' }, root);
+  for (const [day, company] of [['2027-01-11', 'Brindle'], ['2027-01-12', 'Paperlantern']]) { on(day); assert.equal(top().next.company, company, 'on their first day, nothing is before it'); }
   assert.equal(whyEnded({ messages: [{ purpose: 'withdraw', at: '2027-01-20T10:00:00Z' }] }, 'Discarded').reason, 'I took another job', 'and nobody asks why it ended');
 });
 
@@ -292,7 +298,8 @@ test('an application that waited through a year of rest is opened again before a
   const { next } = todayNow({ applications: [seen('2026-12-20T09:00:00Z')], jobs: [] }, root);
   assert.equal(next.title, 'The job at Saltmarsh may have closed.');
   const found = (opened) => ({ id: opened, company: 'Orbit', title: 'AI Engineer', view: 'best', score: 5, opened, foundAt: '2026-12-10T09:00:00Z', trust: { verdict: 'check' }, read: { top_reason: 'x' } });
-  assert.deepEqual(todayNow({ applications: [], jobs: [found('2026-12-20T09:00:00Z'), found('2028-01-31T09:00:00Z')] }, root).list.map(({ job }) => job.opened), ['2028-01-31T09:00:00Z'], 'and Today shows no job I last saw a year ago');
+  const { next: top, list } = todayNow({ applications: [], jobs: [found('2026-12-20T09:00:00Z'), found('2028-01-31T09:00:00Z')] }, root);
+  assert.deepEqual([top.href, list], ['/jobs?job=2028-01-31T09:00:00Z', []], 'and Today shows no job I last saw a year ago');
 });
 
 test('their resignation comes with a word about an offer to stay', () => {

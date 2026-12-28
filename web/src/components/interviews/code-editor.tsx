@@ -26,6 +26,8 @@ const look = [
     "&.cm-focused": { outline: "none" },
     ".cm-scroller": { fontFamily: "inherit", lineHeight: "inherit" },
     ".cm-content": { padding: "0.75rem 0", minHeight: "16rem", caretColor: "var(--ink)" },
+    // On a phone a long line goes on under itself, so nobody edits what they cannot see.
+    "@media (width < 48rem)": { ".cm-content": { whiteSpace: "break-spaces", overflowWrap: "anywhere", flexShrink: "1" } },
     ".cm-line": { padding: "0 0.875rem 0 0" },
     ".cm-gutters": { background: "var(--page)", color: "var(--quiet)", border: "none" },
     ".cm-lineNumbers .cm-gutterElement": { minWidth: "2.75rem", padding: "0 0.75rem 0 0.5rem" },

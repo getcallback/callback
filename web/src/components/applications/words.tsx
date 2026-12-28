@@ -3,6 +3,7 @@
 import { startTransition, useEffect, useEffectEvent, useRef, useState } from "react";
 import { useRouter } from "@/lib/use-router";
 import { askAgent, useWorkItem } from "@/components/job-list/use-work";
+import { SwitchAccount } from "@/components/settings/claude";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Select, Textarea } from "@/components/ui/field";
 import { Changed } from "@/components/ui/changed";
@@ -16,6 +17,7 @@ import { leftBy } from "@/lib/kept-words.mjs";
 import { spoken } from "@/lib/typeset.mjs";
 import { inLine } from "@/lib/unsaved.mjs";
 import { useDraft } from "@/lib/use-draft";
+import { whenBack } from "@/lib/when-back.mjs";
 import { dropWords, keepWords, keptWords } from "@/lib/use-rewrite";
 import { today } from "./band";
 import { Done } from "./done";
@@ -183,8 +185,9 @@ export function LetterPart({ n, kit, letter, jobId, company, locked, sent, sourc
   return (
     <div className="max-w-reading">
       {locked ? <Locked lock={locked} /> : !sent && <Rewritten n={n} kit={kit} />}
+      {!letter && kit.letter_unasked && !sent && <p className="mb-4">Their form has no place for a letter, so I wrote none. If you want one all the same, ask for it below.</p>}
       <Textarea aria-label="Letter" readOnly={locked !== null || sent} value={text} onChange={(e) => change(e.target.value)} onBlur={flush} className={`${grow} min-h-64 border-line px-5 py-4 read-only:bg-fill`} />
-      <div className="mt-2 flex items-center gap-6"><Copy text={text} what="the letter" /><a href={`/api/applications/${n}/file?letter`} target="_blank" rel="noreferrer" className="link-alone text-sm">Open as a PDF</a></div>
+      {text.trim() && <div className="mt-2 flex items-center gap-6"><Copy text={text} what="the letter" /><a href={`/api/applications/${n}/file?letter`} target="_blank" rel="noreferrer" className="link-alone text-sm">Open as a PDF</a></div>}
       <NotSaved of={saved} />
       {!sent && permit && text.includes(permit) && <p className="mt-2 text-sm">{permitAdded(permit, kit.evaluation?.where)} You can take it out here.</p>}
       <Doubts claims={kit.letter_doubts} />
@@ -199,7 +202,8 @@ export function LetterPart({ n, kit, letter, jobId, company, locked, sent, sourc
         <form className="mt-6 flex flex-wrap items-end gap-3" onSubmit={sends(async () => { if (await flush()) setProblem(await askAgent("letter", jobId, `${company}: rewrite the letter and answers`, { wish })); })}>
           <Field label="Ask for a change" hint={locked ? "You can leave this page." : "I will rewrite the letter and the answers, also the ones you typed. What only you can answer stays. You can undo it for the rest of the day."} className="min-w-64 flex-1"><Input value={wish} readOnly={locked !== null} onChange={(e) => setWish(e.target.value)} placeholder="Shorter, and start with my newest project" /></Field>
           <Button type="submit" variant="secondary" className="min-h-11" disabled={!wish.trim() || locked !== null}>{locked ? "Rewriting" : "Rewrite"}</Button>
-          {wrong && <p role="alert" className="w-full text-sm font-medium text-problem">{wrong}</p>}
+          {wrong ? <p role="alert" className="w-full text-sm font-medium text-problem">{wrong}</p>
+            : rewrite?.status === "waiting" && <Note title={rewrite.error ?? "Your Claude account is used up."} className="w-full" action={<SwitchAccount />}>I write the new version {whenBack(rewrite.error)}.</Note>}
         </form>
       )}
     </div>

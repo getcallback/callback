@@ -5,10 +5,11 @@ import { parseExperienceStart } from '../engine/cv-experience-order.mjs';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
 import { loadApplications } from './applications.mjs';
 import { buildCv, draftFiles, publishCv } from './cv.mjs';
-import { site } from './grow.mjs';
-import { loadKit, readJson, saveKit } from './kits.mjs';
+import { site, withDates } from './grow.mjs';
+import { loadKit, readJson, readText, saveKit } from './kits.mjs';
 import { approvedCv, pagesFor, readProfile } from './person.mjs';
 import { letterWithPermit, permitWords, placeFor } from './sponsor.mjs';
+import { reasonFor } from './work.mjs';
 
 const LABELS = { email: 'Email', phone: 'Phone', location: 'Location', linkedin: 'LinkedIn', github: 'GitHub', portfolio: 'Portfolio' };
 const LINKS = new Set(['linkedin', 'github', 'portfolio']);
@@ -67,6 +68,7 @@ function outdated(root, only = null) {
   const approved = approvedCv(root);
   if (!approved) return [];
   const { location } = readProfile(root);
+  const asWritten = withDates(approved, readText(file('cv.md'))); // a new CV gets its dates this way too, or it would be old at once
   const first = !only && existsSync(pdf) && statSync(json).mtimeMs > statSync(pdf).mtimeMs ? [{ files: { json, html, pdf }, cv: approved, name: 'Your main CV', most: pagesFor(null) }] : [];
   return [...first, ...loadApplications(root).filter((entry) => (!only || entry.n === only) && (entry.stage === 'ready' || entry.stage === 'looked')).flatMap((entry) => {
     const { cv: made, evaluation, letter_permit: said } = loadKit(entry.n, root) ?? {};
@@ -74,7 +76,7 @@ function outdated(root, only = null) {
     const letter = Boolean(said) && said !== line && { n: entry.n, line };
     // One that says something untrue is kept off every form, and gets these details when it is written again.
     const cv = made?.json && !made.untrue?.length && readJson(file(made.json));
-    const now = cv && withDetails(cv, approved, evaluation, root);
+    const now = cv && withDetails(cv, asWritten, evaluation, root);
     const is = now ? detailsOf(now) : [];
     const pairs = (cv ? detailsOf(cv) : []).map((was, i) => [was, is[i]]).filter((both) => new Set(both.map((one) => JSON.stringify(one))).size > 1);
     const untrue = pairs.filter(([was]) => was).map((both) => { const [line, instead] = both.map((one) => one?.display ?? one?.url ?? one); return { line, instead }; });
@@ -116,8 +118,10 @@ export async function refreshCvs(step, root = getCallbackRoot(), only = null) {
   return { cvs: done };
 }
 
-/** The last look before the CV of an application leaves: is what its PDF says of them true today? It is printed again first when it has to be. */
-export async function mayLeave(n, root = getCallbackRoot()) {
-  await refreshCvs(() => {}, root, String(Number(n))).catch((err) => console.error(`The CV of ${n} was not printed again:`, err));
-  return !outdated(root, String(Number(n))).some(({ untrue }) => untrue?.length) && !loadKit(n, root)?.cv?.untrue?.length;
+/** The last look before the CV of an application leaves: why it has to stay, or null when what its PDF says of them is true today. It is printed again first when it has to be. */
+export async function whyKept(n, root = getCallbackRoot()) {
+  const problem = await refreshCvs(() => {}, root, String(Number(n))).then(() => null, (err) => { console.error(`The CV of ${n} was not printed again:`, err); return reasonFor(err); });
+  const untrue = outdated(root, String(Number(n))).some(({ untrue: lines }) => lines?.length) || loadKit(n, root)?.cv?.untrue?.length;
+  return untrue ? problem ?? 'It says something that is not true any more. The page of this application shows what.' : null;
 }
+export const mayLeave = async (n, root) => (await whyKept(n, root)) === null;

@@ -10,34 +10,35 @@ import { typeset } from "@/lib/typeset.mjs";
 import type { Application, Fact, Kit, MoreTime, OfferFigures, PayTalk, Reason, JobDates, Settling } from "@/lib/agent/types";
 import { inRoot, readLocation, readOwn, readUser, sponsor } from "@/lib/you/server";
 
-type OutcomeModule = { STAGES: string[]; reasonsFor(status: string): string[]; whyEnded(kit: Kit | null, status: string): Kit["outcome"]; stageReached(kit: Kit | null, sessions: unknown[], before: string[]): string; statusesBefore(row: string, root: string): string[]; theirReason(kit: Kit | null): { reason: string } | null; afterNo(stage: string, applications: Application[]): string };
+type OutcomeModule = { STAGES: string[]; reasonsFor(status: string, offered: boolean): string[]; whyEnded(kit: Kit | null, status: string): Kit["outcome"]; stageReached(kit: Kit | null, sessions: unknown[], before: string[]): string; statusesBefore(row: string, root: string): string[]; theirReason(kit: Kit | null): { reason: string } | null; afterNo(stage: string, applications: Application[]): string };
 type Props = { params: Promise<{ n: string }>; searchParams: Promise<{ applied?: string }> };
 
 const find = async (n: string) => (await readApplications()).find((entry) => entry.n === n) ?? null;
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const application = await find((await params).n);
-  return { title: application ? unnamed(`${application.company}, ${application.title}`) : "Application" };
+  return { title: application ? unnamed(`${application.company}, ${application.title}`) : "There is nothing here" };
 }
 
 export default async function ApplicationPage({ params, searchParams }: Props) {
   const { n } = await params;
   const application = await find(n);
   if (!application) notFound();
-  const [{ loadKit }, { loadPost }, { client, people, known }, { applied }, { leansOn }, { STAGES, reasonsFor, whyEnded, stageReached, statusesBefore, theirReason, afterNo }, { listSessions, halfDone }, { namedPay, backing, shortfall, moreTime, reasonToGive, withReason }, { payTalk }, { settling, itTook, datesToCheck }] = await Promise.all([kits(), agent<{ loadPost(id: string, root: string): string | null }>("job-reads"), readEmployer(application.company), searchParams, agent<{ leansOn(kit: Kit): Fact[] }>("letter"), agent<OutcomeModule>("outcome"), agent<{ listSessions(root: string): { kind: string; date?: string; plan?: unknown; job: { n: string | null } | null }[]; halfDone(sessions: unknown[], applications: Application[]): Map<string, string> }>("interview"), agent<{ namedPay(kit: Kit | null, row: string): string | null; backing(kit: Kit | null): string[]; shortfall(figures: OfferFigures, stated?: string | null): string | null; moreTime(application: Application, applications: Application[]): MoreTime | null; reasonToGive(application: Application, applications: Application[]): Reason | null; withReason(offer: Kit["offer"], reason: Reason | null): (Reason & { reply: string }) | null }>("offer"), agent<{ payTalk(kit: Kit | null, root: string): PayTalk }>("pay-range"), agent<{ settling(n: string, company: string, root: string): Settling; datesToCheck(n: string, company: string, root: string): JobDates | null; itTook(applications: Application[], root: string): { applications: number; conversations: number } | null }>("settle")]);
+  const [{ loadKit }, { loadPost }, { client, people, known }, { applied }, { leansOn }, { STAGES, reasonsFor, whyEnded, stageReached, statusesBefore, theirReason, afterNo }, { listSessions, halfDone }, { namedPay, backing, shortfall, moreTime, reasonToGive, hasHeard, withReason }, { payTalk }, { settling, itTook, datesToCheck }] = await Promise.all([kits(), agent<{ loadPost(id: string, root: string): string | null }>("job-reads"), readEmployer(application.company), searchParams, agent<{ leansOn(kit: Kit): Fact[] }>("letter"), agent<OutcomeModule>("outcome"), agent<{ listSessions(root: string): { kind: string; date?: string; plan?: unknown; job: { n: string | null } | null }[]; halfDone(sessions: unknown[], applications: Application[]): Map<string, string> }>("interview"), agent<{ namedPay(kit: Kit | null, row: string): string | null; backing(kit: Kit | null): string[]; shortfall(figures: OfferFigures, stated?: string | null): string | null; moreTime(application: Application, applications: Application[]): MoreTime | null; reasonToGive(application: Application, applications: Application[]): Reason | null; hasHeard(offer: Kit["offer"], reason: Reason): boolean; withReason(offer: Kit["offer"], reason: Reason | null): (Reason & { reply: string }) | null }>("offer"), agent<{ payTalk(kit: Kit | null, root: string): PayTalk }>("pay-range"), agent<{ settling(n: string, company: string, root: string): Settling; datesToCheck(n: string, company: string, root: string): JobDates | null; itTook(applications: Application[], root: string): { applications: number; conversations: number } | null }>("settle")]);
   const { approvedCv } = await agent<{ approvedCv(root: string): { candidate: { name?: string } } | null }>("person");
   const { pastPlaces, whereTheyKnowSomeone } = await agent<{ pastPlaces(root: string): string[]; whereTheyKnowSomeone(companies: unknown[], root: string): object | null }>("network");
   const applications = await readApplications();
   const offered = application.stage === "offer";
-  const reasons = reasonsFor(application.status);
   const kit = loadKit(n, callbackRoot());
+  const reasons = reasonsFor(application.status, Boolean(kit?.offer));
   // A study from before a study had parts is one long text in a file.
   const report = !kit?.evaluation && !kit?.job_id && application.report_link.match(/\]\((?:\.\.\/)*(reports\/[A-Za-z0-9._-]+\.md)\)/)?.[1];
   const old = report ? forReading(readOwn(inRoot(report)) ?? "") : null;
   const sessions = listSessions(callbackRoot());
   const stage = kit?.outcome?.stage ?? stageReached(kit, sessions, statusesBefore(application.row, callbackRoot()));
   const upNext = applications.find((entry) => entry.n !== n && entry.next === "Check it and apply") ?? null;
-  const reason = offered && application.offer ? reasonToGive(application, applications) : null;
+  const other = offered && application.offer ? reasonToGive(application, applications) : null;
+  const reason = other && !hasHeard(kit?.offer, other) ? other : null;
   // The letter, the answers and the messages are the user's to send, so they show exactly as saved.
   const ask = typeset((await questions()).studyQuestion(application, callbackRoot()));
   const permit = (await sponsor()).permitWords(kit?.evaluation?.where, readLocation());

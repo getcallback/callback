@@ -97,12 +97,13 @@ test('what an offer ties them to is found among its clauses, and a project of th
   const terms = (list, projects) => offerFigures({ package: offer({}), clauses: list }, { today: day, projects }).terms;
   assert.deepEqual(terms(clauses), { compete: 'About After you leave.', on_call: 'About Nights.', own_work: 'About Side work.' });
   assert.deepEqual(terms([clause('Duties', 'After your first month you will work with two teams.')]), { compete: null, on_call: null, own_work: null });
+  assert.equal(terms([clause('Who owns your own projects', 'You keep the rights to projects you started before.')]).own_work, 'About Who owns your own projects.');
   const lampion = [clause('Who owns Lampion', 'Lampion stays yours.')];
   assert.equal(terms(lampion, ['Lampion']).own_work, 'About Who owns Lampion.');
 
   const own = (over, projects = ['Lampion']) => ownProject({ text: 'Side work needs our agreement.', clauses, settle: [], ...over }, projects);
   assert.match(own().why, /^About Side work\. Ask for their yes to Lampion in writing/);
-  assert.deepEqual([own({}, []), own({ text: 'Lampion stays yours.' }), own({ settle: [{ what: 'Your work on Lampion', why: '' }] }), own({ clauses: lampion })], [null, null, null, null], 'no project, or it is settled or asked already');
+  assert.deepEqual([own({}, []), own({ text: 'Lampion stays yours.' }), own({ settle: [{ what: 'Your work on Lampion', why: '' }] }), own({ clauses: lampion }), ...['What you build in your own time stays yours.', 'You keep the rights to projects you started before.'].map((says) => own({ clauses: [{ ...clauses[0], says }] })), own({ promised: [{ promise: 'Lampion is no problem', note: 'The offer asks for a yes in writing.' }] })], [null, null, null, null, null, null, null], 'no project, or it is settled or asked already');
 });
 
 test('no variable pay is an answer, and not the same as an offer that leaves it out', () => {
@@ -166,6 +167,8 @@ test('a new version of an offer says what is better, what is worse, what is new 
     ['Still missing', 'What the stock is worth'], ['Still missing', 'The day you start'], ['Still missing', 'Your notice to leave them'], ['Still missing', 'Two days at home'],
   ]);
   assert.equal(changes[0].why, '₹52 lakh. It was ₹48 lakh, so that is ₹4 lakh more.');
+  const told = version(`We have money for a year.\n\nThe offer before this message. It still holds, except for what the message changes:\n\n${first.text}`, first.package, [['Their money', 'We have money for a year.'], ['Work elsewhere', 'You join no company in the same business for a year.']]);
+  assert.deepEqual(offerChanges(told, second).filter(({ state }) => state === 'Gone').map(({ what }) => what), ['The whole package', 'Work elsewhere'], 'what stood only in an email is not gone from the letter');
   assert.equal(changes[1].why, '28 January. It was 25 January, so that is 3 days later.');
   assert.equal(offerChanges(second, first).find(({ what }) => what === 'Fixed pay, a year').state, 'Worse');
   assert.deepEqual(offerChanges(second, second).filter(({ state }) => state !== 'Still missing'), [], 'the same version changes nothing');

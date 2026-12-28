@@ -48,6 +48,14 @@ export function useVoice() {
     return () => { window.removeEventListener("pagehide", stop); stop(); };
   }, [stop]);
 
+  // Escape stops it wherever they are, as it stops the microphone.
+  useEffect(() => {
+    if (!speaking) return;
+    const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") stop(); };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [speaking, stop]);
+
   const say = useCallback((words: string) => {
     stop();
     setFailed(false);

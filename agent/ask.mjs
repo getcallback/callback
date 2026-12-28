@@ -32,7 +32,7 @@ async function jobAt(company, n, root) {
   const best = jobs.filter((job) => known.jobs.includes(job.id) && ['best', 'stretch', 'applied'].includes(viewOf(job))).sort((a, b) => (b.score ?? 0) - (a.score ?? 0))[0];
   const row = applications.find((entry) => (n ? entry.n === String(Number(n)) : entry.job_id === best?.id));
   if (!row) return best ? { ...best, applied: null } : null;
-  return { n: row.n, id: row.job_id, url: row.url, title: row.title, applied: ['ready', 'looked'].includes(row.stage) ? null : row.applied === row.date ? 'They have applied.' : `They applied on ${dayWords(row.applied)}.` }; // `date` is the day of the study
+  return { n: row.n, id: row.job_id, url: row.url, title: row.title, applied: ['ready', 'looked'].includes(row.stage) ? null : row.unsent ? '' : row.applied === row.date ? 'They have applied.' : `They applied on ${dayWords(row.applied)}.` }; // `date` is the day of the study
 }
 
 const text = { type: 'string' };

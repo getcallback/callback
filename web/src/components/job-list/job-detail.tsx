@@ -13,10 +13,11 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { PersonLink } from "@/components/ui/person-link";
 import { WORTH_APPLYING } from "@/lib/applications.mjs";
 import type { AgentJob, Person, Question } from "@/lib/agent/types";
-import { dayWords, midSentence } from "@/lib/interviews/words.mjs";
+import { dayWords, onDay } from "@/lib/interviews/words.mjs";
 import { STOPPED } from "@/lib/stopped";
 import { send } from "@/components/you/post";
 import { ended } from "@/lib/typeset.mjs";
+import { whenBack } from "@/lib/when-back.mjs";
 import { Questions } from "@/components/today/questions";
 import { placeName } from "@/lib/you/start.mjs";
 import { KnownPeople } from "@/components/you/known-people";
@@ -62,9 +63,6 @@ function facts(job: AgentJob, country: string): [string, string][] {
 
 /** The second click of a double click lands on the next job's button, so the job after one passed on ignores its first moments. */
 const SETTLE_MS = 500;
-
-/** On the day it was, in a sentence: "yesterday", "on Fri, 12 Dec". */
-const onThe = (at: string) => midSentence(dayWords(new Date(at).toLocaleDateString("en-CA"))).replace(/^(?!to|yes)/, "on ");
 
 /** `unsaved`: why passing on it, or bringing it back, did not save. `back`: the list this job was just brought back to. `before`: what became of the job they passed on or put right before this one. `saved`: what they put right about this one, and `said` when. `onNext`: opens the job after this one, when there is one. */
 export function JobDetail({ row, country, onPass, onApplied, unsaved, onSay, before, saved, said, back, onNext }: { row: JobRow; country: string; onPass: (row: JobRow, done: boolean) => Promise<void>; onApplied: (row: JobRow, application: string) => void; unsaved: string | null; onSay: (row: JobRow, kind: Wrong) => Promise<string | null>; before: React.ReactNode; saved: React.ReactNode; said?: string; back: string | null; onNext: (() => void) | null }) {
@@ -176,7 +174,7 @@ export function JobDetail({ row, country, onPass, onApplied, unsaved, onSay, bef
       {back && <Note kind="good" title={`This job is back in ${back}.`} />}
       {(unsaved ?? refused) && <Note kind="problem" title={(unsaved ?? refused)!} />}
       {failed && <Note kind="problem" title="I could not finish getting this ready.">{prepare!.error}</Note>}
-      {waiting && <Note title={prepare!.error!} action={<SwitchAccount />}>This starts by itself when it is back.</Note>}
+      {waiting && <Note title={prepare!.error!} action={<SwitchAccount />}>This starts by itself {whenBack(prepare!.error)}.</Note>}
       {problem && <Note kind="problem" title={problem} action={<Button size="sm" variant="secondary" onClick={() => setTries((n) => n + 1)}>Try again</Button>} />}
       {!detail && !problem && <div className="space-y-4" aria-label="Loading the job"><Skeleton className="h-6 w-4/5" /><Skeleton className="h-6 w-3/5" /><Skeleton className="h-40 w-full" /></div>}
       {detail?.client && <ClientNote client={detail.client} />}
@@ -221,7 +219,7 @@ function Reading({ detail: { job, how, ask, post, known, people, before }, n, co
   // Nobody can have this one any more.
   if (job.view === "closed") return <>
     <div className="space-y-4">
-      <p>{/^You told me/.test(trust.reasons[0]) ? ended(trust.reasons[0]) : `This was closed when I last looked${job.opened ? `, ${onThe(job.opened)}` : ""}.`}</p>
+      <p>{/^You told me/.test(trust.reasons[0]) ? ended(trust.reasons[0]) : `This was closed when I last looked${job.opened ? `, ${onDay(job.opened)}` : ""}.`}</p>
       {read && <p>{read.summary}</p>}
     </div>
     <WholePost post={post} />
@@ -239,7 +237,7 @@ function Reading({ detail: { job, how, ask, post, known, people, before }, n, co
   const real = (
     <section>
       <h3 className="text-lg font-semibold">{doubted ? "Check this first" : "Is it real?"}</h3>
-      {list([...trust.reasons, ...(job.copies > 1 ? [`I found it listed ${job.copies} times and kept the best one`] : []), ...(doubted && job.opened ? [`I last opened its page ${onThe(job.opened)}`] : [])], "mt-3 space-y-1 text-sm")}
+      {list([...trust.reasons, ...(job.copies > 1 ? [`I found it listed ${job.copies} times and kept the best one`] : []), ...(doubted && job.opened ? [`I last opened its page ${onDay(job.opened)}`] : [])], "mt-3 space-y-1 text-sm")}
       <div className="mt-3">{children}</div>
     </section>
   );

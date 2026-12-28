@@ -1,4 +1,5 @@
 import type { AgentJob, Company, Doubt, Person } from "@/lib/agent/types";
+import { dayWords } from "../../lib/interviews/words.mjs";
 import type { Known, Visa } from "@/lib/you/types";
 
 export type Signal = { signal: string; date: string | null; url: string; why: string; who: string | null; whoUrl: string };
@@ -40,11 +41,7 @@ export function toRow(company: CompanyRecord, jobs: Map<string, AgentJob>): Comp
   };
 }
 
-/** "13 Dec 2026", or the text itself when it is not a date. */
-export function dayWords(date: string | null, year = true): string {
-  const at = Date.parse(date ?? "");
-  if (Number.isNaN(at)) return date ?? "";
-  return new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", ...(year ? { year: "numeric" } : {}), ...(date!.length === 10 ? { timeZone: "UTC" } : {}) }).format(at);
-}
+/** "Sun 13 Dec", or the text itself when it is not a day. */
+export const dateWords = (date: string | null) => (/^\d{4}-\d\d-\d\d/.test(date ?? "") ? dayWords(date!) : date ?? "");
 
 export const siteName = (url: string) => (URL.canParse(url) ? new URL(url).hostname.replace(/^www\./, "") : url);

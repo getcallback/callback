@@ -86,7 +86,7 @@ export type Company = {
 export type Work = {
   id: string; kind: string; subject: string; label: string; status: "queued" | "running" | "waiting" | "done" | "failed"; step: string | null;
   addedAt: string; startedAt?: string; endedAt?: string; /** Why it failed, or what it waits for. */ error?: string | null; /** They stopped it themselves. */ stopped?: boolean; /** It failed, and trying again cannot help. */ final?: boolean; /** They have opened what came of it. */ seen?: boolean; resets?: string | null; result?: Record<string, unknown> | null;
-  /** What was asked for, as it was sent. */ input?: { wish?: string; said?: string; remind?: boolean; name?: string; auto?: boolean; /** What I read is their notes of a phone call. */ call?: boolean } | null;
+  /** What was asked for, as it was sent. */ input?: { text?: string; wish?: string; said?: string; remind?: boolean; name?: string; auto?: boolean; /** What I read is their notes of a phone call. */ call?: boolean } | null;
 };
 
 /** Another company is still deciding: the day this one wants an answer, the day to ask for, and who the others are. */
@@ -95,7 +95,7 @@ export type MoreTime = { by: string; until: string; others: string[]; /** Who el
 export type Stage = "offer" | "interview" | "applied" | "ready" | "looked" | "closed";
 
 export type Application = {
-  n: string; row: string; report_link: string; job_id: string | null; url: string; company: string; title: string; date: string; /** The day they applied. */ applied: string; status: string;
+  n: string; row: string; report_link: string; job_id: string | null; url: string; company: string; title: string; date: string; /** The day they applied. */ applied: string; /** Nobody told me that it went out, as after a call about a job I only studied: `applied` is then the day of the study. */ unsent: boolean; status: string;
   score: number | null; words: string | null; rescored: Rescored; stage: Stage; next: string; has_cv: boolean; unanswered: number;
   /** The next move is the user's. */
   yours: boolean;
@@ -133,6 +133,8 @@ export type Application = {
   no_answer: boolean; put_aside: string | null;
   /** Who there to write to before this one goes, once they asked me to say so. */
   write_first: { name: string; written: boolean } | null;
+  /** I read its CV as the hiring manager, and as it is now they would say no. */
+  weak: boolean;
   /** The times they offer, while none is picked. `theirs`: in the company's own words. `there`: as `interview_there`. `taken`: who has the user then. */
   times: { on: string; at: string; theirs: string; there?: string | null; taken: string | null }[] | null;
   /** That message is written and waits to be sent. */
@@ -150,7 +152,7 @@ export type Application = {
   /** They work at this company now, so its offer is for staying. */
   keeps: boolean;
   /** Who waits for whom, and since when. `line` says it whole, `since` only the last thing that happened. */
-  waits: { on: "you" | "them" | null; since: string | null; line: string } | null;
+  waits: { on: "you" | "them" | null; since: string | null; line: string; /** What went out last asks for more time. */ time?: boolean } | null;
   /** `at` of my newest message, while it has not gone out. */
   draft: string | null;
   /** Beside an offer: my reply about their test, by its time, while it has not gone out. */
@@ -191,11 +193,11 @@ export type Signs = { level: "none" | "caution" | "warning"; rounds: number; sig
 /** `by`: only for `sooner`, the day they have to answer the offer they have, when somebody named one. */
 type NextMessage = { purpose: "reply" | "follow_up" | "thank_you" | "chase" | "withdraw" | "sooner"; on: string; why: string; by?: string };
 
-export type Message = { subject: string | null; body: string; doubts?: Doubt[]; purpose: string; /** It says that they stay in their job. */ stays?: boolean; channel: string; to: string | null; /** `to` is a name from the web, and they have never been in touch. */ found?: boolean; by?: string; at: string; /** How many messages had gone out when I wrote it. Missing on older ones. */ logged?: number; /** What they promised, and the place in the words where I left a gap for it. */ keeps?: { what: string; before: string; after: string }[] };
+export type Message = { subject: string | null; body: string; doubts?: Doubt[]; purpose: string; /** It says that they stay in their job. */ stays?: boolean; channel: string; to: string | null; /** `to` is a name from the web, and they have never been in touch. */ found?: boolean; /** It says that the CV is attached. */ cv?: boolean; by?: string; at: string; /** How many messages had gone out when I wrote it. Missing on older ones. */ logged?: number; /** What they promised, and the place in the words where I left a gap for it. */ keeps?: { what: string; before: string; after: string }[] };
 
 /** What a company wrote, as I read it. `kept` once the user saved what it sets. */
 export type Reply = {
-  /** It is no message, but the user's own notes of a phone call. The rest of this line is only on one of those. */ call?: boolean; /** They told the company no on it. */ declined?: boolean; facts?: { about: "pay" | "rounds" | "job"; says: string; quote: string }[]; /** The pay they named on it. */ told_pay?: string;
+  /** It is no message, but the user's own notes of a phone call. The rest of this line is only on one of those. */ call?: boolean; /** They told the company no on it. */ declined?: boolean; /** The company it was about, when that is not this one. */ elsewhere?: string; facts?: { about: "pay" | "rounds" | "job"; says: string; quote: string }[]; /** The pay they named on it. */ told_pay?: string;
   at: string; /** The day the message itself names as its own. */ dated?: string | null; text: string; from: string | null; /** The name under it. Not on one read before I looked for it. */ signed?: string | null; kind: "interview" | "test" | "offer" | "rejection" | "question" | "receipt" | "other"; /** Not on one read before I looked for it. */ scam?: boolean; /** Somebody else wrote it in their name. */ posed?: boolean; status: string | null; meaning: string; quote: string;
   interview: Interview | null; test: { what: string; hand_in: string | null; on: string | null; at: string | null } | null;
   /** The first day at work they say is settled, when it is not the one I have. */ start_on?: { on: string; quote: string }; hear_by: string | null; answer_by?: string | null; answer_at?: string | null; asks: string[]; /** What in it goes against their limits, in sentences. */ against?: string[]; answer: boolean; clash: string | null; kept: string | null; /** A clear no, saved as it came. */ by_itself?: true; /** What a no says about how it ended. Not on one read before I asked. */ ended?: { talked: boolean; reason: string | null; quote: string | null };
@@ -244,6 +246,7 @@ export type Kit = {
     at?: string; text: string; promised: { promise: string; state: string; note: string }[]; summary: string;
     clauses: { about: string; says: string; quote: string }[]; questions_for_them: string[]; lawyer_questions: string[]; reply: string; /** What else the reply asks for. Not on one read before I listed it. */ settle?: { what: string; why: string }[];
     /** The reply with their other offer as a reason, once they agreed to it. */ lever?: Reason & { reply: string; doubts?: Doubt[] };
+    /** The reason that an earlier reply gave them. */ heard?: { n: string; better: string | null };
     /** Claims in the reply that their history does not hold. */ doubts?: Doubt[];
   };
 };
@@ -274,7 +277,7 @@ type PayFound = { low: number; high: number; who: "company" | "similar"; apart?:
 export type PayFigure = PayFound & { what: string; url: string; site: string; currency: string; covers: "fixed" | "total" | "unclear"; reports: number | null; as_of: string | null; job?: string; open?: boolean };
 /** What to say about pay on the first call. `on`: the day I looked, null before that. `post.say`: null when I cannot tell what its words come to. `too_far`: I had a figure, and it was more than one and a half times what the post pays, or what they want. */
 export type PayTalk = {
-  number: number | null; say: string | null; currency: string | null; sure: "post" | "good" | "some" | "similar" | "mixed" | "none"; post: { words: string; say: string | null } | null; fixed: PayFound | null; total: PayFound | null;
+  number: number | null; say: string | null; currency: string | null; sure: "post" | "good" | "some" | "similar" | "mixed" | "none"; post: { /** They said it on the phone, and it is not in the post. */ heard?: boolean; words: string; say: string | null } | null; fixed: PayFound | null; total: PayFound | null;
   on: string | null; place: string | null; figures: PayFigure[]; links: { site: string; url: string }[]; must_tell: { law: string; says: string; url: string } | null; sentence: string; /** The pay they named in an interview. */ told: string | null; now_line: string | null; warn: "under" | "over" | null; too_far: "post" | "goal" | null;
 };
 

@@ -29,7 +29,7 @@ export function Field({ label, hint, error, empty, children, className }: { labe
   );
 }
 
-export function Input({ className, ...props }: React.InputHTMLAttributes<HTMLInputElement>) {
+export function Input({ className, ...props }: React.ComponentProps<"input">) {
   return <input className={cn(control, "h-11", className)} {...props} />;
 }
 

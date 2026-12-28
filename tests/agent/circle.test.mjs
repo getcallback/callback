@@ -20,7 +20,7 @@ const DAY = localToday();
 const day = (n) => plus(DAY, n);
 put('cv.md', '# CV -- Tara Quill\n\n## Work Experience\n\n### Kitebird Labs -- Bengaluru\n\n**Senior Engineer**\nMar 2024 - Now\n\n- Cut wrong answers from 14% to 3%\n');
 put('modes/_profile.md', '## Your Target Roles\n\nSearch and assistants, in a small team\n\n## Your Comp Targets\n\n- **Walk-away:** ₹42 lakh fixed. Never tell an employer that.\n');
-put('config/profile.yml', 'candidate:\n  full_name: Tara Quill\ncompensation:\n  minimum: ₹42 lakh fixed\n');
+put('config/profile.yml', 'candidate:\n  full_name: Tara Quill\n  email: tara@example.com\n  linkedin: https://www.linkedin.com/in/example/\ncompensation:\n  minimum: ₹42 lakh fixed\n');
 const NOTE = { subject: 'A small question', message: 'Hi Noor, we built search together at Fernway. I am looking for my next job, in search and assistants. Do you know a team that needs that?' };
 const seen = {};
 const says = (written) => async ({ check, prompt, system, schema }) => { Object.assign(seen, { wrong: check(written), prompt, system, fields: Object.keys(schema.properties) }); return written; };
@@ -88,6 +88,7 @@ test('an answer leads on: a job for the list, the next person, and a text to pas
   assert.equal(seen.wrong, null);
   assert.deepEqual(made, { friend: 'Noor Ashby', links: ['https://kite.example/jobs/7'] });
   assert.deepEqual((await writeNote({ name: 'Noor Ashby', said }, root, says(answer))).links, [], 'a second try adds no job twice');
+  assert.equal(of('Noor Ashby').draft.forward, 'Tara Quill builds search and cut wrong answers from 14% to 3%.\ntara@example.com, linkedin.com/in/example', 'whoever it is passed on to knows where to answer');
   assert.deepEqual([of('Omar Finch').through, of('Omar Finch').how, of('Omar Finch').company], ['Noor Ashby', '', 'Kite']);
   markNoteSent('Noor Ashby', root);
   await writeNote({ name: 'Omar Finch' }, root, says({ subject: 'x', message: 'Hi Omar, Noor Ashby gave me your name. Do you know a team that needs search?' }));

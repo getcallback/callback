@@ -44,6 +44,7 @@ A changed prompt, model or schema needs the matching check, once before the chan
 | `node tests/agent/quality-study.mjs` | Whether a job is worth it, each studied three times | 30 |
 | `node tests/agent/quality-write.mjs` | The CV and the letter | 12 |
 | `node tests/agent/quality-code.mjs` | Judging code in an interview | 24 |
+| `node tests/agent/quality-call.mjs` | Notes of a phone call | 3 |
 
 An answer that fails our own checks is asked for again, so a run can take two or three times as many calls. Each run is kept in a folder git ignores (`tests/agent/quality-results.mjs` says where) and says what is different from the run before it.
 

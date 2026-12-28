@@ -118,7 +118,7 @@ export function moveItem(cv, item, to) {
   return { cv: setAt(from, list, next), item: `${list}.${to}` };
 }
 
-/** A job keeps one empty bullet, so there is always a line to click. A section of ours is hidden with all that is in it, and one of theirs goes. @param {Cv} cv */
+/** A job keeps one empty bullet, and the page one empty job, so there is always a line to click. A section of ours is hidden with all that is in it, and one of theirs goes. @param {Cv} cv */
 export function removeItem(cv, item) {
   const { list, at } = placeOf(item);
   if (list === "order") {
@@ -126,6 +126,7 @@ export function removeItem(cv, item) {
     return cv.more?.some(({ id }) => id === key) ? { ...cv, more: cv.more.filter(({ id }) => id !== key) } : { ...cv, hidden: [...(cv.hidden ?? []), key] };
   }
   const next = getAt(cv, list).filter((_, n) => n !== at);
+  if (item === "experience.0" && !next.length) return ["role", "company", "location", "dates", "context"].reduce((page, key) => setRuns(page, `${item}.${key}`, []), setAt(cv, `${item}.bullets`, [""]));
   return setAt(cv, list, next.length || !/^experience\.\d+\.bullets$/.test(list) ? next : [""]);
 }
 
@@ -167,13 +168,27 @@ export function splitBullet(cv, item, offset) {
   return next && { ...next, cv: setRuns(next.cv, next.item, right) };
 }
 
+/**
+ * Lines from the clipboard, at a place in a bullet: each is a bullet, the first after what stands before that place. What stands after it follows the last one, or is a bullet of its own when they copied whole lines (`apart`).
+ * @param {Cv} cv @param {string} item @param {number} offset @param {import("./types").Run[][]} lines @param {boolean} apart @returns {{ cv: Cv, item: string, offset: number }} where the caret goes
+ */
+export function putLines(cv, item, offset, lines, apart) {
+  const [before, after] = cut(runsAt(cv, item), offset);
+  const all = lines.map((line, n) => [...(n ? [] : before), ...line, ...(n === lines.length - 1 && !apart ? after : [])]);
+  let last = { cv: setRuns(cv, item, all[0]), item };
+  for (const line of [...all.slice(1), ...(apart && after.length ? [after] : [])]) { const put = addAfter(last.cv, last.item); last = { ...put, cv: setRuns(put.cv, put.item, line) }; }
+  const { list, at } = placeOf(item);
+  return { cv: last.cv, item: `${list}.${at + lines.length - 1}`, offset: (lines.length === 1 ? offset : 0) + lines.at(-1).reduce((sum, { text }) => sum + text.length, 0) };
+}
+
+const SPACE = { text: " ", bold: false, em: false, href: null, look: null };
 /** Backspace at the start of a bullet: it joins the one above. @param {Cv} cv */
 export function joinWithPrevious(cv, item) {
   const { list, at } = placeOf(item);
   if (at === 0) return null;
   const [above, below] = [runsAt(cv, `${list}.${at - 1}`), runsAt(cv, item)];
   const words = above.map((run) => run.text).join("");
-  const space = words && below.length && !/\s$/.test(words) ? [{ text: " ", bold: false, em: false, href: null, look: null }] : [];
+  const space = words && below.length && !/\s$/.test(words) ? [SPACE] : [];
   const without = removeItem(setRuns(cv, item, []), item); // its looks go with it
   return { cv: setRuns(without, `${list}.${at - 1}`, [...above, ...space, ...below]), item: `${list}.${at - 1}`, offset: words.length + space.length };
 }
@@ -182,6 +197,29 @@ export function joinWithPrevious(cv, item) {
 export function putIn(cv, path, start, end, runs) {
   const [before, rest] = cut(runsAt(cv, path), start);
   return setRuns(cv, path, [...before, ...runs, ...cut(rest, end - start)[1]]);
+}
+
+// Word puts a tab after the mark of a list. "3. Platz" with a space is a third place, and "§ 15a" is a law.
+const MARK = /^\s*(?:[•▪▫‣◦●○■□➢✓·]\s*|§\t\s*|[-–—*]\s+|o\t\s*|(?:\d{1,2}|[a-z])[.)]\t\s*)/i;
+/** The lines of a text from elsewhere, without the marks of a list, as Word and a web page put them there. @param {string} text @returns {string[]} */
+export const pastedLines = (text) => text.split(/\r?\n/).map((line) => line.replace(MARK, "").replace(/\s+/g, " ")).filter((line) => line.trim());
+
+const inWord = (char) => /[\p{L}\p{N}]/u.test(char ?? "");
+/** Words they drag to another place, in their line or in another. A space goes and comes with them, so no two words stand together and none stand two spaces apart. Null when they land where they were. @param {Cv} cv @param {{ path: string, start: number, end: number }} part @param {string} to the line @param {number} at the place in it @returns {{ cv: Cv, start: number, end: number } | null} */
+export function moveWords(cv, { path, start, end }, to, at) {
+  if (to === path && at >= start && at <= end) return null;
+  const [from, line] = [path, to].map((where) => runsAt(cv, where).map((run) => run.text).join(""));
+  const words = cut(cut(runsAt(cv, path), start)[1], end - start)[0];
+  const after = from[end] === " " && (!start || from[start - 1] === " ");
+  const before = !after && start > 0 && from[start - 1] === " " && (end === from.length || /[,.;:!?)\]]/.test(from[end]));
+  const [first, last] = [start - Number(before), end + Number(after)];
+  const whole = !(inWord(line[at - 1]) && inWord(line[at])); // and not into the middle of a word
+  // "40%" and "C++" are words too. Only a bracket and a comma stand close.
+  const space = (one, other) => (whole && /[^\s(\[]/.test(one ?? "") && /[^\s)\],.;:!?]/.test(other ?? "") ? [SPACE] : []);
+  const [left, right] = [space(line[at - 1], from[start]), space(from[end - 1], line[at])];
+  const spot = (to === path && at >= last ? at - (last - first) : to === path && at > first ? first : at) + left.length;
+  const put = putIn(putIn(cv, path, first, last, []), to, spot - left.length, spot - left.length, [...left, ...words, ...right]);
+  return { cv: put, start: spot, end: spot + end - start };
 }
 
 /** What moves as one with this line in it: the bullet itself, or the project it is the name of. Null for a line that stands alone. */
@@ -201,7 +239,8 @@ export function cutAcross(cv, parts) {
     next = /** @type {{ cv: Cv }} */ (joinWithPrevious(next, `${list}.${at + 1}`)).cv;
     return { cv: next, path: first.path, offset: first.start };
   }
-  const empty = (item) => { const it = getAt(next, item); return typeof it === "string" ? !it : Object.entries(it).every(([key, value]) => key === "was" || key === "url" || (Array.isArray(value) ? value.every((one) => !one) : !value)); };
+  const empty = (item) => { const it = getAt(next, item); return typeof it === "string" ? !it : Object.entries(it).every(([key, value]) => key === "was" || key === "url" || key === "location" || // it is not on the page where the top says it already
+     (Array.isArray(value) ? value.every((one) => !one) : !value)); };
   const bullets = parts.slice(1).map(({ path }) => path).filter(isBullet);
   const items = [...new Set(parts.slice(1).map(({ path }) => itemOf(path.replace(/\.bullets\.\d+$/, ""))).filter((item) => item && !isBullet(item)))];
   // From the end, so the numbers of what is still to go stay right.
@@ -257,6 +296,22 @@ export function lineSaying(cv, quote) {
   return best?.score >= 0.6 ? best.path : null;
 }
 
+const asSaid = (text) => plain(text).replace(/\s+/g, " ").replace(/ (?=[,.;:])/g, "").trim();
+/** Whether a claim is the whole of a line, or whole sentences or a whole skill of it. @param {string} text @param {string} claim */
+export function holds(text, claim) {
+  const [line, part] = [asSaid(text), asSaid(claim).replace(/[.!?]+$/, "")];
+  for (let at = part ? line.indexOf(part) : -1; at >= 0; at = line.indexOf(part, at + 1)) {
+    if (/(?:^|[.!?] |\| ?)$/.test(line.slice(0, at)) && /^(?:[.!?]*$|[.!?]+ | ?\|)/.test(line.slice(at + part.length))) return true;
+  }
+  return false;
+}
+/** The line that a claim I am not sure of stands in: I check a CV sentence by sentence and skill by skill, and the first line of a project with its name before it. @param {Cv} cv @param {string} claim @returns {string | null} */
+export function lineHolding(cv, claim) {
+  const named = (path, text) => { const [, n, first] = path.match(/^projects\.(\d+)\.(description|bullets\.0)$/) ?? []; return first && (first === "description" || !cv.projects[n].description) ? `${cv.projects[n].name}: ${text}` : text; };
+  const badges = onPage(cv, "projects") ? (cv.projects ?? []).map(({ badge = "" }, n) => ({ path: `projects.${n}.badge`, text: badge })) : [];
+  return [...linesOn(cv), ...badges].find(({ path, text }) => holds(text, claim) || holds(named(path, text), claim))?.path ?? null;
+}
+
 /** Whether a need stands only in a list of words there. That a tool is named proves no work with it. @param {string | null} path what `lineSaying` found */
 export const onlyListed = (path) => /^(?:skills|competencies)\./.test(path ?? "");
 
@@ -278,6 +333,8 @@ const allSites = (value) => (value && typeof value === "object" ? { url: tidy(va
 /** The facts they changed on the page: those that are not what they were when they began. @param {string} kind @param {any} entry @returns {Record<string, any>} */
 const changedFacts = (kind, entry) => (entry?.was && typeof entry.was === "object" ? Object.fromEntries(FACTS[kind].filter((fact) => JSON.stringify(allSites(entry[fact])) !== JSON.stringify(allSites(entry.was[fact]))).map((fact) => [fact, allSites(entry[fact])])) : {});
 
+/** The only job, after they took it off: its place stays on the page, with nothing in it. @param {any} entry */
+const isBlank = (entry) => Object.entries(entry).every(([key, value]) => key === "was" || (Array.isArray(value) ? value.every((one) => !tidy(one)) : typeof value === "string" && !tidy(value)));
 /** @param {Cv} sent */
 const contactIn = (sent) => { const { name, ...others } = changedFacts("candidate", sent.candidate); return name ? { name, ...others } : others; }; // nobody has no name
 
@@ -287,6 +344,7 @@ const contactIn = (sent) => { const { name, ...others } = changedFacts("candidat
  */
 export function factsIn(sent) {
   const entries = ["experience", "education", "certifications"].flatMap((kind) => list(sent[kind]).flatMap((entry, n) => {
+    if (isBlank(entry)) return [];
     const now = changedFacts(kind, entry);
     const [fact] = Object.keys(now);
     return fact ? [{ path: `${kind}.${n}.${fact}`, kind, was: tidyAll(entry.was, FACTS[kind]), now }] : [];
@@ -336,7 +394,7 @@ export function withEdits(stored, sent, known, { unsaved = false } = {}) {
     const first = (entry) => ({ ...entry, ...entry.was });
     const named = new Set(list(sent[kind]).map((entry) => keyOf(kind, first(entry))));
     const unnamed = (stored[kind] ?? []).filter((entry) => !named.has(keyOf(kind, entry)));
-    return list(sent[kind]).flatMap((entry) => {
+    return list(sent[kind]).filter((entry) => unsaved || !isBlank(entry)).flatMap((entry) => {
       const was = first(entry);
       const found = there.get(keyOf(kind, was));
       if (found) return [[entry, found]];

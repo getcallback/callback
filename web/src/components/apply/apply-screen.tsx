@@ -12,11 +12,13 @@ import { Section } from "@/components/ui/page";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { Application } from "@/lib/agent/types";
 import { AI_IS_THEIRS } from "@/lib/apply/ai-directed-field.mjs";
+import { fillPress } from "@/lib/apply/fill-press.mjs";
 import type { ApplyQuestion, ApplyState } from "@/lib/apply/types";
 import { cn } from "@/lib/cn";
 import { say } from "@/lib/keep-focus";
 import { whyNotSaved } from "@/lib/stopped";
 import { focusHere } from "@/lib/use-opener";
+import { whenBack } from "@/lib/when-back.mjs";
 import { spoken } from "@/lib/typeset.mjs";
 import { Doubts } from "@/components/applications/words";
 import { unnamed } from "@/lib/applications.mjs";
@@ -41,7 +43,7 @@ function stopWords({ code, name }: { code: string; name?: string }, site: string
     case "no-form": case "listing-page": return { title: "I could not find the form", text: `The post does not lead to a form I can read. ${byHand}`, again: "Look again" };
     case "no-browser": return { title: "I need Google Chrome for this", text: "Install Google Chrome, then try again. I open the form in it.", again: "Try again" };
     case "no-link": case "bad-link": return says ? { title: "Their post gives an address to write to", text: `It says: “${says}” Everything you need is below, ready to copy. When you have sent it, tell me here.` } : { title: "I have no link to their form", text: `Find the job on the company’s own site. ${byHand}` };
-    case "claude": return { title: name!, text: `The post does not open their form by itself, and I need Claude to find it. Open the form again when it is back. ${byHand}`, again: "Try again" };
+    case "claude": return { title: name!, text: `The post does not open their form by itself, and I need Claude to find it. Open the form again ${whenBack(name)}. ${byHand}`, again: "Try again" };
     case "profile": return { title: "I cannot read one of your files", text: `Nothing is lost. There is a mistake in ${name}. Open that file in a text editor, correct it, save it, then try again.`, again: "Try again" };
     case "untrue": return { title: "Your CV is not ready any more", text: "You put something right after I opened this form, and your CV does not say it yet, so I closed the form with nothing in it." };
     case "closed": return { title: "The form’s window was closed", text: "Your answers are saved. Open the form again to go on.", again: "Open it again" };
@@ -66,11 +68,11 @@ const BY_HAND = "What forms like this ask is below, ready to copy.";
 /** What became of a page after the first. The window is theirs, and it is open in each of these. */
 function laterWords({ code, name }: NonNullable<ApplyState["later"]>, more: boolean, typed: number, left: number): { heading: string; text: string } {
   switch (code) {
-    case "nothing": return { heading: "I see nothing new to fill in", text: "Press Next in the form first. When its next page is open, press the button here again. If it was the last page, check it and press Submit there." };
-    case "sign-in": return { heading: "This page wants you to sign in", text: `I never do that for you. Sign in there and go on to the next page, then press the button here again. ${BY_HAND}` };
+    case "nothing": return { heading: "I see nothing new to fill in", text: "Press Next in the form first, then tell me here. If it was the last page, check it and press Submit there." };
+    case "sign-in": return { heading: "This page wants you to sign in", text: `I never do that for you. Sign in there and go on to the next page, then tell me here. ${BY_HAND}` };
     case "refused": return { heading: `The form went on to ${name}`, text: `I never fill in forms there, so this part is yours. ${BY_HAND} When you have submitted it, tell me here.` };
-    case "moved": return { heading: "The page changed while I was reading it", text: "So I typed nothing. When it is the page you want, press the button again." };
-    case "untrue": return { heading: "Your CV is not ready any more", text: "You put something right after I opened this form, and your CV does not say it yet. So I typed nothing on this page." };
+    case "moved": return { heading: "The page changed while I was reading it", text: "So I typed nothing. When it is the page you want, I can fill it in." };
+    case "untrue": return { heading: "Your CV is not ready any more", text: "You put something right after I opened this form, and your CV does not say it yet. So I typed nothing on this page. Try again when your CV is ready." };
     case "failed": return { heading: "I could not fill in this page", text: `I pressed nothing there. Try once more, or do this page yourself. ${BY_HAND}` };
   }
   const then = more ? "Then press Next there yourself. When the page after it is open, I can fill in that one too." : "Then press Submit there. Keep this page open: when theirs thanks you, I save that you applied.";
@@ -253,17 +255,20 @@ export function ApplyScreen({ application, says }: { application: Application; /
     const inForm = questions.filter((q) => (q.value || (later && !q.yours)) && !q.missed);
     const refused = state.cv.state === "refused";
     const more = state.notes.includes("multi-step");
-    const goOn = state.shown && !state.closed && (more || state.next || Boolean(later?.code));
+    const fill = fillPress(state);
     const { heading, text } = state.closed ? { heading: "The form’s window is closed", text: "If you pressed Submit, tell me. If you did not, I can open the form again." }
       : !state.shown ? { heading: refused ? "The form did not take your CV" : "Some answers did not go in", text: refused ? "The rest is filled in. Attach the CV below yourself, then check the form and press Submit." : "The rest is filled in. Finish what is below in the form, then press Submit there." }
+      : state.next && (!later?.code || later.code === "nothing") ? { heading: "The next page is open", text: "I can fill in this one too. I never press Next or Submit." }
       : later ? laterWords(later, more, inForm.filter((q) => q.value).length, todo.length + differs.length)
       : { heading: more ? "The first page is filled in, and not sent yet" : "Your form is filled in, and not sent yet", text: `${/^(unasked|missing)$/.test(state.cv.state) ? "Your CV is not attached. " : ""}${state.questions.some((q) => q.letter === "refused") ? "Your letter is not attached. " : ""}${more ? "Check it in the other window and press Next there. When the next page is open, I can fill in that one too." : "Check the form in the other window and press Submit there. Keep this page open: when theirs thanks you, I save that you applied."}` };
-    const show = goOn ? other : main;
+    const show = fill?.first ? other : main;
+    const fillIn = fill && (fill.first ? main : other)(fill.label, () => void run({ do: "next" }));
     return (
       <>
         <Header application={application} heading={heading} text={text}>
-          {goOn && main("Fill in this page too", () => void run({ do: "next" }))}
+          {fill?.first && fillIn}
           {state.closed ? main("I submitted it", () => void submitted()) : show("Show me the form", () => void run({ do: "show" }))}
+          {!fill?.first && fillIn}
           {state.closed ? other("Open it again", () => void run({ do: "open" })) : state.shown && other("I submitted it", () => void submitted())}
         </Header>
         <Body key={phase}>

@@ -84,7 +84,7 @@ function Working({ look }: { look: Look }) {
 function Job({ first, look }: { first: First; look: Look }) {
   const { read, good: looked } = look;
   const looking = useLooking();
-  const { id, ready, unfinished, n, company, title, place, pay, permit, why, worry, url, study, cv, letter, doing, stopped, others } = first;
+  const { id, ready, unfinished, n, company, title, place, pay, permit, why, worry, url, study, cv, letter, weak, doing, stopped, others } = first;
   const good = ready || unfinished;
   /** The job came while they were writing an answer about their work. */
   const [writing, setWriting] = useState(false);
@@ -103,7 +103,7 @@ function Job({ first, look }: { first: First; look: Look }) {
   }
   return (
     <>
-      {good ? <p className="text-pretty text-quiet">{done && !doing && !halted && "Your first application is ready. "}I read {some(read, "post", "posts")}. This is the one I would start with.</p> : (
+      {good ? <p className="text-pretty text-quiet">{done && !doing && !halted && (weak ? "Your first application is written, and it needs a little more from you. " : "Your first application is ready. ")}I read {some(read, "post", "posts")}. This is the one I would start with.</p> : (
         <>
           <Title>Nothing fits you well yet</Title>
           <p className="mt-3 max-w-sentence text-pretty text-quiet">{read === 1 ? "I read 1 post, and it does not fit you well enough." : looked ? `I studied the best of the ${read} posts I read, and none fits you well enough.` : `I read ${read} posts and I would not send you to any of them.`} {looking && "I am looking further now, and what I find shows up in Jobs. "}{read !== 1 && "This one came closest."}</p>
@@ -119,7 +119,7 @@ function Job({ first, look }: { first: First; look: Look }) {
       <Facts className="mt-6 sm:grid-cols-names" facts={[["Place", place || "Not stated"], ["Pay", pay], ...(permit ? [["Work permit", permit] as [string, string]] : [])]} />
       {halted && <Stopped stopped={halted} again={["prepare", id, `${company}: application`]}>{halted.limit ? "What I have so far is saved. You can close this page and leave the computer on." : kept("What I have so far", halted)}</Stopped>}
       <div className="mt-6 flex flex-wrap gap-2 max-md:gap-x-4">
-        {good && <Link href={here} className={buttonVariants({ variant: doing || halted ? "secondary" : "primary" })}>{done ? "Check it and apply" : n ? "Open the application" : "Open the job"}</Link>}
+        {good && <Link href={done && weak ? `${here}#cv` : here} className={buttonVariants({ variant: doing || halted ? "secondary" : "primary" })}>{done ? weak ? "See what is missing" : "Check it and apply" : n ? "Open the application" : "Open the job"}</Link>}
         {others.count > 0 ? <Link href={`/jobs?view=${others.view}`} className={buttonVariants({ variant: good ? "secondary" : "primary", className: good ? "max-md:bg-transparent max-md:px-0 max-md:text-link" : undefined })}>See {others.view === "best" ? some(others.count, "other good job", "other good jobs") : `${others.count} more that ${others.count === 1 ? "comes" : "come"} close`}</Link> : !good && <Link href="/you#want" className={buttonVariants()}>Change what I look for</Link>}
       </div>
       {ready && <p className="mt-4 max-w-sentence text-pretty text-sm text-quiet">{study?.checked && `${real(study, url)} `}Nothing goes to {company} until you send it.</p>}
@@ -131,11 +131,11 @@ function Job({ first, look }: { first: First; look: Look }) {
 }
 
 /** What they need to apply, each part ticked and open to read as soon as it is written. */
-function Papers({ first: { n, company, cv, letter, answers, yours, doing } }: { first: First }) {
+function Papers({ first: { n, company, cv, letter, letter_unasked: unasked, answers, yours, doing } }: { first: First }) {
   const read = (part: string, say = "Read it") => <Link href={`/applications/${n}${part}`} className="link">{say}</Link>;
   const parts = [
     { done: Boolean(cv), words: cv ? <>{unnamed(`Your CV, written for ${company}.`)} {read("/cv")}</> : doing ? "Writing your CV for this job" : "Your CV for this job, not written yet" },
-    { done: letter, words: letter ? <>A letter. {read("#letter")}</> : doing ? "Writing a letter" : "A letter, not written yet" },
+    { done: letter, words: unasked ? "No letter, because their form has no place for one" : letter ? <>A letter. {read("#letter")}</> : doing ? "Writing a letter" : "A letter, not written yet" },
     { done: letter && yours > 0 ? null : letter, words: answers ? <>{[answers > yours && `${some(answers - yours, "answer", "answers")} for the form`, yours > 0 && `${some(yours, "question", "questions")} only you can answer`].filter(Boolean).join(", and ")}. {read("#answers", `${yours ? "Answer" : "Read"} ${(yours || answers) === 1 ? "it" : "them"}`)}</> : letter ? "No questions on the form that need an answer from me" : doing ? "Writing the answers for the form" : "The answers for the form, not written yet" },
   ];
   return (

@@ -40,17 +40,21 @@ export function rightAt(stored, sent, path, history) {
 }
 
 /** A job can do without these. */
-const CAN_GO = ["location", "description", "year"];
+export const CAN_GO = ["location", "description", "year"];
 /**
- * Their history with a fact of one job, school or certificate put right: only in the part above its first point, which says who and when. Null when no entry has the old facts, more than one has, or the old words do not stand there once.
+ * Their history with a fact of one job, school or certificate put right: only in the part above its first point, which says who and when. The same history when it says all of this already, their place and their marks too. Null when no entry has the old facts, more than one has, or the old words do not stand there once.
  * @param {string} history @param {Record<string, string>} was all its facts, as they were @param {Record<string, string>} now the ones that changed @returns {string | null}
  */
 export function factPutRight(history, was, now) {
   /** The words as the file may write them: any dash, any space, with or without bold. */
   const written = (/** @type {string} */ words) => new RegExp(`(?<![\\p{L}\\p{N}])${plain(words).trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s*-+\s*/g, "\\s*(?:-+|[–—])\\s*").replace(/ +/g, "\\s+")}(?![\\p{L}\\p{N}])`, "iu");
   const headOf = (/** @type {string} */ text) => { const [first, ...rest] = text.split("\n"); const point = rest.findIndex((line) => /^\s*[-*+•]\s/.test(line)); return [first, ...(point < 0 ? rest : rest.slice(0, point))].join("\n"); };
-  const known = Object.entries(was).filter(([fact]) => ["company", "role", "dates", "title", "org", "year"].includes(fact)).map(([, words]) => written(words));
-  const found = readHistory(history).flatMap(({ items }) => items).filter(({ text }) => known.every((words) => words.test(headOf(text))));
+  const saying = (/** @type {Record<string, string>} */ facts) => { const known = Object.entries(facts).filter(([fact, words]) => words && ["company", "role", "dates", "title", "org", "year"].includes(fact)).map(([, words]) => written(words)); return readHistory(history).flatMap(({ items }) => items).filter(({ text }) => known.every((words) => words.test(headOf(text)))); };
+  const found = saying(was);
+  // They put it right there first, and only the page is behind. "Senior Engineer" holds "Engineer", so what was there before may still seem to stand there.
+  const there = saying({ ...was, ...now }).filter(({ text }) => Object.values(now).every((words) => !words || written(words).test(text)));
+  const behind = (/** @type {string} */ text) => found.length > 0 && Object.entries(now).some(([fact, words]) => !words || (was[fact] && written(was[fact]).test(written(was[fact]).test(words) ? headOf(text).replace(new RegExp(written(words), "giu"), "\u0000") : headOf(text))));
+  if (there.length === 1 && !behind(there[0].text)) return history;
   if (found.length !== 1) return null;
   const [{ text }] = found;
   let head = headOf(text);

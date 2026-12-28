@@ -1,5 +1,11 @@
+// What an email program writes over a mail, in English, German, French, Spanish, Portuguese, Italian and Dutch.
+const headline = (names) => new RegExp(`^[*_]*(?:${names})[*_]*\\s?:[*_]*\\s*(.*)$`, 'i');
+const SUBJECT = headline('Subject|Betreff|Objet|Asunto|Assunto|Oggetto|Onderwerp');
+const FROM = headline('From|Von|De|Da|Van');
+const REST = headline('To|An|À|A|Para|Aan|B?Cc|Reply-To|Date|Sent|Datum|Gesendet|Envoyé|Fecha|Enviad[oa]|Data|Inviato|Verzonden');
+
 /**
- * Reads a reply the person pastes. "Subject:" and "From:" lines at the top are optional, and an empty line ends them.
+ * Reads a reply the person pastes. The lines of its head ("From:", "Betreff:") are optional, and the first other line ends them.
  * What the reply means is for classifyReply() in reply-matcher.mjs.
  */
 
@@ -9,19 +15,12 @@ export function parseFileInput(raw) {
   let from = '';
   let i = 0;
   while (i < lines.length) {
-    const subjMatch = /^Subject:\s*(.*)$/i.exec(lines[i]);
-    const fromMatch = /^From:\s*(.*)$/i.exec(lines[i]);
-    if (subjMatch) {
-      subject = subjMatch[1].trim();
-      i++;
-      continue;
-    }
-    if (fromMatch) {
-      from = fromMatch[1].trim();
-      i++;
-      continue;
-    }
-    break;
+    const [subjMatch, fromMatch] = [SUBJECT.exec(lines[i]), FROM.exec(lines[i])];
+    if (subjMatch) subject = subjMatch[1].trim();
+    else if (fromMatch) from = fromMatch[1].trim();
+    // Without a sender above it, "Date: Thursday" can be what they wrote.
+    else if (!(from && REST.test(lines[i]))) break;
+    i++;
   }
   if (lines[i] === '') i++; // skip a single blank header/body separator
   const body = lines.slice(i).join('\n').trim();

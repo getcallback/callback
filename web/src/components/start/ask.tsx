@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Check } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/field";
@@ -30,6 +30,9 @@ export function Ask({ q, busy, button, onAnswer, children }: { q: Question; busy
   // Kept in this browser until it is saved, so a reload in the middle of a sentence loses nothing.
   const [said, setSaid] = useDraft(`first-${q.id}`, undefined, q.said);
   const [ends, setEnds] = useState(q.day?.value ?? "");
+  // Half a day reads as an empty box, and that would mean that the permit has no end.
+  const dayBox = useRef<HTMLInputElement>(null);
+  const [half, setHalf] = useState(false);
   const hasDay = (value?: string) => Boolean(q.day && value && value !== "free");
   const [from, setFrom] = useState<string | null | undefined>(q.at);
   // I understood it from an earlier answer while this one was open. What they have started here stays.
@@ -51,6 +54,9 @@ export function Ask({ q, busy, button, onAnswer, children }: { q: Question; busy
   };
   const give = () => {
     if (busy) return;
+    const cut = hasDay(picked[0]) && Boolean(dayBox.current?.validity.badInput);
+    setHalf(cut);
+    if (cut) return;
     if (given) void send({ picked, said, ...(hasDay(picked[0]) && { ends }) });
     else setEmpty(true);
   };
@@ -67,7 +73,7 @@ export function Ask({ q, busy, button, onAnswer, children }: { q: Question; busy
         </div>
       )}
       {q.hint && <p className="-mt-2 mb-4 text-sm text-quiet">{q.hint}</p>}
-      {q.day && hasDay(picked[0]) && <Field label="If the permit you have now ends on a set day, which one?" hint={q.day.hint} className="mb-6 max-w-field"><Input type="date" value={ends} onChange={(event) => setEnds(event.target.value)} /></Field>}
+      {q.day && hasDay(picked[0]) && <Field label="If the permit you have now ends on a set day, which one?" hint={q.day.hint} error={half ? "I need the whole day: day, month and year." : undefined} className="mb-6 max-w-field"><Input ref={dayBox} type="date" max="9999-12-31" value={ends} onChange={(event) => { setEnds(event.target.value); setHalf(false); }} /></Field>}
       {q.box ? (
         <Say label={options.length ? `${q.ask} In your own words` : q.ask} placeholder={q.box} value={said} onChange={setSaid} onSend={give} note={false}>
           {(finish) => <><Button disabled={busy} onClick={() => { finish(); give(); }}>{button}</Button>{children}</>}

@@ -8,7 +8,7 @@ const root = process.env.CALLBACK_ROOT = mkdtempSync(path.join(tmpdir(), 'callba
 test.after(() => rmSync(root, { recursive: true, force: true }));
 mkdirSync(path.join(root, 'config'));
 writeFileSync(path.join(root, 'config', 'profile.yml'), "location: { country: India, city: 'Pune, Mumbai' }\ncompensation: { minimum: 36 LPA }\ncover_letter: { notice_period_days: 60 }\n");
-const { moreTime, payToAsk, readOffer, reasonToGive, replyWithReason, shortfall, withReason } = await import('../../agent/offer.mjs');
+const { hasHeard, heardOf, moreTime, payToAsk, readOffer, reasonToGive, replyWithReason, shortfall, withReason } = await import('../../agent/offer.mjs');
 
 test('an offer is read with the rules of their country, and the reply never gives their limit away', async () => {
   let asked;
@@ -120,5 +120,7 @@ test('another offer is a reason for more, with only what is better in it, and ne
 
   const offer = { reply: 'Thank you.', lever: { ...best, reply: 'I hold another offer.' } };
   assert.equal(withReason(offer, best).reply, 'I hold another offer.');
+  const next = { heard: heardOf(offer, true) };
+  assert.deepEqual([hasHeard(next, best), hasHeard({ heard: heardOf(next, false) }, best), hasHeard({ heard: heardOf(offer, false) }, best), hasHeard(next, { ...best, better: '₹70 lakh fixed a year' })], [true, true, false, false], 'one that went out is not given again, until there is more in it');
   assert.deepEqual([withReason(offer, null), withReason(offer, { ...best, better: '₹70 lakh fixed a year' }), withReason({ reply: 'x' }, best)], [null, null, null], 'a reason that is gone or has changed is not given');
 });

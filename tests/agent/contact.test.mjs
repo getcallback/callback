@@ -7,7 +7,8 @@ import test from 'node:test';
 const root = mkdtempSync(path.join(tmpdir(), 'contact-'));
 process.env.CALLBACK_ROOT = root;
 test.after(() => rmSync(root, { recursive: true, force: true }));
-const { countOutdated, inHistory, mayLeave, onCv, refreshCvs, withDetails } = await import('../../agent/contact.mjs');
+const { countOutdated, inHistory, mayLeave, onCv, refreshCvs, whyKept, withDetails } = await import('../../agent/contact.mjs');
+const { withDates } = await import('../../agent/grow.mjs');
 const { makeDemo } = await import('../../agent/demo.mjs');
 const { loadApplications } = await import('../../agent/applications.mjs');
 const { loadKit, saveKit } = await import('../../agent/kits.mjs');
@@ -40,6 +41,22 @@ test('a contact detail they gave one CV alone stays on it, and the others follow
   const main = { candidate: { name: 'Tara Quill', email: 'new@example.com', phone: '1' }, experience: [] };
   const made = (own) => withDetails({ candidate: { name: 'Tara Quill', email: 'old@example.com', phone: '1', ...own && { own } }, experience: [] }, main, { where: {} }, root).candidate;
   assert.deepEqual([made().email, made({ phone: '2' }).phone, made({ phone: '2' }).email], ['new@example.com', '2', 'new@example.com']);
+});
+
+test('a new CV with a career break, dated like the jobs around it, is not old at once', async (t) => {
+  const home = mkdtempSync(path.join(tmpdir(), 'callback-break-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  await makeDemo(home, { pdfs: false });
+  mkdirSync(path.join(home, 'output'), { recursive: true });
+  const main = path.join(home, 'data', 'cv-approved.json');
+  const cv = JSON.parse(readFileSync(main, 'utf8'));
+  const approved = { ...cv, experience: [{ ...cv.experience[0], dates: '10/2021 - Present' }, { role: 'Career break', company: 'Family care leave', dates: 'August 2020 - September 2021', bullets: [] }] };
+  writeFileSync(main, JSON.stringify(approved));
+  const { n } = loadApplications(home).find(({ stage, after }) => stage === 'looked' && !after);
+  writeFileSync(path.join(home, 'output', 'cv.json'), JSON.stringify(withDetails(withDates(approved, ''), withDates(approved, ''), loadKit(n, home).evaluation, home)));
+  const before = countOutdated(home);
+  saveKit(n, (kit) => ({ cv: { ...kit.cv, json: 'output/cv.json', html: 'output/cv.html', pdf: 'output/cv.pdf' } }), home);
+  assert.equal(countOutdated(home), before);
 });
 
 test('an answer about a work permit reaches every CV and letter that has not gone out, both ways', async () => {
@@ -113,6 +130,7 @@ test('a date put right is on every CV that has not gone out, and one that cannot
 
   writeFileSync(file(`output/${waits}.json`), JSON.stringify({ ...main, experience: [{ ...job, dates: 'Feb 2015 - Present', bullets: Array(90).fill(job.bullets[0]) }] }));
   putRight('Mar 2015 - Present');
+  assert.match(await whyKept(waits, root), /no longer fits .* take a line out/, 'and the page of the form says so');
   assert.equal(await mayLeave(waits, root), false);
   assert.deepEqual(loadKit(waits, root).cv.untrue, [{ line: 'Feb 2015 - Present', instead: 'Mar 2015 - Present' }]);
 

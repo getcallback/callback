@@ -120,7 +120,7 @@ test('a line about one project of a job goes under that project, and on the appr
   assert.deepEqual(onPage(page, cv, now).experience.map((job) => job.bullets), [['Built the order table two teams use', 'Completed the induction', 'Moved 14 screens'], ['Wrote tests']]);
   assert.deepEqual(onPage(firstCv(cv), cv, now).experience[0].bullets, ['Built the order table', 'Moved 14 screens', 'Completed the induction']);
   const add = (section, entry) => onPage(page, cv, placeEntry(cv, { section, role: null, title: entry, entry }));
-  assert.deepEqual([add('Projects', '- **Lark** -- A queue').projects.map(({ name }) => name), add('Patents', '- Ordering events, 2020').awards, add('Patents', '- Ordering events, 2020').sections.awards], [['Kite', 'Lark'], [{ title: 'Ordering events, 2020', org: '' }], 'Patents']);
+  assert.deepEqual([add('Projects', '- **Lark** -- A queue').projects.map(({ name }) => name), add('Patents', '- Ordering events, 2020').awards, add('Patents', '- Ordering events, 2020').sections.awards], [['Kite', 'Lark'], [{ title: 'Ordering events', year: '2020', org: '' }], 'Patents']);
   assert.equal(JSON.stringify(add('Interests', '- Chess')), JSON.stringify(page), 'the page has no place for it');
   page.experience.shift();
   assert.equal(JSON.stringify(onPage(page, cv, now)), JSON.stringify(page), 'a job they took off the page stays off it');
@@ -133,6 +133,11 @@ test('one more fact about a line joins that line, in the history and on the page
   assert.deepEqual([page.candidate.title, page.education[1]], ['BE computer engineering', { title: '12th, 78%', org: '', year: '', description: '' }]);
   const now = placeEntry(cv, { section: 'Education', role: null, title: 'CGPA', entry: `${degree}, CGPA 7.4`, instead: degree });
   assert.deepEqual(onPage(page, cv, now).education.map(({ title, description }) => [title, description]), [['BE computer engineering', 'CGPA 7.4'], ['12th, 78%', '']]);
+  const commas = cv.replace('College (2026)', 'College, 2022 - 2026');
+  const older = { ...page, education: [{ title: 'BE computer engineering', org: 'Vidarbha College, 2022 - 2026', year: '', description: '' }, page.education[1]] };
+  const [talk, page2023] = ['# CV -- A\n\n## Work Experience\n\n### Kite\n\n**Engineer**\n2020 - Present\n\n- Wrote tests\n\n## Awards\n\n- Best paper (2023)\n', (cv) => ({ ...firstCv(cv), awards: [{ title: 'Best paper (2023)', org: '' }] })];
+  assert.deepEqual(onPage(page2023(talk), talk, talk.replace('2023', '2022')).awards.map(({ title, year }) => [title, year]), [['Best paper', '2022']], 'an award from a page that had its year in brackets follows');
+  assert.deepEqual(onPage(older, commas, commas.replace('2022', '2021')).education, [{ title: 'BE computer engineering', org: 'Vidarbha College', year: '2021 - 2026', description: '' }, page.education[1]], 'a page from before I read such dates follows too');
   const root = mkdtempSync(path.join(tmpdir(), 'callback-joins-'));
   writeFileSync(path.join(root, 'cv.md'), cv);
   const propose = (entry) => proposeEntries({ given: 'My CGPA is 7.4', from: 'what they typed' }, root, async ({ check }) => check({ entries: [{ section: 'Education', role: null, title: 'CGPA', entry, instead: degree, facts: [{ fact: 'x', quote: 'CGPA is 7.4' }] }], questions: [] }));
@@ -357,7 +362,7 @@ A team of 12 that moved to the payments product in 2021
 - M.Tech., Computer Science, Example University (2018 - 2020), CGPA 9.1/10
 `);
   assert.deepEqual(page.experience.map(({ dates, bullets }) => [dates, bullets]), [['Jul 2020 - Jul 2022 (part-time from Aug 2021)', ['Trained a baseline model']], ['', ['Built a thing']]]);
-  assert.deepEqual(page.awards.map(({ title }) => title), ['L. Example*, T. Sample*. Longer Is Not Better. EMNLP 2025.', 'L. Example. Lost in the Answer Key. ACL 2025.', 'Judging the judges. A talk, 2025.']);
+  assert.deepEqual(page.awards.map(({ title, year = '' }) => `${title}|${year}`), ['L. Example*, T. Sample*. Longer Is Not Better. EMNLP 2025|', 'L. Example. Lost in the Answer Key. ACL 2025|', 'Judging the judges. A talk|2025']);
   assert.deepEqual(page.education.map(({ title, year, description }) => [title, year, description]), [
     ['Ph.D., Computational Sciences', 'Aug 2021 - Mar 2027 (expected)', 'Thesis: What Does a Benchmark Measure? Submitted, defence in March 2027.'], ['M.Tech., Computer Science', '2018 - 2020', 'CGPA 9.1/10']]);
 });
@@ -464,6 +469,9 @@ Cricket, chess
   const page = firstCv(cv);
   assert.deepEqual([page.candidate.title, page.experience.length, page.skills, page.awards[0].title, page.sections.awards], ['Engineer', 1, [{ category: '', items: 'Python | Go' }, { category: 'Languages', items: 'German (native) | English' }], '2nd place, coding contest 2024', 'Awards']);
   assert.deepEqual(page.education, [{ title: 'B.E. in Physics', org: 'Example College, Pune', year: '2018 - 2022', description: 'CGPA 8.1/10' }]);
+  const typed = (line) => { const { title, org, year, description } = firstCv(cv.replace(/^- B\.E\..*$/m, `- ${line}`)).education[0]; return [title, org, year, description]; };
+  assert.deepEqual(typed('Bachelor of Physics, Example University, Pune, September 2022 - June 2026, final average 3.4 of 4'), ['Bachelor of Physics', 'Example University, Pune', 'September 2022 - June 2026', 'final average 3.4 of 4'], 'dates that they typed between commas');
+  assert.deepEqual(typed('Bachelor of Physics, Example University, 2026'), ['Bachelor of Physics', 'Example University', '2026', '']);
   const degree = (line) => { const { title, org } = firstCv(cv.replace(/^- B\.E\..*$/m, `- ${line}`)).education[0]; return [title, org]; };
   assert.deepEqual(degree('B.Tech, Computer Science, Example Institute of Technology (2013 - 2017)'), ['B.Tech, Computer Science', 'Example Institute of Technology']);
   assert.deepEqual(degree('Bachelor in Computer Science, Universidade do Exemplo, Campinas (2012 - 2016)'), ['Bachelor in Computer Science', 'Universidade do Exemplo, Campinas']);
@@ -508,6 +516,12 @@ test('a year the CV gives with two digits may stand in full in my copy, and no o
   await importCv("Asha Example\nPaper Kite Web, Tester, Jan'22 \u2013 till date\nTested the billing pages\nB.E. 2014-18, 03/19 first job", async (input) => { check = input.check; });
   for (const dates of ['Jan 2022 - Present', '2014 - 2018', '03/2019 - Present']) assert.equal(check({ markdown: copy(dates) }, 1), null, dates);
   assert.match(check({ markdown: copy('Jan 2021 - Present') }, 1), /uses the number 2021/);
+  // This year is a date they gave only when their words point at it.
+  const year = new Date().getFullYear();
+  for (const [said, wrong] of [['Tester, 2020', true], ['Tester since June', false], ['Tester, I left this year', false], ['Tester in Marketing', true]]) {
+    await importCv(`Asha Example\nPaper Kite Web, ${said}\nTested the billing pages`, async (input) => { check = input.check; });
+    assert.equal(Boolean(check({ markdown: copy(`Jun ${year} - Present`) }, 1)), wrong, said);
+  }
   const lost = (mine) => leftOff("Duration: Jan'22 \u2013 Feb'23, Team size: 6", mine).filter((note) => note.startsWith('My copy leaves this out')).length;
   assert.deepEqual([lost('**Policy move** (Jan 2022 - Feb 2023; Team size: 6)'), lost('**Policy move** (Team size: 6)')], [0, 1], 'and a line is not lost when only its years are written out');
 });
@@ -516,6 +530,6 @@ test('a job with only its length has that as its dates, and one with no time at 
   const cv = (time) => `# CV -- Asha Example\n\n## Work Experience\n\n### Paper Kite Web\n\n**Internship**\n${time}\n\n- Made React pages`;
   for (const time of ['2 months', 'about six months', '1 year 3 months', 'Jun 2025 - Aug 2025']) assert.equal(firstCv(cv(time)).experience[0].dates, time);
   assert.equal(firstCv(cv('A small team of 3 people')).experience[0].dates, '');
-  assert.match(leftOff(cv(''), cv(''))[0], /^Tell me when you were at Paper Kite Web\./);
+  assert.match(leftOff(cv(''), cv(''))[0], /^I have no dates for “Paper Kite Web”\. From when to when/);
   assert.deepEqual(leftOff(cv('2 months'), cv('2 months')), []);
 });

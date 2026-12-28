@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import type { LeftOut as Left } from "@/lib/agent/types";
 import { capital, ended } from "@/lib/typeset.mjs";
+import { whenBack } from "@/lib/when-back.mjs";
 import { askAgent, useWorkItem } from "./use-work";
 
 /** They stop typing before I look again. */
@@ -55,7 +56,7 @@ function OneLeft({ job: { id, title, company, place, why }, onPick }: { job: Lef
       {why && <p className="mt-1">{ended(capital(why))}</p>}
       {wrong && <p role="alert" className="mt-1 text-problem">{wrong}</p>}
       {item?.status === "done" ? <button type="button" onClick={() => onPick(String(item.result?.job ?? id))} className="link mt-1 finger:min-h-11">See the job</button>
-        : item && item.status !== "failed" ? <p role="status" className="mt-1 text-quiet">{item.status === "waiting" ? `${item.error} I read it when it is back.` : `${item.step ?? "I read it next"}.`}</p>
+        : item && item.status !== "failed" ? <p role="status" className="mt-1 text-quiet">{item.status === "waiting" ? `${item.error} I read it ${whenBack(item.error)}.` : `${item.step ?? "I read it next"}.`}</p>
         : <Button size="sm" variant="secondary" className="mt-2" aria-label={`Read it: ${name}`} onClick={async () => setProblem(await askAgent("reread", id, `Reading ${name}`))}>Read it for me</Button>}
     </li>
   );

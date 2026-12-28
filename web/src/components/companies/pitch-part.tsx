@@ -7,7 +7,9 @@ import { SwitchAccount } from "@/components/settings/claude";
 import { Button } from "@/components/ui/button";
 import { Note } from "@/components/ui/note";
 import { Source } from "@/components/ui/source";
-import { dayWords, type Pitch } from "./company-row";
+import { onDay } from "@/lib/interviews/words.mjs";
+import { whenBack } from "@/lib/when-back.mjs";
+import type { Pitch } from "./company-row";
 
 /** Under this, the case is a guess and the page says not to send it. */
 const WORTH_SENDING = 4;
@@ -52,12 +54,12 @@ export function PitchPart({ company, pitch }: { company: string; pitch: Pitch | 
             </div>
           )}
           {pitch.conviction >= WORTH_SENDING && <p className="text-sm text-quiet">What could go wrong: {pitch.risk}</p>}
-          <p className="text-sm text-quiet">Written on {dayWords(pitch.at)}. I never send it. You do.</p>
+          <p className="text-sm text-quiet">Written {onDay(pitch.at)}. I never send it. You do.</p>
         </div>
       )}
       {problem && <Note kind="problem" title={problem} className="mt-4" />}
       {status === "failed" && <Note kind="problem" title="I could not finish the proposal." className="mt-4">{work?.error}</Note>}
-      {status === "waiting" && <Note title={work!.error!} action={<SwitchAccount />} className="mt-4">This starts by itself when it is back.</Note>}
+      {status === "waiting" && <Note title={work!.error!} action={<SwitchAccount />} className="mt-4">This starts by itself {whenBack(work!.error)}.</Note>}
       {status !== "waiting" && <Button className="mt-4" variant="secondary" aria-disabled={busy} onClick={busy ? undefined : write}>{busy ? work?.step ?? "Starting" : pitch ? "Rewrite" : "Find a job to propose"}</Button>}
     </section>
   );

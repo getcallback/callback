@@ -29,3 +29,18 @@ test("an old Claude Code is not asked for its version while it is updated", { sk
   assert.deepEqual([old, during], [true, ["--version", "update"]]);
   assert.match(error, /still too old/);
 });
+
+test("somebody who signed out is told so as soon as a step stops for it", { skip: process.platform === "win32" && "a script cannot stand in for a program there" }, async (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), "callback-signed-out-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  mkdirSync(path.join(root, "data"));
+  const out = path.join(root, "out");
+  writeFileSync(path.join(root, "claude"), `#!/bin/sh\n[ "$1" = auth ] && { [ -e '${out}' ] && echo '{"loggedIn": false}' || echo '{"loggedIn": true, "email": "ira@example.com"}'; exit; }\necho '99.0.0 (Claude Code)'\n`, { mode: 0o755 });
+  process.env.CALLBACK_ROOT = root;
+  process.env.PATH = `${root}${path.delimiter}${process.env.PATH}`;
+  const { GET } = await import("../../src/app/api/account/route.ts");
+  const email = async (query = "") => (await (await GET(new Request(`http://127.0.0.1/api/account${query}`))).json()).email;
+  assert.equal(await email(), "ira@example.com");
+  writeFileSync(out, "");
+  assert.deepEqual([await email(), await email("?fresh")], ["ira@example.com", null]);
+});

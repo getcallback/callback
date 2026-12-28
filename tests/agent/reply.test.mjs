@@ -239,9 +239,9 @@ test('a call that moves keeps its people, notes and round, and a call of another
   const { n } = loadApplications(root).find((entry) => entry.company === 'Saltmarsh');
   const day = (days) => localToday(new Date(Date.now() + days * 86_400_000));
   const call = (on, over) => ({ on, at: '10:00', starts: `${on}T04:30:00.000Z`, minutes: null, link: null, round: null, round_name: null, with: [], notes: [], ...over });
-  const first = call(day(3), { minutes: 45, link: 'https://meet.example/a', round: 'manager', round_name: 'Hiring manager', with: ['Imran'], notes: ['Your camera has to be on.'] });
+  const first = call(day(3), { minutes: 45, link: 'https://meet.example/a', round: 'manager', round_name: 'Hiring manager', with: ['Imran Vale'], notes: ['Your camera has to be on.'] });
   const save = async (interview) => { const at = `${interview.on}T00:00:00Z`; saveKit(n, { interview_on: first.on, interview: first, replies: [{ at, text: 'x', kind: 'interview', status: 'Interview', meaning: '', quote: '', asks: [], answer: false, clash: null, kept: null, test: null, hear_by: null, interview }] }, root); await keepReply(n, at, {}, root); return loadKit(n, root).interview; };
-  assert.deepEqual(await save(call(day(5), { minutes: 30 })), { ...first, ...call(day(5)), minutes: 30, link: first.link, round: 'manager', round_name: 'Hiring manager', with: ['Imran'], notes: first.notes });
+  assert.deepEqual(await save(call(day(5), { minutes: 30, with: ['Imran'] })), { ...first, ...call(day(5)), minutes: 30, link: first.link, round: 'manager', round_name: 'Hiring manager', with: ['Imran Vale'], notes: first.notes }, 'a first name alone takes no surname away');
   assert.deepEqual((await save(call(day(5), { round: 'coding' }))).with, []);
 });
 
@@ -463,7 +463,7 @@ test('from the day it goes out to the offer, Today and the application say who w
   assert.equal(loadKit(n, root).replies[0].status, null, 'a call about the offer is no step back');
   assert.deepEqual((await now()).slice(0, 2), [you(`They want your answer by ${words(33).replace('on ', '')}. You talk to them ${words(30)}`), 'Paste the offer']);
   send('Asking for more time');
-  assert.equal((await now())[0], them('You wrote today'));
+  assert.equal((await now())[0], them('You asked for more time today'));
 });
 
 test('a question they never answered, a call taken off and a message after the talk each keep their place', async (t) => {

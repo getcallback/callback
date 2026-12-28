@@ -1,7 +1,7 @@
 import { execFile, spawn, type ChildProcess } from "node:child_process";
 import { NextResponse } from "next/server";
 import { accountModule, findClaude, signedInAs } from "@/lib/agent/claude-account";
-import { work } from "@/lib/agent/server";
+import { agent, work } from "@/lib/agent/server";
 import { callbackRoot } from "@/lib/callback";
 import { limitsHere, readPlanUsage } from "@/lib/claude-plan-usage.mjs";
 import { readJsonObject } from "@/lib/json-body";
@@ -20,10 +20,12 @@ async function look(env: NodeJS.ProcessEnv) {
   if (await (await accountModule()).isOld(callbackRoot())) return { installed: true, old: true, email: null, limits: null as Limits };
   const email = await signedInAs(bin, env);
   const limits = email ? await (readPlanUsage({ candidates: [bin], env }) as Promise<Limits>) : null;
-  return { installed: true, email, limits: limitsHere(limits) };
+  const { backWords } = await agent<{ backWords(resets: string): string }>("claude");
+  return { installed: true, email, limits: limitsHere(limits, backWords) };
 }
 
-export async function GET() {
+/** `?fresh`: a step they sit and wait for stopped, so what I remember is not asked. */
+export async function GET(req?: Request) {
   const { readAccounts, claudeEnv, wasRefused, signedInAgain, byHand } = await accountModule();
   const root = callbackRoot();
   if (wasRefused(root) && (await signedInAgain(root))) await claudeIsBack();
@@ -33,7 +35,8 @@ export async function GET() {
   const { at = 0 } = cache ?? {};
   const stopped = (await work()).listWork(root).some((item) => item.status === "waiting" && Date.parse(item.endedAt ?? "") > at);
   // Not during an update: a look starts Claude Code, and Windows cannot replace a program that runs.
-  if (!(installing && cache?.body.old) && (!cache?.body.email || cache.key !== key || stopped || Date.now() - at > CACHE_MS)) cache = { at: Date.now(), key, body: await look(env) };
+  const fresh = req && new URL(req.url).searchParams.has("fresh");
+  if (!(installing && cache?.body.old) && (fresh || !cache?.body.email || cache.key !== key || stopped || Date.now() - at > CACHE_MS)) cache = { at: Date.now(), key, body: await look(env) };
   const { active, accounts, shown_as: shownAs } = readAccounts(root);
   // Claude Code can call a sign-in good that Claude itself no longer accepts. Only a real call finds out, and then they have to sign in again.
   const refused = cache.body.email !== null && wasRefused(root);

@@ -73,6 +73,14 @@ test('the figure to say goes up with what they pay, and never below what the per
   assert.deepEqual([none.sure, none.number, none.warn], ['none', 5.5e6, null]);
 });
 
+test('what they said about pay on a call is read as one, so a bonus named first is not the pay', () => {
+  kitWith();
+  const talk = payTalk(saveKit('3', { pay_range: null, replies: [{ call: true, kept: true, facts: [{ about: 'pay', says: 'Variable pay is 10%, ₹4 lakh a year.' }, { about: 'pay', says: 'The fixed pay is ₹36 lakh a year.' }] }] }, root), root);
+  assert.match(talk.post.say, /36 lakh/);
+  assert.doesNotMatch(talk.post.say, /^₹4 lakh/);
+  saveKit('3', { replies: [] }, root);
+});
+
 test('"more than I found" is about the highest figure in the list they see', async () => {
   const warn = async (goal, least) => {
     kitWith();
@@ -92,6 +100,16 @@ test('fixed and everything together are never mixed', async () => {
   assert.deepEqual([talk.total.low, talk.total.high, talk.sure, talk.number], [5e6, 8e6, 'mixed', 5.5e6]);
   const apart = payTalk(saveKit('3', { pay_range: await find([entry(), entry({ covers: 'total', url: 'https://f.example/lumen', low: 4.5e6, high: 4.6e6 })]) }, root), root);
   assert.deepEqual([apart.fixed.low, apart.total], [5e6, null], 'all of the pay is never less than a part of it');
+});
+
+test('the budget they were told on the phone counts before what other companies pay', async () => {
+  kitWith();
+  const pay_range = await find([entry({ who: 'similar', url: 'https://c.example/survey', low: 3e6, high: 9e6 })]);
+  const told = (over) => payTalk(saveKit('3', { pay_range, replies: [{ call: true, kept: '2026-12-28', scam: false, facts: [{ about: 'rounds', says: 'There are 3 rounds.' }, { about: 'pay', says: 'The budget is 36 to 40 fixed, with no variable pay.' }], ...over }] }, root), root);
+  const { sure, post, warn } = told();
+  assert.deepEqual([sure, post, warn], ['post', { heard: true, words: '₹36 to 40 lakh fixed', say: '₹36 to 40 lakh a year' }, 'under']);
+  assert.deepEqual([told({ kept: null }).sure, told({ scam: true }).post], ['similar', null], 'nothing counts that they have not saved, or that a fraud said');
+  saveKit('3', { replies: [] }, root);
 });
 
 test('the least they would take is never in a sentence for someone else', async () => {

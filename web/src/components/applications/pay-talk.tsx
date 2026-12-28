@@ -8,6 +8,7 @@ import { Note } from "@/components/ui/note";
 import type { PayFigure, PayTalk } from "@/lib/agent/types";
 import { unnamed } from "@/lib/applications.mjs";
 import { sayMoney } from "@/lib/money.mjs";
+import { whenBack } from "@/lib/when-back.mjs";
 import { onDay } from "./band";
 import { Copy } from "./words";
 
@@ -15,7 +16,7 @@ const Site = ({ href, children }: { href: string; children: React.ReactNode }) =
 
 function howSure({ sure, say, post, fixed, total, currency }: PayTalk, company: string) {
   switch (sure) {
-    case "post": return `The post itself says ${post!.say}.`;
+    case "post": return post!.heard ? `${company} told you on the phone that it pays ${post!.say}.` : `The post itself says ${post!.say}.`;
     case "good": return `I am fairly sure. More than one source says what ${company} pays for this, and they agree.`;
     case "some": return `I am partly sure. What I found is about ${company}, but ${(fixed ?? total)?.apart ? "the sources do not agree" : "it is one source"}.`;
     case "similar": return `This is a guess. I found no pay for this job at ${company}, only what similar jobs pay.`;
@@ -34,7 +35,7 @@ export function PayPart({ n, company, talk, named }: { n: string; company: strin
   const wrong = <>
     {problem && <Note kind="problem" title={problem} />}
     {work?.status === "failed" && !busy && <Note kind="problem" title="I could not look up the pay.">{work.error}</Note>}
-    {work?.status === "waiting" && <Note title={work.error!} action={<SwitchAccount />}>I will look when it is back.</Note>}
+    {work?.status === "waiting" && <Note title={work.error!} action={<SwitchAccount />}>I will look {whenBack(work.error)}.</Note>}
   </>;
   const said = named?.trim().replace(/[.,;]+$/, "");
   // What they say on a call is the figure they gave. An answer that is a sentence of its own has none to repeat.
@@ -43,7 +44,7 @@ export function PayPart({ n, company, talk, named }: { n: string; company: strin
   const nowLine = said ? talk.now_line && wants && `I would rather talk about what this role is worth. ${wants}` : talk.now_line;
   const later = talk.told && !said?.includes(talk.told) ? `In the interview you said ${talk.told}.` : null;
   const told = said ? <Note title={unnamed(`You told ${company} ${said}.`)}>{`${later ? `${later} I use the first figure` : "I use that figure"} in every letter and practice for them, and never a lower one.`}</Note> : later && <Note title={later} />;
-  if (!talk.on) return <div className="space-y-4">{told}<p>{unnamed(`I can look up what ${company} pays for this job in that place,`)} and tell you one number to say on the first call. It takes about a minute.</p>{wrong}{again}</div>;
+  if (!talk.on) return <div className="max-w-reading space-y-4">{told}<p>{unnamed(`I can look up what ${company} pays for this job in that place,`)} and tell you one number to say on the first call. It takes about a minute.</p>{wrong}{again}</div>;
   const { say, currency, fixed, total, figures, links, must_tell: law, warn, too_far: tooFar, post } = talk;
   const others = links.filter(({ site }) => !figures.some((figure) => figure.site === site));
   return (
@@ -55,11 +56,11 @@ export function PayPart({ n, company, talk, named }: { n: string; company: strin
         <p className="mt-3 text-lg leading-relaxed">&ldquo;{sentence}&rdquo;</p>
         <Copy text={sentence} what="what to say about pay" />
       </div>}
-      {tooFar && !said && <Note title="I have no number for you to say.">{tooFar === "post" ? `The post says ${post?.say}, and what you want is more than one and a half times the most of that. Ask for their budget before you say a number.` : "What I found is more than one and a half times what you want, so it may be for another job. Ask for their budget before you say a number."}</Note>}
+      {tooFar && !said && <Note title="I have no number for you to say.">{tooFar === "post" ? `${post?.heard ? "They said" : "The post says"} ${post?.say}, and what you want is more than one and a half times the most of that. ${post?.heard ? "Ask whether it can be more" : "Ask for their budget"} before you say a number.` : "What I found is more than one and a half times what you want, so it may be for another job. Ask for their budget before you say a number."}</Note>}
       {post && !post.say && <Note title="I cannot tell what the post pays in a year.">It says &ldquo;{post.words.replace(/[.,;]$/, "")}&rdquo;. Ask them what that comes to for you in a year, before tax.</Note>}
       {!tooFar && !said && (say || !post || post.say) && <p>{unnamed(howSure(talk, company))}</p>}
-      {warn === "under" && <Note title={post?.say ? "The most the post names is below the lowest you would take." : "The most I found is below the lowest you would take."}>Ask for their budget before you spend time on interviews. I do not tell them your lowest.</Note>}
-      {warn === "over" && !tooFar && <Note title={post?.say ? "You ask for more than the post says." : "You ask for more than anything I found."}>You can still ask for it. Have a reason ready, and ask for their budget first.</Note>}
+      {warn === "under" && <Note title={`The most ${post?.heard ? "they named" : post?.say ? "the post names" : "I found"} is below the lowest you would take.`}>{post?.heard ? "Ask whether it can be more" : "Ask for their budget"} before you spend time on interviews. I do not tell them your lowest.</Note>}
+      {warn === "over" && !tooFar && <Note title={`You ask for more than ${post?.heard ? "they named" : post?.say ? "the post says" : "anything I found"}.`}>You can still ask for it. Have a reason ready{post?.heard ? "" : ", and ask for their budget first"}.</Note>}
       {(fixed || total) && (
         <dl className="grid gap-x-6 gap-y-4 sm:grid-cols-2">
           {fixed && <div><dt className="text-xs text-quiet">{currency === "INR" ? "Fixed, a year" : "Base salary, a year"}</dt><dd className="font-medium tabular-nums">{sayMoney(fixed.low, currency!, fixed.high)}</dd></div>}

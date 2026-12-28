@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import type { Code, Ran } from "@/lib/interviews/types";
 import { noStop, testsWords } from "@/lib/interviews/words.mjs";
 import { say } from "@/lib/keep-focus";
+import { showHere } from "@/lib/use-opener";
 import { FoldRow } from "./pane";
 import { send } from "./use-session";
 
@@ -63,8 +64,8 @@ export function RunCode({ id, code, runs }: { id: string; code: Code; runs: stri
       </div>
       <div>
         {last && !running && (last.problem
-          ? <p className="mt-3 text-sm font-medium text-problem">{last.problem}</p>
-          : last.ran && <div className="mt-4"><p className="text-sm font-semibold">{testsWords(last.ran)}{last.of !== code.text && <span className="font-normal text-quiet"> You have changed the code since.</span>}</p><Tests ran={last.ran} /></div>)}
+          ? <p ref={showHere} className="mt-3 text-sm font-medium text-problem">{last.problem}</p>
+          : last.ran && <div ref={showHere} className="mt-4"><p className="text-sm font-semibold">{testsWords(last.ran)}{last.of !== code.text && <span className="font-normal text-quiet"> You have changed the code since.</span>}</p><Tests ran={last.ran} /></div>)}
       </div>
     </div>
   );

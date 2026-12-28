@@ -26,6 +26,7 @@ import { OLD } from './claude.mjs';
 import { aboutTalk, dayWords, plus } from './timeline.mjs';
 import { addWork, alive, isBack, listWork, TRY_AGAIN_MS, workId } from './work.mjs';
 import { byQuestion } from '../web/src/lib/interviews/words.mjs';
+import { waitWords } from '../web/src/lib/when-back.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 
@@ -192,13 +193,15 @@ export function loadTarget(n, root) {
   if (!entry) return null;
   const kit = loadKit(entry.n, root);
   const { track, years } = person(root);
-  const next = kit?.interview;
+  // Once they signed with this company, no talk with it is ahead.
+  const hired = /^hired$/i.test(entry.status);
+  const next = hired ? null : kit?.interview;
   return {
     // The round their own message named, until its day has passed.
     booked: next?.on >= localToday() && next.round !== 'full' ? next.round : null,
     booked_on: next?.on ?? null,
     // The day they meet, until the talk has begun.
-    day: entry.interview_on >= localToday() && !entry.signed_with && entry.stage !== 'closed' && !(next?.on === entry.interview_on && Date.parse(next.starts) < Date.now()) ? entry.interview_on : null,
+    day: !hired && entry.interview_on >= localToday() && !entry.signed_with && entry.stage !== 'closed' && !(next?.on === entry.interview_on && Date.parse(next.starts) < Date.now()) ? entry.interview_on : null,
     unnamed: next?.on >= localToday() && !next.round,
     // Their own sentences about what happens in it: none when their message does not say, null when I have read no message about it.
     they_wrote: aboutTalk(kit)?.interview.says ?? null,
@@ -246,11 +249,11 @@ const at = ({ company }) => (company && company !== '?' ? ` at ${company}` : '')
 const lastTime = ({ day, well, at: { real, round, job } }, who) => (well ? `It went well on ${dayWords(day)}, so this is to keep it.` : real ? `This went badly in your interview${at(job)} on ${dayWords(day)}.` : `It was weak in your practice on ${dayWords(day)} (${roundFor(round, who).name}${job ? at(job).replace(/^ at /, ', ') : ''}).`);
 
 /**
- * The short exercise for a day with nothing urgent, in words, or null. One a day, and none while an interview or an offer is ahead: those have a practice of their own.
+ * The short exercise for a day with nothing urgent, in words, or null. One a day, none while an interview or an offer is ahead, because those have a practice of their own, and none once they signed.
  * @param {object[]} applications from applicationsNow
  */
 export function exerciseNow(applications, root, day = localToday()) {
-  if (applications.some((a) => stillAhead(a, day) || (a.stage === 'offer' && !/hired/i.test(a.status)))) return null;
+  if (applications.some((a) => a.signed_with || stillAhead(a, day) || (a.stage === 'offer' && !/hired/i.test(a.status)))) return null;
   const sessions = listSessions(root).map((s) => ({ ...s, score: sessionScore(s) }));
   // One they have met already can invite them again before one that has not answered yet.
   const jobs = applications.filter((a) => /^(applied|interview)$/.test(a.stage) && !a.scam).sort((a, b) => Number(b.stage === 'interview') - Number(a.stage === 'interview') || (b.applied ?? '').localeCompare(a.applied ?? ''));
@@ -296,7 +299,7 @@ function planState({ plan, at, planned_at: made, job }, root) {
   const item = listWork(root).find(({ id }) => id === workId('plan', job.n));
   const working = /^(?:queued|running)$/.test(item?.status);
   const problem = working || (plan && !(made < at)) ? null
-    : item?.status === 'waiting' ? { limit: true, error: item.error, message: `${item.error} I go on by myself when it is back.` }
+    : item?.status === 'waiting' ? { limit: true, error: item.error, message: waitWords(item.error) }
       : { limit: false, message: (item?.status === 'failed' && item.error) || 'I stopped before I finished.', ...(item?.final && { final: true }) };
   return { working: { plan: working }, problems: { plan: problem } };
 }

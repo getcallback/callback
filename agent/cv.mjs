@@ -16,7 +16,7 @@ import { byFacts, lineSaying, loose, projectLines } from '../web/src/lib/cv-page
 import { askClaude } from './claude.mjs';
 import { loadPost } from './job-reads.mjs';
 import { readJson, saveKit } from './kits.mjs';
-import { waiting } from './more-on-cvs.mjs';
+import { HALF_EMPTY, waiting } from './more-on-cvs.mjs';
 import { onPage, plainSkills, RANK, titlesIn, unheldDegree } from './claims.mjs';
 import { whoHires } from './companies.mjs';
 import { run, slug, today } from './evaluate.mjs';
@@ -93,7 +93,7 @@ export function cvSchema(approved, needs = [], wish = null, summary = false, poi
     skills: list(7, shape({ category: text, items: { ...text, description: 'Separated by " | ". What an employer types into a search: tools, languages, methods, standards. "Planning" and "Calm in a loud room" are none, also when their own CV has them here' } })),
     awards: list(6, shape({ title: text, org: text })),
     certifications: list(5, shape({ title: text, url: text })),
-    asks: list(14, shape({ need: { ...(needs.length ? { enum: needs } : text), description: 'One requirement from the post, nice-to-haves included' }, line: { type: ['string', 'null'], description: 'The exact line on the page that proves it, or null when nothing does. A line about work comes before a row of skills, which only names the tool' } })),
+    asks: list(14, shape({ need: { ...(needs.length ? { enum: needs } : text), description: 'One requirement from the post that a CV can show, nice-to-haves included. Where they live, a permit and the days they are free are none' }, line: { type: ['string', 'null'], description: 'The exact line on the page that proves it, or null when nothing does. A line about work comes before a row of skills, which only names the tool' } })),
     left_out: list(24, shape({ what: { ...text, description: 'Something in their history that is not on the page' }, why: { ...text, description: 'What this job or the room on the page had to do with it, in a few words. They never saw your drafts or what the checks sent back, so neither is a reason' }, for_room: { type: 'boolean', description: 'True when it is proof this job would ask about and only the room kept it off the page' }, weak: { type: 'boolean', description: 'True when it would make them look weaker on any page, for any job: what nearly everyone in their field has done. False for real work that only does not fit this job' } })),
     ...(wish && { not_done: { ...list(5), description: 'Each part of the change asked for that this page does not have, with the reason, as one short sentence to them ("I kept the first line, because..."). Empty when it has everything' } }),
   });
@@ -103,7 +103,7 @@ const WORK = 'engineer|developer|programmer|scientist|analyst|designer|researche
 /** What they call themselves at the top of their own CV: "Frontend developer who builds forms. Web designer at Kite" gives both. @param {string} facts */
 const callThemselves = (facts) => ownSummary(facts).split(/(?<=[.!?;])\s+|\n/).flatMap((one) => one.match(new RegExp(`^(?:(?:an?|the) )?((?:[\\p{L}\\d+#/-]+ ){0,3}(?:${WORK}))\\b`, 'iu'))?.[1] ?? []);
 /** More than this and it is no headline: it is read in one look, under the name. */
-const HEADLINE_WORDS = 10;
+const HEADLINE_WORDS = 7;
 /** The titles of the jobs they have had, without what stands behind them: "Backend Engineer (contract)" is "Backend Engineer". */
 const titlesHeld = ({ experience }) => [...new Set(experience.filter((job) => !isBreak(job) && !isIntern(job)).map((job) => job.role.replace(/\s*[(,|].*/, '')))];
 /** Where the title of a headline ends and the work begins: "Backend Engineer building payment APIs". */
@@ -272,6 +272,8 @@ const nameOf = (item) => flat(unlinked(item.name ?? item.title));
 const LINKED = /\]\(/;
 /** Its name as their own CV has it, so a link they put on it is not lost when a page is written. One without a link takes the one that the writer found in their history. */
 const asTheirs = (items, key, theirs = []) => items.map((item) => { const own = theirs.find((one) => nameOf(one) === nameOf(item))?.[key]; return { ...item, [key]: own && (LINKED.test(own) || !LINKED.test(item[key])) ? own : item[key] }; });
+/** A paper or a talk keeps its year at the right, once. */
+const dated = (awards, theirs = []) => awards.map((award) => { const year = theirs.find((one) => nameOf(one) === nameOf(award))?.year; return year ? { ...award, year, org: award.org.endsWith(year) ? award.org.slice(0, -year.length).replace(/[,|(\s]+$/, '') : award.org } : award; });
 
 /**
  * The writer's choices laid over the facts it is not allowed to change. A line copied from their history is written in full here, because `inFull` leaves a copy alone. Jobs in an order that hides newer work are put newest first, because no employer reads a page that does.
@@ -286,13 +288,19 @@ export function cvPayload(approved, written, { permit = null, look = {} } = {}) 
     experience: newestFirst(approved.experience, (job) => job.dates).map((job) => ({ ...job, bullets: (written.experience.find((w) => w.job === jobName(job))?.bullets ?? []).map(fullWords) })).filter((job) => job.bullets.length || isBreak(job)),
     projects: asTheirs(written.projects, 'name', approved.projects).map((project) => ({ ...project, description: fullWords(project.description), ...(project.bullets && { bullets: project.bullets.map(fullWords) }) })),
     // The section is called Skills already.
-    skills: written.skills.map((group) => (/^skills$/i.test(group.category) ? { ...group, category: '' } : group)), awards: asTheirs(written.awards, 'title', approved.awards), certifications: asTheirs(written.certifications, 'title', approved.certifications),
+    skills: written.skills.map((group) => (/^skills$/i.test(group.category) ? { ...group, category: '' } : group)), awards: dated(asTheirs(written.awards, 'title', approved.awards), approved.awards), certifications: asTheirs(written.certifications, 'title', approved.certifications),
   };
 }
 
+/** The schools of a page that is only changed: one that they took off stays off until they ask for it. A school on the page that their history has no more was put right there, so then all of them are taken as they are now. */
+const schoolsOf = ({ education = [] }, now, asked) => {
+  const on = new Set((now.education ?? []).map((one) => flat(one.title)));
+  const known = new Set(education.map((one) => flat(one.title)));
+  return [...on].every((title) => known.has(title)) ? education.filter((one) => on.has(flat(one.title)) || sharedWords(one.title, asked) > 0) : education;
+};
 /** What a new CV takes from their main one, and what a page that is only changed keeps: the order of its sections, their names, what they hid or added, and how it looks. */
-export const lookOf = (approved, now = null) => (now
-  ? { ...Object.fromEntries(['order', 'moved', 'sections', 'hidden', 'more', 'design', 'marks'].map((key) => [key, now[key]])), ...(now.candidate?.own && { own: now.candidate.own }) }
+export const lookOf = (approved, now = null, asked = '') => (now
+  ? { ...(approved.education && { education: schoolsOf(approved, now, asked) }), ...Object.fromEntries(['order', 'moved', 'sections', 'hidden', 'more', 'design', 'marks'].map((key) => [key, now[key]])), ...(now.candidate?.own && { own: now.candidate.own }) }
   : { order: approved.moved ? approved.order : sectionOrder(approved) });
 
 /** For someone who chose two pages. Everything the writer was told is about one. */
@@ -316,8 +324,8 @@ const ONLY_THEY = [
   [/Very little selectable text/, () => 'There is too little on your CV to make a page of it. Add what you worked on, on the You page, then try again.'],
   [/Missing standard section heading\(s\): ([^.]+)\. ATS/, ([, names]) => `Your CV has nothing under ${names.toLowerCase().replaceAll(', ', ' or ')}, and employers' systems look for both. Add them on the You page, then try again.`],
   [/experience\[(\d+)\] is missing dates/, ([, at], { experience }) => `I cannot finish your CV before I know when you were at ${experience[at].company}. Tell me on Today, then try again.`],
-  [/experience\[(\d+)\] is missing (\w+)/, ([, at, what], { experience }) => `Your job as ${experience[at].role || experience[at].company} has no ${what === 'role' ? 'job title' : what} on your CV. Add it to cv.md, then try again.`],
-  [/The (?:employment-dates|education) "([^"]+)"/, ([, said]) => `Your CV says "${said}", and cv.md does not say that any more. Make the two say the same, then try again.`],
+  [/experience\[(\d+)\] is missing (\w+)/, ([, at, what], { experience }) => `Your job as ${experience[at].role || experience[at].company} has no ${what === 'role' ? 'job title' : what} on your CV. Add it under Your work, then try again.`],
+  [/The (?:employment-dates|education) "([^"]+)"/, ([, said]) => `Your CV says "${said}", and Your work does not say that any more. Make the two say the same, then try again.`],
 ];
 const onlyThey = (wrong, payload) => ONLY_THEY.map(([said, say]) => { const found = wrong.match(said); return found && say(found, payload); }).find(Boolean) ?? null;
 /** Stops the tries at once: another draft would fail the same way, and so would a CV for another job (`firstReady`). Each one costs them. */
@@ -345,7 +353,8 @@ export function withoutLines(written, words, approved) {
   const gone = [];
   const kept = (list, texts, name = (one) => one) => list.filter((one) => {
     const wrong = wrongIn(...texts(one));
-    if (wrong) gone.push({ what: name(one), why: `I could not find “${wrong}” in your history.` });
+    const what = name(one).replaceAll('**', '');
+    if (wrong) gone.push({ what, why: `I could not find ${wrong === what ? 'this' : `“${wrong}”`} in your history.` });
     return !wrong;
   });
   const own = (texts) => (one) => texts.map((key) => one[key]);
@@ -432,6 +441,11 @@ const BY_SHARE = String.raw`\b(down|up) (?:by )?N\s?%|(?<![\d.])N\s?% (lower|few
 const DOWN = /down|lower|fewer|less/;
 /** Words that share the credit. A line that has one keeps its own verb. "Every delivery team uses it" and "used by 14 teams" name who it is for. */
 const NOT_ALONE = new RegExp(String.raw`\b(?:involved|participated|helped|assisted|supported|contributed|worked (?:on|with)|under|guidance|we|our|(?<!(?<!\bwith )\b(?:every|each|all|\d+) (?:\p{L}+ )?)teams?|together|joint(?:ly)?|${CO_WORK}|vendors?|agenc(?:y|ies)|contractors?|outsourced)\b`, 'iu');
+/** "Allows the hospital claims team to ask, and improved the productivity of the team" names who it is for, and no team they made it with. */
+const FOR_A_TEAM = /\b(?:allow(?:s|ed|ing)?|lets?|letting|enabl(?:e[sd]|ing)|(?<!\b(?:responsible|work(?:s|ed|ing)?|intern(?:ed|ing|ship)?|engineers?|developers?|analysts?|leads?|led|consult(?:s|ed|ing|ants?)?|contract(?:s|ed|ing|ors?)?|freelanc(?:e[ds]?|ers?|ing)) )for) (?:an?|the|our|their) (?:\p{L}+ ){1,3}teams?\b/gu;
+/** Only of what they made themselves: who tested a search for a team did not make it faster. */
+const MADE_FOR = /^[-*\s]*(?:i )?(?:built|developed|created|made|implemented|wrote|rewrote|designed|automated|shipped|launched)\b/;
+const withoutUsers = (line) => { if (!MADE_FOR.test(line)) return line; const rest = line.replace(FOR_A_TEAM, ' '); return rest === line ? line : rest.replace(/(?<!\b(?:part|members?|one|rest) )\bof the team\b/gu, ' '); };
 
 /** Which way the figures of `line` went: 1, -1, or null when `from`, a line of their history, does not give them as a before and an after. */
 function direction(line, own) {
@@ -495,11 +509,11 @@ export function unprovenVerbs({ line = '', sourceLine = '', added = [] }, own) {
   const sameVerb = inHistory(from?.match(/^[-*\s]*(\p{L}+)/u)?.slice(1) ?? ['-'], line);
   // "Worked on the booking system: I rewrote the search page" says who rewrote the page.
   const byThem = [...from?.matchAll(/\bi (?:did|made|built|coded|created|(?:re)?(?:wrote|designed)|developed|implemented)\b([^.;:]*)/gu) ?? []].some(([, what]) => sharedWords(line, what) > 0);
-  const shared = [...from?.matchAll(new RegExp(NOT_ALONE, 'giu')) ?? []].map(([word]) => word).filter((word) => !(word === 'our' && sameVerb) && !(word === 'worked on' && byThem));
+  const shared = [...withoutUsers(from ?? '').matchAll(new RegExp(NOT_ALONE, 'giu'))].map(([word]) => word).filter((word) => !(word === 'our' && sameVerb) && !(word === 'worked on' && byThem));
   const taken = shared.length && !shared.every((word) => plain(line).includes(word));
   if (!from || (!next && !tookPart && taken) || saysMore(line, from)) return added;
   // "62% to 90% exact match" may be a range. Another line of theirs about the same work, their approved CV included, can say that it went from one to the other.
-  const way = direction(plain(line), from) ?? own.filter((other) => !NOT_ALONE.test(plain(other)) && sharedWords(line, other, added) >= 2).map((other) => direction(plain(line), plain(other))).find(Boolean);
+  const way = direction(plain(line), from) ?? own.filter((other) => !NOT_ALONE.test(withoutUsers(plain(other))) && sharedWords(line, other, added) >= 2).map((other) => direction(plain(line), plain(other))).find(Boolean);
   const duty = from.match(/^[-*\s]*(?:responsible for|in charge of|handled) ([^.;:]+)/)?.[1] ?? '';
   const named = (verb) => [...duty.matchAll(/(\p{L}{5,}(?:ment|tion|sion|ance|ing))(?= of\b| and\b|,)/gu)].some(([, word]) => word.slice(0, 5) === verb.slice(0, 5));
   // "From weekly releases to daily ones" has no numbers. In their own words it did move, and which way is not for me to say.
@@ -700,7 +714,7 @@ export const withoutLong = (data, long) => ({
   left_out: [...long.filter((line) => line !== data.summary).map((line) => ({ what: line.replaceAll('**', ''), why: 'It ran to three lines on the page, and I could not say it in two.', for_room: false })), ...(data.left_out ?? [])],
 });
 
-const [FULL, HALF_EMPTY] = [85, 60];
+const FULL = 85;
 /** What an entry of `left_out` names, such as "Titanic" and "78%". */
 const namedIn = ({ what }) => what.replace(/^\P{L}*\p{L}+/u, '').match(/\p{Lu}[\p{L}\p{N}]+|\d[\d.,]*%?/gu) ?? [];
 const isAward = (entry, award) => { const [names, said] = [namedIn(entry), flat(`${unlinked(award.title)} ${award.org ?? ''}`)]; return said.includes(flat(entry.what)) || (names.length > 0 && names.every((name) => said.includes(flat(name)))); };
@@ -816,7 +830,7 @@ export async function writeCv({ number, job, post, evaluation, step = () => {}, 
   const theirOwn = new Set([now?.summary, ...(now?.experience ?? []).flatMap((job) => job.bullets), ...(now?.projects ?? []).flatMap(projectLines)]);
   const room = Math.floor(roomFor(approved, pages) * (smallerType(was)?.more ?? 1));
   const { line: permit } = permitWords(evaluation.where, readProfile().location);
-  const look = lookOf(approved, now);
+  const look = lookOf(approved, now, wish ?? '');
   /** A draft against everything I check. `words`: what it was refused for. */
   const judge = async (data) => {
     const payload = cvPayload(approved, data, { permit, look });

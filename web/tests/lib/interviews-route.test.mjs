@@ -31,6 +31,16 @@ test("what a second window sends is never saved as the answer to the next questi
   assert.match((await send({ at: 1, text: "From the second window." }))[1], /finished in another window\. What you wrote/);
 });
 
+test("a window that is behind goes to the question that is open, or to how they did", async () => {
+  const { POST } = await import("@/app/api/interviews/[id]/route.ts");
+  const { id } = startPractice({ round: "projects" }, root);
+  const press = async (what) => { const res = await POST(new Request("http://127.0.0.1/", { method: "POST", body: JSON.stringify({ do: what }) }), { params: Promise.resolve({ id }) }); return (await res.json()).session; };
+  await change(id, () => ({ turns: [{ ...question("What did you build?"), answer: "A search.", feedback: { score: 3 } }, question("What broke first?")] }), root);
+  for (const what of ["next", "again"]) assert.deepEqual((await press(what)).turns.map((turn) => turn.question), ["What did you build?", "What broke first?"]);
+  await finish(id, root);
+  assert.ok((await press("next")).ended);
+});
+
 test("a practice that is over and that nobody has read is not called weak", async () => {
   const { readInterviews } = await import("@/lib/interviews/server.ts");
   const { id } = startPractice({ round: "depth" }, root);

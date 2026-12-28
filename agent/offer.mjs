@@ -96,6 +96,10 @@ export function reasonToGive({ n, offer }, applications) {
     .sort((a, b) => b.by - a.by).map(({ by, ...reason }) => reason)[0] ?? null;
 }
 
+/** What this company has heard of their other offer, for the next version of its offer: said once it is a reason, said again it is a push. `answered`: their reply to the last version went out. */
+export const heardOf = (last, answered) => (last?.lever && answered ? { n: last.lever.n, better: last.lever.better } : last?.heard);
+export const hasHeard = (offer, reason) => offer?.heard?.n === reason?.n && offer?.heard?.better === reason?.better;
+
 /** The reply with that offer as its reason, once they agreed to say so. The company behind it is not in the prompt. @returns {Promise<{ reply: string, doubts: (string | { claim: string, line: string })[] }>} */
 export async function replyWithReason({ company, offer: { text: offer, reply: before }, reason, ask = askClaude }) {
   const known = `${before}\n${reason.better ?? ''}\n${offer}`;

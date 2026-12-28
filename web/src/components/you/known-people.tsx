@@ -11,14 +11,14 @@ import { Button } from "@/components/ui/button";
 import { Field, Input, Textarea } from "@/components/ui/field";
 import { Note } from "@/components/ui/note";
 import { sends } from "@/components/ui/press";
-import { dayWords } from "@/lib/interviews/words.mjs";
+import { onDay } from "@/lib/interviews/words.mjs";
 import { useDraft } from "@/lib/use-draft";
+import { whenBack } from "@/lib/when-back.mjs";
 import type { Ask, Known } from "@/lib/you/types";
 import { send } from "./post";
 
 const SHOWN = 3;
 const CAN = { refer: "Could refer you", hire: "Works in hiring" };
-export const on = (day: string) => dayWords(day).replace(/^(Today|Yesterday)$/, (word) => word.toLowerCase()).replace(/^(?=[A-Z])/, "on ");
 const month = (day: string) => new Date(`${day}T12:00:00`).toLocaleDateString("en-GB", { month: "long", year: "numeric" });
 
 /** `known`: what the page has read already. Without it, empty while it loads, and when it cannot be read: this is an extra on someone else's page. */
@@ -101,12 +101,12 @@ function Row({ person, company, n, onSent }: { person: Known; company: string; n
     onSent();
     router.refresh(); // the page around this says who was asked
   };
-  const failed = problem ?? (work?.status === "failed" ? work.error : work?.status === "waiting" ? `${work.error} I will write it when it is back.` : null);
+  const failed = problem ?? (work?.status === "failed" ? work.error : work?.status === "waiting" ? `${work.error} I will write it ${whenBack(work.error)}.` : null);
   const about = draft && !draft.sent && (draft.reminder ? "One short reminder. After this one we stop." : ABOUT[draft.step]);
   const words = draft && (
     <>
       {about && <p className="mt-3 text-sm text-quiet">{about}{draft.step === "thanks" && draft.n && <> <Link href={`/applications/${draft.n}/cv`} className="link">Open your CV</Link></>}</p>}
-      <p className="mt-3 whitespace-pre-line break-words">{draft.message}</p>
+      <p className="mb-1 mt-3 whitespace-pre-line break-words rounded-2xl px-5 py-4 shadow-ring">{draft.message}</p>
       {!draft.sent && <Copy text={draft.message} what={`the message to ${name}`} />}
       {draft.forward && <><p className="mt-4 text-sm font-semibold">For their referral form, if they say yes</p><p className="mt-1 text-sm">{draft.forward}</p><Copy text={draft.forward} label="Copy it for the form" /></>}
       {!draft.sent && <Doubts claims={draft.doubts} />}
@@ -145,7 +145,7 @@ function Row({ person, company, n, onSent }: { person: Known; company: string; n
       {failed && !busy && <Note className="mt-3" kind="problem" title={failed} action={work?.status === "waiting" && <SwitchAccount />} />}
       {draft && !busy && !open && (draft.sent ? (
         <>
-          <details className="mt-1 text-sm"><summary className="text-quiet">{draft.reminder ? "You reminded them" : "You wrote to them"} {on(draft.sent)}</summary>{words}</details>
+          <details className="mt-1 text-sm"><summary className="text-quiet">{draft.reminder ? "You reminded them" : "You wrote to them"} {onDay(draft.sent)}</summary>{words}</details>
           {draft.follows && <div className="mt-1 flex flex-wrap items-center gap-2">{answered}{draft.follows.remind && <Button size="sm" variant="ghost" onClick={() => ask({ remind: true })}>No answer, write a reminder</Button>}</div>}
         </>
       ) : (

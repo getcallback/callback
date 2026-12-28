@@ -1,6 +1,6 @@
 // Their own words: saved before they are checked, and never cut.
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -83,6 +83,23 @@ test("what they typed is never cut: too much of it is refused with how much I ca
     ["work", "POST", { kind: "letter", subject: "x", input: { wish: long.repeat(4) } }, "60,000"],
     ["work", "POST", { kind: "ask", subject: "x", input: { said: long } }],
   ]) assert.deepEqual(await send(route, method, body), [400, most], `${route} ${JSON.stringify(body).slice(0, 60)}`);
+});
+
+test("the same correction from two windows is told once, until it is in their CV", async (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), "callback-twice-"));
+  t.after(() => rmSync(root, { recursive: true, force: true, maxRetries: 5 }));
+  process.env.CALLBACK_ROOT = root;
+  mkdirSync(path.join(root, "data"));
+  const file = path.join(root, "data", "first-meeting.json"), words = "I left Kite in June";
+  const working = Object.fromEntries(["copy", "introduce"].map((step) => [step, { pid: process.pid, at: new Date().toISOString() }]));
+  const after = async (fix) => {
+    writeFileSync(file, JSON.stringify({ source: "x", cv: { markdown: "# CV -- Ira Sample", check: [] }, intro: { text: "x", proof: "x", unsure: [], tracks: ["ai"], own: null, country: "India", city: "Pune", cities: ["Pune"], years: 4, jobs: [], employer: null, pay: [3_000_000], questions: [] }, fixes: [fix], answers: {}, details: {}, working, problems: {} }));
+    const res = await (await import("../../src/app/api/start/route.ts")).POST(new Request("http://127.0.0.1/", { method: "POST", body: JSON.stringify({ do: "fix", words }) }));
+    return [res.status, JSON.parse(readFileSync(file, "utf8")).fixes.length];
+  };
+  assert.deepEqual(await after({ words }), [200, 1]);
+  process.env.PATH = ""; // told again once it is in their CV, it is new, and no real Claude may read it here
+  assert.deepEqual(await after({ words, on: "2026-12-24" }), [200, 2]);
 });
 
 test("what they promised is kept when they say that they sent the note it stands in, and Undo brings it back", async (t) => {

@@ -190,8 +190,8 @@ function holds(said, own) {
   return said.bound === 'about' && near(said.value, own.value, 0.07);
 }
 const CREW = /^(?:peopl|perso|engin|devel|desig|analy|scien|resea|stude|frien|colle|membe|teach|nurse|inter)/;
-/** Who they are and how to reach them, where no figure counts anything. */
-const CONTACT = /^\W*(?:phone|mobile|tel\w*|e-?mail|linkedin|github|portfolio|address)\b/i;
+/** Who they are and how to reach them, where no figure counts anything. "Address matching" and "Mobile app" are work, so a label is one only with what stands after it. */
+const CONTACT = /^\W*(?:phone|mobile|tel\w*|e-?mail|linkedin|github|portfolio|address)(?: (?:number|address|no))?[*.\s]*[:|+]/i;
 /** "Raised the marks in 4 years" says how long a change took, and "taught for 9 years" how long the work was. */
 const CHANGED = new Set(['in', 'over']);
 const COMPARED = /\b(?:before|earlier|used to|was)\b.*\bnow\b|\bnow\b.*\b(?:before|earlier|used to|was)\b/i;
