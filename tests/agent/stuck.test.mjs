@@ -3,8 +3,9 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { loadApplications } from '../../agent/applications.mjs';
 import { saveKit } from '../../agent/kits.mjs';
-import { howFar, whereItStops } from '../../agent/stuck.mjs';
+import { howFar, sentList, whereItStops } from '../../agent/stuck.mjs';
 
 const some = (n, reached, over = true, more = {}) => Array.from({ length: n }, () => ({ reached, over, ...more }));
 
@@ -33,6 +34,29 @@ test('counts the furthest step each one reached, and not what it says today', ()
       { reached: 0, over: false, unsure: false }, { reached: 0, over: true, unsure: false }, { reached: 3, over: false, unsure: false },
       { reached: 0, over: false, unsure: false }, // studied in October and sent in November
     ], 'one never sent is not counted, and a month without a word is an answer');
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('the list for an unemployment office holds only what was sent on a day I know, and only for somebody out of work', () => {
+  const root = mkdtempSync(path.join(tmpdir(), 'callback-office-'));
+  try {
+    for (const dir of ['data', 'config']) mkdirSync(path.join(root, dir), { recursive: true });
+    const rows = ['Rejected', 'Applied', 'Evaluated', 'Discarded', 'Applied', 'Interview'];
+    writeFileSync(path.join(root, 'data', 'applications.md'), `# Applications Tracker\n\n| # | Date | Company | Role | Score | Status | PDF | Report | Notes | URL |\n|---|------|---------|------|-------|--------|-----|--------|-------|-----|\n${rows.map((status, i) => `| ${i + 1} | 2026-11-01 | Demo ${i + 1} | ${i ? '' : '=1+'}Engineer | 4.5/5 | ${status} | ❌ | [00${i + 1}](../reports/00${i + 1}-demo.md) | Pays 90k | https://example.com/${i + 1} |`).join('\n')}\n`);
+    writeFileSync(path.join(root, 'data', 'status-log.tsv'), '1\t2026-11-20\tEvaluated\tApplied\tweb\n1\t2026-11-28\tApplied\tRejected\tweb\n2\t2026-11-12\tEvaluated\tApplied\tweb\n6\t2026-11-21\tEvaluated\tApplied\tweb\n');
+    saveKit(1, { interview_on: '2026-12-02', replies: [{ kind: 'rejection', kept: 'x', at: '2026-11-28T10:00:00Z' }] }, root);
+    saveKit(6, { interview_on: '2026-12-03' }, root);
+    const list = () => sentList(loadApplications(root), root);
+    assert.equal(list(), null);
+    writeFileSync(path.join(root, 'config', 'profile.yml'), 'cover_letter:\n  notice_period_days: 0\n');
+    assert.deepEqual(list(), { count: 3, undated: 1, text: [
+      'Applied on\tCompany\tJob\tAddress\tInterview\tWhere it stands',
+      '12 November 2026\tDemo 2\tEngineer\thttps://example.com/2\t\tApplied',
+      '20 November 2026\tDemo 1\t1+Engineer\thttps://example.com/1\t\tThey said no',
+      '21 November 2026\tDemo 6\tEngineer\thttps://example.com/6\t3 December 2026\tInterviewing',
+    ].join('\n') });
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

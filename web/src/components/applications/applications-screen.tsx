@@ -13,6 +13,10 @@ import { grouped, rowOf, unnamed } from "@/lib/applications.mjs";
 import { today } from "./band";
 import { CompareOffers } from "./compare-offers";
 import { PasteReply } from "./paste-reply";
+import { Copy } from "./words";
+
+/** What they sent, for an unemployment office. `undated`: how many are not in it, because I do not know their day. */
+export type SentList = { count: number; undated: number; text: string };
 
 /** `work`: where getting it ready stands, while it is not done. */
 function Row({ entry, work }: { entry: Application; work?: string }) {
@@ -36,7 +40,7 @@ function Row({ entry, work }: { entry: Application; work?: string }) {
 }
 
 /** `wrote`: the user came to paste what a company wrote. */
-export function ApplicationsScreen({ applications, weighed, wrote, preparing }: { applications: Application[]; weighed: Weighed | null; wrote: boolean; /** What I am getting ready, or stopped halfway. */ preparing: { job: string; status: string; company: string }[] }) {
+export function ApplicationsScreen({ applications, weighed, wrote, office, preparing }: { applications: Application[]; weighed: Weighed | null; wrote: boolean; /** Null for somebody who is not out of work. */ office: SentList | null; /** What I am getting ready, or stopped halfway. */ preparing: { job: string; status: string; company: string }[] }) {
   const [pasting, setPasting] = useState(wrote);
   const paste = useRef<HTMLElement>(null);
   useEffect(() => { if (wrote) setPasting(true); }, [wrote]);
@@ -86,6 +90,14 @@ export function ApplicationsScreen({ applications, weighed, wrote, preparing }: 
           </Fragment>
         ))}
       </div>
+      {office && office.count > 0 && (
+        <details className="mt-10 max-w-reading text-sm">
+          <summary className="font-medium">For the unemployment office</summary>
+          <p className="my-3">Many offices ask where you applied. This is what you told me you sent. Your office may want more, so check its own form. If you have not asked for benefit yet, ask early, even when you are not sure you can get it.</p>
+          {office.undated > 0 && <p className="my-3">{office.undated === 1 ? "One more is" : `${office.undated} more are`} not in the list, because I do not know the day you sent {office.undated === 1 ? "it" : "them"}.</p>}
+          <Copy text={office.text} label="Copy the list" />
+        </details>
+      )}
     </div></div>
   );
 }

@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
-import { ApplicationsScreen } from "@/components/applications/applications-screen";
+import { ApplicationsScreen, type SentList } from "@/components/applications/applications-screen";
 import { agent, readApplications, work } from "@/lib/agent/server";
 import type { Application, Weighed } from "@/lib/agent/types";
 import { callbackRoot } from "@/lib/callback";
@@ -14,6 +14,7 @@ export default async function ApplicationsPage({ searchParams }: { searchParams:
   if (readUser() === null) redirect("/start");
   const [applications, { wrote }] = await Promise.all([readApplications(), searchParams]);
   const { weighed } = await agent<{ weighed(applications: Application[], root: string): Weighed | null }>("weigh");
+  const { sentList } = await agent<{ sentList(applications: Application[], root: string): SentList | null }>("stuck");
   const preparing = (await work()).listWork(callbackRoot()).filter(({ kind, status, stopped }) => kind === "prepare" && status !== "done" && !stopped);
-  return <ApplicationsScreen applications={applications} weighed={typeset(weighed(applications, callbackRoot()))} wrote={wrote !== undefined} preparing={preparing.map(({ subject, status, label }) => ({ job: subject, status, company: label.replace(/: application$/, "") }))} />;
+  return <ApplicationsScreen applications={applications} weighed={typeset(weighed(applications, callbackRoot()))} wrote={wrote !== undefined} office={sentList(applications, callbackRoot())} preparing={preparing.map(({ subject, status, label }) => ({ job: subject, status, company: label.replace(/: application$/, "") }))} />;
 }
