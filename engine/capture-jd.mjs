@@ -1,16 +1,7 @@
 /**
- * capture-jd.mjs: put a job the person brings into the pipeline.
- *
- * What it writes:
- *
- *   data/pipeline.md                                           one Pending row
- *   jds/{YYYY-MM-DD}_{company}_{role}_{sha256(text)[0:16]}.md  the text, when there is no link
- *
- * Rows are deduplicated by URL, and a pasted text by its own identity, so the
- * same posting twice changes nothing.
- *
- * Capture text is untrusted external content: it is stored verbatim as data and
- * is never interpreted as instructions.
+ * Puts a job the person brings into the pipeline: a Pending row in data/pipeline.md, and for a pasted text without
+ * a link also jds/{date}_{company}_{role}_{identity of the text}.md. The same posting twice changes nothing.
+ * The text is stored as it is and is never an instruction.
  */
 
 import { createHash, randomUUID } from 'node:crypto';
@@ -31,13 +22,8 @@ import { localToday } from './lib/local-today.mjs';
 const PIPELINE_SKELETON = '# Pipeline\n\n## Pending\n\n## Processed\n';
 
 /**
- * Atomic, symlink-aware file write.
- *
- * Local copy of the pattern scan.mjs:141 uses rather than an import: scan.mjs
- * pulls in the provider registry and the YAML loader, and a capture must not
- * need those to append one markdown line. Same steps, same guarantees — a
- * reader sees either the old file or the new one, never a truncated mix.
- * Pipeline writes intentionally follow existing symlinks; JD outputs opt out.
+ * A reader sees the old file or the new one, never half of one. A copy of what scan.mjs does: importing that would load
+ * every provider for one line of markdown. The pipeline may be a symlink, a file in jds/ may not.
  */
 export function atomicWrite(filePath, text, { followSymlinks = true } = {}) {
   const fileStat = lstatSync(filePath, { throwIfNoEntry: false });
@@ -63,7 +49,7 @@ export function atomicWrite(filePath, text, { followSymlinks = true } = {}) {
   }
 }
 
-/** Collapse a capture field onto one line so it cannot break the pipeline table. */
+/** On one line and without `|`, so a field cannot break the row in the pipeline. */
 function oneLine(text, max = 120) {
   return cutText(
     String(text ?? '')
@@ -75,32 +61,21 @@ function oneLine(text, max = 120) {
   );
 }
 
-// --- pasted job descriptions (no posting URL) -------------------------------
-//
-// A pasted JD has no URL to key on, so it is keyed on its own text and cited
-// the way every other URL-less JD already is: `local:jds/{file}`.
-
-/** The reference form for a capture with no live posting behind it. */
+/** How the pipeline names a posting that has no link. */
 export const JD_REF_PREFIX = 'local:jds/';
 
-/**
- * Shortest pasted text accepted as a job description, in characters after
- * trimming. A one-line paste is a job title or a truncated clipboard, and an
- * evaluation of it is a confident A-F report scored against nothing.
- */
+/** A shorter paste is a job title or a cut clipboard, and an evaluation of it would be a sure report about nothing. */
 export const MIN_PASTED_JD_CHARS = 200;
 
-/** Longest pasted job description accepted, in characters. Far past any real posting. */
+/** Far longer than any real posting. */
 export const MAX_PASTED_JD_CHARS = 200_000;
 
-/** Line endings folded to `\n` and the outer whitespace trimmed: the text that is hashed and stored. */
 export function normalizePastedText(text) {
   return String(text ?? '').replace(/\r\n?/g, '\n').trim();
 }
 
 /**
- * Is this text a job description worth storing? The messages are user-facing:
- * the web shows them inline.
+ * The person reads these messages on the screen.
  *
  * @param {unknown} text
  * @returns {{ok: true, text: string} | {ok: false, reason: 'empty'|'not-text'|'too-short'|'too-long', error: string}}
@@ -119,21 +94,13 @@ export function validatePastedText(text) {
   return { ok: true, text: t };
 }
 
-/**
- * Content identity of a pasted JD: sha256 of the normalized text, first 16 hex
- * characters. The company and role are
- * labels on the posting, not part of it, so correcting a typo in either does
- * not make the same paste a second posting.
- */
+/** From the text alone: a corrected company or role does not make the same paste a second posting. */
 export function pastedIdentity(text) {
   return createHash('sha256').update(normalizePastedText(text), 'utf8').digest('hex').slice(0, 16);
 }
 
 /**
- * The Inbox row for a pasted job description. Labels are optional, so trailing
- * empty cells are left off rather than written as a dangling "| ". An empty
- * company before a role stays
- * as an empty cell, because the Inbox reads the cells by position.
+ * Empty cells at the end are left off. An empty company before a role stays, because the Inbox reads the cells by position.
  *
  * @param {string} reference
  * @param {string} company
@@ -145,7 +112,6 @@ function pastedRow(reference, company, role) {
   return `- [ ] ${cells.join(' | ')}`;
 }
 
-/** The capture filename for a pasted JD, with the text's identity. */
 export function pastedCaptureName({ company, role, date, text }) {
   assertCaptureDate(date);
   const c = captureSlug(company) || 'unknown';
@@ -161,26 +127,18 @@ function assertCaptureDate(date) {
   }
 }
 
-// One plain file name directly under jds/, in the alphabet the web reader's
-// isJdRef accepts. A name read back from pipeline.md is joined to jds/ and
-// written to, so a row naming another folder ("x/../../…") must not match.
+// One plain file name, in the letters isJdRef in the web app accepts. A name from pipeline.md is joined to jds/ and
+// written to, so "x/../../…" must not match.
 const PASTED_NAME = /^\d{4}-\d{2}-\d{2}_[\p{L}\p{M}\p{N}._-]+_([0-9a-f]{16})\.md$/u;
-// A name this writer makes is at most about 150 bytes. The temporary file
-// beside it adds about 50, and file systems stop at 255 bytes a name, so a
-// longer name from a hand-edited row would fail every later paste of the text.
+// The temporary file beside it adds about 50 bytes, and file systems stop at 255 bytes a name.
 const MAX_PASTED_NAME_BYTES = 200;
 
-/** The text identity a capture file name carries, or null when it is not a plain pasted-capture name. */
 function pastedNameIdentity(name) {
   if (name.includes('..') || Buffer.byteLength(name, 'utf8') > MAX_PASTED_NAME_BYTES) return null;
   return PASTED_NAME.exec(name)?.[1] ?? null;
 }
 
-/**
- * The capture already written for this identity, if any: a regular file (never
- * a symlink or a directory) directly under jds/. The earliest by name wins, so
- * the answer is stable however often the same text is pasted.
- */
+/** A regular file, never a symlink or a folder. The first by name, so the answer is the same every time. */
 export function findPastedCapture(jdsDir, identity) {
   let entries;
   try {
@@ -195,7 +153,6 @@ export function findPastedCapture(jdsDir, identity) {
   return hits[0] ?? null;
 }
 
-/** The file name of a pipeline row that already cites this identity, if any. */
 function pastedRowName(pipelineText, identity) {
   for (const line of pipelineText.split(/\r?\n/)) {
     if (!/^\s*-\s*\[[ xX!]\]/.test(line)) continue;
@@ -209,7 +166,6 @@ function pastedRowName(pipelineText, identity) {
   return null;
 }
 
-/** Provenance header plus the pasted text verbatim. There is no URL to record, so none is written. */
 function pastedBody({ company, role, date, text }) {
   const heading = [role, company].filter(Boolean).join(' — ') || 'Pasted job description';
   return [
@@ -230,9 +186,7 @@ function pastedBody({ company, role, date, text }) {
 }
 
 /**
- * Archive a pasted JD under jds/ and record it as one Pending `local:jds/…`
- * row. The same text twice resolves to the same file and the same row, so
- * pasting it again changes nothing.
+ * Saves the pasted text and adds its Pending row. The same text again finds the same file and the same row.
  *
  * @param {{ text: string, company?: string, role?: string, dataRoot?: string, date?: string }} input
  */
@@ -248,8 +202,7 @@ export async function captureJd(input) {
   } catch (error) {
     return { ok: false, error: error.message };
   }
-  // The labels go into the archive's header, and an archive with a NUL anywhere
-  // in it reads as not text, so a NUL is dropped here.
+  // One NUL makes the whole file read as not text.
   const company = oneLine(String(input.company ?? '').replace(/\u0000/g, ''), 80);
   const role = oneLine(String(input.role ?? '').replace(/\u0000/g, ''), 80);
   const identity = pastedIdentity(text);
@@ -267,8 +220,7 @@ export async function captureJd(input) {
     const writeArchive = () => {
       const existing = lstatSync(capturePath, { throwIfNoEntry: false });
       if (existing?.isFile()) return; // already archived: keep the original bytes
-      // A directory, FIFO or socket under that name is no archive: refuse before
-      // any row cites it. A symlink is refused by atomicWrite below.
+      // A folder or a pipe with that name is no archive: stop before a row names it. atomicWrite refuses a symlink.
       if (existing && !existing.isSymbolicLink()) throw new Error(`Refusing to archive over jds/${name}: it is not a regular file`);
       mkdirSync(jdsDir, { recursive: true });
       atomicWrite(capturePath, pastedBody({ company, role, date, text }), { followSymlinks: false });
@@ -295,9 +247,7 @@ export async function captureJd(input) {
 }
 
 /**
- * Append one Pending row to data/pipeline.md, mirroring scan.mjs's
- * appendToPipeline (same lock, same section lookup, same insert point) so two
- * writers never disagree about where a row belongs.
+ * Same lock and same place in the file as appendToPipeline in scan.mjs, so the two writers agree where a row belongs.
  *
  * @returns {Promise<{appended: boolean, duplicate: boolean}>}
  */
@@ -305,8 +255,7 @@ export async function appendPendingRow(pipelinePath, row, url) {
   return withPipelineLock(pipelinePath, () => appendPendingRowUnlocked(pipelinePath, row, url));
 }
 
-// Caller must hold the pipeline lock. Run capture creation only after dedup,
-// within the same critical section as the row write (no nested lock).
+// The caller holds the lock. beforeAppend runs after the check for a duplicate and before the row is written.
 function appendPendingRowUnlocked(pipelinePath, row, url, beforeAppend = () => {}) {
   const text = existsSync(pipelinePath) ? readFileSync(pipelinePath, 'utf-8') : PIPELINE_SKELETON;
 
@@ -326,9 +275,7 @@ function appendPendingRowUnlocked(pipelinePath, row, url, beforeAppend = () => {
   } else {
     const nextHeading = headings.find((h) => h.index > pending.index);
     const insertAt = nextHeading ? nextHeading.index : text.length;
-    // Normalise the whitespace on both sides of the insert point so repeated
-    // captures produce one row per line, and exactly one blank line under the
-    // `## Pending` heading.
+    // One row a line, and one empty line under the heading, however often a row is added.
     const head = text.slice(0, insertAt).replace(/\s+$/, '');
     const tail = text.slice(insertAt).replace(/^\s+/, '');
     const lastLine = head.split(/\r?\n/).pop() || '';
@@ -342,13 +289,13 @@ function appendPendingRowUnlocked(pipelinePath, row, url, beforeAppend = () => {
   return { appended: true, duplicate: false };
 }
 
-/** Drop trailing slashes from the path only; the query and fragment are kept verbatim. */
+/** Only on the path: the query and the fragment stay as they are. */
 function trimPathSlash(value) {
   const [, base, rest] = /^([^?#]*)(.*)$/s.exec(String(value).trim());
   return base.replace(/\/+$/, '') + rest;
 }
 
-/** A URL split at its first `#`: the page, and the fragment verbatim ('' when none). */
+/** The page, and the fragment with its `#` ('' when there is none). */
 function splitFragment(value) {
   const s = String(value).trim();
   const hash = s.indexOf('#');
@@ -356,11 +303,8 @@ function splitFragment(value) {
 }
 
 /**
- * Do two pipeline URLs name the same posting? The page is compared the way the
- * scanner's dedup compares it (url-key.mjs): a tracking parameter (`gh_src`,
- * `utm_*`), the host's case or a trailing slash on the path does not make a
- * second posting, and two known, different languages stay two. The fragment
- * is compared verbatim, as before.
+ * The page is compared as the scanner does (url-key.mjs): a tracking parameter, upper case in the host or a slash at the
+ * end makes no second posting, two known languages do. The fragment must be the same.
  */
 function samePosting(a, b) {
   const [pageA, fragmentA] = splitFragment(a);
@@ -370,15 +314,13 @@ function samePosting(a, b) {
   return postingUrlRelation(pageA, pageB) === 'same';
 }
 
-/** Is this URL already a row (Pending or Processed) in the pipeline text? */
 export function urlAlreadyPresent(text, url) {
   return text
     .split(/\r?\n/)
     .filter((line) => /^\s*-\s*\[[ xX!]\]/.test(line))
     .some((line) => {
       const cells = line.replace(/^\s*-\s*\[[ xX!]\]\s*/, '').split('|');
-      // Completed evaluations prefix the URL with a report number; expired
-      // rows wrap the URL and labels in strikethrough.
+      // A finished row starts with its report number, an expired one is struck through.
       const index = /^#\d+$/.test(cells[0].trim()) ? 1 : 0;
       const cell = (cells[index] || '').trim().replace(/^~~/, '').replace(/~~$/, '');
       return samePosting(cell, url);

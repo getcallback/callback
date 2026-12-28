@@ -1,7 +1,4 @@
-// Pure tier classifier for an employer profile.
-// Contract: takes the normalized profile from getEmployerProfile() (or null)
-// and returns one of: 'strong' | 'moderate' | 'staffing-shop' | 'weak' | 'none' | 'unknown'.
-// Rules applied in order, first match wins. No I/O, no side effects.
+// How surely an employer sponsors: 'strong' | 'moderate' | 'staffing-shop' | 'weak' | 'none' | 'unknown'. The first rule that fits wins.
 
 export function classifyTier(profile) {
   if (profile == null || typeof profile !== 'object') return 'unknown';
@@ -11,9 +8,7 @@ export function classifyTier(profile) {
 
   const nPwd = Number(profile.n_pwd ?? 0) || 0;
   const nPerm = Number(profile.n_perm ?? 0) || 0;
-  // LCA volume (n_lca) is a separate track from GC filings (n_pwd/n_perm):
-  // an employer can be LCA-active with zero GC filings, and cached profiles
-  // written before n_lca existed simply contribute 0 here.
+  // Work visa filings (n_lca) are counted apart from green card filings (n_pwd, n_perm). Older saved profiles have no n_lca.
   const nLca = Number(profile.n_lca ?? 0) || 0;
   const total = nLca + nPwd + nPerm;
 
@@ -27,23 +22,17 @@ export function classifyTier(profile) {
   const lowVolume = total < 5;
   if (stale || lowVolume) return 'weak';
 
-  // Coerce share numerically: a legacy/hand-edited cache entry can carry the
-  // share as a string, and typeof-gating would silently read "0.9" as absent.
+  // An older or hand-edited profile can hold the share as text.
   const shareNum = staffing ? Number(staffing.share) : NaN;
   const staffingShare = Number.isFinite(shareNum) ? shareNum : null;
-  // Bounded above: a last_year further out than next year is API drift, not a
-  // recent filing record.
+  // A last_year after next year is a fault in the data, not a recent filing.
   const recent = hasLastYear && lastYear >= currentYear - 2 && lastYear <= currentYear + 1;
 
-  // Strong: has GC evidence, recent, staffing share < 0.2 (a missing
-  // staffing_shop block or non-numeric share counts as 0, matching the
-  // moderate branch's treatment).
+  // A missing share counts as 0, here and below.
   if (profile.does_gc === true && recent && (staffingShare ?? 0) < 0.2) {
     return 'strong';
   }
 
-  // Moderate: LCA volume >= 5, recent, staffing_shop.share < 0.5
-  // (missing staffing_shop block treated as share 0, matching the strong branch).
   if (total >= 5 && recent && (staffingShare ?? 0) < 0.5) {
     return 'moderate';
   }

@@ -1,22 +1,8 @@
 /**
- * paste-reply.mjs: reads a reply the person pastes, with no mail connection.
- *
- * The header lines are optional, and a blank line separates them from the body:
- *   Subject: <subject line>
- *   From: <sender email or name>
- *
- *   <body text, any number of lines>
- *
- * Without "Subject:" and "From:" lines, the whole text is the body and the
- * subject is left blank. What the reply means is for classifyReply() in
- * reply-matcher.mjs.
+ * Reads a reply the person pastes. "Subject:" and "From:" lines at the top are optional, and an empty line ends them.
+ * What the reply means is for classifyReply() in reply-matcher.mjs.
  */
 
-/**
- * Parse a pasted email: optional "Subject:"/"From:" header lines,
- * an optional blank separator line, then the body (everything else).
- * Exported for direct unit testing.
- */
 export function parseFileInput(raw) {
   const lines = raw.replace(/\r\n/g, '\n').split('\n');
   let subject = '';
@@ -42,23 +28,18 @@ export function parseFileInput(raw) {
   return { subject, from, body };
 }
 
-// No real email message ID exists on the manual path — synthesize a unique one
-// from a timestamp + short random suffix so two pastes in the same millisecond
-// can never collide.
+// A pasted mail has no id. The random part keeps two pastes in the same millisecond apart.
 function nextMessageId() {
   return `pasted-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
-/**
- * Normalize raw {subject, from, body} into the shape reply-matcher.mjs reads. Exported for direct unit testing.
- */
+/** The shape that reply-matcher.mjs reads. */
 export function normalizeCandidate({ subject, from, body }) {
   return {
     message_id: nextMessageId(),
     from: from || '',
     subject: subject || '',
     body_snippet: body || '',
-    // What the reply means is for reply-matcher.mjs to say (see the header).
     signal: null,
   };
 }

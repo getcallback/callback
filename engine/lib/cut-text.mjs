@@ -1,7 +1,4 @@
-// Cut text to at most `max` UTF-16 units without splitting a surrogate pair.
-// String#slice counts units, so a cut that lands between the halves of an emoji
-// or a rare CJK character leaves a lone high surrogate. Written to a file or
-// printed, that becomes U+FFFD.
+// Never cuts an emoji or a rare Chinese character in half: slice() counts halves, and one half alone is written as U+FFFD.
 
 /**
  * @param {string} text

@@ -1,19 +1,11 @@
-// Per-entry request timeout for portals.yml boards. Side-effect free on purpose: scan.mjs loads the
-// data root's .env when imported, so verify-portals.mjs takes this helper from here, not from scan.mjs.
+// The timeout of one board in portals.yml. Here and not in scan.mjs, because importing scan.mjs loads the person's .env.
 
-// setTimeout rewrites a longer delay to 1ms, which would abort every request of the entry.
+// setTimeout turns a longer delay into 1 ms, which would stop every request.
 const MAX_TIMER_MS = 2_147_483_647;
 
 /**
- * Apply an entry's `timeout_ms` to the ctx a provider fetches with.
- *
- * A board that returns its whole catalogue in one response can need more time
- * than its provider allows, and the scan then reports it as a network error. Such
- * a board sets `timeout_ms` on its own portals.yml entry. The setting is the
- * user's, so it wins over a `timeoutMs` the provider passes, and every other
- * entry keeps its timeout. An entry without the key leaves the ctx as it is. So
- * does a value that is not a whole YAML number from 1 to 2147483647, with a
- * warning naming the entry.
+ * A board that sends its whole list in one answer can need more time. `timeout_ms` is the person's setting, so it wins
+ * over the one of the provider. A value that is not a whole number in range is ignored, with a warning.
  *
  * @param {object} ctx - The per-entry ctx; its fetchers are replaced in place.
  * @param {{ name?: string, timeout_ms?: unknown }} entry

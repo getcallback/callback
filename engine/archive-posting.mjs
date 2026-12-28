@@ -1,25 +1,10 @@
 #!/usr/bin/env node
 /**
- * archive-posting.mjs — Save a live job posting as PDF before it disappears.
+ * Saves a live job posting as a PDF, because a posting goes away once the job is filled.
  *
- * Job postings vanish after they are filled, reposted, or companies reorganise.
- * This captures the fully-rendered page via Playwright so you always have the
- * original requirements for interview prep and salary negotiation evidence.
+ * Usage: node engine/archive-posting.mjs <url> [--company=… --role=…] [--report=042] [--dry-run]
  *
- * Usage:
- *   node engine/archive-posting.mjs <url>
- *   node engine/archive-posting.mjs <url> --company=Anthropic --role=senior-ai-engineer
- *   node engine/archive-posting.mjs <url> --report=042    Key the capture to report #42
- *   node engine/archive-posting.mjs --dry-run <url>     Preview filename without saving
- *
- * Output:    jds/YYYY-MM-DD_company-slug_role-slug_{sha256(url)[0:16]}.pdf
- *            jds/NNN-YYYY-MM-DD_company-slug_role-slug_{sha256(url)[0:16]}.pdf   (with --report)
- *            Add -2, -3, etc. before .pdf when the filename already exists.
- * Reference: local:jds/{filename}  (paste into pipeline.md)
- *
- * Prefer --report. Without it the capture can only be found again by rebuilding
- * its filename from today's date and the scraped company and role, so it stops
- * resolving the next day. outcome.mjs looks captures up by report number.
+ * Give --report: outcome.mjs finds a capture by its report number. Without it only the file name of that day finds it.
  */
 
 import { open, unlink } from 'fs/promises';
@@ -43,15 +28,8 @@ const JDS_DIR = join(DATA_ROOT, 'jds');
 const KNOWN_FLAGS = ['--company', '--role', '--report', '--dry-run', '--help', '-h'];
 const VALUE_FLAGS = ['--company', '--role', '--report'];
 
-// A real posting page's rendered text — title, description, requirements,
-// nav/footer boilerplate — is reliably in the thousands of characters. A
-// genuine login-wall/404/paywall/challenge page is typically a couple of
-// sentences. A real posting can still legitimately CARRY one of those phrases
-// incidentally (e.g. a sidebar "sign in to save this job" prompt next to a
-// full JD) — refusing on phrase match alone would then reject a real capture.
-// Gating on total length as well means the marker only fires when the whole
-// page IS essentially the wall, not when a real posting merely mentions one
-// nearby.
+// A login wall or a 404 page is a few sentences, a real posting thousands of characters. A real posting can carry the
+// same phrases ("sign in to save this job"), so a phrase counts only on a page this short.
 const NON_CONTENT_PAGE_MAX_CHARS = 600;
 
 export async function postingPdfText(bytes, { expectedText = '', title = '', company = '', expectedRole = '' } = {}) {
@@ -99,15 +77,6 @@ export async function postingPdfText(bytes, { expectedText = '', title = '', com
   }
 }
 
-// A Cloudflare interstitial is recognised by its title instead
-// (cloudflareInterstitial, liveness-core.mjs): a site-branded challenge body
-// can run past NON_CONTENT_PAGE_MAX_CHARS and use none of the phrases
-// detectNonContentMarker knows ("Humans only", "Ray ID:"), so the body check
-// never fires on it. A challenge the browser passes reloads the real
-// posting under its own title, and that capture is kept.
-
-// ── CLI parsing ──────────────────────────────────────────────────────────────
-
 const HELP_TEXT = `
 ╔══════════════════════════════════════════════════════════════════╗
 ║           Callback — Job Posting Archiver                     ║
@@ -153,15 +122,8 @@ let overrideRole = null;
 let dryRun = false;
 let reportNum = null;
 
-// Parsing lives in a function, not at module scope, so importing this file for
-// its exports does not read process.argv or call process.exit — the repo's
-// standard direct-run guard at the bottom is what invokes it.
 function parseCliArgs(args) {
-  // Reject a mistyped flag (--comany, --reprot) before any work, and handle
-  // --help/-h wherever they appear. Inside the function, not at module scope:
-  // this file is imported for its exports (its tests do), and a
-  // module-scope call would read the IMPORTER's argv and exit(1) on flags that
-  // are perfectly valid for it.
+  // In the function: a check at the top of the module would read the arguments of whoever imports this file.
   validateFlags(args, KNOWN_FLAGS, HELP_TEXT, {
     valueFlags: VALUE_FLAGS,
     requireOperand: true,
@@ -179,11 +141,7 @@ function parseCliArgs(args) {
     } else if (arg.startsWith('--company=')) {
       overrideCompany = arg.slice('--company='.length).trim();
     } else if (arg === '--company') {
-      // The old `args[i + 1]` truthiness check consumed the NEXT flag as the
-      // company name whenever --company was given with no value (e.g.
-      // `--company --dry-run` set overrideCompany to "--dry-run" and saved
-      // the posting, silently, at exit 0). A value that starts with `--` is
-      // another flag, not a company name.
+      // `--company --dry-run`: the next flag is not a company name.
       if (args[i + 1] === undefined || args[i + 1].startsWith('--')) {
         console.error('--company requires a value.');
         process.exit(1);
@@ -200,12 +158,7 @@ function parseCliArgs(args) {
     } else if (arg.startsWith('--report=')) {
       reportNum = arg.slice('--report='.length).trim();
     } else if (arg === '--report') {
-      // Consume the value explicitly. Left unconsumed it would fall through to the
-      // bare-argument branch below and be mistaken for the URL. Consume it even
-      // when absent: a trailing `--report` used to be dropped silently, archiving
-      // the posting with no report prefix — unfindable, which is the failure this
-      // flag exists to prevent. The empty string reaches the validator below and
-      // exits non-zero instead.
+      // A missing value becomes '', which the check below refuses. Else the posting is saved with no report number.
       reportNum = args[++i]?.trim() ?? '';
     } else if (!arg.startsWith('--') && !targetUrl) {
       targetUrl = arg;
@@ -225,59 +178,36 @@ function parseCliArgs(args) {
   }
 }
 
-// ── Utilities ────────────────────────────────────────────────────────────────
-
-/**
- * Build the capture filename. With --report the name leads with the zero-padded
- * report number, which is what makes the capture findable later: the date and
- * the scraped company/role all change between runs, the report number does not.
- */
+/** With --report the name starts with the report number: the date, the company and the role can change between runs. */
 function captureFilename(company, role, url) {
   const identity = createHash('sha256').update(url).digest('hex').slice(0, 16);
-  // A company with no letter or digit, such as the `?` placeholder for an
-  // unknown employer, has no slug. It is filed as `unknown`, the name a posting
-  // gets when no company was detected at all: an empty field (`015-…__role_…`)
-  // matched no lookup, so outcome.mjs reported the posting missing after
-  // archiving it, and archived it again on every run.
+  // A company with no letter or digit (`?`) has no slug, and an empty field in the name matches no lookup later.
   // The day where the person is: on an evening in the Americas the UTC day is already tomorrow.
   const base = `${localToday()}_${captureSlug(company) || 'unknown'}_${captureSlug(role)}_${identity}.pdf`;
   return reportNum ? `${reportPrefix(reportNum)}-${base}` : base;
 }
 
-// Whole words only (plural allowed), so a company like "Headway" is not read as a
-// role for containing "head". "Engineering" stays a role word, as it was before
-// the whole-word rule ("Data Engineering | Acme").
+// Whole words only: the company "Headway" is not a role because it contains "head".
 const ROLE_KEYWORDS = /\b(?:engineer(?:s|ing)?|(?:manager|director|analyst|scientist|designer|developer|lead|head|vp|president|officer|specialist|architect)s?)\b/i;
 
 /**
- * Try to extract company/role from the rendered page title.
- * Handles common ATS patterns:
- *   "Senior AI Engineer at Anthropic"   → role + company
- *   "Anthropic | Senior AI Engineer"    → company + role
- *   "Senior AI Engineer - Anthropic"    → role + company
- *   "Acme - Senior Engineer"            → company + role (Lever)
- *
- * The company is one END of the title, never a middle piece: a role often
- * carries its own separator ("Customer Success Manager - Dutch Speaking -
- * Teamtailor", "Engineer | Platform | Acme"), and splitting at the first
- * separator filed such a capture under "Dutch Speaking - Teamtailor". The
- * other segments, with their separators, stay the role.
+ * The company and the role from the title of the page:
+ *   "Senior AI Engineer at Anthropic", "Anthropic | Senior AI Engineer", "Senior AI Engineer - Anthropic"
+ * The company is one end of the title, never a middle piece: a role can carry its own separator
+ * ("Customer Success Manager - Dutch Speaking - Teamtailor").
  */
 export function parsePageTitle(title) {
   if (!title) return { company: null, role: null };
 
-  // Strip common ATS platform suffixes after any separator the split below
-  // recognises, so "Engineer — Greenhouse" does not name Greenhouse the company.
+  // The name of the job board at the end is not the company.
   const cleaned = title
     .replace(/\s*[|–—-]\s*(greenhouse|lever|ashby|workday|linkedin|indeed|wellfound|angellist)\s*$/i, '')
     .trim();
 
-  // "Role at Company"
   const atMatch = cleaned.match(/^(.+?)\s+at\s+(.+)$/i);
   if (atMatch) return { role: atMatch[1].trim(), company: atMatch[2].trim() };
 
-  // Segments and the separators between them, alternating: [seg, sep, seg, …].
-  // A hyphen separates only with spaces around it, so "Co-Founder" stays whole.
+  // Parts and the separators between them: [part, separator, part, …]. A hyphen separates only with spaces around it ("Co-Founder").
   const parts = cleaned.split(/(\s*[|–—]\s*|\s+-\s+)/);
   if (parts.length < 3) return { company: null, role: cleaned };
 
@@ -297,10 +227,7 @@ export function parsePageTitle(title) {
   return /[|–—]/.test(cleaned) ? companyFirst : companyLast;
 }
 
-/**
- * Extract company from known ATS URL patterns as a fallback when the page
- * title does not yield a clear company name.
- */
+/** The company from the address, for a title that does not name it. */
 function extractCompanyFromUrl(url) {
   try {
     const { hostname, pathname } = new URL(url);
@@ -315,16 +242,9 @@ function extractCompanyFromUrl(url) {
   }
 }
 
-// ── Core archive function ────────────────────────────────────────────────────
-
 /**
- * Register the egress guard on a Playwright context.
- *
- * Registered on the *context* rather than the page: a route bound to a single
- * page does not cover requests the flow makes outside it, and the context is
- * what owns the whole navigation. Both layers of the shared guard run here —
- * the literal-host check first (cheap, no network), then the DNS re-check that
- * catches a public hostname resolving into private space.
+ * On the context, not on the page: a route of one page does not cover the requests made outside it.
+ * The address is checked first, then its DNS answer: a public host name can point into a private network.
  *
  * @param {import('playwright').BrowserContext} context - Context to guard.
  */
@@ -353,18 +273,16 @@ const WORKDAY_ARCHIVE_TEXT_CAP = 200_000;
 
 const escapeHtml = value => String(value).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 
-// A Workday posting is read from its public CXS endpoint and only rendered
-// locally. null = not Workday or the API read was inconclusive; the caller then
-// navigates as for any other host. A refusal there ends the archive.
+// A Workday posting is read from its public endpoint and only drawn here. null = not Workday, or no clear answer:
+// the caller then opens the page. A refusal ends the archive.
 async function readWorkdayPosting(url, fetchJd) {
   const { workdayCxsUrl, fetchJdViaKnownApi } = await import('./browser-extract.mjs');
   if (!workdayCxsUrl(url)) return null;
   try {
     const posting = await (fetchJd ?? fetchJdViaKnownApi)(url, WORKDAY_ARCHIVE_TEXT_CAP);
     if (posting?.refused) return posting;
-    // A posting often closes after the user applies, which is when its archive
-    // is needed: a closed posting is archived from the text Workday still
-    // serves, with the closure stated for whoever reads the archive.
+    // A posting often closes after the person applied, and that is when the archive is needed:
+    // the text that Workday still serves is saved, and says that the posting is closed.
     const text = !posting?.closed ? posting?.text
       : posting.closedPostingText && `Posting closed (${posting.evidence})\n\n${posting.closedPostingText}`;
     return posting?.title && text ? { ...posting, text } : null;
@@ -376,8 +294,6 @@ async function readWorkdayPosting(url, fetchJd) {
 export async function archiveUrl(browser, url, { company: companyHint, role: roleHint, fetchJd } = {}) {
   console.log(`\n🔗  ${url}`);
 
-  // Refuse before launching any navigation, so an obviously-internal target
-  // never reaches Playwright at all.
   const preGuard = rejectUnreadable(url);
   if (preGuard) {
     throw new Error(`refusing to archive restricted destination: ${preGuard.reason}`);
@@ -402,18 +318,18 @@ export async function archiveUrl(browser, url, { company: companyHint, role: rol
       httpStatus = response?.status() ?? 0;
       if (turnedAway(response)) throw new Error(`refusing to archive: HTTP ${httpStatus}, the site does not let software read it`);
 
-      // Re-check where we actually landed (defence-in-depth after the route guard).
+      // A redirect can end somewhere else.
       const postGuard = rejectUnreadable(page.url());
       if (postGuard) {
         throw new Error(`refusing to archive restricted destination after redirect: ${postGuard.reason}`);
       }
 
-      // Give SPAs (Ashby, Lever, Workday) time to hydrate
+      // Ashby, Lever and Workday draw the posting with a script, which takes a moment.
       await page.waitForTimeout(2000);
 
       pageTitle = await page.title();
       h1Text = await page.$eval('h1', el => el.innerText.trim()).catch(() => '');
-      // Fail closed: a rejected evaluate() means the content is unknown, not empty.
+      // No catch: when this fails the content is unknown, not empty.
       bodyText = await page.evaluate(() => document.body?.innerText ?? '');
     }
     const urlCompany = extractCompanyFromUrl(url);
@@ -434,13 +350,11 @@ export async function archiveUrl(browser, url, { company: companyHint, role: rol
       throw new Error(`refusing to archive: page ${nonContentMarker.reason}`);
     }
 
-    // Parse page title first — it usually has "Role | Company" or "Company | Role".
-    // Fall back to h1 for the role when the page title does not yield one cleanly.
     const detected = parsePageTitle(pageTitle);
     const resolvedCompany = overrideCompany || companyHint || detected.company || urlCompany || 'unknown';
     const resolvedRole = overrideRole || roleHint || detected.role || h1Text || 'job';
 
-    // Strip noisy prefixes common on Greenhouse/Lever ("Job Application for …")
+    // "Job Application for …" stands in titles of Greenhouse and Lever.
     const company = resolvedCompany.replace(/^job\s+application\s+for\s+/i, '').trim();
     const role = resolvedRole.replace(/^job\s+application\s+for\s+/i, '').trim();
 
@@ -470,8 +384,7 @@ export async function archiveUrl(browser, url, { company: companyHint, role: rol
 
     const baseFilename = captureFilename(company, role, url);
     let filename;
-    // URL identity separates requisitions; exclusive creation also preserves
-    // older snapshots of the same URL, including simultaneous captures.
+    // The same address saved twice, even at the same moment, keeps both files: 'wx' never writes over one.
     for (let attempt = 0; ; attempt++) {
       filename = attempt ? baseFilename.replace(/\.pdf$/, `-${attempt + 1}.pdf`) : baseFilename;
       const outputPath = join(JDS_DIR, filename);
@@ -506,11 +419,8 @@ export async function archiveUrl(browser, url, { company: companyHint, role: rol
   }
 }
 
-// ── Main ─────────────────────────────────────────────────────────────────────
-
 async function main() {
   if (dryRun) {
-    // No browser needed: the URL alone names the company.
     const company = overrideCompany || extractCompanyFromUrl(targetUrl) || 'unknown';
     const role = overrideRole || 'job';
     const filename = captureFilename(company, role, targetUrl);
@@ -523,9 +433,7 @@ async function main() {
     return;
   }
 
-  // Loaded here, after --help and --dry-run have already returned. A static
-  // import made those paths wait on the browser package and crash when it was
-  // not installed.
+  // Loaded here, so --help and --dry-run work when the browser package is not installed.
   const { chromium } = await import('./lib/hardened-chromium.mjs');
   const browser = await chromium.launch(browserLaunchOptions({ headless: true }));
   let failed = false;

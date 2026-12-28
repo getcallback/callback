@@ -1,11 +1,4 @@
-/**
- * Derive a stable ATS vendor label from a job or careers URL.
- *
- * Known platforms use their provider id so callers can route directly to the
- * matching scanner plugin. An otherwise-valid web URL returns its lower-cased
- * hostname instead of collapsing to "unknown": the long tail is useful signal
- * even before Callback has a provider for it.
- */
+/** The job board of a link: the id of its provider, or the host name when Callback has none for it. */
 
 const hostIs = (host, suffix) => host === suffix || host.endsWith(`.${suffix}`);
 
@@ -30,10 +23,8 @@ export const ATS_HOST_PATTERNS = [
     id: 'oraclecloud',
     test: (h) => /(^|\.)oraclecloud(?:[1-9]|[1-9]\d)?\.com$/.test(h),
   },
-  // Where Callback has a reader (engine/providers/<id>.mjs), a rule below copies its
-  // host check. A system with tenants on subdomains gets a suffix match; one on
-  // fixed hosts gets those hosts exactly, because the rest of that domain is
-  // the vendor's own site (adp.com also hosts the separate adp-myjobs board).
+  // Each rule below copies the host check of its reader in engine/providers/. A board with customers on subdomains
+  // matches the end of the host. One on fixed hosts matches those exactly: the rest of the domain is the vendor's own site.
   { id: 'adp-workforcenow', test: (h) => h === 'workforcenow.adp.com' },
   { id: 'applicantpro', test: (h) => hostIs(h, 'applicantpro.com') },
   { id: 'breezy', test: (h) => hostIs(h, 'breezy.hr') },
@@ -66,8 +57,7 @@ export const ATS_HOST_PATTERNS = [
   { id: 'dover', test: (h) => h === 'app.dover.com' },
   { id: 'kula', test: (h) => h === 'careers.kula.ai' },
   { id: 'manatal', test: (h) => h === 'www.careers-page.com' || h === 'careers-page.com' },
-  // One workspace label only, like acme.notion.site. The bare domain and deeper
-  // subdomains are the vendor's own.
+  // One label only, like acme.notion.site. The rest belongs to Notion itself.
   { id: 'notion', test: (h) => /^[a-z0-9-]+\.notion\.site$/.test(h) },
   { id: 'softgarden', test: (h) => hostIs(h, 'softgarden.io') },
   { id: 'collage', test: (h) => h === 'secure.collage.co' || h === 'api.collage.co' },
@@ -108,7 +98,7 @@ export function atsVendorOf(rawUrl) {
     return null;
   }
   if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return null;
-  // A trailing root-label dot leaves a fully-qualified hostname unchanged.
+  // A dot at the end names the same host.
   const host = parsed.hostname.toLowerCase().replace(/\.$/, '');
   if (!host) return null;
   return ATS_HOST_PATTERNS.find(({ test }) => test(host))?.id ?? host;

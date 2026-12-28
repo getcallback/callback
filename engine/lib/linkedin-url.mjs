@@ -1,24 +1,14 @@
 /**
- * linkedin-url.mjs — recognise a LinkedIn address and the job it names. Only the
- * address is read: LinkedIn's terms keep software out, so its pages are never opened.
- *
- * No imports and no Node-only APIs (only the global `URL`), so a browser bundle
- * can load it as well as the CLI.
+ * Knows a LinkedIn address and the job it names. Only the address is read: LinkedIn does not let software in, so its
+ * pages are never opened. No imports and nothing of Node, so a browser can load it.
  */
 
 /**
- * The job id in the path or query of a URL already known to be on LinkedIn,
- * without checking the host. For callers that matched the host their own way:
- * url-key.mjs folds trailing dots before it decides a URL is on linkedin.com.
- *
- * Four recognized shapes:
+ * The caller has checked the host. These shapes name a job:
  *   /jobs/view/{id}
- *   /jobs/view/{title-slug}-{id}, when the trailing id is at least 7 digits.
- *     A year at the end of a title is not that id. A bare short path id still is.
- *   /comm/jobs/view/{id}, the link in every LinkedIn email. Verified against
- *     linkedin.com itself: `/comm/jobs/view/{id}?trk=…` answers 307 with
- *     `session_redirect=/jobs/view/{id}?trk=…`, the same id with `/comm` dropped.
- *   any page carrying the posting in ?currentJobId= (search and collection views)
+ *   /jobs/view/{title}-{id}, with 7 digits or more: a shorter number at the end of a title is a year
+ *   /comm/jobs/view/{id}, the link in LinkedIn emails
+ *   ?currentJobId={id} on a search or collection page
  *
  * @param {URL} u
  * @returns {string|null}
@@ -28,8 +18,6 @@ export function linkedInPathJobId(u) {
   if (path) {
     const slug = path[1];
     const id = path[2];
-    // A short suffix on a title is a year, not the posting. Search pages still
-    // name the job in currentJobId, so keep looking there.
     if (!(slug && id.length < 7)) return id;
   }
   const current = u.searchParams.get('currentJobId');

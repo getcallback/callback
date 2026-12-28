@@ -1,12 +1,7 @@
 /**
- * us-metros.mjs — principal cities of US metropolitan statistical areas.
- *
- * Source: US Census Bureau, "List 2. Principal cities of metropolitan and
- * micropolitan statistical areas, July 2023"
- * (https://www.census.gov/geographies/reference-files/time-series/demo/metro-micro/delineation-files.html).
- * Metropolitan areas with two or more principal cities, Puerto Rico excluded.
- * Each line is the area's first-named city with its state, then its other
- * principal cities; a city in another state carries that state.
+ * The cities of each US metropolitan area with two or more principal cities, without Puerto Rico. US Census Bureau, July 2023, List 2:
+ * https://www.census.gov/geographies/reference-files/time-series/demo/metro-micro/delineation-files.html
+ * A line starts with the first city and its state. A city in another state carries that state.
  */
 export const US_METRO_SPEC = `
 Albany, NY|Schenectady|Troy
