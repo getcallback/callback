@@ -118,7 +118,7 @@ test('a job is studied from its post when the search for its employer is refused
   rmSync(path.join(root, 'data/research'), { recursive: true, force: true });
   const { evaluation } = quill;
   const nothingFrom = { quote: null, permission_quote: null, countries: [], permission: null };
-  claude.now(['refuses', 'answers'], [null, { ...evaluation, needs: [], dealbreakers: [], where: nothingFrom, fit_why: { work: 'w', skills: 's', level: 'l', place: 'p', company: 'I could not look them up.' }, pay: { stated: null, market: 'None.', ask: 'Ask for the budget.', found: null, more: null }, closes_on: null }]);
+  claude.now(['refuses', 'answers'], [null, { ...evaluation, needs: [], dealbreakers: [], where: nothingFrom, fit_why: { work: 'w', skills: 's', level: 'l', place: 'p', company: 'I could not look them up.' }, pay: { stated: null, market: 'None.', found: null, more: null }, closes_on: null }]);
   const { status, error } = await run('evaluate');
   assert.deepEqual([status, error ?? null], ['done', null]);
   const told = claude.told();

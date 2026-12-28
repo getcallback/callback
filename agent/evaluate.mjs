@@ -18,7 +18,7 @@ import { loadKit, saveKit, writeWhole } from './kits.mjs';
 import { marketRules } from './market.mjs';
 import { currentEmployers, oneOf } from './network.mjs';
 import { paidIn } from './pay-range.mjs';
-import { aboveGoal, hidePrivatePay, houseRules, mostToAsk, profileSections, readProfile, theirPay, underMinimum } from './person.mjs';
+import { aboveGoal, hidePrivatePay, houseRules, profileSections, readProfile, theirPay, underMinimum } from './person.mjs';
 import { list, shape } from './schema.mjs';
 import { sameCountry, workRights } from './sponsor.mjs';
 import { titleKey } from './same-job.mjs';
@@ -60,7 +60,7 @@ const EVALUATION_SCHEMA = shape({
   strengths: list(4),
   gaps: list(5, shape({ gap: text, answer: text })),
   level_plan: text,
-  pay: shape({ stated: { ...maybe, description: 'The pay in the post for where they would work, copied exactly with the words that say what it is for, such as "a month" or "fixed". Null when the post gives none' }, market: text, ask: text,
+  pay: shape({ stated: { ...maybe, description: 'The pay in the post for where they would work, copied exactly with the words that say what it is for, such as "a month" or "fixed". Null when the post gives none' }, market: text,
     found: { ...maybe, description: 'What the post or the research gives for this job, or for the nearest level there. A short phrase that says whose pay it is, such as "₹12 to 18 lakh fixed for SDE 1". Null when nothing gives a figure' },
     more: { ...maybe, description: '`found`, when it is above the figure in their negotiation script. Null when it is not' } }),
   cv_plan: list(6),
@@ -89,7 +89,7 @@ const INPUT = /\bour program\b|\bno (?:pay|salary|market) research\b|\bthe resea
 
 /** A study that talks about the request it answers means nothing to the person who reads it. */
 export function talksOfInput({ fit_why, verdict, gaps, strengths, level_plan, pay, legitimacy, risks, ask_first, ask_you }) {
-  const words = JSON.stringify([fit_why, verdict, gaps, strengths, level_plan, pay.market, pay.ask, legitimacy.signals, legitimacy.doubt, risks, ask_first, ask_you]).match(INPUT)?.[0];
+  const words = JSON.stringify([fit_why, verdict, gaps, strengths, level_plan, pay.market, legitimacy.signals, legitimacy.doubt, risks, ask_first, ask_you]).match(INPUT)?.[0];
   return words ? `"${words}" is about your own request, which they never see. Say what you found or did not find, as "I".` : null;
 }
 
@@ -112,20 +112,8 @@ export function checkEvaluation(data, { post, about, found = '', last = false, g
     data.pay && inventedNumber({ '`found`': data.pay.found ?? '', '`more`': data.pay.more ?? '' }, `${post} ${found}`),
     data.pay && inventedPay({ '`stated`': data.pay.stated }, post),
     data.pay && inventedPay({ '`market`': data.pay.market }, `${post} ${found}`),
-    data.pay && inventedPay({ '`ask`': data.pay.ask }, `${post} ${found} ${about}`),
-    data.pay && tooMuch(data.pay, paidIn(data)),
     data.legitimacy.doubt && (data.decision === 'Apply' || data.legitimacy.tier === 'High Confidence') && '`legitimacy` names a doubt, so the decision is not "Apply" and the tier is not "High Confidence" until they have checked it. Change whichever is wrong.',
   );
-}
-
-/** A figure to ask for that is far above what the post pays, or what they want, comes from a slip or from another job. */
-function tooMuch({ stated, ask }, home) {
-  const { target_range: goal, currency } = readProfile().compensation ?? {};
-  const [post, wish] = [readPay(stated, { home }), theirPay(goal, currency)];
-  const most = mostToAsk(post, wish);
-  const paid = (post?.low ? post : wish)?.currency;
-  const over = most && moneyIn(ask ?? '', home).find((one) => one.currency === paid && one.high > most);
-  return over ? `\`ask\` says ${over.said}, more than one and a half times ${post?.low && !post.open ? 'the most the post pays. Say to ask for the budget first, and name no figure.' : 'what they want. Give the figure in their negotiation script.'}` : null;
 }
 
 /** Whether the pay alone rules a job out: whoever read it (`readings`) names one amount with a top, under the least they would take, and no line of the post names a total or a bonus that can lift it. Then only they can weigh it. */
@@ -229,7 +217,7 @@ ${e.level_plan}
 
 ## D) Comp and Demand
 
-${bullets([`Stated: ${e.pay.stated ?? 'nothing'}`, `Market: ${e.pay.market}`, `Ask for: ${e.pay.ask}`])}
+${bullets([`Stated: ${e.pay.stated ?? 'nothing'}`, `Market: ${e.pay.market}`])}
 
 ## E) Customization Plan
 

@@ -135,7 +135,7 @@ test('work they shared and take alone is shown beside every text that goes out, 
   }
 
   // A proof in a study has no place for a doubt, so it is asked about once and then kept.
-  const study = (proof) => ({ fit: { work: 5, skills: 5, level: 5, place: 5, company: 5 }, needs: [{ need: 'Go', quote: 'Go', importance: 'must', match: 'strong', proof }], dealbreakers: [], decision: 'Apply', verdict: 'Apply.', closes_on: null, where: { quote: null, permission_quote: null, countries: [], permission: null }, legitimacy: { tier: 'High Confidence', signals: [], doubt: null }, gaps: [], strengths: [], level_plan: '', risks: [], ask_first: [], ask_you: null, pay: { stated: null, market: 'Not known.', ask: 'Ask first.', found: null, more: null } });
+  const study = (proof) => ({ fit: { work: 5, skills: 5, level: 5, place: 5, company: 5 }, needs: [{ need: 'Go', quote: 'Go', importance: 'must', match: 'strong', proof }], dealbreakers: [], decision: 'Apply', verdict: 'Apply.', closes_on: null, where: { quote: null, permission_quote: null, countries: [], permission: null }, legitimacy: { tier: 'High Confidence', signals: [], doubt: null }, gaps: [], strengths: [], level_plan: '', risks: [], ask_first: [], ask_you: null, pay: { stated: null, market: 'Not known.', found: null, more: null } });
   const tries = async (proof) => { let said; await evaluateJob({ job, post: 'You write Go.', research: {}, ask: async ({ check }) => { said = [0, 1].map((attempt) => check(study(proof), attempt, '')); return study(proof); } }); return said; };
   const [first, second] = await tries('You moved the billing system to Go.');
   assert.match(first, /in the proof for "Go", .*leaves out "Helped"/);

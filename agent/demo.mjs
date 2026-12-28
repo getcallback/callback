@@ -198,7 +198,7 @@ export function evaluationOf(job) {
       ...read.missing.map((gap) => ({ need: gap, quote: '', importance: 'nice', match: 'none', proof: null })),
     ],
     strengths: [read.top_reason, 'An assistant 310 people use every week', 'An evaluation set of 1,800 real questions'], gaps: read.missing.map((gap) => ({ gap, answer: HONEST[gap] ?? `You have not used it at work. Ask how much of the job it is before you spend time learning it.` })),
-    level_plan: 'Apply as a senior engineer. Talk first about the claims assistant and the two people you share on-call with.', pay: { stated: read.pay, market: '', ask: FORM.goal }, cv_plan: ['Open with the claims assistant', 'Put the evaluation set second', 'Keep the invoice work shorter than the claims work'],
+    level_plan: 'Apply as a senior engineer. Talk first about the claims assistant and the two people you share on-call with.', pay: { stated: read.pay, market: '' }, cv_plan: ['Open with the claims assistant', 'Put the evaluation set second', 'Keep the invoice work shorter than the claims work'],
     interview: { rounds: ['A call with the hiring manager', 'One system design session on search', 'A review of something you built', 'Meeting the team'],
       questions: [
         { question: 'How did you know the claims assistant was good enough to ship?', why: 'They want someone who measures before they argue.', use: 'The 1,800 question set, and the drop from 14% wrong answers to 3%.' },

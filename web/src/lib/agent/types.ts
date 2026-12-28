@@ -199,7 +199,7 @@ export type Evaluation = {
   role: Record<"domain" | "function" | "seniority" | "team" | "place", string>;
   where?: { quote: string | null; countries: string[]; permission: "offered" | "refused" | null; permission_quote: string | null }; work_auth?: "sponsors" | "not_needed" | "unstated" | "no_sponsorship"; /** What a public list says about the employer. */ visa_record?: string | null;
   needs: { need: string; quote: string; importance: "must" | "should" | "nice"; match: "strong" | "partial" | "none"; proof: string | null }[];
-  gaps: { gap: string; answer: string }[]; strengths: string[]; level_plan: string; pay: { stated: string | null; market: string; ask: string; /** What it pays, when that is above what they plan to ask for. */ more?: string | null }; cv_plan: string[];
+  gaps: { gap: string; answer: string }[]; strengths: string[]; level_plan: string; pay: { stated: string | null; market: string; /** What it pays, when that is above what they plan to ask for. */ more?: string | null }; cv_plan: string[];
   interview: { rounds: string[]; questions: { question: string; why: string; use: string }[] };
   legitimacy: { tier: string; signals: string[]; doubt?: { about: "employer" | "closed"; what: string } | null };
   /** What I looked at myself on the day of the study. */
