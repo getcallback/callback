@@ -322,7 +322,7 @@ const WORK = {
     saveKit(n, { company, title });
     step('Planning your first 90 days');
     const plan = await planFirstDays(n);
-    saveKit(n, { settle: { ...loadKit(n).settle, plan } });
+    saveKit(n, (kit) => ({ settle: { ...kit.settle, plan } }));
   },
   async profiles(_, step) {
     step('Writing your profiles from your CV');
@@ -341,7 +341,7 @@ const WORK = {
     const kit = await tracked(n);
     step('Planning the test');
     const plan = await planTest({ n, kit, post: loadPost(kit.job_id) ?? '' });
-    saveKit(n, { test: { ...loadKit(n).test, plan } });
+    saveKit(n, (now) => ({ test: { ...now.test, plan } }));
   },
   /** `input`: their task, whether they let AI near it, and where the work is. The files I read are not kept, only what I found. */
   async check(n, step, input) {

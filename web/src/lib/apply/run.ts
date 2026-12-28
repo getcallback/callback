@@ -14,7 +14,7 @@ import type { ApplyIssue } from "./issue";
 import { answerIndex, copyList, fillValues, fitted, matchByMeaning, matchFields, stillAsked, unwritten, withWritten } from "./match-answers.mjs";
 import { isLetterLabel, isResumeLabel } from "./resume-label.mjs";
 import { saysSent } from "./sent-words.mjs";
-import { closeSession, extractCurrent, fillSession, finalizeDrivenSession, getSession, handoffSession, isApplicationFormFn, openSession, refusedDestination } from "./session";
+import { closeSession, extractCurrent, fillSession, finalizeDrivenSession, getSession, handoffSession, looksLikeApplicationForm, openSession, refusedDestination } from "./session";
 import type { ApplyQuestion, ApplyState, Ask } from "./types";
 import { cvUploadName, letterUploadName } from "./upload-name.mjs";
 import { isUnsafeApplyUrlError } from "./url-guard.mjs";
@@ -177,7 +177,7 @@ async function findForm(id: string, ask: Ask): Promise<{ fields: NonNullable<Ret
   const session = getSession(id)!;
   const isReady = async () => {
     try {
-      return isApplicationFormFn((await extractCurrent(session.page, session.url)).form);
+      return looksLikeApplicationForm((await extractCurrent(session.page, session.url)).form);
     } catch {
       return false;
     }

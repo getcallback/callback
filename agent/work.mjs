@@ -9,7 +9,7 @@
  *
  * status: queued, running, done, failed, or waiting (Claude cannot be asked for now: `error` says why, and claude.mjs lists the reasons).
  */
-import { accessSync, constants, mkdirSync, readdirSync, rmSync, statfsSync, writeFileSync } from 'node:fs';
+import { accessSync, constants, mkdirSync, readdirSync, rmSync, statfsSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
@@ -214,8 +214,16 @@ const putBack = (root) => { for (const item of listWork(root)) if (item.status =
 
 /** End the worker, and first the one that waits for Claude: it can become the worker at any moment. */
 const endWorker = async (root) => await endProgram('waiting', root) && endProgram('worker', root);
-/** End the worker for a moment, as an update must. What it was on is queued again. */
-export const pauseWork = async (root) => { if (await endWorker(root)) putBack(root); };
+/** End the worker and the morning run for a moment, as an update must. What they were on is queued again: nothing else starts that run before the next morning. */
+export async function pauseWork(root) {
+  const file = path.join(workDir(root), 'morning.pid');
+  const pid = Number(readText(file));
+  // It writes down what came of the morning at its end, and then only waits to send an alert.
+  const cut = pid && alive(pid) && !(Date.parse(readJson(path.join(workDir(root), '..', 'morning.json'))?.at) > statSync(file, { throwIfNoEntry: false })?.mtimeMs);
+  const ended = await endProgram('morning', root);
+  if (await endWorker(root)) putBack(root);
+  if (ended && cut) addWork({ kind: 'morning', subject: 'all', input: { auto: true } }, root);
+}
 
 export async function stopWork(id, root, { start = startWorker } = {}) {
   const running = () => listWork(root).find((item) => item.id === id && item.status === 'running');

@@ -73,7 +73,9 @@ test('old settings in their files are said once, and again when they change', as
   mkdirSync(path.join(root, 'data'));
   // What the Activity page shows under "I looked for jobs at", from what the scan wrote down.
   const shownAfter = async (...names) => {
-    const { warnings } = readsAfter({ retired_settings: names.length ? { 'portals.yml': names } : undefined }, {}, localToday());
+    const not_sites = names.filter((name) => name === 'Northwind');
+    const old = names.filter((name) => name !== 'Northwind');
+    const { warnings } = readsAfter({ retired_settings: old.length ? { 'portals.yml': old } : undefined, not_sites }, {}, localToday());
     await morning(root, { asked: true, start: () => {}, ask: async () => ({ habits: [], limits: [] }), look: async () => ({ looked: true, quiet: wentQuiet([...warnings, partOf('Acme')], { job_boards: [{ name: 'Acme' }] }) }) });
     return JSON.parse(readFileSync(path.join(root, 'data', 'morning.json'), 'utf8')).quiet;
   };
@@ -83,6 +85,18 @@ test('old settings in their files are said once, and again when they change', as
   assert.deepEqual(await shownAfter(), [partOf('Acme')]);
   assert.deepEqual(await shownAfter('visa_filter'), [partOf('Acme')], 'also after a look that could not tell');
   assert.deepEqual(await shownAfter('visa_filter', 'salary_filter'), [line.replace('visa_filter', 'visa_filter, salary_filter'), partOf('Acme')]);
+  assert.match((await shownAfter('visa_filter', 'salary_filter', 'Northwind'))[0], /^“Northwind” in data\/blacklist\.md is not the address/);
+  assert.deepEqual(await shownAfter('visa_filter', 'salary_filter', 'Northwind'), [partOf('Acme')], 'both are said by now');
+});
+
+test('a row of the list that cannot be read is named after the morning', async (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), 'morning-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  mkdirSync(path.join(root, 'data'));
+  writeFileSync(path.join(root, 'data', 'applications.md'), '| # | Date | Company | Role | Score | Status | PDF | Report | Notes |\n|---|---|---|---|---|---|---|---|---|\n| 2 | 2026-01-02 | Globex | Analyst | 4.1/5 | Applied |\n');
+  const { quiet } = await morning(root, { asked: true, start: () => {}, ask: async () => ({ habits: [], limits: [] }), look: async () => ({ looked: true, quiet: [] }) });
+  assert.equal(quiet.length, 1);
+  assert.match(quiet[0], /^I cannot read this row of applications\.md, .*“\| 2 \| 2026-01-02 \| Globex \| Analyst \| 4\.1\/5 \| Applied \|”/);
 });
 
 test('messages are written the day before, and never twice', (t) => {

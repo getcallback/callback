@@ -65,6 +65,7 @@ test('every letter to a company asks for one figure: what they named to it, or w
   assert.deepEqual([asked('Expected monthly salary', '4.5 lakh'), asked('Expected variable pay', '9 lakh')], [null, null], 'neither is a year of pay');
   const found = { pay_range: { on: '2027-01-04', currency: 'INR', post_says: { words: '₹45,00,000 to ₹60,00,000 fixed a year' }, figures: [] } };
   assert.match(named('', found).words, /^₹\d+ lakh fixed a year$/, 'what I told them to say');
+  assert.equal(named('36,00,000', found).words, named('', found).words, 'not their lowest, typed as a bare figure');
   assert.equal(named('55 lakh', found).words, '₹55 lakh', 'their own word goes first');
   assert.notEqual(named('36 lakh', found).low, 3_600_000, 'the least they would take is never what I ask for');
   const wrong = async (reply) => { let said; await readOffer({ company: 'Lumen Labs', title: 'Engineer', offer: 'Fixed pay is 48 LPA. Joining bonus 4 lakh.', asks: named('55 lakh'), ask: async ({ prompt, check }) => { said = prompt; const data = { summary: 'x', clauses: [], promised: [], reply, settle: [], questions_for_them: [], lawyer_questions: [] }; return { ...data, wrong: check(data) }; } }).then((made) => { reply = made.wrong; }); assert.match(said, /They ask this company for ₹55 lakh\./); return reply; };

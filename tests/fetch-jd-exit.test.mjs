@@ -12,7 +12,7 @@ import { describeSpawn } from './helpers/describe-spawn.mjs';
 const ROOT = fileURLToPath(new URL('../', import.meta.url));
 const POSTING = 'https://job-boards.greenhouse.io/fictional-employer/jobs/12345';
 
-function runFetchJd(preloadBody, extraArgs = [], posting = POSTING) {
+function runFetchJd(preloadBody, posting = POSTING) {
   const dir = mkdtempSync(join(tmpdir(), 'fetch-jd-exit-'));
   try {
     const preload = join(dir, 'preload.mjs');
@@ -23,7 +23,7 @@ setHostResolver(async () => ['93.184.216.34']);
 const exit = process.exit;
 process.exit = (code) => { writeSync(2, 'process.exit called with ' + code + '\\n'); exit(99); };
 ${preloadBody}`);
-    return spawnSync(process.execPath, ['--import', pathToFileURL(preload).href, join(ROOT, 'engine/fetch-jd.mjs'), posting, ...extraArgs],
+    return spawnSync(process.execPath, ['--import', pathToFileURL(preload).href, join(ROOT, 'engine/fetch-jd.mjs'), posting],
       // Either variable makes the fetch miss before the stubbed status is read.
       { cwd: ROOT, encoding: 'utf8', timeout: 20000, env: { ...process.env, CALLBACK_NO_DNS_CACHE: '', NODE_USE_ENV_PROXY: '' } });
   } finally { rmSync(dir, { recursive: true, force: true }); }
@@ -55,19 +55,9 @@ globalThis.fetch = async () => { if (++asked > 1) writeSync(2, 'asked again'); r
 
 test('a Workday 403 that says the posting is withdrawn exits 3 as closed', () => {
   const result = runFetchJd(`globalThis.fetch = async () => new Response(JSON.stringify({ httpStatus: 403, errorCode: 'S22' }), { status: 403 });`,
-    [], 'https://acme.wd5.myworkdayjobs.com/en-US/External/job/Remote/Engineer_JR1');
+    'https://acme.wd5.myworkdayjobs.com/en-US/External/job/Remote/Engineer_JR1');
   assert.equal(result.status, 3, describeSpawn(result));
   assert.match(result.stdout, /^CLOSED_POSTING Workday CXS answers 403 S22/);
-});
-
-test('--visible on a page with several postings exits 4 as ambiguous, so the caller reads no browser text', () => {
-  const ld = (title) => `<script type="application/ld+json">${JSON.stringify({ '@context': 'https://schema.org', '@type': 'JobPosting', title, description: '<p>' + 'You will design and run production services. '.repeat(30) + '</p>' })}</script>`;
-  const listing = `<html><head>${ld('Job One')}${ld('Job Two')}</head><body><main>Open roles</main></body></html>`;
-  const result = runFetchJd(`globalThis.fetch = async () => new Response(${JSON.stringify(listing)}, { status: 200, headers: { 'content-type': 'text/html' } });`,
-    ['--visible'], 'https://careers.example.com/job/1');
-  assert.equal(result.status, 4, describeSpawn(result));
-  assert.equal(result.stdout, 'AMBIGUOUS_POSTING');
-  assert.equal(result.stderr, '');
 });
 
 test('an error after the request exits 1 with its message, without calling process.exit', () => {

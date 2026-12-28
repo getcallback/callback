@@ -6,7 +6,7 @@ import { test } from 'node:test';
 
 process.env.CALLBACK_ROOT = mkdtempSync(path.join(tmpdir(), 'message-'));
 const { writeMessage } = await import('../../agent/message.mjs');
-const { writeAnswers } = await import('../../agent/application.mjs');
+const { checkApplication, writeAnswers } = await import('../../agent/application.mjs');
 const { readPackage } = await import('../../agent/ctc.mjs');
 const { saveKit } = await import('../../agent/kits.mjs');
 const { readOffer } = await import('../../agent/offer.mjs');
@@ -164,6 +164,25 @@ test('what they earn now goes to nobody they did not tell it to, also from what 
   const questions = ['What is your current package?', 'How much do you earn?', 'Why us?'];
   const answers = await writeAnswers({ kit: { company: 'Sol', title: 'AI Engineer' }, post: '', questions: questions.map((question) => ({ question, options: [] })), ask: async () => ({ answers: questions.map((question) => ({ question, answer: '18 LPA', needs_you: false })) }) });
   assert.deepEqual(answers.map(({ answer, needs_you: theirs }) => [answer, theirs]), [['', true], ['', true], ['18 LPA', false]]);
+});
+
+test('in the answer to a question about pay every figure is pay, on a form and in a reply', async (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), 'asked-'));
+  const before = process.env.CALLBACK_ROOT;
+  process.env.CALLBACK_ROOT = root;
+  t.after(() => { process.env.CALLBACK_ROOT = before; rmSync(root, { recursive: true, force: true }); });
+  mkdirSync(path.join(root, 'config'));
+  writeFileSync(path.join(root, 'config', 'profile.yml'), 'compensation: { target_range: "€75,000", minimum: "€62,000", currency: EUR }\n');
+  const form = (question, answer) => checkApplication({ letter: '', answers: [{ question, answer, needs_you: false }] }, { questions: [{ question, options: [] }], sources: '62,000 62.000 62 75,000 31 March', forbidden: [], secretPay: [...privatePay(root), 31_000] }) ?? '';
+  for (const question of ['What pay do you expect?', 'Expected salary, and do you need a visa?', 'Gehaltsvorstellung', 'Prétentions salariales', 'Quelle rémunération souhaitez-vous ?', 'Sueldo deseado', 'Remuneração pretendida', 'Retribuzione desiderata', 'Salarisindicatie', 'Löneanspråk', 'Oczekiwane wynagrodzenie']) {
+    for (const answer of ['62,000', 'At least 62,000 gross', 'From 62k', '62.000', '62']) assert.match(form(question, answer), /private pay/, `${question} ${answer}`);
+    for (const answer of ['75,000', '75,000, from 31 March', '75,000, 62 days after I resign']) assert.doesNotMatch(form(question, answer), /private pay/, `${question} ${answer}`);
+  }
+  assert.doesNotMatch(form('How many people used it?', '62,000'), /private pay/);
+
+  const reply = async (body, received) => { let wrong; await writeMessage({ job: { company: 'Sol', title: 'AI Engineer' }, purpose: 'reply', channel: 'Email', received, ask: async ({ check }) => { wrong = check({ subject: 'x', note: null, body }) ?? ''; return { subject: 'x', body }; } }); return wrong; };
+  assert.match(await reply('Hello,\n\nI am looking for 62,000.', 'What pay do you expect?'), /private pay/);
+  assert.doesNotMatch(await reply('Hello,\n\nCould it be more than 62,000?', 'We pay 62,000. What do you say?'), /private pay/, 'the company named it');
 });
 
 test('the text of an email or an offer stays inside its own marks', async () => {

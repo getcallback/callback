@@ -1,4 +1,5 @@
 /** The questions an application form really asks, where the job site publishes them. */
+import { DEFAULT_USER_AGENT } from '../engine/user-agent.mjs';
 import { refusesSoftware } from './refused.mjs';
 
 const GREENHOUSE = /(?:boards|job-boards)(?:\.eu)?\.greenhouse\.io\/(?:embed\/job_app\?for=)?([a-z0-9_-]+)\/jobs\/(\d+)/i;
@@ -45,7 +46,7 @@ function requestFor(url) {
 async function onItsBoard(url, fetchFn) {
   const [, job] = url.match(/[?&]gh_jid=(\d+)/) ?? [];
   if (!job || GREENHOUSE.test(url) || refusesSoftware(url)) return url;
-  const res = await fetchFn(`https://boards.greenhouse.io/embed/job_app?token=${job}`, { redirect: 'manual', signal: AbortSignal.timeout(20_000) }).catch(() => null);
+  const res = await fetchFn(`https://boards.greenhouse.io/embed/job_app?token=${job}`, { headers: { 'user-agent': DEFAULT_USER_AGENT }, redirect: 'manual', signal: AbortSignal.timeout(20_000) }).catch(() => null);
   const [, board] = res?.headers.get('location')?.match(/[?&]for=([\w-]+)/) ?? [];
   return board ? `https://boards.greenhouse.io/${board}/jobs/${job}` : url;
 }
@@ -56,7 +57,7 @@ export async function formQuestions(url, fetchFn = fetch) {
   if (request) {
     const [address, options, read] = request;
     try {
-      const res = await fetchFn(address, { ...options, signal: AbortSignal.timeout(20_000) });
+      const res = await fetchFn(address, { ...options, headers: { 'user-agent': DEFAULT_USER_AGENT, ...options.headers }, signal: AbortSignal.timeout(20_000) });
       const asked = res.ok ? (await read(res)).map((q) => ({ ...q, question: plainLabel(q.question) })).filter((q) => q.question && !KNOWN_FIELD.test(q.question)) : null;
       if (asked) return { real: true, questions: asked };
     } catch (err) {

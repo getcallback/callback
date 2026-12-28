@@ -1,5 +1,4 @@
 // ADP "myjobs" career sites (myjobs.adp.com/{site}/cx/...).
-import assert from 'node:assert/strict';
 import { pass, fail, ROOT } from '../helpers.mjs';
 import { join } from 'path';
 import { pathToFileURL } from 'url';
@@ -225,8 +224,6 @@ try {
     try { await adp.fetch({ ...entry, adpMyjobs: { orgoid: ORGOID } }, mkCtx(() => { throw sentinel; }, { maxPages: 1 })); } catch (e) { caught = e; }
     check(caught === sentinel, 'fetch() propagates a ctx.fetch* rejection unwrapped while probing');
   }
-
-  assert.ok(true);
 } catch (e) {
   fail(`adp-myjobs provider tests crashed: ${e.message}\n${e.stack}`);
 }

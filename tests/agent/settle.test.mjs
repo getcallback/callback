@@ -33,6 +33,18 @@ test('the last working day follows the notice, and German law where it applies',
   assert.equal(lastDay('germany', '2027-01-20', 28), '2027-02-28');
   assert.equal(lastDay('germany', TODAY, 90), '2027-04-30');
   assert.equal(lastDay('germany', '2027-01-31', 90), '2027-04-30', 'three months, not 90 days');
+  assert.equal(lastDay('germany', '2027-07-01', 90), '2027-10-31', 'it is over after 1 October');
+  assert.equal(lastDay('germany', '2027-06-30', 90), '2027-09-30');
+  assert.equal(lastDay('germany', '2027-01-31', 30), '2027-02-28');
+  assert.equal(lastDay('germany', '2027-03-01', 60), '2027-05-31');
+});
+
+test('in Germany the day to resign by leaves them free, and the page and the letter say the day it ends', () => {
+  assert.deepEqual(dates({ country: 'germany', today: '2027-05-10', days: 90, start: '2027-10-01' }), { last_day: '2027-08-31', resign_by: '2027-06-30', gap: 30 });
+  person({ country: 'Germany', days: 90, start: '2027-11-01' });
+  const page = settling('7', 'Lumen Labs', root, '2027-07-01');
+  assert.deepEqual([page.last_day, page.resign_by], ['2027-10-31', '2027-07-30']);
+  assert.match(page.letters[0].body, /fristgerecht zum 31\. Oktober 2027/);
 });
 
 test('the day to resign is a working day that leaves them free before the start', () => {

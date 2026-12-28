@@ -10,9 +10,9 @@ import { sends } from "@/components/ui/press";
 import type { Application } from "@/lib/agent/types";
 import { namedIn, unnamed } from "@/lib/applications.mjs";
 import { cn } from "@/lib/cn";
+import { MAX_CV_SOURCE_CHARS, TOO_LONG } from "@/lib/cv/upload.mjs";
 import { draftKey, useDraft } from "@/lib/use-draft";
 
-const LONGEST = 20_000;
 type Job = { company: string; title: string };
 
 /** The words in a file they were sent, or in what they pasted, and the applications it may be about. `now`: the job they have, when it comes from there. */
@@ -64,7 +64,7 @@ export function PasteReply({ n, company, applications = [], main = false, asked:
   const take = async (given?: File | null) => {
     const found = given && (await open({ file: given }));
     if (!found) return;
-    setText(found.text.slice(0, LONGEST));
+    setText(found.text);
     setAsked(null);
   };
   /** Its name and the job make it an application, so what they wrote has a place. */
@@ -75,6 +75,7 @@ export function PasteReply({ n, company, applications = [], main = false, asked:
     return made?.n;
   };
   const read = async () => {
+    if (text.trim().length > MAX_CV_SOURCE_CHARS) return setProblem(TOO_LONG);
     if (picked === NEW && !(them.company.trim() && them.title.trim())) return setProblem("Tell me the company and the title of the job, so that I can start a page for it.");
     let to = n ?? (picked === NEW ? await start() : picked);
     if (to === undefined) return;
@@ -104,7 +105,7 @@ export function PasteReply({ n, company, applications = [], main = false, asked:
   return (
     <form ref={form} onSubmit={sends(read)} className="space-y-4" onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)} onDrop={(e) => { e.preventDefault(); setOver(false); void take(e.dataTransfer.files[0]); }}>
       <Field label={unnamed(known ? `What ${company ?? "they"} wrote` : `Did ${company ?? "a company"} write to you?`)} hint="Paste the email or message, or drop its file here. I will say what it means, keep the dates and write your reply.">
-        <Textarea value={text} maxLength={LONGEST} readOnly={busy} onChange={(e) => { setText(e.target.value); setAsked(null); setProblem(null); }} className={cn("field-sizing-content max-h-64 min-h-24 read-only:bg-fill", over && "border-accent")} />
+        <Textarea value={text} readOnly={busy} onChange={(e) => { setText(e.target.value); setAsked(null); setProblem(null); }} className={cn("field-sizing-content max-h-64 min-h-24 read-only:bg-fill", over && "border-accent")} />
       </Field>
       {choices && <Field label="Which one is it from?" hint={asked?.length ? "It could be more than one." : now ? `It reads as if it is from ${now}, where you work now. If it is not, choose another one.` : "I could not match it to one of your applications."}><Select value={picked} onChange={(e) => { setPicked(e.target.value); if (e.target.value === NEW && !them.company && !them.title) setThem(namedIn(text)); }}><option value="">Choose one</option>{choices.map((entry) => <option key={entry.n} value={entry.n}>{unnamed(`${entry.company}, ${entry.title}`)}</option>)}<option value={NEW}>Another company</option></Select></Field>}
       {picked === NEW && (

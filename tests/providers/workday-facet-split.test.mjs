@@ -279,7 +279,7 @@ try {
   const clampedJobs = await captureConsoleErrors(() => workday.fetch(ENTRY, mkCtx(async (url, opts) => {
     calls.push({ key: sliceKey(JSON.parse(opts.body).appliedFacets), offset: JSON.parse(opts.body).offset });
     return clampedResponder({ 'jobFamily=a': 'a', 'jobFamily=b': 'b' })(url, opts);
-  }, { includeUndated: true }))).then((r) => r.result);
+  }))).then((r) => r.result);
 
   const facetedKeys = [...new Set(calls.map((c) => c.key))].filter(Boolean).sort();
   if (facetedKeys.join('|') === 'jobFamily=a|jobFamily=b') {
@@ -304,7 +304,7 @@ try {
 
   const overlapJobs = await captureConsoleErrors(() => workday.fetch(
     ENTRY,
-    mkCtx(clampedResponder({ 'jobFamily=a': 'a', 'jobFamily=b': 'a' }), { includeUndated: true }),
+    mkCtx(clampedResponder({ 'jobFamily=a': 'a', 'jobFamily=b': 'a' })),
   )).then((r) => r.result);
   if (overlapJobs.length === 2020) {
     pass('workday.fetch() dedups postings returned by more than one slice');
@@ -336,7 +336,7 @@ try {
     const res = NESTED[key];
     if (!res) throw new Error(`unexpected slice ${JSON.stringify(key)}`);
     return { total: res.total, facets: res.facets, jobPostings: postings(res.tag, body.offset) };
-  }, { includeUndated: true }))).then((r) => r.result);
+  }))).then((r) => r.result);
 
   if (nestedCalls.includes('jobFamily=a&timeType=p') && nestedCalls.includes('jobFamily=a&timeType=f')) {
     pass('workday.fetch() re-splits a still-clamped slice on a second, not-yet-applied facet');
@@ -369,7 +369,7 @@ try {
     const res = DISJ[key];
     if (!res) throw new Error(`unexpected slice ${JSON.stringify(key)}`);
     return { total: res.total, facets: res.facets, jobPostings: postings(res.tag, body.offset) };
-  }, { includeUndated: true }))).then((r) => r.result);
+  }))).then((r) => r.result);
   if (!disjCalls.some((k) => k.includes('timeType')) && disjJobs.workdayTruncated === undefined) {
     pass('workday.fetch() does not read a slice\'s own (disjunctive) facet counts as a clamp');
   } else {
@@ -394,7 +394,7 @@ try {
       facets: [{ facetParameter: `f${depth}`, values: [{ id: 'x', count: 2600 }, { id: 'y', count: 2600 }] }],
       jobPostings: postings(`d${depth}`, body.offset),
     };
-  }, { includeUndated: true })));
+  })));
 
   if (deepCalls <= 100) {
     pass('workday.fetch() bounds the facet split instead of recursing while the tenant keeps claiming a clamp');
@@ -423,7 +423,7 @@ try {
       }],
       jobPostings: postings(`b${depth}`, body.offset),
     };
-  }, { includeUndated: true })));
+  })));
   // max_pages (100) * SPLIT_PAGE_BUDGET_FACTOR (5), and the first page of the slice that finds the budget gone.
   if (budgetCalls <= 501) {
     pass('workday.fetch() caps total pages per tenant so one pathological board cannot eat a sweep');
@@ -458,7 +458,7 @@ try {
       throw new Error('503 from the WAF');
     }
     return { total: 20, facets: [], jobPostings: body.offset === 0 ? postings('b', 0) : [] };
-  }, { includeUndated: true })));
+  })));
 
   const dyingRecoveryLine = dyingErrors.find((e) => String(e).includes('offset-clamped at'));
   if (dyingRecoveryLine && String(dyingRecoveryLine).includes('(still incomplete)')) {
@@ -487,7 +487,7 @@ try {
     // More pages than max_pages (100) allows and no facets, so it stops at the cap and not at the clamp.
     if (key === 'jobFamily=a') return { total: 4000, facets: [], jobPostings: postings('a', body.offset) };
     return { total: 20, facets: [], jobPostings: body.offset === 0 ? postings('b', 0) : [] };
-  }, { includeUndated: true })));
+  })));
 
   if (cappedJobs.workdayTruncated === STRUCTURAL) {
     pass(`workday.fetch() tags jobs.workdayTruncated='${STRUCTURAL}' when a slice stopped at the page cap with pages left`);
@@ -510,7 +510,7 @@ try {
     }
     if (key === 'jobFamily=a') throw new Error('403 from the WAF');
     return { total: 20, facets: [], jobPostings: body.offset === 0 ? postings('b', 0) : [] };
-  }, { includeUndated: true })));
+  })));
 
   if (Array.isArray(page0Jobs) && page0Jobs.length >= 2000) {
     pass('workday.fetch() keeps the unfaceted crawl when a slice fails on page 0 instead of dropping the tenant');
@@ -558,7 +558,7 @@ try {
       // Without a "+", which would make it no date at all.
       jobPostings: postings(key, body.offset).map((p) => ({ ...p, postedOn: 'Posted 300 Days Ago' })),
     };
-  }, { includeUndated: true, sinceMs: Date.now() - 7 * 24 * 60 * 60 * 1000 })));
+  }, { sinceMs: Date.now() - 7 * 24 * 60 * 60 * 1000 })));
 
   // 2 slices x 2 pages. More would mean that the early stop never happened, and then the next check proves nothing.
   if (earlyStopCalls.length === 4) {
@@ -592,7 +592,7 @@ try {
   ];
   const { result: underJobs, errors: underErrors } = await captureConsoleErrors(() => workday.fetch(
     ENTRY,
-    mkCtx(coverageResponder(UNDERCOVERING, ['tier=t1', 'tier=t2']), { includeUndated: true }),
+    mkCtx(coverageResponder(UNDERCOVERING, ['tier=t1', 'tier=t2'])),
   ));
 
   if (underJobs.workdayTruncated === STRUCTURAL) {
@@ -616,7 +616,7 @@ try {
   ];
   const { result: noiseJobs } = await captureConsoleErrors(() => workday.fetch(
     ENTRY,
-    mkCtx(coverageResponder(NOISE, ['jobFamily=jf1', 'jobFamily=jf2', 'jobFamily=jf3']), { includeUndated: true }),
+    mkCtx(coverageResponder(NOISE, ['jobFamily=jf1', 'jobFamily=jf2', 'jobFamily=jf3'])),
   ));
 
   if (noiseJobs.workdayTruncated === undefined) {
@@ -642,7 +642,6 @@ try {
       scopedSlices.push(sliceKey(JSON.parse(opts.body).appliedFacets));
       return scopedResponder(url, opts);
     }, {
-      includeUndated: true,
       locationHints: { always_allow: ['United States'] },
     }),
   ));
@@ -680,7 +679,7 @@ try {
     const key = sliceKey(body.appliedFacets);
     if (key !== '') sliverCalls.push(key);
     return coverageResponder(SLIVER, ['jobFamily=a', 'jobFamily=b'])(url, opts);
-  }, { includeUndated: true })));
+  })));
   if (sliverCalls.length > 0 && sliverCalls.every((k) => k.startsWith('jobFamily='))) {
     pass('workday.fetch() never splits on a facet covering under half the median facet coverage');
   } else {
@@ -700,7 +699,7 @@ try {
       ],
       jobPostings: postings('mv', body.offset, body.offset < 60 ? 20 : 0),
     };
-  }, { includeUndated: true })));
+  })));
   if (multiValuedCalls.every((k) => k === '')) {
     pass('workday.fetch() does not read a multi-valued facet as an offset clamp when another facet sums to the total');
   } else {
@@ -718,7 +717,7 @@ try {
       facets: [{ facetParameter: 'jobFamily', values: [{ id: 'a', count: 1500 }, { id: 'b', count: 1200 }] }],
       jobPostings: body.offset === 0 ? page : page.map((p) => ({ ...p, postedOn: 'Posted 20 Days Ago' })),
     };
-  }, { includeUndated: true, sinceMs: Date.now() - 3 * 24 * 60 * 60 * 1000 })));
+  }, { sinceMs: Date.now() - 3 * 24 * 60 * 60 * 1000 })));
   if (earlyRootCalls.length === 2 && earlyRootCalls.every((k) => k === '')) {
     pass('workday.fetch() skips the facet split when the unfaceted crawl early-stopped past the --since window');
   } else {
@@ -734,7 +733,7 @@ try {
       facets: [{ facetParameter: 'jobFamily', values: [{ id: 'a', count: 20 }, { id: 'b', count: 10 }] }],
       jobPostings: postings('h', body.offset, body.offset === 0 ? 20 : 10),
     };
-  }, { includeUndated: true }));
+  }));
   if (healthyCalls.every((k) => k === '')) {
     pass('workday.fetch() never issues a faceted request for a tenant whose total is not clamped');
   } else {

@@ -1533,7 +1533,7 @@ function isEmployerSubjectFigure(clean, match) {
  * @param {string} clean
  * @returns {RegExpMatchArray[]}
  */
-function countMatches(clean, { keepPlanHorizons = false, zhOwned = hanOwnedByZh(clean) } = {}) {
+function countMatches(clean, { zhOwned = hanOwnedByZh(clean) } = {}) {
   COUNT_CLAIM_RE.lastIndex = 0;
   const allMatches = [...clean.matchAll(COUNT_CLAIM_RE)];
   return allMatches.filter((match) => {
@@ -1544,7 +1544,6 @@ function countMatches(clean, { keepPlanHorizons = false, zhOwned = hanOwnedByZh(
     }
     if (isDisclosedRequirement(clean, match, allMatches)) return false;
     if (isEmployerFigure(clean, match)) return false;
-    if (keepPlanHorizons) return true;
     // Groups 1 and 2 are for languages with spaces, 3 and 4 for those without.
     if (!TIME_NOUNS.has(canonicalNoun((match[2] ?? match[4]).toLowerCase()))) return true;
     const lead = clean.slice(Math.max(0, match.index - 40), match.index);
@@ -2755,7 +2754,7 @@ function metricText(text) {
 }
 
 /** With the place where each one starts. */
-function unitClaims(clean, { keepPlanHorizons, zhOwned }) {
+function unitClaims(clean, { zhOwned }) {
   const found = [];
   for (const pattern of SIMPLE_CLAIM_PATTERNS) {
     for (const match of clean.matchAll(pattern)) {
@@ -2764,7 +2763,7 @@ function unitClaims(clean, { keepPlanHorizons, zhOwned }) {
       found.push({ index: match.index, claim: canonicalMetric(match[0]) });
     }
   }
-  for (const match of countMatches(clean, { keepPlanHorizons, zhOwned })) {
+  for (const match of countMatches(clean, { zhOwned })) {
     // Groups 1 and 2 are for languages with spaces, 3 and 4 for those without.
     const number = match[1] ?? match[3];
     const canonical = canonicalNoun((match[2] ?? match[4]).toLowerCase());
@@ -2818,10 +2817,9 @@ function bareClaims(clean, options) {
 }
 
 /** Every number that needs proof. */
-export function metricClaims(text, { keepPlanHorizons = false, zhOwned } = {}) {
+export function metricClaims(text, { zhOwned } = {}) {
   const clean = metricText(text);
-  const resolvedZhOwned = zhOwned ?? hanOwnedByZh(clean);
-  const options = { keepPlanHorizons, zhOwned: resolvedZhOwned };
+  const options = { zhOwned: zhOwned ?? hanOwnedByZh(clean) };
   const claims = new Set(unitClaims(clean, options).map(({ claim }) => claim));
   for (const claim of bareClaims(clean, options)) claims.add(claim);
   for (const claim of zhCountClaims(clean, options)) claims.add(claim);
@@ -3656,15 +3654,12 @@ function maskMarkdownComments(text) {
 
 /**
  * @param {string} targetText generated candidate-facing HTML/Markdown/text
- * @param {{ sourcePaths?: string[], planTexts?: string[], configPath?: string, cwd?: string, evidence?: boolean, allowAsk?: string|string[] }} options
- *   planTexts: what the person wrote for this one document, such as the answers for a letter. They prove only a number that
- *   the document states as a plan. Never give the letter itself, or it would prove its own claims.
+ * @param {{ sourcePaths?: string[], configPath?: string, cwd?: string, evidence?: boolean, allowAsk?: string|string[] }} options
  * @returns {{ verdict: 'pass'|'warn'|'block', invented: string[], unverifiableCounts: string[], unsupportedFacts: object[], advisoryFacts: object[], forbidden: string[], warnings: string[] }}
  * @throws when the config is invalid
  */
 export function verifyFacts(targetText, {
   sourcePaths = DEFAULT_SOURCES,
-  planTexts = [],
   configPath = DEFAULT_CONFIG,
   cwd = getCallbackRoot(),
   evidence = false,
@@ -3691,10 +3686,9 @@ export function verifyFacts(targetText, {
   // An empty line between the files, or the last line of one would be joined with the first of the next.
   const sourceText = sourceTexts.join('\n\n');
   const { missing: configMissing, config } = loadFactConfig(resolveInputPath(configPath, cwd));
-  const metricOptions = { zhOwned: comparisonUsesZh(targetText, sourceText, ...planTexts, ...(config.allow_metrics || [])) };
+  const metricOptions = { zhOwned: comparisonUsesZh(targetText, sourceText, ...(config.allow_metrics || [])) };
   const allowed = allowedMetricSet(sourceText, config.allow_metrics, metricOptions);
   const targetClaims = metricClaims(targetText, metricOptions);
-  const planned = plannedClaims(targetText, planTexts, metricOptions);
   // Line breaks stay for finding the language: "Chez" at the start of a line is French, inside a line it is part of a name.
   // A sentence over two lines is joined first.
   const languageText = text => joinSoftWraps(stripMarkup(markEmphasisBoundaries(text), { keepLineBreaks: true, keepBlankLines: true }));
@@ -3713,7 +3707,7 @@ export function verifyFacts(targetText, {
     .filter(sharesSourceNoun)
     .filter(span => !unreadSourceBacks(span))
     .map(span => span.claim)
-    .filter(claim => !allowed.has(claim) && !planned.has(claim));
+    .filter(claim => !allowed.has(claim));
   // The others are named and do not block, so "40 warehouses" does not pass in silence.
   const unverifiableCounts = unreadTarget
     .filter(span => !sharesSourceNoun(span))
@@ -3721,9 +3715,9 @@ export function verifyFacts(targetText, {
     .filter(span => !span.scopeCount)
     .filter(span => !unreadSourceBacks(span))
     .map(span => span.claim)
-    .filter(claim => !allowed.has(claim) && !planned.has(claim));
+    .filter(claim => !allowed.has(claim));
   const invented = [
-    ...[...targetClaims].filter(claim => !allowed.has(claim) && !planned.has(claim)),
+    ...[...targetClaims].filter(claim => !allowed.has(claim)),
     ...unreadInvented,
   ];
   // Links as their text, or a claim that reaches over a link never finds its words ("[Fabrikam](https://…) (Director)").
@@ -3825,7 +3819,7 @@ export function verifyFacts(targetText, {
 
 /**
  * The first line of a source that proves each claim. `source` is null when only a wrapped line does. A claim that passed
- * because the person allowed it, or because of a plan, is not here.
+ * because the person allowed it is not here.
  *
  * @param {{kind: string, value: string}[]} claims claims the gate found in the sources
  * @param {{path: string, text: string}[]} files the raw source files, in order
@@ -3870,140 +3864,8 @@ function sourceFileLines(path, text) {
   return lines;
 }
 
-/** "I have 6 months of experience … and will review incidents": the "will" must not turn the 6 months into a plan. */
-const PAST_TIME_CLAIM_RE = /\b(?:have|has|had|spent|worked)\s+(?:[\p{L}\p{M}-]+\s+){0,4}\d[\d,.]*\s*\+?\s*(?:months|years|weeks|days)\b/giu;
-const PAST_ACHIEVEMENT_VERB_RE = /\b(?:grew|increased|improved|reduced|generated|achieved|delivered|managed|led)\b/i;
-// Also without "that": "the 20% I achieved".
-const RELATIVE_SUBJECT_RE = /^\s+(?:(?:that|which)\s+)?(?:I|we|you|they|he|she|it|(?:my|our|the)\s+team)\s+(?:(?:had|have|previously|already)\s+)*$/i;
-const DURATION_INTRO_RE = /^\s*(?:over|in|within|for|during|across)\b[^,;:]*?\d[\d,.]*\s*\+?\s*(?:days|weeks|months|years)\s*$/i;
-// A Turkish plan, only when the number belongs to the change itself. A plan later in the text does not cover it.
-const TR_PERCENT_PLAN_RE = /(?<![\p{L}\p{N}])(%\d+(?:[.,]\d+)?)\s+(?:oran[ıI]nda\s+)?\p{L}+(?:(?:may[ıI]|mey[iİ])\s+(?:planl[ıI]yorum|hedefl[iİ]yorum|amaçl[ıI]yorum)|(?:acağ[ıI]m|eceğ[iİ]m))(?![\p{L}\p{M}])/giu;
-
-/** A whole sentence, so "Over 6 months, …" finds the "I will" in its next clause. */
-function sentenceBounds(text, index) {
-  const isSentenceEnd = (i) => {
-    const c = text[i];
-    if (c === '\n') return true;
-    if (c !== '.' && c !== '!' && c !== '?') return false;
-    return !(/\d/.test(text[i - 1] ?? '') && /\d/.test(text[i + 1] ?? ''));
-  };
-  let start = 0;
-  for (let i = index - 1; i >= 0; i--) if (isSentenceEnd(i)) { start = i + 1; break; }
-  let end = text.length;
-  for (let i = index; i < text.length; i++) if (isSentenceEnd(i)) { end = i; break; }
-  return { start, end };
-}
-
-function pastClaimMetrics(span, options = {}) {
-  const claims = new Set();
-  const add = (text) => {
-    for (const claim of metricClaims(text, { ...options, keepPlanHorizons: true })) claims.add(claim);
-  };
-  for (const match of span.matchAll(PAST_TIME_CLAIM_RE)) add(match[0]);
-  for (const [index, segment] of span.split(FORWARD_MARKER_RE).entries()) {
-    // "will have increased" is a plan. Only this verb is skipped: a later one in the clause still needs proof.
-    const firstVerb = PAST_ACHIEVEMENT_VERB_RE.exec(segment);
-    const futurePerfect = index > 0 && firstVerb
-      && /^\s*(?:already\s+)?have\s+(?:already\s+)?$/i.test(segment.slice(0, firstVerb.index));
-    const part = futurePerfect ? segment.slice(firstVerb.index + firstVerb[0].length) : segment;
-    for (let i = 0; i < part.length;) {
-      const { end } = clauseBounds(part, i, { extendCoordinated: false });
-      const clause = part.slice(i, end);
-      const verb = clause.search(PAST_ACHIEVEMENT_VERB_RE);
-      if (verb >= 0) {
-        const beforeVerb = clause.slice(0, verb);
-        for (const pattern of PERCENT_CLAIM_PATTERNS) {
-          for (const match of beforeVerb.matchAll(pattern)) {
-            if (RELATIVE_SUBJECT_RE.test(beforeVerb.slice(match.index + match[0].length))) {
-              claims.add(canonicalMetric(match[0]));
-            }
-          }
-        }
-        for (const claim of metricClaims(clause.slice(verb), options)) {
-          if (claim.endsWith('%')) claims.add(claim);
-        }
-      }
-      i = end + 1;
-    }
-  }
-  return claims;
-}
-
-/** Words of planning, or a length of time in a sentence that has them. */
-function isPlanAssertion(span, sentence) {
-  if (FORWARD_MARKER_RE.test(span)) return true;
-  return DURATION_INTRO_RE.test(span) && FORWARD_MARKER_RE.test(sentence);
-}
-
-/**
- * The numbers that the person's own answers prove as a plan: "I will read the last 6 months of incident reviews", but not "I
- * have 6 months of experience".
- *
- * @param {string} targetText
- * @param {string[]} planTexts
- * @returns {Set<string>}
- */
-function plannedClaims(targetText, planTexts, options = {}) {
-  const planText = planTexts.filter(text => typeof text === 'string').join('\n');
-  if (!planText.trim()) return new Set();
-  // With the plans, which are left out everywhere else: they are the proof here.
-  const inPlans = sourceMetricClaims(planText, { ...options, keepPlanHorizons: true });
-  // Also counts with a noun that is not in the list: "I will publish 3 plugins".
-  const unreadInPlans = unreadCountClaims(planText);
-  const forwardUnread = [];
-  const pastUnread = new Set();
-  const clean = spellNumbers(stripMarkup(targetText, { keepLineBreaks: true }));
-  const forward = new Set();
-  const past = new Set();
-  for (let i = 0; i < clean.length;) {
-    const { start, end } = clauseBounds(clean, i);
-    const span = clean.slice(start, end);
-    const { start: s0, end: s1 } = sentenceBounds(clean, i);
-    const sentence = clean.slice(s0, s1);
-    const planAssertion = isPlanAssertion(span, sentence);
-    const pastInSpan = pastClaimMetrics(span, options);
-    const remaining = clean.slice(i, end);
-    // Turkish has two letters I, with and without a dot. Only the number of the plan goes, the rest is still checked.
-    const nonTurkishPlans = remaining.replace(TR_PERCENT_PLAN_RE, (match, percent) => {
-      forward.add(canonicalMetric(percent));
-      return match.slice(percent.length);
-    });
-    for (const claim of metricClaims(nonTurkishPlans, options)) {
-      if (pastInSpan.has(claim)) past.add(claim);
-      else if (planAssertion) forward.add(claim);
-      else past.add(claim);
-    }
-    // The same for nouns that are not in the list. "I published 3 plugins" is no plan.
-    for (const claim of unreadCountClaims(remaining)) {
-      // Only what comes after the word of planning: "I published 3 plugins and will publish more".
-      if (planAssertion && FORWARD_MARKER_RE.test(remaining.slice(0, claim.index))) forwardUnread.push(claim);
-      else pastUnread.add(claim.claim);
-    }
-    i = end + 1;
-  }
-  const plannedUnread = forwardUnread
-    .filter(claim => !pastUnread.has(claim.claim))
-    .filter(claim => unreadInPlans.some(plan => unreadBacks(plan, claim)))
-    .map(claim => claim.claim);
-  return new Set([
-    ...[...forward].filter(claim => inPlans.has(claim) && !past.has(claim)),
-    ...plannedUnread,
-  ]);
-}
-
 /** Names the files that were read, so nobody looks somewhere else. */
-function factSourceAdvice({ letterAnswers = false } = {}) {
-  if (!letterAnswers) {
-    return 'cv.md and article-digest.md do not contain these claims. Add career evidence to one of them. A verified exception belongs in config/cv-facts.json.';
-  }
-  return [
-    'These claims are not in cv.md, article-digest.md, or the answers and inputs supplied for this letter.',
-    'Those answers support only a number the letter states as a plan, never an employer, title, tool, or past experience.',
-    'Add career evidence to cv.md or article-digest.md.',
-    'A plan stays in those answers. Do not copy that plan into cv.md.',
-    'A verified exception belongs in config/cv-facts.json.',
-  ].join(' ');
-}
+const FACT_SOURCE_ADVICE = 'cv.md and article-digest.md do not contain these claims. Add career evidence to one of them. A verified exception belongs in config/cv-facts.json.';
 
 /** `value` is exactly what allow_facts needs, so the person can copy it. */
 function scopeClaimAdvice({ value }) {
@@ -4024,7 +3886,7 @@ export function assertFacts(targetText, options = {}) {
       return sourceLine ? `${kind}=${value} (source says: ${sourceLine})` : `${kind}=${value}`;
     }).join(', ')}`);
     if (result.forbidden.length) details.push(`forbidden phrases found: ${result.forbidden.join(', ')}`);
-    throw new Error(`Fact check failed${options.label ? ` for ${options.label}` : ''}: ${details.join('; ')}. ${factSourceAdvice({ letterAnswers: Array.isArray(options.planTexts) })}`);
+    throw new Error(`Fact check failed${options.label ? ` for ${options.label}` : ''}: ${details.join('; ')}. ${FACT_SOURCE_ADVICE}`);
   }
   return result;
 }
@@ -4072,8 +3934,6 @@ non-metric facts (employers, titles, tools, delegated-work authorship, scope-ver
 inflation, unsourced adoption claims, and bullets whose verb drifted from the
 source bullet they restate) absent from source files.
 Default sources: cv.md and article-digest.md.
-A cover letter also reads the answers supplied for that letter, which support
-only a number the letter states as a plan. The rendered letter is not a source.
 Default config:  config/cv-facts.json (optional)
 --json also lists, under "evidence", the source line behind each claim that passed.
 A cv.md entry whose first line under its heading is <!-- visibility: hidden --> is never
@@ -4199,7 +4059,7 @@ export function runCli(args = process.argv.slice(2)) {
       console.error('\nForbidden phrases found:');
       for (const phrase of result.forbidden) console.error(`  - ${phrase}`);
     }
-    console.error(`\n${factSourceAdvice()}`);
+    console.error(`\n${FACT_SOURCE_ADVICE}`);
     return 1;
   } catch (err) {
     if (parsed.json) {

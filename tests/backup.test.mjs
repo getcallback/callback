@@ -60,7 +60,7 @@ try {
   pass('excludes secrets, caches, lock/temp files and the LinkedIn export unless asked');
 
   const listed = b.backupPaths(tmp);
-  for (const p of ['cv.md', 'data', 'reports', '.callback-web', 'config/profile.yml', 'config/privacy.yml']) {
+  for (const p of ['cv.md', 'data', 'applications.md', 'status-log.tsv', 'follow-ups.md', 'reports', '.callback-web', 'config/profile.yml', 'config/privacy.yml']) {
     assert.ok(listed.includes(p), `backs up ${p}`);
   }
   assert.ok(!listed.some((p) => p.endsWith('/')), 'no trailing slashes');

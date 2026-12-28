@@ -5,6 +5,7 @@ import { extractSkills } from '../engine/skill-extract.mjs';
 import { inDigits } from '../web/src/lib/you/start.mjs';
 import { fullWords, isPast, writeOut } from './full-words.mjs';
 import { loadKnown, ownPage } from './trust.mjs';
+import { aboutPay } from '../web/src/lib/apply/sensitive-questions.mjs';
 import { moneyIn } from '../web/src/lib/money.mjs';
 
 export const flat = (text) => String(text).toLowerCase().replace(/[‘’‛′`]/g, "'").replace(/[“”]/g, '"').replace(/[‐-―−]/g, '-').replace(/[*_#•·]/g, ' ').replace(/\s+/g, ' ').trim();
@@ -512,29 +513,45 @@ export function emptied(answer, schema, exact = []) {
 export const within = (mark, text) => `<${mark}>\n${unmarked(mark, text)}\n</${mark}>`;
 
 /** Every problem at once, so one retry can fix them all. */
-export const problems = (...found) => found.filter(Boolean).join(' Also: ') || null;
+export const problems = (...found) => [...new Set(found.filter(Boolean))].join(' Also: ') || null;
 
-const PAY_WORDS = /\b(?:pay|paid|salary|ctc|compensation|remuneration|per annum|earn(?:s|ing|ings)?|floor|minimum|in-hand|bottom line|walk[- ]away|lowest|would (?:not |never )?(?:take|accept))\b/i;
+const PAY_WORDS = /\b(?:pay|paid|salary|ctc|compensation|remuneration|per annum|earn(?:s|ing|ings)?|floor|minimum|in-hand|bottom line|walk[- ]away|lowest|would (?:not |never )?(?:take|accept|(?:move|work) for)|\w*gehalt|gehalts(?:vorstellung|wunsch|erwartung|untergrenze)\w*|salaires?|sal[aá]rios?)\b/i;
 const MAYBE_PAY = /\b(?:base|fixed|offer|package|accept)\b/i; // enough beside a whole figure such as 31,00,000
 
-/** Each amount in a text that can be somebody's pay, with where it stands and all it could mean (`could`). */
-function payMentions(text) {
+// "Never go below 62k for any job" has no word for pay. It is a limit when nothing that is counted follows: "at least 62,000 users" is not one.
+const NOT_UNDER = /(?:\b(?:never|nothing|not|cannot|no|nie|niemals|nichts?|kein\w*)|n['’]t)(?: (?:to|go|going|move|sign|work|take|accept|settle|consider|want|look|at|for|any|anything|anyone|ever|jobs?|roles?|offers?|gehen?|arbeiten?|annehmen|nehmen|für|etwas|stellen?|angebote?))* (?:below|under|less than|lower than|unter|weniger als)\s+$/i;
+const AT_LEAST = /(?:(?:^|\n)[\s*>•-]*|[.!?]\s+|["“]|\bI(?:['’]d| would| will| do)? (?:want|need|expect|like|ask for) |\b(?:ich (?:will|brauche|möchte|erwarte)|(?:will|brauche|möchte|erwarte) ich) )(?:at least|no less than|mindestens|wenigstens)\s+$/i;
+const LIMIT_ENDS = /^(?:\s*(?:$|[\n.,;:!?)"”–—]|- )| (?:gross|net|brutto|netto|fixed|fix|base|please|bitte|(?:a|per|pro|im) (?:year|annum|jahr)|p\.? ?a|if|unless|whatever|no matter|egal|gehen|arbeiten|annehmen|(?:for|für) (?:(?:an?|any|every|the|this|new|remote|jede[nrs]?|eine[nr]?|diese[nr]?) )*(?:jobs?|roles?|positions?|offers?|company|stelle|rolle|firma|angebot))\b)/i;
+const isLimit = (before, after) => ((NOT_UNDER.test(before) || AT_LEAST.test(before)) && LIMIT_ENDS.test(after))
+  || (/\b(?:unter|für weniger als)\s+$/i.test(before) && /^(?: (?:brutto|netto))? (?:gehe?|mache?|arbeite|nehme|komme|unterschreibe) ich\b[^.\n]*\b(?:nichts?|nie|kein\w*)\b/i.test(after));
+const A_MONTH = '(?:jan|feb|mar|mär|apr|ma[iy]|jun|jul|aug|sep|o[ck]t|nov|de[cz])[a-zä]*\\.?';
+/** "31 March", "March 31" and "45 LPA, 30 days": a day and a notice, also in an answer about pay. */
+const isTime = (before, after) => new RegExp(`\\b${A_MONTH}\\s+$`, 'i').test(before) || new RegExp(`^(?:st|nd|rd|th|\\.)?\\s+(?:(?:of\\s+)?${A_MONTH}|(?:days?|weeks?|months?|years?|tagen?|wochen|monaten?|jahren?)\\b)`, 'i').test(after);
+/** Is this line of their notes what they said to a question about pay? */
+const askedPay = (line) => aboutPay(line.match(/Asked "([^"\n]+)"/)?.[1] ?? '');
+
+/** Each amount in a text that can be somebody's pay, with where it stands and all it could mean (`could`). `from`: a figure of this size or more is pay whatever stands beside it. */
+function payMentions(text, from = Infinity) {
   const all = String(text);
   return moneyIn(all).filter(({ at, said, low, currency }) => {
-    const after = all.slice(at + said.length, at + said.length + 25);
-    const near = all.slice(Math.max(0, at - 40), at) + after;
+    const [before, after] = [all.slice(Math.max(0, at - 80), at), all.slice(at + said.length, at + said.length + 80)];
+    const near = before.slice(-40) + after.slice(0, 25);
     // "120K records" is not pay. A lakh, a crore, a currency sign or a word about pay makes it pay.
-    return currency || PAY_WORDS.test(near) || /^\W*fixed\b/i.test(after) || (low >= 100_000 && MAYBE_PAY.test(near));
+    return currency || PAY_WORDS.test(near) || /^\W*fixed\b/i.test(after) || (low >= 100_000 && MAYBE_PAY.test(near)) || (low >= 1000 && isLimit(before, after))
+      || ((low >= from || askedPay(all.slice(all.lastIndexOf('\n', at) + 1, at))) && !(low < 100 && isTime(before, after)));
   });
 }
 
-const hasPrivate = (text, amounts) => [text, inDigits(text)].some((form) => payMentions(form).some(({ could }) => could.some((n) => amounts.includes(n))));
+const hasPrivate = (text, amounts, from) => [text, inDigits(text)].some((form) => payMentions(form, from).some(({ could }) => could.some((n) => amounts.includes(n))));
 
 /** The same text without the pay an employer must never read. A sentence that spells the figure out goes whole. */
 export function hidePay(text, amounts) {
   const parts = payMentions(text).filter(({ could }) => could.some((n) => amounts.includes(n)));
   const shown = parts.reduceRight((left, { at: start, said }) => `${left.slice(0, start).replace(/ $/, '')} [private] ${left.slice(start + said.length).trimStart()}`, String(text));
-  return shown.split(/(?<=[.!?])(?= )|(?=\n)/).map((sentence) => (hasPrivate(sentence, amounts) ? `${sentence.match(/^\s*/)[0]}[private]` : sentence)).join('');
+  return shown.split(/(?=\n)/).flatMap((line) => {
+    const from = askedPay(line) ? 0 : undefined;
+    return line.split(/(?<=[.!?])(?= )/).map((sentence) => (hasPrivate(sentence, amounts, from) ? `${sentence.match(/^\s*/)[0]}[private]` : sentence));
+  }).join('');
 }
 
 /** A figure for their pay that is under the one they ask this company for, unless the company named it. Under half of it is another thing, such as a joining bonus. @param {{ words: string, low: number, currency: string } | null} asks from `payToAsk` */
@@ -544,7 +561,7 @@ export function asksLess(text, asks, theirs) {
   return less ? `it names ${less.said}, and the figure they ask this company for is ${asks.words}. Name that one, or none.` : null;
 }
 
-/** @param {number[]} amounts from `privatePay` */
-export function leakedPay(text, amounts) {
-  return hasPrivate(text, amounts) ? 'it reveals a private pay figure. Name only the pay they ask for in their negotiation script.' : null;
+/** @param {number[]} amounts from `privatePay` @param {number} [from] 0 for the answer to a question about pay, where every figure is pay, also a bare "62" */
+export function leakedPay(text, amounts, from) {
+  return hasPrivate(text, amounts, from) ? 'it reveals a private pay figure. Name only the pay they ask for in their negotiation script.' : null;
 }

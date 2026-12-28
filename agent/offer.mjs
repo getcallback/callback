@@ -158,7 +158,7 @@ export function payToAsk(kit, row, root = getCallbackRoot()) {
   const secret = privatePay(root);
   for (const words of [namedPay(kit, row, root), talk.on && talk.asks]) {
     const pay = words && theirPay(words, talk.currency);
-    if (pay && !leakedPay(words, secret)) return { words: pay.per === 'year' && words !== talk.asks ? `${sayMoney(pay.low, pay.currency, pay.high)}${pay.covers === 'fixed' ? ' fixed' : ''}` : words, low: pay.low, currency: pay.currency };
+    if (pay && !leakedPay(words, secret, 0)) return { words: pay.per === 'year' && words !== talk.asks ? `${sayMoney(pay.low, pay.currency, pay.high)}${pay.covers === 'fixed' ? ' fixed' : ''}` : words, low: pay.low, currency: pay.currency };
   }
   return null;
 }

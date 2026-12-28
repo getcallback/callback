@@ -16,7 +16,7 @@ const STATES = loadCanonicalStates(join(ROOT, 'templates', 'states.yml'));
 
 const OVERRIDES = ['CALLBACK_DATA_DIR', 'CALLBACK_TRACKER', 'CALLBACK_PIPELINE', 'CALLBACK_SCAN_HISTORY',
   'CALLBACK_PORTALS', 'CALLBACK_PROFILE', 'CALLBACK_FOLLOWUPS', 'CALLBACK_REPORTS', 'CALLBACK_CV',
-  'CALLBACK_JDS', 'CALLBACK_ADDITIONS', 'CALLBACK_ACTIVITY_DIR'];
+  'CALLBACK_JDS', 'CALLBACK_ADDITIONS'];
 
 function withRow(status, fn, notesCell = '') {
   const root = mkdtempSync(join(tmpdir(), 'set-status-ledger-'));

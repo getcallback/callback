@@ -21,6 +21,7 @@ import { isMainModule } from './lib/is-main-module.mjs';
 import { localToday } from './lib/local-today.mjs';
 import { detectNonContentMarker, MIN_ARCHIVE_CHARS } from './check-jd-archive.mjs';
 import { browserLaunchOptions } from './lib/browser-launch.mjs';
+import { keepOutOfClosed } from './providers/_http.mjs';
 
 const DATA_ROOT = getCallbackRoot();
 const JDS_DIR = join(DATA_ROOT, 'jds');
@@ -291,13 +292,14 @@ async function readWorkdayPosting(url, fetchJd) {
   }
 }
 
-export async function archiveUrl(browser, url, { company: companyHint, role: roleHint, fetchJd } = {}) {
+export async function archiveUrl(browser, url, { company: companyHint, role: roleHint, fetchJd, askRobots = keepOutOfClosed } = {}) {
   console.log(`\n🔗  ${url}`);
 
   const preGuard = rejectUnreadable(url);
   if (preGuard) {
     throw new Error(`refusing to archive restricted destination: ${preGuard.reason}`);
   }
+  await askRobots(url).catch((err) => { throw new Error(`refusing to archive: ${err.message}`); });
 
   const context = await browser.newContext(LIVENESS_CONTEXT_OPTIONS);
   await installEgressGuard(context);

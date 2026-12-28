@@ -111,7 +111,6 @@ test('inverse: a scan with no --since window spends no date-only request', async
 test('inverse: a --since window inside the "30+" bucket spends no date-only request', async () => {
   const { ctx, calls } = makeCtx(page(many(40)), {});
   ctx.sinceMs = Date.now() - 14 * DAY;
-  ctx.includeUndated = true;
   await workday.fetch(entry, ctx);
   assert.deepEqual(calls.filter((u) => u !== `${BASE}/jobs`), [], 'minAgeDays already places these outside the window');
 });

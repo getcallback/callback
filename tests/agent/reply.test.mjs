@@ -342,6 +342,15 @@ test('an offer with its pay in it is read as the offer at once, and only the fir
   assert.deepEqual(reading(), [], 'a new version replaces the first only when they say so');
 });
 
+test('a long message is read and kept to its last line, and one that is too long is refused with what to do', async () => {
+  const pages = (count) => `Hello Tara,\n\n${'The team, the tools and the travel are the usual ones. '.repeat(count)}\n\nYou repay the bonus when you leave within 24 months.`;
+  let seen;
+  const reply = await readReply({ company: 'Saltmarsh', title: 'AI Engineer', status: 'Applied', received: pages(900), ask: async ({ prompt }) => { seen = prompt; return { ...nothing, kind: 'other', meaning: 'x', quote: 'Hello Tara' }; } });
+  assert.ok(reply.text.length > 45_000);
+  for (const text of [seen, reply.text]) assert.match(text, /leave within 24 months\./);
+  await assert.rejects(answerReply('4', loadKit('4', root), () => {}, { text: pages(1200) }, () => assert.fail('nothing is read')), /too much to read at once\. Give me only the part that matters/);
+});
+
 test('a message I had read when I was stopped is on the page once, and only the answer is written again', async () => {
   const asked = [];
   const ask = async ({ schema }) => {

@@ -184,7 +184,6 @@ try {
     assert.deepStrictEqual(counts('入职后前3个月将梳理现有系统'), []);
     assert.deepStrictEqual(counts('接下来的6个月计划完成迁移'), []);
     assert.deepStrictEqual(counts('前3年负责支付系统'), ['3年']);
-    assert.deepStrictEqual([...metricClaims('入职后前3个月将梳理现有系统', { keepPlanHorizons: true })], ['3个月']);
   });
 
   ok('percentages in a Chinese sentence are read as before', () => {

@@ -138,7 +138,7 @@ test('the settings that read each job once more are named, but not where they st
   assert.deepEqual(retiredSettings({ tracked_companies: companies, job_boards: [board] }), { 'portals.yml': ['fetchDetails', 'detailLimit'] });
 });
 
-test('settings of an older version are named once, on their own and on one company or board', (t) => {
+test('settings of an older version are named once, on their own and on one company or board, and so is a site that is no address', (t) => {
   assert.deepEqual(retiredSettings(null, null), {});
   const root = workspace(`title_filter:
   positive: ["Help Desk"]
@@ -162,11 +162,14 @@ job_boards:
     filter_on: noc
 `);
   writeFileSync(join(root, 'config', 'profile.yml'), 're_apply_windows:\n  default_days: 90\n');
+  writeFileSync(join(root, 'data', 'blacklist.md'), '| Company | Since | Scope | Reason |\n|---|---|---|---|\n| Northwind Traders | 2026-01-01 | domain | no |\n| https://www.globex.example/jobs | 2026-01-01 | domain | no |\n');
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const result = runJson(root);
   assert.equal(result.status, 0, result.stderr);
   assert.deepEqual(result.stderr.match(/.*settings are not used any more.*/g), ['⚠️  Some settings are not used any more. You can delete salary_filter, skip_tiers, visa_filter, filter_on, workplace_policy from portals.yml and re_apply_windows from config/profile.yml.']);
   assert.deepEqual(JSON.parse(result.stdout).retired_settings, { 'portals.yml': ['salary_filter', 'skip_tiers', 'visa_filter', 'filter_on', 'workplace_policy'], 'config/profile.yml': ['re_apply_windows'] });
+  assert.deepEqual(result.stderr.match(/“.*” in data\/blacklist\.md is not the address/g), ['“Northwind Traders” in data/blacklist.md is not the address']);
+  assert.deepEqual(JSON.parse(result.stdout).not_sites, ['Northwind Traders']);
 });
 
 test('the unread seniority_boost warning does not claim another path applies it', () => {

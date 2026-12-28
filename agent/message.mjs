@@ -9,7 +9,7 @@ import { asksLess, bannedPhrase, employerLinks, guessedPronoun, leakedPay, nameI
 import { marketRules } from './market.mjs';
 import { plainName } from './jobs.mjs';
 import { currentEmployers, firstName } from './network.mjs';
-import { asksPresentPay } from '../web/src/lib/apply/sensitive-questions.mjs';
+import { aboutPay, asksPresentPay } from '../web/src/lib/apply/sensitive-questions.mjs';
 import { toWhom } from '../web/src/lib/applications.mjs';
 import { namesPay } from '../web/src/lib/money.mjs';
 import { approvedCv, forbiddenPhrases, hidePrivatePay, neverSay, noticeWords, privatePay, profileSections, TEMPLATE, voice, whatTheyEarn, whyLooking } from './person.mjs';
@@ -80,9 +80,9 @@ export async function writeMessage({ job, post = '', purpose, channel, person = 
   const said = `${facts} ${note} ${against} ${told} ${sent} ${carries} ${more} ${has} ${picked ?? ''} ${soFar(job)} ${job.applied ? dayWords(job.applied) : ''} ${purpose === 'reply' ? job.asks?.words ?? '' : ''}`;
   const prompt = `${PURPOSES[purpose]}: ${job.title} at ${whoHires(job.company)}. Channel: ${channel}.${job.applied ? ` They applied on ${dayWords(job.applied)}.` : job.applied === null ? ' They have not applied yet.' : ''}\n${to?.name ? `To: ${to.name}${to.title ? `, ${to.title}` : ''}. ${to.how ? KNOWN[to.how](to) : to.notes ?? ''}` : 'To: the hiring team.'}\n${purpose === 'intro' && /^https:/.test(job.url) ? `The job's page: ${job.url}\n` : ''}${note ? `The engineer adds: ${note}` : ''}\n${soFar(job)}\n${more || has ? `${more}${has}\n` : ''}${carries ? `They went over the interview afterwards. The thank-you carries:\n${carries}\n` : ''}${taken ? 'The engineer is already taken at the time of this interview.\n' : ''}${choice}${against}${purpose === 'reply' && job.asks ? `They ask this company for ${job.asks.words}. That figure stands in place of the one in the script.\n` : purpose === 'reply' && job.evaluation?.pay?.more ? `This job pays more than the script asks for (${job.evaluation.pay.more}), so what they expect is a gap for them to fill.\n` : ''}${told && `What they told this company on its form:\n${form.map((a) => `- ${a.question} ${a.answer}`).join('\n')}\n`}\n${sent ? `<already_sent>\n${sent}\n</already_sent>\n\n` : ''}${others ? `<sent_to_others_there>\n${others}\n</sent_to_others_there>\n\n` : ''}${before ? `${within('they_wrote_before', before)}\n\n` : ''}${received ? `${within('they_wrote', received.slice(0, 9000))}\n\n` : ''}<post>\n${post.slice(0, 9000)}\n</post>`;
   // What the company named is no secret to it, and neither is what they earn where they ask me to say it.
-  const secret = privatePay().filter((n) => !leakedPay(`${before}\n${received}`, [n]) && !(leakedPay(note, [n]) && whatTheyEarn().includes(n)));
+  const secret = (from) => privatePay().filter((n) => !leakedPay(`${before}\n${received}`, [n], from) && !(leakedPay(note, [n], from) && whatTheyEarn().includes(n)));
   const known = {
-    own: `${facts}\n${note}\n${told}`, said, given: `${facts} ${prompt}`, typed: `${note} ${carries}`, secret, company: job.company, to: `${job.title} ${to?.name ?? ''}`, offer: Boolean(hand) || purpose === 'withdraw', asked: purpose !== 'withdraw' && (Boolean(job.offered ?? job.offer) || /\boffer/i.test(received)),
+    own: `${facts}\n${note}\n${told}`, said, given: `${facts} ${prompt}`, typed: `${note} ${carries}`, secret: secret(), company: job.company, to: `${job.title} ${to?.name ?? ''}`, offer: Boolean(hand) || purpose === 'withdraw', asked: purpose !== 'withdraw' && (Boolean(job.offered ?? job.offer) || /\boffer/i.test(received)),
     // A time or a day in their email can be agreed to. A share in it ("87%") is no result of the engineer's.
     figures: `${said} ${`${before} ${received}`.replace(/\d[\d,.]*\s*(?:%|percent)/gi, '')}`, links: `${said} ${job.url ?? ''} ${employerLinks(`${post} ${before} ${received}`, job.company)}`,
   };
@@ -93,6 +93,7 @@ export async function writeMessage({ job, post = '', purpose, channel, person = 
       invites !== Boolean(invitation) && (invites ? 'on LinkedIn, `note` holds the line that goes with the invitation.' : '`note` is only for a first message on LinkedIn, so it must be null.'),
       ['follow_up', 'chase', 'withdraw', 'after_no', 'more_time', 'sooner'].includes(purpose) && /\[[^\]]+\]/.test(body) && 'it has a gap in brackets, and they send this one as it stands. Write it without.',
       purpose === 'reply' && asksLess(body, job.asks, `${before}\n${received}`),
+      aboutPay(received) && leakedPay(body, secret(1000), 1000), // a smaller bare figure in a whole message is a day or a team
       taken && !/\[[^\]]+\]/.test(body) && 'they are already taken at the time of this interview. Do not say yes to it: ask for another time, with a gap in square brackets for the times that suit them.',
       open && body.split(TIME_GAP).length !== 2 && `it has to say yes to the time they pick with ${TIME_GAP}, exactly once.`,
       open && /pick\],? \(?(?:[A-Z][\w ]*|your|local|my) time\b/.test(body) && `${TIME_GAP} already says whose time it is, so leave the time zone beside it out.`,

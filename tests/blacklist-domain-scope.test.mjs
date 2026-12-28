@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseBlacklist, findBlacklistEntry } from '../engine/scan.mjs';
+import { parseBlacklist, findBlacklistEntry, notSites } from '../engine/scan.mjs';
 import { filterBlacklistedOffers } from '../engine/scan-ats-full.mjs';
 
 const table = rows => '| Company | Since | Scope | Reason |\n|---|---|---|---|\n' + rows.join('\n');
@@ -37,4 +37,18 @@ test('company and domain scopes coexist, with canonical domain duplicates keepin
   assert.equal(findBlacklistEntry(blacklist, 'AB-Example', 'invalid')?.reason, 'company rule');
   assert.equal(findBlacklistEntry(blacklist, 'Other', 'invalid'), null);
   assert.equal(findBlacklistEntry(blacklist, 'Other', undefined), null);
+});
+
+test('an address stops what its host name stops, and what is no site of one employer is named', () => {
+  const one = (cell) => parseBlacklist(table([`| ${cell} | 2026-01-01 | domain | no |`]));
+  for (const cell of ['northwind.example', 'www.northwind.example', 'https://www.northwind.example', 'HTTPS://Northwind.example/careers?a=1', 'northwind.example/careers', '*.northwind.example']) {
+    assert.ok(findBlacklistEntry(one(cell), 'Other', 'https://jobs.northwind.example/1'), cell);
+    assert.equal(findBlacklistEntry(one(cell), 'Other', 'https://notnorthwind.example/1'), null, cell);
+    assert.deepEqual(notSites(one(cell)), [], cell);
+  }
+  // Every employer on a board has the same host name.
+  for (const cell of ['Northwind Traders', 'northwind', 'https://jobs.lever.co/northwind', 'https://www.linkedin.com/company/northwind']) {
+    for (const url of ['https://jobs.lever.co/other/1', 'https://www.linkedin.com/jobs/view/1', 'https://northwind.example/1']) assert.equal(findBlacklistEntry(one(cell), 'Other', url), null, cell);
+    assert.deepEqual(notSites(one(cell)), [cell]);
+  }
 });

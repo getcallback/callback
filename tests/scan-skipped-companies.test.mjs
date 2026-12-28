@@ -35,6 +35,11 @@ const PORTALS = [
   '  - name: String Off',
   '    careers_url: https://boards.example.com/string-off',
   '    enabled: "false"',
+  '  - name: Tilework',
+  '    careers_url: https://jobs.sap.com/tilework',
+  '    parser:',
+  '      command: node',
+  '      script: tests/providers/_fixture-local-parser.mjs',
   'job_boards: []',
   '',
 ].join('\n');
@@ -65,6 +70,13 @@ test('names each company no provider claims, and warns when enabled is not a boo
   assert.match(result.text, /stays in the run and is scanned if a provider matches it/);
   assert.doesNotMatch(result.text, /still scanned/);
   assert.doesNotMatch(result.text, /Closed Co/);
+});
+
+test('a place whose rules keep software out is named and not read', () => {
+  const result = runScan(['--company', 'Tilework']);
+  assert.equal(result.status, 0, describeSpawn(result));
+  assert.match(result.text, /I do not read these, because their sites keep software out: Tilework\./);
+  assert.match(result.text, /Scanning 0 companies/);
 });
 
 test('--company with no matching tracked company exits non-zero', () => {

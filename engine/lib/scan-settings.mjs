@@ -131,3 +131,6 @@ export function retiredSettings(config, profile) {
  * @param {Record<string, string[]>} retired - from retiredSettings()
  */
 export const fromTheirFiles = (retired) => Object.entries(retired).map(([file, names]) => `${names.join(', ')} from ${file}`).join(' and ');
+
+/** About a cell with the scope `domain` that stops no posting. */
+export const notASite = (name) => `“${name}” in data/blacklist.md is not the address of an employer's site, such as ibm.com. Write that address, or the name of the company with “company” under Scope.`;

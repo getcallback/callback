@@ -5,7 +5,9 @@ import { fileURLToPath } from 'node:url';
 import { renameSyncWithRetry } from '../engine/lib/rename-retry.mjs';
 import { inDigits } from '../web/src/lib/money.mjs';
 import { newestFirst } from '../engine/cv-experience-order.mjs';
+import { HEADING_LANGUAGES } from '../engine/cv-lexicons.mjs';
 import { applyManifestRow, launchChromium } from '../engine/generate-pdf.mjs';
+import { extractSkills } from '../engine/skill-extract.mjs';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
 import { withPipelineLock } from '../engine/pipeline-lock.mjs';
 import { injectThemeStyle, readStyleTokens } from '../engine/theme-style.mjs';
@@ -19,7 +21,7 @@ import { MOVES, scaleOf, secondsIn, stillInvented, wrongFigures } from './figure
 import { fullWords } from './full-words.mjs';
 import { ownSummary, sectionOrder, withDates } from './grow.mjs';
 import { candidateOwnWords, voiceIssues, voiceTellMessage } from '../engine/cv-voice.mjs';
-import { CO_WORK, droppedCredit, flat, foreignName, historyLines, historyParts, inHistory, inOnePart, inventedLink, leakedPay, ledNobody, namesOnly, newNames, newWording, problems, sameCount, saysMore, sentences, sharedWords, standsIn, unknownName, unlinked } from './grounding.mjs';
+import { CARRIES, CO_WORK, droppedCredit, flat, foreignName, historyLines, historyParts, inHistory, inOnePart, inventedLink, leakedPay, ledNobody, namesOnly, newNames, newWording, problems, sameCount, saysMore, sentences, sharedWords, standsIn, unknownName, unlinked } from './grounding.mjs';
 import { pagePicture } from './page-picture.mjs';
 import { approvedCv, hidePrivatePay, houseRules, isBreak, isIntern, mayHaveLeft, neverSay, pagesOf, privatePay, profileSections, readProfile } from './person.mjs';
 import { knownOf, theirWords, toldElsewhere } from './told.mjs';
@@ -119,6 +121,92 @@ export function unheldTitles(cv, known, jobs = cv.experience) {
   return [...openingTitles(cv.summary).filter((title) => !isHeld(title)).map((value) => ({ kind: 'title', value, line: sentences(cv.summary)[0] })), ...lines.flatMap((line) => titlesIn(line).filter((title) => !held.some((words) => title.split(' ').every((word) => words.has(word)))).map((value) => ({ kind: 'title', value, line })))];
 }
 
+/** How well somebody speaks a language, from the least to the most. */
+const LEVELS = [
+  /\ba1\b/i,
+  /\ba2\b|(?<!\p{L})(?:basi[cs]|bási|beginner|elementar|learning|grundk|anfänger|notion|débutant|scolai)/iu,
+  /\bb1\b|(?<!\p{L})(?:intermedi|intermédi|conversation|konversation|limited|mittel)/iu,
+  /\bb2\b|(?<!\p{L})(?:(?<!limited )working|professional|professionn|business|upper|good|gut|bon\b)/iu,
+  /\bc1\b|(?<!\p{L})(?:fluen|fluid|flie(?:ß|ss)end|verhandlungss|full prof|proficient|advanced|avan[cçz]|fortgeschr|excellent|strong|expert|very good|sehr gut|coura(?:nt|mm)|vloeiend)/iu,
+  /\bc2\b|\bnear[- ]native/i,
+  /(?<!\p{L}|near[- ])(?:nativ|natif|bilingu|mother|mutterspr|matern|madrelingua|moedertaal|first language)/iu,
+];
+const levelIn = (text) => LEVELS.findLastIndex((level) => level.test(text)) + 1;
+const ALSO_CALLED = { Bangla: 'Bengali', Chinese: 'Mandarin', Persian: 'Farsi', Filipino: 'Tagalog', Odia: 'Oriya', Dutch: 'Flemish' };
+let tongues = null;
+/** Every language, with a pattern for its names: in English, in its own words, and in each language a CV can be in. */
+function allLanguages() {
+  if (tongues) return tongues;
+  const namesIn = (locale) => new Intl.DisplayNames(locale, { type: 'language', fallback: 'none' });
+  const [english, others] = [namesIn('en'), HEADING_LANGUAGES.map(namesIn)];
+  const codes = ['yue', ...Array.from({ length: 676 }, (_, i) => String.fromCharCode(97 + Math.floor(i / 26), 97 + (i % 26)))].filter((code) => english.of(code));
+  tongues = codes.map((code) => {
+    const name = english.of(code);
+    const names = [name, ALSO_CALLED[name], namesIn(code).of(code), ...others.map((other) => other.of(code))].filter(Boolean).map((one) => one.replace(/[\\()]/g, '\\$&'));
+    return { name, named: new RegExp(`(?<!\\p{Script=Latin})(?:${[...new Set(names)].join('|')})(?!\\p{Script=Latin})`, 'iu') };
+  });
+  return tongues;
+}
+const NOUN = /^\s+(?!(?:and|or|as|at|with|to|on|in|is|for|since|every|daily|both|level|language|proficiency|skills?|speak\w*|spoken|written|lessons?|courses?|class\w*)\b)\p{L}/iu;
+/** Whether the English name of a language stands before a thing or people from there: "German customers", and not "German every day" or "German B2". In other languages an adjective has another ending. */
+function isAdjective(text, name) {
+  const at = text.toLowerCase().indexOf(name.toLowerCase());
+  const after = text.slice(at + name.length);
+  return at >= 0 && NOUN.test(after) && !levelIn(after.trim().split(/\s/)[0]);
+}
+/** How well their history says they speak a language: 0 when it gives no level, -1 when it only names people or things from there, null when it never names it. */
+function spokenLevel({ name, named }, history) {
+  const isLanguage = (part) => allLanguages().some((one) => one.named.test(part));
+  const upToOne = (part) => part.slice(0, Math.min(part.length, ...allLanguages().map((one) => part.search(one.named)).filter((at) => at >= 0)));
+  const levels = history.filter((line) => named.test(line)).flatMap(sentences).flatMap((sentence) => sentence.split(/[;|•]/)).flatMap((group) => {
+    const parts = group.split(/\/|[,،、](?![^(]*\))|\s(?:and|und|et|y|e|&)\s/i);
+    return parts.flatMap((part, i) => {
+      const at = part.search(named);
+      if (at < 0 || /\b(?:no|not|never|without|kein\w*|nicht)\b/i.test(part.slice(0, at))) return [];
+      if (isAdjective(part, name)) return [-1];
+      // "German, A2", "English and German, both fluent" and "Fluent in English and German".
+      const next = parts.slice(i + 1).find((other) => levelIn(other) || !isLanguage(other)) ?? '';
+      return [levelIn(part) || (isLanguage(next) ? 0 : levelIn(next)) || levelIn(upToOne(parts.slice(0, i).findLast(levelIn) ?? ''))];
+    });
+  });
+  return levels.length ? Math.max(...levels) : null;
+}
+
+const SAME_WORD = { publication: 'publish', publications: 'publish', talk: 'speak', talks: 'speak', led: 'lead', taught: 'teach', spoke: 'speak', spoken: 'speak', wrote: 'write', built: 'build' };
+const rootOf = (word) => (SAME_WORD[word] ?? word).replace(/iz(?=[aei])/, 'is').replace(/(?:ungen|ung|ing|ed|en|es|s|e|y)$/, '');
+/** With less than four letters left, "Daten" also stays whole, so that "Datenauswertung" finds it. */
+const rootsOf = (text) => (flat(text).match(/\p{L}+/gu) ?? []).flatMap((word) => { const short = rootOf(word); return short.length < 4 ? [word, short] : short; });
+/** Words that a skill can have and that say nothing of what it is. */
+const HOLLOW = /^(?:skills?|abilit\w+|experience\w*|knowledge|strong|excellent|solid|advanced|basic|professional|languages?|kenntnisse|erfahrung)$/;
+/** Whether a word of a skill is in their history in this form or a longer or a shorter one: "mentoring" is in "mentored two engineers". */
+const hasTrace = (item, known) => {
+  const telling = (flat(item).match(/\p{L}+/gu) ?? []).filter((word) => word.length > 3 && !CARRIES.has(word) && !HOLLOW.test(word)).map(rootOf);
+  return !telling.length || telling.some((word) => known.some((other) => word === other || (Math.min(word.length, other.length) > 3 && (word.startsWith(other) || other.startsWith(word)))));
+};
+/**
+ * The skills of a page in plain words, against their history. The tools are checked with the finished page.
+ * `wrong`: a language it never names, or names with a lower level. `fresh`: what no word of it shows, for them to check.
+ */
+export function newSkills(skills, approved, own) {
+  const itemsOf = (groups) => (groups ?? []).flatMap(({ items }) => items.split('|')).map((item) => item.trim()).filter(Boolean);
+  const theirs = itemsOf(approved.skills);
+  const [history, known] = [[...own, ...theirs], [...new Set(rootsOf([...own, ...theirs].join('\n')))]];
+  const [unnamed, better, fresh] = [[], [], []];
+  for (const item of itemsOf(skills)) {
+    if (theirs.some((other) => flat(other) === flat(item)) || extractSkills(item).size) continue;
+    // "UI polish" is no Polish, and "German market" no German.
+    const spoken = allLanguages().filter(({ name, named }) => { const [said] = item.match(named) ?? []; return said && (flat(said) !== flat(name) || (/^\p{Lu}/u.test(said) && !isAdjective(item, name))); }).map((one) => spokenLevel(one, history));
+    if (spoken.includes(null)) unnamed.push(item);
+    else if (spoken.some((level) => levelIn(item) > Math.max(level, 0))) better.push(item);
+    else if (spoken.length ? spoken.includes(-1) : !/[^\p{Script=Latin}\P{L}]/u.test(item) && !hasTrace(item, known)) fresh.push(item);
+  }
+  const quoted = (items) => items.map((item) => `"${item}"`).join(' and ');
+  return { fresh, wrong: problems(
+    unnamed.length && `their history never names the language in ${quoted(unnamed)}. Leave it out.`,
+    better.length && `${quoted(better)} claims more than their history says of that language. Say it with the level that stands there, or name the language alone.`,
+  ) };
+}
+
 /** What only their history can settle, before the page is built. `fresh` are the lines a rule cannot settle, for them to check. */
 export function unproven(payload, approved, facts, post = '') {
   const { experience, projects = [], awards = [], certifications = [] } = approved;
@@ -127,14 +215,15 @@ export function unproven(payload, approved, facts, post = '') {
   const all = `${facts} ${JSON.stringify(approved)}`;
   const { title } = payload.candidate;
   const figures = wrongFigures(lines, all, own);
+  const skills = newSkills(payload.skills, approved, own);
   const claims = onPage([...lines, ...(payload.projects ?? []).filter((project) => project.badge).map((project) => project.badge)], own.join('\n\n'), approved);
   return {
     wrong: problems(
       headlineProblem(payload.candidate.title, approved),
       foreignName([...payload.projects.map((p) => p.name), ...payload.awards.map((a) => a.title), ...payload.certifications.map((c) => c.title)], own),
-      unknownName([namesOnly(title, post), ...lines], all), droppedCredit(lines, own), figures.wrong, ledNobody(lines, own), claims.wrong, plainSkills(payload.skills ?? [], facts),
+      unknownName([namesOnly(title, post), ...lines], all), droppedCredit(lines, own), figures.wrong, ledNobody(lines, own), claims.wrong, plainSkills(payload.skills ?? [], facts), skills.wrong,
     ),
-    fresh: [...newWording(lines, own).filter((sentence) => !inOnePart(sentence, historyParts(facts))), ...figures.unsure, ...claims.unsure, ...(newNames(title, all).length ? [title] : [])],
+    fresh: [...newWording(lines, own).filter((sentence) => !inOnePart(sentence, historyParts(facts))), ...figures.unsure, ...claims.unsure, ...skills.fresh, ...(newNames(title, all).length ? [title] : [])],
   };
 }
 

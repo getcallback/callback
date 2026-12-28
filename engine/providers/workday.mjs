@@ -630,26 +630,6 @@ function listingIdentityOf(ep, externalPath) {
   return { listingIdentity: { ats_provider: 'workday', board_slug: ep.boardSlug, posting_id: postingId } };
 }
 
-/** Whether the location is a count ("6 Locations") that names no place. */
-export function isLocationCountPlaceholder(location) {
-  return /^\s*\d+\s+locations?\s*$/i.test(String(location || ''));
-}
-
-// Whether no place is named, by a count or by "Multiple Locations". After the detail request it means not known, not a wrong place.
-function isUnresolvedMultiLocation(location) {
-  const bare = String(location || '').replace(REMOTE_SUFFIX_RE, '');
-  return isLocationCountPlaceholder(bare) || /^\s*multiple\s+locations?\s*$/i.test(bare);
-}
-
-// The URL of a posting is jobBase + externalPath, and its detail document has the same path below the CXS base.
-const WORKDAY_JOB_URL_RE = /^(https:\/\/([\w-]+)\.wd[\w-]*\.myworkdayjobs\.com)\/([^/]+)(\/job\/[^?#]*)/;
-function workdayDetailUrlFromJobUrl(jobUrl) {
-  const m = String(jobUrl || '').match(WORKDAY_JOB_URL_RE);
-  if (!m) return null;
-  const [, origin, tenant, site, path] = m;
-  return `${origin}/wday/cxs/${cxsTenantFromHost(tenant)}/${site}${path}`;
-}
-
 export function parseWorkdayResponse(json, entry) {
   const ep = resolveEndpoint(entry);
   const jobBase = ep?.jobBase || '';
@@ -1066,6 +1046,7 @@ export default {
       // A 404: the posting was taken down after the list was read. Counted and not logged.
       let gone = 0;
       let stoppedByTime = false;
+      let refusedWith = 0;
       // `requests` is what the tenant sees, retries included, and what the cap limits.
       // `attempted` is how far the loop came in `pending`.
       let requests = 0;
@@ -1096,7 +1077,7 @@ export default {
           if (err?.deadlineExceeded) { stoppedByTime = true; break; }
           if (err?.status === 404) { if (!dateOnly) gone++; continue; }
           console.error(`⚠️  workday: ${entry.name} detail fetch failed for ${externalPath} (status ${err?.status ?? 'none'}): ${err?.message ?? err}`);
-          if (isRefusal(err)) break;
+          if (isRefusal(err)) { refusedWith = err.status; break; }
           continue;
         }
         if (!isMultiLocationPlaceholder(job.location)) {
@@ -1126,17 +1107,14 @@ export default {
           redated++;
         }
       }
-      for (const job of jobs) {
-        if (isUnresolvedMultiLocation(job.location)) job.locationUnresolved = true;
-      }
+      const stopCause = stoppedByTime ? `${Math.round(WORKDAY_SOFT_BUDGET_MS / 1000)}s time budget`
+        : refusedWith ? `refusal of the site (HTTP ${refusedWith})` : `${MAX_DETAIL_REQUESTS}-request cap`;
       // Said also on a board where every place was known.
       const dateUnrequested = undatedPending.length - Math.max(0, attempted - placeholderPending.length);
       if (dateUnrequested > 0 && !abortLogged && (stoppedByTime || requests >= MAX_DETAIL_REQUESTS)) {
-        const cause = stoppedByTime ? `${Math.round(WORKDAY_SOFT_BUDGET_MS / 1000)}s time budget` : `${MAX_DETAIL_REQUESTS}-request cap`;
-        console.error(`⚠️  workday: ${entry.name} left ${dateUnrequested} single-location "30+ Days Ago" posting(s) undated by the ${cause}`);
+        console.error(`⚠️  workday: ${entry.name} left ${dateUnrequested} single-location "30+ Days Ago" posting(s) undated by the ${stopCause}`);
       }
       if (allPlaceholders.length > 0) {
-        const stopCause = stoppedByTime ? `${Math.round(WORKDAY_SOFT_BUDGET_MS / 1000)}s time budget` : `${MAX_DETAIL_REQUESTS}-request cap`;
         // The time can also end in the last request, and then no posting is left to count.
         const capped = placeholderPending.length > attempted
           ? `, ${placeholderPending.length - attempted} left unresolved by the ${stopCause}`
@@ -1172,7 +1150,7 @@ export default {
         markTruncated(jobs, 'page-cap', { fetched: jobs.length });
       }
       if (budgetExhausted) {
-        markTruncated(jobs, 'page-budget', { fetched: jobs.length });
+        markTruncated(jobs, timeBudgetHit ? 'time-budget' : 'page-budget', { fetched: jobs.length });
       }
     }
     // Only a stop before the list was complete sets budgetExhausted. When only details are missing, every posting is there.
@@ -1192,37 +1170,5 @@ export default {
     }
 
     return jobs;
-  },
-
-  /** The real places for one job that only has a count ("6 Locations"). Any other job costs no request. A failure leaves the count. */
-  async enrichLocation(job, ctx) {
-    // A probe only asks whether the board answers.
-    if (Number.isInteger(ctx?.maxPages) && ctx.maxPages > 0) return;
-    if (!isUnresolvedMultiLocation(job.location)) return;
-    // fetch() has already tried this one.
-    if (job.locationUnresolved) return;
-    if (!isLocationCountPlaceholder(job.location)) { job.locationUnresolved = true; return; }
-    const detailUrl = workdayDetailUrlFromJobUrl(job.url);
-    if (!detailUrl) { job.locationUnresolved = true; return; }
-    let json;
-    try {
-      json = await ctx.fetchJson(detailUrl, {
-        redirect: 'error',
-        headers: { accept: 'application/json' },
-      });
-    } catch (err) {
-      job.locationUnresolved = true;
-      // The posting was taken down after the list was read.
-      if (err?.status === 404) return;
-      console.error(`⚠️  workday: detail fetch failed for ${detailUrl} (status ${err?.status ?? 'none'}): ${err?.message ?? err}`);
-      return;
-    }
-    const info = json?.jobPostingInfo;
-    const locations = info
-      ? [info.location, ...(Array.isArray(info.additionalLocations) ? info.additionalLocations : [])]
-        .filter((v) => typeof v === 'string' && v.trim())
-      : [];
-    if (locations.length) job.location = locations.join(' · ');
-    else job.locationUnresolved = true;
   },
 };

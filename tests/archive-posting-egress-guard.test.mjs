@@ -49,7 +49,7 @@ try {
   async function runGuard(requestUrl) {
     const { browser, state } = makeMockBrowser();
     state.stopAtGoto = true;
-    await archiveUrl(browser, 'https://example.com/job/1').catch(() => {});
+    await archiveUrl(browser, 'https://example.com/job/1', { askRobots: async () => {} }).catch(() => {});
     if (!state.routeCallback) return { registered: false };
     let verdict = null;
     await state.routeCallback({
@@ -109,7 +109,7 @@ try {
   // The settled URL is checked too, not only the first hop.
   const { browser: landedBrowser } = makeMockBrowser({ landedUrl: 'http://169.254.169.254/latest/meta-data/' });
   let landedError = null;
-  await archiveUrl(landedBrowser, 'https://example.com/job/1')
+  await archiveUrl(landedBrowser, 'https://example.com/job/1', { askRobots: async () => {} })
     .catch((err) => { landedError = err; });
   if (landedError && /after redirect/.test(landedError.message)) {
     pass('archive-posting refuses to render a page that landed on a private address');

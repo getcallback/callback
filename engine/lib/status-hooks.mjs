@@ -1,6 +1,6 @@
 /**
- * What happens around a change of status: the note for other sessions, the line in status-log.tsv, the first follow-up
- * and the copy of the job post. For a writer that saves the status itself; all others start set-status.mjs.
+ * What happens around a change of status: the line in status-log.tsv, the first follow-up and the copy of the job post.
+ * For a writer that saves the status itself; all others start set-status.mjs.
  *
  * Nothing here stops a change that is saved: a failure is a warning and a result, never an error.
  */
@@ -10,8 +10,7 @@ import { join, dirname, resolve, sep, basename } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync, spawn } from 'node:child_process';
 import { extractTrackerReportNumbers, firstLinkTarget } from '../tracker-parse.mjs';
-import { normalizeCompany, resolveWorkspaceRoot, appendLedgerRows, statusLogPath } from '../tracker-utils.mjs';
-import { claimActivity, releaseActivity, describeActiveOwner } from '../session-activity.mjs';
+import { resolveWorkspaceRoot, appendLedgerRows, statusLogPath } from '../tracker-utils.mjs';
 import { hasEmbeddedJdArchive } from '../check-jd-archive.mjs';
 import { captureSlug, findCaptureForReport } from '../jd-capture.mjs';
 
@@ -23,45 +22,6 @@ const JD_ARCHIVE_TIMEOUT_MS = Math.min(
 );
 
 export { statusLogPath } from '../tracker-utils.mjs';
-
-/**
- * Tell other sessions that this row is being changed. By report number when it has one, because another session
- * most likely has that at hand; else by company and role.
- *
- * Bound to this process, so a claim left behind by a crash can be taken once the process is gone.
- *
- * @param {{company: string, role: string, report?: string, notes?: string}} row
- * @param {string} label - Shown to another session that finds the claim.
- * @returns {() => void} Releases the claim.
- */
-export function claimStatusActivity(row, label) {
-  const activityReportNums = extractTrackerReportNumbers(row.report, row.notes);
-  const key = activityReportNums.length
-    ? `report:${activityReportNums[0]}`
-    : `tracker-row:${normalizeCompany(row.company)}|${row.role}`;
-  let token = null;
-  try {
-    const claim = claimActivity(key, { label, processBound: true });
-    if (claim.claimed) {
-      token = claim.token;
-    } else if (claim.owner) {
-      console.warn(`⚠ ${describeActiveOwner(claim.owner)}`);
-    }
-  } catch (err) {
-    console.warn(`⚠ session-activity claim failed (status change proceeding anyway): ${err.message}`);
-  }
-  return () => {
-    if (token === null) return;
-    // A claim that stays behind ends with this process.
-    try {
-      releaseActivity(key, { token });
-    } catch (err) {
-      console.warn(`⚠ session-activity release failed (status change already committed): ${err.message}`);
-    } finally {
-      token = null;
-    }
-  };
-}
 
 /**
  * Add one line to status-log.tsv. Call it under the tracker lock, so lines never mix.

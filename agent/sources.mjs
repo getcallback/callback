@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url';
 import { atsVendorOf, KNOWN_ATS_VENDORS } from '../engine/ats-vendor.mjs';
 import { validateFlags } from '../engine/lib/cli-flags.mjs';
 import { isMainModule } from '../engine/lib/is-main-module.mjs';
-import { fromTheirFiles } from '../engine/lib/scan-settings.mjs';
+import { fromTheirFiles, notASite } from '../engine/lib/scan-settings.mjs';
 import { loadYaml } from '../engine/lib/yaml-document.mjs';
 import { resolveAtsApi } from '../engine/liveness-api.mjs';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
@@ -27,7 +27,7 @@ import { isAggregatorUrl } from '../engine/url-key.mjs';
 import { DEFAULT_USER_AGENT } from '../engine/user-agent.mjs';
 import { readJson, readText, writeWhole } from './kits.mjs';
 import { wherePerson } from './person.mjs';
-import { KEEP_OUT, loadSources, refusesSoftware } from './refused.mjs';
+import { KEEP_OUT, loadSources, refusedEntry, refusesSoftware } from './refused.mjs';
 import { sayWhy } from './work.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -48,11 +48,6 @@ export function dueSources(today, reads = {}, country = '', list = loadSources()
   return feedsFor(country, list)
     .filter(({ name, every }) => daysBetween(reads[name]?.day, today) >= every && !rests(reads[name], today))
     .sort((a, b) => b.quality - a.quality);
-}
-
-/** Whether an entry of portals.yml points at a place whose rules keep software out. */
-export function refusedEntry({ name, provider, careers_url, api }, { refused } = loadSources()) {
-  return Boolean(refusesSoftware(careers_url) || refusesSoftware(api)) || refused.some((no) => no.name === name || (no.provider && no.provider === provider));
 }
 
 /** The person's portals.yml with the due feeds added, and without the places that refuse software. A feed they already list, on or off, stays as they set it. */
@@ -90,8 +85,9 @@ const AS_PLANNED = /^(?:(?:(?:page|job|item)-)?cap|(?:page|time)-budget|structur
 const dayWords = (day) => new Date(`${day}T00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' });
 
 export const partOf = (company) => `I could read only part of ${company} this time.`;
-/** How the line about settings of an older version begins. */
-export const OLD_SETTINGS = 'I do not use some of your settings any more.';
+const OLD_SETTINGS = 'I do not use some of your settings any more.';
+/** A line about what stands in their own files. */
+export const isOnFiles = (line) => line.startsWith(OLD_SETTINGS) || line.includes(' in data/blacklist.md is not ');
 const turnedAway = (kind) => kind === 'auth' || kind === 'rate_limited';
 
 const SHORTEST_LOOK = 14;
@@ -124,6 +120,7 @@ export function readsAfter(receipt, before, today) {
     if (reason === 'rate-limited') reads[company] = { ...reads[company], refused: today };
   }
   if (receipt.retired_settings) warnings.push(`${OLD_SETTINGS} You can delete ${fromTheirFiles(receipt.retired_settings)}.`);
+  warnings.push(...(receipt.not_sites ?? []).map(notASite));
   return { reads, warnings };
 }
 

@@ -118,3 +118,14 @@ test('a row with a "|" in its title is left as it is, and the new look waits wit
     assert.match(said, /Row #5 has "[^"]+" under Status, where a status should be\. .*a "\|" in the company or the title/);
   }
 });
+
+test('a row with too few cells is named and left as it is, and its number is not given to another job', () => {
+  const [short, open] = ['| 5 | 2026-10-01 | Globex | Analyst | 4.1/5 | Applied |', '7 | 2026-10-02 | Initech | Tester | 4.1/5 | Applied | ❌ | — | typed by hand | |'];
+  // A table of their own is no list of jobs, and 2030 is no number of one.
+  const lines = [...HEAD, short, open, '', '| Year | Jobs |', '|---|---|', '| 2030 | 4 |', ''];
+  const { after, said } = mergeRun(lines, { again: 5 });
+  assert.match(after[2], /^\| 5 \| .* Globex /);
+  assert.deepEqual(after.filter((line) => lines.includes(line)), lines);
+  assert.match(after.find((line) => !lines.includes(line)), /^\| 8 \| 2026-10-01 \| Acme \|/);
+  assert.deepEqual(said.match(/Row #\d+ cannot be read.*/g).map((line) => line.split('ends: ')[1]), [short, open]);
+});

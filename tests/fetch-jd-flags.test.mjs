@@ -28,18 +28,6 @@ test('a flag-shaped first argument is not read as the URL', () => {
   assert.match(r.stderr, /unknown option\(s\): --bogus/, r.stderr);
 });
 
-test('--visible is a known option: it is not refused, and a mistyped one still is', () => {
-  const ok = run('--help');
-  assert.equal(ok.status, 0, describeSpawn(ok));
-  assert.match(ok.stdout, /\[--page-only\] \[--visible\]/, ok.stdout);
-  const typo = run(POSTING, '--visble');
-  assert.equal(typo.status, 1, describeSpawn(typo));
-  assert.match(typo.stderr, /unknown option\(s\): --visble/, typo.stderr);
-  assert.match(typo.stderr, /usage: node engine\/fetch-jd\.mjs <url> \[--page-only\] \[--visible\]/, typo.stderr);
-  const accepted = run(POSTING, '--visible', '--bogus');
-  assert.match(accepted.stderr, /unknown option\(s\): --bogus\n/, 'only the unknown flag is named, not --visible');
-});
-
 test('a second positional argument is refused', () => {
   const r = run(POSTING, 'https://acme.test/other');
   assert.equal(r.status, 1, describeSpawn(r));
@@ -85,14 +73,7 @@ function runStubbed(...args) {
   } finally { rmSync(dir, { recursive: true, force: true }); }
 }
 
-test('--page-only before the URL reads the page and skips the ATS API tier', () => {
-  const { r, requests } = runStubbed('--page-only', POSTING);
-  assert.equal(r.status, 0, describeSpawn(r));
-  assert.match(r.stdout, /Fixture Engineer/, r.stdout);
-  assert.deepEqual(requests, [POSTING], 'only the page may be requested');
-});
-
-test('without --page-only the ATS API tier is tried first (control)', () => {
+test('the API of the job board is tried first, then the page', () => {
   const { r, requests } = runStubbed(POSTING);
   assert.equal(r.status, 0, describeSpawn(r));
   assert.ok(requests.length >= 2 && /boards-api\.greenhouse\.io/.test(requests[0]), requests.join('\n'));

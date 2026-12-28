@@ -31,7 +31,7 @@ test("a password box is a login wall and stays blank", async (t) => {
 
   const { chromium } = await import("playwright-core");
   const { extractForm } = await import("../../src/lib/apply/extract.ts");
-  const { fillSession, isApplicationFormFn } = await import("../../src/lib/apply/session.ts");
+  const { fillSession, looksLikeApplicationForm } = await import("../../src/lib/apply/session.ts");
   let browser;
   try {
     browser = await chromium.launch({ channel: "chrome", headless: true });
@@ -47,7 +47,7 @@ test("a password box is a login wall and stays blank", async (t) => {
   const login = await extractForm(page.mainFrame());
   const password = login.fields.find((field) => field.label === "Password");
   assert.equal(password?.type, "password");
-  assert.equal(isApplicationFormFn(login), false);
+  assert.equal(looksLikeApplicationForm(login), false);
 
   const answers = Object.fromEntries(login.fields.map((field) => [field.id, "not-a-secret"]));
   const id = `fixture-${crypto.randomUUID()}`;
@@ -74,7 +74,7 @@ test("a password box is a login wall and stays blank", async (t) => {
 
   await page.goto(`http://127.0.0.1:${port}/application.html`);
   const application = await extractForm(page.mainFrame());
-  assert.equal(isApplicationFormFn(application), true);
+  assert.equal(looksLikeApplicationForm(application), true);
   assert.equal(application.fields.some((field) => field.type === "password"), false);
 
   await page.evaluate(() => {

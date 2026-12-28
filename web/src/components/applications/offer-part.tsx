@@ -13,6 +13,7 @@ import { sends } from "@/components/ui/press";
 import type { Application, Kit, MoreTime, Person, Reason, Work } from "@/lib/agent/types";
 import { cn } from "@/lib/cn";
 import { addressFor, answerWords, offerWait, unnamed } from "@/lib/applications.mjs";
+import { MAX_CV_SOURCE_CHARS, TOO_LONG } from "@/lib/cv/upload.mjs";
 import { isNear, lastDay } from "@/lib/interviews/words.mjs";
 import { holdsOffer, money, moneyName } from "@/lib/money.mjs";
 import { againstNow, askAboutShares, leftOut, longDay, monthly, sayNo, sayYes } from "@/lib/offers.mjs";
@@ -53,6 +54,7 @@ export function OfferPart({ application, kit, work, pay: mine, named, backing, s
   };
   const read = async () => {
     if (text.trim().length < SHORTEST_OFFER) return setProblem("Paste the whole offer first.");
+    if (text.trim().length > MAX_CV_SOURCE_CHARS) return setProblem(TOO_LONG);
     const wrong = await askAgent("offer", n, `${company}: read the offer`, { offer: text, promised });
     setProblem(wrong);
     if (!wrong) setAgain(false);

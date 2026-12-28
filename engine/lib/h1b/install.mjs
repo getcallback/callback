@@ -9,6 +9,7 @@ import { createWriteStream, existsSync } from 'node:fs';
 import { createHash, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import path from 'node:path';
+import { DEFAULT_USER_AGENT } from '../../user-agent.mjs';
 import { isMainModule } from '../is-main-module.mjs';
 import { fetchWithTimeout, readBoundedText } from './api.mjs';
 import { indexPath, metaPath } from './index.mjs';
@@ -17,7 +18,6 @@ const REPO = 'msampath/h1b-sponsor-data';
 // The files under this tag are replaced each quarter. Not /releases/latest/, which would be any later release of that repository.
 const DEFAULT_TAG = 'index-latest';
 const POINTER = 'index-latest.json';
-const USER_AGENT = 'callback-h1b-sponsor/1.0';
 const USAGE = 'Usage: node engine/lib/h1b/install.mjs [--tag <release>] [--force]';
 
 // GitHub redirects a download to one of these hosts. A redirect to any other is refused before it is followed.
@@ -45,7 +45,7 @@ function assetUrl(tag, name) {
 
 function guardedFetch(url, opts, consume) {
   return fetchWithTimeout(url, {
-    headers: { 'Accept': '*/*', 'User-Agent': USER_AGENT },
+    headers: { 'Accept': '*/*', 'User-Agent': DEFAULT_USER_AGENT },
     allowedOrigins: RELEASE_ORIGINS,
     maxRedirects: MAX_REDIRECTS,
     ...opts,

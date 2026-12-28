@@ -29,6 +29,7 @@ import { onlyTold, STORY, storyProblem, storyWords } from './story.mjs';
 import { COPIED, notBacked, spoken, suggested } from './suggest.mjs';
 import { knownOf, theirWords } from './told.mjs';
 import { problemOf, startWorker } from './work.mjs';
+import { aboutPay } from '../web/src/lib/apply/sensitive-questions.mjs';
 import { byQuestion } from '../web/src/lib/interviews/words.mjs';
 import { moneyIn, sayMoney } from '../web/src/lib/money.mjs';
 import { isDay } from '../web/src/lib/you/start.mjs';
@@ -265,8 +266,12 @@ export function onlyKnownNumbers(written, sources) {
 
 /** Rounds in which they are asked what they want to be paid. */
 const TALKS_PAY = /^(?:pay|recruiter)$/;
-/** What may be said aloud, in whatever round pay comes up: never the lowest they would take, unless the offer or they themselves have named it. */
-const givesAway = (words, onTheTable, root) => leakedPay(words, privatePay(root).filter((n) => !leakedPay(onTheTable, [n])));
+/** What may be said aloud, in whatever round pay comes up: never the lowest they would take, unless the offer or they themselves have named it. `pay`: it answers a question about pay, so every figure in it is pay. */
+const givesAway = (words, onTheTable, root, pay = false) => {
+  const secret = (from) => privatePay(root).filter((n) => !leakedPay(onTheTable, [n], from));
+  return leakedPay(words, secret()) ?? (pay ? leakedPay(words, secret(1000), 0) : null);
+};
+const onPay = ({ round }, question) => round === 'pay' || aboutPay(question);
 /** Nor less than they ask this company for everywhere else. */
 const asksUnder = (words, onTheTable, { job }, root) => asksLess(words, job ? loadTarget(job.n, root)?.asks : null, onTheTable);
 const PAY_TALK = 'This is a talk about money. An offer, a deadline or a market figure that they do not have is a mistake, whatever it wins, so never suggest one. Another offer that they do have is the best reason they can give, said without who made it. A good answer says one figure once, with one reason, and stops. When a part cannot move, it asks which part can. It never gives the lowest they would take: that figure is in the private notes, and nothing they are to say aloud may hold it. A name does not say "he" or "she", so call the recruiter by name or "they".';
@@ -443,7 +448,7 @@ async function judge(session, index, root, ask, run) {
   }) : await ask({
     task: 'interview', schema: FEEDBACK, system: coach('feedback', session, root),
     prompt: `The round: ${round.name}. It listens for: ${round.listens.join('; ')}.\n\n${before.length ? `<earlier_in_this_round>\n${transcript(before)}\n</earlier_in_this_round>\n\n` : ''}The question: ${turn.question}\n\nTheir answer (${howSaid(turn)}${turn.again ? ', their second try at this question' : ''})\n<answer>\n${turn.answer}\n</answer>`,
-    exact: COPIED, check: (made, attempt) => problems(checkFeedback(made, { answer: turn.answer, forbidden: forbiddenPhrases(root) }), givesAway(says(made.stronger), offered, root), asksUnder(says(made.stronger), offered, session, root), attempt === 0 && made.stronger && notBacked(made.stronger, known), attempt === 0 && session.offer && guessedPronoun(`${made.verdict} ${made.fix}`, `${offered} ${turn.answer}`), attempt === 0 && wrongAboutOthers([made.verdict, made.fix, made.wrong, made.unbacked, made.quote_why].join(' '), says(made.stronger), others)),
+    exact: COPIED, check: (made, attempt) => problems(checkFeedback(made, { answer: turn.answer, forbidden: forbiddenPhrases(root) }), givesAway(says(made.stronger), offered, root, onPay(session, turn.question)), asksUnder(says(made.stronger), offered, session, root), attempt === 0 && made.stronger && notBacked(made.stronger, known), attempt === 0 && session.offer && guessedPronoun(`${made.verdict} ${made.fix}`, `${offered} ${turn.answer}`), attempt === 0 && wrongAboutOthers([made.verdict, made.fix, made.wrong, made.unbacked, made.quote_why].join(' '), says(made.stronger), others)),
   });
   return (s) => ({ turns: s.turns.map((t, i) => (i === index ? { ...t, ...(found.length && { ran: [...found, ...ran] }), feedback: round.code ? graded(data) : { ...data, stronger: data.stronger && onlyKnownNumbers(spoken(data.stronger, known), sources), score: answerScore(data.scores, data.wrong) } } : t)) });
 }
@@ -473,7 +478,7 @@ export function writeDebrief(id, root, ask = askClaude, run = runCases) {
     const debrief = await ask({
       task: 'interview', schema: session.offer ? OFFER_DEBRIEF : DEBRIEF, exact: [...COPIED, 'said'], system: coach('debrief', session, root), prompt: `The round: ${roundFor(session.round, session).name}.${day ? ` Today is ${localToday()}. The real interview is on ${day}.` : ''}\n\n${weak.length ? `<earlier_weak_spots>\n${weak.map((w) => `- ${w}`).join('\n')}\n</earlier_weak_spots>\n\n` : ''}<answers>\n${answers}\n</answers>`,
       check: (made, attempt) => checkDebrief(made, { sources, told, backed, asked, job, titles, forbidden: forbiddenPhrases(root) }, attempt)
-        ?? problems(theirs(inventedQuote(better(made).map((one) => one.said), said.join('\n'))), givesAway([...better(made), ...made.work_on].map((one) => says(one.better)).join('\n'), offered, root), asksUnder(better(made).map((one) => says(one.better)).join('\n'), offered, session, root), ...(attempt ? [] : [...better(made).map((one) => notBacked(one.better, known)), session.offer && guessedPronoun([made.headline, ...made.ready, ...made.not_ready, ...made.work_on.map((one) => one.how)].join(' '), `${offered} ${said.join(' ')}`), wrongAboutOthers([made.headline, ...made.ready, ...made.not_ready, ...made.work_on.flatMap((one) => [one.what, one.how])].join(' '), [...better(made), ...made.work_on].map((one) => says(one.better)).join(' '), others)])),
+        ?? problems(theirs(inventedQuote(better(made).map((one) => one.said), said.join('\n'))), ...[...better(made), ...made.work_on].map((one) => givesAway(says(one.better), offered, root, onPay(session, one.what))), asksUnder(better(made).map((one) => says(one.better)).join('\n'), offered, session, root), ...(attempt ? [] : [...better(made).map((one) => notBacked(one.better, known)), session.offer && guessedPronoun([made.headline, ...made.ready, ...made.not_ready, ...made.work_on.map((one) => one.how)].join(' '), `${offered} ${said.join(' ')}`), wrongAboutOthers([made.headline, ...made.ready, ...made.not_ready, ...made.work_on.flatMap((one) => [one.what, one.how])].join(' '), [...better(made), ...made.work_on].map((one) => says(one.better)).join(' '), others)])),
     });
     // One that is all gaps tells them nothing.
     const say_better = better(debrief).map((one) => ({ said: one.said, better: onlyKnownNumbers(spoken(one.better, known), `${sources} ${profileSections(['Your Negotiation Scripts'], root)}`) })).filter((one) => /\p{L}/u.test(withoutGaps(one.better)));
@@ -492,7 +497,7 @@ export function debriefReal(id, root, ask = askClaude, start = startWorker) {
     const debrief = await ask({
       task: 'interview', schema: REAL, exact: COPIED, system: coach('real', session, root),
       prompt: `${session.round ? `The round: ${ROUNDS[session.round].name}. ` : ''}It was on ${WEEKDAY.format(new Date(`${session.date}T12:00`))} ${session.date}. What they told you:\n\n<notes>\n${session.told}\n</notes>`,
-      check: (made, attempt) => checkReal(made, { told: session.told, date: session.date, sources: `${proven(root)} ${session.told}`, given: known, backed, job, forbidden: forbiddenPhrases(root) }, attempt) ?? givesAway(made.questions.map((q) => says(q.better)).join('\n'), session.told, root),
+      check: (made, attempt) => checkReal(made, { told: session.told, date: session.date, sources: `${proven(root)} ${session.told}`, given: known, backed, job, forbidden: forbiddenPhrases(root) }, attempt) ?? problems(...made.questions.map((q) => givesAway(says(q.better), session.told, root, onPay(session, q.question)))),
     });
     if (session.job.n && await keepReview(session.job.n, { on: session.date, hear_by: debrief.hear_by, thank_you: debrief.thank_you }, root)) start(root);
     return () => ({ debrief: { ...debrief, questions: debrief.questions.map((q) => ({ ...q, better: q.build || !q.better ? null : spoken(q.better, { given: backed, question: q.question, job }) })), new_story: onlyTold(debrief.new_story, known) } });
@@ -520,7 +525,7 @@ async function planDays(session, root, ask) {
   const known = given([session.notes, ...sent], root);
   const plan = await ask({
     task: 'interview', schema: PLAN, exact: COPIED, system: coach('plan', session, root), prompt: about,
-    check: (made, attempt) => checkPlan(made, { from, to: session.date, minutes, sources: `${proven(root)} ${about}`, given: known, job }, attempt) ?? givesAway([made.anchor, ...made.likely.map((q) => q.open_with)].map(says).join('\n'), '', root),
+    check: (made, attempt) => checkPlan(made, { from, to: session.date, minutes, sources: `${proven(root)} ${about}`, given: known, job }, attempt) ?? problems(givesAway(says(made.anchor), '', root), ...made.likely.map((q) => givesAway(says(q.open_with), '', root, onPay(session, q.question)))),
   });
   const said = (answer, question = '') => spoken(answer, { given: known, question, job });
   return { plan: { ...plan, anchor: said(plan.anchor), likely: plan.likely.map((q) => ({ ...q, open_with: said(q.open_with, q.question) })) }, planned_at: new Date().toISOString() };

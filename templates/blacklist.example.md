@@ -11,8 +11,10 @@ When `data/blacklist.md` exists:
 
 `Scope` is either `company` (the default: match the feed-provided company label,
 case- and punctuation-insensitively) or `domain` (match the posting URL's hostname
-against the Company cell as a suffix). For `domain`, enter a hostname suffix without
-a scheme or path, such as `ibm.com`: it matches `jobs.ibm.com`, not `notibm.com`.
+against the Company cell as a suffix). For `domain`, enter a hostname suffix, such as
+`ibm.com`: it matches `jobs.ibm.com`, not `notibm.com`. An address, such as
+`https://www.ibm.com/careers`, counts as its hostname without `www.`. An address on a
+board that many employers use, such as `jobs.lever.co/acme`, matches nothing: use `company`.
 Domain scope is explicit; the scanner never infers parent/subsidiary relationships.
 
 | Company | Since | Scope | Reason |

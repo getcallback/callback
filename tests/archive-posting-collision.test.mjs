@@ -22,7 +22,7 @@ function browser() {
   } };
 }
 function check(label, fn) { try { fn(); pass(label); } catch (e) { fail(`${label}: ${e.message}`); process.exitCode = 1; } }
-const capture = url => archiveUrl(browser(), url, { company: 'Example', role: 'Platform Engineer' });
+const capture = url => archiveUrl(browser(), url, { company: 'Example', role: 'Platform Engineer', askRobots: async () => {} });
 const read = result => readFileSync(join(root, 'jds', result.filename), 'utf8');
 try {
   const urls = [101, 202].map(n => `https://boards.greenhouse.io/fictional/jobs/${n}`);

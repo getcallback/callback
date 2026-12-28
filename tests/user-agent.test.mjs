@@ -25,15 +25,45 @@ test('the check sees a browser name and a copied handshake, and lets the honest 
   assert.doesNotMatch(DEFAULT_USER_AGENT, PRETENDS);
 });
 
+const code = () => execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], { cwd: ROOT, encoding: 'utf8' })
+  .split('\0').filter((file) => /\.(?:[cm]?[jt]sx?|py|sh|go)$/.test(file) && !/(?:^|\/)tests?\/|\.test\./.test(file));
+
 test('no file outside the tests names a browser in a User-Agent or copies its handshake', () => {
-  const files = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], { cwd: ROOT, encoding: 'utf8' })
-    .split('\0').filter((file) => /\.(?:[cm]?[jt]sx?|py|sh|go)$/.test(file) && !/(?:^|\/)tests?\/|\.test\./.test(file));
+  const files = code();
   assert.ok(files.length > 300, `only ${files.length} files found`);
   const found = files.flatMap((file) => {
     let text;
     try { text = readFileSync(join(ROOT, file), 'utf8'); } catch { return []; } // deleted, not yet committed
     return text.split('\n').flatMap((line, i) => (PRETENDS.test(line) ? [`${file}:${i + 1}: ${line.trim()}`] : []));
   });
+  assert.deepEqual(found, []);
+});
+
+/** Each request a text makes, whole, without the comments: `fetch(…)`, or the stand-in for it that a test can give. */
+function requestsIn(text) {
+  const plain = text.replace(/^\s*(?:\/\/|\/?\*).*$/gm, '');
+  return [...plain.matchAll(/(?<![.\w]|async )(?:globalThis\.)?fetch(?:Fn|Impl)?\((?!\))/g)].map(({ index, 0: start }) => {
+    let end = index + start.length;
+    for (let open = 1; open && end < plain.length; end += 1) open += { '(': 1, ')': -1 }[plain[end]] ?? 0;
+    return plain.slice(index, end);
+  });
+}
+/** These pass on the headers that their caller gives, or that they made above the call. */
+const NAMED_ELSEWHERE = new Set(['engine/lib/h1b/api.mjs', 'engine/lib/h1b/install.mjs', 'engine/providers/_http.mjs', 'engine/verify-portals.mjs']);
+const OTHER_NAME = /['"]user-agent['"]\s*:(?!\s*(?:DEFAULT_USER_AGENT|userAgent)\b)/i;
+
+test('every request of the agent and the engine carries the name', () => {
+  assert.deepEqual(requestsIn("// fetch(a)\nawait fetchFn(url(1), { signal });\nprovider.fetch(entry, ctx);\nasync fetch(entry) {}"), ['fetchFn(url(1), { signal })']);
+  assert.match("headers: { 'User-Agent': 'callback-other/1.0' }", OTHER_NAME);
+  let seen = 0;
+  const found = code().filter((file) => /^(?:agent|engine)\/.*\.mjs$/.test(file)).flatMap((file) => {
+    let text;
+    try { text = readFileSync(join(ROOT, file), 'utf8'); } catch { return []; } // deleted, not yet committed
+    const requests = requestsIn(text);
+    seen += requests.length;
+    return [...(NAMED_ELSEWHERE.has(file) ? [] : requests.filter((request) => !/user-agent/i.test(request))), ...(OTHER_NAME.test(text) ? ['another name'] : [])].map((what) => `${file}: ${what}`);
+  });
+  assert.ok(seen > 12, `only ${seen} requests found`);
   assert.deepEqual(found, []);
 });
 

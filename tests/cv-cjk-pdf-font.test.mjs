@@ -108,10 +108,7 @@ else fail(`expected at least 2 --font-family lines, found ${stacks}`);
 // lang="zh-CN", and so on) set font-family directly, so check those stacks by
 // name. A rule that leads with
 // a bare var(--font-family) inherits Arial Unicode MS from the token above.
-const LOCALE_STACK_FILES = [
-  'templates/cv-template.html',
-  'templates/one-page/cv-template.one-page.html',
-];
+const LOCALE_STACK_FILES = ['templates/cv-template.html'];
 const CJK_FACE = /Hiragino|PingFang|Noto (?:Sans|Serif) CJK|YaHei|JhengHei|Yu Gothic|Yu Mincho|Source Han|Malgun|Apple SD Gothic/;
 
 function arialPrecedesCjk(decl) {

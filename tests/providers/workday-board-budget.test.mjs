@@ -25,7 +25,6 @@ const mkCtx = (fetchJson, extra = {}) => ({
   fetchText: async () => { throw new Error('fetchText should not be called'); },
   fetchJson,
   sleep: async () => {},
-  includeUndated: true,
   ...extra,
 });
 

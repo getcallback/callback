@@ -50,6 +50,9 @@ async function richestControlFrame(page: Page): Promise<Frame> {
   return best;
 }
 
+/** What a box says when ticking it means to agree. extract.ts has the same list, because what runs in the page cannot import it. */
+const CONSENT = /\b(i (have )?read|i agree|i consent|i accept|consent to|privacy notice|terms|gdpr|data protection)\b/i;
+
 /** Escape a value for a double-quoted CSS attribute selector. Backslash FIRST: a trailing one would escape the closing quote. */
 function cssAttr(v: string): string {
   return v.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
@@ -90,7 +93,7 @@ async function pageHasPassword(page: Page): Promise<boolean> {
 }
 
 /** A closed posting can lead to the list of jobs, and the filters there are no application form. */
-function looksLikeApplicationForm(form: ExtractedForm): boolean {
+export function looksLikeApplicationForm(form: ExtractedForm): boolean {
   if (formHasPassword(form)) return false;
   const fs = form.fields;
   if (fs.length === 0) return false;
@@ -256,12 +259,8 @@ export async function openSession(url: string, onPageOpen?: () => void): Promise
     throw e;
   }
   // A career page can redirect onto a refused portal. Close before the Apply click that opens a second window.
-  const landedAts = await unsupportedInAppAts(page.url(), { handoffHosts });
-  if (landedAts) {
-    await context.close().catch(() => {});
-    if (SESSIONS.size === 0) scheduleIdleClose();
-    return { unsupported: landedAts };
-  }
+  const landedAts = await refuseAt(page.url());
+  if (landedAts) return landedAts;
   const sBlock = statusBlock(resp?.status(), resp ? resp.headers() : {});
   if (sBlock) return abort(sBlock.code);
   onPageOpen?.();
@@ -274,12 +273,8 @@ export async function openSession(url: string, onPageOpen?: () => void): Promise
   await Promise.race(page.frames().map((f) => f.waitForSelector(formSel, { timeout: 12_000 }).catch(() => null))).catch(() => {});
   await page.waitForTimeout(1200);
   await dropNewTabs(page); // an Apply link has to open in OUR tab
-  const settledAts = await unsupportedInAppAts(page.url(), { handoffHosts });
-  if (settledAts) {
-    await context.close().catch(() => {});
-    if (SESSIONS.size === 0) scheduleIdleClose();
-    return { unsupported: settledAts };
-  }
+  const settledAts = await refuseAt(page.url());
+  if (settledAts) return settledAts;
 
   // 4) Extract from the richest frame. Nothing yet: (a) scroll, for fields that render late, then (b) click an "Apply"
   //    button (never a submit), and extract again after each.
@@ -313,12 +308,8 @@ export async function openSession(url: string, onPageOpen?: () => void): Promise
       await dropNewTabs(page);
       await waitForBlankPopup(page, trigger.followed);
       const lateUrl = await blockedAfterAction(page, trigger.followed, false, handoffHosts);
-      const lateAts = lateUrl ? await unsupportedInAppAts(lateUrl, { handoffHosts }) : null;
-      if (lateAts) {
-        await context.close().catch(() => {});
-        if (SESSIONS.size === 0) scheduleIdleClose();
-        return { unsupported: lateAts };
-      }
+      const lateAts = lateUrl ? await refuseAt(lateUrl) : null;
+      if (lateAts) return lateAts;
       ({ frame, form } = await pickFormFrame(page));
       const followedAts = await refuseAt(page.url(), frame.url());
       if (followedAts) return followedAts;
@@ -365,10 +356,6 @@ export async function extractCurrent(page: Page, url: string): Promise<{ frame: 
   const r = await pickFormFrame(page);
   await enrichFromAts(url, r.form.fields);
   return r;
-}
-
-export function isApplicationFormFn(form: ExtractedForm): boolean {
-  return looksLikeApplicationForm(form);
 }
 
 /** Whether an open session's page, or the frame its form would be read from, has moved onto a refused host. A hit closes
@@ -484,7 +471,7 @@ export async function fillSession(
     if (!meta || value === "") continue;
     if (meta.type === "file") continue; // handled above
     // NEVER tick a legal consent box: the person has to accept it. The planner flags these too, this is the guarantee.
-    if (meta.type === "checkbox" && /\b(i (have )?read|i agree|i consent|i accept|consent to|privacy notice|terms|gdpr|data protection)\b/i.test(meta.label || "")) {
+    if (meta.type === "checkbox" && CONSENT.test(meta.label || "")) {
       steps.push({ fieldId: fid, ok: false });
       continue;
     }
@@ -519,7 +506,6 @@ export async function fillSession(
         });
       } else if (meta.type === "checkbox" && meta.options?.length) {
         const wanted = checkboxSelections(value, meta.options);
-        const consent = (label: string) => /\b(i (have )?read|i agree|i consent|i accept|consent to|privacy notice|terms|gdpr|data protection)\b/i.test(label);
         const boxes = s.frame.locator(`[data-co-field="${cssAttr(fid)}"]`);
         const count = await boxes.count();
         let checked = 0;
@@ -528,7 +514,7 @@ export async function fillSession(
           const box = boxes.nth(i);
           const opt = (await box.getAttribute("data-co-option")) || "";
           // A consent option is left alone. data-co-consent marks one whose label was replaced by the control's value.
-          if (consent(opt) || (await box.getAttribute("data-co-consent")) === "1") continue;
+          if (CONSENT.test(opt) || (await box.getAttribute("data-co-consent")) === "1") continue;
           const want = checkboxOptionWanted(wanted, opt);
           const did = await confirmCheckbox(
             (state, opts) => box.setChecked(state, opts),
@@ -538,7 +524,7 @@ export async function fillSession(
           if (!did) missed += 1;
           else if (want) checked += 1;
         }
-        const actionable = wanted.filter((opt) => !consent(opt));
+        const actionable = wanted.filter((opt) => !CONSENT.test(opt));
         gaveUp = missed > 0 || checked !== actionable.length || actionable.length !== wanted.length;
       } else if (meta.type === "checkbox") {
         const want = ["true", "1", "yes", "on", "checked"].includes(value.toLowerCase());

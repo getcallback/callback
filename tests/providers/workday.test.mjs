@@ -10,7 +10,7 @@ const TRANSIENT = 'transient';
 try {
   const workdayModule = await import(pathToFileURL(join(ROOT, 'engine/providers/workday.mjs')).href);
   const workday = workdayModule.default;
-  const { parseWorkdayResponse, workdayDedupKey, normalizeWorkdaySearchTerms, resolveWorkdaySearchTerms, isLocationCountPlaceholder } = workdayModule;
+  const { parseWorkdayResponse, workdayDedupKey, normalizeWorkdaySearchTerms, resolveWorkdaySearchTerms, WORKDAY_SOFT_BUDGET_MS } = workdayModule;
 
   const crossSiteA = workdayDedupKey({ url: 'https://acme.wd5.myworkdayjobs.com/External/job/Remote/Staff-Engineer_JR00123' });
   const crossSiteB = workdayDedupKey({ url: 'https://acme.wd5.myworkdayjobs.com/Careers/job/Remote/Staff-Engineer_JR00123' });
@@ -895,7 +895,7 @@ try {
       return { total: 40, jobPostings: Array.from({ length: 20 }, (_, i) => ({ title: `Old ${i}`, externalPath: `/job/board/old-${i}`, postedOn: 'Posted 30+ Days Ago' })) };
     }
     return { total: 40, jobPostings: Array.from({ length: 20 }, (_, i) => ({ title: `Old2 ${i}`, externalPath: `/job/board/old2-${i}`, postedOn: 'Posted 30+ Days Ago' })) };
-  }, { sinceMs: wideSinceMs, includeUndated: true }));
+  }, { sinceMs: wideSinceMs }));
   if (wideRequests === 2 && wideJobs.length === 40) {
     pass('workday.fetch() never early-stops off the unbounded "30+ Days Ago" bucket');
   } else {
@@ -944,120 +944,6 @@ try {
     pass('workday.fetch() stays silent (no truncation warning) under the liveness probe cap');
   } else {
     fail(`workday probe should emit no warning, got: ${JSON.stringify(probeWarnings)}`);
-  }
-
-  const placeholderCases = [
-    ['6 Locations', true],
-    ['1 Location', true],
-    ['2 locations', true],
-    ['  3  Locations ', true],
-    ['Chicago, IL', false],
-    ['Green Bay, WI; Chicago, IL', false],
-    ['', false],
-    [undefined, false],
-    [null, false],
-    ['Locations', false], // no number
-  ];
-  let placeholderFails = 0;
-  for (const [input, expected] of placeholderCases) {
-    const got = isLocationCountPlaceholder(input);
-    if (got !== expected) {
-      placeholderFails++;
-      fail(`isLocationCountPlaceholder(${JSON.stringify(input)}) = ${got}, expected ${expected}`);
-    }
-  }
-  if (placeholderFails === 0) pass('isLocationCountPlaceholder classifies all cases correctly');
-
-  const rollupJob = {
-    title: 'Risk Manager - Example Team',
-    url: 'https://examplebank.wd1.myworkdayjobs.com/external_careers/job/WI-Green-Bay/Risk-Manager---Example-Team_JR100001',
-    company: 'Example Bank',
-    location: '6 Locations',
-  };
-  let enrichRequests = 0;
-  let enrichRequestedUrl = null;
-  await workday.enrichLocation(rollupJob, mkWorkdayCtx(async (url) => {
-    enrichRequests++;
-    enrichRequestedUrl = url;
-    return {
-      jobPostingInfo: {
-        location: 'WI Green Bay',
-        additionalLocations: ['MN Minneapolis', 'NE Omaha', 'WI Milwaukee', 'IL Chicago', 'WI Stevens Point'],
-      },
-    };
-  }));
-  if (enrichRequests === 1 && enrichRequestedUrl === 'https://examplebank.wd1.myworkdayjobs.com/wday/cxs/examplebank/external_careers/job/WI-Green-Bay/Risk-Manager---Example-Team_JR100001') {
-    pass('workday.enrichLocation() fetches the CXS detail endpoint derived from job.url');
-  } else {
-    fail(`enrichLocation detail request: requests=${enrichRequests}, url=${JSON.stringify(enrichRequestedUrl)}`);
-  }
-  if (rollupJob.location === 'WI Green Bay · MN Minneapolis · NE Omaha · WI Milwaukee · IL Chicago · WI Stevens Point'
-      && rollupJob.location.includes('IL Chicago')) {
-    pass('workday.enrichLocation() replaces the "N Locations" placeholder with the real joined list, including Chicago');
-  } else {
-    fail(`enrichLocation result location = ${JSON.stringify(rollupJob.location)}`);
-  }
-
-  const singleLocJob = {
-    title: 'Software Engineer',
-    url: 'https://acme.wd12.myworkdayjobs.com/acme-jobs/job/Austin-TX/Software-Engineer_JR999',
-    company: 'Acme',
-    location: 'Austin, TX',
-  };
-  let singleLocRequests = 0;
-  await workday.enrichLocation(singleLocJob, mkWorkdayCtx(async () => {
-    singleLocRequests++;
-    return { jobPostingInfo: { location: 'Austin, TX', additionalLocations: [] } };
-  }));
-  if (singleLocRequests === 0 && singleLocJob.location === 'Austin, TX') {
-    pass('workday.enrichLocation() no-ops (no detail fetch) for a job that already has a real location');
-  } else {
-    fail(`enrichLocation should skip a real location: requests=${singleLocRequests}, location=${JSON.stringify(singleLocJob.location)}`);
-  }
-
-  const failJob = { title: 'X', url: 'https://acme.wd12.myworkdayjobs.com/acme-jobs/job/Multi/X_JR1', location: '3 Locations' };
-  let enrichThrew = false;
-  const failLog = await captureConsoleErrors(async () => {
-    try {
-      const err = new Error('forbidden');
-      err.status = 403;
-      await workday.enrichLocation(failJob, mkWorkdayCtx(async () => { throw err; }));
-    } catch {
-      enrichThrew = true;
-    }
-  });
-  if (!enrichThrew && failJob.location === '3 Locations' && failJob.locationUnresolved === true
-      && failLog.errors.some((line) => line.includes('status 403'))) {
-    pass('workday.enrichLocation() logs the status, flags the posting unresolved, and leaves the placeholder unchanged');
-  } else {
-    fail(`enrichLocation failure handling: threw=${enrichThrew}, location=${JSON.stringify(failJob.location)}, flag=${failJob.locationUnresolved}, log=${JSON.stringify(failLog.errors)}`);
-  }
-
-  let flaggedRequests = 0;
-  await workday.enrichLocation({ ...failJob, locationUnresolved: true }, mkWorkdayCtx(async () => { flaggedRequests++; return {}; }));
-  if (flaggedRequests === 0) pass('workday.enrichLocation() spends no extra request on an already-unresolved posting');
-  else fail(`enrichLocation re-fetched an unresolved posting: ${flaggedRequests}`);
-
-  const enrichProbeJob = { title: 'Z', url: 'https://acme.wd12.myworkdayjobs.com/acme-jobs/job/Multi/Z_JR2', location: '4 Locations' };
-  let enrichProbeRequests = 0;
-  await workday.enrichLocation(enrichProbeJob, mkWorkdayCtx(async () => { enrichProbeRequests++; return {}; }, { maxPages: 1 }));
-  if (enrichProbeRequests === 0 && enrichProbeJob.location === '4 Locations' && enrichProbeJob.locationUnresolved === undefined) {
-    pass('workday.enrichLocation() makes no detail request during a health probe');
-  } else {
-    fail(`enrichLocation during a probe: requests=${enrichProbeRequests}, location=${JSON.stringify(enrichProbeJob.location)}, flag=${enrichProbeJob.locationUnresolved}`);
-  }
-
-  const badUrlJob = { title: 'Y', url: 'not-a-url', location: '2 Locations' };
-  let badUrlThrew = false;
-  try {
-    await workday.enrichLocation(badUrlJob, mkWorkdayCtx(async () => { throw new Error('should not be called'); }));
-  } catch {
-    badUrlThrew = true;
-  }
-  if (!badUrlThrew && badUrlJob.location === '2 Locations') {
-    pass('workday.enrichLocation() no-ops on an unresolvable job.url instead of throwing');
-  } else {
-    fail(`enrichLocation bad-url handling: threw=${badUrlThrew}, location=${JSON.stringify(badUrlJob.location)}`);
   }
 
   {
@@ -1180,6 +1066,20 @@ try {
       pass('workday.fetch() shares pageBudget across keywords and marks the unqueried tail');
     } else {
       fail(`keyword page budget: calls=${budgetCalls}, truncated=${JSON.stringify(budgetJobs.truncated)}, scope=${JSON.stringify(budgetJobs.queryScope)}, workdayTruncated=${budgetJobs.workdayTruncated}`);
+    }
+
+    const realNow = Date.now;
+    let clock = realNow();
+    Date.now = () => clock;
+    try {
+      const lateJobs = await workday.fetch({ ...entry, keywords: sixTerms, max_pages: 1 }, mkWorkdayCtx(async () => {
+        clock += WORKDAY_SOFT_BUDGET_MS;
+        return { total: 1, jobPostings: [{ title: 'Engineer', externalPath: '/job/USA/Engineer_R5' }] };
+      }));
+      if (lateJobs.length === 1 && lateJobs.truncated?.reason === 'time-budget') pass('workday.fetch() with several keywords says when it was the time that ran out');
+      else fail(`keyword time budget: jobs=${lateJobs.length}, truncated=${JSON.stringify(lateJobs.truncated)}`);
+    } finally {
+      Date.now = realNow;
     }
   }
 

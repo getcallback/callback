@@ -14,6 +14,7 @@ import { homedir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import { loadTrackerRows } from '../engine/company-history.mjs';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
 import { validateFlags } from '../engine/lib/cli-flags.mjs';
 import { MAC, MORNING, morningPlan, showToast, WIN } from '../engine/lib/computer.mjs';
@@ -39,7 +40,7 @@ import { KEEPS_FAILING, leftToRead } from './read-jobs.mjs';
 import { askEmployers, findEmployers, recheck } from './recheck.mjs';
 import { WORTH_APPLYING } from './score.mjs';
 import { signedFor } from './settle.mjs';
-import { OLD_SETTINGS, partOf } from './sources.mjs';
+import { isOnFiles, partOf } from './sources.mjs';
 import { plus } from './timeline.mjs';
 import { daysSinceVisit, lastCall, lookedAt, screenNow } from './today.mjs';
 import { checkBoards } from './watching.mjs';
@@ -221,12 +222,12 @@ export async function online({ reach = isOnline, everyMs = 20_000, forMs = 10 * 
 export const alertArgs = (text) => ['-e', 'on run argv', '-e', 'display notification (item 1 of argv) with title "Callback"', '-e', 'end run', '--', text];
 const showAlert = async (text) => (WIN ? showToast(text) : MAC ? run('osascript', alertArgs(text)) : run('notify-send', ['--app-name=Callback', '--', 'Callback', text]));
 
-/** What the scan noticed that they would want to know: a company they follow whose jobs are all gone at once, a page they added that I could read only in part, and settings that do nothing any more. The rest is mine to sort out. */
+/** What the scan noticed that they would want to know: a company they follow whose jobs are all gone at once, a page they added that I could read only in part, and settings that do nothing. The rest is mine to sort out. */
 export function wentQuiet(warnings, portals) {
   const [followed, boards] = [portals?.tracked_companies ?? [], portals?.job_boards ?? []];
   const mine = new Set(loadEmployers().map(({ name }) => name));
   const added = new Set([...followed.filter(({ name }) => !mine.has(name)), ...boards].map(({ name }) => partOf(name)));
-  return warnings.filter((line) => added.has(line) || line.startsWith(OLD_SETTINGS) || (/ shows none now\b/.test(line) && followed.some(({ name }) => line.startsWith(`${name} had `))));
+  return warnings.filter((line) => added.has(line) || isOnFiles(line) || (/ shows none now\b/.test(line) && followed.some(({ name }) => line.startsWith(`${name} had `))));
 }
 
 const FINDING = 'Finding and reading jobs';
@@ -316,9 +317,11 @@ export async function morning(root = getCallbackRoot(), { look = lookOutside, st
     if (await tell(today.join(' ')) && last) keep({ ...last, said });
   }
   const { looked = false, closed = 0, quiet: noticed = [] } = searches ? await look(root, unlessSigned, { asked, step }) : {};
-  // The line about old settings names them all, so it is said once, and again only when they change.
-  const quiet = noticed.filter((line) => line !== last?.old_settings);
-  const old_settings = noticed.find((line) => line.startsWith(OLD_SETTINGS)) ?? last?.old_settings;
+  // What does nothing in their own files is said once, and again only when it changes.
+  const quiet = noticed.filter((line) => !last?.old_settings?.split('\n').includes(line));
+  // A row they typed by hand with too few cells is on no other screen.
+  for (const { line } of loadTrackerRows(root).unread) quiet.push(`I cannot read this row of applications.md, so its job is not on your list: “${line}” Write it like the other rows, with as many cells and a | at both ends.`);
+  const old_settings = noticed.filter(isOnFiles).join('\n') || last?.old_settings;
   const rests = await signed();
   const jobsNow = () => loadJobs(root, { years: yearsOfExperience() }).map((job) => ({ ...job, view: viewOf(job) }));
   // By every link I know it under: a job I have read does not become new when I meet a second page for it.
