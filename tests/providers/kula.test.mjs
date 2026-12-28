@@ -154,11 +154,6 @@ try {
   }
   if (rd?.postedAt === Date.parse('Fri, 25 Sep 2026 15:19:35 +0000')) pass('parseKulaFeed maps <pubDate> → postedAt epoch ms');
   else fail(`posting 101 postedAt = ${JSON.stringify(rd?.postedAt)}`);
-  if (rd?.description === 'Own the fuzzing pipeline & triage. Rust') {
-    pass('parseKulaFeed unwraps the CDATA description to plain text with entities decoded');
-  } else {
-    fail(`posting 101 description = ${JSON.stringify(rd?.description)}`);
-  }
   if (rd?.salary?.min === 150000 && rd?.salary?.max === 200000 && rd?.salary?.currency === 'USD') {
     pass('parseKulaFeed takes the salary envelope across a posting\'s office items');
   } else {
@@ -178,21 +173,15 @@ try {
     fail(`posting 103 = ${JSON.stringify(backend)}`);
   }
 
-  if (rd?.externalId === '101' && support?.externalId === '102' && jobs.every((j) => !('listingIdentity' in j))) {
-    pass('parseKulaFeed sets externalId to the link id and never returns a URL-derived listingIdentity');
+  if (jobs.every((j) => !('listingIdentity' in j))) {
+    pass('parseKulaFeed never returns a URL-derived listingIdentity');
   } else {
-    fail(`externalId / listingIdentity: ${JSON.stringify(jobs.map((j) => [j.externalId, j.listingIdentity]))}`);
+    fail(`listingIdentity: ${JSON.stringify(jobs.map((j) => j.listingIdentity))}`);
   }
   if (rd?.workplaceType === 'onsite' && support?.workplaceType === 'remote') {
     pass('parseKulaFeed maps <job:workplace> OFFICE → onsite and REMOTE → remote');
   } else {
     fail(`workplaceType = ${JSON.stringify([rd?.workplaceType, support?.workplaceType])}`);
-  }
-  if (JSON.stringify(rd?.locations) === JSON.stringify(['Springfield, Illinois, United States', 'Jakarta, Indonesia'])
-      && JSON.stringify(support?.locations) === JSON.stringify(['United States'])) {
-    pass('parseKulaFeed lists places in locations[] without the "(Remote)" suffix');
-  } else {
-    fail(`locations[] = ${JSON.stringify([rd?.locations, support?.locations])}`);
   }
   if (rd?.salary?.period === 'year' && JSON.stringify(rd.salary.posted) === JSON.stringify({ min: 150000, max: 200000 })
       && support?.salary?.period === 'hour' && JSON.stringify(support.salary.posted) === JSON.stringify({ min: 40, max: 50 })) {
@@ -394,8 +383,8 @@ try {
     fail(`messy feed kept ${JSON.stringify(messyUrls)}`);
   }
   const badDate = messyJobs.find((j) => j.url.endsWith('/206'));
-  if (badDate && badDate.postedAt === undefined && badDate.description === undefined && badDate.salary === undefined) {
-    pass('an unparseable pubDate, missing description, and zero / ONE_TIME / non-BASE salary are omitted, not guessed');
+  if (badDate && badDate.postedAt === undefined && badDate.salary === undefined) {
+    pass('an unparseable pubDate and a zero / ONE_TIME / non-BASE salary are omitted, not guessed');
   } else {
     fail(`posting 206 = ${JSON.stringify(badDate)}`);
   }
@@ -486,11 +475,11 @@ try {
     }),
   ]), 'acme', 'Acme');
   const real = untitledFirst.find((j) => j.url.endsWith('/910'));
-  if (untitledFirst.length === 1 && real?.title === 'Real Role' && real.description === 'Real description.'
+  if (untitledFirst.length === 1 && real?.title === 'Real Role'
       && real.location === 'Springfield, United States' && real.employmentType === 'full_time'
       && real.workplaceType === 'onsite' && real.postedAt === Date.parse('Fri, 25 Sep 2026 15:19:35 +0000')
       && real.salary === undefined) {
-    pass('an untitled item for the same job id leaks no description, offices, salary, date or types into the valid item');
+    pass('an untitled item for the same job id leaks no offices, salary, date or types into the valid item');
   } else {
     fail(`untitled-then-valid merge → ${JSON.stringify(untitledFirst)}`);
   }

@@ -134,7 +134,6 @@ export function parseRemoteJobs(json) {
       url: `${POSTING_BASE}${seg}`,
       company: COMPANY,
       location: formatRemoteLocation(row.location, row.workplace),
-      externalId: id,
     };
     const postedAt = toEpochMs(row.opened_at);
     if (postedAt !== undefined) job.postedAt = postedAt;

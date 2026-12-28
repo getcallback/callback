@@ -11,25 +11,14 @@
 // The sitemap has no titles, so it would cost one request per posting. A list shorter than its `jobCount` is marked as
 // partly read.
 //
-// `applicantpro: { fetchDetails: true, detailLimit: N }` also reads the pages of the postings (25, at most 100) for the
-// description in their JSON-LD.
-//
-// What is odd about the data:
-//   - `validThrough` is "YYYY-MM-DD 00:00:00THH:MM", and years ahead when there is no deadline, so it never tells whether a
-//     posting is open.
-//   - `employmentType` can be wrong (CONTRACTOR on a permanent job), so it is not read.
-//   - The title in the JSON-LD is the real one and wins over the one in the list.
-//   - `identifier` is the id of the POSTING, so there is no `requisitionId`.
+// The JSON-LD of a posting's own page is not read. Its `validThrough` is years ahead when there is no deadline, its
+// `employmentType` can be wrong (CONTRACTOR on a permanent job), and its `identifier` is the id of the POSTING, so there is
+// no `requisitionId`.
 
 import { markTruncated } from '../lib/board-truncation.mjs';
-import { closesAtIso } from '../lib/posting-close.mjs';
 import { cachedLookup } from './_cached-lookup.mjs';
-import { intInRange } from './_config-utils.mjs';
 import { coerceId } from './_ids.mjs';
-import { decodeEntities } from './_html-entities.mjs';
-import { htmlToText } from './_html-to-text.mjs';
-import { fetchJsonWithRetry, fetchTextWithRetry, sleep } from './_http.mjs';
-import { flattenJsonLd, isJobPosting } from './_json-ld.mjs';
+import { fetchJsonWithRetry, fetchTextWithRetry } from './_http.mjs';
 import { compensationPeriod, parseAmount } from './_salary-text.mjs';
 import { toEpochMs } from './_dates.mjs';
 
@@ -37,10 +26,6 @@ const HOST_RE = /^[a-z0-9][a-z0-9-]*\.applicantpro\.com$/;
 // Hosts of the vendor that are no employer.
 const NON_TENANT_LABELS = new Set(['www', 'feeds']);
 const TENANT_RE = /^[a-z0-9][a-z0-9-]*$/;
-const DETAIL_DEFAULT_LIMIT = 25;
-const DETAIL_MAX_LIMIT = 100;
-// The pause between two detail pages of one employer.
-const DETAIL_PACE_MS = 250;
 
 /**
  * `https://<tenant>.applicantpro.com` for an entry. A `www.applicantpro.com/openings/<tenant>/…` link, as the sitemap and
@@ -148,71 +133,11 @@ export function parseListResponse(json, origin, companyName) {
       url: `${origin}/jobs/${id}`,
       company: companyName,
       location: locationOf(row),
-      externalId: id,
       ...(postedAt !== undefined ? { postedAt } : {}),
       ...(salary ? { salary } : {}),
     });
   }
   return jobs;
-}
-
-// "2026-11-24 00:00:00T23:59", which closesAtIso() rightly refuses. Only the day is read.
-const TENANT_VALID_THROUGH = /^(\d{4}-\d{2}-\d{2}) \d{2}:\d{2}:\d{2}T\d{2}:\d{2}$/;
-
-// Without a deadline `validThrough` is about five years after the posted date.
-const MAX_CLOSE_AFTER_POSTED_MS = 2 * 365 * 24 * 60 * 60 * 1000;
-
-/**
- * @param {any} node a JobPosting JSON-LD node
- * @param {number|undefined} postedAt
- * @returns {string} `YYYY-MM-DD`, or `''`
- */
-function tenantClosesAt(node, postedAt) {
-  const raw = typeof node.validThrough === 'string' ? node.validThrough.trim() : '';
-  const tenantDay = TENANT_VALID_THROUGH.exec(raw)?.[1];
-  const day = closesAtIso(tenantDay ? { ...node, validThrough: tenantDay } : node);
-  if (!day || postedAt === undefined) return day;
-  return Date.parse(`${day}T00:00:00Z`) - postedAt > MAX_CLOSE_AFTER_POSTED_MS ? '' : day;
-}
-
-/**
- * What the JSON-LD `JobPosting` of a detail page says.
- * @param {unknown} html
- * @returns {{ title?: string, description?: string, postedAt?: number, location?: string, closesAt?: string }}
- */
-export function parseDetail(html) {
-  if (typeof html !== 'string') return {};
-  for (const match of html.matchAll(/<script\b[^>]*type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script\s*>/gi)) {
-    let parsed;
-    try { parsed = JSON.parse(match[1]); } catch { continue; }
-    const node = flattenJsonLd(parsed).find(isJobPosting);
-    if (!node) continue;
-    const title = typeof node.title === 'string' ? decodeEntities(node.title).replace(/\s+/g, ' ').trim() : '';
-    const description = htmlToText(typeof node.description === 'string' ? node.description : '');
-    const postedAt = toEpochMs(node.datePosted);
-    const closesAt = tenantClosesAt(node, postedAt);
-    const places = Array.isArray(node.jobLocation) ? node.jobLocation : [node.jobLocation];
-    const address = places.find((p) => p?.address)?.address || {};
-    const location = [address.addressLocality, address.addressRegion]
-      .filter((v) => typeof v === 'string' && v.trim()).map((v) => v.trim()).join(', ');
-    return {
-      ...(title ? { title } : {}),
-      ...(description ? { description } : {}),
-      ...(postedAt !== undefined ? { postedAt } : {}),
-      ...(closesAt ? { closesAt } : {}),
-      ...(location ? { location } : {}),
-    };
-  }
-  return {};
-}
-
-/** @param {any} entry */
-function parseConfig(entry) {
-  const cfg = entry?.applicantpro || {};
-  return {
-    fetchDetails: cfg.fetchDetails === true,
-    detailLimit: intInRange(cfg.detailLimit, DETAIL_DEFAULT_LIMIT, 1, DETAIL_MAX_LIMIT),
-  };
 }
 
 /** @type {Provider} */
@@ -238,25 +163,6 @@ export default {
     if (Number.isFinite(reported) && reported > returned) {
       console.error(`⚠️  applicantpro: ${entry?.name} returned ${returned} of ${reported} postings — the list may be incomplete`);
       markTruncated(jobs, 'unread-postings', { fetched: returned, total: reported });
-    }
-
-    const probing = Number.isInteger(ctx?.maxPages) && ctx.maxPages > 0;
-    const { fetchDetails, detailLimit } = parseConfig(entry);
-    if (!fetchDetails || probing) return jobs;
-
-    const targets = jobs.slice(0, detailLimit);
-    for (let i = 0; i < targets.length; i++) {
-      if (i > 0) await sleep(DETAIL_PACE_MS, ctx);
-      const job = targets[i];
-      try {
-        const html = await fetchTextWithRetry(ctx, job.url, { redirect: 'error' });
-        const detail = parseDetail(html);
-        if (detail.title) job.title = detail.title;
-        if (detail.description) job.description = detail.description;
-        if (job.postedAt === undefined && detail.postedAt !== undefined) job.postedAt = detail.postedAt;
-        if (detail.closesAt) job.closesAt = detail.closesAt;
-        if (!job.location && detail.location) job.location = detail.location;
-      } catch { /* optional enrichment: keep the list row */ }
     }
     return jobs;
   },

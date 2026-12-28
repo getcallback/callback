@@ -151,11 +151,10 @@ try {
   if (jobs.length === 10
       && first.title === 'Associate Customer Success Manager French'
       && first.url === 'https://careers.example.com/jobs/744000159261519/associate-customer-success-manager-french/'
-      && first.externalId === '744000159261519'
       && !('requisitionId' in first)
       && first.company === 'Acme' && first.location === ''
       && jobs.every((j) => !('postedAt' in j))) {
-    pass('recorded urlset: 10 job rows from 22 URLs, slug titles, posting id → externalId, lastmod not used as postedAt');
+    pass('recorded urlset: 10 job rows from 22 URLs, slug titles, lastmod not used as postedAt');
   } else fail(`urlset jobs=${JSON.stringify(jobs.slice(0, 2))} (n=${jobs.length})`);
 
   if (calls.length === 1 && calls[0].url === ENTRY.sitemap.url
@@ -176,7 +175,7 @@ try {
     'http://careers.example.com/job/R-400/plain-http',
     'https://careers.example.com/about/',
   ], { url: new URL(ENTRY.sitemap.url), jobPath: /^\/job\/(?<req_id>R-\d+)\/(?<slug>[^/]+)$/ }, 'Acme');
-  if (reqJobs.length === 2 && reqJobs[0].requisitionId === 'R-100' && !('externalId' in reqJobs[0])
+  if (reqJobs.length === 2 && reqJobs[0].requisitionId === 'R-100'
       && reqJobs.every((j) => j.url.startsWith('https://careers.example.com/job/R-100/'))) {
     pass('req_id → requisitionId; off-host, suffix-spoofed, http and non-job URLs are dropped');
   } else fail(`reqJobs=${JSON.stringify(reqJobs)}`);
@@ -304,54 +303,12 @@ try {
     pass('a file over the protocol 50,000-URL limit is capped with a warning');
   } else fail(`big=${bigJobs.length} warn=${JSON.stringify(bigWarn)}`);
 
-  const detail = mod.parseJobPostingJsonLd(fixture('sitemap-employer-detail.html'));
-  if (detail.title === 'Senior Strategy & Operations Manager'
-      && detail.location === 'Santa Clara, CA, US'
-      && /Own the operating plan & business reviews\./.test(detail.description || '')
-      && detail.postedAt === Date.parse('2026-10-30')) {
-    pass('JSON-LD JobPosting (@graph) → title, location, description, datePosted; entities decoded');
-  } else fail(`detail=${JSON.stringify(detail)}`);
-  if (Object.keys(mod.parseJobPostingJsonLd('<script type="application/ld+json">oops</script>')).length === 0
-      && Object.keys(mod.parseJobPostingJsonLd('<!doctype html><title>Just a moment...</title>')).length === 0) {
-    pass('malformed or challenge detail pages yield no enrichment');
-  } else fail('malformed detail handling changed');
-
-  const detailCalls = [];
-  const sleeps = [];
-  const detailGate = [];
-  const detailEntry = { ...ENTRY, sitemap: { ...ENTRY.sitemap, fetchDetails: true, detailLimit: 2 } };
-  const { result: enriched, lines: enrichWarn } = await captureWarnings(() => make(async (url) => {
-    detailGate.push(url);
-    return allowAll();
-  }).fetch(detailEntry, {
-    titleWanted: (title) => /manager|engineer|executive/i.test(title),
-    sleep: async (ms) => { sleeps.push(ms); },
-    fetchText: async (url, opts) => {
-      if (url === ENTRY.sitemap.url) return fixture('sitemap-employer-urlset.xml');
-      detailCalls.push({ url, opts });
-      if (url.includes('744000158473789')) throw new Error('HTTP 503');
-      return fixture('sitemap-employer-detail.html');
-    },
-  }));
-  const kept = enriched.filter((j) => j.title === 'Senior Strategy & Operations Manager');
-  const detailUrls = [...new Set(detailCalls.map((c) => c.url))];
-  if (detailUrls.length === 2
-      && detailCalls.length === 4 // the 503 is retried twice by fetchTextWithRetry, then kept fail-open
-      && detailCalls.every((c) => c.opts?.redirect === 'error')
-      && detailUrls[0].includes('744000159261519')
-      && kept.length === 1 && kept[0].location === 'Santa Clara, CA, US'
-      && enriched.length === 10
-      && enrichWarn.some((l) => /qualify for detail enrichment; enriched 2, raise sitemap\.detailLimit/.test(l))
-      && detailGate.filter((u) => u.includes('/jobs/')).length === 2) {
-    pass('fetchDetails enriches only title-filter survivors, capped at detailLimit, robots-checked, warns on the cap');
-  } else fail(`detailCalls=${JSON.stringify(detailCalls.map((c) => c.url))} kept=${kept.length} warn=${JSON.stringify(enrichWarn)}`);
-
   const probeCalls = [];
-  const probed = await make().fetch({ ...detailEntry }, {
+  const probed = await make().fetch(ENTRY, {
     maxPages: 1,
     fetchText: async (url) => { probeCalls.push(url); return fixture('sitemap-employer-urlset.xml'); },
   });
-  if (probeCalls.length === 1 && probed.length === 10) pass('probe (ctx.maxPages) makes one list request and no detail requests');
+  if (probeCalls.length === 1 && probed.length === 10) pass('probe (ctx.maxPages) makes one list request');
   else fail(`probe calls=${JSON.stringify(probeCalls)}`);
 
   const probeErr = new Error('budget');
@@ -367,16 +324,6 @@ try {
   } catch (err) { probeSeen = err; }
   if (probeSeen === probeErr) pass('a ctx.fetch* rejection during a probe propagates unwrapped');
   else fail(`probe error=${probeSeen?.message}`);
-
-  const deniedCalls = [];
-  const { result: deniedJobs, lines: deniedWarn } = await captureWarnings(() => make(async (url) => (
-    url.includes('/jobs/') ? { allowed: false, code: 'robots_disallowed', reason: 'disallows' } : allowAll()
-  )).fetch(detailEntry, {
-    fetchText: async (url) => { deniedCalls.push(url); return fixture('sitemap-employer-urlset.xml'); },
-  }));
-  if (deniedCalls.length === 1 && deniedJobs.length === 10 && deniedWarn.some((l) => /robots\.txt disallows 2 detail page/.test(l))) {
-    pass('robots-denied detail pages are not fetched; rows keep their sitemap title');
-  } else fail(`denied calls=${JSON.stringify(deniedCalls)} warn=${JSON.stringify(deniedWarn)}`);
 } catch (err) {
   fail(`sitemap provider tests crashed: ${err.stack || err.message}`);
 }

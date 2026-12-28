@@ -143,8 +143,7 @@ export default {
       const j = item && typeof item === 'object' ? /** @type {any} */ (item).fields : null;
       if (!j || typeof j !== 'object') continue;
       const title = typeof j.title === 'string' ? j.title.trim() : '';
-      const externalId = coerceId(j.id);
-      const url = postingUrl(j, externalId);
+      const url = postingUrl(j, coerceId(j.id));
       if (!title || !url) continue;
       const postingId = identityId(j.id);
       out.push({
@@ -153,7 +152,6 @@ export default {
         company: entry?.name || 'Atlassian',
         location: formatLocation(j),
         // No postedAt: the list has no date, and an absent one means "unknown".
-        ...(externalId ? { externalId } : {}),
         ...(postingId ? { listingIdentity: { ats_provider: 'atlassian', board_slug: 'atlassian', posting_id: postingId } } : {}),
       });
     }

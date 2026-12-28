@@ -3,8 +3,7 @@
 
 import { fetchJsonWithRetry, sleep } from './_http.mjs';
 import { decodeEntities } from './_html-entities.mjs';
-import { htmlToText } from './_html-to-text.mjs';
-import { intInRange, maxPagesOf } from './_config-utils.mjs';
+import { maxPagesOf } from './_config-utils.mjs';
 import { identityId } from './_ids.mjs';
 import { markTruncated } from '../lib/board-truncation.mjs';
 
@@ -15,24 +14,13 @@ import { markTruncated } from '../lib/board-truncation.mjs';
 //         ?offset={page}&size={n}&sort=desc
 //   → {"job_requisitions":[{"id":738859525,"job_title":…,"location":{"city":…,
 //        "state":…,"country":…},"selected_loc_value_for_cp_display":
-//        "Remote - United States","is_remote_job":true,
-//        "job_description":"<teaser ending in ...>"}],
+//        "Remote - United States","is_remote_job":true}],
 //      "_paging":{"offset":1,"size":100,"total":8}}
 //
-// `offset` is the number of the PAGE, from 1, and not of a row. A `size` above 200 answers 400. There is no posting date, and
-// `job_description` is cut short. `ukg_ready.fetchDetails` reads the full text from
-//
-//   GET /ta/rest/ui/recruitment/companies/%7C{company}/job-requisitions/{id}
-//   → {"job_preview":"<html>","job_description":"<html>","job_requirement":"<html>",…}
+// `offset` is the number of the PAGE, from 1, and not of a row. A `size` above 200 answers 400. There is no posting date.
 //
 // A careers page can redirect to another `secureN` host, but this address answers on any of them, so no redirect is followed.
 // An unknown company answers 410.
-//
-//   - name: Example Co
-//     careers_url: https://secure6.saashr.com/ta/1234567.careers?CareersSearch
-//     ukg_ready:
-//       fetchDetails: false  # optional, the full text of each posting
-//       detailLimit: 25      # 1 to 100, default 25
 
 const HOST_RE = /^secure\d{0,3}\.saashr\.com$/;
 const PATH_RE = /^\/ta\/([A-Za-z0-9_-]{1,64})\.careers\/?$/;
@@ -40,7 +28,6 @@ const PAGE_SIZE = 100;
 const DEFAULT_MAX_PAGES = 20;
 const MAX_PAGES_CAP = 100;
 const PAGE_DELAY_MS = 250;
-const DETAIL_PACE_MS = 250;
 const TIMEOUT_MS = 15_000;
 
 /** @param {unknown} value */
@@ -117,16 +104,6 @@ function parseRequisitions(json, board, companyName) {
   return { rows: jobs, rawCount: rows.length, total };
 }
 
-/** @param {any} json */
-function parseDetailText(json) {
-  if (!json || typeof json !== 'object') return '';
-  return [json.job_preview, json.job_description, json.job_requirement]
-    .filter((part) => typeof part === 'string' && part.trim())
-    .map((part) => htmlToText(part))
-    .filter(Boolean)
-    .join('\n\n');
-}
-
 /** @type {Provider} */
 export default {
   id: 'ukg-ready',
@@ -150,8 +127,6 @@ export default {
 
     /** @type {any[]} */
     const jobs = [];
-    /** @type {string[]} */
-    const ids = [];
     const seen = new Set();
     let total = null;
     let stopReason = 'complete';
@@ -181,7 +156,6 @@ export default {
         seen.add(row.id);
         fresh++;
         jobs.push(row.job);
-        ids.push(row.id);
       }
       if (parsed.rawCount === 0 || parsed.rawCount < PAGE_SIZE) break;
       if (fresh === 0) { // the source ignored the page number
@@ -199,24 +173,6 @@ export default {
         fetched: jobs.length,
         ...(total === null ? {} : { total }),
       });
-    }
-
-    const cfg = entry?.ukg_ready || {};
-    if (cfg.fetchDetails !== true || probing) return jobs;
-    const detailLimit = intInRange(cfg.detailLimit, 25, 1, 100);
-    for (let i = 0; i < Math.min(jobs.length, detailLimit); i++) {
-      if (i > 0) await sleep(DETAIL_PACE_MS, ctx);
-      try {
-        const detail = await fetchJsonWithRetry(ctx, `${base}/${ids[i]}`, {
-          redirect: 'error',
-          headers: { accept: 'application/json' },
-          timeoutMs: TIMEOUT_MS,
-        });
-        const description = parseDetailText(detail);
-        if (description) jobs[i].description = description;
-      } catch {
-        // The posting is good without its text.
-      }
     }
     return jobs;
   },

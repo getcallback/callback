@@ -182,7 +182,7 @@ const COUNTRY_KEYWORD_CODES = new Set([...Object.values(ALPHA3_TO_ALPHA2), 'XK']
 /** An assigned country code or Kosovo, not EU or UN.
  * @param {string} code
  */
-export function isAssignedCountryCode(code) {
+function isAssignedCountryCode(code) {
   return COUNTRY_KEYWORD_CODES.has(code);
 }
 

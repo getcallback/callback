@@ -512,7 +512,7 @@ title_filter:
 #     #     wp: remote
 #     #     sen: [senior, staff, founding, _]   # _ is a job that names no level
 #     #     posted: 7d                 # 24h | 7d | 30d
-#     #   fetchDetails: false          # true reads each job for its text and the employer's own link
+#     #   fetchDetails: false          # true reads each job for the employer's own link
 #
 #   - name: RemoteOK
 #     provider: remoteok
@@ -601,7 +601,6 @@ job_boards: []
 #       url: https://careers.exampleco.com/sitemap.xml
 #       job_path: '^/jobs/(?<posting_id>\d+)/(?<slug>[^/]+)/?$'
 #       index_filter: ''       # which lists to read when there is a list of lists
-#       fetchDetails: false    # true reads each fitting post for its text and date
 #
 #   - name: Google
 #     provider: google

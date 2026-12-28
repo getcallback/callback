@@ -218,38 +218,12 @@ try {
 
   {
     const ctx = mkCtx((url) => ({ count: 500, jobRequisitions: mkRows(1, 200) }), { maxPages: 1 });
-    const jobs = await adp.fetch({ ...entry, adpMyjobs: { orgoid: ORGOID, fetchDetails: true } }, ctx);
-    check(ctx.calls.length === 1 && jobs.length === 200 && !jobs.adpMyjobsTruncated, 'fetch() under ctx.maxPages=1 makes exactly one list request, no detail calls, no truncation warning');
+    const jobs = await adp.fetch({ ...entry, adpMyjobs: { orgoid: ORGOID } }, ctx);
+    check(ctx.calls.length === 1 && jobs.length === 200 && !jobs.adpMyjobsTruncated, 'fetch() under ctx.maxPages=1 makes exactly one list request, no truncation warning');
     const sentinel = new Error('budget');
     let caught;
     try { await adp.fetch({ ...entry, adpMyjobs: { orgoid: ORGOID } }, mkCtx(() => { throw sentinel; }, { maxPages: 1 })); } catch (e) { caught = e; }
     check(caught === sentinel, 'fetch() propagates a ctx.fetch* rejection unwrapped while probing');
-  }
-
-  {
-    const ctx = mkCtx((url) => {
-      if (url.includes('/job-requisitions/')) return { jobRequisitions: [{ jobDescription: '<p>Build <b>things</b></p>', jobQualifications: '<ul><li>Node</li></ul>', postingDate: '2026-11-06T15:18:00Z' }] };
-      return { count: 5, jobRequisitions: mkRows(1, 5) };
-    });
-    const jobs = await adp.fetch({ ...entry, adpMyjobs: { orgoid: ORGOID, fetchDetails: true, detailLimit: 2 } }, ctx);
-    const details = ctx.calls.filter(c => /\/job-requisitions\/[^?]/.test(c.url));
-    check(details.length === 2 && details.every(c => c.opts.redirect === 'error' && c.opts.headers.orgoid === ORGOID), 'fetchDetails caps detail calls at detailLimit and keeps redirect:"error" + orgoid');
-    check(jobs[0].description?.includes('Build things') && jobs[0].postedAt === Date.parse('2026-11-06T15:18:00Z') && jobs[2].description === undefined, 'fetchDetails fills description and postedAt on the first detailLimit rows only');
-    const noDetails = mkCtx(() => ({ count: 1, jobRequisitions: mkRows(1, 1) }));
-    await adp.fetch({ ...entry, adpMyjobs: { orgoid: ORGOID } }, noDetails);
-    check(noDetails.calls.length === 1, 'detail enrichment is off unless adpMyjobs.fetchDetails is true');
-  }
-
-  {
-    const ctx = mkCtx((url) => {
-      if (url.includes('/job-requisitions/')) { const e = new Error('boom'); e.status = 400; throw e; }
-      return { count: 1, jobRequisitions: mkRows(1, 1) };
-    });
-    const jobs = await adp.fetch({ ...entry, adpMyjobs: { orgoid: ORGOID, fetchDetails: true } }, ctx);
-    check(jobs.length === 1 && jobs[0].description === undefined, 'a failed detail fetch keeps the listing row');
-    const badDate = mkCtx((url) => (url.includes('/job-requisitions/') ? { jobRequisitions: [{ jobDescription: 'x', postingDate: 'garbage' }] } : { count: 1, jobRequisitions: mkRows(1, 1) }));
-    const j2 = await adp.fetch({ ...entry, adpMyjobs: { orgoid: ORGOID, fetchDetails: true } }, badDate);
-    check(j2[0].description === 'x' && j2[0].postedAt === undefined, 'an unparseable postingDate is left undefined, not NaN');
   }
 
   assert.ok(true);

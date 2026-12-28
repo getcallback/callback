@@ -2,7 +2,6 @@
 /** @typedef {import('./_types.js').Provider} Provider */
 
 import { decodeEntities } from './_html-entities.mjs';
-import { htmlToText } from './_html-to-text.mjs';
 import { fetchJsonWithRetry, sleep } from './_http.mjs';
 import { coerceId } from './_ids.mjs';
 import { safeEncodeURIComponent } from './_safe-url.mjs';
@@ -122,8 +121,6 @@ export function parseDarwinboxResponse(json, companyName, board) {
     if (requisitionId !== undefined) job.requisitionId = requisitionId;
     const salary = jobSalary(row);
     if (salary) job.salary = salary;
-    const description = htmlToText(row.jd);
-    if (description) job.description = description;
     jobs.push(job);
   }
   return jobs;

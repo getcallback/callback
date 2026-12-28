@@ -90,32 +90,18 @@ try {
     pass('remoteok.fetch() yields empty location for a non-string location value');
   else fail(`remoteok.fetch() row 1 location = ${JSON.stringify(fetched[1]?.location)}`);
 
-  const row = (slug, description) => ({ position: 'Data Engineer', company: 'Acme', url: `https://remoteok.com/remote-jobs/${slug}`, description });
-  const described = await remoteok.fetch({ provider: 'remoteok' }, { fetchJson: async () => [
-    { last_updated: 1751500000 },
-    row('d1', '<p style="min-height:1.5em">You will write <strong>Python</strong> &amp; dbt.</p>'),
-    row('d2'), row('d3', ''), row('d4', '   '), row('d5', null), row('d6', 42), row('d7', '<p></p>'),
-  ] });
-  if (described[0]?.description === 'You will write Python & dbt.')
-    pass('remoteok.fetch() passes the description through as plain text');
-  else fail(`remoteok.fetch() description = ${JSON.stringify(described[0]?.description)}`);
-  if (described.length === 7 && described.slice(1).every((j) => !('description' in j)))
-    pass('remoteok.fetch() omits description when it is absent, empty, whitespace, non-string or markup-only');
-  else fail(`remoteok.fetch() description presence = ${JSON.stringify(described.map((j) => j.description))}`);
-
+  const row = (slug, position) => ({ position, company: 'Acme', url: `https://remoteok.com/remote-jobs/${slug}` });
   const misread = (text) => Buffer.from(text, 'utf8').toString('latin1');
   const [repaired, plain, invalid] = await remoteok.fetch({}, { fetchJson: async () => [
-    { ...row('mojibake', misread('<p>Join our team as a\u00a0<strong>Data Engineer</strong> today.</p>')),
-      position: misread('Engineer – Platform'), company: misread('ŌURA'), location: misread('München') },
-    row('plain', '<p>Already correct: München, café, 東京.</p>'),
-    row('invalid', '<p>Keep Â§ in this café.</p>'),
+    { ...row('mojibake', misread('Engineer – Platform')), company: misread('ŌURA'), location: misread('München') },
+    row('plain', 'Already correct: München, café, 東京.'),
+    row('invalid', 'Keep Â§ in this café.'),
   ] });
-  if (repaired?.description === 'Join our team as a Data Engineer today.'
-      && repaired.title === 'Engineer – Platform' && repaired.company === 'ŌURA' && repaired.location === 'München')
-    pass('remoteok repairs Latin-1 misread feed text before stripping HTML');
+  if (repaired?.title === 'Engineer – Platform' && repaired.company === 'ŌURA' && repaired.location === 'München')
+    pass('remoteok repairs Latin-1 misread feed text');
   else fail(`remoteok encoding repair: ${JSON.stringify(repaired)}`);
-  if (plain?.description === 'Already correct: München, café, 東京.'
-      && invalid?.description === 'Keep Â§ in this café.')
+  if (plain?.title === 'Already correct: München, café, 東京.'
+      && invalid?.title === 'Keep Â§ in this café.')
     pass('remoteok preserves correct Unicode and values that fail strict UTF-8 decoding');
   else fail(`remoteok corrupted untouched text: ${JSON.stringify([plain, invalid])}`);
 

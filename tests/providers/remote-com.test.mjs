@@ -126,11 +126,9 @@ try {
     && first.url === 'https://apply.remote.com/jobs/aaaaaaaa-0000-4000-8000-000000000001'
     && first.company === 'Remote'
     && first.location === 'Remote · EMEA (Europe, Middle East & Africa) / NORAM (North America)'
-    && first.externalId === 'aaaaaaaa-0000-4000-8000-000000000001'
     && first.postedAt === Date.parse('2026-10-30T09:52:09Z')
-    && !('description' in first)
   ) {
-    pass('parseRemoteJobs maps title/url/company/location/postedAt/externalId, leaves the opening-paragraph description out');
+    pass('parseRemoteJobs maps title/url/company/location/postedAt');
   } else {
     fail(`parseRemoteJobs first row = ${JSON.stringify(jobs)}`);
   }

@@ -1,7 +1,6 @@
 // @ts-check
 /** @typedef {import('./_types.js').Provider} Provider */
 
-import { htmlToText } from './_html-to-text.mjs';
 import { toEpochMs } from './_dates.mjs';
 
 // RemoteOK: one public feed with about 100 of the newest postings. The first item is {last_updated, legal} and no job. It needs
@@ -40,7 +39,7 @@ export default {
   /**
    * @param {{ name?: string }} entry
    * @param {{ fetchJson: (url: string, opts?: { redirect?: 'error'|'follow'|'manual' }) => Promise<any> }} ctx
-   * @returns {Promise<Array<{title: string, url: string, company: string, location: string, description?: string, postedAt?: number}>>}
+   * @returns {Promise<Array<{title: string, url: string, company: string, location: string, postedAt?: number}>>}
    */
   async fetch(entry, ctx) {
     const data = await ctx.fetchJson(FEED_URL, { redirect: 'error' });
@@ -75,10 +74,6 @@ export default {
             period: 'year',
             posted: { ...(lo !== undefined ? { min: lo } : {}), ...(hi !== undefined ? { max: hi } : {}) },
           };
-        }
-        if (typeof j.description === 'string') {
-          const description = htmlToText(repairFeedText(j.description));
-          if (description) job.description = description;
         }
         return job;
       })

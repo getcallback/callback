@@ -168,8 +168,12 @@ export default {
     if (Array.isArray(listResult?.errors) && listResult.errors.length > 0) {
       throw new Error(`gem: JobBoardList failed: ${listResult.errors[0]?.message || 'unknown GraphQL error'}`);
     }
-    const postings = listResult?.data?.oatsExternalJobPostings?.jobPostings;
-    if (!Array.isArray(postings)) return [];
+    const board = listResult?.data?.oatsExternalJobPostings;
+    const postings = board?.jobPostings;
+    if (!Array.isArray(postings)) {
+      const got = board && typeof board === 'object' ? Object.keys(board).join(', ') : String(board);
+      throw new Error(`gem: unexpected response for ${entry?.name} — expected jobPostings[], got: [${got}]`);
+    }
 
     const validPostings = [];
     for (const p of postings) {

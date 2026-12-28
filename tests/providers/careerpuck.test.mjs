@@ -6,7 +6,7 @@ console.log('\nProvider — careerpuck (CareerPuck job board)');
 
 const mod = await import(pathToFileURL(join(ROOT, 'engine/providers/careerpuck.mjs')).href);
 const careerpuck = mod.default;
-const { parseCareerPuckBoard, parseCareerPuckJob, descriptionText, boardPermalinkOf, resolvePermalink } = mod;
+const { parseCareerPuckBoard, parseCareerPuckJob, boardPermalinkOf, resolvePermalink } = mod;
 const { loadProviders, resolveProvider } = await import(pathToFileURL(join(ROOT, 'engine/providers/_registry.mjs')).href);
 
 const BOARD_URL = 'https://app.careerpuck.com/job-board/acmeco';
@@ -72,10 +72,7 @@ else fail('boardPermalinkOf() / resolvePermalink() wrong');
   else fail(`registry routed a careerpuck URL to ${routed?.provider?.id}`);
 }
 
-// Fictional company; the entity style is what the live API sends.
-const CONTENT = '&lt;h3&gt;What You&amp;apos&semi;ll Do&lt;&sol;h3&gt;&lt;p data-pm-slice&equals;&quot;1 1 &lbrack;&rbrack;&quot;&gt;'
-  + 'Lead &lpar;PSC&rpar; work at Acme&amp;&num;x2019&semi;s team&comma; &amp;amp&semi; more&period;&lt;&sol;p&gt;'
-  + '&lt;ul&gt;&lt;li&gt;Build things&lt;&sol;li&gt;&lt;li&gt;R&amp;D &#x25cf; 100&percnt;&lt;&sol;li&gt;&lt;&sol;ul&gt;';
+// Fictional company.
 const row = (id, extra = {}) => ({
   permalink: `pm${id}`,
   status: 'public',
@@ -84,7 +81,6 @@ const row = (id, extra = {}) => ({
   atsSourceId: `2026-${id}`,
   requisitionId: null,
   title: `Engineer ${id}`,
-  content: CONTENT,
   location: 'Durham, North Carolina, United States',
   workType: 'Regular',
   workplaceType: 'remote',
@@ -95,17 +91,6 @@ const row = (id, extra = {}) => ({
   ...extra,
 });
 const envelope = (rows) => ({ jobs: rows, employerProfile: { permalink: 'acmeco', name: 'Acme Corporation' }, departments: [], offices: [], permalink: 'acmeco' });
-
-{
-  const text = descriptionText(CONTENT);
-  if (text === 'What You\'ll Do Lead (PSC) work at Acme’s team, &amp; more. Build things R&D ● 100%'.replace('&amp;', '&')) pass('descriptionText() decodes the escaped HTML, punctuation entities included, and reduces it to text');
-  else fail(`descriptionText(): ${JSON.stringify(text)}`);
-  const leaked = descriptionText('&lt;script&gt;alert&lpar;1&rpar;&lt;&sol;script&gt;&lt;b&gt;ok&lt;&sol;b&gt;');
-  if (!/[<>]/.test(leaked)) pass('descriptionText() leaves no markup behind');
-  else fail(`descriptionText() leaked markup: ${JSON.stringify(leaked)}`);
-  if (descriptionText(null) === '' && descriptionText(42) === '' && descriptionText('') === '') pass('descriptionText() returns "" for a missing or non-string body');
-  else fail('descriptionText() non-string handling wrong');
-}
 
 for (const [r, want, label] of [
   [{ applyUrl: 'https://jobs.acme.example/1', publicUrl: `${BOARD_URL}/job/1` }, 'https://jobs.acme.example/1', 'applyUrl over publicUrl'],
@@ -123,7 +108,7 @@ for (const [r, want, label] of [
 {
   const jobs = parseCareerPuckBoard(envelope([
     row('1'),
-    row('2', { postedAt: null, location: null, workplaceType: null, content: '', requisitionId: 'REQ-77' }),
+    row('2', { postedAt: null, location: null, workplaceType: null, requisitionId: 'REQ-77' }),
     row('3', { status: 'draft' }),
     row('4', { status: 'closed' }),
     row('5', { title: '   ' }),
@@ -146,14 +131,13 @@ for (const [r, want, label] of [
     j1.company === 'Acme' &&
     j1.location === 'Durham, North Carolina, United States' &&
     j1.workplaceType === 'remote' &&
-    j1.postedAt === Date.parse('2026-11-15T15:07:44.691Z') &&
-    j1.description?.startsWith('What You\'ll Do')
-  ) pass('parseCareerPuckBoard() maps title/url/company/location/workplaceType/postedAt/description');
+    j1.postedAt === Date.parse('2026-11-15T15:07:44.691Z')
+  ) pass('parseCareerPuckBoard() maps title/url/company/location/workplaceType/postedAt');
   else fail(`parseCareerPuckBoard() row 1 wrong: ${JSON.stringify(j1)}`);
   if (JSON.stringify(j1?.listingIdentity) === JSON.stringify({ ats_provider: 'careerpuck', board_slug: 'acmeco', posting_id: 'pm1' })) pass('parseCareerPuckBoard() sets listingIdentity from the payload permalink');
   else fail(`listingIdentity wrong: ${JSON.stringify(j1?.listingIdentity)}`);
   const j2 = byTitle['Engineer 2'];
-  if (j2 && !('postedAt' in j2) && !('workplaceType' in j2) && !('description' in j2) && j2.location === '' && j2.requisitionId === 'REQ-77') pass('parseCareerPuckBoard() leaves optional fields unset when absent and reads a real requisitionId');
+  if (j2 && !('postedAt' in j2) && !('workplaceType' in j2) && j2.location === '' && j2.requisitionId === 'REQ-77') pass('parseCareerPuckBoard() leaves optional fields unset when absent and reads a real requisitionId');
   else fail(`parseCareerPuckBoard() row 2 wrong: ${JSON.stringify(j2)}`);
   if (j1 && !('requisitionId' in j1)) pass('parseCareerPuckBoard() never invents a requisitionId from the ATS source id');
   else fail(`requisitionId invented: ${JSON.stringify(j1)}`);

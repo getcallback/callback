@@ -7,28 +7,22 @@
 // The site calls a public API on the same host, no sign-in:
 //   Site:   GET /public/staffing/v1/career-site/{site}   { orgoid, clientName, ... }
 //   List:   GET /public/staffing/v1/job-requisitions?rb=CareerSite&$top=N&$skip=M   { count, jobRequisitions: [...] }
-//   Detail: GET /public/staffing/v1/job-requisitions/{reqId}?rb=CareerSite&lang=en_US
-//           { jobRequisitions: [{ jobDescription, postingDate, ... }] }
 //
-// - List and detail need the header `orgoid`. It is looked up once and kept in `ctx.idCache`; an entry can also name it.
+// - The list needs the header `orgoid`. It is looked up once and kept in `ctx.idCache`; an entry can also name it.
 // - Every request needs `Accept-Language: en-US`. Node sends `*`, and the API answers that with an empty board.
 // - `$skip` counts rows from 0. `limit` and `offset` are ignored: they give the first page for ever.
-// - The list has no date and no text of the job. Only the detail has, and reading it is a choice of the entry.
+// - The list has no date.
 // - A row without a title is no posting but a pool of candidates (`type: "Sourcing"`).
 //
 //   adpMyjobs:
 //     orgoid: 0F18AC8F6B800272
-//     fetchDetails: true
-//     detailLimit: 25      # most detail requests for one scan
 
 import { fetchJsonWithRetry, sleep } from './_http.mjs';
 import { cachedLookup } from './_cached-lookup.mjs';
-import { intInRange, maxPagesOf } from './_config-utils.mjs';
-import { htmlToText } from './_html-to-text.mjs';
+import { maxPagesOf } from './_config-utils.mjs';
 import { coerceId } from './_ids.mjs';
 import { safeEncodeURIComponent } from './_safe-url.mjs';
 import { markTruncated } from '../lib/board-truncation.mjs';
-import { toEpochMs } from './_dates.mjs';
 
 const HOST = 'myjobs.adp.com';
 const API_BASE = `https://${HOST}/public/staffing/v1`;
@@ -66,14 +60,10 @@ export function resolveSite(entry) {
   return null;
 }
 
-/** @param {any} entry */
-function parseConfig(entry) {
-  const cfg = (entry && entry.adpMyjobs) || {};
-  return {
-    orgoid: typeof cfg.orgoid === 'string' && ORGOID_RE.test(cfg.orgoid.trim()) ? cfg.orgoid.trim() : null,
-    fetchDetails: cfg.fetchDetails === true,
-    detailLimit: intInRange(cfg.detailLimit, 25, 1, 100),
-  };
+/** @param {any} entry @returns {string | null} */
+function orgoidOf(entry) {
+  const orgoid = entry?.adpMyjobs?.orgoid;
+  return typeof orgoid === 'string' && ORGOID_RE.test(orgoid.trim()) ? orgoid.trim() : null;
 }
 
 /**
@@ -114,16 +104,6 @@ function buildListUrl(skip) {
   u.searchParams.set('rb', 'CareerSite');
   u.searchParams.set('$top', String(PAGE_SIZE));
   u.searchParams.set('$skip', String(skip));
-  return u.href;
-}
-
-/** @param {string} reqId */
-function buildDetailUrl(reqId) {
-  const seg = safeEncodeURIComponent(reqId);
-  if (seg === null) return null;
-  const u = new URL(`${API_BASE}/job-requisitions/${seg}`);
-  u.searchParams.set('rb', 'CareerSite');
-  u.searchParams.set('lang', 'en_US');
   return u.href;
 }
 
@@ -201,8 +181,7 @@ export default {
   async fetch(entry, ctx) {
     const site = resolveSite(entry);
     if (!site) throw new Error(`adp-myjobs: cannot derive the career-site slug (myjobs.adp.com/{site}/...) for ${entry.name}`);
-    const { orgoid: override, fetchDetails, detailLimit } = parseConfig(entry);
-    const orgoid = await resolveOrgoid(ctx, site, override);
+    const orgoid = await resolveOrgoid(ctx, site, orgoidOf(entry));
     const headers = apiHeaders(orgoid);
     const cfg = { site, companyName: entry.name };
 
@@ -270,24 +249,6 @@ export default {
     const incomplete = stalled || sawRepeat;
     if (incomplete) {
       console.error(`⚠️  adp-myjobs: ${entry.name} incomplete — the API returned a page of only repeated rows (stopped at $skip=${skip}) (${jobs.length}${total !== null ? ` of ${total}` : ''} jobs); the board may be incomplete`);
-    }
-
-    if (fetchDetails && ctxCap === Infinity) {
-      for (const job of jobs.slice(0, detailLimit)) {
-        const detailUrl = buildDetailUrl(job._reqId);
-        if (!detailUrl) continue;
-        await sleep(INTER_PAGE_DELAY_MS, ctx);
-        try {
-          const detail = await fetchJsonWithRetry(ctx, detailUrl, { redirect: 'error', headers }, RETRY_POLICY);
-          const d = Array.isArray(detail?.jobRequisitions) ? detail.jobRequisitions[0] : null;
-          const description = htmlToText([d?.jobDescription, d?.jobQualifications].filter(Boolean).join('\n'));
-          if (description) job.description = description;
-          const postedAt = toEpochMs(d?.postingDate);
-          if (postedAt !== undefined) job.postedAt = postedAt;
-        } catch {
-          // The row from the list stays as it is.
-        }
-      }
     }
 
     const result = jobs.map(({ _reqId, ...job }) => job);

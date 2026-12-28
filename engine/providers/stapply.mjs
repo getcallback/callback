@@ -87,7 +87,6 @@ export default {
         const jobAt = (i, remote) => ({
           title: name.title[i]?.trim(), company: name.company[i]?.trim(), postedAt: times[i],
           location: placeOf(place.location[i]?.trim() ?? '', place.country_iso[i]) || (remote ? 'Remote' : ''),
-          ...(place.country_iso[i] ? { country: place.country_iso[i] } : {}),
           ...(remote ? { workplaceType: /** @type {const} */ ('remote') } : {}),
         });
         // Whether a row is remote is a request of its own, so a row stays when either answer would keep it.

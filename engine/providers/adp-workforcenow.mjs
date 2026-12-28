@@ -8,26 +8,19 @@ import { assertTrustedUrl, safeEncodeURIComponent } from './_safe-url.mjs';
 //
 //   List:   GET {base}/job-requisitions?cid={CID}&ccId={CCID}&$skip=1&$top=20&lang={lang}&locale={lang}
 //           { jobRequisitions: [...], meta: { totalNumber } }
-//   Detail: GET {base}/job-requisitions/{itemID}?cid={CID}&ccId={CCID}&lang={lang}&locale={lang}
 //
 // `$skip` counts rows and starts at 1, so each step is the number of rows that came.
 //
 // Three ids, not to be mixed up:
-// - itemID ("9200947568911_1") is ADP's own, for the detail page and for telling postings apart.
+// - itemID ("9200947568911_1") is ADP's own, for telling postings apart.
 // - ExternalJobID is the public number, in customFieldGroup.stringFields. It goes into the posting's address; without
 //   it itemID opens the page too.
 // - clientRequisitionID is the employer's own number and is not used.
 //
-// Only the detail answer has the full text, so reading it is a choice of the entry:
-//   adpWorkforcenow:
-//     fetchDetails: true
-//     detailLimit: 25      # most detail pages for one scan
-//
-// ADP limits requests and does not say how, so pages and details are asked for one at a time with a pause.
+// ADP limits requests and does not say how, so pages are asked for one at a time with a pause.
 
 import { fetchJsonWithRetry, sleep } from './_http.mjs';
-import { intInRange, maxPagesOf } from './_config-utils.mjs';
-import { htmlToText } from './_html-to-text.mjs';
+import { maxPagesOf } from './_config-utils.mjs';
 import { markTruncated } from '../lib/board-truncation.mjs';
 import { toEpochMs } from './_dates.mjs';
 
@@ -93,21 +86,6 @@ function buildListUrl(cid, ccId, skip, lang) {
   u.searchParams.set('ccId', ccId);
   u.searchParams.set('$skip', String(skip));
   u.searchParams.set('$top', String(PAGE_SIZE));
-  u.searchParams.set('lang', lang);
-  u.searchParams.set('locale', lang);
-  return u.href;
-}
-
-/**
- * @param {string} itemId
- * @param {string} cid
- * @param {string} ccId
- * @param {string} lang
- */
-function buildDetailUrl(itemId, cid, ccId, lang) {
-  const u = new URL(`${API_BASE}/job-requisitions/${safeEncodeURIComponent(itemId)}`);
-  u.searchParams.set('cid', cid);
-  u.searchParams.set('ccId', ccId);
   u.searchParams.set('lang', lang);
   u.searchParams.set('locale', lang);
   return u.href;
@@ -204,15 +182,21 @@ export function extractSalary(job) {
   return null;
 }
 
-/** @param {string} cid @param {string} ccId @param {string} itemId @param {string | null} externalJobId */
-export function buildPostingUrl(cid, ccId, itemId, externalJobId) {
+/**
+ * @param {string} cid
+ * @param {string} ccId
+ * @param {string} itemId
+ * @param {string | null} externalJobId
+ * @param {string} [lang] the board's own: asked in another one, ADP lists no jobs
+ */
+export function buildPostingUrl(cid, ccId, itemId, externalJobId, lang = 'en_US') {
   const jobId = externalJobId || itemId;
   // Only a check for a broken character: URLSearchParams does the encoding, and twice would spoil a `%`.
   if (safeEncodeURIComponent(jobId) === null || safeEncodeURIComponent(itemId) === null) return null;
   const u = new URL(`https://${ADP_HOST}/mascsr/default/mdf/recruitment/recruitment.html`);
   u.searchParams.set('cid', cid);
   u.searchParams.set('ccId', ccId);
-  u.searchParams.set('lang', 'en_US');
+  u.searchParams.set('lang', lang);
   u.searchParams.set('type', 'JS');
   u.searchParams.set('jobId', jobId);
   u.searchParams.set('jwId', itemId);
@@ -223,7 +207,7 @@ export function buildPostingUrl(cid, ccId, itemId, externalJobId) {
  * A row without an itemID or a title is left out: it could not be told apart from others.
  *
  * @param {any} json
- * @param {{ cid: string, ccId: string, companyName: string }} cfg
+ * @param {{ cid: string, ccId: string, lang?: string, companyName: string }} cfg
  * @returns {{ jobs: Array<{title: string, url: string, company: string, location: string, postedAt?: number, salary?: {min?: number, max?: number, currency?: string}}>, total: number | null, raw: any[] }}
  */
 export function parseListPage(json, cfg) {
@@ -247,7 +231,7 @@ export function parseListPage(json, cfg) {
     const title = typeof job.requisitionTitle === 'string' ? job.requisitionTitle.trim() : '';
     if (!itemId || !title) continue;
     const externalJobId = extractExternalJobId(job.customFieldGroup);
-    const url = buildPostingUrl(cfg.cid, cfg.ccId, itemId, externalJobId);
+    const url = buildPostingUrl(cfg.cid, cfg.ccId, itemId, externalJobId, cfg.lang);
     if (!url) continue; // an id with a broken character
     /** @type {{title: string, url: string, company: string, location: string, postedAt?: number, salary?: {min?: number, max?: number, currency?: string}}} */
     const row = {
@@ -265,15 +249,6 @@ export function parseListPage(json, cfg) {
   return { jobs, total, raw };
 }
 
-/** @param {any} entry */
-function parseAdpConfig(entry) {
-  const cfg = (entry && entry.adpWorkforcenow) || {};
-  return {
-    fetchDetails: cfg.fetchDetails === true,
-    detailLimit: intInRange(cfg.detailLimit, 25, 1, 100),
-  };
-}
-
 /** @type {Provider} */
 export default {
   id: 'adp-workforcenow',
@@ -287,7 +262,7 @@ export default {
     const tenant = resolveTenant(entry);
     if (!tenant) throw new Error(`adp-workforcenow: cannot derive cid/ccId for ${entry.name}`);
     const { cid, ccId, lang } = tenant;
-    const cfg = { cid, ccId, companyName: entry.name };
+    const cfg = { cid, ccId, lang, companyName: entry.name };
 
     const maxPages = maxPagesOf(entry, DEFAULT_MAX_PAGES, MAX_PAGES_CAP);
     // A probe of verify-portals.mjs sets ctx.maxPages and costs one request.
@@ -348,24 +323,6 @@ export default {
     if (truncated) {
       const jobsSummary = `${jobs.length}${total !== null ? ` of ${total}` : ''} jobs`;
       console.error(`⚠️  adp-workforcenow: ${entry.name} truncated at max_pages=${maxPages} (${jobsSummary}) — raise max_pages on this entry for more`);
-    }
-
-    const { fetchDetails, detailLimit } = parseAdpConfig(entry);
-    const probing = ctxCap !== Infinity;
-    if (fetchDetails && !probing) {
-      const targets = jobs.slice(0, detailLimit);
-      for (const target of targets) {
-        const job = /** @type {any} */ (target);
-        await sleep(INTER_PAGE_DELAY_MS, ctx);
-        try {
-          const detailUrl = assertAdpUrl(buildDetailUrl(job._itemId, cid, ccId, lang));
-          const detail = await fetchJsonWithRetry(ctx, detailUrl, { redirect: 'error' }, RETRY_POLICY);
-          const description = htmlToText(detail?.requisitionDescription);
-          if (description) job.description = description;
-        } catch {
-          // The row from the list stays as it is.
-        }
-      }
     }
 
     const result = jobs.map(({ _itemId, ...job }) => job);

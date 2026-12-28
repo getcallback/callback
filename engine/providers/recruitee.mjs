@@ -7,7 +7,6 @@
 //     requirements?, translations?, published_at?: "YYYY-MM-DD HH:MM:SS UTC", salary? }] }
 
 import { employmentTypeField } from './_employment-type.mjs';
-import { departmentTeamFields } from './_department-team.mjs';
 import { htmlToText } from './_html-to-text.mjs';
 import { toEpochMs } from './_dates.mjs';
 import { assertTrustedUrl } from './_safe-url.mjs';
@@ -271,7 +270,6 @@ export function parseRecruiteeResponse(json, companyName, { entryLanguage = null
       url: version.language ? withLanguage(url, version.language) : url,
       location,
       company: companyName,
-      ...departmentTeamFields(j.department),
       ...(version.description ? { description: version.description } : {}),
       ...(postedAt !== undefined ? { postedAt } : {}),
       ...(salary ? { salary } : {}),

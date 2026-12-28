@@ -3,21 +3,13 @@
 
 // UKG Pro (UltiPro) Recruiting: the public search behind a company's job board, one company per entry.
 //
-//   List:   POST {origin}/{tenant}/JobBoard/{boardId}/JobBoardView/LoadSearchResults
-//   Detail: GET  {origin}/{tenant}/JobBoard/{boardId}/OpportunityDetail?opportunityId={Id}
+//   POST {origin}/{tenant}/JobBoard/{boardId}/JobBoardView/LoadSearchResults
 //
 // A board is on one of several hosts (`recruiting.ultipro.ca`, `recruiting2.ultipro.com` and so on) and is read there,
 // never on another one. `totalCount` can be too low, so reading stops on an empty, short or repeated page and not on it.
-//
-// The list has only a short description. The full text is in a script of the detail page and is read on request:
-//
-//   ultipro:
-//     fetchDetails: true
-//     detailLimit: 25      # the most detail pages per scan
 
-import { fetchJsonWithRetry, fetchTextWithRetry, sleep } from './_http.mjs';
-import { intInRange, maxPagesOf } from './_config-utils.mjs';
-import { htmlToText } from './_html-to-text.mjs';
+import { fetchJsonWithRetry, sleep } from './_http.mjs';
+import { maxPagesOf } from './_config-utils.mjs';
 import { assertTrustedUrl, safeEncodeURIComponent } from './_safe-url.mjs';
 import { markTruncated } from '../lib/board-truncation.mjs';
 import { toEpochMs } from './_dates.mjs';
@@ -72,13 +64,6 @@ function buildListUrl(origin, tenant, boardId) {
   return `${origin}/${tenant}/JobBoard/${boardId}/JobBoardView/LoadSearchResults`;
 }
 
-/** @param {string} origin @param {string} tenant @param {string} boardId @param {string} opportunityId */
-function buildDetailUrl(origin, tenant, boardId, opportunityId) {
-  const seg = safeEncodeURIComponent(opportunityId);
-  if (seg === null) return null;
-  return `${origin}/${tenant}/JobBoard/${boardId}/OpportunityDetail?opportunityId=${seg}`;
-}
-
 /** @param {number} skip @param {number} top */
 function buildListBody(skip, top) {
   return {
@@ -128,7 +113,7 @@ export function extractLocations(locations) {
  *
  * @param {any} json
  * @param {{ origin: string, tenant: string, boardId: string, companyName: string }} cfg
- * @returns {{ jobs: Array<{title: string, url: string, company: string, location: string, postedAt?: number, description?: string}>, total: number | null, raw: any[] }}
+ * @returns {{ jobs: Array<{title: string, url: string, company: string, location: string, postedAt?: number}>, total: number | null, raw: any[] }}
  */
 export function parseListPage(json, cfg) {
   // Any other shape is a changed API, not an empty board.
@@ -149,7 +134,7 @@ export function parseListPage(json, cfg) {
     const seg = safeEncodeURIComponent(id);
     if (seg === null) continue; // a lone-surrogate id — drop just this one posting
     const url = `${cfg.origin}/${cfg.tenant}/JobBoard/${cfg.boardId}/OpportunityDetail?opportunityId=${seg}`;
-    /** @type {{title: string, url: string, company: string, location: string, postedAt?: number, description?: string}} */
+    /** @type {{title: string, url: string, company: string, location: string, postedAt?: number}} */
     const row = {
       title,
       url,
@@ -158,8 +143,6 @@ export function parseListPage(json, cfg) {
     };
     const postedAt = toEpochMs(item.PostedDate);
     if (postedAt !== undefined) row.postedAt = postedAt;
-    const description = htmlToText(item.BriefDescription);
-    if (description) row.description = description;
     jobs.push(Object.assign(row, { _id: id }));
   }
   return { jobs, total, raw };
@@ -168,7 +151,7 @@ export function parseListPage(json, cfg) {
 /**
  * The object in `CandidateOpportunityDetail({...})` on a detail page. It counts braces outside strings, because a job text
  * can contain braces and quotes. A closed posting answers 200 with a page without that marker: 'not-found'.
- * An error means that the page has changed.
+ * An error means that the page has changed. liveness-api.mjs and browser-extract.mjs read it.
  *
  * @param {string} html
  * @param {string | number} expectedId
@@ -217,15 +200,6 @@ export function extractCandidateOpportunityDetail(html, expectedId) {
     }
   }
   throw new Error('ultipro: unbalanced detail JSON');
-}
-
-/** @param {any} entry */
-function parseUltiproConfig(entry) {
-  const cfg = (entry && entry.ultipro) || {};
-  return {
-    fetchDetails: cfg.fetchDetails === true,
-    detailLimit: intInRange(cfg.detailLimit, 25, 1, 100),
-  };
 }
 
 /** @type {Provider} */
@@ -311,30 +285,6 @@ export default {
     if (truncated) {
       const jobsSummary = `${jobs.length}${total !== null ? ` of ${total}` : ''} jobs`;
       console.error(`⚠️  ultipro: ${entry.name} truncated at max_pages=${maxPages} (${jobsSummary}) — raise max_pages on this entry for more`);
-    }
-
-    // A health probe needs no texts.
-    const { fetchDetails, detailLimit } = parseUltiproConfig(entry);
-    const probing = ctxCap !== Infinity;
-    if (fetchDetails && !probing) {
-      const targets = jobs.slice(0, detailLimit);
-      // One after another, because the rate limit of this API is not known.
-      for (const job of /** @type {any[]} */ (targets)) {
-        await sleep(INTER_PAGE_DELAY_MS, ctx);
-        try {
-          const detailUrl = buildDetailUrl(origin, tenantId, boardId, job._id);
-          if (!detailUrl) continue; // lone-surrogate id — skip this one detail fetch
-          assertUltiproUrl(detailUrl);
-          const html = await fetchTextWithRetry(ctx, detailUrl, { redirect: 'error' }, RETRY_POLICY);
-          const result = extractCandidateOpportunityDetail(html, job._id);
-          // The posting was closed in the meantime. Keep the row from the list.
-          if (result.status !== 'ok') continue;
-          const description = htmlToText(result.detail.Description);
-          if (description) job.description = description;
-        } catch {
-          // Keep the row from the list.
-        }
-      }
     }
 
     // _id is not a field of a Job.

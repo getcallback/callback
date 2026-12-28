@@ -1,6 +1,5 @@
-// tests/providers/provider-external-id.test.mjs: each provider keeps the board's own ids
-// (engine/providers/_types.js, Job.requisitionId and Job.externalId), so a repost or a second host
-// is still the same job. requisitionId is the employer's id, externalId the board's posting key.
+// tests/providers/provider-requisition-id.test.mjs: a provider keeps the employer's own id of a job
+// (engine/providers/_types.js, Job.requisitionId), so a repost or a second host is still the same job.
 // Workday's list has no req field, so it is read from the URL, shape checked.
 import { pass, fail } from '../helpers.mjs';
 
@@ -8,8 +7,6 @@ import { pass, fail } from '../helpers.mjs';
 const failWith = (what, detail) => fail(`${what}: ${detail}`);
 import { parseWorkdayResponse, workdayDedupKey } from '../../engine/providers/workday.mjs';
 import greenhouse from '../../engine/providers/greenhouse.mjs';
-import ashby from '../../engine/providers/ashby.mjs';
-import lever from '../../engine/providers/lever.mjs';
 import eightfold from '../../engine/providers/eightfold.mjs';
 
 console.log('\nproviders — ATS-native identifier capture');
@@ -32,21 +29,21 @@ wd[0].requisitionId !== wd[1].requisitionId
   ? pass('two same-location workday reqs get DIFFERENT ids (no location collision)')
   : failWith('workday location collision', `both got ${wd[0].requisitionId}`);
 
-// The req token survives a title change. No externalId: cross-posted copies share the token.
+// The req token survives a title change.
 const drift = parseWorkdayResponse(
   { jobPostings: [{ title: 'Sr. Associate, Corporate Strategy', externalPath: '/job/San-Francisco/Sr-Associate--Corporate-Strategy_R167982-1', bulletFields: [] }] },
   { name: 'Adobe', careers_url: 'https://adobe.wd5.myworkdayjobs.com/external_experienced' },
 );
-drift[0]?.requisitionId === 'R167982' && drift[0]?.externalId === undefined
-  ? pass('workday requisitionId is the stable req token; externalId stays unset (no posting id in the list API)')
-  : failWith('workday id stability', `got req=${drift[0]?.requisitionId} ext=${drift[0]?.externalId}`);
+drift[0]?.requisitionId === 'R167982'
+  ? pass('workday requisitionId is the stable req token')
+  : failWith('workday id stability', `got req=${drift[0]?.requisitionId}`);
 
 const ghFixture = { jobs: [{ id: 7724227003, requisition_id: 'JR103948', title: 'Strategic Finance Analyst II', absolute_url: 'https://job-boards.greenhouse.io/affirm/jobs/7724227003', location: { name: 'New York' }, first_published: '2026-07-01T00:00:00Z' }] };
 const ghCtx = { transport: 'http', fetchText: async () => '', fetchJson: async (u) => (/offices/.test(u) ? { offices: [] } : ghFixture) };
 const gh = await greenhouse.fetch({ name: 'Affirm', api: 'https://boards-api.greenhouse.io/v1/boards/affirm/jobs' }, ghCtx);
-gh[0]?.requisitionId === 'JR103948' && gh[0]?.externalId === '7724227003'
-  ? pass('greenhouse captures requisition_id + id from the payload')
-  : failWith('greenhouse capture', `got req=${gh[0]?.requisitionId} ext=${gh[0]?.externalId}`);
+gh[0]?.requisitionId === 'JR103948'
+  ? pass('greenhouse captures requisition_id from the payload')
+  : failWith('greenhouse capture', `got req=${gh[0]?.requisitionId}`);
 
 // An id that is not a string is left out, not turned into "[object Object]".
 const efCtx = { transport: 'http', fetchText: async () => '', fetchJson: async () => ({ positions: [{ id: 790317599353, name: 'Associate, Content F&S', ats_job_id: {}, canonicalPositionUrl: 'https://explore.jobs.netflix.net/careers/job/790317599353', locations: ['Los Angeles'] }] }) };
@@ -55,38 +52,13 @@ ef.length === 1 && ef[0].requisitionId === undefined
   ? pass('non-string ats_job_id abstains instead of coercing to "[object Object]"')
   : failWith('eightfold type guard', `got ${ef[0]?.requisitionId}`);
 
-// Ashby and Lever have only a posting uuid, so requisitionId stays unset.
-const ashbyCtx = { transport: 'http', fetchText: async () => '', fetchJson: async () => ({ jobs: [
-  { id: '479e06f1-273d-4a1b-af56-6543761ebd75', title: 'Strategy & Ops', jobUrl: 'https://jobs.ashbyhq.com/acme/479e06f1', location: 'Remote' },
-  { id: '   ', title: 'Blank Id', jobUrl: 'https://jobs.ashbyhq.com/acme/blank', location: 'Remote' },
-] }) };
-const ash = await ashby.fetch({ name: 'Acme', careers_url: 'https://jobs.ashbyhq.com/acme' }, ashbyCtx).catch((e) => { failWith('provider fetch threw', e.message); return []; });
-ash[0]?.externalId === '479e06f1-273d-4a1b-af56-6543761ebd75' && ash[0]?.requisitionId === undefined
-  ? pass('ashby captures the posting uuid as externalId and leaves requisitionId unset')
-  : failWith('ashby capture', `ext=${ash[0]?.externalId} req=${ash[0]?.requisitionId}`);
-
-ash.length === 2 && ash[1].externalId === undefined
-  ? pass('ashby whitespace-only id keeps the row but stores no key')
-  : failWith('ashby blank id', `rows=${ash.length} ext=${JSON.stringify(ash[1]?.externalId)}`);
-
-const leverCtx = { transport: 'http', fetchText: async () => '', fetchJson: async () => ([
-  { id: 'a1b2c3d4-0000-4444-8888-99990000aaaa', text: 'Corporate Strategy', hostedUrl: 'https://jobs.lever.co/acme/a1b2c3d4', categories: { location: 'NYC' } },
-]) };
-const lev = await lever.fetch({ name: 'Acme', careers_url: 'https://jobs.lever.co/acme' }, leverCtx).catch((e) => { failWith('provider fetch threw', e.message); return []; });
-lev[0]?.externalId === 'a1b2c3d4-0000-4444-8888-99990000aaaa' && lev[0]?.requisitionId === undefined
-  ? pass('lever captures the posting id as externalId and leaves requisitionId unset')
-  : failWith('lever capture', `ext=${lev[0]?.externalId} req=${lev[0]?.requisitionId}`);
-
-
-// A req id alone must not be copied into externalId: sibling postings share it.
 const reqOnlyCtx = { transport: 'http', fetchText: async () => '', fetchJson: async () => ({ positions: [
   { ats_job_id: 'JR103863', name: 'Engineering Manager, ML Platform', canonicalPositionUrl: 'https://careers.example.com/job/1', locations: ['US'] },
 ] }) };
 const reqOnly = await eightfold.fetch({ name: 'Example', careers_url: 'https://example.eightfold.ai/careers' }, reqOnlyCtx).catch((e) => { failWith('provider fetch threw', e.message); return []; });
-reqOnly[0]?.requisitionId === 'JR103863' && reqOnly[0]?.externalId === undefined
-  ? pass('eightfold req-only tenant sets requisitionId but leaves externalId unset')
-  : failWith('eightfold req/posting separation', `ext=${reqOnly[0]?.externalId} req=${reqOnly[0]?.requisitionId}`);
-
+reqOnly[0]?.requisitionId === 'JR103863'
+  ? pass('eightfold captures ats_job_id as requisitionId')
+  : failWith('eightfold capture', `req=${reqOnly[0]?.requisitionId}`);
 
 // The last path part of a title with an underscore ("Data_Scientist") is not a req id.
 const titleUnderscore = parseWorkdayResponse({ jobPostings: [
@@ -129,10 +101,6 @@ REQ_TOKEN_CASES.forEach(([externalPath, expected, why], i) => {
     reqTokenFailures++;
     failWith('workday req token', `${externalPath} -> ${got}, expected ${expected} (${why})`);
   }
-  if (reqRows[i]?.externalId !== undefined) {
-    reqTokenFailures++;
-    failWith('workday externalId', `${externalPath} -> ${reqRows[i]?.externalId}, expected unset (no posting id in the list API)`);
-  }
 });
 reqTokenFailures === 0
   ? pass(`workday req tokens keep hyphens and strip only the cross-site suffix (${REQ_TOKEN_CASES.length} shapes)`)
@@ -165,17 +133,6 @@ const wordUrl = (site) => `https://acme.wd5.myworkdayjobs.com/${site}/job/Remote
 workdayDedupKey({ url: wordUrl('External') }) === null && workdayDedupKey({ url: wordUrl('Careers') }) === null
   ? pass('workday dedup key abstains when the token after the underscore is a word, not a requisition')
   : failWith('workday word-token dedup key', `got ${workdayDedupKey({ url: wordUrl('External') })}`);
-
-const efFallbackCtx = { transport: 'http', fetchText: async () => '', fetchJson: async () => ({ positions: [
-  { id: {}, position_id: '123456', name: 'Strategy Manager', canonicalPositionUrl: 'https://acme.eightfold.ai/careers/job/123456', locations: ['NY'] },
-  { id: '', position_id: '789012', name: 'BizOps Lead', canonicalPositionUrl: 'https://acme.eightfold.ai/careers/job/789012', locations: ['SF'] },
-] }) };
-const efFallback = await eightfold
-  .fetch({ name: 'Acme', careers_url: 'https://acme.eightfold.ai/careers' }, efFallbackCtx)
-  .catch((e) => { failWith('provider fetch threw', e.message); return []; });
-efFallback[0]?.externalId === '123456' && efFallback[1]?.externalId === '789012'
-  ? pass('eightfold falls back to position_id when id is present but unusable')
-  : failWith('eightfold id fallback', `got ${efFallback[0]?.externalId} / ${efFallback[1]?.externalId}`);
 
 // A bad id must not reach the fallback URL, or every such posting shares one URL.
 const efUrlCtx = { transport: 'http', fetchText: async () => '', fetchJson: async () => ({ positions: [

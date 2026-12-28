@@ -141,13 +141,11 @@ const envelope = (rows, jobCounts = rows.length) => ({ status: 'success', data: 
   else fail(`parseDarwinboxResponse() row 1 wrong: ${JSON.stringify(j1)}`);
   if (j1?.postedAt === 1790000000 * 1000) pass('parseDarwinboxResponse() reads posted_on as epoch seconds');
   else fail(`parseDarwinboxResponse() postedAt wrong: ${j1?.postedAt}`);
-  if (j1?.description === 'Build things & ship') pass('parseDarwinboxResponse() reduces the double-encoded jd to plain text');
-  else fail(`parseDarwinboxResponse() description wrong: ${JSON.stringify(j1?.description)}`);
   if (j1?.salary?.min === 1600000 && j1.salary.max === 2300000 && j1.salary.currency === 'INR') pass('parseDarwinboxResponse() maps annual salary figures to numbers');
   else fail(`parseDarwinboxResponse() salary wrong: ${JSON.stringify(j1?.salary)}`);
   if (j2?.postedAt === Date.parse('2026-09-01T07:56:42.000Z')) pass('parseDarwinboxResponse() falls back to created_on without a usable posted_on');
   else fail(`parseDarwinboxResponse() created_on fallback wrong: ${j2?.postedAt}`);
-  if (j2 && !('description' in j2) && !('requisitionId' in j2) && !('salary' in j2) && j2.location === '') pass('parseDarwinboxResponse() leaves optional fields unset when empty');
+  if (j2 && !('requisitionId' in j2) && !('salary' in j2) && j2.location === '') pass('parseDarwinboxResponse() leaves optional fields unset when empty');
   else fail(`parseDarwinboxResponse() row 2 wrong: ${JSON.stringify(j2)}`);
   if (j4?.title === 'R&D Engineer') pass('parseDarwinboxResponse() decodes entities and collapses whitespace in a title');
   else fail(`parseDarwinboxResponse() title wrong: ${JSON.stringify(j4?.title)}`);

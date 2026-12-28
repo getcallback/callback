@@ -12,26 +12,18 @@
 //       job_path: '/jobs/(?<posting_id>\d+)/(?<slug>[^/]+)/?$'
 //       index_filter: 'jobs'   # optional: regex over child <loc> in a sitemapindex
 //       max_sitemaps: 50       # optional: child sitemaps read from an index (1..1000)
-//       fetchDetails: false    # optional: JSON-LD JobPosting enrichment
-//       detailLimit: 25        # optional: 1..200 detail pages per scan
 //
 // `job_path` is matched against the path of each <loc>. (?<slug>…) is required and gives the title, (?<posting_id>…)
-// is the externalId and (?<req_id>…) the requisitionId (_types.js says how they differ).
+// tells two addresses of one posting apart from two postings, and (?<req_id>…) is the requisitionId.
 //
-// The site's robots.txt (RFC 9309) is asked before every sitemap and every detail page.
+// The site's robots.txt (RFC 9309) is asked before every sitemap.
 // The protocol: at most 50,000 URLs and 50 MB in a file, every address on the sitemap's own host, no index inside an
 // index. `<lastmod>` is the day of a change and not of publication, so it is not used as postedAt.
-//
-// Detail pages give title, place, text and date from schema.org JobPosting JSON-LD, only for the titles the scan keeps
-// (`ctx.titleWanted`). A page that fails, or asks for a bot check, leaves the sitemap row as it is.
 
 import { robotsAllows } from '../robots-check.mjs';
 import { intInRange } from './_config-utils.mjs';
 import { decodeEntities } from './_html-entities.mjs';
-import { htmlToText } from './_html-to-text.mjs';
 import { fetchTextWithRetry, sleep } from './_http.mjs';
-import { flattenJsonLd, isJobPosting } from './_json-ld.mjs';
-import { toEpochMs } from './_dates.mjs';
 
 const ACRONYMS = new Map([
   ['ai', 'AI'], ['api', 'API'], ['cio', 'CIO'], ['cto', 'CTO'], ['eu', 'EU'],
@@ -62,11 +54,10 @@ const MAX_URLS_PER_SITEMAP = 50_000;
 export const MAX_SITEMAP_BYTES = 52_428_800;
 const DEFAULT_MAX_SITEMAPS = 50;
 const MAX_SITEMAPS_CAP = 1000;
-const DEFAULT_DETAIL_LIMIT = 25;
-const DETAIL_LIMIT_CAP = 200;
+
 /**
- * The transport with a pause before every request. A robots.txt states its pace for the host, so the root sitemap, the
- * child sitemaps and the detail pages all keep it.
+ * The transport with a pause before every request. A robots.txt states its pace for the host, so the root sitemap and
+ * the child sitemaps all keep it.
  *
  * @param {object} ctx - Transport context, with `fetchText` and `sleep`.
  * @param {number} paceMs
@@ -88,7 +79,7 @@ export function paceRequests(ctx, paceMs) {
   };
 }
 
-const DETAIL_PACE_MS = 250;
+const REQUEST_PACE_MS = 250;
 // The longest Crawl-delay, in seconds, that is kept. A longer one refuses the board: a user agent that goes faster
 // than asked gets blocked.
 export const MAX_CRAWL_DELAY_S = 60;
@@ -111,13 +102,12 @@ export function crawlDelayRefusal(rootVerdict) {
  * @param {{ crawlDelay?: number | null }} [rootVerdict]
  * @returns {number} Milliseconds.
  */
-export function detailPaceMs(rootVerdict) {
+export function requestPaceMs(rootVerdict) {
   const stated = Number(rootVerdict?.crawlDelay);
-  if (!Number.isFinite(stated) || stated <= 0) return DETAIL_PACE_MS;
-  return Math.max(DETAIL_PACE_MS, Math.ceil(stated * 1000));
+  if (!Number.isFinite(stated) || stated <= 0) return REQUEST_PACE_MS;
+  return Math.max(REQUEST_PACE_MS, Math.ceil(stated * 1000));
 }
 const SITEMAP_TIMEOUT_MS = 30_000;
-const DETAIL_TIMEOUT_MS = 15_000;
 
 /** @param {unknown} value */
 function text(value) {
@@ -188,8 +178,6 @@ export function parseSitemapConfig(entry) {
     jobPath,
     indexFilter: text(cfg.index_filter) ? compileRegex(cfg.index_filter, 'index_filter') : null,
     maxSitemaps: intInRange(cfg.max_sitemaps, DEFAULT_MAX_SITEMAPS, 1, MAX_SITEMAPS_CAP),
-    fetchDetails: cfg.fetchDetails === true,
-    detailLimit: intInRange(cfg.detailLimit, DEFAULT_DETAIL_LIMIT, 1, DETAIL_LIMIT_CAP),
   };
 }
 
@@ -294,50 +282,10 @@ export function jobsFromLocs(locs, cfg, company) {
     seen.add(key);
     /** @type {any} */
     const job = { title, url: parsed.href, company, location: '' };
-    if (postingId) job.externalId = postingId;
     if (reqId) job.requisitionId = reqId;
     jobs.push(job);
   }
   return jobs;
-}
-
-/** @param {any} address */
-function locationFromAddress(address) {
-  if (!address || typeof address !== 'object') return '';
-  const country = typeof address.addressCountry === 'object'
-    ? text(address.addressCountry?.name)
-    : text(address.addressCountry);
-  return [...new Set([
-    text(address.addressLocality), text(address.addressRegion), country,
-  ].filter(Boolean))].join(', ');
-}
-
-/**
- * The JobPosting in a page's JSON-LD, or `{}` when none can be read.
- * @param {unknown} html
- * @returns {{title?: string, location?: string, description?: string, postedAt?: number}}
- */
-export function parseJobPostingJsonLd(html) {
-  if (typeof html !== 'string' || !html.trim()) return {};
-  for (const match of html.matchAll(/<script\b[^>]*type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script\s*>/gi)) {
-    let parsed;
-    try { parsed = JSON.parse(match[1]); } catch { continue; }
-    const posting = flattenJsonLd(parsed).find(isJobPosting);
-    if (!posting) continue;
-    const jobLocations = Array.isArray(posting.jobLocation) ? posting.jobLocation : [posting.jobLocation];
-    const location = jobLocations.map((item) => locationFromAddress(item?.address)).filter(Boolean).join('; ');
-    const postedAt = toEpochMs(posting.datePosted);
-    /** @type {{title?: string, location?: string, description?: string, postedAt?: number}} */
-    const out = {};
-    const title = decodeEntities(text(posting.title));
-    if (title) out.title = title;
-    if (location) out.location = location;
-    const description = htmlToText(posting.description);
-    if (description) out.description = description;
-    if (postedAt !== undefined) out.postedAt = postedAt;
-    return out;
-  }
-  return {};
 }
 
 /**
@@ -394,8 +342,7 @@ export function createSitemapProvider({ robotsGate = robotsAllows } = {}) {
       if (delayRefusal) {
         throw new Error(`sitemap: ${name}: ${delayRefusal}; not fetching ${cfg.url.href}`);
       }
-      const paceMs = detailPaceMs(rootVerdict);
-      const paced = paceRequests(ctx, paceMs);
+      const paced = paceRequests(ctx, requestPaceMs(rootVerdict));
 
       const root = await readSitemap(paced, cfg.url);
       /** @type {string[]} */
@@ -458,39 +405,6 @@ export function createSitemapProvider({ robotsGate = robotsAllows } = {}) {
       if (locs.length > 0 && jobs.length === 0 && !(probing && root.kind === 'index')) {
         throw new Error(`sitemap: ${name}: ${locs.length} sitemap URLs but none matched job_path ${cfg.jobPath.source}; the site's URL scheme may have changed`);
       }
-      if (!cfg.fetchDetails || probing) return jobs;
-
-      const titleWanted = typeof ctx?.titleWanted === 'function' ? ctx.titleWanted : null;
-      const wanted = titleWanted ? jobs.filter((job) => titleWanted(job.title)) : jobs;
-      const candidates = wanted.slice(0, cfg.detailLimit);
-      if (wanted.length > candidates.length) {
-        warn(`${name}: ${wanted.length} postings qualify for detail enrichment; enriched ${candidates.length}, raise sitemap.detailLimit on this entry for the rest`);
-      }
-      let denied = 0;
-      // A retry must not come sooner than the host allows either.
-      const detailRetry = { baseDelayMs: paceMs, maxDelayMs: Math.max(8_000, paceMs) };
-      for (let i = 0; i < candidates.length; i++) {
-        const job = candidates[i];
-        try {
-          const detailUrl = new URL(job.url);
-          if (isSameSiteUrl(detailUrl, cfg.url)) {
-            const verdict = await robotsGate(detailUrl.href);
-            if (!verdict.allowed) {
-              denied++;
-            } else {
-              const html = await fetchTextWithRetry(paced, detailUrl.href, { redirect: 'error', timeoutMs: DETAIL_TIMEOUT_MS }, detailRetry);
-              const detail = parseJobPostingJsonLd(html);
-              if (detail.title) job.title = detail.title;
-              if (detail.location) job.location = detail.location;
-              if (detail.description) job.description = detail.description;
-              if (Number.isFinite(detail.postedAt)) job.postedAt = detail.postedAt;
-            }
-          }
-        } catch {
-          // The sitemap row stays as it is.
-        }
-      }
-      if (denied > 0) warn(`${name}: robots.txt disallows ${denied} detail page(s); those rows keep their sitemap title`);
       return jobs;
     },
   };

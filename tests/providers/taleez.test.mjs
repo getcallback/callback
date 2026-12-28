@@ -209,8 +209,6 @@ try {
     } else {
       fail(`parse listingIdentity = ${JSON.stringify(id)}`);
     }
-    if (row?.externalId === '586128') pass('parse: externalId is the posting id');
-    else fail(`parse externalId = ${JSON.stringify(row?.externalId)}`);
 
     // Taleez releases a posting again under a new slug: same id, new URL.
     const reslugged = { ...row, url: 'https://taleez.com/apply/data-engineer-paris-acme-cdi-1' };
@@ -234,7 +232,7 @@ try {
         { id: 1.5, label: 'Fractional id', slug: 'd' },
       ],
     }, 'Acme', 'acme');
-    if (noId.length === 4 && noId.every((j) => !('listingIdentity' in j) && !('externalId' in j))) {
+    if (noId.length === 4 && noId.every((j) => !('listingIdentity' in j))) {
       pass('parse: a row without a positive integer id keeps its URL but carries no listingIdentity');
     } else {
       fail(`parse unusable ids = ${JSON.stringify(noId)}`);

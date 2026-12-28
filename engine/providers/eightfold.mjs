@@ -235,7 +235,7 @@ function assembleLocation(p) {
  * @param {unknown} json
  * @param {{host: string, domain?: (string|null)}} tenant
  * @param {string} companyName
- * @returns {Array<{title: string, url: string, company: string, location: string, postedAt?: number, externalId?: string, requisitionId?: string}>}
+ * @returns {Array<{title: string, url: string, company: string, location: string, postedAt?: number, requisitionId?: string, _id?: string}>}
  */
 export function parseEightfoldResponse(json, tenant, companyName) {
   if (!json || typeof json !== 'object') return [];
@@ -268,7 +268,7 @@ export function parseEightfoldResponse(json, tenant, companyName) {
     }
     if (!url) continue;
 
-    /** @type {{title: string, url: string, company: string, location: string, postedAt?: number, externalId?: string, requisitionId?: string}} */
+    /** @type {{title: string, url: string, company: string, location: string, postedAt?: number, requisitionId?: string, _id?: string}} */
     const job = {
       title,
       url,
@@ -281,7 +281,7 @@ export function parseEightfoldResponse(json, tenant, companyName) {
     // Each id is coerced on its own, so a broken `id` does not hide `position_id`. ats_job_id is the employer's
     // requisition: several postings can share it, so it never stands in for the posting id.
     const ext = coerceId(p.id) ?? coerceId(p.position_id);
-    if (ext) job.externalId = ext;
+    if (ext) job._id = ext;
     const req = coerceId(p.ats_job_id);
     if (req) job.requisitionId = req;
 
@@ -522,9 +522,9 @@ export default {
 
         const jobs = parseEightfoldResponse(json, tenant, entry.name);
         read += jobs.length;
-        for (const job of jobs) {
+        for (const { _id, ...job } of jobs) {
           if (query !== null) {
-            const key = job.externalId ? `id:${job.externalId}` : `url:${job.url}`;
+            const key = _id ? `id:${_id}` : `url:${job.url}`;
             if (seen.has(key)) continue;
             seen.add(key);
           }

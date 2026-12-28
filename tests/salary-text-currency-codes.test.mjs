@@ -6,7 +6,6 @@ import {
   parseAnnualCompensation,
 } from '../engine/providers/_salary-text.mjs';
 import { parseHomerunSalary } from '../engine/providers/homerun.mjs';
-import { parseZohoSalary } from '../engine/providers/zoho-recruit.mjs';
 
 test('compensationCurrency ignores non-ISO uppercase 3-letter labels and maps RMB to CNY', () => {
   assert.equal(compensationCurrency('OTE: €60,000 - €70,000 per year'), 'EUR');
@@ -48,18 +47,9 @@ test('parseAmount Chinese path does not strip non-ISO 3-letter qualifiers', () =
   assert.deepEqual(parseAmount('年薪 60 至 80 万 RMB'), { min: 600000, max: 800000, mid: 700000 });
 });
 
-test('Homerun and Zoho salary parsers keep real currencies and fallbacks next to non-ISO labels', () => {
+test('the Homerun salary parser keeps a real currency next to a non-ISO label', () => {
   assert.deepEqual(
     parseHomerunSalary('OTE: €60000 to €70000 per year'),
     { min: 60000, max: 70000, currency: 'EUR' },
   );
-  assert.deepEqual(
-    parseZohoSalary('OTE: $150,000 - $180,000 USD', 'CAD'),
-    { min: 150000, max: 180000, currency: 'USD' },
-  );
-  assert.deepEqual(
-    parseZohoSalary('$70,000 - $90,000 (FTE)', 'CAD'),
-    { min: 70000, max: 90000, currency: 'CAD' },
-  );
-  assert.equal(parseZohoSalary('100k NET', 'USD'), null);
 });

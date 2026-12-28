@@ -228,7 +228,6 @@ export function parseJobicyResponse(json, defaultCompany = 'Jobicy') {
         company,
         location,
         isRemote: true,
-        ...(typeof j.jobDescription === 'string' ? { description: j.jobDescription } : {}),
         postedAt,
       };
     })

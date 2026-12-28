@@ -12,18 +12,11 @@
  * @property {string} location May be empty.
  * @property {'remote' | 'hybrid' | 'onsite'} [workplaceType]
  *   Only from a field of its own (`_workplace-type.mjs` normalizes it), never from the location text or `isRemote`.
- * @property {string[]} [locations] The places as the source lists them, one per entry, without "Remote".
- *   Omitted when empty.
- * @property {string} [country] The source's country code, trimmed but otherwise as given. We Work Remotely gives a flag,
- *   read as its ISO code.
- * @property {string} [description] Only when the list already carries it, or when a board opts into `fetchDetails`:
- *   the scanner makes no extra request per job for it.
+ * @property {string} [description] Only when the list already carries it, and only for a board that `boardOfPosting()` in
+ *   confirm-at-employer.mjs knows: agent/pay-range.mjs looks in it for the pay of similar jobs. Nothing else reads it.
  * @property {'full_time'|'part_time'|'contract'|'temporary'|'internship'} [employmentType]
  *   Only from a field of its own. Spread `...employmentTypeField(raw)` from `_employment-type.mjs`: it omits a value that
  *   names no known type ("Volunteer", "Permanent"). Written to scan-history.tsv.
- * @property {string} [department] Only from a field of its own. Spread `...departmentTeamFields(department, team)` from
- *   `_department-team.mjs`. Several departments (Greenhouse) are sorted and joined with " · ".
- * @property {string} [team]     As `department`: Ashby `team`, Lever `categories.team`.
  * @property {number} [postedAt] Epoch ms when the posting was published. scan-ats-full.mjs filters by it.
  * @property {number} [minAgeDays] The least age in days, only when postedAt is absent and the source says something like
  *   Workday's "Posted 30+ Days Ago" (30). The age filters of scan.mjs use it.
@@ -33,8 +26,6 @@
  *   `period` is 'hour' | 'day' | 'week' | 'month' | 'year' as posted, omitted for others such as '2 WEEK'.
  *   `posted` holds the bounds as posted in that period: not per year, and a missing bound stays missing.
  *   `currency` is what the source says, mostly upper-cased, and not checked against ISO. `''` or absent when it says none.
- * @property {string} [externalId] The hiring system's own id of this POSTING. Unique in that system, not across employers.
- *   Never put a requisition id here: several postings share one. The scanner does not read it.
  * @property {{ats_provider: string, board_slug: string, posting_id: string}} [listingIdentity]
  *   Which system, which board, which posting (docs/listing-fingerprint.md). scan.mjs also finds duplicates by it, so one
  *   posting at two URLs is one row, and writes it to scan-history.tsv as `listing_key`.

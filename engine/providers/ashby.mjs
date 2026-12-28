@@ -7,10 +7,8 @@
 import { fetchJsonWithRetry, fetchTextWithRetry, providerInfo } from './_http.mjs';
 import { coerceId } from './_ids.mjs';
 import { assertTrustedUrl, safeEncodeURIComponent } from './_safe-url.mjs';
-import { departmentTeamFields } from './_department-team.mjs';
 import { employmentTypeField } from './_employment-type.mjs';
 import { workplaceField } from './_workplace-type.mjs';
-import { isWorkModelOnly } from './greenhouse.mjs';
 import { toEpochMs } from './_dates.mjs';
 
 // verify-portals.mjs probes Ashby boards with it too, so both read the same board.
@@ -277,26 +275,6 @@ export function parseEmbedAppData(html) {
 import { hasWholeWord as containsWholeWord } from './_country.mjs';
 
 /**
- * The places of a job, each once, without "Remote".
- *
- * @param {any} j
- * @returns {string[]}
- */
-export function resolvePlaces(j) {
-  const places = [];
-  const primary = typeof j?.location === 'string' ? j.location.trim() : '';
-  if (primary && !isWorkModelOnly(primary)) places.push(primary);
-  if (Array.isArray(j?.secondaryLocations)) {
-    for (const s of j.secondaryLocations) {
-      if (!s || typeof s !== 'object') continue;
-      const sec = typeof s.location === 'string' ? s.location.trim() : '';
-      if (sec && !isWorkModelOnly(sec) && !places.includes(sec)) places.push(sec);
-    }
-  }
-  return places;
-}
-
-/**
  * Everything a location filter can match on. `location` often names a region ("England") and not the country, and a
  * remote role keeps its office city there, so the country, each secondary location and "Remote" are added.
  *
@@ -375,16 +353,13 @@ async function fetchFromEmbed(entry, ctx) {
       workplaceType: p.workplaceType,
       isRemote: p.isRemote,
     };
-    const location = formatLocation(locInput);
-    const places = resolvePlaces(locInput);
     // A lone surrogate in the id would make encodeURIComponent throw and lose the whole board.
     const encodedId = safeEncodeURIComponent(id);
     return {
       title: p.title || '',
       url: encodedId === null ? '' : `https://${EMBED_HOST}/${encodedSlug}/${encodedId}`,
       company: entry.name,
-      location,
-      ...(places.length > 0 ? { locations: places } : {}),
+      location: formatLocation(locInput),
       ...workplaceField(p.workplaceType),
       // The embed page has no description and no date, and its pay is only a text whose bare "$" names no currency.
       ...employmentTypeField(p.employmentType),
@@ -445,27 +420,21 @@ export default {
     }
     const jobs = json.jobs;
     const boardSlug = new URL(apiUrl).pathname.match(/^\/posting-api\/job-board\/([^/]+)\/?$/)?.[1] || '';
-    return jobs.filter(Boolean).map(/** @param {any} j */ (j) => {
-      const places = resolvePlaces(j);
-      return {
-        title: j.title || '',
-        url: j.jobUrl || '',
-        company: entry.name,
-        listingIdentity: boardSlug && typeof j.id === 'string' && j.id.trim()
-          ? { ats_provider: 'ashby', board_slug: boardSlug, posting_id: j.id }
-          : undefined,
-        // Ashby gives no requisition id of the employer, so requisitionId stays unset.
-        externalId: coerceId(j.id),
-        location: formatLocation(j),
-        ...(places.length > 0 ? { locations: places } : {}),
-        description: typeof j.descriptionPlain === 'string' ? j.descriptionPlain : '',
-        salary: parseCompensation(j),
-        postedAt: toEpochMs(j.publishedAt),
-        ...workplaceField(j.workplaceType),
-        // "FullTime" | "PartTime" | "Intern" | "Contract" | "Temporary".
-        ...employmentTypeField(j.employmentType),
-        ...departmentTeamFields(j.department, j.team),
-      };
-    });
+    return jobs.filter(Boolean).map(/** @param {any} j */ (j) => ({
+      title: j.title || '',
+      url: j.jobUrl || '',
+      company: entry.name,
+      // Ashby gives no requisition id of the employer, so requisitionId stays unset.
+      listingIdentity: boardSlug && typeof j.id === 'string' && j.id.trim()
+        ? { ats_provider: 'ashby', board_slug: boardSlug, posting_id: j.id }
+        : undefined,
+      location: formatLocation(j),
+      description: typeof j.descriptionPlain === 'string' ? j.descriptionPlain : '',
+      salary: parseCompensation(j),
+      postedAt: toEpochMs(j.publishedAt),
+      ...workplaceField(j.workplaceType),
+      // "FullTime" | "PartTime" | "Intern" | "Contract" | "Temporary".
+      ...employmentTypeField(j.employmentType),
+    }));
   },
 };

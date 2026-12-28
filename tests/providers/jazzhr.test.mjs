@@ -55,24 +55,6 @@ try {
   if (jobs[1].url === 'https://exampleco.applytojob.com/apply/B2/Analyst') pass('pins posting URLs to the board host');
   else fail('URL pinning failed');
 
-  const detail = `<script type="application/ld+json">${JSON.stringify({ '@type': 'JobPosting', title: 'Learning & Development Designer', description: '<p>Build &amp; deliver courses.</p>', datePosted: '2026-08-30', jobLocation: { address: { addressLocality: 'Toronto', addressRegion: 'ON', addressCountry: 'CA' } } })}</script>`;
-  // The list page already has a location, so the detail page only adds the description and date.
-  const enriched = mod.parseJazzHRDetail(detail, { ...jobs[0] });
-  if (enriched.description === 'Build & deliver courses.' && enriched.postedAt && enriched.location === 'Toronto, ON') pass('parses JSON-LD description and date, keeps existing list location');
-  else fail(`detail parse failed ${JSON.stringify(enriched)}`);
-
-  // A sparser detail location must not replace a fuller list one.
-  const sparseDetail = `<script type="application/ld+json">${JSON.stringify({ '@type': 'JobPosting', title: 'Berlin Role', jobLocation: { address: { addressLocality: 'Berlin' } } })}</script>`;
-  const fullerListJob = { title: 'Berlin Role', url: `${board}/D4/Berlin-Role`, company: 'Example Co', location: 'Berlin, Berlin, Germany' };
-  const notOverwritten = mod.parseJazzHRDetail(sparseDetail, { ...fullerListJob });
-  if (notOverwritten.location === 'Berlin, Berlin, Germany') pass('list location wins over a sparser detail location');
-  else fail(`list location was overwritten: ${JSON.stringify(notOverwritten)}`);
-
-  const emptyListJob = { title: 'Berlin Role', url: `${board}/D4/Berlin-Role`, company: 'Example Co', location: '' };
-  const filledIn = mod.parseJazzHRDetail(sparseDetail, { ...emptyListJob });
-  if (filledIn.location === 'Berlin') pass('empty list location is filled in from detail page');
-  else fail(`empty list location was not filled in: ${JSON.stringify(filledIn)}`);
-
   if (mod.parseJazzHRList('', board, 'X').length === 0 && mod.parseJazzHRList('<html>no openings</html>', board, 'X').length === 0) pass('empty/contentless board returns []');
   else fail('empty board failed');
 
@@ -87,28 +69,14 @@ try {
   else fail(`no-title card was not skipped ${JSON.stringify(skipped)}`);
 
   const calls = [];
-  const delays = [];
-  const ctx = {
+  const fetched = await provider.fetch({ name: 'Example Co', careers_url: board }, {
     fetchText: async (url, opts) => {
       calls.push({ url, opts });
-      return calls.length === 1 ? list : detail;
-    },
-    sleep: async (ms) => { delays.push(ms); },
-  };
-  const fetched = await provider.fetch({ name: 'Example Co', careers_url: board, jazzhr: { fetchDetails: true, detailLimit: 2 } }, ctx);
-  if (fetched.length === 2 && calls.length === 3 && calls.every((c) => c.opts.redirect === 'error') && delays.length === 1 && delays[0] === 200) pass('fetches details with redirect:error and 200ms pacing');
-  else fail(`fetch contract failed ${JSON.stringify({ calls, delays })}`);
-
-  const probeCalls = [];
-  await provider.fetch({ name: 'Example Co', careers_url: board, jazzhr: { fetchDetails: true } }, {
-    maxPages: 1,
-    fetchText: async (url, opts) => {
-      probeCalls.push({ url, opts });
       return list;
     },
   });
-  if (probeCalls.length === 1) pass('probe skips optional detail requests');
-  else fail('probe detail request was not skipped');
+  if (fetched.length === 2 && calls.length === 1 && calls[0].url === board && calls[0].opts.redirect === 'error') pass('one request, with redirect:error, reads the whole board');
+  else fail(`fetch contract failed ${JSON.stringify(calls)}`);
 
   let guarded = false;
   let guardCalls = 0;

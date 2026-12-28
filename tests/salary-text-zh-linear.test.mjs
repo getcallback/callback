@@ -1,11 +1,10 @@
-// The "N薪" month count must be read in linear time: Zoho Recruit, Homerun and d.vinci pass free text salary
-// fields to parseAnnualCompensation.
+// The "N薪" month count must be read in linear time: Homerun passes a free text salary field to
+// parseAnnualCompensation.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { parseAmount, parseAnnualCompensation } from '../engine/providers/_salary-text.mjs';
-import { parseZohoSalary } from '../engine/providers/zoho-recruit.mjs';
 
 // Ten times the input may take ten times as long. The large run must also pass one second, for slow runners.
 function assertLinear(label, read, build, small = 5000, large = 50000) {
@@ -24,7 +23,6 @@ function assertLinear(label, read, build, small = 5000, large = 50000) {
 test('a long run of digits in a Chinese salary string is read in linear time', () => {
   assertLinear('digits after 年薪', parseAnnualCompensation, (n) => `年薪 ${'1'.repeat(n)}`);
   assertLinear('digits after a month count', parseAnnualCompensation, (n) => `13薪 ${'1'.repeat(n)}x`);
-  assertLinear('digits in a Zoho salary field', (text) => parseZohoSalary(text), (n) => `年薪 ${'1'.repeat(n)}`);
   assertLinear('separators before the digits', parseAmount, (n) => `年薪 ${'·'.repeat(n)}1`);
 });
 

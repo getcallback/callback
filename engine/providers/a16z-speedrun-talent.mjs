@@ -14,7 +14,7 @@ import { maxPagesOf } from './_config-utils.mjs';
 //   { jobs: [{ id, title, company, url, location, remote, published_at, … }], total, page, page_size, total_pages }
 // 50 jobs a page, and `page` starts at 0. An entry can raise `max_pages`, or narrow the feed with `q:`.
 //
-// The list has neither the employer's link nor the text of the job. A detail read of /api/v1/jobs/<id> adds both.
+// The list does not have the employer's link. A detail read of /api/v1/jobs/<id> has it.
 //
 //   a16z_speedrun_talent:
 //     filters: { scope: everywhere, fn: engineering, wp: remote, sen: [senior, staff, _], posted: 7d }
@@ -193,7 +193,7 @@ function salaryOf(j) {
  *
  * @param {any} j
  * @param {string} [fallbackCompany]
- * @returns {{ title: string, url: string, company: string, location: string, workplaceType?: 'remote' | 'hybrid' | 'onsite', postedAt?: number, externalId?: string, salary?: object } | null}
+ * @returns {{ title: string, url: string, company: string, location: string, workplaceType?: 'remote' | 'hybrid' | 'onsite', postedAt?: number, salary?: object } | null}
  */
 export function normalizeSpeedrunJob(j, fallbackCompany) {
   if (!j || typeof j !== 'object') return null;
@@ -223,40 +223,36 @@ export function normalizeSpeedrunJob(j, fallbackCompany) {
   const base = typeof j.location === 'string' ? j.location.trim() : '';
   const location = [base, j.remote === true ? 'Remote' : ''].filter(Boolean).join(', ');
 
-  /** @type {{ title: string, url: string, company: string, location: string, workplaceType?: 'remote' | 'hybrid' | 'onsite', postedAt?: number, externalId?: string, salary?: object }} */
+  /** @type {{ title: string, url: string, company: string, location: string, workplaceType?: 'remote' | 'hybrid' | 'onsite', postedAt?: number, salary?: object }} */
   const job = { title, url, company, location };
   // "Remote", "Hybrid", "OnSite", "Onsite" or null.
   Object.assign(job, workplaceField(j.workplace_type));
   const postedAt = toEpochMs(j.published_at);
   if (postedAt !== undefined) job.postedAt = postedAt;
-  const externalId = coerceId(j.id);
-  if (externalId) job.externalId = externalId;
   const salary = salaryOf(j);
   if (salary) job.salary = salary;
   return job;
 }
 
 /**
- * Adds the text and the employer's own address. A detail that fails leaves the job as the list gave it.
- * @param {Array<any>} jobs
+ * Adds the employer's own address. A detail that fails leaves the job as the list gave it.
+ * @param {Array<{ id: string | undefined, job: any }>} rows
  * @param {number} limit
  * @param {any} ctx
  * @param {string} [name]
  */
-async function enrichFromDetails(jobs, limit, ctx, name) {
+async function enrichFromDetails(rows, limit, ctx, name) {
   // An id with a broken character cannot go into an address.
-  const due = jobs.filter((job) => job.externalId && safeEncodeURIComponent(job.externalId) !== null).slice(0, limit);
+  const due = rows.filter(({ id }) => id && safeEncodeURIComponent(id) !== null).slice(0, limit);
   let failed = 0;
   for (let i = 0; i < due.length; i += DETAIL_BATCH) {
     if (i > 0) await sleep(INTER_BATCH_DELAY_MS, ctx);
-    await Promise.all(due.slice(i, i + DETAIL_BATCH).map(async (job) => {
+    await Promise.all(due.slice(i, i + DETAIL_BATCH).map(async ({ id, job }) => {
       try {
-        const url = `${FEED_BASE}/${safeEncodeURIComponent(job.externalId)}?${new URLSearchParams({ source: 'callback' })}`;
+        const url = `${FEED_BASE}/${safeEncodeURIComponent(id)}?${new URLSearchParams({ source: 'callback' })}`;
         const json = await fetchJsonWithRetry(ctx, assertFeedUrl(url), { redirect: 'error' });
         const detail = json?.job;
         if (!detail || typeof detail !== 'object' || detail.status === 'closed') return;
-        const text = typeof detail.description_text === 'string' ? detail.description_text.trim() : '';
-        if (text) job.description = text;
         const apply = applyUrlOf(detail);
         if (apply) job.url = apply;
       } catch {
@@ -266,7 +262,7 @@ async function enrichFromDetails(jobs, limit, ctx, name) {
   }
   if (failed) {
     const label = typeof name === 'string' && name ? name : 'a16z speedrun talent network';
-    console.error(`⚠️  a16z-speedrun-talent: ${label} — ${failed} of ${due.length} job details not read; those jobs keep the list's fields`);
+    console.error(`⚠️  a16z-speedrun-talent: ${label} — ${failed} of ${due.length} job details not read; those jobs keep the feed's own link`);
   }
 }
 
@@ -301,6 +297,7 @@ export default {
     const { fetchDetails, detailLimit } = resolveDetails(entry);
     const fallbackCompany = entry?.name;
     const out = [];
+    const rows = [];
 
     for (let page = 0; page < pagesToFetch; page++) {
       const params = new URLSearchParams({ page: String(page), source: 'callback' });
@@ -324,7 +321,9 @@ export default {
       }
       for (const j of json.jobs) {
         const normalized = normalizeSpeedrunJob(j, fallbackCompany);
-        if (normalized) out.push(normalized);
+        if (!normalized) continue;
+        out.push(normalized);
+        rows.push({ id: coerceId(j.id), job: normalized });
       }
       // The feed's total_pages decides, not a short page: a job deleted during the walk makes a page of 49. Only without a
       // usable total_pages (0 next to real jobs is not one) does a short page end the walk.
@@ -334,7 +333,7 @@ export default {
       } else if (json.jobs.length < PER_PAGE) {
         break;
       }
-      if (!probing && page + 1 >= maxPages && Number.isInteger(json.total_pages) && json.total_pages > maxPages) {
+      if (!probing && page + 1 >= maxPages) {
         const name = typeof fallbackCompany === 'string' && fallbackCompany ? fallbackCompany : 'a16z speedrun talent network';
         console.error(
           `⚠️  a16z-speedrun-talent: ${name} truncated at max_pages=${maxPages} (${out.length} of ${Number.isInteger(json.total) ? json.total : 'many'} jobs) — raise max_pages on this entry or narrow with q: for more`,
@@ -343,7 +342,7 @@ export default {
       }
     }
 
-    if (fetchDetails && !probing) await enrichFromDetails(out, detailLimit, ctx, fallbackCompany);
+    if (fetchDetails && !probing) await enrichFromDetails(rows, detailLimit, ctx, fallbackCompany);
     return out;
   },
 };

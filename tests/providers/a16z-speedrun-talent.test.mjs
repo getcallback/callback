@@ -20,9 +20,8 @@ try {
   if (full && full.title === 'Founding Engineer'
       && full.url === 'https://speedrun-talent-network.com/jobs/founding-engineer-light-abc123'
       && full.company === 'Light' && full.location === 'New York, NY'
-      && full.postedAt === Date.parse('2026-07-01T12:00:00.000Z')
-      && full.externalId === 'job-abc123') {
-    pass('normalizeSpeedrunJob maps title/url/company/location + published_at → postedAt + id → externalId');
+      && full.postedAt === Date.parse('2026-07-01T12:00:00.000Z')) {
+    pass('normalizeSpeedrunJob maps title/url/company/location + published_at → postedAt');
   } else {
     fail(`normalizeSpeedrunJob full row = ${JSON.stringify(full)}`);
   }
@@ -58,15 +57,6 @@ try {
     pass('normalizeSpeedrunJob falls back company → entry name → "a16z speedrun talent network"');
   } else {
     fail(`normalizeSpeedrunJob company fallbacks = ${JSON.stringify({ a: coEntry?.company, b: coDefault?.company, c: coBlank?.company })}`);
-  }
-
-  const noId = normalizeSpeedrunJob({ title: 'T', url: 'https://speedrun-talent-network.com/jobs/ni' });
-  const blankId = normalizeSpeedrunJob({ title: 'T', url: 'https://speedrun-talent-network.com/jobs/bi', id: '   ' });
-  const objId = normalizeSpeedrunJob({ title: 'T', url: 'https://speedrun-talent-network.com/jobs/oi', id: {} });
-  if (noId && !('externalId' in noId) && blankId && !('externalId' in blankId) && objId && !('externalId' in objId)) {
-    pass('normalizeSpeedrunJob omits externalId when id is absent / blank / non-string');
-  } else {
-    fail(`normalizeSpeedrunJob externalId presence = ${JSON.stringify({ noId, blankId, objId })}`);
   }
 
   const noDate = normalizeSpeedrunJob({ title: 'T', url: 'https://speedrun-talent-network.com/jobs/nd', published_at: null });
@@ -122,12 +112,6 @@ try {
     pass('fetch() paginates 0-based with source=callback + q passthrough, stops after total_pages, drops invalid rows');
   } else {
     fail(`fetch() = ${JSON.stringify({ calls, count: jobs.length })}`);
-  }
-
-  if (jobs[0].externalId === 'job-0' && jobs[51].externalId === 'job-51') {
-    pass('fetch() carries the feed id through as externalId');
-  } else {
-    fail(`fetch() externalId = ${JSON.stringify({ first: jobs[0]?.externalId, last: jobs[51]?.externalId })}`);
   }
 
   const capCalls = [];
@@ -249,12 +233,14 @@ try {
       },
     };
     const jobs = await provider.fetch({ max_pages: 6 }, ctx);
-    return { pages: calls.join(','), jobs: jobs.length };
+    return { pages: calls.join(','), jobs: jobs.length, cut: jobs.truncated?.reason };
   };
   const absent = await sweep(undefined);
   const zero = await sweep(0);
   const negative = await sweep(-1);
   const matchesAbsent = (r) => r.pages === absent.pages && r.jobs === absent.jobs;
+  if (absent.cut === 'page-cap') pass('fetch() marks a feed cut at max_pages also when it gives no total_pages');
+  else fail(`cut without total_pages = ${JSON.stringify(absent)}`);
   if (absent.pages === '0,1,2,3,4,5' && absent.jobs === 300 && matchesAbsent(zero) && matchesAbsent(negative)) {
     pass('fetch() treats total_pages 0 and -1 as absent, sweeping identically to a feed that omits the field');
   } else {
@@ -550,13 +536,13 @@ try {
   const detailJobs = Array.from({ length: 12 }, (_, i) => ({ id: `d-${i}`, title: `D${i}`, url: srUrl(i), company: 'Co' }));
   const detailFor = (id) => {
     const i = Number(id.slice(2));
-    if (i === 0) return { status: 'open', description_text: '  Build things.  ', apply: { kind: 'external', url: 'https://boards.greenhouse.io/acme/jobs/1' } };
-    if (i === 1) return { status: 'open', description_text: 'Onsite apply.', apply: { kind: 'onsite', url: srUrl(1) } };
-    if (i === 2) return { status: 'open', description_text: 'Hands off to speedrun.', apply: { kind: 'external', url: 'https://speedrun-talent-network.com/go/2' } };
-    if (i === 3) return { status: 'open', description_text: 'Insecure.', apply: { kind: 'external', url: 'http://jobs.acme.example/3' } };
-    if (i === 4) return { status: 'closed', description_text: null, apply: null };
-    if (i === 5) return { status: 'open', description_text: '   ', apply: { kind: 'external', url: 'not a url' } };
-    return { status: 'open', description_text: `Text ${i}`, apply: { kind: 'external', url: `https://jobs.acme.example/${i}` } };
+    if (i === 0) return { status: 'open', apply: { kind: 'external', url: 'https://boards.greenhouse.io/acme/jobs/1' } };
+    if (i === 1) return { status: 'open', apply: { kind: 'onsite', url: srUrl(1) } };
+    if (i === 2) return { status: 'open', apply: { kind: 'external', url: 'https://speedrun-talent-network.com/go/2' } };
+    if (i === 3) return { status: 'open', apply: { kind: 'external', url: 'http://jobs.acme.example/3' } };
+    if (i === 4) return { status: 'closed', apply: null };
+    if (i === 5) return { status: 'open', apply: { kind: 'external', url: 'not a url' } };
+    return { status: 'open', apply: { kind: 'external', url: `https://jobs.acme.example/${i}` } };
   };
   const detailRun = async (entryExtra, { failId, probe } = {}) => {
     const calls = [];
@@ -589,7 +575,7 @@ try {
   };
 
   const noDetails = await detailRun({});
-  if (noDetails.detailCalls.length === 0 && noDetails.rows.every((r) => !('description' in r) && r.url.startsWith('https://speedrun-talent-network.com/jobs/')))
+  if (noDetails.detailCalls.length === 0 && noDetails.rows.every((r) => r.url.startsWith('https://speedrun-talent-network.com/jobs/')))
     pass('fetch() reads no job detail unless fetchDetails is true');
   else fail(`default detail calls = ${noDetails.detailCalls.length}`);
 
@@ -603,22 +589,19 @@ try {
 
   const withDetails = await detailRun({ a16z_speedrun_talent: { fetchDetails: true, detailLimit: 8 } }, { failId: 'd-6' });
   const byTitle = Object.fromEntries(withDetails.rows.map((r) => [r.title, r]));
-  if (byTitle.D0.url === 'https://boards.greenhouse.io/acme/jobs/1' && byTitle.D0.description === 'Build things.' && byTitle.D0.externalId === 'd-0')
-    pass('fetch() with fetchDetails sets url to the employer apply url and description to description_text, keeping externalId');
+  if (byTitle.D0.url === 'https://boards.greenhouse.io/acme/jobs/1')
+    pass('fetch() with fetchDetails sets url to the employer apply url');
   else fail(`detail row = ${JSON.stringify(byTitle.D0)}`);
   if ([1, 2, 3, 4, 5].every((i) => byTitle[`D${i}`].url === srUrl(i)))
     pass('fetch() keeps the feed url for an onsite apply, a speedrun-host apply, an http apply, a closed role and an invalid apply url');
   else fail(`kept urls = ${JSON.stringify([1, 2, 3, 4, 5].map((i) => byTitle[`D${i}`].url))}`);
-  if (byTitle.D1.description === 'Onsite apply.' && !('description' in byTitle.D4) && !('description' in byTitle.D5))
-    pass('fetch() sets no description for a closed role or a blank description_text');
-  else fail(`descriptions = ${JSON.stringify([byTitle.D1.description, byTitle.D4.description, byTitle.D5.description])}`);
-  if (withDetails.detailCalls.length === 8 && !('description' in byTitle.D8) && byTitle.D8.url === srUrl(8)
+  if (withDetails.detailCalls.length === 8 && byTitle.D8.url === srUrl(8)
       && withDetails.detailCalls.every((u) => new URL(u).searchParams.get('source') === 'callback' && new URL(u).origin === 'https://speedrun-talent-network.com'))
     pass('fetch() reads at most detailLimit details, with source=callback, on the feed host');
   else fail(`detailLimit calls = ${withDetails.detailCalls.length}`);
   if (withDetails.peak === 5 && withDetails.rows.length === 12) pass('fetch() reads details five at a time');
   else fail(`detail concurrency peak = ${withDetails.peak}`);
-  if (byTitle.D6.url === srUrl(6) && !('description' in byTitle.D6) && byTitle.D7.url === 'https://jobs.acme.example/7'
+  if (byTitle.D6.url === srUrl(6) && byTitle.D7.url === 'https://jobs.acme.example/7'
       && withDetails.warnings.length === 1 && withDetails.warnings[0].includes('1 of 8 job details not read'))
     pass('fetch() keeps a job as listed and warns once when its detail fails, and still reads the others');
   else fail(`failed detail = ${JSON.stringify({ d6: byTitle.D6, d7: byTitle.D7.url, warnings: withDetails.warnings })}`);

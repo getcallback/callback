@@ -1,7 +1,6 @@
 // @ts-check
 import { tagText } from './_html-entities.mjs';
 import { fetchTextWithRetry, resolveDefaultTimeoutMs, sleep } from './_http.mjs';
-import { isWorkModelOnly } from './greenhouse.mjs';
 import { markTruncated } from '../lib/board-truncation.mjs';
 import { SUBDOMAIN_RESERVED_LABELS } from '../lib/ats-board-url.mjs';
 import { toEpochMs } from './_dates.mjs';
@@ -182,7 +181,8 @@ function resolvePlaces(item) {
 }
 
 // `remoteStatus` is `fully` or `temporary` for remote work, also on postings that name a city.
-function resolveLocation(item, places) {
+function resolveLocation(item) {
+  const places = resolvePlaces(item);
   const status = tagText(item, 'remoteStatus').toLowerCase();
   const remote = (status === 'fully' || status === 'temporary') && !places.some((p) => /\bremote\b/i.test(p));
   return [...places, remote ? 'Remote' : ''].filter(Boolean).join(' · ');
@@ -194,7 +194,7 @@ function resolveLocation(item, places) {
  *
  * @param {string} xml
  * @param {string} [defaultCompany]
- * @returns {Array<{title: string, url: string, company: string, location: string, locations?: string[], postedAt?: number}>}
+ * @returns {Array<{title: string, url: string, company: string, location: string, postedAt?: number}>}
  */
 export function parseTeamtailorFeed(xml, defaultCompany = 'Teamtailor') {
   if (typeof xml !== 'string') return [];
@@ -211,15 +211,11 @@ export function parseTeamtailorFeed(xml, defaultCompany = 'Teamtailor') {
     if (!title) continue;
 
     const postedAt = toEpochMs(tagText(item, 'pubDate'));
-    const places = resolvePlaces(item);
-    // `locations` holds places only: "Remote" stays in the text of `location`.
-    const locations = places.filter((p) => !isWorkModelOnly(p));
     const job = {
       title,
       company,
-      location: resolveLocation(item, places),
+      location: resolveLocation(item),
       url,
-      ...(locations.length > 0 ? { locations } : {}),
     };
     if (postedAt !== undefined) job.postedAt = postedAt;
     jobs.push(job);

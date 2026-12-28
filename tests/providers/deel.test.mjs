@@ -1,5 +1,4 @@
-// jobs.deel.com boards carry the inventory in the Next.js RSC payload, and each description as a `$<hex>`
-// reference to a length prefixed text row. A missing container must throw; an empty one is [].
+// jobs.deel.com boards carry the inventory in the Next.js RSC payload. A missing container must throw; an empty one is [].
 import { pass, fail, ROOT } from '../helpers.mjs';
 import { join } from 'path';
 import { pathToFileURL } from 'url';
@@ -33,20 +32,19 @@ function posting(over = {}) {
   };
 }
 
-function boardStream(postings, texts = { 1: 'a' }) {
-  const rows = [
+function boardStream(postings) {
+  return [
     '0:["$","$L1",null,{}]',
     ':HL["/_next/static/css/x.css","style"]',
     `2:{"orgSlug":"acme","jobPostings":${JSON.stringify(postings)},"orgSlug":"acme"}`,
-  ];
-  for (const [, html] of Object.entries(texts)) rows.push(textRow('1a', html));
-  return rows.join('\n') + '\n';
+    textRow('1a', '<p>Café — 日本語</p>'),
+  ].join('\n') + '\n';
 }
 
 try {
   const mod = await import(pathToFileURL(join(ROOT, 'engine/providers/deel.mjs')).href);
   const deel = mod.default;
-  const { parseDeelBoard, readFlightStream, readTextRows } = mod;
+  const { parseDeelBoard } = mod;
 
   if (deel.id === 'deel') pass('deel.id is "deel"');
   else fail(`deel.id is ${JSON.stringify(deel.id)}`);
@@ -81,40 +79,18 @@ try {
     pass('deel.detect() returns null for null / non-string / missing careers_url (no throw)');
   } else fail('deel.detect() should treat junk careers_url as missing');
 
-  const multi = 'Café ’résumé’ — 日本語';
-  const stream = boardStream([posting()], { 1: `<p>${multi}</p>` });
-  const texts = readTextRows(readFlightStream(pageWith(stream)));
-  if (texts.get('1a') === `<p>${multi}</p>`) pass('readTextRows() honours the UTF-8 byte length of a text row (multi-byte payload intact)');
-  else fail(`readTextRows() 1a = ${JSON.stringify(texts.get('1a'))}`);
-
-  // With and without the newline: the second row's id must not take in the separator.
-  for (const [label, sep] of [['newline-separated', '\n'], ['adjacent', '']]) {
-    const two = readTextRows(`${textRow('1a', '<p>first</p>')}${sep}${textRow('1b', `<p>${multi}</p>`)}${sep}`);
-    if (two.get('1a') === '<p>first</p>' && two.get('1b') === `<p>${multi}</p>`) pass(`readTextRows() reads two ${label} text rows`);
-    else fail(`readTextRows() ${label}: ${JSON.stringify([...two])}`);
-  }
-  const twoRowBoard = pageWith([
-    `2:{"orgSlug":"acme","jobPostings":${JSON.stringify([posting({ richtextDescription: '$1b' })])}}`,
-    textRow('1a', '<p>first</p>'),
-    textRow('1b', '<p>second</p>'),
-  ].join('\n') + '\n');
-  const [second] = parseDeelBoard(twoRowBoard, { slug: 'acme', company: 'Acme' });
-  if (second?.description === 'second') pass('parseDeelBoard() resolves a description stored in the second of two text rows');
-  else fail(`second-row description = ${JSON.stringify(second?.description)}`);
-
   const html = pageWith(boardStream([
     posting(),
     posting({
       id: '22222222-2222-4222-8222-222222222222',
       title: '  Remote Presales Engineer  ',
-      richtextDescription: '<b>inline</b>',
       job: { workArrangementEnum: 'REMOTE', jobLocations: [{ location: { name: 'Ohio', country: { name: 'United States' } } }, { location: { name: 'Austin, United States', country: { name: 'United States' } } }] },
       jobPostingPublications: [{ currentState: { stateSlug: 'draft', createdAt: '2026-01-01T00:00:00.000Z' } }],
     }),
     posting({ id: '33333333-3333-4333-8333-333333333333', title: '   ' }), // blank title → dropped
     posting({ id: undefined, title: 'No id' }),                              // no id → dropped
     null,                                                                    // junk row → dropped
-  ], { 1: `<p>${multi}</p>` }));
+  ]));
   const jobs = parseDeelBoard(html, { slug: 'acme', company: 'Acme' });
 
   if (jobs.length === 2) pass('parseDeelBoard() drops rows missing a title or id and keeps the rest');
@@ -122,9 +98,8 @@ try {
 
   const [a, b] = jobs;
   if (a.url === 'https://jobs.deel.com/acme/job-details/11111111-1111-4111-8111-111111111111/overview'
-      && a.company === 'Acme' && a.title === 'Solutions Engineer'
-      && a.externalId === '11111111-1111-4111-8111-111111111111') {
-    pass('parseDeelBoard() builds the canonical posting URL, company, title and externalId');
+      && a.company === 'Acme' && a.title === 'Solutions Engineer') {
+    pass('parseDeelBoard() builds the canonical posting URL, company and title');
   } else fail(`parseDeelBoard() row 0 = ${JSON.stringify(a)}`);
 
   if (a.location === 'New York, United States') pass('parseDeelBoard() appends the country to a location that lacks it');
@@ -142,17 +117,8 @@ try {
   if (b.postedAt === Date.parse('2026-09-01T10:00:00.000Z')) pass('parseDeelBoard() falls back to createdAt when no published state exists');
   else fail(`fallback postedAt = ${b.postedAt}`);
 
-  if (a.description === `${multi}`) pass('parseDeelBoard() resolves a $-reference description from the text rows (HTML → text)');
-  else fail(`description = ${JSON.stringify(a.description)}`);
-  if (b.description === 'inline') pass('parseDeelBoard() accepts an inline description string');
-  else fail(`inline description = ${JSON.stringify(b.description)}`);
-
   if (!('salary' in a)) pass('parseDeelBoard() leaves salary off (amounts carry no pay interval)');
   else fail('salary must not be inferred without an interval');
-
-  const dangling = parseDeelBoard(pageWith(boardStream([posting({ richtextDescription: '$ff' })])), { slug: 'acme', company: 'Acme' });
-  if (dangling.length === 1 && !('description' in dangling[0])) pass('parseDeelBoard() keeps a posting whose description reference is missing');
-  else fail(`dangling ref row = ${JSON.stringify(dangling)}`);
 
   const empty = parseDeelBoard(pageWith(boardStream([])), { slug: 'acme', company: 'Acme' });
   if (Array.isArray(empty) && empty.length === 0) pass('parseDeelBoard() returns [] for a present-and-empty jobPostings container');

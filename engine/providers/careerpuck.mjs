@@ -3,15 +3,12 @@
 
 // CareerPuck, the board of one employer at https://app.careerpuck.com/job-board/<permalink>. No sign-in.
 //   GET https://api.careerpuck.com/v1/public/job-boards/<permalink>
-//   { jobs: [...], employerProfile, departments, offices }: every job with its full text, in one answer.
+//   { jobs: [...], employerProfile, departments, offices }: every job in one answer.
 //
-// - `content` is HTML that was escaped, with names for punctuation too (`&lt;h3&gt;`, `&semi;`, `&lpar;`).
 // - `applyUrl` is the employer's own link (iCIMS, Workday, …) and is used when it is https; else the row's `publicUrl`.
 // - An unknown permalink answers 404, a board without open jobs 200 with `jobs: []`. Only `status: public` counts.
 
 import { fetchJsonWithRetry } from './_http.mjs';
-import { htmlToText } from './_html-to-text.mjs';
-import { decodeEntities } from './_html-entities.mjs';
 import { coerceId } from './_ids.mjs';
 import { workplaceField } from './_workplace-type.mjs';
 import { toEpochMs } from './_dates.mjs';
@@ -73,15 +70,6 @@ export function postingUrl(row) {
 }
 
 /**
- * @param {unknown} content
- * @returns {string}
- */
-export function descriptionText(content) {
-  if (typeof content !== 'string' || !content) return '';
-  return htmlToText(decodeEntities(content, { bareNumeric: true }));
-}
-
-/**
  * @param {any} row
  * @param {string} companyName
  * @param {string} permalink
@@ -96,8 +84,6 @@ export function parseCareerPuckJob(row, companyName, permalink) {
   const job = { title, url, company: companyName, location: str(row.location) };
   const postedAt = toEpochMs(row.postedAt);
   if (postedAt !== undefined) job.postedAt = postedAt;
-  const description = descriptionText(row.content);
-  if (description) job.description = description;
   const requisitionId = coerceId(row.requisitionId);
   if (requisitionId) job.requisitionId = requisitionId;
   const language = str(row.language);

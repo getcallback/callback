@@ -1,7 +1,6 @@
 // @ts-check
 /** @typedef {import('./_types.js').Provider} Provider */
 import { decodeEntities } from './_html-entities.mjs';
-import { htmlToText } from './_html-to-text.mjs';
 import { fetchJsonWithRetry, fetchTextWithRetry, sleep } from './_http.mjs';
 import { safeEncodeURIComponent } from './_safe-url.mjs';
 import { coerceId } from './_ids.mjs';
@@ -25,14 +24,14 @@ import { maxPagesOf } from './_config-utils.mjs';
 //   GET  https://{foHost}/fo/rest/jobs/criteria           → the names of the lists
 //   POST https://{foHost}/fo/rest/jobs?firstResult=N&maxResults=100
 //        &sortBy=DPOSTINGSTART&sortOrder=desc  body {"searchCriteria":{}}
-//        → {globals: {jobsCount}, jobs: [{id, jobFields, customFields}]}
+//        → {globals: {jobsCount}, jobs: [{id, jobFields}]}
 //
 // The older kind of page, with `/syndicated/lay/jsoutputinitrapido.cfm` scripts, is not read.
 //
 // The columns differ per employer. Places are in numbered lists (`SLOVLIST{n}`) that only the search criteria name
 // (`LOV{n}.lovName`: "Location", "Country", "Based at"), and an item can be bound to one of another list (a city to its
 // country). A place in a free text field has no name anywhere and is not read. `DPOSTINGSTART` is not always there.
-// The language is the one of the apply link (`langCode=de_DE`). The description is in the list (`customFields`).
+// The language is the one of the apply link (`langCode=de_DE`).
 //
 // The API host, the site id and the posting page are kept in `ctx.idCache`. When the API refuses them (403) they are
 // dropped, so that the next scan reads the page again.
@@ -226,21 +225,6 @@ function languageOf(applicationUrl) {
   return m[2] ? `${m[1].toLowerCase()}-${m[2].toUpperCase()}` : m[1].toLowerCase();
 }
 
-/** @param {unknown} customFields */
-function descriptionOf(customFields) {
-  if (!Array.isArray(customFields)) return undefined;
-  const parts = [];
-  for (const c of customFields) {
-    if (!c || typeof c !== 'object') continue;
-    const title = clean(c.title);
-    const body = htmlToText(c.content);
-    if (!body) continue;
-    parts.push(title ? `${title}: ${body}` : body);
-  }
-  const text = parts.join(' ').trim();
-  return text || undefined;
-}
-
 /**
  * @param {any} json
  * @param {{detailPage: string, company: string, locations: ReturnType<typeof parseCriteria>, jobIdPrefix?: string}} opts
@@ -273,7 +257,6 @@ export function parseJobsResponse(json, { detailPage, company, locations, jobIdP
       url: `${detailPage}?jobId=${jobIdPrefix}${seg}`,
       company,
       location: buildLocation(f, locations),
-      externalId: String(id),
     };
     const postedAt = toEpochMs(f.DPOSTINGSTART);
     if (postedAt !== undefined) job.postedAt = postedAt;
@@ -281,8 +264,6 @@ export function parseJobsResponse(json, { detailPage, company, locations, jobIdP
     if (req) job.requisitionId = req;
     const language = languageOf(f.applicationUrl);
     if (language) job.language = language;
-    const description = descriptionOf(row.customFields);
-    if (description) job.description = description;
     jobs.push(job);
   }
   return { jobs, rawCount: rows.length, total };

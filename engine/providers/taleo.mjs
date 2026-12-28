@@ -14,8 +14,6 @@ const TALEO_BUSINESS_EDITION_HOST = 'tre.taleo.net';
 const SECTION_RE = /^\/careersection\/([a-z0-9._-]+)\/(?:jobsearch|joblist|jobdetail)\.ftl$/i;
 const DEFAULT_MAX_PAGES = 100;
 const MAX_PAGES_CAP = 1000;
-const DEFAULT_DETAIL_LIMIT = 25;
-const MAX_DETAIL_LIMIT = 100;
 const INTER_PAGE_DELAY_MS = 200;
 
 function safeEncode(value) {
@@ -168,49 +166,6 @@ export function parseTaleoResponse(json, board, headings, company) {
   return out;
 }
 
-function detailLimit(entry) {
-  const value = Number(entry.detailLimit);
-  return Number.isInteger(value) && value > 0
-    ? Math.min(value, MAX_DETAIL_LIMIT)
-    : DEFAULT_DETAIL_LIMIT;
-}
-
-function decodeDetail(value) {
-  if (typeof value !== 'string' || !value.trim()) return '';
-  let decoded = value;
-  if (/%[0-9a-f]{2}/i.test(decoded)) {
-    try { decoded = decodeURIComponent(decoded); } catch { /* keep the original text */ }
-  }
-  return htmlToText(decoded);
-}
-
-function findJobPosting(node) {
-  if (Array.isArray(node)) {
-    for (const item of node) {
-      const found = findJobPosting(item);
-      if (found) return found;
-    }
-    return null;
-  }
-  if (!node || typeof node !== 'object') return null;
-  const type = node['@type'];
-  if (type === 'JobPosting' || (Array.isArray(type) && type.includes('JobPosting'))) return node;
-  if (node['@graph']) return findJobPosting(node['@graph']);
-  return null;
-}
-
-export function parseTaleoDetail(html) {
-  if (typeof html !== 'string') return '';
-  for (const match of html.matchAll(/<script\b[^>]*type\s*=\s*["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi)) {
-    try {
-      const posting = findJobPosting(JSON.parse(match[1]));
-      const description = decodeDetail(posting?.description);
-      if (description) return description;
-    } catch { /* another JSON-LD block may still be usable */ }
-  }
-  return '';
-}
-
 function buildSearchUrl(board, portal) {
   const url = new URL(`https://${board.url.hostname}/careersection/rest/jobboard/searchjobs`);
   url.searchParams.set('lang', extractLang(board.url));
@@ -249,7 +204,8 @@ export default {
     const apiUrl = buildSearchUrl(board, portal);
     const all = [];
     const probing = Number.isInteger(ctx.maxPages) && ctx.maxPages > 0;
-    for (let page = 1; page <= maxPages; page++) {
+    let page = 1;
+    for (; page <= maxPages; page++) {
       if (page > 1) await sleep(INTER_PAGE_DELAY_MS, ctx);
       let json;
       try {
@@ -277,19 +233,10 @@ export default {
       if (!rawCount || (Number.isFinite(total) && all.length >= total)) break;
     }
 
-    // Not in a probe, and only a limited number, so that a large board does not mean a request for every job.
-    if (entry.fetchDetails === true && !probing) {
-      const jobs = all.slice(0, detailLimit(entry));
-      for (let i = 0; i < jobs.length; i++) {
-        if (i > 0) await sleep(INTER_PAGE_DELAY_MS, ctx);
-        try {
-          const detailHtml = await fetchTextWithRetry(ctx, jobs[i].url, { redirect: 'error' });
-          const description = parseTaleoDetail(detailHtml);
-          if (description) jobs[i].description = description;
-        } catch {
-          // The row from the list stays as it is.
-        }
-      }
+    // No break ended the walk, so more may follow.
+    if (page > maxPages && !probing) {
+      console.error(`⚠️  taleo: ${entry.name} truncated at max_pages=${maxPages} (${all.length} jobs) — raise max_pages on this entry for more`);
+      markTruncated(all, 'page-cap', { fetched: all.length });
     }
     return all;
   },

@@ -173,11 +173,6 @@ try {
   } else {
     fail(`parseListPage() numeric-id url wrong: ${JSON.stringify(parsed.jobs[1].url)}`);
   }
-  if (parsed.jobs[0].description === 'Great role & team.') {
-    pass('parseListPage() runs BriefDescription through htmlToText (tags stripped, entities decoded)');
-  } else {
-    fail(`parseListPage() description wrong: ${JSON.stringify(parsed.jobs[0].description)}`);
-  }
   if (parsed.jobs[0].company === 'ExampleCo' && parsed.jobs[0].location === 'Toronto, ON' && parsed.jobs[0].postedAt === Date.parse('2026-08-01')) {
     pass('parseListPage() sets company/location/postedAt from the response fields');
   } else {
@@ -419,31 +414,6 @@ try {
   }
 
   {
-    const seenOpts = [];
-    const detailHtml = `<html><body><script>var x = new US.Opportunity.CandidateOpportunityDetail(${JSON.stringify({ Id: 'opp-1', Title: 'Instructional Designer', Description: 'x' })});</script></body></html>`;
-    const mockCtx = {
-      sleep: async () => {},
-      fetchJson: async (url, opts) => {
-        seenOpts.push(opts);
-        return { opportunities: [mkOpp('opp-1', 'Instructional Designer')], totalCount: 1 };
-      },
-      fetchText: async (url, opts) => {
-        seenOpts.push(opts);
-        return detailHtml;
-      },
-    };
-    await ultipro.fetch(
-      { name: 'ExampleCo', careers_url: `https://recruiting.ultipro.ca/${TENANT}/JobBoard/${BOARD_ID}/`, ultipro: { fetchDetails: true } },
-      mockCtx,
-    );
-    if (seenOpts.length === 2 && seenOpts.every((o) => o.redirect === 'error')) {
-      pass("ultipro.fetch() passes redirect:'error' on the detail request too");
-    } else {
-      fail(`ultipro.fetch() detail-request redirect option wrong: ${JSON.stringify(seenOpts)}`);
-    }
-  }
-
-  {
     let calls = 0;
     const mockCtx = {
       sleep: async () => {},
@@ -552,88 +522,6 @@ try {
       pass('extractCandidateOpportunityDetail() treats empty/non-string html as not-found');
     } else {
       fail('extractCandidateOpportunityDetail() should treat empty/non-string html as not-found');
-    }
-  }
-
-  {
-    const detailHtml = wrapHtml(JSON.stringify({
-      Id: 'opp-1',
-      Title: 'Instructional Designer',
-      Description: '<p>Great <b>role</b> &amp; team.</p>',
-    }));
-    const listCtx = {
-      sleep: async () => {},
-      fetchJson: async () => ({ opportunities: [mkOpp('opp-1', 'Instructional Designer')], totalCount: 1 }),
-      fetchText: async (url) => {
-        if (String(url).includes('OpportunityDetail')) return detailHtml;
-        throw new Error(`unexpected fetchText url: ${url}`);
-      },
-    };
-    const jobs = await ultipro.fetch(
-      { name: 'ExampleCo', careers_url: `https://recruiting.ultipro.ca/${TENANT}/JobBoard/${BOARD_ID}/`, ultipro: { fetchDetails: true, detailLimit: 5 } },
-      listCtx,
-    );
-    if (jobs.length === 1 && jobs[0].description === 'Great role & team.') {
-      pass('ultipro.fetch() with fetchDetails:true enriches description from the detail page\'s Description');
-    } else {
-      fail(`ultipro.fetch() fetchDetails enrichment failed: ${JSON.stringify(jobs)}`);
-    }
-  }
-
-  {
-    let detailCalls = 0;
-    const listCtx = {
-      sleep: async () => {},
-      fetchJson: async () => ({ opportunities: [mkOpp('opp-1', 'Instructional Designer')], totalCount: 1 }),
-      fetchText: async () => { detailCalls++; return wrapHtml(JSON.stringify({ Id: 'opp-1', Title: 'x', Description: 'x' })); },
-    };
-    await ultipro.fetch({ name: 'ExampleCo', careers_url: `https://recruiting.ultipro.ca/${TENANT}/JobBoard/${BOARD_ID}/` }, listCtx);
-    if (detailCalls === 0) {
-      pass('ultipro.fetch() never fetches the detail page unless fetchDetails:true is set (zero-token default)');
-    } else {
-      fail(`ultipro.fetch() made ${detailCalls} unsolicited detail calls`);
-    }
-  }
-
-  {
-    let detailCalls = 0;
-    const probeCtx = {
-      sleep: async () => {},
-      maxPages: 1,
-      fetchJson: async () => ({ opportunities: [mkOpp('opp-1', 'Instructional Designer')], totalCount: 1 }),
-      fetchText: async () => { detailCalls++; return wrapHtml(JSON.stringify({ Id: 'opp-1', Title: 'x', Description: 'x' })); },
-    };
-    await ultipro.fetch({ name: 'ExampleCo', careers_url: `https://recruiting.ultipro.ca/${TENANT}/JobBoard/${BOARD_ID}/`, ultipro: { fetchDetails: true } }, probeCtx);
-    if (detailCalls === 0) pass('ultipro.fetch() skips fetchDetails enrichment while a health probe (ctx.maxPages) is running');
-    else fail(`ultipro.fetch() made ${detailCalls} detail calls during a probe, expected 0`);
-  }
-
-  {
-    const listCtx = {
-      sleep: async () => {},
-      fetchJson: async () => ({ opportunities: [mkOpp('opp-1', 'Instructional Designer')], totalCount: 1 }),
-      fetchText: async () => { throw new Error('boom'); },
-    };
-    const jobs = await ultipro.fetch({ name: 'ExampleCo', careers_url: `https://recruiting.ultipro.ca/${TENANT}/JobBoard/${BOARD_ID}/`, ultipro: { fetchDetails: true } }, listCtx);
-    if (jobs.length === 1) {
-      pass('ultipro.fetch() keeps the listing result when detail enrichment fails');
-    } else {
-      fail(`ultipro.fetch() lost the listing on a detail-fetch failure: ${JSON.stringify(jobs)}`);
-    }
-  }
-
-  {
-    const emptyShellHtml = '<html><body><div id="app"></div></body></html>';
-    const listCtx = {
-      sleep: async () => {},
-      fetchJson: async () => ({ opportunities: [mkOpp('opp-1', 'Instructional Designer')], totalCount: 1 }),
-      fetchText: async () => emptyShellHtml,
-    };
-    const jobs = await ultipro.fetch({ name: 'ExampleCo', careers_url: `https://recruiting.ultipro.ca/${TENANT}/JobBoard/${BOARD_ID}/`, ultipro: { fetchDetails: true } }, listCtx);
-    if (jobs.length === 1 && jobs[0].description === undefined) {
-      pass('ultipro.fetch() treats a 200-but-marker-absent detail page as not-found, not a successful empty description');
-    } else {
-      fail(`ultipro.fetch() mishandled the marker-absent detail case: ${JSON.stringify(jobs)}`);
     }
   }
 } catch (e) {

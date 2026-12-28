@@ -86,8 +86,7 @@ try {
       && j.url === 'https://www.atlassian.com/company/careers/details/25583'
       && j.company === 'ExampleCo'
       && j.location === 'San Francisco - United States - San Francisco, California 94104 United States; Remote'
-      && j.externalId === '25583'
-      ? pass('atlassian.fetch() maps title/details-page url/company/collapsed location/externalId')
+      ? pass('atlassian.fetch() maps title/details-page url/company/collapsed location')
       : fail(`atlassian mapping: ${JSON.stringify(jobs)}`);
 
     const id = j?.listingIdentity;
@@ -159,7 +158,7 @@ try {
   {
     const { ctx } = recordingCtx(() => board([item({ ...FIELDS, id: 'abc' }), item({ ...FIELDS, id: undefined, title: 'No id' })]));
     const jobs = await provider.fetch(ENTRY, ctx);
-    jobs.length === 2 && jobs.every((j) => j.url === FIELDS.applyUrl) && jobs[0].externalId === 'abc' && !('externalId' in jobs[1])
+    jobs.length === 2 && jobs.every((j) => j.url === FIELDS.applyUrl)
       && jobs[0].listingIdentity?.posting_id === 'abc' && !('listingIdentity' in jobs[1])
       ? pass('atlassian.fetch() falls back to applyUrl when the id is not numeric or missing; no listingIdentity without an id')
       : fail(`atlassian url fallback: ${JSON.stringify(jobs)}`);

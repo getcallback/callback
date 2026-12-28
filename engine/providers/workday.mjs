@@ -1047,11 +1047,6 @@ export function parseWorkdayResponse(json, entry) {
       // (Adobe: "Associate--Corporate-Strategy_R167982" -> "Sr-Associate--…_R167982-1"
       // — the path moved, R167982 did not). Abstain when no token is recoverable
       // rather than emitting an unstable key.
-      //
-      // No externalId: the list API exposes no posting id, and this token is a
-      // REQUISITION — every site a req is cross-posted to carries the same one
-      // (the "-1"/"-2" suffix stripped above), so it cannot be the per-posting key
-      // externalId promises.
       requisitionId: reqFromWorkday(j),
       ...(listingIdentityOf(ep, j.externalPath)),
       location: withFullyRemote(stripAreaSuffix(j.locationsText) || locationFromPath(j.externalPath), j.remoteType),

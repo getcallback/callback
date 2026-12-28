@@ -100,6 +100,9 @@ const RETIRED_SETTINGS = Object.freeze([
   'salary_filter', 'scan_history', 'skip_tiers', 'title_filter_overrides', 'trust_filter', 'visa_filter', 'workplace_filter',
 ]);
 
+/** Settings of one company or job board, on the entry or in its provider's block. Only a16z-speedrun-talent still reads them. */
+const RETIRED_DETAIL_SETTINGS = Object.freeze(['fetchDetails', 'detailLimit']);
+
 /**
  * The retired settings that the person's files still hold, by file. Those of one company or job board count too.
  *
@@ -109,9 +112,11 @@ const RETIRED_SETTINGS = Object.freeze([
  */
 export function retiredSettings(config, profile) {
   const entries = [config?.tracked_companies, config?.job_boards].flatMap((list) => (Array.isArray(list) ? list : []));
+  const holders = entries.flatMap((entry) => [entry, ...Object.values({ ...entry, a16z_speedrun_talent: null })]);
   const portals = [
     ...RETIRED_SETTINGS.filter((key) => config?.[key] != null || (key === 'skip_tiers' && entries.some((entry) => entry?.skip_tiers != null))),
     ...(entries.some((entry) => entry?.filter_on != null) ? ['filter_on'] : []),
+    ...RETIRED_DETAIL_SETTINGS.filter((key) => holders.some((holder) => holder?.[key] != null)),
     ...(config?.location_filter?.workplace_policy != null ? ['workplace_policy'] : []),
   ];
   return {

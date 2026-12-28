@@ -1,7 +1,6 @@
 // @ts-check
 /** @typedef {import('./_types.js').Provider} Provider */
 
-import { htmlToText } from './_html-to-text.mjs';
 import { toEpochMs } from './_dates.mjs';
 
 // Working Nomads, a board of remote jobs only, for a `job_boards:` entry with `provider: workingnomads`. No sign-in.
@@ -16,7 +15,7 @@ export default {
   /**
    * @param {{ name?: string }} entry - The job_boards entry being processed.
    * @param {{ fetchJson: (url: string, opts?: { redirect?: 'error'|'follow'|'manual' }) => Promise<any> }} ctx - HTTP context.
-   * @returns {Promise<Array<{title: string, url: string, company: string, location: string, description?: string, postedAt?: number}>>}
+   * @returns {Promise<Array<{title: string, url: string, company: string, location: string, postedAt?: number}>>}
    */
   async fetch(entry, ctx) {
     const data = await ctx.fetchJson(FEED_URL, { redirect: 'error' });
@@ -39,10 +38,6 @@ export default {
         };
         const postedAt = toEpochMs(j.pub_date);
         if (postedAt !== undefined) job.postedAt = postedAt;
-        if (typeof j.description === 'string') {
-          const description = htmlToText(j.description);
-          if (description) job.description = description;
-        }
         return job;
       });
   },

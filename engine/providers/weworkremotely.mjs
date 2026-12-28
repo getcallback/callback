@@ -1,8 +1,6 @@
 // @ts-check
 import { tagText } from './_html-entities.mjs';
-import { htmlToText } from './_html-to-text.mjs';
 import { normalizeEmploymentType } from './_employment-type.mjs';
-import { isAssignedCountryCode } from './_country.mjs';
 import { toEpochMs } from './_dates.mjs';
 import { assertTrustedUrl, httpsLink } from './_safe-url.mjs';
 /** @typedef {import('./_types.js').Provider} Provider */
@@ -33,41 +31,6 @@ export default {
   },
 };
 
-/**
- * The country code behind the flag in `<country>` ("🇺🇸 United States of America" is US). A flag is two letters of its own
- * alphabet. England, Scotland and Wales are a black flag with tag letters, of which the first two are the country (gbeng
- * is GB). Flags of more than one country give none, because one code would be wrong.
- * @param {string} value
- * @returns {string | undefined}
- */
-function countryCodeFromFlags(value) {
-  const letter = (c) => String.fromCharCode(c.codePointAt(0) - 0x1F1E6 + 65);
-  const codes = new Set([
-    ...[...value.matchAll(/([\u{1F1E6}-\u{1F1FF}])([\u{1F1E6}-\u{1F1FF}])/gu)]
-      .map((m) => letter(m[1]) + letter(m[2])),
-    ...[...value.matchAll(/\u{1F3F4}([\u{E0061}-\u{E007A}]{2})[\u{E0061}-\u{E007A}]*\u{E007F}/gu)]
-      .map((m) => [...m[1]].map((c) => String.fromCharCode(c.codePointAt(0) - 0xE0061 + 65)).join('')),
-  ]);
-  if (codes.size !== 1) return undefined;
-  const [code] = codes;
-  return isAssignedCountryCode(code) ? code : undefined;
-}
-
-/**
- * The places in `<country>`, one after each flag ("🇺🇸 United States, 🇪🇺 Europe" → ["United States", "Europe"]). Without a
- * flag the whole value is one place.
- * @param {string} value
- * @returns {string[]}
- */
-function placesFromFlags(value) {
-  const flag = /[\u{1F1E6}-\u{1F1FF}]{2}|\u{1F3F4}[\u{E0061}-\u{E007A}]+\u{E007F}/u;
-  const parts = value.split(new RegExp(flag.source, 'gu')).slice(flag.test(value) ? 1 : 0);
-  const places = parts
-    .map((p) => p.trim().replace(/^(?:,\s*)?(?:and\s+)?/, '').replace(/(?:\s*,)?(?:\s+and)?\s*$/, '').trim())
-    .filter(Boolean);
-  return [...new Set(places)];
-}
-
 function splitTitle(rawTitle, defaultCompany) {
   const text = rawTitle.trim();
   const colon = text.indexOf(':');
@@ -80,12 +43,12 @@ function splitTitle(rawTitle, defaultCompany) {
 }
 
 /**
- * Parse the feed. An `<item>` has `<title>` (mostly "Company: Role"), `<link>`, `<pubDate>` and `<description>` (HTML), and
- * often `<region>`, `<category>`, `<type>` and `<country>`. One without a link on this site is dropped.
+ * Parse the feed. An `<item>` has `<title>` (mostly "Company: Role"), `<link>` and `<pubDate>`, and often `<region>`,
+ * `<category>` and `<type>`. One without a link on this site is dropped.
  *
  * @param {string} xml
  * @param {string} [defaultCompany] - for a title without a company
- * @returns {Array<{title: string, url: string, company: string, location: string, description?: string, postedAt?: number, employmentType?: string, country?: string, locations?: string[]}>}
+ * @returns {Array<{title: string, url: string, company: string, location: string, postedAt?: number, employmentType?: string}>}
  */
 export function parseWwrFeed(xml, defaultCompany = 'We Work Remotely') {
   if (typeof xml !== 'string') return [];
@@ -112,15 +75,8 @@ export function parseWwrFeed(xml, defaultCompany = 'We Work Remotely') {
       isRemote: true,
       postedAt: toEpochMs(tagText(item, 'pubDate')),
     };
-    const description = htmlToText(tagText(item, 'description'));
-    if (description) job.description = description;
     const employmentType = normalizeEmploymentType(tagText(item, 'type'));
     if (employmentType) job.employmentType = employmentType;
-    const countryText = tagText(item, 'country');
-    const country = countryCodeFromFlags(countryText);
-    if (country) job.country = country;
-    const places = placesFromFlags(countryText);
-    if (places.length > 0) job.locations = places;
     jobs.push(job);
   }
 

@@ -120,32 +120,31 @@ try {
       '</channel></rss>',
     ].join('\n'), 'Acme');
 
-    if (multi?.location === 'København, Denmark · Berlin, Germany · Eindhoven, Netherlands'
-      && JSON.stringify(multi?.locations) === '["København, Denmark","Berlin, Germany","Eindhoven, Netherlands"]') {
-      pass('parseTeamtailorFeed keeps every <tt:location> of a posting, in feed order, joined with " · " and as Job.locations');
+    if (multi?.location === 'København, Denmark · Berlin, Germany · Eindhoven, Netherlands') {
+      pass('parseTeamtailorFeed keeps every <tt:location> of a posting, in feed order, joined with " · "');
     } else {
-      fail(`multi-place posting: location ${JSON.stringify(multi?.location)}, locations ${JSON.stringify(multi?.locations)}`);
+      fail(`multi-place posting: location ${JSON.stringify(multi?.location)}`);
     }
 
-    if (remote?.location === 'Stockholm, Sweden · Remote' && JSON.stringify(remote?.locations) === '["Stockholm, Sweden"]') {
+    if (remote?.location === 'Stockholm, Sweden · Remote') {
       pass('parseTeamtailorFeed appends "Remote" after the places of a fully remote posting, each place once');
     } else {
-      fail(`fully remote posting: location ${JSON.stringify(remote?.location)}, locations ${JSON.stringify(remote?.locations)}`);
+      fail(`fully remote posting: location ${JSON.stringify(remote?.location)}`);
     }
 
     if (temporary?.location === 'Oslo, Norway · Remote') pass('parseTeamtailorFeed appends "Remote" for remoteStatus temporary too');
     else fail(`temporarily remote posting: location ${JSON.stringify(temporary?.location)}, expected "Oslo, Norway · Remote"`);
 
-    if (noCity?.location === 'Norway · Berlin, Germany' && JSON.stringify(noCity?.locations) === '["Norway","Berlin, Germany"]') {
+    if (noCity?.location === 'Norway · Berlin, Germany') {
       pass('parseTeamtailorFeed pairs each city with the country of its own <tt:location> and skips one with neither');
     } else {
-      fail(`places without a city: location ${JSON.stringify(noCity?.location)}, locations ${JSON.stringify(noCity?.locations)}`);
+      fail(`places without a city: location ${JSON.stringify(noCity?.location)}`);
     }
 
-    if (remotePlace?.location === 'Remote' && remotePlace?.locations === undefined) {
-      pass('parseTeamtailorFeed does not append "Remote" to a place that says it, nor list a work model as a place');
+    if (remotePlace?.location === 'Remote') {
+      pass('parseTeamtailorFeed does not append "Remote" to a place that says it');
     } else {
-      fail(`place "Remote": location ${JSON.stringify(remotePlace?.location)}, locations ${JSON.stringify(remotePlace?.locations)}`);
+      fail(`place "Remote": location ${JSON.stringify(remotePlace?.location)}`);
     }
 
     if (remoteInName?.location === 'Remoteville, Canada · Remote') {

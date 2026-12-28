@@ -27,25 +27,14 @@ try {
   if (malformedThrew) pass('wrong response envelope throws descriptively'); else fail('wrong response envelope was treated as empty');
   const positional = mod.parseTaleoResponse({ requisitionList: [{ jobId: '2603', column: ['Positional title', 'Vancouver', '2026-09-02'] }] }, { url: new URL(url), section: 'demo' }, [], 'X');
   if (positional.length === 1 && positional[0].title === 'Positional title' && positional[0].location === 'Vancouver') pass('uses positional columns when the shell has no headings'); else fail('positional column fallback failed');
-  const detailHtml = '<script type="application/ld+json">{"@type":"JobPosting","description":"%3Cp%3EBuild%20R%26amp%3BD%20systems.%3C%2Fp%3E"}</script>';
-  if (mod.parseTaleoDetail(detailHtml) === 'Build R&D systems.') pass('decodes URL-encoded HTML from public detail JSON-LD'); else fail('detail description parsing failed');
   let calls = [];
-  let sleepCalls = 0;
   const ctx = {
-    fetchText: async (u, o) => { calls.push(['text', u, o]); return u === url ? shell : detailHtml; },
+    fetchText: async (u, o) => { calls.push(['text', u, o]); return shell; },
     fetchJson: async (u, o) => { calls.push(['json', u, o]); return response; },
-    sleep: async () => { sleepCalls++; },
-  };
-  const fetched = await provider.fetch({ name: 'Example', careers_url: url, fetchDetails: true }, ctx);
-  if (fetched.length === 2 && fetched.every((job) => job.description === 'Build R&D systems.') && calls.length === 4 && calls[0][1] === url && calls[0][2].redirect === 'error' && calls[1][2].redirect === 'error' && calls.slice(2).every((call) => call[2].redirect === 'error') && JSON.parse(calls[1][2].body).pageNo === 1) pass('fetches shell + search + bounded public details with redirect:error'); else fail(`fetch contract failed ${JSON.stringify(calls)}`);
-  if (sleepCalls === 1) pass('paces detail requests through the shared clock'); else fail(`unexpected detail pacing calls: ${sleepCalls}`);
-  let noDetailCalls = 0;
-  const noDetails = await provider.fetch({ name: 'NoOptIn', careers_url: url }, {
-    fetchText: async (u) => { if (u !== url) noDetailCalls++; return u === url ? shell : detailHtml; },
-    fetchJson: async () => response,
     sleep: async () => {},
-  });
-  if (noDetails.length === 2 && noDetailCalls === 0) pass('does not fetch details without explicit fetchDetails opt-in'); else fail(`detail opt-in failed: ${noDetailCalls}`);
+  };
+  const fetched = await provider.fetch({ name: 'Example', careers_url: url }, ctx);
+  if (fetched.length === 2 && calls.length === 2 && calls[0][1] === url && calls.every((call) => call[2].redirect === 'error') && JSON.parse(calls[1][2].body).pageNo === 1) pass('fetches shell + search with redirect:error'); else fail(`fetch contract failed ${JSON.stringify(calls)}`);
   let guarded = false;
   let guardCalls = 0;
   const guardCtx = { fetchText: async () => { guardCalls++; throw new Error('must not fetch'); }, fetchJson: async () => { guardCalls++; throw new Error('must not fetch'); } };
@@ -64,19 +53,16 @@ try {
   const pageTwo = { requisitionList: [{ jobId: '2', column: ['Two', 'London', '2026-09-02'] }], pagingData: { totalCount: 2, pageSize: 1 } };
   const pageCalls = [];
   const pagedCtx = { fetchText: async () => shell, fetchJson: async (u, o) => { const p = JSON.parse(o.body).pageNo; pageCalls.push(p); return p === 1 ? pageOne : pageTwo; }, sleep: async () => {} };
-  const paged = await provider.fetch({ name: 'PagedCo', careers_url: url }, pagedCtx);
-  if (paged.length === 2 && pageCalls.join(',') === '1,2') pass('fetches a second JSON page when pagingData reports more rows'); else fail(`pagination failed: ${pageCalls.join(',')} / ${paged.length}`);
+  const paged = await provider.fetch({ name: 'PagedCo', careers_url: url, max_pages: 2 }, pagedCtx);
+  if (paged.length === 2 && pageCalls.join(',') === '1,2' && !paged.truncated) pass('fetches a second JSON page when pagingData reports more rows, and a board that ends at max_pages is whole'); else fail(`pagination failed: ${pageCalls.join(',')} / ${paged.length}`);
   const noClockPages = [];
   const noClock = await provider.fetch({ name: 'NoClockCo', careers_url: url }, { fetchText: async () => shell, fetchJson: async (u, o) => { const p = JSON.parse(o.body).pageNo; noClockPages.push(p); return p === 1 ? pageOne : pageTwo; } });
   if (noClock.length === 2 && noClockPages.join(',') === '1,2') pass('pagination uses shared sleep fallback when ctx.sleep is absent'); else fail(`sleep fallback failed: ${noClockPages} / ${noClock.length}`);
   pageCalls.length = 0;
-  let probeDetailCalls = 0;
-  const probed = await provider.fetch({ name: 'PagedCo', careers_url: url, max_pages: 100, fetchDetails: true }, {
-    ...pagedCtx,
-    fetchText: async (u) => { if (u !== url) probeDetailCalls++; return shell; },
-    maxPages: 1,
-  });
-  if (probed.length === 1 && pageCalls.join(',') === '1' && probeDetailCalls === 0) pass('ctx.maxPages: 1 limits probe to one list request and skips details'); else fail(`probe page budget/details failed: ${pageCalls} / ${probeDetailCalls}`);
+  const probed = await provider.fetch({ name: 'PagedCo', careers_url: url, max_pages: 100 }, { ...pagedCtx, maxPages: 1 });
+  if (probed.length === 1 && pageCalls.join(',') === '1' && !probed.truncated) pass('ctx.maxPages: 1 limits probe to one list request, which is not a cut board'); else fail(`probe page budget failed: ${pageCalls} / ${JSON.stringify(probed.truncated)}`);
+  const cut = await provider.fetch({ name: 'PagedCo', careers_url: url, max_pages: 1 }, pagedCtx);
+  if (cut.length === 1 && cut.truncated?.reason === 'page-cap') pass('a board cut at max_pages is marked partial'); else fail(`page cap not marked: ${JSON.stringify(cut.truncated)}`);
 
   // A malformed row must not make a full page look short.
   const malformedPage = { requisitionList: [
@@ -92,25 +78,6 @@ try {
     sleep: async () => {},
   });
   if (survived.length === 2 && malformedCalls.join(',') === '1,2') pass('raw page length, not normalized rows, controls short-page termination'); else fail(`malformed-row pagination failed: ${malformedCalls} / ${survived.length}`);
-
-  let boundedDetails = 0;
-  const bounded = await provider.fetch({ name: 'BoundedCo', careers_url: url, fetchDetails: true, detailLimit: 1 }, {
-    fetchText: async (u) => { if (u === url) return shell; boundedDetails++; return detailHtml; },
-    fetchJson: async () => response,
-    sleep: async () => {},
-  });
-  if (boundedDetails === 1 && bounded[0].description && !bounded[1].description) pass('normal detail enrichment honors detailLimit'); else fail(`detail limit failed: ${boundedDetails}`);
-
-  const failedDetail = await provider.fetch({ name: 'FailedDetailCo', careers_url: url, fetchDetails: true }, {
-    fetchText: async (u) => {
-      if (u === url) return shell;
-      if (u.includes('R-1')) { const e = new Error('not found'); e.status = 404; throw e; }
-      return detailHtml;
-    },
-    fetchJson: async () => response,
-    sleep: async () => {},
-  });
-  if (failedDetail.length === 2 && !failedDetail[0].description && failedDetail[1].description === 'Build R&D systems.') pass('failed detail enrichment keeps the listing and continues'); else fail(`failed detail was fatal or lost later descriptions: ${JSON.stringify(failedDetail)}`);
 
   // A probe error propagates, so the caller keeps its page-budget identity.
   let attempts = 0;

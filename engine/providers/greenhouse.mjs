@@ -3,21 +3,20 @@
 
 // Greenhouse: the public boards API, from an `api:` URL or a careers_url.
 
-import { departmentTeamFields, sourceLabels } from './_department-team.mjs';
 import { htmlToText } from './_html-to-text.mjs';
 import { coerceId } from './_ids.mjs';
-import { fetchJsonWithRetry, sleep, providerInfo } from './_http.mjs';
+import { fetchJsonWithRetry, sleep } from './_http.mjs';
 import { isCloudflareChallenge } from '../lib/refusal.mjs';
-import { intInRange } from './_config-utils.mjs';
 import { markTruncated } from '../lib/board-truncation.mjs';
 import { toEpochMs } from './_dates.mjs';
 import { assertTrustedUrl } from './_safe-url.mjs';
 
 // `?content=true` adds every posting's full text to the list, and "GET /v1/boards/{board_token}/jobs/{id}" gives one job
-// with its text (https://developers.greenhouse.io/job-board.html#list-jobs, #retrieve-a-job).
+// with its offices (https://developers.greenhouse.io/job-board.html#list-jobs, #retrieve-a-job).
 // A caller that reads no texts (ctx.textsUnused) gets the plain list, and so does a board that is too big with its texts.
-// With `greenhouse: { fetchDetails: true, detailLimit: 25 }` the texts of the postings this scan keeps are then read one by one.
 const DETAIL_DELAY_MS = 200; // ADDING_A_PROVIDER.md: 150-250 ms between sequential requests
+// Up to this many postings without a city are looked up one by one.
+const MAX_CITY_LOOKUPS = 25;
 
 // boards-api.greenhouse.io answers 403 as well as 429 under load, so either one is
 // counted as a rate limit in the sweep's summary.
@@ -31,15 +30,6 @@ async function fetchBoardListJson(ctx, url, opts) {
     }
     throw err;
   }
-}
-
-/** @param {any} entry */
-function parseDetailConfig(entry) {
-  const cfg = entry?.greenhouse || {};
-  return {
-    fetchDetails: cfg.fetchDetails === true,
-    detailLimit: intInRange(cfg.detailLimit, 25, 1, 100),
-  };
 }
 
 const LEGACY_BOARD_HOSTS = new Set(['boards.greenhouse.io', 'boards.eu.greenhouse.io']);
@@ -182,14 +172,6 @@ export function buildOfficeMap(json) {
   return map;
 }
 
-/**
- * The plain text of a posting. The API sends HTML whose tags are escaped once more (`&lt;p&gt;`), which htmlToText() undoes.
- * @param {unknown} content
- */
-export function contentToText(content) {
-  return htmlToText(content);
-}
-
 /** @type {Provider} */
 export default {
   id: 'greenhouse',
@@ -235,7 +217,7 @@ export default {
       const bare = new URL(apiUrl);
       bare.searchParams.delete('content');
       json = await fetchBoardListJson(ctx, assertGreenhouseUrl(bare.href), { redirect: 'error' });
-      bodiesInline = usableBoardJobs(json, entry).filter((j) => isWorkModelOnly(j.location?.name) && wantedTitle(j.title)).length > parseDetailConfig(entry).detailLimit;
+      bodiesInline = usableBoardJobs(json, entry).filter((j) => isWorkModelOnly(j.location?.name) && wantedTitle(j.title)).length > MAX_CITY_LOOKUPS;
     }
     if (bodiesInline) try {
       json = await fetchBoardListJson(ctx, listHref, { redirect: 'error' });
@@ -249,61 +231,32 @@ export default {
     }
     const usable = usableBoardJobs(json, entry);
     const boardSlug = new URL(apiUrl).pathname.match(/^\/v1\/boards\/([^/]+)\/jobs\/?$/)?.[1] || '';
-    const { fetchDetails, detailLimit } = parseDetailConfig(entry);
     const probing = Number.isInteger(ctx?.maxPages) && ctx.maxPages > 0;
     const titleWanted = typeof ctx?.titleWanted === 'function' ? ctx.titleWanted : null;
-    // The ids asked for already, failed ones too.
-    const detailTried = new Set();
     /**
      * One posting's own record, on the path of the list URL, so that a percent-encoded slug is not encoded twice.
      * @param {unknown} id
      */
     const fetchPostingDetail = async (id) => {
-      detailTried.add(id);
       const detailRef = new URL(apiUrl);
       detailRef.search = '';
       detailRef.pathname = `${detailRef.pathname.replace(/\/+$/, '')}/${encodeURIComponent(String(id))}`;
       return /** @type {any} */ (await fetchJsonWithRetry(ctx, assertGreenhouseUrl(detailRef.href), { redirect: 'error' }));
     };
 
-    if (!bodiesInline && !ctx?.textsUnused) {
-      if (!fetchDetails || probing || !titleWanted || !boardSlug) {
-        // Go on without texts. fetchDetails needs a title filter to choose the postings, so it is only suggested when there is one.
-        const hint = !fetchDetails && titleWanted && boardSlug
-          ? ' Set greenhouse.fetchDetails: true on this entry to fetch bodies for title-matched postings.'
-          : '';
-        if (!probing) console.warn(`[greenhouse] ${entry.name}: board too large for content=true; read without descriptions.${hint}`);
-      } else {
-        const wanted = usable.filter(/** @param {any} j */ j => j.id != null && titleWanted(j.title));
-        const candidates = wanted.slice(0, detailLimit);
-        let attempted = 0;
-        let filled = 0;
-        for (const j of candidates) {
-          // Failures count too, so that a run of them is no burst.
-          if (attempted > 0) await sleep(DETAIL_DELAY_MS, ctx);
-          attempted++;
-          try {
-            const detail = await fetchPostingDetail(j.id);
-            if (detail && typeof detail.content === 'string') { j.content = detail.content; filled++; }
-            // The record has offices[] too, so this posting does not need /offices.
-            if (detail && Array.isArray(detail.offices)) j.offices = detail.offices;
-          } catch {
-            // The posting stays, without its text.
-          }
-        }
-        providerInfo(ctx, `ℹ️  greenhouse: ${entry.name} board too large to read with bodies inline; read the plain list (${usable.length} jobs) and fetched bodies for ${filled} of ${wanted.length} title-matched${wanted.length > detailLimit ? ` (capped at detailLimit ${detailLimit})` : ''}`);
-      }
+    if (!bodiesInline && !ctx?.textsUnused && !probing) {
+      console.warn(`[greenhouse] ${entry.name}: board too large for content=true; read without descriptions.`);
     }
 
-    // The postings this scan keeps that name no city and whose offices[] are not known yet.
+    // The postings this scan keeps that name no city. The plain list has no offices[].
     const cityless = bodiesInline ? [] : usable.filter(/** @param {any} j */ j => isWorkModelOnly(j.location?.name)
       && !Array.isArray(j.offices)
       && (!titleWanted || titleWanted(j.title)));
     // For a few, read each posting's own record: /offices of a very big board can fail after minutes (Anduril, 2,600 jobs).
-    if (titleWanted && !probing && boardSlug && cityless.length > 0 && cityless.length <= detailLimit) {
+    if (titleWanted && !probing && boardSlug && cityless.length > 0 && cityless.length <= MAX_CITY_LOOKUPS) {
       let attempted = 0;
       for (const j of cityless) {
-        if (j.id == null || detailTried.has(j.id)) continue;
+        if (j.id == null) continue;
         if (attempted > 0) await sleep(DETAIL_DELAY_MS, ctx);
         attempted++;
         try {
@@ -341,12 +294,7 @@ export default {
       if (workModel && officeList.length > 0) {
         location = [location, ...officeList].join(' · ');
       }
-      const places = [
-        ...(raw && !workModel ? [raw] : []),
-        ...officeList.filter(name => !isWorkModelOnly(name)),
-      ];
-      const locations = [...new Set(places)];
-      const description = contentToText(j.content);
+      const description = htmlToText(j.content);
       return {
         title: j.title,
         url: j.absolute_url,
@@ -355,21 +303,15 @@ export default {
           ? { ats_provider: 'greenhouse', board_slug: boardSlug, posting_id: String(j.id) }
           : undefined,
         // `requisition_id` is the employer's own and stays the same when a job is posted again. `id` is this posting.
-        externalId: coerceId(j.id),
         requisitionId: coerceId(j.requisition_id),
         location,
-        ...(locations.length > 0 ? { locations } : {}),
         // Left out when there is no text, so that "unknown" and "empty" stay apart.
         ...(description ? { description } : {}),
         postedAt: toEpochMs(j.first_published),
-        ...departmentTeamFields(sourceLabels(Array.isArray(j.departments) ? j.departments.map(d => d?.name) : undefined)),
       };
     });
-    if (!bodiesInline && !probing && !ctx?.textsUnused) {
-      const withBody = mapped.filter((job) => job.description).length;
-      if (withBody < mapped.length) {
-        markTruncated(mapped, 'descriptions-omitted', { fetched: withBody, total: mapped.length });
-      }
+    if (mapped.length > 0 && !bodiesInline && !probing && !ctx?.textsUnused) {
+      markTruncated(mapped, 'descriptions-omitted', { fetched: 0, total: mapped.length });
     }
     return mapped;
   },

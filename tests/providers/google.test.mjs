@@ -56,9 +56,9 @@ try {
     calls[0]?.opts?.maxBytes > 10 * 1024 * 1024
       ? pass('feed mode raises maxBytes above the 10 MB default (the feed is ~17 MB)')
       : fail(`feed maxBytes: ${calls[0]?.opts?.maxBytes}`);
-    jobs.map((j) => j.externalId).join(',') === '111,333'
+    jobs.map((j) => j.listingIdentity?.posting_id).join(',') === '111,333'
       ? pass('feed mode filters by location client-side (United States = the feed\'s "USA") and skips malformed rows')
-      : fail(`feed ids: ${jobs.map((j) => j.externalId)}`);
+      : fail(`feed ids: ${jobs.map((j) => j.listingIdentity?.posting_id)}`);
     const a = jobs[0];
     a?.url === 'https://www.google.com/about/careers/applications/jobs/results/111' && a.company === 'YouTube'
       ? pass('feed rows use the canonical id-only URL and the employer as company')
@@ -68,31 +68,27 @@ try {
       : fail(`feed title: ${a?.title}`);
     a?.postedAt === Date.parse('2026-11-20T08:00:00.000Z')
       && a.location === 'Austin, TX, USA; London, UK'
-      && JSON.stringify(a.locations) === JSON.stringify(['Austin, TX, USA', 'London, UK'])
-      ? pass('feed rows carry postedAt and the structured locations')
-      : fail(`feed date/locations: ${JSON.stringify(a)}`);
-    /8 years of experience/.test(a?.description ?? '') && !/<[a-z]/i.test(a?.description ?? '') && /Salary < 200k/.test(a?.description ?? '')
-      ? pass('feed rows carry the description as plain text (tags stripped, entities decoded)')
-      : fail(`feed description: ${JSON.stringify(a?.description)}`);
-    const noDate = jobs.find((j) => j.externalId === '333');
-    noDate && !('postedAt' in noDate) && !('description' in noDate)
-      ? pass('feed row with an unparsable date or empty description omits those keys')
+      ? pass('feed rows carry postedAt and every location')
+      : fail(`feed date/location: ${JSON.stringify(a)}`);
+    const noDate = jobs.find((j) => j.listingIdentity?.posting_id === '333');
+    noDate && !('postedAt' in noDate)
+      ? pass('feed row with an unparsable date omits postedAt')
       : fail(`feed sparse row: ${JSON.stringify(noDate)}`);
     jobs.length === 2 && !jobs.some((j) => j.company === 'Google DeepMind')
       ? pass('feed mode leaves out postings outside the location')
       : fail('feed location leak');
 
     const uk = await provider.fetch({ name: 'Google', google: { location: 'United Kingdom' } }, recordingCtx(() => feedXml).ctx);
-    uk.map((j) => j.externalId).join(',') === '111,222'
+    uk.map((j) => j.listingIdentity?.posting_id).join(',') === '111,222'
       ? pass('feed location aliases United Kingdom to the feed\'s "UK"')
-      : fail(`feed uk: ${uk.map((j) => j.externalId)}`);
-    uk.find((j) => j.externalId === '222')?.company === 'Google DeepMind'
+      : fail(`feed uk: ${uk.map((j) => j.listingIdentity?.posting_id)}`);
+    uk.find((j) => j.listingIdentity?.posting_id === '222')?.company === 'Google DeepMind'
       ? pass('feed names the DeepMind employer "Google DeepMind"')
       : fail('feed DeepMind company');
     const dflt = await provider.fetch({ name: 'Google', google: {} }, recordingCtx(() => feedXml).ctx);
-    dflt.map((j) => j.externalId).join(',') === '111,333'
+    dflt.map((j) => j.listingIdentity?.posting_id).join(',') === '111,333'
       ? pass('feed with no location uses the provider default, United States')
-      : fail(`feed default location: ${dflt.map((j) => j.externalId)}`);
+      : fail(`feed default location: ${dflt.map((j) => j.listingIdentity?.posting_id)}`);
     feedMatchesLocation([{ city: 'Austin', state: 'TX', country: 'USA' }], 'Austin')
       && feedMatchesLocation([{ city: 'Austin', state: 'TX', country: 'USA' }], 'tx')
       && feedMatchesLocation([{ city: 'Austin', state: 'TX', country: 'USA' }], 'Austin, TX, USA')
@@ -140,8 +136,7 @@ try {
     const bigId = '133119160782594758';
     const idJobs = await provider.fetch(FEED_ENTRY, recordingCtx(() => wrap([feedJob({ id: bigId, title: 'Big' }), ...filler])).ctx);
     JSON.stringify(idJobs[0]?.listingIdentity) === JSON.stringify({ ats_provider: 'google', board_slug: 'google', posting_id: bigId })
-      && idJobs[0].externalId === bigId
-      ? pass('feed rows carry listingIdentity with the string posting id, and keep externalId')
+      ? pass('feed rows carry listingIdentity with the string posting id')
       : fail(`feed listingIdentity: ${JSON.stringify(idJobs[0])}`);
 
     const padded = await provider.fetch(FEED_ENTRY, recordingCtx(() => wrap([

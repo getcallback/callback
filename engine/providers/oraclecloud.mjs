@@ -23,7 +23,6 @@
 import { decodeEntities } from './_html-entities.mjs';
 import { fetchJsonWithRetry, sleep } from './_http.mjs';
 import { assertTrustedUrl, safeEncodeURIComponent } from './_safe-url.mjs';
-import { isWorkModelOnly } from './greenhouse.mjs';
 import { markTruncated } from '../lib/board-truncation.mjs';
 import { toEpochMs } from './_dates.mjs';
 import { maxPagesOf } from './_config-utils.mjs';
@@ -159,21 +158,18 @@ function resolvePlaces(req) {
   return places;
 }
 
-/**
- * @param {any} req
- * @param {string[]} places - from resolvePlaces(req)
- */
-function assembleLocation(req, places) {
+/** @param {any} req */
+function assembleLocation(req) {
   const wt = req.WorkplaceTypeCode;
   const remoteHint = wt === 'ORA_REMOTE' ? 'Remote' : wt === 'ORA_HYBRID' ? 'Hybrid' : '';
-  return [...places, remoteHint].filter(Boolean).join(' · ');
+  return [...resolvePlaces(req), remoteHint].filter(Boolean).join(' · ');
 }
 
 /**
  * @param {any} json
  * @param {{host:string, lang:string, siteNumber:string}} site
  * @param {string} companyName
- * @returns {Array<{title:string, url:string, company:string, location:string, locations?:string[], description?:string, postedAt?:number}>}
+ * @returns {Array<{title:string, url:string, company:string, location:string, description?:string, postedAt?:number}>}
  */
 export function parseOracleResponse(json, site, companyName) {
   const item = Array.isArray(json?.items) ? json.items[0] : null;
@@ -198,15 +194,11 @@ export function parseOracleResponse(json, site, companyName) {
     }
     const url = externalUrl || (rawId ? buildJobUrl(site, rawId) : '');
     if (!url) continue; // the address tells jobs apart
-    const places = resolvePlaces(req);
-    // `locations` holds places only: "Remote" stays in the text of `location`.
-    const locations = places.filter((p) => !isWorkModelOnly(p));
     const job = {
       title: typeof req.Title === 'string' ? req.Title : '',
       url,
       company: companyName,
-      location: assembleLocation(req, places),
-      ...(locations.length > 0 ? { locations } : {}),
+      location: assembleLocation(req),
     };
     if (typeof req.ShortDescriptionStr === 'string' && req.ShortDescriptionStr.trim()) {
       job.description = decodeEntities(req.ShortDescriptionStr);

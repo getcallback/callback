@@ -10,27 +10,20 @@
 //   - Without that input it throws: an unknown tenant, or one with only the old career site, answers 200 as well.
 // A row with `Is_Locked: true` or `Publish: false` is filled, and is left out.
 //
-// A posting's own page (/jobs/Careers/<id>) has its record in `var jobs = JSON.parse('[…]')`, with the text, the date and
-// a free text for the salary.
+// A posting's own page (/jobs/Careers/<id>) has its record in `var jobs = JSON.parse('[…]')`.
 //
 //   - name: Example Zoho Recruit Co
 //     careers_url: https://exampleco.zohorecruit.com/jobs/Careers
 //     provider: zoho-recruit # only for a board on the employer's own domain (careers.example.com)
-//     zohoRecruit:
-//       fetchDetails: true   # optional: read each posting's page for text, date and salary
-//       detailLimit: 25      # optional: most of these pages for one scan (1..100, default 25)
 
-import { intInRange } from './_config-utils.mjs';
 import { decodeEntities } from './_html-entities.mjs';
 import { htmlToText } from './_html-to-text.mjs';
-import { fetchTextWithRetry, sleep } from './_http.mjs';
-import { compensationCurrency, parseAnnualCompensation } from './_salary-text.mjs';
+import { fetchTextWithRetry } from './_http.mjs';
 import { safeEncodeURIComponent } from './_safe-url.mjs';
 import { toEpochMs } from './_dates.mjs';
 
 export const ZOHO_HOST_RE = /^([a-z0-9][a-z0-9-]*)\.zohorecruit\.(?:com|ca|eu|in|com\.au|jp|sa|com\.cn)$/;
 const BOARD_PATH = '/jobs/Careers';
-const DETAIL_PACE_MS = 250;
 
 /** @param {unknown} value */
 function str(value) {
@@ -138,7 +131,6 @@ function normalizeRecord(record, board, company) {
     url: `${board.origin}${BOARD_PATH}/${seg}`,
     company,
     location: locationOf(record),
-    externalId: id,
   };
   const postedAt = toEpochMs(record.Date_Opened);
   if (postedAt !== undefined) job.postedAt = postedAt;
@@ -151,16 +143,16 @@ function normalizeRecord(record, board, company) {
  * @param {any[]} records
  * @param {{ origin: string }} board
  * @param {string} company
- * @returns {Array<{ job: import('./_types.js').Job, record: any }>}
+ * @returns {import('./_types.js').Job[]}
  */
-function pairRecords(records, board, company) {
+function jobsFrom(records, board, company) {
   const seen = new Set();
   const out = [];
   for (const record of records) {
     const job = normalizeRecord(record, board, company);
     if (!job || seen.has(job.url)) continue;
     seen.add(job.url);
-    out.push({ job, record });
+    out.push(job);
   }
   return out;
 }
@@ -189,7 +181,7 @@ const DETAIL_RECORD_RE = /\bjobs\s*=\s*JSON\.parse\(\s*'((?:[^'\\]|\\[\s\S])*)'\
 
 /**
  * The record in a posting's page, or null: the posting is gone, or the page changed. liveness-api.mjs and
- * browser-extract.mjs read it too.
+ * browser-extract.mjs read it.
  * @param {unknown} html
  * @returns {Record<string, any> | null}
  */
@@ -207,60 +199,6 @@ export function parseZohoDetailPage(html) {
   return record && typeof record === 'object' && !Array.isArray(record) ? record : null;
 }
 
-/**
- * Pay for a year from a free text. Null for any other period ("$20-25/hr"). The list's `Currency` counts only when the
- * text names none.
- * @param {unknown} salaryText
- * @param {unknown} [listCurrency]
- * @returns {{ min: number, max: number, currency?: string } | null}
- */
-export function parseZohoSalary(salaryText, listCurrency) {
-  const text = str(salaryText);
-  if (!text) return null;
-  const amount = parseAnnualCompensation(text);
-  if (!amount || !(amount.max > 0)) return null;
-  const named = compensationCurrency(text);
-  const fallback = /^[A-Za-z]{3}$/.test(str(listCurrency)) ? str(listCurrency).toUpperCase() : '';
-  const currency = named === undefined ? fallback : named;
-  return { min: amount.min, max: amount.max, ...(currency ? { currency } : {}) };
-}
-
-/** @param {any} entry */
-function parseZohoConfig(entry) {
-  const cfg = (entry && entry.zohoRecruit) || {};
-  return {
-    fetchDetails: cfg.fetchDetails === true,
-    detailLimit: intInRange(cfg.detailLimit, 25, 1, 100),
-  };
-}
-
-/**
- * A page that fails, or holds another posting's record, leaves the row as it is.
- * @param {Array<{ job: import('./_types.js').Job, record: any }>} rows
- * @param {any} ctx
- */
-async function enrichFromDetails(rows, ctx) {
-  for (let i = 0; i < rows.length; i++) {
-    if (i > 0) await sleep(DETAIL_PACE_MS, ctx);
-    const { job, record } = rows[i];
-    try {
-      const html = await fetchTextWithRetry(ctx, job.url, { redirect: 'error' });
-      const detail = parseZohoDetailPage(html);
-      if (!detail || String(detail.id) !== job.externalId) continue;
-      const description = htmlToText(detail.Job_Description);
-      if (description) job.description = description;
-      if (job.postedAt === undefined) {
-        const postedAt = toEpochMs(detail.Date_Opened);
-        if (postedAt !== undefined) job.postedAt = postedAt;
-      }
-      const salary = parseZohoSalary(detail.Salary, record.Currency);
-      if (salary) job.salary = salary;
-    } catch {
-      // The row from the list stays as it is.
-    }
-  }
-}
-
 /** @type {Provider} */
 export default {
   id: 'zoho-recruit',
@@ -276,11 +214,6 @@ export default {
       throw new Error(`zoho-recruit: ${entry?.name || '(unnamed)'} needs an https://<tenant>.zohorecruit.<com|ca|eu|in|com.au|jp|sa|com.cn> careers_url, or provider: zoho-recruit for a board on its own domain`);
     }
     const html = await fetchTextWithRetry(ctx, board.boardUrl, { redirect: 'error' });
-    const rows = pairRecords(extractZohoListRecords(html), board, str(entry?.name));
-
-    const probing = Number.isInteger(ctx?.maxPages) && ctx.maxPages > 0;
-    const { fetchDetails, detailLimit } = parseZohoConfig(entry);
-    if (fetchDetails && !probing) await enrichFromDetails(rows.slice(0, detailLimit), ctx);
-    return rows.map(({ job }) => job);
+    return jobsFrom(extractZohoListRecords(html), board, str(entry?.name));
   },
 };

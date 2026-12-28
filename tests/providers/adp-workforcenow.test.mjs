@@ -374,7 +374,7 @@ try {
   }
 
   {
-    // The resolved lang must reach every request, list and detail, as both lang and locale.
+    // The resolved lang must reach every request, as both lang and locale, and the address of each posting.
     const seen = [];
     const listPages = [
       { jobRequisitions: fullPage(1), meta: { totalNumber: 22 } },
@@ -386,7 +386,6 @@ try {
       fetchJson: async (url) => {
         const u = new URL(url);
         seen.push(u);
-        if (/\/job-requisitions\/[^/]+$/.test(u.pathname)) return { requisitionDescription: '<p>Detail body</p>' };
         return listPages[listCall++] ?? { jobRequisitions: [], meta: { totalNumber: 22 } };
       },
     };
@@ -394,22 +393,16 @@ try {
       name: 'ExampleCo',
       api: CAREERS_URL,
       careers_url: `${CAREERS_URL}&lang=en_CA`,
-      adpWorkforcenow: { fetchDetails: true, detailLimit: 3 },
     }, mockCtx);
-    const listUrls = seen.filter((u) => /\/job-requisitions$/.test(u.pathname));
-    const detailUrls = seen.filter((u) => /\/job-requisitions\/[^/]+$/.test(u.pathname));
     const carries = (u) => u.searchParams.get('lang') === 'en_CA' && u.searchParams.get('locale') === 'en_CA';
     const offenders = seen.filter((u) => !carries(u)).map((u) => u.href);
-    if (listUrls.length === 2 && detailUrls.length === 3) {
-      pass('adp-workforcenow.fetch() same-tenant lang: requests the first list page, the second page and every detail');
+    if (seen.length === 2 && jobs.length === 22 && offenders.length === 0) {
+      pass('adp-workforcenow.fetch() carries lang=en_CA and locale=en_CA on every list request');
     } else {
-      fail(`adp-workforcenow.fetch() same-tenant lang: saw ${listUrls.length} list and ${detailUrls.length} detail requests, expected 2 and 3`);
+      fail(`adp-workforcenow.fetch() dropped lang/locale on ${offenders.length} of ${seen.length} request(s): ${JSON.stringify(offenders)}`);
     }
-    if (jobs.length === 22 && offenders.length === 0) {
-      pass('adp-workforcenow.fetch() carries lang=en_CA and locale=en_CA on every list and detail request');
-    } else {
-      fail(`adp-workforcenow.fetch() dropped lang/locale on ${offenders.length} request(s): ${JSON.stringify(offenders)}`);
-    }
+    if (jobs.every((job) => new URL(job.url).searchParams.get('lang') === 'en_CA')) pass("adp-workforcenow.fetch() writes the board's own language in each posting's address");
+    else fail(`adp-workforcenow.fetch() posting address in another language: ${jobs[0].url}`);
   }
 
   {
@@ -623,24 +616,6 @@ try {
   }
 
   {
-    const seenOpts = [];
-    const mockCtx = {
-      sleep: async () => {},
-      fetchJson: async (url, opts) => {
-        seenOpts.push(opts);
-        if (String(url).includes('/job-requisitions/')) return { requisitionDescription: 'x' };
-        return { jobRequisitions: [mkJob('item-1', 'Instructional Designer', 'ext-1')], meta: { totalNumber: 1 } };
-      },
-    };
-    await adp.fetch({ name: 'ExampleCo', careers_url: CAREERS_URL, adpWorkforcenow: { fetchDetails: true } }, mockCtx);
-    if (seenOpts.length === 2 && seenOpts.every((o) => o.redirect === 'error')) {
-      pass("adp-workforcenow.fetch() passes redirect:'error' on the detail request too");
-    } else {
-      fail(`adp-workforcenow.fetch() detail-request redirect option wrong: ${JSON.stringify(seenOpts)}`);
-    }
-  }
-
-  {
     let calls = 0;
     const mockCtx = {
       sleep: async () => {},
@@ -653,105 +628,6 @@ try {
     await adp.fetch({ name: 'X', careers_url: CAREERS_URL }, mockCtx);
     if (calls === 1) pass('adp-workforcenow.fetch() honors ctx.maxPages, stopping after one page during a health probe');
     else fail(`adp-workforcenow.fetch() made ${calls} calls under ctx.maxPages: 1, expected 1`);
-  }
-
-  {
-    const listCtx = {
-      sleep: async () => {},
-      fetchJson: async (url) => {
-        if (String(url).includes('/job-requisitions/')) {
-          return { requisitionDescription: '<p>Great <b>role</b> &amp; team.</p>' };
-        }
-        return { jobRequisitions: [mkJob('item-1', 'Instructional Designer', 'ext-1')], meta: { totalNumber: 1 } };
-      },
-    };
-    const jobs = await adp.fetch(
-      { name: 'ExampleCo', careers_url: CAREERS_URL, adpWorkforcenow: { fetchDetails: true, detailLimit: 5 } },
-      listCtx,
-    );
-    if (jobs.length === 1 && jobs[0].description && jobs[0].description.includes('Great role & team.')) {
-      pass('adp-workforcenow.fetch() with fetchDetails:true enriches description from requisitionDescription');
-    } else {
-      fail(`adp-workforcenow.fetch() fetchDetails enrichment failed: ${JSON.stringify(jobs)}`);
-    }
-  }
-
-  {
-    let detailCalls = 0;
-    const listCtx = {
-      sleep: async () => {},
-      fetchJson: async (url) => {
-        if (String(url).includes('/job-requisitions/')) { detailCalls++; return { requisitionDescription: 'x' }; }
-        return { jobRequisitions: [mkJob('item-1', 'Instructional Designer', 'ext-1')], meta: { totalNumber: 1 } };
-      },
-    };
-    const jobs = await adp.fetch({ name: 'ExampleCo', careers_url: CAREERS_URL }, listCtx);
-    if (detailCalls === 0 && jobs[0]?.description === undefined) {
-      pass('adp-workforcenow.fetch() never fetches detail/description unless fetchDetails:true is set (zero-token default)');
-    } else {
-      fail(`adp-workforcenow.fetch() made ${detailCalls} unsolicited detail calls`);
-    }
-  }
-
-  {
-    let detailCalls = 0;
-    const probeCtx = {
-      sleep: async () => {},
-      maxPages: 1,
-      fetchJson: async (url) => {
-        if (String(url).includes('/job-requisitions/')) { detailCalls++; return { requisitionDescription: 'x' }; }
-        return { jobRequisitions: [mkJob('item-1', 'Instructional Designer', 'ext-1')], meta: { totalNumber: 1 } };
-      },
-    };
-    await adp.fetch({ name: 'ExampleCo', careers_url: CAREERS_URL, adpWorkforcenow: { fetchDetails: true } }, probeCtx);
-    if (detailCalls === 0) pass('adp-workforcenow.fetch() skips fetchDetails enrichment while a health probe (ctx.maxPages) is running');
-    else fail(`adp-workforcenow.fetch() made ${detailCalls} detail calls during a probe, expected 0`);
-  }
-
-  {
-    let listCalls = 0;
-    let detailCalls = 0;
-    const listCtx = {
-      sleep: async () => {},
-      fetchJson: async (url) => {
-        if (String(url).includes('/job-requisitions/')) {
-          detailCalls++;
-          return { requisitionDescription: `Description ${detailCalls}` };
-        }
-        listCalls++;
-        return { jobRequisitions: [
-          mkJob('item-1', 'Role 1', 'ext-1'),
-          mkJob('item-2', 'Role 2', 'ext-2'),
-          mkJob('item-3', 'Role 3', 'ext-3'),
-        ], meta: { totalNumber: 3 } };
-      },
-    };
-    const jobs = await adp.fetch(
-      { name: 'ExampleCo', careers_url: CAREERS_URL, adpWorkforcenow: { fetchDetails: true, detailLimit: 2 } },
-      listCtx,
-    );
-    if (listCalls === 1 && detailCalls === 2 && jobs.length === 3) {
-      pass('adp-workforcenow.fetch() limits detail enrichment to detailLimit across listings');
-    } else {
-      fail(`adp-workforcenow.fetch() detailLimit wrong: ${listCalls} list calls, ${detailCalls} detail calls, ${jobs.length} jobs`);
-    }
-  }
-
-  {
-    // A failed detail fetch must not lose the listing.
-    const listCtx = {
-      sleep: async () => {},
-      fetchJson: async (url) => {
-        if (String(url).includes('/job-requisitions/')) throw new Error('boom');
-        return { jobRequisitions: [mkJob('item-1', 'Instructional Designer', 'ext-1')], meta: { totalNumber: 1 } };
-      },
-    };
-    const jobs = await adp.fetch({ name: 'ExampleCo', careers_url: CAREERS_URL, adpWorkforcenow: { fetchDetails: true } }, listCtx);
-    if (jobs.length === 1 && jobs[0].description === undefined) {
-      pass('adp-workforcenow.fetch() keeps the listing result when detail enrichment fails');
-    } else {
-      fail(`adp-workforcenow.fetch() lost the listing on a detail-fetch failure: ${JSON.stringify(jobs)}`);
-    }
   }
 } catch (e) {
   fail(`adp-workforcenow provider tests crashed: ${e.message}\n${e.stack}`);

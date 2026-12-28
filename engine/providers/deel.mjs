@@ -5,17 +5,14 @@
 //
 // robots.txt closes `/api/`. The page itself has the whole list in its Next.js stream, so one request is enough:
 //
-//   self.__next_f.push([1,"...\"jobPostings\":[{id, title, richtextDescription:\"$1a\",
+//   self.__next_f.push([1,"...\"jobPostings\":[{id, title,
 //     createdAt, job:{workArrangementEnum, jobLocations:[{location:{name,country}}]},
 //     jobPostingPublications:[{currentState:{stateSlug, createdAt}}]}, ...]..."])
-//
-// `richtextDescription` points ("$1a") to a text row (`1a:T<hexlen>,<html>`) elsewhere in the stream.
 //
 // Pay is not read, because `minAmount` and `maxAmount` come without a period.
 // A company that shows its jobs on its own site answers with a redirect. It is not followed, and the error says so.
 
 import { fetchTextWithRetry, isRefusedRedirectError } from './_http.mjs';
-import { htmlToText } from './_html-to-text.mjs';
 import { safeEncodeURIComponent } from './_safe-url.mjs';
 import { toEpochMs } from './_dates.mjs';
 
@@ -85,38 +82,6 @@ export function readFlightStream(html) {
 }
 
 /**
- * The text rows of the stream (`<id>:T<hexlen>,<payload>`) by id. The length counts UTF-8 bytes. An unknown row ends the
- * walk: a missing description is no reason to lose the board.
- * @param {string} stream
- * @returns {Map<string, string>}
- */
-export function readTextRows(stream) {
-  const texts = new Map();
-  const buf = Buffer.from(stream, 'utf8');
-  let o = 0;
-  while (o < buf.length) {
-    const colon = buf.indexOf(0x3a, o); // ':'
-    if (colon < 0) break;
-    const id = buf.toString('utf8', o, colon);
-    if (!/^[0-9a-f]*$/.test(id)) break;
-    if (buf[colon + 1] === 0x54) { // 'T' — length-prefixed text row
-      const comma = buf.indexOf(0x2c, colon + 2);
-      if (comma < 0) break;
-      const hex = buf.toString('utf8', colon + 2, comma);
-      if (!/^[0-9a-f]+$/.test(hex)) break;
-      const len = parseInt(hex, 16);
-      texts.set(id, buf.toString('utf8', comma + 1, comma + 1 + len));
-      o = comma + 1 + len;
-      if (buf[o] === 0x0a) o++; // newline between rows, when the stream has one
-    } else {
-      const nl = buf.indexOf(0x0a, colon + 1);
-      o = nl < 0 ? buf.length : nl + 1;
-    }
-  }
-  return texts;
-}
-
-/**
  * The JSON array that starts at `stream[start]`. Brackets inside strings do not count.
  * @param {string} stream
  * @param {number} start
@@ -162,18 +127,6 @@ function locationOf(job) {
 }
 
 /**
- * The description: a `$<hex>` reference into the text rows, or the text itself.
- * @param {unknown} ref
- * @param {Map<string, string>} texts
- * @returns {string}
- */
-function descriptionOf(ref, texts) {
-  if (typeof ref !== 'string') return '';
-  const html = /^\$[0-9a-f]+$/.test(ref) ? texts.get(ref.slice(1)) : ref;
-  return html ? htmlToText(html) : '';
-}
-
-/**
  * @param {string} slug
  * @param {unknown} id
  * @returns {string | null}
@@ -203,7 +156,7 @@ export function parseDeelBoard(html, { slug, company }) {
   if (tenant >= 0) {
     const rows = readJsonArrayAt(stream, tenant + '"jobPostings":'.length);
     if (!Array.isArray(rows)) throw new Error('deel: jobPostings is not an array');
-    return parseTenantPostings(rows, stream, { slug, company });
+    return parseTenantPostings(rows, { slug, company });
   }
 
   throw new Error('deel: no jobPostings in page payload — markup changed?');
@@ -211,13 +164,9 @@ export function parseDeelBoard(html, { slug, company }) {
 
 /**
  * @param {any[]} rows
- * @param {string} stream
  * @param {{slug: string, company: string}} opts
  */
-function parseTenantPostings(rows, stream, { slug, company }) {
-  const texts = rows.some((r) => typeof r?.richtextDescription === 'string' && r.richtextDescription.startsWith('$'))
-    ? readTextRows(stream)
-    : new Map();
+function parseTenantPostings(rows, { slug, company }) {
   const out = [];
   for (const r of rows) {
     const title = typeof r?.title === 'string' ? r.title.trim() : '';
@@ -227,15 +176,12 @@ function parseTenantPostings(rows, stream, { slug, company }) {
     const published = Array.isArray(r.jobPostingPublications)
       ? r.jobPostingPublications.map((p) => p?.currentState).find((s) => typeof s?.stateSlug === 'string' && s.stateSlug.startsWith('published'))
       : undefined;
-    const description = descriptionOf(r.richtextDescription, texts);
     out.push({
       title,
       url,
       company,
       location: locationOf(r.job),
       postedAt: toEpochMs(published?.createdAt) ?? toEpochMs(r.createdAt),
-      externalId: /** @type {string} */ (r.id),
-      ...(description ? { description } : {}),
     });
   }
   return out;

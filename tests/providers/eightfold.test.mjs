@@ -767,11 +767,11 @@ try {
       const entry = { ...TENANT, eightfold: { queries: ['data engineer', 'product designer'], location: 'United States' } };
       const jobs = await ef.fetch(entry, ctx);
       const asked = calls.map((c) => `${params(c).get('query')}@${startOf(c)}`);
-      const unique = new Set(jobs.map((j) => j.externalId));
+      const unique = new Set(jobs.map((j) => j.url));
       JSON.stringify(asked) === JSON.stringify(['data engineer@0', 'data engineer@10', 'product designer@0', 'product designer@10'])
         ? pass('eightfold walks each eightfold.queries entry with its own start= pagination')
         : fail(`multi-query requests: ${JSON.stringify(asked)}`);
-      jobs.length === 25 && unique.size === 25 && jobs.filter((j) => j.externalId === '3').length === 1
+      jobs.length === 25 && unique.size === 25 && jobs.filter((j) => j.url.endsWith('/job/3')).length === 1
         ? pass('eightfold dedupes postings by id across queries (27 rows, 2 shared -> 25 jobs)')
         : fail(`dedupe: ${jobs.length} jobs, ${unique.size} unique ids`);
       calls.every((c) => params(c).get('location') === 'United States' && c.opts?.redirect === 'error' && hostOf(c.url) === 'microsoft.eightfold.ai')
@@ -793,7 +793,7 @@ try {
         return { positions: start === 0 ? rows(ids(1, 10)) : rows([50]), count: 11 };
       });
       const jobs = await ef.fetch({ ...TENANT, eightfold: { queries: ['a', 'b'] } }, ctx);
-      calls.filter((c) => params(c).get('query') === 'b').length === 2 && jobs.some((j) => j.externalId === '50')
+      calls.filter((c) => params(c).get('query') === 'b').length === 2 && jobs.some((j) => j.url.endsWith('/job/50'))
         ? pass('eightfold keeps walking a query whose first page another query already returned')
         : fail(`overlap walk: ${calls.map((c) => `${params(c).get('query')}@${startOf(c)}`).join(' ')}`);
     }

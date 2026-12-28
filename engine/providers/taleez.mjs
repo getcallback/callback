@@ -133,10 +133,7 @@ export function parseTaleezResponse(json, companyName, tenant) {
     if (postedAt !== undefined) job.postedAt = postedAt;
     if (typeof j.lang === 'string' && j.lang.trim()) job.language = j.lang.trim();
     const identity = taleezListingIdentity(tenant, j.id);
-    if (identity) {
-      job.listingIdentity = identity;
-      job.externalId = identity.posting_id;
-    }
+    if (identity) job.listingIdentity = identity;
     out.push(job);
   }
   return out;

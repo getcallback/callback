@@ -4,14 +4,13 @@
 
 // Workable: the public list of one employer, no sign-in. Claimed from https://apply.workable.com/<slug>.
 //   GET https://apply.workable.com/api/v1/widget/accounts/<slug>?details=true
-//   { name, description, jobs: [{ title, shortcode, shortlink, url, department, city, state, country, telecommuting,
+//   { name, description, jobs: [{ title, shortcode, shortlink, url, city, state, country, telecommuting,
 //     published_on, description, … }] }: every posting in one answer.
 //
 // /<slug>/jobs.md is only for when that fails: it stops at 30 rows, has no pages, and shows a large account as a summary
 // of departments without any jobs. It is not asked after a refusal.
 
 import { employmentTypeField } from './_employment-type.mjs';
-import { sourceLabel } from './_department-team.mjs';
 import { decodeEntities } from './_html-entities.mjs';
 import { replaceScriptStyleBlocks } from './_html-to-text.mjs';
 import { fetchJsonWithRetry, fetchTextWithRetry } from './_http.mjs';
@@ -213,9 +212,6 @@ export function parseWorkableWidget(payload, companyName, boardSlug) {
 
     const postedAt = toEpochMs(raw?.published_on || raw?.created_at);
     if (postedAt !== undefined) job.postedAt = postedAt;
-
-    const department = sourceLabel(raw?.department);
-    if (department) job.department = department;
 
     jobs.push(job);
     byUrl.set(url, { job, locations: new Set(location ? [location] : []), tele, shortcode: raw?.shortcode });

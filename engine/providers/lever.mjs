@@ -1,12 +1,9 @@
 // @ts-check
 /** @typedef {import('./_types.js').Provider} Provider */
-import { coerceId } from './_ids.mjs';
 import { htmlToText } from './_html-to-text.mjs';
 import { fetchJsonWithRetry, sleep } from './_http.mjs';
-import { departmentTeamFields } from './_department-team.mjs';
 import { employmentTypeField } from './_employment-type.mjs';
 import { workplaceField } from './_workplace-type.mjs';
-import { isWorkModelOnly } from './greenhouse.mjs';
 import { assertTrustedUrl } from './_safe-url.mjs';
 
 // Lever: the public postings list, from an `api:` URL or a careers_url `jobs.(eu.)?lever.co/<slug>`.
@@ -43,7 +40,7 @@ function resolveApiUrl(entry) {
 // The same word edges as compileLocationKeyword in scan.mjs: "Remotely in Europe" does not say Remote.
 const REMOTE_WORD_RE = /(?<![\p{L}\p{M}\p{N}])remote(?![\p{L}\p{M}\p{N}])/iu;
 
-function resolveRawPlaces(categories) {
+function resolvePlaces(categories) {
   const primary = typeof categories?.location === 'string' ? categories.location.trim() : '';
   const all = Array.isArray(categories?.allLocations)
     ? categories.allLocations.filter(l => typeof l === 'string' && l.trim()).map(l => l.trim())
@@ -56,22 +53,13 @@ function resolveRawPlaces(categories) {
 }
 
 /**
- * The places of a posting, each once, without "Remote".
- * @param {any} categories
- * @returns {string[]}
- */
-function resolvePlaces(categories) {
-  return resolveRawPlaces(categories).filter(l => !isWorkModelOnly(l));
-}
-
-/**
  * One text for the location filter. `location` has only the first city, `allLocations` has all of them. `workplaceType` is
  * a flag of its own, so a remote role in "London" gets "Remote" added. A hybrid one does not: the office is the place.
  * @param {any} categories
  * @param {unknown} workplaceType
  */
 function resolveLocation(categories, workplaceType) {
-  const merged = resolveRawPlaces(categories);
+  const merged = resolvePlaces(categories);
   const remote = typeof workplaceType === 'string' && workplaceType.trim().toLowerCase() === 'remote';
   if (remote && !merged.some(m => REMOTE_WORD_RE.test(m))) merged.push('Remote');
   return merged.join('; ');
@@ -261,30 +249,22 @@ export default {
       throw new Error(`lever: unexpected response for ${entry.name} — expected an array of postings, got: [${got}]`);
     }
     const boardSlug = new URL(apiUrl).pathname.match(/^\/v0\/postings\/([^/]+)\/?$/)?.[1] || '';
-    const mapped = json.filter(Boolean).map(j => {
-      const places = resolvePlaces(j.categories);
-      const country = typeof j.country === 'string' && j.country.trim() ? j.country.trim() : undefined;
-      return {
-        title: j.text || '',
-        url: j.hostedUrl || '',
-        company: entry.name,
-        listingIdentity: boardSlug && typeof j.id === 'string' && j.id.trim()
-          ? { ats_provider: 'lever', board_slug: boardSlug, posting_id: j.id }
-          : undefined,
-        location: resolveLocation(j.categories, j.workplaceType),
-        ...(places.length > 0 ? { locations: places } : {}),
-        ...(country ? { country } : {}),
-        description: leverDescription(j),
-        postedAt: typeof j.createdAt === 'number' ? j.createdAt : undefined,
-        salary: leverSalary(j),
-        // Lever gives no requisition id of the employer, so requisitionId stays unset.
-        externalId: coerceId(j.id),
-        ...workplaceField(j.workplaceType),
-        // Free text of the employer ("Full-time", "Fixed-Term"). "Permanent" names no type and is left off.
-        ...employmentTypeField(j.categories?.commitment),
-        ...departmentTeamFields(j.categories?.department, j.categories?.team),
-      };
-    });
+    const mapped = json.filter(Boolean).map(j => ({
+      title: j.text || '',
+      url: j.hostedUrl || '',
+      company: entry.name,
+      // Lever gives no requisition id of the employer, so requisitionId stays unset.
+      listingIdentity: boardSlug && typeof j.id === 'string' && j.id.trim()
+        ? { ats_provider: 'lever', board_slug: boardSlug, posting_id: j.id }
+        : undefined,
+      location: resolveLocation(j.categories, j.workplaceType),
+      description: leverDescription(j),
+      postedAt: typeof j.createdAt === 'number' ? j.createdAt : undefined,
+      salary: leverSalary(j),
+      ...workplaceField(j.workplaceType),
+      // Free text of the employer ("Full-time", "Fixed-Term"). "Permanent" names no type and is left off.
+      ...employmentTypeField(j.categories?.commitment),
+    }));
     if (/** @type {any} */ (json).leverTruncated) /** @type {any} */ (mapped).leverTruncated = /** @type {any} */ (json).leverTruncated;
     return mapped;
   },

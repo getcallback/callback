@@ -7,27 +7,27 @@ import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const ROOT = dirname(dirname(dirname(fileURLToPath(import.meta.url))));
-const { detailPaceMs, crawlDelayRefusal, paceRequests, MAX_CRAWL_DELAY_S } = await import(
+const { requestPaceMs, crawlDelayRefusal, paceRequests, MAX_CRAWL_DELAY_S } = await import(
   pathToFileURL(join(ROOT, "engine/providers/sitemap.mjs")).href
 );
 
 const DEFAULT_PACE = 250;
 
 test("no stated Crawl-delay keeps the default pace", () => {
-  assert.equal(detailPaceMs({ crawlDelay: null }), DEFAULT_PACE);
-  assert.equal(detailPaceMs({}), DEFAULT_PACE);
-  assert.equal(detailPaceMs(undefined), DEFAULT_PACE);
-  assert.equal(detailPaceMs({ crawlDelay: 0 }), DEFAULT_PACE);
+  assert.equal(requestPaceMs({ crawlDelay: null }), DEFAULT_PACE);
+  assert.equal(requestPaceMs({}), DEFAULT_PACE);
+  assert.equal(requestPaceMs(undefined), DEFAULT_PACE);
+  assert.equal(requestPaceMs({ crawlDelay: 0 }), DEFAULT_PACE);
 });
 
 test("a stated Crawl-delay is used as given", () => {
-  assert.equal(detailPaceMs({ crawlDelay: 1 }), 1_000);
-  assert.equal(detailPaceMs({ crawlDelay: 2.5 }), 2_500);
-  assert.equal(detailPaceMs({ crawlDelay: MAX_CRAWL_DELAY_S }), MAX_CRAWL_DELAY_S * 1_000);
+  assert.equal(requestPaceMs({ crawlDelay: 1 }), 1_000);
+  assert.equal(requestPaceMs({ crawlDelay: 2.5 }), 2_500);
+  assert.equal(requestPaceMs({ crawlDelay: MAX_CRAWL_DELAY_S }), MAX_CRAWL_DELAY_S * 1_000);
 });
 
 test("a sub-millisecond statement never speeds the pace up", () => {
-  assert.equal(detailPaceMs({ crawlDelay: 0.1 }), DEFAULT_PACE);
+  assert.equal(requestPaceMs({ crawlDelay: 0.1 }), DEFAULT_PACE);
 });
 
 test("a delay at the limit is honoured, not refused", () => {
@@ -42,7 +42,7 @@ test("a delay past the limit refuses the board instead of being shortened", () =
   assert.match(why, /86400s/);
   assert.match(why, new RegExp(`${MAX_CRAWL_DELAY_S}s`));
 
-  assert.equal(detailPaceMs({ crawlDelay: 86_400 }), 86_400_000);
+  assert.equal(requestPaceMs({ crawlDelay: 86_400 }), 86_400_000);
   assert.notEqual(crawlDelayRefusal({ crawlDelay: MAX_CRAWL_DELAY_S + 1 }), null);
 });
 test("the paced view leaves the stated gap before every request after the first", async () => {

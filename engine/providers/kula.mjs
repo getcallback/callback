@@ -6,7 +6,7 @@
 // The board's own page has its jobs only inside React data, so the feed is the steadier source. An unknown tenant
 // answers 404.
 //
-// An item: <title>, <link>, <guid>, <pubDate>, <category> (department), <description> (the full text, in CDATA),
+// An item: <title>, <link>, <guid>, <pubDate>, <description> (the full text, in CDATA),
 //   <job:employmentType>, <job:workplace> (OFFICE|HYBRID|REMOTE),
 //   <job:location>{ officeName, remote, city?, state?, country?, isHQ }</job:location>*,
 //   <job:salary>{ currency, minAmount, maxAmount, interval, type }</job:salary>?
@@ -17,7 +17,6 @@
 // edits the title. The id is only in a link, so there is no `listingIdentity`.
 
 import { feedText } from './_html-entities.mjs';
-import { htmlToText } from './_html-to-text.mjs';
 import { fetchTextWithRetry } from './_http.mjs';
 import { employmentTypeField } from './_employment-type.mjs';
 import { normalizeWorkplaceType } from './_workplace-type.mjs';
@@ -230,7 +229,7 @@ function salaryRanges(meta) {
  * @param {string} slug - validated tenant slug
  * @param {string} [companyName]
  * @param {{maxItems?: number}} [opts] - for tests, at most MAX_FEED_ITEMS
- * @returns {Array<{title: string, url: string, company: string, location: string, externalId: string, postedAt?: number, description?: string, employmentType?: string, workplaceType?: string, locations?: string[], salary?: {min: number, max: number, currency: string, period?: string, posted?: {min: number, max: number}}}>}
+ * @returns {Array<{title: string, url: string, company: string, location: string, postedAt?: number, employmentType?: string, workplaceType?: string, salary?: {min: number, max: number, currency: string, period?: string, posted?: {min: number, max: number}}}>}
  */
 export function parseKulaFeed(xml, slug, companyName = '', opts = {}) {
   const label = companyName || slug;
@@ -262,13 +261,12 @@ export function parseKulaFeed(xml, slug, companyName = '', opts = {}) {
     console.error(`⚠️  kula: ${label}: feed has ${allItems.length} items; parsed the first ${items.length} (MAX_FEED_ITEMS)`);
   }
 
-  /** @type {Map<string, {title: string, postedAt?: number, description: string, employmentType: string, workplaces: Set<string>, locations: string[], places: string[], salaries: ReturnType<typeof salaryRanges>}>} */
+  /** @type {Map<string, {title: string, postedAt?: number, employmentType: string, workplaces: Set<string>, locations: string[], salaries: ReturnType<typeof salaryRanges>}>} */
   const byId = new Map();
   let linked = 0;
   for (const item of items) {
     // Without the description, so that markup in the text of a job never hides a tag of the item.
-    const desc = item.match(/<description\b[^>]*>([\s\S]*?)<\/description>/i);
-    const meta = desc ? item.slice(0, desc.index) + item.slice(/** @type {number} */ (desc.index) + desc[0].length) : item;
+    const meta = item.replace(/<description\b[^>]*>[\s\S]*?<\/description>/i, '');
 
     const id = jobIdFromItem(meta, slug);
     if (!id) continue;
@@ -279,16 +277,12 @@ export function parseKulaFeed(xml, slug, companyName = '', opts = {}) {
 
     let agg = byId.get(id);
     if (!agg) {
-      agg = { title: '', description: '', employmentType: '', workplaces: new Set(), locations: [], places: [], salaries: [] };
+      agg = { title: '', employmentType: '', workplaces: new Set(), locations: [], salaries: [] };
       byId.set(id, agg);
     }
     if (!agg.title) agg.title = title;
     const postedAt = toEpochMs(tagText(meta, 'pubDate'));
     if (postedAt !== undefined && (agg.postedAt === undefined || postedAt < agg.postedAt)) agg.postedAt = postedAt;
-    if (!agg.description && desc) {
-      // A text with `]]>` in it comes in several CDATA sections.
-      agg.description = htmlToText(desc[1].replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1'));
-    }
     if (!agg.employmentType) agg.employmentType = tagText(meta, 'job:employmentType');
     const workplace = tagText(meta, 'job:workplace').toUpperCase();
     if (workplace) agg.workplaces.add(workplace);
@@ -297,10 +291,6 @@ export function parseKulaFeed(xml, slug, companyName = '', opts = {}) {
     const labels = offices.length ? offices.map((o) => officeLabel(o, postingIsRemote)) : [postingIsRemote ? 'Remote' : ''];
     for (const l of labels) {
       if (l && !agg.locations.some((x) => x.toLowerCase() === l.toLowerCase())) agg.locations.push(l);
-    }
-    for (const o of offices) {
-      const place = officePlace(o);
-      if (place && !agg.places.some((x) => x.toLowerCase() === place.toLowerCase())) agg.places.push(place);
     }
     agg.salaries.push(...salaryRanges(meta));
   }
@@ -318,11 +308,8 @@ export function parseKulaFeed(xml, slug, companyName = '', opts = {}) {
       url: `${KULA_ORIGIN}/${slug}/${id}`,
       company,
       location: agg.locations.join('; '),
-      externalId: id,
     };
-    if (agg.places.length) job.locations = agg.places;
     if (agg.postedAt !== undefined) job.postedAt = agg.postedAt;
-    if (agg.description) job.description = agg.description;
     Object.assign(job, employmentTypeField(agg.employmentType));
     if (agg.workplaces.size === 1) {
       const raw = [...agg.workplaces][0];

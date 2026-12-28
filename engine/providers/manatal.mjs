@@ -3,7 +3,7 @@
 
 // Manatal, the board of one employer at https://www.careers-page.com/<slug>. No sign-in.
 //   GET https://api.manatal.com/open/v3/career-page/<slug>/jobs/?page=<n>&page_size=100   (100 is the most it gives)
-//   { count, next, previous, results: [{ id, hash, position_name, description, location_display, is_remote,
+//   { count, next, previous, results: [{ id, hash, position_name, location_display, is_remote,
 //     contract_details, … }] }
 //
 // Manatal calls this one "Career Page (Legacy)". The newer /open/v1/career-pages/<slug>/job-posts does not know every
@@ -12,7 +12,6 @@
 
 import { fetchJsonWithRetry, sleep } from './_http.mjs';
 import { employmentTypeField } from './_employment-type.mjs';
-import { htmlToText } from './_html-to-text.mjs';
 import { safeEncodeURIComponent } from './_safe-url.mjs';
 import { markTruncated } from '../lib/board-truncation.mjs';
 import { maxPagesOf } from './_config-utils.mjs';
@@ -76,10 +75,8 @@ export function parseManatalResponse(json, companyName, slug) {
 
     const place = typeof row.location_display === 'string' ? row.location_display.trim() : '';
     const parts = place ? [place] : [];
-    const namesRemote = REMOTE_WORD_RE.test(place);
-    if (row.is_remote === true && !namesRemote) parts.push('Remote');
+    if (row.is_remote === true && !REMOTE_WORD_RE.test(place)) parts.push('Remote');
 
-    const description = typeof row.description === 'string' ? htmlToText(row.description) : '';
     const id = Number.isSafeInteger(row.id) && row.id > 0 ? String(row.id) : '';
 
     jobs.push({
@@ -87,8 +84,6 @@ export function parseManatalResponse(json, companyName, slug) {
       url: `https://www.careers-page.com/${slug}/job/${hash}`,
       company: companyName,
       location: parts.join('; '),
-      ...(place && !namesRemote ? { locations: [place] } : {}),
-      ...(description ? { description } : {}),
       ...employmentTypeField(row.contract_details),
       ...(id ? { listingIdentity: { ats_provider: 'manatal', board_slug: slug, posting_id: id } } : {}),
     });

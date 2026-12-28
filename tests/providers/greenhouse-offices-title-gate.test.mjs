@@ -29,9 +29,9 @@ const OFFICES = {
 };
 
 /**
- * @param {{ titleWanted?: (title: string) => boolean, details?: Record<number, unknown>, extra?: object }} [opts]
+ * @param {{ titleWanted?: (title: string) => boolean, details?: Record<number, unknown>, extra?: object, jobs?: object[] }} [opts]
  */
-function boardCtx({ titleWanted, details = {}, extra = {} } = {}) {
+function boardCtx({ titleWanted, details = {}, extra = {}, jobs = BOARD.jobs } = {}) {
   const calls = [];
   const ctx = {
     fetchJson: async (url) => {
@@ -45,7 +45,7 @@ function boardCtx({ titleWanted, details = {}, extra = {} } = {}) {
         if (body === undefined) throw new Error(`unexpected detail fetch ${url}`);
         return body;
       }
-      if (url === `${BASE}/jobs`) return structuredClone(BOARD); // the provider writes onto the jobs it reads
+      if (url === `${BASE}/jobs`) return structuredClone({ jobs }); // the provider writes onto the jobs it reads
       throw new Error(`unexpected fetch ${url}`);
     },
     sleep: async () => {},
@@ -56,7 +56,6 @@ function boardCtx({ titleWanted, details = {}, extra = {} } = {}) {
 }
 
 const ENTRY = { name: 'Acme', careers_url: 'https://job-boards.greenhouse.io/acme', api: `${BASE}/jobs` };
-const DETAIL_ENTRY = { ...ENTRY, greenhouse: { fetchDetails: true } };
 const softwareOnly = (title) => /software/i.test(title);
 const byId = (jobs, id) => jobs.find((j) => j.url.endsWith(`/jobs/${id}`));
 const detailUrl = (id) => `${BASE}/jobs/${id}`;
@@ -69,7 +68,6 @@ test('asks for no city when the title filter drops every work-model-only posting
   assert.deepEqual(calls, [`${BASE}/jobs?content=true`, `${BASE}/jobs`]);
   assert.equal(byId(jobs, 1).location, 'Hybrid');
   assert.equal(byId(jobs, 2).location, 'Remote');
-  assert.ok(!('locations' in byId(jobs, 1)));
   assert.equal(byId(jobs, 3).location, 'Costa Mesa, CA');
 });
 
@@ -83,9 +81,6 @@ test('reads a kept work-model-only posting from its own record, not /offices', a
   assert.equal(officesCalls(calls), 0, `requested ${JSON.stringify(calls)}`);
   assert.deepEqual(calls.filter((u) => /\/jobs\/\d+$/.test(u)), [detailUrl(1)]);
   assert.equal(byId(jobs, 1).location, 'Hybrid · Denver, CO');
-  assert.deepEqual(byId(jobs, 1).locations, ['Denver, CO']);
-  // Only the city is taken: without greenhouse.fetchDetails the body stays out.
-  assert.ok(!('description' in byId(jobs, 1)));
   assert.equal(byId(jobs, 2).location, 'Remote');
 });
 
@@ -108,32 +103,14 @@ test('still requests /offices on a portal probe', async () => {
   assert.equal(byId(jobs, 1).location, 'Hybrid · Austin, TX');
 });
 
-test('requests /offices when more postings need a city than detailLimit allows', async () => {
-  const { ctx, calls } = boardCtx({ titleWanted: () => true });
-  const jobs = await greenhouse.fetch({ ...ENTRY, greenhouse: { detailLimit: 1 } }, ctx);
+test('requests /offices when more than 25 postings need a city', async () => {
+  const jobs = Array.from({ length: 26 }, (_, i) => ({ ...BOARD.jobs[0], id: i + 1, absolute_url: `https://job-boards.greenhouse.io/acme/jobs/${i + 1}` }));
+  const { ctx, calls } = boardCtx({ titleWanted: () => true, jobs });
+  const read = await greenhouse.fetch(ENTRY, ctx);
 
   assert.equal(officesCalls(calls), 1);
   assert.ok(!calls.some((u) => /\/jobs\/\d+$/.test(u)));
-  assert.equal(byId(jobs, 1).location, 'Hybrid · Austin, TX');
-  assert.equal(byId(jobs, 2).location, 'Remote · Seattle, WA');
-});
-
-test('takes offices[] from the fetchDetails body read, with no second read and no /offices', async () => {
-  const { ctx, calls } = boardCtx({
-    titleWanted: softwareOnly,
-    details: {
-      1: { content: '<p>Build things.</p>', offices: [{ id: 9, name: 'Denver, CO' }] },
-      3: { content: '<p>Platform.</p>', offices: [{ id: 8, name: 'Costa Mesa, CA' }] },
-    },
-  });
-  const jobs = await greenhouse.fetch(DETAIL_ENTRY, ctx);
-
-  assert.equal(officesCalls(calls), 0, `requested ${JSON.stringify(calls)}`);
-  assert.equal(calls.filter((u) => u === detailUrl(1)).length, 1);
-  assert.equal(byId(jobs, 1).location, 'Hybrid · Denver, CO');
-  assert.deepEqual(byId(jobs, 1).locations, ['Denver, CO']);
-  assert.equal(byId(jobs, 1).description, 'Build things.');
-  assert.equal(byId(jobs, 3).location, 'Costa Mesa, CA');
+  assert.equal(byId(read, 1).location, 'Hybrid · Austin, TX');
 });
 
 test('a record with empty offices[] leaves the bare work model, with no /offices call', async () => {
@@ -145,7 +122,6 @@ test('a record with empty offices[] leaves the bare work model, with no /offices
 
   assert.equal(officesCalls(calls), 0);
   assert.equal(byId(jobs, 1).location, 'Hybrid');
-  assert.ok(!('locations' in byId(jobs, 1)));
 });
 
 test('falls back to /offices when a kept posting\'s record cannot be read', async () => {
@@ -155,21 +131,6 @@ test('falls back to /offices when a kept posting\'s record cannot be read', asyn
   });
   const jobs = await greenhouse.fetch(ENTRY, ctx);
 
-  assert.equal(officesCalls(calls), 1);
-  assert.equal(byId(jobs, 1).location, 'Hybrid · Austin, TX');
-});
-
-test('does not re-request a record whose fetchDetails body read failed', async () => {
-  const { ctx, calls } = boardCtx({
-    titleWanted: softwareOnly,
-    details: {
-      1: Object.assign(new Error('HTTP 404'), { status: 404 }),
-      3: { content: '<p>y</p>', offices: [] },
-    },
-  });
-  const jobs = await greenhouse.fetch(DETAIL_ENTRY, ctx);
-
-  assert.equal(calls.filter((u) => u === detailUrl(1)).length, 1);
   assert.equal(officesCalls(calls), 1);
   assert.equal(byId(jobs, 1).location, 'Hybrid · Austin, TX');
 });

@@ -95,7 +95,6 @@ try {
   check(
     job.title === 'Engineer 1' && job.url === 'https://www.careers-page.com/acme/job/HASH1'
       && job.company === 'Acme' && job.location === 'Limassol, Cyprus'
-      && job.locations?.[0] === 'Limassol, Cyprus' && job.description === 'Build & ship'
       && job.employmentType === 'full_time' && !('workplaceType' in job),
     'a row maps to the Job shape',
     job,
@@ -121,8 +120,7 @@ try {
     row(4, { is_remote: false }),
   ]), 'Acme', 'acme');
   check(
-    remote.map((j) => j.location).join('|') === 'Limassol, Cyprus; Remote|Remote, Cyprus|Remote|Limassol, Cyprus'
-      && !('locations' in remote[2]),
+    remote.map((j) => j.location).join('|') === 'Limassol, Cyprus; Remote|Remote, Cyprus|Remote|Limassol, Cyprus',
     'is_remote appends Remote once',
     remote.map((j) => j.location),
   );
@@ -135,16 +133,9 @@ try {
     row(4, { id: 'abc', contract_details: 'something_else', description: null, hash: 'OK' }),
   ]), 'Acme', 'acme');
   check(
-    partial.length === 1 && !('listingIdentity' in partial[0]) && !('employmentType' in partial[0])
-      && !('description' in partial[0]),
+    partial.length === 1 && !('listingIdentity' in partial[0]) && !('employmentType' in partial[0]),
     'rows without title or hash are dropped; unknown fields are left off',
     partial,
-  );
-
-  check(
-    !('locations' in remote[1]),
-    'a place that names Remote stays out of locations',
-    remote[1],
   );
 
   const { atsBoardUrlOf } = await import(pathToFileURL(join(ROOT, 'engine/lib/board-of-link.mjs')).href);

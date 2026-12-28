@@ -131,6 +131,13 @@ job_boards: []
   assert.equal('retired_settings' in receipt, false);
 });
 
+test('the settings that read each job once more are named, but not where they still work', () => {
+  const board = { provider: 'a16z-speedrun-talent', a16z_speedrun_talent: { fetchDetails: true, detailLimit: 50 } };
+  assert.deepEqual(retiredSettings({ job_boards: [board] }), {});
+  const companies = [{ name: 'Alder Works', fetchDetails: true }, { name: 'Birch Board', zohoRecruit: { detailLimit: 5 } }, null];
+  assert.deepEqual(retiredSettings({ tracked_companies: companies, job_boards: [board] }), { 'portals.yml': ['fetchDetails', 'detailLimit'] });
+});
+
 test('settings of an older version are named once, on their own and on one company or board', (t) => {
   assert.deepEqual(retiredSettings(null, null), {});
   const root = workspace(`title_filter:

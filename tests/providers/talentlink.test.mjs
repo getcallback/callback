@@ -183,11 +183,9 @@ test('fetch() normalizes the list payload', async () => {
     url: 'https://acme.recruitmentplatform.com/details.html?jobId=7807',
     company: 'Acme',
     location: 'Ujazd, Poland',
-    externalId: '7807',
     postedAt: 1793746800000,
     requisitionId: 'DE7807',
     language: 'pl',
-    description: 'About us: ExampleCo builds things & more.',
   });
   assert.equal(jobs[1].location, 'Berlin, Germany · Remote · Hybrid');
   assert.equal(jobs[1].postedAt, undefined);
@@ -224,7 +222,7 @@ test('rows missing an id or title, or with a non-numeric id, are dropped', async
   ];
   const { ctx } = makeCtx({ pages: [jobsPage(rows, 6)] });
   const jobs = await talentlink.fetch({ name: 'Acme', careers_url: BOARD }, ctx);
-  assert.deepEqual(jobs.map((j) => j.externalId), ['1']);
+  assert.deepEqual(jobs.map((j) => j.requisitionId), ['DE1']);
 });
 
 test('every request passes redirect: "error", and the list call carries the guest login', async () => {
@@ -437,7 +435,6 @@ test('detect() claims an apply-form link and fetch() reads the FO API without a 
     const jobs = await talentlink.fetch({ name: 'Acme', careers_url: u }, ctx);
     assert.equal(jobs.length, 1, u);
     assert.equal(jobs[0].url, `https://emea3.recruitmentplatform.com/apply-app/pages/application-form?jobId=${SITE_ID}-4521`, u);
-    assert.equal(jobs[0].externalId, '4521');
     assert.ok(calls.every((c) => c.url.startsWith('https://emea3.recruitmentplatform.com/fo/rest/')), 'no career page is fetched');
     assert.ok(calls.every((c) => c.opts?.redirect === 'error'), 'redirect: error on every request');
     assert.equal(listCalls(calls)[0].opts.headers.username, `${SITE_ID}:guest:FO`);

@@ -295,32 +295,28 @@ try {
   };
   const [multi, hybrid, single, workModel] = parseOracleResponse(multiSample, site, 'Acme');
 
-  if (multi?.location === 'Sunnyvale, CA, United States · San Francisco, CA, United States · Seattle, WA, United States'
-      && JSON.stringify(multi?.locations) === JSON.stringify(['Sunnyvale, CA, United States', 'San Francisco, CA, United States', 'Seattle, WA, United States'])) {
+  if (multi?.location === 'Sunnyvale, CA, United States · San Francisco, CA, United States · Seattle, WA, United States') {
     pass('parseOracleResponse adds each secondary location once, after the primary one');
   } else {
-    fail(`multi-location row = location: ${JSON.stringify(multi?.location)}, locations: ${JSON.stringify(multi?.locations)}`);
+    fail(`multi-location row = location: ${JSON.stringify(multi?.location)}`);
   }
 
-  if (hybrid?.location === 'Paris, Ile-de-France, France · Madrid, Spain · Hybrid'
-      && JSON.stringify(hybrid?.locations) === JSON.stringify(['Paris, Ile-de-France, France', 'Madrid, Spain'])) {
-    pass('parseOracleResponse puts the work-model hint after every place and leaves it out of locations');
+  if (hybrid?.location === 'Paris, Ile-de-France, France · Madrid, Spain · Hybrid') {
+    pass('parseOracleResponse puts the work-model hint after every place');
   } else {
-    fail(`hybrid row = location: ${JSON.stringify(hybrid?.location)}, locations: ${JSON.stringify(hybrid?.locations)}`);
+    fail(`hybrid row = location: ${JSON.stringify(hybrid?.location)}`);
   }
 
-  if (single?.location === 'Newark, DE, United States'
-      && JSON.stringify(single?.locations) === JSON.stringify(['Newark, DE, United States'])) {
+  if (single?.location === 'Newark, DE, United States') {
     pass('parseOracleResponse keeps the location of a requisition with no secondary locations');
   } else {
-    fail(`single-location row = location: ${JSON.stringify(single?.location)}, locations: ${JSON.stringify(single?.locations)}`);
+    fail(`single-location row = location: ${JSON.stringify(single?.location)}`);
   }
 
-  if (workModel?.location === 'Austin, TX, United States · Remote'
-      && JSON.stringify(workModel?.locations) === JSON.stringify(['Austin, TX, United States'])) {
-    pass('parseOracleResponse keeps a work-model-only secondary name out of locations');
+  if (workModel?.location === 'Austin, TX, United States · Remote') {
+    pass('parseOracleResponse names the work model once when a secondary name says only that');
   } else {
-    fail(`work-model row = location: ${JSON.stringify(workModel?.location)}, locations: ${JSON.stringify(workModel?.locations)}`);
+    fail(`work-model row = location: ${JSON.stringify(workModel?.location)}`);
   }
 
   const { buildLocationFilter } = await import(pathToFileURL(join(ROOT, 'engine/scan.mjs')).href);

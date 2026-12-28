@@ -1,7 +1,5 @@
 // @ts-check
 /** @typedef {import('./_types.js').Provider} Provider */
-import { coerceId } from './_ids.mjs';
-import { htmlToText } from './_html-to-text.mjs';
 import { decodeEntities } from './_html-entities.mjs';
 import { fetchTextWithRetry } from './_http.mjs';
 import { toEpochMs } from './_dates.mjs';
@@ -9,8 +7,7 @@ import { toEpochMs } from './_dates.mjs';
 // Google puts every open posting in one public file:
 //   GET https://www.google.com/about/careers/applications/jobs/feed.xml
 // robots.txt closes the pages of the search results, so only this file is read. A <job> has jobid, published, title,
-// description (escaped HTML), url, employer (Google / DeepMind / YouTube) and <location>s. The file is worldwide and is
-// filtered here:
+// url, employer (Google / DeepMind / YouTube) and <location>s. The file is worldwide and is filtered here:
 //   google:
 //     location: "United States"      # optional, and the default
 
@@ -74,7 +71,7 @@ export function feedMatchesLocation(places, location) {
  *
  * @param {string} xml
  * @param {{minJobs?: number}} [opts]
- * @returns {{jobId: string, identityId?: string, title: string, url: string, company: string, location: string, locations: string[], postedAt?: number, description: string, places: {city: string, state: string, country: string}[]}[]}
+ * @returns {{jobId: string, identityId?: string, title: string, url: string, company: string, location: string, postedAt?: number, places: {city: string, state: string, country: string}[]}[]}
  */
 export function parseFeed(xml, { minJobs = FEED_MIN_JOBS } = {}) {
   const body = String(xml ?? '');
@@ -96,7 +93,6 @@ export function parseFeed(xml, { minJobs = FEED_MIN_JOBS } = {}) {
     if (!/^\d+$/.test(jobId) || !title) continue;
     const employer = feedText(feedTag(block, 'employer'));
     const places = feedPlaces(block);
-    const locations = places.map((p) => [p.city, p.state, p.country].filter(Boolean).join(', ')).filter(Boolean);
     const postedAt = toEpochMs(feedTag(block, 'published'));
     out.push({
       jobId,
@@ -105,11 +101,8 @@ export function parseFeed(xml, { minJobs = FEED_MIN_JOBS } = {}) {
       title,
       url: `${BASE}${jobId}`,
       company: FEED_COMPANY[employer.toLowerCase()] || employer || 'Google',
-      location: locations.join('; '),
-      locations,
+      location: places.map((p) => [p.city, p.state, p.country].filter(Boolean).join(', ')).join('; '),
       ...(postedAt !== undefined && { postedAt }),
-      // Escaped HTML: decoded once here, and once more by htmlToText after the tags are gone.
-      description: htmlToText(decodeEntities(feedTag(block, 'description'))),
       places,
     });
   }
@@ -130,10 +123,7 @@ async function fetchFeed(entry, ctx) {
       url: r.url,
       company: r.company,
       location: r.location,
-      ...(r.locations.length > 0 ? { locations: r.locations } : {}),
       ...(r.postedAt !== undefined ? { postedAt: r.postedAt } : {}),
-      ...(r.description ? { description: r.description } : {}),
-      ...(coerceId(r.jobId) ? { externalId: /** @type {string} */ (coerceId(r.jobId)) } : {}),
       // The ids are above 2^53, so they stay strings.
       ...(r.identityId ? { listingIdentity: { ats_provider: 'google', board_slug: 'google', posting_id: r.identityId } } : {}),
     }));

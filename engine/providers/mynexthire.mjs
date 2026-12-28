@@ -11,7 +11,6 @@
 // has left 402.
 
 import { employmentTypeField } from './_employment-type.mjs';
-import { htmlToText } from './_html-to-text.mjs';
 import { fetchJsonWithRetry } from './_http.mjs';
 import { toEpochMs } from './_dates.mjs';
 
@@ -58,14 +57,12 @@ export function parseMyNextHire(json, company, tenant) {
     const title = text(row?.reqTitle);
     if (!title || !Number.isSafeInteger(row.reqId)) continue;
     const postedAt = toEpochMs(row.approvedOn);
-    const description = htmlToText(row.jdDisplay);
     jobs.push({
       title,
       url: postingUrl(tenant, row.reqId),
       company,
       location: text(row.location),
       ...(postedAt !== undefined && { postedAt }),
-      ...(description && { description }),
       ...employmentTypeField(row.employmentType),
       listingIdentity: { ats_provider: 'mynexthire', board_slug: tenant, posting_id: String(row.reqId) },
     });
