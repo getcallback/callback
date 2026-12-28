@@ -70,6 +70,7 @@ async function shoot(screens) {
       for (const [name, url] of Object.entries(screens)) {
         await page.goto(`http://localhost:${PORT}${url}`, { waitUntil: 'networkidle' });
         await page.waitForTimeout(500);
+        await page.evaluate(() => document.activeElement?.blur()); // where the keyboard is belongs in no picture
         await save(`${name}-${size}-${colorScheme}`, await page.screenshot());
       }
       await context.close();
