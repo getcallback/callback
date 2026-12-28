@@ -3,14 +3,12 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { walkTree } from "../../../engine/lib/walk-tree.mjs";
 import {
   FAILURE_BACKOFF_MS,
   PrepareError,
   prepareService,
   sourceFingerprint,
   untrackedSignature,
-  walkSignature,
 } from "../../src/lib/web-service-prepare.mjs";
 
 const RUNTIME = "v26.13.0 darwin arm64";

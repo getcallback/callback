@@ -64,7 +64,7 @@ export default {
  * @param {string} html
  * @returns {string}
  */
-export function readFlightStream(html) {
+function readFlightStream(html) {
   const parts = [];
   for (const m of html.matchAll(/self\.__next_f\.push\(\[1,"((?:[^"\\]|\\.)*)"\]\)/g)) {
     try {

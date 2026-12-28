@@ -1,6 +1,6 @@
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { pass, fail, run, ROOT } from './helpers.mjs';
+import { pass, fail, ROOT } from './helpers.mjs';
 import * as yaml from 'js-yaml';
 
 console.log('Slug auto-fixer');

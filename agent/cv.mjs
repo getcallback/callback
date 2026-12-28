@@ -187,7 +187,7 @@ const hasTrace = (item, known) => {
  * The skills of a page in plain words, against their history. The tools are checked with the finished page.
  * `wrong`: a language it never names, or names with a lower level. `fresh`: what no word of it shows, for them to check.
  */
-export function newSkills(skills, approved, own) {
+function newSkills(skills, approved, own) {
   const itemsOf = (groups) => (groups ?? []).flatMap(({ items }) => items.split('|')).map((item) => item.trim()).filter(Boolean);
   const theirs = itemsOf(approved.skills);
   const [history, known] = [[...own, ...theirs], [...new Set(rootsOf([...own, ...theirs].join('\n')))]];
@@ -313,9 +313,9 @@ export function withoutLines(written, words, approved) {
   };
 }
 
-export const lostJobs = (payload, approved) => (approved.experience.some((job) => !isBreak(job) && job.bullets.length) && payload.experience.every(isBreak) ? 'the page has none of their jobs. Under experience, give the jobs in their history their lines.' : null);
+const lostJobs = (payload, approved) => (approved.experience.some((job) => !isBreak(job) && job.bullets.length) && payload.experience.every(isBreak) ? 'the page has none of their jobs. Under experience, give the jobs in their history their lines.' : null);
 /** What they read when the summary of their history is not on the page. */
-export const noSummary = ({ payload, data }, own) => (!payload.summary && ownSummary(own) && !data.left_out.some(({ what }) => /summary/i.test(what)) ? [{ what: 'Your summary', why: 'The top of the page already says what you do, so I kept the room for your work. Ask for it back, and it goes there.' }] : []);
+const noSummary = ({ payload, data }, own) => (!payload.summary && ownSummary(own) && !data.left_out.some(({ what }) => /summary/i.test(what)) ? [{ what: 'Your summary', why: 'The top of the page already says what you do, so I kept the room for your work. Ask for it back, and it goes there.' }] : []);
 
 /** Why no page came of it, and the one thing they can do. `words`: what the last draft was refused for. */
 export const whyNoCv = (wrong, words) => (/allowed maximum is/.test(wrong) ? 'I could not fit your work on the page. Take out an older job or a project on the You page, then try again.'

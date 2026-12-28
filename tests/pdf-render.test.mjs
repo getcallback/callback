@@ -4,7 +4,7 @@ import { join, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { pathToFileURL } from 'node:url';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
-import { pass, fail, warn, rmSync, ROOT } from './helpers.mjs';
+import { pass, fail, rmSync, ROOT } from './helpers.mjs';
 
 const readFile = (path) => readFileSync(join(ROOT, path), 'utf-8');
 

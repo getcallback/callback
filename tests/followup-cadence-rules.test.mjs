@@ -4,7 +4,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, copyFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { pathToFileURL } from 'node:url';
-import { pass, fail, warn, run, linkNodeModules, rmSync, ROOT, NODE, ownRootEnv } from './helpers.mjs';
+import { pass, fail, warn, linkNodeModules, rmSync, ROOT, NODE, ownRootEnv } from './helpers.mjs';
 import { parseDate } from '../engine/lib/parse-date.mjs';
 
 console.log('Follow-up cadence logic');

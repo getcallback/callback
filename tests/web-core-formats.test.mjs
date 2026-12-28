@@ -1,7 +1,7 @@
 import { readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { pass, fail, run, ROOT } from './helpers.mjs';
+import { pass, fail, ROOT } from './helpers.mjs';
 
 // The web app reads these formats. Prefer additive changes: renaming, removing or reordering breaks it.
 console.log('Core↔web contract freeze');

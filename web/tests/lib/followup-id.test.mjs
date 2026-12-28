@@ -1,12 +1,6 @@
 import assert from "node:assert/strict";
-import fs from "node:fs";
-import path from "node:path";
 import test from "node:test";
-import { fileURLToPath } from "node:url";
 import { parseFollowupId } from "../../src/lib/followup-id.mjs";
-
-const here = path.dirname(fileURLToPath(import.meta.url));
-const webRoot = path.resolve(here, "../..");
 
 test("parseFollowupId accepts positive safe integer numbers and canonical strings", () => {
   for (const [input, expected] of [

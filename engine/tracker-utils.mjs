@@ -182,7 +182,7 @@ export const GENERIC_DESCRIPTORS = [
 const CORPORATE_FORM_WORDS = new Set([...LEGAL_SUFFIXES, ...GENERIC_DESCRIPTORS]);
 
 // Two letters say too little: many employers share them.
-export const MIN_STEM_CHARS = 3;
+const MIN_STEM_CHARS = 3;
 
 /**
  * Is it one employer with another legal form ("Acme", "Acme Technologies Inc.")? The shorter name must begin the

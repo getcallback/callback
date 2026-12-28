@@ -3,7 +3,6 @@ import path from 'node:path';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
 import { localToday } from '../engine/lib/local-today.mjs';
 import { answerWords, atWords, chosen, offerWait } from '../web/src/lib/applications.mjs';
-import { lastDay } from '../web/src/lib/interviews/words.mjs';
 import { worthSaying } from '../web/src/lib/work-result.mjs';
 import { DO_TEST, FIRST, lapsed, nextStep, openOffers, stillAhead, WRITE as BUTTON } from './applications.mjs';
 import { OLD_AFTER_DAYS } from './trust.mjs';
