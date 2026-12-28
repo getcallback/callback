@@ -1,9 +1,6 @@
 /**
- * Runs the code someone writes in interview practice, on tests, and says what came out.
- *
- * It runs in the browser Callback already has for making PDFs: a headless page of its own with no
- * network, no files and nothing of theirs in it, closed when the tests end. JavaScript is the
- * browser's, Python is CPython built for browsers (Pyodide), and SQL is the SQLite inside that.
+ * Runs the code someone writes in interview practice, on tests, and says what came out. It runs in the browser Callback already has for making PDFs: a headless page of its own with no network,
+ * no files and nothing of theirs in it, closed when the tests end. JavaScript is the browser's, Python is CPython built for browsers (Pyodide), and SQL is the SQLite inside that.
  */
 import { execFile } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -93,9 +90,7 @@ async function withoutTypes({ code, solution, cases }) {
 const plain = (source) => source.replace(/^export\s+(?:default\s+)?(?=(?:async|function|class|const|let|var)\b)/gm, '');
 
 /**
- * Run `code` on every test. With a `solution`, an answer is right when it equals the solution's; without one,
- * when it equals the test's own `expect`. `run` is code whose last line gives the value, or for SQL the tables.
- *
+ * Run `code` on every test. With a `solution`, an answer is right when it equals the solution's; without one, when it equals the test's own `expect`. `run` is code whose last line gives the value, or for SQL the tables.
  * @param {{ language: string, code: string, solution?: string | null, cases: { run: string, expect?: string | null }[] }} job
  * @returns {Promise<{ ok: boolean, got?: string, should?: string, error?: string, line?: number | null, ms?: number, printed?: string,
  *   stopped?: number, skipped?: boolean, broken?: string }[]>} one for each test, in order. `broken`: the test itself is at fault. `stopped`: the seconds it had.

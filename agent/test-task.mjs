@@ -46,7 +46,6 @@ function takeLine(n, root, is) {
 /** It was no test after all, or not this one. */
 export const dropTest = (n, root) => takeLine(n, root, (row) => !row.submittedAt);
 
-/** They sent it in. */
 export async function sentTest(n, root = getCallbackRoot()) {
   const { company, test } = loadKit(n, root) ?? {};
   if (!test) throw new Error('There is no test to send in here.');

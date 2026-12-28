@@ -1,7 +1,4 @@
-/**
- * Words in a post that real employers do not write, found without Claude. A post can talk Claude out of
- * noticing something, or bury it in the last line. It cannot talk a pattern out of matching.
- */
+/** Words in a post that real employers do not write, found without Claude. A post can talk Claude out of noticing something, or bury it in the last line. It cannot talk a pattern out of matching. */
 import { asciiFold } from '../engine/lib/ascii-fold.mjs';
 import { guardPosting } from '../engine/posting-guard.mjs';
 
@@ -29,10 +26,7 @@ const OWED = any(
   String.raw`(?:processing|kit|laptop|id card|background check|bgv):?\s*(?:${MONEY})`,
 );
 
-/**
- * What each sign means, in words for the person. `fake`: no real employer does this. The rest need a look first.
- * `says` are the words that show it. `unless` are the words that make the same sentence harmless.
- */
+/** What each sign means, in words for the person. `fake`: no real employer does this. The rest need a look first. `says` are the words that show it. `unless` are the words that make the same sentence harmless. */
 export const SIGNS = {
   money: {
     fake: true, why: 'It asks the applicant for money',

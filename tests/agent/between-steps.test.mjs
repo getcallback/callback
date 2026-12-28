@@ -1,7 +1,4 @@
-/**
- * Ninety days between the steps, on the real code with a made-up clock and no Claude: after each thing that happens, one
- * company at a time, what Today says first, what else it says, and what I ask. Read it with `SHOW=1 node tests/agent/between-steps.test.mjs`.
- */
+/** Ninety days between the steps, on the real code with a made-up clock and no Claude: after each thing that happens, what Today says first, what else it says, and what I ask. Read it with `SHOW=1 node tests/agent/between-steps.test.mjs`. */
 import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';

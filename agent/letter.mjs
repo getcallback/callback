@@ -39,11 +39,7 @@ export function letterHtml({ company, title, letter }, { full_name: name, email,
 /** Whether a question asks for their own terms. What they type there is the answer itself, and their history cannot confirm it. */
 export const asksTerms = (question) => asksPresentPay(question) || /\b(?:pay|salary|ctc|compensation|remuneration|package|rate|notice|start|join|joining|availab\w*|when|hours?|time|time ?zone|how soon|timelines?|deadlines?)\b/i.test(question);
 
-/**
- * Claims about themselves that their history does not hold, in words they or I wrote, for them to check: what
- * `toSettle` finds, and for numbers the CV's own fact check, which here may also lean on the post,
- * the research and what they told this form. `said`: what else they told me for this one.
- */
+/** Claims about themselves that their history does not hold, for them to check: what `toSettle` finds, and for numbers the CV's own fact check, which here may also lean on the post, the research and what else they told me for this one (`said`). */
 export async function claimsWithoutProof(text, { kit, post = '', said = '' }, root = getCallbackRoot()) {
   const own = [theirWords(aboutThem(root)), said, ...(kit.answers ?? []).filter((a) => a.from_you).map((a) => a.answer)].join('\n');
   const { compensation, location } = readProfile(root);
@@ -77,10 +73,7 @@ const ASKS_WORK = /\bexperience\b|\bhave you\b|\b(?:proficien|familiar|skill|exp
 const ASKS_WISH = /\b(?:would you(?! rate| describe)|interested|willing|want|open to|happy to|like to)\b/i;
 /** Words of a question that claim nothing. */
 const FILLS = /\b(?:at least|minimum|total|overall|professional)\b/gi;
-/**
- * A choice from a list, a "Yes" or a number says something about them only beside its question. The two together, when no line of
- * theirs backs that, for them to check. @param {string} own what we know of them
- */
+/** A choice from a list, a "Yes" or a number says something about them only beside its question. The two together, when no line of theirs backs that, for them to check. @param {string} own what we know of them */
 export function choiceWithoutProof({ question, options = [] }, answer, own) {
   if (isSensitiveQuestion(question) || ASKS_WISH.test(question) || /^\W*(?:no|none|not|never|0)\b/i.test(answer)) return [];
   const said = `${question.replace(/[\s*:]+$/, '')} ${answer}`;

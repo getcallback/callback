@@ -153,7 +153,7 @@ test('the pasted line updates the Callback folder it stands in and takes a short
 
 const UNIX = { timeout: 110_000, skip: process.platform === 'win32' };
 
-/** The public repository (`from`), somebody's copy that worked (`app`), and one newer version. The copy is as the installer made one before it took releases: cut off at a change that reached main after the newest release. npm has no internet, and nothing here can reach a real installer. */
+/** The public repository (`from`), somebody's copy that worked (`app`), and one newer version. The copy is cut off at a change that reached main after the newest release, as older installers left it. npm has no internet, and nothing here can reach a real installer. */
 function published(t, address) {
   const base = mkdtempSync(path.join(tmpdir(), 'callback-update-'));
   const ends = [];

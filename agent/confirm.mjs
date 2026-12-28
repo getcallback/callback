@@ -1,8 +1,4 @@
-/**
- * Find a job board's listing on the employer's own site. The engine finds the employer's board and the
- * title on it. A board found by guessing its address can belong to another company of that name, and one
- * title can be two jobs, so the post itself has the last word here.
- */
+/** Find a job board's listing on the employer's own site. The engine finds the board and the title, but a board at a guessed address can belong to another company of that name, and one title can be two jobs. So the post itself has the last word here. */
 import path from 'node:path';
 import { confirmAtEmployer, makeBoardLister } from '../engine/confirm-at-employer.mjs';
 import { jaccardSimilarity } from '../engine/jd-similarity.mjs';

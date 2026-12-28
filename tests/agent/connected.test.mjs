@@ -1,7 +1,4 @@
-/**
- * Nobody works alone: what the person says in one place reaches every step that speaks for them or judges a job for them,
- * and no step that searches the web hears anything about them.
- */
+/** Nobody works alone: what the person says in one place reaches every step that speaks for them or judges a job for them, and no step that searches the web hears anything about them. */
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';

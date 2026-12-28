@@ -1,7 +1,4 @@
-/**
- * Ask an employer's own site which hiring board is theirs. Needed only for a board whose address does not
- * already say so. The best proof there is: their site links to the board. No Claude.
- */
+/** Ask an employer's own site which hiring board is theirs. Needed only for a board whose address does not already say so. The best proof there is: their site links to the board. No Claude. */
 import { execFile } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -35,9 +32,7 @@ function pointsAt({ html, at }, board) {
   return text.includes(board.key) || (board.vendor && slug && text.includes(board.host.split('.').slice(-2).join('.')) && new RegExp(`(?:for=|/|["'])${slug.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:["'/?&]|$)`).test(text));
 }
 
-/**
- * @returns {Promise<{ linked: boolean, site?: string, account?: string }>} `account`: the board's real name, when the link hid it
- */
+/** @returns {Promise<{ linked: boolean, site?: string, account?: string }>} `account`: the board's real name, when the link hid it */
 export async function askTheirSite(url, company, { open = get, draw = drawn, website = '' } = {}) {
   let board = boardOf(url);
   let account;

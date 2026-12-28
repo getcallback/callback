@@ -1,7 +1,4 @@
-/**
- * The jobs the first look left out by their title alone, kept with the reason in data/job-reads.jsonl. The person can have
- * any of them read, and once what they want has changed, the next look weighs the newer ones a second time.
- */
+/** The jobs the first look left out by their title alone, with the reason, in data/job-reads.jsonl. The person can have any of them read, and once what they want has changed, the next look weighs the newer ones again. */
 import path from 'node:path';
 import { loadTrackerRows } from '../engine/company-history.mjs';
 import { localToday } from '../engine/lib/local-today.mjs';
@@ -41,7 +38,7 @@ function wants(root) {
   return { roles, flexible, rules, years, ...wherePerson(root), titles, places };
 }
 
-/** The jobs to weigh once more in this look, because what they want has changed since the last one. With nothing kept about that one, as after the update that brought this, it counts as changed: older rules left them out. `done` is for when the look is over, so one that was cut off does it again. */
+/** The jobs to weigh again in this look, because what they want has changed since the last one, or nothing is kept about that one. `done` is for when the look is over, so one that was cut off does it again. */
 export function secondLook(root = getCallbackRoot()) {
   const file = path.join(root, 'data', 'looked-for.json');
   const now = JSON.stringify(wants(root));

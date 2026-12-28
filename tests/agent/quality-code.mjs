@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
- * How often the interviewer is right about code, on answers whose behaviour is known because each
- * was run. Where I can run the language, the verdict rests on tests, as in the app. It uses the signed-in Claude account, so it is run by hand after changing the prompt or the model:
+ * How often the interviewer is right about code, on answers whose behaviour is known because each was run. Where I can run the language, the verdict rests on tests, as in the app.
+ * It uses the signed-in Claude account, so it is run by hand after changing the prompt or the model:
  *
  *   node tests/agent/quality-code.mjs             # every answer
  *   node tests/agent/quality-code.mjs outages     # one problem

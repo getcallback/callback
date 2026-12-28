@@ -1,7 +1,4 @@
-/**
- * What a country's own pages say about leaving a job. Each rule was read on the page it links to, on RULES_CHECKED.
- * `unread`: that page refuses software, so I read the rule elsewhere and the person opens it to check.
- */
+/** What a country's own pages say about leaving a job. Each rule was read on the page it links to, on RULES_CHECKED. `unread`: that page refuses software, so I read the rule elsewhere and the person opens it to check. */
 export const RULES_CHECKED = '2026-12-24';
 
 const page = (name, url, unread = false) => ({ name, url, ...(unread && { unread }) });

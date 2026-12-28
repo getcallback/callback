@@ -1,7 +1,4 @@
-/**
- * The companies I check on every search: which of their job pages stopped working, and which companies
- * belong on the list because a job of theirs fits.
- */
+/** The companies I check on every search: which of their job pages stopped working, and which companies belong on the list because a job of theirs fits. */
 import { execFile } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -104,8 +101,7 @@ export async function fixBoards(names, root = getCallbackRoot()) {
 }
 
 /**
- * Companies with a job worth their time that I met through some other source and do not check yet, best
- * first. Only a page proven to be the company's own, so a fake one cannot get onto the list.
+ * Companies with a job worth their time that I met through some other source and do not check yet, best first. Only a page proven to be the company's own, so a fake one cannot get onto the list.
  * @returns {Promise<{ name: string, url: string, score: number, jobs: number }[]>}
  */
 export async function newCompanies(jobs, root = getCallbackRoot()) {

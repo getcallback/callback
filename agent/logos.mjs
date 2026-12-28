@@ -1,7 +1,4 @@
-/**
- * Company logos for the lists. Each comes from the company's own site, found through its job board,
- * and is kept in data/logos so no page of the app ever asks another server for a picture.
- */
+/** Company logos for the lists. Each comes from the company's own site, found through its job board, and is kept in data/logos so no page of the app ever asks another server for a picture. */
 import path from 'node:path';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
 import { validateUrlSecurity } from '../engine/liveness-browser.mjs';

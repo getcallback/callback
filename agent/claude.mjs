@@ -1,10 +1,7 @@
 /**
- * Ask Claude for one checked answer, on the user's own Claude subscription.
- *
- * The model gets no project settings and no memory: it sees the text it is given and must answer
- * in the JSON shape the caller asks for. A job post can therefore never make it do anything,
- * whatever the post says, and text such as "@/some/file" or "/command" in one stays text. Only a task marked `web` in models.mjs may search the internet, and such a
- * task must never be given the user's CV or notes.
+ * Ask Claude for one checked answer, on the user's own Claude subscription. The model gets no project settings and no memory: it sees the text it is given and must answer in the JSON shape
+ * the caller asks for. So a job post can never make it do anything, and text such as "@/some/file" or "/command" in one stays text.
+ * Only a task marked `web` in models.mjs may search the internet, and such a task must never be given the user's CV or notes.
  */
 import { spawn } from 'node:child_process';
 import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -86,11 +83,7 @@ function clearFolders(of) {
 }
 let tidies = false;
 
-/**
- * The system prompt holds their CV and what pay they would take, and every account on a computer can
- * read a command line. So it goes in a file only they can open. A stop clears it, and the next call
- * clears what a killed process left.
- */
+/** The system prompt holds their CV and what pay they would take, and every account on a computer can read a command line. So it goes in a file only they can open. A stop clears it, and the next call clears what a killed process left. */
 function privateFile(text) {
   if (!tidies) {
     tidies = true;

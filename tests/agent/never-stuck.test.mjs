@@ -1,7 +1,4 @@
-/**
- * However Claude fails, nobody is left stuck: what was made stays, one plain sentence says why, and the work goes on by itself when it can.
- * The real queue and the real work, with a program that stands in for Claude. Nothing here needs the internet or an account.
- */
+/** However Claude fails, nobody is left stuck: what was made stays, one plain sentence says why, and the work goes on by itself when it can. The real queue and the real work, with a program that stands in for Claude. It needs no internet and no account. */
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';

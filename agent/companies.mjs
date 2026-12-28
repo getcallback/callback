@@ -1,8 +1,4 @@
-/**
- * Companies and the people at them, joined to the jobs. Companies come from data/companies.json,
- * any company with a job on the list, and data/might-be-hiring.jsonl; people come from
- * data/contacts.tsv. data/blacklist.md is the engine's own list of companies to avoid.
- */
+/** Companies and the people at them, joined to the jobs: from data/companies.json, data/might-be-hiring.jsonl, data/contacts.tsv and any company with a job on the list. data/blacklist.md is the engine's own list of companies to avoid. */
 import { mkdirSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
@@ -94,11 +90,7 @@ function shorterKeys(name) {
   return keys.filter(({ key }) => key.length > 2);
 }
 
-/**
- * Merck in one post is MSD in the next, and Dell is also Dell Technologies. This gives every name its
- * company's key. The notes say which names are one company. `names` are all the names on the lists: a
- * shorter name counts only when it is one of them, so "Acme Labs" alone stays itself.
- */
+/** Every name with its company's key: Merck in one post is MSD in the next. The notes say which names are one company. `names` are all the names on the lists: a shorter name counts only when it is one of them, so "Acme Labs" alone stays itself. */
 export function nameBook(notes, names = []) {
   const own = new Set(notes.map((c) => companyKey(c.name)));
   const other = new Map(notes.flatMap((c) => (c.also ?? []).map((name) => [companyKey(name), companyKey(c.name)])));

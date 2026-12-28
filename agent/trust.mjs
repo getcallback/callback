@@ -18,10 +18,7 @@ const REPOSTED_TOO_OFTEN = 3;
 
 // Hiring systems the engine has no reader for. The employer runs its own page on each of them.
 export const HIRING_SYSTEMS = /(?:^|\.)(?:workable\.com|eightfold\.ai|dayforcehcm\.com|sapsf\.(?:com|eu)|darwinbox\.(?:in|com)|pyjamahr\.com|paylocity\.com|kula\.ai|careerpuck\.com|icims\.com|successfactors\.(?:com|eu)|taleo\.net|keka\.com|turbohire\.co|avature\.net|jobvite\.com|bamboohr\.com|greenhouse\.io|lever\.co)$/;
-/**
- * Sites that list other companies' jobs. Add one here and the whole app treats its links as "Check first".
- * The engine's own list is about reposting sites, and also decides which tracker rows merge, so it stays as it is.
- */
+/** Sites that list other companies' jobs. Add one here and the whole app treats its links as "Check first". The engine's own list is about reposting sites and also decides which tracker rows merge, so it stays as it is. */
 const JOB_BOARDS = new Set(`linkedin.com naukri.com naukrigulf.com cutshort.io hiring.cafe hiringcafe.com instahyre.com wellfound.com angel.co iimjobs.com hirist.com hirist.tech apna.co
   shine.com timesjobs.com freshersworld.com internshala.com updazz.com placementindia.com unstop.com hirect.in hasjob.co uplers.com weekday.works weekday.technology jobs.weekday.works clanx.ai
   turing.com toptal.com crossover.com arc.dev upwork.com freelancer.com contra.com usebraintrust.com andela.com jobgether.com jobright.ai simplify.jobs tealhq.com himalayas.app
@@ -144,7 +141,7 @@ const THEIR_WORD = { open: 'You told me it is still open', real: 'You told me it
 
 /** What they told me about a job, while it holds. The post can change after that: "still open" ends when it closes in another way, and "real" when it shows a new sign. */
 export function saidOf(entry) {
-  // Before a free mail address had a kind of its own it was kept as "contact".
+  // Old readings kept a free mail address as "contact".
   const knew = (kind) => entry.said_of?.includes(kind) || (kind === 'mailbox' && entry.said_of?.includes('contact'));
   const changed = entry.said === 'open' ? entry.state === 'closed' && entry.trust?.reasons[0] !== entry.said_of
     : entry.said === 'real' && allSigns(entry).some((sign) => doubtsIt(sign) && !knew(sign.kind));

@@ -76,10 +76,7 @@ const EVALUATION_SCHEMA = shape({
 
 const WORK_AUTH = { sponsors: '✅ Sponsors', not_needed: '➖ Not needed', unstated: '⚠️ Unstated', no_sponsorship: '⛔ No sponsorship' };
 
-/**
- * Whether they may already do this job where it is. A country where a new employer would have to
- * sponsor them is not one of those. A job that names no country is done from where they live.
- */
+/** Whether they may already do this job where it is. A country where a new employer would have to sponsor them is not one of those. A job that names no country is done from where they live. */
 export function workAuth({ countries: named = [], permission = null } = {}, { country: home, authorized_in: allowed, needs_visa_in: sponsored = [] } = {}) {
   if (!allowed?.length) return 'unstated';
   const among = (list, name) => list.some((mine) => sameCountry(mine, name));
@@ -305,8 +302,7 @@ ${post || 'The post could not be read.'}
 }
 
 /**
- * A company wrote to them about a job I knew nothing of. Its name and the title make it an application, as far as anyone
- * in touch with a company is, and what they paste next says how far it really got. Returns the number of its report.
+ * A company wrote to them about a job I knew nothing of. Its name and the title make it an application, and what they paste next says how far it really got. Returns the number of its report.
  * `keeps` in its kit: they work there now, so what it offers is for staying. It is kept, because once they sign elsewhere the CV says otherwise.
  */
 export async function recordTalk({ company, title }, root = getCallbackRoot()) {
@@ -318,10 +314,7 @@ export async function recordTalk({ company, title }, root = getCallbackRoot()) {
   return n;
 }
 
-/**
- * With `number`, a job studied again keeps its number and file; otherwise it gets the next number,
- * and a row for the same job is updated rather than added.
- */
+/** With `number`, a job studied again keeps its number and file. Otherwise it gets the next number, and a row for the same job is updated rather than added. */
 async function fileReport({ job, markdown, score, note, number: kept = null }, root) {
   const held = kept ? null : await reserveReportNumbers(1);
   const number = formatReportNumber(Number(kept ?? held[0]));

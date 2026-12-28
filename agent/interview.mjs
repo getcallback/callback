@@ -1,9 +1,6 @@
 /**
- * Interview practice, plans and debriefs. Each one is a file in data/interviews/, saved at every
- * step, so a closed window or a used-up Claude account loses nothing: the app only reads the file.
- *
- * kind: practice (questions and answers with the agent), real (what happened in a real interview)
- * or plan (the days before one).
+ * Interview practice, plans and debriefs. Each is a file in data/interviews/, saved at every step, so a closed window or a used-up Claude account loses nothing.
+ * kind: practice (questions and answers with the agent), real (what happened in a real interview) or plan (the days before one).
  */
 import { randomBytes } from 'node:crypto';
 import { readdirSync, rmSync } from 'node:fs';
@@ -33,13 +30,11 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 
 export { LANGUAGES, languagesFor, ROUNDS, roundFor, roundsIn, TRACKS } from './rounds.mjs';
 
-/* Files */
-
 const ID = /^[\w-]{1,60}$/;
 const dir = (root) => path.join(root ?? getCallbackRoot(), 'data', 'interviews');
 const fileOf = (id, root) => path.join(dir(root), `${id}.json`);
 
-/** An earlier version kept the "[]" or "null" Claude wrote for nothing, and showed it. */
+/** Old files can hold the "[]" or "null" that Claude wrote for nothing. */
 const cleaned = (turn) => (turn.feedback ? { ...turn, feedback: Object.fromEntries(Object.entries(turn.feedback).map(([part, value]) => [part, saysNothing(value) ? null : value])) } : turn);
 
 export function loadSession(id, root) {
@@ -108,8 +103,6 @@ export function removeSession(id, root) {
   return true;
 }
 
-/* Scores */
-
 const WEIGHTS = { answered: 0.4, proof: 0.35, structure: 0.15, length: 0.1 };
 
 /** An answer that misses the question, or gets something wrong, cannot be rescued by being well told. */
@@ -126,8 +119,6 @@ export function sessionScore({ turns = [], debrief }) {
   const [least, most] = BETWEEN[debrief?.move_on] ?? [0, 5];
   return Math.min(most, Math.max(least, Math.round((last.reduce((a, b) => a + b, 0) / last.length) * 10) / 10));
 }
-
-/* What the agent knows */
 
 // An hour is no claim: "2:50", "3 am", "2 in the morning".
 const HOUR = String.raw`\d{1,2}:\d{2}(?::\d{2})?(?:\s?[ap]\.?m\b)?|\d{1,2}(?:\s?[ap]\.?m\b|\s?o['’]clock\b| (?:in the (?:early )?(?:morning|afternoon|evening)|at night)\b)`;
@@ -255,13 +246,11 @@ function roundAfter({ round, date, job, track, level }, root) {
   return startWith(likelyRounds({ ...person(root), track, level, held: [{ id: round, date }] }), { held: [round] }).id;
 }
 
-/* What is running */
-
 export const mark = (pid) => ({ pid, at: new Date().toISOString() });
 /** The time it began says nothing: a computer that slept for hours goes on with the same step when it wakes up. */
 const running = (work) => Boolean(work) && alive(work.pid, /\bnode\b.*(first|interview)-ai/);
 
-/** The name their stories have for one a debrief offered, or null. The source holds the session, so a new title does not lose it. An earlier version saved only the title. */
+/** The name their stories have for one a debrief offered, or null. The source holds the session, so a new title does not lose it. An old story can have only the title. */
 function keptAs({ id, debrief }, root) {
   const stories = debrief?.new_story ? loadStories(root) : [];
   return (stories.find((story) => story.source.includes(id)) ?? stories.find((story) => story.title === titleLine(debrief.new_story.title)))?.title ?? null;

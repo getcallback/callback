@@ -1,7 +1,4 @@
-/**
- * Turn what Claude read in a job post into one fit score. Claude rates each part from 1 to 5;
- * the arithmetic and the hard limits live here, so the same reading always gives the same score.
- */
+/** Turn what Claude read in a job post into one fit score. Claude rates each part from 1 to 5; the arithmetic and the hard limits live here, so the same reading always gives the same score. */
 export const WEIGHTS = Object.freeze({ work: 0.3, skills: 0.25, place: 0.2, level: 0.15, company: 0.1 });
 const DEALBREAKER_CAP = 2.5;
 const LOW_PAY_PENALTY = 0.5;

@@ -1,8 +1,4 @@
-/**
- * What they want on the You page, as the words the search uses. A title or a place said there once is
- * looked for, and one taken away there is not, unless they added it to the search by hand.
- * The places also go to their profile, for whoever reads the posts.
- */
+/** What they want on the You page, as the words the search uses. What they said there is looked for, and what they took away there is not, unless they added it to the search by hand. The places also go to their profile, for whoever reads the posts. */
 import path from 'node:path';
 import { loadYaml } from '../engine/lib/yaml-document.mjs';
 import { namesPlaceOutsideHome } from '../engine/providers/_country.mjs';

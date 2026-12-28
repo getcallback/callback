@@ -145,7 +145,7 @@ function carryOver() {
 
 /** Whether this process is still what it was when its number was written down: numbers are used again. */
 const runs = (pid, what) => Boolean(pid) && pid !== process.pid && commandLine(pid).includes(what);
-/** The server this script started itself, for when Callback does not start at login. Before 1.2 its number was kept here. */
+/** The server this script started itself, for when Callback does not start at login. Versions before 1.2 kept its number in the state. */
 const running = () => serverPid() ?? (runs(state.pid, SERVICE) ? state.pid : null);
 /** Another run of this script that is taking things apart, or putting them together. */
 const busy = () => runs(state.by, path.basename(SELF));
@@ -251,10 +251,7 @@ function setAside(parts) {
   for (const part of parts) if (existsSync(path.join(HERE, part))) moveFolder(path.join(HERE, part), keptAs(part));
 }
 
-/**
- * What another version would write over: a file of ours that they changed, and whatever they put where it has a file or a folder.
- * The disk is asked too, because git replaces an ignored file without a word, and most disks do not tell capitals apart.
- */
+/** What another version would write over: a file of ours that they changed, and whatever they put where it has a file or a folder. The disk is asked too: git replaces an ignored file without a word, and most disks ignore capitals. */
 function inTheWay(version) {
   const [edited, ours] = [new Set(differ('HEAD')), new Set(list(git('ls-files', '-z')).map((file) => file.toLowerCase()))];
   const theirs = (name, file) => {
@@ -323,7 +320,7 @@ function putBack({ stop = WIN } = {}) {
   if (state.before || state.by) remember({ before: null, by: null });
 }
 
-// Until 25 December 2026 these were at the top. Git moves only what is its own, so what a person added there, such as a reader for one more job board, goes along.
+// Older versions had these at the top. Git moves only what is its own, so what a person added there, such as a reader for one more job board, goes along.
 const MOVED = { lib: 'engine/lib', providers: 'engine/providers', fonts: 'templates/fonts', examples: 'templates', 'data-static': 'templates', 'test-fixtures': 'tests/fixtures' };
 export function bringAlong(before) {
   if (git('cat-file', '-e', `${before}:providers/_registry.mjs`) === null) return;
@@ -341,10 +338,7 @@ export function bringAlong(before) {
   }
 }
 
-/**
- * The public history was replaced, so the newest version does not go on from the one here. Taking it is safe when all that
- * is here came from there, and right when that is where Callback comes from: nobody else's copy gets to do this.
- */
+/** The public history was replaced, so the newest version does not go on from the one here. Taking it is safe when all that is here came from there, and right only when that is where Callback comes from. */
 function mayStartOver(here, newest) {
   const stay = 'so I cannot put the new version on top. I changed nothing.';
   const go = `git -C ${short(HERE)} reset --keep ${newest}   Then run: ${AGAIN} --update`;
@@ -356,10 +350,7 @@ function mayStartOver(here, newest) {
   if (repo?.toLowerCase() !== home.toLowerCase()) throw new Stop(`The place this copy gets new versions from has replaced its history, and it is not where Callback comes from: ${address}. I do not trust that by myself, ${stay} If you do, run: ${go}`);
 }
 
-/**
- * The commit of the newest release, in the place new versions come from: '' when it has none yet, null when it does not answer.
- * Asked there and not here, because a copy that was cut off at one commit has none of the releases from before it.
- */
+/** The commit of the newest release: '' when there is none yet, null when there is no answer. Asked where new versions come from, because a copy that was cut off at one commit has none of the releases from before it. */
 function newestRelease() {
   const answer = git(...RELEASES);
   return answer === null ? null : newestIn(answer)?.commit ?? '';

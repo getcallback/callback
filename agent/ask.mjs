@@ -54,10 +54,7 @@ function soFar(before, answer) {
   return sent.map((draft, i) => `They wrote on ${draft.sent}:\n${draft.message}\n\nWhat came back: ${(sent[i + 1] ? sent[i + 1].said : answer) || 'no answer.'}`).join('\n\n');
 }
 
-/**
- * One message to one person they chose. `how`: how they know each other, in the user's words. Without it I ask for no favour. `last`: "years" when they have not been in touch for that long.
- * Later ones follow from the last they sent: `said` is what came back, and `remind` is for silence.
- */
+/** One message to one person they chose. `how`: how they know each other, in the user's words. Without it I ask for no favour. `last`: "years" when they have not been in touch for that long. `said`: what came back to the last one. `remind`: for silence. */
 export async function writeAsk({ company, name, how = '', last = null, n = null, said = '', remind = false }, root = getCallbackRoot(), ask = askClaude) {
   const person = knownAt(employer(company, root), root).find((entry) => entry.name === name);
   if (!person) throw new Error(`${name} is not on your list of people there any more.`);

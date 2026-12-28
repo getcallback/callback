@@ -1,9 +1,6 @@
 /**
- * The talk about their work: about ten minutes, one question at a time, spoken or typed.
- *
- * Claude chooses the questions once, from what the CV and everything they told me leave open. Each question is an entry of
- * data/questions.json with its place in the talk (`turn`), so a closed lid loses nothing, and the answer is one like any other:
- * used everywhere, and changed or taken back under You. The first three, about their strongest work, are asked while I look
+ * The talk about their work: about ten minutes, one question at a time, spoken or typed. Claude chooses the questions once, from what the CV and everything they told me leave open.
+ * Each one is an entry of data/questions.json with its place in the talk (`turn`), so a closed lid loses nothing. The first three, about their strongest work, are asked while I look
  * for the first job (`quick`). What they said becomes lines for the CV, and none of them goes on it before they say yes.
  */
 import { readFileSync } from 'node:fs';
@@ -64,8 +61,6 @@ export const askInTalk = (questions, root = getCallbackRoot(), { next = false } 
   }
 });
 
-/* Choosing the questions */
-
 const PLAN_SCHEMA = shape({ questions: list(MOST, shape({ work: maybe, line: maybe, kind: { enum: KINDS }, ask: text, best: { type: 'boolean' } })) });
 const bare = (line) => flat(line).replace(/^- /, '');
 
@@ -111,8 +106,6 @@ export function startTalk(root = getCallbackRoot(), { again = false, start = sta
   finishTalk(root, start);
 }
 
-/* Listening */
-
 const READ_SCHEMA = shape({ known: list(MOST + QUICK, { type: 'integer' }), follow_up: maybe });
 
 const FOR_ME = /^\W*i (?:just|only) (?:did|do) (?:my|the|what)\b|\bno idea\b|\b(?:never|not|n['’]?t) (?:really )?(?:count|measur)/i;
@@ -136,10 +129,7 @@ async function listen(id, root, ask) {
   }) };
 }
 
-/**
- * Keep an answer before anything is done with it. No words is "skip", and that is never asked again.
- * Then I read it, so that the next question is not about something they have just said. Without Claude the talk goes on as it was planned.
- */
+/** Keep an answer before anything is done with it. No words is "skip", which is never asked again. Then I read it, so that the next question is not about something they have just said. Without Claude the talk goes on as planned. */
 export async function answerTalk(id, { words = '' } = {}, root = getCallbackRoot(), { ask = askClaude, patienceMs = PATIENCE_MS } = {}) {
   const entry = loadAsked(root)[id];
   if (!entry?.turn) throw new Error('That question is no longer open.');
@@ -167,8 +157,6 @@ export async function answerTalk(id, { words = '' } = {}, root = getCallbackRoot
   await Promise.race([reading, new Promise((resolve) => { timer = setTimeout(() => { late = true; resolve(); }, patienceMs); })]);
   clearTimeout(timer);
 }
-
-/* The lines */
 
 /** What they told me that no line was proposed from yet. */
 const toWrite = (state) => inTalk(state).filter((entry) => heardOf(entry) && !entry.used);
@@ -207,8 +195,6 @@ export function settleLines(root = getCallbackRoot(), start = startWorker) {
   removeWork(id, root);
   finishTalk(root, start); // what they said while I was writing
 }
-
-/* What the app shows */
 
 const show = ({ q, answer, passed, follows, quick }) => ({ id: q.id, quick: Boolean(quick), ask: q.what, quote: q.quote ?? null, follows: Boolean(follows), known: false, state: answer ? (answer.value === 'none' ? 'unknown' : 'answered') : passed ? 'passed' : 'open', said: heardOf({ answer }) });
 const busy = (item) => /^(queued|running)$/.test(item?.status);

@@ -1,7 +1,4 @@
-/**
- * What a person can paste in a public report of a problem: the versions, their computer, and which kinds of errors came lately.
- * An error can name a company, a person or a folder. So every word of this stands in the code, and only numbers and times are read from elsewhere.
- */
+/** What a person can paste in a public report of a problem: the versions, their computer, and which kinds of errors came lately. An error can name a company, a person or a folder, so every word stands in this code, and only numbers and times are read from elsewhere. */
 import { readFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';

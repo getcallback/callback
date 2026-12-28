@@ -1,8 +1,4 @@
-/**
- * Open the jobs on the list again, so nobody prepares for or applies to a job that is gone: the best
- * ones every day, the rest in turn. Then ask employers' own sites which hiring pages are theirs, and
- * look there for the jobs I know only from a job board. Uses no Claude.
- */
+/** Open the jobs on the list again, so nobody applies to one that is gone: the best every day, the rest in turn. Then ask employers' own sites which hiring pages are theirs, and look there for the jobs I know only from a job board. Uses no Claude. */
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
 import { createKeyedLimiter } from '../engine/providers/_http.mjs';
 import { inParallel } from './claude.mjs';
@@ -32,10 +28,7 @@ export function dueForRecheck(jobs, reads, { hours = 20, now = Date.now() } = {}
 }
 
 const overMoneyOrContact = ({ kind }) => /^(?:money|contact|mailbox)$/.test(kind);
-/**
- * Posts read before I looked for a sign get looked through once, from the text I kept. A job I called fake over money or
- * an address is never opened again, so those words get another look here: by now I may know better.
- */
+/** Posts read before I looked for a sign get looked through once, from the text I kept. A job I called fake over money or an address is never opened again, so those words get another look here. */
 function lookThrough(root) {
   for (const [id, entry] of loadReads(root)) {
     const doubts = entry.signs?.filter(overMoneyOrContact);

@@ -1,7 +1,4 @@
-/**
- * Nothing Callback writes has a contraction. What can only mean one thing is written out here. What can mean two
- * ("it's closed", "they'd put") or sounds stiff in full ("let's") is named, for whoever wrote it to settle.
- */
+/** Nothing Callback writes has a contraction. What can only mean one thing is written out here. What can mean two ("it's closed", "they'd put") or sounds stiff in full ("let's") is named, for whoever wrote it to settle. */
 const set = (words) => new Set(words.split(' '));
 
 const SHORT = /(?<![\p{L}\p{N}_]['’]?)(\p{L}+?)(n['’]t(?:['’]ve)?|['’](?:d['’]ve|m|re|ve|ll|d|s))(?![\p{L}\p{N}]|['’]\p{L})/giu;

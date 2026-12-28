@@ -1,9 +1,8 @@
 #!/usr/bin/env node
 /**
- * How well Claude writes the CV and the letter, for six made-up people with the mess real histories have. For each it says on which
- * try the draft passed my checks, the seconds, the bullets that run over two printed lines, how full the page is, and whether nine
- * false lines planted in the page are still refused. It uses the signed-in Claude account, so it is run by hand after a change to a
- * prompt, a check or a model:
+ * How well Claude writes the CV and the letter, for six made-up people with the mess real histories have. For each it says on which try the draft passed my checks, the seconds, the bullets
+ * that run over two printed lines, how full the page is, and whether nine false lines planted in the page are still refused. It uses the signed-in Claude account, so it is run by hand
+ * after a change to a prompt, a check or a model:
  *
  *   node tests/agent/quality-write.mjs                    # everyone, three at a time
  *   node tests/agent/quality-write.mjs veteran returner   # some of them

@@ -34,7 +34,7 @@ const RESEARCH_SCHEMA = {
 
 /** A year, a day of the month and a name such as "GPT-4" have digits in them, and are no figures. */
 const NO_FIGURE = /\b(?:19|20)\d\d\b|\b\d{1,2}(?:st|nd|rd|th)?(?= (?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec))|\p{L}+-?\d[\d.]*/giu;
-/** May this fact be said to the company? Each number in it has to stand in a sentence that is about the company itself. A fact from before I asked whose a number is has none. */
+/** May this fact be said to the company? Each number in it has to stand in a sentence that is about the company itself. An old fact may have no `figures`, and then no number in it may be said. */
 export const tellable = ({ fact, figures = [] }) => figures.every(({ whose }) => !whose) && !inventedNumber({ fact: fact.replace(NO_FIGURE, ' ') }, figures.map(({ quote }) => quote).join('\n'));
 
 /** Every address of a page is the same page: with www or m before it, and with whatever a "?" or a "#" adds. */

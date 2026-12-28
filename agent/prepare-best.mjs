@@ -1,6 +1,4 @@
-/**
- * Queue the best jobs nobody has prepared yet, one per company before any second one.
- */
+/** Queue the best jobs nobody has prepared yet, one per company before any second one. */
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
 import { normalizeCompany } from '../engine/tracker-utils.mjs';
 import { loadPost, postChangedAt } from './job-reads.mjs';

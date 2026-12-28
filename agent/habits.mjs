@@ -1,7 +1,4 @@
-/**
- * What the person does again and again: the kind of job they keep passing on, and how they change what I write.
- * Seen three times, it is worth one question. Nothing here changes a setting: questions.mjs asks, and only Yes does.
- */
+/** What the person does again and again: the kind of job they pass on, and how they change what I write. Seen three times, it is worth one question. Nothing here changes a setting: questions.mjs asks, and only Yes does. */
 import { execFile } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';

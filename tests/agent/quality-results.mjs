@@ -1,6 +1,5 @@
 /**
- * What the checks that are run by hand share: each run keeps its result, and says what is different from the run before it.
- * Results go in `test-results/quality/`, a name git ignores already. To keep one, add it with `git add -f`.
+ * What the checks that are run by hand share: each run keeps its result in `test-results/quality/`, and says what is different from the run before it. Git ignores that folder. To keep a result, add it with `git add -f`.
  * The mark of the prompts stays the same when only a schema changed, because schemas are in the code.
  */
 import { createHash } from 'node:crypto';

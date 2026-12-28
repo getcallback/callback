@@ -1,8 +1,4 @@
-/**
- * What the person says I got wrong, in data/corrections.json. trust.mjs holds what they said about the job
- * itself. This holds the rest: the right pay or place, their reasons, and what each one says about the jobs beside
- * it. Taking one back takes back all of it.
- */
+/** What the person says I got wrong, in data/corrections.json: the pay, the place, their reasons, and what each one says about the jobs beside it. trust.mjs holds what they said about the job itself. Taking one back takes back all of it. */
 import { rmSync } from 'node:fs';
 import path from 'node:path';
 import { loadTrackerRows } from '../engine/company-history.mjs';

@@ -1,7 +1,4 @@
-/**
- * Is there a way to Claude? Claude Code itself keeps trying for minutes before it says there is none, so I look
- * first, and keep looking while it works. Nothing is sent: it only opens a connection to Claude's own address.
- */
+/** Is there a way to Claude? Claude Code itself keeps trying for minutes before it says there is none, so I look first, and keep looking while it works. Nothing is sent: it only opens a connection to Claude's own address. */
 import { connect } from 'node:net';
 
 const HOST = 'api.anthropic.com';
@@ -24,8 +21,7 @@ export const isOnline = () => cannotTell(process.env) || reachable();
 const later = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
 
 /**
- * Do some work that needs Claude, and stop it when the connection is gone. One miss is not enough, before or during:
- * a computer that just woke up needs a moment.
+ * Do some work that needs Claude, and stop it when the connection is gone. One miss is not enough, before or during: a computer that just woke up needs a moment.
  * @template T @param {(signal: AbortSignal) => Promise<T>} work it ends when `signal` says so
  */
 export async function whileOnline(work, { reach = isOnline, everyMs = 10_000, againMs = 3_000 } = {}) {

@@ -28,10 +28,7 @@ function lastBackup(folder) {
   }
 }
 
-/**
- * The time of the copy that was last saved from here or brought back whole. Only that copy may be
- * written over: any other can hold things that are nowhere else. It is in data/cache, which no copy takes along.
- */
+/** The time of the copy that was last saved from here or brought back whole. Only that copy may be written over: any other can hold things that are nowhere else. It is in data/cache, which no copy takes along. */
 const seenFile = (root) => path.join(root, 'data', 'cache', 'last-copy.txt');
 function remember(at, root) {
   mkdirSync(path.dirname(seenFile(root)), { recursive: true });

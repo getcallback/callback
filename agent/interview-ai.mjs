@@ -64,8 +64,6 @@ const PLAN = shape({
   anchor: suggested(1), remember: list(3, text, 3), likely: list(6, shape({ question: text, open_with: suggested(1) }), 3), ask_them: list(4),
 });
 
-/* What Claude is told */
-
 /** Their history and what they told me since. The stories they saved stand beside it. */
 const aboutTheir = (root) => knownOf(root, { stories: false });
 const proven = (root) => theirWords(aboutTheir(root));
@@ -186,8 +184,6 @@ const wrongAboutOthers = (told, aloud, others) => others.length > 0 && problems(
   others.filter(({ company }) => nameIn(company).test(aloud)).map(() => 'the words to say name the company behind their other offer. Say "another offer".')[0],
 );
 
-/* Questions from real interviews */
-
 const MOST = 14;
 /** The reported questions the interviewer may ask now. Later in a round on one problem, in a round on one story, and on a call about an offer, there is no room for another. */
 function couldAsk(session, { turns, told, already, target, round }, library) {
@@ -204,8 +200,6 @@ const whereFrom = ({ real: number, question }, list) => {
   const { question: original, company, source, url } = list[number - 1];
   return { question: original, company, source, url, built: !sameQuestion(original, question, Math.max) };
 };
-
-/* Checks */
 
 const wordsOf = (question) => new Set(flat(question).match(/[a-z0-9]{3,}/g) ?? []);
 /** With `Math.max` for `measure`, a short question inside a longer one is not the same. */

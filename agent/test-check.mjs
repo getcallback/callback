@@ -1,7 +1,4 @@
-/**
- * A finished test, held against what the company asked for, before it goes out. I read the files and never run them,
- * and when the company does not want AI on it I do not open them at all.
- */
+/** A finished test, held against what the company asked for, before it goes out. I read the files and never run them, and when the company does not want AI on it I do not open them at all. */
 import { lstatSync, readFileSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
@@ -19,8 +16,6 @@ import { get } from './logos.mjs';
 import { list, shape } from './schema.mjs';
 
 const PROMPT = path.join(path.dirname(fileURLToPath(import.meta.url)), 'prompts', 'test-check.md');
-
-/* What they made */
 
 /** What tools make or fetch says nothing about their work. */
 export const NOT_THEIRS = /(?:^|\/)(?:node_modules|bower_components|vendor|venv|env|__pycache__|site-packages|dist|build|target|out|coverage|\.(?!github(?:\/|$)|gitignore$|dockerignore$|env)[^/]+)(?:\/|$)/i;
@@ -121,8 +116,6 @@ export async function readWork(given, { root = getCallbackRoot(), open = get } =
   if (url && !text) return { where: url, ...await fromAddress(url, open) };
   return { where: null, ...await gather(['What you pasted'], () => one) };
 }
-
-/* The check */
 
 const text = (description) => ({ type: 'string', description });
 const maybe = (description) => ({ type: ['string', 'null'], description });
