@@ -71,6 +71,12 @@ test("the pay they want is asked in many words, and where the job may pay more t
   }
 });
 
+test("an amount goes into a form in English the way English writes it", () => {
+  const goes = (goal, currency) => matchFields({ fields: [field("What is your expected salary?")], kit: { ...kit, answers: [] }, profile: { ...profile, compensation: { target_range: goal, currency } } })[0].value;
+  assert.deepEqual([goes("40.000 euros", "EUR"), goes("€40.000 to €45.000", "EUR"), goes("1.250.000 kr", "NOK")], ["40,000 euros", "€40,000 to €45,000", "1,250,000 kr"]);
+  for (const same of ["40,000 euros", "€62.5k", "40 000 euros"]) assert.equal(goes(same, "EUR"), same);
+});
+
 // The form is for a job without an application of its own, so all there is comes from the profile.
 test("what they earn now is left to them in every language, and the pay they want is offered", () => {
   const paid = { ...profile, compensation: { target_range: "€75,000", currency: "EUR" } };
@@ -118,6 +124,12 @@ test("whether they need a visa is said only for a country they told me about", (
   const tied = { needs_sponsorship: true, authorized_in: ["Testland"], needs_visa_in: ["Testland"] };
   const asked = ["Are you authorized to work in Testland?", "Will you require visa sponsorship to work in Testland?", "Are you authorized to work in Testland for any employer?"];
   assert.deepEqual(asked.map((label) => answer(label, tied).value), ["", "Yes", ""]);
+  const inUs = (label) => { const q = answer(label, { authorized_in: ["United States"], needs_visa_in: ["United States"] }); return [q.value, q.note]; };
+  const [empty, usual] = inUs("Are you legally authorized to work in the US?");
+  assert.equal(empty, "");
+  assert.match(usual, /H-1B who have a job usually answer yes here.*If no job holds your visa now, you may not work until a new employer files.*lawyer/);
+  assert.deepEqual(inUs("Are you authorized to work for any employer in the United States?"), ["", "They ask about any employer, and your permit is for one employer only."]);
+  assert.deepEqual(["the US?", "the U.S.?", "the United States?"].map((where) => answer(`Are you legally authorized to work in ${where}`, { authorized_in: ["United States"], needs_visa_in: [] }).value), ["Yes", "Yes", "Yes"]);
   const both = matchFields({ fields: [visa, asked[0]].map((label) => field(label, { type: "radio", options: ["Yes", "No"] })), kit, profile: { ...profile, location: tied } });
   assert.deepEqual(both.map(({ value }) => value), ["Yes", ""], "their one country stands in both lists, and is still one");
   assert.deepEqual(asked.map((label) => answer(label, { authorized_in: [], needs_visa_in: [] }).value), ["", "", ""], "not told yet, so both are theirs");

@@ -41,6 +41,9 @@ test('where the job was found is mine to answer, in the words the form offers', 
   assert.equal(answered(ask('How did you hear about us?', { options: ['A friend', 'Company website'] }), own), 'Company website');
   assert.equal(answered(ask('How did you hear about us?', { options: ['A friend'] }), own), '', 'none of their choices is true');
   assert.equal(answered(ask('What did you learn about this role last year?'), own), '');
+  assert.equal(answered(ask('How did you hear about us?'), { ...own, added: true }), '', 'they brought this one, so only they know');
+  assert.equal(answered(ask('How did you hear about us?'), { ...own, listing: board.url }), 'On LinkedIn', 'the employer’s page came after');
+  assert.equal(answered(ask('How did you hear about us?'), { ...own, listing: 'https://jobs.example.org/7' }), '');
   assert.equal(whereFound([ask('How did you hear about us?')], { own: false, url: 'https://jobs.example.org/2' })[0].needs_you, true);
 });
 

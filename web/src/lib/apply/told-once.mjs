@@ -100,6 +100,12 @@ const ASKS_FIGURE = /\b(?:expect\w*|desired|target\w*|asking|requirements?|looki
 const PAY_WORDS = "what what's is are s your the a an please share state enter provide mention specify indicate tell give us me with expected expectation expectations expecting expect desired target targeted asking requirement requirements looking salary salaries compensation pay ctc package remuneration wage wages cost to company total annual annually annum yearly year per p base fixed gross before tax range figure amount number in for of and or on do you have would like be this role position job opportunity at our regarding terms currency inr usd eur gbp cad aud sgd aed chf jpy rs rupee rupees dollar dollars euro euros pound pounds lakh lakhs lac lacs lpa";
 export const asksFigure = (question, company) => ASKS_FIGURE.test(question) && !YES_OR_NO.test(question) && !question.includes("%") && !othersIn(question, PAY_WORDS, [company]).length;
 
+/** Only questions in English get here, and there "40.000 euros" is forty. */
+const inEnglish = (said, home) => {
+  const written = said.replace(/(?<![\d.,])\d{1,3}(?:\.\d{3})+(?![\d.,]*\d)/g, (n) => n.replaceAll(".", ","));
+  return readPay(written, { home, own: true })?.low === readPay(said, { home, own: true })?.low ? written : said;
+};
+
 /** Their figure as this field takes it, or null when it cannot, or when I would have to guess the unit. */
 function payFor({ label, type, options = [] }, said, home) {
   if (!asksFigure(label)) return null;
@@ -110,7 +116,7 @@ function payFor({ label, type, options = [] }, said, home) {
     const holds = options.filter((option) => { const range = readPay(option, { home, own: true }); return pay?.low && range?.low && range.low <= pay.low && pay.low <= (range.open ? Infinity : range.high); });
     return holds.length === 1 ? holds[0] : null;
   }
-  if (type !== "number") return said;
+  if (type !== "number") return inEnglish(said, home);
   if (!pay?.low || pay.per !== "year") return null;
   if (pay.currency !== "INR" || /\b(?:inr|rupees)\b|₹/i.test(label)) return String(/\b(?:lakhs?|lacs?|lpa)\b/i.test(label) ? pay.low / 1e5 : pay.low);
   return /\b(?:lakhs?|lacs?|lpa)\b/i.test(label) ? String(pay.low / 1e5) : null; // rupees or lakhs, and the form does not say

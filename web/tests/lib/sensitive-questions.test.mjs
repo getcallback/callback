@@ -10,6 +10,15 @@ const MUST_REFUSE = [
   ["visa", "Are you a citizen of the United Kingdom?"],
   ["visa", "Do you hold a green card?"],
   ["visa", "What is your nationality?"],
+  ["visa", "Precisas de visto para trabalhar em Portugal?"],
+  ["visa", "Tens autorização para trabalhar em Portugal?"],
+  ["visa", "Benötigen Sie eine Arbeitserlaubnis für Deutschland?"],
+  ["visa", "Avez-vous une autorisation de travail en France ?"],
+  ["visa", "¿Necesitas permiso de trabajo en España?"],
+  ["visa", "Hai bisogno di un visto di lavoro?"],
+  ["visa", "Heb je een werkvergunning nodig?"],
+  ["visa", "Har du arbetstillstånd i Sverige?"],
+  ["visa", "Czy potrzebujesz pozwolenia na pracę?"],
   ["work-authorization", "Are you legally authorized to work in the United States?"],
   ["work-authorization", "Do you have the right to work in Germany?"],
   ["work-authorization", "Please confirm your eligibility to work in this location."],
@@ -39,6 +48,8 @@ const MUST_REFUSE = [
 const MUST_ALLOW = [
   "Describe a workflow you have meaningfully changed using AI. Under 150 words.",
   "Why do you want to work here?",
+  "Já tinhas visto o nosso produto antes?",
+  "Como tratas a data de vencimento das faturas?",
   "What is the most impactful thing you have built?",
   "Tell us about a time you disagreed with a decision and what you did.",
   "How do you approach code review on a team of eight?",
@@ -113,7 +124,7 @@ test("plural pay wording is refused the same as the singular", () => {
 });
 
 test("the pay they want is known without the word salary, and other questions with those words are not pay", () => {
-  for (const question of ["What pay do you expect?", "What pay are you looking for?", "How much do you expect to be paid?", "What is your expected package?", "How much would you like to earn?", "What are your pay requirements?", "Expected package (LPA)", "What are your financial expectations?", "Minimum pay you would accept", "Expected in-hand", "What rate do you charge?", "Was sind Ihre Gehaltsvorstellungen?", "Pretensão salarial"]) {
+  for (const question of ["What pay do you expect?", "What pay are you looking for?", "How much do you expect to be paid?", "What is your expected package?", "How much would you like to earn?", "What are your pay requirements?", "Expected package (LPA)", "What are your financial expectations?", "Minimum pay you would accept", "Expected in-hand", "What rate do you charge?", "Was sind Ihre Gehaltsvorstellungen?", "Pretensão salarial", "Que vencimento pretendes?"]) {
     assert.deepEqual([sensitiveCategory(question), asksPresentPay(question)], ["salary", false], question);
   }
   for (const question of ["How much do you expect to travel?", "Which package manager do you use?", "How would you design a rate limiter?", "Would you like to work on payments?", "How do you pay attention to detail?", "What are you looking for in your next role?"]) assert.equal(sensitiveCategory(question), null, question);

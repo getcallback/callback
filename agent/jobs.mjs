@@ -179,7 +179,7 @@ export function loadJobs(root = getCallbackRoot(), { years = null, now = new Dat
     const letGo = ids.some((id) => passed.has(id)); // they passed on this one themselves
     const ruled = tracked ? null : rules({ company, title, city: cityName(read?.city), read });
     return {
-      id: entry.id, ids, url: entry.url, listing: entry.listed ?? entry.url, own: page.own, company, title, listed, called: read?.title_in_post ?? called,
+      id: entry.id, ids, url: entry.url, listing: entry.listed ?? entry.url, added: Boolean(entry.added), own: page.own, company, title, listed, called: read?.title_in_post ?? called,
       place: placeOf(read, entry.place, country), listed_in: entry.place ?? '', city: cityName(read?.city), posted: entry.posted, ageDays: ageOf(entry, page, now), opened: openedOn(entry),
       foundAt: entry.at, state: word === 'open' && entry.state === 'closed' ? (read ? 'read' : 'unread') : entry.state, score, by_post, words: score === null ? null : fitWords(score), signs, said: word, judged, trust: judged(), read, closing: closingWords(read?.closes_on, today),
       stretch: years !== null && (read?.min_years ?? 0) > years + STRETCH_YEARS_OVER,

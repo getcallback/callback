@@ -10,6 +10,9 @@
  * @typedef {"visa" | "work-authorization" | "salary" | "demographic" | "legal" | "consent"} SensitiveCategory
  */
 
+/** A permit to work, in the languages that pay is read in. "Visto" alone is also "seen", and "Sponsoring" a job in marketing. */
+const PERMIT_ABROAD = new RegExp(String.raw`(?<!\p{L})(?:visum|arbeits(?:erlaubnis|genehmigung|berechtig\p{L}*)|aufenthalts\p{L}+|staats(?:angehörigkeit|bürgerschaft)|permis de travail|titre de séjour|nationalité|visado|permiso de (?:trabajo|residencia)|nacionalidad|(?:um|o|de|com|sem|con|senza|un|il|di) visto|visto (?:de|di|per|para) (?:trabalho|residência|lavoro|trabalhar|lavorare)|permissão de trabalho|título de residência|nacionalidade|permesso di (?:soggiorno|lavoro)|cittadinanza|nazionalità|(?:werk|verblijfs|tewerkstellings)vergunning|nationaliteit|(?:arbets|uppehålls)tillstånd|medborgarskap|(?:arbejds|opholds)tilladelse|(?:arbeids|oppholds)tillatelse|statsborgersk[ae][bp]|wiz(?:a|y|ę)|(?:pozwoleni|zezwoleni)[ea] na (?:pracę|pobyt)|kart[aęy] pobytu|obywatelstw\p{L}*|auto(?:ris|riz)\p{L}*[^.?!]{0,20} (?:travail|trabaj|trabalh|lavor)\p{L}*)(?!\p{L})`, "iu");
+
 /**
  * Category patterns, in the order they are tried. Never with a `g` flag: it keeps `lastIndex` between `.test()` calls,
  * and the pattern would miss every other question.
@@ -23,6 +26,7 @@ export const SENSITIVE_PATTERNS = [
     pattern:
       /\b(visas?|sponsorship|sponsor|immigration|work permits?|h-?1-?b|tn visa|green card|citizenship|citizen of|nationality|residency status|permanent resident)\b/i,
   },
+  { category: "visa", pattern: PERMIT_ABROAD },
   {
     // Prefixes, because forms spell it a dozen ways ("authorised", "authorization").
     category: "work-authorization",
@@ -62,7 +66,7 @@ const PART_OF_PAY = String.raw`(?:package|fixed|variable|base|basic|bonus|gross|
 const IN_HAND = String.raw`(?:in[- ]?hand|take[- ]?home)\b(?! (?:test|task|assign|exerc|project|challenge|cod|interview|work))`;
 const NOW = String.raw`(?:current(?:ly)?|curr|present(?:ly)?|existing|previous(?:ly)?|prior|former(?:ly)?|latest|last|past|(?:most )?recent(?:ly)?)`;
 /** What pay is called in the other languages it is read in. "Lohnbuchhaltung" is a job, and "lönsam" is profitable. */
-const PAY_ABROAD = String.raw`(?:gehalt(?!en)|gehält|vergütung|verdien(?:en|st(?!e))|(?<!be)lohn(?!t|en|abr|buch|steuer)|salaire|salari(?:al|o|s)|salário|sueldo|r[ée]mun[ée]ra|retribu(?:ci|zi|iç)|stipendi(?!u|e)|(?<!\p{L})ral(?!\p{L})|(?<!bal|sa)loon(?!\p{L})|l[öø]nn?(?!som|sam|n)|wynagrodze|zarob|pensj[aeiąę]|oczekiwania finansowe)`;
+const PAY_ABROAD = String.raw`(?:gehalt(?!en)|gehält|vergütung|verdien(?:en|st(?!e))|(?<!be)lohn(?!t|en|abr|buch|steuer)|salaire|salari(?:al|o|s)|salário|sueldo|(?<!datas? de |prazo de )vencimento(?! d[ao] (?:fatura|contrato|boleto|prazo))|r[ée]mun[ée]ra|retribu(?:ci|zi|iç)|stipendi(?!u|e)|(?<!\p{L})ral(?!\p{L})|(?<!bal|sa)loon(?!\p{L})|l[öø]nn?(?!som|sam|n)|wynagrodze|zarob|pensj[aeiąę]|oczekiwania finansowe)`;
 /** The same as what somebody has, so without "expectativas salariales" and "löneanspråk". */
 const HAD_ABROAD = String.raw`(?<!(?:expectativas?|pretensi[oó]n(?:es)?|pretens(?:ão|ões)|aspiraci[oó]n(?:es)?|pr[ée]tentions?|attentes?|exigences?|aspettativ[ae]|pretese|richiest[ae]) )(?!oczekiwania|verdienen)${PAY_ABROAD}(?!\p{L}*(?:indicat|wens|verwacht|eis|anspr|förv|forv|krav|önsk|ønsk))`;
 const NOW_ABROAD = String.raw`(?<!\p{L})(?:actual(?:es|mente)?|atual(?:mente)?|atuais|actuel(?:le)?s?|actuellement|attual(?:e|i|mente)|[úu]ltim[oa]s?|derni[eè]re?s?|anterior(?:es)?|pr[ée]c[ée]dent\p{L}*|percibid\p{L}*|percepit\p{L}*|perçue?s?|huidige?|laatst\p{L}*|vorige?|momenteel|nuvarande|nuværende|nåværende|senaste|seneste|siste|tidigare|tidligere|forrige|obecn\p{L}*|aktualn\p{L}*|ostatni\p{L}*|poprzedni\p{L}*|hoy|ahora|hoje|agora|oggi|adesso|aujourd'hui|maintenant|nu|nå|i ?dag|teraz)(?!\p{L})`;

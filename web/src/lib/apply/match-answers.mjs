@@ -97,16 +97,30 @@ function countryMeant(label, { evaluation, company, beside } = {}, home) {
   return all.find((one) => one === home) ?? (more ? null : only ?? null);
 }
 
+/** Forms write "in the US" and "in the U.S.", and they told me about the United States. */
+const spelled = (label) => label.replace(/\bU\.?S\.?A?\.?(?!\p{L})/gu, "United States");
+
 /** The words that ask whether they may work there or need a sponsor, and nothing else: not the past, not until when, not which paper, not "unable". */
 const RIGHT_WORDS = "are is do does did will would can you your the a an any be have has now or in at of to and for from by with on as if this that legally legal lawfully currently presently current authorized authorised authorization authorisation eligible eligibility allowed permitted entitled permission able right rights work working employed employment employee employer job role position location country future time point later need require requires required requirement requiring visa visas sponsorship sponsor sponsored support immigration related permit status without unrestricted restriction restrictions full part company our us we they where which is located based will hired e g i eg ie such example h h1b 1b hire live reside residence join continue obtain maintain extend commence begin start there which applying apply applied business order remain remaining either etc citizen confirm could so asked provide documentation listed take s anticipated date";
 const TWISTED = /\b(?<!without (?:any )?)restrict\w*|\b(?:current|present) employer\b|^\W*(?:(?:your|current|legal) )*(?:work|visa|immigration|employment|residen\w+)\b.*\bstatus\b|\b(?:are|is|ca)n[\u2019']t\b|^\W*(?:in )?(?:which|what|how|when|where)\b/i;
 
 /**
+ * What to know before they answer whether they may work there, on a permit for one employer. By USCIS, somebody on an H-1B may start once the
+ * new employer has properly filed its petition, and may not work in the days after a job has ended.
+ */
+function tiedNote(label, needs) {
+  if (/\bany (?:\w+ )?employer\b/i.test(label)) return "They ask about any employer, and your permit is for one employer only.";
+  if (!needs.some((place) => /^(?:the )?(?:US|USA|United States(?: of America)?)$/i.test(place.trim()) && namesPlace(label, place))) return "Your permit goes with the employer, so neither yes nor no is the whole answer.";
+  return "People on an H-1B who have a job usually answer yes here, and yes when a form asks if they need a sponsor. If no job holds your visa now, you may not work until a new employer files for you, so ask an immigration lawyer before you answer.";
+}
+
+/**
  * Whether they need a visa depends on the country. So this is answered only for a country they told me about,
  * named in the question or meant by it, and is theirs otherwise. `about` is the country I took it to mean.
  */
-function visaAnswer(category, field, { location, ...profile } = {}, kit = null) {
+function visaAnswer(category, asked, { location, ...profile } = {}, kit = null) {
   const told = [...location?.authorized_in ?? [], ...location?.needs_visa_in ?? []];
+  const field = told.some((place) => namesPlace(asked.label, place)) ? asked : { ...asked, label: spelled(asked.label) };
   const meant = told.some((place) => namesPlace(field.label, place)) ? null : countryMeant(field.label, kit ?? {}, location?.country);
   const label = meant ? `${field.label} (${meant})` : field.label;
   const names = (places) => (places ?? []).some((place) => namesPlace(label, place));
@@ -118,7 +132,7 @@ function visaAnswer(category, field, { location, ...profile } = {}, kit = null) 
   // Many forms ask about "now or in the future", so where their own permit can end, only they can answer.
   if (/sponsor/i.test(field.label) && (names(location?.open_permit_in) || (!needs && location?.permit_ends && names([location.country])))) return { note: "Your permit can end, and after that you may need a sponsor. So this answer is yours." };
   if (TWISTED.test(field.label) || othersIn(field.label, RIGHT_WORDS, [kit?.company, ...told]).length || (category === "sponsorship" && /\bnot\b|n[\u2019']t\b/i.test(field.label))) return { note: "This may ask something else than whether you may work there, so the answer is yours." };
-  if (needs && !/sponsor/i.test(field.label)) return { note: can ? "Your permit goes with the employer, so neither yes nor no is the whole answer." : "You told me you need a permit there. How you say that is yours." };
+  if (needs && !/sponsor/i.test(field.label)) return { note: can ? tiedNote(label, location.needs_visa_in) : "You told me you need a permit there. How you say that is yours." };
   return { value: statedAnswer(category, { ...field, label }, { ...profile, location: { ...location, needs_sponsorship: needs } }), note: "None of their choices is plainly yours." };
 }
 
@@ -176,7 +190,7 @@ export function matchFields({ fields: read, kit, profile, asks = null, today = n
   const facts = profileFacts(profile);
   const { authorized_in: can = [], needs_visa_in: needed = [] } = profile?.location ?? {};
   // A permit tied to one employer stands in both lists, and it is one country.
-  const beside = [...new Set([...can, ...needed])].filter((place) => fields.some((field) => RIGHT_TO_WORK.test(classifyApplyQuestion(field) ?? "") && namesPlace(field.label, place)));
+  const beside = [...new Set([...can, ...needed])].filter((place) => fields.some((field) => RIGHT_TO_WORK.test(classifyApplyQuestion(field) ?? "") && (namesPlace(field.label, place) || namesPlace(spelled(field.label), place))));
   return fields.filter((field) => !(field.type === "file" && isResumeLabel(field.label))).map((field) => {
     const { id, type, label, required, options = [], maxLength } = field;
     const question = { id, type, label: label || (type === "file" ? "A file with no name" : "A question I could not read"), required: Boolean(required), options, maxLength, value: "", from: null, yours: true };
