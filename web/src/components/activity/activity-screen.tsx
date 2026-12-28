@@ -18,7 +18,7 @@ import { dayName, dayOf, howLong } from "./run-days.mjs";
 
 type Day = { day: string; did: string };
 /** What the 7 o'clock run wrote down. */
-export type Morning = { at: string; found: number; good: number; closed: number; /** What the scan noticed at companies they follow and pages they added, and old settings in their files. */ quiet?: string[]; problems: string[] };
+export type Morning = { at: string; found: number; good: number; closed: number; /** What the scan noticed at companies they follow and pages they added, old settings in their files, and rows of applications.md that cannot be read. */ quiet?: string[]; problems: string[] };
 
 const posts = (n: number) => `${n.toLocaleString("en-IN")} new ${n === 1 ? "post" : "posts"}`;
 

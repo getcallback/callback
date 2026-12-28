@@ -53,3 +53,9 @@ test('a report linked only from a tab-separated row keeps its number', async () 
     6,
   );
 });
+
+test('a row that cannot be read keeps its number: too few cells, or no pipe at its start', async () => {
+  assert.equal(await reserveWith(['| 2 | 2026-12-02 | Beta | Engineer | N/A | Applied |']), 3);
+  assert.equal(await reserveWith(['2 | 2026-12-02 | Beta | Engineer | N/A | Applied | ❌ | — | |']), 3);
+  assert.equal(await reserveWith(['', '| Year | Jobs |', '|---|---|', '| 2030 | 4 |']), 2, 'a table of their own has no numbers of ours');
+});

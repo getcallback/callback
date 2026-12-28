@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url';
 import { atsVendorOf, KNOWN_ATS_VENDORS } from '../engine/ats-vendor.mjs';
 import { validateFlags } from '../engine/lib/cli-flags.mjs';
 import { isMainModule } from '../engine/lib/is-main-module.mjs';
-import { fromTheirFiles } from '../engine/lib/scan-settings.mjs';
+import { fromTheirFiles, notASite } from '../engine/lib/scan-settings.mjs';
 import { loadYaml } from '../engine/lib/yaml-document.mjs';
 import { resolveAtsApi } from '../engine/liveness-api.mjs';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
@@ -90,8 +90,9 @@ const AS_PLANNED = /^(?:(?:(?:page|job|item)-)?cap|(?:page|time)-budget|structur
 const dayWords = (day) => new Date(`${day}T00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' });
 
 export const partOf = (company) => `I could read only part of ${company} this time.`;
-/** How the line about settings of an older version begins. */
-export const OLD_SETTINGS = 'I do not use some of your settings any more.';
+const OLD_SETTINGS = 'I do not use some of your settings any more.';
+/** A line about what stands in their own files. */
+export const isOnFiles = (line) => line.startsWith(OLD_SETTINGS) || line.includes(' in data/blacklist.md is not ');
 const turnedAway = (kind) => kind === 'auth' || kind === 'rate_limited';
 
 const SHORTEST_LOOK = 14;
@@ -124,6 +125,7 @@ export function readsAfter(receipt, before, today) {
     if (reason === 'rate-limited') reads[company] = { ...reads[company], refused: today };
   }
   if (receipt.retired_settings) warnings.push(`${OLD_SETTINGS} You can delete ${fromTheirFiles(receipt.retired_settings)}.`);
+  warnings.push(...(receipt.not_sites ?? []).map(notASite));
   return { reads, warnings };
 }
 

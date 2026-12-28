@@ -54,13 +54,14 @@ import { flagValue, hasFlag, validateFlags } from './lib/cli-flags.mjs';
 import { localToday } from './lib/local-today.mjs';
 import { printScanSummaryHeader } from './lib/scan-summary-marker.mjs';
 import { isMainModule } from './lib/is-main-module.mjs';
-import { fromTheirFiles, ignoredSettings, retiredSettings, warnIgnoredSettings } from './lib/scan-settings.mjs';
+import { KNOWN_ATS_VENDORS, atsVendorOf } from './ats-vendor.mjs';
+import { fromTheirFiles, ignoredSettings, notASite, retiredSettings, warnIgnoredSettings } from './lib/scan-settings.mjs';
 import { OBSERVATIONAL_SCAN_HISTORY_STATUSES, SCAN_HISTORY_COLUMNS, forEachScanHistoryLine, parseScanHistoryLine, parsedScanHistory, scanHistoryCell, scanHistoryRawCell } from './lib/scan-history-columns.mjs';
 import { closesAtIso } from './lib/posting-close.mjs';
 import { normalizeLocation, USPS_STATES } from './lib/location-normalize.mjs';
 import { escapeFormulaCell } from './lib/tsv-formula-escape.mjs';
 import { sectionKind } from './lib/pipeline-sections.mjs';
-import { canonicalJobKey, stripTrackingParams, LANGUAGE_PARAMS, promoteKnownFragmentIdentity, canonicalizeKnownPostingUrl, googleCareersJobId } from './url-key.mjs';
+import { canonicalJobKey, stripTrackingParams, LANGUAGE_PARAMS, promoteKnownFragmentIdentity, canonicalizeKnownPostingUrl, googleCareersJobId, isAggregatorUrl } from './url-key.mjs';
 import { getCallbackRoot, getProfilePath, hasProfileOverride, resolvePipelinePath } from './path-resolver.mjs';
 import { normalizeEmploymentType } from './providers/_employment-type.mjs';
 import { buildStaffingAgencyFilter, AGENCY_FLAG_NOTE } from './lib/staffing-agency-filter.mjs';
@@ -1661,9 +1662,19 @@ export async function appendToScanHistory(offers, date, status = 'added', { hist
 
 const BLACKLIST_PATH = path.join(DATA_ROOT, 'data/blacklist.md');
 
+/** The host name of an address, without `www.`. Anything else comes back as it is written, and then stops no posting. */
 function normalizeBlacklistDomain(domain) {
-  return String(domain || '').trim().toLowerCase().replace(/\.$/, '');
+  const text = String(domain || '').trim().toLowerCase();
+  const address = /^[a-z][a-z\d+.-]*:\/\//.test(text) ? text : `https://${text}`;
+  if (!URL.canParse(address)) return text;
+  const { hostname, pathname } = new URL(address);
+  // `jobs.lever.co/acme` is one employer. Its host name would stop all the others there too.
+  if (pathname.length > 1 && (isAggregatorUrl(address) || KNOWN_ATS_VENDORS.includes(atsVendorOf(address)))) return text;
+  return hostname.replace(/\.$/, '').replace(/^(?:\*?\.|www\.(?=.+\.))/, '');
 }
+
+/** What stands in the blacklist with the scope `domain` and is no address of a site. @param {ReturnType<typeof parseBlacklist>} blacklist */
+export const notSites = (blacklist) => [...blacklist].filter(([key]) => /^domain:(?![a-z\d.-]+\.[a-z\d-]+$)/.test(key)).map(([, { company }]) => company);
 
 /**
  * The companies the person does not want: data/blacklist.md, a table `| Company | Since | Scope | Reason |`. The file is theirs and only read.
@@ -1697,7 +1708,7 @@ export function parseBlacklist(text) {
 }
 
 /**
- * The blacklist entry that stops a posting. With scope `domain` the Company cell is the end of a hostname: `ibm.com` stops
+ * The blacklist entry that stops a posting. With scope `domain` the Company cell is the end of a hostname, or an address: `ibm.com` stops
  * `jobs.ibm.com` and not `notibm.com`. Which company owns which is never guessed from a URL.
  *
  * @param {Map<string, {company: string, since: string, scope?: string, reason: string}>} blacklist
@@ -2035,6 +2046,8 @@ async function main() {
   for (const warning of enabledWarnings) console.error(`Warning: ${warning}`);
 
   const blacklist = loadBlacklist();
+  const noSites = notSites(blacklist);
+  for (const name of noSites) console.error(`⚠️  ${notASite(name)}`);
 
   const dedupSnapshot = loadDedupSnapshot({ ageCutoff: postingAgeFilter.cutoff });
   const historyDates = dedupSnapshot.historyDates ?? new Map();
@@ -2368,6 +2381,7 @@ async function main() {
       ...(queryScopedTargets.size ? { query_scoped: targets.flatMap(target => queryScopedTargets.get(target) ?? []) } : {}),
       ...(ignoredScanSettings.length ? { ignored_settings: ignoredScanSettings } : {}),
       ...(hasRetired ? { retired_settings: retired } : {}),
+      ...(noSites.length ? { not_sites: noSites } : {}),
       ...(noConnection ? { no_connection: true } : {}),
       dry_run: dryRun,
     }, errors.length > 0 ? 2 : 0);

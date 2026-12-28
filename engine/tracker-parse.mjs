@@ -313,6 +313,27 @@ export function parseTrackerRow(line, colmap = LEGACY_COLMAP, { allowTabs = fals
 }
 
 /**
+ * The rows of the tracker's own table that have a number and cannot be read, such as one typed with too few cells.
+ * Their numbers are taken. Another table in the file is not ours.
+ *
+ * @param {string[]} lines - All lines of applications.md.
+ * @param {Object<string,number>} colmap - From resolveColumns().
+ * @param {{allowTabs?: boolean, allowIndentation?: boolean}} [options] - As the caller gives them to parseTrackerRow().
+ * @returns {{num: number, line: string}[]}
+ */
+export function unreadRows(lines, colmap, options) {
+  let ours = false;
+  return lines.flatMap((line, i) => {
+    if (isSeparatorRow(line.trim())) ours = detectColumns(lines.slice(Math.max(0, i - 1), i), { allowTabs: true, allowIndentation: true }) !== null;
+    if (!ours || !line.includes('|') || parseTrackerRow(line, colmap, options)) return [];
+    // Without its first pipe a row is still one in Markdown.
+    const cell = splitTrackerCells(/^\s*\|/.test(line) ? line : `|${line}`)[colmap.num]?.trim() ?? '';
+    const num = /^\d+$/.test(cell) ? Number(cell) : 0;
+    return num > 0 && Number.isSafeInteger(num) ? [{ num, line: line.trim() }] : [];
+  });
+}
+
+/**
  * Hash of every cell but Status, so set-status.mjs (`--expect-row`) can tell that the row is still
  * the one the person was shown. Status has its own guard (`--expect-status`).
  *

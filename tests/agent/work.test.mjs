@@ -463,6 +463,25 @@ test('an update also ends a worker that waits for Claude, which could begin agai
   assert.equal(listWork(root)[0].status, 'waiting', 'and the work goes on when the app is back');
 });
 
+test('an update also ends the morning run, and what it had not finished goes on in the queue', { skip: process.platform === 'win32' }, async (t) => {
+  const update = async (root) => {
+    const run = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60_000); // agent/morning.mjs'], { detached: true, stdio: 'ignore' });
+    const ended = new Promise((done) => run.once('exit', (_code, signal) => done(signal)));
+    writeFileSync(path.join(root, 'data', 'work', 'morning.pid'), String(run.pid));
+    await pauseWork(root);
+    assert.equal(await ended, 'SIGTERM');
+    return listWork(root).map(({ kind, status, input }) => [kind, status, input]);
+  };
+  const root = scratch(t);
+  mkdirSync(path.join(root, 'data', 'work'), { recursive: true });
+  writeFileSync(path.join(root, 'data', 'morning.json'), JSON.stringify({ at: new Date(Date.now() - 86_400_000).toISOString() }));
+  assert.deepEqual(await update(root), [['morning', 'queued', { auto: true }]]);
+  assert.equal(removeWork('morning--all', root), true);
+  // Only its alert was left.
+  writeFileSync(path.join(root, 'data', 'morning.json'), JSON.stringify({ at: new Date(Date.now() + 60_000).toISOString() }));
+  assert.deepEqual(await update(root), []);
+});
+
 test('the reason for a failure is a sentence, never a raw error', () => {
   assert.equal(reasonFor(new Error('There is no CV to read yet.')), 'There is no CV to read yet.');
   assert.match(reasonFor(Object.assign(new Error('Command failed: node engine/scan.mjs'), { code: 1, cmd: 'node engine/scan.mjs' })), /^It stopped before the end/);

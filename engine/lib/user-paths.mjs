@@ -19,6 +19,10 @@ export const USER_PATHS = [
   'interview-prep/',
   'documents/',
   'data/',
+  // A tracker in the main folder, with its two companions (resolveTrackerPath).
+  'applications.md',
+  'status-log.tsv',
+  'follow-ups.md',
   'reports/',
   'batch/tracker-additions/',
   'output/',

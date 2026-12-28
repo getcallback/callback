@@ -21,10 +21,10 @@ test('everything of theirs is in the copy, and an empty install has nothing to c
   put(root, { 'data/.gitkeep': '', 'reports/.gitkeep': '', '.env': 'KEY=1' });
   assert.deepEqual(copyBeforeUpdate(root, base, 'v1.0.0'), { folder: null, left: [] });
   assert.deepEqual(readdirSync(base), []);
-  put(root, { 'cv.md': 'cv', 'config/profile.yml': 'name: "Tara\n  bad: [', 'config/benchmarks.yml': 'mine', 'batch/tracker-additions/1.tsv': 'row', 'data/contacts.tsv': 'Asha', 'data/cache/x': 'x', 'package.json': 'not theirs' });
+  put(root, { 'cv.md': 'cv', 'config/profile.yml': 'name: "Tara\n  bad: [', 'config/benchmarks.yml': 'mine', 'batch/tracker-additions/1.tsv': 'row', 'data/contacts.tsv': 'Asha', 'applications.md': 'a tracker in the main folder', 'data/cache/x': 'x', 'package.json': 'not theirs' });
   const { folder, left } = copyBeforeUpdate(root, base, 'v1.0.0');
   assert.deepEqual(left, []);
-  assert.deepEqual(listTree(folder).map((file) => path.basename(file)).sort(), ['1.tsv', 'How to bring this back.txt', 'benchmarks.yml', 'contacts.tsv', 'cv.md', 'profile.yml']);
+  assert.deepEqual(listTree(folder).map((file) => path.basename(file)).sort(), ['1.tsv', 'How to bring this back.txt', 'applications.md', 'benchmarks.yml', 'contacts.tsv', 'cv.md', 'profile.yml']);
 });
 
 test('the last two versions they left have one copy each, and half a copy never stays', (t) => {

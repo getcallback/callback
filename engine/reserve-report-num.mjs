@@ -12,7 +12,7 @@ import { randomUUID } from 'crypto';
 import { dirname, join, resolve } from 'path';
 import { getCallbackRoot } from './path-resolver.mjs';
 import {
-  extractTrackerReportNumbers, parseTrackerRow, resolveColumns,
+  extractTrackerReportNumbers, parseTrackerRow, resolveColumns, unreadRows,
 } from './tracker-parse.mjs';
 import {
   acquireTrackerLock, canonicalizeTrackerPath, resolveTrackerPath, trackerLockDirFor,
@@ -76,6 +76,7 @@ function occupiedFromTracker(trackerPath) {
       if (reportNum > 0) occupied.add(reportNum);
     }
   }
+  for (const { num } of unreadRows(lines, colmap, parseOptions)) occupied.add(num);
   return occupied;
 }
 

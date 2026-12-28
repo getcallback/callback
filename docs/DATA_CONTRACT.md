@@ -31,13 +31,14 @@ What you wrote, and what Callback found or made for you. The same list, as code,
 | `data/salary-observations.tsv` | Pay you were told, asked for or got: `{tracker#}\t{date}\t{desired\|advertised\|actual}\t{amount}\t{currency}\t{source}\t{note}`. Lines are only added. Column 1 is the `#` of the row in the tracker, not a report number (read by `engine/salary-gap.mjs`) |
 | `status-log.tsv` (beside the tracker, so `data/status-log.tsv`) | When each status changed: `{tracker#}\t{date}\t{from}\t{to}\t{source}\t{note}`. Written by `engine/set-status.mjs`; lines are only added, and a correction is a new line with the source `correction`. An unknown state is `-`, never an empty cell. The sources allowed are `VALID_SOURCES` in `engine/funnel-velocity.mjs`; a line with another one is left out of the numbers |
 | `data/assessments.tsv` | Your test tasks: `{date}\t{company}\t{report#\|-}\t{platform}\t{subject}\t{threshold%\|-}\t{score%\|-}\t{stale_note}`, then optionally `{kind}\t{deadline}\t{deliverable}\t{requirements_url}\t{submitted_at}\t{proof}` (written by `engine/assessment-log.mjs`) |
-| `data/blacklist.md` | Companies you will not work for. Only you add to it. `Scope` is `company` (the name) or `domain` (the end of the post's host name). `engine/scan.mjs`, `engine/discover-ats.mjs` and `engine/discover-new-companies.mjs` skip them; it never changes a score |
+| `data/blacklist.md` | Companies you will not work for. Only you add to it. `Scope` is `company` (the name) or `domain` (the end of the post's host name, or an address on that site). `engine/scan.mjs`, `engine/discover-ats.mjs` and `engine/discover-new-companies.mjs` skip them; it never changes a score |
 | `data/contacts.tsv` | People you know at employers: `{name}\t{company}\t{type}\t{title}\t{phone}\t{email}\t{linkedin}\t{tracker#\|-}\t{notes}`. `type` is recruiter, hiring-manager, peer, interviewer, internal-referral or other. Personal details of other people |
 | `data/Connections.csv` | Your LinkedIn connections, if you add that file (LinkedIn, Settings, Data privacy, Get a copy of your data). Callback reads it on this computer to find who you know at an employer. Personal details of other people |
 | `data/reply-candidates.json` | Employers' replies that an older version kept |
 | `data/learning/*` | What Callback learned from your corrections: the rules you accepted and refused |
 | `data/templates/*` | Your own CV designs, named `cv-template.{name}.html`. The app uses its own design. `templates/README.md` shows how to print a CV with one of these |
 | `data/*` | Everything else Callback keeps about your search, one file per subject |
+| `applications.md`, `status-log.tsv`, `follow-ups.md` in the main folder | The tracker and the two files beside it, when yours is there and not in `data/` |
 | `reports/*` | The full reading of each job |
 | `batch/tracker-additions/*.tsv` | New tracker rows that wait for `engine/merge-tracker.mjs` |
 | `output/*` | The CVs and letters made for you, named `{NNN}-{company-slug}-{kind}-{candidate-slug}-{YYYY-MM-DD}[-{variant}].{ext}` (`engine/lib/output-names.mjs`). Working files go in `output/diagnostics/` |
