@@ -7,17 +7,20 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/field";
 import { Note } from "@/components/ui/note";
 import { cn } from "@/lib/cn";
+import { TellMe } from "@/components/applications/tell-me";
+import type { Kit } from "@/lib/agent/types";
 import { byFacts, getAt, lineSaying, onlyListed } from "@/lib/cv-page/edits.mjs";
 import { putOnPage, standing } from "@/lib/cv-page/left-out.mjs";
 import { plain } from "@/lib/cv-page/paper.mjs";
+import { BareLines } from "./line-panel";
 import type { Cv, LeftOut } from "@/lib/cv-page/types";
 import { useDraft } from "@/lib/use-draft";
 
 /** The agent starts from the saved CV, so edits that are not saved yet go along with the request. */
 const withEdits = (wish: string, { candidate, summary, experience, projects, skills, awards, certifications }: Cv) => `${wish}\n\nThey have edited the page since it was saved. Start from this version instead of <cv_now>, and keep every line they did not ask about word for word:\n${JSON.stringify({ headline: candidate.title, summary, experience, projects, skills, awards, certifications })}`;
 
-export function SidePanel({ cv, dirty, jobId, company, asks, leftOut, picked, onPick, onChange }: {
-  cv: Cv; dirty: boolean; jobId: string; company: string; asks: { need: string; line: string | null }[]; leftOut: LeftOut[];
+export function SidePanel({ n, cv, dirty, jobId, company, asks, told, leftOut, picked, onPick, onChange }: {
+  n: string; cv: Cv; dirty: boolean; told: NonNullable<Kit["cv"]>["told"]; jobId: string; company: string; asks: { need: string; line: string | null }[]; leftOut: LeftOut[];
   picked: string | null; onPick: (need: string | null, path: string | null) => void; onChange: (cv: Cv, item: string) => void;
 }) {
   const [sending, setSending] = useState(false);
@@ -73,7 +76,12 @@ export function SidePanel({ cv, dirty, jobId, company, asks, leftOut, picked, on
                       <span className={cn("line-clamp-2 text-xs", onlyListed(path) ? "text-careful" : "text-quiet")}>{onlyListed(path) ? "Only in your list of skills" : plain(getAt(cv, path))}</span>
                     </button>
                   ) : (
-                    <div className="px-3 py-2 text-sm"><span className="font-medium">{need}</span><span className={cn("block text-xs", facts ? "text-quiet" : "text-careful")}>{facts ? { dates: "Your dates show it", studies: "Your education shows it" }[facts] : "Nothing on the page proves this"}</span></div>
+                    <div className="px-3 py-2 text-sm">
+                      <span className="font-medium">{need}</span>
+                      <span className={cn("block text-xs", facts ? "text-quiet" : "text-careful")}>{facts ? { dates: "Your dates show it", studies: "Your education shows it" }[facts] : "Nothing on the page proves this"}</span>
+                      {/* What they say here has the page written again, from the one that is saved. */}
+                      {!facts && (dirty ? <span className="block text-xs text-quiet">Have you done this? Save your edits, then tell me here.</span> : <TellMe n={n} about={need} as="need" told={told} />)}
+                    </div>
                   )}
                 </li>
               );
@@ -81,6 +89,8 @@ export function SidePanel({ cv, dirty, jobId, company, asks, leftOut, picked, on
           </ul>
         </section>
       )}
+
+      <BareLines cv={cv} onPick={(path) => onPick(null, path)} />
 
       {leftOut.length > 0 && (
         <section className="pt-6">

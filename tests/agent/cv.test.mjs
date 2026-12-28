@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
-import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { awardsForRoom, buildCv, changesWork, withAwards, countedThere, headlineProblem, cvPayload, cvSchema, factFixes, joined, largerType, mixed, notProven, overTwoLines, publishCv, roomFor, roomForMore, sameNeeds, sameOpening, toldAfter, unheldTitles, unproven, unprovenVerbs, whyNoCv, withoutLines, withoutLong, withTold, workLeft, writeCv, isMade, yearsOfTools } from '../../agent/cv.mjs';
+import { awardsForRoom, buildCv, changesWork, withAwards, countedThere, headlineProblem, cvPayload, cvSchema, factFixes, joined, largerType, longHeadline, mixed, notProven, overTwoLines, publishCv, roomFor, roomForMore, saidTwice, sameNeeds, sameOpening, toldAfter, unheldTitles, unproven, unprovenVerbs, whyNoCv, withoutLines, withoutLong, withTold, workLeft, writeCv, isMade, yearsOfTools } from '../../agent/cv.mjs';
 import { sectionOrder, withDates } from '../../agent/grow.mjs';
 import { approvedCv, pagesFor, pagesOf } from '../../agent/person.mjs';
 import { goesOn, jobsOf, pageText } from '../../agent/cv-text.mjs';
@@ -424,6 +424,23 @@ test('a page whose lines open with the same word is sent back once, and two may'
   assert.match(sameOpening(['Built a queue', '**Built** a cache', 'built a parser', 'Ran the rota']), /3 lines open with "built"/);
 });
 
+test('a headline is one title and what they build, in at most ten words', () => {
+  for (const fine of ['Backend Engineer building payment APIs on Kafka', 'Backend Engineer building developer tools for nurses', 'Backend Engineer: payment APIs, Kafka, on-call', 'Frontend developer', 'Computer engineering graduate: Python backend, PostgreSQL']) assert.equal(longHeadline(fine, approved), null, fine);
+  for (const long of ['Senior Product Designer, web developer: forms, prototypes', 'Data Engineer, machine learning engineer running hourly pipelines', 'Backend Engineer who builds payment APIs in Go and runs Kafka for many teams']) assert.ok(longHeadline(long, approved), long);
+  for (const role of ['Programmer Analyst', 'Developer Relations Engineer (contract)']) assert.equal(longHeadline(`${role.replace(' (contract)', '')}: developer tools, Kafka`, { ...approved, experience: [{ role, company: 'Kite', dates: '2020 - Now', bullets: [] }] }), null, role);
+  assert.equal(headlineProblem('Frontend developer: forms', { ...approved, experience: [{ role: 'Web Designer', company: 'Kite', dates: '2020 - Now', bullets: [] }] }, '# Asha Rao\n\n## Summary\n\nFrontend developer who builds forms.\n\n## Work'), null, 'what they call themselves at the top of their own CV');
+});
+
+test('one result stands on a page once, also when a project comes back to fill the room', () => {
+  const [cut, again] = ['Cut the menu page **from 9 seconds to under 1 second** with one query', 'Brought the menu page from 9 seconds at dinner time to under 1 second'];
+  assert.match(saidTwice([cut, 'Cut the wait from 9 days to 1', again]), /^One result stands there twice: "Cut the menu page/);
+  assert.equal(saidTwice([cut, 'Cut the wait from 9 days to 1', 'Used by 9 teams', 'Used by 9 teams of nurses']), null);
+  assert.equal(saidTwice([cut, again], new Set([cut, again])), null, 'two lines of their own may repeat each other');
+  assert.equal(saidTwice(['Reduced the deploy steps from 10 to 2', 'Reduced the open bugs from 10 to 2']), null, 'two results with the same numbers');
+  const written = { experience: [], projects: [{ name: 'Mess app', description: '', bullets: [cut] }], left_out: [] };
+  assert.deepEqual(roomForMore([{ name: 'Mess app speed', description: again }, { name: 'Tides', description: 'Draws the tides of a harbour' }], written, 50).map(({ name }) => name), ['Tides']);
+});
+
 test('a line can open with the result when their own words give the before and the after', () => {
   const own = ['- Responsible for performance improvement of the tracking service. Earlier p95 was 2.4 seconds, now it is 300 ms. This was done with Redis cache and by removing N+1 calls', '- Cost per application $0.38 -> $0.09 by prompt caching',
     '- Involved in writing unit tests, coverage increased from 35% to 70%', '- Responsible for development and maintenance of the booking service', '- Handled 300 shops and 15 engineers', '- Spend went from $1.2m to $900k with a smaller index', '- Responsible for testing documentation'];
@@ -512,6 +529,16 @@ test('after the last try a line I cannot prove comes off the page, and without a
   // With most of the page made up there is no page, and the CV they have stays.
   const claims = ['Led 41 people in Oslo', 'Saved 52 weeks of work', 'Won 63 new clients'];
   await assert.rejects(write({ ...draft('x'), experience: roles.map((job) => ({ job: `${job.role}, ${job.company}`, bullets: claims })), asks: [] }), /Every page I wrote said something I could not find on your CV/);
+  // The look for fuller lines comes after a page that is good, so whatever goes wrong in it, that page stays.
+  for (const second of [() => { throw new Error('no line'); }, () => ({ lines: [{ n: 1, versions: ['Led 41 people in Oslo'] }] })]) {
+    let asked = 0;
+    const kept = await writeCv({ number: '7', job: { title: 'Engineer', company: 'Lumen Labs' }, post: 'Search', evaluation: {}, ask: async ({ check, schema }) => {
+      if (schema.properties.lines) { asked += 1; return second(); }
+      await check({ ...fine, projects: [], experience: fine.experience.map((job, i) => ({ ...job, bullets: i ? ['Moved the index to a new machine'] : job.bullets })) }, 4);
+      return fine;
+    } });
+    assert.deepEqual([asked, readFileSync(path.join(root, kept.html), 'utf8').includes('Moved the index to a new machine<'), existsSync(path.join(root, kept.pdf))], [1, true, true]);
+  }
   // Without the browser that draws the pages, nobody is asked to write one.
   process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH = process.execPath; // starts, and is no browser
   t.after(() => { delete process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH; });

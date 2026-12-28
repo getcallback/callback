@@ -24,7 +24,7 @@ import { addEmployers, moreEmployers } from './employers.mjs';
 import { datedJob, endedIn, goesOn, isDates, jobsOf } from './cv-text.mjs';
 import { afterEdit, countGaps, hasFigure, thinLines, TOPICS, withDates } from './grow.mjs';
 import { reasonsToPass } from './corrections.mjs';
-import { flat } from './grounding.mjs';
+import { flat, historyLines, sharedWords } from './grounding.mjs';
 import { habitsFound, limitsFound, passPatterns, plain as plainRule, teach, waysOf } from './habits.mjs';
 import { asOneStep, allKits, isUnsaved, loadKit, readJson, readText, sameQuestion, saveKit, scamFrom, takes, writeWhole } from './kits.mjs';
 import { lastChanges } from './jobs.mjs';
@@ -32,7 +32,7 @@ import { markThese, stillOld, writeMarked } from './more-on-cvs.mjs';
 import { reasonsFor, stageReached } from './outcome.mjs';
 import { install, lastLook, schedule, uninstall } from './morning.mjs';
 import { backToSent, firstName, oneOf, placesAsked, waitingAsks } from './network.mjs';
-import { approvedCv, houseRules, isBreak, noNotice, ownVoice, readProfile, voice, withMore } from './person.mjs';
+import { approvedCv, history, houseRules, isBreak, noNotice, ownVoice, readProfile, voice, withMore } from './person.mjs';
 import { markScam, setInterview } from './reply.mjs';
 import { WORTH_APPLYING } from './score.mjs';
 import { jobNow, notOnCv, saveSettle, settling, signedFor } from './settle.mjs';
@@ -1138,6 +1138,15 @@ export function questionsNow(input, root = getCallbackRoot(), day = localToday()
   });
 }
 
+/** The lines of one unsent CV that I put in new words and they have not answered for yet, to be answered beside that CV. @returns {{ line: string, id: string }[]} */
+export function linesToAsk(application, root = getCallbackRoot(), day = localToday()) {
+  const open = KINDS.line.from({ applications: [application], ready: application.stage === 'ready' && !application.after ? [application] : [], closes: () => null, root });
+  return open.length ? whileShowing(root, (state) => open.filter((q) => !state[q.id]?.answer).map((q) => {
+    state[q.id] = { q: { kind: 'line', weight: KINDS.line.weight, words: null, ...q }, now: true, shown: day, ...state[q.id] };
+    return { line: q.to.line, id: q.id };
+  })) : [];
+}
+
 /** The question the study of one job has for them, for that job's own page. Null when there is none, or they have answered it. */
 export function studyQuestion(application, root = getCallbackRoot(), day = localToday()) {
   const [q] = studyAsks(application, root);
@@ -1263,6 +1272,23 @@ export async function tellOnCv({ n, need = null, doubt = null, words }, root = g
   for (const skill of skills) if ((skill === q.to.start || extractSkills(words).has(skill)) && load(root)[`skill:${slug(skill)}`]?.answer?.value === 'no') await takeBack(`skill:${slug(skill)}`, root);
   change(root, (state) => { state[q.id] = { shown: day, ...state[q.id], q }; });
   return answerQuestion(q.id, { value: 'typed', words }, root);
+}
+
+/** A fact they add beside a line of a CV that is open. It is kept as what I would have asked about that line, so they can change it or take it back there. */
+export async function tellOfLine({ line, of, words }, root = getCallbackRoot(), day = localToday()) {
+  notTooLong(words);
+  const q = { kind: 'result', ...resultQuestion(theirLine(line, root) ?? of, 'changed') };
+  const { value, words: before } = load(root)[q.id]?.answer ?? {};
+  change(root, (state) => { state[q.id] = { shown: day, ...state[q.id], q }; });
+  const [had, said] = [value === 'yes' ? before : '', words.trim()];
+  return answerQuestion(q.id, { value: 'yes', words: had.includes(said) ? had : [had, said].filter(Boolean).join(' ') }, root); // a second try sends the same words again
+}
+/** The line of theirs that one on a CV is about, or undefined. The one on the page may be a line that nothing proves, and a fact written behind it would put it into their history. */
+function theirLine(line, root) {
+  const { experience = [] } = approvedCv(root) ?? {};
+  const own = [...historyLines(history(root)).filter((one) => /^[-*]\s/.test(one)), ...experience.flatMap((job) => job.bullets)].map((one) => one.replace(/^[-*]\s+/, '').replaceAll('**', ''));
+  const [near] = own.map((text) => ({ text, score: flat(text) === flat(line) ? Infinity : sharedWords(line, text) })).sort((a, b) => b.score - a.score);
+  return near?.score >= 3 ? near.text : undefined;
 }
 
 /** They put a line right on their own CV, and say that it is true. `start`: the sign before it in their history. A line put right twice is one answer. */

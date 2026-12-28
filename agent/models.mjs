@@ -28,6 +28,7 @@ const TASKS = Object.freeze({
   offer: { model: MODELS.opus, effort: 'high', timeoutMs: 1_200_000 },
   learn: { model: MODELS.opus, effort: 'medium', timeoutMs: 600_000 },
   write: { model: MODELS.opus, effort: 'medium', timeoutMs: 1_200_000 },
+  say_line: { model: MODELS.opus, effort: 'low', timeoutMs: 120_000 },
   answer_form: { model: MODELS.opus, effort: 'medium', timeoutMs: 300_000 },
   review: { model: MODELS.opus, effort: 'medium', timeoutMs: 300_000 },
   weigh: { model: MODELS.opus, effort: 'medium', timeoutMs: 300_000 },

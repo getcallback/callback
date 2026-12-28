@@ -81,6 +81,15 @@ export function linesOf(cv) {
   return lines;
 }
 
+/** Whether a line leaves half a row white. One row may be shorter than two may end: a short line is quick to read. @param {{ rows: number, last: number } | null} row */
+export const loose = (row) => Boolean(row) && row.last < (row.rows > 1 ? 0.5 : 0.6);
+
+/** "In 2024", "March 2024" and "(2024)" are years. "2000 teachers" is not. */
+const YEAR = /(?:\b(?:in|since|from|to|until|by|during|of|early|late|mid|spring|summer|autumn|fall|winter|jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec|january|february|march|april|june|july|august|september|october|november|december)\.?\s+|\()(?:19|20)\d\d\b/gi;
+const FIGURE = /(?<![\p{L}\d.-])\d|\b(?:two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|thirty|forty|fifty|dozens?|half|third|quarter|halv(?:ed|ing)|doubl(?:ed|ing)|tripl(?:ed|ing)|twice|hundreds?|thousands?|millions?)\b/iu;
+/** The lines about work that name no figure: the first to ask about, because a number is what an employer remembers. @param {Cv} cv @returns {{ path: string, text: string }[]} */
+export const withoutFigure = (cv) => linesOf(cv).filter(({ path, text }) => /\.bullets\.|^projects\.\d+\.description$/.test(path) && text.split(/\s+/).length > 3 && !FIGURE.test(plain(text).replace(YEAR, "")));
+
 /** What a project was: the line under its name, and its bullets. @param {{ description?: string, bullets?: string[] }} project @returns {string[]} */
 export const projectLines = ({ description, bullets = [] }) => [description ?? "", ...bullets].filter(Boolean);
 

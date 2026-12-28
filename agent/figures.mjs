@@ -143,6 +143,11 @@ export function read(text) {
   return { figures, words, periods };
 }
 
+/** The changes a line gives by their two ends, such as "from 9 seconds to 1". Two lines that give the same one say one thing twice. */
+export const changesIn = (line) => read(line.replaceAll('**', '')).figures.filter((one) => one.was && one.value).map((one) => ({ change: `${one.kind} ${one.was} ${one.value}`, of: one.kind === 'count' ? line : null }));
+/** Whether two of them are one. "Steps from 10 to 2" and "bugs from 10 to 2" are not. */
+export const sameChange = (a, b) => a.change === b.change && (!a.of || sharedWords(a.of, b.of, Object.keys(MOVES)) > 0);
+
 const MONTHS = 'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(' ');
 /** "Measured over October and November" gives two months, and "from March to August 2024" six. */
 const withLength = (line) => line.replace(new RegExp(`\\b(${MONTHS.join('|')})[a-z]*\\.?( \\d{4})? (and|to|until|[-–]) (${MONTHS.join('|')})[a-z]*\\.?( \\d{4})?(?!\\w)`, 'g'), (all, first, year, link, last, end) => {

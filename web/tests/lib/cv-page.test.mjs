@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { addAfter, byFacts, joinWithPrevious, lineSaying, moveItem, onlyListed, removeItem, splitBullet, withEdits } from "../../src/lib/cv-page/edits.mjs";
+import { addAfter, byFacts, joinWithPrevious, lineSaying, moveItem, onlyListed, removeItem, splitBullet, withEdits, withoutFigure } from "../../src/lib/cv-page/edits.mjs";
 import { historyOf, namedIn, putOnPage, standing } from "../../src/lib/cv-page/left-out.mjs";
 import { orderOf, paperHtml, paperText, runsOf, splitLine, toHtml, toMarkdown, toggleBold } from "../../src/lib/cv-page/paper.mjs";
 import { elsewhere, shownUrl } from "../../src/lib/cv-page/one-row.mjs";
@@ -183,4 +183,12 @@ test("a line of their work that cannot change on the page leads to the job it is
   const to = new URL(header.replaceAll("&amp;", "&"), "http://127.0.0.1");
   assert.deepEqual([to.pathname, Object.fromEntries(to.searchParams)], ["/you/work", { company: "Lumen & Co", title: "Senior Engineer", dates: "Mar 2023 - Present" }]);
   assert.match(paperHtml(CV), /data-to="\/you#details"/);
+});
+
+test("the lines without a number are the ones about work that name no figure, in digits or in words", () => {
+  const cv = { candidate: { title: "Engineer" }, summary: "Builds things that people use every day", experience: [{ company: "Kite", role: "Engineer", dates: "", bullets: ["Cut the wait from 9 days to 2", "Halved the cost of each answer", "Wrote the guide that new people read first", "Moved it to S3 in 2024 with the team", "On call"] }], projects: [{ name: "Tern", description: "Draws the tides of a harbour" }], skills: [{ items: "Go and SQL and Kafka" }] };
+  assert.deepEqual(withoutFigure(cv).map(({ path }) => path), ["experience.0.bullets.2", "experience.0.bullets.3", "projects.0.description"]);
+  const bare = (text) => withoutFigure({ ...cv, projects: [], experience: [{ ...cv.experience[0], bullets: [text] }] }).length > 0;
+  assert.deepEqual(["Trained 2000 teachers in the new tool", "Led five engineers through the move", "Doubling the speed of the search page"].map(bare), [false, false, false]);
+  assert.deepEqual(["Moved the search page to Go in March 2024", "Ran the office of the school (2021)"].map(bare), [true, true]);
 });
