@@ -29,7 +29,7 @@ import { SwitchAccount } from "@/components/settings/claude";
 import { askAgent, useWork } from "./use-work";
 
 /** `people`: the others saved for the company, beside the ones they know (`known`). `ask`: what only they can tell me, and it can change what I think of this job. `how`: where its score comes from. */
-type Detail = { job: AgentJob; how: string | null; ask: Question | null; post: string | null; client: boolean | "maybe"; known: Known[]; people: Person[] };
+type Detail = { job: AgentJob; how: string | null; ask: Question | null; post: string | null; client: boolean | "maybe"; known: Known[]; people: Person[]; /** What they already had with this company, and the application it was. */ before: { n: string; says: string } | null };
 
 const LOW_PAY = "Below your lowest pay";
 const ELSEWHERE = "Not where you want to work";
@@ -195,7 +195,7 @@ export function JobDetail({ row, country, onPass, onApplied, unsaved, onSay, bef
 }
 
 /** `skip`: my advice against it. `children`: what they can say about this job once they have read whether it is real. */
-function Reading({ detail: { job, how, ask, post, known, people }, n, country, undecided, skip, children }: { detail: Detail; n: string | null; country: string; undecided: boolean; skip: string | null; children: React.ReactNode }) {
+function Reading({ detail: { job, how, ask, post, known, people, before }, n, country, undecided, skip, children }: { detail: Detail; n: string | null; country: string; undecided: boolean; skip: string | null; children: React.ReactNode }) {
   const { read, trust, visa } = job;
   const list = (reasons: string[], className?: string) => <ul className={className}>{reasons.map((reason) => <li key={reason}>{ended(reason)}</li>)}</ul>;
   const others = people.length > 0 && (
@@ -252,6 +252,7 @@ function Reading({ detail: { job, how, ask, post, known, people }, n, country, u
           ? <Note kind="problem" title="This breaks one of your rules.">{read.dealbreakers.map((d) => d.what).join(" ")}</Note>
           : skip && !ask && <p className="font-medium">{skip}</p>}
         {job.rescored && <p className="text-pretty text-sm text-quiet">{job.rescored.why && !read.top_worry.includes(job.rescored.why) && `${ended(job.rescored.why)} `}{job.rescored.words}</p>}
+        {before && <p>{before.says} <Link href={`/applications/${before.n}`} className="link">See that application</Link></p>}
         {known.length > 0 && job.view !== "passed" && <p>{youKnow(known.map(({ name }) => name))}. <a href="#known" className="link">{undecided ? "Talk to them before you apply" : "Talk to them"}</a></p>}
       </div>
 

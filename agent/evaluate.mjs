@@ -8,6 +8,7 @@ import { formatReportNumber, releaseReportNumbers, reserveReportNumbers } from '
 import { asciiFold } from '../engine/lib/ascii-fold.mjs';
 import { extractSkills } from '../engine/skill-extract.mjs';
 import { loadApplications } from './applications.mjs';
+import { beforeThere } from './before.mjs';
 import { askClaude } from './claude.mjs';
 import { companyKey, whoHires } from './companies.mjs';
 import { moneyIn, readPay } from '../web/src/lib/money.mjs';
@@ -144,13 +145,16 @@ export async function evaluateJob({ job, post, research, openOn = null, sponsor 
   const theirs = theirWords(about);
   const low = (study) => paysTooLittle([job.read?.pay, study.pay.stated].filter(Boolean), post, paidIn(study)); // the first reading holds what they corrected
   const visa_record = sponsor && `${sponsor.says} ${sponsor.next}`;
+  // Its instruction goes along, so a study of a company that is new to them is asked for as before.
+  const before = beforeThere(job.company, getCallbackRoot(), { ids: job.ids ?? [job.id] });
+  const known = before ? `\n\n<with_this_employer_before>\n${before.says}\n</with_this_employer_before>\nIn there "you" is the engineer. This employer is not new to them, so do not write as if it were. An earlier application is no mark for or against this job by itself. When it changes what they should do, or what an interviewer will ask, say so in \`verdict\` or in \`gaps\`, with what happened and when.` : '';
   // A need whose words are still not in the post after the last try is left out, so it does not cost them the study.
   const inPost = ({ quote }) => !inventedQuote([quote], post);
   const judged = await ask({
     task: 'evaluate', schema: EVALUATION_SCHEMA,
     system: `${readFileSync(path.join(HERE, 'prompts', 'evaluate.md'), 'utf8')}\n\n<engineer>\n${about}\n</engineer>\n\n${marketRules('study')}`,
-    prompt: `${job.title} at ${whoHires(job.company)}, ${job.place}. Posted: ${job.posted ?? 'not given'}. Today: ${today()}.${openOn ? ` You opened its page on ${openOn} and saw no notice that the job is closed.` : ''}${pay_below_floor ? ' The pay it states is below what they would take.' : ''}\n\n<research>\n${found}\n</research>${visa_record ? `\n\n<visa_record>\n${visa_record}\n</visa_record>` : ''}\n\n<post>\n${post}\n</post>`,
-    check: (data, attempt) => problems(checkEvaluation(attempt < 2 ? data : { ...data, needs: data.needs.filter(inPost) }, { post, about: theirs, found, last: attempt === 2, given: `${job.title} ${job.company} ${job.place} ${visa_record ?? ''}`, days: [job.posted, today(), openOn] }), attempt < 2 && unexplained(data), attempt < 2 && talksOfInput(data), ...(attempt > 0 ? [] : [
+    prompt: `${job.title} at ${whoHires(job.company)}, ${job.place}. Posted: ${job.posted ?? 'not given'}. Today: ${today()}.${openOn ? ` You opened its page on ${openOn} and saw no notice that the job is closed.` : ''}${pay_below_floor ? ' The pay it states is below what they would take.' : ''}\n\n<research>\n${found}\n</research>${visa_record ? `\n\n<visa_record>\n${visa_record}\n</visa_record>` : ''}${known}\n\n<post>\n${post}\n</post>`,
+    check: (data, attempt) => problems(checkEvaluation(attempt < 2 ? data : { ...data, needs: data.needs.filter(inPost) }, { post, about: theirs, found, last: attempt === 2, given: `${job.title} ${job.company} ${job.place} ${visa_record ?? ''} ${before?.says ?? ''}`, days: [job.posted, today(), openOn] }), attempt < 2 && unexplained(data), attempt < 2 && talksOfInput(data), ...(attempt > 0 ? [] : [
       // The letter is written from a proof. Whether one takes too much credit is not certain, so I ask once and then keep it.
       ...data.needs.map(({ need, proof }) => { const why = proof && tooMuchCredit(asThem(proof), theirs); return why && `in the proof for "${need}", ${why}`; }),
       // Research can find pay the post left out. The writer cannot know it is too low, so I say so once.

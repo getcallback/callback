@@ -141,7 +141,7 @@ function verdictWith(kept, copies) {
 export const bestFirst = (a, b) => (b.score ?? 0) - (a.score ?? 0) || b.quality.level - a.quality.level || b.quality.order - a.quality.order || b.quality.up - a.quality.up || (a.ageDays ?? 999) - (b.ageDays ?? 999);
 
 /** Every file and folder the list is made from. A file in one of the folders is always put in place whole, which changes the time of the folder. */
-const MADE_FROM = ['data/job-reads.jsonl', 'data/job-posts', 'data/pipeline.md', 'data/status-log.tsv', 'data/applications', 'data/research', 'data/blacklist.md', 'data/corrections.json', 'data/companies.json', 'data/might-be-hiring.jsonl', 'data/board-owners.json', 'data/Connections.csv', 'data/contacts.tsv', 'cv.md', 'data/cv-approved.json', 'portals.yml', 'modes/_profile.md'];
+const MADE_FROM = ['data/job-reads.jsonl', 'data/job-posts', 'data/pipeline.md', 'data/status-log.tsv', 'data/applications', 'data/research', 'data/blacklist.md', 'data/corrections.json', 'data/companies.json', 'data/might-be-hiring.jsonl', 'data/board-owners.json', 'data/Connections.csv', 'data/contacts.tsv', 'data/circle.json', 'cv.md', 'data/cv-approved.json', 'portals.yml', 'modes/_profile.md'];
 const stampOf = (root) => [...MADE_FROM.map((file) => path.join(root, file)), resolveTrackerPath(root), getProfilePath(root)].map((file) => {
   const stat = statSync(file, { throwIfNoEntry: false });
   return `${file} ${stat && `${stat.mtimeMs} ${stat.size}`}`;

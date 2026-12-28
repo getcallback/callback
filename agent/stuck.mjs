@@ -65,6 +65,15 @@ export function silentStretch(applications, root, after = '') {
   return whereItStops(sent)?.at === 'sent' ? sent : null;
 }
 
+/** The day each application went out, by its row in the tracker. Null when I only have the day I studied it. */
+export function daysSent(root) {
+  const sentOn = statusLogAppliedDates(readText(path.join(root, 'data', 'status-log.tsv')));
+  return new Map(loadTrackerRows(root).rows.map((row) => {
+    const { appliedDate, appDateSource } = resolveAppliedDate(row, sentOn.get(Number(row.num)));
+    return [String(row.num), appDateSource === 'evaluation-date-fallback' ? null : appliedDate];
+  }));
+}
+
 /** One cell of a table they paste somewhere else. Words from a post must not start a formula there. */
 const cell = (text) => String(text ?? '').replace(/\s+/g, ' ').replace(/^[\s=+@-]+/, '');
 
@@ -74,15 +83,14 @@ const cell = (text) => String(text ?? '').replace(/\s+/g, ' ').replace(/^[\s=+@-
  */
 export function sentList(applications, root) {
   if (!mayHaveLeft(root)) return null;
-  const sentOn = statusLogAppliedDates(readText(path.join(root, 'data', 'status-log.tsv')));
-  const days = new Map(loadTrackerRows(root).rows.map((row) => [String(row.num), resolveAppliedDate(row, sentOn.get(Number(row.num)))]));
+  const days = daysSent(root);
   const sent = applications.filter(({ status, keeps }) => !keeps && !/^(evaluated|skip)$/i.test(status)).map((a) => ({ ...a, day: days.get(a.row) }));
-  const known = sent.filter(({ day }) => day && day.appDateSource !== 'evaluation-date-fallback').sort((a, b) => a.day.appliedDate.localeCompare(b.day.appliedDate));
+  const known = sent.filter(({ day }) => day).sort((a, b) => a.day.localeCompare(b.day));
   const talks = ({ n }) => {
     const { met, replies = [], ...kit } = loadKit(n, root) ?? {};
     const no = replies.find(({ kind, kept }) => kind === 'rejection' && kept);
     return [met?.on, kit.interview_on && !(no && beforeTalk(kit, no.at)) && kit.interview_on].filter(Boolean).map(longDate).join(', ');
   };
-  const rows = known.map((a) => [longDate(a.day.appliedDate), unnamed(a.company), a.title, a.url, talks(a), a.no_answer ? 'No answer' : statusName(a.status)]);
+  const rows = known.map((a) => [longDate(a.day), unnamed(a.company), a.title, a.url, talks(a), a.no_answer ? 'No answer' : statusName(a.status)]);
   return { count: known.length, undated: sent.filter((a) => !known.includes(a) && !/^discarded$/i.test(a.status)).length, text: [['Applied on', 'Company', 'Job', 'Address', 'Interview', 'Where it stands'], ...rows].map((row) => row.map(cell).join('\t')).join('\n') };
 }

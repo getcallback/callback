@@ -33,6 +33,7 @@ What you wrote, and what Callback found or made for you. The same list, as code,
 | `data/blacklist.md` | Companies you will not work for. Only you add to it. `Scope` is `company` (the name) or `domain` (the end of the post's host name, or an address on that site). `engine/scan.mjs`, `engine/discover-ats.mjs` and `engine/discover-new-companies.mjs` skip them; it never changes a score |
 | `data/contacts.tsv` | People you know at employers: `{name}\t{company}\t{type}\t{title}\t{phone}\t{email}\t{linkedin}\t{tracker#\|-}\t{notes}`. `type` is recruiter, hiring-manager, peer, interviewer, internal-referral or other. Personal details of other people |
 | `data/Connections.csv` | Your LinkedIn connections, if you add that file (LinkedIn, Settings, Data privacy, Get a copy of your data). Callback reads it on this computer to find who you know at an employer. Personal details of other people |
+| `data/circle.json` | People who have seen your work, whom you named: how you know each other, where they work, the note to each and what they answered. Personal details of other people |
 | `data/claude-calls.jsonl` | One line for each time Callback asked Claude: when, for what kind of work, which model, the seconds, tokens and cost as Claude Code gave them, and how it ended. Nothing that was asked or answered. At 1 MB the older half goes. It stays on this computer; safe to delete |
 | `data/reply-candidates.json` | Employers' replies that an older version kept |
 | `data/learning/*` | What Callback learned from your corrections: the rules you accepted and refused |

@@ -18,6 +18,7 @@ import { newestFirst } from '../engine/cv-experience-order.mjs';
 import { extractSkills } from '../engine/skill-extract.mjs';
 import { knownSkillsText } from '../engine/upskill.mjs';
 import { FIRST, loadApplications, openOffers, writesFirst } from './applications.mjs';
+import { leaveNote, shortName, waitingFriends } from './circle.mjs';
 import { avoidCompany, loadCompanies, loadNameBook, stopAvoiding } from './companies.mjs';
 import { lastDay } from '../web/src/lib/interviews/words.mjs';
 import { addEmployers, moreEmployers } from './employers.mjs';
@@ -31,7 +32,7 @@ import { lastChanges } from './jobs.mjs';
 import { markThese, stillOld, writeMarked } from './more-on-cvs.mjs';
 import { reasonsFor, stageReached } from './outcome.mjs';
 import { install, lastLook, schedule, uninstall } from './morning.mjs';
-import { backToSent, firstName, oneOf, placesAsked, waitingAsks } from './network.mjs';
+import { backToSent, firstName, oneOf, personKey, placesAsked, waitingAsks } from './network.mjs';
 import { approvedCv, history, houseRules, isBreak, noNotice, ownVoice, readProfile, voice, withMore } from './person.mjs';
 import { markScam, setInterview } from './reply.mjs';
 import { WORTH_APPLYING } from './score.mjs';
@@ -479,6 +480,20 @@ const KINDS = {
       return { value };
     },
     back: ({ id }, _, root) => backToSent(id, root),
+  },
+  /** The same for somebody who knows their work, after a note with no job in it. */
+  friend: {
+    weight: 40,
+    from: ({ root }) => waitingFriends(root).map(({ name, draft: { sent, reminder } }) => ({
+      id: `friend:${slug(personKey(name))}-${sent}`, by: null, company: '', href: '/you#people', what: `Did ${shortName(name)} answer your note?`, why: `You ${reminder ? 'reminded them' : 'wrote to them'} on ${dayWords(sent)}. I cannot see your messages, so only you know.`,
+      choices: [yes('Yes', { words: { label: 'What did they say? One line is enough.', type: 'text' } }), no(reminder ? 'No, nothing' : 'Not yet')], otherwise: 'I write nothing more to them.',
+      done: { yes: 'I am writing your answer to them. You send it.', no: reminder ? 'Then we stop there. One reminder is enough.' : 'I am writing one short reminder. You send it, and after that we stop.' }, to: { name, reminder },
+    })),
+    keep({ name, reminder }, { value, words }, root) {
+      if (value === 'yes' || !reminder) addWork({ kind: 'ask', subject: name, label: `A note to ${name}`, input: { name, ...(value === 'yes' ? { said: words } : { remind: true }) } }, root);
+      return { value };
+    },
+    back: ({ name }, _, root) => leaveNote(name, root),
   },
   /** Where they may work, and where an employer would have to sponsor them. */
   visa: {
@@ -1201,7 +1216,7 @@ export async function takeBack(id, root = getCallbackRoot()) {
 }
 
 /** Changed where it stands: on the job it is about, in its own place under You, or in Settings. */
-const ON_THE_JOB = /^(doubt|when|asked|ended|which|settle|sooner|others|visa|permit|morning|ten)$/;
+const ON_THE_JOB = /^(doubt|when|asked|friend|ended|which|settle|sooner|others|visa|permit|morning|ten)$/;
 /** Is what they said yes to still in force? They can also change a limit or a way of writing by hand. */
 const holds = ({ kind, to }, root) => (kind === 'habit' ? voice(root).includes(to.rule) : to.company ? readText(path.join(root, 'data', 'blacklist.md')).includes(to.company) : readNotes(readText(getProfilePath(root)), readText(YOU_FILES.notes(root))).rules.includes(to.rule));
 

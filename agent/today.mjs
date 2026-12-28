@@ -8,6 +8,7 @@ import { isDay } from '../web/src/lib/you/start.mjs';
 import { DO_TEST, FIRST, lapsed, nextStep, openOffers, stillAhead, WRITE as BUTTON } from './applications.mjs';
 import { OLD_AFTER_DAYS } from './trust.mjs';
 import { lastCopy } from './backup.mjs';
+import { friendStep, shortName } from './circle.mjs';
 import { OUT } from './claude.mjs';
 import { fullWords } from './full-words.mjs';
 import { exerciseNow, halfDone, listSessions } from './interview.mjs';
@@ -67,6 +68,14 @@ function underway(applications, day) {
   return names.length ? `${names.length > 3 ? `${names.length} companies` : and.format(names)} ${names.length === 1 ? 'has' : 'have'} your application, and it is their turn.${next ? ` If ${next.company} does not answer, we write again on ${dayWords(next.message.on)}.` : ''} ` : '';
 }
 
+/** What to say about the people who know their work: whom to write to next, one at a time. `out`: who has their application, on a day with nothing else. */
+function aboutFriend({ is, person }, out) {
+  if (is === 'name') return step('friend', 'Name a few people who have seen your work.', `${out}Ashby counted 38 million applications. Of the people somebody referred, 40% got an interview, and of those who applied by themselves, 3%. I write each person a short note, and you send it.`, 'Name them', '/you#people', 'People who have seen your work', 'Name two or three to write to');
+  const { name, through, how, draft } = person;
+  if (is === 'write') return step('friend', `Write to ${name}.`, `${out}${how ? 'They have seen your work' : `${through} gave you their name`}, and you do not need a job in mind to ask them one small thing. I write the note, and you send it.`, 'Write to them', '/you#people', name, how ? 'They have seen your work' : `${through} gave you their name`);
+  return step('friend', `Your ${draft.reminder ? 'reminder' : draft.step === 'look' ? 'note' : 'answer'} to ${shortName(name)} is ready.`, `${out}Read it, and send it yourself when it sounds like you.`, 'Read it and send it', '/you#people', name, draft.reminder ? 'One short reminder' : draft.step === 'look' ? 'A note to somebody who can help' : 'Your answer to what they said');
+}
+
 /** The last day to apply is today or tomorrow. */
 export const lastCall = ({ closing }) => /^Closes (today|tomorrow)$/.test(closing ?? '');
 
@@ -75,9 +84,9 @@ const nextLook = (looks, now) => `${clock(looks)} ${new Date(now).toTimeString()
 
 /**
  * One step for each application, so no company is listed twice for the same job. One I doubt is a question, and questions.mjs asks it.
- * @param {{ applications: object[], jobs: object[], looks?: string | null, now?: number, work?: object[] }} input `applications` from applicationsNow, `jobs` with their `view`, `looks`: the hour I look for jobs each day, or null when I do not, `daily`: whether this computer can do that, `work`: my own queue, `start`: the job I said I would start with, `practising`: the id of the practice they stopped partway, by application, `practised`: the applications they finished one for today, `stood`: the jobs that have had their week here
+ * @param {{ applications: object[], jobs: object[], looks?: string | null, now?: number, work?: object[] }} input `applications` from applicationsNow, `jobs` with their `view`, `looks`: the hour I look for jobs each day, or null when I do not, `daily`: whether this computer can do that, `work`: my own queue, `start`: the job I said I would start with, `practising`: the id of the practice they stopped partway, by application, `practised`: the applications they finished one for today, `stood`: the jobs that have had their week here, `friend`: what friendNow found
  */
-export function today({ applications, jobs, looks = null, daily = true, now = Date.now(), work = [], start = null, practising = new Map(), practised = new Set(), stood = new Set() }) {
+export function today({ applications, jobs, looks = null, daily = true, now = Date.now(), work = [], start = null, practising = new Map(), practised = new Set(), stood = new Set(), friend = null }) {
   const first = work.find((item) => item.kind === 'first');
   const underWay = (item) => /^(queued|running|waiting)$/.test(item?.status);
   if (underWay(first)) return { next: first.status === 'waiting' ? step('first', 'Your first application waits for Claude.', `${first.error} I start on it by myself once it is back.`, 'See how it is going', '/start') : step('first', 'I am getting your first application ready.', 'It will be here when it is done. You do not have to wait.', 'See how it is going', '/start'), waiting: [], list: [], list_is: 'best', ready: 0 };
@@ -188,6 +197,9 @@ export function today({ applications, jobs, looks = null, daily = true, now = Da
   const out = underway(applications, localToday(new Date(now)));
   // Nothing good, nothing written and nothing sent: a day off would be a dead end. The closest jobs are under this on the page.
   if (!steps.length && !best.length && !written.length && !out) steps.push(step('quiet', 'Nothing fits you well yet.', `${work.some((item) => /^(find|read)$/.test(item.kind) && underWay(item)) ? 'I am still looking. ' : looks ? `I look again at ${nextLook(looks, now)}. ` : ''}Add a place or a kind of work, and I have more jobs to look at.`, 'See what I look for', '/you#want'));
+  // Friends come last, and not at all while a company is talking to them, unless they are new here or the note is written.
+  const talking = applications.some((a) => /^(interview|offer)$/.test(a.stage) || a.test || a.wrote || a.owes);
+  if (friend && (friend.early || friend.is === 'ready' || !talking)) steps.push(aboutFriend(friend, steps.length ? '' : out));
   if (!steps.length) steps.push(looks ? step('quiet', 'Nothing needs you today.', `${out}I look for new jobs again at ${nextLook(looks, now)}, and I will tell you if something needs you.`, null, '/jobs')
     : daily ? step('quiet', 'Nothing needs you today.', `${out}I only look for new jobs when you ask. I can do it every morning instead.`, 'Let me look every morning', '/settings#morning')
     : step('quiet', 'Nothing needs you today.', `${out}I look for new jobs when you ask.`, 'See your jobs', '/jobs'));
@@ -202,7 +214,7 @@ export function today({ applications, jobs, looks = null, daily = true, now = Da
     const href = `/applications/${a.n}`;
     return job && href !== next.href ? [{ job, href, todo: a.next }] : [];
   });
-  const near = next.kind === 'quiet' && !best.length && !ready.length ? onePerCompany(jobs.filter((job) => comesClose(job) && !unmoved(job)).sort((a, b) => b.score - a.score)).slice(0, ON_SCREEN).map((job) => ({ job, href: `/jobs?job=${job.id}`, todo: null })) : [];
+  const near = /^(quiet|friend)$/.test(next.kind) && !best.length && !ready.length ? onePerCompany(jobs.filter((job) => comesClose(job) && !unmoved(job)).sort((a, b) => b.score - a.score)).slice(0, ON_SCREEN).map((job) => ({ job, href: `/jobs?job=${job.id}`, todo: null })) : [];
   return {
     next, waiting: steps.slice(1).filter((entry) => !ready.some((row) => row.href === entry.href)),
     list: ready.length ? ready.slice(0, ON_SCREEN) : near.length ? near : list, list_is: ready.length ? 'ready' : near.length ? 'near' : best.length && !list.length ? 'rest' : fresh.length >= 3 ? 'new' : 'best', ready: send.length,
@@ -250,10 +262,10 @@ function onABreak(steps, { until }) {
 }
 
 /** The screen for where they are: looking, on a break, or signed. */
-export function screenNow({ applications, jobs, looks = null, daily = true, now = Date.now(), stood }, root = getCallbackRoot()) {
+export function screenNow({ applications, jobs, looks = null, daily = true, now = Date.now(), stood, friend }, root = getCallbackRoot()) {
   const sessions = listSessions(root);
   const day = localToday(new Date(now));
-  const screen = today({ applications, jobs, looks, daily, now, stood, work: listWork(root), start: readJson(path.join(root, 'data', 'first-meeting.json'))?.first?.id ?? null, practising: halfDone(sessions, applications), practised: new Set(sessions.filter((s) => s.kind === 'practice' && s.ended && localToday(new Date(s.ended)) === day).map((s) => s.job?.n)) });
+  const screen = today({ applications, jobs, looks, daily, now, stood, friend, work: listWork(root), start: readJson(path.join(root, 'data', 'first-meeting.json'))?.first?.id ?? null, practising: halfDone(sessions, applications), practised: new Set(sessions.filter((s) => s.kind === 'practice' && s.ended && localToday(new Date(s.ended)) === day).map((s) => s.job?.n)) });
   const signed = signedFor(applications, root);
   const pause = pauseNow(root, day);
   return signed ? signedToday([screen.next, ...screen.waiting], { ...settling(signed.n, signed.company, root, day), n: signed.n }, day) : pause ? onABreak([screen.next, ...screen.waiting], pause) : screen;
@@ -305,6 +317,25 @@ function keepShown(root, day, list, jobs) {
   const since = shownSince(root);
   const [kept, added] = [Object.entries(since).filter(([id]) => jobs.some((job) => job.id === id)), list.filter(({ job, todo }) => !todo && !since[job.id]).map(({ job }) => [job.id, day])];
   if (added.length || kept.length < Object.keys(since).length) saveVisit(path.join(root, 'data', VISIT), { ...readJson(path.join(root, 'data', VISIT)), jobs: Object.fromEntries([...kept, ...added]) });
+}
+
+/** The first days after the first meeting, when friends are spoken of whatever else goes on. */
+const FIRST_WEEK = 7;
+/** Said on this many days without anything done about it, and then not before the second number of days has passed. Most days need nothing, and this can wait. */
+const FRIEND_STANDS = 3;
+const FRIEND_AGAIN = 28;
+/** The step about people who know their work, or null when there is none or it has had its turn. */
+function friendNow(root, day, { visit = false } = {}) {
+  const step = friendStep(root, day);
+  if (!step) return null;
+  const file = path.join(root, 'data', VISIT);
+  const seen = readJson(file);
+  let from = [seen?.friend, step.acted].filter(Boolean).sort().at(-1) ?? day;
+  if (daysFrom(from, day) >= FRIEND_AGAIN) from = day;
+  else if (daysFrom(from, day) >= FRIEND_STANDS) return null;
+  if (visit && seen?.friend !== from) saveVisit(file, { ...seen, friend: from });
+  const met = readJson(path.join(root, 'data', 'first-meeting.json'))?.done;
+  return { ...step, early: Boolean(met) && daysFrom(localToday(new Date(met)), day) <= FIRST_WEEK };
 }
 
 /** What I could not read of theirs stands here for this many days from the first one it was shown on. */
@@ -432,14 +463,14 @@ export function todayNow({ applications, jobs, schedule = null }, root = getCall
   const day = localToday(new Date(now));
   const looks = schedule?.installed ? schedule.time : null;
   const signed = signedFor(applications, root);
-  const screen = screenNow({ applications, jobs, looks, daily: schedule?.can ?? true, now, stood: hadTheirWeek(root, day) }, root);
   const pause = signed ? null : pauseNow(root, day);
+  const screen = screenNow({ applications, jobs, looks, daily: schedule?.can ?? true, now, stood: hadTheirWeek(root, day), friend: signed || pause ? null : friendNow(root, day, { visit }) }, root);
   const { from: since, to: back, until } = lastAway(readJson(path.join(root, 'data', VISIT)), day) ?? {};
   if (visit) keepShown(root, day, screen.list, jobs);
   const aside = visit && !pause ? putAsideSince(root, day, applications) : null;
   const permit = permitDay(readProfile(root).location, { today: day, company: signed?.company });
   const pace = permitPace(permit?.offer, { today: day, good: onePerCompany(jobs.filter((job) => job.view === 'best' && job.visa)).length, sent: applications.filter((a) => /^(applied|interview|offer)$/.test(a.stage) && a.applied > plus(day, -7)).length });
-  const { waiting: questions, resting } = pause ? { waiting: [], resting: [] } : questionsNow({ applications, jobs, quiet: screen.next.kind === 'quiet' }, root, day);
+  const { waiting: questions, resting } = pause ? { waiting: [], resting: [] } : questionsNow({ applications, jobs, quiet: /^(quiet|friend)$/.test(screen.next.kind) }, root, day);
   if (screen.next.kind === 'quiet' && questions.length) Object.assign(screen.next, { title: `${count(questions.length, 'question')} for you, and nothing else today.`, why: 'I continue without the answer if you would rather not say.', button: null });
   const newer = aside || pause ? null : newerVersion(root);
   const copy = aside || pause ? null : copyDue(root, day, { visit });

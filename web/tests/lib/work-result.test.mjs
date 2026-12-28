@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { brokeOff, isAt, isLook, nameOf, newsIn, stoppedFor, worthSaying } from "../../src/lib/work-result.mjs";
+import { brokeOff, isAt, isLook, nameOf, newsIn, resultOf, stoppedFor, worthSaying } from "../../src/lib/work-result.mjs";
 
 const now = Date.parse("2026-12-24T12:00Z");
 const done = (kind, over = {}) => ({ id: `${kind}--x`, kind, subject: "7", label: "Lumen Labs: work", status: "done", endedAt: "2026-12-24T10:00:00Z", ...over });
@@ -17,6 +17,12 @@ test("what I finished for them is news until they open it, and what I did by mys
   const [none, some] = [[], [{}]].map((lines) => newsIn([done("lines", { result: { lines } })], now)[0]);
   assert.deepEqual([/no new line/.test(none.say), some.href], [true, "/you/talk"]);
   assert.deepEqual(newsIn([added, { ...plan, seen: true }], now).map(({ key }) => key), ["add--x"]);
+});
+
+test("a note to a friend opens on You and is no news, because Today has a step for it", () => {
+  const note = done("ask", { subject: "Noor Ashby", label: "A note to Noor Ashby", result: { friend: "Noor Ashby" } });
+  assert.deepEqual([resultOf(note)[0], newsIn([note], now)], ["/you#people", []]);
+  assert.equal(resultOf(done("ask", { result: { company: "Kite" } }))[0], "/companies?company=Kite");
 });
 
 test("I am looking for jobs while a look waits or runs, and not once it is done", () => {

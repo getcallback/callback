@@ -9,6 +9,7 @@ import { Avoid } from "@/components/you/avoid";
 import { CvPicture } from "@/components/you/cv-picture";
 import { Learn } from "@/components/you/learn";
 import { MakeCv } from "@/components/you/make-cv";
+import { PeopleWhoKnowYou } from "@/components/you/circle";
 import { PeopleWhoCanHelp } from "@/components/you/network";
 import { Notes } from "@/components/you/notes";
 import { ToldMe } from "@/components/you/told";
@@ -21,7 +22,7 @@ import { agent, questions } from "@/lib/agent/server";
 import type { Correction, Profiles } from "@/lib/agent/types";
 import { callbackRoot } from "@/lib/callback";
 import { typeset } from "@/lib/typeset.mjs";
-import { inRoot, readFound, readGrowth, readNetwork, readPortals, readTalk, readUser, readVisas } from "@/lib/you/server";
+import { inRoot, readFound, readGrowth, readCircle, readNetwork, readPortals, readTalk, readUser, readVisas } from "@/lib/you/server";
 
 export const metadata: Metadata = { title: "You" };
 
@@ -32,7 +33,7 @@ export default async function YouPage() {
   const at = new Date().toISOString();
   const notes = readUser();
   if (!notes) redirect("/start");
-  const [{ gaps, plan, outcomes }, network, visas] = await Promise.all([readGrowth(), readNetwork(), readVisas()]);
+  const [{ gaps, plan, outcomes }, network, circle, visas] = await Promise.all([readGrowth(), readNetwork(), readCircle(), readVisas()]);
   const approved = fs.existsSync(inRoot("data/cv-approved.json"));
   const told = typeset((await questions()).told(callbackRoot()));
   const [{ profileSites }, { learned, alsoCounts }, { markAvoided }] = await Promise.all([agent<{ profileSites(root: string): Profiles | null }>("profiles"), agent<{ learned(root: string): Correction[]; alsoCounts(root: string): string | null }>("corrections"), agent<{ markAvoided(companies: [], root: string): Promise<{ name: string }[]> }>("companies")]);
@@ -44,7 +45,7 @@ export default async function YouPage() {
   const things = toldMe + corrections.length;
   const { entries, stories } = await readFound();
   const found = entries.length + stories.length > 0;
-  const people = network?.companies.reduce((sum, { people }) => sum + people.length, 0) ?? 0;
+  const people = circle.people.length + (network?.companies.reduce((sum, { people }) => sum + people.filter((name) => !circle.people.some((friend) => friend.name === name)).length, 0) ?? 0);
   return (
     <Page title="You" intro="I use this to pick jobs, leave out the ones you would never take, and write for you.">
       <KeepPlace />
@@ -70,7 +71,11 @@ export default async function YouPage() {
       <div>
         <Link href="/you/work" className="press flex flex-wrap items-baseline justify-between gap-x-6 border-t border-line py-4 text-lg font-semibold hover:text-link"><h2>Your work</h2><span className="text-sm font-normal text-quiet">{found ? "What I found waits for you" : "Add to it, change it, or let me look for more"}</span></Link>
         <Fold id="details" title={<h2>How employers reach you</h2>} side={!notes.email ? "No email address yet" : !notes.phone ? "No phone number yet" : notes.email}><div className="max-w-reading"><Notes notes={notes} details /></div></Fold>
-        <Fold id="people" title={<h2>People who can help</h2>} side={network ? many(people, "person", "people") : "Nobody added yet"}><PeopleWhoCanHelp network={network} /></Fold>
+        <Fold id="people" title={<h2>People who can help</h2>} side={network || people ? many(people, "person", "people") : "Nobody added yet"}>
+          <PeopleWhoKnowYou circle={circle} />
+          <h3 className="mt-10 font-semibold">Your LinkedIn connections</h3>
+          <PeopleWhoCanHelp network={network} />
+        </Fold>
         {outcomes && <Fold id="working" title={<h2>What is working</h2>} side={`${outcomes.stops.sent} sent`}><Working outcomes={outcomes} /></Fold>}
         {gaps.gaps.length > 0 && <Fold id="learn" title={<h2>What to learn next</h2>} side={many(gaps.gaps.length, "skill")}><Learn at={at} gaps={gaps} plan={plan} /></Fold>}
         {(things > 0 || counts) && (

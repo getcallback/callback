@@ -14,6 +14,7 @@ import { aggregateGaps, knownSkillsText } from '../engine/upskill.mjs';
 import { parsePeriod } from '../engine/cv-experience-order.mjs';
 import { resolveTrackerPath } from '../engine/tracker-utils.mjs';
 import { DEFAULT_USER_AGENT } from '../engine/user-agent.mjs';
+import { wroteFirst } from './before.mjs';
 import { askClaude } from './claude.mjs';
 import { whoHires } from './companies.mjs';
 import { jobsOf, LISTED, partsOf, plain } from './cv-text.mjs';
@@ -96,7 +97,8 @@ export function readGaps(root = getCallbackRoot(), most = WORTH_NAMING, jobs = l
 
 /**
  * What the outcomes show, or null before anything was sent. `stops`: the step where most stop.
- * For the rest the engine decides when there is enough to compare: five finished applications in each of two score ranges, or twenty sent for one kind of job.
+ * For the scores and the kinds of job the engine decides when there is enough to compare: five finished applications in each of two score ranges, or twenty sent for one kind of job.
+ * `wrote`: whether writing to somebody there first went better than only applying, or null with fewer than five of either.
  */
 export async function whatWorked(root = getCallbackRoot()) {
   const stops = existsSync(resolveTrackerPath(root)) ? whereItStops(howFar(root)) : null;
@@ -108,7 +110,7 @@ export async function whatWorked(root = getCallbackRoot()) {
     stops,
     scores: verdict.kind,
     bands: verdict.kind === 'insufficient' ? [] : bands.filter((band) => band.interviewRate !== null).map(({ band, n, interviews }) => ({ band, sent: n, interviews })).reverse(),
-    kinds, all: overall && { sent: overall.applied, interviews: overall.interviews },
+    wrote: wroteFirst(root), kinds, all: overall && { sent: overall.applied, interviews: overall.interviews },
   };
 }
 

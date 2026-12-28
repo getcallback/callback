@@ -77,7 +77,7 @@ export type Company = {
 export type Work = {
   id: string; kind: string; subject: string; label: string; status: "queued" | "running" | "waiting" | "done" | "failed"; step: string | null;
   addedAt: string; startedAt?: string; endedAt?: string; /** Why it failed, or what it waits for. */ error?: string | null; /** They stopped it themselves. */ stopped?: boolean; /** It failed, and trying again cannot help. */ final?: boolean; /** They have opened what came of it. */ seen?: boolean; resets?: string | null; result?: Record<string, unknown> | null;
-  /** What was asked for, as it was sent. */ input?: { wish?: string; said?: string; name?: string; auto?: boolean; /** What I read is their notes of a phone call. */ call?: boolean } | null;
+  /** What was asked for, as it was sent. */ input?: { wish?: string; said?: string; remind?: boolean; name?: string; auto?: boolean; /** What I read is their notes of a phone call. */ call?: boolean } | null;
 };
 
 /** Another company is still deciding: the day this one wants an answer, the day to ask for, and who the others are. */
