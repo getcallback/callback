@@ -164,6 +164,16 @@ test("a text names one currency or I do not say which, and a place has its own",
   assert.equal(currencyIn("Experience with hair gel and CSS"), null);
 });
 
+test("a currency said with its country is that country's, before the amount or after it", () => {
+  const read = (text) => moneyIn(text).map(({ low, currency }) => `${currency} ${low}`).join();
+  for (const [text, says] of [
+    ["30,000 US dollars", "USD 30000"], ["30,000 U.S. dollars", "USD 30000"], ["US-dollars 30,000", "USD 30000"], ["120k Canadian dollars", "CAD 120000"], ["90,000 Hong Kong dollars", "HKD 90000"],
+    ["110,000 Swiss francs", "CHF 110000"], ["60,000 British pounds", "GBP 60000"], ["400,000 Swedish kronor", "SEK 400000"], ["900,000 Mexican pesos", "MXN 900000"],
+  ]) assert.deepEqual([read(text), currencyIn(text)], [says, says.slice(0, 3)], text);
+  assert.deepEqual([read("30,000 dollars"), moneyIn("30,000 dollars", "CAD")[0].currency, moneyIn("30,000 US dollars", "CAD")[0].currency], ["USD 30000", "CAD", "USD"]);
+  assert.deepEqual(moneyIn("we told 300 of us dollars matter").filter(({ sign }) => sign), [], "a word before it is no country here");
+});
+
 test("an offer with its pay in it is told from a message that only announces one", () => {
   assert.equal(namesPay("Fixed pay: ₹38,00,000 a year. Please answer by 31 December."), true);
   assert.equal(namesPay("We want to hire you. The letter follows on 3 January 2027 at 10:30, and you get 25 days of leave."), false);

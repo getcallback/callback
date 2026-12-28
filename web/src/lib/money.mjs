@@ -85,7 +85,18 @@ const CURRENCY = {
   CRC: { names: "₡ colones", sign: "₡", marks: ".,", year: [4e6, 2e8] },
   JOD: { names: "jod", year: [5e3, 3e5] },
 };
-const BY_NAME = new Map(Object.entries(CURRENCY).flatMap(([code, { names }]) => names.split(" ").map((name) => /** @type {[string, string]} */ ([name, code]))));
+/** The country in front of a word that more than one of them uses: "30,000 US dollars". @type {[string, string, string][]} */
+const SPOKEN = [
+  ["USD", "us|u.s.|american", "dollar|dollars"], ["CAD", "canadian", "dollar|dollars"], ["AUD", "australian", "dollar|dollars"], ["NZD", "nz|new zealand", "dollar|dollars"],
+  ["SGD", "singapore", "dollar|dollars"], ["HKD", "hong kong", "dollar|dollars"], ["TWD", "taiwan", "dollar|dollars"], ["GBP", "british", "pound|pounds"], ["CHF", "swiss", "franc|francs"],
+  ["INR", "indian", "rupee|rupees"], ["PKR", "pakistani", "rupee|rupees"], ["LKR", "sri lankan", "rupee|rupees"], ["NPR", "nepali|nepalese", "rupee|rupees"], ["JPY", "japanese", "yen"],
+  ["SEK", "swedish", "krona|kronor"], ["NOK", "norwegian", "krone|kroner"], ["DKK", "danish", "krone|kroner"], ["ISK", "icelandic", "krona|kronur"], ["PLN", "polish", "zloty|zlotys|złoty"],
+  ["MXN", "mexican", "peso|pesos"], ["COP", "colombian", "peso|pesos"], ["CLP", "chilean", "peso|pesos"], ["ARS", "argentine", "peso|pesos"], ["PHP", "philippine", "peso|pesos"], ["ZAR", "south african", "rand"],
+];
+const BY_NAME = new Map([
+  ...Object.entries(CURRENCY).flatMap(([code, { names }]) => names.split(" ").map((name) => /** @type {[string, string]} */ ([name, code]))),
+  ...SPOKEN.flatMap(([code, countries, names]) => countries.split("|").flatMap((country) => names.split("|").map((name) => /** @type {[string, string]} */ ([`${country} ${name}`, code])))),
+]);
 // "$" and "kr" are money of more than one country, so the place says which.
 const DOLLARS = ["USD", "CAD", "AUD", "NZD", "SGD", "HKD"];
 const KRONER = ["SEK", "NOK", "DKK", "ISK"];
@@ -108,7 +119,7 @@ export const moneyAt = (place) => withoutState(String(place ?? "").split(/[,;/|(
 
 // Not \p{L}: with /i that takes seconds to compile, and these are the letters pay is written in.
 const LETTER = "[a-zà-öø-ɏ]";
-const alone = (/** @type {string} */ name) => `${/^[a-z]/i.test(name) ? `(?<!${LETTER})` : ""}${name.replace(/[$.]/g, "\\$&")}${/[a-zà-öø-ɏ]$/i.test(name) ? `(?!${LETTER})` : ""}`;
+const alone = (/** @type {string} */ name) => `${/^[a-z]/i.test(name) ? `(?<!${LETTER})` : ""}${name.replace(/[$.]/g, "\\$&").replaceAll(" ", "[\\s-]")}${/[a-zà-öø-ɏ]$/i.test(name) ? `(?!${LETTER})` : ""}`;
 const SIGN = [...[...BY_NAME.keys()].sort((a, b) => b.length - a.length).map(alone), "\\$", `(?<!${LETTER})(?:dollars?|kr|pesos?)(?!${LETTER})`].join("|");
 const NUMBER = "\\d{1,3}(?:[ \\u00a0\\u202f\\u2009'’]\\d{3})+(?:[.,]\\d{1,2})?(?!\\d)|\\d(?:[\\d.,]*\\d)?";
 const UNIT = "k|thousand|tsd\\.?|t(?=\\s?€)|mil(?:le)?|lp[am]|l(?:akhs?|acs?)?|cr(?:ores?)?|m(?:n|io|ln|illions?)?|b(?:n|illions?)?";
@@ -190,7 +201,7 @@ function withoutCounts(text) {
 function codeOf(name, home) {
   if (!name) return null;
   if (/^(?:rs\.?|rupees?)$/i.test(name) && home && RUPEES.includes(home)) return home;
-  const known = BY_NAME.get(name.toLowerCase());
+  const known = BY_NAME.get(name.toLowerCase().replace(/[\s-]/g, " "));
   if (known) return known;
   if (/^pesos?$/i.test(name)) return home && PESOS.includes(home) ? home : null;
   if (/^kr$/i.test(name)) return home && KRONER.includes(home) ? home : null;
