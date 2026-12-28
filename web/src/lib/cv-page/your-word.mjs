@@ -1,5 +1,6 @@
 // A fact put right on their main CV, and the line of their history that has to say it too.
 import { linesOf, overlap, tidy } from "./edits.mjs";
+import { changeHistory, readHistory } from "../you/history.mjs";
 import { plain } from "./paper.mjs";
 
 /** @typedef {import("./types").Cv} Cv @typedef {{ path: string, start: string, was: string, now: string }} Right `start` is what stands before the words in the file: the sign of a list, and the name of a project. */
@@ -36,4 +37,33 @@ export function rightAt(stored, sent, path, history) {
     return start && bare(line.slice(start.length)) === bare(before) ? [{ path, start, was: line.slice(start.length), now }] : [];
   });
   return found.length === 1 ? found[0] : null;
+}
+
+/** A job can do without these. */
+const CAN_GO = ["location", "description", "year"];
+/**
+ * Their history with a fact of one job, school or certificate put right: only in the part above its first point, which says who and when. Null when no entry has the old facts, more than one has, or the old words do not stand there once.
+ * @param {string} history @param {Record<string, string>} was all its facts, as they were @param {Record<string, string>} now the ones that changed @returns {string | null}
+ */
+export function factPutRight(history, was, now) {
+  /** The words as the file may write them: any dash, any space, with or without bold. */
+  const written = (/** @type {string} */ words) => new RegExp(`(?<![\\p{L}\\p{N}])${plain(words).trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s*-+\s*/g, "\\s*(?:-+|[–—])\\s*").replace(/ +/g, "\\s+")}(?![\\p{L}\\p{N}])`, "iu");
+  const headOf = (/** @type {string} */ text) => { const [first, ...rest] = text.split("\n"); const point = rest.findIndex((line) => /^\s*[-*+•]\s/.test(line)); return [first, ...(point < 0 ? rest : rest.slice(0, point))].join("\n"); };
+  const known = Object.entries(was).filter(([fact]) => ["company", "role", "dates", "title", "org", "year"].includes(fact)).map(([, words]) => written(words));
+  const found = readHistory(history).flatMap(({ items }) => items).filter(({ text }) => known.every((words) => words.test(headOf(text))));
+  if (found.length !== 1) return null;
+  const [{ text }] = found;
+  let head = headOf(text);
+  for (const [fact, words] of Object.entries(now)) {
+    if (!was[fact] || (!words && !CAN_GO.includes(fact))) return null;
+    // "Berlin" is also in "Berlin Labs", which stays as it is.
+    const longer = Object.values(was).filter((other) => plain(other).length > plain(was[fact]).length && written(was[fact]).test(other));
+    const bare = longer.reduce((text, other) => text.replace(new RegExp(written(other), "giu"), (found) => "\u0000".repeat(found.length)), head);
+    const [at, again] = bare.matchAll(new RegExp(written(was[fact]), "giu"));
+    if (!at || again) return null;
+    const [before, after] = [head.slice(0, at.index), head.slice(at.index + at[0].length)];
+    // With nothing in its place, what held it goes too: its brackets, or the dash or comma before it.
+    head = words ? before + words + after : /\($/.test(before) && /^\)/.test(after) ? before.replace(/\s*\($/, "") + after.slice(1) : before.replace(/\s*(?:-+|[–—,|·])?\s*$/, "") + after;
+  }
+  return changeHistory(history, text, head + text.slice(headOf(text).length));
 }

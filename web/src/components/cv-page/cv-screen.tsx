@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useEffectEvent, useMemo, useReducer, useRef, useState } from "react";
+import { useCallback, useDeferredValue, useEffect, useEffectEvent, useMemo, useReducer, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "@/lib/use-router";
 import { useWorkItem } from "@/components/job-list/use-work";
@@ -13,7 +13,7 @@ import { StillOld } from "@/components/you/still-old";
 import { cn } from "@/lib/cn";
 import { useDraft } from "@/lib/use-draft";
 import { useMac } from "@/lib/use-mac";
-import { getAt, lineSaying, linesOf, setAt, withEdits } from "@/lib/cv-page/edits.mjs";
+import { afterSave, getAt, lineSaying, linesOf, lookOf, setAt, withEdits } from "@/lib/cv-page/edits.mjs";
 import { openKept } from "@/lib/cv-page/kept.mjs";
 import { paperText, plain } from "@/lib/cv-page/paper.mjs";
 import type { Check, Cv, CvFile, LeftOut, Problem, Row, Stays } from "@/lib/cv-page/types";
@@ -22,19 +22,24 @@ import type { Old } from "@/lib/you/types";
 import { Copy } from "@/components/applications/words";
 import { unnamed } from "@/lib/applications.mjs";
 import { BareLines, LinePanel } from "./line-panel";
+import { LookPanel } from "./look-panel";
 import { Paper, type ChangedBy, type Pick } from "./paper";
 import { SidePanel } from "./side-panel";
 
 type ForJob = { n: string; jobId: string; company: string; title: string; asks: { need: string; line: string | null }[]; leftOut: LeftOut[]; /** What on it they said is not true. */ untrue: string[]; /** What I put on it in new words. */ checks: Check[]; told: NonNullable<Kit["cv"]>["told"] };
 
 type State = { cv: Cv; past: Cv[]; future: Cv[]; by: ChangedBy; last: { path: string; at: number } | null };
-type Action = { type: "change"; cv: Cv; path: string | null; at: number } | { type: "undo" } | { type: "redo" };
+type Action = { type: "change"; cv: Cv; path: string | null; at: number } | { type: "undo" } | { type: "redo" } | { type: "saved"; sent: Cv; now: Cv };
 
 /** Typing in one line without a pause is one step to undo. */
 function step(state: State, action: Action): State {
   if (action.type === "change") {
     const typing = action.path !== null && state.last?.path === action.path && action.at - state.last.at < 900;
     return { cv: action.cv, past: typing ? state.past : [...state.past.slice(-199), state.cv], future: [], by: action.path ? "typing" : "other", last: action.path ? { path: action.path, at: action.at } : null };
+  }
+  if (action.type === "saved") {
+    const follow = (one: Cv) => (one === action.sent ? action.now : afterSave(one, action.sent));
+    return { ...state, cv: follow(state.cv), past: state.past.map(follow), future: state.future.map(follow), by: "saved" };
   }
   const [from, to] = action.type === "undo" ? [state.past, state.future] : [state.future, state.past];
   const cv = from.at(-1);
@@ -64,10 +69,13 @@ export function CvScreen({ file, job }: { file: CvFile; job: ForJob | null }) {
   const older = useMemo(() => aside.filter((one) => one !== cv), [aside, cv]); // Undo can put one back on the page
   const notice = said ?? (older.length ? "outdated" : null);
   const [picked, setPicked] = useState<Pick>({ need: null, path: null });
+  const [side, setSide] = useState<"words" | "look">("words");
   const [fresh, setFresh] = useState<Set<string> | null>(null);
   const [at, setAtLine] = useState<{ path: string; row: Row } | null>(null);
   const onLine = useCallback((path: string, row: Row) => setAtLine({ path, row }), []);
-  const checks = useMemo(() => (job?.checks ?? []).flatMap((check) => { const path = lineSaying(cv, check.line); return path && plain(getAt(cv, path) as string) === plain(check.line) ? [{ ...check, path }] : []; }), [job?.checks, cv]);
+  /** What stands beside the page follows a moment later, so a key press never waits for it. */
+  const calm = useDeferredValue(cv);
+  const checks = useMemo(() => (job?.checks ?? []).flatMap((check) => { const path = lineSaying(calm, check.line); return path && plain(getAt(calm, path) as string) === plain(check.line) ? [{ ...check, path }] : []; }), [job?.checks, calm]);
   const checkPaths = useMemo(() => checks.map(({ path }) => path), [checks]);
   const dirty = cv !== saved.cv;
   const [news, setNews] = useDraft("whats-new");
@@ -109,7 +117,9 @@ export function CvScreen({ file, job }: { file: CvFile; job: ForJob | null }) {
     if (file.version === saved.version) return;
     const before = new Set(linesOf(cv).map(({ text }) => text));
     if (dirty) setOlder([...older, cv]);
-    change(file.cv);
+    // What they changed in how it looks stays: I wrote its words again.
+    const [was, now] = [saved.cv, cv].map((one) => JSON.stringify(lookOf(one)));
+    change(dirty && was !== now ? { ...file.cv, ...lookOf(cv) } : file.cv);
     setSaved({ cv: file.cv, version: file.version, hasPdf: file.hasPdf });
     setFresh(new Set(linesOf(file.cv).filter(({ text }) => !before.has(text)).map(({ path }) => path)));
     setPicked({ need: null, path: null });
@@ -148,7 +158,9 @@ export function CvScreen({ file, job }: { file: CvFile; job: ForJob | null }) {
       const res = await fetch("/api/cv-page", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ n: job?.n ?? null, version: saved.version, cv: sent, vouch }) });
       const body = await res.json();
       if (res.ok) {
-        setSaved({ cv: sent, version: body.version, hasPdf: true });
+        const now = afterSave(sent, sent);
+        send({ type: "saved", sent, now });
+        setSaved({ cv: now, version: body.version, hasPdf: true });
         setFailure(null);
         setPicked({ need: null, path: null });
         if (body.stays?.still.length || body.stays?.old.length || body.stays?.unsent) setStays(body.stays);
@@ -203,14 +215,24 @@ export function CvScreen({ file, job }: { file: CvFile; job: ForJob | null }) {
   const upToDate = !dirty && saved.hasPdf;
   const saveButton = (size?: "sm") => (
     <>
-      {dirty && !saving && <span className="text-sm text-careful">Not saved yet</span>}
+      {dirty && !saving && <span className="whitespace-nowrap text-sm text-careful max-sm:sr-only">Not saved yet</span>}
       <Button size={size} variant={upToDate ? "ghost" : "primary"} className={cn(upToDate && "aria-disabled:opacity-100")} aria-disabled={saving || upToDate} onClick={() => askSave()} title={mac ? "⌘S" : "Ctrl+S"}>{saving ? "Checking the facts" : upToDate ? "Saved" : "Save"}</Button>
     </>
   );
+  const copy = useMemo(() => <Copy text={paperText(calm)} label="Copy as text" />, [calm]);
+  const words = useMemo(() => (
+    <>
+      <LinePanel n={job?.n ?? null} cv={calm} at={at} check={checks.find(({ path }) => path === at?.path) ?? null} onUse={(path, text) => change(setAt(calm, path, text))} onBack={(path) => setPicked({ need: null, path, enter: true })} />
+      {!job && <BareLines cv={calm} onPick={(path) => setPicked({ need: null, path })} />}
+      {job && (
+        <SidePanel n={job.n} told={job.told} cv={calm} dirty={dirty} jobId={job.jobId} company={job.company} asks={job.asks} leftOut={job.leftOut} picked={picked.need} onPick={(need, path) => setPicked({ need, path })} onChange={(next, item) => { change(next); setPicked({ need: null, path: item }); }} />
+      )}
+    </>
+  ), [calm, at, checks, job, dirty, picked.need, change]);
   const unproven = failure?.problems?.filter(({ why }) => !why) ?? [];
   return (
     <div className="flex flex-col lg:h-[calc(100dvh-1rem)]">
-      <header className="flex flex-wrap items-end justify-between page-top gap-x-6 gap-y-3 px-5 pb-4">
+      <header className="flex flex-wrap items-end justify-between page-top gap-x-6 gap-y-3 px-5 pb-4 lg:flex-nowrap">
         <div className="min-w-0">
           <Back href={job ? `/applications/${job.n}` : "/you"} label={job ? unnamed(`${job.company} application`) : "You"} />
           <h1 className="text-xl font-semibold md:text-2xl">{job ? unnamed(`Your CV for ${job.company}`) : "Your CV"}</h1>
@@ -222,8 +244,8 @@ export function CvScreen({ file, job }: { file: CvFile; job: ForJob | null }) {
             </div>
           )}
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <Copy text={paperText(cv)} label="Copy as text" />
+        <div className="flex flex-wrap items-center gap-2 lg:shrink-0 lg:flex-nowrap">
+          {copy}
           {saved.hasPdf && <a href={pdf} target="_blank" rel="noreferrer" title={dirty ? "Opens the last version you saved" : undefined} className={buttonVariants({ variant: "secondary" })}>Open the PDF</a>}
           <span className="flex items-center gap-2 max-lg:hidden">{saveButton()}</span>
         </div>
@@ -241,7 +263,7 @@ export function CvScreen({ file, job }: { file: CvFile; job: ForJob | null }) {
               {failure.problems?.map(({ path, title, why }) => (
                 <p key={title + why} className="mt-1"><span className="font-semibold text-ink">{title}</span> {why} {path && <button type="button" onClick={() => setPicked({ need: null, path })} className="link">Show the line</button>}</p>
               ))}
-              {failure.vouch && [...new Set(unproven.map(({ before }) => before))].map((before) => <p key={before} className="mt-1">Your work says: “{before}”</p>)}
+              {failure.vouch && [...new Set(unproven.map(({ before }) => before))].filter(Boolean).map((before) => <p key={before} className="mt-1">Your work says: “{before}”</p>)}
               {failure.vouch && <p className="mt-1">If it is not true, take it out. Your edits here stay.</p>}
             </Note>
           ) : stays ? !dirty && (<>
@@ -254,20 +276,21 @@ export function CvScreen({ file, job }: { file: CvFile; job: ForJob | null }) {
           </>) : notice === "kept" ? dirty && (
             <Note title="I kept the edits you had not saved." action={<Button size="sm" variant="secondary" onClick={() => { change(saved.cv); setNotice(null); }}>Discard them</Button>}>Save when you are ready.</Note>
           ) : notice === "outdated" ? (
-            <Note title={dirty ? "I kept other edits you had not saved." : "This CV changed after your last unsaved edits."} action={<span className="flex flex-wrap gap-2"><Button size="sm" variant="secondary" onClick={() => { change(job ? older[0] : withEdits(saved.cv, older[0], [saved.cv, { ...older[0], experience: [] }])); setOlder([...older.slice(1), ...(dirty ? [cv] : [])]); }}>Bring my edits back</Button><Button size="sm" variant="ghost" onClick={() => setOlder([])}>Discard them</Button></span>}>{dirty ? "If you bring them back, I also keep the ones on the page now." : "This is the newer version."}</Note>
+            <Note title={dirty ? "I kept other edits you had not saved." : "This CV changed after your last unsaved edits."} action={<span className="flex flex-wrap gap-2"><Button size="sm" variant="secondary" onClick={() => { change(job ? older[0] : withEdits(saved.cv, older[0], [saved.cv, { ...older[0], experience: [] }], { unsaved: true })); setOlder([...older.slice(1), ...(dirty ? [cv] : [])]); }}>Bring my edits back</Button><Button size="sm" variant="ghost" onClick={() => setOlder([])}>Discard them</Button></span>}>{dirty ? "If you bring them back, I also keep the ones on the page now." : "This is the newer version."}</Note>
           ) : (
             <Note kind="good" title="The new version is on the page." action={<Button size="sm" variant="secondary" onClick={() => { undo(); setNotice(null); setFresh(null); }}>Undo</Button>}>{fresh?.size ? `${fresh.size === 1 ? "1 line" : `${fresh.size} lines`} changed. ` : ""}Its PDF is saved.</Note>
           )}
         </div>
       )}
       <div className="min-h-0 flex-1 border-t border-line lg:grid lg:grid-cols-aside">
-        <Paper cv={cv} main={!job} pages={pages} by={state.by} css={file.css} larger={file.larger} smaller={file.smaller} pick={picked} checks={checkPaths} onLine={onLine} fresh={fresh} onChange={change} onUndo={undo} onRedo={redo} canUndo={state.past.length > 0} canRedo={state.future.length > 0} onSave={askSave} save={saveButton("sm")} />
-        <aside aria-label="About this CV" className="min-h-0 border-line pb-10 max-lg:border-t lg:overflow-y-auto lg:border-l">
-          <LinePanel n={job?.n ?? null} cv={cv} at={at} check={checks.find(({ path }) => path === at?.path) ?? null} onUse={(path, text) => change(setAt(cv, path, text))} onBack={(path) => setPicked({ need: null, path, enter: true })} />
-          {!job && <BareLines cv={cv} onPick={(path) => setPicked({ need: null, path })} />}
-          {job && (
-            <SidePanel n={job.n} told={job.told} cv={cv} dirty={dirty} jobId={job.jobId} company={job.company} asks={job.asks} leftOut={job.leftOut} picked={picked.need} onPick={(need, path) => setPicked({ need, path })} onChange={(next, item) => { change(next); setPicked({ need: null, path: item }); }} />
-          )}
+        <Paper cv={cv} main={!job} pages={pages} by={state.by} css={file.css} larger={file.larger} smaller={file.smaller} pick={picked} checks={checkPaths} onLine={onLine} fresh={fresh} onChange={change} onUndo={undo} onRedo={redo} canUndo={state.past.length > 0} canRedo={state.future.length > 0} onSave={askSave} save={saveButton("sm")} onLook={() => { setSide("look"); requestAnimationFrame(() => document.getElementById("cv-side")?.scrollIntoView()); }} />
+        <aside id="cv-side" aria-label="About this CV" className="min-h-0 scroll-mt-24 border-line pb-10 max-lg:border-t lg:overflow-y-auto lg:border-l">
+          <div className="px-5 pt-4"><Tabs label="Beside the page" value={side} options={[["words", "Words"], ["look", "Look"]]} onChange={setSide} /></div>
+          {side === "look" && <LookPanel cv={cv} main={!job} onChange={change} />}
+          {/* What they began to write here stays while they look at the other side. */}
+          <div hidden={side !== "words"}>
+          {words}
+          </div>
         </aside>
       </div>
     </div>

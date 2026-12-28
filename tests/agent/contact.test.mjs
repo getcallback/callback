@@ -36,6 +36,12 @@ test('a link on the CV keeps its address and a short name, and goes when it is e
   assert.equal(onCv(cv, 'phone', '123').candidate.title, 'Engineer');
 });
 
+test('a contact detail they gave one CV alone stays on it, and the others follow the main one', () => {
+  const main = { candidate: { name: 'Tara Quill', email: 'new@example.com', phone: '1' }, experience: [] };
+  const made = (own) => withDetails({ candidate: { name: 'Tara Quill', email: 'old@example.com', phone: '1', ...own && { own } }, experience: [] }, main, { where: {} }, root).candidate;
+  assert.deepEqual([made().email, made({ phone: '2' }).phone, made({ phone: '2' }).email], ['new@example.com', '2', 'new@example.com']);
+});
+
 test('an answer about a work permit reaches every CV and letter that has not gone out, both ways', async () => {
   rmSync(path.join(root, 'output'), { recursive: true, force: true }); // made when the modules load, and the demo wants an empty folder
   await makeDemo(root, { pdfs: false });

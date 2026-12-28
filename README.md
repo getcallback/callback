@@ -75,6 +75,7 @@ Git, Node.js and Claude Code are installed for you if they are missing, after yo
 - **While you fill in a form**, it opens the employer's own page and puts in what it knows. You check it and press Submit. When their page thanks you, it saves that you applied.
 - **After you apply**, it keeps the days: when to write to somebody there, when to follow up, and when to stop. No follow-up falls on a weekend.
 - **When a company writes back**, paste the message. It says what they mean, writes your reply, and turns the times they offer into buttons in your own time zone. One press puts the time into your reply and the interview on its day. The message can also be from a stranger with an offer, and it says when that reads like a scam.
+- **You change its CV like a Word document.** Every word, size, colour, margin and section is yours to change, and the page on the screen is the page that prints. It checks what you save against your own history.
 - **Before an interview**, it knows the CV and letter you sent and practises with you on what they are likely to ask.
 - **When an offer comes**, it reads it line by line, says what is missing and what to ask for.
 

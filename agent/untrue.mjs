@@ -14,8 +14,10 @@ const bare = (sentence) => flat(fullWords(sentence)).replace(/^i /, '').replace(
 /** A job by the words above its lines: a title or a company can be put right too. */
 export const jobHead = ({ role, company }) => `${role}, ${company}`;
 const among = (lines, line) => lines.flatMap((text) => sentences(unlinked(text))).some((sentence) => bare(sentence) === bare(unlinked(line)));
+/** What an employer sees of it: a hidden section is not there. */
+const shown = (cv) => ({ ...cv, ...Object.fromEntries(['summary', 'projects', 'skills'].filter((key) => cv.hidden?.includes(key)).map((key) => [key, undefined])) });
 /** Does this CV say this line? A longer sentence that begins the same is another claim. @param {object | null} cv the CV's own file, or null when it is gone */
-export const says = (cv, line) => Boolean(cv) && among([...plainLines(cv), ...cv.experience.map(jobHead), ...(cv.skills ?? []).flatMap(({ items }) => [items, ...items.split('|')])], line);
+export const says = (cv, line) => Boolean(cv) && among([...plainLines(shown(cv)), ...cv.experience.map(jobHead), ...(shown(cv).skills ?? []).flatMap(({ items }) => [items, ...items.split('|')])], line);
 
 /** Every line they said is not true, and what is true `instead` when they told me. Their answers are the only place this is kept, so taking one back is enough. */
 export const untrueLines = (root = getCallbackRoot()) => Object.values(readJson(path.join(root, 'data', 'questions.json')) ?? {})

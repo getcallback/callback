@@ -11,6 +11,7 @@ import { readFile, writeFile, stat, mkdir } from 'fs/promises';
 import { existsSync, readFileSync, realpathSync } from 'fs';
 import { resolve, dirname, basename, join, extname, isAbsolute } from 'path';
 import { fileURLToPath } from 'url';
+import { styleOf } from '../web/src/lib/cv-page/design.mjs';
 import { elsewhere, shortPlace, shownUrl, withBars } from '../web/src/lib/cv-page/one-row.mjs';
 import { loadYaml } from './lib/yaml-document.mjs';
 import { stripEmptySections } from './cv-sections-core.mjs';
@@ -670,6 +671,16 @@ function checkTemplateTokens(source, isResolved = () => false) {
   }
 }
 
+/** A section of their own, in the markup of the others. */
+const ownSection = ({ name, lines }) => `<div class="section">
+    <div class="section-title">${escapeHtml(name)}</div>
+    <ul class="own">
+    ${bulletItems(lines)}
+    </ul>
+  </div>
+
+  `;
+
 /** The sections in the `order` saved with the CV, which names all that can move. The summary, above them, stays where it is. */
 function inOrder(html, order) {
   if (!Array.isArray(order)) return html;
@@ -696,10 +707,18 @@ function renderHtml(template, payload, templatePath) {
   const titleBlock = buildTitle(candidate);
   html = html.replace(TITLE_BLOCK_RE, (_, indent) => (titleBlock ? `\n${indent}${titleBlock}` : ''));
 
-  // A section without entries goes, with its heading.
-  html = inOrder(stripEmptySections(html, payload), payload.order);
+  // A section without entries goes, with its heading, and so does one they hid.
+  const more = (Array.isArray(payload.more) ? payload.more : []).filter(({ id, name, lines } = {}) => /^own\d+$/.test(id) && name && Array.isArray(lines));
+  html = html.replace(/(?=<!--\s+END\s+-->)/, () => more.map(({ id }) => `<!-- OWN -->\n  {{SECTION_${id.toUpperCase()}}}`).join(''));
+  for (const own of more) substitutions[`SECTION_${own.id.toUpperCase()}`] = ownSection(own);
+  const hidden = Object.fromEntries((Array.isArray(payload.hidden) ? payload.hidden : []).map((key) => [key, key === 'summary' ? '' : []]));
+  html = inOrder(stripEmptySections(html, { ...payload, ...hidden }), payload.order);
 
   html = fillTemplateTokens(html, substitutions);
+  // Their design for this CV wins over the one in the profile, which goes in as a rule. `paint` in one-row.mjs reads the marks.
+  const style = Object.entries(styleOf(payload.design)).map(([name, value]) => `${name}: ${value}`).join('; ');
+  const marks = payload.marks && typeof payload.marks === 'object' && Object.keys(payload.marks).length ? JSON.stringify(payload.marks) : '';
+  html = html.replace(/<html\b/, (tag) => `${tag}${style && ` style="${escapeHtml(style)}"`}${marks && ` data-marks="${escapeHtml(marks)}"`}`);
   // Only the markup of a section file can still hold a token: the words of the CV are escaped.
   checkTemplateTokens(html);
   return html;

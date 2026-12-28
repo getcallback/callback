@@ -127,6 +127,8 @@ test('a line on two CVs is one question, and two long lines that start alike are
 test('a longer sentence is another claim', () => {
   assert.equal(says(page(LED), LED), true);
   assert.equal(says(page('Led the move of search to a new index with no downtime for one team.'), LED), false);
+  const aside = { experience: [], projects: [{ name: 'Orbit', description: 'A search', bullets: [LED] }] };
+  assert.deepEqual([says(aside, LED), says({ ...aside, hidden: ['projects'] }, LED)], [true, false], 'an employer does not see a hidden section');
 });
 
 test('a line that is not true stays marked until it is off the page and out of the letter', async () => {

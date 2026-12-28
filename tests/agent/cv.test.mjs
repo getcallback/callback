@@ -3,7 +3,7 @@ import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFile
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { awardsForRoom, buildCv, changesWork, withAwards, countedThere, headlineProblem, cvPayload, cvSchema, factFixes, joined, largerType, longHeadline, mixed, notProven, overTwoLines, publishCv, roomFor, roomForMore, saidTwice, sameNeeds, sameOpening, toldAfter, unheldTitles, unproven, unprovenVerbs, whyNoCv, withoutLines, withoutLong, withTold, workLeft, writeCv, isMade, yearsOfTools } from '../../agent/cv.mjs';
+import { awardsForRoom, buildCv, changesWork, countedThere, cvPayload, cvSchema, factFixes, headlineProblem, isMade, joined, largerType, longHeadline, lookOf, mixed, notProven, overTwoLines, publishCv, roomFor, roomForMore, saidTwice, sameNeeds, sameOpening, toldAfter, unheldTitles, unproven, unprovenVerbs, whyNoCv, withAwards, withoutLines, withoutLong, withTold, workLeft, writeCv, yearsOfTools } from '../../agent/cv.mjs';
 import { sectionOrder, withDates } from '../../agent/grow.mjs';
 import { approvedCv, pagesFor, pagesOf } from '../../agent/person.mjs';
 import { goesOn, jobsOf, pageText } from '../../agent/cv-text.mjs';
@@ -128,9 +128,22 @@ test('someone new to work opens on what they studied, and a researcher has paper
 });
 
 test('the words of a page come in the order it was saved with, or in the usual one', () => {
-  const page = (order) => pageText(cvPayload({ ...approved, awards: [] }, { ...written, awards: [{ title: 'A paper', org: 'A journal' }] }, { order }));
+  const page = (order) => pageText(cvPayload({ ...approved, awards: [] }, { ...written, awards: [{ title: 'A paper', org: 'A journal' }] }, { look: { order } }));
   const found = (text) => ['BSc', 'new', 'A paper'].sort((a, b) => text.indexOf(a) - text.indexOf(b));
   assert.deepEqual([found(page(['education', 'experience'])), found(page(['experience', 'awards'])), found(page())], [['BSc', 'new', 'A paper'], ['new', 'A paper', 'BSc'], ['new', 'A paper', 'BSc']]);
+});
+
+test('a new CV takes the look of the main one, and a page I change keeps its own', () => {
+  const look = { sections: { skills: 'Tools' }, hidden: ['awards'], more: [{ id: 'own1', name: 'Outside work', lines: ['Rows **a boat**'] }], design: { size: 8.8 } };
+  const main = { ...approved, ...look, moved: true, order: ['own1', 'experience', 'projects'] };
+  const made = cvPayload(main, { ...written, awards: [{ title: 'A paper', org: 'A journal' }] }, { look: lookOf(main) });
+  assert.deepEqual([made.design, made.order], [look.design, main.order], 'they put the sections in this order themselves');
+  const text = pageText(made);
+  assert.deepEqual([text.indexOf('Outside work\n- Rows a boat') < text.indexOf('Senior Engineer,'), text.includes('A paper')], [true, false], 'their own section is on the page, and a hidden one is not');
+  const now = { ...made, design: undefined, order: ['experience', 'own1'], candidate: { ...made.candidate, own: { phone: '123' } } };
+  const again = cvPayload(main, written, { look: lookOf(main, now) });
+  assert.deepEqual([again.design, again.order, again.candidate.phone], [undefined, now.order, '123']);
+  assert.ok(roomFor(main) < roomFor(approved), 'their own section takes its room');
 });
 
 test('what they told me beside the CV reaches the writer, once, and what they took back comes out', () => {
@@ -340,6 +353,13 @@ test('a CV without an email takes the one they told me, and says what is missing
   assert.deepEqual(await titled('Engineer looking for search work', 'As tech lead, built the search that 200 people use every day to find a claim'), [['title', 'tech lead']]);
   const other = { ...cv, candidate: { ...cv.candidate, email: 'tara@example.com' }, experience: [{ ...cv.experience[0], dates: '2019 - Now' }] };
   assert.match((await buildCv(other, files)).needs, /^Your CV says ".*2019 - now", and cv\.md does not say that any more/i);
+  const next = readFileSync(path.join(root, 'cv.md'), 'utf8').replace('2021 - Now', '2019 - Now');
+  assert.equal((await buildCv(other, files, 0, '2019 - Now', null, next)).wrong, undefined, 'dates they put right on the page are checked against what their history will say');
+  // What is hidden can come back, and what stands on their main CV counts as true.
+  const hides = { ...cv, candidate: other.candidate, projects: [{ name: 'Orbit', description: 'Earned $3,000,000 from 45,000 people a day.' }], hidden: ['projects'] };
+  assert.match((await buildCv(hides, files, 0)).wrong, /\$3000000/);
+  assert.equal((await buildCv({ ...hides, projects: [{ name: 'Orbit', description: 'Search that 200 people use every day' }] }, files, 0)).wrong, undefined);
+  assert.doesNotMatch(readFileSync(files.html, 'utf8'), /Orbit/);
   writeFileSync(path.join(root, 'config', 'profile.yml'), 'candidate:\n  full_name: "Tara Quill"\n  email: "tara@example.com"\n  phone: "+91 90000 00000"\n');
   assert.deepEqual([approvedCv(root).candidate.email, approvedCv(root).candidate.phone], ['tara@example.com', '+91 90000 00000']);
   // A page with little on it is printed larger, unless they chose a size, and says how full it is at the usual one. One that is nearly full stays as it was.

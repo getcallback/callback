@@ -5,19 +5,20 @@ import path from "node:path";
 import { callbackRoot } from "@/lib/callback";
 import { resolveCodeRoot } from "@/lib/core/code-root.mjs";
 import { agent, engine, habits, kits, questions, readApplications } from "@/lib/agent/server";
-import { inRoot, moreOnCvs, printAgain, readOwn, sponsor } from "@/lib/you/server";
+import { editHistory, inRoot, moreOnCvs, printAgain, readOwn, saveDetail, sponsor } from "@/lib/you/server";
+import type { DetailKey } from "@/lib/you/types";
 import { historyOf, namedIn } from "./left-out.mjs";
-import { getAt, linesOf as pageLines, projectLines, tidy, withEdits } from "./edits.mjs";
+import { factsIn, getAt, linesOf as pageLines, projectLines, tidy, withEdits } from "./edits.mjs";
 import { plain } from "./paper.mjs";
 import { inWords } from "./problems.mjs";
-import { rightAt, saidBefore } from "./your-word.mjs";
+import { factPutRight, rightAt, saidBefore } from "./your-word.mjs";
 import type { Cv, CvFile, LeftOut, Problem, Row, Stays, Way } from "./types";
 
 type Files = { json: string; html: string; pdf: string };
 type CvModule = {
   largerType(): CvFile["larger"];
   smallerType(html: string): { style: Record<string, string> } | null;
-  buildCv(cv: Cv, files: Files, most?: number, vouched?: string, was?: string): Promise<{ wrong: string; needs: string | null; facts?: Parameters<typeof inWords>[0] } | { polish: string | null; fill: number | null; unsure: string[] }>;
+  buildCv(cv: Cv, files: Files, most?: number, vouched?: string, was?: string, history?: string | null): Promise<{ wrong: string; needs: string | null; facts?: Parameters<typeof inWords>[0] } | { polish: string | null; fill: number | null; unsure: string[] }>;
   publishCv(from: Files, to: Files): Promise<void>;
   draftFiles(root: string): Files & { clear(): void };
 };
@@ -119,6 +120,9 @@ export async function saveCv(n: string | null, version: string, sent: Cv, vouch:
   const stored = files && await readNow(n, files.json);
   if (!files || !stored?.cv) return { status: 404, error: "This CV is not here any more. Make it again from the application." };
   if (stored.version !== version) return { status: 409, stale: true, error: "This CV changed after you opened it, so I did not save over it." };
+  const nameless = (Array.isArray(sent.more) ? sent.more : []).findIndex(({ name, lines }) => !tidy(name) && lines.some((words) => tidy(words)));
+  const missing = !tidy(sent.candidate?.name) ? { path: "candidate.name", title: "Your name is not on the page.", why: "Write it at the top." } : nameless >= 0 ? { path: `more.${nameless}.name`, title: "Your own section has no name.", why: "Write one above its lines, such as “Volunteering”." } : null;
+  if (missing) return { status: 422, error: "Something is missing, so I did not save it.", problems: [missing] };
   const base = await approved();
   const history = readOwn(inRoot("cv.md")) ?? "";
   const certifications = historyOf(history, base ?? stored.cv).filter((extra) => extra.list === "certifications").map((extra) => extra.entry);
@@ -128,11 +132,19 @@ export async function saveCv(n: string | null, version: string, sent: Cv, vouch:
   /** The line of their history to change, for a line of their own CV. */
   const right = (words: string) => { const at = n === null && lineOf(words); return at ? rightAt(stored.cv!, cv, at, history) : null; };
   const vouched = vouch.flatMap((words) => right(words) ?? []);
+  const { contact, entries } = factsIn(sent);
+  const facts = entries.map(({ path, was, now }) => { const [fact] = Object.keys(now); return { path, was, now, key: JSON.stringify([was, now]), before: was[fact] ?? "", after: now[fact] }; });
+  /** Their history with the facts they put right on the page, or null when it does not say the old ones. */
+  const factsRight = (text: string) => facts.reduce<string | null>((so, { was, now }) => so && factPutRight(so, was, now), text);
+  const next = facts.length ? factsRight(history) : null;
+  if (facts.length && next === null) return { status: 422, error: "I could not find that in Your work, so I did not save it.", problems: facts.map(({ path, before, after }) => ({ path, title: `You changed “${before}” to “${after}”.`, why: "Change it under You, Your work, and this page follows." })) };
+  if (!facts.every(({ key }) => vouch.includes(key))) return { status: 422, error: `You changed what Your work says about you.${n === null ? "" : " If it is true, Your work and your main CV say it too from now on."}`, problems: facts.map(({ path, before, after }) => ({ path, title: after ? `“${after}” in place of “${before}”.` : `“${before}” is gone.`, why: "" })), vouch: [...vouch, ...facts.map(({ key }) => key)] };
+  if (n !== null && Object.keys(contact).length) cv.candidate.own = { ...stored.cv.candidate.own, ...contact }; // on their main CV it goes everywhere, and here it stays here
   const { buildCv, publishCv, draftFiles } = await agent<CvModule>("cv");
   fs.mkdirSync(inRoot("output"), { recursive: true });
   const draft = draftFiles(callbackRoot());
   try {
-    const built = await buildCv(cv, draft, (await person()).pagesFor(n === null ? null : (await kits()).loadKit(n, callbackRoot())?.cv ?? {}), vouched.map(({ start, now }) => start + now).join("\n"), files.html);
+    const built = await buildCv(cv, draft, (await person()).pagesFor(n === null ? null : (await kits()).loadKit(n, callbackRoot())?.cv ?? {}), [...vouched.map(({ start, now }) => start + now), ...facts.flatMap(({ now }) => Object.values(now))].join("\n"), files.html, next);
     if ("wrong" in built) {
       if (/pages; the allowed maximum/.test(built.wrong)) return { status: 422, error: "It is too long for the page. Take a line out, then save again." };
       const found = (built.facts && !built.needs ? inWords(built.facts, sent) : []).map((problem) => {
@@ -146,16 +158,18 @@ export async function saveCv(n: string | null, version: string, sent: Cv, vouch:
         ...(found.length && found.every((one) => one.right) && { vouch: [...new Set([...vouched.map(({ now }) => now), ...found.map(({ words }) => words)])] }),
       };
     }
-    const next = versionOf(fs.readFileSync(draft.json, "utf8"));
     if (readCv(files.json)?.version !== version) return { status: 409, stale: true, error: "This CV changed while I was checking yours, so I did not save over it." };
+    if (facts.length) await editHistory(factsRight, n === null);
     for (const line of vouched) await (await questions()).putRight(line, callbackRoot());
     await publishCv(draft, files);
-    const wrong = vouched.length ? (await moreOnCvs()).stillOld(history, readOwn(inRoot("cv.md")) ?? "", callbackRoot()) : [];
-    if (vouched.length) await printAgain();
+    if (n === null) for (const [field, value] of Object.entries(contact)) await saveDetail(field as DetailKey, typeof value === "string" ? value : value.url);
+    const saved = readCv(files.json)!.version;
+    const wrong = vouched.length || facts.length ? (await moreOnCvs()).stillOld(history, readOwn(inRoot("cv.md")) ?? "", callbackRoot()) : [];
+    if (vouched.length || facts.length) await printAgain();
     if (n === null && JSON.stringify(old.map(({ text }) => text)) !== JSON.stringify(lines.map(({ text }) => text))) {
       const still = lines.flatMap(({ text }) => right(text) ?? []).filter(({ path }) => !vouched.some((line) => line.path === path));
       const unsent = (await readApplications()).filter(({ stage, has_cv }) => has_cv && (stage === "ready" || stage === "looked")).length;
-      return { version: next, fill: built.fill, stays: { still: still.map(({ start, was, now }) => ({ was: start + was, text: start + now })), old: wrong, unsent } };
+      return { version: saved, fill: built.fill, stays: { still: still.map(({ start, was, now }) => ({ was: start + was, text: start + now })), old: wrong, unsent } };
     }
     if (n !== null) {
       const { loadKit, saveKit } = await kits();
@@ -166,7 +180,7 @@ export async function saveCv(n: string | null, version: string, sent: Cv, vouch:
       if (kit?.cv) saveKit(n, { cv: { ...kit.cv, fill: built.fill, polish: built.polish, review: undefined, new_wording: kit.cv.new_wording?.filter((line) => says(cv, line)) } }, callbackRoot());
       if (kit?.cv) markAgain(n, callbackRoot());
     }
-    return { version: next, fill: built.fill };
+    return { version: saved, fill: built.fill };
   } finally {
     draft.clear();
   }

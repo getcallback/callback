@@ -34,3 +34,9 @@ for (const [label, text, claim] of realCases) {
 const { invented } = auditClaims('Shipped 12 audits', source);
 if (JSON.stringify(invented) === JSON.stringify(['12 audits'])) pass('an inflated real count still fails the gate');
 else fail(`an inflated real count must fail the gate, got ${JSON.stringify(invented)}`);
+
+// A phone number is no count either, and a count in its place still is one.
+const row = (tel, text) => auditClaims(`<div class="contact-row"><a href="tel:${tel}">${text}</a> <a href="https://tara.example">linkedin/tara</a></div>`, source).invented.join();
+const [phone, count] = [row('+4930555010', '+49 30 555 010'), row('1', '4,000 users')];
+if (phone === '' && count === '4000 users') pass('a phone number beside a link is not read as a count');
+else fail(`a phone number beside a link: ${JSON.stringify([phone, count])}`);
