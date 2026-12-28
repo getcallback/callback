@@ -12,7 +12,8 @@ import { unnamed } from "@/lib/applications.mjs";
 import { leftOpen } from "@/lib/calls.mjs";
 import { longDay } from "@/lib/interviews/words.mjs";
 import { statusName } from "@/lib/statuses.mjs";
-import { useDraft } from "@/lib/use-draft";
+import { draftKey, useDraft } from "@/lib/use-draft";
+import { useRouter } from "@/lib/use-router";
 import { atWords, Band, callWords, onDay, send } from "./band";
 
 function headline({ kind, scam, interview, test, start_on: start, call, declined, elsewhere }: Reply, company: string, keeps: boolean) {
@@ -123,6 +124,18 @@ export function ReplyCard({ n, company, keeps, reply, clash, times, status, firs
     if (set || start || reply.hear_by || moves) onKept(Boolean(moves));
     onDone();
   };
+  const router = useRouter();
+  /** The page for a call opens with these notes and that company. Notes that wait there already stay under them. */
+  const takeAlong = async () => {
+    setSaving(true);
+    const wrong = await send(`/api/applications/${n}/reply`, "POST", { at: reply.at });
+    setSaving(false);
+    setProblem(wrong);
+    if (wrong) return;
+    localStorage.setItem(draftKey("call"), [reply.text, localStorage.getItem(draftKey("call"))].filter(Boolean).join("\n\n"));
+    localStorage.setItem(draftKey("call-about"), reply.elsewhere!);
+    router.push("/applications/call");
+  };
   const drop = async () => {
     const wrong = await send(`/api/applications/${n}/reply`, "DELETE", { at: reply.at });
     setProblem(wrong);
@@ -167,9 +180,10 @@ export function ReplyCard({ n, company, keeps, reply, clash, times, status, firs
       {failed && <Note kind="problem" title={failed} />}
       <div>
         <div className="flex flex-wrap items-center gap-2">
+          {reply.elsewhere && <Button variant="primary" disabled={saving} onClick={takeAlong}>{`Take my notes to ${reply.elsewhere}`}</Button>}
           {times ? <Button variant="secondary" disabled={saving} onClick={() => keep({ none: true })}>{saving ? "Saving" : "None of these work"}</Button>
             : start ? <><Button variant="primary" disabled={saving} onClick={() => keep({ start: true })}>{saving ? "Saving" : "Save this first day"}</Button><Button variant="ghost" disabled={saving} onClick={() => keep()}>{first ? `Leave it at ${longDay(first)}` : "Leave the day open"}</Button></>
-            : <Button variant="primary" disabled={saving} onClick={() => keep()}>{saving ? "Saving" : calendar ? "Save it and add it to my calendar" : reply.status || set || (reply.call && !reply.elsewhere) ? "Save it" : "Got it"}</Button>}
+            : <Button variant={reply.elsewhere ? "ghost" : "primary"} disabled={saving} onClick={() => keep()}>{saving ? "Saving" : calendar ? "Save it and add it to my calendar" : reply.status || set || (reply.call && !reply.elsewhere) ? "Save it" : "Got it"}</Button>}
           {set && !times && !changing && <Button variant="ghost" onClick={() => setChanging(true)}>{set.on ? reply.interview && reply.test ? "Change the day you meet" : "Change the day" : "Set the day"}</Button>}
           {reply.scam ? <NotTheirs n={n} company={company} reply={reply} variant="ghost" saving={saving} onDone={onDone} onProblem={setProblem} />
             : <Button variant="ghost" disabled={saving} onClick={() => setFixing(true)}>Tell me what is wrong</Button>}

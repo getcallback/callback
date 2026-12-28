@@ -50,8 +50,11 @@ export function CallScreen({ applications, about, pay, notice, why, away, asks, 
   const [picked, setPicked] = useState(about);
   // Notes that wait to be saved are still about the company they were written for.
   useEffect(() => {
-    const kept = !about && localStorage.getItem(draftKey("call")) ? applications.find(({ n }) => n === localStorage.getItem(draftKey("call-about"))) : undefined;
-    if (kept) { setPicked(kept.n); setTyped(nameOf(kept)); }
+    const theirs = !about && localStorage.getItem(draftKey("call")) ? localStorage.getItem(draftKey("call-about")) : null;
+    if (!theirs) return;
+    const kept = applications.find(({ n }) => n === theirs);
+    setPicked(kept?.n ?? null);
+    setTyped(kept ? nameOf(kept) : theirs);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps -- once, before they pick another one
   const found = foundFor(applications, typed);
   const chosen = applications.find(({ n }) => n === picked) ?? found[0] ?? null;
@@ -131,7 +134,7 @@ function Notes({ chosen, said, applications, pick }: { chosen: Entry | null; sai
   const [them, setThem] = useState<{ company?: string; title?: string }>({});
   const [problem, setProblem] = useState<string | null>(null);
   const about = other ? null : chosen;
-  useEffect(() => { if (text) localStorage.setItem(draftKey("call-about"), about?.n ?? ""); }, [text, about?.n]);
+  useEffect(() => { if (text) localStorage.setItem(draftKey("call-about"), about?.n ?? (other ? "" : said)); }, [text, about?.n, other, said]);
   const guess = namedIn(text);
   const company = them.company ?? ((other && chosen?.company) || said || guess.company);
   const title = them.title ?? guess.title;
