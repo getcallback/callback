@@ -36,6 +36,17 @@ test('an invite becomes a day, a time here, a link and what to have ready', asyn
   assert.equal(reply.clash, null);
 });
 
+test('a no says whether they had talked and why, in the words of the message', async () => {
+  const said = 'Hi Tara,\nThank you for the call on Tuesday. We chose somebody with more recent experience of React.\nImran';
+  const no = (ended) => ({ kind: 'rejection', meaning: 'They chose somebody else.', quote: 'We chose somebody', ended });
+  const ended = { talked: true, reason: 'More experience', quote: 'more recent experience of React' };
+  assert.deepEqual((await read(said, no(ended))).ended, ended);
+  assert.match(checkReply({ ...nothing, ...no({ ...ended, quote: 'too junior for us' }) }, said), /too junior for us/);
+  assert.match(checkReply({ ...nothing, ...no({ ...ended, quote: null }) }, said), /words that give the reason/);
+  assert.equal((await read(said, { ...no(ended), signed: 'Imran' })).signed, 'Imran', 'the name under it, because pasted words have no sender');
+  assert.match(checkReply({ ...nothing, ...no(ended), signed: 'Sara' }, said), /"Sara" is not named/);
+});
+
 test('a time changed into their own keeps the one the company wrote, only when the two differ', async () => {
   const there = (home, zone, time = '14:30') => { process.env.TZ = home; return momentOf({ date: '2027-01-06', time, zone }).there; };
   assert.deepEqual([there('America/Sao_Paulo', 'Europe/Lisbon'), there('America/New_York', 'Asia/Tokyo', '09:00'), there('Asia/Kolkata', 'UTC')], ['14:30 in Lisbon', '09:00 on Wednesday 6 January in Tokyo', '14:30 UTC']);

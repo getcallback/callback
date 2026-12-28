@@ -1,5 +1,5 @@
 /** What a country's own pages say about leaving a job. Each rule was read on the page it links to, on RULES_CHECKED. `unread`: that page refuses software, so I read the rule elsewhere and the person opens it to check. */
-export const RULES_CHECKED = '2026-12-24';
+const RULES_CHECKED = '2026-12-24';
 
 const page = (name, url, unread = false) => ({ name, url, ...(unread && { unread }) });
 const CODE_ON_WAGES = page('Code on Wages 2019, section 17', 'https://egazette.gov.in/WriteReadData/2019/210356.pdf');
@@ -19,6 +19,21 @@ const everywhere = [
 ];
 const check = (more) => item('check', 'new', 'What a background check asks for', `They compare your CV with your papers. Have your degree certificate and ${more} from each job ready, and check that the dates match.`);
 const visa = { what: 'If you are there on a work visa, ask before you resign what a new employer means for it.', link: null };
+
+/** How much notice an employee gives, where that is the only rule I have read. Each one was read on NOTICE_CHECKED, on the page it links to. */
+const NOTICE_CHECKED = '2026-12-28';
+const NOTICE = {
+  australia: { what: 'Your award, your agreement or your contract says how much notice you give.', link: page('Fair Work Ombudsman, resignation', 'https://www.fairwork.gov.au/ending-employment/resignation', true) },
+  austria: { what: 'As a salaried employee you give one month, to the last day of a month. Your contract can ask for up to six months or name another day.', link: page('Austrian Economic Chambers, resignation', 'https://www.wko.at/arbeitsrecht/arbeitnehmerkuendigung') },
+  brazil: { what: 'With monthly pay you give 30 days, unless a collective agreement says otherwise. If you leave sooner, they may take the missing days from your last pay.', link: page('Ministry of Labour, questions and answers', 'https://www.gov.br/trabalho-e-emprego/pt-br/acesso-a-informacao/acoes-e-programas/programas-projetos-acoes-obras-e-atividades/proteja/duvidas-frequentes') },
+  canada: { what: 'It depends on your province, so look yours up. In Alberta you give a week in writing after 90 days there, and two weeks after two years.', link: page('Alberta, termination and notice', 'https://www.alberta.ca/termination-pay') },
+  ireland: { what: 'After 13 weeks there you give at least a week, and more if your contract says so.', link: page('Workplace Relations Commission, minimum notice', 'https://www.workplacerelations.ie/en/what_you_should_know/ending-the-employment-relationship/minimum-notice/') },
+  netherlands: { what: 'With a permanent contract you give one month, and it counts from the first day of the next month. Your contract can ask for up to six.', link: page('Government of the Netherlands, notice period', 'https://www.rijksoverheid.nl/documenten/vraag-en-antwoord/ontslag/ontslag-nemen-opzegtermijn-werknemer') },
+  norway: { what: 'You give one month, two after five years and three after ten, unless you agreed something else in writing. It counts from the first day of the next month.', link: page('Working Environment Act, section 15-3', 'https://arbeidstilsynet.no/en/laws-and-regulations/laws/the-working-environment-act/17/section15-3') },
+  poland: { what: 'You give two weeks in your first six months, then one month, and three months after three years. Months end on the last day of a month, and weeks on a Saturday.', link: page('Ministry of Family and Labour, the end of a job', 'https://www.gov.pl/web/rodzina/ustanie-stosunku-pracy') },
+  portugal: { what: 'You give 30 days when you have been there for up to two years, and 60 days after that. Your contract can ask for more when you lead or answer for others.', link: page('Labour Code, article 400', 'https://diariodarepublica.pt/dr/legislacao-consolidada/lei/2009-34546475-211441930', true) },
+  switzerland: { what: 'You give one month in your first year, two up to the ninth and three from the tenth, to the end of a month. Your contract can say otherwise. It counts on the day they get it.', link: page('State Secretariat for Economic Affairs, notice', 'https://www.seco.admin.ch/seco/de/home/Arbeit/Personenfreizugigkeit_Arbeitsbeziehungen/Arbeitsrecht/FAQ_zum_privaten_Arbeitsrecht/kuendigung.html') },
+};
 
 const RULES = {
   india: ({ company, now, years }) => ({
@@ -53,7 +68,9 @@ const RULES = {
     ],
     careful: [
       { what: 'You must give at least a week, and more if your contract says so. It starts the day after you tell them, unless your contract says otherwise.', link: page('GOV.UK, giving notice', 'https://www.gov.uk/handing-in-your-notice/giving-notice') },
-      { what: 'If your contract limits where you can work next, ask Acas or a solicitor what it means before you resign.', link: null }, visa,
+      { what: 'If your contract limits where you can work next, ask Acas or a solicitor what it means before you resign.', link: null },
+      // Read on 28 December 2026.
+      { what: 'If you are there on a Skilled Worker visa, do not start the new job before you have the answer that updates it. It usually comes within eight weeks. You can work out your notice meanwhile, if you apply before your visa ends. With another visa, ask before you resign what a new employer means for it.', link: page('GOV.UK, change your job or employer', 'https://www.gov.uk/skilled-worker-visa/update-your-visa-if-you-change-job-or-employer') },
     ],
   }),
   germany: ({ register_by }) => ({
@@ -88,7 +105,7 @@ const RULES = {
     ],
   }),
 };
-const ALSO = { uk: 'united kingdom', 'great britain': 'united kingdom', england: 'united kingdom', scotland: 'united kingdom', deutschland: 'germany', usa: 'united states', us: 'united states', 'united states of america': 'united states' };
+const ALSO = { holland: 'netherlands', 'the netherlands': 'netherlands', uk: 'united kingdom', 'great britain': 'united kingdom', england: 'united kingdom', scotland: 'united kingdom', deutschland: 'germany', usa: 'united states', us: 'united states', 'united states of america': 'united states' };
 /** The country as the rules name it. */
 export const ruleCountry = (name) => { const said = String(name ?? '').trim().toLowerCase(); return ALSO[said] ?? said; };
 
@@ -98,15 +115,16 @@ export const RULED = Object.keys(RULES);
 /** @param {string} country from `ruleCountry` @param {{ company: string, now: { company: string } | null, years: number | null, register_by?: string | null }} job `register_by`: the day the law sets for it, once they have resigned */
 export function leavingRules(country, job) {
   const known = RULES[country]?.(job);
-  if (known) return { known: true, ...known };
+  if (known) return { checked: RULES_CHECKED, ...known };
+  const notice = NOTICE[country];
   return {
-    known: false,
+    checked: notice ? NOTICE_CHECKED : null,
     papers: [
       item('letters', 'old', 'A letter with your title and dates', 'The next employer may ask for it, and HR writes it faster while you are still there.'),
       item('final', 'old', 'Your last pay, and pay for leave you have not taken', 'Ask for each amount and its date in writing.'),
       ...everywhere, check('the contract'),
     ],
-    careful: [{ what: 'I have not checked the law on leaving a job where you live. Your contract says how long your notice is. For anything about money or where you may work next, ask an employment lawyer there.', link: null }],
+    careful: [...(notice ? [notice] : []), { what: notice ? 'I have read only that rule for where you live. For anything about money or where you may work next, ask an employment lawyer there.' : 'I have not checked the law on leaving a job where you live. Your contract says how long your notice is. For anything about money or where you may work next, ask an employment lawyer there.', link: null }],
   };
 }
 

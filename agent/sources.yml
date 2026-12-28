@@ -1,7 +1,7 @@
 # The job feeds Callback reads, beyond the employers a person follows. Each carries many employers.
 # Single employers belong in agent/employers/list.json.
 #
-# read    the entry scan.mjs takes, in the shape of job_boards in portals.yml
+# read    the entry scan.mjs takes, in the shape of job_boards in portals.yml. `country: home` is where the person lives
 # every   days between two reads
 # country only for someone who lives there
 # quality 5 is best: links to the employer, true dates. 1 repeats what the others have.
@@ -45,12 +45,11 @@ sources:
     quality: 4
     read: { provider: hackernews }
 
-  - name: Himalayas India
-    for: Remote jobs open to people in India, from the site's public API. Its date is the last update, never the first posting.
-    country: India
+  - name: Himalayas
+    for: Remote jobs open to people where you live, from the site's public API. Its date is the last update, never the first posting.
     every: 1
     quality: 3
-    read: { provider: himalayas, q: Software Engineer, country: IN }
+    read: { provider: himalayas, q: Software Engineer, country: home, sort: recent }
 
   - name: We Work Remotely
     for: Remote jobs, from the site's own feed.

@@ -9,6 +9,7 @@ import { getCallbackRoot } from '../engine/path-resolver.mjs';
 import { canonicalCountryName, hasWholeWord, homeCountryCodes, isPlaceIn } from '../engine/providers/_country.mjs';
 import { locationNameVariants } from '../engine/providers/_location-names.mjs';
 import { namesIn } from '../engine/lib/h1b/api.mjs';
+import { permitSentence } from '../web/src/lib/applications.mjs';
 import { isDay, RIGHTS, rightWords } from '../web/src/lib/you/start.mjs';
 import { codesOf } from './person.mjs';
 import { marketOf } from './market.mjs';
@@ -86,7 +87,8 @@ export function workRights(location) {
 
 /**
  * About working where this job is: `line` for the CV, and `note` for the person alone. Both are null when the job is where they live
- * and the post says nothing of it, and when they told me nothing. A sponsor they need is never on the CV: when to say it is theirs.
+ * and the post says nothing of it, and when they told me nothing. Where they live, a post that offers visas asks nothing of somebody
+ * who needs none, so only one that refuses them gets the line. A sponsor they need is never on the CV: when to say it is theirs.
  * @param {{ countries?: string[], permission?: string | null }} [where] of the study of the job
  */
 export function permitWords({ countries = [], permission = null } = {}, location = {}, today = localToday()) {
@@ -99,8 +101,11 @@ export function permitWords({ countries = [], permission = null } = {}, location
   const free = rows.filter(({ name, needs }) => !needs && !(ends && ends < today && atHome(name)));
   // A permit of their own ends one day, so the line claims no more than what it allows now.
   const own = free.some(({ name }) => (ends && atHome(name)) || named(location.open_permit_in).some((one) => sameCountry(one, name)));
+  const places = listed(free.map(({ where }) => where));
+  // The words employers use: GOV.UK says "right to work", and forms in the US ask who is "authorized to work" and who needs "sponsorship".
+  const says = free.every(({ name }) => countryOf(name) === COUNTRIES.US) ? `Authorized to work in ${places}${own ? '' : ' without sponsorship'}` : `Right to work in ${places}`;
   return {
-    line: free.length ? `May work in ${listed(free.map(({ where }) => where))} ${own ? 'for any employer' : 'without a sponsor'}` : null,
+    line: free.length && !(here && permission === 'offered') ? `${says}${own ? ' for any employer' : ''}` : null,
     note: needed.length ? `${needed.map(rightWords).join(' ')} I leave that off your CV and out of your letter. You decide when to tell them.` : null,
   };
 }
@@ -121,11 +126,10 @@ const MADE_FOR_PERMITS = /\b(?:visa|permit|sponsorship|authori[sz]ation|h-?1b|ca
 export const ownPermit = (line) => String(line ?? '').replaceAll('**', '').replaceAll('\u2019', "'").split(/(?<=[.!?;])\s+/).find((sentence) => THEIR_PERMIT.test(sentence)
   || ((PERMIT_LINE.test(sentence) || !/^(?:sponsorship for)?$/i.test(permitTold(sentence) ?? '')) && (ASKS_FOR_IT.test(sentence) || (!OPENS_WITH_WORK.test(sentence) && !MADE_FOR_PERMITS.test(sentence))))) ?? null;
 
-const asSentence = (line) => `I ${line[0].toLowerCase()}${line.slice(1)}.`;
 /** The letter says the line of the CV once, at its end. `was`: the line it said before their answer changed. What they or the writer say about it in other words stays. */
 export function letterWithPermit(letter, line, was = null) {
-  if (was) return letter.replace(asSentence(was), line ? asSentence(line) : '').trim();
-  return !line || permitTold(letter) ? letter : `${letter.trim()}\n\n${asSentence(line)}`;
+  if (was) return letter.replace(permitSentence(was), line ? permitSentence(line) : '').trim();
+  return !line || permitTold(letter) ? letter : `${letter.trim()}\n\n${permitSentence(line)}`;
 }
 
 const LAWYER = 'an immigration lawyer';
@@ -187,6 +191,53 @@ export function permitPace(offer, { today, good, sent }) {
   if (good + sent < LEAST_A_WEEK) return { aim: `Send ${jobs} in the next seven days.`, why: `That is few, so add a place or a kind of work under You, and I have more to look at. What you send by ${until} ${rest}` };
   return { aim: `Aim for ${Math.min(MOST_A_WEEK, Math.max(LEAST_A_WEEK, needed))} applications a week until ${until}.`, why: `${sent ? `You sent ${sent} in the last seven days. ` : ''}${needed > MOST_A_WEEK ? `Take the best of ${jobs} first. This` : `That covers ${jobs}, and`} ${rest}` };
 }
+
+/** Where they live is the US, and their permit there goes with their employer. */
+const tiedInUs = (location) => countryOf(location?.country) === COUNTRIES.US && visaAnswers(location).some(({ name, needs }) => needs && countryOf(name) === COUNTRIES.US);
+/** What a petition costs, and that somebody pays it back. What the visa of a family costs is another matter. */
+const PETITION = /\b(?:H-?1B|petition|visa|immigration)\b/i;
+const PAID_BACK = /\b(?:re-?pay\w*|reimburs\w*|(?:pay|paid) back|refund\w*|deduct\w*|recoup\w*|recover\w*)\b/i;
+const FAMILY = /\b(?:H-?4|dependents?|famil(?:y|ies)|spouse)\b/i;
+/** Read on 28 December 2026. The second is Fact Sheet 62H. Its rule is 20 CFR 655.731(c)(9)(iii)(C) and (c)(10), which allows a fair sum for leaving early, by the law of each state, and never the costs of the petition. */
+const PORTING = { name: 'USCIS, changing employers on an H-1B', url: 'https://www.uscis.gov/working-in-the-united-states/h-1b-specialty-occupations' };
+const NEVER_PAYS = { name: 'US Department of Labor, what an H-1B worker never pays', url: 'https://www.dol.gov/agencies/whd/fact-sheets/62h-h1b-pay-deductions' };
+
+/**
+ * What a permit in the US asks of an offer there, for the page: whether the first day leaves time to file, and a clause that takes the costs of it back. Nothing for anybody else.
+ * @param {{ clauses?: { quote: string }[], package?: { start_on: string | null, place?: { says: string } | null, check?: { days: number } | null } | null }} offer
+ * @returns {{ what: string, why: string, link: { name: string, url: string } }[]}
+ */
+export function offerVisa(location, { clauses = [], package: parts }, today = localToday()) {
+  const place = countryNamed(parts?.place?.says ?? '');
+  if (!tiedInUs(location) || (place && !sameCountry(place, COUNTRIES.US.name))) return [];
+  const [start, ends, check] = [parts?.start_on, permitEnds(location), parts?.check?.days ?? 0];
+  const by = [start, ends].filter(Boolean).sort()[0];
+  const sign = by && workingDaysBefore(by, LABOR_DAYS + check);
+  const late = sign < today;
+  return [
+    by && { what: !late ? 'They have to file for you before the first day' : by === start ? 'The first day does not leave time to file for you' : 'Your permit leaves little time to file for you', link: PORTING,
+      why: `For an H-1B, you may start only once they have filed their petition${ends ? `, and they have to file by the last day of your permit, ${dayWords(ends)}` : ''}. ${check ? `Their check can take ${check} working days, and then the` : 'The'} US Department of Labor has up to ${LABOR_DAYS} working days for a form that comes first. ${late ? `Counted back from ${dayWords(by)}, that is likely too late already.` : `Counted back from ${dayWords(by)}, you both sign by ${dayWords(sign)} at the latest, and holidays come on top.`} Ask them for the day they file${start ? ', and for a start after it' : ''}. ${LAWYER[0].toUpperCase()}${LAWYER.slice(1)} can check these days.` },
+    clauses.some(({ quote }) => PETITION.test(quote) && PAID_BACK.test(quote) && !FAMILY.test(quote)) && { what: 'They want the costs of your visa back', link: NEVER_PAYS,
+      why: `The US Department of Labor says that an H-1B worker can never be required to pay for the petition, its lawyer included. So ask them to take this out, and let ${LAWYER} read it before you send your reply. A sum for leaving early is another matter, and state law decides on it.` },
+  ].filter(Boolean);
+}
+
+/** The same for the reply to that offer, which is written before the page counts the days. '' for anybody else. `text`: the offer and what they wrote before. */
+export const askAboutFiling = (location, text) => [
+  tiedInUs(location) && 'They may start only once this company has filed its petition for them. Before that the US Department of Labor has up to seven working days, and a check that the offer names comes on top. When the offer names no day for the filing and it or their messages speak of a visa, the reply asks for that day in writing, and for a start after it when the days are few. When neither speaks of a visa, `questions_for_them` asks instead.',
+  tiedInUs(location) && /\bH-?1B\b/i.test(text) && 'What the petition for an H-1B costs, its lawyer included, is the company\u2019s to pay. When the offer wants any of it back, the reply asks to take that out, whoever ends the job, and never offers to pay it in some case. `lawyer_questions` asks about it.',
+  tiedInUs(location) && 'The page counts these days and names those costs itself, so leave both out of `settle`.',
+].filter(Boolean).join(' ');
+
+/** How long they may stay once a job there has ended, where the page of the office says it. Each was read on 28 December 2026. */
+const AFTER_A_JOB = {
+  'united states': { why: 'After a job ends, the United States gives you up to 60 days, usually counted from the last day you were paid for, and fewer when your papers end sooner. So give me the earlier of the two days.', link: 'Read it at USCIS', href: 'https://www.uscis.gov/working-in-the-united-states/information-for-employers-and-employees/options-for-nonimmigrant-workers-following-termination-of-employment' },
+  netherlands: { why: 'After a job ends, a highly skilled migrant has up to three months to find a new one, counted from the day the contract ends, or up to six after two years with this permit. It is never longer than the permit itself, so give me the earlier of the two days.', link: 'Read it at the IND', href: 'https://ind.nl/en/residence-permits/work/highly-skilled-migrant' },
+  ireland: { why: 'After you are made redundant, you have up to six months to find a new job, when you tell the Department within four weeks. If your papers end sooner, give me that day.', link: 'Read it at the Department', href: 'https://enterprise.gov.ie/en/what-we-do/workplace-and-skills/employment-permits/redundancy/' },
+  germany: { why: 'After a job ends, the office can shorten your permit. At least six months then have to stay from the end of the job, but never more than the permit had. Give me the day in your papers, or the one the office wrote to you.', link: 'Read section 18', href: 'https://www.gesetze-im-internet.de/aufenthg_2004/__18.html' },
+};
+/** For somebody whose job has ended and whose permit went with it. Null where I have read no rule. */
+export const afterAJob = ({ name, needs }) => (needs && AFTER_A_JOB[bareCountry(countryOf(name)?.name ?? name)]) || null;
 
 /** They say they will file only after that last day. In words for the person, or null. */
 export const filesLate = (by, ends) => (by && ends && by > ends ? `They plan to file for your permit by ${dayWords(by)}, and its last day is ${dayWords(ends)}. That is ${daysFrom(ends, by)} ${daysFrom(ends, by) === 1 ? 'day' : 'days'} too late, so ask if they can file before it.` : null);

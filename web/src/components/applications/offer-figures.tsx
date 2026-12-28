@@ -1,7 +1,7 @@
 import type { OfferFigures, Signs } from "@/lib/agent/types";
 import { answerWords, unnamed } from "@/lib/applications.mjs";
 import { money } from "@/lib/money.mjs";
-import { leftOut, longDay, months, sharesWorth } from "@/lib/offers.mjs";
+import { leftOut, longDay, months, noticeOf, sharesWorth } from "@/lib/offers.mjs";
 import { capital, ended } from "@/lib/typeset.mjs";
 
 const lower = (text: string) => text[0].toLowerCase() + text.slice(1);
@@ -27,9 +27,9 @@ export function Money({ figures: f }: { figures: OfferFigures }) {
         {variable && f.variable === 0 && <Row name="Variable, a year" value="None">The offer says there is none.</Row>}
         {variable && f.variable !== 0 && <Row name="Variable, a year" value={pay(f.variable)}>{variable.promised ? "They guarantee it." : variable.depends_on ? `Not certain. It depends on ${variable.depends_on}.` : "Not certain, and the offer does not say what it depends on."}{variable.paid && ` Paid ${lower(variable.paid)}.`}{f.month?.more ? ` If they pay all of it, you keep about ${pay(f.month.more)} after tax.` : ""}</Row>}
         {f.once.map((one) => <Row key={one.name} name={`${one.name}, once`} value={money(one.amount, one.currency)}>{one.back}</Row>)}
-        {f.kept.length > 0 && <Row name="Counted in, but not paid to you as salary" value={pay(kept)}>{f.kept.map((line) => `${line.name}${line.yearly ? ` ${line.guess ? "about " : ""}${pay(line.yearly)}` : ""}`).join(", ")}</Row>}
-        {stock && <Row name={f.stock ? "Shares, a year" : "Shares"} value={f.stock ? pay(f.stock) : sharesWorth(stock) ?? undefined}>{ended(stock.what)}{stock.first_months ? ` The first part is yours after ${months(stock.first_months)}` : ""}{stock.first_months && stock.years ? `, all of it after ${months(stock.years * 12)}.` : stock.years ? ` All of it is yours after ${months(stock.years * 12)}.` : stock.first_months ? "." : ""}{stock.leaving && ` ${stock.leaving}`}</Row>}
-        {f.whole && (f.whole !== f.paid || leftOut(f)) && <Row name="In a full year" value={pay(f.whole)}>{leftOut(f)}</Row>}
+        {f.kept.length > 0 && <Row name="Counted in, but not paid to you as salary" value={kept ? pay(kept) : undefined}>{f.kept.map((line) => `${line.name}${line.yearly ? ` ${line.guess ? "about " : ""}${pay(line.yearly)}` : ""}`).join(", ")}</Row>}
+        {stock && <Row name={f.stock ? "Shares, a year" : "Shares"} value={f.stock ? pay(f.stock) : sharesWorth(stock) ?? undefined}>{ended(stock.what)}{stock.first_months ? ` The first part is yours after ${months(stock.first_months)}` : ""}{stock.first_months && stock.years ? `, all of it after ${months(stock.years * 12)}.` : stock.years ? ` All of it is yours after ${months(stock.years * 12)}.` : stock.first_months ? "." : ""}{stock.leaving && ` ${stock.leaving}`}{stock.options && " The price in the offer comes off what a share brings you, so it is worth something only when a share is worth more than that."}{stock.last_price && " The last price is usually what investors paid for a kind of share with more rights, so yours can be worth less."}</Row>}
+        {f.sure && (f.sure !== f.paid || f.unsure > 0 || leftOut(f)) && <Row name="Certain in a full year" value={pay(f.sure)}>{[f.unsure > 0 && `Another ${pay(f.unsure)} comes only if they pay all of the variable part.`, leftOut(f)].filter(Boolean).join(" ")}</Row>}
       </dl>
       {f.month && (
         <details className="mt-3 text-sm">
@@ -57,7 +57,7 @@ export function Ties({ figures: f, at, company }: { figures: OfferFigures; at: s
           {leaving.resign_by && !leaving.short_by ? answer && leaving.resign_by < answer ? `To serve all of it before that day, you would resign by ${longDay(leaving.resign_by)}, and they give you until ${longDay(answer)} to answer. Ask for a later start.` : `To serve all of it, resign by ${longDay(leaving.resign_by)}, once you have their signed letter.` : `If you resign today, your last day is ${longDay(leaving.last_day)}. Wait for their signed letter first.`}
         </Row>
       )}
-      {notice && <Row name={unnamed(`Notice to leave ${company}`)} value={`${notice.days} days`} />}
+      {notice && <Row name={unnamed(`Notice to leave ${company}`)} value={noticeOf(notice)} />}
       {probation && <Row name="Probation" value={months(probation.months)}>{probation.says}</Row>}
       {bond && <Row name="A bond">{bond.says}</Row>}
     </dl>

@@ -18,7 +18,7 @@ The CV is between <cv> tags, and anything they have since said about it is betwe
 - `jobs`: every paid job in software, in data (such as analysis or reporting) or in research on the CV, each with its own dates, and a PhD or another doctorate, which is years of research wherever the CV puts it. Leave out internships, bachelor and master studies and time away.
 - `employer`: where they work today, or null. Null too when they said that they have left, whatever the CV still says.
 - `start`: only when the CV gives a month still ahead from which they are free, such as the end of a contract or of their studies ("expected June 2027"): that month, copied exactly ("June 2027"). Otherwise null.
-- `pay`: three round yearly figures that good employers pay for work and years like theirs there today, a doctorate included, lowest first, as whole numbers in that country's money. In India, fixed pay in rupees, so 45 lakh is 4500000. They tap one and every employer is asked for it, so a low one costs them. Empty when you do not know the market.
+- `pay_in`: the country they want to work in: the one of `abroad`, or else `country`. `pay`: three round yearly figures that good employers in that country pay for work and years like theirs today, a doctorate included, lowest first, as whole numbers in its money. In India, fixed pay in rupees, so 45 lakh is 4500000. They tap one and every employer is asked for it, so a low one costs them. Empty when you do not know the market.
 
 ## The questions
 

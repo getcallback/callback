@@ -252,6 +252,7 @@ function Before({ plan, open }: { plan: Plan; open: boolean }) {
       <dl className="mt-1 space-y-3 text-sm">{plan.likely.map((q) => <div key={q.question}><dt className="font-semibold">{q.question}</dt><dd><WithGaps text={q.open_with} /></dd></div>)}</dl>
       <h4 className="mt-6 font-semibold">Ask them</h4>
       <ul className="rows text-sm">{plan.ask_them.map((q) => <li key={q}>{q}</li>)}</ul>
+      <p className="mt-6 text-sm">A fast heartbeat before you start is your body getting ready. You do not have to calm down first.</p>
     </FoldRow>
   );
 }

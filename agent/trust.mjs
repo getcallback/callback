@@ -79,7 +79,14 @@ const doubtsIt = ({ kind }) => Boolean(ALL_SIGNS[kind].fake) || /^(?:mailbox|wha
 /** Everything in the post that speaks against it. When they told me it is real, what made it look fake no longer counts. */
 export const signsOf = (entry) => { const all = allSigns(entry); return saidOf(entry) === 'real' ? all.filter((sign) => !doubtsIt(sign)) : all; };
 
-/** What the code matched, and what Claude noticed. One of each kind. */
+/** The gravest first: what no real employer does, then what a stranger could use against them, then what only says that nobody real is hiring. */
+const gravity = (sign) => (ALL_SIGNS[sign.kind].fake ? 0 : /^(?:papers|scam)$/.test(sign.kind) ? 1 : doubtsIt(sign) ? 2 : 3);
+
+const plain = (quote) => ` ${quote.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()} `;
+/** Whether the other signs already quote all of these words. */
+const isSaid = (quote, others) => !others.reduce((left, other) => (other.includes(left) ? '' : left.replace(other, ' ')), plain(quote)).trim();
+
+/** What the code matched, and what Claude noticed. One of each kind, the worst first. */
 function allSigns({ signs = [], read }) {
   const noticed = !read ? [] : [
     ['money', read.asks_for_money], [contactKind(read.off_platform_contact ?? ''), read.off_platform_contact], [SIGNS.filled.says.test(read.no_real_opening ?? '') ? 'filled' : 'pool', read.no_real_opening],
@@ -88,8 +95,9 @@ function allSigns({ signs = [], read }) {
   if (read?.employer_type === 'staffing_firm') noticed.push({ kind: 'recruiter', quote: null });
   const all = new Map();
   for (const sign of [...signs, ...noticed]) if (!all.has(sign.kind)) all.set(sign.kind, sign);
-  if (all.size > 1) all.delete('scam'); // the same thing, said less exactly
-  return [...all.values()];
+  const { quote } = all.get('scam') ?? {};
+  if (quote && isSaid(quote, [...all.values()].flatMap((sign) => (sign.kind !== 'scam' && sign.quote ? plain(sign.quote) : [])))) all.delete('scam'); // the same thing, said less exactly
+  return [...all.values()].sort((a, b) => gravity(a) - gravity(b));
 }
 
 /**
@@ -102,7 +110,8 @@ export function trustVerdict({ closed, url, company, page, signs = [], elsewhere
   const fake = [];
   const check = [];
   const say = ({ kind, quote }) => (quote ? `${ALL_SIGNS[kind].why}: "${quote}"` : ALL_SIGNS[kind].why);
-  const never = (sign) => ALL_SIGNS[sign.kind].fake || (!page.own && doubtsIt(sign));
+  // Papers can be a clumsy habit of a real employer. Their word that it is real leaves that warning.
+  const never = (sign) => ALL_SIGNS[sign.kind].fake || (!page.own && (doubtsIt(sign) || sign.kind === 'papers'));
   for (const sign of signs) (never(sign) ? fake : check).push(say(sign));
   // A stranger can copy a real post and add a fee to it. The employer's own page stays real, and the copy is worth knowing about.
   for (const sign of elsewhere) (never(sign) && !page.own ? fake : check).push(`Another copy of this post is different. ${say(sign)}`);

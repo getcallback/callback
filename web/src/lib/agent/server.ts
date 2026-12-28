@@ -128,12 +128,21 @@ type QuestionsModule = {
   answerQuestion(id: string, answer: { value: string; words?: string }, root: string): Promise<Question>;
   takeBack(id: string, root: string): Promise<boolean>;
   studyQuestion(application: Application, root: string): Question | null;
+  leaveOut(lines: string[], root: string): Promise<void>;
   toldOnForm(said: { question: string; options?: string[]; company: string; answer: string }, root: string): void;
   tellOnCv(said: { n: string; need: string | null; doubt: string | null; words: string }, root: string): Promise<Question>;
   putRight(line: { start: string; was: string; now: string }, root: string): Promise<unknown>;
   told(root: string): Told;
 };
 export const questions = () => agent<QuestionsModule>("questions");
+/** What to say beside an answer they typed that gives away pay they keep to themselves. Their words are saved also when this check fails. */
+export async function givesAway(question: string, answer: string): Promise<string | undefined> {
+  try {
+    return (await agent<{ givesAway(question: string, answer: string, root: string): string | null }>("letter")).givesAway(question, answer, callbackRoot()) ?? undefined;
+  } catch (err) {
+    console.error("The check of the pay they typed failed:", (err as Error).name);
+  }
+}
 export const habits = () => agent<{ keepEdit(edit: { key: string; what: string; company: string; before: string; after: string }, root: string): void }>("habits");
 
 /** The logo saved for each company, by its key. */

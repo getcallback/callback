@@ -23,7 +23,7 @@ const match = (fields, over = {}) => Object.fromEntries(matchFields({ fields, ki
 test("prepared answers come first, then the letter, then the profile", () => {
   const q = match([field("Why do you want to work here? *", { type: "textarea" }), field("Cover letter", { type: "textarea" }), field("First Name"), field("Last Name"), field("Email"), field("LinkedIn URL", { type: "url" }), field("Notice period in days", { type: "number" }), field("Company name")]);
   assert.deepEqual([q["Why do you want to work here? *"].value, q["Why do you want to work here? *"].from], ["Your forms are honest.", "kit"]);
-  assert.equal(q["Cover letter"].value, "Hi Acme team,\n\nI build test forms.\n\nAda Test Person");
+  assert.equal(q["Cover letter"].value, "Hi Acme team,\n\nI build test forms.\n\nKind regards,\nAda Test Person");
   assert.deepEqual([q["First Name"].value, q["Last Name"].value, q.Email.value], ["Ada", "Test Person", "ada@example.test"]);
   const doubted = { ...kit, letter_doubts: ["Rust"], answers: [{ ...kit.answers[0], doubts: ["Kafka"] }] };
   const [why, letter, email] = matchFields({ fields: [field("Why do you want to work here?"), field("Cover letter", { type: "textarea" }), field("Email")], kit: doubted, profile });
@@ -69,6 +69,12 @@ test("the pay they want is asked in many words, and where the job may pay more t
     const q = matchFields({ fields: [field(label)], kit: { ...kit, answers: [] }, profile: { ...profile, compensation: { target_range: "₹6 lakh", currency: "INR" } }, asks: "₹9 lakh a year" })[0];
     assert.deepEqual([q.value, q.suggestion], ["", "₹9 lakh a year"], label);
   }
+});
+
+test("an amount goes into a form in English the way English writes it", () => {
+  const goes = (goal, currency) => matchFields({ fields: [field("What is your expected salary?")], kit: { ...kit, answers: [] }, profile: { ...profile, compensation: { target_range: goal, currency } } })[0].value;
+  assert.deepEqual([goes("40.000 euros", "EUR"), goes("€40.000 to €45.000", "EUR"), goes("1.250.000 kr", "NOK")], ["40,000 euros", "€40,000 to €45,000", "1,250,000 kr"]);
+  for (const same of ["40,000 euros", "€62.5k", "40 000 euros"]) assert.equal(goes(same, "EUR"), same);
 });
 
 // The form is for a job without an application of its own, so all there is comes from the profile.
@@ -118,6 +124,12 @@ test("whether they need a visa is said only for a country they told me about", (
   const tied = { needs_sponsorship: true, authorized_in: ["Testland"], needs_visa_in: ["Testland"] };
   const asked = ["Are you authorized to work in Testland?", "Will you require visa sponsorship to work in Testland?", "Are you authorized to work in Testland for any employer?"];
   assert.deepEqual(asked.map((label) => answer(label, tied).value), ["", "Yes", ""]);
+  const inUs = (label) => { const q = answer(label, { authorized_in: ["United States"], needs_visa_in: ["United States"] }); return [q.value, q.note]; };
+  const [empty, usual] = inUs("Are you legally authorized to work in the US?");
+  assert.equal(empty, "");
+  assert.match(usual, /H-1B who have a job usually answer yes here.*If no job holds your visa now, you may not work until a new employer files.*lawyer/);
+  assert.deepEqual(inUs("Are you authorized to work for any employer in the United States?"), ["", "They ask about any employer, and your permit is for one employer only."]);
+  assert.deepEqual(["the US?", "the U.S.?", "the United States?"].map((where) => answer(`Are you legally authorized to work in ${where}`, { authorized_in: ["United States"], needs_visa_in: [] }).value), ["Yes", "Yes", "Yes"]);
   const both = matchFields({ fields: [visa, asked[0]].map((label) => field(label, { type: "radio", options: ["Yes", "No"] })), kit, profile: { ...profile, location: tied } });
   assert.deepEqual(both.map(({ value }) => value), ["Yes", ""], "their one country stands in both lists, and is still one");
   assert.deepEqual(asked.map((label) => answer(label, { authorized_in: [], needs_visa_in: [] }).value), ["", "", ""], "not told yet, so both are theirs");
@@ -155,6 +167,19 @@ test("consent boxes, other files and questions for AI tools are never filled", (
   assert.equal(q.Portfolio.by_hand, "file");
   assert.equal(q["Resume/CV"], undefined, "the CV has its own place on the page");
   assert.deepEqual([q[trap].value, q[trap].why], ["", "ai"]);
+});
+
+test("a question or a rule about AI in this application gets nothing I wrote, and keeps what they typed", () => {
+  const [why, own, letter] = ["Why Acme? (Do not use AI)", "Do you confirm that you used only your own words?", "Cover letter, written without AI"];
+  const answers = [{ question: why, answer: "Your forms are honest.", options: [] }, { question: own, answer: "Yes", options: ["Yes", "No"] }];
+  const fields = [field(why, { type: "textarea" }), field(own, { type: "select", options: ["Yes", "No"] }), field(letter, { type: "file" }), field("I agree that I did this without AI", { type: "checkbox" })];
+  const q = match(fields, { kit: { ...kit, answers } });
+  for (const one of Object.values(q)) assert.deepEqual([one.value, one.suggestion, one.letter, one.why], ["", undefined, undefined, "ai_rule"], one.label);
+  assert.deepEqual(fillValues({ questions: [{ ...q[why], value: "Written by me", from: "kit" }], profile }), {}, "the last gate holds it back too");
+  const typed = matchFields({ fields, profile, kit: { ...kit, answers: [answers[0], { ...answers[1], answer: "No", from_you: true }] } });
+  assert.deepEqual([typed[1].value, fillValues({ questions: typed, profile })], ["No", { [own]: "No" }]);
+  const [under] = matchFields({ fields: [field("Why Acme?")], profile, kit: { ...kit, answers: [{ question: "Why Acme?", answer: "", needs_you: true, note: "This is about AI.", options: [] }] } });
+  assert.deepEqual([under.value, under.note], ["", "This is about AI."], "the rule stood in the small text, which a form that is open does not show me");
 });
 
 test("an answer has to fit its field", () => {
@@ -232,6 +257,12 @@ test("a start they gave as a month answers when they can start, and never a fiel
   const left = { ...profile, cover_letter: { notice_period_days: 0, start_from: "March 2027" } };
   const asked = match([field("When can you start?"), field("Notice period"), field("Notice period (days)", { type: "number" }), field("Your notice period", { type: "select", options: ["Immediate", "30 days"] })], { profile: left });
   assert.deepEqual(Object.values(asked).map(({ value }) => value), ["March 2027", "None", "0", ""], "with no job to leave there is no notice, and the start is still the day they said");
+});
+
+test("a notice they gave with a condition is written in their words, and a list or a number takes its days", () => {
+  const said = "three months to the end of a month";
+  const asked = match([field("Notice period"), field("When can you start?"), field("Notice period (days)", { type: "number" }), field("Your notice period", { type: "select", options: ["1 month", "3 months"] }), field("Earliest start date", { type: "date" })], { profile: { ...profile, cover_letter: { notice_period_days: 90, start_from: said } } });
+  assert.deepEqual(Object.values(asked).map(({ value }) => value), [said, said, "90", "3 months", ""]);
 });
 
 test("a box for a number gets their notice only where the form says what it counts", () => {

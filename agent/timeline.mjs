@@ -201,7 +201,8 @@ export function nextMessage({ status, entry, kit, offer = null, today }) {
     if (day > today) return sooner;
     // On the day itself, an answer about the time or the place is no thank-you.
     const after = sent.filter(({ date, notes }) => date > day || (date === day && (!notes || notes === THANKS)));
-    if (!after.length && today <= plus(day, THANKS_WITHIN)) return { purpose: 'thank_you', on: day, why: 'Send it within a day. Name one thing you talked about.' };
+    const alone = kit.interview?.on === day && kit.interview.round === 'recorded'; // nobody was in the room to thank
+    if (!alone && !after.length && today <= plus(day, THANKS_WITHIN)) return { purpose: 'thank_you', on: day, why: 'Send it within a day. Name one thing you talked about.' };
     return sooner ?? promise ?? (kit.test?.sent > day ? askTest() : ask(day, after, 'You can ask for news after an interview.', week));
   }
   return null;

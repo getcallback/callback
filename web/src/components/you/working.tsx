@@ -11,7 +11,7 @@ const SCORES = {
 const range = (band: string) => band.replace(/^>=(.+)/, "$1 or more").replace(/^</, "under ").replace("-", " to ");
 
 const STOPS = {
-  sent: { says: "Most of your applications stop before anyone has spoken to you.", then: "So it is about which jobs you pick and what the top of your CV shows, and not about how you interview.", href: "/jobs", go: "See the jobs that fit best" },
+  sent: { says: "Most of your applications stop before anyone has spoken to you.", then: "This happens to many people, and it is not about how you interview. What you can change is which jobs you pick and what the top of your CV shows.", href: "/jobs", go: "See the jobs that fit best" },
   call: { says: "Your CV gets you the first call, and most stop there.", then: "So your CV works. Practise the first call.", href: "/interviews", go: "Practise the first call" },
   rounds: { says: "You reach the later rounds, and few of them end in an offer.", then: "So your CV and your first calls work. Go over the last rounds with me, and practise the kind that went worst.", href: "/interviews", go: "Go over an interview" },
 };

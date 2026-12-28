@@ -84,7 +84,7 @@ export function today({ applications, jobs, looks = null, daily = true, now = Da
   const when = (day) => ({ [localToday(new Date(now))]: 'today', [tomorrow]: 'tomorrow' })[day] ?? `on ${dayWords(day)}`;
   const meets = (a) => `${when(a.interview_on)}${a.interview_at ? ` at ${atWords(a.interview_at, a.interview_there)}` : ''}`;
   const at = (stage) => applications.filter((entry) => entry.stage === stage);
-  const offers = at('offer').filter((entry) => !/hired/i.test(entry.status) && !entry.wrote && !entry.due && !entry.scam);
+  const offers = at('offer').filter((entry) => !/hired/i.test(entry.status) && !entry.wrote && !entry.due && !entry.scam && !(entry.signed_with && entry.keeps));
   /** What was sent about an offer, once it is the company's turn. It has nothing for them to do until its last day, so it goes under what does. */
   const answered = (a) => (a.offer ? offerWait(a, new Date(now)) : null);
   // The day is in the title, so an offer I spoke of before is spoken of again when its day comes.
@@ -113,8 +113,8 @@ export function today({ applications, jobs, looks = null, daily = true, now = Da
   const tests = settled.filter((entry) => entry.test && !offers.includes(entry)).sort((x, y) => (x.test.hours_left ?? Infinity) - (y.test.hours_left ?? Infinity));
   const write = (a) => {
     const [unwritten, written, about] = WRITE[a.message.purpose](a);
-    // The title of an offer says already that they wait.
-    const waits = a.stage === 'offer' ? a.waits?.since && `${a.waits.since}.` : a.waits?.line;
+    // The title of an offer says already that they wait, and nobody waits for a thank-you.
+    const waits = a.message.purpose === 'thank_you' ? null : a.stage === 'offer' ? a.waits?.since && `${a.waits.since}.` : a.waits?.line;
     return { ...step(a.message.purpose.replace('_', '-'), a.drafted ? written : unwritten, [waits, a.message.why].filter(Boolean).join(' '), a.drafted ? 'Read your message and send it' : a.next === DO_TEST ? BUTTON[a.message.purpose] : a.next, `/applications/${a.n}#next`, a.company, which(a, about)), ...(a.message.passed && { passed: true }) };
   };
   // They wait for this one, so it goes before what comes later with them. On the day itself, the interview goes first, and so does a test before a note that can wait an hour.
@@ -146,6 +146,11 @@ export function today({ applications, jobs, looks = null, daily = true, now = Da
   steps.push(...meetings.filter((a) => !pressing.includes(a)).flatMap(meet));
   const alone = settled.filter((a) => !a.test && !meeting(a) && (a.owes || (a.due && FIRST.test(a.message.purpose) && !lapsed(a, localToday(new Date(now))))));
   steps.push(...alone.map((a) => (a.owes ? answer(a) : write(a))), ...tests.filter((a) => !hasty.includes(a) && !meetings.includes(a)).flatMap((a) => withAnswer(a, doTest(a))), ...(many ? [] : news.map(write)));
+  // The note they owe goes first, because it says that this is coming.
+  for (const a of settled.filter((one) => one.promised?.length && !(one.owes || (one.due && FIRST.test(one.message.purpose))))) {
+    const by = a.promised.map((one) => one.by).filter(Boolean).sort()[0];
+    steps.push(step('promise', `You promised ${a.company} something${by ? ` ${by < localToday(new Date(now)) ? `by ${dayWords(by)}, and that day has gone` : `by ${when(by).replace(/^on /, '')}`}` : ''}.`, a.promised.map(({ what }) => (/[.!?]$/.test(what) ? what : `${what}.`)).join(' '), 'See what you promised', `/applications/${a.n}#next`, a.company, which(a, by ? `Promised by ${dayWords(by)}` : 'Something you promised')));
+  }
   // One at a time, and the next comes once this one is sent.
   const { company, title, n, person } = applications.find((entry) => entry.person) ?? {};
   if (person) steps.push(step('person', `Write to ${person.name} at ${company}.`, `${person.after ? 'The first person has not answered. ' : ''}You applied for ${title}, and a short note to the right person gets it read. ${person.written ? 'I wrote it.' : 'I write it when you ask.'}`, person.written ? 'Read your message and send it' : 'See who it is', `/applications/${n}#follow-up`, company, [`A note to ${person.name}`, person.title].filter(Boolean).join(', ')));
@@ -337,7 +342,7 @@ function putAsideSince(root, day, applications) {
   const names = [...new Set(those.map((a) => a.company))];
   return {
     numbers: those.map((a) => a.n), title: `I moved ${names.length > 3 ? `${those.length} applications` : and.format(names)} to “No answer”.`,
-    why: `A month went by without a word. If ${names.length === 1 ? 'they write' : 'one of them writes'}, paste it here and it comes back.`,
+    why: `A month went by without a word. Many companies never answer, so it says little about you. If ${names.length === 1 ? 'they write' : 'one of them writes'}, paste it here and it comes back.`,
   };
 }
 

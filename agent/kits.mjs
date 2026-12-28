@@ -119,14 +119,17 @@ export function fromLastTime(answers, root) {
 const HEARD = /\b(?:how|where) did you (?:first )?(?:hear|learn|find|see|come across)\b/i;
 const BOARDS = { 'linkedin.com': 'LinkedIn', 'naukri.com': 'Naukri', 'instahyre.com': 'Instahyre', 'cutshort.io': 'Cutshort', 'wellfound.com': 'Wellfound', 'indeed.com': 'Indeed', 'himalayas.app': 'Himalayas' };
 
-/** "How did you hear about us?" is not a question for them: I found the job, so I know where. */
-export function whereFound(answers, { own, url }) {
-  const board = Object.entries(BOARDS).find(([site]) => URL.canParse(url) && new URL(url).hostname.endsWith(site))?.[1];
-  const fits = own ? /career|(company|your) (web ?)?site/i : board && new RegExp(board, 'i');
+const siteOf = (link) => (URL.canParse(link) ? new URL(link).hostname.split('.').slice(-2).join('.') : null);
+
+/** "How did you hear about us?" is not a question for them when I found the job: I know where. A job they brought (`added`) they heard of somewhere else. `listing`: where I found it, when the employer's own page took its place since. */
+export function whereFound(answers, { own, url, listing = url, added = false }) {
+  const board = BOARDS[siteOf(listing)];
+  const careers = own && siteOf(listing) === siteOf(url);
+  const fits = added ? null : careers ? /career|(company|your) (web ?)?site/i : board && new RegExp(board, 'i');
   if (!fits) return answers;
   return answers.map((a) => {
     if (a.answer || !HEARD.test(a.question)) return a;
-    const answer = a.options?.length ? a.options.find((option) => fits.test(option)) : own ? 'On your careers page' : `On ${board}`;
+    const answer = a.options?.length ? a.options.find((option) => fits.test(option)) : careers ? 'On your careers page' : `On ${board}`;
     return answer ? { ...a, answer, needs_you: false } : a;
   });
 }

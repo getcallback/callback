@@ -14,7 +14,7 @@ import { chosen, unnamed } from "@/lib/applications.mjs";
 import { cn } from "@/lib/cn";
 import { dayWords, midSentence } from "@/lib/interviews/words.mjs";
 import { Band, send, today } from "./band";
-import { longDay } from "@/lib/offers.mjs";
+import { dayOff, longDay } from "@/lib/offers.mjs";
 import { Looking } from "@/components/today/looking";
 import { Copy } from "./words";
 
@@ -75,6 +75,7 @@ export function Settle({ n, settling: s }: { n: string; settling: Settling }) {
           <div className="flex flex-wrap gap-x-10 gap-y-4 pt-3">{askNotice}{askStart}</div>
         </details>
       ) : askStart)}</Now>
+      {s.start_on && s.start_on >= today() && dayOff(s.start_on) && <p className="max-w-reading text-quiet">{unnamed(`${longDay(s.start_on)} is ${dayOff(s.start_on)}. Ask ${s.company} on which day they expect you.`)}</p>}
       <div>
         {s.letters.map((letter) => <Part key={letter.id} id={letter.id} title={letter.name} open={letter.id === (s.gap !== null && s.gap < 0 ? "start" : "resign")}><Letter letter={letter} /></Part>)}
         {s.stage === "start" && (s.plan || !over90(s)) && <Plan n={n} s={s} />}

@@ -20,6 +20,7 @@ import { marketRules } from './market.mjs';
 import { payTalk } from './pay-range.mjs';
 import { approvedCv, hidePrivatePay, privatePay, profileSections, readProfile, theirPay, voice, wherePerson } from './person.mjs';
 import { list, shape } from './schema.mjs';
+import { askAboutFiling } from './sponsor.mjs';
 import { dayWords, daysFrom, plus, workingDayAfter } from './timeline.mjs';
 import { knownOf, theirWords } from './told.mjs';
 
@@ -49,6 +50,7 @@ export async function readOffer({ company, title, offer, stated = null, place = 
   const notice = keeps ? null : letters?.notice_period_days ?? null;
   const free = leaving(null, notice, undefined, ruleCountry(location?.country));
   const script = hidePrivatePay(profileSections(['Your Negotiation Scripts']));
+  const filing = keeps ? '' : askAboutFiling(location, `${offer}\n${wrote}`);
   const where = [place && `Their post said the job is here: ${place}.`, wherePerson().cities.length && `The engineer looks for work in: ${wherePerson().cities.join(', ')}.`].filter(Boolean).join(' ');
   const own = theirWords(hidePrivatePay(knownOf()));
   /** Everything the reply may take a number from. */
@@ -59,7 +61,7 @@ export async function readOffer({ company, title, offer, stated = null, place = 
   const data = await ask({
     task: 'offer', schema: OFFER_SCHEMA,
     system: `${readFileSync(PROMPT, 'utf8')}\n\n<their_voice>\n${voice()}\n</their_voice>\n\n<negotiation_script>\n${script}\n</negotiation_script>\n\n${marketRules('offer')}`,
-    prompt: `${title} at ${whoHires(company)}. The engineer, who signs the reply, is ${approvedCv()?.candidate?.name ?? 'not named'}.\n\n${wrote && `${within('they_wrote_before', wrote)}\n\n`}<promised>\n${promised || 'Nothing noted.'}\n</promised>\n\n${stated ? `Their post said it pays: ${stated}.\n\n` : ''}${where && `${where}\n\n`}${asks ? `They ask this company for ${asks.words}. That figure stands in place of the one in the script.\n\n` : ''}${proof.length ? `<their_proof>\n${proof.join('\n')}\n</their_proof>\n\n` : ''}${within('offer', offer)}${free ? `\n\nIf they resign today, their last day where they work now is ${free.last_day}. When the offer starts on that day or before it, the reply asks to move the start date. Name both dates in it and do not count the days between them, because code does that beside it. Their notice there is ${notice} days. When the offer gives them so long to answer that a start after serving it is no longer possible, the reply asks for a start at least ${notice} days after the day they sign, and names no day of its own.` : ''}${notice === 0 ? '\n\nThey have no job to leave, so say nothing about resigning or serving a notice there.' : ''}${keeps ? '\n\nThey work at this company now, and it offers this so that they stay. They never applied for it, and there is no first day, no notice and no resignation to speak of.' : ''}${letters?.start_from && !keeps ? `\n\nThey can start from then, in their own words: "${letters.start_from}". When the offer starts before that, the reply asks to move the start date.` : ''}${location?.permit_ends ? `\n\nThe last day of the work permit they have now is ${dayWords(location.permit_ends)} ${location.permit_ends.slice(0, 4)}. When the offer does not say by which day the company files for the next one, \`questions_for_them\` asks for that day.` : ''}`,
+    prompt: `${title} at ${whoHires(company)}. The engineer, who signs the reply, is ${approvedCv()?.candidate?.name ?? 'not named'}.\n\n${wrote && `${within('they_wrote_before', wrote)}\n\n`}<promised>\n${promised || 'Nothing noted.'}\n</promised>\n\n${stated ? `Their post said it pays: ${stated}.\n\n` : ''}${where && `${where}\n\n`}${asks ? `They ask this company for ${asks.words}. That figure stands in place of the one in the script.\n\n` : ''}${proof.length ? `<their_proof>\n${proof.join('\n')}\n</their_proof>\n\n` : ''}${within('offer', offer)}${free ? `\n\nIf they resign today, their last day where they work now is ${free.last_day}. When the offer starts on that day or before it, the reply asks to move the start date. Name both dates in it and do not count the days between them, because code does that beside it. Their notice there is ${notice} days. When the offer gives them so long to answer that a start after serving it is no longer possible, the reply asks for a start at least ${notice} days after the day they sign, and names no day of its own.` : ''}${notice === 0 ? '\n\nThey have no job to leave, so say nothing about resigning or serving a notice there.' : ''}${keeps ? '\n\nThey work at this company now, and it offers this so that they stay. They never applied for it, and there is no first day, no notice and no resignation to speak of.' : ''}${letters?.start_from && !keeps ? `\n\nWhen they can start, in their own words: "${letters.start_from}". When the offer starts before that, the reply asks to move the start date.` : ''}${location?.permit_ends ? `\n\nThe last day of the work permit they have now is ${dayWords(location.permit_ends)} ${location.permit_ends.slice(0, 4)}.${filing ? '' : ' When the offer does not say by which day the company files for the next one, \`questions_for_them\` asks for that day.'}` : ''}${filing && `\n\n${filing}`}`,
     check: (d) => problems(
       inventedQuote(d.clauses.map((c) => c.quote), offer), leakedPay([...d.settle.map(({ what }) => what), ...d.questions_for_them].join('\n'), secret),
       // Every amount they read is one somebody stated. A sum of mine could be wrong, and the page has the sums that code made.
@@ -75,9 +77,9 @@ export async function readOffer({ company, title, offer, stated = null, place = 
   return { ...data, reply, doubts: toSettle(reply, known).filter((one) => !(/^\d+ \p{L}+$/u.test(one) && terms.includes(` ${one}`))) };
 }
 
-/** What another offer pays, in words they can say to a company, and never who made it. */
-const pays = ({ fixed, whole, currency, stock_terms: shares }) => [
-  fixed && `${sayMoney(fixed, currency)} fixed a year`, whole && whole !== fixed && `${sayMoney(whole, currency)} in a full year`, shares?.value && `shares worth ${sayMoney(shares.value.amount, shares.value.currency)}${shares.years ? ` over ${shares.years} years` : ''}`,
+/** What another offer pays for certain, in words they can say to a company, and never who made it. */
+const pays = ({ fixed, sure, currency, stock_terms: shares }) => [
+  fixed && `${sayMoney(fixed, currency)} fixed a year`, sure && sure !== fixed && `${sayMoney(sure, currency)} in a full year`, shares?.value && `shares worth ${sayMoney(shares.value.amount, shares.value.currency)}${shares.years ? ` over ${shares.years} years` : ''}`,
 ].filter(Boolean).join(', ');
 /** The offers of other companies that still stand. A second offer from the same one is no reason to give it. */
 const elsewhere = (applications, n, ...today) => { const here = applications.find((a) => a.n === n)?.company; return openOffers(applications, n, ...today).filter((a) => a.company !== here); };
@@ -90,7 +92,7 @@ export const inHand = (applications, except = null) => toMention(applications, e
 export function reasonToGive({ n, offer }, applications) {
   const here = offer?.figures;
   const more = ({ figures }, part) => (here && figures.currency === here.currency && here[part] && figures[part] > here[part] ? figures[part] : null);
-  return toMention(applications, n).map(({ n: other, company, offer: held }) => ({ n: other, company, better: (held && pays({ currency: held.figures.currency, fixed: more(held, 'fixed'), whole: more(held, 'whole') })) || null, by: held ? more(held, 'fixed') ?? more(held, 'whole') ?? 0 : 0 }))
+  return toMention(applications, n).map(({ n: other, company, offer: held }) => ({ n: other, company, better: (held && pays({ currency: held.figures.currency, fixed: more(held, 'fixed'), sure: more(held, 'sure') })) || null, by: held ? more(held, 'fixed') ?? more(held, 'sure') ?? 0 : 0 }))
     .sort((a, b) => b.by - a.by).map(({ by, ...reason }) => reason)[0] ?? null;
 }
 

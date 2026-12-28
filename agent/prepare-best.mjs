@@ -5,6 +5,7 @@ import { loadPost, postChangedAt } from './job-reads.mjs';
 import { loadJobs, viewOf } from './jobs.mjs';
 import { holdsUp, loadKit } from './kits.mjs';
 import { yearsOfExperience } from './person.mjs';
+import { isFresh } from './quality.mjs';
 import { WORTH_APPLYING } from './score.mjs';
 import { addWork, listWork, startWorker } from './work.mjs';
 
@@ -29,7 +30,8 @@ export function prepareBest({ limit = 25, root = getCallbackRoot(), start = star
   const started = (job) => asked.some((item) => job.ids.includes(item.subject) && !(item.final && changed(job, item))) || Boolean(job.tracked?.report && isStarted(loadKit(job.tracked.report, root)));
   // A job I could not find at the employer waits for the person to say so.
   const good = loadJobs(root, { years: yearsOfExperience() }).filter((job) => viewOf(job) === 'best' && job.trust.verdict === 'verified' && job.score >= WORTH_APPLYING && !(job.read?.closes_on < today));
-  good.sort((a, b) => Boolean(b.closing) - Boolean(a.closing));
+  // Employers choose among the people who came in the first days. All of these are good, so a new one goes before an older one with a better score.
+  good.sort((a, b) => Boolean(b.closing) - Boolean(a.closing) || isFresh(b) - isFresh(a));
   // Started jobs take their company's first turn, so its second job waits for the other companies.
   const picked = onePerCompanyFirst([...good.filter(started), ...good.filter((job) => !started(job))]).filter((job) => !started(job) && loadPost(job.id, root)).slice(0, limit);
   for (const job of picked) addWork({ kind: 'prepare', subject: job.id, label: `${job.company}: application`, input: { auto: true } }, root);

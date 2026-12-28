@@ -7,11 +7,13 @@ export type ApplyQuestion = {
   /** The prepared answer it was matched to, when the words differ. */
   matched?: string;
   /** The page asks the user for this one. */
-  yours: boolean; why?: "personal" | "ai" | "fit" | "unread"; suggestion?: string; fits?: boolean;
+  yours: boolean; why?: "personal" | "ai" | "ai_rule" | "fit" | "unread"; suggestion?: string; fits?: boolean;
   /** Why it is empty, or what they told me that answers it. */
   note?: string;
   /** What in it I cannot find in their history. */
   doubts?: Doubt[];
+  /** What they typed gives away pay they keep to themselves. */
+  caution?: string;
   /** The form cannot be filled without it. */
   must?: boolean;
   by_hand?: "file" | "consent";

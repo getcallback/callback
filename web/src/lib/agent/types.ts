@@ -88,6 +88,8 @@ export type Application = {
   score: number | null; words: string | null; rescored: Rescored; stage: Stage; next: string; has_cv: boolean; unanswered: number;
   /** The next move is the user's. */
   yours: boolean;
+  /** What they promised the company and have not done yet. */
+  promised: NonNullable<Kit["promised"]>;
   /** The study said to wait or to skip it. */
   doubt: boolean;
   /** The full study said to leave this one. */
@@ -149,7 +151,7 @@ export type Application = {
   /** "Closes tomorrow", when the last day to apply is within a week. */
   closing: string | null;
   /** An offer I have read: its pay, how many promises it does not repeat, and what changed since the version before. */
-  offer: { figures: OfferFigures; /** What they have now, when it is from where they work. */ now?: { role: string | null; pay: string | null }; not_written: number; /** Their first answer to it has gone out, whatever came back since. */ answered: boolean; /** They asked something about it that has no answer yet. */ asked: boolean; changes: { what: string; why: string; state: string }[] | null } | null;
+  offer: { figures: OfferFigures; /** What they have now, when it is from where they work. */ now?: { role: string | null; pay: string | null }; not_written: number; /** Their first answer to it has gone out, whatever came back since. */ answered: boolean; /** They asked something about it that has no answer yet. */ asked: boolean; changes: { what: string; why: string; state: string }[] | null; /** What I work out myself for them to settle: their permit, and a project of their own. */ points: { what: string; why: string; link?: { name: string; url: string } }[] } | null;
   /** I am going through their offer. */
   reading: boolean;
   /** The day they want an answer to the offer, from it or from the message that came with it. */
@@ -159,7 +161,7 @@ export type Application = {
 type Quoted = { quote: string };
 /** An offer taken apart by `offerFigures` in agent/ctc.mjs: yearly sums, the month, and the dates. */
 export type OfferFigures = {
-  currency: string | null; total: ({ amount: number } & Quoted) | null; paid: number | null; /** The fixed pay as the offer counts it, with what is never paid as salary. */ fixed: number | null; variable: number | null; stock: number | null; whole: number | null; missing: number;
+  currency: string | null; total: ({ amount: number } & Quoted) | null; paid: number | null; /** The fixed pay as the offer counts it, with what is never paid as salary. */ fixed: number | null; variable: number | null; stock: number | null; /** All they may pay. `sure` is without the part they may decide not to pay, which is `unsure`. */ whole: number | null; sure: number | null; unsure: number; missing: number;
   kept: ({ kind: string; name: string; counted: string; yearly: number | null; /** The offer gives no figure, so I worked one out. */ guess: boolean } & Quoted)[];
   month: { low: number; high: number; more: number | null; assumed: string[] } | null;
   variable_terms: { promised: boolean; paid: string | null; depends_on: string | null } | null;
@@ -167,6 +169,7 @@ export type OfferFigures = {
   stock_terms: { what: string; in_total: boolean; years: number | null; first_months: number | null; leaving: string | null; /** The whole grant, in the currency the offer states it in. */ value: { amount: number; currency: string } | null; /** These five are not on an offer read before I looked for them. The last three are the words of the offer, or null when it does not say. */ options?: boolean; listed?: boolean; of_all?: string | null; price?: string | null; last_price?: string | null } | null;
   start_on: string | null; answer_by: string | null; notice: ({ days: number } & Quoted) | null; probation: ({ months: number; says: string } & Quoted) | null; bond: ({ says: string } & Quoted) | null; place: string | null;
   leaving: { mine: number; last_day: string; resign_by: string | null; short_by: number } | null;
+  /** What it ties them to, in the words of my reading. Null when I found no clause on it. */ terms: Record<"compete" | "on_call" | "own_work", string | null>;
 };
 
 /** Warning signs across the interviews with one company. */
@@ -179,9 +182,9 @@ export type Message = { subject: string | null; body: string; doubts?: Doubt[]; 
 
 /** What a company wrote, as I read it. `kept` once the user saved what it sets. */
 export type Reply = {
-  at: string; /** The day the message itself names as its own. */ dated?: string | null; text: string; from: string | null; kind: "interview" | "test" | "offer" | "rejection" | "question" | "receipt" | "other"; /** Not on one read before I looked for it. */ scam?: boolean; /** Somebody else wrote it in their name. */ posed?: boolean; status: string | null; meaning: string; quote: string;
+  at: string; /** The day the message itself names as its own. */ dated?: string | null; text: string; from: string | null; /** The name under it. Not on one read before I looked for it. */ signed?: string | null; kind: "interview" | "test" | "offer" | "rejection" | "question" | "receipt" | "other"; /** Not on one read before I looked for it. */ scam?: boolean; /** Somebody else wrote it in their name. */ posed?: boolean; status: string | null; meaning: string; quote: string;
   interview: Interview | null; test: { what: string; hand_in: string | null; on: string | null; at: string | null } | null;
-  /** The first day at work they say is settled, when it is not the one I have. */ start_on?: { on: string; quote: string }; hear_by: string | null; answer_by?: string | null; answer_at?: string | null; asks: string[]; /** What in it goes against their limits, in sentences. */ against?: string[]; answer: boolean; clash: string | null; kept: string | null; /** A clear no, saved as it came. */ by_itself?: true;
+  /** The first day at work they say is settled, when it is not the one I have. */ start_on?: { on: string; quote: string }; hear_by: string | null; answer_by?: string | null; answer_at?: string | null; asks: string[]; /** What in it goes against their limits, in sentences. */ against?: string[]; answer: boolean; clash: string | null; kept: string | null; /** A clear no, saved as it came. */ by_itself?: true; /** What a no says about how it ended. Not on one read before I asked. */ ended?: { talked: boolean; reason: string | null; quote: string | null };
 };
 export type Interview = { on: string | null; at: string | null; starts: string | null; /** The time zone it was set in. Not on one saved before I kept it. */ zone?: string; /** As `interview_there` of an application. */ there?: string | null; minutes: number | null; link: string | null; round: string | null; round_name: string | null; with: string[]; /** Their sentences about what happens in it. Not on one read before I kept them. */ says?: string[]; notes: string[]; /** They took it off and named no new day. */ off?: boolean; /** None of the times they offered works. */ none?: boolean };
 type TestPlan = { win: string; steps: { do: string; minutes: number }[]; leave_out: string[]; ask_first: string[]; explain: string[] };
@@ -199,7 +202,7 @@ export type Evaluation = {
   role: Record<"domain" | "function" | "seniority" | "team" | "place", string>;
   where?: { quote: string | null; countries: string[]; permission: "offered" | "refused" | null; permission_quote: string | null }; work_auth?: "sponsors" | "not_needed" | "unstated" | "no_sponsorship"; /** What a public list says about the employer. */ visa_record?: string | null;
   needs: { need: string; quote: string; importance: "must" | "should" | "nice"; match: "strong" | "partial" | "none"; proof: string | null }[];
-  gaps: { gap: string; answer: string }[]; strengths: string[]; level_plan: string; pay: { stated: string | null; market: string; ask: string; /** What it pays, when that is above what they plan to ask for. */ more?: string | null }; cv_plan: string[];
+  gaps: { gap: string; answer: string }[]; strengths: string[]; level_plan: string; pay: { stated: string | null; market: string; /** What it pays, when that is above what they plan to ask for. */ more?: string | null }; cv_plan: string[];
   interview: { rounds: string[]; questions: { question: string; why: string; use: string }[] };
   legitimacy: { tier: string; signals: string[]; doubt?: { about: "employer" | "closed"; what: string } | null };
   /** What I looked at myself on the day of the study. */
@@ -216,11 +219,11 @@ export type Review = {
 export type Kit = {
   n: string; at: string; job_id: string; url: string; company: string; title: string; evaluation?: Evaluation; research?: Record<string, Fact[]>;
   cv?: { json: string; html: string; pdf: string; fill: number | null; polish: string | null; asks: { need: string; line: string | null }[]; left_out: { what: string; why: string }[]; /** What the CV does not say about a work permit, for them alone. Added when the page is shown. */ permit_note?: string | null; /** What it does say. */ permit_line?: string | null; new_wording?: string[]; /** Lines they said are not true of them. The application waits for a CV without them. */ untrue?: { line: string; instead: string | null }[]; /** What they told me about a gap or a doubt. `done`: this CV was written with it. */ told?: { about: string; words: string; done?: boolean; gone?: boolean }[]; review?: Review };
-  interview_on?: string | null; track?: string; told_rounds?: string; letter?: string; /** Claims in it that their history does not hold. */ letter_doubts?: Doubt[]; /** What I added to it about where they may work, as the CV says it. */ letter_permit?: string | null; /** Their form had no place for it. */ letter_unasked?: boolean; answers?: { question: string; answer: string; needs_you: boolean; note?: string; doubts?: Doubt[]; from_you?: boolean; from_last?: boolean; options: string[] }[]; real_questions?: boolean; /** I have had their form open since. */ form_read?: boolean;
+  interview_on?: string | null; track?: string; told_rounds?: string; letter?: string; /** Claims in it that their history does not hold. */ letter_doubts?: Doubt[]; /** What I added to it about where they may work, as the CV says it. */ letter_permit?: string | null; /** Their form had no place for it. */ letter_unasked?: boolean; answers?: { question: string; answer: string; needs_you: boolean; note?: string; doubts?: Doubt[]; /** It gives away pay they keep to themselves. */ caution?: string; from_you?: boolean; from_last?: boolean; options: string[] }[]; real_questions?: boolean; /** I have had their form open since. */ form_read?: boolean;
   settle?: { plan?: FirstDays };
   /** Who to write to there. `at`: when I looked, or null when they only named somebody themselves. */ people?: { at: string | null; found: Found[] };
   /** What was there before I wrote the letter and answers again. `back`: they went back to the older ones, so these are the new ones. */ letter_before?: { letter: string; answers?: { question: string; answer?: string }[]; on: string; back: boolean; /** What they asked for that nothing about them shows is true. */ left_out?: string[] };
-  messages?: Message[]; replies?: Reply[]; interview?: Interview | null; /** The interview they had before that one. */ met?: { on: string; round: string | null; round_name: string | null; with: string[] } | null; hear_by?: string | null; /** What going over the interview of that day showed. */ review?: { on: string; thank_you: string[] }; outcome?: { stage: string | null; reason: string; said: string | null; at: string; /** I moved it there after a month without a word. */ by_itself?: true };
+  messages?: Message[]; replies?: Reply[]; interview?: Interview | null; /** The interview they had before that one. */ met?: { on: string; round: string | null; round_name: string | null; with: string[] } | null; hear_by?: string | null; /** What going over the interview of that day showed. */ review?: { on: string; thank_you: string[] }; /** What they told a company they would send or do. It stays until `done`, the day they did. */ promised?: { what: string; by: string | null; on: string; done: string | null }[]; outcome?: { stage: string | null; reason: string; said: string | null; at: string; /** I moved it there after a month without a word. */ by_itself?: true };
   test?: { what: string; hand_in: string | null; on: string | null; at: string | null; plan: TestPlan | null; sent: string | null; /** All of their task, and whether they allow AI on it, as the person gave them for the check. */ brief?: string; ai?: "allowed" | "unsaid"; check?: TestCheck };
   signs?: Signs;
   offer?: {

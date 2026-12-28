@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
@@ -28,6 +28,8 @@ test('a note asking for news knows what happened, and never has a gap in it', as
   Object.assign(job, { review: { on: '2026-01-05', thank_you: ['You promised to send the design note.'] } });
   assert.match((await asked('thank_you', 'Hello Mina,\n\nThank you.'))[0], /The thank-you carries:\n- You promised to send the design note\./);
   assert.doesNotMatch((await asked('chase', 'Hello,'))[0], /thank-you carries/, 'only the thank-you says it');
+  Object.assign(job, { interview: { on: job.interview_on, with: ['Ilse Brandt', 'Tomasz Wrona'] } });
+  assert.match((await asked('thank_you', 'Hello Ilse and Tomasz,\n\nThank you.'))[0], /To: Ilse Brandt and Tomasz Wrona, who held the interview\. Greet them by name\./);
   assert.equal((await asked('thank_you', 'Hello Mina,\n\nThank you. I can talk on [Tuesday 29 or Thursday 31, and the times].'))[1], null, 'a gap claims nothing');
   assert.match((await asked('after_no', 'Hello [name],\n\nThank you for the time you gave me.'))[1], /gap in brackets/);
 });
@@ -159,6 +161,15 @@ test('what they earn now goes to nobody they did not tell it to, also from what 
   assert.match(leaked, /private pay/);
   assert.doesNotMatch((await write('Hello,\n\nI am on 18 LPA now.', { note: 'Tell them I am on 18 LPA.' }))[1], /private pay/, 'they asked me to say it');
   assert.doesNotMatch((await write('Hello,\n\nThe 18 LPA you offer is under the band.', { received: 'We can offer 18 LPA.' }))[1], /private pay/, 'the company named it');
+  const gap = 'Hello,\n\nI earn [what you earn now, or take this sentence out].';
+  const [asked, fine] = await write(gap);
+  assert.deepEqual([/earns now is private/.test(asked), /Leave that question out/.test(fine)], [false, false], 'they never said whether to tell it');
+  const notes = path.join(root, 'modes', '_profile.md');
+  writeFileSync(notes, `${readFileSync(notes, 'utf8')}\n- **Current pay:** 18 LPA. Private: never tell an employer.\n`);
+  const [hushed, wrong] = await write(gap);
+  assert.match(hushed, /earns now is private/);
+  assert.match(wrong, /Leave that question out/);
+  assert.doesNotMatch((await write(gap, { note: 'Say what I earn, I will fill it in.' }))[1], /Leave that question out/, 'they asked for it this time');
 
   // Nobody writes an answer to such a question, and a rewrite does not read what they typed there.
   const questions = ['What is your current package?', 'How much do you earn?', 'Why us?'];

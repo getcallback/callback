@@ -9,14 +9,14 @@ import { kebab } from '../engine/lib/output-names.mjs';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
 import { byDates, toSettle } from './claims.mjs';
 import { factProblems, theirFiles } from './cv.mjs';
-import { flat, historyLines, inventedPay, sameCount, saysMore, sentences, thingsIn, yearsGiven, yearsIn } from './grounding.mjs';
+import { flat, historyLines, inventedPay, leakedPay, sameCount, saysMore, sentences, thingsIn, yearsGiven, yearsIn } from './grounding.mjs';
 import { loadKit } from './kits.mjs';
-import { readProfile } from './person.mjs';
+import { privatePay, readProfile } from './person.mjs';
 import { permitWords } from './sponsor.mjs';
 import { aboutThem, theirWords } from './told.mjs';
 import { tellable } from './research.mjs';
 import { classifyApplyQuestion, holdsYears } from '../web/src/lib/apply/blank-unknown.mjs';
-import { asksPresentPay, isSensitiveQuestion } from '../web/src/lib/apply/sensitive-questions.mjs';
+import { aboutPay, asksPresentPay, isSensitiveQuestion } from '../web/src/lib/apply/sensitive-questions.mjs';
 import { inDigits, moneyIn } from '../web/src/lib/money.mjs';
 
 const CODE_ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -32,12 +32,20 @@ export const shortCompany = (name) => String(name).replace(/(?:[,\s]+(?:private|
 export function letterHtml({ company, title, letter }, { full_name: name, email, phone, linkedin } = {}, template = readFileSync(TEMPLATE, 'utf8')) {
   const style = template.match(/<style>([\s\S]*?)<\/style>/)[1].replace('{{PAGE_WIDTH}}', '8.27in');
   const contact = [phone, email, linkedin && bare(linkedin)].filter(Boolean).map(escape).join(' &nbsp;|&nbsp; ');
-  const body = [title && `Application for ${title}`, `Hi ${shortCompany(company)} team,`, ...letter.trim().split(/\n{2,}/), name].filter(Boolean).map((part) => `<p>${escape(part).replace(/\n/g, '<br>')}</p>`).join('\n');
+  const body = [title && `Application for ${title}`, `Hi ${shortCompany(company)} team,`, ...letter.trim().split(/\n{2,}/), `Kind regards,\n${name ?? ''}`].filter(Boolean).map((part) => `<p>${escape(part).replace(/\n/g, '<br>')}</p>`).join('\n');
   return `<!DOCTYPE html>\n<html lang="en"><head><meta charset="UTF-8"><title>${escape(name)}, letter to ${escape(company)}</title><style>${style}${LETTER_STYLE}</style></head>\n<body><div class="page"><h1>${escape(name)}</h1><div class="contact">${contact}</div>\n${body}\n</div></body></html>\n`;
 }
 
 /** Whether a question asks for their own terms. What they type there is the answer itself, and their history cannot confirm it. */
 export const asksTerms = (question) => asksPresentPay(question) || /\b(?:pay|salary|ctc|compensation|remuneration|package|rate|notice|start|join|joining|availab\w*|when|hours?|time|time ?zone|how soon|timelines?|deadlines?)\b/i.test(question);
+
+/** What to say beside an answer they typed that gives away pay they keep to themselves. They may mean to, so it only tells them. */
+export function givesAway(question, answer, root = getCallbackRoot()) {
+  if (asksPresentPay(question)) return null; // asked for what they earn, they say what they earn
+  const [secret, least] = [privatePay(root), moneyIn(readProfile(root).compensation?.minimum ?? '').flatMap(({ could }) => could)];
+  const tells = (amounts) => leakedPay(answer, amounts, aboutPay(question) ? 0 : undefined);
+  return !tells(secret) ? null : tells(secret.filter((n) => least.includes(n))) ? 'This is the least you would take. They will read it.' : 'This is pay you keep to yourself, such as what you earn now. They will read it.';
+}
 
 /** Claims about themselves that their history does not hold, for them to check: what `toSettle` finds, and for numbers the CV's own fact check, which here may also lean on the post, the research and what else they told me for this one (`said`). */
 export async function claimsWithoutProof(text, { kit, post = '', said = '' }, root = getCallbackRoot()) {

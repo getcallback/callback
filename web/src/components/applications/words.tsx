@@ -10,7 +10,7 @@ import { Note } from "@/components/ui/note";
 import { sends } from "@/components/ui/press";
 import { Source } from "@/components/ui/source";
 import type { Doubt, Fact, Kit } from "@/lib/agent/types";
-import { doubtsOnce, permitAdded } from "@/lib/applications.mjs";
+import { doubtsOnce, permitAdded, permitSentence } from "@/lib/applications.mjs";
 import { copyText } from "@/lib/copy";
 import { leftBy } from "@/lib/kept-words.mjs";
 import { spoken } from "@/lib/typeset.mjs";
@@ -131,13 +131,14 @@ export function Copy({ text, label = "Copy", what }: { text: string; label?: str
   );
 }
 
-/** What I cannot find in their history, and what says more than their own line does. They may know better, so it only asks. */
-export function Doubts({ claims: all = [] }: { claims?: Doubt[] }) {
+/** What I cannot find in their history, what says more than their own line does, and pay they keep to themselves (`caution`). They may know better, so it only asks. */
+export function Doubts({ claims: all = [], caution }: { claims?: Doubt[]; caution?: string }) {
   const claims = doubtsOnce(all);
-  if (!claims.length) return null;
+  if (!claims.length && !caution) return null;
   const missing = claims.filter((doubt) => typeof doubt === "string");
   return (
     <div role="status" className="mt-2 space-y-1 text-sm text-careful">
+      {caution && <p>{caution}</p>}
       {missing.length > 0 && <p>I cannot find {missing.map((claim) => `“${claim}”`).join(", ")} in your history. Check it before you use it.</p>}
       {claims.map((doubt) => typeof doubt !== "string" && <p key={doubt.claim}>“{doubt.claim}” may claim more than your history says: “{doubt.line}”. Check it before you use it.</p>)}
     </div>
@@ -178,7 +179,7 @@ export function LetterPart({ n, kit, letter, jobId, company, locked, sent, sourc
   const rewrite = useWorkItem("letter", jobId ?? "");
   const [wish, setWish] = useDraft(`wish-${n}`, rewrite?.status);
   const wrong = problem ?? (rewrite?.status === "failed" ? rewrite.error : null);
-  const permit = kit.letter_permit && `I ${kit.letter_permit[0].toLowerCase()}${kit.letter_permit.slice(1)}`;
+  const permit = kit.letter_permit && permitSentence(kit.letter_permit).replace(/\.$/, "");
   return (
     <div className="max-w-reading">
       {locked ? <Locked lock={locked} /> : !sent && <Rewritten n={n} kit={kit} />}
@@ -221,7 +222,7 @@ function Answer({ n, item, locked, sent }: { n: string; item: NonNullable<Kit["a
         )}
       </Field>
       <NotSaved of={saved} />
-      <Doubts claims={item.doubts} />
+      <Doubts claims={item.doubts} caution={sent ? undefined : item.caution} />
       {text && <div className="mt-1"><Copy text={text} what={spoken(item.question)} /></div>}
     </li>
   );

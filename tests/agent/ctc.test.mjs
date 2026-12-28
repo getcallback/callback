@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { checkPackage, indiaTax, leaving, offerChanges, offerFigures, packageSums } from '../../agent/ctc.mjs';
+import { checkPackage, indiaTax, leaving, offerChanges, offerFigures, ownProject, packageSums } from '../../agent/ctc.mjs';
 
 const line = (kind, amount, counted = 'in fixed', per = 'year') => ({ kind, name: kind, amount, per, counted, quote: '' });
 const offer = (over) => ({ currency: 'INR', total: null, lines: [], variable: null, once: [], stock: null, start_on: null, notice: null, probation: null, bond: null, ...over });
@@ -17,7 +17,7 @@ test('a CTC is taken apart: what is paid each month, what is only counted, and w
   const sums = packageSums(offer({
     total: { amount: 4_200_000, quote: '' }, variable: { amount: 400_000, percent_of_fixed: null, in_total: true },
     lines: [line('basic', 150_000, 'in fixed', 'month'), line('allowance', 1_500_000), line('employer_pf', 216_000, 'in total'), line('gratuity', 86_580, 'in total')],
-    stock: { amount: 2_000_000, years: 4, in_total: false },
+    stock: { amount: 2_000_000, years: 4, in_total: false, listed: true },
   }), day);
   assert.equal(sums.paid, 3_300_000);
   assert.equal(Math.round(sums.missing), 4_200_000 - 3_300_000 - 400_000 - 216_000 - 86_580);
@@ -25,6 +25,14 @@ test('a CTC is taken apart: what is paid each month, what is only counted, and w
   const expected = (3_300_000 - 216_000 - indiaTax(3_300_000) - 2_500) / 12;
   assert.deepEqual([Math.round(sums.month.low), Math.round(sums.month.high)], [Math.round(expected), Math.round(expected)]);
   assert.ok(sums.month.more > 0 && sums.month.more < 400_000);
+});
+
+test('what they may decide not to pay is never in the sum that is certain', () => {
+  const sums = (promised, over) => { const { sure, unsure, whole } = packageSums(offer({ currency: 'USD', lines: [line('fixed', 178_000)], variable: { amount: null, percent_of_fixed: 10, in_total: false, promised, quote: '' }, ...over }), day); return [sure, unsure, whole].map(Math.round); };
+  assert.deepEqual(sums(false), [178_000, 17_800, 195_800]);
+  assert.deepEqual(sums(true), [195_800, 0, 195_800]);
+  const stock = { what: '', amount: 40_000, years: 4, in_total: false, quote: 'worth $40,000' };
+  assert.deepEqual([sums(false, { stock: { ...stock, listed: false } })[0], sums(false, { stock: { ...stock, listed: true } })[0]], [178_000, 188_000]);
 });
 
 test('one fixed figure without PF gives a range, and says why', () => {
@@ -80,7 +88,21 @@ test('what an offer says about its shares is in its own words', () => {
 
 test('an offer read before this still shows its figures', () => {
   const figures = offerFigures({ pay: { currency: 'INR', fixed: 4_000_000, variable: 500_000, joining: 200_000, benefits: null, equity: 'Options' } }, { today: day });
-  assert.deepEqual([figures.paid, figures.variable, figures.whole, figures.once[0].amount], [4_000_000, 500_000, 4_500_000, 200_000]);
+  assert.deepEqual([figures.paid, figures.variable, figures.whole, figures.sure, figures.once[0].amount], [4_000_000, 500_000, 4_500_000, 4_000_000, 200_000]);
+});
+
+test('what an offer ties them to is found among its clauses, and a project of their own is held against it', () => {
+  const clause = (about, quote) => ({ about, says: `About ${about}.`, quote });
+  const clauses = [clause('Side work', 'Side work, also open source, needs our written agreement before.'), clause('After you leave', 'After the end of the contract you may not work for a company in payroll for 12 months.'), clause('Nights', 'You join the on-call rotation, one week in four.')];
+  const terms = (list, projects) => offerFigures({ package: offer({}), clauses: list }, { today: day, projects }).terms;
+  assert.deepEqual(terms(clauses), { compete: 'About After you leave.', on_call: 'About Nights.', own_work: 'About Side work.' });
+  assert.deepEqual(terms([clause('Duties', 'After your first month you will work with two teams.')]), { compete: null, on_call: null, own_work: null });
+  const lampion = [clause('Who owns Lampion', 'Lampion stays yours.')];
+  assert.equal(terms(lampion, ['Lampion']).own_work, 'About Who owns Lampion.');
+
+  const own = (over, projects = ['Lampion']) => ownProject({ text: 'Side work needs our agreement.', clauses, settle: [], ...over }, projects);
+  assert.match(own().why, /^About Side work\. Ask for their yes to Lampion in writing/);
+  assert.deepEqual([own({}, []), own({ text: 'Lampion stays yours.' }), own({ settle: [{ what: 'Your work on Lampion', why: '' }] }), own({ clauses: lampion })], [null, null, null, null], 'no project, or it is settled or asked already');
 });
 
 test('no variable pay is an answer, and not the same as an offer that leaves it out', () => {
@@ -105,7 +127,7 @@ test('shares in another currency keep their own amount, and never count as rupee
   assert.deepEqual([figures.stock, figures.stock_terms.value, figures.once[0].currency], [null, { amount: 100_000, currency: 'USD' }, 'USD']);
   assert.deepEqual([figures.whole, figures.missing], [5_200_000, 4_000_000], 'what they list in rupees, and what is left to explain');
   const rupees = offerFigures({ package: offer({ lines: [line('fixed', 5_200_000)], stock: { ...shares, amount: 2_000_000, quote: 'ESOPs worth INR 20,00,000' } }) }, { today: day });
-  assert.deepEqual([rupees.stock, rupees.stock_terms.value.currency, rupees.whole], [500_000, 'INR', 5_700_000]);
+  assert.deepEqual([rupees.stock, rupees.stock_terms.value.currency, rupees.whole], [500_000, 'INR', 5_200_000], 'nobody can sell them, so they are no pay for a year');
   const abroad = (quote) => { const { stock, stock_terms: terms, whole } = offerFigures({ package: offer({ currency: 'USD', lines: [line('fixed', 150_000)], stock: { ...shares, amount: 200_000_000, in_total: false, quote } }) }, { today: day }); return [stock, terms.value.currency, whole]; };
   assert.deepEqual([abroad('RSUs worth KRW 200,000,000'), abroad('RSUs worth KZT 20,000,000'), abroad('RSUs worth ₸20,000,000')], [[null, 'KRW', 150_000], [null, 'KZT', 150_000], [null, '₸', 150_000]], 'a currency I have no names for is not that of the salary');
 });

@@ -16,7 +16,7 @@ import { knownByJob } from './network.mjs';
 import { profileSections, readProfile, underMinimum, wherePerson } from './person.mjs';
 import { isAboveSenior, quality } from './quality.mjs';
 import { employerKey, hostOf, numberInUrl, openings, plainTitle, titleKey } from './same-job.mjs';
-import { fitScore, fitWords, mostAgainst, scoreChange, WORTH_APPLYING } from './score.mjs';
+import { DEALBREAKER_CAP, fitScore, fitWords, mostAgainst, scoreChange, WORTH_APPLYING } from './score.mjs';
 import { visaNeeded } from './sponsor.mjs';
 import { ageOf, closingWords, judge, loadKnown, openedOn, ownPage, pastClosing, saidOf, signsOf } from './trust.mjs';
 import { outOfPlace } from './wishes.mjs';
@@ -114,14 +114,16 @@ function asOneJob(copies, cityNames, outOf) {
   // Tracked twice: an application on its way counts most, then the newest word on it.
   const rows = [kept, ...copies].map((copy) => copy.tracked).filter(Boolean).sort((x, y) => UNDER_WAY.test(y.status) - UNDER_WAY.test(x.status) || y.date.localeCompare(x.date));
   const tracked = sameOpening(rows[0], kept);
-  const score = tracked?.score ?? kept.score;
+  const trust = verdictWith(kept, copies);
+  const found = tracked?.score ?? kept.score;
+  const score = found !== null && trust.verdict === 'fake' ? Math.min(found, DEALBREAKER_CAP) : found; // however well it fits
   const cities = [...new Set(copies.flatMap((copy) => citiesOf(copy.city, cityNames)))];
   const seats = new Set(copies.filter((copy) => copy.trust.verdict !== 'closed' && hostOf(copy.url) === hostOf(kept.url)).map((copy) => numberInUrl(copy.url) || copy.id));
   return {
     ...kept, tracked, score, words: score === null ? null : fitWords(score), ids: [...new Set([kept.id, ...copies.flatMap((copy) => copy.ids)])], copies: copies.length, seats: Math.max(1, seats.size),
     cities, listed_in: [...new Set(copies.map((copy) => copy.listed_in).filter(Boolean))].join('; '),
     place: cities.length > 1 && !/^remote$/i.test(kept.place) ? `${/^remote/i.test(kept.place) ? 'Remote, ' : ''}${anyOf.format(cities.slice(0, 3))}` : kept.place,
-    posted: own.ageDays === null ? null : own.posted, ageDays: own.ageDays, trust: verdictWith(kept, copies),
+    posted: own.ageDays === null ? null : own.posted, ageDays: own.ageDays, trust,
     passed: tracked ? /^skip$/i.test(tracked.status) : copies.some((copy) => copy.passed), ruled: copies.map((copy) => copy.ruled).find(Boolean) ?? null, let_go: copies.some((copy) => copy.let_go),
     elsewhere: copies.every(outOf) ? outOf(kept) : null, // one listing of it in a place they want is enough
   };
@@ -177,7 +179,7 @@ export function loadJobs(root = getCallbackRoot(), { years = null, now = new Dat
     const letGo = ids.some((id) => passed.has(id)); // they passed on this one themselves
     const ruled = tracked ? null : rules({ company, title, city: cityName(read?.city), read });
     return {
-      id: entry.id, ids, url: entry.url, listing: entry.listed ?? entry.url, own: page.own, company, title, listed, called: read?.title_in_post ?? called,
+      id: entry.id, ids, url: entry.url, listing: entry.listed ?? entry.url, added: Boolean(entry.added), own: page.own, company, title, listed, called: read?.title_in_post ?? called,
       place: placeOf(read, entry.place, country), listed_in: entry.place ?? '', city: cityName(read?.city), posted: entry.posted, ageDays: ageOf(entry, page, now), opened: openedOn(entry),
       foundAt: entry.at, state: word === 'open' && entry.state === 'closed' ? (read ? 'read' : 'unread') : entry.state, score, by_post, words: score === null ? null : fitWords(score), signs, said: word, judged, trust: judged(), read, closing: closingWords(read?.closes_on, today),
       stretch: years !== null && (read?.min_years ?? 0) > years + STRETCH_YEARS_OVER,

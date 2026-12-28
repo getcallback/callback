@@ -100,7 +100,7 @@ test('a job the research found closed is never a plain yes, and every problem co
 
 test('a need that is still not in the words of the post after the last try is left out, and the study stays', async () => {
   const need = (name, quote) => ({ need: name, quote, importance: 'must', match: 'none', proof: null });
-  const made = { fit: { work: 4, skills: 4, level: 4, place: 4, company: 4 }, fit_why: { work: 'w', skills: 's', level: 'l', place: 'p', company: 'c' }, needs: [need('Go', 'you know Go'), need('Rust', 'you love Rust'), need('Zig', 'you like Zig')], dealbreakers: [], decision: 'Consider', closes_on: null, where: { quote: null, permission_quote: null, countries: [] }, legitimacy: { tier: 'High Confidence', signals: [], doubt: null }, pay: { stated: null, market: '', ask: '', found: null, more: null } };
+  const made = { fit: { work: 4, skills: 4, level: 4, place: 4, company: 4 }, fit_why: { work: 'w', skills: 's', level: 'l', place: 'p', company: 'c' }, needs: [need('Go', 'you know Go'), need('Rust', 'you love Rust'), need('Zig', 'you like Zig')], dealbreakers: [], decision: 'Consider', closes_on: null, where: { quote: null, permission_quote: null, countries: [] }, legitimacy: { tier: 'High Confidence', signals: [], doubt: null }, pay: { stated: null, market: '', found: null, more: null } };
   const { needs } = await evaluateJob({ job: { company: 'Sol', title: 'Engineer', url: 'https://sol.example', place: 'Leeds' }, post: 'You know Go.', research: {}, ask: async ({ check }) => {
     assert.match(check(made, 0), /"you love Rust", and the quote "you like Zig" is not in the post/);
     assert.equal(check(made, 2), null);
@@ -111,7 +111,7 @@ test('a need that is still not in the words of the post after the last try is le
 });
 
 test('a suspicious employer without a reason is asked about twice, and the study is not lost for it', async () => {
-  const made = { fit: { work: 4, skills: 4, level: 4, place: 4, company: 4 }, fit_why: { work: 'w', skills: 's', level: 'l', place: 'p', company: 'c' }, needs: [], dealbreakers: [], decision: 'Skip', closes_on: null, where: { quote: null, permission_quote: null, countries: [] }, legitimacy: { tier: 'Suspicious', signals: ['It asks for money.'], doubt: null }, pay: { stated: null, market: '', ask: '', found: null, more: null } };
+  const made = { fit: { work: 4, skills: 4, level: 4, place: 4, company: 4 }, fit_why: { work: 'w', skills: 's', level: 'l', place: 'p', company: 'c' }, needs: [], dealbreakers: [], decision: 'Skip', closes_on: null, where: { quote: null, permission_quote: null, countries: [] }, legitimacy: { tier: 'Suspicious', signals: ['It asks for money.'], doubt: null }, pay: { stated: null, market: '', found: null, more: null } };
   await evaluateJob({ job: { company: 'Sol', title: 'Engineer', url: 'https://sol.example', place: 'Leeds' }, post: 'We build search.', research: {}, ask: async ({ check }) => {
     for (const attempt of [0, 1]) assert.match(check(made, attempt), /"Suspicious" and no `doubt`/);
     assert.equal(check(made, 2), null);
@@ -120,9 +120,15 @@ test('a suspicious employer without a reason is asked about twice, and the study
   } });
 });
 
+test('a post that asks for money ends in "Skip", whatever the study made of it', async () => {
+  const made = { fit: { work: 5, skills: 5, level: 5, place: 5, company: 5 }, fit_why: { work: 'w', skills: 's', level: 'l', place: 'p', company: 'c' }, needs: [], dealbreakers: [], decision: 'Consider', verdict: 'Only you can weigh the fee.', closes_on: null, where: { quote: null, permission_quote: null, countries: [] }, legitimacy: { tier: 'Proceed with Caution', signals: [], doubt: null }, pay: { stated: null, market: '', found: null, more: null } };
+  const { decision, score, legitimacy, verdict } = await evaluateJob({ job: { company: 'Sol', title: 'Engineer', url: 'https://sol.example', place: 'Leeds', signs: [{ kind: 'money', quote: 'Pay £59' }] }, post: 'Pay £59.', research: {}, ask: async () => structuredClone(made) });
+  assert.deepEqual([decision, score, legitimacy.tier, verdict], ['Skip', 2.5, 'Suspicious', 'Skip it. The post asks you for money, and a real employer never does.']);
+});
+
 test('why it fits may say what the visa record, the title and the date of the listing say, and no other number', async () => {
   const fit = { work: 4, skills: 4, level: 4, place: 4, company: 4 };
-  const about = (company, level = 'The title says Engineer 2, and it was posted on 23 October 2025.') => ({ fit, fit_why: { work: 'w', skills: 's', level, place: 'p', company }, needs: [], dealbreakers: [], decision: 'Apply', closes_on: null, where: { quote: null, permission_quote: null, countries: [] }, legitimacy: { tier: 'High Confidence', signals: [], doubt: null }, pay: { stated: null, market: '', ask: '', found: null, more: null } });
+  const about = (company, level = 'The title says Engineer 2, and it was posted on 23 October 2025.') => ({ fit, fit_why: { work: 'w', skills: 's', level, place: 'p', company }, needs: [], dealbreakers: [], decision: 'Apply', closes_on: null, where: { quote: null, permission_quote: null, countries: [] }, legitimacy: { tier: 'High Confidence', signals: [], doubt: null }, pay: { stated: null, market: '', found: null, more: null } });
   const wrong = [];
   await evaluateJob({ job: { company: 'Sol', title: 'Engineer 2', url: 'https://sol.example', place: 'Leeds', posted: '2025-10-23' }, post: 'We build search.', research: {}, sponsor: { says: 'It had 142 approvals in 2025.', next: '' }, ask: async ({ check }) => {
     wrong.push(...[about('It had 142 approvals in 2025.'), about('It had 152 approvals in 2025.'), about('c', 'They want 23 years.')].map((made) => check(made, 2)));
@@ -142,7 +148,7 @@ test('a need is a strong match only with the work that proves it', () => {
 test('"Apply" under 4.0 becomes "Consider" with the marks as they were given, and nothing is asked again', async () => {
   const fit = { work: 4, skills: 3.5, level: 4, place: 4, company: 4 }; // comes to 3.9
   const fit_why = { work: 'They build search.', skills: 'They want four years of Go, and I found none in your history.', level: 'Senior, as you are.', place: 'In your city.', company: 'A small product team.' };
-  const made = { fit, fit_why, needs: [], dealbreakers: [], decision: 'Apply', verdict: 'Apply: the work is what you want.', closes_on: null, where: { quote: null, permission_quote: null, countries: [], permission: null }, legitimacy: { tier: 'High Confidence', signals: [], doubt: null }, gaps: [], strengths: [], level_plan: '', risks: [], ask_first: [], ask_you: null, pay: { stated: null, market: 'I found no figures.', ask: 'Ask for the budget first.', found: null, more: null } };
+  const made = { fit, fit_why, needs: [], dealbreakers: [], decision: 'Apply', verdict: 'Apply: the work is what you want.', closes_on: null, where: { quote: null, permission_quote: null, countries: [], permission: null }, legitimacy: { tier: 'High Confidence', signals: [], doubt: null }, gaps: [], strengths: [], level_plan: '', risks: [], ask_first: [], ask_you: null, pay: { stated: null, market: 'I found no figures.', found: null, more: null } };
   const study = (changes) => evaluateJob({ job: { company: 'Sol', title: 'Engineer', url: 'https://sol.example', place: 'Pune' }, post: 'We build search.', research: {}, ask: async ({ check }) => { const answer = { ...made, ...changes }; assert.equal(check(answer, 0, ''), null); return answer; } });
   const under = await study({});
   assert.deepEqual([under.score, under.decision, under.fit], [3.9, 'Consider', fit]);
@@ -161,7 +167,7 @@ test('a hard no is "Skip" whatever Claude says, and only a pay I am sure of coun
   const home = (minimum, currency) => writeFileSync(file, JSON.stringify({ candidate: { full_name: 'Ines Falk' }, location: { country: 'India', authorized_in: ['India'] }, compensation: { minimum, currency } }));
   const five = { work: 5, skills: 5, level: 4, place: 5, company: 5 };
   const study = async (changes, { pay = null, read = null, beside = '' } = {}) => {
-    const answer = { fit: five, needs: [], dealbreakers: [], decision: 'Consider', verdict: 'The work fits.', closes_on: null, where: { quote: null, permission_quote: null, countries: ['India'], permission: null }, legitimacy: { tier: 'High Confidence', signals: [], doubt: null }, gaps: [], strengths: [], level_plan: '', risks: [], ask_first: [], ask_you: null, pay: { stated: pay, market: 'Not known.', ask: 'Ask for their budget.', found: null, more: null }, ...changes };
+    const answer = { fit: five, needs: [], dealbreakers: [], decision: 'Consider', verdict: 'The work fits.', closes_on: null, where: { quote: null, permission_quote: null, countries: ['India'], permission: null }, legitimacy: { tier: 'High Confidence', signals: [], doubt: null }, gaps: [], strengths: [], level_plan: '', risks: [], ask_first: [], ask_you: null, pay: { stated: pay, market: 'Not known.', found: null, more: null }, ...changes };
     const { decision, verdict } = await evaluateJob({ job: { company: 'Sol', title: 'Engineer', url: 'https://sol.example', place: 'Pune', read }, post: `Berlin. We do not sponsor visas. ${pay ?? ''}\n${beside}`, research: {}, ask: async ({ check }) => { check(answer, 0, ''); return answer; } });
     return `${decision}: ${verdict}`;
   };
@@ -180,26 +186,25 @@ test('a hard no is "Skip" whatever Claude says, and only a pay I am sure of coun
 });
 
 test('a "strong" that still has no proof on the last try becomes "partial", and the study is kept', async () => {
-  const answer = { fit: { work: 5, skills: 5, level: 5, place: 5, company: 5 }, needs: [{ need: 'Go', quote: 'you know Go', match: 'strong', proof: null }], dealbreakers: [], decision: 'Apply', verdict: 'Apply.', closes_on: null, where: { quote: null, permission_quote: null, countries: [], permission: null }, legitimacy: { tier: 'High Confidence', signals: [], doubt: null }, gaps: [], strengths: [], level_plan: '', risks: [], ask_first: [], ask_you: null, pay: { stated: null, market: 'Not known.', ask: 'Ask for their budget.', found: null, more: null } };
+  const answer = { fit: { work: 5, skills: 5, level: 5, place: 5, company: 5 }, needs: [{ need: 'Go', quote: 'you know Go', match: 'strong', proof: null }], dealbreakers: [], decision: 'Apply', verdict: 'Apply.', closes_on: null, where: { quote: null, permission_quote: null, countries: [], permission: null }, legitimacy: { tier: 'High Confidence', signals: [], doubt: null }, gaps: [], strengths: [], level_plan: '', risks: [], ask_first: [], ask_you: null, pay: { stated: null, market: 'Not known.', found: null, more: null } };
   const said = [];
   const { needs } = await evaluateJob({ job: { company: 'Sol', title: 'Engineer', url: 'https://sol.example', place: 'Pune' }, post: 'You know Go.', research: {}, ask: async ({ check }) => { for (const attempt of [0, 1, 2]) said.push(Boolean(check(answer, attempt, ''))); return answer; } });
   assert.deepEqual([said, needs[0].match], [[true, true, false], 'partial']);
 });
 
 test('a study that talks about its own request is sent back, and the same words about their work are not', () => {
-  const study = { verdict: 'Apply.', gaps: [], strengths: [], level_plan: 'Yours.', pay: { market: 'I found no figures.', ask: 'Ask for 30 lakh.' }, legitimacy: { signals: ['I opened the post on 24 December.'], doubt: null }, risks: [], ask_first: [] };
+  const study = { verdict: 'Apply.', gaps: [], strengths: [], level_plan: 'Yours.', pay: { market: 'I found no figures.' }, legitimacy: { signals: ['I opened the post on 24 December.'], doubt: null }, risks: [], ask_first: [] };
   assert.equal(talksOfInput(study), null);
   for (const words of ['The research is empty.', 'There was no pay research to compare with.', 'Our program saw no closing notice.']) assert.match(talksOfInput({ ...study, risks: [words] }), /your own request/);
   assert.equal(talksOfInput({ ...study, gaps: [{ gap: 'Papers', answer: 'Show the research you led and the research team you built.' }] }), null);
 });
 
-test('every amount in a study is one it was given, and what to ask for stays near what the post pays', () => {
+test('every amount in a study is one it was given', () => {
   const five = { work: 5, skills: 5, level: 5, place: 5, company: 5 };
-  const study = (pay) => ({ needs: [], dealbreakers: [], fit: five, decision: 'Apply', closes_on: null, where: { quote: null, permission_quote: null, countries: ['India'] }, legitimacy: { tier: 'High Confidence', doubt: null }, pay: { stated: null, market: 'Not known.', ask: 'Ask for their budget.', more: null, ...pay } });
+  const study = (pay) => ({ needs: [], dealbreakers: [], fit: five, decision: 'Apply', closes_on: null, where: { quote: null, permission_quote: null, countries: ['India'] }, legitimacy: { tier: 'High Confidence', doubt: null }, pay: { stated: null, market: 'Not known.', more: null, ...pay } });
   const given = { post: 'We pay ₹30 to 40 lakh, fixed.', about: 'Target: ₹65 LPA. Never ₹3 crore.', found: 'People there report ₹35L to ₹50L.' };
-  assert.equal(checkEvaluation(study({ stated: '₹30 to 40 lakh fixed', market: 'Others report ₹35 to 50 lakh.', ask: 'Ask for ₹50 lakh.' }), given), null, 'a comma less is the same amount');
+  assert.equal(checkEvaluation(study({ stated: '₹30 to 40 lakh fixed', market: 'Others report ₹35 to 50 lakh.' }), given), null, 'a comma less is the same amount');
   assert.match(checkEvaluation(study({ stated: '₹35 to 50 lakh' }), given), /`stated` says ₹35 to 50 lakh/, 'pay from the research is not in the post');
-  assert.match(checkEvaluation(study({ stated: '₹30 to 40 lakh', ask: 'Ask for ₹65 lakh.' }), given), /more than one and a half times the most the post pays/);
   assert.match(checkEvaluation(study({ market: 'About ₹4.5 crore.' }), given), /`market` says ₹4\.5 crore/);
 });
 

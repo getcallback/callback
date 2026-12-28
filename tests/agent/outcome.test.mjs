@@ -11,7 +11,7 @@ const { makeDemo } = await import('../../agent/demo.mjs');
 const { applicationsNow, loadApplications } = await import('../../agent/applications.mjs');
 const { loadKit, saveKit } = await import('../../agent/kits.mjs');
 const { endedLate } = await import('../../web/src/lib/applications.mjs');
-const { afterNo, fileOutcome, lessons, reasonsFor, stageReached, STAGES, whyEnded } = await import('../../agent/outcome.mjs');
+const { afterNo, fileOutcome, lessons, reasonsFor, stageReached, STAGES, statusesBefore, whyEnded } = await import('../../agent/outcome.mjs');
 test.after(() => rmSync(root, { recursive: true, force: true }));
 
 test('how it ended is filed with Callback, leaves the status alone and comes back in practice', async () => {
@@ -82,6 +82,21 @@ test('how far it got is read from what happened', () => {
   assert.equal(stageReached({ interview_on: '2099-01-10' }), 'No call yet', 'a call that is still ahead');
   assert.equal(stageReached({ interview_on: '2099-01-10', met: { on: '2026-01-10' } }), 'The first call', 'they never had the second one');
   assert.equal(stageReached({ interview_on: '2026-02-10', met: { on: '2026-01-10' } }), 'The later rounds');
+});
+
+test('a talk shows in their message and in the status, and the reason in their message counts until they say another', () => {
+  const [{ n, row }] = loadApplications(root);
+  const no = { kind: 'rejection', at: '2026-01-20T12:00:00Z', kept: 'x', ended: { talked: true, reason: 'More experience', quote: 'more recent experience with React' } };
+  assert.equal(stageReached({ replies: [no] }), 'The first call', 'they thank them for the talk');
+  const log = path.join(root, 'data', 'status-log.tsv');
+  writeFileSync(log, `${existsSync(log) ? readFileSync(log, 'utf8') : ''}${row}\t2026-01-12\tApplied\tInterview\tweb\n${row}\t2026-01-20\tInterview\tRejected\tweb\n`);
+  const before = statusesBefore(row, root);
+  assert.equal(stageReached({}, [], before), 'The first call', 'they said it was an interview, and gave no day');
+  assert.equal(stageReached({ interview_on: '2026-01-25', replies: [{ ...no, ended: null }] }, [], before), 'No call yet', 'the no came before the day');
+  saveKit(n, { outcome: undefined, replies: [no] }, root);
+  assert.match(lessons(root).join('\n'), /at "The first call": More experience\. They wrote: "more recent experience with React"/);
+  saveKit(n, { outcome: { stage: 'The first call', reason: 'Pay', said: null, at: '2027-01-02T00:00:00Z' } }, root);
+  assert.doesNotMatch(lessons(root).join('\n'), /More experience/, 'their own word comes first');
 });
 
 test('after a no I say what it means and who is still in play, and never make it up', () => {

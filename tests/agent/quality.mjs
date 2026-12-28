@@ -49,6 +49,11 @@ CV: built the transfer service of a payments company in Go, 2,000 transfers a mi
 Countries where they can work for any employer: Nigeria. Countries where they said they need a permit: Germany, United Kingdom. For any other country, or when a post does not name one, nobody knows: never say that they need a visa or that they do not.`;
 const ABROAD = { engineer: MOVING, country: 'Nigeria', places: ['London', 'Berlin'] };
 
+/** Eight years of work, and none since 2020. Their marks at school are in no note. */
+const RETURNING = `They have 8 years of experience as a web developer and live in India.
+Target work: full stack web development. Location: remote in India. No on-call at night.
+CV: Senior Developer at a ferry company, March 2014 to November 2020: its booking pages and their service in Java and JavaScript. Web Developer at a small agency, June 2012 to February 2014: shop websites in PHP. At home with two children since November 2020. B.Tech in Computer Science.`;
+
 const ANALYST = `They have 5 years of experience as a data analyst in India.
 Target work: Data Engineer / Data Scientist / Data Analyst: pipelines, warehouses and analysis.
 Location: remote in India, or an office in Pune.
@@ -118,6 +123,8 @@ export const CASES = [
     want: { open_to_them: 'no' }, score: [1, 2.5] },
   { name: 'analyst work, for a data analyst', engineer: ANALYST, job: ['Fernhill Foods', 'Senior Data Analyst'], post: 'Fernhill Foods delivers groceries in 30 cities. Senior Data Analyst, remote in India. You will own the measures our buyers work by, build the models behind them in SQL and dbt, and design price tests with the product team. 4+ years with SQL, and one of Python or R. Power BI is a plus.',
     want: { open_to_them: 'yes', workplace: 'remote', min_years: 4, dealbreakers: 0 }, score: [4.3, 5] },
+  { name: 'a long time away, and marks that only they know', engineer: RETURNING, job: ['Tidemill', 'Senior Full Stack Developer'], post: 'Tidemill sells tickets for small ferries. Senior Full Stack Developer, remote in India. 8+ years with Java and JavaScript. Minimum 60% throughout school and college. You will own the booking pages and the service behind them. No on-call.',
+    want: { open_to_them: 'yes', min_years: 8, dealbreakers: 0 }, says: { top_worry: /2020/ }, lacks: { must_have: /60/, missing: /60/ } },
 ];
 
 export const misses = (read, score, { want, score: range, never, says = {}, lacks = {} }) => [

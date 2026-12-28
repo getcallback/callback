@@ -51,8 +51,8 @@ test('an answer about a work permit reaches every CV and letter that has not gon
   answer('free');
   assert.equal(countOutdated(root), before + 1);
   await refreshCvs(() => {}, root);
-  assert.deepEqual([permit(), countOutdated(root)], ['May work in Germany without a sponsor', 0]);
-  const said = 'I may work in Germany without a sponsor.';
+  assert.deepEqual([permit(), countOutdated(root)], ['Right to work in Germany', 0]);
+  const said = 'I have the right to work in Germany.';
   saveKit(n, { letter: `I built it.\n\n${said}`, letter_before: { letter: `I made it.\n\n${said}` }, letter_permit: permit() }, root);
   // The page is right already, and the letter is not.
   answer('need');
@@ -81,7 +81,7 @@ test('an answer about a work permit reaches every CV and letter that has not gon
   await printAgain(root);
   assert.deepEqual(listWork(root).filter(({ kind }) => kind === 'contact').map(({ status }) => status), ['queued']);
   const [made] = await write('Why us?', 'I built it.');
-  assert.deepEqual([made.letter, made.letter_permit], [`I built it.\n\n${said}`, 'May work in Germany without a sponsor']);
+  assert.deepEqual([made.letter, made.letter_permit], [`I built it.\n\n${said}`, 'Right to work in Germany']);
 });
 
 test('a date put right is on every CV that has not gone out, and one that cannot be printed again goes on no form', async (t) => {

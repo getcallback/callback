@@ -57,12 +57,12 @@ export function TellMe({ n, about, as, told = [] }: { n: string; about: string; 
   );
 }
 
-/** They told me something and the CV was not written again, such as when Claude stopped halfway. */
-export function NotOnPage({ told = [], jobId, company }: { told?: Told; jobId: string; company: string }) {
+/** They told me something and the CV was not written again: Claude stopped halfway, or they answered a question of mine. Only their press starts it. */
+export function NotOnPage({ told = [], letter, jobId, company }: { told?: Told; letter: boolean; jobId: string; company: string }) {
   const all = useWork();
   const work = all.filter((item) => item.subject === jobId && /^(cv|prepare)$/.test(item.kind));
   const [problem, setProblem] = useState<string | null>(null);
   if (!told.some((said) => !said.done) || !all.length || work.some((item) => /^(queued|running|waiting)$/.test(item.status))) return null;
   const again = async () => setProblem(await askAgent("cv", jobId, `${company}: CV`, { told: true }));
-  return <Note className="mt-6 max-w-reading" title="What you told me is not on this page yet." action={<Button size="sm" variant="secondary" onClick={again}>Write it in</Button>}>{problem ?? work.find((item) => item.kind === "cv")?.error ?? "It is saved under Your work."}</Note>;
+  return <Note title="What you told me is not on your CV for this job yet." action={<Button size="sm" variant="secondary" onClick={again}>Write it in</Button>}>{problem ?? work.find((item) => item.kind === "cv")?.error ?? <>It is saved under Your work.{letter && <> The letter can say it too: <a href="#letter" className="link">ask for a change</a>.</>}</>}</Note>;
 }

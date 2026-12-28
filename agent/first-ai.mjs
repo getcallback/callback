@@ -10,10 +10,10 @@ import { isMainModule } from '../engine/lib/is-main-module.mjs';
 import { localToday } from '../engine/lib/local-today.mjs';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
 import { homeCurrency, inDigits, moneyOf, readPay } from '../web/src/lib/money.mjs';
-import { startWhen } from '../web/src/lib/you/notes.mjs';
+import { namedNotice, startInFull, startWhen } from '../web/src/lib/you/notes.mjs';
 import { isDay, RIGHTS, TRACKS, yearsWords } from '../web/src/lib/you/start.mjs';
 import { askClaude } from './claude.mjs';
-import { change, factsOf, KINDS, loadMeeting, payGuess, questionsOf, startLooking } from './first-meeting.mjs';
+import { change, factsOf, KINDS, guessesFor, loadMeeting, payGuess, questionsOf, startLooking } from './first-meeting.mjs';
 import { flat, inventedNumber, inventedQuote, nameIn, plainDigits, plainPauses, problems } from './grounding.mjs';
 import { firstCv, fullYears, importCv, leftOff } from './grow.mjs';
 import { codesOf, yearsWorked } from './person.mjs';
@@ -46,11 +46,11 @@ const JOBS = { ...list(30, shape({
 const INTRO_SCHEMA = shape({
   text, proof: text, unsure: list(2, shape({ what: text, quote: maybe })),
   tracks: list(3, track), own: OWN, country: maybe, city: maybe, cities: list(4), abroad: orNull(shape({ country: text, cities: list(3), quote: text })), permit: PERMIT, jobs: JOBS, employer: maybe, start: maybe,
-  pay: list(3, { type: 'integer', minimum: 1 }),
+  pay_in: maybe, pay: list(3, { type: 'integer', minimum: 1 }),
   questions: list(2, shape({ kind: { enum: Object.keys(KINDS) }, name: text, ask: text, why: text, about: maybe, options: list(4) }), 2),
 });
 const ANSWER_SCHEMA = shape({
-  work: list(8, track), own: OWN, remote: { type: ['boolean', 'null'] }, places: list(8, shape({ name: text, quote: text, country: { type: 'string', description: 'The country it is in, by its usual English name' } })), office_days: { type: ['integer', 'null'], minimum: 1, maximum: 4 }, country: maybe,
+  work: list(8, track), titles: list(6), own: OWN, remote: { type: ['boolean', 'null'] }, remote_from: list(3), places: list(8, shape({ name: text, quote: text, country: { type: 'string', description: 'The country it is in, by its usual English name' } })), office_days: { type: ['integer', 'null'], minimum: 1, maximum: 4 }, country: maybe,
   goal: maybe, floor: maybe, current: maybe, rules: list(8), avoid: list(8), notice: { type: ['integer', 'null'], minimum: 0, maximum: 365 }, start: maybe, permit_ends: orNull(DAY),
   note: text, follow_up: orNull(shape({ ask: text, options: list(4) })),
 });
@@ -89,8 +89,8 @@ export function checkIntro(intro, cv, theirs = '', today = localToday()) {
   );
 }
 
-/** A start in their own words is a month, a day or an event they named, and no length of time. */
-const isStart = (start, said) => flat(said).includes(flat(start)) && typeof startWhen(start) === 'string';
+/** Is this when they can start, in their own words? Each part of it is copied, so what an employer need not read can be left out between two. A length of time alone is a notice. */
+const isStart = (start, said) => start.split(/[,.;]\s+/).every((part) => flat(said).includes(flat(part.replace(/\.$/, '')))) && (typeof startWhen(start) === 'string' || startInFull(start) !== '');
 
 /** The languages whose words for a country and for a length of time I know. */
 const LANGUAGES = 'ar bn cs da de el en es fa fi fr gu he hi hu id it ja kn ko ml mr ms nb nl pa pl pt ro ru sv ta te th tr uk ur vi zh'.split(' ');
@@ -101,6 +101,9 @@ const namesCountry = (said, country) => [...codesOf(country)].some((code) => COM
 const namesLength = (said) => LANGUAGES.some((language) => ['day', 'week', 'month'].some((unit) => [1, 2, 3, 5].some((n) => says(said, new Intl.NumberFormat(language, { style: 'unit', unit, unitDisplay: 'long' }).formatToParts(n).find(({ type }) => type === 'unit')?.value ?? ''))));
 const COUNTS = { 2: 'zwei deux dos dois duas twee dwa दो 二日 两天 兩天', 3: 'drei trois tres três drie trzy तीन 三日 三天', 4: 'vier quatre cuatro quatro quattro cztery चार 四日 四天' };
 
+/** Did they name this job title? "Platform or infra" is a Platform Engineer and an Infrastructure Engineer, and "data analyst" is no Data Engineer. @param {string} title @param {string} said */
+export const namesTitle = (title, said) => flat(title).split(/[\s/-]+/).every((word) => (word === 'engineer' && !/analyst|scientist|developer/i.test(said)) || flat(said).split(/[^\p{L}\p{N}+#.]+|\.(?!\p{L})/u).some((theirs) => theirs === word || (theirs.length > 3 && word.startsWith(theirs))));
+
 /** Is every place, day and figure in the notes one they really gave? */
 export function checkAnswer(read, said, country, { today = localToday(), known = '' } = {}) {
   const words = flat(said);
@@ -108,16 +111,18 @@ export function checkAnswer(read, said, country, { today = localToday(), known =
   const pays = ['goal', 'floor', 'current'].filter((key) => read[key]);
   const copied = pays.filter((key) => !words.includes(flat(read[key])));
   const unread = pays.filter((key) => words.includes(flat(read[key])) && !readPay(read[key], { home: homeCurrency(country), own: true })?.low);
+  const farOff = read.remote_from.filter((name) => !namesCountry(said, name) && !read.places.some((place) => place.country === name));
   const unnamed = read.avoid.filter((name) => !words.includes(flat(name)));
   return problems(
     ...loose.map(({ quote, name }) => `they never said "${quote}". Copy the words they used for ${name}, or leave the place out.`),
     read.office_days && !/\b(?:[1-5]|one|two|three|four|five|once|twice|couple|half)\b/i.test(plainDigits(said)) && !COUNTS[read.office_days]?.split(' ').some((word) => says(said, word)) && 'they gave no number of days in an office. Use null for `office_days`.',
     read.country && !words.includes(flat(read.country).slice(0, 4)) && !namesCountry(said, read.country) && `they did not say they live in ${read.country}. Use null.`,
+    ...farOff.map((name) => `they did not say that they would work from ${name}. Leave it out of \`remote_from\`.`),
     ...copied.map((key) => `\`${key}\` is not in their answer. Copy their words for it exactly, or use null.`),
     ...unread.map((key) => `\`${key}\` is "${read[key]}", and that does not say what it comes to for a year before tax. Use null, and ask them for that figure in \`follow_up\`.`),
     ...unnamed.map((name) => `they never named "${name}". Leave it out.`),
     typeof read.notice === 'number' && read.notice > 0 && !/[1-9]|week|month|day|half|one|two|three|six|fortnight/i.test(plainDigits(inDigits(said))) && !namesLength(said) && 'they gave no notice period. Use null for `notice`.',
-    read.start && !isStart(read.start, said) && '`start` needs the month, the day or the event they named, in their own words. A length of time is `notice`.',
+    read.start && !isStart(read.start, said) && '`start` needs their own words, copied, for the month, the day, the event or the condition they named. A length of time by itself is `notice`.',
     read.permit_ends && !namedDay(read.permit_ends, said, today) && noDay('permit_ends'),
     inventedNumber({ note: read.note }, said),
     known && read.follow_up && inventedNumber({ follow_up: [read.follow_up.ask, ...read.follow_up.options].join(' ') }, `${said} ${known}`),
@@ -155,24 +160,24 @@ async function understand(id, root) {
   const m = loadMeeting(root);
   const question = questionsOf(m).find((q) => q.id === id);
   const answer = m.answers[id];
-  const { country, years, doctorate } = factsOf(m);
-  const pay = moneyOf(country) ? m.intro.pay.map((amount) => payGuess(amount, country)) : [];
+  const { country, base, years, doctorate } = factsOf(m);
+  const pay = moneyOf(base) ? guessesFor(m.intro, base).map((amount) => payGuess(amount, base)) : [];
   const named = (q, picked) => picked.map((value) => q.options.find((o) => o.value === value)?.name ?? value);
   // What they said to the other questions, so that a second question never asks for it again.
   const earlier = questionsOf(m).filter((q) => q.id !== id && m.answers[q.id] && !m.answers[q.id].skipped).map((q) => [q.ask, [...named(q, m.answers[q.id].picked), m.answers[q.id].said].filter(Boolean).join('; ')]).filter(([, words]) => words);
   const known = [m.intro.text, m.intro.proof, years !== null && `They have ${yearsWords({ years, doctorate })}.`,
-    pay.length > 0 && `Pay: my own rough estimate of what good employers in ${country || 'their country'} pay for work and years like theirs is ${pay.join(', ')} a year.`,
+    pay.length > 0 && `Pay: my own rough estimate of what good employers in ${base} pay for work and years like theirs is ${pay.join(', ')} a year.`,
     earlier.length > 0 && `Earlier in this talk:\n${earlier.map(([ask, words]) => `- ${ask} They answered: ${words}`).join('\n')}`].filter(Boolean).join('\n');
   const ticked = named(question, answer.picked);
   const read = await askClaude({
     task: 'first_answer', system: readFileSync(path.join(HERE, 'prompts', 'first-answer.md'), 'utf8'), schema: ANSWER_SCHEMA,
     prompt: `Today is ${localToday()}. The kinds of work:\n${TRACKS.map(({ id: key, name, about }) => `- ${key}: ${name}. ${about}`).join('\n')}\n\nThey live in ${country || 'a country they have not named'}.\n\n<question>\n${question.ask}\n</question>${ticked.length ? `\n\nThey also tapped: ${ticked.join('; ')}. That is noted already.` : ''}\n\n<answer>\n${answer.said}\n</answer>\n\n<known>\n${known}\n</known>`,
-    check: (made) => checkAnswer(made, answer.said, country, { known }),
+    check: (made) => checkAnswer(made, answer.said, base, { known }),
   });
   const { places, ...rest } = read;
   const saved = await change((now) => (now.answers[id]?.at === answer.at
     // A second question is asked once: the answer to it is taken as it is.
-    ? { answers: { ...now.answers, [id]: { ...now.answers[id], read: { ...rest, cities: places.map(({ name }) => name), countries: [...new Set(places.map((place) => place.country))], follow_up: question.follows ? null : rest.follow_up } } } } : null), root);
+    ? { answers: { ...now.answers, [id]: { ...now.answers[id], read: { ...rest, titles: rest.titles.filter((title) => namesTitle(title, answer.said)), notice: rest.notice && (namedNotice(answer.said) ?? rest.notice), cities: places.map(({ name }) => name), countries: [...new Set(places.map((place) => place.country))], follow_up: question.follows ? null : rest.follow_up } } } } : null), root);
   startLooking(saved, root);
 }
 

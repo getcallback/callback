@@ -59,9 +59,29 @@ test('Verified says what was checked and when, and everything against a job is s
 test('what Claude quotes counts as much as what the code finds, and is said once', () => {
   const kinds = (read, signs) => signsOf({ read, signs }).map(({ kind }) => kind);
   assert.deepEqual(kinds({ asks_for_money: 'Pay a fee', scam_sign: 'Pay a fee' }, [{ kind: 'money', quote: 'Pay a fee' }]), ['money']);
-  assert.deepEqual(kinds({ scam_sign: 'Odd', off_platform_contact: 'Text me on WhatsApp' }), ['whatsapp']);
+  assert.deepEqual(kinds({ scam_sign: 'Text me on WhatsApp. Pay a fee', asks_for_money: 'Pay a fee', off_platform_contact: 'Text me on WhatsApp' }), ['money', 'whatsapp']);
+  assert.deepEqual(kinds({ scam_sign: 'Odd', off_platform_contact: 'Text me on WhatsApp' }), ['scam', 'whatsapp'], 'another sign does not hide it');
   assert.deepEqual(kinds({ scam_sign: 'Odd' }), ['scam']);
   assert.deepEqual(kinds({ employer_type: 'staffing_firm' }), ['recruiter']);
+});
+
+test('a post that wants papers or a scan before an offer says so first, and an honest one is left alone', () => {
+  const own = 'We ask for your SIN and a copy of your passport with your application so that we can start fast.';
+  const post = `Write to hr.acme@gmail.com. The trial week is not paid. ${own}`;
+  const signs = signsOf({ signs: postSigns(post), read: { scam_sign: own, off_platform_contact: 'Write to hr.acme@gmail.com.' } });
+  assert.deepEqual(signs.map(({ kind }) => kind), ['papers', 'mailbox', 'unpaid']);
+  const { verdict, reasons } = trustVerdict({ ...facts, page: { own: false }, signs });
+  assert.equal(verdict, 'fake');
+  assert.match(reasons[0], /^Do not send papers.*SIN and a copy of your passport/);
+  const kinds = (words) => postSigns(words).map(({ kind }) => kind);
+  for (const words of ['Before the interview, verify your identity with a live face scan.', 'To apply, send a scan of your eye.', 'A fingerprint scan is needed before the interview.', 'Send a copy of your passport to apply.', 'Social insurance number and photo with the application.']) assert.deepEqual(kinds(words), ['papers'], words);
+  for (const words of ['You will build biometric verification for 40 banks.', 'You will own the page where users verify their identity with a face scan.', 'We ask for a copy of your passport only after you accept the offer.', 'We never ask for your SIN or passport with your application.', 'You need a valid passport to travel to the team weeks.']) assert.deepEqual(kinds(words), [], words);
+});
+
+test('a post that says it fills no existing vacancy collects CVs, and one for a new role does not', () => {
+  const pool = (post) => postSigns(post).some(({ kind }) => kind === 'pool');
+  for (const post of ['This posting is not for an existing vacancy.', 'This is a future opportunity and not an existing vacancy.', 'This posting does not represent an existing vacancy.', 'Existing vacancy: No']) assert.equal(pool(post), true, post);
+  for (const post of ['This posting is for an existing vacancy.', 'Existing vacancy: Yes', 'This is a new role and not an existing position.']) assert.equal(pool(post), false, post);
 });
 
 test('a cost the applicant pays is a sign, and one the employer pays is none', () => {
@@ -118,6 +138,9 @@ test("a study's doubt, the person's own word and a warning in another copy each 
     assert.deepEqual(now().slice(0, 2), [verdict, view], String(said));
   }
   assert.throws(() => correctJob(ids, 'constructor', root), /do not know/);
+  saveRead({ ...entry, signs: [{ kind: 'money', quote: 'Pay ₹500' }] }, root);
+  assert.equal(loadJobs(root, { now: NOW })[0].score, 2.5, 'however well a false job fits, it is no match');
+  saveRead(entry, root);
 
   const copy = 'https://himalayas.app/companies/acme/jobs/ai-engineer';
   saveRead({ ...entry, id: jobId(copy), url: copy, signs: [{ kind: 'money', quote: 'Pay ₹500' }] }, root);

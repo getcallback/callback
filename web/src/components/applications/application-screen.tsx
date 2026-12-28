@@ -12,10 +12,11 @@ import { Press } from "@/components/ui/press";
 import { ToPart } from "@/components/ui/to-part";
 import type { Application, Correction, Fact, Kit, Message, MoreTime, PayTalk, Person, Question, Settling, Reason } from "@/lib/agent/types";
 import type { Known } from "@/lib/you/types";
+import { whereToWrite } from "@/lib/apply/where-to-write.mjs";
 import { doubtsOnce, pasteAt, pasteName, stillNew, unnamed, WORTH_APPLYING } from "@/lib/applications.mjs";
 import { STATUSES, statusName } from "@/lib/statuses.mjs";
 import { whyNotSaved } from "@/lib/stopped";
-import { Busy, today } from "./band";
+import { Band, Busy, today } from "./band";
 import { BeforePart } from "./before-part";
 import { AnswersPart, Copy, LetterPart } from "./words";
 import { CvPart } from "./cv-part";
@@ -38,6 +39,7 @@ import { NextPart } from "./next-part";
 import { PasteReply } from "./paste-reply";
 import { OnHold, ReplyCard } from "./reply-card";
 import { SentPart } from "./sent-part";
+import { NotOnPage } from "./tell-me";
 import { TestPart, TestReply } from "./their-test";
 import { isRunning, usePageWork } from "./use-page-work";
 
@@ -173,7 +175,7 @@ export function ApplicationScreen({ application, kit, past, connected, people, c
   const toWrite = kit?.people?.found.find((person) => person.message && !person.message.sent);
   // After they applied it opens for as long as I speak of a note, and for the day they sent one. Then it is theirs to open.
   const writing = Boolean(application.person) || (known.length > 0 && stillNew(application.applied, since)) || kit?.people?.found.some(({ message }) => message?.sent === today());
-  const someone: Part = { id: "follow-up", name: "Who to write to", about: toWrite && (before || application.person) ? `The message to ${toWrite.name} is ready` : null, open: !before && writing, body: <KnownPeople company={company} n={n} known={known} open={Boolean(kit?.people?.found.length)}><PeoplePart application={application} kit={kit} people={people} past={past} connected={connected} known={known} /></KnownPeople> };
+  const someone: Part = { id: "follow-up", name: "Who to write to", about: toWrite && (before || application.person) ? `The message to ${toWrite.name} is ready` : null, open: !before && writing, body: <KnownPeople company={company} n={n} known={known} open={Boolean(kit?.people?.found.length)}><PeoplePart application={application} kit={kit} people={people} past={past} connected={connected} known={known} says={whereToWrite(post)} /></KnownPeople> };
   const lookUp: Part[] = before ? [
     ...papers, ...(ready ? [job] : []),
     ...(client ? [] : [someone]), ...thread(kit?.messages ?? []), ...wrote,
@@ -200,7 +202,8 @@ export function ApplicationScreen({ application, kit, past, connected, people, c
       {!before && client && stage !== "closed" && <ClientNote client={client} />}
       {(moved === status || kept) && !sent && !unread && <Note kind="good" title={moved === status ? `Saved. This now says “${statusName(status, keeps)}”.` : "Saved."} action={<Button size="sm" variant="secondary" disabled={saving} onClick={undoStatus}>Undo</Button>} />}
       {moved === null && status === "Rejected" && newest?.by_itself && !kit?.outcome && <Done title={`Saved. This now says “${statusName(status)}”.`} path={`/api/applications/${n}/reply`} method="POST" body={{ at: newest.at, undo: true }}>If I read it wrong, undo it and tell me.</Done>}
-      {stopped && !(panel && away) && !(stage === "offer" && stopped.kind === "offer" && !kit?.offer) && <Note title={stopped.error ?? "Your Claude account is used up."} action={<SwitchAccount />}>I will continue with this when it is back.</Note>}
+      {before && jobId && kit?.cv && <NotOnPage told={kit.cv.told} letter={Boolean(kit.letter)} jobId={jobId} company={company} />}
+      {stopped && !(panel && away) && !(stage === "offer" && stopped.kind === "offer" && !kit?.offer) && <Note title={stopped.error ?? "Your Claude account is used up."} action={<SwitchAccount />}>{before && ready ? "I go on with it when it is back. You can wait, or send this one now." : "I will continue with this when it is back."}</Note>}
     </div>
   );
 
@@ -240,6 +243,7 @@ export function ApplicationScreen({ application, kit, past, connected, people, c
           <div hidden={reading}>{theirs ? theirs
             : before ? <BeforePart application={application} kit={kit} ready={ready} known={known.some(({ draft }) => draft?.sent || draft?.last) ? [] : known.map(({ name }) => name)} client={client} step={busy ? busy.step ?? "" : null} weighing={weighing} asks={askFirst && Boolean(ask)} away={away ? away.error ?? "Your Claude account is used up." : null} failed={failed ? failed.error ?? "Something went wrong." : null} final={Boolean(failed?.final)} problem={problem} saving={saving} onPrepare={getReady} onSkip={() => setStatus("SKIP")} />
             : sent ? <SentPart company={company} seen={justApplied === "seen"} person={application.person} until={application.message && "on" in application.message ? application.message.on : null} blank={unanswered} next={upNext} saving={saving} onUndo={undoStatus} />
+            : stage === "offer" && !out && application.signed_with && keeps ? <Band title={`You are leaving ${company}, so its offer can rest.`} why={unnamed(`You signed with ${application.signed_with}. ${company} hears that with your resignation, and this offer needs no other answer.`)} />
             : stage === "offer" && !out ? settling ? <Settle n={n} settling={settling} /> : (
               <div className="space-y-10">
                 {kit?.test?.sent === today() && <Done title="You sent the test in." path={`/api/applications/${n}/test`} />}

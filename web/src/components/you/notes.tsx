@@ -6,7 +6,7 @@ import type { DetailKey, NoteKey, Notes as NotesData, Searched } from "@/lib/you
 import { MoreTitles } from "@/components/settings/more-titles";
 import { Fact, type Refused } from "./fact";
 import { send } from "./post";
-import { placeName } from "@/lib/you/start.mjs";
+import { placeName, yearsWords } from "@/lib/you/start.mjs";
 import { Press } from "@/components/ui/press";
 
 type Row = { key: Exclude<NoteKey, "pages">; says: string; hint: string; secret?: boolean; long?: boolean; missing: string };
@@ -23,7 +23,7 @@ const WANTS: { title: string; rows: Row[] }[] = [
     { key: "notice", says: "When you can start", hint: "Now, or a month such as June 2027. If you have a job to leave, your notice in days or months.", missing: "Not told yet." },
   ] },
   { title: "What you bring", rows: [
-    { key: "years", says: "Your experience", hint: "In years. A job that asks for a lot more goes under Harder to get.", missing: "Not told yet." },
+    { key: "years", says: "Your experience", hint: "In years or months. A job that asks for a lot more goes under Harder to get.", missing: "Not told yet." },
     { key: "strengths", says: "What you do best", hint: "One on each line. I start letters and CVs with these.", missing: "I do not know what to start with yet." },
   ] },
 ];
@@ -51,7 +51,7 @@ const searchWords = (key: NoteKey, { looks, stopped }: Searched) => key === "rol
   : `From now on I look in ${looks.length > LONG_LIST ? named([...looks.slice(0, 10), `${looks.length - 10} more`]) : named(looks)}.${stopped.length ? ` I stopped looking in ${named(stopped)}. Jobs I found there before stay in your list.` : ""}`;
 
 /** Each value as it is shown and typed over. */
-const shown = (notes: NotesData, key: Row["key"]) => key !== "years" ? notes[key] : notes.years === null ? "" : `${notes.years} ${notes.years === 1 ? "year" : "years"}`;
+const shown = (notes: NotesData, key: Row["key"]) => key !== "years" ? notes[key] : notes.years === null ? "" : yearsWords({ years: notes.years }).replace(" of experience", "");
 
 /** What the user wants, or with `details` how employers reach them. `after`: what else belongs under one of the rows. */
 export function Notes({ notes: loaded, details = false, after = {} }: { notes: NotesData; details?: boolean; after?: Partial<Record<NoteKey, React.ReactNode>> }) {

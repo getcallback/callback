@@ -50,7 +50,7 @@ test('a study that fails does not lose the other two of its job', async (t) => {
   t.after(() => { if (root === undefined) delete process.env.CALLBACK_ROOT; else process.env.CALLBACK_ROOT = root; });
   const parts = (value) => ({ work: value, skills: value, level: value, place: value, company: value });
   const answer = { fit_why: parts('It is the work they do now.'), fit: parts(4.5), dealbreakers: [], decision: 'Apply', verdict: 'Apply.', closes_on: null, where: { quote: null, countries: ['India'], permission: null, permission_quote: null },
-    needs: [], strengths: [], gaps: [], level_plan: 'Yours.', pay: { stated: null, market: 'I found no figures.', ask: 'Ask for the range first.', found: null, more: null }, legitimacy: { tier: 'High Confidence', signals: [], doubt: null }, risks: [], ask_first: [], ask_you: null };
+    needs: [], strengths: [], gaps: [], level_plan: 'Yours.', pay: { stated: null, market: 'I found no figures.', found: null, more: null }, legitimacy: { tier: 'High Confidence', signals: [], doubt: null }, risks: [], ask_first: [], ask_you: null };
   const claude = standIn(t);
   claude.now(['answers', 'refuses', 'answers'], [answer]);
   const { right, scores, decisions, error } = await studied(CASES[0]);

@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { work } from "@/lib/agent/server";
+import { questions, work } from "@/lib/agent/server";
 import { callbackRoot } from "@/lib/callback";
 import { tooLong } from "@/lib/cv/upload.mjs";
 import { readJsonObject } from "@/lib/json-body";
@@ -39,12 +39,13 @@ export async function POST(req: Request) {
 
 /**
  * Write the lines the user confirmed into cv.md, and on the CV they approved. `kept`: what that page has no place for. `talk`: these are the lines from the talk, which wait no longer.
- * `found`: the lines as I had found them, which wait no longer either. There can be many, so a new one goes into their history alone, and that one page stays one page.
+ * `left`: the lines they left out, as I had proposed them. That is a no, and no employer reads one. `found`: the lines as I had found them, which wait no longer either. There can be many, so a new one goes into their history alone, and that one page stays one page.
  */
 export async function PUT(req: Request) {
-  const body = await readJsonObject<{ talk?: unknown; found?: unknown; entries?: { section?: unknown; role?: unknown; title?: unknown; entry?: unknown; instead?: unknown }[] }>(req);
+  const body = await readJsonObject<{ talk?: unknown; found?: unknown; left?: unknown; entries?: { section?: unknown; role?: unknown; title?: unknown; entry?: unknown; instead?: unknown }[] }>(req);
   const entries = (Array.isArray(body?.entries) ? body.entries : []).map((e) => ({ section: text(e?.section), role: text(e?.role) || null, title: text(e?.title), entry: text(e?.entry), instead: text(e?.instead) || null }));
-  if (!entries.length || entries.some((e) => !e.section || !e.title || !e.entry)) return no("Nothing was picked to add.");
+  const left = Array.isArray(body?.left) ? body.left.map(text).filter(Boolean) : [];
+  if (!(entries.length || left.length) || entries.some((e) => !e.section || !e.title || !e.entry)) return no("Nothing was picked to add.");
   const long = entries.map(({ entry }) => tooLong(entry)).find(Boolean);
   if (long) return no(long);
   const { placeEntry, onPage } = await grow(); // before the file is read, so that two changes at once do not read the same one
@@ -68,6 +69,8 @@ export async function PUT(req: Request) {
   } catch (err) {
     return no((err as Error).message, 409);
   }
+  await (await questions()).leaveOut(left, callbackRoot());
+  if (!entries.length) return NextResponse.json({ added, kept, cvs: 0 });
   if (cv !== before) await saveHistory(cv, added.length ? page : null);
   if (body?.talk === true) (await talk()).settleLines(callbackRoot());
   if (found) (await waiting()).settleFound({ entries: found }, callbackRoot());

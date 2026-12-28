@@ -27,7 +27,7 @@ export function Plan({ view, act, busy, error }: { view: Meeting; act: Act; busy
   const [going, setGoing] = useState(false);
   const about = useRef<HTMLDetailsElement>(null);
   /** What I could not find comes first, where nobody can miss it. It stays there while they fill it in, and is only wrong once they go on without it. */
-  const [incomplete] = useState(missing.length ? "A few details I could not find on your CV" : !facts.contact.phone && "Your CV gives no phone number");
+  const [incomplete] = useState(missing.length ? (view.told ? "A few details you have not given me" : "A few details I could not find on your CV") : !facts.contact.phone && (view.told ? "You gave me no phone number" : "Your CV gives no phone number"));
   const [tried, setTried] = useState(false);
   // Leaving a field saves it. Pressing the main button is leaving a field too, so it waits for that, and goes nowhere without it.
   const [details] = useState(() => unsaved((change) => act({ do: "details", ...change }).then(Boolean)));

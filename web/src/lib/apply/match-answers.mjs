@@ -5,7 +5,7 @@
  * beside the field and nothing is filled until the user takes it. The one exception is a fact they
  * told me themselves, such as whether they need a visa, their notice or the pay they want.
  */
-import { isAiDirectedField } from "./ai-directed-field.mjs";
+import { isAboutAiHere, isAiDirectedField } from "./ai-directed-field.mjs";
 import { classifyApplyQuestion, prepareFillAnswers, statedAnswer } from "./blank-unknown.mjs";
 import { checkboxOptionWanted, checkboxSelections } from "./checkbox-options.mjs";
 import { screeningKind } from "./handoff-gate.mjs";
@@ -74,7 +74,7 @@ const factFor = (facts, field) => {
 };
 
 /** The letter as it is sent. The kit keeps only its body. */
-const fullLetter = (kit, profile) => (kit?.letter ? `Hi ${kit.company} team,\n\n${kit.letter.trim()}\n\n${words(profile?.candidate?.full_name)}`.trim() : "");
+const fullLetter = (kit, profile) => (kit?.letter ? `Hi ${kit.company} team,\n\n${kit.letter.trim()}\n\nKind regards,\n${words(profile?.candidate?.full_name)}`.trim() : "");
 
 const isConsentBox = (field) => field.type === "checkbox" && [field.label, ...(field.options ?? [])].some((text) => sensitiveCategory(text) === "consent");
 
@@ -97,16 +97,30 @@ function countryMeant(label, { evaluation, company, beside } = {}, home) {
   return all.find((one) => one === home) ?? (more ? null : only ?? null);
 }
 
+/** Forms write "in the US" and "in the U.S.", and they told me about the United States. */
+const spelled = (label) => label.replace(/\bU\.?S\.?A?\.?(?!\p{L})/gu, "United States");
+
 /** The words that ask whether they may work there or need a sponsor, and nothing else: not the past, not until when, not which paper, not "unable". */
 const RIGHT_WORDS = "are is do does did will would can you your the a an any be have has now or in at of to and for from by with on as if this that legally legal lawfully currently presently current authorized authorised authorization authorisation eligible eligibility allowed permitted entitled permission able right rights work working employed employment employee employer job role position location country future time point later need require requires required requirement requiring visa visas sponsorship sponsor sponsored support immigration related permit status without unrestricted restriction restrictions full part company our us we they where which is located based will hired e g i eg ie such example h h1b 1b hire live reside residence join continue obtain maintain extend commence begin start there which applying apply applied business order remain remaining either etc citizen confirm could so asked provide documentation listed take s anticipated date";
 const TWISTED = /\b(?<!without (?:any )?)restrict\w*|\b(?:current|present) employer\b|^\W*(?:(?:your|current|legal) )*(?:work|visa|immigration|employment|residen\w+)\b.*\bstatus\b|\b(?:are|is|ca)n[\u2019']t\b|^\W*(?:in )?(?:which|what|how|when|where)\b/i;
 
 /**
+ * What to know before they answer whether they may work there, on a permit for one employer. By USCIS, somebody on an H-1B may start once the
+ * new employer has properly filed its petition, and may not work in the days after a job has ended.
+ */
+function tiedNote(label, needs) {
+  if (/\bany (?:\w+ )?employer\b/i.test(label)) return "They ask about any employer, and your permit is for one employer only.";
+  if (!needs.some((place) => /^(?:the )?(?:US|USA|United States(?: of America)?)$/i.test(place.trim()) && namesPlace(label, place))) return "Your permit goes with the employer, so neither yes nor no is the whole answer.";
+  return "People on an H-1B who have a job usually answer yes here, and yes when a form asks if they need a sponsor. If no job holds your visa now, you may not work until a new employer files for you, so ask an immigration lawyer before you answer.";
+}
+
+/**
  * Whether they need a visa depends on the country. So this is answered only for a country they told me about,
  * named in the question or meant by it, and is theirs otherwise. `about` is the country I took it to mean.
  */
-function visaAnswer(category, field, { location, ...profile } = {}, kit = null) {
+function visaAnswer(category, asked, { location, ...profile } = {}, kit = null) {
   const told = [...location?.authorized_in ?? [], ...location?.needs_visa_in ?? []];
+  const field = told.some((place) => namesPlace(asked.label, place)) ? asked : { ...asked, label: spelled(asked.label) };
   const meant = told.some((place) => namesPlace(field.label, place)) ? null : countryMeant(field.label, kit ?? {}, location?.country);
   const label = meant ? `${field.label} (${meant})` : field.label;
   const names = (places) => (places ?? []).some((place) => namesPlace(label, place));
@@ -118,7 +132,7 @@ function visaAnswer(category, field, { location, ...profile } = {}, kit = null) 
   // Many forms ask about "now or in the future", so where their own permit can end, only they can answer.
   if (/sponsor/i.test(field.label) && (names(location?.open_permit_in) || (!needs && location?.permit_ends && names([location.country])))) return { note: "Your permit can end, and after that you may need a sponsor. So this answer is yours." };
   if (TWISTED.test(field.label) || othersIn(field.label, RIGHT_WORDS, [kit?.company, ...told]).length || (category === "sponsorship" && /\bnot\b|n[\u2019']t\b/i.test(field.label))) return { note: "This may ask something else than whether you may work there, so the answer is yours." };
-  if (needs && !/sponsor/i.test(field.label)) return { note: can ? "Your permit goes with the employer, so neither yes nor no is the whole answer." : "You told me you need a permit there. How you say that is yours." };
+  if (needs && !/sponsor/i.test(field.label)) return { note: can ? tiedNote(label, location.needs_visa_in) : "You told me you need a permit there. How you say that is yours." };
   return { value: statedAnswer(category, { ...field, label }, { ...profile, location: { ...location, needs_sponsorship: needs } }), note: "None of their choices is plainly yours." };
 }
 
@@ -176,20 +190,21 @@ export function matchFields({ fields: read, kit, profile, asks = null, today = n
   const facts = profileFacts(profile);
   const { authorized_in: can = [], needs_visa_in: needed = [] } = profile?.location ?? {};
   // A permit tied to one employer stands in both lists, and it is one country.
-  const beside = [...new Set([...can, ...needed])].filter((place) => fields.some((field) => RIGHT_TO_WORK.test(classifyApplyQuestion(field) ?? "") && namesPlace(field.label, place)));
+  const beside = [...new Set([...can, ...needed])].filter((place) => fields.some((field) => RIGHT_TO_WORK.test(classifyApplyQuestion(field) ?? "") && (namesPlace(field.label, place) || namesPlace(spelled(field.label), place))));
   return fields.filter((field) => !(field.type === "file" && isResumeLabel(field.label))).map((field) => {
     const { id, type, label, required, options = [], maxLength } = field;
     const question = { id, type, label: label || (type === "file" ? "A file with no name" : "A question I could not read"), required: Boolean(required), options, maxLength, value: "", from: null, yours: true };
     const answered = (value, from) => ({ ...question, value, from, yours: false });
-    if (type === "file") return { ...question, by_hand: "file", ...(label ? {} : { why: "unread" }), ...(kit?.letter && isLetterLabel(label) && { letter: "waiting", doubts: kit.letter_doubts }) };
-    if (isConsentBox(field)) return { ...question, by_hand: "consent" };
+    const aboutAi = isAboutAiHere(field);
+    if (type === "file") return { ...question, by_hand: "file", ...(label ? {} : { why: "unread" }), ...(aboutAi ? { why: "ai_rule" } : kit?.letter && isLetterLabel(label) && { letter: "waiting", doubts: kit.letter_doubts }) };
+    if (isConsentBox(field)) return { ...question, by_hand: "consent", ...(aboutAi && { why: "ai_rule" }) };
     if (!label) return { ...question, why: "unread" }; // an answer to an unknown question can only be a guess
     question.must = question.required && screeningKind(label) !== null;
 
     const saved = answers[answerIndex(answers, fields, field)];
     const typed = saved?.from_you ? fitted(field, saved.answer) : null;
-    if (saved?.from_you && (typed || !saved.answer)) return { ...question, value: typed ?? "", from: "you", yours: !typed };
-    if (isAiDirectedField(field)) return { ...question, why: "ai" };
+    if (saved?.from_you && (typed || !saved.answer)) return { ...question, value: typed ?? "", from: "you", yours: !typed, ...(saved.caution && { caution: saved.caution }) };
+    if (aboutAi || isAiDirectedField(field)) return { ...question, why: aboutAi ? "ai_rule" : "ai" };
 
     const category = classifyApplyQuestion(field);
     const visa = RIGHT_TO_WORK.test(category ?? "");
@@ -199,7 +214,7 @@ export function matchFields({ fields: read, kit, profile, asks = null, today = n
     const stated = fitted(field, said);
     const isLetter = isLetterLabel(label);
     const draft = saved?.answer || (isLetter ? fullLetter(kit, profile) : "");
-    const offered = (why, suggestion) => ({ ...question, why, note: once?.note ?? (suggestion ? undefined : whyTheirs(label, category)), ...(suggestion ? { suggestion, fits: fitted(field, suggestion) !== null } : {}) });
+    const offered = (why, suggestion) => ({ ...question, why, note: once?.note ?? saved?.note ?? (suggestion ? undefined : whyTheirs(label, category)), ...(suggestion ? { suggestion, fits: fitted(field, suggestion) !== null } : {}) });
     const fromThem = stated && { ...answered(stated, once?.from ?? "profile"), ...(once?.matched && { matched: once.matched }), ...(!visa && once?.note && { note: once.note }) };
     if (isPersonal(field)) return fromThem || offered("personal", once ? once.suggestion : draft || said);
 
@@ -272,7 +287,7 @@ export function withWritten(questions, asked, written) {
 /** Exactly what is typed into the form: what the page shows, less anything the engine's own gate refuses. */
 export function fillValues({ questions, profile }) {
   const shown = Object.fromEntries(questions.filter((q) => q.value && !q.by_hand).map((q) => [q.id, q.value]));
-  const edited = questions.filter((q) => q.from === "you" || q.from === "profile" || (classifyApplyQuestion(q) === "essay" && !isAiDirectedField(q))).map((q) => q.id);
+  const edited = questions.filter((q) => q.from === "you" || q.from === "profile" || (classifyApplyQuestion(q) === "essay" && !isAiDirectedField(q) && !isAboutAiHere(q))).map((q) => q.id);
   const allowed = prepareFillAnswers({ fields: questions, answers: shown, profile, edited });
   return Object.fromEntries(Object.entries(shown).filter(([id]) => allowed[id]));
 }

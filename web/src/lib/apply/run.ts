@@ -1,6 +1,6 @@
 import path from "node:path";
 import { existsSync } from "node:fs";
-import { agent, kits, readApplications } from "@/lib/agent/server";
+import { agent, givesAway, kits, readApplications } from "@/lib/agent/server";
 import type { Kit } from "@/lib/agent/types";
 import { callbackRoot } from "@/lib/callback";
 import { getProfilePath } from "@/lib/core/profile-path.mjs";
@@ -202,10 +202,11 @@ export async function answerApply(n: string, id: string, answer: string) {
   if (!question) throw new ApplyProblem("That question is not on the form any more. Reload this page.");
   const value = answer.trim() ? fitted(question, answer) : "";
   if (value === null) throw new ApplyProblem(question.maxLength && answer.trim().length > question.maxLength ? `The form takes ${question.maxLength} letters at most. This has ${answer.trim().length}.` : "The form will not take that here. Check how it is written.");
-  Object.assign(question, { value, from: "you", matched: undefined, doubts: undefined });
+  const caution = await givesAway(question.label, value);
+  Object.assign(question, { value, from: "you", matched: undefined, doubts: undefined, caution });
   const { loadKit, saveKit, shareAnswer } = await kits();
   if (!loadKit(n, callbackRoot())) return;
-  const mine = { answer: value, from_you: true, from_last: undefined, doubts: undefined };
+  const mine = { answer: value, from_you: true, from_last: undefined, doubts: undefined, caution };
   const { answers = [] } = saveKit(n, ({ answers: now = [] }) => {
     const at = answerIndex(now, state.questions, question);
     return { answers: at >= 0 ? now.with(at, { ...now[at], ...mine }) : [...now, { question: question.label, needs_you: false, options: question.options, ...mine }] };

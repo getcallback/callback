@@ -2,8 +2,8 @@
 import path from 'node:path';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
 import { fullWords } from './full-words.mjs';
-import { flat, historyLines, newWording, sentences, unlinked } from './grounding.mjs';
-import { readJson, saveKit } from './kits.mjs';
+import { flat, historyLines, knownNumbers, newWording, numbers, plainNumber, problems, sentences, sharedWords, unlinked } from './grounding.mjs';
+import { readJson, readText, saveKit } from './kits.mjs';
 
 /** A CV's lines about their work, as they read on the page. A summary speaks of several pieces of work, so each of its sentences is a line. */
 export const plainLines = (cv) => [...sentences((cv.summary ?? '').replaceAll('**', '')), ...cv.experience.flatMap((job) => job.bullets), ...(cv.projects ?? []).map((project) => `${project.name}: ${project.description}`)].map((line) => line.replaceAll('**', ''));
@@ -35,10 +35,21 @@ export const markAgain = (n, root = getCallbackRoot()) => saveKit(n, (kit) => {
 export const deniedClaim = (cv, fresh, root) => denied(plainLines(cv), fresh, root);
 /** The same for a letter and answers. @param {string} own their history */
 export const deniedWords = (text, own, root) => denied([text], newWording([text], historyLines(own)), root);
+/** The lines I proposed for their CV and they left out. They are true, and not for an employer. */
+const leftOut = (root = getCallbackRoot()) => Object.values(readJson(path.join(root, 'data', 'questions.json')) ?? {}).filter(({ q, answer }) => q?.kind === 'out' && answer?.value === 'no').map(({ q }) => q.to.line);
+/** Does a sentence say what a line they left out says and their own CV does not: a figure beside its words, or most of its new words? */
+const saysLeftOut = (sentence, line, own) => {
+  const [known, said] = [knownNumbers(own), knownNumbers(sentence)];
+  const shared = sharedWords(sentence, line, [own]);
+  return (shared >= 2 && shared * 2 >= sharedWords(line, line, [own])) || (sharedWords(sentence, line) >= 2 && numbers(line).map(plainNumber).some((n) => !known.has(n) && said.has(n)));
+};
 function denied(lines, fresh, root) {
   const untrue = untrueLines(root).map(({ line }) => line);
   const again = [...untrue.filter((line) => among(lines, line)), ...fresh.filter((sentence) => !newWording([sentence], untrue, 1).length)];
-  return again.length ? `they said this is not true of them: ${[...new Set(again)].map((line) => `"${line}"`).join(' and ')}. Take it out, and claim nothing like it.` : null;
+  const [own, out] = [readText(path.join(root ?? getCallbackRoot(), 'cv.md')), leftOut(root)];
+  const told = lines.flatMap((text) => sentences(unlinked(text))).filter((sentence) => out.some((line) => saysLeftOut(sentence, line, own)));
+  const quoted = (list) => [...new Set(list)].map((line) => `"${line}"`).join(' and ');
+  return problems(again.length && `they said this is not true of them: ${quoted(again)}. Take it out, and claim nothing like it.`, told.length && `they left out of their CV what this says: ${quoted(told)}. Say only what their CV says of it, or take it out.`);
 }
 
 /** The change to ask the writer for, with whatever else they asked. */

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { callbackRoot } from "@/lib/callback";
-import { agent, habits, kits, questions, readApplications, readPost } from "@/lib/agent/server";
+import { agent, givesAway, habits, kits, questions, readApplications, readPost } from "@/lib/agent/server";
 import type { Doubt, Kit } from "@/lib/agent/types";
 import { stillStand } from "@/lib/applications.mjs";
 import { isDay } from "@/lib/you/start.mjs";
@@ -26,7 +26,7 @@ async function doubts(text: string, kit: Kit, before: Doubt[] = [], question = "
 /** Save what the user changed in the letter, one answer, a message not sent yet, or the day of the interview, or say that they wrote to `person`. `from`: the words their window started from. `swap`: bring back what was there before I wrote it again. `lever`: leave their other offer out of the reply. */
 export async function PATCH(req: Request, { params }: { params: Promise<{ n: string }> }) {
   const { n } = await params;
-  const body = await readJsonObject<{ letter?: unknown; question?: unknown; answer?: unknown; interview_on?: unknown; interview_at?: unknown; swap?: unknown; lever?: unknown; message?: unknown; body?: unknown; from?: unknown; person?: unknown; sent?: unknown }>(req);
+  const body = await readJsonObject<{ letter?: unknown; question?: unknown; answer?: unknown; interview_on?: unknown; interview_at?: unknown; swap?: unknown; lever?: unknown; message?: unknown; body?: unknown; from?: unknown; person?: unknown; sent?: unknown; promised?: unknown; done?: unknown }>(req);
   // All of it is here before the kit is read, so two windows that save at once are looked at one after the other.
   const [{ loadKit, saveKit, shareAnswer }, { keepEdit }, { markAgain }] = await Promise.all([kits(), habits(), agent<{ markAgain(n: string, root: string): unknown }>("untrue")]);
   if (/^\d{1,6}$/.test(n) && body?.interview_on !== undefined) {
@@ -46,7 +46,8 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ n: str
     } catch (err) {
       return NextResponse.json({ error: (err as Error).message }, { status: 404 });
     }
-  } else if (body?.lever === null) saveKit(n, ({ offer }) => ({ offer: offer && { ...offer, lever: undefined } }), callbackRoot());
+  } else if (typeof body?.promised === "string") (await agent<{ keptPromise(n: string, what: string, done: boolean, root: string): unknown }>("reply")).keptPromise(n, body.promised, body.done === true, callbackRoot());
+  else if (body?.lever === null) saveKit(n, ({ offer }) => ({ offer: offer && { ...offer, lever: undefined } }), callbackRoot());
   else if (typeof body?.message === "string" && typeof body.body === "string") {
     const { message: at, body: words } = body as { message: string; body: string };
     const saved = kit.messages?.find((message) => message.at === at);
@@ -70,8 +71,8 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ n: str
     if (!asked.needs_you) keepEdit({ key: `${kit.n}:${question}`, what: "an answer on a form", company: kit.company, before: asked.answer, after: answer }, callbackRoot());
     saveKit(n, ({ answers = [] }) => ({ answers: answers.map((a) => (a.question === question ? { ...a, answer, from_you: true, from_last: undefined } : a)) }), callbackRoot());
     markAgain(n, callbackRoot());
-    const found = await doubts(answer, kit, asked.doubts, question);
-    saveKit(n, ({ answers = [] }) => ({ answers: answers.map((a) => (a.question === question && a.answer === answer ? { ...a, doubts: found } : a)) }), callbackRoot());
+    const [found, caution] = await Promise.all([doubts(answer, kit, asked.doubts, question), givesAway(question, answer)]);
+    saveKit(n, ({ answers = [] }) => ({ answers: answers.map((a) => (a.question === question && a.answer === answer ? { ...a, doubts: found, caution } : a)) }), callbackRoot());
     if (answer && asked.needs_you) {
       shareAnswer(n, question, answer, callbackRoot());
       (await questions()).toldOnForm({ ...asked, company: kit.company, answer }, callbackRoot());

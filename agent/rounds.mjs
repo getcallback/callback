@@ -34,6 +34,9 @@ export const ROUNDS = Object.freeze({
   recruiter: { name: 'Recruiter call', minutes: 20, questions: 6, about: 'The first call. Someone who does not write code decides if the team should meet you, and a gap or a layoff on your CV comes up here.',
     listens: ['A gap or a layoff said calmly in a sentence, then what you do now', 'Your work, told so that someone outside it can follow', 'Clear answers on why this job, where, and from when'],
     ask: 'You are a friendly recruiter on a first call, and not technical. When the CV shows time with no work, a career break, a layoff or a short job, your first question is about that, in one neutral sentence: "I see your last job ended in March. Tell me about the time since." Take a short answer and move on, and never ask about health or family. Without any of those, open with their background in two minutes. Then why they are looking, why this company, where they want to work and how often in an office, when they could start, and what they would like to know. Ask once, late in the call, what pay they expect. Take the answer as it is and do not bargain: that has its own talk.' },
+  recorded: { name: 'Recorded or AI interview', minutes: 15, questions: 5, about: 'You answer a screen, and a person or a program looks at it later. Often you have 30 seconds to think and 2 minutes to speak.',
+    listens: ['The answer in your first sentence, because nobody asks again', 'One example with its result, inside two minutes', 'Your own words, not a text you read out'],
+    ask: 'The questions of an interview with nobody on the other side, one for each question on the screen: their background, why this job, one event from their work, one thing this job needs explained in plain words, and what they would like to do next. Nobody hears the answer, so ask no follow-ups, and end each question with how long they have: two minutes.' },
   test: { name: 'Online test', minutes: 60, questions: 3, code: true, tested: true, patterns: true, about: 'Three problems against the clock, with nobody to talk to. Companies send it before anyone reads your CV.',
     listens: ['Code that is right on the cases you were not shown', 'Fast enough for the largest input', 'Finishing: a slow answer to every problem beats one perfect one'],
     ask: 'Every question is a new problem, as an online test would set it, and a little harder than the one before. Nobody talks in a test, so ask no follow-ups. State the size limits, because the hidden cases include the largest.' },
@@ -60,7 +63,7 @@ export const ROUNDS = Object.freeze({
     by: { mobile: { name: 'App build', languages: ['Kotlin', 'Swift', 'Dart', 'TypeScript'], about: 'One screen built from nothing, with its loading, its errors and what happens when the phone turns.',
       listens: ['Where the state lives, and what survives a restart', 'Loading, empty, error and no network', 'Work kept off the main thread'],
       ask: 'One screen to build from nothing, for the platform on their CV: a list that loads page by page, a search box over a slow service, an upload that survives going to the background. Give the data and four or five behaviours it must have. Then press on rotation or being killed, on no network, on memory, and on one new behaviour.' } } },
-  debug: { name: 'Debugging', minutes: 40, questions: 4, one: true, code: true, tested: true, starts: true, about: 'Someone else’s code with something wrong in it. Read it, say what happens, then fix it.',
+  debug: { name: 'Reading and debugging code', minutes: 40, questions: 4, one: true, code: true, tested: true, starts: true, about: 'Someone else’s code with something wrong in it. Read it, say what happens, then fix it.',
     listens: ['Reading before changing', 'The cause, not only the symptom', 'How you would stop it coming back'],
     ask: 'One piece of code to read, close to this job, with one real bug that shows only on some inputs, and one smaller weakness. Say what people saw go wrong, never where. Then press on why it happens, what else that cause would break, and how they would test the fix.',
     by: {
@@ -124,7 +127,7 @@ export const ROUNDS = Object.freeze({
     listens: ['One real event, and what you said and did in it', 'What you decided yourself, and what it did to the team', 'How you know the team does well, without guessing'],
     ask: `You lead the managers here, and this person would run a team for you. Ask about leading people and nothing technical, a new topic every one or two questions: someone they hired or turned down, someone who struggled, a conflict in the team, a plan that changed under them, how they know that the team does well. If they answer with a policy ("I usually..."), ask for one time it happened. ${LED}` },
   behaviour: { name: 'Behaviour', minutes: 30, questions: 5, about: 'Real stories about conflict, failure and influence. They want one event, not a policy.',
-    listens: ['One real event with a date and people in it', 'What you did when it went wrong', 'What you do differently now'],
+    listens: ['One real event with a date and people in it', 'What you did when it went wrong', 'How it ended, how you know, and what you do differently now'],
     ask: 'Behaviour questions that need one real event: a failure in production, a disagreement with someone senior, changing direction, influencing people who do not report to them, a deadline that was going to be missed. If they answer with a policy ("I usually..."), ask for one time it happened.',
     by: { staff: { about: 'Real stories about direction, saying no and changing minds. They want one event, not a policy.',
       listens: ['A direction that several teams followed, and why they did', 'What you chose not to build, and what that cost', 'Someone who disagreed, and what changed their mind'],
@@ -179,27 +182,38 @@ export function levelOf(title, years) {
 }
 
 const SAID = [
+  ['recorded', /\bone-way\b|\bone way (?:video|interview)|\bpre-?recorded\b|\bhire ?vue\b|\basync(?:hronous)? (?:video|interview)|\brecorded (?:video |ai )?(?:interview|questions|answers)|\brecord (?:your|a few|some|short) (?:short |video )?(?:answers?|videos?)|\b(?:ai|virtual|automated) interviewer\b|\bai[- ](?:led|powered|voice|video|driven) (?:video |voice )?interview|\binterview(?:ed)? by an ai\b/],
   ['recruiter', /recruiter|talent (?:partner|acquisition|team)|(?:phone|intro(?:ductory)?|screening|first|exploratory) call|phone screen/], ['test', /online (?:\w+ )?(?:assessment|test|challenge)|\boa\b|hacker ?rank|codility|hacker ?earth|codesignal|mettl|aptitude|coding test|timed test|screening test/], ['sql', /\bsql\b|data model/],
   ['build', /machine coding|(?:front.?end|\bui\b|react|component|app|screen).{0,30}(?:build|coding|exercise|challenge)|build an? .{0,30}(?:component|page|screen|widget)/],
-  ['lld', /low.?level|\blld\b|object.?oriented|\bood\b|class design/], ['debug', /debug|\bbug[ -]?(?:squash|bash|hunt|fix)|fix(?:ing)? (?:a|the) bug|\bre-?engineering\b|code review|(?:\bpr|pull request) review|reading code|troubleshoot|incident|outage/],
+  ['lld', /low.?level|\blld\b|object.?oriented|\bood\b|class design/], ['debug', /debug|\bbug[ -]?(?:squash|bash|hunt|fix)|fix(?:ing)? (?:a|the) bug|\bre-?engineering\b|code (?:review|comprehension|reading)|(?:\bpr|(?:pull|merge) request) review|reading code|codebase navigation|existing code|troubleshoot|incident|outage/],
   ['design', /(?:system|architecture|high.?level|infrastructure|pipeline|ml|ai|solution|experiment|product) design|\bhld\b|design (?:round|session|interview|discussion)|architecture|threat model|case study|decomposition/],
-  ['dsa', /data structure|algorithm|\bdsa\b|\bds ?(?:&|and|\/) ?algo|leet ?code|problem.?solving/], ['coding', /\bcoding\b|pair programming|(?:live|write|do|some|solve)(?: \S+){0,3} (?:code|programming)\b|\bcode (?:in|on|with|together|live)\b|programming (?:round|interview|exercise)|shared editor|refactor|coder ?pad|code ?pair|\bkarat\b|(?:integration|learning) (?:round|interview|exercise|session)|^[\s\d.):*•-]*integration[\s.:]*$/],
+  ['dsa', /data structure|algorithm|\bdsa\b|\bds ?(?:&|and|\/) ?algo|leet ?code|problem.?solving/], ['coding', /\bcoding\b|\bai[- ](?:native|enabled|assisted) (?:interview|round|programming|development)|(?:paid|practical|trial|take.?home|home) (?:task|exercise|assignment)|\btask of (?:\S+ ){1,2}hours?\b|take.?home|pair programming|(?:live|write|do|some|solve)(?: \S+){0,3} (?:code|programming)\b|\bcode (?:in|on|with|together|live)\b|programming (?:round|interview|exercise)|shared editor|refactor|coder ?pad|code ?pair|\bkarat\b|(?:integration|learning) (?:round|interview|exercise|session)|^[\s\d.):*•-]*integration[\s.:]*$/],
   ['depth', /technical (?:depth|deep|screen|interview|round|discussion)|fundamentals|domain|concepts|in-depth|ml (?:depth|theory)/], ['projects', /projects?\b|past work|walk.?through|portfolio|something you (?:have )?built|deep.?dive|your (?:own )?work/],
   ['people', /(?:people|team) management|people leadership|(?:managing|leading) (?:people|a team|teams|engineers)/],
-  ['manager', /hiring manager|experience (?:and|&) goals|\bhm\b|manager|founder|\bcto\b|head of|director|\bvp\b/], ['behaviour', /behaviou?r|googl(?:e|i)yness|life story|culture|values|bar.?raiser|leadership|\bhr\b|human resources|meeting the team|meet the team/], ['pay', /salary|compensation|offer discussion|negotiat/],
+  ['manager', /hiring manager|experience (?:and|&) goals|\bhm\b|manager|founder|\bcto\b|head of|director|\bvp\b/], ['behaviour', /behaviou?r|googl(?:e|i)yness|life story|culture|values|bar.?raiser|leadership|\bhr\b|human resources|meeting the team|meet the team|(?:day|morning|afternoon|lunch) with the team|\bteam day\b|how you (?:lead|work with)/], ['pay', /salary|compensation|offer discussion|negotiat/],
 ];
+/** What they say it is not: "There is no coding in this one." */
+const NOT = /\b(?:no|not|without|never|instead of|rather than)\b(?! (?:only\b|just\b|sure\b|\d))(?:(?!\bbut\b)[^.,;:(])*/g;
+const NO_PUZZLES = /\b(?:puzzles?|brain ?teasers?|leet ?code|algorithms?|data structures?|whiteboard\w*)/;
+const ruledOut = (words) => (words.toLowerCase().match(NOT) ?? []).some((part) => NO_PUZZLES.test(part));
+/** "A call of 30 minutes" with no word on what it is about is the first one. */
+const SHORT_CALL = /\bcall of (?:about )?\d+|\b\d+[- ]?min(?:ute)?s?[- ](?:\S+ )?call\b/;
 const ONE_WITH_CODING = ['test', 'sql', 'build', 'lld', 'debug', 'dsa'];
+/** "System design with the CTO" says who is there, and not what it is about. */
+const WITH_ONE = /(?:\bwith\b|\().*(?:manager|founder|\bcto\b|head of|director|\bvp\b)/;
 /** The rounds one line names, in the order it names them. "Coding on data structures" is one round, not two. */
 function heard(line, track) {
-  const words = line.toLowerCase();
+  const words = line.toLowerCase().replace(NOT, ' ');
   const found = SAID.map(([id, re]) => ({ id, at: words.search(re) })).filter(({ at }) => at >= 0).sort((a, b) => a.at - b.at)
     // What a frontend or mobile interview calls machine coding is a build. Everywhere else it is classes and methods.
     .map(({ id }) => (id === 'build' && /machine coding/.test(words) && !['frontend', 'fullstack', 'mobile'].includes(track) ? 'lld' : id));
+  if (!found.length && SHORT_CALL.test(words) && !/\bwith\b/.test(words)) return ['recruiter'];
   return found.filter((id) => {
+    if (id === 'recruiter') return !found.includes('recorded');
     if (id === 'coding') return !found.some((other) => ONE_WITH_CODING.includes(other));
-    if (id === 'behaviour') return !found.includes('people');
+    if (id === 'behaviour') return !found.some((other) => ['people', 'recorded'].includes(other));
     // "Bar raiser with a director" is one talk about behaviour. The hiring manager is another.
-    if (id === 'manager') return !found.some((other) => ['behaviour', 'people'].includes(other)) || /hiring manager|\bhm\b/.test(words);
+    if (id === 'manager') return !(found.some((other) => ['behaviour', 'people'].includes(other)) || (found.length > 1 && WITH_ONE.test(words))) || /hiring manager|\bhm\b/.test(words);
     return id !== 'depth' || found.length === 1;
   });
 }
@@ -207,7 +221,7 @@ function heard(line, track) {
 /** Each round named in some text, in its order, with the words that named it. */
 export function roundsIn(text, track) {
   const found = new Map();
-  for (const line of text.split(/\n|(?<=[.;])\s+|,\s*(?:and |then )?|\bthen\b|->|→/)) for (const id of heard(line, track)) if (!found.has(id)) found.set(id, line.replace(/^[\s\-*•\d.):]+/, '').trim());
+  for (const line of text.split(/\n|(?<=[.;])\s+|,(?!\s*(?:our|the|who)\b)\s*(?:and |then )?|\bthen\b|->|→/)) for (const id of heard(line, track)) if (!found.has(id)) found.set(id, line.replace(/^\s*(?:[-*•]\s*|\d+[.):]\s*)+/, '').trim());
   return [...found].map(([id, said]) => ({ id, said }));
 }
 
@@ -223,7 +237,7 @@ const clip = (said) => (said.length > CLIP ? `${said.slice(0, CLIP).replace(/\s+
 
 /**
  * The rounds this job is likely to hold, in order, each with where I learned it.
- * `told`: what the company told them. `study`: my own best guess after studying the job. `reports`: { fact, source } found on the web.
+ * `told`: what the company told them. `wrote`: its own sentences about the next talk. `study`: my own best guess after studying the job. `reports`: { fact, source } found on the web.
  * `away`: they are on a career break, so the first call, where that comes up, is one to practise.
  * `held`: { id, date } of the real ones they have had, oldest first. `booked`: the one the company has set a day for.
  * @returns {{ id: string, from: 'you' | 'post' | 'reports' | 'study' | 'typical', said: string | null, link: string | null, held: string | null }[]}
@@ -242,24 +256,28 @@ function insert(rounds, extra) {
   rounds.splice(at < 0 ? rounds.length : at, 0, extra);
 }
 
-function expected({ track, level, india = false, away = false, told = '', post = '', study = [], reports = [] }) {
+function expected({ track, level, india = false, away = false, told = '', wrote = [], post = '', study = [], reports = [] }) {
   const as = (from) => ({ id, said, link = null }) => ({ id, from, said: said && clip(said), link });
   const once = (list) => list.filter((r, i) => list.findIndex((other) => other.id === r.id) === i);
   const end = { id: 'pay', from: 'typical', said: null, link: null };
   const yours = roundsIn(told, track).map(as('you'));
   if (yours.length) return once([...yours, end]);
 
-  const [inPost, inReports] = [roundsIn(hiringPart(post), track).map(as('post')), reports.flatMap(({ fact, source }) => roundsIn(fact, track).map(({ id }) => as('reports')({ id, said: fact, link: source })))];
-  const studied = roundsIn(study.join('\n'), track).map(as('study'));
+  const hiring = hiringPart(post);
+  const [written, inPost, inReports] = [roundsIn(wrote.join('\n'), track).map(as('you')), roundsIn(hiring, track).map(as('post')), reports.flatMap(({ fact, source }) => roundsIn(fact, track).map(({ id }) => as('reports')({ id, said: fact, link: source })))];
+  const noPuzzles = ruledOut([...wrote, hiring].join('\n'));
+  const mine = (list) => (noPuzzles ? list.filter(({ id }) => id !== 'dsa') : list);
+  const studied = mine(roundsIn(study.join('\n'), track).map(as('study')));
   const { rounds, india: local } = TRACKS[track];
-  const typical = [...(away ? ['recruiter'] : []), ...(level === 'early' ? FIRST_JOB[track] ?? FIRST_JOB.any : level === 'manager' ? LEADING : india && local ? local : rounds), ...(level === 'staff' ? ['behaviour'] : [])].map((id) => as('typical')({ id, said: null }));
+  const typical = mine([...(away ? ['recruiter'] : []), ...(level === 'early' ? FIRST_JOB[track] ?? FIRST_JOB.any : level === 'manager' ? LEADING : india && local ? local : rounds), ...(level === 'staff' ? ['behaviour'] : [])].map((id) => as('typical')({ id, said: null })));
   // What the company or its candidates said beats my guess, and one lone round is not a process.
-  const base = studied.length > 1 ? studied : inPost.length > 1 ? inPost : typical;
-  const known = [...inPost, ...inReports];
+  const theirs = [inPost, written].find((list) => list.length > 1);
+  const base = theirs ?? (studied.length > 1 ? studied : typical);
+  const known = [...written, ...inPost, ...inReports];
   const merged = base.map((round) => known.find((k) => k.id === round.id) ?? round);
   for (const extra of once(known)) if (!merged.some((round) => round.id === extra.id)) insert(merged, extra);
   // Only the company can say that a job that leads people holds no talk about it. My guess cannot.
-  if (level === 'manager' && base !== inPost && !merged.some((round) => round.id === 'people')) insert(merged, as('typical')({ id: 'people', said: null }));
+  if (level === 'manager' && !theirs && !merged.some((round) => round.id === 'people')) insert(merged, as('typical')({ id: 'people', said: null }));
   return once([...merged.filter((round) => round.id !== 'pay'), merged.find((round) => round.id === 'pay') ?? end]);
 }
 

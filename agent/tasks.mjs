@@ -30,7 +30,7 @@ import { backing, payToAsk, readOffer, reasonToGive, replyWithReason } from './o
 import { fileOutcome } from './outcome.mjs';
 import { answerReply } from './reply.mjs';
 import { checkTest } from './test-check.mjs';
-import { planTest } from './test-task.mjs';
+import { planTest, theirLimits } from './test-task.mjs';
 import { writePitch } from './pitch.mjs';
 import { KEEP_OUT } from './refused.mjs';
 import { researchCompany } from './research.mjs';
@@ -345,8 +345,8 @@ const WORK = {
   },
   /** `input`: their task, whether they let AI near it, and where the work is. The files I read are not kept, only what I found. */
   async check(n, step, input) {
-    const { company, title } = await tracked(n);
-    const check = await checkTest({ company, title, ...input }, { step });
+    const kit = await tracked(n);
+    const check = await checkTest({ company: kit.company, title: kit.title, ...input, limits: theirLimits(kit) }, { step });
     saveKit(n, (kit) => ({ test: { ...kit.test, brief: input.brief, ai: input.ai, check } }));
   },
   /** How it ended is already on the page; this files it with the engine, with what was sent. */

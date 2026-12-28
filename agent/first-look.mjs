@@ -7,7 +7,7 @@ import { cpSync, existsSync, readdirSync, readFileSync, rmSync, statSync, writeF
 import path from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
-import { promisify } from 'node:util';
+import { isDeepStrictEqual, promisify } from 'node:util';
 import { loadYaml } from '../engine/lib/yaml-document.mjs';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
 import { claudeEnv } from './account.mjs';
@@ -20,7 +20,7 @@ import { loadKit, readJson, readText, writeWhole } from './kits.mjs';
 import { findLogos } from './logos.mjs';
 import { whileOnline } from './online.mjs';
 import { onePerCompanyFirst } from './prepare-best.mjs';
-import { choose, oneEach, profileNotes, readPost, waitingJobs, worthAnotherTry } from './read-jobs.mjs';
+import { changedBy, choose, oneEach, profileNotes, readPost, waitingJobs, worthAnotherTry } from './read-jobs.mjs';
 import { KEEP_OUT } from './refused.mjs';
 import { researchCompany } from './research.mjs';
 import { WORTH_APPLYING } from './score.mjs';
@@ -76,12 +76,17 @@ export function quickPortals(portals, { country, remote, cities, tracks }) {
 
 const pipelineOf = (jobs) => `# Pipeline — Pending URLs\n\n## Pending\n\n${jobs.map((job) => `- [ ] ${job.url} | ${job.company} | ${job.title}${job.place ? ` | ${job.place}` : ''}${job.posted ? ` | posted: ${job.posted}` : ''}`).join('\n')}\n\n## Processed\n`;
 
-/** A search that was stopped begins again, but the pages it got still hold: only what changed since is asked for. */
+/** A search that was stopped begins again, but the pages and the posts it got still hold: only what changed since is asked for. */
 function clearLook(dir) {
   const all = (folder) => (existsSync(folder) ? readdirSync(folder) : []).map((name) => path.join(folder, name));
-  const [data, pages] = [path.join(dir, 'data'), path.join(dir, 'data', 'cache')];
-  for (const file of [...all(dir), ...all(data)]) if (file !== data && file !== pages) rmSync(file, { recursive: true, force: true });
+  const stay = ['data', 'data/cache', 'data/job-posts'].map((name) => path.join(dir, name));
+  for (const file of [...all(dir), ...all(stay[0])]) if (!stay.includes(file)) rmSync(file, { recursive: true, force: true });
 }
+
+/** From here up a place cannot fit much better, whatever other place they name. */
+const PLACE_FITS = 4;
+/** What I read for the wish before this one and need not read again: the same work, in a place that was right already. */
+const stillHolds = (last, want, dir) => (!last || !isDeepStrictEqual(...[last.for, want].map((wish) => JSON.parse(wish)[0])) ? [] : [...loadReads(dir).values()].filter(({ state, read }) => state === 'read' && read?.fit?.place >= PLACE_FITS));
 
 /** Runs one of my scripts in `dir`. The page shows each thing it prints (`hearing`). */
 const runIn = (dir, root) => (name, args, signal) => {
@@ -102,23 +107,27 @@ async function lookOnce(want, root, step, { script = runIn(lookDir(root), root),
   const last = readJson(progressFile(root));
   // Stopped on the way, for the same wish: the list, what I chose from it and the posts I read still hold.
   const goesOn = last?.for === want && last.stage !== 'search';
+  const kept = goesOn ? [] : stillHolds(last, want, dir);
   if (!goesOn) {
     clearLook(dir);
     stage(root, 'search', { for: want });
     step('Going through employers’ own job boards');
     await writeSetup(dir, m, setup.want);
     const portals = path.join(dir, 'portals.yml');
-    writeFileSync(portals, JSON.stringify(quickPortals(loadYaml(readFileSync(portals, 'utf8')), facts))); // JSON is YAML
+    writeFileSync(portals, JSON.stringify(quickPortals(loadYaml(readFileSync(portals, 'utf8')), { ...facts, country: facts.base }))); // JSON is YAML
     const scan = await whileOnline((signal) => script('engine/scan.mjs', ['--quiet'], signal));
     progress(root, { missed: Boolean(scan?.stdout.includes(`✗ ${INDEX}: `)) }); // with --json one silent board would end the whole look
   }
 
   let picked = goesOn ? last.picked : undefined;
   if (picked === undefined) {
-    const found = oneEach(waitingJobs(readText(list)));
+    const waiting = waitingJobs(readText(list));
+    const found = oneEach(waiting);
+    // One that is no longer on the list is in a place they do not want now.
+    for (const read of kept) if (waiting.some(({ id }) => id === read.id)) saveRead(read, dir);
     stage(root, 'choose', { found: found.length });
     step(`Choosing the best of ${found.length} openings`);
-    const chosen = found.length ? await pick(found, { work: setup.want.tracks.map((track) => track.name).join(', '), place: placeWords(facts), years: facts.years, doctorate: facts.doctorate }) : [];
+    const chosen = found.length ? await pick(found, { work: [setup.want.tracks.map((track) => track.name).join(', '), ...facts.wish.map(({ words }) => `In their own words: "${words}"`)].join('. '), working: setup.want.working, place: placeWords(facts), years: facts.years, doctorate: facts.doctorate }) : [];
     // The rest stay on the list, for the full search to read.
     writeWhole(list, pipelineOf([...chosen, ...found.filter((job) => !chosen.includes(job))]));
     picked = chosen.length;
@@ -182,13 +191,20 @@ function carry(root) {
   }
 }
 
-/** Read the promising ones again, now that their limits and pay are known. */
+/** What their notes say about the job they want. Their name, their pay and their CV are left out: the first two change no reading, because code compares the pay, and the best job is studied with all of their CV. */
+const wishesIn = (notes) => notes.split('\n## Their CV\n')[0].split('\n').filter((line) => /[\p{L}\d]/u.test(line) && !/^#|\[private\]/.test(line));
+
+/** What they said since, one line for each. @param {string} before their notes when I read the posts @param {string} now */
+export const saidSince = (before, now) => { const known = new Set(wishesIn(before)); return [...new Set(wishesIn(now))].filter((line) => !known.has(line)); };
+
+/** Read the promising ones again that their limits, or anything else they said since, can change. */
 async function readAgain(root, step) {
   const notes = profileNotes(root);
-  if (notes === profileNotes(lookDir(root))) return;
   const { again } = readJson(progressFile(root)).times;
-  const jobs = [...loadReads(root).values()].filter((read) => read.state === 'read' && read.score >= PROMISING && !(read.at > again)); // later than that, I have read it again already
-  step(`Reading ${jobs.length} good ones again with your rules`);
+  const promising = [...loadReads(root).values()].filter((read) => read.state === 'read' && read.score >= PROMISING && !(read.at > again)); // later than that, I have read it again already
+  const jobs = await changedBy(promising, saidSince(profileNotes(lookDir(root)), notes), root);
+  if (!jobs.length) return;
+  step(`Reading ${jobs.length} good ${jobs.length === 1 ? 'one' : 'ones'} again with your rules`);
   const heard = hearing(root);
   await inParallel(jobs, READ_AT_ONCE, async (job) => {
     heard(`reading | ${job.company} | ${job.title}`);

@@ -28,6 +28,7 @@ test('an interview is thanked for within days of it, then asked about, then left
   const kit = { interview_on: '2027-01-07' };
   assert.equal(ask('Interview', { kit: { interview_on: '2027-01-09' } }), null, 'getting ready comes first');
   assert.equal(ask('Interview', { kit }).purpose, 'thank_you');
+  assert.equal(ask('Interview', { kit: { ...kit, interview: { on: kit.interview_on, round: 'recorded' } } }).purpose, 'chase', 'nobody was in the room to thank');
   assert.deepEqual([ask('Interview', { kit, today: '2027-01-12' })].map((m) => [m.purpose, m.on])[0], ['chase', '2027-01-14']);
   const sent = (...days) => ({ nextFollowupDate: '2027-01-11', followups: days.map((date) => ({ date })) });
   assert.deepEqual([ask('Interview', { kit, entry: sent('2027-01-08') })].map((m) => [m.purpose, m.on])[0], ['chase', '2027-01-15'], 'who says thank you is not told sooner to ask');

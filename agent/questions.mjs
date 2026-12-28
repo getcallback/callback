@@ -32,11 +32,11 @@ import { markThese, stillOld, writeMarked } from './more-on-cvs.mjs';
 import { reasonsFor, stageReached } from './outcome.mjs';
 import { install, lastLook, schedule, uninstall } from './morning.mjs';
 import { backToSent, firstName, oneOf, placesAsked, waitingAsks } from './network.mjs';
-import { houseRules, isBreak, noNotice, ownVoice, readProfile, voice, withMore } from './person.mjs';
+import { approvedCv, houseRules, isBreak, noNotice, ownVoice, readProfile, voice, withMore } from './person.mjs';
 import { markScam, setInterview } from './reply.mjs';
 import { WORTH_APPLYING } from './score.mjs';
-import { notOnCv, saveSettle, settling, signedFor } from './settle.mjs';
-import { answerVisa, permitToAsk, visaFor } from './sponsor.mjs';
+import { jobNow, notOnCv, saveSettle, settling, signedFor } from './settle.mjs';
+import { afterAJob, answerVisa, permitToAsk, visaFor } from './sponsor.mjs';
 import { setStatus } from './status.mjs';
 import { silentStretch } from './stuck.mjs';
 import { calledOff, clock, daysFrom, dayWords, invitations, plus } from './timeline.mjs';
@@ -192,14 +192,21 @@ function onCvs(root, line, edit) {
 }
 
 const NOT_SENT = /^(ready|looked)$/;
-/** Change what the CV of one application still has to say, or to leave out, and have it written again. One that was sent stays as it was. */
-function ontoCv(root, n, edit) {
+/** Change what the CV of one application still has to say, or to leave out, and have it written again. One that was sent stays as it was. `write`: false when only the page offers to write it again. */
+function ontoCv(root, n, edit, write = true) {
   const { stage, job_id, company } = loadApplications(root).find((a) => a.n === String(Number(n))) ?? {};
   if (!NOT_SENT.test(stage) || !loadKit(n, root)?.cv) return;
   const { cv } = saveKit(n, (kit) => ({ cv: { ...kit.cv, told: edit(kit.cv.told ?? []) } }), root);
   // The writer looks for more before it stops, and a request that waits must keep what it asks for.
   const under = listWork(root).filter(isWork('cv', job_id)).some((item) => /^(queued|running|waiting)$/.test(item.status));
-  if (cv.told.some((said) => !said.done) && job_id && !under) addWork({ kind: 'cv', subject: job_id, label: `${company}: CV`, input: { told: true } }, root);
+  if (write && cv.told.some((said) => !said.done) && job_id && !under) addWork({ kind: 'cv', subject: job_id, label: `${company}: CV`, input: { told: true } }, root);
+}
+
+const withoutFact = (told, fact) => told.flatMap((other) => (other.fact !== fact ? other : other.done ? { ...other, done: undefined, gone: true } : []));
+/** Does this answer show a skill the job asks for, so that its CV could say it? A no shows nothing. */
+function forItsCv({ needs = [], keywords = [] } = {}, ask, words) {
+  const asked = extractSkills([...needs.map(({ need }) => need), ...keywords].join('\n'));
+  return !/^\W*(?:no|not|never|none)\b/i.test(words) && [...extractSkills(`${ask}\n${words}`)].some((skill) => asked.has(skill));
 }
 
 /** Facts they told me, beside the CV and read with it by everything that writes for them. */
@@ -345,11 +352,15 @@ const KINDS = {
     keep({ ask, job, company }, { value }, root) {
       const line = `- ${inTheirWords([{ ask, words: value, on: localToday() }])}`;
       addFact(root, line);
+      const { n } = loadApplications(root).find((a) => a.job_id === job) ?? {};
+      if (n && forItsCv(loadKit(n, root)?.evaluation, ask, value)) ontoCv(root, n, (told) => [...told, { about: ask, words: value, fact: line }], false);
       addWork({ kind: 'evaluate', subject: job, label: `${company}: what I think of it` }, root);
       return { line };
     },
     back({ job, company }, { line }, root) {
       writeWhole(digest(root), dropLine(readText(digest(root)), line));
+      const { n } = loadApplications(root).find((a) => a.job_id === job) ?? {};
+      if (n) ontoCv(root, n, (told) => withoutFact(told, line));
       addWork({ kind: 'evaluate', subject: job, label: `${company}: what I think of it` }, root);
     },
   },
@@ -376,6 +387,18 @@ const KINDS = {
       onCvs(root, line, (cv) => ({ new_wording: [line, ...(cv.new_wording ?? []).filter((other) => other !== line)], untrue: (cv.untrue ?? []).filter((other) => other.line !== line) }));
       if (fact) writeWhole(digest(root), dropLine(readText(digest(root)), fact));
     },
+  },
+  /** A line I proposed for their CV and they left out, through `leaveOut`. It is true, so it stays in their history, and no employer reads it. */
+  out: {
+    weight: 0,
+    from: () => [],
+    keep({ line }, { value }, root) {
+      if (value !== 'no') return {};
+      const rule = `- True, and they left it out, so it stays off every CV, letter and form: "${line}" Say only what their CV says of it.`;
+      changeYou(root, ({ notes }) => ({ notes: setLine(notes, KEEP_OUT, rule, rule) }));
+      return { rule };
+    },
+    back: (_, { rule }, root) => changeYou(root, ({ notes }) => ({ notes: dropLine(notes, rule) })),
   },
   /** I prepared or studied it, and something speaks against it. Theirs to weigh. */
   doubt: {
@@ -482,10 +505,12 @@ const KINDS = {
   permit: {
     weight: 70,
     from({ root }) {
-      const home = permitToAsk(readProfile(root).location);
+      const [profile, cv] = [readProfile(root), approvedCv(root)];
+      const home = permitToAsk(profile.location);
+      const ended = home && (noNotice(profile) || (cv && !jobNow(cv))) ? afterAJob(home) : null;
       return home ? [{
-        id: `permit:${slug(home.name)}`, by: null, company: '', href: '/you#visa', what: home.can ? `Does your work permit in ${home.where} end on a set day?` : `Do you have a permit in ${home.where} now that ends on a set day?`,
-        why: 'If it does, I can tell you in time what has to happen before that day.', choices: [no(), { value: 'skip', say: 'Skip this' }], words: { label: 'Yes, on this day', type: 'date' },
+        id: `permit:${slug(home.name)}`, by: null, company: '', href: ended?.href ?? '/you#visa', link: ended?.link, what: home.can ? `Does your work permit in ${home.where} end on a set day?` : `Do you have a permit in ${home.where} now that ends on a set day?`,
+        why: ended ? `${ended.why} An immigration lawyer can check it for you.` : 'If it does, I can tell you in time what has to happen before that day.', choices: [no(), { value: 'skip', say: 'Skip this' }], words: { label: 'Yes, on this day', type: 'date' },
         otherwise: 'I cannot remind you of that day.', done: { no: 'I will not ask again.', skip: 'I will not ask again. You can add the day under You.', other: 'From half a year before it, Today says what has to happen by then.' }, to: {},
       }] : [];
     },
@@ -720,7 +745,7 @@ const KINDS = {
     },
     back({ n }, { said }, root) {
       writeWhole(digest(root), dropLine(readText(digest(root)), said.fact));
-      ontoCv(root, n, (told) => told.flatMap((other) => (other.fact !== said.fact ? other : other.done ? { ...said, gone: true } : [])));
+      ontoCv(root, n, (told) => withoutFact(told, said.fact));
     },
   },
   /** A line they put right on their own CV and said is true, through `putRight`. It stands in their history in place of the old one. */
@@ -864,7 +889,7 @@ const KINDS = {
       if (!idea) return [];
       const { say, ...rest } = idea;
       return [{
-        id: `silence:${before.length + 1}`, by: null, company: '', href: '/you#working', ...rest, why: `${silent.some((a) => a.reached) ? 'One' : 'None'} of your last ${silent.length} applications led to a call or a test so far. ${rest.why}`,
+        id: `silence:${before.length + 1}`, by: null, company: '', href: '/you#working', ...rest, why: `${silent.some((a) => a.reached) ? 'One' : 'None'} of your last ${silent.length} applications led to a call or a test so far. That happens to many people. ${rest.why}`,
         choices: [yes(say, { best: true }), no('Keep it as it is')], otherwise: 'Nothing changes.', done: { yes: rest.done, no: `Nothing changes. I ask about this again only after ${silent.length} more go the same way.` },
       }];
     },
@@ -949,7 +974,7 @@ const KINDS = {
       const { outcome, replies } = loadKit(a.n, root) ?? {};
       const no = replies?.find((reply) => reply.kind === 'rejection');
       const met = a.met || a.interview_on <= localToday(no ? new Date(no.at) : new Date()); // a no can come before the day they would have met
-      return met && !outcome && !(no && daysFrom(localToday(new Date(no.at)), localToday()) < LET_IT_BE);
+      return met && !outcome && !no?.ended?.reason && !(no && daysFrom(localToday(new Date(no.at)), localToday()) < LET_IT_BE);
     }).map((a) => ({
       id: `ended:${a.n}`, by: null, company: a.company, href: `/applications/${a.n}`, link: 'It was something else', what: `Do you know why ${a.company} said no?`, why: 'You met them. If we can practise it, we will.',
       choices: ["They did not say", 'How a round went', 'A skill I lack', 'Someone else fitted better'].filter((reason) => reasonsFor('Rejected').includes(reason)).map((value) => ({ value, say: value })),
@@ -1203,6 +1228,19 @@ export const keepMeeting = (said, root = getCallbackRoot(), day = localToday()) 
     state[q.id] ??= { shown: day, q, answer: { value: words, say: words, words: '', at }, undo: { said: words } };
   }
 });
+
+/** The lines I proposed and they took the tick from. Each is a no like any other, to change or take back under You. @param {string[]} lines as I proposed them */
+export async function leaveOut(lines, root = getCallbackRoot(), day = localToday()) {
+  for (const proposed of lines) {
+    const line = proposed.replaceAll('**', '').replace(/^[-*•]\s+/gm, '').replace(/\s+/g, ' ').trim();
+    const q = {
+      kind: 'out', id: `out:${slug(line)}`, by: null, company: '', href: '/you', quote: line, what: 'May an employer read this?', why: 'I proposed it for your CV, and you left it out.', choices: [yes('Yes, use it'), no('No, leave it out')], words: null,
+      otherwise: 'I leave it out.', done: { yes: 'I use it where a job asks for it.', no: 'It stays in your history, and I leave it out of every CV, letter and form I write.' }, to: { line },
+    };
+    change(root, (state) => { state[q.id] = { shown: day, ...state[q.id], q }; });
+    await answerQuestion(q.id, { value: 'no' }, root);
+  }
+}
 
 /** "I have done this", said beside a need or a doubt about one CV. It is kept like any other answer, and that CV is written again with it. */
 export async function tellOnCv({ n, need = null, doubt = null, words }, root = getCallbackRoot(), day = localToday()) {

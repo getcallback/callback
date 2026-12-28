@@ -22,13 +22,15 @@ export function Learn({ at, gaps: { gaps, jobs }, plan }: { at: string; gaps: Ga
   const busy = work?.status === "queued" || work?.status === "running";
   useNewer(at, work);
 
+  const asked = gaps.some((gap) => gap.jobs.length > 0);
+  const one = gaps.length === 1;
   const adviceFor = (gap: Gap) => plan?.plan.find((entry) => entry.skill === gap.skill);
   const planned = gaps.every((gap) => adviceFor(gap)?.course !== undefined);
   const failed = problem ?? (work?.status === "failed" ? work.error : work?.status === "waiting" ? `${work.error} I will continue when it is back.` : null);
   const look = async () => setProblem(await askAgent("skills", "all", "What to learn next"));
   return (
     <div className="max-w-reading">
-      <p>The {count(jobs)} that fit you ask for {gaps.length === 1 ? "this" : "these"} most, and your CV does not show {gaps.length === 1 ? "it" : "them"} yet.</p>
+      <p>{[asked && `The ${count(jobs)} that fit you ask for ${one ? "this" : "these"} most`, gaps.some((gap) => gap.no) && `${asked ? "a" : "A"} company named ${one ? "it" : "them"} when it said no`].filter(Boolean).join(", or ")}. Nothing on your CV shows {one ? "it" : "them"} in use yet.</p>
       <div className="mt-3 divide-y divide-line border-b border-line">
         {gaps.map((gap, i) => <Skill key={gap.skill} gap={gap} advice={adviceFor(gap)} open={planned && i === 0} />)}
       </div>
@@ -40,7 +42,7 @@ export function Learn({ at, gaps: { gaps, jobs }, plan }: { at: string; gaps: Ga
   );
 }
 
-function Skill({ gap: { skill, jobs }, advice, open }: { gap: Gap; advice?: LearningPlan["plan"][number]; open: boolean }) {
+function Skill({ gap: { skill, jobs, no }, advice, open }: { gap: Gap; advice?: LearningPlan["plan"][number]; open: boolean }) {
   const [all, setAll] = useState(false);
   const [built, setBuilt] = useState(false);
   const course = advice?.course;
@@ -52,9 +54,10 @@ function Skill({ gap: { skill, jobs }, advice, open }: { gap: Gap; advice?: Lear
   ];
   return (
     <details open={open}>
-      <summary className="flex flex-wrap items-baseline justify-between gap-x-6 py-3 font-semibold">{skill} <span className="text-sm font-normal text-quiet">{count(jobs.length)}</span></summary>
+      <summary className="flex flex-wrap items-baseline justify-between gap-x-6 py-3 font-semibold">{skill} <span className="text-sm font-normal text-quiet">{[no && "Named in a no", jobs.length > 0 && count(jobs.length)].filter(Boolean).join(", ")}</span></summary>
       <div className="pb-6 pl-5">
-        {advice && <p className="text-quiet">{advice.why}</p>}
+        {no && <p className="break-words"><Link href={`/applications/${Number(no.n)}`} className="link">{no.company}</Link> said no and wrote: “{no.words}”.</p>}
+        {advice && <p className={no ? "mt-3 text-quiet" : "text-quiet"}>{advice.why}</p>}
         {steps.length > 0 && <dl className="mt-4 space-y-4">{steps.map(([name, words]) => <div key={name}><dt className="text-sm font-semibold">{name}</dt><dd className="break-words">{words}</dd></div>)}</dl>}
         {advice?.worth_it && advice.line && (
           <div className="mt-4">
@@ -63,7 +66,7 @@ function Skill({ gap: { skill, jobs }, advice, open }: { gap: Gap; advice?: Lear
             {built ? <div className="mt-4"><Add start={{ skill, line: advice.line.replaceAll("**", "") }} /></div> : <Button variant="secondary" className="mt-3" aria-label={`I built this: ${skill}`} onClick={() => setBuilt(true)}>I built this</Button>}
           </div>
         )}
-        <h3 className={advice ? "mt-6 text-sm font-semibold" : "sr-only"}>Jobs that ask for it</h3>
+        {jobs.length > 0 && <h3 className={advice || no ? "mt-6 text-sm font-semibold" : "sr-only"}>Jobs that ask for it</h3>}
         <ul className="-mx-3 mt-1">
           {(all ? jobs : jobs.slice(0, JOBS_SHOWN)).map((job) => (
             <li key={job.id}><Link href={`/jobs?job=${job.id}`} className="row grid min-h-11 grid-cols-ends items-center gap-x-6 text-sm"><span className="font-medium">{job.title}, {job.company}</span><Fit score={job.score} /></Link></li>

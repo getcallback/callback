@@ -4,12 +4,12 @@ You have the job, research on the company, the questions an evaluation expects, 
 
 ## What the round tests
 
-Plan for this round only. A recruiter call checks fit, pay, place and timing, so depth is wasted on it. A hiring manager wants judgment, motive and one or two strong stories. A round about leading people wants real events they led, and an honest "not yet" for the rest. A technical round wants depth in the core skill. A design round wants them to lead: ask, set limits, choose, and say what breaks.
+Plan for this round only. A recruiter call checks fit, pay, place and timing, so depth is wasted on it. A hiring manager wants judgment, motive and one or two strong stories. A round about leading people wants real events they led, and an honest "not yet" for the rest. A technical round wants depth in the core skill. A design round wants them to lead: ask, set limits, choose, and say what breaks. A round with code is often about reading and changing code that is there, with or without an AI tool: they practise saying what each line does, also a line that a tool wrote. Whether a tool is allowed is for the company to say, so where nobody has said it, one task is to ask before the day.
 
 ## The days
 
 - One entry for each day they should work, from today up to the day before the interview, plus the interview day with only light tasks. With more than ten days, leave some days out.
-- Biggest risk first, while there is time to fix it. Weak spots from real or practice interviews outrank everything else, also when another company found them.
+- Biggest risk first, while there is time to fix it. Weak spots from real or practice interviews outrank everything else, also when another company found them. The weakest one comes back on a later day, because what is tried again after a day or more stays longer.
 - One focus a day, with 2 to 4 tasks. Each has its minutes, and together they fit the time they have that day.
 - A task is something to do, with an end: "Say the story of the outreach agent out loud in under two minutes, three times", rather than "review" or "brush up on".
 - `round`: when the task is a practice round in this app, its id from the list you are given. Otherwise null. Use at least two over the plan if there are two days or more.
@@ -21,7 +21,7 @@ The app shows these four under the title "Read this 15 minutes before". A task t
 
 - `anchor`: the one sentence they should leave in the interviewer's head, first person, about their real work.
 - `remember`: exactly 3 short lines.
-- `likely`: 4 to 6 questions this round will ask, hardest first, each with `open_with`, the first sentence of their answer. The interviewer holds their page, so one of them asks about a line of it.
-- `ask_them`: 3 or 4 questions worth asking this interviewer, about this team's real problems. What they still need to know about this job comes first, when this interviewer can answer it. One is what the role should achieve in its first six months.
+- `likely`: 4 to 6 questions this round will ask, hardest first, each with `open_with`, the first sentence of their answer. The interviewer holds their page, so one of them asks about a line of it. Why they want to move and from when they can start are in the private notes, in what they said they want, so a gap in square brackets is only for what stands nowhere.
+- `ask_them`: 3 or 4 questions worth asking this interviewer, about this team's real problems. What they still need to know about this job comes first, when this interviewer can answer it. One is what the role should achieve in its first six months. When they need a permit for this job, or theirs goes with their employer, one is how soon after an offer the company files for it.
 
 Write to them as "you", in short, plain, specific sentences. They have little time, so leave out the pep talk.

@@ -16,7 +16,7 @@ import { addressFor, answerWords, offerWait, unnamed } from "@/lib/applications.
 import { MAX_CV_SOURCE_CHARS, TOO_LONG } from "@/lib/cv/upload.mjs";
 import { isNear, lastDay } from "@/lib/interviews/words.mjs";
 import { holdsOffer, money, moneyName } from "@/lib/money.mjs";
-import { againstNow, askAboutShares, leftOut, longDay, monthly, sayNo, sayYes } from "@/lib/offers.mjs";
+import { againstNow, askAboutShares, dayOff, leftOut, longDay, monthly, sayNo, sayYes, sharesCount } from "@/lib/offers.mjs";
 import { useDraft } from "@/lib/use-draft";
 import { Band, Busy, send } from "./band";
 import type { PayNotes } from "./application-screen";
@@ -102,7 +102,7 @@ export function OfferPart({ application, kit, work, pay: mine, named, backing, s
   const known = ([["The post says", kit?.evaluation?.pay.stated], ["You told them", named], ["You ask for", mine?.goal], ["You would be happy with", mine?.happy], ["You will not take less than", mine?.floor]] as const).filter(([, figure]) => figure);
   const unread = work?.status === "failed" ? work.error : null; // the new version, whose words are still in the box
   const figures = application.offer.figures;
-  const { month, total, currency, whole, leaving, missing } = figures;
+  const { month, total, currency, sure, unsure, leaving, missing } = figures;
   const answer = application.answer_by;
   const later = kit.messages?.find((message) => message.purpose === "more_time");
   const draft = unsent(kit, application);
@@ -117,9 +117,11 @@ export function OfferPart({ application, kit, work, pay: mine, named, backing, s
   const abroad = figures.stock_terms?.in_total && !figures.stock ? figures.stock_terms.value : null;
   const settle = [
     ...offer.promised.filter((item) => item.state !== "in the offer").map((item) => ({ what: item.promise, why: item.note, state: item.state === "missing" ? "Not written" : "Written differently" })),
+    ...application.offer.points.map((item) => ({ ...item, state: "Ask them" })),
     ...(missing && total ? [{ what: `The parts do not add up to ${money(total.amount, currency)}`, why: missing > 0 ? `What they list comes to ${money(missing, currency)} less. ${abroad ? `The rest may be the shares, which they state in ${moneyName(abroad.currency)}. Ask how much of the total they are.` : "Ask what the rest is."}` : `What they list comes to ${money(-missing, currency)} more. Ask which figure is right.`, state: "Ask them" }] : []),
     ...(leaving?.short_by ? [{ what: "They want you before you can leave", why: `If you resign today, your last day is ${longDay(leaving.last_day)}. They want you on ${leaving.short_by === 1 ? "that same day" : `${longDay(figures.start_on!)}, ${leaving.short_by - 1} ${leaving.short_by === 2 ? "day" : "days"} before it`}. Ask ${company} to move the start or pay for the buyout, and ask your employer if they allow one.`, state: "Ask both" }] : []),
     ...(leaving?.resign_by && !leaving.short_by && answer && leaving.resign_by < answer ? [{ what: "The start is close to the day you answer", why: `You have to give ${leaving.mine} days of notice, so a start on ${longDay(figures.start_on!)} means that you resign by ${longDay(leaving.resign_by)}. Ask ${company} for a start that is at least ${leaving.mine} days after you sign.`, state: "Ask them" }] : []),
+    ...(!keeps && figures.start_on && dayOff(figures.start_on) ? [{ what: `The first day is ${dayOff(figures.start_on)}`, why: `Ask ${company} on which day they expect you, and whether your pay counts from ${longDay(figures.start_on)}.`, state: "Ask them" }] : []),
     ...[...(offer.settle ?? []), ...askAboutShares(figures.stock_terms)].map((item) => ({ ...item, state: "Ask them" })),
   ];
   const { changes } = application.offer;
@@ -136,7 +138,7 @@ export function OfferPart({ application, kit, work, pay: mine, named, backing, s
     </div>
   ) } : null;
   const rest: Part[] = [
-    { id: "money", name: "Where the money is", about: whole && month ? `${money(whole, currency)} in a full year${figures.stock_terms && !figures.stock ? ", without the shares" : ""}` : null, body: (
+    { id: "money", name: "Where the money is", about: sure && month ? `${money(sure, currency)} in a full year for certain${figures.stock_terms && !sharesCount(figures) ? ", without the shares" : ""}` : null, body: (
       <div className="max-w-reading space-y-6">
         <Money figures={figures} />
         {known.length > 0 && <div><h3 className="font-semibold">To compare it with</h3><dl className="rows">{known.map(([name, figure]) => <div key={name} className="flex justify-between gap-6 text-sm"><dt>{name}</dt><dd className="text-right font-medium">{figure}</dd></div>)}</dl></div>}
@@ -164,8 +166,8 @@ export function OfferPart({ application, kit, work, pay: mine, named, backing, s
         </div>
       )}
       <Band
-        title={month ? `About ${monthly(month)} a month in your bank.` : whole ? `${money(whole, currency)} in a full year.` : "I could not find what it pays in the offer."}
-        why={<>{[soon && `They want your answer by ${answerWords(application)}.`, short].filter(Boolean).map((line) => <span key={String(line)} className="mb-1 block font-medium text-careful">{line}</span>)}{[month ? total && `They call it ${money(total.amount, currency)} a year.` : leftOut(figures), wrote ?? (answer && !soon && (answer < new Date().toLocaleDateString("en-CA") ? `They wanted your answer by ${lastDay(answer)}, so ask if it still stands.` : `They want your answer by ${answerWords(application)}.`)), settle.length ? "Settle a few things in writing before you sign." : "I found nothing missing from what they promised."].filter(Boolean).join(" ")}{beside && <> <Link href="/applications#beside" className="link">See it beside your other offers</Link></>}</>}
+        title={month ? `About ${monthly(month)} a month in your bank.` : sure ? `You can count on ${money(sure, currency)} a year.` : "I could not find what it pays in the offer."}
+        why={<>{[soon && `They want your answer by ${answerWords(application)}.`, short].filter(Boolean).map((line) => <span key={String(line)} className="mb-1 block font-medium text-careful">{line}</span>)}{[month ? total && `They call it ${money(total.amount, currency)} a year.` : unsure > 0 && `Another ${money(unsure, currency)} comes only if they pay all of the variable part.`, !month && leftOut(figures), wrote ?? (answer && !soon && (answer < new Date().toLocaleDateString("en-CA") ? `They wanted your answer by ${lastDay(answer)}, so ask if it still stands.` : `They want your answer by ${answerWords(application)}.`)), settle.length ? "Settle a few things in writing before you sign." : "I found nothing missing from what they promised."].filter(Boolean).join(" ")}{beside && <> <Link href="/applications#beside" className="link">See it beside your other offers</Link></>}</>}
       />
       {soon && wait && <LookUp part={wait} />}
       <div className="max-w-reading space-y-10">
@@ -179,6 +181,8 @@ export function OfferPart({ application, kit, work, pay: mine, named, backing, s
             : waiting ? <div className="mt-1 space-y-3"><p className="max-w-sentence text-quiet">{unnamed(`When ${company} answers`)}, <a href="#wrote" className="link">paste it here</a>. I tell you what it means and write your next reply.</p><SentToday application={application} /></div>
             : answered ? <div className="mt-3"><Write n={n} company={company} purpose="reply" people={people} received={kit.replies?.find((reply) => reply.kept && reply.answer && !reply.test)?.text} main={main && !soon} /></div>
             : <>
+              {/* Hart, Bear and Ren 2024, doi 10.1016/j.obhdp.2024.104319: 1.73 of 26.9 offers, as the managers remembered it. */}
+              {!keeps && Boolean(offer.settle?.length) && <p className="mt-1 max-w-sentence text-sm text-quiet">Asking once rarely costs an offer. Managers in <a href="https://phys.org/news/2024-07-job.html" target="_blank" rel="noreferrer" className="link">one study</a> remembered making about 27 offers each, and taking back fewer than two after somebody asked for more.</p>}
               <p className="mt-3 whitespace-pre-line rounded-2xl px-5 py-4 shadow-ring">{offer.lever?.reply ?? offer.reply}</p>
               <Doubts claims={(offer.lever ?? offer).doubts} />
               <div className="mt-3 flex flex-wrap items-center gap-2">
@@ -239,6 +243,6 @@ function GiveReason({ n, company, reason, given, work }: { n: string; company: s
 const Words = ({ title, text, what, children }: { title: string; text: string; what: string; children?: React.ReactNode }) => <details className="mt-3"><summary className="text-sm font-medium">{title}</summary>{children}<p className="mt-3 rounded-2xl px-5 py-4 shadow-ring">{text}</p><div className="mt-3"><Copy text={text} what={what} /></div></details>;
 
 /** One row for each thing: what it is, where it stands, and why. What is good news is not in the colour of a warning. */
-const Points = ({ items }: { items: { what: string; why: string; state: string }[] }) => <ul className="rows">{items.map((item) => <li key={`${item.what}${item.state}`}><div className="flex items-baseline justify-between gap-6"><span className="font-medium">{item.what}</span><span className={cn("shrink-0 text-sm font-medium", item.state === "Better" ? "text-good" : /^(New|New words|Different)$/.test(item.state) ? "text-quiet" : "text-careful")}>{item.state}</span></div><p className="max-w-sentence text-sm text-quiet">{item.why}</p></li>)}</ul>;
+const Points = ({ items }: { items: { what: string; why: string; state: string; link?: { name: string; url: string } }[] }) => <ul className="rows">{items.map((item) => <li key={`${item.what}${item.state}`}><div className="flex items-baseline justify-between gap-6"><span className="font-medium">{item.what}</span><span className={cn("shrink-0 text-sm font-medium", item.state === "Better" ? "text-good" : /^(New|New words|Different)$/.test(item.state) ? "text-quiet" : "text-careful")}>{item.state}</span></div><p className="max-w-sentence text-sm text-quiet">{item.why}{item.link && <> <a href={item.link.url} target="_blank" rel="noreferrer" className="link">{item.link.name}</a></>}</p></li>)}</ul>;
 
 const Questions = ({ title, list }: { title: string; list: string[] }) => (list.length ? <div><h3 className="font-semibold">{title}</h3><ul className="rows">{list.map((item) => <li key={item}>{item}</li>)}</ul></div> : null);

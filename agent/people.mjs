@@ -8,12 +8,13 @@ import { getCallbackRoot } from '../engine/path-resolver.mjs';
 import { askClaude } from './claude.mjs';
 import { companyKey, companyNamed, emptyCompany, loadCompanies } from './companies.mjs';
 import { mistakenFor } from './corrections.mjs';
-import { flat, guessedPronoun, inventedLink, problems } from './grounding.mjs';
+import { flat, guessedPronoun, inventedLink, problems, within } from './grounding.mjs';
 import { loadPost, loadReads } from './job-reads.mjs';
 import { loadKit, saveKit } from './kits.mjs';
 import { writeMessage } from './message.mjs';
 import { currentEmployers, knownAt, oneOf, personKey } from './network.mjs';
 import { list, shape } from './schema.mjs';
+import { whereToWrite } from '../web/src/lib/apply/where-to-write.mjs';
 
 const PROMPT = path.join(path.dirname(fileURLToPath(import.meta.url)), 'prompts', 'people.md');
 const text = (description) => ({ type: 'string', description });
@@ -60,13 +61,14 @@ export function notProven({ name, quote, source, profile }, company, seen) {
 const workOnly = (summary) => (/\byours?\b/i.test(summary) ? '' : summary.replace(/^You(?: would|'d| will) /, ''));
 
 /** Up to three people, the one to write to first at the top. What cannot be proven after a second look is left out. */
-export async function findPeople({ company, title, url = '', place = '', summary = '' }, { root = getCallbackRoot(), ask = askClaude } = {}) {
+export async function findPeople({ company, title, url = '', place = '', summary = '', post = '' }, { root = getCallbackRoot(), ask = askClaude } = {}) {
   if (!companyKey(company)) return []; // the post names no employer, so anybody at all would pass for somebody there
   const { site, other } = mistakenFor(company, root);
+  const says = whereToWrite(post);
   let proven = [];
   await ask({
     task: 'research', schema: PEOPLE_SCHEMA, exact: ['name', 'title', 'quote'], system: readFileSync(PROMPT, 'utf8'),
-    prompt: `Employer: ${company}\nJob: ${title}${place ? `, ${place}` : ''}\n${workOnly(summary) && `What the job is: ${workOnly(summary)}\n`}${url ? `Post: ${url}\n` : ''}${site ? `Their own site: ${site}\n` : ''}${other ? `Not this one, which has the same name: ${other}\n` : ''}Today: ${localToday()}`,
+    prompt: `Employer: ${company}\nJob: ${title}${place ? `, ${place}` : ''}\n${workOnly(summary) && `What the job is: ${workOnly(summary)}\n`}${/^https?:/i.test(url) ? `Post: ${url}\n` : ''}${says ? `Whom the post says to write to:\n${within('post_says', says)}\n` : ''}${site ? `Their own site: ${site}\n` : ''}${other ? `Not this one, which has the same name: ${other}\n` : ''}Today: ${localToday()}`,
     check: ({ people }, attempt, seen) => {
       const wrong = people.map((person) => notProven(person, company, seen));
       proven = people.filter((_, i) => !wrong[i]).map(({ profile, ...person }) => ({ ...person, profile: profile?.match(PROFILE)?.[0] ?? null }));
@@ -103,7 +105,7 @@ export async function lookAt(job, { root = getCallbackRoot(), ask } = {}) {
 /** The same for an application. Who they have written to already stays. */
 export async function lookForPeople(n, kit, { root = getCallbackRoot(), ask } = {}) {
   const { place = '', summary = '' } = loadReads(root).get(kit.job_id)?.read ?? {};
-  const found = await lookAt({ ...kit, place: kit.evaluation?.role?.place ?? place, summary }, { root, ask });
+  const found = await lookAt({ ...kit, place: kit.evaluation?.role?.place ?? place, summary, post: loadPost(kit.job_id, root) ?? '' }, { root, ask });
   return saveKit(n, ({ people }) => {
     const wrote = (people?.found ?? []).filter((person) => person.message);
     const names = new Set(wrote.map((person) => personKey(person.name)));

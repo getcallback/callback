@@ -1,4 +1,4 @@
-export type RoundId = "full" | "recruiter" | "test" | "dsa" | "coding" | "sql" | "build" | "debug" | "lld" | "depth" | "design" | "projects" | "manager" | "people" | "behaviour" | "pay";
+export type RoundId = "full" | "recruiter" | "recorded" | "test" | "dsa" | "coding" | "sql" | "build" | "debug" | "lld" | "depth" | "design" | "projects" | "manager" | "people" | "behaviour" | "pay";
 /** `code`: they get an editor, in one of `languages`, and `language` is my pick. `tested`: what they write is run on tests. `starts`: it opens with the code on the screen, ready to fix. */
 export type Round = { id: RoundId; name: string; minutes: number; questions: number; about: string; listens: string[]; code?: boolean; tested?: boolean; starts?: boolean; language?: string; languages?: string[]; turned_down?: TurnedDown[] };
 /** Why someone else was turned down: one person's account, `by` whom and where. */

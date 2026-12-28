@@ -38,13 +38,13 @@ const text = { type: 'string' };
 const ASK_SCHEMA = { type: 'object', additionalProperties: false, required: ['message', 'forward', 'over'], properties: { message: text, forward: { type: ['string', 'null'] }, over: { type: 'boolean' } } };
 
 const KIND = {
-  view: 'A question about the work, to someone they have never really talked to.', hello: 'A greeting after years without contact.', talk: 'Asking for a short talk, now that they have answered.',
+  view: 'A question about the work, to someone they have never really talked to.', hello: 'A greeting after years without contact, which says why it comes.', talk: 'Asking for a short talk, now that they have answered.',
   ask: 'Asking for a referral.', thanks: 'Thanking them for their answer about the referral.',
 };
 /** Only a message that asks for the referral, or thanks for it, may name one. */
 const REFERS = /^(ask|thanks)$/;
-/** A greeting that names the job is a favour with a greeting in front of it. */
-const FAVOUR = /\b(?:job|openings?|vacanc(?:y|ies)|hiring|appl(?:y|ied|ying|ications?)|CV|r[eé]sum[eé])\b/i;
+/** They told me to ask for it, so I do, also after years. "He recommended me once" is no such wish. */
+const WANTS_REFERRAL = /\b(?:refer|recommend) me\b|\bask\b[^.!?\n]*\breferral\b/i;
 const REMINDER_WORDS = 70;
 
 /** Everything they have sent this person, oldest first, with what came back. `answer`: what they said to the last one. */
@@ -66,7 +66,7 @@ export async function writeAsk({ company, name, how = '', last = null, n = null,
   const next = before && whatFollows(before);
   if (before && !(remind ? next && !before.reminder : next)) throw new Error(`There is nothing more to ask ${name} for.`);
   const known = before ? before.how : how.trim();
-  const step = remind ? stepOf(before) : before ? next.then : !known ? 'view' : last === 'years' || (!last && person.old) ? 'hello' : 'ask';
+  const step = remind ? stepOf(before) : before ? next.then : !known ? 'view' : (last === 'years' || (!last && person.old)) && !WANTS_REFERRAL.test(known) ? 'hello' : 'ask';
   const job = await jobAt(company, n ?? before?.n, root);
   const them = hidePrivatePay([whyLooking(root), profileSections(['Claims To Keep Out'], root), knownOf(root)].join('\n\n'), root);
   const facts = theirWords(them);
@@ -82,7 +82,6 @@ export async function writeAsk({ company, name, how = '', last = null, n = null,
       return problems(
         !REFERS.test(step) && /\brefer(ral|red|ring)?\b/i.test(all) && `this message is not the one that asks for a referral. ${step === 'view' ? 'They have never really talked, so ask about the work instead.' : 'That waits until they have answered.'}`,
         (step !== 'ask' || remind) && forward && 'only the message that asks for a referral has a `forward`. It must be null.',
-        step === 'hello' && FAVOUR.test(all) && `a greeting after years does not speak of "${all.match(FAVOUR)?.[0]}". It says hello and waits for an answer.`,
         remind && message.split(/\s+/).length > REMINDER_WORDS && 'a reminder is two or three sentences.',
         bannedPhrase(all, [...forbiddenPhrases(root), ...TEMPLATE]), untrue(all, about),
       );

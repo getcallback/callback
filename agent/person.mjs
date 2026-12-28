@@ -40,7 +40,7 @@ export function yearsWorked(jobs, now = new Date()) {
     for (let month = from ? monthOf(from) : end; month < end; month += 1) worked.set(month, Math.min(1, (worked.get(month) ?? 0) + part));
   }
   const months = Math.round([...worked.values()].reduce((sum, part) => sum + part, undated) * 100) / 100;
-  return months < 24 ? Math.floor((months * 10) / 12) / 10 : Math.floor(months / 12);
+  return months < 24 ? Math.round((months * 100) / 12) / 100 : Math.floor(months / 12); // under two years `yearsWords` says the months, so they have to come back whole
 }
 
 /** Two pages are offered from here on. With fewer years the second page has nothing to add. */
@@ -132,6 +132,9 @@ export function whatTheyEarn(root = getCallbackRoot()) {
   return [...answers.flatMap((words) => { const clear = clearAmounts(words); return clear.length ? clear : moneyIn(inDigits(words)).slice(0, 1); }), ...reasons.flatMap(clearAmounts)].flatMap(({ could }) => could);
 }
 
+/** Do their notes keep what they earn now to themselves? */
+export const keepsPay = (root = getCallbackRoot()) => /^- \*\*Current pay:\*\*.*\bPrivate\b/m.test(readText(path.join(root, 'modes', '_profile.md')));
+
 /** Pay an employer must never read, as plain numbers: where they would walk away, what they would settle for, and what they earn now. A figure they also ask for in the open is no secret. */
 export function privatePay(root = getCallbackRoot()) {
   const { compensation: { minimum, target_range: goal } = {} } = readProfile(root);
@@ -144,10 +147,11 @@ export function privatePay(root = getCallbackRoot()) {
 /** What they want or need, as an amount for a year, or null when there is none I am sure of. `currency`: theirs, for a figure without one. */
 export const theirPay = (words, currency) => { const pay = readPay(words, { home: currency || null, own: true }); return pay?.low ? pay : null; };
 
-/** What they told me they earn now, for a page that only they read. Null when nobody asked, or when two answers do not agree. */
+/** What they told me they earn now, on a form or when we met, for a page that only they read. Null when nobody asked, or when two answers do not agree. */
 export function earnsNow(root = getCallbackRoot()) {
   const { currency } = readProfile(root).compensation ?? {};
   const told = askedTheirPay(root).filter(([question]) => /\b(?:current|present|now|today|aktuell|derzeit)/i.test(question)).flatMap(([, words]) => theirPay(words, currency) ?? []);
+  if (!told.length) return profileSections(['Your Comp Targets'], root).match(/^- \*\*Current pay:\*\* (.+?)\. Private/m)?.[1] ?? null;
   return new Set(told.map(({ low, currency: money }) => `${low} ${money}`)).size === 1 ? told[0].words : null;
 }
 
@@ -174,7 +178,7 @@ export const hidePrivatePay = (text, root = getCallbackRoot()) => hidePay(text, 
 /** When they can start, as Claude is told it. 0 days: they have no job to leave, or can leave it at once, and where they need a permit first that is all it means. */
 export function noticeWords({ cover_letter: letter, location } = readProfile()) {
   const [days, from] = [letter?.notice_period_days, letter?.start_from];
-  if (from) return `They can start from then, in their own words: "${from}". ${days === 0 ? 'They have no notice to serve.' : 'They named no notice period.'}`;
+  if (from) return `When they can start, in their own words: "${from}". ${days === 0 ? 'They have no notice to serve.' : days ? `Their notice period is ${days} days, and those words count more.` : 'They named no notice period.'}`;
   if (days !== 0) return `Notice period: ${days ? `${days} days` : 'not given'}.`;
   const permit = location?.needs_visa_in?.join(' or ');
   return `They have no notice to serve${permit ? `. For a job in ${permit} say only that: a permit comes first there, so never write that they can start at once or right away.` : ' and can start at once.'}`;

@@ -4,14 +4,19 @@ import { loadTrackerRows } from '../engine/company-history.mjs';
 import { resolveAppliedDate, statusLogAppliedDates } from '../engine/followup-cadence.mjs';
 import { funnelStageRank, parseStatusLogStages } from '../engine/funnel-stages.mjs';
 import { localToday } from '../engine/lib/local-today.mjs';
+import { beforeTalk } from './applications.mjs';
 import { listSessions } from './interview.mjs';
 import { loadKit, NO_ANSWER, readText } from './kits.mjs';
 import { STAGES, stageReached } from './outcome.mjs';
+import { mayHaveLeft } from './person.mjs';
 import { daysFrom } from './timeline.mjs';
+import { unnamed } from '../web/src/lib/applications.mjs';
+import { statusName } from '../web/src/lib/statuses.mjs';
+import { longDate } from '../web/src/lib/you/start.mjs';
 
 /** How far one got: sent, a first call or their test, the later rounds, an offer. */
 const [SENT, CALL, ROUNDS, OFFER] = [0, 1, 2, 3];
-/** Each step with how many must have come to it before I say anything, and the share getting past it that is low whatever the market. Above that share it can be luck, and I do not know what is usual for them. */
+/** Each step with how many must have come to it before I say anything, and the share getting past it at which I say so. For applications that is an ordinary share, so it is no verdict on them. Above that share it can be luck, and I do not know what is usual for them. */
 const STEPS = [{ from: SENT, least: 20, low: 0.05 }, { from: CALL, least: 8, low: 0.2 }, { from: ROUNDS, least: 8, low: 0.2 }];
 /** An application that heard nothing for this long is not going to. */
 export const QUIET_DAYS = 30;
@@ -58,4 +63,26 @@ export function silentStretch(applications, root, after = '') {
   const far = new Map(howFar(root).map((entry) => [entry.n, entry]));
   const sent = applications.map((a) => ({ ...a, ...far.get(a.n) })).filter((a) => a.applied > after && (a.reached > SENT || a.over)).sort((a, b) => b.applied.localeCompare(a.applied)).slice(0, STEPS[0].least);
   return whereItStops(sent)?.at === 'sent' ? sent : null;
+}
+
+/** One cell of a table they paste somewhere else. Words from a post must not start a formula there. */
+const cell = (text) => String(text ?? '').replace(/\s+/g, ' ').replace(/^[\s=+@-]+/, '');
+
+/**
+ * What they sent, oldest first, as a table for an unemployment office. Null for somebody who is not out of work.
+ * It goes to an authority, so a day I only guess leaves the row out, and `undated` counts those. My score, their notes and pay are never in it.
+ */
+export function sentList(applications, root) {
+  if (!mayHaveLeft(root)) return null;
+  const sentOn = statusLogAppliedDates(readText(path.join(root, 'data', 'status-log.tsv')));
+  const days = new Map(loadTrackerRows(root).rows.map((row) => [String(row.num), resolveAppliedDate(row, sentOn.get(Number(row.num)))]));
+  const sent = applications.filter(({ status, keeps }) => !keeps && !/^(evaluated|skip)$/i.test(status)).map((a) => ({ ...a, day: days.get(a.row) }));
+  const known = sent.filter(({ day }) => day && day.appDateSource !== 'evaluation-date-fallback').sort((a, b) => a.day.appliedDate.localeCompare(b.day.appliedDate));
+  const talks = ({ n }) => {
+    const { met, replies = [], ...kit } = loadKit(n, root) ?? {};
+    const no = replies.find(({ kind, kept }) => kind === 'rejection' && kept);
+    return [met?.on, kit.interview_on && !(no && beforeTalk(kit, no.at)) && kit.interview_on].filter(Boolean).map(longDate).join(', ');
+  };
+  const rows = known.map((a) => [longDate(a.day.appliedDate), unnamed(a.company), a.title, a.url, talks(a), a.no_answer ? 'No answer' : statusName(a.status)]);
+  return { count: known.length, undated: sent.filter((a) => !known.includes(a) && !/^discarded$/i.test(a.status)).length, text: [['Applied on', 'Company', 'Job', 'Address', 'Interview', 'Where it stands'], ...rows].map((row) => row.map(cell).join('\t')).join('\n') };
 }

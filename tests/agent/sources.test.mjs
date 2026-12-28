@@ -43,7 +43,7 @@ test('the best source comes first, one read today waits, and one that refused re
 });
 
 test("the person's own list wins, also where they turned a feed off", () => {
-  const due = [{ name: 'Himalayas India', read: { provider: 'himalayas', q: 'Software Engineer' } }, { name: 'NoDesk', read: { provider: 'nodesk' } }, { name: 'Jobicy', read: { provider: 'jobicy' } }];
+  const due = [{ name: 'Himalayas', read: { provider: 'himalayas', q: 'Software Engineer' } }, { name: 'NoDesk', read: { provider: 'nodesk' } }, { name: 'Jobicy', read: { provider: 'jobicy' } }];
   const portals = { title_filter: { positive: ['Engineer'] }, tracked_companies: [{ name: 'Acme' }], job_boards: [{ name: 'My search', provider: 'himalayas', q: 'LLM' }, { name: 'Jobicy', provider: 'jobicy', enabled: false }] };
   const lists = (portals, due) => { const { staffing_agency_filter: _, ...list } = scanList(portals, due); return list; };
   assert.deepEqual(lists(portals, due), { ...portals, job_boards: [{ name: 'NoDesk', provider: 'nodesk', enabled: true }, ...portals.job_boards] });
@@ -70,8 +70,16 @@ test('switching off one of our feeds leaves the other feed that uses the same co
 
 test("a feed for one country is only read for someone who lives there", () => {
   const names = (country) => dueSources(TODAY, {}, country).map((feed) => feed.name);
-  assert.ok(names('india').includes('Himalayas India'));
+  assert.ok(names('india').includes('a16z network: India'));
   assert.ok(!names('Germany').some((name) => /India/.test(name)) && names('Germany').includes('Open job index'));
+});
+
+test('Himalayas is read for the country they live in, the newest first, and for the whole world when I do not know the country', () => {
+  const read = (country) => dueSources(TODAY, {}, country).find((feed) => feed.name === 'Himalayas').read;
+  for (const [country, code] of [['Germany', 'DE'], ['the Netherlands', 'NL'], ['UK', 'GB'], ['Hong Kong', 'HK']]) assert.deepEqual(read(country), { provider: 'himalayas', q: 'Software Engineer', sort: 'recent', country: code });
+  for (const country of ['', 'Atlantis']) assert.deepEqual(read(country), { provider: 'himalayas', q: 'Software Engineer', sort: 'recent', worldwide: true });
+  const [board] = scanList({ job_boards: [{ name: 'Himalayas India', provider: 'himalayas', country: 'IN', enabled: false }] }, [{ name: 'Himalayas', read: read('India') }]).job_boards;
+  assert.equal(board.enabled, false, 'who switched it off under its old name keeps it off');
 });
 
 test('a place whose rules keep software out is never scanned, even from their own list', () => {

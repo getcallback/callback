@@ -3,6 +3,7 @@ import { dayWords, lastDay, midSentence } from "./interviews/words.mjs";
 
 /** @typedef {import("./agent/types").Application} Application */
 /** @typedef {import("./agent/types").Kit} Kit */
+/** @typedef {import("./agent/types").Reply} Reply */
 
 /** Below this I say to skip it. */
 export const WORTH_APPLYING = 4;
@@ -39,17 +40,20 @@ ${name}`.trim());
 export const endedLate = (status, stage) => status === "Rejected" && /^The (?:later rounds|last round)$/.test(stage);
 
 const MAILBOX = /\b(?:careers?|jobs?|teams?|hiring|recruit(?:ing|ment|ers?)|talent|hr|people|human resources|no-?reply|notifications?|support|admin|info|hello)\b/i;
+/** A stranger writes the name, and it goes into the prompt, so a sentence is no name. @param {string} name @param {string} places the company and its address */
+const isPerson = (name, places) => {
+  const words = name.toLowerCase().split(/\s+/);
+  return name.length <= 60 && words.length <= 5 && words.every((word) => /^\p{L}[\p{L}\p{M}'’.-]*$/u.test(word)) && !MAILBOX.test(name)
+    && !words.some((word) => places.toLowerCase().split(/[\s.]+/).some((place) => place === word || (word.length > 3 && place.startsWith(word))));
+};
 /** The person in "Haddad, Noor (Kite) <noor@kite.example>". Null when a mailbox, a program or the company itself wrote, and when I cannot tell. @param {string | null | undefined} from @param {string} [company] */
 export function senderIn(from, company = "") {
   const [, shown = "", address = ""] = from?.match(/^\s*"?([^"<>@]+?)"?\s*(?:<([^<>]*)>\s*)?$/)?.map((part) => part ?? "") ?? [];
   const name = shown.replace(/^([\p{L}'’-]+), ([\p{L}'’-]+)$/u, "$2 $1").replace(/\s+(?:from|at|via)\s.*$|\s*[(,|].*$/i, "");
-  const words = name.toLowerCase().split(/\s+/);
-  const places = `${company} ${address.split("@")[1] ?? ""}`.toLowerCase().split(/[\s.]+/);
-  // A stranger writes the name, and it goes into the prompt, so a sentence is no name.
-  const person = name.length <= 60 && words.length <= 5 && words.every((word) => /^\p{L}[\p{L}\p{M}'’.-]*$/u.test(word)) && (words.length > 1 || address.toLowerCase().startsWith(words[0]))
-    && !MAILBOX.test(name) && !words.some((word) => places.some((place) => place === word || (word.length > 3 && place.startsWith(word))));
-  return person ? name : null;
+  return isPerson(name, `${company} ${address.split("@")[1] ?? ""}`) && (/\s/.test(name) || address.toLowerCase().startsWith(name.toLowerCase())) ? name : null;
 }
+/** Who wrote a message: its sender, or the name under it when they pasted only the words. @param {Pick<Reply, "from" | "signed">} reply @param {string} [company] */
+const writerOf = ({ from, signed }, company = "") => senderIn(from, company) ?? (signed && isPerson(signed, company) ? signed : null);
 
 /**
  * Who a note about this application is for when they name nobody: whoever `wrote` to them about it, or else whom they have `written` to, or else the best person I `found` for it.
@@ -63,7 +67,7 @@ export function toWhom(kit, purpose, gone = 0) {
   const replies = kit.replies?.filter(({ scam }) => !scam) ?? [];
   const found = kit.people?.found ?? [];
   const titleOf = (/** @type {string} */ name) => found.find((person) => person.name === name)?.title ?? "";
-  const wrote = replies.map(({ from }) => senderIn(from, company)).find(Boolean);
+  const wrote = replies.map((reply) => writerOf(reply, company)).find(Boolean);
   if (wrote) return { name: wrote, title: titleOf(wrote), how: "wrote" };
   if (replies.some(({ kind, answer }) => answer || !/^(?:receipt|other)$/.test(kind))) return { name: null, title: "", how: "wrote" };
   // One went out when the count had grown by the time I wrote the next.
@@ -80,7 +84,7 @@ export function toWhom(kit, purpose, gone = 0) {
  * @param {{ to?: string | null }} message @param {Kit["replies"]} replies newest first @param {{ name: string, email?: string | null }[]} people
  */
 export function addressFor({ to }, replies, people) {
-  const wrote = replies?.filter((reply) => !reply.scam && (!to || senderIn(reply.from) === to)).map((reply) => addressIn(reply.from)).find(Boolean);
+  const wrote = replies?.filter((reply) => !reply.scam && (!to || writerOf(reply) === to)).map((reply) => addressIn(reply.from)).find(Boolean);
   return wrote || people.find((person) => person.name === to)?.email || null;
 }
 
@@ -137,6 +141,9 @@ export function offerWait({ waits, answer_by: by, answer_at }, today = new Date(
   return `${waits.since}. ${by === day ? "If they gave you no later day, make sure today that they have your yes or no." : `They want to hear by ${answerWords({ answer_by: by, answer_at }, today)}.`}`;
 }
 
+/** A line of the CV about where they may work, as the letter says it. The CVs and letters from before this version say "May work in". @param {string} line */
+export const permitSentence = (line) => `I ${line.replace(/^Right/, "have the right").replace(/^Authorized/, "am authorized").replace(/^May/, "may")}.`;
+
 /** What I put in their papers about where they may work, and why. @param {string} said @param {{ permission?: string | null } | undefined} where from the study of the job */
 export const permitAdded = (said, where) => `I added “${said}”. You told me so, and ${where?.permission ? "the post speaks of work permits" : "this job is not where you live"}.`;
 
@@ -158,15 +165,15 @@ export function doubtsOnce(claims) {
 function written(kit, unanswered) {
   const answers = (kit?.answers?.length ?? 0) - unanswered;
   const check = [kit?.cv?.new_wording, kit?.letter_doubts, ...(kit?.answers ?? []).map((answer) => answer.doubts)].flatMap((claims) => doubtsOnce(claims ?? [])).length;
-  if (check) return `Everything is written. I could not find ${check === 1 ? "one thing in it" : `${check} things in it`} in your history, and marked ${check === 1 ? "it" : "each"} below. Check ${check === 1 ? "it" : "them"}, then open their form.`;
+  if (check) return `Everything is written. ${check === 1 ? "One thing in it is" : `${check} things in it are`} not clear from your history. I marked ${check === 1 ? "it" : "each"} below. Check ${check === 1 ? "it" : "them"}, then open their form.`;
   return answers > 0 ? `Your CV, a letter and ${plural(answers, "answer")} are written. Read the CV and the letter now. You see every answer again before it goes into their form.` : "Your CV and a letter are written. Read them once, then open their form.";
 }
 
 /**
  * Before it is sent: what stands at the top, and which button calls.
- * `form` open theirs, `first` see the other application, `post` see the post, `back` read their reply to someone there, `prepare` get it ready, `again` try once more, `cv` write another CV, `choose` apply or skip, `skip` let it go, `doubt` let it go or send it all the same, `none` nothing to press.
+ * `form` open theirs, `first` see the other application, `post` see the post, `back` read their reply to someone there, `prepare` get it ready, `again` try once more, `stuck` asking again is not likely to help, so see the post or let it go, `cv` write another CV, `choose` apply or skip, `skip` let it go, `doubt` let it go or send it all the same, `none` nothing to press.
  * @param {{ application: Application, kit: Kit | null, ready: boolean, step?: string | null, weighing?: boolean, asks?: boolean, away?: string | null, failed?: string | null, final?: boolean }} it `step`: what I am doing on it now, "" before I have begun. `weighing`: I weigh it again with what they told me. `asks`: a question for them above can change what I think of it. `away`: why it waits for Claude. `failed`: why I stopped.
- * @returns {{ title: string, why: string, act: "form" | "first" | "post" | "back" | "prepare" | "again" | "cv" | "choose" | "skip" | "doubt" | "none", ask?: string }} `ask`: `why` is a question for the employer
+ * @returns {{ title: string, why: string, act: "form" | "first" | "post" | "back" | "prepare" | "again" | "stuck" | "cv" | "choose" | "skip" | "doubt" | "none", ask?: string }} `ask`: `why` is a question for the employer
  */
 export function beforeApplying({ application, kit, ready, step = null, weighing = false, asks = false, away = null, failed = null, final = false }) {
   const { company, score, late, late_why: lateWhy, after, found, doubt, check, question, asked, unanswered } = application;
@@ -175,7 +182,7 @@ export function beforeApplying({ application, kit, ready, step = null, weighing 
   if (!ready) {
     if (step !== null) return { title: untrue.length ? `I am writing your CV for ${company} again.` : `I am getting ${company} ready.`, why: `${step ? `${step}.` : "I start in a moment."} You can leave this page.`, act: "none" };
     if (away) return { title: `${company} waits for Claude.`, why: `${away} I start on this by myself once it is back.`, act: "none" };
-    if (failed) return { title: `I could not get ${company} ready.`, why: failed, act: final ? "none" : "again" };
+    if (failed) return { title: `I could not get ${company} ready.`, why: failed, act: final ? "stuck" : "again" };
     if (untrue.length) return { title: `${company} needs a new CV.`, why: `You told me this is not true: ${untrue.map(({ line }) => `“${line.replace(/\.$/, "")}”`).join(", ")}. I can write the CV without it, or you can take it out yourself.`, act: "cv" };
   }
   if (weighing) return { title: `I am weighing ${company} again.`, why: "What you told me can change what I think of it. This takes about two minutes, and you can leave this page.", act: "none" };
@@ -247,6 +254,9 @@ function groupOf(entry) {
 /** Every application in its group, in the order they came. A group with nothing in it is left out. @param {Application[]} applications */
 export const grouped = (applications) => GROUPS.map((group) => ({ ...group, items: applications.filter((entry) => groupOf(entry) === group.id) })).filter(({ items }) => items.length)
   .map((group) => (group.id === "signed" && group.items.every(({ keeps }) => keeps) ? { ...group, title: "Where you stay" } : group));
+
+/** The group that the offers beside each other come under: the last one with an offer in it that I have read. @param {ReturnType<typeof grouped>} groups */
+export const underOffers = (groups) => groups.findLast(({ id, items }) => /^(signed|yours|theirs)$/.test(id) && items.some(({ stage, offer }) => stage === "offer" && offer))?.id;
 
 /**
  * One row: what they do next, only when it is their turn, then the one fact that matters for it. `careful`: a day that runs out, or a clash.

@@ -2,6 +2,7 @@ import { siteName } from "@/components/companies/company-row";
 import Link from "next/link";
 import { Prose } from "@/components/ui/prose";
 import { ended } from "@/lib/typeset.mjs";
+import { placeName } from "@/lib/you/start.mjs";
 import type { Application, Evaluation, Kit, Person } from "@/lib/agent/types";
 import { onDay } from "./band";
 
@@ -9,12 +10,12 @@ import { onDay } from "./band";
 export function real({ checked, legitimacy: { tier, doubt } }: Pick<Evaluation, "checked" | "legitimacy">, url: string) {
   const site = siteName(url);
   const looked = !checked ? "" : `${checked.open_on ? `I opened this post ${onDay(checked.open_on)} and it was taking applications.` : `I studied this post ${onDay(checked.on)}, but could not open its page to see if it is still taking applications.`} ${checked.own_page ? `The employer runs the page it is on, ${site}.` : `It is on ${site}, which is not the employer’s own page.`} `;
-  return looked + (doubt?.what ?? (tier === "High Confidence" ? "I found no sign that the post is fake." : tier === "Suspicious" ? "What I found suggests it may not be real." : "Check something here before you spend time on it."));
+  return looked + (doubt?.what ?? (tier === "High Confidence" ? "I found no sign that the post is fake." : tier === "Suspicious" ? "What I found suggests it may not be real." : "Nothing I found outside the post shows that this employer and this job are real. Look them up before you apply."));
 }
 /** Whether they may do the job where it is, and what the public list says about the employer. Said only when it is a question. */
 function permission({ where, work_auth: auth, visa_record: record }: Evaluation) {
   if (!where || !auth || auth === "not_needed") return null;
-  const place = where.countries.join(" or ") || "that country";
+  const place = where.countries.map(placeName).join(" or ") || "that country";
   const said = auth === "sponsors" ? `It is in ${place}, and the post offers help with a visa: ${ended(`“${where.permission_quote}”`)}`
     : auth === "no_sponsorship" ? `It is in ${place}, and the post limits who can have it: ${ended(`“${where.permission_quote}”`)} Skip it unless that sentence leaves you in.`
     : `It is in ${place}, and the post does not say if they sponsor a visa.${record ? "" : " Ask before you spend time on it."}`;
@@ -57,7 +58,7 @@ export function JobPart({ application, kit, people, post, study, pay }: { applic
           {evaluation.needs.map((need) => (
             <li key={need.need} className="grid items-baseline gap-x-6 gap-y-1 text-sm @sentence:grid-cols-[13rem_minmax(0,1fr)_auto]">
               <span className="font-semibold">{need.need}{need.importance === "must" && <span className="block text-xs font-normal text-quiet">Must have</span>}</span>
-              <span>{need.proof ?? <span className={need.importance === "must" ? "text-careful" : "text-quiet"}>Nothing in your CV shows this.</span>}</span>
+              <span>{need.proof ?? <span className={need.importance === "must" ? "text-careful" : "text-quiet"}>{need.match === "partial" ? "Your CV comes close, but no work in it shows this." : "Nothing in your CV shows this."}</span>}</span>
               {(need.proof || need.match !== "none") && <span className={`text-xs font-medium @sentence:text-right ${MATCH[need.match].tone}`}>{MATCH[need.match].word}</span>}
             </li>
           ))}

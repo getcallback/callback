@@ -125,7 +125,14 @@ test('every kind of question can be answered and taken back, and changes the rea
     live({ open_permit_in: ['United States'] });
     assert.equal(await asked(), 'Does your work permit in the US end on a set day?', 'their own ends as well');
     live({ needs_visa_in: ['United States'] });
-    const { id } = await show('permit:');
+    const { id, why } = await show('permit:');
+    assert.match(why, /what has to happen before that day/);
+    const working = readFileSync(profile, 'utf8');
+    writeFileSync(profile, JSON.stringify({ ...readProfile(root), cover_letter: { notice_period_days: 0 } }));
+    const left = await show('permit:');
+    assert.match(left.why, /up to 60 days, usually counted from the last day you were paid for.*the earlier of the two days/, 'they have no job any more');
+    assert.match(left.href, /^https:\/\/www\.uscis\.gov\//);
+    writeFileSync(profile, working);
     await assert.rejects(answerQuestion(id, { value: '', words: '2027-02-30' }, root), /Give the day/);
     for (const value of ['skip', 'no']) {
       await answerQuestion(id, { value }, root);
@@ -163,6 +170,12 @@ test('every kind of question can be answered and taken back, and changes the rea
     await takeBack(id, root);
     assert.equal(await asked(), what);
     assert.doesNotMatch(history(root), /top ten of 180/);
+    const { cv } = loadKit(ready.n, root);
+    saveKit(ready.n, { evaluation: { ...evaluation, ask_you: what, keywords: ['React'] } }, root);
+    const onCv = async (words) => { await answerQuestion(id, { value: '', words }, root); const { told = [] } = loadKit(ready.n, root).cv; await takeBack(id, root); return told.map((said) => [said.words, Boolean(said.done)]); };
+    assert.deepEqual([await onCv('In the top ten of 180'), await onCv('No, I never used React'), await onCv('yes its all in react')], [[], [], [['yes its all in react', false]]], 'the page offers it for the CV only when the job asks for what it shows');
+    assert.deepEqual([loadKit(ready.n, root).cv.told, listWork(root).some((item) => item.kind === 'cv' && item.subject === ready.job_id)], [[], false], 'and nothing is written before they press');
+    saveKit(ready.n, { cv }, root);
     const { applications, jobs } = await now();
     const skipped = applications.map((a) => (a.n === ready.n ? { ...a, stage: 'looked', score: 3.3, doubt: true } : a));
     assert.equal(openQuestions({ applications: skipped, jobs }, root).find((q) => q.kind === 'study')?.what, what, 'one I would skip is asked about too, because the answer can save it');
@@ -686,7 +699,7 @@ test('after twenty applications without a call I propose one change, from their 
   track([...some(14, 'Applied', 40), ...some(4, 'Rejected', 20), ...some(2, 'Interview', 20)]);
   assert.equal(ask(), undefined, 'two of twenty talked to them');
   track([...some(30, 'Interview', 90), ...some(16, 'Applied', 40), ...some(4, 'Rejected', 20)]);
-  assert.match(ask().why, /^None of your last 20 applications led to a call or a test so far\. I know of no note from you to a person for any of them\./, 'what went well before says nothing about now');
+  assert.match(ask().why, /^None of your last 20 applications led to a call or a test so far\. That happens to many people\. I know of no note from you to a person for any of them\./, 'what went well before says nothing about now');
   assert.equal(ask({ 1: { interview_on: day(-1) } }), undefined, 'not the day before an interview');
   assert.equal(ask({ 1: { interview_on: day(0) } }), undefined, 'and not on its day');
   assert.equal(ask({ 1: { status: 'Offer', stage: 'offer' } }), undefined, 'not beside an open offer');

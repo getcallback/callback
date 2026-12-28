@@ -1,11 +1,12 @@
 /** How an application ended: kept with it, filed with the engine, and used in the next practice. */
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { parseStatusLogStages } from '../engine/funnel-stages.mjs';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
 import { beforeTalk, isBooked, loadApplications } from './applications.mjs';
 import { whoHires } from './companies.mjs';
 import { run } from './evaluate.mjs';
-import { allKits, loadKit, NO_ANSWER } from './kits.mjs';
+import { allKits, loadKit, NO_ANSWER, readText } from './kits.mjs';
 
 const SCRIPT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'engine/outcome.mjs');
 export const STAGES = ['No call yet', 'The first call', 'Their test', 'The later rounds', 'The last round'];
@@ -22,16 +23,20 @@ export function whyEnded(kit, status) {
   return kit?.outcome ?? (at && status === 'Discarded' ? { stage: null, reason: kit.messages?.some(({ stays }) => stays) ? 'I stayed in my job' : 'I took another job', said: null, at } : undefined);
 }
 
-/** How far it got, as far as I can tell. A call counts once it has been: not while it is ahead, and not when their no came before it. */
-export function stageReached(kit, sessions = []) {
+/** What the status of a row in the tracker was before now. */
+export const statusesBefore = (row, root = getCallbackRoot()) => parseStatusLogStages(readText(path.join(root, 'data', 'status-log.tsv'))).filter(({ num }) => num === Number(row)).flatMap(({ from, to }) => [from, to]);
+
+/** How far it got, as far as I can tell. A call counts once it has been: not while it is ahead, and not when their no came before it. `before`: what its status was, which they may have set without telling me a day. */
+export function stageReached(kit, sessions = [], before = []) {
   const last = (is) => kit?.replies?.find((reply) => reply.kept && is(reply));
   const [no, task] = [last(({ kind }) => kind === 'rejection'), last(({ test }) => test)];
   const real = sessions.filter((session) => session.kind === 'real' && Number(session.job?.n) === Number(kit?.n));
   const held = Boolean(kit?.interview_on) && !isBooked(kit) && !(no && beforeTalk(kit, no.at));
-  const calls = Math.max(real.length, Number(held) + Number(Boolean(kit?.met)));
+  const talked = Boolean(no?.ended?.talked) || (!kit?.interview_on && before.some((status) => /^(interview|offer)$/i.test(status)));
+  const calls = Math.max(real.length, Number(held) + Number(Boolean(kit?.met)), Number(talked));
   if (calls > 1) return STAGES[3];
   if (!calls) return kit?.test ? STAGES[2] : STAGES[0];
-  return task && !beforeTalk(held ? kit : { interview_on: kit.met?.on ?? real[0].date }, task.at) ? STAGES[2] : STAGES[1];
+  return task && !beforeTalk(held ? kit : { interview_on: kit.met?.on ?? real[0]?.date }, task.at) ? STAGES[2] : STAGES[1];
 }
 
 const and = new Intl.ListFormat('en', { type: 'conjunction' });
@@ -62,6 +67,12 @@ export async function fileOutcome(n, { row, status }, root = getCallbackRoot()) 
   return true;
 }
 
+/** Why a company said no, in its own message, until they say what it was themselves. */
+export function theirReason(kit) {
+  const [no] = kit?.replies ?? [];
+  return !kit?.outcome && no?.kind === 'rejection' && no.kept && no.ended?.reason ? { stage: stageReached(kit), reason: no.ended.reason, said: no.ended.quote, at: no.at } : null;
+}
+
 /** Why the last few ended, for practice to push on and a study to weigh. `named`: false for a text whose reader writes to employers. "They did not say" teaches nothing. */
-export const lessons = (root = getCallbackRoot(), named = true) => allKits(root).filter((kit) => kit.outcome?.reason in REASONS.Rejected && (kit.outcome.said || kit.outcome.reason !== "They did not say"))
+export const lessons = (root = getCallbackRoot(), named = true) => allKits(root).map((kit) => ({ ...kit, outcome: kit.outcome ?? theirReason(kit) })).filter((kit) => kit.outcome?.reason in REASONS.Rejected && (kit.outcome.said || kit.outcome.reason !== "They did not say"))
   .sort((a, b) => b.outcome.at.localeCompare(a.outcome.at)).slice(0, 5).map(({ company, title, outcome }) => `${title}${named ? ` at ${whoHires(company)}` : ''}, at "${outcome.stage}": ${outcome.reason}.${outcome.said ? ` They wrote: "${outcome.said}"` : ''}`);

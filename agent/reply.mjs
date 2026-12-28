@@ -16,13 +16,14 @@ import { applicationsNow, isBooked } from './applications.mjs';
 import { askClaude } from './claude.mjs';
 import { onThisClock, placeOf, zoneOf } from './clocks.mjs';
 import { whoHires } from './companies.mjs';
-import { flat, guessedPronoun, inventedQuote, plainPauses, problems, within } from './grounding.mjs';
+import { flat, guessedPronoun, inventedQuote, plainPauses, problems, sharedWords, within } from './grounding.mjs';
 import { planAhead, ROUNDS } from './interview.mjs';
 import { loadPost } from './job-reads.mjs';
 import { loadKit, neverAnswered, readText, saveKit } from './kits.mjs';
 import { TIME_GAP, writeMessage } from './message.mjs';
 import { presentJobs } from './network.mjs';
 import { comeBack } from './no-answer.mjs';
+import { reasonsFor } from './outcome.mjs';
 import { houseRules, hidePrivatePay, profileSections, readProfile } from './person.mjs';
 import { list, shape } from './schema.mjs';
 import { postSigns } from './signs.mjs';
@@ -57,18 +58,19 @@ const orNull = (description, properties) => ({ description, anyOf: [{ type: 'nul
 const WHEN = { date: maybe('YYYY-MM-DD'), time: maybe('HH:MM, 24 hours'), zone: maybe('IANA time zone, such as Europe/Paris, when the message names one') };
 
 const REPLY_SCHEMA = shape({
-  kind: { enum: Object.keys(STATUS_AFTER), description: 'interview: any call or meeting about the job, set, proposed, moved or taken off. test: a task or an online test to do alone. offer: they want to hire. rejection: this job is over. question: they need something from the engineer before the next step. receipt: an automatic note that changes nothing.' },
+  kind: { enum: Object.keys(STATUS_AFTER), description: 'interview: any call or meeting about the job, set, proposed, moved or taken off, and an interview they record alone or hold with an AI. test: a task or an online test to do alone. offer: they want to hire. rejection: this job is over. question: they need something from the engineer before the next step. receipt: an automatic note that changes nothing.' },
   meaning: text('What it means for the engineer, in one or two sentences'),
   quote: text('The few words that settle it, copied exactly'),
+  signed: maybe('The name of the person who wrote it, as it stands under the message. Null when a team or a program signs, and when no name is there'),
   interview: orNull('The next call or meeting, also beside a test in the same message. Null when the message only speaks of one that was set before', {
-    ...WHEN, date: maybe('YYYY-MM-DD, only once one time is set. Null when they offer several or ask the engineer to choose'),
+    ...WHEN, date: maybe('YYYY-MM-DD, only once one time is set. Null when they offer several or ask the engineer to choose. For an interview to record alone, the last day for it'),
     off: { type: 'boolean', description: 'They take a call off that was set before, or have to move it, and name no new time yet' },
     was: maybe('YYYY-MM-DD. The day of the call they take off, when the message names it'),
     times: { ...list(8, shape({ date: text('YYYY-MM-DD'), time: text('HH:MM, 24 hours') })), description: 'Every start time they offer when the engineer can choose from several, in their time zone. Empty when one time is set, when they name only a part of a day, and when they send a page to choose on' },
-    minutes: { type: ['integer', 'null'] }, round: { enum: [...Object.keys(ROUNDS).filter((round) => round !== 'full'), null], description: `The closest kind of round, or null when the message gives no clue. ${Object.entries(ROUNDS).filter(([id]) => id !== 'full').map(([id, { name }]) => `${id}: ${name}`).join('. ')}` }, with: { type: 'array', maxItems: 5, items: text('The name of someone who will be there, as written') },
+    minutes: { type: ['integer', 'null'] }, round: { enum: [...Object.keys(ROUNDS).filter((round) => round !== 'full'), null], description: `The closest kind of round, or null when the message gives no clue. ${Object.entries(ROUNDS).filter(([id]) => id !== 'full').map(([id, { name }]) => `${id}: ${name}`).join('. ')}` }, with: { type: 'array', maxItems: 5, items: text('The name of a person who will be there, as written. An AI that asks the questions is none') },
     says: { ...list(6, text('One sentence, copied exactly')), description: 'Each sentence that says what will happen in it or what to get ready for it, in their order. None about pay, and none that only gives the day or the place. Empty when the message does not say' },
   }),
-  test: orNull('A task or online test to do alone, also beside a call in the same message. Null when the message only speaks of one they sent before', { what: text('What they have to do, in one sentence'), ...WHEN, hand_in: { enum: ['link', 'file', 'video', null], description: 'What they send back, when it is said' } }),
+  test: orNull('A task or online test to do alone, also beside a call in the same message. Questions to answer on video are an interview, and no test. Null when the message only speaks of one they sent before', { what: text('What they have to do, in one sentence'), ...WHEN, hand_in: { enum: ['link', 'file', 'video', null], description: 'What they send back, when it is said' } }),
   hear_by: maybe('YYYY-MM-DD. The last day by which the company says it will write again'),
   answer_by: maybe('YYYY-MM-DD. The last day by which they want the engineer to answer an offer'),
   answer_at: maybe('HH:MM, 24 hours. The hour of that day, only when the message names one'),
@@ -76,6 +78,11 @@ const REPLY_SCHEMA = shape({
   permit_by: orNull('When they say by which day they file or apply for a visa or a permit for the engineer. Null when they name no day', { date: maybe('YYYY-MM-DD. The last day it can be: "by the end of February" is the last day of February'), quote: text('Their words for it, copied exactly') }),
   against: list(3, shape({ says: text('What in the message goes against one of <their_limits>, and which limit that is, in one short sentence to them'), quote: text('The words of the message, copied exactly') })),
   asks: { type: 'array', maxItems: 6, items: text('One thing the company needs from the engineer, starting with a verb') },
+  ended: orNull('Only for a rejection: what the message says about how it ended', {
+    talked: { type: 'boolean', description: 'The message says that they talked with the engineer, such as thanks for a call' },
+    reason: { enum: [...reasonsFor('Rejected').filter((reason) => reason !== 'They did not say'), null], description: 'Why, only when the message says it about this engineer. Null for what every applicant is told, such as "we chose other candidates"' },
+    quote: maybe('The words that give this reason, copied exactly. Null without one'),
+  }),
   answer: { type: 'boolean', description: 'Whether the company is waiting for the engineer to write back' },
   scam: { type: 'boolean', description: 'Whether it asks for something only a fake employer asks for' },
 });
@@ -86,9 +93,9 @@ export function checkReply(data, said) {
   const days = [data.interview?.date, ...offered.map(({ date }) => date), data.interview?.was, data.test?.date, data.hear_by, data.answer_by, data.permit_by?.date, data.start_on?.date].filter(Boolean);
   const times = [data.interview?.time, ...offered.map(({ time }) => time), data.test?.time, data.answer_at].filter(Boolean);
   const zones = [data.interview?.zone, data.test?.zone].filter(Boolean);
-  const people = data.interview?.with.find((name) => inventedQuote([name], said));
+  const people = [...(data.interview?.with ?? []), data.signed].find((name) => name && inventedQuote([name], said));
   return problems(
-    inventedQuote([data.quote, data.permit_by?.quote ?? null, data.start_on?.quote ?? null, ...(data.against ?? []).map(({ quote }) => quote), ...(data.interview?.says ?? [])], said)?.replace('not in the post', 'not in the message').replace(', or use null', ''),
+    inventedQuote([data.quote, data.permit_by?.quote ?? null, data.start_on?.quote ?? null, data.ended?.quote ?? null, ...(data.against ?? []).map(({ quote }) => quote), ...(data.interview?.says ?? [])], said)?.replace('not in the post', 'not in the message').replace(', or use null', ''),
     people && `"${people}" is not named in the message.`,
     guessedPronoun([data.meaning, ...(data.asks ?? []), ...(data.against ?? []).map(({ says }) => says)].join('\n'), said),
     days.some((day) => !isDay(day)) && 'every date must be a real day, written YYYY-MM-DD, or null.',
@@ -96,6 +103,7 @@ export function checkReply(data, said) {
     offered.length > 0 && data.interview.date && '`date` is null while they still offer several `times`.',
     // Node reads "BST" as Dhaka, so a short name is never good enough.
     zones.some((zone) => !(zone === 'UTC' || (zone.includes('/') && isValidZone(zone)))) && 'a time zone must be an IANA name such as Europe/Paris, or null.',
+    data.ended?.reason && !data.ended.quote && '`ended.quote` must hold the words that give the reason, or `reason` is null.',
     data.kind === 'test' && !data.test && '`test` must say what they have to do.',
   );
 }
@@ -196,7 +204,7 @@ export async function readReply({ company, title, status, received, wrong = '', 
   const start = !scam && !kit?.keeps && /^hired$/i.test(status) && data.start_on?.date >= today && data.start_on.date !== (kit?.settle?.start_on ?? kit?.offer?.package?.start_on) && settledIn(data.start_on, said) ? { on: data.start_on.date, quote: data.start_on.quote } : null;
   const clear = data.kind === 'rejection' && FITS_A_NO.test(type) && !scam && !data.answer && !data.asks.length && !data.hear_by && !data.interview && !data.test && !invites(said);
   return {
-    ...(clear && { clear }), at: new Date().toISOString(), dated: writtenOn(said, today), text: said, from: letter.from || null, kind: data.kind, scam, status: scam ? null : statusAfter(data.kind, status, { interview, kit }), meaning: plainPauses(data.meaning), quote: data.quote,
+    ...(clear && { clear }), ...(data.kind === 'rejection' && data.ended && { ended: data.ended }), at: new Date().toISOString(), dated: writtenOn(said, today), text: said, from: letter.from || null, signed: data.signed ?? null, kind: data.kind, scam, status: scam ? null : statusAfter(data.kind, status, { interview, kit }), meaning: plainPauses(data.meaning), quote: data.quote,
     interview, test, ...(start && { start_on: start }), hear_by: scam ? null : data.hear_by, answer_by: scam ? null : data.answer_by ?? null, ...(!scam && data.answer_by && data.answer_at && { answer_at: data.answer_at }), asks: scam ? [] : data.asks.map(plainPauses), against, answer: data.answer && !scam, clash: scam ? null : [data.interview?.date, data.test?.date, start?.on, ...(data.interview?.times ?? []).map(({ date }) => date)].map((day) => dayClash(day, said)).find(Boolean) ?? null, kept: null,
   };
 }
@@ -307,14 +315,27 @@ async function unkeep(n, kit, { at, stood, test, hear_by, interview }, root) {
   }), root);
 }
 
+/** The promises after another look at the interview of that day. One they have kept stays kept, and takes away the new line that says the same in other words. */
+function stillToDo(before, found, on) {
+  const kept = before.filter((one) => one.on !== on || one.done);
+  const left = [...found];
+  for (const { what } of kept.filter((one) => one.on === on)) {
+    const alike = left.map((one) => (one.what === what ? Infinity : sharedWords(one.what, what)));
+    if (Math.max(...alike) > 1) left.splice(alike.indexOf(Math.max(...alike)), 1);
+  }
+  return [...kept, ...left.map((one) => ({ ...one, on, done: null }))];
+}
+
 /**
- * Keep what going over a real interview showed: the day they promised to write by, and what the thank-you should carry. True when a thank-you I wrote before the interview has to be written again, because it still has a gap where the talk belongs.
- * @param {{ on: string, hear_by: string | null, thank_you: string[] }} read `on`: the day of the interview
+ * Keep what going over a real interview showed: the day they promised to write by, what the thank-you should carry, and what the person promised them. True when a thank-you I wrote before the interview has to be written again, because it still has a gap where the talk belongs.
+ * @param {{ on: string, hear_by: string | null, thank_you: string[], promised?: { what: string, by: string | null }[] }} read `on`: the day of the interview
  */
-export async function keepReview(n, { on, hear_by, thank_you }, root = getCallbackRoot()) {
+export async function keepReview(n, { on, hear_by, thank_you, promised = [] }, root = getCallbackRoot()) {
   const kit = loadKit(n, root);
   const row = rowOf(n, root);
   if (!row) return false;
+  // It stands until they have kept it, also once the next interview is set.
+  if (promised.length || kit?.promised) saveKit(n, (now) => ({ promised: stillToDo(now.promised ?? [], promised, on) }), root);
   if (!/^interview$/i.test(standsAt(row.status, kit, localToday())) || kit?.interview_on > on || kit?.met?.on === on) {
     if (kit && !(kit.review?.on > on)) saveKit(n, { review: { on, thank_you } }, root); // they are past it, so its promise and its thank-you are too
     return false;
@@ -327,6 +348,9 @@ export async function keepReview(n, { on, hear_by, thank_you }, root = getCallba
   addWork({ kind: 'message', subject: entry.n, label: `${entry.company}: message`, input: { purpose: 'thank_you', channel: draft.channel, auto: true } }, root);
   return true;
 }
+
+/** They kept a promise, or say that they have not after all. */
+export const keptPromise = (n, what, done, root = getCallbackRoot()) => saveKit(n, ({ promised = [] }) => ({ promised: promised.map((one) => (one.what === what ? { ...one, done: done ? localToday() : null } : one)) }), root);
 
 /** The day of an interview, set or moved by hand. What I know about the call itself stays. A day still to come, after one they had, is the next one. */
 export function setInterview(n, { date, time = null }, root = getCallbackRoot()) {

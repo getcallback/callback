@@ -24,8 +24,8 @@ const ROLES: Record<string, string> = { lead: "Leads the team", recruiter: "Hire
 const search = (words: string) => `https://www.linkedin.com/search/results/people/?keywords=${encodeURIComponent(words)}`;
 const same = (a: string) => (b: { name: string }) => a.trim().toLowerCase() === b.name.trim().toLowerCase();
 
-/** Who at the company to write to about this job, and the words for each. I look for them by myself, and I never send anything. `people`: everybody I have found at this company so far. `past`: their schools and past employers. `connected`: they gave me their LinkedIn connections. `known`: those of them who work there, who have a place of their own. */
-export function PeoplePart({ application: { n, company }, kit, people, past, connected, known }: { application: Application; kit: Kit | null; people: Person[]; past: string[]; connected: boolean; known: Known[] }) {
+/** Who at the company to write to about this job, and the words for each. I look for them by myself, and I never send anything. `people`: everybody I have found at this company so far. `past`: their schools and past employers. `connected`: they gave me their LinkedIn connections. `known`: those of them who work there, who have a place of their own. `says`: whom their post says to write to. */
+export function PeoplePart({ application: { n, company }, kit, people, past, connected, known, says }: { application: Application; kit: Kit | null; people: Person[]; past: string[]; connected: boolean; known: Known[]; says: string | null }) {
   const work = usePageWork(n).find("people");
   const busy = isRunning(work);
   const [problem, setProblem] = useState<string | null>(null);
@@ -43,7 +43,8 @@ export function PeoplePart({ application: { n, company }, kit, people, past, con
   const named = /[\p{L}\p{N}]/u.test(company); // "?" stands for an employer that the post does not name
   return (
     <div className="max-w-reading space-y-6">
-      <p className="text-pretty text-sm text-quiet">{rows.length ? "Write to one person at a time, on the day you apply or just before. If nobody answers in three days, write to the next one." : !named ? <>The post does not name the employer, so there is nobody I can look for. If you know who it is, <a href="#add-job" className="link">add the job again</a>: paste the text of the post, with the name of the company above it.</> : looked ? `I looked ${onDay(looked.slice(0, 10))} and found nobody I am sure of. A wrong name would cost you more than none.` : "A short note to the right person gets your application read. I look for who leads this team and who hires for it, and I write the note."}</p>
+      {says && <p className="text-pretty [overflow-wrap:anywhere]">Their post says whom to write to: “{says}”</p>}
+      <p className="text-pretty text-sm text-quiet">{rows.length ? "Write to one person at a time, on the day you apply or just before. If nobody answers in three days, write to the next one." : !named ? <>The post does not name the employer, so there is nobody I can look for. If you know who it is, <a href="#add-job" className="link">add the job again</a>: paste the text of the post, with the name of the company above it.</> : looked ? `I looked ${onDay(new Date(looked).toLocaleDateString("en-CA"))} and found nobody ${says ? "else " : ""}I am sure of. A wrong name would cost you more than none.` : "I look for who leads this team and who hires for it, and I write a short note to them."}</p>
       {rows.length > 0 && <ul className="rows">{rows.slice(0, shown).map((person) => <Row key={person.name} n={n} company={company} person={person} busy={busy} writing={busy && (work?.input?.name ? same(String(work.input.name))(person) : work?.step?.endsWith(person.name) ?? false)} onAsk={ask} />)}</ul>}
       {busy && <p role="status" className="text-sm text-quiet">{work?.step ?? "I start on this in a moment"}. It takes about a minute.</p>}
       {work?.status === "waiting" && <Note title={work.error ?? "Your Claude account is used up."} action={<SwitchAccount />}>I continue with this when it is back.</Note>}

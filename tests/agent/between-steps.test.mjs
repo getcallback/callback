@@ -25,7 +25,7 @@ const { makeDemo } = await import('../../agent/demo.mjs');
 const { loadKit, saveKit } = await import('../../agent/kits.mjs');
 const { alertText } = await import('../../agent/morning.mjs');
 const { openQuestions } = await import('../../agent/questions.mjs');
-const { answerReply, interviewCalendar, keepReply, keepReview, setInterview, undoReply } = await import('../../agent/reply.mjs');
+const { answerReply, interviewCalendar, keepReply, keepReview, keptPromise, setInterview, undoReply } = await import('../../agent/reply.mjs');
 const { setStatus } = await import('../../agent/status.mjs');
 const { sentTest } = await import('../../agent/test-task.mjs');
 const { today } = await import('../../agent/today.mjs');
@@ -321,4 +321,31 @@ test('a question after a no opens the application again with my reply, and Undo 
   saveKit(x.n, { out_since: on(200) }, root);
   await x.wrote('question', { answer: true });
   assert.equal((await x.find()).status, 'Discarded', 'after their own goodbye it stays closed');
+});
+
+test('what they promised in an interview stays on Today until they say that it is done', async () => {
+  const x = await company('Kestrel Maps');
+  clock(250);
+  await setStatus(root, '--report', x.n, 'Applied');
+  await x.wrote('interview', { interview: talk(251) });
+  clock(251, 12);
+  const what = 'Send Ana the link to the map';
+  await keepReview(x.n, { on: on(251), hear_by: on(258), thank_you: ['You promised the link.'], promised: [{ what, by: on(255) }] }, root);
+  await x.says('Thank X for the interview.'); // the note says that it is coming, so it goes first
+  x.sent('Your thank-you');
+  clock(252);
+  const entry = await x.find();
+  assert.deepEqual([entry.next, entry.yours], ['Do what you promised', true]);
+  const promised = () => entry && today({ applications: [entry], jobs: [], now: Date.now() }).next;
+  assert.match(promised().title, /^You promised Kestrel Maps something by \S+ \d+ \w+\.$/);
+  assert.equal(promised().why, `${what}.`);
+  clock(256);
+  assert.match(promised().title, /, and that day has gone\.$/);
+  keptPromise(x.n, what, true, root);
+  await x.says();
+  keptPromise(x.n, what, false, root);
+  assert.equal((await x.find()).promised.length, 1, 'a slip can be taken back');
+  keptPromise(x.n, what, true, root);
+  await keepReview(x.n, { on: on(251), hear_by: null, thank_you: [], promised: [{ what: 'Send your code sample to Ana', by: null }, { what: 'Send the link of the map to Ana', by: on(255) }] }, root);
+  assert.deepEqual((await x.find()).promised.map((one) => one.what), ['Send your code sample to Ana'], 'going over it again does not bring back what they have done');
 });

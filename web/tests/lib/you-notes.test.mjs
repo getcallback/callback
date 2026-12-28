@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { changeNote, hasLeft, noticeDays, readNotes, startFields, startWhen, yearsOf } from "../../src/lib/you/notes.mjs";
+import { changeNote, hasLeft, namedNotice, noticeDays, readNotes, startFields, startWhen, yearsOf } from "../../src/lib/you/notes.mjs";
 
 const profile = `# About me
 candidate:
@@ -129,6 +129,14 @@ test("someone who has left can start now or on the day they say, and a form neve
   assert.doesNotMatch(start("June 2027").profile, /notice_period_days: \d/);
 });
 
+test("the words beside a number of days are kept with it, and never how they left", () => {
+  const kept = (said) => Object.values(startFields(said)).slice(0, 2);
+  for (const said of ["three months to the end of a month", "30 days notice, and then I wait for my visa"]) assert.deepEqual(kept(said), [noticeDays(said), said]);
+  for (const said of ["I can start in 2 months", "60 days after you sign", "I will be laid off in 2 months", "No notice to serve"]) assert.deepEqual(kept(said), [noticeDays(said), ""], said);
+  assert.deepEqual(["30 days notice, and then I wait for my visa, so maybe 3 months", "maybe 3 months", "my notice is 2 months, but they let people go after one"].map(namedNotice), [30, null, 60], "of two lengths, the one they call their notice");
+  assert.deepEqual(kept("Right away, I am not working. You only have to file my transfer first, before 14 February"), [0, "Right away, You only have to file my transfer first, before 14 February"]);
+});
+
 test("someone who still works there until a last day has not left, and a length before ago is no notice", () => {
   const said = { "I got laid off, my last day is 15 January": "my last day is 15 January", "I was let go but my notice runs until March": "my notice runs until March", "I was let go with notice until March": "with notice until March", "I will be laid off in March": "in March", "I was laid off, my notice is 2 months": 60 };
   for (const [words, when] of Object.entries(said)) assert.deepEqual([hasLeft(words), startWhen(words)], [false, when], words);
@@ -142,5 +150,6 @@ test("notice and years are read the way people write them", () => {
   assert.deepEqual(["", "soon", "2 years", "20 months", "-5", "in a way", "No idea yet"].map(noticeDays), [null, null, null, null, null, null, null]);
   for (const said of ["Laid off", "I was laid off two months ago", "not working", "I am between jobs", "no job now", "unemployed", "I can start right away", "I have already left"]) assert.equal(noticeDays(said), 0, said);
   assert.deepEqual(["5", "5.5 yrs", "five", "6+ years", "1 year", "0"].map(yearsOf), [5, 5.5, 5, 6, 1, 0]);
-  assert.deepEqual(["", "many", "61", "-1", "5 months"].map(yearsOf), [null, null, null, null, null]);
+  assert.deepEqual(["", "many", "61", "-1"].map(yearsOf), [null, null, null, null]);
+  assert.deepEqual(["5 months", "9 months", "18 months"].map(yearsOf), [0.42, 0.75, 1.5]);
 });

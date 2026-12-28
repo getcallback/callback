@@ -43,6 +43,7 @@ const PACKAGE_SCHEMA = shape({
   notice: maybe(shape({ days: { type: 'integer', description: 'Notice they must give this company, in days. A month is 30' }, quote })),
   probation: maybe(shape({ months: { type: 'number' }, says: text('What is different while it lasts, in one sentence'), quote })),
   place: maybe(shape({ says: text('Where they work and how many days in the office, in under ten words, such as "Pune, two days a week in the office"'), quote })),
+  check: maybe(shape({ days: { type: 'integer', description: 'The most working days that a background check, or another step the offer names, takes after they sign and before the company files for a visa or they can start, as the offer states it. A week is 5' }, quote })),
   bond: maybe(shape({ says: text('What they must stay for or pay back, how much and for how long, in one sentence'), quote })),
 });
 
@@ -57,7 +58,7 @@ export function checkPackage(data, offer) {
   const off = parts.find((part) => part.amount !== null && !isIn(part));
   const { salaries_a_year: salaries } = data;
   return problems(
-    inventedQuote([...[...parts, data.notice, data.probation, data.place, data.bond].filter(Boolean).map((part) => part.quote), data.stock?.of_all, data.stock?.price, data.stock?.last_price], offer)?.replace('in the post', 'in the offer'),
+    inventedQuote([...[...parts, data.notice, data.probation, data.place, data.check, data.bond].filter(Boolean).map((part) => part.quote), data.stock?.of_all, data.stock?.price, data.stock?.last_price], offer)?.replace('in the post', 'in the offer'),
     off && `the amount ${off.amount} is not in its quote "${off.quote}". Quote the words with that figure, as the offer states it, or use null.`,
     salaries && !(salaries >= 12 && salaries <= 16 && new RegExp(`(?<!\\d)${salaries}(?!\\d)|${salaries === 13 ? 'thirteenth' : 'fourteenth'}`, 'i').test(inDigits(offer))) && `\`salaries_a_year\` is ${salaries}, and the offer does not say that. Use null.`,
     [data.start_on, data.answer_by].some((day) => day && !isDay(day)) && '`start_on` and `answer_by` must be real days, written YYYY-MM-DD, or null.',
@@ -106,7 +107,7 @@ function currencyOf({ amount, quote: words }, salary) {
   return known || (amount && beside.find((name) => CODES.has(name) || /[^\w$€£₹¥]/.test(name))) || salary;
 }
 
-/** The yearly sums of an offer, and what it leaves in the bank each month. */
+/** The yearly sums of an offer, and what it leaves in the bank each month. `sure`: the year without the part they may decide not to pay, which is `unsure`. */
 export function packageSums(offer, today = localToday()) {
   // A salary can be paid 13 or 14 times a year. What they pay for you beside it is counted by the month.
   const yearly = ({ kind, amount, per }) => (amount === null ? null : per === 'month' ? amount * (KEPT.includes(kind) ? 12 : offer.salaries_a_year ?? 12) : amount);
@@ -132,9 +133,11 @@ export function packageSums(offer, today = localToday()) {
   const pf = add(kept.filter((line) => line.kind === 'employer_pf').map((line) => line.yearly));
   // "Employer PF, gratuity and insurance: 3,00,000" has their share in it, without saying how much of it.
   const pfInside = !pf && kept.some((line) => /\bE?PF\b|provident fund/i.test(`${line.name} ${line.quote}`));
-  const whole = paid ? computeAllIn({ base: paid, bonusPct: (100 * (variable ?? 0)) / paid, matchPct: (100 * pf) / paid, health: add(kept.map((line) => line.yearly)) - pf, ptoDays: 0, equity: stock ?? 0 }).allIn : null;
+  // Shares that nobody can sell are worth nothing in a year's pay, whatever the offer says of them.
+  const whole = paid ? computeAllIn({ base: paid, bonusPct: (100 * (variable ?? 0)) / paid, matchPct: (100 * pf) / paid, health: add(kept.map((line) => line.yearly)) - pf, ptoDays: 0, equity: (offer.stock?.listed && stock) || 0 }).allIn : null;
+  const unsure = offer.variable?.promised ? 0 : variable ?? 0;
   return {
-    paid, fixed: fixed ?? (paid && byLine ? paid + keptIn('in fixed') : paid), kept, variable, stock, whole, missing: offer.total && Math.abs(missing) > offer.total.amount * 0.01 ? missing : 0,
+    paid, fixed: fixed ?? (paid && byLine ? paid + keptIn('in fixed') : paid), kept, variable, stock, whole, sure: whole && whole - unsure, unsure, missing: offer.total && Math.abs(missing) > offer.total.amount * 0.01 ? missing : 0,
     month: inTheBank({ offer, paid, basic, said, pf, pfInside, guessed: kept.find((line) => line.guess), variable, byLine }, today),
   };
 }
@@ -159,6 +162,14 @@ function inTheBank({ offer, paid, basic, said, pf, pfInside, guessed, variable, 
   };
 }
 
+/** A clause that limits work of their own, when they have a project of their own and neither the offer nor my reading settles it. For the page. @param {string[]} projects */
+export function ownProject(offer, projects) {
+  const [name] = projects;
+  const { own_work: says } = termsOf(offer.clauses, []);
+  const known = [offer.text, ...(offer.settle ?? []).map(({ what, why }) => `${what} ${why}`)].join('\n').toLowerCase();
+  return says && name && !projects.some((one) => known.includes(one.toLowerCase())) ? { what: `Your own project, ${name}`, why: `${says} Ask for their yes to ${name} in writing before you sign.` } : null;
+}
+
 /** Leaving the job they have: the last day if they resign today, and how that meets the new start date. `mine`: their notice period in days. */
 export function leaving(start, mine, today = localToday(), country = null) {
   if (!mine) return null;
@@ -178,8 +189,20 @@ const fromPay = ({ currency, fixed, variable, joining, benefits, equity }) => {
   };
 };
 
-/** Everything the page and the comparison show about the money and the dates. `offer`: as saved on the application. */
-export function offerFigures(offer, { mine = null, today = localToday(), country = null } = {}) {
+/** What an offer ties them to beside its pay, found among its clauses by the words people use for it. */
+const TERMS = {
+  compete: /\bnon-?\s?compet|\bcompetitors?\b|\bcompeting\b|\bafter\b[^.]{0,80}\b(?:may|shall|will) not (?:work|be employed)\b|wettbewerb/i,
+  on_call: /\bon[- ]?call\b|\bstand-?by\b|rufbereitschaft/i,
+  own_work: /\bopen[- ]source\b|\b(?:side|outside|other|additional|secondary) (?:paid )?(?:work|jobs?|employment|projects?|activit\w+)\b|nebent(?:ä|ae)tigkeit/i,
+};
+/** @param {string[]} projects the names of their own projects, because a clause can be about one of them by its name */
+function termsOf(clauses = [], projects) {
+  const about = (words) => projects.some((name) => words.toLowerCase().includes(name.toLowerCase()));
+  return Object.fromEntries(Object.entries(TERMS).map(([id, words]) => [id, clauses.find((clause) => { const said = `${clause.about} ${clause.quote}`; return words.test(said) || (id === 'own_work' && about(said)); })?.says ?? null]));
+}
+
+/** Everything the page and the comparison show about the money, the dates and the ties. `offer`: as saved on the application. */
+export function offerFigures(offer, { mine = null, today = localToday(), country = null, projects = [] } = {}) {
   const parts = offer.package ?? fromPay(offer.pay);
   const { stock, currency } = parts;
   return {
@@ -187,7 +210,7 @@ export function offerFigures(offer, { mine = null, today = localToday(), country
     variable_terms: parts.variable, stock_terms: stock && { ...stock, value: stock.amount ? { amount: stock.amount, currency: currencyOf(stock, currency) } : null },
     // An old offer has the place only among its clauses.
     place: parts.place?.says ?? offer.clauses?.find(({ about }) => /\b(?:place|location|office|remote)\b/i.test(about))?.says ?? null,
-    leaving: leaving(parts.start_on, mine, today, country),
+    leaving: leaving(parts.start_on, mine, today, country), terms: termsOf(offer.clauses, projects),
   };
 }
 

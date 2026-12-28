@@ -7,7 +7,7 @@ import fs from "node:fs";
 import { readPay } from "../money.mjs";
 import { loadYaml } from "../core/yaml-document.mjs";
 import { getProfilePath } from "../core/profile-path.mjs";
-import { isAiDirectedField } from "./ai-directed-field.mjs";
+import { isAboutAiHere, isAiDirectedField } from "./ai-directed-field.mjs";
 import { asksPresentPay } from "./sensitive-questions.mjs";
 import { othersIn } from "./told-once.mjs";
 
@@ -262,7 +262,7 @@ export function prepareFillAnswers({ fields = [], answers = {}, profile = {}, ed
   const out = { ...answers };
   for (const field of fields) {
     if (!field?.id || keep.has(field.id)) continue;
-    if (isAiDirectedField(field)) {
+    if (isAiDirectedField(field) || isAboutAiHere(field)) {
       out[field.id] = "";
       continue;
     }

@@ -39,6 +39,15 @@ test('the last working day follows the notice, and German law where it applies',
   assert.equal(lastDay('germany', '2027-03-01', 60), '2027-05-31');
 });
 
+test('where the law ends a notice with a month, a day too late costs a whole month', () => {
+  const by = (country, start, days) => dates({ country, today: '2027-01-05', days, start }).resign_by;
+  assert.deepEqual([by('netherlands', '2027-03-15', 30), by('austria', '2027-04-01', 30), by('switzerland', '2027-05-01', 60), by('norway', '2027-04-01', 30)], ['2027-01-29', '2027-02-26', '2027-02-26', '2027-02-26']);
+  // The two examples of the ministry in Poland: one month and three, given on 22 July.
+  assert.deepEqual([lastDay('poland', '2027-07-22', 30), lastDay('poland', '2027-07-22', 90)], ['2027-08-31', '2027-10-31']);
+  assert.equal(lastDay('switzerland', '2027-01-05', 7), '2027-01-12', 'a week in the trial period ends on any day');
+  assert.deepEqual([lastDay('united kingdom', '2027-06-10', 90), lastDay('india', '2027-06-10', 90)], ['2027-09-10', '2027-09-08'], 'three months are three months, and a notice in days is days');
+});
+
 test('in Germany the day to resign by leaves them free, and the page and the letter say the day it ends', () => {
   assert.deepEqual(dates({ country: 'germany', today: '2027-05-10', days: 90, start: '2027-10-01' }), { last_day: '2027-08-31', resign_by: '2027-06-30', gap: 30 });
   person({ country: 'Germany', days: 90, start: '2027-11-01' });
@@ -75,6 +84,9 @@ test('a notice longer than the start allows brings the two letters that fix it',
   const late = person({ days: 90, start: '2027-03-15' })();
   assert.deepEqual(late.letters.map(({ id }) => id), ['start', 'resign', 'early'], 'in the order to send them');
   assert.match(late.letters[0].body, /move my start to 5 April 2027/);
+  assert.match(late.letters[0].body, /^Hi \[the person who sent your offer\],\n/);
+  saveKit('7', { offer: { promised: [], package: { ...PAY, start_on: '2027-03-15' }, reply: 'Hi Sana,\n\nThank you for the offer.' } }, root);
+  assert.match(settling('7', 'Lumen Labs', root, TODAY).letters[0].body, /^Hi Sana,\n/, 'who sent it is in my reply to the offer');
   assert.match(late.letters[0].note, /before you resign/);
   assert.match(late.letters[2].body, /last working day be 14 March 2027/);
   saveSettle('7', { resigned_on: TODAY }, root);
@@ -106,9 +118,13 @@ test('someone who leaves no job, or lives where I know no rules, gets only what 
   const free = person({ jobs: [{ ...JOB, dates: 'Mar 2024 - Dec 2026' }] })();
   assert.equal(free.stage, 'start');
   assert.deepEqual([free.letters.length, free.papers.every(({ when }) => when === 'new')], [0, true]);
-  const brazil = person({ country: 'Brazil' })();
-  assert.equal(brazil.checked, null);
-  assert.match(brazil.careful[0].what, /have not checked the law/);
+  const japan = person({ country: 'Japan' })();
+  assert.equal(japan.checked, null);
+  assert.match(japan.careful[0].what, /have not checked the law/);
+  const dutch = person({ country: 'The Netherlands' })();
+  assert.equal(dutch.checked, '2026-12-28');
+  assert.match(dutch.careful[0].what, /counts from the first day of the next month/);
+  assert.match(dutch.careful[1].what, /I have read only that rule/);
   assert.ok(person({ jobs: [{ ...JOB, dates: 'Feb 2022 - Now' }] })().papers.some(({ id }) => id === 'gratuity'));
 });
 
@@ -131,6 +147,11 @@ test('the first 90 days come from what interviewers said, with their words besid
   assert.match(seen.check({ ...PLAN, parts: PLAN.parts.map((part) => ({ ...part, steps: [step(null), step(null)] })) }), /come from a note/);
   assert.match(seen.check({ ...PLAN, proof: 'You cut errors by 37%' }), /37/);
   assert.doesNotMatch(readFileSync(path.join(root, 'data', 'applications', '007.json'), 'utf8'), /"plan"/, 'saving is for the worker');
+  const clause = (about, says) => ({ about, says, quote: says });
+  saveKit('7', { offer: { promised: [], package: PAY, clauses: [clause('Your role', 'You set the direction for two teams.'), clause('Holiday', 'You get 28 days.'), clause('Work after you leave', 'You may not work in payroll.')] } }, root);
+  await planFirstDays('7', { root, ask: async (input) => { seen = input; return PLAN; } });
+  assert.match(seen.prompt, /\[Your offer\] Your role: You set the direction for two teams\./, 'so it does not ask which teams');
+  assert.doesNotMatch(seen.prompt, /Holiday|payroll/);
 });
 
 const row = (n, company, status) => `| ${n} | 2027-01-02 | ${company} | AI Engineer | 4.5/5 | ${status} | ✅ | [00${n}](../reports/00${n}.md) | x | [post](https://jobs.example.com/${n}) |`;

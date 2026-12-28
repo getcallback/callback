@@ -52,7 +52,7 @@ export function KnownPeople({ company, n = null, known, open = false, children }
 }
 
 /** Said over a message that is not what they may expect. */
-const ABOUT: Partial<Record<Ask["step"], string>> = { hello: "You have not talked for years, so this one only says hello. I ask for help after they answer.", thanks: "Send your CV with this one." };
+const ABOUT: Partial<Record<Ask["step"], string>> = { hello: "You have not talked for years, so this one says hello and tells them why you write. I ask for help after they answer.", thanks: "Send your CV with this one." };
 
 function Row({ person, company, n, onSent }: { person: Known; company: string; n: string | null; onSent: () => void }) {
   const { name, title, link, since, old, can, draft } = person;

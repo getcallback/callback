@@ -610,6 +610,7 @@ test('what they wrote about the interview is in the practice and in the plan as 
   await wait(5);
   const said = wrote(new Date().toISOString(), { says: words });
   assert.deepEqual(now({ replies: [said] }), words);
+  assert.equal(roundsFor({ target: loadTarget('7', root) }, root).likely.find((round) => round.id === 'projects').said, words[0], 'and it says which rounds to expect');
   const planned = planAhead('7', root);
   assert.notEqual(planned.at, early.at, 'a plan from before they wrote is written again');
   assert.equal(planAhead('7', root).at, planned.at, 'once');
@@ -627,6 +628,42 @@ test('what they wrote about the interview is in the practice and in the plan as 
   const old = wrote(`${day(-3)}T12:00:00Z`, { says: words });
   assert.equal(now({ replies: [old], met: { on: day(-2) } }), null, 'they have had that talk');
   assert.equal(now({ replies: [{ ...old, kept: null }], met: null }), null, 'not saved yet');
+});
+
+test('why they look, from when they can start and which permit they need reach the plan, and the pay they ask for is theirs to say', async (t) => {
+  const root = rootWith(t);
+  tracked(root, 'Interview');
+  mkdirSync(path.join(root, 'config'));
+  mkdirSync(path.join(root, 'modes'));
+  writeFileSync(path.join(root, 'config', 'profile.yml'), 'location:\n  country: United States\n  authorized_in: [United States]\n  needs_visa_in: [United States]\ncover_letter:\n  notice_period_days: 0\n  start_from: "before 14 february"\n');
+  writeFileSync(path.join(root, 'modes', '_profile.md'), '## Companies They Want\n\nSaid by them on 2026-12-28: "somewhere with someone senior who will review my code"\n\n## Your Exit Narrative\n\nNot written yet. Never invent a reason for leaving.\n\n## Your Negotiation Scripts\n\n- Ask for their range first. When they press for a number, say: £38,000.\n');
+  saveKit('7', { company: 'Lumen Labs', title: 'Engineer' }, root);
+  startPlan({ n: '7', date: plus(localToday(), 1), round: 'recruiter', hours: 1 }, root);
+  const answer = (...sentences) => ({ asks_about: 'them', sentences });
+  const [reason, start, pay] = [said('I want someone senior who will review my code.', 'someone senior who will review my code'), said('I can start before 14 February.', 'before 14 february'), said('I would like £38,000.', 'say: £38,000')];
+  const plan = { days: [{ date: localToday(), focus: 'The call', tasks: [{ do: 'Say it aloud.', minutes: 10, round: null }] }], anchor: answer(reason), remember: [], likely: [{ question: 'When can you start?', open_with: answer(start) }, { question: 'What pay do you expect?', open_with: answer(pay) }], ask_them: [] };
+  const heard = [];
+  await writePlan(planId('7'), root, async ({ system, check }) => { heard.push(system, check(plan, 0)); return plan; });
+  assert.match(heard[0], /someone senior who will review my code[\s\S]+When they can start, in their own words: "before 14 february"[\s\S]+their permit goes with their employer[^.]+: United States/);
+  assert.equal(heard[1], null);
+  assert.deepEqual(loadSession(planId('7'), root).plan.likely.map((q) => q.open_with), ['I can start before 14 February.', 'I would like £38,000.']);
+  const real = startReal({ company: 'Lumen Labs', date: '2026-12-10', told: 'They asked about pay and I said nothing.' }, root);
+  const debrief = { headline: 'h', questions: [{ question: 'What pay do you expect?', said: null, went: 'gap', missing: 'a number', better: answer(pay), build: null }], they_care_about: [], about_them: [], next_round: [], do_next: [], thank_you: [], hear_by: null, new_story: null };
+  await debriefReal(real.id, root, async ({ check }) => { heard.push(check(debrief, 0)); return debrief; });
+  assert.equal(heard[2], null);
+});
+
+test('a comment they wrote in their code is their word, and one they were given is not', async (t) => {
+  const root = rootWith(t);
+  const { id } = startPractice({ round: 'coding' }, root);
+  const code = '# the shop pays twice when the bank is slow\n# before real wages i would run it next to the old numbers for a month\ndef pay(): ...';
+  await change(id, () => ({ turns: [{ question: 'Fix it.', shown: '# the shop pays twice when the bank is slow', tests: 't', follow_up: false, again: false, answer: 'done', code: { language: 'Python', text: code }, feedback: { works: 'yes', verdict: 'v', fix: 'f', score: 3 } }], ended: 'now' }), root);
+  const debrief = (says, from) => ({ move_on: 'no', headline: 'h', ready: [], not_ready: [], improved: [], stories: [], new_story: null, work_on: [{ what: 'How careful you are', kind: 'told_badly', how: 'Say it out loud three times.', better: { asks_about: 'them', sentences: [said(says, from)] } }] });
+  const mine = debrief('Before real wages I would run it next to the old numbers for a month.', 'before real wages i would run it next to the old numbers for a month');
+  const wrong = [];
+  await writeDebrief(id, root, async ({ check }) => { wrong.push(check(mine, 0), check(debrief('My shop pays twice when the bank is slow.', 'the shop pays twice when the bank is slow'), 0)); return mine; });
+  assert.equal(wrong[0], null);
+  assert.match(wrong[1], /is not in what they gave you/);
 });
 
 test('a day that moves while I write its plan is planned again', async (t) => {
@@ -763,14 +800,16 @@ test('going over a real interview keeps the day they promised, and writes a than
   const later = new Date(Date.now() + 9 * 86_400_000).toLocaleDateString('en-CA');
   saveKit('7', { company: 'Lumen Labs', title: 'Engineer', interview_on: day, messages: [{ at: new Date().toISOString(), purpose: 'thank_you', channel: 'Email', body: 'Hello,\n\nThank you. I liked [one thing you talked about].' }] }, root);
   const { id } = startReal({ n: '7', company: '', round: 'manager', date: day, told: 'They asked about search. I promised to send the design note.' }, root);
-  const debrief = { headline: 'It went well.', questions: [{ question: 'How does search work?', said: null, went: 'fair', missing: null, better: null }], they_care_about: [], about_them: [], next_round: [], do_next: ['Send the design note'], thank_you: ['You promised to send the design note.'], hear_by: later, new_story: null };
+  const debrief = { headline: 'It went well.', questions: [{ question: 'How does search work?', said: null, went: 'fair', missing: null, better: null }], they_care_about: [], about_them: [], next_round: [], do_next: ['Send the design note'], thank_you: ['You promised to send the design note.'], hear_by: later, new_story: null, promised: [{ what: 'Send the design note', by: later }] };
   const wrong = [];
   let started = 0;
-  await debriefReal(id, root, async ({ check }) => { wrong.push(check(debrief), check({ ...debrief, hear_by: '2020-01-01' })); return debrief; }, () => { started += 1; });
+  await debriefReal(id, root, async ({ check }) => { wrong.push(check(debrief), check({ ...debrief, hear_by: '2020-01-01' }), check({ ...debrief, promised: [{ what: 'Send it', by: '2020-01-01' }] })); return debrief; }, () => { started += 1; });
   assert.equal(wrong[0], null);
   assert.match(wrong[1], /`hear_by` must be a real day from/);
+  assert.match(wrong[2], /`by` in `promised` must be a real day from/);
   const kit = loadKit('7', root);
   assert.deepEqual([kit.hear_by, kit.review], [later, { on: day, thank_you: debrief.thank_you }]);
+  assert.deepEqual(kit.promised, [{ what: 'Send the design note', by: later, on: day, done: null }]);
   assert.match(readFileSync(path.join(root, 'data', 'follow-ups.md'), 'utf8'), /next #1 /);
   assert.deepEqual([listWork(root).map(({ kind, subject, input }) => [kind, subject, input.purpose]), started], [[['message', '7', 'thank_you']], 1]);
 });

@@ -16,7 +16,7 @@ import { localToday } from '../engine/lib/local-today.mjs';
 import { getCallbackRoot, getProfilePath, resolveTrackerPath, resolveTrackerPathForWrite } from '../engine/path-resolver.mjs';
 import { NEW_TRACKER_CONTENT } from '../engine/tracker-parse.mjs';
 import { homeCurrency, moneyIn, moneyOf, readPay, sayMoney } from '../web/src/lib/money.mjs';
-import { hasLeft, setField, startWhen } from '../web/src/lib/you/notes.mjs';
+import { hasLeft, setField, startInFull, startWhen } from '../web/src/lib/you/notes.mjs';
 import { answersFor, contactFrom, isDay, isNew, longDate, notesFor, officeWords, placeName, readForm, RIGHTS, rightWords, rulesFor, TRACKS } from '../web/src/lib/you/start.mjs';
 import { avoidCompany } from './companies.mjs';
 import { inHistory } from './contact.mjs';
@@ -27,7 +27,7 @@ import { mark, resumeSteps, viewSession } from './interview.mjs';
 import { readJson, readText, writeWhole } from './kits.mjs';
 import { marketOf } from './market.mjs';
 import { keepMeeting } from './questions.mjs';
-import { answerVisa } from './sponsor.mjs';
+import { answerVisa, sameCountry } from './sponsor.mjs';
 import { askInTalk, queuePlan } from './talk.mjs';
 import { keepKinds } from './wishes.mjs';
 import { addWork, startWorker } from './work.mjs';
@@ -87,11 +87,15 @@ const CAN_WAIT = ['leaving', 'gap', 'proof'];
 
 const trackName = (id) => TRACKS.find((track) => track.id === id)?.name;
 
+/** "remote" is from home, and "remote:Portugal" from there. */
+const isRemote = (value) => /^remote\b/.test(value);
+const remoteTick = (from, home) => (from === home ? 'remote' : `remote:${from}`);
+
 /** What each question's ticks say, in the shape Claude gives what they typed. */
 function ticked(id, picked, country) {
   const after = (prefix) => picked.filter((value) => value.startsWith(prefix)).map((value) => value.slice(prefix.length));
   if (id === 'work') return { work: picked.filter(trackName), own: after('own:')[0] ? { role: after('own:')[0], titles: [] } : null };
-  if (id === 'where') return picked.length ? { remote: picked.includes('remote'), cities: after('city:') } : {};
+  if (id === 'where') return picked.length ? { remote: picked.some(isRemote), remote_from: picked.filter(isRemote).map((value) => value.slice('remote:'.length)), cities: after('city:') } : {};
   if (id === 'pay') return { goal: picked[0] };
   if (id === 'lowest') return { floor: picked[0] };
   if (id === 'never') return { rules: picked.filter((value) => !value.startsWith('avoid:')), avoid: after('avoid:') };
@@ -137,7 +141,7 @@ export function factsOf(m) {
     // "Not remote" in their own words counts more than a box I had ticked for them.
     return { ...read, ...Object.fromEntries(Object.entries(boxes).filter(([, value]) => value !== undefined && value !== null)),
       ...(boxes.work && { work: joinLists(boxes.work, read.work), own: boxes.own ?? read.own ?? null }),
-      ...(boxes.cities && { cities: joinLists(boxes.cities, read.cities), remote: read.remote ?? boxes.remote }),
+      ...(boxes.cities && { cities: joinLists(boxes.cities, read.cities), remote: read.remote ?? boxes.remote, remote_from: read.remote_from?.length ? read.remote_from : boxes.remote_from }),
       ...(boxes.rules && { rules: joinLists(boxes.rules, read.rules), avoid: joinLists(boxes.avoid, read.avoid) }) };
   };
   const others = Object.keys(answers).sort((a, b) => answers[b].at.localeCompare(answers[a].at));
@@ -146,40 +150,44 @@ export function factsOf(m) {
   const all = (key) => [...new Set(Object.keys(answers).flatMap((id) => said(id)?.[key] ?? []))];
 
   const country = details.country || first('where', (a) => a.country)?.country || intro?.country || '';
-  const work = first('work', (a) => a.work?.length || a.own);
+  const work = first('work', (a) => a.work?.length || a.own || a.titles?.length);
   // Asked, and still no place to go by: remote, or an office where they live. The last page shows it.
   const where = first('where', (a) => a.remote === true || a.cities?.length) ?? (answers.where && !waitsForMore(answers, 'where') ? { remote: said('where')?.remote !== false, cities: [intro?.abroad?.country, intro?.city].filter(Boolean).slice(0, 1) } : null);
   // Every country they would work in, with what they said about a permit there. Without an answer it is null, and never guessed.
-  const atHome = where?.remote || where?.cities?.some((city) => [country, intro?.city, ...(intro?.cities ?? [])].includes(city));
+  const asHome = (name) => (!name || sameCountry(name, country) ? country : name); // "USA" on the last page, and "United States" in an answer
+  const from = !where?.remote ? [] : where.remote_from?.length ? [...new Set(where.remote_from.map(asHome))] : [country];
+  const atHome = from.includes(country) || where?.cities?.some((city) => [country, intro?.city, ...(intro?.cities ?? [])].includes(city));
   // A CV can open with a whole address. An employer needs the city and the country of it, and a form asks for the city by itself.
   if (/\d/.test(contact.location) && intro?.city && country) contact.location = `${intro.city}, ${country}`;
   const abroad = where?.cities?.some((city) => [intro?.abroad?.country, ...(intro?.abroad?.cities ?? [])].includes(city));
-  const countries = [...new Set([...(atHome && country ? [country] : []), ...(abroad ? [intro.abroad.country] : []), ...all('countries')])];
+  const countries = [...new Set([...(atHome && country ? [country] : []), ...from.filter(Boolean), ...(abroad ? [intro.abroad.country] : []), ...all('countries').map(asHome)])];
+  // Pay is asked for in the money of the place they want to work in, and employers are looked for there.
+  const base = from[0] ?? (countries.includes(country) ? country : countries[0]) ?? country;
   const permits = Object.fromEntries(countries.map((name) => { const a = answers[`permit:${name}`]; return [name, a ? a.picked[0] ?? null : plainlyFree(intro, name) ? 'free' : null]; }));
   // The last day of their permit: what they gave beside that question, and until then what they or their CV said of it.
   const dayTold = first(`permit:${country}`, (a) => a.permit_ends)?.permit_ends ?? (country === intro?.country ? intro.permit?.ends : null) ?? null;
   const inWords = (id) => { const words = answers[id]?.said ? withoutPay(answers[id]) : ''; return words ? [{ words, on: answers[id].on }] : []; };
-  const pay = (own, key) => { const a = first(own, (x) => x[key]); return a ? payIn(a[key], country)?.words ?? a[key] : ''; };
+  const pay = (own, key, there = base) => { const a = first(own, (x) => x[key]); return a ? payIn(a[key], there)?.words ?? a[key] : ''; };
   const told = (kind) => (intro?.questions ?? []).flatMap((q, i) => {
     const words = [answers[`own${i + 1}`], answers[`own${i + 1}+`]].filter((a) => a && !a.skipped).map((a) => a.said || a.picked?.[0]).filter(Boolean).join(' ');
     return q.kind === kind && words ? [{ words, on: answers[`own${i + 1}`].on, ask: q.ask, name: q.name, about: q.about }] : [];
   });
   let [goal, floor] = [pay('pay', 'goal'), pay('lowest', 'floor')];
   // I cannot ask for less than the lowest they take, so what they said last counts for both. The last page shows it.
-  if (answers.lowest && under(goal, floor, country)) { if (answers.lowest.at > (answers.pay?.at ?? '')) goal = floor; else floor = goal; }
+  if (answers.lowest && under(goal, floor, base)) { if (answers.lowest.at > (answers.pay?.at ?? '')) goal = floor; else floor = goal; }
   // "55 at home, or 45k dollars for a job abroad" is two figures, and only one of them can be asked for by itself.
   // Without a goal in that answer it was about something else: "My friend gets 40 lakh, what is normal?"
   const aboutPay = answers.pay?.skipped || !answers.pay?.read?.goal ? '' : answers.pay.said ?? '';
-  const payWords = moneyIn(aboutPay, homeCurrency(country)).filter((one) => one.sign || one.unit).length > ['goal', 'floor', 'current'].filter((key) => answers.pay?.read?.[key]).length ? aboutPay : '';
+  const payWords = moneyIn(aboutPay, homeCurrency(base)).filter((one) => one.sign || one.unit).length > ['goal', 'floor', 'current'].filter((key) => answers.pay?.read?.[key]).length ? aboutPay : '';
   // How long they need, or from when they can start. Their own words come before what the CV says.
   const when = first('start', (a) => a.left || typeof a.notice === 'number' || a.start) ?? { start: intro?.start };
   const left = Boolean(when.left) || when.notice === 0; // no job to leave, so no notice either
   return {
     contact, country, years: details.years ?? intro?.years ?? null, doctorate: intro?.doctorate ?? null,
-    tracks: work?.work ?? [], own: work?.own ?? null, remote: where?.remote === true, cities: where?.cities ?? [], permits, office: first('where', (a) => a.office_days)?.office_days ?? null,
+    tracks: work?.work ?? [], titles: work?.titles ?? [], own: work?.own ?? null, remote: where?.remote === true, from, base, cities: where?.cities ?? [], permits, office: first('where', (a) => a.office_days)?.office_days ?? null,
     dayTold, permitEnds: /^(?:open|tied|need)$/.test(permits[country]) ? answers[`permit:${country}`]?.ends ?? dayTold?.on ?? null : null,
-    goal, payWords, floor, current: details.current ? payIn(details.current, country)?.words ?? details.current : pay('', 'current'),
-    rules: all('rules'), avoid: all('avoid'), left, notice: (when.start ? null : when.notice) ?? (left ? 0 : null), start: when.start || '',
+    goal, payWords, floor, current: details.current ? payIn(details.current, country)?.words ?? details.current : pay('', 'current', country),
+    rules: all('rules'), avoid: all('avoid'), left, notice: when.notice ?? (left ? 0 : null), start: when.start || '',
     // Their own words about places hold more than a list of cities does ("Berlin only if it is great").
     wish: inWords('work'), place: ['where', 'where+'].flatMap(inWords),
     told: Object.fromEntries(Object.keys(KINDS).map((kind) => [kind, told(kind)])),
@@ -192,6 +200,10 @@ const figure = (amount, currency, covers) => `${sayMoney(amount, currency)}${cov
 const shares = ({ low: amount, currency, covers }, parts) => { const step = currency === 'INR' ? 1e5 : 1e3; return [...new Set(parts.map((share) => figure(Math.round((amount * share) / step) * step, currency, covers)))]; };
 /** One of my guesses, in the words I offer it with. */
 export const payGuess = (amount, country) => { const currency = homeCurrency(country); return figure(amount, currency, currency === 'INR' && 'fixed'); };
+/** My guesses at good pay are for one country, and say nothing about another. */
+export const guessesFor = (intro, country) => (sameCountry(intro.pay_in ?? intro.country ?? '', country) ? intro.pay : []);
+/** Above my highest guess by more than this, the pay they ask for is one that few jobs reach. */
+const FAR_ABOVE = 1.25;
 /** Three figures at and under the pay they asked for. */
 const lowestPicks = (goal) => (goal ? shares(goal, [1, 0.9, 0.8]) : []).map((words, i) => pick(words, i ? words : `${words}, no less`));
 /** My guesses for their years and place, never one under the lowest they would take. */
@@ -216,26 +228,29 @@ export function questionsOf(m) {
   if (!intro) return [];
   const answers = m.answers ?? {};
   const facts = factsOf(m);
-  const home = facts.country;
+  const { country: home, base } = facts;
   /** Where the CV itself says they want to go. It comes first, and home stays there to pick. */
   const abroad = intro.abroad?.country === home ? null : intro.abroad;
   const anywhere = (country) => pick(`city:${country}`, `Anywhere in ${placeName(country)}`);
   const [goals, cities] = [abroad ? [...abroad.cities.map((city) => pick(`city:${city}`, placeName(city))), anywhere(abroad.country)] : [], joinLists(facts.cities, intro.cities)];
-  const [goal, floor] = [facts.goal, facts.floor].map((words) => payIn(words, home));
+  const [goal, floor] = [facts.goal, facts.floor].map((words) => payIn(words, base));
   // Asking for less than the lowest they gave: one of the two has to change.
-  const crossed = under(facts.goal, facts.floor, home);
-  // Someone paid too little asks for too little. The guesses are for their years and place, so they hear it once, here, and the choice stays theirs.
-  const least = Math.min(...intro.pay);
-  const tooLittle = goal?.currency === moneyOf(home) && goal.low < least ? `You said ${facts.goal}. For your years and place I guessed ${figure(least, goal.currency, goal.currency === 'INR' && 'fixed')} or more, so you may be asking for too little. Go back if you want to change that. ` : '';
-  const guesses = payPicks(intro.pay, floor, home);
+  const crossed = under(facts.goal, facts.floor, base);
+  const guessed = guessesFor(intro, base);
+  // Someone paid too little asks for too little, and someone new can ask for more than anyone pays. They hear it once, here, and the choice stays theirs.
+  const [least, most] = [Math.min(...guessed), Math.max(...guessed)];
+  const said = goal?.currency !== moneyOf(base) || !guessed.length ? '' : goal.low < least ? `I guessed ${payGuess(least, base)} or more, so you may be asking for too little.`
+    : goal.low > most * FAR_ABOVE ? `I guessed ${payGuess(least, base)} to ${payGuess(most, base)}, so many jobs may pay less than you ask for.` : '';
+  const aboutGoal = said && `You said ${facts.goal}. For your years and place ${said} Your number stays. Go back if you want to change it. `;
+  const guesses = payPicks(guessed, floor, base);
   // The example is one of the figures beside it. One from another stage of a career tells someone new that this is not for them.
-  const example = guesses.options[0]?.name ?? (homeCurrency(home) === 'INR' ? (isNew(facts) ? '8 LPA' : '45 LPA') : sayMoney(isNew(facts) ? 50_000 : 95_000, homeCurrency(home)));
+  const example = `Such as ${guesses.options[0]?.name ?? (homeCurrency(base) === 'INR' ? (isNew(facts) ? '8 LPA' : '45 LPA') : sayMoney(isNew(facts) ? 50_000 : 95_000, homeCurrency(base)))}`;
   const list = [
     { id: 'work', name: 'Work', many: true, ask: 'What work should I look for?', why: 'I ticked what I see in your CV. Change it, or say it in your own words.', box: 'Something else, or more exactly',
       options: [...(intro.own ? [pick(`own:${intro.own.role}`, intro.own.role)] : []), ...[...TRACKS].sort((a, b) => rank(intro.tracks, a.id) - rank(intro.tracks, b.id)).map((t) => pick(t.id, t.name, t.about))],
       suggested: [...(intro.own ? [`own:${intro.own.role}`] : []), ...intro.tracks.slice(0, intro.own ? 1 : 2)], needed: !intro.tracks.length && !intro.own },
     { id: 'where', name: 'Where', many: true, ask: 'Where do you want to work?', why: `${abroad ? `${whoSaid(m, abroad.quote)} “${abroad.quote}”, so I ticked that. ` : ''}Pick all you would say yes to. I start looking as soon as I know this.`, box: 'Another place, or more exactly',
-      options: [...goals, pick('remote', home ? `Remote, from ${placeName(home)}` : 'Remote'), ...cities.map((city) => pick(`city:${city}`, placeName(city))).filter(({ value }) => !goals.some((goal) => goal.value === value)), ...(home && !cities.includes(home) ? [anywhere(home)] : [])],
+      options: [...goals, ...[...new Set([abroad?.country, ...facts.from, home])].filter((name) => name !== undefined).map((name) => pick(remoteTick(name, home), name ? `Remote, from ${placeName(name)}` : 'Remote')), ...cities.map((city) => pick(`city:${city}`, placeName(city))).filter(({ value }) => !goals.some((goal) => goal.value === value)), ...(home && !cities.includes(home) ? [anywhere(home)] : [])],
       suggested: abroad ? [`city:${abroad.country}`] : ['remote', ...(intro.city ? [`city:${intro.city}`] : [])], needed: !home },
     ...Object.keys(facts.permits).map((country) => {
       const right = country === home ? homeRight(intro, home) : null;
@@ -245,9 +260,9 @@ export function questionsOf(m) {
         ...(country === home && { day: { value: answers[`permit:${home}`]?.ends ?? facts.dayTold?.on ?? '', hint: facts.dayTold ? `${said(facts.dayTold.quote)}. Change the day if I have it wrong.` : 'Leave it empty when it has none. I use it to tell you in time what has to happen before that day.' } }) };
     }),
     ...intro.questions.flatMap((q, i) => (CAN_WAIT.includes(q.kind) ? [] : [{ id: `own${i + 1}`, name: q.name || KINDS[q.kind], ask: q.ask, why: q.why, box: 'In your own words', options: q.options.map((o) => pick(o)), suggested: [], needed: false }])),
-    { id: 'pay', name: 'Pay', ask: 'What pay should I ask for?', why: `For a year, before tax.${home === 'India' ? ' Fixed pay is the part without bonus or stock.' : ''} I write this when an application asks what you expect.`, box: example,
+    { id: 'pay', name: 'Pay', ask: 'What pay should I ask for?', why: `For a year, before tax.${base === 'India' ? ' Fixed pay is the part without bonus or stock.' : ''} I write this when an application asks what you expect.`, box: guesses.options.length ? 'Another amount' : example,
       ...guesses, suggested: [], needed: false },
-    { id: 'lowest', name: 'Lowest', ask: 'What is the lowest you would take?', why: crossed ? `You said ${facts.floor} before, and that is more than the pay you want me to ask for.` : `${tooLittle}I skip jobs that pay less${tooLittle ? ' than the lowest' : ''}. I never write this in an application.`, box: goal ? 'Another number' : example, options: lowestPicks(goal), suggested: [], needed: false },
+    { id: 'lowest', name: 'Lowest', ask: 'What is the lowest you would take?', why: crossed ? `You said ${facts.floor} before, and that is more than the pay you want me to ask for.` : `${aboutGoal}I skip jobs that pay less${aboutGoal ? ' than the lowest' : ''}. I never write this in an application.`, box: goal ? 'Another number' : example, options: lowestPicks(goal), suggested: [], needed: false },
     { id: 'never', name: 'Never', many: true, ask: 'Which jobs should I never show you?', why: intro.employer ? `I ticked ${intro.employer}, because it is the newest job on your CV.` : '', box: 'Anything else you do not want',
       options: [...(intro.employer ? [pick(`avoid:${intro.employer}`, `Jobs at ${intro.employer}`)] : []), ...rulesFor(home).map((rule) => pick(rule, capital(ruledOut(rule))))], suggested: intro.employer ? [`avoid:${intro.employer}`] : [], needed: false },
     { id: 'start', name: 'Can start', ask: 'When could you start a new job?', why: `Counted from the day you sign.${intro.employer ? ` If you still work at ${intro.employer}, that is your notice period.` : ''}`, box: 'Or a month, such as June 2027',
@@ -257,12 +272,15 @@ export function questionsOf(m) {
   // Without a pay to ask for, the lowest is only shown when they gave one.
   return list.filter((q) => q.id !== 'lowest' || answers.lowest || facts.floor || !answers.pay?.skipped).flatMap((q) => {
     const more = answers[q.id]?.read?.follow_up;
-    // A second question about one answer, never a third. It goes when the answer has come up since.
-    const second = more && (answers[`${q.id}+`] || !(known[q.id] && q.id !== 'work'))
+    // A second question about one answer, never a third. It goes when the answer has come up elsewhere since. "Is that normal?" came with an answer, and is still to be answered.
+    const second = more && (answers[`${q.id}+`] || q.id === 'work' || !known[q.id] || settled(q.id, answers[q.id].read))
       ? [{ id: `${q.id}+`, name: q.name, follows: true, ask: more.ask, why: '', box: 'In your own words', options: more.options.map((o) => pick(o)), suggested: [], needed: q.needed && !home }] : [];
     return [{ ...q, known: Boolean(!answers[q.id] && known[q.id]) }, ...second];
   });
 }
+
+/** Does the answer itself hold what its question asks? */
+const settled = (id, read) => Boolean({ where: read.remote || read.cities?.length, pay: read.goal, lowest: read.floor, start: read.start || typeof read.notice === 'number' }[id]);
 
 const rank = (order, id) => (order.includes(id) ? order.indexOf(id) : order.length);
 
@@ -273,7 +291,7 @@ const STARTS = [0, 30, 60, 90];
 const startWords = (days) => (days === 0 ? 'Now' : days % 30 ? `In ${days} days` : `In ${days / 30} ${days === 30 ? 'month' : 'months'}`);
 
 const workWords = (facts) => [facts.own?.role, ...facts.tracks.map(trackName)].filter(Boolean).join(', ');
-export const placeWords = ({ remote, cities, country, office }) => [[remote && (country ? `Remote from ${placeName(country)}` : 'Remote'), cities.length && cities.map((city) => (city === country ? `anywhere in ${placeName(country)}` : placeName(city))).join(' or ')].filter(Boolean).join(', or '), office && officeWords(office)].filter(Boolean).join(', ');
+export const placeWords = ({ remote, from, cities, country, office }) => [[remote && (country ? `Remote from ${from.map(placeName).join(' or ')}` : 'Remote'), cities.length && cities.map((city) => (city === country ? `anywhere in ${placeName(country)}` : placeName(city))).join(' or ')].filter(Boolean).join(', or '), office && officeWords(office)].filter(Boolean).join(', ');
 
 /** What I understood from one answer, for the notes above the question. */
 function rowWords(m, id, facts = factsOf(m)) {
@@ -283,20 +301,23 @@ function rowWords(m, id, facts = factsOf(m)) {
   if (answer?.skipped) return { work: workWords(facts) || 'From your CV', pay: 'Not decided yet', lowest: 'Not given', never: 'Nothing', start: 'Not decided yet' }[id] ?? 'Skipped';
   // Not understood yet, so their own words stand beside what they ticked.
   if (answer?.said && !answer.read) return [...questionsOf(m).find((q) => q.id === id).options.filter(({ value }) => answer.picked.includes(value)).map(({ name }) => name), answer.said].join(', ');
-  const words = { work: [workWords(facts), !answer?.skipped && answer?.read?.note].filter(Boolean).join('. '), where: [placeWords(facts), !answer?.skipped && answer?.read?.note].filter(Boolean).join('. '), pay: facts.payWords ? `${facts.goal}. You said: “${facts.payWords}”` : facts.goal, lowest: facts.floor && answer?.said && needsReading('lowest', answer.said, facts.country) ? `${facts.floor}. You said: “${answer.said}”` : facts.floor, never: capital([...facts.avoid.map((name) => `jobs at ${name}`), ...facts.rules.map(ruledOut)].join(', ')), start: capital(facts.start) || (facts.notice === null ? '' : startWords(facts.notice)) }[id];
+  const words = { work: [workWords(facts), !answer?.skipped && answer?.read?.note].filter(Boolean).join('. '), where: [placeWords(facts), !answer?.skipped && answer?.read?.note].filter(Boolean).join('. '), pay: facts.payWords ? `${facts.goal}. You said: “${facts.payWords}”` : facts.goal, lowest: facts.floor && answer?.said && needsReading('lowest', answer.said, facts.base) ? `${facts.floor}. You said: “${answer.said}”` : facts.floor, never: capital([...facts.avoid.map((name) => `jobs at ${name}`), ...facts.rules.map(ruledOut)].join(', ')), start: capital(facts.start) || (facts.notice === null ? '' : startWords(facts.notice)) }[id];
   const told = [answer, m.answers[`${id}+`]].filter((a) => a && !a.skipped).map((a) => a.read?.note || a.said || (a.picked ?? []).join(', ')).filter(Boolean);
   // A question of theirs goes once the answer after it is there.
   return words || told.filter((part, i) => i === told.length - 1 || !part.endsWith('?')).join('. ') || (answer ? 'Nothing' : '');
 }
 
-/** The ticks of an answer, with those for what I understood from the words beside them. "Not remote" takes that tick away. */
-const ticksOf = ({ picked, read }) => [...new Set([...picked, ...(read?.work ?? []), ...(read?.remote ? ['remote'] : []), ...(read?.cities ?? []).map((city) => `city:${city}`)])].filter((value) => value !== 'remote' || read?.remote !== false);
+/** The ticks of an answer, with those for what I understood from the words beside them. "Not remote" takes that tick away, and "remote, but not from Brazil" moves it. */
+function ticksOf({ picked, read }, home) {
+  const [kept, remote] = [picked.filter((value) => !isRemote(value)), read?.remote_from?.length ? read.remote_from.map((from) => remoteTick(from, home)) : picked.some(isRemote) ? picked.filter(isRemote) : ['remote']];
+  return [...new Set([...kept, ...(read?.work ?? []), ...(read?.remote ?? picked.some(isRemote) ? remote : []), ...(read?.cities ?? []).map((city) => `city:${city}`)])];
+}
 
 /** Is there more in this answer than the ticks and a plain figure? Then Claude reads it. */
 const needsReading = (id, said, country) => {
   if (!said) return false;
-  // What they can start on goes on forms as it stands, and a whole sentence may say more than an employer has to know.
-  if (id === 'start') { const when = startWhen(said); return when === null || (typeof when === 'string' && when.split(/\s+/).length > 6); }
+  // It goes on forms as it stands. A whole sentence may say more than an employer has to know, and a number of days less.
+  if (id === 'start') { const when = startWhen(said); return when === null || startInFull(said) !== '' || (typeof when === 'string' && when.split(/\s+/).length > 6); }
   if (id !== 'pay' && id !== 'lowest') return true;
   const pay = payIn(said, country);
   return !pay || /\d/.test(pay.rest) || pay.rest.split(/\s+/).filter((word) => /[a-z]{4,}/i.test(word) && !/^(fixed|base|about|around|year|yearly|month|monthly|annual|euros?|dollars|gross|total)$/i.test(word)).length > 0;
@@ -320,8 +341,7 @@ export async function saveAnswer({ id, skipped = false, from, ...given }, root =
     if (question.follows) [picked, said] = [[], [...picked, said].filter(Boolean).join('. ')];
     if (skipped && question.needed) throw new Error('I cannot start looking without this one.');
     if (!skipped && question.needed && !said && !picked.length) throw new Error('I cannot start looking without this one.');
-    const { country } = factsOf(m);
-    steps = !skipped && needsReading(id, said, country) ? [`answer:${id}`] : [];
+    steps = !skipped && needsReading(id, said, factsOf(m).base) ? [`answer:${id}`] : [];
     const own = id === 'pay' ? { goal: said } : id === 'lowest' ? { floor: said } : id === 'start' ? { left: hasLeft(said), [typeof startWhen(said) === 'number' ? 'notice' : 'start']: startWhen(said) } : null;
     // Nothing ticked under work or place, and nothing said, is the same as going by the CV.
     const empty = !said && !picked.length;
@@ -362,8 +382,8 @@ export function viewMeeting(root = getCallbackRoot()) {
   const facts = factsOf(m);
   const questions = questionsOf(m).map((q) => {
     const answer = m.answers[q.id];
-    const known = { where: { picked: [...(facts.remote ? ['remote'] : []), ...facts.cities.map((city) => `city:${city}`)] }, pay: { said: facts.goal }, lowest: { said: facts.floor }, start: facts.start ? { said: facts.start } : { picked: [String(facts.notice)] } }[q.known && q.id] ?? (q.known && { picked: q.suggested });
-    return { ...q, answered: Boolean(answer) || q.known, at: answer?.at ?? null, picked: [], said: '', ...known, ...(answer && { picked: ticksOf(answer), said: answer.said }), words: rowWords(m, q.id, facts), pending: Boolean(working[`answer:${q.id}`]), problem: problems[`answer:${q.id}`]?.message ?? null, limit: Boolean(problems[`answer:${q.id}`]?.limit), final: Boolean(problems[`answer:${q.id}`]?.final) };
+    const known = { where: { picked: [...facts.from.map((from) => remoteTick(from, facts.country)), ...facts.cities.map((city) => `city:${city}`)] }, pay: { said: facts.goal }, lowest: { said: facts.floor }, start: facts.start ? { said: facts.start } : { picked: [String(facts.notice)] } }[q.known && q.id] ?? (q.known && { picked: q.suggested });
+    return { ...q, answered: Boolean(answer) || q.known, at: answer?.at ?? null, picked: [], said: '', ...known, ...(answer && { picked: ticksOf(answer, facts.country), said: answer.said }), words: rowWords(m, q.id, facts), pending: Boolean(working[`answer:${q.id}`]), problem: problems[`answer:${q.id}`]?.message ?? null, limit: Boolean(problems[`answer:${q.id}`]?.limit), final: Boolean(problems[`answer:${q.id}`]?.final) };
   });
   const open = questions.some((q) => !q.answered);
   const reading = COPY.some((step) => working[step]);
@@ -404,8 +424,8 @@ export function wantOf(m) {
   const later = (facts.left || !m.intro?.employer) && facts.notice > 0 && (facts.notice === 30 ? '1 month after you sign' : `${facts.notice} days after you sign`);
   return readForm({
     name: contact.full_name, email: contact.email, phone: contact.phone, linkedin: contact.linkedin, github: contact.github, portfolio: contact.portfolio_url, location: contact.location,
-    country: facts.country, permits: facts.permits, permitEnds: facts.permitEnds, cities: facts.cities, remote: facts.remote, tracks: facts.tracks, own: facts.own, years: facts.years ?? '', doctorate: facts.doctorate,
-    goal: facts.goal, payWords: facts.payWords, floor: facts.floor, current: facts.current, notice: facts.left ? 0 : later ? null : facts.notice, start: later || facts.start, office: facts.office, rules: facts.rules,
+    country: facts.country, permits: facts.permits, permitEnds: facts.permitEnds, cities: facts.cities, remote: facts.remote, from: facts.from, base: facts.base, tracks: facts.tracks, titles: facts.titles, own: facts.own, working: Boolean(m.intro?.employer) && !facts.left, years: facts.years ?? '', doctorate: facts.doctorate,
+    goal: facts.goal, payWords: facts.payWords, floor: facts.floor, current: facts.current, notice: facts.left ? 0 : later ? null : facts.notice, start: facts.start || later, office: facts.office, rules: facts.rules,
     more: [...facts.wish, ...told.more], companies: told.companies, place: facts.place, proof: m.intro?.proof, corrected: corrections(m, facts.country),
   });
 }
@@ -461,8 +481,8 @@ export async function settle({ start = startWorker, without = false } = {}, root
   for (const [file, template] of [['modes/_custom.md', 'modes/_custom.template.md'], ['voice-dna.md', 'templates/voice-dna.template.md']]) putNew(root, file, readFileSync(path.join(HERE, '..', template), 'utf8'));
   if (!existsSync(resolveTrackerPath(root))) putNew(root, path.relative(root, resolveTrackerPathForWrite(root)), NEW_TRACKER_CONTENT);
   for (const name of factsOf(m).avoid) await avoidCompany(name, root);
-  const { country, remote, cities, tracks } = factsOf(m);
-  await addEmployers({ country, remote, cities, tracks, limit: BEST_EMPLOYERS }, { root }).catch((err) => console.error('no employers added:', err.message));
+  const { base, remote, cities, tracks } = factsOf(m);
+  await addEmployers({ country: base, remote, cities, tracks, limit: BEST_EMPLOYERS }, { root }).catch((err) => console.error('no employers added:', err.message));
   // The You page offers this again, so it must not undo a setup that worked.
   if (!existsSync(path.join(root, 'data', 'cv-approved.json'))) await approveFirstCv(root, m.cv.markdown).catch((err) => console.error('no approved CV:', err.message));
   const saved = await change(() => ({ done: new Date().toISOString() }), root);
@@ -492,9 +512,9 @@ export function startLooking(m, root = getCallbackRoot()) {
   startWorker(root);
 }
 
-/** What a search needs, as one line that changes when the search has to. Null while something is missing. */
+/** What a search needs, as one line that changes when the search has to, with the work first. Null while something is missing. */
 export function lookFor(m) {
   if (!m.answers?.work) return null;
-  const { tracks, own, remote, cities, country } = factsOf(m);
-  return (tracks.length || own) && country && (remote || cities.length) ? JSON.stringify([tracks, own?.role ?? null, remote, cities, country]) : null;
+  const { tracks, titles, own, remote, from, cities, country } = factsOf(m);
+  return (tracks.length || own || titles.length) && country && (remote || cities.length) ? JSON.stringify([[tracks, titles, own?.role ?? null], remote, cities, country, from]) : null;
 }

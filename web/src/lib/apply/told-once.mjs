@@ -73,10 +73,11 @@ export function noticeAnswer({ label, type, options = [] }, profile, today) {
   const start = ASKS_START.test(label) && !ANOTHER_START.test(label) && plainly(label);
   if (!start && !asksNotice(label) && !/^\W*notice\W*$/i.test(label)) return null;
   const notice = Number.parseInt(profile?.cover_letter?.notice_period_days, 10);
-  const from = words(profile?.cover_letter?.start_from); // a month, from someone who studies or has left their job
+  const from = words(profile?.cover_letter?.start_from); // a month, or what has to happen first
   if (!from && !(notice >= 0)) return { note: "You have not told me when you can start." };
-  // With both, they have no job to leave, and start on the day they named.
-  if (from && (start || options.length || !(notice >= 0))) return options.length || type !== "text" || /\bin days\W*$/i.test(label) ? { note: `You told me when you can start: ${from}.` } : { value: from };
+  // Their own words say more than the days of their notice. Only a list or a box for a number, about the notice itself, takes the days.
+  const byDays = !start && (notice > 0 ? options.length || type === "number" || /\bin days\W*$/i.test(label) : notice === 0 && !options.length);
+  if (from && !byDays) return options.length || type !== "text" || /\bin days\W*$/i.test(label) ? { note: `You told me when you can start: ${from}.` } : { value: from };
   const yours = notice ? `Your notice is ${days(notice)}.` : "You told me that you have no notice to serve.";
   const permitFirst = notice === 0 && profile?.location?.needs_visa_in?.length > 0; // nobody starts now where a permit comes first
   if (options.length) {
@@ -100,6 +101,12 @@ const ASKS_FIGURE = /\b(?:expect\w*|desired|target\w*|asking|requirements?|looki
 const PAY_WORDS = "what what's is are s your the a an please share state enter provide mention specify indicate tell give us me with expected expectation expectations expecting expect desired target targeted asking requirement requirements looking salary salaries compensation pay ctc package remuneration wage wages cost to company total annual annually annum yearly year per p base fixed gross before tax range figure amount number in for of and or on do you have would like be this role position job opportunity at our regarding terms currency inr usd eur gbp cad aud sgd aed chf jpy rs rupee rupees dollar dollars euro euros pound pounds lakh lakhs lac lacs lpa";
 export const asksFigure = (question, company) => ASKS_FIGURE.test(question) && !YES_OR_NO.test(question) && !question.includes("%") && !othersIn(question, PAY_WORDS, [company]).length;
 
+/** Only questions in English get here, and there "40.000 euros" is forty. */
+const inEnglish = (said, home) => {
+  const written = said.replace(/(?<![\d.,])\d{1,3}(?:\.\d{3})+(?![\d.,]*\d)/g, (n) => n.replaceAll(".", ","));
+  return readPay(written, { home, own: true })?.low === readPay(said, { home, own: true })?.low ? written : said;
+};
+
 /** Their figure as this field takes it, or null when it cannot, or when I would have to guess the unit. */
 function payFor({ label, type, options = [] }, said, home) {
   if (!asksFigure(label)) return null;
@@ -110,7 +117,7 @@ function payFor({ label, type, options = [] }, said, home) {
     const holds = options.filter((option) => { const range = readPay(option, { home, own: true }); return pay?.low && range?.low && range.low <= pay.low && pay.low <= (range.open ? Infinity : range.high); });
     return holds.length === 1 ? holds[0] : null;
   }
-  if (type !== "number") return said;
+  if (type !== "number") return inEnglish(said, home);
   if (!pay?.low || pay.per !== "year") return null;
   if (pay.currency !== "INR" || /\b(?:inr|rupees)\b|₹/i.test(label)) return String(/\b(?:lakhs?|lacs?|lpa)\b/i.test(label) ? pay.low / 1e5 : pay.low);
   return /\b(?:lakhs?|lacs?|lpa)\b/i.test(label) ? String(pay.low / 1e5) : null; // rupees or lakhs, and the form does not say

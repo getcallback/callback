@@ -42,13 +42,44 @@ const AI_DIRECTED_PATTERNS = [
 ];
 
 /**
- * Whether a form field's label, or one of its options, speaks to an AI filling the form.
+ * Whether a form field's label, the small text under it, or one of its options, speaks to an AI filling the form.
  *
- * @param {{ label?: string, options?: string[] }} field
+ * @param {{ label?: string, under?: string, options?: string[] }} field
  * @returns {boolean}
  */
 export function isAiDirectedField(field) {
-  const texts = [field?.label ?? "", ...(Array.isArray(field?.options) ? field.options : [])];
+  const texts = [field?.label ?? "", field?.under ?? "", ...(Array.isArray(field?.options) ? field.options : [])];
   return texts.some((t) => typeof t === "string" && AI_DIRECTED_PATTERNS.some((re) => re.test(t)));
 }
 
+const AI = String.raw`(?:\bai\b|\ba\.i\.|\bartificial intelligence\b|\bllms?\b|\bchat ?gpt\b|\bgenai\b)`;
+const WRITTEN = String.raw`(?:applications?|form|answers?|questions?|responses?|cover letter|r[eé]sum[eé]|cv)\b(?! (?:code|codebase|software|server|backend|frontend|stack|architecture)\b)`;
+const WRITING = String.raw`(?:complet|fill|submit|writ|answer|prepar|creat|draft|generat)\w*`;
+
+/** What an employer asks or rules about AI in the application itself, or in its interviews. The words are from the forms of real employers. */
+const ABOUT_THIS_APPLICATION = [
+  // "Why us? (Do not use AI)", "Please answer without the help of AI"
+  new RegExp(String.raw`\b(?:do not|don['’]t|without|not to|never|avoid) (?:the )?(?:(?:use of|help of|use|using|utilize|any) )*${AI}`, "i"),
+  // "AI policy for applicants", "Our interview guidelines on AI"
+  new RegExp(String.raw`${AI} (?:usage |use )?(?:polic(?:y|ies)|guidelines?|guidance)\b[^?]{0,60}\b(?:appl(?:y|ying|ications?|icants?)|candidates?|interview\w*)\b|\b(?:candidate|applicant|interview)\w*\b.{0,40}${AI}.{0,20}\b(?:polic(?:y|ies)|guidelines?|guidance)\b|\bguidelines? for using ${AI}`, "i"),
+  // "Did you use AI to help with your answers?", "… to prepare your application?"
+  new RegExp(String.raw`\b(?:use|used|using|help of|assistance of|assisted by)\b[^.?!]{0,30}${AI}[^.?!]{0,40}\b(?:(?:this|these|your|my) (?:\w+ )?${WRITTEN}|(?:application|interview|hiring) process\b|(?:this|your|my) interviews?\b)`, "i"),
+  new RegExp(String.raw`${AI}${NOT_BUILT}{0,60}\b${WRITING}\b${NOT_BUILT}{0,30}\b(?:this|these|your|my) (?:\w+ )?${WRITTEN}`, "i"),
+  // "Were your answers written with AI?"
+  new RegExp(String.raw`\b(?:this|these|your|my) (?:\w+ )?${WRITTEN}[^.?!]{0,60}\b(?:using|use of|used|help of|with|by)\b[^.?!]{0,20}${AI}`, "i"),
+  /\bonly (?:use )?(?:my|your) own words\b/i,
+  // "Do you consent to an AI note-taker in the interview?", "We use AI to read applications. Would you like to opt out?"
+  new RegExp(String.raw`(?:\byou (?:\w+ )?consent|\bi (?:\w+ )?(?:consent|agree|accept))\b[^.?!]{0,80}${AI}|${AI}[^.?!]{0,30}\bnote[- ]?tak\w*[^?]{0,80}\b(?:interviews?|calls?|conversations?)\b|\b(?:interviews?|calls?|conversations?)\b[^?]{0,80}${AI}[^.?!]{0,30}\bnote[- ]?tak|${AI}[^?]{0,160}\bopt(?:ing)?[- ]out\b|\bopt(?:ing)?[- ]out\b[^?]{0,80}${AI}`, "i"),
+];
+
+/** Why I leave such a question to them. I am an AI myself, so whatever I answered could be untrue over their name. */
+export const AI_IS_THEIRS = "This is about AI, so it is yours to answer. Keep in mind that I am an AI, and that I helped to write this application.";
+
+/**
+ * Whether a question, the small text under it or one of its choices is about AI in this application: did you use it, do
+ * not use it, may we. "What AI tools do you use day to day?" is an ordinary question.
+ *
+ * @param {{ label?: string, under?: string, options?: string[] }} field
+ * @returns {boolean}
+ */
+export const isAboutAiHere = ({ label = "", under = "", options = [] } = {}) => [label, under, ...options].some((text) => ABOUT_THIS_APPLICATION.some((re) => re.test(text)));
