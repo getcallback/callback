@@ -92,17 +92,22 @@ export function CvScreen({ file, job }: { file: CvFile; job: ForJob | null }) {
   const undo = useCallback(() => { send({ type: "undo" }); setNotice(notNew); }, []);
   const redo = useCallback(() => send({ type: "redo" }), []);
 
-  // Unsaved edits live in this browser until they are saved, so closing the tab loses nothing.
+  // Unsaved edits live in this browser until they are saved, so closing the tab loses nothing. Each window has its own place for them, or two of them would write over each other.
   const key = `callback:cv:${job?.n ?? "approved"}`;
+  const [mine] = useState(() => `${key}:${Date.now().toString(36)}${Math.random().toString(36).slice(2)}`);
+  /** The places that I read when this window opened. They go once this one has what was in them. */
+  const read = useRef<string[]>([]);
   const [ready, setReady] = useState(false);
   const bringBack = useEffectEvent(() => {
     try {
-      const kept = openKept(JSON.parse(localStorage.getItem(key) ?? "null"), file.version);
+      read.current = Object.keys(localStorage).filter((one) => one === key || one.startsWith(`${key}:`));
+      const kept = openKept(read.current.map((one) => JSON.parse(localStorage.getItem(one) ?? "null")), file.version);
       if (kept.cv) change(kept.cv);
       if (kept.cv && !kept.older.length) setNotice("kept");
       setOlder(kept.older);
     } catch {
       // Storage is off or the draft is broken: start from the saved CV.
+      read.current = []; // what I could not read stays where it is
     }
     setReady(true);
   });
@@ -110,12 +115,13 @@ export function CvScreen({ file, job }: { file: CvFile; job: ForJob | null }) {
   useEffect(() => {
     if (!ready) return;
     try {
-      if (dirty || older.length) localStorage.setItem(key, JSON.stringify({ version: saved.version, cv: dirty ? cv : undefined, older }));
-      else localStorage.removeItem(key);
+      if (dirty || older.length) localStorage.setItem(mine, JSON.stringify({ version: saved.version, at: Date.now(), cv: dirty ? cv : undefined, older }));
+      else localStorage.removeItem(mine);
+      for (const one of read.current.splice(0)) if (one !== mine) localStorage.removeItem(one);
     } catch {
       // Storage is off or full: the page still works, it only cannot survive a closed tab.
     }
-  }, [ready, older, dirty, cv, saved.version, key]);
+  }, [ready, older, dirty, cv, saved.version, mine]);
 
   // The agent's new version arrives as new props. It goes on the page as one more step, so Undo brings the old one back.
   const arrive = useEffectEvent(() => {
