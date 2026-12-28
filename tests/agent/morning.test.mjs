@@ -348,10 +348,12 @@ test('the morning waits for its turn in the queue, and passes on why it failed',
   // One function for both, as in the app: a worker still finishing the first may take the second as well.
   let online = true;
   const work = async () => { if (!online) throw new Error('No network'); };
-  const ask = () => throughQueue({ kind: 'find', subject: 'all', input: { since: 14 } }, root, { start: () => void runQueue(work, root, { idleMs: 1 }), everyMs: 5 });
+  const workers = [];
+  const ask = () => throughQueue({ kind: 'find', subject: 'all', input: { since: 14 } }, root, { start: () => void workers.push(runQueue(work, root, { idleMs: 1 })), everyMs: 5 });
   await ask();
   online = false;
   await assert.rejects(ask(), /No network/);
+  await Promise.all(workers); // or one of them could take the next one too
 
   // A laptop that slept while the work ran: the clock is hours on, and the wait was a moment.
   const now = Date.now;
