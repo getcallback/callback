@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { toSettle, untrue } from './claims.mjs';
 import { askClaude } from './claude.mjs';
 import { whoHires } from './companies.mjs';
-import { asksLess, bannedPhrase, employerLinks, guessedPronoun, leakedPay, nameIn, plainPauses, problems, within } from './grounding.mjs';
+import { asksLess, bannedPhrase, employerLinks, flat, guessedPronoun, leakedPay, nameIn, plainPauses, problems, within } from './grounding.mjs';
 import { marketRules } from './market.mjs';
 import { plainName } from './jobs.mjs';
 import { currentEmployers, firstName } from './network.mjs';
@@ -98,6 +98,7 @@ export async function writeMessage({ job, post = '', purpose, channel, person = 
       aboutPay(received) && leakedPay(body, secret(1000), 1000), // a smaller bare figure in a whole message is a day or a team
       hush && /\[[^\]]*\bearn/i.test(body) && 'what they earn now is private. Leave that question out, and the gap for it too.',
       taken && !/\[[^\]]+\]/.test(body) && 'they are already taken at the time of this interview. Do not say yes to it: ask for another time, with a gap in square brackets for the times that suit them.',
+      ...(carries.match(/\[[^\]]+\]/g) ?? []).filter((gap) => !flat(body).includes(flat(gap))).map((gap) => `only they can say what stands in ${gap}. Leave that gap in the message, in the same words.`),
       open && body.split(TIME_GAP).length !== 2 && `it has to say yes to the time they pick with ${TIME_GAP}, exactly once.`,
       open && /pick\],? \(?(?:[A-Z][\w ]*|your|local|my) time\b/.test(body) && `${TIME_GAP} already says whose time it is, so leave the time zone beside it out.`,
       none && !/\[[^\]]+\]/.test(body) && 'none of the times works for them. Ask for others, with a gap in square brackets for the times that suit them.',

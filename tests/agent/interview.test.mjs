@@ -814,6 +814,32 @@ test('going over a real interview keeps the day they promised, and writes a than
   assert.deepEqual([listWork(root).map(({ kind, subject, input }) => [kind, subject, input.purpose]), started], [[['message', '7', 'thank_you']], 1]);
 });
 
+test('what the interviewer hoped to hear is not put in their mouth, and nerves are not told to an employer', async (t) => {
+  const root = rootWith(t);
+  tracked(root, 'Interview');
+  const day = localToday();
+  saveKit('7', { company: 'Lumen Labs', title: 'Engineer', interview_on: day }, root);
+  const right = 'Name the talk about the search you moved to Rust.';
+  const wish = 'Put right the answer about flaky tests: you would delete the test the same day.';
+  const told = (hers) => `They liked that I moved the search to Rust. Ana asked what I do with a flaky test and I said I run it again, and ${hers}. Then pay came up.`;
+  const debrief = (thank_you, ...sentences) => ({ headline: 'h', questions: [{ question: 'What pay do you expect?', said: null, went: 'gap', missing: 'a number', better: { asks_about: 'them', sentences: sentences.map((one) => said(one)) }, build: null }], they_care_about: [], about_them: [], next_round: [], do_next: [], thank_you, hear_by: null, new_story: null });
+  for (const hers of ['she said "we would delete the test the same day"', 'she said they want people to delete the test the same day']) {
+    const { id } = startReal({ n: '7', company: '', date: day, told: told(hers) }, root);
+    await debriefReal(id, root, async ({ check }) => {
+      assert.match(check(debrief([right, wish]), 0), /^"Put right the answer about flaky tests[^"]+" in `thank_you` says something of them that they did not tell you/);
+      assert.equal(check(debrief([right, 'Put right the answer about flaky tests: [what you really do with one].', 'You said that you run it again.']), 0), null);
+      return debrief([right, wish]);
+    });
+    assert.deepEqual(loadKit('7', root).review.thank_you, [right, 'Put right the answer about flaky tests: [what is true of you, in your own words].'], 'the last try can still have it');
+  }
+  const { id } = startReal({ n: '7', company: '', date: day, told: told('she frowned') }, root);
+  await debriefReal(id, root, async ({ check }) => {
+    assert.match(check(debrief([], '[the pay you want].', 'I was nervous when you asked.'), 1), /tells the employer about nerves/);
+    assert.equal(check(debrief([], '[the pay you want].'), 1), null);
+    return debrief([], '[the pay you want].');
+  });
+});
+
 test('a question from a real interview is offered once, and the turn keeps who reported it', async (t) => {
   const root = rootWith(t);
   const url = 'https://notes.example/a';
