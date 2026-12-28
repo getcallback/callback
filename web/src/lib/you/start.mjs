@@ -105,7 +105,7 @@ const days = (/** @type {unknown} */ value) => (typeof value === "number" && val
 export function readForm(form) {
   const want = {
     name: text(form.name), email: text(form.email), phone: text(form.phone), linkedin: text(form.linkedin), github: text(form.github), portfolio: text(form.portfolio), location: text(form.location),
-    country: text(form.country), /** Which of RIGHTS they gave for each country. */ permits: /** @type {Record<string, string>} */ (form.permits ?? {}), permitEnds: isDay(text(form.permitEnds)) ? text(form.permitEnds) : null, cities: list(form.cities), remote: form.remote === true, timezone: text(form.timezone) || "UTC",
+    country: text(form.country), /** Which of RIGHTS they gave for each country. */ permits: /** @type {Record<string, string>} */ (form.permits ?? {}), permitEnds: isDay(text(form.permitEnds)) ? text(form.permitEnds) : null, cities: list(form.cities), remote: form.remote === true,
     tracks: list(form.tracks).flatMap((id) => TRACKS.filter((track) => track.id === id)), years: Number(form.years), /** How many of them were doctoral research. Null without a doctorate. */ doctorate: typeof form.doctorate === "number" ? form.doctorate : null, goal: text(form.goal), payWords: text(form.payWords, 300), floor: text(form.floor), office: days(form.office),
     // Worded like the ones habits.mjs adds, so a job is held to it in the same way.
     rules: [...list(form.rules), ...(form.office ? [`No jobs with ${form.office + 1} or more days in the office`] : [])],
@@ -154,7 +154,7 @@ export function answersFor(want) {
     candidate: { full_name: want.name, email: want.email, location: want.location || [want.cities[0], want.country].filter(Boolean).join(", "), phone: want.phone, linkedin: want.linkedin, github: want.github, portfolio_url: want.portfolio, years_of_experience: want.years },
     target_roles: roles,
     compensation: { target_range: want.goal || NO_PAY, currency: currencyIn(want.goal, homeCurrency(want.country)) ?? homeCurrency(want.country), minimum: want.floor, location_flexibility: placesOf(want) },
-    location: { country: want.country, city: want.cities.join(" and "), timezone: want.timezone },
+    location: { country: want.country, city: want.cities.join(" and ") },
     // The strongest proof in the introduction they agreed with.
     narrative: { exit_story: want.leaving.map(({ words }) => words).join(" "), superpowers: want.proof ? [want.proof] : [] },
     archetypes: want.tracks.map((track, i) => ({ name: track.roles[0], level: "", fit: i === 0 ? "primary" : "secondary" })),

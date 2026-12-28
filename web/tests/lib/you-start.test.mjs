@@ -6,7 +6,7 @@ import { homeCurrency, readPay, sayMoney } from "../../src/lib/money.mjs";
 import { answersFor, contactFrom, localTitles, notesFor, readForm, tidyLink, TRACKS } from "../../src/lib/you/start.mjs";
 import { changeNote, readNotes } from "../../src/lib/you/notes.mjs";
 
-const form = { name: "Asha Example", email: "asha@example.com", country: "India", cities: ["Pune", "Pune"], remote: true, tracks: ["ai", "backend"], years: "4", goal: "40 LPA", floor: "30 LPA", rules: ["No regular night shifts"], timezone: "Asia/Kolkata" };
+const form = { name: "Asha Example", email: "asha@example.com", country: "India", cities: ["Pune", "Pune"], remote: true, tracks: ["ai", "backend"], years: "4", goal: "40 LPA", floor: "30 LPA", rules: ["No regular night shifts"] };
 
 test("reads contact lines from the top of a CV", () => {
   const found = contactFrom("# CV -- Asha Example\n\n**Email:** asha@example.com\n**GitHub:** github.com/asha\n");

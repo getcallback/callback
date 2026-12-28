@@ -13,8 +13,7 @@
 
 import { readFileSync, existsSync, appendFileSync, mkdirSync } from 'fs';
 import { join, dirname } from 'path';
-import { getCallbackRoot, getProfilePath } from './path-resolver.mjs';
-import { loadYaml } from './lib/yaml-document.mjs';
+import { getCallbackRoot } from './path-resolver.mjs';
 import { localToday } from './lib/local-today.mjs';
 import { isMainModule } from './lib/is-main-module.mjs';
 
@@ -145,37 +144,6 @@ export function isOffsetDateTime(v) {
   return oh <= 14 && om <= 59;
 }
 
-function isValidTimeZone(tz) {
-  if (!tz || typeof tz !== 'string') return false;
-  try { new Intl.DateTimeFormat('en-CA', { timeZone: tz }); return true; } catch { return false; }
-}
-
-// The zone given, then the one in config/profile.yml, then the computer's. "PST" in the profile can mean several zones,
-// so only a name like America/Toronto counts there.
-export function resolveTimeZone(flagTz, profilePath = getProfilePath()) {
-  if (flagTz) {
-    if (!isValidTimeZone(flagTz)) throw new Error(`--tz "${flagTz}" is not a valid IANA timezone (e.g. America/Toronto)`);
-    return { tz: flagTz, source: '--tz' };
-  }
-  try {
-    if (profilePath && existsSync(profilePath)) {
-      const cand = (loadYaml(readFileSync(profilePath, 'utf-8')) || {})?.location?.timezone;
-      if (typeof cand === 'string' && cand.includes('/') && isValidTimeZone(cand)) return { tz: cand, source: 'config/profile.yml' };
-    }
-  } catch { /* unreadable profile -> fall through */ }
-  return { tz: Intl.DateTimeFormat().resolvedOptions().timeZone, source: 'machine' };
-}
-
-export function formatInZone(iso, tz) {
-  const parts = Object.fromEntries(
-    new Intl.DateTimeFormat('en-CA', {
-      timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit',
-      hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZoneName: 'short',
-    }).formatToParts(new Date(iso)).map(p => [p.type, p.value]),
-  );
-  return `${parts.year}-${parts.month}-${parts.day} ${parts.hour}:${parts.minute} ${parts.timeZoneName}`;
-}
-
 // Report 042 and report 42 are one report.
 const takeHomeKey = (r) => [r.company, String(r.reportNum ?? '').replace(/^0+(?=\d+$)/, ''), r.subject].join('\u0000').toLowerCase();
 
@@ -194,7 +162,7 @@ function foldTakeHomes(rows) {
 }
 
 // The tasks that are not handed in, the soonest first, and those without a readable deadline at the end.
-export function openTakeHomes(rows, { tz, now = new Date() }) {
+export function openTakeHomes(rows, { now = new Date() } = {}) {
   const open = foldTakeHomes(rows).filter(r => !r.submittedAt).map(row => {
     const time = row.deadline ? Date.parse(row.deadline) : NaN;
     return { row, deadlineAt: Number.isNaN(time) ? Infinity : time };
@@ -207,7 +175,6 @@ export function openTakeHomes(rows, { tz, now = new Date() }) {
     return {
       company: r.company, reportNum: r.reportNum, subject: r.subject, platform: r.platform,
       deliverable: r.deliverable, deadline: r.deadline,
-      deadlineLocal: hasDeadline ? formatInZone(deadlineAt, tz) : null,
       hoursLeft: hoursLeft === null ? null : Math.round(hoursLeft * 10) / 10,
       overdue: hoursLeft !== null && hoursLeft < 0,
       warn: hoursLeft !== null && hoursLeft >= 0 && hoursLeft <= WARN_HOURS,

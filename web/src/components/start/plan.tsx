@@ -43,7 +43,7 @@ export function Plan({ view, act, busy, error }: { view: Meeting; act: Act; busy
       const field = document.querySelector<HTMLElement>(`[name=${left}]`);
       if (field && about.current?.contains(field)) about.current.open = true;
       field?.focus();
-    } else if (!(await act({ do: "go", without, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone }))) {
+    } else if (!(await act({ do: "go", without }))) {
       setGoing(false);
       setTried(true);
       if (about.current && missing.length) { about.current.open = true; about.current.querySelector<HTMLElement>(`[name=${missing[0]}]`)?.focus(); }

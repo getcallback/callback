@@ -9,7 +9,7 @@ import { describeSpawn, exitedNonZero } from './helpers/describe-spawn.mjs';
 
 const ok = (name, fn) => { try { fn(); pass(name); } catch (e) { fail(`${name} — ${e.message}`); } };
 const mod = await import(pathToFileURL(join(ROOT, 'engine/assessment-log.mjs')).href);
-const { parseAssessments, buildRow, openTakeHomes, formatInZone, resolveTimeZone } = mod;
+const { parseAssessments, buildRow, openTakeHomes } = mod;
 
 const OLD = [
   '# old-format log',
@@ -51,14 +51,6 @@ ok('buildRow rejects a bad deadline, deliverable and kind', () => {
   assert.throws(() => buildRow({ ...base, kind: 'nope' }, 'd'), /--kind/);
 });
 
-ok('deadline converts across the DST boundary (US fall-back 2026-11-01)', () => {
-  assert.equal(formatInZone('2026-10-28T17:00:00Z', 'America/Toronto'), '2026-10-28 13:00 EDT');
-  assert.equal(formatInZone('2026-11-02T17:00:00Z', 'America/Toronto'), '2026-11-02 12:00 EST');
-  // Sender in Pacific time, candidate in Eastern.
-  assert.equal(formatInZone('2026-10-30T17:00:00-07:00', 'America/Toronto'), '2026-10-30 20:00 EDT');
-  assert.equal(formatInZone('2026-11-02T17:00:00-08:00', 'America/Toronto'), '2026-11-02 20:00 EST');
-});
-
 const mk = (extra) => parseAssessments(buildRow({ kind: 'take-home', platform: 'portal', ...extra }, '2026-10-01')).rows[0];
 const NOW = new Date('2026-11-01T12:00:00Z');
 
@@ -69,7 +61,7 @@ ok('48-hour marker warns inside the window only, flags overdue, sorts by deadlin
     mk({ company: 'EdgeCo', subject: 'task', deadline: '2026-11-03T12:00:00Z' }),
     mk({ company: 'LateCo', subject: 'task', deadline: '2026-10-31T12:00:00Z' }),
   ];
-  const open = openTakeHomes(rows, { tz: 'America/Toronto', now: NOW });
+  const open = openTakeHomes(rows, { now: NOW });
   assert.deepEqual(open.map(o => o.company), ['LateCo', 'SoonCo', 'EdgeCo', 'LaterCo']);
   const by = Object.fromEntries(open.map(o => [o.company, o]));
   assert.ok(by.SoonCo.warn && by.EdgeCo.warn);
@@ -83,7 +75,7 @@ ok('a submitted assignment is not listed or flagged, even when submission is a l
     mk({ company: 'DoneCo', report: '9', subject: 'task', 'submitted-at': '2026-11-01T09:00:00Z' }),
     mk({ company: 'OpenCo', subject: 'task', deadline: '2026-11-02T12:00:00Z' }),
   ];
-  assert.deepEqual(openTakeHomes(rows, { tz: 'UTC', now: NOW }).map(o => o.company), ['OpenCo']);
+  assert.deepEqual(openTakeHomes(rows, { now: NOW }).map(o => o.company), ['OpenCo']);
 });
 
 ok('a padded and an unpadded report number close the same assignment', () => {
@@ -92,20 +84,7 @@ ok('a padded and an unpadded report number close the same assignment', () => {
     mk({ company: 'DoneCo', report: '42', subject: 'task', 'submitted-at': '2026-11-01T09:00:00Z' }),
     mk({ company: 'DoneCo', report: '420', subject: 'task', deadline: '2026-11-02T12:00:00Z' }),
   ];
-  assert.deepEqual(openTakeHomes(rows, { tz: 'UTC', now: NOW }).map(o => o.reportNum), ['420']);
-});
-
-ok('timezone resolution: --tz wins, invalid --tz throws, abbreviation in profile is ignored', () => {
-  assert.deepEqual(resolveTimeZone('Europe/London', '/nonexistent'), { tz: 'Europe/London', source: '--tz' });
-  assert.throws(() => resolveTimeZone('Nowhere/City', '/nonexistent'), /IANA/);
-  const dir = mkdtempSync(join(tmpdir(), 'al-tz-'));
-  try {
-    const p = join(dir, 'profile.yml');
-    writeFileSync(p, 'location:\n  timezone: "America/Vancouver"\n');
-    assert.deepEqual(resolveTimeZone(undefined, p), { tz: 'America/Vancouver', source: 'config/profile.yml' });
-    writeFileSync(p, 'location:\n  timezone: "PST"\n');
-    assert.equal(resolveTimeZone(undefined, p).source, 'machine');
-  } finally { rmSync(dir, { recursive: true, force: true }); }
+  assert.deepEqual(openTakeHomes(rows, { now: NOW }).map(o => o.reportNum), ['420']);
 });
 
 ok('CLI: add take-home, submit appends a row (append-only), and it is no longer open', () => {
@@ -121,12 +100,12 @@ ok('CLI: add take-home, submit appends a row (append-only), and it is no longer 
       '--deadline', '2099-01-01T17:00:00-08:00', '--deliverable', 'video');
     assert.equal(r.status, 0, describeSpawn(r));
     const before = readFileSync(log, 'utf-8');
-    const open = (tz) => openTakeHomes(parseAssessments(readFileSync(log, 'utf-8')).rows, { tz });
-    assert.deepEqual(open('America/Toronto').map(o => o.deadlineLocal), ['2099-01-01 20:00 EST']);
+    const open = () => openTakeHomes(parseAssessments(readFileSync(log, 'utf-8')).rows);
+    assert.deepEqual(open().map(o => o.deadline), ['2099-01-01T17:00:00-08:00']);
     r = cli('submit', '--company', 'ExampleCorp', '--subject', 'Demo', '--submitted-at', '2098-12-30');
     assert.equal(r.status, 0, describeSpawn(r));
     assert.ok(readFileSync(log, 'utf-8').startsWith(before), 'earlier rows untouched');
-    assert.equal(open('UTC').length, 0);
+    assert.equal(open().length, 0);
     assert.notEqual(cli('submit', '--company', 'Ghost', '--subject', 'x', '--submitted-at', '2098-12-30').status, 0);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
@@ -142,7 +121,7 @@ ok('CLI: value flags read in both spellings — `--flag value` and `--flag=value
     const r = cli('add', '--kind=take-home', '--company=EqCorp', '--platform=portal', '--subject=Demo',
       '--deadline=2099-01-01T17:00:00-08:00', '--deliverable=video');
     assert.equal(r.status, 0, describeSpawn(r));
-    const [saved] = openTakeHomes(parseAssessments(readFileSync(join(root, 'data', 'assessments.tsv'), 'utf-8')).rows, { tz: 'UTC' });
+    const [saved] = openTakeHomes(parseAssessments(readFileSync(join(root, 'data', 'assessments.tsv'), 'utf-8')).rows);
     assert.equal(saved.company, 'EqCorp');
     assert.notEqual(cli('--help=yes').status, 0);
   } finally { rmSync(root, { recursive: true, force: true }); }

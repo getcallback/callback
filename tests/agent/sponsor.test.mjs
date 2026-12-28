@@ -224,7 +224,6 @@ test('the country follows the place they live in only when that names one', () =
 
 test('what I had for the old country alone goes when they move', () => {
   assert.deepEqual(movedTo({ location: { country: 'India', authorized_in: ['Germany'] } }, 'Germany'), [['location', 'country', 'Germany']]);
-  assert.deepEqual(movedTo({ location: { country: 'India', timezone: 'Asia/Kolkata' } }, 'Germany')[1], ['location', 'timezone', null], 'an interview is shown in the time of the place they are in');
   assert.deepEqual(movedTo({ location: { country: 'India', authorized_in: ['India', 'Germany'], permit_guessed: true, permit_ends: '2027-05-01' }, language: { modes_dir: 'modes/in' } }, 'Germany').slice(1),
     [['location', 'permit_ends', null], ['location', 'permit_guessed', false], ['location', 'authorized_in', ['Germany']], ['language', 'modes_dir', 'modes']]);
 });

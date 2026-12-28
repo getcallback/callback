@@ -19,7 +19,7 @@ type MeetingModule = {
   beginAgain(root: string): Promise<Saved>;
   saveAnswer(answer: Answer, root: string): Promise<string[]>;
   startLooking(saved: Saved | null, root: string): void;
-  settle(options: { timezone: string; without: boolean }, root: string): Promise<Saved>;
+  settle(options: { without: boolean }, root: string): Promise<Saved>;
   stopped(saved: Saved): string[];
   writeCv(markdown: string, root: string): Promise<Saved>;
 };

@@ -4,7 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { clearNextPin, pinLines, replaceNextPin, restorePins } from '../engine/followup-seed.mjs';
 import { extractConstraints, isAIInterviewerPlatform } from '../engine/invite-match.mjs';
-import { findMeetingUrl, formatInZone, isValidZone, parseIcs, resolveDisplayZone, wallToInstant } from '../engine/ics-interview.mjs';
+import { findMeetingUrl, isValidZone, parseIcs, wallToInstant } from '../engine/ics-interview.mjs';
 import { inviteEvidence } from '../engine/lib/invite-evidence.mjs';
 import { localToday } from '../engine/lib/local-today.mjs';
 import { normalizeCandidate, parseFileInput } from '../engine/paste-reply.mjs';
@@ -14,6 +14,7 @@ import { classifyReply, matchCandidates } from '../engine/reply-matcher.mjs';
 import { loadTrackerRows } from '../engine/company-history.mjs';
 import { applicationsNow, isBooked } from './applications.mjs';
 import { askClaude } from './claude.mjs';
+import { onThisClock, placeOf, zoneOf } from './clocks.mjs';
 import { whoHires } from './companies.mjs';
 import { flat, guessedPronoun, inventedQuote, plainPauses, problems, within } from './grounding.mjs';
 import { planAhead, ROUNDS } from './interview.mjs';
@@ -30,7 +31,7 @@ import { setStatus } from './status.mjs';
 import { addTest, dropTest } from './test-task.mjs';
 import { dayWords, invitations, standsAt, workingDayAfter } from './timeline.mjs';
 import { addWork } from './work.mjs';
-import { addressIn, atWords } from '../web/src/lib/applications.mjs';
+import { addressIn } from '../web/src/lib/applications.mjs';
 import { MAX_CV_SOURCE_CHARS, TOO_LONG } from '../web/src/lib/cv/upload.mjs';
 import { holdsOffer } from '../web/src/lib/money.mjs';
 import { isDay } from '../web/src/lib/you/start.mjs';
@@ -133,28 +134,17 @@ function settledIn({ date, quote }, said) {
   return new RegExp(`(?<!\\d)0?${Number(date.slice(8))}(?!\\d)`).test(words) && !ASKED.test(sentence);
 }
 
-/** "London", for Europe/London. */
-const placeOf = (zone) => zone.split('/').at(-1).replaceAll('_', ' ');
-/** What the company's own clock says at that moment, "14:30 in Lisbon", or null when it says the same as theirs. */
-function clockThere(starts, home, zone) {
-  if (!zone || !isValidZone(zone)) return null;
-  const [here, there] = [home, zone].map((one) => formatInZone(starts, one));
-  if (here.date === there.date && here.time === there.time) return null;
-  return `${there.time}${there.date === here.date ? '' : ` on ${dayWords(there.date)}`} ${zone.includes('/') ? `in ${placeOf(zone)}` : zone}`;
-}
-
-/** One moment in the user's own time zone. A day without a time stays a day. */
-export function momentOf({ date, time, zone }, home, lastMinute = false) {
+/** One moment on the clock of this computer. Without a zone, that is the clock it was said on. A day without a time stays a day. */
+export function momentOf({ date, time, zone }, lastMinute = false) {
   if (!date) return { on: null, at: null, starts: null, there: null };
   if (!time && !lastMinute) return { on: date, at: null, starts: null, there: null };
   const [[y, mo, d], [h, mi]] = [date.split('-').map(Number), (time ?? '23:59').split(':').map(Number)];
-  const starts = wallToInstant({ y, mo, d, h, mi, s: 0 }, zone ?? home);
-  const here = formatInZone(starts, home);
-  return { on: here.date, at: time ? here.time : null, starts: new Date(starts).toISOString(), there: time ? clockThere(starts, home, zone) : null };
+  const said = zoneOf(zone);
+  return onThisClock({ at: time ?? null, starts: new Date(wallToInstant({ y, mo, d, h, mi, s: 0 }, said)).toISOString(), zone: said, there: null });
 }
 
 /** The times they offer that are still ahead, each in the user's own time and in the company's words. */
-const offeredTimes = ({ times = [], zone = null } = {}, home, today) => times.map((time) => ({ ...momentOf({ ...time, zone }, home), theirs: `${dayWords(time.date)} at ${time.time}${zone && zone !== home ? ` ${placeOf(zone)} time` : ''}` })).filter(({ on }) => on >= today);
+const offeredTimes = ({ times = [], zone = null } = {}, today) => times.map((time) => ({ ...momentOf({ ...time, zone }), theirs: `${dayWords(time.date)} at ${time.time}${zoneOf(zone) !== zoneOf() ? ` ${placeOf(zone)} time` : ''}` })).filter(({ on }) => on >= today);
 
 /** Put the time they picked where the answer leaves room for it. */
 const withTime = (message, picked) => (picked && message.purpose === 'reply' ? { ...message, body: message.body.replaceAll(TIME_GAP, picked) } : message);
@@ -169,14 +159,15 @@ const WARNINGS = {
 };
 
 /** An invite file says the time better than any sentence about it. */
-function fromInvite(said, home, zone = null) {
-  const event = said.includes('BEGIN:VCALENDAR') ? parseIcs(said.slice(said.indexOf('BEGIN:VCALENDAR')), { displayZone: home }).event : null;
+function fromInvite(said, zone = null) {
+  const event = said.includes('BEGIN:VCALENDAR') ? parseIcs(said.slice(said.indexOf('BEGIN:VCALENDAR'))).event : null;
   if (!event?.start?.utc || event.cancelled) return null;
-  return { on: event.display.start.date, at: event.display.start.time, starts: event.start.utc, there: clockThere(Date.parse(event.start.utc), home, event.start.tzid ?? zone), minutes: event.durationMinutes, link: event.meetingUrl };
+  const named = event.start.tzid ?? zone;
+  return { ...onThisClock({ at: event.display.start.time, starts: event.start.utc, zone: zoneOf(isValidZone(named) ? named : null) }), minutes: event.durationMinutes, link: event.meetingUrl };
 }
 
-/** @param {{ company: string, title: string, status: string, received: string, wrong?: string, real?: boolean, kit?: object | null, today?: string, home?: string, ask?: typeof askClaude }} input `wrong`: what I got wrong when I read it before, in their words. `real`: they say it is no scam, and they decide. `kit`: the test and the talk I know of already */
-export async function readReply({ company, title, status, received, wrong = '', real = false, kit = null, today = localToday(), home = resolveDisplayZone().zone, ask = askClaude }) {
+/** @param {{ company: string, title: string, status: string, received: string, wrong?: string, real?: boolean, kit?: object | null, today?: string, ask?: typeof askClaude }} input `wrong`: what I got wrong when I read it before, in their words. `real`: they say it is no scam, and they decide. `kit`: the test and the talk I know of already */
+export async function readReply({ company, title, status, received, wrong = '', real = false, kit = null, today = localToday(), ask = askClaude }) {
   const said = received.trim();
   const letter = normalizeCandidate(parseFileInput(said));
   const { type, evidence } = classifyReply(letter);
@@ -187,7 +178,7 @@ export async function readReply({ company, title, status, received, wrong = '', 
   const owed = money && !ORDINARY.test(money);
   const data = await ask({
     task: 'message', schema: REPLY_SCHEMA, system: readFileSync(PROMPT, 'utf8'),
-    prompt: `Today is ${weekday} ${today}. The engineer is in ${home}. ${kit?.keeps ? `They work at ${whoHires(company)} now, so what it offers is for staying` : `They applied for ${title} at ${whoHires(company)}`}. The app has it down as "${status}".${kit?.interview_on >= today ? ` An interview is set for ${kit.interview_on}.` : ''}${kit?.test ? ` They ${kit.test.sent ? 'sent in' : 'have'} this test already: ${kit.test.what}` : ''}${evidence.length ? ` A quick word match reads it as "${type}", from: ${evidence.join('; ')}. Trust the message over that.` : ''}${wrong.trim() ? ` You read this message before and got it wrong. The engineer says: "${wrong.trim().slice(0, 400)}"` : ''}\n\n${within('they_wrote', said)}\n\n<their_limits>\n${limits}\n</their_limits>`,
+    prompt: `Today is ${weekday} ${today}. The engineer is in ${zoneOf()}. ${kit?.keeps ? `They work at ${whoHires(company)} now, so what it offers is for staying` : `They applied for ${title} at ${whoHires(company)}`}. The app has it down as "${status}".${kit?.interview_on >= today ? ` An interview is set for ${kit.interview_on}.` : ''}${kit?.test ? ` They ${kit.test.sent ? 'sent in' : 'have'} this test already: ${kit.test.what}` : ''}${evidence.length ? ` A quick word match reads it as "${type}", from: ${evidence.join('; ')}. Trust the message over that.` : ''}${wrong.trim() ? ` You read this message before and got it wrong. The engineer says: "${wrong.trim().slice(0, 400)}"` : ''}\n\n${within('they_wrote', said)}\n\n<their_limits>\n${limits}\n</their_limits>`,
     check: (made, attempt = 0) => problems(checkReply(made, said), money && !made.scam && attempt < (owed ? LAST_TRY : 1)
       && `the message asks for money: "${money}". People who pretend to hire do that, so \`scam\` is true, and \`meaning\` opens with that warning. Keep it false only for a cost that real employers name too, such as their own travel or a bonus to pay back.`),
   });
@@ -196,10 +187,10 @@ export async function readReply({ company, title, status, received, wrong = '', 
   const scam = data.scam === true && !real; // nothing it asks for is a next step
   const against = scam ? [] : [filesLate(data.permit_by?.date, permitEnds(location)), ...(data.against ?? []).map(({ says }) => plainPauses(says))].filter(Boolean);
   // One message can hold both. What it only mentions, and I know already, is not set again.
-  const task = data.test && momentOf(data.test, home, true);
+  const task = data.test && momentOf(data.test, true);
   const [both, known] = [data.kind === 'interview' && task && !(task.on < today), kit?.test];
   const meets = data.kind === 'interview' || (data.kind === 'test' && Boolean(data.interview && (data.interview.date || data.interview.off || data.interview.times?.length)));
-  const interview = meets && !scam ? { ...momentOf(data.interview ?? {}, home), off: data.interview?.off === true, times: offeredTimes(data.interview ?? {}, home, today), was: data.interview?.was ?? null, minutes: data.interview?.minutes ?? null, link: findMeetingUrl(said), ...fromInvite(said, home, data.interview?.zone), round: data.interview?.round ?? null, round_name: ROUNDS[data.interview?.round]?.name ?? null, with: data.interview?.with ?? [], says: (data.interview?.says ?? []).filter((line) => hidePrivatePay(line) === line), notes: [isAIInterviewerPlatform(said) && 'The interviewer is a program, not a person.', ...extractConstraints(said).filter((key) => key !== 'panel' || data.interview?.with.length > 1).map((key) => WARNINGS[key])].filter(Boolean) } : null;
+  const interview = meets && !scam ? { ...momentOf(data.interview ?? {}), off: data.interview?.off === true, times: offeredTimes(data.interview ?? {}, today), was: data.interview?.was ?? null, minutes: data.interview?.minutes ?? null, link: findMeetingUrl(said), ...fromInvite(said, data.interview?.zone), round: data.interview?.round ?? null, round_name: ROUNDS[data.interview?.round]?.name ?? null, with: data.interview?.with ?? [], says: (data.interview?.says ?? []).filter((line) => hidePrivatePay(line) === line), notes: [isAIInterviewerPlatform(said) && 'The interviewer is a program, not a person.', ...extractConstraints(said).filter((key) => key !== 'panel' || data.interview?.with.length > 1).map((key) => WARNINGS[key])].filter(Boolean) } : null;
   const test = (data.kind === 'test' || (both && (!known || (task.on ? task.on !== known.on : known.sent)))) && !scam ? { what: data.test.what, hand_in: data.test.hand_in, ...task } : null;
   // Only the company they signed with moves their first day, and only they put it down.
   const start = !scam && !kit?.keeps && /^hired$/i.test(status) && data.start_on?.date >= today && data.start_on.date !== (kit?.settle?.start_on ?? kit?.offer?.package?.start_on) && settledIn(data.start_on, said) ? { on: data.start_on.date, quote: data.start_on.quote } : null;
@@ -255,7 +246,7 @@ const waitFor = (row, day, root) => replaceNextPin(Number(row.num), { date: work
 /** A call that moves keeps what I knew about it, until the new message says otherwise. After an earlier one, or for another kind of round, it is a new call. */
 function carriedOver(before, now) {
   if (!(before?.on >= localToday()) || (before.round && now.round && before.round !== now.round)) return now;
-  return { ...now, ...(now.on === before.on && !now.at && { at: before.at, starts: before.starts, there: before.there }), minutes: now.minutes ?? before.minutes, link: now.link ?? before.link, round: now.round ?? before.round, round_name: now.round_name ?? before.round_name, with: now.with.length ? now.with : before.with, notes: now.notes.length ? now.notes : before.notes };
+  return { ...now, ...(now.on === before.on && !now.at && { at: before.at, starts: before.starts, zone: before.zone, there: before.there }), minutes: now.minutes ?? before.minutes, link: now.link ?? before.link, round: now.round ?? before.round, round_name: now.round_name ?? before.round_name, with: now.with.length ? now.with : before.with, notes: now.notes.length ? now.notes : before.notes };
 }
 
 /** The talk they had, once the next one takes its place: its day, its kind and who was there stay known. */
@@ -269,7 +260,7 @@ export async function keepReply(n, at, { date = null, time = null, none = false,
   // The day as they left it on the screen, which may not be the one I read.
   const part = read.interview ? 'interview' : 'test';
   const picked = date && read.interview?.times?.find((one) => one.on === date && one.at === time);
-  const set = none ? { none } : picked ? { on: picked.on, at: picked.at, starts: picked.starts, there: picked.there ?? null, picked: picked.theirs } : date && !(date === read[part]?.on && time === read[part]?.at) ? momentOf({ date, time, zone: null }, resolveDisplayZone().zone, part === 'test') : null;
+  const set = none ? { none } : picked ? { on: picked.on, at: picked.at, starts: picked.starts, zone: picked.zone, there: picked.there ?? null, picked: picked.theirs } : date && !(date === read[part]?.on && time === read[part]?.at) ? momentOf({ date, time }, part === 'test') : null;
   const reply = read[part] && set ? { ...read, [part]: { ...read[part], ...set } } : read;
   const row = rowOf(n, root);
   const pins = row ? pinLines(readText(followUps(root)), Number(row.num)) : [];
@@ -342,7 +333,7 @@ export function setInterview(n, { date, time = null }, root = getCallbackRoot())
   const kit = loadKit(n, root);
   const next = kit?.interview_on && !isBooked(kit) && date > kit.interview_on && date >= localToday();
   const before = next ? null : kit?.interview;
-  const saved = saveKit(n, { ...(next && heldBefore(kit)), interview_on: date, interview: date ? { minutes: null, link: null, round: null, round_name: null, with: [], notes: [], ...before, ...momentOf({ date, time, zone: null }, resolveDisplayZone().zone) } : null }, root);
+  const saved = saveKit(n, { ...(next && heldBefore(kit)), interview_on: date, interview: date ? { minutes: null, link: null, round: null, round_name: null, with: [], notes: [], ...before, ...momentOf({ date, time }) } : null }, root);
   planIt(n, root);
   return saved;
 }
@@ -377,14 +368,14 @@ export async function undoReply(n, at, root = getCallbackRoot()) {
 
 export const dropReply = (n, at, root = getCallbackRoot()) => saveKit(n, (kit) => without(kit, at), root);
 
-/** The interview as a calendar file, or null while it has no time. The same id each time, so a moved interview moves. */
+/** The interview as a calendar file, or null while it has no time. The same id each time, so a moved interview moves. The calendar says the hour itself, on the clock of whatever shows it, so here only the other clock is named. */
 export function interviewCalendar(kit) {
   const { interview, company, title } = kit ?? {};
   if (!interview?.starts) return null;
   const startMs = Date.parse(interview.starts);
   return buildCalendar([{
     uid: `callback-interview-${kit.n}@callback`, startMs, endMs: startMs + (interview.minutes ?? 60) * 60_000, summary: `Interview: ${company}, ${title}`,
-    description: [interview.there && atWords(interview.at, interview.there), interview.link, interview.with.length && `With ${interview.with.join(', ')}`, ...interview.notes].filter(Boolean).join('\n'),
+    description: [interview.there, interview.link, interview.with.length && `With ${interview.with.join(', ')}`, ...interview.notes].filter(Boolean).join('\n'),
   }]);
 }
 

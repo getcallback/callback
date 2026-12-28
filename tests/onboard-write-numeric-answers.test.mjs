@@ -16,7 +16,7 @@ const ANSWERS = {
   candidate: { full_name: 'Avery Quinn', email: ['avery.quinn', 'example.test'].join('@'), location: 'Denver, CO' },
   target_roles: ['Data Analyst'],
   compensation: { target_range: '$95K-120K', currency: 'USD', minimum: '$85K' },
-  location: { country: 'United States', city: 'Denver', timezone: 'America/Denver' },
+  location: { country: 'United States', city: 'Denver' },
   spend_tier: 'economy',
   portals: { positive: ['Data Analyst'] },
 };

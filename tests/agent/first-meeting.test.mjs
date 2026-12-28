@@ -384,7 +384,7 @@ test('everything goes to the files Callback reads, marked with who said it, and 
   await saveAnswer({ id: 'start', picked: ['60'] }, root);
   assert.equal(viewMeeting(root).moment, 'plan');
   await change((m) => ({ details: { ...m.details, current: '28 LPA' } }), root);
-  await settle({ timezone: 'Asia/Kolkata', start: () => {} }, root);
+  await settle({ start: () => {} }, root);
 
   const read = (file) => readFileSync(path.join(root, file), 'utf8');
   const profile = loadYaml(read('config/profile.yml'));

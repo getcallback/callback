@@ -52,12 +52,11 @@ export function visaAnswers({ authorized_in: can, needs_visa_in: needs } = {}) {
   return [...cans, ...needed.filter((name) => !has(cans, name))].map((name) => ({ name, where: inWords(name), can: has(cans, name), needs: has(needed, name) })).sort((a, b) => a.where.localeCompare(b.where));
 }
 
-/** What changes in the profile once they live in another country, as [section, name, value]. What I had for the old one alone goes: their time zone, the last day of a permit, my guess that they need none, and how hiring works there. */
+/** What changes in the profile once they live in another country, as [section, name, value]. What I had for the old one alone goes: the last day of a permit, my guess that they need none, and how hiring works there. */
 export function movedTo({ location = {}, language = {} }, country) {
-  const { permit_ends: ends, permit_guessed: guessed, authorized_in: cans, timezone } = location;
+  const { permit_ends: ends, permit_guessed: guessed, authorized_in: cans } = location;
   return [
     ['location', 'country', country],
-    ...(timezone ? [['location', 'timezone', null]] : []), // from now on the clock of this computer counts
     ...(ends != null ? [['location', 'permit_ends', null]] : []),
     ...(guessed ? [['location', 'permit_guessed', false], ['location', 'authorized_in', named(cans).filter((name) => !sameCountry(name, location.country ?? ''))]] : []),
     ...(language.modes_dir && language.modes_dir === marketOf({ location }) ? [['language', 'modes_dir', 'modes']] : []),

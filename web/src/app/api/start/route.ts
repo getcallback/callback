@@ -88,7 +88,7 @@ export async function POST(req: Request) {
         break;
       }
       case "go":
-        await m.settle({ timezone: text(body.timezone, 60) || "UTC", without: body.without === true }, root);
+        await m.settle({ without: body.without === true }, root);
         break;
       default:
         return no("I cannot do that right now.");

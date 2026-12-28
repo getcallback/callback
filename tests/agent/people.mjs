@@ -1,7 +1,7 @@
 // Six made-up people, with the mess real histories have, and one made-up post each. Every name, company and figure is invented.
 export const PEOPLE = {
   graduate: {
-    form: { name: 'Nila Farrow', email: 'nila@example.com', phone: '+91 90000 00001', github: 'github.com/example-nila', linkedin: '', country: 'India', cities: ['Pune', 'Bengaluru'], remote: true, timezone: 'Asia/Kolkata', tracks: ['backend', 'fullstack'], years: 0, goal: '₹9 lakh fixed', floor: '₹6 lakh fixed', start: '1 July 2026', rules: ['No bond or training agreement, where leaving early costs money'],
+    form: { name: 'Nila Farrow', email: 'nila@example.com', phone: '+91 90000 00001', github: 'github.com/example-nila', linkedin: '', country: 'India', cities: ['Pune', 'Bengaluru'], remote: true, tracks: ['backend', 'fullstack'], years: 0, goal: '₹9 lakh fixed', floor: '₹6 lakh fixed', start: '1 July 2026', rules: ['No bond or training agreement, where leaving early costs money'],
       more: [{ words: 'i liked the hostel thing most because people really used it. want to build things that people use and learn from good seniors', on: '2026-12-20', ask: 'What do you want more of?' }] },
     cv: `# CV -- Nila Farrow
 
@@ -101,7 +101,7 @@ Pay: 12 to 15 lakh fixed.`,
     asked: [{ question: 'Describe a bug you found hard to fix. What was the cause?', options: [], maxLength: 600 }, { question: 'Tell us about something you built that other people used. What was your part?', options: [] }],
   },
   backend: {
-    form: { name: 'Owen Tarrant', email: 'owen@example.com', phone: '', github: '', linkedin: 'linkedin.com/in/example-owen', country: 'India', cities: ['Hyderabad'], remote: true, timezone: 'Asia/Kolkata', tracks: ['backend', 'platform'], years: 5, goal: '₹38 lakh fixed', floor: '₹30 lakh fixed', current: '₹21 lakh', notice: 60, rules: ['No IT services or outsourcing companies'],
+    form: { name: 'Owen Tarrant', email: 'owen@example.com', phone: '', github: '', linkedin: 'linkedin.com/in/example-owen', country: 'India', cities: ['Hyderabad'], remote: true, tracks: ['backend', 'platform'], years: 5, goal: '₹38 lakh fixed', floor: '₹30 lakh fixed', current: '₹21 lakh', notice: 60, rules: ['No IT services or outsourcing companies'],
       leaving: [{ words: 'client keeps changing, i build something and then never see it again. want to stay with one product', on: '2026-12-18', ask: 'Why would you move?' }] },
     cv: `# CV -- Owen Tarrant
 
@@ -205,7 +205,7 @@ Nice to have
     asked: [{ question: 'Describe a production incident you were responsible for. What did you change afterwards?', options: [], maxLength: 800 }, { question: 'Why are you interested in Fennel Freight?', options: [], maxLength: 500 }],
   },
   ai: {
-    form: { name: 'Mira Castellan', email: 'mira@example.com', phone: '', github: 'github.com/example-mira', linkedin: 'linkedin.com/in/example-mira', country: 'India', cities: ['Bengaluru'], remote: true, timezone: 'Asia/Kolkata', tracks: ['ai', 'forward'], years: 3, goal: '$75,000', floor: '$60,000', notice: 30, rules: ['No consulting companies'],
+    form: { name: 'Mira Castellan', email: 'mira@example.com', phone: '', github: 'github.com/example-mira', linkedin: 'linkedin.com/in/example-mira', country: 'India', cities: ['Bengaluru'], remote: true, tracks: ['ai', 'forward'], years: 3, goal: '$75,000', floor: '$60,000', notice: 30, rules: ['No consulting companies'],
       leaving: [{ words: 'the founders are moving the product to a chatbot for sales. I want to stay with documents and hard evals', on: '2026-12-19', ask: 'Why would you move?' }], more: [{ words: 'evals, and talking to the people who use it', on: '2026-12-19', ask: 'What do you want more of?' }] },
     cv: `# CV -- Mira Castellan
 
@@ -308,7 +308,7 @@ $90,000 to $130,000, the same everywhere.`,
     asked: [{ question: 'Tell us about an eval that stopped a release. What had gone wrong?', options: [], maxLength: 700 }, { question: 'When should an agent stop and ask a person?', options: [], maxLength: 500 }],
   },
   staff: {
-    form: { name: 'Tobias Renn', email: 'tobias@example.com', phone: '', github: '', linkedin: 'linkedin.com/in/example-tobias', country: 'Germany', cities: ['Berlin'], remote: true, timezone: 'Europe/Berlin', tracks: ['platform', 'ai'], years: 12, goal: '€130,000', floor: '€115,000', notice: 90, rules: ['No gambling or crypto companies'],
+    form: { name: 'Tobias Renn', email: 'tobias@example.com', phone: '', github: '', linkedin: 'linkedin.com/in/example-tobias', country: 'Germany', cities: ['Berlin'], remote: true, tracks: ['platform', 'ai'], years: 12, goal: '€130,000', floor: '€115,000', notice: 90, rules: ['No gambling or crypto companies'],
       leaving: [{ words: 'I have done mobile platforms for a decade. The last two years the part I liked was the model serving. I want that to be the whole job.', on: '2026-12-15', ask: 'Why would you move?' }] },
     cv: `# CV -- Tobias Renn
 
@@ -426,7 +426,7 @@ A plus
     asked: [{ question: 'You come from mobile. Why ML platform, and why now?', options: [], maxLength: 700 }, { question: 'Describe an internal platform you built and how you got teams to adopt it.', options: [] }],
   },
   veteran: {
-    form: { name: 'Ines Calloway', email: 'ines@example.com', phone: '', github: '', linkedin: 'linkedin.com/in/example-ines', country: 'Singapore', cities: ['Singapore'], remote: false, timezone: 'Asia/Singapore', tracks: ['backend', 'platform'], years: 14, goal: 'S$260,000', floor: 'S$230,000', current: 'S$215,000', notice: 60, rules: ['No crypto exchanges'],
+    form: { name: 'Ines Calloway', email: 'ines@example.com', phone: '', github: '', linkedin: 'linkedin.com/in/example-ines', country: 'Singapore', cities: ['Singapore'], remote: false, tracks: ['backend', 'platform'], years: 14, goal: 'S$260,000', floor: 'S$230,000', current: 'S$215,000', notice: 60, rules: ['No crypto exchanges'],
       leaving: [{ words: 'the ledger is done and stable now. the next two years here are maintenance and I want one more hard build while I am still hands on', on: '2026-12-16', ask: 'Why would you move?' }] },
     cv: `# CV -- Ines Calloway
 
@@ -568,7 +568,7 @@ S$240,000 to S$300,000 a year, plus bonus.`,
     asked: [{ question: 'Tell us about a migration of a live system that went wrong. What did you do?', options: [], maxLength: 800 }, { question: 'How do you grow engineers who are already senior?', options: [], maxLength: 600 }],
   },
   returner: {
-    form: { name: 'Leona Marsh', email: 'leona@example.com', phone: '+91 90000 00005', github: 'github.com/example-leona', linkedin: 'linkedin.com/in/example-leona', country: 'India', cities: ['Chennai'], remote: true, timezone: 'Asia/Kolkata', tracks: ['frontend', 'fullstack'], years: 6, goal: '₹32 lakh fixed', floor: '₹24 lakh fixed', start: '4 January 2027', rules: ['No job with regular night calls'],
+    form: { name: 'Leona Marsh', email: 'leona@example.com', phone: '+91 90000 00005', github: 'github.com/example-leona', linkedin: 'linkedin.com/in/example-leona', country: 'India', cities: ['Chennai'], remote: true, tracks: ['frontend', 'fullstack'], years: 6, goal: '₹32 lakh fixed', floor: '₹24 lakh fixed', start: '4 January 2027', rules: ['No job with regular night calls'],
       more: [{ words: 'accessibility and performance work, the kind where you can measure that it got better for the person using it', on: '2026-12-21', ask: 'What do you want more of?' }] },
     cv: `# CV -- Leona Marsh
 

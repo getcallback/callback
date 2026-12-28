@@ -9,10 +9,6 @@
  *   - of a repeating event only the first date is read.
  */
 
-import { readFileSync, existsSync } from 'fs';
-import { loadYaml } from './lib/yaml-document.mjs';
-import { getProfilePath } from './path-resolver.mjs';
-
 /** RFC 5545: a line that starts with a space or tab continues the line before it. */
 export function unfoldLines(text) {
   const raw = String(text ?? '').replace(/^\uFEFF/, '').split(/\r\n|\n|\r/);
@@ -468,25 +464,4 @@ export function parseIcs(text, { displayZone } = {}) {
     },
     warnings,
   };
-}
-
-/** --tz, else the profile's location.timezone when it is an IANA name, else this computer's zone. */
-export function resolveDisplayZone(tzFlag, warnings = []) {
-  if (tzFlag !== undefined) {
-    if (isValidZone(tzFlag)) return { zone: tzFlag, source: '--tz' };
-    warnings.push({ code: 'display-zone-invalid', message: `--tz "${tzFlag}" is not an IANA time zone; using the next fallback.` });
-  }
-  try {
-    const path = getProfilePath();
-    if (path && existsSync(path)) {
-      const tz = loadYaml(readFileSync(path, 'utf-8'))?.location?.timezone;
-      if (typeof tz === 'string' && tz.trim()) {
-        if (isValidZone(tz.trim())) return { zone: tz.trim(), source: 'profile' };
-        warnings.push({ code: 'display-zone-invalid', message: `config/profile.yml location.timezone "${tz}" is not a time zone name Intl knows (e.g. America/Toronto); using the machine zone.` });
-      }
-    }
-  } catch (e) {
-    warnings.push({ code: 'profile-unreadable', message: `config/profile.yml could not be read (${e.message}); using the machine zone.` });
-  }
-  return { zone: machineZone(), source: 'machine' };
 }

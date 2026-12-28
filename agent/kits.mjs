@@ -5,6 +5,7 @@ import path from 'node:path';
 import { DirLockTimeoutError, releaseOrWarn, tryAcquireDirLockSync } from '../engine/lib/dir-lock.mjs';
 import { renameSyncWithRetry } from '../engine/lib/rename-retry.mjs';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
+import { onThisClock } from './clocks.mjs';
 import { fullWords } from './full-words.mjs';
 import { WORTH_APPLYING } from './score.mjs';
 import { asksNotice } from '../web/src/lib/apply/told-once.mjs';
@@ -76,8 +77,21 @@ export function asOneStep(file, step) {
   }
 }
 
+/** Its times on the clock of this computer. What was over when it was last saved keeps the day they had it on, because what they sent and told me afterwards has days only. */
+function withTimes(kit) {
+  const now = (one) => (Date.parse(one.starts) < Date.parse(kit.at) ? one : onThisClock(one));
+  for (const part of [kit, ...(kit.replies ?? [])]) {
+    const { interview, test } = part;
+    if (test) part.test = now(test);
+    if (!interview) continue;
+    part.interview = { ...now(interview), ...(interview.times && { times: interview.times.map(now) }) };
+    if (part.interview_on === interview.on) part.interview_on = part.interview.on;
+  }
+  return kit;
+}
+
 /** Old files keep the reason for how one ended in short forms. */
-const readKit = (file) => { const kit = readJson(file); if (kit?.outcome?.reason) kit.outcome.reason = fullWords(kit.outcome.reason); return kit; };
+const readKit = (file) => { const kit = readJson(file); if (kit?.outcome?.reason) kit.outcome.reason = fullWords(kit.outcome.reason); return kit && withTimes(kit); };
 export const loadKit = (n, root) => readKit(fileOf(n, root));
 
 // These have to be answered afresh each time: how they found the job, what they agree to, whether they may work where this one is, and "if so, which?".

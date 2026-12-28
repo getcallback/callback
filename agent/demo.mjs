@@ -33,7 +33,7 @@ const FOUND = {
 const CODE_ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 
 const FORM = {
-  name: 'Tara Quill', email: 'tara@example.com', github: '', linkedin: 'linkedin.com/in/example', portfolio: 'https://tara.example.com', country: 'India', cities: ['Bengaluru'], remote: true, timezone: 'Asia/Kolkata',
+  name: 'Tara Quill', email: 'tara@example.com', github: '', linkedin: 'linkedin.com/in/example', portfolio: 'https://tara.example.com', country: 'India', cities: ['Bengaluru'], remote: true,
   tracks: ['ai', 'research'], years: 5, goal: '₹55 lakh fixed', floor: '₹42 lakh fixed',
   rules: ['No IT services or outsourcing companies', 'No regular night shifts', 'No job where a PhD is required', 'No job that needs a move to another country'],
 };

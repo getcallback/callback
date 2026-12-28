@@ -71,14 +71,17 @@ const Times = ({ times, disabled, onPick }: { times: NonNullable<Application["ti
   <div className="max-w-field">
     <h3 className="text-sm font-semibold">Pick a time</h3>
     <ul className="mt-2 space-y-2">
-      {times.map((time) => (
-        <li key={`${time.on} ${time.at}`}>
-          <Button variant="secondary" disabled={disabled} onClick={() => onPick(time)} className="h-auto min-h-11 w-full flex-wrap justify-between gap-x-4 gap-y-0 py-2 text-left">
-            <span>{callWords(time.on, time.at)}</span>
-            {(time.taken || time.theirs.endsWith(" time")) && <span className="text-sm font-normal text-quiet">{time.taken ? `You meet ${time.taken} then` : time.theirs.split(" at ")[1]}</span>}
-          </Button>
-        </li>
-      ))}
+      {times.map((time) => {
+        const other = time.taken ? `You meet ${time.taken} then` : time.theirs.endsWith(" time") ? time.theirs.split(" at ")[1] : time.there;
+        return (
+          <li key={`${time.on} ${time.at}`}>
+            <Button variant="secondary" disabled={disabled} onClick={() => onPick(time)} className="h-auto min-h-11 w-full flex-wrap justify-between gap-x-4 gap-y-0 py-2 text-left">
+              <span>{callWords(time.on, time.at)}</span>
+              {other && <span className="whitespace-normal text-sm font-normal text-quiet">{other}</span>}
+            </Button>
+          </li>
+        );
+      })}
     </ul>
   </div>
 );

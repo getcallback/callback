@@ -75,7 +75,6 @@ compensation:
 location:
   country: "United States"
   city: "San Francisco"
-  timezone: "PST"
   visa_status: "No sponsorship needed"
   # Countries/regions where you ALREADY hold work authorization (no sponsorship
   # needed there). Drives the work-authorization check of every job.

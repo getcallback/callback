@@ -1,9 +1,6 @@
 // ics-interview.mjs, with made-up .ics fixtures.
 
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'fs';
-import { join } from 'path';
-import { tmpdir } from 'os';
-import { parseIcsDate, parseIcs, resolveDisplayZone, unfoldLines, wallToInstant } from '../engine/ics-interview.mjs';
+import { parseIcsDate, parseIcs, unfoldLines, wallToInstant } from '../engine/ics-interview.mjs';
 import { pass, fail } from './helpers.mjs';
 
 console.log('\nics-interview.mjs — reading an invite file');
@@ -145,23 +142,4 @@ eq('DST: July wall time is UTC-4', new Date(wallToInstant({ y: 2026, mo: 7, d: 1
   ), { displayZone: 'UTC' });
   eq('names only: address-like organizer CN dropped', event.organizer, null);
   eq('names only: address-like attendee CN dropped', event.attendees, ['Sam Lee']);
-}
-
-{
-  const dir = mkdtempSync(join(tmpdir(), 'ics-interview-'));
-  const saved = process.env.CALLBACK_PROFILE;
-  try {
-    mkdirSync(join(dir, 'config'));
-    process.env.CALLBACK_PROFILE = join(dir, 'config', 'profile.yml');
-    const zoneFor = (timezone) => {
-      writeFileSync(process.env.CALLBACK_PROFILE, `location:\n  timezone: "${timezone}"\n`);
-      const warnings = [];
-      return [resolveDisplayZone(undefined, warnings).source, warnings.map((w) => w.code)];
-    };
-    eq('zone: the profile zone is used', zoneFor('Asia/Tokyo'), ['profile', []]);
-    eq('zone: a name that is no zone is reported, not trusted', zoneFor('Pacific Standard Time'), ['machine', ['display-zone-invalid']]);
-  } finally {
-    if (saved === undefined) delete process.env.CALLBACK_PROFILE; else process.env.CALLBACK_PROFILE = saved;
-    rmSync(dir, { recursive: true, force: true });
-  }
 }

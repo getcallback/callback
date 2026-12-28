@@ -397,14 +397,14 @@ const putNew = (root, file, text) => {
 };
 
 /** The facts in the shape both writers take. @returns {{ want?: object, error?: string }} */
-export function wantOf(m, timezone = 'UTC') {
+export function wantOf(m) {
   const facts = factsOf(m);
   const { contact, told } = facts;
   // "In 1 month", from someone with no job to leave, is a start and no notice period.
   const later = (facts.left || !m.intro?.employer) && facts.notice > 0 && (facts.notice === 30 ? '1 month after you sign' : `${facts.notice} days after you sign`);
   return readForm({
     name: contact.full_name, email: contact.email, phone: contact.phone, linkedin: contact.linkedin, github: contact.github, portfolio: contact.portfolio_url, location: contact.location,
-    country: facts.country, permits: facts.permits, permitEnds: facts.permitEnds, cities: facts.cities, remote: facts.remote, timezone, tracks: facts.tracks, own: facts.own, years: facts.years ?? '', doctorate: facts.doctorate,
+    country: facts.country, permits: facts.permits, permitEnds: facts.permitEnds, cities: facts.cities, remote: facts.remote, tracks: facts.tracks, own: facts.own, years: facts.years ?? '', doctorate: facts.doctorate,
     goal: facts.goal, payWords: facts.payWords, floor: facts.floor, current: facts.current, notice: facts.left ? 0 : later ? null : facts.notice, start: later || facts.start, office: facts.office, rules: facts.rules,
     more: [...facts.wish, ...told.more], companies: told.companies, place: facts.place, proof: m.intro?.proof, corrected: corrections(m, facts.country),
   });
@@ -445,13 +445,13 @@ export async function writeSetup(root, m, want) {
 const theirCv = (m) => Object.entries({ location: factsOf(m).contact.location, ...m.details?.contact }).reduce((text, [key, value]) => inHistory(text, key === 'full_name' ? 'name' : key, value), m.cv.markdown);
 
 /** They agree with the last page: hand everything to the files the engine reads, and go and find the job. `without`: they go on without a correction that is not in their CV. */
-export async function settle({ timezone = 'UTC', start = startWorker, without = false } = {}, root = getCallbackRoot()) {
+export async function settle({ start = startWorker, without = false } = {}, root = getCallbackRoot()) {
   const said = loadMeeting(root);
   if (!said?.cv || !said.agreed) throw new Error('Give me your CV first.');
   if (said.done) return said;
   if (isBehind(said) && !without) throw Object.assign(new Error('I have not put what you corrected into your CV yet.'), { now: null }); // `now`: the page looks again
   const m = { ...said, cv: { ...said.cv, markdown: theirCv(said) } };
-  const { want, error } = wantOf(m, timezone);
+  const { want, error } = wantOf(m);
   if (!want) throw new Error(error);
   await writeSetup(root, m, want);
   const asked = (all, ask) => all.map((one) => ({ ...one, ask: one.ask || ask }));
