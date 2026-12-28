@@ -58,6 +58,7 @@ export async function change(id, edit, root) {
   }
 }
 
+/** Newest first. What is no session is passed over, such as the copy "… 2.json" that Finder or iCloud leaves here. */
 export function listSessions(root) {
   let names;
   try {
@@ -66,7 +67,7 @@ export function listSessions(root) {
     if (err.code === 'ENOENT') return [];
     throw err;
   }
-  return names.filter((name) => name.endsWith('.json')).map((name) => loadSession(name.slice(0, -5), root)).sort((a, b) => b.at.localeCompare(a.at));
+  return names.filter((name) => name.endsWith('.json')).map((name) => loadSession(name.slice(0, -5), root)).filter((session) => typeof session?.at === 'string').sort((a, b) => b.at.localeCompare(a.at));
 }
 
 /**

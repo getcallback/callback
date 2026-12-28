@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import { setTimeout as wait } from 'node:timers/promises';
 import { awayIn, BUSY, ClaudeLimitError } from '../../agent/claude.mjs';
 import {
-  addStory, change, answerAgain, answerScore, choosePace, editStory, finish, loadSession, loadStories, loadTarget, nextQuestion, planAhead, planId, removeStory, renameStory, resumeSession, roundsFor, saveAnswer, sessionScore, startPlan, startPractice, startReal, unconfirmedNumbers, viewSession, withoutUnconfirmed,
+  addStory, change, answerAgain, answerScore, choosePace, editStory, finish, listSessions, loadSession, loadStories, loadTarget, nextQuestion, planAhead, planId, removeStory, renameStory, resumeSession, roundsFor, saveAnswer, sessionScore, startPlan, startPractice, startReal, unconfirmedNumbers, viewSession, withoutUnconfirmed,
 } from '../../agent/interview.mjs';
 import { cannotRun, checkCodeFeedback, checksFor, checkTested, proveTests, UNTESTED } from '../../agent/interview-code.mjs';
 import { loadKit, saveKit } from '../../agent/kits.mjs';
@@ -59,6 +59,15 @@ test('a score is weighted, and an answer that misses the question cannot be resc
   assert.equal(sessionScore({ turns: [turn('a', 1), turn('a', 4), turn('b', 3)] }), 3.5); // the second try counts
   assert.equal(sessionScore({ turns: [] }), null);
   assert.equal(sessionScore({ turns: [turn('a', 4.5)], debrief: { move_on: 'no' } }), 2.9); // the debrief has the last word
+});
+
+test('a copy that Finder or iCloud made of a session, or a file that is none, is passed over', (t) => {
+  const root = rootWith(t);
+  const dir = path.join(root, 'data', 'interviews');
+  mkdirSync(dir, { recursive: true });
+  for (const [name, at] of [['kite-1', '2026-12-27T10:00:00Z'], ['kite-2', '2026-12-28T10:00:00Z'], ['kite-2 2', '2026-12-28T10:00:00Z']]) writeFileSync(path.join(dir, `${name}.json`), JSON.stringify({ id: name.slice(0, 6), kind: 'practice', at, job: null, turns: [] }));
+  writeFileSync(path.join(dir, 'notes.json'), '[]');
+  assert.deepEqual(listSessions(root).map(({ id }) => id), ['kite-2', 'kite-1']);
 });
 
 test('numbers said aloud count as numbers they gave', () => {
