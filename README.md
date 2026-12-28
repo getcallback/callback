@@ -108,7 +108,7 @@ Your CV, jobs, contacts and pay are kept in the Callback folder, which only your
 | `storage.stapply.ai`, GitHub and gov.uk | Requests for public lists: open jobs, about 90 of the 110 MB of each search, companies that hire, and employers that can sponsor a visa. |
 | GitHub | Your username, if you give it, to read your public work. If GitHub's own program is signed in on your computer, your account, only to read what you ask Callback to look at. |
 | GitHub, once a day | The question which version of Callback is the newest, with nothing about you in it. |
-| Google, Apple or Microsoft, whichever makes your browser | Your voice, only after you press Speak. |
+| Google, Apple or Microsoft, whichever makes your browser | Your voice, only after you press Speak or a microphone, and only when your computer cannot turn it into words itself. In Callback's own window on macOS 26 or later it never leaves your Mac. The first time, your browser or your Mac may ask them for the parts it needs for your language. |
 | GitHub, npm, Playwright, nodejs.org and claude.ai | Requests for the parts, only while installing or updating. From claude.ai it is Claude's own installer, only when Claude Code is not there yet and you say yes. |
 
 Callback never reads sites whose rules keep software out, such as LinkedIn, Naukri and Glassdoor. Claude's web search can still quote them, so every fact about a company shows where it came from. When any other site refuses software or asks for a bot check, Callback stops there and gives you the link.

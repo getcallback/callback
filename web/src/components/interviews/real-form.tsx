@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useRouter } from "@/lib/use-router";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Select } from "@/components/ui/field";
+import { useDictation } from "@/components/ui/use-dictation";
 import { today } from "@/components/applications/band";
 import { dayWords, midSentence } from "@/lib/interviews/words.mjs";
 import type { JobRow, Round } from "@/lib/interviews/types";
@@ -12,7 +13,6 @@ import { useOnce } from "@/lib/use-once";
 import { unnamed } from "@/lib/applications.mjs";
 import { AnswerBox } from "./answer-box";
 import { Pane } from "./pane";
-import { useDictation } from "./use-dictation";
 import { send } from "./use-session";
 
 /** Tell the agent about a real interview, by voice, from memory or as a pasted transcript. */
@@ -34,7 +34,7 @@ export function RealForm({ rounds, jobs, job }: { rounds: Round[]; jobs: JobRow[
   const [changing, setChanging] = useState(!sure);
   const [problem, setProblem] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
-  const dictation = useDictation(tell);
+  const dictation = useDictation();
   const speakFirst = dictation.supported && !told.trim();
   const once = useOnce();
   const debrief = () => once(async () => {

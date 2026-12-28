@@ -1,19 +1,30 @@
+"use client";
+
+import { createContext, useContext, useEffect, useId } from "react";
 import { ChevronDown, Search as SearchIcon } from "lucide-react";
 import { cn } from "@/lib/cn";
+import { Microphone } from "./microphone";
+import { useDictation } from "./use-dictation";
 
 /** A list that waits for what was picked stays where the keyboard is, and takes no other choice until then. */
 const waits = ({ disabled, onChange }: React.SelectHTMLAttributes<HTMLSelectElement>) => ({ "aria-disabled": disabled || undefined, onChange: disabled ? () => {} : onChange });
 
 const control = "press w-full rounded-xl border border-edge bg-page px-3 text-base text-ink placeholder:text-quiet hover:border-quiet focus-visible:border-accent focus-visible:outline-4 focus-visible:outline-offset-0 focus-visible:outline-accent/20 disabled:opacity-60 aria-disabled:opacity-60 aria-invalid:border-problem";
 
+/** The words that name what is in a field. The microphone of a box is inside its label too, and would become part of the name. */
+const Named = createContext<string | undefined>(undefined);
+
 /** `empty`: the error is only that nothing is there. The keyboard goes to the field itself, which says it with its name, so it is not said on its own as well. */
 export function Field({ label, hint, error, empty, children, className }: { label: string; hint?: string; error?: string; empty?: boolean; children: React.ReactNode; className?: string }) {
+  const id = useId();
   return (
     <label className={cn("block", className)}>
-      <span className="block text-sm font-medium">{label}</span>
-      {hint && <span className="block text-xs text-quiet">{hint}</span>}
-      <span className="mt-2 block">{children}</span>
-      {error && <span role={empty ? undefined : "alert"} className="mt-1 block text-xs font-medium text-problem">{error}</span>}
+      <span id={id} className="block">
+        <span className="block text-sm font-medium">{label}</span>
+        {hint && <span className="block text-xs text-quiet">{hint}</span>}
+      </span>
+      <Named value={error ? `${id} ${id}error` : id}><span className="mt-2 block">{children}</span></Named>
+      {error && <span id={`${id}error`} role={empty ? undefined : "alert"} className="mt-1 block text-xs font-medium text-problem">{error}</span>}
     </label>
   );
 }
@@ -22,8 +33,23 @@ export function Input({ className, ...props }: React.InputHTMLAttributes<HTMLInp
   return <input className={cn(control, "h-11", className)} {...props} />;
 }
 
-export function Textarea({ className, ...props }: React.TextareaHTMLAttributes<HTMLTextAreaElement>) {
-  return <textarea className={cn(control, "block min-h-24 resize-y py-3", className)} {...props} />;
+/** They can speak in it. `mic` is off where text is pasted, and where the page has a larger button for it. */
+export function Textarea({ className, mic = true, onBlur, ...props }: React.ComponentProps<"textarea"> & { mic?: boolean }) {
+  const named = useContext(Named);
+  const dictation = useDictation();
+  const { finish } = dictation;
+  const shut = Boolean(props.readOnly || props.disabled);
+  // The button goes away then, so the microphone must not stay open.
+  useEffect(() => { if (shut) finish(); }, [shut, finish]);
+  const box = <textarea ref={dictation.box} aria-labelledby={props["aria-label"] ? undefined : named} onBlur={onBlur} className={cn(control, "block min-h-24 resize-y py-3 data-listening:border-problem! data-listening:outline-problem/20!", className, mic && !props.readOnly && "pr-12")} data-listening={dictation.listening || undefined} {...props} />;
+  if (!mic) return box;
+  return (
+    // They went on to something else, so it stops. Another window in front is not that: the keyboard comes back to the box.
+    <span className="group relative block" onBlur={(event) => { if (dictation.listening && document.activeElement !== dictation.box.current && !event.currentTarget.contains(event.relatedTarget)) dictation.stop(); }}>
+      {box}
+      {dictation.supported && !shut && <Microphone {...dictation} />}
+    </span>
+  );
 }
 
 export function Select({ className, disabled, onChange, ...props }: React.SelectHTMLAttributes<HTMLSelectElement>) {

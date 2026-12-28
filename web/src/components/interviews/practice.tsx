@@ -7,6 +7,7 @@ import { Head } from "@/components/ui/head";
 import { Note } from "@/components/ui/note";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Takes } from "@/components/ui/takes";
+import { useDictation } from "@/components/ui/use-dictation";
 import { byQuestion, noStop, starterOf, stillOpen, testsWords, timeWords } from "@/lib/interviews/words.mjs";
 import type { Practice, Round, Turn } from "@/lib/interviews/types";
 import { useDraft } from "@/lib/use-draft";
@@ -19,7 +20,6 @@ import { Coded, FeedbackBody, Length, Question, Stopped, Verdict, WhereFrom, Wor
 import { FoldRow } from "./pane";
 import { RunCode, Tests } from "./run-code";
 import { SessionReading } from "./session-reading";
-import { useDictation } from "./use-dictation";
 import { STOP } from "./round-pane";
 import { placeOf } from "./start";
 import { useSession } from "./use-session";
@@ -157,7 +157,7 @@ function Current({ turn, past, round, languages, spent, onSent, session, act, la
   /** Theirs, and nowhere but here. The code a follow-up starts from has been sent already. */
   const typed = turn.answer === null && Boolean(text.trim() || (round.code && code !== given));
   useEffect(() => { unsent.current = typed; return () => { unsent.current = false; }; });
-  const dictation = useDictation(write);
+  const dictation = useDictation();
   // One green button: say something, then send it.
   const speakFirst = dictation.supported && !round.code && !text.trim();
 
