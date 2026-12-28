@@ -19,15 +19,15 @@ import { whoHires } from './companies.mjs';
 import { run, slug, today } from './evaluate.mjs';
 import { MOVES, scaleOf, secondsIn, stillInvented, wrongFigures } from './figures.mjs';
 import { fullWords } from './full-words.mjs';
-import { ownSummary, sectionOrder, withDates } from './grow.mjs';
+import { ownSummary, sectionOrder, withDates, yearsOn } from './grow.mjs';
 import { candidateOwnWords, voiceIssues, voiceTellMessage } from '../engine/cv-voice.mjs';
-import { CARRIES, CO_WORK, droppedCredit, flat, foreignName, historyLines, historyParts, inHistory, inOnePart, inventedLink, leakedPay, ledNobody, namesOnly, newNames, newWording, problems, sameCount, saysMore, sentences, sharedWords, standsIn, unknownName, unlinked } from './grounding.mjs';
+import { CARRIES, CO_WORK, droppedCredit, flat, foreignName, historyLines, historyParts, inHistory, inOnePart, inventedLink, leakedPay, ledNobody, namesOnly, newNames, newWording, problems, sameCount, saysMore, sentences, sharedWords, standsIn, unknownName, unlinked, yearsGiven, yearsIn } from './grounding.mjs';
 import { pagePicture } from './page-picture.mjs';
 import { approvedCv, hidePrivatePay, houseRules, isBreak, isIntern, mayHaveLeft, neverSay, pagesOf, paperFor, privatePay, profileSections, readProfile } from './person.mjs';
 import { knownOf, theirWords, toldElsewhere } from './told.mjs';
 import { trackOf } from './rounds.mjs';
 import { list, shape } from './schema.mjs';
-import { ownPermit, permitTold, permitWords, placeFor } from './sponsor.mjs';
+import { ownPermit, permitWords, placeFor, wantsPermit } from './sponsor.mjs';
 import { deniedClaim, plainLines, untrueOn } from './untrue.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -62,10 +62,11 @@ export const toldAfter = (now, had, asks = []) => {
 
 /** Building software is one kind of work, whichever part of it a title names. Null for a title I cannot place. */
 const kindOf = (title) => { const track = trackOf(title); return /^(?:backend|frontend|fullstack)$/.test(track) || (!track && /\b(?:software|developer|programmer|sde|swe)\b/i.test(title)) ? 'software' : track; };
-/** Whether the page may need a summary: they have held a job, and its title is not already the kind of work of this one. @param {string} title of the job they want */
+/** Whether the page may need a summary: they have held a job, and the last one or most of their years were another kind of work than this one. @param {string} title of the job they want */
 export const changesWork = (approved, title) => {
-  const last = newestFirst(approved.experience, (job) => job.dates).find((job) => !isBreak(job) && !isIntern(job));
-  return Boolean(last) && (!kindOf(last.role) || kindOf(last.role) !== kindOf(title));
+  const held = newestFirst(approved.experience, (job) => job.dates).filter((job) => !isBreak(job) && !isIntern(job));
+  const same = held.filter((job) => kindOf(job.role) && kindOf(job.role) === kindOf(title));
+  return held.length > 0 && (!same.includes(held[0]) || yearsOn({ experience: same }) < yearsOn({ experience: held }) / 2);
 };
 
 /** Whether their jobs fill so little of a page that the projects have to carry it, and may say more than one thing each. */
@@ -75,11 +76,11 @@ export function cvSchema(approved, needs = [], wish = null, summary = false, poi
   const jobs = approved.experience.filter((job) => !isBreak(job));
   return shape({
     headline: text,
-    ...(summary && { summary: { type: ['string', 'null'], description: 'When they ask for a summary, or for words about them at the top of the page, it goes here, and one in <cv_now> stays. If neither: null when the headline and the first bullets already show work of the kind this job is, which is usual. Only when the jobs they had are another kind of work, such as a teacher who applies as a developer: a title they have held and what they did there, then what they have done that this job needs. Two or three plain sentences from their history, each about one piece of work and each held to it like a bullet, with no wish and no praise. At most 330 characters. With its heading it takes five of the printed lines' } }),
+    ...(summary && { summary: { type: ['string', 'null'], description: 'When they ask for a summary, or for words about them at the top of the page, it goes here, and one in <cv_now> stays. If neither: null when their jobs were this kind of work under other names. When most of their years were another kind of work, such as nine years of teaching before a first year as a developer, the reader wonders how the two fit, and this says it: a title they have held and what they have done that this job needs, then what the years before were and what of it this job can use. One or two plain sentences from their history, each held to it like a bullet, with no wish and no praise. At most 250 characters. With its heading it takes four of the printed lines' } }),
     experience: list(jobs.length, shape({ job: jobs.length ? { enum: jobs.map(jobName) } : text, bullets: list(10) })),
     projects: list(5, shape({ name: { ...text, description: 'Its name exactly as their history has it, with nothing added' }, badge: text, description: { ...text, description: 'What it is, what they did in it and what came of it, in one or two printed lines' },
       ...(points && { bullets: { ...list(3), description: 'Up to three more lines for a project that is among their best proof: a decision they took and why, what went wrong and how they solved it, who uses it and how that is known. Each stands under the description, says something new and is held to their history like a bullet of a job. Empty for a small project' } }) })),
-    skills: list(7, shape({ category: text, items: { ...text, description: 'Separated by " | "' } })),
+    skills: list(7, shape({ category: text, items: { ...text, description: 'Separated by " | ". What an employer types into a search: tools, languages, methods, standards. "Planning" and "Calm in a loud room" are none, also when their own CV has them here' } })),
     awards: list(6, shape({ title: text, org: text })),
     certifications: list(5, shape({ title: text, url: text })),
     asks: list(14, shape({ need: { ...(needs.length ? { enum: needs } : text), description: 'One requirement from the post, nice-to-haves included' }, line: { type: ['string', 'null'], description: 'The exact line on the page that proves it, or null when nothing does' } })),
@@ -109,6 +110,13 @@ function headlineFault(headline, approved) {
     : higher ? fault(`says "${higher}", which they have not been or done. Use one of the titles they have held: ${held.join(', ')}.`, `Your history does not back up "${higher}".`)
     : from && !approved.experience.some((job) => flat(job.company).includes(flat(from))) ? fault(`names "${from}", where they have not worked.`, `Your history does not say that you worked at "${from}".`, 'Take it out.')
     : /\b(?:19|20)\d\d\b/.test(headline) ? fault('has a year in it. Use the title and keywords only.', 'The headline has a year in it.', 'Your jobs below give the years.') : null;
+}
+/** "About 8 years: Java, React" reads as eight years of each, also when React came this year. For the writer alone: what they type themselves is theirs. @param {string} facts what they told */
+export function yearsOfTools(headline, { experience }, facts) {
+  const years = Math.max(0, ...yearsIn(headline));
+  const used = (tool) => yearsOn({ experience: experience.filter(({ context, bullets }) => extractSkills([context, ...bullets].join('\n')).has(tool)) });
+  const newer = years ? [...extractSkills(headline)].filter((tool) => used(tool) < years - 1 && !yearsGiven([tool], facts, (said) => said >= years - 1)) : [];
+  return newer.length ? `the headline "${headline}" reads as ${years} years of ${newer.join(' and of ')}, and their jobs show fewer. Leave the years out: the dates below give them.` : null;
 }
 export const headlineProblem = (headline, approved) => headlineFault(headline, approved)?.fix ?? null;
 
@@ -629,10 +637,11 @@ export const workLeft = ({ polish, fill }, more) => {
 };
 
 /**
- * @param {{ number: string, job: object, post: string, evaluation: object, step?: (text: string) => void, wish?: string, byThem?: boolean, now?: object, asks?: { need: string, line: string | null }[], stillWanted?: () => boolean, ask?: typeof askClaude }} input
+ * @param {{ number: string, job: object, post: string, evaluation: object, step?: (text: string) => void, wish?: string, asked?: string | null, byThem?: boolean, now?: object, asks?: { need: string, line: string | null }[], stillWanted?: () => boolean, ask?: typeof askClaude }} input
+ * `asked`: the part of `wish` in their own words, without what they told me beside the page.
  * @returns the new CV's files, or null when `stillWanted` says the user changed theirs in the meantime
  */
-export async function writeCv({ number, job, post, evaluation, step = () => {}, wish = null, byThem = Boolean(wish), now = null, asks = [], stillWanted = () => true, ask = askClaude }) {
+export async function writeCv({ number, job, post, evaluation, step = () => {}, wish = null, asked = wish, byThem = Boolean(wish), now = null, asks = [], stillWanted = () => true, ask = askClaude }) {
   const kept = approvedCv();
   if (!kept) throw new Error('Approve a CV first, on the You page. Every tailored CV starts from it.');
   const own = readFileSync(path.join(getCallbackRoot(), 'cv.md'), 'utf8');
@@ -661,8 +670,8 @@ export async function writeCv({ number, job, post, evaluation, step = () => {}, 
     const loose = inventedLink(JSON.stringify([payload.projects, payload.awards, payload.certifications]).replaceAll('\\"', '"'), `${facts} ${JSON.stringify(approved)}`);
     const secret = leakedPay(JSON.stringify(payload), privatePay());
     const { wrong: claims, fresh } = unproven(payload, approved, facts, post);
-    const plea = byThem && permitTold(wish) ? null : [data.headline, data.summary, ...data.experience.flatMap((job) => job.bullets), ...data.projects.flatMap(projectLines)].find((line) => !theirOwn.has(line) && ownPermit(line));
-    const refused = problems(loose, secret, claims, deniedClaim(payload, fresh), lostJobs(payload, approved), plea && `"${plea}" is about their own permit. When an employer hears of that is theirs to decide, so leave it out, and out of \`left_out\`. A line about work they did opens with the verb of that work.`);
+    const plea = byThem && wantsPermit(asked) ? null : [data.headline, data.summary, ...data.experience.flatMap((job) => job.bullets), ...data.projects.flatMap(projectLines)].find((line) => !theirOwn.has(line) && ownPermit(line));
+    const refused = problems(loose, secret, claims, yearsOfTools(data.headline, approved, facts), deniedClaim(payload, fresh), lostJobs(payload, approved), plea && `"${plea}" is about their own permit. When an employer hears of that is theirs to decide, so leave it out, and out of \`left_out\`. A line about work they did opens with the verb of that work.`);
     // Both, whatever the first one says: a fault that is only named on the next try costs a try.
     const result = await buildCv(payload, draft);
     return { ...result, wrong: problems(refused, result.wrong), data, payload, fresh, words: [...new Set([...(refused ? refusedWords(refused) : []), ...(result.wrong ? refusedWords(result.wrong, result.facts) : [])])] };

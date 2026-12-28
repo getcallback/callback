@@ -3,7 +3,7 @@ import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFile
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { awardsForRoom, buildCv, changesWork, withAwards, countedThere, headlineProblem, cvPayload, cvSchema, factFixes, joined, largerType, mixed, notProven, overTwoLines, publishCv, roomFor, roomForMore, sameNeeds, sameOpening, toldAfter, unheldTitles, unproven, unprovenVerbs, whyNoCv, withoutLines, withoutLong, withTold, workLeft, writeCv, isMade } from '../../agent/cv.mjs';
+import { awardsForRoom, buildCv, changesWork, withAwards, countedThere, headlineProblem, cvPayload, cvSchema, factFixes, joined, largerType, mixed, notProven, overTwoLines, publishCv, roomFor, roomForMore, sameNeeds, sameOpening, toldAfter, unheldTitles, unproven, unprovenVerbs, whyNoCv, withoutLines, withoutLong, withTold, workLeft, writeCv, isMade, yearsOfTools } from '../../agent/cv.mjs';
 import { sectionOrder, withDates } from '../../agent/grow.mjs';
 import { approvedCv, pagesFor, pagesOf } from '../../agent/person.mjs';
 import { goesOn, jobsOf, pageText } from '../../agent/cv-text.mjs';
@@ -79,11 +79,13 @@ test('a CV cannot claim a rank, an employer, a tool, a project or a clearance th
   assert.equal(check({ projects: [{ name: '[Pine Search](https://pine.example)', badge: '', description: 'A search tool in Go for library catalogues' }] }).wrong, null);
 });
 
-test('a summary is offered only to someone whose last job was another kind of work', () => {
+test('a summary is offered only to someone whose last job, or most of whose years, were another kind of work', () => {
   const after = (...roles) => ({ experience: roles.map((role, i) => ({ role, company: 'Fern', dates: `${2020 - i} - ${2021 - i}`, bullets: [] })) });
   const changes = (title, ...roles) => changesWork(after(...roles), title);
   assert.deepEqual([changes('Software Developer', 'Physics Teacher'), changes('AI Engineer', 'Data Analyst'), changes('Backend Engineer', 'Career break', 'Physics Teacher')], [true, true, true]);
   assert.deepEqual([changes('Backend Engineer', 'Software Developer', 'Physics Teacher'), changes('Senior AI Engineer', 'ML Engineer'), changes('Software Developer', 'Internship'), changes('Software Developer')], [false, false, false, false]);
+  const teacher = (from) => ({ experience: [{ role: 'Junior Web Developer', company: 'Harbour', dates: `${from} - 2026`, bullets: [] }, { role: 'Physics Teacher', company: 'Fern', dates: '2016 - 2020', bullets: [] }] });
+  assert.deepEqual([changesWork(teacher(2025), 'Junior Frontend Engineer'), changesWork(teacher(2020), 'Junior Frontend Engineer')], [true, false], 'a first year as a developer does not explain the years before');
   assert.ok(!('summary' in cvSchema(approved).properties) && 'summary' in cvSchema(approved, [], null, true).properties);
 });
 
@@ -417,6 +419,8 @@ test('after the last try a line I cannot prove comes off the page, and without a
   assert.deepEqual([plead.page.includes(plea), plead.page.includes('downtime'), plead.left], [false, true, []]);
   assert.doesNotMatch((await said(draft('Built the visa sponsorship portal for 300 employers'))).heard[0] ?? '', /own permit/);
   assert.doesNotMatch((await said(draft(plea), { wish: 'Say on it that I need visa sponsorship' })).heard[0] ?? '', /own permit/);
+  const answered = 'I will move to Lisbon as soon as I have the job and the visa, about 3 months';
+  assert.match((await said({ ...draft(lines[1]), summary: `${answered}.` }, { wish: withTold([{ about: 'Based in Lisbon', words: answered }], null), asked: null })).heard[0], /own permit/, 'an answer that speaks of a visa is no wish to have it on the page');
   let heard;
   await writeCv({ number: '7', job: { title: 'Engineer', company: 'Lumen Labs' }, post: 'Search', evaluation: {}, stillWanted: () => false, ask: async ({ check }) => { heard = await check({ ...draft('x'), experience: [], asks: [] }, 0); } });
   assert.match(heard, /none of their jobs/, 'a page without one of their jobs is no CV');
@@ -531,4 +535,11 @@ test('where the jobs fill little of the page, a project has bullets, and each is
   assert.deepEqual(kept(withoutLong(data, overTwoLines('Line check: "Chose a map…" runs to 3 lines (limit 2)', data))), ['Read 41 harbours by hand']);
   const named = (own) => cvPayload({ candidate: {}, experience: [], projects: [{ ...tide, name: own }] }, { ...data, projects: [{ ...tide, name: '[Tide Tables](https://example.com/found)' }] }).projects[0].name;
   assert.deepEqual([named('Tide Tables'), named('[Tide Tables](https://example.com/own)')], ['[Tide Tables](https://example.com/found)', '[Tide Tables](https://example.com/own)'], 'an address found in their history stays, and their own link wins');
+});
+
+test('years in a headline stand only beside tools they used at work for that long', () => {
+  const their = { experience: [{ role: 'Software Developer', company: 'Fern', dates: '2015 - 2020', bullets: ['Built the booking page in Java'] }, { role: 'Software Developer', company: 'Pine', dates: '2012 - 2015', bullets: ['Made shops in PHP and Java'] }] };
+  const wrong = (headline, facts = '') => yearsOfTools(headline, their, facts);
+  assert.match(wrong('Software Developer, about 8 years: Java, PHP, React'), /8 years of PHP and of React, and their jobs show fewer/);
+  assert.deepEqual([wrong('Software Developer, about 8 years: Java'), wrong('Software Developer: Java, React'), wrong('Software Developer, 8 years'), wrong('Software Developer, 8 years: Java, PHP', '- PHP for 8 years, also for friends')], [null, null, null, null]);
 });

@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { rightWords } from '../../web/src/lib/you/start.mjs';
-import { answerVisa, askAboutFiling, checkSponsor, letterWithPermit, ownPermit, permitPace, permitTold, permitWords, offerVisa, ukWords, usWords, visaAnswers, visaFor, visaNeeded, workRights, filesLate, permitDay, permitEnds, countryNamed, movedTo, placeFor } from '../../agent/sponsor.mjs';
+import { answerVisa, askAboutFiling, checkSponsor, letterWithPermit, ownPermit, permitPace, permitTold, permitWords, offerVisa, ukWords, usWords, visaAnswers, visaFor, visaNeeded, workRights, filesLate, permitDay, permitEnds, countryNamed, movedTo, placeFor, wantsPermit } from '../../agent/sponsor.mjs';
 import { paperFor } from '../../agent/person.mjs';
 import { buildRegisterIndex, lookupSponsor, parseRegister } from '../../engine/sponsor-check.mjs';
 
@@ -272,4 +272,11 @@ test('beside their city stands where they said they will move, only when the job
   assert.equal(at(will, 'Lisboa, 3 days a week in the office', ['Portugal']), ' (moving to Lisbon)');
   assert.deepEqual([at(will, 'Remote in Portugal', ['Portugal']), at('I am moving to Portugal in May', 'Porto', ['Portugal'])], Array(2).fill(' (moving to Portugal)'));
   assert.deepEqual([at(will, 'Berlin', ['Germany']), at(will, 'Remote', ['Brazil']), at('I would like to move to Lisbon', 'Lisbon', ['Portugal']), at('I will not move to Lisbon', 'Lisbon', ['Portugal']), at(`${will}. No, I am not moving to Lisbon`, 'Lisbon', ['Portugal']), at('I moved the data to Lisbon', 'Lisbon', ['Portugal'])], Array(6).fill(''));
+});
+
+test('words about their permit go on the page only when they ask for them there', () => {
+  for (const line of ['I will move to Lisbon as soon as I have the job and the visa, about 3 months', 'I can start once I get a work permit', 'I need the visa first']) assert.ok(ownPermit(line), line);
+  for (const line of ['Built the form that people use when they need a visa', 'I have Visa payments behind me', 'I need the build to pass']) assert.equal(ownPermit(line), null, line);
+  for (const asked of ['Say on it that I need visa sponsorship', 'Please mention my visa', 'Shorter. Add that I do not need a sponsor']) assert.ok(wantsPermit(asked), asked);
+  for (const asked of ['Please leave the visa out of the CV', 'Do not mention my visa', 'I have the visa until May', 'Put the dashboard first\n- I need a visa for Portugal', 'Add my talk', null]) assert.ok(!wantsPermit(asked), asked);
 });
