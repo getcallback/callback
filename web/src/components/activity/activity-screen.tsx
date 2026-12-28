@@ -35,10 +35,10 @@ const link = "inline-flex min-h-11 items-center link";
 const QUIET = "inline-flex min-h-11 items-center text-quiet press -mx-2 rounded-lg px-2 hover:bg-fill hover:text-ink";
 
 /** `past`: what was done and has been asked for again since. */
-export function ActivityScreen({ loaded, past, runs, morning, loadedAt }: { loaded: Work[]; past: Work[]; runs: Day[]; morning: Morning | null; loadedAt: number }) {
+export function ActivityScreen({ loaded, past, full, runs, morning, loadedAt }: { loaded: Work[]; past: Work[]; /** Why nothing could be saved when the page was made. */ full: string | null; runs: Day[]; morning: Morning | null; loadedAt: number }) {
   const router = useRouter();
   const live = useWork();
-  const blocked = useBlocked();
+  const blocked = useBlocked(full);
   const [removed, setRemoved] = useState<ReadonlySet<string>>(new Set());
   const [problem, setProblem] = useState<string | null>(null);
   const all = live.length ? live : loaded;

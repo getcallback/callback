@@ -5,6 +5,8 @@ export async function register() {
   if (process.env.NEXT_RUNTIME !== "nodejs") return;
   const { resumeWork } = await import("./lib/agent/resume");
   await resumeWork();
+  // Asked now, the first page need not wait for it.
+  void import("./lib/agent/claude-account").then(({ claudeNow }) => claudeNow()).catch(() => {});
   if (process.env.NODE_ENV === "production") void openFirst();
 }
 

@@ -44,3 +44,22 @@ test("somebody who signed out is told so as soon as a step stops for it", { skip
   writeFileSync(out, "");
   assert.deepEqual([await email(), await email("?fresh")], ["ira@example.com", null]);
 });
+
+test("a page knows who is signed in before it is drawn, without a look of its own", { skip: process.platform === "win32" && "a script cannot stand in for a program there" }, async (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), "callback-known-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  mkdirSync(path.join(root, "data"));
+  const [out, asked] = [path.join(root, "out"), path.join(root, "asked")];
+  writeFileSync(path.join(root, "claude"), `#!/bin/sh\n[ "$1" = auth ] && { echo x >> '${asked}'; [ -e '${out}' ] && echo '{"loggedIn": false}' || echo '{"loggedIn": true, "email": "ira@example.com"}'; exit; }\necho '99.0.0 (Claude Code)'\n`, { mode: 0o755 });
+  process.env.CALLBACK_ROOT = root;
+  process.env.PATH = `${root}${path.delimiter}${process.env.PATH}`;
+  const [{ GET }, { claudeNow }] = await Promise.all([import("../../src/app/api/account/route.ts"), import("../../src/lib/agent/claude-account.ts")]);
+  const looks = () => (existsSync(asked) ? readFileSync(asked, "utf8").trim().split("\n").length : 0);
+  writeFileSync(out, "");
+  await GET(new Request("http://127.0.0.1/api/account?fresh"));
+  assert.equal((await claudeNow()).signedIn, false);
+  rmSync(out);
+  await GET(new Request("http://127.0.0.1/api/account"));
+  const before = looks();
+  assert.deepEqual([(await claudeNow()).signedIn, looks()], [true, before], "the menu found that they signed in");
+});

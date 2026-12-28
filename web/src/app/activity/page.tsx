@@ -14,6 +14,6 @@ export default async function ActivityPage() {
   const root = callbackRoot();
   const { finishedByDay } = await agent<{ finishedByDay(root: string): Parameters<typeof daysDone>[0] }>("finished");
   const { readJson } = await agent<{ readJson(file: string): Morning | null }>("kits");
-  const { listWork, pastWork } = await work();
-  return <ActivityScreen loaded={listWork(root)} past={pastWork(root)} runs={daysDone(finishedByDay(root))} morning={readJson(path.join(/* turbopackIgnore: true */ root, "data", "morning.json"))} loadedAt={Date.now()} />;
+  const { listWork, pastWork, cannotSave } = await work();
+  return <ActivityScreen loaded={listWork(root)} past={pastWork(root)} full={cannotSave(root)} runs={daysDone(finishedByDay(root))} morning={readJson(path.join(/* turbopackIgnore: true */ root, "data", "morning.json"))} loadedAt={Date.now()} />;
 }

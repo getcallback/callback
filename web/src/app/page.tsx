@@ -15,7 +15,7 @@ import { buttonVariants } from "@/components/ui/button";
 import { KeepPlace } from "@/components/ui/keep-place";
 import { Note } from "@/components/ui/note";
 import { Tile } from "@/components/ui/tile";
-import { findClaude } from "@/lib/agent/claude-account";
+import { claudeNow } from "@/lib/agent/claude-account";
 import { agent, kits, readToday, work } from "@/lib/agent/server";
 import { callbackRoot } from "@/lib/callback";
 import { cn } from "@/lib/cn";
@@ -59,7 +59,7 @@ async function lastDone() {
 export default async function TodayPage({ searchParams }: { searchParams: Promise<{ all?: string }> }) {
   // Someone new starts with the first meeting. There is nothing to show them here before it.
   if (readUser() === null) redirect("/start");
-  const [{ next: first, waiting: others, list, list_is: kind, ready, open, fresh, closest, sent, questions, away, aside, stuck, unread, signed, pause, permit, exercise, newer, copy, naukri }, { listWork }, { all: everything }, claude, done] = await Promise.all([readToday(), work(), searchParams, findClaude(), lastDone()]);
+  const [{ next: first, waiting: others, list, list_is: kind, ready, open, fresh, closest, sent, questions, away, aside, stuck, unread, signed, pause, permit, exercise, newer, copy, naukri }, { listWork, cannotSave }, { all: everything }, claude, done] = await Promise.all([readToday(), work(), searchParams, claudeNow(), lastDone()]);
   const none = first.href === "/start";
   const works = listWork(callbackRoot());
   // What stopped without them is said whatever else waits. The note on top, or the one thing on top, has said some of it already.
@@ -93,7 +93,7 @@ export default async function TodayPage({ searchParams }: { searchParams: Promis
           </section>
         )}
         <div className="space-y-4">
-          <Stuck note={stuck} missing={!claude} />
+          <Stuck note={stuck} claude={claude} full={cannotSave(callbackRoot())} />
           <section aria-label="Next" className={cn("panel relative overflow-hidden bg-canvas lg:flex lg:items-center", papers && "lg:min-h-panel")}>
             <div className="relative z-10 min-w-0 max-w-reading flex-1">
               <h1 className="text-balance break-words text-3xl font-semibold max-md:text-2xl">{next.title}</h1>

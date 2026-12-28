@@ -26,6 +26,7 @@ type PersonModule = { yearsOfExperience(root: string): number | null; wherePerso
 type WorkModule = {
   KINDS: Record<string, string>;
   listWork(root: string): Work[];
+  cannotSave(root: string): string | null;
   /** What was finished, and then asked for again. */
   pastWork(root: string): Work[];
   addWork(item: { kind: string; subject: string; label?: string; input?: unknown }, root: string): Work;
