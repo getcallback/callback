@@ -66,7 +66,8 @@ jobs:
           git fetch --quiet --unshallow --tags
           last=$(git tag --list --sort=-v:refname 'v[0-9]*' | grep -E '^v[0-9]+(\.[0-9]+)*$' | head -n 1)
           git init --quiet --bare --initial-branch main "$RUNNER_TEMP/from"
-          git -C "$RUNNER_TEMP/from" fetch --quiet "$PWD" HEAD:refs/heads/main "refs/tags/$last:refs/tags/$last"
+          # Without its own tidying: that goes on in the background, and the clone below then copies a file that is still being written.
+          git -C "$RUNNER_TEMP/from" fetch --quiet --no-auto-maintenance "$PWD" HEAD:refs/heads/main "refs/tags/$last:refs/tags/$last"
           git -C "$RUNNER_TEMP/from" tag v9999 main
           git clone --quiet "$RUNNER_TEMP/from" "$RUNNER_TEMP/callback"
           cd "$RUNNER_TEMP/callback"
