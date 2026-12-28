@@ -220,7 +220,7 @@ async function readAgain(root, step) {
 
 const workFor = (job, root) => listWork(root).find((item) => item.id === workId('prepare', job.id));
 
-/** Prepare these one after another: the next only when the one before it was not worth applying to, or broke off. Returns the first that has its CV, or null. */
+/** Prepare these one after another: the next only when the one before it was not worth applying to, or broke off. Returns the first that has its CV, or null, at once when something is missing that every CV needs from them. */
 export async function firstReady(jobs, root, { wait = 1_500 } = {}) {
   for (const job of jobs) {
     addWork({ kind: 'prepare', subject: job.id, label: `${job.company}: application`, input: { auto: true } }, root);
@@ -229,6 +229,7 @@ export async function firstReady(jobs, root, { wait = 1_500 } = {}) {
       const kit = kitOf(loadJobs(root).find((entry) => entry.ids.includes(job.id)), root);
       if (kit?.cv && kit.evaluation.score >= WORTH_APPLYING) return job;
       if (item?.status === 'waiting') throw awayIn(item.error);
+      if (item?.status === 'failed' && item.theirs) return null;
       if (!item || ['done', 'failed'].includes(item.status)) break;
       await new Promise((resolve) => { setTimeout(resolve, wait); });
     }

@@ -22,6 +22,7 @@ type MeetingModule = {
   settle(options: { without: boolean }, root: string): Promise<Saved>;
   stopped(saved: Saved): string[];
   writeCv(markdown: string, root: string): Promise<Saved>;
+  dateJob(job: { company: string; role: string; was: string }, dates: string, root: string): Promise<void>;
 };
 export const meeting = () => agent<MeetingModule>("first-meeting");
 

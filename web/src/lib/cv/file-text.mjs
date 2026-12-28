@@ -4,7 +4,7 @@ const INSTEAD = "Paste the text instead.";
 /** Why jd-extract.mjs could not read a file, in words for a CV. */
 const REASONS = /** @type {const} */ ([
   [/password/i, `That file is locked with a password. ${INSTEAD}`],
-  [/no text layer|no readable text/i, `That file is a picture, with no words in it I can read. ${INSTEAD}`],
+  [/no text layer|no readable text/i, "That file is a picture, with no words in it I can read. Choose the Word file it was made from, or tell me what is on it."],
   [/took too long/i, "Your computer is busy, and reading that file took too long. Try it again, or paste the text instead."],
   [/more than [\d,]+ (?:pages|characters)/i, "That is longer than any CV. Give me just the CV."],
 ]);

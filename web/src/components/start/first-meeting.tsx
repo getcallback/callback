@@ -42,6 +42,7 @@ export function FirstMeeting({ initial, claude, copies }: { initial: View; claud
   const [view, setView] = useState(initial);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  /** Their CV as a picture, and "" while it is drawn, so that nothing beside it moves when it is there. */
   const [paper, setPaper] = useState<string | null>(null);
   const [another, setAnother] = useState<"file" | "tell" | null>(null);
   // Kept, so adding to it does not mean typing it again.
@@ -97,10 +98,11 @@ export function FirstMeeting({ initial, claude, copies }: { initial: View; claud
     if (own) form.set("told", "yes");
     if (!(await act(form))) return;
     setAnother(null);
-    setPaper(null);
-    if (typeof cv === "string" || !/\.pdf$/i.test(cv.name)) return;
+    const drawn = typeof cv !== "string" && /\.pdf$/i.test(cv.name);
+    setPaper(drawn ? "" : null);
+    if (!drawn) return;
     const picture = await fetch("/api/start/picture", { method: "POST", body: cv }).then((res) => (res.ok ? res.blob() : null)).catch(() => null);
-    if (picture) setPaper(URL.createObjectURL(picture));
+    setPaper(picture && URL.createObjectURL(picture));
   };
 
   if (account && !(account.installed && account.email) && view.moment !== "job") {
@@ -112,23 +114,23 @@ export function FirstMeeting({ initial, claude, copies }: { initial: View; claud
       </Room>
     );
   }
-  if (!("questions" in view) || another) return <Room>{copies.length > 0 && !another && <BringBack copies={copies} />}<GiveCv found={!another && "found" in view && view.found} own={"told" in view && (view.told || another === "tell")} busy={busy} error={error} told={told} onTold={setTold} onGive={give} onExisting={() => void act({ do: "existing" })} onCancel={another ? () => setAnother(null) : undefined} /></Room>;
+  if (!("questions" in view) || another) return <Room>{copies.length > 0 && !another && <BringBack copies={copies} />}<GiveCv found={!another && "found" in view && view.found} own={"told" in view ? view.told || another === "tell" : words.trim() !== ""} busy={busy} error={error} told={told} onTold={setTold} onGive={give} onExisting={() => void act({ do: "existing" })} onCancel={another ? () => setAnother(null) : undefined} /></Room>;
   if (view.moment === "job") return <FirstJob view={view} />;
   const shared = { view, act, busy, error };
   if (view.moment === "reading") return <Room paper={paper}><Reading {...shared} onAnother={setAnother} /></Room>;
   if (view.moment === "introduction" || back) return <Room paper={paper}><Introduction {...shared} onRight={async () => { if (view.moment !== "introduction" || (await act({ do: "agree" }))) setBack(false); }} onAnother={() => setAnother("file")} /></Room>;
   if (view.moment === "talk") return <Room><Talk {...shared} onStart={() => setBack(true)} /></Room>;
-  return <Room><Plan {...shared} /></Room>;
+  return <Room><Plan {...shared} onStart={() => setBack(true)} /></Room>;
 }
 
 /** One quiet page with nothing beside it but, at first, their own CV. The menu comes with the first job. */
 function Room({ paper, children }: { paper?: string | null; children: React.ReactNode }) {
   return (
-    <div data-meeting className="page-edge page-top pb-24"><div className={cn("mx-auto max-w-sentence", paper && "lg:max-w-page")}>
+    <div data-meeting className="page-edge page-top pb-24"><div className={cn("mx-auto max-w-sentence", paper != null && "lg:max-w-page")}>
       <header className="mb-10"><Wordmark /></header>
-      <div className={cn(paper && "lg:grid lg:grid-cols-aside lg:gap-12")}>
+      <div className={cn(paper != null && "lg:grid lg:grid-cols-aside lg:gap-12")}>
         <div className="min-w-0">{children}</div>
-        {paper && <Sheet src={paper} label="Your CV" className="hidden lg:block" />}
+        {paper != null && <Sheet src={paper || null} label="Your CV" className="hidden lg:block" />}
       </div>
     </div></div>
   );

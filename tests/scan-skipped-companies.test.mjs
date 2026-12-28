@@ -89,7 +89,7 @@ test('--company with no matching tracked company exits non-zero', () => {
 test('--company matches a row when only the legal suffix differs', () => {
   const result = runScan(['--company', 'Acme Labs, Inc.']);
   assert.equal(result.status, 0, describeSpawn(result));
-  assert.match(result.text, /Scanning 1 companies/);
+  assert.match(result.text, /Scanning 1 company;/);
   assert.doesNotMatch(result.text, /Brassbound Freight/);
   assert.doesNotMatch(result.text, /no tracked company matches/);
 });
@@ -103,6 +103,6 @@ test('--company does not treat a place name as a legal suffix', () => {
 test('--company matches a row whose name differs only in punctuation', () => {
   const result = runScan(['--company', 'Pinecrest Tools LLC']);
   assert.equal(result.status, 0, describeSpawn(result));
-  assert.match(result.text, /Scanning 1 companies/);
+  assert.match(result.text, /Scanning 1 company;/);
   assert.doesNotMatch(result.text, /no tracked company matches/);
 });

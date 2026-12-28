@@ -388,7 +388,7 @@ export async function runQueue(doWork, root, { idleMs = 1_000 } = {}) {
             inQueue(root, holdAll);
           } else {
             console.error(new Date().toISOString(), item.id, err);
-            save({ ...current, status: 'failed', step: null, error: reasonFor(err), ...(err.final && { final: true }), endedAt: new Date().toISOString() }, root);
+            save({ ...current, status: 'failed', step: null, error: reasonFor(err), ...(err.final && { final: true }), ...(err.theirs && { theirs: true }), endedAt: new Date().toISOString() }, root);
           }
         }
         busy.delete(lane(item));

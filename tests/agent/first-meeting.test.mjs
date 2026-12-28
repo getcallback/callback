@@ -14,7 +14,7 @@ import { jobId, loadReads, saveRead } from '../../agent/job-reads.mjs';
 import { changedBy } from '../../agent/read-jobs.mjs';
 import { loadJobs } from '../../agent/jobs.mjs';
 import { saveKit } from '../../agent/kits.mjs';
-import { begin, change, factsOf, loadMeeting, lookFor, resumeMeeting, saveAnswer, settle, stopped, viewMeeting, wantOf, writeCv } from '../../agent/first-meeting.mjs';
+import { begin, change, dateJob, factsOf, loadMeeting, lookFor, resumeMeeting, saveAnswer, settle, stopped, viewMeeting, wantOf, writeCv } from '../../agent/first-meeting.mjs';
 import { earnsNow, noticeWords, privatePay, whyLooking, yearsWorked } from '../../agent/person.mjs';
 import { answerQuestion, takeBack, told } from '../../agent/questions.mjs';
 import { permitToAsk } from '../../agent/sponsor.mjs';
@@ -179,6 +179,36 @@ case "$*" in *markdown*) cat copy.json;; *) echo 'You have hit your usage limit.
   writeFileSync(path.join(root, 'new'), '');
   await until(() => !running(steps[0]));
   assert.deepEqual([viewMeeting(root).reading, viewMeeting(root).problem, loadMeeting(root).cv], [true, null, null]);
+});
+
+test('another CV in place of the first one keeps what they told me themselves', async (t) => {
+  const root = await meeting(t, { fixes: [{ words: 'It was 14%.' }], details: { contact: { phone: '98450 12345' }, years: 5 } });
+  await saveAnswer({ id: 'work', picked: ['ai'] }, root);
+  await saveAnswer({ id: 'where', picked: [], said: 'Pune, two days a week' }, root);
+  await saveAnswer({ id: 'own1', picked: ['Research'] }, root);
+  await saveAnswer({ id: 'lowest', said: '30 LPA' }, root);
+  const started = [];
+  await begin({ text: CV.replace('12%', '14%'), file: 'new.pdf' }, root, (names) => { started.push(...names); });
+  assert.deepEqual(started, ['copy', 'introduce', 'answer:where'], 'words I had not understood yet are read again, beside the new CV');
+  const { answers, details, fixes, cv } = loadMeeting(root);
+  assert.deepEqual([Object.keys(answers), details.years, fixes, cv], [['work', 'where', 'lowest'], 5, [], null], 'only the question the old CV raised is gone');
+  await change(() => ({ cv: { markdown: CV, check: [] }, intro, agreed: '2026-12-24T10:05:00Z' }), root);
+  assert.deepEqual(open(root), ['own1', 'pay', 'never', 'start']);
+});
+
+test('a job without dates is asked about before I look, because no CV can be written without them', async (t) => {
+  const root = await meeting(t, { cv: { markdown: CV.replace('Jan 2022 - Present\n', ''), check: [] } });
+  for (const [id, value] of [['work', 'ai'], ['where', 'remote']]) await saveAnswer({ id, picked: [value] }, root);
+  assert.deepEqual([viewMeeting(root).missing, viewMeeting(root).jobs], [['dates-0'], [{ company: 'Mock Metals', role: 'ML Engineer', dates: '' }]]);
+  await assert.rejects(settle({ start: () => {} }, root), /when you were at Mock Metals/);
+  const job = { company: 'Mock Metals', role: 'ML Engineer' };
+  await assert.rejects(dateJob(job, 'I do not remember', root), /cannot read dates/);
+  await dateJob(job, '2021 to now', root);
+  await dateJob({ ...job, was: '2021 to now' }, '2022 to now', root);
+  assert.deepEqual([viewMeeting(root).missing, viewMeeting(root).jobs[0].dates], [[], '2022 to now']);
+  await assert.rejects(dateJob({ ...job, was: '2021 to now' }, '2020', root), /changed somewhere else/);
+  await settle({ start: () => {} }, root);
+  assert.match(readFileSync(path.join(root, 'cv.md'), 'utf8'), /\*\*ML Engineer\*\*\n2022 to now\n/);
 });
 
 test('what the first job does not need is left for later', async (t) => {
@@ -891,6 +921,14 @@ test('one application at a time for the first job, and the next only when the on
     does[job.company](job);
   }, root, { idleMs: 1 });
   assert.deepEqual([ready?.company, prepared], ['Quillstack', ['Orrery Science', 'Hollis Voice', 'Quillstack']], 'nothing is written for the fourth');
+  // What every CV needs from them is missing from the next one too.
+  const last = jobs[3];
+  addWork({ kind: 'first', subject: 'first job' }, root);
+  await runQueue(async ({ kind }) => {
+    if (kind === 'first') { ready = await firstReady([last, jobs[2]], root, { wait: 1 }); return; }
+    throw Object.assign(new Error('Your CV has no email address.'), { theirs: true });
+  }, root, { idleMs: 1 });
+  assert.deepEqual([ready, firstOf(ready, [last], root, 5).unfinished], [null, true]);
 });
 
 test('the first search shows the boards it has checked and the job it is on, from what its scripts print', (t) => {

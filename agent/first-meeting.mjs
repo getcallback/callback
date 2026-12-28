@@ -18,6 +18,7 @@ import { hasLeft, setField, startInFull, startWhen } from '../web/src/lib/you/no
 import { answersFor, contactFrom, isDay, isNew, longDate, notesFor, officeWords, placeName, readForm, RIGHTS, rightWords, rulesFor, TRACKS } from '../web/src/lib/you/start.mjs';
 import { avoidCompany } from './companies.mjs';
 import { inHistory } from './contact.mjs';
+import { datedJob, isDates, jobsOf } from './cv-text.mjs';
 import { addEmployers } from './employers.mjs';
 import { approveFirstCv } from './grow.mjs';
 import { flat } from './grounding.mjs';
@@ -376,6 +377,20 @@ export const writeCv = (markdown, root = getCallbackRoot()) => change((m) => {
   return { cv: { ...m.cv, markdown, check: [], ...(settled && { fixed: m.fixes.length }) }, ...(settled && { working: { ...m.working, copy: null }, problems: { ...m.problems, copy: null } }) };
 }, root);
 
+/** The jobs on their CV, with their dates. One without them stops every CV (cv.mjs), so I ask before I look for a job. */
+const jobsOn = (m) => jobsOf(m.cv?.markdown ?? '').filter(({ role }) => role).map(({ company, role, dates }) => ({ company, role, dates }));
+
+/** When they were in one job. `was`: the dates it had, or an empty text. */
+export async function dateJob({ company, role, was = '' }, said, root = getCallbackRoot()) {
+  const dates = said.trim();
+  if (!isDates(dates)) throw new Error('I cannot read dates in that. Write it like “Jul 2020 - Jul 2022”.');
+  await change((m) => {
+    const markdown = datedJob(m.cv.markdown, { company, role }, dates, was);
+    if (markdown === m.cv.markdown && dates !== was) throw new Error('Your CV was changed somewhere else too. Open this page again, then look at the dates.');
+    return { cv: { ...m.cv, markdown } };
+  }, root);
+}
+
 /** Where the meeting is, for the screen. */
 export function viewMeeting(root = getCallbackRoot()) {
   const m = loadMeeting(root);
@@ -391,12 +406,13 @@ export function viewMeeting(root = getCallbackRoot()) {
   const reading = COPY.some((step) => working[step]);
   // Both parts can be there a moment before the step that wrote them ends. Until they have said something, that is still the first reading.
   const moment = m.done ? 'job' : !m.cv || !m.intro || (!m.agreed && reading && !m.fixes.length) ? 'reading' : !m.agreed ? 'introduction' : open ? 'talk' : 'plan';
-  const missing = [!facts.contact.full_name && 'name', !/^\S+@\S+\.\S+$/.test(facts.contact.email) && 'email', !facts.country && 'country', facts.years === null && 'years'].filter(Boolean);
+  const jobs = jobsOn(m);
+  const missing = [!facts.contact.full_name && 'name', !/^\S+@\S+\.\S+$/.test(facts.contact.email) && 'email', !facts.country && 'country', facts.years === null && 'years', ...jobs.map(({ dates }, i) => !dates && `dates-${i}`)].filter(Boolean);
   return {
     moment, first: m.first, file: m.file, count: m.words, copied: Boolean(m.cv), introduced: Boolean(m.intro),
     reading, problem: COPY.map((step) => problems[step]).find(Boolean) ?? null, behind: m.cv && isBehind(m) ? { working: working.copy ?? false, problem: problems.copy ?? null } : null,
     cv: m.cv && { markdown: m.cv.markdown, street: withoutStreet(m, facts) }, intro: m.intro && { text: m.intro.text, proof: m.intro.proof, unsure: doubtsOf(m) }, questions,
-    facts: { contact: facts.contact, country: facts.country, years: facts.years, doctorate: facts.doctorate, current: facts.current }, missing,
+    facts: { contact: facts.contact, country: facts.country, years: facts.years, doctorate: facts.doctorate, current: facts.current }, jobs, missing,
   };
 }
 
@@ -475,6 +491,8 @@ export async function settle({ start = startWorker, without = false } = {}, root
   const m = { ...said, cv: { ...said.cv, markdown: theirCv(said) } };
   const { want, error } = wantOf(m);
   if (!want) throw new Error(error);
+  const undated = jobsOn(m).find(({ dates }) => !dates);
+  if (undated) throw new Error(`Tell me when you were at ${undated.company}. Employers look for that first, so I cannot write a CV without it.`);
   await writeSetup(root, m, want);
   const asked = (all, ask) => all.map((one) => ({ ...one, ask: one.ask || ask }));
   keepMeeting([...asked(want.more, 'What work should I look for?'), ...want.companies, ...asked(want.place, 'Where do you want to work?'), ...asked(want.corrected, 'What is not right in how I introduce you?'),
@@ -496,12 +514,12 @@ export async function settle({ start = startWorker, without = false } = {}, root
   return saved;
 }
 
-/** Their CV has arrived, in any form. */
-export async function begin({ text, file = null }, root = getCallbackRoot()) {
+/** Their CV has arrived, in any form. In place of an earlier one it changes nothing they told me themselves. Only the questions that CV raised are gone with it. */
+export async function begin({ text, file = null }, root = getCallbackRoot(), start = startSteps) {
   if (isSettled(root)) throw new Error('You are already set up. Change your CV on the You page.');
   mkdirSync(path.join(root, 'data'), { recursive: true });
-  await change(() => ({ at: new Date().toISOString(), source: text, file, words: text.split(/\s+/).length, cv: null, intro: null, agreed: null, fixes: [], answers: {}, details: {}, done: null, first: null, working: {}, problems: {} }), root);
-  return startSteps(COPY, root);
+  const { answers } = await change((before) => ({ at: new Date().toISOString(), source: text, file, words: text.split(/\s+/).length, cv: null, intro: null, agreed: null, fixes: [], answers: Object.fromEntries(Object.entries(before?.answers ?? {}).filter(([id]) => !/^own\d/.test(id))), details: before?.details ?? {}, done: null, first: null, working: {}, problems: {} }), root);
+  return start([...COPY, ...Object.keys(answers).filter((id) => answers[id].said && !answers[id].read).map((id) => `answer:${id}`)], root);
 }
 
 /** The CV they already had here, for someone who used the engine before. */

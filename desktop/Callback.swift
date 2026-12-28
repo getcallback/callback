@@ -118,7 +118,9 @@ let stopped = Bundle.main.url(forResource: "stopped", withExtension: "html").fla
     self.engine = engine
     let open = {
       engine.inputNode.removeTap(onBus: 0)
-      guard engine.inputNode.outputFormat(forBus: 0).sampleRate > 0 else { return false }
+      // Without a microphone both can be 0, and to go on then ends the whole window.
+      let sound = engine.inputNode.inputFormat(forBus: 0)
+      guard sound.sampleRate > 0, sound.channelCount > 0 else { return false }
       engine.inputNode.installTap(onBus: 0, bufferSize: 4096, format: nil, block: pass)
       return (try? engine.start()) != nil
     }

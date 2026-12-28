@@ -2046,8 +2046,8 @@ async function main() {
   }
   const localParserCount = targets.filter(t => t._provider.id === 'local-parser').length;
   const companyCount = targets.length - boardCount;
-  const parts = [`${companyCount} companies`];
-  if (boardCount > 0) parts.push(`${boardCount} job boards`);
+  const parts = [`${companyCount} ${companyCount === 1 ? 'company' : 'companies'}`];
+  if (boardCount > 0) parts.push(`${boardCount} ${boardCount === 1 ? 'job board' : 'job boards'}`);
   parts.push(`${localParserCount} local parser`);
   parts.push(`${skipped.length} skipped — no provider matched${skipped.length ? ` (${skipped.join(', ')})` : ''}`);
   console.log(`Scanning ${parts.join('; ')} via providers`);
@@ -2369,7 +2369,7 @@ async function main() {
   if (unsafe > 0) console.log(`Dropped, no safe http(s) URL: ${unsafe}`);
   // A board that could not be read is not a board without jobs. agent/first-look.mjs reads these lines.
   for (const { company, error } of errors) console.log(`  ✗ ${company}: ${error}`);
-  console.log(`\n${pipelineRunHint()}`);
+  if (!dryRun && addedOffers.length) console.log(`\n${pipelineRunHint()}`);
 
   if (jsonMode) {
     const filtered = totalFilteredTitle + totalFilteredLocation + totalFilteredPostingAge + totalFilteredAgency + totalFilteredBlacklist;

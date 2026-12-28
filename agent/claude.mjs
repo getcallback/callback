@@ -40,9 +40,9 @@ export const MISSING = 'Claude Code is not on this computer.';
 export const OLD = 'Claude Code has to be updated.';
 /** A model that is retired, or an option that is gone. Only a newer Callback asks for others. */
 export const BEHIND = 'Callback has to be updated.';
-/** Why Claude cannot be asked anything for now, besides a used-up account: what the error is called, what is said while work waits, and what is said when nothing waits. */
+/** Why Claude cannot be asked anything for now, besides a used-up account: what the error is called, what is said while work waits, and what is said when nothing waits. Nobody but them can update Callback, so that one says where at once. */
 const AWAY = [['signedOut', OUT, SIGNED_OUT], ['offline', NO_LINE, OFFLINE], ['busy', BUSY, `${BUSY} Try again in a few minutes.`], ['missing', MISSING, `${MISSING} The Settings page says how to add it.`],
-  ['old', OLD, `${OLD} The Settings page says how.`], ['behind', BEHIND, `${BEHIND} The Settings page says how. If you have the newest version already, your Claude plan does not include the model I need for this.`]];
+  ['old', OLD, `${OLD} The Settings page says how.`], ['behind', `${BEHIND} The Settings page says how.`, `${BEHIND} The Settings page says how. If you have the newest version already, your Claude plan does not include the model I need for this.`, BEHIND]]; // the last is how work from before an update says it
 const away = (name, cause) => Object.assign(new Error(AWAY.find(([known]) => known === name)[2], { cause }), { [name]: true });
 /** The same reason again from words that hold it: what a script said last, or what a piece of work waits for. Null when it is another one. */
 export function awayIn(text, cause) {
