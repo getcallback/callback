@@ -10,7 +10,7 @@ import { getCallbackRoot } from '../engine/path-resolver.mjs';
 import { startApart } from '../engine/lib/computer.mjs';
 import { acquireDirLock, releaseOrWarn } from '../engine/lib/dir-lock.mjs';
 import { localToday } from '../engine/lib/local-today.mjs';
-import { parseStories, splitStoryBlocks, STORY_FIELDS } from '../engine/lib/story-bank.mjs';
+import { contentLines, findField, parseStories, splitStoryBlocks, STORY_FIELDS } from '../engine/lib/story-bank.mjs';
 import { loadApplications } from './applications.mjs';
 import { flat, saysNothing } from './grounding.mjs';
 import { loadPost } from './job-reads.mjs';
@@ -395,28 +395,33 @@ export function planAhead(n, root) {
 const oneLine = (value) => value.replace(/\s*\n\s*/g, ' ').trim();
 const writeStories = (content, root) => writeWhole(storyFile(root), content);
 
-/** One story in the file: its lines, and where it starts and ends in them. */
+/** One story, with the lines of the file it is in. */
 function findStory(title, root) {
   const content = readText(storyFile(root));
   const block = splitStoryBlocks(content).blocks.find((b) => b.title === title);
-  if (!block) return null;
-  const lines = content.split('\n');
-  const end = lines.findIndex((line, i) => i >= block.line && /^(?:#{1,3}\s|\s*\|)/.test(line));
-  return { block, lines, last: end < 0 ? lines.length : end };
+  return block ? { block, content, lines: content.split('\n') } : null;
 }
 const hasStory = (title, root) => parseStories(readText(storyFile(root))).some((story) => story.title === title);
 
+/** Several lines stay several where a story reads them back as they are, so not with a title or another label in them. */
+const readsBack = (text) => parseStories(`### x\n**Action:** ${text}`)[0]?.action === text;
+
 /** Change one part of one story, and nothing else in the file. */
 export function editStory({ title, part, text: value }, root) {
-  const label = STORY_FIELDS[part]?.[0];
-  if (!label || part === 'source' || part === 'tags' || !oneLine(value)) return false;
+  if (!STORY_FIELDS[part] || part === 'source' || part === 'tags' || !oneLine(value)) return false;
   const found = findStory(title, root);
   if (!found) return false;
-  const { block, lines, last } = found;
-  const at = lines.findIndex((line, i) => i >= block.line && i < last && STORY_FIELDS[part].some((name) => line.trimStart().startsWith(`**${name}:**`)));
-  const line = `**${label}:** ${oneLine(value)}`;
-  if (at >= 0) lines[at] = line;
-  else lines.splice(block.line, 0, line);
+  const { block, content, lines } = found;
+  const shown = contentLines(content).slice(block.line, block.end);
+  const old = findField(shown, STORY_FIELDS[part]);
+  const given = value.replace(/\r\n?/g, '\n').trim();
+  if (old?.text === given) return true;
+  const text = old?.end - old?.at > 1 && readsBack(given) ? given : oneLine(given);
+  const [from, many] = old ? [block.line + old.at, old.end - old.at] : [block.line, 0];
+  // A comment or code between their lines is on no screen, so it stays, under the new text.
+  const hidden = lines.slice(from, from + many).flatMap((line, i) => (shown[old.at + i].trim() ? line.match(/<!--.*?(?:-->|$)/g) ?? [] : [line]));
+  const end = lines[block.line - 1].endsWith('\r') ? '\r' : '';
+  lines.splice(from, many, ...`${old?.label ?? `**${STORY_FIELDS[part][0]}:**`} ${text}`.split('\n').map((line) => line + end), ...(hidden.some((line) => line.trim()) ? hidden : []));
   writeStories(lines.join('\n'), root);
   return true;
 }
@@ -438,8 +443,11 @@ export function renameStory(title, to, root) {
 export function removeStory(title, root) {
   const found = findStory(title, root);
   if (!found) return false;
-  found.lines.splice(found.block.line - 1, found.last - found.block.line + 1);
-  writeStories(found.lines.join('\n'), root);
+  const { block, lines } = found;
+  // By the lines as they stand, because code that is never closed hides the stories under it, and those stay.
+  const next = lines.findIndex((line, i) => i >= block.line && /^(?:#{1,3}\s|\s*\|)/.test(line));
+  lines.splice(block.line - 1, (next < 0 ? lines.length : next) - block.line + 1);
+  writeStories(lines.join('\n'), root);
   return true;
 }
 

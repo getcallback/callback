@@ -410,6 +410,29 @@ test('saving a story changes only that part, and a new one goes at the end', (t)
   assert.match(readFileSync(file, 'utf8'), /^# Stories\n\n### \[People\] Two people I kept\n/);
 });
 
+test('a part of a story is all of its lines, and a changed one leaves none of the old behind', (t) => {
+  const root = rootWith(t);
+  const file = path.join(root, 'interview-prep', 'story-bank.md');
+  const action = '- **Action:** I rebuilt the index\n- with shards\n\n- with a cache\n';
+  const before = `# Stories\n\n### [Speed] Faster search\n**S (Situation):** It took 9 seconds\nand people left.\n${action}- **Result:** 9 s to 1 s\n**Provenance:** source: cv.md\n**Best for questions about:** speed\n\n---\n\nA note of mine.\n`;
+  /** The file after one save, and the story as it is read then. */
+  const save = (text, content = before) => {
+    writeFileSync(file, content);
+    assert.equal(editStory({ title: 'Faster search', part: 'action', text }, root), true);
+    return readFileSync(file, 'utf8');
+  };
+  writeFileSync(file, before);
+  const [story] = loadStories(root);
+  assert.deepEqual([story.situation, story.action, story.result, story.tags], ['It took 9 seconds\nand people left.', 'I rebuilt the index\n- with shards\n\n- with a cache', '9 s to 1 s', ['speed']]);
+  assert.equal(save(story.action), before, 'nothing changed, so not a byte of it does');
+  assert.equal(save('I replaced it.'), before.replace(action, '- **Action:** I replaced it.\n'));
+  assert.equal(save('I replaced it\n- with shards'), before.replace(action, '- **Action:** I replaced it\n- with shards\n'), 'their lines stay lines');
+  assert.equal(save('I replaced it\n**Result:** 5 s'), before.replace(action, '- **Action:** I replaced it **Result:** 5 s\n'), 'but never become another part');
+  assert.equal(save('New.', before.replaceAll('\n', '\r\n')), before.replace(action, '- **Action:** New.\n').replaceAll('\n', '\r\n'));
+  const code = '```\nindex()\n\n# later\n```\n';
+  assert.equal(save('New.', before.replace('- with shards\n', `${code}- with shards\n`)), before.replace(action, `- **Action:** New.\n${code}\n`), 'code is on no screen, so it is kept');
+});
+
 test('a coding round gives a problem, reads the code, and remembers the technique that went wrong', async (t) => {
   const root = rootWith(t);
   const problem = { question: 'A shop logs the minute of each sale. Give me the minute that saw the most sales, the earliest if two tie.', shown: 'def busiest(minutes):\n\nbusiest([3, 5, 5]) -> 5', follow_up: false, tests: 'Whether you look for a tie' };
