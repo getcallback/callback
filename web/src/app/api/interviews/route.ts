@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { callbackRoot } from "@/lib/callback";
 import { tooLong } from "@/lib/cv/upload.mjs";
+import { countWords } from "@/lib/dictation.mjs";
 import { agent as agentModule, kits, notToday, work } from "@/lib/agent/server";
 import { interviews } from "@/lib/interviews/server";
 import { readJsonObject } from "@/lib/json-body";
@@ -87,7 +88,7 @@ export async function POST(req: Request) {
     }
     if (body.do === "real") {
       const told = typeof body.told === "string" ? body.told.trim() : "";
-      if (told.split(/\s+/).length < 15) return refuse("Tell me a bit more: what they asked, and what you said.");
+      if (countWords(told) < 15) return refuse("Tell me a bit more: what they asked, and what you said.");
       if (!date) return refuse("Give the day it happened.");
       const { id } = agent.startReal({ n, company: typeof body.company === "string" ? body.company.slice(0, 120) : "", round, date, told }, root);
       await agent.startSteps(id, ["debrief"], root);

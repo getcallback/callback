@@ -13,6 +13,7 @@ import { acquireDirLock, releaseOrWarn } from '../engine/lib/dir-lock.mjs';
 import { localToday } from '../engine/lib/local-today.mjs';
 import { getCallbackRoot, getProfilePath, resolveTrackerPath, resolveTrackerPathForWrite } from '../engine/path-resolver.mjs';
 import { NEW_TRACKER_CONTENT } from '../engine/tracker-parse.mjs';
+import { countWords } from '../web/src/lib/dictation.mjs';
 import { homeCurrency, likely, moneyIn, moneyOf, readPay, sayMoney } from '../web/src/lib/money.mjs';
 import { hasLeft, noSuchDay, setField, startInFull, startWhen } from '../web/src/lib/you/notes.mjs';
 import { answersFor, contactFrom, isDay, isNew, longDate, notesFor, officeWords, placeName, readForm, RIGHTS, rightWords, rulesFor, TOLD, TRACKS } from '../web/src/lib/you/start.mjs';
@@ -524,7 +525,7 @@ export async function settle({ start = startWorker, without = false } = {}, root
 export async function begin({ text, file = null }, root = getCallbackRoot(), start = startSteps) {
   if (isSettled(root)) throw new Error('You are already set up. Change your CV on the You page.');
   mkdirSync(path.join(root, 'data'), { recursive: true });
-  const { answers } = await change((before) => ({ at: new Date().toISOString(), source: text, file, words: text.split(/\s+/).length, cv: null, intro: null, agreed: null, fixes: (before?.fixes ?? []).map((fix) => ({ ...fix, earlier: true })), answers: Object.fromEntries(Object.entries(before?.answers ?? {}).filter(([id]) => !/^own\d/.test(id))), details: before?.details ?? {}, done: null, first: null, working: {}, problems: {} }), root);
+  const { answers } = await change((before) => ({ at: new Date().toISOString(), source: text, file, words: countWords(text), cv: null, intro: null, agreed: null, fixes: (before?.fixes ?? []).map((fix) => ({ ...fix, earlier: true })), answers: Object.fromEntries(Object.entries(before?.answers ?? {}).filter(([id]) => !/^own\d/.test(id))), details: before?.details ?? {}, done: null, first: null, working: {}, problems: {} }), root);
   return start([...COPY, ...Object.keys(answers).filter((id) => answers[id].said && !answers[id].read).map((id) => `answer:${id}`)], root);
 }
 

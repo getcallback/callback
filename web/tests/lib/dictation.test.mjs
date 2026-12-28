@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
-import { joined, languageOf, macSpeech, problemWords, typist, whereWords } from "../../src/lib/dictation.mjs";
+import { countWords, joined, languageOf, macSpeech, problemWords, typist, whereWords } from "../../src/lib/dictation.mjs";
 
 test("words fit in where the caret is", () => {
   for (const [before, said, after, want] of [
@@ -16,6 +16,8 @@ test("words fit in where the caret is", () => {
     ["(", "The first one", ")", "the first one"],
     ["", " it works.  it is fast, e.g. the search ", "", "It works. It is fast, e.g. the search"],
     ["Ready", "   ", "", ""],
+    ["東京に住んでいます。", "仕事はエンジニアです", "。", "仕事はエンジニアです"],
+    ["", "東京に住んで", "います", "東京に住んで"],
   ]) assert.equal(before + joined(before, said, after) + after, before + want + after, `${before}|${after}`);
 });
 
@@ -54,6 +56,17 @@ test("what they type or where they click while they speak is kept, and the next 
   el.selectionStart = el.selectionEnd = 0;
   write("I like tea and milk well");
   assert.equal(el.value, "Well I like tea a lot. And milk");
+});
+
+test("in a language without spaces the next words go where they click too, and none is lost", () => {
+  for (const [first, more, rest] of [["私は東京に住んで", "私は東京に住んで仕事はエンジニア", "仕事はエンジニア"], ["我在北京工作", "我在北京工作了三年", "了三年"], ["ผมทำงานที่กรุงเทพ", "ผมทำงานที่กรุงเทพมาสามปี", "มาสามปี"]]) {
+    const { el, write } = box();
+    write(first);
+    el.selectionStart = el.selectionEnd = 0;
+    write(more);
+    assert.equal(el.value, rest + first);
+  }
+  assert.deepEqual(["私は東京に住んで。", "I like tea, a lot", "", "Python と SQL"].map(countWords), [6, 5, 0, 3]);
 });
 
 test("the last words come after a stop, but not into a box that has changed since", () => {
