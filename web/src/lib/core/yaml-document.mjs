@@ -18,6 +18,22 @@ function hasYamlContent(text) {
 }
 
 /**
+ * js-yaml quotes the lines around a mistake, and carries the whole file along. In a profile those are the name, the
+ * contact details and the pay, and the error goes into a log. What is wrong stays, with its line and column. A screen
+ * that shows them the place asks for String(err), which has the lines.
+ *
+ * @param {any} err
+ */
+function withoutTheirLines(err) {
+  if (!err?.mark) return err;
+  const [first] = err.message.split("\n");
+  err.stack = err.stack.replace(err.message, () => first);
+  err.message = first;
+  Object.defineProperty(err, "mark", { enumerable: false });
+  return err;
+}
+
+/**
  * Parse one YAML document. Empty and comment-only text gives null; malformed YAML still throws.
  *
  * @param {string | null | undefined} text
@@ -25,5 +41,10 @@ function hasYamlContent(text) {
  * @returns {unknown}
  */
 export function loadYaml(text, options) {
-  return hasYamlContent(text) ? yaml.load(String(text), options) : null;
+  if (!hasYamlContent(text)) return null;
+  try {
+    return yaml.load(String(text), options);
+  } catch (err) {
+    throw withoutTheirLines(err);
+  }
 }

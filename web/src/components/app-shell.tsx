@@ -15,7 +15,8 @@ function readProfile() {
   } catch (err) {
     if ((err as Error).name !== "YAMLException") throw err;
     const file = resolveUserFileWriteTarget(getProfilePath(callbackRoot()));
-    return { newHere: false, mistake: (err as Error).message, older: fs.readdirSync(path.dirname(file)).some((name) => name.startsWith(`${path.basename(file)}.bak-`)) };
+    const mistake = String(err).replace(/^YAMLException: /, ""); // with the lines around it, which its message leaves out for the logs
+    return { newHere: false, mistake, older: fs.readdirSync(path.dirname(file)).some((name) => name.startsWith(`${path.basename(file)}.bak-`)) };
   }
 }
 

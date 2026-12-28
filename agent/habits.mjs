@@ -1,9 +1,7 @@
 /** What the person does again and again: the kind of job they pass on, and how they change what I write. Seen three times, it is worth one question. Nothing here changes a setting: questions.mjs asks, and only Yes does. */
-import { execFile } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { promisify } from 'node:util';
 import { readNotes } from '../web/src/lib/you/notes.mjs';
 import { getCallbackRoot, getProfilePath } from '../engine/path-resolver.mjs';
 import { askClaude } from './claude.mjs';
@@ -12,6 +10,7 @@ import { reasonsToPass } from './corrections.mjs';
 import { flat, inventedNumber, problems, sentences } from './grounding.mjs';
 import { readJson, readText, writeWhole } from './kits.mjs';
 import { houseRules, voice } from './person.mjs';
+import { run } from './run.mjs';
 
 const TIMES = 3;
 const LAST_TRY = 2; // askClaude asks three times, and after that only the wrong ones are left out
@@ -106,7 +105,7 @@ const LEARN = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'eng
 export async function teach(root, change, { quote, said = null }) {
   const custom = path.join(root, 'modes', '_custom.md');
   if (!/^## Output Preferences\s*$/m.test(readText(custom))) writeWhole(custom, `${readText(custom).trimEnd()}\n\n## Output Preferences\n`.trimStart());
-  const learn = async (...args) => JSON.parse((await promisify(execFile)(process.execPath, [LEARN, ...args], { env: { ...process.env, CALLBACK_ROOT: root }, timeout: 60_000 })).stdout);
+  const learn = async (...args) => JSON.parse((await run(process.execPath, [LEARN, ...args], { env: { ...process.env, CALLBACK_ROOT: root }, timeout: 60_000 })).stdout);
   const file = path.join(root, 'data', 'learning', 'candidates.json');
   writeWhole(file, JSON.stringify({ candidates: [{ kind: 'output-pref', change, evidence: { source: 'user-edit', quote: quote.replace(/\s+/g, ' ').trim().slice(0, 400) } }] }));
   const { pending, candidates: [{ status, reason }] } = await learn('check', file);
