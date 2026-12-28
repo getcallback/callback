@@ -221,6 +221,6 @@ export function paperHtml(cv) {
 const MARKS = { "&lt;": "<", "&gt;": ">", "&quot;": '"', "&#39;": "'", "&nbsp;": " ", "&amp;": "&" };
 /** The page as plain text, for a form that has a box and takes no file. @param {import("./types").Cv} cv */
 export const paperText = (cv) => paperHtml(cv).replace(/\s+/g, " ").replace(/(class="skill-category"><span[^>]*>[^<]+)/g, "$1:")
-  .replace(/<div class="section">/g, "\n\f").replace(/<li\b[^>]*>/g, "\n- ").replace(/<\/(?:div|h1|ul)>/g, "\n").replace(/<[^>]+>/g, "")
+  .replace(/<div class="section">/g, "\n\f").replace(/<li\b[^>]*>/g, "\n- ").replace(/<\/(?:div|h1|ul)>/g, "\n").split(/<[^>]+>/).join("")
   .replace(/&(?:lt|gt|quot|#39|nbsp|amp);/g, (mark) => MARKS[mark])
   .replace(/ {2,}/g, " ").replace(/ *\n[ \n]*/g, "\n").replace(/\f ?/g, "\n").trim();
