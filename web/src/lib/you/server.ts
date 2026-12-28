@@ -14,7 +14,7 @@ import type { NewStory } from "@/lib/interviews/types";
 import { typeset } from "@/lib/typeset.mjs";
 import { changeNote, readNotes, setField } from "./notes.mjs";
 import { addBoard, changeSearch, readSearch, switchEntry } from "./search.mjs";
-import type { Copy, DetailKey, Found, Gaps, Known, LearningPlan, Listing, Network, NoteKey, Notes, Old, Outcomes, Proposal, Search, Searched, SearchWas, Sponsor, TalkView, Visa, VisaAnswer } from "./types";
+import type { Circle, Copy, DetailKey, Found, Friend, Gaps, Known, LearningPlan, Listing, Network, NoteKey, Notes, Old, Outcomes, Proposal, Search, Searched, SearchWas, Sponsor, TalkView, Visa, VisaAnswer } from "./types";
 
 type GrowModule = {
   readGaps(root: string, most: undefined, jobs: AgentJob[]): Gaps; loadPlan(root: string): LearningPlan | null; whatWorked(root: string): Promise<Outcomes | null>;
@@ -66,9 +66,28 @@ type NetworkModule = {
   whereTheyKnowSomeone(companies: CompanyRecord[], root: string): Omit<Network, "more"> | null;
   saveConnections(csv: string, root: string): number;
   forgetConnections(root: string): void;
+  oneOf(names: string[]): (name: string) => boolean;
 };
 export const network = () => agent<NetworkModule>("network");
 export const asks = () => agent<{ markSent(who: { company: string; name: string }, root: string): Promise<string> }>("ask");
+
+type CircleModule = {
+  circle(root: string): Omit<Circle, "at" | "people"> & { people: Omit<Friend, "job">[] };
+  savePerson(person: Record<"was" | "name" | "how" | "company", string>, root: string): unknown;
+  removePerson(name: string, root: string): unknown;
+  markNoteSent(name: string, root: string): void;
+  leaveNote(name: string, root: string): void;
+};
+export const friends = () => agent<CircleModule>("circle");
+
+/** The people who have seen their work, with the note to each. */
+export async function readCircle(): Promise<Circle> {
+  const at = new Date().toISOString();
+  const [{ circle }, { oneOf }, jobs] = await Promise.all([friends(), network(), readJobs()]);
+  const hires = oneOf(jobs.filter((job) => job.view === "best").map((job) => job.company));
+  const { first, people } = circle(callbackRoot());
+  return { at, first, people: people.map((person) => ({ ...person, job: Boolean(person.company) && !person.colleague && hires(person.company) })) };
+}
 
 /** Null when they have not added their connections, which is optional. Only companies with a good open job, or one they applied to, best first. */
 export async function readNetwork(): Promise<Network | null> {

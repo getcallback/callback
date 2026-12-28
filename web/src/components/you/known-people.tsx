@@ -18,7 +18,7 @@ import { send } from "./post";
 
 const SHOWN = 3;
 const CAN = { refer: "Could refer you", hire: "Works in hiring" };
-const on = (day: string) => dayWords(day).replace(/^(Today|Yesterday)$/, (word) => word.toLowerCase()).replace(/^(?=[A-Z])/, "on ");
+export const on = (day: string) => dayWords(day).replace(/^(Today|Yesterday)$/, (word) => word.toLowerCase()).replace(/^(?=[A-Z])/, "on ");
 const month = (day: string) => new Date(`${day}T12:00:00`).toLocaleDateString("en-GB", { month: "long", year: "numeric" });
 
 /** `known`: what the page has read already. Without it, empty while it loads, and when it cannot be read: this is an extra on someone else's page. */
@@ -48,6 +48,18 @@ export function KnownPeople({ company, n = null, known, open = false, children }
       {!all && people.length > SHOWN && <Button variant="secondary" className="mt-3" onClick={() => setAll(true)}>Show all {people.length}</Button>}
       {children && <details open={picked || open} className="mt-4"><summary className="text-sm font-medium">Or write to someone else there</summary><div className="mt-3">{children}</div></details>}
     </section>
+  );
+}
+
+/** What came back, which the next message is written from. */
+export function WhatTheySaid({ name, said, onChange, onSend, onClose }: { name: string; said: string; onChange: (said: string) => void; onSend: () => unknown; onClose: () => void }) {
+  return (
+    <form onSubmit={sends(onSend)} onKeyDown={(event) => { if (event.key === "Escape") onClose(); }} className="mt-4 space-y-3">
+      <Field label={`What did ${name.split(" ")[0]} say?`} hint="Paste it, or say it in a line. I write your next message from it.">
+        <Textarea autoFocus required value={said} onChange={(e) => onChange(e.target.value)} />
+      </Field>
+      <div className="flex flex-wrap gap-2"><Button type="submit" variant="secondary">Write it for me</Button><Button variant="ghost" onClick={onClose}>Not now</Button></div>
+    </form>
   );
 }
 
@@ -112,7 +124,7 @@ function Row({ person, company, n, onSent }: { person: Known; company: string; n
         <span className="flex shrink-0 items-center gap-6">
           {link && <a href={link} target="_blank" rel="noreferrer" aria-label={`${name}’s profile`} className="link-alone">Profile</a>}
           {busy ? <Button size="sm" variant="secondary" aria-disabled>Writing</Button>
-            : !draft && !open && <Button size="sm" variant="secondary" aria-label={`Write to ${name}`} onClick={() => setOpen("how")}>Write to them</Button>}
+            : !draft && !open && <Button size="sm" variant="secondary" aria-label={`Write to ${name}`} onClick={() => { if (!how) setHow(person.how ?? ""); setOpen("how"); }}>Write to them</Button>}
         </span>
       </div>
       {open === "how" && !busy && (
@@ -129,14 +141,7 @@ function Row({ person, company, n, onSent }: { person: Known; company: string; n
           <div className="flex flex-wrap gap-2"><Button type="submit" variant="secondary">Write it for me</Button><Button variant="ghost" onClick={close}>Not now</Button></div>
         </form>
       )}
-      {open === "said" && !busy && (
-        <form onSubmit={sends(() => ask({ said }))} onKeyDown={(event) => { if (event.key === "Escape") close(); }} className="mt-4 space-y-3">
-          <Field label={`What did ${name.split(" ")[0]} say?`} hint="Paste it, or say it in a line. I write your next message from it.">
-            <Textarea autoFocus required value={said} onChange={(e) => setSaid(e.target.value)} />
-          </Field>
-          <div className="flex flex-wrap gap-2"><Button type="submit" variant="secondary">Write it for me</Button><Button variant="ghost" onClick={close}>Not now</Button></div>
-        </form>
-      )}
+      {open === "said" && !busy && <WhatTheySaid name={name} said={said} onChange={setSaid} onSend={() => ask({ said })} onClose={close} />}
       {failed && !busy && <Note className="mt-3" kind="problem" title={failed} action={work?.status === "waiting" && <SwitchAccount />} />}
       {draft && !busy && !open && (draft.sent ? (
         <>

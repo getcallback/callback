@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { appendContact } from '../engine/contact-extract.mjs';
 import { localToday } from '../engine/lib/local-today.mjs';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
+import { toWriters } from './before.mjs';
 import { askClaude } from './claude.mjs';
 import { companyKey, companyNamed, emptyCompany, loadCompanies } from './companies.mjs';
 import { mistakenFor } from './corrections.mjs';
@@ -124,7 +125,7 @@ export async function writeTo(n, kit, { name, title = '', note = '' }, { root = 
   const about = [ROLE[person.role], (person.role && person.why) || saved?.notes, person.quote && `A page about them says: "${person.quote}"`].filter(Boolean).join(' ');
   const { subject, note: invitation, body, doubts, at } = await writeMessage({
     job: kit, post: loadPost(kit.job_id, root) ?? '', purpose: 'intro', channel: 'LinkedIn', person: { name: person.name, title: person.title, notes: about }, note: told,
-    others: found.filter((other) => other.message && !isThem(other)).map((other) => other.message.body).join('\n\n'), ...(ask && { ask }),
+    others: found.filter((other) => other.message && !isThem(other)).map((other) => other.message.body).join('\n\n'), history: toWriters(kit.company, root, { n: String(Number(n)), ids: [kit.job_id] }), ...(ask && { ask }),
   });
   const message = { subject, note: invitation, body, doubts, at, sent: null };
   saveKit(n, ({ people }) => {

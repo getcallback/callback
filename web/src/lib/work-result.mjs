@@ -8,7 +8,7 @@ const company = (/** @type {string} */ name) => `/companies?company=${encodeURIC
 export function resultOf({ kind, subject, result }) {
   if (result?.report) return [`/applications/${result.report}`, "Open the application"];
   if (result?.job) return [`/jobs?job=${result.job}`, "See the job"];
-  if (kind === "ask") return [company(String(result?.company)), "Read the message"];
+  if (kind === "ask") return result?.friend ? ["/you#people", "Read your note"] : [company(String(result?.company)), "Read the message"];
   if (/^(research|pitch)$/.test(kind)) return [company(subject), "See what I found"];
   if (/^(morning|find|read|wider)$/.test(kind)) return ["/jobs", "See the jobs"];
   if (/^(message|people|offer|reason|pay|settle|test|check)$/.test(kind)) return [`/applications/${Number(subject)}`, "Open the application"];
@@ -54,7 +54,8 @@ const NEWS_FOR_MS = 3 * 86_400_000;
  * @param {Item[]} work @param {number} [now]
  */
 export const newsIn = (work, now = Date.now()) => work.flatMap((item) => {
-  const result = item.status === "done" && READY[item.kind] && !item.input?.auto ? resultOf(item) : null;
+  // A note to a friend has a step of its own on Today.
+  const result = item.status === "done" && READY[item.kind] && !item.input?.auto && !item.result?.friend ? resultOf(item) : null;
   if (!result || !(now - Date.parse(item.endedAt ?? "") < NEWS_FOR_MS) || item.seen) return [];
   return [{ key: item.id, at: item.endedAt ?? "", say: READY[item.kind](item.label.split(":")[0], item.result ?? {}), href: result[0], label: result[1] }];
 }).sort((a, b) => b.at.localeCompare(a.at));

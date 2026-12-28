@@ -7,6 +7,7 @@ import { getCallbackRoot } from '../engine/path-resolver.mjs';
 import { addJob } from './add.mjs';
 import { firstJob, look } from './first-look.mjs';
 import { writeAsk } from './ask.mjs';
+import { writeNote } from './circle.mjs';
 import { beforeRewrite, keepTyped, writeApplication } from './application.mjs';
 import { restoreCopy, saveCopy } from './backup.mjs';
 import { applicationsNow, loadApplications } from './applications.mjs';
@@ -310,7 +311,11 @@ const WORK = {
   },
   async ask(_, step, input) {
     step('Writing the message');
-    return writeAsk(input);
+    if (input.company !== undefined) return writeAsk(input);
+    // A note to somebody who knows their work is about no company. A job that somebody named in the answer goes on the list.
+    const { friend, links } = await writeNote(input);
+    for (const url of links) addWork({ kind: 'add', subject: url.slice(-70), label: `Adding the job ${friend} named`, input: { url, text: '' } });
+    return { friend };
   },
   /** What this job pays, for the first call about it. */
   async pay(n, step) {

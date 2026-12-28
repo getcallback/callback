@@ -21,7 +21,7 @@ type Tally = { sent: number; interviews: number };
 /** `steps`: how many came to each one and how many got past it: sent, a first call or a test, the later rounds. `at`: where most stop. `early`: too few to say, and how many I wait for. */
 export type Stops = { sent: number; steps: { came: number; passed: number }[]; at: "sent" | "call" | "rounds" | null; early: number | null };
 /** `scores`: the engine's verdict on whether a higher score led to more interviews. */
-export type Outcomes = { stops: Stops; scores: "separating" | "flat" | "inverted" | "insufficient"; bands: (Tally & { band: string })[]; kinds: (Tally & { name: string })[]; all?: Tally };
+export type Outcomes = { stops: Stops; scores: "separating" | "flat" | "inverted" | "insufficient"; /** They wrote to somebody there before they applied, against only applying. `better`: null when it made no clear difference. */ wrote: { first: Tally; only: Tally; better: "first" | "only" | null } | null; bands: (Tally & { band: string })[]; kinds: (Tally & { name: string })[]; all?: Tally };
 
 export type Entry = { section: string; role: string | null; title: string; entry: string; /** The line of the CV it takes the place of. */ instead?: string | null; facts: { fact: string; quote: string }[] };
 /** One I found by looking myself. `from`: what I read it in. */
@@ -52,7 +52,16 @@ export type Ask = {
   last: { sent: string } | null; follows: { then: string; remind: boolean } | null;
 };
 /** `can`: "refer" does the same kind of work, "hire" works in hiring. `old`: they may not have been in touch for years. */
-export type Known = { name: string; title: string; link: string; since: string | null; old: boolean; can: "refer" | "hire" | null; draft: Ask | null };
+export type Known = { name: string; title: string; link: string; since: string | null; /** How they know each other, when they have named them as someone who has seen their work. */ how?: string; old: boolean; can: "refer" | "hire" | null; draft: Ask | null };
+/** A note to somebody who has seen their work. `jobs` and `people`: whom and what they named in the answer this note goes on from. */
+export type FriendNote = {
+  step: "look" | "answer"; reminder: boolean; over: boolean; subject: string; message: string; forward: string | null; doubts?: Doubt[]; said: string; at: string; sent: string | null;
+  jobs: { company: string | null; title: string | null; url: string | null }[]; people: string[]; last: { sent: string } | null;
+};
+/** Somebody who has seen their work. `through`: who gave them this name. `colleague`: they work where the person works now. `remind`: they have had their time to answer. `job`: there is a good job for the person where they work. */
+export type Friend = { name: string; how: string; company: string; through: string | null; colleague: boolean; remind: boolean; job: boolean; draft: FriendNote | null };
+/** `first`: whose first note is written and has not gone out. */
+export type Circle = { at: string; first: string | null; people: Friend[] };
 /** `more`: how many companies I do not check yet, where they know several people. */
 export type Network = { at: string; total: number; companies: { name: string; people: string[] }[]; more: number };
 

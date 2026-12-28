@@ -31,6 +31,10 @@ const same = (a, b) => ['exact', 'strong'].includes(matchCompany(a, b));
 /** Two names `matchCompany` calls the same share one of these, so thousands of people can be looked up instead of compared one by one. */
 const keysOf = ({ key, distinctive }) => [key && `is ${key}`, distinctive.length && `has ${[...new Set(distinctive)].sort().join(' ')}`].filter(Boolean);
 
+/** The people who have seen their work, whom they named themselves, each with the note to them (circle.mjs). */
+export const circleFile = (root) => file(root, 'circle.json');
+export const loadCircle = (root) => readJson(circleFile(root)) ?? [];
+
 /** Read again only when the file changes: every company page and the whole job list ask. `at`: the people by the keys of where they work. */
 let read = { stamp: '', connections: [], at: new Map() };
 function loadConnections(root) {
@@ -73,10 +77,12 @@ const closest = (a, b) => ['refer', 'hire', null].indexOf(canOf(a)) - ['refer', 
 export const personKey = (name) => name.split(',')[0].normalize('NFKD').replace(/(\p{Script=Latin})\p{M}+/gu, '$1').normalize('NFC').toLowerCase().replace(/[\s.]+/g, ' ').trim();
 const HISTORY = /^(internal-referral|interviewer)$/;
 
-/** For many companies at once: gives the people they know at one from `loadCompanies`, each once, whoever can help most first. None at a client, or where they work now. */
+/** For many companies at once: gives the people they know at one from `loadCompanies`, each once, whoever has seen their work first (`how`), then whoever can help most. None at a client, or where they work now. */
 function knower(root) {
   const at = loadConnections(root) ? read.at : new Map();
   const mine = currentEmployers(root).map(companyTokens);
+  // Somebody who was only named to them is nobody they know yet.
+  const friends = loadCircle(root).filter(({ company, how }) => company && how).map((friend) => ({ ...friend, tokens: companyTokens(friend.company) }));
   return ({ name, also = [], client, people = [] }) => {
     const names = [name, ...also].map(companyTokens);
     if (client || names.some((tokens) => mine.some((other) => same(tokens, other)))) return [];
@@ -86,7 +92,8 @@ function knower(root) {
     const add = (person) => { const key = personKey(person.name); if (!known.has(key)) known.set(key, person); };
     for (const { name: who, title, linkedin, connectedOn } of connected) add({ name: who, title, link: /^https:\/\//.test(linkedin) ? linkedin : '', since: connectedOn });
     for (const { name: who, type, title, link } of people) if (HISTORY.test(type)) add({ name: who, title, link, since: null });
-    return [...known.values()].sort(closest);
+    for (const { name: who, how } of friends.filter(({ tokens }) => names.some((other) => same(tokens, other)))) known.set(personKey(who), { name: who, title: '', link: '', since: null, ...known.get(personKey(who)), how });
+    return [...known.values()].sort((a, b) => Number(Boolean(b.how)) - Number(Boolean(a.how)) || closest(a, b));
   };
 }
 
@@ -101,7 +108,7 @@ export function knownAt(company, root = getCallbackRoot()) {
 
 /** The names of the people they know where each job is, by the job's id. A job with nobody is not in it. */
 export function knownByJob(jobs, root = getCallbackRoot()) {
-  if (!loadConnections(root) && !/\t(internal-referral|interviewer)\t/.test(readText(file(root, 'contacts.tsv')))) return new Map();
+  if (!loadConnections(root) && !loadCircle(root).length && !/\t(internal-referral|interviewer)\t/.test(readText(file(root, 'contacts.tsv')))) return new Map();
   const known = knower(root);
   return new Map(loadCompanies(jobs, root).filter((company) => company.jobs.length).flatMap((company) => {
     const names = known(company).map((person) => person.name);
@@ -163,7 +170,7 @@ const LEADS_TO = { view: 'talk', hello: 'ask', talk: 'ask', ask: 'thanks', thank
 /** How long someone gets to answer, or to put in a word. A referral mostly counts when it comes before the application. */
 export const GIVE_THEM = 3;
 /** Nobody is asked about a message older than this. */
-const STILL_FRESH = 21;
+export const STILL_FRESH = 21;
 /** Connected longer ago than this, they may not have spoken for years. */
 const LONG_AGO = 2 * 365;
 
@@ -178,6 +185,14 @@ export const placeOf = (id) => id.slice(id.indexOf(', ') + 2);
 export const placesAsked = (root) => new Set(Object.entries(loadAsks(root)).filter(([, draft]) => draft.sent || draft.last).map(([id]) => placeOf(id)));
 /** The day the last message went out to someone they know at each company, or came back from there, by the company's key. */
 export const wroteThere = (root) => new Map(Object.entries(loadAsks(root)).map(([id, { sent, said, at, last }]) => [placeOf(id), [sent, said && localToday(new Date(at)), last?.sent].filter(Boolean).sort().at(-1)]).filter(([, day]) => day).sort(([, a], [, b]) => a.localeCompare(b)));
+/** The first day a message went out to somebody they know at each company, by the company's key. */
+export function firstWroteThere(root) {
+  const keyOf = loadNameBook(root);
+  const days = new Map();
+  const threads = [...Object.entries(loadAsks(root)).map(([id, draft]) => [placeOf(id), draft]), ...loadCircle(root).map(({ company, draft }) => [keyOf(company), draft])];
+  for (const [place, newest] of threads) for (let draft = place ? newest : null; draft; draft = draft.last) if (draft.sent && !(days.get(place) <= draft.sent)) days.set(place, draft.sent);
+  return days;
+}
 const longAgo = (since) => !since || plus(since, LONG_AGO) <= localToday();
 /** "Noor", or null when it does not read like a first name. */
 export const firstName = (name) => String(name ?? '').split(/[\s,]+/)[0].match(/^\p{Lu}[\p{L}'’-]+$/u)?.[0] ?? null;

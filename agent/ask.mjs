@@ -8,6 +8,7 @@ import { parseContacts } from '../engine/contacts.mjs';
 import { localToday } from '../engine/lib/local-today.mjs';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
 import { applicationsNow } from './applications.mjs';
+import { toWriters } from './before.mjs';
 import { toSettle, untrue } from './claims.mjs';
 import { askClaude } from './claude.mjs';
 import { companyNamed, emptyCompany, loadCompanies } from './companies.mjs';
@@ -15,7 +16,7 @@ import { bannedPhrase, plainPauses, problems } from './grounding.mjs';
 import { loadPost } from './job-reads.mjs';
 import { loadJobs, viewOf } from './jobs.mjs';
 import { readText } from './kits.mjs';
-import { idOf, keepAsk, knownAt, loadAsks, personKey, stepOf, whatFollows } from './network.mjs';
+import { idOf, keepAsk, knownAt, loadAsks, loadCircle, personKey, stepOf, whatFollows } from './network.mjs';
 import { forbiddenPhrases, hidePrivatePay, neverSay, privatePay, profileSections, TEMPLATE, voice, whyLooking, yearsOfExperience } from './person.mjs';
 import { dayWords } from './timeline.mjs';
 import { knownOf, theirWords } from './told.mjs';
@@ -31,7 +32,7 @@ async function jobAt(company, n, root) {
   const best = jobs.filter((job) => known.jobs.includes(job.id) && ['best', 'stretch', 'applied'].includes(viewOf(job))).sort((a, b) => (b.score ?? 0) - (a.score ?? 0))[0];
   const row = applications.find((entry) => (n ? entry.n === String(Number(n)) : entry.job_id === best?.id));
   if (!row) return best ? { ...best, applied: null } : null;
-  return { id: row.job_id, url: row.url, title: row.title, applied: ['ready', 'looked'].includes(row.stage) ? null : row.applied === row.date ? 'They have applied.' : `They applied on ${dayWords(row.applied)}.` }; // `date` is the day of the study
+  return { n: row.n, id: row.job_id, url: row.url, title: row.title, applied: ['ready', 'looked'].includes(row.stage) ? null : row.applied === row.date ? 'They have applied.' : `They applied on ${dayWords(row.applied)}.` }; // `date` is the day of the study
 }
 
 const text = { type: 'string' };
@@ -48,7 +49,7 @@ const WANTS_REFERRAL = /\b(?:refer|recommend) me\b|\bask\b[^.!?\n]*\breferral\b/
 const REMINDER_WORDS = 70;
 
 /** Everything they have sent this person, oldest first, with what came back. `answer`: what they said to the last one. */
-function soFar(before, answer) {
+export function soFar(before, answer) {
   const sent = [];
   for (let draft = before; draft; draft = draft.last) sent.unshift(draft);
   return sent.map((draft, i) => `They wrote on ${draft.sent}:\n${draft.message}\n\nWhat came back: ${(sent[i + 1] ? sent[i + 1].said : answer) || 'no answer.'}`).join('\n\n');
@@ -71,8 +72,10 @@ export async function writeAsk({ company, name, how = '', last = null, n = null,
   const them = hidePrivatePay([whyLooking(root), profileSections(['Claims To Keep Out'], root), knownOf(root)].join('\n\n'), root);
   const facts = theirWords(them);
   const stage = !job ? 'There is no open job there right now.' : `The job: ${job.title} at ${company}. ${job.applied ?? 'They have not applied yet.'}`;
-  const talked = before ? soFar(before, said.trim()) : '';
-  const prompt = `To: ${person.name}${person.title ? `, ${person.title}` : ''} at ${company}.\nThis message: ${KIND[step]}${remind ? ' It is a reminder, because the last one got no answer.' : ''}\n${stage}\n\n<how_they_know_each_other>\n${known || `Connected on LinkedIn. ${before ? 'They had never talked before these messages.' : 'They have never really talked.'}`}\n</how_they_know_each_other>${talked && `\n\n<so_far>\n${talked}\n</so_far>`}\n\n<post>\n${(job?.id && loadPost(job.id, root) || '').slice(0, 9000)}\n</post>`;
+  // With no job in sight they may have written to a friend already (circle.mjs), and this message goes on from there.
+  const note = loadCircle(root).find((friend) => personKey(friend.name) === personKey(name))?.draft;
+  const talked = before ? soFar(before, said.trim()) : note ? soFar(note.sent ? note : note.last, note.sent ? '' : note.said) : '';
+  const prompt = `To: ${person.name}${person.title ? `, ${person.title}` : ''} at ${company}.\nThis message: ${KIND[step]}${remind ? ' It is a reminder, because the last one got no answer.' : ''}\n${stage}\n\n<how_they_know_each_other>\n${known || `Connected on LinkedIn. ${before ? 'They had never talked before these messages.' : 'They have never really talked.'}`}\n</how_they_know_each_other>${talked && `\n\n<so_far>\n${talked}\n</so_far>`}${toWriters(company, root, { n: job?.n, ids: job ? [job.id] : [] })}\n\n<post>\n${(job?.id && loadPost(job.id, root) || '').slice(0, 9000)}\n</post>`;
   const theirs = `${known} ${talked}`;
   const about = { own: `${facts}\n${known}`, said: `${facts} ${theirs} ${stage}`, given: `${facts} ${prompt}`, links: theirs, typed: theirs, secret: privatePay(root), company, to: `${job?.title ?? ''} ${name}`, root };
   const written = await ask({

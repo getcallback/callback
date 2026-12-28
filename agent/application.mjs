@@ -7,6 +7,7 @@ import { getCallbackRoot } from '../engine/path-resolver.mjs';
 import { untrue } from './claims.mjs';
 import { askClaude } from './claude.mjs';
 import { sameCompany, whoHires } from './companies.mjs';
+import { toWriters } from './before.mjs';
 import { formQuestions } from './form.mjs';
 import { bannedPhrase, employerLinks, flat, leakedPay, plainPauses, problems, repeatedRun, within } from './grounding.mjs';
 import { pageText } from './cv-text.mjs';
@@ -203,7 +204,7 @@ export async function writeApplication({ job, post, evaluation, research, page =
   const said = JSON.stringify([wish, now]);
   const own = questions.map((question) => mine(question, { evaluation, company: job.company, said }));
   const permit = () => permitWords(evaluation.where, readProfile().location);
-  const given = `<post>\n${post}\n</post>\n\n${forWriter(evaluation, research)}${withPage(page)}`;
+  const given = `<post>\n${post}\n</post>\n\n${forWriter(evaluation, research)}${withPage(page)}${toWriters(job.company, getCallbackRoot(), { n: job.n ? String(Number(job.n)) : null, ids: job.ids ?? [job.id ?? job.job_id] })}`;
   const task = `${now ? `<application_now>\n${JSON.stringify(now)}\n</application_now>\n\n` : ''}Write the application for ${job.title} at ${whoHires(job.company)}, ${job.place}.\n\n<questions>\n${listed(questions, own)}\n</questions>${noLetter ? '\n\nThis form has no place for a letter, so the employer reads only the answers.' : ''}${wish ? `\n\nThe engineer asked for this change: ${wish}${now ? '\nStart from <application_now>, which holds their own edits. Change only what they asked for.' : ''}` : ''}`;
   const written = await ask({
     task: 'write', schema: wish ? REWRITE_SCHEMA : APPLICATION_SCHEMA, prompt: `${given}${now ? '' : used.text}\n\n${task}${underThem(questions)}`, retries: 3,
