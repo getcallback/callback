@@ -195,7 +195,7 @@ export function argsIn(definition) {
   }
   const [, line = ""] = definition.match(/^ExecStart=(.*)$/m) ?? [];
   const words = [...line.matchAll(/"((?:[^"\\]|\\.)*)"/g)].slice(1);
-  return words.map(([, word]) => word.replace(/%%/g, "%").replace(/\$\$/g, "$$").replace(/\\(.)/g, "$1"));
+  return words.map(([, word]) => word.replace(/%%/g, "%").replace(/\$(\$)/g, "$1").replace(/\\(.)/g, "$1"));
 }
 
 /** Where each platform keeps the definition the installer writes. */

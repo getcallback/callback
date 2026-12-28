@@ -112,7 +112,8 @@ test('a picture built to be slow to read is read quickly', () => {
 test('a site that refuses software is never opened, even when another site sends us there', async (t) => {
   const asked = [];
   t.mock.method(globalThis, 'fetch', async (url) => {
-    if (String(url).endsWith('/robots.txt')) return new Response(url.includes('example.org') ? 'User-agent: *\nDisallow: /' : null, { status: url.includes('example.org') ? 200 : 404 });
+    const closed = new URL(url).hostname === 'example.org';
+    if (String(url).endsWith('/robots.txt')) return new Response(closed ? 'User-agent: *\nDisallow: /' : null, { status: closed ? 200 : 404 });
     asked.push(url);
     return new Response(null, { status: 302, headers: { location: 'https://www.linkedin.com/company/acme' } });
   });
