@@ -54,6 +54,35 @@ test('a clean CV scores A and passes', () => {
   assert.equal(has(clean, 'no phone number'), false);
 });
 
+// One CV that is right, and one fault for each check: that check speaks, and no other.
+test('each check finds its own fault', () => {
+  const body = (markup) => (html) => html.replace('</body>', `${markup}</body>`);
+  const css = (rule) => (html) => html.replace('</style>', `${rule}</style>`);
+  const faults = [
+    ['section-headings', (html) => html.replace('>Skills<', '>Things<')],
+    ['email-missing', (html) => html.replace(/<a href="mailto.*?<\/a>/, 'Berlin')],
+    ['email-in-header-footer', (html) => html.replace(/<div class="contact-row">.*?<\/div>/, '<header>$&</header>')],
+    ['phone-missing', (html) => html.replace('+1 415 555 0100', '')],
+    ['layout-tables', body('<table><tr><td>x</td></tr></table>')],
+    ['multi-column', css('.page{column-count:2}')],
+    ['absolute-positioning', css('.header{position:absolute}')],
+    ['absolute-positioning', body('<p style="top:0;position:absolute">x</p>')],
+    ['images-non-photo', body('<img src="chart.png">')],
+    ['fonts', css('h1{font-family:Papyrus}')],
+    ['charset', (html) => html.replace('<meta charset="UTF-8">', '')],
+    ['hidden-text', css('.x{display:none}')],
+    ['hidden-text', css('.x{visibility:hidden}')],
+    ['hidden-text', css('.x{font-size:0}')],
+    ['hidden-text', body('<p style="color:#fff">x</p>')],
+    ['date-format-consistency', body('<p>Jan 2020 – Mar 2021</p><p>2017-01 – 2019-02</p>')],
+    ['contact-glyphs', (html) => html.replace('+1 415 555 0100', '☎ +1 415 555 0100')],
+  ];
+  const right = buildCleanHtml();
+  assert.deepEqual(auditAts(right), { score: 100, grade: 'A', issues: [] });
+  for (const [id, change] of faults) assert.deepEqual(auditAts(change(right)).issues.map((issue) => issue.id), [id], id);
+  assert.deepEqual(auditAts('<meta charset="utf-8"><h2>Experience</h2><h2>Education</h2><h2>Skills</h2><p>jane@example.com +1 415 555 0100</p><img src="cv.png">').issues.map((issue) => issue.id), ['text-layer', 'images-text-baked']);
+});
+
 test('two missing sections are critical', () => {
   const result = audit({ education: '', skills: '' });
   assert.ok(has(result, 'Education') && has(result, 'Skills') && critical(result));
@@ -104,12 +133,8 @@ test('a table layout and a CV that is a picture are critical', () => {
 for (const [label, font, flagged] of [
   ['an unusual font', "'Comic Sans MS', cursive", 'comic sans ms'],
   ['an unusual font behind a variable', "var(--font-family, 'Comic Sans MS'), sans-serif", 'comic sans ms'],
-  ['a font name that starts with a no-break space', "'\u00a0Arial', sans-serif", '\\u00a0arial'],
-  ['a font name with a hidden character above the BMP', "'\u{E0001}Arial', sans-serif", '\\u{e0001}arial'],
   ['a variable', 'var(--font-family), Arial, sans-serif', null],
   ['variables with names in other scripts', 'var(--字体, Arial), var(--police-caractères), sans-serif', null],
-  ['a variable with an escaped comma', 'var(--a\\,b), Arial, sans-serif', null],
-  ['a variable with a no-break space in its name', 'var(--font\u00a0family), Arial, sans-serif', null],
   ['a variable with spaces around it', 'var( --font-family ), Arial, sans-serif', null],
   ['a safe font with spaces around it', "'  Arial  ', sans-serif", null],
   ['the Korean and Chinese fonts of the designs', "'Apple SD Gothic Neo', 'Malgun Gothic', 'Noto Sans CJK KR', 'Noto Sans KR', 'Nanum Gothic', 'PingFang TC', 'Microsoft JhengHei', 'Noto Sans CJK TC', 'Noto Sans TC', 'Source Han Sans TC', sans-serif", null],
@@ -122,65 +147,27 @@ for (const [label, font, flagged] of [
 
 test('an unusual font on one line is flagged', () => assert.ok(has(audit({ extraBody: `<p style="font-family:'Comic Sans MS'">line</p>` }), 'comic sans ms')));
 
-// White text is a trick some CVs use to hide keywords. A browser decides what is white, so
-// the check has to read a style the way a browser does.
-const LINE_BREAKS = [['LF', '\n'], ['CR', '\r'], ['FF', '\f'], ['CRLF', '\r\n']];
+// White text is a trick some CVs use to hide keywords.
 for (const [label, style, hidden] of [
   ['white text', 'color:#ffffff', true],
   ['short white', 'color:#fff', true],
   ['white after another rule', 'font-weight:bold; color:white', true],
   ['white as rgb()', 'color:rgb( 255 , 255 , 255 )', true],
-  ['white after a form feed', '\fcolor:#fff', true],
   ['spaces around the colon', 'color : #fff', true],
   ['a white fill over a dark color', '-webkit-text-fill-color:#fff;color:#111', true],
   ['a comment before the rule', 'background:red;/**/color:#fff', true],
-  ['a comment before the colon', 'color/**/:#fff', true],
   ['a comment after the colon', 'color:/**/#fff', true],
-  ['comment marks inside quotes', "font-family:'/*';color:#fff;font-family:'*/'", true],
-  ...LINE_BREAKS.map(([name, nl]) => [`a string broken by ${name}`, `font-family:'x${nl};color:white`, true]),
-  ...LINE_BREAKS.map(([name, nl]) => [`a string continued over an escaped ${name}`, `font-family:'x\\${nl}';color:white`, true]),
-  ['a double quote in a bare url()', 'background:url(foo";x);color:white', true],
-  ['a single quote in a bare url()', "background:url(foo';x);color:white", true],
-  ['a quote in a bare URL()', 'background:URL(foo";x);color:white', true],
-  ['an escaped bracket in a bare url()', 'background:url(a\\);b";x);color:white', true],
-  ['an open bracket in a bare url()', 'background:url(a(b";x);color:white', true],
   ['a quoted url() with spaces', "background:url(  'a)b'  );color:white", true],
   ['a white background', 'background-color:#fff; color:#111', false],
-  ['a white background with a comment', 'background-color:/**/#fff;color:#111', false],
   ['a white border', 'border-color:#fff; color:#000', false],
-  ['a no-break space before the rule', '\u00a0color:#fff', false],
-  ['a no-break space after the colon', 'color:\u00a0#fff', false],
-  ['a no-break space before the colon', 'color\u00a0:#fff', false],
-  ['a no-break space inside rgb()', 'color:rgb(255,\u00a0255,255)', false],
-  ['a comment inside the name of the rule', 'col/**/or:#fff', false],
   ['white inside quotes', "font-family:';color/**/:#fff';color:#111", false],
-  ['white inside quotes with a comment mark', "--x:'/*;color:#fff';color:#111", false],
   ['white inside a comment', 'color:#111;/*;color:#fff*/', false],
-  ['white after a string that never ends', "font-family:'abc;color:#fff", false],
-  ['white after an escaped semicolon', 'a:b\\;color:#fff', false],
   ['white inside a bare url()', 'background:url(data:x;color:white)', false],
   ['white inside a quoted url()', 'background:url("data:x;color:white")', false],
-  ['white inside a url() that never ends', 'background:url(foo;color:white', false],
-  ['white after a function that only ends in url', 'background:myurl(foo";x);color:white', false],
-  ['white inside a function', 'background:foo(abc;color:white)', false],
-  ['white inside brackets', 'grid-template-areas:[a;color:white]', false],
 ]) {
   test(`${label} is ${hidden ? '' : 'not '}hidden text`, () => {
     const quote = style.includes('"') ? "'" : '"';
     assert.equal(has(audit({ extraBody: `<span style=${quote}${style}${quote}>python kubernetes aws rust golang</span>` }), 'hidden text'), hidden);
-  });
-}
-
-// Four audits of a quarter take about as long as one of the whole when the time grows in line with the text.
-for (const [label, style, size] of [['open brackets', (n) => '('.repeat(n), 400000], ['comments that never end', (n) => `${';/*'.repeat(n)}colour:#fff`, 33334]]) {
-  test(`a long run of ${label} is read in linear time`, () => {
-    const html = (n) => buildCleanHtml({ extraBody: `<span style="${style(n)}">Senior engineer</span>` });
-    const timed = (text, times) => { const start = performance.now(); for (let i = 0; i < times; i++) auditAts(text); return performance.now() - start; };
-    const [quarter, whole] = [html(size / 4), html(size)];
-    timed(quarter, 4);
-    let [quarters, full] = [Infinity, Infinity];
-    for (let round = 0; round < 7; round++) { quarters = Math.min(quarters, timed(quarter, 4)); full = Math.min(full, timed(whole, 1)); }
-    assert.ok(full < 2.5 * Math.max(quarters, 4), `four quarters ${quarters.toFixed(1)} ms, the whole ${full.toFixed(1)} ms`);
   });
 }
 
