@@ -116,7 +116,7 @@ export function Reading({ view, act, busy, error, onAnother }: { view: Meeting; 
             {!(told && view.problem.more) && <Button variant={view.problem.final ? "primary" : "ghost"} onClick={() => onAnother("file")}>{told ? "Change what I told you" : "Use another file"}</Button>}
           </div>}
         </>
-      ) : error ? <Note kind="problem" title={error} className="mt-4" /> : <p role="status" className="mt-3 text-pretty text-quiet"><Takes seconds={20} /></p>}
+      ) : error ? <Note kind="problem" title={error} className="mt-4" /> : <p data-said className="mt-3 text-pretty text-quiet"><Takes seconds={20} /></p>}
       <Steps steps={steps} stopped={view.problem !== null} />
     </>
   );

@@ -85,7 +85,7 @@ export function RouteProgress() {
   return (
     <>
       <div className="sr-only" role="status" aria-live="polite">
-        {state === "loading" ? "Loading page" : said}
+        {[state === "loading" && "Loading page.", said].filter(Boolean).join(" ")}
       </div>
       <div aria-hidden="true" className="pointer-events-none fixed inset-x-0 top-0 z-[100] h-[2px]">
         <div data-state={state} className="route-bar h-full w-full rounded-r-full" />

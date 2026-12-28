@@ -139,7 +139,8 @@ export function LookWider() {
       <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2">
         {/* One button for both, so it keeps the focus. */}
         <Button variant="secondary" aria-disabled={stopping || undefined} onClick={stopping ? undefined : live ? stop : async () => setProblem(await askAgent("wider", SUBJECT, "Looking at more companies"))}>{stopping ? "Stopping" : live ? "Stop looking" : "Look at more companies"}</Button>
-        <p role="status" className="text-sm text-quiet">{live ? item.step ?? "I will start in a moment" : item?.stopped ? item.error : item?.status === "waiting" ? waitWords(item.error) : found === null ? "" : found ? `Last time I found ${found} new ${found === 1 ? "job" : "jobs"}.` : "Last time I found nothing new."}{found !== null && item?.result?.note ? ` ${item.result.note}` : ""}</p>
+        {/* It counts while I look. That is said once, when it begins, and not at every number. */}
+        <p role="status" className="text-sm text-quiet">{live ? <span data-said aria-live="off">{item.step ?? "I will start in a moment"}</span> : item?.stopped ? item.error : item?.status === "waiting" ? waitWords(item.error) : found === null ? "" : found ? `Last time I found ${found} new ${found === 1 ? "job" : "jobs"}.` : "Last time I found nothing new."}{found !== null && item?.result?.note ? ` ${item.result.note}` : ""}</p>
       </div>
       {(problem ?? (item?.status === "failed" && !item.stopped ? item.error : null)) && <Note kind="problem" title={problem ?? item?.error ?? ""} className="mt-3" />}
     </section>

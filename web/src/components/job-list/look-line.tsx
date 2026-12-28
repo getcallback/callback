@@ -21,7 +21,8 @@ export function LookLine({ looking, looked, problem }: { looking: Work | undefin
   const failed = problem ?? (asked?.status === "failed" && !asked.stopped ? asked.error ?? "I could not look for new jobs. Try again." : null);
   return (
     <div role="status" className="mt-1 text-xs text-quiet">
-      {looking ? <p>{looking.status === "queued" ? "I look for new jobs as soon as I finish what I am doing" : looking.step ?? "Starting"}. You can leave this page.</p>
+      {/* It counts while I look. That is said once, when it begins, and not at every number. */}
+      {looking ? <p data-said aria-live="off">{looking.status === "queued" ? "I look for new jobs as soon as I finish what I am doing" : looking.step ?? "Starting"}. You can leave this page.</p>
         : asked?.status === "waiting" ? <p><Said>{`${asked.error} ${/signed out/.test(asked.error ?? "") ? "Sign in, and I go on looking by myself." : `I go on looking ${whenBack(asked.error)}.`}`}</Said></p>
         : <>
           {failed && <p className="font-medium text-problem"><Said>{failed}</Said></p>}

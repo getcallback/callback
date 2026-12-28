@@ -65,7 +65,7 @@ export function TestReply({ application, kit, people, writing }: { application: 
     <div className="max-w-reading">
       <h3 className="mb-3 text-lg font-semibold">{TEST_REPLY}</h3>
       {reply ? <Send key={reply.at} application={application} replies={kit.replies} message={reply} people={people} main={false} name={TEST_REPLY} />
-        : writing ? <p role="status" className="text-quiet">I am writing it now. It takes about half a minute.</p>
+        : writing ? <p data-said data-wait className="text-quiet">I am writing it now. It takes about half a minute.</p>
         : <SentToday application={application} test />}
     </div>
   );

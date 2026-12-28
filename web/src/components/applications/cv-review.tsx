@@ -53,7 +53,7 @@ export function CvReview({ review, jobId, company, n, told }: { review: Review; 
       )}
       <p className="mt-4 text-sm"><span className="font-semibold">Their first question:</span> {review.first_question}</p>
       {failed && <Note kind="problem" title={failed} className="mt-4" />}
-      {review.kept ? <p role="status" className="mt-6">I wrote the page again for these doubts. It did not read better, so I kept this one. To change a line yourself, open the CV.</p>
+      {review.kept ? <p data-said className="mt-6">I wrote the page again for these doubts. It did not read better, so I kept this one. To change a line yourself, open the CV.</p>
         : review.doubts.some((d) => !d.needs_fact) && <Button variant="secondary" className="mt-6" onClick={improve} disabled={writing}>{writing ? "Improving the CV" : "Improve the CV"}</Button>}
     </div>
   );

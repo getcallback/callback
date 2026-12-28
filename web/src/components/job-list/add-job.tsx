@@ -163,14 +163,13 @@ export function AddJob({ newHere }: { newHere: boolean }) {
           <h2 id="add-job-title" className="text-lg font-semibold">Add a job</h2>
           <Button variant="ghost" size="icon" aria-label="Close" onClick={() => dialog.current?.close()} className="-my-2 -mr-2"><X aria-hidden className="size-5" /></Button>
         </div>
+        {/* While a dialog is open, a screen reader hears nothing of the page behind it. So it has a status of its own. */}
+        <p role="status" className={running ? "mb-1 font-medium" : "sr-only"}>{running && (item?.step ?? "Starting")}</p>
         {newHere ? <>
           <p>I need your CV before I can tell you how well a job fits you.</p>
           <Link href="/start" className={buttonVariants()}>Give me your CV</Link>
         </> : running ? (
-          <div role="status" className="space-y-1">
-            <p className="font-medium">{item?.step ?? "Starting"}</p>
-            <p className="text-sm text-quiet">You can close this and I will continue. What I find shows up in your list when I have read it.</p>
-          </div>
+          <p className="text-sm text-quiet">You can close this and I will continue. What I find shows up in your list when I have read it.</p>
         ) : <>
           {item?.status === "waiting" && <Note title={item.error!} action={<SwitchAccount />}>I will add this job {whenBack(item.error)}.</Note>}
           {problem && <Note kind={second ? "plain" : "problem"} title={second ? "I need the text of this one." : "I could not add this one."}>{problem}</Note>}
