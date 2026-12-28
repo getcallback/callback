@@ -1,27 +1,12 @@
-// tests/fact-gate-missing-config.test.mjs — a fact gate with no config loaded
-// must not look like a fact gate that ran and found nothing.
-//
-// config/cv-facts.json is optional and absent from a fresh clone, and its
-// forbidden_phrases/warn_phrases are the only phrase-level guard the module
-// has. loadConfig() returned the empty shape for a missing file, so the two
-// states produced a byte-identical clean result and every render reported the
-// gate as passing — including the renders of a claim that had been
-// deliberately quarantined.
-//
-// Deliberately a warning, never a failure: a user who never wrote a
-// cv-facts.json is in a normal state. The assertions below pin the
-// distinction, not a verdict change.
-//
-// Run:  node tests/test-all.mjs --only fact-gate-missing-config
+// tests/fact-gate-missing-config.test.mjs: a fact gate with no config/cv-facts.json must not look like one
+// that ran clean. It warns and does not fail: having no config is normal.
 
 import { pass, fail, ROOT, NODE } from './helpers.mjs';
 import { mkdtempSync, writeFileSync, rmSync, readFileSync } from 'fs';
 import { spawnSync } from 'child_process';
 import { join } from 'path';
 import { tmpdir } from 'os';
-// Namespace import on purpose: a named import of a not-yet-existing export is a
-// SyntaxError at link time, which kills the whole suite before a single
-// assertion runs and reports one opaque failure instead of the real set.
+// Namespace import: a missing named export would stop the whole file from loading.
 import * as factGate from '../engine/verify-cv-facts.mjs';
 
 const { loadFactConfig, verifyFacts } = factGate;
@@ -38,7 +23,6 @@ try {
   writeFileSync(presentConfig, JSON.stringify({ allow_metrics: [], allow_facts: [], forbidden_phrases: [], warn_phrases: [] }));
   writeFileSync(target, '<html><body><p>Improved reliability for 25 users.</p></body></html>');
 
-  // 1. loadFactConfig reports existence separately from content.
   if (typeof loadFactConfig !== 'function') {
     fail('loadFactConfig is not exported — callers have no way to tell a disabled gate from a clean one');
   } else {
@@ -56,7 +40,6 @@ try {
       fail(`loadFactConfig mis-reported an existing config: ${JSON.stringify(present)}`);
     }
 
-    // Validation must survive the shape change — a malformed config is still an error.
     const malformed = join(tmp, 'malformed.json');
     writeFileSync(malformed, JSON.stringify({ forbidden_phrases: 'not-an-array' }));
     try {
@@ -71,8 +54,7 @@ try {
     }
   }
 
-  // 2. The distinction the issue is about: disabled vs ran-clean must not be
-  //    the same result object.
+  // 2. "Disabled" and "ran clean" must not be the same result.
   const ranClean = verifyFacts('Improved reliability for 25 users.', { sourcePaths: [source], configPath: presentConfig });
   const disabled = verifyFacts('Improved reliability for 25 users.', { sourcePaths: [source], configPath: missingConfig });
   if (JSON.stringify(ranClean) === JSON.stringify(disabled)) {
@@ -86,14 +68,12 @@ try {
     fail(`verifyFacts did not surface configMissing (disabled=${JSON.stringify(disabled.configMissing)}, ran-clean=${JSON.stringify(ranClean.configMissing)})`);
   }
 
-  // 3. A warning, not a failure: the verdict is untouched.
   if (disabled.verdict === 'pass') {
     pass('a missing config stays a warning — the verdict is not downgraded');
   } else {
     fail(`a missing config changed the verdict to ${disabled.verdict} — it must stay advisory`);
   }
 
-  // 4. The CLI render path says so out loud, and still exits 0.
   const cli = (configPath) => spawnSync(NODE, [
     join(ROOT, 'engine/verify-cv-facts.mjs'), target, '--source', source, '--config', configPath,
   ], { cwd: tmp, encoding: 'utf-8', timeout: 30_000 });
@@ -126,9 +106,7 @@ try {
     fail(`--json did not carry configMissing:true (stdout: ${JSON.stringify(cliJson.stdout)})`);
   }
 
-  // 5. The two document render paths surface it too. Asserted at source level:
-  //    both gate calls sit behind a Playwright import, so exercising them here
-  //    would mean rendering a real PDF to test one console line.
+  // 5. Checked in the source: running this path means rendering a real PDF.
   for (const script of ['engine/generate-pdf.mjs']) {
     const src = readFileSync(join(ROOT, script), 'utf-8');
     if (/configMissing[\s\S]{0,200}?console\.(warn|error)/.test(src)) {

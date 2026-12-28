@@ -1,9 +1,4 @@
-// tests/verify-cv-facts-visibility.test.mjs — cv.md entries marked
-// `<!-- visibility: hidden -->` or `<!-- visibility: ask -->` are no evidence,
-// and a document that names one is blocked; an ask-first entry is allowed once
-// the run names it.
-//
-// Run:  node --test tests/verify-cv-facts-visibility.test.mjs
+// A cv.md entry marked `visibility: hidden` or `ask` is no evidence, and a document that names one is blocked.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -103,7 +98,6 @@ test('an ask-first entry blocks until the run names it', () => {
 test('approving an ask-first entry never approves a hidden one', () => {
   withSources((check) => {
     assert.throws(() => check(ul('Harbor Scanner'), { allowAsk: ['harbor-scanner'] }), /--allow-ask=harbor-scanner names a hidden entry/);
-    // Approving the ask-first entry leaves the hidden one blocked.
     const result = check(ul('Harbor Scanner'), { allowAsk: ['pantry-jar'] });
     assert.ok(kinds(result).includes('hidden:Harbor Scanner'));
   });
@@ -125,7 +119,6 @@ test('a closing # run needs a space before it, so "C#" keeps its name', () => {
   assert.deepEqual(withheldEntries('### C#\n<!-- visibility: hidden -->\n').map((e) => [e.id, e.title]), [['c', 'C#']]);
   assert.deepEqual(withheldEntries('### Closed heading ##\n<!-- visibility: hidden -->\n').map((e) => e.title), ['Closed heading']);
   withSources((check) => {
-    // A withheld "C#" must not block every CV that says "C".
     const md = '### C#\n<!-- visibility: hidden -->\n- A C# tool\n';
     assert.equal(withheldEntryClaims(ul('Wrote C code daily'), withheldEntries(md)).length, 0);
     assert.equal(withheldEntryClaims(ul('Built it in C#'), withheldEntries(md)).length, 1);
@@ -145,7 +138,6 @@ test('an --allow-ask id that names nothing, a hidden entry, or two entries stops
     const target = ul('Built a weather dashboard in React used by 1,200 people');
     assert.throws(() => check(target, { allowAsk: ['pantry-jr'] }), /--allow-ask=pantry-jr names no ask-first entry/);
     assert.throws(() => check(target, { allowAsk: ['harbor-scanner'] }), /names a hidden entry/);
-    // One bad id stops the run even next to a good one, and every bad id is named.
     assert.throws(() => check(target, { allowAsk: ['pantry-jar', 'pantry-jr', 'harbr'] }), (err) => /pantry-jr/.test(err.message) && /harbr/.test(err.message) && !/=pantry-jar /.test(err.message));
     assert.equal(check(target, { allowAsk: ['pantry-jar'] }).verdict, 'pass');
   });
@@ -158,7 +150,6 @@ test('an --allow-ask id that names nothing, a hidden entry, or two entries stops
 test('a fence inside an HTML comment does not hide the headings after it', () => {
   const md = '<!-- old notes ``` -->\n### Harbor Scanner\n<!-- visibility: hidden -->\n- x\n<!--\n```\n-->\n### Pantry Jar\n<!-- visibility: ask -->\n';
   assert.deepEqual(withheldEntries(md).map((e) => e.id), ['harbor-scanner', 'pantry-jar']);
-  // A heading inside a comment is not an entry.
   assert.deepEqual(withheldEntries('<!--\n### Ghost\n-->\n<!-- visibility: hidden -->\n'), []);
 });
 
@@ -167,7 +158,7 @@ test('names match after the PDF punctuation fold, and an employer heading matche
   const kindsOf = (text) => withheldEntryClaims(ul(text), entries).map((c) => c.id);
   assert.deepEqual(kindsOf('Built Harbor-Scanner'), ['harbor-scanner']);
   assert.deepEqual(kindsOf('Engineer at TechFin Corp'), ['techfin-corp-austin-tx']);
-  // A single hyphen is not a separator: "Python" alone does not name "Python - Data tool".
+  // A single hyphen is not a separator.
   assert.deepEqual(kindsOf('Five years of Python'), []);
 });
 
@@ -194,7 +185,6 @@ test('only an employment entry matches by its employer; a project matches by its
   assert.deepEqual(idsOf('Python'), []);
   assert.deepEqual(idsOf('Built Python -- Data tool'), ['python-data-tool']);
   assert.deepEqual(idsOf('Gamma'), []);
-  // End to end: the Skills section lists Python, so a CV that lists it passes.
   withSources((check, dir) => {
     writeFileSync(join(dir, 'cv.md'), md);
     assert.equal(check(ul('Python')).verdict, 'pass');
@@ -203,7 +193,6 @@ test('only an employment entry matches by its employer; a project matches by its
 });
 
 test('a fence whose info string holds <!-- neither hides nor reveals the entries around it', () => {
-  // The info string is text: it opens no comment that outlives the code block.
   const reveal = '```html <!--\nexample\n```\n### Harbor Scanner\n<!-- visibility: hidden -->\n- Cut audit time by 40%\n';
   assert.deepEqual(withheldEntries(reveal).map((e) => e.id), ['harbor-scanner']);
   withSources((check, dir) => {
@@ -214,7 +203,6 @@ test('a fence whose info string holds <!-- neither hides nor reveals the entries
   const [jar] = withheldEntries(hide);
   assert.equal(jar.id, 'pantry-jar');
   assert.equal(jar.end, hide.indexOf('### Weather Dashboard'));
-  // A fence inside a real comment is still ignored.
   const inComment = '<!--\n```html <!--\n-->\n### Ghost Fence\n<!-- visibility: hidden -->\n';
   assert.deepEqual(withheldEntries(inComment).map((e) => e.id), ['ghost-fence']);
 });
@@ -222,7 +210,6 @@ test('a fence whose info string holds <!-- neither hides nor reveals the entries
 test('a <!-- inside an inline code span opens no comment', () => {
   const md = 'Write `<!--` to start a note.\n\n### Harbor Scanner\n<!-- visibility: hidden -->\n- Cut audit time by 40%\n';
   assert.deepEqual(withheldEntries(md).map((e) => e.id), ['harbor-scanner']);
-  // A span that runs over a line break, and one with a double-backtick fence.
   const multi = 'A span `<!--\nstill code` ends here.\n\n### Pantry Jar\n<!-- visibility: ask -->\n';
   assert.deepEqual(withheldEntries(multi).map((e) => e.id), ['pantry-jar']);
   const double = 'Use ``a `<!--` b`` here.\n### Pantry Jar\n<!-- visibility: ask -->\n';
@@ -231,7 +218,6 @@ test('a <!-- inside an inline code span opens no comment', () => {
     writeFileSync(join(dir, 'cv.md'), md);
     assert.equal(check(ul('Cut audit time by 40%')).verdict, 'block');
   });
-  // An unmatched backtick owns nothing: the comment it precedes is still a comment.
   assert.deepEqual(withheldEntries('A lone ` then <!--\n### Ghost\n-->\n<!-- visibility: hidden -->\n'), []);
 });
 
@@ -243,7 +229,6 @@ test('a heading written as a link, or with an attribute block, is matched by wha
   assert.deepEqual(idsOf('Built the Pantry Jar'), [entries[1].id]);
   assert.deepEqual(idsOf('Engineer at TechFin Corp'), [entries[2].id]);
   assert.deepEqual(idsOf('Read example.invalid'), []);
-  // The raw title and the approval id are unchanged.
   assert.equal(entries[0].title, '[Harbor Scanner](https://example.invalid/harbor)');
   assert.equal(entries[1].id, visibilityId('Pantry Jar {#jar .project}'));
   withSources((check, dir) => {
@@ -269,7 +254,6 @@ test('a backtick line with a backtick in its info string is not a fence', () => 
     writeFileSync(join(dir, 'cv.md'), md);
     assert.equal(check(ul('Cut audit time by 40%')).verdict, 'block');
   });
-  // A tilde fence may hold a backtick in its info string, and still hides a # line.
   assert.deepEqual(withheldEntries('~~~ a`b\n### Ghost\n<!-- visibility: hidden -->\n~~~\n'), []);
   assert.deepEqual(withheldEntries('```js\n### Ghost\n<!-- visibility: hidden -->\n```\n'), []);
 });
@@ -281,14 +265,12 @@ test('a heading written as a code span is matched by its contents', () => {
   assert.deepEqual(idsOf('Built Harbor Scanner'), [entries[0].id]);
   assert.deepEqual(idsOf('Built Pantry `Jar`'), [entries[1].id]);
   assert.deepEqual(idsOf('Built Pantry `Jar`', [entries[1].id]), []);
-  // An unmatched backtick stays part of the name.
   assert.deepEqual(idsOf('A ` lone tick'), [entries[2].id]);
   assert.deepEqual(idsOf('Built Harbor'), []);
   assert.equal(entries[0].title, '`Harbor Scanner`');
 });
 
 test('a code span keeps a space on one side only, as CommonMark shows it', () => {
-  // "\x60Harbor \x60Scanner" shows "Harbor Scanner"; trimming would give "HarborScanner".
   const md = '### `Harbor `Scanner\n<!-- visibility: hidden -->\n### `` Pantry Jar ``\n<!-- visibility: hidden -->\n';
   const entries = withheldEntries(md);
   const idsOf = (text) => withheldEntryClaims(ul(text), entries, []).map((c) => c.id);
@@ -324,7 +306,6 @@ test('the CLI takes --allow-ask', () => {
     assert.match(blocked.stderr, /--allow-ask=pantry-jar/);
     const allowed = spawnSync(process.execPath, [...args, '--allow-ask=pantry-jar'], { encoding: 'utf-8' });
     assert.equal(allowed.status, 0, allowed.stderr);
-    // A typo is an error, not a warning: exit 1, with the id named.
     const typo = spawnSync(process.execPath, [...args, '--allow-ask=pantry-jr'], { encoding: 'utf-8' });
     assert.equal(typo.status, 1);
     assert.match(typo.stderr, /ERROR: --allow-ask=pantry-jr names no ask-first entry/);

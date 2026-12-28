@@ -1,18 +1,6 @@
 /**
- * jd-capture.mjs — Look up an archived job posting by report number.
- *
- * Captures in jds/ used to be findable only by reconstructing the filename that
- * wrote them, from today's date plus a freshly scraped company and role. Those
- * inputs change between runs, so a capture became unreachable the day after it
- * was made — exactly when the posting has gone dead and the capture matters.
- *
- * The report number is stable: it keys reports/{###}-{slug}-{date}.md and column
- * one of the tracker. Matching on it finds captures written today, captures
- * written months ago, and the ones users named by hand, without renaming any.
- *
- * Padded and unpadded prefixes both resolve (`064-`, `64-`, `01-`), because both
- * appear in real capture directories. Matching compares the parsed integer, so
- * report 64 never picks up report 640's capture.
+ * Finds a saved job posting in jds/ by its report number, which never changes, while the company and role
+ * in a file name can. `064-` and `64-` are the same number, and 64 is not 640.
  */
 
 import { readdirSync, statSync } from 'fs';
@@ -20,7 +8,7 @@ import { join, extname } from 'path';
 
 const SLUG_MAX = 60;
 
-/** Cut at a character boundary so the result is at most `max` UTF-8 bytes. */
+/** Cut between two characters. */
 function truncateUtf8(value, max) {
   let bytes = 0;
   let out = '';
@@ -32,7 +20,7 @@ function truncateUtf8(value, max) {
   return out.replace(/-+$/g, '');
 }
 
-/** Slug grammar used by archive-posting.mjs for capture name fields. */
+/** The form of a company or role in a file name, as archive-posting.mjs writes it. */
 export function captureSlug(text) {
   const fold = (value) => value
     .replace(/[\s_]+/g, '-')
@@ -40,43 +28,29 @@ export function captureSlug(text) {
   const lowered = String(text ?? '').toLowerCase();
   const ascii = fold(lowered.replace(/[^\w\s-]/g, '')).slice(0, SLUG_MAX);
   if (ascii !== '') return ascii;
-  // A name written entirely in another script (株式会社アクメ, Яндекс, شركة) has no
-  // ASCII word character, so the grammar above reduced it to '' and every such
-  // capture came out as `{date}__.pdf`: two postings on one day overwrote each
-  // other, and companyMatches() treats '' as "attribute nothing", so the capture
-  // was never found again. Only that all-empty case falls back to the letters and
-  // digits of any script, so every slug that was already non-empty is unchanged
-  // and the captures written under it keep resolving. The limit is in bytes
-  // (one ASCII character is one byte, a CJK character three), so that company
-  // and role together keep the whole capture filename under the 255 bytes most
-  // filesystems allow.
+  // A name in another script (アクメ, Яндекс) would be '' and could never be found again, so then letters of
+  // every script count. The limit is in bytes, because a file name has at most 255.
   return truncateUtf8(fold(lowered.normalize('NFC').replace(/[^\p{L}\p{M}\p{N}\s_-]/gu, '')), SLUG_MAX);
 }
 
-/** Zero-pad a report number to the 3-digit form used by reports/ filenames. */
+/** Three digits, as in the names of reports. */
 export function reportPrefix(num) {
   return String(num).padStart(3, '0');
 }
 
 /**
- * Does `filename` name a capture belonging to `slug`'s company?
- *
- * Both grammars written here put the company first, after the report prefix and
- * an optional capture date:
+ * Whether the file belongs to this company. The company comes first, after the number and a date:
  *
  *   {NNN}-{YYYY-MM-DD}_{company}_{role}_{sha256(url)[0:16]}[-2, -3, ...].pdf   archive-posting.mjs
- *   {NNN}-{company}-{role}.{ext}              hand-named and plugin captures
+ *   {NNN}-{company}-{role}.{ext}              named by hand
  *
- * So the slug is anchored to that position and must end on a field boundary.
- * Testing `includes()` over the whole name let a role word ("marketing", "vp")
- * answer for a company — the same mistake as matching the number alone, one
- * field further in.
+ * Only that place counts, or a word of the role ("marketing") would match as a company.
  */
 function companyMatches(filename, slug) {
-  if (slug === '') return false; // supplied but unusable: attribute nothing
+  if (slug === '') return false; // nothing to compare
   const rest = filename
-    .replace(/^\d+-/, '')                      // report prefix
-    .replace(/^\d{4}-\d{2}-\d{2}[_-]/, '')     // capture date, when present
+    .replace(/^\d+-/, '')                      // report number
+    .replace(/^\d{4}-\d{2}-\d{2}[_-]/, '')     // date, when there is one
     .toLowerCase();
   const s = slug.toLowerCase();
   if (!rest.startsWith(s)) return false;
@@ -85,18 +59,12 @@ function companyMatches(filename, slug) {
 }
 
 /**
- * Find the archived capture for a report number.
- *
+ * The saved posting of a report, or null.
  * @param {string} jdsDir            Directory holding captures (usually jds/).
  * @param {number|string} reportNum  Tracker/report number.
  * @param {object} [opts]
- * @param {string} [opts.companySlug] Disambiguates when a report has several
- *   captures, and guards against a number that matched the wrong company: if no
- *   candidate carries this slug, the lookup reports nothing found rather than
- *   returning a capture it cannot attribute. Omit it to take the most recent
- *   candidate unconditionally.
+ * @param {string} [opts.companySlug] The company it must belong to. Without it the newest file wins.
  * @returns {{path: string, filename: string, ext: string, candidates: string[]}|null}
- *   null when no capture matches the report, or when companySlug matches none.
  */
 export function findCaptureForReport(jdsDir, reportNum, { companySlug } = {}) {
   const target = Number(reportNum);
@@ -106,13 +74,10 @@ export function findCaptureForReport(jdsDir, reportNum, { companySlug } = {}) {
   try {
     entries = readdirSync(jdsDir);
   } catch {
-    return null; // No captures directory yet — nothing to resolve, not an error.
+    return null; // no such folder yet
   }
 
-  // The trailing hyphen is load-bearing: it stops `64` matching `640-epsilon.txt`
-  // and stops a numeric run inside a name (`li-0640-...`) from matching at all.
-  // A name that opens with a capture date (`2026-11-27_...`, archive-posting.mjs
-  // without --report) carries no report number; its year is not one.
+  // The hyphen keeps `64` from matching `640-epsilon.txt`. A name that starts with a date has no number.
   const matches = entries.filter(name => {
     if (/^\d{4}-\d{2}-\d{2}_/.test(name)) return false;
     const m = /^(\d+)-/.exec(name);
@@ -125,21 +90,13 @@ export function findCaptureForReport(jdsDir, reportNum, { companySlug } = {}) {
       let mtimeMs = 0;
       try {
         mtimeMs = statSync(join(jdsDir, name)).mtimeMs;
-      } catch { /* vanished mid-scan — sorts last, still returned as a candidate */ }
+      } catch { /* gone in the meantime: comes last */ }
       return { name, mtimeMs };
     })
     .sort((a, b) => b.mtimeMs - a.mtimeMs || a.name.localeCompare(b.name));
 
-  // Recency is a deterministic tie-break, not a quality judgement. An explicit
-  // companySlug beats it, and callers get the full candidate list either way.
-  //
-  // A companySlug that matches nothing means every candidate belongs to some
-  // other company: the number matched, the posting did not. Falling back to a
-  // mismatch would hand the caller another company's JD, and the caller cannot
-  // tell it apart from a real hit — outcome.mjs copies it in as the permanent
-  // posting record and, counting the lookup as a success, never archives the
-  // real one. Report nothing found instead. The cost of being wrong the other
-  // way is only a re-archive from the live URL.
+  // The newest wins, but never one of another company: outcome.mjs would keep it as the record of this
+  // job. Finding nothing only means saving the posting again.
   let chosen = byRecency[0];
   if (companySlug !== undefined && companySlug !== null) {
     chosen = byRecency.find(e => companyMatches(e.name, String(companySlug)));

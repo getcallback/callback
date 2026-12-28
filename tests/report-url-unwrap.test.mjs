@@ -1,12 +1,4 @@
 #!/usr/bin/env node
-/**
- * Report **URL:** tokens often arrive as markdown autolinks with trailing
- * punctuation from the inline header: `<https://…/job>,` or `<https://…>).`.
- * Strip punctuation before the angle brackets. The other order leaves a
- * trailing `>`, which breaks URL dedup and duplicate-report checks.
- *
- * Run: node tests/test-all.mjs --only report-url-unwrap
- */
 
 import { execFileSync } from 'child_process';
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'fs';

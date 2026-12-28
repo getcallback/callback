@@ -1,11 +1,5 @@
-// tests/sponsor-check-empty-company.test.mjs — `--company ""` is a usage
-// error, as `--company=` already is.
-//
-// requireOperand refuses `--company=` and a swallowed flag, but an empty
-// string after the flag (a shell variable that expanded to nothing) read as a
-// query for no company: the register was loaded and the run answered
-// "not-found" at exit 0, a verdict about a company nobody named. A company of
-// only spaces did the same, since the lookup trims it to nothing.
+// tests/sponsor-check-empty-company.test.mjs: `--company ""` or only spaces (an empty shell variable)
+// is a usage error, not a "not-found".
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -18,7 +12,6 @@ import { describeSpawn } from './helpers/describe-spawn.mjs';
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 const root = mkdtempSync(join(tmpdir(), 'sponsor-check-empty-company-'));
 after(() => rmSync(root, { recursive: true, force: true, maxRetries: 10 }));
-// A register fetched a moment ago, so nothing is downloaded.
 const cache = join(root, 'data/cache/sponsor-register');
 mkdirSync(cache, { recursive: true });
 writeFileSync(join(cache, 'register.csv'), 'Organisation Name,Town/City,County,Type & Rating,Route\nCorvane Technologies Ltd,London,,Worker (A rating),Skilled Worker\n');

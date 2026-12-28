@@ -1,4 +1,3 @@
-// tests/providers/csod.test.mjs — moved verbatim from test-all.mjs.
 import { pass, fail, ROOT } from '../helpers.mjs';
 import { join } from 'path';
 import { pathToFileURL } from 'url';
@@ -12,7 +11,6 @@ try {
   if (csod.id === 'csod') pass('csod.id is "csod"');
   else fail(`csod.id is ${JSON.stringify(csod.id)}`);
 
-  // resolveConfig — tenant/siteId/corpName out of the careersite URL.
   const cfg = resolveConfig({ api: 'https://career-ohb.csod.com/ux/ats/careersite/4/home?c=career-ohb' });
   if (
     cfg && cfg.siteId === 4 && cfg.corpName === 'career-ohb' &&
@@ -25,12 +23,10 @@ try {
   }
   if (resolveConfig({ api: 'https://career-x.csod.com/other/path' }) === null) pass('csod.resolveConfig() rejects non-careersite paths');
   else fail('csod.resolveConfig() should reject non-careersite paths');
-  // HTTPS-only: the bootstrap session cookies are replayed on the search
-  // request, so an http: tenant would put them on the wire in clear.
+  // The session cookies are sent again with the search, so http: would expose them.
   if (resolveConfig({ api: 'http://career-ohb.csod.com/ux/ats/careersite/4/home?c=career-ohb' }) === null) pass('csod.resolveConfig() rejects http:// (cookies must never go out in clear)');
   else fail('csod.resolveConfig() should reject http:// careersite URLs');
 
-  // detect — host-anchored, path-shape required; spoofs return null.
   if (csod.detect({ careers_url: 'https://career-ohb.csod.com/ux/ats/careersite/4/home?c=career-ohb' })) pass('csod.detect() matches *.csod.com careersite URLs');
   else fail('csod.detect() should match a careersite URL');
   if (csod.detect({ careers_url: 'https://evil.com/x.csod.com/ux/ats/careersite/4/home' }) === null) pass('csod.detect() rejects path-spoofed host');
@@ -38,13 +34,11 @@ try {
   if (csod.detect({ careers_url: 'https://csod.com.evil.com/ux/ats/careersite/4/home' }) === null) pass('csod.detect() rejects suffix-spoofed host');
   else fail('csod.detect() should reject suffix-spoofed host');
 
-  // extractToken — anonymous JWT embedded in the bootstrap home page.
   if (extractToken('x{"token":"eyJab.c-d_e"}y') === 'eyJab.c-d_e') pass('csod.extractToken() pulls the bearer token');
   else fail(`csod.extractToken() wrong: ${JSON.stringify(extractToken('x{"token":"eyJab.c-d_e"}y'))}`);
   if (extractToken('<html>no token</html>') === '' && extractToken(undefined) === '') pass('csod.extractToken() returns "" when absent');
   else fail('csod.extractToken() should return "" when absent');
 
-  // cleanLocations — city+country per location, " / " join, dedup, tolerant.
   if (cleanLocations([{ city: 'Bremen', state: 'Bremen', country: 'DE' }]) === 'Bremen, DE') pass('csod.cleanLocations() renders "City, CC"');
   else fail(`csod.cleanLocations() wrong: ${JSON.stringify(cleanLocations([{ city: 'Bremen', country: 'DE' }]))}`);
   if (cleanLocations([{ city: 'A', country: 'DE' }, { city: 'B', country: 'AT' }]) === 'A, DE / B, AT') pass('csod.cleanLocations() joins multiple locations');
@@ -52,7 +46,6 @@ try {
   if (cleanLocations(undefined) === '' && cleanLocations([null]) === '') pass('csod.cleanLocations() tolerates missing/null input');
   else fail('csod.cleanLocations() should return "" for missing input');
 
-  // parseRequisitions — id/title required; detail URL from origin+siteId+corp.
   const reqJson = {
     data: {
       totalCount: 3,
@@ -71,9 +64,7 @@ try {
   if (reqs[0]?.postedAt === Date.UTC(2026, 6, 3) && reqs[0]?.location === 'Bremen, DE') pass('csod.parseRequisitions() maps postedAt and location');
   else fail(`csod.parseRequisitions() fields wrong: ${JSON.stringify(reqs[0])}`);
 
-  // fetch — token from page 1, then paginates the search API; totalCount stops
-  // the loop; dedup across pages. Pages are full-size (25) like the live API —
-  // a short page legitimately means "last page" to the provider.
+  // Pages are full (25) like the live API: a short page means the last one.
   const mkReq = (id, title) => ({ requisitionId: id, displayJobTitle: title, postingEffectiveDate: '7/3/2026', locations: [] });
   const fullPage = Array.from({ length: 25 }, (_, i) => mkReq(i + 1, `Job ${i + 1}`));
   const searchPages = [
@@ -98,9 +89,7 @@ try {
   if (sawAuth === 'Bearer tok.abc') pass('csod.fetch() sends the extracted anonymous bearer token');
   else fail(`csod.fetch() auth header wrong: ${JSON.stringify(sawAuth)}`);
 
-  // The short-page stop compares the row count the SOURCE returned for the page,
-  // not the count parseRequisitions() kept (ADDING_A_PROVIDER.md, "Defensive
-  // parsing"): one untitled requisition on a full page must not end the walk.
+  // The short page stop counts the rows the source returned, not the rows the parser kept.
   const mkPagedCtx = (pages, totalCount) => {
     const calls = { search: 0 };
     return {
@@ -114,7 +103,6 @@ try {
     };
   };
   const pagedEntry = { name: 'P', api: 'https://p.csod.com/ux/ats/careersite/3/home?c=p' };
-  // 25 raw rows, one with an empty title (24 survive the parser).
   const fullPageWithUntitled = Array.from({ length: 25 }, (_, i) => mkReq(i + 1, i === 4 ? '' : `Job ${i + 1}`));
   const secondFullPage = Array.from({ length: 25 }, (_, i) => mkReq(i + 26, `Job ${i + 26}`));
 
@@ -128,14 +116,11 @@ try {
   if (untitledNoTotalJobs.length === 52 && untitledNoTotalCtx.calls.search === 3) pass('csod.fetch() keeps paging past a full page that carries an untitled requisition (no totalCount)');
   else fail(`csod.fetch() returned ${untitledNoTotalJobs.length} jobs after ${untitledNoTotalCtx.calls.search} calls, expected 52 after 3`);
 
-  // Control: a genuinely short last page still ends the walk, even when one of
-  // its rows is dropped by the parser.
   const shortLastCtx = mkPagedCtx([secondFullPage, [mkReq(51, 'Job 51'), mkReq(52, ''), mkReq(53, 'Job 53')]]);
   const shortLastJobs = await csod.fetch(pagedEntry, shortLastCtx);
   if (shortLastJobs.length === 27 && shortLastCtx.calls.search === 2) pass('csod.fetch() still stops on a short last page that carries an untitled requisition');
   else fail(`csod.fetch() returned ${shortLastJobs.length} jobs after ${shortLastCtx.calls.search} calls, expected 27 after 2`);
 
-  // A later page that fails keeps the pages read and marks the board partial.
   let searches = 0;
   const brokenLaterJobs = await csod.fetch(pagedEntry, {
     ...mockCtx,
@@ -144,18 +129,12 @@ try {
   if (brokenLaterJobs.length === 25 && brokenLaterJobs.truncated?.reason === 'fetch-error') pass('csod.fetch() keeps the pages read when a later page fails, and marks the board partial');
   else fail(`csod.fetch() later page failure: ${brokenLaterJobs.length} jobs, ${JSON.stringify(brokenLaterJobs.truncated)}`);
 
-  // Token missing → hard error (never a silent empty scan).
   let tokenErr = '';
   await csod.fetch({ name: 'X', api: 'https://x.csod.com/ux/ats/careersite/1/home?c=x' }, { ...mockCtx, fetchText: async () => '<html/>' }).catch((e) => { tokenErr = e.message; });
   if (/no anonymous token/.test(tokenErr)) pass('csod.fetch() throws when the home page carries no token');
   else fail(`csod.fetch() should throw on missing token, got: ${JSON.stringify(tokenErr)}`);
 
-  // ── Session cookie priming ────────────────────────────────────────────────
-  // Some tenants (verified live on careers-kln.csod.com) reject the search API
-  // with "HTTP 401 CSOD Unauthorized" unless the request carries the session
-  // cookies the bootstrap home page set — the anonymous bearer token alone is
-  // not enough. The provider must therefore read Set-Cookie off the bootstrap
-  // RESPONSE and replay it on every search call.
+  // Some tenants (careers-kln.csod.com) answer 401 unless the cookies of the home page come with the token.
   const mkCookieCtx = (setCookies) => {
     const calls = { search: 0, cookieHeaders: [], homeUrls: [], bootstrapOpts: [] };
     return {
@@ -170,9 +149,7 @@ try {
         return new Response('{"token":"tok.abc"}', { status: 200, headers });
       },
       fetchJson: async (_url, opts) => {
-        // Record the raw value — an absent header must stay `undefined` here,
-        // so do not normalise it to null or the omission assertion cannot tell
-        // "no header" from "header set to null".
+        // Raw value: "no header" (undefined) must stay apart from null.
         calls.cookieHeaders.push(opts?.headers?.cookie);
         calls.search++;
         return { data: { totalCount: 1, requisitions: [mkReq(1, 'Job 1')] } };
@@ -188,20 +165,15 @@ try {
   if (sentCookie === 'ASP.NET_SessionId=abc123; csod_tenant=kln') pass('csod.fetch() replays bootstrap Set-Cookie as a cookie header (attributes stripped)');
   else fail(`csod.fetch() cookie header wrong: ${JSON.stringify(sentCookie)}`);
 
-  // Origin validation only covers the URL we ask for. Without redirect:'error'
-  // the bootstrap would follow a 3xx off the validated csod.com host — and the
-  // cookies it collected there would then be replayed by the search call.
+  // Without redirect:'error' the cookies of another host could be collected and replayed.
   if (cookieCtx.calls.bootstrapOpts[0]?.redirect === 'error') pass('csod.fetch() refuses redirects on the bootstrap request');
   else fail(`csod.fetch() bootstrap must pass redirect:'error', got ${JSON.stringify(cookieCtx.calls.bootstrapOpts[0]?.redirect)}`);
 
-  // No Set-Cookie → no cookie header at all (never send an empty one).
   const bareCtx = mkCookieCtx([]);
   await csod.fetch({ name: 'X', api: 'https://x.csod.com/ux/ats/careersite/1/home?c=x' }, bareCtx);
   if (bareCtx.calls.cookieHeaders[0] === undefined) pass('csod.fetch() omits the cookie header when the tenant sets none');
   else fail(`csod.fetch() should omit cookie header, got ${JSON.stringify(bareCtx.calls.cookieHeaders[0])}`);
 
-  // Backward compatibility: a ctx without fetchResponse (older callers, test
-  // mocks) must keep working via fetchText rather than crashing.
   const legacyCtx = {
     sleep: async () => {},
     fetchText: async (_url, opts) => {

@@ -1,7 +1,4 @@
-/**
- * What an offer is really worth: what reaches the bank each month, what is only counted in the total, and
- * the dates that go with leaving one job for another. Claude finds the figures and quotes them; the sums are done here.
- */
+/** What an offer is really worth: what reaches the bank each month, what is only counted in the total, and the dates of leaving one job for another. Claude finds and quotes the figures, and the sums are done here. */
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -77,10 +74,8 @@ export async function readPackage({ company, title, offer, today = localToday(),
 }
 
 /**
- * Income tax on a salary in India for one tax year, in the new regime, and what PF asks at least.
- * Slabs, surcharge, rebate and cess: incometax.gov.in's page for salaried people, read on 2026-12-24, for the year to March
- * 2026. The tax guides read that day say Budget 2026 kept them, and give the ₹75,000 taken off a salary first.
- * PF wage ceiling: the gazette notification of 17 September 2026.
+ * Income tax on a salary in India for one tax year, in the new regime, and what PF asks at least. Slabs, surcharge, rebate and cess: incometax.gov.in's page for salaried people, for the year to March 2026.
+ * Tax guides say that Budget 2026 kept them, and give the ₹75,000 taken off a salary first. PF wage ceiling: the gazette notification of 17 September 2026.
  * shortcut: one year's rates, put in the next ones each April. Outside these days no monthly figure is shown.
  */
 const INDIA = {
@@ -171,7 +166,7 @@ export function leaving(start, mine, today = localToday(), country = null) {
   return { mine, last_day, resign_by, short_by: Math.max(0, -(gap ?? 0)) };
 }
 
-/** An offer read before I took the pay apart only has its yearly figures. */
+/** An old offer has only its yearly figures. */
 const fromPay = ({ currency, fixed, variable, joining, benefits, equity }) => {
   const plain = (amount) => ({ amount, in_total: false, quote: '' });
   return {
@@ -190,7 +185,7 @@ export function offerFigures(offer, { mine = null, today = localToday(), country
   return {
     ...parts, ...packageSums(parts, today), once: parts.once.map((one) => ({ ...one, currency: currencyOf(one, currency) })),
     variable_terms: parts.variable, stock_terms: stock && { ...stock, value: stock.amount ? { amount: stock.amount, currency: currencyOf(stock, currency) } : null },
-    // An offer read before I asked for the place has it only among its clauses.
+    // An old offer has the place only among its clauses.
     place: parts.place?.says ?? offer.clauses?.find(({ about }) => /\b(?:place|location|office|remote)\b/i.test(about))?.says ?? null,
     leaving: leaving(parts.start_on, mine, today, country),
   };

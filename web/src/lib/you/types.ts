@@ -42,8 +42,10 @@ export type TalkQuestion = { id: string; ask: string; quote: string | null; quic
 /** Where that talk is. `lines`: what waits for their yes, null when there is nothing. */
 export type TalkView = { questions: TalkQuestion[]; planning: boolean; writing: boolean; lines: Entry[] | null; /** Stories for their interviews that wait under Your work. */ stories: number; problem: { limit: boolean; /** Asking again cannot help. */ final: boolean; message: string; /** I was choosing what to ask. Without it I was writing the lines. */ plan: boolean } | null };
 
-/** A message to someone they know. `how` is how they know each other, "" when they do not really. `sent`: the day they sent it. */
-/** `step`: which message it is. `last`: the one that went out before it. `follows`: what can come after the last one that went out, and whether it is time for a reminder. */
+/**
+ * A message to someone they know. `how` is how they know each other, "" when they do not really. `sent`: the day they sent it. `step`: which message it is.
+ * `last`: the one that went out before it. `follows`: what can come after the last one that went out, and whether it is time for a reminder.
+ */
 export type Ask = {
   step: "view" | "hello" | "talk" | "ask" | "thanks"; reminder?: boolean; message: string; forward: string | null; doubts?: Doubt[]; how: string; said?: string; n?: string | null; at: string; sent: string | null;
   last: { sent: string } | null; follows: { then: string; remind: boolean } | null;

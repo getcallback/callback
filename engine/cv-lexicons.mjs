@@ -1,73 +1,18 @@
 /**
- * cv-lexicons.mjs — per-language keyword tables shared by the two CV quality
- * gates, so a non-English CV is checked rather than waved through.
- *
- * WHY THIS EXISTS
- *
- * verify-cv-facts.mjs (does the CV claim anything cv.md does not?) and
- * verify-ats.mjs (can an ATS parse this CV at all?) were both written against
- * English word lists. AGENTS.md makes non-English output first-class —
- * `language.output` governs "reports, tracker notes, PDFs, cover letters ...
- * any user-visible prose", and the repo ships market mode sets under modes/ for
- * eighteen languages — so an English-only lexicon is not a missing edge case,
- * it is the gate silently not running:
- *
- *   - verify-cv-facts: a German CV's "6 Commercial Project Managern" and
- *     "22 Mitarbeitenden" produced NO count claim, so nothing was compared
- *     against cv.md. The gate reported a pass having checked zero counts —
- *     the exact silent-pass class the fact gate exists to prevent.
- *   - verify-ats: "Berufserfahrung / Ausbildung / Kenntnisse" are the correct
- *     German headings, emitted by build-cv-html.mjs's documented `sections`
- *     payload field, and were reported as "[critical] Missing standard section
- *     heading(s): Experience, Education, Skills" — costing 15 of 20 section
- *     points and failing every German CV the tool itself generates.
- *
- * DESIGN
- *
- * Both tables are keyed by CONCEPT, not by language, and every language's
- * surface forms live under the same concept. That makes cross-language
- * agreement structural rather than accidental, which matters because the two
- * sides of the fact gate need not be in the same language: a user may keep an
- * English cv.md and generate a German CV. "15 Jahren" and "15 years" both
- * canonicalize to `years`, so a truthful translation matches its source and a
- * changed number still does not.
- *
- * Metric-noun canonicals are always English nouns that verify-cv-facts.mjs's
- * own METRIC_NOUNS list already contains; a test asserts this, so a new
- * foreign form can never introduce a claim that has no English counterpart to
- * compare against (which would fail truthful CVs instead of protecting them).
- *
- * SCRIPT HANDLING
- *
- * Latin-script heading patterns are written WITHOUT accents and matched against
- * an asciiFold()ed copy of the headings, so "Expérience" / "Doświadczenie" /
- * "İş Deneyimi" all match plain ASCII stems and each entry stays readable.
- * Non-Latin patterns (Cyrillic, Arabic, Devanagari, CJK, Hangul) are written in
- * their own script and matched against the raw text, since asciiFold() folds
- * those to the empty string by design.
- *
- * Metric nouns cannot use that trick — folding would erase the surrounding
- * document — so their surface forms are listed literally, accents and all.
+ * The words of other languages for the two checks of a CV, verify-cv-facts.mjs and verify-ats.mjs. Without them a German CV passes
+ * with none of its numbers checked. The tables go by meaning and then by language, because cv.md can be in English and the
+ * CV in German: "15 Jahren" and "15 years" are both `years`.
  */
 
-/**
- * Language codes this file covers: every mode set shipped under modes/, plus
- * English. `ua` is the repo's directory name for Ukrainian (modes/ua/).
- */
+/** `ua` is Ukrainian here. In a web page it is `uk`. */
 export const SUPPORTED_LANGUAGES = [
   'en', 'ar', 'da', 'de', 'es', 'fr', 'hi', 'id', 'it', 'ja',
   'ko', 'nl', 'pl', 'pt', 'ru', 'tr', 'ua', 'zh', 'zh-TW',
 ];
 
-// ── Section headings (verify-ats.mjs) ────────────────────────────────
-//
-// Values are regex SOURCE fragments, matched case-insensitively as substrings
-// of the heading blob. They are stems on purpose ("erfahrung", not
-// "berufserfahrung"), so inflected and compounded headings match: German glues
-// its nouns together, Arabic prefixes the article ال, and Slavic languages
-// decline. A stem also survives the decorations real templates add
-// ("Berufserfahrung & Projekte").
-
+// Parts of words, so that joined and inflected headings match ("erfahrung" in "Berufserfahrung & Projekte"). Latin letters stand
+// without accents, because the headings go through asciiFold() first. It leaves nothing of other scripts, so those are
+// compared as they are written.
 /** @type {Record<string, Record<string, string[]>>} */
 const SECTION_HEADINGS = {
   experience: {
@@ -139,7 +84,7 @@ const SECTION_HEADINGS = {
     zh: ['技能', '专业技能', '能力', '专长'],
     'zh-TW': ['技能', '專業技能', '能力', '專長'],
   },
-  // Bonus sections. Present-or-absent only; they add points, never remove them.
+  // From here on a section only adds points when it is there.
   summary: {
     en: ['summary', 'profile', 'objective', 'about me'],
     ar: ['نبذة', 'الملف الشخصي', 'الهدف'],
@@ -210,9 +155,7 @@ export const HEADING_LANGUAGES = [
 ];
 
 /**
- * Compound-continuation guard for single-character CJK headcount counters.
- * Each character class lists characters that, immediately following the counter,
- * turn it into a compound noun rather than a people count.
+ * 名 and 人 count people, but not when one of these characters follows.
  *
  * @type {Record<string, string>}
  */
@@ -223,25 +166,9 @@ export const CJK_COUNTER_EXCLUSIONS = {
   人: '気气民工才材生事物格間间類类口',
 };
 
-// ── Metric nouns (verify-cv-facts.mjs) ───────────────────────────────
-//
-// concept -> language -> surface forms. The concept key IS the canonical
-// English noun the claim normalizes to, so "22 Mitarbeitenden" and "22
-// employees" compare equal.
-//
-// Inflected forms are listed explicitly rather than stemmed. The fact gate
-// matches whole nouns with a Unicode word boundary, and a stem would bind the
-// number to a fragment ("mitarbeit"), so the claim text a human reads in the
-// failure message would not be the text in the CV.
-//
-// DELIBERATE OMISSIONS, because a wrong claim is worse than no claim:
-//   - CJK bare 年/월/月 as a DURATION. "2024年3月" is March 2024, not "3
-//     months"; only the unambiguous duration counters (ヶ月, 个月, 個月, 개월)
-//     are listed, and `years` additionally carries a calendar-year guard in
-//     verify-cv-facts.mjs.
-//   - CJK days and weeks. 日 is the day-of-month marker in every CJK date, and
-//     CVs almost never count days; the false-positive rate is not worth it.
-
+// Whole words with every ending, because the message to the person quotes the word. Each key must be an English noun that
+// METRIC_NOUNS in verify-cv-facts.mjs has, or a true CV fails with nothing to compare it to.
+// 月 and 日 alone are not here: "2024年3月" is March 2024 and not three months. verify-cv-facts.mjs tells a year from a number of years.
 /** @type {Record<string, Record<string, string[]>>} */
 export const METRIC_NOUN_FORMS = {
   years: {
@@ -307,7 +234,7 @@ export const METRIC_NOUN_FORMS = {
     es: ['horas', 'hora'],
     fr: ['heures', 'heure'],
     hi: ['घंटे', 'घंटों'],
-    // 'ore'/'ora' are omitted: "4 ore samples" is ordinary English.
+    // Not the Italian "ore": "4 ore samples" is English.
     ja: ['時間'],
     ko: ['시간'],
     nl: ['uren', 'uur'],
@@ -822,19 +749,10 @@ export const METRIC_NOUN_FORMS = {
   },
 };
 
-// ── Derived views ────────────────────────────────────────────────────
-
-/**
- * Scripts whose words are not separated by spaces, so a trailing word-boundary
- * assertion can never hold: in "45名の社員" the character after the noun is
- * itself a letter. Nouns in these scripts are matched WITHOUT a trailing
- * boundary, which is safe because the omissions documented above keep the
- * ambiguous single-character counters out of the table.
- */
+/** In these scripts no word boundary can be asked for: in "45名の社員" a letter follows the noun. */
 const UNSPACED_SCRIPT_RE = /[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Hangul}]/u;
 
 /**
- * Whether a surface form belongs to a script that writes without word spaces.
  * @param {string} form
  * @returns {boolean}
  */
@@ -843,10 +761,9 @@ export function isUnspacedScript(form) {
 }
 
 /**
- * Flatten METRIC_NOUN_FORMS into `{form -> canonical}`, longest form first so
- * an alternation built from it prefers "年間" over "年" and "個月" over "月".
+ * Every form with its English noun, the longest first, so that a pattern built from it takes "年間" before "年".
  *
- * @returns {Map<string, string>} insertion-ordered by descending form length
+ * @returns {Map<string, string>}
  */
 export function metricNounIndex() {
   /** @type {Array<[string, string]>} */
@@ -856,11 +773,7 @@ export function metricNounIndex() {
       for (const form of forms) pairs.push([form.toLowerCase(), canonical]);
     }
   }
-  // Deduplicate on the form. A form shared by two languages (fr/pt "clients",
-  // de/nl "teams") is the same concept in both, so first-wins is stable; a form
-  // that ever meant two different concepts would be a lexicon bug, and
-  // tests/cv-quality-gates-i18n.test.mjs asserts every canonical is a real English
-  // metric noun.
+  // A form that two languages share ("teams") means the same in both, so the first one is enough.
   pairs.sort((a, b) => b[0].length - a[0].length || a[0].localeCompare(b[0]));
   const index = new Map();
   for (const [form, canonical] of pairs) if (!index.has(form)) index.set(form, canonical);
@@ -868,9 +781,7 @@ export function metricNounIndex() {
 }
 
 /**
- * Normalize a language tag to a key in these tables: case-folded, `_` to `-`,
- * and falling back to the primary subtag ("de-AT" -> "de", "zh-Hant-TW" -> the
- * exact "zh-TW" when present, else "zh").
+ * "de-AT" becomes "de", and "zh-Hant" becomes "zh-TW".
  *
  * @param {string|null|undefined} tag
  * @returns {string|null} a supported code, or null when unrecognized
@@ -882,29 +793,18 @@ function normalizeLanguageTag(tag) {
   const lower = cleaned.toLowerCase();
   const exact = SUPPORTED_LANGUAGES.find((code) => code.toLowerCase() === lower);
   if (exact) return exact;
-  // Traditional-Chinese subtags that are not literally "zh-TW".
   if (/^zh\b/.test(lower) && /\b(hant|tw|hk|mo)\b/.test(lower)) return 'zh-TW';
   const primary = lower.split('-')[0];
-  // The repo's Ukrainian directory is `ua`; the BCP-47 tag is `uk`.
   if (primary === 'uk') return 'ua';
   return SUPPORTED_LANGUAGES.find((code) => code.toLowerCase() === primary) ?? null;
 }
 
-/**
- * Read the document language from an HTML `<html lang="…">` attribute.
- * build-cv-html.mjs always emits one (from the payload's `lang` field), so this
- * is the primary signal for anything the tool generated itself.
- *
- * @param {string} html
- * @returns {string|null} a supported code, or null
- */
 const HTML_COMMENT_RE = /<!--[\s\S]*?(?:-->|$)/g;
 const HTML_START_TAG_RE = /<html(?:\s((?:[^>"']|"[^"]*"|'[^']*')*))?\s*\/?>/i;
 const HTML_ATTR_RE = /([^\s=/>]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g;
 
 /**
- * Return the raw `lang` attribute value on the first real `<html>` start tag,
- * ignoring HTML comments and `lang=...` text inside other quoted attributes.
+ * The `lang` of the page as it is written, and not one that stands in an HTML comment or inside another attribute.
  *
  * @param {string} html
  * @returns {string|null}
@@ -923,20 +823,23 @@ export function htmlLangAttribute(html) {
   return null;
 }
 
+/**
+ * @param {string} html
+ * @returns {string|null} One of SUPPORTED_LANGUAGES, or null.
+ */
 export function languageFromHtml(html) {
   const raw = htmlLangAttribute(html);
   return raw ? normalizeLanguageTag(raw) : null;
 }
 
+// These languages join words, so a part can stand in the middle of one.
+const UNANCHORED_HEADING_LANGS = new Set(['ja', 'zh', 'zh-TW', 'ko', 'de', 'nl', 'da', 'nb']);
+
 /**
- * Section-heading patterns for a set of languages, as a flat list of RegExp.
- *
  * @param {string} concept one of the SECTION_HEADINGS keys
  * @param {string[]} languages
  * @returns {RegExp[]}
  */
-const UNANCHORED_HEADING_LANGS = new Set(['ja', 'zh', 'zh-TW', 'ko', 'de', 'nl', 'da', 'nb']);
-
 export function headingPatterns(concept, languages) {
   const table = SECTION_HEADINGS[concept] || {};
   const out = [];

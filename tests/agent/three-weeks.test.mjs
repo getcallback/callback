@@ -1,7 +1,4 @@
-/**
- * Three weeks with Tara Quill, on the real code with a made-up clock and no Claude: what she sees each day, what I ask,
- * how often she has to tap, and what I did alone. Read the days with `SHOW=1 node tests/agent/three-weeks.test.mjs`.
- */
+/** Three weeks with Tara Quill, on the real code with a made-up clock and no Claude: what she sees each day, what I ask, how often she has to tap, and what I did alone. Read the days with `SHOW=1 node tests/agent/three-weeks.test.mjs`. */
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { appendFileSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';

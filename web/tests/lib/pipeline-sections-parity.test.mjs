@@ -1,10 +1,4 @@
-// The web inbox mirror of pipeline-sections.mjs must agree with the core's copy
-// for every heading, in every language a mode ships. A silent drift between the
-// two is exactly the fixed (the web copy had fallen behind an earlier change), so
-// this guards the mirror against falling behind the core again.
-//
-// Run (from web/):        node --test tests/lib/pipeline-sections-parity.test.mjs
-// From the repo root:     node --test web/tests/lib/pipeline-sections-parity.test.mjs
+// The web's copy of pipeline-sections.mjs must agree with the core's for every heading, in every language a mode ships.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -15,18 +9,14 @@ import { resolveCodeRoot } from "../../src/lib/core/code-root.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const MIRROR = path.join(HERE, "..", "..", "src", "lib", "core", "pipeline-sections.mjs");
-// The core table lives in the engine checkout, never the data root, so resolve
-// the code root (CALLBACK_CODE_ROOT, else the checkout) rather than
-// CALLBACK_ROOT — a data-only override must not quietly disable the parity
-// comparison. Derive the web dir from this file so the result is cwd-independent.
+// The core table is in the checkout, so take the code root: a CALLBACK_ROOT with only data must not switch this test off.
 const CORE_ROOT = resolveCodeRoot(path.join(HERE, "..", ".."));
 const CORE = path.join(CORE_ROOT, "engine", "lib", "pipeline-sections.mjs");
 
 const mirror = await import(pathToFileURL(MIRROR).href);
 const core = fs.existsSync(CORE) ? await import(pathToFileURL(CORE).href) : null;
 
-// Every Pending/Processed heading a mode writes, plus accented and lower-case
-// hand-typed variants, non-heading lines, and `###` (not a section heading).
+// Every heading a mode writes, plus accents and lower case typed by hand, and lines that are no section heading.
 const HEADINGS = [
   "## Pending", "## Processed",
   "## Pendientes", "## Procesadas",

@@ -8,34 +8,19 @@ import { markTruncated } from '../lib/board-truncation.mjs';
 import { toEpochMs } from './_dates.mjs';
 import { maxPagesOf } from './_config-utils.mjs';
 
-// join.com provider — single-company ATS adapter for `tracked_companies:`.
-// Auto-detects from careers_url matching join.com/companies/<slug>.
-// No API key needed. Two steps:
-//   1. The careers page (https://join.com/companies/<slug>) embeds the company
-//      record as JSON; only `company.id` is read from it. The current frontend
-//      keeps it in <script id="island-page-data">, under `pageData`. Cloudflare
-//      can still serve pages of the older frontends from cache for days: those
-//      have a Next.js __NEXT_DATA__ blob with the record under
-//      `props.pageProps.pageData` or, older still, `initialState`.
-//   2. The job list comes from the public GraphQL endpoint the careers page
-//      itself calls when the visitor pages through the list
-//      (POST https://join.com/candidate-api/graphql, query `publicJobs`). The
-//      job list embedded in the HTML is not used: Cloudflare serves the page
-//      from a cache that can be days old, `?page=N` can return a cached copy of
-//      another page, and each page holds only 5 jobs.
+// join.com, the jobs of one employer, claimed from https://join.com/companies/<slug>. No sign-in.
+//   1. The careers page has the company's number as JSON: in <script id="island-page-data"> under `pageData`, or, on an
+//      older page still in Cloudflare's cache, in __NEXT_DATA__ under `props.pageProps.pageData` or `initialState`.
+//   2. POST https://join.com/candidate-api/graphql, query `publicJobs`, gives the jobs. The jobs in the page itself are
+//      not used: the page can be days old, and holds 5 of them.
 //
-// The company id is assumed not to change, so step 1 is skipped where the id
-// is already known: `entry.company_id` when a directory supplies it, else
-// `ctx.idCache` (see provider-id-cache.mjs) from an earlier scan. A cached id
-// is checked against the careers page again once it is older than
-// DEFAULT_RECHECK_MS (_cached-lookup.mjs), which is also how a deleted company
-// — one whose old id still answers with an empty job list — surfaces as a dead
-// board, and how a changed id would be picked up.
+// The number does not change, so step 1 is skipped when the entry has it (`company_id`) or an earlier scan kept it
+// (`ctx.idCache`). A kept number is checked again now and then (_cached-lookup.mjs): the number of a deleted company
+// still answers, with an empty list.
 
 const GRAPHQL_URL = 'https://join.com/candidate-api/graphql';
 
-// The server caps pageSize at 100: a larger value still returns 100 items and
-// a pageInfo.pageCount computed for 100.
+// The most the server gives.
 const PAGE_SIZE = 100;
 
 const PUBLIC_JOBS_QUERY = `query PublicJobsList($input: PublicJobsQueryInput!) {
@@ -67,34 +52,20 @@ const PUBLIC_JOBS_QUERY = `query PublicJobsList($input: PublicJobsQueryInput!) {
   }
 }`;
 
-// Safety cap on pagination — applied regardless of what the response reports
-// as pageInfo.pageCount, so a board that grows (or a payload that reports a
-// wrong pageCount) cannot drive this into an unbounded fetch loop; nothing wraps
-// the provider call with a timeout of its own. At PAGE_SIZE jobs per page, 50
-// pages is far more than any single company's board needs; override with
-// `max_pages` on the portal entry for a tenant that genuinely exceeds it.
+// The answer cannot make the walk endless, whatever `pageCount` it reports. An entry can raise it with `max_pages`.
 const DEFAULT_MAX_PAGES = 50;
-// Hard ceiling even for an explicit override.
+// The most an entry can ask for.
 const MAX_PAGES_CAP = 200;
 
-// The GraphQL endpoint rate-limits across all tenants: about 100 requests in a
-// burst, then every request is refused for a few seconds, and a sustained
-// sweep is held to roughly ten boards a second. The refusal is an HTTP 200
-// whose body carries a GraphQL error with `extensions.code` TOO_MANY_REQUESTS,
-// so `rateLimitAware` below turns it into the 429 it is.
+// The limit is shared by all tenants: about 100 requests at once, then every one is refused for a few seconds. The
+// refusal is an HTTP 200 with a GraphQL error TOO_MANY_REQUESTS, which `rateLimitAware` turns into a 429.
 const RETRY_POLICY = { retries: 5, baseDelayMs: 2_000, maxDelayMs: 16_000 };
-// Spacing between the pages of one board. Few boards have more than one page
-// of PAGE_SIZE jobs; the delay keeps the walk of a big one from adding a burst
-// on top of the cross-tenant limit above.
 const INTER_PAGE_DELAY_MS = 250;
 const RATE_LIMIT_CODE = 'TOO_MANY_REQUESTS';
-// Fallback for a refusal that arrives without the code.
+// For a refusal without the code.
 const RATE_LIMIT_RE = /too many requests/i;
 
-// How the careers page labels a posting's place, from workplaceType and
-// remoteType: an on-site or hybrid posting shows its city and country, a
-// remote one only the area it is open to. The city of a remote posting is the
-// company's default city, not a requirement, so it is left out.
+// A remote job shows the area it is open to. Its city is only the company's own, so it is left out.
 /**
  * @param {any} j - A publicJobs item.
  * @returns {string}
@@ -113,16 +84,8 @@ export function formatLocation(j) {
 }
 
 /**
- * The posting's ATS-native identity: the company slug the board was fetched
- * at and the job's numeric `id` from the payload, never parsed out of a URL.
- * The slug is the company's own spelling (join.com answers the careers page
- * only at it; any other spelling is a redirect, which fetch refuses). The id
- * is join.com's integer job id, the identifier that stays the same for the
- * posting's whole life, rendered in its one decimal form, as greenhouse.mjs
- * does for its numeric ids. Returns undefined for anything else (a non-integer,
- * unsafe or non-positive id, or a slug that is empty, padded or carries control
- * characters), so that row falls back to URL dedup.
- * Exported for unit tests.
+ * The posting's own identity on join.com: the company's slug and the job's number, never read out of an address.
+ * Without both, the row is told apart by its address.
  *
  * @param {string | null | undefined} slug
  * @param {unknown} id
@@ -149,10 +112,7 @@ export function extractNextData(html) {
   try { return JSON.parse(match[1]); } catch { return null; }
 }
 
-/**
- * The JSON of the current frontend's <script id="island-page-data">, or null.
- * @param {unknown} html
- */
+/** @param {unknown} html */
 export function extractIslandData(html) {
   if (typeof html !== 'string') return null;
   const match = html.match(/<script[^>]+\bid=["']island-page-data["'][^>]*>([\s\S]*?)<\/script>/);
@@ -161,8 +121,6 @@ export function extractIslandData(html) {
 }
 
 /**
- * The company record from a careers page's embedded JSON, in any of the
- * frontend shapes. Null when none carries a numeric company id.
  * @param {any} data - What extractIslandData or extractNextData returned.
  * @returns {{ id: number, domain?: string } | null}
  */
@@ -173,8 +131,6 @@ export function extractCompany(data) {
 }
 
 /**
- * The company id for a board: from the entry, from the cache, or from the
- * careers page, in that order.
  * @param {any} entry
  * @param {string} slug
  * @param {any} ctx
@@ -184,24 +140,19 @@ async function resolveCompanyId(entry, slug, ctx) {
   if (Number.isInteger(entry?.company_id) && entry.company_id > 0) return entry.company_id;
 
   return cachedLookup(ctx?.idCache, slug, async () => {
-    // redirect:'error' prevents SSRF via server-side redirects; the URL is a
-    // fixed https://join.com/... string, so the host is pinned regardless of
-    // the original careers_url.
     const html = await fetchTextWithRetry(ctx, `https://join.com/companies/${slug}`, { redirect: 'error' });
     const company = extractCompany(extractIslandData(html)) ?? extractCompany(extractNextData(html));
     if (!company) throw new Error('join: careers page has no embedded company id (island-page-data or __NEXT_DATA__)');
     return company.id;
   }, {
     isValid: (v) => Number.isInteger(v) && v > 0,
-    // The job list answers a deleted company's old id with an empty list, so
-    // the careers page answering 404 / 410 is the only sign it is gone.
+    // The only sign that a company is gone: its number still answers, with an empty list.
     isGone: (err) => err?.status === 404 || err?.status === 410,
   });
 }
 
 /**
- * A ctx whose fetchJson throws a 429-shaped error when the GraphQL endpoint
- * answers with its rate-limit error.
+ * Makes a 429 of the rate limit that comes as an HTTP 200.
  * @param {any} ctx
  */
 function rateLimitAware(ctx) {
@@ -233,19 +184,13 @@ export default {
 
     const companyId = await resolveCompanyId(entry, slug, ctx);
 
-    // Honor a context page cap — verify-portals' liveness probe sets
-    // `ctx.maxPages: 1` so it only needs to know a board is live, not its
-    // full count (mirrors engine/providers/workday.mjs). No effect on real scans,
-    // which do not set ctx.maxPages. Kept separate from `maxPages` below so
-    // the "raise max_pages" warning only fires when the entry-level cap is
-    // what actually truncated the board, not the health-check probe.
+    // A probe of verify-portals.mjs asks for one page. Kept apart from `maxPages`, so that it is never reported as a cut.
     const ctxMaxPages = Number(ctx?.maxPages);
     const ctxCap = ctxMaxPages > 0 ? ctxMaxPages : Infinity;
     const maxPages = maxPagesOf(entry, DEFAULT_MAX_PAGES, MAX_PAGES_CAP);
     const gqlCtx = rateLimitAware(ctx);
 
-    // A page after the first that still fails after the retries keeps the pages
-    // read and marks the board partial.
+    // A later page that fails after its retries keeps the pages read and marks the board partial.
     const allItems = [];
     let failed = false;
     let reportedPageCount = 1;
@@ -268,10 +213,7 @@ export default {
         }
         const items = json?.data?.publicJobs?.items;
         if (!Array.isArray(items)) throw new Error('join: publicJobs response has no items array');
-        // A missing page count would end the walk after this page and return a
-        // partial board, so it fails like any other unexpected envelope. 0 is a
-        // valid count: an empty board reports it. A page that has jobs but a
-        // count below its own number ends the walk the same way, so it fails too.
+        // Without a good page count the walk would end here and look complete. 0 is good: an empty board says so.
         const pageCount = json.data.publicJobs.pageInfo?.pageCount;
         if (!Number.isInteger(pageCount) || pageCount < 0) {
           throw new Error(`join: publicJobs response has no valid pageInfo.pageCount (got ${JSON.stringify(pageCount)})`);
@@ -295,21 +237,9 @@ export default {
       console.error(`⚠️  join: ${entry.name} truncated at max_pages=${maxPages} of ${reportedPageCount} reported pages — raise max_pages on this entry for more`);
     }
 
-    // The URL carries the job's numeric `id`, the one identifier that stays the
-    // same for the posting's whole life, so it works as the scan's dedup key.
-    // The path the site itself links to is `<idParam>` (`<number>-<title>`),
-    // whose number changes whenever the posting is republished; join.com
-    // redirects `/companies/<slug>/<id>` to the current `<idParam>` page. The
-    // slug is the company's own: the careers page answers only at it (any
-    // other spelling is a redirect, which fetch refuses), so it is the same
-    // whether the id came from the page or from the cache.
-    // postedAt is `createdAt`, the day the posting was first created. A
-    // republished posting keeps it, so a role left open for a year reads as a
-    // year old. The list payload carries each posting's full body, so the
-    // description costs no extra request. `language` is the posting text's
-    // ISO 639-1 code.
-    // A row without an integer id or a title is malformed: it is dropped and
-    // the rest of the board stands.
+    // The address uses `id`, which stays. The one the site links to (`<number>-<title>`) changes when a job is published
+    // again, and join.com sends ours on to it. `createdAt` is the very first day, so a role open for a year reads as a year
+    // old. `language` is an ISO 639-1 code.
     const jobs = allItems
       .filter(j => Number.isInteger(j?.id) && typeof j.title === 'string' && j.title.trim())
       .map(j => {
@@ -328,7 +258,6 @@ export default {
           ...(language ? { language } : {}),
         };
       });
-    // Tag a truncated board (the workdayTruncated convention) so a caller can tell without reading stderr.
     if (truncated || failed) {
       /** @type {any} */ (jobs).joinTruncated = true;
       markTruncated(jobs, failed ? 'fetch-error' : 'page-cap', { fetched: jobs.length });

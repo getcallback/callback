@@ -1,42 +1,14 @@
 // @ts-check
 /** @typedef {import('./_types.js').Provider} Provider */
 
-// HireHive provider — a single-company ATS adapter for `tracked_companies:`.
-// Every employer has a board at `https://<tenant>.hirehive.com/`; detect()
-// claims that root and any path under it, so a posting link in either form
-// (`/<title-slug>-<shortid>` or `/job/<number>/<title-slug>`) resolves to the
-// board it belongs to.
+// HireHive, the board of one employer at https://<tenant>.hirehive.com/. No sign-in.
+//   GET https://<tenant>.hirehive.com/api/v2/jobs?page=N&page_size=100   (100 is the most)
+//   { meta: { has_next_page }, links, items: [...] }: title, `hosted_url`, place, country, language, date and full text.
 //
-// Data path: the board page is server-rendered HTML, and every tenant also
-// serves a public, anonymous jobs API — `GET <origin>/api/v2/jobs` (no
-// cookie, token or extra header) — that lists the same postings. Its envelope
-// is `{ meta, links, items[] }`, and each item carries the title, the
-// posting's `hosted_url`, a free-text location plus a country, the language,
-// the published date and the full description, so a scan needs no per-posting
-// request.
-//
-// Pagination: the API pages with `page` / `page_size` (`page_size` accepts at
-// most 100). The walk stops when `meta.has_next_page` is false or a page holds
-// fewer items than `page_size`, and never goes past `max_pages` on the entry
-// (DEFAULT_MAX_PAGES when unset, MAX_PAGES_CAP at most) or `ctx.maxPages`.
-// A failed page fails the whole fetch, so a partial board never reads as a
-// complete one.
-//
-// Group boards: one tenant can list postings that live on other tenants of
-// the same group; `hosted_url` then names that other `*.hirehive.com` host,
-// which is the posting's real page, so it is kept as the job URL.
-//
-// Salary: `compensation_tiers[]` carries the pay the posting page shows. Only
-// a tier whose `type` is `range_salary` or `fixed_salary` is displayed there;
-// a `none` tier can still hold a figure that the page does not show and that
-// can disagree with the posting text, so it is never read. Only the `year`
-// interval is used, because its figures are already annual.
-//
-// Failure answers: an unknown tenant answers `404 {"message":"Company not
-// found"}`, which reaches verify-portals as a 404 with a message that names
-// the tenant. A tenant with no open roles answers 200 with an empty `items`
-// array, which is an empty board. The vendor's own service hosts (see
-// VENDOR_LABELS) are not boards and are never claimed.
+// - `hosted_url` can be on another tenant of the same group. That is the posting's real page, so it is kept.
+// - `compensation_tiers[]`: only `range_salary` and `fixed_salary` are shown on the page. A `none` tier can hold a figure
+//   that contradicts the text, so it is not read. Of the intervals only `year` is.
+// - An unknown tenant answers 404, one without open jobs 200 with no items.
 
 import { fetchJsonWithRetry, sleep } from './_http.mjs';
 import { htmlToText } from './_html-to-text.mjs';
@@ -47,9 +19,7 @@ import { maxPagesOf } from './_config-utils.mjs';
 
 const HIREHIVE_HOST_RE = /^([a-z0-9](?:[a-z0-9-]*[a-z0-9])?)\.hirehive\.com$/;
 
-// Labels under hirehive.com that serve the vendor's own site, login or apply
-// flow rather than a tenant board: `curl -sI https://<label>.hirehive.com/`
-// answers with the marketing site or a redirect to the login service.
+// HireHive's own site, login and form, not tenants.
 const VENDOR_LABELS = new Set(['www', 'app', 'accounts', 'apply']);
 
 export const PAGE_SIZE = 100;
@@ -58,8 +28,6 @@ const MAX_PAGES_CAP = 100;
 const INTER_PAGE_DELAY_MS = 200;
 
 /**
- * The tenant label of a `<tenant>.hirehive.com` host, or null for any other
- * host and for the vendor's own service hosts.
  * @param {string} hostname
  * @returns {string | null}
  */
@@ -70,9 +38,6 @@ export function hireHiveTenantOf(hostname) {
 }
 
 /**
- * `https://<tenant>.hirehive.com`, rebuilt from the tenant label of the
- * entry's `api` or `careers_url`. The input's path, query and port are never
- * read.
  * @param {import('./_types.js').PortalEntry} entry
  * @returns {string | null}
  */
@@ -96,8 +61,6 @@ function str(v) {
 }
 
 /**
- * The posting page URL from `hosted_url`, accepted only on an https
- * `<tenant>.hirehive.com` host.
  * @param {unknown} raw
  * @returns {string | null}
  */
@@ -114,9 +77,7 @@ function postingUrl(raw) {
 }
 
 /**
- * Location text: the employer's free-text `location`, followed by the country
- * name when the text does not already contain it as a whole word, so a
- * country-based location filter can match cities like Indianapolis.
+ * With the country, so that a filter by country also finds "Indianapolis".
  * @param {any} item
  * @returns {string}
  */
@@ -137,7 +98,6 @@ function positive(v) {
 }
 
 /**
- * Annual salary from the first displayed yearly tier, or null.
  * @param {any} tiers
  * @returns {{min?: number, max?: number, currency?: string} | null}
  */
@@ -160,8 +120,6 @@ export function parseSalary(tiers) {
 }
 
 /**
- * Map one API item to a Job, or null when it lacks a title or a usable
- * posting URL.
  * @param {any} item
  * @param {string} companyName
  */
@@ -184,8 +142,6 @@ export function parseHireHiveJob(item, companyName) {
 }
 
 /**
- * Read one `/api/v2/jobs` page. Throws when the body is not the documented
- * `{ items: [] }` envelope.
  * @param {any} json
  * @param {string} companyName
  * @returns {{ jobs: import('./_types.js').Job[], rawCount: number, hasNext: boolean }}
@@ -253,8 +209,6 @@ export default {
     }
     if (stoppedAtCap) {
       console.warn(`hirehive: ${entry.name} has more than ${pagesToFetch * PAGE_SIZE} postings; raise max_pages on this entry`);
-      // The same stop marks the result, so scan.mjs names the board
-      // as partly read (engine/lib/board-truncation.mjs).
       markTruncated(jobs, 'page-cap', { fetched: jobs.length });
     }
     return jobs;

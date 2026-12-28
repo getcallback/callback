@@ -1,31 +1,9 @@
 /**
- * walk-tree.mjs — the only hand-rolled directory recursion in this repository.
+ * The one place that walks through folders. A worktree or a clone inside this one is a second copy of the code, at
+ * another commit, and a check that walks into it judges code that is not here. So the walker leaves it out itself.
  *
- * ## Why one walker
- *
- * Every recursive walk in this repo has to answer the same question before it
- * descends: *is this child a checkout of its own?* A linked worktree or a
- * nested clone is a complete second copy of this repository, at whatever commit
- * it happens to sit on, and a gate that walks into one grades source the branch
- * under test does not contain — passing or failing on the age of somebody
- * else's working tree.
- *
- * So the guard is a property of the one walker, and one test proves it
- * (`tests/walk-tree.test.mjs`).
- *
- * ## Why the exemption lives at the call site
- *
- * Some walks must NOT skip a marked directory: the check that a test run left
- * the person's own files alone reads a checkout nested in them too, because it is
- * theirs, and skipping it would leave a place to write unseen. Those callers
- * pass `allowNestedCheckouts: true`, next to the reason.
- *
- * ## What does NOT belong here
- *
- * Keep the options object small or it becomes a config blob with a walker
- * attached. Most callers already post-filter their results and should keep
- * doing so — there is deliberately no `match`, no `extensions`, no `depth`
- * limit. A walk whose requirements would distort this signature stays hand-rolled.
+ * A walk that must read such a folder says `allowNestedCheckouts: true`, next to its reason.
+ * Keep the options few: callers filter the result themselves.
  */
 
 import { existsSync, readdirSync, realpathSync, statSync } from 'fs';
@@ -36,99 +14,39 @@ export const SCRATCH_PREFIX = '.tmp-script-test-';
 const isScratchDir = (name) => name.startsWith(SCRATCH_PREFIX);
 
 /**
- * Is `dir` a checkout of its own, rather than a subdirectory of this one?
+ * Whether `dir` is a checkout of its own. `.git` can be a folder (a clone) or a file (a worktree, a submodule), so leaving
+ * out folders named `.git` is not enough.
  *
- * Any `.git` entry counts, of either type. A `.git` FILE is a linked worktree
- * or a submodule; a `.git` DIRECTORY below the root is a nested independent
- * clone. All three are somebody else's source tree that happens to sit inside
- * this one, and none of them is a file this repository's gates should grade.
- *
- * Excluding the *name* `.git` is not enough on its own, which is what made
- * An earlier change hard to see: that catches the whole of git's storage in a normal clone
- * and none of it in a linked worktree, so the one exclusion meant to keep git
- * out of the walk slid straight past a second copy of the repository. The
- * consequences then differed per consumer — the syntax gates silently checked
- * ~2x the files (1097 reported in a 576-file checkout);
- * `tests/local-today-gates.test.mjs` failed outright, naming *correct* files as
- * violations because the stale copy predated the convention;
- * `tests/main-guard-convention.test.mjs` passed, because the stale copy
- * happened to satisfy that convention.
- *
- * Detecting the marker rather than blanket-ignoring `.claude/worktrees/`
- * (Claude Code's default location, which is how this was found) is both
- * narrower and broader: it holds for a worktree placed anywhere, and it costs
- * nothing for a checkout that has none.
- *
- * NOT applied to a walk root — see `walkTree`.
- *
- * @param {string} dir - Absolute path to a directory.
- * @returns {boolean} True if `dir` carries its own git marker.
+ * @param {string} dir
+ * @returns {boolean}
  */
 export function isNestedCheckout(dir) {
   return existsSync(join(dir, '.git'));
 }
 
 /**
- * Walk `root` depth-first and visit every regular file below it.
+ * Visit every file below `root`, depth first. A folder that is a checkout of its own is never entered.
+ * The root itself is not tested: run in a worktree, a check must read that worktree and not pass on nothing.
  *
- * **The nested-checkout guard is not optional and not the caller's job.** Every
- * directory this function is about to descend into is tested first, and a
- * marked one is not entered. That is the whole reason this module exists; see
- * the header.
- *
- * The walk root itself is deliberately never tested. The root's own `.git` is
- * what makes it a repository, and running a gate from inside a linked worktree
- * (where `.git` is a file too) must check that worktree's source rather than
- * skip all of it and report a passing scan of nothing.
- *
- * @param {string} root - Absolute path to walk. Must exist; see `onError`.
+ * @param {string} root - Must exist.
  * @param {object} [options]
  * @param {(entry: import('fs').Dirent, dir: string, depth: number) => boolean} [options.skip]
- *   Per-entry veto, called for files and directories alike before anything else
- *   is done with them. `depth` is 0 for entries directly inside `root`, so a
- *   caller can express a root-only exclusion. Return true to ignore the entry.
+ *   true leaves the file or folder out. `depth` is 0 right inside `root`.
  * @param {(abs: string, entry: import('fs').Dirent) => void} [options.onFile]
- *   Called for each regular file. Optional — the return value carries the same
- *   paths.
  * @param {(abs: string, entry: import('fs').Dirent) => void} [options.onDir]
- *   Called for each directory that survived `skip` and the nested-checkout
- *   guard, before descending into it. Exists for walks that must materialise
- *   directories (a tree copy), including empty ones.
+ *   Called before a folder is entered, also for an empty one, so a copy can make it.
  * @param {'skip'|'follow'|'reject'} [options.links='skip']
- *   Symlinked entries: ignored, resolved with `statSync` (a broken link is
- *   ignored), or fatal. The default is `skip` because a symlinked directory can
- *   point outside the checkout or back into it, and neither should make a walk
- *   recurse unpredictably.
+ *   Symlinks: left out, because they can point outside or back; followed; or an error.
  * @param {'ignore'|'throw'} [options.onError='ignore']
- *   What to do when a directory BELOW the root cannot be read. `ignore` treats
- *   it as a race — readdir listed it and it was gone by the time we recursed,
- *   which a concurrent `git checkout` or a test tearing down a temp tree will
- *   do — and aborting a whole run over a directory that has ceased to be helps
- *   nobody. A missing or unreadable ROOT always throws whatever the setting:
- *   that is not a race, it is a bad argument, and swallowing it would return an
- *   empty list, so a gate would report "0 files" and pass having checked
- *   nothing. That failure mode is strictly worse than the bug it replaced, so it is not reachable from here. A caller that legitimately
- *   tolerates a missing root (`tests/helpers.mjs`'s `walkFiles`) says so in its
- *   own contract with an `existsSync` check.
+ *   For a folder below the root that is gone when its turn comes. A missing root is always an error: an empty list would
+ *   let a check pass on nothing.
  * @param {((path: string) => void) | null} [options.onSkip=null]
- *   Called with the absolute path of every symlink skipped because `links` is
- *   `skip`. Skipping is the right default, but a caller that treats the returned
- *   list as "what is there" — a backup, a copy, a size report — silently loses
- *   whatever it skipped unless it is told. No callback means the old behaviour:
- *   skip silently.
+ *   Called for each symlink that was left out. A backup needs it, or it loses files in silence.
  * @param {boolean} [options.sort=true]
- *   Sort each directory's entries by name before visiting them. On by default
- *   because readdir order is filesystem order, which varies by platform, and
- *   every caller here either reports results in iteration order (where a
- *   run-to-run reordering is diff noise) or hands them to a test runner (where
- *   it is a reordering of the run itself).
+ *   By name, because the order of a disk differs between systems.
  * @param {boolean} [options.allowNestedCheckouts=false]
- *   Descend into marked directories anyway — nested checkouts AND directories
- *   named like a scratch folder of a test. For walks anchored at a tree this
- *   repository does not own, where skipping either would let it hide code from
- *   an integrity hash or a deny-list scan. Declare it at the call site with the
- *   reason.
- * @returns {string[]} Absolute paths of every file visited, in traversal order.
+ *   Enter other checkouts and scratch folders of tests too, for a tree in which nothing may hide.
+ * @returns {string[]} Absolute paths, in the order of the walk.
  */
 export function walkTree(root, {
   skip = null,
@@ -148,8 +66,7 @@ export function walkTree(root, {
   }
 
   const files = [];
-  // Real paths of the directories between the root and the one being read.
-  // Populated only when links are followed; see the cycle guard below.
+  // The real folders between the root and the one being read, only for followed links.
   const chain = new Set();
   if (links === 'follow') {
     try { chain.add(realpathSync(root)); } catch { /* a missing root throws in walk(), with its own errno */ }
@@ -173,8 +90,6 @@ export function walkTree(root, {
       let isFile = entry.isFile();
       if (entry.isSymbolicLink()) {
         if (links === 'skip') {
-          // Reported when the caller asked to hear about skips: a backup that
-          // drops a nested link without a word loses data silently.
           if (onSkip) onSkip(abs, entry, depth);
           continue;
         }
@@ -189,31 +104,11 @@ export function walkTree(root, {
       }
 
       if (isDir) {
-        // THE guard. One recursion in the repository means one place this can
-        // be got wrong, and one behavioural test that proves it is not.
-        //
-        // Two kinds of "a second copy of this repository that is not its
-        // source", told apart by how they mark themselves. A nested checkout
-        // carries `.git`. The scratch folder of an interrupted test carries no
-        // `.git` at all, so only its name gives it away. Directories only,
-        // which is why this sits inside `isDir`: a FILE with that name is source.
-        //
-        // `allowNestedCheckouts` turns off both halves together. The walks that
-        // pass it scan a third-party tree for integrity or a deny-list, and to
-        // them a directory named like a scratch copy is exactly as much a place
-        // to hide code as one carrying a `.git` marker.
+        // A checkout has `.git`. The scratch folder that a stopped test leaves has only its name. A file with that name is source.
         if (!allowNestedCheckouts && (isNestedCheckout(abs) || isScratchDir(entry.name))) continue;
 
-        // Cycle guard, and only under `links: 'follow'` — with links skipped
-        // there is no way to re-enter a directory, so the default path pays
-        // nothing. A link pointing at one of its own ancestors (docs/current ->
-        // docs/) passes statSync as an ordinary directory and would otherwise
-        // be descended until the path length or the stack gives out.
-        //
-        // Scoped to the ANCESTOR CHAIN, not a global visited set: two sibling
-        // links onto the same real directory are not a cycle, and collapsing
-        // them would silently drop the second copy from a tree copy that is
-        // supposed to mirror what is there.
+        // A followed link can point at one of its own parents and never end. Only the parents count: two links to one
+        // folder are no circle, and a copy needs both.
         if (links === 'follow') {
           let real;
           try { real = realpathSync(abs); } catch { continue; }
@@ -239,23 +134,15 @@ export function walkTree(root, {
 }
 
 /**
- * Every file under `root`, as one call — the replacement for
- * `readdirSync(dir, { recursive: true })` and `globSync`.
+ * Every file below `root`, instead of `readdirSync(dir, { recursive: true })` and `globSync`, which walk into other checkouts.
  *
- * Those two are banned outside this module for the same reason the hand-rolled
- * recursions are: neither consults `isNestedCheckout`, so both walk straight
- * into a nested checkout and hand the caller a list of files from a tree the
- * caller does not own. Their callers then have to remember to filter the
- * results, which is the same "did you remember the guard?" question this module
- * exists to stop asking.
- *
- * @param {string} root - Absolute path to walk.
+ * @param {string} root
  * @param {object} [options]
- * @param {RegExp} [options.match] - Tested against each absolute path; unmatched files are dropped.
- * @param {(entry: import('fs').Dirent, dir: string, depth: number) => boolean} [options.skip] - As `walkTree`.
- * @param {'skip'|'follow'|'reject'} [options.links='skip'] - As `walkTree`.
- * @param {boolean} [options.allowNestedCheckouts=false] - As `walkTree`.
- * @returns {string[]} Absolute paths, in traversal order.
+ * @param {RegExp} [options.match] - Only paths that match.
+ * @param {(entry: import('fs').Dirent, dir: string, depth: number) => boolean} [options.skip] - As in walkTree().
+ * @param {'skip'|'follow'|'reject'} [options.links='skip'] - As in walkTree().
+ * @param {boolean} [options.allowNestedCheckouts=false] - As in walkTree().
+ * @returns {string[]} Absolute paths, in the order of the walk.
  */
 export function listTree(root, { match = null, skip = null, links = 'skip', allowNestedCheckouts = false } = {}) {
   const files = walkTree(root, { skip, links, allowNestedCheckouts });

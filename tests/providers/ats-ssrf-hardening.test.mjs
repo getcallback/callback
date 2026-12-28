@@ -1,10 +1,4 @@
-// tests/providers/ats-ssrf-hardening.test.mjs — moved verbatim from test-all.mjs.
-// _http.mjs used to default to redirect:'follow' (it now defaults to
-// redirect:'error', see engine/providers/_http.mjs), so a server-side redirect from
-// any of these ATS APIs to an internal address was an SSRF vector. Every other
-// GET provider passes redirect:'error' explicitly; these two were missing it.
-// (workday's redirect:'error' coverage lives in its own "Provider — workday"
-// section, checked across every paginated request, not just the first.)
+// Every ATS GET must pass redirect:'error': a followed redirect to an internal address is SSRF.
 import { pass, fail, ROOT } from '../helpers.mjs';
 import { join } from 'path';
 import { pathToFileURL } from 'url';
@@ -15,8 +9,7 @@ try {
   const lever = (await import(pathToFileURL(join(ROOT, 'engine/providers/lever.mjs')).href)).default;
   const ashby = (await import(pathToFileURL(join(ROOT, 'engine/providers/ashby.mjs')).href)).default;
 
-  // Each instance must hit its own host with redirect:'error' — a wrong host
-  // silently returns another tenant's (or no) postings instead of erroring.
+  // A wrong host would silently return another tenant's postings.
   let leverUrl = null, leverOpts = null;
   await lever.fetch(
     { name: 'L', careers_url: 'https://jobs.lever.co/example' },

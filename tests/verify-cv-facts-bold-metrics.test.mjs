@@ -3,11 +3,7 @@ import { metricClaims, stripMarkup } from '../engine/verify-cv-facts.mjs';
 
 console.log('\nBolded metrics are not invisible to the fact gate');
 
-// House style bolds nearly every metric in cv.md/article-digest.md. stripMarkup
-// removed HTML tags and LaTeX commands but left markdown emphasis markers
-// (`**`/`__`/`*`) touching the digits, which severed the number-noun adjacency
-// metricClaims requires — so a bolded metric quoted verbatim from the source
-// was reported as "invented".
+// cv.md often bolds numbers: Markdown marks must not split a number from its noun.
 const cases = [
   ['double-star bold count', 'Layer A **2,044** tests', '2044 tests'],
   ['double-star bold count, no comma', '**194** automated tests', '194 tests'],
@@ -25,7 +21,6 @@ for (const [label, text, expectedClaim] of cases) {
   }
 }
 
-// stripMarkup must remove the emphasis markers while keeping the text they wrap.
 const stripped = stripMarkup('Layer A **2,044** tests and __194__ commits');
 if (!stripped.includes('*') && !stripped.includes('_') && stripped.includes('2,044') && stripped.includes('194')) {
   pass('stripMarkup removes emphasis markers but keeps the wrapped text');
@@ -33,8 +28,7 @@ if (!stripped.includes('*') && !stripped.includes('_') && stripped.includes('2,0
   fail(`stripMarkup left emphasis markers or dropped text: ${JSON.stringify(stripped)}`);
 }
 
-// A lone, unpaired asterisk (e.g. a footnote marker) must not be treated as
-// emphasis and swallow unrelated text.
+// A lone asterisk (a footnote mark) is not emphasis.
 const footnote = metricClaims('Cut latency by 40%* see appendix');
 if (footnote.has('40%')) {
   pass('a lone unpaired asterisk does not block an adjacent percentage claim');
@@ -42,8 +36,7 @@ if (footnote.has('40%')) {
   fail(`a lone unpaired asterisk broke an adjacent claim: ${JSON.stringify([...footnote])}`);
 }
 
-// Two separate lone footnote markers on one line must not pair with each
-// other into a false emphasis span that swallows the text between them.
+// Two footnote marks must not pair up.
 const twoFootnotes = stripMarkup('shipped 2* tests 3* commits');
 if (twoFootnotes === 'shipped 2* tests 3* commits') {
   pass('two lone footnote asterisks on one line do not pair with each other');
@@ -51,9 +44,7 @@ if (twoFootnotes === 'shipped 2* tests 3* commits') {
   fail(`lone footnote asterisks were mistaken for a pair: ${JSON.stringify(twoFootnotes)}`);
 }
 
-// Single underscores are load-bearing in these sources (snake_case identifiers,
-// file paths like env_keys.json) and must never be touched, even though a
-// DOUBLED underscore is still stripped as bold.
+// Single underscores stay (file names, snake_case); doubled ones are bold.
 const identifier = stripMarkup('shipped __738__ commits to env_keys.json');
 if (identifier === 'shipped 738 commits to env_keys.json') {
   pass('a doubled-underscore bold metric is stripped while a single-underscore identifier is left alone');
@@ -61,8 +52,7 @@ if (identifier === 'shipped 738 commits to env_keys.json') {
   fail(`stripMarkup mishandled underscores: ${JSON.stringify(identifier)}`);
 }
 
-// Emphasis markers can wrap a line break (the sources sometimes bold a metric
-// across a wrapped line); the content must survive with the markers gone.
+// Emphasis can wrap a line break.
 const multiline = stripMarkup('**2,044\nverified** tests', { keepLineBreaks: true });
 if (!multiline.includes('*') && multiline.includes('2,044') && multiline.includes('verified')) {
   pass('stripMarkup removes bold markers that wrap a line break');
@@ -70,9 +60,7 @@ if (!multiline.includes('*') && multiline.includes('2,044') && multiline.include
   fail(`stripMarkup mishandled multiline bold: ${JSON.stringify(multiline)}`);
 }
 
-// A LaTeX star-variant command (`\section*{...}`) must not be mistaken for an
-// italic emphasis delimiter by a later, unrelated `*...*` span on the same
-// line — the LaTeX pass must consume the command's own star first.
+// The star of `\section*` is not an italic mark.
 const latexStarCommand = stripMarkup(String.raw`\section*{Foo}and*emphasis*done`);
 if (latexStarCommand === 'Foo and emphasis done') {
   pass('a LaTeX star-variant command does not collide with a later italic span');

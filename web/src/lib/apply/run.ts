@@ -272,7 +272,6 @@ async function fill(run: Run & { sessionId: string }, n: string) {
   state.phase = "filled";
 }
 
-/** Bring the form's window in front of the user. */
 export async function showApply(n: string) {
   const run = RUNS.get(n);
   if (!run?.sessionId) throw new ApplyProblem("The form is not open any more. Reload this page to open it again.");

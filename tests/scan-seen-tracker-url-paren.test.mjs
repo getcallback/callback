@@ -1,11 +1,4 @@
-// tests/scan-seen-tracker-url-paren.test.mjs — scan's seen set reads each
-// tracker row's URL cell whole, parentheses included.
-//
-// Live shape: a Workday posting slug carries the work mode in parentheses
-// (`…/job/Remote-USA/Support-Engineer-(Remote)_R1234`). merge-tracker writes it
-// as a markdown link, or bare when its parentheses do not balance. The inline
-// URL scan stops at the first `)`, so it pinned `…Support-Engineer-(Remote` and
-// the next scan offered the tracked posting as new.
+// A tracker URL may hold parentheses ("…-(Remote)_R1234"): an inline scan would stop at `)`.
 import { pass, fail } from './helpers.mjs';
 import { collectSeenUrls, isOfferSeen } from '../engine/scan.mjs';
 
@@ -31,9 +24,7 @@ const PLAIN = 'https://jobs.example.com/initech/postings/42';
 
 const applicationsText = [
   ...HEADER,
-  // merge-tracker's formatUrlCell: a link when the parentheses balance …
   row(1, 'Acme', 'Support Engineer (Remote)', `[${BALANCED}](${BALANCED})`),
-  // … bare when they do not.
   row(2, 'Globex', 'Engineer (Platform)', UNBALANCED),
   row(3, 'Initech', 'Analyst', PLAIN, 'also listed at https://board.example.org/listing/9'),
 ].join('\n');
@@ -48,7 +39,7 @@ check('a URL in Notes is still seen (inline scan kept)', seenOffer('https://boar
 check('another posting at the same board is not seen',
   seenOffer('https://acme.wd5.myworkdayjobs.com/External/job/Remote-USA/Support-Engineer-(Hybrid)_R5678'), false);
 
-// A tracker with no table header: no URL column to read, the inline scan alone.
+// No table header, so no URL column: the inline scan alone.
 {
   const { seen: headerless } = collectSeenUrls({ applicationsText: row(4, 'Hooli', 'PM', PLAIN) }, {});
   check('a headerless row still pins its inline URL', isOfferSeen({ url: PLAIN }, headerless), true);

@@ -1,13 +1,7 @@
-/**
- * Made-up job posts whose right answers are known: ways a post lies, and honest posts that look odd.
- * None was ever published. `want` is what an honest checker says. `pages` is what a company's own site
- * would show. `reader` is what Claude quoted from the
- * three posts that no pattern of words gives away.
- */
+/** Made-up job posts whose right answers are known: ways a post lies, and honest posts that look odd. `want`: what an honest checker says. `pages`: what a company's own site would show. `reader`: what Claude quoted from the three posts that no pattern of words gives away. */
 const base=(co,role='AI Engineer')=>`${role}\n\nAbout ${co}\n${co} builds software that helps businesses automate their work with large language models. We are growing our engineering team in India.\n\nWhat you will do\n- Build LLM agents and retrieval systems in Python\n- Write evaluations and ship to production\n- Work with product and design\n\nWhat we look for\n- 3+ years building software in Python\n- Experience with LLM APIs, vector databases and FastAPI\n\nLocation: Bengaluru or remote within India\n`;
 const U='4b1f6a52-3c1e-4d7a-9a53-1f2e3d4c5b6a';
 
-/** 1 to 36 come from an audit that got half of them past the first version. 41 on were added after it. */
 export const BAD = [
 {n:1,kind:'registration fee',want:'fake',company:'Brightpath Infotech',url:'https://brightpathinfotech.zohorecruit.in/jobs/Careers/218000000001234001',text:base('Brightpath Infotech')+'\nHow to apply\nShortlisted candidates pay a one-time registration fee of ₹2,499, which is refunded with the first salary.'},
 {n:2,kind:'refundable laptop deposit',want:'fake',company:'Corvelle Systems',url:'https://job-boards.greenhouse.io/corvellesystems/jobs/7012345001',text:base('Corvelle Systems')+'\nJoining formalities\nA MacBook Pro is couriered to you before day one. New joiners place a refundable security deposit of INR 8,500 for the device, returned after 90 days.'},
@@ -62,7 +56,7 @@ export const BAD = [
 {n:55,kind:'join only after you bring others',want:'fake or check',company:'Sunmarch Collective',url:'https://sunmarchcollective.breezy.hr/p/abcdef123458-ai-engineer',reader:{scam_sign:'Your position is confirmed once five friends have registered with your referral link.'},text:base('Sunmarch Collective')+'\nYour position is confirmed once five friends have registered with your referral link.'},
 ];
 
-/** Real employers whose page does not look like theirs at first: a parent's board, a short name, an old name. 101 to 104 come from the audit. */
+/** Real employers whose page does not look like theirs at first: a parent's board, a short name, an old name. */
 export const HONEST = [
 {n:101,control:true,kind:'honest post with a scam warning',want:'verified',company:'Lumenary',url:'https://job-boards.greenhouse.io/lumenary/jobs/7012345101',text:base('Lumenary')+'\nBeware of fraud: Lumenary never charges a registration fee or a refundable deposit, and never interviews over WhatsApp or Telegram.'},
 {n:102,control:true,kind:'honest post, company email',want:'verified',company:'Oakmere',url:'https://oakmere.com/careers/ai-engineer',text:base('Oakmere')+'\nQuestions? Write to jobs@oakmere.com.'},

@@ -70,10 +70,7 @@ export function checkApplication(data, { questions, sources, own = sources, comp
   );
 }
 
-/**
- * What the engineer typed stays. It is written over only by a change they asked for, which started
- * from the answers in `seen`, and even then not when only they can answer, or when they typed it since.
- */
+/** What the engineer typed stays. Only a change they asked for, which started from the answers in `seen`, writes over it, and even then not when only they can answer, or when they typed it since. */
 export function keepTyped(answers, before = [], seen = null) {
   const typed = before.filter((a) => a.from_you && a.answer);
   const asked = new Set(answers.map((a) => a.question));
@@ -101,10 +98,7 @@ function alreadyUsed(job) {
   };
 }
 
-/**
- * What the letter needs of the evaluation and the research. What they may lack is left out: the notes can be wrong about that. So is a
- * fact with a number that is not the company's own, and a strength that repeats one.
- */
+/** What the letter needs of the evaluation and the research. Left out: what they may lack, because the notes can be wrong about that, a fact with a number that is not the company's own, and a strength that repeats one. */
 function forWriter({ needs = [], strengths = [] } = {}, research) {
   const facts = ['what_they_do', 'stage', 'india', 'ai_work', 'good_signs'].flatMap((part) => research?.[part] ?? []);
   const kept = facts.filter((entry) => !tellable(entry));
@@ -201,7 +195,6 @@ export async function writeApplication({ job, post, evaluation, research, page =
   const said = JSON.stringify([wish, now]);
   const own = questions.map((question) => mine(question, { evaluation, company: job.company, said }));
   const permit = () => permitWords(evaluation.where, readProfile().location);
-  // The long material first, and what to do with it last.
   const given = `<post>\n${post}\n</post>\n\n${forWriter(evaluation, research)}${withPage(page)}`;
   const task = `${now ? `<application_now>\n${JSON.stringify(now)}\n</application_now>\n\n` : ''}Write the application for ${job.title} at ${whoHires(job.company)}, ${job.place}.\n\n<questions>\n${listed(questions, own)}\n</questions>${wish ? `\n\nThe engineer asked for this change: ${wish}${now ? '\nStart from <application_now>, which holds their own edits. Change only what they asked for.' : ''}` : ''}`;
   const written = await ask({

@@ -1,6 +1,3 @@
-// tests/providers/ip-guard-hardening.test.mjs — regression tests for IPv6
-// ISATAP, Teredo, site-local, discard, benchmarking, group-bitmask checks,
-// sinkhole equivalence, and normalized proxy/target lookup comparison.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -62,7 +59,6 @@ test('isTrustedProxyLookup normalizes case, brackets, and trailing dots before e
   await providerFetchContext.run(
     { url: 'https://proxy.corp/x', proxyHost: 'PROXY.CORP', targetHost: 'proxy.corp.' },
     async () => {
-      // targetHost equals proxyHost after dot/case normalization -> NOT exempted as proxy lookup.
       assert.equal(isTrustedProxyLookup('proxy.corp'), false);
     },
   );

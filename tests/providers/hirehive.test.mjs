@@ -1,6 +1,4 @@
-// tests/providers/hirehive.test.mjs — engine/providers/hirehive.mjs (tenant jobs API).
-//
-// Run:  node --test tests/providers/hirehive.test.mjs
+// Guards hirehive.mjs (tenant jobs API).
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -17,7 +15,6 @@ import hirehive, {
 const ORIGIN = 'https://acme.hirehive.com';
 const API = `${ORIGIN}/api/v2/jobs`;
 
-/** One item in the shape `/api/v2/jobs` returns. */
 function item(over = {}) {
   return {
     id: 'job_Ab12Cd',
@@ -47,7 +44,6 @@ function envelope(items, { hasNext = false, page = 1 } = {}) {
   };
 }
 
-/** A ctx whose fetchJson answers from `pages` (by `page=` param) and records calls. */
 function makeCtx(pages, extra = {}) {
   const calls = [];
   const ctx = {
@@ -172,8 +168,6 @@ test('a group board keeps a posting hosted on another tenant', () => {
 });
 
 test('description HTML is reduced to text with its entities decoded', () => {
-  // The API sends titles as plain JSON strings; the description HTML is the
-  // only markup in the payload.
   const job = parseHireHiveJob(item({ title: 'R&D Engineer', description: { html: '<p>R&amp;D &#252;ber alles</p>' } }), 'Acme');
   assert.equal(job?.title, 'R&D Engineer');
   assert.equal(job?.description, 'R&D über alles');
@@ -238,7 +232,6 @@ test('max_pages stops the walk and warns; the source cannot extend it', async ()
   try {
     const jobs = await hirehive.fetch({ name: 'Acme', careers_url: ORIGIN, max_pages: 2 }, /** @type {any} */ (ctx));
     assert.equal(jobs.length, PAGE_SIZE * 2);
-    // The warned cut is also marked, so scan.mjs logs the board partial, not reachable.
     assert.deepEqual(jobs.truncated, { fetched: PAGE_SIZE * 2, reason: 'page-cap' });
   } finally {
     console.warn = orig;
@@ -351,9 +344,8 @@ test('salary comes only from a displayed yearly tier', () => {
   assert.deepEqual(parseSalary([tier({ type: 'fixed_salary', max_value: null, currency_code: 'usd' })]), { min: 50000, max: 50000, currency: 'USD' });
   assert.deepEqual(parseSalary([tier({ min_value: null, max_value: 80000, currency_code: null })]), { min: 80000, max: 80000 });
   assert.deepEqual(parseSalary([tier({ min_value: 90000, max_value: 70000 })]), { min: 70000, max: 90000, currency: 'EUR' });
-  // A `none` tier is not shown on the posting page, whatever figure it holds.
+  // A `none` tier is not shown on the posting page.
   assert.equal(parseSalary([tier({ type: 'none', min_value: 32700, max_value: null })]), null);
-  // Monthly and hourly figures are not annualized.
   assert.equal(parseSalary([tier({ type: 'fixed_salary', interval: 'month', min_value: 2550 })]), null);
   assert.equal(parseSalary([tier({ type: 'fixed_salary', interval: 'hour', min_value: 35 })]), null);
   assert.equal(parseSalary([tier({ min_value: null, max_value: null })]), null);

@@ -35,7 +35,6 @@ const HEADINGS = { new: "New and worth your time", best: "Best jobs you have not
 /** With no job to show, whoever has met me is never asked to start again. */
 const NONE_YET = { title: "I have not found a job for you yet.", why: "Add a place or a kind of work, and I have more jobs to look at.", button: "See what I look for", href: "/you#want" };
 
-/** While I look for the first ones. */
 const LOOKING = { title: "I am looking for your first jobs.", why: "Each one shows up here when I have read it. You do not have to wait.", button: "See what I am doing", href: "/activity" };
 
 /** What is written for the next application, to lay on the page as paper. */

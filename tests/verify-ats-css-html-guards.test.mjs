@@ -163,17 +163,13 @@ test('a doctype does not add to the visible-text length that earns the text-laye
 
 test('declarations end where the HTML tokenizer ends them, by type', () => {
   const visible = (html) => extractVisibleText(html);
-  // DOCTYPE: the first ">" ends it, even inside a quoted identifier.
   assert.equal(visible('<!DOCTYPE html PUBLIC "a>b"><p>Hi</p>'), 'b"> Hi');
   assert.equal(visible("<!DOCTYPE html SYSTEM 'a>b'><p>Hi</p>"), "b'> Hi");
-  // Bogus comments: <!x>, <?xml ...>, and CDATA outside SVG/MathML end at the first ">".
   assert.equal(visible('<!ELEMENT x "a>b"><p>Hi</p>'), 'b"> Hi');
   assert.equal(visible('<?xml version="1.0"?><p>Hi</p>'), 'Hi');
   assert.equal(visible('<![CDATA[ a > b ]]><p>Hi</p>'), 'b ]]> Hi');
-  // CDATA inside SVG/MathML runs to "]]>".
   assert.equal(visible('<p>A</p><svg><![CDATA[ a > b ]]></svg><p>B</p>'), 'A B');
   assert.equal(visible('<p>A</p><math><![CDATA[ a > b ]]></math><p>B</p>'), 'A B');
-  // With no ">" the rest of the input is the comment.
   assert.equal(visible('<p>A</p><!x B C'), 'A');
   assert.equal(visible('<p>A</p><svg><![CDATA[ B C'), 'A');
 });
@@ -207,18 +203,13 @@ test('many unclosed CDATA starts followed by one far ">" stay linear', () => {
 
 test('tags are read as the HTML tokenizer reads them', () => {
   const v = extractVisibleText;
-  // A "/" inside an unquoted value is part of the value: <svg> is not self-closing,
-  // so the CDATA after it is a section that runs to "]]>".
+  // A "/" inside an unquoted value does not close the tag, so <svg> stays open.
   assert.equal(v('<p>A</p><svg x=a/><![CDATA[ q > r ]]></svg><p>B</p>'), 'A B');
-  // A real "/>" does self-close, so the CDATA is a bogus comment ending at the first ">".
   assert.equal(v('<p>A</p><svg x="a"/><![CDATA[ q > r ]]><p>B</p>'), 'A r ]]> B');
-  // A quote opens a value only straight after "=".
   assert.equal(v("<a b'c>X</a>"), 'X');
   assert.equal(v('<a x=y"z>X</a>'), 'X');
   assert.equal(v('<a x = "a>b">X</a>'), 'X');
-  // A tag the input ends inside is dropped with the rest of the input.
   assert.equal(v('<p>A</p><a href="x'), 'A');
-  // "</>" is ignored and "</ x>" is a bogus comment.
   assert.equal(v('<p>A</p></><p>B</p>'), 'A B');
   assert.equal(v('A</ b>B'), 'A B');
 });
@@ -276,26 +267,22 @@ test('a self-closed SVG or MathML style/script does not open a raw-text element,
   assert.equal(v('<math><style/></math><p>X</p>'), 'X');
   assert.equal(v('<style/>x</style><p>X</p>'), 'X');
   assert.equal(v('<script/>x</script><p>X</p>'), 'X');
-  // Inside an integration point the children are HTML again.
   assert.equal(v('<svg><foreignObject><style/>x</style></foreignObject></svg><p>X</p>'), 'X');
 });
 
 test('title, textarea and other text-mode elements are only text mode in HTML content', () => {
   const v = extractVisibleText;
-  // Foreign elements: no RCDATA, so an unclosed one cannot swallow the rest.
   assert.equal(v('<svg><textarea>a</svg><p>X</p>'), 'a X');
   assert.equal(v('<svg><title>a</svg><p>X</p>'), 'a X');
   assert.equal(v('<math><title>a</math><p>X</p>'), 'a X');
   assert.equal(v('<svg><xmp>a</svg><p>X</p>'), 'a X');
   assert.equal(v('<svg><iframe>a</svg><p>X</p>'), 'a X');
-  // HTML again: after a breakout tag, inside foreignObject and inside desc/title.
   assert.equal(v('<svg><p><textarea>a</svg><p>X</p>'), 'a</svg><p>X</p>');
   assert.equal(v('<svg><foreignObject><textarea>a</svg><p>X</p>'), 'a</svg><p>X</p>');
   assert.equal(v('<svg><desc><title>a</svg><p>X</p>'), 'a</svg><p>X</p>');
   assert.equal(v('<math><mi><textarea>a</math><p>X</p>'), 'a</math><p>X</p>');
   assert.equal(v('<math><annotation-xml encoding="text/html"><textarea>a</math><p>X</p>'), 'a</math><p>X</p>');
   assert.equal(v('<math><annotation-xml><textarea>a</math><p>X</p>'), 'a X');
-  // An end tag leaves foreign content, so the next title is HTML.
   assert.equal(v('<svg></svg><textarea>a</p>X'), 'a</p>X');
   assert.equal(v('<svg><g></g></svg><title>a</p>X'), 'a</p>X');
   assert.equal(v('<svg><font size=1><textarea>a</svg><p>X</p>'), 'a</svg><p>X</p>');
@@ -316,7 +303,6 @@ test('stripping !important and trimming CSS values is linear on long whitespace 
   const inline = cpuMs();
   auditAts(baseHtml('', `<p style="color:red${' '.repeat(60000)}x">a</p>`));
   assert.ok(cpuMs() - inline < 1500, 'inline style whitespace run');
-  // Behaviour is unchanged for real declarations.
   assert.ok(ids(baseHtml('p{font-size:0 ! important}')).includes('hidden-text'));
   assert.ok(ids(baseHtml('p{font-size:0!IMPORTANT ;}')).includes('hidden-text'));
   assert.ok(ids(baseHtml('p{column-count:2 \n!important\t}')).includes('multi-column'));
@@ -333,17 +319,13 @@ test('class, style and href come from real attributes, not from text inside anot
     extractHeadings(`<div class="section-title">Real</div>`),
   );
   assert.ok(extractHeadings(`<div class="section-title">Real</div>`).length > 0);
-  // The first of two class attributes wins, as in the tokenizer.
   assert.deepEqual(extractHeadings(`<div class="x" class="section-title">Nope</div>`), []);
-  // An image whose alt text mentions cv-photo is still a content image.
   const photo = (attrs) => ids(baseHtml('', `<img ${attrs} src="x.png">`));
   assert.ok(!photo('class="cv-photo"').includes('images-text-baked'));
   assert.ok(photo(`alt="a class='cv-photo'"`).includes('images-text-baked'));
   assert.ok(photo('data-class="cv-photo"').includes('images-text-baked'));
-  // A hidden-style attribute spelled inside another value is not an inline style.
   assert.ok(!ids(baseHtml('', `<p title="a style='font-size:0'">hello</p>`)).includes('hidden-text'));
   assert.ok(ids(baseHtml('', `<p style='font-size:0'>hello</p>`)).includes('hidden-text'));
-  // A mailto written inside another value is not a link.
   const linkOnly = (a) => `<html><body><p>hello</p>${a}</body></html>`;
   assert.ok(ids(linkOnly(`<a title=" href='mailto:a@b.co'">t</a>`)).includes('email-missing'));
   assert.ok(!ids(linkOnly(`<a href='mailto:a@b.co'>t</a>`)).includes('email-missing'));
@@ -355,11 +337,9 @@ test('a custom property keeps its braces and the declarations inside them in one
   assert.ok(!ids(baseHtml('.a{--x:{font-size:0}}')).includes('hidden-text'));
   assert.ok(!ids(baseHtml('.a{ --x : { column-count:2; } }')).includes('multi-column'));
   assert.ok(!ids(baseHtml('.a{--x:{y:{column-count:2}}}')).includes('multi-column'));
-  // Declarations after the value, and ordinary rules, still count.
   assert.ok(ids(baseHtml('.a{--x:{y:z};column-count:2}')).includes('multi-column'));
   assert.ok(ids(baseHtml('.a{--x:{y:z}}.b{column-count:2}')).includes('multi-column'));
   assert.ok(ids(baseHtml('.a{--x:1;font-size:0}')).includes('hidden-text'));
-  // Many custom blocks in one declaration stay linear.
   const start = cpuMs();
   auditAts(baseHtml(`.a{--x:${'{}'.repeat(60000)}}`));
   assert.ok(cpuMs() - start < 1500, 'custom blocks');
@@ -367,15 +347,11 @@ test('a custom property keeps its braces and the declarations inside them in one
 
 test('an end tag crosses integration points when a foreign element is innermost, and stops at them from HTML', () => {
   const v = extractVisibleText;
-  // HTML element innermost: `</foreignObject>` cannot pass a special element, so it is ignored and the
-  // following textarea is still HTML (RCDATA).
+  // `</foreignObject>` cannot pass an HTML special element, so the textarea after it is still HTML.
   assert.equal(v('<svg><foreignObject><div></foreignObject><textarea>a</p>X'), 'a</p>X');
   assert.equal(v('<svg><foreignObject><p></foreignObject><title>a</p>X'), 'a</p>X');
-  // A closed div no longer blocks it: foreignObject closes, svg is innermost, so textarea is a foreign element.
   assert.equal(v('<svg><foreignObject><div></div></foreignObject><textarea>a</p>X'), 'a X');
-  // Foreign element innermost: the end tag passes the integration point and closes the nearest match.
   assert.equal(v('<svg><foreignObject></foreignObject><textarea>a</svg>b</textarea>X'), 'a b X');
-  // `</svg>` inside foreignObject's HTML children does not close svg.
   assert.equal(v('<svg><foreignObject><span></svg><textarea>a</p>X'), 'a</p>X');
 });
 

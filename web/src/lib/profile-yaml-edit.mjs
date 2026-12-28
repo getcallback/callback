@@ -2,13 +2,8 @@ import { isDeepStrictEqual } from "node:util";
 
 import { loadYaml } from "./core/yaml-document.mjs";
 
-// Comment-preserving writes to config/profile.yml. js-yaml never emits
-// comments, so a parse → merge → yaml.dump round trip drops every one of them,
-// including the commented-out opt-in keys profile.example.yml documents. The
-// routes that write this file only ever set known keys one level under a
-// top-level section, so they edit those lines as text instead and leave every
-// other line byte for byte (the approach onboard-write.mjs and fix-slugs.mjs
-// take for the same reason).
+// Writes to config/profile.yml that keep its comments. js-yaml never emits comments, so parse, merge and dump would lose
+// all of them. The routes only set known keys one level under a section, so those lines are edited as text.
 
 /** @typedef {string | number | boolean | string[]} ProfileValue */
 
@@ -31,13 +26,9 @@ function isBlankOrComment(line) {
 }
 
 /**
- * The trailing `# comment` of a `key: value` line, with its leading space.
- * A `#` inside a quoted scalar, including one inside a flow list such as
- * `["Role #1"]`, is not a comment. A quote opens a scalar only where a scalar
- * starts: at the start of the value, or inside a flow list or mapping after
- * `[ { ,` or a mapping `:` (one followed by a space, a flow indicator or the
- * end, or one right after a quoted key). The quotes in a plain `O'Brien`,
- * `John "Jack` or flow `[a:"b]` open nothing.
+ * The trailing `# comment` of a `key: value` line, with its leading space. A `#` inside a quoted scalar is no comment.
+ * A quote opens a scalar only where a scalar starts: at the start of the value, or in a flow list or mapping after
+ * `[ { ,` or a mapping `:`. The quotes in a plain `O'Brien`, `John "Jack` or flow `[a:"b]` open nothing.
  * @param {string} value
  */
 function trailingComment(value) {
@@ -70,9 +61,8 @@ function trailingComment(value) {
 }
 
 /**
- * The lines of one top-level block mapping: `[header, end)`, where `end` is
- * the next line that starts another top-level key. -1 when the section is
- * absent; null when its header is not a plain `section:` line.
+ * The lines of one top-level block mapping, `[start, end)`. -1 when the section is absent, null when its header is not
+ * a plain `section:` line.
  * @param {string[]} lines
  * @param {string} section
  */
@@ -83,17 +73,14 @@ function findSection(lines, section) {
   const start = headers[0];
   let end = start + 1;
   while (end < lines.length && (isBlankOrComment(lines[end]) || /^\s/.test(lines[end]))) end++;
-  // Comment lines at column 0 just before the next section document that
-  // section, so they are not part of this one.
+  // Comment lines at column 0 just before the next section belong to that one.
   while (end > start + 1 && (lines[end - 1].trim() === "" || /^#/.test(lines[end - 1]))) end--;
   return { start, end };
 }
 
 /**
- * The block-list items under the key at `at`. Comment lines between them, and
- * the trailing comment of any line of an item (`- "Old" # note`, or a mapping
- * item's `fit: "primary" # note`, which have no new item to stay on), are
- * returned as comment lines to keep ahead of the new items.
+ * The block-list items under the key at `at`. The comments between and behind them have no new item to stay on, so they
+ * come back as comment lines, to keep ahead of the new items.
  * @param {string[]} lines
  * @param {number} at
  * @param {number} end
@@ -117,8 +104,7 @@ function listItems(lines, at, end, indent) {
   const itemIndent = firstItem ? indentOf(firstItem) : `${indent}  `;
   const kept = lines.slice(at + 1, last + 1).flatMap((line) => {
     if (line.trim().startsWith("#")) return [line];
-    // trailingComment reads a value, so the list marker and any key come off
-    // first: left on, `name: "Role #1"` would read as holding a comment.
+    // Take off the list marker and any key first: with it, `name: "Role #1"` would read as holding a comment.
     const value = line.replace(/^\s*(?:-\s+)?/, "").replace(/^[^\s"'#:]+:(?=\s|$)/, "");
     const comment = trailingComment(value).trim();
     return comment ? [`${itemIndent}${comment}`] : [];
@@ -189,11 +175,9 @@ function setSection(lines, section, values) {
 /**
  * Set `section.key` values in profile.yml text, keeping every other line.
  *
- * The edited text must parse to exactly `expected`, the document the route's
- * own merge produced. When it does not, or the file uses a shape the line edit
- * does not place (a flow `section: { … }`, a block scalar, an anchor), this
- * returns null and the caller writes `yaml.dump(expected)` instead, so no
- * input writes a different document than the merge did.
+ * The edited text must parse to exactly `expected`, what the route's own merge gave. When it does not, or the file has a
+ * shape this edit does not place (a flow `section: { … }`, a block scalar, an anchor), this returns null and the caller
+ * writes `yaml.dump(expected)` instead.
  *
  * @param {string} source the profile text the route parsed
  * @param {Record<string, Record<string, ProfileValue>>} patch section → key → value

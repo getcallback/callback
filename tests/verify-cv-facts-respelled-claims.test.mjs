@@ -1,13 +1,5 @@
-// tests/verify-cv-facts-respelled-claims.test.mjs — one claim, however it is
-// spelled.
-//
-// The metric patterns knew one spelling of each claim: `45%`, `$3M`, `10x`, and
-// a count only with digits. The same inflated figure therefore blocked or
-// passed depending on wording an LLM rewriter chooses freely: `45 percent`,
-// `USD 3M`, `forty engineers`, `tenfold`. An escaped `\%` hid its percentage
-// too, because it breaks the digit-percent adjacency the pattern needs.
-//
-// Run:  node --test tests/verify-cv-facts-respelled-claims.test.mjs
+// tests/verify-cv-facts-respelled-claims.test.mjs: a claim counts however it is spelled (45 percent,
+// USD 3M, forty engineers, tenfold, \%).
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -44,10 +36,7 @@ test('currency codes and words fold onto the symbol form', () => {
 });
 
 test('a source with € or £ after the amount backs the code the text pass prints', async () => {
-  // generate-pdf.mjs prints € as "EUR " and £ as "GBP ", and the gate reads the
-  // printed text. French, German and Spanish write the symbol after the amount,
-  // which the metric patterns do not read, so cv.md read only as written backed
-  // nothing.
+  // generate-pdf.mjs prints € as "EUR " and £ as "GBP ", and the gate reads the printed text.
   const { normalizeTextForATS } = await import('../engine/generate-pdf.mjs');
   const printed = (text) => normalizeTextForATS(`<p>${text}</p>`).html;
   for (const source of [

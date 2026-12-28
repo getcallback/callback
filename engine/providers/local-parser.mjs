@@ -14,15 +14,12 @@ const execFileAsync = promisify(execFile);
 const LOCAL_PARSER_TIMEOUT_MS = 20_000;
 const LOCAL_PARSER_MAX_BUFFER_BYTES = 2_000_000;
 
-// `parser.command` / `parser.script` come from portals.yml, which on a shared or
-// template config is not fully trusted. The command must be a known interpreter
-// or a file inside this project or the data root's local/ folder (see
-// dataLocalRoot) — never an arbitrary binary like `rm` or `curl`.
+// `parser.command` and `parser.script` come from portals.yml, which can be somebody else's. So the command must be a known
+// interpreter or a file of this project or of the data root's local/ folder, never any program (`rm`, `curl`).
 const PROJECT_ROOT = realpathSync(resolve(fileURLToPath(new URL('../..', import.meta.url))));
 const ALLOWED_INTERPRETERS = new Set(['python3', 'python', 'node', 'deno', 'bun', 'sh', 'bash']);
 
-// `{careers_url}` and `{company}` are interpolated into the parser's argv. Validate
-// them so an interpolated value can never be read as a CLI flag (argument injection).
+// These values become arguments of the parser, and must never be read as an option.
 function safeCareersUrl(value) {
   if (!value) return '';
   let url;
@@ -40,17 +37,14 @@ function safeCareersUrl(value) {
 function safeCompany(value) {
   if (!value) return '';
   const name = String(value).trim();
-  // execFile passes args verbatim (no shell), so the only injection risk is a
-  // value that begins like a CLI flag.
+  // No shell is involved, so only a value that starts like an option is a danger.
   if (name.startsWith('-')) {
     throw new Error(`local-parser: company name cannot start with '-': ${value}`);
   }
   return name;
 }
 
-// Only validate a placeholder's value when the arg actually uses it — a fixed
-// `parser.script` must not be rejected because some unrelated `{company}` value
-// has punctuation it never sees.
+// Checked only when the argument uses the value.
 function expandParserArg(value, entry) {
   let out = String(value);
   if (out.includes('{careers_url}')) out = out.replaceAll('{careers_url}', safeCareersUrl(entry.careers_url));
@@ -58,8 +52,7 @@ function expandParserArg(value, entry) {
   return out;
 }
 
-// Where the parser script sits in buildParserArgs()'s output, or -1: index 0
-// for `parser.script`, else the first `parser.args` entry that looks like one.
+// Where the script stands in buildParserArgs()'s output, or -1.
 function parserScriptIndex(entry) {
   const parser = entry.parser || {};
   if (parser.script) return 0;
@@ -85,9 +78,7 @@ function isInside(path, root) {
   return path !== root && path.startsWith(root + sep);
 }
 
-// The data root's local/ folder, when it is not the checkout's own. Only local/
-// is accepted, never the whole data root: a template portals.yml must not be
-// able to point an interpreter at a saved JD, an HTML capture or a report.
+// Only local/, never the whole data root: portals.yml must not run a saved job post or a report.
 function dataLocalRoot() {
   let dataRoot;
   let localDir;
@@ -98,16 +89,13 @@ function dataLocalRoot() {
     return null;
   }
   if (dataRoot === PROJECT_ROOT) return null;
-  // A local/ that is a symlink out of the data root (to /usr/bin, say) would
-  // make its target the allowed folder. Refuse it.
+  // A local/ that is a link to elsewhere (/usr/bin) would allow everything there.
   if (!isInside(localDir, dataRoot)) return null;
   return { dataRoot, localDir };
 }
 
-// Resolve a configured path and confirm it stays inside the project tree or
-// the data root's local/ folder. A relative path resolves against the project
-// root first, then against the data root. Returns the real path and the root
-// the parser should run in.
+// The real path, inside the project or the local/ folder, and the folder to run in. A relative path is looked for in the
+// project first.
 function resolveAllowedPath(rawPath) {
   const raw = String(rawPath);
   let projectError;
@@ -126,7 +114,7 @@ function resolveAllowedPath(rawPath) {
     try {
       resolved = realpathSync(resolve(data.dataRoot, raw));
     } catch {
-      // Not under the data root either; reported below.
+      // Reported below.
     }
     if (resolved && isInside(resolved, data.localDir)) {
       return { path: resolved, cwd: data.dataRoot };
@@ -137,15 +125,11 @@ function resolveAllowedPath(rawPath) {
   throw new Error(`local-parser: path is outside the project root and the data root's local/ folder: ${raw}`);
 }
 
-// The command is either a whitelisted interpreter (resolved via PATH) or a
-// script in an allowed folder. Anything else is rejected.
 function isInterpreter(command) {
   return !command.includes('/') && ALLOWED_INTERPRETERS.has(command);
 }
 
-// Validate the whole invocation and return what to spawn. Throws on anything
-// unsafe. Each validated path goes into argv as an absolute path, so the
-// parser runs the file that was checked whatever the cwd.
+// Throws on anything unsafe. The checked paths go on as full paths, so that the file that was checked is the one that runs.
 function resolveInvocation(entry) {
   const rawCommand = String(entry.parser?.command || '');
   if (!rawCommand) throw new Error('local-parser: parser.command is required');
@@ -155,9 +139,7 @@ function resolveInvocation(entry) {
   let command = rawCommand;
   let cwd = PROJECT_ROOT;
   if (isInterpreter(rawCommand)) {
-    // A whitelisted interpreter must run an allowed script as its FIRST argument.
-    // Anything before the script is an interpreter option (node --eval / --require,
-    // python -c, …) that could execute arbitrary code, so require the script to lead.
+    // The script must come first: anything before it is an option (node --eval, python -c) that can run any code.
     if (scriptIndex < 0) throw new Error('local-parser: interpreter command requires a parser script');
     if (scriptIndex !== 0) {
       throw new Error('local-parser: the parser script must be the interpreter\'s first argument');
@@ -169,7 +151,7 @@ function resolveInvocation(entry) {
     const resolvedCommand = resolveAllowedPath(rawCommand);
     command = resolvedCommand.path;
     cwd = resolvedCommand.cwd;
-    // The command is an allowed file; keep any detected script path allowed too.
+    // The command is an allowed file. A script among its arguments must be one too.
     if (scriptIndex >= 0) args[scriptIndex] = resolveAllowedPath(args[scriptIndex]).path;
   }
 
@@ -185,7 +167,7 @@ function normalizeJobUrl(rawUrl, baseUrl) {
   if (!trimmed) return '';
   try {
     const parsed = new URL(trimmed, baseUrl || undefined);
-    // Reject non-HTTP(S) schemes (javascript:, data:, file:) that survive new URL(raw, base).
+    // No javascript:, data: or file:.
     return parsed.protocol === 'http:' || parsed.protocol === 'https:' ? parsed.href : '';
   } catch {
     return '';
@@ -199,10 +181,7 @@ function normalizeLocation(value) {
   return String(value).trim();
 }
 
-// Tries each alias in order and keeps the first one that parses, so a garbage
-// value in an earlier-checked field (e.g. postedAt) does not hide a good date
-// in a later one (e.g. posted_at) — unlike a `??` chain, which stops at the
-// first non-nullish value regardless of whether it actually parses.
+// The first one that is a date: a broken value in one field does not hide a good one in the next.
 function firstPostedAt(...candidates) {
   for (const candidate of candidates) {
     const parsed = toEpochMs(candidate);
@@ -221,14 +200,8 @@ export function normalizeParserJob(job, entry) {
   );
   if (!title || !url) return null;
 
-  // Carry through any other key the parser emitted, so a jobs-json-v1 parser
-  // can publish an occupation code, a department or a req id for the scan to
-  // read — the prerequisite for an earlier change's declared-field whitelists. The
-  // normalized keys are destructured out,
-  // along with the aliases they are built from, so rest cannot overwrite
-  // them; a parser that emits only those keys gets the same object as before.
-  // Every posting-date alias is taken out too: postedAt is set below only when
-  // it parses, and a raw unparseable date must not ride along in rest.
+  // Everything else the parser gives goes along (a department, a requisition number). The fields built here are taken out
+  // first, and every name of the date too, so that no unreadable date slips through.
   const {
     title: _title, name: _name,
     url: _url, jobUrl: _jobUrl, job_url: _jobUrlSnake,
@@ -263,9 +236,7 @@ async function runLocalParser(entry) {
   const timeout = Number(parser.timeout_ms || LOCAL_PARSER_TIMEOUT_MS);
   const maxBuffer = Number(parser.max_buffer_bytes || LOCAL_PARSER_MAX_BUFFER_BYTES);
 
-  // cwd is the root the parser came from: the project root for an in-repo
-  // parser, the data root for one in its local/ folder, so a parser's relative
-  // reads and writes (data/parser-output/…) land beside it.
+  // The parser's relative paths (data/parser-output/…) start where it came from.
   const { stdout } = await execFileAsync(command, args, {
     cwd,
     timeout,
@@ -297,9 +268,7 @@ export default {
   detect(entry) {
     if (!entry.parser?.command) return null;
 
-    // An invocation we cannot safely resolve (unknown command, a missing script
-    // or one outside the allowed folders, inline-code flags) is not runnable —
-    // skip it.
+    // Not safe to run, so it is skipped.
     try {
       resolveInvocation(entry);
     } catch {

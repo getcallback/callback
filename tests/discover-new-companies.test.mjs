@@ -1,26 +1,5 @@
-/**
- * tests/discover-new-companies.test.mjs — suite for discover-new-companies.mjs
- *
- * discover-new-companies.mjs is a CLI script (no exported functions), so it is
- * driven end-to-end via execFileSync against scratch fixtures — no live
- * network, no LLM. Both inputs are redirected with env overrides
- * (CALLBACK_SCAN_HISTORY, CALLBACK_PORTALS) so the real data/ directory is
- * never read or written.
- *
- * Covered:
- * - --help exits 0; missing history/value → nonzero exit; bad --since → nonzero exit
- * - default user-layer inputs resolve through CALLBACK_ROOT, independent of cwd
- * - --json subtracts already-tracked companies (canonical-name + alias match,
- *   disabled entries count as tracked, and a row on a board an entry reads)
- * - --min-rows, --since window (undated rows pass)
- * - skipped_title rows are ignored
- * - ranking: 'added'-producing companies rank first
- * - output larger than a pipe buffer arrives whole
- *
- * Run: node tests/test-all.mjs --only discover-new-companies
- *      A discovered suite reports through the shared counters; running the file
- *      directly returns 0 even when assertions fail.
- */
+// tests/discover-new-companies.test.mjs: the command, run on made-up files.
+// Run through `node tests/test-all.mjs --only discover-new-companies`: run directly it exits 0 even on failure.
 
 import { writeFileSync, mkdtempSync, mkdirSync, rmSync } from 'fs';
 import { join, dirname } from 'path';
@@ -59,8 +38,7 @@ function run(historyRows, portalsObj, args, { parse = 'json', blacklist = null }
   try {
     const hist = join(dir, 'scan-history.tsv');
     const portals = join(dir, 'portals.yml');
-    // Always point at a scratch blacklist path (absent unless given) so the
-    // user's real data/blacklist.md never leaks into these fixtures.
+    // Always a scratch blacklist, so the real one never gets in.
     const blacklistPath = join(dir, 'blacklist.md');
     writeFileSync(hist, HEADER + historyRows.join('\n') + '\n');
     writeFileSync(portals, yaml.dump(portalsObj || {}));
@@ -75,7 +53,6 @@ function run(historyRows, portalsObj, args, { parse = 'json', blacklist = null }
   }
 }
 
-// ── 1. CLI guards ───────────────────────────────────────────────────────────
 console.log('\n--- 1. CLI guards ---');
 
 const help = execFileSync('node', [scriptPath, '--help'], { encoding: 'utf-8', timeout: 15000 });
@@ -116,13 +93,10 @@ for (const args of [
   ok(`${args.join(' ')} rejects a duplicate value option`, duplicateExit !== 0);
 }
 
-// ── 1b. --flag=value form ───────────────────────────────────────────────────
 console.log('\n--- 1b. --flag=value form ---');
 
 {
-  // Each flag gets a row only it can drop: 'Recent' is inside the default
-  // 30-day window but outside --since 7; 'Once' has one row, under the
-  // default --min-rows 2 but kept by --min-rows 1.
+  // Each flag has a row only it can drop.
   const fifteenDaysAgo = new Date(Date.now() - 15 * 86_400_000).toISOString().slice(0, 10);
   const history = [
     row({ company: 'Acme', status: 'added' }),
@@ -218,7 +192,6 @@ console.log('\n--- 1b. --flag=value form ---');
   ok('missing data directory fails cleanly instead of reading cwd', missingDataExit === 1);
 }
 
-// ── 2. Subtract already-tracked ───────────────────────────────────────────────
 console.log('\n--- 2. Subtract already-tracked companies ---');
 
 {
@@ -238,16 +211,14 @@ console.log('\n--- 2. Subtract already-tracked companies ---');
 }
 
 {
-  // A disabled tracked entry still counts as tracked — the user turned it off
-  // on purpose, and re-proposing it every run would be noise.
+  // A disabled entry was turned off on purpose, so it is still tracked.
   const history = [row({ company: 'Hooli' }), row({ company: 'Hooli' })];
   const res = run(history, { tracked_companies: [{ name: 'Hooli', enabled: false }] }, ['--min-rows', '1', '--json']);
   eq('disabled tracked entry counts as tracked', res.companies.length, 0);
 }
 
 {
-  // The reverse sweep names companies by board slug, which no entry name
-  // matches: the board an entry reads must settle it instead.
+  // Board slugs match no entry name: the board an entry reads must settle it.
   const history = [
     row({ company: 'injective-labs', url: 'https://jobs.ashbyhq.com/injective-labs/1' }),
     row({ company: 'injective-labs', url: 'https://jobs.ashbyhq.com/injective-labs/2' }),
@@ -274,7 +245,6 @@ console.log('\n--- 2. Subtract already-tracked companies ---');
   eq('companies on a tracked board are excluded, whatever their name', res.companies.map((c) => c.name), ['Fresh Co']);
 }
 
-// ── 3. Filters ────────────────────────────────────────────────────────────────
 console.log('\n--- 3. Filters ---');
 
 {
@@ -289,9 +259,7 @@ console.log('\n--- 3. Filters ---');
 }
 
 {
-  // scan.mjs records every title rejection as skipped_title. An
-  // aggregator board carries many employers, so those rows name untracked
-  // companies whose only postings are off-target; they are not candidates.
+  // A title rejection from a job board with many employers is not a candidate.
   const history = [
     row({ company: 'OffTarget', status: 'skipped_title' }),
     row({ company: 'OffTarget', status: 'skipped_title' }),
@@ -307,7 +275,6 @@ console.log('\n--- 3. Filters ---');
 }
 
 {
-  // --since window: an old-dated company falls out; undated rows pass.
   const history = [
     row({ company: 'Ancient', seen: old }),
     row({ company: 'Ancient', seen: old }),
@@ -323,7 +290,6 @@ console.log('\n--- 3. Filters ---');
   ok('undated rows pass the window', names.includes('Undated'));
 }
 
-// ── 4. Ranking ─────────────────────────────────────────────────────────────────
 console.log('\n--- 4. Ranking ---');
 
 {
@@ -338,21 +304,16 @@ console.log('\n--- 4. Ranking ---');
   eq('company that produced pipeline rows ranks first', res.companies[0].name, 'Producer');
 }
 
-// ── 5. Output shape ─────────────────────────────────────────────────────────────
 console.log('\n--- 5. Output shape ---');
 
 {
-  // A pipe takes 64 KiB before the writer must wait for the reader; exiting
-  // straight after console.log dropped the rest of a larger result.
+  // Over the 64 KiB pipe buffer: exiting right after console.log would cut it.
   const history = Array.from({ length: 600 }, (_, i) => row({ company: `Company ${i}`, title: `Senior Software Engineer, Platform ${i}` }));
   const text = run(history, {}, ['--min-rows', '1', '--limit', '1000', '--json'], { parse: 'text' });
   ok(`output over 64 KiB reaches a pipe whole (${text.length} bytes)`, text.length > 65536 && JSON.parse(text).companies.length === 600);
 }
 
-// ── 6. Headerless legacy history ──────────────────────────────────────────────
-// Legacy scan-history.tsv files predate the header row and are never rewritten
-// (appendToScanHistory in scan.mjs). An unconditional skip of line 0 would drop
-// the first company; the header must be detected, not assumed.
+// Old history files have no header row, so line 0 must not be skipped blindly.
 console.log('\n--- 6. Headerless legacy history ---');
 
 {
@@ -360,8 +321,6 @@ console.log('\n--- 6. Headerless legacy history ---');
   try {
     const hist = join(dir, 'scan-history.tsv');
     const portals = join(dir, 'portals.yml');
-    // No HEADER line: line 0 is a real company row that appears only once, so an
-    // unconditional skip of line 0 would drop FirstRowCo entirely.
     writeFileSync(hist, [
       row({ company: 'FirstRowCo' }),
       row({ company: 'SecondCo' }),
@@ -379,7 +338,6 @@ console.log('\n--- 6. Headerless legacy history ---');
   }
 }
 
-// ── 7. Blacklist ────────────────────────────────────────────────────────────
 console.log('\n--- 7. data/blacklist.md is subtracted ---');
 
 {

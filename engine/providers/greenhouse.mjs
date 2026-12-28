@@ -1,36 +1,22 @@
 // @ts-check
 /** @typedef {import('./_types.js').Provider} Provider */
 
-// Greenhouse provider — hits the public boards-api JSON endpoint.
-// Handles both explicit `api:` URLs and auto-detection from `careers_url`.
-// Requests the board with `content=true` so each posting carries its
-// full body as plain-text `description`. A caller that reads no texts, as
-// both scans, says so (ctx.textsUnused) and gets the plain list.
+// Greenhouse: the public boards API, from an `api:` URL or a careers_url.
 
-import { departmentTeamFields, sourceLabels } from './_department-team.mjs';
 import { htmlToText } from './_html-to-text.mjs';
 import { coerceId } from './_ids.mjs';
-import { fetchJsonWithRetry, sleep, providerInfo } from './_http.mjs';
+import { fetchJsonWithRetry, sleep } from './_http.mjs';
 import { isCloudflareChallenge } from '../lib/refusal.mjs';
-import { intInRange } from './_config-utils.mjs';
 import { markTruncated } from '../lib/board-truncation.mjs';
 import { toEpochMs } from './_dates.mjs';
 import { assertTrustedUrl } from './_safe-url.mjs';
 
-// A board too big to read with every body inline (content=true) is read as the
-// plain list instead. With the entry's opt-in
-// (`greenhouse: { fetchDetails: true, detailLimit: 25 }`), bodies are then fetched one posting at a time for just the
-// postings this scan keeps (ctx.titleWanted), up to detailLimit, and never
-// during a health probe (ctx.maxPages). Greenhouse documents both
-// shapes: "GET /v1/boards/{board_token}/jobs" lists jobs, `?content=true`
-// adds each job's full description, and "GET /v1/boards/{board_token}/jobs/{id}"
-// returns one job with its content
-// (https://developers.greenhouse.io/job-board.html#list-jobs, #retrieve-a-job).
-// Anduril, 2026-11-07: 2,600 jobs; 45.7 MB with content=true, 2.7 MB without,
-// ~10 KB per posting detail. The inline body grows with board size times
-// description length, so the response cap is a board-size limit in disguise;
-// the plain list and one detail per kept posting stay small at any size.
+// `?content=true` adds every posting's full text to the list, and "GET /v1/boards/{board_token}/jobs/{id}" gives one job
+// with its offices (https://developers.greenhouse.io/job-board.html#list-jobs, #retrieve-a-job).
+// A caller that reads no texts (ctx.textsUnused) gets the plain list, and so does a board that is too big with its texts.
 const DETAIL_DELAY_MS = 200; // ADDING_A_PROVIDER.md: 150-250 ms between sequential requests
+// Up to this many postings without a city are looked up one by one.
+const MAX_CITY_LOOKUPS = 25;
 
 // boards-api.greenhouse.io answers 403 as well as 429 under load, so either one is
 // counted as a rate limit in the sweep's summary.
@@ -44,15 +30,6 @@ async function fetchBoardListJson(ctx, url, opts) {
     }
     throw err;
   }
-}
-
-/** @param {any} entry */
-function parseDetailConfig(entry) {
-  const cfg = entry?.greenhouse || {};
-  return {
-    fetchDetails: cfg.fetchDetails === true,
-    detailLimit: intInRange(cfg.detailLimit, 25, 1, 100),
-  };
 }
 
 const LEGACY_BOARD_HOSTS = new Set(['boards.greenhouse.io', 'boards.eu.greenhouse.io']);
@@ -77,16 +54,8 @@ function resolveApiUrl(entry) {
     return api;
   }
   const url = typeof entry?.careers_url === 'string' ? entry.careers_url.trim() : '';
-  // job-boards[.eu].greenhouse.io/<slug>, and the legacy boards[.eu] host that
-  // still 301s there with the same slug. Both are read from the PARSED url,
-  // never a regex over the raw string. That one found
-  // "boards.greenhouse.io/acme" inside the path of a boards-api URL and
-  // returned acme's board, and its job-boards twin did the same for any
-  // careers_url that merely mentioned a board: a redirect wrapper
-  // (`?next=https://job-boards.greenhouse.io/othercorp`) or a path segment on
-  // another site scanned othercorp's board under this entry's name.
-  // http: is still accepted on the job-boards host, as the regex accepted it;
-  // the API call below is https either way.
+  // boards[.eu] is the old host and redirects to job-boards[.eu] with the same slug. The URL is parsed, because another
+  // site can carry the address of a board in its path or query.
   let slug = null;
   try {
     const parsed = new URL(url);
@@ -94,9 +63,7 @@ function resolveApiUrl(entry) {
       || (LEGACY_BOARD_HOSTS.has(parsed.hostname) && parsed.protocol === 'https:');
     if (boardHost) {
       slug = parsed.pathname.split('/').find(Boolean) ?? null;
-      // Embed boards carry the token in ?for= (e.g. /embed/job_board?for=stripe).
-      // The path segment is literally "embed", which resolves to a nonexistent
-      // board and 404s — the token is the only usable slug.
+      // /embed/job_board?for=stripe: the name of the board is in `for`.
       if (!slug || slug.toLowerCase() === 'embed') {
         slug = parsed.searchParams.get('for')?.trim() || null;
       }
@@ -110,11 +77,7 @@ function resolveApiUrl(entry) {
   return `https://boards-api.greenhouse.io/v1/boards/${slug}/jobs`;
 }
 
-// The documented envelope is { jobs: [...] }. Only that container, present and
-// empty, is an empty board; anything else ({}, { error }, { jobs: null }, a bare
-// string) is an API change or an error served with a 200, and returning [] for
-// it would read as "no open roles" on every scan (ADDING_A_PROVIDER.md,
-// "Defensive parsing").
+// Only { jobs: [] } is an empty board. Anything else is a changed API or an error served with a 200.
 /** @param {any} json @param {{ name: string }} entry @returns {any[]} */
 function usableBoardJobs(json, entry) {
   if (json && Array.isArray(json.jobs)) {
@@ -127,32 +90,18 @@ function usableBoardJobs(json, entry) {
   throw new Error(`greenhouse: unexpected response for ${entry.name} — expected jobs[], got: [${got}]`);
 }
 
-// ── Office enrichment ───────────────────────────────────────────────
-// Some Greenhouse boards put the *work model* ("Hybrid", "In-Office",
-// "Distributed") in location.name and keep the actual city in the separate
-// offices[] array. The /jobs?content=true payload embeds offices[] per job,
-// while the plain /jobs endpoint without content=true does not. For the latter
-// (oversized-board fallback), the city is recoverable from /v1/boards/{slug}/offices,
-// which nests offices → departments → jobs and costs one extra request. That request
-// is only worth making for boards that actually exhibit the pattern: boards
-// already reporting real cities pay nothing (Datadog's /offices is 2.8MB).
+// Some boards put the work model ("Hybrid") in location.name and the city in offices[]. The list with texts has offices[]
+// per job. For the plain list they come from /v1/boards/{slug}/offices (offices, then departments, then jobs), one more
+// request that is only made when a posting needs it.
 
-// /offices gets its own ceiling. It repeats the board's job list once per
-// office in the nested tree, so it outgrows the shared 10 MB / 10 s defaults
-// long before /jobs does: Stripe's was 29.2 MB on 2026-11-09 for a 769-job
-// board, and every run aborted, leaving each Stripe role as a bare "Hybrid"
-// the location filter cannot place. 64 MB / 60 s leaves 2x headroom on the
-// largest board seen while still bounding a hostile endpoint.
+// /offices repeats the job list once per office, so it can be much bigger than /jobs: 29 MB for a board of 769 jobs.
 const OFFICES_MAX_BYTES = 64 * 1024 * 1024;
 const OFFICES_TIMEOUT_MS = 60_000;
 
 const WORK_MODEL = /^(?:hybrid|in[-\s]?office|on[-\s]?site|distributed|remote|flexible)$/i;
 
 /**
- * True when a location string carries a work model but no geography at all
- * ("Hybrid", "Distributed; Hybrid"). Anything with a place in it
- * ("Hybrid - London", "Remote (Canada)") is already filterable and is left
- * alone, so enrichment can never rewrite a location that was working.
+ * Whether a location names a work model and no place ("Hybrid", "Distributed; Hybrid"). "Hybrid - London" has a place.
  * @param {unknown} name
  */
 export function isWorkModelOnly(name) {
@@ -162,9 +111,7 @@ export function isWorkModelOnly(name) {
 }
 
 /**
- * boards/{slug}/jobs → boards/{slug}/offices. Returns null for any other
- * shape (e.g. a single-job URL), which disables enrichment rather than
- * guessing at an endpoint.
+ * The /offices address of a board, or null when the URL is not a job list.
  * @param {string} apiUrl
  */
 export function officesUrlFor(apiUrl) {
@@ -173,7 +120,6 @@ export function officesUrlFor(apiUrl) {
 }
 
 /**
- * Extract clean office name if non-empty string, or '' otherwise.
  * @param {any} office
  * @returns {string}
  */
@@ -182,9 +128,7 @@ function officeName(office) {
 }
 
 /**
- * Trim, skip unnamed, dedupe in a Set, and sort office names.
- * Accepts an array of office objects (from j.offices) or an iterable of office names.
- * Exported for tests.
+ * The names of offices (objects or names), each once and sorted.
  * @param {unknown} offices
  * @returns {string[]}
  */
@@ -200,9 +144,7 @@ export function extractSortedOfficeNames(offices) {
 }
 
 /**
- * Build jobId → Set(office names) by walking offices → departments → jobs.
- * A job listed under several offices collects all of them, which is how a
- * genuinely multi-site role keeps every city it is open to.
+ * jobId → Set(office names). A job can be in several offices.
  * @param {any} json
  */
 export function buildOfficeMap(json) {
@@ -230,23 +172,6 @@ export function buildOfficeMap(json) {
   return map;
 }
 
-// ── Posting body → plain text ────────────────────────────────────────
-// With content=true the list response embeds each posting's body as
-// DOUBLE-encoded HTML: the JSON string carries entity-escaped markup
-// (`&lt;p&gt;`), so the first decode pass reveals the real tags, and
-// text-level entities (`&amp;`, `&#39;`) only become decodable once those
-// tags are gone. That pipeline (and its rationale) now lives in
-// _html-to-text.mjs, shared with the providers added in an earlier change's phase 2;
-// this wrapper keeps greenhouse's tested export name.
-
-/**
- * Entity-decoded markup → stripped plain text. Exported for tests.
- * @param {unknown} content
- */
-export function contentToText(content) {
-  return htmlToText(content);
-}
-
 /** @type {Provider} */
 export default {
   id: 'greenhouse',
@@ -260,16 +185,13 @@ export default {
     }
   },
 
-  // Titles, URLs and dates only: the same list without content=true. A fraction
-  // of fetch()'s bytes (5 live boards sampled 2026-10-07: 99 KB against 1.67 MB).
-  // scan-ats-full.mjs uses it to rule a board out before paying for fetch();
-  // nothing here is filtered on.
+  // Titles, URLs and dates only, from the small list without texts. scan-ats-full.mjs rules a board out with it before it
+  // pays for fetch().
   async fetchListing(entry, ctx) {
     const apiUrl = resolveApiUrl(entry);
     if (!apiUrl) throw new Error(`greenhouse: cannot derive API URL for ${entry.name}`);
     assertGreenhouseUrl(apiUrl);
-    // An entry.api that pins content=true must not turn this back into the
-    // expensive request.
+    // `api:` can have content=true in it.
     const listUrl = new URL(apiUrl);
     listUrl.searchParams.delete('content');
     const json = /** @type {any} */ (await fetchBoardListJson(ctx, assertGreenhouseUrl(listUrl.href), { redirect: 'error' }));
@@ -281,36 +203,26 @@ export default {
     const apiUrl = resolveApiUrl(entry);
     if (!apiUrl) throw new Error(`greenhouse: cannot derive API URL for ${entry.name}`);
     assertGreenhouseUrl(apiUrl);
-    // content=true embeds each posting's body and offices[] in the list response
-    // (one request, no per-job detail fetches or /offices lookup). searchParams.set
-    // is idempotent, so an entry.api that already pins the param cannot end up
-    // with a duplicate.
+    // set() and not append(), because `api:` can have content=true in it already.
     const listUrl = new URL(apiUrl);
     listUrl.searchParams.set('content', 'true');
-    // Re-validate the final href: the guard chain runs on the exact string
-    // that goes over the wire, not just the pre-param base.
     const listHref = assertGreenhouseUrl(listUrl.href);
-    // redirect:'error' prevents SSRF via server-side redirects; combined with
-    // assertGreenhouseUrl above it guarantees the final hostname stays in the allowlist.
     /** @type {any} */
     let json;
     let bodiesInline = true;
     const wantedTitle = typeof ctx?.titleWanted === 'function' ? ctx.titleWanted : () => true;
-    // The caller does not read the texts, so the plain list is enough: 40 KB instead of 2 MB for a board of 700.
-    // Only a board where many wanted postings name no city still needs offices[], which come with the texts.
+    // The plain list is enough: 40 KB instead of 2 MB for 700 jobs. But when many wanted postings name no city, offices[]
+    // are needed, and they come with the texts.
     if (ctx?.textsUnused) {
       const bare = new URL(apiUrl);
       bare.searchParams.delete('content');
       json = await fetchBoardListJson(ctx, assertGreenhouseUrl(bare.href), { redirect: 'error' });
-      bodiesInline = usableBoardJobs(json, entry).filter((j) => isWorkModelOnly(j.location?.name) && wantedTitle(j.title)).length > parseDetailConfig(entry).detailLimit;
+      bodiesInline = usableBoardJobs(json, entry).filter((j) => isWorkModelOnly(j.location?.name) && wantedTitle(j.title)).length > MAX_CITY_LOOKUPS;
     }
     if (bodiesInline) try {
       json = await fetchBoardListJson(ctx, listHref, { redirect: 'error' });
     } catch (err) {
-      // A board with thousands of postings (SpaceX, Anduril) exceeds the body cap
-      // once every posting body is embedded. Fall back to titles, URLs and dates:
-      // the same list without content=true. Only an oversized body changes the
-      // plan; every other failure is the board's, and stays loud.
+      // A board with thousands of postings is over the cap with its texts, so read the plain list. Any other error is real.
       if (/** @type {any} */ (err)?.code !== 'response_too_large') throw err;
       const bare = new URL(apiUrl);
       bare.searchParams.delete('content');
@@ -319,82 +231,39 @@ export default {
     }
     const usable = usableBoardJobs(json, entry);
     const boardSlug = new URL(apiUrl).pathname.match(/^\/v1\/boards\/([^/]+)\/jobs\/?$/)?.[1] || '';
-    const { fetchDetails, detailLimit } = parseDetailConfig(entry);
     const probing = Number.isInteger(ctx?.maxPages) && ctx.maxPages > 0;
     const titleWanted = typeof ctx?.titleWanted === 'function' ? ctx.titleWanted : null;
-    // One posting's own record. Built on the list URL's own path, so a board
-    // slug that arrived percent-encoded stays encoded once rather than twice.
-    // Ids already requested this call, failures included, so a posting whose
-    // body read failed is not asked for again for its city.
-    const detailTried = new Set();
-    /** @param {unknown} id */
+    /**
+     * One posting's own record, on the path of the list URL, so that a percent-encoded slug is not encoded twice.
+     * @param {unknown} id
+     */
     const fetchPostingDetail = async (id) => {
-      detailTried.add(id);
       const detailRef = new URL(apiUrl);
       detailRef.search = '';
       detailRef.pathname = `${detailRef.pathname.replace(/\/+$/, '')}/${encodeURIComponent(String(id))}`;
       return /** @type {any} */ (await fetchJsonWithRetry(ctx, assertGreenhouseUrl(detailRef.href), { redirect: 'error' }));
     };
 
-    if (!bodiesInline && !ctx?.textsUnused) {
-      if (!fetchDetails || probing || !titleWanted || !boardSlug) {
-        // No opt-in, a probe, or no title filter to narrow the reads to: the
-        // board stays readable, without texts. Say so.
-        // Suggest the opt-in only where it would change something: without a
-        // title filter (the full ATS scan, or a portal entry with no title
-        // filter) fetchDetails has no postings to narrow the reads to.
-        const hint = !fetchDetails && titleWanted && boardSlug
-          ? ' Set greenhouse.fetchDetails: true on this entry to fetch bodies for title-matched postings.'
-          : '';
-        if (!probing) console.warn(`[greenhouse] ${entry.name}: board too large for content=true; read without descriptions.${hint}`);
-      } else {
-        const wanted = usable.filter(/** @param {any} j */ j => j.id != null && titleWanted(j.title));
-        const candidates = wanted.slice(0, detailLimit);
-        let attempted = 0;
-        let filled = 0;
-        for (const j of candidates) {
-          // Paced on attempts, not successes, so a run of failures is no burst.
-          if (attempted > 0) await sleep(DETAIL_DELAY_MS, ctx);
-          attempted++;
-          try {
-            const detail = await fetchPostingDetail(j.id);
-            if (detail && typeof detail.content === 'string') { j.content = detail.content; filled++; }
-            // The detail response carries the posting's offices[], so a
-            // posting read here needs no /offices lookup for its city.
-            if (detail && Array.isArray(detail.offices)) j.offices = detail.offices;
-          } catch {
-            // One posting's body is enrichment: after the retries, keep the
-            // posting without it rather than lose it, and never the board.
-          }
-        }
-        providerInfo(ctx, `ℹ️  greenhouse: ${entry.name} board too large to read with bodies inline; read the plain list (${usable.length} jobs) and fetched bodies for ${filled} of ${wanted.length} title-matched${wanted.length > detailLimit ? ` (capped at detailLimit ${detailLimit})` : ''}`);
-      }
+    if (!bodiesInline && !ctx?.textsUnused && !probing) {
+      console.warn(`[greenhouse] ${entry.name}: board too large for content=true; read without descriptions.`);
     }
 
-    // /offices is only needed when bodiesInline is false (oversized-board
-    // fallback without content=true), because the content=true payload already
-    // embeds offices[] per job. Even then, a city is only worth finding
-    // for a posting this scan keeps: one the title filter passes (when the scan
-    // supplies ctx.titleWanted) whose detail read above did not already bring
-    // its offices[].
+    // The postings this scan keeps that name no city. The plain list has no offices[].
     const cityless = bodiesInline ? [] : usable.filter(/** @param {any} j */ j => isWorkModelOnly(j.location?.name)
       && !Array.isArray(j.offices)
       && (!titleWanted || titleWanted(j.title)));
-    // A few of them: read each posting's own record, which carries offices[],
-    // rather than /offices, which repeats the whole board once per office. On
-    // Anduril's 2,600-job board /offices answers 502 after three minutes, so
-    // asking for it cost every scan a 60 s wait for one remote posting's city.
-    if (titleWanted && !probing && boardSlug && cityless.length > 0 && cityless.length <= detailLimit) {
+    // For a few, read each posting's own record: /offices of a very big board can fail after minutes (Anduril, 2,600 jobs).
+    if (titleWanted && !probing && boardSlug && cityless.length > 0 && cityless.length <= MAX_CITY_LOOKUPS) {
       let attempted = 0;
       for (const j of cityless) {
-        if (j.id == null || detailTried.has(j.id)) continue;
+        if (j.id == null) continue;
         if (attempted > 0) await sleep(DETAIL_DELAY_MS, ctx);
         attempted++;
         try {
           const detail = await fetchPostingDetail(j.id);
           if (detail && Array.isArray(detail.offices)) j.offices = detail.offices;
         } catch {
-          // Left without offices[], so /offices below still gets its turn.
+          // Without offices[], so /offices below still gets its turn.
         }
       }
     }
@@ -406,14 +275,7 @@ export default {
           assertGreenhouseUrl(officesUrl);
           officeMap = buildOfficeMap(await ctx.fetchJson(officesUrl, { redirect: 'error', maxBytes: OFFICES_MAX_BYTES, timeoutMs: OFFICES_TIMEOUT_MS }));
         } catch (err) {
-          // No /offices on this board, or it failed — fall back to the bare
-          // work-model string. Enrichment is best-effort; a scan must never
-          // fail because the secondary lookup did. Logged so a persistent
-          // regression is distinguishable from a board that simply has no
-          // /offices, which is expected and harmless.
-          // `err` is not guaranteed to be an Error — a promise may reject with
-          // anything, and reading .message off null would throw *inside* the
-          // catch, defeating the guarantee above.
+          // Many boards have no /offices. The bare work model stays then. A promise can reject with something that is no Error.
           const cause = err instanceof Error ? err.message : String(err);
           console.error(`⚠️  greenhouse: ${entry.name} /offices enrichment failed — ${cause} (keeping work-model-only locations)`);
           officeMap = null;
@@ -425,20 +287,14 @@ export default {
       let location = j.location?.name || '';
       const raw = typeof j.location?.name === 'string' ? j.location.name.trim() : '';
       const workModel = isWorkModelOnly(raw);
-      // Sorted, not in /offices traversal order or payload order. The set
-      // deduplicates and sorts so re-ordered offices cannot rewrite the
-      // location string or the dedupe key (scan.mjs `normalizeLocationForDedup`).
+      // Sorted, because the location is part of the key for duplicates (scan.mjs `normalizeLocationForDedup`), and the order
+      // of the offices changes.
       const offices = bodiesInline || Array.isArray(j.offices) ? j.offices : officeMap?.get(j.id);
       const officeList = extractSortedOfficeNames(offices);
       if (workModel && officeList.length > 0) {
         location = [location, ...officeList].join(' · ');
       }
-      const places = [
-        ...(raw && !workModel ? [raw] : []),
-        ...officeList.filter(name => !isWorkModelOnly(name)),
-      ];
-      const locations = [...new Set(places)];
-      const description = contentToText(j.content);
+      const description = htmlToText(j.content);
       return {
         title: j.title,
         url: j.absolute_url,
@@ -446,25 +302,16 @@ export default {
         listingIdentity: boardSlug && (typeof j.id === 'string' || (typeof j.id === 'number' && Number.isSafeInteger(j.id)))
           ? { ats_provider: 'greenhouse', board_slug: boardSlug, posting_id: String(j.id) }
           : undefined,
-        // Native identifiers, captured verbatim at ingest. `requisition_id` is the
-        // employer's own req id and is what survives a repost or an ATS host move
-        // (schema.org/JobPosting `identifier`); `id` is the board-post id.
-        externalId: coerceId(j.id),
+        // `requisition_id` is the employer's own and stays the same when a job is posted again. `id` is this posting.
         requisitionId: coerceId(j.requisition_id),
         location,
-        ...(locations.length > 0 ? { locations } : {}),
-        // Omitted entirely when the board ships no body, so "no signal" stays distinguishable
-        // from an empty string downstream.
+        // Left out when there is no text, so that "unknown" and "empty" stay apart.
         ...(description ? { description } : {}),
         postedAt: toEpochMs(j.first_published),
-        ...departmentTeamFields(sourceLabels(Array.isArray(j.departments) ? j.departments.map(d => d?.name) : undefined)),
       };
     });
-    if (!bodiesInline && !probing && !ctx?.textsUnused) {
-      const withBody = mapped.filter((job) => job.description).length;
-      if (withBody < mapped.length) {
-        markTruncated(mapped, 'descriptions-omitted', { fetched: withBody, total: mapped.length });
-      }
+    if (mapped.length > 0 && !bodiesInline && !probing && !ctx?.textsUnused) {
+      markTruncated(mapped, 'descriptions-omitted', { fetched: 0, total: mapped.length });
     }
     return mapped;
   },

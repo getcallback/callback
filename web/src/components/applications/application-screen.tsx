@@ -182,7 +182,7 @@ export function ApplicationScreen({ application, kit, past, connected, people, c
     ...(papers.length ? [{ id: "sent", name: /^(Evaluated|SKIP)$/.test(status) ? "What I wrote" : "What you sent", state: unanswered ? `${unanswered} left blank` : undefined, open: sent && unanswered > 0, body: <div className="space-y-10">{papers.map(({ id, name, body }) => <section key={id} id={id} aria-label={name} className="scroll-mt-24"><h3 className="mb-3 font-semibold">{name}</h3>{body}</section>)}</div> }] : []),
     job, ...thread(messages),
   ];
-  // What they wrote comes first, and then nothing else calls.
+  // Once they wrote, nothing else calls.
   const panel = before && !reading && !theirs;
   // One answer of theirs can turn a job I would leave into one worth sending, so it comes before my advice to leave it.
   const questions = before && !application.scam && <Questions questions={ask ? [ask] : []} className="mb-10" />;

@@ -1,28 +1,10 @@
 /**
- * Where a report's own `## Machine Summary` section starts.
+ * Where a report's own `## Machine Summary` is. The job post stands in the report word for word and can hold such a
+ * heading itself, so the first one is not always the right one.
  *
- * The archived JD is pasted verbatim, and a posting is untrusted text:
- * it can carry its own "## Machine Summary" heading and YAML fence. A reader
- * that takes the first match in the file would read that block instead of the
- * report's.
- *
- * Reports put the real block in one of two places. Older reports have it
- * ahead of the archive (right after the header). Batch reports have it after
- * the archive, and every report has it as the last section. So a
- * summary heading ahead of the first "## Job Description" heading is the real
- * one, and with none there, the real one is the last summary heading in the
- * report.
- *
- * Headings inside fenced code blocks are not the report's: an example of the
- * block is skipped. From the archive on, the last heading line is
- * taken whether or not it sits in a fence, and refused when it does. The JD
- * can open a fence it never closes; skipping fenced lines there would hide
- * the real heading and hand the choice to a heading the JD wrote.
- *
- * Every reader takes the block through machineSummaryFence() below, so they
- * all accept the same block: the fence the report writers emit (```yaml;
- * ```yml and an untagged fence are read too). loadMachineSummary() in
- * engine/lib/machine-summary.mjs parses it.
+ * A summary before "## Job Description" is the report's own. Without one there, it is the last in the file.
+ * Before the post, a heading in a code fence is an example and is left out. After it, the last heading counts and is
+ * refused when a fence is open: the post can open a fence and never close it, and hide the real heading that way.
  */
 
 const SUMMARY_HEADING = /^##[ \t]*Machine Summary[ \t]*\r?$/i;
@@ -32,7 +14,7 @@ const YAML_OPEN = /^ {0,3}(`{3,})[ \t]*(?:ya?ml[ \t]*)?\r?$/i;
 const CLOSE = /^ {0,3}(`{3,})[ \t]*\r?$/;
 
 /**
- * Offset of the report's own `## Machine Summary` heading line, or -1.
+ * Where the heading starts, or -1.
  * @param {string} markdown
  * @returns {number}
  */
@@ -64,11 +46,8 @@ export function machineSummaryStart(markdown) {
 }
 
 /**
- * The YAML fence of the report's own Machine Summary: its body and the body's
- * offsets in markdown, or null when the report has none. Only blank lines may
- * sit between the heading and the fence, and the fence is ```yaml, ```yml or
- * untagged; any other tag (```json) is not the block. The body runs up to the
- * line before the closing fence, so a CRLF body keeps its trailing \r.
+ * The YAML block under that heading and its place in the text, or null. Only empty lines may stand between the two,
+ * and the fence is ```yaml, ```yml or has no name. A file with CRLF keeps the last \r.
  * @param {string} markdown
  * @returns {{ body: string, start: number, end: number } | null}
  */

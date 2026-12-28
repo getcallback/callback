@@ -1,6 +1,4 @@
-// Every screen, on the made-up engineer's data, in light, dark and at phone size. Each one has to
-// load without an error, fit its window, name every control and keep its text readable.
-//
+// Every screen, on the made-up engineer's data, in light, dark and at phone size.
 // Run it with `npm run build`, then `npm run test:browser screens`.
 import assert from "node:assert/strict";
 import fs from "node:fs";

@@ -1,7 +1,4 @@
-/**
- * An answer I suggest they give. They may say it word for word to someone who checks, so each sentence comes with the
- * words it rests on, copied from what they gave me, and code holds it to them.
- */
+/** An answer I suggest they give. They may say it word for word to someone who checks, so each sentence comes with the words it rests on, copied from what they gave me, and code holds it to them. */
 import { problems, saysMore, saysTheyDid, standsIn } from './grounding.mjs';
 import { list, shape } from './schema.mjs';
 

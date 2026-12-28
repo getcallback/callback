@@ -1,26 +1,5 @@
-// tests/verify-cv-facts-magnitude-words.test.mjs — a magnitude written out as a
-// word has to count as part of the number.
-//
-// verify-cv-facts.mjs reads a number together with the magnitude that follows it,
-// so "50k users" cannot be produced as evidence for a CV that says "50 users". The spelled-out spelling fell through to the modifier window instead,
-// where the magnitude was consumed as an ordinary word and dropped on the floor:
-//
-//   metricClaims('Served 50 users.')         -> ['50 users']
-//   metricClaims('Served 50 million users.') -> ['50 users']   <- "million" gone
-//
-// A source saying 50 users therefore read as evidence for a CV claiming 50 million
-// of them, and the gate answered {invented: [], forbidden: []} — a clean verdict
-// after the count had moved six orders of magnitude. "50 thousand users" went the
-// same way. The reverse direction misfired too: a CV writing "50M users" against a
-// source spelled "50 million users" was reported as invented, because the two
-// spellings of one quantity never reached the same claim key.
-//
-// The fix folds each spelled magnitude onto the suffix it abbreviates
-// (thousand->k, million->m, billion->b), so both spellings of one quantity produce
-// one claim. This file covers the exported checker and the CLI verdict and exit
-// code, since the gate is only ever consumed through the CLI.
-//
-// Run:  node --test tests/verify-cv-facts-magnitude-words.test.mjs
+// "50 million users" must not lose "million": it is the same claim as "50M users", and a
+// source saying 50 users must not back it.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -36,8 +15,6 @@ import { describeSpawn } from './helpers/describe-spawn.mjs';
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 
-// ──────────────────────────────────────────────────────────── the exported checker
-
 test('a spelled-out magnitude is part of the claim, not a dropped modifier', () => {
   assert.deepEqual([...metricClaims('Served 50 million users.')], ['50m users']);
   assert.deepEqual([...metricClaims('Served 50 thousand users.')], ['50k users']);
@@ -51,8 +28,6 @@ test('a plain count cannot support a spelled-out magnitude', () => {
 });
 
 test('the two spellings of one quantity compare equal, both directions', () => {
-  // The CV may write the suffix where the source spelled the magnitude out, or the
-  // other way round. Neither is a different number.
   assert.deepEqual(auditClaims('Served 50M users.', 'Served 50 million users.').invented, []);
   assert.deepEqual(auditClaims('Served 50 million users.', 'Served 50M users.').invented, []);
   assert.deepEqual(auditClaims('Served 50k users.', 'Served 50 thousand users.').invented, []);
@@ -67,8 +42,6 @@ test('one amount is the same in full, with a magnitude, and in the Indian way', 
 });
 
 test('decimal magnitudes fold the same way', () => {
-  // A decimal magnitude is where a naive "count the words" reading would also
-  // mistake the fraction for the magnitude.
   assert.deepEqual([...metricClaims('Served 1.5 million customers.')], ['1.5m customers']);
   assert.deepEqual(auditClaims('Served 1.5 million customers.', 'Served 1.5M customers.').invented, []);
   assert.deepEqual(
@@ -78,23 +51,17 @@ test('decimal magnitudes fold the same way', () => {
 });
 
 test('ordinary modifiers are not magnitudes', () => {
-  // The control the magnitude branch must not swallow: a word in the same position
-  // that is not a magnitude still normalizes away, exactly as it did before.
   assert.deepEqual([...metricClaims('Served 50 active users.')], ['50 users']);
   assert.deepEqual([...metricClaims('Served 50 millionaire users.')], ['50 users']);
   assert.deepEqual(auditClaims('Served 50 active users.', 'Served 50 users.').invented, []);
 });
 
 test('the adjacent-suffix behaviour is unchanged', () => {
-  // The regression, kept as this change's control.
   assert.deepEqual([...metricClaims('Grew to 50k users')], ['50k users']);
   assert.deepEqual(auditClaims('Grew the product to 50k users', 'Reached 50 users.').invented, ['50k users']);
   assert.deepEqual([...metricClaims('Drove 1.5M downloads')], ['1.5m downloads']);
-  // A unit that merely STARTS with a suffix letter is still not a suffix.
   assert.deepEqual([...metricClaims('Shipped 50kg servers')], ['50 servers']);
 });
-
-// ────────────────────────────────────────────────────────────────── the CLI gate
 
 function run({ source, generated }, args = []) {
   const dataRoot = mkdtempSync(join(tmpdir(), 'callback-magnitude-'));

@@ -1,14 +1,5 @@
-// tests/liveness-browser-web-imports.test.mjs — the core files the web app loads
-// at runtime import nothing from npm.
-//
-// web/src/lib/apply/url-guard.mjs loads liveness-browser.mjs from the core
-// checkout. The web install only has web/node_modules, so a bare package import
-// anywhere in that file's import closure fails there with ERR_MODULE_NOT_FOUND.
-// An earlier change made liveness-core.mjs import a file that reaches
-// tracker-utils.mjs and js-yaml, and Web CI went red on main. The core suite
-// cannot see this: the root install has js-yaml.
-//
-// Run:  node --test tests/liveness-browser-web-imports.test.mjs
+// web/ loads liveness-browser.mjs from the core but installs only its own packages, so
+// nothing in that import closure may import from npm.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

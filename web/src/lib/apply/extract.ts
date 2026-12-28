@@ -8,31 +8,25 @@ export type ApplyField = {
   options?: string[];
   maxLength?: number;
   value?: string;
-  combobox?: boolean; // react-select-style widget → fill via click+type+Enter, not selectOption
-  nativeId?: string; // the live element's id/name — used to match ATS API schemas (Greenhouse)
+  combobox?: boolean; // react-select-style widget: fill it by typing and clicking, not with selectOption
+  nativeId?: string; // the live element's id or name, to match a job board's schema (Greenhouse)
   nativeName?: string;
 };
 
 export type ExtractedForm = { title: string; url: string; fields: ApplyField[] };
 
-// Extract the application form's STRUCTURE (not pixels) and TAG each control with
-// a stable `data-co-field` id on the LIVE page (which the session keeps open), so
-// the later fill phase can locate each field deterministically. Generic DOM/a11y
-// introspection — clean ATS (Ashby/Lever/Greenhouse) work well; Workday best-effort.
+// Read the form's STRUCTURE and TAG each control with a `data-co-field` id on the LIVE page, which the session keeps
+// open, so the fill can find each field again. Runs in the page, so it cannot import anything.
 export async function extractForm(ctx: Page | Frame): Promise<ExtractedForm> {
   const data = await ctx.evaluate(() => {
     const normalize = (s: string | null | undefined) => (s || "").replace(/\s+/g, " ").trim();
-    // The shown label stays short. A trailing star is read on the full text,
-    // before this cut, so a star past 160 characters is not lost and a star
-    // that merely lands on the cut is not treated as the required mark.
+    // Only for what is shown. A trailing star is read on the full text, before this cut.
     const clean = (s: string | null | undefined) => normalize(s).slice(0, 160);
-    // A question is shown whole: the person answers it from our page, and its
-    // last words are often the instruction ("in 2-3 sentences").
+    // A question is shown whole: its last words are often the instruction ("in 2-3 sentences").
     const title = (s: string | null | undefined) => normalize(s).slice(0, 600);
     const isUuid = (s: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s.trim());
-    // generic placeholders that masquerade as labels (Ashby/react-select)
+    // placeholders that pose as labels (Ashby, react-select)
     const isGenericPh = (s: string) => /^(start typing|select\b|choose|search\b|type\b|--|please select|e\.?g\.?)/i.test(s.trim());
-    // a usable label: not empty, not a UUID, not a generic placeholder
     const named = (s: string | null | undefined) => {
       const t = (s || "").trim();
       return t && !isUuid(t) && !isGenericPh(t) ? t : "";
@@ -41,17 +35,14 @@ export async function extractForm(ctx: Page | Frame): Promise<ExtractedForm> {
     const readable = (name: string) => (/\d|\[/.test(name) ? "" : named(name));
     // "Attach", "Upload file", "Drop files here": what to do with a file box, not what it is for.
     const onlyUpload = (s: string) => !normalize(s).toLowerCase().replace(/\([^)]*\)/g, " ").replace(/\b(attach|upload|browse|choose|select|add|drop|drag|click|tap|or|and|to|from|here|a|an|the|your|files?|documents?|attachments?|computer|device|no|chosen|selected|max|manually|enter)\b/g, " ").replace(/[^\p{L}]+/gu, "");
-    // Pure label text: a wrapping <label>Gender<select>…</select></label> would
-    // otherwise swallow all option text (Lever). Strip controls/options first.
+    // A wrapping <label>Gender<select>…</select></label> would swallow all option text (Lever), so controls go first.
     const pure = (node: Element | null): string => {
       if (!node) return "";
       const c = node.cloneNode(true) as Element;
       c.querySelectorAll?.("input, select, textarea, option, button, a[class*='btn' i], [role=option], [class*='menu' i]").forEach((n) => n.remove());
       return normalize(c.textContent);
     };
-    // A heading that also wraps the radios keeps its own text. Drop each option
-    // label, including a sibling label[for], so a star after the question stays
-    // at the end.
+    // A heading that also wraps the radios: drop each option's label, so a star after the question stays at the end.
     const textWithoutRadios = (node: Element): string => {
       const copy = node.cloneNode(true) as Element;
       copy.querySelectorAll("input[type=radio]").forEach((radio) => {
@@ -67,10 +58,7 @@ export async function extractForm(ctx: Page | Frame): Promise<ExtractedForm> {
       return normalize(copy.textContent);
     };
 
-    // The field WRAPPER (Ashby `ashby-application-form-field-entry`, Greenhouse
-    // `select__container`/`field`, generic `form-group`/`fieldset`) — deliberately
-    // NOT a bare `div` (that matches the immediate parent and misses the real label
-    // which lives one wrapper up).
+    // The field WRAPPER. Not a bare `div`: that matches the direct parent, and the real label is one wrapper up.
     function fieldGroup(el: Element): Element | null {
       return el.closest(
         '[class*="field-entry" i], [class*="fieldEntry" i], [class*="form-group" i], [class*="question" i], [class*="field__" i], [class*="__field" i], fieldset, [class*="field" i]',
@@ -80,10 +68,9 @@ export async function extractForm(ctx: Page | Frame): Promise<ExtractedForm> {
     const drawn = (node: Element | null) =>
       !!node && node.getClientRects().length > 0 && getComputedStyle(node).visibility !== "hidden";
 
-    // A box only software would find: off the page, too small to see, see-through
-    // and out of the keyboard's way, or named as one. Whoever fills it in is taken for a robot, so it is never
-    // read, shown or filled. A menu's own typing box can be tiny, and a file box
-    // is often hidden under a drawn button, so neither is judged by how it looks.
+    // A box only software would find: whoever fills it in is taken for a robot, so it is never read, shown or filled. A
+    // menu's own typing box can be tiny, and a file box is often hidden under a drawn button, so neither is judged by
+    // how it looks.
     function isTrap(node: Element): boolean {
       const type = ((node as HTMLInputElement).type || "").toLowerCase();
       if (["file", "radio", "checkbox"].includes(type) || node.getAttribute("role") === "combobox") return false;
@@ -105,25 +92,16 @@ export async function extractForm(ctx: Page | Frame): Promise<ExtractedForm> {
       return false;
     }
 
-    // Same skips as the extract loop. A hidden honeypot or an autofill helper
-    // is not a second question, so it must not knock out the wrapper title.
+    // A hidden trap or an autofill helper is not a second question, and must not knock out the wrapper's title.
     function isEligibleControl(node: Element): boolean {
       const tag = node.tagName.toLowerCase();
       const type = ((node as HTMLInputElement).type || "").toLowerCase();
       if (tag === "input" && ["hidden", "submit", "button", "image", "reset"].includes(type)) return false;
-      // A visibility:hidden panel keeps its layout box, so offsetParent alone
-      // would keep its controls. visibility is inherited, so the control's own
-      // computed style says whether any ancestor hid it.
+      // A visibility:hidden panel keeps its layout box, so offsetParent alone is not enough.
       if ((node as HTMLElement).offsetParent === null || getComputedStyle(node).visibility === "hidden") {
-        // Styled radios/checkboxes often hide their own <input> and show a
-        // label instead, so a hidden one still counts while its label or
-        // wrapper renders. A control inside a hidden container (a Recruitee
-        // "Apply" tab panel) does not: keeping it would pass a few hidden
-        // radios off as the form and skip opening the real one.
-        // Its labels count wherever they sit (a wrapping label or a
-        // label[for] outside a hidden wrapper). A box alone is not proof:
-        // a visibility:hidden panel keeps its boxes.
-        // A file box is hidden the same way, behind the drop area drawn for it.
+        // A styled radio, checkbox or file box hides its own <input>, so it still counts while one of its labels or its
+        // wrapper renders. Inside a hidden container (Recruitee's "Apply" tab) it does not: a few hidden radios would
+        // pass as the form, and the real one would never be opened.
         if (type !== "radio" && type !== "checkbox" && type !== "file") return false;
         const labels = Array.from((node as HTMLInputElement).labels ?? []);
         if (!labels.some(drawn) && !drawn(node.parentElement)) return false;
@@ -132,8 +110,7 @@ export async function extractForm(ctx: Page | Frame): Promise<ExtractedForm> {
       return !isTrap(node);
     }
 
-    // A shared box whose class contains "field" is not one question. Another
-    // control in that box means its first label belongs to someone else.
+    // Another control in this box means that its first label belongs to someone else.
     function hasOtherControl(container: Element, el: Element): boolean {
       const ownName = (el as HTMLInputElement).name;
       for (const node of Array.from(container.querySelectorAll("input, textarea, select"))) {
@@ -147,11 +124,10 @@ export async function extractForm(ctx: Page | Frame): Promise<ExtractedForm> {
       return false;
     }
 
-    // A display:none honeypot has no box. display:contents also has no box,
-    // but its text stays on screen, so walk up until an ancestor has one.
+    // display:none and display:contents both have no box, but the text of the second is on screen, so walk up until an
+    // ancestor has one.
     function isVisibleNode(node: Element): boolean {
-      // A visibility:hidden label keeps its layout box, so the walk below would
-      // accept it. Computed visibility already includes a hidden ancestor.
+      // A visibility:hidden label keeps its layout box, and the walk below would accept it.
       if (getComputedStyle(node).visibility === "hidden") return false;
       let current: HTMLElement | null = node as HTMLElement;
       while (current && current !== document.body) {
@@ -184,8 +160,7 @@ export async function extractForm(ctx: Page | Frame): Promise<ExtractedForm> {
       }
       const parentLabel = el.closest("label");
       if (parentLabel && ok(pure(parentLabel))) return pure(parentLabel);
-      // the question title inside the field wrapper (handles Ashby's
-      // `ashby-application-form-question-title`, Greenhouse `select__label`, etc.)
+      // the question title inside the field wrapper
       const grp = fieldGroup(el);
       if (grp && !hasOtherControl(grp, el)) {
         const lab = Array.from(grp.querySelectorAll(
@@ -202,12 +177,11 @@ export async function extractForm(ctx: Page | Frame): Promise<ExtractedForm> {
       }
       const ph = (el as HTMLInputElement).placeholder;
       if (ok(ph)) return ph;
-      return ok(readable((el as HTMLInputElement).name)); // "" → the page says it has no name
+      return ok(readable((el as HTMLInputElement).name)); // "": the page gives it no name
     }
 
-    // The QUESTION of a radio group — NOT the first option's label. Look for a
-    // radiogroup/fieldset aria-label/legend, else the first label/heading in the
-    // group's container that is not one of the options.
+    // The QUESTION of a radio group, NOT the first option's label: the group's own label or legend, else the first label
+    // or heading near it that is not one of the options.
     function groupLabel(firstRadio: Element, options: string[]): string {
       const rg = firstRadio.closest("[role=radiogroup], fieldset");
       if (rg) {
@@ -231,19 +205,15 @@ export async function extractForm(ctx: Page | Frame): Promise<ExtractedForm> {
         for (const c of Array.from(cands)) {
           if (!isVisibleNode(c)) continue;
           const t = c.querySelectorAll("input[type=radio]").length > 1 ? textWithoutRadios(c) : pure(c);
-          // Keep a long title. clean() shortens what is shown, and the trailing
-          // star is read from this full text. Options are matched on their full
-          // text too. The 160-character cut would hide a real question that only
-          // shares that prefix with an option, and it would let a long option
-          // through as the question.
+          // Compared in full: cut at 160 characters, a real question could look like an option, or a long option like
+          // the question.
           if (t && t.length > 2 && !optSet.has(t.toLowerCase()) && !isUuid(t) && !isGenericPh(t)) return t;
         }
       }
       return "";
     }
 
-    // Tags from an earlier pass would point at controls this pass no longer
-    // offers, and an old co0 would share its id with this pass's co0.
+    // Tags of an earlier pass point at controls this pass may not offer, and an old co0 would share its id with the new.
     for (const stale of Array.from(document.querySelectorAll("[data-co-field], [data-co-option], [data-co-consent], [data-co-trap]"))) {
       stale.removeAttribute("data-co-field");
       stale.removeAttribute("data-co-option");
@@ -253,8 +223,7 @@ export async function extractForm(ctx: Page | Frame): Promise<ExtractedForm> {
     // Claude may be asked to read this form too, and it must not see them either.
     for (const node of Array.from(document.querySelectorAll("input, textarea, select"))) if (isTrap(node)) node.setAttribute("data-co-trap", "1");
 
-    // Radios and checkboxes group by name within one form only, so a
-    // newsletter form's "consent" box is not an option of the application's.
+    // Radios and checkboxes group by name within one form only: a newsletter's "consent" box is not ours.
     const sameForm = (a: Element, b: Element) => (a as HTMLInputElement).form === (b as HTMLInputElement).form;
     const fields: Array<Record<string, unknown>> = [];
     const seenRadio = new Set<Element>();
@@ -267,17 +236,14 @@ export async function extractForm(ctx: Page | Frame): Promise<ExtractedForm> {
       const itype = ((el as HTMLInputElement).type || "").toLowerCase();
       if (!isEligibleControl(el)) continue;
 
-      // react-select widgets render an extra internal/autosize <input> next to the
-      // real role=combobox input. Keep ONLY the combobox; drop the dummy (it is the
-      // "Untitled field" noise). The combobox carries the question's aria label.
+      // react-select renders an extra <input> next to the real role=combobox one, which carries the question's label.
       const inReactSelect = (el as Element).closest('[class*="select__"], .select-shell');
       const isCombobox = el.getAttribute("role") === "combobox";
       if (inReactSelect && tag === "input" && !isCombobox) continue;
 
       const domRequired = (el as HTMLInputElement).required || el.getAttribute("aria-required") === "true";
-      // A trailing star is the board's required mark. A star inside the sentence is not.
-      // The argument is the full label, before clean() cuts it to 160 characters.
-      // Ashby draws the mark with CSS, so only a class on the question's label says it.
+      // Only a trailing star is the required mark, read on the full label. Ashby draws the mark with CSS, so there
+      // only a class on the question's label says it.
       const mark = fieldGroup(el)?.querySelector("label, legend");
       const marked = !!mark && /(^|[_\s-])required([_\s-]|$)/i.test(mark.getAttribute("class") || "")
         && [null, el].includes(document.getElementById((mark as HTMLLabelElement).htmlFor || ""));
@@ -303,13 +269,11 @@ export async function extractForm(ctx: Page | Frame): Promise<ExtractedForm> {
         const allRadios = Array.from(document.querySelectorAll(`input[type=radio][name="${CSS.escape(name)}"]`)).filter((r) => sameForm(r, el));
         if (name) allRadios.forEach((r) => seenRadio.add(r));
         const allLabels = allRadios.map((r) => normalize(labelFor(r)));
-        // Only the options the person can see: a hidden choice gets no handle.
+        // A choice the person cannot see gets no handle.
         const group = allRadios.filter(isEligibleControl);
         const fullLabels = group.map((r) => allLabels[allRadios.indexOf(r)]);
-        // The same text on every radio is the question or the input name, not a
-        // choice. Use each input's value so Yes and No stay distinct. Judged on
-        // the visible radios when there are several, so a hidden one with its
-        // own text does not hide a shared label; on the whole group otherwise.
+        // The same text on every radio is the question, not a choice, so the values tell Yes from No. Judged on the
+        // visible radios when there are several: a hidden one with its own text must not hide a shared label.
         const judged = fullLabels.length > 1 ? fullLabels : allLabels;
         const shared = judged.length > 1 && judged.every((text) => text && text === judged[0]);
         const options = group.map((r, i) => {
@@ -320,9 +284,8 @@ export async function extractForm(ctx: Page | Frame): Promise<ExtractedForm> {
           if (!full || full === rawName || (shared && value)) return value || text;
           return text || value;
         }).filter(Boolean);
-        // Match the question against the full choice text. clean() is only what
-        // we show. When every radio repeats one label, match the values instead,
-        // so that repeated label can still be the question.
+        // The question is found by leaving out the choices, in full. When all radios repeat one label, that label can be
+        // the question, so leave out the values instead.
         const matchTexts = shared
           ? options
           : fullLabels.map((full, i) => full || normalize((group[i] as HTMLInputElement).value)).filter(Boolean);
@@ -337,8 +300,7 @@ export async function extractForm(ctx: Page | Frame): Promise<ExtractedForm> {
       }
 
       if (itype === "checkbox") {
-        // A Yes/No question drawn as two buttons over a hidden box (Ashby). Only
-        // these two words count: no other button is ever pressed.
+        // A Yes/No question drawn as two buttons over a hidden box (Ashby). No other button is ever pressed.
         const yesNo = Array.from(el.parentElement?.querySelectorAll('button[type="button"][aria-pressed]') ?? [])
           .filter((button) => /^(yes|no)$/i.test(normalize(button.textContent)));
         if (yesNo.length === 2) {
@@ -352,14 +314,13 @@ export async function extractForm(ctx: Page | Frame): Promise<ExtractedForm> {
           continue;
         }
         const boxName = (el as HTMLInputElement).name;
-        // Ashby names each box after its own choice, so the name does not group
-        // them. A titled fieldset of nothing but such boxes is one question.
+        // Ashby names each box after its own choice, so the name does not group them. A titled fieldset of nothing but
+        // such boxes is one question.
         const set = el.closest("fieldset");
         const inSet = Array.from(set?.querySelectorAll("input, textarea, select") ?? []) as HTMLInputElement[];
         const ownNames = inSet.every((box) => box.type === "checkbox") && new Set(inSet.map((box) => box.name)).size === inSet.length;
         const setTitle = ownNames ? pure(set?.querySelector('legend, [class*="question-title" i], [class*="heading" i]') ?? null) : "";
-        // Whether this is a group is decided on every same-name box, so a group
-        // with one option hidden keeps its question.
+        // Decided on every box, so a group with one option hidden keeps its question.
         const allBoxes = setTitle ? inSet : boxName
           ? Array.from(document.querySelectorAll(`input[type=checkbox][name="${CSS.escape(boxName)}"]`)).filter((box) => sameForm(box, el))
           : [el];
@@ -370,14 +331,10 @@ export async function extractForm(ctx: Page | Frame): Promise<ExtractedForm> {
           }
           allBoxes.forEach((box) => seenCheckbox.add(box));
           const allLabels = allBoxes.map((box) => normalize(labelFor(box)));
-          // Only the options the person can see: a hidden choice gets no handle.
+          // A choice the person cannot see gets no handle.
           const boxes = allBoxes.filter(isEligibleControl);
           const fullLabels = boxes.map((box) => allLabels[allBoxes.indexOf(box)]);
-          // The same text on every box is the question or the input name, not a
-          // choice. Use each input's value so health and dental stay distinct.
-          // Judged on the visible boxes when there are several, so a hidden one
-          // with its own text does not hide a shared label; on the whole group
-          // otherwise.
+          // As with the radios: the same text on every box is the question, so the values are the choices.
           const judged = fullLabels.length > 1 ? fullLabels : allLabels;
           const shared = judged.length > 1 && judged.every((text) => text && text === judged[0]);
           const optionText = (box: Element, i: number) => {
@@ -389,15 +346,13 @@ export async function extractForm(ctx: Page | Frame): Promise<ExtractedForm> {
             return text || value;
           };
           const options = boxes.map((box, i) => optionText(box, i)).filter(Boolean);
-          // Same words the fill step treats as consent. Kept here because this
-          // callback runs in the page and cannot import the Node helper.
+          // The same words as the fill step in session.ts.
           const consentLabel = (text: string) => /\b(i (have )?read|i agree|i consent|i accept|consent to|privacy notice|terms|gdpr|data protection)\b/i.test(text);
           boxes.forEach((box, i) => {
             box.setAttribute("data-co-field", fid);
             const shown = optionText(box, i) || String(i);
             box.setAttribute("data-co-option", shown);
-            // A shared consent sentence is stored as the control value above.
-            // Mark the box from the original words so fill leaves it alone.
+            // A shared consent sentence was replaced by the value above, so mark the box from its own words.
             if (consentLabel(fullLabels[i] || "") || consentLabel(shown)) box.setAttribute("data-co-consent", "1");
           });
           const matchTexts = shared

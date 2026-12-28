@@ -1,12 +1,4 @@
-// tests/outcome-indented-tab-rows.test.mjs: outcome.mjs selects indented and
-// tab-separated tracker rows, as set-status.mjs does.
-//
-// outcome.mjs hands the status write to set-status.mjs, which reads rows that
-// are indented or tab-separated inside the outer pipes. outcome.mjs parsed the
-// tracker without those options, so `node engine/outcome.mjs 2 rejected` stopped at
-// "No tracker row with #2" for such a row, and the outcome could not be
-// recorded at all. merge-tracker
-// had the same gap.
+// outcome.mjs reads indented and tab-separated tracker rows, as set-status.mjs does.
 import { pass, fail, rmSync, ROOT } from './helpers.mjs';
 import assert from 'node:assert';
 import { existsSync, mkdirSync, mkdtempSync, writeFileSync, readFileSync } from 'node:fs';
@@ -30,7 +22,6 @@ const TRACKER = [
   '',
 ].join('\n');
 
-/** Record an outcome on a fresh copy of TRACKER. */
 function outcome(...args) {
   const root = mkdtempSync(join(tmpdir(), 'outcome-row-layout-test-'));
   try {
@@ -55,7 +46,6 @@ function outcome(...args) {
   }
 }
 
-/** Assert the outcome landed on `row` alone, keeping its layout. */
 function assertRecorded(result, row, expectedDir) {
   assert.strictEqual(result.r.status, 0, describeSpawn(result.r));
   assert.match(result.json?.outcomeDir ?? '', expectedDir, JSON.stringify(result.json));

@@ -1,16 +1,5 @@
-// tests/browser-extract-challenge.test.mjs — browser-extract.mjs refuses a
-// Cloudflare challenge page in jd mode instead of emitting it as the JD.
-//
-// jdFailure() rejects only text below its length floor, and a site-branded
-// challenge body clears it (838 characters, "Humans only"), so the
-// interstitial came back as `{ url, title, text }` with exit 0. pipeline and
-// auto-pipeline use that text as the JD when `scan.extractor: cli` is set.
-// Cloudflare titles the page itself, and archive-posting.mjs already refuses
-// those titles on an HTTP error; jd mode now does the same and fails
-// with `bot_challenge`.
-//
-// The CLI runs against a fake `playwright` (a module hook) whose page answers with the status and
-// DOM each case sets, so no case opens a browser or the network.
+// A Cloudflare challenge long enough to pass the length floor must fail as bot_challenge,
+// not come back as the JD.
 import { pass, fail, rmSync, ROOT, NODE } from './helpers.mjs';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -49,8 +38,6 @@ const register = join(dir, 'register.mjs');
 writeFileSync(register, `import { register } from 'node:module';\nregister(${JSON.stringify(pathToFileURL(hooks).href)});\n`);
 
 const URL_ = 'https://careers.example.com/jobs/1';
-// The page an earlier change describes: Cloudflare's title, the site's own heading, and a
-// body long enough to pass the 200-character floor.
 const CHALLENGE_BODY = `Humans only\n\n${'Please wait while we check that your browser can reach careers.example.com securely. '.repeat(9)}\nRay ID: 8f2c0a1b2c3d4e5f`;
 const JD_BODY = `Senior Platform Engineer\n\n${'You will own the infrastructure that runs our payments platform, from provisioning to deployment. '.repeat(5)}`;
 
@@ -60,8 +47,7 @@ function extract(status, pageTitle, h1, body) {
     cwd: dir, encoding: 'utf8', timeout: 60000,
     env: { ...process.env, FAKE_PAGE: JSON.stringify({ status, url: URL_, raw }) },
   });
-  // The error is the JSON line; newer Node versions add a deprecation warning
-  // for module.register() after it.
+  // The first JSON line: newer Node adds a deprecation warning after it.
   let error = null;
   try { error = JSON.parse(r.stderr.split('\n').find((l) => l.startsWith('{')) || 'null'); } catch { /* not JSON */ }
   return { status: r.status, stdout: r.stdout, error };
@@ -77,12 +63,11 @@ try {
     }
   }
 
-  // Only on an HTTP error, as in archive-posting.
   const passed = extract(200, 'Just a moment...', 'Humans only', CHALLENGE_BODY);
   if (passed.status === 0 && JSON.parse(passed.stdout || '{}').text) pass('a 200 page is not judged by its title');
   else fail(`a 200 page was refused: exit ${passed.status}, error ${JSON.stringify(passed.error)}`);
 
-  // A refusal is final: the page is left at once, whatever it goes on to show.
+  // A refusal is final.
   for (const refusal of [401, 403, 429]) {
     const r = extract(refusal, 'Senior Platform Engineer | Acme Careers', 'Senior Platform Engineer', JD_BODY);
     if (r.status === 1 && r.stdout === '' && r.error?.code === 'access_blocked') pass(`HTTP ${refusal} fails with access_blocked, and nothing on the page is read`);

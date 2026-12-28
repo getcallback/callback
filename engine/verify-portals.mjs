@@ -1,22 +1,8 @@
 /**
- * verify-portals.mjs — ATS slug validator for portals.yml.
+ * verify-portals.mjs: does each entry of portals.yml lead to a job board?
  *
- * When an entry is added to portals.yml, its ATS slug (the path segment in
- * `careers_url`, e.g. `jobs.lever.co/<slug>`) is easy to guess wrong — and a
- * wrong slug 404s silently on every future scan, so the entry never appears in
- * results and the mistake is invisible. This module probes each entry and
- * says which resolve, in two tiers (see verifyCompanies() below):
- *   1. Greenhouse / Ashby / Lever — the URL carries a parseable slug, hit
- *      directly; when it is gone, slugs derived from the name are probed too.
- *   2. Every other host (Workday, SmartRecruiters, the aggregator feeds …) —
- *      routed through the same provider plugins the scanner uses.
- *
- * A 200 that returns an empty job list is reported as 'live but empty' — a
- * legitimate state during between-hires periods — kept distinct from an
- * unresolved (404/wrong) slug so a quiet board is not mistaken for a typo.
- *
- * Importing the module runs nothing, and all network access goes through an
- * injectable `fetchJson`, so the pure logic is testable offline.
+ * The slug in `careers_url` (`jobs.lever.co/<slug>`) is easy to guess wrong, and a wrong one gives
+ * a 404 at every scan without a word. An empty job list is 'live but empty', not a wrong slug.
  */
 
 import { existsSync, readFileSync } from 'fs';
@@ -30,12 +16,9 @@ import { ASHBY_MAX_BYTES, ASHBY_TIMEOUT_MS, buildEmbedUrl as ashbyEmbedUrl, pars
 import { LEVER_TIMEOUT_MS } from './providers/lever.mjs';
 import { isBlockedAddress } from './providers/_ip-guard.mjs';
 
-// The portal probes are the one place that keeps following redirects: they hit
-// the ATS vendors' own hosts, and a moved board answers with a 3xx. `_http.mjs`
-// refuses redirects by default, so the probes follow them here, one hop
-// at a time under redirect:'manual', and each hop is checked like the first
-// request. A hostname is checked where it resolves (engine/providers/_ip-guard.mjs),
-// but a literal address is dialled without a lookup, so it is checked here.
+// The probes follow redirects, which `_http.mjs` refuses, because a board that moved answers with a
+// 3xx. Each hop is checked like the first request. A literal address is dialled without a lookup, so
+// engine/providers/_ip-guard.mjs never sees it and it is checked here.
 const MAX_PROBE_REDIRECTS = 5;
 const BLOCKED_REDIRECT_HOSTS = new Set(['localhost', '0', '0.0.0.0']);
 
@@ -88,19 +71,14 @@ import { decodeEntities } from './providers/_html-entities.mjs';
 import { asciiFold } from './lib/ascii-fold.mjs';
 import { resolveProvider } from './providers/_registry.mjs';
 
-// How to turn a slug into a probe URL, and where the job list lives in the
-// response, for each supported ATS. Greenhouse/Ashby wrap jobs in `{ jobs }`;
-// Lever returns a bare array. `includeCompensation` mirrors the ashby provider.
-// `timeoutMs` is the one the provider fetches the same board with, so a board
-// `scan` reads is not reported unreachable here (none: _http.mjs's default).
+// Each job board's addresses, and where its answer has the jobs. `timeoutMs` is the provider's own, so
+// that a board the scan can read is not reported as unreachable.
 export const ATS = {
   greenhouse: {
     probeUrl: (slug) =>
       `https://boards-api.greenhouse.io/v1/boards/${encodeURIComponent(slug)}/jobs`,
     jobCount: (json) => (Array.isArray(json?.jobs) ? json.jobs.length : null),
-    // The board root publishes its owner: {"name":"Stripe","content":""}. The
-    // Ashby and Lever posting APIs answer no such question, so those two read
-    // their owner off the board page <title> instead (see below).
+    // The board root names its owner: {"name":"Stripe","content":""}.
     ownerUrl: (slug) => `https://boards-api.greenhouse.io/v1/boards/${encodeURIComponent(slug)}`,
     ownerKind: 'json',
     ownerName: (json) => (typeof json?.name === 'string' ? json.name.trim() : null),
@@ -109,28 +87,22 @@ export const ATS = {
     probeUrl: (slug) =>
       `https://api.ashbyhq.com/posting-api/job-board/${encodeURIComponent(slug)}?includeCompensation=true`,
     timeoutMs: ASHBY_TIMEOUT_MS,
-    // The same body ceiling the provider reads this endpoint with, so a board
-    // the scan can read is never reported missing here.
+    // The provider's own limit, so that a board the scan can read is not reported missing.
     maxBytes: ASHBY_MAX_BYTES,
-    // Past even that ceiling the provider reads the embed listing instead
-    // (engine/providers/ashby.mjs), so the probe counts the board the same way rather
-    // than reporting a board the scan can read as missing.
+    // Above that limit the provider reads the embed page instead, so the probe does too.
     oversized: async (slug, { fetchEmbed }) => {
       const html = await fetchEmbed(ashbyEmbedUrl(slug), { timeoutMs: ASHBY_TIMEOUT_MS, redirect: 'error' });
       const board = parseAshbyEmbed(String(html));
       return board ? board.jobPostings.length : null;
     },
     jobCount: (json) => (Array.isArray(json?.jobs) ? json.jobs.length : null),
-    // The posting API returns only {jobs, apiVersion}; the board page titles
-    // itself with the owner ('deepset Jobs'), which is the only name either
-    // Ashby or Lever exposes publicly.
+    // The posting API does not name the owner. On Ashby and Lever only the page title does ('deepset Jobs').
     ownerUrl: (slug) => `https://jobs.ashbyhq.com/${encodeURIComponent(slug)}`,
     ownerKind: 'html',
     ownerName: (html) => boardTitleOwner(html),
   },
   lever: {
-    // EU boards (jobs.eu.lever.co) resolve to api.eu.lever.co, mirroring the
-    // provider's resolveApiUrl; the default is the base instance.
+    // EU boards (jobs.eu.lever.co) have their own API host.
     probeUrl: (slug, { eu = false } = {}) => `https://api.${eu ? 'eu.' : ''}lever.co/v0/postings/${encodeURIComponent(slug)}`,
     timeoutMs: LEVER_TIMEOUT_MS,
     jobCount: (json) => (Array.isArray(json) ? json.length : null),
@@ -147,8 +119,7 @@ const GREENHOUSE_BOARD_HOSTS = new Set([
   'boards.eu.greenhouse.io',
 ]);
 
-// Recognize an ATS + slug from a careers_url OR an `api:` URL. Every entry pins
-// its exact host via new URL(), matching the providers' resolveApiUrl guards.
+// Slug patterns for a careers_url or an `api:` URL. The host must match exactly, as in the providers.
 const ATS_URL_PATTERNS = [
   { ats: 'greenhouse', host: 'boards-api.greenhouse.io', re: /^\/v1\/boards\/([^/?#]+)/ },
   { ats: 'ashby', host: 'api.ashbyhq.com', re: /^\/posting-api\/job-board\/([^/?#]+)/ },
@@ -179,12 +150,10 @@ function normalizeSafeSlug(rawSlug, { rejectEmbed = false, decode = true } = {})
 }
 
 /**
- * Identify the ATS and slug embedded in a careers_url or api URL.
+ * The job board and slug in a careers_url or api URL.
  *
  * @param {string} url - A `careers_url` or `api` value from portals.yml.
- * @returns {{ats: string, slug: string, eu?: boolean}|null} Match, or null for
- *   non-ATS URLs (branded careers pages, Workday, job boards, etc.) which this
- *   tool skips. `eu` is set for Lever's EU data-residency instance.
+ * @returns {{ats: string, slug: string, eu?: boolean}|null} Null for any other URL. `eu` is set for Lever's EU instance.
  */
 export function parseAtsSlug(url) {
   let parsed;
@@ -220,35 +189,19 @@ export function parseAtsSlug(url) {
   return null;
 }
 
+const SLUG_SUFFIXES = ['ai', 'tech', 'io', 'hq', 'labs'];
+
 /**
- * Derive candidate ATS slugs from a company name.
- *
- * Slugs are conventionally the company name lowercased with separators dropped
- * or dashed, so we generate the common shapes plus the first word alone (many
- * boards use just the brand, e.g. 'Acme Corp' → 'acme'). Order is deterministic
- * and duplicates are removed so each distinct candidate is probed once.
- *
- * No suffix is ever built on the FIRST WORD alone: 'Nimbus Data' would yield
- * 'nimbusai', which is a different company's name, not a form of this one. The
- * winner is attached as `suggested`, and `fix-slugs.mjs` writes it into
- * portals.yml with no further identity check.
- *
- * The bare first word stays deliberately: many boards really are
- * just the brand ('Acme Corp' → 'acme'), and it adds no token that the company
- * does not have.
+ * Slugs to try for a company name: its words joined, dashed, with a usual suffix, and the first word
+ * alone ('Acme Corp' → 'acme'). The first word gets no suffix: 'Nimbus Data' would give 'nimbusai',
+ * which is another company, and fix-slugs.mjs writes the winner into portals.yml.
  *
  * @param {string} name - Company display name.
  * @returns {string[]} Distinct candidate slugs, most-specific first.
  */
-const SLUG_SUFFIXES = ['ai', 'tech', 'io', 'hq', 'labs'];
-
 export function deriveSlugCandidates(name) {
   if (!String(name ?? '').trim()) return [];
-  // ASCII-fold BEFORE splitting. The previous `[a-z0-9\s]` pass turned an
-  // accented letter into a SEPARATOR, so "Telefónica" became the two words
-  // "telef nica" and never produced "telefonica" — the slug the board actually
-  // uses — while "Société Générale" shattered into four fragments and even the
-  // first-word heuristic above yielded "soci".
+  // Accents are folded before the split, or "Telefónica" becomes the two words "telef nica".
   const words = asciiFold(name).split(' ').filter(Boolean);
   if (words.length === 0) return [];
   const candidates = [
@@ -264,7 +217,7 @@ export function deriveSlugCandidates(name) {
 }
 
 /**
- * Classify a fetch/probe failure for scan summaries and slug diagnostics.
+ * What kind of failure a probe met, for scan summaries and slug checks.
  *
  * @param {Error|{status?: number, name?: string, message?: string}|null|undefined} err
  * @returns {'slug_gone'|'auth'|'network'|'server'|'rate_limit'|'unknown'}
@@ -290,16 +243,12 @@ export function classifyFetchError(err) {
 }
 
 /**
- * Probe one ATS for one slug and classify the result.
+ * Probe one job board for one slug.
  *
  * @param {string} ats - Key into ATS (greenhouse | ashby | lever).
  * @param {string} slug - Candidate slug to probe.
- * @param {{fetchJson?: Function, fetchEmbed?: Function, eu?: boolean}} [deps] - Injectable
- *   HTTP for testability; `eu` selects Lever's EU data-residency instance;
- *   `fetchEmbed` reads a full page for an ATS with an `oversized` fallback.
- * @returns {Promise<{ats,slug,url,status,jobCount?,httpStatus?,errorKind?,reason?}>}
- *   status is 'live' (jobs > 0), 'empty' (200, no jobs), or 'missing'
- *   (404/error/unexpected shape).
+ * @param {{fetchJson?: Function, fetchEmbed?: Function, eu?: boolean}} [deps] - `eu` selects Lever's EU instance; `fetchEmbed` reads a whole page.
+ * @returns {Promise<{ats,slug,url,status,jobCount?,httpStatus?,errorKind?,reason?}>} status is 'live' (jobs), 'empty' (200, no jobs) or 'missing'.
  */
 export async function probeSlug(
   ats,
@@ -356,7 +305,7 @@ export async function probeSlug(
         const count = await spec.oversized(safeSlug, { fetchEmbed });
         if (count != null) return { ats, slug: safeSlug, url, status: count > 0 ? 'live' : 'empty', jobCount: count };
       } catch {
-        // Fall through: report the original size error, not the fallback's.
+        // The first error, about the size, is the one to report.
       }
     }
     return {
@@ -372,11 +321,7 @@ export async function probeSlug(
 }
 
 /**
- * Pull the board owner's name out of a careers page <title>.
- *
- * Both providers title the board after its owner and append a jobs suffix:
- * 'deepset Jobs' on Ashby, 'Diabolocom' or 'Lever Demo 2' on Lever. The suffix is
- * stripped when present; everything else is left for canonicalNameTokens to judge.
+ * The owner's name in the <title> of a board page: 'deepset Jobs' on Ashby, 'Diabolocom' on Lever.
  *
  * @param {string} html - The head of the board page.
  * @returns {string|null} The owner name, or null when no title is present.
@@ -384,17 +329,14 @@ export async function probeSlug(
 export function boardTitleOwner(html) {
   const m = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(String(html || ''));
   if (!m) return null;
-  // Decode before collapsing whitespace: `&nbsp;` is a space once decoded, and
-  // collapsing first would leave it as literal text in the middle of a name.
+  // Decoded first: `&nbsp;` is a space only then.
   const title = decodeEntities(m[1]).replace(/\s+/g, ' ').trim();
   if (!title) return null;
   return title.replace(/\s+jobs$/i, '').trim() || null;
 }
 
-// Tokens that carry no identity. A leading article and a trailing legal designator
-// can differ between how a company writes its name and how its ATS board is titled,
-// so they are dropped before comparing. Nothing else is: 'Systems', 'AI', 'Airlines'
-// and 'Grumman' are exactly what distinguishes Mercury Systems from Mercury.
+// Words that say nothing about who it is. A company and its board can differ in them. Nothing else is
+// dropped: 'Systems' is all that tells Mercury Systems from Mercury.
 const NAME_ARTICLES = new Set(['the']);
 const NAME_DESIGNATORS = new Set([
   'inc', 'incorporated', 'llc', 'llp', 'lp', 'ltd', 'limited', 'plc', 'corp',
@@ -403,27 +345,13 @@ const NAME_DESIGNATORS = new Set([
 ]);
 
 /**
- * Reduce a company or board name to the tokens that actually identify it.
+ * A company or board name as the words that identify it: accents folded, no article in front, no legal
+ * form behind.
  *
- * Accents fold through the shared `asciiFold` (Café -> cafe), which also carries
- * the Latin letters NFD does not decompose — Işık -> isik, Møller -> moller,
- * Großmann -> grossmann, Đại -> dai — where a bare strip-the-marks pass deletes
- * the letter outright.
- *
- * THE AMPERSAND RULE RUNS BEFORE THE FOLD, AND THE ORDER IS LOAD-BEARING.
- * A spaced ampersand is a word ('Hims & Hers' -> hims and hers); an unspaced one
- * is punctuation ('AT&T' -> att). Only the raw string still tells them apart:
- * `asciiFold` has resolved every '&' by the time it returns, whichever
- * `punctuation` mode it ran in. Fold first and 'Hims & Hers' silently loses its
- * 'and' under 'delete', or 'AT&T' splits into two tokens under 'space'.
- *
- * `punctuation: 'delete'` because these tokens are compared for EQUALITY, never
- * substring-matched, so a hyphen or apostrophe must keep joining its word
- * ("L'Oréal" -> loreal) exactly as the inline strip this replaced did.
- * Whitespace is collapsed to single spaces first, so 'delete' — which removes a
- * tab rather than collapsing it — cannot weld two words together.
- *
- * A leading article and any trailing legal designators are dropped afterwards.
+ * A spaced ampersand is a word ('Hims & Hers' -> hims and hers), one inside a word is not
+ * ('AT&T' -> att). Only the raw text shows which, so it is replaced before the fold.
+ * 'delete' keeps a word whole over an apostrophe or hyphen ("L'Oréal" -> loreal). It also deletes
+ * tabs, so whitespace becomes single spaces first.
  *
  * @param {string} name
  * @returns {string[]} Canonical identifying tokens.
@@ -441,14 +369,8 @@ function canonicalNameTokens(name) {
 }
 
 /**
- * Does a discovered board's owner name refer to the company we are repairing?
- *
- * Canonical equality, deliberately not a prefix. A shorter tracked name is not
- * evidence that a longer board name is the same company: Mercury and Mercury
- * Systems, Scale and Scale AI, Northrop and Northrop Grumman are all real and
- * distinct. A prefix-only match ('Nimbus Data' against a board named 'Nimbus')
- * may well be the same company, but this path writes portals.yml unreviewed, so
- * it is not adopted here.
+ * Whether a board's owner is the company we look for. All words must be equal: Mercury and Mercury
+ * Systems, or Scale and Scale AI, are different companies, and nobody reviews what goes into portals.yml.
  *
  * @param {string} companyName - The tracked company being repaired.
  * @param {string} boardName - The name the ATS reports for the probed board.
@@ -462,20 +384,11 @@ export function boardIdentityMatches(companyName, boardName) {
 }
 
 /**
- * Confirm a candidate board belongs to this company before it can be written.
+ * Confirm that a board belongs to this company before it is suggested. "Someone else's" and "could not
+ * ask" both mean no: a missed suggestion costs a look, a wrong one shows another employer's jobs under
+ * this name. The reason is kept, so an outage does not read as a mismatch.
  *
- * Fails CLOSED for any ATS that publishes an owner, and does not distinguish
- * "owned by someone else" from "could not ask": both mean unconfirmed, and an
- * unconfirmed board must not be written into portals.yml unreviewed. A missed
- * suggestion costs a look at the company's page; a wrong one relabels another
- * employer's postings in scan.mjs.
- * The reason is recorded so a transient outage is not read as a mismatch.
- *
- * Every ATS in the table above publishes an owner, so all three are confirmed
- * here. The `no-owner-endpoint` pass-through is a guard for a FUTURE entry that
- * defines no `ownerUrl`: it keeps this function total instead of throwing on
- * one. Such an entry would need its own identity signal before boards found on
- * it could be adopted, so the reason is returned rather than swallowed.
+ * A job board without an `ownerUrl` passes with 'no-owner-endpoint'. All three here have one.
  */
 async function ownerConfirmed(ats, slug, companyName, { fetchJson, fetchText, eu = false, cache }) {
   const spec = ATS[ats];
@@ -491,49 +404,31 @@ async function ownerConfirmed(ats, slug, companyName, { fetchJson, fetchText, eu
     else if (boardIdentityMatches(companyName, boardName)) out = { ok: true, reason: 'owner-match', boardName };
     else out = { ok: false, reason: 'owner-mismatch', boardName };
   } catch (err) {
-    // A 404 here means the board root is gone; anything else (429, 5xx, network)
-    // means we could not ask. Neither confirms identity, but they are different
-    // facts and the summary should not report an outage as somebody else's board.
+    // A 404 says the board is gone. Anything else (429, 5xx, network) says we could not ask.
     out = { ok: false, reason: classifyFetchError(err) === 'slug_gone' ? 'owner-absent' : 'owner-unreachable' };
   }
   cache?.set(key, out);
   return out;
 }
 
-/**
- * Probe slug variants across all ATSes; prefer live boards over empty ones.
- *
- * No first-word suffix variants. Nothing downstream re-checks identity:
- * the winner is attached as `suggested` and `fix-slugs.mjs` writes it into
- * portals.yml, so 'Nimbus Data' adopting the live board 'nimbusai' silently
- * relabels Nimbus AI's postings. Those candidates are never this company's name
- * to begin with, so leaving them out costs nothing.
- */
+/** Try every slug on every job board. A live board wins over an empty one. */
 async function discoverAlternates(name, { fetchJson, fetchText }) {
   let bestEmpty = null;
-  // A live board whose identity could not be confirmed is NOT a suggestion: it is
-  // never adopted, and `fix-slugs` still refuses to write it. It is worth
-  // reporting all the same, because "your slug 404s and there is a live board at
-  // ashby/<slug> owned by someone else" and "your slug 404s and nothing answers"
-  // are different facts about a company and the summary showed neither.
+  // A live board of an unconfirmed owner is never suggested, but it is reported: it is another fact than
+  // "nothing answers".
   let bestRejected = null;
-  // One owner lookup per (ats, eu, slug) per company, so the added identity check
-  // cannot multiply requests when candidates repeat across the probe order.
+  // One owner lookup for each board and slug.
   const cache = new Map();
   for (const slug of deriveSlugCandidates(name)) {
     for (const ats of Object.keys(ATS)) {
-      // Lever no longer has a separate 'lever-eu' registry key (unified into a
-      // single 'lever' + eu flag), so both instances must be probed explicitly
-      // here or EU-only tenants become undiscoverable.
+      // Lever has two instances under one key. Without the second probe, EU boards are never found.
       const euVariants = ats === 'lever' ? [false, true] : [false];
       for (const eu of euVariants) {
         const r = await probeSlug(ats, slug, { fetchJson, eu });
         if (r.status !== 'live' && r.status !== 'empty') continue;
         const owner = await ownerConfirmed(ats, slug, name, { fetchJson, fetchText, eu, cache });
         if (!owner.ok) {
-          // Only a live board is worth reporting. An empty unconfirmed board says
-          // nothing the operator can act on, and `!bestRejected` keeps the first
-          // (widest-derived) candidate rather than the last one probed.
+          // The first live one is reported: it comes from the most complete form of the name.
           if (r.status === 'live' && !bestRejected) {
             bestRejected = { ...r, ownerReason: owner.reason, ownerBoardName: owner.boardName || '' };
           }
@@ -544,38 +439,23 @@ async function discoverAlternates(name, { fetchJson, fetchText }) {
       }
     }
   }
-  // The winner still wins; the rejection rides along so the caller can report it
-  // without the gate moving.
   if (bestEmpty) return { ...bestEmpty, rejectedAlternate: bestRejected };
   if (bestRejected) return { rejectedAlternate: bestRejected };
 }
 
-/**
- * A liveness probe must never paginate an entire board — that is slow and rude
- * to the careers site (many rate-limit or bot-block aggressively). We signal
- * this sentinel when a provider exhausts its request budget; the probe reads it
- * as "the budgeted pages came back fine → the endpoint is live", we just do not
- * learn the exact total. Distinct from a real HTTP error (a broken board).
- */
+/** Thrown when a probe has made its share of requests: those pages came back, so the board is live. */
 class ProbePageBudgetReached extends Error {}
 
 /**
- * A handful of requests, not one: some providers must spend requests before
- * the first job can arrive — SuccessFactors CSB does a locale-discovery GET,
- * then one POST per advertised locale until it hits the job-bearing one. A
- * 1-request budget would misreport every such tenant as 'empty'.
+ * A few requests, not one: SuccessFactors first asks for its languages, then once for each of them,
+ * before a job arrives. With a single request such a board would look empty.
  */
 const PROBE_REQUEST_BUDGET = 4;
 
 /**
- * Wrap an http context so a provider gets a bounded number of successful list
- * requests (PROBE_REQUEST_BUDGET).
- *
- * Cooperating providers also see `maxPages: 1` and stop on their own (we then
- * learn the first-page count). Providers that ignore the hint are cut off via
- * the sentinel above — so the probe is bounded for every provider, whether or
- * not it honors `maxPages`. `wasTripped()` reports a cut-off even when the
- * provider swallowed the sentinel internally (e.g. a per-locale try/catch).
+ * Limit how many requests a provider can make, because a check must not page through a whole board.
+ * `maxPages: 1` asks the provider to stop by itself, and the error above stops those that do not.
+ * `wasTripped()` tells of a stop even when the provider caught that error.
  *
  * @param {import('./providers/_types.js').Context} base
  * @returns {{ctx: import('./providers/_types.js').Context, wasTripped: () => boolean}}
@@ -598,16 +478,12 @@ function boundedProbeCtx(base) {
 }
 
 /**
- * Probe one non-ATS entry through the provider plugin the scanner would use.
+ * Probe one entry through the provider the scan would use.
  *
  * @param {object} entry - portals.yml entry (tracked_companies or job_boards).
  * @param {import('./providers/_types.js').Provider} provider
  * @param {import('./providers/_types.js').Context} baseCtx
- * @returns {Promise<{provider,status,jobCount?,partial?,httpStatus?,errorKind?,reason?}>}
- *   status is 'live' (postings found), 'empty' (endpoint OK, no postings), or
- *   'missing' (the board 404s/errors — the company would silently drop from
- *   every scan). `partial` marks a live board whose exact count the bounded
- *   probe did not measure.
+ * @returns {Promise<{provider,status,jobCount?,partial?,httpStatus?,errorKind?,reason?}>} status as in probeSlug(). `partial`: live, but not all counted.
  */
 async function probeProvider(entry, provider, baseCtx) {
   const { ctx, wasTripped } = boundedProbeCtx(baseCtx);
@@ -619,10 +495,7 @@ async function probeProvider(entry, provider, baseCtx) {
       if (wasTripped()) result.partial = true;
       return result;
     }
-    // Zero jobs but the budget guard fired: the provider swallowed the sentinel
-    // (per-locale/per-page try/catch) after its budgeted requests all came back
-    // fine — the endpoint is reachable, we just never reached a job-bearing
-    // page. Same verdict as the propagated-sentinel case below.
+    // The provider caught the stop itself: its pages came back fine, only without a job so far.
     if (wasTripped()) return { provider: provider.id, status: 'live', partial: true };
     return { provider: provider.id, status: 'empty', jobCount: 0 };
   } catch (err) {
@@ -640,25 +513,13 @@ async function probeProvider(entry, provider, baseCtx) {
 }
 
 /**
- * Verify each enabled portals.yml entry's board is reachable.
- *
- * Two tiers, cheapest first. An explicit provider id the scanner does not
- * load is reported before either tier, so a recognizable URL cannot hide the typo.
- *   1. Greenhouse/Ashby/Lever slugs are probed directly (one JSON request each),
- *      with cross-probe suggestions when a slug 404s.
- *   2. Everything else is routed through the SAME provider plugins the scanner
- *      uses (Workday, SuccessFactors, SmartRecruiters, Avature, …), bounded to
- *      a few requests. This catches broken non-ATS boards that used to be
- *      reported as an un-actionable "skipped".
- * An entry reaches `skipped` only when no provider claims it. Entries are
- * probed through a small bounded pool (`concurrency`, 6 by default): one entry at a time made a
- * large portals.yml outlast the web Portals page's 110 s budget, so the health
- * check timed out instead of naming the broken boards. Rows keep input order.
+ * Check every enabled entry of portals.yml. Greenhouse, Ashby and Lever are asked directly, with other
+ * slugs tried after a 404; the rest goes through the scan's own providers. An entry is `skipped` only
+ * when no provider takes it. A few run at a time: one by one, a long list outlasts the time the app
+ * waits. Rows keep the order of the entries.
  *
  * @param {Array<object>} companies - portals.yml entries (tracked_companies and/or job_boards).
- * @param {{fetchJson?: Function, providers?: Map, httpCtx?: object, concurrency?: number}} [deps]
- *   `providers`/`httpCtx` enable tier 2; omit them (as the ATS unit tests do) to
- *   get tier-1-only behavior where non-ATS entries stay `skipped`.
+ * @param {{fetchJson?: Function, providers?: Map, httpCtx?: object, concurrency?: number}} [deps] - Without `providers`, only the direct checks run.
  * @returns {Promise<Array<object>>} One result row per entry.
  */
 export async function verifyCompanies(
@@ -683,10 +544,8 @@ export async function verifyCompanies(
 }
 
 /**
- * Apply an entry's `timeout_ms` and `max_response_mb` to a ctx, as scan.mjs
- * does, so the check reads a board with the same limits
- * the scan does. The ctx's fetchers are replaced in place; pass a copy when
- * it is shared.
+ * The entry's `timeout_ms` and `max_response_mb`, as in scan.mjs, so both read a board with the same
+ * limits. It changes the ctx it gets: pass a copy when that is shared.
  *
  * @param {object} ctx
  * @param {object} entry
@@ -697,7 +556,7 @@ function withEntryLimits(ctx, entry) {
 }
 
 /**
- * One health row for one enabled entry; the body of verifyCompanies' pool.
+ * One row for one enabled entry.
  *
  * @param {object} company
  * @param {{fetchJson: Function, fetchText: Function, providers: Map|null, httpCtx: object|null}} deps
@@ -705,8 +564,7 @@ function withEntryLimits(ctx, entry) {
  */
 async function verifyOne(company, { fetchJson, fetchText, providers, httpCtx }) {
   const name = typeof company.name === 'string' ? company.name : '(unnamed)';
-  // scan.mjs rejects an unknown provider before it looks at the URL. Probing
-  // a Greenhouse URL first used to return live, and nobody saw the typo.
+  // An unknown provider comes first, as in scan.mjs: a good URL would hide the mistyped name.
   let resolved = null;
   if (providers && providers.size > 0) {
     resolved = resolveProvider(company, providers, { skipIds: ['local-parser'] });
@@ -722,19 +580,15 @@ async function verifyOne(company, { fetchJson, fetchText, providers, httpCtx }) 
   }
   const match =
     parseAtsSlug(company.api) || parseAtsSlug(company.careers_url);
-  // An Ashby entry that opts into the embed source (`ashby: { embed: true }`)
-  // is one whose posting API is disabled. Tier 1 probes exactly that API, so
-  // it would report a live board as a wrong slug; the provider layer below
-  // reads the embed page instead.
+  // `ashby: { embed: true }` means that the posting API is off. Asking it would report a live board as a
+  // wrong slug, so the provider reads the embed page below.
   const embedOnly = match?.ats === 'ashby' && /** @type {any} */ (company).ashby?.embed === true;
   if (match && !embedOnly) {
-    // The entry's own board is read with its timeout_ms and max_response_mb,
-    // as scan.mjs reads it. Alternates below are other boards and keep the
-    // defaults.
+    // The entry's own limits hold for its own board. The boards tried below are others.
     const entryFetchJson = withEntryLimits({ fetchJson }, company).fetchJson;
     const probe = await probeSlug(match.ats, match.slug, { fetchJson: entryFetchJson, eu: match.eu, decoded: true });
     if (probe.status === 'live' || probe.status === 'empty') return { name, ...probe };
-    // Wrong slug or ATS migration — cross-probe only for slug/unknown failures.
+    // A wrong slug, or the company moved to another job board.
     if (probe.errorKind === 'slug_gone' || probe.errorKind === 'unknown') {
       const suggested = await discoverAlternates(name, { fetchJson, fetchText });
       if (suggested) return { name, ...probe, suggested };
@@ -742,10 +596,7 @@ async function verifyOne(company, { fetchJson, fetchText, providers, httpCtx }) 
     return { name, ...probe };
   }
 
-  // Tier 2: hand the entry to the scanner's provider layer. Skip the
-  // local-parser provider. A health check must stay network-only and never
-  // execute a configured local command. The unknown-provider error was
-  // already returned above, before a recognizable URL could hide it.
+  // The scan's providers, without local-parser: a check must never run a command from the settings.
   if (providers && providers.size > 0) {
     if (resolved && resolved.provider) {
       const probe = await probeProvider(company, resolved.provider, withEntryLimits({ ...(httpCtx || makeHttpCtx()) }, company));
@@ -770,12 +621,11 @@ async function verifyOne(company, { fetchJson, fetchText, providers, httpCtx }) 
 }
 
 /**
- * Read a portals file and verify its tracked_companies and job_boards slugs.
+ * Check the tracked_companies and job_boards of a portals file.
  *
  * @param {string} filePath - Path to a portals.yml.
  * @param {{fetchJson?: Function}} [deps]
- * @returns {Promise<{found: boolean, results: Array<object>}>} found=false when
- *   the file is absent (a graceful no-op for fresh setups / CI).
+ * @returns {Promise<{found: boolean, results: Array<object>}>} found=false when the file is absent.
  */
 export async function verifyPortalsFile(
   filePath,
@@ -783,9 +633,6 @@ export async function verifyPortalsFile(
 ) {
   if (!existsSync(filePath)) return { found: false, results: [] };
   const config = loadYaml(readFileSync(filePath, 'utf-8'));
-  // tracked_companies and job_boards carry the same entry shape and both feed the
-  // scanner, so sweep both — a job board going dark is exactly as worth surfacing
-  // as a company board 404ing.
   const entries = [
     ...(Array.isArray(config?.tracked_companies) ? config.tracked_companies : []),
     ...(Array.isArray(config?.job_boards) ? config.job_boards : []),

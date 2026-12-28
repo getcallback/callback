@@ -1,5 +1,3 @@
-// tests/assessment-log-take-home.test.mjs — take-home assignment tracking in
-// assessment-log.mjs. Synthetic fixtures only.
 import { pass, fail, ROOT, NODE } from './helpers.mjs';
 import assert from 'node:assert';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, existsSync } from 'node:fs';
@@ -53,7 +51,6 @@ ok('take-home rows round-trip through buildRow and parseAssessments', () => {
   assert.equal(r.requirementsUrl, 'https://example.test/guide');
   assert.equal(r.submittedAt, '2026-11-01T10:00:00-05:00');
   assert.equal(r.proof, 'output/proof-example.png');
-  // take-homes do not pollute per-platform skills aggregates
   assert.deepEqual(summarize([r]).aggregates.byPlatform, {});
 });
 
@@ -68,7 +65,7 @@ ok('buildRow rejects bad deadline, deliverable, kind, and take-home fields on a 
 ok('deadline converts across the DST boundary (US fall-back 2026-11-01)', () => {
   assert.equal(formatInZone('2026-10-28T17:00:00Z', 'America/Toronto'), '2026-10-28 13:00 EDT');
   assert.equal(formatInZone('2026-11-02T17:00:00Z', 'America/Toronto'), '2026-11-02 12:00 EST');
-  // sender in Pacific time, candidate in Eastern: same wall clock, different offsets
+  // Sender in Pacific time, candidate in Eastern.
   assert.equal(formatInZone('2026-10-30T17:00:00-07:00', 'America/Toronto'), '2026-10-30 20:00 EDT');
   assert.equal(formatInZone('2026-11-02T17:00:00-08:00', 'America/Toronto'), '2026-11-02 20:00 EST');
 });
@@ -146,9 +143,7 @@ ok('CLI: add take-home, submit appends a row (append-only), and it is no longer 
 });
 
 ok('CLI: value flags read in both spellings — `--flag value` and `--flag=value`', () => {
-  // The hand-rolled validation matched only the bare flag token, so
-  // `add --company=Acme` was refused as an unrecognized flag. session-activity, gemini-eval and
-  // agent-inbox read both spellings; this CLI did not.
+  // `--company=Acme` must be read as well as the spaced form.
   const root = mkdtempSync(join(tmpdir(), 'al-eqforms-'));
   mkdirSync(join(root, 'data'), { recursive: true });
   const cli = (...a) => spawnSync(NODE, [join(ROOT, 'engine/assessment-log.mjs'), ...a], {
@@ -160,12 +155,10 @@ ok('CLI: value flags read in both spellings — `--flag value` and `--flag=value
     assert.equal(r.status, 0, describeSpawn(r));
     const [saved] = openTakeHomes(parseAssessments(readFileSync(join(root, 'data', 'assessments.tsv'), 'utf-8')).rows, { tz: 'UTC' });
     assert.equal(saved.company, 'EqCorp');
-    // A boolean flag stays boolean: the `=` form on one is still unknown.
     assert.notEqual(cli('--help=yes').status, 0);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
-// --- review follow-ups ---
 ok('strict date validation rejects impossible calendar dates, clocks and offsets', () => {
   const { isOffsetDateTime, isIsoDate, isLocalDateTime } = mod;
   assert.equal(isOffsetDateTime('2026-11-02T17:00:00-08:00'), true);
@@ -204,14 +197,13 @@ ok('CLI: --flag=value with an embedded newline or U+2028 behaves like the separa
       return { r, row: existsSync(log) ? readFileSync(log, 'utf-8').split('\n').filter((l) => l.startsWith('20')).map((l) => l.split('\t').slice(1).join('\t')).join('\n') : null };
     } finally { rmSync(root, { recursive: true, force: true }); }
   };
-  // A newline is refused outright, in either spelling, and nothing is written.
   const sepLf = run('see a\nb', 'separated');
   const eqLf = run('see a\nb', 'equals');
   assert.ok(exitedNonZero(sepLf.r), describeSpawn(sepLf.r, 'separated form must reject'));
   assert.ok(exitedNonZero(eqLf.r), describeSpawn(eqLf.r, 'equals form must reject like the separated one'));
   assert.match(eqLf.r.stderr, /--proof must not contain tabs or newlines/);
   assert.strictEqual(eqLf.row, null);
-  // U+2028 (which `.` does not match) must reach the same outcome and the same row.
+  // `.` does not match U+2028.
   const sepLs = run('see a\u2028b', 'separated');
   const eqLs = run('see a\u2028b', 'equals');
   assert.strictEqual(eqLs.r.status, sepLs.r.status, describeSpawn(eqLs.r, 'equals form diverged from separated'));

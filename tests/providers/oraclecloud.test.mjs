@@ -1,5 +1,3 @@
-// tests/providers/oraclecloud.test.mjs — contract test for the Oracle Recruiting
-// Cloud (ORC) provider. Auto-discovered by test-all.mjs under tests/**.
 import { pass, fail, ROOT } from '../helpers.mjs';
 import { join } from 'path';
 import { pathToFileURL } from 'url';
@@ -11,17 +9,12 @@ try {
   const oc = mod.default;
   const { parseOracleResponse, resolveSite } = mod;
 
-  // Validate a derived URL by its parsed hostname, never by substring-matching
-  // the whole URL string — a trusted host fragment can appear in a hostile
-  // URL's path/query/userinfo (CodeQL js/incomplete-url-substring-sanitization).
-  // Mirrors the provider's own assertOracleUrl discipline.
+  // Compare the parsed hostname: a trusted host can hide in the path or userinfo of a hostile URL.
   const hostOf = (u) => { try { return new URL(u).hostname; } catch { return null; } };
 
-  // ── id ──────────────────────────────────────────────────────────────
   if (oc.id === 'oraclecloud') pass('oraclecloud.id is "oraclecloud"');
   else fail(`oraclecloud.id is ${JSON.stringify(oc.id)}`);
 
-  // ── detect ──────────────────────────────────────────────────────────
   const careers = 'https://jpmc.fa.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1002/jobs';
   const hit = oc.detect({ name: 'JPMC', careers_url: careers });
   if (hit && hostOf(hit.url) === 'jpmc.fa.oraclecloud.com'
@@ -32,14 +25,12 @@ try {
     fail(`oraclecloud.detect(careers) returned ${JSON.stringify(hit)}`);
   }
 
-  // finder grammar: `findReqs;` (semicolon) then comma-separated pairs
   if (hit && hit.url.includes('finder=findReqs;siteNumber=CX_1002,') && !hit.url.includes('findReqs,siteNumber')) {
     pass('oraclecloud.detect() uses findReqs; (semicolon) finder grammar');
   } else {
     fail(`finder grammar wrong in ${JSON.stringify(hit?.url)}`);
   }
 
-  // region host variant (<tenant>.fa.<region>.oraclecloud.com)
   const regionHit = oc.detect({ name: 'Oracle', careers_url: 'https://oracle.fa.us2.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1001/jobs' });
   if (regionHit && hostOf(regionHit.url) === 'oracle.fa.us2.oraclecloud.com') {
     pass('oraclecloud.detect() handles the <region> host variant (us2)');
@@ -47,7 +38,6 @@ try {
     fail(`region variant returned ${JSON.stringify(regionHit)}`);
   }
 
-  // ocs host variant
   const ocsHit = oc.detect({ name: 'X', careers_url: 'https://acme.fa.ocs.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1/jobs' });
   if (ocsHit && hostOf(ocsHit.url) === 'acme.fa.ocs.oraclecloud.com') {
     pass('oraclecloud.detect() handles the .ocs. host variant');
@@ -55,10 +45,7 @@ try {
     fail(`ocs variant returned ${JSON.stringify(ocsHit)}`);
   }
 
-  // ── numbered apex (oraclecloud<NN>.com) ─────────────────────────────
-  // Oracle issues newer tenants a numbered apex; the same three host shapes
-  // exist there. Before this was accepted, detect() returned null and the
-  // board scanned as zero jobs with no error.
+  // Newer Oracle tenants sit on a numbered apex (oraclecloud<NN>.com).
   const numberedShapes = [
     ['plain', 'https://acme.fa.oraclecloud26.com/hcmUI/CandidateExperience/en/sites/CX_1/jobs', 'acme.fa.oraclecloud26.com'],
     ['<region>', 'https://acme.fa.us2.oraclecloud26.com/hcmUI/CandidateExperience/en/sites/CX_1/jobs', 'acme.fa.us2.oraclecloud26.com'],
@@ -74,8 +61,7 @@ try {
     fail(`numbered apex rejected for shape(s): ${numberedBad.map(([n]) => n).join(', ')}`);
   }
 
-  // bounded family: 1..99 in, everything outside out. The regex is an SSRF
-  // pin — it must enumerate a finite apex set, never `oraclecloud<any>.com`.
+  // The apex pattern is an SSRF pin: a finite set, 1 to 99.
   const apexUrl = (apex) => `https://acme.fa.ocs.${apex}.com/hcmUI/CandidateExperience/en/sites/CX_1/jobs`;
   const acceptedApexes = ['oraclecloud', 'oraclecloud1', 'oraclecloud9', 'oraclecloud26', 'oraclecloud99'];
   const rejectedApexes = ['oraclecloud0', 'oraclecloud01', 'oraclecloud100', 'oraclecloud26x', 'oraclecloudabc'];
@@ -89,42 +75,36 @@ try {
     fail(`apex boundary wrong for: ${apexMisses.join(', ')}`);
   }
 
-  // numbered apex as a LABEL inside a hostile host → null (suffix spoof)
   if (oc.detect({ name: 'Spoof3', careers_url: 'https://x.fa.ocs.oraclecloud26.evil.example/hcmUI/CandidateExperience/en/sites/CX_1/jobs' }) === null) {
     pass('oraclecloud.detect() rejects a numbered apex used as a label of a hostile host');
   } else {
     fail('oraclecloud.detect() must reject oraclecloud26.<evil-domain>');
   }
 
-  // numbered apex in the PATH, not the host → null
   if (oc.detect({ name: 'Spoof4', careers_url: 'https://evil.example/x.fa.ocs.oraclecloud26.com/sites/CX_1/jobs' }) === null) {
     pass('oraclecloud.detect() rejects a numbered apex placed in the path');
   } else {
     fail('oraclecloud.detect() must reject a path-spoofed numbered apex');
   }
 
-  // numbered apex in USERINFO (before the @) → real host is evil → null
   if (oc.detect({ name: 'Spoof5', careers_url: 'https://acme.fa.ocs.oraclecloud26.com@evil.example/hcmUI/CandidateExperience/en/sites/CX_1/jobs' }) === null) {
     pass('oraclecloud.detect() rejects a numbered apex hidden in URL userinfo');
   } else {
     fail('oraclecloud.detect() must reject a userinfo-spoofed numbered apex');
   }
 
-  // right label, wrong TLD → null
   if (oc.detect({ name: 'Spoof6', careers_url: 'https://acme.fa.ocs.oraclecloud26.net/hcmUI/CandidateExperience/en/sites/CX_1/jobs' }) === null) {
     pass('oraclecloud.detect() rejects the numbered apex on a non-.com TLD');
   } else {
     fail('oraclecloud.detect() must reject oraclecloud26.net');
   }
 
-  // plaintext numbered apex → null (HTTPS-only, same as the unnumbered apex)
   if (oc.detect({ name: 'X', careers_url: 'http://acme.fa.ocs.oraclecloud26.com/hcmUI/CandidateExperience/en/sites/CX_1/jobs' }) === null) {
     pass('oraclecloud.detect() rejects a plaintext numbered-apex URL');
   } else {
     fail('oraclecloud.detect() must reject http:// on the numbered apex');
   }
 
-  // default siteNumber CX_1 when no /sites/<n>/ in the path
   const noSite = oc.detect({ name: 'X', careers_url: 'https://acme.fa.oraclecloud.com/hcmUI/CandidateExperience/en/' });
   if (noSite && noSite.url.includes('siteNumber=CX_1,')) {
     pass('oraclecloud.detect() falls back to siteNumber CX_1');
@@ -132,7 +112,6 @@ try {
     fail(`default site returned ${JSON.stringify(noSite?.url)}`);
   }
 
-  // siteNumber override on the entry
   const override = oc.detect({ name: 'X', careers_url: careers, siteNumber: 'CX_2001' });
   if (override && override.url.includes('siteNumber=CX_2001,')) {
     pass('oraclecloud.detect() honors an explicit siteNumber override');
@@ -140,7 +119,6 @@ try {
     fail(`siteNumber override returned ${JSON.stringify(override?.url)}`);
   }
 
-  // locationId override surfaces in the finder
   const locId = oc.detect({ name: 'X', careers_url: careers, locationId: 300000000123456 });
   if (locId && locId.url.includes('locationId=300000000123456')) {
     pass('oraclecloud.detect() includes locationId when provided');
@@ -148,7 +126,6 @@ try {
     fail(`locationId override returned ${JSON.stringify(locId?.url)}`);
   }
 
-  // entry.api precedence over a branded careers_url
   const apiPinned = oc.detect({
     name: 'Branded',
     careers_url: 'https://careers.branded.com',
@@ -160,14 +137,12 @@ try {
     fail(`api-pinned returned ${JSON.stringify(apiPinned)}`);
   }
 
-  // non-Oracle URL → null
   if (oc.detect({ name: 'X', careers_url: 'https://example.com/careers' }) === null) {
     pass('oraclecloud.detect() returns null for non-Oracle URLs');
   } else {
     fail('oraclecloud.detect() should return null for non-Oracle URLs');
   }
 
-  // missing / null / non-string careers_url → null
   if (oc.detect({ name: 'X' }) === null
       && oc.detect({ name: 'X', careers_url: null }) === null
       && oc.detect({ name: 'X', careers_url: { foo: 'bar' } }) === null) {
@@ -176,28 +151,24 @@ try {
     fail('oraclecloud.detect() should treat missing/null/non-string careers_url as no-match');
   }
 
-  // host-suffix spoof (oraclecloud.com in a longer evil host) → null
   if (oc.detect({ name: 'Spoof', careers_url: 'https://x.fa.oraclecloud.com.evil.example/hcmUI/CandidateExperience/en/sites/CX_1/jobs' }) === null) {
     pass('oraclecloud.detect() rejects host-suffix spoofing');
   } else {
     fail('oraclecloud.detect() must reject host-suffix spoofing');
   }
 
-  // path-spoof (oracle host in the path, not the host) → null
   if (oc.detect({ name: 'Spoof2', careers_url: 'https://evil.example/x.fa.oraclecloud.com/sites/CX_1/jobs' }) === null) {
     pass('oraclecloud.detect() rejects path-spoofed URLs');
   } else {
     fail('oraclecloud.detect() must reject path-spoofed URLs');
   }
 
-  // non-HTTPS → null
   if (oc.detect({ name: 'X', careers_url: 'http://jpmc.fa.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1/jobs' }) === null) {
     pass('oraclecloud.detect() rejects non-HTTPS URLs');
   } else {
     fail('oraclecloud.detect() must reject non-HTTPS URLs');
   }
 
-  // ── parseOracleResponse (pure) ──────────────────────────────────────
   const site = { host: 'jpmc.fa.oraclecloud.com', lang: 'en', siteNumber: 'CX_1002' };
   const sample = {
     items: [{
@@ -261,7 +232,6 @@ try {
     fail(`row 0 postedAt = ${JSON.stringify(jobs[0]?.postedAt)}`);
   }
 
-  // row without Id AND without ExternalURL → dropped (no linkable URL)
   const dropped = parseOracleResponse(
     { items: [{ requisitionList: [{ Title: 'No Id No URL' }, { Id: '1', Title: 'Keep' }] }] },
     site, 'X',
@@ -272,7 +242,6 @@ try {
     fail(`expected 1 kept row, got ${JSON.stringify(dropped)}`);
   }
 
-  // RequisitionNumber fallback when Id is absent
   const reqNum = parseOracleResponse(
     { items: [{ requisitionList: [{ RequisitionNumber: 'R-42', Title: 'Fallback' }] }] },
     site, 'X',
@@ -283,7 +252,6 @@ try {
     fail(`RequisitionNumber fallback = ${JSON.stringify(reqNum[0]?.url)}`);
   }
 
-  // malformed / empty bodies → [] (no crash)
   const safe = [null, {}, { items: null }, { items: [] }, { items: [{ requisitionList: 'nope' }] }, 'string'];
   if (safe.every((b) => parseOracleResponse(b, site, 'X').length === 0)) {
     pass('parseOracleResponse returns [] for null/{}/{items:null}/non-array (no crash)');
@@ -291,12 +259,7 @@ try {
     fail('parseOracleResponse should be empty-safe on malformed bodies');
   }
 
-  // ── secondaryLocations: every place a requisition is open in ────────
-  // buildApiUrl() expands requisitionList.secondaryLocations, where a
-  // requisition open in several places lists the ones besides its
-  // PrimaryLocation, each with its own Name (seen on JPMorgan Chase and Uber
-  // boards). Reading PrimaryLocation alone dropped them, so a location_filter
-  // that names only a secondary place rejected the posting.
+  // A requisition open in several places lists the others in secondaryLocations, each with a Name.
   const multiSample = {
     items: [{
       requisitionList: [
@@ -332,32 +295,28 @@ try {
   };
   const [multi, hybrid, single, workModel] = parseOracleResponse(multiSample, site, 'Acme');
 
-  if (multi?.location === 'Sunnyvale, CA, United States · San Francisco, CA, United States · Seattle, WA, United States'
-      && JSON.stringify(multi?.locations) === JSON.stringify(['Sunnyvale, CA, United States', 'San Francisco, CA, United States', 'Seattle, WA, United States'])) {
+  if (multi?.location === 'Sunnyvale, CA, United States · San Francisco, CA, United States · Seattle, WA, United States') {
     pass('parseOracleResponse adds each secondary location once, after the primary one');
   } else {
-    fail(`multi-location row = location: ${JSON.stringify(multi?.location)}, locations: ${JSON.stringify(multi?.locations)}`);
+    fail(`multi-location row = location: ${JSON.stringify(multi?.location)}`);
   }
 
-  if (hybrid?.location === 'Paris, Ile-de-France, France · Madrid, Spain · Hybrid'
-      && JSON.stringify(hybrid?.locations) === JSON.stringify(['Paris, Ile-de-France, France', 'Madrid, Spain'])) {
-    pass('parseOracleResponse puts the work-model hint after every place and leaves it out of locations');
+  if (hybrid?.location === 'Paris, Ile-de-France, France · Madrid, Spain · Hybrid') {
+    pass('parseOracleResponse puts the work-model hint after every place');
   } else {
-    fail(`hybrid row = location: ${JSON.stringify(hybrid?.location)}, locations: ${JSON.stringify(hybrid?.locations)}`);
+    fail(`hybrid row = location: ${JSON.stringify(hybrid?.location)}`);
   }
 
-  if (single?.location === 'Newark, DE, United States'
-      && JSON.stringify(single?.locations) === JSON.stringify(['Newark, DE, United States'])) {
+  if (single?.location === 'Newark, DE, United States') {
     pass('parseOracleResponse keeps the location of a requisition with no secondary locations');
   } else {
-    fail(`single-location row = location: ${JSON.stringify(single?.location)}, locations: ${JSON.stringify(single?.locations)}`);
+    fail(`single-location row = location: ${JSON.stringify(single?.location)}`);
   }
 
-  if (workModel?.location === 'Austin, TX, United States · Remote'
-      && JSON.stringify(workModel?.locations) === JSON.stringify(['Austin, TX, United States'])) {
-    pass('parseOracleResponse keeps a work-model-only secondary name out of locations');
+  if (workModel?.location === 'Austin, TX, United States · Remote') {
+    pass('parseOracleResponse names the work model once when a secondary name says only that');
   } else {
-    fail(`work-model row = location: ${JSON.stringify(workModel?.location)}, locations: ${JSON.stringify(workModel?.locations)}`);
+    fail(`work-model row = location: ${JSON.stringify(workModel?.location)}`);
   }
 
   const { buildLocationFilter } = await import(pathToFileURL(join(ROOT, 'engine/scan.mjs')).href);
@@ -367,7 +326,6 @@ try {
     fail(`location_filter allow: [Seattle] rejected ${JSON.stringify(multi?.location)}`);
   }
 
-  // ── fetch: normalization + redirect:error + trusted host ────────────
   let capturedUrl = null;
   let capturedOpts = null;
   const okJobs = await oc.fetch(
@@ -403,11 +361,7 @@ try {
     fail(`fetch normalized = ${JSON.stringify(okJobs)}`);
   }
 
-  // ── fetch: untrusted host throws BEFORE any network call ────────────
-  // The provider derives its own URL from careers_url, so to exercise the
-  // assertOracleUrl guard we cannot easily inject a bad host through resolveSite
-  // (it already rejects non-Oracle hosts). Instead assert the derive-failure
-  // path: an undetectable entry throws the documented message.
+  // resolveSite already refuses other hosts, so the guard is reached through an entry it cannot derive.
   let fetchCalled = false;
   try {
     await oc.fetch(
@@ -423,7 +377,6 @@ try {
     }
   }
 
-  // ── fetch: pagination (2 full pages then a short page) ──────────────
   let pageReqs = 0;
   const paged = await oc.fetch(
     { name: 'PagedCo', careers_url: careers },
@@ -439,7 +392,6 @@ try {
         if (offset === 200) {
           return { items: [{ TotalJobsCount: 450, requisitionList: Array.from({ length: 200 }, (_, i) => ({ Id: `B${i}`, Title: `Role ${i}` })) }], hasMore: true };
         }
-        // offset 400: short page (50) → stop
         return { items: [{ TotalJobsCount: 450, requisitionList: Array.from({ length: 50 }, (_, i) => ({ Id: `C${i}`, Title: `Role ${i}` })) }], hasMore: true };
       },
     },
@@ -450,9 +402,7 @@ try {
     fail(`pagination: pageReqs=${pageReqs}, total=${paged.length} (expected 3 / 450)`);
   }
 
-  // ── fetch: hasMore:false is IGNORED (unreliable on JPMC — false on every
-  //    page despite 7000+ jobs). Pagination is driven by list length + total,
-  //    so a full page with hasMore:false must still advance. ────────────────
+  // hasMore is false on every page at JPMorgan, so length and total drive the pages.
   let hasMoreReqs = 0;
   const keepGoing = await oc.fetch(
     { name: 'HasMoreCo', careers_url: careers },
@@ -462,8 +412,6 @@ try {
       fetchJson: async (url) => {
         hasMoreReqs++;
         const offset = parseInt(new URL(url).searchParams.get('offset') || '0', 10);
-        // total 350: page 0 full (200), page 1 short (150) → stop after 2 pages,
-        // even though every response says hasMore:false.
         const len = offset === 0 ? 200 : 150;
         return { items: [{ TotalJobsCount: 350, requisitionList: Array.from({ length: len }, (_, i) => ({ Id: `H${offset}-${i}`, Title: `R${i}` })) }], hasMore: false };
       },
@@ -475,7 +423,6 @@ try {
     fail(`hasMore-ignored: reqs=${hasMoreReqs}, total=${keepGoing.length} (expected 2 / 350)`);
   }
 
-  // ── fetch: retry on a 503 then success (via injected ctx.sleep) ─────
   let attempts = 0;
   let slept = 0;
   const retried = await oc.fetch(
@@ -499,7 +446,6 @@ try {
     fail(`retry: attempts=${attempts}, slept=${slept}, jobs=${JSON.stringify(retried)}`);
   }
 
-  // ── a board cut short by max_pages says so (engine/lib/board-truncation.mjs) ──
   {
     const cut = await oc.fetch(
       { name: 'Capped', careers_url: careers, max_pages: 2 },
@@ -517,9 +463,7 @@ try {
       ? pass('oraclecloud.fetch() marks a max_pages-capped board with jobs.truncated (400 of 1000)')
       : fail(`oraclecloud page-cap flag: ${cut.length} jobs, truncated=${JSON.stringify(cut.truncated)}`);
 
-    // ctx.maxPages is verify-portals' one-page liveness probe, not a scan: it
-    // stops early by design, so it must not report the board as partial (same
-    // convention as eightfold's probeLimited and apple's probing).
+    // ctx.maxPages is the probe of verify-portals, which must not report a partial board.
     let probeRequests = 0;
     const probe = await oc.fetch(
       { name: 'Probed', careers_url: careers, max_pages: 2 },
@@ -540,11 +484,7 @@ try {
       : fail(`oraclecloud probe: ${probeRequests} requests, ${probe.length} jobs, truncated=${JSON.stringify(probe.truncated)}`);
   }
 
-  // ── pagination: a SHORT page is not the end when a total says otherwise ──
-  // American Express (egug pod, CX_1) reports TotalJobsCount 454 and serves
-  // 200, 199, 54 — the middle page is one row short because ORC filters a row
-  // server-side. The old `listLen < PAGE_SIZE` stop took that 199 as the end of
-  // the board and returned 399 of 454, losing 12% of the postings.
+  // Oracle filters rows on the server, so a short page in the middle is not the end.
   const amexPages = [200, 199, 54];
   let amexRequests = 0;
   const amexJobs = await oc.fetch(
@@ -567,8 +507,6 @@ try {
     fail(`short-page walk: got ${amexJobs.length} jobs in ${amexRequests} requests, expected 453 in 3`);
   }
 
-  // Once the walk has covered the reported total, it stops — no speculative
-  // extra request beyond the last page.
   let pastTotalRequests = 0;
   const pastTotal = await oc.fetch(
     { name: 'Exact', careers_url: careers, max_pages: 10 },
@@ -591,8 +529,7 @@ try {
     fail(`past-total stop: ${pastTotalRequests} requests, ${pastTotal.length} jobs, expected 2 and 400`);
   }
 
-  // A tenant that reports NO total keeps the old short-page stop — that is the
-  // only signal left, and paging on would loop until max_pages.
+  // With no total, a short page is the only sign of the end.
   let noTotalRequests = 0;
   const noTotal = await oc.fetch(
     { name: 'NoTotal', careers_url: careers, max_pages: 10 },
@@ -614,8 +551,7 @@ try {
     fail(`no-total stop: ${noTotalRequests} requests, ${noTotal.length} jobs, expected 2 and 212`);
   }
 
-  // An empty page ends the walk even when the total claims more (a tenant whose
-  // count is stale must not drive the loop to max_pages).
+  // A stale total must not drive the loop to max_pages.
   let emptyRequests = 0;
   const emptyStop = await oc.fetch(
     { name: 'StaleTotal', careers_url: careers, max_pages: 10 },
@@ -636,9 +572,6 @@ try {
   } else {
     fail(`empty-page stop: ${emptyRequests} requests, ${emptyStop.length} jobs, expected 2 and 200`);
   }
-  // ── truncation warning + opt-in page cap ─────────────────────────────
-  // JPMorgan Chase has 7118 postings; 25 pages x 200 = 5000, so a default scan
-  // used to return 5000 with no word that 2118 were never read.
   const pagedCtx = (total, counter) => ({
     transport: 'http',
     sleep: async () => {},
@@ -657,7 +590,6 @@ try {
     try { return { result: await fn(), lines }; } finally { console.error = orig; }
   };
 
-  // A later page that fails keeps the pages read and marks the board partial.
   const brokenPages = pagedCtx(500, { n: 0 });
   const broken = await captureWarn(() => oc.fetch({ name: 'Broken', careers_url: careers }, {
     ...brokenPages,
@@ -666,8 +598,6 @@ try {
   if (broken.result.length === 400 && broken.result.truncated?.reason === 'fetch-error') pass('oraclecloud.fetch() keeps the pages read when a later page fails, and marks the board partial');
   else fail(`later page failure: ${broken.result.length} jobs, ${JSON.stringify(broken.result.truncated)}`);
 
-  // No max_pages and a reported total: the default follows the total, so the
-  // whole board is read and nothing is cut.
   const defCount = { n: 0 };
   const def = await captureWarn(() => oc.fetch({ name: 'JPMC', careers_url: careers }, pagedCtx(7118, defCount)));
   if (def.result.length === 7118 && defCount.n === 36 && def.lines.length === 0 && !def.result.truncated) {
@@ -676,7 +606,6 @@ try {
     fail(`default with total: ${def.result.length} jobs in ${defCount.n} requests, warnings ${JSON.stringify(def.lines)}`);
   }
 
-  // An explicit max_pages is the user's cap: it is not raised, and a cut says so.
   const expCount = { n: 0 };
   const exp = await captureWarn(() => oc.fetch({ name: 'JPMC', careers_url: careers, max_pages: 25 }, pagedCtx(7118, expCount)));
   if (exp.result.length === 5000 && expCount.n === 25 && exp.lines.length === 1 && exp.lines[0].includes('JPMC')
@@ -687,8 +616,6 @@ try {
     fail(`explicit cap: ${exp.result.length} jobs in ${expCount.n} requests, warnings ${JSON.stringify(exp.lines)}`);
   }
 
-  // No max_pages and a total beyond HARD_MAX_PAGES: read up to the ceiling and
-  // report the cut the same way a max_pages cut is reported.
   const bigCount = { n: 0 };
   const big = await captureWarn(() => oc.fetch({ name: 'Huge', careers_url: careers }, pagedCtx(50000, bigCount)));
   if (bigCount.n === mod.HARD_MAX_PAGES && big.result.length === mod.HARD_MAX_PAGES * 200
@@ -699,7 +626,6 @@ try {
     fail(`auto-raise ceiling: ${bigCount.n} requests, ${big.result.length} jobs, warnings ${JSON.stringify(big.lines)}, truncated ${JSON.stringify(big.result.truncated)}`);
   }
 
-  // No max_pages and no reported total: the 25-page default still bounds the walk.
   const ntdCount = { n: 0 };
   const ntd = await captureWarn(() => oc.fetch({ name: 'NoTotalDefault', careers_url: careers }, {
     transport: 'http', sleep: async () => {}, fetchText: async () => {},
@@ -732,14 +658,11 @@ try {
     fail(`ceiling: ${ceilCount.n} requests, ${ceil.result.length} jobs, warnings ${JSON.stringify(ceil.lines)}`);
   }
 
-  // Complete boards stay quiet: exact fit at the cap, and a server-filtered row
-  // (Amex 453 of 454) that ends on a short last page.
   const fitCount = { n: 0 };
   const fit = await captureWarn(() => oc.fetch({ name: 'Fit', careers_url: careers, max_pages: 2 }, pagedCtx(400, fitCount)));
   if (fit.result.length === 400 && fit.lines.length === 0) pass('oraclecloud.fetch() is silent when the cap equals the board exactly');
   else fail(`exact fit warned or short: ${fit.result.length}, ${JSON.stringify(fit.lines)}`);
 
-  // A short final page that lands on the cap, with a total reported: the board ended, so no warning.
   const shortCount = { n: 0 };
   const shortFit = await captureWarn(() => oc.fetch({ name: 'ShortFit', careers_url: careers, max_pages: 2 }, pagedCtx(399, shortCount)));
   if (shortFit.result.length === 399 && shortCount.n === 2 && shortFit.lines.length === 0 && !shortFit.result.truncated) {
@@ -748,7 +671,6 @@ try {
     fail(`short page at cap: ${shortFit.result.length} jobs, ${shortCount.n} requests, ${JSON.stringify(shortFit.lines)}`);
   }
 
-  // No reported total: warn when the cap is reached, because nothing says the board ended.
   const nt = await captureWarn(() => oc.fetch({ name: 'NoTotalCap', careers_url: careers, max_pages: 2 }, {
     transport: 'http', sleep: async () => {}, fetchText: async () => {},
     fetchJson: async (url) => {
@@ -762,7 +684,6 @@ try {
     fail(`no-total cap: ${nt.result.length} jobs, ${JSON.stringify(nt.lines)}`);
   }
 
-  // A health probe asks for one page via ctx.maxPages: honoured, and not reported as truncation.
   const probeCount = { n: 0 };
   const probeRun = await captureWarn(() => oc.fetch({ name: 'Probe', careers_url: careers }, { ...pagedCtx(7118, probeCount), maxPages: 1 }));
   if (probeCount.n === 1 && probeRun.result.length === 200 && probeRun.lines.length === 0 && !probeRun.result.oraclecloudTruncated) {
@@ -771,7 +692,6 @@ try {
     fail(`probe cap: ${probeCount.n} requests, ${probeRun.result.length} jobs, warnings ${JSON.stringify(probeRun.lines)}`);
   }
 
-  // Entry cap equal to the probe cap: still a probe stop, still silent.
   const eqCount = { n: 0 };
   const eq = await captureWarn(() => oc.fetch({ name: 'Eq', careers_url: careers, max_pages: 1 }, { ...pagedCtx(7118, eqCount), maxPages: 1 }));
   if (eqCount.n === 1 && eq.lines.length === 0 && !eq.result.oraclecloudTruncated) {
@@ -780,7 +700,6 @@ try {
     fail(`equal caps warned: ${JSON.stringify(eq.lines)}`);
   }
 
-  // ── oracle_host: an exact, opt-in branded host (Dell) ──────────────
   {
     const dell = {
       name: 'Dell',

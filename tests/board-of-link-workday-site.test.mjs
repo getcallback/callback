@@ -1,15 +1,5 @@
-// tests/board-of-link-workday-site.test.mjs: a myworkdaysite.com link and
-// a CXS API link give the Workday board they name.
-//
-// The Workday provider reads three board forms: a myworkdayjobs.com careers
-// page, the CXS API path /wday/cxs/{tenant}/{site}, and
-// {wdN}.myworkdaysite.com/recruiting/{tenant}/{site}, where the tenant lives in
-// the path. atsBoardUrlOf() kept the first path segment of every Workday link,
-// so a myworkdaysite posting (the form the scanner itself records for those
-// boards) became https://wd1.myworkdaysite.com/recruiting, which the
-// provider refuses, shared by every tenant on that instance. A CXS link became
-// .../wday, which the provider reads as a site named "wday": the nonexistent
-// /wday/cxs/{tenant}/wday/jobs endpoint, a live board that reports zero jobs.
+// tests/board-of-link-workday-site.test.mjs: a myworkdaysite.com link and a CXS API link give the
+// Workday board they name, with the tenant kept from the path.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { atsBoardUrlOf } from '../engine/lib/board-of-link.mjs';
@@ -29,10 +19,7 @@ test('a myworkdaysite link gives its board, and the provider reads that address 
 });
 
 test('a myworkdaysite link copied from the browser, with its locale, gives the same board', () => {
-  // The career site shows /en-US/ before /recruiting/, so a link the user
-  // pasted (a report's **URL:**, read through the tracker) carries it. The
-  // locale is dropped so the same board always has the same spelling, as it
-  // already does for a myworkdayjobs link.
+  // A pasted link can carry /en-US/, which is dropped.
   const plain = 'https://wd5.myworkdaysite.com/recruiting/acme/External/job/Austin-TX/Engineer_R1';
   const page = 'https://wd5.myworkdaysite.com/recruiting/acme/External';
   assert.equal(atsBoardUrlOf(plain, 'workday'), page);
@@ -48,7 +35,7 @@ test('a CXS API link gives the board it names, not a site called "wday"', () => 
     ['https://acme.wd5.myworkdayjobs.com/wday/cxs/acme/External/jobs',
       'https://acme.wd5.myworkdayjobs.com/wday/cxs/acme/External',
       'https://acme.wd5.myworkdayjobs.com/wday/cxs/acme/External/jobs'],
-    // The host label and the tenant can differ; the address keeps both.
+    // The host label and the tenant can differ.
     ['https://careers.wd1.myworkdayjobs.com/wday/cxs/acmecorp/Global/job/London/Analyst_R9',
       'https://careers.wd1.myworkdayjobs.com/wday/cxs/acmecorp/Global',
       'https://careers.wd1.myworkdayjobs.com/wday/cxs/acmecorp/Global/jobs'],
@@ -73,6 +60,5 @@ test('a myworkdaysite or CXS link that names no board gives nothing', () => {
 test('control: myworkdayjobs posting links reduce to their careers page as before', () => {
   assert.equal(atsBoardUrlOf('https://acme.wd5.myworkdayjobs.com/External/job/Austin/Engineer_R1'), 'https://acme.wd5.myworkdayjobs.com/External');
   assert.equal(atsBoardUrlOf('https://acme.wd5.myworkdayjobs.com/en-US/External/job/Austin/Engineer_R1'), 'https://acme.wd5.myworkdayjobs.com/External');
-  // A site whose name only starts with "wday" is a site, not the CXS route.
   assert.equal(atsBoardUrlOf('https://acme.wd5.myworkdayjobs.com/wdayCareers/job/X/R1'), 'https://acme.wd5.myworkdayjobs.com/wdayCareers');
 });

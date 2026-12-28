@@ -6,7 +6,7 @@ import { toEpochMs } from './_dates.mjs';
 /** @typedef {import('./_types.js').PortalEntry} PortalEntry */
 /** @typedef {import('./_types.js').Job} Job */
 
-// Varbi provider for tracked_companies: each tenant has a public RSS feed.
+// Varbi, the board of one employer at https://<tenant>.varbi.com. Its RSS feed is at /what:rssfeed/.
 const TENANT_HOST = /^([a-z0-9](?:[a-z0-9-]*[a-z0-9])?)\.varbi\.com$/;
 const COMPANY_PREFIXES = [
   'Nya lediga jobb hos ',
@@ -82,8 +82,7 @@ function invalidFeed() {
 }
 
 /**
- * Read the RSS element tree. Sticky matching keeps every token at the current
- * boundary, including comments, CDATA and tags with quoted attributes.
+ * Every token must start where the last one ended, so that nothing in a comment, CDATA or an attribute reads as a tag.
  * @param {string} xml
  */
 function readRoot(xml) {
@@ -133,8 +132,7 @@ function tagText(element, name) {
 }
 
 /**
- * Parse the direct items in a Varbi RSS channel. The channel title identifies
- * the employer, and the item link identifies the posting.
+ * The title of the channel names the employer ("New jobs at …").
  * @param {unknown} xml
  * @param {{tenant: string, company?: string}} options
  * @returns {Job[]}

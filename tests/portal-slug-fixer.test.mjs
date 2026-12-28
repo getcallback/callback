@@ -1,4 +1,3 @@
-// Repairing a job board address in portals.yml leaves the rest of the file alone.
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { pass, fail, run, ROOT } from './helpers.mjs';
@@ -50,9 +49,6 @@ try {
     fail(`fix-slugs splitCompanyBlocks wrong: ${JSON.stringify(blockNames)}`);
   }
 
-  // Mock verify-portals results: one resolvable ATS migration (lever->ashby),
-  // one resolvable migration into Greenhouse for an entry with no api/notes
-  // fields yet, one genuinely unresolved slug, and one already-live entry.
   const mockResults = [
     { name: 'Live Co', status: 'live', ats: 'greenhouse', slug: 'livewco' },
     {
@@ -69,7 +65,6 @@ try {
       ats: 'greenhouse',
       slug: 'typo-slug',
       errorKind: 'slug_gone',
-      // no `suggested` — nothing resolved
     },
     {
       name: 'No Notes Co',
@@ -114,18 +109,13 @@ try {
     fail(`fix-slugs fixed-text YAML wrong: ${JSON.stringify(byNameFixed)}`);
   }
 
-  // A resolvable-but-untouched control: an unresolved entry (no `suggested`)
-  // must come out of computeFixes byte-for-byte identical to its input block.
   if (fixedText.includes('  - name: Unresolved Co\n    careers_url: https://job-boards.greenhouse.io/typo-slug\n    enabled: true')) {
     pass('fix-slugs leaves an unresolved entry (no suggestion) completely untouched');
   } else {
     fail('fix-slugs modified an unresolved entry it should have left alone');
   }
 
-  // Bottom-to-top processing: fixing an earlier-in-file company must not
-  // corrupt the line ranges of a later-in-file company still pending, even
-  // when the earlier fix inserts new lines (new `api:` field, new `notes:`
-  // field) that shift every line number below it.
+  // A fix that inserts lines must not shift the ranges of the companies still pending.
   const orderFixture = [
     'tracked_companies:',
     '',
@@ -163,8 +153,6 @@ try {
     fail(`fix-slugs multi-company ordering wrong: ${JSON.stringify(orderedByName)}`);
   }
 
-  // notes: edge cases — block scalar and embedded/single quotes must not
-  // corrupt the surrounding YAML.
   const notesFixture = [
     'tracked_companies:',
     '',
@@ -213,20 +201,14 @@ try {
     fail(`fix-slugs notes edge cases produced invalid/wrong content: ${JSON.stringify(notesByName)}`);
   }
 
-  // A quoted notes value followed by a trailing `# comment` must keep that
-  // comment as a real YAML comment (outside the rewritten quoted scalar),
-  // not swallow it into the value — regression guard for the quote-type
-  // check running before the comment was split off.
+  // A trailing comment must stay outside the rewritten quoted value.
   if (notesText.includes('# do not remove this line')) {
     pass('fix-slugs preserves a trailing inline comment on a quoted notes value');
   } else {
     fail(`fix-slugs lost the trailing comment on Commented Co's notes line: ${JSON.stringify(notesText)}`);
   }
 
-  // Regression guard: when `api:` already exists and is rewritten in place
-  // (not newly inserted), a subsequently-inserted `notes:` field must land
-  // AFTER it, not before it — `insertAfter` has to advance to the existing
-  // api line's position, not stay pinned at careers_url.
+  // An inserted `notes:` must land after an existing `api:`.
   const apiOrderFixture = [
     'tracked_companies:',
     '',
@@ -248,13 +230,7 @@ try {
     fail(`fix-slugs inserted notes before the existing api field: ${JSON.stringify(apiOrderText)}`);
   }
 
-  // --dry-run must never mutate the file: computeFixes is pure (it only
-  // returns text), so a caller doing dry-run simply never calls writeFileSync.
-  // Verify that guarantee holds by calling computeFixes twice on the SAME base
-  // input and deep-equality-checking the two independently-returned outputs —
-  // comparing the input string to itself would prove nothing (strings are
-  // immutable in JS; that reference can never change no matter what the
-  // function does internally).
+  // Two runs on the same input, because computeFixes must be pure for --dry-run.
   const runA = computeFixes(fixture, mockResults, { dateStr: '2026-07-08' });
   const runB = computeFixes(fixture, mockResults, { dateStr: '2026-07-08' });
   if (runA.text === runB.text && JSON.stringify(runA.fixes) === JSON.stringify(runB.fixes)) {

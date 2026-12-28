@@ -1,11 +1,4 @@
-// tests/discover-new-companies-tracked-join.test.mjs — a JOIN board that
-// portals.yml already tracks is not proposed as a new company.
-//
-// The reverse sweep (scan-ats-full.mjs) names a JOIN company by its board slug,
-// so its rows for "examplejoin" never match the entry "Example Join Co".
-// discover-new-companies.mjs falls back to the board a row was read from, but
-// its board check (atsFromUrl) does not read JOIN addresses,
-// so the board came back as a new company on every run.
+// A tracked JOIN board must not be proposed as new under its slug.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -20,15 +13,13 @@ import { localToday } from '../engine/lib/local-today.mjs';
 
 const SCRIPT = fileURLToPath(new URL('../engine/discover-new-companies.mjs', import.meta.url));
 
-// The board is tracked under a display name, not its slug, in the URL form
-// templates/portals.example.yml uses. A disabled entry still counts.
+// Tracked under a display name, not the slug. A disabled entry still counts.
 const TRACKED = [
   { name: 'Example Join Co', careers_url: 'https://join.com/companies/examplejoin', enabled: false },
 ];
 
 /**
- * Write the reverse sweep's history rows and TRACKED under a scratch data
- * root, run the script there, and return the company names it proposes.
+ * Run the script on a scratch data root and return the company names it proposes.
  *
  * @param {import('node:test').TestContext} t
  * @param {Array<[string, string, string]>} postings  [company, url, source] per row

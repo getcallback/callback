@@ -1,9 +1,5 @@
-// The workspace root must survive a sibling test that legitimately sets
-// CALLBACK_TRACKER for its own fixture. Before the fix, generate-pdf.mjs
-// froze the root at import time, so an import landing inside that window
-// anchored the containment guard to another test's temp directory for the rest
-// of the process — the guard then refused valid repo paths, intermittently and
-// only under the full suite (occurrence 6 of an earlier change named the temp dir outright).
+// generate-pdf.mjs must not freeze the workspace root at import: a sibling test's
+// CALLBACK_TRACKER would then anchor the path guard to its temp folder.
 import { mkdtempSync, mkdirSync, writeFileSync } from 'fs';
 import { join } from 'path';
 import { tmpdir } from 'os';
@@ -19,16 +15,12 @@ writeFileSync(join(foreign, 'applications.md'), '# Applications Tracker\n');
 
 let failures = 0;
 try {
-  // Poison the environment the way a sibling fixture does, THEN import.
   process.env.CALLBACK_TRACKER = join(foreign, 'applications.md');
   const mod = await import('../engine/generate-pdf.mjs');
-  // Restore exactly as that sibling does in its finally.
   if (original === undefined) delete process.env.CALLBACK_TRACKER;
   else process.env.CALLBACK_TRACKER = original;
 
-  // A path inside the real workspace must be accepted now that the variable is
-  // back. The workspace is the data root, which is the checkout only when
-  // nothing points it elsewhere — and the suite does (tests/helpers.mjs).
+  // The workspace is the data root, which the suite points away from the checkout.
   const repoPath = join(getCallbackRoot(), 'output', 'workspace-root-probe.html');
   try {
     const rel = mod.workspaceRelativeManifestPath(repoPath);

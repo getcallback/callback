@@ -1,23 +1,4 @@
-/**
- * tests/detect-reposts.test.mjs — Systematic test suite for detect-reposts.mjs
- *
- * Tests every exported and internal function across:
- * - Input validation (malformed, missing, boundary values)
- * - Date handling (calendar validity, format, edge dates)
- * - TSV parsing (column count, whitespace, special chars)
- * - Row filtering (status, empty fields, type coercion)
- * - Company grouping (case sensitivity, unicode, whitespace)
- * - Title matching (exact, fuzzy, variations, empty, unicode)
- * - Window logic (boundary days, transitive chains, sliding window)
- * - URL deduplication (same URL, multiple sightings, dedup + repost)
- * - Cluster output shape (all fields present, correct types)
- * - Integration (full TSV round-trip, multi-company, mixed statuses)
- *
- * Run: node tests/test-all.mjs --only detect-reposts
- *      Running the file directly prints the same ✅/❌ lines, but a
- *      discovered suite reports through the shared counters and never
- *      exits — so a direct run returns 0 even when assertions fail.
- */
+// Run: node tests/test-all.mjs --only detect-reposts. A direct run of this file exits 0 even when a check fails.
 
 import { detectReposts, parseScanHistory, companyKey, titleIdentityKey } from '../engine/detect-reposts.mjs';
 import { pass, fail } from './helpers.mjs';
@@ -58,9 +39,6 @@ function d(iso) {
   return new Date(iso + 'T00:00:00Z');
 }
 
-// ============================================================================
-// 1. parseDate
-// ============================================================================
 console.log('\n--- 1. parseDate ---');
 
 // Valid dates
@@ -70,7 +48,6 @@ ok('valid date 2024-02-29 (leap year)', parseDate('2024-02-29') !== null);
 ok('valid date 2026-06-15', parseDate('2026-06-15') !== null);
 ok('returns Date object for valid input', parseDate('2026-01-01') instanceof Date);
 
-// Calendar-invalid dates (the a review bug)
 eq('2024-02-31 rejected (rolls to March)', parseDate('2024-02-31'), null);
 eq('2024-13-01 rejected (month 13)', parseDate('2024-13-01'), null);
 eq('2024-00-01 rejected (month 0)', parseDate('2024-00-01'), null);
@@ -103,13 +80,9 @@ ok('tab trimmed (valid)', parseDate('\t2026-01-01\t') !== null);
 ok('number coerced to string (20260101 -> not valid format)', parseDate(20260101) === null);
 ok('object coerced to string', parseDate({}) === null);
 
-// Round-trip: parsed date toISOString should match input
 const rt = parseDate('2026-06-15');
 eq('round-trip toISOString matches input', rt.toISOString().slice(0, 10), '2026-06-15');
 
-// ============================================================================
-// 2. daysBetween
-// ============================================================================
 console.log('\n--- 2. daysBetween ---');
 
 function daysBetween(d1, d2) {
@@ -126,13 +99,9 @@ eq('crosses year boundary', daysBetween(d('2026-12-31'), d('2027-01-01')), 1);
 eq('leap year Feb 29 exists', daysBetween(d('2024-02-28'), d('2024-02-29')), 1);
 eq('non-leap year Feb 28 to Mar 1', daysBetween(d('2023-02-28'), d('2023-03-01')), 1);
 
-// DST handling: both dates use UTC (T00:00:00Z), so no DST drift
 eq('DST spring forward (Mar 9-10 2026)', daysBetween(d('2026-03-08'), d('2026-03-09')), 1);
 eq('DST fall back (Nov 1-2 2026)', daysBetween(d('2026-11-01'), d('2026-11-02')), 1);
 
-// ============================================================================
-// 3. detectReposts — input validation
-// ============================================================================
 console.log('\n--- 3. detectReposts input validation ---');
 
 eq('null input -> empty', detectReposts(null), []);
@@ -233,9 +202,6 @@ eq('null row object -> filtered', detectReposts([
   row({ url: 'https://a.com/2', date: d('2026-02-01'), dateStr: '2026-02-01' }),
 ]).length, 1);
 
-// ============================================================================
-// 4. detectReposts — company grouping
-// ============================================================================
 console.log('\n--- 4. company grouping ---');
 
 eq('case insensitive: ACME == acme == Acme', detectReposts([
@@ -259,12 +225,8 @@ eq('company with trailing whitespace trimmed', detectReposts([
   row({ url: 'https://a.com/2', company: ' Acme', date: d('2026-02-01'), dateStr: '2026-02-01' }),
 ]).length, 1);
 
-// ============================================================================
-// 4.5 companyKey + normalized-company clustering
-// ============================================================================
 console.log('\n--- 4.5 companyKey / normalized-company ---');
 
-// companyKey unit behavior
 eq('companyKey prefers the stored normCompany column', companyKey({ company: 'Ignored LLC', normCompany: 'acme' }), 'acme');
 eq('companyKey falls back to normalizing the raw company', companyKey({ company: 'Acme Inc.' }), 'acme');
 eq('companyKey "Acme, Inc." == "ACME Inc" (punctuation/case folded)', companyKey({ company: 'Acme, Inc.' }), companyKey({ company: 'ACME Inc' }));
@@ -295,9 +257,6 @@ eq('distinct companies not merged by normalization', detectReposts([
   row({ url: 'https://b.com/2', company: 'Beta Corp', date: d('2026-02-01'), dateStr: '2026-02-01' }),
 ]).length, 0);
 
-// ============================================================================
-// 5. detectReposts — title matching
-// ============================================================================
 console.log('\n--- 5. title matching ---');
 
 eq('identical titles match', detectReposts([
@@ -340,9 +299,6 @@ eq('unicode titles (Cyrillic)', detectReposts([
   row({ url: 'https://x.com/2', title: 'Инженер-программист Backend', company: 'Тинькофф', date: d('2026-02-01'), dateStr: '2026-02-01' }),
 ]).length, 1);
 
-// ============================================================================
-// 6. detectReposts — window logic (boundary conditions)
-// ============================================================================
 console.log('\n--- 6. window logic ---');
 
 // Exact boundary: 90 days should be included
@@ -357,18 +313,12 @@ eq('91 days -> NOT flagged', detectReposts([
   row({ url: 'https://x.com/2', date: d('2026-04-02'), dateStr: '2026-04-02' }),
 ], 90).length, 0);
 
-// Window = 0 admits same-day clusters only, which the default 1-day span floor
-// then rejects — the two bounds have no overlap, so --window 0 can no longer
-// return anything. Asserted so the degenerate combination is a documented
-// outcome rather than a surprise.
 eq('window=0 with the default span floor -> nothing can be flagged', detectReposts([
   row({ url: 'https://x.com/1', date: d('2026-01-01'), dateStr: '2026-01-01' }),
   row({ url: 'https://x.com/2', date: d('2026-01-01'), dateStr: '2026-01-01' }),
 ], 0).length, 0);
 
-// The same rows with the floor lowered: this keeps coverage of the window=0
-// path itself, and proves the assertion above is the FLOOR talking rather than
-// the window silently dropping same-day rows for some other reason.
+// Same rows with the floor at 0: proves it is the floor that refuses them, not the window.
 eq('window=0, same day, different URL, span floor 0 -> flagged', detectReposts([
   row({ url: 'https://x.com/1', date: d('2026-01-01'), dateStr: '2026-01-01' }),
   row({ url: 'https://x.com/2', date: d('2026-01-01'), dateStr: '2026-01-01' }),
@@ -405,7 +355,7 @@ const transResult = detectReposts([
 ], 90);
 ok('transitive chain: at least 2 clusters found (both pairs detected)', transResult.length >= 2);
 if (transResult.length >= 2) {
-  // Clusters sorted by lastSeen descending: Mar 1-May 1 (61d) first, Jan 1-Mar 1 (59d) second
+  // Clusters come newest lastSeen first.
   eq('transitive chain: first cluster span = 61d (Mar 1 - May 1)', transResult[0].daysSpan, 61);
   eq('transitive chain: second cluster span = 59d (Jan 1 - Mar 1)', transResult[1].daysSpan, 59);
 }
@@ -445,9 +395,7 @@ if (splitResult.length >= 1) {
   eq('split: first cluster has 3 reposts', splitResult[0].repostCount, 3);
 }
 
-// Sliding window: overlapping repost pairs
-// Jan 1 + Mar 15 = 73d (within 90), Mar 15 + Jun 10 = 87d (within 90),
-// but Jan 1 + Jun 10 = 160d (exceeds 90). Both pairs must be detected.
+// Jan 1 to Jun 10 is past 90 days, so both overlapping pairs must be found on their own.
 const slidingResult = detectReposts([
   row({ url: 'https://x.com/1', date: d('2026-01-01'), dateStr: '2026-01-01' }),
   row({ url: 'https://x.com/2', date: d('2026-03-15'), dateStr: '2026-03-15' }),
@@ -455,7 +403,6 @@ const slidingResult = detectReposts([
 ], 90);
 eq('sliding window: 2 clusters (both overlapping pairs detected)', slidingResult.length, 2);
 if (slidingResult.length === 2) {
-  // Sorted by lastSeen descending: Jun 10 cluster first, Mar 15 cluster second
   eq('sliding window: cluster 1 is Mar 15-Jun 10 (87d)', slidingResult[0].daysSpan, 87);
   eq('sliding window: cluster 2 is Jan 1-Mar 15 (73d)', slidingResult[1].daysSpan, 73);
 }
@@ -470,27 +417,17 @@ eq('unsorted input dates -> still works (sorted internally)', unsortedResult.len
 eq('unsorted: firstSeen = 2026-01-01', unsortedResult[0]?.firstSeen, '2026-01-01');
 eq('unsorted: lastSeen = 2026-03-01', unsortedResult[0]?.lastSeen, '2026-03-01');
 
-// Same date, different URLs — two openings listed side by side in one sweep,
-// not one opening re-listed. `first_seen` is a SCANNER observation date, so a
-// zero-day span means both URLs were already live when the scanner arrived and
-// carries no evidence about re-listing at all. This was the defect behind three
-// companies reading as `reposts-detected` on 2026-08-11.
+// first_seen is the day the scanner saw it: a span of zero days says nothing about a repost.
 eq('same date, different URLs -> NOT flagged (concurrent, not reposted)', detectReposts([
   row({ url: 'https://x.com/1', date: d('2026-01-01'), dateStr: '2026-01-01' }),
   row({ url: 'https://x.com/2', date: d('2026-01-01'), dateStr: '2026-01-01' }),
 ], 90).length, 0);
 
-// One day apart is the smallest real signal and must survive, so the rule above
-// reads as "a zero span is not evidence" rather than "close sightings are
-// suspicious".
 eq('one day apart, different URLs -> flagged', detectReposts([
   row({ url: 'https://x.com/1', date: d('2026-01-01'), dateStr: '2026-01-01' }),
   row({ url: 'https://x.com/2', date: d('2026-01-02'), dateStr: '2026-01-02' }),
 ], 90).length, 1);
 
-// ============================================================================
-// 7. URL deduplication
-// ============================================================================
 console.log('\n--- 7. URL deduplication ---');
 
 // Same URL seen twice = dedup hit, not a repost
@@ -508,8 +445,7 @@ const mixedResult = detectReposts([
 eq('same URL seen twice + 1 different URL -> 1 cluster', mixedResult.length, 1);
 eq('deduped to 2 appearances (not 3)', mixedResult[0]?.repostCount, 2);
 
-// Same URL with trailing slash vs without — treated as different URLs
-// (this is correct: URL normalization is scan.mjs's job, not ours)
+// URL normalization is the job of scan.mjs, not of this detector.
 eq('URL with/without trailing slash treated as different', detectReposts([
   row({ url: 'https://x.com/1', date: d('2026-01-01'), dateStr: '2026-01-01' }),
   row({ url: 'https://x.com/1/', date: d('2026-02-01'), dateStr: '2026-02-01' }),
@@ -527,9 +463,6 @@ eq('URL with different query params treated as different', detectReposts([
   row({ url: 'https://x.com/1?ref=google', date: d('2026-02-01'), dateStr: '2026-02-01' }),
 ]).length, 1);
 
-// ============================================================================
-// 8. Cluster output shape
-// ============================================================================
 console.log('\n--- 8. cluster output shape ---');
 
 const shapeResult = detectReposts([
@@ -561,8 +494,6 @@ ok('appearance url is string', typeof c.appearances[0].url === 'string');
 ok('appearance date is string (ISO date)', typeof c.appearances[0].date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(c.appearances[0].date));
 ok('appearance title is string', typeof c.appearances[0].title === 'string');
 
-// Role uses most recent title (last by first_seen)
-// Using identical titles to test that the most recent title wording is used
 const shapeResult2 = detectReposts([
   row({ url: 'https://x.com/1', date: d('2026-01-01'), dateStr: '2026-01-01', title: 'Backend Engineer Platform' }),
   row({ url: 'https://x.com/2', date: d('2026-02-15'), dateStr: '2026-02-15', title: 'backend engineer PLATFORM' }),
@@ -596,12 +527,7 @@ const sortResult = detectReposts([
 eq('multiple companies: Beta cluster first (more recent lastSeen)', sortResult[0].company, 'Beta');
 eq('multiple companies: Alpha cluster second', sortResult[1].company, 'Alpha');
 
-// ============================================================================
-// 9. TSV parsing (integration with parseScanHistory)
-// ============================================================================
 console.log('\n--- 9. TSV parsing ---');
-
-// The full pipeline: TSV -> parseScanHistory -> detectReposts.
 
 function makeTsv(rows) {
   const header = 'url\tfirst_seen\tportal\ttitle\tcompany\tstatus\tlocation';
@@ -611,7 +537,6 @@ function makeTsv(rows) {
   return [header, ...lines].join('\n');
 }
 
-// Simulate TSV parsing: minimal valid TSV
 const tsvContent = makeTsv([
   { url: 'https://a.com/1', dateStr: '2026-01-01', title: 'Backend Engineer Platform', company: 'Acme', status: 'added' },
   { url: 'https://a.com/2', dateStr: '2026-02-01', title: 'Backend Engineer Platform', company: 'Acme', status: 'added' },
@@ -619,7 +544,6 @@ const tsvContent = makeTsv([
 ]);
 
 {
-  // Parse using the production parser
   const parsedRows = parseScanHistory(tsvContent);
 
   const tsvResult = detectReposts(parsedRows, 90);
@@ -672,8 +596,6 @@ const tsvContent = makeTsv([
   eq('TSV with empty company: rows parsed (2)', emptyCoParsed.length, 2);
   eq('TSV with empty company: no clusters (filtered by detectReposts)', detectReposts(emptyCoParsed, 90).length, 0);
 
-  // Normalized-company column: writer stores it (trailing col 12),
-  // parser prefers it as the clustering key so "Acme Inc." and "Acme" cluster.
   const normTsv = [
     'url\tfirst_seen\tportal\ttitle\tcompany\tstatus\tlocation\tfingerprint\tposted_at\ttrust_score\ttrust_flags\tnormalized_company',
     'https://a.com/1\t2026-01-01\tgreenhouse\tBackend Engineer Platform\tAcme Inc.\tadded\tRemote\t\t\t\t\tacme',
@@ -683,9 +605,7 @@ const tsvContent = makeTsv([
   eq('normalized_company (col 12) parsed into normCompany', normParsed[0]?.normCompany, 'acme');
   eq('"Acme Inc." + "Acme" cluster via stored normalized column', detectReposts(normParsed, 90).length, 1);
 
-  // Backward compat: legacy 7-column rows lack the column. Clustering falls back
-  // to normalizing the raw company on the fly, so old and new rows still key the
-  // same and cluster together — nothing depends on the writer having run.
+  // Older rows lack the column, so clustering normalizes the raw company itself.
   const legacyTsv = [
     'url\tfirst_seen\tportal\ttitle\tcompany\tstatus\tlocation',
     'https://a.com/1\t2026-01-01\tgreenhouse\tBackend Engineer Platform\tAcme Inc.\tadded\tRemote',
@@ -695,7 +615,7 @@ const tsvContent = makeTsv([
   eq('backward-compat: legacy rows carry empty normCompany', legacyParsed[0]?.normCompany, '');
   eq('backward-compat: legacy "Acme Inc." + "Acme" still cluster (raw fallback)', detectReposts(legacyParsed, 90).length, 1);
 
-  // Headerless 5-column TSV parsing test (Older scan-history and seed file backward compat)
+  // Headerless 5-column TSV: older scan history and seed files.
   const headerlessTsv = [
     'https://a.com/1\t2026-01-01\tgreenhouse\tBackend Engineer Platform\tAcme',
     'https://a.com/2\t2026-02-01\tgreenhouse\tBackend Engineer Platform\tAcme',
@@ -706,9 +626,6 @@ const tsvContent = makeTsv([
   eq('Headerless 5-column TSV: 1 cluster found', detectReposts(headerlessParsed, 90).length, 1);
 }
 
-// ============================================================================
-// 10. Multi-company integration test
-// ============================================================================
 console.log('\n--- 10. multi-company integration ---');
 
 const multiResult = detectReposts([
@@ -739,13 +656,9 @@ ok('multi-company: Gamma not in any cluster', !multiResult.some(c => c.company =
 ok('multi-company: Delta not in any cluster (same URL = dedup)', !multiResult.some(c => c.company === 'Delta'));
 ok('multi-company: Epsilon not in any cluster (expired)', !multiResult.some(c => c.company === 'Epsilon'));
 
-// ============================================================================
-// 10.5 Sliding window: overlapping repost pairs
-// ============================================================================
 console.log('\n--- 10.5 sliding window ---');
 
-// a review scenario: Jan 1, Mar 15, Jun 10, 90-day window
-// Jan1-Mar15 = 73d (within), Mar15-Jun10 = 87d (within), Jan1-Jun10 = 160d (exceeds)
+// Jan 1 to Mar 15 and Mar 15 to Jun 10 are within 90 days; Jan 1 to Jun 10 is not.
 const sw1 = detectReposts([
   row({ url: 'https://x.com/1', date: d('2026-01-01'), dateStr: '2026-01-01' }),
   row({ url: 'https://x.com/2', date: d('2026-03-15'), dateStr: '2026-03-15' }),
@@ -813,7 +726,6 @@ if (sw8.length === 4) {
   }
 }
 
-// Regression: URL dedup with sliding window
 eq('SW: URL dedup works with sliding', detectReposts([
   row({ url: 'https://x.com/1', date: d('2026-01-01'), dateStr: '2026-01-01' }),
   row({ url: 'https://x.com/1', date: d('2026-02-01'), dateStr: '2026-02-01' }),
@@ -821,36 +733,16 @@ eq('SW: URL dedup works with sliding', detectReposts([
   row({ url: 'https://x.com/3', date: d('2026-06-01'), dateStr: '2026-06-01' }),
 ], 90).length, 1);
 
-// Regression: distinct roles not grouped
 eq('SW: distinct roles not grouped', detectReposts([
   row({ url: 'https://x.com/1', date: d('2026-01-01'), dateStr: '2026-01-01', title: 'Backend Engineer Platform' }),
   row({ url: 'https://x.com/2', date: d('2026-02-01'), dateStr: '2026-02-01', title: 'Engineering Manager Platform Infrastructure' }),
   row({ url: 'https://x.com/3', date: d('2026-03-01'), dateStr: '2026-03-01', title: 'Backend Engineer Platform' }),
 ], 90).length, 1);
 
-// ============================================================================
-// 10.6 Grouping equivalence with the earlier algorithm
-// ============================================================================
 console.log('\n--- 10.6 grouping equivalence ---');
 
-// A second, independently written implementation of the whole detector. The
-// clusters coming out of detect-reposts.mjs must be byte-identical to what this
-// one produces, including their order and the order of appearances inside them.
-//
-// Its history: it began as the earlier file copied verbatim, guarding a pure
-// speed change (a nested title loop became a bucket Map plus an inverted token
-// index). It is no longer a frozen copy of anything — the phantom-repost fix
-// changed what the detector COMPUTES, so this reference was updated in the same
-// commit, exactly as the note here has always required. What it still buys is a
-// second opinion on the parts most easily broken by accident: grouping order,
-// same-date input order, URL dedup, and the two date bounds. It is deliberately
-// written in the straightforward nested-loop style rather than mirroring the
-// real file's structure, so a shared bug has to be reasoned into both.
-//
-// If detect-reposts.mjs ever changes what it computes (window rules, span
-// rules, cluster shape, dedup policy, title identity) rather than how fast it
-// computes it, this copy must be updated in the same commit. A silent
-// divergence failing here is the intended behaviour, not a nuisance.
+// A second implementation, in plain nested loops so that a shared bug has to be made twice.
+// Change it with detect-reposts.mjs when what is computed changes, not only how fast.
 function legacyBuildRepostCluster(clusterRows, windowDays, minSpan) {
   const byUrl = new Map();
   for (const r of clusterRows) {
@@ -876,9 +768,6 @@ function legacyBuildRepostCluster(clusterRows, windowDays, minSpan) {
 }
 
 function legacyDetectRepostsInGroup(rows, windowDays, minSpan) {
-  // Grouping by title identity, written as the naive quadratic scan: every row
-  // is compared against every other with a freshly recomputed key. The real
-  // file does this with a single-pass Map; agreeing here is the point.
   const titleGroups = [];
   const used = new Set();
   for (const r of rows) {
@@ -950,14 +839,11 @@ function legacyDetectReposts(rows, windowDays = 90, minSpan = 1) {
   return clusters.sort((a, b) => (a.lastSeen < b.lastSeen ? 1 : -1));
 }
 
-// Compares full cluster output, not just cluster counts: eq() stringifies, so
-// this catches a changed cluster order, a changed appearance order inside a
-// cluster, or a different `role`/`company` representative being picked.
+// eq() stringifies, so order and the chosen role and company are compared too.
 function sameAsLegacy(label, rows, windowDays = 90, minSpan = 1) {
   eq(label, detectReposts(rows, windowDays, minSpan), legacyDetectReposts(rows, windowDays, minSpan));
 }
 
-// Compact row builder for the corpora below.
 function eqRow(url, dateStr, title, company = 'Acme', status = 'added') {
   return { url, date: d(dateStr), dateStr, title, company, status, portal: 'greenhouse', location: '' };
 }
@@ -968,22 +854,17 @@ function dayStr(offset) {
   return new Date(base).toISOString().slice(0, 10);
 }
 
-// (a) Many DISTINCT titles at one company — the shape from the issue. Nothing
-// collapses, so this is the corpus where the old loop paid for every pair.
 const distinctCorpus = Array.from({ length: 120 }, (_, i) =>
   eqRow(`https://x.com/d${i}`, dayStr(i % 200), `Backend Engineer, Squad ${'Zephyr'}${i}`)
 );
 sameAsLegacy('equivalence: 120 distinct titles, one company', distinctCorpus);
 
-// (b) Many EXACT duplicates — the case bucketing collapses in one pass. Dates
-// are spread so the sliding window produces several overlapping clusters.
 const exactCorpus = Array.from({ length: 60 }, (_, i) =>
   eqRow(`https://x.com/e${i}`, dayStr(i * 7), 'Senior Backend Engineer, Payments')
 );
 sameAsLegacy('equivalence: 60 exact duplicates spread over a year', exactCorpus);
 
-// (c) Fuzzy-but-not-exact variants. These are the pairs that must still reach
-// roleFuzzyMatch through the token index rather than being filtered out.
+// Fuzzy variants must still reach roleFuzzyMatch through the token index.
 sameAsLegacy('equivalence: fuzzy word-order variants', [
   eqRow('https://x.com/f1', dayStr(0), 'Senior Backend Engineer Payments'),
   eqRow('https://x.com/f2', dayStr(20), 'Backend Engineer Payments Senior'),
@@ -992,9 +873,7 @@ sameAsLegacy('equivalence: fuzzy word-order variants', [
   eqRow('https://x.com/f5', dayStr(80), 'Engineering Manager Platform Infrastructure'),
 ]);
 
-// (d) Near-misses that must NOT match: shared baseline vocabulary only, a
-// sub-baseline seniority on one side, and a specialization suffix. If the token
-// index ever let one of these through, the clusters would differ here.
+// Near misses that the token index must not let through.
 sameAsLegacy('equivalence: near-miss titles stay separate', [
   eqRow('https://x.com/n1', dayStr(0), 'Software Engineer'),
   eqRow('https://x.com/n2', dayStr(10), 'Software Developer'),
@@ -1004,9 +883,7 @@ sameAsLegacy('equivalence: near-miss titles stay separate', [
   eqRow('https://x.com/n6', dayStr(50), 'Senior Analytics Engineer, People Analytics'),
 ]);
 
-// (e) Case variants inside one title bucket. The new code compares the FIRST
-// row's raw title on behalf of the whole bucket, so this proves that choosing a
-// different-cased representative cannot change a verdict or the emitted `role`.
+// The bucket is compared by its first raw title: the case of that one must not change the result.
 sameAsLegacy('equivalence: mixed-case duplicates of one title', [
   eqRow('https://x.com/c1', dayStr(0), 'Senior Backend Engineer, Payments'),
   eqRow('https://x.com/c2', dayStr(10), 'SENIOR BACKEND ENGINEER, PAYMENTS'),
@@ -1014,10 +891,7 @@ sameAsLegacy('equivalence: mixed-case duplicates of one title', [
   eqRow('https://x.com/c4', dayStr(30), 'Senior Backend Engineer Payments'),
 ]);
 
-// (f) Same-date rows. The date sort in detectRepostsInGroup uses a comparator
-// that returns 1 rather than 0 for equal dates, so its result depends on the
-// order rows arrive in. This corpus fails loudly if grouping stops preserving
-// original array order.
+// The date sort returns 1 for equal dates, so the result depends on the input order being kept.
 sameAsLegacy('equivalence: same-date rows keep input order', [
   eqRow('https://x.com/s1', dayStr(0), 'Data Engineer, Ingestion'),
   eqRow('https://x.com/s2', dayStr(0), 'Data Engineer, Ingestion'),
@@ -1026,8 +900,7 @@ sameAsLegacy('equivalence: same-date rows keep input order', [
   eqRow('https://x.com/s5', dayStr(0), 'Data Engineer, Ingestion'),
 ]);
 
-// (g) Singletons: companies with one row, and titles that group alone. These
-// take the early-exit paths in the new grouping and must still be no-ops.
+// Singletons take the early exits of the grouping.
 sameAsLegacy('equivalence: singleton companies and singleton titles', [
   eqRow('https://a.com/1', dayStr(0), 'Backend Engineer, Checkout', 'Alpha'),
   eqRow('https://b.com/1', dayStr(5), 'Frontend Engineer, Checkout', 'Beta'),
@@ -1036,21 +909,12 @@ sameAsLegacy('equivalence: singleton companies and singleton titles', [
   eqRow('https://d.com/1', dayStr(20), 'Compiler Engineer, Toolchain', 'Delta'),
 ]);
 
-// (h) Mixed corpus: several companies, duplicate URLs, non-added statuses,
-// out-of-order dates, shared vocabulary. Generated from a seeded LCG so a
-// failure is reproducible rather than a one-off.
+// Seeded, so that a failure can be repeated.
 let seed = 20260731;
 const rand = (n) => {
-  // Math.imul, not `*`: the product overflows 2^53, so plain multiplication
-  // rounds the low bits away and the generator degenerates. Measured over 3000
-  // draws mod 6 it returned {0:909, 1:1, 2:1022, 3:12, 4:1056} and never once
-  // returned 5, so the corpus never picked the last entry of a six-item list
-  // (the "Machine Learning" domain was unreachable).
+  // Math.imul, not `*`: the product overflows 2^53 and the generator degenerates.
   seed = (Math.imul(seed, 1103515245) + 12345) & 0x7fffffff;
-  // Take the HIGH bits: an LCG's low bits have a very short period (these cycle
-  // 0,1,2,3 under `% 4`). Each row draws eight times and the company is the
-  // seventh draw, so it landed on the same phase every row and all 300 rows got
-  // a single company, despite the comment above promising several.
+  // Take the high bits: the low bits of an LCG repeat with a very short period.
   return (seed >>> 16) % n;
 };
 const levels = ['', 'Senior ', 'Staff ', 'Principal ', 'Associate '];
@@ -1060,7 +924,7 @@ const teams = ['Checkout', 'Marketplace', 'Billing', 'Ingestion', 'Trust'];
 const statuses = ['added', 'added', 'added', 'added', 'skipped_expired'];
 const mixedCorpus = Array.from({ length: 300 }, (_, i) => {
   const title = `${levels[rand(levels.length)]}${domains[rand(domains.length)]} ${kinds[rand(kinds.length)]}, ${teams[rand(teams.length)]}`;
-  // Deliberate URL reuse (i % 7) so the URL-dedup path inside clusters runs.
+  // URLs are reused on purpose, to run the URL dedup inside clusters.
   return eqRow(
     `https://mix.com/${i % 7 === 0 ? i - (i % 7) : i}`,
     dayStr(rand(240)),
@@ -1071,41 +935,23 @@ const mixedCorpus = Array.from({ length: 300 }, (_, i) => {
 });
 sameAsLegacy('equivalence: 300-row mixed corpus (seeded)', mixedCorpus);
 sameAsLegacy('equivalence: same mixed corpus at window=30', mixedCorpus, 30);
-// window=0 needs the span floor lowered to 0 as well, or both sides return an
-// empty list and the comparison confirms nothing.
+// The floor must be 0 too, or both sides return nothing and compare equal.
 sameAsLegacy('equivalence: same mixed corpus at window=0, span floor 0', mixedCorpus, 0, 0);
-// The span floor itself, compared against the reference on the full corpus.
 sameAsLegacy('equivalence: same mixed corpus at span floor 0', mixedCorpus, 90, 0);
 sameAsLegacy('equivalence: same mixed corpus at span floor 30', mixedCorpus, 90, 30);
 
-// The mixed corpus is only meaningful if it actually produces clusters — an
-// all-empty comparison would pass no matter what the grouping did.
 ok('equivalence corpus is non-trivial (mixed corpus yields clusters)', detectReposts(mixedCorpus, 90).length > 0);
 ok('equivalence corpus is non-trivial (exact-duplicate corpus yields clusters)', detectReposts(exactCorpus, 90).length > 0);
 
-// ============================================================================
-// 11. Performance
-// ============================================================================
 console.log('\n--- 11. performance ---');
 
-// the regression guard. 4000 rows at ONE company with distinct titles is the
-// reachable worst case: scan-history.tsv is append-only with one row per
-// scanned posting, so a large employer accumulates thousands of distinct
-// titles and nothing collapses. The earlier nested loop took ~45s on this
-// machine for this shape; the bucketed version takes a fraction of a second.
-// The budget is deliberately loose (a whole order of magnitude of headroom
-// over the observed runtime) so it is not a wall-clock flake on a loaded CI
-// box, while still failing hard if the quadratic loop ever comes back.
+// Many distinct titles at one company is the worst case: a quadratic loop takes far too long here.
 const bigDistinct = [];
 for (let i = 0; i < 4000; i++) {
-  // One unique discriminating token per title and otherwise only baseline
-  // vocabulary, so no two of these fuzzy-match (the overlap would be
-  // [backend, engineer], both baseline) and the expected cluster count is
-  // exactly the number of planted reposts below.
+  // Only shared baseline words besides one unique token, so no two of these fuzzy match.
   bigDistinct.push(eqRow(`https://big.com/u${i}`, dayStr(i % 200), `Backend Engineer, Zephyr${i}`, 'BigCo'));
 }
-// 25 planted exact reposts (distinct URL, same title, 10 days apart) so the
-// guard cannot pass by silently returning nothing.
+// Planted reposts, so that returning nothing cannot pass.
 for (let i = 0; i < 25; i++) {
   bigDistinct.push(eqRow(`https://big.com/r${i}`, dayStr((i % 200) + 10), `Backend Engineer, Zephyr${i}`, 'BigCo'));
 }
@@ -1115,7 +961,7 @@ const bigElapsed = Date.now() - bigStart;
 eq('4025 rows at one company: exactly the 25 planted reposts found', bigClusters.length, 25);
 ok(`4025 rows at one company completes under 10s (quadratic guard, took ${bigElapsed}ms)`, bigElapsed < 10000);
 
-// Smoke tests only — no wall-clock thresholds (flaky on CI)
+// No time limits: they are flaky on CI.
 const perfRows = Array.from({ length: 100 }, (_, i) => row({
   url: `https://x.com/${i}`,
   date: new Date(2026, 0, 1 + (i % 30)),

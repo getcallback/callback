@@ -1,7 +1,4 @@
-/**
- * The rounds an engineer can practise, which of them one job is likely to hold, and where I learned
- * that. Plain data in and out: agent/interview.mjs reads the files.
- */
+/** The rounds an engineer can practise, which of them one job is likely to hold, and where I learned that. Plain data in and out: agent/interview.mjs reads the files. */
 
 /** Typical rounds after a first call, in the order they come. India's product companies hold data structures and low-level design far more often. */
 export const TRACKS = Object.freeze({
@@ -149,13 +146,11 @@ const LEVELS = {
   manager: 'a job that leads engineers: expect judgment about people, plans and systems, and less code written by hand',
 };
 
-/** One round as this person meets it. `who` is for the interviewer. `offer`: the talk is about an offer they have. A session from before there were tracks was always an AI one. */
+/** One round as this person meets it. `who` is for the interviewer. `offer`: the talk is about an offer they have. An old session without a track was always an AI one. */
 export function roundFor(id, { track = 'ai', level = 'mid', offer = null } = {}) {
   const { by, ...round } = ROUNDS[id];
   return { id, ...round, ...by?.[track], ...by?.[level], ...(offer && by?.offer), who: `They are interviewing for ${LEVELS[level]}.` };
 }
-
-/* Whose job is it */
 
 const TITLES = [
   ['security', /security|appsec|penetration|threat/], ['mobile', /android|\bios\b|mobile|flutter|react native/], ['forward', /forward.?deployed|deployment engineer|deployed engineer|solutions? (?:engineer|architect)|customer engineer|field engineer/],
@@ -172,7 +167,7 @@ const NAMES_A_LEAD = /\bengineering manager\b|\b(?:head|director|vp|vice preside
 // At a bank, "Assistant Vice President" and a "Vice President" at the end of a title are grades.
 const MAY_LEAD = new RegExp(String.raw`\b(?:head|director|cto)\b|(?<!(?:assistant|associate) )\b(?:vp|vice president)\b(?=\W+\w)|\b(?:${CRAFT}|technical|lead|(?:web|mobile|applications?) development)(?: (?:development|team))? manager\b|(?:^|[,:(|] *| [-–—] |\b(?:senior|sr\.?|group|associate) )manager\b(?!\W+(?:product|program|project|account)\b(?! engineering)).*\b(?:${CRAFT})\b`, 'i');
 const BUILDS = /\b(?:engineer|developer|scientist|architect)\b(?! (?:manager|team|experience|productivity|platform|relations))/i;
-/** Does this job lead people? In "Software Engineer, Secrets Manager" the manager is a product, and at a bank "Software Engineer, Vice President" is a grade. */
+/** Does this job lead people? In "Software Engineer, Secrets Manager" the manager is a product. */
 const leadsPeople = (title) => NAMES_A_LEAD.test(title) || (MAY_LEAD.test(title) && !BUILDS.test(title));
 
 export function levelOf(title, years) {
@@ -182,8 +177,6 @@ export function levelOf(title, years) {
   if (/\b(senior|sr|lead|head)\b/i.test(title)) return 'senior';
   return years < 2 ? 'early' : years >= 7 ? 'senior' : 'mid';
 }
-
-/* What the company will really hold */
 
 const SAID = [
   ['recruiter', /recruiter|talent (?:partner|acquisition|team)|(?:phone|intro(?:ductory)?|screening|first|exploratory) call|phone screen/], ['test', /online (?:\w+ )?(?:assessment|test|challenge)|\boa\b|hacker ?rank|codility|hacker ?earth|codesignal|mettl|aptitude|coding test|timed test|screening test/], ['sql', /\bsql\b|data model/],
@@ -286,8 +279,6 @@ export function startWith(likely, { booked = null, unnamed = false, wrote = null
   return { id: left.reduce((worst, round) => (how.get(round.id) < how.get(worst.id) ? round : worst)).id, why: 'It went worst of the ones you have practised.' };
 }
 
-/* Coding rounds */
-
 // Common ones first. `hard` waits until they have worked for a while.
 const PATTERNS = [
   ['counting with a hash map'], ['sliding window'], ['two pointers'], ['binary search'], ['stack'], ['breadth-first search'], ['merging intervals'], ['heap', true], ['tree recursion'], ['prefix sums'],
@@ -312,7 +303,6 @@ export const LANGUAGES = Object.freeze({
 const DEFAULT = { frontend: 'TypeScript', fullstack: 'TypeScript', mobile: 'Kotlin' };
 const escaped = (name) => name.replace(/[+#]/g, '\\$&');
 
-/** The languages a round can be written in. */
 export const languagesFor = ({ language, languages }) => (language ? [language] : languages ?? Object.keys(LANGUAGES).filter((name) => name !== 'SQL'));
 
 /** The language to open the editor in: the round's own, the one they used last, or the first among their skills, then on their CV. */

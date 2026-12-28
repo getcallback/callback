@@ -1,4 +1,3 @@
-// tests/providers/atlassian.test.mjs — atlassian provider contract.
 import { pass, fail, ROOT } from '../helpers.mjs';
 import { join } from 'path';
 import { pathToFileURL } from 'url';
@@ -16,9 +15,7 @@ try {
   if (hit && hit.url) pass('atlassian.detect() resolves its careers host to an endpoint');
   else fail(`atlassian.detect() returned ${JSON.stringify(hit)}`);
 
-  // The host must be compared exactly. A substring match would let
-  // https://evil.example.com/www.atlassian.com/ and https://www.atlassian.com.evil.example.com/
-  // both claim this provider and point the scanner at an attacker's server.
+  // The host is compared exactly: a substring match would accept a hostile host or path.
   const pathHijack = provider.detect({ name: 'X', careers_url: 'https://evil.example.com/www.atlassian.com/careers' });
   const suffixHijack = provider.detect({ name: 'X', careers_url: 'https://www.atlassian.com.evil.example.com/careers' });
   if (pathHijack === null && suffixHijack === null) {
@@ -42,15 +39,13 @@ try {
   if (typeof provider.fetch === 'function') pass('atlassian.fetch() is callable');
   else fail('atlassian.fetch() is not a function');
 
-  // ── behaviour: drive fetch() against a page shaped like the live one ──────
   const recordingCtx = (respond) => {
     const calls = [];
     const fetchText = async (url, opts = {}) => { const call = { url, opts, n: calls.length }; calls.push(call); return respond(call); };
     return { calls, ctx: { transport: 'http', fetchText, fetchJson: async () => { throw new Error('atlassian must not call fetchJson'); } } };
   };
   const ENTRY = { name: 'ExampleCo', careers_url: 'https://www.atlassian.com/company/careers/all-jobs' };
-  // The live listing item's shape: the job is under `fields`, wrapped with a
-  // CMS `sys` id. applyUrl is the iCIMS application form.
+  // The live item: the job is under `fields` beside a CMS `sys` id; applyUrl is the iCIMS form.
   const FIELDS = {
     applyUrl: 'https://careers-australia-atlassian.icims.com/jobs/25583/principal-strategy-manager/job?mode=apply',
     category: 'Strategy',
@@ -61,9 +56,7 @@ try {
     type: null,
   };
   const item = (fields) => ({ sys: { id: `sys-${fields?.id}` }, fields });
-  // The composition nests the gallery a few levels deep, next to other
-  // components, the way the live page does. A string value with braces and an
-  // escaped quote checks that the object scan is string-aware.
+  // Nested as on the live page. The braces and escaped quote check that the object scan knows strings.
   const composition = (value) => ({
     _name: 'Jobs Gallery',
     parameters: { pageTitle: { type: 'text', value: 'Jobs { "open" } \\" }' } },
@@ -93,8 +86,7 @@ try {
       && j.url === 'https://www.atlassian.com/company/careers/details/25583'
       && j.company === 'ExampleCo'
       && j.location === 'San Francisco - United States - San Francisco, California 94104 United States; Remote'
-      && j.externalId === '25583'
-      ? pass('atlassian.fetch() maps title/details-page url/company/collapsed location/externalId')
+      ? pass('atlassian.fetch() maps title/details-page url/company/collapsed location')
       : fail(`atlassian mapping: ${JSON.stringify(jobs)}`);
 
     const id = j?.listingIdentity;
@@ -102,7 +94,6 @@ try {
       ? pass('atlassian.fetch() returns the atlassian/atlassian/<id> listingIdentity')
       : fail(`atlassian identity: ${JSON.stringify(id)}`);
 
-    // The same posting reached at a second URL is one listing.
     const { isOfferSeen, markOfferSeen } = await import(pathToFileURL(join(ROOT, 'engine/scan.mjs')).href);
     const seen = new Set();
     markOfferSeen(j, seen);
@@ -121,8 +112,7 @@ try {
       : fail(`atlassian requests: ${JSON.stringify(calls.map((c) => [c.url, c.opts]))}`);
   }
 
-  // The live page writes "&" in titles as the JSON escape \u0026; the title
-  // must come out as plain text.
+  // The live page writes "&" in titles as \u0026.
   {
     const html = board([item({ ...FIELDS, title: 'Finance Manager, R&D Finance' })]).replace(/&/g, '\\u0026');
     const { ctx } = recordingCtx(() => html);
@@ -132,8 +122,7 @@ try {
       : fail(`atlassian escaped title: ${JSON.stringify(jobs[0]?.title)}`);
   }
 
-  // A page with no composition, an unparseable one, or one without the
-  // gallery component is a markup change, not an empty board.
+  // A missing or unreadable composition is changed markup, not an empty board.
   for (const [label, html, re] of [
     ['has no composition', '<html><body>Maintenance</body></html>', /_uniformPreloadedComposition/],
     ['has a truncated composition', `<script>window._uniformPreloadedComposition=${JSON.stringify(composition([])).slice(0, 40)}`, /did not parse/],
@@ -148,7 +137,6 @@ try {
       : fail(`atlassian page that ${label}: ${JSON.stringify(msg)}`);
   }
 
-  // A gallery whose data is not an array is the same change: name what arrived.
   for (const [label, value, re] of [['null', null, /got null/], ['an object', { listings: [] }, /got object/]]) {
     const { ctx } = recordingCtx(() => board(value));
     let msg = '';
@@ -158,7 +146,6 @@ try {
       : fail(`atlassian gallery data ${label}: ${JSON.stringify(msg)}`);
   }
 
-  // An empty board is a legitimate answer and must stay quiet.
   {
     const { ctx } = recordingCtx(() => board([]));
     const jobs = await provider.fetch(ENTRY, ctx);
@@ -167,19 +154,16 @@ try {
       : fail(`atlassian empty gallery: ${JSON.stringify(jobs)}`);
   }
 
-  // The details page needs a numeric id; without one the iCIMS apply form is
-  // the fallback.
+  // Without a numeric id the iCIMS apply form is the fallback.
   {
     const { ctx } = recordingCtx(() => board([item({ ...FIELDS, id: 'abc' }), item({ ...FIELDS, id: undefined, title: 'No id' })]));
     const jobs = await provider.fetch(ENTRY, ctx);
-    jobs.length === 2 && jobs.every((j) => j.url === FIELDS.applyUrl) && jobs[0].externalId === 'abc' && !('externalId' in jobs[1])
+    jobs.length === 2 && jobs.every((j) => j.url === FIELDS.applyUrl)
       && jobs[0].listingIdentity?.posting_id === 'abc' && !('listingIdentity' in jobs[1])
       ? pass('atlassian.fetch() falls back to applyUrl when the id is not numeric or missing; no listingIdentity without an id')
       : fail(`atlassian url fallback: ${JSON.stringify(jobs)}`);
   }
 
-  // A null, primitive or field-less item is a malformed listing: skip it,
-  // keep the board.
   {
     const { ctx } = recordingCtx(() => board([null, 'x', 7, { sys: { id: 'a' } }, { sys: { id: 'b' }, fields: 'x' }, item(FIELDS)]));
     let jobs = null; let msg = '';
@@ -189,9 +173,6 @@ try {
       : fail(`atlassian malformed items: ${msg || JSON.stringify(jobs)}`);
   }
 
-  // Job.title and Job.url are strings, and url is absolute: a truthy
-  // non-string title, a non-string URL or a relative/non-http one drops that
-  // row only.
   {
     const { ctx } = recordingCtx(() => board([
       item({ ...FIELDS, id: '11', title: { text: 'Obj' } }),

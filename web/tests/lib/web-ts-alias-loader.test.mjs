@@ -1,18 +1,6 @@
 /**
- * web-ts-alias-loader.test.mjs — the resolver hook that teaches `node --test` to
- * follow the `@/…` import alias.
- *
- * web/tsconfig.json maps `"@/*" -> "./src/*"`, which webpack and SWC understand
- * natively and Node does not. Node 22 type-strips `.ts` on import, so the only
- * thing standing between `node --test` and a TS module under web/src is
- * SPECIFIER RESOLUTION — and without it the import fails as
- * `ERR_MODULE_NOT_FOUND: Cannot find package '@/lib'`, which reads in CI exactly
- * like a test that ran and passed nothing.
- *
- * Every assertion here runs in a CHILD process. The hook installs itself
- * globally and cannot be uninstalled, so an in-process "without the loader"
- * control would be contaminated by any earlier test that registered it — the
- * control would pass for the wrong reason and prove nothing.
+ * The hook that teaches `node --test` the `@/…` alias of web/tsconfig.json. Without it the import of a TS module fails.
+ * It cannot be taken off again, so every case runs in a child process.
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -23,14 +11,11 @@ import path from "node:path";
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const WEB = path.join(HERE, "..", "..");
 const REPO_ROOT = path.join(WEB, "..");
-// A file:// URL, not the path: an absolute path is only a usable ESM specifier
-// where it starts with "/". On Windows it starts with a drive letter, which
-// Node reads as a URL scheme ("d:") and refuses. See the file:// URL test below.
+// A file:// URL: a Windows path starts with a drive letter, which Node reads as a URL scheme ("d:") and refuses.
 const LOADER = pathToFileURL(path.join(HERE, "..", "helpers", "web-ts-alias-loader.mjs")).href;
 
 const stripAnsi = (str) => (str || "").replace(/\x1B\[[0-9;]*[a-zA-Z]/g, "");
 
-/** Run one ESM snippet in a fresh Node process. Never throws; reports the failure. */
 function run(src, flags = [], cwd = WEB) {
   const childEnv = { ...process.env, NODE_DISABLE_COLORS: "1", NO_COLOR: "1" };
   delete childEnv.FORCE_COLOR;
@@ -53,23 +38,8 @@ function run(src, flags = [], cwd = WEB) {
   }
 }
 
-// web/package.json allows Node 22.13+ (the project floor), but four cases
-// below reach a .ts module, and that needs type stripping on top: added behind
-// --experimental-strip-types in 22.6, on by default only from 22.18. On
-// 22.13-22.17 without the flag the child dies with
-// ERR_UNKNOWN_FILE_EXTENSION before resolve() is ever consulted, so those four
-// would fail for a reason that has nothing to do with the hook they test.
-//
-// Skip rather than raise the floor: web/'s engines governs the Next.js app, not
-// just this suite, and apply-planner-fencing.test.mjs and
-// apply-agent-interpret-fencing.test.mjs already take exactly this stance for
-// the same reason. run() forwards the flag when this process already has it.
-// CI runs 24.
-//
-// The gate is defined ONCE, as a function, because the positive control at the
-// bottom of this file serializes this exact source into a child process. A copy
-// of the predicate re-typed inside that child would agree with itself forever,
-// however far the gate here drifted from the behaviour it stands for.
+// Four cases load a .ts module, and Node strips types on its own only from 22.18. The app allows 22.13, so they skip there.
+// The test at the bottom runs the source of this function in a child process, so there is only one copy of it.
 const tsSkipReason = () => (process.features?.typescript
   ? false
   : "this Node cannot import a .ts module (type stripping is on by default only from 22.18)");
@@ -78,8 +48,7 @@ const skipTs = tsSkipReason();
 const IMPORT_LOADER = `await import(${JSON.stringify(LOADER)});`;
 
 test("CONTROL: without the loader, an @/ specifier fails to resolve", { skip: skipTs }, () => {
-  // If this ever passes, every other assertion in this file is vacuous — the
-  // alias would already be resolving and the hook would be doing nothing.
+  // If the alias resolves here, every other assertion in this file proves nothing.
   const r = run(`await import("@/lib/apply/session"); console.log("LOADED");`);
   assert.equal(r.ok, false, "an @/ specifier must NOT load without the hook");
   assert.match(r.err, /ERR_MODULE_NOT_FOUND/, "expected the alias to be the reason it failed");
@@ -111,8 +80,6 @@ test("a @/ specifier that already names an extension is used as-is", () => {
 });
 
 test("a non-@/ specifier is left to Node", () => {
-  // The hook must be a no-op for everything else, or it becomes a resolution
-  // bug that only shows up in tests.
   const r = run(`${IMPORT_LOADER}
     const p = await import("node:path");
     const rel = await import("./src/lib/theme.mjs");
@@ -122,10 +89,7 @@ test("a non-@/ specifier is left to Node", () => {
 });
 
 test("importing the loader twice still resolves, and leaves its flag set", { skip: skipTs }, () => {
-  // Named for what it measures. It is NOT evidence that the hook registered
-  // once: ESM caches this module, so the second import never re-runs its body,
-  // and the flag it reads is set in this realm whether or not the loader realm
-  // registered again on its own.
+  // This does not show that the hook registered once: ESM caches the module, so its body never runs again.
   const r = run(`${IMPORT_LOADER}${IMPORT_LOADER}
     const m = await import("@/lib/callback");
     console.log(globalThis.__callbackWebAliasRegistered === true, typeof m.callbackRoot);`);
@@ -134,16 +98,11 @@ test("importing the loader twice still resolves, and leaves its flag set", { ski
 });
 
 test("the hook is injected as a file:// URL, not a bare absolute path", () => {
-  // POSITIVE CONTROL, so this is not a vacuous string check: an absolute path
-  // is only importable where it starts with "/". A Windows one does not — Node
-  // parses "D:\…" as protocol "d:" and refuses it, on every platform.
+  // The control: Node refuses a drive letter on every platform.
   const control = run(`await import(${JSON.stringify("D:\\tmp\\hook.mjs")});`);
   assert.equal(control.ok, false, "a drive-letter path must not be importable");
   assert.match(control.err, /ERR_UNSUPPORTED_ESM_URL_SCHEME/);
 
-  // So every case above, which installs the hook by handing its path to a child
-  // as a specifier, fails on Windows and only on Windows — POSIX resolves the
-  // same construction because its absolute paths happen to be valid URL paths.
   assert.match(
     IMPORT_LOADER,
     /^await import\("file:\/\//,
@@ -152,18 +111,9 @@ test("the hook is injected as a file:// URL, not a bare absolute path", () => {
 });
 
 test("the .ts skip gate keys on the signal that actually predicts the failure", { skip: skipTs }, () => {
-  // POSITIVE CONTROL for skipTs. Without it the gate is an assumption: the four
-  // cases above would keep passing here and nothing would notice if the
-  // predicate drifted away from the behaviour it stands for.
-  //
-  // --no-experimental-strip-types makes this Node behave like 22.0-22.17, so
-  // both halves are measured on one runtime rather than argued from version
-  // numbers. Skipped on a Node that has no stripping to turn off — there the
-  // condition is not simulated, it is the live one.
+  // With type stripping off this Node behaves like one before 22.18, so both halves are measured on one runtime.
   const OFF = ["--no-experimental-strip-types"];
 
-  // The gate ITSELF runs in the child, serialized from its one definition above,
-  // so a predicate that stops tracking type stripping fails right here.
   const gate = run(`console.log(JSON.stringify((${tsSkipReason})()));`, OFF);
   assert.equal(gate.ok, true, `expected the probe to run:\n${gate.err}`);
   assert.notEqual(gate.out, "false", `the gate must skip where types cannot be stripped; got ${gate.out}`);
@@ -174,9 +124,7 @@ test("the .ts skip gate keys on the signal that actually predicts the failure", 
 });
 
 test("an unresolvable @/ specifier still reports the alias it could not find", () => {
-  // Falling back to the first candidate keeps Node's own error message useful:
-  // a silent nextResolve() on the raw specifier would blame '@/lib' instead of
-  // naming the file that is actually missing.
+  // The hook falls back to its first candidate, so the error names the file that is missing and not '@/lib'.
   const r = run(`${IMPORT_LOADER}
     await import("@/lib/definitely-not-a-real-module");`);
   assert.equal(r.ok, false, "a missing aliased module must still fail");

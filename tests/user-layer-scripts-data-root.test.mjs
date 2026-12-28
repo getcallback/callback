@@ -1,12 +1,5 @@
-// The person's files in merge-tracker.mjs and
-// reserve-report-num.mjs follow the data root (getCallbackRoot(): CALLBACK_ROOT /
-// CALLBACK_DATA_DIR > .callback-data marker > repo root), while the app's own
-// files (batch/, templates/) stay on the code checkout.
-//
-// Every case runs the real CLI as a child process from a disposable code root
-// holding only the script's import closure, so reading the wrong root cannot be
-// masked by the repository's own user-layer files. Each code root also carries a
-// decoy user-layer file that a __dirname-relative lookup would pick up instead.
+// The person's files in merge-tracker.mjs and reserve-report-num.mjs follow the data root; batch/ and
+// templates/ stay with the code. Each script runs from a copied code root that holds decoy user files.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -22,20 +15,15 @@ import { ADDITION_LABELS } from './helpers.mjs';
 import { describeSpawn } from './helpers/describe-spawn.mjs';
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
-// The node_modules that actually serves the repo's packages. A worktree has
-// none of its own and resolves from an ancestor checkout, so it is located by
-// resolution rather than assumed to be ROOT/node_modules.
+// Found by resolution: a worktree has no node_modules of its own.
 const NODE_MODULES = (() => {
   const pkg = createRequire(join(ROOT, 'package.json')).resolve('js-yaml/package.json');
   return pkg.slice(0, pkg.lastIndexOf(`${sep}node_modules${sep}`) + `${sep}node_modules`.length);
 })();
 const MODES = ['CALLBACK_ROOT', 'CALLBACK_DATA_DIR', 'marker'];
-// Anything that could point a child at the developer's real files, or change
-// the code path under test, is cleared before the per-case env is applied.
+// Cleared, so no child can reach the developer's real files.
 const CLEARED_ENV = [
   'CALLBACK_ROOT', 'CALLBACK_DATA_DIR', 'CALLBACK_TRACKER', 'CALLBACK_PROFILE',
-  // merge-tracker.mjs moves the TSVs it merges out of the additions directory,
-  // and reserve-report-num.mjs writes a sentinel into the reports directory.
   'CALLBACK_ADDITIONS', 'CALLBACK_REPORTS_DIR', 'CALLBACK_FOLLOWUPS',
   'CALLBACK_PDF_INDEX', 'CALLBACK_TRACKER_LOCK',
 ];
@@ -58,9 +46,7 @@ function importClosure(entry) {
 }
 
 /**
- * Build {code, data} roots under one temp dir. The code root gets `entry`'s
- * import closure (plus a node_modules junction when the closure needs npm
- * packages); the data root starts empty.
+ * A code root with `entry`'s import closure, and an empty data root, under one temp folder.
  */
 function fixture(t, entry, { nodeModules = false, assets = [] } = {}) {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'callback-ul-root-')));
@@ -75,7 +61,7 @@ function fixture(t, entry, { nodeModules = false, assets = [] } = {}) {
   const link = join(code, 'node_modules');
   if (nodeModules) symlinkSync(NODE_MODULES, link, 'junction');
   t.after(() => {
-    // Drop the junction first so cleanup can never reach into the real node_modules.
+    // Remove the junction first, so cleanup cannot reach the real node_modules.
     if (nodeModules) {
       try { unlinkSync(link); } catch { try { rmdirSync(link); } catch { /* already gone */ } }
     }
@@ -89,7 +75,6 @@ function write(path, content) {
   writeFileSync(path, content);
 }
 
-/** Child env selecting the data root via `mode`; the marker lives in the code root. */
 function envFor(mode, { code, data }, extra = {}) {
   const env = { ...process.env };
   for (const key of CLEARED_ENV) delete env[key];
@@ -111,9 +96,6 @@ function run(f, script, args, env, input) {
   return { ...result, output: `${result.stdout ?? ''}${result.stderr ?? ''}` };
 }
 
-// ── merge-tracker.mjs / reserve-report-num.mjs ───────────────────────────────
-
-/** The next report number, asked for by a script in the code root. */
 function reserveOne(f, env) {
   write(join(f.code, 'reserve-one.mjs'), "import { formatReportNumber, reserveReportNumbers } from './engine/reserve-report-num.mjs';\nconsole.log(formatReportNumber((await reserveReportNumbers(1))[0]));\n");
   return run(f, 'reserve-one.mjs', [], env);

@@ -3,9 +3,7 @@ import assert from 'node:assert/strict';
 import workday, { cxsTenantFromHost } from '../../engine/providers/workday.mjs';
 import { resolveAtsApi } from '../../engine/liveness-api.mjs';
 
-// Workday's CXS API names a tenant with an underscore where its careers host has a
-// hyphen (osv-chegg.wd5.myworkdayjobs.com -> /wday/cxs/osv_chegg/...). The hyphenated
-// id answers HTTP 422, which left these boards unreachable in every scan.
+// The careers host has a hyphen where the id of the tenant has an underscore, and CXS answers 422 to the hyphen.
 
 test('cxsTenantFromHost swaps hyphens for underscores and leaves other ids alone', () => {
   assert.equal(cxsTenantFromHost('osv-chegg'), 'osv_chegg');

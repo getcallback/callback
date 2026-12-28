@@ -1,20 +1,13 @@
 #!/usr/bin/env node
 
 /**
- * outcome.mjs — Record application outcomes, archive artifacts, and sync tracker.
+ * outcome.mjs: record what came of an application, keep its files, and set its status.
  *
  * Usage:
  *   node engine/outcome.mjs <tracker#> <outcome_type> [--stage "..."] [--feedback "..."] [--note "..."] [--cv "..."] [--expect-status STATE] [--json]
  *
- * Outcomes:
- *   interview_progress | offer_received | hired | offer_declined | rejected | no_response | interview_only
- *
- * Artifacts saved in data/outcomes/{num}_{company_slug}_{role_slug}/:
- *   - submitted_cv.md
- *   - posting.pdf or posting_missing.md (explicit stub)
- *   - outcome.md (append-only outcome journal)
- *
- * Synchronizes tracker status using set-status.mjs under shared tracker lock.
+ * It writes data/outcomes/{num}_{company}_{role}/: the submitted CV, the posting (or
+ * posting_missing.md) and outcome.md, a journal that only grows. set-status.mjs changes the tracker.
  */
 
 import { constants, statSync, openSync, fstatSync, closeSync, readFileSync, writeFileSync, existsSync, mkdirSync, mkdtempSync, linkSync, copyFileSync, rmSync, realpathSync } from 'fs';
@@ -22,9 +15,7 @@ import { join, dirname, resolve, extname } from 'path';
 import { fileURLToPath } from 'url';
 import { execFileSync } from 'child_process';
 import { parseTrackerRow, resolveColumns, extractTrackerReportNumbers, linkedReportNumbers, trackerRowIdentity } from './tracker-parse.mjs';
-// The vocabulary this CLI accepts is also READ by calibrate.mjs, which cannot
-// import this file (top-level CLI, exits on load). Shared so the two cannot
-// drift — they already had (shipped a 7-entry copy of these 14).
+// calibrate.mjs reads the same list and cannot import this file, which runs as soon as it is loaded.
 import { OUTCOME_MAP } from './lib/outcome-types.mjs';
 import { kebab } from './lib/output-names.mjs';
 import {
@@ -41,12 +32,7 @@ import { acquireDirLock, releaseOrWarn } from './lib/dir-lock.mjs';
 import { parsePdfIndex } from './find.mjs';
 import { captureSlug, findCaptureForReport } from './jd-capture.mjs';
 
-// Two roots. CODE_ROOT locates the sibling scripts this file shells out to and
-// is the cwd it runs them from; DATA_ROOT is where the user's tracker and
-// outcome journals live. One constant named CALLBACK did both, so
-// resolveTrackerPath() looked inside the checkout and `outcome.mjs 1 rejected`
-// answered "Tracker not found at <CHECKOUT>/applications.md" — a path the user
-// never configured.
+// CODE_ROOT has the scripts this file runs, DATA_ROOT the person's tracker and journals.
 const CODE_ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 const DATA_ROOT = getCallbackRoot();
 const NODE = process.execPath;
@@ -58,12 +44,8 @@ const EXIT_USAGE = 1;
 const EXIT_NOT_FOUND = 2;
 const EXIT_AMBIGUOUS = 3;
 
-// A label on the journal directory name. [^\w] dropped every accented letter
-// (Société Générale -> socit-gnrale, Ørsted -> rsted) and every non-Latin one
-// (株式会社テスト -> unknown). kebab() folds accents the way the CV and cover
-// letter names do; a name with no Latin letter or digit keeps its own script
-// through captureSlug(), which caps it in bytes. Existing directories are
-// reused by row number (resolveOutcomeDir), so they keep their old names.
+// kebab() folds accents as in the names of the CVs. A name without a Latin letter or digit keeps its
+// own script through captureSlug().
 function slugify(text) {
   return kebab(text).slice(0, 60).replace(/-+$/, '') || captureSlug(text) || 'unknown';
 }
@@ -143,8 +125,7 @@ if (!existsSync(appsFile)) {
 
 const content = readFileSync(appsFile, 'utf-8');
 const lines = content.split('\n');
-// The layouts set-status.mjs reads and preserves when it writes this row's
-// status; without them an indented or tab-separated row is never selected.
+// The layouts set-status.mjs can write back: without them such a row is never found.
 const parseOptions = { allowTabs: true, allowIndentation: true };
 const colmap = resolveColumns(lines, parseOptions);
 const rows = [];
@@ -172,19 +153,13 @@ const [matchedRow] = candidates;
 const companySlug = slugify(matchedRow.company);
 const roleSlug = slugify(matchedRow.role);
 const repoRoot = resolveWorkspaceRoot(appsFile);
-// Reuse this row's existing journal directory when it has one. The name used to
-// be rebuilt from the tracker's CURRENT text every time, so editing the Role
-// cell between two recordings sent the second entry to a different directory
-// and split an append-only journal in half — with every reader keying on the
-// leading `{num}_` and picking whichever it read last. The row NUMBER is the
-// identity; the slugs are a label on it.
+// The row's NUMBER decides which journal it is: the names in the folder are only a label, and a role
+// that was edited since must not start a second journal.
 const outcomesRoot = join(repoRoot, 'data', 'outcomes');
 const { name: outcomeDirName, existing: existingOutcomeDirs } =
   resolveOutcomeDir(outcomesRoot, matchedRow.num, `${matchedRow.num}_${companySlug}_${roleSlug}`);
 const outcomeDir = join(outcomesRoot, outcomeDirName);
-// A split that predates this fix is not repaired automatically — moving a
-// user's recorded artifacts is not this command's job — but it is said out
-// loud, because until it is merged some readers will see only one half.
+// Two folders for one row are named, not merged: moving the person's files is not the job here.
 if (existingOutcomeDirs.length > 1) {
   console.error(
     `⚠ #${matchedRow.num} has ${existingOutcomeDirs.length} outcome directories, so its journal is split: ` +
@@ -195,20 +170,18 @@ if (existingOutcomeDirs.length > 1) {
 
 const noteToAppend = flags.note || (flags.stage ? `${outcomeConfig.defaultNote}: ${flags.stage}` : outcomeConfig.defaultNote);
 
-// Match generate-pdf.mjs: a symlinked data/ moves the journal and manifest
-// with the tracker without moving the workspace's generated output/.
+// As in generate-pdf.mjs: a symlinked data/ moves the journal and the PDF index, not output/.
 const pdfWorkspaceRoot = realpathSync(resolveWorkspaceRootFor(DATA_ROOT));
 
-// The submitted CV is found before anything is written.
+// The CV is looked up before anything is written.
 let cvResolvedPath = null;
 let isPdf = false;
 let explicitCvBytes = null;
 
-// The bytes of a file the user named on the command line, read once. Throws
-// when it is not a regular, non-empty file.
+// Throws when it is not a regular file with something in it.
 function readSelectedFile(path) {
   if (!statSync(path).isFile()) throw new Error('not a file');
-  // A regular file may become a FIFO after stat; do not block before fstat.
+  // The file can become a FIFO after the check, and opening one would wait forever.
   const fd = openSync(path, constants.O_RDONLY | constants.O_NONBLOCK);
   try {
     if (!fstatSync(fd).isFile()) throw new Error('not a file');
@@ -220,7 +193,7 @@ function readSelectedFile(path) {
   }
 }
 
-// Case A: A custom CV path is explicitly passed via CLI options.
+// A path the person gave
 if (flags.cv !== null) {
   const selectedCv = resolve(repoRoot, flags.cv);
   try {
@@ -231,7 +204,7 @@ if (flags.cv !== null) {
   cvResolvedPath = selectedCv;
   isPdf = selectedCv.toLowerCase().endsWith('.pdf');
 } else {
-  // Case B: Read tracker's PDF column cell and resolve its path.
+  // The PDF cell of the row
   if (matchedRow.pdf && matchedRow.pdf !== '—' && matchedRow.pdf !== '-') {
     const rawPdfPath = matchedRow.pdf.replace(/^local:/, '');
     const fullPdfPath = join(pdfWorkspaceRoot, rawPdfPath);
@@ -241,7 +214,7 @@ if (flags.cv !== null) {
     }
   }
 
-  // Case C: Lookup data/pdf-index.tsv to find PDF mapping for the linked report number.
+  // data/pdf-index.tsv, by the number of the linked report
   if (!cvResolvedPath) {
     const manifestPath = resolvePdfIndexPath(appsFile);
     if (existsSync(manifestPath)) {
@@ -261,7 +234,7 @@ if (flags.cv !== null) {
           }
         }
       } catch (err) {
-        // Fallback gracefully on parsing issues
+        // An index that cannot be read counts as no PDF
       }
     }
   }
@@ -269,10 +242,8 @@ if (flags.cv !== null) {
 
 mkdirSync(outcomeDir, { recursive: true });
 
-// 1. Snapshot submitted CV
-// Write or copy resolved CV artifact to outcomeDir, preserving existing files instead of overwriting.
-// All CV writers wait before checking existence: an exclusive copy can expose
-// a partial destination, and remove it again on failure, on linkless volumes.
+// The submitted CV. A file that is there stays. Every writer takes the lock before it looks: without
+// hard links a copy can be seen half written, and goes away again when it fails.
 let cvLock;
 try {
   cvLock = await acquireDirLock(join(outcomeDir, '.submitted-cv.lock'), {
@@ -292,12 +263,12 @@ try {
           try {
             const stagedCv = join(stagingDir, destName);
             writeFileSync(stagedCv, explicitCvBytes);
-            // Publish complete bytes without replacing a concurrently archived CV.
+            // Only a complete file gets the name, and never over one that is there.
             try {
               linkSync(stagedCv, cvDestPath);
             } catch (err) {
               if (['EPERM', 'ENOTSUP', 'ENOSYS', 'EXDEV'].includes(err.code)) {
-                // Volumes without hard links can still archive without overwriting.
+                // No hard links on this disk.
                 try {
                   copyFileSync(stagedCv, cvDestPath, constants.COPYFILE_EXCL);
                 } catch (copyErr) {
@@ -313,7 +284,7 @@ try {
         }
       }
     } else {
-      // Case D: Fallback to the master root cv.md.
+      // No CV for this row: the main cv.md.
       const masterCv = resolve(repoRoot, 'cv.md');
       const cvDestPath = join(outcomeDir, 'submitted_cv.md');
       if (!existsSync(cvDestPath)) {
@@ -332,34 +303,21 @@ try {
   throw err;
 }
 
-// 2. Archive job posting or write explicit stub, preserving existing files instead of overwriting.
+// The posting, or a stub that says it is missing. A file that is there stays.
 let postingArchived = false;
 let resolvedPostingPath = null;
-// The tracker's URL column before Notes: merge-tracker writes a row's posting
-// URL there, not in Notes, so a row it added had no URL to archive
-// from and got a "None provided" stub. A placeholder cell ("—", "N/A") names
-// no posting and is skipped.
+// The URL column comes before Notes: merge-tracker writes the posting there.
 const cellUrl = /^https?:\/\//i.test(matchedRow.url || '') ? matchedRow.url : null;
 const targetUrl = cellUrl || (matchedRow.notes && matchedRow.notes.match(/https?:\/\/[^\s|)]+/)?.[0]);
-// Captures are keyed by REPORT number: archive-posting --report=N names them
-// `{N}-…`, jd-capture.mjs looks them up that way, and the PDF lookup above
-// already keys by it. matchedRow.num is the TRACKER #, and the two differ once
-// any row has no report, so an existing capture was never found and a new one
-// was filed under another application's number. A row without exactly one
-// self-consistent report link keeps the tracker # it was keyed by before.
+// A capture is filed by REPORT number, not by tracker number, and the two differ. Only a row without
+// exactly one clear report link uses its tracker number.
 const linkedReports = linkedReportNumbers(matchedRow.report, matchedRow.notes);
 const captureKey = linkedReports.length === 1 ? linkedReports[0] : matchedRow.num;
-// A capture carries the company slug archive-posting.mjs wrote, captureSlug(),
-// so the lookup uses that slug and not this file's slugify(), which names the
-// journal directory: the two differ on a name with accents or punctuation
-// (Société Générale is socit-gnrale there and societe-generale here, AT&T is
-// att and at-t), and a lookup by the directory slug would miss the capture. A name with
-// no letter or digit at all, such as the `?` placeholder employer, has no slug,
-// so it still looks for 'unknown': the name archive-posting gives a posting
-// whose company it could not detect.
+// The company name as archive-posting.mjs writes it in a file name, not slugify() above: the two differ
+// for names such as AT&T. 'unknown' is what it writes for a company it could not find.
 const captureCompanySlug = captureSlug(matchedRow.company) || 'unknown';
 
-// Case 1: Check if there is already an archived posting link in the notes column
+// A posting that Notes already link
 const notesLink = matchedRow.notes && matchedRow.notes.match(/local:(jds\/[^\s|)]+)/)?.[1];
 if (notesLink) {
   const fullPath = resolve(repoRoot, notesLink);
@@ -369,9 +327,7 @@ if (notesLink) {
   }
 }
 
-// Case 2: Look for a capture already keyed to this report number. Covers captures
-// made on any earlier day, and postings whose URL has since gone dead — the case
-// the archive exists for, and the one a same-day filename rebuild cannot serve.
+// A capture made on an earlier day: the posting can be offline by now
 if (!resolvedPostingPath) {
   const found = findCaptureForReport(resolve(repoRoot, 'jds'), captureKey, {
     companySlug: captureCompanySlug,
@@ -382,7 +338,7 @@ if (!resolvedPostingPath) {
   }
 }
 
-// Case 3: Archive the posting now, keyed to the report so it resolves next time.
+// Else capture it now, under the report's number
 if (!resolvedPostingPath && targetUrl) {
   try {
     execFileSync(NODE, [ARCHIVE_POSTING_SCRIPT, targetUrl, `--company=${matchedRow.company}`, `--role=${matchedRow.role}`, `--report=${captureKey}`], {
@@ -403,9 +359,7 @@ if (!resolvedPostingPath && targetUrl) {
   }
 }
 
-// Copy posting snapshot to the outcomes directory, preserving the original if it exists.
-// The destination keeps the capture's own extension: captures are .pdf, .txt or .md,
-// and naming a text capture posting.pdf would misrepresent its contents.
+// The copy keeps the ending of the capture: a .txt named posting.pdf would not open.
 if (postingArchived && resolvedPostingPath) {
   const postingDest = join(outcomeDir, `posting${extname(resolvedPostingPath) || '.pdf'}`);
   if (!existsSync(postingDest)) {
@@ -427,9 +381,9 @@ if (postingArchived && resolvedPostingPath) {
   }
 }
 
-// 3. Prepare the journal entry (no write until the tracker confirms it)
+// The journal entry is written only after the tracker has changed.
 const outcomeLogPath = join(outcomeDir, 'outcome.md');
-// The day where the person is: with the UTC day a Sunday evening in the Americas went into the next week.
+// The person's own day: by UTC a Sunday evening in the Americas falls into the next week.
 const entryHeader = `## Entry: ${localToday()}`;
 const newEntry = `${entryHeader}
 - **Outcome Type**: ${normalizedOutcomeKey}
@@ -440,7 +394,6 @@ const newEntry = `${entryHeader}
 - **Notes**: ${noteToAppend}
 `;
 
-// 4. Update tracker via set-status.mjs
 const setStatusArgs = [
   SET_STATUS_SCRIPT,
   String(matchedRow.num),
@@ -456,8 +409,8 @@ if (matchedRow.role) {
 if (flags['expect-status']) setStatusArgs.push('--expect-status', flags['expect-status']);
 
 let setStatusResult = null;
-// Serialize the tracker transition with its journal entry, so concurrent
-// confirmations cannot lose feedback or publish in the opposite order.
+// One lock around tracker and journal, so that two outcomes at once are not lost or written in the
+// other order.
 let journalLock;
 try {
   journalLock = await acquireDirLock(`${outcomeLogPath}.lock`, {
@@ -467,12 +420,11 @@ try {
   failExit(`Outcome journal lock unavailable (${err.message})`, 'journal-locked', 1);
 }
 const releaseJournal = () => releaseOrWarn(journalLock);
-// failExit exits synchronously; its error paths must release the lock too.
+// failExit ends the process, so the lock is released on exit too.
 process.once('exit', releaseJournal);
 try {
-  // Another recorded outcome can append notes and change status while this
-  // one waits for the journal lock. Accept that append on the same application,
-  // then guard the complete refreshed row under set-status's own tracker lock.
+  // Another outcome can add a note while this one waits for the lock. That is accepted, any other change
+  // is not, and set-status then checks the whole row again under its own lock.
   const currentLines = readFileSync(appsFile, 'utf-8').split('\n');
   const currentColumns = resolveColumns(currentLines, parseOptions);
   const currentMatches = currentLines
@@ -494,7 +446,6 @@ try {
     failExit(`Tracker update via set-status.mjs failed: ${err.message}`, 'tracker-update-failed', 1);
   }
 
-  // Publish the committed journal only after set-status confirms the transition.
   try {
     if (existsSync(outcomeLogPath)) {
       const existingLog = readFileSync(outcomeLogPath, 'utf-8');

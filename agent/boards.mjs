@@ -1,8 +1,4 @@
-/**
- * Whose board is a job on? Anyone can open a hiring board and write "Swiggy" on it, so the name in the
- * post proves nothing. What counts is the board's own address, a checked list, or the employer's own
- * site linking to the board.
- */
+/** Whose board is a job on? Anyone can open a hiring board and write "Swiggy" on it, so the name in the post proves nothing. What counts is the board's own address, a checked list, or the employer's own site linking to the board. */
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { atsVendorOf, KNOWN_ATS_VENDORS } from '../engine/ats-vendor.mjs';

@@ -1,17 +1,5 @@
-// tests/scan-ats-full-listing-identity.test.mjs: the sweep and scan.mjs share
-// the provider listing identity, so a posting whose URL changed is saved once.
-//
-// scan.mjs records each match's `listing_key` in scan-history.tsv and skips a
-// later URL with the same key. scan-ats-full.mjs writes to the same
-// history and pipeline but neither stored that key nor read it, so a posting
-// one script had saved came back as new from the other under an edited URL:
-// two Pending entries and two `added` rows.
-//
-// Driven end to end: the greenhouse provider is stubbed with a --import preload
-// to return one posting with a fixed listingIdentity, at the URL in
-// STUB_POSTING. Run 1 sees the original title, run 2 the edited one (same
-// posting, so the same identity, but a new title in the URL of the employer). No
-// network is involved; a real request fails the run.
+// The wider search and scan.mjs share the listing identity, so a posting with a new URL is saved once.
+// The greenhouse provider is stubbed by a preload, and a real request fails the run.
 import { pass, fail, rmSync, ROOT, NODE } from './helpers.mjs';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -33,8 +21,7 @@ function sandbox() {
   writeFileSync(join(dir, 'data', 'pipeline.md'), '# Pipeline\n\n## Pending\n', 'utf-8');
   writeFileSync(join(dir, 'data', 'applications.md'), '# Applications Tracker\n\n| # | Date | Company | Role | Score | Status | PDF | Report | Notes |\n|---|------|---------|------|-------|--------|-----|--------|-------|\n', 'utf-8');
   writeFileSync(join(dir, 'portals.yml'), 'title_filter:\n  positive:\n    - Engineer\ntracked_companies:\n  - name: acme\n    careers_url: https://job-boards.greenhouse.io/acme\n', 'utf-8');
-  // A --import preload, so each script runs as the entry point itself and its
-  // main-module guard needs no argv[1] rewrite (main-guard-convention).
+  // A preload keeps each script the entry point, so its main guard needs no rewrite of argv[1].
   const preload = join(dir, 'preload.mjs');
   writeFileSync(preload, `
 import provider from ${JSON.stringify(pathToFileURL(join(ROOT, 'engine', 'providers', 'greenhouse.mjs')).href)};
@@ -98,8 +85,6 @@ for (const [first, second] of [['engine/scan-ats-full.mjs', 'engine/scan.mjs'], 
   }
 }
 
-// A verification rejection pins its own URL but lends its identity to no
-// other URL, as in scan.mjs (tests/scan-listing-fingerprint.test.mjs).
 {
   const dir = sandbox();
   try {
@@ -117,9 +102,7 @@ for (const [first, second] of [['engine/scan-ats-full.mjs', 'engine/scan.mjs'], 
   }
 }
 
-// A legacy history row (no listing_key) pins the posting's URL. When the
-// sweep matches that URL, it claims the listing identity as scan.mjs does,
-// so the same posting at another URL stays a duplicate.
+// A history row without listing_key pins only its URL, until a match claims the identity.
 {
   const dir = sandbox();
   try {
@@ -138,9 +121,6 @@ for (const [first, second] of [['engine/scan-ats-full.mjs', 'engine/scan.mjs'], 
   }
 }
 
-// A match the blacklist drops at the end of the run claims no identity, as
-// scan.mjs rejects it before its dedup check: the allowed URL of the same
-// posting is still saved.
 {
   const dir = sandbox();
   try {
@@ -157,8 +137,6 @@ for (const [first, second] of [['engine/scan-ats-full.mjs', 'engine/scan.mjs'], 
   }
 }
 
-// A resumed sweep: a checkpoint match whose identity this data root already
-// holds is not saved again, and a fresh one gets its listing_key.
 {
   const { claimSweepOffer } = await import(pathToFileURL(join(ROOT, 'engine/scan-ats-full.mjs')).href);
   const seen = new Set([`listing:${listingKey}`]);

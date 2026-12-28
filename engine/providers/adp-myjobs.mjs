@@ -1,97 +1,49 @@
 // @ts-check
 /** @typedef {import('./_types.js').Provider} Provider */
 
-// ADP Recruiting Management "myjobs" career-site provider. A single-company
-// ATS adapter: configure it as a `tracked_companies:` entry, one per career
-// site. Distinct from adp-workforcenow.mjs, which reads a different ADP
-// product (workforcenow.adp.com). The myjobs sites are an Angular SPA at
+// ADP Recruiting Management, the "myjobs" career site of one employer. Another product than adp-workforcenow.mjs reads.
+//   Board:   https://myjobs.adp.com/{site}/cx/job-listing
+//   Posting: https://myjobs.adp.com/{site}/cx/job-details?reqId=...
+// The site calls a public API on the same host, no sign-in:
+//   Site:   GET /public/staffing/v1/career-site/{site}   { orgoid, clientName, ... }
+//   List:   GET /public/staffing/v1/job-requisitions?rb=CareerSite&$top=N&$skip=M   { count, jobRequisitions: [...] }
 //
-//   https://myjobs.adp.com/{site}/cx/job-listing        (e.g. /apply/cx/..., ADP's own)
-//   https://myjobs.adp.com/{site}/cx/job-details?reqId=...
-//
-// and auto-detect from any myjobs.adp.com URL whose first path segment is the
-// career-site slug. The SPA calls a public, no-auth JSON API on the same host:
-//
-//   Site:   GET /public/staffing/v1/career-site/{site}
-//             -> { orgoid, clientName, ... }   (the site slug -> orgoid lookup)
-//   List:   GET /public/staffing/v1/job-requisitions?rb=CareerSite&$top=N&$skip=M
-//             header `orgoid: {orgoid}` -> { count, jobRequisitions: [...] }
-//   Detail: GET /public/staffing/v1/job-requisitions/{reqId}?rb=CareerSite&lang=en_US
-//             -> { jobRequisitions: [{ jobDescription, postingDate, ... }] }
-//
-// ── orgoid ──────────────────────────────────────────────────────────────────
-// Every list/detail call needs the tenant's `orgoid` header (a missing one is
-// HTTP 400 "Missing orgoid header"). It is not in the careers URL, so by
-// default it is resolved once from the site slug through the career-site
-// endpoint above and kept in `ctx.idCache` between scans. To skip that lookup,
-// or if the endpoint ever changes, set it on the entry:
+// - The list needs the header `orgoid`. It is looked up once and kept in `ctx.idCache`; an entry can also name it.
+// - Every request needs `Accept-Language: en-US`. Node sends `*`, and the API answers that with an empty board.
+// - `$skip` counts rows from 0. `limit` and `offset` are ignored: they give the first page for ever.
+// - The list has no date.
+// - A row without a title is no posting but a pool of candidates (`type: "Sourcing"`).
 //
 //   adpMyjobs:
 //     orgoid: 0F18AC8F6B800272
-//
-// ── Accept-Language ─────────────────────────────────────────────────────────
-// The list endpoint filters on the request's Accept-Language. Node's fetch
-// sends `Accept-Language: *`, which the API answers with a well-formed
-// `{"count":0,"jobRequisitions":[]}` — a silent empty board, not an error. Every
-// request therefore sends an explicit `Accept-Language: en-US`.
-//
-// ── Paging ──────────────────────────────────────────────────────────────────
-// `$top` / `$skip` (zero-based row offset). `limit` / `offset` are silently
-// ignored and return page one forever, so they are not used. The walk advances
-// by rows actually returned and ends on an empty page, once `$skip` reaches the
-// response's own `count`, or on a short page when no `count` was given. Both
-// are bounded by DEFAULT_MAX_PAGES / MAX_PAGES_CAP regardless of what the API
-// reports.
-//
-// The list payload has a title and locations but no date and no JD. Detail
-// enrichment (description + postedAt) is opt-in per entry:
-//
-//   adpMyjobs:
-//     fetchDetails: true   # one detail call per posting, paced
-//     detailLimit: 25      # max detail calls per sweep when fetchDetails=true
-//
-// Some list rows carry no title at all (observed live: a `type: "Sourcing"`
-// talent-pool pseudo-requisition). They are not postings and are dropped.
 
 import { fetchJsonWithRetry, sleep } from './_http.mjs';
 import { cachedLookup } from './_cached-lookup.mjs';
-import { intInRange, maxPagesOf } from './_config-utils.mjs';
-import { htmlToText } from './_html-to-text.mjs';
+import { maxPagesOf } from './_config-utils.mjs';
 import { coerceId } from './_ids.mjs';
-import { safeEncodeURIComponent } from './_safe-url.mjs';
+import { entryUrls, safeEncodeURIComponent } from './_safe-url.mjs';
 import { markTruncated } from '../lib/board-truncation.mjs';
-import { toEpochMs } from './_dates.mjs';
 
 const HOST = 'myjobs.adp.com';
 const API_BASE = `https://${HOST}/public/staffing/v1`;
 
-const PAGE_SIZE = 200; // verified live: $top=200 is honored
-const DEFAULT_MAX_PAGES = 100; // 100 * 200 = 20000 postings; ADP's own site has ~1800
+const PAGE_SIZE = 200; // the API accepts this many
+const DEFAULT_MAX_PAGES = 100; // 20,000 postings
 const MAX_PAGES_CAP = 1500;
 const INTER_PAGE_DELAY_MS = 250;
 const RETRY_POLICY = { retries: 2, baseDelayMs: 500, maxDelayMs: 8_000 };
 
 const SITE_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 const ORGOID_RE = /^[A-Za-z0-9]{8,64}$/;
-// First path segments on myjobs.adp.com that are API/static routes, not sites.
+// Not sites, but paths of the API and its files.
 const RESERVED_SEGMENTS = new Set(['public', 'admin', 'myadp_prefix']);
 
 /**
- * The career-site slug from a myjobs URL, or null. Only the hostname and the
- * first path segment are read; the rest of the URL is opaque.
  * @param {import('./_types.js').PortalEntry} entry
  * @returns {string | null}
  */
 export function resolveSite(entry) {
-  for (const raw of [entry?.api, entry?.careers_url]) {
-    if (typeof raw !== 'string' || !raw) continue;
-    let parsed;
-    try {
-      parsed = new URL(raw);
-    } catch {
-      continue;
-    }
-    if (parsed.protocol !== 'https:') continue;
+  for (const parsed of entryUrls(entry)) {
     if (parsed.hostname.toLowerCase() !== HOST) continue;
     const seg = parsed.pathname.split('/').filter(Boolean)[0];
     if (!seg || !SITE_RE.test(seg) || RESERVED_SEGMENTS.has(seg.toLowerCase())) continue;
@@ -100,14 +52,10 @@ export function resolveSite(entry) {
   return null;
 }
 
-/** @param {any} entry */
-function parseConfig(entry) {
-  const cfg = (entry && entry.adpMyjobs) || {};
-  return {
-    orgoid: typeof cfg.orgoid === 'string' && ORGOID_RE.test(cfg.orgoid.trim()) ? cfg.orgoid.trim() : null,
-    fetchDetails: cfg.fetchDetails === true,
-    detailLimit: intInRange(cfg.detailLimit, 25, 1, 100),
-  };
+/** @param {any} entry @returns {string | null} */
+function orgoidOf(entry) {
+  const orgoid = entry?.adpMyjobs?.orgoid;
+  return typeof orgoid === 'string' && ORGOID_RE.test(orgoid.trim()) ? orgoid.trim() : null;
 }
 
 /**
@@ -132,7 +80,7 @@ async function resolveOrgoid(ctx, site, override) {
     return orgoid;
   }, {
     isValid: v => typeof v === 'string' && ORGOID_RE.test(v),
-    // An unknown site slug answers 404/400/403: the board is gone, drop the cached id.
+    // An unknown site: the board is gone, so the kept number goes too.
     isGone: err => err?.status === 404 || err?.status === 400,
   });
 }
@@ -151,21 +99,7 @@ function buildListUrl(skip) {
   return u.href;
 }
 
-/** @param {string} reqId */
-function buildDetailUrl(reqId) {
-  const seg = safeEncodeURIComponent(reqId);
-  if (seg === null) return null;
-  const u = new URL(`${API_BASE}/job-requisitions/${seg}`);
-  u.searchParams.set('rb', 'CareerSite');
-  u.searchParams.set('lang', 'en_US');
-  return u.href;
-}
-
-/**
- * Public posting page. `site` is config-derived and already validated by
- * SITE_RE; reqId is host-controlled and goes through URLSearchParams.
- * @param {string} site @param {string} reqId
- */
+/** @param {string} site @param {string} reqId */
 export function buildPostingUrl(site, reqId) {
   if (safeEncodeURIComponent(reqId) === null) return null;
   const u = new URL(`https://${HOST}/${encodeURIComponent(site)}/cx/job-details`);
@@ -175,9 +109,8 @@ export function buildPostingUrl(site, reqId) {
 }
 
 /**
- * "City, ST, USA" from the structured address; the nameCode label ("Stamford
- * CT (1266 East Main St. - 17011)") is an internal site name and is only the
- * fallback. Multiple locations are deduped and joined with " / ".
+ * From the address ("City, ST, USA"). The label ("Stamford CT (1266 East Main St. - 17011)") is a name used inside the
+ * company, so it is the last resort.
  * @param {any} row
  */
 export function extractLocation(row) {
@@ -199,8 +132,6 @@ export function extractLocation(row) {
 }
 
 /**
- * Parse one list page. Throws on a body that is not the documented envelope;
- * a malformed row is dropped.
  * @param {any} json
  * @param {{ site: string, companyName: string }} cfg
  * @returns {{ jobs: Array<Record<string, any>>, total: number | null, rawCount: number }}
@@ -242,8 +173,7 @@ export default {
   async fetch(entry, ctx) {
     const site = resolveSite(entry);
     if (!site) throw new Error(`adp-myjobs: cannot derive the career-site slug (myjobs.adp.com/{site}/...) for ${entry.name}`);
-    const { orgoid: override, fetchDetails, detailLimit } = parseConfig(entry);
-    const orgoid = await resolveOrgoid(ctx, site, override);
+    const orgoid = await resolveOrgoid(ctx, site, orgoidOf(entry));
     const headers = apiHeaders(orgoid);
     const cfg = { site, companyName: entry.name };
 
@@ -256,11 +186,11 @@ export default {
     const seen = new Set();
     let skip = 0;
     let total = null;
-    let hitCeiling = false; // ran out of page budget with a full page and more to read
-    let repeatPages = 0; // consecutive pages that yielded no new reqId
-    let sawRepeat = false; // a repeated page left a possible gap, even if later pages had new rows
-    let stalled = false; // the API stopped advancing ($skip ignored) before the board's own end
-    let failed = false; // a page after the first did not answer
+    let hitCeiling = false; // a full last page, and no pages left to ask for
+    let repeatPages = 0; // one after another without a new job
+    let sawRepeat = false; // jobs may be missing, even when later pages had new ones
+    let stalled = false; // `$skip` was ignored before the board ended
+    let failed = false;
 
     for (let page = 0; page < pageLimit; page++) {
       if (page > 0) await sleep(INTER_PAGE_DELAY_MS, ctx);
@@ -286,20 +216,15 @@ export default {
         jobs.push(job);
       }
       skip += rawCount;
-      // Every row on this page was a repeat: $skip is being ignored. Checked
-      // before the count test, since a repeated page can push `skip` past
-      // `count` without the board being complete. A short page with no count
-      // is still a natural end.
-      // One repeated page is tolerated (a later page may still carry new rows);
-      // two in a row mean the API is not advancing.
+      // Only repeats: `$skip` may be ignored. One such page can happen, two in a row mean that the API stands still. This
+      // comes before the count, because repeats move `skip` too.
       if (fresh === 0 && pageJobs.length > 0 && (total !== null || rawCount >= PAGE_SIZE)) {
         sawRepeat = true;
         if (++repeatPages >= 2) { stalled = true; break; }
       } else {
         repeatPages = 0;
       }
-      // Natural end: the source's own count is reached, or (no count) a short page.
-      // Reaching the count on a page that added nothing new is not completion.
+      // The end by the source's own count, or by a short page without one. Not when the last page brought nothing new.
       if (total !== null ? skip >= total : rawCount < PAGE_SIZE) {
         if (fresh === 0 && pageJobs.length > 0) stalled = true;
         break;
@@ -312,31 +237,10 @@ export default {
       console.error(`⚠️  adp-myjobs: ${entry.name} truncated at max_pages=${maxPages} (${jobs.length}${total !== null ? ` of ${total}` : ''} jobs) — raise max_pages on this entry for more`);
     }
 
-    // A stall is not a ceiling: never blame max_pages for it, but do not let a
-    // partial board pass as complete either.
+    // Not the page limit's doing, so max_pages is not named.
     const incomplete = stalled || sawRepeat;
     if (incomplete) {
       console.error(`⚠️  adp-myjobs: ${entry.name} incomplete — the API returned a page of only repeated rows (stopped at $skip=${skip}) (${jobs.length}${total !== null ? ` of ${total}` : ''} jobs); the board may be incomplete`);
-    }
-
-    // Detail enrichment is opt-in, paced, best-effort, and skipped while a
-    // health probe runs (ctx.maxPages set).
-    if (fetchDetails && ctxCap === Infinity) {
-      for (const job of jobs.slice(0, detailLimit)) {
-        const detailUrl = buildDetailUrl(job._reqId);
-        if (!detailUrl) continue;
-        await sleep(INTER_PAGE_DELAY_MS, ctx);
-        try {
-          const detail = await fetchJsonWithRetry(ctx, detailUrl, { redirect: 'error', headers }, RETRY_POLICY);
-          const d = Array.isArray(detail?.jobRequisitions) ? detail.jobRequisitions[0] : null;
-          const description = htmlToText([d?.jobDescription, d?.jobQualifications].filter(Boolean).join('\n'));
-          if (description) job.description = description;
-          const postedAt = toEpochMs(d?.postingDate);
-          if (postedAt !== undefined) job.postedAt = postedAt;
-        } catch {
-          // enrichment only — keep the listing row (same contract as adp-workforcenow.mjs)
-        }
-      }
     }
 
     const result = jobs.map(({ _reqId, ...job }) => job);

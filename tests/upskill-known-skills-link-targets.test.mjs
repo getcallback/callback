@@ -1,11 +1,4 @@
-// tests/upskill-known-skills-link-targets.test.mjs — upskill reads a markdown
-// link in cv.md by its text, not its target, when it builds the known skills.
-//
-// "[FraudShield](https://github.com/jane/kafka-terraform-operator)" made Kafka
-// and Terraform known skills through the URL alone, so a job asking for them
-// did not show them as gaps.
-//
-// Run:  node --test tests/upskill-known-skills-link-targets.test.mjs
+// upskill reads a Markdown link in cv.md by its text: the URL must not add known skills.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

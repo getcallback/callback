@@ -1,4 +1,3 @@
-// tests/providers/darwinbox.test.mjs — Darwinbox careers (alljobs API) provider.
 import { pass, fail, ROOT } from '../helpers.mjs';
 import { join } from 'path';
 import { pathToFileURL } from 'url';
@@ -34,7 +33,6 @@ async function captureErrors(fn) {
 if (darwinbox.id === 'darwinbox') pass('darwinbox.id is "darwinbox"');
 else fail(`darwinbox.id is ${JSON.stringify(darwinbox.id)}`);
 
-// detect() — claims any careers URL carrying a company id, rebuilds the URL itself.
 const detectCases = [
   [{ careers_url: CAREERS }, 'the allJobs page', CAREERS],
   [{ careers_url: `${ORIGIN}/ms/candidatev2/main/careers/home` }, 'the careers home page', CAREERS],
@@ -89,7 +87,6 @@ for (const [entry, label] of rejectCases) {
   else fail(`resolveBoard() did not fall through: ${JSON.stringify(got)}`);
 }
 
-// The registry routes a tenant URL to this provider.
 {
   const realError = console.error;
   console.error = () => {};
@@ -103,7 +100,6 @@ for (const [entry, label] of rejectCases) {
   else fail(`registry routed a darwinbox.com URL to ${routedCom?.provider?.id}`);
 }
 
-// Normalization of the live response shape.
 const row = (id, extra = {}) => ({
   id,
   title: `Engineer ${id}`,
@@ -145,26 +141,22 @@ const envelope = (rows, jobCounts = rows.length) => ({ status: 'success', data: 
   else fail(`parseDarwinboxResponse() row 1 wrong: ${JSON.stringify(j1)}`);
   if (j1?.postedAt === 1790000000 * 1000) pass('parseDarwinboxResponse() reads posted_on as epoch seconds');
   else fail(`parseDarwinboxResponse() postedAt wrong: ${j1?.postedAt}`);
-  if (j1?.description === 'Build things & ship') pass('parseDarwinboxResponse() reduces the double-encoded jd to plain text');
-  else fail(`parseDarwinboxResponse() description wrong: ${JSON.stringify(j1?.description)}`);
   if (j1?.salary?.min === 1600000 && j1.salary.max === 2300000 && j1.salary.currency === 'INR') pass('parseDarwinboxResponse() maps annual salary figures to numbers');
   else fail(`parseDarwinboxResponse() salary wrong: ${JSON.stringify(j1?.salary)}`);
   if (j2?.postedAt === Date.parse('2026-09-01T07:56:42.000Z')) pass('parseDarwinboxResponse() falls back to created_on without a usable posted_on');
   else fail(`parseDarwinboxResponse() created_on fallback wrong: ${j2?.postedAt}`);
-  if (j2 && !('description' in j2) && !('requisitionId' in j2) && !('salary' in j2) && j2.location === '') pass('parseDarwinboxResponse() leaves optional fields unset when empty');
+  if (j2 && !('requisitionId' in j2) && !('salary' in j2) && j2.location === '') pass('parseDarwinboxResponse() leaves optional fields unset when empty');
   else fail(`parseDarwinboxResponse() row 2 wrong: ${JSON.stringify(j2)}`);
   if (j4?.title === 'R&D Engineer') pass('parseDarwinboxResponse() decodes entities and collapses whitespace in a title');
   else fail(`parseDarwinboxResponse() title wrong: ${JSON.stringify(j4?.title)}`);
 }
 
-// A date that cannot be read leaves postedAt unset.
 {
   const [job] = parseDarwinboxResponse(envelope([row('a1', { posted_on: 'soon', created_on: 'later' })]), 'Acme', BOARD);
   if (job && !('postedAt' in job)) pass('parseDarwinboxResponse() leaves postedAt unset when neither date parses');
   else fail(`parseDarwinboxResponse() bad dates: ${JSON.stringify(job)}`);
 }
 
-// Salary is attached only for real annual figures.
 {
   const salaryOf = (extra) => parseDarwinboxResponse(envelope([row('a1', extra)]), 'Acme', BOARD)[0].salary;
   if (salaryOf({ salary_timeframe: 'Monthly' }) === undefined) pass('a monthly salary is left out rather than converted');
@@ -176,7 +168,6 @@ const envelope = (rows, jobCounts = rows.length) => ({ status: 'success', data: 
   else fail(`one-sided salary wrong: ${JSON.stringify(oneSided)}`);
 }
 
-// jobLocation()
 if (
   jobLocation({ tool_tip_locations: ['Pune, India', 'Pune, India', 'Dubai, UAE'], locations: 'Multiple Locations' }) === 'Pune, India; Dubai, UAE' &&
   jobLocation({ locations: 'Head Office, Pune, Maharashtra\r, India' }) === 'Head Office, Pune, Maharashtra, India' &&
@@ -186,7 +177,6 @@ if (
 ) pass('jobLocation() joins distinct sites, falls back to the display string, tolerates junk');
 else fail('jobLocation() wrong');
 
-// A lone surrogate in an id drops that posting only (encodeURIComponent would throw).
 {
   let out; let threw = null;
   try { out = parseDarwinboxResponse(envelope([row('\uD800bad'), row('a7')]), 'Acme', BOARD); } catch (err) { threw = err; }
@@ -194,7 +184,6 @@ else fail('jobLocation() wrong');
   else fail(`parseDarwinboxResponse() surrogate: ${threw?.message} ${JSON.stringify(out)}`);
 }
 
-// Empty vs broken envelope.
 if (parseDarwinboxResponse(envelope([]), 'Acme', BOARD).length === 0) pass('parseDarwinboxResponse() returns [] for a present-and-empty data array');
 else fail('parseDarwinboxResponse() empty board wrong');
 for (const [body, label] of [
@@ -222,7 +211,6 @@ for (const [body, label] of [
   else fail(`error does not name the keys: ${msg}`);
 }
 
-// fetch() — the host guard runs before any request.
 {
   let calls = 0; let err = null;
   const stub = async () => { calls++; return envelope([]); };
@@ -256,7 +244,6 @@ function pagedCtx(pages, extra = {}) {
 }
 const fullPage = (prefix, jobCounts) => envelope(Array.from({ length: PAGE_SIZE }, (_, i) => row(`${prefix}${i}`)), jobCounts);
 
-// fetch() — request shape, rebuilt from the host and the company id only.
 {
   const ctx = pagedCtx([envelope([row('a1'), row('a2')])]);
   const jobs = await darwinbox.fetch({ name: 'Acme', careers_url: 'https://acme.darwinbox.in:9999/ms/candidatev2/main/careers/home?x=1' }, ctx);
@@ -271,7 +258,6 @@ const fullPage = (prefix, jobCounts) => envelope(Array.from({ length: PAGE_SIZE 
   else fail(`darwinbox.fetch() slept before page 1: ${ctx.sleeps}`);
 }
 
-// fetch() — a tenant-specific company id reaches both the request and the posting URLs.
 {
   const ctx = pagedCtx([envelope([row('a1')])]);
   const jobs = await darwinbox.fetch({ name: 'Acme', careers_url: `${ORIGIN}/ms/candidatev2/5ffc190a05f27/careers/allJobs` }, ctx);
@@ -283,7 +269,6 @@ const fullPage = (prefix, jobCounts) => envelope(Array.from({ length: PAGE_SIZE 
   else fail(`darwinbox.fetch() company id: ${ctx.calls[0].url} ${jobs[0]?.url}`);
 }
 
-// fetch() — a darwinbox.com tenant is read from its own host, not rewritten to darwinbox.in.
 {
   const ctx = pagedCtx([envelope([row('a1')])]);
   const jobs = await darwinbox.fetch({ name: 'Acme', careers_url: 'https://acme.darwinbox.com:9999/ms/candidatev2/main/careers/home' }, ctx);
@@ -296,7 +281,6 @@ const fullPage = (prefix, jobCounts) => envelope(Array.from({ length: PAGE_SIZE 
   else fail(`darwinbox.fetch() darwinbox.com: ${JSON.stringify(ctx.calls.map((c) => c.url))} ${jobs[0]?.url}`);
 }
 
-// fetch() — walks until a short page, paced, refusing redirects on every request.
 {
   const ctx = pagedCtx([fullPage('a', 72), fullPage('b', 72), envelope([row('c1'), row('c2')], 72)]);
   const jobs = await darwinbox.fetch({ name: 'Acme', careers_url: CAREERS }, ctx);
@@ -310,7 +294,6 @@ const fullPage = (prefix, jobCounts) => envelope(Array.from({ length: PAGE_SIZE 
   else fail(`darwinbox.fetch() marked a complete walk: ${JSON.stringify(jobs.truncated)}`);
 }
 
-// fetch() — an exact multiple of the page size ends on the empty page after it.
 {
   const ctx = pagedCtx([fullPage('a', PAGE_SIZE), envelope([], PAGE_SIZE)]);
   const jobs = await darwinbox.fetch({ name: 'Acme', careers_url: CAREERS }, ctx);
@@ -318,7 +301,6 @@ const fullPage = (prefix, jobCounts) => envelope(Array.from({ length: PAGE_SIZE 
   else fail(`darwinbox.fetch() empty page: ${jobs.length} jobs, ${ctx.calls.length} calls`);
 }
 
-// fetch() — the short-page stop reads the source's row count, not the rows kept.
 {
   const withBadRow = fullPage('a', 51);
   withBadRow.data[0] = row('bad', { title: '' });
@@ -328,7 +310,6 @@ const fullPage = (prefix, jobCounts) => envelope(Array.from({ length: PAGE_SIZE 
   else fail(`darwinbox.fetch() malformed row: ${ctx.calls.length} calls, ${jobs.length} jobs`);
 }
 
-// fetch() — a posting that shifts across pages mid-walk is returned once.
 {
   const ctx = pagedCtx([fullPage('a', 51), envelope([row('a49')], 51)]);
   const jobs = await darwinbox.fetch({ name: 'Acme', careers_url: CAREERS }, ctx);
@@ -336,7 +317,6 @@ const fullPage = (prefix, jobCounts) => envelope(Array.from({ length: PAGE_SIZE 
   else fail(`darwinbox.fetch() dedup: ${jobs.length} jobs`);
 }
 
-// fetch() — the provider's own page ceiling, whatever the source reports.
 {
   const pages = Array.from({ length: 30 }, (_, i) => fullPage(`p${i}x`, 5000));
   const ctx = pagedCtx(pages);
@@ -356,8 +336,7 @@ const fullPage = (prefix, jobCounts) => envelope(Array.from({ length: PAGE_SIZE 
   if (ctx.calls.length === 2) pass('darwinbox.fetch() honours max_pages on the entry');
   else fail(`darwinbox.fetch() max_pages: ${ctx.calls.length} calls`);
 }
-// Only a short page proves the board ended: a full page at the cap is a page-cap stop,
-// whatever total the source reports.
+// A full page at the cap means the cap stopped it, whatever total the source reports.
 {
   const ctx = pagedCtx([fullPage('a', 100), fullPage('b', 100)]);
   let jobs;
@@ -366,7 +345,7 @@ const fullPage = (prefix, jobCounts) => envelope(Array.from({ length: PAGE_SIZE 
   else fail(`darwinbox.fetch() matching total: ${JSON.stringify(logged)} ${JSON.stringify(jobs?.truncated)}`);
 }
 {
-  // The source reports 72 postings but serves 102: an under-reported total must not hide the cap.
+  // An under-reported total must not hide the cap.
   const ctx = pagedCtx([fullPage('a', 72), fullPage('b', 72), envelope([row('c1'), row('c2')], 72)]);
   let jobs;
   const logged = await captureErrors(async () => { jobs = await darwinbox.fetch({ name: 'Acme', careers_url: CAREERS, max_pages: 2 }, ctx); });
@@ -383,7 +362,6 @@ const fullPage = (prefix, jobCounts) => envelope(Array.from({ length: PAGE_SIZE 
   else fail(`darwinbox.fetch() false cap warning on a short page: ${JSON.stringify(logged)}`);
 }
 
-// fetch() — probe cooperation: one list request, no warning, rejections unwrapped.
 {
   const ctx = pagedCtx([fullPage('a', 5000), fullPage('b', 5000)], { maxPages: 1 });
   let jobs;
@@ -398,7 +376,7 @@ const fullPage = (prefix, jobCounts) => envelope(Array.from({ length: PAGE_SIZE 
 {
   const boom = new Error('budget');
   let got = null;
-  // Repeated because the shared retry helper retries a transport-shaped error.
+  // The retry helper repeats a network error.
   try { await darwinbox.fetch({ name: 'Acme', careers_url: CAREERS }, pagedCtx([boom, boom, boom], { maxPages: 1 })); } catch (e) { got = e; }
   if (got === boom) pass('darwinbox.fetch() propagates a fetch failure unwrapped during a probe');
   else fail(`darwinbox.fetch() probe rejection was wrapped: ${got?.message}`);
@@ -408,7 +386,6 @@ const fullPage = (prefix, jobCounts) => envelope(Array.from({ length: PAGE_SIZE 
   else fail(`darwinbox.fetch() later-page probe rejection: ${got?.message}`);
 }
 
-// fetch() — failures in a real scan.
 {
   const dead = new Error('Internal Server Error');
   dead.status = 500;

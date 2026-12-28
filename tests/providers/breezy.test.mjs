@@ -1,4 +1,3 @@
-// tests/providers/breezy.test.mjs — moved verbatim from test-all.mjs.
 import { pass, fail, ROOT } from '../helpers.mjs';
 import { join } from 'path';
 import { pathToFileURL } from 'url';
@@ -14,7 +13,6 @@ try {
   if (breezy.id === 'breezy') pass('breezy.id is "breezy"');
   else fail(`breezy.id is ${JSON.stringify(breezy.id)}`);
 
-  // detect: careers_url with a path still resolves the tenant /json feed
   const hit = breezy.detect({ name: 'New Incentives', careers_url: 'https://new-incentives.breezy.hr/' });
   if (hit && hit.url === 'https://new-incentives.breezy.hr/json') {
     pass('breezy.detect() resolves <tenant>.breezy.hr → /json feed');
@@ -22,7 +20,6 @@ try {
     fail(`breezy.detect() returned ${JSON.stringify(hit)}`);
   }
 
-  // detect: explicit api: URL is honoured over careers_url
   const apiHit = breezy.detect({ name: 'X', api: 'https://acme.breezy.hr', careers_url: 'https://example.com' });
   if (apiHit && apiHit.url === 'https://acme.breezy.hr/json') {
     pass('breezy.detect() honours an explicit api: URL');
@@ -42,14 +39,12 @@ try {
     fail('breezy.detect() should treat non-string careers_url as missing');
   }
 
-  // SSRF: breezy.hr in the PATH (not host) must not be detected.
   if (breezy.detect({ name: 'Spoof', careers_url: 'https://evil.example/acme.breezy.hr/json' }) === null) {
     pass('breezy.detect() rejects path-spoofed URLs');
   } else {
     fail('breezy.detect() must NOT misdetect path-spoofed URLs');
   }
 
-  // parseBreezyResponse — top-level array
   const sample = [
     {
       name: 'Assistant Field Manager',
@@ -88,8 +83,7 @@ try {
     fail(`row 1 location = ${JSON.stringify(jobs[1]?.location)}, expected "Lagos, Lagos, NG, Remote"`);
   }
 
-  // A ready-made name without the country ("Seattle, WA") gets country.name
-  // folded in, so a location_filter.block on "United States" can see it.
+  // So location_filter.block on "United States" can see it.
   const countryJobs = parseBreezyResponse([
     {
       name: 'Staff Engineer',
@@ -109,9 +103,6 @@ try {
     fail(`row 1 postedAt should be undefined, got ${JSON.stringify(jobs[1]?.postedAt)}`);
   }
 
-  // Empty vs broken (ADDING_A_PROVIDER.md "Defensive parsing"): only the
-  // documented container, present and empty, is an empty board. Any other body
-  // throws, naming the keys (or the type) it got.
   {
     const emptyBoard = parseBreezyResponse([], 'X');
     if (Array.isArray(emptyBoard) && emptyBoard.length === 0) pass('parseBreezyResponse returns [] for []');
@@ -131,16 +122,11 @@ try {
     if (brokenOk) pass('parseBreezyResponse throws, naming what it got, for a body that is not a board');
   }
 
-  // a row already containing "Remote" must not get a duplicate "Remote" suffix
   const noDup = parseBreezyResponse([{ name: 'R', url: 'https://acme.breezy.hr/p/r', location: { name: 'Remote, EMEA', is_remote: true } }], 'X');
   if (noDup[0]?.location === 'Remote, EMEA') pass('parseBreezyResponse does not double-append Remote');
   else fail(`expected "Remote, EMEA", got ${JSON.stringify(noDup[0]?.location)}`);
 
-  // Work models as live boards list them (2026-11-26): `is_remote` is true for
-  // a hybrid position as well as a remote one, and `location.remote_details`
-  // says which: `value` is "hybrid", "remote" or "remote-location", and `label`
-  // is free text in the position's language. Reading `is_remote` alone called
-  // a hybrid position Remote.
+  // `is_remote` is true for hybrid too: `location.remote_details.value` says which.
   {
     const hybridDetails = { value: 'hybrid', label: 'Hybrid (Some remote, some in person)' };
     const bordeaux = { name: 'Bordeaux, FR', city: 'Bordeaux', state: null, country: { name: 'France', id: 'FR' }, is_remote: true };

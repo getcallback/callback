@@ -1,12 +1,5 @@
-// tests/verify-portals-concurrency.test.mjs — verifyCompanies probes entries
-// through a bounded pool and still returns one row per enabled entry, in input
-// order.
-//
-// One entry at a time, a large portals.yml (or a few boards that answer only at
-// the 10 s probe timeout) outlasted the web Portals page's 110 s budget, so the
-// health check timed out instead of naming the broken boards.
-//
-// Run:  node --test tests/verify-portals-concurrency.test.mjs
+// verifyCompanies probes through a bounded pool and keeps the input order.
+// Run: node --test tests/verify-portals-concurrency.test.mjs
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -21,7 +14,6 @@ const entries = (n) => Array.from({ length: n }, (_, i) => ({
   api: `https://boards-api.greenhouse.io/v1/boards/company${i}/jobs`,
 }));
 
-/** A Greenhouse stub that records how many probes are in flight at once. */
 function trackingFetch({ delayMs = 20 } = {}) {
   const state = { inFlight: 0, peak: 0, calls: 0 };
   const fetchJson = async () => {
@@ -45,7 +37,6 @@ test('probes several entries at once, bounded by the default width', async () =>
 });
 
 test('rows keep input order even when later probes finish first', async () => {
-  // The first entry answers last; its row must still come first.
   const fetchJson = async (url) => {
     await new Promise((r) => setTimeout(r, url.includes('/company0/') ? 60 : 5));
     return { jobs: [{ id: 1, title: 'Engineer' }] };

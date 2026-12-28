@@ -1,8 +1,4 @@
-// Labels printed in German, Spanish, French, Italian, Portuguese, Dutch,
-// Swedish and Polish: employment type, workplace type, and the English
-// location keywords ("Germany", "remote") a user writes in location_filter.
-// The phrasings are written for this test from each language's usual job-board
-// wording; they are not copied from live postings.
+// Job-board labels in European languages. The phrasings are written for this test, not copied from live postings.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { normalizeEmploymentType } from '../engine/providers/_employment-type.mjs';
@@ -190,7 +186,6 @@ test('remote title fallback: a negation of something else does not cancel the lo
     'Low-No Homeoffice',
     'No\u2011Code Entwickler Homeoffice',
     'Entwickler (Homeoffice) - No\u2011Code',
-    // Past a dash, comma or closing bracket, a denial that goes on is about something else.
     'Engineer (telecommuting) - not available for C2C',
     'Engineer - telecommuting - not available for C2C',
     'Entwickler (Homeoffice) - nicht möglich für Quereinsteiger',
@@ -226,7 +221,6 @@ test('remote title fallback: a negation of something else does not cancel the lo
     'Operatore - Lavoro da remoto: non consentito',
     'Ontwikkelaar (Thuiswerk: niet toegestaan)',
     'Engineer - telecommuting: not available',
-    // Each gender and number of the denied word.
     'Télétravail : non autorisés',
     'Teletrabajo: no permitidas',
     'Lavoro da remoto: non disponibili',
@@ -234,7 +228,6 @@ test('remote title fallback: a negation of something else does not cancel the lo
     'Distansarbete: inte tillgänglig',
     'Praca zdalna: nie dozwolona',
     'Praca zdalna: nie dostępna',
-    // A denial that ends the clause still counts past a dash or bracket.
     'Entwickler (Homeoffice) - nicht möglich',
     'Homeoffice (nicht möglich)',
   ]) {

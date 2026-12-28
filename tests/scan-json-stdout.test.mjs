@@ -1,13 +1,5 @@
-// tests/scan-json-stdout.test.mjs — scan.mjs must keep stdout clean so that
-// --json output stays machine-parseable.
-//
-// scan-ats-full.mjs imports scan.mjs, so one line printed by the import alone
-// lands on the stdout that --json reserves for a single JSON object. Consumers
-// that accumulate stdout and JSON.parse it then fail on it. A package that read
-// .env once did that.
-//
-// Both checks run scan.mjs in a child process: stdout has to be measured on a
-// real pipe, and the parent's own stdout carries the suite log.
+// scan-ats-full.mjs imports scan.mjs, so anything printed on import breaks --json output. Run in a
+// child, to measure stdout on a real pipe.
 import { pass, fail, run, NODE, ROOT } from './helpers.mjs';
 import { join } from 'path';
 import { pathToFileURL } from 'url';
@@ -17,8 +9,6 @@ console.log('\nscan.mjs — --json stdout stays machine-parseable');
 try {
   const scanUrl = JSON.stringify(pathToFileURL(join(ROOT, 'engine/scan.mjs')).href);
 
-  // Importing scan.mjs must be silent on stdout. scan.mjs guards its CLI
-  // entry point, so the import runs module top level only.
   const importOut = run(NODE, ['-e', `await import(${scanUrl})`]);
   if (importOut === '') {
     pass('importing scan.mjs writes nothing to stdout');
@@ -28,9 +18,7 @@ try {
     fail(`importing scan.mjs wrote to stdout: ${JSON.stringify(importOut.slice(0, 80))}`);
   }
 
-  // The contract a --json consumer depends on: accumulate the child's stdout,
-  // JSON.parse it, get the object back. Emitting the JSON after the import
-  // reproduces the ordering that scan-ats-full.mjs --json produces.
+  // The order that scan-ats-full.mjs --json produces.
   const jsonOut = run(NODE, [
     '-e',
     `await import(${scanUrl}); process.stdout.write(JSON.stringify({ date: '2026-01-01', offers: [] }));`,

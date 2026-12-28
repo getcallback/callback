@@ -1,4 +1,3 @@
-// tests/providers/comeet.test.mjs — moved verbatim from test-all.mjs.
 import { pass, fail, ROOT } from '../helpers.mjs';
 import { join } from 'path';
 import { pathToFileURL } from 'url';
@@ -14,8 +13,6 @@ try {
   if (comeet.id === 'comeet') pass('comeet.id is "comeet"');
   else fail(`comeet.id is ${JSON.stringify(comeet.id)}`);
 
-  // detect: explicit api: careers-api URL is honoured (and the secret token is
-  // redacted from the informational DetectHit url).
   const apiUrl = 'https://www.comeet.co/careers-api/2.0/company/30.005/positions?token=ABC123';
   const apiHit = comeet.detect({ name: 'Spark Hire', api: apiUrl, careers_url: 'https://www.comeet.com/jobs/spark-hire/30.005' });
   if (apiHit && apiHit.url === 'https://www.comeet.co/careers-api/2.0/company/30.005/positions?token=REDACTED') {
@@ -24,14 +21,12 @@ try {
     fail(`comeet.detect() api: → ${JSON.stringify(apiHit)}`);
   }
 
-  // the DetectHit url must not leak the real token (it may be logged)
   if (apiHit && !apiHit.url.includes('ABC123')) {
     pass('comeet.detect() does not leak the real token in the DetectHit url');
   } else {
     fail(`comeet.detect() leaked the token: ${JSON.stringify(apiHit)}`);
   }
 
-  // detect: full careers-api URL pasted into careers_url is also accepted
   const cuHit = comeet.detect({ name: 'X', careers_url: apiUrl });
   if (cuHit && cuHit.url === 'https://www.comeet.co/careers-api/2.0/company/30.005/positions?token=REDACTED') {
     pass('comeet.detect() accepts a careers-api URL in careers_url');
@@ -39,8 +34,6 @@ try {
     fail(`comeet.detect() careers_url → ${JSON.stringify(cuHit)}`);
   }
 
-  // detect: the Comeet-hosted careers page is claimed; fetch() reads the token
-  // from it (tests/providers/comeet-careers-page.test.mjs covers that path).
   const pageHit = comeet.detect({ name: 'X', careers_url: 'https://www.comeet.com/jobs/spark-hire/30.005' });
   if (pageHit && pageHit.url === 'https://www.comeet.com/jobs/spark-hire/30.005') {
     pass('comeet.detect() claims a www.comeet.com/jobs/<slug>/<uid> careers page');
@@ -60,21 +53,18 @@ try {
     fail('comeet.detect() should treat non-string url fields as missing');
   }
 
-  // SSRF: comeet.co in the PATH (not host) must not be detected.
   if (comeet.detect({ name: 'Spoof', api: 'https://evil.example/www.comeet.co/careers-api/2.0/company/x/positions' }) === null) {
     pass('comeet.detect() rejects path-spoofed URLs');
   } else {
     fail('comeet.detect() must NOT misdetect path-spoofed URLs');
   }
 
-  // SSRF: the wrong comeet host (www.comeet.com, the hosted-page origin) is rejected.
   if (comeet.detect({ name: 'Spoof', api: 'https://www.comeet.com/careers-api/2.0/company/x/positions?token=y' }) === null) {
     pass('comeet.detect() pins to www.comeet.co (rejects www.comeet.com)');
   } else {
     fail('comeet.detect() must pin to www.comeet.co');
   }
 
-  // parseComeetResponse — top-level array (real shape, confirmed live)
   const sample = [
     {
       name: 'AI Engineer',
@@ -114,9 +104,6 @@ try {
     fail(`row 1 = ${JSON.stringify(jobs[1])}`);
   }
 
-  // Empty vs broken (ADDING_A_PROVIDER.md "Defensive parsing"): only the
-  // documented container, present and empty, is an empty board. Any other body
-  // throws, naming the keys (or the type) it got.
   {
     const emptyBoard = parseComeetResponse([], 'X');
     if (Array.isArray(emptyBoard) && emptyBoard.length === 0) pass('parseComeetResponse returns [] for []');
@@ -136,13 +123,10 @@ try {
     if (brokenOk) pass('parseComeetResponse throws, naming what it got, for a body that is not a board');
   }
 
-  // a location already containing "Remote" must not get a duplicate suffix
   const noDup = parseComeetResponse([{ name: 'R', url_active_page: 'https://www.comeet.com/jobs/x/r', location: { name: 'Remote, EMEA', is_remote: true } }], 'X');
   if (noDup[0]?.location === 'Remote, EMEA') pass('parseComeetResponse does not double-append Remote');
   else fail(`expected "Remote, EMEA", got ${JSON.stringify(noDup[0]?.location)}`);
 
-  // malformed members (null / non-object / whitespace-only name) must neither
-  // throw nor slip through: a row needs a non-empty trimmed title AND a url.
   const dirty = [
     null,
     'not an object',

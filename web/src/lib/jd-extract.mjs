@@ -1,12 +1,6 @@
 /**
- * The words of a PDF or a Word file. Nothing here writes a file, and nothing in the document is run.
- *
- *   .pdf   pdf.js, in a Node process of its own (web/scripts/jd-pdf-text.mjs) with a small heap: it
- *          parses on the thread that calls it, so only another process can be stopped in the middle.
- *   .docx  A reader for the entries of the ZIP that hold the text, inflated no further than a limit. No
- *          other entry is opened and none is written to disk, so its paths, links and macros do nothing.
- *
- * Only for the server: node:zlib and node:child_process.
+ * The words of a PDF or a Word file. Only for the server. Nothing here writes a file, and nothing in the document is run.
+ * pdf.js parses on the thread that calls it, so it gets a Node process of its own (web/scripts/jd-pdf-text.mjs) that can be stopped.
  */
 
 import { execFile } from "node:child_process";
@@ -16,17 +10,15 @@ import { crc32, inflateRawSync } from "node:zlib";
 import { resolveCodeRoot } from "./core/code-root.mjs";
 import { extractPdfText } from "./pdf-text.mjs";
 
-/** The longest post I keep, in characters: MAX_PASTED_JD_CHARS in capture-jd.mjs. */
+/** In characters. The same as MAX_PASTED_JD_CHARS in capture-jd.mjs. */
 export const MAX_JD_CHARS = 200_000;
-/** word/document.xml larger than this is not a job description. */
 export const MAX_DOCX_XML_BYTES = 8 * 1024 * 1024;
-/** A .docx has a few dozen entries; a central directory past this is refused. */
+/** A .docx has a few dozen entries. */
 export const MAX_ZIP_ENTRIES = 5_000;
-/** The CV upload's page cap. A posting is a few pages. */
+/** A posting is a few pages. */
 export const MAX_PDF_PAGES = 30;
-/** pdf.js is given this long before its process is killed and the upload refused. */
 const PDF_TIMEOUT_MS = 20_000;
-/** The PDF reader's heap, in MiB: a hostile file runs out here, not in the server. */
+/** In MiB. A hostile file runs out of memory here, not in the server. */
 const PDF_HEAP_MB = 256;
 
 const PASTE = "Paste the posting text instead.";
@@ -37,18 +29,12 @@ const TOO_LONG = `That file holds more than ${MAX_JD_CHARS.toLocaleString("en-US
 /** @param {string} error @returns {{ ok: false, error: string }} */
 const fail = (error) => ({ ok: false, error });
 
-/* ── ZIP ──────────────────────────────────────────────────────────────────── */
-
 const EOCD_SIG = 0x06054b50;
 const CEN_SIG = 0x02014b50;
 const LOC_SIG = 0x04034b50;
 
 /**
- * Whether the end record at `at` points to a directory that is there: one to
- * MAX_ZIP_ENTRIES records, each starting with its signature, that fill the
- * directory exactly and end before the record. Layout only; what the records
- * say is checked once a candidate is chosen. Each candidate walks at most
- * MAX_ZIP_ENTRIES records.
+ * Whether the end record at `at` points to a directory that is there and fills its place exactly. Only the layout is checked.
  *
  * @param {Buffer} buf
  * @param {number} at
@@ -72,18 +58,9 @@ function directoryFits(buf, at) {
  */
 
 /**
- * Read one named entry out of a ZIP archive held in memory.
- *
- * Goes through the central directory, the archive's own index, because a local
- * header may carry zeroed sizes (streamed ZIPs, which Word writes). Every
- * offset is bounds-checked against the buffer before it is read. The entry is
- * refused, never guessed at, when it is:
- *   - encrypted, ZIP64, or compressed with anything but stored or deflate;
- *   - named twice in the directory, so two readers could see different text;
- *   - declared larger than `maxBytes` (checked before inflating), or inflates
- *     past its declared size (inflateRawSync stops at maxOutputLength);
- *   - a different file in its local header than in the directory;
- *   - failing its CRC-32.
+ * One named entry of a ZIP archive held in memory. It is found through the central directory, because a local header may
+ * carry sizes of zero (Word writes those). A damaged, encrypted, ZIP64 or oversized entry is refused, never guessed at, and
+ * so is a name that stands twice in the directory: two readers could see different text.
  *
  * @param {Uint8Array} bytes
  * @param {string} wanted  Entry name, e.g. "word/document.xml".
@@ -94,10 +71,8 @@ export function readZipEntry(bytes, wanted, { maxBytes = MAX_DOCX_XML_BYTES } = 
   if (!(bytes instanceof Uint8Array) || bytes.length < 22) return { ok: false, reason: "not-zip" };
   const buf = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 
-  // The EOCD is last, but a trailing comment can push it up to 64 KiB back,
-  // and the comment can hold the same four signature bytes. A candidate is
-  // taken only when its directory's layout holds (directoryFits). Failing
-  // that, the last candidate is kept, and the archive is called damaged.
+  // The end record is last, but a comment of up to 64 KiB can follow it and hold the same four signature bytes.
+  // Without a candidate whose directory fits, the last one is kept and the archive is called damaged.
   let eocd = -1;
   for (let i = buf.length - 22, floor = Math.max(0, buf.length - 22 - 0xffff); i >= floor; i--) {
     if (buf.readUInt32LE(i) !== EOCD_SIG || i + 22 + buf.readUInt16LE(i + 20) > buf.length) continue;
@@ -112,7 +87,7 @@ export function readZipEntry(bytes, wanted, { maxBytes = MAX_DOCX_XML_BYTES } = 
   const total = buf.readUInt16LE(eocd + 10);
   const dirSize = buf.readUInt32LE(eocd + 12);
   const dirStart = buf.readUInt32LE(eocd + 16);
-  // Multi-disk and ZIP64 archives are not documents a word processor writes.
+  // Multi-disk or ZIP64: no word processor writes those.
   if (buf.readUInt16LE(eocd + 4) !== 0 || buf.readUInt16LE(eocd + 6) !== 0 || buf.readUInt16LE(eocd + 8) !== total) return { ok: false, reason: "unsupported" };
   if (total === 0xffff || dirStart === 0xffffffff || dirSize === 0xffffffff) return { ok: false, reason: "unsupported" };
   if (total > MAX_ZIP_ENTRIES) return { ok: false, reason: "unsupported" };
@@ -140,8 +115,7 @@ export function readZipEntry(bytes, wanted, { maxBytes = MAX_DOCX_XML_BYTES } = 
     }
     p = next;
   }
-  // The records must fill the directory exactly: one hidden past the declared
-  // count (a second word/document.xml, say) would escape the duplicate check.
+  // A record hidden past the declared count (a second word/document.xml) would escape the check for duplicates.
   if (p !== dirEnd) return { ok: false, reason: "corrupt" };
   if (!found) return { ok: false, reason: "missing" };
 
@@ -165,8 +139,7 @@ export function readZipEntry(bytes, wanted, { maxBytes = MAX_DOCX_XML_BYTES } = 
     data = Buffer.from(raw);
   } else {
     try {
-      // One byte of headroom: an entry that inflates past its declared size
-      // stops here, at most maxBytes + 1 bytes in, and fails the length check.
+      // One byte more than declared: an entry that inflates past its size stops here and fails the length check.
       data = inflateRawSync(raw, { maxOutputLength: size + 1 });
     } catch {
       return { ok: false, reason: "corrupt" };
@@ -176,9 +149,7 @@ export function readZipEntry(bytes, wanted, { maxBytes = MAX_DOCX_XML_BYTES } = 
   return { ok: true, data };
 }
 
-/* ── WordprocessingML ─────────────────────────────────────────────────────── */
-
-/** XML 1.0's Char production: what a character reference may name. */
+/** XML 1.0's Char production. */
 function isXmlChar(n) {
   return n === 0x9 || n === 0xa || n === 0xd || (n >= 0x20 && n <= 0xd7ff) || (n >= 0xe000 && n <= 0xfffd) || (n >= 0x10000 && n <= 0x10ffff);
 }
@@ -186,10 +157,8 @@ function isXmlChar(n) {
 const NAMED = { lt: "<", gt: ">", quot: '"', apos: "'", amp: "&" };
 
 /**
- * The five predefined entities and numeric character references, in one pass,
- * so a decoded "&" can never start a second entity ("&amp;lt;" stays "&lt;").
- * A reference to anything XML does not allow as a character (above U+10FFFF, a
- * surrogate, NUL, most C0 controls) is dropped instead of thrown on.
+ * All in one pass, so a decoded "&" cannot start a second entity ("&amp;lt;" stays "&lt;").
+ * A reference to something XML does not allow as a character is dropped.
  */
 function decodeXmlEntities(s) {
   return s.replace(/&(?:(lt|gt|quot|apos|amp)|#[xX]([0-9a-fA-F]+)|#([0-9]+));/g, (_, name, hex, dec) => {
@@ -200,26 +169,16 @@ function decodeXmlEntities(s) {
 }
 
 /**
- * An XML comment or CDATA section (skipped as a whole), the start of a run
- * (`<w:t>`, whose text readRun reads), the inline tab and breaks (`<w:cr/>` is
- * a line break like `<w:br/>`), the three closing tags that carry structure,
- * and the two containers whose contents are not text: `<w:tabs>` (tab stop
- * settings, each one a `<w:tab>`) and `<mc:Fallback>` (a second copy of a text
- * box for older readers). XML allows whitespace before a tag's ">". Each
- * alternative stops at the next "<" or ">", so a document full of unclosed
- * tags is still read in linear time.
+ * What docxXmlToText stops at. `<w:tabs>` holds tab settings and `<mc:Fallback>` a second copy of a text box: neither is text.
+ * XML allows whitespace before a tag's ">". Each alternative stops at the next "<" or ">", so unclosed tags are read in linear time.
  */
 const DOCX_TOKEN = /(<!--|<!\[CDATA\[)|(<w:t)(?:[ \t\r\n]([^<>]*))?>|<w:(tab|br|cr)\b[^<>]*>|<\/w:(p|tc|tr)[ \t\r\n]*>|<(\/?)(w:tabs|mc:Fallback)\b([^<>]*)>/g;
 
 const RUN_END = /<\/w:t[ \t\r\n]*>/y;
 
 /**
- * The text of a run, read from just past its start tag: character data with
- * its references resolved, a CDATA section as it stands, a comment skipped.
- * Returns the text and where reading goes on; text is null when other markup
- * comes before the end tag, and that markup is read next. end means an
- * unterminated comment or CDATA section, or no markup at all, runs to the end
- * of the document. Each character is looked at once.
+ * The text of a run, from just past its start tag. text is null when other markup comes before the end tag: that is read next.
+ * end: a comment, a CDATA section or the run itself never closes.
  *
  * @param {string} source
  * @param {number} from
@@ -247,27 +206,12 @@ function readRun(source, from) {
   }
 }
 
-/** What each structural token contributes to the plain text. */
 const DOCX_SEPARATOR = { tab: "\t", br: "\n", cr: "\n", p: "\n", tc: "\t", tr: "\n" };
 
 /**
- * WordprocessingML -> plain text.
- *
- * Reads the text OUT of `<w:t>` runs rather than stripping tags off the whole
- * document: only what the format says is text becomes text, so markup that a
- * single tag-stripping pass would leave behind cannot ride along into the
- * saved file and the evaluation. Deleted revisions (`<w:delText>`) and field
- * codes (`<w:instrText>`) are not runs and are not read.
- *
- * A CDATA section in a run is text as it stands; references are resolved
- * only in ordinary character data.
- *
- * Structure is kept because it separates one requirement from the next:
- * paragraph and row ends become newlines, tabs and cell ends become tabs.
- *
- * One pass, building the text as it goes. Past `maxChars` it stops and
- * returns null, so a document of millions of tiny runs is never held as
- * anything larger than the text it would be refused for.
+ * WordprocessingML -> plain text. It reads the text out of `<w:t>` runs and does not strip tags: markup that one stripping
+ * pass leaves behind would reach the saved file. Deleted revisions (`<w:delText>`) and field codes are not runs.
+ * It stops past `maxChars`, so millions of tiny runs are never held in memory.
  *
  * @param {string} xml
  * @param {{ maxChars?: number }} [options]
@@ -275,15 +219,14 @@ const DOCX_SEPARATOR = { tab: "\t", br: "\n", cr: "\n", p: "\n", tc: "\t", tr: "
  */
 export function docxXmlToText(xml, { maxChars = Infinity } = {}) {
   let out = "";
-  let tabStops = 0; // inside <w:tabs>: a <w:tab> there is a setting, not a tab
-  let fallback = 0; // inside <mc:Fallback>: a copy of text read from mc:Choice
+  let tabStops = 0; // inside <w:tabs>, where a <w:tab> is a setting
+  let fallback = 0; // inside <mc:Fallback>, a copy of what mc:Choice holds
   let paragraphEnd = false;
   const source = String(xml ?? "");
   const token = new RegExp(DOCX_TOKEN.source, "g");
   for (let m = token.exec(source); m; m = token.exec(source)) {
     const [, skip, run, runAttrs, inline, close, slash, container, attrs] = m;
-    // A comment, or a CDATA section outside a run, is not text. Jump past it,
-    // so no character is scanned twice; an unterminated one ends the text.
+    // Not text. An unterminated one ends the text.
     if (skip) {
       const end = source.indexOf(skip === "<!--" ? "-->" : "]]>", token.lastIndex);
       if (end === -1) break;
@@ -296,8 +239,7 @@ export function docxXmlToText(xml, { maxChars = Infinity } = {}) {
       const read = readRun(source, token.lastIndex);
       if (read.end) break;
       token.lastIndex = read.next;
-      // Markup inside the run: none of it is read as text, and the tokens
-      // from that markup on are read as usual.
+      // None of the markup inside a run is text. It is read as usual from there on.
       if (read.text === null) continue;
       text = read.text;
     }
@@ -310,8 +252,7 @@ export function docxXmlToText(xml, { maxChars = Infinity } = {}) {
     }
     if (fallback) continue;
     if (inline === "tab" && tabStops) continue;
-    // Every table cell wraps its text in a <w:p> of its own. Inside a table the
-    // cell and row ends are the separators, so the paragraph is not a line too.
+    // A table cell wraps its text in a <w:p>, and the cell and row ends separate already.
     if (paragraphEnd && close !== "tc" && close !== "tr") out += "\n";
     paragraphEnd = close === "p";
     if (paragraphEnd) continue;
@@ -322,30 +263,20 @@ export function docxXmlToText(xml, { maxChars = Infinity } = {}) {
   return tidy(out);
 }
 
-/** The WordprocessingML namespace, transitional and strict. */
+/** Transitional and strict. */
 const WORD_NS = new Set(["http://schemas.openxmlformats.org/wordprocessingml/2006/main", "http://purl.oclc.org/ooxml/wordprocessingml/main"]);
 
 /**
- * What the namespace check reads: a comment or CDATA section (skipped whole),
- * or the name that opens a start tag, whose attributes NS_ATTRIBUTE then reads
- * one at a time, so a declaration quoted in the text of the posting is not
- * taken for one. A name is any run up to a delimiter, since XML names need not
- * be ASCII. Whitespace is XML's own (space, tab, CR, LF), not JavaScript's
- * `\s`, which also matches characters XML allows in names, such as U+FEFF. An
- * attribute value never holds "<", so no step reads past the next "<" and the
- * scan is linear; attributes are read in a loop, not by one repeated group,
- * which a tag of a million attributes would overflow.
+ * A comment or CDATA section (skipped whole), or the name that opens a start tag. Only the attributes after that name are
+ * read, so a declaration quoted in the text is not taken for one. NS_ATTRIBUTE reads them in a loop: one repeated group would
+ * overflow on a tag with a million. JavaScript's `\s` also matches characters that XML allows in names, such as U+FEFF.
  */
 const NS_MARKUP = /<!--|<!\[CDATA\[|<[^ \t\r\n<>!?\/"'=][^ \t\r\n<>\/"'=]*/g;
 const NS_ATTRIBUTE = /[ \t\r\n]+([^ \t\r\n<>\/"'=]+)[ \t\r\n]*=[ \t\r\n]*(?:"([^"<]*)"|'([^'<]*)')/y;
 
 /**
- * Whether the document binds the WordprocessingML namespace to a prefix other
- * than `w`, or as the default namespace. Only the declarations are checked;
- * prefixes are not resolved. A value is compared once its references are
- * resolved, as XML compares namespace names. Comments and CDATA sections are
- * skipped the way docxXmlToText skips them, so a declaration there declares
- * nothing, and only attributes of start tags are declarations.
+ * Whether the document binds the WordprocessingML namespace to a prefix other than `w`, or as the default.
+ * References in a value are resolved first, as XML compares namespace names.
  *
  * @param {string} xml
  */
@@ -359,8 +290,6 @@ function otherWordPrefix(xml) {
       markup.lastIndex = end + 3;
       continue;
     }
-    // A start tag's attributes, one after another, up to the first thing that
-    // is not one. The scan goes on from there.
     attribute.lastIndex = markup.lastIndex;
     for (let a = attribute.exec(xml); a; a = attribute.exec(xml)) {
       markup.lastIndex = attribute.lastIndex;
@@ -382,11 +311,8 @@ const DOCX_REFUSALS = {
 };
 
 /**
- * An OOXML part is UTF-8 or UTF-16 (ECMA-376 Part 2). Word writes UTF-8, but
- * other tools may write UTF-16, which read as UTF-8 has no text in it. The
- * encoding is told from the byte order mark, or from how "<?" is encoded when
- * there is none (XML 1.0, Appendix F). The bytes are already within the XML
- * cap, which readZipEntry checks before inflating.
+ * An OOXML part is UTF-8 or UTF-16 (ECMA-376 Part 2): told from the byte order mark, or from how "<?" is encoded when there
+ * is none (XML 1.0, Appendix F).
  *
  * @param {Buffer} data
  */
@@ -395,13 +321,12 @@ function decodeXml(data) {
   const be = (data[0] === 0xfe && data[1] === 0xff) || (data[0] === 0x00 && data[1] === 0x3c && data[2] === 0x00 && data[3] === 0x3f);
   if (!le && !be) return data.toString("utf8");
   const bom = data[0] === 0xff || data[0] === 0xfe ? 2 : 0;
-  // Whole code units only; Buffer has no big-endian decoder, so swap a copy.
+  // Whole code units only. Buffer has no big-endian decoder, so a copy is swapped.
   const units = Buffer.from(data.subarray(bom, bom + ((data.length - bom) & ~1)));
   return (be ? units.swap16() : units).toString("utf16le");
 }
 
 /**
- * The text of one part of the document, or why it cannot be read.
  * @param {Uint8Array} bytes
  * @param {string} name
  * @returns {Extracted}
@@ -410,24 +335,22 @@ function docxPart(bytes, name) {
   const entry = readZipEntry(bytes, name);
   if (!entry.ok) return fail(DOCX_REFUSALS[entry.reason]);
   const xml = decodeXml(entry.data);
-  // docxXmlToText reads the w: prefix Word writes. A file that binds the
-  // WordprocessingML namespace to any other prefix, or as the default, would
-  // lose those elements' text, even with w: text beside it, so it is refused.
+  // docxXmlToText reads only the prefix w:, so the text under any other prefix would be lost without a word.
   if (otherWordPrefix(xml)) return fail(DOCX_REFUSALS.unsupported);
-  // Tidying only shortens text, and not by half for anything but padding.
+  // Tidying shortens text, but by half only when it is padding.
   const text = docxXmlToText(xml, { maxChars: MAX_JD_CHARS * 2 });
   return text === null ? fail(TOO_LONG) : { ok: true, text };
 }
 
 /**
- * The headers of the pages first, because a CV often has the name, the email and the phone there.
+ * The headers of the pages come first: a CV often has the name, the email and the phone there.
  * @param {Uint8Array} bytes
  * @returns {Extracted}
  */
 export function extractDocx(bytes) {
   const body = docxPart(bytes, "word/document.xml");
   if (!body.ok) return body;
-  // A CV that is a picture can have a header with words. It is still a picture, and that has to be said.
+  // A CV that is a picture can have a header with words. It has to be called a picture all the same.
   if (!body.text) return fail(`That .docx has no readable text in it. ${PASTE}`);
   const headers = new Set(); // the first page often repeats the header of the others
   for (const n of [1, 2, 3]) {
@@ -438,13 +361,9 @@ export function extractDocx(bytes) {
   return finish([...headers, body.text].join("\n\n"), "");
 }
 
-/* ── PDF ──────────────────────────────────────────────────────────────────── */
-
 const JD_PDF = {
   maxPages: MAX_PDF_PAGES,
-  // A bound on the raw text, which carries a separator after every item and a
-  // blank line after every page. finish() applies the exact cap once it is
-  // tidied, so a posting right at the cap is not refused for its separators.
+  // The raw text has a separator after every item and a blank line after every page. finish() applies the exact limit.
   maxChars: MAX_JD_CHARS * 2,
   messages: {
     tooManyPages: `That PDF has more than ${MAX_PDF_PAGES} pages. Upload just the job description, or paste its text.`,
@@ -459,8 +378,7 @@ const PDF_TIMEOUT = `That PDF took too long to read. ${PASTE}`;
 const PDF_MESSAGES = new Set(Object.values(JD_PDF.messages));
 
 /**
- * The PDF read itself, in this process. Only web/scripts/jd-pdf-text.mjs calls
- * it, from the child extractPdf starts, and the tests, through the loader seam.
+ * The PDF read itself, in this process. Only for web/scripts/jd-pdf-text.mjs, the child that extractPdf starts, and the tests.
  *
  * @param {Uint8Array} bytes
  * @param {{ load?: () => Promise<{ getDocument: Function }> }} [options]  Test seam.
@@ -471,8 +389,7 @@ export async function readPdf(bytes, { load } = {}) {
     const text = await extractPdfText(bytes, { ...JD_PDF, ...(load ? { load } : {}) });
     return finish(text, JD_PDF.messages.noText);
   } catch (error) {
-    // pdf.js has more failure types than the two it names; any other one is
-    // still a PDF this upload cannot read.
+    // pdf.js has more failure types than the two it names.
     const message = error instanceof Error && PDF_MESSAGES.has(error.message) ? error.message : JD_PDF.messages.invalid;
     return fail(message);
   }
@@ -484,12 +401,8 @@ function pdfScript() {
 }
 
 /**
- * A PDF's text, read in a child Node process that is killed past `timeoutMs`
- * and whose heap is capped at PDF_HEAP_MB. The bytes go in on stdin and one
- * JSON answer comes back on stdout. That answer is checked again here: only a
- * known refusal message is passed on, and text goes through the same tidy and
- * length check as any other file. A crash, a kill or anything unreadable is
- * "could not be read".
+ * A PDF's text, read in a child Node process with a time limit and a small heap. The bytes go in on stdin and one line of
+ * JSON comes back on stdout.
  *
  * @param {Uint8Array} bytes
  * @param {{ timeoutMs?: number, script?: string }} [options]  Test seams.
@@ -497,7 +410,7 @@ function pdfScript() {
  */
 export function extractPdf(bytes, { timeoutMs = PDF_TIMEOUT_MS, script = pdfScript() } = {}) {
   if (!existsSync(/* turbopackIgnore: true */ script)) return Promise.resolve(fail(JD_PDF.messages.unavailable));
-  // The server's own NODE_OPTIONS (an inspector, a larger heap) is not the reader's.
+  // The server's own NODE_OPTIONS (an inspector, a larger heap) are not for the reader.
   const env = { ...process.env };
   delete env.NODE_OPTIONS;
   return new Promise((resolve) => {
@@ -514,15 +427,14 @@ export function extractPdf(bytes, { timeoutMs = PDF_TIMEOUT_MS, script = pdfScri
         resolve(readPdfAnswer(stdout));
       },
     );
-    // A child that exits before reading all of stdin closes the pipe: the
-    // callback above reports that, so the write error is not news.
+    // A child that exits before it has read all of stdin closes the pipe. The callback above reports that.
     child.stdin?.on("error", () => {});
     child.stdin?.end(Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength));
   });
 }
 
 /**
- * The child's one line of JSON, trusted no further than this file's own words.
+ * The child has read a hostile file: only a refusal in this file's own words is passed on, and its text is checked again.
  * @param {string} stdout
  * @returns {Extracted}
  */
@@ -538,27 +450,19 @@ function readPdfAnswer(stdout) {
   return fail(JD_PDF.messages.invalid);
 }
 
-/* ── Tidying ──────────────────────────────────────────────────────────────── */
-
-/**
- * Line endings, page breaks, stray controls, trailing spaces and runs of blank
- * lines tidied.
- * @param {string} raw
- */
+/** @param {string} raw */
 function tidy(raw) {
   return raw
     .replace(/\r\n?/g, "\n")
     .replace(/\f/g, "\n\n")
     .replace(/[\u0000-\u0008\u000b\u000e-\u001f\u007f]/g, "")
-    // Only from the start of a run: tried at every space of a long run that
-    // ends in text, the plain pattern rescans the rest of it each time.
+    // Only from the start of a run: tried at every space, a long run that ends in text takes quadratic time.
     .replace(/(?<![ \t])[ \t]+\n/g, "\n")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
 }
 
 /**
- * Tidied, then refused when empty or too long to store.
  * @param {string} raw
  * @param {string} emptyMessage
  * @returns {Extracted}

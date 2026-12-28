@@ -1,8 +1,6 @@
-// Taleo Enterprise Edition single-company adapter for `tracked_companies:`.
-// Users point it at the canonical public section URL
-// `https://<tenant>.taleo.net/careersection/<section>/jobsearch.ftl`; the
-// provider fetches that shell first, then replays its anonymous
-// `POST /careersection/rest/jobboard/searchjobs` request.
+// Taleo Enterprise Edition, the board of one employer at https://<tenant>.taleo.net/careersection/<section>/jobsearch.ftl.
+// That page gives the portal number and the names of the columns. The jobs come from the request the page itself makes,
+// without a sign-in: POST /careersection/rest/jobboard/searchjobs.
 // @ts-check
 /** @typedef {import('./_types.js').Provider} Provider */
 
@@ -16,8 +14,6 @@ const TALEO_BUSINESS_EDITION_HOST = 'tre.taleo.net';
 const SECTION_RE = /^\/careersection\/([a-z0-9._-]+)\/(?:jobsearch|joblist|jobdetail)\.ftl$/i;
 const DEFAULT_MAX_PAGES = 100;
 const MAX_PAGES_CAP = 1000;
-const DEFAULT_DETAIL_LIMIT = 25;
-const MAX_DETAIL_LIMIT = 100;
 const INTER_PAGE_DELAY_MS = 200;
 
 function safeEncode(value) {
@@ -59,13 +55,7 @@ function resolveBoard(entry) {
   return null;
 }
 
-/**
- * Taleo's location column sometimes carries the raw JSON-encoded array the
- * UI groups multi-location postings from (e.g. `["AB-Calgary"]` or
- * `["AB-Calgary","AB-Edmonton"]`) instead of plain text. Detect that shape
- * and join it into readable text; anything else (including a genuinely
- * plain string) passes through unchanged.
- */
+/** Some boards give the places as JSON in a text: `["AB-Calgary","AB-Edmonton"]`. */
 function parseLocationField(value) {
   if (typeof value === 'string') {
     const trimmed = value.trim();
@@ -176,50 +166,6 @@ export function parseTaleoResponse(json, board, headings, company) {
   return out;
 }
 
-function detailLimit(entry) {
-  const value = Number(entry.detailLimit);
-  return Number.isInteger(value) && value > 0
-    ? Math.min(value, MAX_DETAIL_LIMIT)
-    : DEFAULT_DETAIL_LIMIT;
-}
-
-function decodeDetail(value) {
-  if (typeof value !== 'string' || !value.trim()) return '';
-  let decoded = value;
-  if (/%[0-9a-f]{2}/i.test(decoded)) {
-    try { decoded = decodeURIComponent(decoded); } catch { /* keep the original text */ }
-  }
-  return htmlToText(decoded);
-}
-
-function findJobPosting(node) {
-  if (Array.isArray(node)) {
-    for (const item of node) {
-      const found = findJobPosting(item);
-      if (found) return found;
-    }
-    return null;
-  }
-  if (!node || typeof node !== 'object') return null;
-  const type = node['@type'];
-  if (type === 'JobPosting' || (Array.isArray(type) && type.includes('JobPosting'))) return node;
-  if (node['@graph']) return findJobPosting(node['@graph']);
-  return null;
-}
-
-/** Extract the public JobPosting description embedded in Taleo detail HTML. */
-export function parseTaleoDetail(html) {
-  if (typeof html !== 'string') return '';
-  for (const match of html.matchAll(/<script\b[^>]*type\s*=\s*["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi)) {
-    try {
-      const posting = findJobPosting(JSON.parse(match[1]));
-      const description = decodeDetail(posting?.description);
-      if (description) return description;
-    } catch { /* another JSON-LD block may still be usable */ }
-  }
-  return '';
-}
-
 function buildSearchUrl(board, portal) {
   const url = new URL(`https://${board.url.hostname}/careersection/rest/jobboard/searchjobs`);
   url.searchParams.set('lang', extractLang(board.url));
@@ -258,7 +204,8 @@ export default {
     const apiUrl = buildSearchUrl(board, portal);
     const all = [];
     const probing = Number.isInteger(ctx.maxPages) && ctx.maxPages > 0;
-    for (let page = 1; page <= maxPages; page++) {
+    let page = 1;
+    for (; page <= maxPages; page++) {
       if (page > 1) await sleep(INTER_PAGE_DELAY_MS, ctx);
       let json;
       try {
@@ -282,30 +229,14 @@ export default {
       const total = rawTotal == null || (typeof rawTotal === 'string' && !rawTotal.trim())
         ? Number.NaN
         : Number(rawTotal);
-      // Terminate once nothing came back, or once we have accumulated at least
-      // as many rows as the source's own reported total. A page returning
-      // fewer rows than the assumed/reported pageSize is NOT a reliable
-      // end-of-results signal — some Taleo boards return uneven page sizes
-      // (e.g. 14 rows on page 1, 16 on page 2) — so that is deliberately not
-      // a termination condition here. The `maxPages` loop bound above is the
-      // safety net when `total` is missing or not a usable number.
+      // A short page is not the end: some boards give 14 rows and then 16. Without a usable total only max_pages ends the walk.
       if (!rawCount || (Number.isFinite(total) && all.length >= total)) break;
     }
 
-    // Health probes are deliberately list-only. Normal scans enrich a bounded
-    // prefix so a very large board cannot trigger an unbounded request fanout.
-    if (entry.fetchDetails === true && !probing) {
-      const jobs = all.slice(0, detailLimit(entry));
-      for (let i = 0; i < jobs.length; i++) {
-        if (i > 0) await sleep(INTER_PAGE_DELAY_MS, ctx);
-        try {
-          const detailHtml = await fetchTextWithRetry(ctx, jobs[i].url, { redirect: 'error' });
-          const description = parseTaleoDetail(detailHtml);
-          if (description) jobs[i].description = description;
-        } catch {
-          // Detail enrichment is best-effort. Keep the parsed listing row.
-        }
-      }
+    // No break ended the walk, so more may follow.
+    if (page > maxPages && !probing) {
+      console.error(`⚠️  taleo: ${entry.name} truncated at max_pages=${maxPages} (${all.length} jobs) — raise max_pages on this entry for more`);
+      markTruncated(all, 'page-cap', { fetched: all.length });
     }
     return all;
   },

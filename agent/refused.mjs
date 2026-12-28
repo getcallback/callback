@@ -1,7 +1,4 @@
-/**
- * The places whose rules keep software out: the `refused` list in sources.yml, and nowhere else. The person
- * opens those links. I never do, whichever part of me would be the one to open it.
- */
+/** The places whose rules keep software out: the `refused` list in sources.yml, and nowhere else. The person opens those links. I never do, whichever part of me would be the one to open it. */
 import { readFileSync } from 'node:fs';
 import { loadYaml } from '../engine/lib/yaml-document.mjs';
 import { robotsAllows } from '../engine/robots-check.mjs';

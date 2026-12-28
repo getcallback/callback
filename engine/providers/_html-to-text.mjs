@@ -1,44 +1,15 @@
 // @ts-check
-// Shared HTML → plain-text pipeline for providers whose payloads embed
-// description markup. Greenhouse's contentToText was the first instance;
-// this is the extracted form so later providers cannot grow a divergent
-// copy — same rationale that produced _html-entities when entity decoders
-// drifted across four files.
+// HTML to plain text, for every provider whose jobs come with markup.
 import { decodeEntities } from './_html-entities.mjs';
 
-// A tag ends at an unquoted `>`. Attribute values may contain angle brackets,
-// so the common `<[^>]+>` shortcut can stop midway through a tag and expose
-// the remaining attributes as description text. Requiring content between the
-// brackets preserves a literal `<>`, as the old matcher did.
-//
-// A tag also has to START like one: `<` followed by a letter, `/`, `!` or `?`,
-// the only openers an HTML tokenizer reads as markup. Without that, every
-// strip after a decode read prose as a tag: a JD saying `teams of &lt;10
-// engineers` decoded to `<10 engineers`, and everything from there to the
-// next `>` (a `&gt;150k` paragraphs later) was deleted, sponsorship sentence
-// included. `<script`, `</p`, `<!--` still match, so double-encoded active
-// markup stays inert.
-//
-// The unquoted part of a tag body excludes `<` as well as `>` and quotes. An
-// unquoted `<` never occurs inside a real tag, and allowing it lets a text
-// with many openers and no closing `>` (`'<script '.repeat(10000)`) backtrack
-// quadratically: every opener rescans the whole rest of the input, which
-// takes seconds on a full JD body.
+// A tag starts with `<` and a letter, `/`, `!` or `?`: "teams of <10 engineers" is text. It ends at an unquoted `>`,
+// because an attribute can hold one. No unquoted `<` inside: a text with many openers and no `>` would take seconds.
 export const HTML_TAG_RE = /<(?=[a-z/!?])(?:[^<>"']|"[^"]*"|'[^']*')+>/gi;
-// The opener of a <script> or <style> block. Its body, up to the closer, is
-// found with indexOf in stripMediaBlocks() below, not with a lazy regex.
 const HTML_MEDIA_OPEN_RE = /<(script|style)\b(?:[^<>"']|"[^"]*"|'[^']*')*>/gi;
 
 /**
- * Remove complete HTML comments (`<!-- ... -->`) in one linear pass.
- *
- * A comment body may hold an unquoted `<` (`<!-- salary < 100000 -->`), which
- * the tag body class above rejects, so comments are removed here first and
- * never reach HTML_TAG_RE. indexOf, not a lazy regex: `<!--[\s\S]*?-->` is
- * quadratic again on text with many `<!--` and no `-->`. An unterminated
- * `<!--` is left in place for the tag matcher and the final opener cleanup.
- *
- * Exported for avature.mjs, which reads a whole page.
+ * Comments go first: one can hold a `<` (`<!-- salary < 100000 -->`), which HTML_TAG_RE does not accept. With indexOf,
+ * because a pattern is slow on many `<!--` without an end. One that never ends stays for the later steps.
  *
  * @param {string} text
  * @returns {string}
@@ -58,17 +29,8 @@ export function stripHtmlComments(text) {
 }
 
 /**
- * Remove complete <script> and <style> blocks without a lazy regex.
- *
- * A lazy regex (`<(script|style)\b…>[\s\S]*?<\/\1\s*>`) is quadratic on text
- * with many openers and no closer, the same way `<!--[\s\S]*?-->` is above:
- * every opener scans the rest of the input for its closer and fails. 40,000
- * `<script>` openers took about a second. The blocks removed are the ones that
- * regex removed: an opener up to the first closer of its own kind at or after
- * the opener's end, case-insensitive, with whitespace allowed before the
- * closing `>`. The closers of each kind are listed once, and each opener looks
- * its closer up in that list, so the cost grows with the text, not with the
- * number of openers times the text.
+ * The same as the pattern `<(script|style)\b…>[\s\S]*?<\/\1\s*>`, which takes a second on many openers without a closer.
+ * Here the closers are listed once and looked up.
  *
  * @param {string} text
  * @returns {string}
@@ -81,7 +43,7 @@ function stripMediaBlocks(text) {
   for (let m = opener.exec(text); m; m = opener.exec(text)) {
     const close = firstAtOrAfter(closers[m[1].toLowerCase()], m.index + m[0].length);
     if (!close) {
-      // No block opens here; try the next position, as the regex would.
+      // No block starts here.
       opener.lastIndex = m.index + 1;
       continue;
     }
@@ -93,12 +55,7 @@ function stripMediaBlocks(text) {
 }
 
 /**
- * Every `</kind\s*>` in the text, in order, as start and end offsets.
- *
- * Matched case-insensitively on the text itself, as the lazy regex matched
- * its closer. Not on text.toLowerCase(): lower-casing can change the length
- * (`İ` becomes `i` and a combining dot), and every offset after it would then
- * point one character too far into the original text.
+ * Read from the text itself and not from text.toLowerCase(), which can change its length (`İ`) and move every position.
  *
  * @param {string} text
  * @param {string} kind - `script` or `style`
@@ -113,7 +70,6 @@ function closerSpans(text, kind) {
 }
 
 /**
- * The first span starting at or after `pos`, by binary search.
  * @param {Array<{start: number, end: number}>} spans
  * @param {number} pos
  */
@@ -129,19 +85,9 @@ function firstAtOrAfter(spans, pos) {
 }
 
 /**
- * `text.replace(/<(script|style)[^>]*>[\s\S]*?<\/\1>/gi, replacement)` (or, with
- * `wordBoundary`, the same pattern with `\b` after the name) in linear time,
- * with the same result on every input. Some providers strip their blocks with
- * exactly these rules, which are not stripMediaBlocks()'s: the opener ends at
- * its first `>` whatever the quotes say, and the closer allows no whitespace.
- *
- * At an opener the pattern reads up to the first `>` after the name, then up
- * to the first closer of the same kind (any case); if either is missing it
- * moves on one character. Each part has one way to match, so the outcome at an
- * opener is the next `>` and a closer lookup. The regex rescans the rest of
- * the text from every opener that has no `>` or no closer, which was
- * quadratic; here no `>` after an opener means none after any later one, and
- * closers are looked up by binary search.
+ * The same as `text.replace(/<(script|style)[^>]*>[\s\S]*?<\/\1>/gi, replacement)`, but fast on many openers without a
+ * closer. Other rules than stripMediaBlocks(): an opener ends at its first `>`, quoted or not, and a closer has no space
+ * in it. `wordBoundary` asks for the end of the name after `script` or `style`.
  *
  * @param {string} text
  * @param {string} replacement
@@ -153,8 +99,7 @@ export function replaceScriptStyleBlocks(text, replacement, { wordBoundary = fal
   const opener = new RegExp(`<(script|style)${wordBoundary ? '\\b' : ''}`, 'gi');
   let out = '';
   let from = 0;
-  // The first `>` at or after the last opener's name. Openers only move
-  // forward, so each stretch of text is searched for `>` once.
+  // The first `>` after the last opener. Openers only move on, so no part of the text is searched twice.
   let gt = -2;
   for (let m = opener.exec(text); m; m = opener.exec(text)) {
     const afterName = m.index + m[0].length;
@@ -173,7 +118,6 @@ export function replaceScriptStyleBlocks(text, replacement, { wordBoundary = fal
 }
 
 /**
- * Every `</kind>` (any case, no whitespace) in the text, as start and end offsets.
  * @param {string} text
  * @param {string} kind - `script` or `style`
  * @returns {Array<{start: number, end: number}>}
@@ -197,31 +141,16 @@ export function inlineText(s) {
 }
 
 /**
- * Entity-decoded markup → stripped plain text.
- *
- * Double-decode: the payload often carries entity-escaped tags (`&lt;p&gt;`),
- * so the first pass reveals real tags, and text-level entities (`&amp;`,
- * `&#39;`) only become decodable once those tags are gone. Plain text is what
- * the description-consuming filters match against — substring matching over
- * raw HTML misses keywords split by a tag and pads matches into attribute
- * soup.
- *
- * Exported for tests.
- *
- * The whole text is returned. The HTTP body cap in _http.mjs bounds the input
- * size.
+ * Decoded twice, because many boards send escaped tags (`&lt;p&gt;`): the first pass shows the tags, the second the
+ * characters between them.
  *
  * @param {unknown} content
  * @returns {string}
  */
 export function htmlToText(content) {
   if (typeof content !== 'string' || !content) return '';
-  // Strip literal markup before decoding: quote entities inside a quoted
-  // attribute are data, and decoding them first would turn them into false
-  // delimiters. Each decode is followed by a strip so double-encoded active
-  // markup cannot become the final plain-text output. A final incomplete tag
-  // opener has no closing `>` for stripMarkup() to consume, so drop only its
-  // leading angle bracket; this keeps the text visible while making it inert.
+  // Tags go before each decode, because a decoded quote would end an attribute too early, and after it, so that escaped
+  // markup never comes out as real markup. An opener without its `>` loses only the bracket, and its text stays.
   const decoded = decodeEntities(stripMarkup(content));
   const decodedTwice = decodeEntities(stripMarkup(decoded));
   return stripMarkup(decodedTwice)

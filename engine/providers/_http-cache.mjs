@@ -7,8 +7,7 @@ const storage = new AsyncLocalStorage();
 
 const DEFAULT_TTL_MS = 15 * 60 * 1000;
 const MAX_TIMER_MS = 2_147_483_647;
-// A board dropped from portals.yml would otherwise leave its body on disk
-// forever. Seven days covers a weekly scan that still wants the validator.
+// So a board that left portals.yml does not stay on disk for ever. Seven days still help a weekly scan.
 const RETAIN_MS = 7 * 24 * 60 * 60 * 1000;
 // A piece of a large file (see cachedText) helps only until that file is built again, which is daily.
 const PIECE = '.piece';
@@ -84,13 +83,8 @@ function bodyText(body) {
   return null;
 }
 
-// Every request header is part of the key, not only the credentials. A header
-// can choose the board: adp-myjobs.mjs reads all tenants from one list URL and
-// names the tenant in `orgoid`, so a key without it answered each later ADP
-// board in a scan with the first board's postings. Which header a host reads
-// that way cannot be listed ahead of time, and a wrong split only costs one
-// more request. Headers lowercases the names, so capitalization does not split
-// an entry.
+// Every header counts, because a header can choose the board: adp-myjobs.mjs reads all employers from one address and
+// names them in `orgoid`. A split too many only costs one more request.
 function headerMaterial(headers) {
   const parts = [];
   for (const [name, value] of new Headers(headers || {}).entries()) {
@@ -101,13 +95,10 @@ function headerMaterial(headers) {
 }
 
 function cacheKey(method, url, opts, body) {
-  // The cap is part of the request. A smaller maxBytes must not be answered
-  // with a body saved under a larger one.
+  // A smaller maxBytes must not get a body that was saved under a larger one.
   const maxBytes = opts.maxBytes == null ? '' : String(opts.maxBytes);
   const key = createHash('sha256').update(`${method}\n${url}\n${headerMaterial(opts.headers)}\n${maxBytes}\n${body}`).digest('hex');
-  // So is the charset the body is decoded with. It is hashed with the key
-  // above as a separate field, so no request body can end in the same text,
-  // and only when set, so the keys of every UTF-8 request stay what they were.
+  // The charset is hashed as a field of its own, so that no body can end in the same text.
   const whole = opts.charset ? createHash('sha256').update(JSON.stringify([key, String(opts.charset)])).digest('hex') : key;
   return opts.version ? `${createHash('sha256').update(JSON.stringify([whole, String(opts.version)])).digest('hex')}${PIECE}` : whole;
 }
@@ -115,15 +106,11 @@ function cacheKey(method, url, opts, body) {
 function isFresh(entry, store) {
   if (!entry || !(store.ttlMs > 0)) return false;
   const age = store.now() - entry.storedAt;
-  // A storedAt ahead of the clock is not a fresh board. Recheck it.
+  // A time ahead of the clock is not fresh.
   return age >= 0 && age < store.ttlMs;
 }
 
-// Response headers a caller may have branched on (a Cloudflare challenge
-// marker, a vendor truncation header) belong with the stored body; a live
-// fetch passes them through onResponse, so a cache hit must replay them or a
-// consumer reads "no header" on the second fetch. Credentials are not part of
-// a board answer and are never written to a cache file.
+// Saved with the body, because a caller may look at them (a Cloudflare check, for example). Never anything secret.
 const UNSAFE_HEADER = /^(?:set-cookie2?|cookie|authorization|proxy-authorization)$/i;
 
 function storableHeaders(headers) {
@@ -181,7 +168,7 @@ async function writeEntry(store, key, entry) {
       if (err?.code !== 'ENOENT') return;
     }
     if (targetSt && (targetSt.isSymbolicLink() || !targetSt.isFile())) return;
-    // The file does not hold the URL. Query strings on board requests can carry tokens.
+    // Without the address: it can carry a token.
     await writeFile(tmp, JSON.stringify({
       storedAt: entry.storedAt,
       body: packed(key, entry.body),
@@ -245,19 +232,15 @@ async function fulfill(store, key, url, opts, load, method) {
     headers: storableHeaders(loaded.headers),
   };
   store.stats.misses++;
-  // A noStore response is not written anywhere, but its caller (and any
-  // request that coalesced onto this one) still needs the real status and
-  // headers, so the transient entry travels back with the body.
+  // Not saved, but the callers that wait for this answer still need its status and headers.
   if (loaded.noStore) return { text: saved.body, entry: saved };
   remember(store, key, saved);
   await writeEntry(store, key, saved);
   return { text: saved.body, entry: saved };
 }
 
-// `load` returns `{ body, etag, status, headers, noStore }` or `{ notModified: true }`.
-// The shared promise is registered before the first await so two overlapping
-// calls collapse onto one request. It resolves to `{ text, entry }`: the entry
-// carries the status and headers a coalesced caller replays through onResponse.
+// `load` returns `{ body, etag, status, headers, noStore }` or `{ notModified: true }`. The promise is kept before the
+// first await, so that two calls at the same time make one request.
 export function cachedText(url, opts, load) {
   const store = storage.getStore();
   if (!store) return plain(url, opts, load);

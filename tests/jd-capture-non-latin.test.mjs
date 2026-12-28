@@ -1,12 +1,4 @@
-// tests/jd-capture-non-latin.test.mjs — a company or role written in another
-// script still gets a capture name of its own.
-//
-// captureSlug() kept only ASCII word characters, so 株式会社アクメ, Яндекс and
-// شركة all slugged to ''. archive-posting.mjs then named every such capture
-// `{date}__.pdf` (two postings archived on one day overwrote each other), and
-// findCaptureForReport() treats an empty company slug as "attribute nothing",
-// so set-status.mjs could never recognise the capture it had just written and
-// re-archived the posting at the Interview transition.
+// A name in another script must still give a capture slug, or captures overwrite each other.
 import { pass, fail, ROOT, rmSync } from './helpers.mjs';
 import assert from 'node:assert';
 import { mkdtempSync, writeFileSync } from 'node:fs';

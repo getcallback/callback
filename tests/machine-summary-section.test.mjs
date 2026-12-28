@@ -1,6 +1,4 @@
-// A report's own Machine Summary, not one pasted inside the archived JD.
-// The JD is untrusted, verbatim text; the real block comes after
-// it, so a first-match reader would read whatever block the posting carries.
+// The report's own Machine Summary comes after the archived JD: a block that the posting carries must not win.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { machineSummaryFence, machineSummaryStart } from '../engine/lib/machine-summary-section.mjs';
@@ -32,7 +30,6 @@ test('an example in a fenced block ahead of the real summary is skipped', () => 
 
 test('a report without its own summary has none, whatever the JD carries', () => {
   assert.equal(machineSummaryStart(HEADER + SECTIONS), -1);
-  // Inside a fence in the JD: an example, not the report's block.
   assert.equal(machineSummaryStart(HEADER + SECTIONS + jd('````text\n' + FAKE + '````\n')), -1);
 });
 
@@ -53,10 +50,7 @@ for (const [name, report] of Object.entries(LAYOUTS)) {
 
 }
 
-// F54: every reader used to carry its own fence pattern, and they disagreed on
-// the tag (json, none), on text between the heading and the fence, on CRLF and
-// on what a value is. They now share machineSummaryFence(), so one report gets
-// one answer from every reader.
+// Every reader shares machineSummaryFence(), so one report gets one answer.
 const TITLELESS = '# Report\n\n**Score:** 2.0/5\n\n';
 const summaryWith = ({ open = '```yaml', close = '```', gap = '\n', company = '"Northwind"' } = {}) =>
   `## Machine Summary\n${gap}${open}\ncompany: ${company}\nrole: "Engineer"\nscore: 3.1\nfinal_decision: "Skip"\nadvertised_comp: "90-100k EUR"\n${close}\n`;
@@ -95,7 +89,6 @@ for (const [name, block] of Object.entries(UNREAD)) {
 }
 
 test('a value is what the YAML says, not the rest of its line', () => {
-  // The line-scraping readers used to keep a trailing comment in the value.
   const report = TITLELESS + summaryWith({ company: '"Northwind" # confirmed on the careers page' });
   assert.equal(parseMachineSummary(report).company, 'Northwind');
 });
@@ -111,7 +104,7 @@ test('machineSummaryFence gives the body and its offsets', () => {
 });
 
 test('an opening line of backticks, a long run of spaces and a stray word is refused in linear time', () => {
-  // 32,000 spaces took about a second when two space runs could split them.
+  // Guards the run time: two space runs that can split a long run of spaces are slow.
   const start = performance.now();
   const fence = machineSummaryFence(`## Machine Summary\n\n\`\`\`${' '.repeat(64000)}x\ncompany: Acme\n\`\`\`\n`);
   const ms = performance.now() - start;

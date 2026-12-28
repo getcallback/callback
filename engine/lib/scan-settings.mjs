@@ -1,24 +1,9 @@
 // @ts-check
-// engine/lib/scan-settings.mjs — which portals.yml keys each scan path reads.
-//
-// The scan paths share one portals.yml but not one reader: scan.mjs walks the
-// companies a user tracks and scan-ats-full.mjs sweeps whole ATS boards. A key that one path
-// never reads used to fail silently — the user sets it, that path behaves as if
-// the key were absent, and nothing in the run says so. The same file
-// therefore gave different results depending on which path ran.
-//
-// This module is the one list both paths read, so the startup warning and
-// the machine-readable receipt cannot disagree about what a run ignored. It
-// says what each path reads; it does not judge whether that is right. Applying
-// a key on a path that reads it today is a behaviour change and belongs to the
-// scan-settings decision, not here.
+// Which settings of portals.yml each scan reads. Both scans read this list, so the warning at the start and the receipt
+// say the same about what a run ignores.
 
 /**
- * The portals.yml keys each path reads, as `path` → key names. A key listed
- * here decides which postings the run keeps, so a path that does not read it
- * cannot honour it. Anything absent from every list (for example
- * `tracked_companies`, which only scan.mjs has a corpus for) is not a shared
- * setting and is never reported.
+ * The settings that decide which jobs a run keeps. One that stands in no list here is not shared and never reported.
  *
  * @type {Record<string, readonly string[]>}
  */
@@ -38,8 +23,7 @@ const APPLIED = {
 };
 
 /**
- * Keys under a title_filter block that no path reads: a user can set
- * `seniority_boost` and see nothing change anywhere.
+ * Settings that no scan reads.
  *
  * @type {readonly [string, string][]}
  */
@@ -48,13 +32,10 @@ const UNREAD_SUBKEYS = [
   ['title_filter_full', 'seniority_boost'],
 ];
 
-/** Every key any path reads, so a path is only ever reported for a shared key. */
 const SHARED_KEYS = [...new Set(Object.values(APPLIED).flat())].sort();
 
 /**
- * Whether a config value would do something if it were read. A key that is
- * absent, null, false, an empty string, list or mapping, or a zero (how
- * `max_posting_age_days: 0` turns the age filter off) is not worth a warning.
+ * Would the value do something? Zero does not: `max_posting_age_days: 0` turns the filter off.
  *
  * @param {unknown} value
  * @returns {boolean}
@@ -69,9 +50,7 @@ function hasValue(value) {
 }
 
 /**
- * The portals.yml settings a scan path does not read but another path does,
- * sorted, with `title_filter.seniority_boost` style sub-keys for the ones no
- * path reads. Empty when the config holds nothing this path ignores.
+ * The settings that this scan does not read but another one does, and those that none reads.
  *
  * @param {any} config - the parsed portals.yml
  * @param {string} path - the script name, e.g. 'scan-ats-full.mjs'
@@ -79,9 +58,7 @@ function hasValue(value) {
  */
 export function ignoredSettings(config, path) {
   const applied = new Set(APPLIED[path] ?? []);
-  // scan-ats-full.mjs reads `title_filter_full ?? title_filter`
-  // (resolveTitleFilterConfig), so a title_filter_full that is present replaces
-  // title_filter there and the latter is not applied.
+  // There, title_filter_full takes the place of title_filter.
   if (path === 'scan-ats-full.mjs' && config?.title_filter_full != null) applied.delete('title_filter');
   /** @type {string[]} */
   const ignored = [];
@@ -90,8 +67,7 @@ export function ignoredSettings(config, path) {
     if (!hasValue(config?.[key])) continue;
     ignored.push(key);
   }
-  // A sub-key is only worth its own line when its parent is not already
-  // reported: naming both would say the same thing twice.
+  // Not when its parent is reported already.
   for (const [parent, child] of UNREAD_SUBKEYS) {
     if (ignored.includes(parent)) continue;
     if (!hasValue(config?.[parent]?.[child])) continue;
@@ -101,7 +77,7 @@ export function ignoredSettings(config, path) {
 }
 
 /**
- * Say, once per key, what this run is ignoring. Warnings never fail a run.
+ * One line for each ignored setting. A warning never stops a run.
  *
  * @param {string[]} settings - from ignoredSettings()
  * @param {string} path - the script name the user ran
@@ -109,7 +85,6 @@ export function ignoredSettings(config, path) {
  */
 export function warnIgnoredSettings(settings, path, warn = (line) => console.error(line)) {
   for (const key of settings) {
-    // No scan path reads these, so "another path applies it" would be false.
     if (UNREAD_SUBKEYS.some(([parent, child]) => key === `${parent}.${child}`)) {
       warn(`⚠️  portals.yml sets ${key}; no scan path reads it, so it changes nothing.`);
       continue;
@@ -125,9 +100,11 @@ const RETIRED_SETTINGS = Object.freeze([
   'salary_filter', 'scan_history', 'skip_tiers', 'title_filter_overrides', 'trust_filter', 'visa_filter', 'workplace_filter',
 ]);
 
+/** Settings of one company or job board, on the entry or in its provider's block. Only a16z-speedrun-talent still reads them. */
+const RETIRED_DETAIL_SETTINGS = Object.freeze(['fetchDetails', 'detailLimit']);
+
 /**
- * The retired settings a person's files still hold, by name under the file they
- * stand in, those of a single company or job board included.
+ * The retired settings that the person's files still hold, by file. Those of one company or job board count too.
  *
  * @param {any} config - the parsed portals.yml
  * @param {any} [profile] - the parsed config/profile.yml
@@ -135,9 +112,11 @@ const RETIRED_SETTINGS = Object.freeze([
  */
 export function retiredSettings(config, profile) {
   const entries = [config?.tracked_companies, config?.job_boards].flatMap((list) => (Array.isArray(list) ? list : []));
+  const holders = entries.flatMap((entry) => [entry, ...Object.values({ ...entry, a16z_speedrun_talent: null })]);
   const portals = [
     ...RETIRED_SETTINGS.filter((key) => config?.[key] != null || (key === 'skip_tiers' && entries.some((entry) => entry?.skip_tiers != null))),
     ...(entries.some((entry) => entry?.filter_on != null) ? ['filter_on'] : []),
+    ...RETIRED_DETAIL_SETTINGS.filter((key) => holders.some((holder) => holder?.[key] != null)),
     ...(config?.location_filter?.workplace_policy != null ? ['workplace_policy'] : []),
   ];
   return {

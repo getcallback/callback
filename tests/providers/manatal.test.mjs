@@ -1,4 +1,3 @@
-// tests/providers/manatal.test.mjs — Manatal Career Page API provider.
 import { pass, fail, ROOT } from '../helpers.mjs';
 import { join } from 'path';
 import { pathToFileURL } from 'url';
@@ -57,7 +56,6 @@ try {
 
   check(manatal.id === 'manatal', 'id is "manatal"', manatal.id);
 
-  // detect()
   const first = 'https://api.manatal.com/open/v3/career-page/acme/jobs/?page=1&page_size=100';
   for (const careers_url of [
     'https://www.careers-page.com/acme',
@@ -84,7 +82,6 @@ try {
     check(hit === null, `detect() ignores ${JSON.stringify(careers_url)}`, hit);
   }
 
-  // Guard runs before any request.
   const guardCtx = stubCtx([page([])]);
   let guardError;
   try {
@@ -94,12 +91,10 @@ try {
   }
   check(!!guardError && guardCtx.calls.length === 0, 'an untrusted host throws before any request', guardCtx.calls);
 
-  // Normalization
   const [job] = parseManatalResponse(page([row(1)]), 'Acme', 'acme');
   check(
     job.title === 'Engineer 1' && job.url === 'https://www.careers-page.com/acme/job/HASH1'
       && job.company === 'Acme' && job.location === 'Limassol, Cyprus'
-      && job.locations?.[0] === 'Limassol, Cyprus' && job.description === 'Build & ship'
       && job.employmentType === 'full_time' && !('workplaceType' in job),
     'a row maps to the Job shape',
     job,
@@ -125,8 +120,7 @@ try {
     row(4, { is_remote: false }),
   ]), 'Acme', 'acme');
   check(
-    remote.map((j) => j.location).join('|') === 'Limassol, Cyprus; Remote|Remote, Cyprus|Remote|Limassol, Cyprus'
-      && !('locations' in remote[2]),
+    remote.map((j) => j.location).join('|') === 'Limassol, Cyprus; Remote|Remote, Cyprus|Remote|Limassol, Cyprus',
     'is_remote appends Remote once',
     remote.map((j) => j.location),
   );
@@ -139,19 +133,11 @@ try {
     row(4, { id: 'abc', contract_details: 'something_else', description: null, hash: 'OK' }),
   ]), 'Acme', 'acme');
   check(
-    partial.length === 1 && !('listingIdentity' in partial[0]) && !('employmentType' in partial[0])
-      && !('description' in partial[0]),
+    partial.length === 1 && !('listingIdentity' in partial[0]) && !('employmentType' in partial[0]),
     'rows without title or hash are dropped; unknown fields are left off',
     partial,
   );
 
-  check(
-    !('locations' in remote[1]),
-    'a place that names Remote stays out of locations',
-    remote[1],
-  );
-
-  // From a link to one posting to its board: every posting gives the same address.
   const { atsBoardUrlOf } = await import(pathToFileURL(join(ROOT, 'engine/lib/board-of-link.mjs')).href);
   const boards = [
     'http://www.careers-page.com/acme/job/A',
@@ -170,7 +156,6 @@ try {
   ].map((url) => atsBoardUrlOf(url));
   check(refused.every((board) => board === null), 'a link the provider refuses gives no board', refused);
 
-  // Empty vs broken
   check(parseManatalResponse(page([]), 'Acme', 'acme').length === 0, 'results: [] is an empty board', null);
   for (const body of [{}, { results: null }, { detail: 'Not found.' }, '', null, 5]) {
     let message = '';
@@ -182,7 +167,6 @@ try {
     check(message.includes('expected results[]'), `${JSON.stringify(body)} throws`, message);
   }
 
-  // Pagination
   const two = stubCtx([page([row(1), row(2)], NEXT), page([row(2), row(3)])]);
   const walked = await manatal.fetch(entry, two);
   check(walked.length === 3 && !walked.truncated, 'follows next and de-duplicates shifted rows', walked.map((j) => j.url));

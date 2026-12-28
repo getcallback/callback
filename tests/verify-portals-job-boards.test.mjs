@@ -1,23 +1,4 @@
-// tests/verify-portals-job-boards.test.mjs — verifyPortalsFile() sweeps
-// `job_boards` entries together with `tracked_companies`: every enabled entry in
-// either list gets one health row.
-//
-// A `job_boards` entry is a multi-employer aggregator and comes in two shapes,
-// both resolved by the provider-plugin layer (verify-portals "tier 2"):
-//   - `provider:` only, no `careers_url` — arbeitnow, hackernews, himalayas,
-//     thehub, wttj, remotive …
-//   - `careers_url` on a non-ATS host + explicit `provider:` — the Getro VC
-//     boards (`careers.<vc>.com/jobs` + `provider: getro`), arbeitsagentur.
-// Neither carries an ATS slug, so tier 1 (the hardcoded Greenhouse/Ashby/Lever
-// fast probe) does not apply to a `job_boards` entry. The CLI's `main()` calls
-// verifyPortalsFile with the loaded provider registry, so each feed is probed
-// through its plugin.
-//
-// This test runs offline with stubs. Given no `providers` map a feed resolves to
-// `skipped` (it is still in the result); given a stub `providers` map it is
-// probed and classified. The per-ATS response shapes and the stub-provider
-// pattern match the tier-2 fixtures in test-all.mjs §10b. Entry names are
-// invented.
+// `job_boards` entries get a health row like `tracked_companies`, probed through their provider plugin. Offline.
 import { mkdtempSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
@@ -30,14 +11,9 @@ const { verifyPortalsFile } = await import(
   pathToFileURL(join(ROOT, 'engine/verify-portals.mjs')).href
 );
 
-// tracked_companies control: a real ATS slug, probed via tier 1. Greenhouse/Ashby
-// wrap in `{ jobs: [...] }`, Lever returns a bare array.
 const fetchJson = async (url) =>
   (url.includes('api.lever.co/') ? [{ id: 1 }] : { jobs: [{ id: 1, title: 'QA Engineer' }] });
 
-// Stand-in for the provider registry the CLI loads (loadProviders()). A bare
-// `provider:` field resolves straight to the matching stub — explicit provider
-// wins, no detect() needed — and its bounded `fetch` is called.
 const fakeCtx = { transport: 'http', fetchJson: async () => ({}), fetchText: async () => ['x'] };
 const boardPlugin = {
   id: 'board-plugin',
@@ -56,7 +32,6 @@ const writeYml = (name, body) => {
 };
 const byName = (rows) => Object.fromEntries(rows.map((r) => [r.name, r]));
 
-// Both job_boards shapes + a tracked_companies control.
 const both = writeYml('both.yml', `
 tracked_companies:
   - name: "Acme"
@@ -70,8 +45,7 @@ job_boards:
 `);
 
 try {
-  // 1. With no providers map, tier 2 is inert: each job_boards feed resolves to
-  //    `skipped`, and every entry from both lists is present in the result.
+  // With no providers map a feed is `skipped`, but still listed.
   const noProv = await verifyPortalsFile(both, { fetchJson });
   const npRows = byName(noProv.results);
   if (noProv.results.length === 3 && npRows['Acme'] && npRows['VC portfolio board'] && npRows['Remote-jobs feed']) {
@@ -87,8 +61,6 @@ try {
     })}`);
   }
 
-  // 2. With the provider registry the CLI supplies, both job_boards shapes are
-  //    probed through their plugin and classified.
   const withProv = await verifyPortalsFile(both, { fetchJson, providers: fakeProviders, httpCtx: fakeCtx });
   const wpRows = byName(withProv.results);
   if (wpRows['VC portfolio board']?.status === 'live' && wpRows['Remote-jobs feed']?.status === 'live'
@@ -98,7 +70,6 @@ try {
     fail(`job_boards feeds should probe live via the provider layer — got ${JSON.stringify(wpRows)}`);
   }
 
-  // 3. A file with only a job_boards section is still swept.
   const boardsOnly = writeYml('boards-only.yml', `
 job_boards:
   - name: "Solo feed"
@@ -112,8 +83,6 @@ job_boards:
     fail(`job_boards-only file should yield 1 probed row — got ${JSON.stringify(boardsOnlyRes)}`);
   }
 
-  // 4. A file with only a tracked_companies section: the entry is probed via
-  //    tier 1.
   const companiesOnly = writeYml('companies-only.yml', `
 tracked_companies:
   - name: "Only Co"
@@ -128,8 +97,6 @@ tracked_companies:
     fail(`tracked_companies-only file — got ${JSON.stringify(companiesOnlyRes)}`);
   }
 
-  // 5. `enabled: false` excludes a job_boards entry from the sweep, as it does a
-  //    company.
   const disabled = writeYml('disabled.yml', `
 job_boards:
   - name: "Active feed"

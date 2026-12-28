@@ -1,4 +1,3 @@
-// One posting, one key. Variants of the same job compare equal. Two jobs do not.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { canonicalJobKey, postingUrlRelation } from '../engine/url-key.mjs';
@@ -43,8 +42,7 @@ const SAME = [
   [
     'smartrecruiters posting page with and without its title slug, and the API ref',
     [
-      // The slug the page links to keeps a trailing hyphen after "(m/f/d)"; the
-      // scanner rebuilds the slug from the title and drops it. One posting.
+      // The page keeps a trailing hyphen after "(m/f/d)" and the scanner drops it.
       'https://jobs.smartrecruiters.com/ACME/744000000000042-security-analyst-m-f-d-',
       'https://jobs.smartrecruiters.com/acme/744000000000042-security-analyst-m-f-d',
       'https://jobs.smartrecruiters.com/ACME/744000000000042',
@@ -216,8 +214,7 @@ const SAME = [
   ],
 ];
 
-// Two postings on a board that names each one itself, both tagged with one
-// Greenhouse id.
+// This board names each posting itself, and both are tagged with one Greenhouse id.
 const STRAY_GREENHOUSE_ID = [
   ['https://jobs.lever.co/acme/5ac21346-8e0c-4494-8e7a-3eb92ff77902', 'https://jobs.lever.co/acme/6bd32457-9f1d-45a5-af8b-4fc03ee88a13'],
   ['https://jobs.eu.lever.co/acme/5ac21346-8e0c-4494-8e7a-3eb92ff77902', 'https://jobs.eu.lever.co/acme/6bd32457-9f1d-45a5-af8b-4fc03ee88a13'],
@@ -245,10 +242,8 @@ const DIFFERENT = [
   ['https://www.indeed.com/viewjob?jk=aaa', 'https://www.indeed.com/viewjob?jk=bbb'],
   ['https://jobs.smartrecruiters.com/Acme/744000000000001-analyst', 'https://jobs.smartrecruiters.com/Acme/744000000000002-analyst'],
   ['https://jobs.smartrecruiters.com/Acme/744000000000001-analyst', 'https://jobs.smartrecruiters.com/Other/744000000000001-analyst'],
-  // Two UUIDs whose first group is all digits: not cut down to that group.
   ['https://jobs.smartrecruiters.com/Acme/12345678-1234-4abc-8def-1234567890ab', 'https://jobs.smartrecruiters.com/Acme/12345678-9999-4abc-8def-1234567890ab'],
   ['https://aerowest.jobs.personio.de/job/1234567', 'https://aerowest.jobs.personio.de/job/1234568'],
-  // Ids are numbered per tenant: one id on two tenants is two postings.
   ['https://aerowest.jobs.personio.de/job/1234567', 'https://other.jobs.personio.com/job/1234567'],
   ['https://aerowest.jobs.personio.de/job/1234567', 'https://careers.example.com/job/1234567'],
   ['https://jobs.ashbyhq.com/Ashby/7458d4e9-da2e-47bd-98cb-adfda43d42b2/application', 'https://jobs.ashbyhq.com/Ashby/86a60834-ba64-484d-9658-afa1bc97a957'],
@@ -296,13 +291,11 @@ test('one gh_jid on two postings of another job board does not make them one', (
     assert.notEqual(canonicalJobKey(a), canonicalJobKey(b), `${a} vs ${b}`);
     assert.equal(postingUrlRelation(a, b), 'distinct', `${a} vs ${b}`);
     assert.equal(postingUrlRelation(a, a), 'same', a);
-    // A Greenhouse posting with that id is a third posting.
     assert.equal(postingUrlRelation(a, 'https://boards.greenhouse.io/acme/jobs/42'), 'distinct', a);
   }
-  // Kept as two keys: a duplicate that shows beats a merge that does not.
+  // A duplicate that shows beats a merge that does not.
   const [lever] = STRAY_GREENHOUSE_ID[0];
   assert.equal(postingUrlRelation(lever, `${lever}?gh_jid=42`), 'distinct');
-  // A company's own page embeds the Greenhouse posting its gh_jid names.
   assert.equal(
     postingUrlRelation('https://careers.acme.example/open?gh_jid=42', 'https://boards.greenhouse.io/acme/jobs/42'),
     'same',

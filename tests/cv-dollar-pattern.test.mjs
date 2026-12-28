@@ -1,19 +1,4 @@
-// tests/cv-dollar-pattern.test.mjs — candidate text containing a JS
-// String.replace $-pattern must not be interpreted during template fill.
-//
-// The CV builder filled placeholders by passing the escaped value as the
-// STRING replacement argument. JS scans that argument for $&, $', $` and $$,
-// and escapeHtml does not neutralize those two-character sequences.
-//
-// So a perfectly ordinary bullet corrupted the document:
-//   "$'000"  -> $' means "everything after the match", splicing the remainder
-//              of the TEMPLATE into the CV.
-//   "$&500K" -> $& means "the matched text", re-inserting {{BULLETS}} itself,
-//              which then tripped build-cv-html's unresolved-placeholder guard
-//              and failed the build with a misattributed error.
-//
-// Money amounts in bullets are exactly where this shows up, which is to say:
-// on real CVs.
+// "$'000" or "$&500K" in a bullet must not act as a String.replace pattern when the template is filled.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -49,7 +34,6 @@ test('build-cv-html: a $& in a bullet does not re-insert the placeholder', () =>
     }],
   }));
 
-  // Before the fix this exited non-zero with "Unresolved placeholders: {{BULLETS}}".
   run('engine/build-cv-html.mjs', payload, out);
   const html = readFileSync(out, 'utf-8');
 

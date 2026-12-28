@@ -1,10 +1,9 @@
 // @ts-check
-/** engine/lib/portal-entries.mjs: what a program needs before it adds a company to portals.yml. */
+/** What a program needs before it adds a company to portals.yml. */
 import { parseBoardUrl } from './parse-board-url.mjs';
 
 /**
- * The public API URLs that portals.yml keeps under `api:`, read back to the board URL they name.
- * parseBoardUrl() reads board and posting links; these five API hosts name the same board.
+ * portals.yml can hold the address of an API under `api:`. These five name the same board as its page.
  * @type {ReadonlyArray<[RegExp, (m: RegExpMatchArray) => string]>}
  */
 const API_FORMS = Object.freeze([
@@ -15,20 +14,15 @@ const API_FORMS = Object.freeze([
   [/^https?:\/\/api\.smartrecruiters\.com\/v1\/companies\/([A-Za-z0-9._-]+)/i, (m) => `https://careers.smartrecruiters.com/${m[1]}`],
 ]);
 
-/**
- * parseBoardUrl(), after reading an API URL back to its board URL.
- * @param {string} url
- */
+/** @param {string} url */
 function readBoard(url) {
   for (const [re, toBoard] of API_FORMS) { const m = url.match(re); if (m) return parseBoardUrl(toBoard(m)); }
   return parseBoardUrl(url);
 }
 
 /**
- * portals.yml entries for the dedupe: tracked_companies and job_boards (one name
- * namespace for the validator), plus each careers_url and api read back to its
- * canonical board, so an entry written on a legacy host or as an API URL still
- * matches the board's own careers_url.
+ * The entries of portals.yml to compare a new one with. Each address is also read back to its board, so an old host or the
+ * address of an API still matches.
  * @param {any} doc
  */
 export function portalEntriesForDedupe(doc) {

@@ -1,22 +1,18 @@
-// Next sends anonymous usage telemetry unless this is set, and Callback
-// promises none. server.mjs sets it for dev and start; this covers `next build`,
-// which npm runs directly and which loads this file before it records anything.
+// Next sends usage telemetry unless this is set. server.mjs sets it for dev and start. This is for `next build`, which loads
+// this file before it records anything.
 process.env.NEXT_TELEMETRY_DISABLED = "1";
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
-  // Disable automatic AGENTS.md generation on next dev which triggers HMR file-watcher reload loops
+  // `next dev` would write an AGENTS.md, and its file watcher then reloads without end.
   agentRules: false,
-  // Two lockfiles exist on purpose (repo root + web/), so Next would infer the
-  // repo root as the workspace root. On Windows that misinference can send
-  // Turbopack's postcss workers into an unbounded respawn loop that exhausts
-  // all RAM (vercel/next.js#92978) — pin the root to this app.
+  // With two lockfiles (the top folder and web/) Next takes the top folder for its root, and on Windows Turbopack's postcss
+  // workers can then restart without end and use up all memory (vercel/next.js#92978).
   turbopack: { root: import.meta.dirname },
   // Next cuts what a page sends after 10 MB, without an error. The archive from LinkedIn may have 60 MB
   // (web/src/app/api/you/people/route.ts), and one megabyte more lets that route say that a file is too large.
   experimental: { proxyClientMaxBodySize: "61mb" },
-  // Allow a throwaway build dir (e.g. BUILD_DIST=.next-prod) so a production
-  // `next build` can run without clobbering a live `next dev` .next.
+  // Another build folder (BUILD_DIST=.next-prod), so `next build` can run beside a live `next dev`.
   ...(process.env.BUILD_DIST ? { distDir: process.env.BUILD_DIST } : {}),
 };
 

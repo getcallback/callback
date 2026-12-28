@@ -1,8 +1,5 @@
-// archiveUrl() reads a Workday posting from its CXS API (the scanner's curl
-// path) instead of navigating: Cloudflare answers the headless browser with a
-// 429 "Security Check", so the title check failed on every Workday posting.
-//
-// Run:  node --test tests/archive-posting-workday-api.test.mjs
+// Workday postings are archived from the CXS API, because Cloudflare blocks the headless browser.
+// Run: node --test tests/archive-posting-workday-api.test.mjs
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -32,8 +29,6 @@ function fixturePdf(text) {
   return Buffer.from(pdf);
 }
 
-// Navigation behaves like Cloudflare's challenge; setContent() renders what it
-// was given, so only an API-fed archive can pass.
 function makeBrowser() {
   const state = { navigated: false, html: '' };
   const page = {
@@ -92,9 +87,7 @@ test('a Workday posting is read with a cap above the extractor default', async (
   assert.ok(cap > 12_000, `cap=${cap}`);
 });
 
-// A posting often closes after the user applies, which is when its archive is
-// needed: the API's closure (closedPosting()) still archives the JD Workday
-// serves, with the closure stated, instead of navigating into Cloudflare.
+// A posting often closes after the person applies, which is when the archive is needed.
 test('a closed Workday posting is archived from the JD the API still serves', async () => {
   const { normalizeWorkdayJob } = await import('../engine/browser-extract.mjs');
   const closed = normalizeWorkdayJob({ jobPostingInfo: { title: TITLE, jobDescription: `<p>${TEXT}</p>`, canApply: false } }, WORKDAY_URL);

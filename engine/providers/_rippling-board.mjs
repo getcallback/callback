@@ -1,16 +1,8 @@
 // @ts-check
-/**
- * The board slug in an ats.rippling.com URL path.
- *
- * Rippling serves the same board under several paths, all live:
- *   /<slug>/jobs                 the board
- *   /<locale>/<slug>/jobs        the board in one language (en-GB, en-US, ...)
- *   /embed/<slug>/jobs           the board embedded in an employer's careers page
- *   /<locale>/embed/<slug>/jobs  both
- * A locale is read only in the `xx-YY` form Rippling writes, so a real two-letter board
- * id is never skipped. `api` (the board API) and `cdn-cgi` (Cloudflare's own scripts on
- * the host) are never boards.
- */
+// Rippling serves one board under several paths:
+//   /<slug>/jobs, /<locale>/<slug>/jobs, /embed/<slug>/jobs, /<locale>/embed/<slug>/jobs
+// A locale counts only as `xx-YY` (en-GB), so that a board with a name of two letters is not skipped. `api` is the board
+// API and `cdn-cgi` belongs to Cloudflare.
 
 const SLUG_RE = /^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?$/;
 const LOCALE_RE = /^[a-z]{2}-[A-Z]{2}$/;
@@ -18,7 +10,7 @@ const NOT_BOARDS = new Set(['api', 'cdn-cgi', 'embed']);
 
 /**
  * @param {string} pathname  a URL path on ats.rippling.com
- * @returns {string|null}    the board slug, or null when the path names none
+ * @returns {string|null}
  */
 export function ripplingBoardSlug(pathname) {
   const segs = String(pathname || '').split('/').filter(Boolean);

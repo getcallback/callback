@@ -1,19 +1,7 @@
-// Every child process the web server starts must start without a console
-// (windowsHide). On Windows a long-lived server whose inherited console has
-// gone stale kills each child at DLL init with 0xC0000142, with no stdout and
-// no stderr. An earlier change put windowsHide on spawnHeadlessCli and on the four
-// routes that execFile a core script, on the rule that nothing the web spawns
-// needs a console. The status and follow-up writes (core-cli.ts), tracker
-// delete, PDF render, evaluate persist, the scanner, the pipeline writer,
-// employer discovery, the fencing probe and the version probe all kept
-// launching with one.
+// Every child process of the web server must start without a console (windowsHide). On Windows, a long-lived server whose
+// own console has gone stale kills each child at once with 0xC0000142, with no output at all.
 //
-// Two layers. The core-cli and tracker-delete launches are driven for real
-// through a recording child_process wrapper. A census then reads every call of
-// a child_process launcher in web/src (and of the spawnFn the PDF and persist
-// helpers are handed) and requires windowsHide: true in that call's own
-// arguments. A route.ts execFile is left to core-script-routes.test.mjs, which
-// drives each of those routes and asserts the same thing.
+// runCoreCli is run for real. A census then reads every other launch in web/src and asks for windowsHide: true.
 
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
@@ -38,7 +26,7 @@ const launches = [];
 before(() => {
   process.env.CALLBACK_CODE_ROOT = codeRoot;
   process.env.CALLBACK_ROOT = dataRoot;
-  // Would each pull a read back out of the sandbox.
+  // Either would send a read out of the sandbox.
   process.env.CALLBACK_DATA_DIR = "";
   process.env.CALLBACK_TRACKER = "";
   childProcess.execFile = function recordingExecFile(file, args, options, callback) {
@@ -64,25 +52,18 @@ after(() => {
   rmSync(dataRoot, { recursive: true, force: true });
 });
 
-/** Write the stand-in for a core script into the temp checkout. */
+/** Write the stand-in for a core script. */
 function standIn(name, body) {
   writeFileSync(join(codeRoot, "engine", `${name}.mjs`), body);
 }
 
-// ---------------------------------------------------------------------------
-// Driven: the two write paths a user triggers from the tracker.
-// ---------------------------------------------------------------------------
-
 test("runCoreCli (status and follow-up writes) launches with process.execPath and windowsHide", async () => {
-  // Given set-status answers normally
   standIn("set-status", "console.log(JSON.stringify({ ok: true }));");
   const { runCoreCli } = await import("@/lib/core-cli.ts");
 
-  // When the web runs it
   launches.length = 0;
   const result = await runCoreCli("set-status", ["--json"]);
 
-  // Then it ran once, with this process's Node and no console to inherit
   assert.equal(result.code, 0);
   assert.equal(launches.length, 1);
   assert.equal(launches[0].script, join(codeRoot, "engine/set-status.mjs"));
@@ -90,16 +71,9 @@ test("runCoreCli (status and follow-up writes) launches with process.execPath an
   assert.equal(launches[0].options?.windowsHide, true);
 });
 
-// ---------------------------------------------------------------------------
-// Census: every launch in web/src carries windowsHide in its own arguments.
-// ---------------------------------------------------------------------------
-
 /**
- * Blank comments and the contents of string, template and regex literals,
- * keeping every offset and newline, so that neither a "(" nor a launcher name
- * inside one can be read as code. Template literals are blanked whole,
- * including any ${} in them, which is fine here: no launch is written inside
- * one.
+ * Blank comments and the contents of strings, templates and patterns, and keep every offset and newline, so that nothing
+ * inside one is read as code. Known limit: a launch inside the ${} of a template is not seen.
  */
 function maskNonCode(src) {
   const out = src.split("");
@@ -107,7 +81,7 @@ function maskNonCode(src) {
     for (let k = from; k < to; k++) if (out[k] !== "\n") out[k] = " ";
   };
   let i = 0;
-  let prev = ""; // last significant code character, for the regex heuristic
+  let prev = ""; // last code character that counts, to tell a regex from a division
   while (i < src.length) {
     const c = src[i];
     const n = src[i + 1];
@@ -133,8 +107,7 @@ function maskNonCode(src) {
       prev = c;
       continue;
     }
-    // A "/" opens a regex literal where an operand is expected, which is after
-    // an operator or opening punctuation, or at the start of the file.
+    // A "/" opens a regex after an operator or opening punctuation, or at the start of the file.
     if (c === "/" && (prev === "" || /[(,=:[!&|?{};+\-*%<>~^]/.test(prev))) {
       let j = i + 1;
       let inClass = false;
@@ -159,14 +132,11 @@ function maskNonCode(src) {
   return out.join("");
 }
 
-// Launchers: node:child_process's own, the promisified execFile, and the
-// spawnFn parameter the PDF and persist helpers take. A member call such as
-// `re.exec(` is not a launch, hence the lookbehind.
+// spawnFn is a parameter that a helper takes. The lookbehind leaves out a member call such as `re.exec(`.
 const LAUNCH = /(?<![\w$.])(spawn|spawnSync|execFile|execFileSync|execFileAsync|execSync|exec|fork|spawnFn)\s*\(/g;
 
 function launchCalls(file) {
-  const source = readFileSync(file, "utf8");
-  const masked = maskNonCode(source);
+  const masked = maskNonCode(readFileSync(file, "utf8"));
   const calls = [];
   for (const m of masked.matchAll(LAUNCH)) {
     const open = m.index + m[0].length - 1;
@@ -184,48 +154,27 @@ function launchCalls(file) {
       name: m[1],
       line: masked.slice(0, m.index).split("\n").length,
       args: masked.slice(open + 1, end),
-      // The launched command when it is written as a literal, for POSIX_ONLY.
-      command: /^\s*["'`]([^"'`]+)["'`]/.exec(source.slice(open + 1, end))?.[1] ?? null,
     });
   }
   return calls;
 }
-
-// Launches that never run on Windows, where windowsHide is a no-op, keyed by
-// file and the literal command they launch. An entry the census no longer
-// sees fails below, so this list can only shrink.
-const POSIX_ONLY = new Map();
 
 test("census: every child launch in web/src passes windowsHide: true", () => {
   const src = fileURLToPath(new URL("../../src", import.meta.url));
   const files = listTree(src, { match: /\.(?:ts|tsx|mjs|js)$/ });
   const seen = [];
   const offenders = [];
-  const posixOnlySeen = new Set();
   for (const file of files) {
     const rel = relative(src, file).split(sep).join("/");
     for (const call of launchCalls(file)) {
-      // Each route.ts execFile is driven for real by core-script-routes.test.mjs.
-      if (call.name === "execFile" && rel.startsWith("app/api/") && rel.endsWith("/route.ts")) continue;
       seen.push(`${rel}:${call.line} ${call.name}`);
-      const posixKey = `${rel} ${call.command}`;
-      if (POSIX_ONLY.has(posixKey)) {
-        posixOnlySeen.add(posixKey);
-        continue;
-      }
       if (!/\bwindowsHide\s*:\s*true\b/.test(call.args)) offenders.push(`${rel}:${call.line} ${call.name}(…)`);
     }
   }
-  // Premise: the census sees the launches it exists to check, including the
-  // question to Claude about the plan.
+  // The census must see the launches it is there to check.
   assert.ok(seen.some((s) => s.startsWith("lib/claude-plan-usage.mjs:")), `census never saw claude-plan-usage.mjs:\n${seen.join("\n")}`);
   assert.ok(seen.length >= 3, `census saw only ${seen.length} launches:\n${seen.join("\n")}`);
   assert.deepEqual(offenders, [], "these launches let the child inherit the server's console");
-  assert.deepEqual(
-    [...POSIX_ONLY.keys()].filter((k) => !posixOnlySeen.has(k)),
-    [],
-    "POSIX_ONLY entries no launch matches any more; remove them",
-  );
 });
 
 test("census masker: launcher names inside comments, strings and regexes are not calls", () => {

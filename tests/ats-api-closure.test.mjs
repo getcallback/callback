@@ -1,13 +1,4 @@
-// tests/ats-api-closure.test.mjs — an ATS API's own "closed" flag reaches every
-// caller as a closure, never as a JD.
-//
-// The tier-1 API normalizers used to write the flag into the JD text as a
-// line ("Applications closed (canApply: false)") and return it as a live
-// JD, so fetch-jd.mjs printed it and exited 0, where a closed page exits 3
-// with CLOSED_POSTING. Each flag below now comes back as closedPosting():
-// `closed: true`, `evidence`, and no text.
-//
-// Run:  node --test tests/ats-api-closure.test.mjs
+// An ATS API's "closed" flag must reach callers as a closure, never as JD text.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -24,8 +15,6 @@ const ROOT = fileURLToPath(new URL('../', import.meta.url));
 const fixture = (name) => readFileSync(join(ROOT, 'tests', 'fixtures', name), 'utf8');
 const JD = `<p>${'Own the planning process and partner with finance leaders across the business. '.repeat(10)}</p>`;
 
-// One closed posting per flag: the posting URL, the URL fragment its API
-// request carries, the API's answer, and the evidence fetch-jd prints.
 const CASES = [
   {
     flag: 'Workday canApply: false',
@@ -55,8 +44,7 @@ const CASES = [
     type: 'text/html',
     body: fixture('ultipro-detail-closed.html'),
   },
-  // No flag at all: the API's own description says the role is closed. The
-  // dispatcher judges that text once, so every caller gets the same closure.
+  // No flag: the description itself says closed.
   {
     flag: 'closure text in the greenhouse API description: expired_body',
     url: 'https://job-boards.greenhouse.io/acme/jobs/4000123',
@@ -64,7 +52,7 @@ const CASES = [
     type: 'application/json',
     body: JSON.stringify({ id: 4000123, title: 'Planning Lead', content: '<p>This role is closed.</p>' }),
   },
-  // `jobAd` is optional in SmartRecruiters' PostingDetails: the flag alone closes it.
+  // `jobAd` is optional in SmartRecruiters' PostingDetails.
   {
     flag: 'SmartRecruiters active: false',
     noText: true,
@@ -75,8 +63,7 @@ const CASES = [
   },
 ];
 
-// Serve the case's answer for its API request and fail anything else, so a
-// fallback to the page shows up as a miss, not a pass.
+// Anything else fails, so a fallback to the page cannot pass.
 const stub = (c) => async (u) => String(u).includes(c.api)
   ? new Response(c.body, { headers: { 'content-type': c.type } })
   : new Response('', { status: 500 });
@@ -121,13 +108,11 @@ for (const c of CASES) {
     const run = runCli(c, 'engine/browser-extract.mjs', [c.url, '--mode', 'jd']);
     assert.equal(run.status, 1, describeSpawn(run));
     assert.equal(run.stdout, '');
-    // SmartRecruiters is on the list of sites that keep software out, so its address is not opened at all.
     assert.deepEqual(JSON.parse(run.stderr.trim()), c.api === 'api.smartrecruiters.com' ? { error: 'SmartRecruiters does not let software read its pages', code: 'access_blocked' } : { error: c.flag, code: 'unavailable', url: c.url });
   });
 }
 
-// A live description can match liveness-core's weaker `expired` verdicts, which
-// are about page layout, not this posting. It stays a JD for every reader.
+// liveness-core's weaker `expired` verdicts are about page layout.
 test('a live API description that matches the listing-page heuristic is still a JD', async () => {
   const c = {
     url: 'https://job-boards.greenhouse.io/acme/jobs/4000124',
@@ -145,9 +130,7 @@ test('a live API description that matches the listing-page heuristic is still a 
 });
 
 
-// The guard for the class: no normalizer writes a closure into the JD text it
-// returns. It reads the meta lines browser-extract.mjs builds; it would not
-// catch a new ATS whose closed flag nobody maps at all.
+// It will not catch a new ATS whose closed flag nobody maps.
 test('no JD normalizer writes a closure line into its text', () => {
   const source = readFileSync(join(ROOT, 'engine/browser-extract.mjs'), 'utf8');
   const closureLines = [...source.matchAll(/meta\.push\(([^;]*)\);/g)]

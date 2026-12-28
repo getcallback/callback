@@ -1,17 +1,4 @@
-// tests/set-status-archives-jd.test.mjs — the transition into Interview is
-// the last reliable moment to archive a JD automatically (direction 2).
-//
-// A row entered through `add` (a referral, a recruiter reach-out, a posting
-// that skipped `oferta`/`pdf`) never gets a JD archived, and interview-prep's
-// last resort once the posting has closed is "ask the user to paste the JD
-// text instead" — which fails if the user never kept a copy either.
-//
-// This exercises the gating logic and the child-process boundary. Archive
-// attempts use a copied code root with a deterministic archive-posting probe,
-// so report-number selection, workspace propagation, and JSON stdout purity
-// are covered without launching Chromium or making a live network request.
-//
-// Run:  node --test tests/set-status-archives-jd.test.mjs
+// Guards the JD archive on the move to Interview, with a fake archive-posting and no browser.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -51,11 +38,8 @@ function setStatus(dir, args, { codeRoot = ROOT, env = {} } = {}) {
 }
 
 function fakeArchiveCodeRoot() {
-  // Copy the set-status import closure under the real repo so bare package
-  // imports still resolve from ROOT/node_modules, then replace only the
-  // archive executable with a deterministic no-network probe. Under the
-  // scratch prefix, so that nothing walking the repo meanwhile takes these
-  // copies for part of it.
+  // A copy of set-status's imports inside the repo, so packages still resolve, with a fake
+  // archive script.
   const codeRoot = mkdtempSync(join(ROOT, `${SCRATCH_PREFIX}set-status-archive-`));
   for (const sub of ['engine/lib', 'templates']) mkdirSync(join(codeRoot, sub), { recursive: true });
   for (const file of [
@@ -102,9 +86,7 @@ test('a plain report path resolves before the embedded-JD check', () => {
   } finally { cleanup(dir); }
 });
 
-// The `?` placeholder employer has no captureSlug(). Its capture is filed as
-// `unknown`, the name archive-posting gives a company it could not detect, and
-// the hook has to find it there, as outcome.mjs does.
+// A `?` employer is filed as `unknown`.
 test('a `?` employer\'s capture filed as unknown is found, not archived again', () => {
   const dir = mkdtempSync(join(tmpdir(), 'callback-jd-archive-'));
   mkdirSync(join(dir, 'data'), { recursive: true });
@@ -165,8 +147,7 @@ test('archive uses the validated path number, keeps JSON stdout pure, and inheri
     assert.doesNotMatch(raw.stdout, /child stdout/, 'child output leaked into JSON stdout');
     const invocation = JSON.parse(readFileSync(join(dir, 'archive-invocation.json'), 'utf-8'));
     assert.deepEqual(invocation.args, ['--report=8', '--company=Acme', 'https://boards.greenhouse.io/acme/jobs/1']);
-    // macOS exposes /var as the /private/var symlink target in child-process
-    // real paths. Compare filesystem identity rather than path spelling.
+    // macOS: /var is a symlink to /private/var.
     assert.equal(realpathSync(invocation.root), realpathSync(dir));
   } finally {
     cleanup(dir);
@@ -197,9 +178,7 @@ test('a hung archive child times out and remains warn-only', () => {
   }
 });
 
-// --detach-jd-archive is what the web UI and the dashboard pass. Both kill
-// set-status after 30s, and a waited-for archive can take 120s, so a status
-// that was saved came back to them as a timeout.
+// The web app kills set-status after 30s and an archive can take 120s, hence the flag.
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function waitFor(check, ms = 15_000) {
@@ -216,11 +195,7 @@ function readIfExists(path) {
 }
 function isAlive(pid) {
   try { process.kill(pid, 0); } catch { return false; }
-  // A detached runner whose parent has exited is reparented to PID 1. On a host
-  // whose PID 1 does not reap orphans (a container without an init, unlike
-  // GitHub's runners), the runner stays a zombie after it exits and
-  // kill(pid, 0) still succeeds, so the wait below would never end even though
-  // the runner is gone. A zombie is not running anything.
+  // A container whose PID 1 does not reap leaves a zombie that kill(pid, 0) still sees.
   try {
     const stat = readFileSync(`/proc/${pid}/stat`, 'utf-8');
     const state = stat.slice(stat.lastIndexOf(')') + 2).split(' ')[0];
@@ -239,7 +214,6 @@ test('--detach-jd-archive returns before a hung archive finishes', async () => {
     const t0 = Date.now();
     const raw = setStatus(dir, ['--row', '7', 'Interview', '--detach-jd-archive', '--json'], {
       codeRoot,
-      // The fake hangs 60s; the default 120s bound would outlast the test.
       env: { FAKE_ARCHIVE_HANG: '1', FAKE_ARCHIVE_PID_FILE: pidFile, CALLBACK_JD_ARCHIVE_TIMEOUT_MS: '3000' },
     });
     const elapsed = Date.now() - t0;
@@ -252,12 +226,7 @@ test('--detach-jd-archive returns before a hung archive finishes', async () => {
     assert.ok(Number.isInteger(runnerPid) && runnerPid > 0, 'no pid reported for the detached archive runner');
     assert.match(readFileSync(join(dir, 'data', 'applications.md'), 'utf-8'), /\| Interview \|/);
 
-    // The timeout still applies without a parent. Watch the runner, not the
-    // archive: engine/lib/run-bounded.mjs exits only once the archive has, and the
-    // fake hangs 60s, so the runner ending inside that window proves the 3s
-    // bound fired. The archive's own pid file cannot prove it: on a slow
-    // runner Node may still be booting the fake when the bound kills it, and
-    // the file is never written.
+    // Watch the runner: the fake may be killed before it writes its pid file.
     assert.equal(await waitFor(() => !isAlive(runnerPid), 30_000), true, 'the detached archive outlived CALLBACK_JD_ARCHIVE_TIMEOUT_MS');
     const pid = Number(readIfExists(pidFile));
     if (pid > 0) assert.equal(isAlive(pid), false, 'the bounded runner exited but left the archive running');

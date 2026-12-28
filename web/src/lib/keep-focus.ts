@@ -45,12 +45,11 @@ function goTo(heading: HTMLElement) {
 const notes = (all: Element[]) => all.flatMap((el) => [...(el.matches(SAID) ? [el as HTMLElement] : []), ...el.querySelectorAll<HTMLElement>(SAID)]);
 
 /**
- * When what they pressed goes away, the keyboard and a screen reader would be on nothing. So they go on from the heading of what came instead,
- * here or on the next page, and hear it once. What takes the focus by itself keeps it, and so does a button that is still there.
- * On another page they then hear the heading where they are, such as on the menu.
- * When something that says I am at it goes away (`data-wait`) and they are elsewhere on the page, they hear that heading where they are.
- * On the button that asked for it, which has nothing more to do and is grey, they go there.
- * A note that comes with its words in it (`data-said`) is said here, because many screen readers only hear what changes in a region that was there before.
+ * When what they pressed goes away, the keyboard and a screen reader would be on nothing. So they go on from the heading of what
+ * came instead, here or on the next page, and hear it once. What takes the focus by itself keeps it, and so does a button that is still there.
+ * Elsewhere, such as on the menu, they stay and hear the heading: on another page, or when something that says I am at it goes
+ * away (`data-wait`). On the button that asked for it, which is grey by then, they go there.
+ * A note that comes with its words in it (`data-said`) is said here: many screen readers hear only what changes in a region that was there before.
  */
 export function keepFocus() {
   let on: HTMLElement | null = null;

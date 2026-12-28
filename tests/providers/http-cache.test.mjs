@@ -42,7 +42,6 @@ const server = createServer((req, res) => {
       return;
     }
     if (req.url.startsWith('/public/staffing/v1/job-requisitions')) {
-      // One list URL for every tenant; the `orgoid` header picks the board.
       res.writeHead(200, { 'content-type': 'application/json' });
       res.end(JSON.stringify({ tenant: req.headers.orgoid || '' }));
       return;
@@ -153,9 +152,7 @@ const board = `${origin}/v1/boards/northwind/jobs`;
 }
 
 {
-  // adp-myjobs.mjs reads every tenant from one list URL and names the tenant
-  // only in the `orgoid` header. A key without that header answered the second
-  // and third board of a scan with the first board's postings.
+  // adp-myjobs.mjs names the tenant only in the `orgoid` header.
   const url = `${origin}/public/staffing/v1/job-requisitions?rb=CareerSite&$top=200&$skip=0`;
   const read = (orgoid) => via(() => cache(() => fetchJson(url, {
     headers: { accept: 'application/json', 'accept-language': 'en-US', orgoid },
@@ -221,7 +218,6 @@ const board = `${origin}/v1/boards/northwind/jobs`;
 }
 
 {
-  // The open job index is read in pieces of a large file. A piece without the version of its file could be of yesterday's.
   const url = `${origin}/pieces`;
   const before = hits.length;
   const saved = readdirSync(dir).length;

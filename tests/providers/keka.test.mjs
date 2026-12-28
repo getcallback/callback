@@ -16,7 +16,6 @@ const FEED = `${ORIGIN}/careers/api/jobs/default/active`;
 if (keka.id === 'keka') pass('keka.id is "keka"');
 else fail(`keka.id is ${JSON.stringify(keka.id)}`);
 
-// detect() — claims a tenant host at any path, rebuilds the origin itself.
 const detectCases = [
   [{ careers_url: 'https://acme.keka.com/careers' }, 'careers page'],
   [{ careers_url: 'https://acme.keka.com' }, 'bare tenant host'],
@@ -54,7 +53,6 @@ for (const [entry, label] of rejectCases) {
 if (resolveOrigin({ api: 'https://www.keka.com', careers_url: 'https://acme.keka.com/careers' }) === ORIGIN) pass('resolveOrigin() falls through to careers_url when api: is not a tenant');
 else fail('resolveOrigin() did not fall through to careers_url');
 
-// The registry routes a tenant URL to this provider.
 const realError = console.error;
 console.error = () => {};
 const providers = await loadProviders(join(ROOT, 'engine', 'providers'));
@@ -63,7 +61,6 @@ const routed = resolveProvider({ name: 'Acme', careers_url: 'https://acme.keka.c
 if (routed?.provider?.id === 'keka') pass('the registry routes a <tenant>.keka.com URL to keka');
 else fail(`registry routed a keka URL to ${routed?.provider?.id}`);
 
-// Normalization of the live response shape.
 const row = (id, extra = {}) => ({
   id,
   title: `Engineer ${id}`,
@@ -96,7 +93,6 @@ else fail(`parseKekaResponse() row 2 wrong: ${JSON.stringify(j2)}`);
 if (j4?.title === 'Data Engineer') pass('parseKekaResponse() collapses whitespace in a title');
 else fail(`parseKekaResponse() title wrong: ${JSON.stringify(j4)}`);
 
-// jobLocation()
 if (
   jobLocation({ jobLocations: [{ city: 'Pune', countryName: 'India' }, { city: 'Pune', countryName: 'India' }, { city: 'Dubai', countryName: 'UAE' }] }) === 'Pune, India; Dubai, UAE' &&
   jobLocation({ jobLocations: [{ name: 'Remote Hub' }] }) === 'Remote Hub' &&
@@ -104,7 +100,6 @@ if (
 ) pass('jobLocation() joins distinct places, falls back to the office name, tolerates junk');
 else fail('jobLocation() wrong');
 
-// A lone surrogate in an id drops that posting only (encodeURIComponent would throw).
 {
   let out; let threw = null;
   try { out = parseKekaResponse([row('\uD800bad'), row(7)], 'Acme', ORIGIN); } catch (err) { threw = err; }
@@ -112,7 +107,6 @@ else fail('jobLocation() wrong');
   else fail(`parseKekaResponse() surrogate: ${threw?.message} ${JSON.stringify(out)}`);
 }
 
-// Empty vs broken envelope.
 if (parseKekaResponse([], 'Acme', ORIGIN).length === 0) pass('parseKekaResponse() returns [] for a present-and-empty array');
 else fail('parseKekaResponse() empty board wrong');
 for (const [body, label] of [[{}, '{}'], [{ jobs: [] }, 'an object wrapping the array'], [null, 'null'], ['', 'an empty body'], [42, 'a number'], ['<html>', 'an HTML body']]) {
@@ -128,7 +122,6 @@ for (const [body, label] of [[{}, '{}'], [{ jobs: [] }, 'an object wrapping the 
   else fail(`error does not name the keys: ${msg}`);
 }
 
-// fetch() — the host guard runs before any request.
 {
   let calls = 0; let err = null;
   const stub = async () => { calls++; return ''; };
@@ -137,7 +130,6 @@ for (const [body, label] of [[{}, '{}'], [{ jobs: [] }, 'an object wrapping the 
   else fail(`keka.fetch() guard: err=${err?.message} calls=${calls}`);
 }
 
-// fetch() — one request, its URL rebuilt from the host.
 {
   const calls = [];
   const jobs = await keka.fetch({ name: 'Acme', careers_url: 'https://acme.keka.com:9999/careers/jobdetails/5?x=1' }, {
@@ -151,7 +143,6 @@ for (const [body, label] of [[{}, '{}'], [{ jobs: [] }, 'an object wrapping the 
   else fail(`keka.fetch() calls: ${JSON.stringify(calls)}`);
 }
 
-// fetch() — an unknown tenant (302 read under redirect:'manual') is a named missing tenant.
 {
   let err = null;
   try {
@@ -164,7 +155,6 @@ for (const [body, label] of [[{}, '{}'], [{ jobs: [] }, 'an object wrapping the 
   else fail(`keka.fetch() unknown tenant: ${err?.message} status=${err?.status}`);
 }
 
-// fetch() — empty board is [], a broken envelope throws.
 {
   const ctx = (body) => ({ sleep: async () => {}, fetchJson: async () => body });
   const empty = await keka.fetch({ name: 'Acme', careers_url: ORIGIN }, ctx([]));
@@ -176,8 +166,7 @@ for (const [body, label] of [[{}, '{}'], [{ jobs: [] }, 'an object wrapping the 
   else fail(`keka.fetch() broken envelope: ${msg}`);
 }
 
-// fetch() — a feed failure propagates unwrapped (so a dead tenant reads as
-// broken, and a probe's budget error keeps its identity).
+// The error is not wrapped: a dead tenant reads as broken, and a check's budget error stays itself.
 {
   const boom = new Error('budget');
   let got = null;
@@ -188,7 +177,6 @@ for (const [body, label] of [[{}, '{}'], [{ jobs: [] }, 'an object wrapping the 
   else fail(`keka.fetch() feed rejection was wrapped: ${got?.message}`);
 }
 
-// fetch() — probe cooperation: one list request under maxPages:1, no detail requests.
 {
   let jsonCalls = 0;
   await keka.fetch({ name: 'Acme', careers_url: ORIGIN }, {
@@ -199,7 +187,6 @@ for (const [body, label] of [[{}, '{}'], [{ jobs: [] }, 'an object wrapping the 
   else fail(`keka.fetch() probe: ${jsonCalls} requests`);
 }
 
-// fetch() — a transient 503 on the feed is retried through the shared helper.
 {
   let n = 0;
   const jobs = await keka.fetch({ name: 'Acme', careers_url: ORIGIN }, {

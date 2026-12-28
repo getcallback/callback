@@ -1,11 +1,5 @@
-// tests/fixtures/lever-suffixed-requisitions-board.mjs — a local-parser fixture board.
-//
-// Emits two postings on a NON-Workday board whose titles carry hyphen-suffixed
-// requisition IDs, `ABC123-1` and `ABC123-2`. On Lever the suffix is part of
-// the ID, not Workday's repost disambiguator, so these are two requisitions.
-// Used by tests/scan-dedup-requisition.test.mjs to pin the mixed case: the
-// tracker note names `req ABC123-1` with no URL column to say which board it
-// came from. No network.
+// Local parser fixture for scan-dedup-requisition.test.mjs: on Lever, ABC123-1 and ABC123-2 are two
+// requisitions, not Workday's repost suffix. No network.
 const BASE = 'https://jobs.lever.co/acme';
 
 console.log(JSON.stringify([

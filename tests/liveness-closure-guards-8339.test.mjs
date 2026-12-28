@@ -21,15 +21,12 @@ for (const [label, body, want, opts] of [
   ['unrelated last-year prose on the same line does not hide a past deadline', 'Last year we grew 3x; Application deadline: 10 June 2025', 'expired', { applyControls: [] }],
   ["last year's final application deadline stays excluded", "Last year's final application deadline: 10 June 2025.", 'active'],
   ['a current past application deadline still expires', 'Application deadline: 10 June 2025.', 'expired', { applyControls: [] }],
-  // The labelled read sits below the apply-control check: a page that
-  // still offers Apply is not closed by its date label alone.
+  // A page that still offers Apply is not closed by its date alone.
   ['a past deadline with a live Apply control stays active', 'Application deadline: 10 June 2025.', 'active'],
   ['posted metadata then closed-on date with one space expires', 'Posted 27 Oct 2025 Closed on 26 Nov 2025', 'expired'],
   ['posted metadata then closed-on date with two spaces expires', 'Posted 27 Oct 2025  Closed on 26 Nov 2025', 'expired'],
   ['a posted note about another closure stays live', 'Posted a note that the office closed on 26 Nov 2025 for renovations.', 'active'],
-  // The date can start on the next line: extracted text keeps the break between
-  // "closed on" and its date, and main expired this form while the line-preserving
-  // scan first read it as active.
+  // Extracted text can break the line between "closed on" and its date.
   ['a closure notice wrapped before its date still expires', 'This posting was closed on\n15 December 2020', 'expired'],
   ['a wrapped closure about another subject stays live', 'The office was closed on\n15 December 2020 for renovations.', 'active'],
 ]) {
@@ -39,12 +36,10 @@ for (const [label, body, want, opts] of [
 test('a closing date does not close a posting whose apply controls were never read', () => {
   const bodyText = `Senior Engineer\nClosing date: 30 November 2026${FILLER}`;
   const base = { status: 200, requestedUrl: 'https://jobs.example.com/j/1', finalUrl: 'https://jobs.example.com/j/1', bodyText, now: NOW };
-  // A text-only fetch omits applyControls: the control set is unknown, not
-  // confirmed absent, so a past date is not evidence the posting is closed.
+  // No applyControls means unknown, not none, so a past date proves nothing.
   const textOnly = classifyLiveness(base);
   assert.equal(textOnly.result, 'uncertain');
   assert.equal(textOnly.code, 'no_apply_control');
-  // A page that was read and offered none still closes on its date.
   const readNone = classifyLiveness({ ...base, applyControls: [] });
   assert.equal(readNone.result, 'expired');
   assert.equal(readNone.code, 'deadline_passed');
@@ -68,9 +63,6 @@ test('a sign-in wall on a lost-ID landing page stays uncertain', () => {
   assert.equal(result, 'uncertain');
 });
 
-// The pattern accepts the one break between "closed on" and
-// its date, but the clause test stopped at it, so a wrapped conditional notice
-// expired the posting while the same notice on one line stayed live.
 test('a wrapped conditional closure notice stays live', () => {
   assert.equal(classify('Apply now\nIf this posting was closed on\n2026-11-30, contact support.'), 'active');
   assert.equal(classify('Apply now\nIf this posting was closed on 2026-11-30, contact support.'), 'active');
@@ -81,14 +73,10 @@ test('a wrapped standalone closure notice still expires', () => {
   assert.equal(classify('This posting was closed on 2026-11-30.', { applyControls: [] }), 'expired');
 });
 
-// Folding every break inside a match let page chrome above a
-// banner suppress it. The filled-role pattern starts at the "job" of "this job"
-// and runs into the banner on the next line, so the break between them has to
-// stay a clause boundary; only the break between "closed on" and its date is the
-// one the closure patterns accept.
+// Only the break between "closed on" and its date is folded. Other breaks end a clause, so page text
+// above a banner cannot hide it.
 test('a filled-role banner under a sign-in line is still a closure', () => {
   assert.equal(classify('Sign in if you want this job\nThis position has been filled.'), 'expired');
-  // The same copy on one line stays live: there the "if" clause does reach the
-  // banner, which is the guard working as designed.
+  // On one line the "if" clause does reach the banner.
   assert.equal(classify('Sign in if you want this job This position has been filled.'), 'active');
 });

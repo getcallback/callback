@@ -31,14 +31,12 @@ try {
     }
   }
 
-  // No trailing slash after boardId is also a valid careers URL shape.
   {
     const hit = ultipro.detect({ name: 'ExampleCo', careers_url: `https://recruiting.ultipro.ca/${TENANT}/JobBoard/${BOARD_ID}` });
     if (hit) pass('ultipro.detect() matches a board URL with no trailing slash');
     else fail('ultipro.detect() should match a board URL with no trailing slash');
   }
 
-  // entry.api takes precedence, same convention as workday/adp-workforcenow.
   {
     const hit = ultipro.detect({
       name: 'ExampleCo',
@@ -49,7 +47,6 @@ try {
     else fail('ultipro.detect() should honor api: over careers_url');
   }
 
-  // Invalid / spoofed / untrusted hosts — never claimed.
   const badHosts = [
     'https://recruitingxultipro.com/T/JobBoard/B/',            // not a subdomain match at all
     'https://ultipro.com/T/JobBoard/B/',                        // missing "recruiting" host label
@@ -65,10 +62,7 @@ try {
     }
   }
 
-  // fetch() on an off-allowlist host must throw BEFORE any network call —
-  // resolveTenant() returning null is not enough on its own; a stub that
-  // only throws on any call would pass whether the guard fired first or a
-  // fetch was wrongly attempted and then threw. Assert the call count too.
+  // The call count too: a stub that only throws could not tell "refused first" from "fetched, then threw".
   {
     let calls = 0;
     const mockCtx = {
@@ -88,14 +82,12 @@ try {
     }
   }
 
-  // Missing JobBoard segment / boardId → null, not a throw.
   if (ultipro.detect({ name: 'X', careers_url: `https://recruiting.ultipro.com/${TENANT}/` }) === null) {
     pass('ultipro.detect() returns null when the path has no /JobBoard/{id} segment');
   } else {
     fail('ultipro.detect() should return null with no JobBoard segment');
   }
 
-  // Malformed / non-string / missing / null input — never throws.
   try {
     const r1 = ultipro.detect({ name: 'X', careers_url: 'not a url' });
     const r2 = ultipro.detect({ name: 'X', careers_url: null });
@@ -110,15 +102,12 @@ try {
     fail(`ultipro.detect() should never throw, got: ${e.message}`);
   }
 
-  // ── extractLocations ───────────────────────────────────────────────────
-
   if (extractLocations(['Toronto, ON', 'Remote', 'Toronto, ON']) === 'Toronto, ON / Remote') {
     pass('extractLocations() dedupes and joins bare-string locations with " / "');
   } else {
     fail(`extractLocations() string case wrong: ${JSON.stringify(extractLocations(['Toronto, ON', 'Remote', 'Toronto, ON']))}`);
   }
-  // Real shape (verified live against a UKG Pro tenant, 2026-09): Locations[]
-  // objects carry Address.City/Address.State.Code, not a top-level Name/City.
+  // Locations[] carries Address.City and Address.State.Code, not a top level Name or City.
   const liveShapeLocations = [
     { LocalizedName: 'Central Health & Fitness Centre', Address: { City: 'Toronto', State: { Code: 'ON' }, Country: { Code: 'CAN' } } },
     { LocalizedName: 'Wagner Green Branch', Address: { City: 'Toronto', State: { Code: 'ON' }, Country: { Code: 'CAN' } } }, // dedup — same City/State as above
@@ -138,8 +127,6 @@ try {
   } else {
     fail('extractLocations() should return "" for missing/empty/non-array input');
   }
-
-  // ── parseListPage ─────────────────────────────────────────────────────
 
   const cfg = { origin: 'https://recruiting.ultipro.ca', tenant: TENANT, boardId: BOARD_ID, companyName: 'ExampleCo' };
 
@@ -186,19 +173,11 @@ try {
   } else {
     fail(`parseListPage() numeric-id url wrong: ${JSON.stringify(parsed.jobs[1].url)}`);
   }
-  if (parsed.jobs[0].description === 'Great role & team.') {
-    pass('parseListPage() runs BriefDescription through htmlToText (tags stripped, entities decoded)');
-  } else {
-    fail(`parseListPage() description wrong: ${JSON.stringify(parsed.jobs[0].description)}`);
-  }
   if (parsed.jobs[0].company === 'ExampleCo' && parsed.jobs[0].location === 'Toronto, ON' && parsed.jobs[0].postedAt === Date.parse('2026-08-01')) {
     pass('parseListPage() sets company/location/postedAt from the response fields');
   } else {
     fail(`parseListPage() row 0 fields wrong: ${JSON.stringify(parsed.jobs[0])}`);
   }
-
-  // ── parseListPage envelope validation — null/scalar/array/no-opportunities
-  //    bodies must throw, never silently map to raw = [] (review finding, comment 3932063380) ─────────────────────────────────────
 
   {
     const badEnvelopes = [null, 'not-json-object', 42, true, [], { unexpectedShape: true }, { totalCount: 5 }];
@@ -219,9 +198,7 @@ try {
     }
   }
 
-  // A lone UTF-16 surrogate in an Id must drop just that one posting, not
-  // throw out of the batch — sibling valid rows survive (ADDING_A_PROVIDER.md
-  // "surrogate URL values" coverage; review finding, comment 3932063388).
+  // A lone UTF-16 surrogate in an Id drops that posting only.
   {
     const surrogateSample = {
       opportunities: [
@@ -237,8 +214,6 @@ try {
       fail(`parseListPage() surrogate-id handling wrong: ${JSON.stringify(result.jobs)}`);
     }
   }
-
-  // ── fetch() — Top/Skip pagination, dedup, stop conditions ──────────────
 
   const mkPageOpps = (startId, count) => Array.from({ length: count }, (_, i) => mkOpp(`opp-${startId + i}`, `Job ${startId + i}`));
 
@@ -275,7 +250,6 @@ try {
     }
   }
 
-  // A short page (fewer than Top) stops pagination even without totalCount agreeing exactly.
   {
     let calls = 0;
     const mockCtx = {
@@ -293,7 +267,6 @@ try {
     }
   }
 
-  // An empty array is a valid stop, not an error.
   {
     let calls = 0;
     const mockCtx = {
@@ -311,7 +284,6 @@ try {
     }
   }
 
-  // Duplicate Id across pages (server-side overlap) must dedup.
   {
     const pages = [
       { opportunities: mkPageOpps(1, 50), totalCount: 55 },
@@ -324,17 +296,12 @@ try {
     else fail(`ultipro.fetch() dedup failed: got ${jobs.length} jobs, expected 54`);
   }
 
-  // Hitting the page-count safety cap before totalCount is reached marks the
-  // result incomplete (a console warning + the ultiproTruncated tag), not
-  // silently "done".
   {
     let calls = 0;
     const mockCtx = {
       sleep: async () => {},
       fetchJson: async () => {
         calls++;
-        // Every page is a full 50-row page and totalCount is far beyond what
-        // max_pages will ever reach — pagination can only stop by hitting the cap.
         return { opportunities: mkPageOpps((calls - 1) * 50 + 1, 50), totalCount: 999999 };
       },
     };
@@ -346,8 +313,7 @@ try {
     }
   }
 
-  // A full page at the cap is potentially incomplete even when a source
-  // reported total claims it is complete; only a short page proves the end.
+  // A full page at the cap may be incomplete whatever total is reported.
   {
     const mockCtx = {
       sleep: async () => {},
@@ -367,8 +333,6 @@ try {
     if (jobs.length === 50 && jobs.truncated?.reason === 'fetch-error') pass('ultipro.fetch() keeps the pages read when a later page fails, and marks the board partial');
     else fail(`ultipro later page failure: ${jobs.length} jobs, ${JSON.stringify(jobs.truncated)}`);
   }
-
-  // ── malformed / error responses are NOT silently treated as zero jobs ──
 
   {
     const mockCtx = { sleep: async () => {}, fetchJson: async () => ({ unexpectedShape: true }) };
@@ -432,8 +396,6 @@ try {
     else fail('ultipro.fetch() should propagate a JSON parse failure');
   }
 
-  // ── redirect:'error' on every request ───────────────────────────────────
-
   {
     const seenOpts = [];
     const mockCtx = {
@@ -452,37 +414,6 @@ try {
   }
 
   {
-    // Same guard, but exercised on the detail-fetch path (fetchDetails: true
-    // with a matching posting) — the test above uses an empty list page, so
-    // no OpportunityDetail request is ever made and the detail loop's own
-    // redirect:'error' option was unverified.
-    const seenOpts = [];
-    const detailHtml = `<html><body><script>var x = new US.Opportunity.CandidateOpportunityDetail(${JSON.stringify({ Id: 'opp-1', Title: 'Instructional Designer', Description: 'x' })});</script></body></html>`;
-    const mockCtx = {
-      sleep: async () => {},
-      fetchJson: async (url, opts) => {
-        seenOpts.push(opts);
-        return { opportunities: [mkOpp('opp-1', 'Instructional Designer')], totalCount: 1 };
-      },
-      fetchText: async (url, opts) => {
-        seenOpts.push(opts);
-        return detailHtml;
-      },
-    };
-    await ultipro.fetch(
-      { name: 'ExampleCo', careers_url: `https://recruiting.ultipro.ca/${TENANT}/JobBoard/${BOARD_ID}/`, ultipro: { fetchDetails: true } },
-      mockCtx,
-    );
-    if (seenOpts.length === 2 && seenOpts.every((o) => o.redirect === 'error')) {
-      pass("ultipro.fetch() passes redirect:'error' on the detail request too");
-    } else {
-      fail(`ultipro.fetch() detail-request redirect option wrong: ${JSON.stringify(seenOpts)}`);
-    }
-  }
-
-  // ── ctx.maxPages — health-probe cooperation ─────────────────────────────
-
-  {
     let calls = 0;
     const mockCtx = {
       sleep: async () => {},
@@ -499,13 +430,10 @@ try {
     else fail('ultipro.fetch() should not tag truncated for a probe-driven stop');
   }
 
-  // ── extractCandidateOpportunityDetail — the brace-balancing extractor ───
-
   const wrapHtml = (jsonLiteral) => `<html><body><script>var x = new US.Opportunity.CandidateOpportunityDetail(${jsonLiteral});</script></body></html>`;
 
   {
-    // Braces AND escaped quotes/backslashes inside the JD text — the whole
-    // point of walking string-aware instead of regexing.
+    // Braces and escapes inside strings: why the extractor walks the text instead of using a regex.
     const detailObj = {
       Id: 'opp-1',
       Title: 'Instructional Designer',
@@ -525,7 +453,6 @@ try {
   }
 
   {
-    // Marker present, but the object is malformed JSON.
     const html = `<script>new US.Opportunity.CandidateOpportunityDetail({Id: 'opp-1', Title: unquoted-value-not-json});</script>`;
     let threw = false;
     try {
@@ -538,7 +465,6 @@ try {
   }
 
   {
-    // Marker present, braces never balance back to 0.
     const html = `<script>new US.Opportunity.CandidateOpportunityDetail({"Id": "opp-1", "Title": "Unbalanced"</script>`;
     let threw = false;
     try {
@@ -551,7 +477,7 @@ try {
   }
 
   {
-    // Marker entirely absent — the "expired posting" 200-with-empty-shell case.
+    // No marker: an expired posting answers 200 with an empty shell.
     const html = '<html><body><div id="app"></div></body></html>';
     const result = extractCandidateOpportunityDetail(html, 'opp-1');
     if (result.status === 'not-found') pass('extractCandidateOpportunityDetail() reports not-found when the marker is entirely absent');
@@ -559,7 +485,6 @@ try {
   }
 
   {
-    // Returned Id mismatches the requested opportunityId — must reject.
     const html = wrapHtml(JSON.stringify({ Id: 'opp-OTHER', Title: 'Wrong One', Description: 'x' }));
     let threw = false;
     try {
@@ -572,7 +497,6 @@ try {
   }
 
   {
-    // Numeric Id in the detail payload still matches a string-typed expectedId.
     const html = wrapHtml(JSON.stringify({ Id: 2001, Title: 'Numeric Id Role', Description: 'x' }));
     const result = extractCandidateOpportunityDetail(html, '2001');
     if (result.status === 'ok') pass('extractCandidateOpportunityDetail() matches a numeric detail Id against a string expectedId');
@@ -580,7 +504,6 @@ try {
   }
 
   {
-    // Missing Id / Title — malformed, must reject.
     const htmlNoId = wrapHtml(JSON.stringify({ Title: 'No Id', Description: 'x' }));
     const htmlNoTitle = wrapHtml(JSON.stringify({ Id: 'opp-1', Description: 'x' }));
     let threwNoId = false;
@@ -592,7 +515,6 @@ try {
   }
 
   {
-    // Empty/non-string html input — treated as not-found, never throws.
     if (
       extractCandidateOpportunityDetail('', 'opp-1').status === 'not-found' &&
       extractCandidateOpportunityDetail(/** @type {any} */ (null), 'opp-1').status === 'not-found'
@@ -600,96 +522,6 @@ try {
       pass('extractCandidateOpportunityDetail() treats empty/non-string html as not-found');
     } else {
       fail('extractCandidateOpportunityDetail() should treat empty/non-string html as not-found');
-    }
-  }
-
-  // ── fetchDetails opt-in — full-JD enrichment via the detail page ───────
-
-  {
-    const detailHtml = wrapHtml(JSON.stringify({
-      Id: 'opp-1',
-      Title: 'Instructional Designer',
-      Description: '<p>Great <b>role</b> &amp; team.</p>',
-    }));
-    const listCtx = {
-      sleep: async () => {},
-      fetchJson: async () => ({ opportunities: [mkOpp('opp-1', 'Instructional Designer')], totalCount: 1 }),
-      fetchText: async (url) => {
-        if (String(url).includes('OpportunityDetail')) return detailHtml;
-        throw new Error(`unexpected fetchText url: ${url}`);
-      },
-    };
-    const jobs = await ultipro.fetch(
-      { name: 'ExampleCo', careers_url: `https://recruiting.ultipro.ca/${TENANT}/JobBoard/${BOARD_ID}/`, ultipro: { fetchDetails: true, detailLimit: 5 } },
-      listCtx,
-    );
-    if (jobs.length === 1 && jobs[0].description === 'Great role & team.') {
-      pass('ultipro.fetch() with fetchDetails:true enriches description from the detail page\'s Description');
-    } else {
-      fail(`ultipro.fetch() fetchDetails enrichment failed: ${JSON.stringify(jobs)}`);
-    }
-  }
-
-  {
-    // Without fetchDetails, no per-job detail request is made at all.
-    let detailCalls = 0;
-    const listCtx = {
-      sleep: async () => {},
-      fetchJson: async () => ({ opportunities: [mkOpp('opp-1', 'Instructional Designer')], totalCount: 1 }),
-      fetchText: async () => { detailCalls++; return wrapHtml(JSON.stringify({ Id: 'opp-1', Title: 'x', Description: 'x' })); },
-    };
-    await ultipro.fetch({ name: 'ExampleCo', careers_url: `https://recruiting.ultipro.ca/${TENANT}/JobBoard/${BOARD_ID}/` }, listCtx);
-    if (detailCalls === 0) {
-      pass('ultipro.fetch() never fetches the detail page unless fetchDetails:true is set (zero-token default)');
-    } else {
-      fail(`ultipro.fetch() made ${detailCalls} unsolicited detail calls`);
-    }
-  }
-
-  {
-    // fetchDetails is skipped entirely during a health probe (ctx.maxPages set).
-    let detailCalls = 0;
-    const probeCtx = {
-      sleep: async () => {},
-      maxPages: 1,
-      fetchJson: async () => ({ opportunities: [mkOpp('opp-1', 'Instructional Designer')], totalCount: 1 }),
-      fetchText: async () => { detailCalls++; return wrapHtml(JSON.stringify({ Id: 'opp-1', Title: 'x', Description: 'x' })); },
-    };
-    await ultipro.fetch({ name: 'ExampleCo', careers_url: `https://recruiting.ultipro.ca/${TENANT}/JobBoard/${BOARD_ID}/`, ultipro: { fetchDetails: true } }, probeCtx);
-    if (detailCalls === 0) pass('ultipro.fetch() skips fetchDetails enrichment while a health probe (ctx.maxPages) is running');
-    else fail(`ultipro.fetch() made ${detailCalls} detail calls during a probe, expected 0`);
-  }
-
-  {
-    // A detail-fetch failure is enrichment-only — the listing result survives.
-    const listCtx = {
-      sleep: async () => {},
-      fetchJson: async () => ({ opportunities: [mkOpp('opp-1', 'Instructional Designer')], totalCount: 1 }),
-      fetchText: async () => { throw new Error('boom'); },
-    };
-    const jobs = await ultipro.fetch({ name: 'ExampleCo', careers_url: `https://recruiting.ultipro.ca/${TENANT}/JobBoard/${BOARD_ID}/`, ultipro: { fetchDetails: true } }, listCtx);
-    if (jobs.length === 1) {
-      pass('ultipro.fetch() keeps the listing result when detail enrichment fails');
-    } else {
-      fail(`ultipro.fetch() lost the listing on a detail-fetch failure: ${JSON.stringify(jobs)}`);
-    }
-  }
-
-  {
-    // The "200 but marker absent" expired-posting case, exercised through
-    // fetch(): the listing survives, description enrichment is silently skipped
-    // (never "successfully" set to an empty string).
-    const emptyShellHtml = '<html><body><div id="app"></div></body></html>';
-    const listCtx = {
-      sleep: async () => {},
-      fetchJson: async () => ({ opportunities: [mkOpp('opp-1', 'Instructional Designer')], totalCount: 1 }),
-      fetchText: async () => emptyShellHtml,
-    };
-    const jobs = await ultipro.fetch({ name: 'ExampleCo', careers_url: `https://recruiting.ultipro.ca/${TENANT}/JobBoard/${BOARD_ID}/`, ultipro: { fetchDetails: true } }, listCtx);
-    if (jobs.length === 1 && jobs[0].description === undefined) {
-      pass('ultipro.fetch() treats a 200-but-marker-absent detail page as not-found, not a successful empty description');
-    } else {
-      fail(`ultipro.fetch() mishandled the marker-absent detail case: ${JSON.stringify(jobs)}`);
     }
   }
 } catch (e) {

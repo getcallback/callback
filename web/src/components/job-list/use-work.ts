@@ -7,7 +7,7 @@ import { STOPPED } from "@/lib/stopped";
 import { isLook, newsIn } from "@/lib/work-result.mjs";
 import { askWho } from "@/components/shell/use-account";
 
-// One poller for the whole app: every button and list that shows the agent's work reads the same copy.
+// One poller for the whole app: everything that shows the agent's work reads the same copy.
 let work: Work[] = [];
 let blocked: string | null = null;
 let timer: ReturnType<typeof setTimeout> | null = null;

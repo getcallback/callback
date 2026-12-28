@@ -1,11 +1,4 @@
-// tests/add-entry-role-dedup.test.mjs — `add` recognizes a role by its
-// company and title, not by the whole `### Company — Location` heading.
-//
-// cvHasEntry() compared the dedupKey with each `###` heading and bold span
-// whole. A dedupKey of "Globex" never equalled `Globex — Remote`, so re-adding
-// a role already in cv.md appended it a second time. Keying by the title
-// instead matched any employer's role with that title, so a new role at
-// another company was dropped as a "duplicate".
+// `add` knows a role by company and title together: neither the whole heading nor the title alone.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { addEntry, cvHasEntry } from '../engine/add-entry.mjs';

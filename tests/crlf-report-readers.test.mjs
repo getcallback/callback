@@ -1,13 +1,4 @@
-// tests/crlf-report-readers.test.mjs: reports and outcome journals saved with
-// CRLF endings (a Windows editor, or git autocrlf) must read like the same
-// file with LF endings.
-//
-// Three readers matched with `.` across a line end. `.` stops at a CR, so on a
-// CRLF file the Gap table (upskill, analyze-patterns) and the Verbatim Feedback
-// quote (calibrate) were silently not found: skill gaps and blocker counts came
-// back empty and feedback disappeared from the calibration report, with no error.
-//
-// Run:  node --test tests/crlf-report-readers.test.mjs
+// Reports and journals with CRLF must read like LF ones: `.` stops at a CR.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';

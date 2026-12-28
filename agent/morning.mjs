@@ -221,11 +221,7 @@ export async function online({ reach = isOnline, everyMs = 20_000, forMs = 10 * 
 export const alertArgs = (text) => ['-e', 'on run argv', '-e', 'display notification (item 1 of argv) with title "Callback"', '-e', 'end run', '--', text];
 const showAlert = async (text) => (WIN ? showToast(text) : MAC ? run('osascript', alertArgs(text)) : run('notify-send', ['--app-name=Callback', '--', 'Callback', text]));
 
-/**
- * What the scan noticed that they would want to know: a company they follow whose jobs are all gone at once, a page
- * they added themselves that I could read only in part, and settings in their files that do nothing any more. A board
- * that was busy, a feed of mine, or a part of one of the hundreds of employers on my own list is mine to sort out.
- */
+/** What the scan noticed that they would want to know: a company they follow whose jobs are all gone at once, a page they added that I could read only in part, and settings that do nothing any more. The rest is mine to sort out. */
 export function wentQuiet(warnings, portals) {
   const [followed, boards] = [portals?.tracked_companies ?? [], portals?.job_boards ?? []];
   const mine = new Set(loadEmployers().map(({ name }) => name));

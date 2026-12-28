@@ -2,19 +2,14 @@
 /** @typedef {import('./_types.js').Provider} Provider */
 
 import { fetchJsonWithRetry, sleep } from './_http.mjs';
-// Titles arrive HTML-escaped, so the tag strip below is not enough on its own:
-// an undecoded "R&amp;D Engineer" fails the user's own title_filter positive
-// "r&d" and is silently dropped, and a negative like "sales & marketing" never
-// vetoes "Sales &amp; Marketing Lead". Shared decoder, same as softgarden.
+// Titles arrive HTML-escaped, and "R&amp;D Engineer" would not match the title filter "r&d".
 import { decodeEntities } from './_html-entities.mjs';
 import { safeEncodeURIComponent } from './_safe-url.mjs';
 import { markTruncated } from '../lib/board-truncation.mjs';
 import { toEpochMs } from './_dates.mjs';
 import { maxPagesOf } from './_config-utils.mjs';
 
-// Phenom People provider — the "CareerConnect" career sites many large
-// enterprises run (branded domains like careers.exampleco.com). The search
-// SPA talks to a public, no-auth JSON widget endpoint on the BRANDED host:
+// Phenom People: the career sites of many large companies, on their own domain. The search calls a public widget there:
 //
 //   POST {origin}/widgets
 //   Content-Type: application/json
@@ -26,54 +21,26 @@ import { maxPagesOf } from './_config-utils.mjs';
 //        "data":{"jobs":[{"jobId":"98098","title":…,"city":…,"state":…,
 //          "country":…,"location":…,"postedDate":"…ISO…","applyUrl":…}]}}}
 //
-// `from` is a 0-based offset; `size` up to 100/page (verified). The public job
-// page the SPA links to is {origin}/{urlPrefix}/job/{jobId}/{slug} — the slug is
-// cosmetic (Phenom keys on jobId; a stub slug resolves the same posting), so we
-// slugify the title. applyUrl points at the downstream ATS (tenant-specific,
-// observed live) and is NOT the public listing, so we do not use it as the
-// job URL.
+// `from` counts from 0. A job page is {origin}/{urlPrefix}/job/{jobId}/{slug}. Only the jobId matters, the slug can be
+// anything. applyUrl leads to the hiring system behind it and is not the public posting.
 //
-// `urlPrefix` is {country}/{lang}, and each job names its own in `locale`:
-// en_GLOBAL is global/en, en_US is us/en. The wrong prefix answers 303 to the
-// careers home, not the job (12 tenants checked 2026-12-24: Adobe and HPE need
-// us/en; Cisco, Roche, GE HealthCare and Thermo Fisher need global/en).
+// `urlPrefix` is {country}/{lang}, and each job names its own in `locale`: en_GLOBAL is global/en, en_US is us/en.
+// A wrong one answers 303 to the careers home.
 //
-// Facets use human-readable values here (unlike CSOD numeric codes):
-// selected_fields:{"country":["Germany"]} narrows to the DACH set. A portals
-// entry configures the tenant via a `phenom:` block:
 //   phenom:
 //     lang: en_global        # widget locale (default en_global)
 //     country: global        # widget country scope (default global)
-//     urlPrefix: global/en   # public job-page path prefix (default: each job's own locale)
-//     selectedFields: { country: ["Germany"] }   # optional facet filter
+//     urlPrefix: global/en   # path of a job page (default: each job's own locale)
+//     selectedFields: { country: ["Germany"] }   # optional filter
 //
-// No auto-detection: every tenant we have found (Marsh McLennan, Baker Hughes,
-// Omnicable, KCE, ...) permanently 301-redirects its legacy
-// <tenant>.phenompeople.com host to its own branded domain, and this
-// provider's fetch() uses `redirect: 'error'` (never follows a redirect), so
-// even matching that legacy host would still fail to fetch. There is no
-// known live tenant reachable via a phenompeople.com URL. Always wire a
-// tenant with an explicit `provider: phenom` + `careers_url` pointed at its
-// branded origin (the /widgets endpoint lives on that same origin, so no
-// separate `api:` is needed).
+// An entry needs `provider: phenom` and the company's own careers_url. The old <tenant>.phenompeople.com hosts redirect
+// there, and no redirect is followed.
 
-const PAGE_SIZE = 100; // max the widget serves per page (verified)
+const PAGE_SIZE = 100; // the most the widget serves per page
 
-// Safety cap on pagination — applied regardless of what the widget reports as
-// `totalHits`, so a misbehaving API cannot drive this into fetching an
-// unbounded number of pages. Override with `max_pages` on the portal entry
-// for a tenant that genuinely exceeds it (mirrors engine/providers/workday.mjs).
+// A broken API must not cause endless requests. `max_pages` on the entry raises the limit.
 const DEFAULT_MAX_PAGES = 20; // 20*100 = 2,000 postings
-// Hard ceiling even for an explicit override. 300 pages (30,000 postings) is
-// an arbitrary 15x default headroom multiplier, NOT verified against any
-// confirmed large Phenom tenant — unlike workday.mjs's identical 30,000
-// figure, which is backed by three named, verified tenants (dollartree
-// 23,609; oreillyauto 17,061; cvshealth ~16,800). The only Phenom tenant
-// actually measured here is Allianz (~1,900), already well within
-// DEFAULT_MAX_PAGES above; workday's retail/pharmacy chains post per-store
-// listings at a scale nothing in this codebase's Phenom deployments (branded
-// corporate HQ career sites) has been shown to reach. Revisit if a real
-// tenant is found sitting near this ceiling.
+// The limit for `max_pages`. No company that big is known.
 const MAX_PAGES_CAP = 300;
 
 const PAGE_DELAY_MS = 150; // polite pacing between page requests
@@ -104,8 +71,7 @@ export function resolveConfig(entry) {
   };
 }
 
-// Slugify a title the way Phenom builds the cosmetic job-page slug: keep
-// alphanumerics, collapse every other run to a single hyphen, trim hyphens.
+// Like Phenom's own slug: letters and digits, and one hyphen for anything between them.
 /** @param {string} title */
 export function slugify(title) {
   return String(title)
@@ -124,9 +90,7 @@ function localePrefix(locale) {
   return lang ? `${country}/${lang}`.toLowerCase() : 'global/en';
 }
 
-// The widget returns a flat "City, State, Country" via several fields; prefer
-// the explicit `location`, else assemble from city/state/country. Strips markup
-// and collapses whitespace.
+// `location` when it is there, else city, state and country.
 /** @param {any} job @returns {string} */
 export function jobLocation(job) {
   const direct = decodeEntities(String(job?.location || job?.cityStateCountry || job?.cityState || '').replace(/<[^>]*(>?)/g, (tag, close) => (close ? ' ' : tag))).replace(/\s+/g, ' ').trim();
@@ -136,9 +100,7 @@ export function jobLocation(job) {
 }
 
 /**
- * Map one refineSearch response to {total, rows}. A record without a jobId or a
- * title is skipped (no stable dedup key / no meaningful listing).
- * `rawCount` is how many records the source returned, kept or not.
+ * One answer as {total, rows}. A job without a jobId or a title is dropped. `rawCount` counts the dropped ones too.
  * @param {any} json @param {{origin:string, urlPrefix?:string}} cfg
  */
 export function parseRefineSearch(json, cfg) {
@@ -151,8 +113,7 @@ export function parseRefineSearch(json, cfg) {
     const id = job.jobId != null ? String(job.jobId).trim() : '';
     const title = decodeEntities(String(job.title || '').replace(/<[^>]*(>?)/g, (tag, close) => (close ? ' ' : tag))).replace(/\s+/g, ' ').trim();
     if (!id || !title) continue;
-    // A lone surrogate in id throws URIError out of encodeURIComponent and
-    // aborts this loop; id is also the dedup key. Drop just this one.
+    // A lone surrogate in the id would make encodeURIComponent throw. Drop only this job.
     const encodedId = safeEncodeURIComponent(id);
     if (encodedId === null) continue;
     rows.push({
@@ -160,7 +121,7 @@ export function parseRefineSearch(json, cfg) {
       title,
       url: `${cfg.origin}/${cfg.urlPrefix || localePrefix(job.locale)}/job/${encodedId}/${slugify(title)}`,
       location: jobLocation(job),
-      // dateCreated is the draft: Workday's own start date equals postedDate on Roche, Adobe and Cisco.
+      // dateCreated is the date of the draft.
       postedAt: toEpochMs(job.postedDate || job.dateCreated),
     });
   }
@@ -176,22 +137,15 @@ export default {
     if (!cfg) throw new Error(`phenom: cannot resolve origin for ${entry?.name}`);
 
     const maxPages = maxPagesOf(entry, DEFAULT_MAX_PAGES, MAX_PAGES_CAP);
-    // Honor a context page cap — verify-portals' liveness probe sets
-    // `ctx.maxPages: 1` so it only needs to know a board is live, not its
-    // full count (mirrors engine/providers/workday.mjs). Kept separate from
-    // maxPages so the entry-cap warning below (page === maxPages) does not
-    // misfire when it was really the probe's cap that stopped pagination.
-    // No effect on real scans, which do not set ctx.maxPages.
+    // The health probe of verify-portals.mjs sets ctx.maxPages. Kept apart from maxPages, so that its cap is not taken for the
+    // cap of the entry.
     const ctxCap = Number.isInteger(ctx?.maxPages) && ctx.maxPages > 0 ? ctx.maxPages : Infinity;
     const pagesToFetch = Math.min(maxPages, ctxCap);
     const jobs = [];
     const seen = new Set();
     let total = null;
 
-    // Why pagination stopped — drives the truncation warning below. Only a
-    // 'cap' stop is worth surfacing: 'complete' means the widget ran out of
-    // fresh rows on its own, and a fetch failure already keeps whatever was
-    // collected without needing a second warning.
+    // Only a 'cap' stop gets the warning below.
     let stopReason = 'complete';
     let page = 0;
     let anyPageSucceeded = false;
@@ -199,8 +153,6 @@ export default {
       if (page > 0) await sleep(PAGE_DELAY_MS, ctx);
       let json;
       try {
-        // Retries transient failures (5xx/timeout) with backoff before
-        // giving up on the page.
         json = await fetchJsonWithRetry(ctx, cfg.widgetsApi, {
           method: 'POST',
           redirect: 'error',
@@ -211,9 +163,8 @@ export default {
             country: cfg.country,
             pageName: 'search-results',
             ddoKey: 'refineSearch',
-            // Without an order the site reshuffles between pages: Adobe gave 224 of its
-            // 277 jobs, all 277 with this one (2026-12-24). Jobs of one day can still
-            // swap places, so a large board can miss 1-3% on a single read.
+            // Without an order the site reshuffles between pages and jobs go missing. Jobs of one day can still swap places, so a
+            // large board can miss a few.
             sort: { order: 'desc', field: 'postedDate' },
             sortBy: '',
             subsearch: '',
@@ -234,17 +185,7 @@ export default {
           }),
         });
       } catch (err) {
-        // Reached only once fetchJsonWithRetry's retries are exhausted, or
-        // immediately for a non-retryable error (e.g. a 4xx). Keep jobs
-        // collected so far — a page failure does not discard earlier pages —
-        // and log it, so a rate-limit/WAF block on page N is distinguishable
-        // from a tenant that genuinely only has N*PAGE_SIZE postings.
-        // If not even the first page ever succeeded, this tenant is
-        // completely broken (wrong endpoint, dead board, hard-blocked) — a
-        // silent empty result would look identical to "zero postings" to
-        // callers. Rethrow so it surfaces as a failure instead (mirrors
-        // engine/providers/workday.mjs, which never wraps its first-page fetch in
-        // try/catch for the same reason).
+        // Keep the earlier pages. When no page ever worked the board is broken, and an empty list would read as "no jobs".
         if (!anyPageSucceeded) throw err;
         const jobsSummary = `${jobs.length}${total !== null ? ` of ${total}` : ''} jobs`;
         console.error(`⚠️  phenom: ${entry.name} truncated at page ${page + 1} of ${maxPages} (${jobsSummary}): ${err.message}`);
@@ -254,12 +195,9 @@ export default {
       anyPageSucceeded = true;
       const { total: pageTotal, rows, rawCount } = parseRefineSearch(json, cfg);
       if (total === null) total = pageTotal;
-      // Exhaustion follows the rows the source returned, not the ones kept: a page
-      // whose rows were all dropped (blank jobId or title) must not end the walk
-      // while the reported total says more postings remain.
+      // What the source returned decides the end, not what was kept: a page whose jobs were all dropped is not the end.
       if (rawCount === 0) break;
-      // A short source page is the end of the board, whatever the total claims; a
-      // full page that was dropped entirely is not, so keep going while more remain.
+      // A short page is the end, whatever the total says.
       if (rawCount < PAGE_SIZE && rows.length === 0) break;
       if (rows.length === 0) {
         if (total !== null && (page + 1) * PAGE_SIZE < total) continue;
@@ -279,21 +217,14 @@ export default {
       if (total !== null && (page + 1) * PAGE_SIZE >= total) break;
       if (rawCount < PAGE_SIZE) break; // short page: the board ended
     }
-    // Never during a probe: on a max_pages: 1 entry the probe's one page is also
-    // the entry's last, so maxPages === ctxCap cannot distinguish them.
+    // Not for a probe: with max_pages: 1 its one page is also the last one of the entry.
     if (stopReason === 'complete' && page === maxPages && maxPages < ctxCap) stopReason = 'cap';
 
-    // The cap is a safety net, not a working limit — silent by design, but a
-    // tenant that actually hits it needs to be surfaced (mirrors
-    // engine/providers/workday.mjs's identical "raise max_pages" warning).
     if (stopReason === 'cap') {
       const jobsSummary = `${jobs.length}${total !== null ? ` of ${total}` : ''} jobs`;
       console.error(`⚠️  phenom: ${entry?.name} truncated at max_pages=${maxPages} (${jobsSummary}) — raise max_pages on this entry for more`);
     }
 
-    // A page cap or a failed page leaves the board partial; tag both the legacy
-    // phenomTruncated flag and canonical markTruncated() so boardTruncation()
-    // reports the cause and counts.
     if (stopReason === 'cap' || stopReason === 'fetch-error') {
       /** @type {any} */ (jobs).phenomTruncated = true;
       markTruncated(jobs, stopReason === 'cap' ? 'page-cap' : 'fetch-error', {

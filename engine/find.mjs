@@ -4,19 +4,12 @@ import { statSync } from 'fs';
 import { resolve } from 'path';
 import { resolveWorkspaceRootFor, pathIsInside, pathIsInsideCanonical } from './tracker-utils.mjs';
 
-// "008" and "8" are the same report — zero-padded report-link form vs unpadded
-// tracker-# form (same normalization as the manifest writer in generate-pdf.mjs).
+// "008" in a report link and "8" in the tracker are one report. generate-pdf.mjs writes the manifest with the same rule.
 export const normNum = (s) => String(s ?? '').trim().replace(/^0+(?=\d)/, '');
 
 /**
- * Parse data/pdf-index.tsv (report \t pdf \t html \t format \t date \t kind)
- * into a normalized-report# → CV-path map. Comment lines and rows generated
- * without a report number are skipped.
- *
- * Cover-letter rows are skipped too: a report carries one row per artifact
- * kind, and this map holds one path per report, so a cover written after its
- * CV would otherwise win and be handed back as the report's CV. A row with no
- * kind column predates --kind and is a CV.
+ * The CV of each report number, from the rows report \t pdf \t html \t format \t date \t kind. A cover letter has a row of its own
+ * and is left out, or it would take the place of the CV. An old row without a kind is a CV.
  *
  * @param {string} text - Full contents of pdf-index.tsv.
  * @returns {Map<string,string>}
@@ -34,21 +27,8 @@ export function parsePdfIndex(text) {
 }
 
 /**
- * Keep only the manifest rows whose PDF is still on disk.
- *
- * A row in data/pdf-index.tsv records that a PDF was generated, not that it
- * still exists: generate-pdf.mjs evicts a row only when it regenerates, so
- * deleting output/*.pdf leaves every row standing. Whatever sets a
- * tracker's PDF cell from the manifest decides presence here, so
- * merge-tracker.mjs and sync-pdf-flags.mjs cannot disagree about it.
- *
- * Paths resolve against the workspace root generate-pdf.mjs wrote them for and
- * must stay inside it. A path that spells its way out is rejected before it is
- * touched; one that only leads out through a symlink is rejected once its
- * target is resolved. A missing file is absent. Any other stat failure (EACCES,
- * ELOOP, EIO) means presence is unknown: the row is left out, so no flag is set
- * from it, and `warn` hears about it. Nothing throws, so one unreadable path
- * cannot fail a batch.
+ * The rows whose PDF is still there: a row stays when a person deletes the file. A path that leaves the workspace, by its
+ * spelling or through a symlink, does not count. When the disk gives no clear answer the row is left out and `warn` is told.
  *
  * @param {Map<string,string>} pdfIndex - parsePdfIndex() output.
  * @param {string} dataRoot - The Callback data root, getCallbackRoot().

@@ -1,9 +1,4 @@
-// tests/invite-evidence.test.mjs — engine/lib/invite-evidence.mjs and its two callers.
-//
-// The fixtures are shaped on real recruiting mail, rewritten with invented
-// people and companies. The negative ones (receipts, process descriptions,
-// rejections) must stay negative: that is what keeps the evidence pass honest
-// as the list of booking providers grows.
+// The mail is modelled on real recruiting mail, with invented people and companies.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { inviteEvidence, parseProposedTime, formatWallTime } from '../engine/lib/invite-evidence.mjs';
@@ -12,7 +7,6 @@ import { classifyReply } from '../engine/reply-matcher.mjs';
 const REF = new Date('2026-11-01T09:00:00');
 const when = (t, ref = REF) => formatWallTime(parseProposedTime(t, ref));
 
-// ── Negatives: never an invite ────────────────────────────────────────
 const NEGATIVES = [
   { name: 'receipt with a process description', from: 'no-reply@acme.example', subject: 'We have got it! Your application to Acme',
     text: "Hello Alex, we've successfully received your application. Here is a quick look at our process: Initial CV screen. First touchpoint: if there's a match, we'll invite you to an initial screening call. Deep dive: follow-up interviews." },
@@ -32,7 +26,6 @@ for (const n of NEGATIVES) {
   });
 }
 
-// ── Positives ─────────────────────────────────────────────────────────
 test('direct invitation with a booking link', () => {
   const e = inviteEvidence({ from: 'Maria Lopez <maria.lopez@acme.example>', subject: "Let's chat about your application at Acme",
     text: 'We are impressed with your background and would like to invite you to an interview. Please use the link to schedule your chat.',
@@ -95,7 +88,6 @@ test('a German invitation is read', () => {
   assert.equal(e.when, '2026-11-05T14:00');
 });
 
-// ── Dates ─────────────────────────────────────────────────────────────
 test('proposed times in EN, DE and RU formats', () => {
   assert.equal(when('on Friday, 06.11.2026 at 01:00 pm (CET)'), '2026-11-06T13:00');
   assert.equal(when('DATE/TIME 13-11-2026 10:30 am - 11:15 am CET'), '2026-11-13T10:30');
@@ -161,7 +153,6 @@ test('a dotted meridiem before a lowercase word stays in its sentence', () => {
     'Time: November 20, 2026 at 2 p.m. CET for your interview.',
   ]) assert.match(invite(text).reasons.join('\n'), /proposed time 2026-11-20 14:00/, text);
   assert.equal(invite('Our office closes on November 20, 2026 at 2 p.m. (We will schedule your interview separately.)').when, '');
-  // A capital letter after the meridiem still starts a new sentence.
   const split = invite('We would like to invite you to an interview on November 20, 2026 at 2 p.m. If there is a match, we will be in touch.');
   assert.equal(split.when, '2026-11-20T14:00');
   assert.ok(split.reasons.includes('+2 direct invitation'));
@@ -195,7 +186,6 @@ test('an unrelated time does not cancel conditional wording', () => {
   assert.equal(e.receipt, true);
 });
 
-// ── Callers ───────────────────────────────────────────────────────────
 test('the time returned is the live one: not the refused one, and not the one in the subject', () => {
   const day = (ahead) => new Date(Date.now() + ahead * 864e5);
   const written = (d) => `${String(d.getDate()).padStart(2, '0')}.${String(d.getMonth() + 1).padStart(2, '0')}.${d.getFullYear()}`;

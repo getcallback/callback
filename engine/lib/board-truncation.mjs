@@ -1,26 +1,12 @@
 // @ts-check
-// One reading of "this board was not fully read", for scan.mjs.
-//
-// Providers already signal a short read, but each under its own name, tagged
-// on the returned jobs array: workdayTruncated, eightfoldTruncated,
-// jibeapplyTruncated, adpTruncated, phenomTruncated, ... (19
-// providers as of v1.39.0). scan.mjs read none of them, so a board cut short by
-// a page cap, a 429 or a fetch error was counted as scanned: partial coverage
-// that looked complete.
-//
-// Google AIP-217 (https://google.aip.dev/217) is the standard shape for this:
-// when an operation can partly succeed, the response must say what it could
-// not reach, rather than return the partial result as if it were whole. This
-// module is that check. A provider can set the canonical
-// `jobs.truncated = { reason, fetched?, total? }`; the legacy per-provider
-// `<name>Truncated` tags keep working without any provider change.
+// Whether a job board was read to its end, so that scan.mjs never counts half a board as a whole one.
+// A provider says so on the array it returns: `jobs.truncated = { reason, fetched?, total? }`, or an older mark of its own.
 
 /**
  * @typedef {{ reason: string, fetched?: number, total?: number, source: string }} BoardTruncation
  */
 
-// `<name>Truncated` on 19 providers; `peoplesoftIncomplete` is the one
-// provider that names the same signal `<name>Incomplete`.
+// The older marks: `workdayTruncated` and the like, and `peoplesoftIncomplete`.
 const LEGACY_TAG_RE = /^[a-z][A-Za-z0-9]*(?:Truncated|Incomplete)$/;
 
 /**
@@ -65,7 +51,7 @@ export function boardTruncation(jobs) {
 }
 
 /**
- * Mark a jobs array as partly read, in the canonical shape. Returns the array.
+ * Marks the array as partly read, and returns it.
  *
  * @template T
  * @param {T[]} jobs
@@ -79,11 +65,8 @@ export function markTruncated(jobs, reason, counts = {}) {
 }
 
 /**
- * Mark a jobs array as read through keyword queries only, in the shape
- * engine/providers/_types.js asks fetch() for: scan.mjs names the board in the
- * receipt under `query_scoped`, since every query can complete while titles
- * outside them are never seen. A blank keyword is a whole-board query, so a
- * list holding one is not scoped and the array is returned as it is.
+ * Marks the array as read through searches only (see engine/providers/_types.js): each search can succeed while other titles are
+ * never seen. An empty keyword reads the whole board, so a list with one gets no mark.
  *
  * @template T
  * @param {T[]} jobs

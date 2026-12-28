@@ -1,15 +1,10 @@
-// Child process for tests/split-root.test.mjs: runs one web call site against a
-// data root outside the checkout and writes what it saw, as JSON, to
-// SPLIT_ROOT_OUT.
+// Child of tests/split-root.test.mjs: runs one web call with a data root outside the checkout
+// and writes what it saw to SPLIT_ROOT_OUT.
 //
 //   node --experimental-strip-types split-root-web-probe.mjs <case>
 //
-// The parent runs it with cwd <checkout>/web and CALLBACK_CODE_ROOT unset, the
-// layout `next start` has, so each module finds the checkout through
-// resolveCodeRoot()'s own default and the data root through CALLBACK_ROOT.
-// A child, not an import: the web modules are TypeScript, and Node 22.13 (the
-// engines floor) strips types only behind --experimental-strip-types.
-//
+// It runs in web/ without CALLBACK_CODE_ROOT, as under `next start`. A child, because Node 22.13
+// needs the flag to import TypeScript.
 import { existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';

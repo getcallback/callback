@@ -2,16 +2,14 @@
 /** @typedef {import('./_types.js').Provider} Provider */
 /** @typedef {import('./_types.js').Job} Job */
 
-// Stapply provider: an open index of the job boards of over 100 hiring systems, rebuilt daily and
-// given to the public domain (CC0, https://github.com/kalil0321/ats-scrapers). Every row links to
-// the employer's own posting. It finds companies nobody has listed in portals.yml yet.
+// Stapply, an open index of the job boards of over 100 hiring systems, built again every day and given to the public domain
+// (CC0, https://github.com/kalil0321/ats-scrapers). Every row links to the employer's own posting. It finds companies that
+// nobody has listed in portals.yml.
 //
-// The index has millions of rows and whole job texts, so this reads only the columns it needs
-// (see _parquet.mjs) and keeps only rows this scan would keep: a wanted title and place, inside the
-// scan's date window. It asks for the dates first and for the links last, because the links are the
-// largest and most groups of rows have no job for this person. The scanner's own checks run
-// afterwards as always. Every piece it reads is saved with the ETag of its file, so a second search
-// on the same day, or one that was stopped, does not download it again.
+// The index has millions of rows with whole job texts, so this reads only the columns it needs (see _parquet.mjs) and keeps
+// only rows with a wanted title and place, inside the scan's dates. The dates come first and the links last, because the
+// links are the largest and most groups of rows have no job for this person. Every piece is saved with the ETag of its
+// file, so a second search on the same day does not download it again.
 //
 //   - name: Open job index
 //     provider: stapply
@@ -19,7 +17,7 @@
 //     enough: 300                    # optional; start no further system once this many jobs are found
 //     enabled: true
 //
-// Rows without a date are left out: in an index this large, an old one cannot be told from a new one.
+// Rows without a date are left out: here an old one cannot be told from a new one.
 
 import { isRefusal } from '../lib/refusal.mjs';
 import { fetchTextWithRetry } from './_http.mjs';
@@ -40,7 +38,7 @@ export const SYSTEMS = [
 
 const countries = new Intl.DisplayNames(['en'], { type: 'region' });
 
-/** "Koramangala" with the source's own country code IN reads "Koramangala, India", which the place filter can judge. @param {string} place @param {string | null} code */
+/** "Koramangala" with the country code IN reads "Koramangala, India", which the place filter can judge. @param {string} place @param {string | null} code */
 function placeOf(place, code) {
   const country = /^[A-Z]{2}$/.test(code ?? '') ? countries.of(/** @type {string} */ (code)) : '';
   return !country || place.toLowerCase().includes(country.toLowerCase()) ? place : [place, country].filter(Boolean).join(', ');
@@ -56,7 +54,7 @@ export default {
     const unknown = systems.filter((name) => !/^[a-z0-9_]+$/.test(name));
     if (unknown.length) throw new Error(`stapply: "${unknown[0]}" is not a hiring system's name`);
     const oldest = Date.now() - DEFAULT_MAX_AGE_DAYS * 86_400_000;
-    // Only says which groups to pass over. A row in a group I read can be new to the index and older than my last look.
+    // Only says which groups to pass over. A row in a group that is read can be new to the index and older than the last look.
     const since = ctx.sinceMs ?? oldest;
     const titleWanted = ctx.titleWanted ?? (() => true);
     const placeWanted = ctx.placeWanted ?? (() => true);
@@ -73,7 +71,7 @@ export default {
       let version = '';
       const groups = await openParquet(async (range) => {
         let from = '';
-        // The shared fetcher returns text. This decoder keeps every byte as the low half of one character, so nothing is lost.
+        // The shared fetcher gives text. This charset keeps every byte as the low half of one character, so nothing is lost.
         const text = await fetchTextWithRetry(ctx, `${HOME}/${system}/jobs.parquet`, { headers: { range: `bytes=${range}` }, charset: 'x-user-defined', maxBytes: MAX_BYTES, timeoutMs: 60_000, redirect: 'error', ...(version && { version }), onResponse: ({ headers }) => { from = headers.get('etag') ?? ''; } });
         if (version && from !== version) throw new Error('its file was built again while I read it');
         version = from; // the first piece is always asked for, so this is the file of today
@@ -89,7 +87,6 @@ export default {
         const jobAt = (i, remote) => ({
           title: name.title[i]?.trim(), company: name.company[i]?.trim(), postedAt: times[i],
           location: placeOf(place.location[i]?.trim() ?? '', place.country_iso[i]) || (remote ? 'Remote' : ''),
-          ...(place.country_iso[i] ? { country: place.country_iso[i] } : {}),
           ...(remote ? { workplaceType: /** @type {const} */ ('remote') } : {}),
         });
         // Whether a row is remote is a request of its own, so a row stays when either answer would keep it.

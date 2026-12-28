@@ -1,12 +1,7 @@
 /**
- * reserve-report-num.mjs - shared atomic report-number allocator.
- *
- * Reservations account for report files, reservation sentinels, tracker row
- * IDs, report links in the tracker, and tracker numbers the ledgers still name
- * after their row was deleted or merged away (status-log.tsv, follow-ups.md,
- * salary-observations.tsv, contacts.tsv). The tracker scan and sentinel
- * creation run under the same lock as tracker writers, while O_CREAT|O_EXCL
- * keeps claims atomic across processes.
+ * Gives out report numbers, each only once. Taken are the numbers of reports, reservations and tracker
+ * rows, and those that the logs still name after their row is gone. Works under the tracker's lock, and
+ * O_CREAT|O_EXCL makes each reservation safe between processes.
  */
 
 import {
@@ -28,7 +23,7 @@ const MAX_RETRIES = 50;
 const MAX_COUNT = 50;
 const RESERVATION_TOKEN = Symbol('callback-report-reservation-token');
 
-/** Format a report ID with a minimum width of three digits. */
+/** With at least three digits. */
 export function formatReportNumber(num) {
   if (!Number.isSafeInteger(num) || num < 1) {
     throw new TypeError(`Report number must be a positive integer, got ${num}`);
@@ -48,14 +43,8 @@ function trackerPathFor(options = {}) {
     : resolveTrackerPath(options.rootDir || ROOT);
 }
 
-// A bare date file is not a report. `reports/YYYY-MM-DD.md` matches `/^(\d+)-/`
-// and would be read as report #2026 — pushing every later reservation to 2027+, silently and
-// permanently.
-//
-// Deliberately narrow: report filenames in the wild are not all
-// `NNN-slug-DATE.md` (`1001-taken.md` and `NNN-RESERVED.md` are both real), so
-// requiring a trailing date would drop legitimate occupancy. Exclude only names
-// that are *entirely* a date. See tests/reserve-report-num.test.mjs.
+// `reports/2026-10-09.md` is not report 2026. Only a bare date is left out: `1001-taken.md` and
+// `NNN-RESERVED.md` take their numbers.
 const BARE_DATE_FILE_RE = /^\d{4}-\d{2}-\d{2}\.md$/;
 
 function occupiedFromReports(reportsDir) {
@@ -76,9 +65,7 @@ function occupiedFromTracker(trackerPath) {
   if (!existsSync(trackerPath)) return occupied;
 
   const lines = readFileSync(trackerPath, 'utf-8').split(/\r?\n/);
-  // Read every row shape set-status.mjs reads and updates: an indented row or
-  // one with tab-separated cells is still a live application, and its number
-  // must not be handed out again.
+  // Every row that set-status.mjs can change is a live application, also one with tabs or an indentation.
   const parseOptions = { allowTabs: true, allowIndentation: true };
   const colmap = resolveColumns(lines, parseOptions);
   for (const line of lines) {
@@ -92,17 +79,10 @@ function occupiedFromTracker(trackerPath) {
   return occupied;
 }
 
-// Tracker numbers the ledgers still key on.
-// An older version removed a merged row but left its status-log lines, follow-ups,
-// salary observations and contacts under its old number. Handing that number
-// to a new row would give the new application the old one's history, so a
-// number any of them still names stays taken even once its row is gone.
+// A number that a log still names stays taken, or a new application gets the history of an old one.
 const LEDGER_NUM_RE = /^\d+$/;
-// The three non-table line shapes followup-cadence.mjs reads an application
-// number from: a legacy bullet (`- 2026-10-09 · #12 Acme — note`, BULLET_RE),
-// a pin (`- next #12 2026-10-20`, OVERRIDE_RE) and a clear
-// (`- cleared #12 2026-10-21`, CLEARED_RE). Any other `#N` in the file is
-// prose, not a reference.
+// The lines followup-cadence.mjs reads: an old bullet (`- 2026-10-09 · #12 Acme — note`), a pin
+// (`- next #12 2026-10-20`) and a retirement (`- cleared #12 2026-10-21`). Any other `#N` is prose.
 const FOLLOWUP_LINE_NUM_RES = [
   /^-\s+\d{4}-\d{2}-\d{2}\s+·\s+#(\d+)\s/,
   /^-\s+(?:next|cleared)\s+#(\d+)\s+\d{4}-\d{2}-\d{2}/i,
@@ -111,13 +91,10 @@ const FOLLOWUP_LINE_NUM_RES = [
 function ledgerPathsFor(trackerPath, options = {}) {
   const dataDir = join(options.rootDir || ROOT, 'data');
   return {
-    // Beside the tracker, as engine/lib/status-hooks.mjs statusLogPath() writes it.
+    // Next to the tracker, as statusLogPath() in engine/lib/status-hooks.mjs writes it.
     statusLog: join(dirname(trackerPath), 'status-log.tsv'),
-    // Every place a follow-up can land. A status change seeds it beside the
-    // tracker (engine/lib/status-hooks.mjs seedFollowupOnApplied); followup-seed and
-    // the readers default to the data root's data/follow-ups.md or honor
-    // CALLBACK_FOLLOWUPS. These are one file in the default layout and
-    // split when the tracker lives elsewhere, so count each distinct one.
+    // A status change writes next to the tracker, everything else to data/ or CALLBACK_FOLLOWUPS. These
+    // differ when the tracker lies elsewhere.
     followups: [...new Set([
       process.env.CALLBACK_FOLLOWUPS,
       join(dataDir, 'follow-ups.md'),
@@ -128,9 +105,7 @@ function ledgerPathsFor(trackerPath, options = {}) {
   };
 }
 
-// A missing ledger is normal (most installs never write one). Any other read
-// failure propagates: treating an unreadable ledger as empty is exactly how a
-// number it names would be handed out again.
+// A missing log is normal. One that cannot be read is an error, or its numbers would be given out again.
 function readLines(path) {
   try {
     return readFileSync(path, 'utf-8').split(/\r?\n/);
@@ -150,13 +125,13 @@ function addLedgerNum(occupied, cell) {
 export function occupiedTrackerNumbersFromLedgers(trackerPath, options = {}) {
   const occupied = new Set();
   const paths = ledgerPathsFor(trackerPath, options);
-  // status-log.tsv and salary-observations.tsv: tracker# in column 1.
+  // The number is in column 1.
   for (const path of [paths.statusLog, paths.salary]) {
     for (const line of readLines(path)) addLedgerNum(occupied, line.split('\t')[0]);
   }
-  // contacts.tsv: tracker# in column 8, `-` for no application.
+  // The number is in column 8, `-` for none.
   for (const line of readLines(paths.contacts)) addLedgerNum(occupied, line.split('\t')[7]);
-  // follow-ups.md: table rows are `| num | appNum | ...`.
+  // Rows are `| num | appNum | ...`.
   for (const line of paths.followups.flatMap(readLines)) {
     if (line.startsWith('|')) {
       const parts = line.split('|');
@@ -243,8 +218,7 @@ function releaseSlot(reportsDir, num, { token }) {
 }
 
 /**
- * Reserve one or more contiguous report IDs.
- *
+ * Reserves one or more numbers that follow each other.
  * @param {number} [count=1] Number of IDs to reserve (1-50).
  * @param {object} [options] Path and lock overrides.
  * @returns {Promise<number[]>} Reserved numeric IDs.
@@ -303,8 +277,8 @@ export async function reserveReportNumbers(count = 1, options = {}) {
 }
 
 /**
- * Release reservation sentinels after report creation or on failure.
- * Only the array returned by reserveReportNumbers owns its sentinels.
+ * Gives reservations back, after the report is written or on a failure. Only the array that
+ * reserveReportNumbers returned owns them.
  */
 export async function releaseReportNumbers(numbers, options = {}) {
   const reportsDir = reportsDirFor(options);

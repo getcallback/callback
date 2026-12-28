@@ -1,16 +1,5 @@
-/**
- * tests/followup-cadence-applied-date.test.mjs — parseAppliedDate() and its
- * cross-reference filter, isCrossReferencedMention().
- *
- * parseAppliedDate() originally matched only "applied" immediately followed by
- * a date. Any word in between — including the channel phrasing Callback'
- * own apply modes write, "Applied via {ATS} {date}" — missed the match
- * entirely and silently degraded to the evaluation-date fallback, which
- * `followup-cadence.mjs`'s own header comment calls out as the failure this
- * lookup exists to prevent.
- *
- * Run: node tests/test-all.mjs --only followup-cadence-applied-date
- */
+// parseAppliedDate() must read gapped phrasing such as "Applied via {ATS} {date}".
+// Run: node tests/test-all.mjs --only followup-cadence-applied-date
 import { pass, fail } from './helpers.mjs';
 import { parseAppliedDate } from '../engine/followup-cadence.mjs';
 
@@ -25,8 +14,6 @@ function expectDate(notes, expected, label) {
   }
 }
 
-// ── The exact four repro cases from the issue — Callback's own apply-mode
-//    phrasing, which the adjacent-only regex missed entirely. ──
 expectDate(
   'Applied via Ashby 2026-08-31', '2026-08-31',
   '"Applied via Ashby {date}" matches',
@@ -44,13 +31,10 @@ expectDate(
   '"Applied {date} via ..." (already adjacent) keeps matching — no regression',
 );
 
-// ── Regression guard: the original adjacent-only shape still works, plus the
-//    optional "~" estimated-date marker with a gap. ──
 expectDate('Applied 2026-08-06.', '2026-08-06', 'adjacent "Applied {date}." still matches');
 expectDate('Applied via Ashby ~2026-08-31', '2026-08-31', 'estimated date ("~") survives a gap too');
 
-// ── The gap must not become unbounded: it must not cross a sentence break or
-//    reach into a much later, unrelated date. ──
+// The gap must not cross a sentence or reach a later date.
 expectDate(
   'Applied to a similar role. Their deadline was 2026-08-31', null,
   'a "." sentence break still stops the match — no reaching into the next sentence',
@@ -65,9 +49,7 @@ expectDate(
   '"applied" with no date after it at all still returns null',
 );
 
-// ── Exact boundary: the gap plus its mandatory trailing whitespace must total
-//    40 chars, not 41 (the {0,39} quantifier accounts for
-//    the \s that follows it). ──
+// Gap plus trailing space: at most 40 characters ({0,39} and one \s).
 expectDate(
   `Applied${' '.repeat(40)}2026-08-31`, '2026-08-31',
   'a gap totalling exactly 40 chars (including the mandatory trailing space) still matches',
@@ -77,8 +59,6 @@ expectDate(
   'a gap totalling 41 chars — one past the documented bound — no longer matches',
 );
 
-// ── Line-terminator boundary: a bare \r or a Unicode line/paragraph separator
-//    must stop the gap exactly like \n does, not just LF (ECMA-262's line-terminator set is \n, \r, U+2028, U+2029). ──
 expectDate(
   'Applied via Ashby\rNote: something\r2026-08-31', null,
   'a bare "\\r" (no accompanying "\\n") still ends the gap',
@@ -92,15 +72,10 @@ expectDate(
   'a Unicode paragraph separator (U+2029) still ends the gap',
 );
 
-// ── Sentence-boundary punctuation: "?" and "!" must stop the gap exactly like
-//    "." does, not just ".". ──
 expectDate('Applied? 2026-08-31', null, 'a "?" sentence break still stops the match');
 expectDate('Applied! 2026-08-31', null, 'a "!" sentence break still stops the match');
 
-// ── The mandatory separator itself must not be a line terminator: \s matches
-//    \r/\n/U+2028/U+2029 same as a space, so excluding them only from the gap
-//    (not the separator) would have left this one case still crossing a line
-//    break. ──
+// \s matches line breaks too, so the separator itself must refuse them.
 expectDate('Applied via Ashby\n2026-08-31', null, 'a "\\n" used AS the mandatory separator still stops the match');
 expectDate('Applied via Ashby\r2026-08-31', null, 'a "\\r" used AS the mandatory separator still stops the match');
 expectDate(
@@ -112,11 +87,7 @@ expectDate(
   'a U+2029 used AS the mandatory separator still stops the match',
 );
 
-// ── Cross-reference filtering must stay in sync with the wider matcher: a
-//    cited row's OWN date, written with the same gapped phrasing, must still
-//    be recognized as "the citation already has a date" so the date after the
-//    separator is read as this row's own (an earlier change's rule, now
-//    exercised with gapped phrasing rather than only the adjacent form). ──
+// The date of a cited row with a gap still counts as the citation's, so the next date is this row's.
 {
   const notes = '#154 Sr PM (applied via Ashby 2026-08-04); applied via Ashby 2026-06-15';
   const got = parseAppliedDate(notes, { requireValidCalendarDate: true });
@@ -127,9 +98,7 @@ expectDate(
   }
 }
 {
-  // Mirror case: the citation has NO date yet (gapped phrasing), so the
-  // semicolon does not end its scope and the date after it is still the
-  // citation's, not this row's — parseAppliedDate must return null.
+  // No date in the citation yet: the semicolon does not end it, so this date is still the citation's.
   const notes = '#154 is already live via Ashby; applied via Ashby 2026-08-04';
   const got = parseAppliedDate(notes, { requireValidCalendarDate: true });
   if (got === null) {

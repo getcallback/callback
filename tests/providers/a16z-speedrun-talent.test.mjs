@@ -1,4 +1,3 @@
-// tests/providers/a16z-speedrun-talent.test.mjs
 import { pass, fail, ROOT } from '../helpers.mjs';
 import { fetchJsonWithRetry } from '../../engine/providers/_http.mjs';
 import { join } from 'path';
@@ -14,7 +13,6 @@ try {
   if (provider.id === 'a16z-speedrun-talent') pass('a16z-speedrun-talent.id is "a16z-speedrun-talent"');
   else fail(`a16z-speedrun-talent.id is ${JSON.stringify(provider.id)}`);
 
-  // normalizeSpeedrunJob — full mapping.
   const full = normalizeSpeedrunJob(
     { id: 'job-abc123', title: '  Founding Engineer  ', url: 'https://speedrun-talent-network.com/jobs/founding-engineer-light-abc123', company: '  Light  ', location: '  New York, NY  ', remote: false, published_at: '2026-07-01T12:00:00.000Z' },
     'Fallback',
@@ -22,14 +20,12 @@ try {
   if (full && full.title === 'Founding Engineer'
       && full.url === 'https://speedrun-talent-network.com/jobs/founding-engineer-light-abc123'
       && full.company === 'Light' && full.location === 'New York, NY'
-      && full.postedAt === Date.parse('2026-07-01T12:00:00.000Z')
-      && full.externalId === 'job-abc123') {
-    pass('normalizeSpeedrunJob maps title/url/company/location + published_at → postedAt + id → externalId');
+      && full.postedAt === Date.parse('2026-07-01T12:00:00.000Z')) {
+    pass('normalizeSpeedrunJob maps title/url/company/location + published_at → postedAt');
   } else {
     fail(`normalizeSpeedrunJob full row = ${JSON.stringify(full)}`);
   }
 
-  // workplaceType comes from workplace_type (any case).
   const speedrunUrl = 'https://speedrun-talent-network.com/jobs/w';
   const wtJob = (extra) => normalizeSpeedrunJob({ title: 'W', url: speedrunUrl, ...extra });
   const wt = (extra) => wtJob(extra)?.workplaceType;
@@ -46,7 +42,6 @@ try {
     fail('normalizeSpeedrunJob should read workplaceType only from workplace_type');
   }
 
-  // "Remote" appended when remote is true; location may be null.
   const remoteLoc = normalizeSpeedrunJob({ title: 'R', url: 'https://speedrun-talent-network.com/jobs/r', location: 'SF Bay Area', remote: true });
   const remoteOnly = normalizeSpeedrunJob({ title: 'R', url: 'https://speedrun-talent-network.com/jobs/r2', location: null, remote: true });
   if (remoteLoc?.location === 'SF Bay Area, Remote' && remoteOnly?.location === 'Remote') {
@@ -55,7 +50,6 @@ try {
     fail(`normalizeSpeedrunJob remote locations = ${JSON.stringify({ a: remoteLoc?.location, b: remoteOnly?.location })}`);
   }
 
-  // company fallbacks: entry name, then "a16z speedrun talent network".
   const coEntry = normalizeSpeedrunJob({ title: 'T', url: 'https://speedrun-talent-network.com/jobs/c1', company: '' }, 'Entry Name');
   const coDefault = normalizeSpeedrunJob({ title: 'T', url: 'https://speedrun-talent-network.com/jobs/c2' });
   const coBlank = normalizeSpeedrunJob({ title: 'T', url: 'https://speedrun-talent-network.com/jobs/c3' }, '   ');
@@ -65,17 +59,6 @@ try {
     fail(`normalizeSpeedrunJob company fallbacks = ${JSON.stringify({ a: coEntry?.company, b: coDefault?.company, c: coBlank?.company })}`);
   }
 
-  // externalId omitted when the feed carries no usable id (absent / blank / non-string).
-  const noId = normalizeSpeedrunJob({ title: 'T', url: 'https://speedrun-talent-network.com/jobs/ni' });
-  const blankId = normalizeSpeedrunJob({ title: 'T', url: 'https://speedrun-talent-network.com/jobs/bi', id: '   ' });
-  const objId = normalizeSpeedrunJob({ title: 'T', url: 'https://speedrun-talent-network.com/jobs/oi', id: {} });
-  if (noId && !('externalId' in noId) && blankId && !('externalId' in blankId) && objId && !('externalId' in objId)) {
-    pass('normalizeSpeedrunJob omits externalId when id is absent / blank / non-string');
-  } else {
-    fail(`normalizeSpeedrunJob externalId presence = ${JSON.stringify({ noId, blankId, objId })}`);
-  }
-
-  // postedAt omitted when published_at absent/unparseable.
   const noDate = normalizeSpeedrunJob({ title: 'T', url: 'https://speedrun-talent-network.com/jobs/nd', published_at: null });
   const badDate = normalizeSpeedrunJob({ title: 'T', url: 'https://speedrun-talent-network.com/jobs/bd', published_at: 'not-a-date' });
   if (noDate && !('postedAt' in noDate) && badDate && !('postedAt' in badDate)) {
@@ -84,7 +67,6 @@ try {
     fail(`normalizeSpeedrunJob date handling = ${JSON.stringify({ noDate, badDate })}`);
   }
 
-  // host-lock + drops: off-host url, non-https url, missing url, empty title, non-object.
   const drops = [
     normalizeSpeedrunJob({ title: 'Off host', url: 'https://evil.example/jobs/x' }),
     normalizeSpeedrunJob({ title: 'Insecure', url: 'http://speedrun-talent-network.com/jobs/x' }),
@@ -98,7 +80,6 @@ try {
     fail(`normalizeSpeedrunJob drops = ${JSON.stringify(drops)}`);
   }
 
-  // detect(): claims careers_url / api on the trusted host, ignores others.
   const hit = provider.detect({ careers_url: 'https://speedrun-talent-network.com/jobs' });
   const hitApi = provider.detect({ api: 'https://speedrun-talent-network.com/api/v1/jobs' });
   const missHost = provider.detect({ careers_url: 'https://jobs.example.com' });
@@ -109,7 +90,6 @@ try {
     fail(`detect() = ${JSON.stringify({ hit, hitApi, missHost, missNone })}`);
   }
 
-  // fetch(): 0-based pagination with source tag, stop on short page; q passthrough.
   const mk = (i) => ({ id: `job-${i}`, title: `Role ${i}`, url: `https://speedrun-talent-network.com/jobs/x${i}`, company: `Co ${i}`, location: 'New York, NY', remote: false, published_at: '2026-07-01T00:00:00.000Z' });
   const page0 = { jobs: Array.from({ length: 50 }, (_, i) => mk(i)), total: 53, page: 0, page_size: 50, total_pages: 2 };
   const page1 = { jobs: [mk(50), mk(51), { title: '', url: 'https://speedrun-talent-network.com/jobs/bad' }], total: 53, page: 1, page_size: 50, total_pages: 2 };
@@ -134,24 +114,13 @@ try {
     fail(`fetch() = ${JSON.stringify({ calls, count: jobs.length })}`);
   }
 
-  // fetch() carries the feed id through to externalId on every returned row.
-  if (jobs[0].externalId === 'job-0' && jobs[51].externalId === 'job-51') {
-    pass('fetch() carries the feed id through as externalId');
-  } else {
-    fail(`fetch() externalId = ${JSON.stringify({ first: jobs[0]?.externalId, last: jobs[51]?.externalId })}`);
-  }
-
-  // fetch(): max_pages caps ahead of total_pages.
   const capCalls = [];
   const capCtx = { fetchJson: async (url) => { capCalls.push(url); return { jobs: Array.from({ length: 50 }, (_, i) => mk(i)), total_pages: 50 }; } };
   const capped = await provider.fetch({ max_pages: 2 }, capCtx);
   if (capCalls.length === 2 && capped.length === 100) pass('fetch() honors max_pages ahead of total_pages');
   else fail(`fetch() cap = ${JSON.stringify({ calls: capCalls.length, jobs: capped.length })}`);
 
-  // Regression: the live feed serves exactly 50 jobs/page. A full 50-row page
-  // must NOT be mistaken for a short page — the old hardcoded PER_PAGE=100
-  // made 50 < 100 true, broke after page 0, and silently truncated a
-  // 16k-job board to its newest 50 rows.
+  // The live feed serves 50 jobs a page: a full page is not a short one.
   const liveShapeCalls = [];
   const liveShapeCtx = {
     fetchJson: async (url) => {
@@ -175,13 +144,9 @@ try {
   else fail(`live-shape pagination = ${JSON.stringify({ calls: liveShapeCalls, jobs: liveShape?.length })}`);
   if (liveWarnings.some((w) => w.includes('truncated at max_pages=2'))) pass('fetch() warns when max_pages truncates the live-shape feed');
   else fail(`live-shape truncation warning missing; captured = ${JSON.stringify(liveWarnings)}`);
-  // The warned cut is also marked, so scan.mjs logs the board partial, not reachable.
   if (liveShape.truncated?.reason === 'page-cap' && liveShape.truncated.fetched === 100) pass('fetch() marks the board page-cap when max_pages truncates the feed');
   else fail(`live-shape cut: truncated = ${JSON.stringify(liveShape.truncated)}`);
 
-  // The health probe (ctx.maxPages: 1) reads one page of a long feed, and is
-  // never warned about or marked as a max_pages cut, including on a max_pages: 1
-  // entry, where the probe's page is also the entry's last.
   for (const probeEntry of [{}, { max_pages: 1 }]) {
     const probeCalls = [];
     const probeWarnings = [];
@@ -200,12 +165,7 @@ try {
     else fail(`probe on entry ${label} = ${JSON.stringify({ calls: probeCalls.length, jobs: probed?.length, warnings: probeWarnings, truncated: probed?.truncated })}`);
   }
 
-  // total_pages outranks the short-page break. On a board that rotates
-  // while a sweep runs, a page can legitimately come back 49/50 because a
-  // listing was deleted between requests — that is not the last page, and the
-  // feed's own total_pages says so. Before the fix iteration stopped there and
-  // returned 149 of 300 jobs, silently: the truncation warning is gated on
-  // max_pages, and page 2 of 6 never reaches the cap. Repro shape.
+  // A rotating board can serve 49 of 50 mid-sweep: total_pages outranks the short page.
   const rotCalls = [];
   const rotCtx = {
     fetchJson: async (url) => {
@@ -229,17 +189,12 @@ try {
   } else {
     fail(`mid-sweep short page = ${JSON.stringify({ pages: rotCalls, jobs: rotated?.length })}`);
   }
-  // A sweep that lands exactly on max_pages === total_pages is complete, not
-  // truncated: no false "raise max_pages" warning on a board read in full.
   if (rotWarnings.length === 0) pass('fetch() does not warn when max_pages exactly covers total_pages');
   else fail(`unexpected warning on a complete sweep = ${JSON.stringify(rotWarnings)}`);
   if (rotated.truncated === undefined) pass('fetch() leaves a sweep that exactly covers total_pages unmarked');
   else fail(`complete sweep was marked: ${JSON.stringify(rotated.truncated)}`);
 
-  // Trusting total_pages is only safe because an empty page ends iteration
-  // unconditionally: an OVER-reporting feed stops at the first empty response
-  // instead of burning the page budget. This is the lying-server risk that
-  // sank the page_size variant, bounded here.
+  // An over-reporting total_pages is bounded: an empty page always ends the sweep.
   const overCalls = [];
   const overCtx = {
     fetchJson: async (url) => {
@@ -252,10 +207,7 @@ try {
   if (overCalls.length === 4 && over.length === 150) pass('fetch() stops at the first empty page when total_pages over-reports');
   else fail(`over-reported total_pages = ${JSON.stringify({ calls: overCalls.length, jobs: over.length })}`);
 
-  // The other direction, pinned as deliberate: an UNDER-reporting total_pages
-  // truncates, and that is the accepted trade-off — the feed's own count is
-  // the best available statement of board size, and ignoring it is the bug
-  // above. Do not "fix" this back into a short-page race.
+  // Deliberate: an under-reporting total_pages truncates. Do not go back to the short-page break.
   const underCalls = [];
   const underCtx = {
     fetchJson: async (url) => {
@@ -268,14 +220,7 @@ try {
   if (underCalls.length === 2 && under.length === 100) pass('fetch() honours total_pages as the terminator even when the feed under-reports (deliberate)');
   else fail(`under-reported total_pages = ${JSON.stringify({ calls: underCalls.length, jobs: under.length })}`);
 
-  // A non-positive total_pages counts as ABSENT, not as "one page". A feed
-  // reporting 0 (or a negative) alongside 50 real rows contradicts itself, and
-  // `page + 1 >= 0` is true at page 0 — so the metadata branch used to end the
-  // sweep immediately and hand back exactly 50 jobs, the failure shape,
-  // while the SAME feed with the field omitted swept the full budget. The
-  // assertion is that asymmetry: each non-positive value must produce the same
-  // pages and the same job count as the field-absent control, so the two arms
-  // cannot drift apart later.
+  // A total_pages of 0 or less counts as absent, not as one page.
   const sweep = async (total_pages) => {
     const calls = [];
     const ctx = {
@@ -288,23 +233,21 @@ try {
       },
     };
     const jobs = await provider.fetch({ max_pages: 6 }, ctx);
-    return { pages: calls.join(','), jobs: jobs.length };
+    return { pages: calls.join(','), jobs: jobs.length, cut: jobs.truncated?.reason };
   };
   const absent = await sweep(undefined);
   const zero = await sweep(0);
   const negative = await sweep(-1);
   const matchesAbsent = (r) => r.pages === absent.pages && r.jobs === absent.jobs;
+  if (absent.cut === 'page-cap') pass('fetch() marks a feed cut at max_pages also when it gives no total_pages');
+  else fail(`cut without total_pages = ${JSON.stringify(absent)}`);
   if (absent.pages === '0,1,2,3,4,5' && absent.jobs === 300 && matchesAbsent(zero) && matchesAbsent(negative)) {
     pass('fetch() treats total_pages 0 and -1 as absent, sweeping identically to a feed that omits the field');
   } else {
     fail(`non-positive total_pages = ${JSON.stringify({ absent, zero, negative })}`);
   }
 
-  // PER_PAGE fallback pinned from both directions when the response omits
-  // page_size/total_pages — the path a short page still ends iteration on
-  // (shared with the non-positive total_pages case above): a full
-  // 50-row page continues (fails if PER_PAGE regresses above 50), a 49-row
-  // page stops (fails if it regresses below 50).
+  // Without page_size/total_pages: 50 rows continue, 49 stop.
   const bareCalls = [];
   const bareCtx = {
     fetchJson: async (url) => {
@@ -316,25 +259,19 @@ try {
   if (bareCalls.length === 2 && bare.length === 99) pass('fetch() stops on a short page via the PER_PAGE=50 fallback when page_size is absent');
   else fail(`bare fallback = ${JSON.stringify({ calls: bareCalls.length, jobs: bare.length })}`);
 
-  // Empty feed (e.g. a q: with no matches) returns [] after one call.
   const emptyCalls = [];
   const emptyCtx = { fetchJson: async (url) => { emptyCalls.push(url); return { jobs: [], total: 0, page: 0, page_size: 50, total_pages: 0 }; } };
   const empty = await provider.fetch({ max_pages: 3 }, emptyCtx);
   if (emptyCalls.length === 1 && empty.length === 0) pass('fetch() returns [] after one call on an empty feed');
   else fail(`empty feed = ${JSON.stringify({ calls: emptyCalls.length, jobs: empty.length })}`);
 
-  // resolveQuery: keywords[] fallback when q: is absent.
   const kwCalls = [];
   const kwCtx = { fetchJson: async (url) => { kwCalls.push(url); return { jobs: [mk(0)], total_pages: 1 }; } };
   await provider.fetch({ keywords: ['machine', '', 'learning'] }, kwCtx);
   if (new URL(kwCalls[0]).searchParams.get('q') === 'machine learning') pass('fetch() falls back to joined keywords[] when q: is absent');
   else fail(`keywords fallback q = ${JSON.stringify(new URL(kwCalls[0]).searchParams.get('q'))}`);
 
-  // DEFAULT_MAX_PAGES: with no max_pages on the entry, the default budget
-  // covers 6 pages × 50 = 300 jobs — the same 300-job default scan the
-  // earlier constants encoded as 3 × 100. Pages derive from the requested
-  // `page` param with page-distinct ids, so duplicated or skipped requests
-  // cannot pass.
+  // Distinct ids per page, so a repeated or skipped request cannot pass.
   const defCalls = [];
   const defCtx = {
     fetchJson: async (url) => {
@@ -359,10 +296,6 @@ try {
   if (defWarnings.some((w) => w.includes('truncated at max_pages=6'))) pass('fetch() warns when the default budget truncates the feed');
   else fail(`default-budget truncation warning missing; captured = ${JSON.stringify(defWarnings)}`);
 
-  // MAX_PAGES_CAP: an oversized max_pages is clamped to 1000 and the
-  // truncation warning fires (spied via console.error, restored in finally).
-  // Pages derive from the requested `page` param with page-distinct ids —
-  // 1000 identical re-fetches of page 0 would fail the sequence assertion.
   const mkCapCtx = (calls) => ({
     fetchJson: async (url) => {
       const p = Number(new URL(url).searchParams.get('page'));
@@ -386,9 +319,6 @@ try {
   if (warnings.some((w) => w.includes('truncated at max_pages=1000'))) pass('fetch() warns when the cap truncates the feed');
   else fail(`cap warning missing; captured = ${JSON.stringify(warnings)}`);
 
-  // Cap boundary from both directions: max_pages=1000 is NOT clamped
-  // (exactly 1000 calls), max_pages=1001 IS (also 1000) — pins the cap at
-  // exactly 1000 against off-by-one regressions.
   const atCapCalls = [];
   const atCapReal = console.error;
   try {
@@ -408,8 +338,6 @@ try {
   if (atCapCalls.length === 1000 && overCapCalls.length === 1000) pass('fetch() cap boundary: max_pages=1000 runs unclamped, 1001 clamps to 1000');
   else fail(`cap boundary = ${JSON.stringify({ at: atCapCalls.length, over: overCapCalls.length })}`);
 
-  // Invalid max_pages values (0, non-integer string) fall back to the
-  // 6-page default.
   for (const [label, bad] of [['0', 0], ['"350" (string)', '350']]) {
     const badCalls = [];
     const badReal = console.error;
@@ -423,7 +351,6 @@ try {
     else fail(`invalid max_pages=${label} fetched ${badCalls.length} pages`);
   }
 
-  // fetch(): malformed payload throws with a useful message.
   let threw = false;
   try {
     await provider.fetch({}, { fetchJson: async () => ({ nope: true }) });
@@ -433,11 +360,8 @@ try {
   if (threw) pass('fetch() throws on a payload without jobs[]');
   else fail('fetch() did not throw on malformed payload');
 
-  // ── transient upstream failures must not kill the whole board ──
-  // 350 pages at 50/page: one 5xx anywhere in that range used to abort the
-  // provider and return NOTHING. Retries are bounded, use ctx.sleep so the
-  // test never wall-clock waits. A PERSISTENT failure throws on the first page,
-  // and on a later one keeps the pages read and marks the board partial.
+  // A persistent failure throws on the first page; later it keeps the pages read and marks
+  // the board partial.
   const okPage = { jobs: [{ id: 'a1', title: 'Backend Engineer', company_name: 'Acme', url: 'https://speedrun-talent-network.com/jobs/a1' }], total_pages: 1 };
 
   {
@@ -473,7 +397,6 @@ try {
   }
 
   {
-    // Persistent failure on the first page: still throws.
     let attempts = 0;
     const deadCtx = {
       sleep: async () => {},
@@ -491,15 +414,7 @@ try {
   }
 
   {
-    // Every jittered delay must stay within the policy's maxDelayMs. The cap is
-    // applied to the backoff MINUS the jitter, so the total honours the limit
-    // without the jitter being erased at the cap (where de-synchronising
-    // concurrent retries matters most).
-    //
-    // Math.random is stubbed so the CAPPED attempts are deterministically
-    // distinct: an earlier version of this test checked every delay, which
-    // included the pre-cap 400/800 steps and therefore passed even if all
-    // cap-level delays were identical — it did not test the property it named.
+    // Only the capped delays show that the jitter survives the cap, so Math.random is stubbed.
     const slept = [];
     const maxDelayMs = 1_000;
     const ctx = {
@@ -515,7 +430,6 @@ try {
     } catch { /* expected */ } finally {
       Math.random = realRandom;
     }
-    // baseDelayMs 400 → 400, 800, then every later attempt sits at the cap.
     const capped = slept.slice(2);
     if (slept.every((ms) => ms >= 0 && ms <= maxDelayMs)) pass('retry backoff never exceeds maxDelayMs once jitter is added');
     else fail(`a jittered delay left [0, maxDelayMs]: ${JSON.stringify(slept)}`);
@@ -524,8 +438,7 @@ try {
   }
 
   {
-    // A maxDelayMs below the jitter must not drive the backoff negative and
-    // hand ctx.sleep a negative delay.
+    // A maxDelayMs below the jitter must not give a negative delay.
     const slept = [];
     const ctx = {
       sleep: async (ms) => { slept.push(ms); },
@@ -542,7 +455,6 @@ try {
   }
 
   {
-    // A non-retryable 4xx must fail fast — retrying a bad request burns time.
     let attempts = 0;
     const badReqCtx = {
       sleep: async () => {},
@@ -559,10 +471,8 @@ try {
     else fail(`4xx retry behaviour wrong: threw=${fastFailed}, attempts=${attempts}`);
   }
 
-  // ── Feed filters ──────────────────────────────────────────────────────────
-  // `a16z_speedrun_talent.filters` is passed to the feed's query on every page,
-  // for documented parameters only; a typo or an invalid value throws before any
-  // request, so the scan does not quietly read the whole board.
+  // An unknown or invalid filter throws before any request, so the whole board is not read
+  // quietly.
   const srUrl = (i) => `https://speedrun-talent-network.com/jobs/f${i}`;
   const oneJob = (extra = {}) => ({ id: 'f-1', title: 'T', url: srUrl(1), ...extra });
   const recordCtx = (calls, body = { jobs: [oneJob()], total_pages: 1 }) => ({ fetchJson: async (url) => { calls.push(url); return body; } });
@@ -623,19 +533,16 @@ try {
   if (refused === badFilters.length + 3 && refusedCalls.length === 0) pass('fetch() throws on an unknown filter, an invalid value or a filters that is not a map, before any request');
   else fail(`bad filters refused ${refused} of ${badFilters.length + 3}, requests made: ${refusedCalls.length}`);
 
-  // ── Detail reads ──────────────────────────────────────────────────────────
-  // Off by default. When on: the employer's own posting becomes the job url, and
-  // description_text the description. Bounded by detailLimit, five at a time.
   const detailJobs = Array.from({ length: 12 }, (_, i) => ({ id: `d-${i}`, title: `D${i}`, url: srUrl(i), company: 'Co' }));
   const detailFor = (id) => {
     const i = Number(id.slice(2));
-    if (i === 0) return { status: 'open', description_text: '  Build things.  ', apply: { kind: 'external', url: 'https://boards.greenhouse.io/acme/jobs/1' } };
-    if (i === 1) return { status: 'open', description_text: 'Onsite apply.', apply: { kind: 'onsite', url: srUrl(1) } };
-    if (i === 2) return { status: 'open', description_text: 'Hands off to speedrun.', apply: { kind: 'external', url: 'https://speedrun-talent-network.com/go/2' } };
-    if (i === 3) return { status: 'open', description_text: 'Insecure.', apply: { kind: 'external', url: 'http://jobs.acme.example/3' } };
-    if (i === 4) return { status: 'closed', description_text: null, apply: null };
-    if (i === 5) return { status: 'open', description_text: '   ', apply: { kind: 'external', url: 'not a url' } };
-    return { status: 'open', description_text: `Text ${i}`, apply: { kind: 'external', url: `https://jobs.acme.example/${i}` } };
+    if (i === 0) return { status: 'open', apply: { kind: 'external', url: 'https://boards.greenhouse.io/acme/jobs/1' } };
+    if (i === 1) return { status: 'open', apply: { kind: 'onsite', url: srUrl(1) } };
+    if (i === 2) return { status: 'open', apply: { kind: 'external', url: 'https://speedrun-talent-network.com/go/2' } };
+    if (i === 3) return { status: 'open', apply: { kind: 'external', url: 'http://jobs.acme.example/3' } };
+    if (i === 4) return { status: 'closed', apply: null };
+    if (i === 5) return { status: 'open', apply: { kind: 'external', url: 'not a url' } };
+    return { status: 'open', apply: { kind: 'external', url: `https://jobs.acme.example/${i}` } };
   };
   const detailRun = async (entryExtra, { failId, probe } = {}) => {
     const calls = [];
@@ -668,11 +575,10 @@ try {
   };
 
   const noDetails = await detailRun({});
-  if (noDetails.detailCalls.length === 0 && noDetails.rows.every((r) => !('description' in r) && r.url.startsWith('https://speedrun-talent-network.com/jobs/')))
+  if (noDetails.detailCalls.length === 0 && noDetails.rows.every((r) => r.url.startsWith('https://speedrun-talent-network.com/jobs/')))
     pass('fetch() reads no job detail unless fetchDetails is true');
   else fail(`default detail calls = ${noDetails.detailCalls.length}`);
 
-  // Detail batches are paced: one pause before each batch after the first.
   const pauses = [];
   await provider.fetch({ name: 'sr', a16z_speedrun_talent: { fetchDetails: true, detailLimit: 12 } }, {
     sleep: async (ms) => { pauses.push(ms); },
@@ -683,22 +589,19 @@ try {
 
   const withDetails = await detailRun({ a16z_speedrun_talent: { fetchDetails: true, detailLimit: 8 } }, { failId: 'd-6' });
   const byTitle = Object.fromEntries(withDetails.rows.map((r) => [r.title, r]));
-  if (byTitle.D0.url === 'https://boards.greenhouse.io/acme/jobs/1' && byTitle.D0.description === 'Build things.' && byTitle.D0.externalId === 'd-0')
-    pass('fetch() with fetchDetails sets url to the employer apply url and description to description_text, keeping externalId');
+  if (byTitle.D0.url === 'https://boards.greenhouse.io/acme/jobs/1')
+    pass('fetch() with fetchDetails sets url to the employer apply url');
   else fail(`detail row = ${JSON.stringify(byTitle.D0)}`);
   if ([1, 2, 3, 4, 5].every((i) => byTitle[`D${i}`].url === srUrl(i)))
     pass('fetch() keeps the feed url for an onsite apply, a speedrun-host apply, an http apply, a closed role and an invalid apply url');
   else fail(`kept urls = ${JSON.stringify([1, 2, 3, 4, 5].map((i) => byTitle[`D${i}`].url))}`);
-  if (byTitle.D1.description === 'Onsite apply.' && !('description' in byTitle.D4) && !('description' in byTitle.D5))
-    pass('fetch() sets no description for a closed role or a blank description_text');
-  else fail(`descriptions = ${JSON.stringify([byTitle.D1.description, byTitle.D4.description, byTitle.D5.description])}`);
-  if (withDetails.detailCalls.length === 8 && !('description' in byTitle.D8) && byTitle.D8.url === srUrl(8)
+  if (withDetails.detailCalls.length === 8 && byTitle.D8.url === srUrl(8)
       && withDetails.detailCalls.every((u) => new URL(u).searchParams.get('source') === 'callback' && new URL(u).origin === 'https://speedrun-talent-network.com'))
     pass('fetch() reads at most detailLimit details, with source=callback, on the feed host');
   else fail(`detailLimit calls = ${withDetails.detailCalls.length}`);
   if (withDetails.peak === 5 && withDetails.rows.length === 12) pass('fetch() reads details five at a time');
   else fail(`detail concurrency peak = ${withDetails.peak}`);
-  if (byTitle.D6.url === srUrl(6) && !('description' in byTitle.D6) && byTitle.D7.url === 'https://jobs.acme.example/7'
+  if (byTitle.D6.url === srUrl(6) && byTitle.D7.url === 'https://jobs.acme.example/7'
       && withDetails.warnings.length === 1 && withDetails.warnings[0].includes('1 of 8 job details not read'))
     pass('fetch() keeps a job as listed and warns once when its detail fails, and still reads the others');
   else fail(`failed detail = ${JSON.stringify({ d6: byTitle.D6, d7: byTitle.D7.url, warnings: withDetails.warnings })}`);
@@ -729,9 +632,7 @@ try {
   if (probed.detailCalls.length === 0) pass('fetch() reads no details under a ctx.maxPages probe');
   else fail(`probe detail calls = ${probed.detailCalls.length}`);
 
-  // ── Salary ────────────────────────────────────────────────────────────────
-  // An annual band (comp_period "year", or null, which the feed defines as annual)
-  // sets salary; other periods, no numbers or invalid bounds set none.
+  // An annual band has comp_period "year" or null.
   const comp = (comp_min, comp_max, comp_currency = 'USD', comp_period = null) => normalizeSpeedrunJob({ title: 'T', url: srUrl(9), comp_min, comp_max, comp_currency, comp_period });
   const band = comp(150000, 200000);
   if (JSON.stringify(band?.salary) === JSON.stringify({ min: 150000, max: 200000, currency: 'USD', period: 'year', posted: { min: 150000, max: 200000 } })

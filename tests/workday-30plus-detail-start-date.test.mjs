@@ -1,9 +1,4 @@
-// tests/workday-30plus-detail-start-date.test.mjs — a single-location Workday
-// posting whose list row says "Posted 30+ Days Ago" has no postedAt, and the
-// detail document's startDate was only read for multi-location placeholders.
-// The provider spends one detail GET (inside the existing request cap) to date
-// such a posting, but only when a --since window reaches past the bucket's
-// minimum age, so the exact date decides whether the posting is in the window.
+// "Posted 30+ Days Ago" has no date, so one detail request reads it when --since reaches that far back.
 import { test, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import workday, { resetWorkdayRefusals } from '../engine/providers/workday.mjs';
@@ -45,7 +40,6 @@ const OLD = {
   postedOn: 'Posted 30+ Days Ago',
 };
 const DAY = 86_400_000;
-// A 90-day window reaches past "30+ Days Ago": the exact date decides.
 const WIDE = () => Date.now() - 90 * DAY;
 
 const FRESH = {
@@ -122,9 +116,6 @@ test('inverse: a --since window inside the "30+" bucket spends no date-only requ
   assert.deepEqual(calls.filter((u) => u !== `${BASE}/jobs`), [], 'minAgeDays already places these outside the window');
 });
 
-// A full first page of "30+ Days Ago" rows has no dated posting, which used to
-// stop pagination as a no-date board. Under a wide --since those rows can be
-// dated from their detail, so the later pages must still be read.
 function pagedCtx(pages, details) {
   const offsets = [];
   return {
@@ -160,8 +151,7 @@ test('a first page of only "30+ Days Ago" rows still paginates under a wide --si
   assert.deepEqual(offsets, [0, 20]);
 });
 
-// Date-only reads are not placeholder resolutions: the placeholder summary line
-// reports placeholders, and a missing date document is not a removed placeholder.
+// A date-only read is not a placeholder, so the placeholder summary must not count it.
 const PLACEHOLDER = {
   title: 'Field Engineer',
   externalPath: '/job/Multiple-Locations/Field-Engineer_JR50001',

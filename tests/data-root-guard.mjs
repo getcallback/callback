@@ -1,30 +1,14 @@
-// tests/data-root-guard.mjs — proof that a test run left the developer's data alone.
-//
-// The suite is run inside real workspaces, by contributors and by end users
-// checking an install, so "the tests passed" has to include "and your tracker is
-// the tracker you started with". tests/helpers.mjs pins the data root to a
-// scratch directory for that; this module is the check that the pin held. It
-// fingerprints the real data root before the run and again at exit, and names
-// every path that differs.
-//
-// It can only see a difference that survives to the end of the run. A suite
-// that overwrites a live file and puts it back is invisible here — and loses
-// the file when the run is interrupted between the two, as one
-// test once did to the tracker. The guard keeps a write from going
-// unnoticed; it does not make writing to the real root safe.
-//
-// No dependency on tests/helpers.mjs: helpers imports this, and the snapshot
-// has to be taken before helpers repoints the data root.
+// Checks that a test run left the developer's data alone. It sees only what still differs at the end:
+// a file overwritten and put back is invisible. No import of helpers.mjs: helpers imports this, and
+// the snapshot is taken before the data root is moved.
 import { createHash } from 'crypto';
 import { existsSync, readFileSync, statSync } from 'fs';
 import { join, relative, sep } from 'path';
 import { walkTree } from '../engine/lib/walk-tree.mjs';
 
 /**
- * The user layer, relative to the data root — the content half of
- * `USER_PATHS` in engine/lib/user-paths.mjs; the rest is `UNGUARDED_USER_PATHS` below. An entry is a file or a directory; one that
- * does not exist contributes nothing, so a fresh clone snapshots to almost
- * nothing and costs nothing.
+ * The part of `USER_PATHS` (engine/lib/user-paths.mjs) that is fingerprinted, relative to the data
+ * root. Entries are files or folders and may be missing.
  */
 export const GUARDED_PATHS = [
   '.env',
@@ -50,27 +34,17 @@ export const GUARDED_PATHS = [
 ];
 
 /**
- * The rest of `USER_PATHS`: user-owned paths the guard does not fingerprint,
- * each with the reason. A suite that wrote one of these for real would not be
- * reported here.
- *
- * Kept as a list so that each gap is a decision. tests/data-root-guard.test.mjs
- * holds `USER_PATHS` to this list plus `GUARDED_PATHS`: a path added to the
- * user layer later has to be put in one of them, with a reason if it is this one.
+ * The rest of `USER_PATHS`, each with the reason it is not fingerprinted.
+ * data-root-guard.test.mjs checks that every user path is in one of the two lists.
  */
 export const UNGUARDED_USER_PATHS = {
   '.callback-web': "the dashboard's run logs and memory under the data root, written whenever it is in use: a suite run beside an open dashboard would report it every time",
 };
 
-/**
- * The marker that redirects the data root. It lives beside the code, not in
- * the data root, and a marker left pointing at a deleted temp directory sends
- * every script to an empty root.
- */
+/** The marker beside the code that moves the data root: left stale, it sends every script to an empty folder. */
 export const MARKER_FILE = '.callback-data';
 
-// Content, through any link: a file linked into the data root is still the
-// user's file, and what must not change is what it says.
+// Content, through any link.
 function fingerprint(abs) {
   return createHash('sha256').update(readFileSync(abs)).digest('hex');
 }
@@ -88,25 +62,20 @@ export function snapshotDataRoot(dataRoot, codeRoot) {
     try {
       snapshot.set(key, fingerprint(abs));
     } catch (err) {
-      // A file that vanished between the listing and the read is recorded as
-      // unreadable rather than dropped, so it still compares unequal to a
-      // snapshot in which it had content.
+      // Recorded, not dropped, so it still differs from a snapshot that had content.
       snapshot.set(key, `unreadable:${err?.code ?? 'error'}`);
     }
   };
   for (const entry of GUARDED_PATHS) {
     const abs = join(dataRoot, entry);
     if (!existsSync(abs)) continue;
-    // statSync, not lstat: a `data/` that is itself a link to the real data
-    // directory is the directory to walk.
+    // statSync: a data/ that is a link is walked.
     if (!statSync(abs).isDirectory()) {
       record(entry, abs);
       continue;
     }
     walkTree(abs, {
-      // A user's data is not this repository's tree: a checkout or a scratch
-      // directory nested inside it is still theirs, and skipping it would
-      // leave a place to write unseen.
+      // A checkout nested in the user's data is still the user's.
       allowNestedCheckouts: true,
       links: 'follow',
       onFile: (file) => record(relative(dataRoot, file).split(sep).join('/'), file),

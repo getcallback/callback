@@ -1,5 +1,5 @@
 // @ts-check
-// _dates.mjs — one way to read the date a job board gives, for every reader.
+// One way for every reader to read the date a job board gives.
 import { parseDate } from '../lib/parse-date.mjs';
 
 // Nothing was posted before 1973, and `new Date` throws beyond the last one.
@@ -12,10 +12,9 @@ const NO_ZONE_RE = /^[^:Z]*$|(?<![+-]\d\d):\d\d(?:\.\d+)?(?:\s*[AP]M)?$/i;
 /**
  * The time a board gives, in milliseconds, or undefined when there is none to trust.
  *
- * - A number is in seconds or in milliseconds: below 1e12 it can only be seconds, as milliseconds it is before 2001.
- * - A date or time without a zone is read as UTC, so the day does not depend on the computer.
- * - A day that does not exist (30 February), and a time around 1970 or before, are placeholders:
- *   the job stays without a date rather than looking years old.
+ * - A number below 1e12 is in seconds, because as milliseconds it would be before 2001.
+ * - Without a zone it is UTC, so the day does not depend on the computer.
+ * - A day that does not exist (30 February) and a time around 1970 stand for "no date", or the job would look years old.
  *
  * @param {unknown} value
  * @returns {number | undefined}

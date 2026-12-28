@@ -1,30 +1,17 @@
-// engine/lib/node-floor.mjs — the project's minimum Node.js version, stated once.
-//
-// 22.19 is the lowest 22.x release where every dependency runs: undici 8, which
-// the scanner uses only with CALLBACK_TRUST_PROXY_EGRESS=1, declares engines
-// ">=22.19.0", so below 22.19 npm warns on install and nothing tests the code
-// that runs.
-//
-// Node 18 and 20 are past end of life, and nothing in CI ran either of them, so
-// the old ">= 18" floor promised compatibility no one was checking.
-//
-// package.json and web/package.json `engines` (plus
-// web/package-lock.json's root entry) carry the same numbers;
-// tests/node-floor.test.mjs fails if one of them drifts from these.
+// The lowest Node.js version, in one place: undici 8, which the scanner uses with
+// CALLBACK_TRUST_PROXY_EGRESS=1, needs 22.19.0. The `engines` of package.json and web/package.json have
+// the same numbers, and tests/node-floor.test.mjs compares them.
 
 export const NODE_MIN = '22.19.0';
 
-// The early 23.x releases are older than 22.19 though their number is higher.
-// (23.x is EOL; this only keeps the verdict honest for anyone still on it.)
+// The first 23.x releases are older than 22.19.
 export const NODE_MIN_23 = '23.4.0';
 
 const minorOf = (v) => v.split('.').slice(0, 2).join('.');
 
-// Why the floor sits where it does, for the fix list.
 const WHY = `undici, which the scanner uses with CALLBACK_TRUST_PROXY_EGRESS=1, needs Node ${minorOf(NODE_MIN)} or later.`;
 
-// Take only the numeric major.minor.patch core: "-rc.1" / "-nightly" suffixes
-// must not turn the patch into NaN before the floor comparison.
+// Only the numbers: "-rc.1" would make the patch NaN.
 const parse = (v) => String(v).replace(/^v/, '').split(/[-+]/, 1)[0].split('.').map(Number);
 
 const compareCore = (version, floor) => {
@@ -37,7 +24,7 @@ const compareCore = (version, floor) => {
 };
 
 /**
- * Verdict on whether a Node version meets the project floor.
+ * Whether a Node version is new enough.
  *
  * @param {string} versionStr - A Node version string, e.g. "22.12.0".
  * @returns {{pass: boolean, label: string, fix?: string[]}}
@@ -48,8 +35,7 @@ export function nodeFloor(versionStr) {
   const [, min23Minor] = parse(NODE_MIN_23);
   const floor = `${minMajor}.${minMinor}`;
 
-  // An unreadable version is not a pass: a check that cannot look must not
-  // answer "all clear".
+  // A version that cannot be read is no pass.
   if (!Number.isFinite(major) || !Number.isFinite(minor)) {
     return {
       pass: false,
@@ -58,8 +44,7 @@ export function nodeFloor(versionStr) {
     };
   }
 
-  // Only a pre-release at or below the floor is uncertain; a release whose
-  // numeric core is above the floor is newer than the stable version it promises.
+  // A pre-release above the lowest version is newer than that version. At or below it, nobody knows.
   const order = compareCore(parse(versionStr), parse(major === 23 ? NODE_MIN_23 : NODE_MIN));
   if (String(versionStr).replace(/^v/, '').includes('-') && order <= 0) {
     return {

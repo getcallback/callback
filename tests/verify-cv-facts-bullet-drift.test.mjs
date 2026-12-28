@@ -1,6 +1,5 @@
-// A rendered bullet that keeps its source's keywords but changes what
-// the candidate did ("Used Kafka" -> "Led a Kafka migration") is anchored to
-// its source bullet and blocked unless every edit is an allowed one.
+// A CV bullet that changes what the candidate did ("Used Kafka" to "Led a Kafka migration")
+// is blocked.
 import { pass, fail, NODE, ROOT } from './helpers.mjs';
 import { assertFacts, bulletDriftClaims, driftClaimAdvice, printAdvisoryFacts, verifyFacts } from '../engine/verify-cv-facts.mjs';
 import { spawnSync } from 'child_process';
@@ -32,7 +31,6 @@ const ul = (...items) => `<ul>${items.map(item => `<li>${item}</li>`).join('')}<
 const drift = (target, options) => bulletDriftClaims(target, SOURCE, options);
 const check = (name, ok, detail) => (ok ? pass(name) : fail(`${name}: ${JSON.stringify(detail)}`));
 
-// Escalations the existing verb lists do not hold.
 for (const [bullet, word] of [
   ['Led a Kafka migration for the billing service', 'led'],
   ['Spearheaded the 2024 repricing analysis', 'spearheaded'],
@@ -44,8 +42,7 @@ for (const [bullet, word] of [
     claims.length === 1 && claims[0].kind === 'drift' && claims[0].added.includes(word), claims);
 }
 
-// A bullet that opens with a defined term names the work: "Learning" in
-// "Learning Management System (LMS)" is part of a name, not a verb.
+// "Learning" here is part of a name, not a verb.
 const LMS_SOURCE = '- Took ownership of the failing outsourced migration to ASP.NET, diagnosed and resolved critical issues, stabilized the platform, and successfully delivered the upgraded system.\n';
 const lms = bulletDriftClaims(ul('<strong>Learning Management System (LMS) migration,</strong> took ownership of the failing outsourced migration to ASP.NET, diagnosed and resolved critical issues, stabilized the platform and delivered the upgraded system.'), LMS_SOURCE);
 check('a defined term with its acronym is not read as an opening verb', lms.length === 0, lms);
@@ -62,17 +59,13 @@ const kafka = drift(ul('Led a Kafka migration for the billing service'))[0];
 check('quotes the anchored source bullet, not the whole source',
   kafka?.sourceLine === 'Used Kafka for event ingestion in the billing service', kafka);
 
-// "Led hiring for the data team" is a different entry: its verb must not vouch.
 check('a verb from another entry does not vouch for this bullet',
   drift(ul('Led a Kafka migration for the billing service')).length === 1, null);
 
-// heathernew09's case from the thread: directed a vendor -> wrote it yourself.
 const vendor = drift(ul('Designed the interaction model and wrote the WebGL implementation for an in-store kiosk'));
 check('a later clause\'s verb is checked too (vendor -> "wrote")',
   vendor.length === 1 && vendor[0].added.includes('designed') && vendor[0].added.includes('wrote'), vendor);
 
-// Allowed edits: inflection, reorder, deletion, nominalisation, function words,
-// and keyword injection outside predicate position.
 for (const bullet of [
   'Built Python ETL pipelines powering finance reporting',
   'Building reliable Python ETL pipelines for finance and FP&amp;A reporting',
@@ -94,9 +87,8 @@ check('a verb that opens the label is still checked',
   drift(ul('Led the Kafka ingestion for billing: event service')).length === 1, null);
 check('-ing list nouns in later clauses are not read as verbs',
   drift(ul('Built a Python ETL pipeline for finance, marketing and engineering reporting')).length === 0, null);
-// A later clause opening with a regular "-ed" word is
-// ambiguous. Before a noun it warns; before a determiner, or as an irregular
-// past form, it is a verb and blocks.
+// A later "-ed" word before a noun is ambiguous and warns; before a determiner, or as an
+// irregular past form, it blocks.
 {
   const [adjective] = drift(ul('Built Python ETL pipelines for finance and automated reporting'));
   check('"and automated reporting" warns instead of blocking',
@@ -106,8 +98,6 @@ check('-ing list nouns in later clauses are not read as verbs',
   const [verb] = drift(ul('Built a Python ETL pipeline for finance reporting and managed the vendors'));
   check('"and managed the vendors" still blocks', verb?.blocking === true, verb);
 }
-// An irregular participle or noun opening a later clause is
-// ambiguous like a regular "-ed" word; a simple past still blocks.
 {
   const src = '- Delivered verbal communication training\n- Led product marketing\n';
   const [written] = bulletDriftClaims(ul('Delivered verbal and written communication training'), src);
@@ -117,8 +107,7 @@ check('-ing list nouns in later clauses are not read as verbs',
   const [wrote] = bulletDriftClaims(ul('Delivered verbal communication training and wrote curriculum'), src);
   check('"and wrote curriculum" still blocks', wrote?.blocking === true, wrote);
 }
-// The bullet's own verb must not score an anchor, or a source
-// that shares only that verb ties in and vouches for it.
+// The bullet's own verb must not score an anchor, or a source sharing only it vouches.
 {
   const src = '- Used Kafka for event ingestion in the billing service\n- Led the migration of the auth service\n';
   const claims = bulletDriftClaims(ul('Led a Kafka migration for the billing service'), src);
@@ -128,9 +117,7 @@ check('-ing list nouns in later clauses are not read as verbs',
   check('one shared non-verb word is still not an anchor',
     bulletDriftClaims(ul('Built it using a 3CX'), '- Ran it on 3CX.\n').length === 0, null);
 }
-// A soft-wrapped bullet or paragraph in cv.md is one statement on the
-// source side, so a verbatim or reworded CV bullet does not read a continuation
-// line's verb as drift. A new block (next list item, heading) still breaks.
+// A soft-wrapped line in cv.md is one statement; a new block still breaks.
 {
   const wrappedBullet = '### Acme Corp\n\n'
     + '- Migrated the previous service desk tool for the operations team across the\n'
@@ -145,8 +132,6 @@ check('-ing list nouns in later clauses are not read as verbs',
   check('a verbatim copy of a wrapped source paragraph does not flag "built"',
     bulletDriftClaims(paraCopy, wrappedParagraph).length === 0, bulletDriftClaims(paraCopy, wrappedParagraph));
 
-  // jwwoody's variant: a reworded bullet must not anchor to the continuation
-  // line and flag its own opening verb, which the source bullet also uses.
   const wrappedReworded = '### Acme Corp\n**Software Engineer**\n\n'
     + '- Contributed across the wider backend service layer: signed-URL generation, livestream access\n'
     + '  rules and HLS asset endpoints in the media service.\n';
@@ -155,9 +140,7 @@ check('-ing list nouns in later clauses are not read as verbs',
     !bulletDriftClaims(reworded, wrappedReworded).some(claim => claim.added.includes('contributed')),
     bulletDriftClaims(reworded, wrappedReworded));
 
-  // Guard: a new list item after a wrapped bullet stays its own statement, so a
-  // later bullet's verb cannot vouch for an unrelated CV bullet. If the wrap
-  // swallowed the next item, "led" below would be vouched and the drift lost.
+  // If the wrap swallowed the next item, "led" would be vouched.
   const wrappedThenEntry = '- Supported the pricing team on the 2024\n'
     + '  repricing analysis end to end\n'
     + '- Led the migration of reporting to Snowflake\n';
@@ -165,17 +148,12 @@ check('-ing list nouns in later clauses are not read as verbs',
     bulletDriftClaims(ul('Led the 2024 repricing analysis'), wrappedThenEntry).some(claim => claim.added.includes('led')),
     bulletDriftClaims(ul('Led the 2024 repricing analysis'), wrappedThenEntry));
 
-  // Unicode bullet markers (LIST_MARKER_RE recognises • ‣ ◦ ⁃ ∙) also open a
-  // block, so consecutive •-items are not merged and a later item's verb does
-  // not vouch across the boundary.
   const unicodeBullets = '• Supported the pricing team on the 2024 repricing analysis\n'
     + '• Led the migration of reporting to Snowflake\n';
   check('a Unicode-bulleted list item stays its own statement',
     bulletDriftClaims(ul('Led the 2024 repricing analysis'), unicodeBullets).some(claim => claim.added.includes('led')),
     bulletDriftClaims(ul('Led the 2024 repricing analysis'), unicodeBullets));
 
-  // A thematic break (---, ***, ___) is a block boundary, so statements on
-  // either side are not merged and a verb below the rule does not vouch above.
   const thematicBreak = 'Presented the Q3 product roadmap\n'
     + '---\n'
     + 'Led the migration of reporting to Snowflake\n';
@@ -183,7 +161,6 @@ check('-ing list nouns in later clauses are not read as verbs',
     bulletDriftClaims(ul('Led the Q3 product roadmap'), thematicBreak).some(claim => claim.added.includes('led')),
     bulletDriftClaims(ul('Led the Q3 product roadmap'), thematicBreak));
 }
-// An opening modifier from the JD is not a verb, so it warns.
 {
   const [modifier] = drift(ul('Scalable ETL pipeline built in Python for finance reporting'));
   check('an opening non-verb modifier warns instead of blocking',
@@ -192,7 +169,6 @@ check('-ing list nouns in later clauses are not read as verbs',
   check('a present-tense opening verb before a determiner still blocks',
     present?.blocking === true, present);
 }
-// Numbered "1)" markers, same-form participles, swap config.
 check('reads "1)" numbered bullets',
   drift('## Experience\n1) Spearheaded the 2024 repricing analysis\n').length === 1, null);
 {
@@ -207,7 +183,6 @@ check('reads "1)" numbered bullets',
 check('a bullet with no source anchor is left to the other checks',
   drift(ul('Organised the company hackathon')).length === 0, null);
 
-// Declared swaps are pairwise: valid only where the anchor has the left word.
 check('allow_swaps clears a declared verb swap',
   drift(ul('Led a Kafka migration for the billing service'), { allowSwaps: ['used -> led'] }).length === 0, null);
 check('allow_swaps folds inflections on both sides',
@@ -235,7 +210,6 @@ check('reads markdown bullets',
 check('prose outside a list is not anchored',
   drift('<p>Led a Kafka migration for the billing service.</p>').length === 0, null);
 
-// A summary speaks of several pieces of work, and each sentence is held to its own.
 const summary = (text, options) => drift(`<div class="summary-text">${text}</div>${ul('Used Kafka for event ingestion in the billing service')}`, options);
 for (const text of ['Engineer who has used Kafka for event ingestion. <strong>Led</strong> a Kafka migration for the billing service.', 'Senior software engineer who led a Kafka migration for the billing service']) {
   const claims = summary(text);
@@ -244,7 +218,6 @@ for (const text of ['Engineer who has used Kafka for event ingestion. <strong>Le
 for (const text of ['Engineer who used Kafka for event ingestion in the billing service.', 'Experienced engineer with Kafka event ingestion in the billing service.', 'Engineering lead for Kafka event ingestion in the billing service.', 'Payments engineer with Kafka event ingestion in the billing service.'])
   check(`who they are is no verb ("${text.slice(0, 30)}...")`, summary(text).length === 0, summary(text));
 
-// Through verifyFacts: blocking verdict, config, de-duplication, language skip.
 const tmp = mkdtempSync(join(tmpdir(), 'callback-bullet-drift-'));
 try {
   const source = join(tmp, 'cv.md');
@@ -275,10 +248,7 @@ try {
   check('verifyFacts passes the source bullet verbatim',
     run(ul('Used Kafka for event ingestion in the billing service')).verdict === 'pass', null);
 
-  // Source files are joined before the drift check reads them. A file with no
-  // trailing newline must not soft-wrap into the next file's opening line, or a
-  // verb from the second file would vouch for a bullet anchored in the first.
-  // fileA deliberately has no trailing newline.
+  // No trailing newline in fileA: it must not soft-wrap into the next file.
   {
     const fileA = join(tmp, 'a.md');
     const fileB = join(tmp, 'b.md');

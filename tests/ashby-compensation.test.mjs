@@ -1,21 +1,14 @@
 // @ts-check
 /**
- * tests/ashby-compensation.test.mjs — the pay an Ashby posting names.
+ * The pay an Ashby posting names (parseCompensation).
  * Run: node tests/test-all.mjs --only ashby-compensation
- *      Running the file directly prints the same ✅/❌ lines, but a
- *      discovered suite reports through the shared counters and never
- *      exits — so a direct run returns 0 even when assertions fail.
- *
- * Tests cover:
- *   - parseCompensation (Ashby): interval normalization, malformed data, ordering
+ *      A direct run of the file exits 0 even when assertions fail.
  */
 
 import { parseCompensation } from '../engine/providers/ashby.mjs';
 import { pass, fail } from './helpers.mjs';
 
 console.log('\nAshby compensation parsing');
-
-// ── Test runner ──────────────────────────────────────────────────────
 
 
 function assert(condition, testName) {
@@ -73,7 +66,6 @@ section('parseCompensation — hourly interval (annualization)');
 }
 
 {
-  // 50-65 USD per hour
   const result = parseCompensation({
     compensation: { minValue: 50, maxValue: 65, currency: 'USD', interval: '1 HOUR' }
   });
@@ -140,7 +132,6 @@ section('parseCompensation — partial range (min only, max only)');
 }
 
 {
-  // From 120000 EUR per year
   const result = parseCompensation({
     compensation: { minValue: 120000, maxValue: null, currency: 'EUR', interval: '1 YEAR' }
   });
@@ -293,6 +284,5 @@ section('parseCompensation — zero values');
   const bothZero = parseCompensation({
     compensation: { minValue: 0, maxValue: 0, currency: 'USD', interval: '1 YEAR' }
   });
-  // A { 0, 0 } range is a placeholder, not a salary.
   assert(bothZero === null, 'both zero is a placeholder and returns null');
 }

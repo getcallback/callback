@@ -4,57 +4,31 @@
 import { fetchJsonWithRetry } from './_http.mjs';
 import { htmlToText } from './_html-to-text.mjs';
 import { coerceId } from './_ids.mjs';
-import { safeEncodeURIComponent } from './_safe-url.mjs';
+import { entryUrls, safeEncodeURIComponent } from './_safe-url.mjs';
 import { toEpochMs } from './_dates.mjs';
 
-// Keka provider — a single-company ATS adapter (→ tracked_companies:). Keka
-// is an HR/ATS platform used by many mid-size employers in India; each tenant
-// has a careers page at `https://<tenant>.keka.com/careers`.
-//
-// The page is a shell. Its list comes from one zero-auth JSON address, the
-// same for a default page and for one the employer designed:
+// Keka, common with mid-size employers in India: `https://<tenant>.keka.com/careers`, one employer per entry. Its page gets the
+// whole list from one address:
 //
 //   GET https://<tenant>.keka.com/careers/api/jobs/default/active
 //   → [{ id, title, description, jobLocations: [{ name, city, state,
 //        countryName }], publishedOn, ... }]
 //
-// It holds every open posting in one top-level array, so there is no page loop
-// and `ctx.maxPages` has nothing to cap. Keka's robots.txt allows /careers/ and
-// nothing else. `salaryRange` is left out: its period is often wrong (15 to 20
-// "a year", 12,00,000 "a month").
-//
-// Detection: `<tenant>.keka.com` is a wildcard-tenant host, so it is matched
-// with an anchored full-host regex rather than a Set. Only the hostname is
-// taken from `careers_url` / `api`; the request URL is rebuilt as
-// `https://<hostname>` plus this provider's own fixed paths, so a port or a
-// path in the input never reaches the fetch. `www.keka.com` and the vendor's
-// other own subdomains are not tenants and are never claimed.
-//
-// An unknown tenant answers with a 302 to
-// `/careers/Content/TenantNotFound.html`; that is read (never followed) and
-// reported as a missing tenant rather than a generic redirect failure.
+// robots.txt allows only /careers/. `salaryRange` is not read, because its period is often wrong (15 to 20 "a year",
+// 12,00,000 "a month"). An unknown tenant answers 302 to `/careers/Content/TenantNotFound.html`.
 
 const KEKA_HOST_RE = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.keka\.com$/;
 
-// Subdomains Keka itself runs. None of them is a customer tenant.
+// Keka's own, never an employer.
 const RESERVED_LABELS = new Set(['www', 'app', 'api', 'help', 'support', 'blog', 'docs', 'status', 'mail', 'developers']);
 
 /**
- * The tenant origin (`https://<tenant>.keka.com`) for an entry, or null. Only
- * the hostname of `api` / `careers_url` is used; its path and port are dropped.
+ * `https://<tenant>.keka.com` for an entry. Only the host name comes from it.
  * @param {any} entry
  * @returns {string | null}
  */
 export function resolveOrigin(entry) {
-  for (const raw of [entry?.api, entry?.careers_url]) {
-    if (typeof raw !== 'string' || !raw.trim()) continue;
-    let parsed;
-    try {
-      parsed = new URL(raw.trim());
-    } catch {
-      continue;
-    }
-    if (parsed.protocol !== 'https:') continue;
+  for (const parsed of entryUrls(entry)) {
     const host = parsed.hostname.toLowerCase();
     if (!KEKA_HOST_RE.test(host)) continue;
     if (RESERVED_LABELS.has(host.slice(0, -'.keka.com'.length))) continue;
@@ -64,8 +38,8 @@ export function resolveOrigin(entry) {
 }
 
 /**
- * "City, Country" per location, joined with "; ". `name` is the employer's
- * internal office label ("HQ - Tower 2"), so it is only the fallback.
+ * "City, Country" for each place, joined with "; ". `name` is the office's internal name ("HQ - Tower 2"), so it only
+ * stands in when both are missing.
  * @param {any} row
  * @returns {string}
  */
@@ -85,15 +59,8 @@ export function jobLocation(row) {
 }
 
 /**
- * Parse the list of open postings. Exported for unit tests.
- *
- * The documented envelope is a top-level array: `[]` is an empty board, and
- * anything else (an object, a string, null) throws so a silent API change does
- * not read as zero postings forever. A single malformed row is dropped.
- *
- * Posting URL: `<origin>/careers/jobdetails/<id>`, the tenant's public detail
- * page. A row with no title, or whose id cannot be encoded, has no stable URL
- * (and `url` is the scanner's dedup key), so it is skipped.
+ * Parse the list. `[]` is an empty board. Anything but an array is a changed API and throws. A row without a title or an id
+ * is dropped.
  *
  * @param {any} json
  * @param {string} companyName
@@ -111,8 +78,7 @@ export function parseKekaResponse(json, companyName, origin) {
     const title = typeof row.title === 'string' ? row.title.replace(/\s+/g, ' ').trim() : '';
     const id = coerceId(row.id);
     if (!title || id === undefined) continue;
-    // A lone surrogate in a host-controlled id would throw out of this loop
-    // and lose the whole board; drop just that posting instead.
+    // A lone surrogate in the id would make encodeURIComponent throw. Drop only this job.
     const seg = safeEncodeURIComponent(id);
     if (seg === null) continue;
     /** @type {import('./_types.js').Job} */
@@ -146,9 +112,7 @@ export default {
       throw new Error(`keka: cannot derive a <tenant>.keka.com host for ${entry?.name} — set careers_url to https://<tenant>.keka.com/careers`);
     }
 
-    // 'manual' only to read the 302 an unknown tenant answers with; it is
-    // never followed. Any other failure propagates unwrapped, so a dead
-    // tenant reads as broken and ProbePageBudgetReached keeps its identity.
+    // 'manual' only to read the 302 of an unknown tenant. It is never followed.
     let json;
     try {
       json = await fetchJsonWithRetry(ctx, `${origin}/careers/api/jobs/default/active`, { redirect: 'manual' });

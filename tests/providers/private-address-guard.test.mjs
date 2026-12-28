@@ -1,18 +1,5 @@
-// tests/providers/private-address-guard.test.mjs — a provider must not connect
-// to a host that resolves to a non-public address.
-//
-// Every provider's host guard pins the HOSTNAME to a public registrable
-// domain; nothing checked where that name RESOLVES. `redirect: 'error'` blocks
-// redirect hops, not a direct malicious A record.
-//
-// OFFLINE: the end-to-end cases use `localhost` against a local server, which
-// is a real name resolving to a real loopback address — no DNS stubbing, and
-// no network. Stubbing dns.lookup here would be worse than useless: a stub
-// that answers directly never reaches the patched lookup, so the guard would
-// appear to fail while working correctly (which is exactly what happened to me
-// while writing this).
-//
-// Run:  node --test tests/providers/private-address-guard.test.mjs
+// A provider must not connect to a host that resolves to a non public address. Offline: `localhost` is a real
+// name for loopback. Do not stub dns.lookup: a stub that answers never reaches the patched lookup.
 
 import { test } from 'node:test';
 import { listenOnSafePort } from '../helpers/listen-safe-port.mjs';
@@ -29,7 +16,6 @@ const { isBlockedAddress, blockedAddressError, providerFetchContext } = await im
 const { fetchText } = await import(spec('engine/providers/_http.mjs'));
 const { RESOLVER_FAILURE_CODES } = await import(spec('engine/providers/_dns-cache.mjs'));
 
-/** Start a loopback server; returns its port and a close(). */
 async function localServer(body = 'SECRET-LOCAL-DATA') {
   const srv = http.createServer((_q, s) => s.end(body));
   await listenOnSafePort(srv);
@@ -37,8 +23,6 @@ async function localServer(body = 'SECRET-LOCAL-DATA') {
 }
 
 const codeOf = (err) => (err?.cause ?? err)?.code;
-
-// ── classification ─────────────────────────────────────────────────────────
 
 test('blocks loopback, private, link-local and reserved ranges', () => {
   for (const address of [
@@ -48,8 +32,7 @@ test('blocks loopback, private, link-local and reserved ranges', () => {
     '100.64.0.1',           // CGNAT
     '224.0.0.1', '255.255.255.255',
     '::1', '::', 'fc00::1', 'fd12::3', 'fe80::1', 'fe80::1%eth0', 'ff02::1',
-    // The unspecified address, in every spelling: it is one address written four
-    // ways, and a raw CONNECT authority reaches this classifier unparsed.
+    // One unspecified address, written several ways.
     '::0:0',
     '::0.0.0.0',
     '0:0:0:0:0:0:0.0.0.0',
@@ -59,25 +42,19 @@ test('blocks loopback, private, link-local and reserved ranges', () => {
     '::ffff:7f00:1',        // the same two in hex, as the URL parser prints them
     '::ffff:a9fe:a9fe',
     '::7f00:1',             // IPv4-compatible loopback in hex
-    // ...and the same mapped and compatible forms written out in full, which a
-    // regex for the compressed spelling read as ordinary public literals.
+    // The same written out in full.
     '0:0:0:0:0:ffff:7f00:1',
     '0:0:0:0:0:ffff:127.0.0.1',
     '0:0:0:0:0:ffff:a9fe:a9fe',
     '0:0:0:0:0:0:7f00:1',
     '0:0:0:0:0:0:127.0.0.1',
-    // Transition prefixes: the same address in another coat. On a host with a
-    // translator these reach loopback and the metadata endpoint, and the URL
-    // parser keeps them as literals (`new URL('http://[64:ff9b::a9fe:a9fe]/')`
-    // has `isIP() === 6`), so nothing downstream catches them.
+    // Transition prefixes reach loopback or the metadata endpoint through a translator.
     '64:ff9b::7f00:1',      // NAT64 well-known prefix -> 127.0.0.1
     '64:ff9b::a9fe:a9fe',   // NAT64 well-known prefix -> 169.254.169.254
     '64:ff9b:1::a9fe:a9fe', // NAT64 local-use prefix
     '2002:7f00:1::',        // 6to4 -> 127.0.0.1
     '2002:a9fe:a9fe::',     // 6to4 -> 169.254.169.254
-    // The same prefixes with the embedded IPv4 written as a dotted tail: the
-    // tail used to be judged on its own, so the prefix these start with was
-    // never looked at and `2002:7f00:1::1.2.3.4` read as the public 1.2.3.4.
+    // A dotted tail must not be judged without its prefix.
     '2002:7f00:1::1.2.3.4', // 6to4 with a dotted tail -> 127.0.0.1
     '2002:a9fe:a9fe::10.0.0.1',
     '64:ff9b::10.0.0.1',    // NAT64 with a dotted tail
@@ -92,16 +69,12 @@ test('blocks loopback, private, link-local and reserved ranges', () => {
 });
 
 test('a transition prefix carrying a PUBLIC IPv4 is still allowed', () => {
-  // The rule is "judge the IPv4 it carries", not "refuse the prefix": a 6to4
-  // tunnel to an ordinary public host must keep working, or a whole class of
-  // legitimate boards becomes unreachable.
+  // The IPv4 inside is judged: a tunnel to a public host must work.
   for (const address of [
     '2002:808:808::',    // 6to4 -> 8.8.8.8
     '2002:101:101::',    // 6to4 -> 1.1.1.1
     '2002:808:808::8.8.8.8', // the same, with the dotted tail
-    // NAT64 well-known prefix: what DNS64 answers for an IPv4-only board on an
-    // IPv6-only network. Refusing these made every Greenhouse and Lever board
-    // unreachable there.
+    // DNS64 answers with this prefix for an IPv4 only board on an IPv6 only network.
     '64:ff9b::de0:5f2d',     // -> 13.224.95.45 (a CDN edge)
     '64:ff9b::808:808',      // -> 8.8.8.8
     '64:ff9b::8.8.8.8',      // the same, with the dotted tail
@@ -125,13 +98,11 @@ test('allows ordinary public addresses, including the range boundaries', () => {
 });
 
 test('unparseable input is blocked, not guessed', () => {
-  // A permissive parse is a bypass: the string is attacker-influenced.
+  // A permissive parse is a bypass.
   for (const address of ['', '   ', 'garbage', '1.2.3', '1.2.3.4.5', '01.2.3.4', '999.1.1.1', null, undefined]) {
     assert.equal(isBlockedAddress(address), true, `${JSON.stringify(address)} should be blocked`);
   }
 });
-
-// ── the guard, end to end ──────────────────────────────────────────────────
 
 test('a provider fetch to a name resolving to loopback is refused', async () => {
   const srv = await localServer();
@@ -145,9 +116,7 @@ test('a provider fetch to a name resolving to loopback is refused', async () => 
 });
 
 test('a provider fetch to a LITERAL private address is refused, in every spelling', async () => {
-  // A numeric host never reaches dns.lookup, so the lookup-time guard cannot
-  // see it. These were all fetched on the direct path while `localhost` was
-  // refused (reported privately by Greg Tyree).
+  // A numeric host never reaches dns.lookup.
   const srv = await localServer();
   try {
     for (const host of ['127.0.0.1', '[::ffff:127.0.0.1]', '[::1]', '2130706433', '0x7f000001', '0177.0.0.1', '127.1']) {
@@ -181,10 +150,7 @@ test('a NON-provider fetch to a literal loopback address still works', async () 
 });
 
 test('a NON-provider fetch to loopback still works', async () => {
-  // The scoping guarantee. dns.lookup is patched process-wide, so an
-  // unscoped check would break every local-server test in the repo — and
-  // would most likely be "fixed" by an env opt-out that disables the guard
-  // exactly where it is most likely to regress.
+  // dns.lookup is patched for the whole process, so the check must stay scoped to provider fetches.
   const srv = await localServer();
   try {
     const res = await fetch(`http://localhost:${srv.port}/`);
@@ -193,9 +159,7 @@ test('a NON-provider fetch to loopback still works', async () => {
 });
 
 test('a cached lookup is guarded too, not just a fresh one', async () => {
-  // The hole this closes: resolve the name OUTSIDE a provider fetch so it is
-  // memoized unvalidated, then fetch it as a provider. Guarding only the
-  // resolver path would serve the private address straight from cache.
+  // A name memoized outside a provider fetch must still be checked.
   const srv = await localServer();
   try {
     await new Promise((resolve, reject) =>
@@ -208,13 +172,8 @@ test('a cached lookup is guarded too, not just a fresh one', async () => {
   } finally { srv.close(); }
 });
 
-// ── the error must not be mistaken for a sick resolver ─────────────────────
-
 test('the block code is not a resolver-failure code', () => {
-  // RESOLVER_FAILURE_CODES drives negative caching and the resolver-outage
-  // signal. This is a verdict about ONE hostname, not resolver health;
-  // counting it as the latter would negative-cache a refusal and could trip an
-  // outage path over a config the user should be told about instead.
+  // A blocked address is about one hostname, not resolver health: no negative cache, no outage.
   const err = blockedAddressError('evil.example', '127.0.0.1');
   assert.equal(err.code, 'ECALLBACK_BLOCKED_ADDRESS');
   assert.equal(RESOLVER_FAILURE_CODES.has(err.code), false);
@@ -228,7 +187,6 @@ test('a name that resolves only to a sinkhole address gets the DNS-filter hint',
     assert.match(err.message, /likely a DNS filter or sandbox/, address);
     assert.equal(err.code, 'ECALLBACK_BLOCKED_ADDRESS');
   }
-  // Public addresses in the same answer do not stop it reading as a filter.
   assert.match(blockedAddressError('jobs.example', '0.0.0.0', ['0.0.0.0', '203.0.113.7']).message, /DNS filter/);
 });
 

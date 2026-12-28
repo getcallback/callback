@@ -1,17 +1,5 @@
-// tests/market-in-rules.test.mjs — the India market layer (modes/in/) keeps
-// the rules that make it different from the English defaults.
-//
-// Each assertion pins a rule whose loss would silently produce a wrong
-// evaluation for an Indian posting:
-//
-//   - Indian postings quote CTC. Read as take-home pay, it overstates every
-//     offer and makes a cross-market comparison wrong.
-//   - Posts for new graduates name eligible batches. A batch outside a required
-//     list is a demand they do not meet, to ask about before they spend time.
-//   - Rates, ceilings and tax figures change, so no rupee amount or percentage
-//     rate is written into these files: the engineer is told where to check.
-//
-// Run:  node --test tests/market-in-rules.test.mjs
+// The rules of the India market layer (modes/in/) that a wrong evaluation would follow from losing.
+// Run: node --test tests/market-in-rules.test.mjs
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -45,8 +33,7 @@ test('identity numbers are never asked for or written', () => {
 });
 
 test('no rupee amounts or percentage rates are hardcoded in the Indian mode files', () => {
-  // A literal amount or rate here would go stale with the next budget, EPFO
-  // notification or labour-code rule. Placeholders like ₹ {amount} are fine.
+  // A rupee amount or a rate would go stale. A placeholder such as ₹ {amount} is fine.
   for (const name of readdirSync(IN).filter((f) => f.endsWith('.md'))) {
     const hits = read(name).match(/₹\s?\d|\b(?:Rs\.?|INR)\s?\d|\d[\d.,]*\s?(?:₹|INR\b|%|percent\b|lakhs?\b|crores?\b|LPA\b)/gi) ?? [];
     assert.deepEqual(hits, [], `modes/in/${name} hardcodes an amount or rate: ${hits.join(', ')}`);

@@ -1,19 +1,5 @@
-// tests/linkedin-join.test.mjs — which company names are the same employer, and how the export is read.
-//
-// Three properties carry the whole feature, and each one has a way of failing
-// that looks like success:
-//
-//   1. Company matching must fold names WITHOUT collapsing distinct companies.
-//      A naive NFKD fold silently drops non-decomposing Latin, so "Ørsted"
-//      never matches "Orsted" and the user simply never learns they had a
-//      contact. Delegating to engine/lib/ascii-fold.mjs fixes the whole class.
-//   2. `strong` requires distinctive token sets to be EQUAL, not nested.
-//      Containment reads like a match while naming a different company
-//      ("Epic" is in "Epic Games", but Epic Systems is an EHR vendor).
-//   3. Substring matching must never appear. One bad match erodes
-//      trust faster than several misses.
-//
-// Run:  node --test tests/linkedin-join.test.mjs
+// Which company names are one employer: fold names without merging distinct ones, `strong` needs equal token
+// sets (not nested), and never match substrings.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -22,10 +8,8 @@ import { companyTokens, matchCompany, parseCsv, findHeaderRow, parseConnectedOn,
 const tier = (a, b) => matchCompany(companyTokens(a), companyTokens(b));
 
 test('folds decomposing and non-decomposing Latin alike', () => {
-  // Decomposing: NFKD exposes a combining mark that can be stripped.
   assert.equal(tier('Société Générale', 'Societe Generale'), 'exact');
   assert.equal(tier('Telefónica', 'Telefonica'), 'exact');
-  // Non-decomposing: the stroke IS the glyph, so only a mapping table works.
   assert.equal(tier('Ørsted', 'Orsted'), 'exact');
   assert.equal(tier('Işık Holding', 'Isik Holding'), 'exact');
   assert.equal(tier('Straße GmbH', 'Strasse GmbH'), 'exact');
@@ -34,8 +18,7 @@ test('folds decomposing and non-decomposing Latin alike', () => {
 });
 
 test('non-Latin names survive the ASCII fold', () => {
-  // asciiFold returns '' for CJK/Cyrillic, which is right for a hostname
-  // target and wrong here: both sides of this join are free text.
+  // asciiFold returns '' for CJK, which is wrong here: both sides are free text.
   assert.ok(companyTokens('株式会社テスト').key.length > 0);
   assert.ok(companyTokens('Яндекс').key.length > 0);
   assert.equal(tier('株式会社テスト', '株式会社テスト'), 'exact');
@@ -49,8 +32,7 @@ test('generic filler may differ, distinctive tokens may not', () => {
 });
 
 test('a dotted legal form is the same filler as the plain one', () => {
-  // The split on punctuation leaves single letters, which were distinctive, so
-  // the dotted spelling demoted an exact employer to a weak (hidden) match.
+  // The single letters of "L.L.C." must not count as distinctive.
   assert.equal(tier('Acme', 'Acme L.L.C.'), 'strong');
   assert.equal(tier('Telefonica', 'Telefonica S.A.'), 'strong');
   assert.equal(tier('Siemens', 'Siemens A.G.'), 'strong');
@@ -59,7 +41,6 @@ test('a dotted legal form is the same filler as the plain one', () => {
   assert.equal(tier('Robert Bosch', 'Robert Bosch G.m.b.H.'), 'strong');
   assert.equal(tier('Fictional Foods', 'Fictional Foods S.p.A.'), 'strong');
   assert.deepEqual(companyTokens('Acme L.L.C.').distinctive, ['acme']);
-  // The key is unchanged: it was already separator-free.
   assert.equal(companyTokens('Acme L.L.C.').key, 'acmellc');
 });
 
@@ -118,9 +99,7 @@ test('parses both date shapes LinkedIn has shipped', () => {
 });
 
 test('the folded key concatenates, because LinkedIn spacing varies more than wording', () => {
-  // Space-joining the key would read as safer and would lose all five of
-  // these, which are one employer typed two ways. The collision it prevents
-  // ("A B" vs "AB") still has to get past a human reading both raw names.
+  // Space joining the key would lose these: one employer typed two ways.
   assert.equal(tier('GoDaddy', 'Go Daddy'), 'exact');
   assert.equal(tier('PayPal', 'Pay Pal'), 'exact');
   assert.equal(tier('Salesforce', 'Sales Force'), 'exact');
@@ -129,11 +108,9 @@ test('the folded key concatenates, because LinkedIn spacing varies more than wor
 });
 
 test('impossible calendar dates are reported unparsed, not turned into real-looking ISO', () => {
-  // The regex shape matches; the calendar does not. 2026 is not a leap year.
   assert.equal(parseConnectedOn('31 Feb 2026').iso, null);
   assert.equal(parseConnectedOn('29 Feb 2026').iso, null);
   assert.equal(parseConnectedOn('2026-02-31').iso, null);
-  // Genuine dates, including a real leap day, still parse.
   assert.equal(parseConnectedOn('29 Feb 2024').iso, '2024-02-29');
   assert.equal(parseConnectedOn('03 Aug 2026').iso, '2026-08-03');
   assert.equal(parseConnectedOn('2026-08-03').iso, '2026-08-03');

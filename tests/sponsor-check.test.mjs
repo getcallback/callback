@@ -1,31 +1,5 @@
-// tests/sponsor-check.test.mjs — coverage for sponsor-check.mjs, the UK
-// Skilled Worker sponsor-licence cross-check.
-//
-// The defect this script exists to prevent is a FALSE NEGATIVE: a verdict that
-// reads as "this employer cannot sponsor you" when all that happened is that
-// the register spells the licence holder's legal name differently, or the
-// subsidiary hires under a parent's licence, or the licence postdates the
-// snapshot. So the assertions here are not only about which rows match — they
-// pin the WORDING too: a `not-found` must say UNCONFIRMED and must never say
-// the employer does not or cannot sponsor, because that sentence is what would
-// make the candidate skip a viable employer.
-//
-// The rest covers the parts most likely to rot silently:
-//   - register parsing: one row per (organisation, route), quoted cells,
-//     name+town identity, route/rating extraction
-//   - the match tiers, including the two that must NEVER return `licensed`
-//     (containment and initialism) and the ones that must (exact, strong,
-//     jurisdiction-folded)
-//   - cache staleness arithmetic and the corrupt/partial-download guard
-//   - GOV.UK Content API attachment selection (the CSV URL is not hardcodable)
-//   - the CLI: --help, unknown flag, no company, the JSON it prints
-//
-// HERMETIC: every CLI case runs against a tmpdir data root with a register
-// fetched a moment ago in its cache, so nothing here touches the network.
-// Fictional employers throughout, except where a real registered name is the
-// point of the case.
-//
-// Run:  node --test tests/sponsor-check.test.mjs
+// tests/sponsor-check.test.mjs: the UK sponsor register check. Its worst fault is a false "cannot sponsor",
+// so the wording is checked too. Every command run uses a register already cached, so nothing uses the network.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -54,11 +28,7 @@ import {
 const CODE_ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 const SCRIPT = join(CODE_ROOT, 'engine/sponsor-check.mjs');
 
-/**
- * Fixture mirroring the real file's shape: one row per (organisation, route),
- * quoted fields containing commas, leading spaces in the name column, and a
- * sponsor licensed for a non-Skilled-Worker route only.
- */
+// The shape of the real file: one row per organisation and route, quoted commas, leading spaces.
 const REGISTER_FIXTURE = [
   'Organisation Name,Town/City,County,Type & Rating,Route',
   ' Corvane Technologies Ltd,London,,Worker (A rating),Skilled Worker',
@@ -78,8 +48,6 @@ const REGISTER_FIXTURE = [
 ].join('\n');
 
 const index = buildRegisterIndex(parseRegister(REGISTER_FIXTURE).organisations);
-
-// --- 1. Register parsing ----------------------------------------------------
 
 test('parseRegister: folds one row per (organisation, route) into one entry', () => {
   const { organisations } = parseRegister(REGISTER_FIXTURE);
@@ -140,14 +108,11 @@ test('parseTypeRating: the rating letter is extracted, the published cell kept v
   assert.deepEqual(parseTypeRating('Temporary Worker (B rating)'), {
     raw: 'Temporary Worker (B rating)', type: 'Temporary Worker', rating: 'B',
   });
-  // A provisional licence is neither A nor B; the inner text is carried through
-  // rather than being flattened to a letter it does not have.
+  // A provisional licence is neither A nor B.
   const provisional = parseTypeRating('Worker (UK Expansion Worker: Provisional )');
   assert.equal(provisional.rating, 'UK Expansion Worker: Provisional');
   assert.deepEqual(parseTypeRating(''), { raw: '', type: null, rating: null });
 });
-
-// --- 2. Match tiers ---------------------------------------------------------
 
 test('lookupSponsor exact tier: the full registered name resolves, case-insensitively', () => {
   const r = lookupSponsor(index, 'corvane technologies ltd');
@@ -165,9 +130,7 @@ test('lookupSponsor token tier: a spacing variant of one name still matches', ()
 test('lookupSponsor: a brand name resolves to the registered legal name', () => {
   const r = lookupSponsor(index, 'Corvane');
   assert.equal(r.verdict, 'licensed');
-  // token-trimmed, not strong: dropping the register's trailing filler makes
-  // the two names the same KEY, which is stricter than equal distinctive sets
-  // and so is reached first. Both tiers mean licensed.
+  // Token-trimmed is stricter than the strong tier and is reached first.
   assert.equal(r.matchTier, 'token-trimmed');
   assert.equal(r.skilledWorker, true);
   assert.equal(r.organisations[0].name, 'Corvane Technologies Ltd');
@@ -181,9 +144,7 @@ test('lookupSponsor token-trimmed tier: the legal suffix a posting never spells'
 });
 
 test('lookupSponsor token-trimmed tier: nothing is trimmed from the middle of a name', () => {
-  // "Smith" must not reach "Lumen Labs Ltd"-style equality through a
-  // distinctive word: only TRAILING filler is dropped, so a query that stops
-  // short of a distinctive token falls through to the weaker tiers.
+  // Only trailing filler is dropped, so a short query does not reach it.
   const r = lookupSponsor(index, 'Lumen');
   assert.equal(r.matchTier, 'token-trimmed', 'Labs/Ltd are both filler, so "Lumen" is a trimmed key too');
   const colne = lookupSponsor(index, 'Colne');
@@ -191,9 +152,7 @@ test('lookupSponsor token-trimmed tier: nothing is trimmed from the middle of a 
 });
 
 test('lookupSponsor token-trimmed tier: every trimmed key keeps a distinctive token', () => {
-  // "Digital Solutions Ltd" is filler only, and "S&P Global Limited" would
-  // trim past 'spglobal' to the two-letter 'sp'. Neither key may exist, so a
-  // posting spelled "Digital" or "SP" is not handed either organisation.
+  // Neither may get a key: "Digital Solutions Ltd" is all filler, and S&P would trim to "sp".
   const own = buildRegisterIndex(parseRegister([
     'Organisation Name,Town/City,County,Type & Rating,Route',
     'Digital Solutions Ltd,Leeds,,Worker (A rating),Skilled Worker',
@@ -210,10 +169,7 @@ test('lookupSponsor token-trimmed tier: every trimmed key keeps a distinctive to
 });
 
 test('lookupSponsor strong tier: still reached when the keys differ but the distinctive sets match', () => {
-  // Singular/plural filler ("Technology" vs "Technologies") changes the KEY,
-  // so no trimmed key equals it — but both names reduce to {corvane}, which is
-  // what the strong tier is for. Proves that tier is not shadowed into dead
-  // code by the token-trimmed one above it.
+  // The trimmed keys differ, but both reduce to {corvane}: the strong tier.
   const r = lookupSponsor(index, 'Corvane Technology');
   assert.equal(r.verdict, 'licensed');
   assert.equal(r.matchTier, 'strong');
@@ -221,11 +177,7 @@ test('lookupSponsor strong tier: still reached when the keys differ but the dist
 });
 
 test('lookupSponsor: a filler word the register name lacks is a different organisation', () => {
-  // Filler is not distinctive, so "The One Group" and "CAPITAL ONE (EUROPE)
-  // PLC" both reduce to {one}, and "Search Consultancy" folds to {search} like
-  // "UK Search Limited". A posting's name is a shortening of the legal name,
-  // so a filler word the register row lacks rules that row out as a verdict;
-  // it is still offered as a candidate to read.
+  // Filler words alone must not give a verdict, only a candidate.
   const own = buildRegisterIndex(parseRegister([
     'Organisation Name,Town/City,County,Type & Rating,Route',
     'CAPITAL ONE (EUROPE) PLC,Nottingham,,Worker (A rating),Skilled Worker',
@@ -239,7 +191,6 @@ test('lookupSponsor: a filler word the register name lacks is a different organi
     assert.notEqual(r.verdict, 'licensed', `"${query}" must not resolve to an organisation`);
     assert.notEqual(r.verdict, 'not-found', `"${query}" still names a candidate to check`);
   }
-  // The register name keeps every filler word the posting used.
   assert.equal(lookupSponsor(own, 'Capital One').organisations[0]?.name, 'CAPITAL ONE (EUROPE) PLC');
   assert.equal(lookupSponsor(own, 'CRA International').verdict, 'licensed');
   const sage = lookupSponsor(own, 'Sage Group');
@@ -256,8 +207,6 @@ test('lookupSponsor: bracketed filler words count, and a ruled-out row stays a c
   const acme = lookupSponsor(own, 'Acme Consulting');
   assert.equal(acme.verdict, 'licensed', 'the register name keeps "consulting" in brackets');
   assert.equal(acme.organisations[0].name, 'Acme (Consulting) Limited');
-  // Jurisdiction-equal but missing "consulting": not a match, and the two
-  // names contain neither the other, so only this rule keeps it in view.
   const borel = lookupSponsor(own, 'Borel UK Consulting');
   assert.equal(borel.verdict, 'ambiguous');
   assert.deepEqual(borel.candidates.map((c) => [c.name, c.relation]),
@@ -280,9 +229,7 @@ test('lookupSponsor: a name made only of jurisdiction filler matches nobody', ()
 });
 
 test('lookupSponsor: two entities with the same distinctive tokens are reported, never picked', () => {
-  // "Holdings" is corporate filler, so "Northwind Robotics" and "Northwind
-  // Robotics Holdings Ltd" are indistinguishable to this rule — a tie that
-  // must surface rather than resolve to whichever sorts first.
+  // "Holdings" is filler, so both match: the tie must be shown.
   const r = lookupSponsor(index, 'Northwind Robotics');
   assert.equal(r.verdict, 'ambiguous');
   assert.equal(r.matchTier, 'token-trimmed');
@@ -294,9 +241,7 @@ test('lookupSponsor: two entities with the same distinctive tokens are reported,
 });
 
 test('lookupSponsor: an exact name and another holder\'s suffix-trimmed name are both reported', () => {
-  // "Foo Bar" is one holder's whole name and "Foo Bar Ltd"'s trimmed key. The
-  // two hold different routes, so reporting either alone could give the wrong
-  // Skilled Worker answer.
+  // Two holders with different routes: reporting one could give the wrong answer.
   const own = buildRegisterIndex(parseRegister([
     'Organisation Name,Town/City,County,Type & Rating,Route',
     'Foo Bar,Leeds,,Worker (A rating),Creative Worker',
@@ -345,8 +290,7 @@ test('lookupSponsor: an absent employer is UNCONFIRMED, never "does not sponsor"
   assert.equal(r.verdict, 'not-found');
   assert.match(r.note, /UNCONFIRMED/);
   assert.doesNotMatch(r.note, /does not sponsor|cannot sponsor|will not sponsor/i);
-  // The note has to say WHY absence is weak evidence, or a reader draws the
-  // wrong conclusion from a one-word verdict.
+  // The note must say why absence is weak evidence.
   assert.match(r.note, /subsidiary|parent|trading name|legal name/i);
 });
 
@@ -366,10 +310,7 @@ test('lookupSponsor: a sub-three-character name is checked for an exact name onl
 });
 
 test('lookupSponsor: two or more shared words rank the real row first, still unconfirmed', () => {
-  // "NHS FT" vs "NHS Foundation Trust": neither distinctive set contains the
-  // other, so every stronger tier misses an employer a reader recognizes at a
-  // glance. The last-resort tier offers it as the top candidate, never as a
-  // licensed verdict.
+  // "NHS FT" misses every stronger tier: offered as a candidate, never as licensed.
   const r = lookupSponsor(index, 'Eastside Community Mental Health NHS FT');
   assert.equal(r.verdict, 'ambiguous');
   assert.equal(r.matchTier, 'partial');
@@ -380,14 +321,11 @@ test('lookupSponsor: two or more shared words rank the real row first, still unc
 });
 
 test('lookupSponsor: ONE shared word is not enough to become a candidate', () => {
-  // "Mental" alone would pair the trust with anything else carrying the word;
-  // a single overlap is coincidence as often as signal, so the floor is two.
+  // One shared word is often chance, so two are needed.
   const r = lookupSponsor(index, 'Northbridge Mental Clinic');
   assert.equal(r.verdict, 'not-found');
   assert.deepEqual(r.candidates, []);
 });
-
-// --- 3. Initialism tier -----------------------------------------------------
 
 test('initialismKey: only an all-caps 2-6 letter query reads as an initialism', () => {
   assert.equal(initialismKey('LSEG'), 'lseg');
@@ -415,8 +353,6 @@ test('lookupSponsor: an initialism yields a candidate to check, never a licensed
 test('lookupSponsor: a mixed-case short name is not expanded into an initialism', () => {
   assert.equal(lookupSponsor(index, 'Cvds').verdict, 'not-found');
 });
-
-// --- 4. Cache staleness -----------------------------------------------------
 
 const NOW = Date.parse('2026-10-23T12:00:00Z');
 const metaAt = (iso) => ({ fetchedAt: iso, bytes: 1 });
@@ -472,8 +408,6 @@ test('readCacheMeta: a CSV without its marker reads as no cache (interrupted dow
   }
 });
 
-// --- 5. GOV.UK Content API --------------------------------------------------
-
 test('pickRegisterCsvUrl: the CSV attachment is selected over other formats', () => {
   const picked = pickRegisterCsvUrl({
     public_updated_at: '2026-10-23T08:32:45Z',
@@ -522,7 +456,7 @@ test('pickRegisterCsvUrl: refuses a CSV that is not https on a GOV.UK host', () 
   assert.equal(relative.url, 'https://www.gov.uk/media/x/reg.csv', 'a relative URL resolves against GOV.UK');
 });
 
-/** A fetch stand-in that answers each URL from `routes` and records what was requested. */
+/** A fetch stand-in that answers from `routes` and records what was requested. */
 function fakeFetch(routes) {
   const requested = [];
   const fetchImpl = async (url, init) => {
@@ -540,7 +474,7 @@ function fakeFetch(routes) {
 const ASSET = 'https://assets.publishing.service.gov.uk/media';
 
 test('fetchRegisterCsv: follows a GOV.UK redirect to the current snapshot', async () => {
-  // The shape GOV.UK really serves: a protocol-relative Location to a newer file.
+  // As GOV.UK serves it: a Location without a protocol, to a newer file.
   const { fetchImpl, requested } = fakeFetch({
     [`${ASSET}/old/reg.csv`]: { location: '//assets.publishing.service.gov.uk/media/new/reg.csv' },
     [`${ASSET}/new/reg.csv`]: { body: 'register' },
@@ -588,8 +522,6 @@ test('fetchRegisterCsv: a redirect loop gives up instead of following forever', 
   });
   await assert.rejects(fetchRegisterCsv(`${ASSET}/a/reg.csv`, { fetchImpl }), /redirected more than/);
 });
-
-// --- 6. CLI -----------------------------------------------------------------
 
 function fixtureDir() {
   const dir = mkdtempSync(join(tmpdir(), 'callback-sponsor-cli-'));

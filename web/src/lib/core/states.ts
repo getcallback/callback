@@ -4,12 +4,8 @@ import { loadYaml } from "@/lib/core/yaml-document.mjs";
 import { resolveCodeRoot } from "@/lib/core/code-root.mjs";
 
 /**
- * The statuses an application can have, read live from templates/states.yml, the
- * one place that lists them.
- *
- * When that file cannot be read, CANONICAL_STATES below stands in: the names
- * only, without their aliases. tests/web-core-formats.test.mjs compares it with
- * states.yml, so it cannot fall behind.
+ * The statuses an application can have, read from templates/states.yml. When that file cannot be read, CANONICAL_STATES
+ * stands in, without aliases. tests/web-core-formats.test.mjs compares the two.
  */
 type CanonicalState = {
   id: string;
@@ -37,16 +33,8 @@ const FALLBACK: CanonicalState[] = CANONICAL_STATES.map((label) => ({
   aliases: [],
 }));
 
-/**
- * Cached per resolved states.yml path and keyed on the file's mtime+size (one
- * statSync per call, no full read).
- *
- * Not kept for good, because an update can change states.yml while the app runs.
- *
- * Failures are NEVER cached, so a states.yml that is momentarily unreadable
- * falls back for that call only, instead of pinning FALLBACK for the lifetime
- * of the process.
- */
+/** By states.yml path, and good while its mtime and size are the same: an update can change it while the app runs. A failure
+ *  is NEVER cached, so FALLBACK stands in for that call only. */
 const statesCache = new Map<string, { mtimeMs: number; size: number; states: CanonicalState[] }>();
 
 function readCanonicalStates(): CanonicalState[] {
@@ -73,27 +61,18 @@ function readCanonicalStates(): CanonicalState[] {
         return parsed;
       }
     }
-    // Readable but unusable (empty/!states) — drop any stale entry so a
-    // repaired file is picked up on the next request rather than after a
-    // restart, and fall back for this call only.
+    // Readable but not usable: drop the old entry, so a repaired file is picked up on the next request.
     statesCache.delete(file);
   } catch {
-    /* unreadable — fall back for this call, never cache the failure */
+    /* not readable: fall back for this call */
   }
   return FALLBACK;
 }
 
 /**
- * Fold a raw status the SAME way the core's foldStatusInput does
- * (tracker-utils.mjs). A bare toLowerCase() is not enough: JS lowercases the
- * Turkish dotted capital `İ` to `i` + U+0307 and the mark survives, so every
- * all-caps Turkish status ("TEKLİF", "KABUL EDİLDİ") would miss every alias
- * here while the CLI resolves it.
- *
- * NO `NFD`, and that is the whole safety property: NFKC leaves ż, ė
- * and ġ as single precomposed code points this strip cannot reach, while
- * `i` + U+0307 has no precomposed form and stays exposed. Decomposing first
- * looks equivalent and collapses Żubr/Zubr.
+ * Fold a raw status as the core's foldStatusInput does (tracker-utils.mjs). JS lowercases the Turkish `İ` to `i` + U+0307,
+ * so without the strip "TEKLİF" would miss every alias. Never NFD here: it would also take the dot off ż, ė and ġ, and
+ * Żubr would become Zubr.
  */
 function foldStatusInput(input: string): string {
   return String(input ?? "")
@@ -104,8 +83,7 @@ function foldStatusInput(input: string): string {
     .replace(/̇/gu, "");
 }
 
-/** Map any raw status (label/id/alias, case-insensitive) to its canonical label,
- *  or null if unrecognized. */
+/** The canonical label of a raw status (label, id or alias, in any case), or null. */
 export function canonicalizeStatus(raw: string): string | null {
   const q = foldStatusInput(raw);
   if (!q) return null;

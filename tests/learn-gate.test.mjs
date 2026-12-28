@@ -1,6 +1,4 @@
-// learn.mjs check/apply is the only path from a session's lessons into the
-// user's standing rule files. Each case below is a way a lesson could reach
-// modes/_custom.md or modes/_profile.md without the user's own say-so.
+// learn.mjs check/apply: no lesson reaches the standing rule files without the person's say.
 
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -442,8 +440,7 @@ test('learn.mjs imports no network module', () => {
 });
 
 test('an unknown flag is refused, not silently ignored', () => {
-  // `--summry` on check matched nothing, so the caller got JSON where they
-  // asked for the numbered summary, with no word that the flag was never read.
+  // A misspelled flag must not be ignored.
   const root = scratchRoot();
   try {
     const candidates = writeCandidates(root, [FIRST_PERSON]);
@@ -455,15 +452,12 @@ test('an unknown flag is refused, not silently ignored', () => {
     assert(applyTypo.status !== 0, `apply --accpt exited ${applyTypo.status}`);
     assert(applyTypo.stderr.includes('--accpt'), `stderr names the flag: ${applyTypo.stderr.trim().slice(0, 300)}`);
 
-    // An operand an earlier value flag took is not a flag: the second --reply
-    // below is the reply's text, so --bogus after it is still unknown.
+    // The second --reply is the text of the first, so --bogus is still unknown.
     const hidden = run(root, ['apply', candidates, '--accept', '1', '--reply', '--reply', '--bogus']);
     assert(hidden.status !== 0, `apply with a hidden --bogus exited ${hidden.status}`);
     assert(hidden.stderr.includes('--bogus'), `stderr names --bogus: ${hidden.stderr.trim().slice(0, 300)}`);
     assert(!existsSync(join(root, 'data', 'learning', 'ledger.jsonl')), 'a refused apply recorded a ledger entry');
 
-    // A boolean with an = value is still unknown; a value flag's operand is
-    // consumed even when it starts with a dash (a reply can).
     assert(run(root, ['check', candidates, '--summary=yes']).status !== 0, '--summary=yes refused');
     const okSummary = run(root, ['check', candidates, '--summary']);
     assert(okSummary.status === 0, describeSpawn(okSummary, 'check --summary should succeed'));

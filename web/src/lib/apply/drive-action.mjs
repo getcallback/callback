@@ -1,18 +1,7 @@
 /**
- * drive-action.mjs — the agentic drive loop's action executor: the one place a
- * planner action is turned into something done to the page
- * (`web/src/lib/apply/drive.ts` calls it once per turn).
- *
- * NEVER-SUBMIT is enforced here at runtime. `submit-guard.mjs` is the rule
- * ("would clicking this submit the application?"); this is where the rule is
- * applied, on the element as it is at the moment of acting, and where a later
- * edit can drop it without touching the rule: a new action branch that skips the
- * check, a selector resolved again after it, a fallback that acts on an element
- * the main path refused.
- *
- * Plain .mjs (same pattern as submit-guard.mjs) so `node --test`
- * imports it without the planner, the CLI spawn or the `@/` alias loader, and
- * drives it against a fake page: tests/lib/apply-drive.test.mjs.
+ * drive-action.mjs: turns one planner action into something done to the page (drive.ts calls it once per turn).
+ * It applies the never-submit rule of submit-guard.mjs on the element as it is at the moment of acting, so every
+ * new action has to go through that same check. Tested in tests/lib/apply-drive.test.mjs.
  */
 
 import { CJK_IN_FORM_RX, CJK_SUBMIT_RX, IN_FORM_RX, isSubmitControl, snapshotLabel, SUBMIT_RX } from "./submit-guard.mjs";
@@ -34,21 +23,15 @@ import { CJK_IN_FORM_RX, CJK_SUBMIT_RX, IN_FORM_RX, isSubmitControl, snapshotLab
  */
 
 /**
- * What executing one action came to. `refusal` is set only when the action was
- * refused, or when the page tried to submit because of it and was stopped; `note` is its human sentence ("" when there is nothing to add).
+ * What executing one action came to. `refusal` is set when the action was refused, or when the page tried to submit
+ * because of it and was stopped. `note` is its sentence for the person ("" when there is nothing to add).
  *
  * @typedef {{ detail: string, note: string,
  *             refusal?: import("./issue").DriveStep["refusal"] }} ActionOutcome
  */
 
-/** Read one element's facts, in the page. Defined once, at the top level, and
- *  handed to Playwright as the pageFunction for both call sites: the snapshot
- *  that decides which elements the planner may address, and the re-check the
- *  action path runs on the handle it is about to act on. Two extractors would
- *  eventually disagree, and the disagreement is the bug.
- *
- *  Playwright serialises it by source and runs it in the page, so it closes over
- *  nothing here — everything it needs is the element and its ref.
+/** Read one element's facts. The snapshot and the check before acting share this one reader, so they cannot disagree.
+ *  Playwright runs it in the page from its source, so it closes over nothing here.
  *
  *  @param {Element} el
  *  @param {string | null} ref
@@ -57,9 +40,7 @@ export const factsOf = (el, ref) => {
   const field = /** @type {HTMLInputElement} */ (el);
   const tag = el.tagName.toLowerCase();
   const flat = (/** @type {string | null} */ s) => (s || "").replace(/\s+/g, " ").trim();
-  // The accessible name, not just the attribute: a control named through
-  // aria-labelledby has no aria-label at all, and reading only the attribute
-  // would leave the guard classifying an empty string.
+  // A control named through aria-labelledby has no aria-label, and the guard would classify an empty string.
   let aria = flat(el.getAttribute("aria-label"));
   if (!aria) {
     const ids = flat(el.getAttribute("aria-labelledby")).split(" ").filter(Boolean);
@@ -76,9 +57,7 @@ export const factsOf = (el, ref) => {
     return flat(copy.textContent).slice(0, 200);
   };
   const ownLabel = labelText(el);
-  // Extraction names a choice from aria-label before the visible label. A
-  // shared accessible name is the question, so the value is the choice. A
-  // UUID or a generic prompt is not a name, and the visible label is used.
+  // As extraction does: aria-label comes before the visible label. A UUID or a generic prompt is not a name.
   const usable = (s) => {
     const t = flat(s);
     if (!t) return "";
@@ -104,21 +83,17 @@ export const factsOf = (el, ref) => {
     const ownChoice = choiceLabel(el);
     let labels = [ownChoice];
     if (name && typeof document !== "undefined") {
-      // One form's group only, as extraction groups them: a same-name control
-      // in another form is not an option of this question.
+      // Only this form's group: a control with the same name in another form is not an option of this question.
       const nodes = Array.from(document.querySelectorAll(`input[type="${CSS.escape(type)}"][name="${CSS.escape(name)}"]`))
         .filter((node) => node.form === field.form);
       if (nodes.length) labels = nodes.map((node) => choiceLabel(node));
     }
     const shared = labels.length > 1 && labels.every((text) => text && text === labels[0]);
-    // Same rule as extract: a shared label is the question, so the value is the
-    // choice. Distinct labels are the choices themselves.
+    // As in extract.ts: a label that all share is the question, so the value is the choice.
     if (!ownChoice || ownChoice === name || (shared && value)) return (value || ownChoice).slice(0, 200);
     return (ownChoice || value).slice(0, 200);
   })();
-  // Same order as extraction's labelFor. A heading in the field wrapper is the
-  // name when the control has no aria name and no label element. Placeholder
-  // and the input name come after that, so they cannot hide the heading.
+  // Same order as labelFor in extract.ts: a heading in the field wrapper comes before the placeholder and the input name.
   const pure = (node) => {
     if (!node) return "";
     if (typeof node.cloneNode !== "function") return flat(node.textContent);
@@ -127,9 +102,7 @@ export const factsOf = (el, ref) => {
     return flat(copy.textContent);
   };
   const shown = (node) => {
-    // Same rule as extractForm's isVisibleNode: a visibility:hidden label keeps
-    // its layout box, and naming a field after it would make the two paths
-    // disagree on the field, so its listed answer would be refused.
+    // As isVisibleNode in extract.ts: a visibility:hidden label keeps its layout box, and must not name the field.
     if (typeof getComputedStyle === "function" && getComputedStyle(node).visibility === "hidden") return false;
     let current = node;
     const body = typeof document !== "undefined" ? document.body : null;
@@ -149,10 +122,8 @@ export const factsOf = (el, ref) => {
       const nodeType = flat(node.getAttribute?.("type")).toLowerCase();
       const nodeTag = String(node.tagName || "").toLowerCase();
       if (nodeTag === "input" && ["hidden", "submit", "button", "image", "reset"].includes(nodeType)) continue;
-      // The same rule as extraction's isEligibleControl: a control with no box
-      // or one hidden with visibility:hidden is not another question. A styled
-      // radio or checkbox hides its own input, so it still counts while one of
-      // its labels or its parent renders.
+      // As isEligibleControl in extract.ts: a hidden control is not another question. A styled radio or checkbox hides
+      // its own input, so it still counts while one of its labels or its parent renders.
       const hiddenStyle = (n) => typeof getComputedStyle === "function" && getComputedStyle(n).visibility === "hidden";
       if (node.offsetParent == null || hiddenStyle(node)) {
         if (nodeType !== "radio" && nodeType !== "checkbox") continue;
@@ -203,18 +174,12 @@ export const factsOf = (el, ref) => {
     inForm: Boolean(field.form) || el.closest("form") !== null,
     aria,
     placeholder: field.placeholder || "",
-    // Capped here, not in Node: a [role="button"] can wrap a whole section, and
-    // 70 of those would cross the wire in full every turn. Well above the 80
-    // chars the snapshot line keeps, but still a cap ahead of classification:
-    // a submit phrase past character 200 of an unusually large clickable is
-    // invisible to isSubmitControl. Accepted: the alternative is unbounded text
-    // per element every turn, or classifying inside the page.
+    // Capped here because a [role="button"] can wrap a whole section.
+    // Known limit: isSubmitControl does not see a submit phrase after character 200.
     text: flat(el.textContent).slice(0, 200),
     value: field.value || "",
     name: field.name || "",
-    // Classification only (see submit-guard.mjs): they name an icon-only
-    // control that carries nothing else, and never reach the snapshot line.
-    // Same 200-char cap and the same caveat as `text` above.
+    // Only for the guard: they name a button that is just an icon, and never reach the snapshot line. Same limit as `text`.
     title: flat(el.getAttribute("title")).slice(0, 200),
     alt: flat(el.getAttribute("alt")).slice(0, 200),
     group: (() => {
@@ -241,9 +206,7 @@ function usableName(text) {
   return t.slice(0, 200);
 }
 
-/** The name extraction would give a text field. factsOf stores that name on
- *  `identity`, including a heading in the field wrapper. A partial fact falls
- *  back to the aria name, then the visible label, then the snapshot.
+/** The name extraction would give a text field: `identity`, or the next best name when that fact is missing.
  *
  * @param {ElementFacts | { aria?: string, question?: string, identity?: string }} [facts]
  * @returns {string}
@@ -253,9 +216,8 @@ export function listedFieldLabel(facts) {
 }
 
 /**
- * One snapshot line. When the option differs from the label, name it. Two
- * radios that share an accessible name would otherwise look identical, and
- * the planner could not tell which value it is clicking.
+ * One snapshot line. It names the option when that differs from the label: two radios that share an accessible name
+ * would otherwise look the same to the planner.
  *
  * @param {string} ref
  * @param {string} kind
@@ -268,36 +230,28 @@ export function snapshotChoiceLine(ref, kind, label, option) {
   return `[${ref}] ${kind} "${label}"${choice}`;
 }
 
-/** The submit wording, as the page can use it: armSubmitBlock runs there and
- *  closes over nothing. Same terms as the guard, so the two cannot disagree. */
+/** The guard's submit wording, passed into the page because armSubmitBlock closes over nothing. */
 export const SUBMIT_WORDING = { always: [SUBMIT_RX, CJK_SUBMIT_RX], inForm: [IN_FORM_RX, CJK_IN_FORM_RX] };
 
-/** Stop the element's page from submitting a form, and watch the control the
- *  guard is about to clear. Runs in the page, like factsOf.
+/** Stop the element's page from submitting a form, and watch the control the guard is about to clear. Runs in the page.
  *
- *  Reading the element and then clicking it leaves two gaps no reading can close:
- *  Playwright waits for a disabled or covered control, and the page can turn it
- *  into the submit button meanwhile; and a pager's own handler can do the same
- *  during the click, whose default action then submits the form (one button
- *  whose type follows the step, a common React shape). So the page itself refuses:
- *  - a gesture on the watched control once it has become a submit control, and a
- *    click on any form's own submit button, before the page's handlers see it;
+ *  Reading the element and then clicking it leaves two gaps: the page can turn the control into the submit button while
+ *  Playwright waits for it, or in its own click handler, whose default action then submits. So the page itself refuses:
+ *  - a gesture on the watched control once it has become a submit control, and a click on any form's own submit
+ *    button, before the page's handlers see it;
  *  - every submit event, `form.submit()` and `form.requestSubmit()`.
  *
- *  The block outlives the action, because a handler can validate first and submit
- *  a moment later. releaseSubmitBlock() lifts it before the human takes over. A
- *  navigation drops it, and the next action arms the new page.
+ *  The block outlives the action, because a handler can validate first and submit a moment later. releaseSubmitBlock()
+ *  lifts it before the person takes over. A navigation drops it, and the next action arms the new page.
  *
- *  Not covered, because no form submission passes through here: a handler that
- *  sends the application with its own request from a control that never read as a
- *  submit control, and one that calls a `submit` it saved before the first action.
+ *  Known limit: it does not see a handler that sends the application with its own request from a control that never
+ *  read as submit, nor one that calls a `submit` it saved before the first action.
  *
  *  @param {Element} el
  *  @param {{ always: RegExp[], inForm: RegExp[] }} wording */
 export const armSubmitBlock = (el, wording) => {
   const win = /** @type {any} */ (el.ownerDocument.defaultView);
-  // A stop nobody has reported yet belongs to the step before, so it is carried
-  // apart from this action's own count.
+  // A stop nobody has reported yet belongs to the step before, so it is counted apart from this action's own.
   const previous = win.__coSubmitBlock;
   const late = previous ? previous.late + previous.stopped - previous.read : 0;
   previous?.release();
@@ -317,8 +271,7 @@ export const armSubmitBlock = (el, wording) => {
   const becameSubmit = () => {
     if (submitsForm(el)) return true;
     const label = reading();
-    // A new label alone is not a submit: a menu button may turn from Open to
-    // Close under the pointer. It has to read as one.
+    // A new label alone is not a submit: a menu button may turn from Open to Close under the pointer.
     if (!pressable || label === cleared) return false;
     const terms = field.form || el.closest("form") ? [...wording.always, ...wording.inForm] : wording.always;
     return label.split("\n").some((name) => terms.some((rx) => rx.test(name)));
@@ -332,13 +285,10 @@ export const armSubmitBlock = (el, wording) => {
   };
   const onGesture = (/** @type {Event} */ event) => {
     const path = event.composedPath();
-    // The submit event of a form in a shadow root never reaches the window. The
-    // click on its button does.
+    // The submit event of a form in a shadow root never reaches the window. The click on its button does.
     if ((path.includes(el) && becameSubmit()) || (event.type === "click" && path.some(submitsForm))) stop(event);
   };
-  // A page can keep one of these from an earlier action. So each asks whether ANY
-  // block is on now, not whether its own is: it stops during a later action, and
-  // passes the call on once the human has the page.
+  // A page can keep one of these from an earlier action, so each asks whether ANY block is on now, not its own.
   const guarded = (/** @type {Function} */ original) => /** @this {unknown} */ function (/** @type {unknown[]} */ ...args) {
     const current = win.__coSubmitBlock;
     if (!current) return original.apply(this, args);
@@ -349,8 +299,7 @@ export const armSubmitBlock = (el, wording) => {
   const gesture = ["pointerdown", "mousedown", "pointerup", "mouseup", "click"];
   const block = {
     stopped: 0,
-    // How many of `stopped` an outcome has already reported, and the unreported
-    // ones of earlier blocks.
+    // How many of `stopped` were already reported. `late` holds the unreported ones of earlier blocks.
     read: 0,
     late,
     actedAt: Date.now(),
@@ -362,8 +311,7 @@ export const armSubmitBlock = (el, wording) => {
       delete win.__coSubmitBlock;
     },
   };
-  // All of it or none: half a block would not protect the human's application,
-  // and one that nobody can find to release would stop the human's own submit.
+  // All of it or none: half a block protects nothing, and one that cannot be found again would stop the person's own submit.
   win.__coSubmitBlock = block;
   try {
     for (const type of gesture) win.addEventListener(type, onGesture, true);
@@ -379,9 +327,8 @@ export const armSubmitBlock = (el, wording) => {
   }
 };
 
-/** How many submissions the block stopped since it was armed. Runs in the page,
- *  when the action is over, so it also starts the settling time: Playwright can
- *  wait seconds before it clicks. Waits `ms` first when there are none yet, for a
+/** How many submissions the block stopped since it was armed. Runs in the page when the action is over, so the settling
+ *  time starts here: Playwright can wait seconds before it clicks. When there are none yet it waits `ms` first, for a
  *  handler that submits from a later task.
  *
  *  @param {Element} el
@@ -396,8 +343,7 @@ const stoppedSubmits = async (el, ms) => {
   return block.stopped;
 };
 
-/** Submissions stopped after the outcome of the action behind them was read.
- *  Each one is returned once.
+/** Submissions stopped after the outcome of their action was read. Each one is returned once.
  *
  *  @param {import("playwright-core").Frame} frame
  *  @returns {Promise<number>} */
@@ -413,60 +359,49 @@ export async function takeLateStops(frame) {
   return typeof count === "number" ? count : 0;
 }
 
-/** How long after the end of the last action the block stays on. A page that validates over
- *  the network submits a moment after the click. */
+/** How long the block stays on after the last action: a page that validates over the network submits a moment later. */
 const SETTLE_MS = 3000;
 
-/** Lift the block. The human submits from this same page, so this has to run on
- *  every way out of the drive: see endDrive().
+/** Lift the block. The person submits from this same page, so this has to run on every way out: see endDrive().
  *
  *  @param {import("playwright-core").Frame} frame
  *  @param {number} [settleMs]
- *  @returns {Promise<number>} the stops nobody has reported, those of the settling
- *    time included: the count goes away with the block */
+ *  @returns {Promise<number>} the stops nobody has reported, those of the settling time included */
 export async function releaseSubmitBlock(frame, settleMs = SETTLE_MS) {
   const left = await frame.evaluate((ms) => {
     const block = /** @type {any} */ (window).__coSubmitBlock;
     return block ? block.actedAt + ms - Date.now() : 0;
   }, settleMs).catch(() => 0);
   if (left > 0) await new Promise((resolve) => setTimeout(resolve, Math.min(left, settleMs)));
-  // The count is read in the same step that lifts the block: a submission stopped
-  // between the two would go unreported.
+  // Read the count in the same step that lifts the block: a submission stopped between the two would go unreported.
   const lift = () => {
     const block = /** @type {any} */ (window).__coSubmitBlock;
     if (!block) return 0;
     block.release();
     return block.late + block.stopped - block.read;
   };
-  // A navigation can interrupt the first try. The new page has no block, but the
-  // navigation may also have been abandoned, so look once more.
+  // A navigation can interrupt the first try and then be abandoned itself, so look once more.
   const late = await frame.evaluate(lift).catch(() => frame.evaluate(lift).catch(() => 0));
   return typeof late === "number" ? late : 0;
 }
 
-/** The drive that owns each page. On globalThis for the reason session.ts keeps
- *  its sessions there: the drive and fill routes can load separate copies of this
- *  module.
- *
+/** The drive that owns each page. On globalThis because the drive and fill routes can load separate copies of this module.
  *  `ended` means someone else ended it: a newer drive, or the handoff.
  *
  *  @typedef {{ ended: boolean, acting: Promise<unknown>, released?: Promise<number> }} DriveRun
  *  @type {WeakMap<object, DriveRun>} */
 const RUNS = (/** @type {any} */ (globalThis).__coApplyDrives ??= new WeakMap());
 
-/** How many handoffs are putting each page in front of the human right now.
+/** How many handoffs are putting each page in front of the person right now.
  *
  *  @type {WeakMap<object, number>} */
 const HANDOFFS = (/** @type {any} */ (globalThis).__coApplyHandoffs ??= new WeakMap());
 
-/** Make the caller the only drive on this page. A client that lost its stream can
- *  start a second one while the first still runs, and the first to finish would
- *  lift the block from under the other. The older one ends here: it does not act
- *  again, and its cleanup is either over before this resolves or never starts.
+/** Make the caller the only drive on this page. A client that lost its stream can start a second drive while the first
+ *  still runs, and the first to finish would lift the block from under the other. So the older one ends here: it does
+ *  not act again, and its cleanup is over before this resolves or never starts.
  *
- *  During a handoff the caller gets a run that is already ended: it would act on
- *  the page the human is about to see. Once the handoff is over, a drive is a new
- *  action by the user.
+ *  During a handoff the caller gets a run that has already ended: it would act on the page the person is about to see.
  *
  *  @param {import("playwright-core").Page} page
  *  @returns {Promise<DriveRun>} */
@@ -480,10 +415,9 @@ export async function takeDrive(page) {
   return run;
 }
 
-/** Take the block off the page for the human. With `run`, the drive's own cleanup:
- *  only if it still owns the page. Without, the handoff: whichever drive has the
- *  page is ended, and so is one that starts while the block comes off. Resolves
- *  once the block is off, also when another caller is already taking it off.
+/** Take the block off the page for the person. With `run`, the drive's own cleanup: only if it still owns the page.
+ *  Without, the handoff: it ends every drive on the page, also one that starts while the block comes off. Resolves once
+ *  the block is off, also when another caller is already taking it off.
  *
  *  @param {import("playwright-core").Page} page
  *  @param {DriveRun} [run]
@@ -499,8 +433,7 @@ export async function endDrive(page, run) {
   return late;
 }
 
-/** Hand the page to the human: end its drive, then `show` the window. No drive
- *  starts in between, nor while the window is being shown.
+/** Hand the page to the person: end its drive, then `show` the window. No drive starts until the window is shown.
  *
  *  @param {import("playwright-core").Page} page
  *  @param {() => Promise<void>} show */
@@ -517,16 +450,12 @@ export async function handOver(page, show) {
 }
 
 /**
- * Execute one planner action on OUR session — NEVER submit.
- *
- * `actionable` is the set of refs this turn's snapshot offered; an action naming
- * any other ref is refused before the page is consulted. Never throws: a failed
- * action is reported in `detail`, and the handle is released either way.
+ * Execute one planner action on our own session, and NEVER submit. Never throws: a failed action is told in `detail`.
  *
  * @param {import("playwright-core").Page} page
  * @param {import("playwright-core").Frame} frame
  * @param {DriveAction} act
- * @param {Set<string>} actionable
+ * @param {Set<string>} actionable the refs this turn's snapshot offered; any other ref is refused
  * @returns {Promise<ActionOutcome>}
  */
 export async function executeAction(page, frame, act, actionable) {
@@ -537,24 +466,16 @@ export async function executeAction(page, frame, act, actionable) {
   /** @type {import("playwright-core").ElementHandle<SVGElement | HTMLElement> | null} */
   let handle = null;
   try {
-    // Every action naming a ref is cleared before anything is done to it. The
-    // check and the action are bound to ONE element handle, because resolving
-    // the selector again after the check lets the DOM hand the action a
-    // different node than the one that was cleared. The element is re-read
-    // here because the page can change between the snapshot and now, and being
-    // unreadable counts as refused: an element we cannot describe is one we
-    // cannot clear.
+    // The check and the action share ONE element handle: resolving the selector again after the check could act on
+    // another node. The page can change since the snapshot, so the element is read again, and one we cannot read is refused.
     const ref = act.ref !== undefined && actionable.has(act.ref) ? act.ref : null;
     handle = ref !== null ? await frame.$(`[data-co-ref="${ref}"]`).catch(() => null) : null;
-    // The block goes on BEFORE the read, so a change on either side of the read
-    // is seen: by the guard if it came first, by the block if it came after. A
-    // page that cannot be blocked is not acted on, the same as one that cannot be
-    // read.
+    // The block goes on BEFORE the read, so a change on either side of the read is seen. A page that cannot be blocked
+    // is not acted on.
     const armed = handle ? await handle.evaluate(armSubmitBlock, SUBMIT_WORDING).then(() => true, () => false) : false;
     const now = handle && armed ? await handle.evaluate(factsOf, ref).catch(() => null) : null;
     const label = now ? snapshotLabel(now) : "";
-    // The snapshot stores listedFieldLabel, which can fall through to the
-    // placeholder when the raw identity is empty. Compare that same value.
+    // The snapshot stored listedFieldLabel, which can fall through to the placeholder, so compare that same value.
     const identity = now ? listedFieldLabel(now) : "";
     const target = now && !isSubmitControl(now) ? handle : null;
     const expected = act.expected;
@@ -566,9 +487,7 @@ export async function executeAction(page, frame, act, actionable) {
       || (expected.identity !== undefined && identity !== expected.identity)
     ));
     if (act.ref !== undefined && !target) {
-      // Three different refusals, told apart: only one of them is the guard
-      // doing its job, and a UI that calls a vanished element a submit button
-      // teaches the user to distrust the message that matters.
+      // Three different refusals, told apart: a vanished element must not be called a submit button.
       const named = String(act.ref).slice(0, 24);
       if (ref === null) {
         refusal = "not-offered";
@@ -584,8 +503,7 @@ export async function executeAction(page, frame, act, actionable) {
         detail = `blocked submit "${label.slice(0, 40)}"`;
       }
     } else if (drifted && target) {
-      // The ref still points at a node, but the question on it changed while
-      // the planner was thinking. The answer was checked against the old one.
+      // The question on this node changed while the planner was thinking, and the answer was checked against the old one.
       note = "left blank";
       detail = "blocked a field whose label changed";
     } else if (act.action === "click" && target) {

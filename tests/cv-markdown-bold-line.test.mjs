@@ -1,11 +1,4 @@
-// tests/cv-markdown-bold-line.test.mjs — boldLineText() only accepts a line
-// that is bold from end to end.
-//
-// The regex `(\*\*|__)(.+?)\1\s*$` let the lazy group grow past the first
-// closing marker, so `**Title** · **2020**` (two bold runs with plain text
-// between them) was read as ONE bold span and came back as "Title · 2020".
-//
-// Run:  node --test tests/cv-markdown-bold-line.test.mjs
+// boldLineText() accepts only a line bold from end to end, not two bold runs with text between.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

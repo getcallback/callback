@@ -6,12 +6,7 @@ import { tmpdir } from 'os';
 
 console.log('\nTool claims hidden by a dot, a second trigger, or a connector');
 
-// The tool gate is fail-closed: a name the sources never mention blocks the
-// render. Most block cases below pair a tool the source backs with one it does
-// not, so the only correct verdict is a block on the second. Before this
-// suite those passed, because the second name was never extracted at all. The
-// rest guard what the change must keep: names the gate already checked, and
-// prose it must not read as a tool.
+// An unknown tool name blocks. Names after a backed one must be read too, without reading prose as tools.
 const tmp = mkdtempSync(join(tmpdir(), 'callback-hidden-tools-'));
 try {
   const source = join(tmp, 'cv.md');
@@ -35,24 +30,19 @@ try {
     else fail(`${label}: expected a clean pass, got ${result.verdict} ${JSON.stringify(result.unsupportedFacts)}`);
   };
 
-  // A dot inside a name is not the end of a sentence. The capture stopped at
-  // it, so everything after a dotted name went unread.
+  // A dot inside a name does not end the sentence.
   for (const name of ['Node.js', 'Next.js', 'Vue.js', 'ASP.NET', 'D3.js', '.NET']) {
     blocksOn(`a tool after ${name} is still checked`,
       `- Built services using ${name}.`, `- Built the service using ${name} and Kafka.`, ['kafka']);
   }
 
-  // A lowercase dotted name is read whole too, and so is the name after it.
-  // Truncated, "building.io" became "building", which is also an ordinary
-  // word: any rule that reads "building" alone as prose would leave this line
-  // with nothing checked, Java included.
+  // Cut at the dot, "building.io" would become the ordinary word "building".
   blocksOn('a tool after a lowercase dotted name is still checked',
     '- Built the CMS using building.io.', '- Built the CMS using building.io and Java.', ['java']);
   blocksOn('a lowercase dotted name is checked whole',
     '- Built the CMS using Java.', '- Built the CMS using building.io and Java.', ['building.io']);
 
-  // The dotted name is compared whole. Cut at the dot, "Next.js" was checked
-  // as "next", which any CV that says "next quarter" appears to back.
+  // Cut at the dot, "Next.js" would pass on any CV that says "next".
   blocksOn('a dotted name is compared whole, not by its first segment',
     '- Planned the next quarter.', '- Built the app using Next.js.', ['next.js']);
   passes('a dotted name the source backs passes',
@@ -62,17 +52,13 @@ try {
   if (afterPeriod.length > 0 && afterPeriod.every(value => value === 'react')) pass('a sentence-ending period still ends the capture');
   else fail(`a sentence-ending period did not end the capture: ${JSON.stringify(afterPeriod)}`);
 
-  // Reading through the dot can make a fragment longer than the three words a
-  // tool claim may have. The shorter capture still runs, so a dotted name that
-  // was checked before is checked still.
+  // Reading through the dot can make a fragment too long, so the shorter capture runs too.
   const unrelated = '- Built services in Python and Postgres.';
   blocksOn('a dotted name in a long fragment is still checked',
     unrelated, '- Built the API using Node.js on AWS Lambda.', ['node']);
   blocksOn('a dotted name in a bullet with no period is still checked',
     unrelated, '- Built the API using Node.js\n- Led the platform team\n', ['node']);
-  // The dotted name itself is compared whole in a long fragment too. Cut at
-  // the dot, it is checked as "node" or "next", which a source that says
-  // "Node" or "next quarter" appears to back.
+  // The same for a dotted name in a long fragment.
   blocksOn('a dotted name before a connector in a long fragment is compared whole',
     '- Built APIs using Node.', '- Built the API using Node.js on AWS Lambda.', ['node.js']);
   blocksOn('a dotted name in a long fragment with no connector is compared whole',
@@ -90,10 +76,7 @@ try {
   }
   blocksOn('a name that opens with a dot in a long fragment is compared whole',
     '- Built services using C#.', '- Built services using .NET on Azure App Service.', ['.net']);
-  // Only a word whose every dot-separated part has two or more characters,
-  // and whose first and last parts each hold a letter, reads as a dotted name.
-  // An abbreviation, a version number, or a figure with a unit in a long
-  // fragment is not one.
+  // Abbreviations, version numbers and figures with a unit are not dotted names.
   for (const [text, number] of [
     ['Ran outreach using weekly regional sales U.S. lists.', 'u.s'],
     ['Deployed using Ubuntu 22.04 LTS images.', '22.04'],
@@ -107,30 +90,24 @@ try {
     else fail(`a dotted abbreviation, version or figure was read as a dotted name (${text}): ${JSON.stringify(found)}`);
   }
 
-  // A list item that opens with its own trigger is read after that trigger.
-  // It used to be discarded as prose, because "using" is itself a prose word.
+  // A list item with its own trigger is read after it, although "using" is a prose word.
   blocksOn('a tool after a second "using" is still checked',
     '- Built it using React.', '- Built it using React, using Kubernetes.', ['kubernetes']);
   blocksOn('a lowercase tool after a second "using" is still checked',
     '- Modeled data using Snowflake.', '- Modeled data using Snowflake, using dbt.', ['dbt']);
   blocksOn('a capitalised second "Using" is read the same way',
     '- Modeled data using Snowflake.', '- Modeled data using Snowflake, Using dbt.', ['dbt']);
-  // Only a "using" that opens the item counts. One in the middle of an item is
-  // left alone, so the words around it are never glued into one name.
+  // Only a "using" that opens the item counts, so words are never glued into one name.
   const midItem = toolValues('Built it using React, Kafka using Docker.');
   if (!midItem.some(value => value.includes('kafkadocker'))) pass('a "using" inside an item is not stripped');
   else fail(`a "using" inside an item was stripped: ${JSON.stringify(midItem)}`);
-  // With a determiner after the second "using", the item is read whole, as
-  // it always was, so a tool-shaped item still blocks.
   blocksOn('a determiner after a second "using" keeps the item checked',
     '- Built the frontend using React.', '- Built it using React, using their S3.', ['using their s3']);
   const innerDeterminer = toolValues('Built it using React, using our playbook.');
   if (innerDeterminer.includes('react') && !innerDeterminer.some(value => value.includes('playbook'))) pass('a determiner after a second "using" still marks prose');
   else fail(`a determiner after a second "using" was read as a tool: ${JSON.stringify(innerDeterminer)}`);
 
-  // A connector such as "on" or "at" no longer discards the name before it,
-  // in a fragment of up to three words. What follows the connector is where or
-  // when, and stays unread (see toolNameBeforeConnector).
+  // "on" or "at" keeps the name before it. What follows is where or when (see toolNameBeforeConnector).
   blocksOn('a tool before "on" is still checked',
     '- Deployed using Docker.', '- Deployed using Docker, Kubernetes on AWS.', ['kubernetes']);
   blocksOn('a tool before "at" is still checked',
@@ -139,8 +116,7 @@ try {
     blocksOn(`a tool before "${tail}" is still checked`,
       '- Deployed using Docker.', `- Deployed using Docker, Kubernetes ${tail}.`, ['kubernetes']);
   }
-  // Only a list that "worked with" opens is left alone, not a list that
-  // mentions it later or a later item that opens with its own "using".
+  // Only a list that "worked with" opens is left alone.
   blocksOn('a later "worked with" does not hide a tool before a connector',
     '- Deployed using Docker. Worked with Finance on pricing.',
     '- Deployed using Docker, Kubernetes on AWS, worked with Finance.', ['kubernetes']);
@@ -149,11 +125,7 @@ try {
   passes('a capitalised word after a connector is not read as a tool',
     '- Reported to the CMO using Looker.', '- Reported to the CMO using Looker on Mondays.');
 
-  // The prose filter keeps doing its job. A fragment with a prose word other
-  // than a connector yields nothing, even with a capitalised word in it; a
-  // lowercase word before a connector is left to the existing prose filter;
-  // and a clause the first trigger already marked as prose with a determiner
-  // stays prose after a later trigger.
+  // Prose stays prose.
   for (const text of [
     'Built this using feedback on delivery.',
     'Planned launches using Ops on deployment.',
@@ -168,8 +140,7 @@ try {
     else fail(`a prose fragment was read as a tool (${text}): ${JSON.stringify(found)}`);
   }
 
-  // Both tool patterns read most names; each claim is reported once, and only
-  // a repeat of the same kind counts as one.
+  // Both tool patterns match most names, so each is reported once.
   const once = toolValues('Built it using Kafka and React.');
   if (JSON.stringify(once) === JSON.stringify(['kafka', 'react'])) pass('each tool claim is reported once');
   else fail(`tool claims were repeated: ${JSON.stringify(once)}`);

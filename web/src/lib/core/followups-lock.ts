@@ -4,10 +4,9 @@ import { pathToFileURL } from "node:url";
 import { resolveCodeRoot } from "./code-root.mjs";
 
 /**
- * The engine's lock on data/follow-ups.md (engine/followup-seed.mjs), because the app and the engine both read the file and write
- * it back. The engine works out where the lock is from the path, so that is never done here a second time. Whoever holds the lock
- * must not start a script of the engine that takes it too: it would wait for itself. A page cannot wait the minute that the
- * command line does, so this gives up after 5 seconds.
+ * The engine's lock on data/follow-ups.md (engine/followup-seed.mjs), because the app and the engine both read the file and
+ * write it back. Whoever holds the lock must not start a script of the engine that takes it too: it would wait for itself.
+ * A page cannot wait the minute that the command line does, so this gives up after 5 seconds.
  */
 
 type CoreWithFollowupsLock = (
@@ -16,8 +15,7 @@ type CoreWithFollowupsLock = (
   options?: Record<string, unknown>,
 ) => Promise<unknown>;
 
-/** Cached per resolved module path; failures are NEVER cached, so a repaired or
- *  newly-installed checkout is picked up on the next request. */
+/** By module path. A failure is NEVER cached, so a repaired checkout is picked up on the next request. */
 const modCache = new Map<string, CoreWithFollowupsLock>();
 
 /** Thrown when the engine checkout has no `engine/followup-seed.mjs`. */
@@ -28,10 +26,8 @@ export class FollowupsSeederMissingError extends Error {
   }
 }
 
-/** Resolve the core export from the engine checkout (the code root, never the
- *  data root). A missing seeder is an error, not "nothing to race": the core's
- *  set-status.mjs still writes follow-ups.md through it, so running unlocked
- *  could lose a line of either. */
+/** The engine's lock, from the code root and never the data root. A missing seeder is an error: set-status.mjs still writes
+ *  follow-ups.md through it, so running unlocked could lose a line. */
 async function loadCoreLock(): Promise<CoreWithFollowupsLock> {
   const file = path.join(resolveCodeRoot(process.cwd(), process.env), "engine/followup-seed.mjs");
   const cached = modCache.get(file);
@@ -55,14 +51,10 @@ export class FollowupsBusyError extends Error {
 }
 
 /**
- * Run `fn` holding the core's follow-ups lock, releasing it on EVERY path.
+ * Run `fn` holding the core's follow-ups lock, released on EVERY path. Throws `FollowupsSeederMissingError` without running
+ * `fn`, or `FollowupsBusyError` when somebody else holds the lock too long.
  *
- * Throws `FollowupsSeederMissingError` without running `fn` when the engine
- * checkout has no seeder. When the lock is contended past the web timeout,
- * throws `FollowupsBusyError` so the route can answer 409 rather than hang.
- *
- * @param followupsPath absolute path to data/follow-ups.md (the core resolves
- *   and normalizes it; do not pre-derive anything from it)
+ * @param followupsPath absolute path to data/follow-ups.md; the core works out the lock from it, so do not do that here
  * @param fn the read-modify-write to run under the lock
  */
 export async function withFollowupsLock<T>(followupsPath: string, fn: () => T | Promise<T>): Promise<T> {
@@ -72,10 +64,7 @@ export async function withFollowupsLock<T>(followupsPath: string, fn: () => T | 
       timeoutMs: Number(process.env.CALLBACK_WEB_FOLLOWUPS_LOCK_TIMEOUT_MS) || 5_000,
     })) as T;
   } catch (e) {
-    // The core throws SeedError('LOCK_TIMEOUT') only from the lock acquire,
-    // which runs BEFORE fn — and our fn does fs I/O, never mints a SeedError —
-    // so this match is unambiguous: it means "could not get the lock", not "the
-    // write failed". Anything else (a real fs error from fn) propagates as-is.
+    // Only the acquire throws this, and it runs BEFORE fn, so it means "no lock" and not "the write failed".
     const err = e as { name?: string; code?: string } | null;
     if (err && err.name === "SeedError" && err.code === "LOCK_TIMEOUT") {
       throw new FollowupsBusyError();

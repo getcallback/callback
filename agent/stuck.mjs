@@ -11,10 +11,7 @@ import { daysFrom } from './timeline.mjs';
 
 /** How far one got: sent, a first call or their test, the later rounds, an offer. */
 const [SENT, CALL, ROUNDS, OFFER] = [0, 1, 2, 3];
-/**
- * Each step with how many must have come to it before I say anything, and the share getting past it that is low whatever the market.
- * One in twenty or fewer, one in five or fewer: above that it can be luck, and I do not know what is usual for them.
- */
+/** Each step with how many must have come to it before I say anything, and the share getting past it that is low whatever the market. Above that share it can be luck, and I do not know what is usual for them. */
 const STEPS = [{ from: SENT, least: 20, low: 0.05 }, { from: CALL, least: 8, low: 0.2 }, { from: ROUNDS, least: 8, low: 0.2 }];
 /** An application that heard nothing for this long is not going to. */
 export const QUIET_DAYS = 30;

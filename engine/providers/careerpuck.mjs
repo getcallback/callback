@@ -1,43 +1,14 @@
 // @ts-check
 /** @typedef {import('./_types.js').Provider} Provider */
 
-// CareerPuck provider — a single-company ATS adapter for `tracked_companies:`.
-// Every employer has a board at `https://app.careerpuck.com/job-board/<permalink>`;
-// detect() claims that board and any path under it, so a posting link
-// (`/job-board/<permalink>/job/<id>`) resolves to the board it belongs to.
+// CareerPuck, the board of one employer at https://app.careerpuck.com/job-board/<permalink>. No sign-in.
+//   GET https://api.careerpuck.com/v1/public/job-boards/<permalink>
+//   { jobs: [...], employerProfile, departments, offices }: every job in one answer.
 //
-// Data path: the board page is a client-side app whose HTML carries no
-// postings. The app loads its list from a public, anonymous JSON endpoint,
-// `GET https://api.careerpuck.com/v1/public/job-boards/<permalink>` (no
-// cookie, token or extra header), whose envelope holds `jobs[]` next to the
-// board's `employerProfile`, `departments` and `offices`. That one response
-// carries every posting with its full description, so a scan is one request
-// and needs no pagination. Only this public endpoint is read; the
-// authenticated `/v1/employers/...` routes answer 401 and are never used.
-//
-// Description: `content` is HTML that has been entity-escaped, with the
-// punctuation written as named references too (`&lt;h3&gt;`, `&semi;`,
-// `&comma;`, `&lpar;`). It is decoded once with the full WHATWG table
-// (`bareNumeric` mode) and then reduced to text by htmlToText, which strips
-// markup before and after each further decode.
-//
-// Posting URL: `applyUrl`, the employer's own application link on its upstream
-// ATS (iCIMS, Workday, ...), when it is an https URL (Source Indexing Policy
-// rule 2: the shortest verifiable path to the employer). It is stored and never
-// fetched by this provider. Otherwise the row's `publicUrl` on
-// `app.careerpuck.com` (https host only) is the fallback.
-//
-// Language: the row's `language` (e.g. "english") is passed through as the
-// source names it.
-//
-// Failure answers: an unknown permalink answers 404, which reaches
-// verify-portals as a 404 naming the board. A board with no open roles
-// answers 200 with `jobs: []`, which is an empty board. Rows whose `status`
-// is anything but `public` are skipped.
+// - `applyUrl` is the employer's own link (iCIMS, Workday, …) and is used when it is https; else the row's `publicUrl`.
+// - An unknown permalink answers 404, a board without open jobs 200 with `jobs: []`. Only `status: public` counts.
 
 import { fetchJsonWithRetry } from './_http.mjs';
-import { htmlToText } from './_html-to-text.mjs';
-import { decodeEntities } from './_html-entities.mjs';
 import { coerceId } from './_ids.mjs';
 import { workplaceField } from './_workplace-type.mjs';
 import { toEpochMs } from './_dates.mjs';
@@ -46,12 +17,9 @@ import { httpsLink } from './_safe-url.mjs';
 const CAREERPUCK_APP_HOST = 'app.careerpuck.com';
 const API_ORIGIN = 'https://api.careerpuck.com';
 
-// `/job-board/<permalink>` — the permalink is the only part of the path read.
 const BOARD_PATH_RE = /^\/job-board\/([A-Za-z0-9][A-Za-z0-9_-]{0,99})(?:\/|$)/;
 
 /**
- * The board permalink of a `https://app.careerpuck.com/job-board/<permalink>`
- * URL, or null for any other URL.
  * @param {unknown} raw
  * @returns {string | null}
  */
@@ -69,7 +37,6 @@ export function boardPermalinkOf(raw) {
 }
 
 /**
- * The board permalink from the entry's `api` or `careers_url`.
  * @param {import('./_types.js').PortalEntry} entry
  * @returns {string | null}
  */
@@ -92,8 +59,6 @@ function str(v) {
 }
 
 /**
- * The posting URL: the employer's https `applyUrl`, else the row's `publicUrl`
- * (accepted only on an https `app.careerpuck.com` host), else null.
  * @param {any} row
  * @returns {string | null}
  */
@@ -105,21 +70,9 @@ export function postingUrl(row) {
 }
 
 /**
- * Plain text of the entity-escaped `content` HTML.
- * @param {unknown} content
- * @returns {string}
- */
-export function descriptionText(content) {
-  if (typeof content !== 'string' || !content) return '';
-  return htmlToText(decodeEntities(content, { bareNumeric: true }));
-}
-
-/**
- * Map one API row to a Job, or null when it is not public or lacks a title or
- * a usable posting URL.
  * @param {any} row
  * @param {string} companyName
- * @param {string} permalink  board permalink, for `listingIdentity`
+ * @param {string} permalink
  */
 export function parseCareerPuckJob(row, companyName, permalink) {
   if (!row || typeof row !== 'object') return null;
@@ -131,8 +84,6 @@ export function parseCareerPuckJob(row, companyName, permalink) {
   const job = { title, url, company: companyName, location: str(row.location) };
   const postedAt = toEpochMs(row.postedAt);
   if (postedAt !== undefined) job.postedAt = postedAt;
-  const description = descriptionText(row.content);
-  if (description) job.description = description;
   const requisitionId = coerceId(row.requisitionId);
   if (requisitionId) job.requisitionId = requisitionId;
   const language = str(row.language);
@@ -148,8 +99,7 @@ export function parseCareerPuckJob(row, companyName, permalink) {
 }
 
 /**
- * Read the board response. Returns `[]` for a present, empty `jobs` array and
- * throws when the body is not the documented `{ jobs: [] }` envelope.
+ * Throws without a `jobs` list, so that a changed API does not read as an empty board.
  * @param {any} json
  * @param {string} companyName
  * @param {string} permalink

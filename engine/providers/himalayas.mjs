@@ -1,20 +1,10 @@
 // @ts-check
 /** @typedef {import('./_types.js').Provider} Provider */
 
-// Himalayas provider - remote jobs API.
-//
-// Two modes, both free and zero-auth on https://himalayas.app:
-//   1. Unfiltered board feed (default): GET https://himalayas.app/jobs/api?limit=20
-//      Walks opaque `nextCursor` tokens so scan.mjs's title_filter / location_filter
-//      can gate consistently with other zero-token board providers.
-//   2. Filtered search (when any search filter key is configured on the entry):
-//      GET https://himalayas.app/jobs/api/search
-//      Supports Himalayas' documented server-side filters (`q`, `country`,
-//      `worldwide`, `exclude_worldwide`, `seniority`, `employment_type`,
-//      `company`, `timezone`, `sort`) and walks 1-based `page` parameters until
-//      an empty page, deduplicating on normalized job URL.
-//
-// Wire in via a `job_boards:` entry with `provider: himalayas`.
+// Himalayas: remote jobs, for a `job_boards:` entry with `provider: himalayas`.
+//   GET https://himalayas.app/jobs/api?limit=20   the whole feed, paged by an opaque `nextCursor`
+//   GET https://himalayas.app/jobs/api/search     paged by `page` from 1, when the entry has one of the filters `q`,
+//       `country`, `worldwide`, `exclude_worldwide`, `seniority`, `employment_type`, `company`, `timezone`, `sort`
 
 import { hasControlChar, maxPagesOf } from './_config-utils.mjs';
 import { fetchJsonWithRetry, sleep } from './_http.mjs';
@@ -41,7 +31,6 @@ const VALID_SORTS = new Set([
 ]);
 
 /**
- * Validate a single-line string filter value.
  * @param {unknown} raw
  * @param {string} key
  * @param {string} where
@@ -57,7 +46,7 @@ function parseStringFilter(raw, key, where) {
 }
 
 /**
- * Validate a comma-separated string or string[] filter value (e.g. seniority, employment_type, company).
+ * A comma-separated text or a list of texts.
  * @param {unknown} raw
  * @param {string} key
  * @param {string} where
@@ -85,7 +74,6 @@ function parseListFilter(raw, key, where) {
 }
 
 /**
- * Validate an optional boolean filter value.
  * @param {unknown} raw
  * @param {string} key
  * @param {string} where
@@ -98,8 +86,7 @@ function parseBooleanFilter(raw, key, where) {
 }
 
 /**
- * Extract and validate optional `/jobs/api/search` filter keys from a `job_boards:` entry.
- * Exported for unit tests. Throws on malformed config before any network request.
+ * The search filters of an entry. A bad one throws, before any request.
  *
  * @param {any} entry
  * @returns {{ q?: string, country?: string, worldwide?: boolean, exclude_worldwide?: boolean, seniority?: string, employment_type?: string, company?: string, timezone?: string, sort?: string }}
@@ -150,8 +137,6 @@ export function himalayasFilters(entry) {
 }
 
 /**
- * Build one `/jobs/api/search` page URL for validated filters. Exported for unit tests.
- *
  * @param {ReturnType<typeof himalayasFilters>} filters
  * @param {number} [page]
  * @returns {string}
@@ -172,8 +157,7 @@ export function buildHimalayasSearchUrl(filters, page = 1) {
 }
 
 /**
- * Surface Himalayas' HTTP 400 JSON `errors` string so a bad filter in portals.yml
- * reads as an actionable config error rather than a bare "HTTP 400".
+ * What Himalayas says in the `errors` of a 400, so that a bad filter in portals.yml can be found.
  * @param {any} err
  * @returns {string|null}
  */
@@ -198,7 +182,7 @@ function cleanText(value) {
 
 function locationText(value) {
   if (!Array.isArray(value)) return '';
-  // Explicit [] means no country restriction; timezone restrictions are separate.
+  // [] means no country restriction. Time zones are a field of their own.
   if (value.length === 0) return 'Remote (worldwide)';
   return value
     .filter(v => typeof v === 'string' && v.trim())
@@ -220,17 +204,14 @@ export default {
         return { url: buildHimalayasSearchUrl(filters, 1) };
       }
     } catch {
-      // Never throws: malformed filter falls back here and is reported by fetch().
+      // fetch() reports the bad filter.
     }
     return { url: FEED_URL };
   },
 
   /**
-   * Fetches and normalizes postings from the Himalayas public API:
-   * `/jobs/api/search` (1-based `page`) when any search filter is set on the entry,
-   * otherwise the board-wide `/jobs/api?limit=20` cursor feed.
-   * @param {{ provider?: string, name?: string, max_pages?: number, q?: string, country?: string, worldwide?: boolean, exclude_worldwide?: boolean, seniority?: string|string[], employment_type?: string|string[], company?: string|string[], timezone?: string|number, sort?: string }} entry - The job_boards entry being processed.
-   * @param {import('./_types.js').Context} ctx - HTTP context.
+   * @param {{ provider?: string, name?: string, max_pages?: number, q?: string, country?: string, worldwide?: boolean, exclude_worldwide?: boolean, seniority?: string|string[], employment_type?: string|string[], company?: string|string[], timezone?: string|number, sort?: string }} entry
+   * @param {import('./_types.js').Context} ctx
    * @returns {Promise<Array<{title: string, url: string, company: string, location: string, minAgeDays?: number}>>}
    */
   async fetch(entry, ctx) {
@@ -239,7 +220,7 @@ export default {
     const probeCap = Number.isInteger(ctx.maxPages) && ctx.maxPages > 0 ? ctx.maxPages : Infinity;
     const pageLimit = Math.min(maxPages, probeCap);
     const retryOpts = probeCap === Infinity ? {} : { retries: 0 };
-    // A page after the first that fails keeps the pages already read and marks the board partial. A probe needs the error as it is.
+    // A later page that fails keeps the pages already read. A probe needs the error as it is.
     const keepRead = (jobs, page, err) => {
       if (probeCap !== Infinity) throw err;
       console.error(`⚠️  himalayas: ${entry.name || 'Himalayas'} truncated at page ${page} (${jobs.length} jobs): ${err.message}`);
@@ -269,9 +250,7 @@ export default {
           jobs.push(job);
         }
       }
-      // Himalayas totalCount is a cached estimate and pages can hold fewer than 20 jobs
-      // before the end, so only an empty page proves exhaustion; stopping on a nonempty
-      // cap page must remain marked truncated.
+      // totalCount is an estimate and a page can hold fewer than 20 jobs, so only an empty page is the end.
       if (probeCap === Infinity) {
         console.error(`⚠️  himalayas: ${entry.name || 'Himalayas'} truncated at max_pages=${maxPages} (${jobs.length} jobs)`);
         markTruncated(jobs, 'page-cap', { fetched: jobs.length });
@@ -285,13 +264,10 @@ export default {
     for (let page = 0; page < pageLimit; page++) {
       if (page > 0) await sleep(INTER_PAGE_DELAY_MS, ctx);
       const url = new URL(FEED_URL);
-      // A cursor is an opaque token, never a URL to follow. Encoding it as a
-      // query value keeps every request on the same pinned endpoint.
+      // The cursor goes in as a value and is never an address to follow.
       if (cursor !== null) url.searchParams.set('cursor', cursor);
       const feedUrl = assertHimalayasUrl(url.href);
-      // No retry while probing: a probe-budget rejection has no status, so
-      // the retry helper would read it as a transport error and spend the
-      // probe's remaining requests on it. A normal scan keeps the default policy.
+      // No retry for a probe: a request over its budget has no status and would look like a network error.
       let json;
       try {
         json = await fetchJsonWithRetry(ctx, feedUrl, { redirect: 'error' }, retryOpts);
@@ -309,8 +285,6 @@ export default {
     }
     if (probeCap === Infinity) {
       console.error(`⚠️  himalayas: ${entry.name || 'Himalayas'} truncated at max_pages=${maxPages} (${jobs.length} jobs)`);
-      // A cursor was left when max_pages ran out: the result says so too, so
-      // scan.mjs names the board as partly read (engine/lib/board-truncation.mjs).
       markTruncated(jobs, 'page-cap', { fetched: jobs.length });
     }
     return jobs;
@@ -318,16 +292,9 @@ export default {
 };
 
 /**
- * Parse Himalayas' public jobs API response. Exported for unit tests.
+ * Parse `{ jobs: [...] }`. `applicationLink` goes before `guid` as the URL.
  *
- * Shape: `{ jobs: [...] }`, where each job currently carries `title`,
- * `companyName`, `locationRestrictions`, `applicationLink`, `guid`,
- * `pubDate`, `companySlug` and `employmentType`. `applicationLink` is
- * preferred over `guid` and used as the dedup key after HTTPS + host
- * validation. `employmentType` is normalized (_employment-type.mjs) and set
- * only when it names a known type.
- *
- * @param {unknown} json - raw parsed API response
+ * @param {unknown} json
  * @returns {Array<{title: string, url: string, company: string, location: string, isRemote: true, minAgeDays?: number, employmentType?: string}>}
  */
 export function parseHimalayasResponse(json) {
@@ -349,19 +316,13 @@ export function parseHimalayasResponse(json) {
       url,
       company: cleanText(item.companyName),
       location: locationText(item.locationRestrictions),
-      // Himalayas lists only remote jobs, and locationRestrictions names the
-      // countries a candidate may live in ("United States", "Spain"), with no
-      // Remote word. isRemote says it.
+      // Himalayas lists only remote jobs, and locationRestrictions names countries without the word Remote.
       isRemote: true,
     };
-    // The API docs call pubDate "last updated". It runs months after the first
-    // posting (10 December for a job the employer posted on 9 July), so it says
-    // only how old the job is at least.
+    // pubDate means "last updated" in the API docs, so it only says how old the job is at least.
     const updated = toEpochMs(item.pubDate);
     if (updated) job.minAgeDays = Math.max(0, Math.floor((Date.now() - updated) / 86_400_000));
-    // "Full Time" | "Part Time" | "Contractor" | "Temporary" | "Intern" |
-    // "Volunteer" | "Other", per the API docs. The last two name no type
-    // _employment-type.mjs knows, so they leave the field off.
+    // "Full Time" | "Part Time" | "Contractor" | "Temporary" | "Intern" | "Volunteer" | "Other". The last two are no known type.
     const employmentType = normalizeEmploymentType(item.employmentType);
     if (employmentType) job.employmentType = employmentType;
     jobs.push(job);

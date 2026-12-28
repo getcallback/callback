@@ -1,11 +1,5 @@
-// Cross-provider behaviour: each JSON-API provider that builds a job URL from a
-// host-controlled id/slug must survive a lone UTF-16 surrogate in that field.
-// encodeURIComponent throws URIError on a lone surrogate and a JSON string can
-// carry one, so without a guard one malformed posting aborts the whole page's
-// parse loop. Each provider routes the value through engine/providers/_safe-url.mjs and
-// drops just that posting on a null return.
-//
-// The helper itself is covered in _safe-url.test.mjs.
+// encodeURIComponent throws on a lone surrogate, which a JSON string can carry. Every provider that builds a job
+// URL from such a field goes through _safe-url.mjs and drops only that posting. The helper: _safe-url.test.mjs.
 import { pass, fail, ROOT } from '../helpers.mjs';
 import { readdirSync, readFileSync } from 'fs';
 import { join } from 'path';
@@ -15,13 +9,8 @@ console.log('\nProviders — job-URL encoding tolerates a lone surrogate (drops 
 
 const load = (f) => import(pathToFileURL(join(ROOT, 'engine/providers/' + f)).href);
 
-// A lone high surrogate: what encodeURIComponent rejects, and what a JSON
-// string can hold (JSON.parse('"\\uD800x"') keeps it).
+// A lone high surrogate survives JSON.parse.
 const LONE = '\uD800';
-
-// ── Per-provider behaviour ──
-// Each case: a batch/record with one lone-surrogate id and one clean one. The
-// parse must not throw, must keep the clean job, and must drop the bad one.
 
 /**
  * @param {string} label
@@ -41,7 +30,6 @@ function check(label, run, ok) {
 }
 
 try {
-  // deel.parseDeelBoard — .map() over the board's jobPostings array.
   const { parseDeelBoard } = await load('deel.mjs');
   const deelPage = (rows) => `<script>self.__next_f.push([1,${JSON.stringify(`2:{"jobPostings":${JSON.stringify(rows)}}\n`)}])</script>`;
   check(
@@ -53,7 +41,6 @@ try {
     (jobs) => jobs.length === 1 && jobs[0].url === 'https://jobs.deel.com/x/job-details/ok-5/overview',
   );
 
-  // inhire.parseInhireResponse — for…of over jobsPage[]; jobId feeds the posting URL.
   const { parseInhireResponse } = await load('inhire.mjs');
   check(
     'inhire.parseInhireResponse',
@@ -67,7 +54,6 @@ try {
     (jobs) => jobs.length === 1 && jobs[0].url === 'https://x.inhire.app/vagas/ok-5/good-id',
   );
 
-  // taleez.parseTaleezResponse — for…of over the site's jobs[]; slug feeds the posting URL.
   const { parseTaleezResponse } = await load('taleez.mjs');
   check(
     'taleez.parseTaleezResponse',
@@ -78,7 +64,6 @@ try {
     (jobs) => jobs.length === 1 && jobs[0].url === 'https://taleez.com/apply/ok-2',
   );
 
-  // hibob.parseHibobJobAds — for…of over jobAdDetails; id feeds the posting URL.
   const { parseHibobJobAds } = await load('hibob.mjs');
   check(
     'hibob.parseHibobJobAds',
@@ -89,7 +74,6 @@ try {
     (jobs) => jobs.length === 1 && jobs[0].url === 'https://x.careers.hibob.com/jobs/a5',
   );
 
-  // keka.parseKekaResponse — for…of over the top-level jobs array.
   const { parseKekaResponse } = await load('keka.mjs');
   check(
     'keka.parseKekaResponse',
@@ -100,7 +84,6 @@ try {
     (jobs) => jobs.length === 1 && jobs[0].url === 'https://x.keka.com/careers/jobdetails/5',
   );
 
-  // darwinbox.parseDarwinboxResponse — for…of over the data array.
   const { parseDarwinboxResponse } = await load('darwinbox.mjs');
   check(
     'darwinbox.parseDarwinboxResponse',
@@ -111,7 +94,6 @@ try {
     (jobs) => jobs.length === 1 && jobs[0].url === 'https://x.darwinbox.in/ms/candidatev2/main/careers/jobDetails/a5',
   );
 
-  // phenom.parseRefineSearch — for…of over refineSearch.data.jobs; jobId is the dedup key.
   const { parseRefineSearch } = await load('phenom.mjs');
   check(
     'phenom.parseRefineSearch',
@@ -125,8 +107,7 @@ try {
     (rows) => rows.length === 1 && rows[0].id === 'g-1',
   );
 
-  // polymer.parsePolymerPage — a job_post_url off jobs.polymer.co is rebuilt
-  // from the posting id, so a lone surrogate in that id drops one row.
+  // A job_post_url off jobs.polymer.co is rebuilt from the posting id.
   const { parsePolymerPage } = await load('polymer.mjs');
   check(
     'polymer.parsePolymerPage',
@@ -141,7 +122,6 @@ try {
     (jobs) => jobs.length === 1 && jobs[0].url === 'https://jobs.polymer.co/acme/1008',
   );
 
-  // zoho-recruit — for…of over the id="jobs" records; id feeds the posting URL.
   const { default: zoho } = await load('zoho-recruit.mjs');
   const zohoRecord = (id, title) => ({ id, Posting_Title: title, Is_Locked: false, Publish: true });
   const zohoPage = `<input type="hidden" value="${JSON.stringify([zohoRecord(`${LONE}bad`, 'Bad Id'), zohoRecord('101', 'Good Id')]).replace(/"/g, '&#34;')}" id="jobs">`;
@@ -152,7 +132,6 @@ try {
     (jobs) => jobs.length === 1 && jobs[0].url === 'https://acme.zohorecruit.com/jobs/Careers/101',
   );
 
-  // manatal.parseManatalResponse — for…of over results[]; hash feeds the posting URL.
   const { parseManatalResponse } = await load('manatal.mjs');
   check(
     'manatal.parseManatalResponse',
@@ -160,7 +139,6 @@ try {
     (jobs) => jobs.length === 1 && jobs[0].url === 'https://www.careers-page.com/acme/job/AB12',
   );
 
-  // paycom.parsePaycom — for…of over jobPostingPreviews; jobId feeds the posting URL.
   const { parsePaycom } = await load('paycom.mjs');
   check(
     'paycom.parsePaycom',
@@ -168,7 +146,6 @@ try {
     (jobs) => jobs.length === 1 && jobs[0].url === 'https://www.paycomonline.net/v4/ats/web.php/portal/0123456789ABCDEF0123456789ABCDEF/jobs/101',
   );
 
-  // remote-com.parseRemoteJobs — for…of over jobs[]; public_id feeds the posting URL.
   const { parseRemoteJobs } = await load('remote-com.mjs');
   check(
     'remote-com.parseRemoteJobs',
@@ -176,8 +153,7 @@ try {
     (jobs) => jobs.length === 1 && jobs[0].url === 'https://apply.remote.com/jobs/good-1',
   );
 
-  // trakstar.parseTrakstarPage — an off-host hosted_url is rebuilt from the
-  // opening id, so a lone surrogate in that id drops one row.
+  // An off host hosted_url is rebuilt from the opening id.
   const { parseTrakstarPage } = await load('trakstar.mjs');
   check(
     'trakstar.parseTrakstarPage',
@@ -192,7 +168,6 @@ try {
     (jobs) => jobs.length === 1 && jobs[0].url === 'https://acme.hire.trakstar.com/jobs/good1/',
   );
 
-  // talentlink.parseJobsResponse — for…of over the FO jobs[]; id feeds the posting URL.
   const { parseJobsResponse: parseTalentlinkJobs, parseCriteria: parseTalentlinkCriteria } = await load('talentlink.mjs');
   check(
     'talentlink.parseJobsResponse',
@@ -206,29 +181,15 @@ try {
   fail(`per-provider surrogate tests crashed: ${e.message}`);
 }
 
-// ── Source-level guard ──
-// The behaviour cases above cover the current providers. This guards a new one:
-// no job-URL line in engine/providers/ may pass a value straight through
-// encodeURIComponent.
-//
-// "job-URL line" = a line that assigns a `url:` property or a `url` variable and
-// also calls encodeURIComponent on it. Deliberately narrow: it does not fire on
-// config-scoped calls (a portals.yml keyword, a country code, a company slug
-// from the entry) or on calls inside their own try/catch, none of which is the
-// batch-aborting shape. `safeEncodeURIComponent` does not match — the token is
-// the bare builtin, lower-case `e`, with a word boundary before it.
+// ── Source level guard for new providers: no `url` line may call the bare encodeURIComponent. ──
+// Narrow on purpose: calls on config values or inside their own try/catch cannot abort a batch.
 {
   const dir = join(ROOT, 'engine', 'providers');
   const SHARED_IMPORT = /\bfrom\s*['"]\.\/_safe-url\.mjs['"]/;
   const HELPER_USE = /\bsafeEncodeURIComponent\b/;
   const BARE_ON_URL_LINE = /\burl\s*[:=][^\n]*\bencodeURIComponent\s*\(/;
 
-  // Every provider that routes a job-URL segment through the helper. Each must
-  // import _safe-url.mjs and call safeEncodeURIComponent; dropping either is the
-  // regression this list catches.
-  //
-  // One provider per line, in alphabetical order: PRs that add different
-  // providers then touch different lines, which reduces merge conflicts.
+  // Each must import _safe-url.mjs and call safeEncodeURIComponent. One per line, to avoid merge conflicts.
   const CONVERTED = [
     'darwinbox.mjs',
     'deel.mjs',
@@ -246,9 +207,7 @@ try {
     'zoho-recruit.mjs',
   ];
 
-  // Bare `encodeURIComponent` on a url line that is reviewed as safe: the value
-  // is config-derived or already charset-checked, not a host-controlled field
-  // that could abort a batch. Listed with a reason rather than silently skipped.
+  // Bare calls reviewed as safe: the value comes from config or is already checked.
   const ALLOWLIST = {
     'csod.mjs': 'corpName comes from portals.yml (careers_url), not from the API response',
   };
@@ -266,7 +225,6 @@ try {
       try { return readFileSync(join(dir, f), 'utf-8'); } catch (e) { return { err: e.message }; }
     };
 
-    // 1. The converted set stays converted.
     const regressed = [];
     for (const f of CONVERTED) {
       const src = read(f);
@@ -277,7 +235,6 @@ try {
     if (regressed.length === 0) pass(`all ${CONVERTED.length} converted providers still import and use safeEncodeURIComponent`);
     else fail(`converted provider regressed: ${regressed.join('; ')}`);
 
-    // 2. safeEncodeURIComponent is never referenced without importing it.
     const unimported = [];
     for (const f of files) {
       const src = read(f);
@@ -287,7 +244,6 @@ try {
     if (unimported.length === 0) pass('no provider references safeEncodeURIComponent without importing it');
     else fail(`safeEncodeURIComponent used without importing _safe-url.mjs in: ${unimported.join(', ')}`);
 
-    // 3. No new bare encodeURIComponent on a job-URL line.
     const offenders = [];
     for (const f of files) {
       const src = read(f);
@@ -306,13 +262,11 @@ try {
       fail(`bare encodeURIComponent on a job-URL line (route it through _safe-url.mjs, or add to ALLOWLIST with a reason): ${offenders.join('; ')}`);
     }
 
-    // Positive control: the guard must fire on the shape it forbids, so a regex
-    // slip that matches nothing is caught here rather than passing silently.
+    // Positive control: a regex that matches nothing must fail here.
     const planted = 'jobs.push({ url: `${o}/j/${encodeURIComponent(id)}` });';
     if (BARE_ON_URL_LINE.test(planted)) pass('positive control: guard fires on a bare encodeURIComponent job-URL line');
     else fail('positive control: guard no longer detects the bare shape it exists to forbid');
 
-    // Negative control: routing through the helper is correct and must stay clean.
     const clean = 'jobs.push({ url: `${o}/j/${safeEncodeURIComponent(id)}` });';
     if (!BARE_ON_URL_LINE.test(clean)) pass('negative control: a safeEncodeURIComponent job-URL line is not flagged');
     else fail('negative control: guard flags the helper call it is meant to allow');

@@ -1,20 +1,12 @@
-// tests/salary-text-zh-linear.test.mjs
-// A Chinese salary string ("年薪", "N薪") is read for its "N薪" month count.
-// The Zoho Recruit, Homerun and d.vinci providers pass the ATS's free-text
-// salary field straight to parseAnnualCompensation, so a long run of digits
-// there must cost linear time. Before, the month-count pattern retried from
-// every digit of the run: "年薪 " and 50,000 digits took about 5.6 seconds.
-//
-// Run:  node --test tests/salary-text-zh-linear.test.mjs
+// The "N薪" month count must be read in linear time: Homerun passes a free text salary field to
+// parseAnnualCompensation.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { parseAmount, parseAnnualCompensation } from '../engine/providers/_salary-text.mjs';
-import { parseZohoSalary } from '../engine/providers/zoho-recruit.mjs';
 
-// Ten times the input may take ten times as long, not a hundred. A slow runner
-// alone does not fail it: the large run must also take over a second.
+// Ten times the input may take ten times as long. The large run must also pass one second, for slow runners.
 function assertLinear(label, read, build, small = 5000, large = 50000) {
   const time = (n) => {
     const text = build(n);
@@ -31,7 +23,6 @@ function assertLinear(label, read, build, small = 5000, large = 50000) {
 test('a long run of digits in a Chinese salary string is read in linear time', () => {
   assertLinear('digits after 年薪', parseAnnualCompensation, (n) => `年薪 ${'1'.repeat(n)}`);
   assertLinear('digits after a month count', parseAnnualCompensation, (n) => `13薪 ${'1'.repeat(n)}x`);
-  assertLinear('digits in a Zoho salary field', (text) => parseZohoSalary(text), (n) => `年薪 ${'1'.repeat(n)}`);
   assertLinear('separators before the digits', parseAmount, (n) => `年薪 ${'·'.repeat(n)}1`);
 });
 

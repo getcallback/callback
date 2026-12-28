@@ -1,8 +1,7 @@
 #!/usr/bin/env node
 /**
- * How well Claude judges whether a job deserves somebody's time, on ten made-up jobs whose right decision is known, and whether
- * one job gets the same score twice: each is studied three times. It uses the signed-in Claude account, so it is run by hand after
- * a change to the prompt, the schema or the model, and before that change too:
+ * How well Claude judges whether a job deserves somebody's time, on ten made-up jobs whose right decision is known, and whether one job gets the same score twice: each is studied three times.
+ * It uses the signed-in Claude account, so it is run by hand, before and after a change to the prompt, the schema or the model:
  *
  *   node tests/agent/quality-study.mjs
  */

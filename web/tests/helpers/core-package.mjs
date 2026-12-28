@@ -1,23 +1,8 @@
-// Where a core (repo-root) dependency is installed, as Node would resolve it for
-// a file in the core checkout.
+// Where a package of the core is installed, as Node would find it from a folder of the core.
 //
-// A web suite that copies a core module into a throwaway directory has to put
-// that module's packages within reach of the copy. `<core>/node_modules` is the
-// obvious place to take them from and the wrong one: a git worktree (for example
-// one under `.claude/worktrees/<name>`) usually has no node_modules of its own,
-// and core modules import fine there only because Node walks up into the main
-// checkout's tree. A link to `<core>/node_modules` is then created dangling, the
-// copied module cannot load its package, and the suite fails (or passes) on the
-// fallback path instead of the behaviour it is about.
-//
-// So this walks the way Node's bare-specifier lookup does: `<dir>/node_modules/
-// <pkg>` for the starting directory and then each parent, nearest first,
-// skipping a `<dir>` that is itself named node_modules. A candidate counts only
-// if it holds a package.json. Walked by hand because
-// `require.resolve('<pkg>/package.json')` is something a package's `exports` map
-// may refuse. Same rule as findInstalledPackage() in the root tests/helpers.mjs,
-// restated here because suites under web/tests must run on web/ alone and do not
-// import from the root suite.
+// Not `<core>/node_modules`: a git worktree often has none of its own, and Node walks up into the main checkout's. A link
+// to it would point nowhere, and the copied module would then test its fallback. Walked by hand, because a package's
+// `exports` can refuse `require.resolve('<pkg>/package.json')`. Same rule as findInstalledPackage() in tests/helpers.mjs.
 import fs from "node:fs";
 import path from "node:path";
 
@@ -40,28 +25,16 @@ export function findCorePackage(pkg, fromDir) {
 }
 
 /**
- * Copy an installed package into `dest` together with the packages it depends
- * on, so the copy can load them from where it now sits.
- *
- * A linked package needs none of this: Node resolves a module's imports from
- * its real location, so whatever is installed beside the original stays in
- * reach. A copy has only its own directory. Copying js-yaml alone leaves it
- * unable to find argparse.
- *
- * Each dependency is resolved the way Node would resolve it for the original
- * and placed in the copy's own node_modules, the first place Node looks from
- * there. One installed nowhere is skipped: the original could not load it
- * either. One already inside the package came along with the copy. `chain`
- * stops a dependency cycle from recursing forever; the member it skips is an
- * ancestor directory of the copy, where Node finds it.
+ * Copy an installed package into `dest` with the packages it depends on, because a copy resolves its imports from where
+ * it now sits. Each dependency goes in the copy's own node_modules. One installed nowhere is skipped: the original could
+ * not load it either. `chain` stops a dependency cycle.
  *
  * @param {string} source - The installed package directory.
  * @param {string} dest - Where the copy goes.
  * @param {Set<string>} [chain] - Real paths of the packages being copied above this one.
  */
 function copyPackageWithDependencies(source, dest, chain = new Set()) {
-  // The real directory, not a link to it: copying a link would recreate the
-  // very thing this fallback runs because we could not make.
+  // The real directory: copying a link would make the very link that could not be made.
   const real = fs.realpathSync(source);
   fs.cpSync(real, dest, { recursive: true });
   const within = new Set(chain).add(real);
@@ -71,9 +44,7 @@ function copyPackageWithDependencies(source, dest, chain = new Set()) {
   } catch {
     return;
   }
-  // Peers too. A package imports its peer like any other dependency, and npm
-  // installs the peer beside it, so the original resolves it from its own
-  // location and a copy that left it behind does not.
+  // Peers too: npm installs them beside the package, where a copy does not find them.
   for (const name of Object.keys({ ...manifest.peerDependencies, ...manifest.optionalDependencies, ...manifest.dependencies })) {
     const installed = findCorePackage(name, real);
     if (installed === null) continue;
@@ -84,23 +55,15 @@ function copyPackageWithDependencies(source, dest, chain = new Set()) {
 }
 
 /**
- * Make one core dependency importable from `sandboxDir` by putting the installed
- * package in the sandbox's own node_modules.
- *
- * Linked when the platform allows it. One package is then enough: Node resolves
- * the linked package's own imports from its real location, so its dependencies
- * come along without being linked. 'junction' is the link type Windows grants
- * without Developer Mode and is ignored elsewhere.
- *
- * Copied, with its dependencies, when no link can be made. A copy resolves from
- * the sandbox, so the package alone would not load there.
+ * Make one core package importable from `sandboxDir`. A link is enough where one can be made: Node resolves the linked
+ * package's own imports from its real location. Otherwise it is copied with its dependencies. 'junction' is the link that
+ * Windows allows without Developer Mode, and is ignored elsewhere.
  *
  * @param {string} sandboxDir - Directory the copied core module lives in.
  * @param {string} pkg - Package the copied module imports.
  * @param {string} fromDir - The core checkout the package is resolved for.
- * @param {{ link?: (target: string, path: string, type: string) => void }} [options] -
- *   `link` replaces the link primitive; a test passes one that throws to
- *   exercise the copy.
+ * @param {{ link?: (target: string, path: string, type: string) => void }} [options] - `link`: a test passes one that
+ *   throws, to try the copy.
  * @returns {string} Path to the package inside the sandbox.
  * @throws {Error} When the package is not installed anywhere Node would look.
  */

@@ -20,7 +20,7 @@ const MOST_UNANSWERED = 3;
 /** What the log calls the note that says they are out. */
 const GOODBYE = /^Withdrawing your application$/;
 /** What the log says about a note that asked them to decide sooner, and about a thank-you (`NAMES` in message.tsx). */
-const SOONER = /^Asking them to (?:answer faster|decide sooner)$/; // the second is what an earlier version wrote
+const SOONER = /^Asking them to (?:answer faster|decide sooner)$/; // the second stands in older logs
 const THANKS = 'Your thank-you';
 /** What it says about a note that asks for more time. It answers nothing. */
 const MORE_TIME = 'Asking for more time';

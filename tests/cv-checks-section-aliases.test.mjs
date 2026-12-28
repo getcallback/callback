@@ -1,20 +1,8 @@
-// tests/cv-checks-section-aliases.test.mjs — the cv.md checks read every
-// Experience and Skills title the PDF build reads.
-//
-// generate-pdf.mjs's SECTION_ALIASES maps German, French, Dutch, Danish,
-// Norwegian, Russian, Ukrainian, Japanese, Korean, Turkish, Vietnamese,
-// Indonesian, Hindi and Arabic titles to `experience` and `skills`, but
-// engine/lib/cv-markdown.mjs and jd-skill-gap.mjs kept their own lists, which knew
-// English, Spanish, Chinese, Polish, Portuguese and Italian only. A cv.md whose
-// Experience section is "## Berufserfahrung" rendered as Experience, while the
-// checks found no jobs in it.
-// jd-skill-gap never filled "already in Skills section" under "## Kenntnisse".
-//
-// The table now lives in engine/lib/cv-section-aliases.mjs and the checks read it, so
-// these tests walk the table itself: a title added there is covered here.
+// The cv.md checks read every Experience and Skills title the PDF build reads: the table of
+// cv-section-aliases.mjs is walked, so a new title is covered.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { SECTION_ALIAS_ENTRIES, aliasSectionKey } from '../engine/lib/cv-section-aliases.mjs';
+import { SECTION_ALIAS_ENTRIES, aliasSectionKey, foldDiacritics } from '../engine/lib/cv-section-aliases.mjs';
 import { sectionKey } from '../engine/generate-pdf.mjs';
 import { findExperienceSections, isExperienceHeading } from '../engine/lib/cv-markdown.mjs';
 
@@ -26,6 +14,19 @@ test('the table is the one generate-pdf.mjs renders with', () => {
     assert.equal(aliasSectionKey(alias), key, alias);
     assert.equal(sectionKey(alias), key, alias);
   }
+});
+
+// Two names that fold alike are one key: the second would silently change what a heading in another language means.
+test('no two entries fold to the same key', () => {
+  const first = new Map();
+  const repeats = [];
+  for (const [alias, key] of SECTION_ALIAS_ENTRIES) {
+    const folded = foldDiacritics(alias);
+    const earlier = first.get(folded);
+    if (earlier) repeats.push(`"${alias}" (${key}) folds to the key of "${earlier.alias}" (${earlier.key})`);
+    else first.set(folded, { alias, key });
+  }
+  assert.deepEqual(repeats, []);
 });
 
 test('every title the table maps to experience is an Experience heading, in any case', () => {
@@ -65,8 +66,6 @@ for (const lang of LANGUAGES) {
   });
 }
 
-// generate-pdf.mjs's sectionKey() strips emphasis markers before its lookup,
-// so an italic title is the same section there and here.
 test('an emphasized title reads as the plain one, as in the PDF build', () => {
   for (const heading of ['*Kenntnisse*', '_Kenntnisse_', '`Kenntnisse`']) {
     assert.equal(sectionKey(heading), 'skills', heading);

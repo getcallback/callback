@@ -3,10 +3,7 @@ import { metricClaims } from '../engine/verify-cv-facts.mjs';
 
 console.log('\nA number about the addressed employer is not a candidate claim');
 
-// A cover letter cites what the employer did ("your team ran four regional
-// sessions in July"). cv.md can never contain that figure, so the gate blocked
-// every letter that showed it had read about the company. The exemption keys on
-// the nearest subject pronoun before the number being second person.
+// A letter cites the employer's own numbers, which cv.md cannot hold: a second person subject exempts them.
 const exempt = [
   ['your team, spelled-out count', 'I read that your team ran four regional sessions in July.', '4 sessions'],
   ['possessive noun', 'Your roadshow ran four regional sessions in July.', '4 sessions'],
@@ -34,8 +31,7 @@ const kept = [
   ['bare "you" as an object', 'I worked with you for 12 years.', '12 years'],
   ['complementizer not introducing "you"', 'I did it because of you for 12 years.', '12 years'],
   ['complementizer not introducing "your"', 'I said that all of your 12 engineers agreed.', '12 engineers'],
-  // Deliberately conservative: "and you" cannot be told from an object ("Sam and
-  // you"), and a wrongly checked number is safer than a wrongly skipped one.
+  // "and you" can be an object, and checking is the safer mistake.
   ['coordinated "and you" stays checked', 'I shipped 4 integrations and you shipped 12 integrations.', '12 integrations'],
   ['"and you" as an object', 'I thanked Sam and you for 12 years.', '12 years'],
 ];
@@ -45,7 +41,6 @@ for (const [label, text, claim] of kept) {
   else fail(`candidate claim "${claim}" slipped past the gate (${label}): ${JSON.stringify([...claims])}`);
 }
 
-// One clause can hold both: each number gets its own verdict.
 const mixed = metricClaims('Your team ran four regional sessions and I have three years of experience.');
 if (!mixed.has('4 sessions') && mixed.has('3 years')) {
   pass('a clause with an employer figure and a personal claim exempts only the first');
@@ -53,8 +48,7 @@ if (!mixed.has('4 sessions') && mixed.has('3 years')) {
   fail(`mixed clause verdict is wrong: ${JSON.stringify([...mixed])}`);
 }
 
-// Scope is the clause: a "your" in a neighbouring clause or sentence must not
-// silence an unrelated personal number.
+// Only within the clause.
 const neighbours = [
   ['sentence', 'I admire your team. I ran four regional sessions in July.'],
   ['clause', 'I admire your team, and ran four regional sessions in July.'],

@@ -1,15 +1,5 @@
-// tests/tracker-relative-override-cwd.test.mjs: a relative CALLBACK_TRACKER
-// names one file, whatever directory the process starts in.
-//
-// docs/DATA_CONTRACT.md → "Tracker Path & Writes": a relative override resolves
-// against the repository root in the CLI scripts and the web UI. Before that
-// held, the CLI resolved it against cwd and the web against <checkout>/web, so
-// the web UI read one tracker while set-status wrote another, with no error.
-//
-// Node and web are checked here from several working directories. The web leg
-// runs the way the web UI runs: web/server.mjs pins cwd to web/ wherever it is
-// launched from, and a deployment outside the checkout names it with
-// CALLBACK_CODE_ROOT.
+// A relative CALLBACK_TRACKER resolves against the repository root, from any cwd, in the CLI and the web
+// (which runs with cwd web/). See "Tracker Path & Writes" in docs/DATA_CONTRACT.md.
 import { pass, fail, ROOT, NODE } from './helpers.mjs';
 import { execFileSync } from 'child_process';
 import { mkdtempSync, rmSync } from 'fs';
@@ -21,8 +11,7 @@ import { canonicalizeTrackerPath } from '../engine/path-resolver.mjs';
 console.log('\nRelative CALLBACK_TRACKER resolves against the checkout from any cwd');
 
 const RELATIVE = 'data/applications.md';
-// Canonical on both sides: the web resolver realpaths, the CLI's rawTrackerPath
-// does not, and a symlinked data/ or checkout ancestor names one file two ways.
+// Canonical on both sides: a symlinked folder names one file two ways.
 const want = canonicalizeTrackerPath(join(ROOT, RELATIVE));
 const elsewhere = mkdtempSync(join(tmpdir(), 'callback-tracker-cwd-'));
 const dataRoot = mkdtempSync(join(tmpdir(), 'callback-tracker-data-'));
@@ -52,8 +41,6 @@ try {
     },
   ];
   for (const { label, got } of cases) {
-    // A relative answer would canonicalize against this process's cwd and could
-    // match by accident, so it fails before any comparison.
     isAbsolute(got) && canonicalizeTrackerPath(got) === want
       ? pass(`${label}: ${RELATIVE} → <checkout>/${RELATIVE}`)
       : fail(`${label}: ${RELATIVE} resolved to ${got}, expected ${want}`);

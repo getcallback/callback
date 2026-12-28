@@ -8,7 +8,6 @@ export class PortalsConfigError extends Error {}
 
 /**
  * Absolute portals.yml path: CALLBACK_PORTALS when set, else <root>/portals.yml.
- * Plain .mjs so the .mjs readers share it with callback.ts.
  *
  * @param {string} root Absolute data root (callbackRoot()).
  * @param {Record<string, string | undefined>} [env]
@@ -27,8 +26,6 @@ export function isMapping(value) {
 }
 
 /**
- * Read portals.yml.
- *
  * @param {string} file
  * @returns {{ doc: Record<string, unknown>, source: string }}
  */
@@ -50,9 +47,7 @@ export function loadPortalsDocument(file) {
   return { doc, source };
 }
 
-/**
- * @typedef {{ name: string, enabled: boolean, host: string }} WatchedCompany
- */
+/** @typedef {{ name: string, enabled: boolean, host: string }} WatchedCompany */
 
 /**
  * The companies in tracked_companies, those that I scan first.

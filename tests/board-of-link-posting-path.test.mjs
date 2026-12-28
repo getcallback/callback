@@ -1,9 +1,4 @@
-// tests/board-of-link-posting-path.test.mjs: a Deel, Kula, Darwinbox,
-// Paycom or CareerPuck posting gives its board, not itself.
-//
-// Each of these providers reads a board from part of the URL (a slug, a
-// company id, a client key, a permalink) and ignores the posting path after
-// it, so the posting path must not stay in the board address.
+// The posting path must not stay in the board address.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { atsBoardUrlOf } from '../engine/lib/board-of-link.mjs';
@@ -15,7 +10,6 @@ import paycom from '../engine/providers/paycom.mjs';
 
 const PAYCOM_KEY = '0123456789ABCDEF0123456789ABCDEF';
 
-// [vendor, provider, two postings on one board, the board]
 const CASES = [
   ['deel', deel, [
     'https://jobs.deel.com/acme/job-details/a1b2c3/overview',
@@ -43,7 +37,6 @@ test('a posting gives the board the provider reads from it', () => {
   for (const [vendor, provider, postings, page] of CASES) {
     for (const link of postings) {
       assert.equal(atsBoardUrlOf(link), page, link);
-      // The provider reads the same board from this address as from the posting.
       const board = provider.detect({ careers_url: page });
       assert.ok(board, `${vendor} provider reads ${page}`);
       assert.deepEqual(board, provider.detect({ careers_url: link }), link);

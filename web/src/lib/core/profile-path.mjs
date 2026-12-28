@@ -16,7 +16,7 @@ export function getProfilePath(root, { env = process.env } = {}) {
 }
 
 /**
- * Preserve the web's selected profile when a core child runs from the checkout.
+ * A core child runs in the checkout, where a relative override would lead to another file.
  * @param {string} root Absolute data root.
  * @param {NodeJS.ProcessEnv} [env]
  * @returns {NodeJS.ProcessEnv}

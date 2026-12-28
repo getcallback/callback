@@ -1,26 +1,5 @@
-// tests/scan-ats-full-outage-checkpoint.test.mjs — a sweep stopped by the
-// resolver circuit breaker must LEAVE its checkpoint on disk, and leave it
-// pointing at where the sweep actually stopped.
-//
-// The end of main() deletes the checkpoint unconditionally ("sweep completed —
-// the checkpoint's job is done"), and the outage `break` falls straight into
-// that exit path, so the stop deliberately designed to be resumable destroyed
-// the only file `--resume` reads.
-//
-// Driven end-to-end in a child process rather than against an exported helper:
-// the bug is not in any single function but in the interaction between the
-// breaker, the checkpoint writer, and the exit path, and only a whole run
-// exercises all three. The child runs against a sandbox data root — pointed at
-// by CALLBACK_ROOT, since scan-ats-full.mjs's paths follow the data root
-// rather than the cwd — with a stubbed `dns.lookup`, so no network is
-// involved and the resolver's behaviour is exact:
-//
-//   EAI_AGAIN  — a resolver-level failure; trips the breaker  → checkpoint kept
-//   ENOTFOUND  — NXDOMAIN, an ordinary dead board; no outage  → checkpoint deleted
-//
-// The ENOTFOUND arm is load-bearing. Without it a fix that simply never
-// deleted the checkpoint would pass, and every clean sweep would leave a stale
-// file behind that makes the next run warn and demand --resume.
+// A sweep that the resolver stops (EAI_AGAIN) must keep its checkpoint for a resume, and one that ends normally
+// (ENOTFOUND: dead boards) must delete it. The whole run goes with a stubbed dns.lookup.
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
@@ -29,29 +8,21 @@ import { pass, fail, run, formatRunFailure, lastRunFailure, NODE, ROOT } from '.
 
 console.log('\nscan-ats-full — a resolver-outage stop keeps its checkpoint');
 
-// Comfortably above RESOLVER_FAILURE_LIMIT (50) so the breaker trips with
-// companies still unscanned, and comfortably below CHECKPOINT_EVERY (500) so
-// the periodic checkpoint writer never fires. Any checkpoint on disk at the
-// end of the outage arm therefore came from the outage path itself.
+// Above RESOLVER_FAILURE_LIMIT (50) and below CHECKPOINT_EVERY (500), so only the outage path writes one.
 const COMPANIES = 120;
 const CHECKPOINT_REL = join('data', 'cache', 'ats-full-checkpoint.json');
 
 /**
- * Build a sandbox cwd holding everything a greenhouse-only sweep reads, plus
- * the launcher that stubs DNS before scan-ats-full.mjs loads.
+ * A data root with a script that stubs DNS and then starts the sweep.
  *
  * @returns {string} Sandbox directory.
  */
 function makeSandbox() {
-  // Laid out exactly like a real data root — portals.yml at the top,
-  // data/cache/ beneath it — because that is what it is handed to the child as.
   const dir = mkdtempSync(join(tmpdir(), 'callback-outage-'));
-  // Minimal portals.yml: main() exits early without one. The filters never
-  // matter here — no board is reachable, so no posting reaches them.
+  // main() exits early without a portals.yml.
   writeFileSync(join(dir, 'portals.yml'), 'title_filter:\n  positive:\n    - director\n', 'utf-8');
 
-  // A fresh dataset cache means loadCompanyList() returns these slugs instead
-  // of downloading the real 8k-company directory.
+  // A fresh dataset cache, so no download.
   mkdirSync(join(dir, 'data', 'cache', 'ats-companies'), { recursive: true });
   writeFileSync(
     join(dir, 'data', 'cache', 'ats-companies', 'greenhouse.json'),
@@ -59,20 +30,11 @@ function makeSandbox() {
     'utf-8',
   );
 
-  // Launcher: patch dns.lookup, then import the scanner. engine/providers/_dns-cache.mjs
-  // captures the real lookup at ITS import time and net.connect reads
-  // dns.lookup at call time, so patching first makes the stub the resolver for
-  // the whole run. Overwriting argv[1] is what makes scan-ats-full.mjs's
-  // "invoked directly?" guard fire under an importing parent — preferred over
-  // a --import preload so the test runs on any Node the project supports.
+  // dns.lookup is patched before the import: _dns-cache.mjs captures it then. argv[1] makes the scanner's
+  // "invoked directly?" check pass, without the --import flag that older Node lacks.
   const scanUrl = pathToFileURL(join(ROOT, 'engine/scan-ats-full.mjs')).href;
-  //
-  // Every lookup fails, so every board spends the provider's retry backoff
-  // (engine/providers/_http.mjs RETRY_DEFAULTS: two waits of about 0.5 s and 1 s)
-  // before it counts as failed. The checks below are about the breaker and the
-  // checkpoint, not about how long a retry waits, so the launcher runs those
-  // short waits at once. Longer timers (the board watchdog, the exit
-  // backstop) keep their real delay.
+  // Every lookup fails, so every board would wait between its tries (RETRY_DEFAULTS in engine/providers/_http.mjs). Those
+  // waits run at once, and longer timers keep their real delay.
   writeFileSync(join(dir, 'launch.mjs'), `
 const realSetTimeout = globalThis.setTimeout;
 globalThis.setTimeout = (fn, ms, ...args) => realSetTimeout(fn, ms < 2000 ? 0 : ms, ...args);
@@ -93,8 +55,6 @@ await import(${JSON.stringify(scanUrl)});
 }
 
 /**
- * Run one sandboxed sweep to completion.
- *
  * @param {string} dir - Sandbox directory.
  * @param {string} dnsCode - Error code every dns.lookup call fails with.
  * @param {string[]} [extraArgs=[]] - Additional scanner flags.
@@ -103,11 +63,8 @@ await import(${JSON.stringify(scanUrl)});
 function sweep(dir, dnsCode, extraArgs = []) {
   return run(NODE, [join(dir, 'launch.mjs'), '--ats', 'greenhouse', '--json', ...extraArgs], {
     cwd: dir,
-    // Pacing would only add wall-clock time to a run whose every lookup fails.
-    // CALLBACK_ROOT is what actually isolates this sweep: cwd stays pinned too,
-    // so a path that quietly went back to following the shell would still be
-    // caught by tests/scan-data-paths-under-data-root.test.mjs rather than
-    // silently reading this fixture through the other route.
+    // CALLBACK_ROOT isolates the sweep. cwd is pinned too, so a path that follows the shell again is still
+    // caught by scan-data-paths-under-data-root.test.mjs.
     env: {
       ...process.env,
       CALLBACK_ROOT: dir,
@@ -119,7 +76,6 @@ function sweep(dir, dnsCode, extraArgs = []) {
   });
 }
 
-// --- a resolver outage leaves a resumable checkpoint, and the next run uses it ---
 {
   const dir = makeSandbox();
   try {
@@ -132,10 +88,8 @@ function sweep(dir, dnsCode, extraArgs = []) {
       fail('a resolver-outage stop deleted its own checkpoint — the next run has nothing to read');
     } else {
       const cp = JSON.parse(readFileSync(cpPath, 'utf-8'));
-      // The source must NOT be marked complete, or a resume skips the rest of it.
       const incomplete = !(cp.completedSources || []).includes('greenhouse');
-      // resumeAt is parallelEach's lowest unfinished index: everything below it
-      // is done, so a resumed run neither skips nor redoes completed boards.
+      // resumeAt is the lowest unfinished index: everything below it is done.
       const at = cp.current?.resumeAt;
       const usable = cp.current?.name === 'greenhouse'
         && Number.isInteger(at) && at > 0 && at < COMPANIES;
@@ -145,12 +99,7 @@ function sweep(dir, dnsCode, extraArgs = []) {
       } else {
         fail(`outage checkpoint unusable: incomplete=${incomplete} current=${JSON.stringify(cp.current)}`);
       }
-      // The interrupted run's own report must agree with what it checkpointed.
-      // greenhouse starts at offset 0 here, so every board below resumeAt was
-      // attempted and none above it was: the count it reports, the count it
-      // stored, and the resume point are all the same number. A counter left at
-      // the full slice shows up as companiesScanned > resumeAt — unattempted
-      // boards reported as scanned, and double-counted again on resume.
+      // greenhouse starts at offset 0, so the reported count, the stored count and resumeAt are one number.
       const result = JSON.parse(out);
       const stored = cp.counters?.totalCompaniesScanned;
       if (result.companiesScanned === at && stored === at) {
@@ -159,9 +108,6 @@ function sweep(dir, dnsCode, extraArgs = []) {
         fail(`interrupted counters disagree: companiesScanned=${result.companiesScanned} checkpoint=${stored} resumeAt=${at}`);
       }
 
-      // A caller that reads only the JSON (the web UI does) must be able to
-      // tell a resumable stop from a finished sweep without stat'ing the
-      // checkpoint file itself.
       if (result.stoppedByOutage === true && result.outageCheckpointWritten === true) {
         pass('--json reports the run as stopped by the resolver breaker, with a checkpoint written');
       } else {
@@ -169,10 +115,7 @@ function sweep(dir, dnsCode, extraArgs = []) {
       }
     }
 
-    // The point of keeping the file: a resume finishes the source, and the
-    // company count comes out at COMPANIES rather than COMPANIES + resumeAt.
-    // A checkpoint that stored the full slice instead of the attempted part
-    // would double-count the portion the first run completed.
+    // A resume must count COMPANIES, not COMPANIES + resumeAt.
     if (resumeAt !== null) {
       const resumed = sweep(dir, 'ENOTFOUND', ['--resume-if-compatible']);
       if (resumed === null) {
@@ -182,8 +125,7 @@ function sweep(dir, dnsCode, extraArgs = []) {
         if (!wasResumed || companiesScanned !== COMPANIES) {
           fail(`resumed run miscounted: resumed=${wasResumed} companiesScanned=${companiesScanned}, expected ${COMPANIES}`);
         } else if (existsSync(cpPath)) {
-          // The clean-sweep case below never reads a checkpoint, so it cannot
-          // catch a cleanup that only fails on the resume path.
+          // A cleanup can fail on the resume path alone.
           fail('a completed resumed sweep left its checkpoint behind');
         } else {
           pass(`a resume continues the stopped source (${companiesScanned} scanned across both runs, no double count)`);
@@ -195,7 +137,6 @@ function sweep(dir, dnsCode, extraArgs = []) {
   }
 }
 
-// --- a sweep that merely hit dead boards still cleans up after itself ---
 {
   const dir = makeSandbox();
   try {
@@ -216,7 +157,6 @@ function sweep(dir, dnsCode, extraArgs = []) {
   }
 }
 
-// --- retired boards are reported separately, not as scanned companies ---
 {
   const dir = makeSandbox();
   try {
@@ -241,13 +181,9 @@ function sweep(dir, dnsCode, extraArgs = []) {
   }
 }
 
-// --- dead-board cache failures do not discard the sweep ---
 {
   const dir = makeSandbox();
   try {
-    // Force saveDeadBoards() to fail at its temporary-file write. The scanner
-    // should keep its matches and summary even when this optional cache cannot
-    // be persisted.
     mkdirSync(join(dir, 'data', 'dead-boards.tsv.tmp'));
     const out = sweep(dir, 'ENOTFOUND');
     if (out === null) {

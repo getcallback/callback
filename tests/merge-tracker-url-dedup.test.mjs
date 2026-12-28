@@ -1,10 +1,4 @@
-// tests/merge-tracker-url-dedup.test.mjs — URL-keyed deterministic dedup.
-//
-// Drives the REAL merge-tracker.mjs CLI end-to-end against a temp tracker via
-// the CALLBACK_TRACKER / CALLBACK_ADDITIONS env hooks — the merge path is
-// where the bug lived, so asserting on the resulting tracker rows is what
-// actually proves the fix. normalizeUrl's own unit cases live in
-// tests/url-key.test.mjs.
+// Guards URL-keyed dedup, through the real merge-tracker.mjs CLI.
 import { ADDITION_LABELS, pass, fail } from './helpers.mjs';
 import assert from 'node:assert';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
@@ -12,15 +6,12 @@ import { join, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-// The written cell is a markdown link; the KEY is its href, so the
-// assertions below read the href and check the rendering separately.
 import { extractCellUrl, extractReqNumber } from '../engine/tracker-parse.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const MERGE = join(HERE, '..', 'engine/merge-tracker.mjs');
 const ok = (name, fn) => { try { fn(); pass(name); } catch (e) { fail(`${name} — ${e.message}`); } };
 
-// ───────────────────────── merge-tracker (integration) ─────────────────────────
 const HEADER = '| # | Date | Company | Role | Score | Status | PDF | Report | Notes | URL |';
 const SEP = '|---|---|---|---|---|---|---|---|---|---|';
 
@@ -42,8 +33,7 @@ function addTsv(env, name, cols) {
   writeFileSync(join(env.addDir, name), ADDITION_LABELS + cols.join('\t'));
 }
 function runMerge(env, args = []) {
-  // Pin the data root to the fixture and drop every other CALLBACK_* override,
-  // the way merge-tracker-cli-roots.test.mjs does.
+  // Drop every other CALLBACK_* override.
   const childEnv = {
     ...process.env,
     CALLBACK_ROOT: env.base,
@@ -52,25 +42,18 @@ function runMerge(env, args = []) {
   };
   delete childEnv.CALLBACK_DATA_DIR;
   delete childEnv.CALLBACK_CODE_ROOT;
-  // The shipped aggregator list decides whether a pair is one posting on two
-  // boards; a developer's override without a board these cases name splits them.
+  // A developer's own aggregator list could split the pairs these cases name.
   delete childEnv.CALLBACK_AGGREGATOR_DOMAINS;
-  // CSV-import mode turns off the fuzzy company+title tier these cases test.
+  // CSV-import mode turns off the fuzzy company+title tier.
   return execFileSync('node', [MERGE, ...args], { encoding: 'utf-8', env: childEnv });
 }
 function trackerRows(env) {
-  // Exclude the markdown separator PRECISELY (not any `---`) so rows whose URL
-  // contains `---` (Workday slugs) are counted — same bug class as the merge.
+  // Not any `---`: a Workday URL can contain it.
   return readFileSync(env.tracker, 'utf-8').split('\n').filter(l => l.startsWith('|') && !/^\|[\s|:-]+\|\s*$/.test(l) && !/^\|\s*#\s*\|/.test(l));
 }
-// Read the URL cell EXACTLY rather than substring-matching the row. A
-// `row.includes(url)` assertion passes when the URL lands in any column — the
-// Notes cell, say — so it cannot tell "the key was written" from "the key ended
-// up somewhere else". Comparing the parsed cell is what these tests actually
-// mean, and it is also what stops CodeQL flagging the URL-substring pattern.
+// The cell itself: a substring of the row would also match a URL in Notes.
 function urlCell(row) {
   const cells = row.split('|').map(s => s.trim());
-  // split() yields a leading and trailing empty from the surrounding pipes.
   return cells[cells.length - 2] ?? '';
 }
 /** The posting URL the row keys on, whichever form the cell is written in. */
@@ -87,7 +70,6 @@ ok('THE BUG: two distinct same-company roles with different URLs stay two rows',
     writeTracker(env, [
       '| 1 | 2026-06-01 | Google | Strategy and Operations Lead | 3.8/5 | Evaluated | ❌ | [1](reports/1-google-2026-06-01.md) | n | https://www.google.com/about/careers/applications/jobs/results/111-strategy-and-operations-lead |',
     ]);
-    // different posting (gTech), fuzzy-matches "strategy operations" but different URL
     addTsv(env, '2-google.tsv', ['2', '2026-06-25', 'Google', 'Strategy and Operations Senior Associate, gTech Ads', 'Evaluated', '3.9/5', '❌', '[2](reports/2-google-2026-06-25.md)', 'n', 'https://www.google.com/about/careers/applications/jobs/results/222-gtech-ads']);
     runMerge(env);
     const rows = trackerRows(env);
@@ -105,13 +87,9 @@ ok('a NEW row is written WITH its URL (the key must exist to ever match)', () =>
     const rows = trackerRows(env);
     assert.equal(rows.length, 1);
     assert.equal(urlHref(rows[0]), url, 'new row carries its posting URL');
-    // ...and carries it as a labelled link rather than a bare 141-char
-    // URL. The label is derived, so it is asserted exactly: a hand-rolled one
-    // could contain a pipe and shift every later column.
+    // The label is exact: a hand-rolled one could hold a pipe and shift the columns.
     assert.equal(urlCell(rows[0]), `[greenhouse](${url})`, 'new row renders the URL as a labelled markdown link');
 
-    // …and the key is live immediately: a second TSV for a DIFFERENT posting at
-    // the same company, with a fuzzy-matching title, must not collapse into it.
     addTsv(env, '2-acme.tsv', ['2', '2026-06-26', 'Acme', 'Corporate Strategy Manager, Growth', 'Evaluated', '4.2/5', '❌', '[2](reports/2-acme.md)', 'n', 'https://boards.greenhouse.io/acme/jobs/9002']);
     runMerge(env);
     assert.equal(trackerRows(env).length, 2, 'Pass 0 keeps the two postings apart on the very next run');
@@ -125,16 +103,12 @@ ok('THE REGRESSION: a 9-col re-eval UPDATES a URL-bearing row, never duplicates 
     writeTracker(env, [
       `| 1 | 2026-06-01 | Acme | Strategy Manager | 4.0/5 | Applied | ✅ | [1](reports/1-acme.md) | n | ${url} |`,
     ]);
-    // The DOCUMENTED nine-column TSV: no url field at all. An absent key must
-    // not read as "different posting" — same report number, same company.
+    // No url field at all: an absent key is not a different posting.
     addTsv(env, '1-acme.tsv', ['1', '2026-06-20', 'Acme', 'Strategy Manager', 'Applied', '4.4/5', '✅', '[1](reports/1-acme.md)', 're-eval']);
     runMerge(env);
     const rows = trackerRows(env);
     assert.equal(rows.length, 1, `expected the row to be UPDATED, got ${rows.length} rows (duplicate)`);
     assert.ok(rows[0].includes('4.4/5'), 're-eval score written through');
-    // The row was written in the earlier bare form and the addition carries
-    // no url at all: the key must survive both the missing field and the cell's
-    // change of form.
     assert.equal(urlHref(rows[0]), url, 'the row kept its key');
   } finally { cleanup(env); }
 });
@@ -145,8 +119,7 @@ ok('a placeholder **URL:** never becomes a key (no cross-company collapse)', () 
     writeTracker(env, []);
     addTsv(env, '1-acme.tsv', ['1', '2026-06-01', 'Acme', 'Strategy Manager', 'Evaluated', '4.0/5', '❌', '[1](reports/1-acme.md)', 'n']);
     addTsv(env, '2-globex.tsv', ['2', '2026-06-02', 'Globex', 'Finance Lead', 'Evaluated', '3.9/5', '❌', '[2](reports/2-globex.md)', 'n']);
-    // One report has an EMPTY header (the \s* bug captured the next line), the
-    // other a legitimate recruiter-sourced placeholder.
+    // One empty header, one placeholder.
     writeFileSync(join(env.reportsDir, '1-acme.md'), '**Score:** 4.0/5\n**URL:**\n**Legitimacy:** verified\n');
     writeFileSync(join(env.reportsDir, '2-globex.md'), '**Score:** 3.9/5\n**URL:** N/A\n**Legitimacy:** verified\n');
     runMerge(env);
@@ -178,11 +151,7 @@ ok('an update keeps the URL cell (key survives a re-eval)', () => {
 ok('control: same two WITHOUT urls collapse (legacy fuzzy fallback)', () => {
   const env = makeEnv();
   try {
-    // The pair must be one roleFuzzyMatch STILL considers the same opening.
-    // Upstream tightened the matcher: the original pair here
-    // ("…Lead" vs "…Senior Associate gTech") matched at v1.14 and correctly
-    // does not at v1.21, so it no longer exercises the fuzzy fallback. An
-    // ampersand/word variant of one title does.
+    // A pair roleFuzzyMatch still counts as the same opening.
     writeTracker(env, [
       '| 1 | 2026-06-01 | Google | Strategy and Operations Lead | 3.8/5 | Evaluated | ❌ | [1](reports/1-google.md) | n |  |',
     ]);
@@ -250,16 +219,6 @@ ok('9-col TSV (no url) still parses + inserts (backward compat)', () => {
   } finally { cleanup(env); }
 });
 
-// NOTE: an earlier revision of this PR also guarded against an unscoreable
-// re-evaluation (N/A → parseScore 0) overwriting a real score on a URL match. That
-// guard is gone, deliberately: the hazard is neither URL-specific nor this
-// PR's. On pristine main an N/A re-eval already overwrites a real score through
-// the report-number tier — an earlier change made re-evals write through in both
-// directions, and parseScore('N/A') is 0, so an absent score is
-// indistinguishable from a downgrade to zero. Fixing that inside the URL branch
-// would have hidden a general bug behind a new key and left the fuzzy tiers
-// exposed. Reported separately instead.
-
 ok('no-URL addition does NOT clobber a URL-bearing row (over-dedup guard)', () => {
   const env = makeEnv();
   try {
@@ -267,7 +226,7 @@ ok('no-URL addition does NOT clobber a URL-bearing row (over-dedup guard)', () =
     writeTracker(env, [
       `| 6 | 2026-06-01 | Stripe | Company Strategy & Operations | 4.0/5 | Applied | ✅ | [6](reports/6-stripe.md) | tracked | ${url} |`,
     ]);
-    // same company+role, but NO url on the addition → must not seize the known posting's row
+    // No URL on the addition must not seize the known posting's row.
     addTsv(env, '7-stripe.tsv', ['7', '2026-06-25', 'Stripe', 'Company Strategy & Operations', 'Evaluated', '4.5/5', '❌', '[7](reports/7-stripe.md)', 'different posting']);
     runMerge(env);
     const rows = trackerRows(env);
@@ -311,13 +270,8 @@ ok('legacy 9-col tracker (no URL column) still merges; URL is dropped, no crash'
   } finally { cleanup(env); }
 });
 
-// ─────────────── aggregator URLs are not requisition identities ───────────────
-//
-// The four cases below are one controlled contrast: same company, same role
-// title, different row and report numbers, so the fuzzy company+role tier is
-// the ONLY tier that can fire and the URL pair is the single variable. An
-// aggregator re-lists a requisition the employer hosts elsewhere, so a mismatch
-// involving one says nothing about whether the rows are the same opening.
+// The next cases change only the URL pair, so the fuzzy company+role tier is the only one
+// that can fire. An aggregator URL is not a requisition identity.
 function mergeTwoWithUrls(existingUrl, additionUrl, existingStatus = 'Evaluated') {
   const env = makeEnv();
   try {
@@ -332,20 +286,13 @@ function mergeTwoWithUrls(existingUrl, additionUrl, existingStatus = 'Evaluated'
   } finally { cleanup(env); }
 }
 
-// A merge is not a row count. `rows.length === 1` alone is satisfied just as
-// well by merge-tracker SKIPPING the addition outright — the one surviving row
-// is then the ORIGINAL, and the case passes while asserting nothing about the
-// behaviour it exists to pin. The addition's own score and report link are what
-// only a real merge can produce, so assert those too. Cells are read by index
-// rather than searched for in the row: `2-acme.md` sitting in the Notes cell
-// would satisfy a row-wide match and mean nothing.
+// A skipped addition also leaves one row, so check the score and report it brought.
 function assertMerged(rows, why) {
   assert.equal(rows.length, 1, `${why}: expected the row to be UPDATED, got ${rows.length} rows (duplicate)`);
   const cells = rows[0].split('|').map(s => s.trim());
   assert.equal(cells[5], '4.1/5',
     `${why}: merged row must carry the ADDITION's score 4.1/5, not the original's 4.0/5 — a skipped addition also leaves exactly one row`);
-  // Substring, not equality: merge-tracker rewrites the link relative to the
-  // tracker's own directory, so this reads `[2](../reports/2-acme.md)` here.
+  // Substring: the link is rewritten relative to the tracker's folder.
   assert.ok(cells[8].includes('2-acme.md'),
     `${why}: merged row must carry the addition's report link 2-acme.md, got ${cells[8]}`);
 }
@@ -364,12 +311,7 @@ ok('aggregator vs employer board: same requisition, stays ONE row', () => {
   assertMerged(rows, 'aggregator vs employer board, same requisition');
 });
 
-// The domains list is only as good as its coverage of the boards this repo
-// actually scans. It named thirteen hosts that no provider emits, so every row
-// arriving through scan then pipeline then evaluate still hit the same bug. These two
-// pin the scanner's own multi-employer boards, keyed on hosts that
-// engine/providers/remoteok.mjs, engine/providers/himalayas.mjs and providers/remotive.mjs
-// really produce.
+// Hosts the providers really emit (remoteok, himalayas, remotive).
 ok('scanner board vs scanner board: one requisition on two of our own boards stays ONE row', () => {
   const rows = mergeTwoWithUrls(
     'https://remoteok.com/remote-jobs/4001',
@@ -454,16 +396,8 @@ ok('UNCHANGED: an addition with no URL cannot claim a row whose posting is known
   assert.equal(rows.length, 2, 'an absent key stays UNKNOWN, so the unkeyed addition inserts');
 });
 
-// ─────────────── a seniority word on one title across two boards ───────────────
-//
-// The aggregator rule above leaves the fuzzy title match as the only evidence
-// for a pair of URLs from two different boards. That match lets "Senior" or
-// "Principal" stand on one title alone, because a repost of one opening often
-// adds or drops it. With the URL unable to say either way, that leniency folded
-// a DIFFERENT posting into the row: the second posting never got a row, its
-// evaluation took over the first row's report link or URL, and it sat under
-// the first row's Discarded or SKIP status. Across two boards the seniority
-// words must agree.
+// Across two boards the seniority words must agree: the URL proves nothing, and folding
+// "Senior" into the other title puts a different posting on that row.
 function mergeTitledPair(existing, addition) {
   const env = makeEnv();
   try {
@@ -477,10 +411,8 @@ function mergeTitledPair(existing, addition) {
   } finally { cleanup(env); }
 }
 
-/** The row numbered `num`, read by its first cell. */
 const rowNumbered = (rows, num) => rows.find(r => r.split('|')[1].trim() === String(num));
 
-/** Two rows, with the original row's score, report and URL left as they were. */
 function assertKeptApart(rows, existingUrl, why) {
   assert.equal(rows.length, 2, `${why}: expected a second row, got ${rows.length} (the addition was folded in)`);
   const original = rowNumbered(rows, 1);
@@ -552,9 +484,7 @@ ok('a row added earlier in the same run is kept apart the same way', () => {
 });
 
 ok('UNCHANGED: one board with no id extractor, "Senior" on one title only, stays ONE row', () => {
-  // Dice has no posting-id rule in url-key.mjs and normalizeUrl keeps `src`, so
-  // these two spellings of one posting differ as keys. They are on ONE board,
-  // so the seniority check for a pair across two boards does not apply.
+  // Dice has no posting-id rule, so these differ as keys. One board: no seniority check.
   const rows = mergeTitledPair(
     { role: 'Senior Technical Account Manager', url: 'https://www.dice.com/job-detail/acme-tam-0001' },
     { role: 'Technical Account Manager', url: 'https://www.dice.com/job-detail/acme-tam-0001?src=32' });
@@ -563,8 +493,7 @@ ok('UNCHANGED: one board with no id extractor, "Senior" on one title only, stays
 
 ok('UNCHANGED: one LinkedIn job id with "Senior" on one title only stays ONE row', () => {
   const rows = mergeTitledPair(
-    // Seven digits: a shorter number after a slug reads as a year, not a job id
-    // (engine/lib/linkedin-url.mjs).
+    // Seven digits: a shorter number after a slug reads as a year (linkedin-url.mjs).
     { role: 'Senior Technical Account Manager', url: 'https://www.linkedin.com/jobs/view/4000001' },
     { role: 'Technical Account Manager', url: 'https://www.linkedin.com/jobs/view/senior-technical-account-manager-at-acme-4000001' });
   assertMerged(rows, 'the same aggregator id proves one posting');
@@ -576,12 +505,7 @@ ok('a row with no URL takes a posting with an equal title, and "Senior" on one t
   assert.equal(merged('Technical Account Manager').length, 2, 'an unkeyed row has no URL pair to compare, so the title decides');
 });
 
-// ─────────────── which URL the merged row keys on ───────────────
-//
-// The cases above prove WHETHER an aggregator sighting merges. These pin which
-// URL the merged row is left keyed on. The employer URL is canonical, so an
-// aggregator sighting of an employer-keyed row must not take over the URL cell:
-// it goes to Notes, and the employer URL stays the dedup key.
+// The employer URL stays the row's key; an aggregator sighting goes to Notes.
 const notesCell = (row) => row.split('|').map(s => s.trim())[9];
 
 ok('THE BUG: an aggregator sighting keeps the employer URL as the key', () => {
@@ -596,9 +520,7 @@ ok('THE BUG: an aggregator sighting keeps the employer URL as the key', () => {
 });
 
 ok('WHY IT MATTERS: after a sighting, a different employer opening still gets its own row', () => {
-  // Re-keyed on LinkedIn, the Applied row reads as UNKNOWN against any employer
-  // URL, so a second opening with the same title fuzzy-matched it and rewrote
-  // its score, report and URL to the other job, still marked Applied.
+  // Keyed on LinkedIn, the Applied row would fuzzy-match a second opening and take its data.
   const env = makeEnv();
   try {
     writeTracker(env, [
@@ -639,8 +561,7 @@ ok('an empty URL cell keeps the employer URL from the row\'s report', () => {
     runMerge(env);
     const rows = trackerRows(env);
     assertMerged(rows, 'report-keyed row, aggregator sighting');
-    // The update replaces the report link, so without this the employer URL
-    // the row keyed on through report 1 would be gone from the row entirely.
+    // The update replaces the report link, the only other place the employer URL was.
     assert.equal(urlHref(rows[0]), employer, 'the report\'s employer URL is written into the cell');
   } finally { cleanup(env); }
 });
@@ -667,9 +588,7 @@ ok('a repeated aggregator sighting is recorded in Notes once', () => {
 });
 
 ok('a sighting already in a Re-eval clause is not noted again', () => {
-  // mergeNotes() writes an addition's own Notes as `Re-eval {date} (…): {text}`.
-  // When that text is the sighting clause, it is already recorded: in the same
-  // update, and in every later one.
+  // An addition whose own note is the sighting clause must be recorded once.
   const env = makeEnv();
   try {
     const aggregator = 'https://www.linkedin.com/jobs/view/4001';
@@ -695,8 +614,7 @@ ok('a sighting already in a Re-eval clause is not noted again', () => {
 });
 
 ok('a sighting is recorded even when an earlier noted URL contains it', () => {
-  // Notes are compared by clause, not substring: `…/jobs/view/4001` is inside
-  // `…/jobs/view/40010`, and the two are different listings.
+  // By clause: `…/view/4001` is a substring of `…/view/40010`.
   const env = makeEnv();
   try {
     const noted = 'https://www.linkedin.com/jobs/view/40010';
@@ -717,11 +635,7 @@ ok('a sighting is recorded even when an earlier noted URL contains it', () => {
 });
 
 ok('a sighting URL that reads as a req number is noted by host, not planted as a req', () => {
-  // LinkedIn builds its slug from the posting title, so a "Jr." title yields
-  // `/jobs/view/jr-…-4001`, which extractReqNumber() reads as the label `jr`
-  // followed by an id. Planted in Notes, it would become this row's req number
-  // and block every later fuzzy match against an addition carrying a real one.
-  // (The slug's title need not match the TSV role: matching reads the role cell.)
+  // A "Jr." slug reads as req number `jr…` and would block later fuzzy matches.
   const aggregator = 'https://www.linkedin.com/jobs/view/jr-data-analyst-at-acme-4001';
   assert.ok(extractReqNumber(`Also listed at ${aggregator}`), 'precondition: the full URL reads as a req number');
   const rows = mergeTwoWithUrls('https://boards.greenhouse.io/acme/jobs/7001', aggregator);
@@ -732,8 +646,7 @@ ok('a sighting URL that reads as a req number is noted by host, not planted as a
 });
 
 ok('a sighting whose host also reads as a req number is noted without the host', () => {
-  // `jobg8.com` reads as the label `job` followed by the id `g8`, so naming the
-  // host would plant the same req number the host-only fallback above avoids.
+  // `jobg8.com` reads as req number `g8`.
   const aggregator = 'https://www.jobg8.com/jobs/4001';
   assert.ok(extractReqNumber('Also listed at www.jobg8.com'), 'precondition: the host reads as a req number');
   const rows = mergeTwoWithUrls('https://boards.greenhouse.io/acme/jobs/7001', aggregator);
@@ -743,15 +656,8 @@ ok('a sighting whose host also reads as a req number is noted without the host',
   assert.equal(extractReqNumber(notesCell(rows[0])), null, 'Notes carry no req number');
 });
 
-// ─────────────── …but the POSTING ID on one aggregator still is ───────────────
-//
-// "Aggregator on either side → unknown" was too coarse. Two DIFFERENT job IDs
-// on the SAME aggregator are not two spellings of one requisition: they are two
-// requisitions, and folding them rewrites an Applied row's URL to a posting the
-// user never applied to and orphans the report it was applied from — the silent,
-// unrecoverable direction merge-tracker exists to avoid. So the evidence is the
-// extracted posting ID, not the host: same ID (or none extractable) stays
-// UNKNOWN and the fuzzy tier decides, preserving an earlier change.
+// Two different posting ids on one aggregator are two requisitions. The same id, or none,
+// is left to the fuzzy tier.
 
 ok('THE OVER-MERGE: two different LinkedIn job IDs stay TWO rows, Applied row intact', () => {
   const rows = mergeTwoWithUrls(
@@ -786,8 +692,6 @@ ok('uk. vs www. host variants of ONE Indeed posting still collapse to ONE row', 
 });
 
 ok('two Himalayas postings at one company stay TWO rows, Applied row intact', () => {
-  // The scanner path: engine/providers/himalayas.mjs emits applicationLink (utm param
-  // included). Two different job slugs are two postings, however close the titles.
   const rows = mergeTwoWithUrls(
     'https://himalayas.app/companies/acme/jobs/director-of-marketing?utm_source=api',
     'https://himalayas.app/companies/acme/jobs/director-of-marketing-emea?utm_source=api', 'Applied');
@@ -814,8 +718,7 @@ ok('two Jobicy job ids stay TWO rows; one id stays ONE row', () => {
 });
 
 ok('two builtin.com job ids stay TWO rows; one id stays ONE row', () => {
-  // The national site puts the job id last, as the city sites do. Before it had
-  // an id rule, two requisitions at one title folded into one tracker row.
+  // The national site puts the job id last.
   assert.equal(mergeTwoWithUrls(
     'https://builtin.com/job/senior-customer-success-manager/3300392',
     'https://builtin.com/job/senior-customer-success-manager/3300417').length, 2, 'two job ids are two postings');
@@ -825,31 +728,16 @@ ok('two builtin.com job ids stay TWO rows; one id stays ONE row', () => {
 });
 
 ok('KNOWN LIMITATION: an unmapped aggregator id shape over-merges two requisitions', () => {
-  // This pins today's behaviour; it does not endorse it. JV_1 and JV_2 are two
-  // DIFFERENT listings, and with no extractable id they fold into ONE row — the
-  // over-merge direction, which loses the second posting. It is accepted here
-  // only because the alternative available today is a guessed regex, whose own
-  // failure mode is splitting one posting into two rows: the outcome the
-  // cross-host gate was rejected for. url-key.mjs extracts only ids it can
-  // point at a verified shape for, so the fix is a verified Glassdoor shape,
-  // and the workaround meanwhile is the req-id-in-notes rule. Pinned so
-  // that adding that shape is a deliberate change with a failing test behind it
-  // rather than a silent behavioural flip.
+  // Pins today's behaviour, not a wish: with no verified id shape JV_1 and JV_2 fold into
+  // one row. A guessed pattern could split one posting in two instead.
   const rows = mergeTwoWithUrls(
     'https://www.glassdoor.com/job-listing/director-of-marketing-acme-JV_1.htm',
     'https://www.glassdoor.com/job-listing/director-of-marketing-acme-JV_2.htm');
   assertMerged(rows, 'no id rule for this board yet → fuzzy tier still decides');
 });
 
-// ─────────────── a language param on one URL of a pair ───────────────
-//
-// An ATS that serves every language version of one posting at one URL tells
-// them apart by a param (Recruitee `?lang=`, Personio `?language=`). The bare
-// URL is the posting's default version, whose language it does not say. So a
-// bare URL against one with a param is not proof of two postings — the report
-// tiers still match across it — but not proof of one either, so the fuzzy
-// company+role tier stays blocked. Two known, different languages are two
-// language versions and stay two rows.
+// A language param (Recruitee `?lang=`, Personio `?language=`): the bare URL's language is
+// unknown, so only the report tiers may match it. Two different languages stay two rows.
 
 ok('a SKIPped bare row does not swallow a new evaluation of the English version', () => {
   const rows = mergeTwoWithUrls(
@@ -902,8 +790,7 @@ ok('a re-evaluation of the same report updates the row across bare URL vs ?lang=
 ok('row with `---` in its URL (Workday slug) stays visible to dedup', () => {
   const env = makeEnv();
   try {
-    // Workday URLs encode `&`/spaces as `--`/`---`; the merge must not mistake
-    // such a data row for the markdown separator and drop it from existingApps.
+    // Workday URLs encode `&` and spaces as `--` and `---`: not the table separator.
     const url = 'https://snapchat.wd1.myworkdayjobs.com/snap/job/LA/Senior-Specialist--Product-Strategy---Operations_R1';
     writeTracker(env, [
       `| 20 | 2026-06-01 | Snap | Senior Specialist, Product S&O | 3.0/5 | Evaluated | ❌ | [20](reports/20-snap.md) | n | ${url} |`,
@@ -916,11 +803,7 @@ ok('row with `---` in its URL (Workday slug) stays visible to dedup', () => {
   } finally { cleanup(env); }
 });
 
-// normalizeUrl drops a fragment that is not a recognized posting
-// route, so two hash-routed postings on one board key to the same host root.
-// Pass 0 read that shared key as one posting, and a new evaluation renamed and
-// relinked the existing row, Applied included, to a different job. A key that
-// lost a fragment, or is an index page, now needs the role to agree as well.
+// A dropped fragment leaves two hash-routed postings the same key, so the role must agree.
 const roleCell = (row) => row.split('|').map(s => s.trim())[4];
 const statusCell = (row) => row.split('|').map(s => s.trim())[6];
 const reportCell = (row) => row.split('|').map(s => s.trim())[8];

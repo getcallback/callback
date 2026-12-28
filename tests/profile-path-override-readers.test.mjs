@@ -1,23 +1,7 @@
-// tests/profile-path-override-readers.test.mjs — the core .mjs readers of
-// config/profile.yml follow CALLBACK_PROFILE, and fall back to the data root, not
-// the cwd. The web app has its own helper and test; the mode prompts
-// that tell an agent to read config/profile.yml are outside it.
-// batch/batch-runner.sh is covered by tests/batch-runner-profile-override.test.mjs.
-//
-// tests/profile-path-override.test.mjs pins the resolver. This file runs the REAL modules that used to build the data-root
-// path themselves, because "the resolver is correct" says nothing about whether
-// each module calls it.
-//
-// How a module is observed: it runs in a child process with a preload that
-// records every profile.yml path the child touches (existsSync / statSync /
-// readFileSync / fs.promises, which is how every reader here opens the file).
-// The data root holds profile A; CALLBACK_PROFILE names profile B; the cwd is
-// a third, empty directory. The assertion is on the SET of paths touched:
-//   - override set   -> exactly {B}. Any module still on the data-root path adds A.
-//   - override unset -> exactly {A}. Any module still on a cwd-relative path
-//                       touches the decoy cwd instead of the data root.
-// Recording the set, rather than stopping at the first hit, is what catches a
-// module that reads the right file at one site and the wrong one at another.
+// tests/profile-path-override-readers.test.mjs: the real readers of config/profile.yml follow
+// CALLBACK_PROFILE, and else the data root, not the cwd. Each runs in a child with a preload that
+// records every profile.yml path touched, so reading the right file in one place and a wrong one
+// in another fails.
 import { pass, fail, rmSync, ROOT, NODE } from './helpers.mjs';
 import { spawn, spawnSync } from 'child_process';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, realpathSync } from 'fs';
@@ -63,8 +47,7 @@ writeFileSync(join(scratch, 'payload.json'), JSON.stringify({
   certifications: [], skills: [{ category: 'Tools', items: ['Node.js'] }],
 }), 'utf-8');
 
-// The preload. Appends one line per profile.yml path a child touches; it never
-// changes what the child sees.
+// The preload only records.
 const tracer = join(scratch, 'trace-profile-reads.mjs');
 writeFileSync(tracer, `
 import fs from 'node:fs';
@@ -132,9 +115,7 @@ const module = (file) => pathToFileURL(join(ROOT, file)).href;
 const inline = (code) => ['--input-type=module', '-e', code];
 const cli = (file, ...args) => [join(ROOT, file), ...args];
 
-// [class, label, argv]
 const SUBJECTS = [
-  // pdf / cv builders
   ['builders', 'generate-pdf.mjs (single document)', cli('engine/generate-pdf.mjs', join(dataRoot, 'input.html'), join(dataRoot, 'output', 'single.pdf'))],
   ['builders', 'generate-pdf.mjs (injectPrintPageCss, no format)', inline(`const m = await import(${JSON.stringify(module('engine/generate-pdf.mjs'))}); m.injectPrintPageCss('<html><head></head><body></body></html>');`)],
   ['builders', 'engine/build-cv-html.mjs', cli('engine/build-cv-html.mjs', join(scratch, 'payload.json'), join(scratch, 'out.html'))],
@@ -155,18 +136,14 @@ try {
       : failOnce(`${group}: ${label} touched ${JSON.stringify(fallback.paths.map((p) => p.replace(scratch, '<scratch>')))} with the override unset; expected only <scratch>/data-root/config/profile.yml (exit ${fallback.code})`);
   }
 
-  // The preload's fetch guard is what keeps the evaluator children offline.
+  // The preload's fetch guard keeps the evaluators offline.
   const blocked = await touched(inline("try { await fetch('https://example.com/'); console.log('REACHED'); } catch (e) { console.log(String(e.message)); }"), { override: false });
   /offline test: blocked https:\/\/example\.com/.test(blocked.out) && !/REACHED/.test(blocked.out)
     ? pass('the test preload blocks a request to a non-loopback host')
     : failOnce(`the test preload let a non-loopback request through: ${blocked.out.slice(0, 120)}`);
 
-  // generate-pdf's renderHtmlToPdf: a caller that names its own workspace has said
-  // which profile it means, so the override does not redirect it; a caller that
-  // names none renders in the default workspace, where the override applies.
-  // The profile is read before the page opens, so the browser here only has to get
-  // that far: it stops at newPage(), which keeps the check independent of whether a
-  // Chromium is installed (CI's test job has none).
+  // renderHtmlToPdf: a caller that names its workspace keeps that profile, else the override applies.
+  // The profile is read before the page opens, so the fake browser stops at newPage(): no Chromium needed.
   const render = (workspaceRootArg) => inline(`
     const { renderHtmlToPdf } = await import(${JSON.stringify(module('engine/generate-pdf.mjs'))});
     const launchBrowser = async () => ({
@@ -185,10 +162,8 @@ try {
     ? pass('builders: renderHtmlToPdf with no workspaceRoot reads the profile CALLBACK_PROFILE names')
     : failOnce(`builders: renderHtmlToPdf() touched ${JSON.stringify(defaulted.paths.map((p) => p.replace(scratch, '<scratch>')))}; expected only <scratch>/named-profile-B.yml (exit ${defaulted.code})`);
 
-  // 3b. generate-pdf renders in the tracker workspace, which CALLBACK_TRACKER can
-  // move off the data root. With no override it reads that workspace's profile; an
-  // override that is set wins even when it names the data-root profile itself, so
-  // "is an override set" cannot be inferred by comparing paths.
+  // CALLBACK_TRACKER can move the workspace off the data root. A set override wins even when it names
+  // the data root's profile.
   const pdfRoot = join(scratch, 'pdf-data-root');
   const pdfWorkspace = join(scratch, 'pdf-workspace');
   for (const dir of [join(pdfRoot, 'config'), join(pdfWorkspace, 'config'), join(pdfWorkspace, 'data')]) mkdirSync(dir, { recursive: true });

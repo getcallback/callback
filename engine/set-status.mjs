@@ -1,116 +1,30 @@
 #!/usr/bin/env node
 
 /**
- * set-status.mjs — canonical CLI to update a tracker row's status/note.
- *
- * data/applications.md is a shared surface with multiple readers and writers.
- * One canonical write path is safer than N agents hand-editing markdown, so
- * modes (apply Step 9, followup, batch) call this instead of editing the table.
+ * Changes the status or the note of one row in the tracker, so that nobody edits the table by hand.
  *
  * Usage:
  *   node engine/set-status.mjs <tracker#|company> <state> [--note "..."] [--role "..."] [--force] [--json]
  *
- * Row resolution:
- *   - --row N     → exact match on the # column, stated explicitly
- *   - --report N  → match the row whose Report cell links report #N
- *   - numeric argument → exact match on the # column; if the tracker has a
- *     duplicate # (merge-tracker.mjs bug, now fixed, that could
- *     assign the same # to two rows), --role narrows it, otherwise it fails
- *     ambiguous with a candidate list instead of silently editing whichever
- *     row was found first
- *   - a comma-separated list of numbers is not a company. The command updates
- *     one row, so it exits usage and prints one command per number
- *   - otherwise → company match (normalized, same key as merge-tracker dedup);
- *     multiple hits are narrowed with --role (fuzzy, role-matcher.mjs), and
- *     anything still ambiguous fails with a numbered candidate list.
+ * --row N and --report N say which number is meant. Rows and reports are counted apart, so "97" can be two
+ * applications, and a bare number is refused when the report of its row has another one. Use them before --force.
  *
- * Why --row/--report exist:
- *   Tracker row IDs and report IDs are two independent counters sharing one
- *   number space. reserve-report-num.mjs treats tracker row IDs as occupied
- *   when allocating a report number, so the sequences leapfrog and never
- *   realign; every row added WITHOUT an evaluation report (backfilled rows) widens the gap permanently. A bare numeric selector is therefore
- *   genuinely ambiguous — "97" may mean row #97 or report #97, which are
- *   different applications — and the report-number-mismatch guard below fires
- *   on every such call once the counters have diverged. A guard that fires
- *   almost always trains callers to reach for --force, which disables it
- *   everywhere including the cases it was written for.
+ * It works under the tracker lock and replaces the file in one step. Only the Status and Notes cells of the row change.
+ * Running the same command twice is safe.
  *
- *   --row and --report remove the ambiguity instead of suppressing the check.
- *   Both state which number space the caller means, so the mismatch guard is
- *   skipped as ANSWERED rather than overridden — unlike --force, which
- *   silences it while the ambiguity is still real.
+ * Exit codes: 0 done, also when nothing had to change · 1 usage error, unknown state, unreadable states.yml, or a
+ * write that failed · 2 no such row or no readable tracker · 3 more than one row fits · 4 the lock is busy, try later.
  *
- * State validation is strict against templates/states.yml (labels, ids, and
- * aliases resolve to the canonical label; anything else is rejected before the
- * tracker is touched). --note appends to the Notes cell with "; " and is
- * idempotent — re-running the same command is always safe.
+ * --undo puts back the status before the last logged change and logs a retraction (to-state "-"), so every reader of
+ * the log drops that change. An undo that stopped halfway is finished by running it again.
  *
- * The read-modify-write runs under the shared tracker lock (tracker-utils.mjs,
- * same lock as merge-tracker.mjs) and the file is replaced atomically. Only the
- * Status and Notes cells of the matched row change; every other byte of the
- * tracker round-trips untouched.
+ * Each change of status adds a line to status-log.tsv next to the tracker:
+ *   {tracker#}\t{date}\t{from}\t{to}\t{source}\t{note}
+ * An unknown state is "-", never empty: funnel-velocity.mjs drops a line with an empty one. A source that is not in its
+ * VALID_SOURCES does not count for the days between two stages.
  *
- * Exit codes: 0 success (including no-op re-runs) · 1 usage error,
- * non-canonical state, unreadable states.yml, or non-retryable lock/write failure ·
- * 2 row not found or unreadable tracker · 3 ambiguous company match ·
- * 4 tracker lock timeout (busy — retry later).
- *
- * --undo takes back the row's last logged status change: it restores the
- * prior status and appends a retraction line ("-" to-state) to the ledger, so
- * every ledger reader drops the change as if it never happened. It refuses
- * when the tracker shows neither that change's status nor the one before it
- * (someone edited the row since) and when the change has no known prior status.
- * Undoing a move into Applied also removes the follow-up pin that move seeded;
- * the JSON output reports it as `followupRetracted`. An undo that was stopped
- * part-way is finished by running it again.
- *
- * When the new status is Applied, the JSON output carries
- * `"followupSeedCandidate": true` — the hook point for seeding
- * data/follow-ups.md with the default cadence (not implemented here).
- *
- * When the new status is Interview and no JD is archived yet for the row
- * (no embedded `## Job Description` section, no jds/ capture), this also
- * triggers `archive-posting.mjs --report=N <url>` — the last reliable moment
- * the posting is still likely live, and the last moment before interview-prep
- * would go looking for a JD that may no longer exist. The outcome
- * travels in the JSON output as `jdArchiveTriggered`. Same never-fails-the-
- * status-change policy as follow-up seeding. With --detach-jd-archive the
- * archive is started and not waited for (`jdArchiveTriggered.detached`), still
- * bounded by CALLBACK_JD_ARCHIVE_TIMEOUT_MS. The web UI and the dashboard
- * pass it: they kill this script after 30s, and the archive alone can take
- * longer than that.
- *
- * Every real status change also appends one line to the transition ledger
- * (status-log.tsv, sibling of the tracker file):
- *   {tracker#}\t{date}\t{from}\t{to}\t{source}\t
- * Source is `set-status` unless --source names the caller delegating here.
- * Date defaults to today; pass --on YYYY-MM-DD when the transition actually
- * happened earlier ("they replied Tuesday"). Rewriting a dated Applied cell
- * keeps that cell's day on the log when the notes have no Applied date.
- * The append is observation-only:
- * if it fails, a warning goes to stderr and the exit code is unchanged — the
- * tracker remains the source of truth for state. Read by funnel-velocity.mjs.
- *
- * Two rules the reader enforces that this writer never has to think about,
- * because it canonicalizes the prior status and always writes its own source.
- * Any other producer does have to, so they are stated here:
- *   - An unknown from- or to-state is the sentinel "-", never an empty cell.
- *     funnel-velocity.mjs reads the two columns differently: a from of "-"
- *     parses to null, meaning no prior state, while a to of "-" is preserved
- *     as the literal "-", meaning an unknown target. Any other value goes
- *     through resolveCanonicalState, so an empty cell is rejected as
- *     `unknown from-state ""` or `unknown to-state ""` for its own column,
- *     and the row is dropped.
- *   - The source column is a closed set, and VALID_SOURCES in
- *     funnel-velocity.mjs is the authority on its members. Deliberately not
- *     enumerated here: a copy of that list in prose is wrong the first time a
- *     writer is added, and it would be wrong in three files at once.
- *     A value outside the set parses but is excluded from day-math. The row
- *     is not lost and the exclusion is not silent: it is kept as an
- *     observation, recorded in unknownSources, and printed with its line
- *     number under dataQuality. Namespacing a source (say "backfill:notes")
- *     therefore keeps the row out of the day-math figures; put that detail in
- *     the note column.
+ * A move to Applied plans the first follow-up. A move to Interview saves the job post when no copy is there yet.
+ * With --detach-jd-archive nobody waits for that copy: the web app stops this script after 30 seconds.
  */
 
 import { readFileSync, existsSync } from 'fs';
@@ -130,22 +44,12 @@ import {
 } from './lib/status-hooks.mjs';
 import { parseStatusLog, replayObservations } from './funnel-velocity.mjs';
 
-// Two roots. CODE_ROOT holds templates/states.yml, which ships with the code;
-// DATA_ROOT is the user's, and getCallbackRoot() is the only thing that honours
-// CALLBACK_ROOT / CALLBACK_DATA_DIR / the .callback-data marker.
-//
-// One constant named CALLBACK did both, so resolveTrackerPath() looked inside
-// the checkout. AGENTS.md calls this script "the canonical (locked, validated,
-// atomic) write path" and an earlier change converged the web layer's /api/status onto it —
-// so on any configured data root the one supported way to change a status
-// answered "No tracker found at <CHECKOUT>/applications.md", naming a file the
-// user never configured. Same defect an earlier change fixed in the analysis scripts.
+// The states ship with the code; the tracker is in the person's own data folder, which can be elsewhere.
 const CODE_ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 const DATA_ROOT = getCallbackRoot();
 const STATES_FILE = join(CODE_ROOT, 'templates/states.yml');
 
-// LOCK_TIMEOUT is not destructured here — that exit path is raised inside
-// acquireTrackerLockForCli() itself (tracker-utils.mjs), via CLI_EXIT.LOCK_TIMEOUT.
+// acquireTrackerLockForCli() itself exits with LOCK_TIMEOUT.
 const { OK: EXIT_OK, USAGE: EXIT_USAGE, NOT_FOUND: EXIT_NOT_FOUND, AMBIGUOUS: EXIT_AMBIGUOUS } = CLI_EXIT;
 
 const USAGE = `Usage: node engine/set-status.mjs <tracker#|company> <state> [--note "..."] [--role "..."] [--on YYYY-MM-DD] [--force] [--json]
@@ -193,12 +97,9 @@ Examples:
   node engine/set-status.mjs --row 7 --undo`;
 
 /**
- * Render the canonical states from states.yml for `--help`.
+ * The states for `--help`. An unreadable states.yml gives a pointer to the file and no error: only a change needs it.
  *
- * A broken states.yml degrades to a pointer rather than throwing: that failure
- * belongs to the run that tries to WRITE a state, not to `--help`.
- *
- * @returns {string} The states section, or a pointer line when unreadable.
+ * @returns {string}
  */
 function renderStatesSection() {
   let states;
@@ -224,21 +125,16 @@ function renderStatesSection() {
   ].join('\n');
 }
 
-// ── argument parsing ─────────────────────────────────────────────
-
 const rawArgs = process.argv.slice(2);
 const positional = [];
 const flags = { note: null, role: null, on: null, row: null, report: null, source: null, force: false, undo: false, detachJdArchive: false, json: false, expectRow: null, expectStatus: null };
 const VALUE_FLAGS = { '--note': 'note', '--role': 'role', '--on': 'on', '--row': 'row', '--report': 'report', '--source': 'source', '--expect-row': 'expectRow', '--expect-status': 'expectStatus' };
 
 /**
- * Is the caller asking for help, rather than passing "--help" as a VALUE?
+ * Whether the person asks for help. "--help" as the value of a flag does not count. It runs before the arguments
+ * are checked, so help also answers a line with a mistake in it.
  *
- * Runs before the main loop so help answers a line that still carries the bad
- * arguments from a failed run. Value positions are skipped but never validated
- * — validation stays in the loop, which owns the error messages and exit codes.
- *
- * @param {string[]} args - argv slice.
+ * @param {string[]} args
  * @returns {boolean}
  */
 function wantsHelp(args) {
@@ -250,25 +146,15 @@ function wantsHelp(args) {
   return false;
 }
 
-// Exits 0 so `cmd --help` works in CI smoke checks and `|| true` idioms.
 if (wantsHelp(rawArgs)) {
   console.log(`${USAGE}\n${renderStatesSection()}`);
   process.exit(EXIT_OK);
 }
 
-// Who is driving this write. A caller that delegates here instead of touching
-// the tracker itself — the web status route — needs its ledger rows to stay
-// distinguishable from a CLI run's.
-//
-// The allow-list is narrow on purpose. The value is written to a file
-// funnel-velocity.mjs parses positionally and gates on its own source
-// allow-list, so an unrecognized label would be persisted here and then
-// silently dropped there. Rejecting it at the boundary keeps the two ends from
-// disagreeing about what a valid source is.
+// Who writes. A name that funnel-velocity.mjs does not know would be saved here and ignored there, so refuse it.
 const WRITER_SOURCES = new Set(['set-status', 'web', 'reply-watch']);
 
-// Before the parse loop: failUsage runs on the first bad token, and a const
-// is not hoisted the way the previous function declaration was.
+// Before the loop, which calls it on the first bad argument.
 const failUsage = makeCliFailUsage({
   argv: rawArgs,
   usage: USAGE,
@@ -280,14 +166,11 @@ for (let i = 0; i < rawArgs.length; i++) {
   if (a.startsWith('--note=')) {
     flags.note = a.slice('--note='.length);
   } else if (a in VALUE_FLAGS) {
-    // Never consume a following flag as the value: "--note --undo" would
-    // silently write a note instead of taking the change back.
+    // Never take the next flag as a value: "--note --undo" would write a note and undo nothing.
     const value = rawArgs[i + 1];
     if (value === undefined || value.startsWith('--')) {
       failUsage(`Missing value for ${a}`);
     }
-    // --row/--report name a row by number; a non-numeric value is a typo, and
-    // silently treating it as "no match" would hide the mistake.
     if ((a === '--row' || a === '--report') && !/^\d+$/.test(value)) {
       failUsage(`${a} expects a positive integer, got "${value}"`);
     }
@@ -308,9 +191,7 @@ for (let i = 0; i < rawArgs.length; i++) {
   else { positional.push(a); }
 }
 
-// --row and --report ARE the selector, so they replace the positional one.
-// Accepting both would leave two competing answers to "which row?"; refuse
-// rather than pick, since picking wrong writes to the wrong application.
+// Two selectors would give two answers to "which row?".
 if (flags.row !== null && flags.report !== null) {
   failUsage('--row and --report are mutually exclusive selectors');
 }
@@ -334,35 +215,21 @@ if (flags.undo) {
   failUsage(positional.length === 0 ? null : `Expected 2 arguments (selector, state), got ${positional.length}`);
 }
 
-// --on must be a real, non-future calendar date — validated before anything
-// touches the tracker, same as state validation below.
 if (flags.on !== null) {
   const m = /^\d{4}-\d{2}-\d{2}$/.test(flags.on);
   const d = m ? new Date(`${flags.on}T00:00:00Z`) : null;
   const roundTrips = d && !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === flags.on;
   if (!roundTrips) failUsage(`--on expects a real date as YYYY-MM-DD, got "${flags.on}"`);
-  // LOCAL today, not the UTC day. At a positive UTC offset the UTC day is
-  // still yesterday for the first hours of the local day, so comparing against
-  // it rejected the user's own today: `TZ=Pacific/Auckland --on 2026-08-16`
-  // failed with "date is in the future" on 2026-08-16. The round-trip
-  // check above deliberately stays on UTC — that is date PARSING, not "what
-  // day is it here".
+  // Today where the person is: at a positive UTC offset the UTC day is still yesterday in the morning.
   if (flags.on > localToday()) failUsage(`--on date is in the future: "${flags.on}"`);
 }
 
 const selector = explicitSelector ? null : positional[0];
 const stateInput = explicitSelector ? positional[0] : positional[1];
 
-// A bare positional number is the ambiguous case the mismatch guard exists for.
-// --row/--report are numeric too but carry an explicit number space, so they
-// must not be treated as ambiguous.
 const isBareNumericSelector = selector !== null && /^\d+$/.test(selector);
 
-// Shared with every other canonical tracker-writer CLI (tracker-utils.mjs) so
-// the JSON-vs-human error contract cannot drift between them.
 const failWith = makeCliFailWith(flags.json);
-
-// ── state validation (before anything touches the tracker) ──────
 
 let states;
 try {
@@ -376,10 +243,7 @@ if (!flags.undo && !requestedStatus) {
   failWith(EXIT_USAGE, 'invalid-state', `"${stateInput}" is not a canonical state. Valid states: ${valid}`);
 }
 
-// "14,78" is one argv token. It is not a company, and this command writes one
-// row. Checked after the state is known, so a bad state still wins, and before
-// the tracker is opened, so a missing file does not hide the usage error.
-// "Acme, Inc." stays a company name: a non-numeric piece is not an id list.
+// "14,78" is a list of rows, and this command changes one. "Acme, Inc." is a company.
 function trackerIdList(value) {
   if (typeof value !== 'string' || !value.includes(',')) return null;
   const parts = value.split(',').map((part) => part.trim());
@@ -395,8 +259,7 @@ if (selector !== null) {
     const nums = idList.filter((part) => /^\d+$/.test(part));
     const shown = nums.slice(0, 8);
     const action = flags.undo ? '--undo' : requestedStatus;
-    // These numbers are tracker rows. A bare `14 Applied` is rejected when that
-    // row's report id differs, so the command that means "tracker row" is --row.
+    // With --row, because a bare number is refused when the report of the row has another one.
     const lines = shown.map((id) => `node engine/set-status.mjs --row ${id} ${action}`);
     const extra = nums.length - shown.length;
     const more = extra > 0 ? `\n... and ${extra} more` : '';
@@ -405,42 +268,23 @@ if (selector !== null) {
   }
 }
 
-// ── tracker access ───────────────────────────────────────────────
-
 const APPS_FILE = resolveTrackerPath(DATA_ROOT);
 if (!existsSync(APPS_FILE)) {
-  // The read path falls back to <root>/applications.md when nothing exists yet.
-  // A first evaluation writes data/applications.md (or CALLBACK_TRACKER).
-  // Naming the fallback points the first status change at a file that will never appear.
+  // resolveTrackerPath() falls back to a file in the root that will never exist, so name the one that gets written.
   const writePath = resolveTrackerPathForWrite(DATA_ROOT);
   failWith(EXIT_NOT_FOUND, 'no-tracker', `No tracker found at ${writePath}. The tracker is created when you evaluate your first offer.`);
 }
 
 /**
- * Reduce a selector's candidate list to exactly one row, or exit.
+ * The one row out of `matches`, or exit: with two or more the first one would be a guess about which company changes.
  *
- * Every selector path shares one shape: match, optionally narrow by --role,
- * refuse to guess between survivors, return the unique row. Only the predicate
- * and the two messages differ.
- *
- * Centralising it matters more than the duplication it removes. **Failing
- * closed on 2+ candidates is the fix** — a stale tracker # reused across
- * two rows makes "the first match" a silent coin flip on which company gets
- * edited. While that behaviour lived in three copies, a future change that
- * reintroduced first-match-wins in one branch would have been invisible in the
- * other two. There is now one place to get it wrong, and one place to test.
- *
- * Note --role only ever *narrows* here; it never validates a lone match. That
- * is deliberate and load-bearing: the check downstream compares the
- * resolved row against --role precisely because a selector matching exactly
- * one row never reaches the narrowing branch. Do not "fix" that by validating
- * here — the two checks answer different questions.
+ * --role only narrows here. Whether a single match fits --role is checked further down.
  *
  * @param {object[]} matches - Rows matching the selector, before --role narrowing.
- * @param {object} messages - Selector-specific failure text.
- * @param {string} messages.notFound - Message when nothing matched.
- * @param {(count: number, listing: string) => string} messages.ambiguous - Message when 2+ survive.
- * @returns {object} The single matched row. Exits the process on 0 or 2+ matches.
+ * @param {object} messages
+ * @param {string} messages.notFound
+ * @param {(count: number, listing: string) => string} messages.ambiguous
+ * @returns {object}
  */
 function resolveCandidates(matches, { notFound, ambiguous }) {
   if (matches.length === 0) {
@@ -449,7 +293,7 @@ function resolveCandidates(matches, { notFound, ambiguous }) {
   if (matches.length > 1 && flags.role) {
     const narrowed = matches.filter(r => roleFuzzyMatch(r.role, flags.role));
     if (narrowed.length === 1) return narrowed[0];
-    // Fall through with the original list so the candidates stay visible.
+    // Go on with the full list, so that the message shows every candidate.
   }
   if (matches.length > 1) {
     const candidates = matches.map(r => ({ num: r.num, company: r.company, role: r.role }));
@@ -460,14 +304,12 @@ function resolveCandidates(matches, { notFound, ambiguous }) {
 }
 
 /**
- * Find the tracker row matching the CLI selector.
+ * The row that the selector names, or exit.
  *
  * @param {object[]} rows - Parsed data rows (parseTrackerRow output + lineIdx).
- * @returns {object} The single matched row. Exits the process on 0 or 2+ matches.
+ * @returns {object}
  */
 function resolveRow(rows) {
-  // --report N: resolve through the Report cell, which is the number space a
-  // caller reading a report filename actually has in hand.
   if (flags.report !== null) {
     const num = parseInt(flags.report, 10);
     return resolveCandidates(
@@ -481,17 +323,12 @@ function resolveRow(rows) {
     );
   }
 
-  // --row N and a bare numeric selector both match the # column; they differ
-  // only in whether the mismatch guard below treats the number as ambiguous.
   if (flags.row !== null || isBareNumericSelector) {
     const num = parseInt(flags.row !== null ? flags.row : selector, 10);
     return resolveCandidates(
       rows.filter(r => r.num === num),
       {
         notFound: `No tracker row with #${num}`,
-        // A stale tracker # reused across 2+ rows means "the first
-        // match" is a silent coin flip on which company gets edited. Refuse to
-        // guess; require --role or the company selector instead.
         ambiguous: (count, listing) =>
           `#${num} is a duplicate tracker number shared by ${count} rows — ` +
           `pass --role to disambiguate, or use the company name instead:\n${listing}`,
@@ -501,9 +338,7 @@ function resolveRow(rows) {
 
   const key = normalizeCompany(selector);
   if (!key) failUsage(`Selector "${selector}" is empty after normalization`);
-  // Exact key first. A legal suffix (Inc, LLC) is a different key, so fall
-  // back to the same corporate-form rule outcome and dedup already use.
-  // Only when nothing matched exactly. Two hits stay ambiguous.
+  // Without an exact match, "Acme" also finds "Acme Inc.".
   let matches = rows.filter(r => normalizeCompany(r.company) === key);
   if (matches.length === 0) {
     matches = rows.filter(r => companiesMatchIgnoringCorporateForm(selector, r.company));
@@ -517,8 +352,6 @@ function resolveRow(rows) {
     },
   );
 }
-
-// ── locked read-modify-write ─────────────────────────────────────
 
 const lock = await acquireTrackerLockForCli(APPS_FILE, { failWith });
 
@@ -543,17 +376,8 @@ if (rows.length === 0) {
 
 const target = resolveRow(rows);
 
-// A BARE numeric selector is often copied from a report filename. If the row ID
-// disagrees with its local report link, silently updating that row can affect
-// the wrong application. Company selectors remain usable, and --force records an
-// explicit decision to proceed despite the mismatch.
-//
-// --row/--report are exempt by construction, not by override: the caller has
-// already said which number space they mean, so there is no ambiguity left to
-// guard. That distinction is what keeps the check meaningful — on a tracker
-// whose counters have diverged, a guard that fires on every numeric call just
-// teaches callers to pass --force, which disables it everywhere including the
-// cases it was written for.
+// A bare number is often copied from the name of a report. When the report of the row has another number, refuse:
+// it could be another application. --row and --report say which number is meant, so they need no check.
 if (isBareNumericSelector && !flags.force) {
   const reportNums = extractTrackerReportNumbers(target.report, target.notes);
   const mismatched = reportNums.filter(num => num !== target.num);
@@ -569,16 +393,7 @@ if (isBareNumericSelector && !flags.force) {
     );
   }
 
-  // The check above compares the matched row's report link against its own #.
-  // A backfilled row has no link, so reportNums is empty, `mismatched`
-  // is empty, and the check passes with nothing compared — while a DIFFERENT
-  // row may link exactly this number as its report.
-  //
-  // That combination is not hypothetical: it is what merge-tracker.mjs's
-  // "Tracker #N already used; assigning #M" fallback produces. The backfilled
-  // row occupying #N is what pushes the evaluated row to #M, so the row a stale
-  // numeric selector lands on is precisely the report-less one this check could
-  // not see. Bare "#N" then names two applications at once and must not write.
+  // This row has no report to compare, but another row can link this number as its report. Then it names two applications.
   if (reportNums.length === 0) {
     const num = parseInt(selector, 10);
     const linkers = rows.filter(r => r !== target && extractTrackerReportNumbers(r.report, r.notes).includes(num));
@@ -596,38 +411,14 @@ if (isBareNumericSelector && !flags.force) {
   }
 }
 
-// --role is an explicit statement of which opening the caller means, but
-// resolveRow only consults it to break ties between 2+ candidates. A selector
-// matching exactly one row therefore returned that row without ever checking
-// it against --role, silently rewriting a status the caller never asked for.
-// That is the wrong-row mutation: the intended requisition may not be
-// in the tracker at all (fuzzy-deduped away, or never merged), so the lone
-// survivor for that company absorbs the update instead. Fail closed and let
-// --force record an explicit decision, matching the report-mismatch guard.
-// Exact-title equality must be checked separately: roleFuzzyMatch is a DEDUP
-// predicate, and it deliberately returns false for two titles whose overlap is
-// entirely baseline vocabulary (["platform","engineer"]) so that same-titled
-// sibling reqs never auto-merge. That makes it unusable on its own here — it
-// would reject --role "Platform Engineer" against a row that IS exactly that.
-// The collapse must drop PUNCTUATION, never letters. `[a-z0-9]` dropped every
-// letter outside the Latin range, so any title written entirely in Japanese,
-// Arabic or Cyrillic keyed to '' — two different titles then compared equal
-// ('' === '') and the guard wrote the status to a row it had never actually
-// matched. normalizeTextKey is the Unicode-aware normalizer company
-// matching already used; it also folds NFKC, so a decomposed title still
-// matches its composed row.
+// A single match was never compared with --role, and the job that was meant can be missing from the tracker, so refuse.
+// The exact title is compared too: roleFuzzyMatch() says no to two equal titles of common words ("Platform Engineer").
+// normalizeTextKey() keeps the letters of every script. With [a-z0-9], any two Japanese titles would be equal.
 const normalizeRoleText = s => normalizeTextKey(
   String(s ?? '')
-    // NFKC first: normalizeTextKey folds it too, but only AFTER this pre-map, so
-    // a fullwidth ＃/＋＋ would reach the collapse unrecognized and be stripped as
-    // punctuation — "C＃ Engineer" and "C＋＋ Engineer" both keying to
-    // "c engineer". Fullwidth forms are ordinary Japanese typography, so this is
-    // the same shipped-market surface as the rest. Folding here also
-    // makes the ASCII and fullwidth spellings of one title match each other.
+    // NFKC first, so that a full-width ＃ or ＋＋ is seen by the two lines below.
     .normalize('NFKC')
-    // Preserve symbols that distinguish real titles before collapsing generic
-    // punctuation — otherwise "C# Engineer" and "C++ Engineer" both fold to
-    // "c engineer" and the exact-equality path treats them as the same row.
+    // Else "C# Engineer" and "C++ Engineer" would be the same title.
     .replace(/\+\+/g, ' plusplus ')
     .replace(/#/g, ' sharp '),
   ' ',
@@ -647,21 +438,12 @@ if (flags.role && !flags.force && !roleMatchesTarget) {
 const oldStatus = target.status;
 const unclear = unclearRow(target, states, APPS_FILE);
 if (unclear) failWith(EXIT_USAGE, 'row-unclear', `Nothing was changed. ${unclear}`);
-// A status outside states.yml (a hand-typed legacy value) is compared as
-// written rather than refused, so the caller still gets "status changed" and
-// not a usage error for a row it was right to show.
-// A dated cell (`Interview 2026-09-05`) is the state it names: --undo and
-// --expect-status compare states, not the spelling of the cell.
+// Compares states, not spellings: `Interview 2026-09-05` is Interview. A status outside states.yml is compared as written.
 const statusKey = value => readStatus(value, states);
-// The ledger takes a canonical state or "-", and a row with anything else is
-// dropped by its readers. A legacy cell (`Applied 2026-01-02`) is a known state
-// once its date is off; copied raw, the change was lost to the funnel and to
-// --undo.
+// The log takes a known state or "-". A dated cell (`Applied 2026-01-02`) is known once its date is off.
 const ledgerState = value => resolveCanonicalState(stripStatusDecoration(value), states) ?? '-';
 
-// The states the ledger records for one row, oldest first, read by the ledger's
-// own rules: aliases resolved, retractions and corrections applied. A missing
-// ledger is an empty history. Any other read error is thrown.
+// The states the log has for one row, oldest first. No log is an empty history; any other read error is thrown.
 function readLedgerTimeline(num) {
   let ledger = '';
   try {
@@ -681,13 +463,10 @@ function dropLeadingNote(notes, entry) {
   return kept.startsWith(prefix) ? kept.slice(prefix.length) : kept;
 }
 
-// The ledger and the follow-ups know a row by its number only. When two rows
-// share it, neither can show which of them is missing something.
+// The log and the follow-ups know a row by its number only, so for two rows with one number they prove nothing.
 const numberShared = rows.filter(row => row.num === target.num).length > 1;
 
-// The change --undo takes back is the one a retraction line would pop: the
-// last surviving entry of this row's ledger replay. Read under the lock, so no
-// writer can append between this read and the retraction below.
+// Read under the lock, so nobody can add a line between this read and the retraction below.
 let undone = null;
 let undoneAlready = false;
 if (flags.undo) {
@@ -701,10 +480,8 @@ if (flags.undo) {
   if (!undone) {
     failWith(EXIT_NOT_FOUND, 'nothing-to-undo', `#${target.num} has no logged status change to undo`);
   }
-  // The prior status is accepted too: the row is already back there, after an
-  // undo stopped before it logged the retraction or a hand edit, and the logged
-  // change is what is left to take back. Not when two rows share the number:
-  // the change may be the other row's, and this one shows no sign of it.
+  // The row can already be back at the earlier status, after an undo that stopped halfway. Not when two rows share the
+  // number: the change can be the other one's.
   undoneAlready = statusKey(oldStatus) === undone.from && undone.from !== undone.to;
   if (statusKey(oldStatus) !== undone.to && (!undoneAlready || numberShared)) {
     failWith(EXIT_AMBIGUOUS, 'undo-stale',
@@ -717,18 +494,12 @@ if (flags.undo) {
   }
 }
 const newStatus = undone ? undone.from : requestedStatus;
-// A caller that asked a human first holds a snapshot of the row
-// it showed. The row can be replaced or edited while the prompt is open, and
-// the yes belongs to the application on screen, not to a reusable row number.
-// These look at the selected row only, so a write to an unrelated row in the
-// meantime does not void the answer.
-// Identity first: an edited row is refused even when it already carries the
-// new status, because the consent was never about that row.
+// The person said yes to the row on the screen, and it can change while they decide.
+// The row comes first: the yes was never about an edited row, also when that one has the new status already.
 if (flags.expectRow !== null && trackerRowIdentity(target) !== flags.expectRow) {
   failWith(EXIT_AMBIGUOUS, 'row-changed', `Tracker #${target.num} changed since review; review it again before retrying`);
 }
-// A repeated --undo writes although the status is already back, so there it is
-// checked too. The status on screen may still be the one the first run undid.
+// An undo that is run again writes although the status is back, so it is checked too. The screen can still show the old one.
 const reviewedStatuses = [statusKey(oldStatus), ...(undone && statusKey(oldStatus) === undone.from ? [undone.to] : [])];
 if (flags.expectStatus !== null
     && (undone || statusKey(oldStatus) !== newStatus)
@@ -739,32 +510,18 @@ if (flags.expectStatus !== null
 }
 const rawLine = lines[target.lineIdx];
 const separator = trackerRowSeparator(rawLine);
-// A tab is a cell delimiter in a legacy TSV row. Neutralize tabs only there;
-// in a pipe table they remain ordinary note text.
+// A tab separates the cells of an old TSV row, so it cannot stay in the note there.
 const note = flags.note != null
   ? cell(separator === '\t' ? flags.note.replace(/\t/g, ' ') : flags.note)
   : null;
 
-// ── advisory session-activity claim ──────────────────────
-//
-// Concurrent sessions have no mutual awareness today: two sessions can each
-// pick up the same tracker row and do redundant or conflicting work, with the
-// collision only surfacing after the fact (two sessions each
-// wrote a batch/tracker-additions/*.tsv for the same report under a
-// differently spelled company name). session-activity.mjs is a purely
-// advisory signal modeled on reserve-report-num.mjs's sentinel pattern: it
-// never blocks or changes the exit code, it only lets this run warn when
-// another session already claimed the same row.
-//
-// The claim and its keying live in engine/lib/status-hooks.mjs, so a writer that
-// commits a status inside its own transaction takes the same one.
+// Only a warning when another session works on the same row. It never stops the change.
 const releaseActivityClaim = claimStatusActivity(target, `set-status → ${newStatus}`);
 
 let statusChanged = false;
 let noteChanged = false;
 let cellAppliedDate = '';
-// Status text this run moved into Notes, and the Notes the pin may read.
-// The pin skips that moved entry.
+// Status text this run moved into Notes, and the Notes without it: an apply date in the moved text does not count.
 let movedStatus = '';
 let authoredNotes = '';
 let statusLogged = false;
@@ -772,8 +529,6 @@ let followupRetracted = null;
 let retriedApplied = false;
 let statusLogMissing = false;
 try {
-  // Rebuild only the matched line: change the Status cell, append the note, keep
-  // every other cell exactly as parsed.
   const parts = trackerRowCells(rawLine, colmap, parseOptions);
 
   const replaceCellValue = (index, value) => {
@@ -790,13 +545,11 @@ try {
     }
   };
 
-  // A cell already back at the prior status keeps what else it holds, like a date.
+  // A cell that is already back at the earlier status keeps what else it holds, like a date.
   statusChanged = !undoneAlready && parts[colmap.status].trim() !== newStatus;
   if (statusChanged) replaceCellValue(colmap.status, newStatus);
 
-  // Text after a date in the old cell is no part of any state, and replacing the
-  // cell would lose it. It moves to Notes,
-  // unless a whole Notes entry already holds it.
+  // Text after the date in the old cell would be lost, so it moves to Notes.
   if (statusChanged && colmap.notes != null && statusTextAfterDate(oldStatus)) {
     const kept = (parts[colmap.notes] ?? '').trim();
     const moved = oldStatus.trim();
@@ -811,12 +564,7 @@ try {
       failWith(EXIT_USAGE, 'no-notes-column', 'Tracker has no Notes column — cannot apply --note');
     }
     const existing = (parts[colmap.notes] ?? '').trim();
-    // Delimiter-aware idempotency: the note counts as already present only when
-    // it appears as a whole "; "-delimited entry (or as the entire field) — a
-    // bare substring of a longer entry ("sent" inside "sent CV") must not
-    // suppress a genuinely new note. Matching the full note text at entry
-    // boundaries (instead of splitting the field into segments) keeps retries
-    // idempotent even when the note itself contains "; ".
+    // Present only as a whole entry: "sent" inside "sent CV" is another note.
     if (!hasNoteEntry(existing, note)) {
       replaceCellValue(colmap.notes, existing && existing !== '—' && existing !== '-' ? `${existing}; ${note}` : note);
       noteChanged = true;
@@ -825,8 +573,7 @@ try {
 
   authoredNotes = dropLeadingNote(colmap.notes == null ? '' : parts[colmap.notes], movedStatus);
 
-  // A date already on an Applied cell is the day it was sent.
-  // --on stays the only explicit date.
+  // The date on an Applied cell is the day it was sent, unless --on says another.
   if (newStatus === 'Applied' && !flags.on) {
     const alreadyApplied = resolveCanonicalState(stripStatusDecoration(oldStatus), states) === 'Applied';
     if (alreadyApplied) {
@@ -836,12 +583,9 @@ try {
     }
   }
 
-  // An undo that takes the row back out of Applied takes back the pin that move
-  // seeded. Left in place, the next move into Applied finds it, reports
-  // already-seeded and keeps the old date. The pin goes first and the
-  // retraction last, so a run stopped part-way still has the change in the
-  // ledger, and repeating it finishes the rest. A repeat that finds the status
-  // already back leaves pins alone: the run that wrote it has seen to them.
+  // An undo of Applied takes back the follow-up date it planned, or the next move to Applied keeps the old one.
+  // That goes first and the retraction last: a run that stops halfway still has the change in the log, and running it
+  // again finishes the rest.
   const takesPin = undone?.to === 'Applied' && statusKey(oldStatus) === 'Applied' && newStatus !== 'Applied';
   const retractPin = (options) => retractFollowupOnUndo(target.num, {
     trackerPath: APPS_FILE, since: undone.date, authoredNotes, quiet: flags.json, ...options,
@@ -864,21 +608,16 @@ try {
       writeFileAtomic(APPS_FILE, lines.join('\n'));
     } catch (err) {
       await putPinBack();
-      // Same structured error contract as every other failure path — a raw
-      // stack trace on stdout/stderr would break --json consumers.
       failWith(EXIT_USAGE, 'write-failure', `Cannot write tracker at ${APPS_FILE}: ${err.message}`);
     }
   }
 
-  // A move into Applied that was still running may have seeded a pin until the
-  // write above. Taken back before the retraction, for the reason given there.
+  // A move to Applied that was still running can have planned one until the write above.
   if (takesPin && !followupRetracted.reason) {
     const late = await retractPin({});
     if (late.retracted) {
       const { pins, before } = followupRetracted;
-      // What the row had before either removal: the late pins came last. When
-      // the other pins changed in between, they were replaced, and only what the
-      // second removal found is current.
+      // What the row had before either removal. When other dates changed in between, only the second read is current.
       const left = (all, gone) => all.filter((line) => !gone.includes(line)).join('\n');
       const same = before && left(before, pins) === left(late.before, late.pins);
       followupRetracted = { ...late, pins: [...pins, ...late.pins], before: same ? [...before, ...late.pins] : late.before };
@@ -886,14 +625,8 @@ try {
     else if (late.reason) followupRetracted = { ...late, ...followupRetracted };
   }
 
-  // ── status-log append (transition ledger, read by funnel-velocity.mjs) ──
-  // The ledger records WHEN a transition happened. A status that is not in the
-  // ledger cannot be undone, so a failed append puts the old line back and the
-  // command fails. Sibling of the tracker file so CALLBACK_TRACKER redirects
-  // (tests, custom layouts) keep the ledger next to the tracker it describes.
-  // Inside the lock window, so concurrent writers cannot interleave lines.
-  // An undo retracts the entry it selected even when that entry left the
-  // status as it was (Applied → Applied), or the next undo would pick it again.
+  // Without its line in the log a change cannot be undone, so a failed line puts the old row back. Under the lock,
+  // so lines never mix. An undo is logged also when the status stays the same, or the next undo would take the same change.
   if (undone) {
     statusLogged = appendStatusTransition(APPS_FILE, {
       num: target.num,
@@ -918,15 +651,8 @@ try {
         : `Could not log the undo for #${target.num}, and could not put it back to ${oldStatus}; it now reads ${newStatus}`);
     }
   } else if (statusChanged) {
-    // LOCAL today: the UTC day is TOMORROW for a west-of-Greenwich evening run,
-    // so this appended a status-log row dated a day that had not happened yet
-    // (mirroring an earlier change). status-log.tsv is what funnel-velocity reads for
-    // time-between-stages, so a future-dated transition skews the interval it
-    // measures rather than just looking odd in the file.
-    // Notes the user wrote, or --note, that already say "Applied YYYY-MM-DD"
-    // own the cadence. The log then records this edit. Text moved out of the
-    // old status cell is not one of those notes. With no Applied date in
-    // what remains, the log keeps the day that was on the cell.
+    // An Applied date in the person's own notes leads the follow-ups, and the log then has the day of this edit.
+    // Without one, the log keeps the day that was in the cell.
     let ledgerDate = flags.on ?? localToday();
     if (!flags.on && cellAppliedDate) {
       const { parseAppliedDate } = await import('./followup-cadence.mjs');
@@ -952,10 +678,8 @@ try {
         : `Could not write the status log for #${target.num}, and could not put it back to ${oldStatus}; it now reads ${newStatus}`);
     }
   }
-  // Setting Applied on a row that already is Applied changes nothing. That is
-  // also what a retry looks like after a run was killed between the tracker
-  // write and the ledger append, so say when the ledger has no such move. A
-  // row that gets a new note here is an ordinary edit, not a retry.
+  // Applied on a row that is Applied is also what a second try looks like after a run died before the log.
+  // With a new note it is an ordinary edit.
   retriedApplied = !undone && newStatus === 'Applied' && !statusChanged && !noteChanged;
   if (retriedApplied && !numberShared) {
     try {
@@ -964,39 +688,17 @@ try {
   }
 } finally {
   lock.release();
-  // Release the claim once the write (and its log append) has finished, so
-  // it never outlives the run — reached even if something above threw.
   releaseActivityClaim();
 }
 
 const changed = statusChanged || noteChanged;
 
-// ── follow-up seeding ────────────────────────────────────
-//
-// The transition into Applied is where the first follow-up gets scheduled.
-// set-status.mjs used to only ANNOUNCE that — `followupSeedCandidate: true` —
-// and nothing consumed the flag. So recording
-// an application from the web UI, or from this CLI directly, wrote the tracker
-// and the ledger correctly and scheduled nothing, silently.
-//
-// Seeding HERE rather than in each caller is what makes that one fix instead of
-// three: an earlier change converged /api/status onto this script, so the web path inherits
-// it, and so does every future caller that delegates here rather than editing
-// the table.
-//
-// AFTER the tracker lock is released, deliberately: the seeder re-reads the
-// row this run just wrote (engine/lib/status-hooks.mjs has the rest of the why).
-//
-// A seeding failure NEVER fails a status that already landed in the tracker
-// and the ledger. The caller's exit code is about that write.
+// After the lock, because the follow-up reads the row that was just written. It never fails a change that is saved.
 let followupSeeded = null;
 if (!undone && statusChanged && newStatus === 'Applied') {
   followupSeeded = await seedFollowupOnApplied(target.num, {
     trackerPath: APPS_FILE,
-    // --on is the only explicit date. An Applied date in the notes the user
-    // wrote, or in --note, still outranks the cell. Text moved out of the old
-    // status cell is left out above. The cell day is the status-change date. A
-    // fresh transition passes today.
+    // An Applied date in the person's own notes wins over the day in the cell.
     date: flags.on || undefined,
     authoredNotes,
     statusChangeDate: cellAppliedDate || localToday(),
@@ -1004,18 +706,11 @@ if (!undone && statusChanged && newStatus === 'Applied') {
   });
 }
 
-// Seeding runs after the status is saved, so a run killed while it waited for
-// the follow-ups lock leaves none. It is reported, not seeded: the user may
-// have removed the follow-up on purpose.
+// Reported and not planned: the person can have removed the follow-up on purpose.
 const followupMissing = retriedApplied && !numberShared
   && await isFollowupMissing(target.num, { trackerPath: APPS_FILE });
 
-// ── JD archive trigger on Interview (#4506-direction-2) ─────────────
-//
-// The last reliable moment the posting is still likely live
-// (engine/lib/status-hooks.mjs has the full reasoning). Same policy as the follow-up
-// seeding above: never fails the status change, never re-archives on an
-// idempotent re-run into an already-Interview row (statusChanged gates that).
+// The post is probably still online now. A failure never fails the change.
 let jdArchiveTriggered = null;
 if (!undone && statusChanged && newStatus === 'Interview') {
   jdArchiveTriggered = archiveJdOnInterview(target, {
@@ -1025,8 +720,6 @@ if (!undone && statusChanged && newStatus === 'Interview') {
   });
 }
 
-// ── report ───────────────────────────────────────────────────────
-
 const result = {
   changed,
   num: target.num,
@@ -1035,10 +728,6 @@ const result = {
   oldStatus,
   newStatus,
   ...(note != null ? { note } : {}),
-  // Fire the hook on an actual transition INTO Applied.
-  // followupSeedCandidate is kept for any consumer already reading it; the
-  // seeding it used to merely advertise now actually happens, and its outcome
-  // travels beside it.
   ...(undone ? { undone: { from: undone.from, to: undone.to, date: undone.date } } : {}),
   ...(!undone && statusChanged && newStatus === 'Applied' ? { followupSeedCandidate: true } : {}),
   ...(followupSeeded ? { followupSeeded } : {}),
@@ -1051,8 +740,7 @@ const result = {
 };
 
 const oldLabel = resolveCanonicalState(stripStatusDecoration(oldStatus), states);
-// Only a change of state reopens: dropping the date from `Rejected 2026-09-01`
-// by setting Rejected again rewrites the cell but leaves the state where it was.
+// Only a new state reopens: `Rejected 2026-09-01` set to Rejected again stays where it was.
 if (!undone && statusChanged && oldLabel !== newStatus && states.find(s => s.label === oldLabel)?.terminal) {
   console.warn(`⚠ #${target.num} was ${oldLabel}, a terminal state. Reopened as ${newStatus}.`);
 }
@@ -1067,16 +755,13 @@ if (missing.length) {
 }
 
 if (flags.json) {
-  // JSON must be the last thing written to stdout; machine callers parse stdout as one JSON document.
+  // The last thing on stdout: callers read stdout as one JSON document.
   console.log(JSON.stringify(result, null, 2));
 } else {
   const verb = undone ? 'undid' : changed ? 'set' : 'already';
   const move = undone && !statusChanged && undone.from !== undone.to
     ? `${undone.from} → ${undone.to} (status was already ${newStatus})` : `${oldStatus} → ${newStatus}`;
   console.log(`✅ #${target.num} ${target.company} — ${target.role}: ${verb} ${move}${note ? ` (note: ${note})` : ''}`);
-  // Only when seeding did NOT happen. The advisory predates the seeding above
-  // and asked the user to do by hand what now runs for them; leaving it
-  // unconditional would read as a contradiction right under "Follow-up seeded".
   if (!undone && statusChanged && newStatus === 'Applied' && !followupSeeded?.seeded && followupSeeded?.reason !== 'disabled') {
     console.error('ℹ️  Status is Applied — consider seeding follow-ups in data/follow-ups.md (node engine/followup-cadence.mjs)');
   }

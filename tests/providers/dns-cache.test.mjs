@@ -1,5 +1,4 @@
-// tests/providers/dns-cache.test.mjs — cache semantics for engine/providers/_dns-cache.mjs.
-// Driven with a stub resolver: no network, no real DNS, deterministic clock.
+// _dns-cache.mjs with a stub resolver and clock.
 import { pass, fail, run, NODE, ROOT } from '../helpers.mjs';
 import { join } from 'path';
 import { pathToFileURL } from 'url';
@@ -11,10 +10,7 @@ try {
     pathToFileURL(join(ROOT, 'engine/providers/_dns-cache.mjs')).href
   );
 
-  /**
-   * Stub resolver that records calls and resolves on demand, so a test can
-   * hold several lookups open at once and observe coalescing.
-   */
+  /** Records calls and resolves on demand, so lookups can be held open. */
   const mkResolver = (result = [null, '93.184.216.34', 4]) => {
     const calls = [];
     const resolver = (hostname, opts, cb) => {
@@ -28,24 +24,16 @@ try {
   const lookupOnce = (fn, hostname, opts = {}) =>
     new Promise((resolve) => fn(hostname, opts, (...args) => resolve(args)));
 
-  /**
-   * Bound a wait so a dropped callback fails the assertion instead of hanging
-   * the suite: an implementation that loses queued callbacks would otherwise
-   * leave the process waiting forever with no output at all.
-   */
+  /** Bound a wait, so a dropped callback fails instead of hanging the suite. */
   const within = (ms, promise) => {
     let timer;
-    // The timer must NOT be unref'd: dropped callbacks leave nothing else
-    // holding the event loop open, and an unreferenced timer would let the process
-    // exit silently instead of reporting the failure. Cleared on the winning
-    // path so a passing run does not sit here for the full timeout.
+    // Not unref'd: with dropped callbacks the process would exit silently.
     return Promise.race([
       promise.finally(() => clearTimeout(timer)),
       new Promise((resolve) => { timer = setTimeout(() => resolve('TIMED_OUT'), ms); }),
     ]);
   };
 
-  // --- a repeat lookup is served from cache ---
   {
     const resolver = mkResolver();
     const lookup = createCachedLookup(resolver);
@@ -62,7 +50,6 @@ try {
     }
   }
 
-  // --- concurrent misses coalesce into one resolver call ---
   {
     const resolver = mkResolver();
     const lookup = createCachedLookup(resolver);
@@ -81,7 +68,6 @@ try {
     }
   }
 
-  // --- failures are never cached ---
   {
     const err = Object.assign(new Error('ENOTFOUND'), { code: 'ENOTFOUND' });
     const resolver = mkResolver([err]);
@@ -103,7 +89,6 @@ try {
     }
   }
 
-  // --- entries expire at the TTL boundary ---
   {
     const resolver = mkResolver();
     let clock = 1_000;
@@ -130,7 +115,6 @@ try {
     }
   }
 
-  // --- distinct option shapes do not collide ---
   {
     const resolver = mkResolver();
     const lookup = createCachedLookup(resolver);
@@ -147,11 +131,9 @@ try {
     resolver.flush();
   }
 
-  // --- resolver-level failures are told apart from NXDOMAIN ---
   {
     const refused = Object.assign(new Error('queryA EREFUSED'), { code: 'EREFUSED' });
     const nxdomain = Object.assign(new Error('getaddrinfo ENOTFOUND x'), { code: 'ENOTFOUND' });
-    // Node's fetch() wraps the real error: TypeError('fetch failed') with .cause.
     const wrapped = Object.assign(new TypeError('fetch failed'), { cause: refused });
 
     const results = [
@@ -169,7 +151,6 @@ try {
     }
   }
 
-  // --- a resolver refusal is cached briefly, then retried ---
   {
     const refused = Object.assign(new Error('queryA EREFUSED'), { code: 'EREFUSED' });
     const resolver = mkResolver([refused]);
@@ -180,8 +161,7 @@ try {
     resolver.flush();
     const [firstErr] = await first;
 
-    // Check the resolver was skipped BEFORE awaiting: a miss would queue on the
-    // stub and never settle, hanging the suite instead of failing it.
+    // Checked before the await: a miss would never settle.
     const secondCall = lookupOnce(lookup, 'refused.example.com');
     const skippedResolver = resolver.calls.length === 0;
     if (!skippedResolver) resolver.flush();          // don't strand the promise
@@ -200,7 +180,6 @@ try {
     }
   }
 
-  // --- the module-level patch is opt-out-able ---
   {
     const probe = [
       'import dns from "node:dns";',

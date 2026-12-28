@@ -1,28 +1,18 @@
-/**
- * generate-pdf.mjs runs its checks on a CV before it prints: the fact gate, the
- * voice check, the order of the jobs and the locked sections.
- *
- * Runs a copy of generate-pdf.mjs in a sandbox workspace with a stubbed
- * Chromium, so a blocked CV is observed the way a caller sees it: no PDF and a
- * non-zero exit.
- */
+// generate-pdf.mjs runs its checks before it prints. A copy runs in a sandbox with a stubbed Chromium: a
+// blocked CV gives no PDF and a non-zero exit.
 import { spawnSync } from 'child_process';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'fs';
 import { join } from 'path';
 import { pass, fail, rmSync, linkRepoPackage, ROOT, NODE, SANDBOX_DATA_ROOT } from './helpers.mjs';
 
-// Under the suite's own data root, not the checkout's output/: that directory
-// is the developer's, and an interrupted run left this fixture in it.
+// Under the suite's data root: output/ in the checkout is the developer's.
 const outputRoot = join(SANDBOX_DATA_ROOT, 'output');
 mkdirSync(outputRoot, { recursive: true });
-// realpathSync: the main-module guard compares realpaths.
 const sandbox = realpathSync(mkdtempSync(join(outputRoot, 'fact-gate-test-')));
 mkdirSync(join(sandbox, 'engine', 'lib'), { recursive: true });
 const script = join(sandbox, 'engine/generate-pdf.mjs');
 
-// generate-pdf.mjs, its static imports, and verify-cv-facts.mjs — the gate is
-// imported lazily, so a sandbox without it would pass every CV unchecked
-// only if the gate were never reached. Here it must be reached.
+// verify-cv-facts.mjs is imported lazily, so it must be copied too.
 for (const file of [
   'engine/generate-pdf.mjs', 'engine/verify-cv-facts.mjs', 'engine/cv-lexicons.mjs', 'engine/cv-voice.mjs', 'engine/theme-style.mjs', 'engine/cv-experience-order.mjs',
   'engine/tracker-utils.mjs', 'engine/tracker-parse.mjs', 'engine/tracker-aliases.json', 'engine/pipeline-lock.mjs',
@@ -66,8 +56,7 @@ const cvDoc = (bullet) => `<!doctype html>\n<html>\n  <body>\n    <main><h1>Jord
 writeFileSync(join(sandbox, 'cv.md'), '# Jordan Example\n\n- Led a team of 4 engineers and cut p95 latency by 30%.\n', 'utf-8');
 writeFileSync(join(sandbox, 'honest.html'), cvDoc('Led a team of 4 engineers and cut p95 latency by 30%.'), 'utf-8');
 writeFileSync(join(sandbox, 'inflated.html'), cvDoc('Led a team of 40 engineers and cut p95 latency by 30%.'), 'utf-8');
-// Counts the extractor cannot read (its lexicon covers English, German and
-// French, not Spanish): the gate warns, and says why.
+// The extractor cannot read Spanish counts.
 writeFileSync(join(sandbox, 'spanish.html'), cvDoc('Dirigió 45 técnicos de mantenimiento en 3 obras.'), 'utf-8');
 writeFileSync(join(sandbox, 'stock.html'), cvDoc('Spearheaded a team of 4 engineers and cut p95 latency by 30%.'), 'utf-8');
 
@@ -76,8 +65,7 @@ function run(args) {
     cwd: sandbox,
     encoding: 'utf-8',
     timeout: 30_000,
-    // Pin the workspace to the sandbox so a developer's own CALLBACK_ROOT
-    // cannot hand the gate a different cv.md.
+    // So a developer's CALLBACK_ROOT cannot bring a different cv.md.
     env: { ...process.env, CALLBACK_ROOT: sandbox, CALLBACK_DATA_DIR: '' },
   });
   return { ...result, output: `${result.stdout || ''}${result.stderr || ''}` };
@@ -94,9 +82,7 @@ try {
     fail(`fact gate: honest=${singleHonest.status} inflated=${singleInflated.status}\n${singleHonest.output.trim()}\n${singleInflated.output.trim()}`);
   }
 
-  // The warning carries its reason. runFactGate printed the header and
-  // the advisory phrases but never the coverage note, so a document the gate
-  // could not read showed "CV fact check warning" with nothing under it.
+  // The warning must carry its reason.
   const spanish = run(['spanish.html', 'single/spanish.pdf']);
   if (spanish.status === 0
       && /CV fact check warning: spanish\.html/.test(spanish.output)
@@ -124,7 +110,6 @@ try {
     fail(`--skip-fact-check: status=${singleSkipped.status}\n${singleSkipped.output.trim()}`);
   }
 
-  // A flag that does not exist, or no longer does, is refused by name: ignored, it would look obeyed.
   const unknown = run(['honest.html', 'single/unknown.pdf', '--strict-fact-check']);
   if (unknown.status === 1 && /Unknown option "--strict-fact-check"/.test(unknown.output) && !existsSync(join(sandbox, 'single', 'unknown.pdf'))) {
     pass('an unknown option stops before the PDF');
@@ -132,7 +117,6 @@ try {
     fail(`unknown option: status=${unknown.status}\n${unknown.output.trim()}`);
   }
 
-  // An older job above a newer one is not printed.
   writeFileSync(join(sandbox, 'unordered.html'), cvDoc('<span class="job-period">2015 – 2018</span><span class="job-period">2019 – 2022</span>'), 'utf-8');
   const unordered = run(['unordered.html', 'single/unordered.pdf', '--skip-fact-check']);
   if (unordered.status !== 0 && !existsSync(join(sandbox, 'single', 'unordered.pdf')) && /not in reverse-chronological order/.test(unordered.output)) {
@@ -141,7 +125,6 @@ try {
     fail(`experience order: status=${unordered.status}\n${unordered.output.trim()}`);
   }
 
-  // A section the person locked is printed as they wrote it, or not at all.
   mkdirSync(join(sandbox, 'config'), { recursive: true });
   writeFileSync(join(sandbox, 'config', 'profile.yml'), 'cv:\n  locked_sections:\n    - Education\n', 'utf-8');
   writeFileSync(join(sandbox, 'cv.md'), '# Education\n* Bachelor of Science\n\n# Work Experience\n* Software Engineer\n', 'utf-8');

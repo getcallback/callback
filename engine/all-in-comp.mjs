@@ -1,13 +1,4 @@
-/**
- * all-in-comp.mjs — what a package is worth in a year.
- *
- * Formula:
- *   cashTC        = base + bonus$             (bonus$ = base * bonus%)
- *   allIn         = cashTC + match$ + health + ptoValue + equity - commuteAnnual
- *   match$        = base * match%
- *   ptoValue      = (ptoDays / 260) * cashTC
- *   commuteAnnual = commuteMonthly * 12
- */
+/** What a package is worth in a year. 260 is the number of working days. */
 
 export function computeAllIn({ base, bonusPct, matchPct, health, ptoDays, commuteMonthly = 0, equity = 0 }) {
   const bonusAmount = base * (bonusPct / 100);

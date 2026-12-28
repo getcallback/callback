@@ -2,44 +2,24 @@
 /** @typedef {import('./_types.js').Provider} Provider */
 /** @typedef {import('./_types.js').Job} Job */
 
-// Remote (remote.com, the employer-of-record company) — its own in-house ATS
-// at apply.remote.com. Single-company `tracked_companies:` adapter (like
-// ibm.mjs): every posting the endpoint returns is a Remote job,
-// so there is no tenant to resolve and no per-entry config.
+// Remote (remote.com, the employer-of-record company): its own jobs at apply.remote.com. Not the job board of remoteok.mjs.
 //
 //   - name: Remote
 //     careers_url: https://apply.remote.com/jobs
 //
-// Not to be confused with remoteok.mjs, which is
-// a remote-work job board, not this employer.
-//
-// Endpoint (UNDOCUMENTED — the `jobs` call in the apply.remote.com SPA's own
-// API client; no auth, no pagination, the whole board in one response,
-// 52 postings / ~230 KB measured 2026-11-01):
+// The address is the one its own page calls and is not documented. One answer holds the whole board:
 //
 //   GET https://apply.remote.com/api/public/jobs
 //   → { jobs: [{ public_id, title, location, workplace, opened_at, department,
 //                employment_type, accepting_applications, status, pay, … }] }
 //
-// The posting page a candidate opens is https://apply.remote.com/jobs/{public_id}.
-// The list's `description` is only the posting's opening paragraph, and often
-// just "." (22 of 52 on 2026-11-01); the body sits in `advert_sections` of the
-// per-posting endpoint (/api/public/jobs/{public_id}). That endpoint is not
-// called (one request per posting), and the opening paragraph is left off:
-// it is not the posting text.
+// A posting is at https://apply.remote.com/jobs/{public_id}. `description` in the list is only its first paragraph, often
+// just ".", so it is not read. The full text would cost one request per posting.
 //
-// Location — the reason this provider exists. Remote states a posting's
-// eligibility as region codes: "EMEA", "NORAM", "LATAM", "APAC", or a
-// comma-separated combination ("EMEA, NORAM"). Aggregators that re-list
-// Remote's jobs have been seen dropping the code entirely, leaving an empty
-// location that every location_filter lets through. Here each known code is
-// kept AND spelled out, so a filter written in either vocabulary matches:
+// `location` is a region code or several ("EMEA, NORAM"). A known code is kept and also written out, so a filter with
+// either word matches:
 //
 //   "EMEA, NORAM" → "Remote · EMEA (Europe, Middle East & Africa) / NORAM (North America)"
-//   "LATAM"       → "Remote · LATAM (Latin America)"
-//
-// Unknown codes pass through verbatim. "Remote" comes from the `workplace`
-// field, not from the company name.
 
 import { safeEncodeURIComponent } from './_safe-url.mjs';
 import { toEpochMs } from './_dates.mjs';
@@ -49,7 +29,7 @@ const API_URL = `https://${HOST}/api/public/jobs`;
 const POSTING_BASE = `https://${HOST}/jobs/`;
 const COMPANY = 'Remote';
 
-/** Region code → its standard expansion. Keys are upper-case. */
+/** Keys are upper case. An unknown code stays as it is. */
 const REGION_NAMES = Object.freeze({
   EMEA: 'Europe, Middle East & Africa',
   NORAM: 'North America',
@@ -57,7 +37,7 @@ const REGION_NAMES = Object.freeze({
   APAC: 'Asia-Pacific',
 });
 
-/** `workplace` value → display label. Unknown values are left out. */
+/** An unknown `workplace` is left out. */
 const WORKPLACE_LABELS = Object.freeze({
   remote: 'Remote',
   hybrid: 'Hybrid',
@@ -68,9 +48,8 @@ const WORKPLACE_LABELS = Object.freeze({
 });
 
 /**
- * The posting's pay range, or undefined. `pay.rows` has one row per region; a
- * posting with more than one row pays by the candidate's region, which the
- * provider does not know, so only a single row is read. The range is per year.
+ * The pay per year. `pay.rows` has one row per region. With more than one the pay depends on where the person lives, so
+ * only a single row is read.
  * @param {any} pay
  * @returns {Job['salary'] | undefined}
  */
@@ -97,7 +76,6 @@ function parsePay(pay) {
 }
 
 /**
- * Renders Remote's region codes and workplace into one readable location.
  * @param {unknown} location - e.g. "EMEA, NORAM"
  * @param {unknown} workplace - e.g. "remote"
  * @returns {string}
@@ -126,10 +104,7 @@ export function formatRemoteLocation(location, workplace) {
 }
 
 /**
- * Normalizes the /api/public/jobs response.
- * Throws when the `jobs[]` envelope is missing or wrong-typed, so an endpoint
- * change surfaces as an error instead of an empty board; a malformed row is
- * dropped.
+ * Parse the list. A missing `jobs[]` throws, so that a changed API does not look like an empty board.
  * @param {any} json
  * @returns {Job[]}
  */
@@ -144,9 +119,7 @@ export function parseRemoteJobs(json) {
   const out = [];
   for (const row of rows) {
     if (!row || typeof row !== 'object') continue;
-    // Either flag closes a posting. Every live row read on 2026-11-01 was
-    // status "open" with accepting_applications true, so only "closed" is
-    // matched: an unseen status value is not taken to mean closed.
+    // Either one closes a posting. An unknown status does not.
     if (row.accepting_applications === false || row.status === 'closed') continue;
     const title = typeof row.title === 'string' ? row.title.trim() : '';
     if (!title) continue;
@@ -161,7 +134,6 @@ export function parseRemoteJobs(json) {
       url: `${POSTING_BASE}${seg}`,
       company: COMPANY,
       location: formatRemoteLocation(row.location, row.workplace),
-      externalId: id,
     };
     const postedAt = toEpochMs(row.opened_at);
     if (postedAt !== undefined) job.postedAt = postedAt;
@@ -189,8 +161,7 @@ export default {
   id: 'remote-com',
 
   /**
-   * Claims an entry whose careers_url (or api) is on apply.remote.com — any
-   * path, since the board root and a single posting link both lead here.
+   * Any path on apply.remote.com, a link to one posting too.
    * @param {{ careers_url?: unknown, api?: unknown }} entry
    */
   detect(entry) {
@@ -199,8 +170,6 @@ export default {
   },
 
   /**
-   * One request for the whole board. The URL is a fixed literal host, so no
-   * per-entry allowlist is needed; redirects are still refused.
    * @param {object} _entry
    * @param {{ fetchJson: (url: string, opts?: object) => Promise<any> }} ctx
    * @returns {Promise<Job[]>}

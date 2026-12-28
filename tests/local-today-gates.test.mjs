@@ -1,20 +1,5 @@
-// tests/local-today-gates.test.mjs — every place that asks "what day is it"
-// must answer with the LOCAL calendar day, not the UTC one.
-//
-// An earlier change fixed followup-seed, another fixed set-status's two. These are the rest,
-// and each GATES a decision rather than stamping a filename:
-//
-//   scan.mjs                 whether a known company and title is still the
-//                            same job (90 days)
-//   followup-cadence.mjs     the follow-up due decision
-//   assessment-log.mjs       the date written into a user's assessments.tsv row
-//
-// PINNED INSTANT, not the wall clock. The window where the UTC day and the
-// local day disagree only exists for part of the UTC day, so a test that reads
-// `new Date()` passes for most of the day regardless of the bug — which is how
-// this survived two previous fixes.
-//
-// Run:  node --test tests/local-today-gates.test.mjs
+// Every "what day is it" answers with the local calendar day. Instants are pinned: the UTC and
+// local days differ for only part of the day.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -30,35 +15,14 @@ import { describeSpawn } from './helpers/describe-spawn.mjs';
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 
-// A module path embedded in a child script must be a file:// URL. On Windows a
-// bare join() yields `D:\a\callback\...`, which is neither a valid ESM
-// specifier nor safe inside a quoted JS string — the backslashes read as escape
-// sequences. POSIX absolute paths happen to work, which is why this only ever
-// reddens on the Windows leg.
+// file:// URL: a bare Windows path in a child script reads its backslashes as escapes.
 const spec = (rel) => pathToFileURL(join(ROOT, rel)).href;
 
-// 01:30 UTC: still the previous day everywhere west of Greenwich.
 const INSTANT = '2026-08-18T01:30:00Z';
 const UTC_DAY = '2026-08-18';
 const NY_DAY = '2026-08-17';
 
-/**
- * Evaluate an expression in a child pinned to a timezone AND a frozen clock.
- *
- * Freezing matters more than the timezone. Without it these assertions compare
- * whatever `new Date()` returns during the run, so they agree with the UTC day
- * for most of the day and pass whether the fix is present or not — a test that
- * measures nothing for 20-odd hours out of 24. The first draft of this file did
- * exactly that and passed with the fix reverted.
- *
- * `Date` is replaced before the module under test is imported, and the default
- * parameters being tested read the clock at CALL time, so the freeze reaches
- * them.
- *
- * `instant` defaults to INSTANT, the day-boundary pair every gate above needs.
- * A caller pinning a WEEK boundary passes its own — a day apart is not enough
- * to move an ISO week.
- */
+/** Evaluate an expression in a child with a fixed timezone and a clock frozen at `instant`. */
 function inFrozenTz(tz, expr, instant = INSTANT) {
   const preamble =
     `const RealDate = Date;` +
@@ -79,14 +43,12 @@ function inFrozenTz(tz, expr, instant = INSTANT) {
 }
 
 test('the frozen clock actually takes effect in the child', () => {
-  // Without this, a broken freeze would make every assertion below vacuous.
+  // Guards against a freeze that does nothing.
   const out = inFrozenTz('America/New_York', `process.stdout.write(new Date().toISOString());`);
   assert.equal(out, new Date(INSTANT).toISOString(), 'the clock was not frozen in the child');
 });
 
 test('the premise: at this instant the UTC day is tomorrow in New York', () => {
-  // If this ever stops holding, every assertion below is vacuous rather than
-  // wrong, so it is asserted rather than assumed.
   const fmt = (tz) =>
     new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' })
       .format(new Date(INSTANT));
@@ -103,7 +65,6 @@ test('localToday resolves the local day, not the UTC one', () => {
   assert.equal(out, `${NY_DAY} ${UTC_DAY}`);
 });
 
-// 90 days before UTC_DAY, 89 before NY_DAY: on the local day it is still the same job.
 const ROW = 'https://jobs.example.com/1\\t2026-05-20\\tx\\tAnalyst\\tAcme\\tadded\\tOslo\\n';
 
 test('scan: the 90 days of one job are counted to the day it is given', () => {
@@ -119,25 +80,9 @@ test("scan's DEFAULT today is the local day", () => {
   assert.equal(out, '1', 'the default today let the job go a day early');
 });
 
-// ── The other side of the comparison: who WRITES first_seen ────────────────
-//
-// Everything above pins READERS. But the scan measures
-// the 90 days as `daysBetweenIsoDates(firstSeen, today)`, and firstSeen is
-// whatever a scanner stamped into scan-history.tsv. Moving only the reader to
-// the local day did not make that comparison correct — it put the two sides on
-// different clocks, and left one file carrying rows written on both.
-//
-// The invariant is already established for the dashboard's spawned scan child
-// (web/tests/lib/pipeline-local-today.test.mjs asserts `const date =
-// localToday();` reaches appendToScanHistory there). This is the same assertion
-// for the engine-side scanners, which were never covered.
-//
-// Source-level on purpose: the value is a local const inside a scanner's main(),
-// reachable only by running a real scan. What can be checked cheaply is that no
-// call site hands the writer a UTC-derived day — which is the whole defect.
+// The scanners write first_seen, which must be on the same local clock as the readers.
+// Checked in the source: the date is a local const inside main().
 test('each scanner that writes scan-history imports localToday', () => {
-  // The check above is satisfied by deleting the date argument entirely. This
-  // asserts the replacement is actually present.
   for (const file of ['engine/scan.mjs', 'engine/scan-ats-full.mjs']) {
     const src = readFileSync(join(ROOT, file), 'utf8');
     assert.match(
@@ -147,15 +92,7 @@ test('each scanner that writes scan-history imports localToday', () => {
   }
 });
 
-// ── Reporting windows: which day it is decides which WEEK, and which
-//    threshold has elapsed ──────────────────────────────────────────────
-//
-// Both of these gate a decision the same way scan's 90 days do, and both
-// were still reading the UTC day.
-
-// A Monday 01:30 UTC. In New York it is still the SUNDAY before — so the two
-// readings fall in different ISO weeks, not merely on different days. INSTANT
-// above is a Tuesday/Monday pair inside one week, which cannot see this.
+// Monday 01:30 UTC is still Sunday in New York, so the two readings fall in different ISO weeks.
 const WEEK_INSTANT = '2026-08-17T01:30:00Z';
 
 test('the week premise: this instant is a different ISO week in New York', () => {
@@ -166,42 +103,9 @@ test('the week premise: this instant is a different ISO week in New York', () =>
   assert.equal(fmt('America/New_York'), '2026-08-16', 'New York: the Sunday before');
 });
 
-// ── scan-history writers: four scanners, one file, one calendar ───────
-//
-// REPLACES the call-site guard added with the fix in cc241ea, which
-// this subsumes. That one listed four files and looked for `toISOString` in a
-// call's arguments or in a `const date =` assignment — a denylist over a fixed
-// list. Measured against five reintroduction shapes it caught the first:
-//
-//   inline new Date().toISOString() in the call        CAUGHT
-//   the same day via a differently-named variable      missed
-//   a UTC day built without toISOString (getUTC*)      missed
-//   localToday(<pinned instant>) instead of localToday()  missed
-//   a fifth writer in a subdirectory                   missed
-//
-// So this asks the opposite question — not "does the argument look wrong" but
-// "is the argument localToday()" — over writers discovered by walking the tree.
-// The import check below is cc241ea's and is kept as it was.
-//
-// data/scan-history.tsv is appended to by FOUR scripts through the same
-// exported helper — scan.mjs, scan-ats-full.mjs, scan-hn.mjs and
-// scan-interamt.mjs. An earlier change moved scan.mjs to the local day and left the other
-// three on the UTC day, so a single evening west of Greenwich stamps two
-// different dates into the same file.
-//
-// first_seen is not a cosmetic stamp. The scan measures its 90 days against
-// localToday(), and detect-reposts groups on it — its --min-span guard
-// exists (its own header says so) "for anyone whose sweeps straddle midnight
-// and land one company on two dates", which mixed stamping causes on every
-// evening run rather than only at midnight.
+// Every writer of scan-history.tsv must pass localToday(): mixed days on one file look like reposts.
 
-/**
- * The argument list of every `appendToScanHistory(...)` CALL in `src`,
- * paren-matched over CODE positions only.
- *
- * `(?<!function )` skips the definition in scan.mjs — its own `date`
- * parameter is not stamped by anything and would read as an offender.
- */
+/** The argument list of every `appendToScanHistory(...)` call in `src`; the definition is skipped. */
 const SCAN_HISTORY_WRITER = /(?<!function )\bappendToScanHistory\s*\(/g;
 
 function scanHistoryCallArgs(src) {
@@ -223,7 +127,6 @@ function scanHistoryCallArgs(src) {
   return calls;
 }
 
-/** Split an argument list on TOP-LEVEL commas that are CODE, not string content. */
 function topLevelArgs({ list, isCode }) {
   const out = [];
   let depth = 0;
@@ -242,59 +145,34 @@ function topLevelArgs({ list, isCode }) {
   return out;
 }
 
-/**
- * Every tracked .mjs source file in the repo, at any depth, tests excluded.
- *
- * Enumerated through tests/helpers/mjs-files.mjs rather than a private walk. The
- * walk this replaces named `node_modules`, `.git`, `.next`, `coverage`, `dist`,
- * `build`, `.tmp-script-test-*` and — via isNestedCheckout() — a linked
- * worktree, whose stale sources once failed this very gate by naming files that
- * are correct on the branch under test. Git tracks none of those, so
- * the index excludes all of them without a list anyone has to keep current.
- *
- * That matters here specifically: this gate is DERIVED, not a hard-coded list
- * of writers, so a new scan script is covered the day it lands — but only if
- * the enumerator can see it. A skip-list that silently stops covering a
- * directory turns a derived gate back into a hard-coded one without saying so.
- */
+// Tracked files only (helpers/mjs-files.mjs), so a new scan script is covered without a skip list.
 const sourceFiles = () =>
   trackedFiles(ROOT, (rel) => rel.endsWith('.mjs') && !rel.endsWith('.test.mjs'));
 
-// The census above is only as good as its scanner, and every shape below was
-// found by review rather than by the scanner's own tests. So the scanner gets
-// tested too: masking the wrong region does not make the gate fail, it makes it
-// pass while seeing less — the one failure mode a sentinel must not have.
+// Masking too much would not fail the gate, only make it see less, so the scanner is tested too.
 test('the call scanner sees code and only code', () => {
   const call = (src) => scanHistoryCallArgs(src).map((c) => topLevelArgs(c)[1]);
 
-  // Delimiters inside a string argument are not delimiters.
   assert.deepEqual(call('await appendToScanHistory(buildOffers(")"), localToday());'), ['localToday()']);
   assert.deepEqual(call('await appendToScanHistory("a,b", localToday());'), ['localToday()']);
 
-  // Comments and template TEXT are not executed, so they hold no calls.
   assert.deepEqual(call('// appendToScanHistory(o, utc)\nawait appendToScanHistory(o, localToday());'), ['localToday()']);
   assert.deepEqual(call('const s = `appendToScanHistory(o, utc)`;'), []);
 
-  // …but a substitution is executed, and pipeline.ts drives these writers from
-  // exactly such a snippet.
+  // A substitution is executed code.
   assert.deepEqual(call('const s = `${appendToScanHistory(o, utcDate)}`;'), ['utcDate']);
   assert.deepEqual(call('const s = `${appendToScanHistory(o, {a:{b:1}} ? d : d)}`;'), ['{a:{b:1}} ? d : d']);
 
-  // A quote or backtick inside a REGEX must not open a phantom string frame and
-  // swallow the call after it. scan-hn.mjs carries /```yaml|```/g today.
+  // A quote inside a regex must not open a string and swallow the call after it.
   assert.deepEqual(call("const p = /'/;\nawait appendToScanHistory(o, utcDate);"), ['utcDate']);
   assert.deepEqual(call('const p = /```yaml|```/g;\nawait appendToScanHistory(o, utcDate);'), ['utcDate']);
   assert.deepEqual(call('if (enabled) /"/.test(v);\nawait appendToScanHistory(o, utcDate);'), ['utcDate']);
 
-  // …and division must still be division, or the mask eats real code instead.
   assert.deepEqual(call('const r = a / b; await appendToScanHistory(o, localToday());'), ['localToday()']);
   assert.deepEqual(call('const r = (a + b) / c; await appendToScanHistory(o, localToday());'), ['localToday()']);
 });
 
 test('the scanner resolves every call the two known writers contain', () => {
-  // The shapes above are synthetic. This is the real files, and it is what
-  // would catch masking that is correct in miniature and wrong at scale.
-  // Both scanners pass the same localToday() date in every call.
   for (const [file, expected] of [['engine/scan.mjs', 4], ['engine/scan-ats-full.mjs', 3]]) {
     const src = readFileSync(join(ROOT, file), 'utf-8');
     const naive = [...src.matchAll(SCAN_HISTORY_WRITER)].length;
@@ -304,15 +182,9 @@ test('the scanner resolves every call the two known writers contain', () => {
 });
 
 test('every scan-history writer stamps the local day', () => {
-  // DERIVED, not a hard-coded list: any future script that calls
-  // appendToScanHistory is covered the day it is written, at any depth —
-  // `scripts/scan-foo.mjs` counts, not just a direct child of ROOT. That is the
-  // shape tests/lock-rm-contention.test.mjs used to finally pin its own family
-  // shut after two reintroductions.
   const sources = sourceFiles();
 
-  // The known writers all sit directly in `engine/`, so the count below stays true even when the
-  // search has narrowed to that folder. So the reach of the search is checked apart from the count.
+  // All known writers sit in engine/, so the reach of the search is checked apart from the count.
   assert.ok(
     sources.some((f) => relative(ROOT, f).split('\\').join('/').startsWith('engine/providers/')),
     'the enumeration stopped above engine/providers/ — a scan-history writer added in any other ' +
@@ -329,19 +201,8 @@ test('every scan-history writer stamps the local day', () => {
   for (const { file, calls, src } of writers) {
     const name = relative(ROOT, file);
 
-    // Identifiers this file binds to localToday() WITH NO ARGUMENTS, so
-    // `const date = localToday()` followed by `appendToScanHistory(offers, date)`
-    // resolves. The empty parens are load-bearing: `localToday(new Date('2026-08-22'))`
-    // is a pinned day, not today, and would otherwise be accepted here.
-    // Masked, not raw: `// const scanDate = localToday()` in a comment would
-    // otherwise bind scanDate here, and a real `appendToScanHistory(offers,
-    // scanDate)` stamping a UTC day would then sail through.
-    //
-    // And EVERY binding of a name has to be localToday(), not just one. There
-    // is no scope analysis here, so a module-level `const date = localToday()`
-    // would otherwise vouch for a function-local `const date = <UTC day>` that
-    // shadows it. Requiring unanimity rejects the shadowed case without needing
-    // to resolve which binding a given call sees.
+    // Only a bare localToday() counts: with an argument it is a pinned day. Masked, so comments do not
+    // bind. There is no scope analysis, so every binding of a name has to be localToday().
     const srcMask = codeMask(src);
     const bindings = new Map();                            // name -> Set of initializer texts
     for (const m of src.matchAll(/(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*([^;\n]*)/g)) {
@@ -356,11 +217,7 @@ test('every scan-history writer stamps the local day', () => {
     );
 
     for (const call of calls) {
-      // ASSERT ON THE ARGUMENT, not on whether localToday appears somewhere in
-      // the file. A writer could call localToday() for something else entirely
-      // and still stamp history with a UTC day — and a denylist of the two
-      // toISOString spellings would not see a day derived any other way
-      // (getUTCFullYear formatting, a helper, an imported constant).
+      // The argument itself is checked: a UTC day can be built in many ways.
       const stamped = topLevelArgs(call)[1];
       if (stamped === undefined || stamped === '') {
         offenders.push(`${name}: appendToScanHistory called with no date argument`);
@@ -373,11 +230,7 @@ test('every scan-history writer stamps the local day', () => {
 });
 
 test('two dates for one posting is all detect-reposts needs to call it a repost', () => {
-  // Why the census above is load-bearing. These two rows are ONE posting seen
-  // once, in one evening, by two scanners: the curated portals.yml Workday
-  // entry and the same tenant reached through the reverse-ATS dataset — the
-  // differing-path-case case normalizeUrlForDedup's own docstring describes.
-  // Distinct URLs + distinct dates + span 1 is exactly a repost cluster.
+  // One posting read by two scanners on two dates looks like a repost.
   const tsv = [
     'url\tfirst_seen\tportal\ttitle\tcompany\tstatus\tlocation',
     'https://acme.wd1.myworkdayjobs.com/en-US/Careers/job/Senior-Backend-Engineer_R123\t2026-08-22\tworkday\tSenior Backend Engineer\tAcme\tadded\tRemote',
@@ -388,13 +241,10 @@ test('two dates for one posting is all detect-reposts needs to call it a repost'
   assert.equal(clusters.length, 1, 'the shape mixed stamping produces is a repost cluster');
   assert.equal(clusters[0].daysSpan, 1);
 
-  // Same two rows on ONE date — what the four scanners now produce — are not a
-  // cluster. This is the assertion that makes the census mean something.
   const sameDay = tsv.replaceAll('2026-08-23', '2026-08-22');
   assert.deepEqual(detectReposts(parseScanHistory(sameDay), 90, 1, null), [], 'one evening, one date, no repost');
 });
 test('analyze-patterns.mjs stamps the local day in its report header, not UTC', () => {
-  // At INSTANT (01:30 UTC), UTC_DAY is 2026-08-18 but NY_DAY is 2026-08-17.
   const mockEntries = JSON.stringify(
     Array(5).fill({ date: '2026-08-01', status: 'Applied', report: '', score: '85', notes: '' })
   );

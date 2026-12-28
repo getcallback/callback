@@ -1,21 +1,11 @@
-// tests/pdf-index-path.test.mjs — the PDF manifest must follow the tracker.
-//
-// sync-pdf-flags.mjs and find.mjs used to resolve data/pdf-index.tsv from their
-// own install directory while resolving the tracker through CALLBACK_TRACKER.
-// Redirecting the tracker therefore reconciled one workspace's rows against
-// another workspace's manifest: the merge-tracker suite read the developer's
-// real manifest and flipped an isolated fixture's PDF cells, so `node
-// test-all.mjs` failed locally for anyone who had ever generated a PDF while
-// staying green in CI (data/ is gitignored).
+// The PDF manifest follows the tracker, never the folder of the script.
 import { pass, fail } from './helpers.mjs';
 import { join } from 'path';
 import { resolveWorkspaceRoot, resolvePdfIndexPath } from '../engine/tracker-utils.mjs';
 
 console.log('\nPDF manifest follows the tracker');
 
-// Env is process-wide and discovered suites run in-process, so every mutation
-// is restored — a leaked CALLBACK_PDF_INDEX would silently retarget later
-// suites (PIT: each case must stand alone, in any order).
+// Suites share one process, so the variable is restored.
 function withPdfIndexEnv(value, body) {
   const previous = process.env.CALLBACK_PDF_INDEX;
   if (value === undefined) delete process.env.CALLBACK_PDF_INDEX;
@@ -28,31 +18,21 @@ function withPdfIndexEnv(value, body) {
   }
 }
 
-// Both sides of every path assertion are built with join(), so the separator
-// matches on Windows too (the suite runs on windows-latest). Deliberately NOT
-// resolve(): resolve() resolves against cwd and so prepends the current drive
-// on Windows, while resolveWorkspaceRoot() derives its answer with dirname(),
-// which never drive-qualifies — `C:\ws` vs `\ws` would fail there.
+// join(), not resolve(): on Windows resolve() adds the drive and resolveWorkspaceRoot() does not.
 const WORKSPACE = join('/ws');
 
-// Given a tracker in the data/ layout, When resolving its workspace root,
-// Then it is the tracker's grandparent (where reports/ and data/ live).
 {
   const root = resolveWorkspaceRoot(join(WORKSPACE, 'data', 'applications.md'));
   if (root === WORKSPACE) pass('data/ layout: workspace root is the tracker\'s parent directory');
   else fail(`data/ layout: expected ${WORKSPACE}, got ${root}`);
 }
 
-// Given a tracker in the root layout, When resolving its workspace root,
-// Then it is the tracker's own directory.
 {
   const root = resolveWorkspaceRoot(join(WORKSPACE, 'applications.md'));
   if (root === WORKSPACE) pass('root layout: workspace root is the tracker\'s own directory');
   else fail(`root layout: expected ${WORKSPACE}, got ${root}`);
 }
 
-// Given no override, When resolving the manifest for a tracker,
-// Then it sits under that tracker's workspace in both layouts.
 withPdfIndexEnv(undefined, () => {
   const fromData = resolvePdfIndexPath(join(WORKSPACE, 'data', 'applications.md'));
   const fromRoot = resolvePdfIndexPath(join(WORKSPACE, 'applications.md'));
@@ -64,20 +44,13 @@ withPdfIndexEnv(undefined, () => {
   }
 });
 
-// Given CALLBACK_PDF_INDEX, When resolving, Then the override wins outright.
 withPdfIndexEnv('/elsewhere/custom-index.tsv', () => {
   const resolved = resolvePdfIndexPath(join('/ws', 'data', 'applications.md'));
   if (resolved === '/elsewhere/custom-index.tsv') pass('CALLBACK_PDF_INDEX overrides the derived path');
   else fail(`override ignored: got ${resolved}`);
 });
 
-// THE REGRESSION. Given a tracker redirected into an isolated
-// workspace, When resolving the manifest with no override, Then it must be that
-// workspace's own manifest — never the Callback install directory's, which is
-// how an isolated run came to read real user data.
-//
-// Asserted as exact equality rather than a prefix match: a prefix would also
-// accept a wrong filename or a nested path inside the workspace.
+// Exact equality: a prefix match would accept a wrong file name.
 withPdfIndexEnv(undefined, () => {
   const isolatedWorkspace = join('/tmp', 'callback-fixture');
   const resolved = resolvePdfIndexPath(join(isolatedWorkspace, 'data', 'applications.md'));

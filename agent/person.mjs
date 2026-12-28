@@ -132,10 +132,7 @@ export function whatTheyEarn(root = getCallbackRoot()) {
   return [...answers.flatMap((words) => { const clear = clearAmounts(words); return clear.length ? clear : moneyIn(inDigits(words)).slice(0, 1); }), ...reasons.flatMap(clearAmounts)].flatMap(({ could }) => could);
 }
 
-/**
- * Pay an employer must never read, as plain numbers: where they would walk away, what they would
- * settle for, and what they earn now. A figure they also ask for in the open is no secret.
- */
+/** Pay an employer must never read, as plain numbers: where they would walk away, what they would settle for, and what they earn now. A figure they also ask for in the open is no secret. */
 export function privatePay(root = getCallbackRoot()) {
   const { compensation: { minimum, target_range: goal } = {} } = readProfile(root);
   const said = [...readText(path.join(root, 'modes', '_profile.md')).matchAll(/(?:walk-away|never below|\baccept|say yes to|settle for|\b(?:current|present|last|previous)(?: drawn| fixed| annual| base)? (?:ctc|pay|salary|package|in-hand|take-home|compensation))[^\d$₹€£\n]{0,40}([$₹€£]?\s?\d[^\n]{0,32})/gi)];
@@ -168,10 +165,7 @@ export function aboveGoal(pay, { target_range: goal, currency } = readProfile().
   return Boolean(wanted && found?.low && found.currency === wanted.currency && found.high >= wanted.high * CLEARLY);
 }
 
-/**
- * The most to ask for in a year: one and a half times the top of what the post pays, or of what they want when the post
- * does not say. A figure above it comes from a slip or from another job, so nobody should say it out loud. Null when neither is known.
- */
+/** The most to ask for in a year: one and a half times the top of what the post pays, or of what they want when it does not say. A figure above it comes from a slip or from another job. Null when neither is known. */
 export const mostToAsk = (post, goal) => { const top = (post?.low && !post.open ? post : goal?.low ? goal : post)?.high; return top ? top * 1.5 : null; };
 
 /** What we know about them, for a step whose words an employer may read: without the pay they keep private. */

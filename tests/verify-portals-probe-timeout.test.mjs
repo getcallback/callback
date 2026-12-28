@@ -1,13 +1,5 @@
-// tests/verify-portals-probe-timeout.test.mjs — verify-portals probes a board
-// with the same timeout the scanner's provider uses for it.
-//
-// The Lever and Ashby providers fetch with a 30 s timeout, not _http.mjs's 10 s
-// default: Lever returns the whole board in one response, and Ashby's
-// posting API has a server-side latency floor of about 10 s. probeSlug() called
-// fetchJson with no options, so the health check gave up on a board at 10 s
-// that `scan` reads, and reported it as a network error.
-//
-// Run:  node --test tests/verify-portals-probe-timeout.test.mjs
+// verify-portals probes with the provider's own timeout (30 s for Lever and Ashby), or a slow board that `scan`
+// reads looks like a network error.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -20,7 +12,6 @@ const { probeSlug } = await load('engine/verify-portals.mjs');
 const { LEVER_TIMEOUT_MS } = await load('engine/providers/lever.mjs');
 const { ASHBY_MAX_BYTES, ASHBY_TIMEOUT_MS } = await load('engine/providers/ashby.mjs');
 
-/** Probe one slug against a stub and return the options the probe passed. */
 async function probeOptions(ats, body) {
   let seen;
   const fetchJson = async (_url, opts) => {
@@ -46,7 +37,6 @@ test('an Ashby probe uses the Ashby provider timeout', async () => {
   const { result, opts } = await probeOptions('ashby', { jobs: [{ id: 'a' }] });
   assert.equal(result.status, 'live');
   assert.equal(opts?.timeoutMs, ASHBY_TIMEOUT_MS);
-  // Same body ceiling as the provider, so a board the scan reads is never 'missing' here.
   assert.equal(opts?.maxBytes, ASHBY_MAX_BYTES);
 });
 

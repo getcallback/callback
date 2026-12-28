@@ -1,13 +1,5 @@
-// tests/location-filter-iso2-country.test.mjs: "Pune, IN" is in India.
-//
-// A place can end in a two-letter country code: a country slot after a region
-// ("Bengaluru, KA, IN", "Toronto, ON, CA") or a well-known city's own code
-// ("Pune, IN"). location_filter names countries, and a country entry was read
-// against three-letter codes only, so block: [India] let these
-// postings through and allow: [Canada] dropped them. A US state code stays a
-// state: "Indianapolis, IN" and "San Francisco, CA" are not India or Canada.
-//
-// Run:  node --test tests/location-filter-iso2-country.test.mjs
+// location_filter reads a two-letter country code ("Pune, IN") as that country, while a US state stays a
+// state ("Indianapolis, IN").
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildLocationFilter } from '../engine/scan.mjs';
@@ -37,7 +29,6 @@ const PLACES = [
   ['Chennai, TN, 600001, IN', 'India'],
   ['Chennai, TN, 600001 (Hybrid), IN', 'India'],
   ['Toronto, ON, M5V 2T6, CA', 'Canada'],
-  // A city and its country code, with no region between them.
   ['Paris, FR', 'France'],
   ['Paris (Hybrid), FR', 'France'],
   ['Paris, FR, Remote', 'France'],
@@ -54,7 +45,6 @@ const PLACES = [
   ['Austin, TX; Remote, FR', 'France'],
 ];
 
-// The code is the region of another country, not the country it also names.
 const REGION_PLACES = [
   ["St. John's, NL", 'Netherlands'],
   ['Saskatoon, SK', 'Slovakia'],
@@ -70,7 +60,6 @@ const REGION_PLACES = [
   ['Toronto, ON', 'Canada'],
 ];
 
-// Each of these names a US place, so a foreign country's entry leaves it alone.
 const US_PLACES = [
   ['Indianapolis, IN', 'India'],
   ['Pune or Indianapolis, IN', 'India'],
@@ -81,8 +70,7 @@ const US_PLACES = [
   ['Brooklyn, NY, NY', 'India'],
   ['Dublin, OH', 'India'],
   ['Atlanta, GA', 'Georgia'],
-  // US boards list places with commas, so a third part does not make the last
-  // code a country: it needs a non-US region code or a known city before it.
+  // A third part does not make the last code a country: it needs a non-US region or a known city before it.
   ['Seattle, WA, San Francisco, CA', 'Canada'],
   ['Mountain View, Sunnyvale, CA', 'Canada'],
   ['Austin, TX - San Francisco, CA', 'Canada'],
@@ -92,15 +80,12 @@ const US_PLACES = [
   ['Indianapolis, Carmel, IN', 'India'],
   ['indianapolis, carmel, in', 'India'],
   ['Wilmington, New Castle, DE', 'Germany'],
-  // A known foreign city in an earlier US address is not the slot's city.
   ['Vancouver, WA, San Francisco, CA', 'Canada'],
   ['Vancouver, WA - San Francisco, CA', 'Canada'],
-  // Nor is a city right before its own US state, with or without a ZIP code.
   ['Vancouver, WA, CA', 'Canada'],
   ['Vancouver, WA, 98660, CA', 'Canada'],
   ['Vancouver, Washington, CA', 'Canada'],
   ['Vancouver, WA, 98660 (Hybrid), CA', 'Canada'],
-  // DC, US and SF before the code are US too, not a foreign region.
   ['Remote - NY, DC, CA', 'Canada'],
   ['Remote (TX, DC, DE)', 'Germany'],
   ['Washington, DC, IN', 'India'],
@@ -150,10 +135,8 @@ test('a US state code is not the country that shares it', () => {
 });
 
 test('one blocked place among several is read as before', () => {
-  // A blocked country anywhere in the list rejects it, as a blocked name does.
   assert.equal(buildLocationFilter({ block: ['India'] })('Austin, TX; Pune, IN', undefined, 'Engineer'), false);
   assert.equal(buildLocationFilter({ block: ['India'] })('Austin, TX; Pune, India', undefined, 'Engineer'), false);
-  // always_allow still wins over block.
   assert.equal(buildLocationFilter({ always_allow: ['Austin'], block: ['India'] })('Austin, TX; Pune, IN', undefined, 'Engineer'), true);
 });
 

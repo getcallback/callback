@@ -1,9 +1,4 @@
-// tests/ats-normalization-fixture.test.mjs — tests/fixtures/ats-normalization.md
-// is the documented list of what normalizeTextForATS (generate-pdf.mjs)
-// replaces. It sat unchecked and drifted: an editor turned its curly quotes and
-// non-breaking space into ASCII, so two rows no longer held the character they
-// named, and ten of the normalizer's seventeen rules had no row at all. This
-// reads the table and holds it to the code.
+// tests/fixtures/ats-normalization.md lists what normalizeTextForATS replaces, and is held to the code.
 import { pass, fail, ROOT } from './helpers.mjs';
 import { readFileSync } from 'fs';
 import { join } from 'path';
@@ -16,8 +11,7 @@ try {
   const fixture = readFileSync(join(ROOT, 'tests/fixtures/ats-normalization.md'), 'utf8');
   const source = readFileSync(join(ROOT, 'engine/generate-pdf.mjs'), 'utf8');
 
-  // Table rows under "What the normalizer converts". A `\|` in a cell is a
-  // literal pipe, escaped for the markdown table.
+  // A `\|` in a cell is a literal pipe.
   const section = fixture.split('## What the normalizer converts')[1]?.split('\n## ')[0] ?? '';
   const rows = section.split('\n')
     .filter((l) => l.startsWith('| ') && !/^\|\s*(Name|-)/.test(l))
@@ -32,10 +26,8 @@ try {
     const key = keyCell.replace(/`/g, '');
     seenKeys.add(key);
 
-    // The sample has to carry every character the row names. A row naming two
-    // curly double quotes still passes `some` when an editor turns one of them
-    // into ASCII, and that is the drift this test exists to catch. Only the
-    // first codepoint list counts; "(also ...)" names variants the row does not show.
+    // Every named character must be there, or an editor turning one quote into ASCII passes. Only the
+    // first codepoint list counts.
     const codepoint = (ch) => `U+${ch.codePointAt(0).toString(16).toUpperCase().padStart(4, '0')}`;
     const named = [...codepoints.split('(')[0].matchAll(/U\+([0-9A-F]{4,6})/g)].map((m) => String.fromCodePoint(parseInt(m[1], 16)));
     const missing = named.filter((ch) => !sample.includes(ch));
@@ -53,8 +45,6 @@ try {
     }
   }
 
-  // Every key the normalizer can report has a row, and every row names a real
-  // key, so a new rule in generate-pdf.mjs cannot ship undocumented.
   const codeKeys = new Set([...source.matchAll(/bump\('([a-z-]+)'/g)].map((m) => m[1]));
   const undocumented = [...codeKeys].filter((k) => !seenKeys.has(k));
   const unknown = [...seenKeys].filter((k) => !codeKeys.has(k));

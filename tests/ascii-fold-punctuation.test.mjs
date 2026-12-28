@@ -1,13 +1,5 @@
-// tests/ascii-fold-punctuation.test.mjs — the punctuation option is a
-// behaviour switch, not a spelling preference.
-//
-// 'delete' removes residual punctuation, 'space' turns it into a separator. A
-// caller that then matches words gains words it never had:
-//
-//   Smith&Jones   space  -> [smith, jones]   `smith` matches smithfield.com
-//                 delete -> [smithjones]     no match
-//
-// Run:  node --test tests/ascii-fold-punctuation.test.mjs
+// 'delete' and 'space' are not interchangeable: with 'space', `smith` from "Smith&Jones"
+// would match smithfield.com.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -27,8 +19,7 @@ test("'space' is the default, so existing callers are unchanged", () => {
 });
 
 test("'delete' uses a literal space, so a tab is removed not collapsed", () => {
-  // `[^a-z0-9 ]` vs `[^a-z0-9\s]` — the second difference between the two
-  // folds, and the one the issue's design note did not mention.
+  // The other difference: [^a-z0-9 ] against [^a-z0-9\s].
   assert.equal(asciiFold('a\tb', { punctuation: 'delete' }), 'ab');
   assert.equal(asciiFold('a\tb'), 'a b');
 });

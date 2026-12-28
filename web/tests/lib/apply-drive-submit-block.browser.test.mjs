@@ -1,8 +1,5 @@
-// The drive's executor against real forms in Chrome: no click of ours may submit
-// the application, and afterwards the human still can. apply-drive.test.mjs pins
-// the same rules on a fake page; what only a browser shows is the order of a
-// click, its handlers and its default action, and Playwright's wait for a control
-// that is disabled or covered.
+// No click of the drive may submit the application, and afterwards the person still can. apply-drive.test.mjs has the same
+// rules on a fake page. Only a browser shows the order of a click, its handlers and its default action.
 //
 // Run: APPLY_DRIVE_BLOCK_TEST_URL=http://127.0.0.1:3000 node --test this-file.mjs
 // The fixture page is served by a route on that origin. Nothing leaves it.
@@ -34,7 +31,7 @@ const CASES = [
   ["the pager's handler does that in a microtask, as React does", "pager.onclick = () => queueMicrotask(becomeSubmit);", "", true],
   ["the pager's handler calls requestSubmit()", "pager.onclick = () => form.requestSubmit();", "", true],
   ["the pager's handler calls submit()", "pager.onclick = () => form.submit();", "", true],
-  // Still stopped, but after the step was reported: takeLateStops has it.
+  // Stopped after the step was reported, so takeLateStops has it.
   ["the pager's handler validates first and submits later", "pager.onclick = () => setTimeout(() => form.requestSubmit(), 1200);", "", false],
   ["the pager clicks a submit button inside a shadow root", `const host = document.createElement("div"); document.body.append(host); const root = host.attachShadow({ mode: "open" });
     root.innerHTML = '<form method="post" action="/__fixture-submit"><button>Send</button></form>'; pager.onclick = () => root.querySelector("button").click();`, "", true],

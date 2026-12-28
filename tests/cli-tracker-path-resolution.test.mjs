@@ -1,10 +1,4 @@
-/**
- * tests/cli-tracker-path-resolution.test.mjs
- *
- * Asserts that CLI tools (scan.mjs, reply-watch.mjs) resolve their tracker and data paths
- * via resolveTrackerPath(DATA_ROOT) rather than hardcoding 'data/applications.md'
- * or anchoring to the code repository (__dirname).
- */
+/** CLI tools resolve the tracker and data paths under the data root, not the code folder. */
 
 import { pass, fail, ROOT, NODE, rmSync } from './helpers.mjs';
 import { mkdtempSync, writeFileSync, readFileSync } from 'fs';
@@ -19,9 +13,7 @@ const TRACKER_HEADER = '# Applications Tracker\n\n| # | Date | Company | Role | 
 
 function evalModule(script, envOverrides = {}) {
   const cleanEnv = { ...process.env };
-  // CALLBACK_ROOT outranks CALLBACK_DATA_DIR, and the suite pins it to a
-  // scratch root (tests/helpers.mjs), as a developer's shell may: a case that
-  // sets the alias has to clear the variable it is an alias for.
+  // CALLBACK_ROOT outranks CALLBACK_DATA_DIR and the suite pins it, so clear it to test the alias.
   if ('CALLBACK_DATA_DIR' in envOverrides) cleanEnv.CALLBACK_ROOT = '';
   for (const [k, v] of Object.entries(envOverrides)) {
     if (v === null || v === undefined) {
@@ -48,7 +40,6 @@ try {
   const flatTrackerFile = join(flatTrackerDir, 'applications.md');
   writeFileSync(flatTrackerFile, TRACKER_HEADER);
 
-  // 1. scan.mjs respects CALLBACK_TRACKER
   try {
     const res = evalModule(
       "import { APPLICATIONS_PATH } from './engine/scan.mjs'; console.log(JSON.stringify({ path: APPLICATIONS_PATH }));",
@@ -63,7 +54,6 @@ try {
     fail(`scan.mjs CALLBACK_TRACKER test failed: ${err.message}`);
   }
 
-  // 2. scan.mjs honors flat root layout under CALLBACK_DATA_DIR
   try {
     const res = evalModule(
       "import { APPLICATIONS_PATH } from './engine/scan.mjs'; console.log(JSON.stringify({ path: APPLICATIONS_PATH }));",

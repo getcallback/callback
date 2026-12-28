@@ -1,12 +1,4 @@
-// tests/capture-jd-dedup-posting.test.mjs — a capture of a posting already in
-// the pipeline is a duplicate however the browser spells its URL.
-//
-// capture-jd.mjs deduplicated by exact URL, trimming only a trailing slash.
-// A URL copied from the browser usually carries a tracking parameter
-// (`?gh_src=…`, `?utm_source=…`) or a different host case than the row the
-// scanner wrote, so the same posting became a second Pending row and a second
-// jds/ capture. The scanner's own dedup (url-key.mjs) reads those as one
-// posting; the capture now does too.
+// A capture is a duplicate however the URL is spelled (tracking parameter, host case).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { urlAlreadyPresent } from '../engine/capture-jd.mjs';
@@ -23,7 +15,6 @@ test('a tracking parameter or the host\'s case does not make a second posting', 
     assert.equal(urlAlreadyPresent(row(POSTING), spelling), true, spelling);
     assert.equal(urlAlreadyPresent(row(spelling), POSTING), true, spelling);
   }
-  // A completed row carries the report number before the URL.
   assert.equal(urlAlreadyPresent(`- [x] #12 | ${POSTING} | Acme | Data Engineer\n`, `${POSTING}?gh_src=x`), true);
 });
 

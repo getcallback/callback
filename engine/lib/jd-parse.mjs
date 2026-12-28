@@ -1,38 +1,27 @@
-/**
- * jd-parse.mjs: pure HTML-to-JD parsers for engine/lib/jd-page-fetch.mjs. No I/O:
- * every function takes a string.
- */
+/** Job descriptions out of HTML, for jd-page-fetch.mjs. Every function takes a string and reads nothing else. */
 
 import { visibleMarkup } from '../posting-guard.mjs';
 import { flattenJsonLd, isJobPosting } from '../providers/_json-ld.mjs';
 import { decodeEntities } from '../providers/_html-entities.mjs';
 
-/** Lowercase A-Z only. String#toLowerCase can change the length (e.g. U+0130), which would misalign indexOf offsets with the source. */
+/** A-Z only: toLowerCase can change the length (U+0130), and the positions would no longer fit the source. */
 export const asciiLower = (s) => String(s).replace(/[A-Z]/g, (c) => String.fromCharCode(c.charCodeAt(0) + 32));
 
-// An entity-escaped tag: `&lt;p&gt;`, `&lt;/p&gt;`, `&lt;br /&gt;`, `&lt;a href=&quot;x&quot;&gt;`.
-// Known tags only, and attributes must be name=value pairs, or `hidden` (see htmlToText).
+// A tag written with entities: `&lt;p&gt;`, `&lt;a href=&quot;x&quot;&gt;`. Known tags only, and attributes must be
+// name=value or `hidden`, so `&lt;b and c&gt;` stays text.
 const ESCAPED_TAG_NAMES = 'p|br|hr|div|span|b|i|u|em|strong|ul|ol|li|h[1-6]|a|table|thead|tbody|tr|td|th|section|article|blockquote|font|sup|sub|pre|code|small|big';
-// `&amp;` is the one entity that legitimately sits inside a quoted value (a URL's
-// query string), so it is allowed there while any other `&` keeps the prose guard.
+// `&amp;` may stand in a quoted value (the query of an address). Any other `&` means text.
 const ESCAPED_ATTR = String.raw`\s+[a-z_:][\w:.-]*=(?:"(?:[^"<>&]|&amp;)*"|'(?:[^'<>&]|&amp;)*'|&quot;(?:[^<>&]|&amp;)*?&quot;|[^\s"'<>&=]+)|\s+hidden(?=\s|/|&gt;)`;
 const ESCAPED_TAG_RE = new RegExp(String.raw`&lt;(/?(?:${ESCAPED_TAG_NAMES}))((?:${ESCAPED_ATTR})*)\s*/?&gt;`, 'gi');
 
-/** Strip HTML to visible text, matching the runner's own normalization. */
 function htmlToText(html) {
-  // Some boards (Phenom, observed on careers.roberthalf.com) ship the JobPosting
-  // description as entity-ESCAPED markup (`&lt;div&gt;&lt;p&gt;…`). The tag strip
-  // below cannot see those as tags, and the entity pass then turns them back into
-  // literal `<div><p>` in the JD. Unescape the tags, and ONLY the tags: a global
-  // `&lt;`/`&gt;` replace would also decode prose like `latency &lt; 50 ms`, and
-  // the strip would then eat the prose up to the next `>`. A tag qualifies when
-  // it is a known HTML tag whose attributes are all name="value" pairs, so
-  // `&lt;b and c&gt;` stays text.
+  // Some boards (Phenom) send the description with its tags as entities. Only the tags are turned back: a decoded
+  // `latency &lt; 50 ms` would lose its text up to the next `>`.
   const markup = String(html ?? '').replace(
     ESCAPED_TAG_RE,
     (_m, name, attrs) => `<${name}${String(attrs).replace(/&quot;/gi, '"')}>`,
   );
-  // Without what the page hides from people, also where escaped markup only shows after the last decode.
+  // Without what the page hides from people, also when it shows only after the last decode.
   return visibleMarkup(decodeEntities(stripMarkup(visibleMarkup(markup))))
     .replace(/[ \t ]+/g, ' ')
     .replace(/\n\s*\n\s*\n+/g, '\n\n')
@@ -45,18 +34,12 @@ export const wordCount = (t) => t.split(/\s+/).filter(Boolean).length;
 const BLOCK_END_TAG = /^\/(p|div|li|h[1-6]|tr|section|article)$/;
 
 /**
- * Remove `<script>`/`<style>` elements and every tag, in one forward pass.
- * Block-closing tags and `<br>` become line breaks so requirement lists do not
- * run together into one paragraph for the worker. Each step moves forward with
- * indexOf, so hostile input (many unclosed `<script`, or `<` with no `>`) stays
- * linear where the lazy-regex form rescanned the remainder per start.
+ * Takes out scripts, styles and every tag in one pass. The end of a block and `<br>` become a line break.
+ * indexOf, not a pattern: a page with many unclosed `<script` would make a pattern read the rest again for each one.
  *
  * @param {string} markup
- * @param {{unclosedPayloadIsText?: boolean}} [options] - `unclosedPayloadIsText`:
- *   read the payload of a script/style element that never closes as text
- *   instead of discarding it. The default is the JD path's rule (that payload
- *   is not visible text); himalayas-posting asks for the other reading so its
- *   description-length check keeps the classification it had before.
+ * @param {{unclosedPayloadIsText?: boolean}} [options] - `unclosedPayloadIsText`: what follows a script or style that
+ *   never closes is text (himalayas-posting asks for it). By default it is left out.
  * @returns {string}
  */
 export function stripMarkup(markup, { unclosedPayloadIsText = false } = {}) {
@@ -65,8 +48,7 @@ export function stripMarkup(markup, { unclosedPayloadIsText = false } = {}) {
   const out = [];
   let i = 0;
   let noMoreGt = false;
-  // A name whose closer does not occur anywhere ahead of the current position
-  // never will, so one failed search retires it for the rest of the string.
+  // Names that have no closing tag ahead: one search is enough for the rest of the page.
   const noCloser = new Set();
   while (i < src.length) {
     const lt = src.indexOf('<', i);
@@ -74,14 +56,10 @@ export function stripMarkup(markup, { unclosedPayloadIsText = false } = {}) {
     out.push(src.slice(i, lt));
     const gt = noMoreGt ? -1 : src.indexOf('>', lt + 1);
     if (gt === -1) { noMoreGt = true; out.push(src.slice(lt)); break; }
-    // A custom element such as `<style-guide>` opens with a known element's
-    // name; keeping the hyphen in the class keeps it out of the branch below.
+    // With the hyphen, so `<style-guide>` is not a style.
     const name = /^\/?[a-z][a-z0-9-]*|^br(?=[\s/])/.exec(lower.slice(lt + 1, lt + 12))?.[0] ?? '';
     if (name === 'script' || name === 'style') {
-      // A closer has to end the element's name where the name ends: the `>`
-      // after `</scripture>` closes nothing, while `</SCRIPT >` does. Same line
-      // _html-to-text.mjs draws with `\b` and `\s*>`, here without a regex so
-      // the search stays linear on a description full of near-miss closers.
+      // `</scripture>` closes nothing, `</SCRIPT >` does. The same rule as in _html-to-text.mjs, without a pattern.
       const opener = `</${name}`;
       let close = -1;
       if (!noCloser.has(name)) {
@@ -94,13 +72,9 @@ export function stripMarkup(markup, { unclosedPayloadIsText = false } = {}) {
       }
       const closeGt = close === -1 ? -1 : src.indexOf('>', close);
       if (closeGt === -1) {
-        // Unclosed: by default the rest is script/style payload, not text.
         if (!unclosedPayloadIsText) { out.push(' '); break; }
-        // A closer with no `>` after it will never close anything either, and
-        // nothing later can: retire the name so the next opener does not
-        // rescan to the end for the same malformed closer.
+        // A closing tag without `>` closes nothing, and nothing later will.
         noCloser.add(name);
-        // The opener is markup; what follows it is the caller's call to read.
         i = gt + 1;
         continue;
       }
@@ -114,10 +88,7 @@ export function stripMarkup(markup, { unclosedPayloadIsText = false } = {}) {
   return out.join('');
 }
 
-/**
- * End of an opening tag, skipping any `>` inside a quoted attribute value. Bounded
- * to 4 KB so an unmatched quote cannot make every later `<script` rescan the page.
- */
+/** Skips a `>` inside a quoted value. The limit of 4 KB stops an open quote from making every `<script` read the page again. */
 function scriptTagEnd(src, start) {
   let quote = '';
   const stop = Math.min(src.length, start + 4096);
@@ -131,9 +102,7 @@ function scriptTagEnd(src, start) {
 }
 
 /**
- * Contents of every `<script type="application/ld+json">` block, found with
- * forward indexOf scans only. A lazy `[^>]*`/`[\s\S]*?` regex rescans to the end
- * of the page for each unclosed `<script`, which is quadratic on hostile input.
+ * With indexOf only, for the same reason as stripMarkup.
  *
  * @param {string} html
  * @returns {string[]}
@@ -149,8 +118,7 @@ function ldJsonBlocks(html) {
     if (start === -1) break;
     if (nextGt < start) nextGt = src.indexOf('>', start);
     if (nextGt === -1) break; // no later '>' exists
-    // A tag whose first '>' is far away is not worth a quote-aware scan; this
-    // also keeps a run of unclosed `<script` starts from rescanning the page.
+    // A `>` this far away is not worth a careful look, and many unclosed `<script` would each read the page again.
     const gt = nextGt - start > 4096 ? -1 : scriptTagEnd(src, start);
     if (gt === -1) { i = start + 7; continue; }
     const tag = lower.slice(start, gt);
@@ -166,12 +134,11 @@ function ldJsonBlocks(html) {
   return blocks;
 }
 
-/** Every schema.org JobPosting in the page's JSON-LD. A malformed block is normal (trailing commas, HTML comments), so it is skipped. */
+/** A broken block is normal (commas at the end, HTML comments) and is skipped. */
 export const jobPostingNodes = (html) => ldJsonBlocks(html).flatMap((block) => {
   try { return flattenJsonLd(JSON.parse(block.trim())).filter(isJobPosting); } catch { return []; }
 });
 
-/** Assemble a JD document from the structured fields an ATS exposes. */
 function composeJd({ title, company, location, description, employmentType }) {
   const head = [
     title && `# ${title}`,
@@ -183,20 +150,9 @@ function composeJd({ title, company, location, description, employmentType }) {
   return [head, body].filter(Boolean).join('\n\n').trim();
 }
 
-/* ---------------------------------------------------------------- strategy 1
- * schema.org JobPosting in <script type="application/ld+json">.
- *
- * This is the broadest single win available: Ashby, Lever, SmartRecruiters,
- * Workable, Recruitee and many bespoke career sites all emit it for Google Jobs
- * indexing, which means they emit it whether or not their UI needs JavaScript.
- * A page can carry several ld+json blocks (BreadcrumbList, Organization), and
- * a block may itself be an array or an @graph wrapper, so every shape is walked
- * and only JobPosting nodes are kept.
- */
+/** Most boards put a JobPosting in the page for Google Jobs, also when the page itself needs JavaScript. */
 export function fromLdJson(html) {
-  // Collect every distinct JobPosting on the page. A listing page can carry
-  // several, and taking the first would hand the worker some other job's JD, so
-  // a rescue is only offered when exactly one posting qualifies.
+  // A list page can carry several postings, and the first could be another job: only a page with exactly one counts.
   const candidates = new Map();
   for (const node of jobPostingNodes(html)) {
     if (!node.description) continue;
@@ -206,8 +162,7 @@ export function fromLdJson(html) {
     const addr = locNode?.address ?? locNode;
     const location = [addr?.streetAddress, addr?.addressLocality, addr?.addressRegion, addr?.addressCountry]
       .map((v) => (typeof v === 'object' ? v?.name : v))
-      // A street can carry a line break ("251 E. Huron\nSuite 100"). The Location line is read
-      // back as one line, so a break inside a part would cut off the city after it.
+      // A street can hold a line break, and the Location is read back as one line: the city would be lost.
       .map((v) => String(v ?? '').replace(/\s+/g, ' ').trim())
       .filter(Boolean).join(', ');
 
@@ -224,20 +179,10 @@ export function fromLdJson(html) {
   return candidates.size === 1 ? [...candidates.values()][0] : null;
 }
 
-/* ---------------------------------------------------------------- strategy 3
- * Ashby's hydration payload.
- *
- * Fallback for the case where Ashby ships window.__appData but no ld+json.
- * Rather than parse the whole bootstrap object (its shape is not contractual),
- * pull the descriptionHtml/descriptionPlainText/jobDescriptionHtml string values
- * directly (a bare `description` key is too generic: it also labels unrelated
- * page content) and take the longest — the JD is by a wide margin the biggest such field on the page.
- */
 /**
- * Decoded values of the description-like JSON string fields in a page. Linear: the key
- * regex has no nested quantifier, and each string is scanned once by hand, so repeated
- * unterminated `"descriptionHtml":"` starts cannot make the scan quadratic. An unterminated
- * string runs to the end of the page, so nothing after it can start a new value.
+ * The description fields of the data inside a page: Ashby can send its data and no JSON-LD. The shape of that data is
+ * not promised, so only these three keys are read. `description` alone also labels other things.
+ * Each string is read once, and one that never ends runs to the end of the page.
  * @returns {string[]}
  */
 export function embeddedDescriptionStrings(html, { lenient = false } = {}) {
@@ -252,10 +197,8 @@ export function embeddedDescriptionStrings(html, { lenient = false } = {}) {
     keyRe.lastIndex = i + 1;
     const rawStr = src.slice(start, i);
     try { out.push(JSON.parse(`"${rawStr}"`)); } catch {
-      // Malformed (e.g. a raw control character). Never extracted as text, but a caller counting
-      // description-sized fields (lenient) still sees it, so it cannot hide a second posting.
-      // Escape the raw control characters and parse again, so valid escapes survive and a copy
-      // that differs only in whitespace compares equal to its valid twin.
+      // Broken, for example a raw control character: never used as text. A caller that counts postings (lenient) still
+      // gets it, with those characters escaped, so it equals its valid twin and hides no second posting.
       if (!lenient) continue;
       const fixed = rawStr.replace(/[\u0000-\u001f]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
       try { out.push(JSON.parse(`"${fixed}"`)); } catch { out.push(rawStr.replace(/\\./g, ' ').replace(/[\u0000-\u001f]/g, ' ')); }
@@ -264,6 +207,7 @@ export function embeddedDescriptionStrings(html, { lenient = false } = {}) {
   return out;
 }
 
+/** The longest one: the job description is by far the biggest of these fields. */
 export function fromEmbeddedDescription(html) {
   let best = '';
   for (const raw of embeddedDescriptionStrings(html)) {

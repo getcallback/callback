@@ -98,13 +98,8 @@ export default {
   every fetch anyway gains nothing from the cache). A provider never reads or writes
   files itself. Returns a normalized `Job[]`.
 - `Job` — `title`, `url` (required, absolute — this is the dedup key),
-  `company`, `location`; optional `postedAt` (epoch ms) and `description`.
-  When the source lists distinct places before joining, set `locations`
-  (string[], places without appended "Remote" or work models; omit when empty).
-  When the source has a dedicated country code field (Lever), set `country`
-  (trimmed, as given; omit when absent or null).
-  We Work Remotely has no code field: it reads the ISO code from the flag in
-  `<country>` and sets none when the flags name more than one country.
+  `company`, `location`; optional `postedAt` (epoch ms). Return only the fields
+  that `_types.js` lists: nothing reads another one.
   When the payload has a dedicated field for them, also set `requisitionId`
   (the employer's requisition id — never the posting id, which changes on
   every re-release; `coerceId` from `_ids.mjs`) and `language` (the posting
@@ -133,22 +128,11 @@ export default {
   row (`_types.js`, `listingIdentity`; references `engine/providers/lever.mjs`,
   `engine/providers/join.mjs`; schema in `docs/listing-fingerprint.md`). See
   `_types.js` for the full list of optional fields.
-  Populate `description` **only** when the list payload carries it for free
-  (no extra per-job request — the scanner is zero-token). The one exception
-  is opt-in enrichment: `fetchDetails: true` (plus an optional `detailLimit`
-  cap) under the provider's own config key on the entry —
-  `applicantpro: { fetchDetails: true, detailLimit: 25 }`, not top-level keys —
-  makes the provider fetch per-posting detail to fill `description`, bounded
-  by `detailLimit` and skipped entirely while a health probe runs
-  (reference: `applicantpro.mjs`; find the rest with
-  `grep -l fetchDetails engine/providers/*.mjs`). That enrichment is
-  opt-in *only*: gate the whole detail loop on the entry config asking for
-  it **and** on not being in a probe — `applicantpro.mjs`
-  (`if (!fetchDetails || probing) return jobs;`), `adp-workforcenow.mjs`
-  (`if (fetchDetails && !probing)`). A provider that fetches
-  per-posting detail on every scan, with no config switch, defeats the
-  opt-in and puts the per-posting request fan-out back on the default path;
-  `detailLimit` is the cap on that loop, never the thing that turns it on.
+  Set `description` **only** when the list payload carries it for free and
+  `boardOfPosting()` in `engine/confirm-at-employer.mjs` knows the board. The
+  scan reads no text of a listed job. The one reader is the search for the pay
+  (`agent/pay-range.mjs`), which looks for a range in the other jobs of the same
+  employer. No provider makes a request per posting to fill it.
 - Keep the `description` whole: do not cut it to a fixed length. A cut saves no memory: the response is already
   downloaded and parsed, and the HTTP body cap (`DEFAULT_MAX_BODY_BYTES` in
   `engine/providers/_http.mjs`) is what bounds its size.
@@ -208,7 +192,8 @@ file's header comment must name the target list — reference
   accepts `evilvendordomain.com`).
 
   Once the host is anchored, resolve **only the hostname**
-  from `entry.api` / `entry.careers_url` and rebuild `https://${hostname}`
+  from `entry.api` / `entry.careers_url` (`entryUrls(entry)` in `_safe-url.mjs`
+  gives both, parsed and https only) and rebuild `https://${hostname}`
   yourself, then append the provider's own canonical path — never parse or
   validate the shape of whatever path (or port) the input happened to
   carry. Reference: the `resolveOrigin`-shaped helper in
@@ -464,8 +449,8 @@ When `ctx.maxPages` is set, `verify-portals` is running a liveness probe
 (`maxPages: 1`), not a scan. Two things follow.
 
 **Cap the walk (SHOULD).** Stop after `ctx.maxPages` pages, and skip any
-per-posting `fetchDetails` / detail enrichment (`applicantpro`, `adp-workforcenow`) —
-the probe has no use for it. Reference `engine/providers/workday.mjs`:
+request per posting (`a16z-speedrun-talent`, `greenhouse`) — the probe has no
+use for it. Reference `engine/providers/workday.mjs`:
 
 ```js
 const ctxMaxPages = Number(ctx?.maxPages);
@@ -527,15 +512,13 @@ per-posting detail fetches:
   `{ retries: 2, baseDelayMs: 500, maxDelayMs: 8_000 }`; pass a `policy` 4th
   argument for a different cadence (`workday.mjs`, `oraclecloud.mjs` use
   `{ retries: 3 }`).
-- **A `fetchDetails` loop counts too.** A provider that does not paginate
-  but issues up to `detailLimit` sequential detail fetches under
-  `fetchDetails: true` is the same burst against the same WAF — pace it
-  with the same inter-request `sleep`, and wrap each detail fetch in
-  `fetchTextWithRetry` / `fetchJsonWithRetry`. Detail enrichment is
-  best-effort: a detail fetch that exhausts retry is caught, the listing row
-  kept as-is, and the sweep moves on — it never fails the run
-  (`a16z-speedrun-talent.mjs` — small parallel batches, `fetchJsonWithRetry`,
-  `sleep` between batches; `jazzhr.mjs` — sequential, paced per request).
+- **Requests per posting count too.** Make them only for a field the scan
+  reads and the list lacks: the employer's own link
+  (`a16z-speedrun-talent.mjs`, small parallel batches, on with `fetchDetails`)
+  or a missing city (`greenhouse.mjs`, one after another). They are the same
+  burst against the same WAF, so cap them, pace them with the same `sleep`, and
+  wrap each in `fetchTextWithRetry` / `fetchJsonWithRetry`. One that exhausts
+  retry is caught and the listing row is kept as-is — it never fails the run.
 
 **Exhaustion is your call, not the helper's.** `withRetry` rethrows; the
 error carries `.attempts` (the real request count). Decide per provider: keep
@@ -678,19 +661,14 @@ went through them. Must cover:
   cannot clear either keeps pages 1..N and warns, or fails loud — whichever
   your provider chose — and the "raise `max_pages`" warning does *not* fire
   on that fetch-error stop.
-- `fetchDetails` + a failed detail fetch (if any): a detail fetch that
-  exhausts retry is caught, the listing row comes back intact, and the sweep
-  finishes — enrichment failure is never fatal to the target
-  (reference: `greenhouse.test.mjs`, which also retries a transient error first).
-- `detailLimit` (if `fetchDetails`): a test caps the detail-fetch count at
-  `detailLimit` however many postings match — `jazzhr.test.mjs`
-  runs 40 postings at `detailLimit: 10` and asserts exactly 10 detail calls.
+- A failed request for one posting (if the provider makes any): it is caught,
+  the listing row comes back intact, and the sweep finishes. A test also caps
+  their count however many postings match (reference:
+  `a16z-speedrun-talent.test.mjs`).
 - Probe cooperation (if paginating *or* fetching details): with
-  `ctx.maxPages: 1`, exactly one list request and no `fetchDetails` /
-  enrichment calls — a non-paginating provider that skips the detail loop
-  under the probe still owes this assertion; and a `ctx.fetch*` rejection
-  *while `ctx.maxPages` is set* propagates unwrapped — not swallowed to
-  `[]`, not rewrapped (reference: `adp-myjobs.test.mjs`).
+  `ctx.maxPages: 1`, exactly one list request and none per posting; and a
+  `ctx.fetch*` rejection *while `ctx.maxPages` is set* propagates unwrapped —
+  not swallowed to `[]`, not rewrapped (reference: `adp-myjobs.test.mjs`).
 - HTML parsing (if any): a fixture title with an entity comes out decoded
   *before* the keyword match runs (an encoded `&amp;` must not drop the
   job), not just that `decodeEntities` was called.
@@ -727,7 +705,7 @@ Dev loop: `node tests/test-all.mjs --only providers/{name}`. Before you commit: 
 | Retry/backoff via the shared helper, default policy | `engine/providers/a16z-speedrun-talent.mjs` |
 | Retry/backoff via the shared helper, policy override | `engine/providers/workday.mjs`, `engine/providers/oraclecloud.mjs` |
 | Detecting a clamped `total`, recovering it via query fan-out + dedup | `engine/providers/workday.mjs` (facet split) |
-| Employer careers-site sitemap, robots.txt checked before every fetch, detail enrichment only for `ctx.titleWanted` survivors | `engine/providers/sitemap.mjs` |
+| Employer careers-site sitemap, robots.txt checked before every fetch | `engine/providers/sitemap.mjs` |
 
 `fetchJsonWithRetry` / `fetchTextWithRetry` (`engine/providers/_http.mjs`) take an
 optional 4th argument `policy: { retries, baseDelayMs, maxDelayMs }` for a
@@ -776,16 +754,16 @@ provider whose tuning needs differ from the shared default
       missing or unusable — never parsed out of a URL, never a requisition id.
 - [ ] Pagination has its own `DEFAULT_MAX_PAGES` — the page count is never
       decided by the source alone (`pageCount` / `total`).
-- [ ] Pagination honors `ctx.maxPages` when present, skips `fetchDetails`
-      enrichment while it is set, and a per-page `catch` propagates a
+- [ ] Pagination honors `ctx.maxPages` when present, makes no request
+      per posting while it is set, and a per-page `catch` propagates a
       `ctx.fetch*` rejection **unwrapped** during a probe (so
       `ProbePageBudgetReached` identity survives).
 - [ ] Paginating: an inter-page delay via the shared `sleep` (pages past the
       first only); page fetches wrapped in `fetchJsonWithRetry` /
       `fetchTextWithRetry`; a stated exhaustion policy (keep-partial + warn,
       or fail loud) that does not misfire the "raise `max_pages`" warning.
-- [ ] A `fetchDetails` detail-fetch loop is paced and retry-wrapped the
-      same way, even when the provider does not paginate.
+- [ ] Requests per posting are paced and retry-wrapped the same way, even when
+      the provider does not paginate.
 - [ ] `tests/providers/{name}.test.mjs` covers everything in section 3.
 - [ ] `node tests/test-all.mjs` — the full suite is green (not just `--only`).
 - [ ] A row is added to

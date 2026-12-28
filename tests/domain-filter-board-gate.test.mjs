@@ -1,19 +1,4 @@
-// tests/domain-filter-board-gate.test.mjs — the opt-in company-level gate for
-// the reverse sweep: a board with no domain-bearing posting is skipped
-// before any title is filtered.
-//
-// Two things here are worth more than the rest, because they are the two a
-// later refactor is most likely to undo without noticing:
-//
-//   1. ABSENT domain_filter must produce null, not a permissive predicate.
-//      Every portals.yml written before this feature is in that state, and the
-//      gate silently swallowing boards for them is the one outcome that must
-//      never happen.
-//   2. The default matching mode is WHOLE WORD. An implementation that made it
-//      `stem:` would still pass a naive "matches Blockchain" assertion while
-//      admitting Deficiência, Defiance, Software Defined and Product Definition
-//      — the 25-of-28 junk majority the gate exists to remove. The junk cases
-//      below are what tells the two apart.
+// The opt-in domain_filter of the wider search: no filter means no gate, and a term matches whole words by default.
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -28,23 +13,17 @@ const { boardInDomain } = await import(pathToFileURL(join(ROOT, 'engine/scan-ats
 
 const check = (cond, msg) => (cond ? pass(msg) : fail(msg));
 
-// ── 1. Opt-in: nothing configured, nothing gated ────────────────────
 {
   const off = [undefined, null, [], {}, 'solana', ['', '   '], [null, 42]];
   const wrong = off.filter(v => buildDomainFilter(v) !== null);
   check(wrong.length === 0, 'absent, empty or malformed domain_filter builds no gate at all');
 }
 
-// A list that survives normalization DOES build one — the other half of the
-// same invariant, or "returns null" would pass by always returning null.
 check(typeof buildDomainFilter(['solana']) === 'function', 'a real domain_filter builds a predicate');
 
-// ── 2. Whole word is the default, and that is what removes the junk ──
 {
   const match = buildDomainFilter(['defi', 'solana', 'crypto']);
-  // Measured false positives: in every one the domain term STARTS a longer,
-  // unrelated word, which is why a left-anchored `stem:` default would keep
-  // them and only the right-hand anchor removes them.
+  // The term starts a longer, unrelated word.
   const junk = [
     'Analista de Deficiência',
     'Defiance Ohio Plant Manager',
@@ -62,48 +41,36 @@ check(typeof buildDomainFilter(['solana']) === 'function', 'a real domain_filter
   check(missed.length === 0, `plain domain keywords still match the term as a word${missed.length ? ` (missed: ${missed.join(', ')})` : ''}`);
 }
 
-// Unicode: "Deficiência" is only rejected if the boundary understands accented
-// letters. An ASCII-only anchor reads "ê" as a separator and lets the junk back
-// in — the exact bug the shared WORD_CHAR class exists to prevent.
+// An ASCII-only boundary reads "ê" as a separator.
 {
   const match = buildDomainFilter(['defi']);
   check(!match('Especialista em Deficiência Auditiva'), 'the word boundary is Unicode-aware, not ASCII');
 }
 
-// ── 3. `stem:` is how an entry buys the longer form back ────────────
 {
   const strict = buildDomainFilter(['digital asset', 'smart contract']);
   const stemmed = buildDomainFilter(['stem:digital asset', 'stem:smart contract']);
   const plurals = ['Digital Assets Backend Engineer', 'Engineering Manager, Smart Contracts'];
   check(plurals.every(t => !strict(t)), 'the whole-word default does drop the plural — the cost is real, not hidden');
   check(plurals.every(t => stemmed(t)), '`stem:` recovers the plural form per entry');
-  // And it stays honest about what it cannot do: `stem:` is left-anchored only.
   check(buildDomainFilter(['stem:crypto'])('Cryptography Engineer'), '`stem:` still admits a longer word it starts — documented, not fixed');
 }
 
-// An explicit `word:` is the default said out loud, and must not be mangled
-// into `word:word:...` by the default-applying wrapper.
 check(buildDomainFilter(['word:rwa'])('RWA Principal Protocol Engineer'), 'an explicit `word:` prefix is honoured');
 check(!buildDomainFilter(['word:rwa'])('Software RWAs Team'), 'an explicit `word:` prefix still anchors both ends');
 
-// Short acronyms were already anchored by compileKeyword; under a whole-word
-// default they stop being a special case and must keep working.
 {
   const match = buildDomainFilter(['evm', 'dao']);
   check(match('EVM Core Engineer') && match('DAO Operations Lead'), 'acronym entries match as words');
   check(!match('Devmatic Coordinator'), 'acronym entries do not fire inside another word');
 }
 
-// The " + " group is shared with title_filter.positive rather than
-// reimplemented, so a user who learned it there does not get an entry that
-// silently never matches — which in a board gate costs a whole board.
 {
   const match = buildDomainFilter(['digital + asset']);
   check(match('Asset Manager, Digital Custody'), 'an AND-group domain entry matches in any order');
   check(!match('Digital Marketing Manager'), 'an AND-group domain entry needs every term');
 }
 
-// ── 4. The threshold is ONE posting ─────────────────────────────────
 {
   const match = buildDomainFilter(['solana']);
   const board = [
@@ -114,14 +81,11 @@ check(!buildDomainFilter(['word:rwa'])('Software RWAs Team'), 'an explicit `word
   check(boardInDomain(board, match), 'one domain-bearing posting admits the whole board');
   check(!boardInDomain(board.slice(0, 2), match), 'a board with none is skipped');
   check(!boardInDomain([], match), 'an empty board is skipped rather than admitted');
-  // Once admitted, the broad keywords are usable again — that is the entire
-  // point of gating on the company instead of tightening the title filter.
   const titleFilter = buildTitleFilter({ positive: ['backend'] });
   check(titleFilter('Senior Backend Engineer'), 'an admitted board keeps broad title keywords usable');
 }
 
-// Providers return arrays carrying tag properties and occasionally malformed
-// rows; the gate runs before processJobs' own url/title guard, so it owns this.
+// The gate runs before the url and title guard of processJobs.
 {
   const match = buildDomainFilter(['solana']);
   const ragged = [null, undefined, {}, { title: null }, { title: 42 }, { title: 'Solana Engineer' }];
@@ -133,16 +97,12 @@ check(!buildDomainFilter(['word:rwa'])('Software RWAs Team'), 'an explicit `word
   }
 }
 
-// ── 5a. Diacritics fold on both sides, as the title filter does ──
 {
   const match = buildDomainFilter(['defi', 'blockchain']);
   check(match('Ingénieur DéFi Senior') === true, 'an accented posting matches an unaccented domain keyword');
   check(buildDomainFilter(['défi'])('DeFi Protocol Engineer') === true, 'an accented domain keyword matches an unaccented posting');
 }
 
-// ── 6. The sweep asks the board first ───────────────────────────────
-// One board with a domain posting and one without, each with a title the
-// filter wants: only the first one is kept, and the other one is counted.
 {
   const dir = mkdtempSync(join(tmpdir(), 'domain-sweep-'));
   try {
@@ -168,9 +128,7 @@ globalThis.fetch = async () => { throw new Error('Unexpected network request'); 
   }
 }
 
-// ── Bare word:/stem: prefixes ───────────────────────────────────────
-// Nonblank, so normalization keeps them, but they compile to a gate that
-// matches nothing and drops every complete board, so the scanner refuses them.
+// A bare prefix compiles to a gate that drops every board.
 {
   const hits = barePrefixDomainKeywords(['defi', 'word:', 'stem:  ', 'solana + word:', 'word:rwa', 'stem:token', null]);
   check(JSON.stringify(hits) === '[1,2,3]', `bare prefixes are found alone and inside an AND-group, real terms are not (got ${JSON.stringify(hits)})`);
@@ -190,7 +148,6 @@ globalThis.fetch = async () => { throw new Error('Unexpected network request'); 
   }
 }
 
-// ── The SIGTERM partial result reports the gate too ─────────────────
 {
   const src = readFileSync(join(ROOT, 'engine/scan-ats-full.mjs'), 'utf-8');
   const partial = src.slice(src.indexOf("process.on('SIGTERM'"), src.indexOf('const snapshotCounters'));

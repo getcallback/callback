@@ -1,7 +1,5 @@
-// tests/pipeline-md.test.mjs — engine/lib/pipeline-md.mjs is the one parser of
-// data/pipeline.md, and it reads every documented row shape.
-//
-// Run:  node --test tests/pipeline-md.test.mjs
+// engine/lib/pipeline-md.mjs is the one parser of data/pipeline.md.
+// Run: node --test tests/pipeline-md.test.mjs
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -16,8 +14,6 @@ import { ROOT } from './helpers.mjs';
 const U = (n) => `https://jobs.example.com/acme/${n}`;
 const posting = (line) => entryPosting(parsePipelineEntry(line));
 
-// One line per documented shape (modes/pipeline.md, modes/oferta.md,
-// scan.mjs formatPipelineOffer, reconcile-pipeline.mjs).
 const SHAPES = {
   urlFirst: `- [ ] ${U(1)} | Acme | Engineer | Berlin`,
   labeledNoLocation: `- [ ] ${U(2)} | Acme | Engineer | posted: 2026-11-01`,
@@ -141,8 +137,7 @@ test('resolvePipelinePath honours CALLBACK_PIPELINE, trimmed, else data/pipeline
   }
 });
 
-// Readers that moved onto the module keep no checkbox regex and no path of
-// their own. Writers join this list as they move.
+// Writers join this list as they move to the module.
 const READERS = [
   'engine/learn.mjs',
   'engine/scan.mjs',
@@ -151,7 +146,6 @@ const READERS = [
 test('migrated readers carry no private pipeline.md parser or path', () => {
   for (const file of READERS) {
     const src = readFileSync(join(ROOT, file), 'utf8');
-    // `\[[ xX]\]`, `\[([ xX])\]`, `\[[^\]]*\]` after a dash, `-\s*\[`.
     assert.doesNotMatch(src, /\\\[\(?\[[ ^]|-\\s\*\\\[/, `${file} has its own checkbox regex`);
     assert.doesNotMatch(src, /['"]data\/pipeline\.md['"]\s*[),]|'data', 'pipeline\.md'/, `${file} resolves pipeline.md itself`);
     assert.doesNotMatch(src, /process\.env\.CALLBACK_PIPELINE\s*(\?\.trim\(\))?\s*\|\|/, `${file} reads CALLBACK_PIPELINE itself`);

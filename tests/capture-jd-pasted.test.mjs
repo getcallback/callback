@@ -47,8 +47,6 @@ const JD = [
 const paste = (root, extra = {}) =>
   captureJd({ text: JD, company: 'Fixture Labs', role: 'Senior Platform Engineer', dataRoot: root, date: '2026-11-20', ...extra });
 
-// --- labels and commits ------------------------------------------------------
-
 test('a NUL in a label is dropped, so the archive stays readable as text', async () => {
   const root = scratch();
   const result = await paste(root, { company: 'Fixture\u0000 Labs', role: 'Senior\u0000 Platform Engineer' });
@@ -58,8 +56,6 @@ test('a NUL in a label is dropped, so the archive stays readable as text', async
   assert.equal(readFileSync(result.capture, 'utf-8').includes('\u0000'), false, 'no NUL in the archive');
   assert.equal(rows(root).some((l) => l.includes('\u0000')), false, 'no NUL in the row');
 });
-
-// --- validation --------------------------------------------------------------
 
 test('validatePastedText refuses empty, short and oversized text with distinct reasons', () => {
   assert.equal(validatePastedText('').reason, 'empty');
@@ -107,8 +103,6 @@ test('an impossible capture date is refused before anything is written', async (
   assert.deepEqual(jds(root), []);
 });
 
-// --- identity ----------------------------------------------------------------
-
 test('identity is the normalized text: line endings and outer whitespace do not change it', () => {
   const crlf = `\r\n  ${JD.replace(/\n/g, '\r\n')}  \r\n`;
   assert.equal(normalizePastedText(crlf), JD);
@@ -126,8 +120,6 @@ test('the capture name follows the URL capture grammar with the text identity', 
   );
   assert.throws(() => pastedCaptureName({ company: 'a', role: 'b', date: '20261120', text: JD }), /real ISO date/);
 });
-
-// --- archive + pipeline ------------------------------------------------------
 
 test('Add to pipeline archives the text and appends one local:jds row the pipeline parser reads', async () => {
   const root = scratch();
@@ -187,9 +179,7 @@ test('a different text is a different posting', async () => {
   assert.equal(jds(root).length, 2);
 });
 
-// --- the same text again -------------------------------------------------------
-// Each paste is keyed on its text, under the pipeline lock: one archive and at
-// most one Pending row, however often it comes.
+// Each paste is keyed on its text, under the pipeline lock.
 
 const archive = (root, result) => readFileSync(path.join(root, 'jds', result.reference.slice(JD_REF_PREFIX.length)), 'utf-8');
 
@@ -209,7 +199,6 @@ test('an archive with no row is cited, not written again', async () => {
 });
 
 test('a row that is checked off is still a duplicate', async () => {
-  // Checked, or checked with its report number.
   for (const done of [(ref) => `- [x] ${ref} | Fixture Labs`, (ref) => `- [x] #012 | ${ref} | Fixture Labs | 4.1/5`]) {
     const root = scratch();
     const added = await paste(root);
@@ -264,8 +253,6 @@ test('labels are capped at 80 characters', async () => {
   assert.equal(result.company.length, 80);
   assert.equal(result.role.length, 80);
 });
-
-// --- symlinks ----------------------------------------------------------------
 
 test('a symlink where the capture would go is refused, its target untouched, no row written', async (t) => {
   const root = scratch();
@@ -348,5 +335,3 @@ test('a pipeline row naming a file too long to write is not reused, so the paste
     assert.deepEqual(jds(root), [pastedCaptureName({ company: 'Fixture Labs', role: 'Senior Platform Engineer', date: '2026-11-20', text: JD })]);
   }
 });
-
-// --- URL captures unchanged ----------------------------------------------------

@@ -1,31 +1,6 @@
-// tests/scan-history-lock.test.mjs — appendToScanHistory() must write
-// data/scan-history.tsv under the same lock appendToPipeline() uses.
-//
-// scan.mjs, scan-ats-full.mjs, scan-interamt.mjs and plugins.mjs all append to
-// this one file, which is why appendToPipeline() takes a lock. scan-history
-// took none, leaving two races:
-//
-//   - The create branch is check-then-write, and its writeFileSync truncates.
-//     Two scanners starting against a missing file both take the branch; the
-//     loser's header write lands on top of rows the winner already appended
-//     and erases them.
-//   - A multi-row appendFileSync is not atomic, so two appends can interleave
-//     inside a line.
-//
-// Neither throws. Every scan-history reader skips a malformed line quietly, so
-// the damage shows up as postings that silently stop counting for dedup.
-//
-// This asserts lock PARTICIPATION rather than trying to lose the race on
-// purpose: a held lock must block the write. Racing it directly is not a
-// usable test — both windows are microseconds wide, and an earlier draft that
-// spawned ten barrier-synchronized writers caught the unlocked version once in
-// eight runs, which is a coin flip wearing a lab coat. Mutual exclusion itself
-// is already covered by test/pipeline-lock.test.mjs; what is new here is that
-// this writer takes part at all, and that is deterministic.
-//
-// The writer runs in a child process because discovered suites share one
-// process (and one module cache) with the rest of test-all, so scan.mjs may
-// already be imported with its real SCAN_HISTORY_PATH baked in.
+// appendToScanHistory() writes under the same lock as appendToPipeline(): unlocked, the create branch can
+// truncate rows and appends can interleave, both silently. A held lock must block the write; racing for it
+// is too rarely lost to test. The writer is a child process: scan.mjs may already be imported with its path.
 import { pass, fail, NODE } from './helpers.mjs';
 import { execFile } from 'child_process';
 import { mkdtempSync, rmSync, readFileSync, existsSync } from 'fs';
@@ -42,14 +17,12 @@ const HEADER_PREFIX = 'url\tfirst_seen\t';
 const LOCK_TIMEOUT_MS = 600;
 const URL_BASE = 'https://example.test/';
 
-/** The url column of each row — column 0, exact, never a substring test. */
 const urlColumn = (rows) => rows.map(l => l.split('\t')[0]);
 
 const root = mkdtempSync(join(tmpdir(), 'callback-scan-history-'));
 const historyPath = join(root, 'data', 'scan-history.tsv');
 
-// argv is read from the end: node's arg layout after -e differs from a script
-// run, and the suite has to behave the same on every supported Node.
+// argv is read from the end: its layout after -e differs from a script run.
 const writerSource = `
   const [scanUrl, writer] = process.argv.slice(-2);
   const { appendToScanHistory } = await import(scanUrl);
@@ -62,9 +35,7 @@ const writerSource = `
   }], '2026-08-09', 'added');
 `;
 
-// cwd is the scratch root, not the repo: scan.mjs resolves its data paths
-// relative to cwd, so a writer that ignored CALLBACK_SCAN_HISTORY still
-// lands in the temp dir rather than the developer's real data/.
+// cwd is the scratch root, so a writer that ignored CALLBACK_SCAN_HISTORY does not reach the real data/.
 const runWriter = (writer) =>
   execFileAsync(NODE, ['--input-type=module', '-e', writerSource, '--', new URL('../engine/scan.mjs', import.meta.url).href, writer], {
     cwd: root,
@@ -77,9 +48,6 @@ const runWriter = (writer) =>
   });
 
 try {
-  // 1. While another process holds the lock on scan-history.tsv, a writer must
-  //    wait it out and fail, not write. An unlocked appendToScanHistory ignores
-  //    the lock entirely and creates the file here.
   const held = await acquirePipelineLock(historyPath, { timeoutMs: 2000, retryMs: 20 });
   let blocked = false;
   try {
@@ -99,22 +67,16 @@ try {
     held.release();
   }
 
-  // 2. With the lock free, the same write succeeds: the fix must not simply
-  //    break the writer.
   await runWriter('free');
   const lines = readFileSync(historyPath, 'utf-8').split('\n').filter(Boolean);
   const headers = lines.filter(l => l.startsWith(HEADER_PREFIX));
   const rows = lines.filter(l => !l.startsWith(HEADER_PREFIX));
 
-  // Compare the url COLUMN exactly rather than testing the line for a
-  // substring: an exact field match is the stronger assertion, and a substring
-  // check against a URL is the shape CodeQL flags as incomplete sanitization.
+  // The url column exactly: CodeQL flags a substring test on a URL.
   headers.length === 1 && rows.length === 1 && urlColumn(rows)[0] === `${URL_BASE}free`
     ? pass('once the lock is free the row is written, under a single header')
     : fail(`expected 1 header + 1 row after release, got ${headers.length} header(s) and ${rows.length} row(s)`);
 
-  // 3. A second writer appends rather than truncating — the create branch must
-  //    stay a create branch once the file exists.
   await runWriter('second');
   const after = readFileSync(historyPath, 'utf-8').split('\n').filter(Boolean);
   const urls = new Set(urlColumn(after.filter(l => !l.startsWith(HEADER_PREFIX))));

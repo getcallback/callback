@@ -34,7 +34,6 @@ try {
   if (inhire.id === 'inhire') pass('inhire.id is "inhire"');
   else fail(`inhire.id is ${JSON.stringify(inhire.id)}`);
 
-  // ── detect() ──
   const detectCases = [
     ['https://acme.inhire.app', 'https://acme.inhire.app'],
     ['https://acme.inhire.app/vagas/1234/analista', 'https://acme.inhire.app'],
@@ -75,7 +74,6 @@ try {
     else fail(`inhire.detect() should return null for ${label}, got ${JSON.stringify(hit)}`);
   }
 
-  // ── fetch(): normalization, header, redirect ──
   {
     const { calls, ctx } = makeCtx(() => page([
       row('7c1f0a2e-0000-4000-8000-000000000001', '  [Vendas] Consultor Sênior  ', { workplaceType: 'On-site' }),
@@ -106,7 +104,6 @@ try {
     else fail('inhire should not set postedAt/description from the list');
   }
 
-  // ── rows the parser drops ──
   {
     const jobs = parseInhireResponse(page([
       row('id-ok', 'Kept'),
@@ -123,7 +120,6 @@ try {
     else fail(`parseInhireResponse kept ${JSON.stringify(jobs.map(j => j.title))}`);
   }
 
-  // ── empty vs broken ──
   {
     const empty = await inhire.fetch(entry, makeCtx(() => page([])).ctx);
     if (Array.isArray(empty) && empty.length === 0) pass('inhire.fetch() returns [] for a live tenant with jobsPage: []');
@@ -145,7 +141,6 @@ try {
     }
   }
 
-  // ── 404 unknown tenant, other errors unwrapped ──
   {
     const notFound = Object.assign(new Error('HTTP 404'), { status: 404 });
     try {
@@ -166,7 +161,6 @@ try {
     }
   }
 
-  // ── guard runs before any request ──
   for (const [label, bad] of [
     ['untrusted host', { name: 'X', careers_url: 'https://evil.example/acme.inhire.app' }],
     ['InHire API host', { name: 'X', careers_url: 'https://api.inhire.app' }],
@@ -184,7 +178,6 @@ try {
   if (resolveInhireTenant({ careers_url: 'https://acme.inhire.app:8443/x' }) === 'acme') pass('resolveInhireTenant keeps only the hostname (port and path discarded)');
   else fail('resolveInhireTenant should read only the hostname');
 
-  // ── health probe ──
   {
     const { calls, ctx } = makeCtx(() => page([row('id-1', 'One')]), { maxPages: 1 });
     await inhire.fetch(entry, ctx);
@@ -201,7 +194,6 @@ try {
     }
   }
 
-  // ── listingIdentity ──
   {
     const fetchJobs = (rows) => inhire.fetch(entry, makeCtx(() => page(rows)).ctx);
     const [first] = await fetchJobs([row('7c1f0a2e-0000-4000-8000-00000000000a', 'Analista de Dados')]);
@@ -213,8 +205,7 @@ try {
       fail(`inhire identity = ${JSON.stringify(identity)}`);
     }
 
-    // The URL slug follows the title: a retitled posting is a new URL for the
-    // same jobId. URL dedup alone would count it twice; the identity does not.
+    // A new title is a new URL with the same jobId.
     const [retitled] = await fetchJobs([row('7c1f0a2e-0000-4000-8000-00000000000a', 'Analista de Dados Sênior')]);
     const seen = new Set();
     markOfferSeen(first, seen);

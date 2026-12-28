@@ -1,15 +1,5 @@
-// JD text is decoded by the shared entity decoder, so a reference the JD path
-// does not know does not silently become a space.
-//
-// engine/lib/jd-parse.mjs kept its own entity map, and that map had no `euro`, no
-// `bull` and no `trade`. An unknown name was replaced with a SPACE there, so a
-// JD that wrote its pay as `&euro;60.000` reached the report, the comp fields
-// and the archive as a bare "60.000" with no currency at all — the same
-// misreading as an earlier change for a different notation. engine/lib/jd-page-fetch.mjs had a
-// second private decoder with a different floor, which left the reference
-// visible instead. Both now read the one shared decoder in
-// engine/providers/_html-entities.mjs, whose documented contract is that an unknown
-// name passes through as written rather than vanishing.
+// An unknown entity name must pass through as written, never become a space
+// ("&euro;60.000" lost its currency).
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -74,9 +64,6 @@ test('an out-of-range numeric reference is left as written, not decoded to a con
   assert.match(out, /&#0;/, 'a non-emittable code point stays visible');
 });
 
-// The shared table's floor had the Latin-1 letters but not the
-// Latin-1 symbols, so `&pound;60,000` (a UK salary) came out as written where the
-// removed private map had decoded it.
 test('Latin-1 symbols, including the currency signs, still decode', () => {
   const out = text('<p>Salary: &pound;60,000 &middot; Tokyo: &yen;8,000,000 &middot; &copy; Acme &reg;</p>');
   assert.match(out, /Salary: £60,000 · Tokyo: ¥8,000,000 · © Acme ®/);

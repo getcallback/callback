@@ -4,9 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import vm from 'node:vm';
-
-const LISTS = new URL('../../web/src/lib/leaves.mjs', import.meta.url);
-const { LEAVES, LEAVES_NOTES } = existsSync(LISTS) ? await import(LISTS.href) : {};
+import { LEAVES, LEAVES_NOTES } from '../../web/src/lib/leaves.mjs';
 
 const read = (name) => readFileSync(new URL(`../../${name}`, import.meta.url), 'utf8');
 const page = read('site/index.html');
@@ -27,7 +25,7 @@ test('the website says about each job what the demo says', () => {
   }
 });
 
-test('the README, the website and Settings say the same about what leaves the computer', { skip: !LEAVES }, () => {
+test('the README, the website and Settings say the same about what leaves the computer', () => {
   const flat = (words) => words.replaceAll('’', "'").replaceAll('`', '');
   const [readme, site] = [flat(read('README.md')), flat(page)];
   for (const [who, what] of LEAVES.map((row) => row.map(flat))) {

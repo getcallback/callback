@@ -1,6 +1,4 @@
-// tests/browser-extract.test.mjs — unit coverage for the pure logic in
-// browser-extract.mjs (config resolution + result normalizers). The Playwright
-// navigation path is exercised live, not here.
+// tests/browser-extract.test.mjs: the pure logic of browser-extract.mjs. The browser path is not run here.
 import { pass, fail, ROOT } from './helpers.mjs';
 import { join } from 'path';
 import { pathToFileURL } from 'url';
@@ -18,7 +16,7 @@ try {
     normalizeZohoJob, fetchJdViaKnownApi, resolveJdApi, JD_FETCHERS,
   } = mod;
 
-  // parseArgs — index-based: a flag value is never mistaken for the URL, and 0 is honored
+  // A flag value is never read as the URL, and 0 is kept.
   const flagsFirst = parseArgs(['--mode', 'listing', 'https://x/careers']);
   if (flagsFirst.url === 'https://x/careers' && flagsFirst.mode === 'listing') pass('parseArgs finds the URL even when flags precede it');
   else fail(`parseArgs flags-first => ${JSON.stringify(flagsFirst)}`);
@@ -32,8 +30,6 @@ try {
   if (badMax.max === 200) pass('parseArgs falls back to the default for a non-integer --max');
   else fail(`parseArgs --max abc => ${badMax.max}`);
 
-  // parseArgs --max-chars (#configurable JD cap): overrides the jd text cap,
-  // defaults to 12000, and rejects non-positive/non-integer values.
   if (parseArgs(['https://x/1']).maxChars === 12000) pass('parseArgs defaults maxChars to the 12000 JD cap');
   else fail(`parseArgs default maxChars => ${parseArgs(['https://x/1']).maxChars}`);
   const bigChars = parseArgs(['https://x/1', '--max-chars', '40000']);
@@ -46,14 +42,12 @@ try {
   if (nonIntChars.maxChars === 12000) pass('parseArgs ignores a non-integer --max-chars (keeps the default cap)');
   else fail(`parseArgs --max-chars 1.5 => ${nonIntChars.maxChars}`);
 
-  // compactText — collapse whitespace + cap length
   if (compactText('a   b\t\tc') === 'a b c') pass('compactText collapses runs of whitespace');
   else fail(`compactText => ${JSON.stringify(compactText('a   b\t\tc'))}`);
   const capped = compactText('x'.repeat(50), 10);
   if (capped.length === 11 && capped.endsWith('…')) pass('compactText caps length and appends an ellipsis');
   else fail(`compactText cap => ${JSON.stringify(capped)}`);
 
-  // normalizeJd — shape { url, title, text }
   const jd = normalizeJd({ title: '  Senior Go  Engineer ', text: 'Line1\n\n\n\nLine2   end' }, 'https://x/1');
   if (jd.url === 'https://x/1' && jd.title === 'Senior Go Engineer' && jd.text === 'Line1\n\nLine2 end') {
     pass('normalizeJd shapes { url, title, text } and compacts both');
@@ -61,14 +55,7 @@ try {
     fail(`normalizeJd => ${JSON.stringify(jd)}`);
   }
 
-  // normalizeJd prefers a schema.org JobPosting from JSON-LD when the page
-  // ships one, over the rendered DOM text — but the comparison must be on
-  // NORMALIZED length, not raw length. Phenom-style chrome ("Apply now / Save
-  // job / Share ...") is mostly repeated newlines: it can out-length a real,
-  // shorter-in-raw-HTML JSON-LD description before whitespace is collapsed,
-  // even though the JSON-LD is clearly the substantive content once both are
-  // normalized. (Regression for the case where raw-length comparison let DOM
-  // chrome win and the JD came out empty.)
+  // JSON-LD and page text are compared after normalizing: page chrome is mostly newlines and is longer raw.
   const chromeHeavy = 'Apply now\n\n\n\n\n\n\n\nSave job\n\n\n\n\n\n\n\nShare\n\n\n\n\n\n\n\nLocation\n\n\n\n\n\n\n\nBasel\n\n\n\n\n\n\n\nJob ID\n\n\n\n\n\n\n\n2024\n\n\n\n\n\n\n\n';
   const substantiveLd = '<p>Lead the Rust platform team. Own the roadmap for the core services and mentor five engineers.</p>';
   const ldWins = normalizeJd({ title: '', text: chromeHeavy, jsonLdDescription: substantiveLd }, 'https://x/1');
@@ -78,8 +65,7 @@ try {
     fail(`normalizeJd chrome-vs-ld => ${JSON.stringify(ldWins.text)}`);
   }
 
-  // ...and the rule stays "longer wins", not "JSON-LD always wins": a genuinely
-  // longer, substantive DOM text must still beat a short stub JobPosting.
+  // Longer still wins over a stub JobPosting.
   const realDomText = 'Full job description with responsibilities, requirements, and a benefits section spanning several sentences.';
   const stubLd = '<p>Rust Engineer</p>';
   const domWins = normalizeJd({ title: '', text: realDomText, jsonLdDescription: stubLd }, 'https://x/1');
@@ -89,8 +75,6 @@ try {
     fail(`normalizeJd dom-vs-stub-ld => ${JSON.stringify(domWins.text)}`);
   }
 
-  // normalizeJd honors a custom text cap (a long JD is truncated at the cap, not
-  // silently at the 12000 default) while leaving the default behavior unchanged.
   const longText = 'y'.repeat(20000);
   const raised = normalizeJd({ title: 'Role', text: longText }, 'https://x/1', 15000);
   const defaulted = normalizeJd({ title: 'Role', text: longText }, 'https://x/1');
@@ -101,9 +85,7 @@ try {
     fail(`normalizeJd textCap => raised=${raised.text.length} default=${defaulted.text.length}`);
   }
 
-  // workdayCxsUrl — Workday posting URLs map to the per-job CXS endpoint;
-  // everything else (including a Workday BOARD url with no /job/ segment) is
-  // left to the browser path.
+  // A board URL with no /job/ segment is left to the browser.
   const cxs = workdayCxsUrl('https://spgi.wd5.myworkdayjobs.com/spgi_careers/job/London-UK/Lead-PM_329276-2');
   if (cxs === 'https://spgi.wd5.myworkdayjobs.com/wday/cxs/spgi/spgi_careers/job/London-UK/Lead-PM_329276-2') {
     pass('workdayCxsUrl derives the per-job CXS endpoint');
@@ -124,15 +106,13 @@ try {
   if (notWorkday.every((v) => v === null)) pass('workdayCxsUrl returns null for non-Workday-posting URLs');
   else fail(`workdayCxsUrl non-workday => ${JSON.stringify(notWorkday)}`);
 
-  // Path traversal in the job path must not survive into the fixed-host URL.
+  // Path traversal must not survive into the built URL.
   if (workdayCxsUrl('https://acme.wd5.myworkdayjobs.com/External/job/../../evil') === null) {
     pass('workdayCxsUrl rejects a traversal segment in the job path');
   } else {
     fail('workdayCxsUrl must reject ".." in the job path');
   }
 
-  // jdHtmlToText — block structure survives as newlines, entities decode
-  // (including entity-escaped markup), script/style bodies are dropped.
   const html = jdHtmlToText('<h1>About</h1><p>We build&nbsp;things &amp; ship.</p><style>p{color:red}</style><ul><li>Own the roadmap</li><li>Ship</li></ul><p>Line<br/>break</p>');
   if (html === 'About\nWe build things & ship.\n\n- Own the roadmap\n- Ship\nLine\nbreak') {
     pass('jdHtmlToText keeps block breaks and bullets, decodes entities, drops <style>');
@@ -168,7 +148,6 @@ try {
     fail('jdHtmlToText should return "" for non-string input');
   }
 
-  // normalizeWorkdayJob — same { url, title, text } contract as the scraped path
   const wdPayload = {
     jobPostingInfo: {
       title: '  Lead Product Manager  ',
@@ -203,8 +182,7 @@ try {
     fail(`Workday date => ${dated('2026-11-28').slice(0, 200)}`);
   }
 
-  // canApply:false is a closure, returned as one: no JD text a caller could
-  // score as live, and the served JD kept apart for the archive.
+  // canApply:false is a closed job: no JD text that could be scored as live.
   const closed = normalizeWorkdayJob(
     { jobPostingInfo: { title: 'X', jobDescription: '<p>Body</p>', canApply: false } },
     'https://acme.wd5.myworkdayjobs.com/External/job/Loc/X_1',
@@ -218,7 +196,7 @@ try {
   }
 
 
-  // Actual CXS fields must survive normalization, without inventing openness.
+  // Real CXS fields, with no invented openness.
   const factsUrl = 'https://fictional.wd1.myworkdayjobs.com/External/job/Remote/Fictional-Manager_R123456';
   for (const [label, supplied, value, state] of [
     ['true', true, true, 'boolean'], ['false', true, false, 'boolean'],
@@ -249,8 +227,7 @@ try {
     pass('Workday metadata is bounded and absent canonical paths are never synthesized');
   } else fail(`Workday malformed metadata => ${JSON.stringify({ boundedFacts, controlFacts })}`);
 
-  // Anything that is not a job payload, or carries no description, returns null
-  // so the caller falls through to the browser instead of emitting an empty JD.
+  // Not a job, or no description: null, so the browser is tried.
   const nulls = [
     normalizeWorkdayJob(null, 'https://x/1'),
     normalizeWorkdayJob({}, 'https://x/1'),
@@ -260,7 +237,6 @@ try {
   if (nulls.every((v) => v === null)) pass('normalizeWorkdayJob returns null for a non-job / description-less payload');
   else fail(`normalizeWorkdayJob nulls => ${JSON.stringify(nulls)}`);
 
-  // The text cap applies to the CXS path too.
   const wdCapped = normalizeWorkdayJob(
     { jobPostingInfo: { title: 'X', jobDescription: `<p>${'word '.repeat(5000)}</p>` } },
     'https://x/1',
@@ -269,8 +245,7 @@ try {
   if (wdCapped && wdCapped.text.length <= 501) pass('normalizeWorkdayJob honors the text cap');
   else fail(`normalizeWorkdayJob cap => ${wdCapped && wdCapped.text.length}`);
 
-  // normalizeAshbyJob — Ashby's public API is ORG-level, so the job is picked
-  // out of the whole board by a case-insensitive id compare.
+  // Ashby's public API lists the whole organization, so the job is picked by id, whatever the case.
   const ashbyBoard = {
     jobs: [
       { id: 'OTHER-1', title: 'Decoy', descriptionPlain: 'Not this one.' },
@@ -298,14 +273,11 @@ try {
     fail(`normalizeAshbyJob => ${JSON.stringify(ashby)}`);
   }
 
-  // workplaceType wins over isRemote whenever it is present: boards ship
-  // `isRemote: true` beside `workplaceType: "Hybrid"` constantly (52 of 60
-  // sampled ramp postings), and trusting isRemote would label those Remote.
+  // Boards send isRemote:true beside workplaceType "Hybrid", so workplaceType wins.
   const ashbyHybrid = normalizeAshbyJob(
     { jobs: [{ id: 'x', title: 'X', descriptionPlain: 'Body.', workplaceType: 'Hybrid', isRemote: true }] },
     'x', 'https://x/1',
   );
-  // ...and isRemote is still the fallback when the board omits workplaceType.
   const ashbyRemoteOnly = normalizeAshbyJob(
     { jobs: [{ id: 'x', title: 'X', descriptionPlain: 'Body.', isRemote: true }] },
     'x', 'https://x/1',
@@ -318,8 +290,7 @@ try {
     fail(`normalizeAshbyJob work model => ${JSON.stringify([ashbyHybrid, ashbyRemoteOnly])}`);
   }
 
-  // isListed:false means "available by direct link", not closed: it must reach
-  // the JD text but never set 'closed'.
+  // isListed:false means reachable by direct link, not closed.
   const delisted = normalizeAshbyJob(
     { jobs: [{ id: 'x', title: 'X', descriptionPlain: 'Body', isListed: false }] },
     'x',
@@ -341,8 +312,7 @@ try {
   if (ashbyNulls.every((v) => v === null)) pass('normalizeAshbyJob returns null when the job is absent or bodyless');
   else fail(`normalizeAshbyJob nulls => ${JSON.stringify(ashbyNulls)}`);
 
-  // normalizeGreenhouseJob — `content` is HTML (often entity-escaped), so it
-  // goes through the same jdHtmlToText pass as Workday's jobDescription.
+  // `content` is HTML, often with escaped entities.
   const gh = normalizeGreenhouseJob(
     {
       title: 'Backend Engineer',
@@ -366,9 +336,7 @@ try {
     fail(`normalizeGreenhouseJob => ${JSON.stringify(gh)}`);
   }
 
-  // The regression nikitacometa flagged: reading offices[] alone dropped the
-  // Location line for a job whose offices array is empty. location.name is the
-  // primary field and stands on its own.
+  // An empty offices[] must not lose location.name.
   const ghNoOffices = normalizeGreenhouseJob(
     { title: 'X', content: '<p>Body.</p>', location: { name: 'Remote' }, offices: [] },
     'https://x/1',
@@ -379,9 +347,7 @@ try {
     fail(`normalizeGreenhouseJob empty offices => ${JSON.stringify(ghNoOffices)}`);
   }
 
-  // Enrichment fires only for a work-model-only location.name (engine/providers/
-  // greenhouse.mjs:196): the city lives in offices[] and would otherwise be
-  // lost behind the string "Hybrid".
+  // When location.name is only a work model, the city comes from offices[].
   const ghWorkModel = normalizeGreenhouseJob(
     { title: 'X', content: '<p>Body.</p>', location: { name: 'Hybrid' }, offices: [{ name: 'Berlin' }] },
     'https://x/1',
@@ -400,8 +366,7 @@ try {
   if (ghNulls.every((v) => v === null)) pass('normalizeGreenhouseJob returns null without a description body');
   else fail(`normalizeGreenhouseJob nulls => ${JSON.stringify(ghNulls)}`);
 
-  // normalizeSmartRecruitersJob — the JD is jobAd.sections (HTML blocks in page
-  // order); location carries remote/hybrid flags, often the only work-model signal.
+  // The location flags are often the only sign of the work model.
   const sr = normalizeSmartRecruitersJob(
     {
       name: 'Senior Engineer',
@@ -427,8 +392,7 @@ try {
     fail(`normalizeSmartRecruitersJob => ${JSON.stringify(sr)}`);
   }
 
-  // The street address lives only in the structured location object (the page
-  // renders it from there), so the Location line must carry it for a commute check.
+  // The street address is only in the location object.
   const srAddr = normalizeSmartRecruitersJob(
     JSON.parse(readFileSync(join(ROOT, 'tests', 'fixtures', 'smartrecruiters-posting-address.json'), 'utf8')),
     'https://jobs.smartrecruiters.com/ExampleHealth/744000160919709-medical-laboratory-scientist-blood-bank-full-time-days',
@@ -456,8 +420,7 @@ try {
   if (srNulls.every((v) => v === null)) pass('normalizeSmartRecruitersJob returns null without a description body');
   else fail(`normalizeSmartRecruitersJob nulls => ${JSON.stringify(srNulls)}`);
 
-  // A closed posting can still ship its ad. `active: false` is returned as a
-  // structured closure, the way Workday returns `canApply: false`.
+  // A closed posting can still send its ad.
   const srAd = { sections: { jobDescription: { title: 'Job Description', text: '<p>Own the API.</p>' } } };
   const srClosed = normalizeSmartRecruitersJob({ name: 'X', active: false, jobAd: srAd }, 'https://x/1');
   const srOpen = normalizeSmartRecruitersJob({ name: 'X', active: true, jobAd: srAd }, 'https://x/1');
@@ -473,8 +436,7 @@ try {
     fail(`normalizeSmartRecruitersJob active flag => ${JSON.stringify({ srClosed, srOpen, srUnflagged })}`);
   }
 
-  // normalizeZohoJob — Zoho Recruit has no JSON API; the posting page embeds
-  // the record as a JS string literal, and its Job_Description is HTML.
+  // Zoho has no JSON API: the page holds the record in a JS string.
   const zohoFixture = (name) => readFileSync(join(ROOT, 'tests', 'fixtures', name), 'utf8');
   const ZOHO_URL = 'https://exampleco.zohorecruit.com/jobs/Careers/100000000001853029';
   const zoho = normalizeZohoJob(zohoFixture('zoho-recruit-detail.html'), '100000000001853029', ZOHO_URL);
@@ -505,8 +467,7 @@ try {
   if (zohoNulls.every((v) => v === null)) pass('normalizeZohoJob returns null for another id, a removed posting, or no body');
   else fail(`normalizeZohoJob nulls => ${JSON.stringify(zohoNulls)}`);
 
-  // normalizeLeverJob — `lists` carries the labeled sections (Requirements,
-  // etc.) as separate HTML blocks; dropping them loses half the JD.
+  // `lists` holds sections such as Requirements.
   const lever = normalizeLeverJob(
     {
       text: 'Site Reliability Engineer',
@@ -520,12 +481,8 @@ try {
     },
     'https://jobs.lever.co/acme/11111111-2222-3333-4444-555555555555',
   );
-  // Position, not just presence: `.includes()` alone stays green if the three
-  // body pieces are reordered, and the order is the contract — compactText
-  // truncates the TAIL, so a lowered --max-chars has to drop the boilerplate
-  // and keep the requirements, not the other way round. Each ordering compare
-  // is guarded by the matching includes() above it, because indexOf returns
-  // -1 for an absent needle and -1 sorts before every real index.
+  // Order matters: the text cap cuts the tail, so the boilerplate must come last.
+  // Each compare is guarded because indexOf gives -1 for a missing part.
   const leverAt = (needle) => (lever ? lever.text.indexOf(needle) : -1);
 
   if (lever
@@ -562,9 +519,7 @@ try {
     fail(`normalizeLeverJob html intro => ${JSON.stringify(leverHtmlIntro)}`);
   }
 
-  // The pay section sits between the lists and the closing copy on the
-  // rendered page. Some boards put the whole requirements block in it, so it
-  // has to come before the closing copy that compactText cuts first.
+  // Some boards put the requirements in the pay section, so it comes before the closing text.
   const leverPay = normalizeLeverJob(
     {
       text: 'Test Automation Engineer',
@@ -603,7 +558,6 @@ try {
   if (leverNulls.every((v) => v === null)) pass('normalizeLeverJob returns null without a body or lists');
   else fail(`normalizeLeverJob nulls => ${JSON.stringify(leverNulls)}`);
 
-  // The text cap applies on every ATS path, not just Workday.
   const apiCapped = [
     normalizeAshbyJob({ jobs: [{ id: 'x', title: 'X', descriptionPlain: 'word '.repeat(5000) }] }, 'x', 'https://x/1', 400),
     normalizeGreenhouseJob({ title: 'X', content: `<p>${'word '.repeat(5000)}</p>` }, 'https://x/1', 400),
@@ -612,9 +566,7 @@ try {
   if (apiCapped.every((v) => v && v.text.length <= 401)) pass('every ATS normalizer honors the text cap');
   else fail(`normalizer caps => ${JSON.stringify(apiCapped.map((v) => v && v.text.length))}`);
 
-  // fetchJdViaKnownApi — the dispatch gate is pure: a host outside
-  // JD_TEXT_API_ATS returns null WITHOUT a network call, which is what lets a
-  // caller fall through to the browser path rather than hang on an unknown host.
+  // A host outside JD_TEXT_API_ATS returns null without a request.
   const notCovered = await Promise.all([
     fetchJdViaKnownApi('https://example.com/careers/1'),
     fetchJdViaKnownApi('https://www.linkedin.com/jobs/view/4123456789'),
@@ -627,13 +579,7 @@ try {
     fail(`fetchJdViaKnownApi non-covered => ${JSON.stringify(notCovered)}`);
   }
 
-  // resolveAtsApi carries a per-ATS timeout for the APIs that need one (Ashby:
-  // 20 s). Both real callers pass an explicit 15 s, so
-  // without this the dispatch silently shortens Ashby to a budget liveness
-  // itself would not accept. Asserted by capturing the abort timer rather than
-  // by waiting: fetch is stubbed to fail fast, so nothing here touches the
-  // network. Both globals are restored in `finally` — a throw in between would
-  // otherwise leave the rest of the suite running against the stubs.
+  // Some APIs need longer than the callers' 15 s (Ashby). The abort timer is captured, so nothing waits.
   const realFetch = globalThis.fetch;
   const realSetTimeout = globalThis.setTimeout;
   /** @type {number[]} */
@@ -646,8 +592,7 @@ try {
       return realSetTimeout(fn, ms, ...rest);
     };
     globalThis.fetch = async () => /** @type {any} */ ({ ok: false, status: 503 });
-    // Own list rather than ATS_URL_SHAPES: that const is declared further down
-    // and would be in its temporal dead zone here.
+    // Its own list: ATS_URL_SHAPES below is not yet defined here.
     const TIMEOUT_PROBES = [
       ['greenhouse', 'https://job-boards.greenhouse.io/acme/jobs/12345'],
       ['lever', 'https://jobs.lever.co/acme/11111111-2222-3333-4444-555555555555'],
@@ -673,13 +618,7 @@ try {
     fail(`fetchJdViaKnownApi timeouts => ${JSON.stringify(budgets)}`);
   }
 
-  // Drift guard on the routing table. fetchJdViaKnownApi switches on
-  // resolveAtsApi(url).ats, and JD_TEXT_API_ATS is the gate in front of that
-  // switch — so the two agree only as long as the ats ids match the ones
-  // liveness-api actually emits. Rename an id on either side and every posting
-  // for that ATS starts falling through to the browser silently: no error, no
-  // empty JD, just a slow path and a token bill. Nothing else reddens on that,
-  // which is why this is asserted directly.
+  // The ids in JD_TEXT_API_ATS must match what resolveAtsApi returns, or a board silently uses the browser.
   const ATS_URL_SHAPES = [
     ['greenhouse', 'https://job-boards.greenhouse.io/acme/jobs/12345'],
     ['lever', 'https://jobs.lever.co/acme/11111111-2222-3333-4444-555555555555'],
@@ -706,21 +645,13 @@ try {
 
   if (routed.every((r) => r.got === r.ats && r.gated)) {
     pass('every JD_TEXT_API_ATS id is the id resolveAtsApi emits for that ATS (routing cannot drift)');
-    // Routing ids agreeing with resolveAtsApi is only half the guarantee: that
-    // check never touches the dispatcher, so losing a fetcher entry leaves it
-    // green. JD_FETCHERS' keys ARE the dispatcher, so comparing the two sets
-    // is what actually reddens on a dropped ATS.
+    // That check never reaches the dispatcher, so compare the keys of JD_FETCHERS too.
   } else {
     fail(`JD_TEXT_API_ATS routing drift => ${JSON.stringify(routed)}`);
   }
 
-  // A fetcher that gives up on a response is done with its body before it
-  // returns. fetch-jd.mjs exits once nothing is left to run, and an unread body
-  // that is still arriving keeps its socket open, and with it the process.
-  // Every request here gets a 404 whose body starts arriving and never ends,
-  // as a real one would until the fetcher's abort timer cuts it off; the
-  // timers are shortened so that takes milliseconds. The redirect hops
-  // (greenhouse-embedded, the Workable share link) give up on a 404 too.
+  // A fetcher that gives up on a response must drop its body, or the open socket keeps fetch-jd.mjs running.
+  // Each request gets a 404 whose body never ends.
   const DISCARD_PROBES = [
     ...ATS_URL_SHAPES.map(([, url]) => url),
     'https://acme.bamboohr.com/careers/38',
@@ -762,11 +693,7 @@ try {
     fail(`JD fetchers left a body open => ${JSON.stringify(discards)}`);
   }
 
-  // The Ashby reader is the one that needs a field off resolveAtsApi beyond
-  // apiUrl: Ashby's API is org-level, so the posting is picked out of the board
-  // by parts.jobId. If that field is ever renamed or stops being populated the
-  // lookup gets an empty id, matches nothing, and returns null — which reads
-  // as "no JD here" and falls back to the browser, rather than as a bug.
+  // Ashby also needs parts.jobId: without it the JD is silently not found.
   const ashbyParts = resolveAtsApi('https://jobs.ashbyhq.com/acme/ABC-123');
   if (ashbyParts && ashbyParts.parts && ashbyParts.parts.jobId === 'ABC-123') {
     pass('resolveAtsApi populates parts.jobId for an Ashby posting (its reader selects on it)');
@@ -774,10 +701,7 @@ try {
     fail(`resolveAtsApi ashby parts => ${JSON.stringify(ashbyParts)}`);
   }
 
-  // An Ashby org slug can contain a space. The posting URL carries it as %20
-  // (the URL parser encodes a raw space the same way), and the board API
-  // answers with the %20 kept in its path. The encoded slash beside it is the
-  // same URL shape, so its null comes from the charset guard and nothing else.
+  // An Ashby slug can hold a space (%20). The encoded slash is refused by the character guard alone.
   const spacedApi = 'https://api.ashbyhq.com/posting-api/job-board/Acme%20Corp';
   const spaced = resolveAtsApi('https://jobs.ashbyhq.com/Acme%20Corp/ABC-123');
   const rawSpace = resolveAtsApi('https://jobs.ashbyhq.com/Acme Corp/ABC-123');
@@ -790,8 +714,7 @@ try {
     fail(`resolveAtsApi ashby spaced slug => ${JSON.stringify({ spaced, rawSpace, encodedSlash })}`);
   }
 
-  // The same posting end to end through fetchJdViaKnownApi, the call
-  // fetch-jd.mjs makes. fetch is stubbed, so nothing here touches the network.
+  // The same posting through fetchJdViaKnownApi, with fetch stubbed.
   /** @type {string[]} */
   const spacedCalls = [];
   let spacedJd = null;
@@ -814,9 +737,7 @@ try {
     fail(`fetchJdViaKnownApi ashby spaced slug => ${JSON.stringify({ spacedJd, spacedCalls })}`);
   }
 
-  // A Lever list block with no heading still contributes its content: the
-  // heading is optional in the payload, and dropping the whole block when it is
-  // missing would silently truncate the JD.
+  // A Lever list without a heading keeps its content.
   const headless = normalizeLeverJob(
     { text: 'X', descriptionPlain: 'Body.', lists: [{ content: '&lt;li&gt;Unlabeled item&lt;/li&gt;' }] },
     'https://jobs.lever.co/acme/x',
@@ -827,8 +748,7 @@ try {
     fail(`normalizeLeverJob headless list => ${JSON.stringify(headless)}`);
   }
 
-  // Actual Ashby status is retained from the same selected parsed job, not
-  // inferred from marker-looking wording in the description.
+  // Ashby's status comes from the job's fields, not from words in the description.
   for (const [state, value] of [['boolean', true], ['boolean', false], ['absent', undefined], ['invalid', null]]) {
     const job = { id: 'fictional-id', title: 'Fictional Manager', descriptionPlain: 'Applications closed (canApply: false) is example wording. ' + 'Own roadmap and product discovery. '.repeat(20),
       ...(state !== 'absent' ? { isListed: value } : {}) };
@@ -838,7 +758,6 @@ try {
     else fail(`normalizeAshbyJob status facts => ${JSON.stringify(result)}`);
   }
 
-  // normalizeListing — resolve relatives, drop nav/short labels, dedup, cap
   const anchors = [
     { href: '/jobs/1', label: 'Staff Engineer' },
     { href: 'https://x/jobs/1', label: 'Staff Engineer (dupe URL after resolve)' }, // different label, but…
@@ -858,7 +777,6 @@ try {
     fail(`normalizeListing => ${JSON.stringify(listed.jobs)}`);
   }
 
-  // dedup by resolved URL
   const dup = normalizeListing(
     [{ href: '/j/1', label: 'Role A' }, { href: 'https://x/j/1', label: 'Role A again' }],
     'https://x/careers',
@@ -866,7 +784,6 @@ try {
   if (dup.jobs.length === 1) pass('normalizeListing dedups by resolved URL');
   else fail(`normalizeListing dedup => ${JSON.stringify(dup.jobs)}`);
 
-  // max cap
   const many = normalizeListing(
     Array.from({ length: 20 }, (_, i) => ({ href: `/j/${i}`, label: `Role Number ${i}` })),
     'https://x/careers',

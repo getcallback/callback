@@ -1,15 +1,8 @@
-// The error of a failed request names the status, and never the text of the page.
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { pass, fail, ROOT } from './helpers.mjs';
 
-// WAF challenge pages (seen live: Workday 429s) carry no actionable text —
-// whether it is raw HTML markup or a human-readable challenge page ("Security
-// Check ... Support ID: ... Client IP: ..."), neither tells the caller
-// anything useful. The status code and its standard reason phrase carry the
-// signal instead; the raw body is still attached as err.body for callers
-// that parse it (engine/providers/jobicy.mjs does, for its own error detail
-// extraction).
+// A WAF challenge page says nothing useful; the raw body stays on err.body (jobicy.mjs reads it).
 
 console.log('_http.mjs — error message is status + reason phrase only');
 
@@ -47,8 +40,6 @@ try {
       fail(`err.body missing or altered: ${JSON.stringify(err?.body)}`);
     }
 
-    // No statusText available (some mocked/edge responses omit it) — falls
-    // back to just the status code, no trailing space or "undefined".
     globalThis.fetch = mockFetch(503, '', 'irrelevant body');
     let noReasonErr;
     try { await fetchJson('https://example.com/api'); } catch (e2) { noReasonErr = e2; }
@@ -58,7 +49,6 @@ try {
       fail(`error message = ${JSON.stringify(noReasonErr?.message)}, expected "HTTP 503"`);
     }
 
-    // Retry-After header is captured onto the error for callers (workday.mjs) to use.
     globalThis.fetch = mockFetch(429, 'Too Many Requests', '', { 'retry-after': '7' });
     let retryAfterErr;
     try { await fetchJson('https://example.com/api'); } catch (e2) { retryAfterErr = e2; }

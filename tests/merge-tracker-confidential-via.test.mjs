@@ -1,28 +1,5 @@
-// tests/merge-tracker-confidential-via.test.mjs — two undisclosed employers are
-// not one employer.
-//
-// `?` is the marker for "end employer not disclosed", so every such row
-// normalizes to the SAME empty company key. The Via column is what tells two of
-// them apart, and merge-tracker's tier-2 guard exists for exactly that: the
-// same role through two different agencies is two real submissions, and merging
-// them silently is the double-submission hazard Via was added to
-// surface.
-//
-// The guard rejected only when the two vias DIFFERED, so two EMPTY ones
-// compared equal and fell through to the fuzzy title match. Measured on main,
-// an existing `? / Program Manager` (4.2, Applied, report [1]) against an
-// unrelated `? / Senior Program Manager` addition:
-//
-//   | 1 | 2026-02-10 | ? | Program Manager | 3.6/5 | Applied | ❌ |
-//     [2](../reports/002-…) | … Superseded report [1] (was 4.2/5) …
-//
-// One row where there were two. The surviving row keeps the first
-// application's Applied status while its date, score, PDF flag and REPORT LINK
-// all now describe the other posting — and calls report [1] "Superseded", which
-// it is not. The tracker is gitignored and no .bak is written, so there is
-// nothing to recover from.
-//
-// Run:  node --test tests/merge-tracker-confidential-via.test.mjs
+// `?` rows (employer not disclosed) share one empty company key: only Via tells two of them apart,
+// and two empty Vias must not count as the same one.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -83,15 +60,11 @@ function merge(opts) {
 }
 
 test('two `?` rows with no Via stay distinct instead of merging', () => {
-  // The bug. Both sides carry the direct-application marker, which normalizes
-  // to empty — so before the fix the guard saw '' === '' and let the fuzzy title
-  // match collapse them.
+  // Both sides carry the direct-application marker, which normalizes to empty.
   const { rows, text } = merge({ existingVia: '—', additionRole: 'Senior Program Manager' });
   assert.equal(rows.length, 2, `two unrelated confidential rows merged into one:\n${text}`);
 
-  // And the first row is intact — not merely present. A merge that kept two rows
-  // while overwriting one of them would satisfy a count assertion and none of
-  // the point.
+  // The first row must be intact, not only present.
   const first = rows.find((r) => /^\|\s*1\s*\|/.test(r));
   assert.match(first, /4\.2\/5/, 'the original score was overwritten');
   assert.match(first, /001-a-2026-01-05/, 'the original report link was overwritten');
@@ -100,16 +73,13 @@ test('two `?` rows with no Via stay distinct instead of merging', () => {
 });
 
 test('an empty Via is unknown, not a matching value', () => {
-  // The same defect reached through the other spelling: a row predating Via
-  // tracking has an empty cell rather than the em-dash marker.
+  // An empty Via cell, as in rows older than Via.
   const { rows } = merge({ existingVia: '', additionRole: 'Program Manager' });
   assert.equal(rows.length, 2);
 });
 
 test('the same agency on both sides still merges', () => {
-  // The behaviour the guard was written to allow — one agency re-blasting one
-  // listing IS a duplicate. Without this the fix would read as "never merge a
-  // `?` row", which is a different and worse rule.
+  // One agency sending one listing twice is still a duplicate.
   const { rows } = merge({ existingVia: 'Hays', additionRole: 'Program Manager', additionVia: 'Hays' });
   assert.equal(rows.length, 1, 'a same-channel duplicate should still collapse');
 });
@@ -120,15 +90,7 @@ test('two different agencies still stay distinct', () => {
 });
 
 test('a LEGACY tracker with no Via column keeps its existing behaviour', () => {
-  // The boundary, and the reason the rule is gated on the column existing.
-  // Without a Via column every row parses with via='' and the addition's own
-  // tag is cleared on purpose, so empty-vs-empty is the NORMAL state for a
-  // genuine same-agency re-blast rather than a missing signal. Requiring a
-  // value there would turn every legacy re-blast into a duplicate row —
-  // tracker-columns.test.mjs (Test 12b) asserts exactly that case, and caught this
-  // when the first version of the fix was not gated.
-  //
-  // Pinned so that is a decision on record rather than an omission.
+  // With no Via column every via is '', so empty against empty is a normal re-send and must still merge.
   const dir = mkdtempSync(join(tmpdir(), 'callback-merge-legacy-'));
   try {
     const tracker = join(dir, 'applications.md');
@@ -156,10 +118,7 @@ test('a LEGACY tracker with no Via column keeps its existing behaviour', () => {
 });
 
 test('a genuine re-evaluation still merges on its report number', () => {
-  // What keeps the fix from costing anything real. Tier 1 matches on the report
-  // number, which is provable identity rather than a fuzzy guess, and runs
-  // BEFORE this guard — so re-running an evaluation of the same confidential
-  // posting still updates its row, Via or no Via.
+  // The report number is certain identity and is matched before this guard.
   const { rows } = merge({ existingVia: '—', additionRole: 'Program Manager', additionReport: 1 });
   assert.equal(rows.length, 1, 'a re-eval carrying the same report number must still update in place');
 });

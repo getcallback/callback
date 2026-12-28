@@ -16,16 +16,10 @@ import { tmpdir } from 'os';
 import { fileURLToPath, pathToFileURL } from 'url';
 import { pass, fail, linkRepoPackage, ownRootEnv, ROOT, NODE, SANDBOX_DATA_ROOT } from './helpers.mjs';
 
-// Under the suite's own data root, not the checkout's output/: that directory
-// is the developer's, and an interrupted run left this fixture in it.
+// Not the checkout's output/: that folder holds the developer's files.
 const outputRoot = join(SANDBOX_DATA_ROOT, 'output');
 mkdirSync(outputRoot, { recursive: true });
-// realpathSync, not the raw mkdtemp path: Node resolves both `import.meta.url`
-// and a module's node_modules walk from a file's REALPATH, while
-// `process.argv[1]` keeps whatever spelling the caller used. On a checkout with
-// a symlinked output/ the two disagree, so generate-pdf.mjs's `isMain` guard is
-// false and the spawned script exits 0 having done nothing at all -- assertions
-// then fail against empty output rather than against behaviour.
+// realpath: with a symlinked output/, generate-pdf's isMain guard would be false and the script would do nothing.
 const sandbox = realpathSync(mkdtempSync(join(outputRoot, 'page-budget-test-')));
 const externalOutput = realpathSync(mkdtempSync(join(outputRoot, 'page-budget-external-')));
 const externalInputRoot = mkdtempSync(join(tmpdir(), 'callback-pdf-external-input-'));
@@ -39,54 +33,27 @@ const playwrightStub = join(sandbox, 'node_modules', 'playwright');
 
 mkdirSync(join(sandbox, 'engine', 'lib'), { recursive: true });
 copyFileSync(join(ROOT, 'engine/generate-pdf.mjs'), script);
-// generate-pdf.mjs imports its local sibling ./theme-style.mjs (dynamic PDF
-// theming); copy it into the sandbox too or the isolated script fails
-// to load with ERR_MODULE_NOT_FOUND before it can parse any --max-pages arg.
+// The sandbox is an isolated copy of the CLI, so it needs every module generate-pdf.mjs imports.
 copyFileSync(join(ROOT, 'engine/theme-style.mjs'), join(sandbox, 'engine/theme-style.mjs'));
-// Same reason for ./cv-experience-order.mjs (reverse-chronological guard): it is a
-// local sibling import of generate-pdf.mjs, so the sandbox needs its own copy.
 copyFileSync(join(ROOT, 'engine/cv-experience-order.mjs'), join(sandbox, 'engine/cv-experience-order.mjs'));
-// generate-pdf resolves output and manifest paths from the tracker-owned
-// workspace. Copy the shared resolver and its local parser dependency so this
-// remains a genuinely isolated CLI test.
 copyFileSync(join(ROOT, 'engine/tracker-utils.mjs'), join(sandbox, 'engine/tracker-utils.mjs'));
 copyFileSync(join(ROOT, 'engine/tracker-parse.mjs'), join(sandbox, 'engine/tracker-parse.mjs'));
 copyFileSync(join(ROOT, 'engine/tracker-aliases.json'), join(sandbox, 'engine/tracker-aliases.json'));
 copyFileSync(join(ROOT, 'engine/pipeline-lock.mjs'), join(sandbox, 'engine/pipeline-lock.mjs'));
-// ...and it strips the optional sections that rendered as a bare header via
-// ./cv-sections-core.mjs, another local sibling this sandbox needs.
 copyFileSync(join(ROOT, 'engine/cv-sections-core.mjs'), join(sandbox, 'engine/cv-sections-core.mjs'));
-// ...and generate-pdf resolves user-layer paths via path-resolver.mjs
-// (CALLBACK_ROOT), so the fixture carries that too.
 copyFileSync(join(ROOT, 'engine/path-resolver.mjs'), join(sandbox, 'engine/path-resolver.mjs'));
-// generate-pdf.mjs's main-guard lives in engine/lib/is-main-module.mjs. Without
-// it the copy dies with ERR_MODULE_NOT_FOUND before parsing an argument.
-// engine/lib/page-format.mjs owns the paper size the @page rule is built from, and
-// generate-pdf.mjs imports it at module scope — same ERR_MODULE_NOT_FOUND
-// without it.
 copyFileSync(join(ROOT, 'engine', 'lib', 'is-main-module.mjs'), join(sandbox, 'engine', 'lib', 'is-main-module.mjs'));
 copyFileSync(join(ROOT, 'engine', 'lib', 'page-format.mjs'), join(sandbox, 'engine', 'lib', 'page-format.mjs'));
-// engine/lib/cv-section-aliases.mjs holds the section-title table generate-pdf.mjs imports.
 copyFileSync(join(ROOT, 'engine', 'lib', 'cv-section-aliases.mjs'), join(sandbox, 'engine', 'lib', 'cv-section-aliases.mjs'));
-// engine/lib/cv-markdown.mjs reads cv.md's Pandoc headings for the section checks.
 copyFileSync(join(ROOT, 'engine', 'lib', 'cv-markdown.mjs'), join(sandbox, 'engine', 'lib', 'cv-markdown.mjs'));
 copyFileSync(join(ROOT, 'engine', 'lib', 'browser-launch.mjs'), join(sandbox, 'engine', 'lib', 'browser-launch.mjs'));
-// pipeline-lock.mjs runs the shared lock protocol from engine/lib/dir-lock.mjs.
 copyFileSync(join(ROOT, 'engine', 'lib', 'dir-lock.mjs'), join(sandbox, 'engine', 'lib', 'dir-lock.mjs'));
-// tracker-utils.mjs imports its rename retry from engine/lib/rename-retry.mjs.
 copyFileSync(join(ROOT, 'engine', 'lib', 'rename-retry.mjs'), join(sandbox, 'engine', 'lib', 'rename-retry.mjs'));
-// ...and resolves the lock path through engine/lib/lock-path.mjs, which it imports
-// itself, so the sandbox needs that module for the same reason.
 copyFileSync(join(ROOT, 'engine', 'lib', 'lock-path.mjs'), join(sandbox, 'engine', 'lib', 'lock-path.mjs'));
 copyFileSync(join(ROOT, 'engine', 'lib', 'yaml-document.mjs'), join(sandbox, 'engine', 'lib', 'yaml-document.mjs'));
-// generate-pdf.mjs dates its PDF index row with engine/lib/local-today.mjs.
 copyFileSync(join(ROOT, 'engine', 'lib', 'local-today.mjs'), join(sandbox, 'engine', 'lib', 'local-today.mjs'));
 
-// theme-style.mjs and tracker-utils.mjs both `import * as yaml from 'js-yaml'`,
-// which resolves by walking up into the repo's node_modules -- from the
-// sandbox's REALPATH, so a checkout with a symlinked output/ never reaches it
-// and every spawned generate-pdf dies before parsing argv. Link the
-// package in beside the playwright stub so the sandbox stands on its own.
+// js-yaml resolves upward from the sandbox's realpath, so it is linked in.
 linkRepoPackage(sandbox, 'js-yaml');
 mkdirSync(playwrightStub, { recursive: true });
 writeFileSync(join(playwrightStub, 'package.json'), JSON.stringify({
@@ -229,9 +196,6 @@ try {
   }
 
   const withinBudgetPdf = join(sandbox, 'within-budget.pdf');
-  // The common installation layout has the tracker workspace at the same
-  // directory as the installed script. Keep that path explicitly covered so
-  // workspace scoping remains a no-op for the default case.
   const defaultTracker = join(sandbox, 'applications.md');
   writeFileSync(defaultTracker, '# Applications\n', 'utf-8');
   const withinBudget = runPdf([input, withinBudgetPdf, '--max-pages=2'], {
@@ -261,9 +225,7 @@ try {
     fail('an accepted page budget changed the rendered PDF instead of acting only as a post-render decision');
   }
 
-  // A warn-only overflow still exits 0, but the output path only ever
-  // holds a PDF inside the budget. The render goes to a sibling draft, is not
-  // logged as generated and is not indexed, so the dashboard never opens it.
+  // A warn-only overflow goes to a sibling draft: the output path only ever holds a PDF inside the budget.
   const defaultOverflowPdf = join(sandbox, 'default-overflow.pdf');
   const defaultOverflowDraft = join(sandbox, 'default-overflow.overflow.pdf');
   const manifestBeforeDefaultOverflow = readFileSync(manifest, 'utf-8');
@@ -290,8 +252,6 @@ try {
     fail(`generate-pdf default page budget regressed: ${defaultOverflow.output.trim()}`);
   }
 
-  // The same over an existing PDF: a warn-only re-render that runs over keeps
-  // the previous good PDF byte for byte, and says so.
   const keptWarnPdf = join(sandbox, 'kept-previous-warn.pdf');
   const keptWarnDraft = join(sandbox, 'kept-previous-warn.overflow.pdf');
   writeFileSync(keptWarnPdf, 'PREVIOUS GOOD PDF', 'latin1');
@@ -316,8 +276,6 @@ try {
   const strictOverflow = runPdf([input, strictOverflowPdf, '--max-pages=1', '--strict-pages']);
   if (
     strictOverflow.status !== 0 &&
-    // The rejected render is kept as a sibling draft, never at the
-    // output path, so a previous good PDF there would survive.
     !existsSync(strictOverflowPdf) &&
     existsSync(strictOverflowDraft) &&
     countPages(strictOverflowDraft) === 2 &&
@@ -336,9 +294,6 @@ try {
     fail(`generate-pdf strict page budget regressed: ${strictOverflow.output.trim()}`);
   }
 
-  // A strict overflow re-rendering over an existing PDF keeps that PDF byte for
-  // byte: a replaced
-  // PDF would leave the two describing different revisions.
   const keptPdf = join(sandbox, 'kept-previous.pdf');
   const keptDraft = join(sandbox, 'kept-previous.overflow.pdf');
   writeFileSync(keptPdf, 'PREVIOUS GOOD PDF', 'latin1');
@@ -355,8 +310,6 @@ try {
     fail(`a strict overflow replaced the existing PDF or lost its draft: ${keptRun.output.trim()}`);
   }
 
-  // The draft never replaces a file already at its name: a PDF legitimately
-  // called {name}.overflow.pdf survives, and the draft takes the next free name.
   const takenPdf = join(sandbox, 'taken.pdf');
   const takenDraftName = join(sandbox, 'taken.overflow.pdf');
   const takenNextDraft = join(sandbox, 'taken.overflow-2.pdf');
@@ -387,9 +340,6 @@ try {
     fail(`a bare --max-pages was not rejected: ${bareFlag.output.trim()}`);
   }
 
-  // With no flag, cv.max_pages / cv.strict_pages in config/profile.yml set
-  // the budget, so a one-page preference holds on every render path. Each case
-  // writes its own profile and points CALLBACK_PROFILE at it.
   const profileDir = join(sandbox, 'profiles');
   mkdirSync(profileDir, { recursive: true });
   const withProfile = (name, cvBlock) => {
@@ -421,8 +371,6 @@ try {
     profileWarn.status === 0 &&
     profileWarn.output.includes('📐 Page budget: 1 (warning only) — cv.max_pages from config/profile.yml') &&
     profileWarn.output.includes('CV is 2 pages') &&
-    // A warn-only overflow from the profile lands in the draft too,
-    // never at the output path, and is never indexed.
     !existsSync(profileWarnPdf) &&
     existsSync(profileWarnDraft) &&
     !manifestHasPdf(profileWarnPdf)
@@ -458,8 +406,6 @@ try {
     fail(`a cover letter picked up the CV page budget from the profile: ${coverLetter.output.trim()}`);
   }
 
-  // A typo in a stated budget must not quietly print a 2-page CV: the CV render
-  // stops before rendering and names every unusable key.
   const invalidProfileEnv = withProfile('invalid', '  max_pages: 0\n  strict_pages: "yes"\n');
   const invalidProfilePdf = join(sandbox, 'invalid-profile.pdf');
   const invalidProfile = runPdf([input, invalidProfilePdf], invalidProfileEnv);
@@ -474,7 +420,6 @@ try {
     fail(`an invalid profile page budget did not stop the CV render: ${invalidProfile.output.trim()}`);
   }
 
-  // A flag that covers both keys never reads them, so the render proceeds.
   const coveredPdf = join(sandbox, 'invalid-profile-covered.pdf');
   const covered = runPdf([input, coveredPdf, '--max-pages=2', '--strict-pages'], invalidProfileEnv);
   if (covered.status === 0 && covered.output.includes('📐 Page budget: 2 (strict)\n') && manifestHasPdf(coveredPdf)) {
@@ -491,9 +436,6 @@ try {
     fail(`an invalid CV page budget stopped a cover letter: ${invalidCover.output.trim()}`);
   }
 
-  // A redirected tracker defines a separate workspace. The renderer must allow
-  // output there and honor an explicit manifest path instead of writing beside
-  // the installed script.
   const redirectedRoot = join(sandbox, 'redirected-workspace');
   const redirectedInput = join(redirectedRoot, 'source.html');
   const redirectedPdf = join(redirectedRoot, 'output', 'redirected.pdf');
@@ -536,8 +478,6 @@ try {
   } else {
     fail(`generate-pdf followed an output symlink outside its workspace: ${symlinkEscape.output.trim()}`);
   }
-  // An external input path must not move the renderer's temporary HTML out of
-  // the tracker workspace via the CLI's baseDir derivation.
   const externalInputPdf = join(sandbox, 'external-input.pdf');
   const externalInputRun = runPdf([externalInput, externalInputPdf]);
   const externalTempFiles = readdirSync(externalInputRoot)
@@ -553,9 +493,7 @@ try {
     fail(`generate-pdf mishandled an external input path: ${externalInputRun.output.trim()}`);
   }
 
-  // Observe the temporary path before renderer cleanup. The CLI rejects an
-  // external input path, so call the renderer directly to cover its public
-  // baseDir option as well.
+  // The CLI rejects an external input path, so the renderer is called directly.
   const { renderHtmlToPdf } = await import(pathToFileURL(script).href);
   const directPdf = join(sandbox, 'direct-external-base-dir.pdf');
   let observedTempPath = '';
@@ -593,9 +531,6 @@ try {
     fail(`renderHtmlToPdf placed its temporary file outside the workspace: ${observedTempPath}`);
   }
 
-  // A direct caller has no CLI or profile check in front of it. An unusable
-  // budget is rejected before the page renders, so a strict render carrying one
-  // neither replaces the PDF at the output path nor leaves a draft beside it.
   const guardedPdf = join(sandbox, 'direct-invalid-budget.pdf');
   writeFileSync(guardedPdf, 'PREVIOUS GOOD PDF', 'latin1');
   const onePagePdf = Buffer.from('%PDF-1.7\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n2 0 obj\n<< /Type /Pages /Count 1 >>\nendobj\n%%EOF');
@@ -631,12 +566,7 @@ try {
     }
   }
 
-  // --- Optional sections that arrived as a bare header -------------
-  // The builders strip these from the payload before filling a template, but
-  // neither builder runs on the web pdf path: the agent emits finished HTML,
-  // which reaches this script with the empty wrappers intact. Assert on the
-  // document the renderer actually received, so removing the call in
-  // generate-pdf.mjs fails here and not only in the unit suite for the module.
+  // The web PDF path runs no builder, so generate-pdf itself must strip the empty sections.
   const bareHeaderInput = join(sandbox, 'bare-header-sections.html');
   writeFileSync(bareHeaderInput, `<!doctype html>
 <html>

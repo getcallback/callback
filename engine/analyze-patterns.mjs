@@ -1,15 +1,11 @@
 #!/usr/bin/env node
 /**
- * analyze-patterns.mjs — Rejection Pattern Detector for Callback
+ * Reads the tracker and its reports, and says in JSON which kinds of job get an answer and which do not.
  *
- * Parses applications.md + all linked reports, extracts dimensions
- * (archetype, seniority, remote, gaps, scores), classifies outcomes,
- * and outputs structured JSON with actionable patterns.
- *
- * Run: node engine/analyze-patterns.mjs          (JSON to stdout)
+ * Run: node engine/analyze-patterns.mjs
  *      node engine/analyze-patterns.mjs --min-threshold 3
- *      node engine/analyze-patterns.mjs --min-vendor-n 8   (per-vendor sample floor)
- *      node engine/analyze-patterns.mjs --min-family-n 20  (role-family suggestion floor)
+ *      node engine/analyze-patterns.mjs --min-vendor-n 8
+ *      node engine/analyze-patterns.mjs --min-family-n 20
  */
 
 import { readFileSync, existsSync, realpathSync } from 'fs';
@@ -28,23 +24,16 @@ import { localToday } from './lib/local-today.mjs';
 
 const CALLBACK = getCallbackRoot();
 const APPS_FILE = resolveTrackerPath(CALLBACK);
-// Report links resolve from the same directories merge-tracker.mjs checks:
-// the tracker's folder as realpathed and as spelled (a symlinked tracker FILE
-// writes links relative to its target; a symlinked data root, or macOS's
-// /var -> /private/var tmpdir, needs the spelled form, since withinReports()
-// compares lexically), then the data root.
+// The tracker or its folder can be a link to another place. A report is then named from either place, so both are tried.
 const TRACKER_DIRS = trackerLinkDirsFor(CALLBACK);
-// A CALLBACK_TRACKER that points at another workspace brings that
-// workspace's reports/ with it (see resolveWorkspaceRoot): the workspace of
-// the tracker as spelled, and of its target when the tracker is a symlink into
-// another workspace. The data root's own reports/ stays allowed for a tracker
-// kept apart from its reports.
+// A tracker in another folder (CALLBACK_TRACKER) can have its reports there, or here.
 const REPORTS_ROOTS = [...new Set([
   join(CALLBACK, 'reports'),
   join(resolveWorkspaceRootFor(CALLBACK), 'reports'),
   join(resolveWorkspaceRoot(APPS_FILE), 'reports'),
 ])];
 
+// A field that is not here is dropped. Most are only passed on to who reads the report, and none may change a score.
 const MACHINE_SUMMARY_FIELDS = new Set([
   'company',
   'role',
@@ -57,43 +46,23 @@ const MACHINE_SUMMARY_FIELDS = new Set([
   'top_strengths',
   'risk_level',
   'confidence',
-  // Evidence states and unresolved checks behind the existing confidence tier.
-  // Preserved for report consumers; historical outcome analysis does not use
-  // them to change the Global Score or calibration rates.
   'score_evidence',
   'confidence_gaps',
   'next_action',
-  // Optional context fields accepted for future reports.
   'domain',
   'seniority',
   'remote',
   'team_size',
-  // Issue 1380: predicted skip/discard reasons from the agent.
-  'discard_reasons',
+  'discard_reasons', // what the report expects, not what happened
   'advertised_comp',
-  // JD-stated work location. Preserved for report consumers; pattern scoring
-  // ignores it.
   'posting_location',
   'via',
   'company_confidential',
   'risk_summary',
-  // Work-authorization / visa-sponsorship tier from Block A (report + Machine
-  // Summary only). Allowlisted so it round-trips; no consumer logic yet.
   'work_auth',
-  // Reporting line stated by the JD, verbatim (report + Machine Summary only).
-  // Allowlisted so it round-trips; no consumer logic yet.
   'reports_to',
-  // Optional local cache metadata; never an input to candidate pattern analysis.
   'job_facts_cache',
-  // Block B's requirement -> importance table, mirrored row by row (evidence
-  // tier, importance band, match). Allowlisted so it round-trips; no consumer
-  // logic yet, deliberately: importance is score-neutral, so nothing that folds
-  // historical scores may start reading it without its own design pass.
   'requirement_importance',
-  // Optional positioning label beside the 1-5 score: challenge,
-  // target, safety_net, out_of_scope or unknown, with its reason and the four
-  // evidence inputs. Allowlisted so it round-trips; report output only, and
-  // nothing that folds historical scores may read it to change a score.
   'positioning_band',
   'positioning_band_reason',
   'positioning_band_evidence',
@@ -110,93 +79,54 @@ const USAGE = `Usage:
   node engine/analyze-patterns.mjs --min-family-n <n>    # minimum applications per role family before a suggestion (default: 20)
   node engine/analyze-patterns.mjs --help                # show this message`;
 
-// CLI values stay at their defaults when this module is imported by tests.
-// Parsing/validation is performed only in the main-module guard below.
 let MIN_THRESHOLD = 5;
 let MIN_VENDOR_N = 8;
 
-// --- Status normalization ---
-// Every alias comes from templates/states.yml, the single source of truth —
-// no table here. states.yml ships with the code, so it is read from the
-// script's own directory, never from the (overridable) data root.
+// This list comes with the code, so it is read next to it and not from the person's folder.
 const CANONICAL_STATES = loadCanonicalStates(
   join(dirname(dirname(fileURLToPath(import.meta.url))), 'templates', 'states.yml'));
 
 function normalizeStatus(raw) {
-  // An unrecognized status keeps its own folded text, so it still shows up
-  // under its own name in the funnel instead of vanishing.
+  // An unknown status keeps its own name, so that it is still counted.
   return resolveCanonicalStateId(raw, CANONICAL_STATES)
     ?? foldStatusInput(String(raw ?? '').replace(/\s+\d{4}-\d{2}-\d{2}.*$/, ''));
 }
 
 export function classifyOutcome(status) {
   const s = normalizeStatus(status);
-  // 'hired' is the strongest positive outcome — a landed job. It must not fall
-  // through to the 'pending' default, which would drag conversion rates down.
   if (['hired', 'interview', 'offer', 'responded', 'assessment'].includes(s)) return 'positive';
-  // 'applied' is SENT, not answered: denominator only, never the numerator.
-  // Mirrors ADVANCED_STATUSES, which already excludes it.
-  if (s === 'applied') return 'awaiting';
+  if (s === 'applied') return 'awaiting'; // sent, but nobody answered yet
   if (s === 'rejected') return 'negative';
-  // Withdrawn by the candidate or the posting died: neither a submission
-  // nor an employer decision.
+  // The person stopped or the post closed, so the employer decided nothing.
   if (s === 'discarded') return 'discarded';
   if (s === 'skip') return 'self_filtered';
   return 'pending'; // evaluated
 }
 
-// --- Rate denominators ---
-//
-// A frequency is only meaningful against the population that could have
-// produced it. Both counters below exist because `enriched.length` — EVERY
-// tracker row — was standing in for two much smaller populations, silently
-// deflating every derived percentage and the thresholds computed from them.
-//
-// Entries eligible to carry a discard/skip reason. A 'pending' (Evaluated,
-// never acted on) or 'positive' row has no reason to state, so counting it in
-// the base only dilutes the share. Must stay in lockstep with the filter that
-// guards the discard-reason harvest loop.
+// A share is taken only of the rows that can have a reason or a gap at all. Of all rows, every share would be too low.
 function discardableBase(enriched) {
   return enriched.filter(e => REASON_BEARING.has(e.outcome)).length;
 }
 
-// Entries that actually carry gaps, i.e. the ones a blocker can be extracted
-// from. Entries whose report has no gaps (or no report at all) can never
-// contribute a blocker and must not pad the denominator.
 function gapBearingBase(enriched) {
   return enriched.filter(e => e.report?.gaps?.length > 0).length;
 }
 
-// Outcome buckets a breakdown row carries. Kept in one place so a new bucket
-// cannot be added to classifyOutcome without every counter learning about it —
-// `entry[outcome]++` on a missing key silently writes NaN.
+// Everything that classifyOutcome() can answer. One that is missing here would be counted as NaN.
 export const OUTCOME_BUCKETS = ['positive', 'awaiting', 'negative', 'discarded', 'self_filtered', 'pending'];
-// Buckets whose rows can carry a skip/discard reason or a blocker: the base for
-// discard-reason shares and the source of blocker / tech-gap harvesting.
 const REASON_BEARING = new Set(['negative', 'discarded', 'self_filtered']);
 
-// Sample floors for the prescriptive recommendations. Small on purpose: they
-// do not claim statistical confidence, they stop a single row from becoming
-// an instruction ("avoid X", "set the threshold at Y").
-// A prescription ("double down", "avoid") needs at least this many DECIDED
-// outcomes — employer silence is not evidence in either direction.
+// Too few to prove anything, but enough that no single row becomes an advice. No answer from an employer counts for nothing.
 const MIN_DECIDED_FOR_RECOMMENDATION = 2;
 const MIN_POSITIVE_SCORES_FOR_THRESHOLD = 3;
 
-/** A zeroed counter row for the per-segment breakdowns. */
 export function newOutcomeCounts() {
   const row = { total: 0 };
   for (const bucket of OUTCOME_BUCKETS) row[bucket] = 0;
   return row;
 }
 
-/**
- * Rates for one breakdown row. `conversionRate` divides by SUBMITTED, never by
- * `total` (which also counts Evaluated rows never sent). `decidedRate` divides
- * by the rows with a recorded outcome and is `null`, not 0, while nothing is
- * decided. `decided` ships as a count so callers gate on facts, not on a
- * rounded percentage.
- */
+/** `conversionRate` is a share of what was sent, `decidedRate` of what was answered, and null while nothing is. */
 export function withOutcomeRates(data) {
   const submitted = data.positive + data.negative + data.awaiting;
   const decided = data.positive + data.negative;
@@ -209,7 +139,6 @@ export function withOutcomeRates(data) {
   };
 }
 
-/** Group entries by a key, count outcomes, attach rates. Largest bucket first. */
 function breakdownBy(enriched, labelKey, keyOf) {
   const map = new Map();
   for (const e of enriched) {
@@ -224,24 +153,14 @@ function breakdownBy(enriched, labelKey, keyOf) {
     .sort((a, b) => b.total - a.total);
 }
 
-/**
- * The segment worth doubling down on: highest decidedRate among rows with
- * enough DECIDED outcomes. Ranking by conversionRate would let "1 positive +
- * 1 awaiting" (50%) outrank "5 positive + 15 awaiting" (25%). A rate that
- * rounds to 0% (1 of 201) is not a lane to double down on.
- */
+/** By `decidedRate`, because by `conversionRate` one yes and one open would stand above five yes and fifteen open. */
 export function bestDecidedSegment(rows) {
   return rows
     .filter(r => r.decided >= MIN_DECIDED_FOR_RECOMMENDATION && r.decidedRate > 0)
     .sort((a, b) => b.decidedRate - a.decidedRate || b.decided - a.decided)[0] || null;
 }
 
-/**
- * The segment to avoid: nothing advanced across enough DECIDED outcomes, the
- * most evidence first. Gate on counts, not the rounded rate: 1 positive of 201
- * decided rounds to 0% and is not "none advanced"; 1 negative + 1 awaiting is
- * a data point, not a pattern.
- */
+/** By the count and not the rate, because 1 yes of 201 is rounded to 0% and is still not none. */
 export function worstDecidedSegment(rows) {
   return rows
     .filter(r => r.positive === 0 && r.decided >= MIN_DECIDED_FOR_RECOMMENDATION)
@@ -249,11 +168,8 @@ export function worstDecidedSegment(rows) {
 }
 
 /**
- * Score floor from decided outcomes. The lowest positive score is always
- * reported as an observation; it becomes a recommended threshold only when
- * enough positives carry a score AND at least one rejected application scored
- * below it — "nothing below X advanced" is vacuous when nothing below X was
- * ever decided.
+ * The lowest score that got an answer is advised as a limit only when a rejected one was below it. Otherwise nothing shows that
+ * lower scores fail.
  */
 export function scoreThresholdFrom(positiveScoresRaw, negativeScoresRaw) {
   const positive = positiveScoresRaw.filter(s => s > 0);
@@ -278,26 +194,17 @@ export function scoreThresholdFrom(positiveScoresRaw, negativeScoresRaw) {
   };
 }
 
-// Vendor outcome analysis intentionally stays on the five URL-fingerprintable
-// community ATS families it has always reported. The shared detector knows
-// more providers for scan routing, but those do not widen this analysis.
+// atsVendorOf() knows more systems. Only these five are compared here.
 const VENDOR_ANALYSIS_SCOPE = Object.freeze(['greenhouse', 'lever', 'ashby', 'workday', 'icims']);
 
-/** Keep vendor analysis inside its declared taxonomy, not arbitrary hosts. */
 export function knownAtsVendorOf(rawUrl) {
   const vendor = atsVendorOf(rawUrl);
   return VENDOR_ANALYSIS_SCOPE.includes(vendor) ? vendor : null;
 }
 
-// Statuses that count as a submitted application for channel-yield analysis.
-// 'evaluated' was never sent, 'skip' is self-filtered, and 'discarded' (withdrawn
-// or the posting closed) proves neither a submission nor an answer.
-// Module-scoped: the channel-yield pass reads it too.
+// Not 'discarded': that row does not say whether anything was sent.
 const SUBMITTED_STATUSES = new Set(['applied', 'responded', 'assessment', 'interview', 'offer', 'hired', 'rejected']);
 
-// Statuses that count as "advanced past screening" — STRICTER than
-// outcome=='positive': a bare 'applied' (submitted, no reply yet) does NOT
-// count. 'hired' is the furthest advance of all.
 const ADVANCED_STATUSES = new Set(['responded', 'assessment', 'interview', 'offer', 'hired']);
 
 function normalizeList(value) {
@@ -321,34 +228,20 @@ export function parseMachineSummary(content) {
   );
 }
 
-// --- Via channel analysis ---
-// Pure: group submitted applications by their Via channel (agency/recruiter
-// firm) and compute per-agency advance rates, plus the agency-vs-direct
-// aggregate. Channel identity uses the SAME normalizeVia key as the
-// merge-tracker dedup guard (tracker-parse.mjs): NFKC + Unicode letters/digits,
-// so "Hays" / "HAYS " / full-width "ＨＡＹＳ" land in one bucket while distinct
-// non-Latin agencies (リクルートAgent vs パーソルAgent) stay separate. The
-// first raw spelling seen is kept for display. Rows in `submitted` whose Via
-// cell is empty (legacy tracker without the column, or a blank cell — as
-// opposed to the explicit `—` direct marker) belong to neither bucket; they
-// are counted as `unknownVia` so agencySubmitted + directSubmitted cannot
-// silently undershoot the submitted total.
+// How often an application moved on, for each agency and for those sent directly. In the tracker a dash means directly, and an empty
+// cell means that nobody knows, so it is counted apart.
 function buildViaChannelAnalysis(submitted, isAdvanced, minSample = MIN_VENDOR_N) {
   const viaOf = (e) => String(e.via ?? '').trim();
   const isDirect = (v) => v === '—' || v === '-';
   const agencySubmitted = submitted.filter(e => { const v = viaOf(e); return v !== '' && !isDirect(v); });
   const directSubmitted = submitted.filter(e => isDirect(viaOf(e)));
-  // null, not 0, for a channel nothing went through, as decidedRate is: a
-  // "direct 0 apps 0% advance" line reads as a channel that was tried and
-  // failed, for a user who simply applies through agencies.
+  // null for a way nobody used, because 0% would read as tried and failed.
   const rate = (arr) => (arr.length > 0 ? Math.round((arr.filter(isAdvanced).length / arr.length) * 100) : null);
 
   const byAgency = new Map();
   for (const e of agencySubmitted) {
     const raw = viaOf(e);
-    // All-symbol names (e.g. "***") normalize to '' — fall back to the
-    // NFKC-lowercased raw string so DISTINCT all-symbol names stay distinct
-    // buckets instead of merging into one shared empty key.
+    // normalizeVia() leaves nothing of a name like "***", and all such names would then be one agency.
     const key = normalizeVia(raw) || raw.normalize('NFKC').toLowerCase();
     if (!byAgency.has(key)) byAgency.set(key, { agency: raw, total: 0, advanced: 0 });
     const entry = byAgency.get(key);
@@ -369,9 +262,6 @@ function buildViaChannelAnalysis(submitted, isAdvanced, minSample = MIN_VENDOR_N
     minSampleForClaim: minSample,
     agencySubmitted: agencySubmitted.length,
     directSubmitted: directSubmitted.length,
-    // Coverage honesty: submitted rows with an empty Via cell (no `—` marker)
-    // that fall into neither bucket. Non-zero means the agency/direct split
-    // covers only a subset of submissions.
     unknownVia: submitted.length - agencySubmitted.length - directSubmitted.length,
     agencyAdvanceRate: rate(agencySubmitted),
     directAdvanceRate: rate(directSubmitted),
@@ -379,9 +269,7 @@ function buildViaChannelAnalysis(submitted, isAdvanced, minSample = MIN_VENDOR_N
   };
 }
 
-// --- Tech-stack-gap extraction ---
-// Canonical display spelling keyed by lowercased alias, so "react native" /
-// "NODEJS" collapse into one bucket rather than one per case variant.
+// How each technology is written, by its name in small letters, so that "NODEJS" and "node.js" are one.
 const TECH_CANONICAL = new Map([
   'JavaScript', 'TypeScript', 'Python', 'Ruby', 'Java', 'Rust',
   'React Native', 'React', 'Angular', 'Next.js', 'Django', 'Flask', 'FastAPI',
@@ -403,82 +291,53 @@ TECH_CANONICAL.set('c sharp', 'C#');
 TECH_CANONICAL.set('dotnet', '.NET');
 TECH_CANONICAL.set('cicd', 'CI/CD').set('ci cd', 'CI/CD');
 
-// (?<!\w) / (?!\w) lookarounds, NOT \b: a trailing \b never matches after a
-// symbol edge, so "C++", "C#" and ".NET" — three of the most common stacks —
-// were silently never extracted. Bare "Go" stays OUT of this case-insensitive
-// pattern so prose ("ready to go", "go-to-market", "GO") never false-fires;
-// GO_MENTION_RE below handles exact-case "Go" safely in a separate pass.
+// No \b here, because it never fits after a sign, and "C++", "C#" and ".NET" would be missed. "Go" has its own pattern below,
+// because in small letters it is an ordinary word.
 const TECH_MENTION_RE = /(?<!\w)(JavaScript|TypeScript|Python|Ruby|Java|Golang|Rust|Node\.?js|React Native|ReactJS|React\.js|React|Angular|Vue\.?js|Next\.?js|NextJS|Django|Flask|FastAPI|Rails|PHP|Laravel|Symfony|Kotlin|Swift|C\+\+|C#|C Sharp|\.NET|dotnet|MongoDB|Mongo|MySQL|PostgreSQL|Postgres|Elasticsearch|Redis|Snowflake|BigQuery|Databricks|Airflow|dbt|gRPC|GraphQL|REST|AWS|GCP|Azure|Docker|Kubernetes|k8s|Terraform|CI\/CD|CICD|PyTorch|TensorFlow|Supabase|Inngest)(?!\w)/gi;
-// Case-insensitive spelling of a literal word, so "Go-To-Market" and "Go To
-// Market" read as prose too while the "Go" itself stays exact-case.
+// A word in small or capital letters, for a pattern in which "Go" itself must be written just so.
 const ci = (w) => w.replace(/[a-z]/gi, (c) => `[${c.toLowerCase()}${c.toUpperCase()}]`);
-// "Go-based" is the language; "Go-to-market" and friends are prose compounds.
+// "Go-based" is the language, "Go-to-market" is not.
 const GO_COMPOUND_PROSE = `(?!-(?:${ci('to')}-|${['getter', 'between', 'live', 'ahead', 'around', 'kart'].map(ci).join('|')})\\b)`;
-// Words after which "Go" is the verb: "Go live", "Go above and beyond".
+// Before these words "Go" is a verb: "Go live".
 const GO_PROSE_NEXT = ['live', 'ahead', 'above', 'beyond', 'deeper', 'back', 'forward', 'through', 'on-?site'].map(ci).join('|');
 const GO_MENTION_RE = new RegExp(String.raw`(?<!\w)Go(?!\w)${GO_COMPOUND_PROSE}(?!\s+(?:${ci('to')}|${GO_PROSE_NEXT})\b)`, 'g');
-// "using Go to build ..." names the language even though "Go to" alone is
-// imperative prose ("Go to production ownership"): a language-use word before
-// Go lets the "to" through, unless the phrase is the "go to market" idiom.
+// "using Go to build ..." is the language, although "Go to" alone is not.
 const GO_USE_WORDS = [['using'], ['in'], ['with'], ['of'], ['writing'], ['write'], ['knowing'], ['know'], ['proficient', 'in'], ['experience', 'in'], ['experience', 'with']]
   .map(ws => ws.map(ci).join('\\s+')).join('|');
 const GO_USE_RE = new RegExp(String.raw`(?<=\b(?:${GO_USE_WORDS})\s+)Go(?!\w)${GO_COMPOUND_PROSE}(?!\s+(?:${GO_PROSE_NEXT})\b)(?!\s+${ci('to')}\s+${ci('market')}\b)`, 'g');
-// Words that are also ordinary English. They count as a technology only in the
-// spelling the technology uses (REST, Swift, React) and not before a prose noun
-// that makes them an adjective ("Swift turnaround"); "the rest of the week",
-// "swift turnaround" and "react quickly to incidents" must never read as a
-// stack requirement.
+// These are ordinary words too ("the rest of the week", "react quickly", "guard rails"). They count when they are written as the
+// technology is, or when the words around them say so.
 const AMBIGUOUS_TECH = new Map([['rest', 'REST'], ['swift', 'Swift'], ['rails', 'Rails'], ['ruby', 'Ruby'], ['java', 'Java'], ['react', 'React']]);
-// A lowercase "rest" or "swift" is still the technology when the next word
-// says so ("rest API", "swift programming").
+// What comes after the word when it is the technology.
 const AMBIGUOUS_TECH_CONTEXT = {
   rest: /^\s+(?:apis?|services?|endpoints?|architecture|backends?|clients?|framework|interfaces?)\b/i,
-  // "guard rails", "rails against" and "a cup of java" / "ruby red" are prose;
-  // a lowercase rails/ruby/java names the stack only when the next words say
-  // so ("rails framework", "ruby on rails", "java developer", "java 17").
   rails: /^\s+(?:framework|developers?|development|engineers?|engineering|apps?|applications?|code|api|backends?|web|projects?|experience|\d+)\b/i,
   ruby: /^\s+(?:on\s+rails\b|developers?|development|engineers?|engineering|programming|gems?|code|backends?|experience)/i,
   java: /^\s+(?:developers?|development|engineers?|engineering|programming|code|backends?|spring(?:boot)?|jdk|jvm|ee|se|experience|\d+)\b/i,
-  // "react quickly" and "react to feedback" are the verb; a lowercase react
-  // names the library when the next word says so ("react developer",
-  // "react js", "react 18"); joined forms like "react/hooks" and the
-  // existing "react-native" spelling count too.
   react: /^(?:-native|(?:\s+|[/-])(?:js|developers?|development|engineers?|engineering|components?|hooks?|apps?|applications?|code|front-?ends?|experience|\d+))\b/i,
-  // "swift programming" names the language outright. "swift development",
-  // "swift engineers" and the like name it too, unless the phrase goes on as an
-  // adjective ("swift development cycles", "swift code reviews").
+  // "swift development" is the language, "swift development cycles" is not.
   swift: new RegExp(
     String.raw`^\s+(?:(?:programming|ios|language|codebase|swiftui)\b|(?:development|developers?|engineers?|engineering|apps?|code)\b(?!\s+(?:of(?!\s+(?:ios|ipados|macos|watchos|swiftui|mobile|apps?|applications?|software|iphone)\b)|cycles?|turnaround|delivery|iterations?|reviews?|sprints?|loops?|pace|releases?|response|feedback|process|strateg(?:y|ies)|plans?)\b))`,
     'i'),
 };
-// "ruby on rails" names both stacks even all-lowercase: the rails half carries
-// no following tech word, so the context rule above cannot see it. The Rails
-// mention is added from the "ruby on " prefix, deduped by index below.
+// Nothing after "rails" says so here, only the "ruby on" before it.
 const RUBY_ON_RAILS_RE = /(?<=\bruby\s+on\s+)rails(?!\w)/gi;
-// "ruby red" is a colour, whatever the capitalization.
-// The one exception is the data structure: "Ruby red-black tree" is not the colour.
-// Any other "red-..." (red-colored, red-hot) and any "red" word stays prose.
+// "Ruby red" is a colour, but a "red-black tree" is a way to keep data.
 const RUBY_PROSE_NEXT = /^\s+red\b(?!-black(?:-tree)?\b)/i;
-// A skills lead-in or neighboring technology can also precede a verb:
-// "strong and react quickly", "Python and react promptly".
+// "Python and react promptly" looks like a list of technologies.
 const REACT_PROSE_NEXT = /^(?:[/-]to|(?:\s+|[/-])(?:quickly|calmly|appropriately|effectively|promptly|rapidly|immediately|accordingly|as\s+needed|and\s+remain))\b/i;
-// An all-caps JAVA / RUBY / RAILS / REACT is a deliberate spelling, not lowercase prose.
+// Written all in capitals, these are the technology too.
 const SHOUTED_TECH = new Set(['java', 'ruby', 'rails', 'react']);
-// A lowercase java / ruby / rails / react also names the stack in a skills
-// phrase ("lack of java", "experience with rails") or in a list next to another
-// technology ("java, spring", "python, java", "ruby/rails", "react, angular").
+// The words before it can say so too ("lack of java"), or a technology next to it ("python, java").
 const STACK_LEAD_IN = /(?:\b(?:lack\s+of|knowledge\s+of|experience\s+(?:with|in)|proficien(?:t|cy)\s+(?:in|with)|skills?\s+(?:in|with)|expertise\s+(?:in|with)|familiar(?:ity)?\s+with|background\s+in|strong|missing|without))\s+(?:(?:and|or)\s+)?$/i;
 const LIST_SEP = String.raw`\s*(?:,|/|&|\+|\band\b|\bor\b)\s*(?:(?:and|or)\s+)?`;
 const LIST_AFTER = new RegExp(`^${LIST_SEP}(${TECH_MENTION_RE.source}|spring(?:\\s*boot)?)`, 'i');
 const LIST_BEFORE = new RegExp(`(${TECH_MENTION_RE.source})${LIST_SEP}$`, 'i');
-/** Is the tech word a plain, unambiguous technology (not itself a lowercase ambiguous word)? */
 function isPlainTech(word) {
   const lower = word.toLowerCase();
-  // java / ruby / rails / react vouch for one another in a list ("ruby/rails");
-  // rest and swift do not, since they are ordinary words more often than not.
+  // "ruby/rails" stand for each other. "rest" and "swift" are mostly ordinary words, so they stand for nothing.
   return !AMBIGUOUS_TECH.has(lower) || word === AMBIGUOUS_TECH.get(lower) || SHOUTED_TECH.has(lower);
 }
-/** Does a lowercase ambiguous word sit in a skills phrase or a list of technologies? */
 function inStackList(text, start, end) {
   if (STACK_LEAD_IN.test(text.slice(0, start))) return true;
   const after = LIST_AFTER.exec(text.slice(end));
@@ -488,23 +347,19 @@ function inStackList(text, start, end) {
 }
 const SWIFT_PROSE_NEXT = /^\s+(?:turnaround|response|reply|delivery|action|decision|resolution|execution|onboarding|hiring|feedback|progress|growth|learner|learners|mover|movers|pace|paced|moving)\b/i;
 
-// Clinical references to DBT use the same letters as the data tool.
+// DBT is a therapy too, not only the data tool.
 const DBT_THERAPY_NAME = String.raw`dialectical\s+behaviou?r(?:al)?\s+therapy`;
-// A wrapped line can break anywhere around the parentheses.
 const DBT_THERAPY_PREFIX = new RegExp(String.raw`\b${DBT_THERAPY_NAME}\s*\(\s*$`, 'i');
 const DBT_THERAPY_EXPANSION = new RegExp(String.raw`^\s*\(\s*${DBT_THERAPY_NAME}\s*\)`, 'i');
-// Wrapped text can also break between DBT and the word after it.
 const DBT_THERAPY_NEXT = /^(?:\s+and\s+CBT)?\s+(?:therapy|therapists?|clinicians?|interventions?)\b/i;
-// Model-building can use clinical dataset names, as in "build dbt therapy outcome models".
+// "build dbt therapy outcome models" is the data tool again.
 const DBT_MODEL_VERB = /\b(?:build(?:s|ing)?|develop(?:s|ing)?|maintain(?:s|ing)?)\s+$/i;
-// The words before "models" must name the dataset: "interventions based on models
-// of ..." is a clause about the therapy, not a model being built.
+// But "interventions based on models of ..." is about the therapy.
 const DBT_MODEL_NEXT = /^(?:\s+(?!(?:and|or|based|on|of|for|from|with|in|by|to|using|about)\b)[\w-]+){1,3}\s+models?\b/i;
 
 /**
- * Canonical tech names mentioned in a gap description.
  * @param {string} description
- * @returns {string[]} Canonical tech names, one entry per mention in source order (may repeat).
+ * @returns {string[]} The technologies in the order of the text. One that is named twice is there twice.
  */
 export function extractTechMentions(description) {
   const text = String(description ?? '');
@@ -549,13 +404,12 @@ export function extractTechMentions(description) {
   return hits.sort((a, b) => a.index - b.index).map(h => h.tech);
 }
 
-// The ledger sits next to the tracker (same rule as set-status.mjs).
+// It is next to the tracker, where set-status.mjs writes it.
 function readStatusLog() {
   const file = join(dirname(APPS_FILE), 'status-log.tsv');
   return existsSync(file) ? readFileSync(file, 'utf-8') : '';
 }
 
-// --- Parse applications.md ---
 function parseTracker() {
   if (!existsSync(APPS_FILE)) return [];
   const content = readFileSync(APPS_FILE, 'utf-8');
@@ -569,18 +423,8 @@ function parseTracker() {
   return entries;
 }
 
-// Canonical reports-root containment. A tracker link resolves to a candidate
-// path; accept it only if it stays inside a reports/ directory (the data
-// root's by default; see REPORTS_ROOTS for the others). Two
-// layers: a cheap lexical traversal guard (no stat) rejects a crafted link like
-// reports/../../etc/passwd, which join() collapses to a path that is no longer
-// under reports/; then realpath canonicalization rejects a
-// symlink whose target escapes reports/ (a lexical-only check would follow it).
-// realpathSync throws ENOENT/ENOTDIR for a not-yet-created candidate or a
-// missing reports root — both are non-fatal: a missing candidate falls through
-// to the downstream read (which returns null, preserving prior semantics), a
-// missing root means there are simply no reports. Only genuinely unexpected
-// errors rethrow, matching readTextIfExists.
+// Keeps a link in the tracker from leading to any other file: one like reports/../../etc/passwd by its path, and a symbolic link by
+// where it ends. A file that is not there passes, because reading it gives nothing.
 function withinReports(candidate, reportsRoot = join(CALLBACK, 'reports')) {
   const rootRelative = relative(reportsRoot, candidate);
   if (!rootRelative || isAbsolute(rootRelative) || rootRelative.includes('..')) return false;
@@ -602,9 +446,6 @@ function withinReports(candidate, reportsRoot = join(CALLBACK, 'reports')) {
   return realCandidate === realRoot || realCandidate.startsWith(rootWithSep);
 }
 
-// Read a file, returning null when it does not exist. A pre-flight existsSync
-// costs a full stat per report and races with the read; attempting the
-// read and handling the missing-file error costs the same as a bare read.
 function readTextIfExists(path) {
   try {
     return readFileSync(path, 'utf-8');
@@ -614,33 +455,9 @@ function readTextIfExists(path) {
   }
 }
 
-// --- Parse a single report file ---
-// --- Report header field patterns (locale-tolerant) ---
-//
-// A report header is written by the modes in the user's output language, and
-// French typography puts a space before a colon: `**URL :**`, `**Archétype :**`.
-// The original patterns required `URL:` and `Archetype:` with no space and no
-// accent, so every French report parsed as "field absent" — silently, since a
-// missing header field is a legitimate state for older reports and never raises.
-//
-// The failure is invisible and it empties the analysis rather than breaking it:
-// on a 224-report corpus, 128 reports lost their URL (so their ATS vendor fell
-// into the `unknown` bucket, leaving the vendor breakdown to speak for 1 report
-// out of 22 submitted) and 61 lost their archetype. Same shape as an earlier change.
-//
-// The whitespace class is horizontal-only: space, tab, and U+00A0, the one French
-// editors insert automatically. `\s` would also match a line break, letting a header
-// split across two lines parse as valid and capture a value that belongs to the next
-// line; a header field is single-line by definition, so the class is bounded rather
-// than left permissive. Keep the accent-less spellings: reports written before this
-// fix, and the `Arquetipo` Spanish variant, must keep parsing.
+// A report is in the person's language, and French has a space before the colon, often one that does not break (\u00a0).
+// Not \s, which would also take the value from the next line.
 const REPORT_URL_RE = /^URL[ \t\u00a0]*:[ \t\u00a0]*(https?:\/\/\S+)/im;
-// Every archetype header label that a report can carry, in the language it was
-// written in.
-//
-// Longest-first so a shorter form never shadows a longer one that starts with it
-// (Arketip / Arketipe). Backtracking would resolve it either way; the order makes
-// the intent explicit rather than incidental.
 const ARCHETYPE_LABELS = [
   'Arquétipo',  // Portuguese
   'Arquetipo',  // Spanish
@@ -663,7 +480,7 @@ const REPORT_ARCHETYPE_RE = new RegExp(
 function parseReport(reportPath) {
   const raw = readTextIfExists(reportPath);
   if (raw === null) return null;
-  // Reports saved with CRLF endings: the gap-table pattern's `.*?\n` cannot cross a CR.
+  // The pattern for the table of gaps cannot read Windows line ends.
   const content = raw.replace(/\r\n?/g, '\n');
   const report = {
     company: null,
@@ -716,26 +533,19 @@ function parseReport(reportPath) {
     }
   }
 
-  // Strip bold markers for easier matching
   const plain = content.replace(/\*\*/g, '');
 
-  // Extract Block A table (Role Summary) — works with both EN and ES headers
-  // Archetype cell may be labeled "Archetype", "Arquetipo", or "Detected archetype" (drift from EN translation).
+  // Reports can be in English, Spanish and Chinese.
   const blockARegex = /\|\s*(?:Detected\s+)?(?:Archetype|Arquetipo)\s*\|\s*(.*?)\s*\|/i;
-  // The Chinese labels are what a report in Chinese writes in the label cell. Without them every such report read as remote /
-  // seniority / team "unknown".
   const seniorityRegex = /\|\s*(?:Seniority|Nivel|Level|资深程度|資深程度)\s*\|\s*(.*?)\s*\|/i;
   const remoteRegex = /\|\s*(?:Remote|Remoto|Location|工作模式)\s*\|\s*(.*?)\s*\|/i;
   const teamRegex = /\|\s*(?:Team|Team size|Equipo|团队规模|團隊規模)\s*\|\s*(.*?)\s*\|/i;
   const compRegex = /\|\s*(?:Comp|Salary|Salario|Listed salary)\s*\|\s*(.*?)\s*\|/i;
   const domainRegex = /\|\s*(?:Domain|Dominio|Industry|(?:技术)?领域|(?:技術)?領域)\s*\|\s*(.*?)\s*\|/i;
 
-  // Fallback: report header field `Archetype: ...` (newer reports use this).
+  // Newer reports have it as a line at the top.
   const headerArchRegex = REPORT_ARCHETYPE_RE;
 
-  // Report header carries `**URL:**` between Score and PDF (see CLAUDE.md /
-  // Pipeline Integrity). Capture the first http(s) URL on that line for vendor
-  // detection; reports predating the field simply leave url null (→ unknown bucket).
   const urlMatch = plain.match(REPORT_URL_RE);
   if (urlMatch && !report.url) report.url = urlMatch[1].trim().replace(/[)>\].,]+$/, '');
 
@@ -757,7 +567,6 @@ function parseReport(reportPath) {
   const domainMatch = plain.match(domainRegex);
   if (domainMatch && !report.domain) report.domain = domainMatch[1].trim();
 
-  // Extract scoring table — look for table with "Global" row (using plain, bold already stripped)
   const scoreRegex = /\|\s*(?:CV Match|Match con CV)\s*\|\s*([\d.]+)\/5\s*\|/i;
   const northStarRegex = /\|\s*(?:North Star)\s*\|\s*([\d.]+)\/5\s*\|/i;
   const compScoreRegex = /\|\s*(?:Comp)\s*\|\s*([\d.]+)\/5\s*\|/i;
@@ -783,7 +592,6 @@ function parseReport(reportPath) {
   const glMatch = plain.match(globalRegex);
   if (glMatch && report.scores.global === undefined) report.scores.global = parseFloat(glMatch[1]);
 
-  // Extract gaps table
   const gapTableRegex = /\|\s*Gap\s*\|\s*Severity\s*\|.*?\n\|[-|\s]+\n([\s\S]*?)(?:\n\n|\n##|\n\*\*|$)/i;
   const gapTableMatch = content.match(gapTableRegex);
   if (gapTableMatch) {
@@ -806,25 +614,16 @@ function parseReport(reportPath) {
   return report;
 }
 
-// --- Classify remote policy into buckets ---
 function classifyRemote(raw) {
   if (!raw) return 'unknown';
   const lower = raw.toLowerCase();
-  // Order matters: check geo-restricted before general remote
+  // The narrow rules come first, because "US only" and "global" posts say "remote" too.
   if (/\b(us[- ]?only|canada[- ]?only|residents only|usa only|us residents|canada residents)\b/.test(lower)) return 'geo-restricted';
   if (/\bargentina\s+remote\s+only\b/.test(lower)) return 'geo-restricted';
   if (/\b(hybrid|on-?site|office|columbus|cape town|relocat)\b/.test(lower)) return 'hybrid/onsite';
-  // Chinese values carry no word boundaries, so they are matched as plain
-  // substrings. "不支持远程" is checked here, before the remote bucket below
-  // reads its "远程". A negated requirement ("无需到岗", "不需要坐班") is not
-  // an onsite one.
+  // "不支持远程" (no remote work) has "远程" (remote) in it, so it is asked first. "无需到岗" (no need to come in) is not the office.
   if (/(?<!(?:无|無|不)(?:需|須|须|必|用)要?)(?:混合|现场|現場|到岗|到崗|坐班|进办公室|進辦公室)|不支持(?:纯|純)?(?:远程|遠端|遠程)/.test(lower)) return 'hybrid/onsite';
-  // Every global rule runs before either regional fallback, so a mixed value
-  // such as "全球远程（fully remote）" is not caught by the English "remote".
-  // (?<!\w)/(?!\w) not \b: the "70+" signal ends in "+", and a trailing \b
-  // never matches after a symbol edge, so "remote in 70+ countries" fell
-  // through to the weaker 'regional remote' bucket. Word alternatives behave
-  // identically under either boundary, so this only rescues the "70+" case.
+  // No \b here, because it never fits after the "+" of "70+".
   if (/(?<!\w)(global|anywhere|worldwide|no restrict|70\+|work from anywhere)(?!\w)/.test(lower)) return 'global remote';
   if (/全球(?:远程|遠端|遠程)|不限地[点點區区]/.test(lower)) return 'global remote';
   if (/\b(remote|latam|americas|brazil|fully remote)\b/.test(lower)) return 'regional remote';
@@ -832,16 +631,9 @@ function classifyRemote(raw) {
   return 'unknown';
 }
 
-// --- Detect ATS vendor from a posting URL ---
-// Host-only match, deliberately looser than liveness-api.mjs's resolveAtsApi()
-// (which needs the full posting path to build an API URL) — a tracker report's
-// URL may point at a board/careers page, not a canonical posting.
-//
-// --- Classify company size ---
 function classifyCompanySize(teamSize) {
   if (!teamSize) return 'unknown';
   const lower = teamSize.toLowerCase();
-  // Extract numbers
   const nums = lower.match(/\d[\d,]*/g);
   if (nums) {
     const max = Math.max(...nums.map(n => parseInt(n.replace(/,/g, ''))));
@@ -854,40 +646,32 @@ function classifyCompanySize(teamSize) {
   return 'unknown';
 }
 
-// --- Extract hard blocker keywords from gaps ---
 export function extractBlockerType(gap) {
   const rawDesc = String(gap?.description ?? '');
   const desc = rawDesc.toLowerCase();
   const sev = String(gap?.severity ?? '').toLowerCase();
-  if (sev.includes('nice') || sev.includes('soft')) return null; // skip soft gaps
+  if (sev.includes('nice') || sev.includes('soft')) return null;
   if (/\b(residency|us[- ]only|canada|location|visa|geo|country|region)\b/.test(desc)) return 'geo-restriction';
-  // Check exact-case Go / shared tech mentions before fallback short keywords so
-  // English phrases ("ready to go on-site", "go-to-market") never shadow onsite-requirement.
+  // As it was written, because the capital in "Go" counts.
   if (extractTechMentions(rawDesc).length > 0) return 'stack-mismatch';
-  // The French expression "point de vue" means "point of view".
+  // "Point de vue" is French for "point of view".
   if (/\b(node|vue)\b/.test(desc.replace(/\bpoints?\s+de\s+vue\b/g, ' '))) return 'stack-mismatch';
   if (/\b(senior|staff|lead|principal|director|manager|head)\b/.test(desc)) return 'seniority-mismatch';
   if (/\b(hybrid|on-?site|office|relocat)\b/.test(desc)) return 'onsite-requirement';
-  // Chinese hard stops, in the same order as the English checks above.
+  // The same in Chinese.
   if (/签证|簽證|工作许可|工作許可|地点|地點|地域|国家|國家|迁居|遷居|搬迁|搬遷/.test(desc)) return 'geo-restriction';
   if (/年限|资深|資深|职级|職級|级别|級別/.test(desc)) return 'seniority-mismatch';
   if (/混合|到岗|到崗|坐班|现场|現場|不支持(?:纯|純)?(?:远程|遠端|遠程)/.test(desc)) return 'onsite-requirement';
   return 'other';
 }
 
-// The dashboard picker copied a report's YAML quotes into the note until this was fixed,
-// and rows written before then still carry them. A closing quote may be missing
-// because the match stops at a comma, semicolon or line end. Quotes inside a
-// label are part of it.
+// Older rows have quotes around the reason. The last one can be missing, because a reason is read only up to a comma.
 function unquoteReason(label) {
   const quoted = /^"([^"]*)"?$|^'([^']*)'?$/.exec(label);
   return quoted ? (quoted[1] ?? quoted[2]).trim() : label;
 }
 
-/**
- * Reasons recorded in an entry's notes, one per canonical id. An id is matched
- * by the rule the predicted reasons use; any other label keeps its own wording.
- */
+/** The reasons in the notes of a row. One that is not on the list keeps its own words. */
 function recordedDiscardReasons(entry, vocabulary = null) {
   if (!REASON_BEARING.has(entry.outcome)) return new Set();
   const matches = (entry.notes || '').match(/(?:DISCARD|SKIP):\s*([^,;\n]+)/gi) || [];
@@ -897,15 +681,9 @@ function recordedDiscardReasons(entry, vocabulary = null) {
     .map(label => canonicalDiscardReason(label, vocabulary) ?? label));
 }
 
-// The vocabulary ships with the code, not with the user's data, so it resolves
-// from this file's directory rather than CALLBACK_ROOT.
 const DISCARD_REASONS_FILE = join(dirname(dirname(fileURLToPath(import.meta.url))), 'templates/discard-reasons.yml');
 
-/**
- * Canonical discard-reason ids from templates/discard-reasons.yml.
- * Returns null when the file is missing, malformed, or lists no id; callers
- * then report every label as `other` instead of inventing a vocabulary.
- */
+/** null when the list cannot be read. Every reason then counts as `other`. */
 export function loadDiscardReasonVocabulary(file = DISCARD_REASONS_FILE) {
   try {
     const parsed = loadYaml(readFileSync(file, 'utf8'));
@@ -917,15 +695,12 @@ export function loadDiscardReasonVocabulary(file = DISCARD_REASONS_FILE) {
   }
 }
 
-// Spelling only: case, surrounding whitespace, and space/hyphen vs underscore.
-// Synonyms are never guessed; an unmatched label stays `other`.
+// Only another spelling is the same reason. A word that means the same is never guessed.
 function discardReasonKey(label) {
   return label.trim().toLowerCase().replace(/[\s-]+/g, '_');
 }
 
-// An id followed by a note ("geo_restriction: relocation to Singapore") is
-// still that id. The text before the first colon is matched by the same
-// spelling rule and the note is dropped; a label is cut nowhere else.
+// "geo_restriction: relocation to Singapore" is the reason before the colon.
 function canonicalDiscardReason(label, vocabulary) {
   if (!vocabulary) return null;
   const key = discardReasonKey(label);
@@ -937,15 +712,8 @@ function canonicalDiscardReason(label, vocabulary) {
 }
 
 /**
- * Forecasts stay separate from recorded outcomes. The base is tracker
- * entries whose linked report explicitly supplies prediction data, including
- * an empty list; a missing or malformed field is unknown, not an empty forecast.
- * All statuses remain eligible: advancing later does not erase a prediction.
- * Only canonical ids from templates/discard-reasons.yml enter the shares; an id
- * followed by a colon and a note counts as that id. Every
- * other label is listed under `predictedDiscardReasonOther` with its own
- * spelling (case and surrounding whitespace normalized) and is never counted
- * in `predictedDiscardReasonStats`.
+ * What the reports expected, apart from what happened. An empty list in a report says "no reason expected" and counts, and a missing
+ * one says nothing. Reasons that are not on the list are shown, but in no share.
  */
 export function buildPredictedDiscardReasonSignals(enriched, vocabulary = loadDiscardReasonVocabulary()) {
   const counts = new Map();
@@ -956,8 +724,7 @@ export function buildPredictedDiscardReasonSignals(enriched, vocabulary = loadDi
     entriesWithPredictionData: 0,
     entriesWithPredictions: 0,
     entriesWithRecordedReasons: 0,
-    // Valid prediction data (even []) plus an eligible recorded reason. This
-    // measures comparison coverage, never agreement between the two sources.
+    // Those that can be compared, not those that agree.
     entriesWithBothSources: 0,
   };
   for (const entry of enriched) {
@@ -966,8 +733,7 @@ export function buildPredictedDiscardReasonSignals(enriched, vocabulary = loadDi
     if (!entry.report) continue;
     coverage.entriesWithReports++;
     const raw = entry.report.machineSummary?.discard_reasons;
-    // normalizeList accepts scalars for older reports, but also stringifies
-    // objects inside lists. Do not publish those coercions as predicted reasons.
+    // normalizeList() makes a text of an object in a list, which is no reason. Older reports have one text and no list.
     if (typeof raw !== 'string'
         && !(Array.isArray(raw) && raw.every(reason => typeof reason === 'string'))) continue;
     coverage.entriesWithPredictionData++;
@@ -992,8 +758,7 @@ export function buildPredictedDiscardReasonSignals(enriched, vocabulary = loadDi
     predictedDiscardReasonStats: [...counts.entries()]
       .map(([reason, frequency]) => ({ reason, frequency, percentage: Math.round(frequency / base * 100) }))
       .sort(byFrequency),
-    // Reported beside the shares, never inside them. A growing `entries` share
-    // is the signal that the vocabulary needs a new member.
+    // When these grow, the list needs a new reason.
     predictedDiscardReasonOther: {
       vocabularyLoaded: vocabulary !== null,
       entries: entriesWithOther,
@@ -1008,11 +773,9 @@ export function buildPredictedDiscardReasonSignals(enriched, vocabulary = loadDi
 }
 
 /**
- * Build the blocker, discard-reason, and technology signals used by both the
- * production analysis and regression fixtures.
- * @param {Array<object>} enriched Tracker entries enriched with outcomes/reports.
- * @param {Set<string>|null} vocabulary Canonical discard-reason ids.
- * @returns {object} Aggregated rates, population bases, and discard recommendation.
+ * @param {Array<object>} enriched - The rows with their outcome and report.
+ * @param {Set<string>|null} vocabulary - From loadDiscardReasonVocabulary().
+ * @returns {object}
  */
 function buildPatternSignals(enriched, vocabulary = loadDiscardReasonVocabulary()) {
   const blockerCounts = new Map();
@@ -1088,17 +851,7 @@ function buildPatternSignals(enriched, vocabulary = loadDiscardReasonVocabulary(
   };
 }
 
-// --- Main analysis ---
-// --- Interview rate by role family ---
-// Advisory and read-only: groups rows by role family and reports how often each
-// family reached Interview, so a user can see where applications convert. It
-// never feeds scoring, targeting or portals.yml.
-//
-// Role family = the archetype recorded in the row's report; rows without one
-// fall back to the first matching keyword group below (first match wins), and
-// otherwise land in "Unclassified". The table is built in and deliberately
-// small; it is system-layer code, so user-specific families belong in report
-// archetypes (user layer), not here.
+// Only for rows whose report names no kind of job, and the first that fits counts. A person's own kinds of job belong in the reports.
 const ROLE_FAMILY_KEYWORDS = Object.freeze([
   ['HR / people operations', /\b(hr|human resources|talent|recruit\w*|payroll|people (ops|operations|partner|coordinator))\b/i],
   ['Learning and development', /\b(instruction\w*|learning|training|curriculum|l&d|e-?learning|educator|teacher)\b/i],
@@ -1109,8 +862,7 @@ const ROLE_FAMILY_KEYWORDS = Object.freeze([
 const UNCLASSIFIED_FAMILY = 'Unclassified';
 const familyKey = (name) => name.normalize('NFKC').toLowerCase();
 const UNCLASSIFIED_KEY = familyKey(UNCLASSIFIED_FAMILY);
-// A suggestion needs at least this many applications in the family AND a rate
-// at least this multiple of the overall rate. Below either, only counts print.
+// Advice needs this many applications of one kind, and a rate this many times the overall one.
 let MIN_FAMILY_N = 20;
 const MIN_FAMILY_LIFT = 2;
 const NOT_ENOUGH_DATA = 'not enough data';
@@ -1125,7 +877,7 @@ export function roleFamilyOf(entry) {
   return UNCLASSIFIED_FAMILY;
 }
 
-/** Wilson 95% interval for k of n, as percentages with one decimal. */
+/** Between which two percentages the real rate lies, for k of n (the Wilson interval at 95%). */
 function wilson95(k, n) {
   if (n === 0) return null;
   const z = 1.96, p = k / n, d = 1 + (z * z) / n;
@@ -1136,13 +888,10 @@ function wilson95(k, n) {
 }
 
 /**
- * Interview rate per role family. "Reached interview" folds the status-log the
- * same way funnel-velocity.mjs does (recoverFunnelStages), so a row
- * rejected after an interview still counts; with no ledger it falls back to
- * the current status. Only rows that were actually applied count.
+ * The log of statuses is read too, so that a job rejected after an interview still counts as an interview.
  *
- * @param {Array} enriched - tracker rows (num, role, normalizedStatus, report).
- * @param {string} [statusLogContent] - raw data/status-log.tsv text.
+ * @param {Array} enriched
+ * @param {string} [statusLogContent] - The text of data/status-log.tsv.
  */
 export function buildRoleFamilyInterviewRate(enriched, statusLogContent = '', { minFamilyN = MIN_FAMILY_N } = {}) {
   const ledger = parseStatusLogStages(statusLogContent);
@@ -1199,19 +948,12 @@ export function buildRoleFamilyInterviewRate(enriched, statusLogContent = '', { 
 
 export function analyze(entries = parseTracker(), { statusLogContent } = {}) {
   if (entries.length === 0) {
-    // noData marks this as the empty-tracker case rather than a failure, so the
-    // exit status below does not have to match on the message text.
     return { error: 'No applications found in tracker.', noData: true };
   }
 
-  // Enrich entries with report data and classification
   const enriched = entries.map(e => {
     const reportTarget = firstLinkTarget(e.report);
-    // Tracker links are relative to the tracker file's own directory (see
-    // merge-tracker.mjs link normalization, and TRACKER_DIRS); fall back to
-    // repo root for legacy root-relative links. Each candidate is guarded to
-    // a reports/ root before the read is attempted; parseReport returns null
-    // for a missing file, so no pre-flight existsSync is needed.
+    // A link starts at the tracker's folder, and in old rows at the main folder.
     let reportData = null;
     if (reportTarget != null) {
       const candidates = new Set([
@@ -1225,14 +967,12 @@ export function analyze(entries = parseTracker(), { statusLogContent } = {}) {
       }
     }
     const outcome = classifyOutcome(e.status);
-    // The shared reader: `4,5/5`, `４.５/5` and `**4.5/5**` are all 4.5.
-    // Its 0 means the cell holds no number, so the report's score stands in.
+    // 0 means that there is no number in the cell, and then the score of the report counts.
     const trackerScore = parseScore(e.score);
     const score = trackerScore > 0
       ? trackerScore
       : (Number.isFinite(reportData?.scores?.global) ? reportData.scores.global : 0);
 
-    // Fallback: if report did not have Remote field, try the notes column
     const remoteSource = reportData?.remote || e.notes || '';
     const teamSource = reportData?.teamSize || '';
 
@@ -1248,8 +988,7 @@ export function analyze(entries = parseTracker(), { statusLogContent } = {}) {
     };
   });
 
-  // The floor counts applications actually SENT: a tracker of skipped and
-  // withdrawn rows has no outcomes to learn from.
+  // Only what was sent can teach anything.
   const sent = enriched.filter(e => SUBMITTED_STATUSES.has(e.normalizedStatus));
   if (sent.length < MIN_THRESHOLD) {
     return {
@@ -1259,14 +998,12 @@ export function analyze(entries = parseTracker(), { statusLogContent } = {}) {
     };
   }
 
-  // --- Funnel ---
   const funnel = {};
   for (const e of enriched) {
     const s = e.normalizedStatus;
     funnel[s] = (funnel[s] || 0) + 1;
   }
 
-  // --- Score comparison by outcome ---
   const scoresByOutcome = Object.fromEntries(OUTCOME_BUCKETS.map((b) => [b, []]));
   for (const e of enriched) {
     if (e.score > 0) scoresByOutcome[e.outcome].push(e.score);
@@ -1289,8 +1026,6 @@ export function analyze(entries = parseTracker(), { statusLogContent } = {}) {
 
   const archetypeBreakdown = breakdownBy(enriched, 'archetype', e => e.report?.archetype || 'Unknown');
 
-  // --- Blocker / discard-reason / technology analysis ---
-  // Recorded and predicted reasons are matched against one read of the vocabulary.
   const discardVocabulary = loadDiscardReasonVocabulary();
   const {
     blockerBase,
@@ -1305,24 +1040,10 @@ export function analyze(entries = parseTracker(), { statusLogContent } = {}) {
 
   const companySizeBreakdown = breakdownBy(enriched, 'size', e => e.companySize);
 
-  // --- ATS vendor / channel analysis (algorithmic-monoculture aware) ---
-  // Motivation: Bommasani et al., "Algorithmic Monocultures in Hiring" (FAccT
-  // 2026, arXiv:2605.27371) — rejections routed through a shared screening
-  // vendor are correlated, not independent. If a concentrated channel yields
-  // nothing, feeding it the same profile has diminishing returns; the rational
-  // move is to divert those companies to referral/direct contact.
-  //
-  // HONESTY: this reports CHANNEL YIELD, not discrimination. A single tracker
-  // cannot causally separate "the vendor's algorithm filters me" from "that
-  // vendor skews toward a segment I fit poorly" — but "stop feeding a dead
-  // channel, go around it" is rational under either explanation.
-  //
-  // "Advanced" here is STRICTER than the outcome=='positive' bucket: a bare
-  // 'applied' (submitted, no reply yet) does NOT count as passing screening.
+  // When many employers screen with the same system, one no often means the next (the study is named in `citation` below). It only
+  // shows which way gets answers. Whether the system or the kind of job is the cause, a tracker cannot say.
   const isAdvanced = (e) => ADVANCED_STATUSES.has(e.normalizedStatus);
 
-  // Only applications we actually submitted count toward channel yield (drop
-  // 'evaluated' = never applied, and 'skip' = self-filtered).
   const submitted = enriched.filter(e => SUBMITTED_STATUSES.has(e.normalizedStatus));
   const overallAdvanced = submitted.filter(isAdvanced).length;
   const overallAdvanceRate = submitted.length > 0
@@ -1337,8 +1058,7 @@ export function analyze(entries = parseTracker(), { statusLogContent } = {}) {
     if (isAdvanced(e)) entry.advanced++;
   }
 
-  // Recommendations only fire on buckets with enough n to not be noise; the
-  // breakdown still SHOWS every bucket (with its n) so nothing is hidden.
+  // All are shown, but only those with enough applications lead to advice.
   const vendorBreakdown = [...vendorMap.entries()]
     .filter(([v]) => v !== 'unknown')
     .map(([vendor, data]) => ({
@@ -1363,22 +1083,14 @@ export function analyze(entries = parseTracker(), { statusLogContent } = {}) {
     citation: 'Bommasani et al., Algorithmic Monocultures in Hiring, FAccT 2026 (arXiv:2605.27371)',
   };
 
-  // --- Via channel analysis: per-agency advance rate ---
-  // Same honesty rules as the vendor analysis above: this reports CHANNEL
-  // YIELD. In an agency-mediated search the highest-leverage decision is which
-  // recruiter relationships to invest in — this shows which ones convert.
-  // Rows only carry `via` when the tracker has the optional Via column; without it every bucket is empty and nothing is claimed.
   const viaChannelAnalysis = buildViaChannelAnalysis(submitted, isAdvanced);
 
-  // --- Score threshold analysis ---
   const scoreThreshold = scoreThresholdFrom(scoresByOutcome.positive, scoresByOutcome.negative);
 
-  // --- Generate recommendations ---
   const recommendations = [];
 
   if (discardReasonRecommendation) recommendations.push(discardReasonRecommendation);
 
-  // Geo-restriction recommendation
   const geoBlocker = blockerAnalysis.find(b => b.blocker === 'geo-restriction');
   if (geoBlocker && geoBlocker.percentage >= 20) {
     recommendations.push({
@@ -1388,7 +1100,6 @@ export function analyze(entries = parseTracker(), { statusLogContent } = {}) {
     });
   }
 
-  // Stack mismatch recommendation
   const stackBlocker = blockerAnalysis.find(b => b.blocker === 'stack-mismatch');
   if (stackBlocker && stackBlocker.percentage >= 15) {
     const topGaps = techStackGaps.slice(0, 3).map(g => g.skill).join(', ');
@@ -1425,19 +1136,14 @@ export function analyze(entries = parseTracker(), { statusLogContent } = {}) {
     });
   }
 
-  // Channel-monoculture recommendation: a concentrated vendor (>= 25% of
-  // submissions, sufficient sample) whose advance rate is well below EVERY OTHER
-  // channel is a dead channel worth routing around, not re-feeding. The baseline
-  // is leave-one-out (this vendor vs all other submissions) — comparing to an
-  // overall rate that INCLUDES the vendor understates the gap when it dominates.
+  // Compared with all others and not with the overall rate, which a system with many applications would pull down to its own.
   let deadChannel = null;
   for (const v of vendorBreakdown) {
     if (!v.sufficientSample || v.sharePct < 25) continue;
     const others = submitted.filter(e => (e.vendor || 'unknown') !== v.vendor);
     if (others.length === 0) continue;
     const othersRate = Math.round((others.filter(isAdvanced).length / others.length) * 100);
-    // Meaningful gap only: the rest of the pipeline must be doing at least
-    // moderately better, so we are not flagging a uniformly cold market.
+    // Only when the others do clearly better. When nobody answers, no system is to blame.
     if (v.advanceRate < othersRate && othersRate - v.advanceRate >= 10) {
       if (!deadChannel || v.advanceRate < deadChannel.advanceRate) deadChannel = { ...v, othersRate };
     }
@@ -1450,9 +1156,6 @@ export function analyze(entries = parseTracker(), { statusLogContent } = {}) {
     });
   }
 
-  // Best-converting agency: with a sufficient sample and a
-  // clear lead over the overall pipeline, that recruiter relationship is worth
-  // prioritizing. One recommendation at most — the breakdown shows the rest.
   const topAgency = viaChannelAnalysis.breakdown
     .filter(a => a.sufficientSample && a.advanced > 0 && a.advanceRate >= overallAdvanceRate + 10)
     .sort((a, b) => b.advanceRate - a.advanceRate)[0];
@@ -1464,7 +1167,6 @@ export function analyze(entries = parseTracker(), { statusLogContent } = {}) {
     });
   }
 
-  // Date range
   const dates = enriched.map(e => e.date).filter(Boolean).sort();
 
   const byOutcome = Object.fromEntries(
@@ -1477,8 +1179,6 @@ export function analyze(entries = parseTracker(), { statusLogContent } = {}) {
       dateRange: { from: dates[0], to: dates[dates.length - 1] },
       analysisDate: localToday(),
       byOutcome,
-      // The same rates as every breakdown row, over the whole tracker — the
-      // one honest place to quote "X% of what I sent advanced".
       outcomeRates: withOutcomeRates({ total: enriched.length, ...byOutcome }),
     },
     funnel,
@@ -1494,16 +1194,13 @@ export function analyze(entries = parseTracker(), { statusLogContent } = {}) {
     techStackGaps,
     discardReasonStats,
     ...buildPredictedDiscardReasonSignals(enriched, discardVocabulary),
-    // Populations the percentages above are shares of. Exported because a
-    // consumer cannot sanity-check a rate whose denominator is invisible —
-    // that opacity is precisely what let the wrong base survive unnoticed.
+    // What the percentages above are a share of, so that they can be checked.
     discardReasonBase,
     blockerBase,
     recommendations,
   };
 }
 
-// --- Run (CLI only; guarded so the module is safely importable for tests) ---
 if (isMainModule(import.meta.url)) {
   validateFlags(args, KNOWN_FLAGS, USAGE, {
     valueFlags: VALUE_FLAGS,
@@ -1546,13 +1243,6 @@ if (isMainModule(import.meta.url)) {
 
   console.log(JSON.stringify(result, null, 2));
 
-  // "No applications found" is the state of a NEW USER, not a failure. calibrate,
-  // over the same tracker, reports it and exits 0.
-  // This one exited 1, which breaks `&&` chaining.
-  //
-  // Still non-zero for a genuine failure: the check is on the KIND of error, so
-  // a future `result.error` that is not "no data" keeps its exit 1. Written as
-  // an allowlist of no-data codes rather than a message match, so the exit
-  // status does not depend on prose.
+  // An empty tracker is what a new person has, and no failure.
   if (result.error && !result.noData) process.exit(1);
 }

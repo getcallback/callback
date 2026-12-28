@@ -1,13 +1,4 @@
-// tests/contacts-plus-addressing.test.mjs
-//
-// EMAIL_RE used \w for the local part, and \w is [A-Za-z0-9_] — so `+` terminated the match and a
-// plus-addressed address was silently TRUNCATED: `recruiter+a1b2…@reply.cutshort.io` was captured as
-// `a1b2…@reply.cutshort.io`. A different mailbox, it would bounce, and it still looks like a valid
-// address — so nothing downstream could notice that the tracker was showing an unreachable contact.
-//
-// Recruiting platforms route replies through exactly this form (CutShort, Greenhouse, Lever,
-// Workable all use `name+token@reply.domain`), so the addresses being corrupted were the ones that
-// actually reach a human.
+// A plus-addressed email (`name+token@reply.domain`, as recruiting platforms send) must not be cut at the `+`.
 import { pass, fail, ROOT } from './helpers.mjs';
 import { join } from 'path';
 import { pathToFileURL } from 'url';
@@ -29,9 +20,7 @@ try {
     else fail(`${label}: expected ${want}, got ${got}`);
   }
 
-  // Assert the WHOLE expected address, not merely "not the truncated form". A !== check against
-  // the broken value also passes for undefined, for '', and for any other wrong-but-different
-  // address — so it would keep reporting green while the extractor returned nothing at all.
+  // The whole address: `!==` against the cut form would also pass for '' or undefined.
   const got = first('reply to recruiter+a1b2@reply.cutshort.io');
   if (got === 'recruiter+a1b2@reply.cutshort.io') {
     pass('the plus-addressed relay is captured whole');

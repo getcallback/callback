@@ -1,10 +1,3 @@
-/**
- * livePdfIndex: a row in data/pdf-index.tsv records that a PDF was generated,
- * not that it still exists. This is the one place that decides which
- * rows are still backed by a file, so merge-tracker.mjs and sync-pdf-flags.mjs
- * cannot disagree about it.
- */
-
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
@@ -13,8 +6,7 @@ import { tmpdir } from 'node:os';
 
 import { livePdfIndex } from '../engine/find.mjs';
 
-// The workspace root follows CALLBACK_TRACKER, so a stray value from the
-// environment would move the fixture's root out from under these tests.
+// The workspace root follows CALLBACK_TRACKER, so a stray one is removed.
 function withoutTrackerEnv(fn) {
   const saved = process.env.CALLBACK_TRACKER;
   delete process.env.CALLBACK_TRACKER;
@@ -81,8 +73,7 @@ test('a path that climbs out of the workspace is dropped and reported', () => fi
 }));
 
 test('a path that spells its way out is reported whatever it points at, and is never statted', () => fixture(({ parent, root }) => {
-  // A directory and a name that does not exist: neither is a file, so a check
-  // that stats first drops them silently and never says they left the workspace.
+  // A folder and a missing name are not files: checking with stat first would drop them silently.
   mkdirSync(join(parent, 'outside-dir'));
   const warnings = [];
   const live = livePdfIndex(
@@ -99,7 +90,7 @@ test('a link inside the workspace that leads outside it is dropped and reported'
   const outside = join(parent, 'outside');
   mkdirSync(outside);
   writeFileSync(join(outside, 'cv.pdf'), '%PDF-1.4\n');
-  // A directory link, so the same fixture works on Windows with a junction.
+  // A junction on Windows.
   symlinkSync(outside, join(root, 'output', 'linked'), process.platform === 'win32' ? 'junction' : 'dir');
   const warnings = [];
   const live = livePdfIndex(rows(['5', 'output/linked/cv.pdf']), root, (m) => warnings.push(m));
@@ -108,8 +99,7 @@ test('a link inside the workspace that leads outside it is dropped and reported'
 }));
 
 test('a stat failure other than "not found" leaves the row out and says so', { skip: process.platform === 'win32' && 'a self-referential link needs symlink privilege on Windows' }, () => fixture(({ root }) => {
-  // A link to itself fails stat with ELOOP, which is not the same as "absent":
-  // presence is unknown, so no flag may be set from this row.
+  // A link to itself fails with ELOOP: presence is unknown, so no flag may be set.
   symlinkSync('loop.pdf', join(root, 'output', 'loop.pdf'));
   writeFileSync(join(root, 'output', '1-acme-cv.pdf'), '%PDF-1.4\n');
   const warnings = [];
@@ -125,9 +115,7 @@ test('a stat failure other than "not found" leaves the row out and says so', { s
 }));
 
 test('paths resolve against the workspace root generate-pdf wrote them for, even with data/ symlinked out', () => fixture(({ parent, root }) => {
-  // The natural workaround: only data/ lives elsewhere. Deriving the root
-  // from the canonical tracker path would follow that link out of the repo and
-  // look for output/ in the wrong place.
+  // Only data/ lives elsewhere: following that link would look for output/ in the wrong place.
   const external = join(parent, 'external');
   mkdirSync(join(external, 'data'), { recursive: true });
   writeFileSync(join(external, 'data', 'applications.md'), '# tracker\n');
@@ -138,8 +126,6 @@ test('paths resolve against the workspace root generate-pdf wrote them for, even
 }));
 
 test('CALLBACK_TRACKER moves the workspace the paths resolve against', () => fixture(({ parent, root }) => {
-  // generate-pdf.mjs writes into the workspace the tracker override names, so
-  // that, not the script's own root, is where output/ has to be looked for.
   const external = join(parent, 'external');
   mkdirSync(join(external, 'data'), { recursive: true });
   mkdirSync(join(external, 'output'), { recursive: true });
@@ -155,7 +141,6 @@ test('CALLBACK_TRACKER moves the workspace the paths resolve against', () => fix
 }));
 
 test('a path through a file is a missing PDF, not a warning', () => fixture(({ root }) => {
-  // stat reports ENOTDIR here rather than ENOENT; both mean there is no such file.
   writeFileSync(join(root, 'output', 'blocker'), 'not a directory\n');
   const warnings = [];
   const live = livePdfIndex(rows(['1', 'output/blocker/1-acme-cv.pdf']), root, (m) => warnings.push(m));

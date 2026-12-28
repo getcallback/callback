@@ -12,8 +12,7 @@ const MAX_URL_LEN = 2048;
 const CHECKBOX_LINE = /^(\s*-\s*)\[([ xX])\](.*)$/;
 
 /**
- * The posting URL, trimmed, when it is a plain http(s) URL with a host and no
- * credentials; null otherwise.
+ * The posting URL, trimmed, when it is a plain http(s) URL with a host and no credentials; null otherwise.
  *
  * @param {unknown} raw
  * @returns {string | null}
@@ -36,11 +35,8 @@ export function postingUrl(raw) {
 }
 
 /**
- * A `local:jds/{file}` reference (capture-jd.mjs), trimmed, when it names one
- * plain file directly under jds/; null otherwise. A pasted job description has
- * no URL, so its inbox row is cited this way and is matched the same
- * way a URL is: whole cell, exact string. The reference is a matcher here,
- * never a path.
+ * A `local:jds/{file}` reference, trimmed, when it names one plain file directly under jds/; null otherwise. A pasted job
+ * description has no URL, so its row is found by this. It is compared, never used as a path.
  *
  * @param {unknown} raw
  * @returns {string | null}
@@ -56,13 +52,11 @@ function jdReference(raw) {
 
 const JD_REF_PREFIX = "local:jds/";
 const MAX_JD_NAME_LEN = 240;
-// One segment: a letter or digit first (no dot file), then letters, marks,
-// digits, `.`, `_` or `-`, ending in .md or .txt. No separator, space or control.
+// One segment, no dot file, no separator, space or control character.
 const JD_NAME = /^[\p{L}\p{N}][\p{L}\p{M}\p{N}._-]*\.(?:md|txt)$/u;
 
 /**
- * What a Skip or undo may target: a posting URL (postingUrl) or a
- * `local:jds/` reference (jdReference).
+ * What a skip or undo may target: a posting URL or a `local:jds/` reference.
  *
  * @param {unknown} raw
  * @returns {string | null}
@@ -71,13 +65,11 @@ export function inboxRowTarget(raw) {
   return postingUrl(raw) ?? jdReference(raw);
 }
 
-// Any level-two heading ends a section, `##` then a space or a tab.
 const SECTION_HEADING = /^##\s/;
 
 /**
- * Which lines a skip or undo may change: the first Pending section, up to
- * the next `##` heading. A file with no Pending heading is a plain checklist,
- * so every line is a candidate except those under a Processed heading.
+ * Which lines a skip or undo may change: the first Pending section. A file with no Pending heading is a plain checklist,
+ * so every line counts except those under a Processed heading.
  *
  * @param {string[]} lines
  * @returns {boolean[]}

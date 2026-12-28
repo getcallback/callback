@@ -1,16 +1,9 @@
 // @ts-check
-// Native-language names for the countries and cities European boards print
-// ("Deutschland", "München", "Allemagne", "Wien") and the words they use for a
-// remote role ("Homeoffice", "Télétravail", "Teletrabajo"). A location_filter
-// is written in English ("Germany", "Munich", "remote"), so without this a
-// board that localises its labels never matches the keyword the user wrote.
+// Countries, cities and remote work in the languages of European boards ("Deutschland", "Wien", "Homeoffice"). A
+// location_filter is written in English, so without these such a board would never match it.
 //
-// Each group is one place or one idea: a keyword that names any member of a
-// group matches every member. Members are lower-case, as scan.mjs lower-cases
-// the location before matching, and an unaccented spelling is listed next to
-// each accented one because boards drop diacritics too ("Munchen", "Zurich").
-// Only names that cannot mean another place are listed: "Georgia", "Paris,
-// TX" and the like are left to the English matcher.
+// A keyword that is one member of a group matches all of them. Members are in lower case, as scan.mjs compares them, and
+// also without accents, because boards drop those ("Munchen"). Only names that cannot mean another place are listed.
 
 /** @type {ReadonlyArray<readonly string[]>} */
 const LOCATION_NAME_GROUPS = Object.freeze([
@@ -75,15 +68,13 @@ const GROUP_BY_NAME = new Map();
 for (const raw of LOCATION_NAME_GROUPS) {
   const group = dedupe(raw);
   for (const name of group) {
-    // A name used by two groups (a city spelled the same in two languages
-    // that is also a country) keeps its first group: no cross-over.
+    // A name in two groups keeps its first one.
     if (!GROUP_BY_NAME.has(name)) GROUP_BY_NAME.set(name, group);
   }
 }
 
 /**
- * Every spelling of the place or idea a location keyword names, the keyword
- * itself first. A keyword with no group comes back alone.
+ * Every spelling of the place or idea a keyword names, the keyword itself first.
  * @param {string} keyword
  * @returns {readonly string[]}
  */
@@ -97,46 +88,24 @@ export function locationNameVariants(keyword) {
 /** The one name that all spellings of a place share, or the place as it is written. */
 export const placeName = (place) => GROUP_BY_NAME.get(place.trim().toLowerCase())?.[0] ?? place;
 
-// A remote marker in a title, in the languages above. A bare word is not
-// enough ("Remoto" can start "Remoto Sensing" is English only because
-// scan.mjs's own marker covers that), so each marker must be followed by the
-// end of the title, punctuation or a closing bracket. A hybrid or partial
-// qualifier anywhere in the title cancels it: "Teilweise Homeoffice" and
-// "Híbrido / Remoto" describe an office job.
+// Remote work in a title, in the languages above. It counts only at the end of the title or before punctuation, and a
+// word for hybrid or partly anywhere in the title cancels it ("Teilweise Homeoffice", "Híbrido / Remoto").
 const MARKER_WORDS = String.raw`(?:home[ -]?office|telearbeit|telecommuting|t[eé]l[eé]travail|teletrabajo|teletrabalho|remoto|[àa] distance|lavoro da remoto|da remoto|thuiswerk|op afstand|distansarbete|hemarbete|p[aå] distans|praca zdalna|zdalnie)`;
 const POSSIBLE_WORDS = String.raw`(?:m[oö]glich|possible|posible|poss[ií]vel|possibile|mogelijk|m[oö]jligt|mo[zż]liwa)`;
-// What a negation after the marker can deny: that it is possible, allowed or
-// available, in each gender and number ("non autorisés", "no permitidas",
-// "non disponibili", "nie dozwolona").
+// What a "not" behind the marker can deny: that it is possible, allowed or available, in each gender and number.
 const ALLOWED_WORDS = String.raw`(?:${POSSIBLE_WORDS}|erlaubt|gestattet|vorgesehen|verf[uü]gbar|allowed|permitted|available|permitid[oa]s?|autorizad[oa]s?|disponibles?|autoris[eé]e?s?|permis(?:es?)?|consentit[oaie]|autorizzat[oaie]|disponibil[ei]|dispon[ií]ve(?:l|is)|toegestaan|beschikbaar|till[aå](?:te[nt]|tna)|tillg[aä]nglig[at]?|dozwolon[aey]|dost[eę]pn[aey])`;
 const NEW_REMOTE_MARKER = new RegExp(
   String.raw`(?<![\p{L}\p{N}])${MARKER_WORDS}(?=$|\s*[^\p{L}\s]|\s+${POSSIBLE_WORDS}(?![\p{L}\p{N}]))`,
   'iu',
 );
-// A negation cancels the marker only where it negates the marker: before it
-// in the same clause, with at most three words between ("kein Homeoffice",
-// "pas de télétravail", "sin posibilidad de teletrabajo"), or after it at the
-// end of a clause ("Homeoffice: nicht möglich", "Homeoffice: nicht möglich
-// (m/w/d)", "Remoto: no"). A dash, comma or bracket between the two ends the
-// clause: in "Homeoffice - ohne Vorkenntnisse" or "Kundenberater ohne
-// Vorkenntnisse - Homeoffice" the negation is about the experience, and the
-// role is remote. The marker must be a whole word, so "ohne
-// Homeofficepflicht" does not negate a later "Homeoffice". A hyphen inside a
-// word ends no clause and starts no negation: in "Entwickler (Homeoffice) -
-// No-Code", "No-Code Entwickler Homeoffice" and "Low-No Homeoffice" the "No" is
-// part of a longer word. A negation joined straight to the marker still counts
-// ("Non-Homeoffice", "kein‑Homeoffice" with a non-breaking hyphen). Right
-// after the marker, or after a colon or an opening bracket, a negated
-// "possible", "allowed" or "available" negates it wherever the clause goes on
-// ("Homeoffice: nicht möglich für diese Stelle", "Homeoffice: nicht erlaubt",
-// "Télétravail : non autorisé"). Past a dash, comma or closing bracket it has
-// to end the clause, as a bare negation always does: in "Engineer
-// (telecommuting) - not available for C2C" the denial is about the contract
-// type, and "Entwickler (Homeoffice) - nicht möglich" still denies the home
-// office.
+// Where a "not" cancels the marker:
+//   - before it in the same clause, at most three words away ("kein Homeoffice", "sin posibilidad de teletrabajo")
+//   - right behind it, a colon or an opening bracket, with "possible" or "allowed" ("Homeoffice: nicht möglich für diese Stelle")
+//   - behind any other mark, only when it ends its clause ("Remoto: no", "Entwickler (Homeoffice) - nicht möglich")
+// Where it is about something else: "Homeoffice - ohne Vorkenntnisse", "Engineer (telecommuting) - not available for C2C".
+// A part of a longer word is no "not" ("No-Code") and no marker ("Homeofficepflicht").
 const NEGATION_WORDS = String.raw`(?:nicht|kein|keine|ohne|not|without|no|sin|non|senza|sans|pas|niet|geen|zonder|inte|utan|nie|bez|n[aã]o|sem)`;
-// The characters that join two words into one: the hyphen, the hyphen and
-// non-breaking hyphen of Unicode (U+2010, U+2011) and the apostrophes.
+// What joins two words into one: the hyphen, the two of Unicode (U+2010, U+2011) and the apostrophes.
 const WORD_JOIN = String.raw`[-\u2010\u2011'’]`;
 const WORD_GAP = String.raw`(?:\s+|${WORD_JOIN})`;
 const NEGATED_REMOTE_MARKER = new RegExp(
@@ -148,9 +117,7 @@ const NEGATED_REMOTE_MARKER = new RegExp(
 const REMOTE_PARTIAL = /(?<![\p{L}\p{N}])(?:hybrid|hybride|hybrido|h[ií]brido|ibrido|hybrydowa|hybrydowo|teilweise|teils|partiel|partiellement|parcial|parcialmente|parziale|parzialmente|gedeeltelijk|deels|delvis|cz[eę][sś]ciowo|onsite|on-site|vor ort|presencial|sur site|in sede|op locatie)(?![\p{L}\p{N}])/iu;
 
 /**
- * Whether a title in German, Spanish, French, Italian, Portuguese, Dutch,
- * Swedish or Polish marks the role remote. Complements scan.mjs's English
- * marker; the two are combined by `titleSignalsRemote`.
+ * Does a title in one of these languages mark the job as remote? titleSignalsRemote in scan.mjs adds the English marker.
  * @param {unknown} title
  * @returns {boolean}
  */

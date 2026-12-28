@@ -1,14 +1,5 @@
-// tests/providers/workday-multi-location.test.mjs — Workday's list endpoint
-// answers a posting attached to several locations with a COUNT instead of a
-// place ("53 Locations"), and the real places only exist in the per-posting
-// detail document.
-//
-// The fixtures are trimmed from live responses captured 2026-09-07 against
-// cvshealth|wd1|CVS_Health_Careers, crowdstrike|wd5|crowdstrikecareers and
-// nvidia|wd5|NVIDIAExternalCareerSite. Placeholder shape, key names and the
-// `1 + additionalLocations.length === announced count` relation are all as
-// those tenants returned them; the location lists are truncated to what the
-// assertions need.
+// For a posting in several places the Workday list only has a count ("53 Locations"). The places are in its detail document.
+// The answers below are cut from real ones.
 import { pass, fail, ROOT, captureConsoleErrors } from '../helpers.mjs';
 import { join } from 'path';
 import { pathToFileURL } from 'url';
@@ -25,8 +16,7 @@ const ENTRY = { name: 'CrowdStrike', careers_url: 'https://crowdstrike.wd5.mywor
 const JOB_BASE = 'https://crowdstrike.wd5.myworkdayjobs.com/crowdstrikecareers';
 const CXS_BASE = 'https://crowdstrike.wd5.myworkdayjobs.com/wday/cxs/crowdstrike/crowdstrikecareers';
 
-// One placeholder posting and one ordinary one, so every assertion below can
-// tell "enriched the right posting" from "enriched every posting".
+// One posting with a count and one without, to see that only the first is looked up.
 const PAGE0 = {
   total: 2,
   jobPostings: [
@@ -44,8 +34,7 @@ const PAGE0 = {
     },
   ],
 };
-// `startDate` is the bare `YYYY-MM-DD` all 11 measured detail documents
-// returned; it is what makes a resolved posting exactly datable.
+// Tenants send `startDate` as a bare date.
 const DETAIL = {
   jobPostingInfo: {
     id: 'R23456',
@@ -64,10 +53,7 @@ const mkCtx = (fetchJson, extra = {}) => ({
   ...extra,
 });
 
-// --- the shape predicate -----------------------------------------------------
-// Every one of these was observed live except the negatives, which are the
-// boundary this regex has to hold: a real place may contain a digit and the
-// word "Locations" without being a count.
+// A real place can hold a number and the word "Locations".
 for (const yes of ['3 Locations', '51 Locations', '2 locations', ' 4 Locations ', '1 Location', '5 Locations · Remote', '3 Locations · Remote']) {
   if (isMultiLocationPlaceholder(yes)) pass(`isMultiLocationPlaceholder(${JSON.stringify(yes)})`);
   else fail(`isMultiLocationPlaceholder(${JSON.stringify(yes)}) should be true`);
@@ -77,16 +63,12 @@ for (const no of ['USA - Austin, TX', '100 Locations Plaza', 'Locations', '3 Loc
   else fail(`isMultiLocationPlaceholder(${JSON.stringify(no)}) should be false`);
 }
 
-// --- reading the detail document --------------------------------------------
 if (locationsFromDetail(DETAIL) === 'USA - Sunnyvale, CA · USA - Austin, TX · USA - Redmond, WA') {
   pass("locationsFromDetail() joins location + additionalLocations with ' · '");
 } else {
   fail(`locationsFromDetail() returned ${JSON.stringify(locationsFromDetail(DETAIL))}`);
 }
 
-// The announced count is 1 + additionalLocations.length on every tenant measured;
-// pinning it keeps a future "primary is also in additionalLocations" tenant from
-// silently changing what the field means.
 if (locationsFromDetail({ jobPostingInfo: { location: 'A', additionalLocations: ['A', 'B'] } }) === 'A · B') {
   pass('locationsFromDetail() dedupes a primary place repeated in additionalLocations');
 } else {
@@ -109,7 +91,6 @@ if (locationsFromDetail({ jobPostingInfo: { additionalLocations: ['USA - Austin,
   fail('locationsFromDetail() should fall back to additionalLocations alone');
 }
 
-// --- fetch(): the behaviour the issue is about -------------------------------
 {
   const seen = [];
   const jobs = await workday.fetch(ENTRY, mkCtx(async (url, opts) => {
@@ -145,8 +126,7 @@ if (locationsFromDetail({ jobPostingInfo: { additionalLocations: ['USA - Austin,
     fail(`detail request used method ${JSON.stringify(details[0]?.method)}`);
   }
 
-  // `redirect: 'error'` stops a detail URL from being walked off the tenant
-  // origin, and it is invisible in the returned jobs.
+  // A redirect could lead the request away from the tenant, and the jobs would not show it.
   const detailOpts = details[0]?.opts;
   if (detailOpts?.redirect === 'error') {
     pass("the detail request sets redirect: 'error' (no redirect off the tenant origin)");
@@ -154,15 +134,12 @@ if (locationsFromDetail({ jobPostingInfo: { additionalLocations: ['USA - Austin,
     fail(`detail request redirect was ${JSON.stringify(detailOpts?.redirect)}`);
   }
 
-  // The date half: a resolved posting is dated from the detail
-  // document, not from the list endpoint's relative prose.
   if (placeholder && placeholder.postedAt === DETAIL_STARTED_MS) {
     pass('workday.fetch() dates a resolved posting from jobPostingInfo.startDate');
   } else {
     fail(`resolved posting postedAt was ${JSON.stringify(placeholder?.postedAt)}, expected ${DETAIL_STARTED_MS}`);
   }
-  // The ordinary posting was never fetched in detail, so it must still carry
-  // what parsePostedOn derived — proof the enrichment did not redate the board.
+  // Never looked up, so it keeps the date of the list.
   if (ordinary && ordinary.postedAt !== DETAIL_STARTED_MS && typeof ordinary.postedAt === 'number') {
     pass('workday.fetch() leaves an unresolved posting on its parsePostedOn date');
   } else {
@@ -170,9 +147,7 @@ if (locationsFromDetail({ jobPostingInfo: { additionalLocations: ['USA - Austin,
   }
 }
 
-// --- postedAtFromDetail(): the date, strictly ---------------------------------
-// Deliberately narrower than Date.parse: an unrecognized format must leave
-// postedAt alone rather than produce an implementation-defined timestamp.
+// A format that is not known must leave postedAt alone.
 for (const [label, doc, want] of [
   ['a bare YYYY-MM-DD', { jobPostingInfo: { startDate: '2026-09-04' } }, Date.parse('2026-09-04')],
   ['an ISO date with time and Z', { jobPostingInfo: { startDate: '2026-09-04T08:30:00Z' } }, Date.parse('2026-09-04T08:30:00Z')],
@@ -180,19 +155,14 @@ for (const [label, doc, want] of [
   ['an impossible date', { jobPostingInfo: { startDate: '2026-02-30' } }, undefined],
   ['a day-31 rollover', { jobPostingInfo: { startDate: '2026-04-31' } }, undefined],
   ['month 13', { jobPostingInfo: { startDate: '2026-13-01' } }, undefined],
-  // Kept, not discarded: its UTC day is the 5th, but the 4th is a real date and
-  // the offset form is legitimate. This is the case a naive round-trip loses.
+  // Its UTC day is the 5th, but the 4th is a real day.
   ['an offset whose UTC day differs', { jobPostingInfo: { startDate: '2026-09-04T23:00:00-05:00' } }, Date.parse('2026-09-04T23:00:00-05:00')],
   ['a leap day that exists', { jobPostingInfo: { startDate: '2028-02-29' } }, Date.parse('2028-02-29')],
   ['a leap day that does not', { jobPostingInfo: { startDate: '2026-02-29' } }, undefined],
-  // Rejected on purpose: Date.parse would read this in the scanning machine's
-  // local zone, so the day it lands on depends on where the scan runs. See the
-  // TZ assertion below, which is what actually pins this down.
+  // Date.parse would read it in the time zone of this computer.
   ['a time with no offset', { jobPostingInfo: { startDate: '2026-09-04T08:30:00' } }, undefined],
   ['a time with no offset and no seconds', { jobPostingInfo: { startDate: '2026-09-04T08:30' } }, undefined],
-  // A real ISO year below 0100 — Date.UTC would map it onto 19xx.
-  // Hard literal, cross-checked against Python's datetime rather than derived
-  // from Date.parse — the value this file is asserting about.
+  // Date.UTC would take 26 for 1926. The number is written out, because Date.parse is what the code under test uses.
   ['a year below 0100', { jobPostingInfo: { startDate: '0026-05-05' } }, -61335964800000],
   ['a US-style date', { jobPostingInfo: { startDate: '09/04/2026' } }, undefined],
   ['prose', { jobPostingInfo: { startDate: 'Posted Today' } }, undefined],
@@ -207,10 +177,7 @@ for (const [label, doc, want] of [
   else fail(`postedAtFromDetail(${label}) returned ${JSON.stringify(got)}, expected ${JSON.stringify(want)}`);
 }
 
-// The same detail document must date a posting identically no matter where the
-// scan runs. Real child processes with TZ set, because Date.parse reads a
-// zoneless date-time in the machine's local zone and an in-process TZ change is
-// not reliably picked up once the engine has cached the zone.
+// In child processes, because a new TZ does not always reach a process that has already read its time zone.
 {
   const script = `import { postedAtFromDetail } from '${pathToFileURL(join(ROOT, 'engine/providers/workday.mjs')).href}';
 process.stdout.write(JSON.stringify([
@@ -218,9 +185,7 @@ process.stdout.write(JSON.stringify([
   postedAtFromDetail({ jobPostingInfo: { startDate: '2026-09-04T08:30:00Z' } }),
   postedAtFromDetail({ jobPostingInfo: { startDate: '2026-09-04T08:30:00' } }),
 ]));`;
-  // spawnSync instead of execFileSync so a throwing child produces a fail()
-  // line and lets the rest of the suite run, rather than aborting the whole
-  // file with an uncaught exception.
+  // spawnSync, so that a child that throws is one failed check and does not end the whole file.
   const zones = ['UTC', 'America/New_York', 'Asia/Tokyo'];
   const spawnResults = zones.map((tz) => spawnSync(
     process.execPath, ['--input-type=module', '-e', script],
@@ -237,8 +202,7 @@ process.stdout.write(JSON.stringify([
     } else {
       fail(`postedAtFromDetail() is timezone-dependent: ${zones.map((tz, i) => `${tz}=${results[i]}`).join(' ')}`);
     }
-    // And specifically: the zoneless form is the one that would have moved, so it
-    // must come back unparsed rather than "consistent by luck".
+    // This is the one that would move.
     if (JSON.parse(results[0])[2] === null) {
       pass('postedAtFromDetail() refuses a date-time that states no offset');
     } else {
@@ -247,9 +211,6 @@ process.stdout.write(JSON.stringify([
   }
 }
 
-// A detail document can resolve the location and still carry no usable date.
-// The location must be taken and the date left alone — an absent startDate is
-// not a reason to erase the date parsePostedOn already derived.
 {
   const jobs = await workday.fetch(ENTRY, mkCtx(async (url) => {
     if (url.endsWith('/jobs')) return PAGE0;
@@ -264,9 +225,6 @@ process.stdout.write(JSON.stringify([
   }
 }
 
-// A tenant with no placeholder must cost nothing extra — this is the guard the
-// maintainer asked for, and the reason the enrichment is not simply "fetch the
-// detail of every posting".
 {
   let detailRequests = 0;
   await workday.fetch(ENTRY, mkCtx(async (url) => {
@@ -278,10 +236,7 @@ process.stdout.write(JSON.stringify([
   else fail(`workday.fetch() made ${detailRequests} unnecessary detail requests`);
 }
 
-// Fail-soft: a detail document that errors, or that carries no usable place,
-// leaves the placeholder standing. Never an empty location — downstream reads
-// '' as "location unknown", which passes filters the count would not, so a
-// failed enrichment must not quietly widen the result set.
+// Never an empty location: it means "not known" and passes filters that a count does not pass.
 for (const [label, detailImpl] of [
   ['throws', async () => { throw new Error('403'); }],
   ['returns a document with no places', async () => ({ jobPostingInfo: {} })],
@@ -297,10 +252,7 @@ for (const [label, detailImpl] of [
   }
 }
 
-// A malformed `externalPath` (no leading slash) makes `jobBase + externalPath`
-// a URL with no site-relative path to recover, so no detail document can be
-// addressed for it. It must not be counted against the request cap, and it must
-// not be silently dropped from the tally either.
+// Without the leading slash there is no path to look up. The posting must not count as stopped by the cap.
 {
   let detailRequests = 0;
   const { result: jobs, errors } = await captureConsoleErrors(() => workday.fetch(ENTRY, mkCtx(async (url) => {
@@ -321,9 +273,7 @@ for (const [label, detailImpl] of [
   }
 }
 
-// The per-entry request cap. nvidia ran 29 placeholders in 60 postings, so a
-// large tenant reaches this; the cap must actually bind, and — because a silent
-// cap reads as "all locations resolved" — it must say what it left behind.
+// A cap that says nothing would read as "all places found".
 {
   const many = Array.from({ length: 260 }, (_, i) => ({
     title: `Engineer ${i}`,
@@ -332,7 +282,7 @@ for (const [label, detailImpl] of [
     postedOn: 'Posted Today',
   }));
   let detailRequests = 0;
-  // A caller that quiets ctx.info (a default scan-ats-full sweep).
+  // A caller that hides ctx.info, as scan-ats-full.mjs does.
   const quieted = [];
   const { result: jobs, errors } = await captureConsoleErrors(() => workday.fetch(ENTRY, mkCtx(async (url, opts) => {
     if (url.endsWith('/jobs')) {
@@ -360,13 +310,7 @@ for (const [label, detailImpl] of [
   }
 }
 
-// The cap must bound REQUESTS, not postings. The block above only ever walks
-// the happy path, where the two are the same number — so on its own it cannot
-// see a retry. A tenant answering 503 retries RETRY_POLICY.retries times per
-// posting, which turned the promised 200 GETs into 800 before this was fixed:
-// the ceiling failed in exactly the situation it exists for, an unhealthy
-// tenant. Measured against the transport, because that is what the tenant
-// counts.
+// The cap counts requests and not postings: here each posting takes 4 of them.
 {
   const many = Array.from({ length: 260 }, (_, i) => ({
     title: `Engineer ${i}`,
@@ -382,15 +326,12 @@ for (const [label, detailImpl] of [
     }
     detailRequests++;
     const err = new Error('service unavailable');
-    err.status = 503; // retryable — isRetryableError() in engine/providers/_http.mjs
+    err.status = 503; // is tried again
     throw err;
   })));
   if (detailRequests <= 200) pass(`retries count against the cap: ${detailRequests} detail requests, not 800`);
   else fail(`workday.fetch() made ${detailRequests} detail requests against a 200-request cap`);
-  // The postings the budget could not reach must be reported as capped, and
-  // the ones it reached and failed as unreadable — 260 pending, 50 reached at
-  // 4 attempts each, so 210 are behind the cap and 50 are unreadable. If those
-  // two were folded together the message would blame the wrong thing.
+  // 50 postings with 4 requests each use up the cap, so 210 of the 260 were never looked up.
   const line = errors.find((e) => typeof e === 'string' && e.includes('multi-location placeholder'));
   if (line && line.includes('50 detail document(s) unreadable') && line.includes('210 left unresolved by the 200-request cap')) {
     pass('a retry-exhausted run separates "unreadable" from "never reached"');
@@ -401,11 +342,7 @@ for (const [label, detailImpl] of [
   else fail('a failed detail fetch changed a location');
 }
 
-// Counting alone is not enough: the LAST posting under the cap must not be
-// allowed to start a full retry ladder and step over it. The block above cannot
-// see this — 260 postings failing 4 times each land on 200 exactly, so nothing
-// overshoots. Here the budget is walked to 199 by postings that succeed first
-// try, and the 200th fails; unconstrained retries would spend 203.
+// 199 requests that succeed and then one that fails: its retries must not go past the cap.
 {
   const many = Array.from({ length: 260 }, (_, i) => ({
     title: `Engineer ${i}`,
@@ -429,9 +366,7 @@ for (const [label, detailImpl] of [
   else fail(`expected the cap to hold at exactly 200, got ${detailRequests}`);
 }
 
-// A retry that SUCCEEDS still costs the tenant two requests. It is the case no
-// post-hoc count can see — `err.attempts` exists only on the error withRetry
-// rethrows, so a first-try-503-then-200 reports nothing at all.
+// A retry that succeeds is two requests too, and there is no error to carry their number.
 {
   let detailRequests = 0;
   let firstTry = true;
@@ -456,9 +391,6 @@ for (const [label, detailImpl] of [
   }
 }
 
-// A probe (verify-portals / discover-ats set ctx.maxPages) asks whether the
-// board answers. Charging it one GET per multi-location posting would make a
-// liveness check cost scale with the board.
 {
   let detailRequests = 0;
   await workday.fetch(ENTRY, mkCtx(async (url) => {
@@ -470,22 +402,9 @@ for (const [label, detailImpl] of [
   else fail(`a ctx.maxPages probe spent ${detailRequests} detail requests`);
 }
 
-// ─── ITEM 2: inter-page delay is pinned ──────────────────────────────────────
-//
-// The line `if (attempted > 1) await sleep(INTER_PAGE_DELAY_MS, ctx)` spaces
-// the detail GETs the same way the pagination loop spaces page requests — one
-// delay per posting AFTER the first, i.e. `attempted - 1` calls in total.
-// Without a counting sleep in the ctx the assertion would stay green even if
-// that line were deleted, because the default `sleep: async () => {}` never
-// records anything. The ctx `extra` argument carries the counting sleep so the
-// assertion is driven by the real production code path.
-//
-// INTER_PAGE_DELAY_MS is 150 (workday.mjs). That value is not re-exported, but
-// the test can infer it from the observed calls: every call must be exactly 150.
+// One pause before each detail request but the first.
 {
-  const EXPECTED_DELAY_MS = 150; // matches INTER_PAGE_DELAY_MS in workday.mjs
-  // Four placeholder postings: first costs zero sleeps, the next three each cost
-  // one, for a total of three sleep calls — one fewer than the number attempted.
+  const EXPECTED_DELAY_MS = 150; // INTER_PAGE_DELAY_MS in workday.mjs
   const PAGE_WITH_PLACEHOLDERS = {
     total: 4,
     jobPostings: Array.from({ length: 4 }, (_, i) => ({
@@ -502,9 +421,6 @@ for (const [label, detailImpl] of [
   }, {
     sleep: async (ms) => { sleepCalls.push(ms); },
   })));
-  // Four postings attempted → three inter-posting delays (one before each
-  // posting after the first). Deleting the `if (attempted > 1) await sleep(...)`
-  // production line causes `sleepCalls` to be empty, turning this red.
   if (sleepCalls.length === 3) {
     pass('workday.fetch() sleeps between detail requests: one fewer sleep than postings attempted');
   } else {
@@ -517,34 +433,13 @@ for (const [label, detailImpl] of [
   }
 }
 
-// ─── ITEM 1: "Posted 30+ Days Ago" dating tradeoff is pinned ─────────────────
-//
-// Background: parsePostedOn returns `undefined` for "Posted 30+ Days Ago" (the
-// label is unbounded, so no usable date can be derived from it). Without
-// enrichment the posting carries no `postedAt` and passes any age-based filter
-// in scan.mjs — the "do not penalize missing data" rule is a fallback for
-// IGNORANCE, not a policy of inclusion. Once startDate is fetched from the
-// detail document, the real date is available and filters apply correctly.
-//
-// The acknowledged asymmetry: a posting with `locationsText: "3 Locations"` and
-// `postedOn: "Posted 30+ Days Ago"` gets its detail fetched (because of the
-// placeholder) and ends up accurately dated. An otherwise-identical posting on
-// the SAME board with a single location never gets its detail fetched, so it
-// stays undated (postedAt: undefined) and passes every age filter. The
-// inconsistency is one of KNOWLEDGE, not policy — we only know the 30+ posting's
-// real date because we were already paying for a detail GET for the location.
-//
-// Flipping this behaviour (keeping postedAt undefined even when startDate is
-// present) is a one-assertion change in workday.mjs's enrichment block; the
-// comment there and the assertion below are the record of why the current
-// semantics were chosen over that alternative.
+// "Posted 30+ Days Ago" is no date, and a posting without a date passes every age filter. The detail document that is read for the
+// places has the real date, and with it the filter can drop the posting. A posting with one place is only looked up when the scan has
+// a window (sinceMs), so here it stays without a date.
 {
-  const OLD_DATE = '2026-05-01'; // well outside a 30-day window from 2026-09-08
+  const OLD_DATE = '2026-05-01'; // far more than 30 days ago
   const OLD_DATE_MS = Date.parse(OLD_DATE);
 
-  // A board with one "30+ Days Ago" placeholder and one ordinary single-location
-  // posting that also has a stale postedOn. The ordinary posting is never fetched
-  // in detail, so it stays undated (postedAt: undefined).
   const PAGE_WITH_OLD_PLACEHOLDER = {
     total: 2,
     jobPostings: [
@@ -552,13 +447,13 @@ for (const [label, detailImpl] of [
         title: 'Engineer III, Cloud Native',
         externalPath: '/job/USA---Sunnyvale-CA/Engineer-III_R23456',
         locationsText: '3 Locations',
-        postedOn: 'Posted 30+ Days Ago', // parsePostedOn returns undefined for this
+        postedOn: 'Posted 30+ Days Ago',
       },
       {
         title: 'Technical Writer',
         externalPath: '/job/USA---Austin-TX/Technical-Writer_R23457',
         locationsText: 'USA - Austin, TX',
-        postedOn: 'Posted 30+ Days Ago', // single location — detail never fetched
+        postedOn: 'Posted 30+ Days Ago',
       },
     ],
   };
@@ -571,10 +466,7 @@ for (const [label, detailImpl] of [
     },
   };
 
-  // (b) Assert that before enrichment, a "30+ Days Ago" label yields undefined.
-  // parsePostedOn is not exported (and the brief says not to export it just for
-  // this), so we confirm the behaviour via the actual posting object produced by
-  // a board where the detail document carries NO date — the posting stays undated.
+  // Without a date in the document it stays without one.
   {
     const noDateDetail = { jobPostingInfo: { location: 'USA - Sunnyvale, CA', additionalLocations: [] } };
     const jobs = await workday.fetch(ENTRY, mkCtx(async (url) => {
@@ -589,8 +481,6 @@ for (const [label, detailImpl] of [
     }
   }
 
-  // (a+c) Drive through the real workday.fetch() with a detail document carrying
-  // the old startDate. Assert postedAt comes out as Date.parse('2026-05-01').
   const jobs = await captureConsoleErrors(() => workday.fetch(ENTRY, mkCtx(async (url) => {
     if (url.endsWith('/jobs')) return PAGE_WITH_OLD_PLACEHOLDER;
     if (url.endsWith('Engineer-III_R23456')) return OLD_DETAIL;
@@ -611,28 +501,14 @@ for (const [label, detailImpl] of [
     fail(`single-location 30+ posting had unexpected postedAt: ${JSON.stringify(singleLoc?.postedAt)}`);
   }
 
-  // (d) Pin the downstream consequence explicitly so the tradeoff is recorded
-  // rather than implied. The real filters from scan.mjs are used here, not stubs.
-  //
-  // The "undated passes" rule is a fallback for ignorance: a posting with no
-  // postedAt is not penalized because the scanner does not know its date. Once
-  // the real date is in hand, the filter decision is accurate — and a posting
-  // dated accurately to four months ago is legitimately outside a 30-day window.
-  //
-  // Accepted inconsistency: the single-location 30+ posting (above) stays
-  // undated and therefore passes the same filter. That posting's real date may
-  // also be outside the window, but we never fetched its detail, so the fallback
-  // rule applies. The inconsistency is one of knowledge, not policy.
   {
     const NOW_MS = Date.now();
     const ageFilter30 = buildPostingAgeFilter(30, NOW_MS);
-    // Accurately dated 30+ posting — OUTSIDE the 30-day window.
     if (!ageFilter30(OLD_DATE_MS)) {
       pass('an accurately dated 30+ posting is excluded from a 30-day window (deliberate: see comment — the "undated passes" rule is a fallback for ignorance, not a policy of inclusion)');
     } else {
       fail(`buildPostingAgeFilter(30) passed a posting from ${OLD_DATE}, which is outside a 30-day window`);
     }
-    // Undated posting (undefined postedAt) — passes because missing data is not penalized.
     if (ageFilter30(undefined)) {
       pass('an undated posting passes a 30-day window filter (missing data is not penalized)');
     } else {
@@ -641,37 +517,14 @@ for (const [label, detailImpl] of [
   }
 }
 
-// ─── ITEM 3: enrichment runs on the FINAL job list, after the split/dedup ────
-//
-// The comment at workday.mjs:827 claims enrichment runs after the facet split
-// has deduped its overlapping slices, so the same posting is only enriched once
-// regardless of how many slices it appeared in. This test pins that claim: a
-// board that clamps and splits into two facet slices where the same placeholder
-// posting appears in both slices must cause the detail endpoint to be called
-// exactly once for that posting.
-//
-// If enrichment were moved before the split/dedup (i.e., `placeholders` built
-// from `root.jobs` instead of the final `jobs`), the duplicate posting would not
-// be in root.jobs (it only appears in the slices), so the detail endpoint would
-// be called zero times — and the assertion below would go red.
-//
-// Fixture design: the root query reports total=20 (one page, terminates quickly)
-// with facets that sum to 3002 (> WORKDAY_OFFSET_CEILING=2000), triggering the
-// clamp. Two facet slices are produced: sliceA has the duplicate placeholder
-// and one ordinary posting; sliceB also has the duplicate placeholder. Root's
-// jobPostings contain only the ordinary posting (no placeholder), so the
-// duplicate is absent from root.jobs.
+// The posting is in two slices and costs one detail request. It is not in the plain crawl, so a lookup before the split would make none.
 {
   const DUPE_PATH = '/job/USA---Sunnyvale-CA/Engineer-Dupe_R99999';
-  // The job's public URL (jobBase + externalPath) is what appears in the returned
-  // job objects. The detail GET is issued against the CXS host instead, so the
-  // transport URL differs from the job URL — the count lookup below uses the CXS
-  // detail URL, and the job lookup uses the public URL.
+  // The job has the public URL, and the detail request goes to the CXS one.
   const DUPE_JOB_URL = `${JOB_BASE}${DUPE_PATH}`;
   const DUPE_DETAIL_URL = `${CXS_BASE}${DUPE_PATH}`;
 
-  // A facet with two values whose counts sum to 3002 > 2000. Both values need
-  // an `id` (string) and a `count` (integer) for chooseSplitFacet to pick them.
+  // 3002 in all, above the ceiling of 2000, so the board is clamped.
   const CLAMPED_FACETS = [{
     facetParameter: 'jobFamily',
     descriptor: 'Job Family',
@@ -682,7 +535,7 @@ for (const [label, detailImpl] of [
   }];
 
   const ROOT_PAGE = {
-    total: 20, // one page, clamped (total<=2000 and facets sum=3002>2000)
+    total: 20, // one page
     facets: CLAMPED_FACETS,
     jobPostings: [{
       title: 'Ordinary Posting',
@@ -694,7 +547,7 @@ for (const [label, detailImpl] of [
 
   const SLICE_A_PAGE = {
     total: 20,
-    facets: [], // no further split
+    facets: [],
     jobPostings: [
       {
         title: 'Engineer Dupe',
@@ -716,7 +569,7 @@ for (const [label, detailImpl] of [
     facets: [],
     jobPostings: [
       {
-        title: 'Engineer Dupe', // same posting as in slice A
+        title: 'Engineer Dupe', // the same posting as in slice A
         externalPath: DUPE_PATH,
         locationsText: '3 Locations',
         postedOn: 'Posted Today',
@@ -733,13 +586,11 @@ for (const [label, detailImpl] of [
     },
   };
 
-  // Count detail GETs per URL in the mock transport.
   const detailGetsByUrl = {};
   const { result: splitJobs } = await captureConsoleErrors(() => workday.fetch(
     ENTRY,
     mkCtx(async (url, opts) => {
       if (url.endsWith('/jobs')) {
-        // Distinguish root query from slice queries by the request body.
         const body = JSON.parse(opts?.body || '{}');
         const appliedFacets = body.appliedFacets || {};
         if (Object.keys(appliedFacets).length === 0) return ROOT_PAGE;
@@ -747,19 +598,12 @@ for (const [label, detailImpl] of [
         if (appliedFacets.jobFamily?.[0] === 'f2') return SLICE_B_PAGE;
         throw new Error(`unexpected facets: ${JSON.stringify(appliedFacets)}`);
       }
-      // Detail GET — count by URL.
       detailGetsByUrl[url] = (detailGetsByUrl[url] || 0) + 1;
       return DUPE_DETAIL;
     }),
   ));
 
   const dupeDetailCount = detailGetsByUrl[DUPE_DETAIL_URL] || 0;
-  // The duplicate placeholder appeared in both sliceA and sliceB, but the
-  // final deduplicated job list contains it only once. Enrichment runs on that
-  // deduplicated list, so the detail endpoint is called exactly once.
-  // If enrichment ran on root.jobs instead (the "moved before split/dedup"
-  // mutation), root.jobs does not contain this posting and the count would be
-  // zero — this assertion would go red.
   if (dupeDetailCount === 1) {
     pass('workday.fetch() calls the detail endpoint exactly once for a posting that appeared in multiple facet slices (enrichment runs after split/dedup)');
   } else {
@@ -774,12 +618,8 @@ for (const [label, detailImpl] of [
   }
 }
 
-// --- remoteType "Fully Remote" ----------------------------------------------
-// The list endpoint's remoteType is a workplace flag, not a place. "Fully
-// Remote" with a city must still say Remote, or a Remote allow-list drops it.
-// "Partially Remote" is hybrid and stays city-only. A "N Locations" count
-// that is also fully remote must stay a placeholder so the detail GET runs,
-// and the resolved places must keep the Remote marker.
+// "Fully Remote" stays with the place, or a filter for remote jobs drops the posting. "Partially Remote" is hybrid and stays the city.
+// A count that is fully remote is still a count, so its places are looked up.
 {
   const ops = {
     title: 'Ops Lead',
@@ -844,8 +684,7 @@ for (const [label, detailImpl] of [
   }
 }
 
-// A count the list already marks remote with no space before the separator is
-// still a placeholder, and the resolved city keeps the marker.
+// Without the space before the dot it is still a count.
 {
   const tight = await workday.fetch(ENTRY, mkCtx(async (url) => {
     if (url.endsWith('/jobs')) {
@@ -864,10 +703,7 @@ for (const [label, detailImpl] of [
   else fail(`"5 Locations· Remote" resolved to ${JSON.stringify(job?.location)}`);
 }
 
-// An unresolved multi-location posting is undecided, not a location reject:
-// the failed detail fetch is logged with its status and the job is flagged so
-// scan.mjs holds it for the next scan. "Multiple Locations" is flagged too, with
-// no request spent on it.
+// A place that could not be read is not known, which is not the same as a wrong place.
 {
   let detailRequests = 0;
   const { result: jobs, errors } = await captureConsoleErrors(() => workday.fetch(ENTRY, mkCtx(async (url) => {
@@ -900,8 +736,7 @@ for (const [label, detailImpl] of [
   else fail(`expected 1 detail request, got ${detailRequests}`);
 }
 
-// A fully remote count ("5 Locations · Remote") whose detail fetch fails is
-// still undecided; a resolved "Austin · Remote" is not.
+// The same with " · Remote" behind the count.
 {
   const { result: jobs } = await captureConsoleErrors(() => workday.fetch(ENTRY, mkCtx(async (url) => {
     if (url.endsWith('/jobs')) {

@@ -1,19 +1,8 @@
 // @ts-check
 
 /**
- * Tokenize an HTML/XML tag's `name="value"` attribute pairs sequentially.
- *
- * Attributes are tokenized sequentially with a global regex rather than
- * searched for with a standalone `rel=`/`href=` pattern. A standalone pattern
- * scans the ENTIRE tag text, including the inside of other attributes' quoted
- * values — so a same-host attack tag like
- * `<link data=" rel='alternate' href='.../WRONG'" rel="self" href="REAL"/>`
- * has a `rel='alternate' href='...'` substring inside `data="..."` that is
- * preceded by whitespace exactly like a real attribute, defeating even a
- * precisely word-boundary-anchored pattern. Sequential tokenization cannot make
- * this mistake because each match consumes a full `name="value"` pair before
- * the next match starts, so a quoted value's contents are never re-scanned as
- * siblings.
+ * The `name="value"` pairs of a tag. They are read one after the other, because a search for `href=` alone would also find
+ * one inside the value of another attribute: `<link data=" rel='alternate' href='.../WRONG'" rel="self" href="REAL"/>`.
  *
  * @param {string} tag
  * @returns {Record<string, string>}

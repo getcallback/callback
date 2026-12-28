@@ -1,13 +1,5 @@
-// tests/verify-cv-facts-zh.test.mjs — verify-cv-facts.mjs on a Simplified
-// Chinese CV checked against a Simplified Chinese cv.md.
-//
-// Three edits the gate blocks in an English CV passed in the Chinese one:
-// a raised count ("8年" for "5年"), a changed start date ("2019年3月 - 至今"
-// for "2021年3月 - 至今") and a tool added to a list ("使用 Go、Kafka 和
-// Elasticsearch"). Each case below runs the Chinese CV and the English CV
-// that says the same thing, and expects the same verdict.
-//
-// All names and figures are synthetic.
+// verify-cv-facts.mjs on a Simplified Chinese CV gives the verdict it gives the same CV in English.
+// All names and figures are made up.
 import { pass, fail, rmSync } from './helpers.mjs';
 import assert from 'node:assert';
 import { mkdtempSync, writeFileSync } from 'node:fs';
@@ -105,11 +97,9 @@ try {
   });
 
   ok('Chinese date spellings compare by value', () => {
-    // Same dates, written another way: still supported.
     for (const period of ['2021年3月至今', '2021年03月 - 现在', '2021年3月 — 至今', '2021年 - 至今', '2021年至今', '2021年3月到现在', '2021年3月至目前', '2021年3月～至今']) {
       assert.strictEqual(check(zhCv({ period }), zhSrc).verdict, 'pass', period);
     }
-    // A different month, a different year, or an end date the source does not have.
     for (const period of ['2021年5月 - 至今', '2020年至今', '2019年3月到现在', '2021年3月 - 2023年6月', '2021年3月至2023年6月']) {
       assert.deepStrictEqual(facts(check(zhCv({ period }), zhSrc)), [`employment-dates: 示例科技: ${period}`], period);
     }
@@ -138,7 +128,6 @@ try {
     assert.strictEqual(check(zhCv({ bullets: bullets('使用Go和Kafka搭建消息管道。') }), src).verdict, 'pass');
     assert.strictEqual(check(zhCv({ bullets: bullets('基于Kafka与Go搭建消息管道。') }), src).verdict, 'pass');
     assert.deepStrictEqual(facts(check(zhCv({ bullets: bullets('使用Go、Kafka和Elasticsearch搭建消息管道。') }), src)), ['tool: elasticsearch']);
-    // A longer name in the source does not vouch for a shorter one.
     writeFileSync(src, ZH_SOURCE.replace('使用 Go 和 Kafka 搭建消息管道。', '使用Golang和Kafka搭建消息管道。'));
     assert.deepStrictEqual(facts(check(zhCv({ bullets: bullets('使用Go和Kafka搭建消息管道。') }), src)), ['tool: go']);
   });
@@ -194,7 +183,6 @@ try {
     assert.deepStrictEqual(counts('未来3年希望深耕支付领域'), []);
     assert.deepStrictEqual(counts('入职后前3个月将梳理现有系统'), []);
     assert.deepStrictEqual(counts('接下来的6个月计划完成迁移'), []);
-    // The same span as a record of past work is a claim.
     assert.deepStrictEqual(counts('前3年负责支付系统'), ['3年']);
     assert.deepStrictEqual([...metricClaims('入职后前3个月将梳理现有系统', { keepPlanHorizons: true })], ['3个月']);
   });
@@ -213,9 +201,7 @@ try {
   ok('spaced Chinese counts are checked, so they are no longer reported as unread', () => {
     assert.strictEqual(diagnoseCoverage('拥有 8 年后端开发经验，带领 30 人团队。'), null);
     assert.deepStrictEqual(counts('拥有 8 年后端开发经验，带领 30 人团队。'), ['30人', '8年']);
-    // A plan horizon was read, so it is not reported as unread either.
     assert.strictEqual(diagnoseCoverage('未来 3 个月计划完成迁移。未来 6 年希望深耕支付领域。'), null);
-    // Spanish is covered by cv-lexicons.mjs now; Finnish still has no count nouns.
     assert.strictEqual(diagnoseCoverage('Johti 45 työntekijää 3 toimipisteessä.')?.reason, 'no-count-claims-recognized');
   });
 

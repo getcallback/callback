@@ -1,16 +1,10 @@
 /**
- * The best employers for engineers, in India and in other countries, whose openings can be read without a login.
+ * The best employers for engineers, in India and in other countries, whose openings can be read without a login. `addEmployers` puts the best ones on this person's search list (portals.yml), next to what is there.
  *
- * employers/list.json has one entry per company, in order of preference: tier 1 is a dream job, 2 strong, 3 good.
- * Each has its public job boards and where every fact came from. Its cities, remote regions and kinds of work
- * are what those boards listed on the day in `checked`.
- * `remote` is where its remote jobs can be done from. For an employer without an office in India it is also where its
- * offices with engineering jobs are, but then never as Asia Pacific or Worldwide: a person in India would take that for a remote job.
- * `owner` on a board is how I know it is theirs, in the shape data/board-owners.json keeps: `linked` when their own site
- * shows its jobs, and `how` when I know it another way. `slow` marks a board that takes over 25 seconds to read.
- * employers/no-board.json has good employers a program cannot read, with the careers page a person can open.
- *
- * `addEmployers` puts the best ones on this person's search list (portals.yml), next to what is there.
+ * employers/list.json: one entry per company, in order of preference (tier 1 is a dream job, 2 strong, 3 good), with its public job boards and where every fact came from. Its cities, remote regions and kinds of work are what those boards listed on the day in `checked`.
+ * `remote`: where its remote jobs can be done from. For an employer without an office in India also where its offices with engineering jobs are, but then never as Asia Pacific or Worldwide: a person in India would take that for a remote job.
+ * `owner` on a board: how I know it is theirs, in the shape data/board-owners.json keeps: `linked` when their own site shows its jobs, `how` when I know it another way. `slow`: it takes over 25 seconds to read.
+ * employers/no-board.json: good employers a program cannot read, with the careers page a person can open.
  */
 import { constants, copyFileSync, readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -37,10 +31,7 @@ export const CITIES = Object.entries({
 });
 export const citiesIn = (text) => CITIES.filter(([, re]) => re.test(text)).map(([city]) => city);
 
-/**
- * Where a remote job may be done from, in the words job posts use. A country is in the regions its own name finds.
- * Australia and Singapore are also there by themselves, for jobs in an office there, which nobody can do from India.
- */
+/** Where a remote job may be done from, in the words job posts use. A country is in the regions its own name finds. Australia and Singapore also stand alone, for jobs in an office there, which nobody can do from India. */
 export const REGIONS = Object.entries({
   India: /\bindia\b|bengaluru|bangalore|hyderabad|\bpune\b|mumbai|chennai|gurugram|noida/i,
   'Asia Pacific': /\bapac\b|\basia\b|asia.?pacific|\bindia\b|pakistan|bangladesh|sri lanka|nepal|\bchina\b|singapore|japan|tokyo|korea|malaysia|indonesia|philippines|thailand|vietnam|taiwan|hong kong|australia|new zealand|sydney|melbourne/i,

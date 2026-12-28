@@ -1,19 +1,5 @@
-// tests/scan-ats-full-resume-no-duplicates.test.mjs — resuming a sweep the
-// resolver breaker stopped does not save its matches a second time.
-//
-// When the DNS circuit breaker trips, scan-ats-full checkpoints the matches
-// found so far (`offers: newOffers`) and keeps the checkpoint so the next run can
-// finish the unfinished source. The run then still reaches its persist
-// step and appends those same matches to pipeline.md and scan-history.tsv. A
-// resumed run seeded newOffers straight from checkpoint.offers, so at its own
-// persist step it appended every one of them again: each match the stopped
-// run had found sat twice in Pending, with two `added` history rows.
-//
-// Driven end to end: the greenhouse provider is stubbed so the first five
-// boards each return a matching posting and every other board fails with a
-// resolver error (EAI_AGAIN behind `fetch failed`, as Node reports it), which
-// trips the breaker with five matches in hand. The resume run's boards return
-// nothing new. No network is involved; a real request fails the run.
+// A sweep stopped by the DNS breaker has already saved its matches; resuming must not save
+// them again. The greenhouse provider is stubbed: five matches, then EAI_AGAIN.
 import { pass, fail, rmSync, ROOT, NODE } from './helpers.mjs';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -32,8 +18,7 @@ try {
     JSON.stringify(Array.from({ length: COMPANIES }, (_, i) => `sandbox-co-${i}`)), 'utf-8');
   writeFileSync(join(dir, 'data', 'pipeline.md'), '# Pipeline\n\n## Pendientes\n', 'utf-8');
 
-  // A --import preload, so scan-ats-full.mjs runs as the entry point itself and
-  // its main-module guard needs no argv[1] rewrite (main-guard-convention).
+  // A --import preload keeps scan-ats-full.mjs the entry point.
   const preload = join(dir, 'preload.mjs');
   writeFileSync(preload, `
 import provider from ${JSON.stringify(pathToFileURL(join(ROOT, 'engine', 'providers', 'greenhouse.mjs')).href)};

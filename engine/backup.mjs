@@ -1,24 +1,10 @@
 #!/usr/bin/env node
 /**
- * backup.mjs — copy your Callback User Layer to a backup folder (zero-token).
+ * backup.mjs: copy the person's own files (USER_PATHS in engine/lib/user-paths.mjs) to a backup folder.
  *
- * Copies the User Layer (the paths in USER_PATHS, engine/lib/user-paths.mjs: CV,
- * profile, portals, tracker and everything under data/, reports/, output/,
- * jds/ ...) from the data root to a destination folder. Nothing is ever
- * deleted at the destination, so a file you removed locally stays in the
- * backup. data/Connections.csv, data/contacts.tsv, data/reply-candidates.json and
- * output/contacts.vcf (contacts exported for a phone) hold other people's contact
- * details and are left out unless you pass --include-contacts.
- *
- * Nothing is chosen for you: say where the backup goes. First match wins:
- *   1. --dest <dir>                 exactly this folder
- *   2. CALLBACK_BACKUP_DIR        exactly this folder
- *   3. --provider google-drive | dropbox | onedrive | icloud
- *      the drive folder found on this machine, plus Backups/callback
- *
- * Files are copied whole. rsync's delta mode maps the old copy into memory,
- * which Google Drive's file-system layer refuses ("mmap: Resource deadlock
- * avoided"), so this never uses it.
+ * Nothing is ever deleted there. Files with other people's contact details are left out without
+ * --include-contacts. The folder is never guessed: --dest, then CALLBACK_BACKUP_DIR, then --provider.
+ * Files are copied whole: rsync's delta mode fails on Google Drive ("mmap: Resource deadlock avoided").
  *
  * Usage: node engine/backup.mjs (--dest <dir> | --provider <name>) [--account <text>]
  *                        [--folder <path>] [--include-contacts]
@@ -50,14 +36,12 @@ const DEFAULT_FOLDER = join('Backups', 'callback');
 const PROVIDERS = ['google-drive', 'dropbox', 'onedrive', 'icloud'];
 export const MANIFEST_NAME = '.callback-backup.json';
 
-/** Waits between manifest write attempts: up to 4 retries, ~1.1s worst case. */
+/** Waits between the attempts to write the manifest. */
 export const MANIFEST_RETRY_DELAYS_MS = [100, 200, 300, 500];
 
 /**
- * Is this the sync client briefly holding the file? On macOS, iCloud's file
- * provider can answer EDEADLK (errno 11) to an open or rename. libuv has no
- * name for it, so Node reports "Unknown system error -11" and `code` is not
- * 'EDEADLK'; match the errno. Elsewhere 11 is EAGAIN, so it is retried too.
+ * Whether the sync client holds the file for a moment. iCloud answers EDEADLK (errno 11), which Node
+ * reports as "Unknown system error -11" without that code. Elsewhere 11 is EAGAIN, so it is tried again too.
  */
 export function isTransientWriteError(error) {
   return error?.errno === -11 || error?.code === 'EDEADLK' || error?.code === 'EAGAIN';
@@ -73,13 +57,9 @@ export function describeFsError(error) {
 }
 
 /**
- * Write the manifest through a temp file in the same folder and a rename, so a
- * sync client never uploads a truncated marker and the open-for-truncate on the
- * existing file (which iCloud can refuse) is avoided. Retries a transient
- * sync-client refusal a few times, then rethrows the last error.
- * A failure to remove the temp file never replaces the manifest error or stops
- * the retries: it is ignored, and at worst leaves a stray dotfile.
- * `write`, `remove` and `sleep` are injectable for tests.
+ * Write the manifest to a temp file and rename it, so that a sync client never uploads half of it and
+ * iCloud cannot refuse to open the old one. A temp file that cannot be removed must not hide the error
+ * or stop the attempts.
  */
 export function writeManifestWithRetry(path, content, { write = writeFileSync, remove = rmSync, sleep = sleepSync, delays = MANIFEST_RETRY_DELAYS_MS } = {}) {
   for (let attempt = 0; ; attempt++) {
@@ -92,7 +72,7 @@ export function writeManifestWithRetry(path, content, { write = writeFileSync, r
       try {
         remove(tmp, { force: true });
       } catch {
-        // keep the manifest error and the retry budget
+        // the error of the manifest counts
       }
       if (!isTransientWriteError(error) || attempt >= delays.length) throw error;
       sleep(delays[attempt]);
@@ -100,15 +80,10 @@ export function writeManifestWithRetry(path, content, { write = writeFileSync, r
   }
 }
 
-// Files that hold other people's contact details (DATA_CONTRACT.md: third-party
-// PII). Any other .vcf file is left out too. All of it stays out unless the
-// caller opts in with --include-contacts.
+// Other people's contact details. Any other .vcf file counts as well.
 const CONTACT_FILES = ['data/Connections.csv', 'data/contacts.tsv', 'data/reply-candidates.json', 'output/contacts.vcf'];
 
-/**
- * User Layer paths (relative to the data root, no trailing slash) a backup
- * covers.
- */
+/** The person's paths that a backup covers, relative to the data root, without a slash at the end. */
 export function backupPaths(dataRoot, warnings = [], failed = []) {
   return [...new Set([...USER_PATHS, ...templateUserFiles(dataRoot, warnings, failed)].map((p) => p.replace(/\/+$/, '')))];
 }
@@ -127,13 +102,11 @@ function configuredTemplate(profilePath) {
 }
 
 /**
- * Files under templates/ that are yours, not the shipped templates: generated
- * per-application CVs and cover letters, and the named variants config/profile.yml
- * selects. Packs are one folder down.
+ * The person's own files under templates/: CVs and letters made for an application, and the designs a
+ * profile names. Packs are one folder down.
  */
 function templateUserFiles(dataRoot, warnings, failed) {
-  // Both the data-root profile and the CALLBACK_PROFILE override can select a
-  // variant; a file either one selects is yours (DATA_CONTRACT.md).
+  // The profile in the data root and the one of CALLBACK_PROFILE can each name a design.
   const variants = [];
   const profiles = new Set([getProfilePath(dataRoot), ...(hasProfileOverride() ? [getProfilePath()] : [])]);
   if (hasProfileOverride()) {
@@ -155,7 +128,7 @@ function templateUserFiles(dataRoot, warnings, failed) {
     try {
       return readdirSync(join(dataRoot, relDir), { withFileTypes: true }).map((e) => ({ rel: `${relDir}/${e.name}`, entry: e }));
     } catch (error) {
-      // An absent folder is normal; an unreadable one would silently drop user templates.
+      // A folder that is not there is normal. One that cannot be read would lose files without a word.
       if (error.code !== 'ENOENT') failed.push({ path: relDir, error: `could not list for template files: ${error.message}` });
       return [];
     }
@@ -169,11 +142,9 @@ function templateUserFiles(dataRoot, warnings, failed) {
   return found.sort();
 }
 
-// Editor leftovers. Vim swap files (`.name.swp`, `.swo`, `.swn`, ...), emacs
-// `#name#` autosaves and `.#name` locks, and `name~` are transient and never
-// copied, for any file. `.bak`/`.orig`/`.old`/`.save` copies are not transient,
-// but one of a secret or contact file holds the same data, so for those the
-// original's name decides. `data/..env.swp` is therefore the `.env` swap file.
+// What editors leave behind. Swap files, autosaves and locks are never copied. A `.bak`, `.orig`,
+// `.old` or `.save` is, but one of a secret or a contact file holds the same data, so the name of the
+// original decides.
 const BACKUP_COPY_SUFFIX = /\.(bak|orig|old|save)$/;
 function editorLeftover(name) {
   let base = name;
@@ -197,30 +168,23 @@ function isContactFile(dir, base) {
   return base.endsWith('.vcf') || n.endsWith('.vcf') || CONTACT_FILES.some((f) => dir + n === f.toLowerCase());
 }
 
-/**
- * Never copied: secrets, rebuildable caches, lock/temp files, and (unless
- * `includeContacts`) the files holding other people's contact details.
- */
+/** Never copied: secrets, caches, lock and temp files, and contacts unless `includeContacts`. */
 export function isExcluded(relPath, { includeContacts = false } = {}) {
   const p = relPath.split(sep).join('/');
-  // Lowercased: macOS and Windows volumes are case-insensitive, so a renamed
-  // `Data/connections.csv` or `.ENV` is the same file.
+  // Most Mac and Windows disks ignore case: `.ENV` is the same file.
   const lower = p.toLowerCase();
   const dir = lower.slice(0, lower.lastIndexOf('/') + 1);
   const name = lower.slice(dir.length);
   const { base, temp } = editorLeftover(name);
   if (temp) return true;
   if (name === '.ds_store' || base === '.env' || base.startsWith('.env.')) return true;
-  // A nested checkout is copied for its files, but its git metadata (remote
-  // URLs can embed tokens) and dependency folders are not.
+  // The files of a repository inside are copied, but not its git data (an address there can hold a
+  // token) or its dependencies.
   if (lower.split('/').some((seg) => seg === '.git' || seg === 'node_modules')) return true;
   if (lower === 'data/cache' || lower.startsWith('data/cache/')) return true;
-  // Any .vcf holds contacts exported for a phone.
   if (!includeContacts && isContactFile(dir, base)) return true;
   return /\.(lock|tmp|tick|part)$/.test(name);
 }
-
-// ── Destination discovery ────────────────────────────────────────────────
 
 const subdirs = (dir) => {
   try {
@@ -230,10 +194,7 @@ const subdirs = (dir) => {
   }
 };
 
-/**
- * Candidate sync roots for a provider on this machine. Each is
- * `{ label, path }`; `label` is what `--account` matches against.
- */
+/** The sync folders of a provider on this machine, as `{ label, path }`. `--account` looks in both. */
 function providerRoots(provider, { home = homedir(), platform = osPlatform(), exists = existsSync } = {}) {
   const out = [];
   const add = (label, path) => { if (exists(path)) out.push({ label, path }); };
@@ -254,16 +215,11 @@ function providerRoots(provider, { home = homedir(), platform = osPlatform(), ex
     add('iCloud Drive', join(home, 'Library', 'Mobile Documents', 'com~apple~CloudDocs'));
     add('iCloud Drive', join(home, 'iCloudDrive'));
   }
-  // The same folder can be reached by two spellings; keep the first.
+  // One folder can come up twice.
   return out.filter((c, i) => out.findIndex((o) => o.path === c.path) === i);
 }
 
-/**
- * Work out the backup folder. Nothing is the default: with no `dest`, no
- * CALLBACK_BACKUP_DIR and no `provider` it throws. Returns `{ dest, source }`
- * or throws an Error whose message says what to pass instead (the CLI turns it
- * into exit 2).
- */
+/** The backup folder as `{ dest, source }`. It never guesses: without a choice it throws and says what to pass. */
 export function resolveDestination({ dest, provider, account, folder, env = process.env, ...machine } = {}) {
   const exact = (dest ?? '').trim() || (env.CALLBACK_BACKUP_DIR ?? '').trim();
   if (exact) {
@@ -305,11 +261,9 @@ export function resolveDestination({ dest, provider, account, folder, env = proc
   return { dest: join(roots[0].path, sub), base: roots[0].path, source: `${name} (${roots[0].label})` };
 }
 
-// ── Safety ───────────────────────────────────────────────────────────────
-
 export function canonical(path) {
-  // realpath of the deepest ancestor that exists, so a not-yet-created
-  // destination under a symlinked folder is still compared by its real place.
+  // The real path of the deepest folder that exists, so that a new folder under a symlink is compared
+  // by where it really is.
   let probe = resolve(path);
   const tail = [];
   while (!existsSync(probe) && dirname(probe) !== probe) {
@@ -326,13 +280,9 @@ const within = (child, parent) => {
   return rel === '' || (rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
 };
 
-/**
- * The provider whose sync folder holds `dest`, or null. Uses the same folders
- * `--provider` resolves, so a `--dest` pointed into one is recognised too.
- */
+/** The provider whose sync folder holds `dest`, or null, so that a `--dest` inside one is found too. */
 function syncProviderOf(dest) {
-  // Compared case-insensitively: macOS and Windows volumes ignore case, and a
-  // false match only refuses a flag, so erring wide is safe.
+  // Without case: a wrong match only refuses a flag.
   const d = canonical(dest).toLowerCase();
   for (const name of PROVIDERS) {
     for (const root of providerRoots(name)) {
@@ -358,16 +308,13 @@ export function assertSafeDestination(dest, dataRoot, codeRoot = CODE_ROOT) {
       throw new Error(`Backup folder ${dest} is inside ${base}. Choose a folder outside your Callback files.`);
     }
   }
-  // A destination that holds the data root would map a backed-up file onto the
-  // live one (dest/config/profile.yml is the live config/profile.yml).
+  // dest/config/profile.yml would be the live config/profile.yml.
   for (const base of [dataRoot, codeRoot]) {
     if (within(canonical(base), d)) {
       throw new Error(`Backup folder ${dest} contains ${base}. Choose a separate folder.`);
     }
   }
 }
-
-// ── Copy ─────────────────────────────────────────────────────────────────
 
 /** True when a folder on the way down to `entry` is a symlink (it could lead out of the data root). */
 function hasSymlinkedParent(dataRoot, entry) {
@@ -384,9 +331,8 @@ function hasSymlinkedParent(dataRoot, entry) {
 }
 
 /**
- * Regular files under `dataRoot/entry` (a file or a folder), as
- * `{ rel, size, mtimeMs }`. A file that cannot be read is reported through
- * `onError` and skipped, so one bad file never hides the rest.
+ * The files under `dataRoot/entry`, as `{ rel, size, mtimeMs }`. One that cannot be read goes to
+ * `onError` and never hides the rest.
  */
 function listEntry(dataRoot, entry, { include, onError, onSkip = () => {} }) {
   const abs = join(dataRoot, entry);
@@ -394,7 +340,7 @@ function listEntry(dataRoot, entry, { include, onError, onSkip = () => {} }) {
   try {
     st = lstatSync(abs);
   } catch (error) {
-    // Only an absent path stays silent; an unreadable parent would otherwise drop the entry unreported.
+    // Only a path that is not there stays silent. A folder that cannot be read is reported.
     if (error.code !== 'ENOENT' && error.code !== 'ENOTDIR') onError(entry, error);
     return [];
   }
@@ -405,23 +351,15 @@ function listEntry(dataRoot, entry, { include, onError, onSkip = () => {} }) {
   if (isExcluded(entry, include)) return [];
   const paths = st.isDirectory()
     ? walkTree(abs, {
-      // Symlinks are skipped (the default), so the backup never follows a link
-      // out of the data root.
-      // Nested checkouts (a cloned repository under documents/) are the
-      // user's own work, so they are copied rather than skipped.
+      // Symlinks are skipped, so nothing outside the data root is followed.
+      // A repository under documents/ is the person's own work, so it is copied.
       allowNestedCheckouts: true,
-      // A symlink nested in a copied directory is skipped (see the default
-      // above), and skipping it silently makes the backup report success while
-      // omitting the user's files. The top-level entry already warns; this makes
-      // the nested case say so too. It goes through the callback `listEntry`
-      // already receives, because `result` belongs to the caller and is not in
-      // scope here.
+      // Said, or the backup would report success without these files.
       onSkip: (skipped) => onSkip(relative(dataRoot, skipped)),
       skip: (dirent, dir) => {
         const p = join(dir, dirent.name);
         if (isExcluded(relative(dataRoot, p), include)) return true;
-        // walkTree throws on a folder it cannot read, which would lose every
-        // other file under this entry. Report that folder and carry on without it.
+        // walkTree throws on a folder it cannot read, which would lose all other files of this entry.
         if (dirent.isDirectory()) {
           try {
             accessSync(p, fsConstants.R_OK | fsConstants.X_OK);
@@ -471,7 +409,7 @@ function sameContents(srcPath, destPath) {
 const unchanged = (src, srcPath, destPath) => {
   try {
     const d = lstatSync(destPath);
-    // Drive and network volumes round mtimes, so compare contents when metadata matches.
+    // Drives round the time of a file, so the contents are compared too.
     return d.isFile() && d.size === src.size && Math.abs(d.mtimeMs - src.mtimeMs) < 2000
       && sameContents(srcPath, destPath);
   } catch {
@@ -480,19 +418,16 @@ const unchanged = (src, srcPath, destPath) => {
 };
 
 /**
- * Copy every backed-up file under `dataRoot` to `dest`. Throws only when the
- * destination folder cannot be created; every per-file problem lands in
- * `failed` and the run carries on. `found` counts the files discovered (copied
- * or not), so a run that found nothing is distinguishable from one that found
- * only unchanged files.
+ * Copy every file under `dataRoot` that belongs in a backup to `dest`. It throws only when that folder
+ * is unsafe or cannot be made: a problem with one file lands in `failed`. `found` tells "nothing there"
+ * from "nothing changed".
  * @returns {{found: number, copied: number, unchanged: number, failed: {path: string, error: string}[], bytes: number, warnings: string[]}}
  */
 export function runBackup({ dataRoot, dest, dryRun = false, includeContacts = false }) {
   const include = { includeContacts };
   const result = { found: 0, copied: 0, unchanged: 0, failed: [], bytes: 0, warnings: [] };
   const fail = (path, error) => result.failed.push({ path, error: error.message });
-  // The exported API enforces this too, not only the CLI: a caller must not be
-  // able to point a backup at a folder that overlaps what it reads.
+  // Checked here too, not only on the command line.
   assertSafeDestination(dest, dataRoot);
   assertContactsNotSynced(dest, includeContacts);
   if (!dryRun) mkdirSync(dest, { recursive: true });
@@ -500,14 +435,14 @@ export function runBackup({ dataRoot, dest, dryRun = false, includeContacts = fa
     result.found++;
     const source = join(dataRoot, file.rel);
     const target = join(dest, file.rel);
-    // A symlinked folder inside the destination could point back at live files.
+    // A symlink inside the backup could lead back to the live files.
     if (hasSymlinkedParent(dest, file.rel.split(sep).join('/'))) {
       fail(file.rel, new Error('a folder in the backup destination is a symlink; not copying through it'));
       return;
     }
     if (unchanged(file, source, target)) { result.unchanged++; return; }
     if (dryRun) { result.copied++; result.bytes += file.size; return; }
-    // Keep overlapping copies from renaming or cleaning up each other's file.
+    // A name of its own, so that two backups at once do not take each other's file.
     const part = join(dirname(target), `.callback-${randomUUID()}.part`);
     try {
       mkdirSync(dirname(target), { recursive: true });
@@ -552,8 +487,6 @@ export function runBackup({ dataRoot, dest, dryRun = false, includeContacts = fa
   return result;
 }
 
-// ── CLI ──────────────────────────────────────────────────────────────────
-
 const KNOWN_FLAGS = ['--dest', '--provider', '--account', '--folder', '--include-contacts', '--dry-run', '--json', '--quiet', '--help', '-h'];
 const VALUE_FLAGS = ['--dest', '--provider', '--account', '--folder'];
 
@@ -581,8 +514,7 @@ function main(args) {
     return 2;
   };
 
-  // The export holds other people's contact details and a provider folder is
-  // uploaded by a sync client, so the two flags never combine.
+  // A sync client uploads its folder, and these are other people's contact details.
   if (includeContacts && flagValue(args, '--provider')) {
     return refuse('--include-contacts cannot be combined with --provider (the contact files would be uploaded by the sync client). Use --dest with a folder you control.');
   }
@@ -599,8 +531,7 @@ function main(args) {
     });
     assertSafeDestination(target.dest, dataRoot);
     assertContactsNotSynced(target.dest, includeContacts);
-    // A provider destination only needs its drive to be there: runBackup creates
-    // Backups/callback under it. --dest and CALLBACK_BACKUP_DIR need their parent.
+    // Under a provider's folder runBackup makes Backups/callback. The other two need their parent.
     const mustExist = target.base ?? dirname(target.dest);
     if (!existsSync(mustExist)) {
       throw new Error(`${mustExist} does not exist (is the drive mounted?). Nothing was created.`);

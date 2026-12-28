@@ -1,15 +1,9 @@
-// tests/skill-extract-blank-lines.test.mjs: a long run of blank lines is read
-// in linear time, and a blank line changes no result.
-//
-// The sentence-start pattern in front of "Go to" and "Excel in" began a match
-// at every blank line and read the rest of the run each time, so a posting with
-// 40,000 blank lines in a row took seconds.
+// tests/skill-extract-blank-lines.test.mjs: a long run of blank lines must not take quadratic time.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { extractSkills } from '../engine/skill-extract.mjs';
 
-// Ten times the input may take ten times as long, not a hundred. A slow runner
-// alone does not fail it: the large run must also take over a second.
+// Ten times the input may take ten times as long. The large run must also pass a second to fail.
 function assertLinear(label, build, small = 4000, large = 40000) {
   const time = (n) => {
     const text = build(n);

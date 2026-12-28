@@ -4,12 +4,7 @@ import { toEpochMs } from './_dates.mjs';
 import { assertTrustedUrl, httpsLink } from './_safe-url.mjs';
 /** @typedef {import('./_types.js').Provider} Provider */
 
-// NoDesk provider - board-wide RSS feed
-// (https://nodesk.co/remote-jobs/index.xml). The feed is public, no-auth,
-// and XML, so it is parsed in-process with the same tiny tag extractor
-// approach as engine/providers/personio.mjs rather than adding an XML dependency.
-//
-// Wire in via a `job_boards:` entry with `provider: nodesk`.
+// NoDesk: one public RSS feed of the whole board. It needs a `job_boards:` entry with `provider: nodesk`.
 
 const FEED_URL = 'https://nodesk.co/remote-jobs/index.xml';
 const TRUSTED_HOST = 'nodesk.co';
@@ -30,14 +25,12 @@ export default {
 
   async fetch(entry, ctx) {
     const feedUrl = assertNodeskUrl(FEED_URL);
-    // redirect:'error' prevents SSRF via server-side redirects; combined with
-    // assertNodeskUrl above it keeps the request pinned to nodesk.co.
     const text = await ctx.fetchText(feedUrl, { redirect: 'error' });
     return parseNodeskFeed(text, fallbackCompany(entry));
   },
 };
 
-// NoDesk encodes the company in the RSS title as "Role at Company".
+// The company is in the title: "Role at Company".
 function splitTitle(rawTitle, defaultCompany) {
   const text = rawTitle.trim();
   const lower = text.toLowerCase();
@@ -51,15 +44,10 @@ function splitTitle(rawTitle, defaultCompany) {
 }
 
 /**
- * Parse NoDesk's public RSS jobs feed. Exported for unit tests.
+ * Parse the feed. An `<item>` has `<title>`, `<link>` and `<pubDate>`, and no place.
  *
- * Shape: `<rss><channel><item>...</item>...</channel></rss>`. Each item
- * exposes `<title>`, `<link>`, and `<pubDate>`. NoDesk currently encodes the
- * company inside the title as `Role at Company`; there is no dedicated
-  * location tag in the feed, so location stays empty unless the feed evolves.
- *
- * @param {string} xml - raw RSS feed body
- * @param {string} [defaultCompany] - fallback company for unsplittable titles
+ * @param {string} xml
+ * @param {string} [defaultCompany] - for a title without a company
  * @returns {Array<{title: string, url: string, company: string, location: string, postedAt?: number}>}
  */
 export function parseNodeskFeed(xml, defaultCompany = 'NoDesk') {
@@ -72,11 +60,7 @@ export function parseNodeskFeed(xml, defaultCompany = 'NoDesk') {
     const url = httpsLink(tagText(item, 'link'), TRUSTED_HOST);
     if (!url) continue;
 
-    // The feed escapes titles twice: the raw XML carries `Hybrid Platform
-    // &amp;amp; Deployment Models`, so tagText()'s one decode leaves `&amp;` in
-    // the title. Every `&` in a title is written that way, in each archived
-    // copy of the feed since January 2025. Exactly one more pass, not a
-    // decode-until-stable loop.
+    // The feed escapes titles twice (`Platform &amp;amp; Models`). tagText() decoded once, so exactly once more.
     const rawTitle = decodeEntities(tagText(item, 'title'));
     if (!rawTitle) continue;
 

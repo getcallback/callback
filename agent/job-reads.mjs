@@ -1,7 +1,4 @@
-/**
- * What the agent learned from each job post, one JSON line per reading in data/job-reads.jsonl.
- * The last line for a job wins. A line marked `note` only adds to the one before it. The posts themselves are kept in data/job-posts/.
- */
+/** What the agent learned from each job post, one JSON line per reading in data/job-reads.jsonl. The last line for a job wins, and a line marked `note` only adds to the one before it. The posts themselves are in data/job-posts/. */
 import { createHash } from 'node:crypto';
 import { closeSync, existsSync, fstatSync, openSync, readFileSync, readSync, statSync } from 'node:fs';
 import path from 'node:path';

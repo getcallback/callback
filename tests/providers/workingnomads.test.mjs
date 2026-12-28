@@ -1,4 +1,3 @@
-// tests/providers/workingnomads.test.mjs — moved verbatim from test-all.mjs.
 import { pass, fail, ROOT } from '../helpers.mjs';
 import { join } from 'path';
 import { pathToFileURL } from 'url';
@@ -15,9 +14,6 @@ try {
   if (typeof workingnomads.fetch === 'function') pass('workingnomads exports a fetch() function');
   else fail('workingnomads.fetch should be a function');
 
-  // Deterministic sample payload (top-level array) — no network. Two valid jobs
-  // plus two that must be dropped (empty title, non-absolute url). Row 0 carries
-  // surrounding whitespace on every field to verify trimming.
   const sample = [
     {
       title: 'Senior AI Engineer',
@@ -30,7 +26,6 @@ try {
       title: '  Platform Engineer  ',              // leading/trailing space → trimmed
       url: '  https://www.workingnomads.com/jobs/beta-platform-engineer  ',
       company_name: '',                            // empty → falls back to entry.name
-      // location omitted → ''
       pub_date: 'not a date',                      // unparseable → no postedAt
     },
     {
@@ -64,8 +59,6 @@ try {
     pass('workingnomads.fetch() keeps 2 valid jobs (drops empty-title + non-absolute-url rows)');
   else fail(`workingnomads.fetch() returned ${fetched.length} jobs (expected 2)`);
 
-  // Normalized shape: { title, url, company, location, isRemote }, plus postedAt when the
-  // row carries a parseable `pub_date` (row 0 does, row 1's is junk).
   if (fetched[0] && Object.keys(fetched[0]).sort().join(',') === 'company,isRemote,location,postedAt,title,url'
       && fetched[1] && Object.keys(fetched[1]).sort().join(',') === 'company,isRemote,location,title,url')
     pass('workingnomads.fetch() returns { title, url, company, location, isRemote } and postedAt only when dated');
@@ -95,7 +88,6 @@ try {
     pass('workingnomads.fetch() yields empty location when location is absent');
   else fail(`workingnomads.fetch() row 1 location = ${JSON.stringify(fetched[1]?.location)}`);
 
-  // company default when both company_name and entry.name are missing → 'Working Nomads'.
   const noName = await workingnomads.fetch(
     {},
     { fetchJson: async () => ([{ title: 'Role', url: 'https://www.workingnomads.com/jobs/x' }]) },
@@ -104,24 +96,9 @@ try {
     pass('workingnomads.fetch() defaults company to "Working Nomads" when company_name and entry.name are both missing');
   else fail(`workingnomads.fetch() default company = ${JSON.stringify(noName[0]?.company)}`);
 
-  // Empty-feed safety: an empty array yields an empty result (no crash).
   const empty = await workingnomads.fetch({ name: 'X' }, { fetchJson: async () => ([]) });
   if (Array.isArray(empty) && empty.length === 0) pass('workingnomads.fetch() returns [] for an empty feed');
   else fail(`workingnomads.fetch() empty feed = ${JSON.stringify(empty)}`);
-
-  // Malformed (non-array) response → throws.
-  // description: every posting in the feed carries its HTML.
-  const row = (slug, description) => ({ title: 'Data Engineer', company_name: 'Acme', url: `https://www.workingnomads.com/jobs/${slug}`, description });
-  const described = await workingnomads.fetch({ provider: 'workingnomads' }, { fetchJson: async () => [
-    row('d1', '<p>You will write <strong>Python</strong> &amp; dbt.</p>\n<h3>Benefits</h3>'),
-    row('d2'), row('d3', ''), row('d4', '   '), row('d5', null), row('d6', 42), row('d7', '<p></p>'),
-  ] });
-  if (described[0]?.description === 'You will write Python & dbt. Benefits')
-    pass('workingnomads.fetch() passes the description through as plain text');
-  else fail(`workingnomads.fetch() description = ${JSON.stringify(described[0]?.description)}`);
-  if (described.length === 7 && described.slice(1).every((j) => !('description' in j)))
-    pass('workingnomads.fetch() omits description when it is absent, empty, whitespace, non-string or markup-only');
-  else fail(`workingnomads.fetch() description presence = ${JSON.stringify(described.map((j) => j.description))}`);
 
   let badResponseThrew = false;
   try {

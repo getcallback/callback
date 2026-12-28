@@ -1,11 +1,3 @@
-// tests/providers/jobvite.test.mjs — unit tests for the Jobvite provider.
-//
-// Rewritten 2026-08-08 alongside the provider. The previous suite exercised
-// resolveCompanyId() and parseJobviteResponse(), which drove the retired JSON
-// endpoint (jobs.jobvite.com/api/company/{slug}/jobs). That endpoint now 302s
-// to search.jobvite.com?invalid=1 for every tenant, so those tests passed while
-// the provider returned nothing in production — the failure mode this file now
-// guards against.
 import { pass, fail, ROOT } from '../helpers.mjs';
 import { join } from 'path';
 import { pathToFileURL } from 'url';
@@ -28,7 +20,6 @@ try {
 
   eq('jobvite.id is "jobvite"', jobvite.id, 'jobvite');
 
-  // ── resolveSlug ────────────────────────────────────────────────
   eq('resolveSlug reads a bare careers_url',
     resolveSlug({ careers_url: 'https://jobs.jobvite.com/tylertech' }), 'tylertech');
   eq('resolveSlug reads a careers_url with a trailing path',
@@ -41,7 +32,6 @@ try {
     resolveSlug({ careers_url: 'https://jobs.jobvite.com/api/company/x/jobs' }), null);
   eq('resolveSlug returns null with no careers_url', resolveSlug({}), null);
 
-  // ── resolveConfiguredEid ───────────────────────────────────────
   eq('resolveConfiguredEid prefers an explicit company_eid',
     resolveConfiguredEid({ company_eid: 'q6NaVfwI' }), 'q6NaVfwI');
   eq('resolveConfiguredEid trims whitespace',
@@ -53,7 +43,6 @@ try {
   eq('resolveConfiguredEid returns null when only a slug is known',
     resolveConfiguredEid({ careers_url: 'https://jobs.jobvite.com/tylertech' }), null);
 
-  // ── extractEidFromBoard ────────────────────────────────────────
   eq('extractEidFromBoard finds a single-quoted eId',
     extractEidFromBoard(`var x=1; companyEId: 'q6NaVfwI', foo:2`), 'q6NaVfwI');
   eq('extractEidFromBoard tolerates double quotes and "="',
@@ -63,7 +52,6 @@ try {
   eq('extractEidFromBoard returns null for non-string input',
     extractEidFromBoard(null), null);
 
-  // ── detect ─────────────────────────────────────────────────────
   {
     const d = jobvite.detect({ company_eid: 'q6NaVfwI', name: 'Tyler' });
     eq('detect() uses the feed URL when the eId is configured',
@@ -77,7 +65,6 @@ try {
   eq('detect() returns null for a non-Jobvite entry',
     jobvite.detect({ careers_url: 'https://boards.greenhouse.io/acme' }), null);
 
-  // ── parseJobviteXml ────────────────────────────────────────────
   const XML = `<?xml version="1.0" encoding="UTF-8"?>
 <result>
 <job>
@@ -115,8 +102,7 @@ try {
 </result>`;
 
   const jobs = parseJobviteXml(XML, 'Tyler Technologies');
-  // Five <job> nodes in, two dropped: an empty title and no URL at all. The
-  // malformed detail-url is NOT a drop — its apply-url is good, so it survives.
+  // The bad detail-url is kept, because its apply-url is good.
   eq('parseJobviteXml keeps only postings with a title AND a usable URL', jobs.length, 3);
 
   const first = jobs[0];
@@ -139,13 +125,9 @@ try {
     Object.prototype.hasOwnProperty.call(jobs[1], 'postedAt'), false);
 
 
-  // A present-but-malformed detail-url must not discard a posting
-  // that has a valid apply-url beside it.
   eq('parseJobviteXml falls back to apply-url when detail-url is malformed',
     jobs[2].url, 'https://careers.example.com/jobs/42');
 
-  // Numeric character references appear in real Jobvite titles (typographic
-  // punctuation from the source ATS), so they must decode, not survive raw.
   {
     const numeric = parseJobviteXml(
       '<result><job><title>Sr Manager &#8217;26 &#x2013; Delivery</title>' +
@@ -154,9 +136,7 @@ try {
       numeric[0].title, 'Sr Manager ’26 – Delivery');
   }
 
-  // References outside XML 1.0 §2.2 Char must survive raw rather
-  // than decode. NUL and a lone surrogate are the two that String.fromCodePoint
-  // would otherwise emit straight into a job title.
+  // NUL and a lone surrogate are not XML characters, so they stay raw.
   {
     const illegal = parseJobviteXml(
       '<result><job><title>Sr&#0;Manager&#xD800;Ops</title>' +
@@ -165,22 +145,13 @@ try {
       illegal[0].title, 'Sr&#0;Manager&#xD800;Ops');
   }
 
-  // An unterminated tag must terminate the scan, not backtrack. Regression guard
-  // for the ReDoS-shaped regex this parser deliberately avoids.
   {
     const t0 = Date.now();
     parseJobviteXml('<result><job><title>' + ' '.repeat(60000) + '</job></result>', 'X');
     eq('parseJobviteXml handles an unterminated tag without backtracking', Date.now() - t0 < 1000, true);
   }
 
-  // The same guard one level out. Many `<job>` starts with no
-  // closing tag made the old lazy outer matcher rescan to end-of-document from
-  // every start — quadratic on input the feed host controls.
-  //
-  // 40k repeats is 820 KB, well under the 1.9 MB the real feed ships. Measured
-  // on the regex this replaced: 15.4s. On the cursor scan: 1ms. The threshold
-  // sits between two numbers four orders of magnitude apart, so it is a timing
-  // assertion without being a flaky one.
+  // A lazy regex is quadratic on many <job> starts with no end. It takes seconds here, the cursor scan about 1 ms.
   {
     const t0 = Date.now();
     const unclosed = parseJobviteXml('<result>' + '<job><title>x</title>'.repeat(40000) + '</result>', 'X');
@@ -192,9 +163,6 @@ try {
   eq('parseJobviteXml returns [] for an empty feed', parseJobviteXml('<result></result>', 'X').length, 0);
   eq('parseJobviteXml returns [] for non-string input', parseJobviteXml(null, 'X').length, 0);
 
-  // One posting is fanned out as several <job> rows that share a detail URL
-  // and differ only in <location>. A repeated city must collapse, feed order
-  // must survive, and a different URL must stay its own row.
   {
     const shared = 'https://app.jobvite.com/CompanyJobs/Job.aspx?c=aa11bb22&amp;j=cc33dd44';
     const fanout = `<?xml version="1.0" encoding="UTF-8"?><result>
@@ -217,10 +185,6 @@ try {
       folded[0].company, 'Pinetar Logistics');
   }
 
-  // ── host pinning ───────────────────────────────────────────────
-  // A tenant whose configured api: host is foreign must not be fetched. The
-  // eId resolver rejects it, so fetch falls through to slug discovery and — with
-  // no usable slug — fails loudly rather than reaching the foreign host.
   {
     let reached = null;
     const ctx = { fetchText: async (u) => { reached = u; return ''; }, fetchJson: async () => ({}) };
@@ -232,7 +196,6 @@ try {
     eq('fetch() never issued a request to the foreign host', reached, null);
   }
 
-  // Happy path: configured eId goes straight to the feed, no board request.
   {
     const seen = [];
     const ctx = {
@@ -246,7 +209,6 @@ try {
     eq('fetch() returns parsed jobs', out.length, 3);
   }
 
-  // Discovery path: slug only → board page, then feed.
   {
     const seen = [];
     const opts = [];
@@ -254,37 +216,26 @@ try {
       fetchText: async (u, o) => {
         seen.push(u);
         opts.push(o);
-        // Compare the parsed hostname, not a substring of the URL. `u.includes(
-        // 'jobs.jobvite.com')` also matches https://evil.example.com/jobs.jobvite.com
-        // — CodeQL flags that shape (js/incomplete-url-substring-sanitization)
-        // wherever it appears, and it is right to even in a stub: a board
-        // response returned for a host that is not the board is exactly the
-        // confusion these tests exist to catch.
+        // Compare the hostname, so a stub never answers a look-alike URL.
         return new URL(u).hostname === 'jobs.jobvite.com' ? `companyEId: 'q6NaVfwI'` : XML;
       },
       fetchJson: async () => ({}),
     };
     const out = await jobvite.fetch({ name: 'Tyler', careers_url: 'https://jobs.jobvite.com/tylertech' }, ctx);
     eq('fetch() with only a slug makes two requests (board, then feed)', seen.length, 2);
-    // The board carries fr=true&nl=1 so branded tenants render
-    // the listing inline instead of 302ing to their own domain, which would
-    // take the companyEId out of reach before discovery could start.
+    // fr=true&nl=1 stops branded tenants redirecting away, which would hide the companyEId.
     eq('fetch() discovery hits the board with the un-redirect params',
       seen[0], 'https://jobs.jobvite.com/tylertech?fr=true&nl=1');
     eq('fetch() discovery then hits the feed with the scraped eId',
       seen[1], 'https://app.jobvite.com/CompanyJobs/Xml.aspx?c=q6NaVfwI');
     eq('fetch() discovery returns parsed jobs', out.length, 3);
 
-    // Pin the redirect mode on both requests. Three separate
-    // behaviours ride on these two values — a retired slug must fail loudly
-    // (board, 'error'), an empty board must read as [] rather than an error
-    // (feed, 'manual'), and neither may ever follow a redirect off-host. A test
-    // that only asserts the URLs lets any of that regress silently.
+    // The redirect modes carry behaviour: a retired slug fails loudly, an empty board reads as [],
+    // and neither request leaves the host.
     eq("fetch() board request pins redirect:'error'", opts[0]?.redirect, 'error');
     eq("fetch() feed request pins redirect:'manual'", opts[1]?.redirect, 'manual');
   }
 
-  // Discovery failure must name the fix rather than silently returning [].
   {
     const ctx = { fetchText: async () => '<html>no id</html>', fetchJson: async () => ({}) };
     let msg = '';
@@ -295,8 +246,6 @@ try {
       msg.includes('company_eid'), true);
   }
 
-  // ── Rate limiting ────────────────────────────────
-  // app.jobvite.com answers 429 Retry-After: 30 from the second request onward.
   {
     let calls = 0;
     const ctx = {
@@ -309,8 +258,6 @@ try {
     eq('fetch() asks once when the answer is a 429', calls, 1);
   }
 
-  // A 4xx that is not 429 is the server rejecting the request itself; retrying
-  // it just burns wall-clock on every scan.
   {
     let calls = 0;
     const ctx = {
@@ -331,12 +278,7 @@ try {
     eq('fetch() propagates a non-retryable 4xx', threw, true);
   }
 
-  // ── Empty board vs retired tenant ────────────────
-  // A tenant with no open positions does not get an empty <result/>; the feed
-  // 302s to NoJobs.htm. Zero vacancies is an answer, not a failure. Observed
-  // live on leovegas, whose board renders "There are currently no open jobs."
-  // and whose feed returns Location: NoJobs.htm — relative, hence resolved
-  // against the request URL rather than string-compared.
+  // A board with no open jobs does not send an empty result: the feed redirects to a relative NoJobs.htm.
   {
     const ctx = {
       fetchText: async () => {
@@ -352,11 +294,7 @@ try {
     eq('fetch() reads a NoJobs.htm feed redirect as an empty board', Array.isArray(out) && out.length === 0, true);
   }
 
-  // The inverse, and the reason the check above is scoped to one filename on one
-  // host: a slug that is no longer a Jobvite tenant also answers with a 3xx, and
-  // it means the opposite thing. Laundering it into "0 jobs today" would hide a
-  // dead portal entry behind a plausible-looking empty result — the exact silent
-  // failure this whole PR exists to remove.
+  // A retired slug also answers 3xx, and must not read as an empty board.
   {
     const ctx = {
       fetchText: async () => {
@@ -375,8 +313,6 @@ try {
     eq('fetch() still fails loudly for a retired tenant redirect', threw, true);
   }
 
-  // A redirect to NoJobs.htm on some OTHER host is not Jobvite saying the board
-  // is empty, and must not be read as one.
   {
     const ctx = {
       fetchText: async () => {

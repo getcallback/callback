@@ -1,7 +1,4 @@
-/**
- * Checks that what a model wrote is backed by what it was given. Each returns a sentence the
- * model can act on, or null.
- */
+/** Checks that what a model wrote is backed by what it was given. Each returns a sentence the model can act on, or null. */
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
 import { unmarked } from '../engine/posting-guard.mjs';
 import { extractSkills } from '../engine/skill-extract.mjs';
@@ -115,26 +112,22 @@ const EACH = '(?:a|per|each|every)';
 const SHORT_FORM = { seconds: '(?:s|secs?)', minutes: '(?:m|mins?)', hours: '(?:h|hrs?)', requests: '(?:req/s|rps|r/s)', queries: '(?:qps|q/s)' };
 const OTHER_LANGUAGE = /[^\x00-\x7f\p{P}\p{S}\p{Z}]|(?<!\p{L})(?:und|mit|auf|von|der|das|eine|pour|avec|des|les|une|dans|para|los|las|del|dos|das|voor|het|een|della|och|pro (?:jahr|monat|woche|tag|stunde|minute|sekunde))(?!\p{L})/iu;
 const ENGLISH = /\b(?:the|and|of|for|with|to|that|from)\b/i;
-/** Whether a line of their history is in another language than the page I write. */
+/** Whether a line of their history is in another language than English. */
 export const isForeign = (line) => OTHER_LANGUAGE.test(line) && !ENGLISH.test(line);
 /** Those lines. "Betreute 12.000 Kunden" shows no sign of its own, so among others that do, it is one of them. @param {string[]} lines */
 export const foreignLines = (lines) => { const many = lines.filter(isForeign).length > 1; return lines.filter((line) => (many ? !ENGLISH.test(line) : isForeign(line))); };
 /** "900.000" and "1,4" there are 900,000 and 1.4 here, and "0,912" is no thousand. */
 export const digitsOnly = (text) => text.replace(/(?<=(?<![\d.,])[1-9]\d{0,2}(?:[.,\u00a0\u202f ]\d{3})*)[.,\u00a0\u202f ](?=\d{3}(?!\d))/g, '').replace(/(?<=\d),(?=\d)/g, '.');
-/**
- * A history in another language has a word beside its number that the fact check cannot read: "900.000 Verträge" for "900,000 contracts".
- * The number decides here. Whether the English word is the right one is theirs to say, and every line of such a page goes to them for that.
- */
+/** The fact check cannot read the word beside a number in another language ("900.000 Verträge" for "900,000 contracts"), so the number decides, and every line of such a page goes to them to check. */
 const abroad = (claim, own) => {
   const [, n] = digitsOnly(claim).match(/^(\d+(?:\.\d+)?) \p{L}+$/u) ?? [];
   return Boolean(n) && foreignLines(own.split('\n')).some((line) => new RegExp(`(?<![\\d.])${n.replace('.', '\\.')}(?!\\.?\\d)`).test(digitsOnly(line)));
 };
 
 /**
- * The fact check compares the words around a number. So it doubts "20 people" where their history says "20-person
- * team", "14 a month" where it says "from 14 to 3 a month", "95 minutes" where it says "5 minutes against 95" or "95 min", "45 requests" where it says "45 req/s",
- * "84%" where it says "71 percent of the time, now it is 84",
- * "25 kg a day" where it says "40 kg a day, now 25 kg", "15 tickets" where it says "200 tickets a week, after this 15", and "12 people" in "12 languages that help people".
+ * The fact check compares the words around a number, so it doubts ones that are right: "20 people" for "20-person team", "14 a month" for "from 14 to 3 a month", "95 minutes" for "5 minutes against 95" or "95 min",
+ * "45 requests" for "45 req/s", "84%" for "71 percent of the time, now it is 84", "25 kg a day" for "40 kg a day, now 25 kg", "15 tickets" for "200 tickets a week, after this 15",
+ * and "12 people" in "12 languages that help people".
  */
 export function sameCount(claim, text, own) {
   if (abroad(claim, own)) return true;
@@ -311,16 +304,13 @@ function claimOver(sentence, own, around) {
   const why = !/\b(?:not|never)\b/i.test(line) && !theirs.some((one) => LEADER.test(one)) && ledNobody([line], works.map(({ work }) => work));
   return why ? { why, line: null } : null;
 }
-/**
- * Why a sentence in the first person may take more credit than their history gives, by the two rules above, or null. A letter says things in
- * its own words, so this can be wrong: it is for them to check, or for one more try, and never a reason to refuse. `around`: its paragraph.
- */
+/** Why a sentence in the first person may take more credit than their history gives, by the two rules above, or null. It can be wrong, so it is for them to check or for one more try, and never a reason to refuse. `around`: its paragraph. */
 export const tooMuchCredit = (sentence, own, around = sentence) => claimOver(sentence, own, around)?.why ?? null;
 /** A line of theirs as they wrote it, without its bullet, its bold, and my words around what they told me. */
 const asTheySaidIt = (line) => unlinked(line).replace(/^[-*#>\s]+/, '').replace(/^.*?Said by them[^:"]*:?\s*/, '').replaceAll('**', '').replace(/^["“]|["”]?[.!?]?["”]?$/g, '');
 /**
- * The sentences of a letter, an answer or a message that may take too much credit, for them to check, each with the line of theirs that says it otherwise.
- * One that no line of theirs comes near is only the sentence. @param {string} own what we know of them @param {(text: string) => string} [asMine] turns a text that speaks to them into their own words
+ * The sentences of a letter, an answer or a message that may take too much credit, each with the line of theirs that says it otherwise, or alone when no line comes near it.
+ * @param {string} own what we know of them @param {(text: string) => string} [asMine] turns a text that speaks to them into their own words
  */
 export const overclaims = (text, own, asMine = String) => String(text).split(/\n\s*\n/).flatMap((part) => sentences(part).flatMap((one) => {
   const [claim, over] = [one.replace(/[.!?]+$/, ''), claimOver(asMine(one), own, asMine(part))];
@@ -374,7 +364,6 @@ const YEARS_SAID = /(?<![\d.])(\d+(?:\.\d+)?)(\+?)[ -](?:years?|yrs?)\b/gi;
 const LEADING = new RegExp(`\\b${LEADS}\\b[^.;]{0,30}\\b${LED}\\b|\\b(?:people|team|engineering) (?:management|leadership|managers?|lead)\\b`, 'i');
 /** What somebody can have years of: each tool a text names, and leading people. */
 export const thingsIn = (text) => [...extractSkills(text), ...(LEADING.test(text) ? ['leading people'] : [])];
-/** The numbers of years a sentence gives. */
 export const yearsIn = (said) => [...inDigits(said).matchAll(YEARS_SAID)].map(([, n]) => Number(n));
 /** Whether for each of these things one sentence of theirs gives such a number of years with it. @param {(years: number) => boolean} fits */
 export function yearsGiven(things, own, fits) {
@@ -404,8 +393,7 @@ const I_AM = /^I(?:['’]\w+)?$/;
 export const withoutGaps = (text) => String(text).replace(/\[[^\]\n]*\]/g, '[]');
 
 /**
- * What a rule cannot settle in words about to go out under their name, for them to check: a tool, a name, a number in
- * words, an hour or a site that what we know of them does not have, and a passage in quotes that nobody gave us.
+ * What no rule can settle in words about to go out under their name, for them to check: a tool, a name, a number in words, an hour or a site that we do not know of them, and a quote that nobody gave us.
  * @param {string} own what we know of them @param {string | null} [given] what the web and the post say. Without it every sentence is about them.
  */
 export function toCheck(draft, own, given = null) {
@@ -457,10 +445,7 @@ export const sharedWords = (line, other, but = []) => {
 };
 /** A history in the parts its headings and bold lines make: one job, or one project of a job. */
 export const historyParts = (text) => String(text).split(/\n(?=#{1,6} |\*\*[^*\n]+\*\* *(?:\n|$))/);
-/**
- * Whether one of these parts holds every word of a sentence that says anything, and every number. Such a sentence brings lines about
- * the same work together, and there is nothing in it for a person to check.
- */
+/** Whether one of these parts holds every number of a sentence and every word that says anything. Such a sentence only brings lines about the same work together, so there is nothing in it to check. */
 export function inOnePart(sentence, parts) {
   const told = words(unlinked(sentence).replaceAll('**', '')).filter((word) => /\d/.test(word) || (word.length > 3 && !CARRIES.has(word)));
   return parts.some((part) => { const known = new Set(words(unlinked(part))); const starts = new Set([...known].map(start)); return told.every((word) => (/\d/.test(word) ? known.has(word) : starts.has(start(word)) || isKnown(known, word))); });
@@ -482,10 +467,7 @@ export const saysTheyDid = (sentence) => [...sentence.matchAll(/\b(?:I|[Ww]e)\s+
 /** Punctuation is code's job: a dash used as a pause becomes a comma. Ranges such as 2022–2024 stay. */
 export const plainPauses = (text) => String(text).replace(/(?<=\d)\s+–\s+(?=[₹$€£]?\d|(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.? \d{4}|[Pp]resent\b)/g, '–').replace(/\s+[—–]\s+|—/g, ', ');
 
-/**
- * An answer with its words written in full, and what in it only its writer can settle. A field that stands word for
- * word in what they were given is a copy, and stays: a quote, a choice on a form, a name. So does one named in `exact`.
- */
+/** An answer with its words written in full, and the short forms that only its writer can settle. A field copied word for word from what they were given stays (a quote, a choice on a form, a name), and so does one named in `exact`. */
 export function inFull(answer, given, exact = []) {
   const open = [];
   let source;
@@ -508,9 +490,8 @@ const mayBeNull = ({ type = [], anyOf = [] }) => type.includes('null') || anyOf.
 const isEmpty = (value) => value === null || value === '' || (typeof value === 'object' && Object.values(value).every(isEmpty));
 
 /**
- * An answer without those shapes: null where the schema allows it, no row at all in a list, and otherwise no words.
- * "None" and "-" are nothing only where null is allowed, because on a form they can be the answer. What `exact` names is
- * left alone, because in code [] is a value.
+ * An answer without those shapes: null where the schema allows it, no row at all in a list, and otherwise no words. "None" and "-" are nothing only where null is allowed, because on a form they can be the answer.
+ * What `exact` names is left alone, because in code [] is a value.
  */
 export function emptied(answer, schema, exact = []) {
   const read = (value, of = {}, key = '') => {

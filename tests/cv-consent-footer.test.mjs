@@ -1,15 +1,5 @@
-// tests/cv-consent-footer.test.mjs — the opt-in GDPR/RODO consent footer
-// ({{CONSENT}} placeholder + .cv-consent CSS) must behave the same way across
-// every shipped HTML CV template: present and escaped when set, byte-identical
-// to a pre-consent layout when absent.
-//
-// The empty-render defect this guards against is the one the local PoC shipped
-// before the empty-render fix: a stray horizontal line at the bottom of every
-// CV because the .cv-consent div carried a border-top even when its content
-// was empty. The :empty { display: none } rule closes that gap, and this suite
-// pins it down so a future template edit cannot silently reintroduce it.
-//
-// Mirrors the {{PHOTO}} opt-in slot pattern: absent ⇒ unchanged layout.
+// tests/cv-consent-footer.test.mjs: the optional consent footer in every HTML CV template. When empty it
+// must be hidden, or its border-top shows as a stray line.
 import { readFileSync, mkdtempSync, writeFileSync } from 'fs';
 import { execFileSync } from 'child_process';
 import { tmpdir } from 'os';
@@ -25,8 +15,7 @@ const TEMPLATES = [
 
 const CONSENT_TEXT = 'I consent to the processing of my personal data for recruitment purposes (GDPR Art. 6(1)(a)).';
 
-// Minimal payload — every optional section populated so stripEmptySections is
-// a no-op and the consent assertions are not entangled with section stripping.
+// Every optional section is filled, so nothing is stripped.
 const PAYLOAD = {
   lang: 'en',
   page_format: 'a4',
@@ -51,15 +40,13 @@ const inputWithout = join(dir, 'payload-without.json');
 const inputBlank = join(dir, 'payload-blank.json');
 writeFileSync(inputWith, JSON.stringify({ ...PAYLOAD, consent: CONSENT_TEXT }));
 writeFileSync(inputWithout, JSON.stringify(PAYLOAD));
-// Nonbreaking space only — blank after trim() must render as absent, or the
-// :empty guard cannot hide a div holding whitespace.
+// Only a nonbreaking space, which must count as absent.
 writeFileSync(inputBlank, JSON.stringify({ ...PAYLOAD, consent: '\u00A0' }));
 
 for (const { file, label } of TEMPLATES) {
   const path = join(ROOT, file);
   const html = readFileSync(path, 'utf-8');
 
-  // (a) Template carries the placeholder and the CSS rule.
   if (html.includes('{{CONSENT}}')) pass(`${label}: template carries {{CONSENT}} placeholder`);
   else fail(`${label}: template is missing {{CONSENT}} placeholder`);
 
@@ -72,7 +59,6 @@ for (const { file, label } of TEMPLATES) {
     fail(`${label}: template is missing .cv-consent:empty { display: none } guard — empty consent will render a stray border-top`);
   }
 
-  // (b) Rendering WITH consent escapes the text and emits it inside the div.
   const outputWith = join(dir, `${label}-with.html`);
   try {
     execFileSync(NODE, ['engine/build-cv-html.mjs', inputWith, outputWith, path], { cwd: ROOT, encoding: 'utf-8' });
@@ -83,7 +69,6 @@ for (const { file, label } of TEMPLATES) {
     if (rendered.includes(CONSENT_TEXT)) pass(`${label}: consent text reaches the rendered output`);
     else fail(`${label}: consent text is missing from the rendered output`);
 
-    // HTML escaping: a payload with <script> must not inject a tag.
     const xssPayload = JSON.stringify({ ...PAYLOAD, consent: '<script>alert(1)</script>' });
     const xssInput = join(dir, `${label}-xss.json`);
     writeFileSync(xssInput, xssPayload);
@@ -99,9 +84,7 @@ for (const { file, label } of TEMPLATES) {
     fail(`${label}: build-cv-html.mjs crashed on WITH-consent render — ${e.message}`);
   }
 
-  // (c) Rendering WITHOUT consent: the div is present but empty, and the
-  // :empty CSS rule hides it. The rendered HTML must contain the empty div
-  // (so the CSS can target it) but must NOT contain any consent text.
+  // (c) Without consent the div is there, empty, so CSS can hide it.
   const outputWithout = join(dir, `${label}-without.html`);
   try {
     execFileSync(NODE, ['engine/build-cv-html.mjs', inputWithout, outputWithout, path], { cwd: ROOT, encoding: 'utf-8' });
@@ -118,9 +101,6 @@ for (const { file, label } of TEMPLATES) {
     fail(`${label}: build-cv-html.mjs crashed on WITHOUT-consent render — ${e.message}`);
   }
 
-  // (c2) Blank-after-trim consent (a lone nonbreaking space) must normalize to
-  // absent before escaping, so the :empty guard hides the div instead of
-  // leaving a bordered footer with no text.
   const outputBlank = join(dir, `${label}-blank.html`);
   try {
     execFileSync(NODE, ['engine/build-cv-html.mjs', inputBlank, outputBlank, path], { cwd: ROOT, encoding: 'utf-8' });
@@ -134,8 +114,7 @@ for (const { file, label } of TEMPLATES) {
     fail(`${label}: build-cv-html.mjs crashed on blank-consent render — ${e.message}`);
   }
 
-  // (d) The consent div survives an all-empty section strip and the closing
-  // </body></html> skeleton is intact. The strip must not eat the footer.
+  // (d) Stripping all empty sections must not eat the footer.
   const EMPTY = { competencies: [], experience: [], projects: [], education: [], certifications: [], awards: [], interests: [], skills: [] };
   const stripped = stripEmptySections(html, EMPTY);
   if (stripped.includes('{{CONSENT}}')) pass(`${label}: consent div survives an all-empty section strip`);

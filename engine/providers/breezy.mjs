@@ -1,25 +1,17 @@
 // @ts-check
 /** @typedef {import('./_types.js').Provider} Provider */
 
-// Breezy HR provider — hits the public per-tenant board feed.
-// Auto-detects from careers_url pattern `https://<tenant>.breezy.hr[/...]`.
-// Per-tenant subdomains are the variable part, so SSRF defence uses a regex
-// match on `<safe-tenant>.breezy.hr` rather than a static allowlist (same
-// approach as the recruitee provider).
-//
-// Breezy boards expose every published position as a public JSON array at
-// `<tenant>.breezy.hr/json` — title, absolute url, location, and a published
-// date, all in the list payload at zero token cost (no per-job request, so the
-// scanner stays zero-token). Breezy's authenticated REST API (api.breezy.hr) is
-// intentionally NOT used; only the public board feed.
+// Breezy HR, the board of one employer at https://<tenant>.breezy.hr. No sign-in.
+//   GET https://<tenant>.breezy.hr/json
+//   [{ name, url, published_date?, location: { name?, city?, state?, country?: { name }, is_remote?,
+//      remote_details?: { value, label } } }]: every open position in one answer.
 
 const BREEZY_HOST_RE = /^[a-z0-9][a-z0-9-]*\.breezy\.hr$/;
 
 const assertBreezyUrl = (/** @type {string} */ url) => assertTrustedUrl(url, 'breezy', (host) => BREEZY_HOST_RE.test(host), '<tenant>.breezy.hr');
 
 /**
- * Resolve the tenant origin (`https://<tenant>.breezy.hr`) from an entry.
- * Honours an explicit `api:` URL, else parses `careers_url`.
+ * `api` wins over `careers_url`.
  * @param {import('./_types.js').PortalEntry} entry
  * @returns {string | null}
  */
@@ -55,29 +47,17 @@ export default {
     if (!origin) throw new Error(`breezy: cannot derive API URL for ${entry.name}`);
     const apiUrl = `${origin}/json`;
     assertBreezyUrl(apiUrl);
-    // redirect:'error' + the host check above keep the final hostname pinned to
-    // the tenant — a server-side redirect cannot bounce us off-domain (SSRF).
     const json = /** @type {any} */ (await ctx.fetchJson(apiUrl, { redirect: 'error' }));
     return parseBreezyResponse(json, entry.name);
   },
 };
 
-/**
- * Whole-word, case-insensitive containment (same check as recruitee's
- * containsWholeWord), so "Niger, Sokoto, NG" is seen to already name "NG".
- * @param {string} text
- * @param {string} word
- */
 import { hasWholeWord as containsWholeWord } from './_country.mjs';
 import { toEpochMs } from './_dates.mjs';
 import { assertTrustedUrl } from './_safe-url.mjs';
 
 /**
- * Append `country` to a ready-made location name that does not already name it.
- * Breezy's `location.name` is often just "Seattle, WA" while `country.name`
- * carries the country — reading only the name hid it from location_filter, so
- * a US-only posting slipped past a "United States" block entry (the reverse
- * face of the Ashby primary-location bug fixed in engine/providers/ashby.mjs).
+ * `location.name` is often only "Seattle, WA". Without the country a filter on "United States" does not see the job.
  * @param {string} name
  * @param {unknown} country
  */
@@ -87,36 +67,15 @@ function withCountry(name, country) {
 }
 
 /**
- * Parse a Breezy `<tenant>.breezy.hr/json` response. Exported for unit tests.
- *
- * Breezy returns a top-level array of positions:
- *   [{ name, url, published_date?,
- *      location: { name?, city?, state?, country?: { name }, is_remote?,
- *                  remote_details?: { value, label } } }]
- *
- * - url: Breezy supplies an absolute posting URL on the tenant domain
- *   (`https://<tenant>.breezy.hr/p/<id>-<slug>`); it is the Job contract's dedup
- *   key. The per-offer URL is display-only (recorded in the pipeline/history,
- *   never server-fetched here), so it is not host-locked — only a well-formed
- *   `https:` URL is required; rows without one are dropped.
- * - location: prefer the ready-made `location.name` (with `country.name`
- *   appended when the name does not already contain it); else assemble from
- *   city / state / country.name. The work model is appended unless the place
- *   already says it: "Hybrid" when `location.remote_details.value` is "hybrid",
- *   else "Remote" when `is_remote` is truthy. Live boards set `is_remote` on a
- *   hybrid position too, and give the work model in `remote_details.value`
- *   ("remote", "remote-location" or "hybrid"; checked 2026-11-26).
- * - postedAt: parsed from the ISO `published_date` when present and valid — Breezy
- *   gives it for free in the list payload, so recency consumers can use it.
+ * `is_remote` is true for a hybrid position too, so `remote_details.value` ("remote", "remote-location", "hybrid") is asked
+ * first. `url` is stored and never requested here, so any https address will do.
  *
  * @param {any} json
  * @param {string} companyName
  * @returns {Array<{title: string, url: string, company: string, location: string, postedAt?: number}>}
  */
 export function parseBreezyResponse(json, companyName) {
-  // [] is an empty board. Any other body ({}, { error }, a bare string) is a
-  // changed or failing API and must not read as a board with no open roles
-  // (ADDING_A_PROVIDER.md, "Defensive parsing").
+  // [] is an empty board. Anything else is a changed or failing API.
   if (!Array.isArray(json)) {
     const got = json && typeof json === 'object' ? Object.keys(json).join(', ') : json === null ? 'null' : typeof json;
     throw new Error(`breezy: unexpected response for ${companyName} — expected an array of positions, got: [${got}]`);
@@ -126,8 +85,6 @@ export function parseBreezyResponse(json, companyName) {
   for (const j of rows) {
     if (!j || !j.name) continue;
 
-    // Resolve the posting URL (dedup key). Require a well-formed https: URL;
-    // a non-https or malformed/missing URL drops the row.
     let url = '';
     const rawUrl = typeof j.url === 'string' ? j.url : '';
     if (rawUrl) {

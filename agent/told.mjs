@@ -1,7 +1,4 @@
-/**
- * Every answer they gave, wherever they gave it: the first meeting, the talk about their work, a form and a practice.
- * Whoever wants to ask them something looks here first, so nobody has to say a thing twice.
- */
+/** Every answer they gave, wherever they gave it: the first meeting, the talk about their work, a form and a practice. Whoever wants to ask them something looks here first, so nobody has to say a thing twice. */
 import path from 'node:path';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
 import { asksPresentPay, sensitiveCategory } from '../web/src/lib/apply/sensitive-questions.mjs';
@@ -18,10 +15,7 @@ const ABOUT_THEM = /^(?:fact|study|line|skill|result|proof|talk)$/;
 const PRACTISED = 30;
 const LONG = 900;
 
-/**
- * What they said where the files about them do not have it, one answer a line. Without the pay they keep private, and without who they are, which stays on the form.
- * `practice`: with what they said there.
- */
+/** What they said where the files about them do not have it, one answer a line. Without the pay they keep private, and without who they are, which stays on the form. `practice`: with what they said there. */
 export function toldElsewhere(root = getCallbackRoot(), { practice = false, stories: kept = true } = {}) {
   const files = history(root);
   const known = flat(inFiles(root));
@@ -48,10 +42,7 @@ export const everythingTold = (root = getCallbackRoot(), { practice = true } = {
 /** The same without my questions and without what they keep out, because no fact about them comes from either. Only after a plain "Yes" is the question itself what they said, and "3" says how many years only with the question that asked for them. */
 export const theirWords = (told) => told.replace(/^## Claims To Keep Out\n[\s\S]*?(?=^#{1,2} |^<|(?![\s\S]))/gm, '').replace(/^(\W*|- .+?: )Asked "(How many years\b[^"\d]*)" (?:Said by them on \S+ )?"([1-9][\d.]*)\+?(?: years?)?\.?"$/gim, '$1$3 years: $2').replace(/^(?:Asked:|- Not true of them:) .*$/gm, '').replace(/^(\W*|- .+?: )Asked ".*?" (?!"Yes\b[^"]{0,20}"$)(?=Said by them|")/gm, '$1');
 
-/**
- * Their history and all they told me since, wherever that was: what every step knows about them, and what every claim about them is checked against.
- * A fact is good everywhere or nowhere. `stories`: false for a step that has the saved stories beside it.
- */
+/** Their history and all they told me since: what every step knows about them, and what every claim about them is checked against. A fact is good everywhere or nowhere. `stories`: false for a step that has the saved stories beside it. */
 export function knownOf(root = getCallbackRoot(), { stories = true } = {}) {
   const told = toldElsewhere(root, { stories });
   const untrue = untrueLines(root).map(({ line, instead }) => `- Not true of them: "${line}"${instead ? ` What is true: "${instead}"` : ''}`).join('\n');

@@ -51,10 +51,7 @@ test('US states still rescue City, ST and City, ST, Country forms', () => {
   assert.equal(usBlock('Dublin, D, IE'), false);
 });
 
-// A work mode after the country slot (", Remote", ", Hybrid", " (Remote)",
-// " - Remote") hid the slot: "Bengaluru, Karnataka, IN, Remote" read IN as
-// Indiana and beat block again. SmartRecruiters appends ", Hybrid" itself and
-// prints the country code in lower case.
+// A trailing work mode would hide the slot, and IN would read as Indiana. SmartRecruiters appends ", Hybrid".
 test('a work mode after the country slot does not hide it', () => {
   for (const location of [
     'Bengaluru, Karnataka, IN, Remote',
@@ -70,7 +67,6 @@ test('a work mode after the country slot does not hide it', () => {
   ]) {
     assert.equal(filter(location), false, `${location} stays blocked`);
   }
-  // block: [remote] rejects every one of these unless a US state wins.
   const remoteBlocked = buildLocationFilter({ always_allow: ['united states'], block: ['remote', 'hybrid'] });
   for (const location of ['Dublin, OH, Remote', 'LA, CA, Remote', 'Austin TX, US, Remote', 'Austin, TX, US (Remote)', 'Brooklyn, NY, NY, Hybrid', 'Columbus, OH - Remote']) {
     assert.equal(remoteBlocked(location), true, `${location} keeps its state`);
@@ -80,10 +76,7 @@ test('a work mode after the country slot does not hide it', () => {
   }
 });
 
-// The home check behind a Remote allow token or a remote title read the
-// region and country codes of "City, Region, CC" as US states: CA, DE, IN,
-// and MD in "Madrid, MD, ES". A US list with a Remote token therefore let in
-// Canadian, German, Indian and Spanish postings it never named.
+// In "City, Region, CC", codes like CA, DE, IN and MD are not US states.
 test('a foreign country slot is outside a US home', () => {
   const usRemote = buildLocationFilter({
     always_allow: ['United States', 'New York'],
@@ -107,7 +100,6 @@ test('a foreign country slot is outside a US home', () => {
   for (const location of ['LA, CA', 'Dublin, OH, Remote', 'Austin TX, US', 'Baltimore, MD, US']) {
     assert.equal(namesPlaceOutsideHome(location, home), false, location);
   }
-  // The same place is home for its own country.
   assert.equal(namesPlaceOutsideHome('Toronto, ON, CA', homeCountryCodes(['Canada'])), false);
   assert.equal(namesPlaceOutsideHome('Madrid, MD, ES', homeCountryCodes(['Spain'])), false);
 });
@@ -122,8 +114,6 @@ test('countrySlot reads the country code that ends a place', () => {
   }
 });
 
-// A work mode before the place is no part of it, and a foreign slot hides only
-// itself and its region: the US places beside it keep their state.
 test('a foreign slot does not take a US state written beside it', () => {
   const home = homeCountryCodes(['United States']);
   const usRemote = buildLocationFilter({ always_allow: ['United States'], allow: ['Remote', 'United States', 'USA'] });
@@ -146,9 +136,6 @@ test('a foreign slot does not take a US state written beside it', () => {
   }
 });
 
-// An unassigned code is still a slot unless it is a US state code; places joined
-// by "or" are read one by one; a slotted city is no other country's city; and a
-// work mode inside the region part does not keep the region as a US state.
 test('a slot stays authoritative beside alternatives, unassigned codes and work modes', () => {
   const modena = buildLocationFilter({ always_allow: ['United States'], block: ['Modena'] });
   assert.equal(modena('Modena, MO, EU'), false, 'MO before an EU slot is no Missouri');
@@ -167,8 +154,6 @@ test('a slot stays authoritative beside alternatives, unassigned codes and work 
   assert.equal(countrySlot('Arlington, VA, DC'), null, 'DC is no country');
 });
 
-// A slot that resolves to no country keeps its city's evidence, and a resolved
-// slot rules out only its own address, not a place before a spaced dash.
 test('a slot rules out only the city it ends, and only when it names a country', () => {
   const us = homeCountryCodes(['United States']);
   assert.equal(namesPlaceOutsideHome('Berlin, BE, EU', us), true, 'Berlin still names Germany');

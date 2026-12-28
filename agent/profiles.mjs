@@ -1,7 +1,4 @@
-/**
- * Their profiles on other sites, written from the approved CV and nothing else. The person pastes each text in:
- * I never open those sites for them.
- */
+/** Their profiles on other sites, written from the approved CV and nothing else. The person pastes each text in: I never open those sites for them. */
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';

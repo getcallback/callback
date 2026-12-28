@@ -1,14 +1,4 @@
-// tests/browser-launch.test.mjs — which Chromium-family browser gets launched.
-//
-// engine/lib/browser-launch.mjs is the one resolver every launch site shares. It keeps
-// PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH as the explicit override (the variable the
-// PDF path already used) and adds two things: the data-root .env is read, since
-// most commands never load it, and an installed browser can be auto-detected
-// when CALLBACK_BROWSER_AUTODETECT is on.
-//
-// The load-bearing assertion is the negative control: with nothing configured
-// the launch options come back unchanged, so the bundled Chromium is launched
-// exactly as before and no existing user sees a behavior change.
+// The one browser resolver. With nothing configured the launch options must come back unchanged.
 import { pass, fail } from './helpers.mjs';
 import { mkdtempSync, readFileSync, readdirSync, writeFileSync, rmSync } from 'fs';
 import { tmpdir } from 'os';
@@ -26,8 +16,6 @@ import {
 
 console.log('\nlib/browser-launch.mjs — browser executable resolution');
 
-// generate-pdf keeps its existing launchChromium export, but its executable
-// choice must come from the shared resolver rather than a second env-only path.
 const generatePdfSource = readFileSync(new URL('../engine/generate-pdf.mjs', import.meta.url), 'utf8');
 if (/import\s*\{[^}]*\bbrowserLaunchOptions\b[^}]*\}\s*from\s*['"]\.\/lib\/browser-launch\.mjs['"]/.test(generatePdfSource)
     && /export\s+async\s+function\s+launchChromium\b/.test(generatePdfSource)
@@ -39,11 +27,7 @@ if (/import\s*\{[^}]*\bbrowserLaunchOptions\b[^}]*\}\s*from\s*['"]\.\/lib\/brows
   fail('generate-pdf launchChromium is not backed by the data-root-aware shared browser resolver');
 }
 
-// Several suites run a copied generate-pdf.mjs in an isolated directory. A
-// new static import must travel with every one of those fixtures; otherwise the
-// whole cross-platform CI matrix fails at module load time. Discover the
-// fixtures from their copy operations so a newly added sandbox joins this
-// contract automatically instead of relying on another hand-maintained list.
+// Copied generate-pdf.mjs fixtures need every new import: found by their copy lines, not by a list.
 const fixtureWithoutBrowserHelper = [];
 for (const entry of readdirSync(new URL('.', import.meta.url), { withFileTypes: true })) {
   if (!entry.isFile() || !entry.name.endsWith('.mjs')) continue;
@@ -68,9 +52,7 @@ const SAVED = Object.fromEntries(
   [EXE, AUTO, SANDBOX_ENV, 'CALLBACK_ROOT', 'CALLBACK_DATA_DIR'].map(k => [k, process.env[k]]),
 );
 
-// Each case starts from a known environment: the data root points at a temp dir
-// so no stray .env is read, and absent keys are deleted rather than emptied
-// (an empty shell value means "off" and would not fall through to .env).
+// Keys are deleted, not emptied: an empty shell value means "off" and does not fall through to .env.
 function setEnv({ exe, auto, sandbox, root }) {
   if (exe === undefined) delete process.env[EXE]; else process.env[EXE] = exe;
   if (auto === undefined) delete process.env[AUTO]; else process.env[AUTO] = auto;
@@ -91,14 +73,12 @@ const emptyRoot = mkdtempSync(join(tmpdir(), 'co-browser-empty-'));
 const envRoot = mkdtempSync(join(tmpdir(), 'co-browser-env-'));
 const relativeEnvRoot = mkdtempSync(join(tmpdir(), 'co-browser-relative-env-'));
 const sandboxOffRoot = mkdtempSync(join(tmpdir(), 'co-browser-sandbox-off-'));
-// No trailing newline: Node 22.13's parser needs the resolver to normalize one
-// or it retains the inline comment as part of the executable path.
+// No trailing newline: Node 22.13 would keep the inline comment unless the resolver adds one.
 writeFileSync(join(envRoot, '.env'), `${EXE}=/opt/fromenvfile/browser # browser override`);
 writeFileSync(join(relativeEnvRoot, '.env'), `${EXE}=browsers/brave\n`);
 writeFileSync(join(sandboxOffRoot, '.env'), `${SANDBOX_ENV}=off\n`);
 
 try {
-  // Negative control: nothing configured -> bundled Chromium, options untouched.
   setEnv({ root: emptyRoot });
   const none = resolveBrowserExecutable();
   const noneBase = { headless: true };
@@ -109,7 +89,6 @@ try {
     fail(`expected an unchanged default: ${JSON.stringify(none)} / ${JSON.stringify(noneOpts)}`);
   }
 
-  // The explicit override wins and is injected verbatim.
   setEnv({ exe: '/opt/custom/brave', root: emptyRoot });
   const envWins = resolveBrowserExecutable();
   const envOpts = browserLaunchOptions({ headless: true });
@@ -120,14 +99,10 @@ try {
     fail(`explicit override should win: ${JSON.stringify(envWins)} / ${JSON.stringify(envOpts)}`);
   }
 
-  // Whitespace is not a path: it reads as unset.
   setEnv({ exe: '   ', root: emptyRoot });
   if (resolveBrowserExecutable() === null) pass('a whitespace-only override reads as unset');
   else fail(`whitespace override should be unset: ${JSON.stringify(resolveBrowserExecutable())}`);
 
-  // The data-root .env supplies it when the shell does not — the reason this
-  // resolver exists rather than a bare process.env read. Inline comments are
-  // stripped by Node's built-in .env parser.
   setEnv({ root: envRoot });
   const fromFile = resolveBrowserExecutable();
   if (fromFile?.path === '/opt/fromenvfile/browser' && fromFile.source === 'env') {
@@ -136,9 +111,6 @@ try {
     fail(`.env override should be read: ${JSON.stringify(fromFile)}`);
   }
 
-  // generate-pdf can work on a folder other than the process-wide data root.
-  // That explicit root must control both the resolver
-  // result and the launch options, without mutating CALLBACK_ROOT.
   setEnv({ root: emptyRoot });
   const fromTarget = resolveBrowserExecutable({ projectRoot: envRoot });
   const targetOpts = browserLaunchOptions({ headless: true }, { projectRoot: envRoot });
@@ -149,9 +121,7 @@ try {
     fail(`explicit project root ignored: ${JSON.stringify(fromTarget)} / ${JSON.stringify(targetOpts)}`);
   }
 
-  // A relative path in .env belongs to the data root, not to whichever cwd
-  // launched the command. A shell export keeps the historical cwd-relative
-  // behavior because it is already explicit process configuration.
+  // A relative path in .env belongs to the data root; one from the shell stays relative to the cwd.
   setEnv({ root: relativeEnvRoot });
   const relativeFromFile = resolveBrowserExecutable();
   setEnv({ exe: 'browsers/brave', root: relativeEnvRoot });
@@ -163,9 +133,7 @@ try {
     fail(`relative executable path resolution is wrong: ${JSON.stringify(relativeFromFile)} / ${JSON.stringify(relativeFromShell)}`);
   }
 
-  // scan.mjs loads DATA_ROOT/.env before it needs a browser.
-  // Passing the shell as it was before that makes the resolver re-read the file,
-  // retaining the path's origin instead of misclassifying it as a shell value.
+  // scan.mjs loads .env first: given the shell as it was before, the resolver still knows the path's origin.
   setEnv({ exe: 'browsers/brave', root: relativeEnvRoot });
   const fromLoadedEnv = resolveBrowserExecutable({
     projectRoot: relativeEnvRoot,
@@ -177,7 +145,6 @@ try {
     fail(`the path from a loaded .env lost its file origin: ${JSON.stringify(fromLoadedEnv)}`);
   }
 
-  // A shell variable that is present but empty switches off what .env sets.
   process.env[EXE] = '';
   process.env.CALLBACK_ROOT = envRoot;
   __resetBrowserLaunchCacheForTest();
@@ -187,7 +154,6 @@ try {
     fail(`empty shell var should disable .env: ${JSON.stringify(resolveBrowserExecutable())}`);
   }
 
-  // A caller that already picked a browser is never second-guessed.
   setEnv({ exe: '/opt/custom/brave', root: emptyRoot });
   const preset = browserLaunchOptions({ headless: true, executablePath: '/already/set' });
   const channel = browserLaunchOptions({ headless: true, channel: 'chrome' });
@@ -198,7 +164,6 @@ try {
     fail(`caller choice overridden: ${JSON.stringify(preset)} / ${JSON.stringify(channel)}`);
   }
 
-  // A page this project does not control: the installed Chrome and the sandbox.
   // Everything goes through the probe seam, so no result depends on this machine.
   const CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
   const onMac = { platform: 'darwin', pathExists: candidate => candidate === CHROME, browsersPath: '' };
@@ -217,7 +182,6 @@ try {
     fail(`local content options changed: ${JSON.stringify(localPage)}`);
   }
 
-  // No Chrome: the bundled Chromium, still with the sandbox.
   const noChrome = browserLaunchOptions({ headless: true }, { ...onMac, pathExists: () => false });
   if (!('executablePath' in noChrome) && noChrome.chromiumSandbox === true) {
     pass('no Chrome installed -> the bundled Chromium, with the sandbox on');
@@ -225,13 +189,11 @@ try {
     fail(`no-Chrome fallback is wrong: ${JSON.stringify(noChrome)}`);
   }
 
-  // PLAYWRIGHT_BROWSERS_PATH keeps Playwright's browsers (Docker, the NixOS flake).
   if (remotePageBrowser({ ...onMac, browsersPath: '/nix/store/browsers' }) === null) {
     pass('an explicit PLAYWRIGHT_BROWSERS_PATH keeps Playwright\'s browsers');
   } else {
     fail('PLAYWRIGHT_BROWSERS_PATH should keep Playwright\'s browsers');
   }
-  // Read from the real environment: scan.mjs passes a snapshot without it as processEnv.
   const savedBrowsersPath = process.env.PLAYWRIGHT_BROWSERS_PATH;
   process.env.PLAYWRIGHT_BROWSERS_PATH = '/nix/store/browsers';
   const fromRealEnv = remotePageBrowser({ platform: 'darwin', pathExists: onMac.pathExists, processEnv: {} });
@@ -240,8 +202,6 @@ try {
   if (fromRealEnv === null) pass('PLAYWRIGHT_BROWSERS_PATH is read from process.env, not the snapshot');
   else fail(`PLAYWRIGHT_BROWSERS_PATH ignored with a snapshot: ${JSON.stringify(fromRealEnv)}`);
 
-  // Precedence: the explicit settings and the caller beat the system Chrome,
-  // and every one of them still gets the sandbox.
   setEnv({ exe: '/opt/custom/brave', root: emptyRoot });
   const configured = browserLaunchOptions({ headless: true }, onMac);
   if (configured.executablePath === '/opt/custom/brave' && configured.chromiumSandbox === true) {
@@ -264,7 +224,6 @@ try {
     fail('a caller\'s explicit chromiumSandbox was overridden');
   }
 
-  // Each platform's Chrome locations, including a per-user install on macOS.
   const chromeOn = (platform, path, extra = {}) => remotePageBrowser({ platform, pathExists: c => c === path, browsersPath: '', ...extra })?.path === path;
   if (chromeOn('linux', '/opt/google/chrome/chrome') && chromeOn('linux', '/usr/bin/google-chrome-stable')
       && chromeOn('darwin', '/var/home/a/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', { homeDir: '/var/home/a' })) {
@@ -273,8 +232,6 @@ try {
     fail('Chrome install locations are wrong');
   }
 
-  // The sandbox on Linux: on where a user namespace can be created, off for root
-  // and where that fails, and macOS never needs the check.
   const spawnWith = (status) => {
     const calls = [];
     const spawn = (cmd, args) => { calls.push([cmd, ...args].join(' ')); return { status }; };
@@ -309,8 +266,6 @@ try {
   } else {
     fail(`macOS sandbox: ${JSON.stringify(onDarwin)}`);
   }
-  // Google Chrome's setuid helper: /usr/bin/google-chrome resolves into
-  // /opt/google/chrome, where chrome-sandbox sits. Every file lookup is a seam.
   const helperAt = (mode, uid = 0) => {
     const looked = [];
     return {
@@ -369,15 +324,12 @@ try {
     fail(`Ubuntu with Chrome: ${JSON.stringify(ubuntuChrome)}`);
   }
 
-  // One probe per process for the real spawn; the seam keys the cache.
   const counted = spawnWith(0);
   chromiumSandboxStatus({ ...linuxUser, spawn: counted.spawn });
   chromiumSandboxStatus({ ...linuxUser, spawn: counted.spawn });
   if (counted.calls.length === 1) pass('Linux: the namespace probe runs once per spawn function');
   else fail(`Linux probe ran ${counted.calls.length} times`);
 
-  // The opt-out: off everywhere, from the shell or the data-root .env, and
-  // nothing else turns the sandbox off.
   setEnv({ sandbox: 'off', root: emptyRoot });
   const offOnMac = browserLaunchOptions({ headless: true }, onMac);
   const offOnLinux = chromiumSandboxStatus({ ...linuxUser, spawn: linuxOk.spawn });
@@ -401,7 +353,6 @@ try {
     fail(`${SANDBOX_ENV} misread: ${JSON.stringify(emptyShellWins)} / ${JSON.stringify(onValue)}`);
   }
 
-  // Auto-detect is opt-in: off by default even when a browser is installed.
   setEnv({ root: emptyRoot });
   if (resolveBrowserExecutable() === null) {
     pass('auto-detect stays off unless explicitly enabled');
@@ -409,8 +360,6 @@ try {
     fail(`auto-detect must be opt-in: ${JSON.stringify(resolveBrowserExecutable())}`);
   }
 
-  // Auto-detection's success path is deterministic: simulate a machine where
-  // only Brave exists instead of depending on the CI host's installed apps.
   setEnv({ auto: 'true', root: emptyRoot });
   const bravePath = '/Applications/Brave Browser.app/Contents/MacOS/Brave Browser';
   const auto = resolveBrowserExecutable({
@@ -440,7 +389,6 @@ try {
   rmSync(sandboxOffRoot, { recursive: true, force: true });
 }
 
-// CALLBACK_BROWSER_WINDOW_POSITION places headed windows on another display.
 {
   const POS = 'CALLBACK_BROWSER_WINDOW_POSITION';
   const root = mkdtempSync(join(tmpdir(), 'co-winpos-'));

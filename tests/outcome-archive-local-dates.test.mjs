@@ -1,37 +1,5 @@
-// tests/outcome-archive-local-dates.test.mjs — the outcome and archival path
-// dates records by the user's calendar, not by UTC's.
-//
-// engine/lib/local-today.mjs exists because "what day is it" has a wrong answer:
-// `new Date().toISOString().slice(0, 10)` is the UTC day, so west of Greenwich
-// an evening run answers with TOMORROW. An earlier change fixed followup-seed, another
-// set-status, an earlier change the gates, and outcome.mjs's today() has since been
-// converted too. archive-posting.mjs was in none of those sweeps and still read
-// the UTC day.
-//
-// outcome.mjs is covered here as a GUARD rather than a fix. It is the script that
-// shows why the rule matters: it writes its journal with today() and, in the same
-// invocation, spawns set-status.mjs, which stamps data/status-log.tsv with
-// localToday(). If today() ever went back to UTC, one event would again produce
-// two records a day apart -- so the agreement between those two files is worth an
-// assertion even though both sides are correct today.
-//
-// ── How these assertions avoid the trap that hid the bug ────────────────────
-//
-// The window where the UTC day and the local day disagree covers only part of
-// the UTC day, so a test that reads the wall clock passes for most of the day
-// whether the fix is present or not. tests/local-today-gates.test.mjs solves
-// that by pinning a frozen instant into a `node -e` child, which works when the
-// thing under test is an EXPORT. Two of these three are only reachable through
-// their CLI, and freezing a CLI's clock needs either a --import preload (Node
-// 18.19+, above the `>=18` floor this was written against) or an argv[1]-rewriting launcher, which
-// tests/main-guard-convention.test.mjs gates behind a named exemption.
-//
-// So: run the same command in TWO timezones 25 hours apart. Pacific/Kiritimati
-// is UTC+14 and Pacific/Midway is UTC-11, and two local times 25 hours apart
-// cannot share a calendar date -- at any instant, on any day of the year. A
-// UTC-derived date is identical in both runs; a local one cannot be. The
-// assertion therefore discriminates at every hour of the day, with no frozen
-// clock and no wall-clock literal to go stale.
+// Outcomes and captures are dated by the local day, not the UTC day.
+// Each command runs in two time zones 25 hours apart, which never share a date. So no clock is frozen.
 
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, existsSync, rmSync } from 'fs';
 import { tmpdir } from 'os';
@@ -40,18 +8,11 @@ import { execFileSync } from 'child_process';
 import { pass, fail, ROOT, NODE } from './helpers.mjs';
 console.log('\noutcome + archival path — dates follow the local calendar');
 
-// 25 hours apart, so never the same calendar day.
 const EAST = 'Pacific/Kiritimati';   // UTC+14
 const WEST = 'Pacific/Midway';       // UTC-11
 
 /**
- * The calendar day in `tz`, computed independently of the code under test.
- *
- * Assembled from formatToParts() rather than from a formatted string. `en-CA`
- * renders ISO order on the ICU builds this suite has run on, but that is a
- * locale-data detail, not a guarantee — a build that renders MM/DD/YYYY would
- * make every comparison below fail while the code under test was correct, which
- * is the worst way for a test to be wrong.
+ * Uses formatToParts(), since the order a locale prints depends on the ICU build.
  *
  * @param {string} tz - IANA zone.
  * @param {Date} [at] - Instant to read; defaults to now.
@@ -66,15 +27,7 @@ function dayIn(tz, at = new Date()) {
 }
 
 /**
- * Run `fn`, and report which local days in `tz` the call spanned.
- *
- * A child spawned just before local midnight finishes after it, so a single
- * dayIn() read taken afterwards can name a different day than the one the child
- * saw. Both ends are captured and either is accepted — the same hazard
- * runAcrossUtcDay() exists for in tests/helpers.mjs, for a different midnight.
- *
- * Keeping BOTH (rather than widening to "any day") means a genuinely wrong date
- * still fails: the window is one midnight, not an open set.
+ * Both ends of the call are read, because a child can finish after local midnight.
  *
  * @template T
  * @param {string} tz
@@ -90,8 +43,7 @@ function spanningLocalDays(tz, fn) {
 
 const utcDay = new Date().toISOString().slice(0, 10);
 
-// The premise the whole file rests on, asserted rather than assumed: if these
-// two zones ever agreed, every assertion below would pass vacuously.
+// If the two zones agreed, everything below would pass for nothing.
 if (dayIn(EAST) !== dayIn(WEST)) {
   pass(`${EAST} and ${WEST} are on different calendar days (${dayIn(EAST)} vs ${dayIn(WEST)})`);
 } else {
@@ -118,12 +70,7 @@ function makeWorkspace() {
   return dir;
 }
 
-/**
- * Record a hire in `tz`.
- *
- * @returns {{journalDate: string|null, ledgerDate: string|null, days: string[]}}
- *   `days` is the local day or days the run spanned — see spanningLocalDays().
- */
+/** @returns {{journalDate: string|null, ledgerDate: string|null, days: string[]}} */
 function recordHire(tz) {
   const dir = makeWorkspace();
   const before = dayIn(tz);
@@ -154,13 +101,11 @@ function recordHire(tz) {
   return { journalDate, ledgerDate, days: before === after ? [before] : [before, after] };
 }
 
-// ── outcome.mjs: one event, one date ────────────────────────────────────────
 {
   const east = recordHire(EAST);
   const west = recordHire(WEST);
 
-  // The heart of it: the journal and the ledger are written by the same
-  // invocation, so they cannot disagree about when the user was hired.
+  // One run writes both the journal and the ledger.
   for (const [tz, r] of [[EAST, east], [WEST, west]]) {
     if (r.journalDate && r.ledgerDate && r.journalDate === r.ledgerDate) {
       pass(`${tz}: the journal and status-log agree on the hire date (${r.journalDate})`);
@@ -170,9 +115,6 @@ function recordHire(tz) {
     }
   }
 
-  // …and each is the day the user was actually living through. Compared against
-  // the day(s) the run SPANNED, not against a single read taken afterwards: a
-  // child spawned just before local midnight finishes after it.
   for (const [tz, r] of [[EAST, east], [WEST, west]]) {
     if (r.journalDate && r.days.includes(r.journalDate)) {
       pass(`${tz}: the journal entry is dated ${r.journalDate}, the local day`);
@@ -181,7 +123,6 @@ function recordHire(tz) {
     }
   }
 
-  // The discriminator. A UTC-derived date is the same string in both zones.
   if (east.journalDate !== west.journalDate) {
     pass('the journal date moves with the timezone, so it is not the UTC day');
   } else {
@@ -189,15 +130,7 @@ function recordHire(tz) {
   }
 }
 
-// ── archive-posting.mjs: the capture filename ───────────────────────────────
-//
-// Asserted on the REAL filename, not on the expression that builds it.
-// `--dry-run` is documented as "preview filename without saving": it prints the
-// `local:jds/...` reference and returns before any browser or network work, so
-// the actual name is reachable without archiving anything. A source grep would
-// pass on a file that no longer produces what it appears to produce — the same
-// reason the ATS-coverage panel is tested through its route rather than by
-// reading the script.
+// --dry-run prints the real file name before any browser or network work.
 {
   const dateFromModule = (tz) => execFileSync(NODE, [
     '--input-type=module', '-e',
@@ -214,7 +147,6 @@ function recordHire(tz) {
       + `the runs spanned ${east.days.join(' / ')} and ${west.days.join(' / ')}`);
   }
 
-  // The capture name itself, from a real run in each zone.
   const captureName = (tz) => {
     const out = execFileSync(
       NODE,
@@ -235,8 +167,6 @@ function recordHire(tz) {
     }
   }
 
-  // The hour-independent half: a UTC-derived name is the same string in both
-  // zones, whatever time it is.
   if (eastName.value && westName.value && eastName.value !== westName.value) {
     pass('the capture filename moves with the timezone, so it is not the UTC day');
   } else {

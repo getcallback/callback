@@ -4,29 +4,14 @@
 import { coerceId, identityId } from './_ids.mjs';
 import { assertTrustedUrl } from './_safe-url.mjs';
 
-// Atlassian provider — Atlassian runs a custom careers site (iCIMS-backed).
-// The postings are spread over several iCIMS portals, and those portals answer
-// a scanner with an AWS WAF CAPTCHA page, so Callback cannot
-// read them. The jobs list page on www.atlassian.com combines all portals. It
-// is rendered on the server and embeds every open posting in one JSON blob:
+// Atlassian's own careers site. The iCIMS portals behind it answer a scanner with a captcha, so this reads the page of
+// all jobs, which carries every open posting:
 //   GET https://www.atlassian.com/company/careers/all-jobs
-//   window._uniformPreloadedComposition={...}
-// Somewhere in that composition tree is a component with
-// `type: "careersGallery"`; its `parameters.data.value` is an array of
-// `{ sys, fields }` items, and `fields` carries id, title, category, a messy
-// locations[] array and applyUrl (the iCIMS application form). One request
-// returns the full board, so there is no pagination to handle.
+//   window._uniformPreloadedComposition={...}, a tree with one component of `type: "careersGallery"`, whose
+//   `parameters.data.value` is [{ sys, fields: { id, title, category, locations[], applyUrl } }]. `applyUrl` is the iCIMS form.
 //
-// The row keeps the site's own posting page,
-// https://www.atlassian.com/company/careers/details/<id>. It renders the JD on
-// the server, so a JD fetch can read it. It does not show whether the posting
-// is still open: a posting that is no longer in the list can still answer 200
-// with the full page and its Apply button. So liveness-api.mjs checks such a
-// URL against the jobs list (classifyAtlassianBoard). applyUrl is the fallback.
-//
-// Wire up with `provider: atlassian` in portals.yml (careers_url is only used
-// for the human-facing link). detect() also claims any www.atlassian.com
-// careers URL so auto-detection works without the explicit field.
+// A row keeps the site's own page of the posting, …/careers/details/<id>, because its text can be read. That page can
+// still answer 200 after the posting closed, so liveness-api.mjs looks in the list instead.
 
 export const BOARD_URL = 'https://www.atlassian.com/company/careers/all-jobs';
 const DETAILS_URL = 'https://www.atlassian.com/company/careers/details/';
@@ -37,8 +22,7 @@ const GALLERY_TYPE = 'careersGallery';
 const assertAtlassianUrl = (/** @type {string} */ url) => assertTrustedUrl(url, 'atlassian', (host) => host === ALLOWED_HOST, ALLOWED_HOST);
 
 /**
- * The JSON object that starts at `text[start]` (a `{`), string-aware.
- * Returns undefined when the object is not terminated.
+ * The JSON object that starts at `text[start]`, or undefined when it does not end.
  * @param {string} text
  * @param {number} start
  * @returns {string|undefined}
@@ -63,7 +47,6 @@ function objectSourceAt(text, start) {
 }
 
 /**
- * The first `careersGallery` component in the composition tree, depth-first.
  * @param {unknown} root
  * @returns {any}
  */
@@ -81,9 +64,7 @@ function findGallery(root) {
 }
 
 /**
- * The listing items embedded in the jobs page. Throws when the page has no
- * composition, no careersGallery component, or no array in it: each of those
- * is a markup change, not an empty board. An empty array is an empty board.
+ * An empty list is an empty board. A page without the list has changed, so that throws.
  * @param {string} html
  * @returns {unknown[]}
  */
@@ -111,20 +92,14 @@ export function parseListings(html) {
   return value;
 }
 
-// Collapse the listing's whitespace-heavy location strings (e.g.
-// "San Francisco - United States -   San Francisco, California 94104 United States")
-// into a single line, joining multi-location postings with "; " so the
-// scanner's substring location filter still matches city/country tokens.
+// A place comes as "San Francisco - United States -   San Francisco, California 94104 United States".
 /** @param {any} job */
 function formatLocation(job) {
   const locs = Array.isArray(job.locations) ? job.locations : [];
   return locs.map(l => String(l).replace(/\s+/g, ' ').trim()).filter(Boolean).join('; ');
 }
 
-// The posting link the row keeps: the site's own posting page for a numeric
-// id, else the iCIMS apply form. Only an absolute http(s) URL string
-// qualifies, so a relative path, a non-string or a javascript: link from the
-// listing is dropped rather than copied into Job.url.
+// The site's own page needs a numeric id. Without one, the iCIMS form.
 /** @param {any} job @param {string|undefined} id @returns {string|null} */
 function postingUrl(job, id) {
   if (id && /^\d+$/.test(id)) return `${DETAILS_URL}${id}`;
@@ -154,25 +129,21 @@ export default {
         return { url: BOARD_URL };
       }
     } catch {
-      // not a URL — fall through
+      // not an address
     }
     return null;
   },
 
   async fetch(entry, ctx) {
     assertAtlassianUrl(BOARD_URL);
-    // redirect:'error' blocks SSRF via server-side redirects; with the host
-    // assertion above the final host is guaranteed to stay www.atlassian.com.
     const html = await ctx.fetchText(BOARD_URL, { redirect: 'error' });
     /** @type {import('./_types.js').Job[]} */
     const out = [];
     for (const item of parseListings(html)) {
-      // Null, primitive and malformed items are skipped, never the board.
       const j = item && typeof item === 'object' ? /** @type {any} */ (item).fields : null;
       if (!j || typeof j !== 'object') continue;
       const title = typeof j.title === 'string' ? j.title.trim() : '';
-      const externalId = coerceId(j.id);
-      const url = postingUrl(j, externalId);
+      const url = postingUrl(j, coerceId(j.id));
       if (!title || !url) continue;
       const postingId = identityId(j.id);
       out.push({
@@ -180,11 +151,7 @@ export default {
         url,
         company: entry?.name || 'Atlassian',
         location: formatLocation(j),
-        // No postedAt: the listing carries no publication date (Job.postedAt
-        // is the schema.org datePosted, and scan.mjs's max-age filter treats
-        // it as one). An absent date means "unknown", never "stale" — same
-        // call as successfactors.mjs.
-        ...(externalId ? { externalId } : {}),
+        // No postedAt: the list has no date, and an absent one means "unknown".
         ...(postingId ? { listingIdentity: { ats_provider: 'atlassian', board_slug: 'atlassian', posting_id: postingId } } : {}),
       });
     }

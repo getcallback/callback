@@ -99,7 +99,7 @@ export function lineSaying(cv, quote) {
 }
 
 const asDates = (text) => plain(text).toLowerCase().replace(/[–—]/g, "-").replace(/\s+/g, "");
-/** What proves a need although no line of `linesOf` says it, because it cannot be edited: when they worked ("4+ years"), or what they studied. @param {Cv} cv @returns {"dates" | "studies" | null} */
+/** What proves a need when no line of `linesOf` says it, because it cannot be edited: when they worked ("4+ years"), or what they studied. @param {Cv} cv @returns {"dates" | "studies" | null} */
 export function byFacts(cv, quote) {
   if (quote && [...(cv.education ?? []), ...(cv.certifications ?? [])].some((one) => overlap(quote, [one.title, one.org, one.year, one.description].join(" ")) >= 0.6)) return "studies";
   const parts = (quote ?? "").split(/[;\n]/).map(asDates).filter(Boolean);

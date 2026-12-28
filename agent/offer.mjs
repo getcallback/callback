@@ -86,10 +86,7 @@ const toMention = (...of) => elsewhere(...of).filter((a) => !a.keeps);
 /** The other offers that still stand, for a text that may speak of them. `pays` is null while I have not read one. */
 export const inHand = (applications, except = null) => toMention(applications, except).map((a) => ({ n: a.n, company: a.company, pays: (a.offer && pays(a.offer.figures)) || null }));
 
-/**
- * The other offer that says most when they ask this company for more: the best paid one that still stands. `better`: what in it is more
- * than here, which is all that is worth saying. Null without another offer.
- */
+/** The other offer that says most when they ask this company for more: the best paid one that still stands. `better`: what in it is more than here, which is all that is worth saying. Null without another offer. */
 export function reasonToGive({ n, offer }, applications) {
   const here = offer?.figures;
   const more = ({ figures }, part) => (here && figures.currency === here.currency && here[part] && figures[part] > here[part] ? figures[part] : null);
@@ -120,9 +117,8 @@ export const withReason = (offer, reason) => (offer?.lever && reason?.n === offe
 
 const UNDECIDED = /^(responded|assessment|interview)$/i;
 /**
- * The day to ask for instead, when they have to answer this offer while another company is still deciding or another offer stands,
- * or in the next two days, which is too short to settle anything in writing: a week more, or a few days after an interview that
- * is close behind. Null when they have no need for it.
+ * The day to ask for instead, when they have to answer this offer while another company is still deciding or another offer stands, or in the next two days, which is too short to settle anything in writing:
+ * a week more, or a few days after an interview that is close behind. Null when they have no need for it.
  */
 export function moreTime({ n, answer_by: by }, applications, today = localToday()) {
   const others = applications.filter((a) => a.n !== n && !a.scam && UNDECIDED.test(a.status));
@@ -134,10 +130,7 @@ export function moreTime({ n, answer_by: by }, applications, today = localToday(
   return { by, until: workingDayAfter(until), others: names(others), offers: names(offers) };
 }
 
-/**
- * How far an offer is under the lowest they would take, and under what the post said, in one sentence for them alone. Null when it is under neither, or in another currency.
- * A figure for fixed pay is held against the fixed pay, and any other against everything the offer pays in a year.
- */
+/** How far an offer is under the lowest they would take, and under what the post said, for them alone. Null when it is under neither, or in another currency. Fixed pay is held against the fixed pay, and any other figure against all the offer pays in a year. */
 export function shortfall({ paid, whole, currency }, stated, { minimum, currency: theirs } = readProfile().compensation ?? {}) {
   const under = (pay) => {
     const has = pay?.covers === 'fixed' ? paid : whole;
@@ -159,10 +152,7 @@ export function namedPay(kit, row, root = getCallbackRoot()) {
   return readPay(words, { own: true })?.words ?? words;
 }
 
-/**
- * The one figure that every letter and every practice for this company asks for: what they named to it themselves, or else what I told them to ask for.
- * Null when neither of us has named one. Never one of their private figures. `low` is for a year.
- */
+/** The one figure that every letter and every practice for this company asks for: what they named to it, or else what I told them to ask for, or null. Never one of their private figures. `low` is for a year. */
 export function payToAsk(kit, row, root = getCallbackRoot()) {
   const talk = payTalk(kit, root);
   const secret = privatePay(root);

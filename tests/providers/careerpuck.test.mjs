@@ -1,4 +1,3 @@
-// tests/providers/careerpuck.test.mjs — CareerPuck public job-board provider.
 import { pass, fail, ROOT } from '../helpers.mjs';
 import { join } from 'path';
 import { pathToFileURL } from 'url';
@@ -7,7 +6,7 @@ console.log('\nProvider — careerpuck (CareerPuck job board)');
 
 const mod = await import(pathToFileURL(join(ROOT, 'engine/providers/careerpuck.mjs')).href);
 const careerpuck = mod.default;
-const { parseCareerPuckBoard, parseCareerPuckJob, descriptionText, boardPermalinkOf, resolvePermalink } = mod;
+const { parseCareerPuckBoard, parseCareerPuckJob, boardPermalinkOf, resolvePermalink } = mod;
 const { loadProviders, resolveProvider } = await import(pathToFileURL(join(ROOT, 'engine/providers/_registry.mjs')).href);
 
 const BOARD_URL = 'https://app.careerpuck.com/job-board/acmeco';
@@ -17,7 +16,6 @@ const ENTRY = { name: 'Acme', careers_url: BOARD_URL };
 if (careerpuck.id === 'careerpuck') pass('careerpuck.id is "careerpuck"');
 else fail(`careerpuck.id is ${JSON.stringify(careerpuck.id)}`);
 
-// detect() — claims the board and any path under it, rebuilds the API URL itself.
 for (const [entry, label] of [
   [{ careers_url: BOARD_URL }, 'the board URL'],
   [{ careers_url: `${BOARD_URL}/` }, 'the board URL with a trailing slash'],
@@ -64,7 +62,6 @@ for (const [entry, label] of [
 if (boardPermalinkOf(BOARD_URL) === 'acmeco' && boardPermalinkOf(42) === null && resolvePermalink({ api: 'https://x.example/', careers_url: BOARD_URL }) === 'acmeco') pass('boardPermalinkOf() / resolvePermalink() read the permalink and fall through to careers_url');
 else fail('boardPermalinkOf() / resolvePermalink() wrong');
 
-// The registry routes a board URL to this provider.
 {
   const realError = console.error;
   console.error = () => {};
@@ -75,10 +72,7 @@ else fail('boardPermalinkOf() / resolvePermalink() wrong');
   else fail(`registry routed a careerpuck URL to ${routed?.provider?.id}`);
 }
 
-// A recorded row (fictional company; the entity style is what the live API sends).
-const CONTENT = '&lt;h3&gt;What You&amp;apos&semi;ll Do&lt;&sol;h3&gt;&lt;p data-pm-slice&equals;&quot;1 1 &lbrack;&rbrack;&quot;&gt;'
-  + 'Lead &lpar;PSC&rpar; work at Acme&amp;&num;x2019&semi;s team&comma; &amp;amp&semi; more&period;&lt;&sol;p&gt;'
-  + '&lt;ul&gt;&lt;li&gt;Build things&lt;&sol;li&gt;&lt;li&gt;R&amp;D &#x25cf; 100&percnt;&lt;&sol;li&gt;&lt;&sol;ul&gt;';
+// Fictional company.
 const row = (id, extra = {}) => ({
   permalink: `pm${id}`,
   status: 'public',
@@ -87,7 +81,6 @@ const row = (id, extra = {}) => ({
   atsSourceId: `2026-${id}`,
   requisitionId: null,
   title: `Engineer ${id}`,
-  content: CONTENT,
   location: 'Durham, North Carolina, United States',
   workType: 'Regular',
   workplaceType: 'remote',
@@ -99,19 +92,6 @@ const row = (id, extra = {}) => ({
 });
 const envelope = (rows) => ({ jobs: rows, employerProfile: { permalink: 'acmeco', name: 'Acme Corporation' }, departments: [], offices: [], permalink: 'acmeco' });
 
-// descriptionText() — entity-escaped HTML to plain text.
-{
-  const text = descriptionText(CONTENT);
-  if (text === 'What You\'ll Do Lead (PSC) work at Acme’s team, &amp; more. Build things R&D ● 100%'.replace('&amp;', '&')) pass('descriptionText() decodes the escaped HTML, punctuation entities included, and reduces it to text');
-  else fail(`descriptionText(): ${JSON.stringify(text)}`);
-  const leaked = descriptionText('&lt;script&gt;alert&lpar;1&rpar;&lt;&sol;script&gt;&lt;b&gt;ok&lt;&sol;b&gt;');
-  if (!/[<>]/.test(leaked)) pass('descriptionText() leaves no markup behind');
-  else fail(`descriptionText() leaked markup: ${JSON.stringify(leaked)}`);
-  if (descriptionText(null) === '' && descriptionText(42) === '' && descriptionText('') === '') pass('descriptionText() returns "" for a missing or non-string body');
-  else fail('descriptionText() non-string handling wrong');
-}
-
-// postingUrl() — the employer's https applyUrl wins; publicUrl on app.careerpuck.com is the fallback.
 for (const [r, want, label] of [
   [{ applyUrl: 'https://jobs.acme.example/1', publicUrl: `${BOARD_URL}/job/1` }, 'https://jobs.acme.example/1', 'applyUrl over publicUrl'],
   [{ applyUrl: null, publicUrl: `${BOARD_URL}/job/1` }, `${BOARD_URL}/job/1`, 'publicUrl when applyUrl is missing'],
@@ -125,11 +105,10 @@ for (const [r, want, label] of [
   else fail(`postingUrl() ${label}: ${mod.postingUrl(r)}`);
 }
 
-// parseCareerPuckBoard() — normalization of the live response shape.
 {
   const jobs = parseCareerPuckBoard(envelope([
     row('1'),
-    row('2', { postedAt: null, location: null, workplaceType: null, content: '', requisitionId: 'REQ-77' }),
+    row('2', { postedAt: null, location: null, workplaceType: null, requisitionId: 'REQ-77' }),
     row('3', { status: 'draft' }),
     row('4', { status: 'closed' }),
     row('5', { title: '   ' }),
@@ -152,14 +131,13 @@ for (const [r, want, label] of [
     j1.company === 'Acme' &&
     j1.location === 'Durham, North Carolina, United States' &&
     j1.workplaceType === 'remote' &&
-    j1.postedAt === Date.parse('2026-11-15T15:07:44.691Z') &&
-    j1.description?.startsWith('What You\'ll Do')
-  ) pass('parseCareerPuckBoard() maps title/url/company/location/workplaceType/postedAt/description');
+    j1.postedAt === Date.parse('2026-11-15T15:07:44.691Z')
+  ) pass('parseCareerPuckBoard() maps title/url/company/location/workplaceType/postedAt');
   else fail(`parseCareerPuckBoard() row 1 wrong: ${JSON.stringify(j1)}`);
   if (JSON.stringify(j1?.listingIdentity) === JSON.stringify({ ats_provider: 'careerpuck', board_slug: 'acmeco', posting_id: 'pm1' })) pass('parseCareerPuckBoard() sets listingIdentity from the payload permalink');
   else fail(`listingIdentity wrong: ${JSON.stringify(j1?.listingIdentity)}`);
   const j2 = byTitle['Engineer 2'];
-  if (j2 && !('postedAt' in j2) && !('workplaceType' in j2) && !('description' in j2) && j2.location === '' && j2.requisitionId === 'REQ-77') pass('parseCareerPuckBoard() leaves optional fields unset when absent and reads a real requisitionId');
+  if (j2 && !('postedAt' in j2) && !('workplaceType' in j2) && j2.location === '' && j2.requisitionId === 'REQ-77') pass('parseCareerPuckBoard() leaves optional fields unset when absent and reads a real requisitionId');
   else fail(`parseCareerPuckBoard() row 2 wrong: ${JSON.stringify(j2)}`);
   if (j1 && !('requisitionId' in j1)) pass('parseCareerPuckBoard() never invents a requisitionId from the ATS source id');
   else fail(`requisitionId invented: ${JSON.stringify(j1)}`);
@@ -182,7 +160,6 @@ else fail('company fallback wrong');
 if (parseCareerPuckJob(row('1', { status: 'public' }), 'Acme', 'acmeco') && parseCareerPuckJob(null, 'Acme', 'acmeco') === null) pass('parseCareerPuckJob() maps a public row and rejects null');
 else fail('parseCareerPuckJob() wrong');
 
-// Empty versus broken.
 {
   const empty = parseCareerPuckBoard(envelope([]), 'Acme', 'acmeco');
   if (Array.isArray(empty) && empty.length === 0) pass('parseCareerPuckBoard() returns [] for a present, empty jobs array');
@@ -212,7 +189,6 @@ for (const [body, label] of [
   else fail(`error does not name the keys: ${msg}`);
 }
 
-/** A ctx whose fetchJson answers by URL; an Error item is thrown. Records every call. */
 function routedCtx(routes, extra = {}) {
   const calls = [];
   const served = new Map();
@@ -233,7 +209,6 @@ function routedCtx(routes, extra = {}) {
   };
 }
 
-// fetch() — the host guard runs before any request.
 for (const entry of [
   { name: 'Acme', careers_url: 'https://careers.example.com/jobs' },
   { name: 'Acme', careers_url: 'https://app.careerpuck.com/' },
@@ -247,7 +222,6 @@ for (const entry of [
   else fail(`careerpuck.fetch() guard: err=${err?.message} calls=${ctx.calls.length}`);
 }
 
-// fetch() — one request, to the API URL rebuilt from the permalink, redirects refused.
 {
   const ctx = routedCtx({ [API_URL]: [envelope([row('1'), row('2')])] });
   const jobs = await careerpuck.fetch({ name: 'Acme', careers_url: `https://app.careerpuck.com:9999/job-board/acmeco/job/2026-1?x=1` }, ctx);
@@ -261,7 +235,6 @@ for (const entry of [
   else fail('an /employers/ route was requested');
 }
 
-// fetch() — an unknown board.
 {
   const notFound = Object.assign(new Error('Not Found'), { status: 404 });
   const ctx = routedCtx({ [API_URL]: [notFound] });
@@ -271,7 +244,6 @@ for (const entry of [
   else fail(`careerpuck.fetch() unknown board: ${err?.status} ${err?.message} after ${ctx.calls.length} calls`);
 }
 
-// fetch() — probe cooperation: a single request, rejections unwrapped.
 {
   const ctx = routedCtx({ [API_URL]: [envelope([row('1')])] }, { maxPages: 1 });
   await careerpuck.fetch(ENTRY, ctx);
@@ -279,13 +251,12 @@ for (const entry of [
   else fail(`careerpuck.fetch() probe: ${ctx.calls.map((c) => c.url)}`);
   const boom = new Error('budget');
   let got = null;
-  // Repeated because the shared retry helper retries a transport-shaped error.
+  // The shared retry helper retries a transport error.
   try { await careerpuck.fetch(ENTRY, routedCtx({ [API_URL]: [boom, boom, boom] }, { maxPages: 1 })); } catch (e) { got = e; }
   if (got === boom) pass('careerpuck.fetch() propagates a failure unwrapped during a probe');
   else fail(`careerpuck.fetch() probe rejection was wrapped: ${got?.message}`);
 }
 
-// fetch() — failures in a real scan.
 {
   const dead = Object.assign(new Error('Internal Server Error'), { status: 500 });
   const ctx = routedCtx({ [API_URL]: [dead, dead, dead] });

@@ -1,13 +1,10 @@
-// tests/providers/workday.test.mjs — moved verbatim from test-all.mjs.
 import { pass, fail, ROOT, captureConsoleErrors } from '../helpers.mjs';
 import { join } from 'path';
 import { pathToFileURL } from 'url';
 
 console.log('\nProvider — workday');
 
-// Expected jobs.workdayTruncated value, spelled out locally rather than
-// imported from engine/providers/workday.mjs — see the same constant in
-// workday-facet-split.test.mjs for why.
+// Written out and not imported, so that a changed word in the reader fails here.
 const TRANSIENT = 'transient';
 
 try {
@@ -15,8 +12,6 @@ try {
   const workday = workdayModule.default;
   const { parseWorkdayResponse, workdayDedupKey, normalizeWorkdaySearchTerms, resolveWorkdaySearchTerms, isLocationCountPlaceholder } = workdayModule;
 
-  // dedupKey — one requisition served under several sites of the same
-  // tenant must collapse to one key; different tenants/instances must not.
   const crossSiteA = workdayDedupKey({ url: 'https://acme.wd5.myworkdayjobs.com/External/job/Remote/Staff-Engineer_JR00123' });
   const crossSiteB = workdayDedupKey({ url: 'https://acme.wd5.myworkdayjobs.com/Careers/job/Remote/Staff-Engineer_JR00123' });
   if (crossSiteA && crossSiteA === crossSiteB) {
@@ -68,16 +63,7 @@ try {
     fail('workdayDedupKey() should return null, not throw, for malformed input');
   }
 
-  // The 5 cases below are adapted from ronanime-arch's independent an earlier change
-  // implementation (same feature, different call sites — theirs covers
-  // runSeedScan + the main sweep, not checkpoint-resume reseed). Their case
-  // that caught a real bug here: Workday appends its own `-2`/`-3`
-  // disambiguator to the requisition tail when a requisition is republished
-  // on a second/third site, which this function did not strip until now.
-
-  // Real-world case from their commit message (measured 2026-08-13): one
-  // requisition (agf R11312) served on three sites, Indeed/Glassdoor URLs
-  // carrying the `-2`/`-3` disambiguator Workday adds for the extra copies.
+  // One requisition on three sites. Workday adds "-2" and "-3" to the copies.
   {
     const base = 'https://agf.wd3.myworkdayjobs.com';
     const keys = [
@@ -92,10 +78,7 @@ try {
     }
   }
 
-  // A multi-underscore requisition ID (R26_05710) carrying a disambiguator
-  // must keep the ID intact and still have the disambiguator stripped —
-  // not truncate to "05710" (first-underscore split) and not leave a
-  // dangling "-1" (missing disambiguator strip).
+  // The id has an underscore of its own.
   {
     const k = workdayDedupKey({ url: 'https://agecare.wd10.myworkdayjobs.com/agecare_careers_external/job/Brooks-Alberta-Canada/Scheduler--Casual_R26_05710-1' });
     if (k === 'workday:agecare.wd10.myworkdayjobs.com:r26_05710') {
@@ -105,33 +88,25 @@ try {
     }
   }
 
-  // the review (ronanime-arch): the trailing-"-N" strip must fire ONLY when
-  // what precedes the hyphen is requisition-ID-shaped on its own (leading
-  // digit, 2+ trailing digits, underscores allowed between). Otherwise the
-  // hyphen-digits ARE the whole requisition ID and collapsing them merges every
-  // distinct posting at that tenant into one key. Fixtures below are
-  // ronanime's validated live cache.
+  // "-N" goes only when an id stands before it. Otherwise it is a part of the id, and all postings of the tenant would become one.
   {
     const wd = (tail) =>
       workdayDedupKey({ url: `https://acme.wd5.myworkdayjobs.com/careers/job/City/Some-Role_${tail}` });
     const keyOf = (tail) => `workday:acme.wd5.myworkdayjobs.com:${tail.toLowerCase()}`;
 
-    // Two distinct R-NNNNNNN reqs at one tenant must NOT collapse.
     if (wd('R-2593225') && wd('R-2592964') && wd('R-2593225') !== wd('R-2592964')) {
       pass('workdayDedupKey() keeps two distinct R-NNNNNNN reqs apart (Walmart R-2593225 vs R-2592964)');
     } else {
       fail(`workdayDedupKey() collapsed distinct R-NNNNNNN reqs: ${wd('R-2593225')} vs ${wd('R-2592964')}`);
     }
 
-    // Two distinct JR26-NNNNN reqs must NOT collapse.
     if (wd('JR26-39350') && wd('JR26-42996') && wd('JR26-39350') !== wd('JR26-42996')) {
       pass('workdayDedupKey() keeps two distinct JR26-NNNNN reqs apart (JR26-39350 vs JR26-42996)');
     } else {
       fail(`workdayDedupKey() collapsed distinct JR26-NNNNN reqs: ${wd('JR26-39350')} vs ${wd('JR26-42996')}`);
     }
 
-    // Regression-lock: each of these hyphen tails is the requisition ID itself
-    // and must be left intact (no "-N" stripped).
+    // Here the tail is a part of the id.
     const mustNotStrip = ['R-058589', 'R-101976', 'R-4253', 'R-103502',
       'R2026-00707', 'R2026-01237', 'R2026-01334', 'R2026-01355'];
     const wronglyStripped = mustNotStrip.filter((t) => wd(t) !== keyOf(t));
@@ -141,7 +116,6 @@ try {
       fail(`workdayDedupKey() wrongly altered: ${wronglyStripped.join(', ')}`);
     }
 
-    // The R2026-NNNNN quad must be four distinct keys.
     const quad = new Set(['R2026-00707', 'R2026-01237', 'R2026-01334', 'R2026-01355'].map(wd));
     if (quad.size === 4) {
       pass('workdayDedupKey() keeps the four R2026-NNNNN siblings distinct from each other');
@@ -149,8 +123,7 @@ try {
       fail(`workdayDedupKey() collapsed the R2026 quad to ${quad.size} key(s)`);
     }
 
-    // Regression-lock the other half: a real disambiguator on a req-shaped base
-    // must STILL be stripped so the cross-site copies collapse to one key.
+    // Here it is the suffix.
     const mustCollapse = [
       ['R11312', ['R11312-2', 'R11312-3']],
       ['R260022205', ['R260022205-2']],
@@ -167,17 +140,13 @@ try {
       fail(`workdayDedupKey() failed to collapse: ${notCollapsed.map(([b]) => b).join(', ')}`);
     }
 
-    // R26_05710 splits on "_" not "-": the guard allows underscores in the
-    // req-ID base, so the multi-underscore ID survives and the "-1" is dropped.
     if (wd('R26_05710-1') === keyOf('R26_05710') && wd('R26_05710') === keyOf('R26_05710')) {
       pass('workdayDedupKey() guard permits underscores in the req-ID base (R26_05710-1 → r26_05710, unchanged)');
     } else {
       fail(`workdayDedupKey() mishandled the underscore base: ${wd('R26_05710-1')} / ${wd('R26_05710')}`);
     }
 
-    // A hyphenated base carrying Workday's "-N" collapses to the
-    // un-suffixed base, as an unhyphenated one already did. Real pairs from
-    // public tenants, sampled in an earlier change (lambweston, unimelb).
+    // Pairs from real tenants.
     const hyphenatedPairs = [
       ['REQ-271559', ['REQ-271559-1']],
       ['JR-017459', ['JR-017459-1']],
@@ -191,17 +160,13 @@ try {
       fail(`workdayDedupKey() did not collapse hyphenated bases: ${hyphenatedMissed.map(([b]) => b).join(', ')}`);
     }
 
-    // The short form the base-shape check actually protects: "R-25" splits to
-    // a base of "r", which has no digit, so the tail is the ID and stays.
     if (wd('R-25') === keyOf('R-25') && wd('R-26') === keyOf('R-26')) {
       pass('workdayDedupKey() keeps a short hyphen tail whole (R-25, R-26 — base "r" is not requisition-shaped)');
     } else {
       fail(`workdayDedupKey() stripped a short hyphen tail: ${wd('R-25')} / ${wd('R-26')}`);
     }
 
-    // A tenant numbering its own IDs with a hyphenated, zero-padded counter
-    // must not start folding: "-01".."-09" are padded and "-10".."-12" are two
-    // digits, while Workday's disambiguator on a hyphenated base is one digit.
+    // "-01" to "-09" are padded and "-10" to "-12" have two digits, while Workday adds a single digit after a base with a hyphen.
     const ownSeries = Array.from({ length: 12 }, (_, i) => `REQ-2026-${String(i + 1).padStart(2, '0')}`);
     const seriesChanged = ownSeries.filter((t) => wd(t) !== keyOf(t));
     if (seriesChanged.length === 0) {
@@ -210,10 +175,7 @@ try {
       fail(`workdayDedupKey() folded a padded series: ${seriesChanged.join(', ')}`);
     }
 
-    // An earlier change acceptance: every key the fixtures above produced before the
-    // hyphenated-base change, pinned literally. Scan history is re-keyed
-    // through this function, so a key that moves would re-add a posting the
-    // user has already seen.
+    // The scan history is keyed with these, so a key that moves brings back a posting the person has seen.
     const pinned = [
       ['R11312', 'R11312'], ['R11312-2', 'R11312'], ['R11312-3', 'R11312'],
       ['R260022205', 'R260022205'], ['R260022205-2', 'R260022205'],
@@ -238,10 +200,6 @@ try {
     }
   }
 
-  // Two different tenants reusing the same bare requisition number must not
-  // collapse — direct coverage of ronanime-arch's tenant-scoping case
-  // (already covered above by the JR00123 tenant/instance fixtures; kept as
-  // its own assertion since it is the literal case from their PR).
   {
     const a = workdayDedupKey({ url: 'https://one.wd3.myworkdayjobs.com/careers/job/Toronto/Analyst_R100' });
     const b = workdayDedupKey({ url: 'https://two.wd3.myworkdayjobs.com/careers/job/Toronto/Analyst_R100' });
@@ -252,20 +210,12 @@ try {
     }
   }
 
-  // No requisition-looking tail in the path — falls back rather than risk
-  // collapsing two different openings that happen to share a bare title.
   if (workdayDedupKey({ url: 'https://acme.wd3.myworkdayjobs.com/careers/job/Toronto/Warehouse-Supervisor' }) === null) {
     pass('workdayDedupKey() returns null for a bare title with no requisition ID');
   } else {
     fail('workdayDedupKey() should return null for a bare-title path with no requisition ID');
   }
 
-  // Non-Workday URLs are rejected by an explicit hostname check now (fixed
-  // per a review against this function): previously these returned null
-  // only by coincidence, because their last path segment had no underscore.
-  // The Lever/Greenhouse cases below have an underscore in that segment
-  // specifically to prove the hostname check itself is doing the work, not
-  // the coincidence.
   {
     const bad = [
       workdayDedupKey({ url: 'https://jobs.lever.co/achievers/abc-123' }),
@@ -281,9 +231,9 @@ try {
 
   {
     const spoofed = [
-      workdayDedupKey({ url: 'https://jobs.lever.co/acme/Role_R100' }),           // underscore in last segment, non-Workday host
+      workdayDedupKey({ url: 'https://jobs.lever.co/acme/Role_R100' }),
       workdayDedupKey({ url: 'https://boards.greenhouse.io/acme/jobs/Some_Role_12345' }),
-      workdayDedupKey({ url: 'https://evilmyworkdayjobs.com/job/Remote/Staff_JR1' }), // suffix without the leading dot
+      workdayDedupKey({ url: 'https://evilmyworkdayjobs.com/job/Remote/Staff_JR1' }), // no dot before the domain
     ];
     if (spoofed.every(k => k === null)) {
       pass('workdayDedupKey() rejects a non-Workday host even when the last path segment contains an underscore');
@@ -292,8 +242,7 @@ try {
     }
   }
 
-  // Shared mock ctx shape for workday.fetch() calls below — only fetchJson varies per test.
-  // sleep is a no-op so retry-backoff delays do not slow the test suite down.
+  // The sleep does nothing, so that retries take no time.
   const mkWorkdayCtx = (fetchJson, extra = {}) => ({
     transport: 'http',
     fetchText: async () => { throw new Error('fetchText should not be called'); },
@@ -305,7 +254,6 @@ try {
   if (workday.id === 'workday') pass('workday.id is "workday"');
   else fail(`workday.id is ${JSON.stringify(workday.id)}`);
 
-  // detect() — valid Workday URLs
   const hitUs = workday.detect({ name: 'Acme', careers_url: 'https://acme.wd12.myworkdayjobs.com/en-US/acme-jobs' });
   if (hitUs && hitUs.url === 'https://acme.wd12.myworkdayjobs.com/wday/cxs/acme/acme-jobs/jobs') {
     pass('workday.detect() resolves wd12 URL to CXS API endpoint');
@@ -320,7 +268,7 @@ try {
     fail(`workday.detect(no-locale) returned ${JSON.stringify(hitNoLocale)}`);
   }
 
-  // myworkdaysite.com — same product, tenant in the path (/recruiting/{tenant}/{site}).
+  // Here the tenant is in the path.
   const hitSite = workday.detect({ name: 'Guidewire', careers_url: 'https://wd5.myworkdaysite.com/recruiting/guidewire/external' });
   if (hitSite && hitSite.url === 'https://wd5.myworkdaysite.com/wday/cxs/guidewire/external/jobs') {
     pass('workday.detect() resolves a myworkdaysite.com board to its CXS endpoint');
@@ -328,9 +276,6 @@ try {
     fail(`workday.detect(myworkdaysite) returned ${JSON.stringify(hitSite)}`);
   }
 
-  // One myworkdaysite host serves many tenants, so the dedup key carries the
-  // path tenant: two tenants sharing a requisition ID stay apart, while one
-  // tenant's cross-site reposts still collapse.
   {
     const posting = { jobPostings: [{ title: 'SRE', externalPath: '/job/Remote/SRE_R100' }] };
     const keyFor = (careers_url) => workdayDedupKey(parseWorkdayResponse(posting, { name: 'X', careers_url })[0]);
@@ -344,15 +289,12 @@ try {
     }
   }
 
-  // detect() — null cases
   if (workday.detect({ name: 'X', careers_url: 'https://example.com/careers' }) === null) {
     pass('workday.detect() returns null for non-Workday URL');
   } else {
     fail('workday.detect() should return null for non-Workday URL');
   }
 
-  // entry.api precedence: a branded careers_url is kept while the Workday tenant
-  // is pinned via api: (mirrors greenhouse/ashby).
   const hitApiWd = workday.detect({
     name: 'PTC',
     careers_url: 'https://www.ptc.com/en/careers',
@@ -364,8 +306,6 @@ try {
     fail(`workday.detect(api-pinned) returned ${JSON.stringify(hitApiWd)}`);
   }
 
-  // A non-Workday api: must not shadow a valid Workday careers_url — resolution
-  // falls through to the next candidate instead of returning null.
   const hitFallthrough = workday.detect({
     name: 'Acme',
     api: 'https://acme.com/careers',
@@ -377,11 +317,7 @@ try {
     fail(`workday.detect(fallthrough) returned ${JSON.stringify(hitFallthrough)}`);
   }
 
-  // A CXS-form api: is the *resolved* endpoint, not a careers page. It matches
-  // the careers-page host shape too, so parsing it as one captured the literal
-  // `wday` as the site and produced a nonexistent endpoint — a live board
-  // reporting zero jobs and then reading as unreachable. The invariant:
-  // a correct api: resolves to exactly what careers_url alone resolves to.
+  // It matches the pattern of a careers page too, which would take `wday` for the site.
   const cxsCareers = 'https://crowdstrike.wd5.myworkdayjobs.com/crowdstrikecareers';
   const cxsApi = 'https://crowdstrike.wd5.myworkdayjobs.com/wday/cxs/crowdstrike/crowdstrikecareers/jobs';
   const withoutApi = workday.detect({ name: 'CrowdStrike', careers_url: cxsCareers });
@@ -392,8 +328,6 @@ try {
     fail(`workday.detect(cxs api) returned ${JSON.stringify(withApi)}, careers_url alone ${JSON.stringify(withoutApi)}`);
   }
 
-  // Same shape given as careers_url (no api: at all) — the misparse was in the
-  // shared pattern, not in the api: slot.
   const cxsAsCareers = workday.detect({ name: 'CrowdStrike', careers_url: cxsApi });
   if (cxsAsCareers && cxsAsCareers.url === cxsApi) {
     pass('workday.detect() accepts a CXS-form careers_url');
@@ -401,7 +335,6 @@ try {
     fail(`workday.detect(cxs careers_url) returned ${JSON.stringify(cxsAsCareers)}`);
   }
 
-  // The trailing /jobs is optional — a CXS base URL names the same board.
   const cxsNoJobs = workday.detect({ name: 'CrowdStrike', api: 'https://crowdstrike.wd5.myworkdayjobs.com/wday/cxs/crowdstrike/crowdstrikecareers' });
   if (cxsNoJobs && cxsNoJobs.url === cxsApi) {
     pass('workday.detect() accepts a CXS api: without the trailing /jobs');
@@ -409,8 +342,7 @@ try {
     fail(`workday.detect(cxs no-/jobs) returned ${JSON.stringify(cxsNoJobs)}`);
   }
 
-  // jobBase is derived from the CXS site too, so posting URLs stay on the
-  // site path (an externalPath hung off the host root 404s).
+  // Without the site in it the URL of a posting is a 404.
   const cxsJobs = parseWorkdayResponse(
     { jobPostings: [{ title: 'SRE', externalPath: '/job/Austin/SRE_R1', locationsText: 'Austin, TX' }] },
     { name: 'CrowdStrike', careers_url: cxsCareers, api: cxsApi },
@@ -421,28 +353,25 @@ try {
     fail(`parseWorkdayResponse(cxs api) row 0 = ${JSON.stringify(cxsJobs[0])}`);
   }
 
-  // Path-spoofed URL: myworkdayjobs.com in path, not hostname
   if (workday.detect({ name: 'Spoof', careers_url: 'https://evil.example/test.wd5.myworkdayjobs.com/en-US/board' }) === null) {
     pass('workday.detect() rejects path-spoofed URL');
   } else {
     fail('workday.detect() must NOT detect path-spoofed URLs');
   }
 
-  // Non-string careers_url
   if (workday.detect({ name: 'X', careers_url: null }) === null && workday.detect({ name: 'X' }) === null) {
     pass('workday.detect() returns null for null / missing careers_url');
   } else {
     fail('workday.detect() should return null for non-string careers_url');
   }
 
-  // parseWorkdayResponse — normalization
   const sampleJson = {
     jobPostings: [
       { title: 'Senior QA Engineer', externalPath: '/job/board/Senior-QA-Engineer_JR001', locationsText: 'Berlin, Germany', postedOn: 'Posted 2 Days Ago' },
       { title: 'Lead Developer', externalPath: '/job/board/Lead-Developer_JR002', locationsText: 'Remote' },
-      { title: '', externalPath: '/job/board/No-Title_JR003' },          // no title — skip
-      { title: 'No Path Role', externalPath: '' },                        // no externalPath — skip
-      { title: 'Also No Path' },                                          // undefined externalPath — skip
+      { title: '', externalPath: '/job/board/No-Title_JR003' },
+      { title: 'No Path Role', externalPath: '' },
+      { title: 'Also No Path' },
     ],
   };
   const entry = { name: 'Acme', careers_url: 'https://acme.wd12.myworkdayjobs.com/en-US/acme-jobs' };
@@ -466,13 +395,12 @@ try {
   if (parsed[0].company === 'Acme') pass('parseWorkdayResponse sets company from entry.name');
   else fail(`parseWorkdayResponse company = ${JSON.stringify(parsed[0].company)}`);
 
-  // parseWorkdayResponse — location fallback from URL path
   const noLocEntry = { name: 'Globex', careers_url: 'https://globex.wd103.myworkdayjobs.com/globexcareers' };
   const noLocJson = {
     jobPostings: [
-      { title: 'Quality Engineer', externalPath: '/job/Mumbai/Quality-Engineer_ATCI-123' },           // no locationsText
-      { title: 'Test Lead', externalPath: '/job/Remote-Poland/Test-Lead_ATCI-456', locationsText: '' }, // empty locationsText
-      { title: 'QA Analyst', externalPath: '/job/Remote-Hungary/QA-Analyst_ATCI-789', locationsText: 'Remote, Hungary' }, // has locationsText — use it
+      { title: 'Quality Engineer', externalPath: '/job/Mumbai/Quality-Engineer_ATCI-123' },
+      { title: 'Test Lead', externalPath: '/job/Remote-Poland/Test-Lead_ATCI-456', locationsText: '' },
+      { title: 'QA Analyst', externalPath: '/job/Remote-Hungary/QA-Analyst_ATCI-789', locationsText: 'Remote, Hungary' },
     ],
   };
   const noLocParsed = parseWorkdayResponse(noLocJson, noLocEntry);
@@ -483,9 +411,6 @@ try {
   if (noLocParsed[2]?.location === 'Remote, Hungary') pass('parseWorkdayResponse prefers locationsText over URL path when present');
   else fail(`parseWorkdayResponse locationsText priority: expected "Remote, Hungary", got ${JSON.stringify(noLocParsed[2]?.location)}`);
 
-  // "<City> Area" (Workday's wording for a town's catchment) names the town; the suffix is dropped
-  // from the URL-path fallback ("Santiago-De-Quertaro_Area") and from locationsText ("Getafe Area"),
-  // but a region that merely ends in "Area" ("San Francisco Bay Area") is left alone.
   const areaJson = {
     jobPostings: [
       { title: 'A', externalPath: '/job/Santiago-De-Quertaro_Area/A_JR1' },
@@ -500,10 +425,7 @@ try {
   if (JSON.stringify(areaParsed) === JSON.stringify(areaWant)) pass('parseWorkdayResponse reads "<City> Area" as the named place and keeps regions');
   else fail(`parseWorkdayResponse area suffix: expected ${JSON.stringify(areaWant)}, got ${JSON.stringify(areaParsed)}`);
 
-  // Filters read job.location — the same field the suffix drop writes; there is no separate
-  // display field to keep the raw wording in. Matching is substring-based, so a plain city
-  // allow/block entry decides a "<City> Area" posting the same before and after the drop:
-  // "Getafe" matched "Getafe Area" as a substring, and still matches "Getafe".
+  // The filter matches a part of the text, so "Getafe" decides the same with and without "Area".
   {
     const { buildLocationFilter } = await import(pathToFileURL(join(ROOT, 'engine/scan.mjs')).href);
     const getafe = parseWorkdayResponse(areaJson, noLocEntry)[2];
@@ -512,8 +434,7 @@ try {
     else fail(`location_filter on a "<City> Area" posting: allow Getafe / block Getafe / block Madrid -> ${passes({ allow: ['Getafe'] })}/${passes({ block: ['Getafe'] })}/${passes({ block: ['Madrid'] })}`);
   }
 
-  // Underscore slugs name a region the same way as hyphenated ones, a hostile separator run is
-  // scanned in linear time, and a non-string locationsText skips to the path instead of throwing.
+  // Underscores, and places that are no text.
   const weirdParsed = parseWorkdayResponse({
     jobPostings: [
       { title: 'F', externalPath: '/job/Greater_Boston_Area/F_JR6' },
@@ -529,9 +450,7 @@ try {
   if (sepOut && Date.now() - sepT0 < 500) pass('stripAreaSuffix is linear on a long separator run');
   else fail(`stripAreaSuffix separator run: ok=${sepOut} took ${Date.now() - sepT0}ms`);
 
-  // parseWorkdayResponse — malformed percent-encoding in the URL path segment
-  // must not throw (decodeURIComponent) and must not abort processing of
-  // other job records in the same response.
+  // decodeURIComponent throws on the first one, and that must not cost the other.
   const malformedPathJson = {
     jobPostings: [
       { title: 'Broken Encoding', externalPath: '/job/%E0%A4%A/Broken-Encoding_JR1' },
@@ -549,7 +468,6 @@ try {
     fail(`parseWorkdayResponse should not throw on malformed percent-encoding: ${e4.message}`);
   }
 
-  // parseWorkdayResponse — empty / malformed input
   if (parseWorkdayResponse({}, entry).length === 0) pass('parseWorkdayResponse({}) → empty result');
   else fail('parseWorkdayResponse({}) should be empty');
 
@@ -559,7 +477,6 @@ try {
     fail('parseWorkdayResponse null jobPostings should be empty');
   }
 
-  // fetch() with mock ctx — uses total field to bound sequential pagination
   let postRequests = 0;
   const capturedRedirects = [];
   const fetchedJobs = await workday.fetch(entry, mkWorkdayCtx(async (_url, opts) => {
@@ -583,8 +500,6 @@ try {
     fail(`workday.fetch() redirect opts across pages = ${JSON.stringify(capturedRedirects)}`);
   }
 
-  // parseWorkdayResponse — null/undefined entries in jobPostings must be
-  // skipped, not crash
   const sparseWorkday = { jobPostings: [null, undefined, { title: 'Real Job', externalPath: '/job/board/real-job' }] };
   try {
     const parsedSparseWorkday = parseWorkdayResponse(sparseWorkday, entry);
@@ -597,11 +512,7 @@ try {
     fail(`parseWorkdayResponse should not throw on null/undefined entries: ${e2.message}`);
   }
 
-  // fetch() pagination cap — an inflated `total` must not trigger unbounded
-  // requests (DEFAULT_MAX_PAGES = 100 in engine/providers/workday.mjs), and hitting
-  // the cap must be visible (console.error), not silent — real tenants
-  // (Dollar Tree, total=23,609; CVS Health, total=16,974) already exceed the
-  // 100-page/2000-job default.
+  // DEFAULT_MAX_PAGES is 100. Real boards have more pages, so the cap must not be silent.
   let hugeWorkdayRequests = 0;
   const { result: fetchedHugeWorkday, errors: capturedWarnings } = await captureConsoleErrors(() =>
     workday.fetch(entry, mkWorkdayCtx(async () => {
@@ -631,7 +542,7 @@ try {
     !probed.truncated && !probeWarnings.some((w) => /truncated at/.test(w))
       ? pass('workday.fetch() neither flags nor warns on a probe when entry and probe caps are both 1')
       : fail(`workday probe with max_pages 1: truncated=${JSON.stringify(probed.truncated)} warnings=${JSON.stringify(probeWarnings)}`);
-    // No total and a short first page under max_pages: 1 is the natural end.
+    // A short page is the end of the board.
     const { result: short, errors: shortWarnings } = await captureConsoleErrors(() =>
       workday.fetch({ ...entry, max_pages: 1 }, mkWorkdayCtx(async () => ({ jobPostings: Array.from({ length: 5 }, (_, i) => ({ title: `Job ${i}`, externalPath: `/job/board/${i}` })) }))));
     short.length === 5 && !short.truncated && !shortWarnings.some((w) => /truncated at/.test(w))
@@ -639,17 +550,15 @@ try {
       : fail(`workday short page at cap: ${short.length} jobs, truncated=${JSON.stringify(short.truncated)} warnings=${JSON.stringify(shortWarnings)}`);
     const { result: exact } = await captureConsoleErrors(() =>
       workday.fetch({ ...entry, max_pages: 2 }, mkWorkdayCtx(async () => ({ ...page(), total: 40 }))));
-    // total === max_pages x 20 is what Workday's server clamp reports, so a
-    // full walk to it cannot be told from a clamped one: it stays marked.
+    // A clamped board reports such a total too.
     exact.length === 40 && exact.truncated?.reason === 'page-cap' && exact.truncated?.total === 40
       ? pass('workday.fetch() keeps a board whose total equals max_pages x 20 marked (indistinguishable from a server clamp)')
       : fail(`workday exact-cap board: ${exact.length} jobs, truncated=${JSON.stringify(exact.truncated)}`);
   }
 
-  // The cap warning does not depend on the date bound.
+  // The warning does not depend on the window.
   const capEntry = { name: 'CappedCo', careers_url: 'https://cappedco.wd5.myworkdayjobs.com/careers', max_pages: 3 };
-  // total=200 → 10 pages available, capped at 3. Every posting is "Posted
-  // Today" so the --since early-stop never pre-empts the cap.
+  // 10 pages, capped at 3. Every posting is of today, so the window never ends the read first.
   const capPage = () => ({
     total: 200,
     jobPostings: Array.from({ length: 20 }, (_, i) => ({ title: `Job ${i}`, externalPath: `/job/board/${i}`, postedOn: 'Posted Today' })),
@@ -662,7 +571,6 @@ try {
   const ADVICE = /raise max_pages on this entry for more/;
   const sevenDaysAgo = Date.now() - 7 * 86_400_000;
 
-  // scan.mjs without --since — the case that always worked.
   const capFullRun = await runCapCase({});
   if (capFullRun.some(w => ADVICE.test(w))) {
     pass('workday.fetch() cap warning: a full scan.mjs run gets the "raise max_pages" advice');
@@ -670,7 +578,6 @@ try {
     fail(`workday cap warning (full run): expected the raise-max_pages advice, got ${JSON.stringify(capFullRun)}`);
   }
 
-  // scan.mjs --since — same entry, same cap; only the date bound differs.
   const capSinceRun = await runCapCase({ sinceMs: sevenDaysAgo });
   if (capSinceRun.some(w => ADVICE.test(w))) {
     pass('workday.fetch() cap warning: a scan.mjs --since run keeps the "raise max_pages" advice');
@@ -678,8 +585,6 @@ try {
     fail(`workday cap warning (--since run): expected the raise-max_pages advice, got ${JSON.stringify(capSinceRun)}`);
   }
 
-  // fetch() pagination cap — entry.max_pages raises the cap for a genuinely
-  // large tenant (e.g. Deutsche Bank-scale postings)
   let overriddenWorkdayRequests = 0;
   const bigWorkdayEntry = { name: 'BigCo', careers_url: 'https://bigco.wd5.myworkdayjobs.com/careers', max_pages: 80 };
   const fetchedOverriddenWorkday = await workday.fetch(bigWorkdayEntry, mkWorkdayCtx(async () => {
@@ -692,8 +597,7 @@ try {
     fail(`workday fetch max_pages override: requests=${overriddenWorkdayRequests}, total=${fetchedOverriddenWorkday.length} (expected 80/1600)`);
   }
 
-  // entry.max_pages is itself capped (MAX_PAGES_CAP = 1500) — an absurd
-  // override cannot turn this into an unbounded scan either.
+  // MAX_PAGES_CAP is 1500.
   let absurdWorkdayRequests = 0;
   const absurdWorkdayEntry = { name: 'AbsurdCo', careers_url: 'https://absurdco.wd5.myworkdayjobs.com/careers', max_pages: 100_000 };
   const fetchedAbsurdWorkday = await workday.fetch(absurdWorkdayEntry, mkWorkdayCtx(async () => {
@@ -706,8 +610,6 @@ try {
     fail(`workday fetch max_pages hard cap: requests=${absurdWorkdayRequests}, total=${fetchedAbsurdWorkday.length} (expected 1500/30000)`);
   }
 
-  // Invalid max_pages values (negative, zero, non-numeric) fall back to
-  // DEFAULT_MAX_PAGES, same as omitting max_pages entirely.
   for (const invalidMaxPages of [-5, 0, 'abc', NaN, null]) {
     let invalidRequests = 0;
     const invalidEntry = { name: 'InvalidCo', careers_url: 'https://invalidco.wd5.myworkdayjobs.com/careers', max_pages: invalidMaxPages };
@@ -715,8 +617,7 @@ try {
       invalidRequests++;
       return { total: 1_000_000, jobPostings: Array.from({ length: 20 }, (_, i) => ({ title: `Job ${i}`, externalPath: `/job/board/${i}` })) };
     }));
-    // Number.isNaN(NaN) is true but JSON.stringify(NaN) === 'null', which would
-    // be indistinguishable from the literal `null` case in the log below.
+    // JSON.stringify(NaN) is 'null' too.
     const label = Number.isNaN(invalidMaxPages) ? 'NaN' : JSON.stringify(invalidMaxPages);
     if (invalidRequests === 100 && fetchedInvalid.length === 2000) {
       pass(`workday.fetch() falls back to DEFAULT_MAX_PAGES for invalid max_pages=${label}`);
@@ -725,18 +626,13 @@ try {
     }
   }
 
-  // fetch() pagination — a failure that persists across every retry attempt
-  // on a later page returns the jobs gathered so far instead of discarding
-  // everything (sequential, not Promise.all), retries MAX_RETRIES+1=4 times
-  // on that page before giving up, and the failure itself is visible
-  // (console.error), not silent. The truncation ("raise max_pages") warning
-  // must NOT also fire — that knob does nothing for a rate-limited tenant.
+  // One request for each of two pages and four for the third. No advice to raise max_pages, which does nothing for a tenant that fails.
   let flakyWorkdayRequests = 0;
   const { result: flakyWorkdayJobs, errors: flakyWarnings } = await captureConsoleErrors(() =>
     workday.fetch(entry, mkWorkdayCtx(async (_url, opts) => {
       flakyWorkdayRequests++;
       const body = JSON.parse(opts.body);
-      const page = body.offset / 20; // PAGE_SIZE in engine/providers/workday.mjs
+      const page = body.offset / 20; // PAGE_SIZE
       if (page === 2) { const err = new Error('HTTP 503'); err.status = 503; throw err; }
       return { total: 80, jobPostings: Array.from({ length: 20 }, (_, i) => ({ title: `Job p${page}-${i}`, externalPath: `/job/board/p${page}-${i}` })) };
     })));
@@ -750,11 +646,7 @@ try {
   } else {
     fail(`workday fetch page failure: expected a fetch-failed warning, got ${JSON.stringify(flakyWarnings)}`);
   }
-  // The failure message must show scale — which page out of how many were
-  // planned, and how many jobs came back out of the tenant's real total —
-  // not just "page 3, 40 jobs" with no sense of how much was actually lost.
-  // Same "truncated at ... (N of M jobs)" shape as the cap-hit warning below,
-  // so the two read consistently.
+  // The message says how much is missing and not only where the read stopped.
   if (flakyWarnings.some(w => /truncated at 3 of 4 pages after 4 attempts \(40 of 80 jobs\): HTTP 503/.test(w))) {
     pass('workday.fetch() fetch-failure warning reports scale (page X of Y, N of total jobs)');
   } else {
@@ -766,8 +658,6 @@ try {
     fail(`workday fetch-error stop should not also warn about max_pages: ${JSON.stringify(flakyWarnings)}`);
   }
 
-  // fetch-error truncation must TAG the returned array so the caller
-  // knows that it holds only a part of the board.
   {
     const entry = { name: 'TagCo', careers_url: 'https://tagco.wd1.myworkdayjobs.com/jobs' };
     const page0 = {
@@ -780,7 +670,7 @@ try {
     const ctx = mkWorkdayCtx(async () => {
       calls++;
       if (calls === 1) return page0;
-      throw new Error('fetch failed'); // every page-2 attempt dies
+      throw new Error('fetch failed'); // each try of the second page
     });
     const { result: jobs } = await captureConsoleErrors(() => workday.fetch(entry, ctx));
     if (jobs.workdayTruncated === TRANSIENT && jobs.length === 20) {
@@ -790,7 +680,6 @@ try {
     }
   }
 
-  // A clean complete fetch must NOT carry the tag.
   {
     const entry = { name: 'CleanCo', careers_url: 'https://cleanco.wd1.myworkdayjobs.com/jobs' };
     const ctx = mkWorkdayCtx(async () => ({
@@ -805,8 +694,6 @@ try {
     else fail('workdayTruncated set on a complete fetch');
   }
 
-  // fetch() retry — a 503 that succeeds on a later attempt is transparent to
-  // the caller (no jobs lost, no error surfaced) and respects Retry-After.
   let retrySleepCalls = [];
   let retryAttempts = 0;
   const retryEntry = { name: 'RetryCo', careers_url: 'https://retryco.wd5.myworkdayjobs.com/careers' };
@@ -826,7 +713,6 @@ try {
     fail(`workday retry-after: expected first backoff delay 1000ms, got ${JSON.stringify(retrySleepCalls)}`);
   }
 
-  // Two boards on the same tenant never have requests in flight together.
   {
     let inFlight = 0;
     let peak = 0;
@@ -847,8 +733,6 @@ try {
     else fail(`per-tenant concurrency: peak ${peak} concurrent requests to one tenant`);
   }
 
-  // fetch() retry — a non-retryable 4xx (e.g. malformed request) breaks
-  // immediately, without wasting retry attempts.
   let non429Attempts = 0;
   const { result: non429Jobs, errors: non429Warnings } = await captureConsoleErrors(() =>
     workday.fetch(entry, mkWorkdayCtx(async (_url, opts) => {
@@ -862,20 +746,14 @@ try {
   } else {
     fail(`workday non-retryable 4xx: attempts=${non429Attempts}, jobs=${non429Jobs.length} (expected 2/20)`);
   }
-  // The truncation warning must report the REAL attempt count (1 — the error
-  // is not retryable, so fetchJsonWithRetry gives up immediately), not the
-  // RETRY_POLICY-derived upper bound (4) that only applies when retries are
-  // actually exhausted.
+  // One attempt, and not the four that the retry policy allows.
   if (non429Warnings.some(w => /truncated at 2 of \d+ pages after 1 attempts/.test(w))) {
     pass('workday.fetch() truncation warning reports the real attempt count for a non-retryable failure (1, not the retry-cap upper bound)');
   } else {
     fail(`workday non-retryable 4xx warning: expected "after 1 attempts", got ${JSON.stringify(non429Warnings)}`);
   }
 
-  // fetch() dead-tenant detection — a page-0 422 followed by a careers page
-  // carrying Workday's maintenance marker is relabeled as a synthetic 404, so
-  // dead-boards.mjs's existing 404 path (shared with every other provider)
-  // picks it up with no separate counter or threshold.
+  // dead-boards.mjs takes a 404 for a gone board.
   const deadEntry = { name: 'DeadCo', careers_url: 'https://deadco.wd5.myworkdayjobs.com/careers' };
   let deadFetchTextOpts;
   try {
@@ -891,8 +769,6 @@ try {
   if (deadFetchTextOpts?.redirect === 'manual') pass('workday.fetch() passes redirect:"manual" on the careers-page confirmation fetch (inspects Location, never follows it — SSRF guard)');
   else fail(`workday dead-tenant confirmation fetch: expected redirect:"manual", got ${JSON.stringify(deadFetchTextOpts)}`);
 
-  // The keyword path keeps the same dead-board relabel: the first keyword's
-  // failure must still confirm the careers page, not surface a raw 422.
   try {
     await workday.fetch({ ...entry, keywords: ['Engineer', 'Data'] }, mkWorkdayCtx(
       async () => { const err = new Error('HTTP 422'); err.status = 422; throw err; },
@@ -904,8 +780,7 @@ try {
     else fail(`workday keyword dead-tenant relabel: expected status 404, got ${JSON.stringify(err.status)}`);
   }
 
-  // A page-0 401 or 403 is a refusal: it is reported as it is, and the careers
-  // page is not asked for after it.
+  // After a refusal the careers page is not asked for either.
   for (const status of [401, 403]) {
     let asked = 0;
     try {
@@ -920,11 +795,6 @@ try {
     }
   }
 
-  // A 200 careers page whose body still carries the maintenance marker is
-  // also relabeled — every confirmed case so far reaches the marker through
-  // a non-2xx status, but a 200-status variant is worth covering since the
-  // marker is safe to check unconditionally (confirmed live: a known-alive
-  // tenant's 200 body does NOT carry this string).
   const dead200Entry = { name: 'Dead200Co', careers_url: 'https://dead200co.wd5.myworkdayjobs.com/careers' };
   try {
     await workday.fetch(dead200Entry, mkWorkdayCtx(
@@ -937,9 +807,7 @@ try {
     else fail(`workday dead-tenant relabel (200 body): expected status 404, got ${JSON.stringify(err.status)}`);
   }
 
-  // Same 422, but the careers page is clean (no maintenance marker) — the
-  // original 422 must propagate unchanged, not get swept into "dead" on the
-  // status code alone (measured live: 2 of 614 raw-422 tenants were like this).
+  // A live board can answer 422 too.
   const flakyEntry = { name: 'FlakyCo', careers_url: 'https://flakyco.wd5.myworkdayjobs.com/careers' };
   try {
     await workday.fetch(flakyEntry, mkWorkdayCtx(
@@ -952,10 +820,7 @@ try {
     else fail(`workday flaky-422: expected status 422, got ${JSON.stringify(err.status)}`);
   }
 
-  // fetch() early-stop — once a page's postings are all clearly past
-  // ctx.sinceMs, pagination stops without hitting max_pages, and the
-  // "raise max_pages" warning does NOT fire (this is not a cap hit).
-  const SINCE_DAYS = 3; // mirrors scan-ats-full.mjs's --since default
+  const SINCE_DAYS = 3;
   const nowMs = Date.now();
   const sinceMs = nowMs - SINCE_DAYS * 86_400_000;
   let earlyStopRequests = 0;
@@ -965,11 +830,9 @@ try {
       const body = JSON.parse(opts.body);
       const page = body.offset / 20;
       if (page === 0) {
-        // Page 0: fresh postings, well within the window.
         return { total: 1_000_000, jobPostings: Array.from({ length: 20 }, (_, i) => ({ title: `Fresh ${i}`, externalPath: `/job/board/fresh-${i}`, postedOn: 'Posted Today' })) };
       }
-      // Every later page: clearly stale (well past sinceMs - margin) — if
-      // early-stop did not work, this mock would be asked for 100 pages.
+      // Far past the window. Without the early stop this would be asked for 100 pages.
       return { total: 1_000_000, jobPostings: Array.from({ length: 20 }, (_, i) => ({ title: `Stale ${i}`, externalPath: `/job/board/stale-${i}`, postedOn: 'Posted 20 Days Ago' })) };
     }, { sinceMs })));
   if (earlyStopRequests === 2 && earlyStopJobs.length === 40) {
@@ -1019,13 +882,8 @@ try {
     fail(`workday early-stop should not warn about max_pages: ${JSON.stringify(earlyStopWarnings)}`);
   }
 
-  // fetch() early-stop — a wide --since window (>= 30 days) never triggers
-  // early-stop off the unbounded "30+ Days Ago" bucket; pagination still
-  // proceeds until max_pages/total, as before. includeUndated: true isolates
-  // this from the no-date-skip optimization tested separately below — every
-  // posting here is undated ("30+"), which would otherwise short-circuit
-  // after page 1 regardless of --since width.
-  const WIDE_SINCE_DAYS = 90; // >= 30 — past the "30+ Days Ago" bucket's ambiguity threshold
+  // "30+ Days Ago" is no date, so it never ends the read, however wide the window is.
+  const WIDE_SINCE_DAYS = 90; // wider than 30
   const wideSinceMs = nowMs - WIDE_SINCE_DAYS * 86_400_000;
   let wideRequests = 0;
   const wideJobs = await workday.fetch(entry, mkWorkdayCtx(async (_url, opts) => {
@@ -1044,13 +902,11 @@ try {
     fail(`workday wide-since: requests=${wideRequests}, jobs=${wideJobs.length} (expected 2/40)`);
   }
 
-  // Verify POST method was used
   let capturedMethod = null;
   await workday.fetch(entry, mkWorkdayCtx(async (_url, opts) => { capturedMethod = opts?.method; return { total: 0, jobPostings: [] }; }));
   if (capturedMethod === 'POST') pass('workday.fetch() uses POST method');
   else fail(`workday.fetch() method is ${JSON.stringify(capturedMethod)}, expected POST`);
 
-  // Fallback: no total field — paginate sequentially until short page
   let fallbackRequests = 0;
   const fallbackJobs = await workday.fetch(entry, mkWorkdayCtx(async (_url, opts) => {
     fallbackRequests++;
@@ -1064,11 +920,7 @@ try {
     fail(`fallback pagination: requests=${fallbackRequests}, jobs=${fallbackJobs.length} (expected 2/25)`);
   }
 
-  // fetch() honors ctx.maxPages — verify-portals' liveness probe sets maxPages:1.
-  // It must stop after the first page and NOT request page 2, which would trip
-  // the probe's second-request sentinel; fetchPageWithRetry treats that abort as
-  // transient and retries it MAX_RETRIES times (4 requests) plus a truncation
-  // warning. Even though total=173 implies 9 pages, the cap must win at 1.
+  // verify-portals sets maxPages: 1 and throws on a second request, which would look like a broken connection and be tried again.
   let probeRequests = 0;
   const probeWarnings = [];
   const probeErr = console.error;
@@ -1077,7 +929,6 @@ try {
   try {
     probeJobs = await workday.fetch(entry, mkWorkdayCtx(async (_url, opts) => {
       probeRequests++;
-      // Simulate the probe sentinel: any request past the first throws.
       if (JSON.parse(opts.body).offset > 0) throw new Error('probe budget: no second page');
       return { total: 173, jobPostings: Array.from({ length: 20 }, (_, i) => ({ title: `Job ${i}`, externalPath: `/job/board/${i}` })) };
     }, { maxPages: 1 }));
@@ -1095,8 +946,6 @@ try {
     fail(`workday probe should emit no warning, got: ${JSON.stringify(probeWarnings)}`);
   }
 
-  // isLocationCountPlaceholder — the search-endpoint rollup shape that hides
-  // the real multi-location list (verified live: a multi-state bank posting).
   const placeholderCases = [
     ['6 Locations', true],
     ['1 Location', true],
@@ -1107,7 +956,7 @@ try {
     ['', false],
     [undefined, false],
     [null, false],
-    ['Locations', false], // no leading count — not the rollup shape
+    ['Locations', false], // no number
   ];
   let placeholderFails = 0;
   for (const [input, expected] of placeholderCases) {
@@ -1119,9 +968,6 @@ try {
   }
   if (placeholderFails === 0) pass('isLocationCountPlaceholder classifies all cases correctly');
 
-  // enrichLocation — the multi-location rollup case (a multi-state bank posting shape).
-  // Detail endpoint = origin + /wday/cxs/{tenant}/{site} + externalPath, GET,
-  // jobPostingInfo.location + jobPostingInfo.additionalLocations.
   const rollupJob = {
     title: 'Risk Manager - Example Team',
     url: 'https://examplebank.wd1.myworkdayjobs.com/external_careers/job/WI-Green-Bay/Risk-Manager---Example-Team_JR100001',
@@ -1152,8 +998,6 @@ try {
     fail(`enrichLocation result location = ${JSON.stringify(rollupJob.location)}`);
   }
 
-  // enrichLocation — a job that already has a real (non-placeholder) single
-  // location must NOT trigger a detail-page fetch at all.
   const singleLocJob = {
     title: 'Software Engineer',
     url: 'https://acme.wd12.myworkdayjobs.com/acme-jobs/job/Austin-TX/Software-Engineer_JR999',
@@ -1171,9 +1015,6 @@ try {
     fail(`enrichLocation should skip a real location: requests=${singleLocRequests}, location=${JSON.stringify(singleLocJob.location)}`);
   }
 
-  // enrichLocation — a detail-page failure leaves the placeholder location
-  // unchanged (the caller's try/catch policy; this pins that a rejection
-  // propagates rather than being silently swallowed inside the provider).
   const failJob = { title: 'X', url: 'https://acme.wd12.myworkdayjobs.com/acme-jobs/job/Multi/X_JR1', location: '3 Locations' };
   let enrichThrew = false;
   const failLog = await captureConsoleErrors(async () => {
@@ -1192,13 +1033,11 @@ try {
     fail(`enrichLocation failure handling: threw=${enrichThrew}, location=${JSON.stringify(failJob.location)}, flag=${failJob.locationUnresolved}, log=${JSON.stringify(failLog.errors)}`);
   }
 
-  // A multi-location posting that is already flagged costs no second request.
   let flaggedRequests = 0;
   await workday.enrichLocation({ ...failJob, locationUnresolved: true }, mkWorkdayCtx(async () => { flaggedRequests++; return {}; }));
   if (flaggedRequests === 0) pass('workday.enrichLocation() spends no extra request on an already-unresolved posting');
   else fail(`enrichLocation re-fetched an unresolved posting: ${flaggedRequests}`);
 
-  // enrichLocation — a health probe (ctx.maxPages) spends no detail request.
   const enrichProbeJob = { title: 'Z', url: 'https://acme.wd12.myworkdayjobs.com/acme-jobs/job/Multi/Z_JR2', location: '4 Locations' };
   let enrichProbeRequests = 0;
   await workday.enrichLocation(enrichProbeJob, mkWorkdayCtx(async () => { enrichProbeRequests++; return {}; }, { maxPages: 1 }));
@@ -1208,8 +1047,6 @@ try {
     fail(`enrichLocation during a probe: requests=${enrichProbeRequests}, location=${JSON.stringify(enrichProbeJob.location)}, flag=${enrichProbeJob.locationUnresolved}`);
   }
 
-  // enrichLocation — a job.url that does not match the Workday CXS shape (e.g.
-  // a malformed or non-Workday URL) must no-op rather than throw.
   const badUrlJob = { title: 'Y', url: 'not-a-url', location: '2 Locations' };
   let badUrlThrew = false;
   try {
@@ -1223,9 +1060,6 @@ try {
     fail(`enrichLocation bad-url handling: threw=${badUrlThrew}, location=${JSON.stringify(badUrlJob.location)}`);
   }
 
-  // Explicit keyword search: each keyword is one CXS searchText query,
-  // the union is deduped on the posting URL, and the result declares the
-  // query scope so scan.mjs can report it as keyword-scoped.
   {
     const normalized = normalizeWorkdaySearchTerms([' Engineer ', 'engineer', '', 42, 'Data']);
     if (JSON.stringify(normalized) === JSON.stringify(['Engineer', 'Data'])) {
@@ -1291,7 +1125,7 @@ try {
         keywordCalls++;
         if (keywordCalls === 2) {
           const err = new Error('keyword query failed');
-          err.status = 400; // non-retryable, so fetchJsonWithRetry does not turn it into a success
+          err.status = 400; // is not tried again
           throw err;
         }
         return { total: 1, jobPostings: [{ title: 'Platform Engineer', externalPath: '/job/USA/Platform-Engineer_R4' }] };

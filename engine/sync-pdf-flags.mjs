@@ -1,16 +1,9 @@
 #!/usr/bin/env node
 
 /**
- * sync-pdf-flags.mjs — Reconciles the tracker PDF column against data/pdf-index.tsv.
+ * Sets the PDF column of the tracker to ✅ for every row whose report has a PDF in data/pdf-index.tsv.
  *
- * When a PDF is generated AFTER the initial evaluation, the tracker's PDF column
- * might still show ❌ (or '—'). This script reads the canonical pdf manifest and
- * upgrades matching tracker rows to ✅ using reportNum as the join key.
- *
- * It runs under the shared tracker lock and replaces the file atomically.
- *
- * Usage:
- *   node engine/sync-pdf-flags.mjs [--dry-run] [--json]
+ * Usage: node engine/sync-pdf-flags.mjs [--dry-run] [--json]
  */
 
 import { readFileSync, existsSync } from 'fs';
@@ -23,46 +16,31 @@ import { parsePdfIndex, livePdfIndex } from './find.mjs';
 const USAGE = 'Usage: node engine/sync-pdf-flags.mjs [--dry-run] [--json]';
 
 /**
- * Reconcile one tracker's PDF column against one PDF manifest, against the
- * paths given.
- *
- * The paths used to be module-scope constants resolved from the environment,
- * so the only way to run a sync was a fresh node process. merge-tracker.mjs
- * did exactly that after every real merge — one more cold start per merge,
- * and in an importer (a test merging a sandbox) a child that resolved its
- * tracker from the ambient env rather than the one just merged. The
- * CLI branch at the bottom is now the only place that reads the environment.
+ * Works on the paths it is given, because merge-tracker.mjs calls it too. Only the command below reads the environment.
  *
  * @param {object} options
  * @param {string} options.appsFile - Tracker to reconcile (canonical path).
  * @param {string} options.pdfManifest - PDF manifest (data/pdf-index.tsv).
- * @param {string} [options.dataRoot] - The workspace the manifest's PDF paths
- *   are relative to: the one generate-pdf.mjs wrote them from, which is the
- *   workspace its TRACKER lives in. Defaults to the given tracker's
- *   workspace, never to CALLBACK_TRACKER's, the same default
- *   merge-tracker.mjs uses.
+ * @param {string} [options.dataRoot] - The folder the PDF paths in the manifest start from: the workspace of the given
+ *   tracker, not of CALLBACK_TRACKER.
  * @param {{dryRun?: boolean, json?: boolean}} [options.flags]
  * @param {string} [options.lockDir] - Tracker lock; defaults to the one derived from appsFile.
  * @param {{timeoutMs?: number, retryMs?: number, staleMs?: number}} [options.lock] - Lock timing.
- * @param {boolean} [options.keepExistingBackup] - The caller already saved the
- *   pre-write tracker. A flag update must not replace that backup.
- * @param {string} [options.expectedText] - Tracker text the caller just wrote.
- *   The saved backup is kept only when the locked file still matches it.
+ * @param {boolean} [options.keepExistingBackup] - The caller saved the tracker before its own write: keep that backup.
+ * @param {string} [options.expectedText] - What the caller wrote. The backup is kept only while the file still says this.
  * @param {{log: Function, error: Function}} [options.logger=console]
  * @returns {Promise<number>} The exit code the CLI exits with.
  */
 export async function syncTrackerPdfFlags(options = {}) {
   const { appsFile, pdfManifest, logger = globalThis.console } = options;
   if (!appsFile || !pdfManifest) throw new TypeError('syncTrackerPdfFlags: options.appsFile and options.pdfManifest are required');
-  // Shadows the global for the rest of this function, so every message reaches
-  // the caller's logger unchanged.
+  // Hides the global one, so every message goes to the logger of the caller.
   const console = logger;
   const APPS_FILE = appsFile;
   const PDF_MANIFEST = pdfManifest;
   const DATA_ROOT = options.dataRoot ?? resolveWorkspaceRoot(APPS_FILE);
   const flags = { dryRun: false, json: false, ...options.flags };
-  // Only the lock settings the caller actually gave: an explicit `undefined`
-  // would override openTrackerTransaction's own env-derived defaults.
+  // An explicit `undefined` would override the defaults of openTrackerTransaction.
   const transactionOptions = Object.fromEntries(
     Object.entries({ lockDir: options.lockDir, ...options.lock }).filter(([, v]) => v !== undefined),
   );
@@ -86,8 +64,7 @@ export async function syncTrackerPdfFlags(options = {}) {
       }
       return 2;
     }
-    // A manifest row only means PDF-ready when a CV PDF it names is still on
-    // disk. merge-tracker.mjs asks the same question the same way.
+    // Only when the PDF is still on the disk, as merge-tracker.mjs asks it.
     const live = livePdfIndex(parsePdfIndex(content), DATA_ROOT, (message) => console.warn(`⚠️  ${message}`));
     for (const report of live.keys()) {
       if (/^\d+$/.test(report) && Number(report) > 0) manifestReports.add(Number(report));
@@ -120,9 +97,7 @@ export async function syncTrackerPdfFlags(options = {}) {
 
   let updated = 0;
   let unchanged = 0;
-  // Closed on every way out, a throw included: run inside merge-tracker's
-  // process, a transaction left open holds the tracker lock until it goes stale.
-  // close() is idempotent, so the early close on a write failure stays.
+  // A transaction left open would hold the lock of the tracker inside the process of merge-tracker. Closing twice is fine.
   try {
     const lines = content.split('\n');
     const colmap = resolveColumns(lines);
@@ -131,15 +106,8 @@ export async function syncTrackerPdfFlags(options = {}) {
       const row = parseTrackerRow(lines[i], colmap);
       if (!row) continue;
 
-      // The flag answers "does this row's report have a rendered CV?", so it
-      // follows the Report cell's link TARGET: that is the report file the row
-      // is joined against. Reading the cell as membership (label OR
-      // target) let a row inherit another report's PDF: `[8](../reports/009-x.md)`
-      // was flagged ✅ when report 8 had a CV and report 9 had none.
-      //
-      // A label that disagrees with its target is a tracker typo, so say so
-      // instead of resolving it silently — the other callers still read the
-      // label, and a reviewer or the user needs to see the disagreement.
+      // The target of the link counts, not its label: `[8](../reports/009-x.md)` is report 9. A label that disagrees is a
+      // mistake in the tracker, and other readers use the label, so the person is told.
       const links = extractTrackerReportLinks(row.report);
       for (const link of links) {
         if (link.label != null && link.label !== link.target) {
@@ -168,11 +136,8 @@ export async function syncTrackerPdfFlags(options = {}) {
     if (updated > 0 && !flags.dryRun) {
       try {
         const next = lines.join('\n');
-        // The caller may already have saved the bytes from before its own
-        // write. Trust that backup only while the locked tracker is still the
-        // text the caller wrote. Another writer can replace both after the
-        // caller released the lock, and skipping the backup then would drop
-        // that writer's rows on restore. When this sync is the change, save first.
+        // Another writer can have changed the tracker since the caller let go of the lock: then the caller's backup would
+        // lose those rows, and a new one is saved.
         const ownsBackup = options.keepExistingBackup
           && typeof options.expectedText === 'string'
           && content === options.expectedText;
@@ -210,9 +175,6 @@ if (isMainModule(import.meta.url)) {
     else unknownOptions.push(arg);
   }
 
-  // Before the unknown-option branch: --help landed in unknownOptions, so
-  // asking what the flags are exited 1 with an error about the flag you asked
-  // about.
   if (flags.help) {
     console.log(USAGE);
   } else if (unknownOptions.length > 0) {
@@ -223,15 +185,12 @@ if (isMainModule(import.meta.url)) {
   } else {
     const DATA_ROOT = getCallbackRoot();
     const appsFile = resolveTrackerPath(DATA_ROOT);
-    // exitCode, not exit(): the transaction is closed on every path inside, and
-    // a natural exit lets piped output (--json) flush.
+    // Not exit(): the output of --json must reach a pipe.
     process.exitCode = await syncTrackerPdfFlags({
       appsFile,
-      // Derived from the TRACKER, not from this script's location, so a redirected
-      // CALLBACK_TRACKER moves the whole workspace together.
+      // From the tracker, so a CALLBACK_TRACKER somewhere else moves the whole workspace.
       pdfManifest: resolvePdfIndexPath(appsFile),
-      // The writer's base: the workspace the tracker lives in, which an
-      // overridden CALLBACK_PDF_INDEX does not move.
+      // A changed CALLBACK_PDF_INDEX does not move this.
       dataRoot: resolveWorkspaceRootFor(DATA_ROOT),
       flags,
     });

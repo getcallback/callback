@@ -1,13 +1,4 @@
-// tests/generate-pdf-heading-colon.test.mjs — the PDF section checks read a
-// cv.md heading that ends in a colon as the section it names.
-//
-// sectionKey() kept the colon, so `## Professional Summary:` was the section
-// "professional summary:" rather than "summary", and matched no rendered
-// section title:
-// - `locked_sections: [summary]` threw "not found in cv.md";
-// - `locked_sections: ["Professional Summary:"]` threw "was modified" for an
-//   untouched section, since no rendered title had that key;
-// - the order check had nothing to compare and passed a scrambled render.
+// A cv.md heading that ends in a colon names the same section.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { validateCvSectionOrder, validateLockedSections, sectionKey } from '../engine/generate-pdf.mjs';

@@ -92,13 +92,7 @@ try {
     fail(`connector-separated tool claims were not extracted: ${JSON.stringify(connectorTools)}`);
   }
 
-  // an earlier change, documented limit. The connector split above is correct for a tool
-  // list, but the same `using X in Y` shape carries a place name just as
-  // often, and a capitalized proper noun clears isLikelyTool either way. No
-  // syntax rule measured so far tells the two apart without failing open on a
-  // real tool, so the place is still extracted and a user who means it clears
-  // it with an allow_facts entry. Each check below pins both halves: the
-  // extraction happens, and allow_facts is what clears it.
+  // Known limit: "using X in Y" also takes a place name for a tool, because no syntax tells them apart without missing real tools. allow_facts clears it.
   const limitSource = join(tmp, 'cv-place-limit.md');
   writeFileSync(limitSource, 'Built the platform using Django. Shipped the redesign using Figma.');
   const placeAllowConfig = join(tmp, 'cv-facts-place-allow.json');
@@ -116,8 +110,7 @@ try {
         && extracted.some(c => c.kind === 'tool' && c.value === place)) {
       pass(`documented limit: ${label} is still extracted as a tool (${place})`);
     } else {
-      // The allow_facts check below assumes the place is extracted, so its
-      // failure would only repeat this one under a misleading message.
+      // Without the extraction, the allow_facts check would only repeat this failure.
       fail(`documented limit changed for ${label}; ${lifted}: ${JSON.stringify(extracted)}`);
       continue;
     }
@@ -135,11 +128,7 @@ try {
     }
   }
 
-  // Skaidon's report. The comma joins clauses here, and "building"
-  // starts the next clause. The split leaves it alone as a whole fragment, and
-  // that exact fragment is prose (PROSE_FRAGMENTS). "ai" is a real claim: "not
-  // just using AI" does say AI was used, so it stays extracted and the source
-  // decides it.
+  // "building" starts a new clause here and is prose. "ai" is a real claim, so the source decides it.
   const commaClause = factClaims('Uses agentic workflows daily, not just using AI, building for it.');
   if (commaClause.some(c => c.kind === 'tool' && c.value === 'ai')
       && !commaClause.some(c => c.value === 'building')) {
@@ -148,8 +137,7 @@ try {
     fail(`clause prose was extracted as a tool: ${JSON.stringify(commaClause)}`);
   }
 
-  // Case does not make the bare word a name. A title-cased "Building" would
-  // otherwise pass the tool-shape check and block on a prose fragment.
+  // A capital does not make the bare word a name.
   for (const word of ['Building', 'BUILDING']) {
     const cased = factClaims(`Uses agentic workflows daily, not just using AI, ${word} for it.`);
     if (cased.some(c => c.kind === 'tool' && c.value === 'ai')
@@ -160,8 +148,7 @@ try {
     }
   }
 
-  // Only the "building" fragment is dropped. The list does not end there, so a
-  // name after it is still a claim the source has to back.
+  // Only "building" is dropped: a name after it is still a claim.
   const buildingMidList = factClaims('Shipped the app using React and Redux, building with Kubernetes.');
   if (['react', 'redux', 'kubernetes'].every(tool => buildingMidList.some(c => c.kind === 'tool' && c.value === tool))
       && !buildingMidList.some(c => c.value === 'building')) {
@@ -170,8 +157,7 @@ try {
     fail(`"building" ended the tool list or was kept: ${JSON.stringify(buildingMidList)}`);
   }
 
-  // Only the bare word is prose. A fragment that starts with "building" can
-  // still name a tool, so it stays a claim the source has to back.
+  // A fragment that only starts with "building" can still name a tool.
   const buildingWithTool = factClaims('Built dashboards using SQL, building Looker models.');
   const buildingName = factClaims('Built the tower using Building Information Modeling.');
   if (buildingWithTool.some(c => c.kind === 'tool' && c.value === 'sql')
@@ -182,9 +168,7 @@ try {
     fail(`a tool inside a "building" fragment was dropped: ${JSON.stringify({ buildingWithTool, buildingName })}`);
   }
 
-  // The fix is the exact word, not its ending. A lowercase product that ends
-  // in -ing is still a claim after the first item. The review regression
-  // below covers the first item.
+  // A lowercase product ending in -ing is still a claim.
   for (const [text, tool] of [
     ['Built the backend using Java and spring.', 'spring'],
     ['Ran paid search using Google Ads and bing.', 'bing'],
@@ -197,13 +181,7 @@ try {
     }
   }
 
-  // The "ai" half of the same report is evidence, not extraction. A source
-  // that says AI as a word backs the claim, and one that never says it blocks
-  // the same sentence. "AI-native" does not back it today, because
-  // sourceContainsFact does not read a hyphen as a word boundary. That is a
-  // separate question, and this test does not settle it. The title-cased
-  // clause runs through verifyFacts too, which passes a source to
-  // isLikelyTool, so the case rule is pinned on the path rendering uses.
+  // A source that says AI as a word backs the claim. "AI-native" does not, because sourceContainsFact does not read a hyphen as a word boundary.
   const aiSource = join(tmp, 'cv-ai.md');
   writeFileSync(aiSource, 'Uses agentic workflows daily. Built internal AI tooling for the sales team.');
   for (const word of ['building', 'Building']) {
@@ -238,11 +216,7 @@ try {
     fail(`ordinary prose produced a false title claim: ${JSON.stringify(proseTitle)}`);
   }
 
-  // "role:" or "title:" immediately followed by a bare capitalised
-  // pronoun ("I") satisfied the old `[A-Z][\w/-]*` first-token class (the
-  // `*` allows zero extra characters), so ordinary prose like a cover-letter
-  // disclaimer was misread as a one-letter job title claim and blocked
-  // rendering even though nothing false was ever asserted.
+  // "role: I ..." must not read the pronoun as a job title.
   const roleColonPronoun = factClaims(
     'I want to be direct about something important to this role: I do not have functional knowledge in X.',
   );
@@ -259,10 +233,7 @@ try {
     fail(`"role: A ..." produced a false title claim: ${JSON.stringify(titleColonArticle)}`);
   }
 
-  // The fix must not make the gate blind to real title fabrication,
-  // including short 2-letter acronym titles, which are common enough (VP,
-  // PM, HR) that a naive "require 2+ letters, uppercase only" fix would have
-  // broken them.
+  // Short titles such as VP, PM and HR must still be caught.
   const unsupportedAcronymTitle = verifyFacts('Title: VP of Sales, previously unrelated experience.', {
     sourcePaths: [source], configPath: config,
   });
@@ -292,10 +263,7 @@ try {
     fail(`fact matching accepted an embedded substring: ${JSON.stringify(boundary)}`);
   }
 
-  // Concrete false positives hit in one real session: ordinary
-  // gerund/abstract-noun prose after a "using"/"with"/"in" trigger word was
-  // extracted as a "tool" claim and blocked a truthful document. Each of
-  // these must now produce NO tool claim at all.
+  // Ordinary prose after "using", "with" or "in" is not a tool.
   const falsePositiveCases = [
     ['gerund alone', 'Built this using diagnosing and resolving workflow friction.'],
     ['gerund + abstract-noun-suffix phrase', 'Built this using recurring HR and operations tasks.'],
@@ -312,9 +280,7 @@ try {
     }
   }
 
-  // Review regression: a word ending that looks like ordinary English is not
-  // enough to discard a lowercase tool claim. Spring, Unity, and Processing
-  // are real technology names and must remain subject to source verification.
+  // These read like English words but are real technology names.
   for (const tool of ['spring', 'unity', 'processing']) {
     const directClaims = factClaims(`Built this using ${tool}.`).filter(claim => claim.kind === 'tool');
     const unbacked = verifyFacts(`Built this using ${tool}.`, {
@@ -339,9 +305,7 @@ try {
     fail(`source-backed lowercase tool collided with the prose filter: ${JSON.stringify(sourceBackedCollision)}`);
   }
 
-  // The fix must not let a fabricated tool typed in lowercase evade
-  // detection just by losing its capitalisation — the false-positive fix is
-  // scoped to prose-shaped (gerund/abstract-noun) fragments only.
+  // A made-up tool in lowercase must still be caught.
   const lowercaseFabricationStillCaught = verifyFacts('Shipped it using kubernetes and google cloud.', {
     sourcePaths: [source], configPath: config,
   });
@@ -353,9 +317,6 @@ try {
     fail(`lowercase fabricated tools bypassed the fact gate after the fix: ${JSON.stringify(lowercaseFabricationStillCaught)}`);
   }
 
-  // A genuinely fabricated, Title-Cased tool with no source backing must
-  // still block — the shape check only ever ADDS a source-backed exemption,
-  // it never removes the requirement for evidence.
   const capitalizedFabricationStillCaught = verifyFacts('Shipped it using Kubernetes and Terraform.', {
     sourcePaths: [source], configPath: config,
   });
@@ -367,8 +328,6 @@ try {
     fail(`a fabricated Title-Cased tool bypassed the fact gate: ${JSON.stringify(capitalizedFabricationStillCaught)}`);
   }
 
-  // A real lowercase tool name genuinely used and listed in the source must
-  // still pass cleanly, even though it is neither Title-Cased nor numbered.
   writeFileSync(source, 'Senior Platform Engineer at Acme Labs. Built using React and Docker on kubernetes with n8n. Cut spend to $120k and closed a €90,000 deal.');
   const backedLowercaseTool = verifyFacts('Deployed the service using kubernetes and n8n.', {
     sourcePaths: [source], configPath: config,
@@ -379,11 +338,7 @@ try {
     fail(`a source-backed lowercase tool name was blocked: ${JSON.stringify(backedLowercaseTool)}`);
   }
 
-  // `isLikelyTool()` accepts by default: a fragment that is neither
-  // tool-shaped nor an exact source match is still asserted as a tool unless
-  // one of its words happens to sit in `TOOL_PROSE_WORDS`. A tailoring run
-  // that rewords a "using" sentence out of the CV's own vocabulary therefore
-  // blocks the render of a document that asserts nothing false.
+  // isLikelyTool accepts by default, so a sentence reworded from the CV's own words must not block.
   writeFileSync(source, [
     'Regional Sales Manager at Northwind Supply.',
     'Reported on campaign performance and on coverage of the pipeline every week.',
@@ -404,8 +359,6 @@ try {
     }
   }
 
-  // A name the source never mentions is still unverified, whatever its casing:
-  // the source-vocabulary test above must not become a way to smuggle one in.
   const novelLowercaseTool = verifyFacts('Reported weekly using kubernetes.', {
     sourcePaths: [source], configPath: config,
   });
@@ -416,8 +369,7 @@ try {
     fail(`opened a bypass for an unbacked lowercase tool: ${JSON.stringify(novelLowercaseTool)}`);
   }
 
-  // Determiners are a closed grammatical class, so this one needs no source:
-  // "that campaign" and "our playbook" are ordinary reference, not products.
+  // Determiners are a closed class, so these need no source.
   const determinerCases = [
     ['a demonstrative', 'Rebuilt the funnel using that campaign.'],
     ['a possessive', 'Ran the quarterly review using our playbook.'],
@@ -431,13 +383,7 @@ try {
     }
   }
 
-  // A determiner LATER in a list leads one fragment, not the whole capture.
-  // The check ran on the raw capture before the split, so "React and our
-  // playbook" lost React, and an unsupported "kubernetes" in that position
-  // stopped being blocked at all. A determiner immediately after the trigger
-  // is different and still drops the clause: that marks the trigger as
-  // ordinary English ("worked with the team in London"), which the prose guard
-  // above depends on.
+  // A determiner later in a list drops only its own fragment. Right after the trigger it drops the clause.
   const mixedList = factClaims('Built with React and our playbook.').filter(claim => claim.kind === 'tool');
   if (mixedList.some(claim => claim.value === 'react')
       && !mixedList.some(claim => claim.value.includes('playbook'))) {
@@ -453,9 +399,7 @@ try {
     fail(`a determiner-led sibling suppressed a claim that must block: ${JSON.stringify(mixedListFailClosed)}`);
   }
 
-  // A determiner can be the WHOLE fragment, not just its lead: the `for`
-  // lookahead ends the capture at "that", and the split can leave one standing
-  // alone. Requiring trailing whitespace missed both.
+  // A determiner can be the whole fragment.
   const bareDeterminer = factClaims('Built this using that for the migration.').filter(claim => claim.kind === 'tool');
   if (bareDeterminer.length === 0) {
     pass('a determiner standing alone is not a tool claim');
@@ -463,10 +407,7 @@ try {
     fail(`a bare determiner was extracted as a tool: ${JSON.stringify(bareDeterminer)}`);
   }
 
-  // The whole-clause drop is about PROSE triggers: a determiner after "using"
-  // or "worked with" says the trigger is ordinary English. A determiner after
-  // "Technologies:" says no such thing, because that trigger is a declaration
-  // whatever follows it, so there the determiner taints only its own fragment.
+  // After a declaration such as "Technologies:", a determiner taints only its own fragment.
   const declaredWithDeterminer = factClaims('Technologies: our playbook and React').filter(claim => claim.kind === 'tool');
   if (declaredWithDeterminer.some(claim => claim.value === 'react')
       && !declaredWithDeterminer.some(claim => claim.value.includes('playbook'))) {
@@ -482,7 +423,6 @@ try {
     fail(`a determiner sibling suppressed a declared claim: ${JSON.stringify(declaredFailClosed)}`);
   }
 
-  // The other direction: an explicit declaration is still a declaration.
   const declaredTools = factClaims('Technologies: React, Postgres');
   if (declaredTools.some(claim => claim.kind === 'tool' && claim.value === 'react')
       && declaredTools.some(claim => claim.kind === 'tool' && claim.value === 'postgres')) {
@@ -593,7 +533,6 @@ try {
     }
   }
 
-  // Retired claims in an HTML comment must never be the evidence in --json.
   writeFileSync(source, [
     '- Supported the migration.',
     '<!-- Retired: led the migration, cutting latency by 40%.',
@@ -700,9 +639,6 @@ Cut latency by 33\%.
     pass('each coordinated claim keeps its object and inherited subject');
   } else fail('coordinated authorship claims were attributed to the wrong party');
 
-  // Scope-verb inflation and unsourced adoption claims, end to end
-  // through verifyFacts and its real source files. Both cases below were passed
-  // by the gate in a real run and had to be caught by hand.
   const scopeSource = join(tmp, 'scope-cv.md');
   writeFileSync(scopeSource, [
     'Contributed to the migration to a service architecture.',
@@ -713,10 +649,7 @@ Cut latency by 33\%.
     sourcePaths: [scopeSource], configPath: config,
   });
   const scopeClaim = inflatedScope.unsupportedFacts.find(claim => claim.kind === 'scope');
-  // Which line was picked is the assertion, not its exact punctuation:
-  // factStatements keeps a statement's own trailing period when a line break
-  // supplied the delimiter, so pinning the full string would be brittle for a
-  // reason unrelated to this check.
+  // factStatements keeps a trailing period after a line break, so the full string is not pinned.
   if (inflatedScope.verdict === 'block'
       && scopeClaim
       && scopeClaim.sourceLine.includes('Contributed to the migration')
@@ -736,8 +669,6 @@ Cut latency by 33\%.
     fail(`a truthful scope claim was blocked: ${JSON.stringify(truthfulScope)}`);
   }
 
-  // "worked on" is the participation wording an earlier change names beside "contributed
-  // to". Reading it as no-evidence let every stronger rewrite of it through.
   const workedOnSource = join(tmp, 'worked-on-cv.md');
   writeFileSync(workedOnSource, 'Worked on the migration.\nWorked at Acme Labs as a Platform Engineer.');
   const workedOn = verifyFacts('Led the migration.', {
@@ -750,8 +681,6 @@ Cut latency by 33\%.
     fail(`scope inflation over "worked on" was accepted: ${JSON.stringify(workedOn)}`);
   }
 
-  // Employment wording is not a scope claim, so it must not become the weaker
-  // side of a comparison for anything it shares a noun with.
   const employmentOnly = join(tmp, 'employment-cv.md');
   writeFileSync(employmentOnly, 'Worked at Acme Labs on the billing migration.');
   const employment = verifyFacts('Led the billing migration.', {
@@ -763,8 +692,7 @@ Cut latency by 33\%.
     fail(`employment wording was read as scope evidence: ${JSON.stringify(employment)}`);
   }
 
-  // A verb binds to its own work item. The strong half of a compound source
-  // sentence must not vouch for the weak half.
+  // The strong half of a sentence must not vouch for the weak half.
   const compoundSource = join(tmp, 'compound-cv.md');
   writeFileSync(compoundSource, 'Contributed to the billing migration and led the payments rewrite.');
   const compoundWeak = verifyFacts('Led the billing migration.', {
@@ -780,8 +708,7 @@ Cut latency by 33\%.
     fail(`compound source scoping is wrong: ${JSON.stringify({ compoundWeak, compoundStrong })}`);
   }
 
-  // The source tier comes from the verb its clause opens with. A verb outside
-  // the table, or a title, cannot be ranked, so it supports the claim.
+  // A verb that cannot be ranked supports the claim.
   const unrankedCases = [
     ['Built the billing platform.', 'Developed the billing platform.', 'an unranked source verb supports a tier-2 claim'],
     ['Led the payments rewrite.', 'Managed the payments rewrite.', 'an unranked source verb supports a tier-3 claim'],
@@ -799,8 +726,6 @@ Cut latency by 33\%.
     }
   }
 
-  // The other direction. A heading names the work item without a verb, and a
-  // first-person source still opens with its verb after the pronoun.
   const stillWeakerCases = [
     ['### Billing migration\n\n- Contributed to the billing migration.', 'a heading that names the work item does not vouch for it'],
     ['I contributed to the billing migration.', 'a first-person source keeps its verb tier'],
@@ -815,8 +740,7 @@ Cut latency by 33\%.
     }
   }
 
-  // The scope and adoption word lists are English. On another language the
-  // checks do not run, and coverage says so instead of reporting a clean pass.
+  // The word lists are English, and coverage must say when they did not run.
   const englishSource = join(tmp, 'english-cv.md');
   writeFileSync(englishSource, 'Contributed to the billing migration for the payments team.');
   const germanSource = join(tmp, 'german-cv.md');
@@ -836,10 +760,7 @@ Cut latency by 33\%.
     }
   }
 
-  // Simplified Chinese has its own profile, so a Chinese CV checked
-  // against a Chinese cv.md is read. Any other pairing keeps the warning: a
-  // Chinese CV with an English cv.md, and Traditional Chinese or Japanese,
-  // which have no profile.
+  // Only Simplified Chinese has its own profile, and only against a Chinese cv.md.
   const zhSource = join(tmp, 'zh-cv.md');
   writeFileSync(zhSource, '## 工作经历\n- 参与了计费系统迁移，协助完成数据库切换。\n- 贡献了内部工具的部分功能。\n');
   const zhResult = verifyFacts(
@@ -883,7 +804,6 @@ Cut latency by 33\%.
     }
   }
 
-  // A line that opens with the adjective "Driven" asserts no ownership.
   const drivenSource = join(tmp, 'driven-cv.md');
   writeFileSync(drivenSource, 'Contributed to billing systems.');
   const drivenAdjective = verifyFacts('Driven backend engineer focused on billing systems.', {
@@ -898,8 +818,7 @@ Cut latency by 33\%.
   const unsourcedAdoption = verifyFacts('Built internal tooling used daily across the engineering org.', {
     sourcePaths: [scopeSource], configPath: config,
   });
-  // A warning, not a block: the phrase list cannot see every way a source
-  // states reach, and a block would get a true bullet rewritten.
+  // A warning, not a block: the phrase list cannot see every way a source states reach.
   if (unsourcedAdoption.verdict === 'warn'
       && unsourcedAdoption.advisoryFacts.some(claim => claim.kind === 'adoption' && claim.value === 'used daily')
       && !unsourcedAdoption.unsupportedFacts.some(claim => claim.kind === 'adoption')) {
@@ -918,8 +837,7 @@ Cut latency by 33\%.
     fail(`organization-wide bypassed the gate: ${JSON.stringify(orgWide)}`);
   }
 
-  // The source side is a lemma, so a truthful CV that paraphrases its own
-  // source is not punished for the rewording.
+  // The source is matched by lemma, so a paraphrase is not punished.
   const paraphrased = join(tmp, 'paraphrase-cv.md');
   writeFileSync(paraphrased, 'Three teams adopted the tool. The rollout went across the whole company.');
   const paraphrase = verifyFacts('Adopted by 3 teams. Rolled out company-wide.', {
@@ -943,7 +861,6 @@ Cut latency by 33\%.
     fail(`a source-backed adoption claim was blocked: ${JSON.stringify(adoptionAllowed)}`);
   }
 
-  // A scope block names the weaker source and gives the exact allow_facts value.
   let scopeError = '';
   try {
     assertFacts('Led the migration to a service architecture.', { sourcePaths: [scopeSource], configPath: config });
@@ -957,9 +874,6 @@ Cut latency by 33\%.
     fail(`scope block message is missing the reason or the allow_facts value: ${JSON.stringify(scopeError)}`);
   }
 
-  // allow_facts is the existing escape hatch for a verified exception, and it
-  // has to reach the new kinds too or the only way past a false positive is to
-  // reword the CV.
   const allowConfig = join(tmp, 'cv-facts-allow.json');
   writeFileSync(allowConfig, JSON.stringify({
     allow_metrics: [], allow_facts: ['led the migration to a service architecture'], forbidden_phrases: [],
@@ -973,8 +887,7 @@ Cut latency by 33\%.
     fail(`allow_facts did not reach the scope check: ${JSON.stringify(allowed)}`);
   }
 
-  // generate-pdf.mjs normalizes the document before the gate reads it, and cv.md
-  // keeps its glyphs: a title copied verbatim must still pass.
+  // generate-pdf.mjs normalizes the document and cv.md keeps its glyphs.
   const atsSource = join(tmp, 'ats-cv.md');
   const roleWarnings = (sourceRole, printedRole) => {
     writeFileSync(atsSource, `### Acme \u2014 ${sourceRole}\n`);

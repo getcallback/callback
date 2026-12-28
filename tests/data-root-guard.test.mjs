@@ -1,9 +1,4 @@
-// tests/data-root-guard.test.mjs — the fingerprint behind the "your data is
-// untouched" check sees every kind of change it is there to catch.
-//
-// tests/suite-data-root-sandbox.test.mjs proves the guard is wired into a run.
-// This is the half underneath: a snapshot that missed a class of path would
-// leave the wiring reporting a clean run over a changed tracker.
+// The fingerprint behind "your data is untouched" must see every kind of change.
 import { pass, fail, rmSync } from './helpers.mjs';
 import { GUARDED_PATHS, MARKER_FILE, UNGUARDED_USER_PATHS, describeDrift, diffSnapshots, snapshotDataRoot } from './data-root-guard.mjs';
 import { USER_PATHS } from '../engine/lib/user-paths.mjs';
@@ -30,7 +25,6 @@ try {
   writeFileSync(join(dataRoot, 'reports', '001-acme-2026-01-01.md'), 'report\n');
   writeFileSync(join(dataRoot, 'cv.md'), 'cv\n');
   writeFileSync(join(dataRoot, 'config', 'profile.yml'), 'name: x\n');
-  // Not user layer: a change here is none of the guard's business.
   writeFileSync(join(dataRoot, 'engine/scan.mjs'), '// code\n');
 
   const snap = () => snapshotDataRoot(dataRoot, codeRoot);
@@ -45,7 +39,6 @@ try {
   );
   check(diffSnapshots(before, snap()).length === 0, 'an unchanged root has no drift', diffSnapshots(before, snap()));
 
-  // The three shapes a stray write takes, and the marker beside the code.
   writeFileSync(join(dataRoot, 'data', 'applications.md'), 'fixture\n');
   rmSync(join(dataRoot, 'data', 'follow-ups.md'));
   writeFileSync(join(dataRoot, 'data', 'assessments.tsv'), 'row\n');
@@ -63,7 +56,7 @@ try {
     drift,
   );
 
-  // Same length, same mtime resolution, different bytes: content decides.
+  // Same size, different bytes.
   const sameSizeBefore = snap();
   writeFileSync(join(dataRoot, 'data', 'applications.md'), 'fixturE\n');
   check(
@@ -72,9 +65,7 @@ try {
     diffSnapshots(sameSizeBefore, snap()),
   );
 
-  // A user's data is not this repository's tree. walkTree skips a nested
-  // checkout and a scratch-named directory by default; here that would be a
-  // place to write unseen.
+  // walkTree skips nested checkouts and scratch folders by default, which would be a place to write unseen.
   const nestedBefore = snap();
   mkdirSync(join(dataRoot, 'data', 'vault', '.git'), { recursive: true });
   writeFileSync(join(dataRoot, 'data', 'vault', 'notes.md'), 'notes\n');
@@ -87,14 +78,12 @@ try {
     nested,
   );
 
-  // A guarded directory that is a link to where the data really lives.
   let linked = true;
   const linkedRoot = join(dir, 'linked-root');
   mkdirSync(linkedRoot);
   try {
     symlinkSync(join(dataRoot, 'reports'), join(linkedRoot, 'reports'), 'dir');
   } catch {
-    // No symlink privilege (Windows without developer mode).
     linked = false;
   }
   if (linked) {
@@ -110,7 +99,6 @@ try {
     pass('symlinked-directory check skipped: this platform refused the symlink');
   }
 
-  // A root with none of it — a fresh clone, or a path that does not exist.
   check(snapshotDataRoot(join(dir, 'absent'), join(dir, 'absent')).size === 0,
     'a missing data root snapshots to nothing instead of throwing', null);
 
@@ -134,10 +122,7 @@ try {
     GUARDED_PATHS,
   );
 
-  // GUARDED_PATHS calls itself the content half of USER_PATHS. Held to that
-  // here, in both directions, because a comment does not notice the next
-  // edit: a user-layer path added to engine/lib/user-paths.mjs and to neither list
-  // would be a place to write unseen, in the module whose job is to see.
+  // Every user path must be in one of the two lists.
   const userPaths = USER_PATHS.map((p) => p.replace(/\/$/, ''));
   const unguarded = Object.keys(UNGUARDED_USER_PATHS);
   const lists = [GUARDED_PATHS, unguarded];

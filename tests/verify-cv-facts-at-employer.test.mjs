@@ -7,16 +7,8 @@ import { tmpdir } from 'os';
 
 console.log('\nAn employer named by "at <Name>, I ..."');
 
-// The employer pattern reads a name only after "worked at", "joined", "Employer:"
-// or "Company:". A letter usually says it another way, so a made-up employer in
-// these sentences was never compared with cv.md:
-//
-//   "At Globex Corporation, I cut claim-form rendering 92%."
-//   "In my current role as a Data Scientist at Globex, I have shipped ..."
-//
-// The other half of this file matters as much. A letter also names the company
-// it is addressed to, which cv.md never contains, so a sentence that only
-// mentions a company must stay unread or a truthful letter stops generating.
+// "At Globex, I ..." claims an employer and must be compared with cv.md. A company that is only
+// mentioned, such as the one the letter is addressed to, must stay unread.
 const tmp = mkdtempSync(join(tmpdir(), 'callback-at-employer-'));
 try {
   const source = join(tmp, 'cv.md');
@@ -24,10 +16,7 @@ try {
   const writeConfig = (allowFacts = []) => writeFileSync(config, JSON.stringify({ allow_metrics: [], allow_facts: allowFacts, forbidden_phrases: [], warn_phrases: [] }));
   writeConfig();
 
-  // Holds the metric in the reproduction, so an employer is all that can block it.
-  // Under an Experience heading, so Acme Corp is a job entry and a letter's
-  // "At Acme, I cut ... 92%." is compared with it rather than reported as not
-  // checked.
+  // Holds the number, so only the employer can block. Under Experience, so Acme Corp is a job entry.
   const acmeCv = '## Experience\n\n### Acme Corp\n\n- Cut duplicate records 92%.';
   const check = (cv, target) => {
     writeFileSync(source, `${cv}\n`);
@@ -53,14 +42,11 @@ try {
     else fail(`${label}: expected a pass, got ${result.verdict} ${JSON.stringify(result.unsupportedFacts)} ${JSON.stringify(result.invented)}`);
   };
 
-  // The reproduction from the issue, as a letter's HTML and with its control.
   blocksOn('the control: the same employer after "Worked at" blocks',
     '<p>Worked at Globex Corporation on billing.</p>', ['globex corporation']);
   blocksOn('the reproduction: "At Globex Corporation, I ..." blocks',
     '<html><body><p>At Globex Corporation, I cut duplicate records 92%.</p></body></html>', ['globex corporation']);
 
-  // The sentence is what names the employer, wherever "at" falls in it. These are
-  // the shapes real letters use, most often the first two.
   for (const [label, sentence] of [
     ['"In my current role as a ..."', 'In my current role as a Data Scientist at Globex, I have shipped three models.'],
     ['"In my current position as an ..."', 'In my current position as an Analyst at Globex, I have gained experience.'],
@@ -114,7 +100,6 @@ try {
     claims(`${label} claims the employer`, sentence, ['globex']);
   }
 
-  // What the name can be.
   claims('a name with a legal form', 'At Globex Inc., I led the team.', ['globex inc']);
   claims('"of" inside a name', 'At Bank of America, I led the team.', ['bank of america']);
   claims('"&" inside a name', 'At Johnson & Johnson, I led the team.', ['johnson & johnson']);
@@ -139,8 +124,7 @@ try {
   passes('allow_facts covers a verified exception', 'At Globex, I led the team.');
   writeConfig();
 
-  // The addressed company. None of these says the candidate worked there, and
-  // cv.md will not name it. Each would block a truthful letter if it were read.
+  // The addressed company: reading any of these would block a truthful letter.
   for (const sentence of [
     'At Stripe, I would start by reading the incident reviews.',
     'At Stripe, I will start by reading the incident reviews.',
@@ -191,8 +175,7 @@ try {
     noClaim(`intent, or a statement about the company, claims nothing: "${sentence}"`, sentence);
   }
 
-  // A denial says the candidate did not work there, so blocking it would stop a
-  // truthful letter. The last four use "not" or "n't", which the reader never accepted.
+  // A denial is not a claim. The last four use "not" or "n't", which the reader never accepted.
   for (const sentence of [
     'At Stripe, I have never worked as an employee.',
     'At Stripe, I never worked as an employee.',
@@ -214,8 +197,7 @@ try {
   }
   passes('a denial about a company cv.md never names passes', 'At Stripe, I have never worked as an employee.');
 
-  // A job word has to be what leads to the name. The first of these is from a
-  // real letter: past tense, first person, and still about the addressed company.
+  // A job word must be what leads to the name. The first is from a real letter.
   for (const sentence of [
     'Understanding the standards expected at Facebook, I have prepared carefully.',
     'After reading about the billing work at Stripe, I built a small demo.',
@@ -242,7 +224,6 @@ try {
     noClaim(`no job statement before the name claims nothing: "${sentence}"`, sentence);
   }
 
-  // Ordinary prose, from the issue and around it.
   for (const sentence of [
     'At scale, we shipped three models.',
     'At the time, I led the team.',
@@ -255,8 +236,7 @@ try {
     noClaim(`ordinary prose claims nothing: "${sentence}"`, sentence);
   }
 
-  // A sentence or line ending is not part of the name. The real letters these come
-  // from read the name straight into the next line or sentence.
+  // A sentence or line ending is not part of the name.
   noClaim('a period ends the name', 'As a Data Scientist at Amazon. I have shipped three models.');
   noClaim('a period ends the name before a capitalised word', 'As a Data Scientist at IBM. Previously, I have shipped three models.');
   noClaim('a line break ends the name', 'Subject: Applying as a Data Scientist at Google\n\nDear Hiring Manager,\n\nI have shipped three models.');
@@ -264,13 +244,11 @@ try {
   noClaim('a job lead does not reach across a sentence', 'I am a Data Scientist. The standards expected at Facebook, I have prepared for.');
   noClaim('a job lead does not reach across a line', 'I am a Data Scientist\nThe standards expected at Facebook, I have prepared for.');
 
-  // Each statement in a document is read on its own, and a repeat is one claim.
   claims('two employers in one sentence', 'At IBM, I honed my skills and at Microsoft, I gained experience.', ['ibm', 'microsoft']);
   claims('a repeated employer is one claim', 'At Globex, I led the team. At Globex, I shipped three models.', ['globex']);
   claims('the older trigger and the new one agree on one claim', 'I worked at Globex, where I led the team.', ['globex']);
 
-  // The way a letter reaches the gate: rendered from its payload, addressed to a
-  // company cv.md never names.
+  // As a real letter reaches the check: rendered, to a company cv.md never names.
   const letter = fields => buildHtml({
     candidate: { name: 'Jane Doe' },
     letter: { role_title: 'Engineer', company: 'Stripe', city: 'Dublin', opening: 'I am applying for the Engineer role at Stripe.', profile_intro: 'Profile.', ...fields },
@@ -280,8 +258,7 @@ try {
   blocksOn('a letter with a made-up employer blocks',
     letter({ profile_intro: 'In my current role at Globex, I cut duplicate records 92%. At Stripe, I would start with the incident reviews.' }), ['globex']);
 
-  // Known limit, pinned so a change to it is deliberate. A sentence with no first
-  // person after the name, or a descriptor inside it, stays unread, as on main.
+  // Known limit: no first person after the name, or a descriptor inside it, stays unread.
   noClaim('known limit: no subject after the name', 'At Globex, cut duplicate records 92%.');
   noClaim('known limit: "my role" after the name', 'At Globex, my role involved billing.');
   noClaim('known limit: a descriptor after the name', 'At Globex in Berlin, I led the team.');
@@ -294,16 +271,14 @@ try {
   noClaim('known limit: "did" with a plain object', 'At Globex, I did the migration.');
   claims('known limit: "nearly" is read like any other adverb', 'At Stripe, I nearly joined the team.', ['stripe']);
 
-  // A page of hundreds of thousands of statements is read without overflowing the
-  // call stack.
+  // Hundreds of thousands of statements must not overflow the call stack.
   try {
     claims('200,000 job statements are read without throwing', 'At Globex, I led the team. '.repeat(200000), ['globex']);
   } catch (error) {
     fail(`200,000 job statements threw: ${String(error.message).slice(0, 80)}`);
   }
 
-  // Growth, not a wall-clock limit, as in verify-cv-facts-tool-fragments. Ten times
-  // the input may take about ten times as long, and quadratic growth a hundred.
+  // Growth, not a time limit: ten times the input may take about ten times as long, not a hundred.
   const timed = (text) => {
     const started = performance.now();
     factClaims(text);

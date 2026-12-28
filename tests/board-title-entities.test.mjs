@@ -1,17 +1,4 @@
-// tests/board-title-entities.test.mjs — boardTitleOwner() must decode the HTML
-// entities a board page serves in its <title>.
-//
-// Ashby and Lever title the board after its owner, and a title is HTML: an
-// ampersand in a company name arrives as `&amp;`, an apostrophe often as
-// `&#39;`. boardTitleOwner reads the title as literal text, so the owner name it
-// returns still carries the entity. boardIdentityMatches then compares that
-// against the company name from portals.yml, which contains the real character,
-// and the two never agree.
-//
-// The failure is a FALSE NEGATIVE in the guard an earlier change added: a board that really
-// does belong to the company is judged not to, so the slug repair it was meant
-// to allow is refused. Every company whose name contains an ampersand is
-// affected, which is not a rare shape.
+// boardTitleOwner() decodes the HTML entities of a board's <title>, or "&amp;" never matches the company name.
 
 import { pass, fail, ROOT } from './helpers.mjs';
 import { join } from 'path';
@@ -27,8 +14,6 @@ const check = (desc, condition, details = '') => {
   if (condition) pass(desc);
   else fail(`${desc}${details ? ` (${details})` : ''}`);
 };
-
-// --- The entity is decoded out of the extracted owner name -------------------
 
 const owner = (title) => boardTitleOwner(`<title>${title}</title>`);
 
@@ -48,9 +33,6 @@ check(
   `got ${JSON.stringify(owner('Ben &amp; Jerry&#x27;s Jobs'))}`,
 );
 
-// Latin-1 letter entities. A European board writes `Soci&eacute;t&eacute;
-// G&eacute;n&eacute;rale Careers`, and leaving those literal hits the same false
-// negative an ampersand does. The shared decoder carries the full letter table.
 check(
   'a Latin-1 letter entity is decoded',
   owner('Soci&eacute;t&eacute; G&eacute;n&eacute;rale Jobs') === 'Société Générale',
@@ -61,25 +43,19 @@ check(
   boardIdentityMatches('Société Générale', owner('Soci&eacute;t&eacute; G&eacute;n&eacute;rale Jobs')),
 );
 
-// Letter entities are case-sensitive: `&Eacute;` is the capital. Looking the
-// name up lowercased would decode it to the lowercase letter and quietly change
-// a company's name.
+// Entities are case-sensitive: `&Eacute;` is the capital.
 check(
   'an uppercase letter entity keeps its case',
   owner('&Eacute;ditions Gallimard Jobs') === 'Éditions Gallimard',
   `got ${JSON.stringify(owner('&Eacute;ditions Gallimard Jobs'))}`,
 );
 
-// A double-encoded ampersand must decode exactly one level. Decoding `&amp;`
-// before the other named entities would turn `&amp;lt;` into `<`, inventing
-// markup the page never served.
+// Exactly one level of decoding, so "&amp;lt;" never becomes "<".
 check(
   'decoding runs one level only, so &amp;lt; becomes &lt; and not a bracket',
   owner('A &amp;lt; B Jobs') === 'A &lt; B',
   `got ${JSON.stringify(owner('A &amp;lt; B Jobs'))}`,
 );
-
-// --- The identity comparison the decode exists to serve ----------------------
 
 const IDENTITY_CASES = [
   ['Hims &amp; Hers', 'Hims & Hers'],
@@ -97,11 +73,6 @@ for (const [served, company] of IDENTITY_CASES) {
     `extracted ${JSON.stringify(extracted)}`,
   );
 }
-
-// --- Negative controls -------------------------------------------------------
-// Without these the suite would pass on a boardTitleOwner that returned the
-// company name unconditionally, or that decoded so aggressively it matched
-// anything.
 
 check(
   'a title with no entities is unchanged',

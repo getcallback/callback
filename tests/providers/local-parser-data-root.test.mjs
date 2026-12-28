@@ -10,8 +10,6 @@ console.log('\nProvider — local-parser in the data root\'s local/ folder');
 
 const localParser = (await import(pathToFileURL(join(ROOT, 'engine/providers/local-parser.mjs')).href)).default;
 
-// Prints its own path and cwd as the job title, so a test can see which file
-// ran and where.
 const PARSER_SOURCE = `import { fileURLToPath } from 'url';\nconsole.log(JSON.stringify([{ title: fileURLToPath(import.meta.url) + '|' + process.cwd(), url: 'https://example.com/job' }]));\n`;
 
 const base = realpathSync(mkdtempSync(join(tmpdir(), 'co-local-parser-data-root-')));
@@ -30,7 +28,6 @@ try {
   symlinkSync(join(outside, 'evil.mjs'), join(dataRoot, 'local', 'linked.mjs'));
   symlinked = true;
 } catch {
-  // Windows without Developer Mode cannot create symlinks; that case is skipped.
 }
 
 const entry = (script) => ({
@@ -42,7 +39,6 @@ const entry = (script) => ({
 try {
   process.env.CALLBACK_ROOT = dataRoot;
 
-  // 1. A parser under <DATA_ROOT>/local/ runs, by relative or absolute path.
   if (localParser.detect(entry('local/acme-jobs.mjs'))) {
     pass('detect() accepts a relative script that resolves under <DATA_ROOT>/local/');
   } else {
@@ -56,8 +52,7 @@ try {
 
   const jobs = await localParser.fetch(entry('local/acme-jobs.mjs'));
   const [ranPath, ranCwd] = String(jobs[0]?.title ?? '').split('|');
-  // Compared through realpathSync.native: on Windows the module loader and
-  // fs.realpathSync can spell one temp path with long and 8.3 short names.
+  // realpathSync.native: Windows can spell one temp path in long and 8.3 form.
   if (ranPath && realpathSync.native(ranPath) === realpathSync.native(localScript)) {
     pass('fetch() runs the data-root parser it validated');
   } else {
@@ -69,7 +64,6 @@ try {
     fail(`fetch() ran the data-root parser in ${JSON.stringify(ranCwd)}, expected ${dataRoot}`);
   }
 
-  // An in-repo parser keeps running from the project root.
   const repoJobs = await localParser.fetch({
     careers_url: 'https://example.com/careers',
     parser: { command: 'node', script: 'tests/providers/_fixture-local-parser.mjs', args: ['echo'] },
@@ -80,7 +74,6 @@ try {
     fail(`fetch() returned ${repoJobs.length} jobs for the in-repo parser, expected 1`);
   }
 
-  // 2. Only local/: never another folder in the data root.
   if (localParser.detect(entry('data/saved-jd.mjs')) === null
     && localParser.detect(entry(join(dataRoot, 'data', 'saved-jd.mjs'))) === null) {
     pass('detect() refuses a script elsewhere in the data root');
@@ -103,7 +96,6 @@ try {
     fail('detect() accepted a script outside the project root and the data root');
   }
 
-  // 3. The realpath check still refuses a symlink out of local/.
   if (symlinked) {
     if (localParser.detect(entry('local/linked.mjs')) === null) {
       pass('detect() refuses a symlink from <DATA_ROOT>/local/ to outside both roots');
@@ -114,8 +106,7 @@ try {
     pass('symlink case skipped: this platform could not create a symlink');
   }
 
-  // 3b. A local/ folder that is itself a symlink out of the data root is not
-  //     an allowed folder; one that points inside the data root still is.
+  // A local/ that links out of the data root is not allowed.
   if (symlinked) {
     const linkedRoot = join(base, 'linked-local-root');
     mkdirSync(linkedRoot, { recursive: true });
@@ -142,7 +133,6 @@ try {
     pass('local/ symlink cases skipped: this platform could not create a symlink');
   }
 
-  // 4. With the data root at the checkout (no override), nothing changes.
   process.env.CALLBACK_ROOT = ROOT;
   if (localParser.detect(entry(localScript)) === null) {
     pass('detect() refuses the other folder\'s parser when the data root is the checkout');
@@ -150,7 +140,6 @@ try {
     fail('detect() accepted a parser outside the checkout with no data root override');
   }
 
-  // 5. A data root with no local/ folder adds nothing.
   const bareRoot = join(base, 'bare-root');
   mkdirSync(bareRoot, { recursive: true });
   process.env.CALLBACK_ROOT = bareRoot;

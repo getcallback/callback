@@ -1,7 +1,6 @@
 /**
- * Money, read and written in one place. The post's range, the profile, an offer, what to ask for and the checks on what
- * Claude writes all come through here. An amount is read only when the words or the currency say what it is. When they
- * do not, there is no figure, because somebody would say a wrong one out loud on a call.
+ * Money, read and written in one place. An amount is read only when the words or the currency say what it is.
+ * Otherwise there is no figure, because somebody would say a wrong one out loud on a call.
  */
 
 const ONES = "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen".split(" ");
@@ -16,9 +15,8 @@ export const inDigits = (text) => String(text).replace(/\ba hundred\b/gi, "one h
   .replace(/\b(\d+)[ -]thousand(?:,? and)?[ -](\d{1,3})\b(?![.,]?\d|[ -]?(?:%|thousand|lakhs?|crores?|million)\b)/gi, (_, thousands, rest) => String(thousands * 1000 + Number(rest)));
 
 /**
- * How each currency is written, with what stands between its thousands and before its cents, and what a year's pay
- * lies between in it. A number outside that, with no word for the time it covers, is a month's pay, a bonus or a slip,
- * so it is never taken for a year's.
+ * How each currency is written, what stands between its thousands and before its cents, and what a year's pay lies between.
+ * A number outside that, with no word for its time, is a month's pay, a bonus or a slip, never a year's.
  * shortcut: rough bounds for skilled work in 2026, move them when pay there does.
  * @type {Record<string, { names: string, sign?: string, marks?: string, year: [number, number] }>}
  */

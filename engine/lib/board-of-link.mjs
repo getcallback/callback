@@ -21,25 +21,20 @@ import { resolveBoard as resolveTalentlinkBoard } from '../providers/talentlink.
 import { extractClient as extractTrakstarClient } from '../providers/trakstar.mjs';
 import { resolveWidgetUrl as resolveSoftgardenWidgetUrl } from '../providers/softgarden.mjs';
 
-// Vendors whose provider reads only HTTPS boards. Every one serves its boards
-// over HTTPS, so an http:// posting link is upgraded instead of becoming a
-// board that detect() refuses.
+// Their providers read only HTTPS, so an http:// link becomes https://.
 const HTTPS_VENDORS = new Set([
   'adp-workforcenow', 'applicantpro', 'breezy', 'careerpuck', 'comeet', 'csod', 'darwinbox', 'deel', 'gem', 'homerun',
   'inhire', 'inrecruiting', 'jazzhr', 'jobvite', 'join', 'keka', 'kula', 'manatal', 'oraclecloud', 'paycom',
   'personio', 'polymer', 'recruitee', 'taleez', 'teamtailor', 'trakstar', 'varbi', 'workable', 'zoho-recruit',
 ]);
 
-// Vendors whose provider reads the board from the tenant subdomain alone, so
-// every posting on one board reduces to the same origin.
+// Their providers read the board from the host name alone.
 const TENANT_ORIGIN_VENDORS = new Set([
   'applicantpro', 'breezy', 'inhire', 'inrecruiting', 'jazzhr', 'keka', 'personio',
   'recruitee', 'taleez', 'teamtailor', 'varbi', 'zoho-recruit',
 ]);
 
-// Vendors whose provider reads the board slug from the first path segment.
-// A first segment in the set is a platform route, not a board (Workable's
-// `/j/<shortcode>` feed links name no company).
+// Their providers read the board from the first part of the path. The names in a set are addresses of the platform.
 const FIRST_SEGMENT_VENDORS = new Map([
   ['ashby', new Set()],
   ['jobvite', new Set(['api'])],
@@ -47,14 +42,10 @@ const FIRST_SEGMENT_VENDORS = new Map([
   ['workable', new Set(['api', 'j'])],
 ]);
 
-// Vendors with exactly one board host: a URL on the vendor's other (API) host
-// carries no board slug in its path.
+// Another host of theirs (the API) has no board in its path.
 const BOARD_HOST_OF = { gem: 'jobs.gem.com', polymer: 'jobs.polymer.co' };
 
-/**
- * Convert a posting URL into the board-shaped URL expected by the
- * corresponding provider. Unknown vendors keep the original URL.
- */
+/** Turns the link of a posting into the address of its board, as the provider reads it. An unknown system keeps its link. */
 export function atsBoardUrlOf(rawUrl, vendor = atsVendorOf(rawUrl)) {
   let u;
   try { u = new URL(rawUrl); } catch { return null; }
@@ -64,34 +55,25 @@ export function atsBoardUrlOf(rawUrl, vendor = atsVendorOf(rawUrl)) {
 
   const parts = u.pathname.split('/').filter(Boolean);
   if (vendor === 'greenhouse') {
-    // Older Greenhouse postings use boards.greenhouse.io, but the current
-    // provider detects the public boards API at job-boards.greenhouse.io.
+    // Older postings use boards.greenhouse.io, but the provider knows only job-boards.greenhouse.io.
     if (u.hostname.toLowerCase() === 'boards.greenhouse.io') {
       u.hostname = 'job-boards.greenhouse.io';
     }
     if (parts[0]?.toLowerCase() === 'embed') {
-      // An embed link (/embed/job_app?for=acme&token=…) names its board in
-      // ?for=, which the provider reads the same way; "embed" is the route.
-      // A link the provider refuses gives nothing: one with no board would
-      // become a dead /embed board shared by every such link, and one whose
-      // board breaks the provider's slug rules (for=acme%2Fother) would read
-      // as the board its first segment names.
+      // An embedded posting (/embed/job_app?for=acme) names its board in ?for=. Without a good one there is no board.
       if (!greenhouse.detect({ careers_url: u.href })) return null;
       u.pathname = `/${u.searchParams.get('for').trim()}`;
     } else if (parts[0]) u.pathname = `/${parts[0]}`;
   } else if (FIRST_SEGMENT_VENDORS.has(vendor)) {
-    // The Jobvite provider reads a board from jobs.jobvite.com/<slug> only; an
-    // app.jobvite.com feed URL works as `api:`, never as a careers_url.
+    // The provider reads only jobs.jobvite.com/<slug>.
     if (vendor === 'jobvite' && u.hostname.toLowerCase() !== 'jobs.jobvite.com') return null;
-    // A bare host names no board; the provider would refuse it.
     if (!parts[0] || FIRST_SEGMENT_VENDORS.get(vendor).has(parts[0].toLowerCase())) return null;
     u.pathname = `/${parts[0]}`;
   } else if (Object.hasOwn(BOARD_HOST_OF, vendor)) {
     if (u.hostname.toLowerCase() !== BOARD_HOST_OF[vendor] || !parts[0]) return null;
     u.pathname = `/${parts[0]}`;
   } else if (vendor === 'manatal') {
-    // careers-page.com and www.careers-page.com name one board. A URL the
-    // provider refuses (port, credentials, bad slug) gives nothing.
+    // With and without www it is one board.
     if (!manatal.detect({ careers_url: u.href })) return null;
     u.hostname = 'www.careers-page.com';
     u.pathname = `/${parts[0]}`;
@@ -99,41 +81,30 @@ export function atsBoardUrlOf(rawUrl, vendor = atsVendorOf(rawUrl)) {
     if (parts[0] !== 'companies' || !parts[1]) return null;
     u.pathname = `/companies/${parts[1]}`;
   } else if (vendor === 'homerun') {
-    // <slug>.homerun.co and feed.homerun.co/<slug> are one board; the provider
-    // maps both to the feed URL, so the answer uses that one spelling.
+    // <slug>.homerun.co and feed.homerun.co/<slug> are one board. The feed is the one spelling.
     return resolveHomerunFeedUrl({ careers_url: u.href });
   } else if (vendor === 'deel' || vendor === 'kula') {
-    // A posting (jobs.deel.com/<slug>/job-details/<id>/overview,
-    // careers.kula.ai/<slug>/<id>) sits under the tenant board, which the
-    // provider reads from the first path segment alone; a link it refuses
-    // gives nothing. Kula's detect() names the board's feed, so the answer is
-    // the board page that feed belongs to.
+    // jobs.deel.com/<slug>/..., careers.kula.ai/<slug>/<id>. Kula's detect() gives the feed, so /feed goes.
     const detected = (vendor === 'deel' ? deel : kula).detect({ careers_url: u.href });
     if (!detected) return null;
     return vendor === 'deel' ? detected.url : detected.url.replace(/\/feed$/, '');
   } else if (vendor === 'softgarden') {
-    // A posting ({tenant}.softgarden.io/job/<id>/<slug>) belongs to the
-    // tenant's jobs widget, which lists every posting: the provider reads any
-    // softgarden URL as that widget, so the answer is the widget URL itself.
+    // The provider reads every softgarden address as the jobs widget of the company.
     return resolveSoftgardenWidgetUrl({ careers_url: u.href });
   } else if (vendor === 'darwinbox') {
-    // Every posting (…/ms/candidatev2/<companyId>/careers/jobDetails/<id>)
-    // belongs to the company's allJobs board, the URL the provider reads.
+    // …/ms/candidatev2/<companyId>/careers/jobDetails/<id>
     const board = resolveDarwinboxBoard({ careers_url: u.href });
     return board ? `${board.origin}/ms/candidatev2/${board.companyId}/careers/allJobs` : null;
   } else if (vendor === 'paycom') {
-    // A posting (…/portal/<clientKey>/jobs/<id>) names the client key; the
-    // provider reads that tenant's career page, so the answer is that page.
+    // …/portal/<clientKey>/jobs/<id>
     const key = resolvePaycomClientKey({ careers_url: u.href });
     return key ? `https://www.paycomonline.net/v4/ats/web.php/portal/${key}/career-page` : null;
   } else if (vendor === 'careerpuck') {
-    // A posting (/job-board/<permalink>/job/<id>) belongs to the board at
-    // /job-board/<permalink>; the provider reads only the permalink.
+    // /job-board/<permalink>/job/<id>
     const permalink = careerPuckPermalinkOf(u.href);
     return permalink ? `https://app.careerpuck.com/job-board/${permalink}` : null;
   } else if (vendor === 'adp-workforcenow') {
-    // The tenant lives in the query (cid, ccId, lang), which the generic
-    // cleanup below would drop; keep those three and nothing else.
+    // The company stands in the query, which the end of this function drops.
     const cid = u.searchParams.get('cid');
     const ccId = u.searchParams.get('ccId');
     if (!cid || !ccId) return null;
@@ -144,32 +115,21 @@ export function atsBoardUrlOf(rawUrl, vendor = atsVendorOf(rawUrl)) {
     if (lang) board.searchParams.set('lang', lang);
     return board.href;
   } else if (vendor === 'adp-myjobs') {
-    // Every posting of a career site (/<site>/cx/job-details?reqId=<id>) is one
-    // board: the provider reads the site from the first path segment of an
-    // HTTPS URL and lists all its requisitions. A route that names no site
-    // (/public/…) gives nothing.
+    // /<site>/cx/job-details?reqId=<id>. The provider reads only HTTPS.
     u.protocol = 'https:';
     const site = resolveAdpMyjobsSite({ careers_url: u.href });
     return site ? `https://myjobs.adp.com/${site}/cx/job-listing` : null;
   } else if (vendor === 'comeet') {
-    // A posting (www.comeet.com/jobs/<slug>/<uid>/<title>/<posting uid>) sits
-    // under the tenant's careers page, which the provider reads the
-    // careers-api token from. A careers-api URL gives nothing: it is not a
-    // page anyone browses, and a scan-history row never holds one.
+    // /jobs/<slug>/<uid>/<title>/<posting uid>. An address of the API gives nothing: it is no page.
     u.protocol = 'https:';
     const tenant = parseComeetCareersPage(u.href);
     return tenant ? `https://www.comeet.com/jobs/${tenant.slug}/${tenant.uid}` : null;
   } else if (vendor === 'workday') {
-    // The provider reads three board forms (engine/providers/workday.mjs):
+    // The three forms of a board, which engine/providers/workday.mjs reads:
     //   {tenant}.{wdN}.myworkdayjobs.com[/{locale}]/{site}
-    //   {host}.{wdN}.myworkdayjobs.com/wday/cxs/{tenant}/{site}, the CXS API,
-    //     whose first segment is the route, not the site
-    //   {wdN}.myworkdaysite.com/recruiting/{tenant}/{site}, the tenant in the path
-    // A posting link keeps the board form it came from. A link copied from the
-    // browser starts with a locale (/en-US/recruiting/...), which is
-    // dropped so every link of the same board is spelled one way — the board
-    // form the entry names, which engine/providers/workday.mjs reads with or without
-    // the locale.
+    //   {host}.{wdN}.myworkdayjobs.com/wday/cxs/{tenant}/{site}
+    //   {wdN}.myworkdaysite.com/recruiting/{tenant}/{site}
+    // The locale (/en-US) goes, so that every link of one board looks the same.
     const segments = /^[a-z]{2}-[A-Z]{2}$/.test(parts[0] || '') ? parts.slice(1) : parts;
     if (u.hostname.toLowerCase().endsWith('.myworkdaysite.com')) {
       if (segments[0] !== 'recruiting' || !/^[\w-]+$/.test(segments[1] || '') || !segments[2]) return null;
@@ -181,32 +141,25 @@ export function atsBoardUrlOf(rawUrl, vendor = atsVendorOf(rawUrl)) {
       u.pathname = `/${segments[0]}`;
     }
   } else if (vendor === 'successfactors') {
-    // A classic career site (career<N>.successfactors.eu/career?company=<id>)
-    // gives nothing: its robots.txt closes every address.
+    // career<N>.successfactors.eu/career?company=<id> gives nothing: its robots.txt closes every address.
     const host = u.hostname.toLowerCase();
     const sapHost = ['successfactors.eu', 'successfactors.com'].some((d) => host === d || host.endsWith(`.${d}`));
     if (sapHost && u.pathname.replace(/\/+$/, '').toLowerCase() === '/career') return null;
     const endpointAt = parts.findIndex((part) => /^(?:job|search|tile-search-results|services)$/i.test(part));
     u.pathname = endpointAt > 0 ? `/${parts.slice(0, endpointAt).join('/')}` : '/';
   } else if (vendor === 'oraclecloud') {
-    // Every posting of a site (…/sites/<site>/job/<id>) is one board: the
-    // provider fetches the site's requisition list, never a single job.
+    // …/sites/<site>/job/<id>
     const site = resolveOracleSite({ careers_url: u.href });
     return site ? `https://${site.host}/hcmUI/CandidateExperience/${site.lang}/sites/${site.siteNumber}` : null;
   } else if (vendor === 'csod') {
-    // A posting (…/careersite/<id>/home/requisition/<n>?c=<corp>) names its
-    // career site; the provider's home URL keeps the corp name, which the
-    // generic cleanup below would drop with the query.
+    // …/careersite/<id>/home/requisition/<n>?c=<corp>. homeUrl keeps the query with the company.
     return resolveCsodConfig({ careers_url: u.href })?.homeUrl ?? null;
   } else if (vendor === 'trakstar') {
-    // <client>.hire.trakstar.com, the legacy <client>.recruiterbox.com and the
-    // openings API's ?client_name= all name one board. The provider's parser
-    // applies its path, slug and reserved-label rules; the answer uses the
-    // current tenant host.
+    // Also the older <client>.recruiterbox.com, and ?client_name= of the API.
     const client = extractTrakstarClient(u.href);
     return client ? `https://${client}.hire.trakstar.com` : null;
   } else if (TENANT_ORIGIN_VENDORS.has(vendor)) {
-    // www.applicantpro.com/openings/<tenant>/… is an alias of the tenant host.
+    // www.applicantpro.com/openings/<tenant>/… is the same board as the company's own host.
     if (vendor === 'applicantpro' && u.hostname.toLowerCase() === 'www.applicantpro.com') {
       const tenant = parts[0]?.toLowerCase() === 'openings' ? parts[1]?.toLowerCase() : '';
       if (!tenant || !/^[a-z0-9][a-z0-9-]*$/.test(tenant)) return null;
@@ -214,17 +167,13 @@ export function atsBoardUrlOf(rawUrl, vendor = atsVendorOf(rawUrl)) {
     }
     u.pathname = '/';
   } else if (vendor === 'hibob') {
-    // A host the provider refuses gives nothing.
     if (!resolveHibobTenant(u.href)) return null;
     u.pathname = '/';
   } else if (vendor === 'hirehive') {
-    // A host the provider refuses gives nothing.
     if (u.protocol !== 'https:' || !hireHiveTenantOf(u.hostname)) return null;
     u.pathname = '/';
   } else if (vendor === 'talentlink') {
-    // The site path (`/internal`, `/FO/<code>/components`) is part of the
-    // board; only the page file (`details.html`, `index.html`) is dropped.
-    // A URL the provider refuses gives nothing.
+    // The path (`/internal`, `/FO/<code>/components`) belongs to the board. Only the page file goes.
     const board = resolveTalentlinkBoard(u.href);
     if (!board) return null;
     u = new URL(board.boardDir);
@@ -242,8 +191,7 @@ export function atsFromUrl(url) {
   let u;
   try { u = new URL(url); } catch { return { ats: null }; }
   const host = u.hostname.toLowerCase();
-  // A stray % in a pasted URL ("100%-remote") is not a valid escape and makes
-  // decodeURIComponent throw; keep such a segment as written.
+  // "100%-remote" is no valid escape and would throw, so such a part stays as it is.
   const decode = (segment) => { try { return decodeURIComponent(segment); } catch { return segment; } };
   const seg = u.pathname.split('/').filter(Boolean).map(decode);
   if (/(^|\.)greenhouse\.io$/.test(host)) {
@@ -272,7 +220,7 @@ export function atsFromUrl(url) {
   }
   const wd = host.match(/^([^.]+)\.(wd\d+)\.myworkdayjobs\.com$/);
   if (wd) {
-    // /wday/cxs/{tenant}/{site}/..., /{locale}/{site}/job/... or /{site}/job/...:
+    // /wday/cxs/{tenant}/{site}/..., /{locale}/{site}/job/... or /{site}/job/...
     const isCxs = seg[0]?.toLowerCase() === 'wday' && seg[1]?.toLowerCase() === 'cxs';
     const jobIdx = seg.indexOf('job');
     const site = isCxs
@@ -280,8 +228,7 @@ export function atsFromUrl(url) {
       : ((jobIdx > 0 ? seg[jobIdx - 1] : (seg.length > 1 && /^[a-z]{2}-[a-z]{2}$/i.test(seg[0]) ? seg[1] : seg[0])) || '');
     if (site) return { ats: 'workday', slug: `${wd[1]}|${wd[2]}|${site}`.toLowerCase() };
   }
-  // The same boards on Workday's other host form, tenant in the path:
-  // /recruiting/{tenant}/{site}/..., optionally after a locale.
+  // Workday's other host: /recruiting/{tenant}/{site}/..., also after a locale.
   const wds = host.match(/^(wd\d+)\.myworkdaysite\.com$/);
   if (wds) {
     const at = /^[a-z]{2}-[a-z]{2}$/i.test(seg[0] || '') ? 1 : 0;
@@ -291,7 +238,7 @@ export function atsFromUrl(url) {
   }
   const ic = host.match(/^(?:careers-)?([^.]+)\.icims\.com$/);
   if (ic) return { ats: 'icims', slug: ic[1].toLowerCase() };
-  // A custom careers domain that embeds Greenhouse: the board token is not in the URL.
+  // A company's own site with Greenhouse inside: the address does not name the board.
   if (u.searchParams.has('gh_jid')) return { ats: 'greenhouse', slug: null };
   return { ats: null };
 }

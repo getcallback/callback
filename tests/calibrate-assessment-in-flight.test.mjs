@@ -1,11 +1,4 @@
-// tests/calibrate-assessment-in-flight.test.mjs — a tracker row in Assessment
-// is an application in flight, and calibrate counts it as one.
-//
-// computeCalibration() counted only Applied and Responded as in flight. The
-// Assessment state came later and sits between Responded and
-// Interview, but it reached `else continue` beside Evaluated and SKIP, so the
-// row left calibration without a word: "in flight (not counted)" was short by
-// every application waiting on an online assessment.
+// calibrate counts a tracker row in Assessment as an application in flight.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -47,8 +40,7 @@ test('the report counts the Assessment row in flight', () => {
     '',
   ].join('\n'));
   const env = { ...process.env };
-  // Inherited overrides would point the run at the developer's own files, and
-  // environment names are case-insensitive on Windows.
+  // Environment names are case insensitive on Windows.
   for (const key of Object.keys(env)) if (key.toUpperCase().startsWith('CALLBACK_')) delete env[key];
   env.CALLBACK_ROOT = dir;
   const r = spawnSync(NODE, [join(ROOT, 'engine/calibrate.mjs')], { cwd: dir, env, encoding: 'utf-8', timeout: 30000 });

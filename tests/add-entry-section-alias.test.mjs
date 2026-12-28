@@ -1,11 +1,4 @@
-// tests/add-entry-section-alias.test.mjs — `add` finds the CV's experience
-// section under the name the CV gives it.
-//
-// modes/add.md sends a role to `Work Experience`. locateSection() matched only
-// a heading with that exact name, so a cv.md whose section is `## Experience`
-// or `## Professional Experience` was read as having none: the role went into
-// a second experience section appended at the end of the file, and re-adding a
-// role already in the CV was never seen as a duplicate.
+// `add` finds the experience section under the CV's own heading, so no second one is appended.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { addEntry, locateSection } from '../engine/add-entry.mjs';

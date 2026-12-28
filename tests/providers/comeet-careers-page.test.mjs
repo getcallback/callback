@@ -1,5 +1,4 @@
-// tests/providers/comeet-careers-page.test.mjs — Comeet reads the careers-api
-// token from the public careers page, so `careers_url:` alone is enough.
+// Comeet reads the careers-api token from the public careers page.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import comeet, { parseComeetCareersPage, extractComeetToken } from '../../engine/providers/comeet.mjs';
@@ -8,8 +7,7 @@ const PAGE = 'https://www.comeet.com/jobs/acme/AB.123';
 const TOKEN = '0123456789ABCDEF0123456789';
 const API = `https://www.comeet.co/careers-api/2.0/company/AB.123/positions?token=${TOKEN}`;
 
-// The careers page assigns the tenant record to a global on one line; the
-// widget script further down reads COMPANY_DATA.token from it.
+// The tenant record is one line of the page; the widget reads COMPANY_DATA.token from it.
 function pageHtml(record) {
   return [
     '<html><head><script>',
@@ -43,7 +41,7 @@ test('parseComeetCareersPage reads the tenant from a careers page or a posting u
   assert.deepEqual(parseComeetCareersPage(`${PAGE}/`), { slug: 'acme', uid: 'AB.123' });
   assert.deepEqual(parseComeetCareersPage(`${PAGE}/devops-engineer/CD.456?ref=x#top`), { slug: 'acme', uid: 'AB.123' });
   assert.deepEqual(parseComeetCareersPage('https://comeet.com/jobs/acme/AB.123'), { slug: 'acme', uid: 'AB.123' });
-  // Comeet's documented posting links sit on www.comeet.co and 301 to .com.
+  // Comeet documents .co posting links, which 301 to .com.
   assert.deepEqual(parseComeetCareersPage('https://www.comeet.co/jobs/acme/AB.123/devops-engineer/CD.456'), { slug: 'acme', uid: 'AB.123' });
 });
 
@@ -58,7 +56,6 @@ test('parseComeetCareersPage returns null for anything that is not a Comeet care
     'https://www.comeet.com/jobs/ac%2Fme/AB.123',
     'https://user:pw@www.comeet.com/jobs/acme/AB.123',
     'https://www.comeet.com:8443/jobs/acme/AB.123',
-    // The careers-api host is not a careers page: only its /jobs/ path is.
     'https://www.comeet.co/careers-api/2.0/company/AB.123/positions?token=ABCDEFGH',
     'https://www.comeet.co.evil.example/jobs/acme/AB.123',
     'https://comeet.co/jobs/acme/AB.123',
@@ -83,8 +80,6 @@ test('detect() still prefers an explicit api: URL over the careers page', () => 
 test('fetch() reads the token from the careers page, then calls the careers API', async () => {
   const { ctx, calls } = makeCtx();
   const jobs = await comeet.fetch({ name: 'Acme', careers_url: `${PAGE}/devops-engineer/CD.456` }, ctx);
-  // The page request inspects a redirect (to name it) and never follows one;
-  // the API request refuses redirects outright.
   assert.deepEqual(calls.text, [{ url: PAGE, opts: { redirect: 'manual' } }]);
   assert.deepEqual(calls.json, [{ url: API, opts: { redirect: 'error' } }]);
   assert.equal(jobs.length, 1);

@@ -1,14 +1,5 @@
-// Recruitee posting pages ship the whole application form inside a hidden
-// "Apply" tab panel. extractForm used to keep the hidden radio and checkbox
-// inputs (it exempts them from the visibility check because styled controls
-// hide their real input) and drop every hidden text field. Three hidden fields
-// then passed as "the form", the Apply tab was never opened, and the fill
-// could not reach them. When the field list is empty instead, tryApplyTrigger
-// must not leave for the "Powered by Recruitee" logo link (a vendor homepage).
-//
-// Uses real headless Google Chrome with every network request aborted; skips
-// where Chrome cannot start, unless the run requires a browser.
-// Run (from web/): node --experimental-strip-types --test tests/lib/apply-hidden-tab-form.test.mjs
+// Recruitee keeps the whole application form in a hidden "Apply" tab. A few hidden fields must not pass as the form,
+// and with none the reader must not follow the "Powered by Recruitee" logo. In headless Chrome, with no network.
 
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
@@ -20,8 +11,6 @@ const { extractForm } = await import("../../src/lib/apply/extract.ts");
 const { dismissConsent, tryApplyTrigger } = await import("../../src/lib/apply/diagnose.ts");
 const { factsOf } = await import("../../src/lib/apply/drive-action.mjs");
 
-// Fictional employer; the markup mirrors Recruitee's tabs: a tab panel with
-// the `hidden` attribute holds the form until the Apply control is clicked.
 const RECRUITEE_LIKE = `<!doctype html><html><head><title>Acme - Android Developer</title></head><body>
   <div role="tablist">
     <button role="tab" aria-selected="true">Job description</button>
@@ -49,8 +38,7 @@ const RECRUITEE_LIKE = `<!doctype html><html><head><title>Acme - Android Develop
   </script>
 </body></html>`;
 
-// A launch failure skips these tests, except in a run that requires the
-// browser (tests/required-tools.mjs), where it fails.
+// Without Chrome these tests are skipped, except in a run that requires it (tests/required-tools.mjs).
 let browser;
 let launchError;
 before(async () => {
@@ -114,11 +102,7 @@ test("tryApplyTrigger clicks Apply instead of following a vendor homepage link",
   if (!fx) return;
   const { page, requested, close } = fx;
   try {
-    // The Apply control must be ready for a click before the trigger runs: its
-    // click gives up after 3 s and still reports the control as used, which a
-    // cold browser on a slow runner can use up. A trial click runs every check
-    // a real click waits for (visible, stable, enabled, receives events)
-    // without clicking, so the 3 s are left for the click itself.
+    // tryApplyTrigger gives its click 3 s, which a cold browser can use up. A trial click waits for the control without clicking.
     await page.locator("#cta").click({ trial: true, timeout: 10_000 });
     const acted = await tryApplyTrigger(page);
     assert.ok(acted && typeof acted === "object" && "followed" in acted, "the Apply control should have been used");
@@ -266,7 +250,7 @@ test("tryApplyTrigger reads the candidate links in one pass", async () => {
   const gotos = [];
   const links = {
     evaluateAll: async (fn) => fn([{ getAttribute: () => "https://recruitee.com/" }, { getAttribute: () => application }]),
-    // A list that changed between reads: per-index reads would miss the application link.
+    // The list changed between reads: reading it one by one would miss the application link.
     count: async () => 2,
     nth: () => ({ getAttribute: async () => { throw new Error("element moved"); } }),
     first: () => links,
@@ -381,8 +365,7 @@ test("tryApplyTrigger does not look for Apply when a failed link replaced the po
   if (!fx) return;
   const { page, requested, close } = fx;
   try {
-    // An aborted request leaves Chrome's error page, while page.url() still
-    // reads as the posting's address.
+    // An aborted request leaves Chrome's error page, while page.url() still reads as the posting's address.
     const acted = await tryApplyTrigger(page);
     assert.ok(acted && typeof acted === "object" && "followed" in acted, "the failed link counts as followed");
     assert.deepEqual(requested.filter(isRecruiteeHost), ["https://acme.recruitee.com/o/android-developer/c/new"]);
@@ -397,8 +380,7 @@ test("tryApplyTrigger clicks Apply when the application link resolves without le
   const { page, close } = fx;
   try {
     await page.route("**/c/new", (route) => route.fulfill({ status: 204, body: "" }));
-    // The wrapper stands in for a browser where the 204 resolves goto (with no
-    // response) instead of rejecting it. Either way the posting stays loaded.
+    // In some browsers the 204 resolves goto with no response. The posting stays loaded all the same.
     const goto = page.goto.bind(page);
     page.goto = (...args) => goto(...args).catch(() => null);
     await page.locator("#cta").waitFor({ state: "visible" });
@@ -418,8 +400,7 @@ test("tryApplyTrigger does not click Apply on the page a working application lin
   if (!fx) return;
   const { page, close } = fx;
   try {
-    // The application page has its own Apply button; clicking it would be an
-    // action on a page the trigger did not inspect.
+    // A click on this Apply button would be an action on a page the trigger did not inspect.
     await page.route("**/c/new", (route) => route.fulfill({
       status: 200,
       contentType: "text/html",

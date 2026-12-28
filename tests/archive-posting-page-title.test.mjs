@@ -1,7 +1,4 @@
-// parsePageTitle names a capture's company and role from the page title. The
-// company is one end of the title, never a middle piece: a role with its own
-// separator ("… Manager - Dutch Speaking - Teamtailor") used to file its
-// capture under "Dutch Speaking - Teamtailor".
+// The company is one end of a page title, never a middle piece of a role with its own separators.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync } from 'node:fs';
@@ -12,14 +9,11 @@ process.env.CALLBACK_ROOT = mkdtempSync(join(tmpdir(), 'callback-page-title-'));
 const { parsePageTitle } = await import('../engine/archive-posting.mjs?page-title');
 
 const cases = [
-  // The live Teamtailor title that produced the "dutch-speaking---teamtailor" capture.
   ['Customer Success Manager - Dutch Speaking - Teamtailor', 'Teamtailor', 'Customer Success Manager - Dutch Speaking'],
   ['Software Engineer - Backend - Acme', 'Acme', 'Software Engineer - Backend'],
   ['Engineer | Platform | Acme', 'Acme', 'Engineer | Platform'],
   ['Senior Engineer - Backend | Acme', 'Acme', 'Senior Engineer - Backend'],
-  // Lever titles lead with the company.
   ['Acme - Senior Engineer', 'Acme', 'Senior Engineer'],
-  // Shapes the parser already handled keep their result.
   ['Senior AI Engineer at Anthropic', 'Anthropic', 'Senior AI Engineer'],
   ['Anthropic | Senior AI Engineer', 'Anthropic', 'Senior AI Engineer'],
   ['Senior AI Engineer - Anthropic', 'Anthropic', 'Senior AI Engineer'],
@@ -28,10 +22,8 @@ const cases = [
   ['CNC Operator - Acme', 'Acme', 'CNC Operator'],
   ['Senior AI Engineer - Anthropic - Greenhouse', 'Anthropic', 'Senior AI Engineer'],
   ['Senior AI Engineer — Anthropic — Greenhouse', 'Anthropic', 'Senior AI Engineer'],
-  // A role keyword inside a company name is not a role: "Headway" contains "head".
   ['Customer Success - Headway', 'Headway', 'Customer Success'],
   ['Headway | Operations', 'Headway', 'Operations'],
-  // "Engineering" is a role word too, so the whole-word rule keeps these right.
   ['Data Engineering | Acme', 'Acme', 'Data Engineering'],
   ['Software Engineering Intern | Stripe', 'Stripe', 'Software Engineering Intern'],
 ];

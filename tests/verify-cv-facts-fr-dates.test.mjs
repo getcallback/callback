@@ -1,11 +1,4 @@
-// tests/verify-cv-facts-fr-dates.test.mjs — a French job period is read by its
-// value, the way the English and Chinese spellings already were.
-//
-// Before this, "mars 2021 - aujourd'hui" reached the date reader as French
-// words, so a French CV with a correct period landed in the "could not be
-// compared" gap: a warning on a document nothing was wrong with.
-//
-// All names and figures are synthetic.
+// tests/verify-cv-facts-fr-dates.test.mjs: a French job period ("mars 2021 - aujourd'hui") is read as dates.
 import { pass, fail, rmSync } from './helpers.mjs';
 import assert from 'node:assert';
 import { mkdtempSync, writeFileSync } from 'node:fs';

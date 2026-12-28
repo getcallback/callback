@@ -1,16 +1,5 @@
-// tests/suite-ignores-inherited-tracker.test.mjs — a CALLBACK_TRACKER set in
-// the developer's shell must not reach the suite.
-//
-// The override outranks CALLBACK_ROOT, and fixtures pin only the root. With
-// the variable inherited, `node tests/test-all.mjs` ran a tracker writer against
-// the developer's own tracker: a `**Applied**` cell there came back as
-// `Applied`, with an applications.md.bak left next to it.
-//
-// tests/helpers.mjs blanks the variable when it loads. This file checks that
-// from a child process that starts WITH the override, the way a suite started
-// from such a shell does: once the helpers are loaded, the tracker a fixture
-// root resolves to is the fixture's, and a writer run against that root leaves
-// the inherited file alone.
+// A CALLBACK_TRACKER in the developer's shell outranks CALLBACK_ROOT and must not reach the
+// suite, or a test writer changes their real tracker.
 import { pass, fail, ROOT, NODE, rmSync } from './helpers.mjs';
 import { execFileSync } from 'child_process';
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'fs';
@@ -24,8 +13,7 @@ const ROW = '| 1 | 2026-01-01 | Acme Widgets | Coordinator | 4.0/5 | **Applied**
 
 const dir = mkdtempSync(join(tmpdir(), 'co-inherited-tracker-'));
 try {
-  // "The developer's" tracker: outside the fixture root, with a cell that
-  // the writer would rewrite if it were pointed at this file.
+  // A cell the writer would rewrite.
   const outside = join(dir, 'theirs');
   mkdirSync(outside);
   const inherited = join(outside, 'applications.md');
@@ -36,10 +24,6 @@ try {
   const fixtureTracker = join(fixtureRoot, 'data', 'applications.md');
   writeFileSync(fixtureTracker, HEADER + ROW);
 
-  // The child (tests/fixtures/writer-under-fixture-root.mjs) starts with the
-  // override, loads the helpers the way a suite does, then does what the
-  // path-resolution section of test-all.mjs does: pin a fixture root and run the
-  // writer through run().
   const env = { ...process.env, CALLBACK_TRACKER: inherited };
   delete env.CALLBACK_ROOT;
   delete env.CALLBACK_DATA_DIR;
@@ -62,8 +46,7 @@ try {
     fail(`the inherited tracker was rewritten: ${JSON.stringify(readFileSync(inherited, 'utf-8').split('\n')[4])}`);
   }
 
-  // Control: the writer did run, and on the fixture. Without this the check
-  // above would also pass if the writer had done nothing at all.
+  // Or a writer that did nothing would pass.
   const fixtureAfter = readFileSync(fixtureTracker, 'utf-8');
   if (fixtureAfter.includes('| Responded |') && !fixtureAfter.includes('**Applied**')) {
     pass('the writer changed the fixture tracker instead (control)');

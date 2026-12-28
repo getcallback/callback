@@ -1,21 +1,5 @@
-// tests/hardened-chromium.test.mjs — engine/lib/hardened-chromium.mjs is the
-// `chromium` every launch that loads third-party pages imports. Its one job:
-// launch() and launchPersistentContext() must route through the egress proxy
-// options (engine/lib/egress-proxy.mjs `egressLaunchOptions`), and every other
-// property must pass through to Playwright's chromium untouched (bound, so
-// destructured calls keep their receiver).
-//
-// Until now only the proxy itself was tested (tests/egress-proxy*.test.mjs);
-// nothing pinned that the hardened wrapper actually applies it on BOTH entry
-// points. A regression that dropped the proxy option from one launch path
-// would re-open the redirect-hop SSRF hole the module exists to close.
-//
-// No browser is launched and no network is touched: a copy of the real
-// module source with the 'playwright' specifier rewritten to a fake module
-// (same directory, so its './egress-proxy.mjs' import still resolves to the
-// real proxy logic) is written to a temp dir and imported from there.
-//
-// Run: node --test tests/hardened-chromium.test.mjs
+// hardened-chromium.mjs applies the egress proxy on both launch() and launchPersistentContext(), or redirects
+// reopen SSRF; all else passes through. A copy of the module imports a fake playwright: no browser.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -35,9 +19,7 @@ let loadError = null;
 let scratchDir = null;
 try {
   scratchDir = mkdtempSync(join(tmpdir(), 'co-hardened-chromium-'));
-  // A sibling fake satisfies the rewritten 'playwright' specifier; the calls
-  // registry rides on globalThis because the copied module cannot import the
-  // test's locals.
+  // The calls go on globalThis: the copied module cannot import the test's locals.
   writeFileSync(join(scratchDir, 'fake-playwright.mjs'), `
     export const chromium = {
       __marker: 'fake-playwright-chromium',
@@ -110,8 +92,6 @@ test('unguarded properties pass through bound to the target', async (t) => {
   const { connect } = chromium;
   const out = connect({ wsEndpoint: 'ws://127.0.0.1:1' });
   assert.equal(out.connectedWith.wsEndpoint, 'ws://127.0.0.1:1', 'a destructured method keeps its receiver');
-  // The proxy binds to the raw Playwright target, not to itself; the marker
-  // proves the receiver is that fake target rather than undefined.
   assert.equal(out.receiver?.__marker, 'fake-playwright-chromium', 'the receiver must be the fake target, not undefined');
 });
 

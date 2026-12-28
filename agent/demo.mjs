@@ -1,12 +1,9 @@
 #!/usr/bin/env node
 /**
- * Fills a new, empty folder with a made-up engineer and made-up jobs, so the app can be shown to
- * anyone without showing them anything real:
+ * Fills a new, empty folder with a made-up engineer and made-up jobs, so the app can be shown without anything real. Every name, company, figure and link in it is invented.
  *
  *   node agent/demo.mjs ~/callback-demo
  *   CALLBACK_ROOT=~/callback-demo npm --prefix web run dev
- *
- * Every name, company, figure and link in it is invented.
  */
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';

@@ -1,12 +1,7 @@
-// Whether an <a href> found on a posting page can be followed as the link to
-// its application form. A job board's "Powered by Recruitee/Greenhouse/…"
-// logo matches the ATS host selector but points at the vendor's own site, and
-// following it leaves the posting. Only an absolute http(s) URL with a path
-// past "/" qualifies, never a submit URL, and never a page on the vendor's own
-// marketing site (recruitee.com/privacy, www.greenhouse.io/careers). Postings
-// live on a subdomain such as jobs.lever.co or acme.recruitee.com.
+// Whether a link on a posting can lead to its application form. A "Powered by …" logo matches the host of the board too, but
+// leads to the vendor's own site. Postings live on a subdomain, such as jobs.lever.co or acme.recruitee.com.
 
-// The vendors' own sites, reached bare or through www.
+// Bare or with www.
 const VENDOR_SITES = new Set([
   "ashbyhq.com",
   "greenhouse.io",
@@ -24,10 +19,7 @@ const VENDOR_SITES = new Set([
   "workday.com",
 ]);
 
-/**
- * @param {unknown} href
- * @returns {boolean}
- */
+/** @param {unknown} href @returns {boolean} */
 export function isApplicationHref(href) {
   if (typeof href !== "string" || !/^https?:\/\//i.test(href) || /submit/i.test(href)) return false;
   try {
@@ -40,9 +32,8 @@ export function isApplicationHref(href) {
 }
 
 /**
- * The link to the application form among the links on a posting. The logo on a board such as
- * jobs.lever.co/acme leads up to the job list, so a link to the page itself or a page above it is
- * never followed, and a link that says "apply" comes before any other.
+ * The link to the form among those on a posting. The logo on jobs.lever.co/acme leads up to the list of jobs, so a link to the
+ * page itself or one above it is never followed. A link that says "apply" comes first.
  * @param {(string | null)[]} hrefs in page order
  * @param {string} pageUrl
  * @returns {string | null}

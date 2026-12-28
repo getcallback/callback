@@ -1,37 +1,19 @@
 #!/usr/bin/env node
 /**
- * skill-extract.mjs — the shared skill vocabulary + canonical extractor
- *
- * Single source of truth for how Callback recognizes and canonicalizes hard
- * skills, so a CV that says "k8s" covers a JD that says "Kubernetes".
- * `GO_SKILL_PATTERN` stays internal to extractSkills, and canonicalize() passes
- * unknown tokens through unchanged (no umbrella aliases: "cloud" must never
- * count as knowing AWS/GCP/Azure).
- *
- * Pure + dependency-free, so it is unit-testable without a tracker or network.
+ * skill-extract.mjs: the shared list of skills and their spellings, so that a CV that says "k8s"
+ * covers a job post that says "Kubernetes".
  */
 
-// Skill tokenizer. Superset of the tech regex in analyze-patterns.mjs
-// (deliberately duplicated — discussion: extracting a shared module
-// from a tested core script is a follow-up once both call sites are stable).
+// analyze-patterns.mjs has a smaller list of its own.
 const SKILL_TOKENS = [
   // Languages
   'JavaScript', 'TypeScript', 'Python3', 'Python', 'Ruby', 'Java', 'Golang', 'Rust', 'PHP',
   'Kotlin', 'Swift', 'Scala', 'Elixir', 'C\\+\\+', 'C#', 'C Sharp', '\\.NET', 'dotnet', 'SQL',
   // Frontend / frameworks
-  // A bare "Vue" is also the French noun ("une vue d'ensemble", "vue sur la mer",
-  // "point de vue"), so it does not match before d/de/des/du/sur or after a
-  // French determiner, adjective or preposition (de/du/une/la/bonne/par, ...);
-  // a version digit after it ("expérience de Vue 3") is the framework again.
-  // "en Vue" ("applications en Vue") is a technical mention - the noun use
-  // "en vue" continues with de/du and the lookahead already rejects those.
-  // "en" is a noun context too
-  // ("une vue en plongée") but also a real technical mention ("applications
-  // Vue en production"), so "Vue en" is rejected only when what follows is not
-  // a deployment word (production, développement, dev, équipe, test).
-  // "Next JS", "Node JS", "React JS", "Vue JS" and a bare "Vue" are how many
-  // postings write these frameworks. Unlisted, the space splits the name
-  // ("Next", "JS"), and a CV that writes "Next.js" then misses it.
+  // "Vue" is also a French noun ("une vue d'ensemble", "point de vue"), so it does not count before
+  // d/de/des/du/sur or after a French determiner or adjective. A version makes it the framework again
+  // ("de Vue 3"). "Vue en" counts only before a word such as "production".
+  // "Next JS" and the like are listed, because the space would split the name in two.
   'React Native', 'ReactJS', 'React JS', 'React', 'Angular', 'Vue\\.?js', 'Vue JS', '(?:Vue(?=\\s+\\d)|(?<!\\b(?:de|du|des|une|un|la|le|les|cette|ce|cet|mon|ma|ton|ta|son|sa|par|bon|bonne|beau|bel|belle|nouveau|nouvel|nouvelle|meilleur|meilleure|autre|tout|toute|m\\u00eame|meme|seul|seule|petit|petite|grand|grande|premier|premi\\u00e8re|premiere)\\s+)Vue(?!\\s+(?:d|de|des|du|sur)(?!\\w)|\\s+d[\'\u2019])(?!\\s+en(?!\\w)(?!\\s*(?:production|d\\u00e9veloppement|developpement|dev|\\u00e9quipe|equipe|test)(?!\\w))))', 'Svelte', 'Next\\.?js', 'Next JS',
   'Django', 'Flask', 'FastAPI', 'Rails', 'Laravel', 'Symfony', 'Spring',
   'Node\\.?js', 'NodeJS', 'Node JS', 'ASP\\.NET',
@@ -49,123 +31,40 @@ const SKILL_TOKENS = [
   'Airflow', 'dbt', 'MLOps', 'MLflow', 'LangChain', 'LlamaIndex',
   'Hugging Face', 'RAG', 'LLMs?', 'Prompt Engineering',
   'Machine Learning', 'Computer Vision', 'NLP',
-  // How an LLM application invokes tools. LLM-engineering postings name
-  // it as a requirement in its own right, and an unlisted phrase
-  // is split into two meaningless gaps ("Tool", "Calling"). The two names stay
-  // separate skills: no alias between them.
+  // Two skills, no alias between them: job posts ask for each by its own name.
   'Function Calling', 'Tool Calling',
-  // Other spellings of the AI/ML tokens above (2026-10-04), each aliased to its
-  // display name in CANONICAL. upskill compares a CV with a JD
-  // only through that name, so a spelling missing here turns a skill the CV
-  // lists into a reported gap: an example CV wrote "HuggingFace
-  // Transformers" under Skills, and Hugging Face was listed as a gap.
-  // The spelled-out NLP and LLM forms are each one skill with the short form.
-  //
-  // Left out on purpose: the verb forms ('fine-tune', 'fine-tuned'). Both are
-  // ordinary prose in GTM and ops writing ("fine-tune campaign spend"), so a
-  // match says nothing about models: in a posting it mints the phantom gap the
-  // 'CSM' note below describes, and in a CV it reads as knowing Fine-tuning, the
-  // silent "no gap found" the Demandbase note calls worse than a visible gap.
-  // The noun is just as common in that prose, but it is also the skill's name,
-  // so it is matched outside this list, and only where it names the skill: see
-  // FINE_TUNING_PATTERN.
+  // Other spellings, each with one name in CANONICAL. upskill compares by that name, so a spelling
+  // that is missing turns a skill on the CV into a gap.
+  // No verb forms ('fine-tune'): "fine-tune campaign spend" is not about models. The noun is matched
+  // by FINE_TUNING_PATTERN.
   'HuggingFace', 'Hugging-Face', 'ML Ops', 'ML-Ops', 'sklearn',
   'Retrieval-Augmented Generation', 'Retrieval Augmented Generation',
   'Large Language Models?', 'Natural Language Processing',
   // Analytics / enterprise
   'Tableau', 'Power BI', 'PowerBI', 'Looker', 'Salesforce', 'SAP', 'Oracle',
-  // Work tracking and design (added 2026-12-03, with 'Git', 'Linux',
-  // 'Machine Learning' and 'Oracle' above and EXCEL_SKILL_PATTERN below).
-  // jd-skill-gap drops a requirement's capitalized first word unless this list
-  // knows it, so "Jira experience preferred" gave no skill at
-  // all, and "Machine Learning" came out as two gaps, as "Prompt Engineering"
-  // did before this was fixed. 'Oracle' is also an employer's name, like 'Salesforce'
-  // and 'Snowflake'.
+  // Work tracking and design
   'Jira', 'Figma',
-  // Testing / QA (added 2026-09-20). The vocabulary had NO testing term at all,
-  // so a testing-framework gap could never surface however often JDs demanded
-  // one — 16 reports name TDD, 13 JUnit, 10 Jest. Same structural blindness the
-  // certification block below was added to fix, one category over.
+  // Testing
   'JUnit', 'TestNG', 'NUnit', 'xUnit', 'MSTest', 'Cucumber', 'Mockito',
   'Jest', 'pytest', 'Selenium', 'Playwright', 'Cypress', 'Karate', 'Postman',
   'TDD', 'BDD',
-  // Observability (added 2026-09-20). Prometheus/Grafana/Datadog were already
-  // above under Cloud/infra; the log-and-trace half of the stack was not, so a
-  // posting asking for "Grafana, ELK, Splunk" scored as a partial hit. 'ELK' is
-  // case-insensitive like its neighbours: the animal and the Illinois town both
-  // exist, but extraction runs over gap descriptions only, never the whole
-  // report, so a location line cannot reach it.
+  // Observability. 'ELK' is also an animal and a town.
   'OpenTelemetry', 'OTel', 'ELK', 'Splunk', 'CloudWatch',
-  // ── Certifications, frameworks and methodologies (added 2026-08-07) ──────
-  // Every token above this line is an engineering tool. That made `upskill`
-  // structurally blind to the gap class that actually screens out delivery and
-  // program-management candidates: credentials. Measured on a 138-report corpus,
-  // PMP appeared in 41 reports and ITIL in 26, while the top-ranked gap the tool
-  // could see scored 1.9 off a SINGLE report. The vocabulary, not the scoring,
-  // was the constraint.
-  //
-  // Longest-first within each family so alternation prefers the specific form
-  // ('Lean Six Sigma' before 'Six Sigma'), matching the existing
-  // 'React Native'-before-'React' convention above.
-  // Both spellings of every fused credential. A certification the user HOLDS
-  // and writes the ordinary way must not come back as a gap: the tool then
-  // tells them to go and earn something already on their CV, which is worse
-  // than the silence this vocabulary was added to fix, because it is
-  // confidently wrong. 'Certified Scrum Master' with the space is how most
-  // people write it; 'PMI ACP', 'PRINCE 2', 'Six-Sigma' are the same story with
-  // a hyphen or space moved. Each spaced form canonicalizes to the SAME display
-  // string as its fused sibling (see CANONICAL), so recognition and the
-  // known-skills set agree however the CV happens to spell it.
+  // Certificates and methods. The longest form comes first, so that 'Lean Six Sigma' wins over 'Six
+  // Sigma'. Every usual spelling is here: a missing one tells people to earn what they already have.
   'PMI-ACP', 'PMI ACP', 'PgMP', 'CAPM', 'PMBOK', 'PMP',
   'PRINCE2', 'PRINCE 2',
   'Certified Scrum Product Owner', 'Certified ScrumMaster', 'Certified Scrum Master', 'CSPO',
   'ITIL', 'COBIT', 'TOGAF',
   'Lean Six Sigma', 'Lean Six-Sigma', 'Six Sigma', 'Six-Sigma',
   'CISSP', 'CISM', 'CIPP',
-  // DELIBERATELY OMITTED — 'CSM', and kept out on purpose after review.
-  // It is a legitimate abbreviation for Certified ScrumMaster, but in job-ad
-  // prose it far more often expands to Customer Success Manager, and the
-  // collision lands hardest on exactly the people this vocabulary was added for:
-  // program, product and delivery managers, whose postings are the ones that say
-  // "part Customer Success Manager (CSM)". The fixture in
-  // tests/skill-extract.test.mjs pins that sentence.
-  //
-  // The trade is asymmetric and runs the other way from the spellings above. A
-  // missing alias costs a real credential ONCE, in a note the user can see and
-  // correct. Admitting 'CSM' would mint a phantom certification gap out of every
-  // customer-success posting the scanner touches, and "go get certified" for a
-  // credential the role never asked for is advice with no fix attached.
-  //
-  // Both unambiguous spellings — 'Certified ScrumMaster' and 'Certified Scrum
-  // Master' — are listed above and carry no such collision, so the credential is
-  // still recognized whenever it is written out. CAPM and CIPP stay in for the
-  // same reason: neither has an everyday expansion competing for the acronym.
-  //
-  // 'SAFe' is NOT here either — it is handled case-sensitively below, for the
-  // same reason 'Go' is: 'safe' is an everyday English word.
+  // Not 'CSM': in job posts it mostly means Customer Success Manager, and every such post would seem
+  // to ask for a certificate. 'SAFe' is matched below, with its case.
 
-  // ── Marketing / GTM / revenue operations (added 2026-08-30) ──────────────
-  // The certification block above records that the vocabulary, not the scoring,
-  // was the constraint for delivery and program managers. The same hole ran one
-  // discipline further over: every token above this line is an engineering tool
-  // or a delivery credential, so a marketing-operations candidate was
-  // structurally invisible to the gap map.
-  //
-  // Measured on a real marketing-operations corpus: "ABM" was logged as an
-  // explicit soft_gap in several linked reports — twice flagged in the report
-  // text itself as a recurring gap — and never once reached the output. The
-  // map's top-ranked entry was instead an observability vendor's name, matched
-  // out of the provenance asides inside those very ABM sentences (a report
-  // logging a recurring gap tends to cite the sibling companies where it was
-  // logged before). The same blindness ran on the known-skills side: a
-  // marketing cv.md yielded a known-skills set of FIVE, so almost nothing could
-  // be excluded as already-held.
-  //
-  // Longest-first within each family, matching the 'React Native'-before-'React'
-  // and 'Lean Six Sigma'-before-'Six Sigma' convention above.
+  // Marketing and revenue operations, the longest form first
   'Account-Based Marketing', 'Account Based Marketing', 'ABM',
   'Demand-Side Platform', 'Demand Side Platform', 'DSPs', 'DSP',
-  // Only the MEDIA senses of "programmatic" — see the omission note below.
+  // Only the media senses of the word, see below.
   'Programmatic Advertising', 'Programmatic Display', 'Programmatic Media',
   'Programmatic Buying',
   'Media Agency Management', 'Media Agencies', 'Media Agency',
@@ -179,128 +78,52 @@ const SKILL_TOKENS = [
   'Conversion Rate Optimization',
   'Marketing Mix Modeling', 'Media Mix Modeling', 'Incrementality',
   'Lead Scoring', 'Marketing Attribution',
-  // 'SEMrush' precedes 'SEM' by convention; the (?!\w) boundary already stops
-  // 'SEM' from firing inside it, and the ordering keeps that independent of the
-  // boundary rule.
   'SEMrush', 'SEO', 'SEM', 'PPC',
-  // Platforms a marketing CV actually lists. These earn their place mostly on
-  // the KNOWN side of the comparison: without them the known-skills set built
-  // from a marketing cv.md cannot suppress anything the candidate already has.
+  // Platforms, so that what a marketing CV lists counts as known
   'HubSpot', 'Marketo', 'Pardot', 'Braze', 'Klaviyo', 'OneSignal', 'Intercom',
   'Ahrefs', 'Demandbase', '6sense', 'Google Tag Manager', 'Google Analytics',
   'Google Ads', 'GA4', 'Amplitude', 'Mixpanel', 'n8n', 'Zapier',
-  //
-  // DELIBERATELY OMITTED from this block, on the same asymmetry the 'CSM' note
-  // above sets out — a missing token costs a real skill once, visibly, while a
-  // colliding one mints a phantom gap out of ordinary prose on every posting:
-  //
-  //   'CRO'          — Conversion Rate Optimization in marketing copy, Chief
-  //                    Revenue Officer in the org chart, and GTM postings are
-  //                    full of the second ("reports to the CRO"). The spelled-out
-  //                    'Conversion Rate Optimization' is listed instead.
-  //   'GEO'          — Generative Engine Optimization in AI-search work, and
-  //                    "geography" everywhere else, including the location prose
-  //                    in most postings ("the EMEA geo").
-  //   'Programmatic' — bare, it is an everyday engineering adjective
-  //                    ("programmatic access to the API"). Only the media senses
-  //                    are listed above; each canonicalizes to 'Programmatic',
-  //                    so the display name survives without the collision.
-  //   'Segment'      — the CDP, but "segment" is an everyday noun in exactly the
-  //                    prose this block was added to read.
-  //   'Iterable'     — the ESP, but this module is shared with jd-skill-gap,
-  //                    which runs over full engineering JDs where "iterable" is
-  //                    a language term.
-  //   'MOps'/'MMM'   — abbreviations whose expansions are already listed and
-  //                    whose bare forms read as noise ("mops", "mmm").
+  // Left out, because the other meaning would make a gap of everyday text: 'CRO' (Chief Revenue
+  // Officer), 'GEO' (geography), 'Programmatic' alone ("programmatic access to the API"), 'Segment',
+  // 'Iterable' (a term in code), 'MOps' and 'MMM'.
 ];
 
-// 'SAFe' cannot join the case-insensitive list — "a safe environment", "safe to
-// assume", "safety" would all register a certification. Same failure mode as
-// 'Go', and the same fix: a separate CASE-SENSITIVE pass matching only the exact
-// standalone token 'SAFe'. The trailing (?!\w) keeps "SAFety" from matching
-// while still allowing "SAFe 6", "SAFe," and "(SAFe)".
+// With its case: "a safe environment" names no certificate. "SAFe 6" and "(SAFe)" count.
 const SAFE_CERT_PATTERN = /(?<!\w)SAFe(?!\w)/;
 
-// \b fails at symbol edges (\bC\+\+\b needs a word char AFTER the +, \b\.NET
-// needs one BEFORE the dot), so C++/C#/.NET would never match standalone.
-// (?<!\w)/(?!\w) are equivalent to \b for word-char edges and correct for
-// symbol edges.
-// A posting writes a spaced token with a doubled space or a tab as readily as
-// with one space ("Next  JS"), so the gap between a token's words matches a run
-// of horizontal whitespace. Not \s: a Skills section that ends with "Product"
-// and one that starts with "Marketing" are two lines, not that skill. The token
-// list stays the only table of spellings, and canonicalize collapses the run so
-// the match still resolves to the display form.
+// Between two words there can be several spaces or a tab, but no line break: "Product" at the end of
+// one line and "Marketing" on the next are not one skill.
 const spaced = (token) => token.replace(/ /g, '[ \\t]+');
 
+// \b fails next to a symbol, so C++, C# and .NET would never match. These two do.
 const SKILL_PATTERN = new RegExp(
   '(?<!\\w)(?:' + SKILL_TOKENS.map(spaced).join('|') + ')(?!\\w)',
   'gi'
 );
 
-// "Go" is an everyday English word, so it cannot join the case-insensitive
-// token list ("go the extra mile" would register a skill). Match it in a
-// separate CASE-SENSITIVE pass: only the exact standalone token "Go" counts
-// as the language; prose "go"/"GO" never do. "Golang" still resolves to "Go"
-// via the main pattern + CANONICAL. A trailing hyphen also disqualifies:
-// capitalized business phrases like "Go-to-market" and "Go-live" are not the
-// language (punctuation like "Go," "Go/Rust" "(Go)" still counts).
+// With its case, because "go" is an everyday word, and not before a hyphen ("Go-to-market", "Go-live").
+// "Golang" comes in through the list above.
 const GO_SKILL_PATTERN = /(?<!\w)Go(?![\w-])/;
 
-// Where grammar capitalizes the first word, so a capital letter there says
-// nothing about meaning: the start of a line, after a sentence end, and after
-// a list marker. A plain line start counts because a line break in posting
-// text mostly starts a new block. In the sample of 1,479 English job postings
-// used below, 40 of 40 lines drawn at random from those that follow a line
-// with no closing punctuation began a heading or a list line, 6 of them with
-// a verb ("Possess exceptional communication"). Two places only look like a
-// start. A line right after one that ends in "or" or "and" goes on with that
-// sentence ("Python or\nGo to build services"), unless it opens with a list
-// marker: 7 of the 9 such lines in the sample start a new item. The period
-// that closes "e.g." or "i.e.", in any letter case, ends no sentence ("e.g. Go
-// to build services"); after another abbreviation, such as "U.S.", it can.
-// GO_VERB_OPENER and EXCEL_VERB_OPENER both begin with it.
-// A blank line is no start of its own: the next line with text has one. Trying
-// each blank line read the rest of the run every time, so 40,000 of them in a
-// row took about 9 seconds.
+// Where grammar asks for a capital, so that a capital says nothing: the start of a line, after the end
+// of a sentence, after a list marker. Not a start: a line after one that ends in "or" or "and", unless
+// it opens with a marker, and the text after the period of "e.g." or "i.e.".
+// A blank line is no start of its own: trying each one reads the rest of the run again, and thousands
+// in a row took seconds.
 const SENTENCE_START = String.raw`(?:^(?![^\S\r\n\u2028\u2029]*[\r\n\u2028\u2029])(?<!\b(?:or|and)[ \t]*\r?\n?)|^(?=[ \t]*[-*+•·])|(?<![Ee]\.[Gg]|[Ii]\.[Ee])[.!?])\s*(?:[-*+•·]\s*)?`;
 
-// At the start of a sentence or a list item, grammar capitalizes the verb too.
-// There "Go" followed by a word the verb takes reads as the verb: "Go above
-// and beyond", "Go beyond the brief", "Go the extra mile", "Go to market",
-// "Go live with the new system", and "Go To Market Lead" in title case.
-// extractSkills() removes those openers before GO_SKILL_PATTERN runs, like
-// EXCEL_VERB_OPENER below. Any other next word ("Go or Rust", "Go, Python",
-// "Go is a plus"), or a place inside a sentence ("Python or Go to build
-// services"), still counts. A list item such as "- Go to build our CLIs" is
-// lost with them, the cheaper mistake by the reasoning at EXCEL_SKILL_PATTERN.
-// In a sample of 1,479 English job postings, the two capitalized mentions
-// that open a sentence or a list item are both the verb ("Go above and
-// beyond" and "Go to" a website); the other 13 name the language after other
-// words.
+// There the verb has a capital too: "Go above and beyond", "Go to market". extractSkills() takes these
+// out before it looks for the language. A list item such as "- Go to build our CLIs" is lost with
+// them, which is the cheaper mistake.
 const GO_VERB_OPENER = new RegExp(String.raw`${SENTENCE_START}Go\s+(?:[Aa]bove|[Bb]eyond|[Tt]he|[Tt]o|[Ll]ive)\b`, 'gm');
 
-// 'Excel' is an everyday verb too ("excel in a fast-paced environment"), so it
-// gets the same treatment: a CASE-SENSITIVE pass of its own, and no 'excel' key
-// in CANONICAL (the 'safe' note there says why). As with 'Go', a CV has to write
-// it "Excel" for it to count. In a sample of 1,479 English job postings, a
-// case-insensitive token would have added Excel to 11 postings that never name
-// the spreadsheet, 10 of them through the verb, and this pass misses 12 that
-// write it only in lowercase ("good in excel"). A missed mention costs the
-// skill once; a matched verb reports a requirement the posting never made.
-//
-// 'Agile' is left out on the same measurement, because case separates its
-// senses poorly. Of the 83 postings in the sample that mention the method, 23
-// write it only in lowercase ("an agile team"), which a case-sensitive pass
-// would miss, and a token would add it to 25 postings that use the word only
-// as an adjective or for flexible working ("agile and adaptable", "agile
-// working").
+// With its case, because of the verb ("excel in a fast-paced environment"). A text that writes "excel"
+// is missed, but a verb that matched would report a requirement the job post never made.
+// 'Agile' is not here: case does not tell the method from "agile and adaptable".
 const EXCEL_SKILL_PATTERN = /(?<!\w)Excel(?!\w)/;
 
-// At the start of a sentence or list item, "Excel at" and "Excel in" can
-// open a verb phrase. A standalone level can name the spreadsheet, and
-// "of proficiency" can continue on the next line. A subject or qualifier
-// must name a spreadsheet feature, even if its text wraps within the item.
+// At such a start "Excel at" and "Excel in" can be the verb. A level alone names the spreadsheet
+// ("Excel at advanced level"). A subject after the level must name a feature of a spreadsheet.
 const EXCEL_VERB_OPENER = new RegExp(String.raw`${SENTENCE_START}Excel\s+(at|in)\b`, 'gm');
 const EXCEL_PROFICIENCY_LEVEL = /^[ \t]+(?:an?[ \t]+)?(?:basic|intermediate|advanced|expert)[ \t]+level\b[ \t]*/;
 const EXCEL_LEVEL_OF_PHRASE = /^(?:(?:\r\n|[\r\n\u2028\u2029])[ \t]*)?of\b([ \t]+proficiency\b)?/i;
@@ -335,46 +158,30 @@ function isExcelProficiency(afterAt) {
   return !qualifier || hasExcelFeature(continuation.slice(qualifier[0].length));
 }
 
-// 'Fine-tuning' is not in the list either, and case cannot separate it from
-// prose the way it does for 'Go': "fine-tuning LLMs" is the skill, while
-// "Fine-tuning the funnel" and "fine-tuning Postgres queries" are everyday
-// work. Matched anywhere, a backend CV that tuned its queries holds the skill
-// an ML posting asks for, and upskill files that gap as known. So a mention
-// counts only where it names the skill: as an entry of its own in a list or
-// table row ("PyTorch, Fine-tuning, RAG", "- Fine-tuning (LoRA)", or the bare
-// name jd-skill-gap passes in to ask whether a skill is known), or in model
-// context, meaning the word "model" right beside it ("model fine-tuning",
-// "fine-tuning models") or a model skill on the same line (MODEL_SKILLS).
+// Case does not help here: "Fine-tuning the funnel" is everyday work. The skill counts only as an entry
+// of its own in a list ("PyTorch, Fine-tuning, RAG"), right beside the word "model", or on a line with
+// a model skill (MODEL_SKILLS).
 const FINE_TUNING_PATTERN = /(?<!\w)fine[- ]?tuning(?!\w)/i;
 
-// Right beside it only: "fine-tuning dbt models" and "fine-tuning attribution
-// models" are analytics work.
+// Right beside it only: "fine-tuning dbt models" is analytics work.
 const MODEL_FINE_TUNING =
   /(?<!\w)models?\s+fine[- ]?tuning(?!\w)|(?<!\w)fine[- ]?tuning\s+(?:of\s+)?models?(?!\w)/i;
 
-// What separates the entries of a skills list, a table row or a parenthetical.
-// Captured, so split() keeps each separator after its piece: a colon only
-// closes a label, and the piece in front of one is not an entry ("AI/ML:
-// PyTorch, Fine-tuning" lists it; "Fine-tuning: dbt models to cut warehouse
-// spend" is a label over prose).
+// What stands between the entries of a list. Captured, so that split() keeps it: the piece before a
+// colon is a label, not an entry ("Fine-tuning: dbt models to cut warehouse spend").
 const LIST_ENTRY_SEPARATOR = /([,;:|/()[\]"•·])/;
 
-// An entry that is the skill and nothing else, give or take a bullet marker,
-// emphasis and a closing period.
+// The skill and nothing else, apart from a bullet, emphasis or a period.
 const FINE_TUNING_ENTRY = /^(?:[-*+]\s+)?[*_]*fine[- ]?tuning[*_.]*$/i;
 
-// The skills that put a fine-tuning mention on their line in model territory.
-// The block's data tools (Pandas, NumPy, Spark, Airflow, dbt) are left out:
-// "fine-tuning Spark jobs" is performance work.
+// Skills that put a line in model territory. No data tools: "fine-tuning Spark jobs" is performance work.
 const MODEL_SKILLS = new Set([
   'PyTorch', 'TensorFlow', 'scikit-learn', 'MLOps', 'MLflow', 'LangChain',
   'LlamaIndex', 'Hugging Face', 'RAG', 'LLMs', 'Prompt Engineering',
   'Computer Vision', 'NLP',
 ]);
 
-// lowercase → canonical display casing, derived from SKILL_TOKENS by stripping
-// regex syntax ('Vue\\.?js' → 'Vue.js'). Keeps case-insensitive matches like
-// "graphql" resolving to the same key ("GraphQL") as the CV-known-skills set.
+// Lowercase → the spelling to show, taken from SKILL_TOKENS without its pattern signs.
 const DISPLAY = Object.fromEntries(
   SKILL_TOKENS.map(t => {
     const display = t.replace(/\\/g, '').replace(/\?/g, '');
@@ -382,11 +189,7 @@ const DISPLAY = Object.fromEntries(
   })
 );
 
-// Exact-alias canonicalization ONLY (lowercased match → display name).
-// Deliberately no umbrella aliases: "cloud" must never count as knowing
-// AWS/GCP/Azure — a generous map silently suppresses real gaps, and the
-// "cv skill never appears as gap" acceptance test rewards exactly that
-// failure mode. Every entry here maps spellings of the SAME skill.
+// Spellings of the SAME skill only. "cloud" must never count as knowing AWS: it would hide a real gap.
 const CANONICAL = {
   'k8s': 'Kubernetes',
   'golang': 'Go',
@@ -407,10 +210,6 @@ const CANONICAL = {
   'computer vision': 'Computer Vision',
   'scikit-learn': 'scikit-learn', 'scikit learn': 'scikit-learn',
   'c++': 'C++', 'c#': 'C#', '.net': '.NET',
-  // Other spellings of the same skill, each landing on the display name its
-  // sibling token already resolves to (so a CV that writes "ReactJS" meets a JD
-  // that asks for "React", and "Amazon Web Services" meets "AWS"). Spelled-out
-  // names only: "cloud" and "js" alone stay out, per the no-umbrella rule above.
   'reactjs': 'React', 'react.js': 'React',
   'mongo': 'MongoDB',
   'amazon web services': 'AWS',
@@ -420,107 +219,63 @@ const CANONICAL = {
   'nlp': 'NLP', 'rag': 'RAG', 'sql': 'SQL', 'aws': 'AWS', 'gcp': 'GCP',
   'grpc': 'gRPC', 'dbt': 'dbt', 'mlops': 'MLOps', 'mlflow': 'MLflow',
   'otel': 'OpenTelemetry',
-  // AI / ML (2026-10-04): the other spellings listed after the Data / ML / AI
-  // tokens. Each lands on the display name its sibling token already resolves
-  // to, so the known-skills set and the gap list meet however the CV spells it.
   'huggingface': 'Hugging Face', 'hugging-face': 'Hugging Face',
   'ml ops': 'MLOps', 'ml-ops': 'MLOps',
   'react js': 'React', 'vue': 'Vue.js', 'vue js': 'Vue.js',
   'next js': 'Next.js', 'node js': 'Node.js',
   'sklearn': 'scikit-learn',
-  // PySpark is Spark's Python API, not a separate engine: a CV that lists it
-  // knows Spark, so without this alias upskill reported Spark as a gap for it.
+  // PySpark is Spark's Python API, so who lists it knows Spark.
   'pyspark': 'Spark',
   'large language model': 'LLMs', 'large language models': 'LLMs',
   'retrieval-augmented generation': 'RAG', 'retrieval augmented generation': 'RAG',
   'natural language processing': 'NLP',
-  // Certifications / methodologies (2026-08-07). Uppercase display forms, since
-  // DISPLAY lowercases its keys and these are acronyms rather than title-case
-  // words — without these, "pmp" in a JD would canonicalize to "Pmp" and miss
-  // the known-skills set, the exact drift class this module exists to prevent.
+  // Certificates and methods
   'pmp': 'PMP', 'pmi-acp': 'PMI-ACP', 'pgmp': 'PgMP', 'capm': 'CAPM',
   'pmbok': 'PMBOK', 'prince2': 'PRINCE2', 'cspo': 'CSPO',
   'certified scrummaster': 'Certified ScrumMaster',
   'itil': 'ITIL', 'cobit': 'COBIT', 'togaf': 'TOGAF',
   'lean six sigma': 'Lean Six Sigma', 'six sigma': 'Six Sigma',
   'cissp': 'CISSP', 'cism': 'CISM', 'cipp': 'CIPP',
-  // Alternate spellings of the SAME credential, each mapping to the display
-  // form its fused sibling already uses. This is the half that makes the token
-  // additions count: without it 'Certified Scrum Master' extracts as its own
-  // string, never matches the known-skills set built from a CV that wrote it
-  // 'Certified ScrumMaster', and the credential is reported as a gap the user
-  // already holds. Aliasing to one display string is what collapses them.
   'certified scrum master': 'Certified ScrumMaster',
   'certified scrum product owner': 'CSPO',
   'pmi acp': 'PMI-ACP',
   'prince 2': 'PRINCE2',
   'lean six-sigma': 'Lean Six Sigma',
   'six-sigma': 'Six Sigma',
-  // Marketing / GTM (2026-08-30). Only ALTERNATE spellings need an entry —
-  // DISPLAY already resolves a token to its own casing ('abm' -> 'ABM'), so a
-  // single-spelling token like 'HubSpot' needs nothing here. What must be
-  // aliased is every way the same skill gets written, because the known-skills
-  // set is built from the CV's spelling and the gap map from the report's, and
-  // the two only cancel if both collapse to one display form.
+  // Marketing and revenue operations
   'account-based marketing': 'ABM', 'account based marketing': 'ABM',
   'demand-side platform': 'DSP', 'demand side platform': 'DSP', 'dsps': 'DSP',
-  // Every media sense of "programmatic" lands on one display name, so the gap
-  // map does not split one competency across four rows.
+  // One name, so that one skill does not become four gaps.
   'programmatic advertising': 'Programmatic',
   'programmatic display': 'Programmatic',
   'programmatic media': 'Programmatic',
   'programmatic buying': 'Programmatic',
-  // "Lead relationships with media agencies" and "media agency management" are
-  // the same competency in gap prose; splitting them would halve the count of a
-  // gap that is already only named a handful of times.
+  // Working with media agencies is one skill too.
   'media agency management': 'Media Agency Management',
   'media agencies': 'Media Agency Management',
   'media agency': 'Media Agency Management',
   'demand gen': 'Demand Generation',
   'revenue operations': 'RevOps',
   'marketing mix modeling': 'Media Mix Modeling',
-  //
-  // NOT aliased, deliberately, and the most consequential line in this block:
-  // 'demandbase' does NOT map to 'ABM'. Demandbase is an ABM PLATFORM, and
-  // holding a seat in it is not owning an ABM program — the corpus this block
-  // was built from makes that distinction explicitly, in report after report,
-  // because it is the difference between a defensible CV claim and an
-  // indefensible one.
-  // Aliasing the tool to the discipline would put ABM into the known-skills set
-  // of anyone whose CV lists the tool, suppressing the exact gap this
-  // vocabulary exists to surface — and it would read as "no gap found", which
-  // is strictly worse than the silence being fixed. Same rule as the
-  // no-umbrella-aliases policy above: "cloud" must never count as knowing AWS.
-  //
-  // NOTE: no 'safe' entry here, deliberately. canonicalize() lowercases its
-  // input before reading this map, so a 'safe' key would make
-  // canonicalize('safe') return 'SAFe' — re-opening through the exported
-  // canonicalize() the exact everyday-word hole that keeping SAFe out of
-  // SKILL_TOKENS closes for extractSkills(). Without the key, both cases land
-  // on the unknown-token pass-through and are returned unchanged: 'SAFe' stays
-  // 'SAFe', 'safe' stays 'safe'. The certification is recognized only by
-  // SAFE_CERT_PATTERN, which is case-sensitive by design.
+  // Not here: 'demandbase' for ABM. A seat in the tool is not running such a program, and the alias
+  // would hide that gap.
+  // Not here: 'safe'. canonicalize() lowercases first, so the everyday word would become the certificate.
 };
 
 /**
- * Canonical form of a single raw token. 'k8s'→'Kubernetes', 'graphql'→'GraphQL';
- * an unknown token is returned UNCHANGED (no umbrella aliasing).
+ * The one name of a skill: 'k8s' → 'Kubernetes', 'graphql' → 'GraphQL'. An unknown word comes back as it is.
  * @param {string} token
  * @returns {string}
  */
 export function canonicalize(token) {
-  // A spelling variant can reach here with doubled whitespace ("Next  JS"), and
-  // every alias key above is single-spaced, so collapse the runs first.
+  // The keys above have single spaces.
   const key = token.toLowerCase().replace(/\s+/g, ' ');
-  // Alias map first (k8s → Kubernetes), then display casing from the token
-  // list (graphql → GraphQL, pytorch → PyTorch) — never title-case, which
-  // manufactures keys like "Graphql" that miss the known-skills set.
+  // Never title case: "Graphql" would match nothing on the other side.
   return CANONICAL[key] || DISPLAY[key] || token;
 }
 
 /**
- * Whether `line` lists fine-tuning as an entry of its own (see
- * LIST_ENTRY_SEPARATOR for why a piece closed by a colon is skipped).
+ * Whether `line` lists fine-tuning as an entry of its own.
  * @param {string} line
  * @returns {boolean}
  */
@@ -533,8 +288,7 @@ function listsFineTuning(line) {
 }
 
 /**
- * Whether any line of `text` mentions fine-tuning as the ML skill: as a list
- * entry of its own, or in model context (see FINE_TUNING_PATTERN).
+ * Whether any line of `text` names fine-tuning as the skill (see FINE_TUNING_PATTERN).
  * @param {string} text
  * @returns {boolean}
  */
@@ -551,7 +305,7 @@ function mentionsFineTuning(text) {
 }
 
 /**
- * Extract the set of canonical skill names present in a free-text blob.
+ * The skills a text names, each under its one name.
  * @param {string} text
  * @returns {Set<string>}
  */

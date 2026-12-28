@@ -1,12 +1,5 @@
-// tests/scan-posting-age-history.test.mjs — max_posting_age_days judges a
-// posting on the earliest date scan-history knows for its URL.
-//
-// A board that bumps or refreshes a listing gives the same URL a newer
-// postedAt. The age filter used to read only that date, and the `skipped_age`
-// row an earlier scan wrote is observational (it pins nothing), so the listing
-// came back under ## Pending as new. The history already holds the older date:
-// its first `posted_at` and its earliest `first_seen`. A listing cannot be newer
-// than the first day the scanner saw it.
+// max_posting_age_days judges a posting on the earliest date scan-history has for its URL: a board that
+// refreshes a listing gives it a newer postedAt.
 import { pass, fail, ROOT, NODE } from './helpers.mjs';
 import { mkdtempSync, writeFileSync, readFileSync, existsSync, rmSync, mkdirSync } from 'fs';
 import { tmpdir } from 'os';
@@ -33,7 +26,6 @@ function check(ok, label, detail = '') {
   if (ok) pass(label); else fail(detail ? `${label}: ${detail}` : label);
 }
 
-// ── 1. The filter ───────────────────────────────────────────────────
 {
   const filter = buildPostingAgeFilter(30, NOW);
   const fresh = NOW - 2 * DAY;
@@ -59,38 +51,30 @@ function check(ok, label, detail = '') {
     'without max_posting_age_days a history date rejects nothing');
 }
 
-// ── 2. A history day is read as the latest moment it can end ────────
 {
-  // first_seen is a local day and posted_at a UTC one: the bound must not be
-  // earlier than any instant of that date in any time zone.
+  // first_seen is a local day and posted_at a UTC one: the bound must not be earlier than any time zone's.
   const bound = historyDayBound('2026-11-01');
   check(bound >= Date.parse('2026-11-01T23:59:59-12:00'), 'a history day is not read as earlier than its end at UTC-12');
   check(bound < Date.parse('2026-11-03T00:00:00Z'), 'a history day is not read as a later day');
   check(['', 'x', '2026-02-31', '2026-13-01', '26-11-01', null, undefined].every((d) => Number.isNaN(historyDayBound(d))),
     'a missing or impossible day yields no bound');
 
-  // A posting at the window's edge, whose history row carries the same day as
-  // its own date, stays in: the day's bound is later than the posting.
   const edge = NOW - 30 * DAY + 60 * 60 * 1000;
   const sameDay = historyDayBound(new Date(edge).toISOString().slice(0, 10));
   check(buildPostingAgeFilter(30, NOW)(edge, undefined, sameDay) === true,
     'a same-day history row does not push a posting at the edge out of the window');
 }
 
-// ── 3. Reading the dates from scan-history lines ─────────────────────
 {
   const cutoff = NOW - 30 * DAY;
   const line = (url, firstSeen, status, postedAt) =>
     formatScanHistoryRow({ url, title: 'Engineer', company: 'Acme', location: 'Berlin', source: 'p', postedAt }, firstSeen, status);
   const { add, dates } = earliestHistoryDates(cutoff);
-  // A: re-dated; the first posted_at is the old one.
   add(line('https://a.example/jobs/1', '2026-11-18', 'skipped_age', Date.parse('2026-10-01T09:00:00Z')));
   add(line('https://a.example/jobs/1', '2026-11-19', 'added', Date.parse('2026-11-17T09:00:00Z')));
-  // B: no posted_at at all; first seen long ago.
   add(line('https://b.example/jobs/2', '2026-09-15', 'skipped_title', undefined));
-  // C: a skipped_dup row's posted_at is not this listing's; its first_seen is recent.
+  // C: a skipped_dup row's posted_at is not this listing's.
   add(line('https://c.example/jobs/3', '2026-11-19', 'skipped_dup', Date.parse('2026-08-01T09:00:00Z')));
-  // D: every date inside the window — nothing to keep.
   add(line('https://d.example/jobs/4', '2026-11-10', 'added', Date.parse('2026-11-05T09:00:00Z')));
 
   check(dates.get(seenJobKey('https://a.example/jobs/1')) === historyDayBound('2026-10-01'),
@@ -119,7 +103,6 @@ function check(ok, label, detail = '') {
   }
 }
 
-// ── 4. A real scan over a board that re-dated its listing ────────────
 const SCANNER_PATH_VARS = [
   'CALLBACK_PORTALS',
   'CALLBACK_PROFILE',
@@ -169,7 +152,6 @@ function scanLane({ portals, historyRows = [] }) {
   }
 }
 
-// The row an earlier scan wrote when the board still dated the posting 40 days ago.
 const DAYS_AGO = (n) => localToday(new Date(Date.now() - n * DAY));
 const seeded = (status, firstSeenDaysAgo, postedDaysAgo) => formatScanHistoryRow({
   url: URL_8748,

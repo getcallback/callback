@@ -7,64 +7,35 @@ import { assertTrustedUrl } from './_safe-url.mjs';
 /** @typedef {import('./_types.js').Provider} Provider */
 /** @typedef {import('./_types.js').Job} Job */
 
-// Personio provider for public, no-auth `<slug>.jobs.personio.(de|com)` career
-// sites (common across DACH/EU companies), auto-detected from that careers
-// host. A single-company adapter: wire each tenant in as one `tracked_companies:`
-// entry. Per-tenant subdomains are the variable part, so the SSRF defence is an
-// anchored host regex rather than a static allowlist.
+// Personio: the public careers sites `<slug>.jobs.personio.(de|com)`, one company per entry.
 //
-// A tenant serves its postings on three public pages:
+//   /           the careers page. Its Next.js payload lists every posting with its `available_languages`.
+//   /xml        the documented feed. Some companies switch it off.
+//   /job/<id>   one posting, the URL of a Job.
 //
-//   /           the careers page. Server-rendered; its Next.js payload lists
-//               every posting with its `available_languages` and the language
-//               this response rendered it in.
-//   /xml        the documented XML feed. Some tenants disable it.
-//   /job/<id>   one posting's page, the URL each Job carries.
+// `?language=` picks the language (Accept-Language is ignored). Without it `/` and `/job/<id>` show each posting in its own
+// language, and `/xml` shows all of them in the company's. So `/` comes first, and a Job is one language version of a posting.
 //
-// A posting can be published in several languages. Each of these pages
-// renders one of them, chosen by a `?language=` param (Accept-Language is
-// ignored). Without the param, `/` and `/job/<id>` render a posting in its own
-// default language, while `/xml` renders every posting in the tenant's
-// language. So `/` is the primary source, and each Job is one language version
-// of a posting, with URL `/job/<id>?language=<code>`:
-//
-// One fetch of `/` gives each posting in its own default language. A
-// `?language=xx` on careers_url asks for that language instead, wherever a
-// posting has it.
-//
-// The payload is undocumented, so when `/` yields nothing (fetch failure, or a
-// changed page build) the provider falls back to `/xml`, parsed in-process
-// with a tiny tag extractor, and to the job links on `/` when the tenant has
-// the feed disabled. Job links on `/` with no postings in its payload mean the
-// page build changed, which is warned about rather than passed over silently.
+// The payload is not documented. When `/` gives nothing, `/xml` is read, and then the job links on `/`.
 
 const PERSONIO_HOST_RE = /^[a-z0-9][a-z0-9-]*\.jobs\.personio\.(de|com)$/;
 
-// The query param every Personio page takes its rendering language from.
 const LANGUAGE_PARAM = 'language';
 
-// A language code as Personio writes it (`de`, `en`). Codes from the payload
-// and from careers_url go into request and job URLs verbatim, so this gate
-// keeps them to tag characters.
+// A code goes into URLs as it is, so only these characters pass.
 const LANGUAGE_RE = /^[a-z]{2,3}(?:-[a-z0-9]{2,8})*$/;
 
 const assertPersonioUrl = (/** @type {string} */ url) => assertTrustedUrl(url, 'personio', (host) => PERSONIO_HOST_RE.test(host), '<slug>.jobs.personio.(de|com)');
 
-/**
- * Resolve the tenant host (e.g. `acme.jobs.personio.de`) from a careers_url.
- * Returns null for non-Personio or malformed URLs.
- * @param {import('./_types.js').PortalEntry} entry
- */
 const PERSONIO_SLUG_RE = /^[a-z0-9][a-z0-9-]{0,62}$/i;
 
+/**
+ * The company's host (`acme.jobs.personio.de`), or null.
+ * @param {import('./_types.js').PortalEntry} entry
+ */
 function resolveHost(entry) {
   if (!entry || typeof entry !== 'object') return null;
-  // An explicit `personio: <slug>` pins the tenant directly. Needed because many
-  // companies embed the Personio tenant as an iframe on a branded careers page,
-  // so careers_url points at the company domain while the feed lives at
-  // <slug>.jobs.personio.de. The slug is charset-restricted here and the
-  // resulting URL still goes through assertPersonioUrl(), so the host allowlist
-  // and HTTPS check below remain the only way a request URL is accepted.
+  // `personio: <slug>` is for a company that shows its Personio board inside its own careers page.
   if (typeof entry.personio === 'string') {
     const slug = entry.personio.trim().toLowerCase();
     if (PERSONIO_SLUG_RE.test(slug)) return `${slug}.jobs.personio.de`;
@@ -84,9 +55,7 @@ function resolveHost(entry) {
 }
 
 /**
- * A posting's identity on its board: the tenant (the first label of its host, on either Personio domain) and the
- * posting's numeric `id`, the same id its URL is built from. Every language version of one posting carries the same
- * identity: they are one posting. No identity for an id that is not all digits.
+ * Which posting on which board. All language versions of a posting share it, because they are one posting.
  * @param {string} host - validated tenant host, e.g. `acme.jobs.personio.de`
  * @param {unknown} id
  * @returns {{ ats_provider: 'personio', board_slug: string, posting_id: string } | undefined}
@@ -141,13 +110,11 @@ export default {
     if (!host) throw new Error(`personio: cannot derive feed URL for ${entry?.name}`);
     const language = preferredLanguage(entry);
 
-    // redirect:'error' prevents SSRF via server-side redirects; combined with
-    // assertPersonioUrl it guarantees the final hostname stays in-domain.
     let page = null;
     try {
       page = await fetchTextWithRetry(ctx, careersPageUrl(host, language), { redirect: 'error' });
     } catch {
-      // Falls through to the XML feed, which answers for the tenant itself.
+      // The XML feed is tried next.
     }
     const postings = page === null ? [] : parsePersonioListing(page);
     if (postings.length > 0) {
@@ -164,10 +131,8 @@ export default {
       const text = await fetchTextWithRetry(ctx, feedUrl, { redirect: 'error' });
       return parsePersonioXml(text, entry.name, host);
     } catch (err) {
-      // A 404 is never retried, so it arrives here on the first attempt.
       if (err?.status !== 404) throw err;
-      // Some tenants disable the public XML feed; the careers page still links
-      // every job in its initial HTML.
+      // The feed is switched off. The careers page still links every job.
       const html = page ?? await fetchTextWithRetry(ctx, careersPageUrl(host, language), { redirect: 'error' });
       return parsePersonioHtml(html, entry.name, host);
     }
@@ -209,17 +174,11 @@ function listingPostingToJob(posting, companyName, host) {
  */
 
 /**
- * Parse the postings out of a careers page's Next.js payload. Exported for unit
- * tests.
+ * The postings in the Next.js payload of a careers page. It comes as `self.__next_f.push([1,"<chunk>"])` scripts, whose
+ * strings joined together hold each posting as an object that starts with `{"id":"<digits>"`. Other objects have an `id`
+ * too, so a posting must also have a name and `available_languages`.
  *
- * The page streams its React Server Component payload as
- * `self.__next_f.push([1,"<chunk>"])` scripts; the chunks are JSON string
- * literals that concatenate into one text, in which each posting is a JSON
- * object starting `{"id":"<digits>"` and carrying `available_languages`. Only
- * objects that parse as JSON and have a numeric id, a name and that array are
- * kept, so the unrelated objects sharing the `id` key never pass.
- *
- * @param {string} html - careers page HTML body
+ * @param {string} html
  * @returns {ListingPosting[]} In page order, one per id; empty when nothing parses.
  */
 export function parsePersonioListing(html) {
@@ -274,17 +233,14 @@ function toListingPosting(raw) {
     createdAt: text(raw.created_at),
     availableLanguages: raw.available_languages.map(languageOf).filter(Boolean),
     currentLocale: languageOf(raw.current_locale),
-    // The slugs are the XML feed's <employmentType> and <schedule> values in
-    // every tenant language; the labels beside them ("Festanstellung",
-    // "Vollzeit") are translated, so only the slugs are read.
+    // The labels beside the slugs are translated ("Festanstellung", "Vollzeit"), so only the slugs are read.
     employmentTypeSlug: text(raw.employment_type_slug),
     scheduleSlug: text(raw.schedule_slug),
   };
 }
 
 /**
- * Index just past the JSON object opening at `start`, or -1 when it never
- * closes. Braces inside string literals are skipped.
+ * The index just after the JSON object that opens at `start`, or -1 when it never closes.
  *
  * @param {string} text
  * @param {number} start - Index of the opening `{`.
@@ -304,11 +260,7 @@ function jsonObjectEnd(text, start) {
   return -1;
 }
 
-// Looped to a fixed point rather than a single pass: a single global replace
-// only removes non-overlapping matches in one left-to-right sweep, which
-// CodeQL flags as an incomplete sanitizer (js/incomplete-sanitization) since
-// adversarial nesting can leave a `<`-fragment behind. Repeating until the
-// string stops changing removes any tag that pass N reveals.
+// Until nothing changes, because taking one tag out can leave a new one behind.
 function stripTags(s) {
   let prev;
   do {
@@ -318,20 +270,15 @@ function stripTags(s) {
   return s;
 }
 
-// Extract the text of the first <tag>…</tag> in a block. Returns '' when absent.
+// The text of the first <tag>…</tag>, or ''.
 function tagText(block, tag) {
   const m = block.match(new RegExp(`<${tag}\\b[^>]*>([\\s\\S]*?)</${tag}>`));
   return m ? feedText(m[1]) : '';
 }
 
 /**
- * The raw type of a Personio posting, for employmentTypeField(), from the
- * employment type and the schedule (the careers page's slugs or the feed's
- * tags; same values). An employment type that names no hours ("permanent",
- * "working_student") leaves the schedule to decide. "trainee" is a German
- * apprenticeship (Ausbildung) whatever its hours, and an apprenticeship is
- * left unknown, as for Welcome to the Jungle. "full-or-part-time" offers both,
- * so it decides nothing.
+ * What employmentTypeField() should read. "permanent" and "working_student" name no hours, so the schedule decides.
+ * "trainee" is a German apprenticeship (Ausbildung), which stays unknown. "full-or-part-time" decides nothing.
  * @param {string} employmentType
  * @param {string} schedule
  * @returns {string[]}
@@ -342,35 +289,18 @@ function personioEmploymentType(employmentType, schedule) {
 }
 
 /**
- * Parse Personio's public XML jobs feed. Exported for unit tests.
+ * Parse the XML feed: `<workzag-jobs><position>…</position>…</workzag-jobs>`. It has no URL per job, so that is built from
+ * the id. A position without a name or without a plain integer id is dropped.
  *
- * Shape: `<workzag-jobs><position>…</position>…</workzag-jobs>`, each position
- * carrying `<id>`, `<name>`, `<office>` (+ optional `<additionalOffices><office>`),
- * and `<createdAt>` (ISO 8601). The feed has NO per-job URL, so it is built from
- * the already-validated tenant host: `https://<host>/job/<id>`.
- *
- * - title: `<name>` (required — positions without one are dropped).
- * - url: `https://<host>/job/<id>` — only when `<id>` is a plain integer, so a
- *   malformed id can never inject into the URL. url is the dedup key; a position
- *   without a usable id is dropped.
- * - location: every `<office>` in the block (primary + additionalOffices),
- *   de-duplicated, joined with ", ".
- * - postedAt: `<createdAt>` → epoch ms (omitted when unparseable/absent).
- * - employmentType: `<employmentType>` and `<schedule>`, normalized (_employment-type.mjs); absent when unknown.
- *
- * @param {string} xml — raw XML feed body
- * @param {string} companyName — value written into job.company
- * @param {string} host — validated tenant host, e.g. `acme.jobs.personio.de`
+ * @param {string} xml
+ * @param {string} companyName
+ * @param {string} host - validated tenant host, e.g. `acme.jobs.personio.de`
  * @returns {Job[]}
  */
 export function parsePersonioXml(xml, companyName, host) {
   if (typeof xml !== 'string') return [];
   const jobs = [];
-  // Strip every <jobDescriptions> subtree from the WHOLE feed before splitting
-  // into <position> blocks: descriptions are free-text HTML that can carry a
-  // literal "</position>" which would otherwise truncate the non-greedy block
-  // match. It also drops the per-section <name>/<value> pairs whose nested
-  // <name> would race the position's own <name> (same for any other scalar tag).
+  // A description can contain "</position>" and has <name> tags of its own, so all of them go before the feed is split.
   const stripped = xml.replace(/<jobDescriptions\b[^>]*>[\s\S]*?<\/jobDescriptions>/gi, '');
   const blocks = stripped.match(/<position\b[^>]*>[\s\S]*?<\/position>/g) || [];
   for (const scalar of blocks) {
@@ -380,7 +310,6 @@ export function parsePersonioXml(xml, companyName, host) {
     const id = tagText(scalar, 'id');
     if (!/^\d+$/.test(id)) continue; // need a clean numeric id to build the url
 
-    // Collect every <office> (primary + additionalOffices), de-dupe, join.
     const offices = [];
     const seen = new Set();
     for (const om of scalar.matchAll(/<office\b[^>]*>([\s\S]*?)<\/office>/g)) {
@@ -398,8 +327,7 @@ export function parsePersonioXml(xml, companyName, host) {
       location: offices.join(', '),
       company: companyName,
       postedAt: toEpochMs(tagText(scalar, 'createdAt')),
-      // <employmentType> ("permanent", "intern", "trainee", "working_student", "freelance") and
-      // <schedule> ("full-time", "part-time", "full-or-part-time"); see personioEmploymentType().
+      // "permanent", "intern", "trainee", "working_student" or "freelance", and "full-time", "part-time" or "full-or-part-time".
       ...employmentTypeField(personioEmploymentType(tagText(scalar, 'employmentType'), tagText(scalar, 'schedule'))),
     });
   }
@@ -407,35 +335,20 @@ export function parsePersonioXml(xml, companyName, host) {
 }
 
 /**
- * Last resort, for a tenant whose /xml feed is disabled (404 there, 200 on the
- * page) when {@link parsePersonioListing} reads nothing from the same page.
- * The careers page is server-rendered by the same Personio frontend
- * build across tenants, so the job list is already present in the initial
- * HTML — no headless browser needed. Each job is an `<a href="/job/{id}">`
- * carrying the shared (non-hashed) marker class `job-box`, wrapping an
- * `<h3>` title and a `<span>` with the first location line. Class names use
- * hashed CSS module suffixes (e.g. `page_jobTitle__K0ilk`) that are build-
- * specific, not tenant-specific, so matching only on the stable `job-box` /
- * `jobMetaText` substrings keeps the regex independent of that hash.
+ * The last resort, when the feed is switched off and parsePersonioListing() finds nothing: the job links of the careers page,
+ * `<a class="job-box" href="/job/{id}">` with an `<h3>` title and a `jobMetaText` location. The other class names change
+ * with each build (`page_jobTitle__K0ilk`). The links have no date and no language.
  *
- * The job links carry no creation date, so postedAt is always omitted (unlike
- * parsePersonioXml's createdAt), and no language, so neither is `language`.
- *
- * @param {string} html — careers page HTML body
- * @param {string} companyName — value written into job.company
- * @param {string} host — validated tenant host, e.g. `acme.jobs.personio.de`
+ * @param {string} html
+ * @param {string} companyName
+ * @param {string} host - validated tenant host, e.g. `acme.jobs.personio.de`
  * @returns {Array<{title: string, url: string, company: string, location: string}>}
  */
 export function parsePersonioHtml(html, companyName, host) {
   if (typeof html !== 'string') return [];
   const jobs = [];
   const seen = new Set();
-  // href may carry a trailing query string, e.g. "/job/2560093?language=en"
-  // when the page itself was fetched with ?language= — the numeric id is
-  // still what we need, so the query part (if any) is matched and discarded.
-  // class and href are not guaranteed to appear in a fixed order on the
-  // anchor, so the opening tag's attributes are captured as one blob and
-  // checked independently rather than anchored on attribute order.
+  // The href can end in "?language=en", and class and href can stand in any order.
   const anchorRe = /<a\b([^>]*)>([\s\S]*?)<\/a>/g;
   let m;
   while ((m = anchorRe.exec(html))) {

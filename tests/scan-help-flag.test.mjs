@@ -1,20 +1,5 @@
-// tests/scan-help-flag.test.mjs — scan.mjs must not run a live scan on
-// --help or on an unrecognized flag.
-//
-// Before this fix, `node engine/scan.mjs --help` never looked at --help at all: it
-// fell straight through argument parsing into a full live scan, reading
-// portals.yml, hitting every configured ATS, and appending to
-// pipeline.md/scan-history.tsv — the exact "unrecognized/mistyped flag
-// silently falls through to live behavior" failure class already fixed
-// (identically) in scan-ats-full.mjs and other scripts, now shared via
-// engine/lib/cli-flags.mjs's validateFlags().
-//
-// HERMETIC: every run pins CALLBACK_PORTALS at a path that does not exist.
-// If --help or an unrecognized flag were NOT handled before the portals
-// check, the run would reach "portals.yml not found" instead of exiting on
-// the flag itself — so that message doubles as proof a live scan was
-// attempted. Each assertion also checks the subprocess actually ran (no
-// spawn error, no signal), so a timeout cannot pass silently.
+// scan.mjs must not scan on --help or an unknown flag. CALLBACK_PORTALS points at a missing file, so
+// "portals.yml not found" would show that a live scan was attempted.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';

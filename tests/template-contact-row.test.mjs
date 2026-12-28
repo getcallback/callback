@@ -1,26 +1,6 @@
-// tests/template-contact-row.test.mjs — the header contact separator must never
-// be able to start a wrapped line.
-//
-// The contact row is a list of items (phone, email, LinkedIn, portfolio,
-// location) with "|" between them. While each separator was its own element,
-// it was its own box on both layout paths the templates use:
-//
-//   - flex rows make every child a flex item, and flex-wrap can place any item
-//     first on a new line;
-//   - inline rows separate the items by markup whitespace, which is a
-//     line-break opportunity on both sides of the separator.
-//
-// Either way a wrap could put a bare "|" at the start of a line.
-//
-// The fix is structural rather than a nowrap patch: the separator is generated
-// content on the item BEFORE it (`:not(:last-child)::after`). Generated content
-// has no whitespace between it and the text it hangs off, so no break
-// opportunity exists — the separator leaves with its item or not at all.
-//
-// `::after` and not `::before`: attaching it to the FOLLOWING item also keeps
-// it glued to text, but that item is the one that wraps, so the new line still
-// opens with "| Dhaka, Bangladesh" — the exact artifact being fixed. Only a
-// separator trailing the preceding item cannot lead a line.
+// No wrapped line of the contact row may start with "|".
+// The separator is `::after` content on the item before it: an element of its own, or
+// `::before` on the next item, can open a line.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -32,7 +12,6 @@ import { SHIPPED_DESIGNS } from './helpers/shipped-designs.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
-/** Every HTML template that renders a contact row. */
 function contactRowTemplates() {
   return SHIPPED_DESIGNS
     .map(({ path }) => ({ path, rel: relative(ROOT, path).replace(/\\/g, '/'), src: readFileSync(path, 'utf-8') }))
@@ -46,9 +25,6 @@ test('contact-row templates are discovered', () => {
 });
 
 for (const t of TEMPLATES) {
-  // The bug class itself: a separator that is its own element is a box the line
-  // breaker can move on its own. Holds for every template including one that
-  // renders no separator at all — it simply has nothing to match.
   test(`${t.rel}: renders no separator as its own element`, () => {
     assert.doesNotMatch(
       t.src,
@@ -81,11 +57,7 @@ for (const t of TEMPLATES) {
   });
 }
 
-// Behavioural, and the half a source assertion cannot reach without a browser:
-// run the real builder and look at the markup it emits. The builder owns the
-// contact row outright — build-cv-html.mjs replaces the whole block via
-// CONTACT_ROW_RE — so a template's own markup is only a structural reference and
-// this is the output that actually reaches Chromium.
+// The builder replaces the whole row, so its output is what Chromium gets.
 test('the builder emits contact items with no separator elements', () => {
   const dir = mkdtempSync(join(tmpdir(), 'co-contact-row-'));
   try {
@@ -118,8 +90,7 @@ test('the builder emits contact items with no separator elements', () => {
 
     assert.doesNotMatch(row[1], /class="[^"]*\bseparator\b/i,
       'the builder still emits separator elements');
-    // Five contact fields in, five items out: the separator is not an item, and
-    // an absent field must drop its whole item rather than leave a dangling one.
+    // An absent field drops its whole item.
     const items = row[1].match(/<\/a>|<\/span>/g) || [];
     assert.equal(items.length, 5,
       `expected one item per contact field, got ${items.length}: ${row[1].trim()}`);

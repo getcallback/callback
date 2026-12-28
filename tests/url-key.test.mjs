@@ -1,33 +1,16 @@
-// tests/url-key.test.mjs — normalizeUrl, the deterministic posting-URL key.
-//
-// url-key.mjs is a root script and gets its own suite, per docs/ARCHITECTURE.md's
-// `{module}.test.mjs` rule. These cases previously lived inside
-// merge-tracker-url-dedup.test.mjs, which meant the only way to run url-key's
-// unit tests was to run a suite named for a different script.
-//
-// The merge-tracker integration cases stay where they are: they drive the real
-// CLI end-to-end, and the merge path is a different thing to prove.
+// normalizeUrl, the posting-URL key. The merge-tracker cases are in merge-tracker-url-dedup.test.mjs.
 import { pass, fail } from './helpers.mjs';
 import assert from 'node:assert';
 import { fileURLToPath } from 'node:url';
 
-// Pin the shipped domain list, then take a FRESH module instance.
-//
-// test-all.mjs imports every discovered suite into one process, and another
-// suite can import url-key.mjs before this file runs. A
-// plain `import` here would therefore reuse that evaluation, which captured
-// CALLBACK_AGGREGATOR_DOMAINS as it stood then and cached the domain set on
-// its first lookup. An operator with that variable set to their own list would
-// see the shared-list and coverage-floor cases below read THEIR file and fail,
-// which is a green-to-red flip with nothing wrong in the code. The query suffix
-// makes this a distinct module key, so the assignment above is the list the
-// assertions actually test against.
+// Pin the shipped domain list and import a fresh instance: another suite in this process
+// may already have loaded url-key.mjs with the operator's own list.
 const inheritedDomainsPath = process.env.CALLBACK_AGGREGATOR_DOMAINS;
 process.env.CALLBACK_AGGREGATOR_DOMAINS =
   fileURLToPath(new URL('../templates/aggregator-domains.txt', import.meta.url));
 const { normalizeUrl, isLossyPostingKey, isAggregatorUrl, aggregatorDomain, aggregatorPostingId, postingLanguageKey, postingUrlRelation, canonicalJobKey, sameFoldedPosting } =
   await import('../engine/url-key.mjs?shipped-aggregator-list');
-// Put the environment back: the suites after this one share the process.
+// The suites after this one share the process.
 if (inheritedDomainsPath === undefined) delete process.env.CALLBACK_AGGREGATOR_DOMAINS;
 else process.env.CALLBACK_AGGREGATOR_DOMAINS = inheritedDomainsPath;
 
@@ -111,46 +94,30 @@ ok('idempotent', () => {
 ok('anything that is not an http(s) posting yields NO key', () => {
   assert.equal(normalizeUrl(''), '');
   assert.equal(normalizeUrl(null), '');
-  // Non-http references and placeholders must not become comparable values.
-  // The earlier lowercased-string fallback gave every one of these a key, so
-  // two unrelated employers whose report said "N/A" matched each other.
+  // Placeholders must not get a key, or two "N/A" reports match each other.
   for (const v of ['local:jds/foo.md', 'N/A', 'n/a', 'TBD', '—', '-', 'none', 'see email']) {
     assert.equal(normalizeUrl(v), '', `${JSON.stringify(v)} must yield no key`);
   }
 });
 
-// Ported here, which is what introduces isAggregatorUrl and
-// aggregatorPostingId. They were written against merge-tracker-url-dedup's
-// copy of these unit cases, and an earlier change moved that copy into this file while
-// another was open. Landing the merge by taking either side alone would have
-// dropped ten cases or duplicated the suite.
 ok('a fully-qualified host with the root label is the same posting', () => {
-  // `example.com.` and `example.com` are the same DNS name — the trailing dot
-  // is the root label written explicitly. WHATWG URL preserves it, so without
-  // normalization one posting yields two keys and dedup sees two rows where
-  // there is one. This is NOT aggregator-specific: an employer board splits the
-  // same way, which is why it belongs here rather than in isAggregatorUrl.
+  // `example.com.` and `example.com` are one DNS name, and URL keeps the dot.
   assert.equal(
     normalizeUrl('https://linkedin.com./jobs/1'),
     normalizeUrl('https://linkedin.com/jobs/1'));
   assert.equal(
     normalizeUrl('https://job-boards.greenhouse.io./acme/jobs/7'),
     normalizeUrl('https://job-boards.greenhouse.io/acme/jobs/7'));
-  // Case and the root label are independent; both must fold.
   assert.equal(
     normalizeUrl('https://WWW.LinkedIn.COM./jobs/1'),
     normalizeUrl('https://www.linkedin.com/jobs/1'));
-  // Only ONE terminal dot is the root label. A doubled dot is not a valid host
-  // and must not be silently repaired into a key that matches a real posting.
+  // Only one terminal dot is the root label.
   assert.notEqual(
     normalizeUrl('https://linkedin.com../jobs/1'),
     normalizeUrl('https://linkedin.com/jobs/1'));
-  // A bare root host keeps whatever key it had: rejecting it is a separate
-  // decision from folding the root label, and this change does not make it.
   assert.equal(normalizeUrl('https://./jobs/1'), 'https://./jobs/1');
 });
 
-// ───────────────────────── isAggregatorUrl (unit) ─────────────────────────
 console.log('\nisAggregatorUrl()');
 ok('recognizes an aggregator at its apex and on any subdomain', () => {
   for (const u of [
@@ -181,7 +148,6 @@ ok('employer-controlled boards are never aggregators', () => {
   ]) assert.equal(isAggregatorUrl(u), false, `${u} must not be treated as an aggregator`);
 });
 ok('matches on the registrable domain, not a bare substring', () => {
-  // A lookalike host must not pass. `host.includes('linkedin.com')` would.
   assert.equal(isAggregatorUrl('https://notlinkedin.com.evil.example/jobs/1'), false);
   assert.equal(isAggregatorUrl('https://linkedin.com.evil.example/jobs/1'), false);
   assert.equal(isAggregatorUrl('https://myindeed.com/jobs/1'), false);
@@ -190,25 +156,16 @@ ok('anything that is not a URL is not an aggregator', () => {
   for (const v of ['', null, 'N/A', 'local:jds/foo.md']) assert.equal(isAggregatorUrl(v), false);
 });
 ok('the root label does not hide an aggregator', () => {
-  // isAggregatorUrl parses the host itself rather than going through
-  // normalizeUrl, so it needs the same folding or a trailing dot downgrades a
-  // known aggregator to "employer board" — which is the direction that turns a
-  // non-signal back into false evidence of a distinct requisition.
+  // isAggregatorUrl parses the host itself, so it must fold the dot too.
   assert.equal(isAggregatorUrl('https://linkedin.com./jobs/1'), true);
   assert.equal(isAggregatorUrl('https://www.indeed.com./viewjob?jk=1'), true);
   assert.equal(isAggregatorUrl('https://WWW.LinkedIn.COM./jobs/1'), true);
-  // The lookalike guard must survive the folding.
   assert.equal(isAggregatorUrl('https://linkedin.com.evil.example./jobs/1'), false);
 });
 
-// The domain set is the shared scraper list PLUS a named supplement. Both
-// halves are asserted, because each can fail silently in a different way: a
-// broken file read leaves only the supplement, and a literal switch to the
-// shared file alone would drop LinkedIn and Indeed — the exact pair this change
-// exists to collapse.
+// The shared scraper list plus a supplement (LinkedIn, Indeed): each half can fail alone.
 ok('the shared aggregator list feeds isAggregatorUrl', () => {
-  // Entries that exist ONLY in templates/aggregator-domains.txt, so they can
-  // only be recognized if the file is actually being read.
+  // Only in templates/aggregator-domains.txt, so only a read of the file finds them.
   for (const u of [
     'https://recruit.net/job/x',
     'https://lensa.com/job/x',
@@ -216,12 +173,7 @@ ok('the shared aggregator list feeds isAggregatorUrl', () => {
   ]) assert.equal(isAggregatorUrl(u), true, `${u} must come from the shared list`);
 });
 
-// Coverage floor. Before this change url-key.mjs owned a 13-domain literal; now
-// 7 of those live in templates/aggregator-domains.txt, which is maintained on
-// its own schedule and for its own purpose. Dropping one there would silently
-// narrow THIS module with nothing failing, so the pre-existing 13 are pinned
-// here as a floor. This does not freeze the shared file: it only says url-key
-// may not lose ground it already held.
+// A floor: the shared file is maintained for another purpose, and url-key must not lose these.
 ok('no domain from the pre-existing literal lost coverage', () => {
   for (const d of [
     'adzuna.com', 'builtin.com', 'careerbuilder.com', 'dice.com', 'glassdoor.com',
@@ -232,10 +184,7 @@ ok('no domain from the pre-existing literal lost coverage', () => {
 });
 
 ok('the supplement survives: boards the shared list deliberately omits', () => {
-  // templates/aggregator-domains.txt lists scrapers and leaves the big boards
-  // out because employers post to them directly. This module still has to treat
-  // them as not-employer-controlled, or one posting on LinkedIn and on the
-  // employer's ATS lands twice — the bug this PR fixes.
+  // Employers post to these directly, so the shared scraper list leaves them out.
   for (const u of [
     'https://www.linkedin.com/jobs/view/4001',
     'https://uk.indeed.com/viewjob?jk=abc',
@@ -246,7 +195,6 @@ ok('the supplement survives: boards the shared list deliberately omits', () => {
   ]) assert.equal(isAggregatorUrl(u), true, `${u} must stay an aggregator`);
 });
 
-// ───────────────────────── aggregatorDomain (unit) ─────────────────────────
 console.log('\naggregatorDomain()');
 ok('names the board, folding region and www hosts onto one domain', () => {
   assert.equal(aggregatorDomain('https://www.dice.com/job-detail/acme-tam-0001?src=32'), 'dice.com');
@@ -259,27 +207,22 @@ ok('is null off an aggregator, and on a look-alike host', () => {
   assert.equal(aggregatorDomain('not a url'), null);
 });
 
-// ───────────────────────── aggregatorPostingId (unit) ─────────────────────────
 console.log('\naggregatorPostingId()');
 ok('LinkedIn: bare id, title slug and currentJobId are one posting id', () => {
-  // The three shapes liveness-api.mjs already resolves to a single posting.
   assert.deepEqual(aggregatorPostingId('https://www.linkedin.com/jobs/view/4000001'),
     { domain: 'linkedin.com', id: '4000001' });
   assert.deepEqual(aggregatorPostingId('https://uk.linkedin.com/jobs/view/director-of-marketing-at-acme-4000001/'),
     { domain: 'linkedin.com', id: '4000001' });
   assert.deepEqual(aggregatorPostingId('https://www.linkedin.com/jobs/search/?currentJobId=4000001&keywords=x'),
     { domain: 'linkedin.com', id: '4000001' });
-  // Different ids are different postings — that is the whole point.
   assert.notEqual(aggregatorPostingId('https://www.linkedin.com/jobs/view/4000002').id, '4000001');
 });
 ok('LinkedIn: the /comm/ link an alert email carries is the same posting id', () => {
-  // linkedin.com answers /comm/jobs/view/{id} with a 307 whose session_redirect
-  // is /jobs/view/{id}: the tracking wrapper and the view are one requisition.
+  // linkedin.com redirects /comm/jobs/view/{id} to /jobs/view/{id}.
   assert.deepEqual(aggregatorPostingId('https://www.linkedin.com/comm/jobs/view/4001?trk=eml-job_card&trkEmail=eml-x'),
     { domain: 'linkedin.com', id: '4001' });
   assert.deepEqual(aggregatorPostingId('https://www.linkedin.com/comm/jobs/view/4001/'),
     { domain: 'linkedin.com', id: '4001' });
-  // Only the verified shape: the email's other /comm/ links carry no posting.
   assert.equal(aggregatorPostingId('https://www.linkedin.com/comm/jobs/view/not-a-number'), null);
   assert.equal(aggregatorPostingId('https://www.linkedin.com/comm/jobs/search?keywords=pm'), null);
   assert.equal(aggregatorPostingId('https://www.linkedin.com/comm/psettings/email'), null);
@@ -299,17 +242,13 @@ ok('Indeed: jk (and vjk on a results page) is the posting id, the region host is
     { domain: 'indeed.com', id: 'abc123' });
 });
 ok('Himalayas: company slug + job slug is the posting id; the feed\'s utm params are not', () => {
-  // The feed's guid is /companies/{companySlug}/jobs/{jobSlug}; its applicationLink
-  // is the same URL plus ?utm_source=api. Both are one posting.
   const id = { domain: 'himalayas.app', id: 'acme/product-manager' };
   assert.deepEqual(aggregatorPostingId('https://himalayas.app/companies/acme/jobs/product-manager'), id);
   assert.deepEqual(aggregatorPostingId('https://himalayas.app/companies/acme/jobs/product-manager?utm_source=api'), id);
   assert.deepEqual(aggregatorPostingId('https://himalayas.app/companies/acme/jobs/product-manager/'), id);
-  // Same company, another job slug: another posting (Himalayas suffixes a
-  // repeated title with a number rather than reusing the slug).
+  // Himalayas numbers a repeated title rather than reusing the slug.
   assert.deepEqual(aggregatorPostingId('https://himalayas.app/companies/acme/jobs/product-manager-6458775437'),
     { domain: 'himalayas.app', id: 'acme/product-manager-6458775437' });
-  // Same job slug, another company: another posting.
   assert.notEqual(aggregatorPostingId('https://himalayas.app/companies/globex/jobs/product-manager').id, id.id);
 });
 ok('Himalayas: anything the liveness resolver refuses stays UNKNOWN', () => {
@@ -321,12 +260,10 @@ ok('Himalayas: anything the liveness resolver refuses stays UNKNOWN', () => {
   ]) assert.equal(aggregatorPostingId(u), null, u);
 });
 ok('Jobicy: the leading number of /jobs/{id}-{slug} is the posting id', () => {
-  // Every feed item's url carries its numeric `id` this way.
   assert.deepEqual(aggregatorPostingId('https://jobicy.com/jobs/161691-product-manager-auth'),
     { domain: 'jobicy.com', id: '161691' });
   assert.deepEqual(aggregatorPostingId('https://www.jobicy.com/jobs/161691-product-manager-auth/'),
     { domain: 'jobicy.com', id: '161691' });
-  // A slug-only path or a bare number is not the feed's shape: UNKNOWN.
   assert.equal(aggregatorPostingId('https://jobicy.com/jobs/senior-ai-engineer'), null);
   assert.equal(aggregatorPostingId('https://jobicy.com/jobs/161691'), null);
 });
@@ -334,14 +271,11 @@ ok('Built In city sites: the number ending /job/{slug}/{id} is the posting id', 
   for (const host of ['builtinnyc.com', 'builtinchicago.org', 'builtinseattle.com', 'builtincharlotte.com', 'builtinlondon.uk', 'builtinbristol.uk']) {
     assert.deepEqual(aggregatorPostingId(`https://www.${host}/job/senior-engineer/4000001`), { domain: host, id: '4000001' }, host);
   }
-  // Two requisitions at one title are two postings; a path without the id stays UNKNOWN.
   assert.notEqual(aggregatorPostingId('https://www.builtinnyc.com/job/engineer/4000002').id, '4000001');
   assert.equal(aggregatorPostingId('https://www.builtinnyc.com/jobs/dev-engineering'), null);
   assert.equal(aggregatorPostingId('https://www.builtinnyc.com/job/engineer'), null);
 });
 ok('builtin.com: the number ending /job/{slug}/{id} is the posting id, as on the city sites', () => {
-  // The national site has builtin.com URLs. Two requisitions at one title share the slug, so without
-  // the id they read as UNKNOWN and a fuzzy title match folds them into one row.
   assert.deepEqual(aggregatorPostingId('https://builtin.com/job/senior-customer-success-manager/3300417'),
     { domain: 'builtin.com', id: '3300417' });
   assert.deepEqual(aggregatorPostingId('https://www.builtin.com/job/senior-customer-success-manager/3300417/'),
@@ -351,27 +285,22 @@ ok('builtin.com: the number ending /job/{slug}/{id} is the posting id, as on the
   assert.equal(aggregatorPostingId('https://builtin.com/job/senior-customer-success-manager'), null);
 });
 ok('Wellfound: the leading number of /jobs/{id}-{slug} is the posting id', () => {
-  // providers/wellfound.mjs builds every job URL this way from the listing id.
   assert.deepEqual(aggregatorPostingId('https://wellfound.com/jobs/4881145-qa-engineer'),
     { domain: 'wellfound.com', id: '4881145' });
-  // Another slug on the same id is the same posting; another id is another one.
   assert.deepEqual(aggregatorPostingId('https://www.wellfound.com/jobs/4881145-senior-qa-engineer/'),
     { domain: 'wellfound.com', id: '4881145' });
   assert.notEqual(aggregatorPostingId('https://wellfound.com/jobs/4881146-qa-engineer').id, '4881145');
-  // A bare id answers 404, and the company-path form only redirects: UNKNOWN.
+  // A bare id answers 404, and the company-path form only redirects.
   assert.equal(aggregatorPostingId('https://wellfound.com/jobs/4881145'), null);
   assert.equal(aggregatorPostingId('https://wellfound.com/company/acme/jobs/4881145-qa-engineer'), null);
   assert.equal(aggregatorPostingId('https://wellfound.com/company/acme/jobs'), null);
 });
 ok('no extractable id is UNKNOWN, never a guessed one', () => {
-  // An aggregator whose id shape this module does not yet know, a URL on a
-  // mapped aggregator that carries no id, an employer board, and a non-URL all
-  // return null — callers must read that as "unknown", not "same posting".
+  // null means unknown, not the same posting.
   assert.equal(aggregatorPostingId('https://www.linkedin.com/jobs/view/not-a-number'), null);
   assert.equal(aggregatorPostingId('https://www.glassdoor.com/job-listing/x'), null);
   assert.equal(aggregatorPostingId('https://boards.greenhouse.io/acme/jobs/7001'), null);
-  // Same /jobs/view/{id} path shape, employer-controlled host: the extractors
-  // are keyed on the aggregator domain, never on the path alone.
+  // Extractors are keyed on the aggregator domain, never on the path alone.
   assert.equal(aggregatorPostingId('https://apply.workable.com/acme/jobs/view/ABC123'), null);
   for (const v of ['', null, 'N/A', 'local:jds/foo.md']) assert.equal(aggregatorPostingId(v), null);
 });
@@ -386,7 +315,6 @@ ok('the language param leaves the key and comes back as its language subtag', ()
   const bare = postingLanguageKey('https://acme.recruitee.com/o/qa-lead');
   assert.deepEqual(bare, { key: normalizeUrl('https://acme.recruitee.com/o/qa-lead'), language: '', script: '' });
   assert.deepEqual(postingLanguageKey('https://acme.recruitee.com/o/qa-lead?lang=de'), { key: bare.key, language: 'de', script: '' });
-  // en-GB states a region, so the script it implies IS established: Latn.
   assert.deepEqual(postingLanguageKey('https://acme.jobs.personio.de/job/1?language=en-GB&utm_source=x'),
     { key: normalizeUrl('https://acme.jobs.personio.de/job/1'), language: 'en', script: 'Latn' });
   assert.deepEqual(postingLanguageKey('https://jobs.example.com/j/1?Locale=fr_CA&id=7'),
@@ -410,13 +338,10 @@ ok('two spellings canonicalJobKey reads as one posting are the same page', () =>
   assert.equal(postingUrlRelation(GH, 'https://job-boards.greenhouse.io/acme/jobs/4002'), 'distinct');
   assert.equal(postingUrlRelation('https://job-boards.greenhouse.io/acme/jobs/4001?lang=de', `${GH}?lang=en`), 'distinct');
   assert.equal(postingUrlRelation('https://job-boards.greenhouse.io/acme/jobs/4001?lang=de', GH), 'one-sided-language');
-  // canonicalJobKey drops `ref` and `source`, lowercases the path and strips
-  // every trailing slash; on a generic site none of that joins two pages.
   assert.equal(postingUrlRelation('https://careers.acme.example/job?ref=1', 'https://careers.acme.example/job?ref=2'), 'distinct');
   assert.equal(postingUrlRelation('https://careers.acme.example/job?source=a1', 'https://careers.acme.example/job'), 'distinct');
   assert.equal(postingUrlRelation('https://careers.acme.example/openings/AbC', 'https://careers.acme.example/openings/abc'), 'distinct');
   assert.equal(postingUrlRelation('https://careers.acme.example/openings/123//', 'https://careers.acme.example/openings/123'), 'distinct');
-  // An extracted id names the posting whatever the rest of the query says.
   assert.equal(postingUrlRelation(`${GH}?ref=1`, `${GH}?ref=2`), 'same');
   const WD = 'https://acme.wd5.myworkdayjobs.com/External/job/Remote-USA/Data-Engineer_R123';
   assert.equal(postingUrlRelation(WD, 'https://acme.wd5.myworkdayjobs.com/en-US/External/job/Remote-USA/Data-Engineer_R123'), 'same');
@@ -438,8 +363,6 @@ ok('a channel or frame param is not a second page on an ATS host that keeps the 
   assert.equal(postingUrlRelation(`${WD}?source=a`, `${WD}?source=b`), 'same');
   assert.equal(postingUrlRelation('https://jobs.jobvite.com/acme/job/oAbC123', 'https://jobs.jobvite.com/acme/job/oAbC123?source=LinkedIn'), 'same');
   assert.equal(postingUrlRelation('https://apply.workable.com/acme/j/ABC123', 'https://apply.workable.com/acme/j/ABC123?source=LinkedIn'), 'same');
-  // Another posting, another functional param, or an iCIMS path in another
-  // case is still a second page.
   assert.equal(postingUrlRelation(`${WD}?source=LinkedIn`, WD.replace('R123', 'R124')), 'distinct');
   assert.equal(postingUrlRelation(`${LV}?team=sales`, LV), 'distinct');
   assert.equal(postingUrlRelation(IC, `${IC.replace('data-engineer', 'Data-Engineer')}?in_iframe=1`), 'distinct');
@@ -461,32 +384,20 @@ ok('the same page with a language on one side only is its own relation, in eithe
   assert.equal(postingUrlRelation('https://acme.jobs.personio.de/job/1?language=en', 'https://acme.jobs.personio.de/job/1'), 'one-sided-language');
 });
 ok('two known, different SCRIPTS of one language are two versions, not one page', () => {
-  // A script is not a regional variant — it is different text. zh-Hant and
-  // zh-Hans are not the same page for any reader, which is why this project
-  // ships modes/zh/ and modes/zh-TW/ as two market mode sets. Before this,
-  // both reduced to `zh` and the pair came back 'same', so one tracker row
-  // overwrote the other — the exact fold `distinct` prevents for de vs en.
+  // A script is different text, not a regional variant (modes/zh and modes/zh-TW).
   const U = (q) => `https://acme.recruitee.com/o/a?lang=${q}`;
   assert.equal(postingUrlRelation(U('zh-Hant'), U('zh-Hans')), 'distinct');
   assert.equal(postingUrlRelation(U('zh-Hant-TW'), U('zh-Hans-CN')), 'distinct');
-  // The script may be stated by the region rather than spelled out.
   assert.equal(postingUrlRelation(U('zh-TW'), U('zh-CN')), 'distinct');
-  // Not Chinese-specific: Serbian in Latin and in Cyrillic is the same case.
   assert.equal(postingUrlRelation(U('sr-Latn'), U('sr-Cyrl')), 'distinct');
-  // Order must not matter.
   assert.equal(postingUrlRelation(U('zh-Hans'), U('zh-Hant')), 'distinct');
 });
 ok('a bare language code is never resolved to a script, so it asserts nothing', () => {
-  // THE OVER-CLAIM THIS AVOIDS. Intl.Locale('zh').maximize() answers
-  // zh-Hans-CN — a guess at the commonest case, not something the URL said. A
-  // posting served as ?lang=zh may be the Traditional one under a loose code,
-  // so calling the pair 'distinct' would split one posting into two rows on no
-  // evidence. Unknown stays unknown, as an absent language param does.
+  // Plain `zh` states no script. Intl.Locale.maximize() would only guess one.
   const U = (q) => `https://acme.recruitee.com/o/a?lang=${q}`;
   assert.equal(postingUrlRelation(U('zh'), U('zh-Hant')), 'same');
   assert.equal(postingUrlRelation(U('zh'), U('zh-Hans')), 'same');
   assert.equal(postingUrlRelation(U('zh-Hant'), U('zh')), 'same');
-  // Same rule for a language whose script is never in doubt.
   assert.equal(postingUrlRelation(U('de'), U('de-AT')), 'same');
   assert.equal(postingUrlRelation(U('pt-BR'), U('pt-PT')), 'same');
 });
@@ -517,7 +428,6 @@ ok('a Microsoft posting keeps its pid key when the link also carries a gh_jid', 
   const clean = 'https://apply.careers.microsoft.com/careers?pid=1970000000000001&domain=microsoft.com';
   assert.equal(canonicalJobKey(tagged), canonicalJobKey(clean));
   assert.notEqual(canonicalJobKey(tagged), 'greenhouse:42');
-  // gh_jid still keys a non-Microsoft employer page.
   assert.equal(canonicalJobKey('https://careers.example.com/jobs?gh_jid=42'), 'greenhouse:42');
 });
 ok('the Microsoft fold is limited to the Microsoft host', () => {

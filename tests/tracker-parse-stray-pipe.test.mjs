@@ -1,18 +1,4 @@
-/**
- * tracker-parse-stray-pipe.test.mjs — the shared reader keeps a pipe in Notes.
- *
- * `parseTrackerRow` in tracker-parse.mjs is how the scripts read the tracker:
- * set-status, followup-cadence, generate-pdf, liveness-core
- * and the rest. It split the row on every pipe, so a note reading
- * `asked about C|C++` gave notes `asked about C` and an EMPTY url - the URL cell
- * held `C++`, and `extractCellUrl` reads a non-link as "this row has no URL".
- * Every consumer then worked from shifted cells: a dedup decision, a status
- * count, a report lookup.
- *
- * The repair is the one tracker.mjs already makes for its own parser:
- * the extra cells fold back into Notes, and the columns the layout declares to
- * its right keep their own values.
- */
+// A pipe in Notes (`C|C++`) must fold back into Notes, not shift the cells after it.
 
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -55,10 +41,7 @@ describe('a stray pipe in a Notes cell, read through parseTrackerRow', () => {
   });
 
   test('a trailing column no field claims is not folded into Notes', () => {
-    // A user's own `| Contact |` column is a real column even though no field
-    // maps to it, so a row is not "too wide" just because the map stops at
-    // Notes. Folding on the map's highest index swallowed that column (the
-    // merge-tracker Via-migration cases caught it in CI).
+    // A user's own column (`| Contact |`) maps to no field and must not be folded away.
     const header = '| # | Date | Company | Role | Score | Status | PDF | Report | Notes | Contact |';
     const row = '| 7 | 2026-10-12 | Acme | Engineer | 4.0/5 | Applied | ❌ | — | Recruiter promised an interview | recruiter@example.test |';
     const r = parse([header, row], row);
@@ -76,12 +59,7 @@ describe('a stray pipe in a Notes cell, read through parseTrackerRow', () => {
 });
 
 describe('a stray pipe in Notes when Notes is left of the number', () => {
-  // The column map comes from the header, so a layout that puts Notes before
-  // the number is legal. There the fold rewrites cells on BOTH sides of the
-  // number: the note's tail is joined into Notes, and the number that used to
-  // sit at the note-tail's index moves back one place. Reading `num` from the
-  // pre-fold split therefore read the note's tail ("C++") as the number and
-  // dropped the row entirely.
+  // Notes before the number: `num` must be read after the fold.
   const REORDERED = '| Notes | # | Date | Company | Role | Score | Status | PDF | Report | URL |';
   const row = '| asked about C|C++ | 1 | 2026-12-01 | Acme | Backend Engineer | 4.2/5 | Applied | ✅ | [1](reports/1-acme.md) | https://acme.test/jobs/1 |';
 

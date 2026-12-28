@@ -1,23 +1,5 @@
-// tests/role-matcher-sibling-qualifiers.test.mjs — a content word on EACH side
-// that the other title lacks is two openings, not one.
-//
-// roleFuzzyMatch scores token overlap with a 0.6 Jaccard cut-off. Three words
-// shared plus one unique word per side is 3 / 5 = 0.6 exactly, so two sibling
-// requisitions that differ by a single qualifier word cleared the cut-off:
-//
-//   "Customer Success Manager, Enterprise"  vs  "Customer Success Manager, Commercial"
-//   "Machine Learning Engineer, Vision"     vs  "Machine Learning Engineer, Speech"
-//
-// With no posting URL and no req number on either side (an older tracker row
-// that predates the URL column, or an aggregator link), merge-tracker reaches
-// this matcher as its last identity tier, takes the update path onto the
-// existing row, and overwrites that row's score, date and report link with the
-// other requisition. The status survives; the evaluation it described does not.
-//
-// An earlier change added a guard for exactly this shape, but only when one of the two
-// titles also stated a level. The vocabulary disagreement is the signal, so the
-// guard now applies whether or not a level is present. Titles whose only
-// difference is baseline vocabulary, or a plural, still match as before.
+// One content word on each side that the other title lacks means two openings, also with no
+// level stated, though the overlap still reaches the 0.6 cut-off.
 import { pass, fail, ROOT, rmSync } from './helpers.mjs';
 import { execFileSync } from 'child_process';
 import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'fs';
@@ -39,7 +21,6 @@ try {
     else fail(`${label}: "${a}" vs "${b}" should NOT match (both orders)`);
   };
 
-  // ── 1. The defect: one qualifier word on each side ──
   distinct('segment qualifiers split',
     'Customer Success Manager, Enterprise', 'Customer Success Manager, Commercial');
   distinct('modality qualifiers split',
@@ -58,7 +39,6 @@ try {
   distinct('seniority on one side does not hide the disagreement',
     'Senior Customer Success Manager, Enterprise', 'Customer Success Manager, Commercial');
 
-  // ── 2. The same opening written two ways still matches ──
   same('an exact repost matches',
     'Customer Success Manager, Enterprise', 'Customer Success Manager, Enterprise');
   same('word order does not matter',
@@ -76,12 +56,10 @@ try {
   same('a plural on one side does not split',
     'Manager, Solution Architecture Platforms', 'Manager, Solutions Architecture - Platforms (Chicago)');
 
-  // ── 3. The pair still splits ──
   distinct('a one-sided level with a unique word on each side still splits',
     'Front Desk Assistant (Summer Housing)',
     'Administrative Assistant II (Housing Front Desk)');
 
-  // ── 4. merge-tracker keeps both openings and leaves the first row alone ──
   const work = mkdtempSync(join(tmpdir(), 'co-role-siblings-'));
   try {
     const tracker = join(work, 'applications.md');
@@ -128,8 +106,6 @@ try {
   fail(`role-matcher sibling-qualifier tests could not run: ${error.message}`);
 }
 
-// senioritiesAgree: merge-tracker's check for a pair of postings on two
-// different boards, where the URLs cannot tell one opening from two.
 console.log('\nrole-matcher.mjs — senioritiesAgree compares the seniority words of two titles');
 
 try {

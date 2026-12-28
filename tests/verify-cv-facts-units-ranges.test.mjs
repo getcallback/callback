@@ -1,14 +1,4 @@
-// tests/verify-cv-facts-units-ranges.test.mjs — units, other currencies, ranges
-// and bare magnitudes each make a claim the fact gate checks.
-//
-// metricClaims read counts against a noun list, percentages, multipliers and
-// USD/EUR/GBP amounts. Everything else produced no claim, so the gate passed it
-// whatever the sources said: "p99 latency 80 ms", "a 2 PB lake", "10k QPS",
-// "CHF 3M", "INR 5 crore", "30M ARR", "from 30 to 60". In "40 → 400 deals"
-// neither figure was read, and adding "deals" alone would still have read only
-// the 400.
-//
-// Run:  node --test tests/verify-cv-facts-units-ranges.test.mjs
+// Units, other currencies, ranges and bare magnitudes are claims too.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -24,8 +14,6 @@ import { describeSpawn } from './helpers/describe-spawn.mjs';
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 const claims = (text) => [...metricClaims(text)].sort();
-
-// ──────────────────────────────────────────────────────── each shape is a claim
 
 test('a change written with an arrow claims both ends, with the noun', () => {
   assert.deepEqual(claims('Grew pipeline from 40 → 400 deals.'), ['40 deals', '400 deals']);
@@ -63,7 +51,6 @@ test('a range end borrows the unit of the other end', () => {
 test('a unit figure about the addressed employer is not the candidate\'s claim', () => {
   assert.deepEqual(claims('You shipped 2 PB of data last quarter.'), []);
   assert.deepEqual(claims('I managed your 2 PB data lake.'), ['2 pb']);
-  // "your" as the object of the candidate's verb leaves the figure theirs.
   assert.deepEqual(claims('Your team reduced costs by 40%.'), []);
   assert.deepEqual(auditClaims('Reduced your infrastructure costs by 40%.', 'Reduced infrastructure costs by 20%.').invented, ['40%']);
   assert.deepEqual(auditClaims('My team reduced your infrastructure costs by 40%.', 'Reduced infrastructure costs by 20%.').invented, ['40%']);
@@ -82,8 +69,6 @@ test('years, posting figures and unitless words stay out', () => {
   assert.deepEqual(claims('Shipped v1 → v2.'), []);
 });
 
-// ─────────────────────────────────────────────────── an unbacked claim blocks
-
 test('each shape is invented when the source states another figure', () => {
   assert.deepEqual(auditClaims('Grew pipeline from 40 → 400 deals.', 'Closed 40 deals.').invented, ['400 deals']);
   assert.deepEqual(auditClaims('Cut p99 latency to 80 ms.', 'Cut p99 latency to 120 ms.').invented, ['80 ms']);
@@ -97,14 +82,10 @@ test('each shape passes when the source states the same figure', () => {
   assert.deepEqual(auditClaims('Grew pipeline from 40 → 400 deals.', 'Grew pipeline from 40 to 400 deals.').invented, []);
   assert.deepEqual(auditClaims('Cut p99 latency to 80 ms.', 'p99 latency: 80ms').invented, []);
   assert.deepEqual(auditClaims('Owned a CHF 3M budget.', 'Budget: 3M CHF').invented, []);
-  // A bare number is backed by the same number anywhere in the source.
   assert.deepEqual(auditClaims('Grew the team from 30 to 60.', 'Grew the team from 30 to 60 engineers.').invented, []);
   assert.deepEqual(auditClaims('Reached 30M ARR.', 'Reached $30M ARR.').invented, []);
-  // A hyphenated range in the source backs a spelled-out one.
   assert.deepEqual(auditClaims('Mentored from 3 to 5 engineers.', 'Mentored 3-5 engineers.').invented, []);
 });
-
-// ────────────────────────────────────────────────────────────────── the CLI gate
 
 function run({ source, generated }) {
   const dataRoot = mkdtempSync(join(tmpdir(), 'callback-units-ranges-'));

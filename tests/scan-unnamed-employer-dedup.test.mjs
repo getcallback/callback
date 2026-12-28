@@ -1,20 +1,5 @@
-// tests/scan-unnamed-employer-dedup.test.mjs — postings whose board cannot name
-// the employer are deduplicated by URL, never by an empty company+title key.
-//
-// engine/providers/_types.js documents that `company` "may be empty when the source
-// cannot expose it at the list-page level", and a reader returns
-// `company: ''` for such cards. scan.mjs built the company+role
-// key from it anyway: companyRoleDedupKey('', title) is `::{title}`, one key
-// for every unnamed employer. The first "Senior Software Engineer" claimed it,
-// and the next one, from a different company at a different URL, was counted
-// in "Duplicates: N skipped" and never reached pipeline.md or scan-history.
-// The seeding side already refuses to key a row with no company
-// (collectSeenCompanyRoles: `if (!c || !r) return;`); the scan side now
-// matches it.
-//
-// Runs the real scan.mjs with the nodesk provider's fetch replaced by a
-// fixture, the preload technique scan-remote-title-fallback-e2e.test.mjs
-// uses. Any real network request fails the run.
+// A posting with no employer name is deduplicated by URL: an empty company would give every
+// one the same company+title key.
 import { pass, fail, rmSync, ROOT, NODE } from './helpers.mjs';
 import assert from 'node:assert';
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
@@ -25,7 +10,6 @@ import { pathToFileURL } from 'node:url';
 
 const ok = (name, fn) => { try { fn(); pass(name); } catch (e) { fail(`${name} — ${e.message}`); } };
 
-/** Scan one NoDesk board whose fetch returns `jobs`; return the URLs that reached pipeline.md. */
 function scan(jobs) {
   const dir = mkdtempSync(join(tmpdir(), 'scan-unnamed-employer-'));
   try {
@@ -40,8 +24,7 @@ function scan(jobs) {
       '    enabled: true',
       '',
     ].join('\n'));
-    // The fixtures travel as a JSON file the preload reads, not as source text
-    // spliced into the preload: data never becomes code.
+    // The preload reads the fixtures as data, never as spliced source.
     writeFileSync(join(dir, 'jobs.json'), JSON.stringify(jobs));
     const preload = join(dir, 'preload.mjs');
     writeFileSync(preload, [
@@ -78,19 +61,16 @@ const job = (n, company) => ({
 console.log('\nscan.mjs — an unnamed employer is deduplicated by URL only');
 
 ok('two unnamed employers with the same title both reach the pipeline', () => {
-  // THE BUG: the second was counted as a duplicate of the first.
   const urls = scan([job(1001, ''), job(2002, '')]);
   assert.deepStrictEqual(urls.sort(), [job(1001, '').url, job(2002, '').url]);
 });
 
 ok('the same URL from an unnamed employer is still one entry', () => {
-  // URL dedup still applies: dropping the key must not let a repeat through.
   const urls = scan([job(1001, ''), job(1001, '')]);
   assert.deepStrictEqual(urls, [job(1001, '').url]);
 });
 
 ok('a NAMED employer posting the same title twice is still collapsed', () => {
-  // Control: company+role dedup itself is unchanged where there is a company.
   const urls = scan([job(1001, 'Acme'), job(2002, 'Acme')]);
   assert.strictEqual(urls.length, 1, JSON.stringify(urls));
 });

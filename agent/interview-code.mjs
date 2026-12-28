@@ -73,8 +73,6 @@ export function checkCodeFeedback(data, { code }) {
   return data.breaks_at !== null && (data.breaks_at < 1 || data.breaks_at > lines) ? `their code has ${lines} lines, so \`breaks_at\` cannot be ${data.breaks_at}.` : null;
 }
 
-/* Tests */
-
 const failures = (ran) => ran.filter((test) => !test.ok && !test.skipped);
 const NOT_RUN = 'because the ones before it took too much time or memory';
 const outcome = (test) => (test.skipped ? `was not run, ${NOT_RUN}` : test.error ? `stops with ${test.error}${test.line ? ` on line ${test.line}` : ''}` : test.stopped ? `was still running after ${test.stopped} seconds, so I stopped it` : `gives ${test.got}`);

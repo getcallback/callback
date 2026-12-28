@@ -31,15 +31,9 @@ if (!playwright.chromium?.launch?.refusedByTest) {
   throw new Error("Refusing to run: playwright-core was not stubbed, so openSession could launch Chrome.");
 }
 
-// End to end for apply.handoff_hosts: the real Apply entry points must refuse
-// a listed host before Chrome is launched, show the error for a broken
-// profile, and leave every other host alone. playwright-core is stubbed (as in
-// apply-unsupported-ats.test.mjs), so a missing refusal fails an assertion
-// instead of opening a browser.
-//
-// Run (from web/): node --experimental-strip-types --test tests/lib/apply-handoff-hosts-flow.test.mjs
+// The real Apply entry points must refuse a host listed in apply.handoff_hosts before Chrome starts, and leave every other host alone.
+// playwright-core is a stub, so a missing refusal fails an assertion and opens no browser.
 
-// The data root the code under test reads config/profile.yml from.
 const dataRoot = mkdtempSync(join(tmpdir(), "handoff-flow-"));
 mkdirSync(join(dataRoot, "config"));
 const profileFile = join(dataRoot, "config", "profile.yml");
@@ -158,9 +152,7 @@ describe("apply.handoff_hosts through the real Apply entry points", { concurrenc
   });
 });
 
-// A fake career page for openSession: navigating to it runs `onGoto` (here,
-// breaking profile.yml mid-session) and lands on `landsOn`. `closed` records
-// whether the Apply window (the Playwright context) was closed.
+// Going to it runs `onGoto` and lands on `landsOn`. `closed` records whether the Apply window was closed.
 function careerPageLandingOn(landsOn, closed, onGoto) {
   let current = "about:blank";
   const frame = {
@@ -241,9 +233,7 @@ const SIGN_IN_FIELDS = [
   { id: "si1", type: "password", label: "Password", required: true },
 ];
 
-// A career page with no form at first; scrolling it (nudgeScroll) moves it to
-// `movesTo`, where `fields` are shown (a usable application form by default).
-// `control.moveTo(href)` moves it again later, as a drive step would.
+// It has no form until a scroll (nudgeScroll) moves it to `movesTo`, where `fields` are shown. `control.moveTo(href)` moves it again, as a drive step would.
 function careerPageMovingOnScroll(movesTo, closed, fields = APPLICATION_FIELDS, control = {}) {
   let current = "about:blank";
   control.moveTo = (href) => {
@@ -281,7 +271,6 @@ function careerPageMovingOnScroll(movesTo, closed, fields = APPLICATION_FIELDS, 
     waitForTimeout: async () => {},
     screenshot: async () => Buffer.from("career"),
     title: async () => "Acme role",
-    // nudgeScroll calls page.evaluate with a scroll offset: the page moves then.
     evaluate: async (_fn, arg) => {
       if (typeof arg === "number") current = movesTo;
       throw new Error("document is not defined");
@@ -360,13 +349,10 @@ describe("the final host check before a session is kept", { concurrency: 1 }, ()
   });
 });
 
-// An unlisted career page (no form of its own) that embeds a form in a frame
-// on `frameUrl`. With `controls`, the frame also reports that many controls to
-// richestControlFrame while `pageFields` sit in the main frame, so the
-// deterministic form and the agent's frame differ.
+// An unlisted career page that embeds a form in a frame on `frameUrl`. `controls` is how many controls the frame reports to
+// richestControlFrame while `pageFields` sit in the main frame, so the form that is read and the agent's frame differ.
 function careerPageEmbedding(frameUrl, closed, { pageFields = [], frameFields = APPLICATION_FIELDS, controls = 0, control = {} } = {}) {
-  // control.setFrameUrl(href): the embedded frame navigates later, as an
-  // iframe that finishes loading during a drive would.
+  // As an iframe that finishes loading during a drive would.
   control.setFrameUrl = (href) => {
     frameUrl = href;
   };
@@ -466,8 +452,7 @@ describe("a form embedded from another host", { concurrency: 1 }, () => {
 });
 
 
-// The drive works on a session that is already open. It reads the session's host list, so a step that lands on a listed host
-// ends the drive with the refusal panel and closes the window.
+// The session is open already. A step that lands on a listed host ends the drive with the refusal panel and closes the window.
 describe("the streamed drive refuses a listed host", { concurrency: 1 }, () => {
   let restore;
   let fakeBin;
@@ -475,8 +460,7 @@ describe("the streamed drive refuses a listed host", { concurrency: 1 }, () => {
   before(() => {
     restore = setHostResolver(async () => ["93.184.216.34"]);
     writeProfile('apply:\n  handoff_hosts: ["gupy.io"]\n');
-    // A stand-in claude first on PATH: if a refusal is missed and the drive
-    // starts, this runs instead of the real CLI and leaves a mark.
+    // A stand-in claude first on PATH: when a refusal is missed, this runs in place of the real one and leaves a mark.
     fakeBin = mkdtempSync(join(tmpdir(), "handoff-drive-bin-"));
     writeSync(join(fakeBin, "claude"), `#!/bin/sh\ntouch "${join(fakeBin, "ran")}"\necho '{"action":"stuck","reason":"fake"}'\n`, { mode: 0o755 });
     previousPath = process.env.PATH;
@@ -552,8 +536,7 @@ describe("the streamed drive refuses a listed host", { concurrency: 1 }, () => {
   });
 
   test("a page that moves while the planner thinks is refused, even when the reply is \"stuck\"", { skip: shFixture }, async () => {
-    // The stand-in Claude replies "stuck". The destination check sees nothing
-    // before the first step and a listed host once the planner has replied.
+    // The destination check sees nothing before the first step, and a listed host once the planner has replied.
     const hit = { vendor: "handoff", label: "gupy.io", postingUrl: LISTED };
     let checks = 0;
     const refused = async () => (++checks > 1 ? hit : null);

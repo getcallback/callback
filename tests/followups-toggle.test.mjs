@@ -1,13 +1,6 @@
 #!/usr/bin/env node
 
-/**
- * Covers follow_ups.enabled in config/profile.yml.
- *
- * Drives followup-cadence.mjs and seedFollowup() against a sandboxed root, once
- * with follow-ups on and once off.
- *
- * Run: node tests/test-all.mjs --only followups-toggle
- */
+// follow_ups.enabled in config/profile.yml.
 
 import { execFileSync } from 'child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs';

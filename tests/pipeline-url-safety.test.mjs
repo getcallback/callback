@@ -1,11 +1,5 @@
-// A board controls the URLs it lists, and the scanner copies them into
-// data/pipeline.md and data/scan-history.tsv — files the agent then reads back
-// as data. Only an absolute http(s) URL is a posting: a `javascript:` href,
-// `file:`, a placeholder or free text must never become a row, and the markdown
-// cell must not carry characters that break it (a backtick opens inline code,
-// `<`/`>` can be read as HTML).
-//
-// Run:  node --test tests/pipeline-url-safety.test.mjs
+// A board controls its URLs and the scanner writes them into files the agent reads: only an
+// absolute http(s) URL is a posting, and the markdown cell must not break.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -94,9 +88,7 @@ test('appendToPipeline drops a hostile URL and still writes the valid offers', a
     ];
     await appendToPipeline(offers, { pipelinePath });
     const text = readFileSync(pipelinePath, 'utf-8');
-    // Exact row equality rather than a substring check: this is the whole set
-    // the file may contain, so it also proves the hostile offer never became a
-    // line. A URL substring test is both weaker and a CodeQL pattern.
+    // Exact rows, which also proves that the hostile offer never became a line.
     const rows = text.split(/\r?\n/).filter((line) => line.startsWith('- [ ]'));
     assert.deepEqual(rows, ['- [ ] https://boards.example/jobs/9 | Acme | Dev']);
   } finally {
@@ -122,11 +114,7 @@ test('appendToPipeline reports the rows it wrote, so a refused offer is not coun
 });
 
 test('a scanner-authored local: reference stays out of the pipeline, and the write reports it', async () => {
-  // local:jds/... is how the deep-JD spec points at a captured description, and
-  // the pipeline mode reads that prefix. It is not a posting this write boundary
-  // may carry: the value would be board-controlled text telling the agent to
-  // read a local path. So the offer is refused here and the scan summary reports
-  // the drop instead of claiming the run saved it.
+  // local:jds/... would let board text tell the agent to read a local path.
   assert.equal(safePostingUrl('local:jds/acme-1.md'), '');
   assert.equal(formatPipelineOffer({ url: 'local:jds/acme-1.md', company: 'Acme', title: 'Dev' }), '');
 
@@ -170,10 +158,7 @@ test('appendToScanHistory records only a safe URL, and an all-rejected batch lea
   }
 });
 
-// The writer changes these URLs on the way in: `[`, `]` and `\` are escaped
-// (read back unescaped) and `|` is stored as `%7C` (keyed alike). Either way
-// the row has to key as the URL the board listed: a second scan otherwise
-// appends it again.
+// The writer escapes `[`, `]`, `\` and stores `|` as %7C: a second scan must still key the row the same.
 const WRITER_ALTERED_URLS = [
   'https://careers.example.com/jobs/Senior-PM-[Remote]-4471',
   'https://careers.example.com/jobs/ops|support-4472',

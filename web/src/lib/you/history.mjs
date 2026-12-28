@@ -44,10 +44,7 @@ export function findJob(parts, { company, title, dates }) {
   return (company && [[company, title, dates], [company, title], [company]].map((facts) => jobs.find(({ text }) => facts.every((fact) => bare(text).includes(bare(String(fact ?? "")))))).find(Boolean)) || null;
 }
 
-/**
- * The file with one thing changed, or without it when `text` is empty. Null when it is not there any more, or stands there twice.
- * @param {string} cv @param {string} was the lines it had @param {string} text
- */
+/** The file with one thing changed, or without it when `text` is empty. Null when it is not there any more, or stands there twice. @param {string} cv @param {string} was the lines it had @param {string} text */
 export function changeHistory(cv, was, text) {
   const all = `\n${cv.replace(/\r\n/g, "\n")}\n`;
   const at = all.indexOf(`\n${was}\n`);

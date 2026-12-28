@@ -1,19 +1,4 @@
-// tests/help-flag-handled.test.mjs — `--help` prints help, on every CLI that
-// has one.
-//
-// Six scripts did not recognise the flag, and an unrecognised flag was simply
-// discarded — so `--help` fell through to the analysis and the script RAN:
-//
-//   calibrate.mjs --help              printed a full calibration report
-//
-// Nothing errored, which is the problem: the user asked what the flags are and
-// got output that answers a different question, with no sign the flag was never
-// read. For a script that writes, the same silent-discard would run the write.
-//
-// Two invariants, because either alone is satisfiable the wrong way: help must
-// be PRINTED (not just exit 0), and the work must NOT have run.
-//
-// Run:  node --test tests/help-flag-handled.test.mjs
+// `--help` prints help on every CLI that has one, and the script does not run.
 
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -32,15 +17,8 @@ const FIXED = [
   'engine/fetch-jd.mjs',
 ];
 
-// ── Isolation ───────────────────────────────────────────────────────────────
-//
-// These CLIs read cv.md and the tracker. The
-// whole premise of the suite is that they might NOT stop at --help, so a run
-// against the developer's own root is a run that reads their data — and the
-// assertions would then depend on whose machine it is. Every child gets its own
-// data root, and every variable that could point back out of it is cleared:
-// CALLBACK_TRACKER outranks the resolved root, and the per-file
-// overrides would each pull one read back to a real path.
+// The CLIs might not stop at --help, so each child gets its own data root and every variable
+// that points outside it is cleared.
 const sandboxes = [];
 function makeRoot(populated) {
   const dir = mkdtempSync(join(tmpdir(), 'co-help-'));
@@ -48,9 +26,7 @@ function makeRoot(populated) {
   mkdirSync(join(dir, 'data'), { recursive: true });
   if (!populated) return dir;
 
-  // A root with enough in it that a script which FAILS to stop at --help
-  // produces different output than it does against an empty one. That
-  // difference is the assertion further down.
+  // Filled, so that a script that runs anyway prints something else than on an empty root.
   writeFileSync(join(dir, 'cv.md'), '# CV\n\nLed a team of 12 and cut costs by 30%.\n');
   writeFileSync(
     join(dir, 'data', 'applications.md'),
@@ -68,9 +44,6 @@ after(() => {
 
 function runIn(root, script, args) {
   const r = spawnSync(process.execPath, [join(ROOT, script), ...args], {
-    // cwd is the sandbox, not ROOT: a script resolving an input relative to the
-    // process's directory must land inside the fixture, not in the checkout.
-    // Module resolution is by file path, so the sibling imports still load.
     cwd: root,
     encoding: 'utf-8',
     timeout: 60_000,
@@ -102,16 +75,8 @@ for (const script of FIXED) {
   });
 
   test(`${script} --help does not run the script`, () => {
-    // The half that matters, and the hard half to assert. Rejecting JSON and
-    // capping the line count leaves a script that prints a SHORT non-JSON
-    // report passing — the check would be satisfied by the wrong thing.
-    //
-    // The invariant that actually holds: help does not depend on the data. Run
-    // the same argv against an empty root and a populated one; a script that
-    // stops at --help cannot tell them apart, and a script that falls through
-    // to its analysis reads a tracker and a CV in one and not the
-    // other. Byte-identical stdout is therefore proof the work did not run, and
-    // it needs no knowledge of what each script's output looks like.
+    // Help does not depend on the data, so the same output on an empty and on a filled root shows that
+    // the work did not run.
     const empty = runIn(EMPTY_ROOT, script, ['--help']);
     const full = runIn(FULL_ROOT, script, ['--help']);
     assert.equal(
@@ -120,13 +85,10 @@ for (const script of FIXED) {
       `${script} --help produced different output against a populated data root, so it read the data ` +
         `instead of stopping at the flag:\n--- empty ---\n${empty.stdout.slice(0, 300)}\n--- populated ---\n${full.stdout.slice(0, 300)}`,
     );
-    // Cheap corroboration, kept because it names the original symptom directly.
     assert.doesNotMatch(empty.stdout, /^\s*\{/, `it printed JSON as well as usage:\n${empty.stdout.slice(0, 200)}`);
   });
 
   test(`${script} --help names only flags it accepts`, () => {
-    // Usage that lists an option the script ignores is worse than none — it
-    // sends the user to write a flag that silently does nothing.
     const src = readFileSync(join(ROOT, script), 'utf-8');
     const documented = [...help(script).stdout.matchAll(/^\s+(--[a-z0-9-]+)/gm)].map((m) => m[1]);
     assert.ok(documented.length > 0, 'the usage block lists no flags');
@@ -136,13 +98,7 @@ for (const script of FIXED) {
 }
 
 test('-h is accepted wherever --help is, and suppresses the same work', () => {
-  // Every script in the repo that offers one offers both; a CLI that answers
-  // --help and silently runs on -h has the original bug for half its users.
-  //
-  // Status and a usage line are not enough on their own: the short alias is the
-  // one more likely to be wired to a different branch, so it gets the same
-  // data-independence proof as --help, plus an equality check against --help's
-  // own output so the two cannot drift into answering differently.
+  // The short alias can be wired to another branch, so -h gets the same proof as --help.
   for (const script of FIXED) {
     const short = runIn(EMPTY_ROOT, script, ['-h']);
     assert.equal(short.status, 0, describeSpawn(short, `${script} -h exited ${short.status}: ${short.stderr.slice(0, 200)}`));
@@ -158,31 +114,13 @@ test('-h is accepted wherever --help is, and suppresses the same work', () => {
   }
 });
 
-// CLIs that still discard --help. A SHRINKING ALLOWLIST, in the style this repo
-// already uses for coverage ratchets: the point is not that this list is empty
-// today — nineteen entries is far more than one change should touch — but that
-// it can only get shorter. A new CLI cannot join it, and removing an entry
-// requires actually fixing that script.
-//
-// Each of these has the same defect the six fixed here had: an unrecognised
-// flag is discarded, so `--help` falls through and the script runs.
+// CLIs that still ignore --help. The list may only get shorter.
 const KNOWN_WITHOUT_HELP = new Set([
   'engine/lib/h1b/install.mjs',
 ]);
 
 /**
- * Source with comments and string literals blanked out.
- *
- * The substring test used to run over the raw file, so a CLI that merely
- * MENTIONS the flag — in a usage string it never prints, in a comment
- * explaining that it does not support one, in a message naming another
- * script's flag — counted as handling it. Blanking both means the match has to
- * come from code.
- *
- * Crude on purpose: it does not parse JS, it just removes the two regions where
- * a mention is not a use. Erring toward blanking is the safe direction — it can
- * only move a file INTO the offender list, which fails loudly, never quietly
- * out of it.
+ * Source with comments and template literals blanked, so that a mention of the flag does not count.
  *
  * @param {string} src
  * @returns {string}
@@ -197,16 +135,8 @@ function codeOnly(src) {
 }
 
 /**
- * The CLIs under `root` that discard `--help`, and the allowlisted ones that no
- * longer do.
- *
- * Enumerated from the INDEX, not the working tree. A readdirSync of ROOT saw only
- * the top level and missed nested CLIs; the
- * recursive working-tree walk that replaced it then graded whatever a checkout
- * happened to hold, so a file git does not know turned the suite red with
- * nothing in the repository changed. This ratchet grades the CLIs the repository ships, which is the
- * question trackedFiles answers — the same enumerator main-guard-convention
- * uses over the same isMainModule CLIs. A new CLI is graded once it is staged.
+ * The CLIs under `root` that discard `--help`, and the allowlisted ones that no longer do.
+ * Only files that git knows are graded.
  *
  * @param {string} root - A git working tree.
  * @returns {{offenders: string[], fixed: string[]}}
@@ -219,13 +149,9 @@ function helpFlagFindings(root) {
     if (/(^|\/)tests\//.test(rel)) continue;
     if (/-tests\.mjs$|(^|\/)test-|(^|\/)playwright/.test(rel)) continue;
     const code = codeOnly(readFileSync(abs, 'utf-8'));
-    // The CLI test reads code too. engine/lib/is-main-module.mjs documents the call in
-    // its own JSDoc, so a raw substring match classified the helper that defines
-    // the guard as a CLI that forgot one.
+    // Code only: is-main-module.mjs shows the call in its own JSDoc.
     if (!code.includes('isMainModule(import.meta.url)')) continue;   // not a CLI
-    // The allowlist is keyed by BASENAME, which was unambiguous while the scan
-    // was one directory deep. Keyed by path now, with the basename still
-    // accepted so the nineteen existing entries keep meaning what they meant.
+    // The allowlist holds basenames, so both the path and the basename are accepted.
     const key = KNOWN_WITHOUT_HELP.has(rel) ? rel : rel.split('/').pop();
     const handles = /'--help'|"--help"/.test(code);
     if (!handles && !KNOWN_WITHOUT_HELP.has(key)) offenders.push(rel);
@@ -241,8 +167,6 @@ test('no NEW CLI silently swallows --help, and the allowlist only shrinks', () =
     [],
     `these CLIs discard --help, so the flag falls through and the script runs instead:\n  ${offenders.join('\n  ')}`,
   );
-  // The ratchet's other end: a fixed script must leave the list, or the list
-  // stops describing anything and quietly rots.
   assert.deepEqual(
     fixed,
     [],
@@ -258,7 +182,6 @@ test('the ratchet grades tracked CLIs only, not a plugin installed into plugins.
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   git('init', '-q');
-  // A CLI with the defect: the main guard, and no '--help' anywhere in code.
   const noHelp = 'if (isMainModule(import.meta.url)) run(process.argv.slice(2));\n';
   writeFileSync(join(dir, '.gitignore'), 'plugins.local/\n');
   mkdirSync(join(dir, 'plugins.local', 'probe'), { recursive: true });
@@ -266,8 +189,6 @@ test('the ratchet grades tracked CLIs only, not a plugin installed into plugins.
   writeFileSync(join(dir, 'shipped-cli.mjs'), noHelp);
   git('add', '-A');
 
-  // The control is what makes the first half mean something: the same source,
-  // tracked, IS reported, so an empty result for plugins.local/ is the
-  // enumeration excluding it rather than the fixture failing to look like a CLI.
+  // The control: tracked, the same source is reported.
   assert.deepEqual(helpFlagFindings(dir), { offenders: ['shipped-cli.mjs'], fixed: [] });
 });

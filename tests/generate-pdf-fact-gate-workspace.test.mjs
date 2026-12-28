@@ -1,25 +1,12 @@
 /**
- * generate-pdf checks a CV's facts against the cv.md of the workspace it
- * renders for, and says so when it cannot check at all.
- *
- * generate-pdf reads cv.md, for the section-order and locked-section guards
- * and to decide whether the fact gate runs, from its workspace root, which
- * follows CALLBACK_TRACKER outside the data root. The gate
- * itself, called with no sourcePaths, read verify-cv-facts' defaults: the DATA
- * root's cv.md. With the tracker in an external workspace, a CV claiming 40
- * engineers, against a workspace cv.md that says 4, passed the gate on the
- * data root's copy and rendered. A workspace with no cv.md skipped the gate
- * without a word, which reads exactly like a render that passed.
- *
- * Same sandbox arrangement as generate-pdf-fact-gate.test.mjs: a copy
- * of generate-pdf.mjs and its imports with a stubbed Chromium.
+ * generate-pdf checks facts against the cv.md of the workspace it renders for, not of the data root,
+ * and says so when it cannot check.
  */
 import { spawnSync } from 'child_process';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync as fsRmSync, writeFileSync } from 'fs';
 import { join } from 'path';
 import { pass, fail, rmSync, linkRepoPackage, ROOT, NODE, SANDBOX_DATA_ROOT } from './helpers.mjs';
 
-// Under the suite's own data root, not the checkout's output/.
 const outputRoot = join(SANDBOX_DATA_ROOT, 'output');
 mkdirSync(outputRoot, { recursive: true });
 const base = realpathSync(mkdtempSync(join(outputRoot, 'fact-gate-workspace-test-')));
@@ -60,7 +47,6 @@ writeFileSync(join(workspace, 'data', 'pdf-index.tsv'), '', 'utf-8');
 writeFileSync(join(code, 'data', 'pdf-index.tsv'), '', 'utf-8');
 
 const cvDoc = (bullet) => `<!doctype html>\n<html>\n  <body>\n    <main><h1>Jordan Example</h1><p>${bullet}</p></main>\n  </body>\n</html>\n`;
-// The two cv.md files disagree on the one number the CV claims.
 writeFileSync(join(code, 'cv.md'), '# Jordan Example\n\n- Led a team of 40 engineers.\n', 'utf-8');
 const WORKSPACE_CV = '# Jordan Example\n\n- Led a team of 4 engineers.\n';
 writeFileSync(join(workspace, 'inflated.html'), cvDoc('Led a team of 40 engineers.'), 'utf-8');
@@ -83,8 +69,6 @@ console.log('\ngenerate-pdf — the fact gate reads the workspace it renders for
 try {
   writeFileSync(join(workspace, 'cv.md'), WORKSPACE_CV, 'utf-8');
 
-  // The other direction of the same split: checked against the data root's
-  // cv.md ("40"), the honest "4" was blocked as an invented metric.
   const honest = render('honest.html');
   if (honest.status === 0 && honest.rendered && /Fact check passed: honest\.html/.test(honest.output)) {
     pass('a CV that matches the workspace cv.md passes, though the data root cv.md says otherwise');
@@ -92,7 +76,6 @@ try {
     fail(`honest CV against the workspace cv.md: status=${honest.status} rendered=${honest.rendered}\n${honest.output.trim()}`);
   }
 
-  // THE BUG: the gate read the data root's cv.md ("40") and passed.
   const inflated = render('inflated.html');
   if (inflated.status !== 0 && !inflated.rendered && /Fact check failed for inflated\.html/.test(inflated.output)) {
     pass('a number absent from the workspace cv.md is blocked, though the data root cv.md has it');

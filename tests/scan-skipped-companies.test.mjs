@@ -1,12 +1,5 @@
-// scan.mjs used to fold every unmatched portal into one count:
-// "24 skipped — no provider matched", with no company name.
-// --company "Nope Labs" then printed a normal success summary and exited 0.
-// --company "Acme Labs, Inc." missed a row named "Acme Labs", because the
-// filter was a substring check and a legal suffix is not a substring.
-// enabled: "false" (a string) stayed in the run, and the scan never named the company.
-//
-// Offline. One local parser over an in-repo fixture, plus careers URLs on
-// boards.example.com that no provider claims. No network.
+// The scan names the companies it skips or cannot match, instead of one count. No network:
+// a local parser, and URLs on boards.example.com that no provider claims.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';

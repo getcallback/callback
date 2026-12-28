@@ -1,10 +1,4 @@
-// tests/build-cv-html-flag-as-path.test.mjs — build-cv-html never treats a
-// flag as a file path.
-//
-// The arguments were read by position with no flag check, so a mistyped flag
-// became the output path: a full HTML CV was written to a file named after the
-// flag in the current directory, with "valid": true at exit 0, and the file
-// asked for was never made.
+// build-cv-html never takes a flag for a file path: a mistyped flag must not become the output file.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -30,16 +24,13 @@ const PAYLOAD = {
 const dirs = [];
 after(() => { for (const dir of dirs) rmSync(dir, { recursive: true, force: true, maxRetries: 10 }); });
 
-// Runs in its own folder, which is also the data root, so a stray output
-// lands where the test can see it.
 function workspace() {
   const dir = mkdtempSync(join(tmpdir(), 'build-cv-html-flags-'));
   dirs.push(dir);
   mkdirSync(join(dir, 'output'));
   writeFileSync(join(dir, 'in.json'), JSON.stringify(PAYLOAD));
   const env = { ...process.env };
-  // Inherited overrides would point the run at the developer's own files, and
-  // environment names are case-insensitive on Windows.
+  // Environment names are case insensitive on Windows.
   for (const key of Object.keys(env)) if (key.toUpperCase().startsWith('CALLBACK_')) delete env[key];
   env.CALLBACK_ROOT = dir;
   const run = (...args) => spawnSync(process.execPath, [join(ROOT, 'engine/build-cv-html.mjs'), ...args], { cwd: dir, env, encoding: 'utf8', timeout: 30000 });

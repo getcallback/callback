@@ -1,17 +1,12 @@
-// tests/reply-matcher-from-header-linear.test.mjs
-// parseFromHeader reads a From header the sender wrote, so a malformed one must
-// cost linear time. Before, the name and address patterns retried every split
-// of a long run of spaces or dots: 50,000 of them took several seconds.
-//
-// Run:  node --test tests/reply-matcher-from-header-linear.test.mjs
+// The sender writes the From header, so a malformed one must cost linear time.
+// Run: node --test tests/reply-matcher-from-header-linear.test.mjs
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { parseFromHeader } from '../engine/reply-matcher.mjs';
 
-// Ten times the input may take ten times as long, not a hundred. A slow runner
-// alone does not fail it: the large run must also take over a second.
+// The large run must also take over a second, so a slow runner alone does not fail it.
 function assertLinear(label, build, small = 5000, large = 50000) {
   const time = (n) => {
     const header = build(n);

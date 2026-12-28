@@ -1,10 +1,3 @@
-// tests/providers/gem.test.mjs — direct provider-contract tests.
-// Covers the id/detect/fetch contract scan.mjs calls: careers_url detection,
-// the JobBoardList → ExternalJobPostingQuery two-call shape (list, then a
-// SINGLE batched detail POST for postedAt), extId-based URL construction,
-// location folding (name + Remote), postedAt conversion from
-// firstPublishedTsSec (unix seconds, not ms), and graceful degradation when
-// the detail batch fails or returns malformed data.
 import { pass, fail, ROOT } from '../helpers.mjs';
 import { join } from 'path';
 import { pathToFileURL } from 'url';
@@ -19,7 +12,6 @@ try {
   if (gem.id === 'gem') pass('gem.id is "gem"');
   else fail(`gem.id is ${JSON.stringify(gem.id)}`);
 
-  // detect() — positive / negative cases.
   const hit = gem.detect({ name: 'Retool', careers_url: 'https://jobs.gem.com/retool' });
   if (hit && hit.url === 'https://jobs.gem.com/api/public/graphql/batch?board=retool') {
     pass('gem.detect() resolves jobs.gem.com/<boardId> to a hit (exact URL, not substring)');
@@ -41,8 +33,6 @@ try {
     fail('gem.detect() should return null when careers_url is absent or non-string');
   }
 
-  // The documented REST endpoint is supported when an operator pins the
-  // exact vanity path discovered from the employer's public careers page.
   const restHit = gem.detect({
     name: 'Gem REST',
     api: 'https://api.gem.com/job_board/v0/example-company/job_posts/',
@@ -80,10 +70,7 @@ try {
     fail(`parseRestResponse() = ${JSON.stringify(restRows)}`);
   }
 
-  // Canonical posting path is exactly `/{vanity_path}/{id}` (two nonempty
-  // segments) — an off-path URL on the trusted host (e.g. the board's own
-  // /login page, or a posting URL with an extra trailing segment) must not
-  // be read as a job.
+  // Only `/{vanity_path}/{id}` is a posting: not /login, not a longer path.
   const offPathRows = parseRestResponse([
     { title: 'Not a job (one segment)', absolute_url: 'https://jobs.gem.com/login' },
     { title: 'Not a job (three segments)', absolute_url: 'https://jobs.gem.com/example-company/456/apply' },
@@ -95,9 +82,7 @@ try {
     fail(`parseRestResponse() off-path = ${JSON.stringify(offPathRows)}`);
   }
 
-  // The Gem REST board's canonical id is not always numeric — an opaque
-  // alphanumeric id must still be accepted as a valid two-segment posting
-  // path, not dropped by an over-narrow digit-only matcher.
+  // Canonical ids are not always numeric.
   const opaqueIdRows = parseRestResponse([
     { title: 'Opaque ID Role', absolute_url: 'https://jobs.gem.com/example-company/aBc-123_XYZ' },
   ], 'Gem REST');
@@ -107,7 +92,6 @@ try {
     fail(`parseRestResponse() opaque id = ${JSON.stringify(opaqueIdRows)}`);
   }
 
-  // job_posts-wrapped envelope — the alternate documented shape.
   const wrappedRows = parseRestResponse({
     job_posts: [{ title: 'Wrapped Role', absolute_url: 'https://jobs.gem.com/example-company/789' }],
   }, 'Gem REST');
@@ -117,7 +101,6 @@ try {
     fail(`parseRestResponse() wrapped = ${JSON.stringify(wrappedRows)}`);
   }
 
-  // Empty/contentless envelopes are a legitimate empty board, not an error.
   let emptyEnvelopesOk = true;
   for (const body of [[], {}, null, undefined]) {
     const rows = parseRestResponse(body, 'Gem REST');
@@ -129,9 +112,7 @@ try {
   }
   if (emptyEnvelopesOk) pass('parseRestResponse() returns [] for empty/contentless envelopes ([], {}, null, undefined)');
 
-  // Any OTHER nonempty, non-array, non-job_posts object shape is undocumented
-  // and must be rejected loudly — silently reading it as zero jobs would make
-  // a changed Gem response look like an empty board.
+  // Read as zero jobs, a changed response would look like an empty board.
   try {
     parseRestResponse({ error: 'rate limited' }, 'Gem REST');
     fail('parseRestResponse() should throw for an unsupported nonempty envelope shape');
@@ -143,10 +124,7 @@ try {
     }
   }
 
-  // REST content fallback (when content_plain is absent): entities must be
-  // decoded BEFORE tags are stripped, or a double-encoded tag like
-  // "&lt;strong&gt;" survives stripping and then decodes into what looks like
-  // real markup in the plain-text output.
+  // Entities are decoded before tags are stripped, or a double-encoded tag survives as markup.
   const restContentFallbackRows = parseRestResponse([{
     title: 'Content Fallback Role',
     absolute_url: 'https://jobs.gem.com/example-company/999',
@@ -158,9 +136,7 @@ try {
     fail(`parseRestResponse() content fallback description = ${JSON.stringify(restContentFallbackRows[0]?.description)}`);
   }
 
-  // An escaped "<" in prose is text, not a tag opener. Decoding before the
-  // first strip turned it into one, and the strip then deleted the rest of the
-  // paragraph, including the visa wording the visa filter reads.
+  // An escaped "<" in prose is not a tag: stripping it would delete the rest, visa wording included.
   const escapedLtRows = parseRestResponse([{
     title: 'Escaped Lt Role',
     absolute_url: 'https://jobs.gem.com/example-company/998',
@@ -185,9 +161,7 @@ try {
     fail(`gem.fetch() REST url=${JSON.stringify(restUrl)} opts=${JSON.stringify(restOptions)} rows=${JSON.stringify(fetchedRest)}`);
   }
 
-  // js/incomplete-url-substring-sanitization — a raw regex/substring match
-  // against the whole URL string would wrongly claim these. resolveBoardId
-  // must parse the URL and compare parsed.hostname exactly.
+  // The parsed hostname is compared: a substring match would take these.
   if (gem.detect({ name: 'Path spoof', careers_url: 'https://evil.example/jobs.gem.com/retool' }) === null
       && gem.detect({ name: 'Query spoof', careers_url: 'https://evil.example/careers?x=jobs.gem.com/retool' }) === null
       && gem.detect({ name: 'Suffix spoof', careers_url: 'https://jobs.gem.com.evil.example/retool' }) === null) {
@@ -196,9 +170,6 @@ try {
     fail('gem.detect() must reject path/query/suffix-spoofed hosts');
   }
 
-  // fetch() — request shape and normalization from the real API shape:
-  // call 1 = JobBoardList (listing), call 2 = a single batched POST with one
-  // ExternalJobPostingQuery operation per extId (postedAt enrichment).
   const listResponse = [{
     data: {
       oatsExternalJobPostings: {
@@ -214,7 +185,7 @@ try {
             job: { department: { name: 'Engineering' }, locationType: 'HYBRID', employmentType: 'FULL_TIME' },
           },
           {
-            // sparse posting: no locations, no title → filtered out by extId+title guard? title empty still kept if extId present
+            // No title: still kept when the extId is present.
             id: 'T2F0c0pvYlBvc3Q6Mg==',
             extId: '',
             title: 'Should be dropped (no extId)',
@@ -286,10 +257,7 @@ try {
     pass('gem.fetch() folds location name + isRemote flag, " · "-joined');
   else fail(`gem.fetch() row 0 location = ${JSON.stringify(fetched[0]?.location)}`);
 
-  // isoCountry arrives as ISO alpha-3 on live boards ("USA", "GBR"); its name
-  // is folded into the location unless the name already says it. Expected
-  // names come from the shared helper, not literals — CLDR spellings can shift
-  // between Node versions.
+  // Expected country names come from the helper: CLDR spellings differ between Node versions.
   const { countryNameFromIso } = await import(pathToFileURL(join(ROOT, 'engine/providers/_country.mjs')).href);
   const uk = countryNameFromIso('GBR');
   const us = countryNameFromIso('USA');
@@ -334,24 +302,23 @@ try {
     pass('gem.fetch() strips tags and decodes entities from descriptionHtml into job.description');
   else fail(`gem.fetch() row 0 description = ${JSON.stringify(fetched[0]?.description)}`);
 
-  // Malformed list response bodies → [], no crash, no detail call attempted.
-  const emptyCases = [null, {}, [], [{}], [{ data: null }], [{ data: { oatsExternalJobPostings: null } }]];
-  let emptyOk = true;
-  for (const body of emptyCases) {
+  // Only a list that is there and empty is an empty board.
+  const brokenCases = [null, {}, [], [{}], [{ data: null }], [{ data: { oatsExternalJobPostings: null } }]];
+  let brokenOk = true;
+  for (const body of brokenCases) {
     let requestCount = 0;
     const out = await gem.fetch(
       { name: 'Retool', careers_url: 'https://jobs.gem.com/retool' },
       { fetchJson: async () => { requestCount++; return body; } },
-    );
-    if (!Array.isArray(out) || out.length !== 0 || requestCount !== 1) {
-      emptyOk = false;
+    ).catch((err) => err.message);
+    if (!/unexpected response for Retool — expected jobPostings\[\]/.test(out) || requestCount !== 1) {
+      brokenOk = false;
       fail(`gem.fetch() body=${JSON.stringify(body)} → ${JSON.stringify(out)}, requests=${requestCount}`);
       break;
     }
   }
-  if (emptyOk) pass('gem.fetch() returns [] for null / {} / [] / malformed list response bodies');
+  if (brokenOk) pass('gem.fetch() throws for an answer without a list of postings, which is not an empty board');
 
-  // Detail batch failure is non-fatal — listing still returns, just without postedAt.
   let detailAttempted = false;
   const degraded = await gem.fetch(
     { name: 'Retool', careers_url: 'https://jobs.gem.com/retool' },
@@ -368,7 +335,6 @@ try {
     fail(`gem.fetch() degraded = ${JSON.stringify(degraded)}`);
   }
 
-  // Detail response with a non-array body / missing extId match → postedAt stays undefined, no crash.
   const noMatch = await gem.fetch(
     { name: 'Retool', careers_url: 'https://jobs.gem.com/retool' },
     {
@@ -384,7 +350,6 @@ try {
     fail(`gem.fetch() noMatch = ${JSON.stringify(noMatch)}`);
   }
 
-  // Multiple valid postings → detail batch carries one op per extId, matched back by extId (not position).
   const multiListResponse = [{
     data: {
       oatsExternalJobPostings: {
@@ -396,7 +361,7 @@ try {
     },
   }];
   const multiDetailResponse = [
-    // deliberately out of order vs. the request — fetch() must match by extId, not position
+    // Out of order on purpose: matched by extId, not by position.
     { data: { oatsExternalJobPosting: { extId: 'b', firstPublishedTsSec: 2000000000 } } },
     { data: { oatsExternalJobPosting: { extId: 'a', firstPublishedTsSec: 1000000000 } } },
   ];
@@ -413,7 +378,6 @@ try {
     fail(`gem.fetch() multi = ${JSON.stringify(multi)}`);
   }
 
-  // Underivable entry → typed error before any request.
   let underiveFetchCalled = false;
   try {
     await gem.fetch(

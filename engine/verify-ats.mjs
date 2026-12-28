@@ -1,18 +1,11 @@
 #!/usr/bin/env node
 
 /**
- * verify-ats.mjs — Score a generated CV's ATS-friendliness (deterministic, read-only).
+ * Score how well an ATS can parse a generated CV, from 0 to 100. No network, no writes.
+ * verify-cv-facts.mjs checks what a CV claims; this checks whether a machine can read it.
  *
- * The twin of verify-cv-facts.mjs: that gate guards *what* a CV claims; this one
- * guards *whether an ATS can parse it at all*. No LLM, no network, no writes — it
- * reads one CV HTML (the output of `pdf` mode, before PDF rendering) and reports a
- * 0-100 structural score, a letter grade, and a list of concrete, fixable issues.
- *
- * Usage:
- *   node engine/verify-ats.mjs <generated-cv.html>
- *
- * Exit code: 0 when the structural score is 70 or more and no critical issue is
- * present; 1 otherwise.
+ * Usage: node engine/verify-ats.mjs <generated-cv.html>
+ * Exit 0 when the score is 70 or more and no issue is critical, else 1.
  */
 
 import { readFileSync, statSync } from 'fs';
@@ -23,8 +16,7 @@ import { HEADING_LANGUAGES, headingPatterns, htmlLangAttribute, languageFromHtml
 
 const MIN_SCORE = 70;
 
-// Weights sum to 100. Kept explicit so the score is auditable and a test
-// can pin each check independently.
+// The weights sum to 100.
 const WEIGHTS = {
   text: 15,        // real, selectable text present (not image-only / rasterized)
   sections: 20,    // standard, recognizable section headings
@@ -39,67 +31,46 @@ const WEIGHTS = {
 const TEXT_MIN_CHARS = 300;      // below this, the CV likely has no real text layer
 const TEXT_LOW_WITH_IMG = 800;   // images + this little text ⇒ text probably baked in
 
-// Both thresholds above count CHARACTERS, which is not a language-neutral
-// measure of how much text a document holds. A Japanese or Chinese CV states
-// the same content in roughly a third of the characters — the two fixtures in
-// tests/fixtures/ carry identical content and come out at 884 (de) and 392
-// (ja) — so an ordinary CJK CV looks to these checks like a nearly empty one:
-// it tripped the "text baked into images" critical outright, and a shorter one
-// would trip "very little selectable text" as well.
-//
-// So each CJK/Hangul character counts for CJK_CHAR_WEIGHT. 3 is what makes the
-// two fixtures comparable (173 + 219x3 = 830, against the German 884) and sits
-// inside the usual 2.5-3x range for CJK information density. It is deliberately
-// not higher: a CJK document still needs ~100 real characters to clear
-// TEXT_MIN_CHARS, so a genuinely image-based CV is still caught.
+// A Japanese or Chinese CV says the same in about a third of the characters, so each CJK or Hangul
+// character counts as three. Not as more: a CV that is only an image must still be caught.
 const CJK_CHAR_WEIGHT = 3;
 const CJK_CHAR_RE = /[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Hangul}]/gu;
 
-// Fonts that ATS PDF text extractors handle reliably (all widely available and
-// embeddable). Lowercased. Anything outside this list (and the generic families
-// below) is flagged — not because it always fails, but because it is a risk worth
-// surfacing. Includes the CJK/Arabic fallbacks the shipped template ships with, so
-// a truthful multilingual CV is never penalised.
+// Fonts that ATS text extractors read reliably. Any other font is reported as a risk.
 const ATS_SAFE_FONTS = new Set([
   'arial', 'helvetica', 'helvetica neue', 'liberation sans', 'dejavu sans',
   'calibri', 'candara', 'corbel', 'segoe ui', 'tahoma', 'verdana', 'trebuchet ms',
   'times new roman', 'times', 'georgia', 'cambria', 'garamond', 'book antiqua',
   'palatino', 'palatino linotype', 'lato', 'roboto', 'open sans', 'noto sans',
   'source sans pro', 'pt sans',
-  // CJK / Arabic fallbacks used by templates/cv-template.html.
+  // CJK and Arabic fallbacks of templates/cv-template.html.
   'hiragino sans', 'hiragino kaku gothic pron', 'yu gothic', 'yugothic',
   'noto sans cjk jp', 'noto sans jp', 'meiryo', 'ms pgothic', 'pingfang sc',
   'hiragino sans gb', 'microsoft yahei', 'noto sans cjk sc', 'noto sans sc',
   'source han sans sc',
-  // Korean (html[lang="ko"]) and Traditional Chinese (html[lang="zh-TW"]) — the
-  // template declares these stacks unconditionally, so omitting them docked the
-  // full fonts weight from every CV, English ones included.
+  // Korean and Traditional Chinese: the template names these fonts in every CV, English ones too.
   'apple sd gothic neo', 'malgun gothic', 'noto sans cjk kr', 'noto sans kr',
   'nanum gothic', 'pingfang tc', 'microsoft jhenghei', 'noto sans cjk tc',
   'noto sans tc', 'source han sans tc',
 ]);
 
-// Generic CSS families — always valid, never "non-standard", so skip them.
+// Generic CSS families, never reported.
 const GENERIC_FAMILIES = new Set([
   'sans-serif', 'serif', 'monospace', 'cursive', 'fantasy', 'system-ui',
   'ui-sans-serif', 'ui-serif', 'ui-monospace', 'ui-rounded', 'math', 'emoji',
   '-apple-system', 'blinkmacsystemfont', 'inherit', 'initial', 'unset',
 ]);
 
-// The lookbehind starts a match only at the beginning of a run of address characters, so a
-// long run with no @ is scanned once. The result is the same: this is only ever tested for a match.
+// The lookbehind starts a match only at the beginning of a run of address characters, so a long run
+// without @ is scanned once.
 const EMAIL_RE = /(?<![a-z0-9._%+-])[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/i;
-// A run of phone-shaped characters. The length is bounded ({7,24}), so the regex
-// itself is ReDoS-safe; the >= 9-digit rule that separates a real number from a
-// CV date range like "2019 - 2024" (8 digits) is enforced in hasPhoneNumber, not
-// in the pattern (counting digits in a regex without an ambiguous quantifier is
-// awkward, so we keep the pattern simple and count afterwards).
+// The length is bounded, so a match is never slow. hasPhoneNumber counts the digits: a date range like
+// "2019 - 2024" has only 8.
 const PHONE_CANDIDATE_RE = /\+?\(?\d[\d\s().-]{6,23}\d/g;
 const PHONE_MIN_DIGITS = 9;
 const PHONE_MAX_CANDIDATES = 50;   // bound the work on adversarial digit-heavy input
 
 /**
- * Collapse all runs of whitespace to single spaces and trim the ends.
  * @param {string} text
  * @returns {string}
  */
@@ -107,10 +78,7 @@ function collapse(text) {
   return text.replace(/\s+/g, ' ').trim();
 }
 
-// The named entities a generated CV actually carries: the Latin-1 letters an
-// accented heading is written with, plus the five markup ones, plus the curly
-// quotes a CV written by hand or exported from an editor spells by name.
-// Anything else arrives numeric, which is handled generically below.
+// What a generated CV writes by name: markup, curly quotes, accented Latin letters. The rest is numeric.
 const NAMED_ENTITIES = {
   nbsp: ' ', amp: '&', lt: '<', gt: '>', quot: '"', apos: "'",
   lsquo: '‘', rsquo: '’', ldquo: '“', rdquo: '”',
@@ -123,16 +91,8 @@ const NAMED_ENTITIES = {
 };
 
 /**
- * Decode the HTML entities a generated CV carries, in ONE pass.
- *
- * Single-pass is what makes this safe. Chained `.replace()` calls have to
- * decode `&amp;` last, or `&amp;lt;` becomes `&lt;` and then `<`, unescaping
- * text that was never an entity. Here each match is replaced once and the
- * replacement is never rescanned, so `&amp;lt;` yields `&lt;` whatever order
- * the table is written in, and the ordering constraint disappears.
- *
- * Case-insensitive for named entities because generated markup is not
- * consistent about it; numeric and hex forms are decoded generically.
+ * Decode HTML entities in one pass, so `&amp;lt;` gives `&lt;` and is not decoded twice.
+ * Names match in any case.
  * @param {string} text
  * @returns {string}
  */
@@ -142,7 +102,7 @@ function decodeEntities(text) {
       const code = body[1] === 'x' || body[1] === 'X'
         ? parseInt(body.slice(2), 16)
         : parseInt(body.slice(1), 10);
-      // Lone surrogates and out-of-range values are not text; leave them literal.
+      // Lone surrogates and values out of range are not text.
       if (!Number.isFinite(code) || code < 0 || code > 0x10ffff) return whole;
       if (code >= 0xd800 && code <= 0xdfff) return whole;
       return String.fromCodePoint(code);
@@ -152,68 +112,36 @@ function decodeEntities(text) {
   });
 }
 
-/**
- * Strip a fragment of inner tags to a plain-text label.
- *
- * Entities are decoded, because this produces the section headings the scorer
- * matches against. `Exp&eacute;rience` reached the matcher as
- * `exp eacute rience` and matched nothing, so a French CV was reported as
- * missing the Experience section it plainly has.
- */
+/** A fragment as plain text. Entities are decoded, or `Exp&eacute;rience` matches no section heading. */
 function stripInline(fragment) {
   return collapse(decodeEntities(fragment.replace(/<[^>]+>/g, ' ')));
 }
 
 /**
- * Resolve one `font-family` declaration to the family names it actually asks
- * for, lowercased.
- *
- * A `var(--x)` reference is not a font name, so it must not be reported as a
- * "non-standard font" — but its fallback slot can hold one (`var(--x, Georgia)`),
- * and that name has to survive or a genuinely risky font would hide behind a
- * custom property. So the reference itself is dropped and everything it wrapped
- * is kept. The custom property's *definition* (`--font-family: "Liberation
- * Sans", …`) is scanned separately: the caller's pattern is unanchored, so it
- * matches the declaration and the real faces are still checked.
+ * The font names one `font-family` declaration asks for. `var(--x, Georgia)` is not a name, but its
+ * fallback is one. The value of `--x` is checked where it is declared.
  * @param {string} declaration The text after `font-family:`, up to the `;`.
  * @returns {string[]} Lowercased family names, empty entries removed.
  */
 function parseFontFamilies(declaration) {
   return declaration
-    // `var(--name` plus the comma before its fallback; the orphaned `)` that
-    // closed the reference is removed with the remaining punctuation below.
-    // The name is "any run that is not a separator", not `[\w-]+`: a custom
-    // property may be non-ASCII (`--字体`, `--police-caractères`) or carry a
-    // CSS escape, and an ASCII-only class stops at the first such character —
-    // leaving its tail behind to be reported as a font the CV never named.
-    //
-    // The separator set is CSS whitespace, spelled out rather than `\s`. The
-    // two disagree on U+00A0: JavaScript calls it whitespace, CSS calls it an
-    // ordinary identifier character (it is >= U+0080), so `\s` ended the name
-    // early on `var(--font family)` and reported `family` as a font.
+    // `var(--name` and the comma before its fallback. A name can be non-ASCII or hold a CSS escape, so it
+    // is "anything but a separator". The separators are CSS whitespace, see cssTrim.
     .replace(/var\([ \t\n\f\r]*--(?:\\[\s\S]|[^ \t\n\f\r,()])*[ \t\n\f\r]*,?/gi, ' ')
     .split(',')
-    // cssTrim, not `.trim()`, for the same JS-vs-CSS disagreement as above but
-    // at the ends of the name: `.trim()` also strips U+00A0, so the quoted
-    // family `" Arial"` — which is NOT Arial, and resolves to nothing —
-    // became `arial`, matched ATS_SAFE_FONTS, and passed silently.
+    // cssTrim, not `.trim()`: a name that starts with U+00A0 is not Arial and must not pass as Arial.
     .map(raw => cssTrim(raw.replace(/['"()]/g, '')).toLowerCase())
     .filter(Boolean);
 }
 
 /**
- * Trim CSS whitespace, and only CSS whitespace.
- *
- * `String.prototype.trim()` strips every Unicode space, which is wrong here:
- * CSS whitespace is just these five characters, and everything else it would
- * remove (U+00A0, U+2000-U+200A, U+3000, …) is an ordinary identifier
- * character that belongs to the family name.
+ * Trim the five characters that CSS calls whitespace. `.trim()` and `\s` also take U+00A0 and other
+ * spaces, which CSS reads as part of a name.
  * @param {string} text
  * @returns {string}
  */
 function cssTrim(text) {
-  // Two scans from the ends. A `[ws]+$` regex retries from every start of a
-  // long whitespace run, which is quadratic.
+  // Two scans from the ends: a `[ws]+$` regex is quadratic on a long run of whitespace.
   let start = 0;
   let end = text.length;
   while (start < end && isCssSpaceCode(text.charCodeAt(start))) start++;
@@ -222,8 +150,7 @@ function cssTrim(text) {
 }
 
 /**
- * A declaration value without a trailing `! important`, case-insensitive, with
- * any whitespace around the "!". One scan back from the end.
+ * A declaration value without a trailing `! important` (any case, any whitespace around the "!").
  * @param {string} value
  * @returns {string}
  */
@@ -240,10 +167,8 @@ function stripImportant(value) {
 }
 
 /**
- * A font name made safe to print. Anything that renders as blank but is not a
- * plain space — every other Unicode space separator, plus control and format
- * characters — is shown as an escape, so a name flagged *because* of such a
- * character does not read as an ordinary one the reader cannot tell apart.
+ * A font name made safe to print: a character that shows as blank, other than a plain space, becomes
+ * an escape, so the reader sees why the name was reported.
  * @param {string} name
  * @returns {string}
  */
@@ -251,11 +176,7 @@ function describeFontName(name) {
   return name.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Zs}]/gu, ch => {
     if (ch === ' ') return ch;
     const code = ch.codePointAt(0);
-    // `\uXXXX` is only unambiguous up to U+FFFF. Above it the escape runs to
-    // five or six hex digits, and the reader has no way to tell where it ends:
-    // U+E0001 printed bare is `an earlier change1`, which reads as `an earlier change` followed by a
-    // literal "1", naming a different character than the one that was flagged.
-    // The braced form is the spelling that terminates itself.
+    // Above U+FFFF only the braced form shows where the escape ends.
     return code > 0xffff
       ? `\\u{${code.toString(16)}}`
       : `\\u${code.toString(16).padStart(4, '0')}`;
@@ -263,11 +184,7 @@ function describeFontName(name) {
 }
 
 /**
- * Remove the regions an ATS text extractor never sees as content — `<script>`
- * and `<style>` bodies and HTML comments — while leaving element tags in place.
- * Used both for visible-text extraction and for link parsing, so a `mailto:`/
- * `tel:` hidden in a comment or script cannot masquerade as reachable contact
- * info.
+ * Remove `<script>` elements and comments: a `mailto:` in one of them is not contact info.
  * @param {string} html
  * @returns {string}
  */
@@ -304,8 +221,7 @@ function stripMarkupRegions(html, dropStyle) {
 
 const isTagSpace = c => c === 9 || c === 10 || c === 12 || c === 13 || c === 32;
 const COMMENT_END = /--!?>/g;
-// Elements whose content the tokenizer reads as plain text (RCDATA / RAWTEXT),
-// so a "<" inside is not markup. `plaintext` never ends.
+// Elements whose content is plain text to the tokenizer, so a "<" inside is not markup. `plaintext` never ends.
 const TEXT_MODE_CLOSE = new Map();
 function textModeClose(name) {
   let re = TEXT_MODE_CLOSE.get(name);
@@ -318,11 +234,9 @@ function textModeClose(name) {
 const TEXT_MODE_ELEMENTS = new Set(['title', 'textarea', 'xmp', 'iframe', 'noembed', 'noframes', 'plaintext']);
 
 /**
- * Read one tag the way the HTML tokenizer does, from just after its name.
- * Returns the index past the closing `>` and whether the tag is self-closing
- * (`/>` outside any attribute value), or end -1 when the input ends inside the
- * tag. A quote opens a value only straight after `=`; a `/` inside an unquoted
- * value is part of the value; whitespace is the five ASCII characters.
+ * Read one tag from just after its name, as the HTML tokenizer does. `end` is past the closing `>`, or -1
+ * when the input ends inside the tag. A quote opens a value only straight after `=`, and a `/` inside
+ * an unquoted value belongs to the value.
  * @param {string} html
  * @param {number} from
  * @returns {{end:number, selfClosing:boolean}}
@@ -397,10 +311,8 @@ const SVG_INTEGRATION = new Set(['foreignobject', 'desc', 'title']);
 const MATH_TEXT_INTEGRATION = new Set(['mi', 'mo', 'mn', 'ms', 'mtext']);
 
 /**
- * The attributes of one start tag, read the way the tokenizer reads them: a name
- * runs to whitespace, "/", ">" or "=", the value is quoted or bare, and the
- * first of two equal names wins. Text inside another attribute's quoted value is
- * never an attribute. One forward pass over the tag.
+ * The attributes of one start tag, as the tokenizer reads them: the first of two equal names wins, and
+ * text inside a quoted value is never an attribute.
  * @param {string} tag the tag source, `<name ...>`
  * @returns {Map<string,string>} lowercased name to raw value
  */
@@ -443,13 +355,11 @@ function tagAttributes(tag) {
 }
 
 /**
- * End of a `<script>` element's content: the index of its closing tag's `<`,
- * or -1. Follows the tokenizer's script-data escape states, so a `</script>`
+ * Index of the `<` that closes a `<script>`, or -1. Follows the tokenizer's escape states: a `</script>`
  * inside `<!-- <script> ... </script> -->` does not end the element.
  * @param {string} html
  * @param {number} from
- * @param {{dash:number}} cache next "-->" seen so far, shared by every script in
- *   one scan (-2 not looked up, -1 none), so a failed search is never repeated
+ * @param {{dash:number}} cache the next "-->" (-2 not looked up, -1 none), shared by all scripts of one scan
  * @returns {number}
  */
 function scriptEnd(html, from, cache) {
@@ -465,8 +375,7 @@ function scriptEnd(html, from, cache) {
       if (cache.dash !== -1 && cache.dash < i) cache.dash = html.indexOf('-->', i);
       dash = cache.dash;
     }
-    // In the tokenizer only "-->" leaves the escaped states (script data escaped
-    // dash dash state); "--!>" closes a comment, not script text.
+    // Only "-->" leaves the escaped states: "--!>" closes a comment, not script text.
     if (dash !== -1 && (lt === -1 || dash < lt)) {
       state = 0;
       i = dash + 3;
@@ -503,8 +412,7 @@ function matchesTagWord(html, at, word) {
   return isTagSpace(c) || c === 47 || c === 62;
 }
 
-// HTML elements the parser treats as "special": an end tag for another element
-// does not pass through them, and they bound a search for its start tag.
+// What the HTML parser calls "special": the end tag of another element does not pass through these.
 const HTML_SPECIAL = new Set([
   'address', 'applet', 'area', 'article', 'aside', 'base', 'basefont', 'bgsound', 'blockquote', 'body', 'br',
   'button', 'caption', 'center', 'col', 'colgroup', 'dd', 'details', 'dir', 'div', 'dl', 'dt', 'embed',
@@ -520,12 +428,8 @@ const HTML_VOID = new Set([
 ]);
 
 /**
- * The open elements that matter to the tokenizer: SVG and MathML elements, and
- * the HTML elements inside their integration points. Entries are `{name, ns,
- * integration, barrier}` where `barrier` marks an element an HTML end tag cannot
- * pass (an HTML special element, or any foreign one). Names are indexed so an
- * end tag that matches nothing costs one lookup, and every push and pop is O(1),
- * so a run of unmatched or ignored end tags stays linear.
+ * The open SVG and MathML elements, and the HTML elements inside their integration points. An HTML end
+ * tag cannot pass a `barrier`. Names are indexed so that a run of unmatched end tags stays linear.
  */
 class OpenForeign {
   constructor() {
@@ -583,12 +487,9 @@ class OpenForeign {
   }
 
   /**
-   * An end tag. With a foreign element innermost, the nearest open element of
-   * that name closes, integration points included (`<svg><foreignObject></svg>`
-   * closes both), until an HTML element is reached. With an HTML element
-   * innermost, the HTML rules apply: the search stops at an integration point,
-   * and a non-special name also stops at a special element, so `</svg>` inside
-   * `<foreignObject><div>` is ignored, and so is `</foreignObject>` around it.
+   * An end tag. Inside a foreign element the nearest open element of that name closes, up to an HTML
+   * element. Inside an HTML element the search stops at an integration point, and a name that is not
+   * special also stops at a special element: `</svg>` inside `<foreignObject><div>` is ignored.
    */
   close(name) {
     const list = this.byName.get(name);
@@ -610,28 +511,20 @@ class OpenForeign {
 }
 
 /**
- * One linear pass over the markup, following the HTML tokenizer. Yields:
- * - `comment`: `<!-- -->`, including `<!-->`, `<!--->` and `--!>` endings;
- * - `decl`: a bogus comment or declaration (`<!DOCTYPE ...>`, `<!x>`, `<?xml?>`,
- *   `</>`, `</ x>`, CDATA outside SVG/MathML), which ends at the first ">", or
- *   at the end of the input when there is none; CDATA inside SVG/MathML runs
- *   to "]]>";
- * - `tag`: an ordinary start or end tag (quoted values never end it);
- * - `raw`: a whole `<script>` or `<style>` element, body included;
- * - `junk`: a tag the input ends inside, which the browser drops.
- * `<title>`, `<textarea>`, `<xmp>`, `<iframe>`, `<noembed>` and `<noframes>`
- * contents are plain text. A "<" before anything else is text. Each position is
- * read once, so every unfinished form costs the length of the input once.
+ * One linear pass over the markup, as the HTML tokenizer reads it. Yields:
+ * - `comment`: also one that ends as `<!-->`, `<!--->` or `--!>`;
+ * - `decl`: a declaration or bogus comment up to the first ">", CDATA inside SVG/MathML up to "]]>";
+ * - `tag`: a start or end tag;
+ * - `raw`: a whole `<script>` or `<style>` element;
+ * - `junk`: a tag the input ends inside, which a browser drops.
  * @param {string} html
  * @returns {Generator<{kind:'comment'|'decl'|'tag'|'raw'|'junk', start:number, end:number, name?:string, close?:boolean, selfClosing?:boolean, bodyStart?:number, bodyEnd?:number, closed?:boolean}>}
  */
 function* scanMarkup(html) {
   const n = html.length;
   const scriptCache = { dash: -2 };
-  // Raw text, RCDATA and the self-closing flag are HTML rules. They apply when
-  // there is no foreign element open, or the innermost one is an integration
-  // point (SVG foreignObject/desc/title, MathML mi/mo/mn/ms/mtext and an
-  // annotation-xml carrying HTML), whose children are HTML again.
+  // Raw text and the self-closing flag are HTML rules: they do not apply inside SVG and MathML, but they do
+  // again inside an integration point, whose children are HTML.
   const open = new OpenForeign();
   let i = 0;
   while (i < n) {
@@ -678,7 +571,7 @@ function* scanMarkup(html) {
       yield { kind: 'junk', start: idx, end: n };
       return;
     }
-    // HTML start tags that end foreign content and are read as HTML again.
+    // An HTML tag like these ends foreign content and is read as HTML.
     if (open.inForeignContent && (close ? name === 'br' || name === 'p'
       : FOREIGN_BREAKOUT.has(name) || (name === 'font' && hasFontBreakoutAttribute(html.slice(idx, end))))) {
       open.leaveForeign();
@@ -719,15 +612,13 @@ function* scanMarkup(html) {
         open.push(name, ns, integration);
       }
     } else if (open.size > 0) {
-      // HTML inside an integration point: tracked so an end tag cannot pass it.
-      // The self-closing flag is ignored in HTML, so only void elements stay closed.
+      // Tracked so that an end tag cannot pass it. HTML ignores the self-closing flag, so only void elements stay closed.
       open.implyEnd(name);
       if (!HTML_VOID.has(name)) open.push(name, 'html');
     }
     yield { kind: 'tag', start: idx, end, name, close, selfClosing };
     i = end;
-    // The self-closing flag only counts in foreign content: `<title/>` and
-    // `<textarea/>` in HTML still open their text mode.
+    // The self-closing flag counts only in foreign content: `<title/>` in HTML still opens its text mode.
     if (!close && !foreign && TEXT_MODE_ELEMENTS.has(name)) {
       if (name === 'plaintext') return;
       const re = textModeClose(name);
@@ -740,7 +631,7 @@ function* scanMarkup(html) {
 }
 
 /**
- * Decode text fragments once, keeping only rendered block boundaries as newlines.
+ * Decoded text, with a newline where a block element starts or ends.
  * @param {string} html
  * @returns {string}
  */
@@ -759,25 +650,17 @@ function visibleTextWithBreaks(html) {
 }
 
 /**
- * Extract the human-visible text of the CV: drop script/style/comments, unwrap
- * tags, decode the handful of entities that appear in these documents, collapse
- * whitespace. This is what an ATS text extractor is (roughly) left with.
+ * The text an ATS is left with. Entities are decoded: build-cv-html writes every apostrophe as &#39;, so
+ * "Master's degree" would look missing.
  * @param {string} html
  * @returns {string}
  */
 function extractVisibleText(html) {
-  // decodeEntities is one pass, so "&amp;lt;" stays the text "&lt;". All of them
-  // matter here: build-cv-html writes every apostrophe as &#39;, so a keyword
-  // like "Master's degree" read as missing from a CV that says it.
   return collapse(visibleTextWithBreaks(stripNonContentRegions(html)));
 }
 
 /**
- * Text volume in units comparable across scripts: plain character count, with
- * each CJK/Hangul character weighted by CJK_CHAR_WEIGHT. Used for the two
- * "is there real text here?" thresholds, never for anything user-facing that
- * claims to be a literal character count.
- *
+ * Length of the text with each CJK or Hangul character counted CJK_CHAR_WEIGHT times.
  * @param {string} text
  * @returns {number}
  */
@@ -787,11 +670,7 @@ function weightedTextLength(text) {
 }
 
 /**
- * Whether `text` contains something that looks like a real phone number: a
- * bounded phone-shaped run carrying at least PHONE_MIN_DIGITS digits. Only the
- * first PHONE_MAX_CANDIDATES runs are inspected, so pathological digit-heavy
- * input cannot blow up. Short numeric spans such as the date range "2019 - 2024"
- * (8 digits) are rejected.
+ * Whether the text holds a phone-shaped run with at least PHONE_MIN_DIGITS digits.
  * @param {string} text
  * @returns {boolean}
  */
@@ -804,7 +683,6 @@ function hasPhoneNumber(text) {
   return false;
 }
 
-// Keep the stricter free-text grammar local and check shared date forms against countDateRanges in tests.
 const OPEN_END = 'present|current|now|ongoing|date';
 const DATE_SEPARATOR = '\\s*(?:[-–—]{1,2}|\\bto\\b|\\buntil\\b|\\bthrough\\b)\\s*';
 const CV_MONTH = '(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?'
@@ -824,7 +702,7 @@ function dateRangeFormats(text) {
   for (const [, start, end] of text.matchAll(CV_DATE_RANGE_RE)) {
     count++;
     for (const point of [start, end]) {
-      if (!/\d/.test(point)) continue; // Open end, such as Present.
+      if (!/\d/.test(point)) continue; // the open end, such as Present
       if (/^[a-z]/i.test(point)) formats.add(/['’]/.test(point) ? "Mon 'YY" : 'Mon YYYY');
       else if (point.includes('-')) formats.add('YYYY-MM');
       else if (/[/.]/.test(point)) formats.add('MM/YYYY');
@@ -835,18 +713,14 @@ function dateRangeFormats(text) {
 }
 
 function hasContactGlyph(line) {
-  // Limit this to pictograms. Script characters and Unicode punctuation are valid CV text.
+  // Pictograms only: letters of other scripts and Unicode punctuation are valid CV text.
   if (!/[☎☏📞📱📲✆✉📧📨📩📬📍🌐🔗]/u.test(line)) return false;
   // A numeric date range beside a location pin can look like a phone number.
   return EMAIL_RE.test(line) || hasPhoneNumber(collapse(line).replace(CV_DATE_RANGE_RE, ' '));
 }
 
 /**
- * Parse actual `<a href>` targets (both quote forms), ignoring script/style/
- * comment regions, and report whether a reachable `mailto:`/`tel:` link exists.
- * This is the fallback for contact info whose visible text is not the address
- * itself (e.g. `<a href="mailto:…">Email me</a>`), without letting raw-HTML
- * noise satisfy the check.
+ * Whether a real `<a href>` holds a `mailto:` or `tel:`, for a link whose text is not the address ("Email me").
  * @param {string} html
  * @returns {{email:boolean, phone:boolean}}
  */
@@ -864,12 +738,8 @@ function linkContacts(html) {
 }
 
 /**
- * Whether a CSS declaration blob asks for two or more columns, via either
- * `column-count: N` (N >= 2, any number of digits) or the `columns` shorthand
- * (a bare integer token >= 2). Values carrying a unit like `11px` are column
- * widths, not counts, so they are deliberately not treated as multi-column.
- * @param {string} blob
- * @returns {boolean}
+ * @param {string} decl
+ * @returns {{prop:string, val:string}|null}
  */
 function parseCssDeclaration(decl) {
   const colon = decl.indexOf(':');
@@ -881,6 +751,7 @@ function parseCssDeclaration(decl) {
   return { prop, val };
 }
 
+// A value with a unit, like `11px`, is a column width and not a count.
 function isMultiColumnDecl({ prop, val }) {
   if (prop === 'column-count') {
     const clean = cssTrim(val);
@@ -910,9 +781,7 @@ function stripStyleBodies(html) {
 }
 
 /**
- * Locate each real `<style>` element. Walks the markup tag by tag, so a
- * `<style>` or `</style>` written inside a quoted attribute value or a comment
- * is skipped instead of being taken as a stylesheet boundary.
+ * Each real `<style>` element: one written inside a quoted attribute or a comment is skipped.
  * @param {string} html
  * @returns {{bodyStart:number, bodyEnd:number, end:number}[]}
  */
@@ -927,8 +796,7 @@ function scanStyleBlocks(html) {
 }
 
 /**
- * Each `<style>` body on its own, so an unfinished comment in one stylesheet
- * cannot swallow the next one.
+ * Each `<style>` body on its own, so an unfinished comment in one cannot swallow the next.
  * @param {string} html
  * @returns {string[]}
  */
@@ -937,9 +805,7 @@ function extractStyleBodies(html) {
 }
 
 /**
- * Every inline `style="…"` / `style='…'` attribute value. Both quote forms are
- * accepted so hidden-text and keyword-stuffing detection cannot be bypassed by
- * switching quote styles.
+ * Every inline `style` value, in either kind of quotes.
  * @param {string} html
  * @returns {string[]}
  */
@@ -953,7 +819,7 @@ function extractInlineStyles(html) {
   return styles;
 }
 
-// UTF-16 code units for the punctuation `cssDeclarations` reacts to.
+// UTF-16 code units that cssDeclarations reacts to.
 const BACKSLASH = 0x5c;
 const SLASH = 0x2f;
 const STAR = 0x2a;
@@ -973,45 +839,28 @@ const FF = 0x0c;
 const LOWER_U = 0x75;
 const LOWER_R = 0x72;
 const LOWER_L = 0x6c;
-// CSS whitespace is five characters, not `\s`: U+00A0 is whitespace to
-// JavaScript and an ordinary character to CSS.
+// CSS whitespace, see cssTrim.
 const isCssSpaceCode = c => c === 0x20 || c === 0x09 || c === LF || c === CR || c === FF;
-// What may not immediately precede `url` for it to name the function: a
-// character that would make it part of a longer identifier.
+// URL_TAIL_BREAK: a character before `url` that makes it part of a longer name.
 const CUSTOM_PROPERTY_HEAD = /^[ \t\n\f\r]*--[^\s:;{}()]*[ \t\n\f\r]*:/;
 const URL_TAIL_BREAK = /[\w\u0080-\uffff-]/;
 
 /**
- * Split an inline style into its declarations the way a browser reads them. A
- * `;` ends a declaration only outside a quoted string, a comment, and any open
- * parentheses, brackets or braces. A backslash escapes the next character (CRLF
- * counts as one), a comment counts as whitespace, and a raw newline ends a
- * string early, as CSS does with a bad string. The body of an unquoted `url(` is
- * raw text up to the first unescaped `)`, so a quote inside it opens nothing.
- * One forward pass, so it stays linear on any input, including an unterminated
- * string, comment, block or url.
+ * Split CSS into its declarations as a browser does. A `;` ends one only outside strings, comments and
+ * open brackets. A backslash escapes the next character (CRLF counts as one), a comment counts as
+ * whitespace, a raw newline ends a string, and an unquoted `url(` is raw text up to the first
+ * unescaped `)`. One pass, linear on any input.
  * @param {string} style
  * @returns {string[]}
  */
 function cssDeclarations(style, { blocks = false } = {}) {
   const declarations = [];
-  // Characters are compared as UTF-16 code units, not as one-character strings.
-  // `style[i]` allocates a fresh string per position; on a run of
-  // 400,000 characters, comparing strings and the `current += c` that
-  // followed each one were the bulk of the check's cost (38% of the audit in
-  // the loop, 29% in GC, before this rewrite).
+  // Code units and slices, not one string for each character: that is slow on a long style.
   const n = style.length;
-  // Open `(`/`[`/`{` as a depth-indexed stack of the code unit that closes each
-  // one. `Array#push`/`#pop` on this input cost 22 ms of the audit's 33 ms even
-  // though the stack only ever grows, so it is a preallocated buffer with an
-  // integer depth instead. Nothing can nest deeper than the string is long.
+  // A stack of the code units that close each open bracket. Nothing nests deeper than the string is long.
   const closers = new Uint8Array(n + 1);
   let depth = 0;
-  // The declaration being read is a run of characters copied verbatim. It ends
-  // only where something must be substituted: a `;` that closes a declaration,
-  // or a comment, which collapses to one space. So the scan keeps `start` and
-  // pushes slices instead of appending per character. `parts` stays null until
-  // the first substitution, and the common no-substitution case is one slice.
+  // The declaration being read starts at `start`. `parts` stays null until a comment is replaced by a space.
   let start = 0;
   let parts = null;
   let quote = 0;
@@ -1035,10 +884,7 @@ function cssDeclarations(style, { blocks = false } = {}) {
       start = i + 1;
       continue;
     }
-    // A `{` that follows `--name:` belongs to that custom property's value, not
-    // to a rule: its block and the declarations inside it stay in one
-    // declaration. Decided once per declaration, since `start` does not move
-    // while the value runs.
+    // A `{` after `--name:` belongs to the value of that custom property, not to a rule.
     if (blocks && c === LBRACE && depth === 0 && !customValue) {
       const head = parts === null ? style.slice(start, i) : parts.join('') + style.slice(start, i);
       if (CUSTOM_PROPERTY_HEAD.test(head)) customValue = true;
@@ -1060,10 +906,7 @@ function cssDeclarations(style, { blocks = false } = {}) {
       customValue = false;
       continue;
     }
-    // A `(` opening an unquoted `url(`. The three letters before it are
-    // compared directly, with `| 32` folding ASCII case: the regex this
-    // replaces allocated a four-character slice and entered the regex engine
-    // for every open paren, which is the other half of the paren check's cost.
+    // The `(` of an unquoted `url(`. `| 32` folds ASCII case; a regex here is slow on a run of open brackets.
     if (
       c === LPAREN && i >= 3
       && (style.charCodeAt(i - 1) | 32) === LOWER_L
@@ -1079,8 +922,7 @@ function cssDeclarations(style, { blocks = false } = {}) {
         while (end < n && style.charCodeAt(end) !== RPAREN) {
           end += style.charCodeAt(end) === BACKSLASH ? 2 : 1;
         }
-        // The body is copied through as it stands, so `start` stays where it is
-        // and the run simply skips past it.
+        // `start` stays, so the body is copied as it stands.
         i = Math.min(end, n - 1);
         continue;
       }
@@ -1100,14 +942,7 @@ function cssDeclarations(style, { blocks = false } = {}) {
   return declarations;
 }
 
-/**
- * Candidate section headings: the template's `.section-title` divs plus any
- * generic <h1>–<h6>. Lowercased so downstream matching is case-insensitive.
- * @param {string} html
- * @returns {string[]}
- */
-// Tags that end an open <p> without an explicit </p> (the HTML parser closes
-// the paragraph at the next block boundary).
+// Tags that end an open <p> without a </p>.
 const P_CLOSERS = new Set([
   'p', 'div', 'section', 'article', 'aside', 'header', 'footer', 'main', 'nav', 'address', 'blockquote', 'pre',
   'ul', 'ol', 'li', 'dl', 'dd', 'dt', 'table', 'tr', 'td', 'th', 'thead', 'tbody', 'tfoot', 'form', 'fieldset',
@@ -1115,15 +950,12 @@ const P_CLOSERS = new Set([
 ]);
 
 /**
- * The text of every `.section-title` element, found in ONE pass over the tags.
- * Opening and closing tags are matched per tag name, and an open `<p>` ends at
- * the next block boundary. Text between tags is collected once, so a deeply
- * nested run of headings costs the size of its text, not its depth squared.
+ * The text of every `.section-title` element, in one pass. Text is collected once, so deep nesting does
+ * not cost the depth squared.
  * @param {string} contentHtml
  * @returns {string[]}
  */
 function sectionTitleTexts(contentHtml) {
-  // A tag starts with `<` or `</` and a letter; any other `<` is text ("< 10 years").
   // pieces[k] is the text before tag k; pieces[tags.length] is the tail.
   const pieces = [];
   const tags = [];
@@ -1178,10 +1010,9 @@ function sectionTitleTexts(contentHtml) {
     if (!stacks.has(name)) stacks.set(name, []);
     stacks.get(name).push(entry);
   }
-  // EOF closes an open paragraph, as the HTML parser does.
+  // The end of the input closes an open paragraph, as the HTML parser does.
   finishP(tags.length);
-  // A heading whose tag never closes hides itself and every later heading of
-  // the same tag name (the old per-tag "unclosed" rule).
+  // A heading whose tag never closes hides itself and every later heading of the same tag name.
   const firstUnclosed = new Map();
   for (const h of headingOpens) {
     if (!h.entry.matched && !firstUnclosed.has(h.tag)) firstUnclosed.set(h.tag, h.order);
@@ -1193,9 +1024,7 @@ function sectionTitleTexts(contentHtml) {
   for (const sp of spans) {
     const cut = firstUnclosed.get(sp.tag);
     if (cut !== undefined && sp.order >= cut) continue;
-    // Text pieces k0..k1 with a space where each tag was (stripInline's rule).
-    // Only non-empty pieces are joined (found by binary search), so empty
-    // nesting levels add nothing; collapse() erases the extra spaces anyway.
+    // Only pieces with text are joined (found by binary search), so empty nesting levels cost nothing.
     let lo = 0, hi = nonEmpty.length;
     while (lo < hi) { const mid = (lo + hi) >> 1; if (nonEmpty[mid] < sp.k0) lo = mid + 1; else hi = mid; }
     const parts = [];
@@ -1205,11 +1034,15 @@ function sectionTitleTexts(contentHtml) {
   return out;
 }
 
+/**
+ * Candidate section headings, lowercased: every `.section-title` element and every <h1> to <h6>.
+ * @param {string} html
+ * @returns {string[]}
+ */
 function extractHeadings(html) {
   const contentHtml = stripNonContentRegions(html);
   const out = [...sectionTitleTexts(contentHtml)];
-  // Generic <h1>-<h6>: each open heading tag pairs with the next `</hN>`. One
-  // forward pass over the tags, so an unclosed run of headings stays linear.
+  // Each open <h1> to <h6> pairs with the next closing one. One pass, so a run that never closes stays linear.
   const hTags = [...scanMarkup(contentHtml)].filter(ev => ev.kind === 'tag' && /^h[1-6]$/.test(ev.name));
   for (let k = 0; k < hTags.length; k++) {
     if (hTags[k].close) continue;
@@ -1219,37 +1052,17 @@ function extractHeadings(html) {
     out.push(stripInline(contentHtml.slice(hTags[k].end, hTags[c].start)));
     k = c;
   }
-  // Folded to ASCII, because the patterns matched against these are ASCII by
-  // construction. Without it `Compétences` never matches `competenc` and
-  // `Expérience` never matches `experience`, so an accented heading reads
-  // as a missing section. Same fix engine/lib/ascii-fold.mjs documents for
-  // verify-portals.mjs. The unfolded text is kept too: folding is lossy for scripts with
-  // no ASCII base letter (スキル, مهارات), whose patterns must match the original.
+  // The patterns are ASCII, so `Compétences` needs the folded text. The unfolded text stays for scripts
+  // that folding empties (スキル, مهارات).
   return out
     .flatMap(s => [s.toLowerCase(), asciiFold(s).toLowerCase()])
     .filter(Boolean);
 }
 
 /**
- * Which language's heading vocabulary to check this document against.
- *
- * English is always included — a CV may keep English headings whatever language
- * its prose is in, and including it can only ever RECOGNISE a section, never
- * cause one to be reported missing.
- *
- * `<html lang>` is the primary signal and is authoritative when present:
- * build-cv-html.mjs writes it from the payload's `lang` field on every CV this
- * tool generates, so the common case is exact. Falling back to every supported
- * language for a document that declares none is deliberate — hand-authored HTML
- * with no `lang` was the case that produced "[critical] Missing standard
- * section heading(s): Experience, Education, Skills" on a perfectly good German
- * CV. The cost of the wide net is that a genuinely missing section can be
- * matched by an unrelated language's stem; the cost of the narrow one was
- * failing every non-English CV, which is far worse for a check whose whole
- * purpose is to flag real parse risks.
- *
+ * The language the document declares, if Callback knows its headings.
  * @param {string} html
- * @returns {string[]}
+ * @returns {string|null}
  */
 function headingLanguageFromHtml(html) {
   const supported = languageFromHtml(html);
@@ -1263,6 +1076,12 @@ function headingLanguageFromHtml(html) {
     ?? null;
 }
 
+/**
+ * The languages whose headings count. English always does: a CV may keep English headings. A document
+ * that declares no language is checked against all of them, or a good German CV without `lang` fails.
+ * @param {string} html
+ * @returns {string[]}
+ */
 function headingLanguages(html) {
   const declared = headingLanguageFromHtml(html);
   if (declared) return declared === 'en' ? ['en'] : ['en', declared];
@@ -1270,14 +1089,8 @@ function headingLanguages(html) {
 }
 
 /**
- * Whether any of `patterns` matches the heading blob.
- *
- * Tested against the raw blob AND an asciiFold()ed copy, so Latin-script
- * lexicon entries can be written accent-free ("experience" matching
- * "Expérience", "egitim" matching "Eğitim") while Cyrillic, Arabic, Devanagari,
- * CJK and Hangul entries — which asciiFold() folds away entirely — still match
- * the raw text.
- *
+ * Tested on the raw text and on its ASCII fold: Latin patterns are written without accents, and folding
+ * empties Cyrillic, Arabic, Devanagari, CJK and Hangul text.
  * @param {RegExp[]} patterns
  * @param {string} raw lowercased heading blob
  * @param {string} folded asciiFold(raw)
@@ -1288,7 +1101,6 @@ function matchesHeading(patterns, raw, folded) {
 }
 
 /**
- * Map a 0-100 structural score to a letter grade.
  * @param {number} score
  * @returns {string} One of A, B, C, D, F.
  */
@@ -1300,9 +1112,8 @@ function gradeFor(score) {
   return 'F';
 }
 
-// What each check needs in order to be judged. `structural` is valid on
-// an unrendered template: it reads markup and styling. `content` depends on what
-// the render payload fills in, so on a template it has no answer.
+// `structural` reads markup and styling, so it also holds for an unrendered template. `content` needs
+// the filled-in CV.
 const CHECK_SCOPE = {
   'text-layer': 'content',
   'section-headings': 'content',
@@ -1331,7 +1142,7 @@ function auditAts(html) {
   const contentHtml = stripNonContentRegions(htmlNoCS);
   const visibleLines = visibleTextWithBreaks(contentHtml);
   const text = collapse(visibleLines);
-  // Stylesheet bodies are CSS, not markup: a `style="…"` inside a CSS comment is not a rendered span.
+  // A `style="…"` inside a CSS comment is not a rendered span.
   const inlineStyles = extractInlineStyles(stripStyleBodies(htmlNoCS));
   const cssParsedDecls = extractStyleBodies(htmlNoCS)
     .flatMap(body => cssDeclarations(body, { blocks: true }))
@@ -1343,8 +1154,7 @@ function auditAts(html) {
 
   const add = (id, severity, message) => issues.push({ id, scope: CHECK_SCOPE[id], severity, message });
 
-  // 1. Real, selectable text. Measured script-weighted, so a CJK CV is not
-  // mistaken for an empty one — see CJK_CHAR_WEIGHT.
+  // 1. Selectable text, weighted by script.
   const textVolume = weightedTextLength(text);
   const volumeNote = textVolume === text.length
     ? `${text.length} chars`
@@ -1377,13 +1187,8 @@ function auditAts(html) {
       `Missing standard section heading(s): ${missing.join(', ')}. ATS parsers key off recognizable headings (Experience, Education, Skills).`);
   }
 
-  // 3. Contact info reachable in the body. We strip only *semantic* <header>/
-  // <footer> elements: those map to the PDF page header/footer regions ATS
-  // extractors routinely discard. The generated template's contact block sits in
-  // a plain <div class="header"> in the normal document flow, which parses fine —
-  // so it is deliberately NOT stripped (doing so would false-positive every
-  // shipped CV). This warning therefore targets hand-authored / alternate HTML
-  // that puts contact details inside real <header>/<footer> tags.
+  // 3. Contact info in the body. Only real <header> and <footer> elements are taken out: they become the
+  // page regions that an ATS drops. The template's <div class="header"> parses fine.
   const bodyOnlyHtml = contentHtml
     .replace(/<header\b[\s\S]*?<\/header>/gi, ' ')
     .replace(/<footer\b[\s\S]*?<\/footer>/gi, ' ');
@@ -1393,10 +1198,7 @@ function auditAts(html) {
   const hasEmail = EMAIL_RE.test(text) || links.email;
   const emailInBody = EMAIL_RE.test(bodyText) || bodyLinks.email;
   const hasPhone = hasPhoneNumber(text) || links.phone;
-  // The 10 email points are contingent on the address being reachable in the
-  // body: an email that survives only inside a semantic <header>/<footer> is
-  // effectively invisible to the ATS, so it earns no points and is a critical
-  // (a bare warning would be ignored by isPass and let the CV pass anyway).
+  // An address only in a <header> or <footer> is critical: isPass would let a warning through.
   if (emailInBody) {
     score += 10;
   } else if (hasEmail) {
@@ -1407,9 +1209,7 @@ function auditAts(html) {
   if (hasPhone) score += 5;
   else add('phone-missing', 'info', 'No phone number detected (optional, but many ATS intake forms expect one).');
 
-  // 4. Single-column, no layout tables. `display:table` on a single element does
-  // not reorder content, so it is deliberately NOT flagged (the template's
-  // definition-list-style certifications block uses it and parses fine).
+  // 4. One column, no layout tables. `display:table` on one element does not reorder content, so it is fine.
   let layout = WEIGHTS.layout;
   const contentTags = [...scanMarkup(contentHtml)].filter(ev => ev.kind === 'tag' && !ev.close);
   const tableTags = contentTags.filter(ev => ev.name === 'table').length;
@@ -1430,18 +1230,9 @@ function auditAts(html) {
   }
   score += Math.max(0, layout);
 
-  // 5. No CV text baked into images. Scanned over the CONTENT regions only:
-  // templates/cv-template.html documents its optional profile photo in a CSS
-  // comment that contains the literal text "<img>", so a scan of the raw HTML
-  // found a phantom image in every CV the tool generates — a permanent -5 and a
-  // warning nobody could act on, which escalated to a critical on a CJK CV
-  // because the low-text threshold was also being missed (above).
+  // 5. No CV text baked into images.
   let imageScore = WEIGHTS.images;
-  // Scanned on the content regions only: an `<img>` written inside a comment or
-  // a `<style>` body renders nothing. The shipped templates/cv-template.html
-  // documents its photo slot with the literal text "<img> is emitted" in a CSS
-  // comment, which the raw scan counted as a rendered image and docked every CV
-  // built from the base template 5 points for.
+  // Content regions only: a CSS comment in templates/cv-template.html holds the text "<img>".
   const imgs = contentTags.filter(ev => ev.name === 'img').map(ev => contentHtml.slice(ev.start, ev.end));
   const contentImgs = imgs.filter(tag => !/(?:^|[ \t\n\f\r])cv-photo(?:[ \t\n\f\r]|$)/.test(tagAttributes(tag).get('class') ?? ''));
   if (contentImgs.length > 0 && textVolume < TEXT_LOW_WITH_IMG) {
@@ -1453,8 +1244,7 @@ function auditAts(html) {
   }
   score += Math.max(0, imageScore);
 
-  // 6. Standard, embeddable fonts. Scan both <style> blocks and inline styles so
-  // an inline font-family is scored the same as one in a stylesheet.
+  // 6. Standard, embeddable fonts, in stylesheets and inline styles.
   const families = new Set();
   for (const { prop, val } of allParsedDecls) {
     if (prop !== 'font-family' && !(prop.startsWith('--') && prop.endsWith('font-family'))) continue;
@@ -1477,25 +1267,15 @@ function auditAts(html) {
     add('charset', 'warning', 'No <meta charset="utf-8"> declared. Declare UTF-8 so accented characters and symbols survive ATS text extraction.');
   }
 
-  // 8. No hidden text / keyword stuffing. display:none / visibility:hidden /
-  // font-size:0 are scanned across both <style> blocks and inline styles.
+  // 8. No hidden text, in stylesheets and inline styles.
   const hiddenSignals = [];
   if (allParsedDecls.some(d => d.prop === 'display' && /^none$/i.test(cssTrim(d.val)))) hiddenSignals.push('display:none');
   if (allParsedDecls.some(d => d.prop === 'visibility' && /^hidden$/i.test(cssTrim(d.val)))) hiddenSignals.push('visibility:hidden');
   if (allParsedDecls.some(d => d.prop === 'font-size' && /^[+-]?(?:0+(?:\.0+)?|\.0+)(?:[a-z%]+)?$/i.test(cssTrim(d.val)))) hiddenSignals.push('font-size:0');
-  // White text is checked on INLINE styles only, by design: a white color in a
-  // <style> block is overwhelmingly legitimate (white-on-colored badges, section
-  // headers, the header gradient), so scanning stylesheets for it would flag
-  // normal templates. Inline `style="color:#fff"` on a text span is the classic
-  // white-on-white stuffing trick and is the reliable signal.
-  // The property must start its declaration, so `background-color:#fff` (a
-  // visible badge) is not read as `color:#fff`. `-webkit-text-fill-color` paints
-  // the glyph fill and overrides `color`, so it counts. A regex over the raw
-  // style cannot tell a real declaration from text inside a string or comment,
-  // so cssDeclarations splits the style first and each piece is tested alone.
-  // Whitespace is CSS's five characters, not `\s`: U+00A0 is whitespace to
-  // JavaScript and an ordinary character to CSS, so `\u00A0color:#fff` names a
-  // property a browser drops.
+  // White text counts only in an inline style: in a stylesheet it is nearly always a badge or a header.
+  // `-webkit-text-fill-color` overrides `color`. The style is split first, so text in a string or comment
+  // does not count, and each piece is tested from its start: `background-color:#fff` is a visible badge.
+  // Whitespace is that of CSS, see cssTrim.
   const ws = '[ \\t\\n\\f\\r]*';
   const whiteDeclaration = new RegExp(
     `^${ws}(?:-webkit-text-fill-)?color${ws}:${ws}(?:#fff(?:fff)?\\b|white\\b|rgb\\(${ws}255${ws},${ws}255${ws},${ws}255${ws}\\))`,
@@ -1541,10 +1321,7 @@ export {
   MIN_SCORE,
 };
 
-// ── CLI ──────────────────────────────────────────────────────────────
-
 /**
- * Print a human-readable ATS report (score, grade, issues, pass/fail) to stdout.
  * @param {{score:number, grade:string, issues:{severity:string,message:string}[]}} result
  * @param {string} file - Display name for the checked file.
  * @returns {void}
@@ -1604,6 +1381,6 @@ ${MIN_SCORE} or more and no critical issue is present, else 1.`);
   }
   const result = auditAts(html);
   printHuman(result, basename(targetPath));
-  // Set exitCode (do not process.exit) so buffered stdout drains before exit.
+  // Not process.exit: buffered output drains first.
   process.exitCode = isPass(result) ? 0 : 1;
 }

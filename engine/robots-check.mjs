@@ -1,37 +1,13 @@
 /**
- * robots-check.mjs — does the site's robots.txt let Callback read this address?
+ * Does the site's robots.txt let Callback read this address? Every request of a provider asks this first.
  *
- * Every provider request asks first (makeHttpCtx in engine/providers/_http.mjs), and
- * an address the file closes to everyone is not read.
+ * The rules are those of RFC 9309, read with care: the group that names Callback counts when it holds a rule, else `*`.
+ * The longest match wins, and with two equal ones Disallow wins (Google takes Allow).
  *
- * Rules (RFC 9309), deliberately on the cautious side:
- *   - the group naming Callback's own product token (the one in
- *     DEFAULT_USER_AGENT) is used when it holds a rule, otherwise `*`;
- *   - longest match wins, and an equal-length Allow/Disallow tie goes to
- *     Disallow (Google resolves ties to Allow; this does not);
- *   - `*` matches any run of characters and a trailing `$` anchors the end;
- *     a `$` anywhere else is literal;
- *   - patterns and the request path are both percent-decoded before matching;
- *   - blank lines inside a record do not end it, and one leading UTF-8 byte
- *     order mark is skipped (both fail open in Python's robotparser).
+ * Allowed: the rules permit it, there is no file (404 or 410), or the file is empty. Each other answer has a `code` of its
+ * own, and the caller decides what it means. Only `robots_disallowed` is a rule that the site wrote.
  *
- * Three outcomes read as allowed: a robots.txt whose rules permit the path, a
- * 404 or 410 (no published policy), and an empty body. Everything else has its
- * own `code`: 401/403, 429 and every other status, 5xx, a timeout, a host that
- * does not resolve or resolves into private space, a 200 that is not a
- * robots.txt (an HTML error page parses to zero rules, which would read as
- * allow-all), a rule line holding a byte that is not valid UTF-8, a body over
- * the RFC's 500 KiB parse floor, and too many redirects. The caller decides
- * what those mean; only `robots_disallowed` is a rule the site wrote.
- *
- * Egress. robots.txt is fetched with DEFAULT_USER_AGENT through
- * engine/providers/_http.mjs fetchResponse, the transport every provider uses: it
- * carries the shared timeout, the body cap, the literal-IP check and the
- * lookup-time `isBlockedAddress` guard that also closes DNS rebinding. Before
- * each hop this module also resolves the host itself and refuses a non-public
- * address, so a blocked host gets a distinct code and tests can inject a
- * resolver. Redirects are followed by hand (RFC 9309 asks for at least five),
- * http(s) only, and every hop is guarded again.
+ * Every step of a forward is checked again, by a lookup here and by the guard of fetchResponse in providers/_http.mjs.
  *
  * Ported from an open-source Python tool, under the MIT License:
  *
@@ -56,27 +32,20 @@
  *   OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE
  *   USE OR OTHER DEALINGS IN THE SOFTWARE.
  *
- * What the port changes: the matcher, grouping, soft-200 and U+FFFD checks
- * are carried over as they are. The transport is not: this reads the file
- * once, as Callback, through the provider transport. The
- * original also checks the `*` group in addition to its own agent's; this
- * follows RFC 9309 group selection, as an earlier change specifies.
+ * Changed: the file is read once, as Callback, and only one group is used.
  */
 
 import { isIP } from 'node:net';
 import { DEFAULT_USER_AGENT } from './user-agent.mjs';
 import { isBlockedAddress } from './providers/_ip-guard.mjs';
 
-/**
- * The product token Callback sends, read out of DEFAULT_USER_AGENT
- * (`Mozilla/5.0 (compatible; callback/1.0; ...)`) so the two cannot drift.
- */
+/** The name that Callback gives itself in DEFAULT_USER_AGENT. */
 export const ROBOTS_PRODUCT_TOKEN = (/compatible;\s*([A-Za-z_-]+)\//.exec(DEFAULT_USER_AGENT)?.[1] ?? 'callback').toLowerCase();
 
-/** RFC 9309 section 2.5: a parser must read at least 500 KiB. Larger is refused, not truncated. */
+/** RFC 9309, 2.5: at least 500 KiB must be read. A larger file is refused, not cut. */
 export const ROBOTS_MAX_BYTES = 500 * 1024;
 const ROBOTS_TIMEOUT_MS = 10_000;
-/** RFC 9309 section 2.3.1.2: follow at least five consecutive redirects. */
+/** RFC 9309, 2.3.1.2: follow at least five. */
 const ROBOTS_MAX_REDIRECTS = 5;
 
 const DIRECTIVES = new Set(['user-agent', 'allow', 'disallow', 'sitemap', 'crawl-delay', 'host']);
@@ -90,10 +59,7 @@ const uncomment = (line) => {
 };
 
 /**
- * Percent-decode like Python's urllib.parse.unquote: valid UTF-8 escape runs
- * are decoded, and a malformed or partial escape (`%`, `%zz`, `%E0%A4`) is
- * left as written. decodeURIComponent throws on those instead, and a throw at
- * this point would end in a crash or a skipped rule.
+ * Decodes what is valid and leaves a broken escape (`%zz`) as it is. decodeURIComponent throws on one.
  *
  * @param {string} value
  * @returns {string}
@@ -103,14 +69,12 @@ export function percentDecode(value) {
     try {
       return decodeURIComponent(run);
     } catch {
-      // Decode what can be decoded one escape at a time; an escape that does
-      // not form valid UTF-8 with its neighbours stays as text.
       let out = '';
       const bytes = run.match(/%[0-9A-Fa-f]{2}/g);
       let i = 0;
       while (i < bytes.length) {
         let decoded = null;
-        // A UTF-8 sequence is at most four bytes: try the longest first.
+        // One character is at most four bytes: the longest first.
         for (let n = Math.min(4, bytes.length - i); n >= 1; n--) {
           try {
             decoded = decodeURIComponent(bytes.slice(i, i + n).join(''));
@@ -133,13 +97,8 @@ export function percentDecode(value) {
 }
 
 /**
- * Does this body actually look like a robots.txt?
- *
- * A misconfigured host can answer /robots.txt with 200 and an HTML error page.
- * That body parses to zero rules, and zero rules read as "allowed", so a
- * soft-200 would grant permission that was never given. An empty or
- * whitespace-only body IS a valid allow-all under RFC 9309; a non-empty body
- * with no recognised directive is unreadable.
+ * Is this a robots.txt? An HTML error page with status 200 holds no rules, which would read as "everything is allowed".
+ * An empty file does allow everything.
  *
  * @param {string} text
  * @returns {boolean}
@@ -156,14 +115,8 @@ export function isRobotsBody(text) {
 }
 
 /**
- * Does a User-agent, Allow or Disallow line hold U+FFFD?
- *
- * U+FFFD stands in for a byte that did not decode as UTF-8. A robots.txt
- * saved in a legacy code page with raw non-ASCII bytes in a rule yields a
- * pattern that can never match, so the rule would be skipped and the path
- * read as allowed. Such a body is unreadable, not permissive. The field is
- * named with U+FFFD removed, so a stray byte before "Disallow" cannot hide
- * the line. U+FFFD in a comment or another field decides nothing.
+ * Does a rule hold U+FFFD, the mark of a byte that is not UTF-8? Such a rule never matches, so the path would read as
+ * allowed. The name of the field is read without it, or a stray byte before "Disallow" would hide the line.
  *
  * @param {string} text
  * @returns {boolean}
@@ -179,11 +132,7 @@ export function hasUndecodableRule(text) {
   return false;
 }
 
-/**
- * The RFC 9309 product-token part of a User-agent value: `callback/1.0`
- * names the `callback` group. A value with no token characters (`*`, or a
- * garbled one) is kept whole, lower-cased.
- */
+/** `callback/1.0` names the group `callback`. A value without a name (`*`) stays whole. */
 function agentKey(value) {
   const v = value.trim().toLowerCase();
   if (v === '*') return '*';
@@ -192,14 +141,14 @@ function agentKey(value) {
 }
 
 /**
- * user-agent -> [{ allow, pattern }], tolerating blank lines inside a record.
- * Several groups naming the same agent are merged, as RFC 9309 asks.
+ * The rules of each agent. Empty lines end nothing, and groups with the same name are joined, as RFC 9309 asks.
  *
  * @param {string} text
- * @returns {Map<string, {allow: boolean, pattern: string}[]>}
+ * @returns {{groups: Map<string, {allow: boolean, pattern: string}[]>, delays: Map<string, number>}} The rules and the first Crawl-delay of each agent.
  */
 function parseRobotsGroups(text) {
   const groups = new Map();
+  const delays = new Map();
   let agents = [];
   let expectingAgents = true;
   for (const raw of lines(text)) {
@@ -221,20 +170,18 @@ function parseRobotsGroups(text) {
       for (const agent of agents) groups.get(agent).push({ allow: field === 'allow', pattern: value });
     } else if (field === 'crawl-delay' && agents.length > 0) {
       expectingAgents = false;
+      if (/^\d+(?:\.\d+)?$/.test(value)) {
+        for (const agent of agents) if (!delays.has(agent)) delays.set(agent, Number(value));
+      }
     }
   }
-  return groups;
+  return { groups, delays };
 }
 
 /**
- * RFC 9309 wildcard match. Returns the match length (the pattern's length,
- * which is what "longest match" compares) or -1.
+ * The length of the pattern when it matches, else -1.
  *
- * A table walk in O(len(pattern) * len(path)), never a regex: turning each
- * `*` into `.*` lets a non-matching rule with repeated wildcard segments
- * (`/*a*a*a...*b$`) send a backtracking engine into exponential time, on a
- * file the site controls (GHSA-xhqf-8q8x-4jwm upstream). Consecutive `*`
- * match as one.
+ * Never a RegExp: the site writes the file, and a pattern with many `*` would keep a RegExp busy without end.
  *
  * @param {string} rawPattern - The rule value as written.
  * @param {string} path - The percent-decoded request path (plus `?query`).
@@ -259,18 +206,14 @@ export function matchLength(rawPattern, path) {
       else if (c === ch) step[j] = reach[j - 1];
     }
     reach = step;
-    // Without `$`, matching a prefix of the path is enough.
+    // Without `$` the start of the path is enough.
     if (reach[pat.length] && !endAnchor) return pattern.length;
   }
   return reach[pat.length] ? pattern.length : -1;
 }
 
 /**
- * Is `path` allowed for `agent` under this robots.txt body?
- *
- * The agent's own group is used when it holds a rule, otherwise `*`. A named
- * group with no rule lines falls back to `*` rather than reading as an
- * allow-all, the cautious reading the upstream port makes.
+ * Is `path` allowed for `agent`? A group that names the agent but holds no rule does not allow everything: `*` counts.
  *
  * @param {string} text - The robots.txt body.
  * @param {string} agent - Product token, e.g. ROBOTS_PRODUCT_TOKEN.
@@ -278,7 +221,7 @@ export function matchLength(rawPattern, path) {
  * @returns {boolean}
  */
 export function isPathAllowed(text, agent, path) {
-  const groups = parseRobotsGroups(text);
+  const { groups } = parseRobotsGroups(text);
   const own = groups.get(agentKey(agent));
   const rules = own?.length ? own : (groups.get('*') ?? []);
   let bestLength = -1;
@@ -294,46 +237,19 @@ export function isPathAllowed(text, agent, path) {
 }
 
 /**
- * The Crawl-delay, in seconds, that robots.txt states for `agent`: its own
- * group's value, else the `*` group's, else null. Crawl-delay is not part of
- * RFC 9309, but a source that states one is asking readers to honour it. Groups are formed the way
- * parseRobotsGroups forms them; the first value a group states wins, and a
- * value that is not a non-negative number is ignored.
+ * The Crawl-delay in seconds for `agent`, else that of `*`, else null. It is not part of RFC 9309, but a site that gives
+ * one asks readers to keep to it.
  *
  * @param {string} text - The robots.txt body.
  * @param {string} agent - Product token, e.g. ROBOTS_PRODUCT_TOKEN.
  * @returns {number|null}
  */
 export function crawlDelaySeconds(text, agent) {
-  const delays = new Map();
-  let agents = [];
-  let expectingAgents = true;
-  for (const raw of lines(text)) {
-    const line = uncomment(raw).trim();
-    const colon = line.indexOf(':');
-    if (!line || colon === -1) continue;
-    const field = line.slice(0, colon).trim().toLowerCase();
-    const value = line.slice(colon + 1).trim();
-    if (field === 'user-agent') {
-      if (!expectingAgents) {
-        agents = [];
-        expectingAgents = true;
-      }
-      agents.push(agentKey(value));
-    } else if ((field === 'allow' || field === 'disallow') && agents.length > 0) {
-      expectingAgents = false;
-    } else if (field === 'crawl-delay' && agents.length > 0) {
-      expectingAgents = false;
-      if (/^\d+(?:\.\d+)?$/.test(value)) {
-        for (const a of agents) if (!delays.has(a)) delays.set(a, Number(value));
-      }
-    }
-  }
+  const { delays } = parseRobotsGroups(text);
   const own = delays.get(agentKey(agent));
   return own !== undefined ? own : (delays.get('*') ?? null);
 }
 
-/** The path a URL's rules are matched against: decoded pathname plus `?query`. */
 function requestPath(parsed) {
   const path = percentDecode(parsed.pathname) || '/';
   return parsed.search ? `${path}?${percentDecode(parsed.search.slice(1))}` : path;
@@ -350,12 +266,8 @@ async function resolveViaDns(hostname) {
   return answers.map((answer) => answer.address);
 }
 
-/**
- * Default transport: engine/providers/_http.mjs fetchResponse, imported only when no
- * fetchImpl is injected (it patches dns.lookup process-wide on import). It
- * throws on a non-2xx, non-3xx status; that is turned back into a response
- * here so the status mapping below sees every answer the same way.
- */
+// Loaded only when it is needed, because it changes dns.lookup for the whole process. It throws on an error status, which
+// becomes an answer again here.
 async function providerTransport(url, { headers, timeoutMs, maxBytes }) {
   const { fetchResponse } = await import('./providers/_http.mjs');
   try {
@@ -368,7 +280,7 @@ async function providerTransport(url, { headers, timeoutMs, maxBytes }) {
   }
 }
 
-/** Is this hostname safe to dial? Returns null, or a deny verdict. */
+/** null when the host is safe to read, else the refusal. */
 async function guardHost(hostname, resolver) {
   const host = hostname.replace(/^\[|\]$/g, '');
   if (isIP(host)) {
@@ -401,7 +313,7 @@ function classifyFetchError(err, timeoutMs) {
   return deny('robots_fetch_error', `fetch failed (${String(err?.message ?? err).split('\n')[0]})`);
 }
 
-/** Race a promise against the timeout, so a transport that ignores its signal still ends. */
+/** Ends also when the transport ignores its signal. */
 function withTimeout(run, timeoutMs) {
   const controller = new AbortController();
   let timer;
@@ -416,10 +328,7 @@ function withTimeout(run, timeoutMs) {
   return Promise.race([run(controller.signal), expired]).finally(() => clearTimeout(timer));
 }
 
-/**
- * Fetch one origin's robots.txt and reduce it to a policy: either the body to
- * match paths against, or a verdict that holds for every path on the origin.
- */
+/** The robots.txt of one site: its text, or an answer that holds for every path. */
 async function loadPolicy(origin, { fetchImpl, resolver, timeoutMs, userAgent, maxRedirects }) {
   let target = `${origin}/robots.txt`;
   for (let hop = 0; hop <= maxRedirects; hop++) {
@@ -444,7 +353,6 @@ async function loadPolicy(origin, { fetchImpl, resolver, timeoutMs, userAgent, m
         });
         const s = Number(res?.status ?? 0);
         const loc = typeof res?.headers?.get === 'function' ? res.headers.get('location') : null;
-        // Only a 2xx body is read; it is the only one that decides anything.
         const text = s >= 200 && s < 300 && typeof res?.text === 'function' ? await res.text() : '';
         return { status: s, location: loc, body: text };
       }, timeoutMs));
@@ -479,7 +387,6 @@ async function loadPolicy(origin, { fetchImpl, resolver, timeoutMs, userAgent, m
 
 const defaultCache = new Map();
 
-/** Forget every cached robots.txt policy (the default per-process cache). */
 export function clearRobotsCache() {
   defaultCache.clear();
 }
@@ -527,9 +434,7 @@ export async function robotsAllows(url, opts = {}) {
   }
   if (!parsed.hostname) return deny('robots_invalid_url', 'was not checked: no host in the URL');
 
-  // One fetch per origin per process: a run over many postings on one
-  // host reads robots.txt once. The promise is cached, so concurrent callers
-  // share the request too.
+  // One request for each site in a run. The promise is kept, so callers at the same time share it.
   const origin = parsed.origin;
   let pending = cache.get(origin);
   if (!pending) {

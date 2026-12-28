@@ -1,9 +1,4 @@
-// tests/merge-tracker.test.mjs — regression coverage for status validation.
-//
-// `validateStatus` is not exported and importing merge-tracker.mjs runs the CLI
-// (top-level lock + merge), so this exercises the real merge path as a CLI
-// integration test via the CALLBACK_TRACKER / CALLBACK_ADDITIONS env
-// overrides the script already supports for test isolation.
+// tests/merge-tracker.test.mjs: merge-tracker.mjs run as a command, because importing it runs the merge.
 import { ADDITION_LABELS, pass, fail, NODE, ROOT } from './helpers.mjs';
 import { refused } from './helpers/refusal.mjs';
 import { join } from 'path';
@@ -22,23 +17,16 @@ const TRACKER_HEADER = [
   '',
 ].join('\n');
 
-// One merge run in an isolated workspace. Returns the merged tracker text.
 function runMerge(additions) {
   return runMergeDetailed(additions).tracker;
 }
 
 /**
- * Merge run in an isolated workspace, exposing everything the data-loss
- * regressions need to assert on: the merged tracker text, the process output
- * and exit code, and which TSVs the run archived into merged/.
+ * Like runMerge, also returning the output, exit code and archived TSVs.
  *
  * @param {Record<string,string>} additions - TSV filename → file content.
  * @param {{rows?: string, header?: string, keepWorkspace?: boolean, reuse?: object}} [opts] -
- *   Seed rows appended to the tracker header, or a replacement header (used to
- *   build a tracker whose table separator row is missing). `keepWorkspace`
- *   leaves the temp dir on disk and returns it, and `reuse` runs against a
- *   workspace a previous call kept, so a test can genuinely re-run the SAME
- *   pending TSVs after repairing the tracker rather than starting fresh.
+ *   `reuse` runs again in a workspace that `keepWorkspace` kept.
  * @returns {{tracker: string, output: string, exitCode: number, archived: string[], pending: string[], work?: string}}
  */
 function runMergeDetailed(additions, opts = {}) {
@@ -48,8 +36,7 @@ function runMergeDetailed(additions, opts = {}) {
     const addsDir = join(work, 'adds');
     mkdirSync(addsDir, { recursive: true });
     writeFileSync(tracker, (opts.header ?? TRACKER_HEADER) + (opts.rows ?? ''));
-    // On a reused workspace the pending TSVs are already on disk from the
-    // aborted run; rewriting them would defeat the point of replaying them.
+    // On a reused workspace the pending TSVs are already there.
     if (!opts.reuse) {
       for (const [name, line] of Object.entries(additions)) {
         writeFileSync(join(addsDir, name), line);
@@ -62,20 +49,13 @@ function runMergeDetailed(additions, opts = {}) {
       output = execFileSync(NODE, [join(ROOT, 'engine/merge-tracker.mjs')], {
         encoding: 'utf-8',
         timeout: 30000,
-        // Capture stderr instead of letting execFileSync echo it: the
-        // separator-row fixture below deliberately triggers a loud failure,
-        // and its error text would otherwise land in the suite's own log.
+        // Keep the expected error out of the suite's log.
         stdio: ['ignore', 'pipe', 'pipe'],
         env: { ...process.env, CALLBACK_TRACKER: tracker, CALLBACK_ADDITIONS: addsDir },
       });
     } catch (e) {
       output = String(e.stdout ?? '') + String(e.stderr ?? '');
-      // A normal non-zero exit carries `status`; a kill (the 30s timeout, or
-      // any other signal) carries `signal` with a null status. Collapsing both
-      // to -1 would let a HUNG merge-tracker satisfy an `exitCode !== 0`
-      // assertion, so the separator test would pass on a hang — the opposite
-      // of what it checks. Surface the signal separately and let the caller
-      // fail on it.
+      // A kill (such as the timeout) has a signal and no status, so a hang cannot pass as a non-zero exit.
       if (typeof e.status === 'number') {
         exitCode = e.status;
       } else {
@@ -104,9 +84,7 @@ function dataRows(trackerText) {
 }
 
 try {
-  // TSV column order is status-BEFORE-score (per the batch TSV contract).
-  // "Hired" is canonical (states.yml) — the merge must keep it, not downgrade
-  // it to "Evaluated" the way an unrecognized status would be.
+  // TSV order is status before score. "Hired" must not be turned into "Evaluated".
   const hired = runMerge({
     '1-acme.tsv': ADDITION_LABELS + '1\t2026-01-01\tAcme\tML Eng\tHired\t4.5/5\t✅\t[1](reports/1-acme-2026-01-01.md)\tlanded the job\n',
   });
@@ -117,7 +95,6 @@ try {
     fail(`merge-tracker mishandled Hired: ${hiredRow.trim()}`);
   }
 
-  // "accepted" is a states.yml alias of Hired — it must resolve to Hired.
   const accepted = runMerge({
     '2-globex.tsv': ADDITION_LABELS + '2\t2026-01-02\tGlobex\tData Eng\taccepted\t4.0/5\t✅\t[2](reports/2-globex-2026-01-02.md)\toffer accepted\n',
   });
@@ -128,10 +105,7 @@ try {
     fail(`merge-tracker did not resolve accepted -> Hired: ${acceptedRow.trim()}`);
   }
 
-  // --- Re-evaluation write-through, both directions -----------------------
-  // A re-evaluation that scores LOWER used to hit a bare `else`: the row kept
-  // its stale optimistic score, the new report was orphaned, and the TSV was
-  // archived to merged/ as though it had landed.
+  // A lower re-evaluation must be written too, not dropped with its TSV archived.
   const SEED = '| 7 | 2026-02-01 | Initech | Payments PM | 3.8/5 | Evaluated | ✅ | '
     + '[7](../reports/7-initech-2026-02-01.md) | Req R5639. stretch apply |\n';
 
@@ -152,17 +126,14 @@ try {
     fail(`downgrade left a stale report link: ${downRow.trim()}`);
   }
 
-  // The fuzzy matcher can mis-pair genuinely different roles (role-matcher.mjs
-  // drops "Senior" and short tokens), so a downgrade must stay recoverable.
+  // The fuzzy matcher can pair two different roles, so a downgrade must stay recoverable.
   if (/Superseded report \[7\] \(was 3\.8\/5\)/.test(downRow)) {
     pass('downgrade records the superseded report number in Notes');
   } else {
     fail(`downgrade did not record the superseded report: ${downRow.trim()}`);
   }
 
-  // mergeNotes() keeps the existing cell verbatim and FIRST, so the
-  // seeded Req number — which this script's own sibling-req guard reads back —
-  // must survive the downgrade rather than being overwritten by it.
+  // The old notes stay first: the guard for sibling roles reads the Req number there.
   if (/Req R5639/.test(downRow)) {
     pass('downgrade preserves the existing Notes (req number still readable)');
   } else {
@@ -181,7 +152,6 @@ try {
     fail(`downgrade counters wrong: ${down.output.trim()}`);
   }
 
-  // An upgrade must keep behaving exactly as before this change.
   const up = runMergeDetailed({
     '9-initech.tsv': ADDITION_LABELS + '9\t2026-03-01\tInitech\tPayments PM\tEvaluated\t4.5/5\t✅\t[9](reports/9-initech-2026-03-01.md)\tre-scored up after JD refresh\n',
   }, { rows: SEED });
@@ -199,8 +169,7 @@ try {
     fail(`upgrade wrongly marked as a downgrade: ${upRow.trim()}`);
   }
 
-  // Equal scores write through too: the notes and report link are still fresher
-  // than what the row holds, and no superseded marker is warranted.
+  // Equal scores write too (fresher notes and report), with no superseded mark.
   const same = runMergeDetailed({
     '10-initech.tsv': ADDITION_LABELS + '10\t2026-03-02\tInitech\tPayments PM\tEvaluated\t3.8/5\t✅\t[10](reports/10-initech-2026-03-02.md)\tsame score, fresher read\n',
   }, { rows: SEED });
@@ -213,17 +182,11 @@ try {
     fail(`equal-score re-eval mishandled: ${sameRow.trim()} | ${same.output.trim()}`);
   }
 
-  // --- Unscoreable re-evals must NOT overwrite a real score -----------
-  // parseScore() maps every documented no-score sentinel (N/A / — / -, AGENTS.md
-  // an earlier change) to 0, so a re-eval that failed to fetch used to read as a genuine
-  // zero, trip the downgrade path above, and overwrite the real score with the
-  // sentinel — unrecoverably, since the tracker is gitignored and no .bak is
-  // written. "No score" is not "scored zero": the row must be left untouched.
+  // "No score" is not zero: a failed re-evaluation must not replace a real score.
   const NA_SEED = '| 4 | 2026-06-01 | DoorDash | Senior Associate, Finance & Strategy | 4.0/5 | Evaluated | ❌ | '
     + '[4](../reports/4-dd.md) | good |\n';
   for (const sentinel of ['N/A', '—', '-']) {
-    // The re-eval carries a DIFFERENT report number ([9]) so the assertion can
-    // prove the row keeps its own report link rather than adopting the re-eval's.
+    // Another report number ([9]) shows that the row keeps its own link.
     const r = runMergeDetailed({
       '9-dd.tsv': ADDITION_LABELS + `9\t2026-06-25\tDoorDash\tSenior Associate, Finance & Strategy\tEvaluated\t${sentinel}\t❌\t[9](reports/9-dd.md)\tfetch failed\n`,
     }, { rows: NA_SEED });
@@ -239,10 +202,7 @@ try {
     }
   }
 
-  // The guard only fires when a real score would be lost. A sentinel re-eval of a
-  // row that is itself unscored has nothing to lose, so it still writes through
-  // and refreshes the row (date/notes/report) rather than being skipped — the
-  // documented sentinel contract for backfilled rows is preserved.
+  // A row with no score has nothing to lose, so it is refreshed.
   const NOSCORE_SEED = '| 6 | 2026-06-01 | Globex | Data Eng | N/A | Evaluated | ❌ | '
     + '[6](../reports/6-globex.md) | pending eval |\n';
   const naOntoNa = runMergeDetailed({
@@ -250,8 +210,7 @@ try {
   }, { rows: NOSCORE_SEED });
   const naOntoNaRow = naOntoNa.tracker.split('\n').find(l => /Globex/.test(l)) || '';
   const wroteThrough = /🔄1 updated/.test(naOntoNa.output) && !/⏭️1 skipped/.test(naOntoNa.output);
-  // Counters alone can lie — assert the row actually took the re-eval's date,
-  // report and notes (keeping the existing note first, per mergeNotes an earlier change).
+  // Check the row itself, not only the counters.
   const refreshed = /\|\s*2026-06-25\s*\|/.test(naOntoNaRow)
     && /\[6\]\(reports\/6-globex\.md\)/.test(naOntoNaRow)
     && /pending eval\. Re-eval 2026-06-25.*refetch, still no score/.test(naOntoNaRow);
@@ -264,21 +223,14 @@ try {
   fail(`merge-tracker.mjs tests crashed: ${e.message}`);
 }
 
-// ── the gap 1: a SECOND update to the same row was silently dropped ───────
-// The update path located the row with appLines.indexOf(duplicate.raw), where
-// `raw` was the snapshot taken when the tracker was parsed. After the first
-// write the snapshot no longer matched any line, so the second addition hit
-// indexOf() === -1, fell through a branch with no else, and was archived into
-// merged/ anyway. The tracker is gitignored and no .bak is written, so the
-// higher-scored evaluation was gone for good.
+// A second update to the same row must not be dropped because the first one changed the line.
 console.log('\nmerge-tracker.mjs — repeated updates to one row');
 try {
   const seeded =
     '| 1 | 2026-01-01 | Acme | Staff Data Platform Engineer | 4.0/5 | Evaluated | ❌ | ' +
     '[1](reports/001-acme-2026-01-01.md) | original eval |\n';
   const res = runMergeDetailed({
-    // Filenames sort a → b, so 4.2 is applied first and 4.7 second: the second,
-    // BETTER evaluation is exactly the one the old code dropped.
+    // Filenames sort a → b, so the better score comes second.
     'a-001-acme.tsv': ADDITION_LABELS + '1\t2026-02-01\tAcme\tStaff Data Platform Engineer\tEvaluated\t4.2/5\t❌\t[1](reports/001-acme-2026-01-01.md)\tsecond look\n',
     'b-001-acme.tsv': ADDITION_LABELS + '1\t2026-03-01\tAcme\tStaff Data Platform Engineer\tEvaluated\t4.7/5\t❌\t[1](reports/001-acme-2026-01-01.md)\tthird look\n',
   }, { rows: seeded });
@@ -290,21 +242,13 @@ try {
     fail(`second update to the same row was dropped: ${rows.length} row(s): ${rows.join(' // ')}`);
   }
 
-  // The summary must count both updates. Reporting "1 updated" for two applied
-  // updates is how the loss stayed invisible.
   if (/🔄2 updated/.test(res.output)) {
     pass('summary counts both in-place updates');
   } else {
     fail(`summary undercounted the updates: ${res.output.split('\n').find(l => l.includes('Summary:')) || '(no summary)'}`);
   }
 
-  // The score comparison must read the CURRENT row, not the parse-time
-  // snapshot. Now a lower-scored addition writes through rather than
-  // being skipped, so what the stale snapshot would corrupt is no longer *which*
-  // row survives but what the re-eval marker claims: against the parse-time
-  // score this renders `(4.0→4.2)` and silently mis-states the history the row
-  // is supposed to preserve. Asserting the marker keeps the original invariant
-  // under test, on the behaviour that replaced the skip.
+  // The mark must compare with the current row, not the score read at the start.
   const downgrade = runMergeDetailed({
     'a-001-acme.tsv': ADDITION_LABELS + '1\t2026-02-01\tAcme\tStaff Data Platform Engineer\tEvaluated\t4.7/5\t❌\t[1](reports/001-acme-2026-01-01.md)\thigh\n',
     'b-001-acme.tsv': ADDITION_LABELS + '1\t2026-03-01\tAcme\tStaff Data Platform Engineer\tEvaluated\t4.2/5\t❌\t[1](reports/001-acme-2026-01-01.md)\tlow\n',
@@ -322,10 +266,7 @@ try {
   fail(`merge-tracker repeated-update tests crashed: ${e.message}`);
 }
 
-// ── the gap 3: no dedup between rows added in the same run ────────────────
-// All three dedup tiers search `existingApps`, which only ever held rows read
-// from the file. Rows appended during the run went to `newLines` and were
-// invisible, so two TSVs for one company+role in a single batch both appended.
+// Two TSVs for one role in one run must not both be added.
 console.log('\nmerge-tracker.mjs — intra-run dedup');
 try {
   const sameRole = runMergeDetailed({
@@ -338,16 +279,13 @@ try {
   } else {
     fail(`intra-run duplicate rows appended: ${sameRows.length} rows: ${sameRows.join(' // ')}`);
   }
-  // Dedup is only worth having if the better evaluation is the one kept — a
-  // dedup that drops the higher score is the same data loss by another route.
   if (sameRows.length === 1 && /4\.6\/5/.test(sameRows[0])) {
     pass('the higher-scored of two same-run evaluations wins the merged row');
   } else {
     fail(`same-run dedup kept the wrong evaluation: ${sameRows.join(' // ')}`);
   }
 
-  // Control: dedup must not become greedy. Distinct roles at the same company
-  // arriving in one run are two real applications and must both survive.
+  // Different roles at one company are two applications.
   const distinct = runMergeDetailed({
     '020-acme.tsv': ADDITION_LABELS + '20\t2026-02-01\tAcme\tStaff Data Platform Engineer\tEvaluated\t4.2/5\t❌\t[20](reports/020-acme-2026-02-01.md)\tplatform\n',
     '021-acme.tsv': ADDITION_LABELS + '21\t2026-02-02\tAcme\tDirector of Product Marketing\tEvaluated\t4.6/5\t❌\t[21](reports/021-acme-2026-02-02.md)\tmarketing\n',
@@ -362,11 +300,7 @@ try {
   fail(`merge-tracker intra-run dedup tests crashed: ${e.message}`);
 }
 
-// ── the gap 2: Notes overwritten on a score upgrade ───────────────────────
-// The update path rebuilt Notes as `Re-eval {date} ({old}→{new}). {new notes}`,
-// throwing the existing cell away. The assertions below are on consequences,
-// not text: followup-cadence.mjs must still read the notes-sourced apply date,
-// and merge-tracker's own sibling-req guard must still find the req number.
+// A score upgrade must keep the old notes: other scripts read the apply date and Req number there.
 console.log('\nmerge-tracker.mjs — Notes preserved across a score upgrade');
 try {
   const APPLIED_ROW =
@@ -401,11 +335,7 @@ try {
     fail(`follow-up clock reset by the merge: ${JSON.stringify(entry && { appliedDate: entry.appliedDate, appDateSource: entry.appDateSource })}`);
   }
 
-  // Consequence 2: merge-tracker's own sibling-req guard reads the req
-  // number back out of Notes. With the req number erased, a genuinely distinct
-  // posting with a similar title folds into the row instead of being added.
-  // "Senior Staff Data Platform Engineer" fuzzy-matches the row's title, so
-  // only the req-number mismatch can keep the two rows apart.
+  // The fuzzy title matches, so only the req number in the notes keeps this posting apart.
   const sibling = runMergeDetailed({
     '002-acme.tsv': ADDITION_LABELS + '2\t2026-04-01\tAcme\tSenior Staff Data Platform Engineer\tEvaluated\t4.9/5\t❌\t[2](reports/002-acme-2026-04-01.md)\tReq R_1499999 separate posting\n',
   }, { rows: `${upgradedRow}\n` });
@@ -419,11 +349,7 @@ try {
   fail(`merge-tracker Notes-preservation tests crashed: ${e.message}`);
 }
 
-// ── Placeholder Notes collapse to the marker, not gain a separator ───
-// mergeNotes() only collapsed empty/whitespace/bare-period cells. The tracker's
-// own "no data" sentinels (`—` / `-` / `N/A` — the looksLikeScoreCell set minus
-// the score-only DUP) stayed truthy after the trim, so a placeholder row came
-// out of a score upgrade as `—. Re-eval …`, a separator the row never had.
+// A placeholder cell (`—`, `-`, `N/A`) must be replaced, not gain a separator.
 console.log('\nmerge-tracker.mjs — placeholder Notes collapse on upgrade');
 try {
   for (const ph of ['—', '-', 'N/A']) {
@@ -444,24 +370,10 @@ try {
   fail(`merge-tracker placeholder-notes tests crashed: ${e.message}`);
 }
 
-// ── A one-sided req number must not be treated as proof of a duplicate ─
-// The guard only refused to merge when BOTH sides had an extractable
-// req number and they disagreed. An existing row written before req numbers
-// were consistently captured has none, so a new addition for a genuinely
-// different posting — with a req number, at the same company, with a
-// fuzzy-matching title — fell through to "not proven distinct" and merged
-// into the old row, silently overwriting its date/score/report/notes.
-//
-// The fix is direction-sensitive (see merge-tracker.mjs comment at the guard):
-// only the addition-has/existing-lacks direction is blocked. The reverse
-// direction is exercised separately below and by the pre-existing "downgrade"
-// tests above (SEED row carries "Req R5639", the re-eval TSV's notes do not
-// repeat it) — that must keep merging, since it is the ordinary re-evaluation
-// shape, not a masked duplicate.
+// A req number only the addition has does not prove a duplicate. Only the row having one still merges:
+// that is the ordinary re-evaluation.
 console.log('\nmerge-tracker.mjs — one-sided req number blocks the merge');
 try {
-  // Case: existing row has NO req number, new addition HAS one — this is the
-  // exact shape that silently corrupted a tracker row before this fix.
   const NO_REQ_ROW =
     '| 1 | 2026-01-01 | Acme | Administrative Assistant | 3.5/5 | Applied | ✅ | ' +
     '[1](reports/001-acme-2026-01-01.md) | on-site, general admin support |\n';
@@ -475,9 +387,6 @@ try {
     fail(`one-sided req number (addition has one, existing row does not) still merged: ${oneSidedRows.join(' // ')}`);
   }
 
-  // Mirror direction: existing row HAS a req number, new addition has NONE.
-  // This is the common re-evaluation shape (fresh commentary, no restated req
-  // number) and must still merge — the guard is intentionally asymmetric.
   const HAS_REQ_ROW =
     '| 1 | 2026-01-01 | Acme | Administrative Assistant | 3.5/5 | Applied | ✅ | ' +
     '[1](reports/001-acme-2026-01-01.md) | req ADMIN-1001, first posting |\n';
@@ -491,8 +400,6 @@ try {
     fail(`re-eval regressed: addition with no req number failed to merge into a row that has one: ${reverseRows.join(' // ')}`);
   }
 
-  // Control: both sides carry the SAME req number — this is a genuine
-  // re-evaluation of one posting and must still merge, not double up.
   const SAME_REQ_ROW =
     '| 1 | 2026-01-01 | Acme | Administrative Assistant | 3.5/5 | Applied | ✅ | ' +
     '[1](reports/001-acme-2026-01-01.md) | req ADMIN-4471, first pass |\n';
@@ -506,7 +413,6 @@ try {
     fail(`same req number on both sides failed to merge as a re-evaluation: ${sameReqRows.join(' // ')}`);
   }
 
-  // Two postings with titles that look alike, each with its own number.
   const twoReqs = runMergeDetailed({
     '002-acme.tsv': ADDITION_LABELS + '2\t2026-01-15\tAcme\tLearning Development Curriculum Designer\tEvaluated\t4.5/5\t✅\t[2](reports/002-acme-2026-01-15.md)\tReq R_1000002, distinct posting\n',
   }, { rows: '| 1 | 2026-01-01 | Acme | Learning Development Designer III | 3.8/5 | Evaluated | ✅ | [1](reports/001-acme-2026-01-01.md) | Req R_1000001 |\n' });
@@ -517,8 +423,7 @@ try {
     fail(`different req numbers were merged: ${twoReqRows.join(' // ')}`);
   }
 
-  // Control: NEITHER side has a req number or a link — the same title is one
-  // job, however its capitals are written.
+  // No req number and no link: the same title is one job, whatever its capitals.
   const NEITHER_REQ_ROW =
     '| 1 | 2026-01-01 | Acme | Administrative Assistant | 3.5/5 | Applied | ✅ | ' +
     '[1](reports/001-acme-2026-01-01.md) | on-site, general admin support |\n';
@@ -535,10 +440,7 @@ try {
   fail(`merge-tracker one-sided req-number tests crashed: ${e.message}`);
 }
 
-// ── Entry-number matching must respect conflicting req IDs ───────────
-// Tier 2 (same tracker number + company) runs before the fuzzy tier. Without
-// the shared conflict guard it overwrites the first posting before tier 3 can
-// see that the two notes identify different requisitions.
+// The entry-number tier runs first, so it must respect different req numbers too.
 console.log('\nmerge-tracker.mjs — entry-number match rejects different req IDs');
 try {
   const REQ_ROW =
@@ -586,13 +488,7 @@ try {
   fail(`merge-tracker tests crashed: ${e.message}`);
 }
 
-// ── The entry-number tier runs the fuzzy tier's whole test ──────────────────
-// A number shared with an existing row at the same company was enough, with a
-// fuzzy title, to update that row, even where the fuzzy tier keeps the
-// addition apart: an addition whose req number the row cannot confirm, and a
-// `?` row reached through a different agency. Under any other number the same
-// addition was a new row; under the row's number it took over an Applied row's
-// report, score and date.
+// A shared number must not merge what the fuzzy tier keeps apart, such as a `?` row from another agency.
 console.log('\nmerge-tracker.mjs — entry-number match applies the fuzzy tier guards');
 try {
   const NO_REQ_ROW =
@@ -641,8 +537,7 @@ try {
     fail(`same-agency re-evaluation did not merge by entry number: ${sameRows.join(' // ')}`);
   }
 
-  // On a tracker with a Via column, two blank Vias are no evidence of one
-  // channel, so a `?` addition with no Via stays apart, as in the fuzzy tier.
+  // With a Via column, two blank Vias are no sign of one channel.
   const BLANK_VIA_ROW =
     '| 5 | 2026-01-01 | ? |  | Program Manager | 4.0/5 | Evaluated | ✅ | ' +
     '[1](reports/001-conf-2026-01-01.md) | fintech client |\n';
@@ -656,8 +551,6 @@ try {
     fail(`blank-Via addition merged by entry number: ${blankRows.join(' // ')}`);
   }
 
-  // A tracker without a Via column has nothing to compare, so a `?` re-evaluation
-  // still matches by entry number there.
   const LEGACY_ROW =
     '| 5 | 2026-01-01 | ? | Program Manager | 4.0/5 | Evaluated | ✅ | ' +
     '[1](reports/001-conf-2026-01-01.md) | fintech client |\n';
@@ -671,9 +564,7 @@ try {
     fail(`legacy-layout re-evaluation did not merge by entry number: ${legacyRows.join(' // ')}`);
   }
 
-  // The number no longer picks the wrong row: a re-evaluation of the posting
-  // whose row records req JR-77 updates that row, not the unkeyed row that
-  // happens to carry the TSV's number.
+  // The req number must win over the row that merely has the TSV's number.
   const TWO_ROWS =
     '| 5 | 2026-01-01 | Acme | Product Manager | 3.5/5 | Evaluated | ✅ | ' +
     '[1](reports/001-acme-2026-01-01.md) | first posting |\n' +
@@ -694,11 +585,7 @@ try {
   fail(`merge-tracker entry-number guard tests crashed: ${e.message}`);
 }
 
-// ── A tracker with no separator row dropped everything, silently ─────
-// The insert point comes from SEPARATOR_ROW_RE. With no match, insertIdx
-// stayed -1, the splice was skipped with no else, and the run went on to write
-// the file, archive every TSV into merged/ and print "+N added". The
-// evaluations existed only in merged/ afterwards.
+// A tracker with no separator row must fail loudly and keep the TSVs, not archive them.
 console.log('\nmerge-tracker.mjs — tracker with no table separator row');
 try {
   const ADDITION = ADDITION_LABELS + '1\t2026-03-01\tAcme\tStaff Data Platform Engineer\tEvaluated\t4.7/5\t❌\t[1](reports/001-acme-2026-03-01.md)\tonly evaluation\n';
@@ -707,8 +594,7 @@ try {
     { header: '# Applications Tracker\n\n', keepWorkspace: true },
   );
 
-  // exitCode is null when the child was killed rather than exiting, so a hung
-  // merge cannot masquerade as the loud failure this asserts.
+  // A hang must not pass as the loud failure.
   if (broken.killedBy) {
     fail(`merge-tracker was killed by ${broken.killedBy} instead of exiting`);
   } else if (refused({ status: broken.exitCode, signal: broken.killedBy, stderr: broken.output }, { stderr: 'separator row' })) {
@@ -717,8 +603,6 @@ try {
     fail(`merge reported success against a separator-less tracker (exit ${broken.exitCode})`);
   }
 
-  // The consequence that actually costs data: an archived TSV whose row never
-  // reached the tracker is unrecoverable, because the tracker is gitignored.
   if (broken.archived.length === 0 && broken.pending.includes('001-acme.tsv')) {
     pass('the unmerged TSV stays in the additions dir instead of being archived');
   } else {
@@ -731,10 +615,7 @@ try {
     fail(`merge misreported the outcome: ${broken.output.split('\n').filter(l => /added|Summary/.test(l)).join(' // ') || '(no summary line)'}`);
   }
 
-  // The abort promises the run "replays cleanly once the table is repaired", so
-  // replay it literally: same workspace, same TSV left on disk by the aborted
-  // run, only the tracker header repaired. Merging a fresh copy into a fresh
-  // workspace would prove nothing about the pending file the user still has.
+  // Replay for real: same workspace and pending TSV, only the header repaired.
   try {
     const repaired = runMergeDetailed({}, { reuse: broken, keepWorkspace: true });
     if (repaired.killedBy) {
@@ -756,13 +637,7 @@ try {
   fail(`merge-tracker separator-row tests crashed: ${e.message}`);
 }
 
-// ── Non-Latin company names must not collapse into one row ──────────────────
-// normalizeCompany() strips everything outside [a-z0-9], so every CJK /
-// Cyrillic / Arabic company name normalizes to '' and all of them compared
-// equal. With same-run rows registered in existingApps, tier-3 (empty company
-// key + fuzzy role) folded DIFFERENT companies posting the same role in one
-// batch into a single row. companiesMatch() falls back to raw equality when
-// the normalized key is empty.
+// Names in other scripts normalize to '' and must not all compare equal.
 console.log('\nmerge-tracker.mjs — non-Latin company names stay distinct');
 try {
   const twoCompanies = runMergeDetailed({
@@ -776,8 +651,6 @@ try {
     fail(`non-Latin companies collapsed: ${twoCompanyRows.length} row(s): ${twoCompanyRows.join(' // ')}`);
   }
 
-  // Control: dedup must still fire for the SAME non-Latin company — raw
-  // equality replaces the empty key, it does not disable duplicate detection.
   const sameCompany = runMergeDetailed({
     '040-zeta.tsv': ADDITION_LABELS + '40\t2026-02-01\t株式会社ゼータ\tデータエンジニア\tEvaluated\t4.2/5\t❌\t[40](reports/040-zeta-2026-02-01.md)\tfirst pass\n',
     '041-zeta.tsv': ADDITION_LABELS + '41\t2026-02-02\t株式会社ゼータ\tデータエンジニア\tEvaluated\t4.6/5\t❌\t[41](reports/041-zeta-2026-02-02.md)\tsecond pass\n',
@@ -792,10 +665,7 @@ try {
   fail(`merge-tracker non-Latin company tests crashed: ${e.message}`);
 }
 
-// ── mergeNotes: a new note that is a substring of an old clause must land ───
-// The repeat check was a raw prev.includes(incoming): existing
-// "Applied 2026-01-15. Remote OK" swallowed an incoming "Remote" outright.
-// Repeats are now judged per '. '-separated clause.
+// A new note that is only part of an old sentence is not a repeat.
 console.log('\nmerge-tracker.mjs — substring notes survive a score upgrade');
 try {
   const REMOTE_ROW =
@@ -811,8 +681,6 @@ try {
     fail(`substring note was dropped: ${substringRow}`);
   }
 
-  // Control: an incoming note IDENTICAL to an existing clause is a genuine
-  // repeat — the marker is recorded, the text is not duplicated.
   const repeatNote = runMergeDetailed({
     '001-acme.tsv': ADDITION_LABELS + '1\t2026-03-01\tAcme\tStaff Data Platform Engineer\tEvaluated\t4.7/5\t❌\t[1](reports/001-acme-2026-01-01.md)\tRemote OK\n',
   }, { rows: REMOTE_ROW });
@@ -827,13 +695,7 @@ try {
   fail(`merge-tracker substring-note tests crashed: ${e.message}`);
 }
 
-// ── Same-run num collisions: distinct roles must not fold into one row ──────
-// Two TSVs that both claimed the same reserved num for DIFFERENT roles at one
-// company are a reservation race, not a re-evaluation. Tier-2 (num + company)
-// has no role check, so with same-run rows in existingApps the second TSV
-// became an update candidate for the first — one row, first title, second
-// score. Main renumbered and kept both; same-run tier-2 now
-// requires a fuzzy role match too.
+// Two roles that claimed the same number in one run are a reservation race, not a re-evaluation.
 console.log('\nmerge-tracker.mjs — same-run num collision with distinct roles');
 try {
   const collision = runMergeDetailed({
@@ -848,10 +710,7 @@ try {
   } else {
     fail(`same-run num collision folded distinct roles: ${collisionRows.join(' // ')}`);
   }
-  // The renumber itself is the observable contract: the first
-  // TSV keeps the contested num, the second gets the next free one. (The
-  // accompanying "already used" warning goes to stderr, which the success-path
-  // capture here does not see.)
+  // The first keeps the number, the second gets the next free one.
   const marketingRow = collisionRows.find(r => /Director of Product Marketing/.test(r)) || '';
   if (/^\|\s*6\s*\|/.test(marketingRow) && collisionRows.some(r => /^\|\s*5\s*\|/.test(r))) {
     pass('the losing TSV of a same-run num collision is renumbered to the next free id');
@@ -859,8 +718,6 @@ try {
     fail(`same-run num collision was not renumbered: ${collisionRows.join(' // ')}`);
   }
 
-  // Control: the same num AND the same role in one run is still one evaluation
-  // re-emitted — it must keep deduping to a single row.
   const sameRoleCollision = runMergeDetailed({
     '060-acme-a.tsv': ADDITION_LABELS + '7\t2026-02-01\tAcme\tStaff Data Platform Engineer\tEvaluated\t4.2/5\t❌\t[7](reports/007-acme-2026-02-01.md)\tfirst pass\n',
     '061-acme-b.tsv': ADDITION_LABELS + '7\t2026-02-02\tAcme\tStaff Data Platform Engineer\tEvaluated\t4.6/5\t❌\t[8](reports/008-acme-2026-02-02.md)\tsecond pass\n',
@@ -875,12 +732,10 @@ try {
   fail(`merge-tracker same-run num collision tests crashed: ${e.message}`);
 }
 
-// ── PDF-flag synchronization integration ────────────────────────────────────
 console.log('\nmerge-tracker.mjs — PDF-flag synchronization');
 try {
   const seed = '| 1 | 2026-01-01 | Acme | Eng | 4.0/5 | Evaluated | ❌ | [1](reports/1-acme.md) | |\n';
   
-  // Create a custom workspace to inject a pdf-index.tsv
   const work = mkdtempSync(join(tmpdir(), 'cops-merge-pdf-sync-'));
   try {
     const tracker = join(work, 'applications.md');
@@ -890,11 +745,9 @@ try {
     mkdirSync(addsDir, { recursive: true });
     writeFileSync(tracker, TRACKER_HEADER + seed);
     writeFileSync(pdfIndex, '# report\tpdf\thtml\tformat\tdate\n1\toutput/1.pdf\toutput/1.html\ta4\t2026-01-01\n');
-    // A manifest row only counts while its PDF is on disk.
     mkdirSync(join(work, 'output'), { recursive: true });
     writeFileSync(join(work, 'output', '1.pdf'), '%PDF-1.4\n');
     
-    // Normal run should trigger sync and flip the PDF flag
     execFileSync(NODE, [join(ROOT, 'engine/merge-tracker.mjs')], {
       encoding: 'utf-8',
       env: { ...process.env, CALLBACK_TRACKER: tracker, CALLBACK_ADDITIONS: addsDir, CALLBACK_PDF_INDEX: pdfIndex },
@@ -910,7 +763,6 @@ try {
     rmSync(work, { recursive: true, force: true });
   }
 
-  // Dry-run should skip the sync
   const workDry = mkdtempSync(join(tmpdir(), 'cops-merge-pdf-sync-dry-'));
   try {
     const tracker = join(workDry, 'applications.md');
@@ -920,12 +772,10 @@ try {
     mkdirSync(addsDir, { recursive: true });
     writeFileSync(tracker, TRACKER_HEADER + seed);
     writeFileSync(pdfIndex, '# report\tpdf\thtml\tformat\tdate\n1\toutput/1.pdf\toutput/1.html\ta4\t2026-01-01\n');
-    // The PDF is on disk, so without --dry-run this row would flip. That makes
-    // the unchanged ❌ below a statement about dry-run and not about a missing file.
+    // The PDF is on disk, so only --dry-run can keep the ❌.
     mkdirSync(join(workDry, 'output'), { recursive: true });
     writeFileSync(join(workDry, 'output', '1.pdf'), '%PDF-1.4\n');
     
-    // Create a pending addition so the merge has something to "dry-run"
     writeFileSync(join(addsDir, '2-globex.tsv'), ADDITION_LABELS + '2\t2026-01-02\tGlobex\tEng\tEvaluated\t4.0/5\t❌\t[2](reports/2.md)\t\n');
     
     execFileSync(NODE, [join(ROOT, 'engine/merge-tracker.mjs'), '--dry-run'], {
@@ -943,12 +793,8 @@ try {
     rmSync(workDry, { recursive: true, force: true });
   }
 
-  // A manifest row outlives its file: generate-pdf.mjs evicts a row only on
-  // re-generation, so deleting output/*.pdf leaves every row standing.
-  // Each of merge-tracker's three readers of the manifest must treat that row
-  // as absent, or the flag it was corrected from comes straight back. Every
-  // case runs twice on the same fixture, once with the PDF on disk and once
-  // without, so the ❌ cannot pass because the manifest went unread.
+  // A manifest row can outlive its PDF. All three readers must ignore it then.
+  // Each case runs with and without the PDF, so ❌ cannot pass because the manifest went unread.
   const pdfCellOf = (trackerText, rowPrefix) => {
     const row = trackerText.split('\n').find((l) => l.startsWith(rowPrefix)) || '';
     return { row: row.trim(), pdf: (row.split('|')[7] || '').trim() };
@@ -978,7 +824,6 @@ try {
     }
   };
 
-  // Reader 1: the flag sync over existing rows.
   const goneRow = {
     rows: '| 7 | 2026-01-04 | Acme | Engineer | 4.2/5 | Evaluated | ❌ | [12](reports/012-acme-2026-01-04.md) | ok |\n',
     manifest: '012\toutput/cv-acme.pdf\toutput/cv-acme.html\tletter\t2026-01-04\n',
@@ -991,7 +836,6 @@ try {
     fail(`merge-tracker flag sync ignored the PDF on disk: with file "${goneRowPresent.row}", without "${goneRowAbsent.row}"`);
   }
 
-  // Reader 2: the new-row path, which sets the flag as an addition is merged.
   const goneAddition = {
     rows: '',
     manifest: '041\toutput/cv-umbrella.pdf\toutput/cv-umbrella.html\tletter\t2026-01-07\n',
@@ -1048,12 +892,7 @@ try {
   fail(`merge-tracker PDF-flag sync tests crashed: ${e.message}`);
 }
 
-// ── One-sided level + two-sided vocabulary ──────────────────────────
-// roleFuzzyMatch() used to merge two materially different same-employer roles
-// when they shared reordered qualifiers, each title had a unique token, and
-// only one side stated a level. Both rows below carry no posting URL and
-// different report/entry numbers, so the company + fuzzy-role tier decides —
-// asserting on the rows proves the fix where the bug lived.
+// Only one title states a level: the two are different roles.
 console.log('\nmerge-tracker.mjs — one-sided level keeps distinct roles apart');
 try {
   const ROLE_A = 'Front Desk Assistant (Summer Housing)';

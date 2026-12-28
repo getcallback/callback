@@ -1,60 +1,22 @@
 // @ts-check
 /** @typedef {import('./_types.js').Provider} Provider */
 
-// JazzHR provider — scrapes the public, server-rendered ApplyToJob career
-// page. Auto-detects from careers_url/api on any `*.applytojob.com` https
-// host. This is a single-company ATS adapter driven entirely from
-// `tracked_companies:` in portals.yml — there is no public directory of
-// ApplyToJob tenants to enumerate, so unlike greenhouse/lever/ashby
-// this provider is never wired into scan-ats-full.mjs's
-// reverse sweep.
+// JazzHR: the public career page `https://<tenant>.applytojob.com/apply`, one employer per entry. There is no list of
+// tenants, so scan-ats-full.mjs cannot search them all.
 //
-// Board resolution follows the same shape as engine/providers/breezy.mjs: only the hostname is trusted from config —
-// whatever path (or port) a `careers_url`/`api` happens to carry is
-// discarded, and the canonical board URL (`https://<hostname>/apply`) is
-// always rebuilt from the hostname alone. That sidesteps validating the
-// input path's shape entirely; a bare host, `/apply`, `/apply/`, a
-// non-default port, or even a stray deep path all resolve to the same
-// board.
-//
-// The board is one page with no pagination — every posting is in the
-// initial HTML. Title/URL/location come from the list markup; an opt-in
-// `jazzhr: { fetchDetails: true, detailLimit: N }` portal entry additionally
-// fetches each posting's own page (capped at `detailLimit`, default 25, max
-// 100) for its JSON-LD description and posted date.
-//
-// Card recognition tries the `list-group-item` wrapper first (title +
-// location together); a bare `/apply/` permalink-anchor pass then runs
-// unconditionally alongside it (title only, deduped against the wrapper
-// pass) — a markup redesign that renames or drops the wrapper still yields
-// real postings instead of reading as a healthy empty board, even when
-// only some cards on the page have migrated off it.
+// All postings are in the HTML of that one page, without a date.
 
-import { fetchTextWithRetry, sleep } from './_http.mjs';
+import { fetchTextWithRetry } from './_http.mjs';
 import { htmlToText } from './_html-to-text.mjs';
-import { toEpochMs } from './_dates.mjs';
-import { assertTrustedUrl } from './_safe-url.mjs';
+import { entryUrls } from './_safe-url.mjs';
 
 const HOST_RE = /^[a-z0-9][a-z0-9-]*\.applytojob\.com$/i;
-const MAX_JOBS = 1000; // generous cap; a single tenant's board is never this large
-const DETAIL_DEFAULT_LIMIT = 25;
-// Courtesy delay between back-to-back detail-page requests to the same
-// tenant: keeps the load low on a loop that can
-// fire up to 100 requests with no pacing.
-const DETAIL_FETCH_DELAY_MS = 200;
+const MAX_JOBS = 1000; // no single employer has this many
 
-/** Resolve the tenant origin (`https://<tenant>.applytojob.com`) from an
- * entry — honours an explicit `api:` URL, else `careers_url`. Mirrors
- * engine/providers/breezy.mjs: hostname is validated,
- * then the origin is rebuilt from it rather than carried through from the
- * input, so a port has nowhere to survive to — nothing to separately
- * check or reject. */
+/** `https://<tenant>.applytojob.com` for an entry. Only the host name comes from it, so a path or a port does no harm. */
 function resolveOrigin(entry) {
-  for (const raw of [entry?.api, entry?.careers_url]) {
-    if (typeof raw !== 'string' || !raw.trim()) continue;
-    let parsed;
-    try { parsed = new URL(raw.trim()); } catch { continue; }
-    if (parsed.protocol !== 'https:' || !HOST_RE.test(parsed.hostname)) continue;
+  for (const parsed of entryUrls(entry)) {
+    if (!HOST_RE.test(parsed.hostname)) continue;
     return `https://${parsed.hostname}`;
   }
   return null;
@@ -62,39 +24,11 @@ function resolveOrigin(entry) {
 
 const boardUrl = (origin) => `${origin}/apply`;
 
-const assertJazzHRUrl = (/** @type {string} */ url) => assertTrustedUrl(url, 'jazzhr', (host) => HOST_RE.test(host), '<tenant>.applytojob.com');
-
 function clean(value) {
   return htmlToText(typeof value === 'string' ? value : '').replace(/\s+/g, ' ').trim();
 }
 
-function parseJsonLd(html) {
-  const out = [];
-  for (const match of String(html).matchAll(/<script\b[^>]*type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi)) {
-    try {
-      const parsed = JSON.parse(match[1].trim());
-      if (Array.isArray(parsed)) out.push(...parsed);
-      else if (Array.isArray(parsed?.['@graph'])) out.push(...parsed['@graph']);
-      else out.push(parsed);
-    } catch { /* unrelated analytics JSON */ }
-  }
-  return out;
-}
-
-function locationText(location) {
-  const places = Array.isArray(location) ? location : [location];
-  for (const place of places) {
-    const address = place?.address || {};
-    const values = [address.addressLocality, address.addressRegion, address.addressCountry]
-      .filter((v) => typeof v === 'string' && v.trim());
-    if (values.length) return values.join(', ');
-  }
-  return '';
-}
-
-/** Matches a posting permalink anchor anywhere in the page — the one part of
- * a JazzHR board's markup a redesign is least likely to change, since it is
- * the URL shape the site itself needs for the apply flow to work. */
+/** A link to a posting. A new design is least likely to change it, because the apply form needs that URL. */
 const POSTING_LINK_RE = /<a\b[^>]*href=["']([^"']*\/apply\/[^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi;
 
 /** @param {string} href @param {URL} base */
@@ -119,8 +53,7 @@ export function parseJazzHRList(html, boardHref, companyName) {
     jobs.push({ title, url: url.href, company: companyName || '', location });
   };
 
-  // Primary: the list-group-item card wrapper carries both title and
-  // location together, so it is tried first when present.
+  // The card has the title and the place together.
   const cardRe = /<li\b[^>]*class=["'][^"']*list-group-item[^"']*["'][^>]*>([\s\S]*?)<\/li>/gi;
   for (const match of html.matchAll(cardRe)) {
     const card = match[1];
@@ -133,16 +66,8 @@ export function parseJazzHRList(html, boardHref, companyName) {
     if (jobs.length >= MAX_JOBS) break;
   }
 
-  // Fallback: `list-group-item` is a markup detail, not a JazzHR guarantee —
-  // a redesign that renames or drops that wrapper while keeping the /apply/
-  // permalink shape would otherwise read as a healthy empty board. Anchor
-  // directly on the posting link instead. Runs unconditionally, not only
-  // when the primary pass found nothing — a partial redesign (some cards
-  // still wrapped, some not) would otherwise silently drop the unwrapped
-  // postings with no signal at all, worse than losing all of them. `seen`
-  // (shared with the primary pass) makes this safe: a posting the primary
-  // pass already added is skipped here, so this only ever adds a title/url
-  // the primary pass missed, never a duplicate or a downgrade.
+  // Then every posting link outside a card, because a new design can drop the card for some postings or for all. `seen` keeps
+  // what the cards gave.
   for (const match of html.matchAll(POSTING_LINK_RE)) {
     const url = resolvePostingUrl(match[1], base);
     if (!url) continue;
@@ -150,44 +75,12 @@ export function parseJazzHRList(html, boardHref, companyName) {
     if (jobs.length >= MAX_JOBS) break;
   }
 
-  // Requires a real segment after `/apply/`, matching `resolvePostingUrl`'s
-  // own requirement — a bare `/apply/` href (JazzHR's own "back to listings"
-  // nav link, present even on a genuinely empty board) otherwise reads as
-  // evidence of an unparsed posting and throws a false alarm on a tenant
-  // with zero open positions.
+  // Something must follow `/apply/`: an empty board also links back to its own list.
   const POSTING_HREF_RE = /<a\b[^>]*href=["'][^"']*\/apply\/[^"']+["']/i;
   if (jobs.length === 0 && POSTING_HREF_RE.test(html)) {
     throw new Error('jazzhr: found ApplyToJob links but could not parse any posting cards');
   }
   return jobs;
-}
-
-/** @param {string} html @param {any} job */
-export function parseJazzHRDetail(html, job) {
-  const node = parseJsonLd(html).find((item) => item && (item['@type'] === 'JobPosting' || (Array.isArray(item['@type']) && item['@type'].includes('JobPosting'))));
-  if (!node) return job;
-  if (!job.title && typeof node.title === 'string') job.title = clean(node.title);
-  const description = clean(node.description);
-  if (description) job.description = description;
-  // Only overwrite from the detail page when the list value is empty or a
-  // literal "n/a" — the list page
-  // often carries a fuller location than the detail JSON-LD, so an
-  // unconditional overwrite silently downgrades it (e.g. "Berlin, Berlin,
-  // Germany" from the list to just "Berlin" from a detail page missing
-  // country), which matters because location_filter matches on this field.
-  if (!String(job.location || '').trim() || /^n\/?a$/i.test(String(job.location).trim())) {
-    const location = locationText(node.jobLocation);
-    if (location) job.location = location;
-  }
-  const postedAt = toEpochMs(node.datePosted);
-  if (postedAt !== undefined) job.postedAt = postedAt;
-  return job;
-}
-
-function config(entry) {
-  const cfg = entry?.jazzhr || {};
-  const limit = Number.isInteger(cfg.detailLimit) && cfg.detailLimit > 0 ? Math.min(cfg.detailLimit, 100) : DETAIL_DEFAULT_LIMIT;
-  return { fetchDetails: cfg.fetchDetails === true, detailLimit: limit };
 }
 
 /** @type {Provider} */
@@ -202,22 +95,7 @@ export default {
     if (!origin) throw new Error(`jazzhr: cannot derive public ApplyToJob board URL for ${entry.name}`);
     const board = boardUrl(origin);
     const html = await fetchTextWithRetry(ctx, board, { redirect: 'error', headers: { Accept: 'text/html' } });
-    const jobs = parseJazzHRList(html, board, entry.name);
-    const { fetchDetails, detailLimit } = config(entry);
-    const probing = Number.isInteger(ctx?.maxPages) && ctx.maxPages > 0;
-    if (fetchDetails && !probing) {
-      const targets = jobs.slice(0, detailLimit);
-      for (let i = 0; i < targets.length; i++) {
-        if (i > 0) await sleep(DETAIL_FETCH_DELAY_MS, ctx);
-        const job = targets[i];
-        try {
-          const detailUrl = assertJazzHRUrl(job.url);
-          const detail = await fetchTextWithRetry(ctx, detailUrl, { redirect: 'error', headers: { Accept: 'text/html' } });
-          parseJazzHRDetail(detail, job);
-        } catch { /* optional enrichment must not erase a valid list row */ }
-      }
-    }
-    return jobs;
+    return parseJazzHRList(html, board, entry.name);
   },
 };
 

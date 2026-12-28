@@ -1,19 +1,6 @@
-// engine/lib/hardened-chromium.mjs — the `chromium` every launch that loads
-// third-party pages imports, instead of Playwright's own.
-//
-// It is Playwright's chromium with one difference: launch() and
-// launchPersistentContext() send all of the browser's traffic through the
-// egress filter in engine/lib/egress-proxy.mjs, which checks every connection,
-// redirect hops included, against the provider layer's address list. A
-// page.route() guard cannot do that alone: it never sees a redirect hop.
-//
-// Swapping the import keeps every launch line, its options and its test doubles
-// as they were. Pages that render local files only
-// (generate-pdf.mjs) keep Playwright's chromium: they load nothing from the
-// network, and their file:// navigation does not go through a proxy anyway.
-//
-// Importing this module imports Playwright, so a caller that falls back when
-// Playwright is not installed still does: the import fails the same way.
+// Playwright's chromium for pages from the internet. All its traffic goes through egress-proxy.mjs, which
+// checks every connection; page.route() alone never sees where a redirect goes. generate-pdf.mjs prints
+// local files and uses the plain one. Without Playwright this import fails in the same way.
 
 import { chromium as playwrightChromium } from 'playwright';
 import { egressLaunchOptions } from './egress-proxy.mjs';

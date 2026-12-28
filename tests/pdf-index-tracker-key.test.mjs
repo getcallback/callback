@@ -1,17 +1,5 @@
-// tests/pdf-index-tracker-key.test.mjs — every core reader of data/pdf-index.tsv
-// handles a `tracker:<#>` row, the key attach-pdf.mjs writes for a tracker row
-// with no report.
-//
-// Such a row must never be read as report <#>: report numbers and tracker
-// numbers are different counters, so in the fixture report 2 belongs to tracker
-// row #1 while tracker row #2 has no report and an attached CV. Readers:
-//   - merge-tracker.mjs, sync-pdf-flags.mjs: livePdfIndex(parsePdfIndex());
-//     sync-pdf-flags.mjs also runs end to end below
-//   - outcome.mjs: parsePdfIndex() by report number, then the pdf column by path
-//   - generate-pdf.mjs, merge-tracker.mjs re-key: applyManifestRow()
-// The web readers are covered in web/tests/lib/pdf-index-tracker-key.test.mjs.
-//
-// Run:  node --test tests/pdf-index-tracker-key.test.mjs
+// A `tracker:<#>` row in data/pdf-index.tsv (a CV on a row with no report) must never be
+// read as report <#>: they are different counters.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -30,8 +18,7 @@ const ATTACHED = 'output/larkspur-analytics-cv-jane-doe-2026-05-12.pdf';
 const REPORT_ROW = `002\t${GENERATED}\toutput/cv-jane-doe-002-northwind-2026-06-01.html\ta4\t2026-06-01\tcv`;
 const ATTACHED_ROW = `tracker:2\t${ATTACHED}\t\t\t2026-05-12\tcv`;
 const HEADER = '# report\tpdf\thtml\tformat\tdate\tkind - written by generate-pdf.mjs, do not edit';
-// Both orders: a reader that took `tracker:2` for report 2 would let whichever
-// row it keeps (first or last) win.
+// Both orders, so neither "first wins" nor "last wins" can pass.
 const INDEXES = {
   'attached row last': [HEADER, REPORT_ROW, ATTACHED_ROW, ''].join('\n'),
   'attached row first': [HEADER, ATTACHED_ROW, REPORT_ROW, ''].join('\n'),
@@ -97,7 +84,6 @@ for (const [order, index] of Object.entries(INDEXES)) {
       assert.equal(result.status, 0, result.stderr);
       const lines = readFileSync(join(root, 'data', 'applications.md'), 'utf-8').split('\n');
       assert.match(lines.find((line) => line.includes('Northwind')), /\|\s*✅\s*\|\s*\[2\]/);
-      // Tracker row #2 has no report, so this report-keyed sync leaves its flag alone.
       assert.match(lines.find((line) => line.includes('Larkspur')), /\|\s*❌\s*\|\s*—/);
     } finally {
       cleanup();

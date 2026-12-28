@@ -1,21 +1,6 @@
-// tests/reserve-report-num-concurrency.test.mjs: two reservations of four numbers
-// that contend for the tracker lock get disjoint, contiguous ranges.
-//
-// This case lived in test-all.mjs as two spawns left to race on their own,
-// with one retry on an overlap. Nothing showed the two had met at the lock,
-// and a real overlap passed whenever the retry happened not to collide.
-//
-// Here the test holds the tracker lock itself, so neither child can reach the
-// critical section until it lets go. Each child runs with the test-only
-// CALLBACK_TRACKER_TEST_LOCK_WAIT_MARKER hook (tracker-utils.mjs), which
-// writes a marker once that child has found the lock held. The lock is
-// released only after both markers exist: from then on the two children race
-// each other for it. The first in gets 001-004 and the second 005-008, every
-// run. An overlap fails outright; there is no retry.
-//
-// A reservation that scanned occupancy before taking the lock would scan an
-// empty directory in both children, which is the race this pins: the
-// sentinel's O_EXCL create then has to catch it.
+// Two reservations of four numbers must get disjoint ranges. The test holds the tracker lock
+// until both children wait on it (CALLBACK_TRACKER_TEST_LOCK_WAIT_MARKER), so they really
+// race, and there is no retry.
 import { pass, fail, rmSync, ROOT, NODE } from './helpers.mjs';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -27,14 +12,12 @@ import { waitForContentionMarker } from './helpers/tracker-contention-marker.mjs
 
 const RESERVE = `import { reserveReportNumbers } from ${JSON.stringify(pathToFileURL(join(ROOT, 'engine/reserve-report-num.mjs')).href)};
 console.log((await reserveReportNumbers(4)).join(' '));`;
-// How long the harness waits for a child to start or finish: machine speed,
-// not a value under test.
+// Machine speed, not a value under test.
 const HARNESS_WAIT_MS = 10_000;
 
 const dir = mkdtempSync(join(tmpdir(), 'callback-reserve-conc-'));
 const tracker = join(dir, 'applications.md');
-// trackerLockDirFor honors CALLBACK_TRACKER_LOCK only under tmpdir() and
-// with this prefix; any other name sends the children to the hashed default.
+// CALLBACK_TRACKER_LOCK is honoured only under tmpdir() and with this prefix.
 const lockDir = join(dir, 'callback-merge-tracker-reserve-conc.lock');
 writeFileSync(tracker, '# Applications Tracker\n\n'
   + '| # | Date | Company | Role | Score | Status | PDF | Report | Notes |\n'

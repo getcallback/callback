@@ -1,14 +1,7 @@
 /**
- * blank-unknown.mjs — drop drafted answers the profile does not state.
- *
- * The planner is told to leave sponsorship, salary, and demographic questions
- * blank. It still returns a guess, and the fill posts any non-empty string.
- * This gate runs on the draft and again on the fill body. A value stays only
- * when the profile states that fact, or when the person edited the field.
- *
- * A question addressed to an AI filling the form has no profile
- * answer at all: on the fill body it keeps a value only when the person
- * edited the field, so a planner draft never reaches the form through it.
+ * Drops drafted answers the profile does not state. The planner is told to leave those blank and still returns a guess, so this
+ * runs on the draft and again on the fill body. A value stays only when the profile states it or the person edited the field.
+ * A question addressed to an AI has no answer in a profile, so there only an edit counts.
  */
 import fs from "node:fs";
 import { readPay } from "../money.mjs";
@@ -28,8 +21,7 @@ export function readApplyProfile(root) {
     const doc = loadYaml(fs.readFileSync(file, "utf8"));
     return doc && typeof doc === "object" ? /** @type {Record<string, unknown>} */ (doc) : {};
   } catch (err) {
-    // A missing profile states nothing. A broken or unreadable one must not
-    // look the same, or every stated answer is blanked with no reason.
+    // A missing profile states nothing. A broken one must not look the same, or every answer is blanked with no reason.
     if (/** @type {NodeJS.ErrnoException} */ (err)?.code === "ENOENT") return {};
     const message = err instanceof Error ? err.message : "could not read the profile";
     throw new Error(`${file}: ${message}`);
@@ -46,7 +38,7 @@ const ASKS_YEARS = [
   /\bhave you\b.*\bfor (?:[a-z]+ ){0,3}\d+ ?\+? ?(?:years?|yrs?)\b/,
 ];
 const LIVED = /\b(?:liv(?:e|ed|ing)|resid\w*|address)\b/;
-/** The words that ask for all their years and nothing else. One other word, such as "Kubernetes", "managing" or "relevant", asks about a part of them, and there all their years are a false number. */
+/** The words that ask for all their years. Any other word, such as "Kubernetes" or "relevant", asks about a part of them, and there all their years are a false number. */
 const ALL_YEARS = "how many much long number no of total overall altogether combined all in years year yrs yr yoe experience exp work working worked been professional professionally what s is are your the a do you have had so far to date currently please enter state provide specify mention indicate select choose required optional numbers digits";
 const asksYears = (q, options) => (ASKS_YEARS.some((way) => way.test(q)) && !LIVED.test(q)) || (/\b(?:experience|exp)\b/.test(q) && options.some((option) => /\d.*\b(?:years?|yrs?)\b/i.test(option)));
 

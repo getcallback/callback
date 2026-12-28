@@ -16,11 +16,7 @@ try {
   } = await import(pathToFileURL(join(ROOT, 'engine/upskill.mjs')).href);
   const { extractSkills } = await import(pathToFileURL(join(ROOT, 'engine/skill-extract.mjs')).href);
 
-  // ── yamlValueText ─────────────────────────────────────────────────────────
-  // The bug this exists for: a skill named in a YAML COMMENT must not become a
-  // known skill, because known skills are SUPPRESSED from the gap map. The
-  // comment forms below are ordinary config hygiene, and two of them say the
-  // user does NOT have the thing.
+  // A skill named in a YAML comment must not become a known skill: known skills are left out of the gap map.
   const commented = yamlValueText([
     '# not using Kubernetes anymore, moved to ECS',
     '# considering a Snowflake migration in 2027',
@@ -33,26 +29,20 @@ try {
     fail(`yamlValueText comment handling => ${JSON.stringify(commented)}`);
   }
 
-  // A `#` inside a quoted string is data, not a comment — the reason this parses
-  // YAML instead of stripping with a regex.
   const hashInString = yamlValueText('note: "C# and F# on .NET"');
   if (hashInString.includes('C# and F# on .NET')) pass('yamlValueText keeps a "#" that lives inside a quoted string');
   else fail(`yamlValueText quoted-hash => ${JSON.stringify(hashInString)}`);
 
-  // Keys count as text: `skills: {Python: expert}` puts the skill in key position.
   const keyPosition = yamlValueText('skills:\n  Terraform: expert\n');
   if (keyPosition.includes('Terraform')) pass('yamlValueText emits mapping KEYS, not just values');
   else fail(`yamlValueText key position => ${JSON.stringify(keyPosition)}`);
 
-  // Unparseable YAML falls back to raw text — degrade to over-eager suppression,
-  // never to "no known skills", which would flood the map with false gaps.
+  // Unreadable YAML falls back to raw text, never to "no known skills", which would invent gaps.
   const broken = 'this: [is: not: valid: yaml\n  - Kubernetes';
   if (yamlValueText(broken) === broken) pass('yamlValueText falls back to raw text on a YAML parse error');
   else fail('yamlValueText should return the raw text when yamlLoad throws');
 
-  // The fixture has to actually be cyclic, or the walk assertion below proves
-  // nothing. Assert the loop on a SINGLE load: two loads build two independent
-  // object trees, so a cross-load identity check could never hold.
+  // The fixture must really be cyclic. Checked on one load: two loads share no objects.
   {
     const cyclicDoc = yamlLoad('root: &a\n  name: Python\n  self: *a\n');
     if (cyclicDoc?.root?.self === cyclicDoc?.root) {
@@ -62,8 +52,7 @@ try {
     }
   }
 
-  // A cyclic anchor/alias graph must terminate, not RangeError the whole run.
-  // The try//catch around yamlLoad cannot help — the throw would happen in the walk.
+  // A cycle must end. The try around yamlLoad would not catch it: the walk would throw.
   try {
     const cyclic = yamlValueText('root: &a\n  self: *a\n  skill: Kafka\n');
     if (cyclic.includes('Kafka')) {
@@ -84,9 +73,6 @@ try {
     fail('yamlValueText should return "" for empty/null/undefined');
   }
 
-  // ── stripMarkdownComments ─────────────────────────────────────────────────
-  // cv.md ships from a template full of <!-- guidance -->, and users leave notes
-  // in the same form.
   const md = stripMarkdownComments('# CV\n<!-- removed the CISSP line, was never accurate -->\nPython, AWS\n');
   if (!md.includes('CISSP') && md.includes('Python') && md.includes('AWS')) {
     pass('stripMarkdownComments removes <!-- ... --> guidance and keeps real content');
@@ -101,8 +87,6 @@ try {
     fail(`stripMarkdownComments multi-block => ${JSON.stringify(multi)}`);
   }
 
-  // The replacement is a NEWLINE, not '': `<!-- x -->` between two skills must
-  // not fuse them into one token for the extractor downstream.
   if (stripMarkdownComments('Go<!-- note -->Rust').trim().split('\n').length === 2) {
     pass('stripMarkdownComments replaces a comment with a newline, so neighbours cannot fuse');
   } else {
@@ -115,8 +99,6 @@ try {
     fail('stripMarkdownComments should return "" for null/undefined');
   }
 
-  // ── knownSkillsText ───────────────────────────────────────────────────────
-  // One definition, so the aggregate and targeted paths cannot drift.
   const known = knownSkillsText(
     '# CV\n<!-- dropped Kubernetes in 2025 -->\nPython\n',
     '# considering Snowflake\nskills:\n  - Terraform\n',
@@ -128,10 +110,7 @@ try {
     fail(`knownSkillsText => ${JSON.stringify(known)}`);
   }
 
-  // The same composition asserted through the extractor the CLI actually uses:
-  // what reaches the known set is what suppresses gaps downstream. `leaked` is
-  // the baseline — if raw concatenation stopped leaking, the fixture would be
-  // asserting nothing and this block would go green for the wrong reason.
+  // `leaked` is the baseline: the fixture must leak when text is only joined.
   {
     const profile = [
       'candidate:',
@@ -158,8 +137,6 @@ try {
       fail(`known-skills composition => leaked=${ghosts.join(',')} dropped=${reals.join(',')}`);
     }
 
-    // A skill in KEY position stays known — dropping keys would narrow what
-    // counts as known, a different behaviour change than removing comments.
     if (extractSkills(yamlValueText('skills:\n  Python: expert\n')).has('Python')) {
       pass('a skill in KEY position survives into the known set');
     } else {
@@ -167,10 +144,7 @@ try {
     }
   }
 
-  // ── aggregateGaps ─────────────────────────────────────────────────────────
   {
-    // Weighting is (5.0 − score) per report, counted once per report regardless
-    // of how many times a report repeats the skill.
     const { gaps } = aggregateGaps(
       [
         { num: 3, score: 2.0, gapText: 'Kubernetes Kubernetes Kubernetes' },
@@ -187,8 +161,6 @@ try {
   }
 
   {
-    // Known-skill suppression must be canonical-to-canonical: "Java" in the CV
-    // must not swallow a "JavaScript" gap.
     const { gaps, excludedAsKnown } = aggregateGaps(
       [{ num: 1, score: 2.0, gapText: 'Missing JavaScript and Kubernetes' }],
       new Set(['Java', 'Kubernetes']),
@@ -203,8 +175,7 @@ try {
   }
 
   {
-    // Tiers are fixed, explainable thresholds over the low-fit share — not
-    // quantiles, which are noise at N=5.
+    // Fixed thresholds, not quantiles, which are noise for five reports.
     const { gaps, totalLowFit } = aggregateGaps([
       { num: 10, score: 2.0, gapText: 'Terraform' },
       { num: 11, score: 2.5, gapText: 'Terraform' },

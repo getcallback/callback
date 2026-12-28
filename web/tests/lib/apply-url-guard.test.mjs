@@ -1,9 +1,4 @@
-// Tests for the Apply session SSRF guard. POST /api/apply/session used to
-// Playwright-open whatever http(s) URL the client sent; this pins the shared
-// liveness-browser.mjs guard (rejectPrivateOrInvalid + validateUrlSecurity)
-// in front of that, including redirect hops. No real browser, no network.
-//
-// Run:  node --test tests/lib/apply-url-guard.test.mjs
+// The Apply window opens no private address, redirects included. No real browser and no network.
 
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";

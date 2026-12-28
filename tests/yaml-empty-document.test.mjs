@@ -1,15 +1,10 @@
-// tests/yaml-empty-document.test.mjs — a config file holding only comments is
-// an empty config, not a parse error.
-//
-// js-yaml 5 throws "expected a document, but the input is empty" for empty and
-// comment-only text, where js-yaml 4 returned undefined. Web Explore writes a
-// comment-only portals.yml when no filters are set, so every first-run Explore
-// died in scan-ats-full.mjs before reaching a board.
+// js-yaml 5 throws on an empty or comment-only document, and web Explore writes a
+// comment-only portals.yml.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -48,7 +43,7 @@ test('scan-ats-full sweeps with a comment-only portals.yml', (t) => {
   const dir = sandbox(t);
   writeFileSync(join(dir, 'portals.yml'), COMMENT_ONLY);
   mkdirSync(join(dir, 'data', 'cache', 'ats-companies'), { recursive: true });
-  // An empty cached directory means no board is fetched, so the run stays offline.
+  // An empty cached directory keeps the run offline.
   writeFileSync(join(dir, 'data', 'cache', 'ats-companies', 'greenhouse.json'), '[]');
   const result = spawnSync(process.execPath, [join(ROOT, 'engine/scan-ats-full.mjs'), '--ats', 'greenhouse', '--dry-run', '--json'], {
     cwd: dir,
@@ -61,40 +56,33 @@ test('scan-ats-full sweeps with a comment-only portals.yml', (t) => {
   assert.equal(result.status, 0, describeSpawn(result));
 });
 
-// Tests parse their own fixtures and may call js-yaml directly. Everything that
-// reads a user file goes through loadYaml.
 const DIRECT_LOAD = [
   /\byaml\.load\b/,
   /\{[^}]*\bload\b[^}]*\}\s*(?:from\s*|=\s*await\s+import\(\s*)['"]js-yaml['"]/,
 ];
 
 // The core helper and the web's copy of it (Turbopack cannot import outside
-// web/) are the only callers of js-yaml's load. An install may ship no web/ at
-// all; a web/ without the copy fails both tests below.
-const HAS_WEB = existsSync(join(ROOT, 'web', 'src'));
+// web/) are the only callers of js-yaml's load.
 const WEB_HELPER = 'web/src/lib/core/yaml-document.mjs';
-const LOAD_YAML_HELPERS = HAS_WEB ? ['engine/lib/yaml-document.mjs', WEB_HELPER] : ['engine/lib/yaml-document.mjs'];
 
 test('no shipped script calls js-yaml load directly', () => {
   const tracked = execFileSync('git', ['-C', ROOT, 'ls-files', '-z', '--', '*.mjs', '*.js', '*.ts', '*.tsx'], { encoding: 'utf8' })
     .split('\0')
     .filter((p) => p && !p.startsWith('tests/') && !p.startsWith('web/tests/') && p !== 'tests/test-all.mjs');
-  if (HAS_WEB) assert.ok(tracked.filter((p) => p.startsWith('web/src/')).length > 100, 'web/src is not in the scan');
+  assert.ok(tracked.filter((p) => p.startsWith('web/src/')).length > 100, 'web/src is not in the scan');
   const callers = tracked.filter((p) => {
     const text = readFileSync(join(ROOT, p), 'utf8');
     return DIRECT_LOAD.some((re) => re.test(text));
   });
-  assert.deepEqual(callers.sort(), [...LOAD_YAML_HELPERS].sort());
+  assert.deepEqual(callers.sort(), ['engine/lib/yaml-document.mjs', WEB_HELPER]);
 });
 
-test("the web's loadYaml matches the core helper", { skip: !HAS_WEB && 'no web/ in this checkout' }, async () => {
-  assert.ok(existsSync(join(ROOT, WEB_HELPER)), `${WEB_HELPER} is missing`);
+test("the web's loadYaml matches the core helper", async () => {
   const web = await import(pathToFileURL(join(ROOT, WEB_HELPER)).href);
   for (const text of ['', '\n\n', COMMENT_ONLY, '﻿# only a comment\n', '# one\r\n# two\r\n', '# one\r# two\r', '# note\rspend_tier: economy\r', 'spend_tier: economy\n', '- a\n- b\n', 'applied: 2026-09-01\n']) {
     assert.deepEqual(web.loadYaml(text), loadYaml(text), JSON.stringify(text));
   }
   assert.deepEqual(web.loadYaml('applied: 2026-09-01\n', { schema: yaml.JSON_SCHEMA }), { applied: '2026-09-01' });
-  // web/ may resolve its own js-yaml copy, whose YAMLException is a different class.
   assert.throws(() => web.loadYaml('title_filter: [unclosed\n'), { name: 'YAMLException' });
 });
 
@@ -109,4 +97,12 @@ test('the direct-load detector matches every import form in use', () => {
     assert.ok(DIRECT_LOAD.some((re) => re.test(line)), line);
   }
   assert.ok(!DIRECT_LOAD.some((re) => re.test("import { dump } from 'js-yaml';")));
+});
+
+// GHSA-52cp-r559-cp3m was fixed in js-yaml 4.3.0 and GHSA-5p4m-2wfm-xmqj in 4.3.1.
+test('each package file asks for js-yaml 5, so none allows a version with these holes', () => {
+  for (const file of ['package.json', 'web/package.json']) {
+    const range = JSON.parse(readFileSync(join(ROOT, file), 'utf8')).dependencies['js-yaml'];
+    assert.ok(/^\^(\d+)\.\d+\.\d+$/.exec(range)?.[1] >= 5, `${file}: ${range}`);
+  }
 });

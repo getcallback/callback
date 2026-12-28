@@ -1,13 +1,4 @@
-// tests/text-key-combining-marks.test.mjs — normalizeTextKey must not delete combining marks.
-//
-// Stripping everything but letters and numbers reads as correct for Latin names,
-// whose accents are part of the letter, and breaks the rest:
-//
-//     José Ltd        ->  joséltd      (fine)
-//     कंपनी लिमिटेड  ->  कपनलमटड     (every vowel sign gone)
-//     บริษัท          ->  บรษท         (Thai for "company")
-//
-// Two Hindi employers that differ only in vowel signs would then be one company.
+// normalizeTextKey must keep combining marks: without them, Hindi and Thai employers would merge.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -40,14 +31,11 @@ test('Latin punctuation and case folding are unchanged', () => {
 });
 
 test('Żubr and Zubr stay distinct', () => {
-  // normalizeTextKey refuses NFD for this reason, and it is the trap an
-  // "obvious" fix falls into: decompose, strip marks, recompose looks
-  // equivalent and collapses Polish, Lithuanian and Maltese distinctions.
+  // Decompose, strip and recompose would merge Polish, Lithuanian and Maltese letters.
   assert.notEqual(normalizeTextKey('Żubr'), normalizeTextKey('Zubr'));
   assert.notEqual(normalizeTextKey('Ġenerali'), normalizeTextKey('Generali'));
 });
 
 test('İstanbul and Istanbul still key together', () => {
-  // Lowercasing a Turkish dotted İ leaves a U+0307 behind, which is stripped on purpose.
   assert.equal(normalizeTextKey('İstanbul Tekstil'), normalizeTextKey('Istanbul Tekstil'));
 });

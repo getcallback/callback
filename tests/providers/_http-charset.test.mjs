@@ -1,9 +1,5 @@
-// tests/providers/_http-charset.test.mjs — fetchText decodes a page served in
-// a legacy single-byte encoding when the provider names it (opts.charset).
-//
-// Without it the body is decoded as UTF-8, and every byte above 0x7F in an
-// ISO-8859-1 page becomes U+FFFD: "Técnico" reads "T�cnico", with no way back.
-// net-empregos.com serves its pages that way.
+// fetchText decodes a legacy single byte page when the provider names opts.charset; read as UTF-8, its accents
+// are lost (net-empregos.com).
 import { createServer } from 'node:http';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -16,12 +12,10 @@ console.log('\nProvider — _http charset');
 const { fetchText } = await import(pathToFileURL(join(ROOT, 'engine/providers/_http.mjs')).href);
 const { withHttpCache } = await import(pathToFileURL(join(ROOT, 'engine/providers/_http-cache.mjs')).href);
 
-// "Técnico – Ação" in windows-1252: é = E9, en dash = 96, ç = E7, ã = E3.
 const LATIN = Buffer.from([0x54, 0xe9, 0x63, 0x6e, 0x69, 0x63, 0x6f, 0x20, 0x96, 0x20, 0x41, 0xe7, 0xe3, 0x6f]);
 const EXPECTED = 'Técnico – Ação';
 
-// Every byte from 0x80 to 0x9F, and the WHATWG windows-1252 code point for
-// each. Node 22.13 and later decode these as C1 controls (nodejs/node#59515).
+// Node 22.13 and later decode 0x80-0x9F as C1 controls (nodejs/node#59515).
 const C1 = Buffer.from(Array.from({ length: 32 }, (_, i) => 0x80 + i));
 const C1_EXPECTED = String.fromCodePoint(
   0x20ac, 0x81, 0x201a, 0x192, 0x201e, 0x2026, 0x2020, 0x2021, 0x2c6, 0x2030, 0x160, 0x2039, 0x152, 0x8d, 0x17d, 0x8f,
@@ -74,8 +68,6 @@ try {
     else fail(`fetchText unknown charset: ${err?.name} ${err?.message}, requests ${hits - before}`);
   }
 
-  // The cache keys a body by its charset too: the same URL read as UTF-8 and
-  // then as windows-1252 must not hand back the first decode.
   const dir = mkdtempSync(join(tmpdir(), 'callback-charset-'));
   const [utf8, latin] = await via(() => withHttpCache({ dir, ttlMs: 60_000, write: true }, async () => [
     await fetchText(`${base}/cached`),
@@ -84,8 +76,7 @@ try {
   if (utf8.includes('�') && latin === EXPECTED) pass('the HTTP cache keeps a windows-1252 read apart from a UTF-8 read of the same URL');
   else fail(`cache mixed charsets: ${JSON.stringify([utf8, latin])}`);
 
-  // A charset must not read as the end of a POST body: body "x" decoded as
-  // windows-1252 and body "x\nwindows-1252" decoded as UTF-8 are two requests.
+  // The charset must not run into the POST body in the cache key.
   const postDir = mkdtempSync(join(tmpdir(), 'callback-charset-post-'));
   const postsBefore = hits;
   const [named, lookalike] = await via(() => withHttpCache({ dir: postDir, ttlMs: 60_000, write: true }, async () => [

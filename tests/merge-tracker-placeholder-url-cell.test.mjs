@@ -1,7 +1,4 @@
-// tests/merge-tracker-placeholder-url-cell.test.mjs — a URL cell holding a
-// placeholder names no posting, so a row's report still decides which posting
-// it is. Read as a URL, the placeholder hid the report and let a different
-// requisition fold into an Applied row.
+// A placeholder in the URL cell names no posting, so the report still decides which posting the row is.
 import { pass, fail } from './helpers.mjs';
 import assert from 'node:assert';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
@@ -43,8 +40,6 @@ function merge(env, url, role = 'Solutions Engineer') {
     CALLBACK_ROOT: env.base,
     CALLBACK_TRACKER: env.tracker,
     CALLBACK_ADDITIONS: env.addDir,
-    // Blanked so the child falls back to this fixture: merge-tracker reads the
-    // PDF manifest on every run and can re-key a row in it.
     CALLBACK_FOLLOWUPS: '',
     CALLBACK_REPORTS_DIR: '',
     CALLBACK_PDF_INDEX: '',
@@ -60,7 +55,6 @@ function rows(env) {
     .map((c) => ({ num: c[1], score: c[5], status: c[6], notes: c[9] }));
 }
 
-// The control: this is what the guard does today, and what a placeholder must match.
 for (const [label, cell] of PLACEHOLDERS) {
   ok(`${label}: another posting with the same title gets its own row`, () => {
     const env = setup(cell, APPLIED_TO);
@@ -84,9 +78,6 @@ for (const [label, cell] of PLACEHOLDERS) {
   });
 }
 
-// The exact URL match reads a row's posting the way the guards do. Reading the
-// cell alone, it missed a row whose posting only its report names, and the
-// re-evaluation fell through to the title tiers.
 for (const [label, cell] of PLACEHOLDERS) {
   ok(`${label}: a re-evaluation under a new title still finds its row by the report's URL`, () => {
     const env = setup(cell, APPLIED_TO);

@@ -1,36 +1,11 @@
 #!/usr/bin/env node
 
-// Deterministic HTML CV renderer.
+// Builds the HTML of a CV: a small JSON file from Claude goes into the template (templates/cv-template.html, or another
+// design). The tags, classes and escaping are all here, so Claude writes only the words. generate-pdf.mjs makes the PDF.
 //
-// The agent reads cv.md + config/profile.yml, tailors the content, and writes a
-// compact JSON payload. This script merges that payload into the resolved CV
-// template (default templates/cv-template.html; pass the path of another
-// design to use that one) — it owns every
-// tag, class, and the HTML escaping,
-// so the model never has to emit the full document. That moves the PDF step's
-// output tokens from full HTML markup down to the structured JSON payload while
-// producing byte-for-byte the same ATS-safe template the agent fills today.
-//
-// The script does NOT parse cv.md / YAML: the authoritative read of the source
-// files stays in the agent.
-// generate-pdf.mjs remains the single PDF renderer and is unchanged.
-//
-// Section HTML partials:
-//   A template pack can ship a sections/ directory alongside the main template
-//   file (e.g. templates/sections/ for the built-in templates). When a partial
-//   file exists for a section (e.g. sections/experience.html), the builder uses
-//   that file's markup instead of the hard-coded tag structure. Partials follow
-//   the same {{PLACEHOLDER}} convention used by the main template but carry
-//   entry-level field names (COMPANY, PERIOD, ROLE, etc.). When no partial file
-//   is found the built-in fallback builder is used, preserving full backward
-//   compatibility.
-//
-// Section completeness:
-//   A template's manifest may declare the sections it owns (`sections: all`,
-//   or a list — see engine/lib/template-manifest.mjs). A declared section
-//   never falls back: a missing, malformed, or empty partial fails the render
-//   with the file named. Templates that declare nothing keep the silent
-//   fallback above.
+// A design can bring its own markup for a section in a sections/ folder beside the template (sections/experience.html).
+// Without such a file the built-in markup is used. But a section that the template's manifest declares
+// (lib/template-manifest.mjs) never falls back: a missing or broken file stops the build.
 
 import { readFile, writeFile, stat, mkdir } from 'fs/promises';
 import { existsSync, readFileSync, realpathSync } from 'fs';
@@ -77,19 +52,9 @@ const DEFAULT_SECTION_TITLES = {
   skills: 'Skills',
 };
 
-// Escape user text for HTML text/attribute context. Covers the five characters
-// that change meaning in markup so tailored bullets containing &, <, >, quotes
-// (e.g. "R&D", "scaled 10x < budget", 'the "north star" metric') render as
-// literal text instead of breaking the document or injecting tags.
-//
-// Braces too, so candidate text in a filled section is distinct from template
-// syntax. A bullet quoting {{ .Values.x }} renders literally and cannot
-// become a substitution or an unresolved placeholder.
+// Braces too: a bullet that quotes {{ .Values.x }} must not become a placeholder.
 function escapeHtml(text) {
-  // Blank out only truly absent/structural values. A number or boolean scalar
-  // (e.g. a payload with `year: 2024` instead of `"2024"`) must render its value,
-  // not vanish: the old `typeof text !== 'string' → ''` guard silently dropped
-  // numeric years/dates from the CV while `present` stayed true.
+  // Only a missing value or an object is blank. A number, like `year: 2024`, must show.
   if (text === null || text === undefined || typeof text === 'object') return '';
   return String(text)
     .replace(/&/g, '&amp;')
@@ -101,24 +66,18 @@ function escapeHtml(text) {
     .replace(/\}/g, '&#125;');
 }
 
-// Normalize a URL: only allow the schemes the template's contact row uses,
-// coerce bare emails/domains, and drop javascript:/data: and other
-// script-bearing schemes. Returns '' when the URL is rejected.
+// Allows only the schemes of the contact row, completes a bare email or domain, and gives '' for the rest (javascript:).
 function normalizeUrl(url) {
   if (typeof url !== 'string') return '';
   url = url.trim();
   if (!url) return '';
-  // A URL cannot carry a control character. A line break inside the href writes
-  // a multi-line <a …> tag, and the fact gate's tag strip is line-based on
-  // purpose ([>\n]*), so the anchor markup stays in the text it compares with
-  // the sources and rejects a title that is in fact sourced.
+  // A line break in the href would split the tag, and the fact check in generate-pdf.mjs takes out tags line by line.
   if (/[\u0000-\u001f\u007f]/.test(url)) return '';
   const allowedSchemes = ['mailto:', 'tel:', 'http:', 'https:'];
   const lower = url.toLowerCase();
   const hasScheme = allowedSchemes.some(s => lower.startsWith(s));
   if (!hasScheme) {
     if (/^[a-z][a-z0-9+.-]*:/i.test(url)) {
-      // An explicit but disallowed scheme (javascript:, data:, …) — reject it.
       return '';
     }
     if (url.includes('@') && !url.includes('/')) {
@@ -130,7 +89,6 @@ function normalizeUrl(url) {
   return url;
 }
 
-// normalizeUrl(), HTML-escaped for an href attribute.
 function sanitizeUrl(url) {
   return escapeHtml(normalizeUrl(url));
 }
@@ -143,9 +101,8 @@ function sanitizeImageSrc(src) {
   return '';
 }
 
-// The payload is written by the tailoring model from an untrusted posting, so a
-// local photo path is honoured only when it is the one the user set in
-// config/profile.yml. data: and http(s) URLs carry no local read.
+// Claude writes the payload after it read an untrusted posting, so a photo on this computer is read only when its path is
+// the one in config/profile.yml.
 function profilePhotoValue() {
   try {
     const doc = loadYaml(readFileSync(PROFILE_PATH, 'utf-8'));
@@ -156,14 +113,7 @@ function profilePhotoValue() {
   }
 }
 
-// A relative candidate.photo comes from config/profile.yml, a user-layer file,
-// so it is read from the data root, where that file and the user's other files
-// live. It used to resolve against this script's directory, so with the user
-// layer moved out of the checkout (CALLBACK_ROOT, CALLBACK_DATA_DIR or a
-// .callback-data marker) the photo sitting next to the profile was never
-// found and the build failed. The checkout stays as a fallback, so a photo kept
-// there by an install that moved its data root still resolves. Without a data
-// root override the two are the same directory.
+// Beside the profile first, then in the program's own folder, for a photo that stayed there when the data moved.
 function resolveProfileRelative(photo) {
   const fromDataRoot = resolve(DATA_ROOT, photo);
   if (existsSync(fromDataRoot)) return fromDataRoot;
@@ -230,9 +180,8 @@ function joinItems(items) {
   return typeof items === 'string' ? items : '';
 }
 
-// A token starts at {{ and ends at }} outside any balanced inner braces.
-// If inner braces are unbalanced, still report the token through the first
-// closing pair. Empty tokens also need to be reported.
+// A token goes from {{ to the }} outside inner braces. With unbalanced braces it ends at the first }}. An empty token
+// counts too: it must be reported.
 function* templateTokens(source) {
   let start = source.indexOf('{{');
   while (start !== -1) {
@@ -268,68 +217,31 @@ function fillTemplateTokens(source, fields) {
   return out + source.slice(offset);
 }
 
-// ── Section partials ────────────────────────────────────────────────
+// The file of a section:
 //
-// Resolve the sections/ directory co-located with a given template file.
-// For "templates/cv-template.html" this is "templates/sections/".
-// For a pack at "templates/one-page/cv-template.one-page.html" it is
-// "templates/one-page/sections/". A section with no file there falls back to
-// the built-in builder.
+//   <!--ENTRY--> the markup of one entry, with {{PLACEHOLDER}} fields <!--/ENTRY-->
 //
-// Partial file format (v2 — ENTRY zone):
-//   The file is split into two zones:
-//
-//   1. Documentation zone (before <!--ENTRY--> and after <!--/ENTRY-->):
-//      Free-form HTML comments or text. Completely ignored by the parser.
-//
-//   2. Entry zone (inside <!--ENTRY-->...<!--/ENTRY-->):
-//      Contains the per-entry HTML template. {{PLACEHOLDER}} references are
-//      filled by fillEntry(). Optional conditional-block *definitions* are
-//      placed here too, encoded as HTML comments:
-//
-//        <!--BLOCK_NAME--><tag>{{PLACEHOLDER}}</tag><!--/BLOCK_NAME-->
-//
-//      The builder extracts block definitions first, then the remaining markup
-//      becomes the entry template. When a field is absent the entire block is
-//      replaced with '' (or with the <!--BLOCK_NAME_EMPTY--> fallback if one
-//      is defined, which the certifications partial uses for alignment).
-//
-// By keeping documentation outside the ENTRY zone we never need to strip
-// arbitrary HTML comments from the entry template, which avoids the
-// CodeQL js/incomplete-multi-character-sanitization rule entirely.
-
-// Parse a partial file and return:
-//   { entryTemplate: string, blocks: Map<name, {present: string, absent: string}> }
-//
-// The entry template is extracted from inside <!--ENTRY-->...<!--/ENTRY-->.
-// Named conditional-block definitions are extracted from the same zone and
-// removed to leave the clean entry template. No HTML comment stripping is
-// performed on arbitrary content (no CodeQL sanitization concern).
+// Text outside ENTRY is only for people. Inside it, <!--NAME_BLOCK--><tag>{{NAME}}</tag><!--/NAME_BLOCK--> defines a part
+// that goes where {{NAME_BLOCK}} stands, and is left out when the field is empty. <!--NAME_EMPTY--> gives markup for that
+// case.
 function parsePartial(source) {
-  // Step 1: locate the ENTRY zone.
   const entryZoneMatch = /<!--ENTRY-->([\s\S]*?)<!--\/ENTRY-->/.exec(source);
   if (!entryZoneMatch) {
     throw new Error('Malformed partial: missing <!--ENTRY-->...<!--/ENTRY--> tags');
   }
   const entryZone = entryZoneMatch[1];
 
-  // Step 2: extract named conditional-block definitions from the entry zone.
   const blockRe = /<!--([A-Z][A-Z0-9_]+)-->([\s\S]*?)<!--\/\1-->/g;
   const blocks = new Map();
-  // Collect the exact definition strings (open-tag + content + close-tag) so we
-  // can remove them verbatim from the entry zone in step 3, without needing any
-  // broad HTML-comment regex (which would trigger CodeQL).
   const definitionStrings = [];
-  // Collect every definition first. The _EMPTY fallbacks are resolved in a
-  // second pass because a fallback may be defined before the block it belongs
-  // to, and pairing needs to know which block names exist.
+  // All definitions first: an _EMPTY one may stand before the block it belongs to.
   const definitions = new Map();
   let m;
   while ((m = blockRe.exec(entryZone)) !== null) {
     const name = m[1];
     const content = m[2];
-    if (name === 'ENTRY') continue; // skip the sentinel itself
-    definitionStrings.push(m[0]); // full match, e.g. <!--FOO-->bar<!--/FOO-->
+    if (name === 'ENTRY') continue;
+    definitionStrings.push(m[0]);
     definitions.set(name, content);
   }
 
@@ -339,10 +251,7 @@ function parsePartial(source) {
     const existing = blocks.get(name) || { present: '', absent: '' };
     blocks.set(name, { ...existing, present: content });
   }
-  // An EMPTY variant is the absent-field fallback for a sibling block, and the
-  // renderer looks it up under the block's own name. Both spellings pair to the
-  // same block: <!--ORG_EMPTY--> and <!--ORG_BLOCK_EMPTY--> attach to ORG_BLOCK.
-  // Falling back to the bare stem keeps a FOO_EMPTY/FOO pair working.
+  // <!--ORG_EMPTY--> and <!--ORG_BLOCK_EMPTY--> both belong to ORG_BLOCK. Without such a block, FOO_EMPTY belongs to FOO.
   for (const [name, content] of definitions) {
     if (!name.endsWith(EMPTY_SUFFIX)) continue;
     const stem = name.slice(0, -EMPTY_SUFFIX.length);
@@ -351,11 +260,7 @@ function parsePartial(source) {
     blocks.set(base, { ...existing, absent: content });
   }
 
-  // Step 3: build the entry template by removing the captured block *definitions*
-  // verbatim. Block *references* ({{BLOCKNAME}}) remain and are resolved by
-  // fillEntry() at render time.
-  // We use split/join on the exact captured strings — no broad HTML-comment regex,
-  // so CodeQL js/incomplete-multi-character-sanitization cannot fire.
+  // Exact strings, not a pattern for HTML comments: CodeQL reports such a pattern as an unsafe way to clean HTML.
   let entryTemplate = entryZone;
   for (const def of definitionStrings) {
     entryTemplate = entryTemplate.split(def).join('');
@@ -365,15 +270,9 @@ function parsePartial(source) {
   return { entryTemplate, blocks };
 }
 
-// Fill an entry template with a map of { PLACEHOLDER: value } substitutions,
-// resolving conditional blocks before the normal field fill.
-// blockValues: Map<name, { value: string, present: boolean }> drives which
-// conditional markup variant to use.
 function fillEntry(entryTemplate, blocks, fields, blockValues) {
   let out = entryTemplate;
 
-  // Resolve conditional blocks: replace {{BLOCK_NAME}} with the
-  // present/absent markup depending on whether the field has a value.
   if (blockValues) {
     for (const [name, { value, present }] of blockValues) {
       const block = blocks.get(name);
@@ -386,28 +285,11 @@ function fillEntry(entryTemplate, blocks, fields, blockValues) {
     }
   }
 
-  // Fill remaining scalar placeholders.
   return fillTemplateTokens(out, fields);
 }
 
-// Load section partials from the sections/ directory co-located with the
-// template. Returns a Map<sectionName, { entryTemplate, blocks }> for each
-// partial file found.
-//
-// Two contracts, chosen by the template's manifest:
-//
-//   - A section the manifest declares (`sections: all`, or a list) is owned by
-//     the template. Its partial must exist, parse, and carry a non-empty ENTRY
-//     zone, or this throws and the render fails. Falling back would emit the
-//     built-in DOM the pack exists to replace, with nothing in the output
-//     saying so: a typo in experience.html produced a CV that rendered,
-//     validated, and passed the placeholder check with the two-column markup
-//     the pack was written to avoid.
-//   - A section the manifest does not declare keeps the original contract:
-//     absent from the map when there is no partial or the partial is
-//     malformed, so the built-in builder renders it.
-//
-// Every problem is collected before throwing so one run names them all.
+// Reads the section files of a template. A declared section that is missing, broken or empty is an error: the built-in
+// markup would replace the design without a word. All problems are named at once.
 function loadSectionPartials(templatePath) {
   const sectionsDir = join(dirname(templatePath), 'sections');
   let declared;
@@ -432,7 +314,7 @@ function loadSectionPartials(templatePath) {
       parsed = parsePartial(readFileSync(partialPath, 'utf-8'));
     } catch (err) {
       if (owned.has(name)) problems.push(`${rel} is declared but malformed: ${err.message}`);
-      continue; // undeclared: fall back to the built-in builder, as before
+      continue;
     }
     if (owned.has(name) && !parsed.entryTemplate) {
       problems.push(`${rel} is declared but its ENTRY zone is empty`);
@@ -450,12 +332,6 @@ function loadSectionPartials(templatePath) {
   }
   return partials;
 }
-
-// ── Section builders ────────────────────────────────────────────────────────
-// Each builder accepts an optional `partial` argument ({ entryTemplate, blocks }).
-// When a partial is provided the builder fills the partial's template instead
-// of its built-in tag structure. When partial is undefined/null the original
-// hard-coded output is produced (full backward compatibility).
 
 function buildCompetencies(entries, partial) {
   if (!Array.isArray(entries) || entries.length === 0) return '';
@@ -530,8 +406,7 @@ function buildProjects(entries, partial) {
       const nameHtml = url
         ? `<a href="${url}">${nameText}</a>`
         : nameText;
-      // Prefer a single description; fall back to joining bullets into one line so
-      // a bullets-shaped payload still renders inside the .project-desc block.
+      // A payload with bullets and no description still shows, as one line.
       const descText = e.description
         || (Array.isArray(e.bullets) ? e.bullets.filter(Boolean).join(' ') : '');
       const desc = descText
@@ -560,9 +435,7 @@ function buildProjects(entries, partial) {
     const nameHtml = url
       ? `<a href="${url}">${nameText}</a>`
       : nameText;
-    // A bullets array with 2+ items and no description renders one DESC_BLOCK
-    // per bullet, matching how experience renders one <li> per bullet, instead
-    // of joining them into a single block.
+    // Two bullets or more without a description: one DESC_BLOCK for each.
     let entryBlocks = blocks;
     const multi = !e.description && Array.isArray(e.bullets)
       ? e.bullets.filter(Boolean) : [];
@@ -625,23 +498,21 @@ function buildEducation(entries, partial) {
   }).join('\n  ');
 }
 
-// The rendered title of an awards/certifications entry: linked when the entry
-// carries a safe URL, plain escaped text otherwise — the same rule projects use
-// for their name.
 function linkedTitle(entry) {
   const text = escapeHtml(entry.title || '');
   const url = sanitizeUrl(entry.url);
   return url ? `<a href="${url}">${text}</a>` : text;
 }
 
-function buildCertifications(entries, partial) {
+// Certifications and awards: a title, who gave it and the year. `css` starts the names of their classes.
+function buildTitleOrgYear(section, css, entries, partial) {
   if (!Array.isArray(entries) || entries.length === 0) return '';
   if (!partial) {
-    return entries.filter(e => hasRequiredFields(e, 'certifications')).map(e => {
-      const org = e.org ? `<span class="cert-org">${escapeHtml(e.org)}</span>` : '<span class="cert-org"></span>';
-      const year = e.year ? `<span class="cert-year">${escapeHtml(e.year)}</span>` : '<span class="cert-year"></span>';
-      return `<div class="cert-item">
-      <span class="cert-title">${linkedTitle(e)}</span>
+    return entries.filter(e => hasRequiredFields(e, section)).map(e => {
+      const org = e.org ? `<span class="${css}-org">${escapeHtml(e.org)}</span>` : `<span class="${css}-org"></span>`;
+      const year = e.year ? `<span class="${css}-year">${escapeHtml(e.year)}</span>` : `<span class="${css}-year"></span>`;
+      return `<div class="${css}-item">
+      <span class="${css}-title">${linkedTitle(e)}</span>
       ${org}
       ${year}
     </div>`;
@@ -649,10 +520,9 @@ function buildCertifications(entries, partial) {
   }
 
   const { entryTemplate, blocks } = partial;
-  return entries.filter(e => hasRequiredFields(e, 'certifications')).map(e => {
+  return entries.filter(e => hasRequiredFields(e, section)).map(e => {
     const blockValues = new Map([
-      // An absent field resolves to the partial's _EMPTY fallback, emitting an
-      // empty <span> for table-cell alignment rather than being removed.
+      // An empty field gives the _EMPTY markup, so the columns stay in line.
       ['ORG_BLOCK',  { value: escapeHtml(e.org || ''),  present: Boolean(e.org) }],
       ['YEAR_BLOCK', { value: escapeHtml(e.year || ''), present: Boolean(e.year) }],
     ]);
@@ -664,43 +534,7 @@ function buildCertifications(entries, partial) {
   }).join('\n    ');
 }
 
-// Awards mirror certifications: a title with an optional issuing body and year,
-// laid out on one baseline. Kept as its own builder rather than an alias so the
-// two can diverge (and so awards.html can be authored independently of
-// certifications.html) without one section's markup leaking into the other.
-function buildAwards(entries, partial) {
-  if (!Array.isArray(entries) || entries.length === 0) return '';
-  if (!partial) {
-    return entries.filter(e => hasRequiredFields(e, 'awards')).map(e => {
-      const org = e.org ? `<span class="award-org">${escapeHtml(e.org)}</span>` : '<span class="award-org"></span>';
-      const year = e.year ? `<span class="award-year">${escapeHtml(e.year)}</span>` : '<span class="award-year"></span>';
-      return `<div class="award-item">
-      <span class="award-title">${linkedTitle(e)}</span>
-      ${org}
-      ${year}
-    </div>`;
-    }).join('\n    ');
-  }
-
-  const { entryTemplate, blocks } = partial;
-  return entries.filter(e => hasRequiredFields(e, 'awards')).map(e => {
-    const blockValues = new Map([
-      // As with certifications, an absent field resolves to the partial's
-      // _EMPTY fallback so the table cells stay aligned across rows.
-      ['ORG_BLOCK',  { value: escapeHtml(e.org || ''),  present: Boolean(e.org) }],
-      ['YEAR_BLOCK', { value: escapeHtml(e.year || ''), present: Boolean(e.year) }],
-    ]);
-    return fillEntry(entryTemplate, blocks, {
-      TITLE: linkedTitle(e),
-      ORG:   escapeHtml(e.org || ''),
-      YEAR:  escapeHtml(e.year || ''),
-    }, blockValues);
-  }).join('\n    ');
-}
-
-// Interests renders as one comma-joined, sentence-cased line rather than a
-// repeating table like certifications/awards, so a partial's entryTemplate
-// (built for one row per entry) does not fit: no partial support.
+// One line, not a list of entries, so a section file has nothing to fill.
 function buildInterests(items) {
   if (!Array.isArray(items) || items.length === 0) return '';
   return items
@@ -740,12 +574,7 @@ function buildSkills(categories, partial) {
   return `<div class="skills-grid">\n${items}\n  </div>`;
 }
 
-// Rebuild the whole .contact-row block. Its markup uses fixed "|" separators
-// between phone / email / linkedin / github / portfolio / location, so an
-// absent optional field (phone, linkedin, github, portfolio) must drop BOTH
-// its <a> and one separator. Building the present items and joining them is
-// more robust than excising separators from the template one placeholder at
-// a time.
+// Built from what is there, so a missing field leaves no separator behind.
 function buildContactRow(candidate) {
   const c = candidate || {};
   const items = [];
@@ -774,11 +603,7 @@ function buildContactRow(candidate) {
   if (c.permit) {
     items.push(`<span>${escapeHtml(c.permit)}</span>`);
   }
-  // Separators are generated by CSS (`.contact-row > *:not(:last-child)::after`)
-  // rather than emitted as their own elements. An element of its own is an
-  // independent box on both the flex and the inline path, so wrapping could put
-  // a separator at the start of a line; generated content belongs to the item
-  // before it and cannot be separated from it by a line break.
+  // CSS draws the separators. As elements of their own they could wrap to the start of a line.
   return `<div class="contact-row">\n      ${items.join('\n      ')}\n    </div>`;
 }
 
@@ -789,10 +614,7 @@ function buildPhoto(candidate, name) {
   return `<img class="cv-photo cv-photo--${style}" src="${sanitizeImageSrc(photo)}" alt="${escapeHtml(name || '')}">`;
 }
 
-// Professional title / headline under the name (candidate.title). An ATS reads
-// this first to place the candidate ("Backend Engineer" vs "Accountant"); a CV
-// with no title forces the reader to infer the role. Empty/absent → no element,
-// so a payload without a title renders byte-identical to before.
+// The job title under the name.
 function buildTitle(candidate) {
   const title = candidate && candidate.title != null ? String(candidate.title).trim() : '';
   return title ? `<div class="header-title">${escapeHtml(title)}</div>` : '';
@@ -801,8 +623,6 @@ function buildTitle(candidate) {
 function renderReport(payload, partials) {
   const sectionTitles = { ...DEFAULT_SECTION_TITLES, ...(payload.sections || {}) };
   const candidate = payload.candidate || {};
-  // The sheet this body has to fit is chosen by generate-pdf.mjs, so both read
-  // the same resolver rather than each keeping a fallback of their own.
   const pageWidth = PAGE_WIDTHS[resolvePageFormat(payload.page_format, { profilePath: PROFILE_PATH })];
 
   const substitutions = {
@@ -820,9 +640,9 @@ function renderReport(payload, partials) {
     SECTION_EDUCATION: escapeHtml(sectionTitles.education),
     EDUCATION: buildEducation(payload.education, partials.get('education')),
     SECTION_CERTIFICATIONS: escapeHtml(sectionTitles.certifications),
-    CERTIFICATIONS: buildCertifications(payload.certifications, partials.get('certifications')),
+    CERTIFICATIONS: buildTitleOrgYear('certifications', 'cert', payload.certifications, partials.get('certifications')),
     SECTION_AWARDS: escapeHtml(sectionTitles.awards),
-    AWARDS: buildAwards(payload.awards, partials.get('awards')),
+    AWARDS: buildTitleOrgYear('awards', 'award', payload.awards, partials.get('awards')),
     SECTION_INTERESTS: escapeHtml(sectionTitles.interests),
     INTERESTS: buildInterests(payload.interests),
     SECTION_SKILLS: escapeHtml(sectionTitles.skills),
@@ -851,39 +671,28 @@ function inOrder(html, order) {
   return parts.map((part, at) => (to.includes(at) ? parts[from[to.indexOf(at)]] : part)).join('');
 }
 
-// Merge a payload into the template and return the final HTML (throws on any
-// unresolved placeholder so a malformed template fails loudly, not silently).
 function renderHtml(template, payload, templatePath) {
-  // Load section partials from the sections/ directory co-located with the
-  // template. Falls back to built-in builders when no partials directory exists.
   const partials = templatePath ? loadSectionPartials(templatePath) : new Map();
 
   const { substitutions, candidate } = renderReport(payload, partials);
   substitutions.PHOTO = buildPhoto(candidate, candidate.name);
 
-  // Check the outer template before removing optional sections. The contact
-  // row is replaced as a unit, and only a line-leading TITLE_BLOCK is filled.
+  // Checked before empty sections go. The contact row is replaced as a whole, and TITLE_BLOCK counts only at the start of
+  // a line.
   const source = template.replace(CONTACT_ROW_RE, '');
   const titleSlots = new Set(Array.from(source.matchAll(TITLE_BLOCK_RE), (match) => match.index + 1 + match[1].length));
   checkTemplateTokens(source, ({ start, key }) => Object.hasOwn(substitutions, key) || titleSlots.has(start));
 
-  // The contact row is rebuilt before placeholder fill to drop separators.
   let html = template.replace(CONTACT_ROW_RE, () => buildContactRow(candidate));
-  // Captures the placeholder's own leading newline + indentation so an empty
-  // title drops the whole line — matching just the token (as every other
-  // {{PLACEHOLDER}} above does) would leave a blank line where the token sat,
-  // which is not byte-identical to a template that never had the slot. With a title, the indentation is reused verbatim so
-  // output is unchanged from the token-only replace this replaces.
+  // An empty title takes its whole line with it.
   const titleBlock = buildTitle(candidate);
   html = html.replace(TITLE_BLOCK_RE, (_, indent) => (titleBlock ? `\n${indent}${titleBlock}` : ''));
 
-  // Drop the optional sections (projects, education) that have no entries, so
-  // an absent one leaves no bare header behind. See cv-sections-core.mjs.
+  // A section without entries goes, with its heading.
   html = inOrder(stripEmptySections(html, payload), payload.order);
 
   html = fillTemplateTokens(html, substitutions);
-  // Only emitted partial markup can leave a token here. Candidate text was
-  // escaped before insertion, and the outer fill never reuses an inserted token.
+  // Only the markup of a section file can still hold a token: the words of the CV are escaped.
   checkTemplateTokens(html);
   return html;
 }
@@ -927,7 +736,6 @@ async function writeAndReport(html, absOutput, payload, warnings) {
   console.log(JSON.stringify(report, null, 2));
 }
 
-// The {{TOKEN}} that renders each payload section, for templateSlotWarnings.
 const HTML_SECTION_SLOTS = {
   summary: 'SUMMARY_TEXT', competencies: 'COMPETENCIES', experience: 'EXPERIENCE',
   projects: 'PROJECTS', education: 'EDUCATION', certifications: 'CERTIFICATIONS',
@@ -956,9 +764,7 @@ async function main() {
     process.exit(args.includes('--help') ? 0 : 1);
   }
 
-  // A flag is never a path. Read by position, a mistyped flag became the
-  // output path, and the HTML CV was written to a file named after it at exit 0
-  // while the file asked for was never made.
+  // Taken by position, a mistyped flag would become the name of the output file.
   const stray = args.find((arg) => arg.startsWith('-'));
   if (stray) {
     console.error(`Unknown flag: ${stray}`);

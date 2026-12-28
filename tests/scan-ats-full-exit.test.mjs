@@ -1,12 +1,5 @@
-// scan-ats-full.mjs must end by setting process.exitCode and letting the event
-// loop drain, not by calling process.exit() as soon as main() settles: on
-// Windows, Node aborts on process.exit() right after a request
-// (nodejs/node#56645; the versions and the numbers are in scan-ats-full.mjs).
-// The preload stubs fetch and turns any process.exit() call into exit 99, which
-// fails on every platform. The backstop check holds the event loop open, the
-// way an earlier change saw it held, and expects the backstop timer to end the run anyway.
-// The SIGTERM checks hold it open until a SIGTERM comes, which must not add a
-// partial --json result once main() has settled.
+// scan-ats-full.mjs ends through process.exitCode, not process.exit(), which can abort Node on Windows
+// after a request (nodejs/node#56645). The preload turns any process.exit() into exit 99.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
@@ -18,10 +11,8 @@ import { describeSpawn } from './helpers/describe-spawn.mjs';
 
 const ROOT = fileURLToPath(new URL('../', import.meta.url));
 
-// One Greenhouse board from a fresh company-list cache, so the only request is
-// the board's own, and the stub answers it with an empty board. A run that never
-// made a request says so on stderr, which fails the stderr checks below.
-// `passExit` lets a process.exit() call through with its own code instead of 99.
+// One board from a fresh cache, answered empty, is the only request.
+// `passExit` lets process.exit() through with its own code.
 function runScan(args, { preloadBody = '', passExit = false } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'scan-ats-full-exit-'));
   try {
@@ -40,8 +31,7 @@ globalThis.fetch = async () => {
 };
 process.on('exit', () => { if (requests === 0) writeSync(2, 'no board request was made\\n'); });
 ${preloadBody}`);
-    // Empty overrides fall back to CALLBACK_ROOT, so the run reads only the
-    // fixture above and none of the developer's own files.
+    // Empty overrides fall back to CALLBACK_ROOT: none of the developer's files are read.
     const env = {
       ...process.env,
       CALLBACK_ROOT: dir,
@@ -53,7 +43,7 @@ ${preloadBody}`);
       CALLBACK_TRACKER: '',
       CALLBACK_DNS_LOOKUPS_PER_MIN: '0', CALLBACK_HOST_PACING: '0',
     };
-    // With trusted proxy egress, the request would go through undici, past the stub.
+    // Proxy egress would go past the stub.
     delete env.CALLBACK_TRUST_PROXY_EGRESS;
     return spawnSync(process.execPath, ['--import', pathToFileURL(preload).href, join(ROOT, 'engine/scan-ats-full.mjs'),
       '--ats', 'greenhouse', '--dry-run', ...args], { cwd: ROOT, encoding: 'utf8', timeout: 30000, env });
@@ -87,13 +77,11 @@ test('--json exits 0 with the whole result on stdout, without calling process.ex
   const summary = JSON.parse(result.stdout);
   assert.equal(summary.companiesScanned, 1);
   assert.deepEqual(summary.offers, []);
-  // Under --json the progress and the summary lines go to stderr.
   assert.doesNotMatch(result.stderr, /process\.exit called|no board request was made/);
 });
 
 test('an error after the sweep exits 1 with its message, without calling process.exit', () => {
-  // The summary's first line throws, so main() rejects after the board request,
-  // which is what sends it to the catch handler.
+  // The first summary line throws, so main() rejects after the request.
   const result = runScan([], { preloadBody: `const log = console.log;
 console.log = (...a) => { if (String(a[0]).startsWith('Companies scanned:')) throw new Error('stdout closed'); return log(...a); };` });
   assert.equal(result.status, 1, describeSpawn(result));
@@ -101,26 +89,22 @@ console.log = (...a) => { if (String(a[0]).startsWith('Companies scanned:')) thr
 });
 
 test('a sweep whose event loop stays open still exits 0 once the backstop fires', () => {
-  // A referenced interval that nothing clears holds the loop open after the summary.
-  // Without the backstop this run would last until the spawn timeout.
+  // An interval holds the loop open: without the backstop the run would not end.
   const result = runScan([], { preloadBody: 'setInterval(() => {}, 1000);', passExit: true });
   assert.equal(result.status, 0, describeSpawn(result));
   assert.match(result.stdout, /\nNothing new\.\n$/);
   assert.equal(result.stderr, 'process.exit called with 0\n');
 });
 
-// Holds the event loop open after the run until a SIGTERM comes, then lets go,
-// so the run ends at once with the exit code main() left. `sigterm()` sends it.
-// process.emit runs the SIGTERM listeners the way a delivered signal does, on
-// every platform: a real SIGTERM ends a Windows process without running them.
+// Holds the loop open until `sigterm()`. process.emit, because a real SIGTERM ends a Windows process
+// without running the listeners.
 const HOLD_UNTIL_SIGTERM = `const hold = setInterval(() => {}, 1000);
 process.on('SIGTERM', () => clearInterval(hold));
 const sigterm = () => setImmediate(() => process.emit('SIGTERM'));
 `;
 
 test('--json: a SIGTERM after the complete result adds no partial one and keeps exit 0', () => {
-  // The SIGTERM comes right after the complete result is written, while the
-  // process waits for its event loop to drain.
+  // Sent right after the whole result is written, while the loop drains.
   const result = runScan(['--json'], { preloadBody: `${HOLD_UNTIL_SIGTERM}
 const write = process.stdout.write.bind(process.stdout);
 let sent = false;
@@ -137,8 +121,7 @@ process.stdout.write = (chunk, ...rest) => {
 });
 
 test('--json: a SIGTERM after an error prints no partial result and keeps exit 1', () => {
-  // Under --json the summary goes to stderr, so its first line throws there,
-  // and the SIGTERM comes right after the catch handler prints the error.
+  // The summary throws on stderr, and the SIGTERM comes right after the catch handler.
   const result = runScan(['--json'], { preloadBody: `${HOLD_UNTIL_SIGTERM}
 const error = console.error;
 console.error = (...a) => {

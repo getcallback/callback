@@ -1,8 +1,6 @@
 /**
- * Work they did and never wrote down: their repositories on GitHub, private ones too, and the repositories and documents in a folder they name.
- *
- * First I only list what is there, and they tick what I may read. Of a repository Claude gets its notes, the names of its files and packages, and what they
- * wrote with each change. It never gets their code, and I never open a file that can hold a key. What I would add waits in data/found.json for their yes.
+ * Work they did and never wrote down: their repositories on GitHub, private ones too, and the repositories and documents in a folder they name. First I only list what is there, and they tick what I may read.
+ * Of a repository Claude gets its notes, the names of its files and packages, and what they wrote with each change, never their code. I never open a file that can hold a key. What I would add waits in data/found.json for their yes.
  */
 import { closeSync, openSync, readdirSync, readFileSync, readSync, realpathSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -36,8 +34,6 @@ const SUBJECT = 'your work';
 /** What I read at once. More than this and nobody goes through what comes of it. */
 export const AT_ONCE = 40;
 const history = (root) => readText(path.join(root, 'cv.md'));
-
-/* What is there */
 
 /** GitHub's own program, which holds their sign-in. I never see it. */
 const callGh = async (args) => (await run('gh', args, { env: withFolders(process.env, [], [...claudeFolders(), ...(WIN ? [path.join(process.env.ProgramFiles ?? 'C:\\Program Files', 'GitHub CLI')] : [])]), timeout: 20_000, maxBuffer: 30e6, windowsHide: true })).stdout;
@@ -144,8 +140,6 @@ export async function inFolder(given, root = getCallbackRoot()) {
 export const usualFolders = (home = homedir()) => ['Projects', 'Developer', 'code', 'Code', 'src', 'dev', 'work', 'repos', 'github', 'GitHub', 'Documents', path.join('Documents', 'GitHub')]
   .map((name) => path.join(home, name)).filter((folder, i, all) => { try { const real = realpathSync(folder); return statSync(folder).isDirectory() && all.findIndex((other) => { try { return realpathSync(other) === real; } catch { return false; } }) === i; } catch { return false; } }).slice(0, 4);
 
-/* What I read of it */
-
 const NOTES = /(?:^|\/)(?:readme|design|architecture|decisions?|overview|summary|results?|evaluations?|experiments?|case.?stud(?:y|ies)|report)[^/]*\.(?:md|rst|txt)$/i;
 const PACKAGES = /(?:^|\/)(?:package\.json|pyproject\.toml|requirements[^/]*\.txt|go\.mod|cargo\.toml)$/i;
 const [README, NOTE, PAPER_LENGTH] = [4_500, 2_000, 12_000];
@@ -249,8 +243,6 @@ export async function withLinks(typed, root = getCallbackRoot(), { gh = callGh, 
   return { words: [typed, ...read].join('\n\n'), shut };
 }
 
-/* What it says about them */
-
 const text = { type: 'string' };
 const FOUND = shape({
   seen: list(4, shape({ n: { type: 'integer' }, what: text }), 1),
@@ -284,8 +276,6 @@ async function readTogether(items, root, ask) {
   });
   return { ...rest, seen: seen.filter(({ n }) => items[n - 1]).map(({ n, what }) => ({ id: items[n - 1].id, name: items[n - 1].name, what })), entries: entries.map(({ n, ...entry }) => ({ ...entry, from: items[n - 1].name })) };
 }
-
-/* From what they ticked to what waits for them */
 
 const readBefore = (root) => new Set(loadFound(root).seen.map(({ id }) => id));
 /** Four in one call, or fewer when they are long, so that each gets a proper look. */
@@ -354,7 +344,6 @@ const LIVE = /^(?:queued|running)$/;
 const looking = (root) => listWork(root).find(isWork('work', SUBJECT));
 /** The same look once more, after it stopped. What was read by then stays read. */
 export const findAgain = (root = getCallbackRoot(), start = startWorker) => startFinding(looking(root)?.input.picks ?? [], root, start);
-/** Where the finding is. */
 export function viewFound(root = getCallbackRoot()) {
   const item = looking(root);
   const { entries, stories, left, seen } = loadFound(root);

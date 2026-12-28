@@ -80,9 +80,6 @@ try {
   if (homerun.id === 'homerun') pass('homerun.id is "homerun"');
   else fail(`homerun.id=${JSON.stringify(homerun.id)}`);
 
-  // ── detect() ──
-  // The careers subdomain is the slug; any path on it, and the feed URL
-  // itself, resolve to the one feed on the fixed feed host.
   for (const [field, value] of [
     ['careers_url', 'https://acme.homerun.co'],
     ['careers_url', 'https://acme.homerun.co/'],
@@ -126,7 +123,6 @@ try {
   if (homerun.detect(null) === null && homerun.detect({}) === null) pass('detect(null) / detect({}) → null');
   else fail('detect should return null for a missing entry or URL');
 
-  // ── parseHomerunFeed ──
   const jobs = parseHomerunFeed(FEED, 'Acme Inc');
   if (jobs.length === 2) pass('parse keeps the 2 well-formed entries, drops no-link / http / untitled ones');
   else fail(`parse returned ${jobs.length} jobs, want 2: ${JSON.stringify(jobs)}`);
@@ -162,7 +158,6 @@ try {
   if (authorCompany[0]?.company === 'Acme') pass('company falls back to the entry <author><name>');
   else fail(`fallback company=${JSON.stringify(authorCompany[0]?.company)}`);
 
-  // ── salary text ──
   for (const [text, want] of [
     ['€75000.00 per year', { min: 75000, max: 75000, currency: 'EUR' }],
     ['€3000.00 to €4000.00 per month', undefined],
@@ -175,7 +170,6 @@ try {
     else fail(`salary ${JSON.stringify(text)} = ${JSON.stringify(got)}, want ${JSON.stringify(want)}`);
   }
 
-  // Raw </entry> inside CDATA must not end the entry early and lose its fields.
   const [inner] = parseHomerunFeed(FEED.replace('<p>Build', '</entry><p>Build'), 'Acme Inc');
   if (inner?.title === 'R&D Engineer' && inner.location === 'Amsterdam' && inner.salary?.max === 70000 && inner.postedAt !== undefined) {
     pass('a raw </entry> inside CDATA does not cut the entry short');
@@ -183,7 +177,6 @@ try {
     fail(`CDATA </entry> entry=${JSON.stringify(inner)}`);
   }
 
-  // ── empty vs broken ──
   const empty = parseHomerunFeed(EMPTY_FEED, 'Acme');
   if (Array.isArray(empty) && empty.length === 0) pass('a <feed> with no <entry> is an empty board → []');
   else fail(`empty feed returned ${JSON.stringify(empty)}`);
@@ -206,7 +199,6 @@ try {
     else fail(`${label} should throw, got ${threw ? threw.message : 'no throw'}`);
   }
 
-  // ── fetch() ──
   /** @type {Array<{url: string, opts: any}>} */
   const calls = [];
   const fetched = await homerun.fetch(
@@ -219,12 +211,9 @@ try {
   );
   if (fetched.length === 2 && calls.length === 1 && calls[0].url === FEED_URL) pass('fetch issues exactly one request, to the fixed feed host');
   else fail(`fetch: ${fetched.length} jobs, calls=${JSON.stringify(calls)}`);
-  // The one request inspects a 3xx (redirect:'manual') to name an unknown
-  // tenant; it never follows one.
   if (calls.every((c) => c.opts?.redirect === 'manual')) pass('fetch passes redirect:\'manual\' (never follow) on its request');
   else fail(`redirect opts=${JSON.stringify(calls.map((c) => c.opts))}`);
 
-  // Unknown slug: feed.homerun.co answers 302 → 404.homerun.co.
   let notFound = null;
   try {
     await homerun.fetch({ name: 'Acme', careers_url: 'https://acme.homerun.co/' }, {
@@ -256,7 +245,6 @@ try {
     fail(`other redirect: ${otherRedirect?.status} ${otherRedirect?.message}`);
   }
 
-  // A branded host under an explicit provider: names the fix, before any request.
   let brandedCalls = 0;
   let brandedErr = null;
   try {
@@ -270,7 +258,6 @@ try {
     fail(`branded host: calls=${brandedCalls} err=${brandedErr?.message}`);
   }
 
-  // Probe: a ctx.fetch* rejection propagates unwrapped.
   class ProbePageBudgetReached extends Error {}
   let probeErr = null;
   try {

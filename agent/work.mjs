@@ -171,10 +171,7 @@ export const seeWork = (id, root) => inQueue(root, () => {
 export const seePages = (job, root) => { for (const { id, kind, subject } of listWork(root)) if (subject === job && /^(cv|review|letter)$/.test(kind)) seeWork(id, root); };
 
 const KEPT_FOR_MS = 30 * 86_400_000;
-/**
- * Work that is done goes after a month, or every look at the queue takes longer than the one before. What stays: work that failed,
- * what they wrote or chose with their request, and the last one of each kind, because it says when I last did it and can hold lines that wait for a yes.
- */
+/** Done work goes after a month, or every look at the queue takes longer. What stays: work that failed, what they wrote or chose, and the last one of each kind, which says when I last did it and can hold lines that wait for a yes. */
 function tidy(root) {
   inQueue(root, () => {
     const kinds = new Set();
@@ -201,7 +198,7 @@ const ends = (pid, signal) => {
   try { process.kill(-pid, signal); } catch { try { process.kill(pid, signal); } catch { /* it ended meanwhile */ } }
 };
 
-/** `name`: worker, waiting or morning. One worker does everything, so to stop one thing it ends, and what else it was on begins again from what is saved, as after a crash. */
+/** `name`: worker, waiting or morning. One worker does everything, so to stop one thing it ends, and the rest begins again from what is saved. */
 async function endProgram(name, root) {
   const pid = Number(readText(path.join(workDir(root), `${name}.pid`)));
   for (let tries = 0; pid && alive(pid); tries += 1) {
@@ -220,7 +217,6 @@ const endWorker = async (root) => await endProgram('waiting', root) && endProgra
 /** End the worker for a moment, as an update must. What it was on is queued again. */
 export const pauseWork = async (root) => { if (await endWorker(root)) putBack(root); };
 
-/** Stop what is running. */
 export async function stopWork(id, root, { start = startWorker } = {}) {
   const running = () => listWork(root).find((item) => item.id === id && item.status === 'running');
   if (!running() || !await endProgram('worker', root)) return false;
@@ -288,10 +284,7 @@ export function reasonFor(err) {
   return err.name === 'Error' && !err.code && !err.cmd ? err.message : 'It stopped before the end. What I finished is saved, so try again.';
 }
 
-/**
- * Why a step they sit and wait for stopped, as an interview and the first meeting keep it. `limit`: Claude is away, so I go on by myself (`resumeSteps`).
- * `held`: how often in a row it was, up to now.
- */
+/** Why a step they sit and wait for stopped. `limit`: Claude is away, so I go on by myself (`resumeSteps`). `held`: how often in a row it was, up to now. */
 export function problemOf(err, held = 0) {
   if (!claudeIsAway(err) || held >= TOO_OFTEN) return { limit: false, message: reasonFor(err), ...(err.final && { final: true }), ...(err.more && { more: true }) };
   const error = whyAway(err);
@@ -345,8 +338,7 @@ export async function runQueue(doWork, root, { idleMs = 1_000 } = {}) {
     const busy = new Set();
     // A pay look-up writes one field of its own, so nothing they asked for waits behind it.
     const lane = (item) => (item.kind === 'pay' ? `pay:${item.subject}` : item.subject);
-    // Oldest first, but what the user asked for goes ahead of what the agent chose itself. Two pieces
-    // of work on one job would write over each other, so the second waits.
+    // Oldest first, but what the user asked for goes ahead. Two pieces of work on one job would write over each other, so the second waits.
     const next = () => {
       const queued = listWork(root).filter((item) => item.status === 'queued' && !busy.has(lane(item)) && !limitOf(item));
       return queued.filter((item) => !item.input?.auto).at(-1) ?? queued.at(-1);
@@ -422,10 +414,7 @@ export function cannotSave(root = getCallbackRoot()) {
 
 /** No step of any work lasts this long, with every try at it. */
 const QUIET_MS = 90 * 60_000;
-/**
- * While the app is open, work goes on without anybody asking: a worker that was killed is started again, and one that hangs is ended first.
- * Quiet time is counted in looks, because a computer that sleeps does not look either. @returns one look
- */
+/** While the app is open, a worker that was killed is started again, and one that hangs is ended first. Quiet time is counted in looks, because a computer that sleeps does not look either. @returns one look */
 export function watchWork(root = getCallbackRoot(), { start = startWorker, everyMs = 30_000, quietMs = QUIET_MS } = {}) {
   let last = '';
   let quiet = 0;
@@ -473,8 +462,8 @@ export function waitFor(resets, now = new Date()) {
 
 const MINUTE_MS = 60_000;
 /**
- * Is what this waits for over? It asks Claude itself nothing. A sign-in, Claude Code, a newer one and the internet are seen as soon as they are there; for the rest there is
- * only the time, worked out when I heard it (`waitMs`), because "5:36pm" is another moment once the time zone changes. Someone Claude calls signed in and still turns away is asked for again after minutes. `held`: how often in a row it had to stop for the same.
+ * Is what this waits for over? Claude itself is not asked. A sign-in, Claude Code, a newer one and the internet are seen as soon as they are there. For the rest there is only the time, worked out
+ * when I heard it (`waitMs`), because "5:36pm" is another moment once the time zone changes. Someone Claude calls signed in and still turns away is asked for again after minutes. `held`: how often in a row it had to stop for the same.
  */
 export async function isBack({ error, resets = null, held = 1, endedAt, waitMs = waitFor(resets, new Date(endedAt)) }, { isIn = signedIn, refused = wasRefused, old = isOld, reach = isOnline, now = Date.now } = {}) {
   const passed = now() - Date.parse(endedAt); // by the clock, because a timer stands still while the computer sleeps
@@ -486,7 +475,7 @@ export async function isBack({ error, resets = null, held = 1, endedAt, waitMs =
 }
 
 const sleep = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
-/** Until Claude can be asked again for one of these: what waits for Opus can wait days longer than the rest. `mine`: whether this worker is still the one that waits. False comes back when it is not, and then it has nothing left to do. */
+/** Until Claude can be asked again for one of these: what waits for Opus can wait days longer than the rest. `mine`: whether this worker is still the one that waits. When it is not, false comes back. */
 export async function claudeBack(items, { everyMs = 20_000, wait = sleep, mine = () => true, ...look } = {}) {
   // One for each reason, and of those the one that had to stop most often.
   const reasons = [...new Map(items.toSorted((a, b) => (a.held ?? 0) - (b.held ?? 0)).map((item) => [item.error, item])).values()];

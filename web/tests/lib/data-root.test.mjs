@@ -8,21 +8,10 @@ import { resolveDataRoot } from "../../src/lib/core/data-root.mjs";
 
 const CORE = path.resolve(import.meta.dirname, "../../..");
 
-/** resolveDataRoot wired to a real directory, like callbackRoot() wires it. */
-function resolve(coreRoot, env = {}) {
-  const readMarker = (p) => {
-    try {
-      return fs.readFileSync(p, "utf8");
-    } catch {
-      return null;
-    }
-  };
-  return resolveDataRoot(coreRoot, readMarker, env);
-}
+const resolve = (coreRoot, env = {}) => resolveDataRoot(coreRoot, env);
 
 function tmpdir() {
-  // realpath: macOS symlinks /var → /private/var, and an unresolved base makes
-  // every assertion below compare two spellings of the same directory.
+  // realpath: /var is a link to /private/var on macOS.
   return fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "data-root-")));
 }
 
@@ -71,6 +60,12 @@ test("an empty marker falls through to the core root, never resolving to it by a
   assert.equal(resolve(core), core);
 });
 
+test("a marker that cannot be read stops, and does not look like a new start", () => {
+  const core = tmpdir();
+  fs.mkdirSync(path.join(core, ".callback-data"));
+  assert.throws(() => resolve(core), { code: "EISDIR" });
+});
+
 test("a trailing newline in the marker is trimmed (editors add one)", () => {
   const core = tmpdir();
   const data = tmpdir();
@@ -78,15 +73,12 @@ test("a trailing newline in the marker is trimmed (editors add one)", () => {
   assert.equal(resolve(core), data);
 });
 
-// ── the regression this module exists for ────────────────────────────────────
-
 test("RELATIVE values resolve against the CORE root, not web/", () => {
   const core = tmpdir();
   fs.mkdirSync(path.join(core, "web"), { recursive: true });
   fs.writeFileSync(path.join(core, ".callback-data"), "./shared-data");
 
-  // The bug: resolving against process.cwd() (= <core>/web) yields
-  // <core>/web/shared-data. The core yields <core>/shared-data.
+  // The folder of the process is <core>/web, so a path taken from there would be wrong.
   assert.equal(resolve(core), path.join(core, "shared-data"));
   assert.notEqual(resolve(core), path.join(core, "web", "shared-data"));
 });
@@ -97,15 +89,11 @@ test("a dot-dot relative marker escapes the checkout, as the core intends", () =
   assert.equal(resolve(core), path.resolve(core, "../sibling-data"));
 });
 
-// ── agreement with the core (the point of the whole module) ──────────────────
-
 test("AGREES with the core's path-resolver.mjs on every branch", async (t) => {
   const src = path.join(CORE, "engine/path-resolver.mjs");
   if (!fs.existsSync(src)) return t.skip("core path-resolver.mjs not present");
 
-  // The core resolver derives CODE_ROOT from import.meta.url, so it reads the
-  // checkout it is LOADED FROM. Copying it into a fixture is the pattern its
-  // own header prescribes ("test fixtures copy this file standalone").
+  // The core resolver reads the checkout it is loaded from, so each fixture gets a copy of it.
   const cases = [
     { name: "no env, no marker", marker: null, env: {} },
     { name: "absolute marker", marker: "ABS", env: {} },
@@ -119,9 +107,7 @@ test("AGREES with the core's path-resolver.mjs on every branch", async (t) => {
     { name: "env overrides marker", marker: "./from-marker", env: { CALLBACK_ROOT: "./from-env" } },
   ];
 
-  // Every variable either resolver reads. Cleared before each case so the real
-  // machine's settings (a CALLBACK_ROOT in ~/.claude/settings.json) never
-  // reach a fixture.
+  // Cleared before each case, so the settings of this computer do not reach a fixture.
   const READ = ["CALLBACK_ROOT", "CALLBACK_DATA_DIR"];
 
   for (const c of cases) {
@@ -141,7 +127,7 @@ test("AGREES with the core's path-resolver.mjs on every branch", async (t) => {
 
     let core_answer;
     try {
-      // cache-bust: each fixture is a distinct module instance
+      // The query makes each fixture a module of its own.
       const mod = await import(`${pathToFileURL(path.join(core, "engine/path-resolver.mjs")).href}?c=${encodeURIComponent(c.name)}`);
       core_answer = mod.getCallbackRoot();
     } finally {

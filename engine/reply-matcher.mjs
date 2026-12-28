@@ -1,6 +1,4 @@
-/**
- * reply-matcher.mjs — deterministic matcher that maps email reply candidates to application tracker entries.
- */
+// Finds the application that an email answers, by fixed rules.
 
 import { inviteEvidence, refusedInviteSpans } from './lib/invite-evidence.mjs';
 import { isPlaceholderCompany } from './lib/placeholder-cell.mjs';
@@ -37,12 +35,10 @@ function withoutTrailingMailboxComments(from) {
   return from.slice(0, end);
 }
 
-// local@domain.tld. The domain's first character is taken on its own, so the
-// part before its first later dot cannot also match a run of dots.
+// The first character of the domain stands alone, so a run of dots cannot be split in many ways.
 const MAILBOX_RE = /^[^\s@]+@[^\s@][^\s@.]*\.[^\s@]+$/;
 
-// `Name <address>` or `"Name" <address>`, split in two steps: the address,
-// then the name with at most one quote on each end.
+// `Name <address>` or `"Name" <address>`.
 function splitAngleAddress(header) {
   const parts = /^([^<]*)<([^<>]+)>$/.exec(header);
   const name = parts && /^"?([^"]*)"?$/.exec(parts[1].trim());
@@ -50,20 +46,14 @@ function splitAngleAddress(header) {
 }
 
 /**
- * Parse an email "From:" header into {name, email}. Handles the three shapes
- * real mail clients produce: `"Name" <email>`, `Name <email>`, and a bare
- * address with no display name. A value that is neither is treated as a bare
- * name with no email (still useful — a contact can be saved without one, just
- * not looked up for a follow-up draft later).
- *
- * The sender writes this header, so every pattern here runs in linear time:
- * a long run of spaces or dots cannot make a match retry each split of it.
+ * Splits a "From:" header into name and email. A value without an address is a name alone.
+ * The sender writes this header, so every pattern here runs in linear time.
  */
 export function parseFromHeader(from) {
   if (!from || !from.trim()) return { name: '', email: null };
   const trimmed = from.trim();
   const mailbox = withoutTrailingMailboxComments(trimmed);
-  // RFC 5322 quoted-pairs are part of the display name, including an escaped quote.
+  // RFC 5322: a quoted name may hold an escaped quote.
   const quoted = mailbox.match(/^"((?:[^"\\\r\n]|\\[\t\x20-\x7e])*)"\s*<([^<>]+)>$/);
   const angleMatch = quoted ?? splitAngleAddress(mailbox);
   if (angleMatch) {
@@ -93,43 +83,28 @@ function normalizeChinese(s) {
     .trim();
 }
 
-// A company value that carries no letter and no digit is a PLACEHOLDER, not a
-// name: `?` is the documented marker for an unknown end employer, and a
-// hand-edited row can hold the tracker's other no-data sentinels (`—`, `-`).
-// Substring-matching those turns punctuation into a company signal — and since
-// replies ask questions, `?` matched almost every mail, scoring 2, corroborating
-// partial role matches, and reaching confidence `high` next to any
-// post-application keyword.
-// Definition in engine/lib/placeholder-cell.mjs.
-
 const SHORT_NAME_MAX = 3;
 
-// Spaces do not consistently mark word boundaries in these scripts.
+// These scripts put no clear space between words.
 const CJK_NAME_RE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u;
 const JOINED_NAME_RE = /[\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u;
 
-// Korean particles and copulas and Marathi and Bengali case suffixes can
-// attach directly to names. The right boundary still follows the whole suffix.
+// Korean, Marathi and Bengali attach particles and case endings to a name.
 const COMPANY_SUFFIXES = [
   [/\p{Script=Hangul}/u, '(?:의|이|가|은|는|을|를|에|에서|에게|께|께서|과|와|으로|로|도|만|부터|까지|입니다|이에요|예요)?'],
   [/\p{Script=Devanagari}/u, '(?:मध्ये|मधून|कडून|कडे|साठी|पासून|पर्यंत|चा|ची|चे|च्या|ला|ने)?'],
   [/\p{Script=Bengali}/u, '(?:তে|কে|এর|ের|র|এ|ে|য়|য়)?'],
 ];
 
-// \p{M} sits alongside \p{L}/\p{N} in both lookarounds so a combining mark counts
-// as part of a word rather than as a boundary. Without it, "data" matches inside
-// "datá" — the mark belongs to the preceding base letter, so that is the middle
-// of a word, not the end of one. This has to agree with LATIN_WORD_RE: a needle
-// allowed to CONTAIN marks needs boundaries that treat marks as word material,
-// or the two halves of the rule disagree about where a word ends.
+// A combining mark (\p{M}) is part of a word: "data" is not in "datá". checkCompanyMatch, LATIN_WORD_RE and the trim in
+// checkRoleMatch hold the same rule: change all four together.
 function matchesOnWordBoundary(text, needle, allowCompactSpacing = false, suffixPattern = '') {
   const escaped = needle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const pattern = allowCompactSpacing ? escaped.replace(/\s+/g, '\\s*') : escaped;
   return new RegExp(`(?<![\\p{L}\\p{M}\\p{N}])${pattern}${suffixPattern}(?![\\p{L}\\p{M}\\p{N}])`, 'iu').test(text);
 }
 
-// All-uppercase tracker names lose any camel-case word break. Match a
-// two-word spelling only when both full words account for the stored name.
+// A name in capitals shows no word break (NORTHSTAR), so two words count only when together they are the whole name.
 function matchesSpacedUppercaseCompany(text, company) {
   if (!/^[A-Z]{4,}$/.test(company)) return false;
   for (const [, first, second] of text.matchAll(/(?<![\p{L}\p{M}\p{N}])([a-z]{2,})(?=\s+([a-z]{2,})(?![\p{L}\p{M}\p{N}]))/giu)) {
@@ -142,8 +117,6 @@ export function checkCompanyMatch(text, company, { allowAttachedSuffix = true, a
   if (!company || !text || isPlaceholderCompany(company)) return false;
   company = company.trim();
 
-  // Count marks and supplementary-plane characters as word material when
-  // deciding whether to allow spacing variants or an attached suffix.
   const wordMaterial = company.replace(/[^\p{L}\p{M}\p{N}]/gu, '');
   const isShortName = Array.from(wordMaterial).length <= SHORT_NAME_MAX;
   const isCjkName = CJK_NAME_RE.test(company);
@@ -155,9 +128,7 @@ export function checkCompanyMatch(text, company, { allowAttachedSuffix = true, a
     const cjkStem = isCjkName ? normalizeChinese(company) : '';
     if (cjkStem.length >= 2 && text.includes(cjkStem)) return true;
   } else {
-    // Whitespace can vary where the name has a separator or marks a word
-    // break with a capital (NorthStar). Keep the email intact so both
-    // outer boundaries still distinguish real mentions from substrings.
+    // The space can differ where the name has a separator or a capital inside (NorthStar).
     if (company.length > MAX_BOUNDARY_NEEDLE) return false;
     const suffixPattern = allowAttachedSuffix
       ? COMPANY_SUFFIXES.find(([script]) => script.test(company))?.[1] ?? ''
@@ -165,27 +136,20 @@ export function checkCompanyMatch(text, company, { allowAttachedSuffix = true, a
     const needle = isShortName ? company : company.replace(/(?<=\p{Ll})(?=\p{Lu})/gu, ' ');
     if (matchesOnWordBoundary(text, needle, !isShortName, suffixPattern)) return true;
     if (isShortName) return false;
-    // Full lowercasing also covers mappings such as İ to i + combining dot.
+    // Lowercased in full as well, for letters such as İ, which becomes i and a combining dot.
     if (matchesOnWordBoundary(text.toLowerCase(), needle.toLowerCase(), true, suffixPattern)) return true;
     if (allowUppercaseSpacing && matchesSpacedUppercaseCompany(text, company)) return true;
   }
 
-  // Corporate form: the tracker says "Acme Inc." and the mail says "Acme".
+  // The tracker says "Acme Inc.", the mail says "Acme".
   return corporateFormStems(company).some(stem => textHasTokenRun(text, stem));
 }
 
-// Legal suffixes only. The shared rule's default set also treats generic
-// descriptors ("Solutions", "Holdings") as optional, which is fine for comparing
-// two company cells but not for searching free text: "Data Solutions Inc." would
-// shrink to "data" and match any mail that mentions data.
+// Only legal forms. Words like "Solutions" may not go here: "Data Solutions Inc." would shrink to "data".
 const LEGAL_FORM_WORDS = new Set(LEGAL_SUFFIXES);
 
-// The leading token runs of `company` that companiesMatchIgnoringCorporateForm()
-// accepts as the same employer: "Acme Holdings Inc." → ["acme holdings"]. The
-// shared rule supplies the suffix vocabulary, the dotted-initialism handling
-// ("Acme L.L.C.") and the MIN_STEM_CHARS floor, so "HP Inc." yields nothing and
-// never searches for a bare "hp". Names written without spaces are one token
-// and have no shorter run, so Chinese and Japanese cells are unaffected.
+// The shorter forms of a company that still mean the same employer: "Acme Holdings Inc." gives "acme holdings". The shared
+// rule has a minimum length, so "HP Inc." gives nothing.
 function corporateFormStems(company) {
   const tokens = normalizeTextKey(company, ' ').split(' ').filter(Boolean);
   const stems = [];
@@ -196,100 +160,46 @@ function corporateFormStems(company) {
   return stems;
 }
 
-// A URL with a scheme, removed whole up to the next space or bracket whatever
-// its host ("https://192.0.2.1/acme", "https://jobs.example:8443/acme"); an
-// email address ("no-reply@acme-partners.com"); or a bare hostname with its
-// port and path ("careers.acme.io", "jobs.example:8443/acme").
+// A URL with a scheme, an email address, or a bare hostname with its port and path.
 const ADDRESS_OR_HOST_RE = /[a-z][a-z\d+.-]*:\/\/[^\s<>()"']*|[^\s<>()"',;]+@[^\s<>()"',;]+|(?:[\p{L}\p{M}\p{N}-]+\.)+\p{L}{2,}(?::\d+)?(?:[/?#][^\s<>()"']*)?/giu;
 
-// Whole-token match in the same key space as the stem, so "acme" is found in
-// "Thanks for applying to Acme!" but not inside "Acmecorp". A stem is shorter
-// and more generic than the cell it came from, so it gets no substring path,
-// and addresses and hostnames are removed first: normalizing
-// "no-reply@acme-partners.com" yields the token "acme", and a domain that only
-// shares a tracked company's first word is not evidence for that company.
-// Domains are the sender-domain signal's job.
+// Finds the stem as whole words: in "applying to Acme!", not in "Acmecorp". Addresses and hostnames go first: a domain
+// that shares the first word of a company proves nothing here.
 function textHasTokenRun(text, stem) {
   const words = text.replace(ADDRESS_OR_HOST_RE, ' ');
   const tokens = normalizeTextKey(words, ' ').split(' ').filter(Boolean).join(' ');
   return ` ${tokens} `.includes(` ${stem} `);
 }
 
-// Generic recruiting/HR vocabulary. These words are common enough in unrelated
-// senders' signatures, job titles, and boilerplate (e.g. "Talent Acquisition &
-// Diversity" in a recruiter's signature for a *different* company/role) that
-// they must never, by themselves, count as a "significant word" match against
-// a tracker role title — regardless of length.
+// Words of every recruiter's signature. Alone they never prove a role.
 const GENERIC_ROLE_WORDS = new Set([
   'talent', 'acquisition', 'specialist', 'coordinator', 'operations',
   'recruiter', 'recruiting', 'human', 'resources', 'people'
 ]);
 
-// Matches any CJK ideograph. Chinese role titles are normally written with no
-// whitespace/underscore separators at all ("python开发工程师" is one semantic
-// phrase, not one "word"), so the single-word rule below must not treat them
-// as a bare single word the way it does for Latin-script titles.
+// Chinese titles have no spaces: "python开发工程师" is a phrase, not one word.
 const CJK_RE = /[一-鿿㐀-䶿]/;
 
-// A role word the whole-word rule in checkRoleMatch() may safely be applied to:
-// Latin letters and digits only. Anything else keeps the substring test it had
-// before, because "does a word boundary exist here" has no script-independent
-// answer — see the comment at the call site.
-// \p{M} is load-bearing, not defensive. toLowerCase() can introduce a combining
-// mark that is NOT Script=Latin: "İ" (U+0130) becomes "i" + U+0307, and U+0307
-// is \p{M} with Script=Inherited. Without \p{M} here, "İstatistik" fails this
-// gate, falls to the substring path, and matches inside "İstatistikler" — the
-// bug this rule exists to remove, still live for Turkish. The same applies to
-// any NFD-decomposed accented text, so it reaches French, Spanish, Portuguese
-// and Vietnamese too, not just Turkish.
-//
-// It does not widen the gate to other scripts: a Devanagari or Thai word still
-// fails on its base letters, which are not Script=Latin.
+// A word that the whole-word rule may judge. \p{M} is needed: "İ" becomes i and a mark that is not Script=Latin.
 const LATIN_WORD_RE = /^[\p{Script=Latin}\p{M}\p{N}]+$/u;
 
-// Ceiling on the role or company needle handed to matchesOnWordBoundary().
-//
-// That helper builds `new RegExp(..., 'iu')`, and V8's compiler stack-overflows
-// on a case-insensitive Unicode pattern once the literal needle is long enough
-// — it THROWS at construction rather than failing to match, and the throw
-// propagates uncaught out through matchCandidates() to its caller. The
-// exact limit is build- and content-dependent (a repeating "WordWord…" run
-// blows up well before a single repeated character does), so this is set far
-// below any observed threshold rather than tuned to one.
-//
-// A role-title part above this ceiling falls through to its existing substring
-// test. Longer company names and bounded titles do not supply boundary-based evidence.
+// V8 throws when it compiles a long needle with the flags `iu`. The exact limit differs, so this stays far below it.
 const MAX_BOUNDARY_NEEDLE = 128;
 
-// A role title that reduces to a single word — whether that word is generic
-// recruiting vocabulary ("Recruiter") or a specific one ("Engineer") — is not
-// specific enough to stand alone as an "exact" match: checking it as a whole-
-// role substring degenerates into exactly the same bare-word check the
-// corroboration requirement exists to gate. Such roles fall through to the
-// partial-match path in checkRoleMatch(), which requires company/domain
-// corroboration in matchCandidates(). Chinese compound titles are exempted:
-// they carry no separators to split on, so "single part" does not mean
-// "single word" for them.
+// A title of one word ("Engineer") is too weak to stand alone. A Chinese title without a space can be a whole phrase.
 function isSingleWordRole(role) {
   const parts = role.split(/[\s_\\/()-]+/).filter(Boolean);
   return parts.length === 1 && !CJK_RE.test(parts[0]);
 }
 
-// True only when the *entire* role title (or its Chinese, symbol-stripped form)
-// appears in the text as one contiguous substring. This is specific enough to
-// stand on its own, with no need for a corroborating company/domain signal —
-// unless the role is nothing but a single word (see isSingleWordRole).
+// The whole title stands in the text, so no company or domain has to confirm it.
 export function checkRoleMatchExact(text, role, { bounded = false } = {}) {
   if (!role || !text) return false;
   if (isSingleWordRole(role)) return false;
 
   const tNorm = normalizeStr(text);
   const rNorm = normalizeStr(role);
-  // A whitespace-only role normalizes to '' (normalizeStr strips whitespace),
-  // and String.prototype.includes('') is always true — without this guard a
-  // blank role would "exactly" match any text at all, bypassing corroboration
-  // entirely. isSingleWordRole does not catch this: splitting a whitespace-only
-  // string on separators yields zero parts, not one.
+  // A title of spaces becomes '', and includes('') is always true.
   if (!rNorm) return false;
   if (bounded) {
     const needle = role.trim().replace(/\s+/g, ' ');
@@ -297,7 +207,7 @@ export function checkRoleMatchExact(text, role, { bounded = false } = {}) {
   }
   if (tNorm.includes(rNorm)) return true;
 
-  // Handle Chinese role titles ignoring symbols
+  // Chinese titles without their symbols.
   const cleanRole = role.replace(/[\s_\\/()-]+/g, '');
   if (cleanRole.length > 2 && tNorm.includes(cleanRole.toLowerCase())) return true;
 
@@ -311,100 +221,35 @@ export function checkRoleMatch(text, role) {
 
   const tNorm = normalizeStr(text);
 
-  // Sometimes role has extra descriptors, we check if a significant part matches
-  // Like "PY01_python开发工程师" vs "python开发工程师". Generic recruiting words
-  // (see GENERIC_ROLE_WORDS) are excluded no matter how long they are — a bare
-  // "Talent" or "Specialist" match is exactly the false-positive pattern, not evidence of a real match.
-  // Note tNorm is used only by the substring branch below. The whole-word branch
-  // tests the RAW text, because normalizeStr strips all whitespace and a
-  // boundary rule needs the delimiters intact — there is nothing left to anchor
-  // to once every character is adjacent to another.
+  // One word of the title that says something, like "python开发工程师" in "PY01_python开发工程师".
   const roleParts = role.split(/[\s_\\/()-]+/);
   for (const part of roleParts) {
     if (part.length <= 3) continue;
 
-    // Splitting on [\s_\\/()-]+ leaves attached punctuation behind ("Director,"
-    // keeps its comma), which both defeats a boundary anchor and, before this,
-    // defeated the substring test outright — "director," is not in the text.
-    // Two forms, deliberately. `stripped` keeps its case and is what reaches the
-    // matcher; `bare` is lowercased and is only ever read by the gates below.
-    //
-    // Lowercasing the needle would be worse than redundant. matchesOnWordBoundary
-    // is already case-insensitive ('iu'), and the two mechanisms disagree:
-    // toLowerCase() applies FULL case mapping, which turns "İ" into "i" + U+0307,
-    // while the regex 'i' flag uses SIMPLE case folding, under which "İ" does not
-    // fold to that pair. Hand it the lowercased form and the needle is decomposed
-    // while the text is composed, so a genuine mention can never match.
-    // \p{M} belongs in this class for the same reason it belongs in the gate and
-    // in both lookarounds: a combining mark is word material, not punctuation to
-    // peel off. Without it, an NFD word ENDING in a mark loses it — "Chargé" as
-    // e+U+0301 strips to "Charge" — and the boundary test then correctly refuses
-    // the result, because the mark still sitting in the text makes that position
-    // mid-grapheme. The word stops matching itself.
-    //
-    // FOUR predicates define "word material" in this file (this strip,
-    // LATIN_WORD_RE, matchesOnWordBoundary's lookarounds, and the length gate in
-    // checkCompanyMatch) and they have to move as a unit. Updating two of them is
-    // what produced that bug; the length gate was the one
-    // left behind, and it is counted with \p{M} now.
+    // Without the punctuation around it ("Director,"). `stripped` keeps its case for the matcher, because toLowerCase()
+    // turns "İ" into two characters that the matcher does not find in the text. `bare` is only for the checks below.
     const stripped = part.replace(/^[^\p{L}\p{M}\p{N}]+|[^\p{L}\p{M}\p{N}]+$/gu, '');
     const bare = stripped.toLowerCase();
 
-    // The whole-word requirement applies to Latin-script parts ONLY, and every
-    // other script keeps the substring test it had before — including the gates
-    // above it, which is why the routing happens HERE and not before `bare` is
-    // consulted. Stripping punctuation can push a part under the length gate:
-    // "工程师。" is four characters and three without the ideographic period, so
-    // gating on the stripped form would silently drop three-character Chinese
-    // titles that main matches. Non-Latin parts are therefore judged on `part`,
-    // exactly as before; only the Latin branch looks at `bare`.
-    //
-    // An earlier change is a bug about English boilerplate — "Analytic" matching inside
-    // "Analytics" — and "which scripts have word boundaries" turns out to be
-    // the wrong question to answer in order to fix it. It has no clean answer:
-    // Japanese runs without separators in all three of its scripts, while
-    // Korean DOES separate words with spaces but glues grammatical particles
-    // straight onto the noun ("개발자" + "를" -> "개발자를"), so a boundary rule
-    // silently stops matching a genuinely mentioned Korean title. Both of those
-    // were real false negatives in earlier drafts of this fix, found one script
-    // at a time — which is the argument for not enumerating scripts at all.
-    //
-    // Restricting the stricter rule to Latin fixes the reported bug and leaves
-    // every other script byte-identical to its previous behaviour.
+    // Whole words only for Latin letters ("Analytic" is not in "Analytics"). Japanese has no spaces, and Korean attaches
+    // particles to the noun, so other scripts keep the search for a part of the text, on the untrimmed `part`.
     if (!LATIN_WORD_RE.test(bare) || stripped.length > MAX_BOUNDARY_NEEDLE) {
-      // Deliberately the raw `part`, mirroring the pre-existing condition
-      // exactly. Every word in GENERIC_ROLE_WORDS is pure Latin and would have
-      // routed to the branch below, so this can never fire here — it is kept so
-      // the two paths can be read as "unchanged" and "new" rather than
-      // diffed for silent omissions.
       if (!GENERIC_ROLE_WORDS.has(part.toLowerCase()) && tNorm.includes(normalizeStr(part))) return true;
       continue;
     }
 
-    // Latin branch only: re-apply the length and generic-word gates to the
-    // stripped form, so "AI!!" is not four characters of significance and
-    // "Recruiter," cannot slip past the blocklist on its comma.
+    // Checked again without punctuation: "AI!!" is short, and "Recruiter," is a generic word.
     if (bare.length <= 3 || GENERIC_ROLE_WORDS.has(bare)) continue;
 
-    // Reuse the company-name boundary helper rather than a second copy of the
-    // same rule: it already escapes the needle and anchors on \p{L}/\p{N}
-    // lookarounds instead of \b, which is what this needs. \b would be wrong in
-    // both directions — a CJK ideograph is not \w, so \b reports a boundary and
-    // matches "data" inside "data工程师"; while "_" IS \w, so \b reports none
-    // and misses "data_engineer", though "_" is one of the separators the role
-    // title itself is split on.
     if (matchesOnWordBoundary(text, stripped)) {
-      return true; // partial match on a significant word
+      return true;
     }
   }
 
   return false;
 }
 
-// Shared ATS, job board, and webmail hosts. Mail from one of these identifies a
-// vendor, never an employer, so it must never become a candidate domain: every
-// message from the host would then score a sender-domain match against whichever
-// application happened to mention it.
+// Mail from these hosts names a vendor, never an employer.
 const SHARED_DOMAINS = [
   'linkedin.com',
   'applytojob.com',
@@ -422,15 +267,11 @@ const SHARED_DOMAINS = [
   'hotmail.com'
 ];
 
-// Dot-separated labels ending in a letters-only TLD. Rejects the shapes tracker
-// prose produces: sentence-final words ("gaps."), bare numerics ("3.34.5."), and
-// paths or filenames ("output/cv-2026-06-23.pdf").
+// A hostname, and not the end of a sentence ("gaps."), a number ("3.34.5.") or a path ("output/cv-2026-06-23.pdf").
 const DOMAIN_SHAPE = /^(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*\.[a-z]{2,63}$/;
 
-// Extensions of the artifacts Callback writes into tracker notes. Several parse
-// as a valid TLD, so shape alone cannot tell a filename from a hostname: "cv.md"
-// would otherwise read as a Moldovan domain. Deliberately excludes extensions that
-// are common employer TLDs (io, co, ai, sh, me, dev, app).
+// Files that Callback names in notes. Some endings are real domains too ("cv.md" reads as one from Moldova). io, co, ai,
+// sh, me, dev and app are not here: many employers use them.
 const FILE_EXTENSIONS = [
   'pdf', 'md', 'doc', 'docx', 'txt', 'html', 'htm',
   'png', 'jpg', 'jpeg', 'csv', 'tsv', 'json', 'yaml', 'yml', 'mjs'
@@ -450,26 +291,22 @@ function addDomain(domains, value) {
 export function getAppDomains(app) {
   const domains = new Set();
   
-  // Extract from notes
   if (app.notes) {
     const emails = app.notes.match(/[\w.-]+@[\w.-]+\.\w+/g) || [];
     for (const email of emails) {
       addDomain(domains, extractDomain(email));
     }
-    // Also look for explicit domains in notes (e.g. "ATS: lever.co")
+    // Domains without an address, like "ATS: lever.co".
     const words = app.notes.split(/\s+/);
     for (const w of words) {
       if (w.includes('.') && !w.includes('@')) {
-        // Notes are prose, so trim the punctuation wrapping the token rather than
-        // deleting every disallowed character: dropping "/" would splice a path
-        // like "output/cv-2026-06-23.pdf" into one plausible-looking hostname.
+        // Only the ends are trimmed. Without its "/", a path like "output/cv-2026-06-23.pdf" would read as one hostname.
         addDomain(domains, w.replace(/^[^A-Za-z0-9]+/, '').replace(/[^A-Za-z0-9]+$/, ''));
       }
     }
   }
 
-  // Add common company domain guess (companyname.com). "?" is the structural
-  // marker for a confidential employer, not a name, so there is nothing to guess.
+  // A guess: companyname.com. "?" is an employer that nobody named.
   const cNorm = normalizeStr(app.company);
   if (cNorm && cNorm !== '?') {
     addDomain(domains, `${cNorm}.com`);
@@ -480,10 +317,8 @@ export function getAppDomains(app) {
   return Array.from(domains);
 }
 
-// A company-wide rejection is only safe when the application definitely
-// existed by the time the email arrived. Exact dates collapse to one instant;
-// the tracker's `~YYYY-MM` backfill form is a range, and is eligible only when
-// the WHOLE month is on/before the email date. Unknown shapes fail closed.
+// A rejection for a whole company is safe only for applications that were there when the email came. A date is one moment.
+// `~YYYY-MM` is a whole month, and the whole month must be before the email. Any other form gives null.
 function comparableDateRange(raw) {
   const value = String(raw ?? '').trim();
   if (!value) return null;
@@ -514,8 +349,7 @@ function comparableDateRange(raw) {
   if (/^\d{4}-\d{2}-\d{2}$/.test(value)) {
     return { earliest: calendarInstant, latest: calendarInstant };
   }
-  // ISO date-times without an explicit zone parse in the host's local time,
-  // which would make eligibility vary across machines. Fail closed instead.
+  // Without a zone the time would depend on this computer.
   if (
     /^\d{4}-\d{2}-\d{2}T/i.test(value)
     && !/(?:Z|[+-]\d{2}:?\d{2})$/i.test(value)
@@ -528,8 +362,7 @@ function comparableDateRange(raw) {
 function candidateReceivedAt(cand) {
   const value = cand?.received_at ?? cand?.receivedAt ?? cand?.email_date ?? cand?.date;
   const range = comparableDateRange(value);
-  // A date-only receipt has no known time of day. Its latest possible instant
-  // is needed when excluding applications definitely newer than the message.
+  // A date alone gives no time of day, so its last moment counts.
   if (range && /^\d{4}-\d{2}-\d{2}$/.test(String(value).trim())) {
     return { ...range, latest: range.earliest + 86400000 - 1 };
   }
@@ -551,12 +384,8 @@ function sameCompany(a, b) {
   return Boolean(ka) && (ka === companyKey(b) || companiesMatchIgnoringCorporateForm(a, b));
 }
 
-// Tied rows count as one employer only when every pair is the same company
-// cell, either by key or by companiesMatchIgnoringCorporateForm() ("Acme" and
-// "Acme Inc."). Pairwise rather than against the first row: "Acme Solutions"
-// and "Acme Technologies" each match "Acme" but not each other, and must stay
-// two employers. Returns 1 for one employer, 0 when none has a key, and 2 for
-// "more than one".
+// 1 when all are one employer, 0 when none has a name, 2 for more. Every pair is compared: "Acme Solutions" and "Acme
+// Technologies" both match "Acme", but not each other.
 function countDistinctCompanies(companies) {
   const named = companies.filter(c => companyKey(c));
   if (named.length === 0) return 0;
@@ -605,8 +434,8 @@ export function matchCandidates(candidates, apps) {
         && !textFields.some(text => checkCompanyMatch(text, app.company, { allowAttachedSuffix: false }));
       const usesInferredName = isCompanyMatch && (usesAttachedSuffix || !textFields.some(text =>
         checkCompanyMatch(text, app.company, { allowAttachedSuffix: false, allowUppercaseSpacing: false })));
-      // Partial role matches need company or domain evidence.
-      // An inferred company alone needs a bounded title in the message itself.
+      // A part of a title needs the company or the domain. A company that is only inferred needs the full title in the
+      // message itself.
       const isRoleExactMatch = checkRoleMatchExact(textContext, app.role);
       const isRolePartialMatch = !isRoleExactMatch && checkRoleMatch(textContext, app.role);
       const namesRole = isRoleExactMatch || (isRolePartialMatch && (isCompanyMatch || hasDomainMatch));
@@ -615,15 +444,12 @@ export function matchCandidates(candidates, apps) {
       const isRoleMatch = usesInferredName && !hasDomainMatch ? hasBoundedRole : namesRole;
       if (isRoleExactMatch || isRolePartialMatch || hasBoundedRole) anyRoleMatch = true;
 
-      // The tracker Date is an evaluation date. Only an explicit own submission
-      // note can establish when this application actually went out.
+      // The tracker's date is the day of the evaluation. Only a note about sending tells when the application went out.
       const appliedDate = emailRange && parseAppliedDate(app.notes, { requireValidCalendarDate: true, requireExactDate: true, requireUnambiguousDate: true });
       const appRange = appliedDate && comparableDateRange(appliedDate);
-      // Calendar notes have no timezone: allow UTC+14 at submission and UTC-12
-      // on a date-only receipt rather than turn an adjacent local day into proof.
+      // Notes have no time zone, so this allows UTC+14 when it was sent and UTC-12 when the mail came.
       if (appRange && appRange.earliest - 14 * 3600000 > latestReceipt) {
-        // A named future role can rule out a fallback even when its mention
-        // is not strong enough to corroborate an inferred company.
+        // Even a weak mention of a newer role can rule out the others.
         if (namesRole || hasBoundedRole) {
           excludedRoles.push(app.role);
         }
@@ -635,7 +461,7 @@ export function matchCandidates(candidates, apps) {
       let roleHint = '';
       
       if (isCompanyMatch) {
-        // A literal employer mention outranks an otherwise equal suffix match.
+        // A plain mention wins over one with a suffix.
         score += usesAttachedSuffix ? 1.75 : 2;
         signals.push('company-name');
         companyHint = app.company;
@@ -653,8 +479,7 @@ export function matchCandidates(candidates, apps) {
         roleHint = app.role;
       }
 
-      // Cross-field mentions can make a competing attribution plausible.
-      // Keep that evidence out of selection and unattended corroboration.
+      // Only makes a match doubtful. Never a reason to choose this application.
       if (!isCompanyMatch && checkCompanyMatch(messageText, app.company)) {
         possibleMatches.push({ applicationNum: app.num, score: score + 2 });
       } else if (usesInferredName && !isRoleMatch
@@ -705,8 +530,7 @@ export function matchCandidates(candidates, apps) {
     const competingApplication = possibleMatches.some(possible => possible.score >= highestScore
       && bestMatches.some(match => possible.applicationNum !== match.application_num));
     const soleRole = bestMatches.length === 1 ? bestMatches[0].role_hint : '';
-    // A shorter title embedded in the excluded named role is not independent
-    // evidence for the survivor. Equivalent titles still match both ways.
+    // A short title inside the excluded one ("Engineer" in "Data Engineer") proves nothing for the one that is left.
     const nestedExcludedRole = excludedRoles.some(role => checkRoleMatchExact(textContext, role)
       && checkRoleMatchExact(role, soleRole) && !checkRoleMatchExact(soleRole, role));
     if (bestMatches.length === 1 && !competingApplication
@@ -734,20 +558,16 @@ export function matchCandidates(candidates, apps) {
           signals: ['company-wide-rejection'],
         });
       } else {
-        // Ambiguous matches remain fail-closed when the message is not a
-        // rejection, names any tracked role, spans companies, lacks a reliable
-        // received date, or leaves no safely eligible application.
         results.push({
           message_id: cand.message_id,
           company_hint: cand.from,
           role_hint: '',
-          application_num: null, // ambiguous
+          application_num: null,
           confidence: 'low',
           signals: ['ambiguous-match'],
         });
       }
     } else {
-      // No matches
       results.push({
         message_id: cand.message_id,
         company_hint: fromDomain || cand.from,
@@ -762,26 +582,15 @@ export function matchCandidates(candidates, apps) {
   return results;
 }
 
-// French replies. The lists above hold English and Chinese only, so a
-// French rejection, receipt, invite or offer came out Unknown. These patterns
-// run on folded text: lower case, accents stripped, typographic apostrophes
-// made ASCII, so "n’a pas été retenue" meets "n'a pas ete retenue".
+// French. The patterns read folded text: lower case, no accents, plain apostrophes.
 //
-// French receipts routinely describe what MAY happen later: "sans réponse de
-// notre part sous 15 jours, considérez que votre candidature n'a pas été
-// retenue", "si votre profil correspond, nous vous contacterons pour un
-// entretien". FRENCH_CONDITIONAL marks that wording. It covers only the
-// sentence it sits in: a rejection or invitation phrase in the same sentence
-// does not count, one in another sentence still does.
+// A French receipt often tells what may happen later ("si votre profil correspond, nous vous contacterons pour un
+// entretien"). FRENCH_CONDITIONAL finds that wording, and it takes away only what stands in the same sentence.
 const FRENCH_CONDITIONAL = /\bsi (?:votre|vous|nous)\b|\bs'il\b|\bsans (?:reponse|retour|nouvelles) de (?:notre|ma) part\b|\bconsider(?:ez|er) que\b|\blorsque\b|\bdes que\b/;
 const FRENCH_REJECTION = [
-  // A refusal verb, never a promise: "ne donnerons pas suite", "ne donnerons
-  // plus suite", "ne pouvons malheureusement pas donner une suite favorable",
-  // "ne sommes pas en mesure de donner suite". One word may stand before "pas".
-  // "Nous ne manquerons pas de donner suite" promises an answer.
+  // One word may stand before "pas". "Nous ne manquerons pas de donner suite" promises an answer, so that verb is not here.
   /\b(?:ne |n')(?:donnerons|donnons|pouvons|pourrons|allons|souhaitons|sommes) (?:\S+ )?(?:pas|plus) (?:en mesure de )?(?:donner )?(?:de |une )?suite\b/,
   /\bde ne pas donner (?:de |une )?suite\b/,
-  // "n'a pas été retenu(e)", "n'avons pas retenu votre candidature"
   /\bpas (?:ete )?retenue?s?\b/,
   /\bpoursuivre (?:\S+ ){0,4}avec (?:d'autres|un autre|une autre) (?:candidat|profil)/,
   /\ble poste (?:a ete|est desormais|est deja) pourvu/,
@@ -792,10 +601,8 @@ const FRENCH_OFFER = [
   /\bproposition de contrat\b/,
   /\bplaisir de vous proposer (?:le|ce) poste\b/,
 ];
-// An offer phrase after a refusal earlier in its sentence is a refused offer:
-// "nous ne sommes pas en mesure de vous adresser une proposition d'embauche".
-// The negated verb has to be one that refuses ("pouvons", "sommes", "allons"):
-// "n'hésitez pas à consulter" and "n'oubliez pas de signer" carry the offer.
+// An offer after a refusal in the same sentence is a refused one. The verb must be one that refuses: "n'hésitez pas à
+// consulter" and "n'oubliez pas de signer" carry the offer.
 const FRENCH_NEGATION = /\b(?:ne |n')(?:pouvons|pourrons|sommes|serons|allons|souhaitons|envisageons|ferons|adresserons|proposerons|transmettrons|donnerons|donnons) (?:\S+ )?(?:pas|plus)\b|\baucune\b/;
 const FRENCH_AUTO = [
   /\bbien recu votre candidature\b/,
@@ -803,7 +610,7 @@ const FRENCH_AUTO = [
   /\breponse automatique\b/,
   /\bvotre candidature a bien ete (?:recue|enregistree|transmise|prise en compte)\b/,
   /\bconfirmation de (?:votre )?candidature\b/,
-  // The conditional receipt on its own: no answer within N days means no.
+  // No answer within some days means no.
   /\bsans (?:reponse|retour|nouvelles) de (?:notre|ma) part\b[^.!?;]*\bconsider(?:ez|er) que votre candidature\b/,
 ];
 const FRENCH_ACTION = [
@@ -812,8 +619,7 @@ const FRENCH_ACTION = [
   /\b(?:evaluation|questionnaire) en ligne\b/,
   /\bmerci de (?:remplir|completer)\b/,
 ];
-// An invitation: these say an interview is offered, set or confirmed, so they
-// outrank receipt wording in the same message.
+// These say that an interview is offered or set, so they win over the wording of a receipt.
 const FRENCH_INVITATION = [
   /\bvous rencontrer\b/,
   /\b(?:convier|inviter|convoquer) a un (?:premier )?entretien\b/,
@@ -822,9 +628,8 @@ const FRENCH_INVITATION = [
   /\bvotre (?:premier )?entretien (?:\S+ ){0,2}(?:est|a ete) (?:confirme|planifie|fixe|programme)\b/,
   /\b(?:seriez|etes)-vous disponible\b/,
 ];
-// The format of an interview. In a receipt it describes the process ("notre
-// processus comprend un entretien téléphonique"), so it is interview evidence
-// only once no receipt wording has claimed the message.
+// A receipt can describe the process with these ("notre processus comprend un entretien téléphonique"), so they count
+// only when the message is no receipt.
 const FRENCH_INTERVIEW_FORMAT = [
   /\bentretien (?:telephonique|en visio|video|en presentiel)\b/,
   /\bechange telephonique\b/,
@@ -834,19 +639,9 @@ function foldFrench(text) {
   return text.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').replace(/[‘’ʼ`]/g, "'").replace(/\s+/g, ' ');
 }
 
-// A sentence ends at ! ? ; or a full stop. A dot after a single letter or a
-// title ("M. Dupont", "Mme", "Dr", "S.A.") ends nothing.
+// A dot after one letter or a title ("M. Dupont", "Dr", "S.A.") ends no sentence.
 const FRENCH_SENTENCE_END_RE = /[!?;]|(?<!(?:^|[\s(])(?:mme|mlle|mm|mr|dr|pr|me|st|ste|cf|ex|\p{L}))\./gu;
 
-// The sentence around text[start, end), the part of it before the match, and
-// the part after it up to the next comma: a condition there ("un entretien si
-// votre profil correspond") governs the match, one after a comma ("un
-// entretien jeudi, et nous vous recontacterons si...") starts its own clause.
-// `ends` is the list of sentence-end offsets in `text`; frenchMatches() finds
-// them once per text, so a long reply with many matches is not rescanned.
-// `window`, when given, caps how far after the match the sentence is read
-// (`clauseAfter`); liveFrenchInvite() reads only the end of `prefix`. So one
-// very long sentence of refusals costs the same as a short one.
 // The first value in a sorted list that is at least `at`, or Infinity.
 function firstFrom(sorted, at) {
   let lo = 0;
@@ -859,6 +654,7 @@ function firstFrom(sorted, at) {
   return lo < sorted.length ? sorted[lo] : Infinity;
 }
 
+// The sentence around a match. `clauseAfter` ends at the next comma: a condition after that starts a clause of its own.
 function frenchSentence(text, start, end, ends = [...text.matchAll(FRENCH_SENTENCE_END_RE)].map((m) => m.index), window = Infinity, marks = null) {
   let lo = 0;
   let hi = ends.length;
@@ -878,9 +674,7 @@ function frenchSentence(text, start, end, ends = [...text.matchAll(FRENCH_SENTEN
     prefix: text.slice(from, start),
     clauseAfter: comma === -1 ? rest : rest.slice(0, comma),
   };
-  // `window` shortens clauseAfter, not the clause: a condition further on in
-  // it ("un entretien avec ... si votre profil correspond") still governs the
-  // match. `marks` holds the commas and conditions of `text`, found once.
+  // `window` shortens the text that is read, not the clause: a condition further on still governs the match.
   if (marks) {
     const clauseEnd = Math.min(firstFrom(marks.commas, end), sentenceEnd);
     ctx.conditionAfter = firstFrom(marks.conditions, end) < clauseEnd;
@@ -888,7 +682,8 @@ function frenchSentence(text, start, end, ends = [...text.matchAll(FRENCH_SENTEN
   return ctx;
 }
 
-// The first match of each pattern that passes `keep`, as matched text.
+// The first match of each pattern that passes `keep`. What ends a sentence is found once per text, so a long reply with
+// many matches is not read again and again.
 function frenchMatches(patterns, folded, keep = () => true, window = Infinity) {
   const hits = [];
   let ends = null;
@@ -916,59 +711,37 @@ const outsideCondition = ({ prefix, clauseAfter, conditionAfter }) => !FRENCH_CO
 const affirmed = ({ prefix }) => !FRENCH_NEGATION.test(prefix);
 const negated = ({ prefix }) => FRENCH_NEGATION.test(prefix);
 
-// A French invitation the reply refuses ("nous ne pouvons pas vous proposer un
-// entretien") or puts off to a later role ("vous proposer un entretien pour un
-// futur poste"), the French side of withoutRefusedInvites() below.
-//
-// The refusal has to govern the invitation: it ends where the invitation
-// starts, with at most an adverb ("ne pouvons malheureusement pas", "ne
-// pouvons pas toutefois"), a short aside ("ne pouvons pas, nous le regrettons,
-// vous proposer"), "en mesure de", "possible de" or "vous" between them. A
-// refusal elsewhere in the sentence ("nous ne pourrons pas vous recevoir lundi
-// et vous proposons un entretien mardi") leaves the invitation alone. Each
-// match reads at most FRENCH_INVITE_WINDOW characters around it.
+// An invitation that the reply refuses, or puts off to a later role. The refusal must stand right before the invitation,
+// with at most an adverb or a short aside between them: "nous ne pourrons pas vous recevoir lundi et vous proposons un
+// entretien mardi" invites.
 const FRENCH_INVITE_WINDOW = 300;
 const FRENCH_ADVERB = String.raw`(?:malheureusement|toutefois|cependant|neanmoins|helas|encore|actuellement|aujourd'hui|donc|pour le moment|pour l'instant|a ce stade|a ce jour)`;
 const FRENCH_ASIDE = String.raw`(?:, [^,]{1,60},)?`;
-// Its own verbs rather than FRENCH_NEGATION's, which serve offers: recruiters
-// also write as "je", "on" or in the conditional. A "pouvoir" verb may drop
-// "pas" in formal letters ("nous ne pouvons vous proposer").
+// Not the verbs of FRENCH_NEGATION, which serve offers: recruiters also write "je", "on" and conditionals. A verb of
+// "pouvoir" can stand without "pas" in a formal letter.
 const FRENCH_REFUSING_VERB = String.raw`(?:decide|decidee?s?|decidons|choisi|choisie?s?|regret|regrette|regrettons|regrettent|desolee?s?|navree?s?|preferons|prefere|preferent|preferions|prefererions)`;
 const FRENCH_REFUSED_TAIL = new RegExp(String.raw`(?:` + [
   String.raw`\b(?:ne |n')(?:nous )?(?:pouvons|pourrons|pourrions|peux|peut|pourrai|pourrais|pourra|pourrait|saurions|sommes|serons|serions|suis|serai|serais|est|sera|serait|allons|vais|va|souhaitons|souhaite|envisageons|ferons|adresserons|proposerons|transmettrons|donnerons|donnons)${FRENCH_ASIDE} (?:${FRENCH_ADVERB}${FRENCH_ASIDE} )?(?:pas|plus)`,
   String.raw`\b(?:ne |n')(?:pouvons|pourrons|pourrions|peux|peut|pourrai|pourrais|pourra|pourrait|saurions)(?: ${FRENCH_ADVERB})?`,
   String.raw`\bn'avons (?:pas|plus) pu`,
-  // An infinitive refusal: "décidé de ne pas vous convier", "au regret de ne
-  // pouvoir vous proposer", "préférons ne pas vous proposer". Only after a
-  // decision or regret: "il serait dommage de ne pas vous rencontrer" invites.
+  // "décidé de ne pas vous convier". Only after a decision or a regret: "il serait dommage de ne pas vous rencontrer"
+  // invites.
   String.raw`\b${FRENCH_REFUSING_VERB}\b${FRENCH_ASIDE} (?:de )?ne (?:(?:pas|plus) )?(?:pouvoir|etre en mesure)`,
   String.raw`\b${FRENCH_REFUSING_VERB}\b${FRENCH_ASIDE} (?:de )?ne (?:pas|plus)`,
-  // "..., ni un échange téléphonique" carries the refusal before it.
+  // "..., ni un échange téléphonique" goes on with the refusal before it.
   String.raw`\bni(?: un| une| d'| de)?`,
 ].join('|') + String.raw`)(?:,? ${FRENCH_ADVERB})?${FRENCH_ASIDE}(?: pouvoir| etre en mesure)?(?: en mesure| possible)?${FRENCH_ASIDE}(?: de| d')?(?: vous)?`
-  // "ne pouvons pas vous proposer un entretien téléphonique": the format
-  // phrase sits after the refused verb.
-  // "ne pouvons pas vous rencontrer en entretien téléphonique" too.
+  // The format can follow the refused verb: "ne pouvons pas vous proposer un entretien téléphonique".
   + String.raw`(?: (?:proposer|organiser|planifier|fixer|programmer|accorder) (?:un |d'|de )(?:premier )?| (?:rencontrer|recevoir) (?:en|par|pour un|lors d'un))? ?$`);
-// A later role, as invite-evidence.mjs reads English: right after the
-// invitation ("un entretien pour un futur poste", "... à l'avenir"), or right
-// before it under a conditional ("nous pourrions vous recontacter
-// ultérieurement pour vous proposer un entretien"). "Fixer une date
-// ultérieurement pour vous rencontrer", "votre futur manager" and "un autre
-// poste" leave an invitation alone.
+// A later role stands right after the invitation ("un entretien pour un futur poste"), or before it under a conditional.
+// "Fixer une date ultérieurement pour vous rencontrer" and "votre futur manager" leave the invitation alone.
 const FRENCH_LATER_ROLE = String.raw`(?:pour|lors d'|lors de|dans le cadre d'|dans le cadre de) ?(?:un|une|de|des|nos|notre|d'autres) (?:futur|future|futurs|futures|prochain|prochaine|prochains|prochaines) (?:poste|offre|opportunite|recrutement|besoin)s?\b(?! d(?:e |'))|a l'avenir\b(?! proche)|dans le futur(?= ?(?:[,.;:!?)]|$|pour\b|si\b|lorsqu|quand\b))`;
-// A subject the reply kept from the email it answers ("Re:", "TR:", "Fwd:").
+// A subject kept from the email that this one answers.
 const FRENCH_REPLY_SUBJECT = /^\s*(?:re|tr|fw|fwd|ref)\s*:/;
 const FRENCH_FUTURE_AFTER = new RegExp(String.raw`^[ ,]*(?:${FRENCH_LATER_ROLE})`);
 const FRENCH_FUTURE_BEFORE = new RegExp(String.raw`\b(?:pourrions|pourrons|pourrait|pourraient|pourra|serions|serons susceptibles|sommes susceptibles)\b[^,:;]*\b(?:${FRENCH_LATER_ROLE}|(?:recontacter|revenir vers vous|reprendre contact)\b[^,:;]{0,40}\bulterieurement),? (?:pour|afin de) (?:vous )?$`);
-// The refusal and later-role checks read the last FRENCH_INVITE_WINDOW
-// characters of the prefix and run first; the sentence-wide condition check runs only for a match they leave standing.
-// "Nous ne pourrons pas vous rencontrer lundi, mais nous vous proposons un
-// entretien mardi": a present-tense invitation offering another slot, or a
-// question about availability ("pouvez-vous être disponible jeudi ?"). It
-// counts only in a body that refuses an invitation; on its own a receipt uses
-// the same words to describe the process ("une fois votre dossier étudié,
-// nous vous proposons un entretien").
+// "Nous ne pourrons pas vous rencontrer lundi, mais nous vous proposons un entretien mardi". Counts only in a body that
+// refuses an invitation: a receipt describes the process with the same words.
 const FRENCH_INVITATION_NEW_SLOT = [
   /\bvous propos(?:ons|e|ent) un (?:premier |autre |nouvel )?(?:entretien|echange|creneau|rendez-vous)\b/,
   /\b(?:pouvez|pourriez|serez|seriez|etes)-vous (?:etre )?disponibles?\b/,
@@ -984,22 +757,12 @@ const liveFrenchInvite = (ctx) => {
 const escapeRegExp = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /**
- * `text` with every refused invitation blanked to spaces, offsets kept.
+ * `text` with every refused invitation turned into spaces, so the offsets stay. ("We have decided not to invite you to
+ * interview" holds the words of an invitation too.) The callers look for parts of the text, so a list of matches would
+ * not help them.
  *
- * A reply that refuses the interview ("we have decided not to invite you to
- * interview", "we may invite you to interview in the future") contains the
- * invite wording too. engine/lib/invite-evidence.mjs finds the refusals from the
- * generic anchors ("invite you", "invitation") and from the places `keywords`
- * occur in `text` (matched case-insensitively), and each refusal covers the rest of its
- * clause, so "not able to invite you to a phone screen" refuses "phone screen"
- * as well. When a refused invitation sits outside `subject` ({start, end} in
- * `text`), the subject is blanked too: a reply keeps the "Interview invitation"
- * subject of the email it refuses. Only an
- * invitation counts for that, an anchor or a `subjectKeywords` hit: "there is
- * no deadline" refuses an action word, and the subject "Please complete the
- * assessment" still asks for something. The callers below
- * match with substring checks (a bare "schedule" among them), so the refusals
- * are blanked out of the text rather than filtered from a list of hits.
+ * When the body refuses an invitation, the subject goes too: a reply keeps the subject "Interview invitation". Only an
+ * invitation does that: "there is no deadline" refuses nothing that the subject asks for.
  *
  * @param {string} text
  * @param {string[]} keywords
@@ -1037,7 +800,6 @@ export function classifyReply(cand) {
 
   const evidence = [];
 
-  // Define keyword match helper (case-insensitive)
   const check = (keywords, haystack = textLower) => {
     let found = false;
     for (const kw of keywords) {
@@ -1049,75 +811,59 @@ export function classifyReply(cand) {
     return found;
   };
   const folded = foldFrench(text);
-  // Records what matched, so the evidence lists the French phrase too.
   const checkFrench = (patterns, keep, haystack = folded, window = Infinity) => {
     const hits = frenchMatches(patterns, haystack, keep, window);
     evidence.push(...hits);
     return hits.length > 0;
   };
-  // As withoutRefusedInvites() does for English: when the body refuses an
-  // invitation, an interview phrase that appears only in the subject ("Re:
-  // Entretien téléphonique") does not count.
+  // When the body refuses an invitation, an interview that only the subject names does not count.
   const frenchInvitePatterns = [...FRENCH_INVITATION, ...FRENCH_INTERVIEW_FORMAT];
-  // The tail tests come first: they read at most FRENCH_INVITE_WINDOW
-  // characters, and a body of live invitations never passes them, so
-  // outsideCondition() (which reads the whole sentence) runs only on a refusal.
+  // The short checks come first: outsideCondition() reads the whole sentence.
   const frenchBodyRefuses = frenchMatches(frenchInvitePatterns, foldFrench(body), (ctx) => {
     const near = ctx.prefix.slice(-FRENCH_INVITE_WINDOW);
     return (FRENCH_REFUSED_TAIL.test(near) || FRENCH_FUTURE_BEFORE.test(near)
       || FRENCH_FUTURE_AFTER.test(ctx.clauseAfter)) && outsideCondition(ctx);
   }, FRENCH_INVITE_WINDOW).length > 0;
-  // Only a subject the reply kept ("Re: Entretien téléphonique") is dropped; a
-  // new one ("Entretien reporté - seriez-vous disponible jeudi ?") still counts.
+  // Only a subject that the reply kept goes. A new one ("Entretien reporté - seriez-vous disponible jeudi ?") counts.
   const keptSubject = FRENCH_REPLY_SUBJECT.test(foldFrench(subject));
   const foldedInvite = frenchBodyRefuses && keptSubject ? foldFrench(`${cand.from || ''} ${body}`) : folded;
-  // The new-slot invitation counts before the receipt and action checks, as
-  // FRENCH_INVITATION does.
   const frenchNewSlot = frenchBodyRefuses
     && frenchMatches(FRENCH_INVITATION_NEW_SLOT, foldedInvite, liveFrenchInvite, FRENCH_INVITE_WINDOW).length > 0;
   const frenchInvitation = frenchNewSlot
     || frenchMatches(FRENCH_INVITATION, foldedInvite, liveFrenchInvite, FRENCH_INVITE_WINDOW).length > 0;
 
-  // 1. Noise keywords (checked first to separate alerts/leads from actual interviews)
   const noiseKeywords = [
     '邀请投递', '抢面试先机', '近期热招', '立即投递', '热招职位', '订阅职位', '职位推荐', '推荐职位',
     'job alert', 'invitation to apply', 'recommended jobs', 'newsletter', 'marketing digest', 'job recommendation', 'suggested jobs'
   ];
 
-  // 2. Offer keywords — specific phrases only. A bare 'offer' substring is deliberately
-  //    excluded: it collides with rejection wording such as 'unable to offer' (see
-  //    rejectionKeywords) and would mis-type rejections as offers.
+  // Never 'offer' alone: "unable to offer" is a rejection.
   const offerKeywords = [
     '录取通知书', '录用信', '录用通知', '录用', '薪资确认', '入职协议', '意向书',
     'offer letter', 'employment agreement', 'job offer', 'congratulations on the offer', 'compensation details', 'pleased to offer'
   ];
 
-  // 3. Rejected keywords
   const rejectionKeywords = [
     '很遗憾', '暂不匹配', '不合适', '未能进入下一轮', '感谢您的时间', '未通过', '不再考虑', '决定不推进',
     'unfortunately', 'not a match', 'not matching', 'decided not to proceed', 'decided not to move forward', 'not to move forward with', 'not to progress', 'will not be moving forward', 'position has been filled', 'role has been closed', 'unable to offer'
   ];
 
-  // 4. Auto-confirmation keywords
   const autoKeywords = [
     '自动回复', '收到您的申请', '申请已收到', '投递成功', '确认收到',
     'thank you for applying', 'application received', 'received your application', 'auto-confirmation', 'confirmation of application', 'automatic reply'
   ];
 
-  // 5. Need Action keywords
   const actionKeywords = [
     '补充信息', '提供信息', '完成测评', '在线测评', '笔试题', '做个测试', '截止日期前', '截止时间',
     'complete a form', 'provide information', 'finish an assessment', 'coding challenge', 'online test', 'respond by a deadline', 'pick a time', 'schedule a time', 'book a time',
     'complete assessment', 'take a test', 'assessment', 'coding test', 'deadline', 'fill out', 'complete the form', 'provide details', 'submit info'
   ];
 
-  // 6. Interview keywords
   const interviewKeywords = [
     '邀您面试', '邀约面试', '微信小程序面试', 'AI微信小程序', '面试形式', '面试时间', '面试时长', '安排面试', '预约面试', '首轮面试', '视频面试', '电话面试', '现场面试', '面试邀请', '面试流程', '简历通过',
     'interview invitation', 'schedule an interview', 'scheduling link', 'ai interview', 'video interview', 'phone screen', 'onsite interview', 'final round', 'invite you to interview', 'interview request', 'interview schedule'
   ];
 
-  // 7. Responded keywords
   const respondedKeywords = [
     '联系您', '回复您', '想沟通', '想聊聊', '进一步沟通',
     'would like to chat', 'reach out', 'connect with you', 'hiring manager responded'
@@ -1132,11 +878,7 @@ export function classifyReply(cand) {
     };
   }
 
-  // Rejection is decided before Offer: an explicit rejection signal or rejection
-  // wording (e.g. 'unable to offer', or 'we will not be sending an offer letter'
-  // which still contains the 'offer letter' phrase) must win even when offer-ish
-  // phrasing is present. Deciding Offer first would type such replies as Offer and
-  // push a spurious Offer tracker update.
+  // Before the offer: "we will not be sending an offer letter" holds "offer letter".
   const hasRejectionKeywords = check(rejectionKeywords)
     || checkFrench(FRENCH_REJECTION, outsideCondition)
     || checkFrench(FRENCH_OFFER, negated);
@@ -1161,42 +903,25 @@ export function classifyReply(cand) {
     };
   }
 
-  // The interview, action and scheduling wording below is read only outside a
-  // refused invitation, so a rejection that says "we have decided not to invite
-  // you to interview" is not an Interview. Everything else still reads the
-  // whole text. The parts are joined with newlines here, so a refusal in the
-  // subject ends with it instead of running on into the body; offsets match
-  // `text`, whose separators are one character too.
-  // A French refusal drops a kept "Re:" subject from the English reading too;
-  // spaces keep the body's offsets. A caller's interview signal keeps it: the
-  // signal outranks the refusal, and the receipt check below reads the subject.
+  // From here on a refused invitation is left out. The parts are joined with line breaks, so a refusal in the subject
+  // does not run on into the body, and the offsets stay the same. A signal from the caller keeps the subject.
   const frenchDropsSubject = frenchBodyRefuses && keptSubject && signal !== 'interview_invite';
   const liveSubject = frenchDropsSubject ? ' '.repeat(subject.length) : subject;
   const replyText = `${cand.from || ''}\n${liveSubject}\n${body}`;
   const subjectSpan = { start: subjectAt, end: subjectAt + subject.length };
   const live = withoutRefusedInvites(replyText, [...interviewKeywords, ...actionKeywords], subjectSpan, interviewKeywords);
   const liveLower = live.toLowerCase();
-  // Requests are read with each refusal cut at "until": a prerequisite about an
-  // interview is not an invitation, but "until you complete the assessment for
-  // the phone screen" still asks for the assessment. Without an "until" the two
-  // readings are the same.
+  // Here a refusal ends at "until": "until you complete the assessment" still asks for the assessment.
   const requestLower = /\buntil\b/i.test(replyText)
     ? withoutRefusedInvites(replyText, [...interviewKeywords, ...actionKeywords], subjectSpan,
       interviewKeywords, { prerequisite: false }).toLowerCase()
     : liveLower;
 
-  // Evidence pass: a real invite often opens with "thank you for your
-  // application". A calendar invite, booking link or proposed time outranks
-  // everything below; a direct invitation without one (a named sender, "we
-  // would like to invite you to an interview") skips the receipt check and is
-  // an Interview unless it asks for an action first. Receipt wording alone
-  // still reads as one. Dates are read relative to when the email arrived.
+  // A real invitation often opens with "thank you for your application", so what proves one (a calendar file, a booking
+  // link, a time) comes before the check for a receipt. Dates are read from the day the email came.
   const received = new Date(cand?.received_at ?? cand?.receivedAt ?? cand?.email_date ?? cand?.date ?? NaN);
   const invite = inviteEvidence({ subject: frenchDropsSubject ? '' : subject, text: body, from: cand.from || '', ...(Number.isNaN(received.getTime()) ? {} : { date: received }) });
-  // An interview that still has to be booked ("pick a time", a Calendly link) is
-  // a Need Action below, as before; the evidence only keeps it from reading as a receipt.
-  // An assessment the reply only mentions as a later step ("si votre profil
-  // correspond, nous vous inviterons à un test technique") asks for nothing yet.
+  // An interview that must still be booked is an action. A test that may come later ("si votre profil correspond") is none.
   const isAction = check(actionKeywords, requestLower) || checkFrench(FRENCH_ACTION, outsideCondition);
   if (invite.invite && invite.strong > 0 && !isAction) {
     return {
@@ -1206,11 +931,7 @@ export function classifyReply(cand) {
     };
   }
 
-  // A French receipt that goes on to invite ("bien reçu votre candidature et
-  // aimerions vous proposer un entretien") is the invite, and one that asks for
-  // something ("merci de compléter le questionnaire") is a Need Action.
-  // A caller's interview signal outranks receipt wording in either language,
-  // as a French invitation does.
+  // A French receipt that goes on to invite is an invitation, and one that asks for something is an action.
   const isAuto = (signal !== 'interview_invite' && check(autoKeywords))
     || (!frenchInvitation && signal !== 'interview_invite' && !isAction && checkFrench(FRENCH_AUTO));
   if (isAuto && !invite.invite) {
@@ -1228,7 +949,7 @@ export function classifyReply(cand) {
     return {
       type: 'Need Action',
       evidence: Array.from(new Set(evidence)),
-      // A confirmed invite that also asks for something ("please provide ...") stays an Interview.
+      // An invitation that also asks for something stays an Interview.
       suggestedTrackerUpdate: (invite.invite || hasSchedulingWording || frenchInvitation) ? 'Interview' : 'Responded'
     };
   }

@@ -1,18 +1,5 @@
-// tests/liveness-french-closure-verbs.test.mjs: a French closure banner written
-// as a full sentence, with its verb, is a closed posting.
-//
-// The French patterns in HARD_EXPIRED_PATTERNS knew the noun-adjective badges
-// ("Offre expirée", "Offre déjà pourvue", "Candidatures closes") and "Cette offre
-// n'est plus disponible", but not the same notices written as sentences: "Cette
-// offre a expiré", "Le poste a été pourvu", "Les candidatures sont closes",
-// "Cette annonce n'est plus en ligne". A closed page that keeps its "Postuler"
-// button then read active, and one without it uncertain, so the scan never
-// dropped it. The guards below keep live a deadline still ahead, a posting
-// still to fill, and a closure stated under a condition ("Si le poste est
-// pourvu, ..."). A past-tense closure with its date ("a été clôturé le 15
-// novembre") is a closure.
-//
-// Run:  node --test tests/liveness-french-closure-verbs.test.mjs
+// French closure notices written as full sentences close a posting; a deadline ahead, a posting still
+// to fill and a conditional closure do not.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

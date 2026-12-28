@@ -1,8 +1,4 @@
-// tests/liveness-closed-notices-i18n.test.mjs: closed-posting notices in German,
-// Spanish, Portuguese, Italian, Dutch, Russian, Japanese and Chinese, "This
-// posting is closed", and a labelled closing date that has passed.
-//
-// Run:  node --test tests/liveness-closed-notices-i18n.test.mjs
+// tests/liveness-closed-notices-i18n.test.mjs: closed notices in several languages, and passed closing dates.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -73,17 +69,15 @@ test('a labelled closing date in the past reads as expired', () => {
     'Application deadline: June 10, 2026',
     'Apply by 2026-06-10',
     'Closing date: 30/11/2026',
-    // The day after the closing date is the first day it reads as passed (NOW is 2 December).
+    // The day after the closing date is the first day it has passed (NOW is 2 December).
     'Closing date: 01/12/2026',
     'Bewerbungsfrist: 10.06.2026',
-    // The posting's own date still closes it when a related-jobs block follows.
     'Closing date: 10 June 2026\nSimilar jobs',
   ]) {
     const v = classify(`${PAD}\n${line}\n`);
     assert.equal(v.result, 'expired', line);
     assert.equal(v.code, 'deadline_passed', line);
-    // A live Apply control keeps the posting active: the labelled deadline is
-    // read below the apply-control check.
+    // A live Apply control wins over the deadline.
     assert.equal(classify(`${PAD}\n${line}\n`, ['Apply now']).result, 'active', line);
   }
 });
@@ -96,12 +90,12 @@ test('a deadline that is today, ahead, ambiguous, impossible or repeated is not 
     'Closing date: 31/02/2026',
     'Closing date: 10 June 2026\nClosing date: 12 June 2026',
     'the deadline for relocation 10.06.2026',
-    // A project's own milestone is not the application window (a review): only an unqualified "deadline" label closes the posting.
+    // A project's milestone is not the deadline to apply.
     'Project deadline: 10.06.2026',
     'Project deadline: 10 June 2026',
     'Submission deadline: 10.06.2026',
     'Milestone deadline: 2026-06-10',
-    // A date inside a related-jobs block belongs to another job's card.
+    // A date among related jobs is another job's.
     'Similar jobs\nClosing date: 10 June 2026',
     'You might also like\nClosing date: 10.06.2026',
     'Other jobs at Acme\nClosing date: 10 June 2026',
@@ -109,8 +103,7 @@ test('a deadline that is today, ahead, ambiguous, impossible or repeated is not 
     'Similar roles (4):\nClosing date: 10 June 2026',
   ]) {
     assert.equal(classify(`${PAD}\n${line}\n`, ['Apply now']).result, 'active', line);
-    // An Apply control returns before the deadline parser runs, so every case
-    // is asserted again on the read that reaches it: controls read, none found.
+    // An Apply control returns before the deadline is read, so each case is also read with no controls found.
     assert.notEqual(classify(`${PAD}\n${line}\n`, []).result, 'expired', line);
   }
 });
@@ -150,8 +143,7 @@ test('Japanese closure notices ignore related rails, questions and earlier cycle
     '昨年の募集は終了しました',
     '前回の求人は募集を終了しました',
     `${new Date().getFullYear() - 1}年の募集は終了しました`,
-    // A notice from any earlier cycle is history, not this posting's closure:
-    // the guard used to start at 2000.
+    // A notice from an earlier cycle is history, however old.
     '1999年の募集は終了しました',
     '2019年の募集は終了しました',
     '1999年度の募集は終了しました',
@@ -162,8 +154,7 @@ test('Japanese closure notices ignore related rails, questions and earlier cycle
     'この求人は募集を終了しましたから、ご注意ください',
     'この求人は募集を終了しましたが、他の求人をご覧ください。',
     `${new Date().getFullYear()}年の募集は終了しました`,
-    // A future cycle's notice closes this posting: the page advertises that
-    // recruitment, so the guard reads only years before this one as history.
+    // A future cycle's notice does close the posting: only earlier years are history.
     `${new Date().getFullYear() + 1}年の募集は終了しました`,
     `${new Date().getFullYear() + 1}年度の募集は終了しました`,
     'このポジションは募集を終了しました',

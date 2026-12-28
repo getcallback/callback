@@ -1,9 +1,4 @@
-// tests/cli-flags.test.mjs — the shared value-taking-flag reader.
-//
-// The defect it exists to prevent is silent: `args.indexOf('--flag')` returns
-// -1 for `--flag=value`, so the script runs with its default and reports a
-// result for inputs nobody asked for. So
-// `--file=X` read the default tracker.
+// The shared flag reader: `--flag=value` must not be read as an absent flag.
 import { pass, fail, NODE, ROOT } from './helpers.mjs';
 import { spawnSync } from 'child_process';
 import { join } from 'path';
@@ -23,35 +18,21 @@ try {
   check('equals form', flagValue(['--file=a.md'], '--file'), 'a.md');
   check('an absent flag is undefined', flagValue(['--summary'], '--file'), undefined);
 
-  // `--file=` is a supplied-but-empty value, not an absent flag: a caller who
-  // typed it made a mistake the script should be able to reject, and folding
-  // it into undefined would hand them the default instead.
+  // Empty is not absent: the script must be able to reject it instead of using the default.
   check('an explicitly empty value is empty, not absent', flagValue(['--file='], '--file'), '');
 
-  // A value may itself contain '=' — only the FIRST one separates.
   check('only the first = separates', flagValue(['--file=a=b.md'], '--file'), 'a=b.md');
 
-  // A trailing flag with no value stays undefined rather than reading past the
-  // end of argv.
   check('a trailing flag with no value is undefined', flagValue(['--file'], '--file'), undefined);
 
-  // Prefix collisions must not match: --filename is not --file.
   check('a longer flag sharing the prefix does not match', flagValue(['--filename', 'x'], '--file'), undefined);
   check('the equals form respects the prefix boundary too', flagValue(['--filename=x'], '--file'), undefined);
 
-  // The equals form wins when both appear: checking indexOf first would let the
-  // space lookup shadow it, which is the bug in reverse.
   check('the equals form is found even after a bare flag', flagValue(['--file', 'space.md', '--file=eq.md'], '--file'), 'eq.md');
 
-  // Defensive: a non-array argv (a caller passing null) yields undefined
-  // rather than throwing inside a CLI's argument parsing.
   check('a non-array argv yields undefined', flagValue(null, '--file'), undefined);
   check('a non-string entry is skipped', flagValue([42, '--file=a.md'], '--file'), 'a.md');
 
-  // hasFlag exists because flagValue cannot separate "absent" from "supplied
-  // with no value" — both are undefined, and treating the second as absent is
-  // how `test-all --only` came to run the whole suite instead of refusing a
-  // filter it could not honour.
   check('hasFlag sees the space form', hasFlag(['--only', 'x'], '--only'), true);
   check('hasFlag sees a bare trailing flag', hasFlag(['--only'], '--only'), true);
   check('hasFlag sees the equals form', hasFlag(['--only=x'], '--only'), true);
@@ -60,13 +41,9 @@ try {
   check('hasFlag respects the prefix boundary', hasFlag(['--only-me'], '--only'), false);
   check('hasFlag on a non-array is false', hasFlag(null, '--only'), false);
 
-  // validateFlags — the unrecognized-flag / --help shape hand-rolled
-  // identically by scan-ats-full.mjs and other scripts, consolidated here for
-  // An earlier change and reused as-is by scan.mjs's own fix.
   const { validateFlags } = await import(pathToFileURL(join(ROOT, 'engine/lib/cli-flags.mjs')).href);
 
-  // The all-valid path never calls process.exit, so it is safe to call
-  // in-process and assert it simply returns.
+  // Safe in process: the valid path never calls process.exit.
   try {
     validateFlags(['--dry-run'], ['--dry-run', '--help', '-h'], 'usage');
     pass('a fully-valid args array returns normally, without exiting');
@@ -80,8 +57,7 @@ try {
     fail(`validateFlags threw on empty args: ${e.message}`);
   }
 
-  // Everything that exits the process is spawned in a child process — a
-  // direct in-process exit would kill this test runner too.
+  // What exits the process runs in a child, or it would kill the test runner.
   const cliFlagsUrl = JSON.stringify(pathToFileURL(join(ROOT, 'engine/lib/cli-flags.mjs')).href);
   const runValidate = (args, knownFlags, usage, options) => {
     const script = `
@@ -120,8 +96,6 @@ try {
   }
 
   {
-    // Ordering: --help plus an unrecognized flag must still error, not exit 0
-    // having never looked at the unrecognized flag (the review finding).
     const r = runValidate(['--help', '--bogus'], ['--help', '-h'], 'USAGE-TEXT');
     if (r.status === 1 && /unrecognized flag\(s\): --bogus/.test(r.stderr || '') && !/USAGE-TEXT/.test(r.stdout || '')) {
       pass('--help plus an unrecognized flag still errors (unrecognized check runs before --help)');
@@ -131,8 +105,6 @@ try {
   }
 
   {
-    // valueFlags: a value that itself looks like a flag (a negative number)
-    // must not be misread as an unrecognized flag.
     const r = runValidate(['--since', '-5'], ['--since', '--help', '-h'], 'USAGE-TEXT', { valueFlags: ['--since'] });
     if (r.status === 0 && /REACHED-END/.test(r.stdout || '')) {
       pass('a valueFlags-listed flag\'s negative-number-shaped value is not misread as unrecognized');
@@ -142,11 +114,7 @@ try {
   }
 
   {
-    // a review: --dry-run=1 must NOT be accepted just because its
-    // base flag --dry-run is known — --dry-run is not in valueFlags, so the
-    // `=value` form is meaningless to it, and every caller of validateFlags
-    // checks `args.includes('--dry-run')`, which is false for the string
-    // '--dry-run=1' — a silent way to run with zero dry-run protection.
+    // Callers check args.includes('--dry-run'), so `--dry-run=1` would run with no dry run at all.
     const r = runValidate(['--dry-run=1'], ['--dry-run', '--help', '-h'], 'USAGE-TEXT');
     if (r.status === 1 && /unrecognized flag\(s\): --dry-run=1/.test(r.stderr || '')) {
       pass('--dry-run=1 is rejected — a boolean flag not in valueFlags may not take =value');
@@ -156,8 +124,6 @@ try {
   }
 
   {
-    // a review: the equals form of a genuine value-taking flag must
-    // still be accepted, including a negative-number-shaped value.
     const r = runValidate(['--since=-5'], ['--since', '--help', '-h'], 'USAGE-TEXT', { valueFlags: ['--since'] });
     if (r.status === 0 && /REACHED-END/.test(r.stdout || '')) {
       pass('--since=-5 is accepted — the equals form of a valueFlags-listed flag');
@@ -166,9 +132,6 @@ try {
     }
   }
   {
-    // a review: with requireOperand, a value-taking flag whose operand
-    // is MISSING is reported instead of --help silently winning. Without it,
-    // `--since --help` prints usage and exits 0.
     const opts = { valueFlags: ['--since'], requireOperand: true };
     const r = runValidate(['--since', '--help'], ['--since', '--help', '-h'], 'USAGE-TEXT', opts);
     if (r.status === 1 && /--since requires a value/.test(r.stderr || '') && !/USAGE-TEXT/.test(r.stdout || '')) {
@@ -219,9 +182,6 @@ try {
   }
 
   for (const args of [['--since', ''], ['--since', '', '--help'], ['--since=', '--help']]) {
-    // An empty operand is a missing one in both spellings: `--since ""` used to
-    // pass while `--since=` was refused, so a script fell back to its default
-    // at exit 0, or --help won over the malformed flag.
     const opts = { valueFlags: ['--since'], requireOperand: true };
     const r = runValidate(args, ['--since', '--help', '-h'], 'USAGE-TEXT', opts);
     if (r.status === 1 && /--since requires a value/.test(r.stderr || '') && !/USAGE-TEXT|REACHED-END/.test(r.stdout || '')) {
@@ -232,8 +192,7 @@ try {
   }
 
   {
-    // Only the empty string: a value of spaces is still an operand here, and
-    // stays the caller's to judge.
+    // A value of spaces is still an operand: the caller judges it.
     const opts = { valueFlags: ['--since'], requireOperand: true };
     const r = runValidate(['--since', ' '], ['--since', '--help', '-h'], 'USAGE-TEXT', opts);
     if (r.status === 0 && /REACHED-END/.test(r.stdout || '')) {
@@ -244,10 +203,7 @@ try {
   }
 
   {
-    // The guard that keeps this OPT-IN: without requireOperand the behaviour is
-    // unchanged, so callers with richer validation of their own (scan.mjs tells
-    // a missing value from a zero, a negative, a non-finite and a repeat) keep
-    // reaching it.
+    // requireOperand is opt-in: scan.mjs checks its values itself.
     const r = runValidate(['--since'], ['--since', '--help', '-h'], 'USAGE-TEXT', { valueFlags: ['--since'] });
     if (r.status === 0 && /REACHED-END/.test(r.stdout || '')) {
       pass('without requireOperand a missing operand still falls through to the caller');
@@ -257,7 +213,6 @@ try {
   }
 
   {
-    // Guard: plain --help still works when nothing is dangling.
     const opts = { valueFlags: ['--since'], requireOperand: true };
     const r = runValidate(['--help'], ['--since', '--help', '-h'], 'USAGE-TEXT', opts);
     if (r.status === 0 && /USAGE-TEXT/.test(r.stdout || '')) {
@@ -268,8 +223,6 @@ try {
   }
 
   {
-    // Guard: a negative-number operand is an operand, not a missing one — the
-    // shape the adjacency rule exists for.
     const opts = { valueFlags: ['--since'], requireOperand: true };
     const r = runValidate(['--since', '-5'], ['--since', '--help', '-h'], 'USAGE-TEXT', opts);
     if (r.status === 0 && /REACHED-END/.test(r.stdout || '')) {
@@ -280,7 +233,6 @@ try {
   }
 
   {
-    // Guard: the equals form carries its own operand, even before --help.
     const opts = { valueFlags: ['--since'], requireOperand: true };
     const r = runValidate(['--since=7', '--help'], ['--since', '--help', '-h'], 'USAGE-TEXT', opts);
     if (r.status === 0 && /USAGE-TEXT/.test(r.stdout || '')) {
@@ -291,7 +243,6 @@ try {
   }
 
   {
-    // An empty value in equals form is a missing operand.
     const opts = { valueFlags: ['--since'], requireOperand: true };
     const rEmpty = runValidate(['--since='], ['--since', '--help', '-h'], 'USAGE-TEXT', opts);
     if (rEmpty.status === 1 && /--since requires a value/.test(rEmpty.stderr || '')) {

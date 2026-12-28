@@ -7,19 +7,8 @@ import {
 } from "@/lib/origin-guard.mjs";
 import { FOLDER_HEADER } from "@/lib/whose.mjs";
 
-// Single choke point over everything the dashboard serves. Every request is
-// gated on the same-origin + loopback guard before it can reach a route handler
-// (which may spawn a child process or write the user's files) or a page (which
-// renders the user's CV, pipeline and reports). See origin-guard.mjs for the
-// two-layer rationale (F1 drive-by CSRF, F2 LAN reachability).
-//
-// Opt in to extra hosts (e.g. a trusted LAN box) with a comma/space separated
-// CALLBACK_WEB_ALLOWED_HOSTS; unset means loopback only.
-//
-// Opt in to extra *origins* the same way with CALLBACK_ALLOWED_ORIGINS;
-// unset means none, which is the default. It is what a local companion client needs: a browser extension calls
-// from a chrome-extension:// origin, which Fetch Metadata always reports as
-// "cross-site", so every one of its requests is refused otherwise.
+// Every request passes the guard before it reaches a route, which may start a program or write the person's files, or a page,
+// which shows them. origin-guard.mjs says why, and what the two variables below open.
 export function proxy(req: NextRequest) {
   const decision = checkRequest({
     secFetchSite: req.headers.get("sec-fetch-site"),
@@ -37,11 +26,6 @@ export function proxy(req: NextRequest) {
   return answer;
 }
 
-// Everything except build assets. The pages count as much as /api, and loopback
-// does not cover them: a page that re-resolves its own domain to 127.0.0.1 (DNS
-// rebinding) reads /applications same-origin from the user's own browser.
-// The Host header carries the attacker's domain there, so the guard refuses it —
-// but only if it runs. Build assets stay out: they are the same for every user,
-// carry nothing of theirs, and a caller who cannot read a page has no use for
-// the chunk that renders it.
+// Everything except build assets, which carry nothing of the person's. The pages count as much as /api: a page that points its
+// own domain at 127.0.0.1 (DNS rebinding) reads them as same-origin, and only the guard sees the wrong Host.
 export const config = { matcher: "/((?!_next/static|_next/image|favicon.ico).*)" };

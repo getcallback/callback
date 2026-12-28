@@ -2,19 +2,12 @@ import type { Frame } from "playwright-core";
 import type { ApplyField } from "./extract";
 import type { Ask } from "./types";
 
-// ─────────────────────────────────────────────────────────────────────────────
-// AGENTIC FALLBACK — the AI interprets the LIVE form, like a human does with
-// Playwright. When deterministic extraction is low-confidence (unknown ATS, 0
-// clean fields), we hand the LLM a text snapshot of EVERY interactive control +
-// its surrounding context/options (no hardcoded selectors), and it returns the
-// form's structure. WE then actuate deterministically (fill/verify/handoff) —
-// the LLM interprets, never blind-clicks. Robust to any markup change.
-// ─────────────────────────────────────────────────────────────────────────────
+// When the extraction finds no clean fields, Claude reads a list of EVERY control with the words around it and returns the
+// form's structure. Our own code then fills it: Claude interprets, and never clicks.
 
 type Cand = { n: number; tag: string; type: string; name: string; placeholder: string; aria: string; req: boolean; ctx: string; opts: string[] };
 
-/** Tag + capture every interactive control in the frame as a browser_snapshot-style
- *  text list the LLM can reason over. Radio groups collapse to one candidate. */
+/** Tag every control in the frame and list it with its surrounding words. A radio group is one candidate. */
 async function captureCandidates(frame: Frame): Promise<Cand[]> {
   return frame.evaluate(() => {
     const clean = (s: string | null | undefined) => (s || "").replace(/\s+/g, " ").trim().slice(0, 220);
@@ -113,8 +106,7 @@ export async function interpretForm(frame: Frame, title: string, ask: Ask): Prom
     });
   if (!fields.length) return [];
 
-  // Re-tag the live elements: data-co-field on the chosen control (+ per-option
-  // data-co-option for radios) so fillSession can locate them deterministically.
+  // Tag the chosen controls, and each option of a radio, so fillSession can find them.
   await frame
     .evaluate((tagMap) => {
       for (const t of tagMap) {

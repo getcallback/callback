@@ -1,36 +1,27 @@
 #!/usr/bin/env node
-// CLI entrypoint for the H-1B sponsor check.
+// Does a company sponsor H-1B visas?
 // Usage: node engine/lib/h1b/check.mjs <company-name> [--cache-dir <path>]
-// Env: H1B_INDEX_PATH (optional; relocates the local index).
+// Env: H1B_INDEX_PATH (optional: another place for the index)
 //
-// Answers from the local index (data/h1b/) that install.mjs puts there, and
-// sends nothing: which employers someone checks discloses that they need a visa
-// and who they are applying to. Without an index the CLI reports `unknown` and
-// says how to install it.
+// It reads the index that install.mjs put in data/h1b/ and sends nothing. Without one the answer is `unknown`.
 //
-// Output format (JSON):
+// Output (JSON):
 //   { found, employerId, displayName, hasSponsorshipHistory,
 //     totals: { n_lca, n_certified, n_pwd, n_perm, first_year, last_year, does_gc },
 //     redFlags: { staffing_shop: {...} | null },
 //     friendlinessTier, source, fetchedAt }
-// n_lca counts what the employer FILED. n_certified is how much of it came
-// back certified, reported beside it and never in place of it: a denial is
-// USCIS's decision and a withdrawal is usually the candidate taking another
-// offer, so neither is evidence the employer will not sponsor. It is null when
-// the index does not carry it, which is not the same as 0.
+// n_lca is what the employer filed. n_certified never takes its place: a refusal or a withdrawal does not say that the
+// employer will not sponsor. null means that the index does not have the number, which is not 0.
 
 import { num } from './api.mjs';
 import { getEmployerProfile, hasIndex, indexSource, resolveEmployer } from './index.mjs';
 import { readCache, writeCache } from './cache.mjs';
 import { classifyTier } from './tier.mjs';
 
-// The index build that answers: its digest, so a cached answer is tied to the
-// exact data that produced it and a refreshed index invalidates the old numbers.
-// Null until main() has found one, which the error envelope reports as it is.
+// The index that answers. null until main() found one.
 let source = null;
 
-// The cache is an optimization: a failed write (read-only FS, full disk, a
-// --cache-dir typo) must never discard a lookup that already succeeded.
+// The cache only saves time: a write that fails must not lose the answer.
 async function writeCacheSafe(name, data, opts) {
   try {
     await writeCache(name, data, opts);
@@ -78,9 +69,7 @@ function buildResult(displayName, employerId, profile, fetchedAt) {
     hasSponsorshipHistory: (nLca + nPwd + nPerm) > 0,
     totals: {
       n_lca: nLca,
-      // Not coerced through `|| 0` like the counts above: 0 certified is a
-      // real answer about an employer that filed, and null means the index
-      // does not carry the number at all.
+      // 0 is an answer, null means that the index does not have the number.
       n_certified: num(profile?.n_certified),
       n_pwd: nPwd,
       n_perm: nPerm,
@@ -138,8 +127,7 @@ async function main() {
   const cacheOpts = cacheDir ? { cacheDir } : {};
 
   const cached = await readCache(name, cacheOpts);
-  // An entry from another index build, or one that does not say which, is a
-  // miss: a quarterly refresh changes every number an employer has.
+  // An answer from another index does not count: every number may have changed.
   if (cached?.data?.source === source) {
     if (cached.negative) {
       emit(notFoundResult(name, cached.fetchedAt));
@@ -162,8 +150,7 @@ async function main() {
 
   const profile = await getEmployerProfile(match.id);
   const now = new Date().toISOString();
-  // A null profile is unreadable on the way back out (the cache-hit guard
-  // requires a truthy profile), so writing it would only burn a file slot.
+  // The check above does not accept an empty profile, so it is not written.
   if (profile) {
     await writeCacheSafe(name, {
       displayName: match.displayName,
@@ -176,12 +163,9 @@ async function main() {
 }
 
 main().catch(err => {
-  // Emit the full documented envelope even on error so consumers reading
-  // totals/redFlags without checking `error` first do not crash.
+  // The whole answer also on an error, for callers that do not look at `error` first.
   const { name } = parseArgs(process.argv.slice(2));
   emit({ ...notFoundResult(name || 'unknown company'), error: String((err && err.message) ? err.message : err) });
-  // process.exit() does not wait for a pending stdout write to flush, so on a
-  // piped stdout it can truncate the envelope right when a caller most needs
-  // it. With exitCode the process exits once the write completes.
+  // Not process.exit(): that can cut off the output on a pipe.
   process.exitCode = 1;
 });

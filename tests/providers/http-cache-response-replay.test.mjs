@@ -1,13 +1,4 @@
-// tests/providers/http-cache-response-replay.test.mjs — a cache hit must not
-// pretend to be a live 200 with no headers.
-//
-// engine/providers/_http-cache.mjs answered every cache hit with a fabricated
-// `{status: 200, headers: {get() { return null; }}}` through `onResponse`, while
-// the live path passes the real status and headers. A consumer that reads a
-// header-only marker (`cf-mitigated`) therefore saw "no header" on the second and later fetches of a
-// cached board. The stored status and headers are now replayed, and the
-// response is marked `fromCache: true` so a consumer can tell the two apart.
-//
+// A cache hit replays the stored status and headers (cf-mitigated is read from them) and says fromCache.
 // Run: node --test tests/providers/http-cache-response-replay.test.mjs
 
 import { test } from 'node:test';

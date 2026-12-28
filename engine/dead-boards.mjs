@@ -1,6 +1,5 @@
-// Persistent board-existence memory for reverse ATS sweeps.
-// Only a real HTTP 404 may advance a miss counter. Throttles, transport
-// failures and DNS errors mean "unknown", never "dead".
+// Remembers which job boards are gone. Only a real 404 counts: a refusal, a timeout or a DNS error says
+// nothing about the board.
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
@@ -15,10 +14,7 @@ function key(ats, board) { return `${ats}\t${board}`; }
 const RECHECK_JITTER = 0.25;
 
 /**
- * Stable per-board factor in [1 - RECHECK_JITTER, 1 + RECHECK_JITTER], so boards
- * retired together (a first sweep records thousands at once) come due on
- * different days instead of all re-probing in one run. Derived from the board
- * key, so a board keeps its own offset across runs.
+ * A fixed factor for each board, so that boards given up on the same day are not all asked again on one day.
  * @param {string} ats
  * @param {string} board
  * @returns {number}
@@ -74,12 +70,9 @@ export function recordBoardResult(rows, ats, board, status, now = Date.now()) {
 }
 
 /**
- * Remember a board's row so a result recorded after this call can be taken
- * back: a sweep that is going to fetch the board again must not count the same
- * 404 twice toward retiring it.
- *
- * @returns {(target?: Map<string, any>) => void} Puts the row back as it is now,
- *   in `rows` or in a copy of it.
+ * Remembers a board's row, so that a result can be taken back: a board that is fetched again must not have
+ * the same 404 counted twice.
+ * @returns {(target?: Map<string, any>) => void} Puts the row back as it is now, in `rows` or in a copy of it.
  */
 export function boardRestorer(rows, ats, board) {
   const rowKey = key(ats, board);

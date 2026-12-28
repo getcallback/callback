@@ -1,16 +1,6 @@
-// The tracker lock exists to stop a LOST UPDATE, so the test has to produce one.
-//
-// `atomicWrite` makes the write atomic, not the read-modify-write around it: two
-// writers read the same snapshot, each edits its own row, each renames its full
-// copy back, and the second discards the first's change. Every call succeeds and
-// the file is well-formed throughout — the only symptom is a row that silently
-// reverts.
-//
-// This asserts the failure FIRST (unlocked writers lose data) and then that the
-// lock removes it. Without the negative half, a lock that never engaged would
-// pass just as happily.
-//
-// Run:  node --test tests/lib/tracker-lock.test.mjs
+// The tracker lock stops a LOST UPDATE: `atomicWrite` makes the write atomic, not the read before it, so of two writers at
+// once the second puts the first one's row back, without an error. The test first shows that loss without the lock, because
+// otherwise a lock that never engaged would pass too.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -19,35 +9,21 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-// Resolved from this file, not from the cwd: test-all.mjs runs these suites from
-// the repo root, where `cwd/..` points outside the checkout and every core case
-// skipped as "not resolvable" while reporting green.
+// From this file and not the cwd: test-all.mjs runs these suites from the repo root, and every core case would skip.
 const CORE =
   process.env.CALLBACK_ROOT ||
   path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 const coreLock = path.join(CORE, "engine/tracker-utils.mjs");
 
-// The guard has to answer "can this be imported", not "is the file there".
-// tracker-utils.mjs imports js-yaml, so a web-only install (`npm ci` in
-// web/ alone) has the file and not its dependencies, and existsSync
-// called that runnable: the cases failed on ERR_MODULE_NOT_FOUND instead of
-// skipping.
+// Can it be imported, not only is it there: with `npm ci` in web/ alone, the file is there and its js-yaml is not.
 let core = null;
 let skipCore = false;
 try {
   core = await import(pathToFileURL(coreLock).href);
 } catch (err) {
-  // Skipping is only correct where the core genuinely is not installed: no core
-  // file here at all, or an unresolvable package in a checkout whose root deps
-  // were never installed, which is what a web-only install looks like.
-  //
-  // Node names the missing path in err.url when a FILE is unresolvable and
-  // leaves it unset when a bare package is, which separates "js-yaml was never
-  // installed" from "tracker-parse.mjs is missing from this core". The second is
-  // a broken checkout, and skipping it would report a real break as an
-  // uninstalled dependency, which is the failure this guard exists to stop.
-  // Anything unrecognized rethrows for the same reason: a loud failure here is
-  // recoverable, a silent skip is not.
+  // Skip only when the core is not installed: no file at all, or a package missing where the root was never installed. Node
+  // sets err.url for a missing FILE and leaves it unset for a missing package. A missing file is a broken checkout, and
+  // that must fail out loud.
   const coreAbsent = !fs.existsSync(coreLock);
   const packageUnresolvable = err.url == null;
   const depsAbsent = !fs.existsSync(path.join(CORE, "node_modules"));
@@ -70,7 +46,7 @@ function makeTracker() {
   return { root, file };
 }
 
-/** The route's read-modify-write, verbatim in shape: read all, edit one, write all. */
+/** The route's read-modify-write. The pause makes two callers overlap. */
 function setStatus(file, rowNum, status, pauseMs) {
   const lines = fs.readFileSync(file, "utf8").split("\n");
   return new Promise((resolve) => setTimeout(() => {
@@ -94,7 +70,6 @@ test("WITHOUT a lock, two concurrent writers lose one update silently", async ()
   const { root, file } = makeTracker();
   try {
     await Promise.all([setStatus(file, 1, "Applied", 60), setStatus(file, 2, "Interview", 10)]);
-    // The bug: no error, file well-formed, one row back to its old value.
     assert.equal(statusOf(file, 1), "Applied");
     assert.equal(statusOf(file, 2), "Evaluated", "expected the classic lost update to reproduce");
     assert.equal(fs.readFileSync(file, "utf8").split("\n").filter(Boolean).length, 4, "file stayed well-formed");
@@ -124,8 +99,7 @@ test("WITH the core lock, both updates survive", { skip: skipCore }, async () =>
 });
 
 test("the lock is released on a throwing path, not just the happy one", { skip: skipCore }, async () => {
-  // A leaked lock on a long-lived server is worse than the bug: the holder's pid
-  // stays alive, so the core's stale-recovery will not reclaim it.
+  // The server that would hold a leaked lock stays alive, so the core would not take the lock back.
   const { acquireTrackerLock, trackerLockDirFor } = core;
   const { root, file } = makeTracker();
   try {

@@ -1,14 +1,5 @@
-// The core tracker lock's error classification: acquireTrackerLock
-// (tracker-utils.mjs) tags ONLY genuine contention with `.code = 'LOCK_TIMEOUT'`.
-// A filesystem failure such as an ENOENT from a missing lock-dir parent must
-// surface as itself, because retrying never resolves it.
-//
-// The web used to wrap this lock in lib/core/tracker-lock.ts and reported a
-// LOCK_TIMEOUT as "busy, retry". The web now writes the tracker only by running
-// set-status.mjs, which takes the lock itself, so the wrapper is gone;
-// the contract below is what that core writer relies on.
-//
-// Run:  node --test tests/lib/tracker-lock-error-classification.test.mjs
+// acquireTrackerLock (tracker-utils.mjs) gives only real contention the code 'LOCK_TIMEOUT'. A missing folder is thrown as
+// itself, because another try does not mend it.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -17,7 +8,6 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-// Same core-resolution / skip-if-absent pattern as tracker-lock.test.mjs.
 const CORE =
   process.env.CALLBACK_ROOT ||
   path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
@@ -49,38 +39,25 @@ test("the core: a genuine ENOENT from acquireTrackerLock is NOT tagged LOCK_TIME
   );
 });
 
-// Two environments cannot produce a persistent mkdir refusal, and in both a
-// green result would mean nothing (same measured skip as
-// tests/pipeline-lock-mkdir-eperm.test.mjs, which this mirrors):
-//   - root: permission bits do not apply, mkdir simply succeeds.
-//   - win32: a POSIX chmod mode maps onto the read-only attribute there, which
-//     does not deny mkdir inside the directory — acquisition would succeed and
-//     no refusal would ever happen. Measured on windows-latest, not assumed.
+// As in tests/pipeline-lock-mkdir-eperm.test.mjs: where mkdir cannot be refused, a green result would mean nothing.
 const cannotRefuse =
   typeof process.getuid === "function" && process.getuid() === 0
     ? "running as root, permission bits do not apply"
     : process.platform === "win32"
       ? "win32: a POSIX mode cannot deny mkdir, so the refusal never happens"
-      : false; // NOT null — node:test's `skip` option runs the body but still
-        // reports SKIP for a null value, silently discarding the result.
+      : false; // not null: node:test runs the body then, but reports SKIP and drops the result
 
 test(
   "the core: a PERSISTENT EACCES/EPERM is retried and eventually surfaces as LOCK_TIMEOUT, not thrown raw",
   { skip: skipCore || cannotRefuse },
   async () => {
-    // This is the behavior the PR discussion documents but which had no
-    // executable coverage: unlike ENOENT (immediate, untagged) an EACCES/EPERM
-    // mkdir refusal is classified as CONTENTION by the core's isMkdirContention
-    // (pipeline-lock.mjs) — because on Windows that is exactly what real
-    // contention looks like. So a persistent (non-transient) permission problem
-    // is retried like real contention would be, and only surfaces once the
-    // overall timeout elapses — as LOCK_TIMEOUT, not as the raw EACCES/EPERM.
-    // A caller then reports it the same as genuine contention. Known, accepted.
+    // On Windows real contention looks like EACCES or EPERM (isMkdirContention in pipeline-lock.mjs), so a lasting permission
+    // problem is tried again too and ends as LOCK_TIMEOUT.
     const base = fs.mkdtempSync(path.join(os.tmpdir(), "trklock-eacces-"));
     const sealed = path.join(base, "sealed");
     fs.mkdirSync(sealed);
     const lockDir = path.join(sealed, "lockdir");
-    fs.chmodSync(sealed, 0o500); // r-x: mkdir inside is refused with EACCES
+    fs.chmodSync(sealed, 0o500); // mkdir inside is refused with EACCES
     try {
       await assert.rejects(
         () => acquireTrackerLock(lockDir, { timeoutMs: 300, retryMs: 20 }),

@@ -1,99 +1,21 @@
-// Optional-section stripping for build-cv-html.mjs and generate-pdf.mjs.
+// Takes an empty section out of a CV with its heading, for build-cv-html.mjs and generate-pdf.mjs.
 //
-// Core competencies, work experience, projects, education, certifications,
-// awards, interests, and skills are the genuinely optional CV sections: a
-// competency tag row is often redundant with the summary and experience
-// bullets that prove the same claims, a student or career-switcher has no
-// professional history to list yet, a candidate's projects are often already
-// covered under Work Experience, not every candidate has a degree, not every
-// application carries a certification worth listing, most candidates have no
-// award to name, most candidates do not add a personal-interests line, and
-// plenty of candidates list no skills section at all. The templates wrap all
-// eight unconditionally, so a payload with no entries renders a bare section
-// header with nothing under it. The builder's buildCompetencies()/
-// buildExperience()/buildProjects()/buildEducation()/buildCertifications()/
-// buildAwards()/buildInterests()/buildSkills() correctly return '' — nothing
-// removes the surrounding wrapper, which is what this module does.
+// A section runs from its own marker to the next one. A marker is a comment in capitals
+// (`<!-- WORK EXPERIENCE -->`); any other comment can stand inside a section and must not end it. No
+// pattern names the section that follows, because that one can be gone already.
 //
-// Work experience is optional for the people this tool is aimed at —
-// new graduates, career changers, and anyone leading with projects or
-// education — not because the section is unimportant.
-//
-// The professional summary is optional too: some house styles leave it
-// out and open on the experience bullets. It is the one section held as text
-// rather than as a list of entries, so isEmptySection() treats blank and
-// whitespace-only text as empty. It is also the first section in every shipped
-// template, so it uses the marker-only boundary described for Skills below. In a template
-// with no marker after the summary, an end-of-input fallback would take the
-// whole CV with it.
-//
-// ── The Skills sentinel: part of the template contract ───────────────────────
-//
-// Skills is the LAST section in every shipped template, which makes it the one
-// optional section that may have no following section marker to stop at. Given
-// the shared `…|$` boundary the others use, stripping an empty trailing Skills
-// section falls through to true end-of-file and takes the closing
-// `</div></body></html>` with it — a truncated,
-// unopenable document, which is far worse than the bare header this module
-// exists to remove.
-//
-// So the Skills patterns below deliberately do NOT use the shared boundary.
-// They use the same marker shapes with the `|$` branch removed, so they stop at
-// the next marker and never at end-of-input. Because `END` is itself a marker,
-// that is the `<!-- END -->` sentinel when Skills is
-// last, and the following section's marker when a custom template puts Skills
-// somewhere else. Matching the sentinel *only* would be wrong for that second
-// case: the lazy body would run past every section between Skills and the
-// sentinel and delete them along with the empty header, which is silent data
-// loss in a populated CV. Two consequences, both intentional:
-//
-//   1. **The sentinel is part of the template contract.** A template that ends
-//      on its Skills section must place `<!-- END -->` immediately after it.
-//      The shipped templates do; do not remove it when editing a template's tail. This is documented for custom-template
-//      authors in templates/README.md.
-//   2. **A template with no marker after Skills FAILS SAFE.** The pattern
-//      simply does not match, `String.replace` is a no-op, and the template
-//      comes out untouched — the Skills section renders as a bare header. That is
-//      the original cosmetic bug, and it is the deliberate choice: a bare
-//      header beats a truncated CV by a wide margin, and the person it lands
-//      on (a third-party template pack with no sentinel and no skills listed)
-//      did nothing wrong. Never "fix" this by giving the Skills patterns an `|$`
-//      fallback; that trades a cosmetic bug for a destructive one.
-//
-// The section body is delimited by markers rather than parsed, so the boundary
-// pattern carries the whole correctness burden and is easy to get subtly wrong:
-//
-//   - Stopping at any capitalized comment would also stop at an ordinary
-//     comment inside a section body, truncating the strip and leaving markup
-//     behind. Markers are therefore matched as all-caps only.
-//   - Omitting the end-of-input branch would silently keep a section that
-//     happens to be last in the template. (Skills is the deliberate exception
-//     above — for it, keeping the section is the desired fail-safe.)
-//   - Naming the expected successor ("projects is followed by education")
-//     couples the two strips to each other and to template ordering: once an
-//     empty education block is removed, a named lookahead for it stops matching
-//     and the projects header survives.
-//
-// Each of those failure modes reintroduces the bare header this module exists
-// to remove, and does it silently, so they are covered in
-// tests/cv-optional-sections.test.mjs.
+// Skills is last in every shipped template. Running to the end of the file would take `</body></html>`
+// with it, so Skills ends only at a marker, and a template needs `<!-- END -->` after its last section
+// (templates/README.md). Without one the bare heading stays, which is better than half a CV: never add
+// `|$` to the Skills pattern.
 
-// A marker is `<!-- SECTION NAME -->`, all-caps.
+// The next marker, or the end of the file.
 const BOUNDARY = String.raw`(?=<!--\s+[A-Z][A-Z ]*-->|$)`;
 
-// The marker-only boundary for Skills: the same marker shape as the shared
-// boundary above, but with NO end-of-input alternative, so a template lacking
-// any following marker is left untouched rather than truncated. `END` is itself
-// a marker, so this stops at the `<!-- END -->` sentinel when
-// Skills is last and at the next section's marker when it is not. See "The
-// Skills sentinel" above before changing it, and never add an `|$` branch.
-// The summary uses the same marker-only shape for the same reason: it sits
-// first, so a template with no marker after it must keep its bare header. It
-// differs in one respect, SECTION_ONLY below, which does not stop at END.
+// The next marker only, for Skills, see above.
 const END_SENTINEL = String.raw`(?=<!--\s+[A-Z][A-Z ]*-->)`;
-// The summary's own boundary: a following SECTION marker only. `<!-- END -->`
-// is a marker but not a section, and a template may put it after an unmarked
-// {{EXPERIENCE}}, so stopping there would strip the experience with the summary.
+// For the summary, which comes first: the next section, not `<!-- END -->`, which can follow an
+// experience section without a marker. That one would then go too.
 const SECTION_ONLY = String.raw`(?=<!--\s+(?!END\s*-->)[A-Z][A-Z ]*-->)`;
 
 const PATTERNS = {
@@ -110,27 +32,10 @@ const PATTERNS = {
 
 const OPTIONAL_SECTIONS = ['summary', 'competencies', 'experience', 'projects', 'education', 'certifications', 'awards', 'interests', 'skills'];
 
-// ── The marker-shape fail-safe ───────────────────────────────────────────────
-//
-// The boundaries above recognise one marker shape: an all-caps comment with
-// spaces (`<!-- WORK EXPERIENCE -->`). A template that writes the SAME section
-// marker a different way — `<!--Skills-->`, `<!--SKILLS-->`,
-// `<!-- Core Competencies -->` — is a legitimate custom template. Its
-// marker simply is not a boundary, so the lookahead falls through to the `$`
-// branch and the strip runs to end of input: every section after the empty one
-// is deleted, closing tags included, and the CV is truncated rather than
-// cosmetically wrong.
-//
-// The marker contract is not the thing to loosen here: a boundary that stopped
-// at any comment would stop at an ordinary note inside a section body and leave
-// half the markup behind (the failure mode the all-caps rule exists to prevent).
-// Instead the strip refuses to delete a run that swallows another section this
-// payload populates. The section then keeps its bare header — the documented
-// cosmetic outcome — and the rest of the document survives. A template whose
-// markers are all recognised never reaches this check, so shipped templates
-// behave exactly as before.
-//
-// The tokens mirror HTML_SECTION_SLOTS in build-cv-html.mjs.
+// What a populated section has in it. A template may write a marker another way (`<!--Skills-->`), which
+// ends no section here, so the pattern runs on into the next ones. Text that holds another populated
+// section is therefore never removed: the bare heading stays, and so does the rest of the CV.
+// The names mirror HTML_SECTION_SLOTS in build-cv-html.mjs.
 const SECTION_TOKENS = {
   summary: 'SUMMARY_TEXT',
   competencies: 'COMPETENCIES',
@@ -143,9 +48,7 @@ const SECTION_TOKENS = {
   skills: 'SKILLS',
 };
 
-// The section titles the patterns above are built from, so the fail-safe can
-// look for a following section written in ANY marker shape: case and spacing
-// are what a custom template varies, and both are forgiven here.
+// To find the marker of a following section in any case and spacing.
 const SECTION_TITLES = {
   summary: 'PROFESSIONAL SUMMARY',
   competencies: 'CORE COMPETENCIES',
@@ -158,40 +61,27 @@ const SECTION_TITLES = {
   skills: 'SKILLS',
 };
 
-// The start marker of `section`, written however a template may write it: any
-// casing, any spacing inside the comment. Only the opening half is required, so
-// a boundary that overran into the middle of the next marker is caught too.
+// Only the start of the marker, because a pattern can stop in the middle of it.
 const looseStartMarker = (section) => new RegExp(`<!--\\s*${SECTION_TITLES[section]}\\b`, 'i');
 
-// The markup that closes the document. A strip whose block contains it is not
-// removing a section, it is removing the end of the file: the truncated CV the
-// Skills sentinel note in the header says must never happen. A section that is
-// last in a template has no following marker to stop at, so it keeps its bare
-// header rather than taking the closing tags with it.
+// Text with this in it is the end of the file and not a section.
 const CLOSING_SKELETON = /<\/(?:body|html)\s*>/i;
 
-// Would removing `block` take another populated section, or the end of the
-// document, with it?
 function swallowsPopulatedSection(block, section, payload) {
   if (CLOSING_SKELETON.test(block)) return true;
   for (const other of OPTIONAL_SECTIONS) {
     if (other === section || isEmptySection(payload, other)) continue;
     if (block.includes(`{{${SECTION_TOKENS[other]}}}`)) return true;
-    // A start marker inside the block is the same evidence as the placeholder:
-    // the boundary overran into the next section instead of stopping at it.
     if (looseStartMarker(other).test(block)) return true;
   }
   return false;
 }
 
-// Sections whose payload value is text rather than a list of entries.
+// Text and not a list of entries.
 const TEXT_SECTIONS = new Set(['summary']);
 
-// A list is empty when it has no entries. stripEmptyRenderedSections() hands
-// every section in as a list, text sections included, so that check runs first.
-// Text is empty when it would render nothing: absent, blank, whitespace-only,
-// or a structural value escapeHtml() prints as ''. A number still renders, 0
-// included, so it counts as content.
+// stripEmptyRenderedSections() gives every section as a list, so that is checked first. Text is empty when
+// it prints nothing; a number prints, 0 too.
 export function isEmptySection(payload, section) {
   const value = payload?.[section];
   if (Array.isArray(value)) return value.length === 0;
@@ -199,17 +89,10 @@ export function isEmptySection(payload, section) {
   return true;
 }
 
-// Remove every optional section that has no entries in `payload`. Returns the
-// template unchanged when both are populated.
 export function stripEmptySections(template, payload) {
   let out = template;
   for (const section of OPTIONAL_SECTIONS) {
     if (isEmptySection(payload, section)) {
-      // A non-matching pattern is a no-op here by design — see the Skills
-      // sentinel note above: no sentinel means no strip, never a fallback to
-      // a looser boundary. The same reasoning decides a match that would take
-      // another populated section with it: keep the section, do not truncate
-      // the document. See "The marker-shape fail-safe" above.
       out = out.replace(PATTERNS[section], (block) =>
         (swallowsPopulatedSection(block, section, payload) ? block : ''));
     }
@@ -217,39 +100,18 @@ export function stripEmptySections(template, payload) {
   return out;
 }
 
-// ── Content-driven emptiness, for callers holding rendered HTML ──────────────
-//
-// isEmptySection answers from the payload the template was filled from. The
-// web pdf path has no payload to ask: the agent emits finished
-// HTML and the backend writes it straight to disk, so neither builder — and
-// therefore neither stripEmptySections call site — is on that path, and every
-// optional section the agent left empty reaches the renderer as a bare header.
-//
-// The two exports below answer the same question from the rendered document
-// instead. They read the section body back out with the PATTERNS entry
-// that stripEmptySections removes with, so a marker or boundary change moves
-// both halves together and there is still one definition of where a section
-// starts and ends.
+// For a finished page there is no payload to ask, so the page itself says what is empty. The same
+// PATTERNS find a section and take it out.
 
-// A section's own title is present whether or not the section has content, so
-// it must not count as content. This matches the shipped templates'
-// `<div class="section-title">`, or a plain heading tag for a custom template
-// that uses one. Either quote style, matching generate-pdf.mjs's own
-// SECTION_TITLE_RE: a hand-written or third-party template may use single
-// quotes, and reading its title as content would keep every empty section.
-// Applied once — a later heading inside a populated body
-// keeps its text and correctly reads as content.
+// A section's title is no content. The shipped templates use `<div class="section-title">`, others a plain
+// heading. Only the first one is taken out, so a heading inside the section counts as content.
 const SECTION_HEADING_RE = new RegExp(
   String.raw`<(div|h[1-6])\b[^>]*class=["'][^"']*\bsection-title\b[^"']*["'][^>]*>[\s\S]*?<\/\1>` +
   String.raw`|<(h[1-6])\b[^>]*>[\s\S]*?<\/\2>`,
   'i',
 );
 
-// Does this section render as a bare header — a title and nothing under it?
-//
-// False when the document has no such section at all: there is nothing to
-// strip, and reporting "empty" for a section that is simply absent would invite a
-// caller to act on markup that was never there.
+// Whether the section is a title with nothing under it. False when the page has no such section.
 export function isEmptyRenderedSection(html, section) {
   const block = html.match(PATTERNS[section]);
   if (!block) return false;
@@ -261,9 +123,7 @@ export function isEmptyRenderedSection(html, section) {
   return text.trim() === '';
 }
 
-// Remove every optional section that rendered as a bare header. The emptiness
-// map is derived from the document as it arrives, before anything is removed,
-// so one strip cannot change the verdict on the next.
+// Judged on the page as it came in, so taking one section out does not change the answer for the next.
 export function stripEmptyRenderedSections(html) {
   const derived = {};
   for (const section of OPTIONAL_SECTIONS) {

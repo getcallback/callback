@@ -292,7 +292,7 @@ export function oneEach(jobs) {
 /** One title that Claude will not look at is no reason to read none of them. */
 const ifRefused = (instead) => (err) => { if (err.refused) return instead; throw err; };
 
-/** The openings worth reading, best first, chosen by title, employer, place and age. `avoid`: what they ruled out, so that none of it takes a place. `before`: what happened with jobs they applied to. When Claude refuses the list for one odd title, the first ones on it, because it would refuse it each time. */
+/** The openings worth reading, best first. `avoid`: what they ruled out, so that none of it takes a place. `before`: what happened with jobs they applied to. When Claude refuses the list for one odd title, the first ones on it. */
 export async function choose(jobs, { work, place, avoid = '', before = '', ...them }, { ask = askClaude, limit = A_LOOK } = {}) {
   const { best } = await ask({
     task: 'first_pick', system: readFileSync(path.join(HERE, 'prompts', 'first-pick.md'), 'utf8'),
@@ -364,10 +364,7 @@ export async function readPost(job, text, { country = wherePerson().country, sys
 }
 
 const engineer = (notes) => `<engineer>\n${notes}\n</engineer>`;
-/**
- * The places they picked to work in, when one of them is not in their own country. Otherwise none, and the prompts speak of their own country only.
- * A place I do not know counts as abroad. That mistake keeps a few titles more, and the other one would lose the very job they asked for.
- */
+/** The places they picked to work in when one is not in their own country, otherwise none. A place I do not know counts as abroad: a few titles too many is better than losing the very job they asked for. */
 export function placesAbroad(root) {
   const { country, cities } = wherePerson(root);
   const profile = readProfile(root);

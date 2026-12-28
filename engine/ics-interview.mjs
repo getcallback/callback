@@ -1,33 +1,19 @@
 /**
- * ics-interview.mjs: read the .ics file of an interview invite, and turn wall
- * times into instants. The file holds the exact start, end, time zone and link.
- * parseIcs() reads the FIRST VEVENT and reports what it could not read as
- * warnings. The iCalendar subset it needs is parsed by hand.
- *
- * Time semantics, reported rather than assumed:
- *   - `...Z`                     UTC instant
- *   - `;TZID=Area/City`          wall time in that zone, converted to an instant
- *   - no zone and no `Z`         floating: a wall time with NO zone; not converted
- *   - `;VALUE=DATE`              all-day: reported as a date, never as a time
- *   - a TZID that is not an IANA zone (e.g. Outlook's "Eastern Standard Time")
- *     is converted with the file's own VTIMEZONE block; without a readable
- *     one it is reported as `unknown-tzid` and not converted
- *   - RRULE is ignored (only the first occurrence is read; a warning says so)
- *   - a cancellation (METHOD:CANCEL or STATUS:CANCELLED) is marked `cancelled`
- *
- * Display zone: --tz, else config/profile.yml `location.timezone` (when it is
- * a valid IANA name), else this machine's zone.
+ * Reads the first event of an interview's .ics file and turns its times into instants. What it cannot read
+ * comes back as a warning, never as a guess:
+ *   - `...Z` is UTC; `;TZID=Area/City` is a time in that zone;
+ *   - without a zone the time stays as written and is not converted;
+ *   - `;VALUE=DATE` is a day, never a time;
+ *   - a zone that is no IANA name (Outlook's "Eastern Standard Time") is read from the file's own
+ *     VTIMEZONE, else it is `unknown-tzid`;
+ *   - of a repeating event only the first date is read.
  */
 
 import { readFileSync, existsSync } from 'fs';
 import { loadYaml } from './lib/yaml-document.mjs';
 import { getProfilePath } from './path-resolver.mjs';
 
-// ---------------------------------------------------------------------------
-// iCalendar parsing
-// ---------------------------------------------------------------------------
-
-/** RFC 5545 line unfolding: a CRLF (or LF) followed by one space/tab continues the line. */
+/** RFC 5545: a line that starts with a space or tab continues the line before it. */
 export function unfoldLines(text) {
   const raw = String(text ?? '').replace(/^\uFEFF/, '').split(/\r\n|\n|\r/);
   const out = [];
@@ -41,10 +27,7 @@ export function unfoldLines(text) {
   return out.filter((l) => l.length > 0);
 }
 
-/**
- * Split one unfolded content line into { name, params, value }. Parameter
- * values may be double-quoted and then may contain ':' / ';' / ','.
- */
+/** One line as { name, params, value }. A quoted parameter may hold ':', ';' and ','. */
 function parseContentLine(line) {
   let i = 0;
   const n = line.length;
@@ -76,7 +59,7 @@ function parseContentLine(line) {
   return { name, params, value: line.slice(i + 1) };
 }
 
-/** iCalendar TEXT unescaping: \n \N newline, \, \; \\ literals. */
+/** Text escapes: \n and \N are a line break; \, \; and \\ are the character itself. */
 function unescapeText(value) {
   return String(value ?? '').replace(/\\([nN,;\\])/g, (_, c) => (c === 'n' || c === 'N' ? '\n' : c));
 }
@@ -86,7 +69,7 @@ function parseDuration(value) {
   const m = /^([+-])?P(?:(\d+)W)?(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?$/i.exec(text);
   if (!m) return null;
   const [, sign, w, d, h, mi, s] = m;
-  // "PT" and "P" carry no length, and a "T" must be followed by a time part.
+  // "P" and "PT" have no length, and a time must follow a "T".
   if (w === undefined && d === undefined && h === undefined && mi === undefined && s === undefined) return null;
   if (/T$/i.test(text)) return null;
   const direction = sign === '-' ? -1 : 1;
@@ -97,19 +80,18 @@ function parseDuration(value) {
 }
 
 /**
- * Parse a DTSTART / DTEND value. Returns null when the value is unreadable.
+ * A DTSTART or DTEND value, or null when it cannot be read.
  * kind: 'date' (all-day) | 'utc' | 'zoned' | 'floating'
  */
 export function parseIcsDate(value, params = {}) {
   const m = /^(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2})(\d{2})?(Z)?)?$/i.exec(String(value ?? '').trim());
   if (!m) return null;
   const [, y, mo, d, h, mi, s, z] = m;
-  // Date.UTC remaps years 0-99 to 1900-1999, and an interview in those years is
-  // not a real invite, so a year before 1000 is treated as unreadable.
+  // Date.UTC reads the years 0 to 99 as 1900 to 1999, and no real invite is that old.
   if (+y < 1000) return null;
   const base = { y: +y, mo: +mo, d: +d, h: +(h ?? 0), mi: +(mi ?? 0), s: +(s ?? 0), raw: value.trim() };
   if (mo === '00' || +mo > 12 || +d < 1 || base.h > 23 || base.mi > 59 || base.s > 60) return null;
-  // The day must exist in that month (Feb 30 would otherwise roll into March).
+  // Or 30 February would become a day in March.
   if (+d > new Date(Date.UTC(+y, +mo, 0)).getUTCDate()) return null;
   const isDateOnly = h === undefined || String(params.VALUE ?? '').toUpperCase() === 'DATE';
   if (isDateOnly) return { ...base, kind: 'date', tzid: null };
@@ -119,7 +101,7 @@ export function parseIcsDate(value, params = {}) {
 }
 
 /**
- * Parse the FIRST VEVENT of an .ics body, plus the calendar's METHOD.
+ * The first event of the file and the calendar's METHOD.
  * @returns {{ props: Array<{name:string, params:object, value:string}>, method: string|null } | null}
  */
 function firstEvent(text) {
@@ -143,25 +125,19 @@ function firstEvent(text) {
       continue;
     }
     if (!inEvent && p.name === 'METHOD') method = p.value.trim().toUpperCase();
-    // Properties of nested components (e.g. VALARM) are not the event's.
+    // What stands in a nested block, like an alarm, is not the event's.
     if (inEvent && depth === 0) props.push(p);
   }
-  // A truncated file that never closes the VEVENT still yields what it had.
+  // A file that was cut off still gives what it had.
   return inEvent ? { props, method } : null;
 }
-
-// ---------------------------------------------------------------------------
-// Time zones (Intl, else the file's own VTIMEZONE)
-// ---------------------------------------------------------------------------
 
 const WEEKDAYS = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'];
 
 function parseUtcOffset(value) {
   const m = /^([+-])(\d{2})(\d{2})(\d{2})?$/.exec(String(value ?? '').trim());
   if (!m) return null;
-  // Hours stop at 23, minutes at 59, and seconds at 59 (RFC 5545 §3.3.14: a
-  // UTC offset's seconds must not be 60). A minute or second of 60 would
-  // still convert and hide a broken zone.
+  // RFC 5545 3.3.14. A minute or second of 60 would still convert and hide a broken zone.
   const hour = Number(m[2]);
   const minute = Number(m[3]);
   const second = Number(m[4] ?? 0);
@@ -170,14 +146,14 @@ function parseUtcOffset(value) {
   return sign * (hour * 60 + minute + second / 60);
 }
 
-// Seconds make the minute count fractional. Round so the instant lands on a whole millisecond.
+// Rounded, because an offset with seconds is a fraction of a minute.
 function offsetMinutesToMs(minutes) {
   return Math.round(minutes * 60000);
 }
 
 /**
- * One STANDARD or DAYLIGHT block. Only the yearly BYMONTH + BYDAY rule that
- * Outlook, Exchange and most generators write is read; anything else is null.
+ * One STANDARD or DAYLIGHT block, or null when it is not the yearly BYMONTH + BYDAY rule that Outlook,
+ * Exchange and most others write.
  */
 function parseObservance(props) {
   const get = (name) => props.find((p) => p.name === name)?.value;
@@ -185,8 +161,7 @@ function parseObservance(props) {
   const from = parseUtcOffset(get('TZOFFSETFROM'));
   const to = parseUtcOffset(get('TZOFFSETTO'));
   if (!start || start.kind !== 'floating' || from === null || to === null) return null;
-  // RDATE lists transitions this parser does not read. Treating the block as
-  // one onset at DTSTART would apply the wrong offset and still look converted.
+  // RDATE lists changes that are not read here. Taking only DTSTART would give a wrong time that looks right.
   if (props.some((p) => p.name === 'RDATE')) return null;
   const rrule = get('RRULE');
   if (!rrule) return { start, from, to, rule: null };
@@ -201,7 +176,7 @@ function parseObservance(props) {
   return { start, from, to, rule: { month, nth: Number(day[1]), weekday: WEEKDAYS.indexOf(day[2]), until } };
 }
 
-/** Every VTIMEZONE in the body, keyed by TZID. A zone with any unreadable block is left out. */
+/** Every VTIMEZONE by its TZID, without those that have a block that cannot be read. */
 function parseVtimezones(text) {
   const zones = new Map();
   let tzid = null;
@@ -226,7 +201,7 @@ function parseVtimezones(text) {
   return zones;
 }
 
-/** Wall-clock ms (the wall time read as if it were UTC) when an observance starts in `year`, or null. */
+/** When an observance starts in `year`, as the wall time in milliseconds read like UTC, or null. */
 function onsetIn(obs, year) {
   const { start, rule } = obs;
   const at = (y, mo, d) => Date.UTC(y, mo - 1, d, start.h, start.mi, start.s);
@@ -246,7 +221,7 @@ function onsetIn(obs, year) {
   if (onset < first) return null;
   if (rule.until) {
     const u = rule.until;
-    // A DATE-valued UNTIL bounds the whole named day, not its midnight (RFC 5545 3.3.10).
+    // An UNTIL that is a date includes that whole day (RFC 5545 3.3.10).
     const untilMs = u.kind === 'date'
       ? Date.UTC(u.y, u.mo - 1, u.d + 1) - 1
       : Date.UTC(u.y, u.mo - 1, u.d, u.h, u.mi, u.s) + (u.kind === 'utc' ? offsetMinutesToMs(obs.from) : 0);
@@ -256,16 +231,14 @@ function onsetIn(obs, year) {
 }
 
 /**
- * Wall-clock time -> epoch ms through a VTIMEZONE, with the same overlap and
- * gap rules as wallToInstant. Null when no observance covers the time.
+ * A wall time as an instant by the file's own VTIMEZONE, with the rules of wallToInstant. Null when no
+ * block covers the time.
  */
 function vtimezoneToInstant(d, observances) {
   const wallMs = Date.UTC(d.y, d.mo - 1, d.d, d.h, d.mi, d.s);
   let best = null;
   for (const obs of observances) {
-    // A yearly rule can fire its last onset many years before the event.
-    // Walk back to the year it started. The first onset that already applies
-    // is the latest one, so an earlier year cannot replace it.
+    // A rule may have ended years before the event, so walk back. The first start found is the latest one.
     const firstYear = obs.rule ? obs.start.y : d.y;
     for (let year = d.y; year >= firstYear; year -= 1) {
       const onset = onsetIn(obs, year);
@@ -276,7 +249,7 @@ function vtimezoneToInstant(d, observances) {
   }
   if (!best) return null;
   const { onset, obs } = best;
-  // Inside a spring-forward gap the pre-gap offset applies (RFC 5545 3.3.5).
+  // In the hour that spring skips, the offset from before it applies (RFC 5545 3.3.5).
   const fromMs = offsetMinutesToMs(obs.from);
   const toMs = offsetMinutesToMs(obs.to);
   const appliedMs = wallMs < onset + (toMs - fromMs) ? fromMs : toMs;
@@ -313,12 +286,11 @@ function offsetMs(ms, zone) {
   return asUtc - Math.floor(ms / 1000) * 1000;
 }
 
-/** Wall-clock time -> epoch ms, using RFC 5545's overlap and gap rules. */
+/** A wall time as an instant, or null when it is out of range. */
 export function wallToInstant(d, zone) {
   const guess = Date.UTC(d.y, d.mo - 1, d.d, d.h, d.mi, d.s);
-  // Sample both sides of a transition instead of letting the UTC guess choose
-  // an arbitrary side. Offsets need not differ by a whole hour.
-  // Intl throws past the Date range (+/-8.64e15 ms): such a time has no instant.
+  // Both sides of a clock change, which need not be an hour apart.
+  // Intl throws outside of +/-8.64e15 milliseconds.
   const inRange = ms => Math.abs(ms) <= 8.64e15;
   const samples = [guess - 86400000, guess, guess + 86400000];
   if (!samples.every(inRange)) return null;
@@ -326,12 +298,12 @@ export function wallToInstant(d, zone) {
   const candidates = [...offsets].map(offset => guess - offset);
   if (!candidates.every(inRange)) return null;
   const matches = candidates.filter(ms => ms + offsetMs(ms, zone) === guess);
-  // An overlap means two matches: use the first occurrence. A gap has none:
-  // applying the pre-gap offset gives the later instant (RFC 5545 3.3.5).
+  // Two matches: the hour comes twice, take the first. None: the hour is skipped, take the offset from
+  // before it (RFC 5545 3.3.5).
   return matches.length ? Math.min(...matches) : Math.max(...candidates);
 }
 
-/** Instant formatted in a zone: { date: 'YYYY-MM-DD', time: 'HH:MM', abbr, zone }. */
+/** { date: 'YYYY-MM-DD', time: 'HH:MM', abbr, zone } */
 export function formatInZone(ms, zone) {
   const o = zoneParts(ms, zone);
   return { date: `${o.year}-${o.month}-${o.day}`, time: `${o.hour}:${o.minute}`, abbr: o.timeZoneName, zone };
@@ -348,17 +320,14 @@ function zonedInstant(t, vtimezones) {
 
 function addCalendarDays(t, days, vtimezones) {
   const target = new Date(Date.UTC(t.y, t.mo - 1, t.d + days));
-  // Same floor as parseIcsDate: Date.UTC would read year 99 as 1999.
+  // Date.UTC would read the year 99 as 1999, see parseIcsDate.
   if (Number.isNaN(target.getTime()) || target.getUTCFullYear() < 1000) return null;
   return zonedInstant({
     ...t, y: target.getUTCFullYear(), mo: target.getUTCMonth() + 1, d: target.getUTCDate(),
   }, vtimezones);
 }
 
-/**
- * Describe one parsed DTSTART/DTEND: the time as stated, plus its instant when
- * one can be established without assuming anything.
- */
+/** The time as the file states it, and its instant when no guess is needed for it. */
 function describeTime(t, warnings, label, vtimezones = new Map()) {
   if (!t) return null;
   const out = { raw: t.raw, kind: t.kind, tzid: t.tzid, local: t.kind === 'date' ? `${t.y}-${pad(t.mo)}-${pad(t.d)}` : wallString(t), utc: null, epochMs: null };
@@ -377,14 +346,10 @@ function describeTime(t, warnings, label, vtimezones = new Map()) {
   return out;
 }
 
-// ---------------------------------------------------------------------------
-// Event extraction
-// ---------------------------------------------------------------------------
-
 const URL_RE = /https?:\/\/[^\s<>"'\\)\]]+/gi;
 const MEETING_HOST_RE = /(zoom\.us|zoomgov\.com|teams\.microsoft\.com|teams\.live\.com|meet\.google\.com|webex\.com|gotomeeting\.com|goto\.com|whereby\.com|bluejeans\.com|chime\.aws|hirevue\.com|calendly\.com)/i;
 
-/** First meeting-looking URL across the given texts, else the first URL at all, else null. */
+/** The first link that looks like a meeting, else the first link, else null. */
 export function findMeetingUrl(...texts) {
   const urls = [];
   for (const t of texts) {
@@ -396,13 +361,12 @@ export function findMeetingUrl(...texts) {
 function personName(prop) {
   const cn = prop?.params?.CN;
   const name = cn ? unescapeText(cn).trim() : '';
-  // Names only: a CN that is itself an address (or a mailto:) is never emitted.
+  // Names only: an address in the CN is never given out.
   if (!name || /^mailto:/i.test(name) || /\S+@\S+/.test(name)) return null;
   return name;
 }
 
 /**
- * Parse an .ics body.
  * @param {string} text
  * @param {{displayZone?: string}} [opts]
  * @returns {{event: object|null, warnings: Array<{code:string,message:string}>}}
@@ -417,7 +381,7 @@ export function parseIcs(text, { displayZone } = {}) {
   const get = (name) => ev.props.find((p) => p.name === name);
   const text_ = (name) => { const p = get(name); return p ? unescapeText(p.value).trim() || null : null; };
 
-  // A cancellation carries the same start and end as the invite it cancels.
+  // A cancellation has the same start and end as the invite it cancels.
   const cancelled = ev.method === 'CANCEL' || text_('STATUS')?.toUpperCase() === 'CANCELLED';
   if (cancelled) warnings.push({ code: 'cancelled', message: 'This .ics cancels the event.' });
   if (get('RRULE')) warnings.push({ code: 'rrule-ignored', message: 'RRULE present and ignored; only the first occurrence is read.' });
@@ -443,10 +407,10 @@ export function parseIcs(text, { displayZone } = {}) {
     } else if (start.epochMs !== null && end.epochMs !== null) {
       durationMinutes = Math.round((end.epochMs - start.epochMs) / 60000);
     } else if (start.kind === end.kind && start.tzid === end.tzid && start.kind !== 'zoned') {
-      // Same floating clock on both ends: the difference is meaningful without a zone.
+      // Neither end has a zone, so the difference still holds.
       durationMinutes = Math.round((Date.parse(`${end.local}Z`) - Date.parse(`${start.local}Z`)) / 60000);
     } else if (start.tzid && start.tzid === end.tzid) {
-      // Same unreadable TZID on both ends: wall-clock difference.
+      // Both ends have the same unknown zone.
       durationMinutes = Math.round((Date.parse(`${end.local}Z`) - Date.parse(`${start.local}Z`)) / 60000);
     }
   } else if (start && !end && durProp) {
@@ -455,7 +419,7 @@ export function parseIcs(text, { displayZone } = {}) {
     if (duration && start.epochMs !== null) {
       let epochMs = start.epochMs + durationMinutes * 60000;
       if (start.kind === 'zoned' && duration.days !== 0) {
-        // RFC 5545 3.3.6 applies calendar days before elapsed time.
+        // Days are calendar days, added before the hours (RFC 5545 3.3.6).
         const calendarEnd = addCalendarDays(startDate, duration.days, vtimezones);
         epochMs = calendarEnd === null ? NaN : calendarEnd + duration.timeMinutes * 60000;
       }
@@ -506,11 +470,7 @@ export function parseIcs(text, { displayZone } = {}) {
   };
 }
 
-// ---------------------------------------------------------------------------
-// Display zone
-// ---------------------------------------------------------------------------
-
-/** --tz > profile location.timezone (valid IANA only) > machine zone. */
+/** --tz, else the profile's location.timezone when it is an IANA name, else this computer's zone. */
 export function resolveDisplayZone(tzFlag, warnings = []) {
   if (tzFlag !== undefined) {
     if (isValidZone(tzFlag)) return { zone: tzFlag, source: '--tz' };

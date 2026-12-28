@@ -1,18 +1,9 @@
-// tests/verify-cv-facts-linked-employer.test.mjs — an employer heading written
-// as a link (`### [Acme](https://acme.example) — Remote`) is still checked.
-//
-// sourceExperience() read the employer with headingText(), which keeps link
-// markup, so the employer was "[Acme](https://acme.example)". No tailored-CV
-// company matched it, and every date and title association for that employer
-// went unchecked: invented employment dates passed with only an "unmatched
-// employer" warning, though the same dates block under a plain heading.
-// parseCompanyHeading() already read a linked heading as its link text.
+// An employer heading written as a link is still checked.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { headingText, headingTextWithoutLinks, parseCompanyHeading } from '../engine/lib/cv-markdown.mjs';
 import { structuredAssociationClaims } from '../engine/verify-cv-facts.mjs';
 
-// The title check flags a title the source records at another employer.
 const cv = (heading) => `## Experience
 ${heading}
 **Senior Engineer**
@@ -32,7 +23,6 @@ function job(role, dates) {
 }
 
 const HEADINGS = [
-  // Control: a plain heading was always checked.
   '### Acme — Remote',
   '### [Acme](https://acme.example) — Remote',
   '### [Acme](https://acme.example "Acme Inc.") – Berlin',
@@ -68,7 +58,6 @@ test('the recorded title and dates under a linked employer pass with no warning'
 test('the shared reader reads a link as its text, and leaves everything else to headingText', () => {
   assert.equal(headingTextWithoutLinks('### [Acme](https://acme.example) — Remote', 3), 'Acme — Remote');
   assert.equal(headingTextWithoutLinks('### **[Acme](https://acme.example)** — Remote', 3), 'Acme — Remote');
-  // An escaped bracket is not a link, so the text stays as written.
   assert.equal(headingTextWithoutLinks('### \\[Acme\\](https://acme.example) — Remote', 3), '[Acme](https://acme.example) — Remote');
   assert.equal(headingTextWithoutLinks('## [Experience](#experience)', 3), null);
   assert.equal(headingTextWithoutLinks('[Acme](https://acme.example)', 3), null);

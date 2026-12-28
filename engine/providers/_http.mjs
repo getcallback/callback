@@ -1,5 +1,4 @@
-// HTTP transport helpers shared across providers.
-// Files prefixed with _ are never loaded as providers by scan.mjs.
+// HTTP helpers shared by the providers. scan.mjs never loads a file whose name starts with _ as a provider.
 
 import './_dns-cache.mjs'; // memoize dns.lookup process-wide (see that file)
 import { AsyncResource } from 'node:async_hooks';
@@ -14,11 +13,8 @@ import { isFamilyRateLimitStatus, paceHost } from './_host-pacing.mjs';
 /** @typedef {import('./_types.js').Context} Context */
 /** @typedef {import('./_types.js').FetchOptions} FetchOptions */
 /**
- * An `Error` carrying the HTTP response metadata this module attaches on a
- * non-2xx: `status`, the raw `body`, the `Retry-After` value, and (only under
- * `redirect: 'manual'`) the `Location` it would have followed. `attempts` is
- * added by the retry loop — the real request count, not the `retries + 1`
- * ceiling.
+ * An `Error` with what a non-2xx response carried. `location` is only set under `redirect: 'manual'`.
+ * `attempts` is the number of requests really made.
  *
  * @typedef {Error & { status?: number, body?: string, retryAfter?: (string | null), location?: (string | null), attempts?: number }} HttpError
  */
@@ -26,26 +22,11 @@ import { isFamilyRateLimitStatus, paceHost } from './_host-pacing.mjs';
 const MAX_TIMER_MS = 2_147_483_647; // setTimeout rewrites anything above this to 1ms
 
 /**
- * Resolve the default per-request timeout from the environment.
+ * The time limit for one request. A board that sends its whole list in one answer can need more than 10 s.
+ * setTimeout turns a delay outside 1..MAX_TIMER_MS into 1 ms, which would abort every request, so such a value is unusable.
  *
- * 10s suits almost every board, but a provider that returns its whole catalogue
- * in one response can legitimately need longer, and when it does the abort
- * surfaces as an unreachable portal rather than as a timeout — so the board
- * reads as broken instead of slow. Raising the budget is a deployment concern
- * rather than a code change, so it is read from the environment.
- *
- * Unusable values fall back to the default rather than failing a scan at
- * request time: a typo in an env var should not take the scanner down.
- *
- * "Unusable" includes anything outside setTimeout's honored range, not just
- * values that fail to parse. A delay below 1ms or above 2_147_483_647ms is
- * silently rewritten to 1ms, so accepting one would abort every request almost
- * immediately — the failure this variable exists to prevent, arrived at by a
- * typo instead of a slow board. Falling back is the quieter outcome: a scan at
- * the 10s default beats a scan where every portal reads as unreachable.
- *
- * @param {unknown} raw - Raw env value (CALLBACK_HTTP_TIMEOUT_MS).
- * @param {number} [fallback=10_000] - Value used when `raw` is unusable.
+ * @param {unknown} raw - The value of CALLBACK_HTTP_TIMEOUT_MS.
+ * @param {number} [fallback=10_000] - Used when `raw` is unusable.
  * @returns {number} Milliseconds.
  */
 export function resolveDefaultTimeoutMs(raw, fallback = 10_000) {
@@ -76,21 +57,15 @@ async function proxyFor(url) {
     }
   }
   const proxyHost = new URL(proxyUrl).hostname.replace(/^\[|\]$/g, '');
-  // The agent honours NO_PROXY and is scoped to this one provider request.
-  // Unrelated fetches keep their normal dispatcher. A direct NO_PROXY request
-  // still resolves its destination under the provider DNS guard.
+  // The agent honours NO_PROXY. A direct NO_PROXY request still goes through the DNS guard.
   const signature = [process.env.http_proxy, process.env.HTTP_PROXY, process.env.https_proxy,
     process.env.HTTPS_PROXY, process.env.no_proxy, process.env.NO_PROXY].join('\0');
-  // Existing installations can keep direct transport without installing undici.
-  // Resolve the optional transport only after both the trust flag and proxy URL.
+  // Loaded only when a proxy is set and trusted, so an installation without undici still works.
   const { EnvHttpProxyAgent, fetch: undiciFetch } = await import('undici').catch((cause) => {
     throw new Error('Trusted proxy egress requires undici; run npm install in the Callback directory, then retry.', { cause });
   });
   if (signature !== proxySignature) {
-    // proxyTunnel: true keeps every request, http:// included, on a CONNECT
-    // tunnel through the proxy. That is the default in undici 6 and 7. From
-    // undici 8 an http:// target is forwarded as an absolute-form request
-    // instead, which is what turned tests/providers/proxy-egress.test.mjs red.
+    // Every request goes through a CONNECT tunnel. undici 8 no longer does that by itself for http:// addresses.
     proxyAgent = new EnvHttpProxyAgent({ httpProxy, httpsProxy, noProxy, proxyTunnel: true });
     proxySignature = signature;
   }
@@ -98,9 +73,8 @@ async function proxyFor(url) {
 }
 
 /**
- * Run a fetch under an `AbortController` timeout, inside the provider-fetch
- * async context so the patched DNS lookup validates the addresses it resolves.
- * `consume` reads the body while the timer is still armed.
+ * Fetch with a time limit, inside the provider context, so that the patched DNS lookup checks the addresses it resolves.
+ * `consume` reads the body while the timer still runs.
  *
  * @param {string} url
  * @param {FetchOptions} [opts]
@@ -111,31 +85,11 @@ async function proxyFor(url) {
 async function fetchWithTimeout(url, opts = {}, consume, allowManualRedirectResponse = false) {
   const targetHost = new URL(url).hostname.replace(/^\[|\]$/g, '');
   const { dispatcher, proxyHost, fetchImpl } = await proxyFor(url);
-  // A literal IP host never reaches dns.lookup, so the lookup-time guard in
-  // _ip-guard.mjs never sees it: http://127.0.0.1/, http://[::ffff:127.0.0.1]/
-  // and http://2130706433/ were all dialled on the direct path while
-  // http://localhost/ was refused. Check the literal here, on every path, not
-  // only behind a proxy. `new URL()` has already normalised the integer, octal
-  // and hex spellings of IPv4 to a dotted quad, and isBlockedAddress unwraps
-  // the IPv4-mapped IPv6 form.
+  // A literal IP address never reaches dns.lookup, so the guard in _ip-guard.mjs does not see it.
+  // `new URL()` has already turned the integer, octal and hex spellings into a dotted quad.
   if (isIP(targetHost) && isBlockedAddress(targetHost)) throw blockedAddressError(targetHost, targetHost);
-  // Mark this request as provider traffic for the whole of its async life, so
-  // the patched dns.lookup validates the addresses it resolves. The
-  // guard is scoped rather than global because _dns-cache.mjs patches
-  // node:dns process-wide, and loopback has to keep working for everything
-  // that is not a provider fetch — see engine/providers/_ip-guard.mjs.
-  //
-  // AsyncLocalStorage.run wraps the ENTIRE fetch, not just the call that
-  // starts it: the DNS lookup happens inside connect, well after the
-  // synchronous part of fetch() has returned, and the context has to still be
-  // entered when it does.
-  //
-  // A host in a paced family (engine/providers/_host-pacing.mjs: every Workday
-  // tenant shares one Cloudflare edge, every Greenhouse board one API host)
-  // waits for the family's next slot first, BEFORE the request timer is
-  // armed, so queueing never counts as a timeout. Only real network requests
-  // get here: an http-cache hit never reaches fetchWithTimeout, so it costs no
-  // slot. The outcome feeds the family's adaptive interval.
+  // A host of a paced family (_host-pacing.mjs) waits for its slot before the timer starts, so waiting is never a timeout.
+  // The context wraps the whole fetch: the DNS lookup happens after the synchronous part of fetch() has returned.
   const pacer = await paceHost(targetHost);
   try {
     const result = await providerFetchContext.run({ url: String(url), targetHost, proxyHost },
@@ -150,43 +104,28 @@ async function fetchWithTimeout(url, opts = {}, consume, allowManualRedirectResp
   }
 }
 
-// redirect defaults to 'error': a provider fetch must never follow a 3xx, or a
-// server-side redirect could point the request at a private address after the
-// ip guard already passed the original host. Callers that really need
-// to follow redirects opt in explicitly.
-//
-// The default timeout is read on each request, not when this module loads: an
-// entry script such as scan.mjs imports this file statically, so the module is
-// evaluated before that script loads the data root's .env.
 /**
+ * `redirect` is 'error' unless the caller says otherwise: a 3xx could lead to a private address after the guard passed the first host.
+ * The default timeout is read on each request, because this module loads before scan.mjs has read the .env of the data folder.
+ *
  * @param {string} url
  * @param {FetchOptions} [opts]
  * @param {(res: Response) => Promise<any>} consume
  * @param {import('undici').Dispatcher} [dispatcher]
  * @param {boolean} [allowManualRedirectResponse]
- * @param {typeof fetch} [fetchImpl] undici's fetch when a proxy dispatcher is used; global fetch otherwise.
+ * @param {typeof fetch} [fetchImpl] undici's fetch when a proxy dispatcher is used.
  * @returns {Promise<any>}
  */
 async function fetchInContext(url, { timeoutMs = resolveDefaultTimeoutMs(process.env.CALLBACK_HTTP_TIMEOUT_MS), headers = {}, method = 'GET', body = null, redirect = 'error', onResponse, acceptNotModified = false } = {}, consume, dispatcher, allowManualRedirectResponse = false, fetchImpl = fetch) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    // Defaults go through Headers so a caller's override wins whatever its
-    // capitalization. An object spread only replaces an identical key: a caller's
-    // 'User-Agent' sat beside the default 'user-agent', and fetch JOINED the two
-    // into one comma-separated value instead of replacing it.
+    // Through Headers, so that a caller's 'User-Agent' replaces the default whatever its capitals. fetch would join the two.
     const requestHeaders = new Headers(headers);
     if (!requestHeaders.has('user-agent')) requestHeaders.set('user-agent', DEFAULT_USER_AGENT);
-    // accept-encoding is pinned to the codecs undici decodes correctly.
-    // Left unset, Node negotiates zstd, and amazon.jobs' zstd response comes
-    // back TRUNCATED AT 1024 BYTES with a 200 status — so the failure surfaces
-    // as an unrelated-looking "Unterminated string in JSON at position 1024"
-    // rather than a transport error. curl on the same URL returns the full
-    // ~900KB. Callers can still override via `headers`.
+    // Without this Node also offers zstd, and the zstd answer of amazon.jobs is cut off at 1024 bytes with a 200.
     if (!requestHeaders.has('accept-encoding')) requestHeaders.set('accept-encoding', 'gzip, deflate, br');
-    // A sweep's per-company watchdog aborts the board's signal when it times
-    // out; fold it into this request's own timeout so an abandoned board stops
-    // mid-flight instead of running on in the background.
+    // The board's own watchdog (its time limit in a sweep) stops this request too.
     const boardSignal = currentAbortSignal();
     const requestSignal = boardSignal
       ? AbortSignal.any([controller.signal, boardSignal])
@@ -208,8 +147,7 @@ async function fetchInContext(url, { timeoutMs = resolveDefaultTimeoutMs(process
       }
       throw err;
     }
-    // 304 is the answer to If-None-Match or If-Modified-Since, not a failed board. Count it as a
-    // success and let the caller reuse the body it saved.
+    // 304 answers If-None-Match or If-Modified-Since: the caller uses the body it saved.
     if (acceptNotModified && res.status === 304) {
       try { await res.body?.cancel(); } catch {}
       onResponse?.({ status: 200, headers: res.headers });
@@ -221,22 +159,10 @@ async function fetchInContext(url, { timeoutMs = resolveDefaultTimeoutMs(process
       && res.status >= 300
       && res.status < 400;
     if (!res.ok && !isInspectableManualRedirect) {
-      // The error body is diagnostic text, so it is read UNDER A CAP instead of
-      // being buffered whole: a broken or hostile endpoint can serve a huge
-      // (or endless) error page, and the abort timer limits the DURATION of
-      // that read, not the number of bytes it buffers. Truncated at the cap,
-      // never thrown over: the HTTP error is the one the caller must see.
+      // Capped, because an error page can be endless. A failed read must not replace the HTTP error.
       const responseText = await readBodyCapped(res, MAX_ERROR_BODY_BYTES, { truncate: true }).catch(() => '');
-      // WAF/CDN challenge pages (seen live: Workday 429s) carry no actionable
-      // text — HTML markup or a generic interstitial message, not worth
-      // parsing or displaying. The status code and its standard reason
-      // phrase are what a log line needs; the raw body is still attached as
-      // err.body for callers that want to inspect it.
-      //
-      // A Cloudflare challenge is the one case the status alone misreads: a
-      // managed challenge served as 429 reads as a rate limit, and no
-      // retry clears it. Cloudflare marks it with `cf-mitigated: challenge`,
-      // so the message names it and err.cfMitigated carries the header.
+      // The text of a block page is of no use, so the message has the status only. A Cloudflare challenge is named:
+      // served as 429 it looks like a rate limit, and no retry clears it.
       const cfMitigated = res.headers.get('cf-mitigated');
       const challenge = isCloudflareChallenge({ cfMitigated })
         ? ` (Cloudflare challenge, cf-mitigated: ${cfMitigated})`
@@ -246,27 +172,15 @@ async function fetchInContext(url, { timeoutMs = resolveDefaultTimeoutMs(process
       err.body = responseText;
       err.retryAfter = res.headers.get('retry-after');
       err.cfMitigated = cfMitigated;
-      // Only ever populated under redirect:'manual', where the 3xx arrives as a
-      // non-ok response instead of being followed or thrown. Attached so a
-      // caller can tell WHICH redirect it hit without gaining the ability to
-      // follow it: jobvite distinguishes a feed pointing at NoJobs.htm (an
-      // empty board) from a board pointing at search.jobvite.com?invalid=1 (a
-      // retired tenant), and those two need opposite handling. Relative, as the
-      // server wrote it — resolve against the request URL before matching.
+      // Only set under redirect: 'manual', and relative as the server wrote it. jobvite.mjs tells an empty board from a closed one by it.
       err.location = res.headers.get('location');
       throw err;
     }
-    // Body consumption must stay inside the timer window: a server that sends
-    // headers and then stalls the body otherwise hangs the caller forever
-    // (this froze full-directory sweeps silently — 20 workers all stuck on
-    // stalled reads with the abort timer already cleared).
+    // Inside the timer: a server can send its headers and then stall the body.
     return await consume(res);
   } catch (err) {
-    // The per-request timer already fired. A retry spends that same budget
-    // again on a board that is still hung (measured: one Ashby board, 30s
-    // timeout, 2 retries, about 94s). A board-watchdog abort is a different
-    // signal, and withRetry already stops when that signal is aborted, so
-    // leave it untagged. A fast reset or DNS failure never trips this timer.
+    // Our own timer fired, and a retry would wait as long again. An abort by the board's watchdog is not marked:
+    // withRetry stops on that signal by itself.
     if (controller.signal.aborted && !currentAbortSignal()?.aborted
       && err !== null && (typeof err === 'object' || typeof err === 'function')) {
       err.timedOut = true;
@@ -277,27 +191,10 @@ async function fetchInContext(url, { timeoutMs = resolveDefaultTimeoutMs(process
   }
 }
 
-/**
- * Default ceiling for a full response body, applied by fetchJson/fetchText.
- *
- * Real board JSON is legitimately megabyte-sized (a 500-job Greenhouse board
- * runs into single-digit MBs), so the default is generous; the point is that
- * one hostile or broken endpoint can no longer pin the scanner's memory with
- * a single endless response. Per-call override: `opts.maxBytes`. The head
- * reader below keeps its own small default — it never wanted the whole body.
- */
+/** The most a body may hold, so that one endless answer cannot fill the memory. A board with 500 jobs sends a few MB. */
 export const DEFAULT_MAX_BODY_BYTES = 10 * 1024 * 1024;
 
-/**
- * Ceiling for the body attached to a non-2xx error.
- *
- * An error body is diagnostic text — a WAF interstitial, a maintenance page,
- * an API error payload — never the data the caller asked for. It is capped
- * well below the default body ceiling so a sweep that meets a dozen failing
- * boards cannot turn their error pages into a memory problem. Every consumer
- * of `err.body` in this repo treats it as a snippet: engine/providers/workday.mjs
- * looks for a marker inside it.
- */
+/** The most that is kept of an error body. It is only a snippet: workday.mjs looks for a marker in it. */
 export const MAX_ERROR_BODY_BYTES = 256 * 1024;
 
 function bodyTooLarge(size, maxBytes) {
@@ -307,28 +204,12 @@ function bodyTooLarge(size, maxBytes) {
   return err;
 }
 
-/**
- * Resolve the body ceiling for one call.
- *
- * An explicit `maxBytes` must be a positive finite number. A NaN, a
- * negative value or a non-numeric string would silently DISABLE the cap
- * (`total > NaN` is never true), which is exactly the hole the cap exists to
- * close — so a bad value is refused rather than ignored.
- *
- * @param {number|undefined|null} value - The caller's ceiling, if any.
- * @returns {number} The ceiling in bytes.
- */
-// Bytes 0x80–0x9F in windows-1252, as the WHATWG Encoding Standard maps them
-// (iso-8859-1 and latin1 are labels for the same encoding). Node 22.13 and
-// later decode this range as C1 control characters (nodejs/node#59515), so an
-// en dash (0x96) came back as U+0096; the table decodes it the same on every
-// Node.
+// Bytes 0x80 to 0x9F in windows-1252. Node 22.13 and later decode them as control characters (nodejs/node#59515).
 const WINDOWS_1252_C1 = '\u20AC\u0081\u201A\u0192\u201E\u2026\u2020\u2021\u02C6\u2030\u0160\u2039\u0152\u008D\u017D\u008F'
   + '\u0090\u2018\u2019\u201C\u201D\u2022\u2013\u2014\u02DC\u2122\u0161\u203A\u0153\u009D\u017E\u0178';
 
 /**
- * A decoder for the bytes of a body served in `charset`. Throws a RangeError
- * for a label that names no encoding.
+ * A decoder for `charset`. Throws a RangeError when the label names no encoding.
  *
  * @param {string} charset - An encoding label, e.g. "iso-8859-1".
  * @returns {(bytes: Buffer) => string}
@@ -336,11 +217,16 @@ const WINDOWS_1252_C1 = '\u20AC\u0081\u201A\u0192\u201E\u2026\u2020\u2021\u02C6\
 function charsetDecoder(charset) {
   const decoder = new TextDecoder(charset);
   if (decoder.encoding !== 'windows-1252') return (bytes) => decoder.decode(bytes);
-  // Buffer's latin1 maps every byte to the same code point; only 0x80–0x9F
-  // differ from windows-1252.
+  // latin1 gives every byte its own code point. Only 0x80 to 0x9F differ from windows-1252.
   return (bytes) => bytes.toString('latin1').replace(/[\x80-\x9f]/g, (c) => WINDOWS_1252_C1[c.charCodeAt(0) - 0x80]);
 }
 
+/**
+ * NaN or a negative number would silently turn the cap off (`total > NaN` is never true), so a bad value is refused.
+ *
+ * @param {number|undefined|null} value
+ * @returns {number} The cap in bytes.
+ */
 function resolveMaxBytes(value) {
   if (value === undefined || value === null) return DEFAULT_MAX_BODY_BYTES;
   if (typeof value === 'boolean' || (typeof value === 'string' && value.trim() === '')) {
@@ -350,9 +236,7 @@ function resolveMaxBytes(value) {
   if (!Number.isFinite(bytes)) {
     throw new TypeError(`maxBytes must be a positive finite number, got ${JSON.stringify(value)}`);
   }
-  // The floor is the value that actually applies, so THAT is what has to be
-  // positive: 0.5 would floor to a zero-byte cap, and every non-empty body
-  // would then be refused with a size error nobody asked for.
+  // 0.5 would become a cap of zero bytes, which refuses every body.
   const floored = Math.floor(bytes);
   if (floored <= 0) {
     throw new TypeError(`maxBytes must be a positive finite number, got ${JSON.stringify(value)}`);
@@ -361,21 +245,8 @@ function resolveMaxBytes(value) {
 }
 
 /**
- * Read a response body as text, refusing to buffer more than `maxBytes`.
- *
- * Same streaming shape as fetchTextHead's cap (read, count, cancel), but this
- * THROWS instead of truncating: a cut-off JSON document or half-rendered HTML
- * must never masquerade as the board's answer. A declared content-length over
- * the cap is refused before a single body byte is read. Stays inside the
- * caller's timer window, like every other body consumption here.
- *
- * `truncate` flips that one decision for the error path, where the HTTP
- * status is the answer the caller needs and the body is only a snippet: the
- * read stops at the cap and returns what it has instead of throwing. The body
- * is cancelled either way, so the connection is released.
- *
- * `charset` decodes the bytes with that encoding instead of UTF-8 (see
- * FetchOptions.charset). The cap counts bytes either way.
+ * Read a body as text. More than `maxBytes` throws: half a JSON document must never pass as the board's answer.
+ * `truncate` keeps the first part instead, for an error body. The cap counts bytes, before `charset` decodes them.
  *
  * @param {Response} res
  * @param {number} maxBytes
@@ -386,9 +257,7 @@ async function readBodyCapped(res, maxBytes, { truncate = false, charset } = {})
   const decode = charset ? charsetDecoder(charset) : null;
   const declared = Number(res.headers.get('content-length'));
   if (!truncate && Number.isFinite(declared) && declared > maxBytes) {
-    // Cancel before refusing: an unread body keeps its socket alive, and a
-    // provider sweep holds many of them at once. The size error is the one
-    // that matters, so a failed cancel must not replace it.
+    // An unread body keeps its socket open. A failed cancel must not replace the size error.
     try {
       await res.body?.cancel?.();
     } catch {
@@ -398,14 +267,13 @@ async function readBodyCapped(res, maxBytes, { truncate = false, charset } = {})
   }
   const reader = res.body?.getReader?.();
   if (!reader && decode) {
-    // Same as below, but the bytes are needed to decode them.
+    // The decoder needs the bytes.
     const bytes = Buffer.from(await res.arrayBuffer());
     if (bytes.length > maxBytes && !truncate) throw bodyTooLarge(bytes.length, maxBytes);
     return decode(bytes.subarray(0, maxBytes));
   }
   if (!reader) {
-    // No stream to count (a mocked or exotic response): the whole body is
-    // already in memory here, so the cap can only shorten what is kept.
+    // No stream to count, as in a mocked response: the whole body is in memory already.
     const text = await res.text();
     const bytes = Buffer.byteLength(text, 'utf8');
     if (bytes > maxBytes) {
@@ -423,9 +291,7 @@ async function readBodyCapped(res, maxBytes, { truncate = false, charset } = {})
       total += value.length;
       if (total > maxBytes) {
         if (!truncate) throw bodyTooLarge(null, maxBytes);
-        // Keep the part of this chunk that still fits: a diagnostic marker
-        // (engine/providers/workday.mjs looks for one) can sit right at the ceiling,
-        // and dropping the whole chunk would throw it away.
+        // Keep the part that still fits: the marker that workday.mjs looks for can sit right at the limit.
         const keep = maxBytes - (total - value.length);
         if (keep > 0) chunks.push(Buffer.from(value).subarray(0, keep));
         break; // the finally cancels the body
@@ -470,7 +336,7 @@ async function readBoardText(url, opts, maxBytes, conditional) {
 }
 
 function fetchCachedBody(url, opts, maxBytes, json) {
-  // An unknown charset label is a provider bug: say so before any request.
+  // An unknown charset label is a mistake in the provider: say so before any request.
   if (opts.charset) charsetDecoder(opts.charset);
   return cachedText(url, opts, async (requestUrl, requestOpts, conditional) => {
     const loaded = await readBoardText(requestUrl, requestOpts, maxBytes, conditional);
@@ -481,34 +347,22 @@ function fetchCachedBody(url, opts, maxBytes, json) {
 }
 
 /**
- * Fetch and parse a JSON response, with the shared timeout and non-2xx guard.
- *
- * The body is read through the capped reader (see DEFAULT_MAX_BODY_BYTES); JSON
- * here is board data, always UTF-8, so a text decode + parse is equivalent to
- * res.json() for every board this repo talks to.
+ * Fetch and parse JSON, which the boards always send as UTF-8.
  *
  * @param {string} url
  * @param {FetchOptions} [opts]
  * @returns {Promise<any>} Parsed JSON.
  * @throws {HttpError} On a non-2xx response.
- * @throws {Error} `code: 'response_too_large'` when the body exceeds `opts.maxBytes` (default DEFAULT_MAX_BODY_BYTES).
+ * @throws {Error} `code: 'response_too_large'` when the body exceeds `opts.maxBytes`.
  */
 export async function fetchJson(url, opts = {}) {
   const text = await fetchCachedBody(url, opts, resolveMaxBytes(opts.maxBytes), true);
-  // res.json() stripped a leading UTF-8 BOM (the spec's UTF-8 decode does);
-  // decoding the body as text and parsing it by hand does not, so a
-  // BOM-prefixed board answer would stop parsing here.
+  // JSON.parse fails on a byte order mark, which res.json() would have removed.
   return JSON.parse(boardText(text));
 }
 
 /**
- * Fetch only the head of a text response.
- *
- * Board landing pages carry the owner's name in <title>, but the page itself can
- * be a megabyte of embedded job JSON (jobs.lever.co ships ~950KB and ignores a
- * Range request). Reading the whole thing to learn one string would be exactly the
- * "slow and rude to the careers site" behavior the probe path avoids elsewhere, so
- * this stops at maxBytes and cancels the body.
+ * Fetch only the first bytes of a page, for its <title>. jobs.lever.co sends about 950 KB and ignores a Range request.
  *
  * @param {string} url
  * @param {{ maxBytes?: number }} [opts]
@@ -548,46 +402,24 @@ export async function fetchTextHead(url, opts = {}) {
 }
 
 /**
- * Fetch a response body as text, with the shared timeout and non-2xx guard.
- *
- * The body is read through the capped reader (see DEFAULT_MAX_BODY_BYTES) and
- * decoded as UTF-8, or with `opts.charset` when the page is served in another
- * encoding (net-empregos.com is ISO-8859-1).
+ * Fetch text. `opts.charset` is for a page that is not UTF-8 (net-empregos.com is ISO-8859-1).
  *
  * @param {string} url
  * @param {FetchOptions} [opts]
  * @returns {Promise<string>}
  * @throws {HttpError} On a non-2xx response.
- * @throws {Error} `code: 'response_too_large'` when the body exceeds `opts.maxBytes` (default DEFAULT_MAX_BODY_BYTES).
+ * @throws {Error} `code: 'response_too_large'` when the body exceeds `opts.maxBytes`.
  * @throws {RangeError} When `opts.charset` is not an encoding label, before any request.
  */
 export async function fetchText(url, opts = {}) {
   return fetchCachedBody(url, opts, resolveMaxBytes(opts.maxBytes), false);
 }
 
-// Returns a Response (after the timeout + non-2xx guard) so providers that need
-// response headers — csod.mjs reads Set-Cookie to prime the session its search
-// API requires — can route through ctx instead of re-implementing fetch. Pass
-// redirect:'error' is the default here like everywhere else, so a 3xx cannot be
-// followed to a private IP.
-//
-// The body is read here, inside the timer window, and handed back as an
-// equivalent Response. Under redirect:'manual', a 3xx is also returned so a
-// stateful provider can inspect and validate Location before following it;
-// fetchText/fetchJson retain their existing structured-error contract. Two
-// reasons the response is reconstructed: returning the live Response would let a
-// server that stalls its body hang the caller forever with the abort timer
-// already cleared (the failure fetchWithTimeout documents above), and this
-// function previously omitted the `consume` argument entirely, so it threw
-// "consume is not a function" on every call — it had no working callers to
-// preserve bug-compatibility with. Header identity, including repeated
-// Set-Cookie (getSetCookie()), survives the reconstruction.
 const NULL_BODY_STATUSES = new Set([204, 205, 304]);
 /**
- * Like {@link fetchJson} / {@link fetchText}, but resolves to a reconstructed
- * `Response` (body already read inside the timeout window) so a provider can
- * read response headers — csod.mjs reads Set-Cookie to prime its session. Pass
- * `redirect: 'error'` like every other provider call.
+ * Like fetchJson and fetchText, but gives a `Response`, for a provider that needs the headers (csod.mjs reads Set-Cookie).
+ * The body is read here, inside the timer, because a server can stall it. With `redirect: 'manual'` a 3xx comes back too,
+ * so that the provider can check Location before it follows it.
  *
  * @param {string} url
  * @param {FetchOptions} [opts]
@@ -597,16 +429,11 @@ const NULL_BODY_STATUSES = new Set([204, 205, 304]);
 export async function fetchResponse(url, opts = {}) {
   const maxBytes = resolveMaxBytes(opts.maxBytes);
   return await fetchWithTimeout(url, opts, async (res) => {
-    // Read under the same ceiling as the other fetchers: this is the last
-    // unbounded body read in the transport, and a provider that only wanted a
-    // header should not be handed a whole hostile page.
     let body;
     try {
       body = NULL_BODY_STATUSES.has(res.status) ? null : await readBodyCapped(res, maxBytes);
     } catch (err) {
-      // The headers are the point of this call — csod.mjs reads Set-Cookie — so a body that was too
-      // big must not take them away with it. They travel on the error, and the
-      // caller can still read them.
+      // The caller came for the headers, so a body that is too big must not take them away.
       if (err?.code === 'response_too_large') err.headers = res.headers;
       throw err;
     }
@@ -614,40 +441,24 @@ export async function fetchResponse(url, opts = {}) {
   }, true);
 }
 
-/** Jitter added to a backoff so concurrent retries do not re-collide in lockstep. */
+/** Random extra wait, so that retries that run side by side do not all come at the same moment. */
 const JITTER_MS = 250;
 
-/**
- * Retry policy shared by providers that paginate a large board.
- *
- * Two retries = three total attempts, matching what an earlier change asked for. Not every
- * provider wants this exact cadence — workday.mjs and oraclecloud.mjs pass
- * `{ retries: 3 }` explicitly to keep their own tuning — which is why the
- * policy is a parameter rather than baked in.
- */
+/** For the providers that read a large board in pages. workday.mjs and oraclecloud.mjs pass their own `retries`. */
 const RETRY_DEFAULTS = { retries: 2, baseDelayMs: 500, maxDelayMs: 8_000 };
 
 /**
- * undici's `err.cause.message` for a `fetch(url, { redirect: 'error' })` that
- * met a 3xx — the shape every provider's mandatory SSRF guard produces
- * on a refused redirect. Not documented anywhere; pinned here (and by the test
- * in tests/providers/_http.test.mjs) so a future Node/undici bump that changes
- * the wording fails loudly instead of silently reverting to over-retrying.
- * Present since Node 18.5; older Node reports `cause` as `undefined`, so this
- * check does not fire and isRetryableError() falls through to its old
- * (retryable) classification.
+ * What undici puts in `err.cause.message` when `redirect: 'error'` meets a 3xx. It is documented nowhere:
+ * tests/providers/_http.test.mjs fails when the words change.
  */
 const REDIRECT_REFUSAL_CAUSE_MESSAGE = 'unexpected redirect';
 
 
 /**
- * Awaitable sleep that honours a ctx-supplied clock, so tests never wall-clock
- * wait. `ctx` is the SECOND argument — a swapped `sleep(ctx, ms)` hands an
- * object to `setTimeout` and resolves on the next tick instead of pacing.
+ * Wait, by the clock of `ctx` when it has one (tests do). `ctx` comes second: swapped, setTimeout gets an object and does not wait.
  *
- * @param {number} ms - Delay in milliseconds.
- * @param {{ sleep?: (ms: number) => Promise<void> }} [ctx] - Transport context; a
- *   `sleep` clock on it (tests supply one) is awaited instead of `setTimeout`.
+ * @param {number} ms
+ * @param {{ sleep?: (ms: number) => Promise<void> }} [ctx]
  * @returns {Promise<void>}
  */
 export function sleep(ms, ctx) {
@@ -656,9 +467,7 @@ export function sleep(ms, ctx) {
 }
 
 /**
- * sleep(), but resolves at once if `signal` aborts partway — a retry backoff
- * must not keep a board the watchdog has already given up on pending for its
- * full delay.
+ * sleep() that ends at once when `signal` aborts, so a board that was given up does not wait out its pause.
  *
  * @param {number} ms
  * @param {{ sleep?: (ms: number) => Promise<void> }} [ctx]
@@ -672,8 +481,7 @@ export function abortableSleep(ms, ctx, signal) {
     const onAbort = () => { cleanup(); resolve(); };
     const cleanup = () => signal.removeEventListener('abort', onAbort);
     signal.addEventListener('abort', onAbort, { once: true });
-    // Settle with the sleep's own result so a rejecting clock propagates
-    // instead of hanging the promise and surfacing as an unhandled rejection.
+    // Pass on the error of a clock that rejects, or this promise never settles.
     Promise.resolve(sleep(ms, ctx)).then(
       (value) => { cleanup(); resolve(value); },
       (err) => { cleanup(); reject(err); },
@@ -682,10 +490,9 @@ export function abortableSleep(ms, ctx, signal) {
 }
 
 /**
- * Milliseconds from a Retry-After header, in either permitted form (delta
- * seconds or an HTTP-date). Null when absent or unparseable.
+ * Milliseconds from a Retry-After header (seconds or an HTTP date). Null when it is absent or unreadable.
  *
- * @param {(string | null | undefined)} value - Raw `Retry-After` header value.
+ * @param {(string | null | undefined)} value
  * @returns {(number | null)}
  */
 export function parseRetryAfterMs(value) {
@@ -696,9 +503,7 @@ export function parseRetryAfterMs(value) {
   }
   const trimmed = String(value).trim();
   if (!trimmed) return null;
-  // Handle numeric delay strings before Date.parse(): V8 parses negative
-  // numeric tokens like "-5" or "-120" as historical dates and Math.max(0, ...)
-  // would turn an invalid header into an immediate 0ms retry.
+  // Numbers first: Date.parse() reads "-5" as a date in the past, which would mean a retry at once.
   if (/^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(trimmed)) {
     const secs = Number(trimmed);
     if (!Number.isFinite(secs) || secs < 0) return null;
@@ -709,17 +514,8 @@ export function parseRetryAfterMs(value) {
 }
 
 /**
- * Whether a failure is a redirect refused by the mandatory SSRF guard —
- * `redirect:'error'` meeting a 3xx. It arrives as a bare TypeError
- * with no `.status`, indistinguishable by shape from a timeout or a DNS
- * failure, and only `err.cause.message` tells them apart.
- *
- * Exported because the verdict has two consumers, not one. isRetryableError()
- * below needs it to stop retrying; discover-ats.mjs needs it to stop telling a
- * human to re-run. Before it was shared, those two disagreed about the same
- * error object: the retry layer called it deterministic while the CLI reported
- * "board status unknown — re-run", and 48 of one user's 62 companies were
- * one hiring system answering "no such tenant" with a 302.
+ * Whether `redirect: 'error'` met a 3xx. It comes as a bare TypeError without a status, like a network error,
+ * and only the cause tells them apart. discover-ats.mjs needs the same verdict as isRetryableError().
  *
  * @param {any} err
  * @returns {boolean}
@@ -731,13 +527,8 @@ export function isRefusedRedirectError(err) {
 }
 
 /**
- * Print a provider's informational line: a note about one board that is not a
- * failure and asks nothing of the user (Workday resolving multi-location
- * placeholders, Greenhouse falling back to its plain list). The caller decides
- * whether it is wanted: a context with an `info` function gets the line, and
- * scan-ats-full.mjs passes one that prints nothing, because a full
- * directory sweep produced thousands of these lines. With no `info`, the
- * line goes to stderr as before.
+ * Print a note about one board that is not a failure. A context with `info` gets the line instead:
+ * scan-ats-full.mjs drops it, because a full sweep makes thousands.
  *
  * @param {{ info?: (message: string) => void } | null | undefined} ctx
  * @param {string} message
@@ -749,25 +540,11 @@ export function providerInfo(ctx, message) {
 }
 
 /**
- * Whether a failed request is worth retrying: any 5xx, or a transport
- * error (no status — DNS, connection reset, or an abort that did not spend
- * this request's own timer). A 4xx is an answer, 401, 403 and 429 included:
- * the site said no, so Callback stops there.
+ * Whether a failed request is worth another try: a 5xx, or a network error that did not use up the timer.
+ * A 4xx is an answer, 401, 403 and 429 included: the site said no, so Callback stops there.
+ * A Cloudflare challenge is a no too, even as a 503. A refused redirect will never succeed.
  *
- * A timeout that already ran for the full `timeoutMs` is tagged `timedOut`
- * by fetchInContext. Retrying it waits that long again and gets the same
- * abort. Fast transport errors are not tagged, so they still retry.
- *
- * A refused redirect (redirect:'error' meeting a 3xx) surfaces as a bare
- * TypeError with no .status — the same shape as a transient network error —
- * but it is deterministic and will never succeed on retry. See
- * isRefusedRedirectError() above for how it is distinguished.
- *
- * A Cloudflare challenge (`cf-mitigated: challenge`, kept as err.cfMitigated
- * by fetchInContext) is not retried either, even as a 503: a bot check is a
- * refusal too.
- *
- * @param {any} err - A thrown value: an Error with an optional `.status`, or anything else.
+ * @param {any} err - Whatever was thrown.
  * @returns {boolean}
  */
 export function isRetryableError(err) {
@@ -775,62 +552,28 @@ export function isRetryableError(err) {
   if (isCloudflareChallenge(err)) return false;
   if (typeof status === 'number' && status >= 500) return true;
   if (isRefusedRedirectError(err)) return false;
-  // A body over the cap is not a transient failure: the same response would be
-  // refused again, so retrying only downloads the oversize body a second and
-  // third time. The size error carries no status, so without this it would
-  // fall through to the network-error case below.
+  // The same answer would be too big again.
   if (err?.code === 'response_too_large') return false;
   if (err?.code === 'robots_disallowed') return false;
-  // A blocked address is a verdict about the host, not a transient failure: the
-  // same lookup resolves to the same private address next time. It carries no
-  // status, so without this it falls through to the network-error case and every
-  // blocked host costs three attempts and ~1.7 s of backoff per sweep.
-  //
-  // The code arrives on the error itself for a literal address, and on `cause`
-  // when the blocked lookup was what the request failed on: the guarded resolver
-  // hands the refusal to the connector, and fetch rejects with its own error whose
-  // cause is the verdict. Reading only the top level left the hostname path, which
-  // is the common one, still retrying.
+  // The host resolves to the same private address next time. The code is on `cause` when the lookup of a host name was refused,
+  // because fetch wraps that error in its own.
   if (err?.code === 'ECALLBACK_BLOCKED_ADDRESS' || err?.cause?.code === 'ECALLBACK_BLOCKED_ADDRESS') {
     return false;
   }
-  // Checked after 5xx so a status the server actually sent still wins.
+  // After 5xx, so that a status the server really sent wins.
   if (err?.timedOut === true) return false;
   return status === undefined; // network error / abort that did not spend the timer
 }
 
 /**
- * Bounded retry on transient failures, around any request.
- *
- * Shared by every provider that retries a fetch (a16z-speedrun-talent.mjs,
- * workday.mjs, oraclecloud.mjs, each via its own `policy` override — see
- * RETRY_DEFAULTS above) so all of them get the same mature semantics —
- * exponential backoff, jitter, and a Retry-After that is honoured but
- * CLAMPED so a hostile or misconfigured `Retry-After: 86400` cannot stall a
- * sweep — instead of each one re-deriving them independently.
- *
- * Deliberately does NOT decide what happens when retries are exhausted: it
- * rethrows, and the caller chooses. That policy genuinely differs per provider
- * — workday truncates the tenant with a warning and keeps the pages it has,
- * while a16z must fail loudly rather than return a silent partial board. The
- * rethrown error carries `.attempts` (how many requests were actually made)
- * so a caller logging a summary does not have to assume the full `retries + 1`
- * — a non-retryable error can end the loop after just one.
- *
- * Nothing in the loop ever inspected the response body, so it is parameterised
- * by the request rather than duplicated per content type: `fetchJsonWithRetry`
- * and `fetchTextWithRetry` are the same policy over a different transport call.
- * Splitting them into two copies is how the entity decoders drifted.
- *
- * `maxAttempts`, when set, caps all attempts together.
+ * Try a request again after a passing failure, with growing pauses. Retry-After is honoured but clamped, so `86400` cannot stall a sweep.
+ * When the tries are used up it rethrows and the provider decides: workday keeps the pages it has, a16z must fail.
  *
  * @param {() => Promise<any>} request - Performs one attempt.
- * @param {{ sleep?: (ms: number) => Promise<void> }} ctx - Transport context (may supply a test clock).
- * `deadlineAt` (epoch ms), when set, stops retrying once a backoff would end
- * past it; the rethrown error carries `deadlineExceeded: true`.
- *
+ * @param {{ sleep?: (ms: number) => Promise<void> }} ctx - May have a test clock.
  * @param {{ retries?: number, baseDelayMs?: number, maxDelayMs?: number, maxAttempts?: number, deadlineAt?: number,
- *   isRetryable?: (err: any) => boolean }} [policy]
+ *   isRetryable?: (err: any) => boolean }} [policy] `maxAttempts` caps all attempts together. `deadlineAt` (epoch ms) stops
+ *   when a pause would end after it, and the error carries `deadlineExceeded: true`.
  * @returns {Promise<any>} Whatever `request` resolves to on its first success.
  */
 async function withRetry(request, ctx, policy = {}) {
@@ -844,25 +587,14 @@ async function withRetry(request, ctx, policy = {}) {
       return await request();
     } catch (err) {
       attempt++;
-      // A rejection is not guaranteed to be an object — assigning a property to
-      // a primitive (a string, a number) throws in strict mode (ESM always is),
-      // which would replace the real rejection with an unrelated TypeError
-      // right here in the catch, before any caller sees it.
+      // A property set on a thrown string or number would throw a TypeError in its place.
       if (err !== null && (typeof err === 'object' || typeof err === 'function')) err.attempts = attempt;
-      // A board whose watchdog has already fired must not keep retrying: that is
-      // the 4-attempts-per-slice storm a timed-out Workday board left running in
-      // the background. The abort is terminal, not a transient failure.
+      // Once the board's watchdog has fired, nobody waits for this answer.
       if (!isRetryable(err) || attempt >= maxAttempts || currentAbortSignal()?.aborted) throw err;
       const used = retries++;
       if (used >= budget.retries) throw err;
-      // Cap the backoff at maxDelayMs MINUS the jitter, so the jittered total
-      // still honours the policy limit. Clamping the sum instead would erase
-      // the jitter exactly at the cap — where every retry has converged on the
-      // same delay and de-synchronising them matters most.
-      //
-      // The jitter itself is clamped to maxDelayMs first: a caller passing a
-      // maxDelayMs below JITTER_MS would otherwise drive the backoff negative
-      // and hand ctx.sleep a negative delay.
+      // The jitter comes off the ceiling, so that the sum stays under maxDelayMs and the pauses still differ there.
+      // It is clamped first, or a small maxDelayMs would make the pause negative.
       const jitterMs = Math.min(JITTER_MS, Math.max(0, budget.maxDelayMs));
       const ceiling = Math.max(0, budget.maxDelayMs - jitterMs);
       const backoff = Math.min(budget.baseDelayMs * 2 ** used, ceiling);
@@ -870,9 +602,7 @@ async function withRetry(request, ctx, policy = {}) {
       const delayMs = retryAfterMs !== null
         ? Math.min(retryAfterMs, budget.maxDelayMs * 4)
         : backoff + Math.random() * jitterMs;
-      // A caller's own deadline (epoch ms): a retry whose backoff would end past
-      // it is not scheduled, so the caller gets the failure back in time to
-      // keep what it already has instead of losing it to an outer watchdog.
+      // Give the failure back in time for the caller to keep what it already has.
       if (Number.isFinite(policy.deadlineAt) && Date.now() + delayMs >= policy.deadlineAt) {
         if (err !== null && (typeof err === 'object' || typeof err === 'function')) err.deadlineExceeded = true;
         throw err;
@@ -885,9 +615,6 @@ async function withRetry(request, ctx, policy = {}) {
         }
         retryBudget.spentMs += delayMs;
       }
-      // Interruptible: if the board's watchdog fires during the backoff, stop
-      // waiting and give up rather than sleeping out the delay and then issuing
-      // a doomed attempt.
       await abortableSleep(delayMs, ctx, currentAbortSignal());
       if (currentAbortSignal()?.aborted) throw err;
       // A sleep can overrun its delay; never start an attempt past the deadline.
@@ -900,12 +627,8 @@ async function withRetry(request, ctx, policy = {}) {
 }
 
 /**
- * Run tasks under a concurrency limit per key and overall.
- *
- * `run(key, fn)` starts `fn` once fewer than `perKey` tasks for that key and
- * fewer than `total` tasks overall are running; otherwise it queues FIFO.
- * A task holds its slot until it settles, so a request that is backing off
- * keeps later requests for the same key waiting instead of piling on.
+ * Run at most `perKey` tasks at a time for one key and `total` overall. The others wait in order.
+ * A task keeps its slot until it settles, so a request that waits for a retry holds back the next ones for its key.
  *
  * @param {{ perKey?: number, total?: number }} [limits]
  * @returns {{ run: <T>(key: string, fn: () => Promise<T>) => Promise<T>, active: (key?: string) => number }}
@@ -944,8 +667,7 @@ export function createKeyedLimiter({ perKey = 1, total = Infinity } = {}) {
   return {
     run(key, fn) {
       return new Promise((resolve, reject) => {
-        // Bound here so the task runs in its caller's async context (the board's
-        // abort signal), not the context of whichever task released the slot.
+        // Bound, so that the task sees its caller's abort signal and not that of the task that freed the slot.
         const item = { key: String(key), fn: AsyncResource.bind(fn), resolve, reject };
         if (queue.length === 0 && canStart(item.key)) start(item);
         else { queue.push(item); pump(); }
@@ -958,11 +680,11 @@ export function createKeyedLimiter({ perKey = 1, total = Infinity } = {}) {
 }
 
 /**
- * Fetch JSON with bounded retry on transient failures.
+ * fetchJson with withRetry().
  *
- * @param {{ fetchJson: (url: string, opts?: FetchOptions) => Promise<any>, sleep?: (ms: number) => Promise<void> }} ctx - Transport context.
- * @param {string} url - Absolute URL.
- * @param {FetchOptions} [opts] - Passed through to ctx.fetchJson.
+ * @param {{ fetchJson: (url: string, opts?: FetchOptions) => Promise<any>, sleep?: (ms: number) => Promise<void> }} ctx
+ * @param {string} url
+ * @param {FetchOptions} [opts]
  * @param {{ retries?: number, baseDelayMs?: number, maxDelayMs?: number, isRetryable?: (err: any) => boolean }} [policy]
  * @returns {Promise<any>} Parsed JSON.
  */
@@ -971,19 +693,11 @@ export async function fetchJsonWithRetry(ctx, url, opts = {}, policy = {}) {
 }
 
 /**
- * Fetch text with bounded retry on transient failures.
+ * fetchText with withRetry().
  *
- * Same policy as the JSON form; exists because rate limiting is not a property
- * of the content type: a scraped HTML board is just as capable of a
- * transient 5xx as a JSON API. Also used by providers that resolve config
- * (e.g. a board id) from a one-shot page fetch before pagination even starts
- * — that single request used to have no retry at all, so a single
- * DNS/TLS/connection blip on it failed the whole provider before a single
- * page was ever fetched.
- *
- * @param {{ fetchText: (url: string, opts?: FetchOptions) => Promise<string>, sleep?: (ms: number) => Promise<void> }} ctx - Transport context.
- * @param {string} url - Absolute URL.
- * @param {FetchOptions} [opts] - Passed through to ctx.fetchText.
+ * @param {{ fetchText: (url: string, opts?: FetchOptions) => Promise<string>, sleep?: (ms: number) => Promise<void> }} ctx
+ * @param {string} url
+ * @param {FetchOptions} [opts]
  * @param {{ retries?: number, baseDelayMs?: number, maxDelayMs?: number, isRetryable?: (err: any) => boolean }} [policy]
  * @returns {Promise<string>} Response body.
  */
@@ -992,8 +706,8 @@ export async function fetchTextWithRetry(ctx, url, opts = {}, policy = {}) {
 }
 
 /**
- * An address that robots.txt closes to everyone is not read. Only a rule that closes it counts:
- * a robots.txt that is missing or does not answer says nothing either way (RFC 9309, 2.3.1.3).
+ * An address that robots.txt closes to everyone is not read. A robots.txt that is missing or does not answer
+ * closes nothing (RFC 9309, 2.3.1.3).
  *
  * @param {string} url
  */
@@ -1004,8 +718,7 @@ async function keepOutOfClosed(url) {
 }
 
 /**
- * Build the default HTTP transport context passed to `provider.fetch()` when
- * no test stub is injected.
+ * The HTTP context that `provider.fetch()` gets when no test stub is given.
  *
  * @param {{ onRequest?: () => void, onResponse?: (status: number) => void }} [observer]
  * @returns {Context}

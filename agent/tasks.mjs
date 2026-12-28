@@ -231,8 +231,7 @@ const WORK = {
     return { job: state === 'dropped' ? (await jobReader(getCallbackRoot())(job, { step })).id : id };
   },
   /**
-   * Everything needed to apply. Each part is saved as it finishes, and a retry carries on from there.
-   * "Not for me", said while it waits or while I read about the company, ends it.
+   * Everything needed to apply. Each part is saved as it finishes, and a retry carries on from there. "Not for me", said while it waits or while I read about the company, ends it.
    * When the agent chose the job itself (`auto`), a study that ends in anything but Apply, that finds the pay too low, or that doubts the employer or the opening, stops it there.
    */
   async prepare(id, step, input) {
@@ -329,7 +328,6 @@ const WORK = {
     step('Writing your profiles from your CV');
     await writeProfiles();
   },
-  /** What a company wrote, pasted: read it, then draft the answer. */
   async reply(n, step, input) {
     await answerReply(n, await tracked(n), step, input);
   },

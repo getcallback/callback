@@ -1,17 +1,5 @@
-/**
- * tsv-formula-escape.mjs — reversible spreadsheet-formula escaping for TSV
- * cells Callback writes and later reads back.
- *
- * A cell starting with `=`, `+`, `-` or `@` runs as a formula when the file is
- * opened in a spreadsheet, so writers prefix such a cell with `'`. To keep the
- * escaping reversible, a cell that already starts with one or more apostrophes
- * followed by one of those characters gets one more `'` too; readers strip
- * exactly one. `unescapeFormulaCell(escapeFormulaCell(x)) === x` for every
- * string, so a value read back compares equal to the value that was written.
- *
- * Every reader of a file written with this escaping must unescape, or it sees
- * the stored form. Dependency-free, so any script can import it.
- */
+// A cell that starts with `=`, `+`, `-` or `@` runs as a formula in a spreadsheet, so it is stored with a `'` in front.
+// One that already starts with `'=` gets one more, and a reader takes exactly one away. Every reader of such a file must do that.
 
 /**
  * @param {unknown} value

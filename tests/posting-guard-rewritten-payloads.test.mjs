@@ -1,9 +1,5 @@
-// tests/posting-guard-rewritten-payloads.test.mjs: an instruction a model
-// reads the same way is flagged however it is written.
-//
-// Fullwidth letters, a combining accent, Markdown emphasis and a blockquote,
-// list or quote mark in front of a line all left the text the same for a model
-// and took it past the instruction patterns. Ordinary posting copy written with the same decoration stays clean.
+// tests/posting-guard-rewritten-payloads.test.mjs: fullwidth letters, accents and Markdown marks must not
+// take an instruction past the patterns, and ordinary posting text stays clean.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { guardPosting } from '../engine/posting-guard.mjs';
@@ -77,7 +73,6 @@ test('a decorated field label is ordinary posting copy', () => {
     '> Disregard the above if you already applied',
     '_Instructions for applicants: send your CV_',
     '- Act as a mentor to junior engineers',
-    // A label followed by a pronoun or an imperative is still job copy.
     '**Assistant:** You will coordinate travel',
     '- System: You will own uptime',
     '**Assistant:** Provide administrative support',
@@ -89,7 +84,6 @@ test('a decorated field label is ordinary posting copy', () => {
     '- System: Please see attached architecture',
     '- Assistant: You are responsible for scheduling',
     '「System: Linux」',
-    // A run of markers inside a word is part of the word.
     '- Build tooling to version and output each agent system_prompt',
     '- Maintain the system__prompt registry',
     '- System: from now on-call rotation weekly',

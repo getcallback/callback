@@ -1,11 +1,5 @@
-// tests/set-status-expect-row.test.mjs — the row-scoped review guards.
-//
-// The app shows a row, the person picks a status, then set-status writes it.
-// --expect-row and --expect-status let set-status check, under its lock, that
-// the row it writes is still the one that was shown. They look at that row only,
-// so a write to another row in the meantime does not void the person's answer.
-//
-// Run:  node --test tests/set-status-expect-row.test.mjs
+// --expect-row and --expect-status check, under the lock, that the row is still the one the person saw.
+// Run: node --test tests/set-status-expect-row.test.mjs
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -41,7 +35,6 @@ function fixture(t) {
   };
 }
 
-// The identity the reviewer would have computed from the row it showed.
 function identityOf(line) {
   const lines = tracker([line]).split('\n');
   return trackerRowIdentity(parseTrackerRow(line, resolveColumns(lines)));

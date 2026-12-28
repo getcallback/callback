@@ -1,10 +1,4 @@
-// tests/providers/ukg-ready.test.mjs — offline contract tests for the UKG Ready
-// (secureN.saashr.com) careers provider. The response shapes are the ones the
-// careers page's own script reads: a list under `job_requisitions` with a 1-based
-// `offset` page number, and a detail record with job_preview, job_description and
-// job_requirement.
-//
-// Run:  node --test tests/providers/ukg-ready.test.mjs
+// The response shapes are the ones the script of the UKG Ready careers page reads; `offset` is a 1-based page number.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -31,7 +25,6 @@ const page = (rows, total = rows.length) => ({ job_requisitions: rows, _paging: 
 const rowsFrom = (start, count) => Array.from({ length: count }, (_, i) => row(start + i));
 const offsetOf = (url) => new URL(url).searchParams.get('offset');
 
-/** A ctx whose fetchJson answers from `answer(url, opts)` and records every request. */
 function ctxWith(answer, extra = {}) {
   const calls = [];
   return {
@@ -197,9 +190,9 @@ test('a failure on a later page keeps the earlier pages, marks the board partial
   await assert.rejects(() => ukg.fetch(ENTRY, first.ctx), /HTTP 410/);
 });
 
-test('ctx.maxPages: 1 makes one list request, skips details, and propagates a rejection unwrapped', async () => {
+test('ctx.maxPages: 1 makes one list request and propagates a rejection unwrapped', async () => {
   const probe = ctxWith(() => page(rowsFrom(1, 100), 500), { maxPages: 1 });
-  const jobs = await ukg.fetch({ ...ENTRY, ukg_ready: { fetchDetails: true } }, probe.ctx);
+  const jobs = await ukg.fetch(ENTRY, probe.ctx);
   assert.equal(probe.calls.length, 1);
   assert.equal(jobs.length, 100);
   assert.equal(boardTruncation(jobs), null, 'the probe cap is not a truncation');
@@ -211,38 +204,6 @@ test('ctx.maxPages: 1 makes one list request, skips details, and propagates a re
     return page(rowsFrom(1, 100), 500);
   }, { maxPages: 5 });
   await assert.rejects(() => ukg.fetch(ENTRY, later.ctx), (err) => err === sentinel);
-});
-
-test('details are opt-in, capped by detailLimit, paced, and a failed detail keeps the row', async () => {
-  const detail = (id) => ({
-    job_preview: '<p>About us</p>',
-    job_description: `<p>Lead <b>${id}</b> studies.</p>`,
-    job_requirement: '<ul><li>Five years</li></ul>',
-  });
-  const answer = (url) => {
-    if (!url.includes('/job-requisitions/')) return page(rowsFrom(1, 5), 5);
-    if (url.endsWith('/3')) throw Object.assign(new Error('HTTP 400'), { status: 400 });
-    return detail(url.split('/').pop());
-  };
-
-  const off = ctxWith(answer);
-  const plain = await ukg.fetch(ENTRY, off.ctx);
-  assert.equal(off.calls.length, 1);
-  assert.equal(plain.some((j) => 'description' in j), false);
-
-  const sleeps = [];
-  const on = ctxWith(answer, { sleep: async (ms) => { sleeps.push(ms); } });
-  const jobs = await ukg.fetch({ ...ENTRY, ukg_ready: { fetchDetails: true, detailLimit: 4 } }, on.ctx);
-  const detailCalls = on.calls.filter((c) => c.url.includes('/job-requisitions/'));
-  assert.deepEqual(detailCalls.map((c) => c.url.split('/').pop()), ['1', '2', '3', '4']);
-  assert.ok(detailCalls.every((c) => c.opts.redirect === 'error'));
-  assert.equal(detailCalls[0].url, 'https://secure6.saashr.com/ta/rest/ui/recruitment/companies/%7C1234567/job-requisitions/1');
-  assert.match(jobs[0].description, /About us/);
-  assert.match(jobs[0].description, /Lead 1 studies\./);
-  assert.match(jobs[0].description, /Five years/);
-  assert.equal('description' in jobs[2], false, 'the failed detail leaves the row as listed');
-  assert.equal('description' in jobs[4], false, 'a row past detailLimit gets no detail');
-  assert.ok(sleeps.length >= 3);
 });
 
 test('a careers_url that is not a UKG Ready host throws before any request', async () => {

@@ -1,12 +1,4 @@
-// tests/status-hooks-followups-override.test.mjs — a follow-up pin seeded when
-// a row becomes Applied goes where CALLBACK_FOLLOWUPS says.
-//
-// followup-seed.mjs and followup-cadence.mjs (the reader that decides what is
-// due) both resolve the follow-ups file as CALLBACK_FOLLOWUPS first. The
-// status hook that set-status and outcome call on a move to
-// Applied passed followup-seed an explicit path derived from the tracker's
-// directory instead, and an explicit path beats the environment. So with the
-// override set, the pin was written to a file the cadence never reads.
+// A follow-up seeded on a move to Applied goes where CALLBACK_FOLLOWUPS says.
 import { pass, fail, rmSync, ROOT, NODE } from './helpers.mjs';
 import assert from 'node:assert';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
@@ -16,7 +8,6 @@ import { spawnSync } from 'node:child_process';
 
 const ok = (name, fn) => { try { fn(); pass(name); } catch (e) { fail(`${name} — ${e.message}`); } };
 
-/** Move row #1 to Applied with set-status; report where the follow-up pin landed. */
 function applyRowOne(withOverride) {
   const dir = mkdtempSync(join(tmpdir(), 'followups-override-'));
   try {

@@ -1,8 +1,6 @@
 /**
- * The first search. It starts while the person is still talking, in a folder of its own
- * (data/first-look/), because their rules and their pay are not known yet. Once they agree with the
- * notes, what it found moves into their files, the good jobs are read again by everything they said,
- * and one application is prepared.
+ * The first search. It starts while the person is still talking, in a folder of its own (data/first-look/), because their rules and their pay are not known yet. Once they agree with
+ * the notes, what it found moves into their files, the good jobs are read again by everything they said, and one application is prepared.
  */
 import { execFile } from 'node:child_process';
 import { cpSync, existsSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -61,8 +59,6 @@ export function hearing(root) {
   };
 }
 
-/* Where to look */
-
 // The open index holds these systems' boards already. The two the best startups use go first, and India's own come next for India.
 const SYSTEMS = ['greenhouse', 'ashby', 'lever', 'workable', 'gem', 'recruitee', 'teamtailor'];
 /** I choose 40 of what I find, so with this many from the index I leave its other systems to the full search. Someone on phone data waits and pays for each. */
@@ -77,8 +73,6 @@ export function quickPortals(portals, { country, remote, cities, tracks }) {
   return scanList({ ...portals, max_posting_age_days: FRESH_DAYS, tracked_companies: bestEmployers({ country, remote, cities, tracks, limit: FIRST_EMPLOYERS, quick: true }),
     job_boards: [{ name: INDEX, provider: 'stapply', systems: [...SYSTEMS.slice(0, 2), ...(LOCAL_SYSTEMS[country] ?? []), ...SYSTEMS.slice(2)], enough: ENOUGH_FOUND, enabled: true }] }, []);
 }
-
-/* Looking */
 
 const pipelineOf = (jobs) => `# Pipeline — Pending URLs\n\n## Pending\n\n${jobs.map((job) => `- [ ] ${job.url} | ${job.company} | ${job.title}${job.place ? ` | ${job.place}` : ''}${job.posted ? ` | posted: ${job.posted}` : ''}`).join('\n')}\n\n## Processed\n`;
 
@@ -148,10 +142,7 @@ async function lookOnce(want, root, step, { script = runIn(lookDir(root), root),
   stage(root, 'found');
 }
 
-/**
- * What the web says about an employer needs nothing about the person, so it can be ready before their rules are, or while I read by them.
- * Only for the job I prepare first, as the others may never need it. A search that fails is done again when the job is studied.
- */
+/** What the web says about an employer needs nothing about the person, so it can be ready before their rules are. Only for the job I prepare first. A search that fails is done again when the job is studied. */
 async function readAbout(job, root, { heard = () => {}, research = researchCompany } = {}) {
   if (!job) return;
   const about = `| ${job.company} | ${job.title}`;
@@ -169,8 +160,6 @@ export async function look(step = () => {}, root = getCallbackRoot(), parts = {}
     await lookOnce(want, root, step, parts);
   }
 }
-
-/* The first job */
 
 /** Good enough to be the first one: it fits, it is on the employer's own page, and nothing in the post speaks against it. */
 const canBeFirst = (job) => job.score >= WORTH_APPLYING && job.trust.verdict === 'verified' && !job.quality.aside;
@@ -272,8 +261,6 @@ function followOn(root) {
   addWork({ kind: 'find', subject: 'all', input: { auto: true } }, root);
   startWorker(root);
 }
-
-/* What the app shows */
 
 /** How far I am, in true numbers, and the job once there is one. */
 export function viewLook(root = getCallbackRoot()) {

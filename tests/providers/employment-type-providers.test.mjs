@@ -1,12 +1,5 @@
-// tests/providers/employment-type-providers.test.mjs — every provider that
-// reads an employment type from its source sets `Job.employmentType` to the
-// normalized value, and leaves the key off when the source gives none or gives
-// one _employment-type.mjs does not know.
-//
-// The fixtures copy the shape of each source's live payload (fetched
-// 2026-11-10), with fictional companies and URLs: the field names, value
-// spellings and neighbouring keys are the real ones, so a parser that reads the
-// wrong key or drops the field fails here.
+// tests/providers/employment-type-providers.test.mjs: providers set `Job.employmentType`, or leave it off.
+// The fixtures copy each source's live field names and spellings.
 import { pass, fail, ROOT } from '../helpers.mjs';
 import { join } from 'path';
 import { pathToFileURL } from 'url';
@@ -21,7 +14,6 @@ const expect = (label, got, want) => {
   else fail(`${label}: expected ${JSON.stringify(want)}, got ${JSON.stringify(got)}`);
 };
 
-// ── Himalayas (/jobs/api) ───────────────────────────────────────────
 {
   const { parseHimalayasResponse } = await load('himalayas.mjs');
   const item = (slug, employmentType) => ({
@@ -59,7 +51,6 @@ const expect = (label, got, want) => {
     types(jobs), ['full_time', 'part_time', 'contract', 'temporary', '<absent>', '<absent>']);
 }
 
-// ── We Work Remotely (RSS <type>) ───────────────────────────────────
 {
   const { parseWwrFeed } = await load('weworkremotely.mjs');
   const item = (slug, type) => [
@@ -90,8 +81,8 @@ const expect = (label, got, want) => {
     types(jobs), ['full_time', 'contract', 'part_time', '<absent>']);
 }
 
-// ── Remotive (job_type) ─────────────────────────────────────────────
-// ── Ashby (posting API and embed source) ────────────────────────────
+// Remotive (job_type)
+// Ashby (posting API and embed source)
 {
   const ashby = (await load('ashby.mjs')).default;
   const posting = (id, employmentType) => ({
@@ -134,7 +125,6 @@ const expect = (label, got, want) => {
     types(embedJobs), ['contract', '<absent>']);
 }
 
-// ── Lever (categories.commitment) ───────────────────────────────────
 {
   const lever = (await load('lever.mjs')).default;
   const posting = (id, commitment) => ({
@@ -169,7 +159,6 @@ const expect = (label, got, want) => {
     types(jobs), ['full_time', 'internship', 'temporary', 'contract', '<absent>', '<absent>']);
 }
 
-// ── Workable (widget API) ───────────────────────────────────────────
 {
   const { parseWorkableWidget } = await load('workable.mjs');
   const row = (shortcode, employment_type, experience) => ({
@@ -200,8 +189,7 @@ const expect = (label, got, want) => {
   );
   expect('workable: an Internship experience level makes the row an internship; another level leaves employment_type in charge',
     types(levels), ['internship', 'full_time']);
-  // A non-string experience must not throw: one bad optional field would
-  // otherwise drop every posting on the board, the valid rows included.
+  // A bad optional field must not drop the whole board.
   const poisoned = parseWorkableWidget(
     { name: 'Fixture Labs', jobs: [row('FFF666', 'Full-time', { toString: null }), row('GGG777', 'Full-time', 'Internship')] },
     'Fixture Labs',
@@ -211,7 +199,6 @@ const expect = (label, got, want) => {
     types(poisoned), ['full_time', 'internship']);
 }
 
-// ── Recruitee (/api/offers) ─────────────────────────────────────────
 {
   const { parseRecruiteeResponse } = await load('recruitee.mjs');
   const offer = (id, employment_type_code) => ({
@@ -230,7 +217,6 @@ const expect = (label, got, want) => {
     types(jobs), ['full_time', 'temporary', '<absent>']);
 }
 
-// ── Personio (/xml) ─────────────────────────────────────────────────
 {
   const { parsePersonioXml } = await load('personio.mjs');
   const position = (id, employmentType, schedule) =>

@@ -6,12 +6,7 @@ import { tmpdir } from 'os';
 
 console.log('\nMetric-claim disclosure fact gate');
 
-// A sentence that CITES a job posting's numeric requirement, in order
-// to disclaim a gap against it, was misread as the candidate personally
-// claiming that number. cv.md never says it, so the fact gate blocked
-// generation over a number that was only ever cited to be disclaimed.
-//
-// NEGATIVE: none of these must produce a "years"-shaped metric claim.
+// A posting's requirement, cited to disclaim a gap, is not the candidate's claim.
 const disclosureCases = [
   [
     'issue example: negation lead + trailing requirement citation',
@@ -48,10 +43,7 @@ for (const [label, text] of disclosureCases) {
   }
 }
 
-// POSITIVE: a genuine personal claim must still be extracted and, absent
-// source backing, still block. The fix must only ADD a narrow exemption for
-// citation/negation language -- it must never swallow an ordinary claim just
-// because "years" appears nearby.
+// The exemption must not swallow an ordinary claim.
 const genuineClaimCases = [
   ['plain personal claim', 'I have 12 years of experience in this field.', '12 years'],
   ['personal claim with modifier and no negation', 'I bring 7+ years of L&D leadership to every team I join.', '7 years'],
@@ -65,16 +57,7 @@ for (const [label, text, expected] of genuineClaimCases) {
   }
 }
 
-// MIXED-CLAUSE: a genuine personal claim and a cited posting requirement can
-// share one clause ("I have 12 years of experience but this role requires 7
-// years" has no comma/semicolon between the two halves, so both numbers sit
-// in the SAME clauseAround() span). A citation test scoped to "does this
-// clause contain a citation ANYWHERE" would suppress both numbers instead of
-// just the cited one -- correctly excluding the personal claim from the fact
-// gate entirely (flagged in review). Each of these
-// must still extract the personal claim while still suppressing the cited
-// requirement, whichever order they appear in and whether or not a comma
-// separates them.
+// A claim and a cited requirement can share one clause: keep the first, drop the second.
 const mixedClauseCases = [
   [
     'CodeRabbit\'s literal example: comma + "and"',
@@ -110,9 +93,7 @@ for (const [label, text, personalClaim = '12 years', requirementClaim = '7 years
   }
 }
 
-// A requirement count may sit directly before its citation phrase. That
-// syntactic attachment must win over a later personal count, which remains
-// visible to the fact gate.
+// A count directly before its citation phrase belongs to it.
 {
   const text = 'The 7 years this role requires is more than my 4 years.';
   const claims = [...metricClaims(text)];
@@ -123,8 +104,6 @@ for (const [label, text, personalClaim = '12 years', requirementClaim = '7 years
   }
 }
 
-// Descriptive words between the count and a demonstrative citation still
-// belong to the requirement: "7 years of leadership this role requires".
 {
   const text = 'The 7 years of leadership this role requires is more than my 4 years of experience.';
   const claims = [...metricClaims(text)];
@@ -135,8 +114,6 @@ for (const [label, text, personalClaim = '12 years', requirementClaim = '7 years
   }
 }
 
-// Same shape, end-to-end: the fabricated "12 years" must still block even
-// when it shares a clause with a correctly-cited posting requirement.
 {
   const tmpMixed = mkdtempSync(join(tmpdir(), 'callback-metric-disclosure-mixed-'));
   try {
@@ -167,9 +144,6 @@ for (const [label, text, personalClaim = '12 years', requirementClaim = '7 years
   }
 }
 
-// End-to-end through verifyFacts: a genuinely fabricated personal metric claim
-// (no source backing) must still block, and a real source-backed claim must
-// still pass -- the exemption must not weaken the gate for ordinary claims.
 const tmp = mkdtempSync(join(tmpdir(), 'callback-metric-disclosure-'));
 try {
   const source = join(tmp, 'cv.md');
@@ -195,8 +169,6 @@ try {
     fail(`source-backed personal metric claim was blocked: ${JSON.stringify(sourceBacked)}`);
   }
 
-  // The disclosure sentence itself must not block generation, since it makes
-  // no claim about the candidate at all.
   const disclosure = verifyFacts(
     "I want to be direct: my background is at the individual-contributor level, without the 7+ years of progressive L&D leadership this role's scope calls for.",
     { sourcePaths: [source], configPath: config },

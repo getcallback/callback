@@ -1,13 +1,5 @@
-// tests/analyze-patterns-outcomes.test.mjs — outcome classification and the
-// conversion denominators in analyze-patterns.mjs.
-//
-// These two are tested together because they fail together: counting a sent-
-// but-unanswered application as a positive outcome AND dividing by a `total`
-// that includes never-sent rows both push the reported conversion rate away
-// from what the employer actually did. On a small or healthy tracker the wrong
-// and right readings look similar; they diverge once a real pile of unanswered
-// applications accumulates, which is exactly when someone reads the number to
-// decide where to aim next.
+// analyze-patterns.mjs: an unanswered application is not a positive outcome, and a row never sent is not in
+// the denominator.
 import { pass, fail, ROOT, NODE } from './helpers.mjs';
 import { execFileSync } from 'child_process';
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'fs';
@@ -19,8 +11,6 @@ console.log('\nanalyze-patterns — outcome classification & conversion denomina
 
 const { classifyOutcome, newOutcomeCounts, withOutcomeRates, OUTCOME_BUCKETS, bestDecidedSegment, worstDecidedSegment, scoreThresholdFrom } =
   await import(pathToFileURL(join(ROOT, 'engine/analyze-patterns.mjs')).href);
-
-// --- classifyOutcome ---------------------------------------------------------
 
 const OUTCOMES = [
   ['Applied', 'awaiting', 'sent, no answer yet'],
@@ -41,17 +31,13 @@ for (const [status, expected, why] of OUTCOMES) {
 }
 if (ok) pass('classifyOutcome maps every canonical status to its outcome bucket');
 
-// Spanish aliases run through the same normalization; 'aplicado' must not be a
-// positive either, or the bug simply reappears for Spanish-language trackers.
 if (classifyOutcome('aplicado') === 'awaiting' && classifyOutcome('enviada') === 'awaiting') {
   pass("Spanish 'applied' aliases resolve to 'awaiting', not 'positive'");
 } else {
   fail(`aplicado → '${classifyOutcome('aplicado')}', enviada → '${classifyOutcome('enviada')}'`);
 }
 
-// --- every bucket exists on a counter row ------------------------------------
-// `entry[outcome]++` on a key the row does not define writes NaN and poisons
-// the whole breakdown silently, so the two must be kept in lockstep.
+// A bucket missing from the row would make `entry[outcome]++` write NaN.
 const row = newOutcomeCounts();
 const missing = [...new Set(OUTCOMES.map(([s]) => classifyOutcome(s)))].filter((b) => !(b in row));
 if (missing.length === 0) pass('newOutcomeCounts() defines every bucket classifyOutcome can return');
@@ -60,9 +46,6 @@ else fail(`newOutcomeCounts() is missing buckets: ${missing.join(', ')}`);
 if (row.total === 0 && Object.values(row).every((v) => v === 0)) pass('newOutcomeCounts() starts zeroed');
 else fail(`newOutcomeCounts() = ${JSON.stringify(row)}`);
 
-// --- withOutcomeRates --------------------------------------------------------
-// 25 rows in the segment, of which only 10 were ever sent: 1 advanced,
-// 1 rejected, 8 still silent. Conversion is 1/10, not 1/25 and not 9/10.
 const mixed = withOutcomeRates({ ...newOutcomeCounts(), total: 25, positive: 1, negative: 1, awaiting: 8, pending: 15 });
 if (mixed.submitted === 10) pass('submitted counts positive + negative + awaiting (never-sent rows excluded)');
 else fail(`submitted → ${mixed.submitted}, expected 10`);
@@ -73,13 +56,11 @@ else fail(`conversionRate → ${mixed.conversionRate}, expected 10 (dividing by 
 if (mixed.decidedRate === 50) pass('decidedRate divides by decided outcomes only');
 else fail(`decidedRate → ${mixed.decidedRate}, expected 50`);
 
-// A segment nobody has answered yet is "no data", not "0% — avoid this".
-// Reporting 0 here is how a promising lane gets retired on silence alone.
+// No answer yet is "no data", not 0%.
 const silent = withOutcomeRates({ ...newOutcomeCounts(), total: 3, awaiting: 3 });
 if (silent.decidedRate === null) pass('decidedRate is null while nothing is decided, not 0');
 else fail(`decidedRate on an all-awaiting segment → ${silent.decidedRate}, expected null`);
 
-// An untouched segment must not divide by zero.
 const empty = withOutcomeRates(newOutcomeCounts());
 if (empty.submitted === 0 && empty.conversionRate === 0 && empty.decidedRate === null) {
   pass('an empty segment yields 0 submitted, 0% conversion and a null decidedRate');
@@ -87,23 +68,16 @@ if (empty.submitted === 0 && empty.conversionRate === 0 && empty.decidedRate ===
   fail(`empty segment → ${JSON.stringify({ s: empty.submitted, c: empty.conversionRate, d: empty.decidedRate })}`);
 }
 
-// The all-positive case must still read as 100%, so the fix cannot be mistaken
-// for "always deflate the number".
 const perfect = withOutcomeRates({ ...newOutcomeCounts(), total: 2, positive: 2 });
 if (perfect.conversionRate === 100 && perfect.decidedRate === 100) pass('a fully-converting segment still reads 100%');
 else fail(`perfect segment → conversion ${perfect.conversionRate}%, decided ${perfect.decidedRate}%`);
 
-// `decided` is a count on the row, because the recommendation gates must read
-// facts, not a rounded percentage: 1 advance out of 201 decided rounds to 0%
-// and is still not "none advanced".
+// `decided` is a count: 1 advance of 201 rounds to 0% and is still not "none advanced".
 const lopsided = withOutcomeRates({ ...newOutcomeCounts(), total: 201, positive: 1, negative: 200 });
 if (lopsided.decided === 201 && lopsided.decidedRate === 0) pass('decided is exposed as a count next to the rounded decidedRate');
 else fail(`lopsided segment → decided ${lopsided.decided}, decidedRate ${lopsided.decidedRate}`);
 
-// --- end to end through analyze() --------------------------------------------
-// --- recommendation selectors ---------------------------------------------
-// Both prescriptions gate on DECIDED outcomes: employer silence is evidence in
-// neither direction, and the list order (largest `total` first) must not decide
+// Recommendations gate on decided outcomes, and list order must not choose the segment.
 // which segment gets named.
 const seg = (label, positive, negative, awaiting, pending = 0) =>
   ({ label, ...withOutcomeRates({ total: positive + negative + awaiting + pending, positive, negative, awaiting, discarded: 0, self_filtered: 0, pending }) });
@@ -127,9 +101,7 @@ else fail('worstDecidedSegment fired on a single rejection');
 if (worstDecidedSegment([seg('y', 1, 200, 0)]) === null) pass('"avoid" reads the positive count, not a rounded 0% rate (1 of 201 advanced)');
 else fail('worstDecidedSegment fired on 1 positive of 201 decided');
 
-// --- score threshold ----------------------------------------------------------
-// The lowest positive score is an observation; it is a threshold only when the
-// sample is big enough AND something decided below it actually failed.
+// The lowest positive score is a threshold only with a big enough sample and a real failure below it.
 const thin = scoreThresholdFrom([4.2], [3.8, 3.0]);
 if (thin.recommended === null && thin.observedMinimum === 4.2 && thin.sufficientSample === false) pass('one positive score is an observation, never a threshold');
 else fail(`thin sample → ${JSON.stringify(thin)}`);
@@ -143,10 +115,7 @@ const earned = scoreThresholdFrom([4.25, 4.4, 4.6], [3.8, 4.5, 3.0]);
 if (earned.recommended === 4.2 && earned.rejectedBelow === 2 && /2 rejected application\(s\) did/.test(earned.reasoning)) pass('three positives and two rejections below the floor earn a recommended threshold (floored to 0.1)');
 else fail(`earned floor → ${JSON.stringify(earned)}`);
 
-// --- end-to-end over a fixture tracker ---------------------------------------
-// The helpers above can be right while a breakdown still divides by `total`, or
-// while metadata forgets a bucket, or while a recommendation gate reads the
-// rounded rate. Only a real run over a real tracker catches that, so build one.
+// A real run over a fixture tracker: the helpers can be right while a breakdown still divides by `total`.
 const work = mkdtempSync(join(tmpdir(), 'cops-ap-outcomes-'));
 mkdirSync(join(work, 'data'));
 mkdirSync(join(work, 'reports'));
@@ -154,9 +123,7 @@ mkdirSync(join(work, 'reports'));
 const GLOBAL = 'Fully remote, hiring worldwide';
 const GEO = 'US-only remote';
 const HYBRID = 'Hybrid, 3 days a week in the office';
-// [num, status, score, archetype, remote]
-// hybrid/onsite = 1 rejection + 4 unanswered + 1 withdrawn: the largest bucket by
-// total, ONE decided outcome — "avoid" must skip it and name geo-restricted (2).
+// hybrid/onsite is the largest bucket with ONE decided outcome: "avoid" must skip it and name geo-restricted.
 const ROWS = [
   [1,  'Applied',   '4.0', 'AI Engineer', GLOBAL],
   [2,  'Applied',   '3.5', 'AI Engineer', GLOBAL],
@@ -203,7 +170,6 @@ try {
     env: { ...process.env, CALLBACK_ROOT: work },
   });
   result = JSON.parse(run('--min-threshold', '1'));
-  // Below the floor the script prints its JSON and exits 1.
   try { run('--min-threshold', '12'); } catch (e) { gated = JSON.parse(e.stdout || 'null'); }
 } catch (e) {
   fail(`analyze-patterns.mjs did not run over the fixture tracker: ${(e.stderr || e.message || '').toString().slice(0, 300)}`);
@@ -239,7 +205,6 @@ if (result) {
   }
 
   const ai = (result.archetypeBreakdown || []).find((a) => a.archetype === 'AI Engineer');
-  // 5 rows, 4 sent (2 awaiting, 1 positive, 1 negative), 1 never sent.
   if (ai && ai.total === 5 && ai.submitted === 4 && ai.awaiting === 2 && ai.decided === 2
       && ai.conversionRate === 25 && ai.decidedRate === 50) {
     pass('archetype breakdown: 1 of 4 sent converted → 25%, not 3 of 5 "positive" → 60%');

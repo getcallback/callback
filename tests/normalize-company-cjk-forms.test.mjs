@@ -1,10 +1,4 @@
-// tests/normalize-company-cjk-forms.test.mjs — Japanese legal forms must
-// strip from company keys the way Latin legal suffixes do.
-//
-// normalizeCompanyName chain-strips Latin legal-entity suffixes ("Acme Inc."
-// → "acme"), but CJK legal forms glue to the name with no separating space,
-// so "株式会社ABC", "ABC株式会社" and "ABC（株）" produced three different
-// keys, and detect-reposts split one company's reposts into per-variant clusters.
+// Japanese legal forms are glued to the name and must still be stripped from company keys.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
@@ -43,11 +37,9 @@ test('the same employer matches across quoted forms', () => {
 });
 
 test('a legal form inside a name is part of the name, not stripped', () => {
-  // Only the two ends strip. "Foo 株式会社 Bar" used to collapse to "foo bar".
   assert.equal(normalizeCompanyName('Foo 株式会社 Bar'), 'foo 株式会社 bar');
   assert.notEqual(normalizeCompanyName('Foo 株式会社 Bar'), normalizeCompanyName('Foo Bar'));
   assert.equal(normalizeCompanyName('Foo合同会社Bar'), 'foo合同会社bar');
-  // Ends still strip, spaced or glued.
   assert.equal(normalizeCompanyName('株式会社 ABC'), 'abc');
   assert.equal(normalizeCompanyName('ABC 株式会社'), 'abc');
 });

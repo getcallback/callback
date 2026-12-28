@@ -1,11 +1,5 @@
 /**
- * tests/followup-cadence-glued-hash.test.mjs — a `#N` glued to a word is an
- * external tag, not a tracker-row cross-reference.
- *
- * isCrossReferencedMention() discards an apply date that follows a `#N` row
- * pointer ("see #7; applied ..." is row 7's date). Tags like "job-search#7" or
- * "gh#12" are namespaced ids from elsewhere, and reading them as row pointers
- * dropped the row's own date.
+ * A `#N` glued to a word ("job-search#7") is an outside tag, not a row reference.
  *
  * Run: node tests/test-all.mjs --only followup-cadence-glued-hash
  */
@@ -18,9 +12,7 @@ console.log('\nfollowup-cadence.mjs — word-glued #N tags are not cross-referen
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 
-// Pin the cadence source for the import only, so the module never reads the
-// user's config/profile.yml and the env var does not leak into later suites
-// (see tests/followup-cadence.test.mjs).
+// Pinned for the import only (see tests/followup-cadence.test.mjs).
 const PRIOR_PROFILE_ENV = process.env.CALLBACK_PROFILE;
 process.env.CALLBACK_PROFILE = join(ROOT, 'tests', 'fixtures', 'profile-default-cadence.yml');
 
@@ -32,9 +24,7 @@ try {
   else process.env.CALLBACK_PROFILE = PRIOR_PROFILE_ENV;
 }
 
-// The cross-reference lookback is 120 characters before "applied". Padding
-// that puts the `#` exactly on the window's first character exercises the
-// slice boundary, where a lookbehind alone cannot see the glued prefix.
+// The `#` sits on the first character of the 120 character lookback, where a lookbehind alone cannot see the prefix.
 const atWindowStart = (prefix) => `${prefix}#7 ${'y'.repeat(116)} applied 2026-09-21`;
 
 for (const [note, want, why] of [

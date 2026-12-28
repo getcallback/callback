@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-// Writes config/profile.yml and portals.yml from one JSON file of onboarding
-// answers. The templates are copied line for line and only the answered
-// fields change, so every comment and every tracked company survives.
+// Writes config/profile.yml and portals.yml from one JSON file of answers. The
+// templates are copied line for line and only the answered fields change, so
+// their comments and companies stay.
 
 import { copyFileSync, existsSync, mkdirSync, readFileSync } from 'fs';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'path';
@@ -75,10 +75,8 @@ function list(value) {
   return Array.isArray(value) ? value.map((v) => String(v).trim()).filter(Boolean) : [];
 }
 
-// A free-text answer. JSON writes some of them as numbers ("minimum": 85000,
-// "phone": 5551234567), so a number is read as its text. Any other type is
-// refused with the field named, instead of crashing on .trim(), reading as a
-// missing answer, or leaving the field blank.
+// JSON writes some answers as numbers ("minimum": 85000), so a number is read as its text. Any other
+// type is refused with the name of the field.
 function answerText(value, field) {
   if (value === undefined || value === null) return '';
   if (typeof value === 'string') return value.trim();
@@ -125,8 +123,7 @@ export function normalizeAnswers(raw) {
   if (years !== null && (typeof years !== 'number' || !Number.isFinite(years) || years < 0 || years > 60)) {
     throw new AnswerError('candidate.years_of_experience must be a number from 0 to 60');
   }
-  // An optional CV page budget, asked for during onboarding when the
-  // candidate is early-career. Absent keys stay commented out in the profile.
+  // How many pages the CV may have. Without an answer the lines stay commented out in the profile.
   const cv = a.cv && typeof a.cv === 'object' ? a.cv : {};
   const maxPages = cv.max_pages ?? null;
   if (maxPages !== null && (!Number.isInteger(maxPages) || maxPages < 1)) {
@@ -258,7 +255,7 @@ export function buildProfile(template, a) {
   const tier = lines.findIndex((l) => l.startsWith('spend_tier:'));
   if (tier < 0) throw new Error('template has no spend_tier');
   lines[tier] = `spend_tier: ${a.spend_tier}`;
-  // Uncomment the page-budget lines the example profile ships under cv:.
+  // The template has these lines commented out under cv:.
   for (const key of ['max_pages', 'strict_pages']) {
     const value = a.cv?.[key];
     if (value === null || value === undefined) continue;
@@ -271,8 +268,7 @@ export function buildProfile(template, a) {
 
 function blockAfter(lines, header, nextHeader) {
   const start = lines.findIndex((l) => l === header);
-  // The block ends at the named header, or else at the next sibling key or
-  // top-level line (the last block under its parent has no named successor).
+  // The last block has no named header after it: it ends at the next key or top-level line.
   const next = start < 0 ? -1 : lines.findIndex((l, i) => i > start
     && (nextHeader ? l === nextHeader : (/^\S/.test(l) || /^ {2}[^\s#]/.test(l))));
   if (start < 0 || next < 0) throw new Error(`template has no "${header.trim()}" block`);
@@ -284,8 +280,7 @@ export function buildPortals(template, a) {
   const lines = template.split('\n');
   const shippedNegatives = loadYaml(template).title_filter.negative.map((n) => foldTitle(String(n)));
 
-  // Drop shipped negatives that would reject a user positive under the same
-  // word:/stem:/substring rules the scanner uses.
+  // A word the template excludes must not reject a title the person wants, by the rules of the scan.
   const conflicting = new Set(shippedNegatives.filter((negative) => {
     const matches = compileKeyword(negative);
     return p.positive.some((positive) => matches(foldTitle(positive)));
@@ -304,7 +299,7 @@ export function buildPortals(template, a) {
   const extra = [...new Set(p.negative)].filter((n) => !shippedNegatives.includes(foldTitle(n)));
   lines.splice(negInsert, 0, ...extra.map((n) => `    - ${q(n)}`));
 
-  // Replace active positive entries only; keep the template's keyword guidance.
+  // The template's own words go, its comments stay.
   const [posStart, posEnd] = blockAfter(lines, '  positive:', '  negative:');
   const keptPositiveNotes = [];
   for (let i = posStart + 1; i < posEnd; i++) {
@@ -324,8 +319,7 @@ export function buildPortals(template, a) {
     if (at < 0) throw new Error('template has no title-filter section to anchor location_filter');
     const block = ['location_filter:'];
     if (p.countries.length) block.push('  always_allow:', ...p.countries.map((c) => `    - ${q(c)}`));
-    // A region admits the postings that name it ("Remote - EMEA"), not every
-    // place inside it: "Berlin, Germany" does not say "Europe".
+    // A region lets in the postings that name it ("Remote - EMEA"), not every place inside it.
     const allow = [...new Set([...p.countries, ...p.cities, ...p.remote_regions])];
     block.push('  allow:', ...allow.map((c) => `    - ${q(c)}`), '');
     lines.splice(at, 0, ...block);
@@ -397,19 +391,15 @@ export function main(argv = process.argv.slice(2)) {
     keep: (opts.only !== undefined && opts.only !== t.key) || (existsSync(t.path) && !opts.force),
   }));
   const texts = planned.map((t) => (t.keep ? null : t.build()));
-  // --force rebuilds the whole file from the template and the answers, so a
-  // setting the answers do not carry would be lost. Copy the file first, named
-  // like safe-write.ts's backups ({file}.bak-{ts}, gitignored by *.bak*). A
-  // failed copy stops the run before anything is replaced.
+  // --force makes the file anew, and a setting that is not in the answers would be lost. So it is copied
+  // first, and a copy that fails stops the run before anything is replaced.
   const ts = new Date().toISOString().replace(/[:.]/g, '-');
   const backedUp = [];
   planned.forEach((t) => {
     if (t.keep || !existsSync(t.path)) return;
     const backup = `${t.path}.bak-${ts}`;
     copyFileSync(t.path, backup);
-    // Report where the copy really is: relative to the data root when it sits
-    // inside it, else absolute (CALLBACK_PROFILE / CALLBACK_PORTALS can
-    // point outside the root).
+    // Relative to the data root, or absolute when CALLBACK_PROFILE or CALLBACK_PORTALS points outside it.
     const fromRoot = relative(root, resolve(backup));
     backedUp.push(fromRoot && !fromRoot.startsWith('..') && !isAbsolute(fromRoot) ? fromRoot.split(sep).join('/') : resolve(backup));
   });

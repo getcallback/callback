@@ -1,5 +1,4 @@
-// tests/providers/scan-resolver-breaker.test.mjs — parallelEach honors an
-// abort predicate, so a resolver outage can stop a sweep instead of feeding it.
+// tests/providers/scan-resolver-breaker.test.mjs: parallelEach can be stopped, so a resolver outage ends a sweep.
 import { pass, fail, ROOT } from '../helpers.mjs';
 import { join } from 'path';
 import { pathToFileURL } from 'url';
@@ -11,7 +10,6 @@ try {
     pathToFileURL(join(ROOT, 'engine/scan-ats-full.mjs')).href
   );
 
-  // --- parallelEach stops pulling work once shouldStop flips ---
   {
     const items = Array.from({ length: 500 }, (_, i) => i);
     const processed = [];
@@ -22,8 +20,7 @@ try {
       if (processed.length >= 40) stop = true;
     }, null, () => stop);
 
-    // Workers already in flight may finish their current item, so allow the
-    // in-flight batch to land — but nothing like the full 500.
+    // Workers in flight may finish their item.
     if (processed.length >= 40 && processed.length < 100) {
       pass(`parallelEach stopped early on shouldStop (${processed.length}/500 processed)`);
     } else {
@@ -31,7 +28,7 @@ try {
     }
   }
 
-  // --- absent predicate keeps the old behaviour ---
+  // Without the predicate
   {
     const items = Array.from({ length: 50 }, (_, i) => i);
     let count = 0;
@@ -44,9 +41,7 @@ try {
     }
   }
 
-  // --- the checkpoint callback still fires, and still reports resumeAt ---
-  // parallelEach already carried a 4th argument (onItemDone) driving
-  // checkpoint/--resume. shouldStop is a 5th, so that contract is unchanged.
+  // shouldStop is the fifth argument, so onItemDone (checkpoint and --resume) still works.
   {
     const items = Array.from({ length: 30 }, (_, i) => i);
     const seen = [];
@@ -62,7 +57,6 @@ try {
     }
   }
 
-  // --- a stopped run still reports progress, so --resume stays correct ---
   {
     const items = Array.from({ length: 200 }, (_, i) => i);
     let processed = 0;
@@ -74,7 +68,7 @@ try {
       if (processed >= 25) stop = true;
     }, ({ resumeAt }) => { lastResumeAt = resumeAt; }, () => stop);
 
-    // Everything below resumeAt finished, so resuming there loses no work.
+    // Everything below resumeAt finished.
     if (lastResumeAt > 0 && lastResumeAt <= processed) {
       pass(`a stopped sweep still reports a usable resumeAt (${lastResumeAt} <= ${processed} processed)`);
     } else {

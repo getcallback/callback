@@ -1,13 +1,4 @@
-/**
- * tests/fix-slugs-name-scalar.test.mjs — fix-slugs must find a company block by
- * the name the YAML parser reads, not by the raw text after `name:`.
- *
- * verify-portals reports each company under its parsed name. A block keyed by
- * the raw line (`"Foo Bar"` with its quotes, `Foo Bar   # London` with its
- * comment) never matched, so --fix dropped the entry without a word and the run
- * ended "No resolvable slug fixes found" for a board verify-portals had just
- * flagged with a replacement.
- */
+// fix-slugs must find a company block by the name the YAML parser reads, not the raw text after `name:`.
 
 import * as yaml from 'js-yaml';
 import { splitCompanyBlocks, computeFixes } from '../engine/fix-slugs.mjs';
@@ -42,8 +33,6 @@ for (const [label, nameLine] of SHAPES) {
   }
 }
 
-// A quoted name containing a colon and an escaped quote reads the same way
-// the YAML parser reads it.
 {
   const text = 'tracked_companies:\n  - name: "Acme: \\"Labs\\""\n    careers_url: https://jobs.lever.co/acme\n';
   const { blocks } = splitCompanyBlocks(text);

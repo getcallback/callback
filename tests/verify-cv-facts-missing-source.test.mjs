@@ -1,12 +1,4 @@
-// tests/verify-cv-facts-missing-source.test.mjs — a --source path that does
-// not exist is refused, not read as an empty CV.
-//
-// verify-cv-facts.mjs read every source through readIfExists(), so a
-// mistyped --source was empty evidence: every metric in the CV was "absent
-// from sources", the run blocked, and the advice said "cv.md and
-// article-digest.md do not contain these claims. Add career evidence to one of
-// them." The target path was already checked for existence; the sources were
-// not.
+// A mistyped --source must be refused, not read as empty evidence.
 import { pass, fail, rmSync, ROOT, NODE } from './helpers.mjs';
 import assert from 'node:assert';
 import { mkdtempSync, writeFileSync } from 'node:fs';
@@ -45,7 +37,6 @@ try {
   });
 
   ok('one missing --source among real ones is still refused', () => {
-    // Dropping it silently would check the CV against less than the user named.
     const r = run(source, join(dir, 'digest.md'));
     assert.strictEqual(r.status, 1, r.out);
     assert.match(r.out, /--source file not found: .*digest\.md/);

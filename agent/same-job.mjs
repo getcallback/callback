@@ -1,7 +1,4 @@
-/**
- * Which listings are one opening. A company, a title and even the whole text can repeat across two real
- * jobs, so a pair needs proof: the employer's own number, or one title that nothing else speaks against.
- */
+/** Which listings are one opening. A company, a title and even the whole text can repeat across two real jobs, so a pair needs proof: the employer's own number, or one title that nothing else speaks against. */
 import { titleIdentityKey } from '../engine/detect-reposts.mjs';
 import { jaccardSimilarity, tokenize } from '../engine/jd-similarity.mjs';
 import { asciiFold } from '../engine/lib/ascii-fold.mjs';

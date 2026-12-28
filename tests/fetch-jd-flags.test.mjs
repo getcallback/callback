@@ -1,8 +1,4 @@
-// fetch-jd.mjs read its arguments positionally, so `fetch-jd.mjs --page-only
-// <url>` probed "--page-only" as the URL and `fetch-jd.mjs <url> --pageonyl`
-// silently fetched with the very API path the caller meant to skip — each a
-// plain miss at exit 1, indistinguishable from "posting not found". Unknown
-// options and extra positionals are now usage errors.
+// Unknown options and extra arguments must be usage errors, not a silent miss at exit 1.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
@@ -50,9 +46,7 @@ test('a second positional argument is refused', () => {
   assert.match(r.stderr, /expected exactly one URL/, r.stderr);
 });
 
-// A deterministic network: dns and fetch are replaced in a preloaded module, so
-// the test never leaves the machine. The page answers with a JobPosting; every
-// other URL (the ATS API tier) answers 500, and each requested URL is logged.
+// dns and fetch are stubbed; every URL but the posting page answers 500.
 const STUB = `
 import dns from 'node:dns';
 import { appendFileSync } from 'node:fs';

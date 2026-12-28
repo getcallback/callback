@@ -1,29 +1,10 @@
 // @ts-check
-// staffing_agency_filter: a user-configured list of staffing agencies,
-// kept apart from templates/aggregator-domains.txt on purpose.
-//
-// A staffing agency posts roles without naming the employer, so the scorer has
-// nothing to evaluate. An aggregator reposts other boards' postings and is
-// maintained by the project. An agency also hires for itself, so listing it as
-// an aggregator would drop real jobs: the agency list is the user's, lives in
-// portals.yml, and is empty unless they fill it in.
-//
-// Semantics (portals.yml):
+// The person's own list of staffing agencies, which do not name the employer. It is not part of templates/aggregator-domains.txt,
+// because an agency also hires for itself and those jobs are real. In portals.yml:
 //   staffing_agency_filter:
-//     mode: flag            # flag (default) | skip
-//     agencies: [Michael Page, Morgan McKinley]   # the posting's company, whole name
-//     hosts: [michaelpage.com]                     # the posting URL's host, or a subdomain
-//
-//   - absent block: nothing changes, byte-identical to before the filter existed
-//   - mode `flag` keeps the posting and adds the note "agency, employer unknown"
-//     to its pipeline line; mode `skip` drops it and counts it on the summary
-//   - `agencies` is an exact match on the company name after folding case,
-//     accents and punctuation, never a substring: "Apex" does not match "Apex
-//     Systems", and "Page" would not match "Michael Page". List each name the
-//     agency posts under.
-//   - `hosts` matches the URL's hostname or any subdomain of it
-//   - a block that lists neither is a config error, so a typo cannot leave the
-//     filter switched on and doing nothing
+//     mode: flag                                  # flag (default) keeps the job with a note, skip drops it
+//     agencies: [Michael Page, Morgan McKinley]   # the whole name: "Apex" does not match "Apex Systems"
+//     hosts: [michaelpage.com]                    # the host of the address, or a subdomain
 
 const AGENCY_MODES = Object.freeze(['flag', 'skip']);
 const DEFAULT_AGENCY_MODE = 'flag';
@@ -33,8 +14,6 @@ export const AGENCY_FLAG_NOTE = 'agency, employer unknown';
 const KNOWN_KEYS = ['mode', 'agencies', 'hosts'];
 
 /**
- * Fold a company name for an exact comparison: lower case, accents removed,
- * every run of punctuation or whitespace one space.
  * @param {unknown} value
  * @returns {string}
  */
@@ -48,9 +27,7 @@ export function foldAgencyName(value) {
 }
 
 /**
- * A host as the user wrote it ("michaelpage.com", "www.michaelpage.com",
- * "https://www.michaelpage.com/uk") reduced to a bare lower-case hostname, or ''
- * when nothing usable is left.
+ * The host in what a person wrote ("michaelpage.com", "https://www.michaelpage.com/uk"), or ''.
  * @param {unknown} value
  * @returns {string}
  */
@@ -70,8 +47,6 @@ function normalizeHost(value) {
 const isPlainObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
 /**
- * Parse and validate the `staffing_agency_filter` block.
- *
  * @param {unknown} block - portals.yml `staffing_agency_filter`.
  * @returns {{mode: 'flag'|'skip', agencies: Map<string, string>, hosts: string[]} | null}
  *   null when the block is absent (the filter is off).
@@ -125,13 +100,10 @@ export function parseStaffingAgencyFilterConfig(block) {
   return { mode: /** @type {'flag'|'skip'} */ (mode), agencies, hosts };
 }
 
-/**
- * @typedef {{mode: 'flag'|'skip', by: 'agency'|'host', value: string}} AgencyHit
- */
+/** @typedef {{mode: 'flag'|'skip', by: 'agency'|'host', value: string}} AgencyHit */
 
 /**
- * Build the predicate. It returns the hit (what matched, and what to do about
- * it) or null for a posting that is not from a listed agency.
+ * A function that gives the hit for a job of a listed agency, or null.
  *
  * @param {unknown} block - portals.yml `staffing_agency_filter`.
  * @returns {((job: {company?: unknown, url?: unknown}) => AgencyHit | null) & {mode: 'flag'|'skip'|null}}

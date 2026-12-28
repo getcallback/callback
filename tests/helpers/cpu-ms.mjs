@@ -1,9 +1,5 @@
 /**
- * The work this process has done, in milliseconds of processor time.
- *
- * A check that a scan is linear compares two of these. The time on the clock
- * also counts the time the process waited for its turn, so on a busy computer a
- * fast scan looked like a slow one.
+ * Processor time of this process in milliseconds. Linearity checks use it, as clock time also counts waiting.
  *
  * @returns {number}
  */

@@ -119,15 +119,12 @@ const homeRight = (intro, country) => (country !== intro?.country ? null : intro
 /** Only there is the answer taken as given, and shown with the rest for them to agree to. */
 const plainlyFree = (intro, country) => country === 'India' && homeRight(intro, country) === 'free';
 
-/**
- * Everything said so far as facts. An answer to the question itself counts before a mention made
- * elsewhere, and a second answer to the same question counts before the first.
- */
 /** The pay in their answer, for a year. Null when there is none, or when I cannot tell what it comes to. */
 const payIn = (words, country) => { const pay = words ? readPay(words, { home: homeCurrency(country), own: true }) : null; return pay?.low ? pay : null; };
 /** Is the first pay under the second one? */
 const under = (pay, other, country) => { const [a, b] = [pay, other].map((words) => payIn(words, country)); return Boolean(a && b && a.currency === b.currency && a.low < b.low); };
 
+/** Everything said so far as facts. An answer to the question itself counts before a mention elsewhere, and a second answer to it before the first. */
 export function factsOf(m) {
   const { intro = null, details = {} } = m;
   const answers = m.answers ?? {};
@@ -341,7 +338,7 @@ export async function saveAnswer({ id, skipped = false, from, ...given }, root =
 
 const COPY = ['copy', 'introduce'];
 
-/** Where the meeting is, for the screen. Nothing here is kept: it is worked out from the file each time. */
+/** Where the meeting is, for the screen. */
 export function viewMeeting(root = getCallbackRoot()) {
   const m = loadMeeting(root);
   if (!m || (m.done && Date.now() - Date.parse(m.done) > NEW_FOR_MS)) return { moment: isSettled(root) ? 'settled' : 'cv', found: existsSync(path.join(root, 'cv.md')) };

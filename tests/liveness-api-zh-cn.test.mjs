@@ -21,8 +21,7 @@ import {
 const TENCENT_ID = '2047225595858944000';
 const MEITUAN_ID = '4713288261';
 
-// The URLs engine/providers/{tencent,meituan}.mjs write. Tencent's comes from
-// the API's own PostURL, which is plain http.
+// The URLs the providers write: Tencent's comes from the API's PostURL, which is plain http.
 const TENCENT = `http://careers.tencent.com/jobdesc.html?postId=${TENCENT_ID}`;
 const MEITUAN = `https://zhaopin.meituan.com/web/position/detail?jobUnionId=${MEITUAN_ID}`;
 
@@ -36,7 +35,6 @@ async function withFetch(mock, run) {
 }
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 
-// One mock for both boards, answering by API host.
 function boards({ tencent, meituan }, calls = []) {
   return async (url, opts) => {
     calls.push({ url: String(url), ...opts });
@@ -62,18 +60,14 @@ test('the posting URLs resolve to each board\'s fixed API host, and nothing else
   }
 
   for (const url of [
-    // look-alike hosts
     `https://careers.tencent.com.evil.test/jobdesc.html?postId=${TENCENT_ID}`,
     `https://zhaopin.meituan.com.evil.test/web/position/detail?jobUnionId=${MEITUAN_ID}`,
-    // a missing, non-numeric or injected id
     'https://careers.tencent.com/jobdesc.html',
     'https://careers.tencent.com/jobdesc.html?postId=abc',
     `https://careers.tencent.com/jobdesc.html?postId=${TENCENT_ID}%26language%3Den-us`,
     'https://zhaopin.meituan.com/web/position/detail?jobUnionId=../../x',
-    // other pages on the same hosts
     'https://careers.tencent.com/search.html',
     'https://zhaopin.meituan.com/web/social',
-    // plain http stays refused where the provider writes https
     `http://zhaopin.meituan.com/web/position/detail?jobUnionId=${MEITUAN_ID}`,
   ]) {
     assert.equal(resolveAtsApi(url), null, url);
@@ -134,15 +128,13 @@ test('a readable answer that I do not know stays uncertain, never expired', asyn
 });
 
 test('a 404 or a body that is not JSON says nothing', async () => {
-  // Closed postings have an answer of their own, so a 404 is not read as one.
   const notFound = await withFetch(boards({
     tencent: () => new Response('', { status: 404 }),
     meituan: () => new Response('', { status: 404 }),
   }), checkAll);
   assert.deepEqual(notFound, [null, null]);
 
-  // An HTML page on a status that is read: a gateway error on Tencent's 500,
-  // a WAF or maintenance page on Meituan's 200.
+  // HTML on a status that is read: a gateway error (500) or a WAF page (200).
   const html = await withFetch(boards({
     tencent: () => new Response('<html>Internal Server Error</html>', { status: 500 }),
     meituan: () => new Response('<!DOCTYPE html><html><body>访问受限</body></html>', { status: 200 }),
@@ -156,14 +148,11 @@ test('classifyTencentPost reads only Code 200 for this PostId and Code 500 E1005
   for (const [answer, seen] of [
     [{ Code: 200, Data: { PostId: '1' } }, /Code 200 without this PostId/],
     [{ Code: 200, Data: null }, /Code 200 without this PostId/],
-    // the id must be the same string or the same safe integer: an array never
-    // matches, nor does a 19-digit id parsed as a number, even one that rounds
-    // to this id
+    // Same string or same safe integer: not an array, not a rounded 19-digit number.
     [{ Code: 200, Data: { PostId: [TENCENT_ID] } }, /Code 200 without this PostId/],
     [JSON.parse('{"Code":200,"Data":{"PostId":2047225595858944001}}'), /Code 200 without this PostId/],
     [{ Code: 500, Data: 'E1001' }, /Code 500, Data E1001/],
     [{ Code: 403, Data: 'E1005' }, /Code 403, Data E1005/],
-    // the posting itself, but under a Code other than 200
     [{ Code: 500, Data: { PostId: TENCENT_ID } }, /Code 500, Data object/],
   ]) {
     const verdict = classifyTencentPost(answer, TENCENT_ID);
@@ -183,11 +172,9 @@ test('classifyMeituanJob reads jobStatus only on a status 1 record for this id',
     [record(undefined), /jobStatus undefined/],
     [record('001', '1'), /status 1 without this jobUnionId/],
     [record('001', [MEITUAN_ID]), /status 1 without this jobUnionId/],
-    // status 0 has only been seen for ids that never existed and for a wrong
-    // request method, so it is no verdict either way.
+    // status 0 was only seen for ids that never existed and for a wrong method: no verdict.
     [{ status: 0, message: '职位已下线或不存在！', data: null }, /status 0/],
     [{ status: 0, message: '请求方式不正确！' }, /status 0/],
-    // a closed-looking record under status 0 is still no verdict
     [{ status: 0, data: { jobUnionId: MEITUAN_ID, jobStatus: '001' } }, /status 0/],
   ]) {
     const verdict = classifyMeituanJob(answer, MEITUAN_ID);

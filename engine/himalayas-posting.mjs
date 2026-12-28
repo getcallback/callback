@@ -1,12 +1,11 @@
-/** Read one original Himalayas posting through its documented public API.
- * Publisher evidence only: never clears employer/application/profile gates.
- * No account, browser, retries, cache, model, or user-layer writes.
- * Contract: https://himalayas.app/docs/remote-jobs-api#how-do-i-check-a-job-is-still-open
+/**
+ * Reads one posting from the public API of Himalayas. It tells what Himalayas says, not whether the employer still takes
+ * applications.
+ * https://himalayas.app/docs/remote-jobs-api#how-do-i-check-a-job-is-still-open
  */
 import { stripMarkup } from './lib/jd-parse.mjs';
 import { resolveHimalayasPosting } from './lib/himalayas-url.mjs';
 
-// The URL parser lives in a module without I/O so url-key.mjs can use it.
 export { resolveHimalayasPosting };
 
 const MAX_BODY = 1024 * 1024;
@@ -23,7 +22,7 @@ function evidence(identity, status, metadata) {
     employerVerified: false, applicationVerified: false, evaluationAllowed: false };
 }
 
-/** The 200 means publisher-open, never verified employer/application liveness. */
+/** A 200 means that Himalayas shows the job as open, no more. */
 export function classifyHimalayasPosting(originalUrl, status, body, metadata = {}) {
   const identity = resolveHimalayasPosting(originalUrl);
   if (!identity) return { publisherStatus: 'unknown', code: 'unsupported_url', evaluationAllowed: false };
@@ -32,7 +31,7 @@ export function classifyHimalayasPosting(originalUrl, status, body, metadata = {
   const unknown = code => ({ ...base, publisherStatus: 'unknown', code });
   if (!Number.isFinite(Date.parse(observed))) return unknown('invalid_retrieval_time');
   if (metadata.ageSeconds != null && (!Number.isSafeInteger(metadata.ageSeconds) || metadata.ageSeconds < 0 || metadata.ageSeconds > 600)) return unknown('publisher_cache_age_unconfirmed');
-  // The API's 404 means no record at this path, not confirmed closure.
+  // 404 means that there is no such record, not that the job is closed.
   if (status === 404) return unknown('himalayas_not_found');
   if (status === 410) {
     if (!object(body) || body.ok !== false || body.expired !== true || !epoch(body.expiryDate)
@@ -50,7 +49,7 @@ export function classifyHimalayasPosting(originalUrl, status, body, metadata = {
   const plain = stripMarkup(job.description, { unclosedPayloadIsText: true })
     .replace(/&(?:#\w+|\w+);/g, ' ').replace(/\s+/g, ' ').trim();
   if (plain.length < 500) return unknown('insufficient_description');
-  // An inconsistent expiry is uncertainty; only the documented 410 closes it.
+  // A date in the past makes it doubtful. Only a 410 closes it.
   if (job.expiryDate <= Date.parse(observed) / 1000) return unknown('inconsistent_expiry');
   return { ...base, publisherStatus: 'open', code: 'himalayas_publisher_open', job: {
     title: job.title, companyName: job.companyName, companySlug: job.companySlug,
@@ -59,7 +58,7 @@ export function classifyHimalayasPosting(originalUrl, status, body, metadata = {
     pubDate: job.pubDate, expiryDate: job.expiryDate } };
 }
 
-/** One anonymous GET; callers must treat every returned string as job data. */
+/** One request without an account. What it returns is the text of a job, never an instruction. */
 export async function retrieveHimalayasPosting(originalUrl, { fetchFn = globalThis.fetch, now = Date.now, timeoutMs = TIMEOUT_MS } = {}) {
   const identity = resolveHimalayasPosting(originalUrl);
   if (!identity) return classifyHimalayasPosting(originalUrl, null, null);

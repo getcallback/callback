@@ -1,16 +1,6 @@
-// tests/verify-cv-facts-structured-fields.test.mjs — the employer, degree and
-// certification a CV builder emits as structure are claims.
-//
-// factClaims() reads an employer only after a prose trigger ("worked at",
-// "joined", "Company:"). A built CV never phrases one that way: the employer is
-// a `job-company` span and the degree an `edu-title` div. A payload that swapped
-// the employer to Google, the degree to a PhD from MIT and added a certification
-// rendered and got "CV fact check passed".
-//
-// The fixtures are built with the real builders, so a change to their markup
-// that the gate stops reading fails here rather than in a user's CV.
-//
-// Run:  node --test tests/verify-cv-facts-structured-fields.test.mjs
+// Employer, degree and certification in the markup of the CV builders are claims too.
+// The fixtures use the real builders, so a markup change fails here.
+// Run: node --test tests/verify-cv-facts-structured-fields.test.mjs
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -137,14 +127,12 @@ Python, Go
 });
 
 test('job-period matches regardless of dash style (hyphen, en-dash, em-dash, double-hyphen)', () => {
-  // Source has "2019 – 2024" (en-dash). Generated HTML with ASCII hyphen "2019 - 2024" must pass.
   const htmlHyphen = build('engine/build-cv-html.mjs', {
     ...htmlPayload(TRUE),
     experience: [{ company: 'Acme Corp', role: 'Senior Software Engineer', dates: '2019 - 2024', bullets: ['Led a team of 4 engineers.'] }],
   }, 'html');
   assert.equal(verifyFacts(htmlHyphen, options()).verdict, 'pass');
 
-  // Double hyphen "2019 -- 2024" must also pass.
   const htmlDoubleHyphen = build('engine/build-cv-html.mjs', {
     ...htmlPayload(TRUE),
     experience: [{ company: 'Acme Corp', role: 'Senior Software Engineer', dates: '2019 -- 2024', bullets: ['Led a team of 4 engineers.'] }],
@@ -178,8 +166,7 @@ test('a tool on the skills line blocks when the source never names it', () => {
 });
 
 test('a nowrap span inside a title keeps its hyphenated word', () => {
-  // generate-pdf wraps hyphenated words in an unclassed nowrap span before the
-  // gate runs; reading that span as a nested field dropped "Full-Stack".
+  // generate-pdf wraps hyphenated words in an unclassed span before the gate runs.
   const claims = structuredFieldClaims(
     '<div class="job-role">Senior <span style="white-space:nowrap">Full-Stack</span> Engineer</div>');
   assert.deepEqual(kinds(claims), ['title=senior full-stack engineer']);

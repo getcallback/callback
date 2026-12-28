@@ -6,20 +6,15 @@ import { htmlToText } from './_html-to-text.mjs';
 import { safeEncodeURIComponent } from './_safe-url.mjs';
 import { maxPagesOf } from './_config-utils.mjs';
 
-// Trakstar Hire provider (→ tracked_companies:). The product was Recruiterbox.
-// A tenant board is https://<client>.hire.trakstar.com (legacy host
-// <client>.recruiterbox.com). The public Frontend API needs no key:
+// Trakstar Hire, formerly Recruiterbox: https://<client>.hire.trakstar.com, or the older <client>.recruiterbox.com. The public
+// Frontend API needs no key:
 //
 //   GET https://jsapi.recruiterbox.com/v1/openings?client_name=<client>&limit=N&offset=N
 //   → { meta: { offset, limit, total | total_count },
 //       objects: [{ id, title, description, location: { city, state, country },
 //         allows_remote, hosted_url, close_date, ... }] }
 //
-// limit is honoured (max 250). A short page is the end. An unknown client is
-// HTTP 400, not an empty objects array. close_date is when the opening
-// closes, and created_on is not in the list payload, so jobs have no
-// postedAt. The request URL is rebuilt from the fixed API host plus a
-// charset-checked client name. robots.txt disallows /prepare* only.
+// `limit` is at most 250. An unknown client answers 400. The list has no posting date.
 
 const API_HOST = 'jsapi.recruiterbox.com';
 const HIRE_SUFFIX = '.hire.trakstar.com';
@@ -33,7 +28,7 @@ const MAX_PAGES_CAP = 50;
 const PAGE_DELAY_MS = 200;
 
 /**
- * One label before a known suffix, or the client_name on the Frontend API URL.
+ * The client in the URL of a board or of the API.
  * @param {unknown} raw
  * @returns {string | null}
  */
@@ -87,7 +82,7 @@ export function jobLocation(row) {
 }
 
 /**
- * hosted_url is kept only when it is https on this client's own board host.
+ * `hosted_url`, but only on this client's own board. Else the address is built from the id.
  * @param {any} row
  * @param {string} client
  * @returns {string | null}
@@ -101,7 +96,7 @@ function postingUrl(row, client) {
       const host = u.hostname.toLowerCase();
       if (u.protocol === 'https:' && (host === hireHost || host === legacyHost)) return u.href;
     } catch {
-      // Fall through and rebuild from the id.
+      // Not a URL: build it from the id.
     }
   }
   const id = row?.id;
@@ -196,8 +191,7 @@ export default {
       }
       const counted = total !== null && seenRaw >= total;
       const fullPage = parsed.rawCount >= PAGE_SIZE;
-      // A short or empty page is the walk's own end. meta.total and a repeated
-      // page can both stop early on a full page, and neither is that end.
+      // Only a short or empty page is a sure end. A full page that repeats, or that reaches the total, is not.
       if (parsed.rawCount === 0 || parsed.rawCount < PAGE_SIZE || repeated || counted) {
         if ((repeated || counted) && fullPage) stopReason = repeated ? 'repeated' : 'counted';
         else endedNaturally = true;
@@ -214,15 +208,12 @@ export default {
     if (stopReason === 'cap') {
       console.error(`⚠️  trakstar: ${entry.name} truncated at max_pages=${maxPages} (${jobs.length}${total !== null ? ` of ${total}` : ''} jobs). Raise max_pages on this entry for more`);
     }
-    // A probe only checks that the board answers. A full page that matches the
-    // reported total is still a counted stop on a scan, and stays quiet here.
     if (!probing && (stopReason === 'counted' || stopReason === 'repeated')) {
       const why = stopReason === 'counted'
         ? 'the reported total was reached on a full page'
         : 'the same page came back twice';
       console.error(`⚠️  trakstar: ${entry.name} may be incomplete (${jobs.length}${total !== null ? ` of ${total}` : ''} jobs): ${why}`);
     }
-    // The value is the stop reason, so a caller can tell a page cap from a broken page.
     if (!probing && stopReason !== 'complete') /** @type {any} */ (jobs).trakstarTruncated = stopReason;
     return jobs;
   },

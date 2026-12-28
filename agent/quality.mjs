@@ -1,8 +1,4 @@
-/**
- * Which of two jobs that fit equally well a good engineer would rather see first. The fit score says
- * how well a job suits the person and never changes here, and the list is in its order. What speaks against a job
- * and what speaks for it (`up`) decide between equal scores. Some of what speaks against it takes it off the best matches.
- */
+/** Which of two jobs that fit equally well a good engineer would rather see first. The list is in the order of the fit score, which never changes here. What speaks for a job (`up`) and against it decides between equals, and some of what speaks against it takes it off the best matches. */
 import { OLD_AFTER_DAYS } from './trust.mjs';
 
 const VERY_OLD_DAYS = 180;

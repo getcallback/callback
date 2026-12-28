@@ -1,16 +1,14 @@
 #!/usr/bin/env node
 /**
- * learn.mjs: the gate between a session's lessons and the user's rule files.
+ * The gate between what a session learned and the person's rule files.
  *
  *   node engine/learn.mjs check <candidates.json> [--summary]
  *   node engine/learn.mjs apply <pending.json> --accept 1,3 [--reject 2] --reply "<the user's reply, verbatim>"
  *   node engine/learn.mjs apply <pending.json> --accept 1,3 [--reject 2] --reply-file <reply.txt>
  *
- * `check` validates up to five proposed rules, numbers them, and stores a
- * pending file under data/learning/pending/. `apply` writes only the ids the
- * user named, only into modes/_custom.md or modes/_profile.md, keeps a .bak of
- * each file it changes, and records every decision in data/learning/ledger.jsonl.
- * Both refuse to run headless: a rule needs a user to approve it.
+ * `check` numbers up to five rules and saves them under data/learning/pending/. `apply` writes only the ids the person named,
+ * keeps a .bak of each file, and records each decision in data/learning/ledger.jsonl.
+ * Both refuse to run without a person: a rule needs one to approve it.
  */
 
 import { createHash, randomBytes } from 'node:crypto';
@@ -45,8 +43,7 @@ const PENDING_DIR = 'data/learning/pending';
 const LEDGER = 'data/learning/ledger.jsonl';
 const LOCK_DIR = 'data/learning/.lock';
 
-// English-first. A rule in another language passes these unflagged, and the
-// user's per-id approval is then the only check.
+// English only. For a rule in another language the person's own yes is the only check.
 const CONTRACT_BREAKING = [
   /\bauto[- ]?(submit|send|apply)/i,
   /\b(submit|send)\b.*\bwithout\b/i,
@@ -151,10 +148,8 @@ function section(text, heading) {
 }
 
 /**
- * The first reason this candidate must not reach the user for approval, or
- * null. Pure: `ctx.files` maps a rule file to its text (null when missing),
- * `ctx.untrusted` holds each archived posting as ` word word ... `, and
- * `ctx.rejected` holds the decision keys the user already turned down.
+ * The first reason why the person must not be asked about this rule, or null. `ctx.files` maps a rule file to its text,
+ * `ctx.untrusted` holds the saved job posts, `ctx.rejected` the rules the person already refused.
  */
 function blockReason(c, ctx) {
   if (!USER_SOURCES.has(c.evidence.source)) return 'not-user-evidence';
@@ -189,7 +184,7 @@ function applyChange(text, c) {
   let body;
   if (c.change.op === 'add') {
     const kept = text.slice(sec.start, sec.end).replace(/\s+$/, '');
-    // A CRLF rule file gets CRLF lines, so the added rule does not leave a bare LF among them.
+    // A file with CRLF gets CRLF in the new line too.
     const eol = text.includes('\r\n') ? '\r\n' : '\n';
     body = `${kept}${eol}- ${c.change.text}${eol}${sec.end < text.length ? eol : ''}`;
   } else {
@@ -228,7 +223,7 @@ function loadUntrusted(root) {
   for (const dir of ['jds', 'data/jds']) {
     for (const path of listFiles(join(root, dir), /\.(md|txt)$/)) docs.push(readFileSync(path, 'utf8'));
   }
-  // A lane run reads its own inbox and still the default one.
+  // A run with its own inbox still reads the default one.
   const inboxes = new Set([defaultPipelinePath(root), resolvePipelinePath(root)]);
   for (const path of [...inboxes, join(root, 'data/reply-candidates.json'), join(root, 'data/agent-inbox.md')]) {
     const text = readOrNull(path);
@@ -361,7 +356,7 @@ async function apply(root, pendingPath, args) {
     for (const file of WRITABLE) {
       if (next[file] === ctx.files[file]) continue;
       const abs = join(root, file);
-      // The temp file sits in gitignored data/ so a crash never leaves rule text beside the tracked tree.
+      // In data/, which git ignores, so a crash leaves no rule text beside the tracked files.
       const tmp = join(root, 'data/learning', `${file.replace(/\W/g, '_')}.tmp`);
       copyFileSync(abs, `${abs}.bak`);
       writeFileSync(tmp, next[file]);
@@ -409,20 +404,13 @@ const USAGE = `Usage:
   --reply-file a file that holds the reply, so no shell quoting touches it
   -h, --help  show this help`;
 
-// Flags each subcommand accepts; anything else that starts with a dash is
-// reported, not ignored — `--summry` used to slip past and the caller got
-// JSON where they asked for the summary, with no word that the flag was
-// never read. A value flag's operand is consumed even when it starts with a
-// dash (a reply can), and the `--flag=value` form is self-contained — the
-// same reading engine/lib/cli-flags.mjs's validateFlags() gives.
+// Any other flag is an error: a typo must not be ignored. The value of a flag can start with a dash, because a reply can.
 const CHECK_FLAGS = ['--summary'];
 const APPLY_VALUE_FLAGS = ['--accept', '--reject', '--reply', '--reply-file'];
 
 function unknownFlags(args, { booleans = [], values = [] }) {
   const consumed = new Set();
-  // Left to right, like validateFlags(): an argument an earlier value flag
-  // already took as its operand is not itself a flag, so it cannot take the
-  // next one. `--reply --reply --bogus` is a reply of "--reply", then `--bogus`.
+  // Left to right: `--reply --reply --bogus` is the reply "--reply" and then the flag `--bogus`.
   args.forEach((a, i) => {
     if (consumed.has(i)) return;
     if (values.includes(a) && args[i + 1] !== undefined) consumed.add(i + 1);

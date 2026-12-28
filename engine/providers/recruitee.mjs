@@ -1,24 +1,18 @@
 // @ts-check
 /** @typedef {import('./_types.js').Provider} Provider */
 
-// Recruitee provider — a single-company ATS adapter for `tracked_companies:`
-// entries; hits the public per-tenant offers API.
-// Auto-detects from careers_url pattern `https://<slug>.recruitee.com`.
-// Per-tenant subdomains are the variable part — SSRF defence uses a
-// regex match on `<safe-slug>.recruitee.com` rather than a static
-// allowlist.
+// Recruitee: the public offers of one employer, claimed from a careers_url on <slug>.recruitee.com.
+//   GET https://<slug>.recruitee.com/api/offers/
+//   { offers: [{ id, title, careers_url?, url?, city?, country?, remote?, location?, locations?, description?,
+//     requirements?, translations?, published_at?: "YYYY-MM-DD HH:MM:SS UTC", salary? }] }
 
 import { employmentTypeField } from './_employment-type.mjs';
-import { departmentTeamFields } from './_department-team.mjs';
 import { htmlToText } from './_html-to-text.mjs';
 import { toEpochMs } from './_dates.mjs';
 import { assertTrustedUrl } from './_safe-url.mjs';
 
 const RECRUITEE_HOST_RE = /^[a-z0-9][a-z0-9-]*\.recruitee\.com$/;
-// /api/offers/ carries every offer's full text and settings: 11.05 MB for
-// TransPerfect's 761 offers (about 14.5 KB each, measured 2026-12-15), so the
-// shared 10 MB cap failed that board whole. 32 MB fits about 2,300 offers of
-// that size; the cap still stops one endless response.
+// The answer has the full text of every offer, about 14.5 KB each, so a board of 760 is over the shared 10 MB limit.
 export const RECRUITEE_MAX_BYTES = 32 * 1024 * 1024;
 
 const assertRecruiteeUrl = (/** @type {string} */ url) => assertTrustedUrl(url, 'recruitee', (host) => RECRUITEE_HOST_RE.test(host), '<slug>.recruitee.com');
@@ -38,11 +32,10 @@ function resolveApiUrl(entry) {
 }
 
 /**
- * The language a careers_url asks for (`?lang=xx`, Recruitee's own param), or
- * null.
+ * The language a careers_url asks for (`?lang=xx`), lowercased, or null.
  *
  * @param {any} entry
- * @returns {string|null} Lowercased, already checked against LANGUAGE_RE.
+ * @returns {string|null}
  */
 function entryLanguage(entry) {
   if (typeof entry?.careers_url !== 'string') return null;
@@ -58,14 +51,8 @@ function entryLanguage(entry) {
 }
 
 /**
- * The posting's ATS-native identity: the tenant label of the board's host
- * (`<slug>.recruitee.com`, already checked by RECRUITEE_HOST_RE) and the offer's
- * integer `id` from the payload, never parsed out of a URL, rendered in its one
- * decimal form as join.mjs does. Every language version of one offer carries the
- * same identity: they are one posting. A non-integer, unsafe or non-positive id,
- * or a slug that is missing, padded or carries control characters, gives no
- * identity, so that row falls back to URL dedup.
- * Exported for unit tests.
+ * The posting's own identity on Recruitee. All languages of one offer share it: they are one posting.
+ * Without a clean slug and a positive whole id there is none, and the row is told apart by its address.
  *
  * @param {string | null | undefined} slug
  * @param {unknown} id
@@ -98,17 +85,13 @@ export default {
   },
 };
 
-// The query param a Recruitee offer page takes its rendering language from.
-// Without it the page renders the offer's default language.
+// Without it an offer's page shows its default language.
 const LANGUAGE_PARAM = 'lang';
 
-// A language code as Recruitee writes it in `translations` (`de`, `en`). Codes
-// go into job URLs verbatim, so this gate keeps them to tag characters.
+// Codes go into addresses as they are, so only the characters of a language tag pass.
 const LANGUAGE_RE = /^[a-z]{2,3}(?:-[a-z0-9]{2,8})*$/i;
 
 /**
- * `url` with the language param set to `language`.
- *
  * @param {string} url - Already validated as an https URL.
  * @param {string} language - Already checked against LANGUAGE_RE.
  * @returns {string}
@@ -120,13 +103,8 @@ function withLanguage(url, language) {
 }
 
 /**
- * The version of one offer to return: the translation in the language its
- * careers_url asks for, wherever the offer has it, else its top-level fields.
- *
- * `translations` maps a language code to that version's `title`, `description`
- * and `requirements`. Nothing names the default language, so it is the
- * translation whose Job text (versionText) equals the top-level one. An offer
- * with no such translation comes back with no `language`.
+ * The offer in the language its careers_url asks for, else as it stands at the top level.
+ * Nothing names the default language: it is the translation whose text equals the top-level one.
  *
  * @param {any} j - One offer.
  * @param {string|null} entryLanguage - The careers_url language, lowercased, if any.
@@ -144,8 +122,7 @@ function languageVersion(j, entryLanguage) {
 }
 
 /**
- * The Job text of one version: the trimmed title, and the description and
- * requirements joined, introduction first, and stripped to plain text.
+ * `description` is the introduction, `requirements` the tasks and the profile. Together they are the text of the job.
  *
  * @param {unknown} title
  * @param {unknown} description
@@ -160,18 +137,8 @@ function versionText(title, description, requirements) {
   };
 }
 
-// Recruitee serves a shared demo/trial-account posting for tenants that
-// never launched real hiring — the API still answers 200 with well-formed
-// job data. Verified live against 2 unrelated tenants (adecco,
-// accenture): both return the identical title "Senior Marketer (Sample)"
-// with the identical description text, byte-for-byte. Recruitee itself
-// stamps the "(Sample)" marker on the title, so this is the platform's own
-// label for seeded content, not a heuristic guess — a real employer would
-// not title a real opening "(Sample)". Known gap, left uncaught: a demo
-// tenant can carry OTHER leftover postings with no "(Sample)" tag (observed:
-// personio's "API Job - Berlin - Musterstr 1, 10111", accenture's generic
-// "sales executive") — those have no reliable platform-provided marker and
-// are not addressed here.
+// Recruitee puts one made-up posting, "Senior Marketer (Sample)", on accounts that never hired. Known limit: other
+// leftovers of a trial carry no mark, and stay.
 const RECRUITEE_SAMPLE_TITLE_RE = /\(sample\)/i;
 
 function isRecruiteeSamplePosting(j) {
@@ -179,57 +146,13 @@ function isRecruiteeSamplePosting(j) {
   return RECRUITEE_SAMPLE_TITLE_RE.test(title);
 }
 
-/**
- * True when `word` appears in `text` as a whole word (case-insensitive),
- * never merely as a substring — so `city: "Paris"` is not treated as already
- * present in `name: "Parisian HQ"` (a substring check would wrongly match
- * "paris" inside "parisian" and skip appending the real city). Unicode-aware
- * boundaries (`\p{L}`/`\p{N}` lookaround, not `\b`): JS's `\b` is ASCII-only,
- * so it misfires at either edge of an accented name like "Örebro" — the
- * `u`-flagged lookaround here treats any Unicode letter/number as a "word"
- * character, matching "Zürich" correctly at both edges.
- *
- * @param {string} text
- * @param {string} word
- * @returns {boolean}
- */
+// Whole words, so the city "Paris" is not found in "Parisian HQ".
 import { hasWholeWord as containsWholeWord } from './_country.mjs';
 
 /**
- * Assemble a location string for one offer.
- *
- * Recruitee's flat `location` field carries only the offer's PRIMARY place
- * even when the offer is open in more than one: a live posting was observed
- * with `location: "Zürich, Zürich, Switzerland"` while its `locations`
- * array also carried a `"remote in Germany"` entry — so a `location_filter`
- * scoped to Germany never saw that the role was open there at all. `locations`
- * holds every place as `{ name, city, country, ... }`; when it lists 2+
- * DISTINCT names, those are joined instead of trusting the flat field —
- * counted after dedup, so an array that repeats the same place twice (e.g.
- * `[{name: "Berlin, Germany"}, {name: "Berlin, Germany"}]`) still falls
- * through to the flat-field path below rather than discarding a possibly
- * richer flat `location` string in favor of a "join" of one place. Each name
- * gets its `city` and `country` appended when present and not already part of
- * the name text — checked with `containsWholeWord`, not a substring check, so
- * "Zürich, Switzerland" + city "Zürich" + country "Switzerland" does not
- * become "Zürich, Switzerland, Zürich, Switzerland", and a name like
- * "Parisian HQ" still gets city "Paris" appended rather than being mistaken
- * for already naming it. Each field is checked and appended independently, so
- * a name missing only one of the two still gets exactly that one added.
- * Deduped and joined with " · ", the separator the providers share for
- * multi-place postings (`grep -l "' · '" engine/providers/*.mjs`), so scan.mjs's
- * location_filter sees every place a multi-location role is open to.
- *
- * Falls back to the single-place logic — explicit `location` (folding top-level
- * `city`, `country` and `remote` when not already named), else assembled from
- * `city`, `country` and `remote` — when `locations` yields 0 or 1 distinct names.
- *
- * The joined multi-place path also honors the top-level `remote` flag: it is
- * a separate signal from the named places (a "remote in Germany" entry names
- * a place AND implies remote, but "Berlin, Germany" + "Paris, France" with
- * `remote: true` implies a fully-remote role without either name saying so).
- * "Remote" is appended unless a distinct name already expresses it
- * (case-insensitive substring), so it is never duplicated.
+ * `location` holds only the first place of an offer. Two or more different `locations` are joined instead, each with
+ * its city and country when the name lacks them, so that location_filter in scan.mjs sees every place.
+ * `remote` is a signal of its own, and is added when no place says it.
  *
  * @param {any} j
  * @returns {string}
@@ -263,9 +186,7 @@ function assembleLocation(j) {
   return parts.join(', ');
 }
 
-// Annualization multipliers for the `salary.period` values Recruitee tenants
-// publish. A period not listed here, or none at all, leaves the salary off:
-// guessing a period would turn a monthly or hourly figure into a wrong annual one.
+// Any other period leaves the salary out: a guess would turn a monthly figure into a wrong yearly one.
 const PERIOD_MULTIPLIERS = {
   hour: 2080,
   month: 12,
@@ -273,12 +194,8 @@ const PERIOD_MULTIPLIERS = {
 };
 
 /**
- * Annualized salary of an offer, or null when it carries no usable figure.
- *
- * Recruitee returns `salary: { min, max, period, currency }` with the bounds as
- * strings (`"60000"`), either of them null, and every field null when the
- * tenant publishes no salary. A one-sided range fills the other bound from it,
- * like `ashby.mjs`'s parseCompensation.
+ * The salary for a year. It comes as `{ min, max, period, currency }` with the bounds as strings, and each can be null.
+ * One bound alone counts for both.
  *
  * @param {any} salary
  * @returns {{min: number, max: number, currency: string}|null}
@@ -304,69 +221,13 @@ function parseSalary(salary) {
 }
 
 /**
- * Parse a Recruitee /api/offers/ response. Exported for unit tests.
- *
- * Recruitee returns:
- *   { offers: [{ title, careers_url?, url?, city?, country?, remote?, location?, locations?,
- *                description?, requirements?, published_at?, salary? }] }
- *
- * - url: tries `careers_url` first, falling back to `url` when `careers_url`
- *   is absent or invalid — each candidate validated independently, so one bad
- *   field never shadows an otherwise-usable other one. Recruitee tenants
- *   commonly serve postings on their own custom domain (e.g.
- *   `careers.hostaway.com`), so this URL is NOT host-locked to
- *   `*.recruitee.com`. Unlike the API endpoint, the per-offer URL is
- *   display-only — it is written to the pipeline and scan history but never
- *   server-fetched here, so the SSRF rationale does not apply. It is sourced
- *   from the already-validated tenant API response. Requirement: a
- *   well-formed `https:` URL; when neither candidate resolves, the whole
- *   offer is dropped (see Drop rule below).
- * - location: see `assembleLocation` — joins `locations[]` when it lists 2+
- *   distinct places (appending "Remote" when `remote` is true and no place
- *   name already says so), else the explicit `location` field plus `country`
- *   when it is not already named there, else assembled
- *   from city/country, appending "Remote" when `remote` is true.
- * - description: Recruitee's list payload embeds each offer's HTML body for
- *   free (same request — verified against a live board) in two fields:
- *   `description` (the introduction) and `requirements` (the tasks and the
- *   candidate profile, usually the longer one). Both are joined in that order
- *   and stripped to plain text here. Omitted when neither carries a body.
- * - postedAt: `published_at` (`YYYY-MM-DD HH:MM:SS UTC`) → epoch ms; omitted
- *   when absent, malformed, or not a real calendar date and time.
- * - salary: `salary` annualized by its `period` (see parseSalary); omitted
- *   when the offer states no figure or no known period.
- * - language: the offer's default language code, read from `translations`
- *   (see languageVersion); omitted when no translation matches the
- *   top-level fields. A careers_url with `?lang=xx` returns that translation
- *   wherever the offer has it. A Job that carries a `language` carries it as
- *   `?lang=` on its URL too.
- * - a posting Recruitee itself marks "(Sample)" in the title is dropped
- *   entirely (see isRecruiteeSamplePosting), so a tenant serving only its
- *   seeded sample posting resolves as empty rather than as a live board.
- *
- * Envelope: `offers` present as an array — an empty one is an empty board and
- * yields `[]`. Anything else (a non-object body, no `offers` key, `offers`
- * null or not an array) is not the documented shape and throws, naming what
- * came back, so a changed API surfaces as an error instead of reading as an
- * empty board forever.
- *
- * Drop rule: an offer with no usable `title`, or no resolvable absolute
- * `url`, is silently omitted, never emitted half-formed with `title: ''` or
- * `url: ''` — same convention as `parseIbmResponse` (`engine/providers/ibm.mjs`) and
- * `parseEightfoldResponse` (`engine/providers/eightfold.mjs`). The URL requirement
- * is load-bearing beyond the general "required field" convention: `url` is
- * this provider's own dedup key downstream (`scan.mjs`'s `normalizeUrlForDedup`
- * treats an empty string as a value like any other), so a second title-bearing,
- * URL-less offer from the same tenant would silently collapse onto the first
- * one in `seenUrls` and be dropped as a false duplicate — worse than omitting
- * both up front. A malformed entry (`null`, a primitive, anything that is not a
- * plain object) is skipped the same way, rather than throwing and losing
- * every other offer in the response.
+ * An offer without a title or an https address is left out: the address tells offers apart later, and two without one
+ * would become one. It is often on the employer's own domain, which is fine: it is shown and never requested.
+ * An answer without an `offers` list throws, so that a changed API does not read as an empty board.
  *
  * @param {any} json
  * @param {string} companyName
- * @param {{entryLanguage?: string|null, boardSlug?: string|null}} [options]
- *   `boardSlug` is the tenant label the board was fetched at; without it no row carries a `listingIdentity`.
+ * @param {{entryLanguage?: string|null, boardSlug?: string|null}} [options] Without `boardSlug` no row has a `listingIdentity`.
  * @returns {Array<{title: string, url: string, company: string, location: string, description?: string, postedAt?: number, salary?: {min: number, max: number, currency: string}, language?: string, listingIdentity?: {ats_provider: 'recruitee', board_slug: string, posting_id: string}}>}
  */
 export function parseRecruiteeResponse(json, companyName, { entryLanguage = null, boardSlug = null } = {}) {
@@ -382,16 +243,7 @@ export function parseRecruiteeResponse(json, companyName, { entryLanguage = null
     const title = typeof j.title === 'string' ? j.title.trim() : '';
     if (!title) continue;
 
-    // Resolve offer URL. Recruitee tenants commonly publish postings on their
-    // own custom domain (e.g. careers.hostaway.com), so the per-offer URL is
-    // NOT host-locked to *.recruitee.com — it is display-only (recorded in the
-    // pipeline/history, never server-fetched here) and comes from the already-
-    // validated tenant API response. Require a well-formed https: URL. Tries
-    // `careers_url` first (preferred), falling back to `url` when
-    // `careers_url` is absent, non-https, or malformed — each candidate is
-    // validated independently, so one bad field does not drop an otherwise-
-    // usable offer whose other field resolves fine. Only when NEITHER
-    // candidate resolves is the offer dropped.
+    // Each address is checked on its own, so a broken one does not hide the other.
     let url = '';
     for (const candidate of [j.careers_url, j.url]) {
       if (typeof candidate !== 'string' || !candidate) continue;
@@ -402,7 +254,7 @@ export function parseRecruiteeResponse(json, companyName, { entryLanguage = null
           break;
         }
       } catch {
-        // malformed URL → try the next candidate
+        // try the next one
       }
     }
     if (!url) continue;
@@ -418,7 +270,6 @@ export function parseRecruiteeResponse(json, companyName, { entryLanguage = null
       url: version.language ? withLanguage(url, version.language) : url,
       location,
       company: companyName,
-      ...departmentTeamFields(j.department),
       ...(version.description ? { description: version.description } : {}),
       ...(postedAt !== undefined ? { postedAt } : {}),
       ...(salary ? { salary } : {}),

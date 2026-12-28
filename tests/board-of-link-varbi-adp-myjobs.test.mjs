@@ -1,8 +1,4 @@
-// tests/board-of-link-varbi-adp-myjobs.test.mjs: a link to a Varbi or ADP
-// myjobs posting gives the board its provider reads.
-//
-// engine/providers/varbi.mjs reads <tenant>.varbi.com and engine/providers/adp-myjobs.mjs
-// reads myjobs.adp.com/<site>/; ats-vendor.mjs needs a rule for each host.
+// A Varbi or ADP myjobs posting link must give the board its provider reads.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { atsVendorOf } from '../engine/ats-vendor.mjs';
@@ -12,16 +8,13 @@ import adpMyjobs, { buildPostingUrl, resolveSite } from '../engine/providers/adp
 
 const PROVIDERS = { varbi, 'adp-myjobs': adpMyjobs };
 
-// The board a provider reads from a careers_url, or null. Varbi's feed URL
-// names the tenant; every myjobs site shares one list URL, so the site slug
-// names the board.
+// Varbi's feed URL names the tenant; myjobs sites share one list URL, so the slug names the board.
 const BOARD_OF = {
   varbi: (url) => varbi.detect({ name: 'Acme', careers_url: url })?.url ?? null,
   'adp-myjobs': (url) => (adpMyjobs.detect({ name: 'Acme', careers_url: url }) ? resolveSite({ careers_url: url }) : null),
 };
 
-// [provider id, the board's careers page, two postings on it in the form the
-// provider writes job.url, the board address]
+// [provider id, careers page, two postings as job.url writes them, board address]
 const BOARDS = [
   ['varbi', 'https://acme.varbi.com/se/',
     ['https://acme.varbi.com/en/what:job/jobID:101/', 'https://acme.varbi.com/se/what:job/jobID:102'],

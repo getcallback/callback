@@ -1,17 +1,4 @@
-// tests/verify-portals-rejected-alternate.test.mjs — a live alternate board that
-// the identity gate refuses must be REPORTED, not silently dropped.
-//
-// Before this, `discoverAlternates` discarded an unconfirmed candidate with a bare
-// `continue`, so a company whose slug had migrated to another ATS looked exactly
-// like one whose board was simply dead. The gate itself stays strict: nothing here
-// is ever adopted, and `fix-slugs` still refuses to write it.
-//
-// Driven through `verifyCompanies`, the exported seam that accepts an injected
-// fetchJson/fetchText — the same seam tests/verify-portals-job-boards.test.mjs uses.
-// Ashby's owner check reads HTML (`ownerKind: 'html'`), so the fixture supplies a
-// title, not JSON.
-//
-// Run:  node --test tests/verify-portals-rejected-alternate.test.mjs
+// A live board on another ATS that the identity check refuses is reported, never adopted.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -22,12 +9,7 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const { verifyCompanies } = await import(pathToFileURL(join(ROOT, 'engine/verify-portals.mjs')).href);
 
 /**
- * Exact hostname of a URL, for fixture routing.
- *
- * ``url.includes('host')`` matches anywhere in the string, so a crafted link could
- * satisfy it from the path or a subdomain and silently take the wrong branch.
- * CodeQL flags the pattern as incomplete URL substring sanitization; parsing the
- * host is both correct and what the lint asks for.
+ * Exact hostname, for fixture routing (CodeQL flags `url.includes(host)`).
  */
 function hostOf(url) {
   try {
@@ -45,8 +27,7 @@ const entry = () => ({ name: COMPANY, enabled: true, api: GH_BOARD });
 const notFound = () => Object.assign(new Error('404'), { status: 404 });
 
 /**
- * The probe pair. The configured Greenhouse slug 404s; an Ashby board answers at
- * the same slug, and its board page title is what decides identity.
+ * The configured Greenhouse slug 404s; an Ashby board answers at the same slug.
  *
  * @param {{ boardTitle?: string, jobs?: any[] }} opts
  */
@@ -56,12 +37,10 @@ function fetchers({ boardTitle = 'Temporal Technologies', jobs = [{ id: 1, title
     if (url.includes('posting-api/job-board')) return { jobs };
     throw notFound();
   };
-  // Ashby's owner endpoint is `https://jobs.ashbyhq.com/<slug>`, read as HTML.
   const fetchText = async (url) => (hostOf(url) === 'jobs.ashbyhq.com' ? `<title>${boardTitle}</title>` : '');
   return { fetchJson, fetchText };
 }
 
-/** Nothing answers anywhere. */
 const deadFetchers = () => ({
   fetchJson: async () => { throw notFound(); },
   fetchText: async () => '',
@@ -84,8 +63,7 @@ test('a live alternate the gate refuses is reported with its reason', async () =
 });
 
 test('the refused alternate carries no adoptable target', async () => {
-  // This is the half that protects the write path: `fix-slugs` keys off
-  // `r.suggested`, so a rejected-only result must not look writable.
+  // `fix-slugs` keys off `r.suggested`.
   const rows = await verifyCompanies([entry()], fetchers());
   const suggested = rowFor(rows).suggested;
   assert.ok(suggested, 'the suggestion object still exists so the refusal can ride on it');
@@ -101,15 +79,11 @@ test('a genuinely dead slug reports no refusal', async () => {
 });
 
 test('an empty unconfirmed board is not reported as a refusal', async () => {
-  // A live-but-empty board with an unconfirmed owner says nothing actionable, so it
-  // must not be surfaced as though the company had a board elsewhere.
   const rows = await verifyCompanies([entry()], fetchers({ boardTitle: 'Somebody Else Ltd', jobs: [] }));
   assert.equal(rowFor(rows).suggested?.rejectedAlternate, undefined);
 });
 
 test('a confirmed live alternate is still suggested and adoptable', async () => {
-  // The reporting addition must not disturb the adopting path.
-  // The board title matches the configured name, so the gate passes.
   const title = COMPANY;
   const fetchJson = async (url) => {
     if (hostOf(url) === 'job-boards.greenhouse.io') throw notFound();
@@ -122,6 +96,5 @@ test('a confirmed live alternate is still suggested and adoptable', async () => 
   const suggested = rowFor(rows).suggested;
   assert.equal(suggested?.ats, 'ashby', 'an owner-matched board is still adoptable');
   assert.equal(suggested?.slug, ALT_SLUG);
-  // No refusal rides along when a board was confirmed.
   assert.equal(suggested?.rejectedAlternate, undefined);
 });

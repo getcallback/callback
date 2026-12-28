@@ -1,10 +1,6 @@
-// A PDF's text layer, read locally with pdf.js. Nothing is rendered and no
-// document action runs: pdf.js parses the file and hands back the text items
-// of each page, which is all a CV or a job description needs.
-//
-// pdf.js parses on the calling thread in Node, so a timer here could not stop
-// a slow document. jd-extract.mjs runs this in a child process it can kill, and
-// the CV upload (cv/file-text.mjs) goes through it.
+// The text layer of a PDF, read on this computer with pdf.js. Nothing is rendered and nothing in the document is run.
+// pdf.js parses on the thread that calls it, so no timer here can stop a slow document. jd-extract.mjs runs this in a child
+// process that it can end.
 
 /**
  * @typedef {object} PdfTextMessages
@@ -13,8 +9,7 @@
  * @property {string} noText
  * @property {string} password
  * @property {string} invalid
- * @property {string} [unavailable]  When set, a pdf.js that fails to load
- *   becomes this message instead of the loader's own error.
+ * @property {string} [unavailable]  Said when pdf.js does not load, in place of the loader's own error.
  */
 
 /**
@@ -31,8 +26,7 @@ const loadPdfJs = () => import(/* turbopackIgnore: true */ "pdfjs-dist/legacy/bu
 /**
  * @param {ArrayBuffer | Uint8Array} bytes
  * @param {PdfTextOptions} options
- * @returns {Promise<string>} The trimmed text. Every refusal is a thrown Error
- *   whose message is one of `options.messages`.
+ * @returns {Promise<string>} Every refusal is a thrown Error with one of `options.messages`.
  */
 export async function extractPdfText(bytes, { maxPages, maxChars, messages, load = loadPdfJs }) {
   let getDocument;

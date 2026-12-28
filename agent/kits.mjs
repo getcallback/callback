@@ -1,7 +1,4 @@
-/**
- * Everything the agent prepared for one application, in data/applications/<report number>.json, and the way every file of ours is read and written.
- * setup.mjs needs this before the parts are here, so nothing it imports may come from node_modules.
- */
+/** Everything prepared for one application, in data/applications/<report number>.json, and the way every file of ours is read and written. setup.mjs needs this before the parts are here, so it may import nothing from node_modules. */
 import { randomUUID } from 'node:crypto';
 import { accessSync, constants, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -25,10 +22,7 @@ export function readText(file) {
   }
 }
 
-/**
- * A JSON file of ours, or null when there is no such file. A computer that went off in the middle of a write can leave one
- * cut short. That one counts as missing, so nothing stops at it, and stays beside its place if it held anything.
- */
+/** A JSON file of ours, or null when there is none. One cut short, by a computer that went off in the middle of a write, counts as missing, so nothing stops at it. It stays beside its place if it held anything. */
 export function readJson(file) {
   if (!existsSync(file)) return null;
   const text = readText(file);
@@ -82,7 +76,7 @@ export function asOneStep(file, step) {
   }
 }
 
-/** The reasons for how one ended used to be kept in short forms. */
+/** Old files keep the reason for how one ended in short forms. */
 const readKit = (file) => { const kit = readJson(file); if (kit?.outcome?.reason) kit.outcome.reason = fullWords(kit.outcome.reason); return kit; };
 export const loadKit = (n, root) => readKit(fileOf(n, root));
 
@@ -91,7 +85,6 @@ const EACH_TIME = /\b(hear|heard|learn|learned|find|found)\b.*\b(about|us|this|j
 /** The same question on another form. Every form asks for the notice period in its own words. */
 export const sameQuestion = (question) => (EACH_TIME.test(question) ? null : asksNotice(question) ? 'notice period' : question.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim());
 export const takes = (item, answer) => !item.options?.length || item.options.includes(answer);
-/** Every application prepared so far. */
 export const allKits = (root) => {
   const folder = path.dirname(fileOf(1, root));
   return existsSync(folder) ? readdirSync(folder).filter((name) => /^\d+\.json$/.test(name)).map((name) => readKit(path.join(folder, name))).filter(Boolean) : [];

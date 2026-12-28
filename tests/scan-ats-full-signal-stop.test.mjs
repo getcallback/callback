@@ -1,6 +1,4 @@
-// A plain (non --json) full sweep had no signal handler, so a supervisor's
-// SIGTERM or a Ctrl-C killed it with every match since the last periodic
-// checkpoint lost. This stops a stubbed sweep with each signal, no network.
+// SIGTERM or Ctrl-C on a plain sweep keeps the matches since the last checkpoint. The sweep is stubbed.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -31,8 +29,7 @@ function sandbox() {
   const fetched = join(dir, 'fetched.txt');
   writeFileSync(fetched, '', 'utf-8');
   const preload = join(dir, 'preload.mjs');
-  // The first board returns one match; every other board hangs, so the sweep
-  // is still running when the signal arrives.
+  // The first board returns one match and every other one hangs, so the sweep still runs when the signal arrives.
   writeFileSync(preload, `
 import { appendFileSync } from 'node:fs';
 import provider from ${JSON.stringify(pathToFileURL(join(ROOT, 'engine', 'providers', 'greenhouse.mjs')).href)};

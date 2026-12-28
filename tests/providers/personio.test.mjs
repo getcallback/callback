@@ -1,4 +1,3 @@
-// tests/providers/personio.test.mjs — moved verbatim from test-all.mjs.
 import { pass, fail, ROOT } from '../helpers.mjs';
 import { join } from 'path';
 import { pathToFileURL } from 'url';
@@ -11,8 +10,7 @@ try {
   const personio = personioModule.default;
   const { parsePersonioXml, parsePersonioHtml, parsePersonioListing } = personioModule;
 
-  // Runs `fn` with console.warn captured, so a test can assert on (and keep out
-  // of the run's output) the provider's warnings.
+  // Captures console.warn while `fn` runs.
   const withWarnings = async (fn) => {
     const warnings = [];
     const original = console.warn;
@@ -27,7 +25,6 @@ try {
   if (personio.id === 'personio') pass('personio.id is "personio"');
   else fail(`personio.id is ${JSON.stringify(personio.id)}`);
 
-  // detect: <slug>.jobs.personio.de careers host → the careers page
   const hit = personio.detect({ name: 'Acme', careers_url: 'https://acme.jobs.personio.de/' });
   if (hit && hit.url === 'https://acme.jobs.personio.de/') {
     pass('personio.detect() resolves <slug>.jobs.personio.de → its careers page');
@@ -35,8 +32,7 @@ try {
     fail(`personio.detect() returned ${JSON.stringify(hit)}`);
   }
 
-  // Explicit tenant pin — companies commonly embed the Personio tenant as an
-  // iframe on a branded careers page, so careers_url is not on the feed host.
+  // Companies often embed Personio on their own careers page, so the tenant can be pinned.
   const pinned = personio.detect({
     name: 'Acme',
     provider: 'personio',
@@ -61,7 +57,6 @@ try {
     fail(`personio.detect() with mixed-case slug pin returned ${JSON.stringify(mixedPin)}`);
   }
 
-  // The pin must not become an injection point for an arbitrary host.
   const badPin = personio.detect({
     name: 'Evil',
     provider: 'personio',
@@ -74,7 +69,6 @@ try {
     fail(`personio.detect() accepted a malformed slug pin: ${JSON.stringify(badPin)}`);
   }
 
-  // detect: the .com TLD variant is also accepted
   const comHit = personio.detect({ name: 'Acme', careers_url: 'https://acme.jobs.personio.com/jobs' });
   if (comHit && comHit.url === 'https://acme.jobs.personio.com/') {
     pass('personio.detect() accepts the .com TLD variant');
@@ -94,21 +88,18 @@ try {
     fail('personio.detect() should treat non-string careers_url as missing');
   }
 
-  // SSRF: jobs.personio.de in the PATH (not host) must not be detected.
   if (personio.detect({ name: 'Spoof', careers_url: 'https://evil.example/acme.jobs.personio.de/xml' }) === null) {
     pass('personio.detect() rejects path-spoofed URLs');
   } else {
     fail('personio.detect() must NOT misdetect path-spoofed URLs');
   }
 
-  // SSRF: a look-alike host (suffix attack) must be rejected.
   if (personio.detect({ name: 'Spoof', careers_url: 'https://acme.jobs.personio.de.evil.com/xml' }) === null) {
     pass('personio.detect() rejects suffix-spoofed look-alike hosts');
   } else {
     fail('personio.detect() must reject suffix-spoofed hosts');
   }
 
-  // parsePersonioXml — the real <workzag-jobs> shape (confirmed live)
   const HOST = 'acme.jobs.personio.de';
   const sample = `<?xml version="1.0" encoding="UTF-8"?>
 <workzag-jobs>
@@ -177,9 +168,7 @@ try {
     fail('empty / non-string feed should yield empty result');
   }
 
-  // Hardening: <jobDescriptions> carries per-section <name>/<value> pairs whose
-  // nested <name> must NOT be mistaken for the position's own title; numeric
-  // entities decode; an office wrapped in CDATA unwraps.
+  // The nested <name> in a description is not the title.
   const tricky = `<workzag-jobs><position>
     <id>42</id>
     <office><![CDATA[München]]></office>
@@ -201,9 +190,7 @@ try {
     fail(`tricky location = ${JSON.stringify(tj[0]?.location)}`);
   }
 
-  // Hardening: a <jobDescriptions> value carrying a literal "</position>" must
-  // not truncate the block split. Stripping descriptions from the whole feed
-  // first keeps both positions intact.
+  // A literal "</position>" inside a description must not cut the block.
   const sneaky = `<workzag-jobs><position>
     <id>1</id><name>First</name>
     <jobDescriptions><jobDescription><name>About</name><value>uses &lt;/position&gt; literally: </position></value></jobDescription></jobDescriptions>
@@ -230,7 +217,6 @@ try {
     fail(`personio.fetch() should pass redirect:"error", got: ${JSON.stringify(capturedOpts)}`);
   }
 
-  // fetch() throws when no feed URL can be derived (non-personio careers_url).
   try {
     await personio.fetch(
       { name: 'NoFeed', careers_url: 'https://example.com/careers' },
@@ -245,7 +231,6 @@ try {
     }
   }
 
-  // parsePersonioHtml — real page markup shape served when /xml is disabled.
   const HTML_HOST = 'acme.jobs.personio.de';
   const htmlSample = `<ul><li>
     <a class="page_job__haA3E job-box" href="/job/2378948"><div class="page_jobHeaderContent__c_2JP">
@@ -300,8 +285,7 @@ try {
     fail('parsePersonioHtml should never set postedAt');
   }
 
-  // href before class on the anchor must still match (attribute order is not
-  // guaranteed across tenants).
+  // Attribute order is not fixed.
   const hrefFirstSample = `<a href="/job/999001" class="job-box page_job__haA3E"><h3>Ops Lead</h3></a>`;
   const hrefFirstJobs = parsePersonioHtml(hrefFirstSample, 'Acme', HTML_HOST);
   if (hrefFirstJobs.length === 1 && hrefFirstJobs[0]?.title === 'Ops Lead' && hrefFirstJobs[0]?.url === 'https://acme.jobs.personio.de/job/999001') {
@@ -316,8 +300,6 @@ try {
     fail('parsePersonioHtml: empty / non-string page should yield empty result');
   }
 
-  // fetch() falls back to the careers page's job links when the page carries no
-  // readable payload and /xml 404s — reusing the page it already fetched.
   {
     const calls = [];
     const { result: jobsFromFallback, warnings } = await withWarnings(() => personio.fetch(
@@ -352,7 +334,6 @@ try {
     }
   }
 
-  // An empty board (no job links, no payload postings) falls back without a warning.
   {
     const { warnings } = await withWarnings(() => personio.fetch(
       { name: 'Acme', careers_url: 'https://acme.jobs.personio.de/' },
@@ -386,7 +367,6 @@ try {
     }
   }
 
-  // fetch() re-throws non-404 errors from the /xml feed (no silent fallback).
   try {
     await personio.fetch(
       { name: 'Acme', careers_url: 'https://acme.jobs.personio.de/' },
@@ -404,10 +384,7 @@ try {
     }
   }
 
-  // ── Careers-page payload (the primary source) ──────────────────────
-  // The page streams its Next.js payload as self.__next_f.push([1,"<chunk>"])
-  // scripts whose JSON string chunks concatenate; postings are JSON objects in
-  // it. The fixture is built the same way, split mid-object across two chunks.
+  // The page sends its data in self.__next_f.push chunks that concatenate. Here one object is split across two.
   const flightPage = (...objects) => {
     const payload = `7:["$","div",null,{"jobs":[${objects.map(o => JSON.stringify(o)).join(',')}]}]\n`;
     const mid = Math.floor(payload.length / 2);
@@ -466,10 +443,7 @@ try {
     }
   }
 
-  // The careers page carries the type as slugs, the XML feed's own values in
-  // every tenant language, beside translated labels (live 1komma5grad and
-  // tado pages, 2026-11-22). fetch() reads the type from the slugs, on the
-  // page path, without the feed.
+  // The page gives the employment type as slugs, the same values as the XML feed, in every language.
   {
     const typed = (id, type, schedule, labels = {}) => posting(id, `Role ${id}`, ['de'], 'de', {
       employment_type_slug: type, schedule_slug: schedule, ...labels,
@@ -495,9 +469,7 @@ try {
     }
   }
 
-  // A tenant: A is German by default with an English version, B is English
-  // only, C is French by default with a German version. A page asked for a
-  // language a posting lacks renders that posting in its default language.
+  // A page asked for a language a posting lacks shows it in the posting's default language.
   const BASE = 'https://acme.jobs.personio.de/';
   const tenantPages = {
     [BASE]: flightPage(
@@ -553,8 +525,6 @@ try {
     }
   }
 
-  // The payload is undocumented: when the careers page fails or yields nothing,
-  // the documented XML feed answers instead.
   {
     const calls = [];
     const jobs = await personio.fetch({ name: 'Acme', careers_url: BASE }, {

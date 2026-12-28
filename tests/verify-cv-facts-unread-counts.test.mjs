@@ -1,18 +1,4 @@
-// tests/verify-cv-facts-unread-counts.test.mjs — a count whose noun the lexicon
-// does not name must not pass silently.
-//
-// metricClaims() builds a count claim only when the counted noun is in
-// cv-lexicons.mjs. "33 plugins" against a cv.md saying "25 open source plugins"
-// produced no claim at all, so the gate said "CV fact check passed" and exited
-// 0. diagnoseCoverage() could not see it either: its warning fires only when
-// the document has NO recognised count, and the same CV said "25 developers".
-//
-// unreadCountClaims() is the lexicon-free reading of exactly those spans: the
-// words of the counting phrase are kept as written and the source backs it only
-// when it states the same number beside one of the same words.
-//
-// Run:  node --test tests/verify-cv-facts-unread-counts.test.mjs
-
+// A count whose noun the lexicon does not name must not pass in silence (unreadCountClaims).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -63,8 +49,6 @@ test('the source wording may drop modifiers, the number may not', (t) => {
   const source = join(dir, 'cv.md');
   writeFileSync(source, '# Jane Doe\n\n- Shipped 25 plugins for an e-commerce framework.\n- Led a team of 25 developers.\n');
   const opts = { sourcePaths: [source], configPath: join(dir, 'cv-facts.json') };
-  // "25 open source plugins" in the CV, "25 plugins" in cv.md: the number and a
-  // word of the phrase are shared, so the source backs it.
   const ok = verifyFacts('<p>Author of 25 open source plugins.</p><p>Led a team of 25 developers.</p>', opts);
   assert.equal(ok.verdict, 'pass');
   const inflated = verifyFacts('<p>Author of 33 open source plugins.</p><p>Led a team of 25 developers.</p>', opts);
@@ -80,17 +64,13 @@ test('unreadCountClaims keeps the counting phrase, not the words after it', () =
   assert.deepEqual(claims('Co-authored 5 acquisitions that grew revenue from PLN 111.2m to PLN 200.0m.'),
     ['5 acquisitions']);
   assert.deepEqual(claims('Shipped 1,200 widgets.'), ['1200 widgets']);
-  // A count the lexicon already read is that extractor's claim, not this one's.
   assert.deepEqual(claims('Led a team of 25 developers.'), []);
   assert.deepEqual(claims('Cut latency by 30%.'), [], 'percentages are reported in every language');
-  // A unit glued to its number is not a counted noun.
   assert.deepEqual(claims('Technical Skills in 7pt type'), []);
 });
 
 test('a document the coverage diagnostic flagged keeps its warning, not a block', () => {
-  // No count in this document is recognised, so diagnoseCoverage() says so.
-  // The lexicon-free reading stays out of that decision — it would block on a
-  // document nobody could read.
+  // A document with no recognized count is diagnoseCoverage()'s decision: blocking here would block what nobody can read.
   const r = verifyFacts('Toimitin 33 pluginia ja 25 kirjastoa.', {
     sourcePaths: [], configPath: 'config/__no_such_config__.json',
   });
@@ -100,9 +80,7 @@ test('a document the coverage diagnostic flagged keeps its warning, not a block'
 });
 
 test('versions, ratios and bare scope numbers stay out of the count note', (t) => {
-  // tests/verify-cv-facts-tool-fragments.test.mjs pins a clean pass for these
-  // forms: "GPT-4", "70:20:10" and "across 3 regions" were left to the other
-  // gates on purpose, so the count note must not turn them into a warning.
+  // verify-cv-facts-tool-fragments.test.mjs pins a clean pass for these forms: they must not warn here.
   const dir = mkdtempSync(join(tmpdir(), 'cv-unread-counts-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const source = join(dir, 'cv.md');
@@ -120,10 +98,7 @@ test('versions, ratios and bare scope numbers stay out of the count note', (t) =
 });
 
 test('an unlisted count the sources never state is a note, not a block', (t) => {
-  // The lexicon-free reading cannot tell a counted noun from any other word
-  // after a number, so it compares only a phrase a source counts too — and
-  // says out loud that the rest went unchecked: a note, the invented list
-  // stays empty and the exit code does not change.
+  // Without the lexicon only a phrase that a source also counts is compared; the rest is a note, not a block.
   const dir = mkdtempSync(join(tmpdir(), 'cv-unread-counts-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const source = join(dir, 'cv.md');
@@ -137,8 +112,7 @@ test('an unlisted count the sources never state is a note, not a block', (t) => 
 });
 
 test('a shared modifier does not make an unlisted count look compared (review)', (t) => {
-  // A shared modifier ("regional") made an unlisted count
-  // look like one the sources state, so it routed to the blocking list.
+  // A shared modifier ("regional") must not send an unlisted count to the blocking list.
   const dir = mkdtempSync(join(tmpdir(), 'cv-unread-counts-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const source = join(dir, 'cv.md');
@@ -160,9 +134,6 @@ test('the note names the counted noun, not the final word (review)', () => {
 });
 
 test('an invented count whose noun no source counts is reported, not blocked', (t) => {
-  // The repro from the issue: two bullets the source backs, one bullet backed
-  // by nothing. "40 warehouses" shares no noun with the sources, so it is not
-  // compared and not blocked — but it is printed, which is the whole ask.
   const html = `<!DOCTYPE html><html lang="en"><body>
 <h1>Jane Doe</h1>
 <ul>
@@ -183,8 +154,6 @@ test('an invented count whose noun no source counts is reported, not blocked', (
   );
 });
 
-// --- What the lexicon-free reading had to fix before entry ---
-
 /** Write one source per entry and return the options that read them. */
 function fileSources(t, files) {
   const dir = mkdtempSync(join(tmpdir(), 'cv-unread-review-'));
@@ -198,9 +167,7 @@ function fileSources(t, files) {
 }
 
 test('a Markdown link around the counted noun is read as its label', (t) => {
-  // "Published 25 [plugins](https://…)." puts brackets between the number and
-  // its noun, so the source yielded no count while the same sentence without
-  // the link did: the inflated target passed.
+  // A Markdown link puts brackets between the number and its noun.
   assert.deepEqual(unreadCountClaims('Published 25 [plugins](https://example.invalid/plugins).').map(({ claim }) => claim),
     ['25 plugins']);
   const opts = fileSources(t, {
@@ -213,9 +180,7 @@ test('a Markdown link around the counted noun is read as its label', (t) => {
 });
 
 test('unread counts keep the assertion filters the lexicon path applies', (t) => {
-  // "Your team maintains 33 plugins" is a figure about the addressed employer
-  // and "this role requires 7 dashboards" cites the posting: neither asserts
-  // anything about the candidate. A personal claim still needs its source.
+  // A figure about the employer or the posting claims nothing about the candidate.
   const opts = fileSources(t, {
     'cv.md': '# Jane Doe\n\n- Maintains 25 plugins for good.\n- Built 25 dashboards for good.\n- Led a team of 25 developers.\n',
   });
@@ -227,12 +192,7 @@ test('unread counts keep the assertion filters the lexicon path applies', (t) =>
 });
 
 test('a shared modifier does not back an unread count; the counted noun does', (t) => {
-  // cv.md "Hired 25 open roles" and CV "Built 25 open source plugins" share
-  // only the modifier "open". A modifier is not a counted noun, so the two
-  // counts are not compared: the CV count is a note, not a block on
-  // the word "open". The counted noun has to agree — singular and plural
-  // count as the same noun — and the same noun still backs a phrase or an
-  // inflation.
+  // A shared modifier ("open") is not a shared noun; singular and plural are the same noun.
   const opts = fileSources(t, {
     'cv.md': '# Jane Doe\n\n- Hired 25 open roles.\n- Led a team of 25 developers.\n',
   });
@@ -264,7 +224,6 @@ test('a plan in the answers supports its unread count, and a past claim does not
   const wrongNumber = verifyFacts(letter('I will publish 4 plugins.'), { ...opts, planTexts });
   assert.equal(wrongNumber.verdict, 'block');
   assert.deepEqual(wrongNumber.invented, ['4 plugins']);
-  // Answers never support past experience, whatever they state.
   const past = verifyFacts(letter('I published 3 plugins.'), { ...opts, planTexts: ['I published 3 plugins.'] });
   assert.equal(past.verdict, 'block');
   assert.deepEqual(past.invented, ['3 plugins']);
@@ -301,11 +260,8 @@ test('a hyphenated digit-word count reads as the words a source writes', (t) => 
   assert.equal(verifyFacts('<p>Ran 2 week sprints.</p>', opts).verdict, 'pass');
 });
 
-// --- Review round two: the noun, not the word that trails it ---
-
 test('a trailing adverb is not the counted noun', (t) => {
-  // "Shipped 25 plugins successfully" reads [plugins, successfully]: the
-  // adverb is not what was counted, so the truthful target is not blocked on it.
+  // The trailing adverb is not what was counted.
   const opts = fileSources(t, {
     'cv.md': '# Jane Doe\n\n- Shipped 25 plugins successfully.\n- Led a team of 25 developers.\n',
   });
@@ -316,11 +272,7 @@ test('a trailing adverb is not the counted noun', (t) => {
 });
 
 test('a trailing participle is stepped over, not taken as a shared noun', (t) => {
-  // "25 dashboards built" and "25 scripts built" both end in "built". The
-  // participle is not a countable noun candidate: the counted nouns differ
-  // (dashboard vs script), so the two counts are not compared — a note, not
-  // a block on the shared word "built". The same noun with another number
-  // still blocks.
+  // A shared participle ("built") is not a shared noun.
   const opts = fileSources(t, {
     'cv.md': '# Jane Doe\n\n- Shipped 25 dashboards built.\n- Led a team of 25 developers.\n',
   });
@@ -334,9 +286,6 @@ test('a trailing participle is stepped over, not taken as a shared noun', (t) =>
 });
 
 test('singular and plural are the same word when a phrase is brought into comparison', (t) => {
-  // "Built 1 plugin" and "Built 33 plugins" are the same phrase; with the
-  // comparison keyed on raw words they shared none, so the inflated count was
-  // never compared.
   const opts = fileSources(t, {
     'cv.md': '# Jane Doe\n\n- Built 1 plugin.\n- Led a team of 25 developers.\n',
   });
@@ -346,9 +295,7 @@ test('singular and plural are the same word when a phrase is brought into compar
 });
 
 test('a forward marker licenses only the counts that come after it', (t) => {
-  // clauseBounds() does not split at a bare "and", so "I published 3 plugins
-  // and will publish more" is one clause and the later "will" made the whole
-  // clause a plan. The marker has to precede the count it is read for.
+  // A bare "and" does not split a clause, so a plan marker counts only when it stands before the count.
   const opts = fileSources(t, {
     'cv.md': '# Jane Doe\n\n- Published 25 plugins.\n- Led a team of 25 developers.\n',
   });
@@ -360,8 +307,7 @@ test('a forward marker licenses only the counts that come after it', (t) => {
 });
 
 test('a colon label is not a ratio: Published: 33 plugins still blocks', (t) => {
-  // The ratio exemption used to fire on any ": " before the number, so the
-  // colon of a label dropped the count before comparison.
+  // The colon of a label is not a ratio.
   const opts = fileSources(t, {
     'cv.md': '# Jane Doe\n\n- Published 25 plugins.\n- Led a team of 25 developers.\n',
   });
@@ -372,9 +318,7 @@ test('a colon label is not a ratio: Published: 33 plugins still blocks', (t) => 
 });
 
 test('a numeric range keeps its count: 10-15 warehouses is read as 15 warehouses', (t) => {
-  // The version exemption fired on any dash, so the second number of a range
-  // was dropped too. A hyphen after a LETTER is a version name (GPT-4); after
-  // a digit it is a range.
+  // A hyphen after a letter is a version name (GPT-4); after a digit it is a range.
   const opts = fileSources(t, { 'cv.md': '# Jane Doe\n\n- Ran campaigns using Salesforce.\n' });
   assert.deepEqual(unreadCountClaims('Led 10-15 warehouses.').map(({ claim }) => claim), ['15 warehouses']);
   const r = verifyFacts('<p>Led 10-15 warehouses using Salesforce.</p>', opts);
@@ -383,8 +327,6 @@ test('a numeric range keeps its count: 10-15 warehouses is read as 15 warehouses
 });
 
 test('a scope count is compared when a source counts the same noun', (t) => {
-  // "over" no longer exempts the count outright: with a source that counts
-  // plugins the number is compared (and a different one blocks).
   const opts = fileSources(t, {
     'cv.md': '# Jane Doe\n\n- Published 25 plugins.\n- Led a team of 25 developers.\n',
   });
@@ -395,9 +337,7 @@ test('a scope count is compared when a source counts the same noun', (t) => {
 });
 
 test('a quantity word is not a scope phrase: over 40 warehouses is noted, across 3 regions is not', (t) => {
-  // "over" and "to" state a quantity ("over 40 warehouses", "up to 40
-  // warehouses"), not a location the sources could not compare: the note must
-  // see them. "across 3 regions" keeps the scope exemption.
+  // "over" and "up to" state a quantity, unlike the scope in "across 3 regions".
   const opts = fileSources(t, { 'cv.md': '# Jane Doe\n\n- Ran campaigns using Salesforce.\n' });
   const over = verifyFacts('<p>Operated over 40 warehouses using Salesforce.</p>', opts);
   assert.equal(over.verdict, 'warn');

@@ -1,12 +1,5 @@
-// tests/providers/retry-policy.test.mjs — a verdict about a host is not a
-// transient failure.
-//
-// The blocked-address guard raises an error with no HTTP status, so the retry
-// predicate fell through to its "network error" case and retried it. Every
-// blocked host then cost three attempts and ~1.7 s of backoff in a sweep that
-// touches dozens of boards, and logged a storm of identical failures.
-//
-// Run:  node --test tests/providers/retry-policy.test.mjs
+// A blocked address has no HTTP status, but it is no transient fault and is not retried.
+// Run: node --test tests/providers/retry-policy.test.mjs
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -26,9 +19,7 @@ test('a blocked address is not retried', () => {
 });
 
 test('a blocked address the connector wrapped is not retried either', () => {
-  // The common path: a hostname resolves to a private address, the guarded
-  // resolver refuses, and fetch rejects with its own error whose `cause` is the
-  // verdict. Reading only the top level left this one retrying.
+  // fetch wraps the verdict of the resolver in `cause`.
   const wrapped = Object.assign(new TypeError('fetch failed'), {
     cause: blockedAddressError('metadata.example', '169.254.169.254'),
   });
@@ -37,7 +28,6 @@ test('a blocked address the connector wrapped is not retried either', () => {
 });
 
 test('a genuine network error still is retried', () => {
-  // The control: the new branch must not swallow the ambiguous case it joined.
   assert.equal(isRetryableError(Object.assign(new Error('socket hang up'), { code: 'ECONNRESET' })), true);
   assert.equal(isRetryableError(new Error('fetch failed')), true);
 });

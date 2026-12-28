@@ -1,14 +1,4 @@
-/**
- * tests/reply-matcher-negated-invite.test.mjs — classifyReply() must not
- * suggest Interview for a reply that refuses the interview ("we have decided
- * not to invite you to interview") or puts it off to a future role. Its keyword
- * list matched "invite you to interview" inside the refusal, so reply-watch
- * proposed moving a rejected application to Interview. It reads refusals through
- * engine/lib/invite-evidence.mjs, and its French invitation patterns honour a French
- * refusal.
- *
- * Run: node tests/test-all.mjs --only reply-matcher-negated-invite
- */
+// classifyReply() must not suggest Interview for a reply that refuses the interview or puts it off.
 
 import { classifyReply } from '../engine/reply-matcher.mjs';
 import { pass, fail } from './helpers.mjs';
@@ -28,8 +18,6 @@ function expectInterview(label, cand) {
   if (r.suggestedTrackerUpdate === 'Interview') pass(label);
   else fail(`${label}: got ${r.type} / ${r.suggestedTrackerUpdate} (${r.evidence.join(', ')})`);
 }
-
-// ── Refusals ───────────────────────────────────────────────────────────
 
 expectNotInterview('a negated "invite you to interview" is not an Interview', {
   body_snippet: 'Thank you for your interest. We regret to inform you that we have decided not to invite you to interview for this role.',
@@ -58,8 +46,6 @@ expectNotInterview('an invite put off to a future role is not an Interview', {
   else fail(`a refused action keyword does not make the reply a Need Action: got ${r.type} (${r.evidence.join(', ')})`);
 }
 
-// ── Invitations still read as invitations ──────────────────────────────
-
 expectInterview('a refusal in the subject does not run on into an invitation in the body', {
   subject: 'We cannot invite you onsite',
   body_snippet: 'Video interview link to follow.',
@@ -87,8 +73,6 @@ expectInterview('a request to pick an interview time still suggests Interview', 
   subject: 'Please pick a time to schedule our interview',
   body_snippet: '',
 });
-
-// ── French ─────────────────────────────────────────────────────
 
 expectNotInterview('a refused French invitation is not an Interview', {
   body_snippet: 'Après examen, nous ne pouvons pas vous proposer un entretien pour ce poste.',
@@ -147,7 +131,6 @@ expectInterview('a French invitation for next week is an Interview', {
   body_snippet: 'Nous aimerions vous proposer un entretien la semaine prochaine.',
 });
 
-// French refusals in other common shapes.
 for (const [label, body] of [
   ['a short aside after the French negation', 'Nous ne pouvons pas, nous le regrettons, vous proposer un entretien.'],
   ['a contrast word right after "pas"', 'Nous ne pouvons pas toutefois vous proposer un entretien.'],
@@ -161,7 +144,6 @@ for (const [label, body] of [
   expectNotInterview(`French refusal: ${label}`, { body_snippet: body });
 }
 
-// French invitations next to a refusal or a later cue that is not about them.
 for (const [label, body] of [
   ['a comma clause with another subject', "Nous ne pouvons pas vous rencontrer lundi, l'équipe souhaite vous rencontrer mardi."],
   ['"aucune" earlier in the sentence', "Nous n'avons aucune disponibilité lundi et souhaitons vous rencontrer mardi."],
@@ -172,7 +154,7 @@ for (const [label, body] of [
   expectInterview(`French invitation: ${label}`, { body_snippet: body });
 }
 
-// One long French sentence of refusals stays linear (it was quadratic).
+// These two long sentences guard against quadratic time.
 {
   const started = Date.now();
   classifyReply({ from: FROM, subject: 'Votre candidature', body_snippet: 'nous ne pouvons pas vous rencontrer '.repeat(1600) });
@@ -181,7 +163,6 @@ for (const [label, body] of [
   else fail(`a 57 KB French sentence of refusals took ${ms} ms`);
 }
 
-// So does one long sentence of live invitations (it was quadratic once).
 {
   const started = Date.now();
   classifyReply({ from: FROM, subject: 'Votre candidature', body_snippet: `Bonjour, ${'vous rencontrer '.repeat(6000)}` });
@@ -190,7 +171,6 @@ for (const [label, body] of [
   else fail(`a 90 KB French sentence of invitations took ${ms} ms`);
 }
 
-// A refusal has to govern the invitation; one elsewhere in the sentence does not.
 for (const [label, body] of [
   ['"et vous proposons" after a refused visit', 'Nous ne pourrons pas vous recevoir dans nos locaux et vous proposons donc un entretien en visio.'],
   ['a colon after a refusal', 'Nous ne pouvons plus attendre : nous souhaitons vous rencontrer rapidement.'],
@@ -219,7 +199,6 @@ for (const [label, body] of [
   expectNotInterview(`French refusal: ${label}`, { body_snippet: body });
 }
 
-// A question in the subject still counts when the body refuses one slot.
 expectInterview('French subject question beside a refused slot', {
   subject: 'Entretien reporté - seriez-vous disponible jeudi ?',
   body_snippet: 'Bonjour, nous ne pourrons pas vous rencontrer lundi comme prévu. Merci de nous indiquer vos disponibilités.',
@@ -234,7 +213,6 @@ expectNotInterview('French kept "Re:" question subject over a refusal', {
   body_snippet: 'Bonjour, finalement nous ne sommes plus en mesure de vous proposer un entretien.',
 });
 
-// A receipt that describes the process in the present tense stays a receipt.
 for (const body of [
   'Votre candidature a bien été enregistrée. Après une première sélection, nous vous proposons un échange téléphonique avec un recruteur.',
   'Merci pour votre candidature. Après étude de votre dossier, nous vous proposons un entretien dans le cas où votre profil serait retenu.',
@@ -244,8 +222,7 @@ for (const body of [
   expectNotInterview(`a French receipt describing the process is not an Interview: ${body.slice(0, 50)}…`, { body_snippet: body });
 }
 
-// A condition later in the same clause still governs a French invitation,
-// however far it is from the match.
+// A later condition in the same clause governs a French invitation, however far.
 {
   const body = `Nous avons bien reçu votre candidature. Nous vous contacterons pour organiser un entretien ${'avec notre équipe et votre futur responsable '.repeat(10)}si votre profil correspond.`;
   expectNotInterview('French invitation under a condition far on in its clause', { from: 'rh@acme.fr', subject: 'Votre candidature', body_snippet: body });
@@ -256,14 +233,12 @@ expectNotInterview('French refusal: a format phrase after a refused "rencontrer"
   body_snippet: 'Nous ne pouvons pas vous rencontrer en entretien téléphonique.',
 });
 
-// A body that negates an action word does not drop the subject's request.
 {
   const r = classifyReply({ from: FROM, subject: 'Please complete the assessment', body_snippet: 'There is no deadline for this task.' });
   if (r.type === 'Need Action') pass('"no deadline" keeps the subject\'s assessment request');
   else fail(`"no deadline" keeps the subject's assessment request: got ${r.type} / ${r.suggestedTrackerUpdate}`);
 }
 
-// A caller's interview signal outranks French receipt wording.
 {
   const r = classifyReply({ from: 'rh@acme.fr', subject: 'Votre candidature', signal: 'interview_invite',
     body_snippet: 'Votre candidature a bien été enregistrée. Nous ne pouvons pas vous rencontrer.' });
@@ -271,7 +246,6 @@ expectNotInterview('French refusal: a format phrase after a refused "rencontrer"
   else fail(`an interview_invite signal outranks a French receipt: got ${r.type} / ${r.suggestedTrackerUpdate}`);
 }
 
-// A new slot after a refused one counts before the receipt and action checks.
 expectInterview('French new slot after a receipt opener', {
   from: 'rh@acme.fr', subject: 'Votre candidature',
   body_snippet: 'Votre candidature a bien été enregistrée. Nous ne pourrons pas vous rencontrer lundi. Nous vous proposons un entretien mardi.',
@@ -281,7 +255,6 @@ expectInterview('French new slot beside a request', {
   body_snippet: 'Nous ne pourrons pas vous rencontrer lundi. Nous vous proposons un entretien mardi. Merci de compléter ce formulaire.',
 });
 
-// A refusal ends before "and" + a wish with the same subject, and at "until".
 expectInterview('a refused office visit beside "and would like to invite you to a video interview"', {
   body_snippet: 'We cannot invite you to our office and would like to invite you to a video interview.',
 });
@@ -293,7 +266,6 @@ expectInterview('a refused office visit beside "and would like to extend an invi
   if (r.type === 'Need Action') pass('"until you complete the assessment" is still a request');
   else fail(`"until you complete the assessment" is still a request: got ${r.type} / ${r.suggestedTrackerUpdate}`);
 }
-// A prerequisite that names a screen keeps its request; the screen is not an invitation.
 {
   const r = classifyReply({ from: FROM, subject: 'Your application', body_snippet: 'We cannot schedule an interview until you complete the assessment for the phone screen.' });
   if (r.type === 'Need Action' && r.suggestedTrackerUpdate !== 'Interview') pass('"until you complete the assessment for the phone screen" is still a request, not an Interview');
@@ -302,8 +274,6 @@ expectInterview('a refused office visit beside "and would like to extend an invi
 for (const body of [
   'We cannot invite you to our office and will not schedule an interview.',
   'We have decided not to invite you to interview and will keep your details on file.',
-  // A wish that cancels, or a prerequisite about an interview or a meeting,
-  // stays in the refusal with its date.
   'We cannot invite you to our office and would like to cancel your phone screen.',
   'We cannot invite you to interview until we have reviewed your phone screen.',
   'We cannot invite you to interview until after our internal meeting on 12 January 2027 at 10:00.',
@@ -311,7 +281,6 @@ for (const body of [
   expectNotInterview(`a refusal that runs on to the end of its clause: ${body.slice(0, 50)}…`, { body_snippet: body });
 }
 
-// "Extend" and "offer" end a refusal only with an invitation or a meeting.
 for (const wish of ['extend our apologies for cancelling your phone screen', 'offer our apologies for cancelling your phone screen', 'offer you feedback on your phone screen', 'extend our sincere thanks for your phone screen', 'offer you detailed phone screen feedback', 'have your phone screen cancelled']) {
   expectNotInterview(`a refusal with "and would like to ${wish}"`, {
     body_snippet: `We cannot invite you to our office and would like to ${wish}.`,
@@ -322,8 +291,7 @@ for (const wish of ['extend a formal invitation to a video interview', 'offer yo
     body_snippet: `We cannot invite you to our office and would like to ${wish}.`,
   });
 }
-// A prerequisite the employer still has to work on asks for nothing; one that
-// waits on the candidate is still a request.
+// A prerequisite on the employer asks for nothing; one that waits on the candidate is still a request.
 for (const [until, action] of [
   ['we have reviewed your assessment for the phone screen', false],
   ['we\u2019ve reviewed your assessment', false],
@@ -350,7 +318,6 @@ for (const [until, action] of [
   else fail(`"until ${until}": got ${r.type} / ${r.suggestedTrackerUpdate}`);
 }
 
-// A French refusal drops a kept English subject from the English reading too.
 for (const from of ['jobs@acme.example', 'Marie Dupont <marie@acme.example>']) {
   expectNotInterview(`French refusal under a kept "Re: Interview invitation" (from ${from})`, {
     from, subject: 'Re: Interview invitation', body_snippet: 'Nous ne pouvons pas vous rencontrer.',
@@ -360,16 +327,12 @@ expectNotInterview('a meeting prerequisite under a kept "Re: Interview invitatio
   subject: 'Re: Interview invitation',
   body_snippet: 'We cannot invite you to interview until after our internal meeting on 12 January 2027 at 10:00.',
 });
-// ...but a caller's interview signal keeps the subject, and the English receipt
-// wording does not turn it into an Auto-confirmation.
 {
   const r = classifyReply({ from: 'Marie Dupont <marie@acme.example>', subject: 'Re: Interview invitation', signal: 'interview_invite',
     body_snippet: 'Thank you for applying. Nous ne pouvons pas vous rencontrer.' });
   if (r.suggestedTrackerUpdate === 'Interview') pass('an interview_invite signal outranks a French refusal after an English receipt');
   else fail(`an interview_invite signal outranks a French refusal after an English receipt: got ${r.type} / ${r.suggestedTrackerUpdate}`);
 }
-// The signal outranks English receipt wording too, as it does French; without
-// the signal the receipt is still an Auto-confirmation.
 {
   const withSignal = classifyReply({ from: FROM, subject: 'Your application', signal: 'interview_invite', body_snippet: 'Thank you for applying.' });
   const without = classifyReply({ from: FROM, subject: 'Your application', body_snippet: 'Thank you for applying.' });
@@ -377,9 +340,7 @@ expectNotInterview('a meeting prerequisite under a kept "Re: Interview invitatio
   else fail(`interview_invite signal over an English receipt: ${withSignal.type} / ${withSignal.suggestedTrackerUpdate}; without the signal ${without.type}`);
 }
 
-// ── A refusal in every wording ─────────────────────────────────────────
-// A negation before the phrase with only the words a refusal puts between them, an invite put off to a
-// future role, and a wish or a prerequisite that stays inside the refusal.
+// A refusal in every wording.
 for (const text of [
   'We regret to inform you that we have decided not to invite you to interview for this role.',
   'We are unable to invite you to interview at this time.',
@@ -422,8 +383,7 @@ for (const text of [
   'We cannot invite you to interview until we have reviewed your phone screen.',
 ]) expectNotInterview(`refusal: ${text}`, { body_snippet: text });
 
-// The time in an email counts only outside every refusal and only when it belongs to the interview. The days
-// are a few days ahead, because times are read near the date of the email.
+// A time counts only outside every refusal. The days are close ahead: times are read near the email's date.
 const dayAhead = (days) => {
   const day = new Date(Date.now() + days * 864e5);
   return `${String(day.getDate()).padStart(2, '0')}.${String(day.getMonth() + 1).padStart(2, '0')}.${day.getFullYear()}`;

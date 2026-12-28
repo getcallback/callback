@@ -1,7 +1,6 @@
 /**
- * Which Claude sign-in Callback uses. The accounts the user added are kept in
- * data/claude-accounts.json as { active: "<config dir>", accounts: [{ dir, email }] }.
- * No file means the CLI's own default sign-in. The demo sets `shown_as`, so a screenshot never shows a real address.
+ * Which Claude sign-in Callback uses. The accounts the user added are in data/claude-accounts.json as { active: "<config dir>", accounts: [{ dir, email }] }. No file means the CLI's own default sign-in.
+ * The demo sets `shown_as`, so a screenshot never shows a real address.
  */
 import { execFile } from 'node:child_process';
 import { existsSync, readdirSync, realpathSync, rmSync } from 'node:fs';
@@ -65,9 +64,8 @@ export function byHand(bin, dir = null) {
 }
 
 /**
- * The folders Claude Code can be in besides the ones in PATH: a program started at login gets a short PATH, and a copy
- * that is missed here would be installed a second time. Anthropic's installer, npm in each place it keeps global programs
- * (beside the Node that runs this, or a folder of its own, or one for each Node of nvm), and the other package managers.
+ * The folders Claude Code can be in besides the ones in PATH: a program started at login gets a short PATH, and a copy that is missed here would be installed a second time.
+ * Anthropic's installer, npm in each place it keeps global programs (beside the Node that runs this, a folder of its own, or one for each Node of nvm), and the other package managers.
  */
 export function claudeFolders(home = homedir()) {
   if (WIN) {
@@ -84,9 +82,8 @@ export function claudeFolders(home = homedir()) {
 }
 
 /**
- * Environment for a `claude` child process. An exported CLAUDE_CONFIG_DIR wins over the saved choice.
- * What an employer or another project set in the shell would win over the plan they signed in with: a key bills them for
- * every call, and an address or a cloud of the employer's would be sent their CV.
+ * Environment for a `claude` child process. An exported CLAUDE_CONFIG_DIR wins over the saved choice. What an employer or another project set in the shell would win over the plan
+ * they signed in with: a key bills them for every call, and an address or a cloud of the employer's would be sent their CV.
  */
 export function claudeEnv(from = process.env, root) {
   let env = Object.fromEntries(Object.entries(from).filter(([name]) => !/^(?:ANTHROPIC_|CLAUDE_CODE_USE_)/i.test(name)));

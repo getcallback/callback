@@ -1,47 +1,18 @@
 // @ts-check
-// Same-origin / loopback guard for the local dashboard's API surface.
+// The request guard of the local dashboard, behind src/proxy.ts. Its /api routes start programs and read and write the
+// person's files, so a route that answers anyone lets a stranger run code here. Two ways in:
 //
-// The dashboard is local-first: its /api routes spawn child processes and read
-// and write the user's files. A route that answers an unauthenticated request
-// is therefore a remote-code-execution primitive, reachable two ways:
+//   F1, through the browser: any page the person visits can POST to http://localhost:3000/api/... A page can also point
+//       its own domain at 127.0.0.1 (DNS rebinding) and read the dashboard as same-origin, so the page routes are gated
+//       too. A loopback bind does not stop that. The Host filter does: the request still carries the attacker's domain.
+//   F2, over the network: a server bound to every interface answers anyone. Nothing here can stop that, because a direct
+//       client can spell `Host: localhost`. Only the bind can: see bind-host.mjs.
 //
-//   F1 — drive-by: any web page the user visits can POST to
-//        http://localhost:3000/api/... in the background (classic CSRF).
-//   F2 — LAN: a server bound to every interface answers anyone on the same
-//        network directly — no browser, no user, no page visit involved.
+// Origin layer: trust Sec-Fetch-Site, else compare Origin with Host. An origin named in CALLBACK_ALLOWED_ORIGINS passes
+// anyway, because a page cannot forge Origin and a browser extension is always "cross-site".
+// Host filter: loopback always, plus the hosts named in CALLBACK_WEB_ALLOWED_HOSTS.
 //
-// F1 covers more than the API. A page that re-resolves its own domain to
-// 127.0.0.1 (DNS rebinding) reaches the dashboard from the user's own browser as
-// same-origin, so the page routes — which render the CV, pipeline and reports —
-// are as sensitive as /api and are gated too; see src/proxy.ts's matcher. A
-// loopback bind does not close that, because the browser making the request is
-// already on the machine. What closes it is the Host filter below: the rebound
-// request still carries the attacker's domain in Host.
-//
-// This module is the pure decision logic behind `src/proxy.ts` (Next 16's
-// name for its middleware). It is kept free of node/next
-// imports so it runs on the edge runtime and is unit testable in isolation.
-//
-//   Origin layer (F1): trust Sec-Fetch-Site when the browser sends it, fall
-//     back to comparing Origin against Host for older/non-browser clients.
-//     An opt-in allowlist of extra origins (CALLBACK_ALLOWED_ORIGINS, empty
-//     by default) passes this layer regardless of Sec-Fetch-Site: the browser
-//     sets Origin itself and a page cannot forge it, so naming an origin is as
-//     sound a signal as same-origin is. That is what a local companion client
-//     needs — a browser extension speaks from a chrome-extension:// origin,
-//     which is always "cross-site" to Fetch Metadata and so blocked outright.
-//   Host filter: answer only for loopback OR a host that was opted in via
-//     CALLBACK_WEB_ALLOWED_HOSTS. Note the loopback half is unconditional and
-//     is NOT derived from that variable.
-//
-// Nothing here closes F2, and nothing here can: Host is chosen by the client,
-// so a direct LAN request spelling `Host: localhost` satisfies the filter above.
-// Only the interface the server listens on decides who can open the connection
-// at all — see bind-host.mjs, which reads the same env value through the same
-// parseAllowedHosts so the two cannot disagree about what is exposed. The
-// division is by attacker, not by route: the bind answers callers who connect
-// directly, this module answers callers who arrive through a browser the user
-// already trusts.
+// No node or next imports: this runs on the edge runtime.
 
 /**
  * Canonicalize a bare IPv6 literal to RFC 5952 compressed lowercase form.
@@ -52,12 +23,8 @@ function canonicalizeHostLiteral(raw) {
   if (!raw || !raw.includes(":")) return raw;
   try {
     const parsed = new URL(`http://[${raw}]`).hostname;
-    // Only a bare literal may be canonicalized. The parser answers with a
-    // bracketed host just when the whole input was one: given
-    // "::1]@nas.local/" it reads the prefix as credentials and hands back
-    // "nas.local", a host this guard would then trust as if it had been
-    // validated. Anything else comes back exactly as written, so it fails the
-    // host check it was always meant to fail.
+    // Only a bare literal comes back in brackets. "::1]@nas.local/" is read as credentials and gives "nas.local", a
+    // host this guard would then trust, so anything else is returned as written and fails the host check.
     if (!parsed.startsWith("[") || !parsed.endsWith("]")) return raw;
     return parsed.slice(1, -1);
   } catch {
@@ -66,8 +33,7 @@ function canonicalizeHostLiteral(raw) {
 }
 
 /**
- * Lowercase a Host/authority, drop the port, unwrap and canonicalize an IPv6
- * literal.
+ * Lowercase a Host, drop the port, unwrap and canonicalize an IPv6 literal.
  *
  * @param {string | null | undefined} hostHeader
  * @returns {string}
@@ -78,9 +44,7 @@ export function normalizeHost(hostHeader) {
   if (host.startsWith("[")) {
     const end = host.indexOf("]");
     if (end === -1) return canonicalizeHostLiteral(host.slice(1));
-    // Only a port may follow the bracket. "[::1]@nas.local" is not a host, and
-    // reading the literal out of it would answer loopback for a value that was
-    // never one.
+    // Only a port may follow the bracket: "[::1]@nas.local" must not read as loopback.
     const rest = host.slice(end + 1);
     if (rest && !/^:\d*$/.test(rest)) return host;
     return canonicalizeHostLiteral(host.slice(1, end));
@@ -105,14 +69,8 @@ export function isLoopbackHost(host) {
 }
 
 /**
- * An origin in the one spelling the allowlist compares on.
- *
- * Lowercased, stripped of trailing slashes, and — for http(s) — of a port that
- * is the scheme's default, which a person can write in the allowlist and the
- * browser never sends: http://localhost:80 sets `Origin: http://localhost`.
- *
- * Anything the URL parser refuses falls back to the plain string form, so an
- * unparseable entry still matches itself rather than vanishing from the list.
+ * An origin in the one spelling the allowlist compares on: lower case, no trailing slash, no default port (the browser
+ * sends `http://localhost` for http://localhost:80). What the URL parser refuses stays as the plain string.
  *
  * @param {string | null | undefined} origin
  * @returns {string}
@@ -127,16 +85,12 @@ export function normalizeOrigin(origin) {
   } catch {
     return plain;
   }
-  // url.host drops a port that is the scheme's default, which is the whole
-  // point here; scheme and host are also all an origin is, so a stray path or
-  // query in a hand-written entry cannot smuggle itself into the comparison.
+  // url.host drops the default port. Scheme and host are all an origin is, so a stray path or query stays out.
   return url.host ? `${url.protocol}//${url.host}` : plain;
 }
 
 /**
- * Parse the origin allowlist ("chrome-extension://abc, http://localhost:3000")
- * into a Set. Unset or blank means an empty Set: no extra origin is trusted
- * unless the user names it, so the guard's default behaviour is unchanged.
+ * Parse the origin allowlist ("chrome-extension://abc, http://localhost:3000") into a Set.
  *
  * @param {string | undefined} envValue
  * @returns {Set<string>}
@@ -173,7 +127,7 @@ function block(reason) {
 }
 
 /**
- * Decide whether an /api request may proceed.
+ * Decide whether a request may proceed.
  * @param {object} req
  * @param {string|null} req.secFetchSite  Sec-Fetch-Site header, if any
  * @param {string|null} req.origin        Origin header, if any
@@ -183,8 +137,7 @@ function block(reason) {
  * @returns {{ok: true} | {ok: false, status: number, reason: string}}
  */
 export function checkRequest({ secFetchSite, origin, host, allowedHosts, allowedOrigins }) {
-  // Host filter (see header — NOT the LAN control): loopback, or an opted-in
-  // host. A direct client picks its own Host, so this cannot be what closes F2.
+  // Host filter. A direct client picks its own Host, so this does not stop F2.
   const normalizedHost = normalizeHost(host);
   if (!normalizedHost) return block("missing Host header");
   const hostAllowed = isLoopbackHost(normalizedHost) || (allowedHosts && allowedHosts.has(normalizedHost));
@@ -194,26 +147,19 @@ export function checkRequest({ secFetchSite, origin, host, allowedHosts, allowed
     );
   }
 
-  // Origin layer (F1), allowlist: an explicitly named origin passes before
-  // Fetch Metadata is consulted, because a legitimate non-page client is
-  // always "cross-site" to the browser. "null" is an opaque origin (sandboxed
-  // iframe, data: URL), never a real client, so it can never be allowlisted.
+  // A named origin passes before Fetch Metadata, which always calls an extension "cross-site". "null" is an opaque
+  // origin (sandboxed iframe, data: URL), never a real client.
   if (origin != null && origin !== "null" && allowedOrigins && allowedOrigins.size > 0) {
     if (allowedOrigins.has(normalizeOrigin(origin))) return { ok: true };
   }
 
-  // Origin layer (F1), primary: the Fetch Metadata signal, when present.
-  //   same-origin — the app's own fetch()          → allow
-  //   none         — a direct navigation/bookmark   → allow (not attacker-forgeable)
-  //   same-site / cross-site — another origin        → block
+  // "none" is a direct navigation or a bookmark, which a page cannot forge.
   if (secFetchSite) {
     if (secFetchSite === "same-origin" || secFetchSite === "none") return { ok: true };
     return block(`cross-origin request refused (Sec-Fetch-Site: ${secFetchSite})`);
   }
 
-  // Origin layer, fallback: no Fetch Metadata (old browser / non-browser).
-  // If an Origin is present it must match Host; absent Origin (curl, server
-  // fetch) cannot be a browser CSRF, so allow it.
+  // No Fetch Metadata: an old browser, or no browser. Without an Origin (curl) it cannot be a page of another site.
   if (origin == null) return { ok: true };
   let originHost;
   try {

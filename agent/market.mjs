@@ -1,7 +1,4 @@
-/**
- * How hiring works where they look for work, in the engine's own words. The set is
- * the one `language.modes_dir` names in their profile, or else the English one for the country they live in.
- */
+/** How hiring works where they look for work, in the engine's own words. The set is the one `language.modes_dir` names in their profile, or else the English one for the country they live in. */
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { resolveEvalModeFiles } from '../engine/lib/eval-mode-files.mjs';

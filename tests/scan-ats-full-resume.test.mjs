@@ -1,5 +1,3 @@
-// tests/scan-ats-full-resume.test.mjs — parallelEach resume-index tracking,
-// withTimeout watchdog, and (Task 3) checkpoint compatibility rules.
 import { join } from 'path';
 import { pathToFileURL } from 'url';
 import { pass, fail, ROOT } from './helpers.mjs';
@@ -9,14 +7,12 @@ console.log('\nscan-ats-full — resume machinery');
 const mod = await import(pathToFileURL(join(ROOT, 'engine/scan-ats-full.mjs')).href);
 const { parallelEach, withTimeout, datasetFingerprint } = mod;
 
-// withTimeout: passes a fast promise through untouched.
 {
   const v = await withTimeout(Promise.resolve(42), 1_000, 'fast');
   if (v === 42) pass('withTimeout passes fast resolution through');
   else fail(`withTimeout returned ${v}`);
 }
 
-// withTimeout: rejects a hung promise with a labeled error.
 {
   try {
     await withTimeout(new Promise(() => {}), 100, 'acme/board');
@@ -27,7 +23,6 @@ const { parallelEach, withTimeout, datasetFingerprint } = mod;
   }
 }
 
-// formatRate: a fractional rate stays visible in the Host pacing summary line.
 {
   const got = [360, 45, 9.99, 0.5, 0.01, 0.0125].map(mod.formatRate);
   const want = ['360', '45', '10', '0.5', '0.01', '0.013'];
@@ -35,8 +30,7 @@ const { parallelEach, withTimeout, datasetFingerprint } = mod;
   else fail(`formatRate gave ${JSON.stringify(got)}`);
 }
 
-// withTimeout: time reported through extraMs moves the deadline out, so a
-// board's host-pacing wait does not use up its budget.
+// Time reported through extraMs, such as host pacing, does not use up the budget.
 {
   let extra = 0;
   const started = Date.now();
@@ -51,7 +45,6 @@ const { parallelEach, withTimeout, datasetFingerprint } = mod;
   }
 }
 
-// withTimeout: extraMs still ends in a timeout once the extended deadline passes.
 {
   let aborted = false;
   const started = Date.now();
@@ -65,30 +58,18 @@ const { parallelEach, withTimeout, datasetFingerprint } = mod;
   }
 }
 
-// withTimeout: a loser that rejects AFTER the race is over must not surface as
-// an unhandled rejection — Node terminates the process on those, so the
-// watchdog meant to cost one company would take down the whole sweep.
-//
-// This passes against the current implementation and is meant to: Promise.race
-// attaches a rejection handler to every participant (ECMA-262 PerformPromiseRace),
-// so the losers cannot leak. It is a regression guard for a future refactor that
-// replaces the race with a hand-rolled then-chain, where they could.
-//
-// The control arm is load-bearing. Without it, a listener that silently stopped
-// working would make the real assertion pass vacuously — the failure mode that
-// makes "no event fired" a weak signal on its own.
+// A loser that rejects after the race must not be an unhandled rejection, which ends the process. Promise.race
+// handles this; the guard is for a hand rolled replacement. The control shows the listener works.
 {
   const seen = [];
   const onUnhandled = (err) => seen.push(err.message);
   process.on('unhandledRejection', onUnhandled);
   const settle = () => new Promise((r) => setTimeout(r, 160));
 
-  // CONTROL: a genuinely orphaned rejection. Detection must see this one.
   { new Promise((_, reject) => setTimeout(() => reject(new Error('ORPHAN')), 20)); }
   await settle();
   const controlFired = seen.includes('ORPHAN');
 
-  // SUBJECT: the timeout wins, then the loser rejects well afterwards.
   seen.length = 0;
   const late = new Promise((_, reject) => setTimeout(() => reject(new Error('LATE_LOSER')), 40));
   try {
@@ -105,9 +86,7 @@ const { parallelEach, withTimeout, datasetFingerprint } = mod;
   else fail(`losing promise leaked an unhandled rejection: ${seen.join(', ')}`);
 }
 
-// parallelEach: resumeAt is the lowest UNFINISHED index — a slow early item
-// holds resumeAt down even while later items complete (resuming at plain
-// `done` count would skip the slow item's work).
+// resumeAt is the lowest unfinished index. The number done would skip the work of the slow item.
 {
   let release;
   const gate = new Promise((r) => { release = r; });
@@ -131,7 +110,6 @@ const { parallelEach, withTimeout, datasetFingerprint } = mod;
   else fail(`final event ${JSON.stringify(last)}`);
 }
 
-// ── Checkpoint compatibility rules (Task 3) ─────────────────────────
 const { loadCheckpoint, checkpointMismatch } = mod;
 
 {
@@ -155,8 +133,6 @@ const { loadCheckpoint, checkpointMismatch } = mod;
   if (checkpointMismatch(null, opts) === 'missing checkpoint') pass('checkpointMismatch reports missing checkpoint');
   else fail(`null checkpoint mismatch: ${checkpointMismatch(null, opts)}`);
 
-  // Edge cases for checkpointMismatch:
-  // 1. Added ATS sources
   const addedMismatch = checkpointMismatch(cp, { ...opts, ats: ['lever', 'ashby', 'greenhouse'] });
   if (addedMismatch && addedMismatch.includes('added: ashby, greenhouse') && !addedMismatch.includes('removed:')) {
     pass('checkpointMismatch names added ATS sources');
@@ -164,7 +140,6 @@ const { loadCheckpoint, checkpointMismatch } = mod;
     fail(`added mismatch unexpected: ${addedMismatch}`);
   }
 
-  // 2. Removed ATS sources
   const cpMulti = { ...cp, ats: ['lever', 'ashby'] };
   const removedMismatch = checkpointMismatch(cpMulti, opts);
   if (removedMismatch && removedMismatch.includes('removed: ashby') && !removedMismatch.includes('added:')) {
@@ -173,7 +148,6 @@ const { loadCheckpoint, checkpointMismatch } = mod;
     fail(`removed mismatch unexpected: ${removedMismatch}`);
   }
 
-  // 3. Both added and removed ATS sources
   const bothMismatch = checkpointMismatch(cpMulti, { ...opts, ats: ['lever', 'greenhouse'] });
   if (bothMismatch && bothMismatch.includes('added: greenhouse') && bothMismatch.includes('removed: ashby')) {
     pass('checkpointMismatch names both added and removed ATS sources');
@@ -181,7 +155,6 @@ const { loadCheckpoint, checkpointMismatch } = mod;
     fail(`both mismatch unexpected: ${bothMismatch}`);
   }
 
-  // 4. Reordered ATS sources
   const reorderMismatch = checkpointMismatch({ ...cp, ats: ['lever', 'ashby'] }, { ...opts, ats: ['ashby', 'lever'] });
   if (reorderMismatch && reorderMismatch.includes('ATS sources order differed')) {
     pass('checkpointMismatch detects ATS sources reordering');
@@ -189,7 +162,6 @@ const { loadCheckpoint, checkpointMismatch } = mod;
     fail(`reorder mismatch unexpected: ${reorderMismatch}`);
   }
 
-  // 5. Limit differences
   const limitToNumeric = checkpointMismatch(cp, { ...opts, limit: 200 });
   if (limitToNumeric && limitToNumeric.includes('limit changed (was none, now 200)')) {
     pass('checkpointMismatch explains limit added');
@@ -211,7 +183,6 @@ const { loadCheckpoint, checkpointMismatch } = mod;
     fail(`limitChanged unexpected: ${limitChanged}`);
   }
 
-  // 6. Multiple differences combined
   const multiMismatch = checkpointMismatch(cp, { ...opts, ats: ['lever', 'ashby'], limit: 50 });
   if (multiMismatch
     && multiMismatch.includes('added: ashby')
@@ -222,9 +193,7 @@ const { loadCheckpoint, checkpointMismatch } = mod;
   }
 }
 
-// Filter fingerprints: a portals.yml filter edited between a run and its
-// resume would leave the swept boards judged by the old filter, so each one
-// is recorded in the checkpoint and a change is named on resume.
+// A filter edited between a run and its resume is named: the swept boards were judged by the old one.
 {
   const { filterFingerprints, changedFilterKeys } = mod;
   const config = {
@@ -254,23 +223,19 @@ const { loadCheckpoint, checkpointMismatch } = mod;
     else fail(`${key} edit reported as ${JSON.stringify(got)}`);
   }
 
-  // title_filter_full replaces title_filter for this sweep, so adding it is a
-  // change even when title_filter itself is untouched.
+  // title_filter_full replaces title_filter for this sweep, so adding it is a change.
   const withFull = { ...structuredClone(config), title_filter_full: { positive: ['solidity'] } };
   if (changed(withFull).includes('title_filter_full')) pass('adding title_filter_full is a change');
   else fail(`title_filter_full addition reported as ${JSON.stringify(changed(withFull))}`);
 
-  // Checkpoints written before filters were recorded resume as before.
   if (changedFilterKeys({ version: 1 }, filterFingerprints(config)).length === 0) pass('checkpoint without filters still resumes');
   else fail('checkpoint without filters rejected');
 }
 
-// loadCheckpoint: garbage and wrong-version files → null, never a throw.
 {
   const { writeFileSync, mkdtempSync, rmSync } = await import('node:fs');
   const { tmpdir } = await import('node:os');
-  // A temp directory of its own. This used to be data/cache/.test-checkpoint
-  // under ROOT, which is the developer's data directory.
+  // Its own temporary directory: data/ under ROOT is the developer's.
   const dir = mkdtempSync(join(tmpdir(), 'co-scan-checkpoint-'));
   const p = `${dir}/cp.json`;
   writeFileSync(p, 'not json', 'utf-8');
@@ -283,8 +248,7 @@ const { loadCheckpoint, checkpointMismatch } = mod;
   if (loadCheckpoint(p)?.cutoffMs === 5) pass('loadCheckpoint reads a valid checkpoint');
   else fail('valid checkpoint not read');
 
-  // A malformed `current` is worse than no checkpoint: resumeAt is consumed
-  // unchecked, so it rescans from zero and then writes NaN offsets forever.
+  // A malformed `current` is worse than none: resumeAt is used unchecked and would write NaN offsets.
   for (const [label, current] of [
     ['missing resumeAt', { name: 'lever', datasetLen: 10 }],
     ['non-numeric resumeAt', { name: 'lever', resumeAt: 'x', datasetLen: 10 }],
@@ -300,7 +264,6 @@ const { loadCheckpoint, checkpointMismatch } = mod;
   if (loadCheckpoint(p)?.current?.resumeAt === 500) pass('loadCheckpoint accepts a well-formed current');
   else fail('well-formed current rejected');
 
-  // current: null is the legitimate "source finished" marker, not malformed.
   writeFileSync(p, JSON.stringify({ version: 1, current: null }), 'utf-8');
   if (loadCheckpoint(p)?.version === 1) pass('loadCheckpoint accepts current: null');
   else fail('current: null rejected');
@@ -308,19 +271,14 @@ const { loadCheckpoint, checkpointMismatch } = mod;
   rmSync(dir, { recursive: true, force: true });
 }
 
-// datasetFingerprint: same content → same hash; any drift → different hash.
-// Guards a resume against a same-length dataset regenerated with different
-// members (which a bare length check would miss and silently mis-resume).
 {
   const a = ['acme', 'globex', 'initech'];
   if (datasetFingerprint(a) === datasetFingerprint(['acme', 'globex', 'initech'])) pass('datasetFingerprint stable for identical lists');
   else fail('datasetFingerprint not stable for identical content');
 
-  // Same length, swapped member — the case a length-only check misses.
   if (datasetFingerprint(a) !== datasetFingerprint(['acme', 'globex', 'umbrella'])) pass('datasetFingerprint detects same-length content drift');
   else fail('datasetFingerprint missed same-length content drift');
 
-  // Reordering is drift too — resume offsets are order-dependent.
   if (datasetFingerprint(a) !== datasetFingerprint(['globex', 'acme', 'initech'])) pass('datasetFingerprint detects reordering');
   else fail('datasetFingerprint missed reordering');
 }

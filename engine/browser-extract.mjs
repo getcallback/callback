@@ -1,40 +1,17 @@
 #!/usr/bin/env node
 /**
- * browser-extract.mjs — reads one posting, or the list of jobs on a page, from its
- * hiring system's public address or in a hidden browser, and returns compact JSON.
- *
- * STRICTLY READ-ONLY: it navigates and reads the DOM. No clicks, typing, or form
- * fills — that boundary is exactly what keeps this separate from `apply`.
+ * Reads one posting, or the list of jobs on a page, from its hiring system's public address or in a hidden browser.
+ * It only reads: no clicks, no typing, no forms.
  *
  * Usage:
  *   node engine/browser-extract.mjs <url> [--mode jd|listing] [--max N] [--max-chars N] [--timeout MS]
  *
- * `--max-chars` overrides the jd-mode text cap (default 12000) — raise it when a
- * long JD would otherwise be truncated at the tail, at the cost of more tokens.
+ *   jd (default)  one posting: { url, title, text }
+ *   listing       a careers page: { url, jobs: [{ title, url }] }
  *
- * Modes:
- *   jd (default) — one posting page → { url, title, text }. `text` is the main
- *                  visible text, whitespace-collapsed and length-capped.
- *   listing      — a careers/board page → { url, jobs: [{ title, url }] }. Visible
- *                  anchors that look like individual postings, deduped. For scan
- *                  Level 1 (reading a company's open roles).
- *
- * Workday (`*.myworkdayjobs.com`) is read through its public CXS JSON endpoint
- * instead of the rendered page: Workday hydrates the JD into a virtualized DOM
- * that readDom() below cannot see, so scraping it returned a well-formed result
- * with an EMPTY `text` — indistinguishable, to a caller, from a posting that
- * genuinely has no content. Same API family scan.mjs already uses for Workday
- * boards (engine/providers/workday.mjs); the per-job URL derivation is reused from
- * liveness-api.mjs so the two cannot drift.
- *
- * Output: compact JSON to stdout. Exit 0 on success; exit 1 on a hard error,
- * printing `{ "error": "...", "code": "..." }`. An empty/near-empty jd-mode
- * extraction is one of those hard errors (`code: "empty_text"`) rather than a
- * successful-looking empty JD. So is a Cloudflare challenge or block page served in place
- * of the posting (`code: "bot_challenge"`). The address of a site that keeps software out is refused before
- * anything opens it (`code: "access_blocked"`, as for a site that says no). Reuses
- * liveness-browser.mjs's SSRF host guard and realistic-UA context so it is not
- * instantly bot-walled.
+ * Compact JSON on stdout. On an error it ends with 1 and prints { "error", "code" }. Codes: `empty_text` (hardly any
+ * text), `bot_challenge` (a Cloudflare page in place of the posting), `access_blocked` (the site keeps software out),
+ * `unavailable` (closed), `navigation_error`.
  */
 
 import { LIVENESS_CONTEXT_OPTIONS, rejectPrivateOrInvalid, turnedAway } from './liveness-browser.mjs';
@@ -57,29 +34,21 @@ import { flagValue, hasFlag, validateFlags } from './lib/cli-flags.mjs';
 import { isMainModule } from './lib/is-main-module.mjs';
 import { browserLaunchOptions } from './lib/browser-launch.mjs';
 
-
 const DEFAULT_TIMEOUT_MS = 15_000;
 const HYDRATION_WAIT_MS = 2_000;
-// Playwright's error when the page navigated while page.evaluate() ran: a
-// client-side redirect after DOMContentLoaded (careers.ibm.com sends a closed
-// posting to /closedjob about two seconds in) or a page that reloads itself.
+// Playwright's error when the page navigated or reloaded itself while page.evaluate() ran.
 const NAVIGATED_DURING_READ_RE = /Execution context was destroyed|because of a navigation/i;
-const JD_TEXT_CAP = 12_000;     // plenty for a JD; a fraction of a full snapshot
+const JD_TEXT_CAP = 12_000;
 const DEFAULT_LISTING_MAX = 200;
 const WORKDAY_TIMEOUT_MS = 10_000;
 
-// Floor below which a jd-mode extraction is treated as failure, not content.
-// A posting page whose main text is a couple of sentences is a render we
-// missed (SPA shell, consent wall, bot interstitial), never a real JD, and an
-// empty JD must not be judged as if it were the posting.
-// Only jd mode gets this guard: an empty `listing` result is legitimate — a
-// company with no open roles.
+// Less text than this is a page that did not render (an empty shell, a consent or bot page), never a posting. Only for
+// jd: an empty listing is a company without open roles.
 const MIN_JD_TEXT_CHARS = 200;
-/** Less text than this from a hiring system is no whole post: the rest can be in a part that its copy hides, so the page itself is opened. */
+/** Less text than this from a hiring system is no whole post. Its copy can hide a part, so the page itself is opened. */
 export const SHORT_POST = 300;
 
-// Anchor labels that are navigation chrome, not job postings. Kept small and
-// lowercase; matched against the trimmed label.
+// Labels of menus, not of jobs. Lowercase.
 const NAV_LABEL_STOPWORDS = new Set([
   'home', 'about', 'about us', 'contact', 'contact us', 'login', 'log in', 'sign in',
   'sign up', 'register', 'privacy', 'privacy policy', 'terms', 'cookies', 'cookie policy',
@@ -87,7 +56,6 @@ const NAV_LABEL_STOPWORDS = new Set([
   'learn more', 'read more', 'faq', 'blog', 'news', 'help', 'support', 'english',
 ]);
 
-// Collapse runs of whitespace and cap length so the JD text stays compact.
 export function compactText(s, cap = JD_TEXT_CAP) {
   const text = String(s ?? '').replace(/[ \t ]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
   if (text.length <= cap) return text;
@@ -99,20 +67,9 @@ export function compactText(s, cap = JD_TEXT_CAP) {
 }
 
 /**
- * The one result a JD reader returns when the posting's own source says it is
- * closed: an ATS API flag (Workday `canApply: false`, SmartRecruiters
- * `active: false`, Zoho Recruit's filled state, UKG `OpportunityIsClosed`,
- * Himalayas' 410 expired payload).
- * It is the shape engine/lib/jd-page-fetch.mjs already returns for a closed page,
- * so fetch-jd.mjs and every other caller read API and
- * page closures through the same `closed` / `evidence` fields.
- *
- * `text` is empty on purpose. The closure used to be a line inside the JD text,
- * and every caller that read `text` got a live-looking JD: fetch-jd.mjs exited
- * 0 with it. With no text, a caller that never checks `closed` gets nothing to
- * score. The posting's own text, when the source still serves it, rides in
- * `closedPostingText`: only archiving reads it, because a posting often closes
- * after the user applies, and that is when its archive is needed.
+ * The answer for a posting that its own source calls closed. It has the shape that lib/jd-page-fetch.mjs gives a closed
+ * page. `text` is empty, so a caller that never checks `closed` has nothing to score. The text the source still serves
+ * is in `closedPostingText`, for the archive only: a posting often closes after the person applied.
  *
  * @param {string} url - the posting URL the caller passed
  * @param {string} title
@@ -124,38 +81,20 @@ export function closedPosting(url, title, evidence, closedPostingText = '') {
 }
 
 /**
- * Shape a JD-mode result from the raw DOM read. Pure — exported for tests.
+ * Makes a jd answer from what readDom() read.
  * @param {{ title?: string, text?: string }} raw
  * @param {string} finalUrl
  */
 export function normalizeJd(raw, finalUrl, textCap = JD_TEXT_CAP) {
-  // A schema.org JobPosting, when the page ships one, beats the rendered DOM:
-  // it is the posting body as the employer published it, not as their template
-  // happened to lay it out. On Phenom boards (careers.roche.com) the rendered
-  // <main> holds title, location and Apply chrome only — ~300 characters — while
-  // the body never becomes visible text at all, so the DOM path emitted a JD
-  // with no requirements in it and reported success. Same shape on other
-  // template-driven corporate boards, which is why this keys off the standard
-  // rather than off a host.
-  //
-  // Longer wins rather than JSON-LD always winning: plenty of pages carry a
-  // stub JobPosting (a one-line summary, or just the title) alongside a fully
-  // rendered body, and preferring the stub there would break the common case to
-  // fix the rare one.
+  // The longer of the page and its schema.org JobPosting wins. On some boards (Phenom) the posting is never visible
+  // text. On others the JobPosting is a one-line stub.
   const ldText = jdHtmlToText(raw?.jsonLdDescription || '');
-  // Normalized length, not raw length: raw DOM text on a chrome-heavy page is
-  // mostly repeated newlines ("Apply now\n\n\n\n\n\nSave job\n\n\n\n\n\n..."), which
-  // can out-length a shorter-in-raw-HTML but substantive JSON-LD description
-  // before either side is compacted. Comparing pre-collapse defeats the whole
-  // point of "longer wins". No cap here (Infinity) — only the comparison needs
-  // normalizing; the real textCap is still applied below.
+  // Without the runs of empty lines, or a page full of menus looks longer than it is.
   const domText = compactText(String(raw?.text || ''), Infinity);
   const text = ldText.length > domText.length ? ldText : domText;
 
   const domTitle = compactText(String(raw?.title || ''), Infinity);
-  // A title is plain text, not markup: decode entities (twice, as jdHtmlToText does,
-  // since JSON-LD is often escaped again) but never strip tags, so a literal
-  // "Engineer <C++>" keeps its angle brackets.
+  // Decoded twice, because JSON-LD is often escaped again. Tags stay: "Engineer <C++>" is a title.
   const ldTitle = typeof raw?.jsonLdTitle === 'string' ? decodeEntities(decodeEntities(raw.jsonLdTitle)) : '';
   const resolvedTitle = domTitle || compactText(ldTitle.replace(/\s+/g, ' ').trim(), Infinity);
 
@@ -163,23 +102,13 @@ export function normalizeJd(raw, finalUrl, textCap = JD_TEXT_CAP) {
     url: finalUrl,
     title: compactText(resolvedTitle, 300),
     text: compactText(text, textCap),
-    // For the liveness check in jdFailure() only. `text` has had nav/header/footer
-    // stripped, and an expired-posting banner often sits in one of them. Never
-    // emitted on the success path.
+    // For jdFailure() only: the note that a posting has expired often stands in a header or footer, which `text` leaves out.
     bodyText: compactText(raw?.bodyText || '', 4100),
   };
 }
 
 /**
- * Map a `*.myworkdayjobs.com` posting URL to its public per-job CXS endpoint,
- * or null for any other URL.
- *
- * Derivation (tenant/shard/site/jobPath -> `/wday/cxs/{tenant}/{site}/job/{path}`)
- * is delegated to liveness-api.mjs's Workday provider so there is exactly one
- * copy of it, including its SSRF guard: every path segment taken from the input
- * URL is charset-validated and ".." -rejected before it reaches the fixed
- * `{tenant}.{shard}.myworkdayjobs.com` host template.
- *
+ * The public address of a Workday posting, or null for any other URL. liveness-api.mjs checks each part of the path.
  * @param {string} rawUrl
  * @returns {string|null}
  */
@@ -188,27 +117,15 @@ export function workdayCxsUrl(rawUrl) {
   return ats && ats.ats === 'workday' ? ats.apiUrl : null;
 }
 
-// Tags whose CLOSE ends a block, so it becomes a line break. `li` is absent on
-// purpose: its OPEN tag already emits the break plus a bullet below, and
-// breaking on both ends double-spaces every list.
+// `li` is not here: its opening tag gives the line break, and two would double the space in every list.
 const BLOCK_END_RE = /<\/(p|div|ul|ol|h[1-6]|tr|section|article|blockquote)\s*>/gi;
 
 /**
- * Description markup -> plain text, keeping block structure as newlines. Pure —
- * exported for tests.
+ * Turns the markup of a description into plain text with its line breaks. The htmlToText of the providers folds every
+ * line break and cuts at 4,000 characters, so it is of no use here.
  *
- * Not engine/providers/_html-to-text.mjs's htmlToText: that one is tuned for scan
- * payloads and hard-caps at 4000 chars while collapsing ALL whitespace
- * (newlines included) into single spaces. A JD read for evaluation wants the
- * full body up to `--max-chars`, with its paragraph and bullet breaks intact.
- * The entity decoder and the tag matcher ARE shared, so the two cannot drift on
- * the thing that has actually drifted historically.
- *
- * Double-decode for the same reason htmlToText does: payloads often carry
- * entity-escaped markup (`&lt;p&gt;`), and text-level entities only become
- * decodable once the real tags are stripped.
- *
- * What the page would hide from people goes first, as the post wrote it and again once escaped markup is markup.
+ * Decoded twice: many answers carry escaped markup (`&lt;p&gt;`), and what stands in it can be read only after the tags
+ * are gone. For the same reason hidden parts go before and after the first decode.
  *
  * @param {unknown} html
  * @returns {string}
@@ -228,22 +145,8 @@ export function jdHtmlToText(html) {
 }
 
 /**
- * Shape a jd-mode result from a Workday CXS job payload, into the SAME
- * `{ url, title, text }` contract as the scraped path so no caller has to know
- * which route produced it. Pure — exported for tests.
- *
- * Returns null when the payload is not a job (`jobPostingInfo` missing) or
- * carries no description, so the caller can fall through to the browser rather
- * than emit a confidently empty JD.
- *
- * `url` is the POSTING url the user passed, not the CXS endpoint: it is what
- * ends up in reports and the tracker.
- *
- * The metadata header is prepended to `text` because each of those fields is
- * evaluation signal the rendered page shows and the description alone does not
- * — location for the location filter, `jobReqId` for the tracker's same-title
- * disambiguation rule. `canApply: false` (a posting still served but no longer
- * accepting applications) is not a header line: it returns closedPosting().
+ * Workday. null without a job or a description, so the caller opens the page. `url` is the posting's own address, as it
+ * ends up in the tracker. The facts above the text are on the page but not in the description.
  *
  * @param {any} json - parsed CXS response body
  * @param {string} postingUrl
@@ -272,8 +175,7 @@ export function normalizeWorkdayJob(json, postingUrl, textCap = JD_TEXT_CAP) {
   const title = compactText(str(info.title), 300);
   const text = body ? compactText([meta.join('\n'), body].filter(Boolean).join('\n\n'), textCap) : '';
 
-  // Retain bounded facts from this SAME parsed response. Missing or malformed
-  // canApply is unknown, never true; no canonical path is made from the input.
+  // Facts from this answer. A missing or odd canApply is unknown, never true.
   const hasCanApply = Object.hasOwn(info, 'canApply');
   const jobPostingInfo = {};
   for (const [field, limit] of [['title', 1000], ['jobReqId', 300], ['externalPath', 2048]]) {
@@ -285,23 +187,14 @@ export function normalizeWorkdayJob(json, postingUrl, textCap = JD_TEXT_CAP) {
   const sourceFacts = { type: 'workday-cxs', canApplyState: !hasCanApply ? 'absent'
     : typeof info.canApply === 'boolean' ? 'boolean' : 'invalid', jobPostingInfo };
 
-  // Closed is known from the flag alone, with or without a description. The
-  // facts ride along, as the evidence of the closure.
   if (info.canApply === false) return { ...closedPosting(postingUrl, title, 'Workday canApply: false', text), sourceFacts };
   if (!body) return null;
   return { url: postingUrl, title, text, sourceFacts };
 }
 
 /**
- * Read the body of a response no fetcher will use, dropping each chunk as it
- * arrives, and return null, or `{ refused }` when the site said no: the caller
- * stops there instead of trying the page. Left unread, a body still arriving keeps its
- * socket open, and with it the process: fetch-jd.mjs exits once nothing is
- * left to run. A body that never ends stops at the same time limit as the rest
- * of the request. Reading, not cancelling: these error bodies are
- * small, while a cancel aborts the request mid-body and undici then opens a
- * new connection that the process waits for (0.1 to 2.5 s on real Greenhouse
- * and Workday misses, Node 24).
+ * Reads a body that nobody uses, and gives null, or `{ refused }` when the site said no. An unread body keeps its
+ * socket open, and with it the process. A cancel would make undici open a new connection that the process waits for.
  *
  * @param {Response} res
  */
@@ -344,7 +237,8 @@ async function askApi({ apiUrl, accept = 'application/json', headers, parts, fol
   } catch {
     return null;
   } finally {
-    // Only the status and the Location of the first answer are read. Its body goes last: read before, a slow one would take the time of the second request.
+    // Only the status and the Location of the first answer count. Its body goes last, or a slow one would take the time of
+    // the second request.
     if (first) await discard(first);
     clearTimeout(timer);
   }
@@ -358,15 +252,8 @@ const withdrawnAtWorkday = (postingUrl) => async (res) => {
 };
 
 /**
- * Shape one Ashby board entry into a jd-mode result. Pure, so the field
- * mapping is unit-testable without a network round trip.
- *
- * Ashby's public API is ORG-level (the whole board), not per-job, so the job
- * is selected here by a case-insensitive `id` compare.
- *
- * `descriptionHtml` comes first: only markup shows which text the page hides. `descriptionPlain` is only for a post without it.
- * The metadata header carries what the rendered page shows and the description
- * does not, same rationale as normalizeWorkdayJob.
+ * Ashby. Its API gives the whole board, so the job is picked by id here. The HTML comes first: only markup shows which
+ * text the page hides.
  *
  * @param {any} json - parsed board response body
  * @param {string} jobId - the {jobId} path segment from the posting URL
@@ -390,19 +277,13 @@ export function normalizeAshbyJob(json, jobId, postingUrl, textCap = JD_TEXT_CAP
     if (extra.length) meta.push(`Additional locations: ${extra.join(' | ')}`);
   }
   if (str(job.employmentType)) meta.push(`Type: ${str(job.employmentType)}`);
-  // Remote work model, same precedence engine/providers/ashby.mjs:160 settled on:
-  // `workplaceType` wins whenever present and `isRemote` is only the fallback.
-  // The two disagree constantly — 52 of 60 sampled ramp postings carry
-  // `isRemote: true` beside `workplaceType: "Hybrid"` — so trusting isRemote
-  // alone labels office-anchored roles Remote. The fallback still earns its
-  // place: `workplaceType` is absent on 41 of 60 sampled openai postings.
+  // `isRemote` is often true beside `workplaceType: "Hybrid"`, so it counts only when workplaceType is missing.
   const workplaceType = str(job.workplaceType);
   if (workplaceType) meta.push(`Work model: ${workplaceType}`);
   else if (job.isRemote === true) meta.push('Work model: Remote');
   if (job.isListed === false) meta.push('Not currently listed (isListed: false)');
 
-  // Preserve the actual field from this same parsed job, not an inferred
-  // status from wording in the JD. Missing/invalid is never listed=true.
+  // The field as the API gives it. Missing or odd is never listed=true.
   const hasIsListed = Object.hasOwn(job, 'isListed');
   const sourceFacts = { type: 'ashby-listing', isListedState: !hasIsListed ? 'absent'
     : typeof job.isListed === 'boolean' ? 'boolean' : 'invalid',
@@ -411,36 +292,14 @@ export function normalizeAshbyJob(json, jobId, postingUrl, textCap = JD_TEXT_CAP
     url: postingUrl,
     title: compactText(str(job.title), 300),
     text: compactText([meta.join('\n'), body].filter(Boolean).join('\n\n'), textCap),
-    // An unlisted posting can still accept applications. Preserve the observed
-    // value as evidence, not a closure verdict.
+    // Evidence, not a closure: an unlisted posting can still take applications.
     sourceFacts,
   };
 }
 
 /**
- * Shape one Greenhouse per-job payload into a jd-mode result. Pure, same
- * contract as normalizeWorkdayJob/normalizeAshbyJob.
- *
- * `content` is HTML (and HTML-escaped at that), so it goes through
- * jdHtmlToText exactly like Workday's `jobDescription`. `requisition_id` is
- * carried for the tracker's same-title disambiguation rule.
- *
- * `location.name` is the PRIMARY location field and `offices[]` is enrichment
- * — the same precedence engine/providers/greenhouse.mjs:196 applies, reusing its
- * exported isWorkModelOnly so the two cannot drift. Some boards put the work
- * model ("Hybrid", "Distributed") in `location.name` and keep the actual city
- * only in `offices[]`; for exactly those the two are joined, and everywhere
- * else `location.name` stands alone rather than being shadowed by a
- * near-duplicate office entry (a live figma posting carries
- * `location.name: "Berlin, Germany"` beside `offices[0].name: "Berlin, DE "`).
- * Reading `offices[]` alone — as this did before — dropped the `Location:`
- * line entirely for any job whose offices array is empty, which is 7 of 20
- * sampled gitlab postings.
- *
- * The provider pays a separate /offices request for this because the boards
- * LIST endpoint omits offices; the per-job endpoint here returns them inline,
- * so the enrichment is free and can also serve as the fallback when a board
- * ships no `location.name` at all.
+ * Greenhouse. Some boards put the work model ("Hybrid") in `location.name` and the city only in `offices`. Then both are
+ * joined. Otherwise `location.name` stands alone, because an office is often the same place in other words.
  *
  * @param {any} json - parsed boards-api response body
  * @param {string} postingUrl
@@ -468,29 +327,9 @@ export function normalizeGreenhouseJob(json, postingUrl, textCap = JD_TEXT_CAP) 
 }
 
 /**
- * Shape one Lever posting into a jd-mode result. Pure, same contract as the
- * other normalizers.
- *
- * `description` is only the first slice of the JD (its `…Plain` twin is the
- * fallback: only markup shows which text the page hides). `lists` carries the labeled sections ("Requirements", "Nice to have")
- * as separate HTML blocks, `salaryDescriptionPlain` the pay section, and
- * `additionalPlain` the trailing "Life at …" / benefits / comp copy — all
- * appended in the order the rendered page shows them, or the JD loses its
- * requirements and its comp entirely. The pay section is free text: usually a
- * pay range or a pay-transparency note, but some boards put the whole
- * responsibilities and requirements block in it. The share is
- * not marginal: on a sampled gopuff posting `descriptionPlain` is 760 chars
- * against 938 in `additionalPlain`, and `additionalPlain` is never contained
- * in `descriptionPlain` (checked over 10 postings on two boards). Do NOT also
- * append `openingPlain` / `descriptionBodyPlain`: `descriptionPlain` already
- * equals their concatenation, so adding them duplicates the description.
- *
- * Order is the contract, since compactText truncates the TAIL — a lowered
- * `--max-chars` has to drop boilerplate, not requirements.
- *
- * There is no closed-state check. The public v0 endpoint 404s a closed posting
- * and emits no `state` field at all on a live one (verified over 10 postings on
- * two boards).
+ * Lever. `description` is only the start of the posting: the requirements are in `lists`, the pay in
+ * `salaryDescription`, the rest in `additional`. Keep this order: compactText cuts the end. Do not add `opening` or
+ * `descriptionBody`, which `description` already holds. A closed posting answers 404, so there is no state to check.
  *
  * @param {any} json - parsed postings-api response body
  * @param {string} postingUrl
@@ -528,19 +367,14 @@ export function normalizeLeverJob(json, postingUrl, textCap = JD_TEXT_CAP) {
 }
 
 /**
- * Shape one SmartRecruiters posting into a jd-mode result. Pure, same contract
- * as the other normalizers. The body is `jobAd.sections`, HTML blocks appended
- * in the order the rendered page shows them; the location object also carries
- * remote/hybrid flags, surfaced because they are often the only work-model
- * signal the posting has.
+ * SmartRecruiters. The remote and hybrid flags are often the only sign of the work model.
  *
  * @param {any} json - parsed postings-API response body
  * @param {string} postingUrl
  * @param {number} [textCap]
  */
 export function normalizeSmartRecruitersJob(json, postingUrl, textCap = JD_TEXT_CAP) {
-  // `jobAd` is optional in the API's PostingDetails, so a posting without one
-  // still reaches the `active` check below.
+  // `jobAd` is optional. A posting without one still reaches the `active` check below.
   const rawSections = json?.jobAd?.sections;
   const sections = rawSections && typeof rawSections === 'object' ? rawSections : {};
 
@@ -555,16 +389,14 @@ export function normalizeSmartRecruitersJob(json, postingUrl, textCap = JD_TEXT_
 
   const loc = json?.location || {};
   const meta = [];
-  // The street address exists only in location.address; fullLocation carries
-  // the region but stops at the city, so the address goes in front of it.
+  // The street stands only in location.address: fullLocation stops at the city.
   const place = str(loc.fullLocation) || [str(loc.city), str(loc.region), str(loc.country)].filter(Boolean).join(', ');
   const where = [str(loc.address).replace(/\s+/g, ' '), place].filter(Boolean).join(', ');
   if (where) meta.push(`Location: ${where}`);
   if (loc.remote === true) meta.push('Work model: Remote');
   else if (loc.hybrid === true) meta.push('Work model: Hybrid');
   const text = blocks.length ? compactText([meta.join('\n'), ...blocks].filter(Boolean).join('\n\n'), textCap) : '';
-  // A closed posting can still ship its ad. The closure is returned as such,
-  // so the caller does not fall back to a page that hides it.
+  // Said as a closure, so the caller does not open a page that hides it.
   if (json?.active === false) return closedPosting(postingUrl, title, 'SmartRecruiters active: false', text);
   if (!blocks.length) return null;
 
@@ -572,11 +404,7 @@ export function normalizeSmartRecruitersJob(json, postingUrl, textCap = JD_TEXT_
 }
 
 /**
- * Shape one Zoho Recruit posting page into a jd-mode result. Pure, same
- * contract as the other normalizers. The page embeds the posting record
- * (engine/providers/zoho-recruit.mjs parseZohoDetailPage); its `Job_Description` is
- * HTML. The record must be THIS posting's: a page carrying another id, or no
- * record (a removed posting), returns null so the caller falls through.
+ * Zoho Recruit. The page holds the record of the posting. Another id or no record (a removed posting) gives null.
  *
  * @param {any} html - the posting page's body
  * @param {string} id - the {id} path segment from the posting URL
@@ -605,9 +433,7 @@ export function normalizeZohoJob(html, id, postingUrl, textCap = JD_TEXT_CAP) {
 }
 
 /**
- * Shape one HireHive per-posting API answer into a jd-mode result. Pure, same
- * contract as the other normalizers. The body must be THIS posting's: another
- * id returns null so the caller falls through.
+ * HireHive. An answer with another id gives null.
  *
  * @param {any} json - parsed `/api/v1|v2/jobs/<id>` response body
  * @param {string} id - `job_<shortid>` (v2) or the posting number (v1)
@@ -637,14 +463,10 @@ export function normalizeHireHiveJob(json, id, postingUrl, textCap = JD_TEXT_CAP
   };
 }
 
-// `JobLocationType` as the board labels it. The page maps the number in script
-// it loads from elsewhere, so this was read off rendered pages: on 2026-10-29,
-// of 103 postings read in a browser, the 41 with 1 showed "On-site", the 6
-// with 2 "Remote" and the 8 with 0 "Hybrid"; the 48 without one showed none.
+// Read off rendered pages: the board explains these numbers nowhere.
 const ULTIPRO_WORK_MODELS = { 0: 'Hybrid', 1: 'On-site', 2: 'Remote' };
 
-// The record's criteria lists, in the order the page's Qualifications section
-// shows them, each item worded as the page words it.
+// In the order and the words of the page's Qualifications section.
 const ULTIPRO_CRITERIA = [
   ['SkillCriteria', 'Skill', (c) => [c.SkillName, c.MinimumScaleValueCode && c.MinimumScaleValueCode !== 'NONE' ? c.MinimumScaleValueDescription : '', c.SkillDescription]],
   ['BehaviorCriteria', 'Behavior', (c) => [c.BehaviorName, c.BehaviorDescription]],
@@ -654,8 +476,6 @@ const ULTIPRO_CRITERIA = [
   ['LicenseAndCertificationCriteria', 'License or certification', (c) => [c.LicenseAndCertificationName]],
 ];
 
-// The page reads "8-10 years" for a range and "5 years" for a minimum alone. No
-// sampled posting had a maximum alone; "Up to" keeps it from reading as a floor.
 function ultiproYears(min, max) {
   if (Number.isFinite(min) && Number.isFinite(max)) return `${min}-${max} years`;
   if (Number.isFinite(min)) return `${min} years`;
@@ -663,25 +483,10 @@ function ultiproYears(min, max) {
 }
 
 /**
- * Shape one UltiPro (UKG Pro Recruiting) detail page into a jd-mode result.
- * Pure, same contract as normalizeZohoJob: UKG has no per-posting JSON API
- * either, and the page embeds the posting record (engine/providers/ultipro.mjs
- * extractCandidateOpportunityDetail), whose `Description` is HTML. The record
- * must be THIS posting's: the extractor throws on another id or on a page
- * that changed shape, and finds nothing on the board's empty page (a removed
- * posting). Each of those returns null so the caller falls through.
+ * UltiPro (UKG Pro Recruiting). There is no API for one posting, but the page holds its record. Another id, a changed
+ * page or no record gives null.
  *
- * The page shows more than the description: the header facts and a
- * Qualifications section built from the record's criteria lists. Both are kept,
- * so this text holds what a browser read of the page does, without its
- * buttons and the equal-opportunity notice: on 2026-10-29, of 103 postings
- * read both ways, every work model, pay line, travel line and criteria list
- * the page showed was here too. Qualifications go before the description
- * because compactText cuts the tail, and a long description must not push the
- * requirements out.
- *
- * A closed posting keeps its record. It returns closedPosting(), as
- * normalizeWorkdayJob does for `canApply: false`, with the JD it still serves.
+ * Qualifications go before the description: compactText cuts the end, and requirements must not be what it cuts.
  *
  * @param {any} html - the detail page's body
  * @param {string} id - the posting's opportunityId, lower-cased as the rung requests it
@@ -727,7 +532,6 @@ export function normalizeUltiproJob(html, id, postingUrl, textCap = JD_TEXT_CAP)
   const qualifications = [];
   for (const [key, label, words] of ULTIPRO_CRITERIA) {
     const items = Array.isArray(record[key]) ? record[key].filter((c) => c && typeof c === 'object') : [];
-    // Required first, then preferred, as the page groups them.
     for (const required of [true, false]) {
       for (const c of items.filter((item) => (item.Required === true) === required)) {
         const text = words(c).map(str).filter(Boolean).join(': ');
@@ -749,13 +553,8 @@ export function normalizeUltiproJob(html, id, postingUrl, textCap = JD_TEXT_CAP)
 }
 
 /**
- * Shape one HiBob `/api/job-ad/{uuid}/application-form` answer into a jd-mode
- * result. Pure, same contract as the other normalizers. `data.jobAd` carries
- * the title, the site as the page shows it ("Berlin, Germany"), the work model
- * and the employment type; `jobDescription` keys each field by a path ending
- * in `/jobDescription/{field}` and wraps the value as `{ value }`. The four
- * text sections are HTML and keep the tenant's own section labels when it set
- * them.
+ * HiBob. `jobDescription` names each field by a path that ends in `/jobDescription/{field}`. A company can give the
+ * sections names of its own.
  *
  * @param {any} json - parsed application-form response body
  * @param {string} postingUrl
@@ -794,7 +593,6 @@ export function normalizeHibobJob(json, postingUrl, textCap = JD_TEXT_CAP) {
   };
 }
 
-/** Workable full-body JD, independent of liveness state and listing text caps. */
 export function normalizeWorkableJob(json, shortcode, postingUrl, textCap = JD_TEXT_CAP) {
   if (!json || typeof json !== 'object' || json.shortcode !== shortcode ||
       typeof json.title !== 'string' || !json.title.trim()) return null;
@@ -803,7 +601,7 @@ export function normalizeWorkableJob(json, shortcode, postingUrl, textCap = JD_T
   const blocks = [];
   for (const [key, label] of [['description', 'Description'], ['requirements', 'Requirements'], ['benefits', 'Benefits']]) {
     const html = typeof json[key] === 'string' ? json[key] : '';
-    // Decode before removing chrome: the API can entity-escape its HTML tags.
+    // Decoded first: the API can escape its tags.
     const body = jdHtmlToText(decodeEntities(visibleMarkup(html)).replace(/<(nav|header|footer)\b[^>]*>[\s\S]*?<\/\1>/gi, ' '));
     if (/[\p{L}\p{N}]/u.test(body)) blocks.push(`${label}:\n${body}`);
   }
@@ -857,8 +655,7 @@ async function fetchBambooHrJd(resolved, url, textCap, timeoutMs) {
 
 async function fetchHimalayasJd(_resolved, url, textCap, timeoutMs) {
   const result = await retrieveHimalayasPosting(url, { timeoutMs });
-  // Only the documented 410 expired payload is `closed` (himalayas-posting.mjs);
-  // every other non-open answer stays a miss.
+  // Only the documented 410 means closed.
   if (result.publisherStatus === 'closed') return closedPosting(url, '', 'Himalayas API 410: posting expired');
   if (result.publisherStatus !== 'open') return isRefusal({ status: result.httpStatus }) ? { refused: result.httpStatus } : null;
   const text = jdHtmlToText(result.job.description);
@@ -895,21 +692,14 @@ export const JD_FETCHERS = {
 };
 
 /**
- * Try every known JD-text-capable ATS API for one posting URL before anyone
- * reaches for a browser. This is the single dispatch point both this script's
- * own CLI (jd mode) and `fetch-jd.mjs` (the bash-callable front door) call —
- * one copy of the routing table, so the interactive and headless paths cannot
- * drift on which ATS is API-fetchable.
+ * Asks the known hiring systems for the text of a posting, before anybody opens a browser. fetch-jd.mjs calls it too.
  *
  * @param {string} url
  * @param {number} [textCap]
  * @param {number} [timeoutMs]
  * @returns {Promise<{url: string, title: string, text: string, ats: string, closed?: true, evidence?: string, closedPostingText?: string, refused?: number}|null>}
- *   null = not a JD_TEXT_API_ATS host, or the fetch/parse was inconclusive —
- *   caller should fall through to a browser-backed read. `{ refused: <status> }` =
- *   the site said no: the caller stops. `closed: true` = the
- *   ATS says the posting is closed, by a flag (closedPosting()) or in its own
- *   description text: `text` is empty and `evidence` names the source; the caller must not fall back to the page.
+ *   null: no known system, or no clear answer, so the caller opens the page. `refused`: the site said no, so the caller
+ *   stops. `closed`: `text` is empty, `evidence` says why, and the caller must not open the page.
  */
 export async function fetchJdViaKnownApi(url, textCap = JD_TEXT_CAP, timeoutMs = WORKDAY_TIMEOUT_MS) {
   const resolved = resolveJdApi(url);
@@ -924,11 +714,8 @@ export async function fetchJdViaKnownApi(url, textCap = JD_TEXT_CAP, timeoutMs =
 }
 
 /**
- * An API's own description can carry the closure ("This role is closed.")
- * with no flag set. fetchJdViaKnownApi passes a JD normalizer's result through
- * here, so that text reads as a closure exactly as a flag does: `closed: true` with no text,
- * never a JD to score. Only isClosureEvidence() counts: a live description
- * can match a page-layout heuristic ("the search UI displays 3 jobs found").
+ * The text of a posting can say that it is closed ("This role is closed.") with no flag set. Only isClosureEvidence()
+ * counts: a live description can look like a page of search results.
  * @template {{text?: string, title?: string, closed?: true}} R
  * @param {R|null} result a normalizer's result
  * @param {string} url the posting URL
@@ -946,14 +733,8 @@ export function withApiTextClosure(result, url, ats) {
 const refusalFailure = (status, url) => ({ error: `HTTP ${status}: the site does not let software read this page`, code: 'access_blocked', url });
 
 /**
- * A Cloudflare challenge or block page served in place of the posting, as a
- * jd-mode failure, or null. Pure — exported for tests.
- *
- * jdFailure() never rejects a result above the length floor, and a
- * site-branded challenge body clears it (838 characters, "Humans
- * only"), so the interstitial was emitted as the JD. Cloudflare titles the page
- * itself, and archive-posting.mjs refuses the same pages by that title on an
- * HTTP error. `bot_challenge` is the code liveness gives the same wall.
+ * A Cloudflare page in place of the posting, as a failure, or null. Its text can be long enough to pass for a posting,
+ * so its title decides.
  *
  * @param {{ status?: number, pageTitle?: string, url?: string }} page
  */
@@ -965,35 +746,16 @@ export function challengeFailure({ status = 0, pageTitle = '', url = '' } = {}) 
 }
 
 /**
- * Write a jd-mode result to stdout, or fail with `empty_text` when the
- * extraction came back empty enough to be useless.
+ * Why a jd answer cannot be given, or null. Only a short text is judged: a full posting may quote a closure phrase. The
+ * closure note often stands in a header or footer, so the whole body is read for it.
  *
- * A `--max-chars` below the floor is honored rather than made unsatisfiable: a
- * caller who asks for 50 chars gets 50, not a guaranteed failure.
- */
-/**
- * Why a jd-mode result cannot be emitted, or null when it can. Pure — exported
- * for tests.
- *
- * A page whose cleaned text is below the floor is either unreadable (a client-
- * rendered shell: `empty_text`, worth another attempt) or gone (the posting
- * was taken down: `unavailable`, terminal). Both produce the same empty text,
- * because the "no longer available" banner usually sits in a header or footer
- * that readDom() strips — so the unstripped body is checked too. A result at or
- * above the floor is never reclassified: a full JD may quote such a phrase.
- *
- * `status` is the HTTP status of a document the page navigated to on its
- * own, when there is one: then a 403/429/503 or other 5xx stays uncertain
- * (`empty_text`) whatever the body says, and a 404/410 is gone. Without it
- * (0) the page is judged by its body alone, as it always has been.
+ * `status` is only for a page that the posting's page went to by itself. Then 403, 429 and 5xx stay `empty_text`, and
+ * 404 and 410 mean gone. 0: judged by the text alone.
  */
 export function jdFailure(result, maxChars, status = 0) {
   const floor = Math.min(MIN_JD_TEXT_CHARS, maxChars);
   if (result.text.length >= floor) return null;
-  // The shared liveness classifier, not a second phrase list. Only its
-  // posting-specific expiry verdicts count: `insufficient_content` is what a
-  // page that has not rendered yet looks like (liveness-browser treats it the
-  // same way), so it stays empty_text and remains worth retrying.
+  // `insufficient_content` is no closure: a page that did not render yet looks like that, and is worth another try.
   const verdict = classifyLiveness({
     status,
     requestedUrl: result.url,
@@ -1018,16 +780,10 @@ function emitJd(result, maxChars, status = 0) {
     process.exitCode = 1;
     return;
   }
-  // bodyText exists only for jdFailure(); drop it so the documented success
-  // shape `{ url, title, text }` is unchanged.
   const { bodyText: _bodyText, closed: _closed, evidence: _evidence, ...emitted } = result;
   process.stdout.write(JSON.stringify(emitted));
 }
 
-/**
- * Two URLs name the same document when they differ at most in the fragment.
- * Pure — exported for tests.
- */
 export function sameDocumentUrl(a, b) {
   try {
     const x = new URL(a);
@@ -1040,20 +796,12 @@ export function sameDocumentUrl(a, b) {
   }
 }
 
-// Query parameters that carry click or campaign tracking, never a posting
-// id. Their values are often long digit runs that would read as one.
+// Parameters that track a click. Their long numbers would read as the id of a posting.
 const TRACKING_PARAM_RE = /^(?:utm_.*|gclid|gbraid|wbraid|dclid|fbclid|msclkid|yclid|igshid|mc_cid|mc_eid|_hsenc|_hsmi)$/i;
 
 /**
- * Whether a navigation from the posting's page to `toUrl` left the posting.
- * Pure — exported for tests.
- *
- * Only when the path changed and every id-shaped token in the posting URL's
- * path and query (liveness-core's JOB_ID_PATTERN: a 5+ digit run or a UUID)
- * is gone from the new URL's path and query. A reload, or a change to the query alone, stays on the posting; so
- * does a new path that keeps any of those tokens (a locale redirect).
- * Tracking parameters are not read for tokens. A posting URL with no
- * id-shaped token is never judged to have been left.
+ * Did the page leave the posting? Only when the path changed and no id of the posting (a UUID, or 5 digits and more)
+ * is in the new address. A posting without such an id never counts as left.
  */
 export function leftPosting(fromUrl, toUrl) {
   let from;
@@ -1068,32 +816,20 @@ export function leftPosting(fromUrl, toUrl) {
   for (const key of [...from.searchParams.keys()]) {
     if (TRACKING_PARAM_RE.test(key)) from.searchParams.delete(key);
   }
-  // Path and query only: a port or a hostname can carry a digit run too.
+  // Not the host: a port or a name can hold such a number too.
   const ids = `${from.pathname}${from.search}`.match(new RegExp(JOB_ID_PATTERN, 'gi')) ?? [];
   const landed = `${to.pathname}${to.search}`.toLowerCase();
   return ids.length > 0 && ids.every((id) => !landed.includes(id.toLowerCase()));
 }
 
 /**
- * Why the page a posting navigated to on its own cannot be emitted as its JD,
- * or null when it can. Pure — exported for tests.
- *
- * jdFailure() reclassifies only text below the floor, because a full JD may
- * quote a closure phrase. A page the posting LEFT for (leftPosting()) is
- * different: a closed posting that redirects client-side (careers.ibm.com
- * sends it to /closedjob) lands on a closure page long enough to clear the
- * floor, which would otherwise be emitted as the JD. So that page is checked
- * whatever its length. A navigation that stays on the posting gets
- * jdFailure()'s rules alone, so a live JD quoting a closure phrase is not
- * refused.
+ * Why a page that the posting went to by itself cannot be its text, or null. A closed posting can redirect to a page
+ * long enough for jdFailure() to accept (careers.ibm.com), so here the length does not matter. Only when the page left
+ * the posting: a live posting may quote a closure phrase.
  */
 function landedPageFailure(postingUrl, result, status = 0, documentUrl = result.url) {
-  // Judged by the URL the landed document was loaded from, not the address
-  // it shows: a replaceState() rewrite after loading (a slug without the id)
-  // does not make the posting's own page a departure.
+  // The address the document was loaded from: replaceState() can change the one it shows.
   if (!leftPosting(postingUrl, documentUrl)) return null;
-  // The landed document's own HTTP status: a 403/429/503 or other 5xx page
-  // is uncertain whatever its text, a 404/410 is gone.
   const verdict = classifyLiveness({
     status,
     requestedUrl: postingUrl,
@@ -1107,10 +843,7 @@ function landedPageFailure(postingUrl, result, status = 0, documentUrl = result.
 }
 
 /**
- * Shape a listing-mode result: keep visible anchors that look like individual
- * job postings, deduped by resolved URL, capped at `max`. Pure — exported for
- * tests. Anchors are dropped when the label is empty/too short or a nav
- * stopword, or the href is not a resolvable http(s) URL.
+ * The links of a page that look like jobs, each address once.
  * @param {Array<{ href?: string, label?: string }>} anchors
  * @param {string} finalUrl - the page URL, used as the base to resolve relatives
  * @param {number} [max]
@@ -1141,8 +874,6 @@ export function normalizeListing(anchors, finalUrl, max = DEFAULT_LISTING_MAX) {
 const VALUE_FLAGS = ['--mode', '--max', '--max-chars', '--timeout'];
 const KNOWN_FLAGS = [...VALUE_FLAGS, '--help', '-h'];
 
-// One synopsis, used by both --help and the no_url error, so the two cannot
-// drift apart: the error's own copy already omitted --timeout.
 const USAGE_SYNOPSIS = 'browser-extract.mjs <url> [--mode jd|listing] [--max N] [--max-chars N] [--timeout MS]';
 
 const USAGE = `Usage:
@@ -1155,28 +886,12 @@ const USAGE = `Usage:
   --help, -h          Show this help`;
 
 /**
- * Parse CLI args into { url, mode, max, maxChars, timeout }.
- *
- * Value reads go through engine/lib/cli-flags.mjs so BOTH accepted forms reach the
- * extractor. The hand-rolled loop this replaces matched tokens exactly against
- * its own `FLAGS` set, so `--max-chars=50000` was never recognized as a flag:
- * it fell to the `!tok.startsWith('--')` branch, was not the URL either, and
- * the run silently proceeded at the 12000 default — a JD truncated at the tail
- * for a caller who explicitly asked for more. Same silent-wrong-answer shape as
- * the `--from=…` class in an earlier change that engine/lib/cli-flags.mjs exists to end.
- *
- * The URL is still found positionally, and an explicit `0` is still honored
- * rather than silently replaced by the default.
- *
  * @param {string[]} argv - process.argv.slice(2)
  */
 export function parseArgs(argv) {
   const args = Array.isArray(argv) ? argv : [];
 
-  // A value token consumed by a space-separated flag is not the URL. Mirrors
-  // validateFlags' own adjacency rule: only a token that does not itself start
-  // with `--` is treated as a value, so `--mode --max 5` leaves `--max` to be
-  // reported rather than swallowed as the mode.
+  // The value of a flag is not the URL. A word that starts with `--` is no value, so a flag without one is reported.
   const consumed = new Set();
   args.forEach((a, i) => {
     if (VALUE_FLAGS.includes(a) && args[i + 1] !== undefined && !args[i + 1].startsWith('--')) {
@@ -1191,8 +906,7 @@ export function parseArgs(argv) {
     if (!tok.startsWith('-') && url === undefined) url = tok;
   }
 
-  // Each numeric read keeps its own range rule: `--max` admits 0 (a listing
-  // capped at nothing is a meaningful request), the other two do not.
+  // 0 is a real value for --max.
   const num = (flag, ok, fallback) => {
     if (!hasFlag(args, flag)) return fallback;
     const raw = flagValue(args, flag);
@@ -1212,15 +926,13 @@ export function parseArgs(argv) {
   };
 }
 
-// Read the raw DOM inside the page: title, main visible text, and visible
-// anchors. Runs in the browser context; returns plain data only.
 export async function readDom(page) {
   return page.evaluate((minChars) => {
     const title = (document.querySelector('h1')?.innerText || document.title || '').trim();
 
     // innerText leaves out what is not drawn, but keeps text that is drawn and that nobody can see: with no size,
     // see-through, left of the page, or in the colour of what is behind it. That text is emptied for the read, then put back.
-    // Colour alone empties only what is less than the rest: the dark ground of a whole page can be drawn by something else than what holds the text.
+    // Colour alone empties only what is less than the rest: something else can draw the dark ground of a whole page.
     // Opacity is left alone: many pages fade a part in only when it is scrolled to.
     const colour = (value) => (/^rgba?\(/.test(value) ? value.match(/[\d.]+/g).map(Number) : null);
     /** Whether nobody can see it, or 'colour' when only its colour says so. */
@@ -1262,23 +974,14 @@ export async function readDom(page) {
     };
     if (document.body) emptyUnseen(document.body);
 
-    // Main text: prefer <main>/[role=main]/<article>, else body; strip nav chrome.
-    // Keep the candidate with the most text left after stripping, not the first
-    // match: a board can lead with a short <article> (a share widget) ahead of
-    // the one holding the posting, and a <main> that is mostly menu would
-    // otherwise outrank it.
-    // Read innerText from the live element: on a detached clone it degrades to
-    // textContent, so CSS-hidden text would count and could outrank the posting.
-    // The chrome is hidden only for the read and its style attribute restored.
-    // script/style/noscript are never rendered, so innerText already skips them.
+    // The part with the most text wins, not the first: a short <article> or a <main> full of menus can stand before it.
+    // Read from the live page: in a copy, innerText also gives what the page hides.
     const strippedText = (el) => {
       if (el.getClientRects().length === 0 && getComputedStyle(el).display !== 'contents') return '';
       const chrome = Array.from(el.querySelectorAll('nav, header, footer'));
       const saved = chrome.map((n) => n.getAttribute('style'));
-      // Attribute writes only: setting a property through n.style leaves style=""
-      // behind after removeAttribute. The prefix is the browser's serialized
-      // cssText, not the raw attribute, so an unterminated token in the original
-      // (an open /* comment) cannot swallow the appended display:none.
+      // Only the attribute is written: n.style leaves style="" behind. cssText and not the raw attribute, because an
+      // open comment in that would swallow the display:none.
       chrome.forEach((n) => n.setAttribute('style', `${n.style.cssText} display: none !important;`));
       try {
         return el.innerText || '';
@@ -1293,8 +996,7 @@ export async function readDom(page) {
       if (t.length > text.length) text = t;
     }
     if (candidates.length === 0 && document.body) text = strippedText(document.body);
-    // A page too short to be a posting may show it in a frame of its own site
-    // (MyNextHire). Another site's frame has no contentDocument here.
+    // A short page may show the posting in a frame of its own site (MyNextHire). Another site's frame cannot be read.
     if (text.trim().length < minChars) {
       for (const frame of document.querySelectorAll('iframe')) {
         const body = frame.contentDocument?.body;
@@ -1313,9 +1015,7 @@ export async function readDom(page) {
       })
       .map((el) => ({ href: el.getAttribute('href') || '', label: (el.innerText || '').trim() }));
 
-    // schema.org JobPosting, if present. Returned as the raw description markup
-    // so the shared jdHtmlToText() does the conversion, keeping one entity /
-    // block-break implementation rather than a second one inside the page.
+    // The raw markup: jdHtmlToText() reads it later.
     let jsonLdDescription = '';
     let jsonLdTitle = '';
     for (const el of document.querySelectorAll('script[type="application/ld+json"]')) {
@@ -1323,16 +1023,14 @@ export async function readDom(page) {
       try {
         parsed = JSON.parse(el.textContent || 'null');
       } catch {
-        continue; // a malformed block must not cost us the well-formed one after it
+        continue;
       }
-      // Publishers ship a bare object, an array, or an @graph wrapper.
+      // One object, a list, or an @graph around them.
       const candidates = Array.isArray(parsed)
         ? parsed
         : Array.isArray(parsed?.['@graph'])
           ? parsed['@graph']
           : [parsed];
-      // @type is the bare token in most feeds, but some publishers use the
-      // absolute schema.org IRI instead — both forms occur in the wild.
       const isJobPostingType = (t) =>
         t === 'JobPosting' || t === 'http://schema.org/JobPosting' || t === 'https://schema.org/JobPosting';
       for (const node of candidates) {
@@ -1342,26 +1040,18 @@ export async function readDom(page) {
         const desc = typeof node.description === 'string' ? node.description : '';
         if (desc.length > jsonLdDescription.length) {
           jsonLdDescription = desc;
-          // Always reset, never carry over: a stub JobPosting's title must not
-          // survive onto the description of a later, longer JobPosting node.
+          // Always set, or the title of a stub would stay with the text of a later posting.
           jsonLdTitle = typeof node.title === 'string' ? node.title : '';
         }
       }
     }
 
-    // The unstripped body: `text` above removes nav/header/footer, where an
-    // expired-posting banner often lives.
-    // Head and tail, so a banner in the footer is still in the sample when the
-    // leading content fills the first 4000 characters.
+    // The start and the end: the note that a posting has expired often stands in the footer.
     const fullBody = document.body?.innerText || '';
     const bodyText = fullBody.length > 4000 ? `${fullBody.slice(0, 2000)}\n…\n${fullBody.slice(-2000)}` : fullBody;
     for (const [node, words] of emptied) node.data = words;
 
-    // The URL this document was loaded from and its HTTP status, from its own
-    // Navigation Timing entry: read in the same evaluate() as the text, so
-    // they describe the document read even when it replaced the posting's
-    // page on its own, and whatever pushState()/replaceState() did to the URL
-    // since. Absent when the browser does not expose them.
+    // Read together with the text, so it describes this document, also when it replaced the posting's page.
     let documentInfo = null;
     try {
       const entry = performance.getEntriesByType('navigation')[0];
@@ -1370,8 +1060,6 @@ export async function readDom(page) {
       }
     } catch { /* no Navigation Timing */ }
 
-    // The document's own title, which `title` above passes over for an <h1>:
-    // challengeFailure() reads it.
     return { title, text, anchors, jsonLdDescription, jsonLdTitle, bodyText, pageTitle: document.title || '', document: documentInfo };
   }, MIN_JD_TEXT_CHARS);
 }
@@ -1379,18 +1067,6 @@ export async function readDom(page) {
 async function main() {
   const args = process.argv.slice(2);
 
-  // Before anything launches a browser, because each of these used to fail in a
-  // way that named the wrong thing (measured on 764f20f8):
-  //   `--max-char 5000 <url>`  the typo was skipped, `5000` became the URL and
-  //                            the real one was discarded — reported as
-  //                            `invalid URL`, which is not what was wrong.
-  //   `<url> --bogus`          skipped entirely; the scan ran and exited 0.
-  //   `--help`                 exit 1 with a `no_url` error, never usage.
-  //   `-h`                     one dash, so it was read AS the URL: `invalid URL`.
-  // requireOperand: this script has nothing more specific to say about a missing
-  // operand than the shared message, and without it `--max-chars --help` prints
-  // usage and exits 0 with the malformed flag never reported (the ordering
-  // a review caught).
   validateFlags(args, KNOWN_FLAGS, USAGE, { valueFlags: VALUE_FLAGS, requireOperand: true });
 
   const { url, mode, max, maxChars, timeout } = parseArgs(args);
@@ -1410,18 +1086,12 @@ async function main() {
     process.exit(1);
   }
 
-  // Known-ATS API first: Workday, Ashby, Greenhouse, and Lever all ship the
-  // full JD body in a public JSON endpoint (see fetchJdViaKnownApi), so a
-  // browser is never needed for those hosts. Workday additionally hydrates its
-  // JD into a virtualized DOM the readDom() below cannot see at all, so this
-  // is not just an optimization for it — it is the only path that works.
-  // No clear answer: the browser opens the page.
+  // The systems with a public address first. For Workday it is the only way: readDom() cannot see its text.
   if (mode === 'jd') {
     const apiResult = await fetchJdViaKnownApi(url, maxChars, timeout);
-    // Jobicy exposes its description as structured data on the posting page.
+    // Jobicy has the description as structured data on the page.
     const result = apiResult ?? (isJobicyPosting(url) ? await fetchJdFromPage(url, maxChars, timeout) : null);
-    // Closed by the ATS API or by the page: terminal either way, so no browser
-    // read can return the JD as live.
+    // Closed is final: no browser may bring it back as live.
     if (result?.closed) {
       console.error(JSON.stringify({ error: result.evidence, code: 'unavailable', url }));
       process.exitCode = 1;
@@ -1450,10 +1120,7 @@ async function main() {
   try {
     browser = await chromium.launch(browserLaunchOptions({ headless: true }));
     const context = await browser.newContext(LIVENESS_CONTEXT_OPTIONS);
-    // Block every request (main navigation, redirect hop, or subresource) to a
-    // private/loopback/link-local or non-http(s) host. Guarding only the initial
-    // URL is not enough once we return page CONTENT: a server-side redirect could
-    // otherwise steer the browser at internal infrastructure (SSRF).
+    // Every request, not only the first: a redirect could lead the browser into the person's own network.
     await context.route('**/*', (route) => {
       if (rejectUnreadable(route.request().url())) return route.abort('blockedbyclient');
       return route.continue();
@@ -1465,21 +1132,14 @@ async function main() {
       process.exitCode = 1;
       return;
     }
-    // The posting's page: the response goto() returned, after any server
-    // redirects. Not page.url(): a script that redirects before
-    // DOMContentLoaded has already moved the page on when goto() resolves.
+    // Not page.url(): a script can have moved the page on before goto() returned.
     const postingUrl = response?.url() || page.url();
-    // The posting document's time origin, which every new document resets: so
-    // a page that reloads itself onto the same URL still reads as another
-    // document. Null when it cannot be read; the URL comparison still applies.
+    // Every new document has a new time origin, so a page that reloads itself shows too.
     const postingTimeOrigin = await page.evaluate(() => performance.timeOrigin).catch(() => null);
     await page.waitForTimeout(HYDRATION_WAIT_MS); // let SPAs hydrate
 
-    // Belt-and-suspenders: never read or emit content from a private final URL.
     const cannotRead = (finalUrl) => {
-      // A navigation the network refused (DNS, reset, timeout, or a request the
-      // route guard aborted) commits Chromium's own error page. That is a
-      // failed navigation, worth another attempt, not an unsupported URL.
+      // Chromium's own error page: the navigation failed, and can be tried again.
       if (/^chrome-error:/i.test(finalUrl)) {
         console.error(JSON.stringify({ error: `navigation error: the page navigated to ${finalUrl}, which failed to load`, code: 'navigation_error' }));
         process.exitCode = 1;
@@ -1502,25 +1162,15 @@ async function main() {
         raw = await readDom(page);
       }
     } catch (err) {
-      // The page navigated mid-read. Read the page it landed on, once; a second
-      // navigation fails as a navigation_error, as before. evaluate() waits for
-      // the new document's context, and the hydration wait lets it render.
+      // The page navigated while we read it, so the page it landed on is read, once.
       if (!NAVIGATED_DURING_READ_RE.test(String(err?.message))) throw err;
       await page.waitForTimeout(HYDRATION_WAIT_MS);
       finalUrl = page.url();
       if (cannotRead(finalUrl)) return;
       raw = await readDom(page);
     }
-    // The document read, as it reports itself (readDom). It is another
-    // document than the posting's when the page replaced itself: its URL
-    // differs (a client-side redirect, landing mid-read, during the hydration
-    // wait or before goto() resolved), its time origin does (a reload onto the
-    // same URL after that baseline was read), or it is a reload at all, which
-    // goto()'s own navigation never is (a reload before the baseline). A 204
-    // or download never replaces the page, and pushState()/replaceState()
-    // change none of these. Not caught: a same-URL non-reload navigation
-    // (location.href = location.href) before the baseline, which is judged as
-    // the posting's own page. Without the entry, the page is judged as before.
+    // Did the page replace itself? Another address, another time origin, or a reload says so. Not noticed: a page that
+    // opens its own address again before the time origin was read.
     const readDocument = raw.document;
     const documentStatus = readDocument?.status || (response?.status() ?? 0);
     const reloaded = typeof postingTimeOrigin === 'number' && typeof readDocument?.timeOrigin === 'number'
@@ -1531,19 +1181,13 @@ async function main() {
     if (mode === 'listing') {
       process.stdout.write(JSON.stringify(normalizeListing(raw.anchors, finalUrl, max)));
     } else {
-      // Cloudflare's wall, served in place of the posting.
       const wall = challengeFailure({ status: documentStatus, pageTitle: raw.pageTitle, url: finalUrl });
       const result = wall ? null : normalizeJd(raw, finalUrl, maxChars);
-      // Judged whenever the page loaded another document on its own, whether
-      // that landed during the hydration wait or mid-read, and whatever
-      // history.replaceState() did to its URL since.
       const closed = result && loadedAnotherDocument ? landedPageFailure(postingUrl, result, documentStatus, readDocument.url) : null;
       if (wall || closed) {
         console.error(JSON.stringify(wall || closed));
         process.exitCode = 1;
       } else {
-        // The landed document's status, only for a document the page loaded
-        // on its own: the posting's own page keeps its body-only judgement.
         emitJd(result, maxChars, loadedAnotherDocument ? documentStatus : 0);
       }
     }
@@ -1555,7 +1199,6 @@ async function main() {
   }
 }
 
-// Only run main() when invoked directly, not when imported by tests.
 if (isMainModule(import.meta.url)) {
   main();
 }

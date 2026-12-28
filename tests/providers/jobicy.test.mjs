@@ -1,5 +1,3 @@
-// tests/providers/jobicy.test.mjs — parser and single-page fetch cases moved
-// from test-all.mjs; cursor walk and geo/industry/tag filters added.
 import { pass, fail, ROOT, captureConsoleErrors } from '../helpers.mjs';
 import { join } from 'path';
 import { pathToFileURL } from 'url';
@@ -50,8 +48,6 @@ try {
   if (jobicy.id === 'jobicy') pass('jobicy.id is "jobicy"');
   else fail(`jobicy.id is ${JSON.stringify(jobicy.id)}`);
 
-  // ── detect() ──────────────────────────────────────────────────────────────
-
   const hit = jobicy.detect({ name: 'Jobicy Board', provider: 'jobicy' });
   if (hit && hit.url === `${FEED}?count=100`) {
     pass('jobicy.detect() claims explicit provider config');
@@ -85,8 +81,6 @@ try {
     fail(`jobicy.detect() with a malformed filter returned ${JSON.stringify(badDetect)}`);
   }
 
-  // ── filters ───────────────────────────────────────────────────────────────
-
   const filters = jobicyFilters({ geo: ' LATAM ', industry: 'Data-Science', tag: '  react junior ' });
   if (filters.geo === 'latam' && filters.industry === 'data-science' && filters.tag === 'react junior') {
     pass('jobicyFilters() trims and lowercases slugs, trims the tag');
@@ -115,8 +109,6 @@ try {
   if (notThrown.length === 0) pass(`jobicyFilters() rejects ${badValues.length} malformed values with a message naming the key and the slug list`);
   else fail(`jobicyFilters() accepted or misreported: ${JSON.stringify(notThrown.map(([e]) => e))}`);
 
-  // ── URL building ──────────────────────────────────────────────────────────
-
   const cursorValue = 'AgAAAABq7TQw+/=_-x';
   const pageUrl = new URL(buildJobicyUrl({ geo: 'argentina', tag: 'qa tester' }, cursorValue));
   if (pageUrl.origin + pageUrl.pathname === FEED
@@ -129,8 +121,6 @@ try {
   } else {
     fail(`buildJobicyUrl() = ${pageUrl.href}`);
   }
-
-  // ── parser (unchanged) ────────────────────────────────────────────────────
 
   const sample = {
     jobs: [
@@ -213,8 +203,6 @@ try {
     fail('parseJobicyResponse empty / non-object payload should yield empty result');
   }
 
-  // The live feed encodes its text fields, so these used to reach pipeline.md,
-  // scan-history and the tracker as literal entities.
   const [encoded] = parseJobicyResponse({
     jobs: [{ jobTitle: 'R&#038;D Engineer &#8211; Part-Time', companyName: 'Zone &#038; Co', jobGeo: 'Asia &amp; Pacific', url: 'https://jobicy.com/jobs/1-rd-engineer' }],
   });
@@ -224,8 +212,7 @@ try {
     fail(`parseJobicyResponse left entities in place: ${JSON.stringify(encoded)}`);
   }
 
-  // A company that is only an entity for whitespace is no company: the fallback
-  // is decided on the decoded name, or the row would carry an empty one.
+  // The fallback is decided on the decoded name.
   const blanks = parseJobicyResponse({
     jobs: ['&nbsp;', ' &#160; ', '&#32;'].map((companyName, i) => ({ jobTitle: 'Data Engineer', companyName, url: `https://jobicy.com/jobs/${i + 2}-data-engineer` })),
   });
@@ -234,8 +221,6 @@ try {
   } else {
     fail(`parseJobicyResponse kept a blank company: ${JSON.stringify(blanks.map((j) => j.company))}`);
   }
-
-  // ── fetch(): one page ─────────────────────────────────────────────────────
 
   let capturedUrl = null;
   let capturedOpts = null;
@@ -261,8 +246,6 @@ try {
   } else {
     fail(`jobicy.fetch() normalized rows = ${JSON.stringify(fetched)}`);
   }
-
-  // ── fetch(): the cursor walk ──────────────────────────────────────────────
 
   const walk = pagedCtx([feedPage([1, 2], 'cur-1'), feedPage([3, 4], 'cur-2'), feedPage([5])]);
   const { result: walked, errors: walkWarnings } = await captureConsoleErrors(() =>
@@ -306,8 +289,6 @@ try {
     fail(`jobicy.fetch() empty page: ${emptyWithCursor.calls.length} requests, ${emptyEnd.length} jobs, warnings ${JSON.stringify(emptyWarnings)}`);
   }
 
-  // ── fetch(): page ceilings ────────────────────────────────────────────────
-
   let endlessCalls = 0;
   const endlessCtx = {
     sleep: async () => {},
@@ -335,8 +316,6 @@ try {
   if (exactWarnings.length === 0 && exactJobs.jobicyTruncated === undefined) pass('jobicy.fetch() a feed that ends on the last allowed page is complete, not capped');
   else fail(`jobicy.fetch() exact fit: warnings=${JSON.stringify(exactWarnings)} truncated=${exactJobs.jobicyTruncated}`);
 
-  // ── fetch(): the health probe (verify-portals, ctx.maxPages: 1) ───────────
-
   const probe = pagedCtx([feedPage([1, 2], 'c1'), feedPage([3])], { maxPages: 1 });
   const { result: probed, errors: probeWarnings } = await captureConsoleErrors(() =>
     jobicy.fetch({ name: 'Jobicy', provider: 'jobicy' }, probe.ctx));
@@ -356,10 +335,7 @@ try {
   if (probeRejection === budgetError) pass('jobicy.fetch() propagates a ctx.fetchJson rejection unwrapped while probing');
   else fail(`jobicy.fetch() probe rejection was ${probeRejection === undefined ? 'swallowed' : `rewrapped: ${probeRejection?.message}`}`);
 
-  // ── fetch(): failures ─────────────────────────────────────────────────────
-
-  // Page 2 fails on every attempt, so fetchJsonWithRetry exhausts its default
-  // policy (2 retries = 3 attempts): 1 call for page 1 + 3 for page 2 = 4.
+  // Page 2 fails all 3 attempts of fetchJsonWithRetry: 4 calls with page 1.
   const flaky = Object.assign(new Error('HTTP 503 Service Unavailable'), { status: 503 });
   const partial = pagedCtx([feedPage([1, 2], 'c1'), flaky, flaky, flaky]);
   const { result: partialJobs, errors: partialWarnings } = await captureConsoleErrors(() =>
@@ -413,8 +389,6 @@ try {
   }
   if (configCalls === 0 && /is not a slug/.test(configError?.message ?? '')) pass('jobicy.fetch() a malformed filter throws before any request (fetch stub never entered)');
   else fail(`jobicy.fetch() malformed filter: ${configCalls} requests, error ${JSON.stringify(configError?.message)}`);
-
-  // ── fetch(): empty vs broken ──────────────────────────────────────────────
 
   const empty = await jobicy.fetch({ name: 'Jobicy', provider: 'jobicy' }, pagedCtx([{ jobCount: 0, nextCursor: null, hasMore: false, jobs: [] }]).ctx);
   if (Array.isArray(empty) && empty.length === 0) pass('jobicy.fetch() a present-and-empty jobs[] returns [] (empty board)');

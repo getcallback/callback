@@ -1,13 +1,5 @@
-// tests/states-fr-aliases.test.mjs — French status spellings resolve through
-// templates/states.yml, the way the Spanish and Turkish ones do.
-//
-// Callback ships a French mode set (modes/fr/), whose README lexicon renders
-// Interview as "Entretien". Without the aliases below, a tracker row written
-// with a French status word was reported as non-canonical,
-// so a French tracker stayed stuck on words nobody could normalize.
-//
-// foldStatusInput() keeps accents (it is NFKC, never NFD — see tracker-utils),
-// so the accented and accent-free spellings are both listed.
+// French status words resolve through templates/states.yml. foldStatusInput() keeps accents, so both
+// spellings are listed.
 import { pass, fail, ROOT } from './helpers.mjs';
 import assert from 'node:assert';
 import { join } from 'node:path';
@@ -17,8 +9,6 @@ const ok = (name, fn) => { try { fn(); pass(name); } catch (e) { fail(`${name} �
 
 console.log('\nstates.yml — French status aliases');
 
-// [spelling, canonical label]. Accented form first, then the accent-free one a
-// keyboard without dead keys produces.
 const ALIASES = [
   ['évalué', 'Evaluated'], ['évaluée', 'Evaluated'], ['evalue', 'Evaluated'], ['evaluee', 'Evaluated'],
   ['postulé', 'Applied'], ['postulée', 'Applied'], ['postule', 'Applied'], ['postulee', 'Applied'],
@@ -40,8 +30,6 @@ ok('every French spelling resolves to its canonical state', () => {
   for (const [text, label] of ALIASES) {
     assert.strictEqual(resolveCanonicalState(text, states), label, `"${text}"`);
   }
-  // A capitalised row is what a user actually writes, and bold is what
-  // AGENTS.md forbids in the status cell yet still turns up there.
   assert.strictEqual(resolveCanonicalState('Entretien', states), 'Interview', 'capitalised');
   assert.strictEqual(resolveCanonicalState('Refusé', states), 'Rejected', 'capitalised');
   assert.strictEqual(resolveCanonicalState('**Entretien**', states), 'Interview', 'bold is stripped');

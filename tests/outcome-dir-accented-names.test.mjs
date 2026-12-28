@@ -1,17 +1,4 @@
-// tests/outcome-dir-accented-names.test.mjs — outcome journal directory names
-// keep accented and non-Latin company and role names.
-//
-// outcome.mjs names a new journal directory data/outcomes/{num}_{company}_{role}.
-// Its slugify() removed every character outside [\w\s-], so accented letters were
-// cut out and a name with no Latin letter became 'unknown'. Reproduced against
-// the real CLI before the fix:
-//
-//   Société Générale / Ingénieur Données  -> 1_socit-gnrale_ingnieur-donnes
-//   Ørsted / Engineer                     -> 2_rsted_engineer
-//   株式会社テスト / エンジニア             -> 3_unknown_unknown
-//   Nestlé / Engineer                     -> 4_nestl_engineer
-//
-// Run:  node --test tests/outcome-dir-accented-names.test.mjs
+// outcome.mjs keeps accented and non-Latin names in its journal directory names.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

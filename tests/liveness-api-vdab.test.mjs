@@ -37,9 +37,6 @@ test('the vacancy URL shapes resolve to the detail API, and only on vdab.be', ()
     assert.equal(resolved.apiUrl, API, url);
   }
 
-  // A look-alike host, the search page, a traversal attempt, the singular form
-  // (VDAB redirects it to the listing), a deeper path and a municipality page
-  // must not resolve.
   for (const url of [
     `https://www.vdab.be.evil.test/vindeenjob/vacatures/${ID}`,
     'https://www.vdab.be/vindeenjob/vacatures',
@@ -71,9 +68,7 @@ test('a closed vacancy (PASSIEF) answers expired, though the API says 200', asyn
 });
 
 test('a pending vacancy (HANGEND) stays uncertain, never expired', async () => {
-  // VDAB holds vacancies it has not published yet as HANGEND too (no
-  // eerstePublicatieDatum), so pending is not closed, and expired is a verdict
-  // the scan records for good.
+  // HANGEND also covers vacancies not published yet, and "expired" is kept for good.
   for (const body of [
     vacancy({ gepubliceerd: false, status: 'HANGEND' }),
     vacancy({ gepubliceerd: false, status: 'HANGEND', eerstePublicatieDatum: '2026-10-20T13:33:21Z' }),
@@ -112,18 +107,14 @@ test('an unreadable body, or a record that is not this vacancy says nothing', as
 });
 
 test('classifyVdabVacancy is pure and conservative', () => {
-  // gesloten is not a closure: a published vacancy with gesloten true shows its
-  // page with "Solliciteer nu" and no banner.
   assert.equal(classifyVdabVacancy(vacancy({ gepubliceerd: true, gesloten: true, status: 'ACTIEF' }), ID).result, 'active');
   assert.equal(classifyVdabVacancy(vacancy({ gepubliceerd: false, status: 'PASSIEF' }), ID).result, 'expired');
   assert.equal(classifyVdabVacancy(vacancy({ gepubliceerd: false, status: 'HANGEND' }), ID).result, 'uncertain');
-  // Only PASSIEF closes a vacancy; an unpublished status that I have not seen stays uncertain.
   const unknown = classifyVdabVacancy(vacancy({ gepubliceerd: false, status: 'GEARCHIVEERD' }), ID);
   assert.equal(unknown.result, 'uncertain');
   assert.equal(unknown.code, 'vdab_status_unrecognised');
   assert.equal(classifyVdabVacancy(vacancy({ gepubliceerd: false }), ID).result, 'uncertain');
   assert.equal(classifyVdabVacancy({ code: 'NOT_FOUND' }, ID, 404).result, 'expired');
-  // On a 404 only NOT_FOUND is a verdict; a record for another id or without the flag is no answer.
   assert.equal(classifyVdabVacancy(vacancy({ gepubliceerd: false, status: 'PASSIEF' }), ID, 404), null);
   assert.equal(classifyVdabVacancy(vacancy({ gepubliceerd: true, referentie: { id: '74748133' } }), ID).result, 'active');
   assert.equal(classifyVdabVacancy(vacancy({ gepubliceerd: true, referentie: { id: 74748134 } }), ID), null);

@@ -1,7 +1,4 @@
-/**
- * From a signed offer to the first three months: when to resign, the letters, the papers, and a plan for the start.
- * Everything here is a draft. The person sends it, and the page says which official page each rule came from.
- */
+/** From a signed offer to the first three months: when to resign, the letters, the papers, and a plan for the start. All of it is a draft that the person sends, and the page says which official page each rule came from. */
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -132,10 +129,9 @@ export function notOnCv({ n, company }, root = getCallbackRoot(), today = localT
 }
 
 /**
- * Everything the page shows once they have signed.
+ * Everything the page shows once they have signed. `company`: from their list, because a job they added by hand has nothing prepared for it. `keeps`: they stay where they work, so there is no first day, no notice and no paper to get.
  * `stage`: 'resign' before they told their employer, 'notice' until their last day, 'start' after it or when they leave no job: none on their CV, or no notice to serve. Also from the first day on when they never told me that they resigned.
  */
-/** `company`: from their list, because a job they added by hand has nothing prepared for it. `keeps`: they stay where they work, so there is no first day, no notice and no paper to get. */
 export function settling(n, company, root = getCallbackRoot(), today = localToday()) {
   const kit = loadKit(n, root) ?? {};
   if (kit.keeps) return { company, keeps: true, stage: 'start', now: null, start_on: null, gap: null, papers: [], done: [], plan: null, looking: kit.settle?.looking === true };
@@ -174,10 +170,7 @@ export function settling(n, company, root = getCallbackRoot(), today = localToda
 /** The job they signed for. The search rests from then on, until they say they are looking again. */
 export const signedFor = (applications, root = getCallbackRoot()) => applications.find((a) => /^hired$/i.test(a.status) && !loadKit(a.n, root)?.settle?.looking) ?? null;
 
-/**
- * Bring the work under way in line with that: it rests, or it goes on where it was. `row`: the row of the tracker they have just changed.
- * Returns whether the search rests now. Null: they have signed, and I could not stop what is running.
- */
+/** Bring the work under way in line with that: it rests, or it goes on. `row`: the tracker row they have just changed. Returns whether the search rests now. Null: they have signed, and I could not stop what is running. */
 export async function followSigning(root = getCallbackRoot(), { row = null, ...how } = {}) {
   const applications = loadApplications(root);
   // Signing anew ends a search they had started again before.

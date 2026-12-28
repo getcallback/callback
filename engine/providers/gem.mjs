@@ -1,22 +1,13 @@
 // @ts-check
 /** @typedef {import('./_types.js').Provider} Provider */
 
-// Gem provider — hits the public GraphQL batch endpoint behind
-// jobs.gem.com/<boardId> SPA boards.
+// Gem: the public GraphQL endpoint behind the boards at jobs.gem.com/<boardId>, no sign-in.
+//   POST https://jobs.gem.com/api/public/graphql/batch, a list of queries in one request
+//   - JobBoardList(boardId): title, places, department, kind of work. No date.
+//   - ExternalJobPostingQuery(boardId, extId): the date (firstPublishedTsSec), the text and the pay.
+// All details go into one second request. A posting is at jobs.gem.com/{boardId}/{extId}.
 //
-// Verified live via bare POSTs with no auth headers and no cookies — the
-// endpoint is unauthenticated for public boards. Two queries:
-//   - JobBoardList(boardId): the listing — title, locations, department,
-//     employment/location type, but NO date field.
-//   - ExternalJobPostingQuery(boardId, extId): per-job detail, carries
-//     firstPublishedTsSec (the postedAt source), plus descriptionHtml,
-//     jobPostSectionHtml, and compensationHtml for the job description.
-//     Since the endpoint is literally a *batch* endpoint, every job's
-//     detail query is folded into ONE extra POST (one operation per extId)
-//     rather than N round-trips.
-// The `{boardId}/{extId}` URL pattern is confirmed against a real captured
-// browser session (page referer for a real job matched this exact shape),
-// not just inferred from field naming.
+// Gem's documented REST API (api.gem.com/job_board/v0/<board>/job_posts) is read when an entry's `api:` names it.
 
 import { htmlToText as sharedHtmlToText } from './_html-to-text.mjs';
 import { countryNameFromIso, hasWholeWord as containsWholeWord } from './_country.mjs';
@@ -75,20 +66,11 @@ const JOB_DETAIL_QUERY = `query ExternalJobPostingQuery($boardId: String!, $extI
 }
 `;
 
-// The shared engine/providers/_html-to-text.mjs pipeline: strip real markup, then
-// decode, then strip whatever the decode revealed. Decoding first turned an
-// escaped "&lt;" in prose into a tag opener, and the strip then deleted
-// everything up to the next ">" — the rest of the paragraph, visa wording
-// included.
 function htmlToText(html) {
   return sharedHtmlToText(html);
 }
 
-// Concatenate intro + body + outro in page order, then append compensationHtml
-// as a labeled trailing section (it is a distinct field, not prose that flows
-// from the outro). Any absent field is dropped rather than leaving a gap, so
-// a posting with only descriptionHtml (the common case) renders identically
-// to before this field list was widened.
+// The pay is a field of its own, so it comes last and with a label.
 /** @param {any} posting */
 function buildJobDescriptionText(posting) {
   const intro = htmlToText(posting?.jobPostSectionHtml?.introHtml);
@@ -102,7 +84,6 @@ function buildJobDescriptionText(posting) {
 
 const assertGemUrl = (/** @type {string} */ url) => assertTrustedUrl(url, 'gem', (host) => ALLOWED_GEM_HOSTS.has(host), [...ALLOWED_GEM_HOSTS].join(', '));
 
-/** Resolve an explicitly pinned URL for Gem's documented REST job-board API. */
 function resolveRestApiUrl(entry) {
   const raw = typeof entry?.api === 'string' ? entry.api.trim() : '';
   if (!raw) return null;
@@ -134,28 +115,11 @@ function resolveBoardId(entry) {
   return match ? match[1] : null;
 }
 
-// Canonical REST posting shape is exactly `/{vanity_path}/{id}` (see the
-// confirmed live example `jobs.gem.com/gem/4965519002`). Without this, any
-// HTTPS jobs.gem.com URL — including non-posting pages like `/login` — is
-// accepted as a job. The id segment is not always numeric: the public Gem
-// REST board also returns opaque, nonnumeric canonical ids, so this only
-// requires exactly two nonempty path segments rather than a digit-only id.
+// `/{board}/{id}`: with less, a page like /login would count as a posting. The id is not always a number.
 const GEM_POSTING_PATH_RE = /^\/[^/?#]+\/[^/?#]+\/?$/;
 
 /**
- * Whole-word, case-insensitive containment (same check as ashby's, breezy's
- * and recruitee's containsWholeWord).
- * @param {string} text
- * @param {string} word
- */
-
-
-/**
- * Location name plus the country behind `isoCountry` when the name does not
- * already say it. Gem sends the country only as an ISO code ("USA", "GBR"),
- * which location_filter cannot match, so "London" or "Remote, US" never showed
- * the country a block/allow list names — the same gap fixed for ashby,
- * breezy and recruitee.
+ * The country comes only as a code ("USA", "GBR"), which location_filter does not know, so its name is added.
  * @param {any} loc
  */
 function formatLocation(loc) {
@@ -180,9 +144,6 @@ export default {
   },
 
   async fetch(entry, ctx) {
-    // Gem documents this unauthenticated REST surface for custom career pages.
-    // Keep the existing GraphQL path for jobs.gem.com SPA boards, while
-    // allowing operators to pin a verified REST URL from a captured page.
     const restApiUrl = resolveRestApiUrl(entry);
     if (restApiUrl) {
       assertGemUrl(restApiUrl.href);
@@ -196,8 +157,6 @@ export default {
     const body = JSON.stringify([
       { operationName: 'JobBoardList', variables: { boardId }, query: JOB_BOARD_LIST_QUERY },
     ]);
-    // redirect:'error' prevents SSRF via server-side redirects; combined with
-    // assertGemUrl above it guarantees the final hostname stays in the allowlist.
     const json = /** @type {any} */ (await ctx.fetchJson(GEM_API_URL, {
       method: 'POST',
       headers: { 'content-type': 'application/json', batch: 'true' },
@@ -209,8 +168,12 @@ export default {
     if (Array.isArray(listResult?.errors) && listResult.errors.length > 0) {
       throw new Error(`gem: JobBoardList failed: ${listResult.errors[0]?.message || 'unknown GraphQL error'}`);
     }
-    const postings = listResult?.data?.oatsExternalJobPostings?.jobPostings;
-    if (!Array.isArray(postings)) return [];
+    const board = listResult?.data?.oatsExternalJobPostings;
+    const postings = board?.jobPostings;
+    if (!Array.isArray(postings)) {
+      const got = board && typeof board === 'object' ? Object.keys(board).join(', ') : String(board);
+      throw new Error(`gem: unexpected response for ${entry?.name} — expected jobPostings[], got: [${got}]`);
+    }
 
     const validPostings = [];
     for (const p of postings) {
@@ -224,9 +187,7 @@ export default {
       validPostings.push({ posting: p, extId, encodedExtId, title });
     }
 
-    // Enrichment, not core data — postedAt/description matter but their
-    // absence should not fail the whole board. One extra batched POST (one
-    // ExternalJobPostingQuery op per job) rather than N round-trips.
+    // The date and the text are extra: without them the board still stands.
     const postedAtByExtId = new Map();
     const descriptionByExtId = new Map();
     if (validPostings.length > 0) {
@@ -257,8 +218,7 @@ export default {
           }
         }
       } catch {
-        // Listing still stands without dates/description — recency filtering
-        // just will not apply to this board.
+        // The list stands without them.
       }
     }
 
@@ -274,13 +234,8 @@ export default {
 };
 
 /**
- * Extract the row array from Gem's documented GET response. The endpoint has
- * appeared both as a bare array and wrapped in `job_posts`; accepting both
- * keeps the provider tolerant. `[]`/`{}`/`null` are legitimately contentless
- * (an empty board), so they resolve to no rows — but any OTHER nonempty
- * object shape is undocumented and gets rejected loudly rather than silently
- * read as "zero jobs," which would make a changed Gem response look like an
- * empty board and drop every posting without a trace.
+ * The answer is a list, or has one in `job_posts`. An empty answer is an empty board; anything else throws, so that a
+ * changed API does not read as one.
  * @param {any} json
  */
 function extractRestRows(json) {
@@ -297,7 +252,6 @@ function extractRestRows(json) {
 }
 
 /**
- * Parse Gem's documented GET response.
  * @param {any} json
  * @param {string} companyName
  */

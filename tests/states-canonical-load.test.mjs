@@ -1,5 +1,4 @@
-// tests/states-canonical-load.test.mjs — Bug 1 regression: canonical states
-// must be loaded from templates/states.yml, not hardcoded in merge-tracker.
+// The canonical states come from templates/states.yml, not from a list in merge-tracker.
 import { mkdirSync, writeFileSync, rmSync } from 'fs';
 import { join } from 'path';
 import { pathToFileURL } from 'url';
@@ -14,7 +13,6 @@ const { loadCanonicalStates } = await import(
 
 const STATES_FILE = join(ROOT, 'templates/states.yml');
 
-// loadCanonicalStates returns all 9 canonical states from the shipped file.
 {
   const states = loadCanonicalStates(STATES_FILE);
   const ids = states.map(s => s.id);
@@ -25,7 +23,6 @@ const STATES_FILE = join(ROOT, 'templates/states.yml');
   else fail(`missing state ids: ${missing.join(', ')}`);
 }
 
-// Each state has a non-empty label.
 {
   const states = loadCanonicalStates(STATES_FILE);
   const noLabel = states.filter(s => !s.label);
@@ -33,7 +30,6 @@ const STATES_FILE = join(ROOT, 'templates/states.yml');
   else fail(`states with empty label: ${noLabel.map(s => s.id).join(', ')}`);
 }
 
-// Aliases include at least the Spanish equivalents the hardcoded list had.
 {
   const states = loadCanonicalStates(STATES_FILE);
   const allAliases = states.flatMap(s => s.aliases.map(a => a.toLowerCase()));
@@ -43,7 +39,6 @@ const STATES_FILE = join(ROOT, 'templates/states.yml');
   else fail(`missing Spanish aliases: ${missing.join(', ')}`);
 }
 
-// A custom states.yml with an extra state is parsed correctly.
 {
   const tmp = join(ROOT, `${SCRATCH_PREFIX}states-test-${process.pid}`);
   mkdirSync(tmp, { recursive: true });
@@ -64,7 +59,6 @@ states:
       fail(`unexpected parse result: ${JSON.stringify(states)}`);
     }
 
-    // The alias map built from the custom file includes the new aliases.
     const aliasMap = Object.fromEntries(
       states.flatMap(s => s.aliases.map(a => [a.toLowerCase(), s.label]))
     );
@@ -78,7 +72,6 @@ states:
   }
 }
 
-// Malformed file throws rather than silently returning empty/wrong data.
 {
   const tmp = join(ROOT, `${SCRATCH_PREFIX}states-bad-${process.pid}`);
   mkdirSync(tmp, { recursive: true });

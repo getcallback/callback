@@ -1,16 +1,5 @@
-// tests/gitignore-symlink-escape.test.mjs
-//
-// A trailing slash in .gitignore restricts the rule to directories, so a
-// SYMLINK carrying that name is not ignored and `git add -A` stages it.
-//
-// `node_modules` is where this bites. A git worktree has no node_modules of its
-// own, so the standard move is to symlink it from the main checkout, and that
-// symlink then looks like an ordinary untracked path to git. It reached a PR
-// here as a mode 120000 blob and reddened the `test` job on every platform.
-//
-// Measured before the fix, in a throwaway repo whose only rule was
-// `node_modules/`: `git check-ignore -v node_modules` exited 1 against a
-// symlink and 0 against a real directory.
+// tests/gitignore-symlink-escape.test.mjs: a trailing slash in .gitignore ignores folders only, so a
+// linked node_modules (usual in a git worktree) would be committed.
 
 import { spawnSync } from 'child_process';
 import { mkdtempSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'fs';
@@ -20,7 +9,6 @@ import { pass, fail, warn, rmSync, ROOT } from './helpers.mjs';
 
 console.log('\n🔗 .gitignore rules cover a symlink of that name');
 
-// ── The rule itself, checked statically so this runs everywhere ──────────────
 {
   const lines = readFileSync(join(ROOT, '.gitignore'), 'utf-8').split('\n').map((l) => l.trim());
   const covers = lines.some((l) => l === 'node_modules');
@@ -30,7 +18,7 @@ console.log('\n🔗 .gitignore rules cover a symlink of that name');
   else fail('.gitignore has no node_modules rule at all');
 }
 
-// ── And behaviourally, against the real file git actually reads ──────────────
+// Against the file git really reads.
 {
   const dir = mkdtempSync(join(tmpdir(), 'gitignore-symlink-'));
   try {
@@ -42,16 +30,14 @@ console.log('\n🔗 .gitignore rules cover a symlink of that name');
     try {
       symlinkSync('realdir', join(dir, 'node_modules'));
     } catch (err) {
-      // Windows refuses symlinks without the privilege, which is an environment
-      // gap rather than a defect. The static check above still ran.
+      // Windows refuses symlinks without the privilege; the static check still ran.
       linked = false;
       warn(`symlink probe skipped (${err.code}) — the static rule check above still applies`);
     }
 
     const ask = (p) => spawnSync('git', ['check-ignore', '-q', '--no-index', p], { cwd: dir }).status;
 
-    // A gate that cannot report "not ignored" would pass this file no matter
-    // what the rule said. Prove it can, before trusting the assertion below.
+    // Control: the check can say "not ignored".
     if (ask('definitely-not-ignored.txt') === 1) pass('control: check-ignore reports an unignored path as unignored');
     else fail('control failed: check-ignore did not report an unignored path, so the probe below proves nothing');
 

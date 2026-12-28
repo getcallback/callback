@@ -1,4 +1,3 @@
-// The one way to walk a folder: what it returns, what it skips, and what stops it.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
@@ -20,10 +19,7 @@ function tree(spec) {
 const rel = (dir, paths) => paths.map((p) => relative(dir, p).split(sep).join('/')).sort();
 
 test('nothing below a nested checkout is ever returned, at any depth or marker type', () => {
-  // Depths 1, 2 and 3, and both marker types — a `.git` FILE (linked worktree
-  // or submodule) and a `.git` DIRECTORY (nested independent clone). The
-  // file/directory distinction is the whole: excluding the NAME `.git`
-  // catches all of git's storage in a clone and none of it in a worktree.
+  // A `.git` file (worktree or submodule) and a `.git` folder (clone), at depths 1 to 3.
   const dir = tree({
     'keep.mjs': 'ok',
     'src/keep.mjs': 'ok',
@@ -42,8 +38,6 @@ test('nothing below a nested checkout is ever returned, at any depth or marker t
   try {
     const found = rel(dir, walkTree(dir));
     assert.deepEqual(found, ['keep.mjs', 'src/deep/keep.mjs', 'src/keep.mjs']);
-    // The assertion that matters is stated as a property, not as a list: no
-    // returned path may sit under a marked directory, whatever the tree holds.
     for (const p of found) {
       assert.ok(!/(^|\/)(wt|wt2|clone)\//.test(p), `${p} came from a nested checkout`);
     }
@@ -51,9 +45,7 @@ test('nothing below a nested checkout is ever returned, at any depth or marker t
 });
 
 test('the walk ROOT is never tested — a gate run from inside a worktree checks that worktree', () => {
-  // The root's own `.git` is what makes it a repository. Testing it would make
-  // every gate return an empty list when run from a linked worktree, and a gate
-  // that reports "0 files" and passes is worse than the bug it replaced.
+  // The root's own `.git` must not empty the walk, or a check run in a linked worktree passes on 0 files.
   const dir = tree({ '.git': 'gitdir: /elsewhere/.git/worktrees/self', 'a.mjs': 'ok' });
   try {
     assert.equal(isNestedCheckout(dir), true, 'the fixture root really is marked');
@@ -62,8 +54,7 @@ test('the walk ROOT is never tested — a gate run from inside a worktree checks
 });
 
 test('allowNestedCheckouts descends anyway — the exemption is a call-site argument', () => {
-  // A check that must see every file needs this: a folder that could opt out by
-  // planting a `.git` marker is a place to hide code.
+  // A check that must see every file: a planted `.git` marker must not hide code.
   const dir = tree({ 'plug/.git': 'gitdir: /elsewhere', 'plug/index.mjs': 'x' });
   try {
     assert.deepEqual(rel(dir, walkTree(dir)), [], 'guarded by default');
@@ -75,8 +66,7 @@ test('allowNestedCheckouts descends anyway — the exemption is a call-site argu
 });
 
 test('a leftover scratch copy is skipped like a checkout — directories only, at any depth', () => {
-  // What an interrupted test left behind carries no `.git`, so only its name
-  // marks it. A FILE carrying the prefix is source and must survive.
+  // A leftover scratch copy is known only by its name. A file with that prefix is source.
   const dir = tree({
     'keep.mjs': 'ok',
     [`${SCRATCH_PREFIX}OP9Bzd/tests/stale.test.mjs`]: 'STALE',
@@ -85,8 +75,6 @@ test('a leftover scratch copy is skipped like a checkout — directories only, a
   });
   try {
     assert.deepEqual(rel(dir, walkTree(dir)), [`${SCRATCH_PREFIX}named-like-one.mjs`, 'keep.mjs']);
-    // ...and the third-party scans do NOT: a plugin directory named like a
-    // scratch copy is as much a hiding place as one carrying `.git`.
     assert.ok(
       rel(dir, walkTree(dir, { allowNestedCheckouts: true })).includes(`sub/${SCRATCH_PREFIX}tBjFgy/stale.mjs`),
       'allowNestedCheckouts must descend into a scratch-named directory too',
@@ -102,8 +90,6 @@ test('listTree carries the same guard, so a one-call walk cannot forget it', () 
 });
 
 test('skip sees files and directories, and depth 0 means "directly inside the root"', () => {
-  // A copy of the tree needs the root-only form: a top-level `data/` is
-  // excluded, but a nested `data/` must still be copied.
   const dir = tree({ 'data/x.mjs': 'x', 'sub/data/y.mjs': 'y', 'skipme.mjs': 'z', 'keep.mjs': 'k' });
   try {
     const found = rel(dir, walkTree(dir, {
@@ -133,11 +119,7 @@ test('entries are sorted at every level, so run order does not depend on the fil
 });
 
 test('a missing ROOT throws whatever onError says; a vanished child does not', () => {
-  // Asymmetric on purpose. Below the root, ENOENT is a race with readdir — a
-  // concurrent checkout, a test tearing down a temp tree — and aborting a whole
-  // run over a directory that has ceased to be helps nobody. At the root it is
-  // a bad argument, and swallowing it would return [] and pass a gate that
-  // checked nothing.
+  // Below the root a missing folder is a race. At the root it is a bad argument and must throw.
   assert.throws(() => walkTree(join(tmpdir(), 'walk-tree-does-not-exist-3818')), { code: 'ENOENT' });
   assert.throws(
     () => walkTree(join(tmpdir(), 'walk-tree-does-not-exist-3818'), { onError: 'ignore' }),
@@ -165,10 +147,7 @@ test('symlink policy: skip by default, follow on request, reject when a hash dep
 });
 
 test('a symlinked FILE is dropped by default and returned under links: follow', (t) => {
-  // The plugin deny-list scans rely on this half: the walks they replaced
-  // pushed a symlinked .mjs because a link's Dirent is not a directory, so it
-  // fell through to the file branch. Dropping it would make a link the same
-  // hiding place nested checkouts used to be.
+  // A symlinked file must be listed, or a link hides it from the plugin scans.
   const dir = tree({ 'outside/evil.mjs': 'x', 'plug/index.mjs': 'y' });
   try {
     try {
@@ -185,9 +164,7 @@ test('a symlinked FILE is dropped by default and returned under links: follow', 
 });
 
 test('links: follow survives a link onto an ancestor, and still follows sibling aliases', (t) => {
-  // A link pointing back up its own tree (docs/current -> docs/) passes statSync
-  // as an ordinary directory, so without a cycle guard the walk re-enters it
-  // until the path length or the stack gives out.
+  // A link back up its own tree needs a cycle guard.
   const dir = tree({ 'docs/a.txt': 'x', 'docs/deep/b.txt': 'y' });
   try {
     try {
@@ -198,12 +175,9 @@ test('links: follow survives a link onto an ancestor, and still follows sibling 
       return;
     }
     const found = rel(dir, walkTree(dir, { links: 'follow' }));
-    // The cycle terminates...
     assert.ok(found.length > 0 && found.length < 20, `walk did not terminate cleanly: ${found.length} paths`);
     assert.ok(found.includes('docs/a.txt') && found.includes('docs/deep/b.txt'));
-    // ...and the guard is the ANCESTOR CHAIN, not a global visited set: `alias`
-    // is a second route to a directory already walked, but it is not a cycle,
-    // and a tree copy that dropped it would not mirror what is there.
+    // The guard follows the ancestors only: a second route to a folder is not a cycle.
     assert.ok(found.includes('alias/a.txt'), `a sibling alias must still be followed: ${found.join(', ')}`);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });

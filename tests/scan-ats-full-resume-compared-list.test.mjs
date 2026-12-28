@@ -1,8 +1,5 @@
-// On a resume, scan-ats-full compares the checkpoint with the company list of
-// the source it stopped in. The sweep must use that same list. Here the list
-// cannot be written to the cache, so a second download would happen, and the
-// list is different on every download. With a second download, the sweep would see a list that does
-// not match the checkpoint and start again from the first board.
+// A resume must sweep the same company list it compared with the checkpoint.
+// Here the list cannot be cached and differs on every download.
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -14,7 +11,7 @@ const dir = mkdtempSync(join(tmpdir(), 'ats-full-compared-list-'));
 try {
   writeFileSync(join(dir, 'portals.yml'), 'title_filter:\n  positive:\n    - director\n', 'utf-8');
   const cacheDir = join(dir, 'data', 'cache', 'ats-companies');
-  // A directory where the cache file goes: the download cannot be cached.
+  // A directory in place of the cache file, so the download cannot be cached.
   mkdirSync(join(cacheDir, 'greenhouse.json'), { recursive: true });
   writeFileSync(join(dir, 'data', 'pipeline.md'), '# Pipeline\n\n## Pendientes\n', 'utf-8');
   writeFileSync(join(dir, 'data', 'cache', 'ats-full-checkpoint.json'), JSON.stringify({
@@ -66,8 +63,7 @@ globalThis.fetch = async (url) => {
   });
   const asked = readFileSync(downloads, 'utf-8').split('\n').filter(Boolean);
   const changed = /changed since the checkpoint/.test(result.stderr || '');
-  // A checkpoint this run does not accept is dropped before the comparison,
-  // and the test would then pass without testing anything.
+  // A dropped checkpoint would make this test pass for nothing.
   const dropped = /Starting a fresh sweep|different settings/.test(result.stderr || '');
   if (result.status === 0 && !changed && !dropped && asked.length === 1) {
     pass('a resume sweeps the company list it compared with the checkpoint, without a second download');

@@ -44,9 +44,5 @@ function didWords({ read, researched, studied, cvs, letters, messages, practised
   return sentence && `I ${sentence}.`;
 }
 
-/**
- * What was finished, newest day first.
- * @param {Record<string, Finished>} finished
- * @returns {{ day: string, did: string }[]}
- */
+/** Newest day first. @param {Record<string, Finished>} finished @returns {{ day: string, did: string }[]} */
 export const daysDone = (finished) => Object.entries(finished).map(([day, done]) => ({ day, did: didWords(done) })).filter(({ did }) => did).sort((a, b) => b.day.localeCompare(a.day));

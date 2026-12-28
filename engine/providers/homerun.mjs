@@ -1,29 +1,12 @@
 // @ts-check
 /** @typedef {import('./_types.js').Provider} Provider */
 
-// Homerun provider — per-tenant public Atom feed (→ tracked_companies:).
+// Homerun: the public Atom feed of one employer, `https://feed.homerun.co/<slug>`. The slug is the subdomain of the careers
+// site (`<slug>.homerun.co`). One request returns the whole board.
 //
-// Single-company ATS adapter: every Homerun account publishes its open jobs
-// as a zero-auth Atom feed at `https://feed.homerun.co/<slug>`, where <slug>
-// is the account's careers subdomain (`<slug>.homerun.co`). The careers page
-// itself links that feed. No login, key or cookie; one request returns the
-// whole board, so there is no pagination.
+// A careers site on the company's own domain does not show the slug. Such an entry needs the feed URL as `api:`, which the
+// careers page links.
 //
-// detect() claims `<slug>.homerun.co` careers URLs and the feed URL itself.
-// Tenants on a branded careers domain (`jobs.acme.example`) are not claimed —
-// the slug cannot be read off that host — so point `api:` at the feed URL the
-// careers page links. A branded host with an explicit `provider: homerun`
-// and no feed URL fails with a named error rather than guessing.
-//
-// SSRF: every request goes to the fixed literal host `feed.homerun.co`; only
-// the slug comes from config, and SLUG_RE restricts it to one DNS label, so
-// it cannot carry a `/`, `?`, `#` or `..` into the path. The feed answers an
-// unknown slug with a 302 to `https://404.homerun.co/feeds/<slug>`; the
-// request uses redirect:'manual' only to read that Location off the thrown
-// 3xx (never followed — same guarantee as redirect:'error') and turn it into
-// a "no such tenant" 404.
-//
-// Feed shape (verified live against public tenants, 2026-10-23):
 //   <feed xmlns="http://www.w3.org/2005/Atom"> ... <entry>
 //     <author><name>Acme</name></author>
 //     <title type="text">Backend Engineer</title>
@@ -34,18 +17,9 @@
 //     <salary_indication>€60000.00 to €70000.00 per year</salary_indication>
 //     <updated>2026-09-29 15:07:45</updated>
 //   </entry>
-// An account with no open jobs serves the same <feed> with no <entry>.
-// Entry links point at the tenant's careers site, which may be a branded
-// domain, so the link host is not pinned (it is never fetched).
 //
-// Location is passed through as the tenant wrote it. Some tenants write a
-// free-form value (`Remote-<City>`, a timezone band) that a country-name
-// location_filter will not match; mapping those is left to the filter config.
-//
-// robots.txt: `https://feed.homerun.co/robots.txt` answers a 302 to Homerun's
-// 404 page (no robots file on the feed host); `www.homerun.co/robots.txt` has
-// only `Disallow: /cdn-cgi/` and `/llms.txt` under `User-agent: *`. Checked
-// 2026-10-23.
+// An employer without open jobs has the same <feed> with no <entry>. Links can be on the company's own domain, so their host
+// is not checked. They are never fetched. The location is free text (`Remote-<City>`, a timezone) and stays as written.
 
 import { attrsOf } from './_html-attrs.mjs';
 import { decodeEntities } from './_html-entities.mjs';
@@ -56,20 +30,18 @@ import { httpsLink } from './_safe-url.mjs';
 
 const FEED_HOST = 'feed.homerun.co';
 
-// One DNS label: the careers subdomain is the slug.
+// One DNS label, so nothing in it can change the path.
 const SLUG_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i;
 const TENANT_HOST_RE = /^([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)\.homerun\.co$/i;
 
-// Homerun's own subdomains, never a tenant's careers site.
+// Homerun's own, never an employer.
 const RESERVED_SUBDOMAINS = new Set(['www', 'app', 'feed', 'help', 'static', 'cdn', 'api', 'developers', 'blog', '404']);
 
 // Where feed.homerun.co sends an unknown slug.
 const NOT_FOUND_LOCATION_RE = /^https:\/\/404\.homerun\.co\//i;
 
 /**
- * Feed URL for an entry, or null when its careers_url / api names no Homerun
- * tenant. Only the slug is taken from the input; the URL is rebuilt on the
- * fixed feed host.
+ * The feed URL of an entry. Only the slug comes from the entry.
  * @param {any} entry
  * @returns {string | null}
  */
@@ -112,7 +84,7 @@ export default {
     }
     let xml;
     try {
-      xml = await ctx.fetchText(feedUrl, { redirect: 'manual' });
+      xml = await ctx.fetchText(feedUrl, { redirect: 'manual' }); // only to read where a 3xx points, it is never followed
     } catch (err) {
       if (typeof err?.status === 'number' && err.status >= 300 && err.status < 400) {
         const tenantMissing = NOT_FOUND_LOCATION_RE.test(String(err.location || ''));
@@ -126,9 +98,7 @@ export default {
   },
 };
 
-// CDATA sections hold the HTML description, which may itself contain
-// `<title>`, `<link>` or `<location>`-looking markup. Mask them before
-// matching structural tags, and restore only inside the extracted value.
+// The HTML in a CDATA section can hold a <title> or a <location> of its own, so it is hidden while the tags are read.
 /** @param {string} block */
 function maskCdata(block) {
   /** @type {string[]} */
@@ -141,8 +111,7 @@ function maskCdata(block) {
 }
 
 /**
- * Inner text of the first <tag> in a masked block: a CDATA value raw, any
- * other value entity-decoded.
+ * The text of the first <tag>: a CDATA section as it is, anything else decoded.
  * @param {string} masked @param {string[]} parts @param {string} tag
  */
 function tagText(masked, parts, tag) {
@@ -161,8 +130,7 @@ function linkHref(masked) {
 }
 
 /**
- * `<salary_indication>` is free text — `€60000.00 to €70000.00 per year`,
- * `€75000.00 per year`, `N/A`. Only an annual figure is kept.
+ * Free text: `€60000.00 to €70000.00 per year`, `€75000.00 per year`, `N/A`. Only pay per year is kept.
  * @param {string} text
  * @returns {{min: number, max: number, currency?: string} | undefined}
  */
@@ -175,35 +143,29 @@ export function parseHomerunSalary(text) {
 }
 
 /**
- * Parse a Homerun Atom jobs feed. Exported for unit tests.
- *
- * Throws when the body is not an Atom `<feed>`, or when it carries `<entry>`
- * elements none of which parse (a format change, not an empty board) or not
- * all of which are closed. A feed with no `<entry>` is an empty board → [].
- * A single entry missing its title or an https link is dropped.
+ * Parse the feed. No `<entry>` is an empty board. Entries that are not closed, or none that can be read, throw. One entry
+ * without a title or an https link is dropped.
  *
  * @param {unknown} xml
- * @param {unknown} [companyName] - the portals.yml entry name; falls back to the entry's <author><name>
+ * @param {unknown} [companyName] - without it, the <author><name> of the entry is used
  * @returns {import('./_types.js').Job[]}
  */
 export function parseHomerunFeed(xml, companyName) {
   if (typeof xml !== 'string') {
     throw new Error(`homerun: unexpected response — expected an Atom <feed>, got: ${typeof xml}`);
   }
-  // Mask CDATA across the whole document so raw markup inside a description
-  // (an `</entry>`, a `</feed>`) cannot end an entry or the feed early.
+  // Hidden in the whole document first, so an `</entry>` inside a description ends nothing.
   const { masked: doc, parts } = maskCdata(xml);
   if (!/<feed\b/i.test(doc)) {
     throw new Error(`homerun: unexpected response — expected an Atom <feed>, got: ${xml.length} chars, no <feed>`);
   }
-  // A truncated body would otherwise pass as a short or empty board.
+  // A cut answer would pass as a short or empty board.
   if (!/<\/feed\s*>/i.test(doc)) {
     throw new Error(`homerun: truncated response — <feed> has no closing </feed> (${xml.length} chars)`);
   }
   const configured = typeof companyName === 'string' ? companyName.trim() : '';
   const blocks = doc.match(/<entry\b[^>]*>[\s\S]*?<\/entry>/gi) || [];
-  // An unclosed <entry> matches no block (or merges into the next one), which
-  // would read as an empty or shorter board.
+  // An open <entry> matches nothing or runs into the next one, and the board would look shorter.
   const opened = (doc.match(/<entry\b/gi) || []).length;
   if (opened !== blocks.length) {
     throw new Error(`homerun: malformed feed — ${opened} <entry> tags but ${blocks.length} closed entries`);

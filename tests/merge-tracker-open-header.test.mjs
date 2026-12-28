@@ -1,16 +1,5 @@
-// tests/merge-tracker-open-header.test.mjs — a tracker whose header row has no
-// closing pipe keeps its last column through a merge.
-//
-// merge-tracker sizes every row it builds from the header's width
-// (HEADER_WIDTH), counted as `line.split('|').length`. For a header written
-// `| # | … | Notes` (no closing pipe, still a valid Markdown table header,
-// and a shape parseTrackerRow already reads for rows) that count is one
-// short. buildRow then allocated one cell too few, and put('notes') failed
-// without a word: a new row was written with no Notes, and an updated row
-// lost the Notes it had. Exit 0, TSVs archived. The notes carry the
-// `Applied YYYY-MM-DD` marker followup-cadence prefers, the req ids the
-// sibling-req guard reads back, and set-status --note text. The tracker is
-// gitignored and no backup is written.
+// tests/merge-tracker-open-header.test.mjs: a header row with no closing pipe is valid Markdown, and a
+// merge must still keep its last column (Notes).
 import { pass, fail, rmSync, NODE, ROOT } from './helpers.mjs';
 import assert from 'node:assert';
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';

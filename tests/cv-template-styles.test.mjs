@@ -1,4 +1,3 @@
-// The CV design handles Japanese and Chinese, ligatures and an optional photo.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pass, fail, ROOT } from './helpers.mjs';
@@ -6,9 +5,7 @@ import { pass, fail, ROOT } from './helpers.mjs';
 console.log('CJK CV rendering (lang="ja" font fallback)');
 
 try {
-  // The bundled webfonts are Latin-only, so a Japanese CV (html lang="ja")
-  // needs a CJK system-font fallback or it renders as tofu (□) in headless
-  // Chromium. This mirrors the existing lang="ar" handling.
+  // The bundled fonts are Latin only, so Japanese needs a CJK system font or it prints as boxes.
   const template = readFileSync(join(ROOT, 'templates', 'cv-template.html'), 'utf-8');
 
   if (/html\[lang="ja"\]\s+body/.test(template)) {
@@ -17,8 +14,6 @@ try {
     fail('cv-template.html is missing a lang="ja" font fallback — Japanese CVs render as tofu (□)');
   }
 
-  // The fallback must name a real CJK font family, not just rely on sans-serif
-  // (the generic sans-serif has no CJK glyphs on minimal/CI environments).
   const cjkFonts = ['Hiragino Sans', 'Yu Gothic', 'Noto Sans CJK JP', 'Noto Sans JP', 'Meiryo', 'MS PGothic'];
   const jaBlock = template.slice(template.indexOf('html[lang="ja"]'));
   if (cjkFonts.some((f) => jaBlock.includes(f))) {
@@ -59,14 +54,8 @@ try {
 console.log('ATS ligature suppression');
 
 try {
-  // Headless Chromium substitutes fi/fl/ffi with the Unicode ligature glyphs
-  // U+FB01/FB02/FB03 at PDF layout time. PDF text extractors (what ATS reads)
-  // decode them back to those codepoints, so "verification" parses as
-  // "veriﬁcation" and a literal keyword search misses it. The templates disable
-  // common, contextual, and discretionary ligatures in CSS so the output stays
-  // font-independent. A live render-and-extract test is font and OS dependent
-  // (the bug only appears where a ligature-bearing font is installed), so it is
-  // not reliable in CI; this guards the CSS source, which is the fix itself.
+  // Chromium draws fi and fl as ligature glyphs, which an ATS reads back as other characters.
+  // A render test would depend on the installed fonts, so the CSS is checked.
   const LIGATURE_TEMPLATES = [
     'cv-template.html',
   ];
@@ -90,18 +79,13 @@ console.log('Optional profile photo (opt-in, DACH/European)');
 try {
   const cvTemplate = readFileSync(join(ROOT, 'templates', 'cv-template.html'), 'utf-8');
 
-  // The opt-in photo must exist as a .cv-photo CSS rule.
   if (/\.cv-photo\s*\{/.test(cvTemplate)) {
     pass('cv-template.html defines a .cv-photo rule');
   } else {
     fail('cv-template.html is missing a .cv-photo rule, so the opt-in photo is not wired');
   }
 
-  // It MUST be floated (taken out of normal flow) so a present photo is wrapped
-  // by the text beside it (the classic DACH top-corner photo) and an absent one
-  // leaves the layout unchanged. Anchor the check to the .cv-photo rule block so
-  // it cannot accidentally read another rule (e.g. the lang="ar" float:left
-  // mirror) via offset slicing.
+  // Floated, so a CV without a photo keeps its layout.
   const photoRule = cvTemplate.match(/\.cv-photo\s*\{[^}]*\}/);
   if (photoRule && /float:\s*right/.test(photoRule[0])) {
     pass('.cv-photo floats right (text wraps when present; absent ⇒ unchanged layout)');
@@ -109,18 +93,13 @@ try {
     fail('.cv-photo must float so a present photo sits beside the text and an absent one does not shift the layout');
   }
 
-  // The photo is an opt-in {{PHOTO}} slot, empty by default. The agent fills it
-  // only when config/profile.yml sets candidate.photo; otherwise it stays empty.
   if (cvTemplate.includes('{{PHOTO}}')) {
     pass('cv-template.html exposes a {{PHOTO}} opt-in slot (empty by default)');
   } else {
     fail('cv-template.html is missing the {{PHOTO}} opt-in slot');
   }
 
-  // The slot MUST sit before the header (outside .header): the float anchors at
-  // the top of the page, and removing the line when absent cannot then perturb
-  // the header's own structure. Guards against a regression that moves the slot
-  // inside .header (which would shift the photoless layout).
+  // Outside .header, so that removing the slot cannot shift the header.
   const photoIdx = cvTemplate.indexOf('{{PHOTO}}');
   const headerIdx = cvTemplate.indexOf('<!-- HEADER -->');
   if (photoIdx !== -1 && headerIdx !== -1 && photoIdx < headerIdx) {
@@ -129,16 +108,13 @@ try {
     fail('{{PHOTO}} slot must sit before <!-- HEADER --> so an absent photo leaves the header unchanged');
   }
 
-  // The shipped template must NOT carry an active <img>: photos are opt-in,
-  // never the default (recruiters in the US/UK/many markets penalize photos).
+  // Photos are never the default: many recruiters count them against a person.
   if (!/<img[^>]*class="cv-photo"/.test(cvTemplate)) {
     pass('default template has no active <img class="cv-photo"> (opt-in, not default)');
   } else {
     fail('cv-template.html ships an active photo <img> — photos must be opt-in, never default');
   }
 
-  // RTL (Arabic) must mirror the photo to the opposite corner, like the other
-  // lang="ar" rules in this template.
   if (/html\[lang="ar"\]\s+\.cv-photo/.test(cvTemplate)) {
     pass('lang="ar" mirrors .cv-photo to the opposite corner');
   } else {

@@ -1,17 +1,5 @@
-// tests/run-bounded.test.mjs — engine/lib/run-bounded.mjs must start the script it
-// bounds without a console window.
-//
-// set-status.mjs --detach-jd-archive starts the runner with detached: true. On
-// Windows that is DETACHED_PROCESS, so the runner has no console at all, and a
-// console program it starts without windowsHide gets a new console of its
-// own: a visible window for as long as archive-posting runs. Each web or
-// dashboard move to Interview opened one, and so did the detached cases in
-// tests/set-status-archives-jd.test.mjs.
-//
-// A preload records the options the runner hands execFileSync, so this runs
-// the same on every platform. windowsHide is a no-op off Windows.
-//
-// Run:  node --test tests/run-bounded.test.mjs
+// run-bounded.mjs passes windowsHide: its detached runner has no console on Windows, so each child would open a
+// window. A preload records the execFileSync options, on every platform.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

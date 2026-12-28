@@ -1,7 +1,4 @@
-/**
- * Every job as the app shows it: the waiting list, what the agent read, and the tracker, joined
- * into one record per opening. The files stay the source of truth; this only reads them.
- */
+/** Every job as the app shows it: the waiting list, what the agent read, and the tracker, joined into one record per opening. The files stay the source of truth, and this only reads them. */
 import path from 'node:path';
 import { loadTrackerRows } from '../engine/company-history.mjs';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
@@ -210,9 +207,8 @@ const asStudied = (read, study) => ({
 });
 
 /**
- * A job has one verdict, the newest. A study reads far more than the post, so once there is one, its reasons, its catch and its questions stand beside its score.
- * When it doubts the employer or finds the job gone, that counts here too. It may also find what a job pays when the post does not say, as an `estimate`,
- * and where it is, and give another score, which `rescored` explains.
+ * A job has one verdict, the newest. A study reads far more than the post, so once there is one, its reasons, its catch and its questions stand beside its score. When it doubts the employer or finds the job gone, that counts here too.
+ * It may also find where the job is, what it pays when the post does not say (`estimate`), and another score, which `rescored` explains.
  */
 function afterStudy({ read, place, trust, tracked, said }, by_post, root) {
   const kit = tracked?.report ? loadKit(tracked.report, root) : null;

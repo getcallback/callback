@@ -1,10 +1,4 @@
-// tests/location-filter-foreign-region.test.mjs: "Perth, WA, Australia" is not in Washington.
-//
-// A two-letter region before another country's name is that country's region. Read
-// as a US state, it passed a US home with a Remote allow token, and it passed
-// always_allow: [United States] even when block listed the country.
-//
-// Run:  node --test tests/location-filter-foreign-region.test.mjs
+// A two letter region before another country's name is that country's: "Perth, WA, Australia" is not Washington.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildLocationFilter } from '../engine/scan.mjs';
@@ -40,7 +34,6 @@ test('a country list and a city of two countries read as before', () => {
   }
   const uk = buildLocationFilter({ allow: ['United Kingdom', 'Remote'] });
   assert.equal(uk('Remote, UK, Germany', undefined, 'Engineer (Remote)'), true);
-  // "Victoria" is also in Canada, but the place names Australia.
   const canada = buildLocationFilter({ allow: ['Canada', 'Remote'] });
   for (const place of ['Remote (Victoria Park, WA, Australia)', 'Victoria (Hybrid), WA, Australia', 'Remote (Perth, WA, aus)']) {
     assert.equal(canada(place, undefined, 'Engineer (Remote)'), false, place);
@@ -49,7 +42,6 @@ test('a country list and a city of two countries read as before', () => {
   for (const place of ['Remote (Perth, WA, aus)', 'Remote (Perth, WA, Australia)']) {
     assert.equal(australia(place, undefined, 'Engineer (Remote)'), true, place);
   }
-  // Another place in the same text keeps its city.
   for (const place of ['Remote (Victoria, BC) · Cagliari, CA, Italy', 'Victoria, Cagliari, CA, Italy']) {
     assert.equal(canada(place, undefined, 'Engineer (Remote)'), true, place);
   }
@@ -61,7 +53,6 @@ test('a long run of spaces does not slow the region check down', () => {
   assert.ok(performance.now() - start < 2000);
   assert.equal(withoutForeignRegionCode('Perth, WA, Australia - Remote'), 'Perth, Australia - Remote');
   assert.equal(withoutForeignRegionCode('Perth, WA, Australia / Austin, TX'), 'Perth, Australia / Austin, TX');
-  // Without spaces the country is not read, so the region stays, as before.
   const germany = buildLocationFilter({ allow: ['Germany', 'Remote'] });
   assert.equal(germany('Perth, WA, AUS/Austin TX', undefined, 'Engineer (Remote)'), false);
 });

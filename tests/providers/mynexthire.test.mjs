@@ -7,13 +7,12 @@ import { loadProviders, resolveProvider } from '../../engine/providers/_registry
 const BOARD = 'https://acme.mynexthire.com/employer/jobs/careers';
 const row = { reqId: 2597, reqTitle: ' Machine Learning Engineer ', location: 'Bangalore', approvedOn: '2026-11-23T04:37:53.734+0000', employmentType: 'full_time', jdDisplay: 'About us\n\nWe build <b>players</b> &amp; feeds.', coordinatorEmployeeId: 4305 };
 
-test('a posting has its title, place, day, text and the page a person opens', () => {
+test('a posting has its title, place, day and the page a person opens', () => {
   const [job] = parseMyNextHire({ reqDetailsBOList: [row] }, 'Acme', 'acme');
   assert.equal(job.title, 'Machine Learning Engineer');
   assert.equal(job.company, 'Acme');
   assert.equal(job.location, 'Bangalore');
   assert.equal(new Date(job.postedAt).toISOString(), '2026-11-23T04:37:53.734Z');
-  assert.match(job.description, /players & feeds/);
   assert.deepEqual(job.listingIdentity, { ats_provider: 'mynexthire', board_slug: 'acme', posting_id: '2597' });
   assert.equal(job.url, 'https://acme.mynexthire.com/employer/jobs?p=eyJwYWdlVHlwZSI6ImpkIiwiY3ZTb3VyY2UiOiJjYXJlZXJzIiwicmVxSWQiOjI1OTcsInJlcXVlc3RlciI6eyJpZCI6IiIsImNvZGUiOiIiLCJuYW1lIjoiIn0sInBhZ2UiOiJjYXJlZXJzIiwiYnVmaWx0ZXIiOi0xLCJjdXN0b21GaWVsZHMiOnt9fQ==');
 });

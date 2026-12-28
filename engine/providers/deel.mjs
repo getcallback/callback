@@ -1,59 +1,33 @@
 // @ts-check
 /** @typedef {import('./_types.js').Provider} Provider */
 
-// Deel job-board provider — the multi-tenant ATS hosted at `jobs.deel.com/<slug>`
-// (Klarna, Deel itself, ...). Targets `tracked_companies:`: one entry per employer.
-// Auto-detects from `careers_url` / `api` = `https://jobs.deel.com/<slug>[/...]`.
+// Deel: `https://jobs.deel.com/<slug>`, one employer per entry.
 //
-// The board has no JSON list API (`/api/` is disallowed by robots.txt and the
-// provider never touches it). The tenant landing page is server-rendered by Next.js
-// and ships the whole inventory in its RSC ("flight") stream, so ONE page request
-// returns every posting with title, locations, work arrangement, created/published
-// timestamps and the description — zero per-posting requests, zero tokens:
+// robots.txt closes `/api/`. The page itself has the whole list in its Next.js stream, so one request is enough:
 //
-//   self.__next_f.push([1,"...\"jobPostings\":[{id, title, richtextDescription:\"$1a\",
+//   self.__next_f.push([1,"...\"jobPostings\":[{id, title,
 //     createdAt, job:{workArrangementEnum, jobLocations:[{location:{name,country}}]},
 //     jobPostingPublications:[{currentState:{stateSlug, createdAt}}]}, ...]..."])
 //
-// `richtextDescription` is a reference ("$1a") to a text row (`1a:T<hexlen>,<html>`)
-// elsewhere in the same stream; it is resolved here, best-effort.
-//
-// Compensation is deliberately NOT mapped: the payload carries `minAmount` /
-// `maxAmount` with no pay interval, so annualizing would be a guess (Job.salary is
-// "never inferred"). The description page the pipeline reads later has the figures.
-//
-// A tenant that serves its careers from its own site answers `jobs.deel.com/<slug>`
-// with a redirect (Deel itself 301s to www.deel.com/careers/). The provider never
-// follows it — `redirect: 'error'` is mandatory — and says so by name, so such an
-// entry reads as "not on this board" rather than a generic network failure.
+// Pay is not read, because `minAmount` and `maxAmount` come without a period.
+// A company that shows its jobs on its own site answers with a redirect. It is not followed, and the error says so.
 
 import { fetchTextWithRetry, isRefusedRedirectError } from './_http.mjs';
-import { htmlToText } from './_html-to-text.mjs';
-import { safeEncodeURIComponent } from './_safe-url.mjs';
+import { entryUrls, safeEncodeURIComponent } from './_safe-url.mjs';
 import { toEpochMs } from './_dates.mjs';
 
 const DEEL_HOST = 'jobs.deel.com';
-// First path segment = the tenant slug. Restricted to URL-safe characters, so it
-// needs no further encoding when the origin is rebuilt.
+// Safe in a URL as it is.
 const SLUG_RE = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
 
 /**
- * Pull the tenant slug out of an entry. Only the host is a trust boundary: the
- * origin is rebuilt from the fixed host and the validated slug, never from the
- * input's own path or port.
+ * The company's name in the URL of an entry.
  * @param {import('./_types.js').PortalEntry} entry
  * @returns {string | null}
  */
 function resolveSlug(entry) {
-  for (const raw of [entry?.api, entry?.careers_url]) {
-    if (typeof raw !== 'string' || !raw.trim()) continue;
-    let parsed;
-    try {
-      parsed = new URL(raw.trim());
-    } catch {
-      continue;
-    }
-    if (parsed.protocol !== 'https:' || parsed.hostname !== DEEL_HOST) continue;
+  for (const parsed of entryUrls(entry)) {
+    if (parsed.hostname !== DEEL_HOST) continue;
     const slug = parsed.pathname.split('/').filter(Boolean)[0];
     if (slug && SLUG_RE.test(slug)) return slug;
   }
@@ -86,8 +60,7 @@ export default {
 };
 
 /**
- * Concatenate every `self.__next_f.push([1,"..."])` chunk into the one RSC stream.
- * A chunk that will not JSON-decode is skipped (one bad chunk must not lose the board).
+ * All `self.__next_f.push([1,"..."])` chunks joined into one stream. A chunk that cannot be read is skipped.
  * @param {string} html
  * @returns {string}
  */
@@ -102,40 +75,7 @@ export function readFlightStream(html) {
 }
 
 /**
- * Index the stream's text rows (`<id>:T<hexlen>,<payload>`) by id. The length is in
- * UTF-8 bytes, so the walk runs over a Buffer. Best-effort: on an unrecognised row
- * the walk stops and returns what it has — a description is never worth the board.
- * @param {string} stream
- * @returns {Map<string, string>}
- */
-export function readTextRows(stream) {
-  const texts = new Map();
-  const buf = Buffer.from(stream, 'utf8');
-  let o = 0;
-  while (o < buf.length) {
-    const colon = buf.indexOf(0x3a, o); // ':'
-    if (colon < 0) break;
-    const id = buf.toString('utf8', o, colon);
-    if (!/^[0-9a-f]*$/.test(id)) break;
-    if (buf[colon + 1] === 0x54) { // 'T' — length-prefixed text row
-      const comma = buf.indexOf(0x2c, colon + 2);
-      if (comma < 0) break;
-      const hex = buf.toString('utf8', colon + 2, comma);
-      if (!/^[0-9a-f]+$/.test(hex)) break;
-      const len = parseInt(hex, 16);
-      texts.set(id, buf.toString('utf8', comma + 1, comma + 1 + len));
-      o = comma + 1 + len;
-      if (buf[o] === 0x0a) o++; // newline between rows, when the stream has one
-    } else {
-      const nl = buf.indexOf(0x0a, colon + 1);
-      o = nl < 0 ? buf.length : nl + 1;
-    }
-  }
-  return texts;
-}
-
-/**
- * Parse the JSON array that starts at `stream[start]` (a `[`), string-aware.
+ * The JSON array that starts at `stream[start]`. Brackets inside strings do not count.
  * @param {string} stream
  * @param {number} start
  * @returns {unknown}
@@ -160,9 +100,7 @@ function readJsonArrayAt(stream, start) {
 }
 
 /**
- * Location text from a posting's `jobLocations`: each place with its country when
- * the name does not already carry it, plus "Remote" for a remote arrangement so a
- * remote-aware location_filter can see it.
+ * The places of a posting with their countries, and "Remote" for a remote job, so that the location filter sees it.
  * @param {any} job
  * @returns {string}
  */
@@ -182,19 +120,6 @@ function locationOf(job) {
 }
 
 /**
- * Resolve a `richtextDescription` value: a `$<hex>` reference into the text rows,
- * or an inline string. Anything else is no description.
- * @param {unknown} ref
- * @param {Map<string, string>} texts
- * @returns {string}
- */
-function descriptionOf(ref, texts) {
-  if (typeof ref !== 'string') return '';
-  const html = /^\$[0-9a-f]+$/.test(ref) ? texts.get(ref.slice(1)) : ref;
-  return html ? htmlToText(html) : '';
-}
-
-/**
  * @param {string} slug
  * @param {unknown} id
  * @returns {string | null}
@@ -205,12 +130,8 @@ function postingUrl(slug, id) {
 }
 
 /**
- * Parse a `jobs.deel.com/<slug>` landing page. Exported for unit tests.
- *
- * - `[]` — the documented container is present and empty (a real, empty board).
- * - throws — the page is the "Job Board Not Found" shell, carries no flight stream,
- *   or carries no `jobPostings` container (a markup change).
- * - a malformed row is dropped, never fatal.
+ * Parse the page of a board. An empty `jobPostings` is an empty board. The "Job Board Not Found" page and a page without
+ * `jobPostings` throw.
  *
  * @param {string} html
  * @param {{slug: string, company: string}} opts
@@ -228,7 +149,7 @@ export function parseDeelBoard(html, { slug, company }) {
   if (tenant >= 0) {
     const rows = readJsonArrayAt(stream, tenant + '"jobPostings":'.length);
     if (!Array.isArray(rows)) throw new Error('deel: jobPostings is not an array');
-    return parseTenantPostings(rows, stream, { slug, company });
+    return parseTenantPostings(rows, { slug, company });
   }
 
   throw new Error('deel: no jobPostings in page payload — markup changed?');
@@ -236,32 +157,24 @@ export function parseDeelBoard(html, { slug, company }) {
 
 /**
  * @param {any[]} rows
- * @param {string} stream
  * @param {{slug: string, company: string}} opts
  */
-function parseTenantPostings(rows, stream, { slug, company }) {
-  const texts = rows.some((r) => typeof r?.richtextDescription === 'string' && r.richtextDescription.startsWith('$'))
-    ? readTextRows(stream)
-    : new Map();
+function parseTenantPostings(rows, { slug, company }) {
   const out = [];
   for (const r of rows) {
     const title = typeof r?.title === 'string' ? r.title.trim() : '';
     const url = postingUrl(slug, r?.id);
     if (!title || !url) continue;
-    // Prefer the moment the posting went live over the record's creation (a draft can
-    // sit for weeks); fall back to createdAt when the publication state is absent.
+    // When it went live, because the draft can be weeks older.
     const published = Array.isArray(r.jobPostingPublications)
       ? r.jobPostingPublications.map((p) => p?.currentState).find((s) => typeof s?.stateSlug === 'string' && s.stateSlug.startsWith('published'))
       : undefined;
-    const description = descriptionOf(r.richtextDescription, texts);
     out.push({
       title,
       url,
       company,
       location: locationOf(r.job),
       postedAt: toEpochMs(published?.createdAt) ?? toEpochMs(r.createdAt),
-      externalId: /** @type {string} */ (r.id),
-      ...(description ? { description } : {}),
     });
   }
   return out;

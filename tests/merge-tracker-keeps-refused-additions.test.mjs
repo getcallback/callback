@@ -1,20 +1,5 @@
-// tests/merge-tracker-keeps-refused-additions.test.mjs — a TSV merge-tracker
-// refuses stays in the additions dir, where the re-run its warning asks for
-// will find it.
-//
-// merge-tracker archives processed TSVs into merged/ "but only the ones
-// actually applied", because an archived TSV whose row never reached the
-// tracker is out of the re-run's sight. Only the (unreachable) failed-update
-// path was excluded, though. A TSV the parser refused (a header that labels
-// `score` twice, a blank required cell, a column swap) was moved into merged/
-// with the rest, right after a warning that asks the user to fix the file and
-// re-run.
-//
-// Only the archiving changes: a refusal still counts as skipped and the run
-// still exits 0 (tracker-columns.test.mjs and the column-order checks in
-// test-all.mjs pin both). The deliberate skip, an unscoreable re-eval that
-// keeps the existing score, is still archived: there is nothing in it to
-// retry.
+// A TSV that merge-tracker refuses stays in the additions folder for the re-run that its warning asks for.
+// A deliberate skip is still archived: there is nothing in it to retry.
 import { pass, fail, rmSync, NODE, ROOT } from './helpers.mjs';
 import assert from 'node:assert';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -33,12 +18,11 @@ const TRACKER = [
 const HEADER = 'num\tdate\tcompany\trole\tstatus\tscore\tpdf\treport\tnotes';
 const tsv = (...cells) => `${HEADER}\n${cells.join('\t')}\n`;
 const GOOD = tsv('1', '2026-10-01', 'Acme', 'Platform Engineer', 'Evaluated', '4.2/5', '❌', '[1](reports/001-acme-2026-10-01.md)', 'ok');
-// `score` labelled twice: parseHeadedAddition refuses to guess which carries the value.
+// `score` is labelled twice, so the parser refuses to guess.
 const TWO_SCORES = `num\tdate\tcompany\trole\tscore\tscore\tpdf\treport\tnotes\n`
   + '2\t2026-10-02\tGlobex\tData Engineer\tEvaluated\t4.0/5\t❌\t[2](reports/002-globex-2026-10-02.md)\tfirst evaluation\n';
 const FIXED = tsv('2', '2026-10-02', 'Globex', 'Data Engineer', 'Evaluated', '4.0/5', '❌', '[2](reports/002-globex-2026-10-02.md)', 'first evaluation');
 
-/** One workspace that survives between runs, so a replay sees what the first run left. */
 function workspace(rows = '') {
   const work = mkdtempSync(join(tmpdir(), 'cops-keep-refused-'));
   const adds = join(work, 'adds');
@@ -85,7 +69,6 @@ ok('a TSV the parser refuses stays pending while the good one merges and is arch
 });
 
 ok('fixing the kept TSV in place and re-running merges it', () => {
-  // What the warning tells the user to do, done literally in the same workspace.
   const ws = workspace();
   try {
     ws.write('002-globex.tsv', TWO_SCORES);
@@ -111,7 +94,6 @@ ok('an empty TSV is named and kept, not archived in silence', () => {
 });
 
 ok('the deliberate unscoreable re-eval skip is still archived, exit 0', () => {
-  // Scope check: nothing in this TSV is left to retry; the row keeps its score.
   const ws = workspace('| 1 | 2026-10-01 | Acme | Platform Engineer | 4.2/5 | Evaluated | ❌ | [1](../reports/001-acme-2026-10-01.md) | ok |\n');
   try {
     ws.write('009-acme.tsv', tsv('1', '2026-10-09', 'Acme', 'Platform Engineer', 'Evaluated', 'N/A', '❌', '[1](reports/001-acme-2026-10-01.md)', 'fetch failed'));

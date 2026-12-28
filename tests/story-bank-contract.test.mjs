@@ -1,21 +1,5 @@
-// tests/story-bank-contract.test.mjs — one story-bank.md contract, for every
-// writer and every reader.
-//
-// Before: Block F wrote stories as table rows, no mode named an entry format,
-// and the readers' two parsers disagreed on what a story is. A story could be
-// written, counted by one reader, and invisible to another — and nothing said
-// so. These tests pin the contract from both ends:
-//
-//   1. READERS AGREE. For every fixture, the stories parseStories() accepts
-//      are exactly the blocks isValidStory() marks valid. Compared as
-//      ordered lists of (title, line), not sets, so a duplicate title or a
-//      reordering cannot hide a mismatch.
-//   2. THE TEMPLATE IS THE CONTRACT. The format shown in
-//      templates/story-bank.template.md parses as exactly one valid story,
-//      and the template itself contributes none.
-//   3. NOTHING IS MISATTRIBUTED. Table rows stay out of the story above them.
-//
-// Run:  node --test tests/story-bank-contract.test.mjs
+// Guards one story-bank.md contract: the readers agree on what a story is, the template
+// shows the format, and nothing is misattributed.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -27,8 +11,6 @@ import { splitStoryBlocks, isValidStory, parseStories, getField, STORY_FIELDS } 
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const TEMPLATE = readFileSync(join(ROOT, 'templates', 'story-bank.template.md'), 'utf-8');
-
-// ── Fixtures ──────────────────────────────────────────────────────────
 
 const LONG_LABELS = `### [Evals] Eval harness rebuild
 **Source:** Report #012 — Acme — AI Engineer
@@ -48,16 +30,13 @@ const NO_ACTION = `### [Gap] Story with no action
 **S (Situation):** Something happened
 **R (Result):** It went fine`;
 
-// An empty Action must not borrow the next line's value.
 const EMPTY_ACTION = `### [Gap] Empty action line
 **A (Action):**
 **R (Result):** It went fine`;
 
 const HEADING_ONLY = `### [Stub] Heading with nothing under it`;
 
-// A label quoted inside another field's value is not that field. Unanchored,
-// this passed isValidStory() with action = "TBD that nobody filled in." —
-// on main too, before this module existed.
+// A label quoted inside another field's value is not that field.
 const QUOTED_ACTION = `### [Ops] Runbook cleanup
 **S (Situation):** The runbook had a line reading **A (Action):** TBD that nobody filled in.
 **R (Result):** Fewer pages.`;
@@ -67,8 +46,7 @@ const BLOCK_F_TABLE = `| # | JD Requirement | STAR+R Story | S | T | A | R | Ref
 | 1 | LLM evals | Eval harness rebuild | Manual evals | Automate | Built a harness | Faster triage | Version early |
 | 2 | Stakeholders | Migration buy-in | Legacy | Sign-off | Ran demos for 200 employees | Approved | Demo sooner |`;
 
-// An older template verbatim: its example sat inside an HTML comment and
-// used to parse as a phantom story titled "Story Title".
+// An older template: its example, inside an HTML comment, parsed as a story.
 const OLD_944_TEMPLATE = `# Story Bank — Master STAR+R Stories
 
 ## Stories
@@ -87,19 +65,12 @@ const OLD_944_TEMPLATE = `# Story Bank — Master STAR+R Stories
 
 const IN_FENCE = '```markdown\n' + LONG_LABELS + '\n```';
 
-// CommonMark fences (§4.5): a fence closes only on the SAME character, a run
-// at least as long as the opening, and nothing but whitespace after it. The
-// first version closed any fence on any ``` line, so a ``` inside a ````
-// fence ended it early, the outer ```` then opened a new fence, and every
-// story after it vanished (FENCE_UNBALANCED_INNER). With a balanced inner
-// pair the miscount cancelled out, but a ### inside the fence leaked out as a
-// phantom story (FENCE_HIDDEN_HEADING).
+// CommonMark fences close only on the same character, at least as long, with nothing after.
 const FENCE_UNBALANCED_INNER = '````markdown\nTo open a code block, type:\n```js\n````\n\n' + SHORT_LABELS;
 const FENCE_HIDDEN_HEADING = '````\n```\n' + NO_ACTION.replace('### [Gap] Story with no action', '### [Fake] Inside the fence') + '\n**A (Action):** hidden\n```\n````\n\n' + SHORT_LABELS;
 const FENCE_TRAILING_TEXT = '```\n``` is not a closing fence\n' + LONG_LABELS + '\n```\n\n' + SHORT_LABELS;
 const FENCE_INDENTED_FOUR = '    ```\n' + SHORT_LABELS;
-// A backtick run whose info string contains a backtick is inline code, not a
-// fence (```a`b``` at the start of a line), so the story after it is visible.
+// A backtick in the info string makes it inline code.
 const FENCE_INLINE_CODE = '```a`b```\n' + SHORT_LABELS;
 
 const FIXTURES = {
@@ -125,31 +96,21 @@ const FIXTURES = {
   'current template': TEMPLATE,
 };
 
-// ── Helpers ───────────────────────────────────────────────────────────
-
-/** Identity of a story: title AND heading line, so two same-titled blocks
- *  are two keys and a swap between them is a mismatch. */
+// Title and line, so two same-titled blocks are two stories.
 const key = (b) => `${b.title}@${b.line}`;
 
-/** The template's example block, taken from inside its code fence. */
 function templateExample() {
   const m = TEMPLATE.match(/```markdown\n([\s\S]*?)\n```/);
   assert.ok(m, 'templates/story-bank.template.md has no ```markdown example');
   return m[1];
 }
 
-// ── 1. Readers agree ──────────────────────────────────────────────────
-
 for (const [name, content] of Object.entries(FIXTURES)) {
   test(`readers agree on which stories exist: ${name}`, () => {
-    // The shared rule's verdict…
     const expected = splitStoryBlocks(content).blocks.filter(isValidStory).map(key);
 
-    // …must be exactly what the readers get.
     assert.deepEqual(parseStories(content).map(key), expected, 'parseStories ≠ isValidStory');
 
-    // Every story parseStories returns satisfies the shared rule, by
-    // construction, and has the Action the rule saw.
     for (const s of parseStories(content)) assert.ok(s.action, `"${s.title}" accepted with no Action`);
   });
 }
@@ -158,16 +119,13 @@ test('a field label counts only at the start of a line', () => {
   assert.equal(parseStories(QUOTED_ACTION).length, 0, 'a quoted **A (Action):** made the story valid');
 
   const action = (line) => getField(line, STORY_FIELDS.action);
-  // Accepted: indentation, and ONE list or quote marker before the label.
   for (const line of ['**A (Action):** x', '   **A (Action):** x', '- **A (Action):** x', '* **A (Action):** x',
     '+ **A (Action):** x', '> **A (Action):** x', '-\t**A (Action):** x', '**Action:** x']) {
     assert.equal(action(line), 'x', `rejected a real field line: ${JSON.stringify(line)}`);
   }
-  // Rejected: the label anywhere but the start of the line.
   for (const line of ['**S (Situation):** see **A (Action):** x', 'Note: **A (Action):** x', '-**A (Action):** x']) {
     assert.equal(action(line), '', `accepted a mid-line label: ${JSON.stringify(line)}`);
   }
-  // A blank field line does not hide a real one further down.
   assert.equal(action('**A (Action):**\n**A (Action):** later'), 'later');
 });
 
@@ -189,20 +147,12 @@ test('expected verdicts for the edge fixtures', () => {
 
 test('a ``` line inside a ```` fence does not close it (CommonMark §4.5)', () => {
   const titles = (name) => parseStories(FIXTURES[name]).map((s) => s.title);
-  // The story after the fence must survive…
   assert.deepEqual(titles('4-backtick fence with an unbalanced ``` inside'), ['Plain title, no theme']);
-  // …and a ### inside the fence must stay hidden.
   assert.deepEqual(titles('### inside a 4-backtick fence'), ['Plain title, no theme']);
-  // A fence line with text after it is content, so the real closing fence
-  // still hides the block inside and the story after it stays visible.
   assert.deepEqual(titles('fence line with trailing text does not close'), ['Plain title, no theme']);
-  // Four spaces of indentation is an indented code block, not a fence.
   assert.deepEqual(titles('backticks indented 4 spaces are not a fence'), ['Plain title, no theme']);
-  // A backtick in a backtick fence's info string makes it inline code.
   assert.deepEqual(titles('inline code at line start is not a fence'), ['Plain title, no theme']);
 });
-
-// ── 2. The template is the contract ───────────────────────────────────
 
 test('the template contributes no stories', () => {
   assert.equal(splitStoryBlocks(TEMPLATE).blocks.length, 0);
@@ -216,15 +166,11 @@ test('the template example is exactly one valid story', () => {
 
   assert.ok(!example.includes('Provenance'), 'the template must not teach a Provenance line');
 
-  // Every field the readers know is demonstrated, so the template and the
-  // label table cannot drift apart.
   for (const [field, labels] of Object.entries(STORY_FIELDS)) {
     assert.ok(example.includes(`**${labels[0]}:**`), `template example lacks **${labels[0]}:** (${field})`);
     assert.notEqual(story[field].length, 0, `template example's ${field} is empty`);
   }
 });
-
-// ── 3. Nothing misattributed ──────────────────────────────────────────
 
 test('table rows are never absorbed into the block above', () => {
   const { blocks } = splitStoryBlocks(FIXTURES['block then table']);

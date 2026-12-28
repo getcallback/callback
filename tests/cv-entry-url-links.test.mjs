@@ -1,7 +1,4 @@
-// Awards and certifications entries take an optional `url`: a DOI or a
-// certificate's verification page becomes a link on the title, the way a
-// projects entry's name already is. Without a url the output stays exactly as
-// before, and an unsafe scheme never becomes an href.
+// Awards and certifications take an optional `url`; an unsafe scheme never becomes an href.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -30,11 +27,7 @@ function run(input, { template } = {}) {
   const outPath = join(dir, 'out.html');
   writeFileSync(inPath, JSON.stringify(input));
   const args = ['engine/build-cv-html.mjs', inPath, outPath, ...(template ? [template] : [])];
-  // A developer's own profile (cv.locked_sections) and data root must not reach
-  // the child: writeAndReport() then runs validateLockedSections against the
-  // fixture, which lacks the locked section, and the build exits non-zero
-  // before the HTML is written. The profile path points into this temp dir and
-  // does not exist, so readLockedSections() returns [].
+  // The developer's locked_sections and data root must not reach the child, or the build fails.
   const env = {
     ...process.env,
     CALLBACK_PROFILE: join(dir, 'no-such-profile.yml'),
@@ -100,9 +93,7 @@ test('the title is still escaped inside the link', () => {
 });
 
 test('a url carrying a line break is dropped, not written as a multi-line href', () => {
-  // The fact gate strips tags line by line ([^>\n]* on purpose, see
-  // verify-cv-facts.mjs), so a multi-line <a …> would stay in the text it
-  // compares with the sources and reject a title that is sourced.
+  // The fact gate strips tags line by line, so an <a> over several lines would get a sourced title rejected.
   const { r, html } = run({
     ...payload,
     certifications: [{ title: 'Cert A', org: 'Body', year: '2024', url: 'https://verify.example/cert-a\nmore' }],

@@ -1,11 +1,5 @@
-// tests/user-file-atomic-write.test.mjs — replaceUserFile() replaces a file of
-// the user atomically.
-//
-// A bare writeFileSync overwrites it in place, which truncates
-// first: a crash or a full disk mid-write left the only copy empty or cut
-// short. The replacement is a temp file renamed over the original, written
-// through the real path so a symlinked cv.md stays a symlink, with the
-// original's permission bits.
+// replaceUserFile() writes a temp file and renames it over the real path: no cut-off file, and a
+// symlinked cv.md stays a link.
 import {
   mkdtempSync,
   writeFileSync,
@@ -27,7 +21,6 @@ console.log('\nreplaceUserFile replaces a file atomically');
 const IS_WINDOWS = process.platform === 'win32';
 const tmp = mkdtempSync(join(tmpdir(), 'co-user-file-'));
 try {
-  // ── 1. replaceUserFile: a new inode, the same content, the same mode ──
   {
     const file = join(tmp, 'portals.yml');
     writeFileSync(file, 'tracked_companies: []\n');
@@ -50,9 +43,7 @@ try {
     else fail(`replaceUserFile left temp files: ${leftovers.join(', ')}`);
   }
 
-  // ── 1a. A read-only file is refused, as the in-place write refused it. A
-  //    rename needs only the directory to be writable, so without the check
-  //    the file would be replaced.
+  // A rename needs only a writable folder, so a read-only file must be checked for.
   {
     const isRoot = typeof process.getuid === 'function' && process.getuid() === 0;
     if (IS_WINDOWS || isRoot) {
@@ -72,8 +63,7 @@ try {
     }
   }
 
-  // ── 1b. A dangling symlink (article-digest.md before its first entry): the
-  //    link stays and its target is created, as an in-place write would do.
+  // A dangling symlink (article-digest.md before its first entry): the link stays, the target is created.
   {
     const dir = join(tmp, 'dangling');
     mkdirSync(dir);

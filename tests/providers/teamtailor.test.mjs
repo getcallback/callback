@@ -1,4 +1,3 @@
-// tests/providers/teamtailor.test.mjs — moved verbatim from test-all.mjs.
 import { pass, fail, ROOT } from '../helpers.mjs';
 import { join } from 'path';
 import { pathToFileURL } from 'url';
@@ -13,8 +12,6 @@ try {
   if (teamtailor.id === 'teamtailor') pass('teamtailor.id is "teamtailor"');
   else fail(`teamtailor.id is ${JSON.stringify(teamtailor.id)}`);
 
-  // detect() — auto-detection from a <slug>.teamtailor.com careers_url, with
-  // any path normalized to /jobs.rss.
   const hit = teamtailor.detect({ name: 'Podimo', careers_url: 'https://podimo.teamtailor.com/jobs' });
   if (hit && hit.url === 'https://podimo.teamtailor.com/jobs.rss') {
     pass('teamtailor.detect() resolves <slug>.teamtailor.com → /jobs.rss feed');
@@ -28,9 +25,7 @@ try {
     fail('teamtailor.detect() should return null for non-teamtailor URLs');
   }
 
-  // Vendor login shells (app. / tt. / www.) are not tenants: app.teamtailor.com/jobs.rss answers 200 with
-  // an HTML page, so a careers page's "employee login" link must not become a board. A real tenant
-  // named "career" (a live RSS feed) is still claimed.
+  // Vendor hosts (app., tt., www.) are not tenants and serve HTML at /jobs.rss. A tenant named "career" is real.
   {
     const shells = ['app', 'tt', 'www', 'login', 'sso'].filter((h) => teamtailor.detect({ name: 'X', careers_url: `https://${h}.teamtailor.com/login` }) !== null);
     if (shells.length === 0 && teamtailor.detect({ name: 'X', careers_url: 'https://career.teamtailor.com/jobs' })?.url === 'https://career.teamtailor.com/jobs.rss') {
@@ -40,28 +35,24 @@ try {
     }
   }
 
-  // non-string careers_url → detect() returns null without crashing
   if (teamtailor.detect({ name: 'X', careers_url: null }) === null && teamtailor.detect({ name: 'X', careers_url: 7 }) === null) {
     pass('teamtailor.detect() returns null for non-string careers_url (null and 7)');
   } else {
     fail('teamtailor.detect() should treat non-string careers_url as missing');
   }
 
-  // SSRF: teamtailor.com in the PATH (not host) must not be detected.
   if (teamtailor.detect({ name: 'Spoof', careers_url: 'https://evil.example/podimo.teamtailor.com/jobs' }) === null) {
     pass('teamtailor.detect() rejects path-spoofed URLs');
   } else {
     fail('teamtailor.detect() must NOT misdetect path-spoofed URLs');
   }
 
-  // non-https careers_url is rejected
   if (teamtailor.detect({ name: 'X', careers_url: 'http://podimo.teamtailor.com/jobs' }) === null) {
     pass('teamtailor.detect() rejects non-https careers_url');
   } else {
     fail('teamtailor.detect() should reject non-https careers_url');
   }
 
-  // parseTeamtailorFeed — RSS with tt: locations block and branded job link
   const sampleXml = [
     '<?xml version="1.0" encoding="UTF-8"?>',
     '<rss version="2.0" xmlns:tt="https://teamtailor.com/locations"><channel>',
@@ -109,11 +100,7 @@ try {
     fail(`row 1 = ${JSON.stringify(jobs[1])}`);
   }
 
-  // Postings as live feeds list them (2026-11-23): one <tt:location> per place
-  // in the <tt:locations> block, an empty tag written self-closing, and a remote
-  // posting that names a place too. Reading only the item's first <tt:city> and
-  // <tt:country> kept one place of a multi-place posting, and "Remote" was used
-  // only when there was no place.
+  // Live feed shape: one <tt:location> per place, empty tags self-closing, and remote postings that name a place.
   {
     const place = (city, country) => '<tt:location>'
       + (city ? `<tt:city>${city}</tt:city>` : '<tt:city/>')
@@ -133,32 +120,31 @@ try {
       '</channel></rss>',
     ].join('\n'), 'Acme');
 
-    if (multi?.location === 'København, Denmark · Berlin, Germany · Eindhoven, Netherlands'
-      && JSON.stringify(multi?.locations) === '["København, Denmark","Berlin, Germany","Eindhoven, Netherlands"]') {
-      pass('parseTeamtailorFeed keeps every <tt:location> of a posting, in feed order, joined with " · " and as Job.locations');
+    if (multi?.location === 'København, Denmark · Berlin, Germany · Eindhoven, Netherlands') {
+      pass('parseTeamtailorFeed keeps every <tt:location> of a posting, in feed order, joined with " · "');
     } else {
-      fail(`multi-place posting: location ${JSON.stringify(multi?.location)}, locations ${JSON.stringify(multi?.locations)}`);
+      fail(`multi-place posting: location ${JSON.stringify(multi?.location)}`);
     }
 
-    if (remote?.location === 'Stockholm, Sweden · Remote' && JSON.stringify(remote?.locations) === '["Stockholm, Sweden"]') {
+    if (remote?.location === 'Stockholm, Sweden · Remote') {
       pass('parseTeamtailorFeed appends "Remote" after the places of a fully remote posting, each place once');
     } else {
-      fail(`fully remote posting: location ${JSON.stringify(remote?.location)}, locations ${JSON.stringify(remote?.locations)}`);
+      fail(`fully remote posting: location ${JSON.stringify(remote?.location)}`);
     }
 
     if (temporary?.location === 'Oslo, Norway · Remote') pass('parseTeamtailorFeed appends "Remote" for remoteStatus temporary too');
     else fail(`temporarily remote posting: location ${JSON.stringify(temporary?.location)}, expected "Oslo, Norway · Remote"`);
 
-    if (noCity?.location === 'Norway · Berlin, Germany' && JSON.stringify(noCity?.locations) === '["Norway","Berlin, Germany"]') {
+    if (noCity?.location === 'Norway · Berlin, Germany') {
       pass('parseTeamtailorFeed pairs each city with the country of its own <tt:location> and skips one with neither');
     } else {
-      fail(`places without a city: location ${JSON.stringify(noCity?.location)}, locations ${JSON.stringify(noCity?.locations)}`);
+      fail(`places without a city: location ${JSON.stringify(noCity?.location)}`);
     }
 
-    if (remotePlace?.location === 'Remote' && remotePlace?.locations === undefined) {
-      pass('parseTeamtailorFeed does not append "Remote" to a place that says it, nor list a work model as a place');
+    if (remotePlace?.location === 'Remote') {
+      pass('parseTeamtailorFeed does not append "Remote" to a place that says it');
     } else {
-      fail(`place "Remote": location ${JSON.stringify(remotePlace?.location)}, locations ${JSON.stringify(remotePlace?.locations)}`);
+      fail(`place "Remote": location ${JSON.stringify(remotePlace?.location)}`);
     }
 
     if (remoteInName?.location === 'Remoteville, Canada · Remote') {
@@ -180,20 +166,16 @@ try {
     }
   }
 
-  // Robustness
   if (parseTeamtailorFeed('', 'X').length === 0) pass('empty input → empty result');
   else fail('empty input should yield empty result');
 
   if (parseTeamtailorFeed(null, 'X').length === 0) pass('null input → empty result (no crash)');
   else fail('null input should yield empty result without crashing');
 
-  // A well-formed item with no <link> is skipped, not emitted with a blank URL.
   const noLink = parseTeamtailorFeed('<item><title>Ghost</title></item>', 'X');
   if (noLink.length === 0) pass('item without <link> is dropped');
   else fail(`item without <link> should be dropped, got ${JSON.stringify(noLink)}`);
 
-  // fetch() pins the request to the teamtailor.com host on the happy path and
-  // must pass redirect:'error' (asserting the SSRF guard, not just the URL).
   const fetchJobs = await teamtailor.fetch(
     { name: 'Podimo', careers_url: 'https://podimo.teamtailor.com/jobs' },
     {
@@ -213,9 +195,7 @@ try {
   if (fetchJobs.length === 2) pass('teamtailor.fetch() hits /jobs.rss with redirect:error and returns parsed jobs');
   else fail(`teamtailor.fetch() returned ${fetchJobs.length} jobs, expected 2`);
 
-  // Branded careers domain: auto-detection must NOT claim it (stays pinned to
-  // *.teamtailor.com), but an explicit `provider: teamtailor` entry may fetch
-  // the same /jobs.rss off the branded host the user configured.
+  // A branded host is fetched only with an explicit `provider: teamtailor`, never auto-detected.
   if (teamtailor.detect({ name: 'Podimo', careers_url: 'https://careers.podimo.com/jobs' }) === null) {
     pass('teamtailor.detect() does NOT auto-claim a branded (non-teamtailor.com) host');
   } else {
@@ -241,7 +221,6 @@ try {
   if (brandedJobs.length === 2) pass('explicit provider:teamtailor fetches /jobs.rss off a branded careers host');
   else fail(`branded-host fetch returned ${brandedJobs.length} jobs, expected 2`);
 
-  // A branded host WITHOUT the explicit provider opt-in must still be refused by fetch().
   let brandedRefused = false;
   try {
     await teamtailor.fetch(
@@ -258,8 +237,7 @@ try {
   if (brandedRefused) pass('teamtailor.fetch() refuses a branded host without explicit provider:teamtailor');
   else fail('teamtailor.fetch() should refuse a branded host when not explicitly configured');
 
-  // Pagination. The feed serves 100 items per request; ?offset= walks past
-  // them (observed live: ?page= is ignored, a short page marks the end).
+  // The feed serves 100 items a request; ?offset= pages (?page= is ignored) and a short page is the end.
   const feedOf = (from, count) => [
     '<?xml version="1.0"?><rss version="2.0"><channel><title>Acme</title>',
     ...Array.from({ length: count }, (_, i) =>
@@ -281,7 +259,6 @@ try {
     sleep: async () => {},
     ...extra,
   });
-  // Run fn with console.error captured; returns { out, warnings }.
   const quietly = async (fn) => {
     const warnings = [];
     const orig = console.error;
@@ -303,7 +280,6 @@ try {
   }
 
   {
-    // An exact multiple of the page size: the empty page after it ends the walk.
     const log = [];
     const out = await teamtailor.fetch(acme, mkCtx(serve(200, log)));
     if (out.length === 200 && log.length === 3 && !out.truncated) pass('teamtailor.fetch() ends on an empty page after a full one (200 items, 3 requests)');
@@ -311,7 +287,6 @@ try {
   }
 
   {
-    // The short page wins over the ceiling: max_pages 3 on a 250-item board.
     const log = [];
     const out = await teamtailor.fetch({ ...acme, max_pages: 3 }, mkCtx(serve(TOTAL, log)));
     if (out.length === TOTAL && !out.truncated && log.length === 3) pass('teamtailor.fetch() short last page wins over max_pages (no truncation marker)');
@@ -329,7 +304,6 @@ try {
   }
 
   {
-    // ctx.maxPages: the health probe makes exactly one request, no marker, no warning.
     const log = [];
     const { out, warnings } = await quietly(() => teamtailor.fetch(acme, mkCtx(serve(TOTAL, log), { maxPages: 1 })));
     if (log.length === 1 && out.length === 100 && !out.truncated && warnings.length === 0) {
@@ -338,7 +312,6 @@ try {
   }
 
   {
-    // max_pages is clamped by the provider's own hard cap, whatever the entry says.
     let requests = 0;
     const { out } = await quietly(() => teamtailor.fetch({ ...acme, max_pages: 100000 }, mkCtx(async (url) => {
       requests++;
@@ -349,14 +322,12 @@ try {
   }
 
   {
-    // The hard ceiling is not something the operator can raise: the warning says so.
     const { warnings } = await quietly(() => teamtailor.fetch({ ...acme, max_pages: 100 }, mkCtx(async (url) => feedOf(offsetOf(url), 100))));
     if (warnings.length === 1 && !/raise max_pages/.test(warnings[0]) && /hard ceiling/.test(warnings[0])) pass('teamtailor.fetch() does not advise raising max_pages at the hard cap');
     else fail(`hard-cap warnings: ${JSON.stringify(warnings)}`);
   }
 
   {
-    // A probe cap equal to the entry's max_pages is the probe's budget, not a truncation.
     const log = [];
     const { out, warnings } = await quietly(() => teamtailor.fetch({ ...acme, max_pages: 1 }, mkCtx(serve(TOTAL, log), { maxPages: 1 })));
     if (log.length === 1 && !out.truncated && warnings.length === 0) pass('teamtailor.fetch() gives the probe budget precedence when it ties with max_pages');
@@ -364,8 +335,7 @@ try {
   }
 
   {
-    // The sweep discards a board that outlives its 5-minute watchdog, so the walk stops
-    // on its own clock first and returns the pages already read, marked partial.
+    // The walk stops on its own clock, before the sweep's 5-minute watchdog discards the board.
     const realNow = Date.now;
     let clock = 0;
     Date.now = () => clock;
@@ -387,8 +357,7 @@ try {
   }
 
   {
-    // Late in the budget a page gets one attempt: two 429s with a long Retry-After
-    // would otherwise keep it waiting past the sweep's watchdog.
+    // Late in the budget a page gets one attempt: a long Retry-After would outlast the watchdog.
     const realNow = Date.now;
     let clock = 0;
     Date.now = () => clock;
@@ -407,9 +376,7 @@ try {
   }
 
   {
-    // A raised CALLBACK_HTTP_TIMEOUT_MS (60 s) shrinks both limits: from about 6 s in
-    // a page gets a single attempt, and no page starts after 190 s, so the last one
-    // still ends before the sweep's watchdog.
+    // A 60 s CALLBACK_HTTP_TIMEOUT_MS shrinks both limits, so the last page still ends before the watchdog.
     const realNow = Date.now;
     const prevTimeout = process.env.CALLBACK_HTTP_TIMEOUT_MS;
     let clock = 0;
@@ -441,8 +408,7 @@ try {
   }
 
   {
-    // An empty <item/> still counts toward a full page: 99 usable items plus one empty one
-    // is a full page, so the next offset is requested.
+    // An empty <item/> still counts toward a full page.
     const log = [];
     const pages = [feedOf(0, 99).replace('</channel>', '<item/></channel>'), feedOf(100, 5)];
     const out = await teamtailor.fetch(acme, mkCtx(async (url) => { log.push(url); return pages[log.length - 1]; }));
@@ -451,7 +417,6 @@ try {
   }
 
   {
-    // A full page whose rows the parser drops (no link) is not a repeat: the walk goes on.
     const linkless = '<?xml version="1.0"?><rss><channel>' + Array.from({ length: 100 }, (_, i) => `<item><title>No link ${i}</title></item>`).join('') + '</channel></rss>';
     const pages = [feedOf(0, 100), linkless, feedOf(200, 7)];
     let n = 0;
@@ -461,7 +426,6 @@ try {
   }
 
   {
-    // The feed shifts while it is walked: a posting repeated on the next page is kept once.
     const pages = [feedOf(0, 100), feedOf(99, 51)]; // item 99 appears on both pages
     let n = 0;
     const out = await teamtailor.fetch(acme, mkCtx(async () => pages[n++]));
@@ -470,8 +434,6 @@ try {
   }
 
   {
-    // A server that ignores ?offset= and returns the same 100 items ends the
-    // walk, and the board is marked partial: the rest of it was not reached.
     let n = 0;
     const { out, warnings } = await quietly(() => teamtailor.fetch(acme, mkCtx(async () => { n++; return feedOf(0, 100); })));
     if (out.length === 100 && n === 2 && out.truncated?.reason === 'offset-ignored') pass('teamtailor.fetch() stops when a page adds nothing new and marks the board partial (offset ignored)');
@@ -481,7 +443,6 @@ try {
   }
 
   {
-    // Transient failure on page 2: retried through fetchTextWithRetry.
     let failures = 0;
     const out = await teamtailor.fetch(acme, mkCtx(async (url) => {
       const offset = offsetOf(url);
@@ -493,7 +454,6 @@ try {
   }
 
   {
-    // Page 2 keeps failing: keep page 1, warn, mark fetch-error, no "raise max_pages".
     const { out, warnings } = await quietly(() => teamtailor.fetch(acme, mkCtx(async (url) => {
       if (url.includes('offset=')) throw new Error('HTTP 403 Forbidden');
       return feedOf(0, 100);
@@ -505,7 +465,6 @@ try {
   }
 
   {
-    // The first page failing is a broken board: it throws.
     let threw = false;
     try { await teamtailor.fetch(acme, mkCtx(async () => { throw new Error('HTTP 403 Forbidden'); })); } catch { threw = true; }
     if (threw) pass('teamtailor.fetch() throws when the first page fails');
@@ -513,8 +472,6 @@ try {
   }
 
   {
-    // A body that is not an RSS channel is a failed page, not the end of the feed:
-    // on the first page the board is broken, on a later one it is read in part.
     let threw = false;
     try { await teamtailor.fetch(acme, mkCtx(async () => '<html>not a feed</html>')); } catch { threw = true; }
     if (threw) pass('teamtailor.fetch() throws when the first page is not an RSS feed');
@@ -524,8 +481,6 @@ try {
     const { out, warnings } = await quietly(() => teamtailor.fetch(acme, mkCtx(async () => pages[n++])));
     if (out.length === 100 && out.truncated?.reason === 'fetch-error' && warnings.length === 1) pass('teamtailor.fetch() marks a non-RSS later page fetch-error instead of ending the walk');
     else fail(`non-RSS page 2: ${out.length} jobs, truncated=${JSON.stringify(out.truncated)}, warnings=${warnings.length}`);
-    // A later page cut off inside its channel is a failed page too; a self-closing
-    // empty channel still ends the walk normally.
     const cut = [feedOf(0, 100), '<?xml version="1.0"?><rss version="2.0"><channel><title>Acme</title>'];
     let c = 0;
     const cutRun = await quietly(() => teamtailor.fetch(acme, mkCtx(async () => cut[c++])));

@@ -2,10 +2,9 @@
 /** @typedef {import('./_types.js').Provider} Provider */
 
 import { decodeEntities } from './_html-entities.mjs';
-import { htmlToText } from './_html-to-text.mjs';
 import { fetchJsonWithRetry, sleep } from './_http.mjs';
 import { coerceId } from './_ids.mjs';
-import { safeEncodeURIComponent } from './_safe-url.mjs';
+import { entryUrls, safeEncodeURIComponent } from './_safe-url.mjs';
 import { markTruncated } from '../lib/board-truncation.mjs';
 import { toEpochMs } from './_dates.mjs';
 import { maxPagesOf } from './_config-utils.mjs';
@@ -16,25 +15,17 @@ const CAREERS_PATH_RE = /^\/ms\/candidatev2\/([a-z0-9_-]+)\/careers(?:\/|$)/i;
 
 
 const PAGE_SIZE = 50;
-const DEFAULT_MAX_PAGES = 20; // 1,000 postings; the largest board sampled had 122
-const MAX_PAGES_CAP = 200; // hard ceiling even for a max_pages override
+const DEFAULT_MAX_PAGES = 20;
+const MAX_PAGES_CAP = 200; // the limit for `max_pages` itself
 const INTER_PAGE_DELAY_MS = 200;
 
 /**
- * The tenant origin and company id for an entry, or null.
  * @param {any} entry
  * @returns {{origin: string, companyId: string} | null}
  */
 export function resolveBoard(entry) {
-  for (const raw of [entry?.api, entry?.careers_url]) {
-    if (typeof raw !== 'string' || !raw.trim()) continue;
-    let parsed;
-    try {
-      parsed = new URL(raw.trim());
-    } catch {
-      continue;
-    }
-    if (parsed.protocol !== 'https:' || !DARWINBOX_HOST_RE.test(parsed.hostname)) continue;
+  for (const parsed of entryUrls(entry)) {
+    if (!DARWINBOX_HOST_RE.test(parsed.hostname)) continue;
     const m = parsed.pathname.match(CAREERS_PATH_RE);
     if (m) return { origin: `https://${parsed.hostname}`, companyId: m[1] };
   }
@@ -42,9 +33,8 @@ export function resolveBoard(entry) {
 }
 
 /**
- * Every listed location, joined with "; ". `locations` is the display string
- * (literally "Multiple Locations" on a multi-site posting), so it is only the
- * fallback for a row without `tool_tip_locations`.
+ * Every place, joined with "; ". `locations` can be just "Multiple Locations", so it only stands in when
+ * `tool_tip_locations` is missing.
  * @param {any} row
  * @returns {string}
  */
@@ -61,8 +51,7 @@ export function jobLocation(row) {
 }
 
 /**
- * `posted_on` is epoch SECONDS and moves when a posting is re-released;
- * `created_on` is an ISO string for when the job was created, so only the fallback.
+ * `posted_on` is in seconds and moves when a job is posted again. `created_on` is the date of the record.
  * @param {any} row
  * @returns {number | undefined}
  */
@@ -77,8 +66,7 @@ function toAmount(value) {
 }
 
 /**
- * Salary only for a posting that states real annual figures. Other timeframes
- * are left out rather than converted: `Job.salary` is annualized, never inferred.
+ * Pay per year only. Nothing is converted.
  * @param {any} row
  * @returns {import('./_types.js').Job['salary'] | undefined}
  */
@@ -92,11 +80,7 @@ function jobSalary(row) {
 }
 
 /**
- * Parse an `alljobs` response. Exported for unit tests.
- *
- * `{status: "success", data: []}` is an empty board; any other envelope throws,
- * so a silent API change does not read as zero postings forever. A single
- * malformed row is dropped.
+ * Parse an `alljobs` answer. `{status: "success", data: []}` is an empty board. Any other shape is a changed API and throws.
  *
  * @param {any} json
  * @param {string} companyName
@@ -114,8 +98,7 @@ export function parseDarwinboxResponse(json, companyName, board) {
     const title = typeof row.title === 'string' ? decodeEntities(row.title).replace(/\s+/g, ' ').trim() : '';
     const id = coerceId(row.id);
     if (!title || id === undefined) continue;
-    // A lone surrogate in a host-controlled id would throw out of this loop
-    // and lose the whole board; drop just that posting instead.
+    // A lone surrogate in the id would make encodeURIComponent throw. Drop only this job.
     const seg = safeEncodeURIComponent(id);
     if (seg === null) continue;
     /** @type {import('./_types.js').Job} */
@@ -131,8 +114,6 @@ export function parseDarwinboxResponse(json, companyName, board) {
     if (requisitionId !== undefined) job.requisitionId = requisitionId;
     const salary = jobSalary(row);
     if (salary) job.salary = salary;
-    const description = htmlToText(row.jd);
-    if (description) job.description = description;
     jobs.push(job);
   }
   return jobs;
@@ -163,7 +144,7 @@ export default {
     const jobs = [];
     const seen = new Set();
     let total;
-    // Assume the budget runs out; a short page or a failed page says otherwise.
+    // Until a short page or a failed one says otherwise.
     let stopReason = 'cap';
 
     for (let page = 1; page <= pagesToFetch; page++) {
@@ -179,10 +160,8 @@ export default {
         });
         pageJobs = parseDarwinboxResponse(json, entry.name, board);
       } catch (err) {
-        // The first page failing means the board is broken, not empty, and a
-        // probe needs the rejection unwrapped so a budget stop keeps its identity.
+        // The first page failing is a broken board, not an empty one. A probe needs the error as it is.
         if (probing || page === 1) throw err;
-        // Keep the pages already collected rather than lose the whole board.
         const cause = err instanceof Error ? err.message : String(err);
         console.error(`⚠️  darwinbox: ${entry.name} stopped at page ${page} (${jobs.length} jobs so far): ${cause}`);
         stopReason = 'fetch-error';
@@ -196,24 +175,19 @@ export default {
       }
 
       if (Number.isFinite(json.job_counts)) total = json.job_counts;
-      // Count the rows the source returned, not the ones kept: a full page with
-      // one malformed row is still a full page, and the board goes on.
+      // Count the rows the source sent, not the ones kept, or a dropped row would end the reading.
       if (json.data.length < PAGE_SIZE) {
         stopReason = 'complete';
         break;
       }
     }
 
-    // Only a short page proves the board ended, so a full page at the cap stays a
-    // page-cap stop whatever total the source reports. A total no larger than what
-    // was read says nothing about what is left, so it is not quoted.
+    // Only a short page proves the end, whatever the total says. A total no larger than what was read is not quoted.
     const reportedTotal = total !== undefined && total > jobs.length ? total : undefined;
     if (stopReason === 'cap' && !probing) {
       const summary = `${jobs.length}${reportedTotal !== undefined ? ` of ${reportedTotal}` : ''} jobs`;
       console.error(`⚠️  darwinbox: ${entry.name} truncated at max_pages=${maxPages} (${summary}) — raise max_pages on this entry for more`);
     }
-    // A partly read board says so in the return value, so scan.mjs names it
-    // as such (engine/lib/board-truncation.mjs).
     if (!probing && stopReason !== 'complete') {
       markTruncated(jobs, stopReason === 'cap' ? 'page-cap' : 'fetch-error', { fetched: jobs.length, ...(reportedTotal !== undefined ? { total: reportedTotal } : {}) });
     }

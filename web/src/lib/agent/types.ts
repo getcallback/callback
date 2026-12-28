@@ -108,7 +108,7 @@ export type Application = {
   scam: string | null;
   /** Someone there they wrote to in the last days. `when` and `until` are in words. `back`: they answered, and what I wrote back has not gone out. `wait`: hold the application back until then. */
   asked: { name: string | null; back: boolean; when?: string; until?: string; wait: boolean } | null;
-  /** Its closing date has passed, or I have not opened its page for two months. `late_why` says which. */
+  /** Its closing date has passed, or I have not opened its page for two months. */
   late: boolean; /** Why it may have closed, as a sentence. */ late_why: string | null;
   /** The next message to them and its day, or why there is none. `due` is that day, once it has come. */
   message: NextMessage | { stop: string; out?: true } | null; due: string | null; interview_on: string | null; /** "15:30" in their own time zone. */ interview_at: string | null; /** "14:30 in Lisbon", when the company's clock says another time then. */ interview_there: string | null; interview_round: string | null;

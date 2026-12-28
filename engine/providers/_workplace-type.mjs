@@ -1,9 +1,7 @@
 // @ts-check
 /**
- * Labels in the languages European boards write, as a whole label after
- * folding (see foldLabel). Whole labels only, like the English ones: a longer
- * phrase ("Homeoffice nach Absprache", "Remote - Worldwide") states more than
- * the arrangement and stays undefined.
+ * Whole labels, folded (see foldLabel). A longer phrase ("Homeoffice nach Absprache", "Remote - Worldwide") says more than
+ * the arrangement, so it does not count.
  * @type {Readonly<Record<'remote' | 'hybrid' | 'onsite', ReadonlySet<string>>>}
  */
 const LOCALIZED_LABELS = Object.freeze({
@@ -44,9 +42,7 @@ const LOCALIZED_LABELS = Object.freeze({
 });
 
 /**
- * Lower-case, accent-free, punctuation-free form of a label, so "Télétravail",
- * "Home-Office" and "100% Remoto" meet the list above as "teletravail", "home
- * office" and "100 remoto". "sv" labels fold "å/ä" to "a" and "ö" to "o".
+ * "Télétravail" becomes "teletravail", and "100% Remoto" becomes "100 remoto".
  * @param {string} s
  * @returns {string}
  */
@@ -62,12 +58,6 @@ function foldLabel(s) {
 }
 
 /**
- * Normalize dedicated workplaceType field to 'remote' | 'hybrid' | 'onsite'.
- * Trims + lowercases; maps 'on-site'/'onsite' -> 'onsite'. The whole-label
- * wording of German, Spanish, French, Italian, Portuguese, Dutch, Swedish and
- * Polish boards ("Homeoffice", "Télétravail", "Híbrido", "Vor Ort") maps the
- * same way. Anything else (blank, 'unspecified', unknown) returns undefined.
- *
  * @param {unknown} val
  * @returns {'remote' | 'hybrid' | 'onsite' | undefined}
  */
@@ -85,9 +75,7 @@ export function normalizeWorkplaceType(val) {
 }
 
 /**
- * Returns `{ workplaceType }` when valid, or `{}` when omitted.
- * Allows object literals in providers to spread it in one line without reindenting.
- *
+ * To spread into a job: the key is absent when the source did not say.
  * @param {unknown} val
  * @returns {{ workplaceType: 'remote' | 'hybrid' | 'onsite' } | {}}
  */

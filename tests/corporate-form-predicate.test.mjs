@@ -1,9 +1,5 @@
-// tests/corporate-form-predicate.test.mjs
-//
-// "Acme Widgets, APC" and "Acme Widgets" are one employer. The rule is a token
-// PREFIX plus a corporate-form tail, NOT a stripped key: stripping suffixes would
-// map "Acme Solutions" and "Acme Technologies" to the same "acme", so the cases
-// that must stay apart are as important as the ones that match.
+// "Acme Widgets, APC" is "Acme Widgets". The rule is a token prefix plus a corporate form,
+// never a stripped key, so the cases that stay apart matter as much.
 import { pass, fail } from './helpers.mjs';
 import { companiesMatchIgnoringCorporateForm } from '../engine/tracker-utils.mjs';
 
@@ -15,8 +11,7 @@ const SAME = [
   ['Foo GmbH', 'Foo', true],
   ['Foo SRL', 'Foo', true],
   ['Foo, Inc', 'Foo', true],
-  // A dotted initialism tokenizes one letter per token and has to
-  // collapse back into its form word before the tail check.
+  // A dotted initialism is one token per letter.
   ['Acme', 'Acme G.m.b.H.', true],
   ['Acme', 'Acme L.L.C.', true],
   ['Acme', 'Acme S.A.', true],
@@ -24,16 +19,10 @@ const SAME = [
   ['Acme L.L.C.', 'Acme', true],
 ];
 const DISTINCT = [
-  // Both strip to "acme" under a naive suffix-strip key — the exact fold the
-  // prefix rule exists to prevent. Equal token length → no match.
   ['Acme Solutions', 'Acme Technologies', false],
-  // "Robotics" is not a corporate form, so "Acme" is not a prefix match.
   ['Acme Robotics', 'Acme', false],
-  // "Barco" merely ends in the letters "co"; no separator-delimited tail.
   ['Barco', 'Bar', false],
-  // A collapsed run counts only when it spells a form word. "xy" and a
-  // lone "c" do not, and the stem itself is never collapsed, so "Acme S"
-  // leaves a bare "a" tail against "Acme S.A.".
+  // Only a run that spells a form word is collapsed, never the stem.
   ['Acme', 'Acme C', false],
   ['Acme', 'Acme X Y', false],
   ['Acme S', 'Acme S.A.', false],

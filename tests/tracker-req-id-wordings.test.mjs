@@ -1,9 +1,4 @@
-// tests/tracker-req-id-wordings.test.mjs: a requisition label spelled out with
-// "ID", "Number" or "No." (`Req ID: 1311`) is read like `Req 1311`.
-//
-// `Job ID 1311` was read and `Req ID 1311` was not, so two openings with one
-// title at one company had no id to tell them apart: merge-tracker.mjs updated
-// the first opening's row with the second one's evaluation.
+// `Req ID: 1311`, `Number` and `No.` are read like `Req 1311`, so two openings with one title stay apart.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -34,13 +29,11 @@ cases('a label followed by ID, Number or No. is read', [
 ]);
 
 cases('ordinary text after a label is still not an id', [
-  // "no" the word, not the abbreviation.
   ['Posting: no H1B sponsorship', null],
   ['Job: no 401k match', null],
   ['job no 3rd-party agencies', null],
   ['Remote job: no. 3 days on site', null],
   ['req no longer open, closed 2026-10-01', null],
-  // "number" and "id" with no id behind them.
   ['a number of job openings, 12 in total', null],
   ['job: number 1 choice', null],
   ['Req ID not listed, applied 2026-10-01', null],
@@ -49,19 +42,16 @@ cases('ordinary text after a label is still not an id', [
 ]);
 
 cases('an id that was already read is read the same way', [
-  // An id that starts with a label of its own matches its bare spelling.
   ['JR25919', '25919'],
   ['Req ID: JR25919', '25919'],
   ['REQ-2026-32061', '2026-32061'],
   ['Requisition ID: REQ-2026-32061', '2026-32061'],
-  // "ID" and "NO" at the start of the id itself belong to the id.
   ['Req ID-1311', 'ID-1311'],
   ['Req IDX100', 'IDX100'],
   ['Req NO-2026-14', 'NO-2026-14'],
 ]);
 
-// followup-cadence.mjs keeps its own copy of the label list: a `#NNN` behind a
-// label is this row's requisition, not a pointer at tracker row NNN.
+// followup-cadence.mjs has its own copy of the labels: `#NNN` after one is a requisition, not a tracker row.
 test('followup-cadence keeps the applied date behind the same labels', () => {
   for (const label of ['Req ID', 'Requisition ID:', 'Job Requisition ID', 'Requisition Number', 'Req No', 'Job ID', 'Posting ID']) {
     assert.equal(parseAppliedDate(`${label} #1311 - applied 2026-08-06`), '2026-08-06', label);
@@ -74,7 +64,6 @@ const SEP = '|---|---|---|---|---|---|---|---|---|';
 const row = (num, status, score, notes) =>
   `| ${num} | 2026-11-0${num} | Acme | Data Analyst | ${score}/5 | ${status} | ❌ | [${num}](reports/00${num}-acme.md) | ${notes} |`;
 
-// Runs a real tracker script on a scratch workspace and returns the data rows.
 function runTracker(t, script, rows, addition) {
   const base = mkdtempSync(join(tmpdir(), 'req-id-wordings-'));
   t.after(() => rmSync(base, { recursive: true, force: true }));

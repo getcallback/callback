@@ -1,4 +1,4 @@
-// tests/cv-locked-sections.test.mjs — unit coverage for cv.locked_sections enforcement
+// cv.locked_sections enforcement.
 import { pass, fail, ROOT } from './helpers.mjs';
 import { join } from 'path';
 import { pathToFileURL } from 'url';
@@ -8,10 +8,8 @@ console.log('\ncv-locked-sections');
 try {
   const { validateLockedSections, lockedSectionExcerpts } = await import(pathToFileURL(join(ROOT, 'engine/generate-pdf.mjs')).href);
 
-  // validateLockedSections tests
   const cvMarkdown = '# Education\n* Bachelor of Science\n* Foo University\n\n# Work Experience\n* Software Engineer\n';
   
-  // Identical content, just different formatting
   const matchingHtml = `
     <h2 class="section-title">Education</h2>
     <ul>
@@ -22,7 +20,6 @@ try {
     <p>Software Engineer</p>
   `;
   
-  // Paraphrased content
   const changedHtml = `
     <h2 class="section-title">Education</h2>
     <ul>
@@ -31,7 +28,6 @@ try {
     </ul>
   `;
 
-  // Missing section in HTML (section removed during tailoring)
   const missingSectionHtml = `
     <h2 class="section-title">Work Experience</h2>
     <p>Software Engineer</p>
@@ -61,7 +57,6 @@ try {
     fail('validateLockedSections must throw when locked section content differs');
   }
 
-  // A long section is excerpted around the first difference, not dumped whole
   {
     const common = 'x'.repeat(500);
     const [exp, got] = lockedSectionExcerpts(`${common} bs computer science ${common}`, `${common} phd computer science ${common}`);
@@ -91,7 +86,6 @@ try {
     fail('validateLockedSections must throw when a locked section is omitted from the HTML');
   }
 
-  // Not locked
   let threwNotLocked = false;
   try {
     validateLockedSections(changedHtml, cvMarkdown, []);
@@ -104,7 +98,6 @@ try {
     fail('validateLockedSections threw for an unlocked section');
   }
 
-  // Missing locked section in source
   let threwMissing = false;
   try {
     validateLockedSections(matchingHtml, cvMarkdown, ['skills']);
@@ -121,7 +114,6 @@ try {
     fail('validateLockedSections must throw when a locked section does not exist in the source');
   }
 
-  // Unicode-aware comparison test
   const unicodeCv = '# Education\n* Bachelor of Science (École Polytechnique, Zürich)\n* Über-cool café & résumé\n';
   const matchingUnicodeHtml = `
     <h2 class="section-title">Education</h2>
@@ -142,7 +134,6 @@ try {
     fail('validateLockedSections should match Unicode content cleanly');
   }
 
-  // Numeric and named HTML entity normalization (e.g. &#39; for apostrophe)
   const apostropheCv = "# Education\n* Bachelor's degree & Master's in CS\n* Don't alter this text\n";
   const apostropheHtml = `
     <h2 class="section-title">Education</h2>
@@ -163,7 +154,6 @@ try {
     fail('validateLockedSections should match content containing numeric entities like &#39;');
   }
 
-  // Subheadings in source Markdown (### inside ## section) do not truncate section
   const subheadingCv = `## Work Experience
 ### Staff AI Engineer — Acme Corp (2022 - Present)
 * Built LLM agent pipelines
@@ -199,8 +189,7 @@ try {
     pass('validateLockedSections preserves subheadings inside sections without truncating');
   }
 
-  // A cv.md that opens with an H1 title (as templates/cv-example.md does) keeps
-  // its ## sections addressable: the title must not swallow them.
+  // An H1 title must not swallow the ## sections.
   const titledCv = `# Jane Doe
 jane@example.com
 

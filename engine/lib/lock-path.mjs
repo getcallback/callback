@@ -1,29 +1,11 @@
-// engine/lib/lock-path.mjs — the real file a lock path names, so two spellings of one
-// file share one lock.
-//
-// A lock is a sibling directory: `<file>.lock`. Two spellings of the same file
-// therefore produce two different lock directories, and two processes that both
-// "hold the lock" perform the read-modify-write they were serializing. Resolving
-// the path first is what makes the lock name a function of the file rather than
-// of how the caller wrote it down.
-//
-// The case that forced this (pipeline-lock): a symlink to the
-// pipeline locked beside the link (`alias.md.lock`) while the real path locked
-// beside the file (`pipeline.md.lock`), so two scans both wrote and one offer
-// disappeared. A symlink in a parent directory already shared an inode;
-// resolving the file makes the file-symlink case do the same.
-//
-// A file that is not there yet resolves the parent that does exist and keeps its
-// own name, so a lock can be taken before the guarded file is created. A
-// dangling link follows its link text until the chain ends.
+// The real path of a file, for its lock `<file>.lock`. Through a link the same file would get a second
+// lock, and two programs would write at once. A file that does not exist yet gets the real path of its
+// folder, so the lock can be taken first.
 
 import { lstatSync, readlinkSync, realpathSync } from 'fs';
 import { basename, dirname, join, resolve } from 'path';
 
 /**
- * Follow a chain of symbolic links on `start`, stopping at the first path that
- * is not a link (or does not exist).
- *
  * @param {string} start
  * @returns {string}
  */
@@ -50,8 +32,6 @@ function followSymlinks(start) {
 }
 
 /**
- * The real path of the file a lock guards.
- *
  * @param {string} filePath
  * @returns {string}
  */

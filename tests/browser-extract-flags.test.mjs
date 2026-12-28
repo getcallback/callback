@@ -1,24 +1,5 @@
-// tests/browser-extract-flags.test.mjs — browser-extract.mjs's CLI contract.
-//
-// The script hand-rolled its argv parsing and matched tokens EXACTLY against a
-// local `FLAGS` set, which left three distinct failures on `main`. All
-// three are the class engine/lib/cli-flags.mjs exists to end:
-//
-//   --max-chars=50000        → not in FLAGS, not the URL either: dropped, and
-//                              the run returned a JD truncated at the 12000
-//                              default with exit 0. Silently wrong.
-//   --max-char 5000 <url>    → the typo was skipped, then `5000` became the URL
-//                              and the real one was discarded — reported as
-//                              `invalid URL`, naming nothing the caller typed.
-//   <url> --bogus            → skipped entirely, run proceeded. Fully silent.
-//   --help / -h              → exit 1 with a `no_url` error, never usage; `-h`
-//                              does not start with `--`, so it was read AS the
-//                              URL and failed with `invalid URL`.
-//
-// Every case below runs the real binary as a subprocess, because the defect is
-// in what the CLI does end to end, not only in what parseArgs returns. The
-// error paths must all exit BEFORE Playwright launches, so none of them needs a
-// browser or a network — a case that hung would be a regression in itself.
+// tests/browser-extract-flags.test.mjs: the command line of browser-extract.mjs, run for real.
+// Error paths must exit before Playwright starts, so no case needs a browser.
 import { pass, fail, ROOT } from './helpers.mjs';
 import { execFileSync } from 'child_process';
 import { join } from 'path';
@@ -30,8 +11,7 @@ console.log('\nbrowser-extract.mjs — flag validation and value forms');
 const NODE = process.execPath;
 const SCRIPT = join(ROOT, 'engine/browser-extract.mjs');
 
-// cwd is deliberately not the project root: the script resolves its own paths
-// through import.meta.url, and a cwd-relative read would show up here.
+// Not the project root, so a path read from the cwd would show.
 function run(args) {
   try {
     const out = execFileSync(NODE, [SCRIPT, ...args], { cwd: tmpdir(), encoding: 'utf-8', timeout: 30000 });
@@ -43,8 +23,7 @@ function run(args) {
 
 const { parseArgs } = await import(pathToFileURL(SCRIPT).href);
 
-// ── 1. A mistyped flag is refused, and the message names it ──────────────
-// Before: `5000` became the URL and the caller was told the URL was invalid.
+// 1. A mistyped flag is refused by name, and its value is not read as the URL.
 {
   const r = run(['--max-char', '5000', 'https://example.com/job']);
   if (r.code !== 0 && /--max-char\b/.test(r.out) && !/invalid URL/.test(r.out)) {
@@ -54,8 +33,6 @@ const { parseArgs } = await import(pathToFileURL(SCRIPT).href);
   }
 }
 
-// A typo that is not adjacent to a value was the fully silent case: it left the
-// URL intact and the run proceeded as if nothing had been asked for.
 {
   const r = run(['https://example.com/job', '--bogus']);
   if (r.code !== 0 && /--bogus/.test(r.out)) {
@@ -65,8 +42,7 @@ const { parseArgs } = await import(pathToFileURL(SCRIPT).href);
   }
 }
 
-// ── 2. --help and -h print usage and exit 0, without launching a browser ──
-// Before: --help exited 1 with a no_url error, and -h was read as the URL.
+// 2. --help and -h
 for (const flag of ['--help', '-h']) {
   const r = run([flag]);
   if (r.code === 0 && /--max-chars/.test(r.out) && !/error|invalid URL/i.test(r.out)) {
@@ -76,8 +52,7 @@ for (const flag of ['--help', '-h']) {
   }
 }
 
-// The unrecognized-flag check must run BEFORE --help, or `--help --bogus`
-// exits 0 having never looked at --bogus (the ordering a review caught).
+// The unknown flag check must run before --help.
 {
   const r = run(['--help', '--bogus']);
   if (r.code !== 0 && /--bogus/.test(r.out)) {
@@ -87,7 +62,6 @@ for (const flag of ['--help', '-h']) {
   }
 }
 
-// A value flag with no operand must not be swallowed by --help either.
 {
   const r = run(['--max-chars', '--help']);
   if (r.code !== 0 && /--max-chars requires a value/.test(r.out)) {
@@ -97,10 +71,7 @@ for (const flag of ['--help', '-h']) {
   }
 }
 
-// ── 3. Both value forms actually reach the extractor ─────────────────────
-// This is the half the gate alone does not fix: `--max-chars=50000` passed
-// validation and was then dropped by parseArgs, so the JD came back capped at
-// 12000 for a caller who explicitly asked for more.
+// 3. Both value forms must reach the extractor, not only pass the flag check.
 {
   const eq = parseArgs(['--max-chars=50000', 'https://example.com/job']);
   const sp = parseArgs(['--max-chars', '50000', 'https://example.com/job']);
@@ -120,9 +91,7 @@ for (const flag of ['--help', '-h']) {
   }
 }
 
-// ── 4. Regressions the rewrite could have introduced ─────────────────────
-// The URL is still found positionally, whichever side of the flags it is on,
-// and a flag's space-separated value is never mistaken for it.
+// 4. The URL is found on either side of the flags, and a flag's value is not the URL.
 {
   const before = parseArgs(['--mode', 'listing', 'https://example.com/careers']);
   const after = parseArgs(['https://example.com/careers', '--mode', 'listing']);
@@ -133,9 +102,7 @@ for (const flag of ['--help', '-h']) {
   }
 }
 
-// `--max 0` is a meaningful request (cap the listing at nothing) and must not
-// be replaced by the default, while an out-of-range or non-integer value still
-// falls back rather than propagating NaN into the extractor.
+// `--max 0` is kept; an invalid value falls back to the default.
 {
   const zero = parseArgs(['--max', '0', 'https://example.com/careers']);
   const neg = parseArgs(['--max-chars', '-5', 'https://example.com/job']);
@@ -147,9 +114,7 @@ for (const flag of ['--help', '-h']) {
   }
 }
 
-// A bad --mode value is still the extractor's error to report, not the gate's:
-// validateFlags only knows flag NAMES, so `--mode nonsense` must reach the
-// existing bad_mode check rather than being refused as an unrecognized flag.
+// validateFlags knows only flag names, so a bad --mode value reaches the bad_mode check.
 {
   const r = run(['--mode', 'nonsense', 'https://example.com/job']);
   if (r.code !== 0 && /bad_mode/.test(r.out)) {

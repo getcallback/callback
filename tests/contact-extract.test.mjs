@@ -1,11 +1,4 @@
-/**
- * tests/contact-extract.test.mjs: a contact saved in data/contacts.tsv.
- *
- *   1. sanitizeCell strips tabs/newlines so a TSV row can never be corrupted
- *      by name/notes content.
- *   2. appendContact creates the file with its documented header comment,
- *      updates name+company matches, and sanitizes on the way in.
- */
+// Contacts saved in data/contacts.tsv: cells are cleaned so a row cannot be corrupted.
 
 import { readFileSync, writeFileSync, mkdtempSync, mkdirSync } from 'fs';
 import { join } from 'path';
@@ -27,7 +20,6 @@ function tmp(prefix) {
   return mkdtempSync(join(tmpdir(), prefix));
 }
 
-// ---------------------------------------------------------------------------
 console.log('1. sanitizeCell');
 {
   check('sanitizeCell strips tabs/newlines, trims', sanitizeCell('  Jane\tDoe\n ') === 'Jane Doe');
@@ -37,7 +29,6 @@ console.log('1. sanitizeCell');
   check('sanitizeCell preserves arbitrary leading apostrophe runs', sanitizeCell("''=1+1") === "'''=1+1");
 }
 
-// ---------------------------------------------------------------------------
 console.log('2. appendContact');
 {
   const dir1 = tmp('contact-extract-append-');

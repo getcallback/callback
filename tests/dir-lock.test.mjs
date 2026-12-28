@@ -1,20 +1,5 @@
-// tests/dir-lock.test.mjs — the one directory-lock protocol, and the failures
-// its former copies each carried.
-//
-// Until this was fixed the core had several acquire/recover/release bodies — pipeline-lock,
-// tracker-utils, followup-seed — sharing the helpers but
-// not the loop, and the loops had drifted. Each test below fails on the copy
-// that had the defect and passes on engine/lib/dir-lock.mjs, which every wrapper now
-// calls. They run against the wrappers, not just the primitive, because "the
-// wrapper still routes through the shared loop" is the property that drifts.
-//
-// The faults are injected, not raced for. Each one is a window a few
-// microseconds wide between two syscalls, so a real race would make the test a
-// lottery. fs.writeFileSync is patched and syncBuiltinESMExports() pushes the
-// patch into the lock module's named `import { writeFileSync } from 'fs'`, so
-// the code under test runs unmodified and meets the fault at the exact line.
-//
-// Run: node --test tests/dir-lock.test.mjs
+// The faults of engine/lib/dir-lock.mjs, checked through its wrappers. Each is a window of microseconds, so it
+// is injected: fs.writeFileSync is patched and syncBuiltinESMExports() carries the patch into the lock module.
 
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -32,11 +17,7 @@ import { withFollowupsLock } from '../engine/followup-seed.mjs';
 
 const FAST = { timeoutMs: 300, retryMs: 10, staleMs: 60_000 };
 
-/**
- * Replace fs.writeFileSync for the lock's owner.json under `lockDir`, once.
- * `onOwnerWrite(realWrite, path, data, options)` decides what that one write
- * does; every other write passes through untouched.
- */
+/** Replace fs.writeFileSync for the owner.json under `lockDir`, once; `onOwnerWrite` decides what it does. */
 function interceptOwnerWrite(lockDir, onOwnerWrite) {
   const realWrite = fs.writeFileSync;
   let fired = false;
@@ -59,10 +40,7 @@ function interceptOwnerWrite(lockDir, onOwnerWrite) {
 
 const errno = (code, path) => Object.assign(new Error(`${code}: injected, open '${path}'`), { code, path });
 
-// A live process that is not this one. A peer lock stamped with THIS process's
-// pid is no longer a live peer: with no handle of ours behind its token it goes
-// to the age rule, so it would pass only while young. Stamping another
-// live pid keeps these cases on the liveness branch they mean to exercise.
+// A peer must be another live process: our own pid with no handle behind it goes to the age rule.
 let peerProcess;
 function livePeerPid() {
   if (!peerProcess) {
@@ -73,8 +51,6 @@ function livePeerPid() {
 }
 after(() => peerProcess?.kill());
 
-// A live lock belonging to someone else: another live process's pid, so it is
-// never judged stale, and a token no caller under test holds.
 function plantPeerLock(realWrite, lockDir, token = 'peer') {
   mkdirSync(lockDir);
   realWrite(join(lockDir, 'owner.json'), JSON.stringify({ pid: livePeerPid(), token, started_at: new Date().toISOString() }));
@@ -83,26 +59,18 @@ function plantPeerLock(realWrite, lockDir, token = 'peer') {
 const ownerToken = (lockDir) => JSON.parse(readFileSync(join(lockDir, 'owner.json'), 'utf-8')).token;
 
 function scratch(t, prefix) {
-  // realpathSync, because the lock wrappers resolve the file they guard before
-  // deriving the lock path. On macOS the temporary directory goes through a
-  // symlink (`/var` to `/private/var`), so a lockDir built from the unresolved
-  // spelling is not the lock the code takes and a test that intercepts it
-  // intercepts nothing.
+  // realpathSync as the wrappers do: on macOS /var is a symlink, and another spelling is another lock.
   const dir = realpathSync(mkdtempSync(join(tmpdir(), prefix)));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   return dir;
 }
 
-// One copy answered ANY failed owner write by removing lockDir and rethrowing. ENOENT means our directory was already taken from us, so by the
-// time the catch runs the path can hold a newer caller's live lock — and the
-// rm freed it, putting two processes inside the critical section.
+// ENOENT means our directory was taken, so the path may now hold a newer caller's live lock.
 test('an ENOENT owner write is a lost race: the newer lock at the path is left alone', async (t) => {
   const dir = scratch(t, 'dir-lock-enoent-');
   const filePath = join(dir, 'pipeline.md');
   const lockDir = `${filePath}.lock`;
   const fault = interceptOwnerWrite(lockDir, (realWrite, path) => {
-    // Our directory is reclaimed out from under us, a peer takes the path, and
-    // our stamp write lands on nothing.
     rmSync(lockDir, { recursive: true, force: true });
     plantPeerLock(realWrite, lockDir);
     throw errno('ENOENT', path);
@@ -118,10 +86,7 @@ test('an ENOENT owner write is a lost race: the newer lock at the path is left a
   assert.equal(ownerToken(lockDir), 'peer', "the peer's live lock must survive our failed acquisition");
 });
 
-// followup-seed had mkdir and the owner write in ONE try, so an EPERM/EACCES
-// from the write was classified as mkdir contention. The caller then waited on
-// the ownerless directory it had just created itself, timed out after the full
-// budget, and left an orphan that blocked every writer until the stale age-out.
+// A failed owner write must not be taken for mkdir contention.
 test('an EPERM owner write fails at once and leaves no ownerless lock behind', async (t) => {
   const dir = scratch(t, 'dir-lock-eperm-');
   const followups = join(dir, 'follow-ups.md');
@@ -141,10 +106,7 @@ test('an EPERM owner write fails at once and leaves no ownerless lock behind', a
   assert.equal(existsSync(lockDir), false, 'the directory it created is removed, so nobody waits on an ownerless lock');
 });
 
-// tracker-utils and followup-seed returned a handle as soon as their own stamp
-// write succeeded. A reclaimer that deletes the lock and a peer that re-takes
-// it in the instant AFTER that write leaves no error anywhere: both processes
-// believe they hold the lock. Reading the stamp back is what notices.
+// Only reading the stamp back notices a lock taken again right after our write.
 test('a stamp replaced right after it is written is not taken as ours', async (t) => {
   const dir = scratch(t, 'dir-lock-readback-');
   const lockDir = join(dir, 'callback-merge-tracker-test.lock');
@@ -164,9 +126,6 @@ test('a stamp replaced right after it is written is not taken as ours', async (t
   assert.equal(ownerToken(lockDir), 'peer', 'the peer still holds the lock');
 });
 
-// Every wrapper writes the same stamp shape, so every reader (stale recovery,
-// the timeout diagnosis) can parse any lock.
-// followup-seed alone wrote `startedAt`.
 test('every wrapper stamps pid, token and started_at plus its own diagnostic field', async (t) => {
   const dir = scratch(t, 'dir-lock-stamp-');
   const cases = [
@@ -196,8 +155,6 @@ test('every wrapper stamps pid, token and started_at plus its own diagnostic fie
   assert.ok('followups' in stamp, 'follow-ups: followups');
 });
 
-// The primitive with no caller-specific error still says what timed out and
-// why, so a new wrapper cannot ship a bare "timeout" by forgetting a factory.
 test('a timeout without a caller factory names the lock and its holder', async (t) => {
   const dir = scratch(t, 'dir-lock-timeout-');
   const lockDir = join(dir, 'x.lock');
@@ -211,11 +168,7 @@ test('a timeout without a caller factory names the lock and its holder', async (
     && err.code === 'LOCK_TIMEOUT' && err.lockDir === lockDir);
 });
 
-/**
- * Make fs.readFileSync fail with EPERM for the lock's owner.json, `times`
- * times (Infinity for every read) — the momentary sharing violation Windows
- * answers while waiters churn a live holder's directory.
- */
+/** Fail the read of owner.json with EPERM, `times` times: the sharing violation Windows answers under load. */
 function failOwnerReads(lockDir, times) {
   const realRead = fs.readFileSync;
   let failed = 0;
@@ -236,10 +189,7 @@ function failOwnerReads(lockDir, times) {
   };
 }
 
-// The stamp read-back treated ANY unreadable stamp as a lost lock. A failed
-// read is not an absent stamp: the caller went back to wait on its own live
-// directory, timed out after the whole budget (60s for the tracker), and left
-// an orphan carrying its live pid that blocked every other writer.
+// A failed read is not a missing stamp.
 test('a stamp that is unreadable for a moment is re-read, not taken as lost', async (t) => {
   const dir = scratch(t, 'dir-lock-readback-eperm-');
   const lockDir = join(dir, 'callback-merge-tracker-eperm.lock');
@@ -268,11 +218,7 @@ test('a stamp that stays unreadable falls back to the directory we created', asy
   lock.release();
 });
 
-// The stamp write used to be a plain overwrite. If our directory was replaced
-// by another caller's between our mkdir and our write, our token landed in
-// THEIR lock, our read-back found it, and both processes held the lock: they
-// had stamped and checked before we overwrote. The write is exclusive now, so
-// a stamp already in the directory means it is not ours.
+// The stamp write is exclusive: a plain overwrite would put our token in a new holder's lock.
 test('a directory replaced before our stamp write keeps its holder\'s stamp', async (t) => {
   const dir = scratch(t, 'dir-lock-replaced-');
   const lockDir = join(dir, 'callback-merge-tracker-replaced.lock');
@@ -292,9 +238,6 @@ test('a directory replaced before our stamp write keeps its holder\'s stamp', as
   assert.equal(ownerToken(lockDir), 'peer', "the new holder's stamp was not overwritten");
 });
 
-// The non-waiting entry point makes the same pass acquireDirLock does, so it is
-// not a weaker lock: a live holder answers null, and a crashed holder's lock is
-// reclaimed in line rather than reported busy for ever.
 test('tryAcquireDirLockSync answers busy for a live holder and reclaims a crashed one', (t) => {
   const dir = scratch(t, 'dir-lock-sync-');
   const lockDir = join(dir, 'x.lock');
@@ -314,7 +257,6 @@ test('tryAcquireDirLockSync answers busy for a live holder and reclaims a crashe
   assert.equal(existsSync(lockDir), false);
 });
 
-// After a restart the number of a lost owner can belong to any program, and such a lock blocked for good.
 test('a lock from before the computer started does not count, even when its number is in use again', (t) => {
   const lockDir = join(scratch(t, 'dir-lock-restart-'), 'x.lock');
   mkdirSync(lockDir);
@@ -339,12 +281,7 @@ test('a lock from before the computer started does not count, even when its numb
   lock.release();
 });
 
-// A plain FILE at the lock path is never a live lock under this protocol; it is
-// a leftover from a caller that locked with an O_EXCL file at that name before
-// moving here (the web's chat store did). Reading owner.json through it fails
-// ENOTDIR, which used to read as "could not look" and pinned it LIVE for ever.
-// It is ownerless, so the age rule decides: respected while fresh, reclaimed
-// once old.
+// A plain file at the lock path is a leftover of an older O_EXCL lock. It has no owner, so the age rule decides.
 test('a leftover lock file at the lock path is judged by age, not pinned live for ever', async (t) => {
   const dir = scratch(t, 'dir-lock-file-');
   const lockDir = join(dir, 'x.lock');
@@ -361,10 +298,6 @@ test('a leftover lock file at the lock path is judged by age, not pinned live fo
   assert.equal(existsSync(lockDir), false);
 });
 
-// The non-waiting entry point shares the read-back rule, not just the pass: an
-// inconclusive read of its own stamp is re-read and then settled by identity,
-// never taken as lost (which would answer "busy" against its own lock and leave
-// it orphaned under this process's live pid).
 for (const [label, times] of [['for a moment', 2], ['for good', Infinity]]) {
   test(`tryAcquireDirLockSync: a stamp unreadable ${label} is still ours`, (t) => {
     const dir = scratch(t, 'dir-lock-sync-readback-');
@@ -382,9 +315,6 @@ for (const [label, times] of [['for a moment', 2], ['for good', Infinity]]) {
   });
 }
 
-// The same replacement, met by the non-waiting entry point: the exclusive stamp
-// write is in the pass both entry points share, so the sync caller must answer
-// "busy" against the new holder rather than stamp itself into that lock.
 test('tryAcquireDirLockSync: a directory replaced before our stamp write keeps its holder\'s stamp', (t) => {
   const dir = scratch(t, 'dir-lock-sync-replaced-');
   const lockDir = join(dir, 'x.lock');
@@ -400,11 +330,7 @@ test('tryAcquireDirLockSync: a directory replaced before our stamp write keeps i
   assert.equal(ownerToken(lockDir), 'peer', "the new holder's stamp was not overwritten");
 });
 
-// releaseOrWarn abandons a handle whose release threw: nothing retries it. Its
-// token must stop counting as live, or the leftover lock, stamped with this
-// process's pid, stays LIVE until the process exits — the wedge activeTokens
-// exists to remove. release() itself keeps the token on a throw,
-// since a handle that is retried still holds the lock until then.
+// A handle that releaseOrWarn gives up on is never retried, so its token must stop counting as live.
 test('a release releaseOrWarn gives up on does not pin the leftover lock live', (t) => {
   const dir = scratch(t, 'dir-lock-abandoned-');
   const lockDir = join(dir, 'x.lock');

@@ -12,36 +12,17 @@ import { readJsonObject } from "@/lib/json-body";
 export const runtime = "nodejs"; // delegates to the core CLI via child_process
 
 // engine/set-status.mjs makes the change, because it holds the lock of the tracker from the read to the write.
-
-// set-status.mjs exit codes (CLI_EXIT in tracker-utils.mjs) → HTTP.
-// 4 means another writer holds the tracker lock: transient, so the caller should
-// retry rather than treat the change as rejected.
+// Its exit codes (CLI_EXIT in tracker-utils.mjs) as HTTP. 4: another writer holds the lock, so the caller should try again.
 const EXIT_TO_HTTP: Record<number, number> = { 2: 404, 3: 409, 4: 503 };
 
-// Exit 1 is the CLI's catch-all, and only part of it is the caller's fault.
-// `usage` and `invalid-state` describe a bad request; `states-error` (unreadable
-// templates/states.yml), `write-failure`, `no-notes-column` and `lock-error`
-// describe a broken checkout or filesystem on this machine. Blaming the caller
-// for those sends someone to re-check a request that was fine.
-//
-// Allow-list rather than deny-list on purpose: an exit-1 code this route has
-// never seen — including a crash that printed no JSON at all — is far more
-// likely to be ours than theirs, so the unknown case should read 500.
+// Exit 1 is the CLI's catch-all, and only these are the caller's fault. An unknown code, or a crash with no JSON, is ours: 500.
 const CLIENT_ERROR_CODES = new Set(["usage", "invalid-state", "undo-unknown-prior"]);
-
-// --json puts a single JSON object on stdout on both the success and the error
-// path. Anything printed before it (a ledger-append warning, say) is not part
-// of the document, and can contain a brace of its own — so status-cli.mjs reads
-// the document from the end rather than from the first `{`.
 
 export async function POST(req: Request) {
   const body = await readJsonObject<{ n?: string; status?: string; undo?: boolean; expectStatus?: unknown; expectReport?: unknown }>(req);
   if (!body) return Response.json({ error: "bad json" }, { status: 400 });
   const { n, status } = body;
-  // The status the caller DISPLAYED, forwarded as --expect-status. Optional, so
-  // every existing caller keeps working — but a present-and-unusable value is a
-  // 400 rather than a silently dropped guard. A value starting with "--" would
-  // be read by the CLI as the next flag.
+  // The status the caller displayed. An unusable value is a 400: dropping it would drop the guard, and the CLI would read "--…" as a flag.
   const expectStatus = body.expectStatus;
   if (expectStatus !== undefined
       && (typeof expectStatus !== "string" || !expectStatus.trim() || expectStatus.trim().startsWith("--"))) {
@@ -52,22 +33,16 @@ export async function POST(req: Request) {
   if (report !== undefined && (typeof report !== "string" || !soleMarkdownLinkTarget(report))) {
     return Response.json({ error: "expectReport must be the displayed Report link" }, { status: 400 });
   }
-  // {n, undo: true} takes back the row's last logged change (set-status.mjs
-  // --undo). The CLI picks the status to restore, so there is none to check.
+  // Undo takes back the row's last logged change. The CLI picks the status to restore, so there is none to check.
   if (body.undo === true) return writeStatus(n, null, expect, report);
   if (!n || typeof status !== "string" || !status.trim()) {
     return Response.json({ error: "n and status required" }, { status: 400 });
   }
-  // Rejected here rather than left to the CLI: these characters would break the
-  // markdown row, and refusing them before spawning keeps the failure cheap and
-  // the message specific.
+  // These characters would break the markdown row.
   if (/[|\r\n*]/.test(status)) {
     return Response.json({ error: "invalid status (table-breaking characters)" }, { status: 400 });
   }
-  // Resolving aliases here lets the response echo the canonical label without
-  // waiting on the CLI, and costs no process spawn for an unknown state.
-  // set-status.mjs validates again against states.yml — this is a fast path,
-  // not the authority.
+  // For a quick answer only: set-status.mjs checks again against states.yml.
   const canon = canonicalizeStatus(status);
   if (!canon) {
     return Response.json({ error: `not a canonical status: ${status}` }, { status: 400 });
@@ -78,8 +53,7 @@ export async function POST(req: Request) {
 async function expectedTrackerIdentity(row: string, report: string): Promise<string | null> {
   const content = readTrackerFile(callbackRoot());
   if (content === null) return null;
-  // Match the exact displayed Report cell in the same parser the core writer
-  // uses. Its row hash then guards against changes before the writer locks.
+  // The same parser as the core writer. The row's hash guards against changes before the writer locks.
   const parserUrl = pathToFileURL(rootScript("engine/tracker-parse")).href;
   const { resolveColumns, parseTrackerRow, trackerRowIdentity } = await import(/* webpackIgnore: true */ parserUrl);
   const lines = content.split("\n");
@@ -123,10 +97,7 @@ async function seenBySending(row: string) {
 }
 
 async function writeStatus(n: unknown, canon: string | null, expect: string | null, report?: string) {
-  // Same reason the status is checked above: answer a bad request before paying
-  // for a process spawn and a tracker lock. `n` is typed as a string but arrives
-  // from untrusted JSON, so it can be an array or an object, and `String(n)`
-  // would send "[object Object]" to --row and return the CLI's usage text.
+  // `n` comes from untrusted JSON: an array or an object would reach --row as "[object Object]".
   const row = trackerRowArg(n);
   if (!row) {
     return Response.json({ error: "n must be a tracker row number" }, { status: 400 });
@@ -157,18 +128,10 @@ async function writeStatus(n: unknown, canon: string | null, expect: string | nu
     }
   }
 
-  // --row: `n` is the tracker's # column, the same key this route has always
-  // matched on. It is NOT a report number — the two counters diverge
-  // permanently — so naming the number space is required, not cosmetic.
-  // --detach-jd-archive: a move into Interview may start a JD archive that can
-  // run past this request's 30s budget, and nobody here reads its outcome.
-  // --expect-status: the row the caller selected is resolved when the picker is
-  // drawn and sent when it is confirmed, so another session renumbering rows in
-  // between can point `--row` at a different application (consent
-  // belongs to the displayed application, not a reusable row number). Partial
-  // mitigation only — set-status.mjs permits the mismatch when the row already
-  // holds the requested status, so a stale selection landing on a row that is
-  // already there is still written.
+  // --row: `n` is the tracker's # column, not a report number. The two counters differ.
+  // --detach-jd-archive: a move into Interview may start an archive that outlives this request's 30 s.
+  // --expect-status: another session can renumber rows between the choice and its confirmation. It helps only in part:
+  // set-status.mjs lets a mismatch pass when the row already holds the requested status.
   const { code, stdout, stderr, spawnFailed, timedOut } = await runSetStatus([
     "--row",
     row,
@@ -183,16 +146,12 @@ async function writeStatus(n: unknown, canon: string | null, expect: string | nu
   const parsed = parseCliJson(stdout);
 
   if (spawnFailed) {
-    // Child stderr is a Node stack trace carrying absolute server paths. It
-    // belongs in the server log, never in the response body.
+    // Child stderr is a stack trace with paths of this computer: for the log, never for the answer.
     console.error(`/api/status: set-status.mjs failed to run: ${stderr.trim()}`);
     return Response.json({ error: clientErrorMessage(null) }, { status: 500 });
   }
 
-  // Killed by our own timeout. The child gets a shorter lock wait than this, so
-  // reaching here means it was stuck on something other than lock contention.
-  // Whether the tracker was written is genuinely unknown — say so rather than
-  // implying the change was rejected.
+  // The child waits less than this for the lock, so it was stuck on something else, and the tracker may or may not be written.
   if (timedOut) {
     return Response.json(
       { error: "This took too long, and I cannot tell if it was saved. Open the page again to see where it stands." },
@@ -206,9 +165,7 @@ async function writeStatus(n: unknown, canon: string | null, expect: string | nu
       code === 1
         ? (cliCode && CLIENT_ERROR_CODES.has(cliCode) ? 400 : 500)
         : (EXIT_TO_HTTP[code] ?? 500);
-    // Child stderr is logged, never echoed: on this path it is most likely a
-    // Node stack trace carrying absolute server paths, the same content the
-    // spawn-failure branch above already keeps out of the response body.
+    // As above, stderr is only logged.
     if (!parsed && stderr.trim()) {
       console.error(`/api/status: set-status.mjs exited ${code} without JSON: ${stderr.trim()}`);
     }

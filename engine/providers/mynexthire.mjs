@@ -1,24 +1,19 @@
 // @ts-check
 /** @typedef {import('./_types.js').Provider} Provider */
 
-// MyNextHire provider — a single-company ATS adapter (→ tracked_companies:).
-// Indian employers use it (ShareChat, Amagi, Angel One); each has a career page at
-// `https://<tenant>.mynexthire.com/employer/jobs/careers`.
-//
-// That page reads its list with one zero-auth request, and so does this provider:
-//
+// MyNextHire, used by employers in India, the board of one employer at https://<tenant>.mynexthire.com/employer/jobs/careers.
+// No sign-in.
 //   POST https://<tenant>.mynexthire.com/employer/careers/reqlist/get
 //        { source: "careers", code: "", filterByBuId: -1 }
-//   → { reqDetailsBOList: [{ reqId, reqTitle, location, approvedOn, jdDisplay, employmentType, ... }] }
-//
-// Every open posting is in one answer, so there is no page loop. `approvedOn` is
-// the day the opening was approved, which is when it can first appear. An unknown
-// tenant answers 417 and one that has left 402, so both read as errors.
+//   { reqDetailsBOList: [{ reqId, reqTitle, location, approvedOn, jdDisplay, employmentType, ... }] }: every open posting in
+//   one answer.
+// `approvedOn` is the day the opening was approved, the earliest it can appear. An unknown tenant answers 417, and one that
+// has left 402.
 
 import { employmentTypeField } from './_employment-type.mjs';
-import { htmlToText } from './_html-to-text.mjs';
 import { fetchJsonWithRetry } from './_http.mjs';
 import { toEpochMs } from './_dates.mjs';
+import { entryUrls } from './_safe-url.mjs';
 
 const HOST_RE = /^([a-z0-9](?:[a-z0-9-]*[a-z0-9])?)\.mynexthire\.com$/;
 const VENDOR_LABELS = new Set(['www', 'app', 'api']);
@@ -26,26 +21,18 @@ const VENDOR_LABELS = new Set(['www', 'app', 'api']);
 const text = (/** @type {unknown} */ value) => (typeof value === 'string' ? value.trim() : '');
 
 /**
- * The tenant label of an https `<tenant>.mynexthire.com` URL, or null. The path and
- * port are dropped: every request is rebuilt from the label.
  * @param {any} entry
  * @returns {string | null}
  */
 export function resolveTenant(entry) {
-  for (const raw of [entry?.api, entry?.careers_url]) {
-    let parsed;
-    try {
-      parsed = new URL(raw);
-    } catch {
-      continue;
-    }
-    const tenant = parsed.protocol === 'https:' ? parsed.hostname.match(HOST_RE)?.[1] : undefined;
+  for (const parsed of entryUrls(entry)) {
+    const tenant = parsed.hostname.match(HOST_RE)?.[1];
     if (tenant && !VENDOR_LABELS.has(tenant)) return tenant;
   }
   return null;
 }
 
-/** The address the career page itself gives one posting, key for key, so a copy found elsewhere is the same URL. */
+/** Key for key what the career page itself writes, so that a copy found elsewhere has the same address. */
 const postingUrl = (/** @type {string} */ tenant, /** @type {number} */ reqId) =>
   `https://${tenant}.mynexthire.com/employer/jobs?p=${btoa(JSON.stringify({ pageType: 'jd', cvSource: 'careers', reqId, requester: { id: '', code: '', name: '' }, page: 'careers', bufilter: -1, customFields: {} }))}`;
 
@@ -65,14 +52,12 @@ export function parseMyNextHire(json, company, tenant) {
     const title = text(row?.reqTitle);
     if (!title || !Number.isSafeInteger(row.reqId)) continue;
     const postedAt = toEpochMs(row.approvedOn);
-    const description = htmlToText(row.jdDisplay);
     jobs.push({
       title,
       url: postingUrl(tenant, row.reqId),
       company,
       location: text(row.location),
       ...(postedAt !== undefined && { postedAt }),
-      ...(description && { description }),
       ...employmentTypeField(row.employmentType),
       listingIdentity: { ats_provider: 'mynexthire', board_slug: tenant, posting_id: String(row.reqId) },
     });

@@ -1,22 +1,7 @@
 #!/usr/bin/env node
 /**
- * discover-new-companies.mjs — propose scanner-discovered companies for discovery
- *
- * The missing hop between the scanners and discover-ats.mjs.
- *
- * ── The gap this closes ────────────────────────────────────────────────────
- * The zero-token scanners (scan.mjs, scan-ats-full.mjs) record every company
- * they touch in data/scan-history.tsv, including companies that are NOT in
- * portals.yml — the Gupy provider in particular sweeps that whole platform by
- * keyword, so it constantly surfaces employers nobody configured.
- *
- * Nothing ever fed those names back. They stayed in the history file, and each
- * run rediscovered them from scratch. discover-ats.mjs can resolve a company to
- * a scannable Greenhouse/Ashby/Lever/Workday board, but it takes a hand-written
- * list as input and does not read scan-history.tsv.
- *
- * This script is that missing hop: it prints the names, and agent/watching.mjs
- * looks for their boards. It writes nothing, and reads only local files.
+ * Prints the companies that a scan met and portals.yml does not have, from data/scan-history.tsv.
+ * agent/watching.mjs then looks for their boards. Writes nothing and reads only local files.
  */
 
 import { readFileSync, existsSync } from 'node:fs';
@@ -50,11 +35,7 @@ Options:
 const args = process.argv.slice(2);
 const KNOWN_FLAGS = ['--since','--min-rows','--limit','--json','--help','-h'];
 const VALUE_FLAGS = ['--since','--min-rows','--limit'];
-// `--since ""` (a shell variable that expanded to nothing) passes
-// requireOperand, and Number("") is 0: an empty --since dropped the 30-day
-// window and an empty --limit emitted no company, at exit 0. Refused as
-// `--since=` already is, and before validateFlags so `--limit "" --help` fails as
-// `--limit= --help` does.
+// `--limit ""` (an empty shell variable) would count as 0. Before validateFlags, so it also fails next to --help.
 for (const flag of VALUE_FLAGS) {
   const value = flagValue(args, flag);
   if (typeof value === 'string' && value.trim() === '') {
@@ -64,8 +45,7 @@ for (const flag of VALUE_FLAGS) {
 }
 validateFlags(args, KNOWN_FLAGS, USAGE, { valueFlags: VALUE_FLAGS, requireOperand: true });
 
-// A flag given twice (in either --flag value or --flag=value form) is an error;
-// compare the part before '=' so --since 7 and --since=7 count as the same flag.
+// `--since 7` and `--since=7` are the same flag.
 const seenFlags = new Set();
 for (const arg of args) {
   if (typeof arg !== 'string' || !arg.startsWith('-')) continue;
@@ -102,22 +82,14 @@ if (!existsSync(HISTORY_PATH)) {
   process.exit(1);
 }
 
-// ── Already-tracked set ─────────────────────────────────────────────────────
-// Disabled entries count as tracked: the user turned them off deliberately, and
-// re-proposing them every run would be noise.
-//
-// The boards entries read count too. The reverse sweep (scan-ats-full.mjs)
-// names a company by its board slug ("injective-labs"), which is not what an
-// entry is called, so a name-only check re-proposed boards that
-// portals.yml already scans.
+// A disabled entry counts as tracked, because the person turned it off. Its board counts too:
+// scan-ats-full.mjs names a company by its board ("injective-labs"), not by its name in portals.yml.
 const portalsRaw = existsSync(PORTALS_PATH)
   ? (loadYaml(readFileSync(PORTALS_PATH, 'utf-8')) || {})
   : {};
 const canon = (name) => name.trim().toLowerCase();
 
-// atsFromUrl reads no JOIN board, and the reverse sweep names those companies
-// by slug too. Key them by the board URL their provider reads, which a posting
-// shares with its entry.
+// atsFromUrl knows no JOIN board, so those go by the address of the board.
 const boardOf = (url) => {
   const board = atsFromUrl(url);
   if (board.slug) return `${board.ats}:${board.slug}`;
@@ -135,22 +107,11 @@ for (const entry of portalsRaw.tracked_companies || []) {
   }
 }
 
-// ── Do-not-apply list ───────────────────────────────────────────────────────
-// A blacklisted employer is never worth resolving to a board: scan.mjs would
-// drop every posting from it anyway. Matched per row with the scanner's own
-// findBlacklistEntry (company name, or an opt-in domain-scope host suffix), and
-// one matching row excludes the whole company — a name-only row and a
-// domain-matched row for the same employer must not split into "keep" and "skip".
+// The do-not-apply list, by the scanner's own rule. One matching row takes out the whole company.
 const blacklist = loadBlacklist(BLACKLIST_PATH);
 const blacklisted = new Set();
 
-// ── Walk the history ────────────────────────────────────────────────────────
-// Legacy headerless scan-history.tsv files exist and are never rewritten (see
-// appendToScanHistory in scan.mjs), so detect the header instead of assuming
-// row 0 is one — the same guard parseScanHistory (detect-reposts.mjs) uses.
-// An unconditional skip would silently drop the first company in a headerless
-// file. Columns are read by name through engine/lib/scan-history-columns.mjs, whose
-// order is fixed whatever header (if any) the file carries.
+// Some old files have no header line, and skipping one there would lose the first company.
 const rows = readFileSync(HISTORY_PATH, 'utf-8').split('\n');
 const hasHeader = /^\s*url\s*\t/i.test(rows[0] ?? '');
 
@@ -163,8 +124,7 @@ for (let i = hasHeader ? 1 : 0; i < rows.length; i++) {
   if (!scanHistoryLineHasColumn(rows[i], 'status')) continue;
   const row = parseScanHistoryLine(rows[i]);
 
-  // A title-filtered row is evidence the company posted something the user
-  // does not want, not a reason to track it.
+  // This company posted something the person does not want.
   if (row.status.trim() === 'skipped_title') continue;
 
   const rawName = row.company.trim();
@@ -172,9 +132,7 @@ for (let i = hasHeader ? 1 : 0; i < rows.length; i++) {
 
   const key = canon(rawName);
   if (!key || tracked.has(key) || blacklisted.has(key)) continue;
-  // One row on a tracked board settles the whole company, as one blacklisted
-  // row does below. Checked before the --since window: a board is tracked
-  // however long ago a scanner last saw it.
+  // One row on a tracked board settles the company. Before the --since check, because age does not matter here.
   if (trackedBoards.has(boardOf(row.url))) {
     tracked.add(key);
     found.delete(key);
@@ -184,7 +142,7 @@ for (let i = hasHeader ? 1 : 0; i < rows.length; i++) {
   const seen = row.first_seen.trim();
   if (cutoffMs != null) {
     const t = Date.parse(seen);
-    // Undated rows pass — same "do not penalize missing data" rule the scanners use.
+    // A row without a date passes.
     if (Number.isFinite(t) && t < cutoffMs) continue;
   }
   if (findBlacklistEntry(blacklist, rawName, row.url)) {
@@ -202,12 +160,10 @@ for (let i = hasHeader ? 1 : 0; i < rows.length; i++) {
   if (seen > rec.lastSeen) rec.lastSeen = seen;
   const title = row.title.trim();
   if (title && rec.titles.size < 3) rec.titles.add(title);
-  try { rec.hosts.add(new URL(row.url).hostname); } catch { /* malformed URL — skip host hint */ }
+  try { rec.hosts.add(new URL(row.url).hostname); } catch { /* no address */ }
 }
 
-// ── Rank and cut ────────────────────────────────────────────────────────────
-// Companies that actually produced pipeline entries rank above ones that only
-// ever got filtered out — those are the boards most worth resolving.
+// Companies whose jobs reached the pipeline come first.
 let candidates = [...found.values()]
   .filter((c) => c.rows >= MIN_ROWS)
   .sort((a, b) => b.added - a.added || b.rows - a.rows || a.name.localeCompare(b.name));
@@ -215,9 +171,7 @@ let candidates = [...found.values()]
 const totalBeforeLimit = candidates.length;
 candidates = candidates.slice(0, LIMIT);
 
-// ── Emit ────────────────────────────────────────────────────────────────────
-// No process.exit(): stdout to a pipe is written asynchronously, and exiting
-// right after console.log cut off everything past the pipe's 64 KiB buffer.
+// No process.exit() after this: it would cut the output to a pipe off at 64 KiB.
 console.log(JSON.stringify({
   metadata: { candidates: totalBeforeLimit, emitted: candidates.length, blacklistedSkipped: blacklisted.size, sinceDays: SINCE_DAYS, minRows: MIN_ROWS },
   companies: candidates.map((c) => ({

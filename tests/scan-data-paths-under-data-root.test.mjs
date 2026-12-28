@@ -1,24 +1,6 @@
-// tests/scan-data-paths-under-data-root.test.mjs — the scanners' User Layer data
-// follows the configured data root, not the shell's working directory.
-//
-// scan.mjs anchored some of its data paths to DATA_ROOT (SCAN_HISTORY_PATH,
-// PIPELINE_PATH, PORTALS_PATH, APPLICATIONS_PATH) and left others as bare
-// relative strings resolved against process.cwd() (blacklist),
-// with the sibling scanners carrying their own cwd-relative
-// copies of paths they then WROTE to through scan.mjs's anchored ones. One
-// command, one dataset, two destinations.
-//
-// Nothing failed loudly, which is what made it worth a test: a wrong-but-writable
-// path is silently accepted. The sharpest case is the blacklist — AGENTS.md
-// documents data/blacklist.md as respected by scan.mjs, and a user with a data
-// root got an empty list with no indication their do-not-apply companies had
-// been let through.
-//
-// Every check below runs the real module in a child process with the data root
-// and the cwd pointed at DIFFERENT directories, each holding a decoy copy of the
-// file under test. A path that follows the cwd picks the decoy; one that follows
-// the data root picks the real file. If the two directories were the same, this
-// suite could not tell them apart — which is precisely how the drift survived.
+// The scanners' user files follow the data root, not the cwd: a wrong path is silently
+// accepted, and a blacklist read from the wrong place is empty. Data root and cwd hold
+// decoy copies.
 import { pass, fail, ROOT, NODE } from './helpers.mjs';
 import { execFileSync } from 'child_process';
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync, readFileSync } from 'fs';
@@ -33,7 +15,6 @@ const decoyCwd = mkdtempSync(join(tmpdir(), 'callback-scandecoy-'));
 mkdirSync(join(dataRoot, 'data', 'cache'), { recursive: true });
 mkdirSync(join(decoyCwd, 'data', 'cache'), { recursive: true });
 
-/** Run one ESM snippet with the data root and the cwd deliberately separated. */
 function inChild(snippet) {
   return execFileSync(NODE, ['--input-type=module', '-e', snippet], {
     cwd: decoyCwd,
@@ -50,7 +31,6 @@ const blacklistRow = (company) =>
   `| Company | Since | Scope | Reason |\n|---|---|---|---|\n| ${company} | 2026-01-01 | company | fixture |\n`;
 
 try {
-  // 1. The blacklist the user actually owns is the one that gets read.
   writeFileSync(join(dataRoot, 'data', 'blacklist.md'), blacklistRow('RealCo'), 'utf-8');
   writeFileSync(join(decoyCwd, 'data', 'blacklist.md'), blacklistRow('DecoyCo'), 'utf-8');
   const seen = inChild(`
@@ -61,9 +41,7 @@ try {
     ? pass('loadBlacklist() reads the data root’s blacklist, not the cwd’s')
 : fail(`loadBlacklist() read the wrong file — saw [${seen}], expected [realco]`);
 
-  // 2. The ATS sweep's resume checkpoint. Reading the cwd's copy means a
-  //    multi-hour sweep resumed from another directory restarts from zero — the
-  //    one failure --resume exists to prevent.
+  // The resume checkpoint: a copy from the cwd would restart a long sweep.
   const checkpoint = (tag) => JSON.stringify({ version: 1, current: null, tag });
   writeFileSync(join(dataRoot, 'data', 'cache', 'ats-full-checkpoint.json'), checkpoint('data-root'), 'utf-8');
   writeFileSync(join(decoyCwd, 'data', 'cache', 'ats-full-checkpoint.json'), checkpoint('cwd'), 'utf-8');
@@ -75,25 +53,18 @@ try {
     ? pass('loadCheckpoint() resumes from the data root’s checkpoint')
 : fail(`loadCheckpoint() read the ${tag} checkpoint — a resume would restart or resume the wrong sweep`);
 
-  // 3. The sibling scanners must not re-derive paths they write to through
-  //    scan.mjs. Importing one and comparing the resolved constants is the only
-  //    check that stays true as the files move around.
+  // Sibling scanners must not derive their own copy of the paths.
   const shared = inChild(`
     const scan = await import(${scanUrl});
     const ats = await import(${atsUrl});
     console.log(JSON.stringify({ pipeline: scan.PIPELINE_PATH, portals: scan.PORTALS_PATH }));
   `);
   const paths = JSON.parse(shared);
-  // Undefined means the export is missing entirely — a sibling re-deriving its
-  // own copy. Checked rather than dereferenced, so a regression here reports
-  // itself instead of aborting the checks below.
   typeof paths.pipeline === 'string' && typeof paths.portals === 'string'
     && paths.pipeline.startsWith(dataRoot) && paths.portals.startsWith(dataRoot)
     ? pass('scan.mjs exports pipeline/portals paths anchored to the data root')
     : fail(`scan.mjs does not export pipeline/portals paths under the data root: ${shared}`);
 
-  // 4. No scanner may reintroduce a bare-relative user-data path. The behavioral
-  //    checks above cover today's constants; this covers the next one added.
   const offenders = [];
   for (const file of ['engine/scan.mjs', 'engine/scan-ats-full.mjs']) {
     const src = readFileSync(join(ROOT, file), 'utf-8');

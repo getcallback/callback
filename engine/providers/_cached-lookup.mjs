@@ -1,23 +1,8 @@
 // @ts-check
-// A value a provider resolves with one request (a board id that only a
-// careers page shows) and keeps in `ctx.idCache` between scans
-// (provider-id-cache.mjs). Shared so every provider applies the same rules:
-//
-//   - a cached value younger than `maxAgeMs` (DEFAULT_RECHECK_MS unless the
-//     provider passes its own) is used without a request;
-//   - an older one is looked up again, and the new value replaces it;
-//   - when that lookup fails with an error the provider's `isGone` accepts,
-//     the board is gone: the entry is deleted and the error is rethrown, so
-//     the scan reports the board as unreachable;
-//   - any other failure of a lookup keeps using the value already known,
-//     including a page in an unexpected shape, so `lookup` should throw when
-//     it cannot read the value rather than return a bad one;
-//   - without `ctx.idCache` every call looks up.
-//
-// `isGone` is per provider because only the provider knows what a failed
-// lookup proves.
-//
-// The cached entry is `{ id, checkedAt }`.
+// A value that costs a request (a board id that only the careers page shows), kept in `ctx.idCache` between scans as
+// `{ id, checkedAt }`. After `maxAgeMs` it is looked up again.
+// When that fails, the known value stays in use, unless `isGone` says that the board is gone: then the entry is deleted
+// and the error goes on. So `lookup` must throw when it cannot read the value, and never return a bad one.
 
 export const DEFAULT_RECHECK_MS = 30 * 24 * 60 * 60 * 1000;
 
@@ -25,7 +10,7 @@ export const DEFAULT_RECHECK_MS = 30 * 24 * 60 * 60 * 1000;
  * @template T
  * @param {{ get: (key: string) => any, set: (key: string, value: any) => void, delete: (key: string) => void } | undefined} cache
  * @param {string} key
- * @param {() => Promise<T>} lookup - Resolves the value; throws on failure.
+ * @param {() => Promise<T>} lookup
  * @param {{ isValid: (value: unknown) => boolean, isGone?: (err: any) => boolean, maxAgeMs?: number }} opts
  * @returns {Promise<T>}
  */

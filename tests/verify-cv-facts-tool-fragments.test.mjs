@@ -6,14 +6,8 @@ import { tmpdir } from 'os';
 
 console.log('\nTool names inside punctuation, invisible characters, or a long fragment');
 
-// The tool gate is fail-closed: a name the sources never mention blocks the
-// render. A fragment holding any character outside the tool-name class, or
-// more than three words, used to be dropped before it was compared with the
-// sources, so wrapping a name in quotes or brackets, splitting it with an
-// invisible character, or ending the sentence with "!" let it through. Each
-// block case pairs a tool the source backs with one it does not, so the only
-// correct verdict is a block on the second. The pass cases show the name is
-// read as the same name, not turned into a different claim that blocks.
+// The tool gate fails closed. No wrapping or punctuation may hide a name the sources lack,
+// so each block case pairs a backed tool with an unbacked one.
 const tmp = mkdtempSync(join(tmpdir(), 'callback-tool-fragments-'));
 try {
   const source = join(tmp, 'cv.md');
@@ -41,7 +35,6 @@ try {
   const javaOnly = '- Built services using Java.';
   const javaAndKubernetes = '- Built services using Java and Kubernetes.';
 
-  // Quotes, backticks and brackets around a name are not part of it.
   const wrappers = [
     ['double quotes', '"Kubernetes"'],
     ['curly double quotes', '\u201cKubernetes\u201d'],
@@ -58,7 +51,6 @@ try {
     passes(`a name in ${label} the source backs passes`, javaAndKubernetes, `- Built it using Java and ${wrapped}.`);
   }
 
-  // A bracket inside a fragment separates names the way a comma does.
   blocksOn('a name in brackets after another name is checked',
     javaOnly, '- Built it using Java (Kubernetes).', ['kubernetes']);
   blocksOn('a name before a bracketed gloss is checked',
@@ -68,7 +60,6 @@ try {
   passes('a bracketed gloss of two backed names passes',
     '- Ran clusters using Kubernetes and EKS.', '- Ran it using Kubernetes (EKS).');
 
-  // A character that renders as nothing does not split or change a name.
   const invisibles = [
     ['zero-width space', '\u200b'],
     ['zero-width non-joiner', '\u200c'],
@@ -88,9 +79,7 @@ try {
     javaOnly, '- Built it using Java and Kubernetes\ufe0f.', ['kubernetes']);
   blocksOn('a name inside directional isolates is checked',
     javaOnly, '- Built it using Java and \u2066Kubernetes\u2069.', ['kubernetes']);
-  // Invisible characters are removed from the whole document, so a trigger
-  // word split by one still introduces its list, and the other claim kinds
-  // read what the reader sees too.
+  // Removed from the whole document, so a split trigger word still opens its list.
   blocksOn('a trigger split by a zero-width space still reads its list',
     javaOnly, '- Built it us\u200bing Kubernetes.', ['kubernetes']);
   const employerResult = check('- Worked at Acme Labs as a Staff Engineer.', '- Worked\u200b at Initech as a Staff Engineer.');
@@ -103,7 +92,6 @@ try {
   if (metricResult.verdict === 'pass' && metricResult.invented.length === 0) pass('a backed metric split by a zero-width space passes');
   else fail(`a backed metric split by a zero-width space was read as another number: ${JSON.stringify(metricResult.invented)}`);
 
-  // "!", "?" and ":" end a sentence or a list the way "." does.
   blocksOn('a name before "!" is checked', javaOnly, '- Built it using Java and Kubernetes!', ['kubernetes']);
   blocksOn('a name before "?" is checked', javaOnly, '- Built it using Java and Kubernetes?', ['kubernetes']);
   blocksOn('a name before ":" is checked', javaOnly, '- Built it using Java and Kubernetes: done', ['kubernetes']);
@@ -120,23 +108,19 @@ try {
   if (JSON.stringify(beforeFor) === JSON.stringify(['react', 'docker'])) pass('a capture still ends before "for"');
   else fail(`a capture ran past "for": ${JSON.stringify(beforeFor)}`);
 
-  // A trademark sign after a name is not part of it.
   blocksOn('a name with a registered sign is checked', javaOnly, '- Built it using Java and Kubernetes\u00ae.', ['kubernetes']);
   passes('a backed name with a registered sign passes',
     '- Ran campaigns using Salesforce.', '- Ran campaigns using Salesforce\u00ae.');
 
-  // A symbol standing alone between names separates them the way "and" does.
   for (const symbol of ['&', '+', '|', '\u00b7', '\u2022', '\u2014', '\u2013', '\u2192', '/', '-']) {
     blocksOn(`a name after a standalone "${symbol}" is checked`, javaOnly, `- Built it using Java ${symbol} Kubernetes.`, ['kubernetes']);
     passes(`two backed names around a standalone "${symbol}" pass`, javaAndKubernetes, `- Built it using Java ${symbol} Kubernetes.`);
   }
-  // A dash never sits inside a name, so it separates without spaces too.
   for (const dash of ['\u2014', '\u2013']) {
     blocksOn(`a name after an unspaced "${dash}" is checked`, javaOnly, `- Built it using Java${dash}Kubernetes.`, ['kubernetes']);
     passes(`two backed names around an unspaced "${dash}" pass`, javaAndKubernetes, `- Built it using Java${dash}Kubernetes.`);
   }
 
-  // A character outside the old name class, inside a name, no longer hides it.
   blocksOn('a name with an ampersand is checked', javaOnly, '- Built it using Java and AT&T Cloud.', ['at&t cloud']);
   passes('a backed name with an ampersand passes', '- Built it using AT&T Cloud.', '- Built it using AT&T Cloud.');
   blocksOn('a name with an underscore is checked', javaOnly, '- Built it using Java and scikit_learn.', ['scikit_learn']);
@@ -144,8 +128,6 @@ try {
   blocksOn('a name with an apostrophe is checked', javaOnly, "- Built it using Java and Kubernetes's operator.", ["kubernetes's operator"]);
   blocksOn('a package name after "@" is checked', javaOnly, '- Built it using Java and @kubernetes/client.', ['kubernetes/client']);
 
-  // A bracket holds a gloss as often as a name. A name in it is checked, and
-  // a lowercase description is not read as a tool.
   blocksOn('a name inside a bracketed description is checked',
     javaOnly, '- Built it using Java (managed Kubernetes).', ['kubernetes']);
   passes('a lowercase bracketed description is not a tool',
@@ -153,8 +135,6 @@ try {
   passes('a longer lowercase bracketed description is not a tool',
     javaOnly, '- Built it using Java (kept behind the firewall).');
 
-  // A fragment longer than three words is a clause, not a list item. Its
-  // names are checked, each on its own; its lowercase prose is not a tool.
   blocksOn('a four-word name is checked', javaOnly, '- Built it using Google Cloud Vertex AI.', ['google cloud vertex ai']);
   blocksOn('a name at the head of a clause is checked',
     javaOnly, '- Grew pipeline using Salesforce across three regions.', ['salesforce']);
@@ -175,9 +155,7 @@ try {
     javaOnly, '- Built it using Microsoft Azure DevOps Server 2022.', ['microsoft azure devops server']);
   const longName = `K${'x'.repeat(90)}`;
   blocksOn('a name longer than 80 characters is checked', javaOnly, `- Built it using Java and ${longName}.`, [longName.toLowerCase()]);
-  // A name is short. A capture of hundreds of capitalised words, or of one
-  // enormous token, is not one, and looking it up in the sources must block
-  // rather than throw on a regular expression too large to build.
+  // Must block, not throw on a pattern too large to build.
   for (const [label, text] of [
     ['a thousand capitalised words', `- Built it using ${'Alpha '.repeat(1000).trim()}.`],
     ['one enormous token', `- Built it using K${'x'.repeat(200000)}.`],
@@ -190,9 +168,7 @@ try {
       fail(`a capture of ${label} threw: ${String(error.message).slice(0, 80)}`);
     }
   }
-  // Nothing the gate read before may go unread. A piece touching a bracket or
-  // a colon was dropped whole, and the pieces beside it were read as list
-  // items; they still are.
+  // A piece touching a bracket or a colon must still be read, and its neighbours too.
   const blocksIncluding = (label, cv, target, expected) => {
     const result = check(cv, target);
     const found = tools(result);
@@ -223,13 +199,11 @@ try {
   blocksOn('a low single opening quote does not hide the rest of the list',
     javaOnly, '- Built it using Java, \u201akubectl\u2018, helm and terraform.', ['kubectl', 'helm', 'terraform']);
 
-  // The sentence after "!" or "?" is not part of the list.
   passes('the sentence after "?" is not read as a tool',
     javaAndKubernetes, '- Built it using Java and Kubernetes? Then we scaled it.');
   passes('the sentence after "!" is not read as a tool',
     javaAndKubernetes, '- Built it using Java and Kubernetes! Then we scaled it.');
 
-  // A number on its own names nothing.
   passes('a numbered list of backed names passes',
     '- Ran it using HubSpot, Salesforce and Looker.', '- Ran it using 1) HubSpot, 2) Salesforce and 3) Looker.');
   blocksOn('a numbered list still checks its names',
@@ -239,7 +213,6 @@ try {
   passes('a ratio in a clause is not a tool',
     '- Ran ads using Google Ads and LinkedIn Ads.', '- Ran ads using a 70:20:10 budget split across Google Ads and LinkedIn Ads.');
 
-  // An HTML entity is the character it encodes.
   passes('a backed name before an HTML entity passes',
     '- Ran it using Marketo and Salesforce.', '- Ran it using Marketo&reg; and Salesforce.');
   blocksOn('a name after an HTML entity is checked', javaOnly, '- Built it using Java &mdash; Kubernetes.', ['kubernetes']);
@@ -251,12 +224,10 @@ try {
   if (escapedMarkup.includes('java')) pass('an escaped tag is not decoded into markup that removes the text after it');
   else fail(`an escaped tag hid the list: ${JSON.stringify(escapedMarkup)}`);
 
-  // A connector joined by a hyphen is part of a word.
   const inHouse = toolValues('Built it using in-house models and Snowflake.');
   if (JSON.stringify(inHouse) === JSON.stringify(['in-house models', 'snowflake'])) pass('a connector joined by a hyphen does not split a phrase');
   else fail(`a hyphenated connector split a phrase: ${JSON.stringify(inHouse)}`);
 
-  // Each separator and boundary is pinned by a case that changes without it.
   blocksOn('a name in a bracketed description led by a determiner is checked',
     javaOnly, '- Built it using Java (the Kubernetes operator).', ['kubernetes']);
   blocksOn('a three-word lowercase list item is checked whole',
@@ -279,9 +250,7 @@ try {
   const visibleGrouping = [...metricClaims('Reached 1234 567 users.')];
   if (JSON.stringify(hiddenGrouping) === JSON.stringify(visibleGrouping)) pass('an invisible character does not change how digits group');
   else fail(`an invisible character regrouped digits: ${JSON.stringify(hiddenGrouping)} vs ${JSON.stringify(visibleGrouping)}`);
-  // Growth, not a wall-clock limit: ten times the input may take about ten
-  // times as long, and quadratic growth takes a hundred times. A slow runner
-  // alone does not fail it; the large run must also be slow in absolute terms.
+  // Growth, not wall-clock: ten times the input, about ten times the time.
   const timeSymbolRun = length => {
     const started = performance.now();
     factClaims(`Built it using K${'@'.repeat(length)}x.`);
@@ -296,9 +265,7 @@ try {
   if (longProse.length === 0) pass('a long prose fragment the prose words mark is still not a tool');
   else fail(`a long prose fragment was read as a tool: ${JSON.stringify(longProse)}`);
 
-  // A number names nothing, so it ends a name inside a clause. A count, a
-  // percentage or a multiplier beside an acronym is a metric, not part of a
-  // name the sources must contain word for word.
+  // A count or percentage beside an acronym is a metric, not part of the name.
   passes('a percentage after a backed acronym is not part of a name',
     '- Cut CAC by 30% with nurture flows built in HubSpot.', '- Built nurture using HubSpot to cut CAC 30%.');
   passes('a count before a backed acronym is not part of a name',
@@ -308,12 +275,10 @@ try {
   blocksOn('a versioned name in a clause is checked by its name',
     '- Built services using Go.', '- Built it using Python 3 across every service.', ['python']);
 
-  // The old pattern kept a trailing "-", so "C--" is not read as "C". No name
-  // ends in a slash, so a stray one is trimmed.
+  // "C--" is not "C". A stray trailing slash is trimmed.
   blocksOn('a name ending in "-" keeps it', '- Built it using C and Java.', '- Built it using Java and C--.', ['c--']);
   passes('a stray slash after a backed name is trimmed', '- Built it using Go and Java.', '- Built it using Java and Go/.');
 
-  // A trademark sign is not part of the name it follows, inside a clause too.
   passes('a backed name with a trademark sign passes',
     '- Ran campaigns using Salesforce.', '- Ran campaigns using Salesforce\u2122.');
   passes('a backed name with a trademark sign in a clause passes',
@@ -323,7 +288,6 @@ try {
   passes('a backed name with an encoded trademark sign passes',
     '- Ran campaigns using Salesforce.', '- Grew pipeline using Salesforce&trade; across three regions.');
 
-  // Each entity is decoded in the pass that keeps escaped markup as text.
   blocksOn('a name in escaped angle brackets is checked',
     javaOnly, '- Built it using Java and &lt;Kubernetes&gt;.', ['kubernetes']);
   blocksOn('a name after an escaped "<" is checked',
@@ -332,20 +296,15 @@ try {
     javaOnly, '- Built it using Java and Kuber&#xad;netes.', ['kubernetes']);
   blocksOn('a name in encoded quotes is checked',
     javaOnly, '- Built it using Java and &quot;Kubernetes&quot;.', ['kubernetes']);
-  // An encoded line break renders as a space, so it neither ends the list
-  // nor stays in the text as an entity, and it is not a clause boundary.
   blocksOn('a name after an encoded line break is checked',
     javaOnly, '- Built it using Java&#10;and Kubernetes.', ['kubernetes']);
   const encodedBreak = stripMarkup('Shipped it&#10;in one quarter.', { keepLineBreaks: true });
   if (encodedBreak === 'Shipped it in one quarter.') pass('an encoded line break is a space, not a line break');
   else fail(`an encoded line break was kept as a line break: ${JSON.stringify(encodedBreak)}`);
-  // An entity is decoded once: a double-escaped "&amp;lt;" is the text "&lt;".
   const doubleEscaped = stripMarkup('Built it using Java and &amp;lt;Kubernetes&amp;gt;.');
   if (doubleEscaped.includes('&lt;Kubernetes&gt;')) pass('a double-escaped entity is decoded once');
   else fail(`a double-escaped entity was decoded twice: ${JSON.stringify(doubleEscaped)}`);
 
-  // A word that is an abbreviation, or a name joined to another by a slash, in
-  // a clause of four or more words.
   passes('a slash between single letters is not a name',
     '- Ran experiments using HubSpot.', '- Ran experiments using HubSpot and A/B splits on landing pages.');
   passes('a dotted abbreviation in a clause is not a name',
@@ -357,8 +316,6 @@ try {
   passes('a backed dotted name and a backed name joined by a slash pass',
     '- Built the API using Node.js and Express on AWS Lambda.', '- Built the API using Node.js/Express on AWS Lambda.');
 
-  // The piece just after a bracket and the piece opening one are read by
-  // their names only.
   passes('a lowercase word after a bracketed gloss is not a tool',
     '- Ran clusters using Kubernetes and EKS.', '- Ran it using Kubernetes (EKS) self-hosted.');
   passes('a lowercase word opening a bracketed list is not a tool',
@@ -368,9 +325,7 @@ try {
       javaAndKubernetes, `- Built it using ${open}Java${close} ${open}Kubernetes${close}.`);
   }
 
-  // CJK and Arabic punctuation that normalization leaves alone. Their commas
-  // separate names, and their full stop and semicolon end the sentence the
-  // way "!" and "?" do.
+  // CJK and Arabic punctuation that normalization leaves alone.
   blocksOn('a name after an Arabic comma is checked',
     javaOnly, '- Built it using Java\u060c kubectl\u060c helm.', ['kubectl', 'helm']);
   passes('a backed list with Arabic commas passes',
@@ -384,8 +339,6 @@ try {
   passes('the clause after an Arabic semicolon is not read as a tool',
     javaAndKubernetes, '- Built it using Java and Kubernetes\u061b Then we built more services.');
 
-  // A capture of hundreds of thousands of names is read without overflowing
-  // the call stack.
   try {
     factClaims(`Built it using ${'Abc def '.repeat(150000)}`);
     pass('a capture of 150,000 names is read without throwing');

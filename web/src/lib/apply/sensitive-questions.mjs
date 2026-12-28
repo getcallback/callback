@@ -1,19 +1,9 @@
 /**
- * sensitive-questions.mjs - the questions this system never answers for the user.
+ * sensitive-questions.mjs: the questions this system never answers for the user (legal, visa, salary, demographic).
  *
- * Legal, visa, work-authorization, salary and demographic questions are the
- * candidate's own to answer. A prompt can ask the planner to leave them, but only
- * code can hold it to that, so this is checked wherever a generated answer could
- * reach a field. Callers must not write a check of their own.
- *
- * The list leans deliberately wide. A false positive costs the candidate one
- * answer they were going to write themselves anyway. A false negative is an
- * invented answer about their immigration status sent to an employer, and it
- * looks exactly like a real one until after it has been sent.
- *
- * Plain .mjs and no imports: `web/`'s
- * test runner is `node --test tests/**\/*.test.mjs`, so a .ts file or one
- * reaching through the `@/` alias cannot be tested at all.
+ * Checked wherever a generated answer could reach a field, because a prompt alone cannot hold the planner to it. Callers
+ * must not write a check of their own. The list is wide on purpose: a false positive costs one answer, a false negative
+ * sends the employer an invented one.
  */
 
 /**
@@ -21,60 +11,45 @@
  */
 
 /**
- * Category patterns, in the order they are tried.
- *
- * No `g` flag on any of them, deliberately: a `g` regex carries `lastIndex`
- * between `.test()` calls, so a shared module-level pattern would start matching
- * every other question. That failure is silent and intermittent, which is the
- * worst possible shape for a guard whose whole job is to never miss one.
+ * Category patterns, in the order they are tried. Never with a `g` flag: it keeps `lastIndex` between `.test()` calls,
+ * and the pattern would miss every other question.
  *
  * @type {Array<{category: SensitiveCategory, pattern: RegExp}>}
  */
 export const SENSITIVE_PATTERNS = [
   {
-    // Immigration status. "sponsor" carries the near-universal phrasing "will you
-    // now or in the future require sponsorship for employment".
+    // "sponsor" is for "will you now or in the future require sponsorship for employment".
     category: "visa",
     pattern:
       /\b(visas?|sponsorship|sponsor|immigration|work permits?|h-?1-?b|tn visa|green card|citizenship|citizen of|nationality|residency status|permanent resident)\b/i,
   },
   {
-    // Right to work. Written as prefixes rather than whole words because the
-    // forms spell it a dozen ways ("authorised", "authorization", "authorized").
+    // Prefixes, because forms spell it a dozen ways ("authorised", "authorization").
     category: "work-authorization",
     pattern:
       /(\bwork authoris|\bwork authoriz|\bemployment authoris|\bemployment authoriz|\bauthoris(?:ed|ation) to work|\bauthoriz(?:ed|ation) to work|\blegally (?:able|entitled|authoris|authoriz)|\bright to work\b|\beligib(?:le|ility) to work)/i,
   },
   {
-    // Pay. "compensation" is included knowing it also catches a question about
-    // designing someone else's comp plan; that answer is one the candidate can
-    // write, and the alternative is an invented salary expectation.
-    //
-    // Every compound takes an optional plural: "expectation" ends in a word
-    // character, so the trailing \b makes the singular alone miss "pay
-    // expectations" - the phrasing real forms actually use - while "salary
-    // expectations" only ever matched by accident of the bare `salary`.
+    // Pay. "compensation" also catches a question about designing a pay plan, which the candidate can answer. Each
+    // compound takes an optional plural: with the trailing \b, the singular alone misses "pay expectations".
     category: "salary",
     pattern:
       /\b(salary|salaries|compensation|remuneration|current pay|expected pay|desired pay|salary expectations?|pay expectations?|pay range|expected rate|desired rate|rate expectations?|hourly rate|day rate|ctc|cost to company|equity expectations?|bonus expectations?)\b/i,
   },
   {
-    // Protected characteristics, plus the self-identification blocks that carry
-    // them. Accommodation and medical questions sit here for the same reason.
+    // Protected characteristics, with accommodation and medical questions.
     category: "demographic",
     pattern:
       /\b(gender|sex|race|racial|ethnicity|ethnic|disabilit(?:y|ies)|veterans?|sexual orientation|pronouns|marital status|religion|religious|date of birth|birth ?date|your age|age range|age group|how old are you|eeoc?|equal (?:employment )?opportunity|protected (?:veteran|class)|self-?identif|reasonable accommodation|adjustments? (?:we can|to (?:assist|help|support)|(?:for|during) (?:the|your|an?) (?:interview|hiring|application))|medical condition|pregnan)/i,
   },
   {
-    // Background and legal history.
     category: "legal",
     pattern:
       /\b(criminal|convicted|convictions?|felony|felonies|misdemeanou?rs?|background check|drug (?:test|screen)|security clearance|clearance level|non-?compete|non-?disclosure|nda|terminated for cause|arrested|lawsuits?|litigation)\b/i,
   },
   {
-    // Consent and agreement. An affirmative acceptance is the human's to give,
-    // never the system's. A checkbox can be labelled only "Terms *", so the bare
-    // word counts, but not in "In terms of impact, what are you proudest of?".
+    // Accepting is for the person. A checkbox can be labelled only "Terms *", so the bare word counts, but not in "In
+    // terms of impact, what are you proudest of?".
     category: "consent",
     pattern:
       /\b(i (?:have )?read|i agree|i consent|i accept|consent to|(?:be|being) recorded|privacy (?:notice|policy|statement)|(?<!\bin )terms\b|gdpr|data protection|personal (?:information|data) (?:policy|protection)|processing of (?:my |your )?personal (?:data|information))\b/i,
@@ -118,8 +93,8 @@ const PAY_THEY_HAVE = [
 ];
 
 /**
- * Whether a question asks what they earn now or earned before. That is theirs to give, to one employer at a time: it goes into no note and no
- * text that I write, and on another form it waits for them. The words of India, the US, the UK and Germany.
+ * Whether a question asks what they earn now or earned before. That is theirs to give, to one employer at a time: it goes
+ * into no note and no text that I write. The words of India, the US, the UK and Germany.
  * @param {string} text
  */
 export function asksPresentPay(text) {
@@ -128,10 +103,10 @@ export function asksPresentPay(text) {
 }
 
 /**
- * Which sensitive category a question or field label falls into, if any.
+ * Which sensitive category a question or field label falls into, or null.
  *
  * @param {string} text The question or label as the employer wrote it.
- * @returns {SensitiveCategory | null} The category, or null when nothing matches.
+ * @returns {SensitiveCategory | null}
  */
 export function sensitiveCategory(text) {
   const s = String(text ?? "");

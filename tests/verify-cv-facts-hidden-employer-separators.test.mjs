@@ -1,12 +1,5 @@
-// tests/verify-cv-facts-hidden-employer-separators.test.mjs — a hidden
-// employment entry is matched by its employer whichever separator its heading
-// uses: "--", Pandoc's "---", an en dash or an em dash.
-//
-// withheldNames() split the heading on "--" and an em dash only. Under
-// "### TechFin Corp – Austin, TX" or "### **TechFin Corp** --- Austin, TX" the
-// employer was never a name of its own, so a CV whose summary said
-// "previously at TechFin Corp" passed the fact gate although cv.md marks the
-// entry hidden. The same entry under an em dash blocked.
+// tests/verify-cv-facts-hidden-employer-separators.test.mjs: a hidden job's employer is found whichever
+// dash its heading uses (--, ---, en or em dash).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';

@@ -1,12 +1,4 @@
-// A Chinese or Japanese location keyword matches inside an unspaced location.
-//
-// Now every keyword edge that is a letter takes a word boundary. Han
-// and kana are letters, but Chinese and Japanese write no separator between
-// words, so the boundary rejected the keyword wherever the place name was
-// followed or preceded by another character: `allow: [北京]` dropped "北京市"
-// and "北京市 海淀区",
-// and `block: [上海]` let "上海市" through. The English equivalents
-// ("Beijing, China", "Pudong, Shanghai") always matched.
+// Chinese and Japanese write no separator between words, so a keyword edge in Han or kana takes no word boundary.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildLocationFilter } from '../engine/scan.mjs';
@@ -19,7 +11,6 @@ const cases = [
   ['東京', ['東京', '東京都', '東京都渋谷区', '日本東京'], '大阪府'],
   ['リモート', ['リモート', 'フルリモート', 'リモート可'], '東京都'],
   ['とうきょう', ['とうきょうと'], 'おおさか'],
-  // The long-vowel mark ー (U+30FC) has Script=Common and is shared by both kana.
   ['ニュージャージー', ['ニュージャージー', 'ニュージャージー州', '米国ニュージャージー州'], '東京都'],
 ];
 
@@ -64,10 +55,8 @@ test('a Latin, Cyrillic or Hangul keyword still needs a word boundary', () => {
 });
 
 test('only the Han or kana edge loses its boundary on a mixed keyword', () => {
-  // The Latin edge of "base北京" keeps its boundary; the Han edge does not.
   const accepts = buildLocationFilter({ allow: ['base北京'] });
   assert.equal(accepts('base北京市'), true);
   assert.equal(accepts('database北京市'), false);
-  // A Latin keyword next to Han text is still a whole word.
   assert.equal(buildLocationFilter({ allow: ['remote'] })('北京 remote'), true);
 });

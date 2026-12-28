@@ -1,16 +1,5 @@
-// tests/scan-flag-forms.test.mjs — scan.mjs must read --flag=value, not only
-// --flag value, and must reject a flag passed with no operand.
-//
-// `args.indexOf('--company')` returns -1 for `--company=acme`, so the filter
-// resolved to null — indistinguishable from the flag never having been passed.
-// The run then scanned every company and reported a clean result, which is the
-// failure mode engine/lib/cli-flags.mjs was written to end.
-//
-// HERMETIC: every run pins CALLBACK_PORTALS at a path that does not exist, so
-// scan.mjs stops at its portals check and can never load providers, reach the
-// network, or write scan state — regardless of whether the developer running
-// the suite has a real portals.yml. Each assertion also checks the subprocess
-// actually ran (no spawn error, no signal), so a timeout cannot pass silently.
+// --flag=value must be read, and a flag with no operand refused. CALLBACK_PORTALS points at a missing
+// file, so no run can reach the network or write.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -35,7 +24,6 @@ function runScan(...args) {
 }
 
 test('--company=VALUE reaches the filter (regression for the = form)', () => {
-  // A bare indexOf missed this too, silently scanning every tracked company.
   const r = runScan('--company=acme');
   assert.doesNotMatch(r.all, /--company requires a value/);
   assert.match(r.all, /portals\.yml not found|not found/i);

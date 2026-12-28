@@ -1,7 +1,5 @@
-// POST /api/status forwards the caller's DISPLAYED status as --expect-status,
-// so a row another session renumbered between the render and the save is
-// refused instead of written. Driven for real: the handler runs under
-// the @/ loader against this checkout's set-status.mjs and a temp data root.
+// POST /api/status sends the displayed status on as --expect-status, so a row that another session renumbered is refused.
+// The real handler runs against this checkout's set-status.mjs and a temp data root.
 
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
@@ -109,8 +107,7 @@ test("the locked writer rejects a tracker row replaced after the route verified 
 const tracker = process.env.CALLBACK_TRACKER;
 writeFileSync(tracker, readFileSync(tracker, "utf8").replace("Fixture Alpha", "Fixture Replacement"));
 `);
-  // Run the fixture in the child, after the web handler calculated the hash.
-  // Change neither the selected report link nor the row's status.
+  // It runs in the child, after the handler calculated the hash, and leaves the report link and the status alone.
   const previous = process.env.NODE_OPTIONS;
   process.env.NODE_OPTIONS = `${previous ?? ""} --import ${pathToFileURL(replacement).href}`.trim();
   try {
@@ -134,9 +131,7 @@ test("malformed expected Report links are rejected rather than ignored", async (
   assert.equal(rowStatus(), "Evaluated");
 });
 
-// The honest limit: set-status.mjs permits a mismatch when the row already
-// holds the requested status, so --expect-status is a partial mitigation and
-// not a fix. Closing it needs --expect-row.
+// A known limit: set-status.mjs lets a mismatch pass when the row already holds the requested status. Closing it needs --expect-row.
 test("a stale selection asking for the status the row already holds is still accepted", async () => {
   seed("Rejected");
   const { status } = await post({ n: "7", status: "Rejected", expectStatus: "Evaluated" });

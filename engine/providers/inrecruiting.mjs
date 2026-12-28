@@ -1,37 +1,19 @@
 // @ts-check
 /** @typedef {import('./_types.js').Provider} Provider */
 
-// InRecruiting provider — Zucchetti's InRecruiting ATS (formerly Intervieweb),
-// widely used by Italian employers. A single-company ATS adapter for
-// `tracked_companies:` entries: auto-detects `https://<tenant>.intervieweb.it`
-// careers URLs (the `/it/career` landing page, a `/jobs/...` posting link, or
-// the bare host) and reads that tenant's public career page.
+// InRecruiting (Zucchetti, formerly Intervieweb), common in Italy: `https://<tenant>.intervieweb.it`, one employer per entry.
 //
-// Measured live on 2026-10-26 against four tenants (maggioli, lutech,
-// zucchetti, florim): `/{lang}/career` is fully server-rendered, no auth, no
-// cookie, 15 cards per page. Further pages come from the same POST the page's
-// own `researchAnnounces()` issues — to the URL in the page's hidden
-// `#url-for-announces` input (`/app.php?opmode=guest&module=newcareer&ajax=1&
-// IdAzienda=…&CSRFToken=…&CSRFHash=…`, a guest token minted into the page) with
-// a form body carrying `act1=vacancyListCareer`, the page's `section` token and
-// `page=N`. It answers `{"success":true,"data":"<html>"}` with the same card
-// markup. Tenant hosts serve no robots.txt (404); the shared
-// inrecruiting.intervieweb.it robots.txt disallows only paths containing
-// "access", "recoveryForm" or "LAC", none of which this provider requests.
+// `/{lang}/career` has the first 15 jobs in its HTML. More come from a POST to the URL in its hidden `#url-for-announces`
+// input (`/app.php?opmode=guest&module=newcareer&ajax=1&IdAzienda=…&CSRFToken=…&CSRFHash=…`) with
+// `act1=vacancyListCareer`, the page's `section` token and `page=N`. It answers `{"success":true,"data":"<html>"}` with
+// the same cards.
 //
-// PARSING CONTRACT. Anchors chosen to survive a restyle:
+// What is read from the HTML:
+//   - the link `https://<tenant>.intervieweb.it/jobs/<slug>-<id>/<lang>/` around the `<h3>` title;
+//   - the `mi-location_on` icon before the place (the title of that span is translated, the class is not);
+//   - `researchAnnounces(N, '<order>')` on `pagination_next`, which names the next page.
 //
-//   1. the posting link shape `https://<tenant>.intervieweb.it/jobs/<slug>-<id>/<lang>/`
-//      wrapping the card's `<h3>` title — one card per such anchor;
-//   2. the `mi-location_on` icon that precedes the location text (the span's
-//      `title` attribute is localized, the icon class is not);
-//   3. the `researchAnnounces(N, '<order>')` call on the `pagination_next`
-//      control, which names the next page in any UI language.
-//
-// The cards carry no publish date, so `postedAt` is omitted (an absent date
-// reads as "unknown", never "stale"). A card's "Azienda" span can name a group
-// subsidiary; `company` stays the portals.yml entry name, as for every other
-// single-company adapter.
+// The cards have no date. "Azienda" on a card can be a subsidiary, so `company` is the name of the entry.
 
 import { fetchTextWithRetry, sleep } from './_http.mjs';
 import { decodeEntities } from './_html-entities.mjs';
@@ -40,31 +22,28 @@ import { maxPagesOf } from './_config-utils.mjs';
 
 const INRECRUITING_HOST_RE = /^[a-z0-9][a-z0-9-]*\.intervieweb\.it$/;
 
-/**
- * Hosts on the vendor domain that are not a tenant career site: the shared
- * login/app host (path-based, redirects unknown paths to its root) and www.
- */
+/** Hosts of the vendor that are no career site. */
 const NON_TENANT_HOSTS = new Set(['inrecruiting.intervieweb.it', 'www.intervieweb.it']);
 
 const DEFAULT_LANG = 'it';
 
-/** 15 cards per page; 40 pages covers the largest tenant measured (7 pages) many times over. */
+/** Of 15 jobs each. */
 const DEFAULT_MAX_PAGES = 40;
 
-/** Hard ceiling on a configured `max_pages`, independent of what the page links to. */
+/** The limit for `max_pages` of an entry. */
 const MAX_PAGES_CAP = 200;
 
-/** No throttling observed; the shared norm for pages of one board. */
+/** The usual pause between two pages of a board. */
 const INTER_PAGE_DELAY_MS = 200;
 
-/** One card: the posting link wrapping the title heading. */
+/** One card: the posting link around the title. */
 const CARD_RE =
   /<a[^>]+href=["'](https:\/\/[a-z0-9-]+\.intervieweb\.it\/jobs\/[^"'#?]+)["'][^>]*>\s*<h3[^>]*>([\s\S]*?)<\/h3>/gi;
 
-/** Any posting-shaped link — the "this is still a listing page" signal. */
+/** Any posting link, the sign that this is still a list. */
 const POSTING_LINK_RE = /href=["']https:\/\/[a-z0-9-]+\.intervieweb\.it\/jobs\/[^"']+-\d+\/[a-z]{2}\/?["']/i;
 
-/** Location text after the location icon, skipping the screen-reader label. */
+/** The place after the location icon, without the label for screen readers. */
 const LOCATION_RE =
   /mi-location_on[\s\S]*?<\/i>\s*(?:<span[^>]*sr-only[^>]*>[\s\S]*?<\/span>)?([\s\S]*?)<\/span>/i;
 
@@ -72,10 +51,7 @@ const ANNOUNCES_URL_RE = /id=["']url-for-announces["'][^>]*value=["']([^"']+)["'
 const SECTION_RE = /['"]section['"]\s*:\s*['"]([A-Za-z0-9_-]+)['"]/;
 const NEXT_PAGE_RE = /pagination_next["'][^>]*onclick=["']researchAnnounces\(\s*(\d+)\s*,\s*'([a-z_]+)'/i;
 
-/**
- * Collapse a markup fragment to its visible text.
- * @param {string} fragment
- */
+/** @param {string} fragment */
 function visibleText(fragment) {
   return decodeEntities(String(fragment ?? '').replace(/<([^>]*)(>?)/g, (tag, body, close) => (close && body ? ' ' : tag)))
     .replace(/\s+/g, ' ')
@@ -83,10 +59,7 @@ function visibleText(fragment) {
 }
 
 /**
- * Resolve the tenant from an entry: `https://<tenant>.intervieweb.it` plus the
- * UI language of its career page (`/en/career` → `en`, default `it`). Only the
- * hostname is trusted; the rest of the input path is read for the language
- * code alone and otherwise discarded.
+ * The company's host and the language of its career page (`/en/career` is `en`, the default is `it`).
  * @param {import('./_types.js').PortalEntry} entry
  * @returns {{ host: string, origin: string, lang: string } | null}
  */
@@ -112,10 +85,9 @@ export function resolveTenant(entry) {
 }
 
 /**
- * Parse the cards of one listing fragment (the full career page or the HTML
- * inside a pagination response). Postings linking to another host are dropped.
+ * The cards in a piece of HTML. A posting on another host is dropped.
  * @param {string} html
- * @param {string} host - The tenant hostname every posting URL must carry.
+ * @param {string} host
  * @returns {{ title: string, url: string, location: string }[]}
  */
 function parseCards(html, host) {
@@ -147,8 +119,7 @@ function parseCards(html, host) {
 }
 
 /**
- * The page links postings but none parsed: the card markup changed. Returning
- * [] would read as a quiet board, which is the failure this guards against.
+ * Throws when the page links postings but none could be read, because [] would look like a board without jobs.
  * @param {string} html
  * @param {string} url
  */
@@ -158,8 +129,7 @@ function assertParsedSomething(html, url) {
 }
 
 /**
- * Read what page 2+ needs from the career page: the guest AJAX URL (pinned to
- * the tenant host and `/app.php`) and the `section` token.
+ * What the further pages need: the address (only on this host and at `/app.php`) and the `section` token.
  * @param {string} html
  * @param {string} host
  * @returns {{ announcesUrl: string, section: string } | null}
@@ -180,8 +150,7 @@ function parsePagingConfig(html, host) {
 }
 
 /**
- * The next page number and sort order the page's own pager would request, or
- * null on the last page.
+ * The next page and its sort order, or null on the last page.
  * @param {string} html
  * @returns {{ page: number, order: string } | null}
  */
@@ -191,8 +160,7 @@ function parseNextPage(html) {
 }
 
 /**
- * Unwrap a pagination response. Anything but `{success: true, data: string}`
- * is a broken response, not an empty page.
+ * The HTML of a further page. Anything but `{success: true, data: string}` is a broken answer, not an empty page.
  * @param {string} text
  * @returns {string}
  */
@@ -225,13 +193,11 @@ export default {
     const careerUrl = `${tenant.origin}/${tenant.lang}/career`;
 
     const maxPages = maxPagesOf(entry, DEFAULT_MAX_PAGES, MAX_PAGES_CAP);
-    // verify-portals' liveness probe sets ctx.maxPages: 1 — kept apart from
-    // maxPages so the "raise max_pages" warning never fires on a probe cap.
+    // The health probe of verify-portals.mjs sets ctx.maxPages: 1. Its cap must not give the "raise max_pages" warning.
     const probing = Number.isInteger(ctx?.maxPages) && ctx.maxPages > 0;
     const pagesToFetch = Math.min(maxPages, probing ? ctx.maxPages : Infinity);
 
-    // Page 1 is not wrapped in a catch: a tenant whose career page fails is
-    // broken, and must not read as an empty board.
+    // Not caught: a career page that fails is a broken board, not an empty one.
     const html = await fetchTextWithRetry(ctx, careerUrl, { redirect: 'error' });
     const firstRows = parseCards(html, tenant.host);
     if (firstRows.length === 0) {
@@ -256,8 +222,7 @@ export default {
     };
     push(firstRows);
 
-    // Why the walk stopped: 'complete' (no next page, or nothing new), 'cap'
-    // (page budget spent with a next page still linked), 'fetch-error'.
+    // 'complete', 'cap' (a next page was still linked) or 'fetch-error'.
     let stopReason = 'complete';
     let next = parseNextPage(html);
     const paging = next ? parsePagingConfig(html, tenant.host) : null;
@@ -306,8 +271,7 @@ export default {
       fetched++;
       const rows = parseCards(pageHtml, tenant.host);
       if (rows.length === 0) {
-        // Page 1 already proved the markup; a later page that links postings
-        // but parses none ends the walk with the pages collected so far.
+        // The page may link postings that could not be read. Keep the pages before it.
         try {
           assertParsedSomething(pageHtml, paging.announcesUrl);
         } catch (err) {
@@ -317,9 +281,8 @@ export default {
         }
         break;
       }
-      // No stop on a page that only repeats earlier postings: a later page can
-      // still hold new ones. A server ignoring `page` is caught by the pager
-      // check below, since page 1's pager never points past the page asked for.
+      // A page that only repeats postings is not the end, because a later one can have new ones. A server that ignores `page`
+      // is caught below.
       push(rows);
       const following = parseNextPage(pageHtml);
       // A pager pointing backwards or at itself would loop forever.

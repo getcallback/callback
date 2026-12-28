@@ -47,7 +47,7 @@ for (const [name, file] of Object.entries(FILES)) {
   await check(`${name}: only wanted, dated, open rows inside the window come back, with the country spelled out`, async () => {
     const ctx = serve({ ashby: file });
     deepStrictEqual([...await stapply.fetch({ systems: ['ashby'] }, { ...ctx, sinceMs, titleWanted })], [
-      { title: 'AI Engineer', url: 'https://jobs.example.com/a/1', company: 'Acme', postedAt: Date.parse('2026-12-20T09:00:00Z'), location: 'Koramangala, India', country: 'IN' },
+      { title: 'AI Engineer', url: 'https://jobs.example.com/a/1', company: 'Acme', postedAt: Date.parse('2026-12-20T09:00:00Z'), location: 'Koramangala, India' },
       { title: 'AI Engineer, Évaluation', url: 'https://jobs.example.com/b/3', company: 'Müller', postedAt: Date.parse('2026-12-19'), location: 'Remote', workplaceType: 'remote' },
     ]);
     // Footer twice, the dates of both groups, then titles, places, links, remote and stale for the first only: the second has nothing in the window.

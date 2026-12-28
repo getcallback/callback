@@ -4,8 +4,7 @@
  *
  *   node agent/sources.mjs   scan the person's list and the sources that are due
  *
- * The feeds are in agent/sources.yml. The person's own portals.yml is only read, and it wins
- * over a feed both of them name.
+ * The feeds are in agent/sources.yml. The person's own portals.yml is only read, and it wins over a feed both of them name.
  */
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -211,11 +210,7 @@ async function pageOf(url, http) {
   throw new Error('Too many redirects.');
 }
 
-/**
- * What the hiring system itself says about one opening: whose board it is on, and the day it was
- * first posted. Anyone can open a board under any name, so compare this with the employer.
- * Null when the page is not the employer's, or did not answer.
- */
+/** What the hiring system says about one opening: whose board it is on, and the day it was first posted. Anyone can open a board under any name, so compare this with the employer. Null when the page is not the employer's, or did not answer. */
 export async function boardFacts(url, http = makeHttpCtx()) {
   if (isAggregatorUrl(url) || refusesSoftware(url)) return null;
   try {

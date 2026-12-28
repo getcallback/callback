@@ -1,25 +1,5 @@
-// tests/analysis-scripts-data-root.test.mjs — the analysis scripts read the
-// USER's data root, not the directory they happen to live in.
-//
-// An earlier change fixed this for the scanners and added a structural guard against a new
-// bare cwd-relative literal. These three had a different spelling of the same
-// bug and that guard does not see it: the constant was named CALLBACK and
-// assigned `dirname(fileURLToPath(import.meta.url))`, so it reads as the
-// project root and is in fact the CODE root. Both documented overrides —
-// CALLBACK_ROOT / CALLBACK_DATA_DIR and the .callback-data marker — were
-// ignored, and getCallbackRoot() is the only thing that honours them.
-//
-// The failures were quiet in the way that matters:
-//
-//   calibrate         "... nothing to calibrate yet"   <- reads as "you have no data"
-//   weekly-digest     "no session files fall inside this range"  <- blames the DATES
-//
-// Each runs in a child with the data root and the cwd pointed at DIFFERENT
-// directories. A path following the cwd or the checkout finds nothing; one
-// following the data root finds the fixture. If those were the same directory
-// this suite could not tell them apart, which is exactly how the drift survived.
-//
-// Run:  node --test tests/analysis-scripts-data-root.test.mjs
+// The analysis scripts must read the user's data root, not their own directory. Each runs
+// in a child with data root and cwd apart, or a wrong path would still find the fixture.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -82,9 +62,7 @@ test('calibrate reads the configured data root', () => {
 });
 
 test('system files still resolve from the CODE root, not the data root', () => {
-  // The other half of the split. calibrate reads templates/states.yml,
-  // which ships with the code and is NOT in the user's data root — pointing
-  // everything at DATA_ROOT would have broken that.
+  // templates/states.yml ships with the code and is not in the data root.
   const f = fixture();
   try {
     const r = run('engine/calibrate.mjs', [], f);
@@ -94,11 +72,8 @@ test('system files still resolve from the CODE root, not the data root', () => {
 });
 
 /**
- * The names a source binds to its own directory: __dirname and
- * import.meta.dirname always, plus every constant assigned from
- * fileURLToPath(import.meta.url) through one or more dirname() calls, __dirname
- * or import.meta.dirname. Found by what they are and not by name: each script
- * calls it something else, and a fixed list of names let the others pass unseen.
+ * The names a source binds to its own directory, found by what they are assigned: each
+ * script calls it something else.
  */
 function codeRootNames(src) {
   const names = new Set(['__dirname', 'import.meta.dirname']);
@@ -107,7 +82,6 @@ function codeRootNames(src) {
   return names;
 }
 
-/** Lines that join or resolve a user-layer path onto a code-root name. */
 function userLayerJoins(src) {
   const names = [...codeRootNames(src)].map((n) => n.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&')).join('|');
   const USER_LAYER = new RegExp(
@@ -122,7 +96,6 @@ test('the code-root detector finds the binding whatever it is named', () => {
   assert.equal(flagged("const here = path.dirname(fileURLToPath(import.meta.url));\nconst R = path.resolve(here, 'reports');"), 1);
   assert.equal(flagged("const p = join(__dirname, 'interview-prep/story-bank.md');"), 1);
   assert.equal(flagged("const p = join(import.meta.dirname, 'output');"), 1);
-  // The data root and a system file under the code root are both fine.
   assert.equal(flagged("const DATA_ROOT = getCallbackRoot();\nconst T = join(DATA_ROOT, 'data', 'applications.md');"), 0);
   assert.equal(flagged("const ROOT = dirname(fileURLToPath(import.meta.url));\nconst S = join(ROOT, 'templates/states.yml');"), 0);
   assert.equal(flagged("const ROOT = dirname(fileURLToPath(import.meta.url));\nconst P = join(ROOT, 'config', 'profile.yml');"), 1);
@@ -130,9 +103,6 @@ test('the code-root detector finds the binding whatever it is named', () => {
 });
 
 test('no analysis script derives a data path from its own directory', () => {
-  // The structural half, in the spirit of that fix's check 6. That one greps for a
-  // bare relative string literal; this spelling assigns __dirname to a constant
-  // and joins user-layer paths onto it, which reads as correct and is not.
   const offenders = [];
   const bound = {};
   for (const file of ['engine/calibrate.mjs']) {
@@ -140,8 +110,6 @@ test('no analysis script derives a data path from its own directory', () => {
     bound[file] = [...codeRootNames(src)];
     for (const line of userLayerJoins(src)) offenders.push(`${file}: ${line.trim().slice(0, 80)}`);
   }
-  // Premise: the files that do bind their directory are seen to, under the
-  // names they actually use.
   assert.ok(bound['engine/calibrate.mjs'].includes('CODE_ROOT'), `calibrate.mjs's code root not found: ${bound['engine/calibrate.mjs']}`);
   assert.deepEqual(offenders, [], `user-layer path(s) joined onto the code root:\n${offenders.join('\n')}`);
 });

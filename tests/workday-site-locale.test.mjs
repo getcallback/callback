@@ -1,14 +1,5 @@
-// tests/workday-site-locale.test.mjs — a myworkdaysite.com careers_url that
-// starts with a locale (`/en-US/recruiting/...`) is the same board as the one
-// without it.
-//
-// A Workday board on myworkdaysite.com copied from the browser address bar
-// carries the career site's locale segment: `https://wd5.myworkdaysite.com/en-US/recruiting/guidewire/external`.
-// CAREERS_RE for the myworkdayjobs.com host already allowed that optional
-// segment, SITE_RE for myworkdaysite.com did not — so detect() returned null,
-// resolveProvider() claimed nothing, and fetch() threw "cannot derive CXS
-// endpoint". liveness-api.mjs reads postings under the same prefix and
-// url-key.mjs folds the locale, so the provider was the odd one out.
+// A myworkdaysite.com careers_url with a locale (`/en-US/recruiting/...`), as copied from the browser, is the
+// same board as without.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import workday from '../engine/providers/workday.mjs';

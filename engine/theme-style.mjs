@@ -1,40 +1,25 @@
 #!/usr/bin/env node
 /**
- * theme-style.mjs — presentation settings read from config/profile.yml for the
- * PDF pipeline: dynamic CV/cover-letter theming and CV section order.
- *
- * Users declare a `style:` block in config/profile.yml:
+ * The look and the section order of the CV and the letter, from config/profile.yml: an update writes over the
+ * templates, never over that file. The settings become CSS variables that the templates read with a default,
+ * so a profile without a `style:` block changes nothing.
  *
  *   style:
  *     accent_color:     "#2563eb"
  *     secondary_color:  "#111827"
- *     tag_color:        "#0e7490"   # competency-tag text
- *     tag_bg:           "#ecfeff"   # competency-tag and project-tech fill
- *     tag_border:       "#a5f3fc"   # competency-tag border
+ *     tag_color:        "#0e7490"   # text of a competency tag
+ *     tag_bg:           "#ecfeff"   # fill of a competency tag and of a project's tech line
+ *     tag_border:       "#a5f3fc"
  *     font_family:      "Outfit, Inter, sans-serif"
  *     font_size:        "10pt"
  *     margin:           "0.5in"
  *     job_break_inside: "avoid"
- *
- * These are injected as CSS custom properties into the rendered HTML before it
- * hits the PDF pipeline. The templates read them via `var(--x, <default>)`, so a
- * profile with no `style:` block produces byte-identical output — this only ever
- * *overrides* the template defaults, never changes the baseline.
- *
- * `cv.sections` declares the order the CV's sections render in. Both live here
- * for the same reason: config/profile.yml is a user-layer file, so a setting
- * that lives in it survives an update, while the same
- * customization made in templates/cv-template.html is
- * reverted by every update.
- *
- * Pure + dependency-light (js-yaml only) so it is unit-testable without Playwright.
  */
 import { readFileSync, existsSync } from 'fs';
 import { loadYaml } from './lib/yaml-document.mjs';
 import { getProfilePath } from './path-resolver.mjs';
 
-// Recognized style tokens → the CSS custom property each maps to. Anything not
-// listed here is ignored, so a typo or an unrelated `style:` key is inert.
+// A key that is not here is ignored.
 const STYLE_VAR_MAP = {
   accent_color:     '--accent-color',
   secondary_color:  '--secondary-color',
@@ -44,34 +29,15 @@ const STYLE_VAR_MAP = {
   font_family:      '--font-family',
   font_size:        '--font-size',
   margin:           '--page-margin',
-  // Whether a Work Experience entry may split across a page break.
-  // Each template keeps its OWN current behavior as the default (its :root
-  // token default, or the .job var() fallback where it declares none), so
-  // this is purely additive — no shipped template's default pagination
-  // changes for anyone who does not set this. A break-inside keyword, normally
-  // "avoid" or "auto", same contract as the other tokens. Trade-off worth
-  // knowing: "avoid" cannot help an entry taller than a full page — it still
-  // splits, just after leaving a bottom gap on the page before it.
+  // May a job split across two pages? "avoid" or "auto". An entry longer than a page still splits, after a gap.
   job_break_inside: '--job-break-inside',
-  // Whether a Projects entry may split across a page break. Same opt-in shape
-  // as job_break_inside above, and every shipped template keeps its current
-  // behavior (auto — a project may split) as the default, so this changes
-  // nobody's layout unless they set it.
-  //
-  // What "avoid" buys: `.project-tech { break-before: avoid }` keeps a tech
-  // line attached to its description, and when the break would land there
-  // Chromium satisfies that by moving the description's LAST LINE over too.
-  // A description ending in one short word therefore opens the next page as a
-  // lone word above the tech line, with the project title left behind. Keeping
-  // the whole entry together removes that, at the cost of a bottom gap on the
-  // page before it — and on a CV already near its page budget, that gap can
-  // cost a page. That trade is why this is opt-in rather than a new default.
+  // The same for a project. "avoid" stops the last word of a description from standing alone on the next page: Chromium
+  // moves it there with the tech line. It leaves a gap that can cost a page, so it is not the default.
   project_break_inside: '--project-break-inside',
 };
 
 /**
- * Read the recognized `style:` tokens from a profile file into a
- * { '--css-var': 'value' } map. Missing file / absent block / bad YAML → {}.
+ * {} when the file, the block or the YAML is not usable.
  * @param {string} [profilePath]
  * @returns {Record<string,string>}
  */
@@ -86,9 +52,7 @@ export function readStyleTokens(profilePath = getProfilePath()) {
 }
 
 /**
- * Read the `cv.locked_sections` array from a profile file, folding them into
- * canonical section keys. Missing file or absent/null section → []. File-read,
- * YAML-parse, and type errors propagate so invalid configurations fail loudly.
+ * `cv.locked_sections`. Unlike the other readers it throws on a broken setting: a lock that does nothing must be seen.
  * @param {string} [profilePath]
  * @param {Function} [foldKey] - Optional function to fold keys, defaults to lowercase
  * @returns {string[]}
@@ -118,8 +82,6 @@ export function readLockedSections(profilePath = getProfilePath(), foldKey = (s)
 }
 
 /**
- * Map a parsed `style:` object to { '--css-var': value }, keeping only the
- * recognized string tokens. Exported for tests.
  * @param {unknown} style
  * @returns {Record<string,string>}
  */
@@ -134,13 +96,7 @@ export function styleTokensFrom(style) {
 }
 
 /**
- * Read the declared CV section order from a profile file:
- *
- *   cv:
- *     sections: [skills, education]
- *
- * Missing file / absent block / bad YAML → []. Same defensive contract as
- * readStyleTokens: an unreadable profile must never stop a CV rendering.
+ * `cv.sections: [skills, education]`. A profile that cannot be read gives [], so it never stops a CV.
  * @param {string} [profilePath]
  * @returns {string[]}
  */
@@ -155,10 +111,7 @@ export function readCvSectionOrder(profilePath = getProfilePath()) {
 }
 
 /**
- * Map a parsed `cv:` block to a list of section names. Only the syntax is
- * checked here — whether a name is a real section, and whether this CV even has
- * it, is decided at render time by generate-pdf.mjs, which owns the section
- * vocabulary. Exported for tests.
+ * Whether a name is a real section is decided in generate-pdf.mjs, which has the list.
  * @param {unknown} cv
  * @returns {string[]}
  */
@@ -173,15 +126,7 @@ export function cvSectionOrderFrom(cv) {
 }
 
 /**
- * Read the CV page budget from a profile file:
- *
- *   cv:
- *     max_pages: 1
- *     strict_pages: true
- *
- * Missing file / absent block / bad YAML → {}, same as readCvSectionOrder. A
- * key that is present but unusable comes back in `invalid`, and the caller
- * decides what that means for the document it is rendering.
+ * `cv.max_pages: 1` and `cv.strict_pages: true`. {} when the file cannot be read.
  * @param {string} [profilePath]
  * @returns {{maxPages?: number, strictPages?: boolean, invalid?: {key: string, message: string}[]}}
  */
@@ -196,11 +141,8 @@ export function readCvPageBudget(profilePath = getProfilePath()) {
 }
 
 /**
- * Map a parsed `cv:` block to the page-budget keys it sets. A key that is
- * present but unusable is reported in `invalid` instead of being guessed at:
- * a typo in a stated budget must not quietly become the 2-page default. An
- * empty key (`max_pages:`, which parses as null) reads as unset. A quoted
- * whole number ("1") is accepted, since YAML users quote values by habit.
+ * A value that cannot be used is named in `invalid`, so a typo does not quietly become the default of 2 pages.
+ * An empty key counts as not set, and "1" in quotes as a number.
  * @param {unknown} cv
  * @returns {{maxPages?: number, strictPages?: boolean, invalid?: {key: string, message: string}[]}}
  */
@@ -224,23 +166,15 @@ function cvPageBudgetFrom(cv) {
 }
 
 /**
- * Build a `<style>` block declaring the custom properties on :root, or '' when
- * there is nothing to declare. Values containing CSS/HTML control characters
- * (`; { } < >`) are dropped — a custom-property value cannot legitimately contain
- * them, and allowing them would let a profile break out of the rule or the tag.
+ * A value with `; { } < >` is dropped: it could end the rule or the tag. '' when nothing is left.
  * @param {Record<string,string>} tokens
  * @returns {string}
  */
 export function buildThemeStyleBlock(tokens) {
   const entries = Object.entries(tokens || {})
     .filter(([, v]) => typeof v === 'string' && v.trim() && !/[;{}<>]/.test(v));
-  // --font-family always resolves (every template defines it on :root), so a
-  // template rule cannot tell the user's font from its own Latin default by
-  // reading it. --font-family-override exists only when the profile set
-  // font_family, so a script block whose default must stay its own curated
-  // stack (Arabic: Segoe UI / Tahoma, which the Latin default would otherwise
-  // displace for Arabic glyphs) can still let the profile font lead:
-  // `var(--font-family-override, 'Segoe UI'), 'Segoe UI', Tahoma, ...`.
+  // Every template defines --font-family, so a rule cannot see from it whether the person chose a font. This second name
+  // exists only then: the Arabic rule keeps its own fonts and still lets the chosen one lead.
   const font = entries.find(([cssVar]) => cssVar === '--font-family');
   if (font) entries.push(['--font-family-override', font[1]]);
   const decls = entries
@@ -251,10 +185,7 @@ export function buildThemeStyleBlock(tokens) {
 }
 
 /**
- * Inject the theme block into an HTML string so it overrides the template's own
- * :root defaults (later declaration wins for custom properties). Inserted just
- * before </head>, or prepended when there is no head. A no-op when there are no
- * tokens, so callers can pass it unconditionally.
+ * Before </head>, after the :root of the template, because the later declaration wins.
  * @param {string} html
  * @param {Record<string,string>} tokens
  * @returns {string}
@@ -262,13 +193,7 @@ export function buildThemeStyleBlock(tokens) {
 export function injectThemeStyle(html, tokens) {
   const block = buildThemeStyleBlock(tokens);
   if (!block) return html;
-  // Replacer FUNCTION, not a string: `block` carries values straight from the
-  // user's config/profile.yml `style:` block, and a string replacement argument
-  // is scanned by JS for $-patterns. A font_family of `A$'B` makes `$'` mean
-  // "everything after the match", splicing the entire document body INTO the
-  // <head> inside the style element — silently, with a valid-looking exit 0.
-  // The sanitizer drops `; { } < >` but has no reason to drop `$`, which is
-  // legal in a CSS value. Same class as an earlier change fixed in the CV builders.
+  // A function, not a string: in a string replacement a `$'` in a font name would paste the rest of the page in here.
   if (/<\/head>/i.test(html)) return html.replace(/<\/head>/i, () => `${block}\n</head>`);
   return `${block}\n${html}`;
 }
