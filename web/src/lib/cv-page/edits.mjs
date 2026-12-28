@@ -101,6 +101,9 @@ export function lineSaying(cv, quote) {
   return best?.score >= 0.6 ? best.path : null;
 }
 
+/** Whether a need stands only in a list of words there. That a tool is named proves no work with it. @param {string | null} path what `lineSaying` found */
+export const onlyListed = (path) => /^(?:skills|competencies)\./.test(path ?? "");
+
 const asDates = (text) => plain(text).toLowerCase().replace(/[–—]/g, "-").replace(/\s+/g, "");
 /** What proves a need when no line of `linesOf` says it, because it cannot be edited: when they worked ("4+ years"), or what they studied. @param {Cv} cv @returns {"dates" | "studies" | null} */
 export function byFacts(cv, quote) {

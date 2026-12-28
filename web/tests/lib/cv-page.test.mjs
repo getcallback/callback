@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { addAfter, byFacts, joinWithPrevious, lineSaying, moveItem, removeItem, splitBullet, withEdits } from "../../src/lib/cv-page/edits.mjs";
+import { addAfter, byFacts, joinWithPrevious, lineSaying, moveItem, onlyListed, removeItem, splitBullet, withEdits } from "../../src/lib/cv-page/edits.mjs";
 import { historyOf, namedIn, putOnPage, standing } from "../../src/lib/cv-page/left-out.mjs";
 import { orderOf, paperHtml, paperText, runsOf, splitLine, toHtml, toMarkdown, toggleBold } from "../../src/lib/cv-page/paper.mjs";
 import { inWords } from "../../src/lib/cv-page/problems.mjs";
@@ -131,6 +131,7 @@ test("a need stays with its line while the line is edited, and loses it when the
   assert.equal(lineSaying(edited, proof), "experience.0.bullets.1");
   assert.equal(lineSaying(removeItem(edited, "experience.0.bullets.1"), proof), null);
   assert.deepEqual(["Mar 2023 – Present; Aug 2020 - Feb 2023", "Jan 2019 - Present", null, "BSc in Physics, Pune University"].map((quote) => byFacts(CV, quote)), ["dates", null, null, "studies"], "how long they worked is on the page as dates");
+  assert.deepEqual([CV.skills[0].items, CV.experience[0].bullets[0]].map((quote) => onlyListed(lineSaying(CV, quote))), [true, false], "a tool in the list of skills proves no work with it");
 });
 
 const HISTORY = `# Asha\n\n## Work Experience\n\n### Lumen & Co -- India\n\n**Senior Engineer**\nMar 2023 - Present\n\n- Shipped Redact, a tool that hides rider names in 12 languages.\n\n### Lumen & Co -- India\n\n**Engineer**\nAug 2020 - Feb 2023\n\n- Moved 40 dashboards to one warehouse.\n\n## Projects\n\n- **Glider: Tiny Planner** (2025) -- Plans a week in 3 taps. [Link](https://example.com/g)\n\n## Certifications\n\n- Cloud Basics [Link](https://example.com/c)\n\n## Skills\n\n- **Agents:** MCP, Memory, Planning\n`;
