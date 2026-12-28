@@ -892,6 +892,29 @@ test('the pay they named in the interview is kept for the pay page, and never wh
   assert.equal(await after('They asked about queues.', null, true, plus(day, 1)), '€58,000', 'a later talk without a figure changes nothing');
 });
 
+test('what people report of interviews at this company is offered once, and the turn keeps the report and its page', async (t) => {
+  const root = rootWith(t);
+  tracked(root, 'Interview');
+  const [failing, long] = [{ fact: 'They ask about a search that failed in production.', source: 'https://notes.example/a' }, { fact: 'Four rounds over two weeks.', source: 'https://notes.example/b' }];
+  saveKit('7', { company: 'Lumen Labs', title: 'Engineer', research: { interviews: [failing, long] } }, root);
+  const { id } = startPractice({ round: 'behaviour', n: '7' }, root);
+  const think = (question, real, look) => thinkOfQuestion(id, root, async (options) => { look(options); return { question, follow_up: false, tests: 't', real }; });
+  await think('Tell me about a search of yours that failed in production.', 1, ({ system, schema, check }) => {
+    assert.match(system, /<reports_of_real_interviews_here>\n1\. They ask about a search that failed in production\.\n2\. Four rounds over two weeks\.\n</);
+    assert.ok(schema.required.includes('real'));
+    assert.match(check({ question: 'Who are you?', follow_up: false, tests: 't', real: 3 }), /the list goes from 1 to 2/);
+  });
+  assert.deepEqual(loadSession(id, root).turns[0].real, { question: failing.fact, url: failing.source });
+  await saveAnswer(id, { text: 'it was fine' }, root);
+  await think('What broke last year?', null, ({ system }) => assert.match(system, /<reports_of_real_interviews_here>\n1\. Four rounds over two weeks\.\n</));
+  assert.equal(loadSession(id, root).next.real, null);
+  saveKit('7', { research: null }, root);
+  await think('What did you do next?', null, ({ system, schema }) => { // nobody has reported anything
+    assert.doesNotMatch(system, /reports_of_real_interviews_here>/);
+    assert.ok(!schema.required.includes('real'));
+  });
+});
+
 test('a question from a real interview is offered once, and the turn keeps who reported it', async (t) => {
   const root = rootWith(t);
   const url = 'https://notes.example/a';

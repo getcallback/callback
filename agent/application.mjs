@@ -11,7 +11,7 @@ import { toWriters } from './before.mjs';
 import { formQuestions } from './form.mjs';
 import { bannedPhrase, employerLinks, flat, leakedPay, plainPauses, problems, repeatedRun, within } from './grounding.mjs';
 import { pageText } from './cv-text.mjs';
-import { allKits, openAnswers, readJson, sameQuestion, saveKit } from './kits.mjs';
+import { allKits, cvOf, openAnswers, sameQuestion, saveKit } from './kits.mjs';
 import { asksFigure } from '../web/src/lib/apply/told-once.mjs';
 import { choiceWithoutProof, claimsWithoutProof } from './letter.mjs';
 import { marketRules } from './market.mjs';
@@ -172,7 +172,7 @@ async function asSaved(answers, questions, { evaluation, company, said }, about)
  * @param {{ kit: object, post: string, questions: { question: string, options: string[], maxLength?: number }[] }} input
  */
 export async function writeAnswers({ kit, post, questions, ask = askClaude }) {
-  const page = kit.cv ? pageText(readJson(path.join(getCallbackRoot(), kit.cv.json))) : '';
+  const page = pageText(cvOf(kit));
   const about = aboutThem();
   const facts = theirWords(about);
   const used = alreadyUsed(kit);

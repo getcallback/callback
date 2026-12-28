@@ -277,7 +277,7 @@ try {
               } else if (err.code !== 'EEXIST') throw err;
             }
           } finally {
-            rmSync(stagingDir, { recursive: true, force: true });
+            rmSync(stagingDir, { recursive: true, force: true, maxRetries: 5 });
           }
         } else {
           copyFileSync(cvResolvedPath, cvDestPath);

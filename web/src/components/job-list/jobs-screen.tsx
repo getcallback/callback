@@ -57,7 +57,7 @@ function flagOf({ closing, note, trust }: JobRow, mine: string | null) {
 /** All the jobs, as this window last had them, so that Back finds the list whole. */
 let kept: JobRow[] | null = null;
 
-export function JobsScreen({ start, cities, country, looked: lastLook, signed }: { start: Jobs; cities: City[]; country: string; looked: Looked | null; /** The company they signed with, or stay at: the search rests. */ signed: { n: string; company: string; keeps: boolean } | null }) {
+export function JobsScreen({ start, cities, country, looked: lastLook, signed, alerts }: { start: Jobs; cities: City[]; country: string; looked: Looked | null; /** They gave me a job alert in the last 30 days. */ alerts: boolean; /** The company they signed with, or stay at: the search rests. */ signed: { n: string; company: string; keeps: boolean } | null }) {
   const [rows, setRows] = useState(start.whole ? start.rows : kept ?? start.rows);
   const [whole, setWhole] = useState(start.whole || kept !== null);
   useEffect(() => { if (whole) kept = rows; }, [rows, whole]);
@@ -259,6 +259,7 @@ export function JobsScreen({ start, cities, country, looked: lastLook, signed }:
           </span>
         </div>
         {signed ? <div className="mt-3"><Looking {...signed} /></div> : <LookLine looking={looking} looked={looked} problem={noLook} />}
+        {alerts && <Link href="/jobs/alerts" className="link-alone text-xs">What I found in your job alerts</Link>}
         {short && !whole && <Note kind="problem" title="I could not load all of your jobs." action={<Button size="sm" variant="secondary" onClick={() => { setShort(false); void reload(); }}>Try again</Button>} className="mt-3" />}
         {usual !== "best" && view === usual && <p className="mt-3 text-pretty text-sm">I have no good match for you yet. These come closest, and each one says why it may not fit.</p>}
         {rows.length > 0 && <>{many && <Search aria-label="Search these jobs" placeholder="Search title, company or place" value={query} onChange={(e) => change({ ...here, q: e.target.value, job: null })} className="mt-3" />}

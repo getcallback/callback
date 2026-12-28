@@ -13,29 +13,31 @@ test('the list is made once, and again as soon as any file it is made from chang
   const root = fs.mkdtempSync(path.join(tmpdir(), 'callback-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   await makeDemo(root, { pdfs: false });
+  const now = new Date(); // one time for all of it, or a quarter of an hour that ends meanwhile makes the list again
+  const jobs = (at = now) => loadJobs(root, { now: at });
   const asked = new Set();
   for (const name of ['readFileSync', 'existsSync']) {
     const real = fs[name];
     t.mock.method(fs, name, (file, ...rest) => { if (String(file).startsWith(root)) asked.add(String(file)); return real(file, ...rest); });
   }
   syncBuiltinESMExports();
-  const list = loadJobs(root);
+  const list = jobs();
   t.mock.restoreAll();
   syncBuiltinESMExports();
 
-  assert.equal(loadJobs(root), list, 'nothing changed');
+  assert.equal(jobs(), list, 'nothing changed');
   assert.ok(asked.size > 20, [...asked].join('\n'));
   for (const file of asked) {
-    const before = loadJobs(root);
+    const before = jobs();
     if (fs.existsSync(file)) writeWhole(file, `${fs.readFileSync(file, 'utf8')}\n`);
     else writeWhole(file, file.endsWith('.json') ? '[]' : '');
-    assert.notEqual(loadJobs(root), before, `a change in ${path.relative(root, file)} is not seen`);
+    assert.notEqual(jobs(), before, `a change in ${path.relative(root, file)} is not seen`);
   }
 
-  const [{ id }] = loadJobs(root).filter(({ said, state }) => !said && state === 'read');
+  const [{ id }] = jobs().filter(({ said, state }) => !said && state === 'read');
   saveNote(id, { said: 'fake', said_of: loadReads(root).get(id).url }, root);
-  assert.equal(loadJobs(root).find((job) => job.ids.includes(id)).said, 'fake');
-  const later = new Date(Date.now() + 3 * 86_400_000);
-  assert.equal(loadJobs(root, { now: later }).find((job) => job.ids.includes(id)).ageDays, loadJobs(root).find((job) => job.ids.includes(id)).ageDays + 3, 'an age is from now');
-  assert.throws(() => { loadJobs(root)[0].score = 5; }, TypeError, 'one caller cannot change the list of the others');
+  assert.equal(jobs().find((job) => job.ids.includes(id)).said, 'fake');
+  const later = new Date(now.getTime() + 3 * 86_400_000);
+  assert.equal(jobs(later).find((job) => job.ids.includes(id)).ageDays, jobs().find((job) => job.ids.includes(id)).ageDays + 3, 'an age is from now');
+  assert.throws(() => { jobs()[0].score = 5; }, TypeError, 'one caller cannot change the list of the others');
 });
