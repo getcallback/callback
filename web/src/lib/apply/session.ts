@@ -15,6 +15,7 @@ import { assertSafeApplyUrl, installApplyEgressGuard, isUnsafeApplyUrlError, isB
 import { rootFile } from "../core/code-root.mjs";
 import { unsupportedInAppAts } from "./unsupported-ats.mjs";
 import { readHandoffHosts } from "./handoff-hosts.mjs";
+import { markSessionHandedOff, shouldPruneSession } from "./session-retention.mjs";
 
 type ApplyLaunch = { headless?: boolean; channel?: string; args?: string[] };
 
@@ -162,7 +163,7 @@ async function enrichFromAts(url: string, fields: ApplyField[]): Promise<void> {
 
 // handoffHosts: the apply.handoff_hosts list read when the session opened, kept
 // so the streamed drive refuses those hosts with the same list (refusedDestination).
-type Session = { id: string; url: string; title: string; fields: ApplyField[]; context: BrowserContext; page: Page; frame: Frame; createdAt: number; written?: Map<string, string>; handoffHosts?: string[] };
+type Session = { id: string; url: string; title: string; fields: ApplyField[]; context: BrowserContext; page: Page; frame: Frame; createdAt: number; handedOff?: boolean; written?: Map<string, string>; handoffHosts?: string[] };
 
 declare global {
   // eslint-disable-next-line no-var
@@ -211,7 +212,7 @@ function scheduleIdleClose() {
 
 function prune() {
   const now = Date.now();
-  for (const [id, s] of SESSIONS) if (now - s.createdAt > 15 * 60_000) void closeSession(id);
+  for (const [id, s] of SESSIONS) if (shouldPruneSession(s, now)) void closeSession(id);
 }
 
 /** Bounded scroll pass to trigger lazy/virtualized forms that only render their
@@ -692,4 +693,5 @@ export async function handoffSession(id: string): Promise<void> {
     }
     await s.page.bringToFront().catch(() => {});
   });
+  markSessionHandedOff(s);
 }
