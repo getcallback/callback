@@ -524,13 +524,14 @@ export function debriefReal(id, root, ask = askClaude, start = startWorker) {
     const { sent, job } = paperOf(session, root);
     const known = given([session.told], root);
     const backed = `${known}\n${sent.join('\n')}`;
-    const own = [...sentences(theirPart(session.told)), ...historyLines(given(sent, root))];
+    const said = [...sentences(theirPart(session.told)), ...historyLines(given(sent, root))];
+    const ownFor = (made) => [...said, ...(made.promised ?? []).map(({ what }) => `I promised to ${what}`)];
     const debrief = await ask({
       task: 'interview', schema: REAL, exact: [...COPIED, 'pay'], system: coach('real', session, root),
       prompt: `${session.round ? `The round: ${ROUNDS[session.round].name}. ` : ''}It was on ${WEEKDAY.format(new Date(`${session.date}T12:00`))} ${session.date}. What they told you:\n\n<notes>\n${session.told}\n</notes>`,
-      check: (made, attempt) => checkReal(made, { told: session.told, date: session.date, sources: `${proven(root)} ${session.told} ${openFigures(session, root)}`, given: known, backed, own, job, forbidden: forbiddenPhrases(root) }, attempt) ?? problems(...made.questions.map((q) => givesAway(says(q.better), session.told, root, onPay(session, q.question)))),
+      check: (made, attempt) => checkReal(made, { told: session.told, date: session.date, sources: `${proven(root)} ${session.told} ${openFigures(session, root)}`, given: known, backed, own: ownFor(made), job, forbidden: forbiddenPhrases(root) }, attempt) ?? problems(...made.questions.map((q) => givesAway(says(q.better), session.told, root, onPay(session, q.question)))),
     });
-    const thank_you = debrief.thank_you?.map((point) => onlyTheirs(point, own));
+    const thank_you = debrief.thank_you?.map((point) => onlyTheirs(point, ownFor(debrief)));
     if (session.job.n && await keepReview(session.job.n, { on: session.date, hear_by: debrief.hear_by, thank_you, pay: debrief.pay && theirAsk(debrief.pay, session.told) ? debrief.pay : null, promised: debrief.promised }, root)) start(root);
     return () => ({ debrief: { ...debrief, thank_you, questions: debrief.questions.map((q) => ({ ...q, better: q.build || !q.better ? null : spoken(q.better, { given: backed, question: q.question, job }) })), new_story: onlyTold(debrief.new_story, known) } });
   }, root);

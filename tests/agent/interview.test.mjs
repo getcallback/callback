@@ -860,8 +860,10 @@ test('what the interviewer hoped to hear is not put in their mouth, and nerves a
     assert.deepEqual(loadKit('7', root).review.thank_you, [right, 'Put right the answer about flaky tests: [what is true of you, in your own words].'], 'the last try can still have it');
   }
   const { id } = startReal({ n: '7', company: '', date: day, told: told('she frowned') }, root);
+  const link = 'Include the link to the map, because you promised to send it.';
   await debriefReal(id, root, async ({ check }) => {
     assert.match(check(debrief([], '[the pay you want].', 'I was nervous when you asked.'), 1), /tells the employer about nerves/);
+    assert.deepEqual([[], [{ what: 'Send Ana the link to the map', by: null }]].map((promised) => check({ ...debrief([link], '[the pay you want].'), promised }, 0) === null), [false, true], 'what they promised is theirs');
     assert.equal(check(debrief([], '[the pay you want].'), 1), null);
     return debrief([], '[the pay you want].');
   });
