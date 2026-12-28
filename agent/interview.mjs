@@ -419,7 +419,7 @@ export function editStory({ title, part, text: value }, root) {
   const text = old?.end - old?.at > 1 && readsBack(given) ? given : oneLine(given);
   const [from, many] = old ? [block.line + old.at, old.end - old.at] : [block.line, 0];
   // A comment or code between their lines is on no screen, so it stays, under the new text.
-  const hidden = lines.slice(from, from + many).flatMap((line, i) => (shown[old.at + i].trim() ? line.match(/<!--.*?(?:-->|$)/g) ?? [] : [line]));
+  const hidden = lines.slice(from, from + many).flatMap((line, i) => (shown[old.at + i].trim() ? line.match(/<!--[^]*?(?:-->|$)/g) ?? [] : [line]));
   const end = lines[block.line - 1].endsWith('\r') ? '\r' : '';
   lines.splice(from, many, ...`${old?.label ?? `**${STORY_FIELDS[part][0]}:**`} ${text}`.split('\n').map((line) => line + end), ...(hidden.some((line) => line.trim()) ? hidden : []));
   writeStories(lines.join('\n'), root);
