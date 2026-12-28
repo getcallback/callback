@@ -26,7 +26,7 @@ test("an offer with shares lists what it does not say, and nothing that has no s
 
 test("the first day stands beside the others with whether they can make it", () => {
   const entry = (leaving, over) => ({ n: "1", answer_by: null, score: null, offer: { not_written: 0, figures: figures({ start_on: "2027-04-01", leaving }) }, ...over });
-  const day = (...entries) => offerRows(entries).find(({ name }) => name === "Your first day")?.cells.map(({ main, notes }) => [main.replace(/ \d{4}$/, ""), ...notes].join(". "));
+  const day = (...entries) => offerRows(entries).find(({ name }) => name === "Your first day")?.cells.map(({ main, notes }) => [main, ...notes].join(". ").replace(/ \d{4}\b/g, "")); // a day far from today has its year
   assert.deepEqual(day(entry({ mine: 90, last_day: "2027-04-30", resign_by: null, short_by: 30 }), entry({ mine: 30, last_day: "2027-02-05", resign_by: "2027-03-01", short_by: 0 }), entry(null), entry(null, { keeps: true })), [
     "1 April. You cannot make it. If you resign today, your last day is 30 April, 29 days after it",
     "1 April. You can make it if you resign by 1 March", "1 April", "You work there already. What they offer starts on 1 April",
