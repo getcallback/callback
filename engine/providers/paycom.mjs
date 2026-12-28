@@ -1,25 +1,16 @@
 // @ts-check
 /** @typedef {import('./_types.js').Provider} Provider */
 
-// Paycom provider — single-company ATS adapter for `tracked_companies:`.
-// Public, no-auth JSON API reached in two steps:
+// Paycom, the board of one employer. No sign-in, but two requests:
 //   1. GET https://www.paycomonline.net/v4/ats/web.php/portal/<clientKey>/career-page
-//      The HTML embeds a short-lived anonymous JWT (issued to every page load)
-//      and the tenant's `atsPortalMantleServiceUrl`.
-//   2. POST <serviceUrl>api/ats/job-posting-previews/search
-//      headers: Authorization: <jwt>, Content-Type: application/json
-//      body:    { skip, take, filtersForQuery: {…empty filters…} }
-//      → { jobPostingPreviews: [{ jobId, jobTitle, locations, description,
-//           postedOn, positionType, remoteType, isHotJob }], jobPostingPreviewsCount }
+//      The page holds a short-lived token that every visitor gets, and `atsPortalMantleServiceUrl`.
+//   2. POST <serviceUrl>api/ats/job-posting-previews/search   headers: Authorization: <token>
+//      { skip, take, filtersForQuery }
+//      { jobPostingPreviews: [{ jobId, jobTitle, locations, description, postedOn, positionType, remoteType, isHotJob }],
+//        jobPostingPreviewsCount }
+// `description` is cut short and `postedOn` comes empty, so neither is used.
 //
-// No login is involved: the token is minted client-side for any visitor, which
-// is the only reason for the two steps. Verified live 2026-11 on two tenants.
-// `description` in the preview is a truncated teaser, so it is not used, and
-// `postedOn` came back empty on every posting seen, so no date is read.
-//
-// Auto-detects from careers_url on host `www.paycomonline.net` when the path
-// carries a `/portal/<clientKey>/` segment. An entry can also set
-// `provider: paycom` with `client_key`.
+// An entry has a careers_url with /portal/<clientKey>/ in it, or `provider: paycom` with `client_key`.
 
 import { safeEncodeURIComponent } from './_safe-url.mjs';
 import { markTruncated } from '../lib/board-truncation.mjs';
@@ -27,14 +18,13 @@ import { markTruncated } from '../lib/board-truncation.mjs';
 const PAYCOM_HOST = 'www.paycomonline.net';
 const PAYCOM_ORIGIN = `https://${PAYCOM_HOST}`;
 
-// Client keys seen live are 32 hex chars. Anything else is refused rather than
-// interpolated into a URL, which also keeps a lone surrogate out.
+// The keys are 32 hex characters. Anything else is refused, because the key goes into an address.
 const CLIENT_KEY_RE = /^[0-9A-Fa-f]{16,64}$/;
 
-// One search request; the API takes skip/take, and no tenant seen comes near it.
+// Only one page is read. A board with more is reported as cut.
 const PAGE_SIZE = 200;
 
-/** Client key from `client_key` or the careers_url path. @returns {string|null} */
+/** @returns {string|null} */
 export function resolvePaycomClientKey(entry) {
   let key = typeof entry?.client_key === 'string' ? entry.client_key : '';
   if (!key) {
@@ -53,9 +43,7 @@ export function resolvePaycomClientKey(entry) {
 const careerPageUrl = (key) => `${PAYCOM_ORIGIN}/v4/ats/web.php/portal/${key}/career-page`;
 
 /**
- * Pull the anonymous JWT and the mantle service URL out of the career-page HTML.
- * The values are JSON-escaped in the page (`\/`), so backslashes are stripped
- * before matching. Exported for unit tests.
+ * The page writes its values as JSON (`\/`), so the backslashes go first.
  * @returns {{jwt: string, serviceUrl: string}|null}
  */
 export function extractPaycomSession(html) {
@@ -96,7 +84,7 @@ export default {
     const session = extractPaycomSession(html);
     if (!session) throw new Error(`paycom: no anonymous token or service url in the career page for ${entry.name}`);
 
-    // The service URL comes from the page: keep it on paycomonline.net.
+    // This address comes from the page, and the token goes to it.
     let svcHost;
     try { svcHost = new URL(session.serviceUrl).hostname; } catch { throw new Error('paycom: bad service url'); }
     if (!svcHost.endsWith('.paycomonline.net')) throw new Error(`paycom: untrusted service host ${svcHost}`);
@@ -132,11 +120,9 @@ function paycomListingIdentity(clientKey, jobId) {
 }
 
 /**
- * Map job-posting previews to Job[]. Exported for unit tests.
- *
- * @param {any} payload parsed JSON body of the search endpoint
- * @param {string} clientKey tenant client key, already checked against CLIENT_KEY_RE
- * @param {string} companyName value written into job.company
+ * @param {any} payload
+ * @param {string} clientKey already checked against CLIENT_KEY_RE
+ * @param {string} companyName
  */
 export function parsePaycom(payload, clientKey, companyName) {
   const previews = payload && Array.isArray(payload.jobPostingPreviews) ? payload.jobPostingPreviews : null;

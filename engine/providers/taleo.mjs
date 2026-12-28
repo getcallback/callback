@@ -1,8 +1,6 @@
-// Taleo Enterprise Edition single-company adapter for `tracked_companies:`.
-// Users point it at the canonical public section URL
-// `https://<tenant>.taleo.net/careersection/<section>/jobsearch.ftl`; the
-// provider fetches that shell first, then replays its anonymous
-// `POST /careersection/rest/jobboard/searchjobs` request.
+// Taleo Enterprise Edition, the board of one employer at https://<tenant>.taleo.net/careersection/<section>/jobsearch.ftl.
+// That page gives the portal number and the names of the columns. The jobs come from the request the page itself makes,
+// without a sign-in: POST /careersection/rest/jobboard/searchjobs.
 // @ts-check
 /** @typedef {import('./_types.js').Provider} Provider */
 
@@ -59,13 +57,7 @@ function resolveBoard(entry) {
   return null;
 }
 
-/**
- * Taleo's location column sometimes carries the raw JSON-encoded array the
- * UI groups multi-location postings from (e.g. `["AB-Calgary"]` or
- * `["AB-Calgary","AB-Edmonton"]`) instead of plain text. Detect that shape
- * and join it into readable text; anything else (including a genuinely
- * plain string) passes through unchanged.
- */
+/** Some boards give the places as JSON in a text: `["AB-Calgary","AB-Edmonton"]`. */
 function parseLocationField(value) {
   if (typeof value === 'string') {
     const trimmed = value.trim();
@@ -207,7 +199,6 @@ function findJobPosting(node) {
   return null;
 }
 
-/** Extract the public JobPosting description embedded in Taleo detail HTML. */
 export function parseTaleoDetail(html) {
   if (typeof html !== 'string') return '';
   for (const match of html.matchAll(/<script\b[^>]*type\s*=\s*["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi)) {
@@ -282,18 +273,11 @@ export default {
       const total = rawTotal == null || (typeof rawTotal === 'string' && !rawTotal.trim())
         ? Number.NaN
         : Number(rawTotal);
-      // Terminate once nothing came back, or once we have accumulated at least
-      // as many rows as the source's own reported total. A page returning
-      // fewer rows than the assumed/reported pageSize is NOT a reliable
-      // end-of-results signal — some Taleo boards return uneven page sizes
-      // (e.g. 14 rows on page 1, 16 on page 2) — so that is deliberately not
-      // a termination condition here. The `maxPages` loop bound above is the
-      // safety net when `total` is missing or not a usable number.
+      // A short page is not the end: some boards give 14 rows and then 16. Without a usable total only max_pages ends the walk.
       if (!rawCount || (Number.isFinite(total) && all.length >= total)) break;
     }
 
-    // Health probes are deliberately list-only. Normal scans enrich a bounded
-    // prefix so a very large board cannot trigger an unbounded request fanout.
+    // Not in a probe, and only a limited number, so that a large board does not mean a request for every job.
     if (entry.fetchDetails === true && !probing) {
       const jobs = all.slice(0, detailLimit(entry));
       for (let i = 0; i < jobs.length; i++) {
@@ -303,7 +287,7 @@ export default {
           const description = parseTaleoDetail(detailHtml);
           if (description) jobs[i].description = description;
         } catch {
-          // Detail enrichment is best-effort. Keep the parsed listing row.
+          // The row from the list stays as it is.
         }
       }
     }

@@ -5,36 +5,21 @@ import { countryNameFromIso } from './_country.mjs';
 import { safeEncodeURIComponent } from './_safe-url.mjs';
 import { toEpochMs } from './_dates.mjs';
 
-// Taleez provider — single-company ATS adapter for `tracked_companies:`.
-// Taleez is a French ATS used mostly by French startups and SMEs. Each
-// customer gets a careers site at `https://<tenant>.taleez.com`, and that
-// site's front-end reads its whole configuration, open jobs included, from
-// one public JSON endpoint on the same host: `/api/careez`. No login, no
-// pagination: the `jobs` array is the complete list of published postings.
-//
-// Observed live (2026-11-13): animalis.taleez.com served 42 jobs in one
-// response, liberty-rider.taleez.com 1, diabeloop.taleez.com 0 (an empty
-// `jobs: []` on a live site). A tenant that no longer exists answers 404.
-//
-// Each posting's public page is `https://taleez.com/apply/<slug>`, on the
-// vendor's main domain rather than the tenant's: that is the URL the careers
-// site links to, and it serves a schema.org JobPosting. It is built from the
-// payload's `slug`, never fetched here (the scanner stays zero-token).
-//
-// Auto-detects from careers_url `https://<tenant>.taleez.com[/...]`. Tenants
-// are subdomains, so the SSRF guard is an anchored regex on the full hostname
-// (same approach as breezy), minus the vendor's own subdomains.
+// Taleez, the board of one employer at https://<tenant>.taleez.com. No sign-in.
+//   GET https://<tenant>.taleez.com/api/careez, the configuration of the site with every open job in it:
+//   { name, url, …, jobs: [{ id, label, slug, contract, lang, remote, creationDate, publishDate,
+//     location: { city, region, country, … } }] }
+// `jobs: []` is a site without open jobs. A tenant that is gone answers 404.
+// A posting is at https://taleez.com/apply/<slug>, not on the tenant's host.
 
 const TALEEZ_HOST_RE = /^([a-z0-9][a-z0-9-]*)\.taleez\.com$/;
 
-// The vendor's own subdomains, all seen in taleez.com's certificate
-// transparency log (crt.sh, 2026-11-13): never a customer careers site.
+// Taleez's own, never an employer.
 const RESERVED_SUBDOMAINS = new Set(['www', 'app', 'api', 'blog', 'files', 'static', 'help', 'aide', 'status']);
 
 const APPLY_BASE = 'https://taleez.com/apply/';
 
 /**
- * The tenant subdomain of a Taleez careers-site hostname, or null.
  * @param {string} hostname
  * @returns {string | null}
  */
@@ -45,8 +30,6 @@ function tenantOf(hostname) {
 }
 
 /**
- * Resolve the tenant from an entry: an explicit `api:` URL wins, else
- * `careers_url`. Only the hostname is read; the input path is discarded.
  * @param {import('./_types.js').PortalEntry} entry
  * @returns {string | null}
  */
@@ -80,22 +63,16 @@ export default {
   },
 
   async fetch(entry, ctx) {
-    // The host check runs before any request: an entry that does not resolve
-    // to a <tenant>.taleez.com careers site never reaches the network.
     const tenant = resolveTenant(entry);
     if (!tenant) {
       throw new Error(`taleez: cannot derive a <tenant>.taleez.com careers site for ${entry?.name}`);
     }
-    // redirect:'error' keeps the request pinned to the tenant host (SSRF).
     const json = await ctx.fetchJson(apiUrlFor(tenant), { redirect: 'error' });
     return parseTaleezResponse(json, entry.name, tenant);
   },
 };
 
 /**
- * `listingIdentity` for a Taleez posting: the tenant subdomain is the board,
- * the payload's integer `id` the posting. Omitted when the id is not a
- * positive safe integer.
  * @param {string} tenant
  * @param {unknown} id
  */
@@ -106,9 +83,7 @@ export function taleezListingIdentity(tenant, id) {
 }
 
 /**
- * "City, Region, Country" from a Taleez location object. The country comes
- * as an ISO code ("FR") and is spelled out, so a location_filter written as
- * "France" can match it.
+ * The country comes as a code ("FR") and is written out, so that a filter for "France" finds it.
  * @param {any} loc
  */
 function formatLocation(loc) {
@@ -122,22 +97,8 @@ function formatLocation(loc) {
 }
 
 /**
- * Parse a `<tenant>.taleez.com/api/careez` response. Exported for unit tests.
- *
- * The site object carries the posting list as `jobs`:
- *   { name, url, ..., jobs: [{ id, label, slug, contract, lang, remote,
- *     publishDate, location: { city, region, country, ... } }] }
- *
- * - `jobs: []` is a live site with no open posting → [].
- * - Any body without a `jobs` array is not the documented shape → throw,
- *   naming the keys (or the type) received.
- * - A row without a usable `label` or `slug` is dropped, not fatal.
- * - `remote: true` appends "Remote" to the location string (as breezy does
- *   for `is_remote`); `workplaceType` is not set from it.
- * - postedAt is `creationDate`, falling back to `publishDate`. Taleez bumps
- *   `publishDate` every time a posting is re-published (observed live: 10 of
- *   42 postings on one board more than a day apart, the widest 377 days),
- *   while the posting page's own JSON-LD `datePosted` is `creationDate`.
+ * The date is `creationDate`: `publishDate` moves every time a job is published again. Without a `jobs` list it throws, so
+ * that a changed API does not read as an empty board.
  *
  * @param {any} json
  * @param {string} companyName

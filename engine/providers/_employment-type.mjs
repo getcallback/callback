@@ -1,69 +1,37 @@
 // @ts-check
-// Shared employment-type normalization: one reading of the many ways a source
-// says "contract" or "part-time" ("Contractor", "PartTime", "Full-Time",
-// "freelance", "Fixed-Term") for every provider that exposes the field. Files
-// prefixed with _ are never loaded as providers (see _registry.mjs).
-//
-// The values follow schema.org/JobPosting `employmentType` (FULL_TIME,
-// PART_TIME, CONTRACTOR, TEMPORARY, INTERN), lower-cased and with the two
-// nouns spelled as the arrangement rather than the person:
-//
-//   full_time | part_time | contract | temporary | internship
-//
-// Anything else a source can say (Himalayas' "Volunteer" and "Other",
-// Remotive's "other", Lever's "Permanent", which states the term but not the
-// hours) has no value here: the normalizer returns undefined and the provider
-// leaves `employmentType` off the Job, the same "the source did not say" a
-// posting with no field at all gets. A guess would be worse than a gap.
+// One reading of the many words for a kind of employment ("Contractor", "PartTime", "freelance", "Fixed-Term").
+// The values are those of schema.org/JobPosting. Anything else ("Volunteer", "Permanent") gives undefined, and the job
+// says nothing: a guess would be worse than a gap.
 
 /** @typedef {'full_time'|'part_time'|'contract'|'temporary'|'internship'} EmploymentType */
 
-// A term right after a negation ("Non-Contract", "No contractors", "Not a
-// contract role", "Without freelancers") states the opposite of the type, so it
-// does not count. Only the term the negation precedes is skipped: "Full-time,
-// non-contract" still reads as full_time. Applied to the folded text, where
-// "Non-Contract" has become "non contract".
-//
-// The negations of the other languages sources write in are listed too
-// ("nicht befristet", "sans stage", "senza stage", "geen stagiair", "bez
-// stazu", "ikke midlertidig"), each optionally followed by a small article or
-// "de" ("pas de stage", "ohne ein Praktikum", "inte ett tillfälligt jobb").
-// Swedish "icke" and "ej" are the formal "inte": "icke tidsbegränsad
-// anställning", "ej tidsbegränsade anställningar". A form of "to be" may
-// sit between the negation and the term: "som inte är tidsbegränsade", "que
-// no son temporales", "che non è temporaneo", "nie jest tymczasowa".
+// A term right after a "not" does not count ("Non-Contract", "sans stage"), also with an article ("ohne ein Praktikum")
+// or a form of "to be" ("no son temporales") between them. Other terms still do: "Full-time, non-contract" is full time.
+// This is tested on the folded text, so without accents and hyphens.
 const NEGATION = '(?:non|no|not|without|nicht|kein|keine|keinen|ohne|sin|sans|pas|senza|niet|geen|zonder|inte|icke|ej|ikke|utan|bez|nie|nao|sem)';
 const COPULA = '(?:is|are|ist|sind|es|son|est|sont|e|sono|sao|ar|er|zijn|jest|sa)';
 const ARTICLE = '(?:an?|de|d|ein|eine|einen|un|una|um|uma|een|en|ett|et)';
 const NOT_NEGATED = String.raw`(?<!\b${NEGATION}(?: ${COPULA})?(?: ${ARTICLE})? )`;
 
 /**
- * @param {string} terms - the alternation of whole-word terms for one type.
+ * @param {string} terms - the words for one type, with `|` between them
  * @returns {RegExp}
  */
 const termPattern = (terms) => new RegExp(String.raw`${NOT_NEGATED}\b(?:${terms})\b`);
 
-// Each canonical value, with the words that state it. Matched as whole words
-// on the folded text (see foldEmploymentText), so "contract" never matches
-// inside "contractual obligations" text — the inputs here are short labels, not
-// job descriptions, but a label like "Contract-to-hire" still has to work.
 /**
- * Most specific first. When a source states more than one ("Full-time
- * Contract", "Part-time, Temporary"), the first one in this order wins: a
- * full-time contract is a contract to someone looking for (or avoiding)
- * contracts, and the hours are the less specific fact.
+ * Whole words, tested on the folded text. The first type that fits wins: a full-time contract is a contract to somebody
+ * who looks for one, or avoids them.
  * @type {ReadonlyArray<[EmploymentType, RegExp]>}
  */
 const PATTERNS = [
   ['internship', termPattern([
     'intern|interns|internship|internships',
-    // de, es, fr, it, pt, nl, sv/da, pl (accent-folded, see foldEmploymentText)
+    // de, es, fr, it, pt, nl, sv/da, pl
     'praktikum|praktikant|praktikantin|praktika|pflichtpraktikum|practicas|practica|becario|becaria|pasante|stagiaire|stagiaires',
     'tirocinio|tirocinante|stagista|estagio|estagiario|estagiaria|stagiair|stagiaire|praktik|praktikplats|praktyka|praktyki|staz|stazysta|stage',
   ].join('|'))],
-  // An adjective agrees with the noun it describes, so its inflected forms are
-  // listed too: "Befristeter Vertrag", "Posizione temporanea", "Contratos
-  // temporales", "Tijdelijke baan", "Tillfälligt jobb".
+  // An adjective changes with its noun, so every form is here: "Befristeter Vertrag", "Contratos temporales".
   ['temporary', termPattern([
     'temporary|temp|fixed term|short term|seasonal',
     'befristet(?:e[mnrs]?)?|zeitarbeit|zeitlich begrenzt(?:e[mnrs]?)?|saisonarbeit|saisonal(?:e[mnrs]?)?|aushilfe',
@@ -109,14 +77,9 @@ const PATTERNS = [
   ].join('|'))],
 ];
 
-// A contract the label calls permanent ("Permanent contract", "Open-ended
-// contract", Dutch "Vast contract" and "Contract voor onbepaalde tijd") is an
-// employee's agreement named by its term. It says what "Permanent" alone says,
-// so the phrase is dropped before the types are read and its "contract" never
-// counts as the contractor arrangement; hours stated beside it still do. The
-// words have to sit together, joined by spaces, hyphens or underscores:
-// "Permanent / Contract" offers two types, and "Non-permanent contract" is not
-// a permanent one, however "non" is joined to it ("Non - permanent").
+// "Permanent contract", "Open-ended contract", "Vast contract": an employee's agreement, not a contractor's. The phrase is
+// taken out before the types are read. Its words must stand together: "Permanent / Contract" offers two types, and
+// "Non-permanent contract" is no permanent one.
 const JOIN = String.raw`[\s_-]+`;
 const PERMANENT_CONTRACT = new RegExp(
   String.raw`(?<![a-z0-9]|\bno[nt]${JOIN})`
@@ -126,9 +89,7 @@ const PERMANENT_CONTRACT = new RegExp(
 );
 
 /**
- * Fold a raw label into lower-case, accent-free words: split camelCase ("PartTime" →
- * "part time"), drop a permanent contract (see PERMANENT_CONTRACT), and turn `-`,
- * `_`, `/`, `,` and other punctuation into spaces.
+ * Lower case, no accents, "PartTime" as two words, and spaces for everything else.
  * @param {string} raw
  * @returns {string}
  */
@@ -136,9 +97,7 @@ function foldEmploymentText(raw) {
   return raw
     .replace(/([a-z])([A-Z])/g, '$1 $2')
     .toLowerCase()
-    // Accents are dropped so "Prácticas", "Estágio" and "Praktikplatz" read as
-    // the plain words the vocabulary lists. Letters with no decomposition are
-    // spelled out the way each language does.
+    // Letters that do not split into a letter and an accent are written out below.
     .normalize('NFKD')
     .replace(/\p{M}/gu, '')
     .replace(/ß/g, 'ss')
@@ -151,32 +110,19 @@ function foldEmploymentText(raw) {
 }
 
 /**
- * Normalize a source's employment-type label (or list of labels) to one
- * canonical value.
- *
- * Accepts a string or an array of strings (schema.org JSON-LD allows both).
- * Already-canonical values pass through unchanged, so calling it twice is
- * safe: scan.mjs normalizes again what a local parser emitted raw.
+ * A value that is normalized already stays as it is: scan.mjs does this again to what a local parser gave.
  *
  * @example
- *   normalizeEmploymentType('Contractor')   // 'contract'   (Himalayas)
- *   normalizeEmploymentType('PartTime')     // 'part_time'  (Ashby)
- *   normalizeEmploymentType('Full-Time')    // 'full_time'  (We Work Remotely)
- *   normalizeEmploymentType('freelance')    // 'contract'   (Remotive)
- *   normalizeEmploymentType('Fixed-Term')   // 'temporary'  (Lever)
  *   normalizeEmploymentType('Full-time Contract') // 'contract'
- *   normalizeEmploymentType('Permanent')    // undefined — states the term, not the type
- *   normalizeEmploymentType('Permanent contract') // undefined — the same term, not a contractor
- *   normalizeEmploymentType('Non-Contract') // undefined — a negated type is not that type
+ *   normalizeEmploymentType('Permanent')          // undefined, it tells the term and not the type
+ *   normalizeEmploymentType('Non-Contract')       // undefined
  *
- * @param {unknown} raw - the source's value: a label, an array of labels, or anything else.
- * @returns {EmploymentType | undefined} the canonical value, or undefined when
- *   the input is empty, not a string, or names no type this module knows.
+ * @param {unknown} raw - a label or a list of them (schema.org allows both)
+ * @returns {EmploymentType | undefined}
  */
 export function normalizeEmploymentType(raw) {
   const labels = Array.isArray(raw) ? raw : [raw];
-  // Each label is read on its own, so a negation in one ("ej") never reaches
-  // the next ("full_time"); the type order still decides between them.
+  // Each label alone, so that a "not" in one never reaches the next.
   const texts = labels
     .filter((v) => typeof v === 'string' && v.trim() !== '')
     .map((v) => foldEmploymentText(/** @type {string} */ (v)))
@@ -188,10 +134,8 @@ export function normalizeEmploymentType(raw) {
 }
 
 /**
- * `{ employmentType }` when `raw` normalizes to a known type, else `{}`: spread
- * into a Job literal so the key is absent, not `undefined`, when the source
- * did not say (`...employmentTypeField(j.employmentType)`).
- * @param {unknown} raw - the source's value, as for {@link normalizeEmploymentType}.
+ * To spread into a job, so that the field is absent and not `undefined` when the source did not say.
+ * @param {unknown} raw
  * @returns {{ employmentType?: EmploymentType }}
  */
 export function employmentTypeField(raw) {

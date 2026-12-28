@@ -4,52 +4,21 @@
 import { safeEncodeURIComponent } from './_safe-url.mjs';
 import { workplaceField } from './_workplace-type.mjs';
 
-// InHire provider: the public per-tenant job list of InHire, a Brazilian ATS.
-// Target list: `tracked_companies:` (one entry per employer). Auto-detects
-// `https://<tenant>.inhire.app[/...]`, the employer's career page.
-//
+// InHire, a Brazilian system, the board of one employer at https://<tenant>.inhire.app. No sign-in.
 //   GET https://api.inhire.app/job-posts/public/pages   header X-Tenant: <tenant>
-//   -> { tenantName, about, logo, ..., jobsPage: [ { jobId, displayName,
-//        status, workplaceType, location, careerPageId, careerPageIds } ] }
+//   { tenantName, about, logo, ..., jobsPage: [{ jobId, displayName, status, workplaceType, location, careerPageId,
+//     careerPageIds }] }: every posting in one answer.
 //
-// The API host is a fixed literal; the tenant is the only config-derived part.
-// It is read from the hostname of careers_url/api, anchored to
-// <tenant>.inhire.app, and travels in the X-Tenant header and in the posting
-// URL host, so it is validated before any request.
-//
-// List only. The list carries title, location, workplace type and status, but
-// no publish date and no description; those live behind one request per
-// posting (/job-posts/public/pages/<jobId>), which this provider does not make,
-// so the scan stays one request per tenant.
-// postedAt and description are therefore omitted.
-//
-// Observed live on 2026-11-17 across five tenants (808 postings): every
-// posting arrived in a single response (no pagination parameters, no partial
-// pages), every row had status "published", workplaceType was one of Hybrid /
-// Remote / On-site, and some titles carry leading or trailing spaces.
-//
-// Response cases:
-//   - jobsPage: []                 -> live tenant with nothing open, returns [].
-//   - jobsPage missing / not array -> changed API, descriptive throw.
-//   - HTTP 404 {"message":"Tenant not found"} -> unknown tenant, or an employer
-//     that left InHire; rethrown with status 404 so dead-boards.mjs can cache it.
-//   - HTTP 400 is what the API answers without X-Tenant; never sent here.
-//
-// Source Indexing Policy: single-company ATS adapter. Postings are the
-// employer's own, zero-auth, and the URL is the posting on the employer's
-// InHire career page, <tenant>.inhire.app/vagas/<jobId>/<slug>, the form the
-// career page itself links to.
+// The list has no date and no text of the job. Those need a request for each posting (…/pages/<jobId>), which is not made.
+// `jobsPage: []` is an employer without open jobs. An unknown tenant answers 404, a missing X-Tenant 400.
+// A posting is at <tenant>.inhire.app/vagas/<jobId>/<slug>.
 
 const API_URL = 'https://api.inhire.app/job-posts/public/pages';
 const INHIRE_HOST_RE = /^([a-z0-9][a-z0-9-]*)\.inhire\.app$/;
-// Subdomains InHire uses for itself, not career pages.
+// InHire's own, never an employer's.
 const NON_TENANT_HOSTS = new Set(['api', 'www', 'files']);
 
 /**
- * The tenant from an entry's api/careers_url hostname, or null when the URL is
- * not https://<tenant>.inhire.app. Only the hostname is read; path, query and
- * port are discarded. Exported for unit tests.
- *
  * @param {import('./_types.js').PortalEntry} entry
  * @returns {string | null}
  */
@@ -74,10 +43,7 @@ function slugify(title) {
 }
 
 /**
- * The posting's ATS-native identity: the tenant and the payload's jobId (a
- * UUID string), never parsed out of the URL, whose slug follows the title.
- * Undefined for an id that is not a non-empty string, is padded, or carries a
- * control character, so that row falls back to URL dedup. Exported for tests.
+ * An odd id gives undefined, and the row is then told apart by its address.
  *
  * @param {string} tenant
  * @param {unknown} id
@@ -90,11 +56,6 @@ function inhireListingIdentity(tenant, id) {
 }
 
 /**
- * Parse the list response. Exported for unit tests.
- *
- * Rows are dropped, never thrown on, when they are not objects, are not
- * "published", or lack a usable jobId or title.
- *
  * @param {any} json
  * @param {string} companyName
  * @param {string} tenant

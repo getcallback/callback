@@ -1,81 +1,37 @@
 // @ts-check
 /**
- * _dns-cache.mjs — in-process DNS memoization for the scanners.
+ * A cache and a pace for DNS lookups. `fetch()` looks a name up again for every connection, so a scan with many requests
+ * at once asks thousands of times, and a resolver with a limit (a Pi-hole allows 1000 a minute) then stops answering
+ * the whole computer. Lookups of one name that run at the same time therefore share one answer.
  *
- * Node's `fetch()` resolves the hostname once per *connection* it opens, and
- * keeps no DNS cache of its own. Sequential requests are cheap — undici's
- * keep-alive reuses the socket — but the sweeps run their requests in
- * parallel, and every concurrent connection resolves independently. Measured
- * against a local server (30 requests to one hostname):
+ * It replaces `dns.lookup`, which `net.connect` reads at the moment of the call, so importing this file once covers every
+ * request. `dns/promises` has its own lookup and is not covered: checks that must ask the resolver again use that one.
+ * The patch also carries the address guard of _ip-guard.mjs.
  *
- *     sequential           2 lookups
- *     30 in parallel      29 lookups   <-- one per connection
- *
- * Scaled across a full directory sweep that reached ~37k lookups for a single
- * hostname in one run. On a host whose resolver rate-limits per client (a
- * Pi-hole's default is 1000/min) that trips the limit and breaks DNS for the
- * whole machine, not just the scan.
- *
- * Because the driver is concurrency rather than request count, coalescing
- * in-flight misses is the load-bearing part of this file — a plain TTL cache
- * would still let a cold parallel burst through. With both, the 29 above
- * becomes 1.
- *
- * Why patch `dns.lookup` rather than configure each HTTP client: providers
- * normally call the global `fetch()`. `net.connect` reads `dns.lookup` at call
- * time, so importing this file once (`_http.mjs` does) covers direct requests
- * without changing their dispatcher. Proxy opt-in uses an undici dispatcher
- * only for provider requests; direct and NO_PROXY requests still need this
- * cache and address guard.
- *
- * Scope of the patch — deliberately narrow:
- *   - Only the callback-style `dns.lookup` on the `node:dns` module object.
- *   - `dns/promises` has its own independent `lookup` and is NOT affected.
- *     That matters: the SSRF egress guard in `upskill.mjs` resolves through
- *     `dns/promises` (`dns.resolve` + `dns.promises.lookup`), so its
- *     validation still hits the resolver every time and cannot be poisoned
- *     by this cache. Verify with:
- *       node -e "const d=require('dns'),p=require('dns/promises');let n=0; \
- *         const r=d.lookup; d.lookup=(...a)=>{n++;return r(...a)}; \
- *         p.lookup('example.com').then(()=>console.log('promises hit patch:',n>0))"
- *   - Failed resolutions are never cached, so an outage cannot be pinned in.
- *
- * Two env knobs, both read at import time:
- *   - `CALLBACK_NO_DNS_CACHE=1` opts out entirely — no memoization AND no
- *     pacing, since both live inside this patched lookup.
- *   - `CALLBACK_DNS_LOOKUPS_PER_MIN` caps resolver-bound lookups
- *     (default 400; `0` disables pacing but keeps the cache).
+ * Read when the file is imported:
+ *   - `CALLBACK_NO_DNS_CACHE=1` turns all of it off: the cache, the pace and the address guard.
+ *   - `CALLBACK_DNS_LOOKUPS_PER_MIN` is the most lookups a minute (400; `0` keeps only the cache).
  */
 
 import dns from 'node:dns';
 import { inProviderFetch, isTrustedProxyLookup, isBlockedAddress, blockedAddressError } from './_ip-guard.mjs';
 
 /**
- * DNS failures that mean *the resolver itself refused or failed*, as opposed
- * to answering "no such host". Only these are safe to negative-cache and to
- * treat as a resolver-health signal.
- *
- * ENOTFOUND is deliberately absent: it is NXDOMAIN, a legitimate per-host
- * answer that must stay uncached so a tenant appearing later is picked up.
- * ETIMEOUT is also absent: a query timeout is ambiguous between a slow
- * resolver and a refusing one, and an earlier change scoped this to refusals.
+ * The resolver itself refused or failed. ENOTFOUND is not here: "no such host" is an answer, and must not be kept, so
+ * that a new tenant is found. ETIMEOUT is not here either, because a slow resolver gives it too.
  */
 export const RESOLVER_FAILURE_CODES = new Set([
-  'ENOTIMP',    // dns.NOTIMP   — what a rate-limiting Pi-hole replies with
-  'EREFUSED',   // dns.REFUSED  — resolver refused the query outright
-  'ESERVFAIL',  // dns.SERVFAIL — resolver failed to produce an answer
-  'EAI_AGAIN',  // getaddrinfo temporary failure
+  'ENOTIMP', // dns.NOTIMP, what a Pi-hole answers over its limit
+  'EREFUSED', // dns.REFUSED
+  'ESERVFAIL', // dns.SERVFAIL
+  'EAI_AGAIN', // temporary failure of getaddrinfo
 ]);
 
 /**
- * Is this error (or anything it wraps) a resolver-level failure?
+ * `fetch()` hides the real error in `.cause`, so the chain is followed, five steps at most: a cause can point to itself.
  *
- * Walks the `cause` chain because Node's `fetch()` reports every transport
- * error as `TypeError: fetch failed` and hangs the real error off `.cause`.
- * The walk is depth-bounded so a self-referential cause cannot spin.
- *
- * @param {unknown} err - Error to inspect.
- * @returns {boolean} True when a resolver refusal/failure code is present.
+ * @param {unknown} err
+ * @returns {boolean}
  */
 export function isResolverFailure(err) {
   for (let e = err, depth = 0; e && typeof e === 'object' && depth < 5; e = e.cause, depth++) {
@@ -86,40 +42,24 @@ export function isResolverFailure(err) {
 
 const DEFAULT_TTL_MS = 5 * 60_000;
 const DEFAULT_MAX_ENTRIES = 512;
-// Short by design: long enough to break the retry storm that a refusing
-// resolver otherwise feeds, short enough that a resolver coming
-// back is picked up almost immediately.
+// Long enough to stop every worker from asking a refusing resolver again, short enough to notice that it is back.
 const DEFAULT_NEGATIVE_TTL_MS = 30_000;
-// Pacing defaults. The ceiling counts *lookups*; Node ≥20's autoSelectFamily
-// turns each one into an A and an AAAA query, so 400 lookups/min is ~800
-// upstream queries/min — comfortably under a stock Pi-hole's 1000/min, with
-// headroom left for the rest of the machine.
+// Node asks for an A and an AAAA record each time, so this is about 800 questions a minute, under a Pi-hole's 1000.
 const DEFAULT_LOOKUPS_PER_MIN = 400;
-// One sweep worker per token, so a cold start of CONCURRENCY=20 workers
-// (scan-ats-full.mjs) is admitted at once and pacing only bites afterwards.
-// Small runs against a handful of hostnames are therefore never slowed.
+// As many as scan-ats-full.mjs has workers, so a start is not slowed down.
 const DEFAULT_BURST = 20;
-// setTimeout clamps anything larger to 1ms (and warns), which would turn a
-// long refill wait into a 1ms spin that never gains a token. Cap instead and
-// re-arm: a rate that slow simply wakes, finds no token, and waits again.
+// setTimeout turns anything longer into 1 ms, and the wait would become a busy loop.
 const MAX_TIMER_MS = 2_147_483_647;
 
 /**
- * A token bucket: `capacity` calls may run at once, refilling at `ratePerMin`.
+ * A token bucket: `capacity` calls at once, then `ratePerMin`. The cache does nothing for boards where every tenant has
+ * a host of its own (workday), so there only the pace helps.
  *
- * The cache in this file collapses *repeat* lookups of one hostname, which is
- * total for greenhouse/lever/ashby (1 host each) and structurally inert for
- * workday, where every tenant has its own hostname. Those lookups
- * are all genuinely distinct — nothing to deduplicate — so the only remaining
- * lever is how fast they are issued.
- *
- * Clock and timer are injectable so the tests are deterministic and offline.
- *
- * @param {object} [options] - Bucket tuning.
- * @param {number} [options.ratePerMin] - Sustained calls per minute. Must be > 0.
+ * @param {object} [options]
+ * @param {number} [options.ratePerMin] - Must be > 0.
  * @param {number} [options.capacity] - Burst size, in tokens.
- * @param {() => number} [options.now] - Clock source, injectable for tests.
- * @param {(fn: Function, ms: number) => void} [options.setTimer] - Timer, injectable for tests.
+ * @param {() => number} [options.now] - For tests.
+ * @param {(fn: Function, ms: number) => void} [options.setTimer] - For tests.
  * @returns {{ take: (fn: Function) => void, pending: number, stats: () => { delayed: number, waitedMs: number } }}
  */
 export function createTokenBucket(options = {}) {
@@ -128,8 +68,7 @@ export function createTokenBucket(options = {}) {
   const now = options.now ?? Date.now;
   const setTimer = options.setTimer ?? setTimeout;
 
-  // Caller-supplied, so validate rather than assert: a zero or negative rate
-  // would make the refill interval Infinity and hang every queued lookup.
+  // A rate of zero would make every lookup wait for ever.
   if (!Number.isFinite(ratePerMin) || ratePerMin <= 0) {
     throw new RangeError(`ratePerMin must be a finite number > 0, got ${ratePerMin}`);
   }
@@ -155,8 +94,7 @@ export function createTokenBucket(options = {}) {
   function schedule() {
     if (timerPending || queue.length === 0) return;
     timerPending = true;
-    // At least 1ms: a fractional token left over must not schedule a 0ms spin.
-    // At most MAX_TIMER_MS: past that setTimeout clamps to 1ms and spins.
+    // At least 1 ms, or a part of a token left over makes a busy loop.
     setTimer(pump, Math.min(MAX_TIMER_MS, Math.max(1, Math.ceil((1 - tokens) / tokensPerMs))));
   }
 
@@ -164,8 +102,6 @@ export function createTokenBucket(options = {}) {
     timerPending = false;
     refill();
     try {
-      // Bounded by queue length and by the tokens available this tick — both
-      // finite, so this cannot spin.
       while (queue.length > 0 && tokens >= 1) {
         tokens -= 1;
         const { fn, queuedAt } = /** @type {{ fn: Function, queuedAt: number }} */ (queue.shift());
@@ -180,13 +116,9 @@ export function createTokenBucket(options = {}) {
 
   return {
     /**
-     * Run `fn` as soon as a token allows. FIFO: a queued call is never
-     * overtaken by a later one, so no hostname can be starved.
+     * First come, first served. The queue has no limit of its own: it holds one entry for each open connection at most.
      *
-     * The queue needs no cap of its own — it holds at most one entry per
-     * in-flight connection, and the sweep's own CONCURRENCY bounds that.
-     *
-     * @param {Function} fn - Work to admit.
+     * @param {Function} fn
      * @returns {void}
      */
     take(fn) {
@@ -199,27 +131,22 @@ export function createTokenBucket(options = {}) {
       queue.push({ fn, queuedAt: now() });
       schedule();
     },
-    /** @returns {number} Calls queued but not yet run. */
+    /** @returns {number} */
     get pending() { return queue.length; },
-    /** @returns {{ delayed: number, waitedMs: number }} Counters for operator reporting. */
+    /** @returns {{ delayed: number, waitedMs: number }} */
     stats() { return { delayed, waitedMs }; },
   };
 }
 
 /**
- * Build a caching wrapper around a callback-style `dns.lookup`.
- *
- * Exported for the test suite, which drives it with a stub resolver so the
- * cache semantics can be asserted without touching the network.
- *
- * @param {Function} realLookup - The underlying `dns.lookup` to memoize.
- * @param {object} [options] - Cache tuning.
- * @param {number} [options.ttlMs] - How long a successful result stays fresh.
- * @param {number} [options.maxEntries] - Cap on distinct cached keys.
- * @param {() => number} [options.now] - Clock source, injectable for tests.
- * @param {number} [options.lookupsPerMin] - Ceiling on resolver-bound lookups; 0 disables pacing.
- * @param {number} [options.burst] - Tokens available at once before pacing bites.
- * @param {(fn: Function, ms: number) => void} [options.setTimer] - Timer, injectable for tests.
+ * @param {Function} realLookup - The underlying `dns.lookup`.
+ * @param {object} [options]
+ * @param {number} [options.ttlMs]
+ * @param {number} [options.maxEntries]
+ * @param {() => number} [options.now] - For tests.
+ * @param {number} [options.lookupsPerMin] - 0 turns the pace off.
+ * @param {number} [options.burst]
+ * @param {(fn: Function, ms: number) => void} [options.setTimer] - For tests.
  * @returns {Function} A drop-in replacement for `dns.lookup`.
  */
 export function createCachedLookup(realLookup, options = {}) {
@@ -228,7 +155,6 @@ export function createCachedLookup(realLookup, options = {}) {
   const maxEntries = options.maxEntries ?? DEFAULT_MAX_ENTRIES;
   const now = options.now ?? Date.now;
   const lookupsPerMin = options.lookupsPerMin ?? DEFAULT_LOOKUPS_PER_MIN;
-  // No bucket at all when pacing is off, so the disabled path costs nothing.
   const bucket = lookupsPerMin > 0
     ? createTokenBucket({
       ratePerMin: lookupsPerMin,
@@ -244,23 +170,15 @@ export function createCachedLookup(realLookup, options = {}) {
   const inflight = new Map();
 
   /**
-   * Wrap a lookup callback so a non-public address never reaches the connector.
-   *
-   * Applied at ENTRY, so it covers all three ways a result is delivered: a
-   * fresh resolver answer, a cache HIT, and a coalesced waiter. Validating
-   * only the resolver path would leave the cache as the hole — a hostname
-   * resolved outside a provider fetch is cached unvalidated, and the next
-   * provider fetch for that name would be served the private address from
-   * memory without ever reaching the check.
-   *
-   * Only inside a provider request: this lookup is patched process-wide, and
-   * loopback has to keep working for everything else (see _ip-guard.mjs).
+   * Keeps an address that is not public from the connection. It wraps the callback and not the resolver, because the cache
+   * can hold an address that was looked up outside a provider request and never checked. Only for provider requests:
+   * everything else in the process must still reach this computer.
    */
   function guarded(hostname, callback) {
     if (!inProviderFetch()) return callback;
     return (err, ...rest) => {
       if (err) return callback(err, ...rest);
-      // all:true yields one array of {address, family}; otherwise (address, family).
+      // all:true gives one list of {address, family}, otherwise (address, family).
       const addresses = Array.isArray(rest[0])
         ? rest[0].map((entry) => entry && entry.address)
         : [rest[0]];
@@ -276,22 +194,18 @@ export function createCachedLookup(realLookup, options = {}) {
       options = {};
     }
     callback = guarded(hostname, callback);
-    // dns.lookup accepts a bare family number in place of an options object.
+    // dns.lookup also takes a bare family number.
     const opts = typeof options === 'number' ? { family: options } : (options ?? {});
     const key = `${hostname}|${opts.family ?? 0}|${opts.all ? 1 : 0}|${opts.hints ?? 0}|${opts.verbatim ?? ''}`;
 
     const hit = cache.get(key);
     if (hit && hit.expires > now()) {
-      // Stay asynchronous on a hit: callers (net.connect among them) assume
-      // the callback never fires before lookup() returns.
+      // Not at once: net.connect counts on the callback coming after lookup() returns.
       process.nextTick(callback, ...hit.args);
       return;
     }
 
-    // Coalesce concurrent misses. Without this the cache is useless against
-    // the burst it exists to stop: a sweep opens its workers in parallel, so
-    // on a cold key every one of them would miss and hit the resolver before
-    // the first result lands.
+    // The workers of a scan start together, so without this each of them would miss the cache and ask the resolver.
     const waiting = inflight.get(key);
     if (waiting) {
       waiting.push(callback);
@@ -299,29 +213,16 @@ export function createCachedLookup(realLookup, options = {}) {
     }
     inflight.set(key, [callback]);
 
-    // Only the leader of a coalesced group reaches the resolver, so only the
-    // leader spends a token: cache hits and queued waiters are free. That is
-    // what keeps pacing proportional to *distinct hostnames* rather than to
-    // request volume — greenhouse's 8,333 boards still cost one lookup, while
-    // workday's 3,781 tenants are metered.
-    //
-    // The key stays in `inflight` while the thunk waits for a token, so a
-    // later caller for the same hostname coalesces onto it instead of queueing
-    // a second one.
+    // Only the first caller for a name costs a token. The name stays in `inflight` while it waits, so later callers join it.
     const resolve = () => realLookup(hostname, opts, (err, ...rest) => {
       const callbacks = inflight.get(key) ?? [];
       inflight.delete(key);
 
-      // Successes cache for the full TTL. Resolver-level refusals cache for a
-      // much shorter one: not caching them at all is what turns a rate-limited
-      // resolver into a self-sustaining flood, because every worker retries a
-      // refusal that costs the resolver another query to reject.
-      // Everything else — NXDOMAIN above all — stays uncached as before, so a
-      // transient blip is never pinned in for the whole TTL window.
+      // A refusal is kept for a short time: without that every worker asks again, and the refusals never stop. Any other
+      // error, "no such host" above all, is not kept.
       const ttl = err ? (isResolverFailure(err) ? negativeTtlMs : 0) : ttlMs;
       if (ttl > 0) {
-        // Oldest-first eviction; insertion order is good enough for a cap
-        // this size, and avoids tracking per-entry access times.
+        // The oldest goes first.
         if (cache.size >= maxEntries) cache.delete(cache.keys().next().value);
         cache.set(key, { expires: now() + ttl, args: err ? [err] : [null, ...rest] });
       }
@@ -332,34 +233,26 @@ export function createCachedLookup(realLookup, options = {}) {
     if (bucket) bucket.take(resolve); else resolve();
   }
 
-  // dns.lookup carries an internal symbol telling util.promisify which
-  // callback arguments to collect. Copy it across or promisify(dns.lookup)
-  // silently starts yielding only the address, dropping the family.
+  // util.promisify reads a hidden symbol on dns.lookup, and would lose the address family without it.
   for (const sym of Object.getOwnPropertySymbols(realLookup)) {
     cachedLookup[sym] = realLookup[sym];
   }
 
-  /** @returns {{ delayed: number, waitedMs: number }} How much pacing cost this process. */
+  /** @returns {{ delayed: number, waitedMs: number }} */
   cachedLookup.pacingStats = () => (bucket ? bucket.stats() : { delayed: 0, waitedMs: 0 });
 
   return cachedLookup;
 }
 
 /**
- * Read the pacing ceiling from the environment.
+ * A value we cannot read warns and takes the default: this runs while every scanner starts, and must not stop it.
  *
- * Unparseable values warn and fall back rather than throwing: this runs at
- * import time inside every scanner, and a typo in an env var must not take
- * the whole run down.
- *
- * @param {Record<string, string | undefined>} [env] - Environment to read.
- * @returns {number} Lookups per minute; 0 disables pacing.
+ * @param {Record<string, string | undefined>} [env]
+ * @returns {number} Lookups per minute; 0 turns the pace off.
  */
 export function lookupsPerMinFromEnv(env = process.env) {
   const raw = env.CALLBACK_DNS_LOOKUPS_PER_MIN;
-  // Trim before the blank check: Number(' ') is 0, and 0 is the documented
-  // "pacing off" value, so a whitespace-only setting would silently disable
-  // the limiter rather than fall back like any other unusable value.
+  // Trimmed first: Number(' ') is 0, and that would turn the pace off.
   if (raw === undefined || String(raw).trim() === '') return DEFAULT_LOOKUPS_PER_MIN;
   const n = Number(raw);
   if (!Number.isFinite(n) || n < 0) {
@@ -376,8 +269,7 @@ export function lookupsPerMinFromEnv(env = process.env) {
 let patched = null;
 
 /**
- * Is the process-wide dns.lookup patch installed? It is the connect-time address
- * guard's carrier, so it is absent only when CALLBACK_NO_DNS_CACHE=1 opted out.
+ * Without the patch there is no address guard either.
  *
  * @returns {boolean}
  */
@@ -385,13 +277,7 @@ export function dnsLookupPatched() {
   return Boolean(patched);
 }
 
-/**
- * Pacing counters for the process-wide patched lookup.
- *
- * Zeroes when the patch is opted out, so callers never need to branch.
- *
- * @returns {{ delayed: number, waitedMs: number }} Delayed lookup count and total wait.
- */
+/** @returns {{ delayed: number, waitedMs: number }} All 0 without the patch. */
 export function dnsPacingStats() {
   return patched ? patched.pacingStats() : { delayed: 0, waitedMs: 0 };
 }

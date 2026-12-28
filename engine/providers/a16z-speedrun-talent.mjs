@@ -9,69 +9,34 @@ import { maxPagesOf } from './_config-utils.mjs';
 
 /** @typedef {import('./_types.js').Provider} Provider */
 
-// a16z speedrun talent network provider — board-wide aggregator feed (a16z
-// speedrun + wider a16z portfolio startups, ~200 companies):
-// https://speedrun-talent-network.com/api/v1/jobs (public, zero-auth; OpenAPI
-// at /api/v1/openapi.json, human docs at /developers).
-// Response shape: { jobs: [ { id, title, company, url, location, remote,
-//   published_at, ... } ], total, page, page_size, total_pages, facets }
+// a16z speedrun talent network: one public feed with the jobs of about 200 startups, no sign-in.
+//   GET https://speedrun-talent-network.com/api/v1/jobs?page=N   (described in /api/v1/openapi.json and /developers)
+//   { jobs: [{ id, title, company, url, location, remote, published_at, … }], total, page, page_size, total_pages }
+// 50 jobs a page, and `page` starts at 0. An entry can raise `max_pages`, or narrow the feed with `q:`.
 //
-// Paginated 50/page via `?page=N` (0-indexed); the response carries
-// `total_pages`, so iteration is bounded by min(total_pages, max_pages).
-// Page budgets are sized in 50-job pages — see DEFAULT_MAX_PAGES and
-// MAX_PAGES_CAP below. Either raise `max_pages` on the entry or narrow
-// server-side with `q:` (the feed runs full-text search with synonym
-// expansion, e.g. "ml", "swe", "nyc").
-//
-// Optional feed filters, passed through to the same query (documented
-// parameters only; see FILTER_PARAMS below for each name and its values):
+// The list has neither the employer's link nor the text of the job. A detail read of /api/v1/jobs/<id> adds both.
 //
 //   a16z_speedrun_talent:
 //     filters: { scope: everywhere, fn: engineering, wp: remote, sen: [senior, staff, _], posted: 7d }
+//     fetchDetails: true   # one request for each job
+//     detailLimit: 25      # most detail requests for one scan (at most 200)
 //
-// The list has no apply link and no description. Optional detail reads add
-// both, from /api/v1/jobs/<id>: `apply.url` (for an `external` apply, the
-// employer's own posting) replaces the job's url, and `description_text`
-// becomes `description`. Off by default, like the other providers' extra
-// per-job requests:
-//
-//   a16z_speedrun_talent:
-//     fetchDetails: true   # one detail request per job, in batches of 5
-//     detailLimit: 25      # max detail requests per scan (default 25, max 200)
-//
-// Detail reads are skipped while verify-portals probes (ctx.maxPages is set).
-//
-// Every request carries `source=callback` — the feed's documented optional
-// attribution param, echoed in the response; it does not change results.
-//
-// Wire in via a `job_boards:` entry with `provider: a16z-speedrun-talent`, or point
-// `careers_url` at https://speedrun-talent-network.com (auto-detected).
+// `source=callback` is the feed's own field for who is asking, and changes no results.
+// A `job_boards:` entry with `provider: a16z-speedrun-talent`, or a careers_url on that host, reads it.
 
 const FEED_BASE = 'https://speedrun-talent-network.com/api/v1/jobs';
 const TRUSTED_HOST = 'speedrun-talent-network.com';
 const PER_PAGE = 50;
-const DEFAULT_MAX_PAGES = 6; // × PER_PAGE = the 300-job default scan
-// Runaway bound, not a coverage target: iteration already stops at the
-// feed's reported total_pages (or, when the feed omits it, a short page), so
-// on an honest feed the cap costs nothing and full-board sweeps keep working
-// as the board grows.
-// It only bites a misbehaving feed or an absurd max_pages entry — so it
-// sits well above plausible board size (~353 pages / ~17.6k jobs as of
-// 2026-08), same policy as workday.mjs's cap.
+const DEFAULT_MAX_PAGES = 6; // the 300 newest jobs
+// Far more pages than the board has. It only stops a feed that never ends.
 const MAX_PAGES_CAP = 1000;
 const DETAIL_BATCH = 5;
-// Pause between detail batches, so a long read does not hit the feed in a burst.
 const INTER_BATCH_DELAY_MS = 250;
 const DEFAULT_DETAIL_LIMIT = 25;
 const MAX_DETAIL_LIMIT = 200;
 
-// The feed's documented filter parameters (/api/v1/openapi.json, searchJobs),
-// minus `q`, `page` and `source`, which this provider sets itself. An unknown
-// name throws, so a typo does not read the whole board unfiltered.
-//   list: comma-separated values, given as a string or an array of strings
-//   flag: the feed takes only `1`; true or 1 on the entry sends it
-//   int:  a non-negative integer
-//   enum: one of the listed values
+// The filters of the feed's searchJobs operation, but for the ones set here (`q`, `page`, `source`). An unknown name
+// throws, so that a typo does not read the whole board.
 const LIST_FILTERS = new Set([
   'fn', 'spec', 'sen', 'lvl', 'yoe', 'eng', 'emp', 'loc', 'wp', 'metro', 'stage', 'size', 'industry', 'portfolio',
   'cohort',
@@ -84,13 +49,13 @@ const ENUM_FILTERS = /** @type {Record<string, string[]>} */ ({
   sort: ['rel', 'new', 'comp'],
   stealth: ['only', 'hide'],
 });
-// `metro` takes at most 5 keys, per the feed's documentation.
+// The most the feed takes.
 const MAX_METROS = 5;
 const SETTINGS = new Set(['filters', 'fetchDetails', 'detailLimit']);
 
 const assertFeedUrl = (/** @type {string} */ url) => assertTrustedUrl(url, 'a16z-speedrun-talent', (host) => host === TRUSTED_HOST, TRUSTED_HOST);
 
-/** Optional server-side query: `q:` on the entry, else joined `keywords:`. */
+/** `q:` on the entry, else its `keywords:`. */
 function resolveQuery(entry) {
   if (typeof entry?.q === 'string' && entry.q.trim()) return entry.q.trim();
   if (Array.isArray(entry?.keywords) && entry.keywords.length > 0) {
@@ -101,7 +66,6 @@ function resolveQuery(entry) {
 }
 
 /**
- * The entry's `a16z_speedrun_talent` settings, or an empty object.
  * @param {any} entry
  * @returns {Record<string, any>}
  */
@@ -118,8 +82,6 @@ function resolveSettings(entry) {
 }
 
 /**
- * The feed filters of the entry as [name, value] pairs, validated against the
- * documented parameters. Throws on an unknown name or an invalid value.
  * @param {any} entry
  * @returns {Array<[string, string]>}
  */
@@ -140,8 +102,7 @@ function resolveFilters(entry) {
       const items = Array.isArray(raw) ? raw : raw.split(',');
       if (items.some((v) => typeof v !== 'string')) throw bad(key, 'must be a string or a list of strings');
       const values = items.map((v) => v.trim()).filter(Boolean);
-      // `loc` takes city names ("San Francisco", "O'Fallon"): letters, marks,
-      // digits, spaces, periods, apostrophes and hyphens; no commas or controls.
+      // `loc` takes names of cities ("San Francisco", "O'Fallon").
       const plain = key === 'loc' ? /^[\p{L}\p{M}\p{N}][\p{L}\p{M}\p{N} .'-]*$/u : /^[A-Za-z0-9_.-]+$/;
       if (!values.length || values.some((v) => !plain.test(v))) throw bad(key, 'must be a string or a list of plain values');
       if (key === 'metro' && values.length > MAX_METROS) throw bad(key, `takes at most ${MAX_METROS} values`);
@@ -167,7 +128,6 @@ function resolveFilters(entry) {
 }
 
 /**
- * Whether to read each job's detail, and at most how many per scan.
  * @param {any} entry
  * @returns {{ fetchDetails: boolean, detailLimit: number }}
  */
@@ -188,9 +148,7 @@ function resolveDetails(entry) {
 }
 
 /**
- * The employer's own posting from a job detail: its `apply.url` when the apply
- * is `external`, https, and not on speedrun's own host. Null otherwise
- * (`onsite` means the candidate applies on the job page itself).
+ * The employer's own posting, or null: with another kind (`onsite`) people apply on the feed's own page.
  * @param {any} detail
  * @returns {string | null}
  */
@@ -207,12 +165,8 @@ function applyUrlOf(detail) {
 }
 
 /**
- * The pay band of a feed job as a Job salary, or null. Only an annual band
- * counts (`comp_period` is "year", or null, which the feed defines as annual):
- * an hourly or monthly one is not annual, and this provider does not convert it.
- * Bounds must be numbers above 0; a one-sided band fills the other bound, and
- * `posted` keeps the bounds as given. `currency` is the feed's 3-letter code,
- * upper-cased, and absent when the feed gives none.
+ * Pay for a year, or null: `comp_period` is "year" or null, which the feed defines as yearly. Nothing else is converted.
+ * One bound alone counts for both, and `posted` keeps what the feed gave.
  * @param {any} j
  */
 function salaryOf(j) {
@@ -234,24 +188,8 @@ function salaryOf(j) {
 }
 
 /**
- * Normalize a single speedrun talent network job. Exported for unit tests.
- *
- * Field mapping → the normalized Job shape:
- *   - title:    `title`, trimmed (postings without one are dropped).
- *   - url:      `url` — the canonical posting page, host-locked to
- *               `speedrun-talent-network.com` (the feed always serves its own
- *               absolute /jobs/... URL). An off-host or non-https URL drops
- *               the posting. url is the dedup key and is display-only here.
- *   - company:  `company`, falling back to the portal entry name, then
- *               "speedrun talent network". Unannounced roles arrive already
- *               masked as "Stealth" by the feed.
- *   - location: `location`; "Remote" is appended when `remote` is true.
- *   - workplaceType: `workplace_type` (Remote, Hybrid, OnSite); omitted when null.
- *   - postedAt: `published_at` ISO date → epoch ms (omitted when absent or
- *               unparseable).
- *   - externalId: `id`, the feed's own posting id (omitted when absent).
- *   - salary:   `comp_min` / `comp_max` / `comp_currency` for an annual band
- *               (see salaryOf; omitted when the feed gives no annual numbers).
+ * Null without a title or an https address on the feed's own host. The feed writes "Stealth" for an employer that does
+ * not want to be named.
  *
  * @param {any} j
  * @param {string} [fallbackCompany]
@@ -270,7 +208,7 @@ export function normalizeSpeedrunJob(j, fallbackCompany) {
       const parsed = new URL(rawUrl);
       if (parsed.protocol === 'https:' && parsed.hostname === TRUSTED_HOST) url = parsed.href;
     } catch {
-      // malformed URL → leave url = '' → dropped below
+      // left out below
     }
   }
   if (!url) return null;
@@ -287,8 +225,7 @@ export function normalizeSpeedrunJob(j, fallbackCompany) {
 
   /** @type {{ title: string, url: string, company: string, location: string, workplaceType?: 'remote' | 'hybrid' | 'onsite', postedAt?: number, externalId?: string, salary?: object }} */
   const job = { title, url, company, location };
-  // `workplace_type` is "Remote", "Hybrid", "OnSite" or "Onsite", and null when
-  // the poster gave none.
+  // "Remote", "Hybrid", "OnSite", "Onsite" or null.
   Object.assign(job, workplaceField(j.workplace_type));
   const postedAt = toEpochMs(j.published_at);
   if (postedAt !== undefined) job.postedAt = postedAt;
@@ -300,17 +237,14 @@ export function normalizeSpeedrunJob(j, fallbackCompany) {
 }
 
 /**
- * Reads the detail of the first `limit` jobs, five at a time, and sets
- * `description` (from `description_text`) and, for an external apply, `url` to
- * the employer's own posting. A detail that fails keeps the job as the list
- * gave it; the failures are counted in one warning.
+ * Adds the text and the employer's own address. A detail that fails leaves the job as the list gave it.
  * @param {Array<any>} jobs
  * @param {number} limit
  * @param {any} ctx
  * @param {string} [name]
  */
 async function enrichFromDetails(jobs, limit, ctx, name) {
-  // A job whose id cannot be encoded (a lone surrogate) keeps the list's fields.
+  // An id with a broken character cannot go into an address.
   const due = jobs.filter((job) => job.externalId && safeEncodeURIComponent(job.externalId) !== null).slice(0, limit);
   let failed = 0;
   for (let i = 0; i < due.length; i += DETAIL_BATCH) {
@@ -349,7 +283,7 @@ export default {
           return { url: candidate };
         }
       } catch {
-        // not a URL → not ours
+        // not a URL, so not ours
       }
     }
     return null;
@@ -358,15 +292,12 @@ export default {
   async fetch(entry, ctx) {
     assertFeedUrl(FEED_BASE);
     const maxPages = maxPagesOf(entry, DEFAULT_MAX_PAGES, MAX_PAGES_CAP);
-    // verify-portals' health probe sets ctx.maxPages (1): it
-    // only needs to know the feed is live, so it reads that many pages and is
-    // never warned about or marked as a max_pages cut. Kept apart from
-    // maxPages, which a probe on a max_pages: 1 entry would equal.
+    // A probe reads the pages it asks for and is never reported as cut. Kept apart from maxPages, which can be 1 as well.
     const probing = Number.isInteger(ctx?.maxPages) && ctx.maxPages > 0;
     const pagesToFetch = probing ? Math.min(maxPages, ctx.maxPages) : maxPages;
     const q = resolveQuery(entry);
     const filters = resolveFilters(entry);
-    // read before any request, so a bad detail setting fails the scan up front
+    // before any request, so that a wrong setting fails at once
     const { fetchDetails, detailLimit } = resolveDetails(entry);
     const fallbackCompany = entry?.name;
     const out = [];
@@ -376,11 +307,7 @@ export default {
       if (q) params.set('q', q);
       for (const [key, value] of filters) params.set(key, value);
       const url = `${FEED_BASE}?${params}`;
-      // redirect:'error' prevents SSRF via server-side redirects.
-      // Retried on transient upstream failures (5xx/timeout): this board
-      // paginates into the hundreds of pages, so a single blip mid-sweep is
-      // likely. A page after the first that still fails keeps the pages read
-      // and marks the board partial.
+      // A later page that fails after its retries keeps the pages read and marks the board partial.
       let json;
       try {
         json = await fetchJsonWithRetry(ctx, url, { redirect: 'error' });
@@ -399,45 +326,23 @@ export default {
         const normalized = normalizeSpeedrunJob(j, fallbackCompany);
         if (normalized) out.push(normalized);
       }
-      // Stop at the last page. Termination priority:
-      //   1. An empty page always ends iteration — nothing left to read, and
-      //      it bounds a feed that over-reports total_pages instead of burning
-      //      requests up to max_pages.
-      //   2. The feed's own total_pages when present. A page that comes back
-      //      49/50 because a listing was deleted between requests on a board
-      //      that rotates mid-sweep is NOT the last page; treating it as one
-      //      ended the sweep silently, at a clean exit code — the cap warning
-      //      below is gated on max_pages and is never reached from here.
-      //      A non-positive total_pages is not a statement about board size,
-      //      so it counts as absent: a feed reporting 0 alongside 50 real
-      //      rows contradicts itself, and the rows win. Trusting them can
-      //      only cost requests (bounded by rule 1 and max_pages), never jobs.
-      //   3. A short page, only as the fallback for feeds whose total_pages is
-      //      absent or non-positive. Demoting it (rather than merely
-      //      reordering the two checks) is what fixes an earlier change: a 49-row page
-      //      fails the total_pages test and would still break out on the
-      //      next line.
+      // The feed's total_pages decides, not a short page: a job deleted during the walk makes a page of 49. Only without a
+      // usable total_pages (0 next to real jobs is not one) does a short page end the walk.
       if (json.jobs.length === 0) break;
       if (Number.isInteger(json.total_pages) && json.total_pages > 0) {
         if (page + 1 >= json.total_pages) break;
       } else if (json.jobs.length < PER_PAGE) {
         break;
       }
-      // Cap warning (same pattern as workday): the feed had more
-      // pages than we were allowed to read — surface it, with the fix.
       if (!probing && page + 1 >= maxPages && Number.isInteger(json.total_pages) && json.total_pages > maxPages) {
         const name = typeof fallbackCompany === 'string' && fallbackCompany ? fallbackCompany : 'a16z speedrun talent network';
         console.error(
           `⚠️  a16z-speedrun-talent: ${name} truncated at max_pages=${maxPages} (${out.length} of ${Number.isInteger(json.total) ? json.total : 'many'} jobs) — raise max_pages on this entry or narrow with q: for more`,
         );
-        // The same cut marks the result, so scan.mjs names the board
-        // as partly read (engine/lib/board-truncation.mjs).
         markTruncated(out, 'page-cap', { fetched: out.length });
       }
     }
 
-    // Detail enrichment answers "what does this job say", not "is this feed
-    // alive": skipped while probing.
     if (fetchDetails && !probing) await enrichFromDetails(out, detailLimit, ctx, fallbackCompany);
     return out;
   },

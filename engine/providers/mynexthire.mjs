@@ -1,19 +1,14 @@
 // @ts-check
 /** @typedef {import('./_types.js').Provider} Provider */
 
-// MyNextHire provider — a single-company ATS adapter (→ tracked_companies:).
-// Indian employers use it (ShareChat, Amagi, Angel One); each has a career page at
-// `https://<tenant>.mynexthire.com/employer/jobs/careers`.
-//
-// That page reads its list with one zero-auth request, and so does this provider:
-//
+// MyNextHire, used by employers in India, the board of one employer at https://<tenant>.mynexthire.com/employer/jobs/careers.
+// No sign-in.
 //   POST https://<tenant>.mynexthire.com/employer/careers/reqlist/get
 //        { source: "careers", code: "", filterByBuId: -1 }
-//   → { reqDetailsBOList: [{ reqId, reqTitle, location, approvedOn, jdDisplay, employmentType, ... }] }
-//
-// Every open posting is in one answer, so there is no page loop. `approvedOn` is
-// the day the opening was approved, which is when it can first appear. An unknown
-// tenant answers 417 and one that has left 402, so both read as errors.
+//   { reqDetailsBOList: [{ reqId, reqTitle, location, approvedOn, jdDisplay, employmentType, ... }] }: every open posting in
+//   one answer.
+// `approvedOn` is the day the opening was approved, the earliest it can appear. An unknown tenant answers 417, and one that
+// has left 402.
 
 import { employmentTypeField } from './_employment-type.mjs';
 import { htmlToText } from './_html-to-text.mjs';
@@ -26,8 +21,6 @@ const VENDOR_LABELS = new Set(['www', 'app', 'api']);
 const text = (/** @type {unknown} */ value) => (typeof value === 'string' ? value.trim() : '');
 
 /**
- * The tenant label of an https `<tenant>.mynexthire.com` URL, or null. The path and
- * port are dropped: every request is rebuilt from the label.
  * @param {any} entry
  * @returns {string | null}
  */
@@ -45,7 +38,7 @@ export function resolveTenant(entry) {
   return null;
 }
 
-/** The address the career page itself gives one posting, key for key, so a copy found elsewhere is the same URL. */
+/** Key for key what the career page itself writes, so that a copy found elsewhere has the same address. */
 const postingUrl = (/** @type {string} */ tenant, /** @type {number} */ reqId) =>
   `https://${tenant}.mynexthire.com/employer/jobs?p=${btoa(JSON.stringify({ pageType: 'jd', cvSource: 'careers', reqId, requester: { id: '', code: '', name: '' }, page: 'careers', bufilter: -1, customFields: {} }))}`;
 

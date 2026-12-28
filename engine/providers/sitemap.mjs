@@ -1,63 +1,29 @@
 // @ts-check
 /** @typedef {import('./_types.js').Provider} Provider */
 
-// Generic employer job sitemap. Target list: `tracked_companies:`,
-// one employer per entry, explicit-only (`provider: sitemap`).
-//
-// Some employers expose no public ATS API, or the ATS API host disallows
-// crawlers in its robots.txt, while their own careers site publishes a
-// standard sitemap (https://www.sitemaps.org/protocol.html) listing every
-// live job URL. This provider reads that sitemap:
+// An employer's own sitemap (https://www.sitemaps.org/protocol.html), for careers sites without a public API.
+// One employer for each entry, and only when the entry asks for it:
 //
 //   - name: ExampleCo
 //     provider: sitemap
 //     careers_url: https://careers.example.com/jobs/
 //     sitemap:
 //       url: https://careers.example.com/sitemap.xml
-//       job_path: '/jobs/(?<posting_id>\d+)/(?<slug>[/]+)/?$'
+//       job_path: '/jobs/(?<posting_id>\d+)/(?<slug>[^/]+)/?$'
 //       index_filter: 'jobs'   # optional: regex over child <loc> in a sitemapindex
 //       max_sitemaps: 50       # optional: child sitemaps read from an index (1..1000)
 //       fetchDetails: false    # optional: JSON-LD JobPosting enrichment
 //       detailLimit: 25        # optional: 1..200 detail pages per scan
 //
-// `job_path` is a regex over each `<loc>` pathname. It must declare a
-// `(?<slug>…)` group, which supplies the title. `(?<posting_id>…)` maps to
-// `externalId` (the ATS posting id) and `(?<req_id>…)` to `requisitionId` (the
-// employer's requisition id); _types.js keeps the two apart, so the entry says
-// which one its URLs carry.
+// `job_path` is matched against the path of each <loc>. (?<slug>…) is required and gives the title, (?<posting_id>…)
+// is the externalId and (?<req_id>…) the requisitionId (_types.js says how they differ).
 //
-// Compliance. Every sitemap, child sitemap and detail URL is checked against
-// the site's robots.txt (RFC 9309) through robots-check.mjs before it is
-// fetched: a disallowed top-level sitemap is a named error, a disallowed child
-// or detail page is skipped and reported. robots-check fails closed (5xx,
-// timeouts, a soft-200 page that is not a robots.txt all deny) and caches one
-// policy per origin per process, inside RFC 9309 §2.4's 24-hour ceiling.
+// The site's robots.txt (RFC 9309) is asked before every sitemap and every detail page.
+// The protocol: at most 50,000 URLs and 50 MB in a file, every address on the sitemap's own host, no index inside an
+// index. `<lastmod>` is the day of a change and not of publication, so it is not used as postedAt.
 //
-// Protocol rules applied (sitemaps.org 0.9):
-//   - A sitemap file holds at most 50,000 URLs and 50 MB uncompressed: the body
-//     cap is raised to exactly that, and rows past 50,000 are dropped with a
-//     warning. Gzipped (`.gz`) sitemaps are refused with a named error (the
-//     shared transport reads UTF-8 text only).
-//   - URLs in a sitemap, and child sitemaps in an index, must be on the
-//     sitemap's own host; anything else is dropped.
-//   - A sitemap index may not list another index: one found is skipped and
-//     reported, so the walk is depth 1 by construction.
-//   - `<lastmod>` is a modification date, not a publication date, so it is
-//     NOT mapped to `postedAt`.
-//
-// Detail enrichment (opt-in) reads schema.org JobPosting JSON-LD
-// (https://schema.org/JobPosting, Google's JobPosting structured data) for the
-// exact title, location, description and datePosted. It runs only for rows
-// the scan's own title filter keeps (`ctx.titleWanted`, the hook scan.mjs
-// already passes to workday.mjs), so detail requests scale with relevant
-// postings rather than board size. It is bounded by `detailLimit`, paced,
-// retry-wrapped, skipped while probing (`ctx.maxPages`), and fails open: a
-// detail page that errors or answers a bot challenge keeps the sitemap row.
-// Callback does not work around bot protection; on a site that challenges
-// its User-Agent, leave fetchDetails off.
-//
-// Truncation is never silent: every cap that drops rows or sitemaps prints a
-// `⚠️  sitemap:` line naming the knob to raise.
+// Detail pages give title, place, text and date from schema.org JobPosting JSON-LD, only for the titles the scan keeps
+// (`ctx.titleWanted`). A page that fails, or asks for a bot check, leaves the sitemap row as it is.
 
 import { robotsAllows } from '../robots-check.mjs';
 import { intInRange } from './_config-utils.mjs';
@@ -92,25 +58,19 @@ export function titleFromSlug(slug) {
     .join(' - ');
 }
 
-/** sitemaps.org: at most 50,000 URLs per sitemap file. */
 const MAX_URLS_PER_SITEMAP = 50_000;
-/** sitemaps.org: at most 50 MB (52,428,800 bytes) per file, uncompressed. */
 export const MAX_SITEMAP_BYTES = 52_428_800;
 const DEFAULT_MAX_SITEMAPS = 50;
 const MAX_SITEMAPS_CAP = 1000;
 const DEFAULT_DETAIL_LIMIT = 25;
 const DETAIL_LIMIT_CAP = 200;
 /**
- * A view of the transport that leaves the stated gap before every request.
- *
- * The pace a robots.txt states is a property of the host, not of one kind of
- * request: the root sitemap, each child sitemap and each detail page all count.
- * Spacing only the details left the child fetches and the first detail fetch
- * closer together than the host asked for.
+ * The transport with a pause before every request. A robots.txt states its pace for the host, so the root sitemap, the
+ * child sitemaps and the detail pages all keep it.
  *
  * @param {object} ctx - Transport context, with `fetchText` and `sleep`.
- * @param {number} paceMs - Minimum gap between two requests, in milliseconds.
- * @returns {object} A context whose `fetchText` waits first.
+ * @param {number} paceMs
+ * @returns {object}
  */
 export function paceRequests(ctx, paceMs) {
   let last = 0;
@@ -129,9 +89,8 @@ export function paceRequests(ctx, paceMs) {
 }
 
 const DETAIL_PACE_MS = 250;
-// Longest robots.txt Crawl-delay this provider will honour, in seconds. Beyond it the delay is not shortened: the host asked for
-// a pace, and fetching faster than it asked is how a user agent gets blocked. The
-// board is refused instead.
+// The longest Crawl-delay, in seconds, that is kept. A longer one refuses the board: a user agent that goes faster
+// than asked gets blocked.
 export const MAX_CRAWL_DELAY_S = 60;
 
 /**
@@ -147,12 +106,7 @@ export function crawlDelayRefusal(rootVerdict) {
 }
 
 /**
- * The delay between detail requests, given what the root robots.txt said.
- *
- * `robotsAllows()` already returns the Crawl-delay it parsed for our product
- * token; ignoring it paced every host at DETAIL_PACE_MS while the policy said
- * otherwise. The stated value is used as given, never shortened: see
- * crawlDelayRefusal for the value too long to honour.
+ * The pause between two requests, never shorter than robots.txt asks for.
  *
  * @param {{ crawlDelay?: number | null }} [rootVerdict]
  * @returns {number} Milliseconds.
@@ -176,10 +130,8 @@ function warn(message) {
 }
 
 /**
- * The sitemap URL comes from portals.yml and names an arbitrary employer host,
- * so there is no vendor allowlist to check (as in phenom.mjs). Refuse
- * what can never be a public careers site; the central IP guard in _http.mjs
- * covers DNS-level private addresses on every request.
+ * An entry can name any employer's host, so there is no list to check. This refuses what is never a public site, and
+ * the guard in _http.mjs checks the address behind the name.
  * @param {unknown} raw
  * @returns {URL|null}
  */
@@ -217,11 +169,7 @@ function compileRegex(source, field) {
   }
 }
 
-/**
- * Validate one entry's `sitemap:` block. Throws a descriptive error on a
- * config problem so the run reports it against the entry.
- * @param {any} entry
- */
+/** @param {any} entry */
 export function parseSitemapConfig(entry) {
   const cfg = entry?.sitemap && typeof entry.sitemap === 'object' ? entry.sitemap : {};
   const url = resolveSitemapUrl(cfg.url);
@@ -246,8 +194,6 @@ export function parseSitemapConfig(entry) {
 }
 
 /**
- * Same host as the sitemap (sitemaps.org's same-site rule), https, no
- * credentials or port.
  * @param {URL} url
  * @param {URL} sitemapUrl
  */
@@ -267,9 +213,7 @@ function locOf(block) {
 }
 
 /**
- * Remove XML comments with a linear scan (not a regex replace, which can
- * leave a `<!--` behind when comments abut or nest). An unterminated `<!--`
- * drops the rest of the document, so a root it swallowed reads as truncated.
+ * A scan by hand, because a regex can leave a `<!--` behind. One that never closes drops the rest of the document.
  * @param {string} xml
  */
 export function stripXmlComments(xml) {
@@ -286,25 +230,18 @@ export function stripXmlComments(xml) {
 }
 
 /**
- * Classify and read one sitemap document.
- *
  * @param {unknown} raw
  * @returns {{kind: 'urlset', locs: string[]} | {kind: 'index', locs: string[]}}
- * @throws when the body is empty, or neither a `<urlset>` nor a
- *   `<sitemapindex>` (a challenge or login page must not read as zero jobs).
+ * @throws when the body is no sitemap: a challenge or login page must not read as zero jobs
  */
 export function parseSitemapDocument(raw) {
-  // A 200 with no body is not a sitemap: a valid empty board is an empty
-  // <urlset>, so a zero-byte answer must not read as zero jobs.
+  // An empty board is an empty <urlset>, so an empty body is an error.
   if (typeof raw !== 'string' || !raw.trim()) {
     throw new Error('sitemap: empty response (expected an XML <urlset> or <sitemapindex>)');
   }
-  // XML comments are not markup: a `<url>` or `</urlset>` inside one must not
-  // count as an entry or close a truncated root.
+  // A tag inside a comment is no entry, and closes no root.
   const xml = stripXmlComments(raw);
-  // A root that opens but never closes is a truncated body, not a short
-  // board (sitemaps.org requires the closing tag; join.mjs applies the same
-  // rule to its company sitemap). A self-closing empty root is complete.
+  // A root that never closes is a body cut short, not a small board. `<urlset/>` is complete.
   /** @param {string} tag */
   const complete = (tag) => new RegExp(`<${tag}\\b[^>]*\\/>|<${tag}\\b[^>]*>[\\s\\S]*<\\/${tag}\\s*>`, 'i').test(xml);
   /** @param {string} tag */
@@ -331,8 +268,7 @@ export function parseSitemapDocument(raw) {
 }
 
 /**
- * Turn `<loc>` values into Job rows: same host, path matches job_path, one
- * row per URL (and per posting id when the URL carries one).
+ * One row for each posting id, or for each address when it has none.
  *
  * @param {string[]} locs
  * @param {{ url: URL, jobPath: RegExp }} cfg
@@ -377,8 +313,7 @@ function locationFromAddress(address) {
 }
 
 /**
- * schema.org JobPosting from a detail page's JSON-LD. Malformed or missing
- * data yields `{}` (no enrichment), never a throw.
+ * The JobPosting in a page's JSON-LD, or `{}` when none can be read.
  * @param {unknown} html
  * @returns {{title?: string, location?: string, description?: string, postedAt?: number}}
  */
@@ -407,8 +342,7 @@ export function parseJobPostingJsonLd(html) {
 
 /**
  * @param {{ robotsGate?: (url: string) => Promise<{allowed: boolean, code: string, reason: string}> }} [deps]
- *   `robotsGate` defaults to robots-check.mjs `robotsAllows`; tests inject one
- *   so no robots.txt is fetched over the network.
+ *   A test passes its own `robotsGate`, so it reads no robots.txt from the network.
  * @returns {Provider}
  */
 export function createSitemapProvider({ robotsGate = robotsAllows } = {}) {
@@ -455,17 +389,12 @@ export function createSitemapProvider({ robotsGate = robotsAllows } = {}) {
         throw err;
       }
 
-      // A pace too long to honour stops the host here, before the root sitemap is
-      // fetched at all: trimming it would fetch faster than the host agreed to,
-      // and fetching first only to refuse afterwards would make the error read as
-      // if the root had been read.
+      // Before anything is fetched: going faster than the host agreed to is no option.
       const delayRefusal = crawlDelayRefusal(rootVerdict);
       if (delayRefusal) {
         throw new Error(`sitemap: ${name}: ${delayRefusal}; not fetching ${cfg.url.href}`);
       }
       const paceMs = detailPaceMs(rootVerdict);
-      // Every request this provider makes goes through the paced view, so the root
-      // sitemap, the child sitemaps and the detail pages all keep the stated gap.
       const paced = paceRequests(ctx, paceMs);
 
       const root = await readSitemap(paced, cfg.url);
@@ -487,7 +416,7 @@ export function createSitemapProvider({ robotsGate = robotsAllows } = {}) {
           }
           children.push(child);
         }
-        // The probe only needs to see one child answer.
+        // A probe only has to see one child answer.
         const limit = probing ? 1 : cfg.maxSitemaps;
         if (!probing && children.length > limit) {
           warn(`${name}: sitemap index lists ${children.length} child sitemaps; read the first ${limit}, raise sitemap.max_sitemaps on this entry for the rest`);
@@ -513,11 +442,7 @@ export function createSitemapProvider({ robotsGate = robotsAllows } = {}) {
           locs.push(...capUrls(doc.locs, child.href, name));
           readable++;
         }
-        // An index that lists children but yields no readable job sitemap is
-        // broken or misconfigured (index_filter typo, every child off-host,
-        // .gz, robots-denied, failing or nested), not an empty board.
-        // An index with no <sitemap> entries is broken too: an employer with
-        // no open jobs publishes an empty <urlset>, the one valid empty board.
+        // None of this is an empty board: an employer without open jobs publishes an empty <urlset>.
         if (root.locs.length === 0) {
           throw new Error(`sitemap: ${name}: the sitemap index at ${cfg.url.href} lists no child sitemaps`);
         }
@@ -542,9 +467,7 @@ export function createSitemapProvider({ robotsGate = robotsAllows } = {}) {
         warn(`${name}: ${wanted.length} postings qualify for detail enrichment; enriched ${candidates.length}, raise sitemap.detailLimit on this entry for the rest`);
       }
       let denied = 0;
-      // One request at a time. `paced` leaves the stated gap before each of them,
-      // and the retry backoff is floored at the same value so a retry cannot come
-      // sooner than the host allows.
+      // A retry must not come sooner than the host allows either.
       const detailRetry = { baseDelayMs: paceMs, maxDelayMs: Math.max(8_000, paceMs) };
       for (let i = 0; i < candidates.length; i++) {
         const job = candidates[i];
@@ -564,7 +487,7 @@ export function createSitemapProvider({ robotsGate = robotsAllows } = {}) {
             }
           }
         } catch {
-          // Enrichment is opt-in: keep the sitemap row on any failure.
+          // The sitemap row stays as it is.
         }
       }
       if (denied > 0) warn(`${name}: robots.txt disallows ${denied} detail page(s); those rows keep their sitemap title`);

@@ -7,32 +7,21 @@ import { fetchJsonWithRetry, sleep } from './_http.mjs';
 import { markTruncated } from '../lib/board-truncation.mjs';
 import { toEpochMs } from './_dates.mjs';
 
-// Jobicy provider — board-wide remote-jobs aggregator feed, for a `job_boards:`
-// entry with `provider: jobicy` (https://jobicy.com/api/v2/remote-jobs).
+// Jobicy, a board of remote jobs only, for a `job_boards:` entry with `provider: jobicy`. No sign-in.
+//   GET https://jobicy.com/api/v2/remote-jobs?count=100[&cursor=…]   (described at https://jobicy.com/jobs-rss-feed)
+//   { jobs: [...], nextCursor, hasMore }: the last 7 days, newest first. `nextCursor` goes back unchanged, with the same
+//   filters. `jobGeo` says where the person may live ("Worldwide" too), `jobDescription` is the full text as HTML.
 //
-// Official remote-only feed contract: https://jobicy.com/jobs-rss-feed
-// `jobGeo` is remote location eligibility; `jobDescription` is the full HTML JD.
-// Preserve those two independent signals: Worldwide is geography, not a mode.
-//
-// The feed is a 7-day window, newest first, at most 100 postings a page. Each
-// response carries an opaque `nextCursor`: passed back unchanged as `cursor`,
-// with the same filters, it returns the next page, and `nextCursor: null` /
-// `hasMore: false` ends the walk. Reading only the first page covered a sliver
-// of the board: on 2026-11-05 the window held 1,358 postings over 14 pages of
-// 100, and the newest 50 had all been published that same day.
-//
-// Optional entry keys, sent as Jobicy's own server-side filters:
-//   geo: latam             # a geoSlug from ?get=locations (argentina, europe, usa, ...)
-//   industry: engineering  # an industrySlug from ?get=industries (data-science, qa-testing, ...)
-//   tag: python            # keyword matched against the job title
-//   max_pages: 25          # pages of 100 per scan (default 25, capped at 100)
-// A slug the API does not know is answered with HTTP 400, and that error names
-// the list to pick from. Jobicy's fair-use terms ask for one automated pass an
-// hour at most, its cursor pages followed in order: one scan is one pass.
+// Filters that the entry can have:
+//   geo: latam             # from ?get=locations (argentina, europe, usa, ...)
+//   industry: engineering  # from ?get=industries (data-science, qa-testing, ...)
+//   tag: python            # a word in the title
+//   max_pages: 25          # pages of 100 for one scan (default 25, at most 100)
+// An unknown value of geo or industry is an HTTP 400. Jobicy asks for one automated pass an hour at most: one scan is one pass.
 
 const FEED_URL = 'https://jobicy.com/api/v2/remote-jobs';
-const PAGE_SIZE = 100; // the API's maximum, and its default
-const DEFAULT_MAX_PAGES = 25; // 2,500 postings; the whole window was 14 pages on 2026-11-05
+const PAGE_SIZE = 100; // the most the API gives
+const DEFAULT_MAX_PAGES = 25; // 2,500 postings, more than the 7 days hold
 const MAX_PAGES_CAP = 100;
 const PAGE_DELAY_MS = 250;
 const SLUG_RE = /^[a-z0-9][a-z0-9-]{0,63}$/;
@@ -41,8 +30,7 @@ const MAX_TAG_LENGTH = 100;
 const MAX_CURSOR_LENGTH = 4096;
 
 /**
- * The entry's optional Jobicy filters, validated. Exported for unit tests.
- * Throws on a malformed value: a config error, raised before any request.
+ * A malformed value throws before any request.
  *
  * @param {any} entry - The job_boards entry.
  * @returns {{ geo?: string, industry?: string, tag?: string }}
@@ -72,10 +60,8 @@ export function jobicyFilters(entry) {
 }
 
 /**
- * One page's request URL. Exported for unit tests.
- *
  * @param {{ geo?: string, industry?: string, tag?: string }} [filters] - From jobicyFilters().
- * @param {string|null} [cursor] - The previous page's nextCursor; omitted for page one.
+ * @param {string|null} [cursor] - The previous page's nextCursor.
  * @returns {string}
  */
 export function buildJobicyUrl(filters = {}, cursor = null) {
@@ -88,9 +74,7 @@ export function buildJobicyUrl(filters = {}, cursor = null) {
 }
 
 /**
- * The shared HTTP error says only "HTTP 400 Bad Request". Jobicy's JSON body
- * says which filter it refused and where the valid slugs are listed, so a
- * typo in portals.yml reads as one.
+ * What the body of a 400 says: which filter was refused and where the right values are.
  *
  * @param {any} err
  * @returns {string|null}
@@ -114,8 +98,7 @@ export default {
 
   detect(entry) {
     if (entry?.provider !== 'jobicy') return null;
-    // Never throws: a malformed filter falls back to the unfiltered feed here
-    // and is reported by fetch(), which validates before any request.
+    // A malformed filter is reported by fetch(), not here.
     try {
       return { url: buildJobicyUrl(jobicyFilters(entry)) };
     } catch {
@@ -124,8 +107,6 @@ export default {
   },
 
   /**
-   * Fetches and normalizes postings from the Jobicy public feed, walking its
-   * cursor to the end of the 7-day window.
    * @param {{ name?: string, geo?: string, industry?: string, tag?: string, max_pages?: number }} entry - The job_boards entry being processed.
    * @param {{ fetchJson: (url: string, opts?: { redirect?: 'error'|'follow'|'manual' }) => Promise<any>, maxPages?: number, sleep?: (ms: number) => Promise<void> }} ctx - HTTP context.
    * @returns {Promise<Array<{title: string, url: string, company: string, location: string, postedAt?: number}>>}
@@ -134,9 +115,7 @@ export default {
     const name = entry?.name || 'Jobicy';
     const filters = jobicyFilters(entry);
     const maxPages = maxPagesOf(entry, DEFAULT_MAX_PAGES, MAX_PAGES_CAP);
-    // verify-portals' liveness probe sets ctx.maxPages: 1. It needs to know the
-    // feed answers, not how big it is, and the cap warning below must not fire
-    // for it.
+    // A probe of verify-portals.mjs asks for one page, and is never reported as a cut.
     const probing = Number.isInteger(ctx?.maxPages) && /** @type {number} */ (ctx.maxPages) > 0;
     const pagesToFetch = probing ? Math.min(maxPages, /** @type {number} */ (ctx.maxPages)) : maxPages;
 
@@ -146,24 +125,19 @@ export default {
     const cursorsSeen = new Set();
     /** @type {string|null} */
     let cursor = null;
-    // Why the walk stopped: 'complete' (the feed said so), 'cap' (max_pages ran
-    // out with a next page on offer), 'fetch-error' or 'unrecognised-page'.
+    // 'complete', 'cap' (max_pages ended it with a next page on offer), 'fetch-error' or 'unrecognised-page'.
     let stopReason = 'complete';
     for (let page = 0; page < pagesToFetch; page++) {
       if (page > 0) await sleep(PAGE_DELAY_MS, ctx);
       let json;
       try {
-        // redirect:'error' prevents SSRF via server-side redirects; retries
-        // 5xx / timeouts, never a 4xx.
         json = await fetchJsonWithRetry(ctx, buildJobicyUrl(filters, cursor), { redirect: 'error' });
       } catch (err) {
-        // A probe tells ProbePageBudgetReached apart by identity: never wrap it.
+        // A probe knows its own error by identity, so it is never wrapped.
         if (probing) throw err;
         const rejection = jobicyRejection(err);
-        // Nothing read yet: the feed, or this entry's filters, is broken, and
-        // an empty result would read as "no postings". Fail loud.
+        // Nothing was read, so an empty result would look like "no postings".
         if (page === 0) throw rejection ? new Error(`jobicy: ${name}: ${rejection}`, { cause: err }) : err;
-        // Later pages: keep what was read, and say the board is partial.
         console.error(`⚠️  jobicy: ${name} truncated at page ${page + 1} (${jobs.length} jobs kept): ${rejection || /** @type {any} */ (err)?.message}`);
         stopReason = 'fetch-error';
         cursor = null;
@@ -187,13 +161,12 @@ export default {
         jobs.push(job);
       }
 
-      // The walk's own end: no next cursor, hasMore false, or an empty page.
       const next = typeof json.nextCursor === 'string' ? json.nextCursor : '';
       if (!next || json.hasMore === false || rows.length === 0) {
         cursor = null;
         break;
       }
-      // A repeated or oversized cursor is a broken page, not a longer board.
+      // A broken page, not a longer board.
       if (next.length > MAX_CURSOR_LENGTH || cursorsSeen.has(next)) {
         console.error(`⚠️  jobicy: ${name} stopped at page ${page + 1} (${jobs.length} jobs kept): the API returned ${cursorsSeen.has(next) ? 'a cursor it had already returned' : 'an oversized cursor'}`);
         stopReason = 'unrecognised-page';
@@ -204,13 +177,10 @@ export default {
       cursor = next;
     }
 
-    // Out of pages with another one on offer: our own cap truncated the feed.
     if (stopReason === 'complete' && cursor !== null && !probing) {
       stopReason = 'cap';
       console.error(`⚠️  jobicy: ${name} truncated at max_pages=${maxPages} (${jobs.length} jobs) — raise max_pages on this entry for more`);
     }
-    // A cap or a broken page leaves the board partial; tag it (the
-    // workdayTruncated convention) so a caller can tell without reading stderr.
     if (stopReason !== 'complete') {
       /** @type {any} */ (jobs).jobicyTruncated = true;
       markTruncated(jobs, stopReason === 'cap' ? 'page-cap' : stopReason, { fetched: jobs.length });
@@ -220,10 +190,8 @@ export default {
 };
 
 /**
- * Parse a Jobicy API response. Exported for unit tests.
- *
- * @param {any} json - Raw response payload.
- * @param {string} defaultCompany - Fallback company name.
+ * @param {any} json
+ * @param {string} defaultCompany
  * @returns {Array<{title: string, url: string, company: string, location: string}>}
  */
 export function parseJobicyResponse(json, defaultCompany = 'Jobicy') {
@@ -233,7 +201,7 @@ export function parseJobicyResponse(json, defaultCompany = 'Jobicy') {
     .map(j => {
       if (!j || typeof j !== 'object') return null;
 
-      // The feed's text fields arrive HTML-encoded ("Zone &#038; Co").
+      // The texts come HTML-encoded ("Zone &#038; Co").
       const title = typeof j.jobTitle === 'string' ? decodeEntities(j.jobTitle).trim() : '';
       if (!title) return null;
 
@@ -245,11 +213,11 @@ export function parseJobicyResponse(json, defaultCompany = 'Jobicy') {
           url = parsed.href;
         }
       } catch {
-        // Invalid or malformed URL
+        // left out below
       }
       if (!url) return null;
 
-      // Decided on the decoded name: "&nbsp;" is not blank until it is decoded.
+      // Decoded first: "&nbsp;" is not blank until then.
       const company = (typeof j.companyName === 'string' ? decodeEntities(j.companyName).trim() : '') || defaultCompany;
       const location = typeof j.jobGeo === 'string' ? decodeEntities(j.jobGeo).trim() : '';
       const postedAt = toEpochMs(j.pubDate);

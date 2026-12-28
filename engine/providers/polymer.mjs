@@ -7,28 +7,16 @@ import { markTruncated } from '../lib/board-truncation.mjs';
 import { toEpochMs } from './_dates.mjs';
 import { maxPagesOf } from './_config-utils.mjs';
 
-// Polymer Hire provider (→ tracked_companies:). A tenant's public board is
-// https://jobs.polymer.co/<slug>, and the board reads a public no-auth JSON
-// API:
-//
+// Polymer, the board of one employer at https://jobs.polymer.co/<slug>. No sign-in.
 //   GET https://api.polymer.co/v1/hire/organizations/<slug>/jobs?page=N
-//   → { items: [{ id, title, job_post_url, display_location, city,
-//        state_region, country, remoteness_pretty, published_at,
-//        published_at_timestamp, ... }], meta: { page, count, total, is_last,
-//        next_page, ... } }
+//   { items: [{ id, title, job_post_url, display_location, city, state_region, country, remoteness_pretty, published_at,
+//     published_at_timestamp, … }], meta: { page, count, total, is_last, next_page, … } }
 //
-// Measured on the vendor demo tenant: `per_page` is ignored, `meta.total`
-// stays at 1 on a multi-job board, and `?page=2` returns `items: []` while
-// `meta.is_last` is false and `meta.next_page` is 3. Trusting `is_last`,
-// `next_page`, or `total` walks until the page cap. The walk stops on an
-// empty page, a repeated page, `is_last: true` on a page that has rows, or a
-// `meta.count` that is at least this page's length and already covered by the
-// rows seen. A count smaller than the page (the demo's `total` shape) is
-// ignored. An unknown slug is HTTP 422, not an empty `items` array.
+// `meta` cannot be trusted: `total` can be 1 on a board with more jobs, and past the end `is_last` is still false. So the
+// walk ends on an empty or repeated page, on `is_last: true` with rows, or once a `count` that is not smaller than the page
+// is reached. `per_page` is ignored. An unknown slug is an HTTP 422.
 //
-// The list payload has no description. `salary_pretty` is free text, not a
-// structured salary, so it is left off the job. The request URL is rebuilt
-// from the fixed API host plus a charset-checked slug.
+// The list has no text of the job, and `salary_pretty` is a free text that is not read.
 
 const API_HOST = 'api.polymer.co';
 const BOARD_HOST = 'jobs.polymer.co';
@@ -97,9 +85,7 @@ export function jobLocation(row) {
 }
 
 /**
- * Use job_post_url only when it is https on jobs.polymer.co. Anything else
- * is rebuilt from the posting id so a payload cannot point the dedup key
- * at another host.
+ * An address on another host is not used: the address tells jobs apart, so it is made from the id instead.
  * @param {any} row
  * @param {string} slug
  * @returns {string | null}
@@ -110,7 +96,7 @@ function postingUrl(row, slug) {
       const u = new URL(row.job_post_url.trim());
       if (u.protocol === 'https:' && u.hostname.toLowerCase() === BOARD_HOST) return u.href;
     } catch {
-      // Fall through and rebuild from the id.
+      // made from the id below
     }
   }
   const id = row?.id ?? row?.job_id;

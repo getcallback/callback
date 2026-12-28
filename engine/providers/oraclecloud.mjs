@@ -1,53 +1,24 @@
 // @ts-check
 /** @typedef {import('./_types.js').Provider} Provider */
 
-// Oracle Recruiting Cloud (ORC) / Fusion Candidate Experience provider — hits
-// the public recruitingCEJobRequisitions REST API (zero-auth, GET). Large
-// employers (JPMorgan Chase, Oracle, BNY Mellon, American Express, Honeywell, …)
-// run their careers site on ORC.
+// Oracle Recruiting Cloud (Fusion Candidate Experience), the careers site of many large employers. No sign-in.
 //
-// Host patterns (per-tenant, dynamic):
-//   <tenant>.fa.oraclecloud.com
-//   <tenant>.fa.<region>.oraclecloud.com   (e.g. us2)
-//   <tenant>.fa.ocs.oraclecloud.com
-//   ...and the same three shapes on the numbered apex `oraclecloud<NN>.com`
-//   that Oracle issues to newer tenants (observed live: a Fusion board on
-//   `<tenant>.fa.ocs.oraclecloud26.com` whose unnumbered `oraclecloud.com`
-//   sibling host does not resolve at all).
+// Hosts: <tenant>.fa.oraclecloud.com, <tenant>.fa.<region>.oraclecloud.com, <tenant>.fa.ocs.oraclecloud.com, and the
+// same on the numbered oraclecloud<NN>.com that newer tenants get. An employer that shows it only on a domain of its own
+// (Dell: enterpriseplatform.dell.com) names that one host in `oracle_host:`.
 //
-// The numeric suffix is BOUNDED (1-99), not open-ended: this regex exists to
-// PIN the host before every fetch, so it enumerates a finite apex family and
-// never degrades into `oraclecloud<anything>.com`.
-//
-// Branded hosts: an employer that serves ORC only on its own domain (Dell:
-// enterpriseplatform.dell.com, behind a CDN, with no *.oraclecloud.com pod host
-// discoverable) is reached by naming that ONE host in `oracle_host:` on the
-// entry. It is compared exactly, never as a pattern, like eightfold_host in
-// engine/providers/eightfold.mjs.
-//
-// Career page URL:
-//   https://<host>/hcmUI/CandidateExperience/<lang>/sites/<siteNumber>/jobs
-//   siteNumber is the segment after `sites/` (usually CX_1, CX_1002, …; default CX_1).
-//
-// JSON API (GET, zero-auth, no token/cookie):
-//   https://<host>/hcmRestApi/resources/latest/recruitingCEJobRequisitions
+// Board: https://<host>/hcmUI/CandidateExperience/<lang>/sites/<siteNumber>/jobs   (CX_1 when nothing is named)
+// API:   GET https://<host>/hcmRestApi/resources/latest/recruitingCEJobRequisitions
 //   ?onlyData=true
-//   &expand=requisitionList.workLocation,requisitionList.secondaryLocations
+//   &expand=requisitionList.workLocation,requisitionList.secondaryLocations   without it the list comes back empty
 //   &finder=findReqs;siteNumber=<site>,facetsList=...,limit=<n>,sortBy=POSTING_DATES_DESC,offset=<n>
-//   &limit=<n>&offset=<n>   (set in BOTH finder and top-level — some tenants only honor one)
-//   Optional: locationId=<numericId> (some tenants, e.g. BNY/Amex, need it to scope results).
-//   The `expand` is REQUIRED: without it the API returns TotalJobsCount but an
-//   empty/absent requisitionList (verified live against JPMC).
-//   Response: items[0].requisitionList[] (jobs), items[0].TotalJobsCount (total),
-//   top-level hasMore. Per item: Id, Title, PostedDate, PrimaryLocation,
-//   WorkplaceTypeCode, ShortDescriptionStr, and (sometimes) ExternalURL. The
-//   expand adds workLocation[] (the primary place's address parts) and
-//   secondaryLocations[] (one { Name, CountryCode, ... } for each place the
-//   requisition is open in besides PrimaryLocation).
+//   &limit=<n>&offset=<n>   in both places, because some tenants read only one
+//   Some tenants need locationId=<number> too.
+//   Answer: items[0].requisitionList[] and items[0].TotalJobsCount. A job has Id, Title, PostedDate, PrimaryLocation,
+//   WorkplaceTypeCode, ShortDescriptionStr, sometimes ExternalURL, workLocation[] (the parts of the first place) and
+//   secondaryLocations[] ({ Name, CountryCode, … } for each other place).
 //
-// Known limitation: some tenants front the API with a WAF (e.g. Imperva) that
-// 403s datacenter/cloud egress IPs. That is an environment/IP issue, not a
-// provider bug — the same request succeeds from a residential IP.
+// Known limit: some tenants answer 403 to the addresses of data centres. The same request works from a home.
 
 import { decodeEntities } from './_html-entities.mjs';
 import { fetchJsonWithRetry, sleep } from './_http.mjs';
@@ -57,36 +28,24 @@ import { markTruncated } from '../lib/board-truncation.mjs';
 import { toEpochMs } from './_dates.mjs';
 import { maxPagesOf } from './_config-utils.mjs';
 
-// `oraclecloud(?:[1-9][0-9]?)?` = oraclecloud.com plus oraclecloud1.com …
-// oraclecloud99.com. No leading zero, at most two digits — a bounded family,
-// so this stays a host pin and never becomes a wildcard apex match.
+// oraclecloud.com and oraclecloud1.com to oraclecloud99.com, and no more: an open end would let any domain in.
 const ORACLE_HOST_RE = /^[a-z0-9-]+\.fa\.(?:[a-z0-9-]+\.)?(?:ocs\.)?oraclecloud(?:[1-9][0-9]?)?\.com$/i;
 
 const PAGE_SIZE = 200;
-const MAX_PAGES = 25;             // default cap (~5000 jobs) when the entry sets no max_pages and the tenant reports no total
-// Upper bound an entry may opt in to with `max_pages` (~20000 jobs, 100 requests
-// of 200 rows at 250ms spacing). JPMorgan Chase alone has 7000+ postings, which
-// the default cannot cover; the bound stays finite so a typo cannot walk a board
-// forever.
+const MAX_PAGES = 25; // about 5,000 jobs, for a tenant that reports no total
+// The most an entry can ask for: about 20,000 jobs. JPMorgan Chase alone has more than 7,000.
 export const HARD_MAX_PAGES = 100;
 const RETRY_POLICY = { retries: 3 };
-const INTER_PAGE_DELAY_MS = 250;  // spacing between same-host pages
+const INTER_PAGE_DELAY_MS = 250;
 
-// facetsList is a fixed constant on the finder; %3B is the encoded ';' separator.
+// %3B is an encoded ';'.
 const FACETS_LIST = 'LOCATIONS%3BWORK_LOCATIONS%3BWORKPLACE_TYPES%3BTITLES%3BCATEGORIES%3BORGANIZATIONS%3BPOSTING_DATES%3BFLEX_FIELDS';
 
-// A bare DNS name, same shape as engine/providers/eightfold.mjs's BRANDED_HOST_RE.
+// A bare hostname, as in eightfold.mjs.
 const BRANDED_HOST_RE = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 
 /**
- * The entry's opt-in branded ORC host (`oracle_host`), lowercased, or null.
- *
- * Some employers serve Oracle Recruiting Cloud only on their own domain behind
- * a CDN, with the *.oraclecloud.com pod host undiscoverable (Dell: jobs.dell.com
- * -> enterpriseplatform.dell.com, Akamai DNS, a *.dell.com-only certificate, no
- * pod host in the page). The CE REST API answers there unchanged. Mirrors
- * upstream's `eightfold_host` (engine/providers/eightfold.mjs): the pin stays exact —
- * only the one host the entry names is trusted, never a pattern.
+ * The entry's own host (`oracle_host`), lowercased, or null. Only this exact name is trusted, never a pattern.
  *
  * @param {any} entry
  * @returns {string|null}
@@ -106,10 +65,7 @@ function isTrustedOracleHost(hostname, branded) {
 const assertOracleUrl = (/** @type {string} */ url, /** @type {string | null} */ branded) => assertTrustedUrl(url, 'oraclecloud', (host) => isTrustedOracleHost(host, branded), "*.fa[.<region>][.ocs].oraclecloud[1-99].com or the entry's oracle_host");
 
 /**
- * Resolve ORC coordinates from a portal entry. `entry.api` takes precedence
- * over `entry.careers_url` (mirrors greenhouse/ashby) so a
- * branded careers page can stay as careers_url while the ORC host/site is
- * pinned via api:. Honors optional `entry.siteNumber` / `entry.locationId`.
+ * `api` wins over `careers_url`, so a branded careers page can stay next to the real host and site.
  *
  * @param {import('./_types.js').PortalEntry & {siteNumber?:string, locationId?:string|number}} entry
  * @returns {{host:string, lang:string, siteNumber:string, locationId:(string|null)}|null}
@@ -130,7 +86,7 @@ export function resolveSite(entry) {
     if (!isTrustedOracleHost(parsed.hostname, branded)) continue;
 
     const segs = parsed.pathname.split('/').filter(Boolean);
-    // Path shape: /hcmUI/CandidateExperience/<lang>/sites/<siteNumber>/...
+    // /hcmUI/CandidateExperience/<lang>/sites/<siteNumber>/...
     const ceIdx = segs.findIndex((s) => s === 'CandidateExperience');
     const lang = ceIdx !== -1 && segs[ceIdx + 1] ? segs[ceIdx + 1] : 'en';
     const sitesIdx = segs.indexOf('sites');
@@ -148,16 +104,12 @@ export function resolveSite(entry) {
 }
 
 /**
- * Build the requisitions API URL. Params are set in BOTH the finder segment
- * and top-level (some tenants only honor one). facetsList uses %3B-encoded ';'.
- *
  * @param {{host:string, siteNumber:string, locationId?:(string|null)}} site
  * @param {number} offset
  * @param {number} limit
  */
 function buildApiUrl(site, offset = 0, limit = PAGE_SIZE) {
-  // Finder grammar: `findReqs;key=val,key=val,...` — a ';' after the finder
-  // name, then comma-separated key/value pairs. (A comma after findReqs 400s.)
+  // A ';' after findReqs, then commas between the pairs. A comma after findReqs is a 400.
   const finderParams = [
     `siteNumber=${site.siteNumber}`,
     `facetsList=${FACETS_LIST}`,
@@ -176,7 +128,6 @@ function buildApiUrl(site, offset = 0, limit = PAGE_SIZE) {
 }
 
 /**
- * Build the public posting URL for a requisition Id.
  * @param {{host:string, lang:string, siteNumber:string}} site
  * @param {string} id
  */
@@ -187,10 +138,7 @@ export function buildJobUrl(site, id) {
 }
 
 /**
- * Every place a requisition is open in, each once, in the API's order:
- * PrimaryLocation (else built from the expanded workLocation object), then
- * the Name of each expanded secondaryLocations entry, which is where a
- * multi-location requisition lists its other places. No work-model hint.
+ * Every place once, in the API's order, without a word about working from home.
  * @param {any} req
  * @returns {string[]}
  */
@@ -212,10 +160,6 @@ function resolvePlaces(req) {
 }
 
 /**
- * Assemble a location string for a requisition: its places joined with " · ",
- * the separator providers share for a multi-place posting, then a
- * remote/hybrid hint from WorkplaceTypeCode. Returns "" when nothing is
- * available.
  * @param {any} req
  * @param {string[]} places - from resolvePlaces(req)
  */
@@ -226,10 +170,6 @@ function assembleLocation(req, places) {
 }
 
 /**
- * Pure normalizer for an ORC requisitions response. Exported for unit tests.
- * Reads items[0].requisitionList[], maps each to the Job shape, drops rows with
- * no resolvable URL. Returns [] for null / {} / non-array / {items:null}.
- *
  * @param {any} json
  * @param {{host:string, lang:string, siteNumber:string}} site
  * @param {string} companyName
@@ -253,14 +193,13 @@ export function parseOracleResponse(json, site, companyName) {
           externalUrl = parsedExt.href;
         }
       } catch {
-        // Malformed or unsafe ExternalURL falls back to the canonical job URL below.
+        // the job's page on the board is used below
       }
     }
     const url = externalUrl || (rawId ? buildJobUrl(site, rawId) : '');
-    if (!url) continue; // dedup key — drop rows we cannot link to
+    if (!url) continue; // the address tells jobs apart
     const places = resolvePlaces(req);
-    // Job.locations holds places only, so a work-model name ("Remote") stays
-    // in the location string but not in the list, as ashby/lever do.
+    // `locations` holds places only: "Remote" stays in the text of `location`.
     const locations = places.filter((p) => !isWorkModelOnly(p));
     const job = {
       title: typeof req.Title === 'string' ? req.Title : '',
@@ -297,24 +236,20 @@ export default {
     if (!site) throw new Error(`oraclecloud: cannot derive API URL for ${entry?.name}`);
 
     let entryMaxPages = maxPagesOf(entry, MAX_PAGES, HARD_MAX_PAGES);
-    // An entry's own max_pages is the user's choice and is kept as set. Without
-    // one, a tenant that reports TotalJobsCount already bounds the walk, so the
-    // default rises to cover that total, up to HARD_MAX_PAGES: a fixed 25 pages
-    // read 5000 of JPMorgan's 7118 postings. MAX_PAGES stays the cap only for a
-    // tenant that reports no total, where nothing else ends the walk.
+    // Without max_pages on the entry the limit rises to the total the tenant reports. MAX_PAGES holds only when there is no
+    // total, because then nothing else ends the walk.
     const autoRaise = !(Number.isInteger(entry?.max_pages) && entry.max_pages > 0);
-    // Health probes / audits pass ctx.maxPages (1) to ask for a single page;
-    // honour it as the upper bound, and do not call that deliberate stop a truncation.
+    // A probe asks for one page (ctx.maxPages), and stopping there is not a cut.
     const ctxCap = Number.isInteger(ctx?.maxPages) && ctx.maxPages > 0 ? ctx.maxPages : Infinity;
     let maxPages = Math.min(entryMaxPages, ctxCap);
 
     const all = [];
     let total = null;
-    let capped = true; // flips to false whenever a stop condition ends the walk
+    let capped = true; // false once the board itself ends the walk
     for (let page = 0; page < maxPages; page++) {
       const offset = page * PAGE_SIZE;
       const apiUrl = buildApiUrl(site, offset, PAGE_SIZE);
-      assertOracleUrl(apiUrl, brandedOracleHost(entry)); // SSRF guard before every fetch
+      assertOracleUrl(apiUrl, brandedOracleHost(entry));
       if (page > 0) await sleep(INTER_PAGE_DELAY_MS, ctx);
 
       let json;
@@ -344,37 +279,24 @@ export default {
       }
       const listLen = item && Array.isArray(item.requisitionList) ? item.requisitionList.length : 0;
 
-      // Stop conditions. NOTE: `hasMore` is unreliable on some tenants (e.g.
-      // JPMC returns hasMore:false on EVERY page even with 7000+ jobs), so it is
-      // NOT used to stop — trusting it caps the scan at one page.
-      //
-      // An empty page is always the end. A SHORT page is not: ORC serves fewer
-      // rows than the limit mid-list (American Express reports TotalJobsCount
-      // 454 and serves 200, 199, 54 — one row is filtered server-side), and
-      // treating that 199 as the end dropped the last 54 postings, 12% of the
-      // board. Matching the wider convention: "the API may return fewer results
-      // than the number requested … even if not at the end of the collection"
-      // (Google AIP-158). So a short page only ends the walk when the tenant
-      // reports no total to check it against.
+      // `hasMore` is no help: some tenants say false on every page. A short page is not the end either, because rows are
+      // filtered out on the server (200, 199, 54 for a total of 454). It ends the walk only when there is no total.
       if (listLen === 0) { capped = false; break; }
       if (total !== null) {
         if (offset + PAGE_SIZE >= total) { capped = false; break; }
       } else if (listLen < PAGE_SIZE) { capped = false; break; }
     }
 
-    // The page cap ended the walk with rows still unread (or, when the tenant
-    // reports no total, with no sign the board ended). Say so: a silently
-    // short board reads as a complete one.
+    // A short board that says nothing reads as a complete one.
     if (capped && entryMaxPages < ctxCap) {
       const counts = total === null ? `${all.length} jobs fetched, total unknown` : `${all.length} of ${total} jobs`;
       const advice = maxPages < HARD_MAX_PAGES
         ? `raise max_pages on this entry for more (up to ${HARD_MAX_PAGES})`
         : `max_pages is already at the ${HARD_MAX_PAGES}-page ceiling`;
       console.error(`⚠️  oraclecloud: ${entry.name} truncated at max_pages=${maxPages} (${counts}) — ${advice}`);
-      // Same tag workday.mjs / eightfold.mjs put on a cut-short board, so a
-      // caller that cannot see stderr can still tell.
+      // workday.mjs and eightfold.mjs set the same kind of mark.
       /** @type {any} */ (all).oraclecloudTruncated = true;
-      // Canonical shape read by engine/lib/board-truncation.mjs (scan.mjs).
+      // Read by engine/lib/board-truncation.mjs.
       /** @type {any} */ (all).truncated = { reason: 'page-cap', fetched: all.length, ...(total === null ? {} : { total }) };
     }
     return all;

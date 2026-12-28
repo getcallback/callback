@@ -1,22 +1,14 @@
 // @ts-check
 /** @typedef {import('./_types.js').Provider} Provider */
 
-// Manatal provider — a single-company ATS adapter for `tracked_companies:`
-// entries, reading the public per-tenant Career Page API.
-// Auto-detects `https://(www.)careers-page.com/<slug>` and any page under it.
+// Manatal, the board of one employer at https://www.careers-page.com/<slug>. No sign-in.
+//   GET https://api.manatal.com/open/v3/career-page/<slug>/jobs/?page=<n>&page_size=100   (100 is the most it gives)
+//   { count, next, previous, results: [{ id, hash, position_name, description, location_display, is_remote,
+//     contract_details, … }] }
 //
-//   GET https://api.manatal.com/open/v3/career-page/<slug>/jobs/?page=<n>&page_size=100
-//   → { count, next, previous, results: [{ id, hash, position_name, description,
-//       location_display, is_remote, contract_details, … }] }
-//
-// No token is needed. Manatal documents this endpoint as "Career Page (Legacy)".
-// Its newer /open/v1/career-pages/<slug>/job-posts answered
-// CAREER_PAGE_NOT_FOUND for several boards that this one serves, and its rows
-// carry no `hash`, which the posting page URL needs.
-//
-// `page_size` is capped at 100 by the server. A page past the last one is a 404,
-// so the walk follows `next` only as a "there is more" flag: it points at
-// another host (core.api.manatal.com) and is never fetched.
+// Manatal calls this one "Career Page (Legacy)". The newer /open/v1/career-pages/<slug>/job-posts does not know every
+// board, and has no `hash`, which the address of a posting needs.
+// `next` only says that there is more: it points at another host and is never requested. A page past the end is a 404.
 
 import { fetchJsonWithRetry, sleep } from './_http.mjs';
 import { employmentTypeField } from './_employment-type.mjs';
@@ -33,12 +25,10 @@ const DEFAULT_MAX_PAGES = 50;
 const MAX_PAGES_CAP = 500;
 const INTER_PAGE_DELAY_MS = 200;
 
-// Same word edges as scan.mjs compileLocationKeyword.
+// The same word edges as compileLocationKeyword in scan.mjs.
 const REMOTE_WORD_RE = /(?<![\p{L}\p{M}\p{N}])remote(?![\p{L}\p{M}\p{N}])/iu;
 
 /**
- * The tenant slug from the entry's careers_url, or null.
- *
  * @param {any} entry
  * @returns {string|null}
  */
@@ -63,10 +53,7 @@ function pageUrl(slug, page) {
 }
 
 /**
- * Parse one page of the jobs endpoint. Exported for unit tests.
- *
- * `{ results: [] }` is an empty board; any other envelope throws. Rows without a
- * title or a `hash` (the posting page's id) are dropped.
+ * `{ results: [] }` is an empty board. Anything else without a list throws.
  *
  * @param {any} json
  * @param {string} companyName
@@ -140,14 +127,14 @@ export default {
         json = await fetchJsonWithRetry(ctx, pageUrl(slug, page), { redirect: 'error' });
         rows = parseManatalResponse(json, entry.name, slug);
       } catch (err) {
-        // A first-page failure is the board failing; a probe needs the error as is.
+        // On the first page the board itself fails, and a probe needs the error as it is.
         if (page === 1 || probeCap !== Infinity) throw err;
         const message = err instanceof Error ? err.message : String(err);
         console.warn(`⚠️  manatal: ${entry.name}: page ${page} failed (${message}); keeping ${jobs.length} postings`);
         return markTruncated(jobs, 'fetch-error', { fetched: jobs.length });
       }
 
-      // A posting published mid-walk shifts rows onto the next page.
+      // A job that is published during the walk pushes rows onto the next page.
       for (const job of rows) {
         if (seen.has(job.url)) continue;
         seen.add(job.url);
