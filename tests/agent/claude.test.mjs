@@ -145,6 +145,12 @@ test('every kind of question that the agent asks has its model, and an offer is 
   assert.deepEqual([modelFor('evaluate').effort, modelFor('offer').effort], ['medium', 'high']);
 });
 
+test('what a call sends is kept for five minutes, not for the hour that costs more', async () => {
+  const seen = [];
+  await ask([good({})], {}, seen);
+  assert.equal(seen[0].env.CLAUDE_CODE_PROMPT_CACHE_TTL, '5m');
+});
+
 test('the system prompt is never on the command line, and its file is private and gone afterwards', async () => {
   let file;
   const look = (data) => { assert.match(readFileSync(file, 'utf8'), /^my CV\n\nThe engineer you work for .* Write every word in full/); if (process.platform !== 'win32') { assert.equal(statSync(file).mode & 0o777, 0o600); assert.equal(statSync(path.dirname(file)).mode & 0o777, 0o700); } return data ? null : 'x'; };
