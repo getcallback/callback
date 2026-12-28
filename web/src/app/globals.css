@@ -286,6 +286,14 @@ input:is([type="checkbox"], [type="radio"]):checked::before { scale: 1; }
 input[type="checkbox"]:indeterminate::before { scale: 1; clip-path: inset(40% 5% round 1px); } /* some of what it stands for */
 input:disabled { cursor: default; opacity: 0.5; }
 
+/* In the colours of the computer, as in a high contrast theme, every ground and shadow goes. What only they showed gets an edge, and a tick box is the browser's own. */
+@media (forced-colors: active) {
+  button:not(.link, .link-alone), select, dialog, [popover] { border: 1px solid; }
+  :is([aria-pressed="true"], [aria-current]:not([aria-current="false"])) { border: 3px solid Highlight; }
+  input:is([type="checkbox"], [type="radio"]) { appearance: auto; }
+  input:is([type="checkbox"], [type="radio"])::before { content: none; }
+}
+
 /* The browser's own triangle and search cross, redrawn in the app's line. */
 summary::-webkit-details-marker { display: none; }
 summary::before { content: ""; position: absolute; width: 0.45rem; height: 0.45rem; margin: calc((1lh - 0.45rem) / 2) 0 0 -1.25rem; border: solid var(--quiet); border-width: 0 2px 2px 0; rotate: -45deg; transition: rotate 160ms ease; }
