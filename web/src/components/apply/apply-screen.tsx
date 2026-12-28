@@ -11,6 +11,7 @@ import { Note } from "@/components/ui/note";
 import { Section } from "@/components/ui/page";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { Application } from "@/lib/agent/types";
+import { AI_IS_THEIRS } from "@/lib/apply/ai-directed-field.mjs";
 import type { ApplyQuestion, ApplyState } from "@/lib/apply/types";
 import { cn } from "@/lib/cn";
 import { say } from "@/lib/keep-focus";
@@ -127,7 +128,7 @@ function ByHand({ title, state, extra = [] }: { title: string; state: ApplyState
         {extra.map((q) => q.value ? <CopyRow key={q.id} label={spoken(q.label)} value={q.value} note="This did not go in as written." /> : <Row key={q.id} label={spoken(q.label)} note="The form needs this." />)}
         {own.map((q) => {
           const todo = q.why === "unread" ? "Look at the form to see what goes there." : q.by_hand === "file" ? "A file only you have. Attach it in the form." : "Read it, then tick it yourself.";
-          return <Row key={q.id} label={spoken(q.label)} note={`${todo}${q.required ? "" : " The form does not mark it as needed."}`} />;
+          return <Row key={q.id} label={spoken(q.label)} note={`${q.why === "ai_rule" ? `${AI_IS_THEIRS} ` : ""}${todo}${q.required ? "" : " The form does not mark it as needed."}`} />;
         })}
         {notes.map((code) => <Row key={code} label={NOTES[code]} />)}
       </ul>

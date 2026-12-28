@@ -5,7 +5,7 @@
  * beside the field and nothing is filled until the user takes it. The one exception is a fact they
  * told me themselves, such as whether they need a visa, their notice or the pay they want.
  */
-import { isAiDirectedField } from "./ai-directed-field.mjs";
+import { isAboutAiHere, isAiDirectedField } from "./ai-directed-field.mjs";
 import { classifyApplyQuestion, prepareFillAnswers, statedAnswer } from "./blank-unknown.mjs";
 import { checkboxOptionWanted, checkboxSelections } from "./checkbox-options.mjs";
 import { screeningKind } from "./handoff-gate.mjs";
@@ -181,15 +181,16 @@ export function matchFields({ fields: read, kit, profile, asks = null, today = n
     const { id, type, label, required, options = [], maxLength } = field;
     const question = { id, type, label: label || (type === "file" ? "A file with no name" : "A question I could not read"), required: Boolean(required), options, maxLength, value: "", from: null, yours: true };
     const answered = (value, from) => ({ ...question, value, from, yours: false });
-    if (type === "file") return { ...question, by_hand: "file", ...(label ? {} : { why: "unread" }), ...(kit?.letter && isLetterLabel(label) && { letter: "waiting", doubts: kit.letter_doubts }) };
-    if (isConsentBox(field)) return { ...question, by_hand: "consent" };
+    const aboutAi = isAboutAiHere(field);
+    if (type === "file") return { ...question, by_hand: "file", ...(label ? {} : { why: "unread" }), ...(aboutAi ? { why: "ai_rule" } : kit?.letter && isLetterLabel(label) && { letter: "waiting", doubts: kit.letter_doubts }) };
+    if (isConsentBox(field)) return { ...question, by_hand: "consent", ...(aboutAi && { why: "ai_rule" }) };
     if (!label) return { ...question, why: "unread" }; // an answer to an unknown question can only be a guess
     question.must = question.required && screeningKind(label) !== null;
 
     const saved = answers[answerIndex(answers, fields, field)];
     const typed = saved?.from_you ? fitted(field, saved.answer) : null;
     if (saved?.from_you && (typed || !saved.answer)) return { ...question, value: typed ?? "", from: "you", yours: !typed };
-    if (isAiDirectedField(field)) return { ...question, why: "ai" };
+    if (aboutAi || isAiDirectedField(field)) return { ...question, why: aboutAi ? "ai_rule" : "ai" };
 
     const category = classifyApplyQuestion(field);
     const visa = RIGHT_TO_WORK.test(category ?? "");
@@ -199,7 +200,7 @@ export function matchFields({ fields: read, kit, profile, asks = null, today = n
     const stated = fitted(field, said);
     const isLetter = isLetterLabel(label);
     const draft = saved?.answer || (isLetter ? fullLetter(kit, profile) : "");
-    const offered = (why, suggestion) => ({ ...question, why, note: once?.note ?? (suggestion ? undefined : whyTheirs(label, category)), ...(suggestion ? { suggestion, fits: fitted(field, suggestion) !== null } : {}) });
+    const offered = (why, suggestion) => ({ ...question, why, note: once?.note ?? saved?.note ?? (suggestion ? undefined : whyTheirs(label, category)), ...(suggestion ? { suggestion, fits: fitted(field, suggestion) !== null } : {}) });
     const fromThem = stated && { ...answered(stated, once?.from ?? "profile"), ...(once?.matched && { matched: once.matched }), ...(!visa && once?.note && { note: once.note }) };
     if (isPersonal(field)) return fromThem || offered("personal", once ? once.suggestion : draft || said);
 
@@ -272,7 +273,7 @@ export function withWritten(questions, asked, written) {
 /** Exactly what is typed into the form: what the page shows, less anything the engine's own gate refuses. */
 export function fillValues({ questions, profile }) {
   const shown = Object.fromEntries(questions.filter((q) => q.value && !q.by_hand).map((q) => [q.id, q.value]));
-  const edited = questions.filter((q) => q.from === "you" || q.from === "profile" || (classifyApplyQuestion(q) === "essay" && !isAiDirectedField(q))).map((q) => q.id);
+  const edited = questions.filter((q) => q.from === "you" || q.from === "profile" || (classifyApplyQuestion(q) === "essay" && !isAiDirectedField(q) && !isAboutAiHere(q))).map((q) => q.id);
   const allowed = prepareFillAnswers({ fields: questions, answers: shown, profile, edited });
   return Object.fromEntries(Object.entries(shown).filter(([id]) => allowed[id]));
 }

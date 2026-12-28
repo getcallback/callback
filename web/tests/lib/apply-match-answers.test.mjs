@@ -157,6 +157,19 @@ test("consent boxes, other files and questions for AI tools are never filled", (
   assert.deepEqual([q[trap].value, q[trap].why], ["", "ai"]);
 });
 
+test("a question or a rule about AI in this application gets nothing I wrote, and keeps what they typed", () => {
+  const [why, own, letter] = ["Why Acme? (Do not use AI)", "Do you confirm that you used only your own words?", "Cover letter, written without AI"];
+  const answers = [{ question: why, answer: "Your forms are honest.", options: [] }, { question: own, answer: "Yes", options: ["Yes", "No"] }];
+  const fields = [field(why, { type: "textarea" }), field(own, { type: "select", options: ["Yes", "No"] }), field(letter, { type: "file" }), field("I agree that I did this without AI", { type: "checkbox" })];
+  const q = match(fields, { kit: { ...kit, answers } });
+  for (const one of Object.values(q)) assert.deepEqual([one.value, one.suggestion, one.letter, one.why], ["", undefined, undefined, "ai_rule"], one.label);
+  assert.deepEqual(fillValues({ questions: [{ ...q[why], value: "Written by me", from: "kit" }], profile }), {}, "the last gate holds it back too");
+  const typed = matchFields({ fields, profile, kit: { ...kit, answers: [answers[0], { ...answers[1], answer: "No", from_you: true }] } });
+  assert.deepEqual([typed[1].value, fillValues({ questions: typed, profile })], ["No", { [own]: "No" }]);
+  const [under] = matchFields({ fields: [field("Why Acme?")], profile, kit: { ...kit, answers: [{ question: "Why Acme?", answer: "", needs_you: true, note: "This is about AI.", options: [] }] } });
+  assert.deepEqual([under.value, under.note], ["", "This is about AI."], "the rule stood in the small text, which a form that is open does not show me");
+});
+
 test("an answer has to fit its field", () => {
   assert.equal(fitted(field("", { options: ["Yes, I do", "No"] }), "yes, i do"), "Yes, I do");
   assert.equal(fitted(field("", { options: ["Australia"] }), "US"), null);

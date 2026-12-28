@@ -6,6 +6,7 @@ import { Copy, Doubts } from "@/components/applications/words";
 import { Button } from "@/components/ui/button";
 import { Changed } from "@/components/ui/changed";
 import { Field, Input, Select, Textarea } from "@/components/ui/field";
+import { AI_IS_THEIRS } from "@/lib/apply/ai-directed-field.mjs";
 import { checkboxSelections } from "@/lib/apply/checkbox-options.mjs";
 import type { ApplyQuestion } from "@/lib/apply/types";
 import { same } from "@/lib/kept-words.mjs";
@@ -25,6 +26,7 @@ const quoted = "mt-1 whitespace-pre-line text-base text-ink [overflow-wrap:anywh
 function hintFor(q: ApplyQuestion) {
   if (q.why === "unread") return "Look at it in the form, or on the post, before you answer.";
   if (q.why === "ai") return "They wrote this one for AI tools, so I left it alone.";
+  if (q.why === "ai_rule") return AI_IS_THEIRS;
   if (q.why === "fit") return q.maxLength && q.suggestion && q.suggestion.length > q.maxLength ? `The form takes ${q.maxLength} letters here, so my answer has to be cut down.` : "What I wrote is not one of the form’s choices.";
   const list = !q.options.length && q.type === "select" && "This is a list on the form. Type it the way the list would say it.";
   return [q.yours && (q.note ?? (!q.suggestion && "Your history does not say.")), list].filter(Boolean).join(" ") || undefined;

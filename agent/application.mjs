@@ -19,6 +19,7 @@ import { tellable } from './research.mjs';
 import { shape } from './schema.mjs';
 import { letterWithPermit, permitTold, permitWords } from './sponsor.mjs';
 import { aboutThem, theirWords } from './told.mjs';
+import { AI_IS_THEIRS, isAboutAiHere } from '../web/src/lib/apply/ai-directed-field.mjs';
 import { rightToWork } from '../web/src/lib/apply/match-answers.mjs';
 import { aboutPay, asksPresentPay, sensitiveCategory } from '../web/src/lib/apply/sensitive-questions.mjs';
 import { deniedWords } from './untrue.mjs';
@@ -118,8 +119,9 @@ const payNote = ({ pay } = {}) => {
   return pay?.stated && goal && underMinimum(pay.stated, { minimum: goal, currency }) ? `Their post says ${pay.stated.replace(/\.$/, '')}, and you planned to ask for ${goal}. Say what you would ask for here.` : null;
 };
 
-/** What I answer myself, whatever the writer says: pay when this job pays other than they planned, and where they may work. Null for a question that is the writer's. */
+/** What I answer or leave to them myself, whatever the writer says: what is about AI in this application, pay when this job pays other than they planned, and where they may work. Null for a question that is the writer's. */
 function mine({ question, options }, { evaluation, company, said = '' }) {
+  if (isAboutAiHere({ label: question, options })) return { answer: '', needs_you: true, note: AI_IS_THEIRS };
   const note = payNote(evaluation);
   // What they earn now is theirs to give, and whatever this job pays has nothing to do with it.
   const now = asksPresentPay(question);

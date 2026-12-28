@@ -49,6 +49,17 @@ test('the writer sees a limit in words and only the rules for answers, and days 
   assert.equal(checkApplication({ letter: '', answers: [{ answer: '45 lakh a year.' }, { answer: '30 days.' }] }, two), null);
 });
 
+test('a question or a rule about AI in this application is theirs, whatever was written for it', async () => {
+  const { writeAnswers } = await import('../../agent/application.mjs');
+  const kit = { company: 'Acme', title: 'Engineer', letter: 'A letter.', evaluation: { needs: [], gaps: [], strengths: [] } };
+  const questions = [{ question: 'AI policy for applicants', options: ['Yes', 'No'] }, { question: 'Used agents?', options: ['Yes', 'No'] }];
+  let asked;
+  const [policy, agents] = await writeAnswers({ kit, post: '', questions, ask: async (request) => { asked = request; return { answers: questions.map(() => ({ question: 'x', answer: 'Yes', needs_you: false })) }; } });
+  assert.deepEqual([policy.answer, policy.needs_you, agents.answer], ['', true, 'Yes']);
+  assert.match(policy.note, /I am an AI/);
+  assert.match(asked.prompt, /AI policy for applicants \[options: Yes \| No\] \[I fill this one in myself/);
+});
+
 test('more answers are held to the same rules as the first ones', async () => {
   const { checkApplication, writeAnswers } = await import('../../agent/application.mjs');
   let asked;
