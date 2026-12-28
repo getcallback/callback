@@ -12,8 +12,7 @@ const PROMPT = path.join(path.dirname(fileURLToPath(import.meta.url)), 'prompts'
 
 const text = { type: 'string' };
 const REVIEW_SCHEMA = shape({
-  first_look: text, advance: { enum: ['yes', 'maybe', 'no'] }, because: text,
-  convinced: { type: 'array', maxItems: 4, items: shape({ quote: text, why: text }) },
+  advance: { enum: ['yes', 'maybe', 'no'] }, because: text,
   doubts: { type: 'array', maxItems: 5, items: shape({ quote: { type: ['string', 'null'] }, doubt: text, fix: text, needs_fact: { type: 'boolean' } }) },
   first_question: text,
 });
@@ -31,7 +30,7 @@ export async function reviewCv({ job, post, research, cv }) {
   const review = await askClaude({
     task: 'review', schema: REVIEW_SCHEMA, system: readFileSync(PROMPT, 'utf8'),
     prompt: `<post>\n${post}\n</post>\n\n<your_company>\n${companyAsKnown(research)}\n</your_company>\n\n<cv>\n${page}\n</cv>\n\nThe job: ${job.title} at ${whoHires(job.company)}.`,
-    check: (data) => inventedQuote([...data.convinced, ...data.doubts].map((item) => item.quote), page)?.replace('in the post', 'on the CV') ?? null,
+    check: (data) => inventedQuote(data.doubts.map((item) => item.quote), page)?.replace('in the post', 'on the CV') ?? null,
   });
   return { ...review, at: new Date().toISOString() };
 }

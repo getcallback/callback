@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -9,10 +9,10 @@ import { awayIn, ClaudeLimitError } from '../../agent/claude.mjs';
 import { loadEmployers } from '../../agent/employers.mjs';
 import { keepEdit } from '../../agent/habits.mjs';
 import { saveKit } from '../../agent/kits.mjs';
-import { alertArgs, alertText, draftMessages, findMissingPeople, install, lastLook, launchdPlist, morning, online, renew, rootIn, schedule, systemdUnits, throughQueue, uninstall, wentQuiet } from '../../agent/morning.mjs';
+import { alertArgs, alertText, draftMessages, findMissingPeople, install, lastLook, launchdPlist, lookOutside, morning, online, renew, rootIn, schedule, systemdUnits, throughQueue, uninstall, wentQuiet } from '../../agent/morning.mjs';
 import { jobId, savePost } from '../../agent/job-reads.mjs';
 import { NO_LINE } from '../../agent/online.mjs';
-import { isStarted, onePerCompanyFirst } from '../../agent/prepare-best.mjs';
+import { isStarted, onePerCompanyFirst, prepareBest } from '../../agent/prepare-best.mjs';
 import { dueForRecheck } from '../../agent/recheck.mjs';
 import { partOf } from '../../agent/sources.mjs';
 import { addWork, listWork, runQueue } from '../../agent/work.mjs';
@@ -38,14 +38,22 @@ test('the alert is one sentence, about the most urgent thing', () => {
 
 test('a Mac that has just woken up gets time to come online, and one that stays offline says so', async (t) => {
   let tries = 0;
-  await online({ find: async () => { tries += 1; if (tries < 3) throw new Error('ENOTFOUND'); }, everyMs: 1 });
+  const reach = async () => { tries += 1; return tries >= 3; };
+  await online({ reach, everyMs: 1 });
   assert.equal(tries, 3);
-  await assert.rejects(online({ find: async () => { throw new Error('ENOTFOUND'); }, everyMs: 1, forMs: 5 }), /cannot reach Claude/);
+  await assert.rejects(online({ reach: async () => false, everyMs: 1, forMs: 5 }), /cannot reach Claude/);
   // Asleep between two tries: the clock is hours on, and it waited for a moment.
   let clock = Date.now();
   t.mock.method(Date, 'now', () => (clock += 5 * 3_600_000));
   tries = 0;
-  await online({ find: async () => { tries += 1; if (tries < 3) throw new Error('ENOTFOUND'); }, everyMs: 1 });
+  await online({ reach, everyMs: 1 });
+});
+
+test('without internet nothing else is looked for, so nothing is kept as not found', async () => {
+  const begun = [];
+  const part = async (name, work) => { begun.push(name); return work().catch(() => null); };
+  const how = { asked: () => assert.fail('there is no line to look with'), reach: async () => false };
+  assert.deepEqual([await lookOutside('/nowhere', part, how), begun], [{ looked: false, closed: 0, quiet: [] }, ['Finding and reading jobs']]);
 });
 
 test('a company they follow whose jobs all went is worth a line, a busy board is not', () => {
@@ -65,6 +73,14 @@ test('messages are written the day before, and never twice', (t) => {
   const due = (n, on, over) => ({ n, company: `Co ${n}`, drafted: false, message: { purpose: 'follow_up', on }, ...over });
   assert.equal(draftMessages([due('1', '2026-01-02'), due('2', '2026-01-03'), due('3', '2026-01-01', { drafted: true }), due('4', '2026-01-01', { message: { purpose: 'reply', on: '2026-01-01' } }), due('5', '2026-01-01', { message: { stop: 'Enough.' } }), due('8', '2026-01-01', { owes: true }), { n: '6', message: null }, { n: '7', company: 'Sol', message: null, meets: true, drafted: false }], root, '2026-01-02'), 2);
   assert.deepEqual(listWork(root).map((item) => [item.subject, item.input.purpose, item.input.auto]).sort(), [['1', 'follow_up', true], ['7', 'thank_you', true]]);
+});
+
+test('the day before is the day before, also on the night when the clocks change', (t) => {
+  const [root, zone] = [mkdtempSync(path.join(tmpdir(), 'morning-')), process.env.TZ];
+  t.after(() => { rmSync(root, { recursive: true, force: true }); if (zone === undefined) delete process.env.TZ; else process.env.TZ = zone; });
+  process.env.TZ = 'Europe/Berlin';
+  t.mock.timers.enable({ apis: ['Date'], now: new Date(2026, 9, 25, 0, 30) });
+  assert.equal(draftMessages([{ n: '1', company: 'Sol', drafted: false, message: { purpose: 'follow_up', on: '2026-10-26' } }], root), 1);
 });
 
 test('what is ready to send and has nobody to write to gets somebody, a few each morning', (t) => {
@@ -318,6 +334,37 @@ test('nothing new is written by itself on top of six that wait to be sent, or wh
   assert.equal(await begins(3, { busy: 2 }), 1, 'what I am still writing counts');
   const press = { asked: async () => ({}) };
   assert.deepEqual([await begins(0, { visit: 3 }), await begins(0, { visit: 4 }), await begins(0, { visit: 4, ...press }), await begins(0, { visit: 4, ...press, auto: true })], [3, 0, 3, 0], 'three whole days without a visit, unless they pressed the button');
+});
+
+test('a job that failed for good makes room for the next one, until its post changes or they ask for it', async (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), 'morning-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  t.mock.method(console, 'error', () => {});
+  const [refused, next] = [5, 4.5].map((score, n) => {
+    const url = `https://careers.harbour${n}.com/jobs/${n}`;
+    savePost(jobId(url), 'Build a search box.', root);
+    appendFileSync(path.join(root, 'data', 'job-reads.jsonl'), `${JSON.stringify({ id: jobId(url), url, posted: localToday(), company: `Harbour ${n}`, title: 'AI Engineer', at: new Date().toISOString(), state: 'read', score, trust: { verdict: 'verified', reasons: [] }, read: { company: `Harbour ${n}`, title: 'AI Engineer', workplace: 'remote' } })}\n`);
+    return jobId(url);
+  });
+  const file = path.join(root, 'data', 'job-posts', `${refused}.txt`);
+  const pick = () => prepareBest({ limit: 1, root, start: () => {} }).map(({ id }) => id);
+  const fail = () => runQueue(async ({ subject }) => { if (subject === refused) throw Object.assign(new Error('Claude stopped this one.'), { final: true }); }, root, { idleMs: 1 });
+  const ago = (minutes) => new Date(Date.now() - minutes * 60_000);
+  utimesSync(file, ago(5), ago(5));
+  assert.deepEqual(pick(), [refused]);
+  await fail();
+  savePost(refused, 'Build a search box.', root); // the same words, read once more
+  assert.deepEqual(pick(), [next]);
+  await fail();
+  assert.deepEqual(pick(), []);
+
+  addWork({ kind: 'prepare', subject: refused }, root);
+  assert.equal(listWork(root).find(({ subject }) => subject === refused).status, 'queued', 'they asked');
+  await fail();
+  assert.deepEqual(pick(), []);
+  savePost(refused, 'Build a search box and its index.', root);
+  utimesSync(file, ago(-1), ago(-1));
+  assert.deepEqual(pick(), [refused], 'it is another post now');
 });
 
 test('a job I have read does not become new when I meet a second page for it', async (t) => {

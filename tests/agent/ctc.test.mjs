@@ -68,6 +68,7 @@ test('a figure has to be in the words quoted for it', () => {
   const made = (amount) => offer({ total: { amount: 4_250_000, quote: 'total CTC is INR 42.5 LPA' }, lines: [{ ...line('basic', amount, 'in fixed', 'month'), quote: 'Basic pay: Rs. 1,50,000 per month' }] });
   assert.equal(checkPackage(made(150_000), text), null);
   assert.match(checkPackage(made(1_800_000), text), /1800000 is not in its quote/);
+  for (const day of ['start_on', 'answer_by']) assert.deepEqual(['2028-02-29', '2027-02-29', 'soon'].map((said) => /real days/.test(checkPackage({ ...made(150_000), [day]: said }, text) ?? '')), [false, true, true], 'there is no 29 February in 2027');
 });
 
 test('what an offer says about its shares is in its own words', () => {

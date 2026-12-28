@@ -3,7 +3,7 @@ import type { Evaluation } from "@/lib/agent/types";
 export type Option = { value: string; name: string; about: string };
 /** One question of the talk, with what was answered. `words` is what I understood from it. */
 export type Question = {
-  id: string; name: string; ask: string; why: string; box: string; options: Option[]; hint?: string; suggested: string[]; needed: boolean; many?: boolean;
+  id: string; name: string; ask: string; why: string; box: string; options: Option[]; hint?: string; /** The last day of their permit, asked with it. `value`: the day I know of, or "". */ day?: { value: string; hint: string }; suggested: string[]; needed: boolean; many?: boolean;
   /** It asks more about the answer before it. */
   follows?: boolean;
   /** I know it from an earlier answer or their CV, so I do not ask it. */
@@ -18,7 +18,7 @@ export type Look = { stage: string | null; found: number; /** The biggest list o
   /** The job I am on at this moment. */ now: { company: string; title: string } | null; /** The seconds since anything of this moved. */ quiet: number;
   best: { company: string; title: string }[]; preparing: { company: string; step: string | null }[]; stopped: Stopped | null };
 /** Neither `ready` nor `unfinished`: nothing was good enough, and this is only the closest one. */
-export type First = { id: string; ready: boolean; /** Good, but its CV is not finished. */ unfinished: boolean; n: string | null; company: string; title: string; place: string; pay: string; why: string | null; worry: string | null; cv: string | null; url: string; /** The best list with other jobs on it, and how many it has. */ others: { view: "best" | "stretch" | "weak"; count: number };
+export type First = { id: string; ready: boolean; /** Good, but its CV is not finished. */ unfinished: boolean; n: string | null; company: string; title: string; place: string; pay: string; /** What the post says of a permit, when they need a sponsor there. */ permit: string | null; why: string | null; worry: string | null; cv: string | null; url: string; /** The best list with other jobs on it, and how many it has. */ others: { view: "best" | "stretch" | "weak"; count: number };
   /** What is written for it, what I am on now, and what stopped me. `yours`: the answers only they can give. */
   letter: boolean; answers: number; yours: number; doing: string | null; stopped: Stopped | null; study: Pick<Evaluation, "checked" | "legitimacy"> | null };
 

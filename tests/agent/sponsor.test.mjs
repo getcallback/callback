@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { rightWords } from '../../web/src/lib/you/start.mjs';
-import { answerVisa, checkSponsor, letterWithPermit, permitTold, permitWords, ukWords, usWords, visaAnswers, visaFor, visaNeeded, workRights, filesLate, permitDay, permitEnds } from '../../agent/sponsor.mjs';
+import { answerVisa, checkSponsor, letterWithPermit, ownPermit, permitPace, permitTold, permitWords, ukWords, usWords, visaAnswers, visaFor, visaNeeded, workRights, filesLate, permitDay, permitEnds } from '../../agent/sponsor.mjs';
 import { buildRegisterIndex, lookupSponsor, parseRegister } from '../../engine/sponsor-check.mjs';
 
 const job = (city, { view = 'best', workplace = 'office', cities } = {}) => ({ city, place: `${city}, in the office`, view, cities, read: { workplace } });
@@ -134,6 +134,19 @@ test('the list is fetched the first time it is needed, and a legal name is looke
   assert.equal(await checkSponsor('Lumen', 'US', [], '/nowhere', async () => { throw new Error('offline'); }), null);
 });
 
+test('a line about their own permit is told from work on permits', () => {
+  for (const line of ['Need an employer who can file for me before that', 'One thing matters more: my H-1B ends on 14 February 2027', 'Backend Engineer, H-1B visa holder', 'Need an H-1B petition filed before 14 February', 'Authorized to work in the United States', 'Cut the wait to 12 seconds. I need visa sponsorship.']) assert.ok(ownPermit(line), line);
+  for (const line of ['Built the visa sponsorship portal for 300 employers', 'I have built the visa sponsorship portal', 'Cut the time to file an H-1B petition from 9 days to 2', '**Work permit checker** for drivers (Python)', 'Handle H-1B petitions for 40 hires a year', 'Integrated Visa and Mastercard payments']) assert.equal(ownPermit(line), null, line);
+});
+
+test('the applications a week are counted back from the last day for an offer, and a short list never reads as enough', () => {
+  const pace = (good, sent = 0, today = '2026-12-25') => permitPace('2027-02-02', { today, good, sent });
+  assert.match(pace(14), /^Aim for 6 applications a week until Wednesday 13 January\. That covers the 14 good jobs on your list, and leaves half of the time until Tuesday 2 February .* I do not know how fast an employer answers\.$/);
+  assert.match(pace(60, 3), /^Aim for 10 .* You sent 3 in the last seven days\. Take the best of the 60 good jobs/);
+  assert.match(pace(1), /^Send the good job on your list in the next seven days\. That is few/);
+  assert.deepEqual([pace(0), pace(14, 0, '2027-01-25'), permitPace(null, { today: '2026-12-25', good: 14, sent: 0 })], [null, null, null], 'no number where none is honest');
+});
+
 test('the last day of a permit is shown to the few who gave one, and only the US has a last day for an offer', () => {
   const us = { country: 'United States', authorized_in: ['United States'], needs_visa_in: ['United States'], permit_ends: '2027-02-11' };
   const on = (location, today, company) => permitDay(location, { today, company });
@@ -142,6 +155,7 @@ test('the last day of a permit is shown to the few who gave one, and only the US
   assert.equal(on(us, '2026-07-01'), null, 'too far off to bring up every day');
   assert.match(on(us, '2026-12-25').title, /you gave me .* the US is Thursday 11 February, 48 days from now/);
   assert.match(on(us, '2026-12-25').why, /up to seven working days .* an offer after Tuesday 2 February is likely to come too late/);
+  assert.deepEqual([on(us, '2026-12-25').offer, on(us, '2026-12-25', 'Lumen Labs').offer], ['2027-02-02', null]);
   assert.match(on(us, '2027-02-05').why, /a new offer now is likely to come too late/);
   assert.match(on(us, '2027-02-12').title, /has passed/);
   assert.doesNotMatch(on(us, '2026-12-25', 'Lumen Labs').why, /offer/, 'they have signed');

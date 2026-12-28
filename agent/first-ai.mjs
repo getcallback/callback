@@ -28,9 +28,11 @@ const orNull = (schema) => ({ anyOf: [{ type: 'null' }, schema] });
 const track = { enum: TRACKS.map(({ id }) => id) };
 const OWN = orNull(shape({ role: text, titles: list(6) }));
 
+const DAY = shape({ on: { type: 'string', description: 'YYYY-MM-DD' }, quote: text });
 const PERMIT = { ...orNull(shape({
   right: { enum: RIGHTS.map(({ id }) => id), description: 'free: a citizen or a permanent resident of `country`. open: a permit for any employer. tied: a permit that goes with the employer, such as an EU Blue Card, an H-1B or a Skilled Worker visa. need: they need one' },
   quote: { type: 'string', description: 'The words of the CV that say so, copied exactly and kept short, such as "EU Blue Card"' },
+  ends: { ...orNull(DAY), description: 'The last day of that permit or of their stay, only when the CV or <their_words> names the day, with those words in `quote`. Never worked out from a month, a year or a length of time: then null' },
 })), description: 'What the CV says about their right to work in `country`. Null when it says nothing: studies and jobs there prove nothing' };
 
 const JOBS = { ...list(30, shape({
@@ -49,7 +51,7 @@ const INTRO_SCHEMA = shape({
 });
 const ANSWER_SCHEMA = shape({
   work: list(8, track), own: OWN, remote: { type: ['boolean', 'null'] }, places: list(8, shape({ name: text, quote: text, country: { type: 'string', description: 'The country it is in, by its usual English name' } })), office_days: { type: ['integer', 'null'], minimum: 1, maximum: 4 }, country: maybe,
-  goal: maybe, floor: maybe, current: maybe, rules: list(8), avoid: list(8), notice: { type: ['integer', 'null'], minimum: 0, maximum: 365 }, start: maybe, permit_ends: orNull(shape({ on: { type: 'string', description: 'YYYY-MM-DD' }, quote: text })),
+  goal: maybe, floor: maybe, current: maybe, rules: list(8), avoid: list(8), notice: { type: ['integer', 'null'], minimum: 0, maximum: 365 }, start: maybe, permit_ends: orNull(DAY),
   note: text, follow_up: orNull(shape({ ask: text, options: list(4) })),
 });
 
@@ -61,8 +63,12 @@ const yearsIn = (words) => (inDigits(words).match(/\b\d+(?:\.\d+)?\+?(?= years?\
 /** How many of those years were a doctorate, or null without one. */
 export const doctorateIn = (jobs) => { const own = jobs.filter(({ what }) => what === 'doctorate'); return own.length ? yearsWorked(own) : null; };
 
+/** Is it a day they named, still ahead, with their own words for it? */
+const namedDay = ({ on, quote }, said, today) => flat(said).includes(flat(quote)) && isDay(on) && on >= today && new RegExp(`(?<!\\d)0?${Number(on.slice(8))}(?!\\d)`).test(quote);
+const noDay = (key) => `\`${key}\` needs a day they named, still ahead, written YYYY-MM-DD, and their own words for it. Use null when they named no day.`;
+
 /** What is wrong with an introduction, in words the model can act on, or null. `theirs`: what they said about their CV, which can put a date on it right. */
-export function checkIntro(intro, cv, theirs = '') {
+export function checkIntro(intro, cv, theirs = '', today = localToday()) {
   const source = `${cv}\n${theirs}`;
   const unsaid = yearsIn(`${intro.text} ${intro.proof}`).find((years) => !yearsIn(source).includes(years));
   const thai = /\p{Script=Thai}/u.test(source);
@@ -72,6 +78,7 @@ export function checkIntro(intro, cv, theirs = '') {
   return problems(
     inventedNumber({ text: intro.text, proof: intro.proof, ...Object.fromEntries(intro.questions.map((q) => [q.name, `${q.ask} ${q.options.join(' ')}`])) }, `${source}\n${fullYears(source)}`),
     inventedQuote([...intro.jobs.map((job) => job.dates), ...intro.unsure.map((u) => u.quote), ...intro.questions.map((q) => q.about), intro.permit?.quote ?? null], source)?.replace('the post', 'the CV'),
+    intro.permit?.ends && !namedDay(intro.permit.ends, source, today) && noDay('permit.ends'),
     gendered && `you wrote "${gendered}". Say "they", or repeat the name.`,
     off && `${off[0]} is not in "${off[1]}". Give the month as YYYY-MM, or the year alone.`,
     open && `\`to\` is null, and "${open.dates}" names an end.`,
@@ -101,7 +108,6 @@ export function checkAnswer(read, said, country, { today = localToday(), known =
   const pays = ['goal', 'floor', 'current'].filter((key) => read[key]);
   const copied = pays.filter((key) => !words.includes(flat(read[key])));
   const unread = pays.filter((key) => words.includes(flat(read[key])) && !readPay(read[key], { home: homeCurrency(country), own: true })?.low);
-  const ends = read.permit_ends;
   const unnamed = read.avoid.filter((name) => !words.includes(flat(name)));
   return problems(
     ...loose.map(({ quote, name }) => `they never said "${quote}". Copy the words they used for ${name}, or leave the place out.`),
@@ -112,7 +118,7 @@ export function checkAnswer(read, said, country, { today = localToday(), known =
     ...unnamed.map((name) => `they never named "${name}". Leave it out.`),
     typeof read.notice === 'number' && read.notice > 0 && !/[1-9]|week|month|day|half|one|two|three|six|fortnight/i.test(plainDigits(inDigits(said))) && !namesLength(said) && 'they gave no notice period. Use null for `notice`.',
     read.start && !isStart(read.start, said) && '`start` needs the month, the day or the event they named, in their own words. A length of time is `notice`.',
-    ends && (!words.includes(flat(ends.quote)) || !isDay(ends.on) || ends.on < today || !new RegExp(`(?<!\\d)0?${Number(ends.on.slice(8))}(?!\\d)`).test(ends.quote)) && '`permit_ends` needs a day they named, still ahead, written YYYY-MM-DD, and their own words for it. Use null when they named no day.',
+    read.permit_ends && !namedDay(read.permit_ends, said, today) && noDay('permit_ends'),
     inventedNumber({ note: read.note }, said),
     known && read.follow_up && inventedNumber({ follow_up: [read.follow_up.ask, ...read.follow_up.options].join(' ') }, `${said} ${known}`),
   );

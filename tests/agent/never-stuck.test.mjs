@@ -154,7 +154,7 @@ test('a CV that would get them called is not written again by itself, its doubts
   quick(t);
   const claude = standIn(t);
   const file = 'data/cv-approved.json';
-  const review = { first_look: 'Search, in production.', advance: 'yes', because: 'The scale fits.', convinced: [], doubts: [{ quote: null, doubt: 'The best line is buried.', fix: 'Put it first.', needs_fact: false }], first_question: 'How did you measure it?' };
+  const review = { advance: 'yes', because: 'The scale fits.', doubts: [{ quote: null, doubt: 'The best line is buried.', fix: 'Put it first.', needs_fact: false }], first_question: 'How did you measure it?' };
   saveKit(quill.n, { cv: { json: file, html: file, pdf: file, told: [] }, letter: 'Hello' }, root);
   const subject = idOf('Quillstack');
   claude.now(['answers', 'limit'], [review]);

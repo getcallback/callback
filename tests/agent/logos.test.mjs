@@ -61,10 +61,12 @@ test('a miss is remembered, so the same site is not asked every morning', async 
   writeFileSync(path.join(root, 'data', 'companies.json'), JSON.stringify([{ id: 'a', name: 'Acme', url: 'https://jobs.lever.co/acme' }, { id: 'z', name: 'Zeta', url: 'https://jobs.lever.co/zeta' }]));
   const asked = [];
   const find = async ({ name }) => { asked.push(name); return name === 'Acme' ? { picture: png(180, 180), kind: 'png' } : null; };
-  assert.deepEqual(await findLogos(root, { find }), { looked: 2, found: 1, have: 1 });
+  const reach = async () => true;
+  assert.deepEqual(await findLogos(root, { find: async () => null, reach: async () => false }), { looked: 2, found: 0, have: 0 }, 'without internet nothing is a miss');
+  assert.deepEqual(await findLogos(root, { find, reach }), { looked: 2, found: 1, have: 1 });
   assert.deepEqual(loadLogos(root), { [logoKey('Acme')]: 'acme.png' });
-  assert.equal((await findLogos(root, { find })).looked, 0);
-  assert.equal((await findLogos(root, { find, now: Date.now() + 31 * 86_400_000 })).looked, 1);
+  assert.equal((await findLogos(root, { find, reach })).looked, 0);
+  assert.equal((await findLogos(root, { find, reach, now: Date.now() + 31 * 86_400_000 })).looked, 1);
   assert.deepEqual(asked, ['Acme', 'Zeta', 'Zeta']);
 });
 
@@ -74,10 +76,10 @@ test('a job on the company\'s own site is where its logo is looked for, before o
   const job = (url, title, score) => JSON.stringify({ id: jobId(url), url, company: 'Acme', title, score, state: 'read', trust: { verdict: 'verified' }, at: '2026-01-02T00:00:00Z' });
   writeFileSync(path.join(root, 'data', 'job-reads.jsonl'), [job('https://acme.wd3.myworkdayjobs.com/jobs/1', 'AI Engineer', 4.5), job('https://careers.acmegroup.com/jobs/2', 'AI Engineer', 4)].join('\n'));
   const asked = [];
-  await findLogos(root, { find: async ({ url }) => { asked.push(url); return null; } });
+  await findLogos(root, { find: async ({ url }) => { asked.push(url); return null; }, reach: async () => true });
   assert.deepEqual(asked, ['https://careers.acmegroup.com/jobs/2']);
   writeFileSync(path.join(root, 'data', 'job-reads.jsonl'), job('https://job-boards.greenhouse.io/gitlab/jobs/1', 'AI Engineer', 4.5).replace('Acme', 'GitLab'));
-  await findLogos(root, { find: async ({ own }) => { asked.push(own); return null; } });
+  await findLogos(root, { find: async ({ own }) => { asked.push(own); return null; }, reach: async () => true });
   assert.match(asked[1], /^https:\/\/(?:about\.)?gitlab\.com/, 'one of the best employers has a site I know already');
   assert.equal(await findLogo({ name: 'Acme', url: 'https://acme.applytojob.com/apply/1' }, async () => assert.fail('not their site')), null);
 });

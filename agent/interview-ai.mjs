@@ -301,7 +301,7 @@ export function checkDebrief(data, { sources, told, backed = told, asked, job, t
   const off = data.stories.find((s) => !titles.has(s.story));
   if (off) return `"${off.story}" is not one of their saved stories. Use a title exactly as listed: ${[...titles.keys()].join('; ') || 'there are none, so leave `stories` empty'}.`;
   const better = data.work_on.map((w) => says(w.better)).join('\n');
-  return inventedNumber({ 'the new story': storyWords(data.new_story), 'ready': data.ready.join('\n'), 'improved': data.improved.join('\n'), 'better words': better }, withSaid(sources)) ?? bannedPhrase(`${better}\n${storyWords(data.new_story)}`, forbidden)
+  return inventedNumber({ 'the new story': storyWords(data.new_story), 'ready': data.ready.join('\n'), 'not ready': data.not_ready.join('\n'), 'improved': data.improved.join('\n'), 'better words': better }, withSaid(sources)) ?? bannedPhrase(`${better}\n${storyWords(data.new_story)}`, forbidden)
     ?? (attempt ? null : problems(...data.work_on.map((w) => workProblem(w, { given: backed, question: asked, job })), storyProblem(data.new_story, told)));
 }
 
@@ -315,7 +315,7 @@ function checkReal(data, { told, date, sources, given: known, backed, job, forbi
 
 export function checkPlan(data, { from, to, minutes, sources, given: known, job }, attempt = 0) {
   const days = data.days.map((d) => d.date);
-  if (days.some((d) => !/^\d{4}-\d\d-\d\d$/.test(d) || d < from || d > to)) return `every date must be from ${from} to ${to}, written like ${from}.`;
+  if (days.some((d) => !isDay(d) || d < from || d > to)) return `every date must be a real day from ${from} to ${to}, written like ${from}.`;
   if (days.some((d, i) => i && d <= days[i - 1])) return 'the days must be in order, each once.';
   const long = data.days.find((d) => d.tasks.reduce((sum, t) => sum + t.minutes, 0) > minutes);
   if (long) return `${long.date} adds up to more than ${minutes} minutes. Cut it.`;

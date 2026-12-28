@@ -112,6 +112,45 @@ test('install.sh says how to get git with the package manager that is there', { 
   }
 });
 
+test('a new Mac, where /usr/bin/git only opens a dialog of Apple, is asked for the tools, and it goes on once they are there', { skip: process.platform === 'win32' }, (t) => {
+  const home = mkdtempSync(path.join(tmpdir(), 'callback-install-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const [bin, tools] = ['bin', 'tools'].map((name) => path.join(home, name));
+  mkdirSync(bin);
+  const standIn = (name, does) => writeFileSync(path.join(bin, name), `#!/bin/sh\n${does}\n`, { mode: 0o755 });
+  for (const [name, does] of [['uname', 'echo Darwin'], ['sleep', 'exit 0'], ['git', 'exit 1'], ['xcode-select', `case $1 in --install) mkdir -p '${tools}/usr/bin'; cp '${bin}/git' '${tools}/usr/bin/git' ;; *) [ -d '${tools}' ] && echo '${tools}' ;; esac`]]) standIn(name, does);
+  copyFileSync(path.join(ROOT, 'install.sh'), path.join(home, 'install.sh'));
+  const { stdout, stderr } = spawnSync('sh', [path.join(home, 'install.sh'), '--yes'], { cwd: home, env: { HOME: home, PATH: `${bin}:/usr/bin:/bin` }, encoding: 'utf8', timeout: 30_000 });
+  assert.match(stdout, /^Press Install in the window that just opened\..*\nGetting Callback into ~\/callback\n$/);
+  assert.match(stderr, /I could not download Callback/, 'the git in this test reaches nothing');
+});
+
+test('the pasted line updates the Callback folder it stands in and takes a short path, and the file in that folder repairs it', (t) => {
+  const base = mkdtempSync(path.join(tmpdir(), 'callback-install-'));
+  t.after(() => rmSync(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
+  const [windows, app, home, bin] = [process.platform === 'win32', ...['somewhere', 'home', 'bin'].map((name) => path.join(base, name))];
+  const script = windows ? 'install.ps1' : 'install.sh';
+  const own = path.join(app, '.callback', 'node', 'bin');
+  for (const dir of [home, bin, own, path.join(app, 'agent')]) mkdirSync(dir, { recursive: true });
+  copyFileSync(path.join(ROOT, script), path.join(app, script));
+  writeFileSync(path.join(app, 'agent', 'work.mjs'), '');
+  writeFileSync(path.join(app, 'setup.mjs'), "// --fork-point\nconsole.log(['ran', ...process.argv.slice(2)].join(' '));\n");
+  // Git reaches nothing here. On a Mac and Linux the only Node that is new enough is the one inside the folder.
+  if (windows) writeFileSync(path.join(bin, 'git.cmd'), '@exit /b 1\r\n');
+  else for (const [file, does] of [[path.join(bin, 'git'), 'exit 1'], [path.join(bin, 'node'), 'exit 1'], [path.join(own, 'node'), `exec '${process.execPath}' "$@"`]]) writeFileSync(file, `#!/bin/sh\n${does}\n`, { mode: 0o755 });
+  const { CALLBACK_DIR: _, ...env } = process.env;
+  const PATH = Object.keys(env).find((name) => name.toUpperCase() === 'PATH');
+  Object.assign(env, { HOME: home, USERPROFILE: home, HOMEDRIVE: home.slice(0, 2), HOMEPATH: home.slice(2), [PATH]: `${bin}${path.delimiter}${env[PATH]}` });
+  const says = (words, cwd, { file, ...more } = {}) => {
+    const [command, ...args] = windows ? ['powershell', '-NoProfile', '-ExecutionPolicy', 'Bypass', ...(file ? ['-File', file] : ['-Command', `Get-Content -Raw -LiteralPath '${path.join(ROOT, script)}' | Invoke-Expression`])] : ['sh', ...(file ? [file] : [])];
+    const { stdout, stderr } = spawnSync(command, args, { cwd, env: { ...env, ...more }, encoding: 'utf8', input: windows || file ? '' : readFileSync(path.join(ROOT, script), 'utf8'), timeout: 60_000 });
+    assert.equal(stdout.trim(), words, stderr);
+  };
+  says('ran --update', app);
+  says('ran --update', base, { CALLBACK_DIR: 'somewhere' });
+  says('ran', base, { file: path.join(app, script) });
+});
+
 const UNIX = { timeout: 110_000, skip: process.platform === 'win32' };
 
 /** The public repository (`from`), somebody's copy that worked (`app`), and one newer version. The copy is as the installer made one before it took releases: cut off at a change that reached main after the newest release. npm has no internet, and nothing here can reach a real installer. */

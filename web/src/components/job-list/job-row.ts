@@ -1,4 +1,5 @@
 import type { AgentJob, Application, JobView } from "@/lib/agent/types";
+import { ended } from "../../lib/typeset.mjs";
 
 /** What the list needs from a job. The rest is fetched when the job is opened. */
 export type JobRow = Pick<AgentJob, "id" | "company" | "title" | "place" | "ageDays" | "closing" | "score" | "words" | "view" | "home" | "avoided" | "ruled" | "ids" | "url" | "seats" | "known"> & {
@@ -8,6 +9,8 @@ export type JobRow = Pick<AgentJob, "id" | "company" | "title" | "place" | "ageD
   pay: string | null; trust: AgentJob["trust"]["verdict"]; application: string | null; remote: boolean; isNew: boolean;
   /** The CV and letter are written. */
   ready: boolean;
+  /** Said only to someone who needs a sponsor there. */
+  sponsor: string | null;
   /** Its application says something else comes first: the words of that step. `skip`: my study said to leave it. */
   held: string | null; skip: boolean;
 };
@@ -21,7 +24,7 @@ export function toRow(job: AgentJob, applications: ReadonlyMap<string, Applicati
   const { id, ids, company, title, place, ageDays, closing, score, words, view, home, avoided, ruled, url, seats, known } = job;
   const mine = applications.get(job.tracked?.report ?? "");
   return {
-    id, ids, company, title, place, ageDays, closing: view === "applied" || view === "closed" || view === "passed" ? null : closing, score, words, view, home, avoided, ruled, url, seats, known: /^(closed|fake|passed)$/.test(view) ? [] : known, note: job.quality.note, aside: job.quality.aside, ready: mine?.stage === "ready", held: mine && (mine.doubt || mine.after) ? mine.next : null, skip: Boolean(mine?.skip), pay: job.read && payWords(job), trust: job.trust.verdict, application: job.tracked?.report ?? null,
+    id, ids, company, title, place, ageDays, closing: view === "applied" || view === "closed" || view === "passed" ? null : closing, score, words, view, home, avoided, ruled, url, seats, known: /^(closed|fake|passed)$/.test(view) ? [] : known, note: job.quality.note, aside: job.quality.aside, ready: mine?.stage === "ready", sponsor: offersVisa(job), held: mine && (mine.doubt || mine.after) ? mine.next : null, skip: Boolean(mine?.skip), pay: job.read && payWords(job), trust: job.trust.verdict, application: job.tracked?.report ?? null,
     remote: job.read?.workplace === "remote", isNew: isNew(job, now),
   };
 }
@@ -61,6 +64,11 @@ export function startOf(rows: JobRow[], asked = ""): Jobs {
   const start = views.flatMap((view) => view.filter((row, at) => at < FIRST || row.ids.includes(asked)));
   return { rows: start, counts: countOf(rows), whole: start.length === rows.length };
 }
+
+/** For someone who needs a sponsor there: that the post offers one, or null. A post that refuses has its own words on the row. */
+export const offersVisa = ({ visa, read }: Pick<AgentJob, "visa" | "read">) => (visa && read?.permit_says === "helps" ? "The post offers help with a visa." : null);
+/** The post's own words about a permit. */
+export const permitSaid = (permit?: string | null) => (permit ? `The post says: ${ended(`“${permit}”`)}` : "I found nothing in the post about sponsoring a permit.");
 
 /** What a job pays, and never my estimate as if the post had said it. */
 export const payWords = ({ read, estimate }: Pick<AgentJob, "read" | "estimate">) => read?.pay ?? (estimate ? `Not stated. My estimate: ${estimate}` : "Not stated");

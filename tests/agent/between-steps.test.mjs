@@ -231,3 +231,59 @@ test('an answer from before a talk does not come back with the second round, or 
   await x.wrote('test', { test: task(174) });
   await x.says("X's test is due on Sunday at 6 pm.");
 });
+
+test('a test after an offer stands beside it, what is due first comes first, and an old test does not come back', async () => {
+  const x = await company('Oakline Health');
+  clock(180);
+  await setStatus(root, '--report', x.n, 'Applied');
+  await x.wrote('test', { test: task(190) });
+  await setStatus(root, '--report', x.n, 'Offer'); // they said it on the phone
+  assert.equal((await x.says('X made you an offer.')).test, null, 'a test from before the offer is behind them');
+  await setStatus(root, '--report', x.n, 'Assessment');
+  await x.wrote('offer', { answer_by: on(186) });
+  assert.equal((await x.says('X made you an offer.')).test, null);
+  await x.wrote('test', { test: { ...task(183), what: 'Do an online security test.' } });
+  const first = await x.says("X's test is due on Tuesday at 6 pm.", 'X made you an offer.');
+  assert.deepEqual([first.status, first.next, first.test.later, first.yours], ['Offer', 'Do their test', false, true]);
+  await x.wrote('other', { answer_by: on(182) });
+  const second = await x.says('X made you an offer.', "X's test is due on Tuesday at 6 pm.");
+  assert.deepEqual([second.next, second.test.later], ['Paste the offer', true]);
+  await sentTest(x.n, root);
+  await x.says('X made you an offer.');
+  assert.equal(loadKit(x.n, root).test.what, 'Do an online security test.');
+});
+
+test('once they have answered the offer and sent the test in, the company has to write', async () => {
+  const x = await company('Oakline Health');
+  clock(190);
+  await setStatus(root, '--report', x.n, 'Offer');
+  saveKit(x.n, { offer: { at: new Date().toISOString(), promised: [], clauses: [], pay: { currency: 'EUR', fixed: 60_000, variable: null, joining: null, benefits: null, equity: null } } }, root);
+  x.sent('Your reply to the offer');
+  clock(191);
+  await x.wrote('test', { test: task(194) });
+  await x.says("X's test is due on Saturday at 6 pm.", 'X made you an offer.');
+  await x.wrote('other', { answer_by: on(193) });
+  await x.says("X's test is due on Saturday at 6 pm.", 'X made you an offer.'); // the day of the offer is nearer, and that is answered
+  await sentTest(x.n, root);
+  assert.equal((await x.says('You are waiting for X.')).waits.line, 'You are waiting for them. You sent the test in today.');
+});
+
+test('a question after a no opens the application again with my reply, and Undo closes it as it was', async () => {
+  const x = await company('Paperlantern');
+  clock(200);
+  for (const status of ['Rejected', 'Discarded', 'SKIP']) {
+    await setStatus(root, '--report', x.n, status);
+    await x.wrote('question', { answer: true });
+    const { status: now, next, owes, draft } = await x.says('Your reply to X is ready.');
+    const { messages, replies: [{ at: when }] } = loadKit(x.n, root);
+    assert.deepEqual([now, next, owes, draft], ['Responded', 'Reply to them', true, messages[0].at], status);
+    await setStatus(root, '--report', x.n, '--undo', '--expect-status', 'Responded'); // as the page does it: first the status, then the message
+    await undoReply(x.n, when, root);
+    const back = await x.find();
+    assert.deepEqual([back.status, back.next, loadKit(x.n, root).replies[0].kept], [status, 'See what they wrote', null]);
+  }
+  await setStatus(root, '--report', x.n, 'Discarded');
+  saveKit(x.n, { out_since: on(200) }, root);
+  await x.wrote('question', { answer: true });
+  assert.equal((await x.find()).status, 'Discarded', 'after their own goodbye it stays closed');
+});

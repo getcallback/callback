@@ -40,11 +40,12 @@ const PROMPT = path.join(path.dirname(fileURLToPath(import.meta.url)), 'prompts'
 const LONGEST_REPLY = 20_000;
 const messageIn = (received) => received.trim().slice(0, LONGEST_REPLY);
 
-/** The tracker state each kind of message leads to. A receipt changes nothing, and nothing but a no takes them back from an offer. */
+/** The tracker state each kind of message leads to. A receipt changes nothing, and nothing but a no takes them back from an offer. A question after a no opens it again, and after their own goodbye it does not. */
 const STATUS_AFTER = Object.freeze({ interview: 'Interview', test: 'Assessment', offer: 'Offer', rejection: 'Rejected', question: 'Responded', receipt: null, other: null });
 /** A test on the way to a talk leaves the talk standing. */
 const onTheWay = (kit) => (kit?.interview_on ? isBooked(kit) : Boolean(invitations(kit)[0]) && !invitations(kit)[0].interview.off);
-const statusAfter = (kind, status, { interview, kit }) => (kind === 'test' && !/^(offer|hired)$/i.test(status) && !interview?.off && (interview || (/^interview$/i.test(standsAt(status, kit, localToday())) && onTheWay(kit))) ? 'Interview' : (kind !== 'rejection' && /^(offer|hired)$/i.test(status)) || (kind === 'question' && !/^(evaluated|applied)$/i.test(status)) ? null : STATUS_AFTER[kind]);
+const saidGoodbye = (kit) => Boolean(kit?.out_since) || Boolean(kit?.messages?.some(({ purpose }) => purpose === 'withdraw'));
+const statusAfter = (kind, status, { interview, kit }) => (kind === 'test' && !/^(offer|hired)$/i.test(status) && !interview?.off && (interview || (/^interview$/i.test(standsAt(status, kit, localToday())) && onTheWay(kit))) ? 'Interview' : (kind !== 'rejection' && /^(offer|hired)$/i.test(status)) || (kind === 'question' && (!/^(evaluated|applied|rejected|discarded|skip)$/i.test(status) || (/^discarded$/i.test(status) && saidGoodbye(kit)))) ? null : STATUS_AFTER[kind]);
 
 /** What the quick word match may say of a no. When it sees an offer, a call or something to do, the two readings do not agree. */
 const FITS_A_NO = /^(Rejected|Unknown|Auto-confirmation)$/;

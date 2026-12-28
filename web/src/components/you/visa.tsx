@@ -5,8 +5,8 @@ import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/field";
 import { Note } from "@/components/ui/note";
+import { permitSaid } from "@/components/job-list/job-row";
 import { Choice } from "@/components/start/ask";
-import { ended } from "@/lib/typeset.mjs";
 import { longDate, RIGHTS, rightWords } from "@/lib/you/start.mjs";
 import type { Sponsor, Visa, VisaAnswer, VisaNeed } from "@/lib/you/types";
 import { send } from "./post";
@@ -99,7 +99,7 @@ export function VisaLine({ id, company, visa: { where, country, can }, permit }:
   }, [id, country]);
   return (
     <div>
-      <p><strong>{rightWords({ where, can, needs: true })}</strong>{permit ? <> The post says: {ended(`“${permit}”`)}</> : " I found nothing in the post about sponsoring a permit."}</p>
+      <p><strong>{rightWords({ where, can, needs: true })}</strong> {permitSaid(permit)}</p>
       {country ? sponsor === undefined ? <p className="mt-1 text-quiet">Checking what I know about {company}.</p> : <Record sponsor={sponsor} country={country} />
         : !permit && <p className="mt-1 text-sm text-quiet">Ask the recruiter before the first interview.</p>}
     </div>

@@ -146,6 +146,8 @@ export type Application = {
   closing: string | null;
   /** An offer I have read: its pay, how many promises it does not repeat, and what changed since the version before. */
   offer: { figures: OfferFigures; not_written: number; /** Their first answer to it has gone out, whatever came back since. */ answered: boolean; changes: { what: string; why: string; state: string }[] | null } | null;
+  /** I am going through their offer. */
+  reading: boolean;
   /** The day they want an answer to the offer, from it or from the message that came with it. */
   answer_by: string | null; /** The hour of that day, when they named one. */ answer_at: string | null;
 };
@@ -157,7 +159,7 @@ export type OfferFigures = {
   kept: ({ kind: string; name: string; counted: string; yearly: number | null; /** The offer gives no figure, so I worked one out. */ guess: boolean } & Quoted)[];
   month: { low: number; high: number; more: number | null; assumed: string[] } | null;
   variable_terms: { promised: boolean; paid: string | null; depends_on: string | null } | null;
-  once: ({ name: string; amount: number | null; currency: string | null; in_total: boolean; back_within_months: number | null; back: string | null } & Quoted)[];
+  once: ({ name: string; amount: number | null; currency: string | null; in_total: boolean; back: string | null } & Quoted)[];
   stock_terms: { what: string; in_total: boolean; years: number | null; first_months: number | null; leaving: string | null; /** The whole grant, in the currency the offer states it in. */ value: { amount: number; currency: string } | null; /** These five are not on an offer read before I looked for them. The last three are the words of the offer, or null when it does not say. */ options?: boolean; listed?: boolean; of_all?: string | null; price?: string | null; last_price?: string | null } | null;
   start_on: string | null; answer_by: string | null; notice: ({ days: number } & Quoted) | null; probation: ({ months: number; says: string } & Quoted) | null; bond: ({ says: string } & Quoted) | null; place: string | null;
   leaving: { mine: number; last_day: string; resign_by: string | null; short_by: number } | null;
@@ -203,8 +205,8 @@ export type Evaluation = {
 /** The CV read by someone who did not write it. */
 export type Review = {
   /** I wrote the page again for its doubts, the new one did not read better, and this one stayed. */ kept?: boolean;
-  at: string; first_look: string; advance: "yes" | "maybe" | "no"; because: string; first_question: string;
-  convinced: { quote: string; why: string }[]; doubts: { quote: string | null; doubt: string; fix: string; /** Only something new about them settles it. Not on one read before I asked. */ needs_fact?: boolean }[];
+  at: string; advance: "yes" | "maybe" | "no"; because: string; first_question: string;
+  doubts: { quote: string | null; doubt: string; fix: string; /** Only something new about them settles it. Not on one read before I asked. */ needs_fact?: boolean }[];
 };
 
 export type Kit = {

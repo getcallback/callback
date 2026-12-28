@@ -4,7 +4,7 @@ Which files are yours, and which belong to Callback and are replaced when it is 
 
 ## User Layer (preserved by updates)
 
-What you wrote, and what Callback found or made for you. The same list, as code, is `USER_PATHS` in `engine/lib/user-paths.mjs`: a backup copies it (`engine/backup.mjs`), and an update never writes over it (`setup.mjs --update`). An update may create or replace only these system-owned `.gitkeep` scaffolds inside user-layer directories: `data/.gitkeep`, `data/offers/.gitkeep`, `data/parser-output/.gitkeep`, `jds/.gitkeep`, `output/.gitkeep`, and `reports/.gitkeep`. It never checks out or modifies any other user file in those directories.
+What you wrote, and what Callback found or made for you. The same list, as code, is `USER_PATHS` in `engine/lib/user-paths.mjs`: a backup copies it (`engine/backup.mjs`), and an update never writes over it (`setup.mjs --update`). An update may create or replace only these system-owned `.gitkeep` scaffolds inside user-layer directories: `batch/tracker-additions/.gitkeep`, `data/.gitkeep`, `data/offers/.gitkeep`, `data/parser-output/.gitkeep`, `interview-prep/.gitkeep`, `jds/.gitkeep`, `output/.gitkeep`, and `reports/.gitkeep`. It never checks out or modifies any other user file in those directories.
 
 | File | Purpose |
 |------|---------|
@@ -17,7 +17,7 @@ What you wrote, and what Callback found or made for you. The same list, as code,
 | `modes/_brief.md` | The same in short, for the first look at a post |
 | `modes/_custom.md` | Your house rules |
 | `portals.yml` | The employers and job boards that are watched, and the title and place filters |
-| `interview-prep/*` | Your interview stories (`story-bank.md`), your practice plan and what was noticed in real rounds |
+| `interview-prep/*` | Your interview stories (`story-bank.md`) and your practice plan |
 | `data/applications.md` | Your tracker: one row per job, with its score and status |
 | `data/pipeline.md` | The jobs found and not read yet |
 | `data/follow-ups.md` | When you followed up, and with whom |

@@ -21,7 +21,7 @@ async function verdictOf(t, { url, company, title = 'AI Engineer', text, pages =
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const open = async (address) => { const at = address.replace(/\/$/, ''); if (!pages[at]) throw new Error('no such page'); return { bytes: pages[at], url: at }; };
   const pageNow = () => ownPage(url, company, { ...loadKnown(root), post: () => text });
-  if (!pageNow().own) await findOwners([{ url, company }], { root, askSite: (link, name) => askTheirSite(link, name, { open, draw: async () => '' }) });
+  if (!pageNow().own) await findOwners([{ url, company }], { root, reach: async () => true, askSite: (link, name) => askTheirSite(link, name, { open, draw: async () => '' }) });
   const job = { url, company, title };
   return judge({ ...job, at: NOW.toISOString(), posted: '2026-12-20', state: 'read', read: { employer_named: true, ...reader }, ...factsIn(text, job) }, { company, page: pageNow(), now: NOW });
 }

@@ -16,6 +16,7 @@ import { saveKit } from '../../agent/kits.mjs';
 import { begin, change, factsOf, loadMeeting, lookFor, resumeMeeting, saveAnswer, settle, viewMeeting, wantOf } from '../../agent/first-meeting.mjs';
 import { noticeWords, privatePay, whyLooking, yearsWorked } from '../../agent/person.mjs';
 import { answerQuestion, takeBack, told } from '../../agent/questions.mjs';
+import { permitToAsk } from '../../agent/sponsor.mjs';
 import { viewTalk } from '../../agent/talk.mjs';
 import { addWork, listWork, runQueue, workId } from '../../agent/work.mjs';
 import { detectColumns, NEW_TRACKER_CONTENT } from '../../engine/tracker-parse.mjs';
@@ -80,6 +81,10 @@ test('pay in Kenya is in shillings, two figures are both kept, and money I have 
   assert.equal(pay().words, `KES 5,500,000. You said: “${said}”`);
   await saveAnswer({ id: 'lowest', said: '350k KES a month' }, root);
   assert.equal(factsOf(loadMeeting(root)).floor, 'KES 350,000 a month');
+  const least = 'KES 5 million, but I would take less for a job near my parents';
+  await saveAnswer({ id: 'lowest', said: least }, root);
+  await understood(root, 'lowest', { floor: 'KES 5 million' });
+  assert.equal(viewMeeting(root).questions.find((q) => q.id === 'lowest').words, `KES 5,000,000. You said: “${least}”`, 'they see that I use the figure alone');
   await saveAnswer({ id: 'pay', said: 'My friend at a bank gets KES 4 million, what is normal?' }, root);
   await understood(root, 'pay', {});
   assert.equal(factsOf(loadMeeting(root)).payWords, '', 'the pay of a friend is not their goal');
@@ -504,6 +509,35 @@ test('the last day of a permit is kept as a day, wherever they said it, and only
   assert.equal(checkAnswer(said, 'file before Feb 11', 'United States', { today: '2026-12-25' }), null);
   assert.match(checkAnswer(said, 'file before Feb 11', 'United States', { today: '2027-02-12' }), /`permit_ends` needs a day/, 'it is behind them');
   assert.match(checkAnswer({ ...said, permit_ends: { on: '2027-02-28', quote: 'before Feb 11' } }, 'file before Feb 11', 'United States', { today: '2026-12-25' }), /`permit_ends`/);
+});
+
+test('a day their CV or a correction names stands beside the permit question, and is not asked for again', async (t) => {
+  const quote = 'my H-1B ends on 14 February 2027';
+  const permit = { right: 'tied', quote: 'my H-1B', ends: { on: '2027-02-14', quote } };
+  const us = { ...intro, country: 'United States', city: 'Austin', cities: ['Austin'], permit };
+  assert.equal(checkIntro(us, CV, quote, '2026-12-25'), null);
+  for (const ends of [{ on: '2027-02-28', quote }, { on: '2027-02-14', quote: 'ends on 14 February' }]) assert.match(checkIntro({ ...us, permit: { ...permit, ends } }, CV, quote, '2027-02-20'), /`permit\.ends` needs a day/, 'another day, and one behind them');
+  assert.match(checkIntro(us, CV, 'my H-1B ends in February 2027', '2026-12-25'), /`permit\.ends`/, 'a month is no day');
+  const row = (root) => viewMeeting(root).questions.find(({ id }) => id === 'permit:United States');
+  const settled = async (answer, intro = us) => {
+    const root = await meeting(t, { intro });
+    for (const id of ['work', 'where', 'own1', 'pay', 'never']) await saveAnswer({ id, skipped: true }, root);
+    const { day } = row(root);
+    await saveAnswer({ id: 'permit:United States', ...answer }, root);
+    const { words } = row(root);
+    await settle({ start: () => {} }, root);
+    const { location } = loadYaml(readFileSync(path.join(root, 'config/profile.yml'), 'utf8'));
+    return { day, words, ends: location.permit_ends, asked: Boolean(permitToAsk(location)) };
+  };
+  const agreed = await settled({ picked: ['tied'], ends: '2027-02-14' });
+  assert.deepEqual([agreed.day.value, agreed.ends, agreed.asked], ['2027-02-14', '2027-02-14', false]);
+  assert.match(agreed.day.hint, /^You told me “my H-1B ends on 14 February 2027”/);
+  assert.match(agreed.words, /Its last day is 14 February 2027\.$/);
+  assert.equal((await settled({ picked: ['tied'], ends: '2027-02-20' })).ends, '2027-02-20', 'what they change counts');
+  const silent = await settled({ picked: ['tied'], ends: '' }, { ...us, permit: { ...permit, ends: null } });
+  assert.deepEqual([silent.day.value, silent.ends, silent.asked], ['', undefined, true], 'never a guess, so Today asks');
+  assert.equal((await settled({ picked: ['tied'], ends: '' })).ends, undefined, 'a day they take out is gone');
+  assert.equal((await settled({ picked: ['free'] })).ends, undefined);
 });
 
 test('files that are already there are left alone, and a notice period nobody gave is not made up', async (t) => {

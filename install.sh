@@ -32,8 +32,8 @@ new_enough() { "$1" -e 'const [a, b] = process.versions.node.split(".").map(Numb
 
 get_git() {
   if [ "$OS" = darwin ]; then
-    # Until Apple's tools are there, running git only opens Apple's own dialog.
-    apple_git() { [ -x "$(xcode-select -p 2> /dev/null)/usr/bin/git" ]; }
+    # Until Apple's tools are there, running git only opens Apple's own dialog. Every Mac has a /usr/bin/git for that.
+    apple_git() { tools=$(xcode-select -p 2> /dev/null) && [ -x "$tools/usr/bin/git" ]; }
     if apple_git; then return; fi
     may_i "Callback needs git, which comes with Apple's command line tools. May I ask macOS to install them? It is a big download, and can take longer than all the rest." ||
       stop "Install them with: xcode-select --install
@@ -99,8 +99,11 @@ irm https://raw.githubusercontent.com/$REPO/main/install.ps1 | iex" ;;
 
   [ "$(id -u)" != 0 ] || [ -z "${SUDO_USER:-}" ] || stop "Callback goes into your own folder, so it does not need sudo. Run the same line without it."
 
-  here=$(cd "$(dirname "$0")" && pwd)
-  DIR=${CALLBACK_DIR:-$HOME/callback}
+  here='' DIR=$HOME/callback
+  # Pasted, this script has no file, and $0 is only the name of the shell. In Callback's folder, that is then the one to update.
+  if [ -f "$0" ]; then here=$(cd "$(dirname "$0")" && pwd); elif is_callback .; then DIR=$PWD; fi
+  DIR=${CALLBACK_DIR:-$DIR}
+  case $DIR in /*) ;; *) DIR=$PWD/$DIR ;; esac
   case $DIR in "$HOME"/*) SHOWN="~${DIR#"$HOME"}" ;; *) SHOWN=$DIR ;; esac
   get_git
   if is_callback "$here"; then

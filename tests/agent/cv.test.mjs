@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
@@ -399,6 +399,15 @@ test('after the last try a line I cannot prove comes off the page, and without a
   const made = await write(draft('Cut the cost of the index by 94,772 dollars'));
   const page = readFileSync(path.join(root, made.html), 'utf8');
   assert.deepEqual([page.includes('200 people'), page.includes('downtime'), page.includes('94,772'), made.asks[0].line], [true, true, false, null]);
+  // A plea about their own permit is refused, comes off, and is not offered back. Work on permits stays, and so does what they ask for.
+  const plea = 'Need an employer who can file for me before that';
+  const said = async (data, more = {}) => { const heard = []; const cvFor = await writeCv({ number: '7', job: { title: 'Engineer', company: 'Lumen Labs' }, post: 'Search', evaluation: {}, ...more, ask: async ({ check }) => { for (const attempt of [0, 4]) heard.push(await check(data, attempt)); return data; } }); return { heard, page: readFileSync(path.join(root, cvFor.html), 'utf8'), left: cvFor.left_out.map(({ what }) => what) }; };
+  appendFileSync(path.join(root, 'cv.md'), `\n## Notes\n\n- ${plea}\n- Built the visa sponsorship portal for 300 employers\n`);
+  const plead = await said(draft(plea));
+  assert.match(plead.heard[0], new RegExp(`"${plea}" is about their own permit`));
+  assert.deepEqual([plead.page.includes(plea), plead.page.includes('downtime'), plead.left], [false, true, []]);
+  assert.doesNotMatch((await said(draft('Built the visa sponsorship portal for 300 employers'))).heard[0] ?? '', /own permit/);
+  assert.doesNotMatch((await said(draft(plea), { wish: 'Say on it that I need visa sponsorship' })).heard[0] ?? '', /own permit/);
   // With most of the page made up there is no page, and the CV they have stays.
   const claims = ['Led 41 people in Oslo', 'Saved 52 weeks of work', 'Won 63 new clients'];
   await assert.rejects(write({ ...draft('x'), experience: roles.map((job) => ({ job: `${job.role}, ${job.company}`, bullets: claims })), asks: [] }), /Every page I wrote said something I could not find on your CV/);

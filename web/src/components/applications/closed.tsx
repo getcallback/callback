@@ -36,9 +36,11 @@ export function Closed({ application, kit, people, ending }: { application: Appl
     router.refresh();
   };
   const draft = unsent(kit, application);
+  // A question can come with the no, or after a goodbye. What I wrote back is newer than their message.
+  const reply = draft?.purpose === "reply" && draft.at > (kit?.replies?.[0]?.at ?? "") && (no || kit?.messages?.some(({ purpose }) => purpose === "withdraw"));
   // Theirs to open or to leave. Nothing asks for it, here or on Today.
-  const thanks = !endedLate(status, stage) ? null
-    : draft?.purpose === "after_no" ? <Send key={draft.at} application={application} replies={kit?.replies} message={draft} people={people} main={false} />
+  const thanks = !reply && !endedLate(status, stage) ? null
+    : draft && (reply || draft.purpose === "after_no") ? <Send key={draft.at} application={application} replies={kit?.replies} message={draft} people={people} main={false} />
     : kit?.messages?.some(({ purpose }) => purpose === "after_no") ? <SentToday application={application} />
     : <details><summary className="text-sm font-medium">Thank them and stay in touch, if you like</summary><div className="mt-4"><Write n={n} company={company} purpose="after_no" first={toWhom(kit, "after_no", application.sent.length)} people={people} received={kit?.replies?.find((reply) => reply.kind === "rejection")?.text} main={false} /></div></details>;
   const title = no ? `${company} said no.` : silent ? `${company} did not answer.` : "You closed this one.";
@@ -53,7 +55,7 @@ export function Closed({ application, kit, people, ending }: { application: Appl
   );
   const why = <div role="group" aria-label="Why it ended" className="flex flex-wrap gap-2">{ending.reasons.map((reason) => <Button key={reason} variant="secondary" aria-pressed={reason === kept?.reason} onClick={() => keep(reason)}>{reason}</Button>)}</div>;
   return (
-    <Band title={title} why={no ? `${ending.after} You have nothing to do here.` : "Tell me why, and I will look for better ones."}>
+    <Band title={title} why={no ? `${ending.after} ${reply ? `${company} asked you something, and your reply is ready.` : "You have nothing to do here."}` : "Tell me why, and I will look for better ones."}>
       {said && <blockquote className="max-w-reading text-sm text-quiet">They wrote &ldquo;{said}&rdquo;</blockquote>}
       {no ? (
         <details open={changing}>

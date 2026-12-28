@@ -94,6 +94,19 @@ test('a copy that failed says so', async () => {
   await assert.rejects(saveCopy({}, { base: path.join(root, 'inside'), root }), /could not save the copy/);
 });
 
+test('a folder that is copied to the internet is refused with the reason, and with a folder to choose', async (t) => {
+  const [root, home] = [temp(), temp()];
+  const name = process.platform === 'win32' ? 'USERPROFILE' : 'HOME';
+  const before = process.env[name];
+  t.after(() => { process.env[name] = before; });
+  process.env[name] = home;
+  mkdirSync(path.join(home, 'Dropbox'));
+  put(root, { 'cv.md': 'cv', 'data/Connections.csv': 'Asha' });
+  const base = path.join(home, 'Dropbox', 'copy');
+  await assert.rejects(saveCopy({}, { base, root }), ({ message }) => /is copied to the internet/.test(message) && message.includes(path.join(home, 'Callback backup')) && !/room/.test(message));
+  assert.equal(existsSync(base), false);
+});
+
 test('a copy that missed a file is not the last copy they made', (t) => {
   const [root, base, at] = [temp(), path.join(temp(), 'copy'), '2026-12-24T10:00:00.000Z'];
   const before = process.env.CALLBACK_BACKUP_DIR;

@@ -147,6 +147,7 @@ type SponsorModule = {
   legalNames(company: string, reads: AgentJob["read"][], root: string): string[];
   checkSponsor(company: string, country: string, names: string[], root: string): Promise<Sponsor>;
   permitWords(where: { countries?: string[]; permission?: string | null } | undefined, location?: Location): { line: string | null; note: string | null };
+  ownPermit(line: string): string | null;
   sponsorOf(job: AgentJob, location: Location | undefined, root: string): Promise<Sponsor>;
 };
 export const sponsor = () => agent<SponsorModule>("sponsor");

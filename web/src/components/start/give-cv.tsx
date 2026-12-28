@@ -87,7 +87,7 @@ export function GiveCv({ found, own, busy, error, told, onTold, onGive, onExisti
 }
 
 /** What I am doing with their CV right now, each part ticked as it is really done. */
-export function Reading({ view, act, busy, onAnother }: { view: Meeting; act: Act; busy: boolean; onAnother: () => void }) {
+export function Reading({ view, act, busy, onAnother }: { view: Meeting; act: Act; busy: boolean; onAnother: (way: "file" | "tell") => void }) {
   const { told } = view;
   const what = told ? "what you told me" : "your CV";
   const steps = [
@@ -102,7 +102,8 @@ export function Reading({ view, act, busy, onAnother }: { view: Meeting; act: Ac
         <>
           <Note kind={view.problem.limit ? "plain" : "problem"} title={view.problem.message} className="mt-4" action={view.problem.limit && <Button size="sm" variant="secondary" disabled={busy} onClick={() => act({ do: "retry" })}>Try now</Button>}>{view.problem.limit && `${/used up/.test(view.problem.message) ? "You pay nothing more. " : ""}What you gave me is saved. You can close this page and come back later.`}</Note>
           {!view.problem.limit && <div className="mt-4 flex flex-wrap gap-2">
-            {view.problem.more ? <Button onClick={onAnother}>Tell me more</Button> : <>{!view.problem.final && <Button disabled={busy} onClick={() => act({ do: "retry" })}>Try again</Button>}<Button variant="ghost" onClick={onAnother}>{told ? "Change what I told you" : "Use another file"}</Button></>}
+            {view.problem.more ? <Button onClick={() => onAnother("tell")}>Tell me more</Button> : !view.problem.final && <Button disabled={busy} onClick={() => act({ do: "retry" })}>Try again</Button>}
+            {!(told && view.problem.more) && <Button variant="ghost" onClick={() => onAnother("file")}>{told ? "Change what I told you" : "Use another file"}</Button>}
           </div>}
         </>
       ) : <p role="status" className="mt-3 text-pretty text-quiet"><Takes seconds={20} /></p>}

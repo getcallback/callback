@@ -2,7 +2,7 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
-import { loadApplications } from './applications.mjs';
+import { beforeTalk, isBooked, loadApplications } from './applications.mjs';
 import { whoHires } from './companies.mjs';
 import { run } from './evaluate.mjs';
 import { allKits, loadKit, NO_ANSWER } from './kits.mjs';
@@ -22,10 +22,16 @@ export function whyEnded(kit, status) {
   return kit?.outcome ?? (at && status === 'Discarded' ? { stage: null, reason: 'I took another job', said: null, at } : undefined);
 }
 
-/** How far it got, as far as I can tell. */
+/** How far it got, as far as I can tell. A call counts once it has been: not while it is ahead, and not when their no came before it. */
 export function stageReached(kit, sessions = []) {
-  const real = sessions.filter((session) => session.kind === 'real' && Number(session.job?.n) === Number(kit?.n)).length;
-  return real > 1 || kit?.met ? STAGES[3] : real || kit?.interview_on ? STAGES[1] : kit?.test ? STAGES[2] : STAGES[0];
+  const last = (is) => kit?.replies?.find((reply) => reply.kept && is(reply));
+  const [no, task] = [last(({ kind }) => kind === 'rejection'), last(({ test }) => test)];
+  const real = sessions.filter((session) => session.kind === 'real' && Number(session.job?.n) === Number(kit?.n));
+  const held = Boolean(kit?.interview_on) && !isBooked(kit) && !(no && beforeTalk(kit, no.at));
+  const calls = Math.max(real.length, Number(held) + Number(Boolean(kit?.met)));
+  if (calls > 1) return STAGES[3];
+  if (!calls) return kit?.test ? STAGES[2] : STAGES[0];
+  return task && !beforeTalk(held ? kit : { interview_on: kit.met?.on ?? real[0].date }, task.at) ? STAGES[2] : STAGES[1];
 }
 
 const and = new Intl.ListFormat('en', { type: 'conjunction' });

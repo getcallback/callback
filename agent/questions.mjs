@@ -630,8 +630,9 @@ const KINDS = {
   /** The same switch as in Settings. It adds a task to their computer, so it is theirs to say. */
   morning: {
     weight: 55,
-    from: ({ root }) => (!schedule(root).can || !readJson(path.join(root, 'data', 'first-meeting.json'))?.done || schedule(root).installed ? [] : [{
-      id: 'morning', by: null, company: '', href: '/settings#morning', what: 'Shall I look for new jobs every morning?', why: 'Then new jobs are ready when you get up. It adds a task to this computer, so you decide.',
+    // Once an application is out they know what I do for them, so this waits for no other question.
+    from: ({ applications, root }) => (!schedule(root).can || !readJson(path.join(root, 'data', 'first-meeting.json'))?.done || schedule(root).installed ? [] : [{
+      id: 'morning', now: applications.some(({ stage }) => /^(?:applied|interview|offer)$/.test(stage)), by: null, company: '', href: '/settings#morning', what: 'Shall I look for new jobs every morning?', why: 'Then new jobs are ready when you get up. It adds a task to this computer, so you decide.',
       choices: [yes('Yes, every morning', { best: true }), no('Only when I ask')], otherwise: 'I look only when you ask.', done: { yes: `Every day at ${clock(schedule(root).time)}, if this computer is on. You can turn it off in Settings.`, no: 'You can turn it on in Settings.' }, to: {},
     }]),
     keep: (_, { value }, root) => (value === 'yes' ? install(root).then(() => ({ on: true })) : {}),

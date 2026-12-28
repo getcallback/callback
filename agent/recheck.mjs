@@ -8,6 +8,7 @@ import { createKeyedLimiter } from '../engine/providers/_http.mjs';
 import { inParallel } from './claude.mjs';
 import { loadPost, loadReads, saveNote } from './job-reads.mjs';
 import { loadJobs, viewOf } from './jobs.mjs';
+import { isOnline } from './online.mjs';
 import { findOwners } from './owners.mjs';
 import { yearsOfExperience } from './person.mjs';
 import { describes, factsIn, fetchPost, jobReader } from './read-jobs.mjs';
@@ -48,7 +49,7 @@ function lookThrough(root) {
   }
 }
 
-export async function recheck({ hours, root = getCallbackRoot(), open = fetchPost, step = () => {} } = {}) {
+export async function recheck({ hours, root = getCallbackRoot(), open = fetchPost, reach = isOnline, step = () => {} } = {}) {
   lookThrough(root);
   const reads = loadReads(root);
   const due = dueForRecheck(loadJobs(root, { years: yearsOfExperience() }).filter(({ id }) => reads.has(id)), reads, { hours }).slice(0, EACH_MORNING);
@@ -67,7 +68,7 @@ export async function recheck({ hours, root = getCallbackRoot(), open = fetchPos
       // They told me it was open, and now I see it too. From here it can close like any other.
       const back = entry.state === 'closed' && { ...(loadReads(root).get(job.id).said === 'open' && { said: null }), state: entry.read ? 'read' : 'unread', tries: 0 };
       saveNote(job.id, { tried: now, opened: now, ...back, ...(entry.read && factsIn(post.text, entry)), ...(post.url && { url: post.url, listed: entry.listed ?? entry.url }), ...(post.posted && { posted: post.posted }) }, root);
-    } else saveNote(job.id, { tried: now }, root); // a page that would not load says nothing about the job
+    } else if (await reach()) saveNote(job.id, { tried: now }, root); // a page that would not load says nothing about the job
     done += 1;
     step(`Checking jobs are still open: ${done} of ${due.length}, ${closed.length} closed`);
   })));

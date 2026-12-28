@@ -5,6 +5,7 @@ import { AlertTriangle, Check } from "lucide-react";
 import { dayName, dayOf, daysDone } from "@/components/activity/run-days.mjs";
 import { Done } from "@/components/applications/done";
 import { Papers } from "@/components/applications/papers";
+import { offersVisa } from "@/components/job-list/job-row";
 import { Looking } from "@/components/today/looking";
 import { Questions } from "@/components/today/questions";
 import { Stuck } from "@/components/today/stuck";
@@ -102,6 +103,7 @@ export default async function TodayPage({ searchParams }: { searchParams: Promis
           <section aria-label="Your work permit" className="max-w-reading">
             <h2 className="font-medium">{permit.title}</h2>
             <p className="mt-1 text-pretty text-sm text-quiet">{permit.why} <Link href="/you#visa" className="link">Change the day</Link></p>
+            {permit.pace && <p className="mt-2 text-pretty text-sm">{permit.pace}</p>}
           </section>
         )}
         {(shown.length > 0 || sent) && (
@@ -141,6 +143,7 @@ export default async function TodayPage({ searchParams }: { searchParams: Promis
                       </span>
                       {job.read && kind !== "near" && <Reason name="Why it fits" why={job.read.top_reason} />}
                       {job.read && <Reason name="Why it may not fit" why={job.read.top_worry} />}
+                      {offersVisa(job) && <span className="mt-1 block text-sm">{offersVisa(job)}</span>}
                       {job.known.length > 0 && <span className="mt-1 block text-sm">{youKnow(job.known)}</span>}
                       {todo && <span className="mt-1 block text-sm font-medium">{todo}</span>}
                     </span>

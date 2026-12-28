@@ -39,6 +39,7 @@ import { findOwners } from './owners.mjs';
 import { isNew, yearsWords } from '../web/src/lib/you/start.mjs';
 import { codesOf, experienceOf, hidePrivatePay, profileSections, readProfile, underMinimum, wherePerson } from './person.mjs';
 import { knownOf } from './told.mjs';
+import { isOnline } from './online.mjs';
 import { closedToRobots, KEEP_OUT, refusesSoftware } from './refused.mjs';
 import { fitScore } from './score.mjs';
 import { postSigns, saysPosted } from './signs.mjs';
@@ -378,7 +379,7 @@ const REFUSED = "This site does not let me read it. Paste the text of the post a
 export const factsIn = (text, job) => ({ signs: postSigns(text, job), says_posted: saysPosted(text) });
 
 /** What one run needs to read jobs: whose pages are whose, and the engine's search for an employer's own post. */
-export function jobReader(root, { ask, open = fetchPost, find, askSite } = {}) {
+export function jobReader(root, { ask, open = fetchPost, find, askSite, reach = isOnline } = {}) {
   find ??= employerFinder(root, { open });
   const reads = loadReads(root);
   const notes = profileNotes(root);
@@ -394,7 +395,7 @@ export function jobReader(root, { ask, open = fetchPost, find, askSite } = {}) {
   const whose = async (url, company, post) => {
     const page = ownPage(url, company, { ...known, post: () => post });
     if (page.own || !page.why) return page;
-    await findOwners([{ url, company }], { root, ...(askSite && { askSite }) });
+    await findOwners([{ url, company }], { root, reach, ...(askSite && { askSite }) });
     known.owners = loadKnown(root).owners;
     return ownPage(url, company, { ...known, post: () => post });
   };
@@ -417,7 +418,7 @@ export function jobReader(root, { ask, open = fetchPost, find, askSite } = {}) {
         post = { text: theirs.text ?? post.text };
         page = await whose(entry.url, job.company, post.text);
       } else {
-        entry = { ...entry, not_found: theirs.why, looked: now() };
+        if (await reach()) entry = { ...entry, not_found: theirs.why, looked: now() }; // without internet I have not looked
         if (theirs.closed) post = { closed: theirs.why };
       }
     }

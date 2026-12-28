@@ -9,6 +9,7 @@ import { getCallbackRoot } from '../engine/path-resolver.mjs';
 import { boardOf, loadOwners, ownerKey, saveOwners, siteNames } from './boards.mjs';
 import { inParallel } from './claude.mjs';
 import { get, siteOnBoard } from './logos.mjs';
+import { isOnline } from './online.mjs';
 import { KEEP_OUT } from './refused.mjs';
 import { hostOf } from './same-job.mjs';
 
@@ -65,7 +66,7 @@ export async function askTheirSite(url, company, { open = get, draw = drawn, web
 }
 
 /** Ask for every board still in doubt, and keep the answers. @param {{ url: string, company: string, website?: string }[]} doubts */
-export async function findOwners(doubts, { root = getCallbackRoot(), step = () => {}, askSite = askTheirSite, now = Date.now(), limit = 100 } = {}) {
+export async function findOwners(doubts, { root = getCallbackRoot(), step = () => {}, askSite = askTheirSite, reach = isOnline, now = Date.now(), limit = 100 } = {}) {
   const known = loadOwners(root);
   const due = new Map();
   for (const doubt of doubts) {
@@ -76,7 +77,8 @@ export async function findOwners(doubts, { root = getCallbackRoot(), step = () =
   const asked = [...due].slice(0, limit);
   await inParallel(asked, AT_ONCE, async ([key, { url, company, website }]) => {
     const answer = await askSite(url, company, { website });
-    saveOwners({ ...loadOwners(root), [key]: { ...answer, at: new Date(now).toISOString() } }, root); // read again: another job may have asked in the meantime
+    // Without internet no site answers, and that is not a no.
+    if (answer.linked || await reach()) saveOwners({ ...loadOwners(root), [key]: { ...answer, at: new Date(now).toISOString() } }, root); // read again: another job may have asked in the meantime
     if (answer.linked) linked += 1;
     done += 1;
     step(`Checking whose hiring pages these are: ${done} of ${asked.length}`);

@@ -7,10 +7,9 @@
  * task must never be given the user's CV or notes.
  */
 import { spawn } from 'node:child_process';
-import { appendFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { getCallbackRoot } from '../engine/path-resolver.mjs';
 import { claudeEnv, notRefused, setOld, setRefused } from './account.mjs';
 import { emptied, inFull, problems } from './grounding.mjs';
 import { modelFor } from './models.mjs';
@@ -105,12 +104,6 @@ function privateFile(text) {
   return file;
 }
 
-function logRun(entry) {
-  const dir = path.join(getCallbackRoot(), 'data');
-  mkdirSync(dir, { recursive: true });
-  appendFileSync(path.join(dir, 'agent-runs.jsonl'), `${JSON.stringify(entry)}\n`);
-}
-
 /** What to tell the user when Claude stops. Its own words go in the worker's log, as the cause. `prose`: it answered in words of its own, which can speak of a login or a network without meaning ours. */
 function claudeProblem(text, prose = false) {
   const refused = REFUSED_RE.test(text);
@@ -154,7 +147,6 @@ async function askUntilRight({ task, system, systemFile, prompt, schema, check, 
   let seen = '';
   for (let attempt = 0; attempt <= retries; attempt += 1) {
     if (attempt > 0 && !problem.fix) await wait(2_000 * 4 ** (attempt - 1)); // Claude may be busy. An answer that failed a check has nothing to wait for.
-    const started = Date.now();
     let result;
     try {
       const input = problem?.fix ? `${prompt}\n\n<your_last_answer>\n${JSON.stringify(problem.answer)}\n</your_last_answer>\n\nYour last answer was rejected: ${problem.fix} Fix exactly that, keep everything else as it is, and give the whole answer again.` : prompt;
@@ -177,12 +169,7 @@ async function askUntilRight({ task, system, systemFile, prompt, schema, check, 
       }
       const { answer, unsure } = inFull(emptied(plainQuotes(result.structured_output), schema, exact), `${system}\n${prompt}\n${JSON.stringify(schema)}`, exact);
       const wrong = problems(await check?.(answer, attempt, seen), attempt === 0 && retries > 0 && unsure);
-      if (log) {
-        notRefused();
-        logRun({ at: new Date().toISOString(), task, model, effort, ok: !wrong, ...(wrong ? { why: wrong.slice(0, 500) } : {}), attempt, ms: Date.now() - started,
-          tokens_in: (result.usage?.input_tokens ?? 0) + (result.usage?.cache_creation_input_tokens ?? 0),
-          tokens_cached: result.usage?.cache_read_input_tokens ?? 0, tokens_out: result.usage?.output_tokens ?? 0 });
-      }
+      if (log) notRefused();
       if (!wrong) return answer;
       problem = Object.assign(new Error(`I tried ${attempt + 1} times and each draft failed one of my own checks, so I threw them away. Try again.`), { fix: wrong, answer });
     } catch (err) {

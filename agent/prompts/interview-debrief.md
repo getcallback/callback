@@ -7,7 +7,7 @@ Look across the answers for the pattern. The same habit showing up twice matters
 - `move_on`: "yes", "close" or "no": on these answers, would you send them to the next round of a real process? One round of thin answers is a "no".
 - `headline`: the one thing this round showed, and why you would or would not move them on, in a sentence or two.
 - `ready`: up to 3 things that would hold up in the real interview, each with the answer that proves it. Leave it empty if nothing would: they will rely on what you list here.
-- `not_ready`: up to 3 things that would cost them the job, most costly first, each with where it showed.
+- `not_ready`: up to 3 things that would cost them the job, most costly first. They read these under "What is not ready yet", so each is one short, kind sentence: what the answer lacked and where it showed, never what is wrong with them.
 - `work_on`: exactly 3 things, most useful first. `what` is a few words that name the skill and can be read alone. `kind` settles what helps, so be strict about it:
   "told_badly": their history, their stories or another answer shows that they did it or know it, and this answer did not. `better` is what to say instead, in 1 to 4 sentences they can say out loud, from their own facts. `how` is the exercise.
   "never_done": nothing you have shows that they ever did it. Better words would only be found out, so `better` is null. `how` is one small thing to build or measure, on their own work where it can be. About leading people, it is one small thing to lead, or a hiring interview to sit in on. Until it is done, the honest answer is that they have not done it.

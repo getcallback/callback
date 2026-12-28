@@ -24,7 +24,7 @@ import { approvedCv, hidePrivatePay, houseRules, isBreak, isIntern, mayHaveLeft,
 import { knownOf, theirWords, toldElsewhere } from './told.mjs';
 import { trackOf } from './rounds.mjs';
 import { list, shape } from './schema.mjs';
-import { permitWords } from './sponsor.mjs';
+import { ownPermit, permitTold, permitWords } from './sponsor.mjs';
 import { deniedClaim, plainLines, untrueOn } from './untrue.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -571,7 +571,8 @@ export async function writeCv({ number, job, post, evaluation, step = () => {}, 
     const loose = inventedLink(JSON.stringify([payload.projects, payload.awards, payload.certifications]).replaceAll('\\"', '"'), `${facts} ${JSON.stringify(approved)}`);
     const secret = leakedPay(JSON.stringify(payload), privatePay());
     const { wrong: claims, fresh } = unproven(payload, approved, facts, post);
-    const refused = problems(loose, secret, claims, deniedClaim(payload, fresh));
+    const plea = byThem && permitTold(wish) ? null : [data.headline, data.summary, ...data.experience.flatMap((job) => job.bullets), ...data.projects.map((project) => project.description)].find((line) => !theirOwn.has(line) && ownPermit(line));
+    const refused = problems(loose, secret, claims, deniedClaim(payload, fresh), plea && `"${plea}" is about their own permit. When an employer hears of that is theirs to decide, so leave it out, and out of \`left_out\`. A line about work they did opens with the verb of that work.`);
     // Both, whatever the first one says: a fault that is only named on the next try costs a try.
     const result = await buildCv(payload, draft);
     return { ...result, wrong: problems(refused, result.wrong), data, payload, fresh, words: [...new Set([...(refused ? refusedWords(refused) : []), ...(result.wrong ? refusedWords(result.wrong, result.facts) : [])])] };
@@ -629,7 +630,7 @@ export async function writeCv({ number, job, post, evaluation, step = () => {}, 
     if (!stillWanted()) return null;
     const files = cvFiles(number, job.company, approved.candidate.name);
     await publishCv(draft, files, { format: approved.page_format });
-    return { ...relative(files), fill: built.fill, polish: built.polish, asks: sameNeeds(built.data.asks, asks, built.payload), left_out: built.data.left_out.map(({ what, why }) => ({ what, why })), ...(built.data.not_done?.length && { not_done: built.data.not_done }), new_wording: built.fresh, untrue: untrueOn(built.payload) }; // said while the page was being made
+    return { ...relative(files), fill: built.fill, polish: built.polish, asks: sameNeeds(built.data.asks, asks, built.payload), left_out: built.data.left_out.filter(({ what }) => !ownPermit(what)).map(({ what, why }) => ({ what, why })), ...(built.data.not_done?.length && { not_done: built.data.not_done }), new_wording: built.fresh, untrue: untrueOn(built.payload) }; // said while the page was being made
   } finally {
     draft.clear();
   }

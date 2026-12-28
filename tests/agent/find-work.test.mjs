@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { promisify } from 'node:util';
 import { ClaudeLimitError } from '../../agent/claude.mjs';
 import { findAgain, findWork, inFolder, onGithub, saidWith, startFinding, viewFound, withLinks, withoutKeys } from '../../agent/find-work.mjs';
 import { addFound, loadFound, settleFound } from '../../agent/found.mjs';
@@ -152,4 +153,13 @@ test('a link they give is opened, and one that will not open is said', async () 
   const long = `https://example.com/paper ${'A CV they pasted. '.repeat(120)}`;
   assert.deepEqual(await withLinks(long, undefined, { open }), { words: long, shut: [] }, 'the links in a document are not what they are giving me');
   assert.throws(() => findAgain(mkdtempSync(path.join(tmpdir(), 'callback-none-')), () => {}), /Tick at least one/);
+});
+
+test('two that write what I found at the same moment lose nothing', async (t) => {
+  const { mine } = home(t);
+  const add = (who) => promisify(execFile)(process.execPath, ['--input-type=module', '-e', `
+    const { addFound } = await import(${JSON.stringify(new URL('../../agent/found.mjs', import.meta.url).href)});
+    for (let i = 0; i < 20; i++) addFound({ stories: [{ title: '${who} ' + i }] }, ${JSON.stringify(mine)});`]);
+  await Promise.all(['the page', 'the worker', 'the talk'].map(add));
+  assert.equal(loadFound(mine).stories.length, 60);
 });

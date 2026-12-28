@@ -39,8 +39,14 @@ jobs:
         run: node --import ./tests/temp-folder.mjs --test "tests/agent/*.test.mjs"
       - name: Check the app's types
         run: npm --prefix web run typecheck
+      # The tests in a real browser run on one system, like the engine: a form is filled in and never sent.
       - name: Test the app
+        env:
+          APPLY_UPLOAD_BROWSER_TEST: ${{ runner.os == 'Linux' && '1' || '' }}
         run: npm --prefix web test
+      - name: Test the screens in a real browser
+        if: runner.os == 'Linux'
+        run: npm --prefix web run test:browser
       # The engine has about 1,000 test files of its own, and one system runs them. pdftotext lets them read the PDFs they make.
       - name: Test the engine
         if: runner.os == 'Linux'

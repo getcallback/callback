@@ -113,7 +113,8 @@ export function whoWaits({ status, entry, kit, applied, owes, wrote, been, test,
   if (wrote) return kit.replies[0].answer ? you(theyWrote(kit.replies[0])) : null;
   const answered = word && sentSince(sent, word).length > 0;
   if (at === 'offer') {
-    const theirs = kit?.offer && !(kit.offer.at <= word?.at) ? kit.offer : word;
+    // A test they have sent in is answered, so the offer is what is left between them.
+    const theirs = kit?.offer && (!(kit.offer.at <= word?.at) || (word.kind === 'test' && kit.test?.sent)) ? kit.offer : word;
     const on = kit?.interview_on;
     const talk = on > today || (on === today && Date.parse(kit.interview?.starts) > Date.now()) ? `You talk to them ${when(on)}` : null;
     if (!theirs || !sentSince(sent, theirs).length) return you([by ? `They ${by < today ? 'wanted' : 'want'} your answer by ${day(by)}` : word && theyWrote(word), talk].filter(Boolean).join('. ') || null);

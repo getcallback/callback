@@ -68,6 +68,8 @@ test("a row names the step only when it is theirs, and one fact beside it", () =
   const offer = { stage: "offer", status: "Offer", next: "Go through the offer" };
   assert.deepEqual(["2026-03-05", "2026-03-03"].map((answer_by) => row({ ...offer, answer_by })[1]), ["Answer by Thursday 5 March, in 3 days", "Answer by tomorrow, 3 March"]);
   assert.equal(row({ ...offer, answer_by: "2026-03-03", answer_at: "18:00" })[1], "Answer by tomorrow, 3 March, at 6 pm their time");
+  const asked = { ...offer, answer_by: "2026-03-05", test: { due: "tomorrow at 6 pm", hours_left: 30 } };
+  assert.deepEqual([row({ ...asked, next: "Do their test" })[1], row({ ...asked, test: { ...asked.test, later: true } })[1]], ["Due tomorrow at 6 pm", "Answer by Thursday 5 March, in 3 days"], "of a test and an offer, what is due first");
   const sent = { stage: "applied", status: "Applied", waits: { on: "them", since: "You applied on Mon 23 Feb", line: "x" } };
   assert.deepEqual(row({ ...sent, next: "Wait, then follow up", yours: false, message: { on: "2026-03-06", purpose: "follow_up" } }), [null, "You applied on Mon 23 Feb", null], "the group says that I tell them when it is time");
   assert.match(row({ ...sent, next: "Follow up", due: "2026-02-28", message: { on: "2026-02-28", purpose: "follow_up" } })[1], /^Due since Sat,? 28 Feb$/, "one day, the one that matters");

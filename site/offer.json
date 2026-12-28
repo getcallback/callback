@@ -128,7 +128,6 @@
     "name": "Joining bonus",
     "amount": 300000,
     "in_total": false,
-    "back_within_months": 24,
     "back": "You repay the full amount if you leave for any reason within 24 months.",
     "quote": "Joining bonus: INR 3,00,000, paid with your first salary. If you leave for any reason within 24 months, the full amount must be repaid."
    }

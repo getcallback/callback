@@ -24,6 +24,7 @@ import { companyKey, loadCompanies, markAvoided } from './companies.mjs';
 import { bestEmployers, loadEmployers, renderEmployer } from './employers.mjs';
 import { readJson, readText, writeWhole } from './kits.mjs';
 import { oneOf, whereMostWork } from './network.mjs';
+import { isOnline } from './online.mjs';
 import { refusesSoftware } from './refused.mjs';
 import { listFile, scanList } from './sources.mjs';
 import { lookingFor } from './wishes.mjs';
@@ -57,7 +58,7 @@ function saveBoardCheck(check, root) {
 }
 
 /** Open every page on the list, once a week, and keep what is wrong. Changes nothing on the list itself. */
-export async function checkBoards({ root = getCallbackRoot(), now = new Date(), verify = verifyPortalsFile, ownerOf = nameOnBoard } = {}) {
+export async function checkBoards({ root = getCallbackRoot(), now = new Date(), verify = verifyPortalsFile, ownerOf = nameOnBoard, reach = isOnline } = {}) {
   const last = loadBoardCheck(root);
   if (last && now - Date.parse(last.at) < CHECK_EVERY_DAYS * 86_400_000) return last;
   const portals = loadYaml(readText(portalsFile(root)));
@@ -79,7 +80,7 @@ export async function checkBoards({ root = getCallbackRoot(), now = new Date(), 
   }
 
   const check = { at: now.toISOString(), left: last?.left ?? [], broken: broken.filter(({ name }) => !last?.left?.includes(name)) };
-  saveBoardCheck(check, root);
+  if (await reach()) saveBoardCheck(check, root); // without internet no page was opened, and nothing wrong was found
   return check;
 }
 

@@ -10,7 +10,7 @@
 
 <p align="center"><a href="#install-it">Install it</a> &nbsp; <a href="#what-it-does-by-itself">What it does</a> &nbsp; <a href="#what-leaves-your-computer">What leaves your computer</a> &nbsp; <a href="#keep-it-or-remove-it">Update or remove it</a></p>
 
-<p align="center"><img src="site/img/demo.gif" width="800" height="500" alt="Half a minute of Callback at work: the best jobs with their scores, a post it says to skip because it looks fake, an application that is ready, and an offer explained. Every name in it is made up."></p>
+<p align="center"><img src="site/img/demo.gif" width="800" height="500" alt="Half a minute of Callback at work: a post it says to skip because it looks fake, the best jobs with their scores, an application that is ready, and an offer explained. Every name in it is made up."></p>
 
 ## Why I built this
 
@@ -61,7 +61,7 @@ If Callback helped you, star it on GitHub. That is how the next person finds it.
 
 One application, from reading about the company to a finished CV, letter and answers, uses about 8 calls to Claude and takes about 4 minutes. That was measured with three made-up jobs on 25 December 2026, and includes one draft each that the checks sent back. Finding who to write to is about 2 more calls and 1 to 2 minutes, in the background. Settings shows how much of your plan is left.
 
-Git, Node.js and Claude Code are installed for you if they are missing, after you say yes. On Linux, you install git yourself, and it tells you how. Claude Code comes from Anthropic's own installer, which may replace another copy that was installed with npm. One that is too old is updated, also after you say yes. A copy of the Chromium browser is downloaded without asking, into the folder Playwright shares between programs. [install.sh](install.sh) and [install.ps1](install.ps1), the one for Windows, are under 140 lines each, if you would rather read them first.
+Git, Node.js and Claude Code are installed for you if they are missing, after you say yes. On Linux, you install git yourself, and it tells you how. Claude Code comes from Anthropic's own installer, which may replace another copy that was installed with npm. One that is too old is updated, also after you say yes. A copy of the Chromium browser is downloaded without asking, into the folder Playwright shares between programs. [install.sh](install.sh) and [install.ps1](install.ps1), the one for Windows, are under 150 lines each, if you would rather read them first.
 
 ## What it does by itself
 

@@ -89,6 +89,17 @@ const ABOUT_PERMIT = new RegExp(String.raw`\b(?:(?:need|require|without|seek)\w*
 /** What a text says about a permit or a sponsor of theirs, or null. */
 export const permitTold = (text) => String(text).replaceAll('\u2019', "'").match(ABOUT_PERMIT)?.[0] ?? null;
 
+/** Their own permit, whatever the sentence opens with. */
+const THEIR_PERMIT = /\bmy (?:[\w-]+ ){0,2}(?:visa|permit|h-?1b|opt|(?:green|blue) card)\b(?!-)|\b(?:sponsor(?:s|ing)?|fil(?:es?|ing) for) me\b/i;
+const ASKS_FOR_IT = /^\W*(?:(?:I|will|and|but) )*(?:needs?|needed|requires?|required|requiring|seeking|looking)\b/i;
+/** What a CV says of a permit in few words, and a letter in whole sentences. */
+const PERMIT_LINE = /\b(?:(?:authori[sz]ed|allowed|permitted|eligible|entitled) to work in|permanent resident|green card|(?:on|stem) opt\b(?!-)|visa holder)\b/i;
+const OPENS_WITH_WORK = /^\W*(?:I(?: have| am|'ve|'m)? )?(?!(?:wait|hold|sponsor|authori[sz]|allow|permitt|entitl|grant|bas|locat|interest)(?:ed|ing)\b)(?:\w{3,}(?:ed|ing)|built|led|cut|ran|made|wrote|grew|won|took|brought|taught|kept|set|gave|sent|own|lead|run|build|maintain|manage|write|design|develop|handle|support|help|review|responsible for|in charge of)\b/i;
+const MADE_FOR_PERMITS = /\b(?:visa|permit|sponsorship|authori[sz]ation|h-?1b|card)s?(?: \w+){0,2} (?:portal|app|system|checker|\w*bot|tool|service|page|platform|pipeline|api|tracker|builder|website|dashboard|model|software|database|form|step|team|case|application|petition|request)s?\b/i;
+/** The sentence of a CV line that is about their own permit or sponsor, or null. "Built the visa sponsorship portal" is work, and stays. */
+export const ownPermit = (line) => String(line ?? '').replaceAll('**', '').replaceAll('\u2019', "'").split(/(?<=[.!?;])\s+/).find((sentence) => THEIR_PERMIT.test(sentence)
+  || ((PERMIT_LINE.test(sentence) || !/^(?:sponsorship for)?$/i.test(permitTold(sentence) ?? '')) && (ASKS_FOR_IT.test(sentence) || (!OPENS_WITH_WORK.test(sentence) && !MADE_FOR_PERMITS.test(sentence))))) ?? null;
+
 const asSentence = (line) => `I ${line[0].toLowerCase()}${line.slice(1)}.`;
 /** The letter says the line of the CV once, at its end. `was`: the line it said before their answer changed. What they or the writer say about it in other words stays. */
 export function letterWithPermit(letter, line, was = null) {
@@ -119,7 +130,7 @@ export function permitToAsk(location) {
 
 /**
  * The last day of their permit where they live, for the few who gave me one, and what it asks of them. Only for the US do I know
- * how long a step before the filing takes, so only there do I name the last day an offer can still help. `company`: where they have signed.
+ * how long a step before the filing takes, so only there do I name the last day an offer can still help, `offer`. `company`: where they have signed.
  */
 export function permitDay(location, { today = localToday(), company = null } = {}) {
   const on = permitEnds(location);
@@ -135,7 +146,25 @@ export function permitDay(location, { today = localToday(), company = null } = {
     : !row.needs ? `${ask} what has to happen by then.`
     : countryOf(row.name) !== COUNTRIES.US ? `A new job there may need a new permit before that, and I do not know how long one takes. Ask each employer before the first interview. ${ask} what has to happen by then.`
     : `A new employer has to file for you by then. For an H-1B it first waits up to seven working days for the US Department of Labor, so ${offer < today ? 'a new offer now is likely to come too late' : `an offer after ${dayWords(offer)} is likely to come too late, and one or two weeks earlier is safer`}. ${LAWYER[0].toUpperCase()}${LAWYER.slice(1)} can tell you what else you can do.`;
-  return { on, title, why };
+  return { on, title, why, offer: !company && row.needs && countryOf(row.name) === COUNTRIES.US ? offer : null };
+}
+
+/** One and two for each working day. Fewer wastes days that do not come back, and more leaves no time to check each one. */
+const [LEAST_A_WEEK, MOST_A_WEEK] = [5, 10];
+/**
+ * How many applications a week leave time for interviews before `offer`, the last day an offer can still help. Nobody knows how fast an employer is, so
+ * the rule is plain and the words give it: the good jobs go out in the first half of the days. Null with under two weeks left, when no number is honest.
+ * @param {{ today: string, good: number, sent: number }} now `good`: the jobs that wait for them there. `sent`: their applications of the last seven days
+ */
+export function permitPace(offer, { today, good, sent }) {
+  const left = offer ? daysFrom(today, offer) : 0;
+  if (left < 14 || !good) return null;
+  const half = Math.floor(left / 2);
+  const [until, needed] = [dayWords(plus(today, half)), Math.ceil((good + sent) / (half / 7))];
+  const jobs = `the ${good === 1 ? 'good job' : `${good} good jobs`} on your list`;
+  const rest = `leaves half of the time until ${dayWords(offer)} for answers and interviews. This is my own way to count: I do not know how fast an employer answers.`;
+  if (good + sent < LEAST_A_WEEK) return `Send ${jobs} in the next seven days. That is few, so add a place or a kind of work under You, and I have more to look at. What you send by ${until} ${rest}`;
+  return `Aim for ${Math.min(MOST_A_WEEK, Math.max(LEAST_A_WEEK, needed))} applications a week until ${until}.${sent ? ` You sent ${sent} in the last seven days.` : ''} ${needed > MOST_A_WEEK ? `Take the best of ${jobs} first. This` : `That covers ${jobs}, and`} ${rest}`;
 }
 
 /** They say they will file only after that last day. In words for the person, or null. */

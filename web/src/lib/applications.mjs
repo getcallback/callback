@@ -231,10 +231,10 @@ export function rowOf(entry, today, work = null) {
   const say = (/** @type {string | null} */ fact, careful = closing) => ({ act, fact, careful });
   if (entry.signed_with && !yours) return say(null, null);
   if (after) return say(next);
-  if (stage === "offer") return say(waits?.on === "them" && !yours ? waits.since : by && !signed(entry) ? by >= today ? `Answer by ${answerWords(entry, new Date(`${today}T12:00`))}` : `They wanted to hear by ${midSentence(dayWords(by))}` : waits?.since ?? null);
   const since = waits?.since ?? null;
+  if (test && !wrote && !test.later && next !== "Thank them") return say(test.hours_left < 0 ? "Past its deadline" : test.due ? `Due ${test.due}` : since);
+  if (stage === "offer") return say(waits?.on === "them" && !yours ? waits.since : by && !signed(entry) ? by >= today ? `Answer by ${answerWords(entry, new Date(`${today}T12:00`))}` : `They wanted to hear by ${midSentence(dayWords(by))}` : waits?.since ?? null);
   if (wrote) return say(since);
-  if (test && !test.later && next !== "Thank them") return say(test.hours_left < 0 ? "Past its deadline" : test.due ? `Due ${test.due}` : since);
   if (day && stage === "interview" && (!message || ((owes || test) && day >= today))) return say(callWords(day, time), clash ? unnamed(`Overlaps with ${clash.company}`) : closing);
   if (inPlay(entry) && !yours) return say(waits ? since : next);
   if (inPlay(entry)) return say(!owes && due && due < today && message && "purpose" in message && message.purpose !== "reply" ? `Due since ${midSentence(dayWords(due))}` : since);

@@ -253,6 +253,16 @@ test('of two interviews on one day the first one comes first', () => {
   assert.deepEqual([next, ...waiting].map((s) => s.company), ['Early', 'Late']);
 });
 
+test('on the night when the clocks change, today is today and tomorrow is tomorrow', (t) => {
+  const zone = process.env.TZ;
+  t.after(() => { if (zone === undefined) delete process.env.TZ; else process.env.TZ = zone; });
+  process.env.TZ = 'Europe/Berlin';
+  const meet = (n, interview_on) => application({ n, company: n, stage: 'interview', status: 'Interview', interview_on });
+  const says = (now, ...days) => { const { next, waiting } = today({ jobs: [], now: new Date(...now).getTime(), applications: [application({ n: '9', company: 'Sol', stage: 'applied', wrote: true }), ...days.map((day) => meet(day, day))] }); return [next, ...waiting].map((s) => s.title); };
+  assert.deepEqual(says([2026, 9, 25, 0, 30], '2026-10-25', '2026-10-26'), ['2026-10-25 interviews you today.', '2026-10-26 interviews you tomorrow.', 'Sol wrote to you.'], 'a day of 25 hours');
+  assert.deepEqual(says([2026, 2, 28, 23, 30], '2026-03-29', '2026-03-30'), ['2026-03-29 interviews you tomorrow.', 'Sol wrote to you.', '2026-03-30 interviews you on Monday 30 March.'], 'a day of 23 hours');
+});
+
 test('an interview today stays on Today when their last message is not saved yet', () => {
   const { next, waiting } = today({ jobs: [], now: Date.parse('2026-01-05T05:00Z'), applications: [
     application({ n: '3', company: 'Sol', stage: 'offer', status: 'Offer', offer: {}, answer_by: '2026-01-15' }),
@@ -322,6 +332,20 @@ test('Today speaks of an old copy, or of none, on one day and then not for thirt
   assert.deepEqual([said('2026-04-03', null), said('2026-05-01', null)], [null, null]);
   assert.equal(said('2026-05-02', '2026-04-20T12:00:00'), null, 'the copy is new');
   assert.equal(said('2026-05-21', '2026-04-20T12:00:00'), 'The copy of your files is 31 days old.');
+});
+
+test('someone whose permit ends hears how many applications a week keep them on time, and only jobs that need a sponsor count', (t) => {
+  const root = mkdtempSync(path.join(os.tmpdir(), 'today-permit-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  mkdirSync(path.join(root, 'config'));
+  const jobs = Array.from({ length: 14 }, (_, i) => ({ ...job, id: `j${i}`, ids: [`j${i}`], company: `Company ${i}`, quality: {}, trust: { verdict: 'verified' }, known: [], visa: i < 9 ? { where: 'the US', country: 'US', can: true } : null }));
+  const sent = [application({ stage: 'applied', status: 'Applied', applied: '2026-12-22' }), application({ n: '2', stage: 'applied', status: 'Applied', applied: '2026-11-02' })];
+  const permit = (needs) => {
+    writeFileSync(path.join(root, 'config/profile.yml'), JSON.stringify({ location: { country: 'United States', authorized_in: ['United States'], needs_visa_in: needs, permit_ends: '2027-02-11' } }));
+    return todayNow({ applications: sent, jobs }, root, { now: Date.parse('2026-12-25T12:00:00Z') }).permit;
+  };
+  assert.match(permit(['United States']).pace, /^Aim for 5 .* You sent 1 in the last seven days\. That covers the 9 good jobs/);
+  assert.equal(permit([]).pace, null, 'nobody has to file for them');
 });
 
 test('when nothing can be saved Today still opens, because it is where I say so', { skip: process.platform === 'win32' || process.getuid() === 0 }, (t) => {

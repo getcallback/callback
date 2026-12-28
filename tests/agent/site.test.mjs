@@ -14,8 +14,8 @@ const text = (html) => html.replace(/<[^>]+>/g, '').replaceAll('’', "'").trim(
 
 test('the website says about each job what the demo says', () => {
   const demo = read('agent/demo.mjs').replaceAll("\\'", "'");
-  const quoted = [...page.matchAll(/<blockquote>(.+?)<\/blockquote>/g), ...page.split('<dl>')[1].split('</dl>')[0].matchAll(/<dd>(.+?)<\/dd>/g)].map(([, words]) => text(words));
-  assert.equal(quoted.length, 5);
+  const quoted = [...page.matchAll(/<blockquote>(.+?)<\/blockquote>/g), ...page.split('<dl>')[1].split('</dl>')[0].matchAll(/<dd>.+?“(.+?)”/g)].map(([, words]) => text(words));
+  assert.equal(quoted.length, 4);
   for (const words of quoted) assert.ok(demo.includes(words), words);
   const jobs = [...page.matchAll(/<p class="job">(.+?)<\/p>/g)].map(([, job]) => job);
   for (const sign of ['€', '$', '₹']) assert.ok(jobs.some((job) => job.includes(sign)), `the examples are from more than one country: ${sign}`);
