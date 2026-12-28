@@ -49,6 +49,29 @@ test('two figures side by side are no before and after, and a change that went t
   assert.equal(refused(`${page} I wrote the search page`, 'Cut the load time of the search page of a ferry line from 9 seconds to 2'), null);
 });
 
+test('a before and an after stand in either order, and one never takes the figure of its neighbour', () => {
+  const own = `- Built the checker the harbour office opens before the first ship: it compares a cargo list with its papers in 6 minutes against 110 on paper; 340 lists compared in under eight weeks
+- Parcelwise: my $40 ferry pass was carrying ~$1.1K of parcels a month at counter rates, so I built Parcelwise to see which ones
+- Cut the nightly build from 50 minutes to 9, and the test run from 30 minutes to 12, over 6 weeks
+- Mess app: they throw away less food, before it was around 40 kg a day and now it is around 25 kg
+- Moved the parcels service; we ran both for one month and compared
+- Mentored 2 juniors`;
+  const wrong = (lines) => lines.filter((line) => wrongFigures([line], own, historyLines(own)).wrong);
+  assert.deepEqual(wrong(['Cut the check of a cargo list from 110 minutes on paper to 6: 340 lists compared in under eight weeks', 'Shows where ~$1.1K a month of my ferry pass parcels, at counter rates, went', 'Cut the test run from 30 minutes to 12', 'Drew the plans of these two sheds', 'Less food is thrown away: around 25 kg a day, from around 40 kg before', 'Moved the parcels service and compared the two for one month']), []);
+  // Two pieces of work in one line: the figures of the first are not the ones of the second.
+  for (const [theirs, line] of [
+    ['Cut the nightly build from 50 minutes to 9, and the test run takes 30 minutes', 'Cut the test run from 50 minutes to 9'],
+    ['Cut the import from 6 hours to 40 minutes; the export takes 2 hours', 'Cut the export from 6 hours to 40 minutes'],
+    ['Kept the server bill of a school at $300 a month and raised $5,000 for its library', 'Raised $300 a month for the library of a school'],
+    ['Answered 40 support tickets a week and wrote 12 support articles', 'Wrote 40 support articles a week'],
+    ['Filled 91% of the seats against 84% for the other hall', 'Raised the seats filled from 84% to 91%'],
+  ]) assert.ok(wrongFigures([line], `- ${theirs}`, historyLines(`- ${theirs}`)).wrong, line);
+  const hosting = '- Hosting is $40, billed monthly, and the ads are $900 a month';
+  assert.equal(wrongFigures(['Hosting is $40 a month'], hosting, historyLines(hosting)).wrong, null);
+  const lies = ['Took the check of a cargo list from 6 minutes on paper to 110', 'Cut the check of a cargo list from 8 weeks to 6 minutes', 'My $1.1K ferry pass was carrying ~$40 of parcels a month', 'Shows where $40 a month of my ferry pass parcels went', 'Cut the test run from 50 minutes to 9', 'Less food is thrown away: around 40 kg a day, from around 25 kg before'];
+  assert.deepEqual(wrong(lies), lies);
+});
+
 test('years of one work are not years of another in the same line', () => {
   const own = '- Junior web developer who taught chemistry for 9 years\n### Hill School\n**Chemistry Teacher**\n- Raised the marks of the lab class in 4 years';
   assert.deepEqual(['Taught chemistry for 9 years', 'Web developer for 9 years', 'Chemistry teacher for 4 years'].map((line) => wrongFigures([line], own).unsure.length), [0, 1, 1]);
