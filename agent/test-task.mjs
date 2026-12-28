@@ -12,7 +12,9 @@ import { run } from './evaluate.mjs';
 import { inventedNumber, plainPauses, problems, within } from './grounding.mjs';
 import { loadKit, readText, saveKit, writeWhole } from './kits.mjs';
 import { knownOf, theirWords } from './told.mjs';
+import { readProfile } from './person.mjs';
 import { list, shape } from './schema.mjs';
+import { workRights } from './sponsor.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const log = (root, ...args) => run(process.execPath, [path.join(HERE, '..', 'engine/assessment-log.mjs'), ...args], { cwd: root, env: { ...process.env, CALLBACK_ROOT: root } });
@@ -61,6 +63,7 @@ export function unsentTest(n, root = getCallbackRoot()) {
 
 const text = (description) => ({ type: 'string', description });
 const PLAN_SCHEMA = shape({
+  takes: { type: ['integer', 'null'], description: 'The minutes that the test itself says it should take, the most it names. Null when it names none: the days until it is due are no such time' },
   win: text('What a strong one looks like to the person marking it, in one or two sentences'),
   steps: { type: 'array', minItems: 2, maxItems: 8, items: shape({ do: text('One piece of work with a clear end, starting with a verb'), minutes: { type: 'integer', minimum: 10, maximum: 240 } }) },
   leave_out: list(4, text('Something people waste time on here')),
@@ -70,6 +73,11 @@ const PLAN_SCHEMA = shape({
 
 /** Never more than half of the hours left, and never more than two working days. */
 const mostMinutes = (hoursLeft) => Math.round(Math.min(16, Math.max(1, (hoursLeft ?? 32) / 2)) * 60);
+/** Where they name no time. People who take such tests want them to stay within half a day. */
+const HALF_A_DAY = 240;
+
+/** Where they may work, and what I told them about the message this test came in, so that nothing here says the opposite. */
+export const theirLimits = (kit, root) => [workRights(readProfile(root).location), ...(kit.replies ?? []).filter(({ test, scam }) => test && !scam).flatMap(({ against }) => against ?? []).map((said) => `They were told already: ${said}`)].join('\n');
 
 export async function planTest({ n, kit, post = '', root = getCallbackRoot(), ask = askClaude }) {
   const hours = openTests(root).get(String(Number(n)))?.hoursLeft ?? null;
@@ -77,11 +85,11 @@ export async function planTest({ n, kit, post = '', root = getCallbackRoot(), as
   const brief = briefOf(kit);
   const about = knownOf(root);
   const facts = theirWords(about);
-  const prompt = `${kit.title} at ${whoHires(kit.company)}. ${hours === null ? 'They gave no deadline.' : `${Math.floor(hours)} hours are left.`} The engineer has ${most} minutes at most for all of it.\n\n${within('their_test', brief)}\n\n<post>\n${post.slice(0, 9000)}\n</post>`;
-  const plan = await ask({
-    task: 'interview', schema: PLAN_SCHEMA, prompt, system: `${readFileSync(path.join(HERE, 'prompts', 'test-plan.md'), 'utf8')}\n\n<engineer>\n${about}\n</engineer>`,
+  const prompt = `${kit.title} at ${whoHires(kit.company)}. ${hours === null ? 'They gave no deadline.' : `${Math.floor(hours)} hours are left.`} The engineer has ${most} minutes at most for all of it. Stay within the time that the test names, or within ${Math.min(most, HALF_A_DAY)} minutes where it names none.\n\n${within('their_test', brief)}\n\n<post>\n${post.slice(0, 9000)}\n</post>`;
+  const { takes, ...plan } = await ask({
+    task: 'interview', schema: PLAN_SCHEMA, prompt, system: `${readFileSync(path.join(HERE, 'prompts', 'test-plan.md'), 'utf8')}\n\n<engineer>\n${about}\n\n${theirLimits(kit, root)}\n</engineer>`,
     check: (made) => problems(
-      made.steps.reduce((sum, step) => sum + step.minutes, 0) > most && `the steps add up to more than ${most} minutes. Cut the work, not the minutes.`,
+      made.steps.reduce((sum, step) => sum + step.minutes, 0) > Math.min(most, made.takes ?? HALF_A_DAY) && `the steps add up to more than ${Math.min(most, made.takes ?? HALF_A_DAY)} minutes. Cut the work, not the minutes.`,
       inventedNumber({ 'the plan': [made.win, ...made.explain].join('\n') }, `${facts} ${prompt}`),
     ),
   });

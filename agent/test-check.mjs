@@ -129,16 +129,18 @@ const CHECK_SCHEMA = shape({
   questions: list(3, shape({ question: text('What the person who marks it asks out loud'), about: text('3 to 20 words in a row from the work it is about, copied exactly'), why: text('What they want to find out, in one sentence') }), 3),
 });
 
+/** What the company does itself: "I'll send you a form when you hand it in" asks for nothing. */
+const THEY_DO = /\b(?:I|we)\b(?:['’]ll| will| can| would)?(?: (?:also|then|happily|gladly))? (?:pay|send|provide|include|explain|describe)\b/gi;
 /** The lines of a task that can ask for something, so that I skip none of them in silence. */
-export const demands = (brief) => brief.split(/\n+/).flatMap((line) => (/^\s*(?:[-*•]|\d+[.)])\s/.test(line) ? [line.replace(/^\s*(?:[-*•]|\d+[.)])\s+/, '')] : sentences(line).filter((one) => /\b(?:must|should|needs? to|have to|required?|please|include|submit|send|provide|explain|describe|at (?:most|least)|no more than|do not|only)\b/i.test(one)))).map((line) => line.trim()).filter((line) => /\w+\W+\w+/.test(line));
+export const demands = (brief) => brief.split(/\n+/).flatMap((line) => (/^\s*(?:[-*•]|\d+[.)])\s/.test(line) ? [line.replace(/^\s*(?:[-*•]|\d+[.)])\s+/, '')] : sentences(line).filter((one) => /\b(?:must|should|needs? to|have to|required?|please|include|submit|send|provide|explain|describe|at (?:most|least)|no more than|do not|only)\b/i.test(one.replace(THEY_DO, ''))))).map((line) => line.trim()).filter((line) => /\w+\W+\w+/.test(line));
 const unjudged = (brief, requirements) => demands(brief).filter((line) => !requirements.some(({ quote }) => flat(line).includes(flat(quote)) || flat(quote).includes(flat(line))));
 
 export const NO_AI = 'They do not want AI on this, so I have not opened your work. What I say about it would be the help they ruled out.';
 
 /**
- * @param {{ company: string, title: string, brief: string, ai: 'allowed' | 'unsaid' | 'banned', given: string }} input `ai`: what the person says the company allows. Their own words decide when nobody has said otherwise.
+ * @param {{ company: string, title: string, brief: string, ai: 'allowed' | 'unsaid' | 'banned', given: string, limits?: string }} input `ai`: what the person says the company allows. Their own words decide when nobody has said otherwise. `limits`: where they may work, and what I told them about it
  */
-export async function checkTest({ company, title, brief, ai, given }, { root = getCallbackRoot(), open, ask = askClaude, step = () => {} } = {}) {
+export async function checkTest({ company, title, brief, ai, given, limits = '' }, { root = getCallbackRoot(), open, ask = askClaude, step = () => {} } = {}) {
   if (ai === 'banned' || (ai !== 'allowed' && aiRule(brief)?.bans)) throw new Error(NO_AI);
   if (ai !== 'allowed' && ai !== 'unsaid') throw new Error('Tell me first whether they let you use AI on it.');
   if (!brief.trim()) throw new Error('Paste their task first, so that I know what to look for.');
@@ -150,7 +152,7 @@ export async function checkTest({ company, title, brief, ai, given }, { root = g
   step('Holding it against their task');
   const { requirements, questions } = await ask({
     task: 'review', schema: CHECK_SCHEMA, exact: ['quote', 'proof', 'about'], system: readFileSync(PROMPT, 'utf8'),
-    prompt: `The test for ${title} at ${whoHires(company)}.\n\n${within('their_task', brief)}\n\n<files>\n${names.join('\n')}\n</files>\n\n${left.length ? `Not read, or not to the end: ${left.map((file) => file.name).join(', ')}.\n\n` : ''}<work>\n${work}\n</work>`,
+    prompt: `The test for ${title} at ${whoHires(company)}.\n\n${limits && `<engineer>\n${limits}\n</engineer>\n\n`}${within('their_task', brief)}\n\n<files>\n${names.join('\n')}\n</files>\n\n${left.length ? `Not read, or not to the end: ${left.map((file) => file.name).join(', ')}.\n\n` : ''}<work>\n${work}\n</work>`,
     check: (made, attempt) => problems(
       inventedQuote(made.requirements.map((one) => one.quote), brief)?.replace('not in the post', 'not in the task'),
       inventedQuote([...made.requirements.map((one) => one.proof), ...made.questions.map((one) => one.about)], words)?.replace('not in the post', 'not in the work').replace(', or use null', ''),
