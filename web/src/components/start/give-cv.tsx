@@ -23,16 +23,20 @@ export function GiveCv({ found, own, busy, error, told, onTold, onGive, onExisti
   const [way, setWay] = useState<"file" | "paste" | "tell">(own ? "tell" : "file");
   const [text, setText] = useDraft("first-cv");
   const [wrong, setWrong] = useState<string | null>(null);
+  /** They went another way since, so what went wrong before is over. */
+  const [past, setPast] = useState(false);
   const picker = useRef<HTMLInputElement>(null);
+  const hand = (cv: File | string, own = false) => { setPast(false); setWrong(null); onGive(cv, own); };
   const give = (file?: File) => {
     if (!file || busy) return;
     const problem = cvUploadError(file);
     setWrong(problem);
-    if (!problem) onGive(file);
+    if (!problem) hand(file);
   };
-  const to = (next: typeof way) => { setWrong(null); setWay(next); };
-  const tell = <Button size="sm" variant="secondary" onClick={() => to("tell")}>Tell me instead</Button>;
-  const problem = (wrong ?? error) && <Note kind="problem" title={(wrong ?? error)!} className="mt-4" action={found || way === "tell" ? undefined : tell}>{!found && way === "file" && "A few lines about your work in your own words are enough too."}</Note>;
+  const to = (next: typeof way) => { setWrong(null); setPast(true); setWay(next); };
+  const said = wrong ?? (past ? null : error);
+  const instead = way === "file" ? <Button size="sm" variant="secondary" onClick={() => to("paste")}>Paste the text instead</Button> : way === "paste" ? <Button size="sm" variant="secondary" onClick={() => to("tell")}>Tell me instead</Button> : undefined;
+  const problem = said && <Note kind="problem" title={said} className="mt-4" action={found ? undefined : instead} />;
   if (found) {
     return (
       <>
@@ -48,7 +52,7 @@ export function GiveCv({ found, own, busy, error, told, onTold, onGive, onExisti
       <Title>Time to find your next job</Title>
       <p className="mt-3 max-w-sentence text-pretty text-lg text-quiet">{way === "tell" ? "No CV is fine. Tell me what you have done, and I will write a first one from it. Then answer a few questions, and" : "Give me your CV and answer a few questions."} {PROMISE} It takes a few minutes of your time, and about ten of mine.</p>
       {way === "tell" ? (
-        <form className="mt-10 space-y-4" onSubmit={(event) => { event.preventDefault(); setWrong(null); onGive(`${told.name.trim()}\n\n${told.words.trim()}`, true); }}>
+        <form className="mt-10 space-y-4" onSubmit={(event) => { event.preventDefault(); hand(`${told.name.trim()}\n\n${told.words.trim()}`, true); }}>
           <Field label="Your name" className="max-w-field"><Input autoFocus autoComplete="name" required value={told.name} disabled={busy} onChange={(event) => onTold({ ...told, name: event.target.value })} /></Field>
           <Field label="What have you done so far?" hint="What you studied or where you worked, one thing you made or did there, and what you used. A few lines are enough.">
             <Textarea required placeholder="I finished a degree in physics in June. For our lab I made a booking app in Python, and the whole department uses it now." value={told.words} disabled={busy} onChange={(event) => onTold({ ...told, words: event.target.value })} className="min-h-40" />
@@ -56,7 +60,7 @@ export function GiveCv({ found, own, busy, error, told, onTold, onGive, onExisti
           <div className="flex flex-wrap gap-2 pt-2"><Button type="submit" disabled={busy || !told.name.trim() || !told.words.trim()}>{busy ? "Opening it" : "Start with this"}</Button><Button variant="ghost" disabled={busy} onClick={() => to("file")}>I have a CV</Button></div>
         </form>
       ) : way === "paste" ? (
-        <form className="mt-10" onSubmit={(event) => { event.preventDefault(); setWrong(null); onGive(text); }}>
+        <form className="mt-10" onSubmit={(event) => { event.preventDefault(); hand(text); }}>
           <Textarea autoFocus aria-label="The text of your CV" placeholder="Paste all of it. How it looks does not matter." value={text} disabled={busy} onChange={(event) => setText(event.target.value)} className="min-h-64" />
           <div className="mt-6 flex flex-wrap gap-2"><Button type="submit" disabled={busy || !text.trim()}>{busy ? "Opening it" : "Read my CV"}</Button><Button variant="ghost" disabled={busy} onClick={() => to("file")}>Choose a file</Button></div>
         </form>
@@ -77,7 +81,7 @@ export function GiveCv({ found, own, busy, error, told, onTold, onGive, onExisti
       <div className="mt-3 flex flex-wrap items-center justify-between gap-x-6 gap-y-2 text-sm">
         <p className="text-quiet">It is saved on this computer. I send the text to Claude to read it, and to nobody else.</p>
         <span className="flex flex-wrap gap-x-6">
-          {way === "file" && <button type="button" className="link min-h-11" onClick={() => to("paste")}>Paste the text instead</button>}
+          {way === "file" && !said && <button type="button" className="link min-h-11" onClick={() => to("paste")}>Paste the text instead</button>}
           {way === "file" && <button type="button" className="link min-h-11" onClick={() => to("tell")}>I do not have a CV</button>}
           {onCancel && <button type="button" className="link min-h-11" onClick={onCancel}>Keep the one you gave me</button>}
         </span>

@@ -166,7 +166,7 @@ export function permitDay(location, { today = localToday(), company = null } = {
   const why = company ? `${row.needs ? `Ask ${company} which day it files for you.` : `Tell ${company} about it.`} ${ask} what has to happen by then.`
     : !row.needs ? `${ask} what has to happen by then.`
     : countryOf(row.name) !== COUNTRIES.US ? `A new job there may need a new permit before that, and I do not know how long one takes. Ask each employer before the first interview. ${ask} what has to happen by then.`
-    : `A new employer has to file for you by then. For an H-1B it first waits up to seven working days for the US Department of Labor, so ${offer < today ? 'a new offer now is likely to come too late' : `an offer after ${dayWords(offer)} is likely to come too late, and one or two weeks earlier is safer`}. ${LAWYER[0].toUpperCase()}${LAWYER.slice(1)} can tell you what else you can do.`;
+    : `A new employer has to file for you by the last day of your permit. For an H-1B it first waits up to seven working days for the US Department of Labor, so ${offer < today ? 'a new offer now is likely to come too late' : `an offer after ${dayWords(offer)} is likely to come too late, and one or two weeks earlier is safer`}. ${LAWYER[0].toUpperCase()}${LAWYER.slice(1)} can tell you what else you can do.`;
   return { on, title, why, offer: !company && row.needs && countryOf(row.name) === COUNTRIES.US ? offer : null };
 }
 
@@ -174,7 +174,7 @@ export function permitDay(location, { today = localToday(), company = null } = {
 const [LEAST_A_WEEK, MOST_A_WEEK] = [5, 10];
 /**
  * How many applications a week leave time for interviews before `offer`, the last day an offer can still help. Nobody knows how fast an employer is, so
- * the rule is plain and the words give it: the good jobs go out in the first half of the days. Null with under two weeks left, when no number is honest.
+ * the rule is plain and the words give it: the good jobs go out in the first half of the days. `aim`: what to do. `why`: how I count. Null with under two weeks left, when no number is honest.
  * @param {{ today: string, good: number, sent: number }} now `good`: the jobs that wait for them there. `sent`: their applications of the last seven days
  */
 export function permitPace(offer, { today, good, sent }) {
@@ -184,8 +184,8 @@ export function permitPace(offer, { today, good, sent }) {
   const [until, needed] = [dayWords(plus(today, half)), Math.ceil((good + sent) / (half / 7))];
   const jobs = `the ${good === 1 ? 'good job' : `${good} good jobs`} on your list`;
   const rest = `leaves half of the time until ${dayWords(offer)} for answers and interviews. This is my own way to count: I do not know how fast an employer answers.`;
-  if (good + sent < LEAST_A_WEEK) return `Send ${jobs} in the next seven days. That is few, so add a place or a kind of work under You, and I have more to look at. What you send by ${until} ${rest}`;
-  return `Aim for ${Math.min(MOST_A_WEEK, Math.max(LEAST_A_WEEK, needed))} applications a week until ${until}.${sent ? ` You sent ${sent} in the last seven days.` : ''} ${needed > MOST_A_WEEK ? `Take the best of ${jobs} first. This` : `That covers ${jobs}, and`} ${rest}`;
+  if (good + sent < LEAST_A_WEEK) return { aim: `Send ${jobs} in the next seven days.`, why: `That is few, so add a place or a kind of work under You, and I have more to look at. What you send by ${until} ${rest}` };
+  return { aim: `Aim for ${Math.min(MOST_A_WEEK, Math.max(LEAST_A_WEEK, needed))} applications a week until ${until}.`, why: `${sent ? `You sent ${sent} in the last seven days. ` : ''}${needed > MOST_A_WEEK ? `Take the best of ${jobs} first. This` : `That covers ${jobs}, and`} ${rest}` };
 }
 
 /** They say they will file only after that last day. In words for the person, or null. */

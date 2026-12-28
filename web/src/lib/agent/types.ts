@@ -138,8 +138,10 @@ export type Application = {
   waits: { on: "you" | "them" | null; since: string | null; line: string } | null;
   /** `at` of my newest message, while it has not gone out. */
   draft: string | null;
+  /** Beside an offer: my reply about their test, by its time, while it has not gone out. */
+  test_reply: string | null;
   /** Messages the user sent. */
-  sent: { num: number | null; date: string }[];
+  sent: { num: number | null; date: string; /** My reply about a test beside an offer. */ test?: boolean }[];
   /** The one question that would settle my doubt. */
   question: string | null;
   /** How many applications this company has now, and the one that goes before this one. */
@@ -147,7 +149,7 @@ export type Application = {
   /** "Closes tomorrow", when the last day to apply is within a week. */
   closing: string | null;
   /** An offer I have read: its pay, how many promises it does not repeat, and what changed since the version before. */
-  offer: { figures: OfferFigures; /** What they have now, when it is from where they work. */ now?: { role: string | null; pay: string | null }; not_written: number; /** Their first answer to it has gone out, whatever came back since. */ answered: boolean; changes: { what: string; why: string; state: string }[] | null } | null;
+  offer: { figures: OfferFigures; /** What they have now, when it is from where they work. */ now?: { role: string | null; pay: string | null }; not_written: number; /** Their first answer to it has gone out, whatever came back since. */ answered: boolean; /** They asked something about it that has no answer yet. */ asked: boolean; changes: { what: string; why: string; state: string }[] | null } | null;
   /** I am going through their offer. */
   reading: boolean;
   /** The day they want an answer to the offer, from it or from the message that came with it. */
@@ -213,8 +215,8 @@ export type Review = {
 
 export type Kit = {
   n: string; at: string; job_id: string; url: string; company: string; title: string; evaluation?: Evaluation; research?: Record<string, Fact[]>;
-  cv?: { json: string; html: string; pdf: string; fill: number | null; polish: string | null; asks: { need: string; line: string | null }[]; left_out: { what: string; why: string }[]; /** What the CV does not say about a work permit, for them alone. Added when the page is shown. */ permit_note?: string | null; new_wording?: string[]; /** Lines they said are not true of them. The application waits for a CV without them. */ untrue?: { line: string; instead: string | null }[]; /** What they told me about a gap or a doubt. `done`: this CV was written with it. */ told?: { about: string; words: string; done?: boolean; gone?: boolean }[]; review?: Review };
-  interview_on?: string | null; track?: string; told_rounds?: string; letter?: string; /** Claims in it that their history does not hold. */ letter_doubts?: Doubt[]; /** Their form had no place for it. */ letter_unasked?: boolean; answers?: { question: string; answer: string; needs_you: boolean; note?: string; doubts?: Doubt[]; from_you?: boolean; from_last?: boolean; options: string[] }[]; real_questions?: boolean; /** I have had their form open since. */ form_read?: boolean;
+  cv?: { json: string; html: string; pdf: string; fill: number | null; polish: string | null; asks: { need: string; line: string | null }[]; left_out: { what: string; why: string }[]; /** What the CV does not say about a work permit, for them alone. Added when the page is shown. */ permit_note?: string | null; /** What it does say. */ permit_line?: string | null; new_wording?: string[]; /** Lines they said are not true of them. The application waits for a CV without them. */ untrue?: { line: string; instead: string | null }[]; /** What they told me about a gap or a doubt. `done`: this CV was written with it. */ told?: { about: string; words: string; done?: boolean; gone?: boolean }[]; review?: Review };
+  interview_on?: string | null; track?: string; told_rounds?: string; letter?: string; /** Claims in it that their history does not hold. */ letter_doubts?: Doubt[]; /** What I added to it about where they may work, as the CV says it. */ letter_permit?: string | null; /** Their form had no place for it. */ letter_unasked?: boolean; answers?: { question: string; answer: string; needs_you: boolean; note?: string; doubts?: Doubt[]; from_you?: boolean; from_last?: boolean; options: string[] }[]; real_questions?: boolean; /** I have had their form open since. */ form_read?: boolean;
   settle?: { plan?: FirstDays };
   /** Who to write to there. `at`: when I looked, or null when they only named somebody themselves. */ people?: { at: string | null; found: Found[] };
   /** What was there before I wrote the letter and answers again. `back`: they went back to the older ones, so these are the new ones. */ letter_before?: { letter: string; answers?: { question: string; answer?: string }[]; on: string; back: boolean; /** What they asked for that nothing about them shows is true. */ left_out?: string[] };

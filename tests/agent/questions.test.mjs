@@ -475,6 +475,13 @@ test('every kind of question can be answered and taken back, and changes the rea
     assert.match(q.what, /^Shall I ask .* to answer faster\?$/);
     assert.match(q.why, /says that you have an offer.*never says who made it or what it pays/s);
     assert.equal(q.to.all.some(({ company }) => company === offer.company), false);
+    const asked = (over) => openQuestions({ applications: others.map((a) => (a.n === offer.n ? a : { ...a, ...over(a) })), jobs: [] }, root).find(({ kind }) => kind === 'sooner')?.to;
+    const [slow] = q.to.all;
+    for (const over of [{ owes: true }, { wrote: true }]) {
+      const { all, everyone } = asked((a) => (a.n === slow.n ? over : {}));
+      assert.equal([...all, ...everyone].some(({ n }) => n === slow.n), false, 'they wait for an answer themselves');
+      assert.equal(asked(() => over), undefined, 'nobody is left to ask');
+    }
     for (const { company } of q.to.all.filter(({ later }) => later)) assert.ok(q.done.yes.includes(company), 'who gets no note yet is said');
     await answerQuestion(q.id, { value: 'yes' }, root);
     const { applications } = await now();

@@ -33,7 +33,7 @@ test('one claim that is not on the CV is "it", and two are "them"', () => {
 
 test('progress and time read as words, not as marks', () => {
   const round = (score, verdict = null) => ({ score, verdict });
-  assert.equal(trend([round(1), round(2.5), round(3.4, 'no'), round(4.2)]), 'Fair, then not ready, then strong'); // what the debrief said comes first
+  assert.equal(trend([round(1), round(2.5), round(3.4, 'no'), round(4.2)]), 'Fair, then not yet, then strong'); // what the debrief said comes first
   assert.equal(trend([round(2)]), 'Weak');
   assert.equal(trend([round(1, 'close'), round(4, 'yes')]), 'Almost ready, then ready');
   assert.deepEqual([gradeWords({ score: 4.5, works: 'no' }), gradeWords({ score: 4.5, works: 'yes' }), gradeWords({ score: 4.5, works: 'no_code' }), gradeWords({ score: 3 })], ['Breaks', 'Right', 'Strong', 'Good']);

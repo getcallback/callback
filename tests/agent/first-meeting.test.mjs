@@ -517,7 +517,7 @@ test('the last day of a permit is kept as a day, wherever they said it, and only
   await saveAnswer({ id: 'own1', said: 'anyone who can file for me before Feb 11' }, root);
   await understood(root, 'own1', { note: 'Anyone who can file in time', permit_ends: { on: '2027-02-11', quote: 'before Feb 11' } });
   for (const id of ['work', 'pay', 'never']) await saveAnswer({ id, skipped: true }, root);
-  assert.match(viewMeeting(root).questions.find(({ id }) => id === 'permit:United States').words, /for one employer only.* Its last day is 11 February 2027\.$/);
+  assert.match(viewMeeting(root).questions.find(({ id }) => id === 'permit:United States').words, /for one employer only.* The last day of your permit is 11 February 2027\.$/);
   await settle({ start: () => {} }, root);
   assert.equal(loadYaml(readFileSync(path.join(root, 'config/profile.yml'), 'utf8')).location.permit_ends, '2027-02-11');
   const said = { ...NOTHING, permit_ends: { on: '2027-02-11', quote: 'before Feb 11' } };
@@ -547,7 +547,7 @@ test('a day their CV or a correction names stands beside the permit question, an
   const agreed = await settled({ picked: ['tied'], ends: '2027-02-14' });
   assert.deepEqual([agreed.day.value, agreed.ends, agreed.asked], ['2027-02-14', '2027-02-14', false]);
   assert.match(agreed.day.hint, /^You told me “my H-1B ends on 14 February 2027”/);
-  assert.match(agreed.words, /Its last day is 14 February 2027\.$/);
+  assert.match(agreed.words, /The last day of your permit is 14 February 2027\.$/);
   assert.equal((await settled({ picked: ['tied'], ends: '2027-02-20' })).ends, '2027-02-20', 'what they change counts');
   const silent = await settled({ picked: ['tied'], ends: '' }, { ...us, permit: { ...permit, ends: null } });
   assert.deepEqual([silent.day.value, silent.ends, silent.asked], ['', undefined, true], 'never a guess, so Today asks');

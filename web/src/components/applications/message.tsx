@@ -34,8 +34,8 @@ export function Written({ message, children }: { message: Message; children?: Re
 /** The message that still waits to be sent. */
 export const unsent = (kit: Kit | null, { draft }: Application) => kit?.messages?.find((message) => message.at === draft) ?? null;
 
-/** The message to send now, theirs to change: open it in their mail, or copy it, then say it went. I never send it. `main`: nothing else on the page is more pressing. */
-export function Send({ application, replies, message, people, main = true }: { application: Application; replies: Kit["replies"]; message: Message; people: Person[]; main?: boolean }) {
+/** The message to send now, theirs to change: open it in their mail, or copy it, then say it went. I never send it. `main`: nothing else on the page is more pressing. `name`: what the log calls it, when its purpose does not say enough. */
+export function Send({ application, replies, message, people, main = true, name = NAMES[message.purpose] }: { application: Application; replies: Kit["replies"]; message: Message; people: Person[]; main?: boolean; name?: string }) {
   const { n, row, company, title } = application;
   const router = useRouter();
   const saved = useSaved(`message-${n}-${message.at}`, message.body, (body, from) => patch(n, { message: message.at, body, from }));
@@ -50,7 +50,7 @@ export function Send({ application, replies, message, people, main = true }: { a
     if (!(await flush())) return;
     // Once they know, this application is over. That goes first: it can be sent again, and each line in the log is one message.
     const wrong = (message.purpose === "withdraw" ? await send("/api/status", "POST", { n: row, expectStatus: application.status, expectReport: application.report_link, status: "Discarded" }) : null)
-      ?? (await send("/api/followups/log", "POST", { appNum: row, company, role: title, channel: message.channel, notes: NAMES[message.purpose] }));
+      ?? (await send("/api/followups/log", "POST", { appNum: row, company, role: title, channel: message.channel, notes: name }));
     setProblem(wrong);
     if (!wrong) router.refresh();
   };
@@ -72,8 +72,9 @@ export function Send({ application, replies, message, people, main = true }: { a
   );
 }
 
-export function SentToday({ application }: { application: Application }) {
-  const last = [...application.sent].reverse().find(({ num, date }) => num !== null && date === today());
+/** `test`: only my reply about a test beside an offer, and without it only the rest. */
+export function SentToday({ application, test = false }: { application: Application; test?: boolean }) {
+  const last = [...application.sent].reverse().find((sent) => sent.num !== null && sent.date === today() && Boolean(sent.test) === test);
   return last ? <Done title="You wrote to them today." path="/api/followups/log" body={{ num: last.num }} /> : null;
 }
 

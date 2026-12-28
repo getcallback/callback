@@ -81,7 +81,7 @@ function groupsOf(view: View, { rounds, jobs: all, past, stories, plan }: Omit<I
       const last = past.find((entry) => entry.kind === "practice" && entry.round === round.id && entry.done);
       // An interview they have booked says itself which round to start with, and it can be another one.
       const first = round.id === rounds.start.id && !jobs.some((job) => job.booked);
-      return { key: `round-${round.id}`, title: round.name, sub: `About ${round.minutes} minutes`, side: stopped(null).some((entry) => entry.round === round.id) ? "Continue" : first ? "Start here" : last ? `Last time ${roundWords(last).toLowerCase()}` : undefined };
+      return { key: `round-${round.id}`, title: round.name, sub: `About ${round.minutes} minutes`, side: stopped(null).some((entry) => entry.round === round.id) ? "Continue" : first ? "Start here" : last ? `Last time: ${roundWords(last).toLowerCase()}` : undefined };
     }) },
     { title: "Your applications", rows: jobs.filter((job) => !job.booked).map(jobRow) },
   ];

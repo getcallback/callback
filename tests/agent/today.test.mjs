@@ -54,7 +54,7 @@ test('an application is on Today once, with the one thing to do about it', () =>
   assert.match(next.title, /Kite interviews you on Friday,? 9 January/);
   assert.deepEqual(waiting.map((s) => s.kind), ['reply', 'follow-up', 'looked']);
   const talk = (day) => today({ jobs: [], now: Date.parse('2026-01-08T10:00Z'), applications: [application({ company: 'Kite', stage: 'interview', status: 'Interview', interview_on: day })] }).next.why;
-  assert.match(talk('2026-01-09'), /^One more practice .* rested\.$/);
+  assert.match(talk('2026-01-09'), /^Practise once for .* rested\.$/);
   assert.match(talk('2026-01-08'), /likely questions once more, then rest/);
   const elsewhere = today({ jobs: [], now: Date.parse('2026-01-08T10:00Z'), applications: [application({ company: 'Kite', stage: 'interview', status: 'Interview', interview_on: '2026-01-09', signed_with: 'Sol', next: 'Decide if you still go' })] }).next;
   assert.deepEqual([elsewhere.button, /^You signed with Sol\./.test(elsewhere.why)], ['Decide if you still go', true], 'no practice for a job they do not need');
@@ -321,7 +321,7 @@ test('a practice left halfway for a coming interview is carried on, not started 
 
 test('the evening before, one practice is enough', () => {
   const why = (practised) => { const { next } = today({ jobs: [], now: Date.parse('2026-01-08T10:00Z'), practised: new Set(practised), applications: [application({ n: '1', company: 'Kite', stage: 'interview', status: 'Interview', interview_on: '2026-01-09' })] }); return [next.why, next.button]; };
-  assert.match(why([])[0], /^One more practice/);
+  assert.match(why([])[0], /^Practise once/);
   assert.deepEqual(why(['1']), ['You have practised today. Rest now.', 'See the interview']);
 });
 
@@ -363,7 +363,8 @@ test('someone whose permit ends hears how many applications a week keep them on 
     writeFileSync(path.join(root, 'config/profile.yml'), JSON.stringify({ location: { country: 'United States', authorized_in: ['United States'], needs_visa_in: needs, permit_ends: '2027-02-11' } }));
     return todayNow({ applications: sent, jobs }, root, { now: Date.parse('2026-12-25T12:00:00Z') }).permit;
   };
-  assert.match(permit(['United States']).pace, /^Aim for 5 .* You sent 1 in the last seven days\. That covers the 9 good jobs/);
+  const { pace } = permit(['United States']);
+  assert.match(`${pace.aim} ${pace.why}`, /^Aim for 5 .* You sent 1 in the last seven days\. That covers the 9 good jobs/);
   assert.equal(permit([]).pace, null, 'nobody has to file for them');
 });
 

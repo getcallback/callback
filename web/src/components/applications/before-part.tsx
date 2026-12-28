@@ -30,6 +30,7 @@ export function BeforePart({ application, kit, ready, known, client, step, weigh
     prepare, again: <Button onClick={onPrepare}>Try again</Button>,
     cv: <><Button onClick={onPrepare}>Write a new CV</Button><Link href={cv} className={buttonVariants({ variant: "secondary" })}>Take it out myself</Link></>,
     choose: <>{prepare}<Button variant="secondary" disabled={saving} onClick={onSkip}>Not for me</Button></>,
+    doubt: <Button variant="secondary" disabled={saving} onClick={onSkip}>Not for me</Button>,
     skip: <Button disabled={saving} onClick={onSkip}>Not for me</Button>,
   }[act];
   const working = step !== null || Boolean(away);
@@ -37,7 +38,7 @@ export function BeforePart({ application, kit, ready, known, client, step, weigh
   const aside = ready && step !== null ? <>{step ? `${step}. The` : "The"} new version replaces this one when it is done. You can wait, or send this one now.</>
     : ready && away ? <>{away} I write the new version once it is back.</>
     : asked?.back && act !== "back" ? <>{asked.name ?? "The one you wrote to there"} answered. <a href="#follow-up" className="link">Read your reply</a></>
-    : asked?.when && act !== "none" ? <>You wrote to {asked.name ?? "someone there"} {asked.when}. {asked.wait ? `Give them until ${asked.until} before you apply.` : "This job closes before they may answer, so apply now."}</>
+    : asked?.when && !/^(none|doubt)$/.test(act) ? <>You wrote to {asked.name ?? "someone there"} {asked.when}. {asked.wait ? `Give them until ${asked.until} before you apply.` : "This job closes before they may answer, so apply now."}</>
     : known.length > 0 && !client && /^(form|prepare)$/.test(act) ? <>{youKnow(known)}. <a href="#follow-up" className="link">Ask before you apply</a>, because many companies only count a referral that comes first.</>
     : toWrite && !client && act === "form" ? <>{application.write_first ? "First write to" : "Then write to"} {toWrite.name}{toWrite.role === "lead" ? ", who leads the team" : toWrite.role === "recruiter" ? ", who hires for them" : ""}. <a href="#follow-up" className="link">Your message is ready</a>.</>
     : application.write_first && !client && act === "form" ? <>First write to {application.write_first.name}. <a href="#follow-up" className="link">I write the note</a> when you ask.</> : null;

@@ -281,7 +281,7 @@ test('a place names each city once, and leaves out notes in brackets', (t) => {
 test('what they told me about a job, and the least they take, count on every screen', (t) => {
   const root = mkdtempSync(path.join(tmpdir(), 'cb-word-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
-  mkdirSync(path.join(root, 'data', 'applications'), { recursive: true });
+  for (const folder of ['config', 'data/applications']) mkdirSync(path.join(root, folder), { recursive: true });
   const url = 'https://a.example/1';
   writeFileSync(path.join(root, 'data', 'applications.md'), `| # | Date | Company | Role | Score | Status | PDF | Report | Notes | URL |\n|---|---|---|---|---|---|---|---|---|---|\n| 1 | 2026-01-02 | Acme | AI Engineer | 4.6/5 | Evaluated |  | [001](reports/001.md) |  | ${url} |\n`);
   const doubt = (about) => ({ decision: 'Apply', legitimacy: { tier: 'Proceed with Caution', signals: [], doubt: about && { about, what: 'Something to check.' } } });
@@ -295,7 +295,10 @@ test('what they told me about a job, and the least they take, count on every scr
   assert.deepEqual(says({ trust: { verdict: 'fake', reasons: ['You told me it is not real'] } }), [check, 'You told me it is not real.']);
   assert.deepEqual(says({ avoided: true }), [check, 'You asked me to avoid this company.']);
   assert.deepEqual(says({ said: 'not_them', trust: { verdict: 'check', reasons: ['You told me it is not from Acme'] } }), [check, 'You told me it is not from Acme.'], 'what I wrote names the wrong company');
-  assert.deepEqual(says({ read: { pay_below_floor: true } }), [check, 'It pays less than the lowest you told me you would take.']);
+  writeFileSync(path.join(root, 'config', 'profile.yml'), 'compensation:\n  minimum: ₹42 lakh fixed\n');
+  assert.deepEqual(says({ read: { pay_below_floor: true, pay: '₹30 to 38 lakh a year' } }), [check, 'It pays ₹30 to 38 lakh a year. That is less than ₹42 lakh fixed, the lowest you told me you would take.']);
+  writeFileSync(path.join(root, 'config', 'profile.yml'), 'compensation:\n  minimum: 4200000\n'); // written by hand, without quotes
+  assert.match(says({ read: { pay_below_floor: true, pay: '₹30 to 38 lakh a year' } })[1], /less than 4200000, the lowest/);
   assert.deepEqual(says({ avoided: true, decided: 'send' }), ['Check it and apply', null], 'they read it and want it anyway');
   // "It is still open" and "it is real" each settle the doubt they answer, and not the other one.
   assert.deepEqual([says({ said: 'open' }, doubt('closed'))[0], says({ said: 'real' }, doubt('employer'))[0], says({ said: 'open' }, doubt('employer'))[0]], ['Check it and apply', 'Check it and apply', check]);

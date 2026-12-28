@@ -4,6 +4,7 @@ import { PagePicture } from "@/components/ui/page-picture";
 import { AskReview, CvReview } from "./cv-review";
 import { NotOnPage, TellMe } from "./tell-me";
 import type { Kit } from "@/lib/agent/types";
+import { permitAdded } from "@/lib/applications.mjs";
 
 const LINK = "link-alone";
 
@@ -24,6 +25,7 @@ export function CvPart({ n, kit, cv, jobId, company, open }: { n: string; kit: K
           <a href={`${file}?download`} className={LINK}>Download</a>
         </div>
         {open && <p>I checked it against your own history, and hiring software can read it. I cannot judge every claim, so read it once before you send it.</p>}
+        {open && cv.permit_line && <p>{permitAdded(cv.permit_line, kit.evaluation?.where)}</p>}
         {open && cv.permit_note && <p>{cv.permit_note}</p>}
         {open && !!cv.new_wording?.length && (
           <div>

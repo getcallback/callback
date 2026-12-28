@@ -90,6 +90,8 @@ test("whether they need a visa is said only for a country they told me about", (
   const tied = { needs_sponsorship: true, authorized_in: ["Testland"], needs_visa_in: ["Testland"] };
   const asked = ["Are you authorized to work in Testland?", "Will you require visa sponsorship to work in Testland?", "Are you authorized to work in Testland for any employer?"];
   assert.deepEqual(asked.map((label) => answer(label, tied).value), ["", "Yes", ""]);
+  const both = matchFields({ fields: [visa, asked[0]].map((label) => field(label, { type: "radio", options: ["Yes", "No"] })), kit, profile: { ...profile, location: tied } });
+  assert.deepEqual(both.map(({ value }) => value), ["Yes", ""], "their one country stands in both lists, and is still one");
   assert.deepEqual(asked.map((label) => answer(label, { authorized_in: [], needs_visa_in: [] }).value), ["", "", ""], "not told yet, so both are theirs");
   assert.equal(answer("If you are not a citizen of Testland, do you hold a visa that does not require sponsorship?", { authorized_in: ["Testland"], needs_visa_in: [] }).value, "", "a citizen holds none");
   // A permit of their own ends one day, so nobody but them can say that they will never need a sponsor.

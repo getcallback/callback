@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { GIVE_THEM } from "../../../agent/network.mjs";
 import { plus } from "../../../agent/timeline.mjs";
-import { addressFor, beforeApplying, clock, clockAt, grouped, namedIn, pasteAt, pasteName, referenceNote, rowOf, senderIn, stillNew, toWhom, unnamed } from "../../src/lib/applications.mjs";
+import { addressFor, beforeApplying, doubtsOnce, clock, clockAt, grouped, namedIn, pasteAt, pasteName, referenceNote, rowOf, senderIn, stillNew, toWhom, unnamed } from "../../src/lib/applications.mjs";
 
 const entry = (over = {}) => ({ n: "1", company: "Lumen Labs", title: "AI Engineer", status: "Evaluated", stage: "ready", next: "Check it and apply", yours: true, score: 4.5, unanswered: 0, doubt: false, late: false, found: null, question: null, after: null, asked: null, wrote: false, owes: false, test: null, message: null, due: null, clash: null, closing: null, answer_by: null, interview_on: null, interview_at: null, ...over });
 const kit = { cv: {}, letter: "Hello", answers: [{}, {}, {}] };
@@ -20,6 +20,10 @@ test("the top of an application says one thing, and only calls for the form when
   const unproven = { ...kit, cv: { new_wording: ["Ran the move to Kafka"] }, answers: [{ doubts: ["Rust"] }, {}] };
   assert.match(beforeApplying({ application: entry({}), kit: unproven, ready: true }).why, /could not find 2 things in it in your history/);
   assert.match(beforeApplying({ application: entry({}), kit: { ...kit, letter_doubts: ["Rust"] }, ready: true }).why, /could not find one thing in it.* Check it, then open/);
+  const twice = ["40%", "4", "I cut the time by 40%, for 3.5 million people.", { claim: "Led the 12 engineers", line: "Worked with 12 engineers" }, "12", "3"];
+  assert.deepEqual(doubtsOnce(twice), ["4", ...twice.slice(2, 4), "3"], "a figure in a sentence that is there already is not said again, and 3 is not 3.5");
+  assert.match(beforeApplying({ application: entry({}), kit: { ...kit, letter_doubts: twice.slice(0, 1).concat(twice[2]) }, ready: true }).why, /could not find one thing in it/);
+  assert.deepEqual(says({ found: "It pays too little.", doubt: true }), ["Check this before you send it.", "doubt"], "letting it go stands beside their form");
   assert.deepEqual(says({ after: { n: "2", title: "ML Engineer", sent: true, chosen: false } }), ["You already applied to Lumen Labs.", "first"]);
   assert.deepEqual(says({ doubt: true, question: "Is it remote?" }), ["I would ask this before you send it.", "none"]);
   const no = beforeApplying({ application: entry({ doubt: true, score: 3.8, question: "What is the pay?" }), kit: { ...kit, evaluation: { decision: "Skip", verdict: "Skip this one. They ask for a degree you do not have." } }, ready: true });

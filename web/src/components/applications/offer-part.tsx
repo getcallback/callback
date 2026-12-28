@@ -63,8 +63,8 @@ export function OfferPart({ application, kit, work, pay: mine, named, backing, s
     if (!(await send(`/api/applications/${n}/outcome`, "POST", { reason: "I turned the offer down" }))) void askAgent("outcome", n, `${company}: save how it ended`);
     router.refresh();
   };
-  /** I write the reply right after I have read their message. */
-  const writing = isRunning(useWorkItem("reply", n));
+  /** I write the reply right after I have read their message. One about a test stands with the test. */
+  const writing = isRunning(useWorkItem("reply", n)) && !(application.test && kit?.replies?.[0]?.test);
   const [unlogged, setUnlogged] = useState<string | null>(null);
   const sentIt = async () => {
     const wrong = await send("/api/followups/log", "POST", { appNum: application.row, company, role: application.title, channel: "Email", notes: "Your reply to the offer" });
@@ -108,6 +108,8 @@ export function OfferPart({ application, kit, work, pay: mine, named, backing, s
   const newer = draft && draft !== later ? draft : null;
   const { answered } = application.offer;
   const wrote = offerWait(application);
+  /** With a test open they wait for that, and I for their word on the offer. */
+  const waiting = answered && (wrote !== null || (application.test !== null && !application.offer.asked));
   /** A day or two is all they have, so the note that asks for more time goes before everything else, until it is sent. */
   const soon = Boolean(answer && isNear(answer) && time && !answered && (!later || later === draft));
   const abroad = figures.stock_terms?.in_total && !figures.stock ? figures.stock_terms.value : null;
@@ -168,12 +170,12 @@ export function OfferPart({ application, kit, work, pay: mine, named, backing, s
         {against.length > 0 && <div><h3 className="text-lg font-semibold">What it changes for you</h3><Points items={against} /></div>}
         {kit.signs && <SignsNote signs={kit.signs} company={company} />}
         <div>
-          <h3 className="text-lg font-semibold">{answered && wrote && !newer && !writing ? unnamed(`You are waiting for ${company}`) : "Your reply to them"}</h3>
+          <h3 className="text-lg font-semibold">{waiting && !newer && !writing ? unnamed(`You are waiting for ${company}`) : application.test ? "Your reply about the offer" : "Your reply to them"}</h3>
           {soon && <p className="mt-1 max-w-sentence text-sm font-medium">Send the note above first. This one can wait for their answer.</p>}
           {newer ? <div className="mt-3"><Send key={newer.at} application={application} replies={kit.replies} message={newer} people={people} main={main && !soon} /></div>
             : writing ? <p role="status" className="mt-1 text-quiet">I am writing it now. It takes about half a minute.</p>
-            : answered && wrote ? <div className="mt-1 space-y-3"><p className="max-w-sentence text-quiet">{unnamed(`When ${company} answers`)}, <a href="#wrote" className="link">paste it here</a>. I tell you what it means and write your next reply.</p><SentToday application={application} /></div>
-            : answered ? <div className="mt-3"><Write n={n} company={company} purpose="reply" people={people} received={kit.replies?.find((reply) => reply.kept && reply.answer)?.text} main={main && !soon} /></div>
+            : waiting ? <div className="mt-1 space-y-3"><p className="max-w-sentence text-quiet">{unnamed(`When ${company} answers`)}, <a href="#wrote" className="link">paste it here</a>. I tell you what it means and write your next reply.</p><SentToday application={application} /></div>
+            : answered ? <div className="mt-3"><Write n={n} company={company} purpose="reply" people={people} received={kit.replies?.find((reply) => reply.kept && reply.answer && !reply.test)?.text} main={main && !soon} /></div>
             : <>
               <p className="mt-3 whitespace-pre-line rounded-2xl px-5 py-4 shadow-ring">{offer.lever?.reply ?? offer.reply}</p>
               <Doubts claims={(offer.lever ?? offer).doubts} />

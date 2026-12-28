@@ -6,9 +6,11 @@ import { askAgent, useWorkItem } from "@/components/job-list/use-work";
 import { Points } from "@/components/interviews/pane";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Note } from "@/components/ui/note";
-import type { Application, Kit } from "@/lib/agent/types";
+import type { Application, Kit, Person } from "@/lib/agent/types";
+import { TEST_REPLY } from "@/lib/applications.mjs";
 import { aiRule, briefOf } from "@/lib/their-task.mjs";
-import { Band, send } from "./band";
+import { Band, send, today } from "./band";
+import { Send, SentToday } from "./message";
 import { CheckTest } from "./test-check";
 import { Copy } from "./words";
 
@@ -51,6 +53,20 @@ export function TestPart({ application, kit, test, main, beside }: { application
       {test.check && check}
       {test.plan && !test.check && <Plan plan={test.plan} />}
       {!test.check && <div className="max-w-reading">{check}</div>}
+    </div>
+  );
+}
+
+/** My reply to the message with the test, when an offer stands beside it and has a reply of its own. `writing`: I am at it now. */
+export function TestReply({ application, kit, people, writing }: { application: Application; kit: Kit; people: Person[]; writing: boolean }) {
+  const reply = kit.messages?.find(({ at }) => at === application.test_reply);
+  if (!reply && !writing && !application.sent.some(({ test, date }) => test && date === today())) return null;
+  return (
+    <div className="max-w-reading">
+      <h3 className="mb-3 text-lg font-semibold">{TEST_REPLY}</h3>
+      {reply ? <Send key={reply.at} application={application} replies={kit.replies} message={reply} people={people} main={false} name={TEST_REPLY} />
+        : writing ? <p role="status" className="text-quiet">I am writing it now. It takes about half a minute.</p>
+        : <SentToday application={application} test />}
     </div>
   );
 }
