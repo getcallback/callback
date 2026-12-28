@@ -32,7 +32,7 @@ export const shortCompany = (name) => String(name).replace(/(?:[,\s]+(?:private|
 export function letterHtml({ company, title, letter }, { full_name: name, email, phone, linkedin } = {}, template = readFileSync(TEMPLATE, 'utf8')) {
   const style = template.match(/<style>([\s\S]*?)<\/style>/)[1].replace('{{PAGE_WIDTH}}', '8.27in');
   const contact = [phone, email, linkedin && bare(linkedin)].filter(Boolean).map(escape).join(' &nbsp;|&nbsp; ');
-  const body = [title && `Application for ${title}`, `Hi ${shortCompany(company)} team,`, ...letter.trim().split(/\n{2,}/), name].filter(Boolean).map((part) => `<p>${escape(part).replace(/\n/g, '<br>')}</p>`).join('\n');
+  const body = [title && `Application for ${title}`, `Hi ${shortCompany(company)} team,`, ...letter.trim().split(/\n{2,}/), `Kind regards,\n${name ?? ''}`].filter(Boolean).map((part) => `<p>${escape(part).replace(/\n/g, '<br>')}</p>`).join('\n');
   return `<!DOCTYPE html>\n<html lang="en"><head><meta charset="UTF-8"><title>${escape(name)}, letter to ${escape(company)}</title><style>${style}${LETTER_STYLE}</style></head>\n<body><div class="page"><h1>${escape(name)}</h1><div class="contact">${contact}</div>\n${body}\n</div></body></html>\n`;
 }
 

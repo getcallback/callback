@@ -52,31 +52,37 @@ test('the CV says that they may work where the job is, and a sponsor they need i
   const [germany, home] = [{ countries: ['Germany'] }, { countries: ['India'] }];
   const told = (right, country = 'Germany', before = { ...india, country: 'India' }) => ({ ...before, ...answerVisa(before, country, right) });
   const { free, open, tied, need } = Object.fromEntries(['free', 'open', 'tied', 'need'].map((right) => [right, permitWords(germany, told(right))]));
-  assert.deepEqual(free, { line: 'May work in Germany without a sponsor', note: null });
-  assert.deepEqual(open, { line: 'May work in Germany for any employer', note: null }, 'such a permit ends, so no word about a sponsor');
+  assert.deepEqual(free, { line: 'Right to work in Germany', note: null });
+  assert.deepEqual(open, { line: 'Right to work in Germany for any employer', note: null }, 'such a permit ends, so no word about a sponsor');
   assert.deepEqual([tied.line, need.line], [null, null]);
   assert.match(tied.note, /for one employer only.*You decide when to tell them\.$/);
   assert.match(need.note, /^You need a work permit in Germany\. I leave that off your CV and out of your letter\./);
   assert.deepEqual([permitWords(germany, { country: 'India' }), permitWords(germany, {}), permitWords(undefined, told('free'))], Array(3).fill({ line: null, note: null }), 'not told, or no study: nothing');
 
   const line = (where, location, today) => permitWords(where, location, today).line;
-  assert.equal(line({ countries: ['United Arab Emirates'] }, told('free', 'UAE')), 'May work in the UAE without a sponsor', 'one country under two names');
+  assert.equal(line({ countries: ['United Arab Emirates'] }, told('free', 'UAE')), 'Right to work in the UAE', 'one country under two names');
   assert.equal(line(home, told('free')), null, 'where they live nobody has to be told');
-  assert.equal(line({ ...home, permission: 'refused' }, told('free')), 'May work in India without a sponsor', 'unless the post speaks of it');
-  assert.equal(line({ countries: [], permission: 'refused' }, told('free')), 'May work in India without a sponsor', 'a job that names no country is done from home');
+  assert.equal(line({ ...home, permission: 'refused' }, told('free')), 'Right to work in India', 'unless the post turns away who needs a visa');
+  assert.equal(line({ countries: [], permission: 'refused' }, told('free')), 'Right to work in India', 'a job that names no country is done from home');
   assert.equal(line({ ...home, permission: 'refused' }, { ...told('free'), permit_guessed: true }), null, 'a guess of mine is nobody\u2019s answer');
-  assert.equal(line({ countries: ['United Kingdom', 'the Netherlands'] }, told('free', 'Netherlands', told('free', 'UK'))), 'May work in the Netherlands and the UK without a sponsor');
+  assert.equal(line({ countries: ['United Kingdom', 'the Netherlands'] }, told('free', 'Netherlands', told('free', 'UK'))), 'Right to work in the Netherlands and the UK');
+  const us = { countries: ['United States'] };
+  assert.deepEqual([line(us, told('free', 'United States')), line(us, told('open', 'United States'))], ['Authorized to work in the US without sponsorship', 'Authorized to work in the US for any employer'], 'in the words of its forms');
+  assert.deepEqual([line({ ...home, permission: 'offered' }, told('free')), line({ countries: [], permission: 'offered' }, told('free')), line({ ...germany, permission: 'offered' }, told('free'))], [null, null, 'Right to work in Germany'], 'a post that offers visas asks nothing of somebody who lives there');
+  assert.match(permitWords({ ...home, permission: 'offered' }, told('tied', 'India')).note, /You decide when to tell them/);
   const ending = { ...told('open', 'India'), permit_ends: '2027-02-11' };
-  assert.deepEqual(['2027-02-11', '2027-02-12'].map((day) => line({ ...home, permission: 'refused' }, ending, day)), ['May work in India for any employer', null]);
+  assert.deepEqual(['2027-02-11', '2027-02-12'].map((day) => line({ ...home, permission: 'refused' }, ending, day)), ['Right to work in India for any employer', null]);
 });
 
 test('the letter says it once, and what it says goes when it is no longer true', () => {
-  const line = 'May work in Germany without a sponsor';
+  const line = 'Right to work in Germany';
   const letter = letterWithPermit('I built a timetable tool.\n', line);
-  assert.equal(letter, 'I built a timetable tool.\n\nI may work in Germany without a sponsor.');
+  assert.equal(letter, 'I built a timetable tool.\n\nI have the right to work in Germany.');
   assert.deepEqual([letterWithPermit(letter, line), letterWithPermit('I need no sponsor in Germany.', line), letterWithPermit('Hello.', null)], [letter, 'I need no sponsor in Germany.', 'Hello.']);
   assert.equal(letterWithPermit(letter, null, line), 'I built a timetable tool.');
-  assert.match(letterWithPermit(letter, 'May work in Germany for any employer', line), /\n\nI may work in Germany for any employer\.$/);
+  assert.match(letterWithPermit(letter, 'Authorized to work in the US for any employer', line), /\n\nI am authorized to work in the US for any employer\.$/);
+  assert.equal(letterWithPermit('I built it.\n\nI may work in Germany without a sponsor.', line, 'May work in Germany without a sponsor'), 'I built it.\n\nI have the right to work in Germany.', 'a letter from before this version');
+  assert.ok(permitTold(letter));
   for (const said of ['I am authorized to work in Germany.', 'I can work in Germany without a visa.', 'I hold an EU Blue Card.', 'I am a German citizen.']) assert.equal(letterWithPermit(said, line), said, 'said already');
   for (const other of ['Our sponsors use my dashboard.', 'I built the card payments that Visa checks.', 'I was allowed to work on the core team.']) assert.equal(permitTold(other), null, other);
 });

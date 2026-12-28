@@ -141,6 +141,9 @@ export function offerWait({ waits, answer_by: by, answer_at }, today = new Date(
   return `${waits.since}. ${by === day ? "If they gave you no later day, make sure today that they have your yes or no." : `They want to hear by ${answerWords({ answer_by: by, answer_at }, today)}.`}`;
 }
 
+/** A line of the CV about where they may work, as the letter says it. The CVs and letters from before this version say "May work in". @param {string} line */
+export const permitSentence = (line) => `I ${line.replace(/^Right/, "have the right").replace(/^Authorized/, "am authorized").replace(/^May/, "may")}.`;
+
 /** What I put in their papers about where they may work, and why. @param {string} said @param {{ permission?: string | null } | undefined} where from the study of the job */
 export const permitAdded = (said, where) => `I added “${said}”. You told me so, and ${where?.permission ? "the post speaks of work permits" : "this job is not where you live"}.`;
 

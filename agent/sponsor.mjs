@@ -9,6 +9,7 @@ import { getCallbackRoot } from '../engine/path-resolver.mjs';
 import { canonicalCountryName, hasWholeWord, homeCountryCodes, isPlaceIn } from '../engine/providers/_country.mjs';
 import { locationNameVariants } from '../engine/providers/_location-names.mjs';
 import { namesIn } from '../engine/lib/h1b/api.mjs';
+import { permitSentence } from '../web/src/lib/applications.mjs';
 import { isDay, RIGHTS, rightWords } from '../web/src/lib/you/start.mjs';
 import { codesOf } from './person.mjs';
 import { marketOf } from './market.mjs';
@@ -86,7 +87,8 @@ export function workRights(location) {
 
 /**
  * About working where this job is: `line` for the CV, and `note` for the person alone. Both are null when the job is where they live
- * and the post says nothing of it, and when they told me nothing. A sponsor they need is never on the CV: when to say it is theirs.
+ * and the post says nothing of it, and when they told me nothing. Where they live, a post that offers visas asks nothing of somebody
+ * who needs none, so only one that refuses them gets the line. A sponsor they need is never on the CV: when to say it is theirs.
  * @param {{ countries?: string[], permission?: string | null }} [where] of the study of the job
  */
 export function permitWords({ countries = [], permission = null } = {}, location = {}, today = localToday()) {
@@ -99,8 +101,11 @@ export function permitWords({ countries = [], permission = null } = {}, location
   const free = rows.filter(({ name, needs }) => !needs && !(ends && ends < today && atHome(name)));
   // A permit of their own ends one day, so the line claims no more than what it allows now.
   const own = free.some(({ name }) => (ends && atHome(name)) || named(location.open_permit_in).some((one) => sameCountry(one, name)));
+  const places = listed(free.map(({ where }) => where));
+  // The words employers use: GOV.UK says "right to work", and forms in the US ask who is "authorized to work" and who needs "sponsorship".
+  const says = free.every(({ name }) => countryOf(name) === COUNTRIES.US) ? `Authorized to work in ${places}${own ? '' : ' without sponsorship'}` : `Right to work in ${places}`;
   return {
-    line: free.length ? `May work in ${listed(free.map(({ where }) => where))} ${own ? 'for any employer' : 'without a sponsor'}` : null,
+    line: free.length && !(here && permission === 'offered') ? `${says}${own ? ' for any employer' : ''}` : null,
     note: needed.length ? `${needed.map(rightWords).join(' ')} I leave that off your CV and out of your letter. You decide when to tell them.` : null,
   };
 }
@@ -121,11 +126,10 @@ const MADE_FOR_PERMITS = /\b(?:visa|permit|sponsorship|authori[sz]ation|h-?1b|ca
 export const ownPermit = (line) => String(line ?? '').replaceAll('**', '').replaceAll('\u2019', "'").split(/(?<=[.!?;])\s+/).find((sentence) => THEIR_PERMIT.test(sentence)
   || ((PERMIT_LINE.test(sentence) || !/^(?:sponsorship for)?$/i.test(permitTold(sentence) ?? '')) && (ASKS_FOR_IT.test(sentence) || (!OPENS_WITH_WORK.test(sentence) && !MADE_FOR_PERMITS.test(sentence))))) ?? null;
 
-const asSentence = (line) => `I ${line[0].toLowerCase()}${line.slice(1)}.`;
 /** The letter says the line of the CV once, at its end. `was`: the line it said before their answer changed. What they or the writer say about it in other words stays. */
 export function letterWithPermit(letter, line, was = null) {
-  if (was) return letter.replace(asSentence(was), line ? asSentence(line) : '').trim();
-  return !line || permitTold(letter) ? letter : `${letter.trim()}\n\n${asSentence(line)}`;
+  if (was) return letter.replace(permitSentence(was), line ? permitSentence(line) : '').trim();
+  return !line || permitTold(letter) ? letter : `${letter.trim()}\n\n${permitSentence(line)}`;
 }
 
 const LAWYER = 'an immigration lawyer';

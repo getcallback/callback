@@ -10,7 +10,7 @@ import { Note } from "@/components/ui/note";
 import { sends } from "@/components/ui/press";
 import { Source } from "@/components/ui/source";
 import type { Doubt, Fact, Kit } from "@/lib/agent/types";
-import { doubtsOnce, permitAdded } from "@/lib/applications.mjs";
+import { doubtsOnce, permitAdded, permitSentence } from "@/lib/applications.mjs";
 import { copyText } from "@/lib/copy";
 import { leftBy } from "@/lib/kept-words.mjs";
 import { spoken } from "@/lib/typeset.mjs";
@@ -178,7 +178,7 @@ export function LetterPart({ n, kit, letter, jobId, company, locked, sent, sourc
   const rewrite = useWorkItem("letter", jobId ?? "");
   const [wish, setWish] = useDraft(`wish-${n}`, rewrite?.status);
   const wrong = problem ?? (rewrite?.status === "failed" ? rewrite.error : null);
-  const permit = kit.letter_permit && `I ${kit.letter_permit[0].toLowerCase()}${kit.letter_permit.slice(1)}`;
+  const permit = kit.letter_permit && permitSentence(kit.letter_permit).replace(/\.$/, "");
   return (
     <div className="max-w-reading">
       {locked ? <Locked lock={locked} /> : !sent && <Rewritten n={n} kit={kit} />}
