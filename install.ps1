@@ -54,7 +54,7 @@ function Install-Node($Folder, $Flags) {
   $processor = if ($env:PROCESSOR_ARCHITEW6432) { $env:PROCESSOR_ARCHITEW6432 } else { $env:PROCESSOR_ARCHITECTURE }
   $kind = @{ AMD64 = 'win-x64'; ARM64 = 'win-arm64' }[$processor]
   if (-not $kind) { throw "nodejs.org has no Node.js for this kind of computer ($processor). Callback needs Windows with 64 bits." }
-  if (-not (Get-Yes "Callback needs Node.js 22.19 or later, and I cannot find it here. May I download it from nodejs.org? It is about 35 MB and stays inside $Folder." $Flags)) { throw 'Install Node.js from https://nodejs.org, then run the same line again.' }
+  if (-not (Get-Yes "Callback needs Node.js 22.19 or later, and I cannot find it here. May I download it from nodejs.org? It is about 40 MB and stays inside $Folder." $Flags)) { throw 'Install Node.js from https://nodejs.org, then run the same line again.' }
   Write-Host 'Downloading Node.js'
   [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
   $new = "$Folder\.callback\node.new"
@@ -82,7 +82,7 @@ function Start-Setup($Here, $Flags) {
   elseif (Test-Callback $folder) { $Flags = @('--update') + $Flags }
   elseif ((Test-Path -LiteralPath $folder) -and (Get-ChildItem -Force -LiteralPath $folder)) { throw "$folder already has something else in it, so I left it alone. To put Callback somewhere else, first run: `$env:CALLBACK_DIR = 'C:\somewhere'" }
   else {
-    Write-Host "Getting Callback into $folder"
+    Write-Host "Getting Callback into $folder, about 25 MB"
     # Beside it, and moved once it is whole: what a power cut leaves is then begun again, and never taken for Callback or for something of theirs.
     # An empty folder makes room for it. One that cannot, or that is a link to another folder, is filled as it is.
     $folder = $folder -replace '[\\/]+$'

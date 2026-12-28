@@ -24,7 +24,7 @@ Then open <http://localhost:3199>. Everything there belongs to Tara Quill, an en
 | What Callback does by itself | `agent/tasks.mjs`: one function for each kind of work |
 | What Claude is told | `agent/prompts/`, one file for each task |
 | The score, or whether a job can be trusted | `agent/score.mjs` and `agent/trust.mjs` |
-| A job board | [engine/providers/ADDING_A_PROVIDER.md](engine/providers/ADDING_A_PROVIDER.md) |
+| A job board | [engine/providers/ADDING_A_PROVIDER.md](engine/providers/ADDING_A_PROVIDER.md#the-short-way). It needs neither the app nor Claude |
 | Installing, updating and removing | `install.sh`, `install.ps1` for Windows, `setup.mjs`, `web/scripts/web-service.mjs`, and `engine/lib/computer.mjs` for what each system does its own way |
 
 ## Test it

@@ -8,7 +8,7 @@
 
 <p align="center">Made by <a href="https://github.com/rajdeepmondaldotcom">Rajdeep Mondal</a>, for friends who were laid off.</p>
 
-<p align="center"><a href="#install-it">Install it</a> &nbsp; <a href="#what-it-does-by-itself">What it does</a> &nbsp; <a href="#what-leaves-your-computer">What leaves your computer</a> &nbsp; <a href="#keep-it-or-remove-it">Update or remove it</a></p>
+<p align="center"><a href="#install-it">Install it</a> &nbsp; <a href="#what-you-need">What you need</a> &nbsp; <a href="#what-it-does-by-itself">What it does</a> &nbsp; <a href="#what-leaves-your-computer">What leaves your computer</a> &nbsp; <a href="#keep-it-or-remove-it">Update or remove it</a></p>
 
 <p align="center"><img src="site/img/demo.gif" width="800" height="500" alt="Half a minute of Callback at work: a post it says to skip because it looks fake, the best jobs with their scores, an application that is ready, and an offer explained. Every name in it is made up."></p>
 
@@ -20,14 +20,16 @@ If you are looking for work too, it is for you as well. I hope it makes the sear
 
 ## In short
 
-Callback is an app for your own Mac, Windows or Linux computer. It finds jobs on companies' own hiring pages and in public job lists, reads the ones that suit you best, and tells you how well each one fits you and what the catch is. It looks for signs that a job has closed or is fake, and says so when it cannot tell. For the good ones it writes a one-page CV, a letter and the form answers. It also finds who to write to there, and has the message ready. Then it stays with you through follow-ups, interview practice and the offer. You press Submit and Send yourself, always.
+Callback is an app for your own Mac, Windows or Linux computer. It finds jobs on companies' own hiring pages and in public job lists, reads the ones that suit you best, and tells you how well each one fits you and what the catch is. It looks for signs that a job has closed or is fake, and says so when it cannot tell. For the good ones it writes a one-page CV, a letter and the form answers. It also finds who to write to there, and has the message ready. Then it stays with you through follow-ups, interview practice and the offer.
 
-You need a paid plan for Claude, the AI made by Anthropic. The cheapest, Claude Pro, cost [20 dollars a month](https://claude.com/pricing) before tax on 28 December 2026. The free plan does not work. You can [cancel a paid one at any time](https://support.claude.com/en/articles/8325617-cancel-your-pro-max-or-ultra-subscription). Do it at least a day before the next payment. It then runs to the end of the time you paid for, and what Callback has written stays on your computer.
+- **What it costs:** Callback is free and open source. It needs a paid plan for Claude, the AI made by Anthropic. The cheapest, Claude Pro, cost [20 dollars a month](https://claude.com/pricing) before tax on 28 December 2026. The free plan does not work.
+- **What it never does:** press Submit, send a message or make an account. You do that yourself, always.
+- **Where your CV goes:** to Anthropic, through your own Claude plan, and into the employer's form when you apply. There is no Callback server and no account. [Here is all that leaves your computer](#what-leaves-your-computer).
 <!-- The price is also in site/index.html and web/src/components/settings/claude.tsx. Change all three together. -->
 
 ## Install it
 
-One line installs it. It takes a few minutes, longer on a slow computer or on a Mac that first has to install Apple's command line tools. On a new computer it asks up to four questions, and Enter means yes.
+One line installs it. It downloads about 300 MB, or 500 MB on a computer without Google Chrome, and takes a few minutes. It takes longer on a slow connection or computer, or on a Mac that first has to install Apple's command line tools. On a new computer it asks up to four questions, and Enter means yes. You can read the line's script first: [install.sh](install.sh), or [install.ps1](install.ps1) for Windows, about 150 lines each.
 
 **Mac and Linux.** Open Terminal, paste this line and press Return. On a Mac, press Command and Space and type Terminal to find it.
 
@@ -51,17 +53,17 @@ Callback is an app now, with its own window: in the Applications folder of your 
 
 In a trial on 25 December 2026, the first real job was ready about 10 minutes after the CV, with its own CV, letter and answers.
 
-If Callback helped you, star it on GitHub. That is how the next person finds it.
-
 ## What you need
 
-- **A paid Claude plan.** Callback does its thinking with [Claude Code](https://claude.com/claude-code), signed in as you. It uses your plan's limits, and costs nothing else. You sign in yourself, with your own plan, to Claude Code as Anthropic made it, and [Anthropic's rules](https://code.claude.com/docs/en/legal-and-compliance) leave you free to do that. They also say that an app may not send requests through the plans of its users for them, that a plan is meant for ordinary use by one person, and that Anthropic can act without telling you first. Whether Callback fits those rules is for Anthropic to say, and Anthropic does not endorse it. If you would rather pay for each use, sign Claude Code in to an Anthropic Console account with `claude auth login --console`, and Callback uses that.
+- **A paid Claude plan.** Callback does its thinking with [Claude Code](https://claude.com/claude-code), signed in as you. It uses your plan's limits, and costs nothing else. You can [cancel the plan at any time](https://support.claude.com/en/articles/8325617-cancel-your-pro-max-or-ultra-subscription), at least a day before the next payment. It then runs to the end of the time you paid for, and what Callback has written stays on your computer.
+
+  You sign in yourself, with your own plan, to Claude Code as Anthropic made it, and [Anthropic's rules](https://code.claude.com/docs/en/legal-and-compliance) leave you free to do that. They also say that an app may not send requests through the plans of its users for them, that a plan is meant for ordinary use by one person, and that Anthropic can act without telling you first. Whether Callback fits those rules is for Anthropic to say, and Anthropic does not endorse it. If you would rather pay for each use, sign Claude Code in to an Anthropic Console account with `claude auth login --console`, and Callback uses that.
 - **A Mac, Windows 10 or 11, or Linux**, with about 2 GB of disk.
 - **Chrome, Edge or Brave**, on Windows and Linux, for a window of its own. With Firefox, Callback opens in a tab and works the same.
 
 One application, from reading about the company to a finished CV, letter and answers, uses about 8 calls to Claude and takes about 4 minutes. That was measured with three made-up jobs on 25 December 2026, and includes one draft each that the checks sent back. Finding who to write to is about 2 more calls and 1 to 2 minutes, in the background. Settings shows how much of your plan is left.
 
-Git, Node.js and Claude Code are installed for you if they are missing, after you say yes. On Linux, you install git yourself, and it tells you how. Claude Code comes from Anthropic's own installer, which may replace another copy that was installed with npm. One that is too old is updated, also after you say yes. A copy of the Chromium browser is downloaded without asking, into the folder Playwright shares between programs. [install.sh](install.sh) and [install.ps1](install.ps1), the one for Windows, are under 150 lines each, if you would rather read them first.
+Git, Node.js and Claude Code are installed for you if they are missing, after you say yes. On Linux, you install git yourself, and it tells you how. Claude Code comes from Anthropic's own installer, which may replace another copy that was installed with npm. One that is too old is updated, also after you say yes. A copy of the Chromium browser is downloaded without asking, into the folder Playwright shares between programs.
 
 ## What it does by itself
 
@@ -72,6 +74,7 @@ Git, Node.js and Claude Code are installed for you if they are missing, after yo
 
 - **When your CV does not say it all**, it looks through your GitHub, private repositories too, and the folders you choose. It asks you about the rest, and shows you the exact lines to add. Nothing goes in without your yes.
 - **Every morning at seven**, once you say yes to it, it looks for new jobs, reads the ones that suit you best and gets the best few ready, until six are waiting for you to send. It alerts you at most once a day, and only when something needs you.
+- **When LinkedIn, Naukri or another site emails you new jobs**, give it the whole email. It looks for each job at the employer, reads the ones it finds, and tells you which ones to open yourself. It never opens the links to those sites.
 - **While you fill in a form**, it opens the employer's own page and puts in what it knows. You check it and press Submit. When their page thanks you, it saves that you applied.
 - **After you apply**, it keeps the days: when to write to somebody there, when to follow up, and when to stop. No follow-up falls on a weekend.
 - **When a company writes back**, paste the message. It says what they mean, writes your reply, and turns the times they offer into buttons in your own time zone. One press puts the time into your reply and the interview on its day. The message can also be from a stranger with an offer, and it says when that reads like a scam.
@@ -90,8 +93,8 @@ For each application worth sending, Callback looks up who leads the team, who hi
 
 ## What it never does
 
-- Press Submit, send a message, post anything or make an account for you.
-- Put a number, a quote or a link in your CV that is not in your own history. A letter or an answer can also use what the job post says, but only about the job. Code checks every draft for that.
+- Press Submit, send a message, post anything or make an account for you. In a form, [code keeps it off the button](web/src/lib/apply/submit-guard.mjs).
+- Put a number, a quote or a link in your CV that is not in your own history. A letter or an answer can also use what the job post says, but only about the job. [Code checks every draft](agent/grounding.mjs) for that.
 - Track you. There are no analytics, and no server that sees your files. A company's own careers page can hold trackers, and they load when Callback opens that page to read a job, as they would in your browser.
 - Ask for your Claude password. You sign in to Claude Code yourself, with Anthropic.
 
@@ -144,7 +147,7 @@ Everything Callback makes and downloads is in the folder `callback` in your user
 
 | What | Where |
 |---|---|
-| The Chromium browser that draws the PDFs, about 600 MB | `~/Library/Caches/ms-playwright` |
+| The Chromium browser that draws the PDFs: about 200 MB, or 600 MB if there was no Google Chrome | `~/Library/Caches/ms-playwright` |
 | The app, if you want it, and what its window stores | `~/Applications/Callback.app`, and files named `app.callback.desktop` in `~/Library` |
 | Starting at login, if you want it | `app.callback.web.plist` in `~/Library/LaunchAgents` |
 | The morning search, if you want it | `app.callback.morning.plist` in `~/Library/LaunchAgents` |
@@ -158,7 +161,7 @@ Everything Callback makes and downloads is in the folder `callback` in your user
 
 | What | Where |
 |---|---|
-| The Chromium browser that draws the PDFs, about 600 MB | `%LOCALAPPDATA%\ms-playwright` |
+| The Chromium browser that draws the PDFs: about 200 MB, or 600 MB if there was no Google Chrome | `%LOCALAPPDATA%\ms-playwright` |
 | The app, if you want it | `Callback` in the Start menu |
 | Starting at login, if you want it | `Callback` in the Startup folder |
 | The morning search, if you want it | `%LOCALAPPDATA%\Callback`, and the name of its alerts in the registry, at `HKCU\Software\Classes\AppUserModelId\app.callback` |
@@ -172,7 +175,7 @@ Everything Callback makes and downloads is in the folder `callback` in your user
 
 | What | Where |
 |---|---|
-| The Chromium browser that draws the PDFs, about 600 MB | `~/.cache/ms-playwright` |
+| The Chromium browser that draws the PDFs: about 200 MB, or 600 MB if there was no Google Chrome | `~/.cache/ms-playwright` |
 | The app, if you want it | `callback.desktop` in `~/.local/share/applications` |
 | Starting at login, if you want it | `callback-web.service` in `~/.config/systemd/user` |
 | The morning search, if you want it | Files named `callback-morning` in `~/.config/systemd/user` |
@@ -183,7 +186,7 @@ Everything Callback makes and downloads is in the folder `callback` in your user
 
 Removing Callback asks whether to keep your CV, jobs and applications, which are in that folder, and keeps them unless you say no. It removes the rest of these lists, except the copies of your files, and Claude Code, which is a program of its own. The browser stays when another program uses it too.
 
-When something does not work, [open an issue](https://github.com/getcallback/callback/issues) and say what you did and what you saw. Leave out your CV, names and pay. When a company writes back, [tell the next person what helped](https://github.com/getcallback/callback/issues/new?template=callback.yml).
+When something does not work, [open an issue](https://github.com/getcallback/callback/issues) and say what you did and what you saw. Leave out your CV, names and pay. When a company writes back, [tell the next person what helped](https://github.com/getcallback/callback/issues/new?template=callback.yml). A star on GitHub helps them find it.
 
 ## Look around with a made-up person
 

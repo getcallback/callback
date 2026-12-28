@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
 import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -8,7 +9,8 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { nodeFloor } from '../../engine/lib/node-floor.mjs';
-import { browserLine, taken, whatToDo } from '../../setup.mjs';
+import { browserLine, browserParts, taken, whatToDo } from '../../setup.mjs';
+import { hasChrome } from '../../engine/lib/computer.mjs';
 import { addWork, listWork, pauseWork } from '../../agent/work.mjs';
 import { argsIn } from '../../web/src/lib/web-service.mjs';
 
@@ -29,6 +31,13 @@ test('the line that repairs the browser downloads it too, and is one that the te
   assert.equal(line('/n/node', false, true), '/n/node cli install --with-deps chromium');
   assert.equal(line('C:\\n\\node.exe', true, false), 'C:\\n\\node.exe cli install chromium');
   assert.equal(line('C:\\Program Files\\node.exe', true, false), '& "C:\\Program Files\\node.exe" cli install chromium');
+});
+
+test('the whole browser is downloaded only where no Google Chrome can fill in the forms', () => {
+  assert.equal(hasChrome(() => false), false);
+  assert.equal(hasChrome((file) => /chrome/i.test(file)), true);
+  assert.deepEqual(browserParts(false), ['install', 'chromium']);
+  assert.deepEqual(browserParts(true), ['install', '--only-shell', 'chromium']);
 });
 
 test('signing in is left to the app, because Claude Code crashes on the terminal of a piped installer', () => {
@@ -84,9 +93,10 @@ test('an update renews the Node.js it downloaded once, and goes on with it when 
   put('agent/work.mjs', '');
   put('setup.mjs', "console.log('setup', ...process.argv.slice(2));\n");
   put('.callback/node/bin/node', node('v24.1.0'));
-  const file = 'node-v24.9.0-linux-x64.tar.gz';
+  // The smaller package, on a computer that can unpack it.
+  const file = `node-v24.9.0-linux-x64.tar.${spawnSync('sh', ['-c', 'command -v xz'], { env: { PATH: '/usr/bin:/bin' } }).status === 0 ? 'xz' : 'gz'}`;
   put('new/bin/node', node('v24.9.0'));
-  execFileSync('tar', ['-czf', path.join(home, file), '-C', home, 'new']);
+  execFileSync('tar', ['-caf', path.join(home, file), '-C', home, 'new']);
   const sum = createHash('sha256').update(readFileSync(path.join(home, file))).digest('hex');
   const asks = path.join(home, 'asks');
   const online = (published) => standIn('curl', `echo "$2" >> '${asks}'\ncase $2 in *SHASUMS256.txt) echo '${published}  ${file}' ;; *) cp '${path.join(home, file)}' "$4" ;; esac`);
@@ -156,7 +166,7 @@ test('a new Mac, where /usr/bin/git only opens a dialog of Apple, is asked for t
   for (const [name, does] of [['uname', 'echo Darwin'], ['sleep', 'exit 0'], ['git', 'exit 1'], ['xcode-select', `case $1 in --install) mkdir -p '${tools}/usr/bin'; cp '${bin}/git' '${tools}/usr/bin/git' ;; *) [ -d '${tools}' ] && echo '${tools}' ;; esac`]]) standIn(name, does);
   copyFileSync(path.join(ROOT, 'install.sh'), path.join(home, 'install.sh'));
   const { stdout, stderr } = spawnSync('sh', [path.join(home, 'install.sh'), '--yes'], { cwd: home, env: { HOME: home, PATH: `${bin}:/usr/bin:/bin` }, encoding: 'utf8', timeout: 30_000 });
-  assert.match(stdout, /^Press Install in the window that just opened\..*\nGetting Callback into ~\/callback\n$/);
+  assert.match(stdout, /^Press Install in the window that just opened\..*\nGetting Callback into ~\/callback, about 25 MB\n$/);
   assert.match(stderr, /I could not download Callback/, 'the git in this test reaches nothing');
 });
 
@@ -757,6 +767,25 @@ test('another program on the port is never taken for Callback, by setup or by th
   put('web/server.mjs', newer);
   assert.equal(await window(first.port), `http://127.0.0.1:${first.port}/`);
   assert.equal(await page(first.port), `mine, for ${env.CALLBACK_ROOT}`);
+});
+
+test('Ctrl and C while the browser is still coming stops it and everything else', NOTHING_OPENS, async (t) => {
+  const { app, env, put, pid } = whole(t);
+  // The build is done at once, and the download never ends.
+  put('package.json', JSON.stringify({ name: 'callback', version: '1.0.0', type: 'module', scripts: { postinstall: 'node part.mjs' } }));
+  put('part.mjs', "import { mkdirSync, writeFileSync } from 'node:fs'; mkdirSync('node_modules/playwright', { recursive: true }); writeFileSync('node_modules/playwright/cli.js', \"require('fs').writeFileSync('coming', String(process.pid)); setInterval(() => {}, 1000);\");");
+  const setup = spawn(process.execPath, ['setup.mjs'], { cwd: app, env, stdio: ['ignore', 'pipe', 'pipe'] });
+  let said = '';
+  for (const stream of [setup.stdout, setup.stderr]) {
+    stream.on('data', (text) => {
+      said += text;
+      if (/Getting ready to make PDFs/.test(text)) setup.kill('SIGINT');
+    });
+  }
+  const [code] = await once(setup, 'close');
+  assert.deepEqual([code, existsSync(pid)], [1, false], said);
+  assert.match(said, /Stopped\. To carry on later: /);
+  assert.throws(() => process.kill(Number(readFileSync(path.join(app, 'coming'), 'utf8')), 0), 'the download has ended too');
 });
 
 test('a dry run does not count as an answer to the questions', NOTHING_OPENS, (t) => {
