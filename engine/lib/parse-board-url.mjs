@@ -1,7 +1,7 @@
 // @ts-check
 /**
- * engine/lib/parse-board-url.mjs: the board a URL names, the reverse of buildBoardUrl() in engine/lib/ats-board-url.mjs.
- * It never goes online. A URL that names no board, or a board its ATS could not have, is refused with the reason.
+ * The board that a URL names: the reverse of buildBoardUrl() in engine/lib/ats-board-url.mjs. It never goes online.
+ * A URL that names no board, or one its ATS cannot have, is refused with the reason.
  */
 import { isDeepStrictEqual } from 'node:util';
 import {
@@ -30,14 +30,10 @@ import { ripplingBoardSlug } from '../providers/_rippling-board.mjs';
 const SLUG_MIN = 2;
 const SEGMENT_MAX = 64;
 
-// ATS whose board id is a subdomain label (SUBDOMAIN_ATS): their providers
-// only match lowercase hosts, so the id is lowercase letters, digits and
-// hyphens. For DNS_LABEL_ATS it is also at most 63 characters and not one of
-// the vendor's own subdomains (SUBDOMAIN_RESERVED_LABELS).
+// The longest a subdomain can be.
 const SUBDOMAIN_LABEL_MAX = 63;
 
-// Values that turn up where a board id should be but never name a board:
-// URL path words (Greenhouse's /embed/, Workday's /wday/cxs/) and placeholders.
+// Words of a path (/embed/, /wday/cxs/) and placeholders that stand where a board should be.
 const PLACEHOLDER_BOARDS = new Set([
   'embed', 'wday', 'jobs', 'careers', 'api', 'www', 'null', 'undefined', 'none', 'nan', 'test', 'example', 'exampleco',
 ]);
@@ -45,7 +41,7 @@ const PLACEHOLDER_BOARDS = new Set([
 const show = (/** @type {unknown} */ v) => JSON.stringify(v);
 
 /**
- * Why `board` is not a valid board id for `ats`, or null when it is.
+ * Why `board` cannot be a board of `ats`, or null.
  * @param {string} ats
  * @param {unknown} board
  * @returns {string|null}
@@ -147,7 +143,7 @@ const GREENHOUSE_HOSTS = Object.freeze({
   'boards.eu.greenhouse.io': 'eu',
 });
 const LEVER_HOSTS = Object.freeze({ 'jobs.lever.co': 'us', 'jobs.eu.lever.co': 'eu' });
-/** ATS whose board is the first path segment on one fixed host. */
+/** The board is the first part of the path on one fixed host. */
 const PATH_HOSTS = Object.freeze({
   'jobs.ashbyhq.com': 'ashby',
   'apply.workable.com': 'workable',
@@ -157,7 +153,7 @@ const PATH_HOSTS = Object.freeze({
   'jobs.jobvite.com': 'jobvite',
   'myjobs.adp.com': 'adp-myjobs',
 });
-/** ATS whose board is the company's subdomain. */
+/** The board is the subdomain. */
 const SUBDOMAIN_HOSTS = Object.freeze({
   'recruitee.com': 'recruitee',
   'breezy.hr': 'breezy',
@@ -172,15 +168,14 @@ const SUBDOMAIN_HOSTS = Object.freeze({
   'taleez.com': 'taleez',
   'varbi.com': 'varbi',
   'teamtailor.com': 'teamtailor',
-  // Trakstar Hire, and its legacy Recruiterbox host for the same client.
+  // Trakstar Hire, and its old name.
   'hire.trakstar.com': 'trakstar',
   'recruiterbox.com': 'trakstar',
   'avature.net': 'avature',
   'eightfold.ai': 'eightfold',
 });
 /**
- * ATS whose board is the company's subdomain on one of several hosts: the ATS,
- * and the region that host is (none on the default host).
+ * The board is the subdomain on one of several hosts: the ATS, and the region of that host (none on the default one).
  * @type {Readonly<Record<string, [string, string|null]>>}
  */
 const REGION_SUBDOMAIN_HOSTS = Object.freeze({
@@ -195,9 +190,7 @@ const REGION_SUBDOMAIN_HOSTS = Object.freeze({
   'zohorecruit.jp': ['zoho-recruit', 'jp'],
   'zohorecruit.sa': ['zoho-recruit', 'sa'],
 });
-// The vendor's own subdomains: never a company board. Applied to the subdomain
-// ATS that are not in DNS_LABEL_ATS; those refuse the subdomains their provider
-// names (SUBDOMAIN_RESERVED_LABELS).
+// The vendor's own subdomains, for the ATS that have no list of their own in SUBDOMAIN_RESERVED_LABELS.
 const VENDOR_SUBDOMAINS = new Set(['www', 'app', 'api', 'help', 'support', 'status', 'blog', 'docs', 'careers', 'jobs', 'developers', 'marketplace']);
 const VENDOR_SUBDOMAINS_ATS = new Set(SUBDOMAIN_ATS.filter((ats) => !DNS_LABEL_ATS.includes(ats)));
 
@@ -205,11 +198,11 @@ const CSOD_HOST_RE = /^([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)\.csod\.com$/;
 const SF_CLASSIC_HOST_RE = /^([a-z0-9](?:[a-z0-9-]*[a-z0-9])?)\.successfactors\.(eu|com)$/;
 const WORKDAY_JOBS_HOST_RE = /^([a-z0-9][a-z0-9_-]*)\.(wd[0-9]{1,3})\.myworkdayjobs\.com$/;
 const WORKDAY_SITE_HOST_RE = /^(wd[0-9]{1,3})\.myworkdaysite\.com$/;
-// A locale prefix in a Workday path: en-US, fr-FR.
+// en-US, fr-FR
 const WORKDAY_LOCALE_RE = /^[a-z]{2}-[A-Z]{2}$/;
 
 /**
- * The board a URL names, without checks: the raw reading of its host and path.
+ * The board that the host and path name, not checked.
  * @param {URL} u
  * @returns {BoardCoords | {error: string}}
  */
@@ -219,7 +212,7 @@ function readCoords(u) {
 
   if (Object.hasOwn(GREENHOUSE_HOSTS, host)) {
     let board = segs[0];
-    // Embedded boards name the board in ?for= (/embed/job_board?for=acme).
+    // /embed/job_board?for=acme
     if (!board || board === 'embed') board = u.searchParams.get('for') || '';
     if (!board) return { error: 'a Greenhouse URL without a board id' };
     return { ats: 'greenhouse', region: GREENHOUSE_HOSTS[/** @type {keyof typeof GREENHOUSE_HOSTS} */ (host)], board };
@@ -229,7 +222,7 @@ function readCoords(u) {
     return { ats: 'lever', region: LEVER_HOSTS[/** @type {keyof typeof LEVER_HOSTS} */ (host)], board: segs[0] };
   }
   if (host === 'ats.rippling.com') {
-    // A locale (/en-GB/) or an /embed/ before the slug is read past, as the provider does.
+    // A locale (/en-GB/) or an /embed/ can stand before the board.
     const board = ripplingBoardSlug(u.pathname);
     return board ? { ats: 'rippling', board } : { error: 'a rippling URL without a board id' };
   }
@@ -243,15 +236,13 @@ function readCoords(u) {
     if (segs[0] !== 'companies' || !segs[1]) return { error: 'a JOIN board is join.com/companies/<company>' };
     return { ats: 'join', board: segs[1] };
   }
-  // Homerun's feed of a board: feed.homerun.co/<company>. These two aliases are
-  // read from the path as their providers read it, so an empty segment
-  // (feed.homerun.co//acme) is not skipped over.
+  // feed.homerun.co/<company>. Read as the provider reads it, so the empty part in feed.homerun.co//acme is not skipped.
   if (host === 'feed.homerun.co') {
     const slug = u.pathname.split('/')[1];
     if (!slug) return { error: 'a Homerun feed URL is feed.homerun.co/<company>' };
     return { ats: 'homerun', board: slug.toLowerCase() };
   }
-  // ApplicantPro's legacy posting links: www.applicantpro.com/openings/<company>/jobs/<id>.
+  // The old job links: www.applicantpro.com/openings/<company>/jobs/<id>.
   if (host === 'www.applicantpro.com' && segs[0]?.toLowerCase() === 'openings') {
     const m = /^\/openings\/([^/]+)(?:\/|$)/i.exec(u.pathname);
     if (!m) return { error: 'an ApplicantPro openings URL is www.applicantpro.com/openings/<company>/…' };
@@ -273,16 +264,14 @@ function readCoords(u) {
     if (label.includes('.')) return { error: `${host} is not a ${ats} board: the board is <company>.${suffix}` };
     return region ? { ats, region, board: label } : { ats, board: label };
   }
-  // SuccessFactors' classic career page: <label>.successfactors.<eu|com>/career?company=<id>, the one form its
-  // provider reads. The company id keeps its case; any other parameter is not part of the board.
-  // Oracle Recruiting Cloud: <tenant>.fa.[region.][ocs.]oraclecloud[N].com/hcmUI/CandidateExperience/<lang>/sites/<site>/…
+  // Oracle: <tenant>.fa.[region.][ocs.]oraclecloud[N].com/hcmUI/CandidateExperience/<lang>/sites/<site>/…
   if (ORACLECLOUD_HOST_RE.test(host)) {
     const ce = segs.indexOf('CandidateExperience');
     const site = ce >= 0 && segs[ce + 2] === 'sites' ? segs[ce + 3] : undefined;
     if (!site) return { error: 'an Oracle Recruiting Cloud board is <host>/hcmUI/CandidateExperience/<lang>/sites/<site>' };
     return { ats: 'oraclecloud', board: `${host}/${site}` };
   }
-  // Cornerstone OnDemand: <tenant>.csod.com/ux/ats/careersite/<site>/home?c=<corp>, the one form its provider reads.
+  // Cornerstone: <tenant>.csod.com/ux/ats/careersite/<site>/home?c=<corp>, the one form its provider reads.
   const cs = CSOD_HOST_RE.exec(host);
   if (cs) {
     const m = /^\/ux\/ats\/careersite\/([0-9]+)\/home\/?$/i.exec(u.pathname);
@@ -290,6 +279,7 @@ function readCoords(u) {
     if (!m || !corp) return { error: 'a Cornerstone board is <tenant>.csod.com/ux/ats/careersite/<site>/home?c=<corp>' };
     return { ats: 'csod', board: `${cs[1]}/${m[1]}/${corp}` };
   }
+  // SuccessFactors: <label>.successfactors.<eu|com>/career?company=<id>, the one form its provider reads. The id keeps its case.
   const sf = SF_CLASSIC_HOST_RE.exec(host);
   if (sf) {
     if (!/^\/career\/?$/.test(u.pathname)) return { error: 'a SuccessFactors classic board is <label>.successfactors.<eu|com>/career?company=<id>' };
@@ -301,7 +291,7 @@ function readCoords(u) {
   if (jobs) {
     const [, tenant, instance] = jobs;
     let rest = segs;
-    // The CXS API path: /wday/cxs/<tenant>/<site>/jobs.
+    // The path of the API: /wday/cxs/<tenant>/<site>/jobs.
     if (rest[0] === 'wday' && rest[1] === 'cxs') rest = rest.slice(3);
     else if (rest[0] && WORKDAY_LOCALE_RE.test(rest[0]) && rest[1]) rest = rest.slice(1);
     if (!rest[0]) return { error: 'a Workday URL without a site (<tenant>.<wdN>.myworkdayjobs.com/<site>)' };
@@ -319,11 +309,8 @@ function readCoords(u) {
 }
 
 /**
- * Read a board URL back to its ATS and board. Accepts the canonical URL and the other forms that name the
- * same board (job posting links, legacy hosts, locale prefixes, http://, no
- * scheme). The answer is checked: the board id must be valid for its ATS, and
- * the canonical URL built from the coordinates must read back to the same
- * coordinates.
+ * The ATS and board of a URL: the canonical one, the link of a job, an old host, a locale, http://, or no scheme.
+ * The canonical URL built from the answer must read back to the same board.
  * @param {unknown} raw
  * @returns {(BoardCoords & {careers_url: string}) | {error: string}}
  */

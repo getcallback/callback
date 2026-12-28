@@ -1,43 +1,15 @@
-// engine/lib/browser-launch.mjs — which Chromium-family browser Playwright drives.
+// Which browser Playwright starts. The first that applies:
+//   1. The caller chose one (executablePath or channel).
+//   2. PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH, from the shell or the .env of the data root.
+//   3. With CALLBACK_BROWSER_AUTODETECT, the first installed Brave, Chrome, Edge or Chromium: for a computer
+//      whose system is too old for the browser of Playwright.
+//   4. For a page from outside, the installed Google Chrome, unless PLAYWRIGHT_BROWSERS_PATH names other browsers.
+//   5. The Chromium that comes with Playwright.
 //
-// Recent Playwright Chromium builds need a current OS. Where the bundled binary
-// is present but cannot start (macOS 12, for instance, which recent builds no
-// longer support), every browser-backed feature fails with no fallback — PDF
-// rendering, the portal scanners, liveness checks, JD extraction. Most such
-// machines already have a Chromium-family browser installed, and Playwright can
-// drive any of them through `executablePath`.
+// Step 4 is for safety: Google updates the installed Chrome within hours, and Playwright's own build gets no fixes.
+// Such a page also runs in Chromium's sandbox, which Playwright leaves off. CALLBACK_BROWSER_SANDBOX=off turns it off.
 //
-// PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH already named that binary for the PDF
-// path (generate-pdf.mjs). This module is that same
-// override, made reusable: one resolver every launch site shares, which also
-// reads the data-root .env and can auto-detect an installed browser.
-//
-// Resolution precedence (first that applies wins):
-//   1. The caller already set executablePath or channel → that browser is kept.
-//   2. PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH — the shell first, then the
-//      data-root .env (most commands never load .env, so this module reads it).
-//   3. CALLBACK_BROWSER_AUTODETECT is truthy → the first installed
-//      Brave/Chrome/Edge/Chromium at its standard location for the platform.
-//   4. For pages this project does not control: the installed Google Chrome,
-//      unless PLAYWRIGHT_BROWSERS_PATH explicitly names Playwright's browsers
-//      (the Docker image, the NixOS flake shell).
-//   5. Nothing resolves → Playwright's bundled Chromium.
-//
-// Step 4 is automatic for a security reason. Job boards, ATS pages and URLs
-// from job posts are third-party content, and Playwright pins an early build of
-// each Chrome milestone, so its bundled browser never receives Chrome's later
-// security fixes. Google's updater patches the installed Chrome within hours of
-// a release, independently of Playwright's release cycle. Every launch for such
-// a page also asks for Chromium's sandbox, which Playwright turns off by default
-// (see chromiumSandboxStatus), so a renderer bug does not become code execution
-// as the user. CALLBACK_BROWSER_SANDBOX=off, in the shell or the data-root
-// .env, is the visible way back to Playwright's default where the sandbox cannot
-// start.
-//
-// Local content keeps the older rule, through `localContentOnly`: generate-pdf
-// renders only the user's own files, so nothing is gained from
-// the switch, and a PDF should not vary with whatever browser is installed. For
-// the same reason, step 3 stays opt-in, and it may pick another browser family.
+// The person's own files (`localContentOnly`) skip step 4, so a PDF does not depend on the installed browser.
 
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
@@ -46,9 +18,7 @@ import { isAbsolute, join, posix, resolve as resolvePath } from 'node:path';
 import { parseEnv } from 'node:util';
 import { getCallbackRoot } from '../path-resolver.mjs';
 
-// Standard install locations, in preference order. Brave leads because it is
-// the one most likely to still publish builds for an OS the bundled Chromium
-// has dropped.
+// Brave first: it is the most likely to still have builds for an old system.
 const CANDIDATES = {
   darwin: [
     '/Applications/Brave Browser.app/Contents/MacOS/Brave Browser',
@@ -72,32 +42,23 @@ export const SANDBOX_ENV = 'CALLBACK_BROWSER_SANDBOX';
 const TRUTHY = new Set(['1', 'true', 'yes', 'on']);
 const FALSY = new Set(['0', 'false', 'no', 'off']);
 
-// The data-root .env, parsed once. Only scan.mjs loads a
-// .env, so a setting that lives only there would be invisible to every other launch site. Parsed rather
-// than applied to process.env so a value here can
-// never shadow a real shell export of the same name.
+// Parsed, not applied to process.env, so a value here never hides one from the shell.
 let __envFileCache = new Map(); // project root -> parsed object (possibly {})
 function envFile(projectRoot = getCallbackRoot()) {
   if (__envFileCache.has(projectRoot)) return __envFileCache.get(projectRoot);
   let parsed = {};
   try {
     const contents = readFileSync(join(projectRoot, '.env'), 'utf8');
-    // Node 22.13 can retain an inline comment on the final assignment when a
-    // .env file has no trailing newline. Normalize the parser input so the
-    // minimum supported Node release reads that last value consistently.
+    // Node 22.13 can keep a comment at the end of the last line when no line break follows.
     parsed = parseEnv(contents.endsWith('\n') ? contents : `${contents}\n`);
   } catch {
-    // No .env, or unreadable — an empty cache is the right answer either way.
+    // no .env, or one that cannot be read
   }
   __envFileCache.set(projectRoot, parsed);
   return parsed;
 }
 
-// A setting from the shell first, then the data-root .env. A variable PRESENT
-// in the shell wins even when empty, and an empty shell value reads as "off"
-// without falling through to .env — so a shell export can switch off what a
-// .env turns on, which is how the test suite neutralises a developer's own
-// machine configuration.
+// The shell first, then the .env. An empty value in the shell counts as "off", so a test can switch off what the .env sets.
 function settingWithSource(name, projectRoot, processEnv = process.env) {
   if (Object.prototype.hasOwnProperty.call(processEnv, name)) {
     const value = processEnv[name];
@@ -118,19 +79,14 @@ function setting(name, projectRoot, processEnv) {
 }
 
 /**
- * The Chromium-family executable Callback should launch, or null to use
- * Playwright's bundled Chromium.
- *
- * Deliberately NOT memoised: re-reading the
- * environment is a few property lookups, and the file read behind it is cached
- * separately; the existsSync probes only run when auto-detect is switched on.
+ * The browser that a setting names, or null for the Chromium of Playwright.
  *
  * @param {{
  *   platform?: string,
  *   pathExists?: (path: string) => boolean,
  *   projectRoot?: string,
  *   processEnv?: Record<string, string | undefined>,
- * }} [probe] - Optional probe seam for deterministic tests.
+ * }} [probe] - For tests.
  * @returns {{ path: string, source: 'env' | 'auto' } | null}
  */
 export function resolveBrowserExecutable({
@@ -141,10 +97,7 @@ export function resolveBrowserExecutable({
 } = {}) {
   const explicit = settingWithSource(EXECUTABLE_ENV, projectRoot, processEnv);
   if (explicit.value) {
-    // A path in the data-root .env belongs to that data root, independently of
-    // the directory a command happened to start from. Keep shell exports
-    // untouched for backwards compatibility: relative shell paths have always
-    // been interpreted by Playwright from the process cwd.
+    // A relative path in the .env starts at the data root, one from the shell at the current directory.
     const path = explicit.source === 'file' && !isAbsolute(explicit.value)
       ? resolvePath(projectRoot, explicit.value)
       : explicit.value;
@@ -158,8 +111,7 @@ export function resolveBrowserExecutable({
   return null;
 }
 
-// Where Google Chrome installs itself. Google Chrome only: it is the browser
-// whose updater this default relies on.
+// Google Chrome only, because step 4 counts on its updater.
 function systemChromeCandidates(platform, home) {
   if (platform === 'darwin') {
     const app = 'Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
@@ -170,12 +122,8 @@ function systemChromeCandidates(platform, home) {
 }
 
 /**
- * The browser a page this project does not control opens in, or null for
- * Playwright's bundled Chromium.
- *
- * `browsersPath` defaults to the real environment rather than `processEnv`: it
- * is Playwright's own setting, read from process.env when Playwright launches,
- * and the snapshot callers pass as `processEnv` does not carry it.
+ * The browser for a page from outside, or null for the Chromium of Playwright.
+ * `browsersPath` comes from the real environment, because Playwright reads it there too.
  *
  * @param {{
  *   platform?: string,
@@ -184,7 +132,7 @@ function systemChromeCandidates(platform, home) {
  *   processEnv?: Record<string, string | undefined>,
  *   browsersPath?: string,
  *   homeDir?: string,
- * }} [probe] - Optional probe seam for deterministic tests.
+ * }} [probe] - For tests.
  * @returns {{ path: string, source: 'env' | 'auto' | 'system' } | null}
  */
 export function remotePageBrowser(probe = {}) {
@@ -201,15 +149,11 @@ export function remotePageBrowser(probe = {}) {
   return chrome ? { path: chrome, source: 'system' } : null;
 }
 
-// Where Playwright puts a channel's browser on Linux, for the channels whose
-// sandbox helper can be checked. Playwright resolves the channel itself.
+// Where a channel's browser is on Linux, to look for its sandbox helper.
 const LINUX_CHANNEL_EXECUTABLE = { chrome: '/opt/google/chrome/chrome' };
 
-// Without user namespaces, Chromium starts its sandbox through the setuid
-// helper next to its binary: chrome-sandbox, owned by root with the setuid bit.
-// Google's packages install it that way; Playwright's bundled build has none.
-// The binary is resolved first, so /usr/bin/google-chrome finds the helper in
-// /opt/google/chrome. Only asked on Linux, so path.posix, whatever the host.
+// Without user namespaces, Chromium needs the helper chrome-sandbox next to its binary, owned by root with the setuid bit.
+// Google's packages have it, Playwright's build does not. realpath first: /usr/bin/google-chrome is a link to /opt.
 function hasSetuidSandboxHelper(executablePath, realpath, stat) {
   try {
     const helper = stat(posix.join(posix.dirname(realpath(executablePath)), 'chrome-sandbox'));
@@ -219,9 +163,7 @@ function hasSetuidSandboxHelper(executablePath, realpath, stat) {
   }
 }
 
-// One `unshare` per process: the answer does not change while it runs, and
-// apply-scope.mjs asks at import time. Keyed on the spawn seam, so a test that
-// passes its own still gets its own answer.
+// Asked once per process. Keyed on `spawn`, so a test with its own gets its own answer.
 const userNamespaceCache = new WeakMap();
 function canCreateUserNamespace(spawn) {
   if (!userNamespaceCache.has(spawn)) {
@@ -232,15 +174,9 @@ function canCreateUserNamespace(spawn) {
 }
 
 /**
- * Whether Chromium's sandbox can start for the browser about to launch.
- * CALLBACK_BROWSER_SANDBOX=off turns it off on every platform. Otherwise it
- * always can on macOS. On Linux, Chromium refuses it as root, and
- * it needs either a setuid chrome-sandbox helper next to the browser, or a user
- * namespace, which AppArmor (Ubuntu 23.10+), a kernel setting or a container's
- * seccomp profile can deny. For the bundled Chromium and any browser without
- * that helper, trying to create a namespace covers all of those, where reading
- * each setting would not. A failed launch would stop every browser-backed
- * feature, so when the answer is not a clear yes, the sandbox stays off.
+ * Whether Chromium's sandbox can start. On Linux not as root, and only with the setuid helper or a user namespace, which
+ * AppArmor, the kernel or a container can forbid: making one is the only sure test. Without a clear yes it stays off,
+ * because a failed start would stop everything that needs a browser.
  *
  * @param {{
  *   platform?: string,
@@ -252,8 +188,7 @@ function canCreateUserNamespace(spawn) {
  *   stat?: (path: string) => { uid: number, mode: number },
  *   projectRoot?: string,
  *   processEnv?: Record<string, string | undefined>,
- * }} [probe] - The browser that will launch (executablePath or channel; neither
- *   means the bundled Chromium), plus optional seams for deterministic tests.
+ * }} [probe] - The browser that will start (neither: Playwright's own), and the rest for tests.
  * @returns {{ enabled: true, reason: null } | { enabled: false, reason: 'disabled' | 'root' | 'user-namespaces' }}
  */
 export function chromiumSandboxStatus({
@@ -278,25 +213,8 @@ export function chromiumSandboxStatus({
 }
 
 /**
- * Playwright launch options for a page this project does not control: the
- * sandbox wherever it can start, and the browser remotePageBrowser() picks. A
- * caller's own executablePath, channel or chromiumSandbox is kept.
- *
- * With `localContentOnly`, for the user's own files: only the explicit settings
- * apply, and when nothing resolves the options come back unchanged.
- *
- * @template {Record<string, any>} T
- * @param {T} [base] - e.g. { headless: true }
- * @param {{ platform?: string, pathExists?: (path: string) => boolean, projectRoot?: string, processEnv?: Record<string, string | undefined>, browsersPath?: string, homeDir?: string, getuid?: () => number, spawn?: typeof spawnSync, realpath?: (path: string) => string, stat?: (path: string) => { uid: number, mode: number }, localContentOnly?: boolean }} [probe]
- * @returns {T | (T & { executablePath: string })}
- */
-/**
- * The --window-position flag for a headed window, from
- * CALLBACK_BROWSER_WINDOW_POSITION ("x,y" in screen points, shell first,
- * then the data-root .env), or null when it is unset or not two integers.
- * On a machine with several displays, coordinates on a side display keep the
- * window off the screen the user is working on. macOS pulls a window placed
- * where no display exists back onto the main display.
+ * The --window-position flag from CALLBACK_BROWSER_WINDOW_POSITION ("x,y"), or null. It keeps the window off the screen
+ * the person works on. macOS moves a window without a display back to the main one.
  *
  * @param {{ projectRoot?: string, processEnv?: Record<string, string | undefined> }} [probe]
  * @returns {string | null}
@@ -308,8 +226,7 @@ export function windowPositionArg({ projectRoot, processEnv } = {}) {
 }
 
 /**
- * `args` with the configured window position: replaces any
- * --window-position already there, or keeps `args` as is when none is set.
+ * `args` with the window position of the setting instead of its own.
  *
  * @param {string[]} [args]
  * @param {{ projectRoot?: string, processEnv?: Record<string, string | undefined> }} [probe]
@@ -321,6 +238,15 @@ export function withWindowPosition(args = [], probe = {}) {
   return [...args.filter((arg) => !String(arg).startsWith('--window-position=')), position];
 }
 
+/**
+ * Playwright's launch options for a page from outside: the sandbox where it can start, and the browser of
+ * remotePageBrowser(). What the caller chose stays. With `localContentOnly` only the settings apply.
+ *
+ * @template {Record<string, any>} T
+ * @param {T} [base] - e.g. { headless: true }
+ * @param {{ platform?: string, pathExists?: (path: string) => boolean, projectRoot?: string, processEnv?: Record<string, string | undefined>, browsersPath?: string, homeDir?: string, getuid?: () => number, spawn?: typeof spawnSync, realpath?: (path: string) => string, stat?: (path: string) => { uid: number, mode: number }, localContentOnly?: boolean }} [probe]
+ * @returns {T | (T & { executablePath: string })}
+ */
 export function browserLaunchOptions(base = /** @type {any} */ ({}), probe = {}) {
   const callerPicked = Boolean(base?.executablePath || base?.channel);
   if (probe.localContentOnly) {
@@ -329,15 +255,14 @@ export function browserLaunchOptions(base = /** @type {any} */ ({}), probe = {})
   }
   const found = callerPicked ? null : remotePageBrowser(probe);
   const options = found ? { ...base, executablePath: found.path } : base;
-  // Asked about the browser that will launch: Google Chrome's setuid helper
-  // can start the sandbox where the bundled Chromium cannot.
+  // Asked about the browser that will start: Chrome's helper can start the sandbox where Playwright's build cannot.
   const sandbox = Object.hasOwn(options ?? {}, 'chromiumSandbox')
     ? {}
     : { chromiumSandbox: chromiumSandboxStatus({ ...probe, executablePath: options?.executablePath, channel: options?.channel }).enabled };
   return { ...sandbox, ...options };
 }
 
-/** Test-only: drop the cached .env parse so a test can vary the data root. */
+/** For tests: read the .env again. */
 export function __resetBrowserLaunchCacheForTest() {
   __envFileCache = new Map();
 }

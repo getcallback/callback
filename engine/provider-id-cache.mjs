@@ -1,18 +1,10 @@
-// Values a provider resolves on one scan and reuses on the next — a board id
-// that only a careers-page request reveals, for example.
+// What a provider looks up in one scan and uses again in the next, such as a board id that only the careers page shows.
 //
-// Providers never touch the disk. scan.mjs opens the
-// store, hands each provider its own slice as `ctx.idCache` (get / set /
-// delete), and saves when the run ends, never under --dry-run. A run that does not open the
-// store (verify-portals, tests) passes no `ctx.idCache`, and a provider then
-// resolves the value the way it would without a cache.
+// scan.mjs opens the store, gives each provider its own part as `ctx.idCache`, and saves at the end, never with --dry-run.
+// Without `ctx.idCache` a provider looks the value up again.
 //
-// One JSON object per provider, `<dir>/<provider id>.json`. A file is read the
-// first time its provider asks for its slice. save() writes only the slices
-// this run changed: under the same cross-process lock as data/pipeline.md
-// (pipeline-lock.mjs, on the slice's own path) it reads each file again,
-// applies this run's sets and deletes on top, and replaces the file through a
-// temp file + rename, so two runs that overlap keep each other's entries.
+// One file for each provider. save() writes only what this run changed: under a lock it reads the file again and puts the
+// changes on top, so two runs at the same time keep each other's entries.
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -21,7 +13,7 @@ import { renameSyncWithRetry } from './tracker-utils.mjs';
 
 export const PROVIDER_ID_CACHE_DIR = 'data/cache/provider-ids';
 
-// Provider ids become file names, so only a plain id gets a slice.
+// The id becomes a file name.
 const SAFE_PROVIDER_ID = /^[a-z0-9][a-z0-9_-]*$/i;
 const DELETED = Symbol('deleted');
 
@@ -32,15 +24,13 @@ function readSlice(file) {
     const data = JSON.parse(readFileSync(file, 'utf8'));
     return data && typeof data === 'object' && !Array.isArray(data) ? data : {};
   } catch {
-    // An unreadable cache costs one extra lookup per key, never a failed scan.
+    // Costs one more lookup, never a failed scan.
     return {};
   }
 }
 
 /**
- * The on-disk object to merge onto. A missing file may be created. A file
- * that does not parse is left untouched: replacing it would keep only this
- * run's keys.
+ * What is on disk, to put the changes on. A file that cannot be read stays as it is: a new one would lose all other keys.
  * @param {string} file
  * @returns {Record<string, unknown>}
  */
@@ -61,9 +51,7 @@ function readSliceForSave(file) {
 }
 
 /**
- * Open the store rooted at `dir`.
- *
- * @param {string} dir - Directory holding one `<provider id>.json` per provider.
+ * @param {string} dir - Holds one `<provider id>.json` for each provider.
  * @returns {{
  *   forProvider: (providerId: string) => ({ get: (key: string) => any, set: (key: string, value: any) => void, delete: (key: string) => void } | undefined),
  *   save: () => Promise<void>,
@@ -101,13 +89,11 @@ export function openProviderIdCache(dir) {
     },
 
     async save() {
-      // A slice that fails to write does not stop the others; the first error
-      // is thrown once every changed slice has been tried.
+      // One file that fails does not stop the others. The first error is thrown at the end.
       let firstError = null;
       for (const s of slices.values()) {
         if (s.changes.size === 0) continue;
-        // Taken from this point on, the changes made while the lock is awaited
-        // stay queued for the next save().
+        // What changes while this waits for the lock is for the next save().
         const changes = new Map(s.changes);
         s.changes.clear();
         try {
@@ -118,15 +104,14 @@ export function openProviderIdCache(dir) {
               if (value === DELETED) delete merged[key];
               else merged[key] = value;
             }
-            // Keys sorted so the file diffs cleanly between runs.
+            // Sorted, so two versions are easy to compare.
             const sorted = Object.fromEntries(Object.keys(merged).sort().map((key) => [key, merged[key]]));
             const tmp = `${s.file}.${process.pid}.tmp`;
             writeFileSync(tmp, `${JSON.stringify(sorted, null, 2)}\n`, 'utf8');
             renameSyncWithRetry(tmp, s.file);
           });
         } catch (err) {
-          // Queue the unwritten changes again, unless a newer change to the
-          // same key came in meanwhile.
+          // Keep them for the next save(), unless the same key changed again meanwhile.
           for (const [key, value] of changes) if (!s.changes.has(key)) s.changes.set(key, value);
           firstError ??= err;
         }

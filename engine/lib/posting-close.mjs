@@ -1,6 +1,6 @@
 import { parseDate } from './parse-date.mjs';
 
-/** First present valid field wins. */
+/** The first one with a valid date counts. */
 const CLOSE_FIELDS = [
   'validThrough',
   'applicationDeadline',
@@ -11,15 +11,11 @@ const CLOSE_FIELDS = [
   'close_date',
 ];
 
-// The offset may be written with or without its colon ("+00:00" or "+0000");
-// PHP's DATE_ISO8601 and Java formatters write the second form.
+// PHP and Java write the offset without its colon ("+0000").
 const DATE_TIME = /^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2})(?::(\d{2})(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?$/;
 
 /**
- * A posting close date is a calendar day, or absent.
- * A date-only string stays that day. A datetime keeps its date prefix unless
- * the input has an explicit Z or numeric offset, in which case the day is the
- * UTC calendar day. No zone is guessed from the machine.
+ * The day a job closes. With a zone it is the day in UTC, without one the day as written: no zone is guessed.
  *
  * @param {unknown} value
  * @returns {string} `YYYY-MM-DD`, or `''`

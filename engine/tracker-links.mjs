@@ -1,27 +1,17 @@
 /**
- * tracker-links.mjs — Shared report-link normalization for the tracker.
- *
- * Markdown links resolve relative to the file that contains them, so a report
- * link in applications.md must be relative to wherever that tracker file lives:
- * `../reports/...` when the tracker is at `data/applications.md`, or
- * `reports/...` when it sits at the repo root.
- *
- * Report files canonically live in `<repoRoot>/reports/`, so we resolve the
- * incoming link to that absolute location regardless of how it was written
- * (root-relative `reports/...` per the TSV convention, or an already-normalized
- * `../reports/...`) and recompute the path with path.relative. Idempotent:
- * re-running never double-prefixes a link..
+ * A Markdown link starts at the file that holds it, so a report link depends on where the tracker is:
+ * `../reports/...` from data/applications.md, `reports/...` from the root.
  */
 
 import { join, relative, sep } from 'path';
 
 /**
- * Rewrite every report link in a string so its path is relative to trackerDir.
+ * Make every report link in a text relative to the folder of the tracker. A second run changes nothing.
  *
- * @param {string} reportField  Text containing one or more `[label](path)` links.
- * @param {string} trackerDir   Absolute dir of the tracker file (dirname of applications.md).
- * @param {string} repoRoot     Absolute repo root where `reports/` lives.
- * @returns {string} The same text with report links normalized.
+ * @param {string} reportField  Text with one or more `[label](path)` links.
+ * @param {string} trackerDir   Folder of the tracker file.
+ * @param {string} repoRoot     Folder that holds `reports/`.
+ * @returns {string}
  */
 export function normalizeReportLink(reportField, trackerDir, repoRoot) {
   const text = String(reportField ?? '');
@@ -33,10 +23,8 @@ export function normalizeReportLink(reportField, trackerDir, repoRoot) {
       out += text.slice(i);
       break;
     }
-    // A report filename can carry parentheses of its own, so scan to the
-    // matching ')' rather than a fixed nesting depth. Stop at a table cell
-    // boundary: whole rows reach this function, and a stray ')' in a later
-    // cell must not close an opener in this one.
+    // A file name can hold parentheses, so look for the matching one. Not past `|`: whole rows come here, and a `)` in
+    // another cell does not belong to this link.
     let depth = 1;
     let j = open + 2;
     while (j < text.length && depth > 0 && text[j] !== '|') {
@@ -45,9 +33,7 @@ export function normalizeReportLink(reportField, trackerDir, repoRoot) {
       j++;
     }
     if (depth !== 0) {
-      // Unclosed: keep the "](" as literal text and resume after it, so a
-      // later well-formed report link in the same cell is still normalized
-      // instead of being left behind with the malformed opener.
+      // Never closed: keep it as text and go on, so a good link after it is still changed.
       out += text.slice(i, open + 2);
       i = open + 2;
       continue;
@@ -55,13 +41,7 @@ export function normalizeReportLink(reportField, trackerDir, repoRoot) {
     const linkPath = text.slice(open + 2, j - 1);
     out += text.slice(i, open + 2);
     const m = linkPath.match(/^(?:\.\.\/)*(reports\/.+)$/);
-    // A `..` segment INSIDE the captured path is not a report path. `join()`
-    // resolves it, so `reports/../../secret.md` would be rewritten into
-    // `../../secret.md` -- a working link out of the tracker's folder, produced
-    // by the very function whose contract is "inside reports/". Leave the cell
-    // exactly as written instead: the text is the user's, and rewriting it is
-    // what turns a mistyped path into an escape every reader then has to defend
-    // against on its own.
+    // join() would turn `reports/../../secret.md` into a working link out of the folder, so leave it as written.
     if (!m || m[1].split('/').includes('..')) {
       out += linkPath; // not a report path — leave untouched
     } else {

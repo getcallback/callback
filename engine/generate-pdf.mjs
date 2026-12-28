@@ -1,41 +1,17 @@
 #!/usr/bin/env node
 
 /**
- * generate-pdf.mjs — HTML → PDF via Playwright
+ * Turns the HTML of a CV or a cover letter into a PDF, with headless Chromium.
  *
  * Usage:
  *   node engine/generate-pdf.mjs <input.html> <output.pdf> [--format=letter|a4] [--report=NNN] [--kind=cv|cover] [--allow-reorder] [--max-pages=N] [--strict-pages] [--skip-fact-check]
  *
- * A relative path is taken from the current directory when that location is
- * already inside the tracker workspace, and otherwise from the workspace root. `output/cv.html` then finds the file
- * whether you launch from the repo or from a checkout whose data root lives
- * elsewhere. Absolute paths stay absolute.
- *
- * --report links the generated PDF to its tracker/report number and records
- * the linkage in data/pdf-index.tsv, so the exact PDF of an application can be
- * found again.
- * Without --report a manifest row is still written, just unkeyed.
- *
- * --allow-reorder downgrades the CV section-order guard from a thrown error
- * to a console warning, for JDs where the section order was deliberately
- * tailored (e.g. Projects moved ahead of Education for a technical-heavy
- * role) rather than accidentally scrambled by an agent. Without this flag,
- * any divergence from cv.md's section order still fails generation.
- *
- * --max-pages=N sets the preferred rendered CV length (default: 2 pages).
- * The actual page count is read from the PDF Chromium produced, before anything
- * is written to the output path. An overflow never lands there: the render goes
- * to a sibling {output}.overflow.pdf draft for inspection, and the output path
- * keeps whatever it held. By default that is a warning and the process still
- * exits 0; --strict-pages turns it into a hard rejection. Either way the draft
- * is never logged as a successful render or indexed in data/pdf-index.tsv.
- *
- * --skip-fact-check prints without the voice check and the fact check, for a
- * caller that ran both. Without it, a number that cv.md does not have stops the
- * PDF. An ask-first entry of cv.md is checked with verify-cv-facts.mjs --allow-ask.
- *
- * Requires: @playwright/test (or playwright) installed.
- * Uses Chromium headless to render the HTML and produce a clean, ATS-parseable PDF.
+ * A relative path is read from the current directory when that lands in the workspace, else from the workspace root.
+ * --report           the report number for data/pdf-index.tsv; without it, taken from the file name when it has one
+ * --allow-reorder    a section order that differs from cv.md warns and does not stop the PDF
+ * --max-pages        default 2; a longer PDF goes to {output}.overflow.pdf and is not indexed
+ * --strict-pages     a longer PDF is an error, not a warning
+ * --skip-fact-check  for a caller that already ran the voice check and the fact check
  */
 
 import { resolve, dirname, relative, sep, isAbsolute, basename } from 'path';
@@ -55,65 +31,24 @@ import { stripEmptyRenderedSections } from './cv-sections-core.mjs';
 import { PAGE_CSS_SIZE, PAGE_FORMATS, normalizePageFormat, resolvePageFormat } from './lib/page-format.mjs';
 import { browserLaunchOptions } from './lib/browser-launch.mjs';
 import { unwrapPandocLine } from './lib/cv-markdown.mjs';
-// The section-title table and its folding live in engine/lib/cv-section-aliases.mjs, so
-// the cv.md checks read the same names this script renders.
 import { foldDiacritics, SECTION_ALIASES } from './lib/cv-section-aliases.mjs';
 
 const CODE_ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 const trackerPath = resolveTrackerPath(getCallbackRoot());
-// Derive the workspace root from the uncanonicalized tracker path: a
-// repo that symlinks only its data/ out (the workaround) must still resolve
-// cv.md, config/ and output/ inside the repo, not follow data/ to the symlink
-// target. resolveWorkspaceRootFor canonicalizes the derived root itself, so the
-// spelling the rest of the module compares against stays canonical as before.
+// Built from the tracker path as written: a repo whose data/ is a symlink must still find cv.md, config/ and output/ in the repo.
 const workspaceRoot = resolveWorkspaceRootFor(getCallbackRoot());
 const PDF_PAGE_MARGIN = '0.6in';
 
-/**
- * The profile a render reads. An explicit root is the workspace the caller
- * named, so the environment does not redirect it. Otherwise CALLBACK_PROFILE
- * names the file outright, and without it the profile sits in the workspace
- * (which CALLBACK_TRACKER can move off the data root).
- */
+/** The profile a render reads: the root the caller named, else CALLBACK_PROFILE, else the workspace (which CALLBACK_TRACKER can move). */
 function workspaceProfilePath(explicitRoot) {
   if (explicitRoot) return getProfilePath(explicitRoot);
   return hasProfileOverride() ? getProfilePath() : getProfilePath(workspaceRoot);
 }
 
-// Canonical tracker workspace: realpath so a symlinked ancestor (e.g. macOS
-// /var -> /private/var) is compared like-for-like by assertInsideWorkspace.
-// When CALLBACK_TRACKER points at another workspace, that workspace—not the
-// installed script directory—is the safe boundary for input and output.
-//
-// Derived at USE time, not frozen at import (root-caused occurrence 6):
-// the root reads CALLBACK_TRACKER, and a sibling test that legitimately sets
-// that variable for its own fixture — and correctly restores it afterwards —
-// still poisoned this module for the whole process if the import happened to
-// land inside that window. A `const` cannot un-read an env var, so the guard
-// then compared perfectly valid repo paths against another test's temp dir and
-// refused to write, intermittently and only under the full suite. Memoized on
-// the variable's own value: same cost as the const while nothing changes, and
-// self-correcting the moment it does. Same defect class as an earlier change.
+// The workspace is the safe boundary for input and output, and it is derived at each use:
+// the environment and the .callback-data marker can change after import. Only realpathSync() is cached.
 let __rootCache = { key: null, root: null, canonical: null };
 function refreshRootCache() {
-  // Derive the root on EVERY call and key the cache on the resolved value.
-  //
-  // The root can move three ways: CALLBACK_TRACKER, CALLBACK_ROOT /
-  // CALLBACK_DATA_DIR, and the .callback-data marker file. Keying on the
-  // environment alone misses the marker, which is a file on disk and can change
-  // while the environment does not, so the cache would keep serving a stale
-  // workspace. The resolved root is the one value that captures all three, and
-  // what is memoised is only realpathSync(), the syscall worth avoiding.
-  //
-  // getCallbackRoot(), not CODE_ROOT: the data root is the env vars, then a
-  // .callback-data marker, then the repo, and only the last of those is the
-  // script's own directory. With the user layer outside the checkout this
-  // derived the workspace from the CODE directory, so every path under the
-  // real data root read as an escape and the PDF was refused. Line 49
-  // already used getCallbackRoot(), so the two disagreed inside one module.
-  //
-  // Same derivation as the import-time const: resolveWorkspaceRootFor works
-  // from the uncanonicalized tracker so a symlinked data/ stays in the repo.
   const root = resolveWorkspaceRootFor(getCallbackRoot());
   if (__rootCache.key !== root) {
     __rootCache = { key: root, root, canonical: realpathSync(root) };
@@ -121,28 +56,17 @@ function refreshRootCache() {
   return __rootCache;
 }
 
-// Two accessors on purpose, so each call site keeps the exact semantics it had:
-// the containment guard compares canonical forms (a symlinked ancestor must not
-// read as an escape), while the manifest/output helpers work in the lexical form
-// the rest of the module and its callers use.
+// The guard compares real paths, so a symlinked parent (/var on macOS) is no escape. The manifest uses the path as written.
 function currentWorkspaceRoot() { return refreshRootCache().root; }
 function canonicalWorkspaceRoot() { return refreshRootCache().canonical; }
 
 /**
- * Assert that an already-resolved absolute path stays inside the tracker workspace,
- * resolving symlinks first.
+ * Throw unless an absolute path is inside the workspace once symlinks are resolved.
+ * A path that does not exist yet is judged by its nearest existing parent.
  *
- * A lexical relative(workspaceRoot, p) check accepts a path that stays lexically
- * inside the repo but whose ancestor is a symlink escaping it. This canonicalizes
- * p through realpath — the path itself when it exists, otherwise its nearest
- * existing ancestor with the not-yet-created tail re-appended (the output PDF and
- * its directory may not exist yet) — then checks containment against the
- * realpathed workspace root (mirrors canonicalizeTrackerPath in tracker-utils.mjs).
- *
- * @param {string} absPath - Already-resolved absolute candidate path.
+ * @param {string} absPath
  * @param {string} label - 'input' | 'output', used in the thrown message.
  * @returns {string} absPath unchanged when contained.
- * @throws {Error} when the canonical path escapes the tracker workspace.
  */
 function assertInsideWorkspace(absPath, label) {
   let probe = absPath;
@@ -157,12 +81,7 @@ function assertInsideWorkspace(absPath, label) {
   try {
     canonical = existsSync(probe) ? resolve(realpathSync(probe), ...tail) : absPath;
   } catch (err) {
-    // Canonicalization failed (realpath raced away, permission error): containment
-    // is unprovable, so fail closed rather than fall back to a lexical form that a
-    // symlinked ancestor could slip past. Named as its own failure, not as an
-    // escape: an intermittent CI-only hit of this guard was undiagnosable
-    // while both branches threw the same message — "escapes" points a reader at
-    // the path, when the actual event was realpath failing underneath it.
+    // Containment cannot be proved, so refuse. The message differs from an escape: here realpath failed, not the path.
     throw new Error(
       `${label} could not be canonicalized against the tracker workspace`
       + ` (${/** @type {any} */ (err)?.code || 'realpath failed'} on ${probe}): ${absPath}`,
@@ -171,10 +90,7 @@ function assertInsideWorkspace(absPath, label) {
   const workspace = canonicalWorkspaceRoot();
   const rel = relative(workspace, canonical);
   if (rel === '' || rel.startsWith('..') || isAbsolute(rel)) {
-    // An intermittent macOS-CI-only hit of this branch happens on paths
-    // that are lexically inside the sandbox, and canonicalization SUCCEEDS
-    // before it. Print both sides so the next occurrence names the disagreeing
-    // ancestor outright instead of asking a reader to reconstruct it.
+    // Both sides are in the message, so that a reader sees which parent folder differs.
     throw new Error(
       `${label} escapes the tracker workspace: ${absPath}`
       + ` (workspaceRoot=${workspace} canonical=${canonical} rel=${rel})`,
@@ -184,15 +100,8 @@ function assertInsideWorkspace(absPath, label) {
 }
 
 /**
- * Resolve one single-file input or output argument.
- *
- * A relative path that already lands inside the workspace keeps the current
- * directory, so launching from the repo is unchanged. A relative path that
- * would land outside is read from the workspace root instead. That is the
- * split-layout case: the shell is in the checkout, CALLBACK_ROOT points at
- * the data directory, and `output/cv.html` means the workspace file. An
- * absolute path is unchanged. The containment guard below still runs on the
- * result, so a `..` segment cannot escape.
+ * An input or output argument as an absolute path: from the current directory when that lands
+ * in the workspace, else from the workspace root (the data folder can be outside the checkout).
  *
  * @param {string} p
  * @returns {string}
@@ -208,15 +117,13 @@ function resolvePdfCliPath(p) {
   }
 }
 
-// Ensure output directory exists (fresh setup)
 mkdirSync(resolve(workspaceRoot, 'output'), { recursive: true });
 
 /**
- * Say what normalizeTextForATS() rewrote, so a changed character in a document
- * going to an employer is never a silent one.
+ * Say what normalizeTextForATS() rewrote, so that no character changes in silence.
  *
  * @param {Record<string, number>} replacements - Count per kind of rewrite.
- * @param {(line: string) => void} [print] - Where the line goes.
+ * @param {(line: string) => void} [print]
  * @returns {void}
  */
 function reportAtsReplacements(replacements, print = console.log) {
@@ -227,35 +134,20 @@ function reportAtsReplacements(replacements, print = console.log) {
 }
 
 /**
- * Normalize text for ATS compatibility by converting problematic Unicode.
+ * Replace the characters that ATS parsers garble (long dashes, curly quotes, zero-width characters,
+ * no-break spaces) in body text only, never in CSS, scripts, attributes or URLs.
  *
- * ATS parsers and legacy systems often fail on em-dashes, smart quotes,
- * zero-width characters, and non-breaking spaces. These cause mojibake,
- * parsing errors, or display issues. See issue #1.
- *
- * Only touches body text — preserves CSS, JS, tag attributes, and URLs.
- * Returns { html, replacements } so the caller can log what was changed.
- *
- * In body text it also keeps each hyphenated word on one line.
- * Chromium may break a line after a hard hyphen, and no CSS turns that off,
- * so "go-to-market" lands in the PDF text layer as "go-" and "to-market" on
- * separate lines: some extractors join the halves without the hyphen, others
- * keep the line break, and either way the term an ATS matches on is gone. A
- * white-space:nowrap span changes the line breaking only, never the text.
- * The span covers the whole whitespace-delimited run ("30-40%", "$1-2M"), so
- * its edges sit where the text already breaks: the fact gate turns tags into
- * spaces, and a span around "30-40" alone would read as "40 %". CJK text has
- * no spaces, so a run there is a whole clause: only the hyphenated Latin word
- * inside it is wrapped, and CJK characters, which may break anywhere, never
- * count as part of one.
+ * Each hyphenated word also gets a nowrap span: Chromium breaks a line after a hyphen, and then
+ * "go-to-market" is two words in the text layer of the PDF. The span covers the whole run
+ * ("30-40%"), because the fact gate turns tags into spaces and would read "40 %".
+ * CJK text has no spaces, so there only the Latin word is wrapped.
  */
 const WORD_CHAR = String.raw`[[\p{L}\p{N}]--[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Hangul}]]`;
 const HYPHENATED_WORD_SOURCE = String.raw`(?<![${WORD_CHAR}\-])${WORD_CHAR}+(?:-${WORD_CHAR}+)+(?![${WORD_CHAR}\-])`;
 const HYPHENATED_WORD = new RegExp(HYPHENATED_WORD_SOURCE, 'v');
 const HYPHENATED_WORDS = new RegExp(HYPHENATED_WORD_SOURCE, 'gv');
 const CJK = /[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Hangul}]/u;
-// Longer runs (an identifier, a pasted slug) stay breakable rather than risk
-// overflowing a narrow column.
+// A longer run (an identifier, a slug) may break, so it cannot overflow a narrow column.
 const HYPHENATED_RUN_MAX = 40;
 // [label](https://…). The URL may hold one level of balanced parentheses, as DOIs do.
 const MARKDOWN_LINK = /\[([^\[\]\n]+)\]\((https?:\/\/(?:[^\s()<>"'\u0000]|\([^\s()<>"'\u0000]*\))+)\)/gi;
@@ -274,18 +166,13 @@ function normalizeTextForATS(html) {
     }
   );
 
-  // The nowrap span is markup, so it must not land where text is plain
-  // (<title>, <textarea>, <option>, the raw-text elements) or foreign
-  // (<svg>, <math>).
+  // The nowrap span is markup, so it must stay out of elements that hold plain text or foreign content.
   let plainUntil = null;
   // Links cannot nest, so a Markdown link inside an <a> stays literal.
   let inLink = false;
   const text = (t) => (plainUntil ? sanitizeText(t) : keepHyphenatedWordsWhole(sanitizeText(t)));
-  // A real tag ends at the first `>` outside a quoted attribute value, so a
-  // `title="a > b"` is not split into a tag and a run of "text". A quote
-  // opens a value only right after `=` (`title=don't` is unquoted), and
-  // comments and declarations are matched whole first. Each alternative
-  // starts differently, so a tag left open never backtracks.
+  // A `>` inside a quoted attribute value does not end the tag, and a quote opens a value only right after `=`.
+  // Each alternative starts differently, so an unclosed tag never backtracks.
   const TAG = /<!--[\s\S]*?-->|<![^>]*>|<\/?[A-Za-z](?:[^>=]|=\s*"[^"]*"|=\s*'[^']*'|=(?!\s*["']))*>/y;
   let out = '';
   let i = 0;
@@ -298,8 +185,7 @@ function normalizeTextForATS(html) {
     if (gt === -1) { out += masked.slice(lt); break; }
     const tag = masked.slice(lt, gt + 1);
     const name = /^<\/?([A-Za-z][\w:-]*)/.exec(tag)?.[1].toLowerCase();
-    // An <option> holds only text and its end tag is optional, so any tag
-    // after it closes it.
+    // The end tag of an <option> is optional, so any tag closes it.
     if (plainUntil && (plainUntil === 'option' || (tag[1] === '/' && name === plainUntil))) plainUntil = null;
     if (!plainUntil && tag[1] !== '/' && !tag.endsWith('/>') && /^(?:title|textarea|option|svg|math|xmp|plaintext|noembed|noframes|iframe|noscript)$/.test(name || '')) {
       plainUntil = name;
@@ -315,9 +201,7 @@ function normalizeTextForATS(html) {
   function sanitizeText(text) {
     if (!text) return text;
     let t = text;
-    // Markdown links. The builder has already escaped the text, so the URL
-    // cannot close the attribute, and only http(s) matches. The opening tag is
-    // masked, as a <style> block is, so no rule below rewrites the URL.
+    // The text is already escaped, so the URL cannot close the attribute. The tag is masked, so no rule below rewrites the URL.
     if (!plainUntil && !inLink) {
       t = t.replace(MARKDOWN_LINK, (_, label, url) => {
         bump('markdown-link', 1);
@@ -332,38 +216,30 @@ function normalizeTextForATS(html) {
     t = t.replace(/\u2026/g, () => { bump('ellipsis', 1); return '...'; });
     t = t.replace(/[\u200B\u200C\u200D\u2060\uFEFF]/g, () => { bump('zero-width', 1); return ''; });
     t = t.replace(/\u00A0/g, () => { bump('nbsp', 1); return ' '; });
-    // Arrows often stripped by PDF text extractors \u2014 replace with ASCII for ATS safety.
-    // Consume surrounding whitespace to avoid double-spacing in output.
+    // PDF text extractors often drop arrows.
     t = t.replace(/\s*\u2192\s*/g, () => { bump('right-arrow', 1); return ' to '; });
     t = t.replace(/\s*\u2190\s*/g, () => { bump('left-arrow', 1); return ' from '; });
     t = t.replace(/\s*[\u2191\u2193]\s*/g, () => { bump('vert-arrow', 1); return ' '; });
-    // Middle dot and bullet glyphs garble in some extractors \u2014 replace with pipe.
-    // Catalan l·l is a letter pair inside a word (intel·ligència), not a separator.
+    // Some extractors garble dots and bullets. The dot in Catalan l·l (intel·ligència) is part of the word.
     t = t.replace(/\s*\u00B7\s*/g, (m, at, all) => {
       if (m === '\u00B7' && /[lL]/.test(all[at - 1] ?? '') && /[lL]/.test(all[at + 1] ?? '')) return m;
       bump('middot', 1);
       return ' | ';
     });
     t = t.replace(/\s*\u2022\s*/g, () => { bump('bullet', 1); return ' | '; });
-    // Currency symbols sometimes stripped by font-subsetted PDFs \u2014 spell out
-    // the unambiguous ones. \u00A5 is intentionally NOT converted: it maps to both
-    // Japanese Yen (JPY) and Chinese Yuan (CNY), so any spelled-out code would be
-    // wrong for half of users \u2014 better to leave the glyph than emit bad data.
+    // Fonts in a PDF can lose currency signs. \u00A5 stays: it means both JPY and CNY.
     t = t.replace(/\u20AC/g, () => { bump('euro', 1); return 'EUR '; });
     t = t.replace(/\u00A3/g, () => { bump('pound', 1); return 'GBP '; });
-    // Markdown bold from tailored CV builders (SUMMARY_TEXT uses **…**).
+    // The CV builder leaves **bold** in SUMMARY_TEXT.
     t = t.replace(/\*\*([^*]+?)\*\*/g, (_, inner) => {
       bump('markdown-bold', 1);
       return `<strong>${inner}</strong>`;
     });
-    // Markdown italic, as cv.md writes titles (_Game Title_). Both underscores
-    // must sit on a word boundary, and a path separator is not one, so
-    // snake_case, a_b and docs/_draft_/cv.md stay literal. Text-only elements
-    // (<title>, <textarea>, ...) would show <em> as literal text, so skip them.
+    // _Italic_ needs a word boundary at both ends, so snake_case and docs/_draft_/cv.md stay literal.
+    // Text-only elements would show the tag.
     if (!plainUntil) {
       t = t.replace(/(?<![\p{L}\p{N}_/\\])_(?=[^_\s])([^_\n]*?[^_\s])_(?![\p{L}\p{N}_/\\])/gu, (match, inner, at, whole) => {
-        // Underscores inside an email address are the address. Underscores
-        // around the whole address enclose its @, and are italics.
+        // Underscores inside an email address belong to it; around the whole address they are italics.
         const word = /\S*$/.exec(whole.slice(0, at))[0] + /^\S*/.exec(whole.slice(at))[0];
         if (word.includes('@') && !inner.includes('@')) return match;
         bump('markdown-italic', 1);
@@ -379,8 +255,7 @@ function normalizeTextForATS(html) {
       bump('hyphen-nowrap', 1);
       return `<span style="white-space:nowrap">${s}</span>`;
     };
-    // sanitizeText may have inserted <strong> markup, and a masked <script> or
-    // <style> is a placeholder token; only wrap the text runs between them.
+    // Wrap only the text between tags and masked blocks.
     return text.split(/(<[^>]*>|\u0000MASK\d+\u0000)/).map((part, n) => (n % 2 ? part : part.replace(/\S+/g, (run) => {
       if (!HYPHENATED_WORD.test(run)) return run;
       if (CJK.test(run)) return run.replace(HYPHENATED_WORDS, (w) => (w.length > HYPHENATED_RUN_MAX ? w : wrap(w)));
@@ -399,7 +274,7 @@ function normalizeSectionTitle(text) {
     .replace(/\s+/g, ' ')
     .trim()
     .toLowerCase();
-  // `## Summary:` and `## 技能：` title the same section as `## Summary`.
+  // `## Summary:` and `## 技能：` name the same section as `## Summary`.
   while (title.endsWith(':') || title.endsWith('\uFF1A')) title = title.slice(0, -1).trimEnd();
   return title;
 }
@@ -422,16 +297,11 @@ function extractRenderedSectionOrder(html) {
   return sections;
 }
 
-// A heading's trailing Pandoc attribute block (`{#education .unnumbered}`,
-// `{-}`): each attribute is an `#id`, a `.class`, `-` or a `key=value`. A title
-// that ends in literal braces (`Tools {C++, Python}`) keeps them.
+// The attribute block Pandoc puts after a heading (`{#education .unnumbered}`, `{-}`). A title that ends in `{C++, Python}` keeps its braces.
 const PANDOC_ATTRIBUTES_RE = /\{(?:\s*(?:[#.][^\s{}"=]+|-|[^\s{}"=#.-][^\s{}"=]*=(?:"[^"]*"|[^\s{}"]+))(?=[\s}]))+\s*\}\s*$/;
 
-// A cv.md heading's level and title. The `#` prefix is read from the line as
-// written, so a body span that wraps it (`[## Honors]{.smallcaps}`) stays body
-// text. In the title, Pandoc's `[Education]{.smallcaps}` span, its hard-break
-// backslash and a trailing `{#education}` attribute block are markup, not part
-// of the title.
+// The level and title of a cv.md heading. The `#` must start the line as written, so `[## Honors]{.smallcaps}` is body text.
+// Pandoc markup in the title is taken out.
 function sourceHeading(line) {
   const heading = String(line).match(/^\s{0,3}(#{1,6})\s+(.+?)\s*#*\s*$/);
   if (!heading) return null;
@@ -452,22 +322,7 @@ function extractSourceSectionOrder(markdown) {
   return sections;
 }
 
-/**
- * The canonical order of the sections of a tailored CV — Header, Professional Summary, Core
- * Competencies, Work Experience, Projects, Education & Certifications,
- * Skills — mapped through sectionKey()/SECTION_ALIASES the same way a
- * rendered heading or a cv.md heading is. "Education & Certifications" is
- * that document's own heading text and already folds to 'education' via the
- * alias table (line above: `['education & certifications', 'education']`),
- * so no separate normalization is needed for it. `certifications`, `awards`
- * and `interests` are not in that list — they are optional
- * sections the shipped template (templates/cv-template.html) renders between
- * Education and Skills — so they are included here in that template's own
- * position to keep a real generated CV (which renders Education and
- * Certifications as separate section-title elements) fully comparable
- * against this order rather than only against the six pdf.md names it
- * explicitly lists..
- */
+/** The section order of a tailored CV, by key, in the order of templates/cv-template.html. */
 const CANONICAL_TAILORED_ORDER = [
   'summary', 'competencies', 'experience', 'projects',
   'education', 'certifications', 'awards', 'interests', 'skills',
@@ -476,12 +331,7 @@ const CANONICAL_TAILORED_POSITIONS = new Map(
   CANONICAL_TAILORED_ORDER.map((key, index) => [key, index]),
 );
 
-/**
- * First index in `comparableSections` whose key sits earlier in `positions`
- * than the section right before it — i.e. the first place the rendered order
- * violates the relative order `positions` encodes. -1 if no such index exists
- * (the rendered order is consistent with `positions`).
- */
+/** Index of the first section that comes before its predecessor in `positions`, or -1. */
 function findOrderDivergence(comparableSections, positions) {
   for (let i = 1; i < comparableSections.length; i++) {
     const previous = comparableSections[i - 1];
@@ -492,21 +342,12 @@ function findOrderDivergence(comparableSections, positions) {
 }
 
 /**
+ * Throw when the sections of a CV follow neither the order of cv.md nor the canonical tailored order.
+ * Both are accepted, because a tailored CV moves Education after Experience and Projects.
+ *
  * @param {string} html
  * @param {string} cvMarkdown
- * @param {{ allowReorder?: boolean }} [options] - `allowReorder` downgrades a
- *   detected divergence from a thrown error to a console warning, for JDs
- *   where the section order was deliberately tailored (e.g. Projects moved
- *   ahead of Education for a technical-heavy role) rather than accidentally
- *   scrambled by an agent..
- *
- *   A rendered order is accepted whenever it preserves the relative order of
- *   EITHER cv.md's own headings OR the canonical tailoring order
- *   above — the documented default workflow always moves Education after
- *   Experience/Projects, which diverges from a typical cv.md on every
- *   standard-compliant generation, so cv.md's order alone cannot be the only
- *   accepted target without making `allowReorder` mandatory rather than an
- *   opt-in for genuine edge cases..
+ * @param {{ allowReorder?: boolean }} [options] - `allowReorder` warns and does not throw.
  */
 export function validateCvSectionOrder(html, cvMarkdown, { allowReorder = false } = {}) {
   const rendered = extractRenderedSectionOrder(html);
@@ -519,9 +360,6 @@ export function validateCvSectionOrder(html, cvMarkdown, { allowReorder = false 
 
   if (findOrderDivergence(renderedComparable, sourcePositions) === -1) return;
 
-  // Diverges from cv.md — but that alone is not damning: it is also what every
-  // CV tailored in the canonical order looks like. Only treat it
-  // as a real problem if it ALSO fails to match that canonical order.
   const canonicalComparable = rendered.filter(section => CANONICAL_TAILORED_POSITIONS.has(section.key));
   if (canonicalComparable.length >= 2
       && findOrderDivergence(canonicalComparable, CANONICAL_TAILORED_POSITIONS) === -1) {
@@ -554,11 +392,8 @@ function normalizeForComparison(text) {
 }
 
 /**
- * Excerpts of two normalized section bodies around the first place they differ,
- * so a locked-section failure shows what changed rather than an entire section.
- * A whole Experience section runs to thousands of characters, which the web UI
- * would cut off before the changed text. Equal-length windows of `context`
- * characters either side of the divergence; an ellipsis marks each cut end.
+ * Two excerpts around the first difference, `context` characters to each side.
+ * A whole section would be too long: the web app would cut it off before the change.
  * @param {string} expected
  * @param {string} found
  * @param {number} [context]
@@ -577,11 +412,10 @@ export function lockedSectionExcerpts(expected, found, context = 80) {
 }
 
 /**
- * Validate that sections marked as locked in config/profile.yml are identical
- * (ignoring formatting) between the source cv.md and the rendered HTML.
- * @param {string} html 
- * @param {string} cvMarkdown 
- * @param {string[]} lockedKeys 
+ * Throw when a section that config/profile.yml locks differs, formatting aside, from the one in cv.md.
+ * @param {string} html
+ * @param {string} cvMarkdown
+ * @param {string[]} lockedKeys
  */
 export function validateLockedSections(html, cvMarkdown, lockedKeys) {
   if (!lockedKeys || lockedKeys.length === 0) return;
@@ -601,10 +435,8 @@ export function validateLockedSections(html, cvMarkdown, lockedKeys) {
     renderedMap.set(lastKey, html.substring(lastIndex));
   }
 
-  // Each heading's section runs to the next heading of the same or a higher
-  // level, measured from that heading itself: a cv.md that opens with a
-  // `# Name` title must not swallow the `##` sections below it. When two
-  // headings fold to the same key, the shallower (then the first) one wins.
+  // A section runs to the next heading of its own level or higher, so a `# Name` title does not swallow
+  // the `##` sections below it. For two headings with the same key the higher level wins, then the first.
   const sourceLines = cvMarkdown.split(/\r?\n/);
   const headings = [];
   sourceLines.forEach((line, index) => {
@@ -617,7 +449,7 @@ export function validateLockedSections(html, cvMarkdown, lockedKeys) {
     if (sourceLevels.has(heading.key) && sourceLevels.get(heading.key) <= heading.level) return;
     const next = headings.slice(i + 1).find(other => other.level <= heading.level);
     const end = next ? next.index : sourceLines.length;
-    // A Pandoc span in the body is compared as the text the CV shows.
+    // The CV shows a Pandoc span as plain text.
     const body = sourceLines.slice(heading.index + 1, end).map(unwrapPandocLine);
     sourceMap.set(heading.key, body.length ? body.join('\n') + '\n' : '');
     sourceLevels.set(heading.key, heading.level);
@@ -639,27 +471,17 @@ export function validateLockedSections(html, cvMarkdown, lockedKeys) {
   }
 }
 
-/**
- * Every canonical section key the alias table can produce, in template order.
- * Derived from the table rather than restated so the two cannot drift.
- */
+/** Every section key the alias table can give, in template order. */
 export const CV_SECTION_KEYS = [...new Set(SECTION_ALIASES.values())];
 
-// The all-caps comments the templates use to delimit sections, matched exactly
-// as cv-sections-core.mjs matches them when stripping empty sections.
+// The comments that mark the sections in a template. Keep in step with cv-sections-core.mjs.
 const SECTION_MARKER_RE = /<!--\s+[A-Z][A-Z ]*-->/g;
 const SECTION_TITLE_RE = /class=["'][^"']*\bsection-title\b[^"']*["'][^>]*>([\s\S]*?)<\/[^>]+>/gi;
 
 const DISPLAY_TITLE_MAX = 60;
 
 /**
- * A rendered section title, made safe to quote back in a console warning.
- *
- * The title comes out of the CV, and a warning goes to a terminal or a log, so
- * it is untrusted output rather than untrusted input: C0/C1 controls are
- * dropped (an ANSI escape here would let a CV repaint the operator's console or
- * forge a line of output), and the result is truncated, since nothing stops a
- * heading being thousands of characters long.
+ * A section title made safe for a console warning: no control characters, at most 60 characters.
  *
  * @param {string} raw - Inner markup of the title element.
  * @returns {string}
@@ -667,21 +489,13 @@ const DISPLAY_TITLE_MAX = 60;
 function displayTitle(raw) {
   const text = raw
     .replace(/<[^>]+>/g, ' ')
-    // C0/C1 controls, then the bidi overrides and isolates. Both let text
-    // rewrite a terminal line rather than merely occupy it: an escape repaints
-    // it, and U+202E reverses what follows, so a title can appear to be output
-    // the tool produced. Stripped rather than escaped — a section heading has
-    // no legitimate use for either.
+    // Control characters and direction overrides can make a terminal line show text that the tool never printed.
     .replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ')
     .replace(/[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '')
     .replace(/\s+/g, ' ')
     .trim();
 
-  // Truncate by code point, not UTF-16 unit, so the cap cannot end on half a
-  // surrogate pair; then step back off any trailing combining marks so it
-  // cannot end on a mark whose base character was just removed. Marks *within*
-  // the cap are left alone — they are ordinary in many scripts, and the length
-  // bound is what keeps a stacked run from running away.
+  // Cut by code point, so no surrogate pair is split, and never end on a combining mark that lost its letter.
   const points = [...text];
   if (points.length <= DISPLAY_TITLE_MAX) return text;
   const kept = points.slice(0, DISPLAY_TITLE_MAX - 1);
@@ -690,8 +504,7 @@ function displayTitle(raw) {
 }
 
 /**
- * The text of the first real section title in html[start, end), skipping any
- * that sits in raw text (a heading quoted inside a script names nothing).
+ * The first section title in html[start, end) that is not inside raw text, such as a script.
  *
  * @param {string} html
  * @param {number} start
@@ -700,10 +513,7 @@ function displayTitle(raw) {
  * @returns {string|null}
  */
 function findSectionTitle(html, start, end, inert) {
-  // Matched against the slice, not the whole document: a marker with no title
-  // under it would otherwise send the engine looking as far as the next title
-  // anywhere in the file, which is quadratic across many markers. The slices
-  // partition the document, so this is linear overall.
+  // Search the slice only: a search of the whole document from each marker is quadratic.
   const within = html.slice(start, end);
   SECTION_TITLE_RE.lastIndex = 0;
   let match;
@@ -713,30 +523,21 @@ function findSectionTitle(html, start, end, inert) {
   return null;
 }
 
-// Elements that never have a closing tag, so they must not open a nesting level.
+// Elements without a closing tag open no nesting level.
 const VOID_ELEMENTS = new Set([
   'area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input',
   'link', 'meta', 'param', 'source', 'track', 'wbr',
 ]);
 
-// Elements whose content is text, not markup. `<style>.x { content: "</div>" }`
-// closes nothing, and counting that as a close tag would end a section early.
-// The legacy entries (xmp, plaintext, noembed, noframes) and iframe are here
-// because a parser does not build elements from their contents either; leaving
-// one out means markup-shaped text inside it is mistaken for structure.
+// Elements whose content is text for a parser: `<style>.x { content: "</div>" }` closes nothing.
 const RAW_TEXT_ELEMENTS = new Set([
   'script', 'style', 'textarea', 'title',
   'xmp', 'plaintext', 'iframe', 'noembed', 'noframes',
 ]);
 
 /**
- * Index of the `>` that ends the tag opening at `from`, or -1.
- *
- * Quote-aware, because `>` is legal inside an attribute value:
- * `<span data-x="> <div>">` is one tag, not a tag plus a stray `<div>`. Reading
- * it as the latter miscounts the depth — and since a forged count can be made
- * to balance, it would let a section pass validation and then be moved into
- * markup it does not belong to.
+ * Index of the `>` that ends the tag at `from`, or -1. A `>` inside a quoted attribute value does not count:
+ * else a crafted value could make an unbalanced section look balanced.
  *
  * @param {string} html
  * @param {number} from - Index of the `<`.
@@ -758,13 +559,8 @@ function tagEnd(html, from) {
 }
 
 /**
- * Ranges of html holding raw text rather than markup — the contents of
- * `<script>`, `<style>`, `<textarea>` and `<title>`.
- *
- * Needed from the start of the document, not from a section: a marker comment
- * quoted inside a script string (`const fixture = '<!-- SKILLS -->…'`) is text,
- * but a search that begins at that marker has no way to know it. Treating it as
- * a section would move part of a script body around the document.
+ * Ranges of html that hold raw text, not markup. Scanned from the start of the document,
+ * because a marker quoted inside a script looks like a real one from there on.
  *
  * @param {string} html
  * @returns {[number, number][]}
@@ -789,12 +585,11 @@ function rawTextRanges(html) {
     index = close + 1;
     if (inner.startsWith('/')) continue;
 
-    // No self-closing check: `<script/>` opens raw text, it does not stand alone.
+    // `<script/>` opens raw text too: the slash means nothing in HTML.
     const name = /^([a-zA-Z][\w:-]*)/.exec(inner);
     if (!name || !RAW_TEXT_ELEMENTS.has(name[1].toLowerCase())) continue;
 
-    // <plaintext> has no end tag at all: everything after it is text to the end
-    // of the document, so a literal `</plaintext>` closes nothing.
+    // <plaintext> has no end tag: all that follows is text.
     if (name[1].toLowerCase() === 'plaintext') {
       ranges.push([index, html.length]);
       break;
@@ -811,10 +606,7 @@ function rawTextRanges(html) {
 }
 
 /**
- * Whether `position` falls inside one of the ranges, which are ascending and
- * disjoint by construction. Binary search rather than a scan: this is asked
- * once per marker and once per candidate title, and a linear answer makes the
- * pair quadratic on a document with many of both.
+ * Whether `position` is in one of the ranges (sorted, no overlap). A binary search, because it runs for each marker and title.
  *
  * @param {[number, number][]} ranges
  * @param {number} position
@@ -833,21 +625,14 @@ function isInRanges(ranges, position) {
 }
 
 /**
- * Walk html[from, to) and report what it does to the nesting depth.
- *
- * A forward scan built on indexOf rather than a regex tokenizer: a pattern like
- * `<!--[\s\S]*?-->` restarts its search from every `<!--`, which is quadratic on
- * a run of unterminated comments (measured 728ms for 32k of them) and
- * exponential when nested inside a repetition. Every step here consumes input.
+ * What html[from, to) does to the nesting depth. Built on indexOf, because a regex for comments
+ * is quadratic on a run of unclosed ones.
  *
  * @param {string} html
  * @param {number} from
  * @param {number} to
- * @returns {{depth: number, exitAt: number}|null} `depth` is the net change at
- *   `to`; `exitAt` is where a close tag first tried to rise above the starting
- *   level, or -1. null means the markup could not be read at all (an
- *   unterminated comment, tag or raw-text element), which callers treat as
- *   "do not touch this".
+ * @returns {{depth: number, exitAt: number}|null} `depth` is the net change; `exitAt` is where a close tag
+ *   first went above the start level, or -1. null: the markup cannot be read, so do not move it.
  */
 function scanNesting(html, from, to) {
   let index = from;
@@ -880,13 +665,8 @@ function scanNesting(html, from, to) {
     if (!name) continue; // <!DOCTYPE …>, <?xml …>, or a stray '<'
     const tag = name[1].toLowerCase();
 
-    // Checked before the self-closing branch: trailing-slash syntax has no
-    // effect on an HTML element, so `<script/>` opens raw text rather than
-    // standing alone, and treating it as self-closing would read the script
-    // body as markup.
+    // Before the self-closing branch: `<script/>` opens raw text.
     if (RAW_TEXT_ELEMENTS.has(tag)) {
-      // <plaintext> never ends, so a slice containing one cannot be read as
-      // markup at all — refuse rather than guess where it stops.
       if (tag === 'plaintext') return null;
       const closeTag = new RegExp(`</${tag}\\s*>`, 'gi');
       closeTag.lastIndex = index;
@@ -905,8 +685,7 @@ function scanNesting(html, from, to) {
 }
 
 /**
- * True when html[from, to) is only whitespace, comments and closing tags —
- * the shape of a document tail (`</div></body></html>`) and of nothing else.
+ * True when only whitespace, comments and closing tags follow, as at the end of a document.
  *
  * @param {string} html
  * @param {number} from
@@ -937,50 +716,22 @@ function isStructuralTail(html, from) {
 }
 
 /**
- * Locate each CV section in a rendered document as a [start, end) slice.
+ * Find each CV section as a [start, end) slice, from its marker comment to the next one.
  *
- * A section runs from its marker comment to the next one — the extent comes
- * from the markers, never from matching tags. That matters more than it looks:
- * when extent is derived by pairing tags, any markup the scanner reads wrongly
- * yields a *plausible but wrong* extent, and moving it truncates the CV. Here a
- * misread can only make a section fail the balance check below, and a section
- * that fails is left alone. Mistakes cost the feature, not the document.
- *
- * It also means a section is whatever sits between two markers, so a template
- * that marks sections with a bare heading —
- *
- *   <!-- EDUCATION -->
- *   <h2 class="section-title">Education</h2>
- *   <div class="edu-item">BSc</div>
- *
- * — moves its heading and body together, rather than being refused.
- *
- * Each slice must be balanced: as many elements closed as opened, never rising
- * above the level it started at. That single check does double duty. It rejects
- * a slice that would leave markup unclosed, and it establishes that every
- * accepted section sits at the same nesting level as its neighbours, so filling
- * one section's place with another cannot move it into a container of its own
- * (`<div class="education-layout"><!-- EDUCATION -->…</div>` fails, because its
- * slice closes a div it never opened).
- *
- * Identity comes from the rendered section title, resolved through the same
- * alias table validateCvSectionOrder() uses, so the reorder and the guard
- * cannot disagree about what a section is. A marker with no `.section-title`
- * under it (`<!-- HEADER -->`) is not a section — which is also what leaves a
- * cover letter untouched.
+ * The markers set the extent, not the tags: a misread tag can then only fail the balance check,
+ * and a section that fails stays where it is. Each slice must close all it opens and never rise above
+ * its start level, so any two sections can change places. The name comes from the rendered title,
+ * so a marker without one (`<!-- HEADER -->`, a cover letter) is no section.
  *
  * @param {string} html
  * @returns {{
  *   blocks: {key: string, start: number, end: number, title: string}[],
  *   ambiguous: Set<string>,
  *   unrecognized: Map<string, string>,
- * }} `blocks` are the movable sections, each carrying its title as rendered (see
- *   displayTitle). `ambiguous` holds keys whose extent could not be established.
- *   `unrecognized` maps key -> title for sections the alias table cannot name,
- *   which are movable but can never match a configured name.
+ * }} `blocks` can be moved, `ambiguous` holds keys whose extent is not clear,
+ *   `unrecognized` maps key to title for sections the alias table does not know.
  */
 function extractSectionBlocks(html) {
-  // A marker quoted inside a script or style is text, not a section boundary.
   const inert = rawTextRanges(html);
   const markers = [...html.matchAll(SECTION_MARKER_RE)]
     .filter(marker => !isInRanges(inert, marker.index));
@@ -991,9 +742,6 @@ function extractSectionBlocks(html) {
     const start = markers[i].index;
     const next = i + 1 < markers.length ? markers[i + 1].index : html.length;
 
-    // A title quoted inside a script is text too, so it cannot name a section:
-    // taking it would label this block from markup that only looks like a
-    // heading, and apply the user's ordering to the wrong section.
     const title = findSectionTitle(html, start, next, inert);
     if (!title) continue;
     const text = normalizeSectionTitle(title);
@@ -1006,11 +754,8 @@ function extractSectionBlocks(html) {
       continue;
     }
 
-    // The last section has no following marker to bound it, so it ends where
-    // its content first tries to close an element it does not own — the parent's
-    // closing tag. Everything after that must be document tail: anything else
-    // means the scan stopped in the wrong place (raw text it misread, say), and
-    // trusting it would move a fragment.
+    // No marker follows the last section, so it ends at the first close tag of its parent.
+    // Only the end of the document may follow, else the scan stopped in the wrong place.
     const end = scan.exitAt === -1 ? next : scan.exitAt;
     const bounded = scan.exitAt === -1 ? scan : scanNesting(html, start, end);
     if (!bounded || bounded.depth !== 0 || (end !== next && !isStructuralTail(html, end))) {
@@ -1021,10 +766,7 @@ function extractSectionBlocks(html) {
     blocks.push({ key, start, end, title: displayTitle(title) });
   }
 
-  // Titles the alias table does not cover. sectionKey() falls back to the
-  // normalized title, so such a block is real and movable but can never match a
-  // configured name — and without this, a CV rendered with titles outside
-  // SECTION_ALIASES makes cv.sections do nothing at all, silently.
+  // A title the alias table does not know can never match a name in cv.sections: keep it for the warning.
   const unrecognized = new Map();
   for (const block of blocks) {
     if (!CV_SECTION_KEYS.includes(block.key)) unrecognized.set(block.key, block.title);
@@ -1034,40 +776,23 @@ function extractSectionBlocks(html) {
 }
 
 /**
- * Render the CV's sections in the order declared by `cv.sections` in
- * config/profile.yml.
- *
- * The named sections are permuted among the slots they already occupy;
- * everything else stays exactly where the template put it. So a list is a local
- * statement ("these sections, in this order") rather than a full table of
- * contents the user has to keep in sync — a section added by a later release
- * lands where upstream put it instead of breaking the config. Moving a section
- * past its neighbours is therefore a rotation: name the sections it displaces
- * too, in the order they should end up in.
- *
- * Runs before validateCvSectionOrder(), so the guard still judges what will
- * actually be printed — this satisfies the guard rather than bypassing it, which
- * is what separates it from --allow-reorder.
- *
- * No `cv.sections` → the input string is returned unchanged.
+ * Put the sections named in `cv.sections` of config/profile.yml in that order.
+ * They change places only among themselves; every other section stays where the template has it.
+ * Runs before validateCvSectionOrder(), which judges what is printed.
  *
  * @param {string} html
- * @param {string[]} order - Canonical section keys, e.g. ['skills', 'education'].
+ * @param {string[]} order - Section keys, e.g. ['skills', 'education'].
  * @returns {string}
  */
 export function reorderCvSections(html, order) {
   if (!Array.isArray(order) || order.length === 0) return html;
   if (order.length < 2) {
-    // Not an error, but not a no-op worth staying quiet about either: one name
-    // states no relationship, so there is nothing to apply and the user would
-    // otherwise be left thinking the setting took effect.
+    // One name is no order: say so, or the person thinks the setting worked.
     console.warn(`⚠️  config/profile.yml cv.sections lists only "${displayTitle(order[0])}". An order needs at least two sections — one name states no relationship, so nothing was changed.`);
     return html;
   }
 
-  // No early return on an empty block list: a CV whose sections are all
-  // ambiguous produces none, and silently doing nothing is the failure mode
-  // this feature exists to remove. The per-name loop below reports first.
+  // No early return without blocks: the loop below must still report ambiguous sections.
   const { blocks, ambiguous, unrecognized } = extractSectionBlocks(html);
 
   const byKey = new Map();
@@ -1079,11 +804,7 @@ export function reorderCvSections(html, order) {
   const unresolved = [];
   const seen = new Set();
   for (const name of order) {
-    // `name` comes from a config file and is quoted straight into console
-    // output, so it gets the same treatment as a rendered title: displayTitle()
-    // strips C0/C1 controls and bidi overrides (either can repaint a terminal
-    // line so a warning appears to say something the tool never printed) and
-    // bounds the length so one long entry cannot bury the message.
+    // From a config file, so it needs the same cleaning as a title.
     const shown = displayTitle(name);
     if (seen.has(name)) {
       console.warn(`⚠️  config/profile.yml cv.sections lists "${shown}" more than once — keeping its first position.`);
@@ -1098,31 +819,16 @@ export function reorderCvSections(html, order) {
     if (block) {
       chosen.push(block);
     } else if (ambiguous.has(name)) {
-      // Present, but its markup does not stand on its own — it opens or closes
-      // elements outside itself, so moving it would leave tags unbalanced.
-      // Reported rather than skipped quietly: the section stays where the
-      // template put it, and the user would otherwise see a setting that
-      // silently does nothing.
+      // It opens or closes elements outside itself.
       console.warn(`⚠️  config/profile.yml cv.sections lists "${shown}", but this CV's markup does not enclose that section on its own — leaving it in place, because moving it would leave tags unbalanced.`);
     } else {
-      // Recognized and unambiguous but with no block. Ordinarily that just means
-      // the section is not in this CV (an optional one with no entries is
-      // stripped before the PDF step), which is not worth a warning on its own.
+      // Usually an optional section with no entries, which is no reason to warn.
       unresolved.push(name);
     }
   }
 
-  // It is worth one when the CV also renders titles the alias table cannot name,
-  // because then "not in this CV" may be a misreading: the section could be
-  // sitting right there under a heading nothing could identify.
-  //
-  // Whether that is what happened is not knowable here — an unresolved name may
-  // equally be an optional section with no entries. So the report states only
-  // what is checkable (this name matched nothing; these titles are unidentified)
-  // and leaves the conclusion to the reader. Deliberately not conditioned on
-  // whether the document changed: a name that did nothing did nothing, whether
-  // or not its neighbours moved, and treating "output identical" as the failure
-  // signal misreads an order that was already satisfied.
+  // Warn when the CV also has titles the alias table does not know: one of them can be the section that was meant.
+  // Which case it is cannot be known here, so the message says only what was found.
   const reportUnresolved = () => {
     if (unresolved.length === 0 || unrecognized.size === 0) return;
     const names = unresolved.map(name => `"${displayTitle(name)}"`).join(', ');
@@ -1134,10 +840,7 @@ export function reorderCvSections(html, order) {
     return html;
   }
 
-  // The slots are the named sections' own positions, in document order; the
-  // sections fill them in the configured order. No separate sibling check is
-  // needed: every accepted block is balanced, so they all sit at the same
-  // nesting level by construction.
+  // The places are the ones the named sections have now. All blocks are balanced, so any of them fits in any place.
   const slots = [...chosen].sort((a, b) => a.start - b.start);
 
   let out = '';
@@ -1154,13 +857,9 @@ export function reorderCvSections(html, order) {
 }
 
 /**
- * Decide whether a rendered CV fits its configured page budget.
+ * Warn or throw when a PDF has more pages than its budget. The layout is never changed to make it fit.
  *
- * This is deliberately separate from rendering: page count comes from the
- * PDF Chromium actually produced, and the renderer never changes layout to
- * force content under the limit.
- *
- * @param {number} pageCount - Actual pages in the rendered PDF.
+ * @param {number} pageCount - Pages in the rendered PDF.
  * @param {{ maxPages?: number, strictPages?: boolean, kind?: string }} [options]
  * @returns {void}
  */
@@ -1188,16 +887,11 @@ export function enforcePageBudget(pageCount, { maxPages = 2, strictPages = false
 }
 
 /**
- * Write an over-budget render to a sibling draft next to the output path, so
- * the output path only ever holds a PDF inside its page budget.
- *
- * The first free name is taken, so the draft never replaces a file already
- * there: a CV can legitimately be named cv.overflow.pdf, or another render may
- * be writing it. 'wx' creates the file or fails with EEXIST in one step, so
- * two concurrent renders cannot both claim the same name.
+ * Write a PDF over its page budget to the first free draft name next to the output path.
+ * 'wx' fails when the file exists, so two renders never take the same name and no file is replaced.
  *
  * @param {string} outputPath - The PDF path the caller asked for.
- * @param {Buffer} pdfBuffer - The rendered PDF.
+ * @param {Buffer} pdfBuffer
  * @returns {string} The draft path that was written.
  */
 function writeOverflowDraft(outputPath, pdfBuffer) {
@@ -1214,9 +908,7 @@ function writeOverflowDraft(outputPath, pdfBuffer) {
 }
 
 /**
- * Throw unless a page budget is a positive integer. enforcePageBudget() checks
- * it after a render; renderInPage() checks it before one, so a bad value never
- * reaches the output path.
+ * Throw unless a page budget is a positive integer.
  *
  * @param {unknown} maxPages
  * @returns {void}
@@ -1227,25 +919,18 @@ function assertValidMaxPages(maxPages) {
   }
 }
 
-/**
- * Below this share of the page's text area, a one-page CV is reported as
- * underfilled. A recruiter reads a third of a page left blank as "not much to
- * say"; the fix is one more relevant item from cv.md, never invented content.
- */
+/** Below this share of the page, a one-page CV looks as if there is not much to say. */
 export const MIN_PAGE_FILL = 0.9;
 
 /** Paper size in CSS px (96 per inch), by resolved page format. */
 const PAPER_PX = { a4: { width: (210 / 25.4) * 96, height: (297 / 25.4) * 96 }, letter: { width: 8.5 * 96, height: 11 * 96 } };
 
 /**
- * Lay a page out as page.pdf() just painted it: print media is emulated and the
- * viewport is set to the paper's content box (paper minus the @page margin
- * from --page-margin), so the text wraps exactly as it did in the PDF.
+ * Lay the page out as page.pdf() did: print media, and the viewport is the paper without its margins, so lines wrap the same.
  *
  * @param {any} page - Playwright page that just painted the PDF.
- * @param {string} format - Resolved page format, `a4` or `letter`.
- * @returns {Promise<number|null>} Height of the content box in px, or null when
- *   the page cannot be measured (a test double, an unknown format).
+ * @param {string} format - `a4` or `letter`.
+ * @returns {Promise<number|null>} Height of the content box in px, or null when the page cannot be measured.
  */
 async function layOutAsPrinted(page, format) {
   const paper = PAPER_PX[String(format).toLowerCase()];
@@ -1269,17 +954,12 @@ async function layOutAsPrinted(page, format) {
 }
 
 /**
- * Share of one page's text area that a document uses, from the top of the area
- * to the bottom of the lowest text or image. Above 1 is a second page: 1.4 is a
- * second page about 40% full.
- *
- * Measured after page.pdf() in the same page. Returns null when it cannot
- * measure (see layOutAsPrinted, or a failure in the page); a render never fails
- * over this.
+ * Share of one page that the document fills, down to its lowest text or image. 1.4 is a second page 40% full.
+ * null when it cannot be measured: a render never fails over this.
  *
  * @param {any} page - Playwright page that just painted the PDF.
- * @param {string} format - Resolved page format, `a4` or `letter`.
- * @returns {Promise<number|null>} 0..1+, rounded to 3 decimals, or null.
+ * @param {string} format - `a4` or `letter`.
+ * @returns {Promise<number|null>} Rounded to 3 decimals, or null.
  */
 export async function measurePageFill(page, format) {
   try {
@@ -1287,12 +967,8 @@ export async function measurePageFill(page, format) {
     if (height === null) return null;
     const bottom = await page.evaluate(() => {
       let max = 0;
-      // Hidden content keeps its layout boxes but does not print. checkVisibility()
-      // reads the element's own computed visibility, so a visible child of a
-      // hidden parent still counts. An element with display:contents has no box,
-      // so checkVisibility() is always false for it, yet its text prints in the
-      // nearest ancestor that has a box: read its own visibility, then ask that
-      // ancestor about display, content-visibility and opacity.
+      // Hidden content has boxes but does not print. An element with display:contents has no box, so
+      // checkVisibility() is always false for it while its text prints: ask the nearest parent with a box.
       const shown = (el) => {
         if (!el) return false;
         const style = getComputedStyle(el);
@@ -1329,7 +1005,7 @@ export async function measurePageFill(page, format) {
 const MIN_SECOND_PAGE = 0.35;
 
 /**
- * The warning for an underfilled CV of one or two pages, or '' when there is none.
+ * The warning for a CV of one or two pages with too little on the last one, or ''.
  *
  * @param {number|null|undefined} fill
  * @param {{ pageCount:number, kind?:string }} ctx
@@ -1344,21 +1020,16 @@ export function pageFillWarning(fill, { pageCount, kind = 'cv' }) {
   return `⚠️  Page fill: ${Math.round(fill * 100)}% of the page is used (aim for ${Math.round(MIN_PAGE_FILL * 100)}%+). Add one more relevant item from cv.md, never invented, or leave it and say why.`;
 }
 
-/** A last line narrower than this share of its column holds only a word or two. */
+/** A last line narrower than this share of its column holds a word or two. */
 const MIN_LAST_LINE = 0.15;
 
 /**
- * Lines of a CV that waste space or read badly: text past the line limit its
- * template sets, a last line holding only a word or two, and a Markdown link
- * that printed as raw text.
- *
- * The first two are opt-in. A template sets `--max-lines: 3` on a rule and
- * every element that rule matches is measured; a template that never sets it
- * gets no line warnings.
+ * Lines that waste space or read badly: longer than the template allows, a last line of a word or two,
+ * a Markdown link printed as text. The first two are measured only where a template sets `--max-lines`.
  *
  * @param {any} page - Playwright page that just painted the PDF.
- * @param {string} format - Resolved page format, `a4` or `letter`.
- * @returns {Promise<string[]>} One warning per problem; [] when unmeasurable.
+ * @param {string} format - `a4` or `letter`.
+ * @returns {Promise<string[]>} One warning per problem; [] when it cannot be measured.
  */
 export async function findLineProblems(page, format) {
   try {
@@ -1369,15 +1040,14 @@ export async function findLineProblems(page, format) {
         const line = text.trim().replace(/\s+/g, ' ');
         return `"${line.length > 60 ? `${line.slice(0, 60)}…` : line}"`;
       };
-      // Custom properties inherit, so an element whose parent has the same
-      // limit is a child of the measured one, not another line to measure.
+      // Custom properties inherit, so an element with the limit of its parent is not measured again.
       const limit = (el) => Number(getComputedStyle(el).getPropertyValue('--max-lines')) || 0;
       for (const el of document.body.querySelectorAll('*')) {
         const max = limit(el);
         if (!max || max === limit(el.parentElement)) continue;
         const range = document.createRange();
         const lines = [];
-        // Text nodes only: a block child's own box would count as one more line.
+        // Text nodes only: the box of a block child would count as one more line.
         const texts = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
         while (texts.nextNode()) {
           range.selectNodeContents(texts.currentNode);
@@ -1396,7 +1066,7 @@ export async function findLineProblems(page, format) {
           found.push(`${quote(el.textContent)} ends on a line holding only a word or two`);
         }
       }
-      // The target must look like an address, so code such as Map[K](V) is left alone.
+      // The target must look like an address, so that code such as Map[K](V) is left alone.
       for (const [link] of document.body.textContent.matchAll(/\[[^\n]{1,80}?\]\((?:[a-z]+:|[^\s()]*[./])[^\s)]*\)?/gi)) {
         found.push(`${quote(link)} printed as text: a link needs a full http(s) URL, no brackets in its label, and no link around it`);
       }
@@ -1414,12 +1084,9 @@ function reportLineProblems(problems) {
 }
 
 /**
- * Read the page count from the PDF catalog's root /Pages dictionary.
+ * Read the page count from the catalog of the PDF, so that text that looks like a page object is not counted.
  *
- * Following the catalog reference keeps page-like text in content streams or
- * metadata from being mistaken for an actual page object.
- *
- * @param {Buffer} pdfBuffer - PDF bytes returned by Chromium.
+ * @param {Buffer} pdfBuffer
  * @returns {number}
  */
 function countRenderedPdfPages(pdfBuffer) {
@@ -1448,12 +1115,11 @@ function countRenderedPdfPages(pdfBuffer) {
 }
 
 /**
- * Convert a path to a workspace-relative manifest entry, or blank if it is
- * unknown or outside the tracker-owned workspace.
+ * A path as the manifest stores it: relative to the workspace, with forward slashes. '' when unknown or outside it.
  *
- * @param {string} pathValue - Absolute or cwd-relative filesystem path.
- * @param {string} [rootDir] - Workspace root used as the manifest base.
- * @returns {string} Workspace-relative path using forward slashes, or an empty string.
+ * @param {string} pathValue
+ * @param {string} [rootDir]
+ * @returns {string}
  */
 export function workspaceRelativeManifestPath(pathValue, rootDir = currentWorkspaceRoot()) {
   if (!pathValue) return '';
@@ -1462,13 +1128,7 @@ export function workspaceRelativeManifestPath(pathValue, rootDir = currentWorksp
   return rel.split(sep).join('/');
 }
 
-/** @deprecated Use workspaceRelativeManifestPath. */
-
-/**
- * Confirm a PDF destination is lexically and canonically inside its workspace.
- * Resolving the nearest existing ancestor catches output directories that are
- * symlinks to another location before Chromium writes through them.
- */
+/** Whether a PDF path is inside its workspace, also after symlinks: the output folder can be a link to another place. */
 export function isWorkspaceOutputPath(pathValue, rootDir = currentWorkspaceRoot()) {
   const root = resolve(rootDir);
   const candidate = resolve(pathValue);
@@ -1488,25 +1148,13 @@ export function isWorkspaceOutputPath(pathValue, rootDir = currentWorkspaceRoot(
 }
 
 export function injectPrintPageCss(html, format) {
-  // The only place the sheet size is set: page.pdf() below runs with
-  // preferCSSPageSize, so this @page rule IS the paper. It resolves through
-  // engine/lib/page-format.mjs so a caller that passes nothing gets the user's
-  // configured size instead of a fallback private to this file.
+  // page.pdf() runs with preferCSSPageSize, so this @page rule is the only place that sets the paper size.
   const pageSize = PAGE_CSS_SIZE[resolvePageFormat(format, { profilePath: workspaceProfilePath() })];
-  // Read --page-margin (set by the template's own :root default, and overridden
-  // by injectThemeStyle's block when style.margin is configured) instead of
-  // hardcoding PDF_PAGE_MARGIN outright — this @page rule is injected last, so a
-  // hardcoded value would silently win the cascade and make style.margin
-  // ineffective. PDF_PAGE_MARGIN is only the fallback for a
-  // template that never declares --page-margin at all.
+  // This rule comes last and wins, so it must read --page-margin: a fixed value would make style.margin do nothing.
   const pageStyle = `<style id="callback-page-setup">\n@page { size: ${pageSize}; margin: var(--page-margin, ${PDF_PAGE_MARGIN}); }\n</style>`;
 
   if (/<\/head>/i.test(html)) {
-    // Replacer function, matching the <html> branch just below. `pageStyle`
-    // interpolates only internal constants today, so this is hardening rather
-    // than a live bug — but the two branches sat in one function disagreeing
-    // about it, and the safe spelling is the one that stays correct if a
-    // configurable value is ever interpolated here.
+    // A replacer function, because `$` in a replacement string has a meaning.
     return html.replace(/<\/head>/i, () => `${pageStyle}\n</head>`);
   }
 
@@ -1517,38 +1165,18 @@ export function injectPrintPageCss(html, format) {
   return `${pageStyle}\n${html}`;
 }
 
-/** The artifact kinds data/pdf-index.tsv keys on, alongside the report number. */
+/** The kinds of document in data/pdf-index.tsv. */
 export const ARTIFACT_KINDS = ['cv', 'cover'];
 
 /**
- * Decide which artifact a render produces, for the manifest's `kind` column.
+ * Which kind of document a render makes. In order: the declared kind, the kind word in a standard name
+ * (engine/lib/output-names.mjs), a `cv-` prefix, `cover` as the first or last word, else 'cv'.
+ * The words are read only at the ends of the name, because a company or role can hold "cover".
  *
- * Resolved here rather than in the CLI because every path converges on
- * renderInPage(): the CLI, and a caller of renderHtmlToPdf(). A
- * caller that forgets to declare a cover letter is the normal case, not the
- * exceptional one, so the default has to be derived rather than assumed to be
- * a CV.
- *
- * Precedence, most specific first:
- *   1. An explicit kind (the --kind flag, opts.kind).
- *   2. A standard name from engine/lib/output-names.mjs (`{NNN}-{company}-{kind}-...`),
- *      which carries its kind as a token after the report number and company.
- *   2b. A `cv-` prefix, the CV convention every generator writes. It wins over
- *      the cover check so a company whose own name starts with "Cover" keeps
- *      its CV filed as a CV.
- *   3. `cover` as the leading or trailing token: both real conventions, the
- *      `cover-...` prefix and the `{company}-{role}-cover.pdf` suffix.
- *   4. 'cv', the overwhelmingly common render.
- *
- * Anchored to the ends of the name on purpose: an unanchored "cover" would read
- * a company or role carrying the word mid-name as a cover letter, and --kind is
- * the escape hatch for a name that signals nothing either way.
- *
- * @param {string|undefined} explicit - A caller-declared kind, if any.
- * @param {string} [outputPath] - Destination PDF path, used for inference.
+ * @param {string|undefined} explicit - A kind the caller declared, if any.
+ * @param {string} [outputPath]
  * @returns {{kind: 'cv'|'cover'|null, source: 'declared'|'name'|'default'}}
- *   `kind` is null when `explicit` is not a recognized kind, so the caller can
- *   reject it rather than silently rendering something else.
+ *   `kind` is null when `explicit` is not a known kind, so the caller can refuse it.
  */
 export function resolveArtifactKind(explicit, outputPath) {
   if (explicit !== undefined && explicit !== null && String(explicit).trim() !== '') {
@@ -1559,20 +1187,9 @@ export function resolveArtifactKind(explicit, outputPath) {
   }
 
   const name = basename(outputPath || '').toLowerCase().replace(/\.[^.]*$/, '');
-  // Standard names from engine/lib/output-names.mjs lead with the report
-  // number, so neither the prefix nor the suffix rules below see their kind
-  // token. A renderer-owned `.overflow` / `.overflow-2` draft keeps its kind.
-  // Read inline rather than imported: isolated generate-pdf fixtures copy a
-  // fixed list of this script's imports. tests/pdf-index-kind.test.mjs keeps it
-  // in step with parseOutputName(). Exactly one kind token, else it falls
-  // through (a name carrying two is ambiguous without the report's company).
   const stdName = name.replace(/\.overflow(-\d+)?$/, '');
-  // Count only the kind words between two dashes in the name's head
-  // (`{company}-{kind}-{candidate}`), as parseOutputName() does: a company that
-  // starts with "Cover" or a candidate that ends with it carries no second
-  // kind, while adjacent tokens ("-cover-cv-") are both seen. Read inline
-  // rather than imported (fixtures copy a fixed list of imports);
-  // tests/pdf-index-kind.test.mjs keeps it in step with the builder.
+  // As parseOutputName() reads it, with the company first and the candidate last left out: they can hold "cover" too.
+  // Not imported, because test fixtures copy a fixed list of files; tests/pdf-index-kind.test.mjs keeps the two in step.
   const stdHead = /^\d{3,}-(.+)-\d{4}-\d{2}-\d{2}(?:-(?:ats|canva))?$/.exec(stdName);
   const stdKinds = stdHead
     ? stdHead[1].split('-').slice(1, -1).filter((part) => part === 'cv' || part === 'cover')
@@ -1586,20 +1203,12 @@ export function resolveArtifactKind(explicit, outputPath) {
 }
 
 /**
- * Infer the report number from the output or input file name when --report is
- * missing. The number is a run of exactly three digits bounded by `-` or `_`
- * in the file's basename (`cv-ana-042-acme-2026-10-30.pdf` -> `042`); the
- * output name is tried first, then the input name. Directories are ignored.
+ * The report number in the output or input file name: three digits between `-` or `_`.
+ * Never for an ATS version: indexed, it would replace the styled CV of that report.
  *
- * An ATS variant (an `ats` token in the name, including a `.ats.pdf` suffix)
- * is never inferred: it is rendered without --report on purpose,
- * because an indexed ATS PDF would replace the styled CV the dashboard opens
- * for that report.
- *
- * @param {string} [outputPath] - Destination PDF path.
- * @param {string} [inputPath] - Source HTML path.
- * @returns {{reportNum: string, from: string}|null} The number and the path it
- *   came from, or null when neither name carries one.
+ * @param {string} [outputPath]
+ * @param {string} [inputPath]
+ * @returns {{reportNum: string, from: string}|null} The number and the path it came from.
  */
 export function inferReportNumber(outputPath, inputPath) {
   for (const p of [outputPath, inputPath]) {
@@ -1613,21 +1222,15 @@ export function inferReportNumber(outputPath, inputPath) {
 }
 
 /**
- * Merge one generated-PDF row into the manifest's existing data lines.
+ * Merge one row into the lines of the manifest. One row per report number and kind, so the CV
+ * and the cover letter of a report stay side by side.
  *
- * The manifest holds one row per report number AND artifact kind, so a CV and
- * a cover letter for the same application coexist. Superseding on the
- * report number alone meant whichever document was generated last deleted the
- * other, and readers that resolve "the PDF for report N" then returned a cover
- * letter as the CV.
- *
- * @param {string[]} existingLines - Current manifest lines, comments included.
+ * @param {string[]} existingLines - Comments included.
  * @param {{reportNum: string, pdf: string, html: string, format: string, date: string, kind?: 'cv'|'cover'}} row
- * @returns {string[]} Data lines to write, the incoming row last.
+ * @returns {string[]} The rows to write, the new one last.
  */
 export function applyManifestRow(existingLines, row) {
-  // "008" and "8" are the same report - zero-padded report-link form vs
-  // unpadded tracker-# form. Normalize so replacement rows match.
+  // "008" and "8" are the same report.
   const normKey = (s) => (s || '').trim().replace(/^0+(?=\d)/, '');
   const incomingKind = row.kind === 'cover' ? 'cover' : 'cv';
 
@@ -1636,11 +1239,7 @@ export function applyManifestRow(existingLines, row) {
     const fields = line.split('\t');
     if (fields[1] === row.pdf) return false;
     if (!row.reportNum || normKey(fields[0]) !== normKey(row.reportNum)) return true;
-    // Same report: the incoming row supersedes only its own kind's slot. A
-    // legacy row carries no kind, so an incoming CV claims it (the manifest
-    // must not grow a duplicate every time an untagged row's CV is
-    // regenerated) while an incoming cover letter leaves it alone rather than
-    // guessing that an unmarked row was a cover.
+    // An old row has no kind: a new CV replaces it, a new cover letter leaves it alone.
     const existingKind = (fields[5] || '').trim();
     return incomingKind === 'cover'
       ? existingKind !== 'cover'
@@ -1652,17 +1251,8 @@ export function applyManifestRow(existingLines, row) {
 }
 
 /**
- * Record a generated PDF in data/pdf-index.tsv so tools can map a tracker
- * report number to the exact PDF (and its source HTML for regeneration).
- *
- * Columns: report \t pdf \t html \t format \t date \t kind - paths relative to
- * the tracker workspace with forward slashes. One row per PDF path, and one row
- * per (report number, kind) so a report's CV and its cover letter coexist while
- * a regenerated document still supersedes its own stale entry. kind is appended
- * last because find.mjs, outcome.mjs and the web reader all parse this file
- * positionally; a reordered header would break them silently. The file is
- * gitignored: it references gitignored output/ artifacts and is meaningless on
- * another machine.
+ * Record a PDF in data/pdf-index.tsv: report, pdf, html, format, date, kind.
+ * Other readers take the columns by position, so a new column goes last.
  */
 async function updatePDFManifest(reportNum, pdfPath, htmlPath, format, kind) {
   const manifestPath = resolvePdfIndexPath(trackerPath);
@@ -1672,10 +1262,7 @@ async function updatePDFManifest(reportNum, pdfPath, htmlPath, format, kind) {
   const date = localToday();
 
   mkdirSync(dirname(manifestPath), { recursive: true });
-  // Read, supersede and write under one lock, and publish atomically. Every
-  // render is its own process, and this is a read-modify-write of one
-  // shared file: two renders that read the same manifest each wrote back their
-  // own row plus the old rows, so whichever wrote last erased the other's row.
+  // Read and write under one lock: two renders at the same time would erase each other's row.
   return withPipelineLock(manifestPath, () => {
     const existing = existsSync(manifestPath)
       ? readFileSync(manifestPath, 'utf-8').split('\n')
@@ -1699,34 +1286,19 @@ async function updatePDFManifest(reportNum, pdfPath, htmlPath, format, kind) {
 }
 
 /**
- * Fact gate.
- *
- * It blocks before Playwright is imported: a failed gate must not leave a
- * misleading artifact behind.
- *
- * Callers pass the normalized HTML and the HTML from before ATS normalization.
- * They skip the call when --skip-fact-check is set or the workspace has no cv.md.
+ * Voice check and fact check. Runs before the browser starts, so a rejected document leaves no PDF.
  *
  * @param {string} html - Normalized HTML, as it will be printed.
- * @param {string} label - Document name for the error and warning lines.
- * @param {string} [rawHtml] - HTML before ATS normalization, so an em dash is still visible.
- * @returns {Promise<void>} Resolves when the document passes, or only warns.
- * @throws {Error} When the voice check or the fact gate rejects the document.
+ * @param {string} label - Document name for the messages.
+ * @param {string} [rawHtml] - HTML before normalization, where a long dash is still visible.
+ * @returns {Promise<void>}
  */
 async function runFactGate(html, label, rawHtml = html) {
-  // Imported lazily, by the callers' guard. A static import is resolved at module
-  // load whether or not the gate runs, and the page-budget suites copy
-  // generate-pdf.mjs alone into a temp workspace — a static import of a sibling
-  // that is not copied made every one of those suites die with
-  // ERR_MODULE_NOT_FOUND before reaching the behaviour under test. Those
-  // fixtures also ship no cv.md, so the gate is never entered there. If the
-  // module is genuinely missing in a real workspace this throws and the render
-  // fails, which is the correct direction to fail for a fact gate.
+  // Imported here, because test fixtures without a cv.md copy this file alone.
   const { assertFacts, printFactWarnings } = await import('./verify-cv-facts.mjs');
   const { voiceIssues, voiceTellMessage, voiceDashWarning, candidateOwnWords } = await import('./cv-voice.mjs');
   const inputs = factGateInputs();
-  // The voice check allows wording the CV, voice-dna.md, and the cv-facts
-  // allow lists already have. article-digest.md backs facts, not phrasing.
+  // article-digest.md backs facts, not wording, so it is not part of the person's own words.
   const cvPath = resolve(workspaceRoot, 'cv.md');
   const source = existsSync(cvPath) ? readFileSync(cvPath, 'utf-8') : '';
   const found = voiceIssues(rawHtml, `${source}\n${candidateOwnWords(workspaceRoot)}`);
@@ -1735,8 +1307,7 @@ async function runFactGate(html, label, rawHtml = html) {
   const dashWarning = voiceDashWarning(found, label);
   if (dashWarning) console.warn(`⚠️  ${dashWarning}`);
   const factCheck = assertFacts(html, { label, ...inputs });
-  // Ahead of the verdict, because it qualifies it: with no config the phrase
-  // lists are empty, so a "passed" below covers metrics and facts only.
+  // Before the verdict: without the config, "passed" covers numbers and facts only.
   if (factCheck.configMissing) {
     console.warn('⚠️  No config/cv-facts.json — forbidden/advisory phrase checks did not run.');
   }
@@ -1749,17 +1320,8 @@ async function runFactGate(html, label, rawHtml = html) {
 }
 
 /**
- * The files the fact gate checks a CV against, from the same workspace this
- * render reads cv.md and the profile from.
- *
- * verify-cv-facts defaults to the DATA root's cv.md, article-digest.md and
- * config/cv-facts.json. This module reads cv.md (the probe that decides
- * whether the gate runs, and the section-order and locked-section guards) and
- * config/profile.yml from workspaceRoot, which is a different directory
- * whenever CALLBACK_TRACKER points outside the data root. With
- * the defaults one render read two cv.md files: the guards and the run-or-skip
- * decision used the workspace's, the fact check the data root's, so a number
- * absent from the CV this render validated could still pass.
+ * The files for the fact check, from the workspace. The default of verify-cv-facts is the data root, which is another
+ * folder when CALLBACK_TRACKER points outside it: the check would then read another cv.md than this render.
  *
  * @returns {{sourcePaths: string[], configPath: string}}
  */
@@ -1770,11 +1332,7 @@ function factGateInputs() {
   };
 }
 
-/**
- * Say that the fact gate did not run, rather than letting a render with no
- * "Fact check" line read like one that passed. `--skip-fact-check` is the
- * explicit opt-out and stays quiet.
- */
+/** Without this line, a render with no cv.md would look like one that passed the check. */
 function warnFactGateNotRun() {
   console.warn(`⚠️  Fact check did not run: no cv.md at ${resolve(workspaceRoot, 'cv.md')} — this CV was not checked against your sources.`);
 }
@@ -1786,12 +1344,7 @@ function printUsage(print) {
   print('makes it when you ask for a CV on a job page.');
 }
 
-/**
- * CLI entrypoint that reads an HTML file, applies ATS-safe normalization, and
- * renders the PDF while preserving report/source metadata for the manifest.
- *
- * @returns {Promise<{outputPath: string, pageCount: number, size: number}>}
- */
+/** @returns {Promise<{outputPath: string, pageCount: number, size: number}>} */
 async function generatePDF() {
   const args = process.argv.slice(2);
   if (args.length === 1 && (args[0] === '--help' || args[0] === '-h')) {
@@ -1800,14 +1353,10 @@ async function generatePDF() {
   }
   let skipFactCheck = false;
 
-  // Parse arguments
-  // Empty, not 'cv': an omitted --kind must fall through to inference from the
-  // output filename rather than pinning every render to a CV.
-  // Supplied and value are separate questions: `--kind=` yields '', which is
-  // falsy, so a guard reading the value alone waves the flag through.
+  // Empty, not 'cv': without --kind the kind comes from the file name.
+  // Whether a flag was given is kept apart from its value, because `--kind=` gives ''.
   let kindFlag = '', kindSupplied = false, reportSupplied = false;
-  // No flag seen yet: null, not a paper size. The default belongs to
-  // engine/lib/page-format.mjs, which ranks it below the user's config/profile.yml.
+  // null: no flag, so config/profile.yml decides (engine/lib/page-format.mjs).
   let inputPath, outputPath, format = null, reportNum = '', allowReorder = false;
   let maxPages = 2, maxPagesInput = '2', maxPagesSupplied = false, strictPages = false;
 
@@ -1815,37 +1364,21 @@ async function generatePDF() {
     if (arg.startsWith('--format=')) {
       format = arg.split('=')[1].toLowerCase();
     } else if (arg === '--format') {
-      // A flag missing its operand, not an absent flag. Left alone it
-      // falls through to the positional arms and is dropped, so `--format letter`
-      // printed the PDF on the profile's sheet instead of the one asked for.
-      // The empty value fails the format check below before any work.
+      // A flag without its value is an error, not a missing flag: each one is emptied, so the checks below refuse it.
       format = '';
     } else if (arg.startsWith('--report=')) {
       reportSupplied = true;
       reportNum = arg.split('=')[1].trim();
     } else if (arg === '--report') {
-      // Same missing-operand case as --kind below. Swallowed, the render writes
-      // no manifest row for the report the caller named. The value is CLEARED as
-      // well as marked supplied: the last occurrence of a flag is the caller's
-      // final intent, and this one carries no operand, so `--report=7 --report`
-      // must not keep the 7.
       reportSupplied = true;
       reportNum = '';
     } else if (arg === '--kind') {
-      // A flag missing its operand, not an absent flag. Left unhandled it falls
-      // through to the positional arms below and is dropped silently, so the
-      // render infers a kind the caller never asked for. Marked supplied AND
-      // cleared, so `--kind=cover --kind` cannot reuse the earlier operand.
       kindSupplied = true;
       kindFlag = '';
     } else if (arg.startsWith('--kind=')) {
       kindSupplied = true;
       kindFlag = arg.slice('--kind='.length).trim();
     } else if (arg === '--max-pages') {
-      // A flag missing its operand, not an absent flag. Left alone it falls
-      // through to the positional arms, and cv.max_pages from the profile would
-      // then set the budget the caller meant to set here. Marked
-      // supplied and made invalid, so the check below rejects it by name.
       maxPagesSupplied = true;
       maxPagesInput = '';
       maxPages = NaN;
@@ -1860,7 +1393,7 @@ async function generatePDF() {
     } else if (arg === '--skip-fact-check') {
       skipFactCheck = true;
     } else if (arg.startsWith('--')) {
-      // Dropped without a word, a flag that no longer exists would look obeyed.
+      // Ignored in silence, an unknown flag would look obeyed.
       console.error(`Unknown option "${arg}".`);
       printUsage(console.error);
       process.exit(1);
@@ -1871,13 +1404,7 @@ async function generatePDF() {
     }
   }
 
-  // A --kind that was passed and is unusable is a hard error: silently filing a
-  // cover letter as a CV is the failure the flag exists to prevent. Checked
-  // before any rendering work starts.
-  // resolveArtifactKind treats an empty value as "not supplied" and falls back
-  // to filename inference. So an empty value cannot be caught by its return, and the CLI has to reject it
-  // here: the caller typed the flag, and silently inferring instead is the
-  // substitution the flag exists to prevent.
+  // resolveArtifactKind() takes an empty value for "not given" and guesses, so refuse an empty flag here.
   if (reportSupplied && !reportNum) {
     console.error('Invalid --report "". Use a numeric report number, e.g. --report=42.');
     process.exit(1);
@@ -1893,13 +1420,10 @@ async function generatePDF() {
     process.exit(1);
   }
 
-  // cv.max_pages / cv.strict_pages in config/profile.yml, read once and
-  // applied per document by pageBudgetFor().
   const flagBudget = { maxPages, maxPagesSupplied, strictPages };
   const profileBudget = readCvPageBudget(workspaceProfilePath());
 
-  // An explicit flag is rejected loudly: falling through to the
-  // profile would print a typo on whatever size happened to be configured.
+  // A typo in --format must not fall back to the size in the profile.
   if (format !== null) {
     const normalized = normalizePageFormat(format);
     if (!normalized) {
@@ -1915,9 +1439,7 @@ async function generatePDF() {
     process.exit(1);
   }
 
-  // No --report: take the 3-digit report number from the file names
-  // (output/cv-{candidate}-{report}-{company}-...).
-  // Printed, so a wrong guess is visible; --report always wins.
+  // Printed, so that a wrong guess is seen.
   if (!reportSupplied) {
     const inferred = inferReportNumber(outputPath, inputPath);
     if (inferred) {
@@ -1934,11 +1456,7 @@ async function generatePDF() {
   inputPath = resolvePdfCliPath(inputPath);
   outputPath = resolvePdfCliPath(outputPath);
 
-  // Path-traversal guard: keep the PDF write inside the tracker-owned workspace
-  // so a crafted output argument cannot escape into another user's directory.
-  // Anchored to the workspace root, not process.cwd(): running the script
-  // from outside the repo used to falsely refuse in-repo outputs — and, worse,
-  // would have allowed writes anywhere under an arbitrary cwd.
+  // The workspace root is the limit, not process.cwd(): a crafted argument must not write in another folder.
   try {
     assertInsideWorkspace(inputPath, 'input');
   } catch (err) {
@@ -1970,22 +1488,11 @@ async function generatePDF() {
   } catch (err) {
     if (err?.code !== 'ENOENT') throw err;
   }
-  // Drop the optional sections that came in as a bare header — a title with
-  // nothing under it. The builders already strip these from the payload
-  // side, but neither builder is on every path here: the web pdf flow has the
-  // agent emit finished HTML, which reaches this script with the empty wrappers
-  // still in place. Deciding from the rendered content covers both, and running
-  // it before the reorder and the guard means they judge the document that will
-  // actually be printed. A CV with nothing empty comes through unchanged.
+  // Drop optional sections with a title and nothing under it. Here, because finished HTML can come from the agent
+  // without a builder, and before the reorder, so the checks judge what is printed.
   html = stripEmptyRenderedSections(html);
 
-  // Apply the user's declared section order (config/profile.yml `cv.sections`)
-  // before the guard runs, so the guard judges the document that will be
-  // printed. Anchored to workspaceRoot, NOT CODE_ROOT: readStyleTokens() reads
-  // the same file from workspaceRoot, and cv.md is read from there too, so a
-  // CODE_ROOT anchor made CALLBACK_TRACKER split one logical profile across
-  // two files — style from the workspace, section order from the checkout —
-  // and validated the workspace's CV against the checkout's declared order.
+  // The profile and cv.md come from the same workspace, never from the checkout.
   html = reorderCvSections(html, readCvSectionOrder(workspaceProfilePath()));
 
   validateCvSectionOrder(html, cvMarkdown, { allowReorder });
@@ -1993,12 +1500,11 @@ async function generatePDF() {
   validateLockedSections(html, cvMarkdown, readLockedSections(workspaceProfilePath(), sectionKey));
 
   const rawHtml = html;
-  // Normalize text for ATS compatibility (issue #1)
   const normalized = normalizeTextForATS(html);
   html = normalized.html;
   reportAtsReplacements(normalized.replacements);
 
-  // Fact gate, on the normalized HTML: the document that actually prints.
+  // On the normalized HTML, because that is what prints.
   if (!skipFactCheck) {
     if (cvMarkdown) await runFactGate(html, basename(inputPath), rawHtml);
     else warnFactGateNotRun();
@@ -2018,15 +1524,8 @@ async function generatePDF() {
 }
 
 /**
- * The page budget for one document. A flag always wins. With none, a
- * CV takes cv.max_pages / cv.strict_pages from config/profile.yml, so a
- * one-page preference holds on every render without the flag. A
- * cover letter keeps the flag-or-default budget, since a cv.* key says nothing
- * about it. Exported for tests.
- *
- * Throws when a CV would read a key that is set but unusable: a typo in a
- * stated budget must not quietly print a 2-page CV. A flag that covers the
- * key, or a cover letter, never reads it, so neither is stopped.
+ * The page budget for one document: a flag, else for a CV the values in config/profile.yml.
+ * Throws when a CV would read a value that is set but not valid, so a typo does not print two pages in silence.
  *
  * @param {string|null} kind - From resolveArtifactKind().
  * @param {{maxPages: number, maxPagesSupplied: boolean, strictPages: boolean}} flags
@@ -2056,17 +1555,11 @@ function pageBudgetFor(kind, flags, profile = {}) {
 }
 
 /**
- * Inline url('./fonts/...') references as base64 data: URLs.
+ * Put the fonts named by url('./fonts/...') into the HTML as data: URLs, so they load from any origin.
+ * A missing font keeps its reference and warns.
  *
- * Chromium refuses to load file:// subresources from a setContent() page
- * (the document stays at about:blank), so fonts referenced by path are
- * silently dropped and PDFs fall back to system fonts. data: URLs carry
- * no origin restriction, so they load from any page.
- *
- * Missing font files keep their original reference and log a warning.
- *
- * @param {string} html - HTML that may reference url('./fonts/<file>').
- * @returns {Promise<string>} HTML with local font references inlined.
+ * @param {string} html
+ * @returns {Promise<string>}
  */
 export async function inlineLocalFonts(html) {
   const FONT_REF = /url\(\s*(['"]?)\.\/fonts\/([^'")\s]+)\1\s*\)/g;
@@ -2075,8 +1568,7 @@ export async function inlineLocalFonts(html) {
   const names = [...new Set([...html.matchAll(FONT_REF)].map((m) => m[2]))];
   const dataUrls = new Map();
   for (const name of names) {
-    // Containment check: ".." segments and absolute names (./fonts//etc/passwd)
-    // would otherwise resolve outside templates/fonts/.
+    // `..` and absolute names (./fonts//etc/passwd) would leave templates/fonts/.
     const fontPath = resolve(fontsDir, name);
     const rel = relative(fontsDir, fontPath);
     if (rel.startsWith('..') || isAbsolute(rel)) {
@@ -2095,8 +1587,6 @@ export async function inlineLocalFonts(html) {
   return html.replace(FONT_REF, (match, _quote, name) => dataUrls.get(name) || match);
 }
 
-// Keep the PDF module's existing launch API while delegating the executable
-// choice to the same resolver every other browser-backed feature uses.
 export async function launchChromium(options = {}) {
   const { chromium } = await import('playwright');
   const { projectRoot, ...launchOptions } = options;
@@ -2104,18 +1594,10 @@ export async function launchChromium(options = {}) {
 }
 
 /**
- * Render an HTML string to a PDF file via headless Chromium.
+ * Render HTML to a PDF file.
  *
- * Writes the HTML to a temporary file in the baseDir and loads it via
- * page.goto() to give the page a file:// origin. This allows relative
- * resources (images, fonts) to load — setContent() runs from about:blank
- * and Chromium blocks file:// subresource loads from non-file origins.
- *
- * Local url('./fonts/...') references are inlined as data: URLs first so
- * fonts also survive the ATS normalization pass (which may strip font refs).
- *
- * @param {string} html - Full HTML document to render.
- * @param {string} outputPath - Absolute path to write the PDF to.
+ * @param {string} html - Full HTML document.
+ * @param {string} outputPath - Absolute path of the PDF.
  * @param {{
  *   format?: 'a4'|'letter',
  *   baseDir?: string,
@@ -2127,8 +1609,7 @@ export async function launchChromium(options = {}) {
  *   launchBrowser?: (options: {headless: boolean}) => Promise<import('playwright').Browser>
  * }} [opts]
  * @returns {Promise<{outputPath: string, pageCount: number, size: number, draftPath?: string}>}
- *   `draftPath` is set when the render ran over a warn-only page budget: the
- *   PDF is at that sibling draft and nothing was written to outputPath.
+ *   `draftPath` is set when the PDF is over a budget that only warns: it is there, and outputPath was not written.
  */
 export async function renderHtmlToPdf(html, outputPath, opts = {}) {
   const launchBrowser = opts.launchBrowser || ((options) => launchChromium({
@@ -2148,32 +1629,17 @@ export async function renderHtmlToPdf(html, outputPath, opts = {}) {
   }
 }
 
-// What the CV page may load while it renders (GHSA-m426).
-//
-// The page is written to a temporary file and loaded from file://, so that a
-// template can load an image next to the CV by a relative path. But markup
-// that needs no JavaScript (<iframe>, <embed>, <object>, <img>, <link
-// rel=stylesheet>) loads any file: URL the HTML names, and page.pdf() paints
-// it. The route used to let every file: request through, so HTML influenced by
-// a job posting could put ~/.env or config/profile.yml into the PDF the user
-// sends to an employer.
-//
-// Now a file: request loads only when it is:
-//   - the document itself, in the main frame, or
-//   - an image, font or stylesheet under the CV's own directory (symlinks
-//     resolved, so a link cannot point out of it), or
-//   - the image the user set as candidate.photo in config/profile.yml.
-// An image, font or stylesheet cannot paint a text file's contents, and a
-// frame or plugin object never loads. data: stays allowed (inlineLocalFonts
-// turns template fonts into data: URLs), and anything else is aborted, as before.
+// What the CV page may load. It runs from file://, and <iframe>, <embed> or <img> need no JavaScript to load a file:
+// HTML shaped by a job post could put ~/.env into the PDF for the employer. So only the document itself, images, fonts
+// and stylesheets under the folder of the CV (symlinks resolved), and candidate.photo load.
+// Those types cannot paint the text of a file.
 const LOCAL_ASSET_TYPES = new Set(['image', 'font', 'stylesheet']);
 
 /**
  * Whether the PDF page may load one request.
  *
  * @param {{ url: string, resourceType?: string, isMainDocument?: boolean }} request
- * @param {{ mainDocUrl: string, baseDir: string, photoPath?: string | null }} scope
- *   `baseDir` and `photoPath` are real paths (realpathSync).
+ * @param {{ mainDocUrl: string, baseDir: string, photoPath?: string | null }} scope - `baseDir` and `photoPath` are real paths.
  * @returns {boolean}
  */
 export function pdfRequestAllowed({ url, resourceType = '', isMainDocument = true }, { mainDocUrl, baseDir, photoPath = null }) {
@@ -2192,13 +1658,12 @@ export function pdfRequestAllowed({ url, resourceType = '', isMainDocument = tru
   return rel !== '' && !rel.startsWith('..') && !isAbsolute(rel);
 }
 
-// The same rule as a second layer the page enforces itself, should the route
-// ever be bypassed: no frames, no plugin objects, local or inline assets only.
+// The same rule as a second layer that the page enforces, should the route be bypassed.
 export const RENDER_CSP = "default-src 'none'; img-src file: data:; font-src file: data:; "
   + "style-src 'unsafe-inline' file: data:; frame-src 'none'; child-src 'none'; object-src 'none'; "
   + "base-uri 'none'; form-action 'none'";
 
-/** Put RENDER_CSP first in <head>, so it governs everything after it. */
+/** First in <head>, so that it covers all that follows. */
 export function injectRenderCsp(html) {
   const meta = `<meta http-equiv="Content-Security-Policy" content="${RENDER_CSP}">`;
   if (/<head\b[^>]*>/i.test(html)) return html.replace(/<head\b[^>]*>/i, (tag) => `${tag}${meta}`);
@@ -2206,9 +1671,7 @@ export function injectRenderCsp(html) {
   return `${meta}${html}`;
 }
 
-// The real path of candidate.photo when it names a local file: the one local
-// image outside the CV's directory that a render may load. A relative value
-// resolves from the data root, then the checkout, as in build-cv-html.mjs.
+// The real path of candidate.photo when it is a local file. A relative one is looked for in the data root, then in the checkout.
 function configuredPhotoPath(profilePath) {
   let value = '';
   try {
@@ -2230,16 +1693,11 @@ function configuredPhotoPath(profilePath) {
 }
 
 /**
- * Render one already-normalized HTML document to a PDF on an already-launched
- * browser. This is the page-level half of the render — it owns the per-document
- * work (theme/print/font injection, temp file, page, PDF, page-budget, manifest)
- * but NOT the browser lifecycle, which is renderHtmlToPdf's.
+ * Render one document on an open browser. The page and the temporary HTML file are always removed.
  *
- * The page and the temp HTML file are always cleaned up in a finally.
- *
- * @param {import('playwright').Browser} browser - An open browser to render on.
- * @param {string} html - Full HTML document to render.
- * @param {string} outputPath - Absolute path to write the PDF to.
+ * @param {import('playwright').Browser} browser
+ * @param {string} html - Full HTML document.
+ * @param {string} outputPath - Absolute path of the PDF.
  * @param {{
  *   format?: 'a4'|'letter',
  *   baseDir?: string,
@@ -2255,48 +1713,29 @@ async function renderInPage(browser, html, outputPath, opts = {}) {
   const outputRoot = opts.workspaceRoot || workspaceRoot;
   const format = resolvePageFormat(opts.format, { profilePath: workspaceProfilePath(opts.workspaceRoot) });
   const requestedBaseDir = resolve(opts.baseDir || outputRoot);
-  // Temporary HTML is an output too: never let an external input path or
-  // caller-supplied baseDir choose an arbitrary directory. If the requested
-  // directory is outside the tracker workspace (or escapes through a symlink),
-  // keep the render workspace-owned while still allowing the input itself to
-  // be read.
+  // The temporary HTML is written in baseDir, so a folder outside the workspace is replaced by the workspace root.
   const baseDir = isWorkspaceOutputPath(
     resolve(requestedBaseDir, '.callback-render-anchor'),
     outputRoot,
   ) ? requestedBaseDir : resolve(outputRoot);
   const reportNum = opts.reportNum || '';
   const inputPath = opts.inputPath || '';
-  // Every render path converges here, so the manifest's kind is decided here
-  // too rather than in each caller. A null kind means the caller
-  // declared one this manifest cannot key on: the CLI validates
-  // before rendering, but a direct renderHtmlToPdf() caller has
-  // nothing else in front of it, and applyManifestRow() reads null as 'cv' —
-  // so an unrecognized kind would evict the report's real CV row and hand the
-  // apply flow the wrong document. Rejected here, before the page renders, so
-  // a mislabelled artifact never reaches disk either.
+  // Checked before the render: applyManifestRow() reads an unknown kind as 'cv' and would replace the row of the real CV.
   const { kind: artifactKind } = resolveArtifactKind(opts.kind, outputPath);
   if (!artifactKind) {
     throw new Error(`Invalid artifact kind "${opts.kind}". Use: ${ARTIFACT_KINDS.join(', ')}`);
   }
-  // The page budget is checked here for the same reason. The CLI
-  // and the profile reader validate it, but a direct caller does not, and
-  // an unusable value would skip the strict-overflow branch below, replace the
-  // PDF at outputPath, and only then be rejected by enforcePageBudget().
+  // Also before the render: with a bad budget the PDF at outputPath would be replaced first and refused after.
   const budget = { maxPages: opts.maxPages ?? 2, strictPages: opts.strictPages ?? false, kind: artifactKind };
   assertValidMaxPages(budget.maxPages);
 
-  // Reject an escaping destination before creating directories, launching
-  // Chromium, or writing any renderer temporary files.
   if (!isWorkspaceOutputPath(outputPath, outputRoot)) {
     throw new Error(`Refusing to write the PDF outside the tracker workspace: ${outputPath}`);
   }
 
   mkdirSync(dirname(outputPath), { recursive: true });
 
-  // Inject the user's theme tokens (config/profile.yml `style:`) as CSS custom
-  // properties so the templates' var(--x, <default>) reads pick them up.
-  // No `style:` block → no tokens → byte-identical output. Both the CV path and
-  // the cover-letter path flow through here, so both are themed from one place.
+  // The theme of config/profile.yml (`style:`) as CSS custom properties.
   const styleTokens = opts.styleTokens ?? readStyleTokens(workspaceProfilePath(opts.workspaceRoot));
   html = injectThemeStyle(html, styleTokens);
 
@@ -2304,8 +1743,7 @@ async function renderInPage(browser, html, outputPath, opts = {}) {
   html = await inlineLocalFonts(html);
   html = injectRenderCsp(html);
 
-  // Write HTML to a temp file in baseDir so page.goto() gives a file://
-  // origin that can load local images, fonts, and other resources.
+  // From a file:// address the page can load local images; from setContent() Chromium blocks them.
   const tmpHtmlPath = resolve(baseDir, `.callback-render-${randomUUID()}.html`);
   const { writeFile, unlink } = await import('fs/promises');
   await writeFile(tmpHtmlPath, html, 'utf-8');
@@ -2313,16 +1751,8 @@ async function renderInPage(browser, html, outputPath, opts = {}) {
   let page = null;
   let context = null;
   try {
-    // A CV is static markup, so the renderer needs neither scripts nor the network.
-    // Both are denied because this HTML is not fully trusted: it is built from
-    // cv.md, the job posting and the evaluation report, and postings are untrusted
-    // input (AGENTS.md). With JS off an injected <script> cannot run; with
-    // non-local requests aborted an injected <img src="https://…"> cannot beacon
-    // out. Local requests are narrowed by pdfRequestAllowed (GHSA-m426).
-    //
-    // newContext(), not newPage(): javaScriptEnabled is a Playwright context
-    // option with no per-page equivalent. Guarded so an injected test double
-    // that only implements newPage() still works.
+    // This HTML holds text from job posts, which are not trusted: no scripts, no network.
+    // javaScriptEnabled exists only on a context. A test double may have only newPage().
     context = browser.newContext
       ? await browser.newContext({ javaScriptEnabled: false })
       : null;
@@ -2336,8 +1766,7 @@ async function renderInPage(browser, html, outputPath, opts = {}) {
       };
       await page.route('**/*', (route) => {
         const request = route.request();
-        // A test double may implement only url(); then the only file: request
-        // it can describe is the document itself.
+        // A test double may have only url(): then a file: request is the document itself.
         const isMainDocument = typeof request.isNavigationRequest === 'function'
           && typeof request.frame === 'function' && typeof page.mainFrame === 'function'
           ? request.isNavigationRequest() && request.frame() === page.mainFrame()
@@ -2349,15 +1778,12 @@ async function renderInPage(browser, html, outputPath, opts = {}) {
       });
     }
 
-    // Load from file:// so the page origin allows the CV's local images
     await page.goto(mainDocUrl, {
       waitUntil: 'load',
     });
 
-    // Wait for fonts and images to settle
     await page.evaluate(() => document.fonts.ready);
 
-    // Generate PDF
     const pdfBuffer = await page.pdf({
       printBackground: true,
       margin: {
@@ -2369,24 +1795,15 @@ async function renderInPage(browser, html, outputPath, opts = {}) {
       preferCSSPageSize: true,
     });
 
-    // Read the root page-tree count so page-like text in streams is ignored.
     const pageCount = countRenderedPdfPages(pdfBuffer);
-    // Only a one-page CV is measured: a cover letter is meant to be short, and on
-    // a longer CV the blank end of the last page says nothing.
+    // A cover letter is meant to be short, and on a long CV an empty end says nothing.
     const pageFill = pageCount <= 2 && artifactKind === 'cv' ? await measurePageFill(page, format) : null;
-    // Measured at any length: on an overflow these are the lines to tighten first.
+    // At any length: on an overflow these are the lines to shorten first.
     const lineProblems = artifactKind === 'cv' ? await findLineProblems(page, format) : [];
     reportLineProblems(lineProblems);
 
-    // An overflow never reaches outputPath, strict or not. A caller that
-    // restores its own inputs on failure
-    // would otherwise hold an HTML and a PDF from two revisions, and
-    // cv.strict_pages makes strict renders reachable from the web UI.
-    // In warn-only mode the agent-driven pdf flow trims and re-renders after the
-    // warning, so a PDF at the final name was one the tool had already flagged,
-    // and the manifest pointed the dashboard at it. The render goes to a
-    // sibling draft for inspection either way; strict then fails, warn-only
-    // returns before success logs and manifest publication, exit code 0.
+    // A PDF over its budget never reaches outputPath, strict or not, and gets no row in the manifest:
+    // it goes to a draft next to it, and the PDF that was there stays.
     if (pageCount > budget.maxPages) {
       const hadPrevious = existsSync(outputPath);
       const draftPath = writeOverflowDraft(outputPath, pdfBuffer);
@@ -2399,16 +1816,13 @@ async function renderInPage(browser, html, outputPath, opts = {}) {
         }
       }
       enforcePageBudget(pageCount, budget);
-      // One line a caller can read back: the web layer treats this render as
-      // not delivered, since it only sees the exit code and stderr.
+      // The web app sees only the exit code and stderr, and reads "not delivered" from this line.
       console.warn(`⚠️  Overflow draft: ${draftPath} (${hadPrevious ? 'the existing PDF at the output path was left unchanged' : 'nothing was written to the output path'}). Trim and rerun to write ${outputPath}.`);
       console.log(`📊 Pages: ${pageCount}`);
       return { outputPath, draftPath, pageCount, size: pdfBuffer.length, lineProblems };
     }
 
-    // Write PDF only after rendering has completed. Renderer cleanup still runs
-    // if an injected browser fails before producing a buffer. The atomic write
-    // keeps the previous PDF intact if this write fails partway.
+    // Atomic, so the old PDF stays when the write fails halfway.
     writeFileAtomic(outputPath, pdfBuffer);
 
     console.log(`✅ PDF generated: ${outputPath}`);
@@ -2422,13 +1836,13 @@ async function renderInPage(browser, html, outputPath, opts = {}) {
       await updatePDFManifest(reportNum, outputPath, inputPath, format, artifactKind);
       console.log(`🔗 Manifest: data/pdf-index.tsv updated${reportNum ? ` (report ${reportNum})` : ' (no --report given)'}`);
     } catch (err) {
-      // The PDF itself succeeded — never fail the run over manifest bookkeeping.
+      // The PDF is there: do not fail the run over the manifest.
       console.error(`⚠️  Manifest update failed: ${err.message}`);
     }
 
     return { outputPath, pageCount, size: pdfBuffer.length, pageFill, lineProblems };
   } finally {
-    // Minimal test doubles may omit close().
+    // A test double may have no close().
     if (page && typeof page.close === 'function') {
       await page.close().catch((err) => {
         console.warn(`⚠️  Page cleanup failed: ${err.message}`);
@@ -2439,7 +1853,6 @@ async function renderInPage(browser, html, outputPath, opts = {}) {
         console.warn(`⚠️  Context cleanup failed: ${err.message}`);
       });
     }
-    // Clean up temp file
     await unlink(tmpHtmlPath).catch((err) => {
       if (err?.code !== 'ENOENT') {
         console.warn(`⚠️  Temporary HTML cleanup failed: ${err.message}`);

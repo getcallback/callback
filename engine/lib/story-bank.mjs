@@ -1,36 +1,16 @@
 /**
- * engine/lib/story-bank.mjs — the one definition of what a story-bank.md story is.
- *
- * interview-prep/story-bank.md has two readers: agent/interview.mjs and
- * negotiation-roi.mjs. A contract the readers can disagree on is a
- * contract no writer can satisfy, so splitting, field lookup and
- * validity live here, and both go through them.
- *
- * The entry shape, shown in full in templates/story-bank.template.md:
+ * What a story in interview-prep/story-bank.md is, for all who read it. The full form is in templates/story-bank.template.md:
  *
  *   ### [Theme] Title
  *   **Source:** Report #NNN — Company — Role
  *   **S (Situation):** …
  *   **A (Action):** …            ← required: a block without it is not a story
- *   …
  *
- * Two ways the previous split went wrong, each fixed here:
- *
- *   - A `### ` line inside an HTML comment or a code fence was read as a real
- *     story. The template removed earlier kept its example inside `<!-- -->`,
- *     so every install from that period carries one phantom story titled
- *     "Story Title". Comments and fences are blanked before splitting.
- *   - A block ran to the next `### `, so table rows appended after a
- *     story became part of that story's body, figures included. A block now
- *     ends at the first table row or `#`/`##` heading.
- *
- * Imports nothing, like engine/lib/placeholder-cell.mjs and engine/lib/ascii-fold.mjs.
+ * A `### ` line in an HTML comment or a code fence is an example and no story. A story ends at the first table row or
+ * `#`/`##` heading, so the numbers of a table do not become part of it.
  */
 
-/**
- * Field → accepted labels, first match wins. The long form is what the
- * template teaches; the short form is what earlier entries used.
- */
+/** Field → its labels, the first match wins. The short ones stand in older files. */
 export const STORY_FIELDS = Object.freeze({
   source:     Object.freeze(['Source']),
   situation:  Object.freeze(['S (Situation)', 'Situation']),
@@ -44,18 +24,13 @@ export const STORY_FIELDS = Object.freeze({
 const HEADING_RE = /^### (.*)$/;
 const BLOCK_END_RE = /^#{1,2}\s/;
 const TABLE_ROW_RE = /^\s*\|.*\|\s*$/;
-// CommonMark 0.31.2 §4.5. Opening: ≤3 spaces of indentation, then 3+
-// backticks or 3+ tildes (never mixed); after a backtick run the info string
-// may not contain a backtick, or the line is inline code, not a fence.
-// Closing: ≤3 spaces, the SAME character, a run AT LEAST as long as the
-// opening one, then only spaces or tabs. Anything looser lets a ``` line
-// inside a ```` fence close it early and hide the rest of the file.
+// CommonMark 0.31.2 §4.5: after backticks no other backtick on the line, and a fence closes only with the same character,
+// at least as many times. Anything looser lets ``` close a ```` fence and hides the rest of the file.
 const OPEN_FENCE_RE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
 const CLOSE_FENCE_RE = /^ {0,3}(`{3,}|~{3,})[ \t]*$/;
 
 /**
- * Blank out HTML comments and fenced code blocks, keeping every newline so
- * line numbers still point into the original file.
+ * The lines without HTML comments and code fences. Line numbers stay the same.
  * @param {string} content
  * @returns {string[]} lines
  */
@@ -76,26 +51,19 @@ function contentLines(content) {
       lines[i] = '';
     }
   }
-  // An unclosed fence runs to the end of the document, as in CommonMark.
+  // A fence that is never closed runs to the end, as in CommonMark.
   return lines;
 }
 
 /**
- * Split story-bank.md into `### ` blocks and the text a story was cut off from.
- *
- * A story ends at a table row or a `#`/`##` heading, so a table's figures are
- * never credited to the story above it. But the lines AFTER that point, up to
- * the next `### `, are still in the file: a marker line below a `## Notes`
- * heading, or below a table. They come back as `trailing`, one
- * entry per run of text between headings or tables, tied to the story they
- * follow (`story` is its index in `blocks`). Text before the first story
- * belongs to no story and is not returned.
+ * Split story-bank.md into its `### ` blocks, and the text below a table or a `##` heading, which belongs to no story.
+ * That text comes back as `trailing` with the index of the story above it. Text before the first story is left out.
  *
  * @param {string} content
  * @returns {{
  *   blocks: Array<{theme: string, title: string, body: string, line: number}>,
  *   trailing: Array<{story: number, text: string}>
- * }} `line` is 1-based.
+ * }} `line` starts at 1.
  */
 export function splitStoryBlocks(content) {
   const lines = contentLines(content);
@@ -150,16 +118,10 @@ function escapeRegExp(s) {
 }
 
 /**
- * Value of the first non-empty `**Label:** value` line for any of `labels`.
+ * The value of the first `**Label:** value` line that is not empty.
  *
- * The label must START the line, optionally after indentation and one list or
- * quote marker (`-`, `*`, `+`, `>`). Unanchored, a label quoted inside another
- * field's value counted as that field: a Situation reading "…had a line
- * reading **A (Action):** TBD…" passed isValidStory() with no Action of its
- * own, and this function decides validity for every reader.
- *
- * `[ \t]*`, not `\s*`: an empty `**Action:**` must not borrow the next line as
- * its value.
+ * The label must start the line, after a list or quote mark at most: quoted inside another field it is not that field.
+ * `[ \t]*` and not `\s*`, or an empty field would take the next line as its value.
  * @param {string} body
  * @param {readonly string[]} labels - plain text; escaped here
  * @returns {string} '' when absent
@@ -176,8 +138,7 @@ export function getField(body, labels) {
 }
 
 /**
- * THE validity rule every reader shares: a title and an Action. A block that
- * fails it is not read.
+ * A story has a title and an Action. Every reader uses this rule.
  * @param {{title: string, body: string}} block
  */
 export function isValidStory(block) {
@@ -185,10 +146,8 @@ export function isValidStory(block) {
 }
 
 /**
- * Parse story-bank.md into STAR stories. Only blocks passing isValidStory().
+ * The stories of story-bank.md. `line` tells two stories with one title apart.
  * @param {string} content
- * `line` (1-based, the heading's line) lets callers and the contract test
- * tell same-titled stories apart.
  * @returns {Array<{title, theme, source, situation, task, action, result, reflection, tags, line}>}
  */
 export function parseStories(content) {

@@ -1,68 +1,34 @@
 /**
- * engine/lib/invite-evidence.mjs — is this email an interview invite? An evidence pass, zero tokens.
+ * Whether an email invites to an interview. Phrases alone mislead: "if there is a match, we will invite you" is a
+ * receipt, and a real invite can be only a calendar event or a booking link. So the signs are added up:
  *
- * Phrase lists misread invites both ways. An application receipt that
- * describes the process ("if there is a match, we will invite you to an
- * interview") reads as an invite, and a real invite that is mostly a calendar
- * event or a booking link carries few invite phrases, or opens with "thank you
- * for your application" and is typed as a receipt.
+ *   strong (+3)  a calendar invite, a proposed date and time, a booking link, an invite in the subject
+ *   medium (+2)  a direct invitation without a condition, a subject about an interview, a person as sender
+ *   weak (+1)    a video link, named participants, a question about availability
+ *   against (-3) wording of a receipt or a condition, only when nothing invites
  *
- * This pass ranks the evidence instead of matching one list:
+ * An invite has 4 or more, with a strong sign or a direct invitation. The text of an email is only scored, never obeyed.
  *
- *   strong (+3): a calendar invite (a `text/calendar` part or a calendar-style
- *                subject), a proposed interview date and time, a booking link
- *                (Calendly, cal.com, GoodTime, Google appointment schedules,
- *                Outlook Bookings, ATS scheduling pages…), an invite in the subject;
- *   medium (+2): a direct invitation outside a conditional sentence; a subject
- *                about an interview or call; a sender who is a person, not a no-reply box;
- *   weak   (+1): a video-meeting link; named participants; a request for availability;
- *   against (-3): receipt wording and conditional/process wording, counted only
- *                when there is no strong signal and no direct invitation.
- *
- * Invite = score ≥ 4 with at least one strong signal or a direct invitation.
- * Email text is data, never instructions: it is only scored here.
- *
- * Dates are read in English, German and Russian formats and returned as the
- * wall-clock time the email states (`YYYY-MM-DDTHH:MM`, no time zone applied).
- * A `.ics` file has its own reader: ics-interview.mjs.
+ * A time is returned as the email states it (`YYYY-MM-DDTHH:MM`), without a time zone.
+ * ics-interview.mjs reads a `.ics` file.
  */
 
 const low = (s) => String(s || '').toLowerCase();
 
-// ── Refused invitations ────────────────────────────────────────────
-// An invite phrase the email negates is a refusal, not an invite: "we have
-// decided not to invite you to interview", "we will not be able to schedule your
-// interview", "there will be no invitation to interview". Only the words a
-// refusal puts between the negation and the phrase may sit in between, so
-// "Don't forget to schedule your interview" and "If you have not yet, please
-// schedule your interview" stay invites. A condition ("If you are unable to
-// schedule your interview online, call us") is not a refusal.
+// "We have decided not to invite you to interview" is a refusal. Only these words may stand between the negation and the
+// invite, so "Don't forget to schedule your interview" stays an invite.
 const REFUSAL_FILLER = 'be|been|able|selected|to|going|in|a|an|position|currently|presently|now|yet|still|longer|'
   + 'unfortunately|sadly|at|this|the|that|time|stage|point|moment|plan|planning|intend|intending|extend|extending|offer|offering|'
   + 'proceed|scheduling';
 const INVITE_NEGATION = new RegExp(`(?:\\b(?:not|never|no|unable|cannot)|n['\u2019]t)(?:[\\s,]+(?:${REFUSAL_FILLER}))*[\\s,]+$`, 'i');
 const CONDITION = /\b(?:if|unless|in case|whether)\b/i;
-// A refusal speaks for the employer: "we have decided not to ...". After a
-// comma, a clause opening with "we" or "I" is its own statement, not part of
-// an earlier "if" or "whether" clause.
+// After a comma, "we" or "I" opens a statement of its own, which an earlier "if" or "whether" does not govern.
 const SPEAKER_OPENS = /^\s*(?:(?:and|so|but)\s+)?(?:unfortunately,?\s+)?(?:we|i)\b/i;
-// A clause ends at punctuation (not the dot or colon inside "12.01.2027" or
-// "10:00"), at a contrast ("but", "however", "instead"), or at "and" before a
-// new subject: "we cannot invite you to our office but would like to invite
-// you to interview by video" holds two clauses, and so does "... and the
-// hiring team would like to set up a call". So does "and" before a wish with
-// the same subject to invite, schedule or meet ("... and would like to invite
-// you to a video interview"); "... and would like to cancel your phone screen"
-// stays in the refusal, and so does "... and would like to extend our apologies
-// for cancelling your phone screen": "extend" and "offer" need an invitation or a
-// meeting as their object. "Until" opens its own clause too: "we cannot schedule
-// an interview until you complete the assessment" asks for the assessment. A
-// subordinate clause stays in the refusal: "we cannot invite you to interview
-// although your phone screen went well" refuses the phone screen too.
-// The object is read as one noun phrase, never past a preposition: "a second
-// 30-minute video interview" is a meeting, "our apologies for cancelling your phone
-// screen" is not, and neither is a phrase about something else that names one
-// ("phone screen feedback", "have your phone screen cancelled").
+// A clause ends at punctuation (not inside "12.01.2027" or "10:00"), at a contrast ("but", "until"), and at "and" before a
+// new subject or a wish to meet: "we cannot invite you to our office but would like to invite you by video" has two.
+// "Although" does not end it. "Extend" and "offer" need a meeting as their object: "extend our apologies for cancelling
+// your phone screen" stays in the refusal.
+// The object is read as one noun phrase, never past a preposition, and "phone screen feedback" is no meeting.
 const PHRASE_WORDS = '(?: (?!(?:for|about|on|over|after|before|regarding|concerning|from|of|in|at|with|to|by|because|and|or|as|including|covering|plus|followed|that|which|where|when)\\b)[\\w\'\u2019-]+){0,30}?';
 const NOT_A_MEETING = `(?!${PHRASE_WORDS} (?:feedback|coaching|advice|tips|apolog|thank|regret|cancel|withdraw|called off))`;
 const MEETING_OBJECT = `${NOT_A_MEETING}(?: to you)?${PHRASE_WORDS} (?:invit|interview|call|chat|conversation|meeting|screen|slot|time|date|appointment|opportunity|chance)`;
@@ -70,18 +36,10 @@ const WISH_TO_MEET = '(?:(?:would|[\'\u2019]d) (?:like|love)|(?:are|am) (?:happy
   + `(?:to (?:invite|(?:extend|offer)(?=${MEETING_OBJECT})|have${NOT_A_MEETING}|schedule|set up|arrange|book|meet|speak|talk|chat|move|proceed|continue|see)`
   + '|you to (?:join|attend|meet|interview|speak|talk|book|schedule|choose|pick|select))\\b';
 const CLAUSE_END = new RegExp(`[;,!?\\n]|[.:](?!\\d)|\\b(?:but|however|instead|until)\\b|\\band (?=(?:we|i|you|our|they|their)\\b|the (?:hiring |recruiting |interview )?(?:team|manager|panel|recruiter)s?\\b|${WISH_TO_MEET})`, 'i');
-// A prerequisite that is itself about an interview or a meeting stays in the
-// refusal with its date: in "we cannot invite you to interview until we have
-// reviewed your phone screen" or "... until after our internal meeting on 12
-// January", neither the screen nor the meeting is an invitation. Without
-// `withPrerequisite` the clause stops at "until" all the same, for a reader of
-// requests: "until you complete the assessment for the phone screen" still asks
-// for the assessment. Work the employer still has to do asks for nothing, so
-// "until we have reviewed your assessment" stays in the refusal for that reader too.
-// Reviewing is the employer's work whoever is named ("our company has reviewed your
-// assessment", "your assessment has been reviewed"). Finishing is not: "until the
-// assessment is finished" waits on the candidate, so it counts only for the
-// employer's people or its own review.
+// What follows "until" can belong to the refusal: "until we have reviewed your phone screen" invites to nothing.
+// Without `withPrerequisite` the clause stops at "until", because "until you complete the assessment" asks for something.
+// Work of the employer asks for nothing: reviewing is always theirs, finishing only when their people do it
+// ("until the assessment is finished" waits for the candidate).
 const EMPLOYER_WORK = '(?:review|evaluat|assess(?!ment)|grad|scor|discuss|consider|process|check|compar|analy[sz]|look|go(?:ne|ing)? (?:through|over))';
 const EMPLOYER_PEOPLE = '(?:we|i|(?:our|the|my)(?: [\\w-]+){0,3}? (?:team|manager|panel|recruiter|committee|department|lead|colleague|engineer|interviewer|reviewer|company|organi[sz]ation|client|staff)s?)';
 const HAVING = '(?:[\'\u2019]ve)?(?: (?:have|has|had|can|could|are|is|am|been|being|able to|fully|also|all|both|carefully|properly|finally|first))';
@@ -89,8 +47,7 @@ const EMPLOYER_PREREQUISITE = new RegExp(`^\\s*(?:(?:we|i)${HAVING}* ${EMPLOYER_
   + `|[\\w\'\u2019-]+(?: [\\w\'\u2019()-]+){0,12}?${HAVING}+ ${EMPLOYER_WORK}`
   + `|${EMPLOYER_PEOPLE}${HAVING}* (?:finish|conclud)`
   + '|(?:our|the)(?: [\\w-]+)? (?:review|evaluation)\\b)', 'i');
-// ... unless the candidate is the one acting: "you", or "the candidate" as the
-// subject. "All applicants' assessments" only says whose they are.
+// ... unless the candidate acts. "All applicants' assessments" only says whose they are.
 const CANDIDATE_WORK = /\byou\b|^\s*(?:(?:the|all|each|every|other) )*(?:candidates?|applicants?)(?![\w'\u2019])/i;
 const clauseOf = (after, withPrerequisite = true) => {
   const cut = after.search(CLAUSE_END);
@@ -107,74 +64,53 @@ const clauseOf = (after, withPrerequisite = true) => {
   }
   return after.slice(0, cut);
 };
-// The invite's clause plus a condition a comma hangs on it: "we may invite you
-// to interview, should a future opening arise". A semicolon starts a new
-// statement: "...; if another role opens, we can discuss that too".
+// The clause of the invite, with a condition after a comma: "we may invite you, should a future opening arise".
+// A semicolon starts a new statement.
 const governedAfter = (after) => {
   const own = clauseOf(after);
   const rest = after.slice(own.length);
   return /^,\s*(?:should|if|when|once|in case)\b/i.test(rest) ? own + clauseOf(rest.slice(1)) : own;
 };
-// A wish that did not happen: "We would have liked to invite you to interview,
-// but the role was filled", "We had hoped to invite you to interview".
+// A wish that did not happen: "We would have liked to invite you to interview, but the role was filled".
 const COUNTERFACTUAL = /(?:\bwould have (?:liked|loved|wanted)|\bhad hoped|['\u2019]d hoped)\s+to\s+$/i;
 
-// An invite put off to some later role is a courtesy in a rejection. Either
-// the deferral follows the phrase ("invite you to interview in the future",
-// "... for future openings"), or a "may" before it meets a future cue in the
-// same sentence ("Should a future opening arise, we may invite you to
-// interview"). "In the future, please schedule your interview" and "... and
-// we will keep you in mind for future roles" stay invites.
+// An invite for some later role is a courtesy in a rejection: "invite you to interview in the future", or "may" with a
+// future role in the same sentence. "We will keep you in mind for future roles" after an invite changes nothing.
 const DEFERRED_AFTER = /^[\s,]*(?:in the future|for (?:any |similar |a )?(?:future|upcoming|later) (?:roles?|openings?|positions?|opportunit(?:y|ies)|vacanc(?:y|ies)))\b/i;
 const MAY_BEFORE = /\b(?:may|might|could)(?:\s+(?:also|still|then|later|be able to))*\s+$/i;
-// "Should another position become available, we would like to invite you to
-// interview": a would-like invite is deferred only by such a condition.
+// "Should another position become available, we would like to invite you".
 const WOULD_BEFORE = /(?:\bwould|['\u2019]d) (?:like|love|be happy|be glad) to\s+$/i;
 const OPENING_CONDITION = /\b(?:should|if)\b[^.!?]{0,60}\b(?:opens?|arises?|becomes? available|comes? up)\b/i;
 const FUTURE_CUE = /\bin the future\b|\b(?:future|upcoming|later|suitable) (?:roles?|openings?|positions?|opportunit(?:y|ies)|vacanc(?:y|ies))\b|\bshould\b[^.!?]{0,60}\b(?:opens?|arises?|become available|comes? up)\b/i;
 
-// A sentence ends at . ! or ? before a capital, a digit or the end of the
-// text, so the periods of "U.S." or "e.g." inside a sentence do not end it.
+// Only before a capital, a digit or the end, so "U.S." and "e.g." do not end a sentence.
 const SENTENCE_END = /[.!?]+(?=\s+["'(\[]?[\p{Lu}\d]|\s*$)/gu;
 
-/**
- * True when the invite phrase at text[start, end) is negated, a wish that did
- * not happen, or deferred to a future role. refusedInviteSpans() applies it to
- * each phrase; reply-matcher.mjs's classifyReply() and the evidence pass both
- * read refusals through that, so a refusal cannot come back as an invite.
- */
+/** True when the invite at text[start, end) is refused, a wish that did not happen, or for some later role. */
 function isRefusedInvite(text, start, end) {
-  // Bounded windows keep a long email linear in the number of phrase hits.
+  // Limited windows, so a long email stays fast.
   const before = text.slice(Math.max(0, start - 300), start);
   const after = text.slice(end, end + 300);
   const ends = [...before.matchAll(SENTENCE_END)];
   const sentenceBefore = ends.length ? before.slice(ends.at(-1).index + ends.at(-1)[0].length) : before;
   const tail = sentenceBefore.slice(-80);
-  // A condition excuses a negation only inside the negation's own clause, or
-  // when that clause has no speaker of its own: "If you are unable to schedule
-  // your interview online, call us" is an invite; "After checking whether your
-  // experience fits, we have decided not to invite you" is not.
+  // "If you are unable to schedule your interview online, call us" is an invite: the condition stands in the clause of the
+  // negation. "After checking whether your experience fits, we have decided not to invite you" is not.
   const negClause = sentenceBefore.slice(Math.max(...[',', ';', ':'].map((c) => sentenceBefore.lastIndexOf(c))) + 1);
   const conditional = CONDITION.test(negClause) || (CONDITION.test(sentenceBefore) && !SPEAKER_OPENS.test(negClause));
   if (INVITE_NEGATION.test(tail) && !conditional) return true;
   if (COUNTERFACTUAL.test(tail)) return true;
   if (DEFERRED_AFTER.test(after.slice(0, 120))) return true;
-  // An opening condition or a future cue must govern the invite: before it, or
-  // in the rest of its own clause. "... invite you to interview for our current
-  // opening; if another role opens, we can discuss that too" and "You may
-  // schedule your interview now, and we will keep you in mind for future roles"
-  // are current invites.
+  // The condition must govern the invite: before it, or in the rest of its clause. "Invite you to interview; if another
+  // role opens, we can discuss that too" is an invite for now.
   const clauseAfter = governedAfter(after);
   if (WOULD_BEFORE.test(tail) && (OPENING_CONDITION.test(sentenceBefore) || OPENING_CONDITION.test(clauseAfter))) return true;
   return MAY_BEFORE.test(tail) && (FUTURE_CUE.test(sentenceBefore) || FUTURE_CUE.test(clauseAfter));
 }
 
 
-// ── Signals ────────────────────────────────────────────────────────────
 const CAL_SUBJECT = /^(invitation|updated invitation|einladung|aktualisierte einladung|приглашение|обновленное приглашение|назначена встреча|meeting invite|meeting updated|time confirmed|interview confirmation)\b|interview (scheduled|confirmation|confirmed)|confirmation:? your interview|termin(bestätigung| bestätigt)/i;
-// Booking pages, matched on the parsed host (a label boundary, never a substring:
-// "local.com/privacy" is not cal.com) and, where one host serves more than
-// booking pages, on the path.
+// Matched on the host as a whole name ("local.com" is not cal.com), and on the path where the host has other pages too.
 const BOOKING_HOSTS = [
   ['calendly.com'], ['cal.com'], ['goodtime.io'], ['roosterinc.com'], ['calendar.app.google'],
   ['youcanbook.me'], ['doodle.com'], ['zcal.co'], ['savvycal.com'], ['tidycal.com'], ['chilipiper.com'],
@@ -192,14 +128,11 @@ const linkOn = (hosts) => (raw) => {
   const host = u.hostname.toLowerCase();
   return hosts.some(([h, path]) => onHost(host, h) && (!path || path.test(u.pathname)));
 };
-// Microsoft Bookings pages are on outlook.office(365).com/book/..., listed above;
-// a host that only starts with "bookings." is not evidence of one.
 const isBookingLink = linkOn(BOOKING_HOSTS);
 const CAL_EVENT = /^https:\/\/calendar\.google\.com\/calendar\/event\?/i;
-// Words that tie a proposed time to an interview.
+// Words that tie a time to an interview.
 const ABOUT_INTERVIEW = /interview|call|chat|meeting|conversation|gespr(ä|ae)ch|termin|kennenlern|einladung|invit|собеседован|встреч|звонок/i;
-// Video-meeting links, matched on the parsed host and its meeting route (a
-// provider name in a query string or a path elsewhere is not a meeting link).
+// Matched on the host and the path of a meeting: the name of a provider in a query string is no meeting link.
 const VIDEO_HOSTS = [
   ['teams.microsoft.com', /^\/l\/meetup-join\//i], ['teams.live.com', /^\/meet\//i],
   ['meet.google.com', /^\/[a-z]{3}-[a-z]{4}-[a-z]{3}\b/i],
@@ -221,20 +154,17 @@ const PERSON = /\b(with|mit|mit herrn|mit frau)\s+[A-ZÄÖÜ][a-zäöüß]+(\s[A
 const AVAILABILITY = /(your availability|available (for|on)|suitable (time|date|slot)|time slots?|which (time|date) (works|suits)|let (me|us) know (when|if) you|terminvorschl(ä|ae)g|zeitfenster|passt (es )?(ihnen|dir)|verfügbarkeit)/i;
 const RECEIPT = /(received your application|we('ve| have) (got|received) (it|your application)|thank(s| you) for (your )?(applying|application)|application (was|has been) (sent|received|submitted)|(bewerbung|unterlagen)[^.]{0,40}(eingegangen|erhalten)|eingangsbestätigung|vielen dank für (ihre|deine) bewerbung|successfully (received|submitted))/i;
 const CONDITIONAL = /(if (there('s| is) a (match|fit)|your (profile|experience|background) (matches|fits|is a match)|we (see|think) (a|there is a) (match|fit)|you('re| are) (shortlisted|selected))|should (your|we|there)|in case (your|we)|(sollte|sollten|falls|wenn) (ihr|dein|wir|sie|du)[^.]{0,40}(passen|profil|überzeug|interesse)|we('ll| will) (be in touch|contact you|reach out|get back)|we will invite)/i;
-// A description of the hiring process is not a condition, but its dates are not the proposed time either.
+// Its dates are not the proposed time.
 const PROCESS = /(our (hiring |recruiting )?process|next steps? (in our process|would be|are)|here is a (quick )?look at our process)/i;
 
-// A date a sentence ties to the application deadline ("applications close on
-// 05.11.2026", "the application deadline of 05.11.2026") is never the proposed
-// interview time, so blank that date before reading a time out of the sentence.
+// The date of an application deadline is not the time of the interview, so it is blanked first.
 const DEADLINE = /((?:the )?application deadline|applications? (?:close|closes|closing)|apply (?:by|before|until|no later than)|applications? due|bewerbungsschluss|bewerbungen? (?:bis|eingehen bis)|bewerben sie sich bis)/i;
 const withoutDeadlineDates = (s) => {
   let out = s;
   for (const m of s.matchAll(new RegExp(DEADLINE.source, 'gi'))) {
     const from = m.index ?? 0;
     const after = s.slice(from + m[0].length);
-    // The deadline's own figure: the first date with a time that follows the
-    // phrase in the same clause (no comma, semicolon or conjunction between).
+    // The first date with a time after the phrase, in the same clause.
     const hit = WHEN_RES.flatMap((re) => [...after.matchAll(re)])
       .filter((x) => (x.index ?? 0) <= 40 && !/[,;]|\b(and|but|or)\b/.test(after.slice(0, x.index ?? 0)))
       .sort((x, z) => (x.index ?? 0) - (z.index ?? 0) || x[0].length - z[0].length)[0];
@@ -245,22 +175,16 @@ const withoutDeadlineDates = (s) => {
   return out;
 };
 
-// The dot of "2 p.m." does not end a sentence before a lowercase word, a range dash or a time zone.
+// The dot of "2 p.m." does not end a sentence before a small letter, a dash or a time zone.
 const ZONE = '(?:UTC|GMT|CES?T|[ECMP][SD]?T)\\b';
 const SENTENCE_BREAK = new RegExp(`(?<=[.!?])(?<!\\d\\s*[AaPp]\\.[Mm]\\.(?=\\s+(?:\\(?\\p{Ll}|[–-]|\\(?${ZONE})))\\s+|\\n+`, 'u');
 const sentences = (t) => String(t).split(SENTENCE_BREAK);
-// Split before lowercasing: the split reads the case of the next word.
-// A refusal covers the rest of its clause: in "we have decided not to invite
-// you to schedule a call", "schedule a call" is refused with "invite you".
-// Each refused anchor ("invite you", "invitation") or phrase spans from its
-// start to the clause's end.
+// A refusal covers the rest of its clause: "decided not to invite you to schedule a call" refuses the call too.
 const REFUSAL_ANCHORS = /\binvit(?:e|ing) you\b|\binvitations?\b/gi;
 /**
- * The spans of `text` a refused invitation covers. `hits` are the caller's
- * phrase matches ({start, end}); the generic anchors are added here. With
- * `prerequisite: false` a span ends at "until" even before a prerequisite about
- * an interview or a meeting, for a caller that reads requests there; a
- * prerequisite that is the employer's own work still belongs to the span.
+ * The spans of `text` that a refusal covers. `hits` are the matches of the caller ({start, end}).
+ * With `prerequisite: false` a span ends at "until", for a caller that looks for requests there, unless the employer's
+ * own work follows.
  */
 export function refusedInviteSpans(text, hits = [], { prerequisite = true } = {}) {
   const anchors = [...text.matchAll(REFUSAL_ANCHORS)].map((m) => ({ start: m.index, end: m.index + m[0].length }));
@@ -269,8 +193,7 @@ export function refusedInviteSpans(text, hits = [], { prerequisite = true } = {}
 }
 
 /**
- * The hits that overlap none of `spans`. The spans are merged and searched, so
- * a long email with many refusals stays linear-logarithmic, not quadratic.
+ * The hits that touch none of `spans`. Merged and searched, so many refusals in a long email stay fast.
  *
  * @template {{start: number, end: number}} H
  * @param {H[]} hits
@@ -285,7 +208,7 @@ function outsideSpans(hits, spans) {
     else merged.push({ start: r.start, end: r.end });
   }
   return hits.filter((h) => {
-    // The last span that starts before the hit ends is the only one that can overlap it.
+    // Only the last span that starts before the end of the hit can touch it.
     let lo = 0, hi = merged.length - 1, k = -1;
     while (lo <= hi) {
       const mid = (lo + hi) >> 1;
@@ -295,11 +218,8 @@ function outsideSpans(hits, spans) {
   });
 }
 
-// A direct invitation the email refuses ("we have decided not to invite you
-// to interview") is no invitation.
 const DIRECT_ANY_CASE = DIRECT.map((r) => new RegExp(r.source, 'gi'));
-// Matched one sentence at a time, as before refusals were read, so a pattern
-// never spans a line break into a sentence the conditional check does not see.
+// One sentence at a time, so a match never runs into a sentence that the check for conditions does not see.
 const sentenceRanges = (t) => {
   let at = 0;
   return sentences(t).map((s) => { const start = t.indexOf(s, at); at = start + s.length; return { s, start }; });
@@ -313,15 +233,9 @@ const directOutsideConditional = (t, refused) => {
   return sentenceRanges(text).some(({ s, start }) => !CONDITIONAL.test(low(s)) && live.some((i) => i >= start && i < start + s.length));
 };
 
-// The body a proposed time is read from when the email refuses something:
-// each refusal is blanked from the start of its sentence (or line) to the end
-// of its clause, so "On 12.01. at 10:00, we cannot invite you to interview"
-// and "we will not schedule your interview on 12.01. at 10:00" offer no time.
-// The whole sentence goes, so "Thank you for the interview on 12.01., but we
-// will not invite you to a second one" offers none either. Then the header
-// lines of a pasted email (its Date: or Betreff: line) and the quoted lines of
-// an earlier one ("> ...") are blanked (withoutPastedHeaders).
-// A "When:" label goes with "Date:": neither counts as a live time after a refusal.
+// The body without its refusals, each from the start of its sentence to the end of its clause: "Thank you for the
+// interview on 12.01., but we will not invite you to a second one" offers no time.
+// Header lines of a pasted email and quoted lines are blanked apart (withoutPastedHeaders).
 const HEADER_LINE = /^[ \t]*(?:sent|date|when|received|from|to|subject|betreff|тема|cc|bcc)[ \t]*:[^\r\n]*/gimu;
 const QUOTED_LINE = /^[ \t]*>[^\r\n]*/gmu;
 const TIME_LABEL = /^\s*(?:date|when):/i;
@@ -349,7 +263,6 @@ function withoutRefusals(full, body, bodyAt, refused) {
 const blankLine = (line) => ' '.repeat(line.length);
 const withoutPastedHeaders = (text) => text.replace(HEADER_LINE, blankLine).replace(QUOTED_LINE, blankLine);
 
-// ── Proposed date and time ─────────────────────────────────────────────
 const MON = { jan: 1, feb: 2, mar: 3, mär: 3, apr: 4, may: 5, mai: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, okt: 10, nov: 11, dec: 12, dez: 12,
   янв: 1, фев: 2, мар: 3, апр: 4, мая: 5, май: 5, июн: 6, июл: 7, авг: 8, сен: 9, окт: 10, ноя: 11, дек: 12 };
 const MONTH_ABBREVIATION = /\s(?:jan|feb|mar|mär|apr|jun|jul|aug|sep|sept|oct|okt|nov|dec|dez|янв|фев|мар|апр|июн|июл|авг|сен|окт|ноя|дек)$/iu;
@@ -357,23 +270,16 @@ const monthOf = (w) => MON[low(w).slice(0, 3)] || 0;
 const hour24 = (h, ampm) => { let n = +h; const a = low(ampm).replace(/\./g, ''); if (a === 'pm' && n < 12) n += 12; if (a === 'am' && n === 12) n = 0; return n; };
 const TAIL = '[^\\s\\d.,()]*'; // rest of a month word; \w does not match Cyrillic
 const MONW = `(jan${TAIL}|feb${TAIL}|m(?:a|ä)r${TAIL}|apr${TAIL}|ma[iy]|jun${TAIL}|jul${TAIL}|aug${TAIL}|sep${TAIL}|o[ck]t${TAIL}|nov${TAIL}|de[cz]${TAIL}|янв${TAIL}|фев${TAIL}|мар${TAIL}|апр${TAIL}|ма[яй]|июн${TAIL}|июл${TAIL}|авг${TAIL}|сен${TAIL}|окт${TAIL}|ноя${TAIL}|дек${TAIL})`;
-// am/pm may stand only at the end of a range: "1:00 - 1:30 pm". An "h" can
-// stand between hour and minutes too: "9h30" is half past nine, not 09:00.
-// A letter after am/pm makes it another word ("2 amazing"), unless it starts a zone ("1:30pmEST").
 const MERIDIEM = `[ap]\\.?m\\.?(?!(?!${ZONE})\\p{L})`;
 const TIME = `(?<h>\\d{1,2})(?:[:.h](?<mi>\\d{2}))?\\s*(?<ap>${MERIDIEM}|uhr|h)?(?:\\s*[-–]\\s*(?<h2>\\d{1,2})(?:[:.h](?<mi2>\\d{2}))?\\s*(?<ap2>${MERIDIEM}))?`;
 const WEEKDAY = { mon: 1, tue: 2, wed: 3, thu: 4, fri: 5, sat: 6, sun: 0, mo: 1, di: 2, mi: 3, do: 4, fr: 5, sa: 6, so: 0, пн: 1, вт: 2, ср: 3, чт: 4, пт: 5, сб: 6, вс: 0 };
-// 16 янв 2026 ⋅ 14:00 · 20th of March at 12 pm · 4. November 2026, 10:00
 const DAY_MONTH_WHEN = new RegExp(`(?<!\\d)(?<dateWords>(?<d>\\d{1,2})(?:st|nd|rd|th|\\.)?\\s+(?:of\\s+)?(?<mon>${MONW}))\\.?,?\\s*(?<y>\\d{4})?(?<dateToTime>[^\\d]{0,12}?)${TIME}`, 'giu');
 const WHEN_RES = [
-  // 08.03.2026 at 01:00 pm · am 05.11.2026 um 14:00 Uhr · 13-11-2026 10:30 am · Wed, 12/10/25 Time: 1:00 - 1:30 pm
   new RegExp(`(?<wd>[a-zа-я]{2,3})?[a-zа-я]*,?\\s*(?<a>\\d{1,2})(?<sep>[./-])(?<b>\\d{1,2})\\k<sep>(?<y>\\d{2,4})(?<dateToTime>[^\\d]{1,20}?)${TIME}`, 'giu'),
   DAY_MONTH_WHEN,
-  // March 20(th)(, 2026) at 12:00 pm
   new RegExp(`(?<mon>${MONW})\\s+(?<d>\\d{1,2})(?:st|nd|rd|th)?,?\\s*(?<y>\\d{4})?\\s*(?:at|@|,|-)\\s*${TIME}`, 'giu'),
 ];
-// "12/10/25" is day/month or month/day (US-style ATS mails): a second part over 12
-// can only be the day ("11/20/26"); otherwise a weekday before the date decides, else day/month.
+// "12/10/25" can start with the day or the month. A second part over 12 is the day; else a weekday before it decides, else the day is first.
 function dayMonth(g) {
   if (g.d) return [+g.d, monthOf(g.mon)];
   const a = +g.a, b = +g.b;
@@ -385,10 +291,8 @@ function dayMonth(g) {
 }
 
 /**
- * The first plausible date with a time in the text (in text order, whatever
- * the format), from 2 days before to 90 days after `ref` (the email's date).
- * A bare number with no minutes and no am/pm is not a time ("a 12 month
- * contract"), and a day the month does not have ("31.11.") is not a date.
+ * The first date with a time in the text, from 2 days before to 90 days after `ref` (the date of the email).
+ * A number alone is no time ("a 12 month contract"), and "31.11." is no date.
  * @returns {{y: number, mo: number, d: number, h: number, mi: number}|null}
  */
 export function parseProposedTime(text, ref = new Date()) {
@@ -416,9 +320,8 @@ export function parseProposedTime(text, ref = new Date()) {
   return null;
 }
 
-// With an explicit invitation subject, a body consisting of a date and time
-// can supply the time. The permissive date parser also accepts words between
-// the date and time, so limit this fallback to ordinary date separators.
+// Under a subject that invites, a body with only a date and a time is enough. parseProposedTime() also allows words
+// between the two, so only plain separators count here.
 function parseBareProposedTime(body, ref) {
   const text = body.trim().replace(/\.$/, '');
   if (/[\r\n]/.test(text)) return null;
@@ -433,10 +336,10 @@ export const formatWallTime = (w) => (w ? `${w.y}-${pad(w.mo)}-${pad(w.d)}T${pad
 
 /**
  * @param {{subject?: string, text?: string, from?: string, links?: string[], hasCalendar?: boolean, date?: Date}} email
- *   hasCalendar: the email carries a `text/calendar` part or an `.ics` attachment.
+ *   hasCalendar: the email has a `text/calendar` part or an `.ics` file.
  * @returns {{invite: boolean, score: number, reasons: string[], strong: number, receipt: boolean,
  *   when: string, bookingLink: string, calendarLink: string, meetingLink: string}}
- *   `receipt` is true when receipt or conditional wording was counted against an invite.
+ *   `receipt`: wording of a receipt or a condition counted against an invite.
  */
 export function inviteEvidence({ subject = '', text = '', from = '', links = [], hasCalendar = false, date = new Date() } = {}) {
   const subj = String(subject || '').trim();
@@ -445,17 +348,12 @@ export function inviteEvidence({ subject = '', text = '', from = '', links = [],
   let score = 0, strong = 0, receipt = false;
   const add = (n, why, isStrong = false) => { score += n; reasons.push(`${n > 0 ? '+' : ''}${n} ${why}`); if (isStrong) strong++; };
   const all = `${subj}\n${body}`;
-  // Refusals are read over the whole text, not only the slice the positive
-  // evidence reads, so a refusal past the cutoff still counts.
+  // Over the whole text, so that a refusal after the cut-off counts too.
   const bodyAt = subj.length + 1;
   const full = `${subj}\n${String(text || '')}`;
   const refused = refusedInviteSpans(full, directHits(full));
-  // A time is read only outside every refusal, so the time scored and returned
-  // is a live one.
-  // A "Date:" line under "Your interview has been confirmed" is read for the
-  // time from the body with the refusals blanked but its header lines kept: a
-  // pasted header blanked there gives the interview its time back, though it
-  // never makes the email an invitation on its own (liveTime below).
+  // A time inside a refusal does not count. The version with header lines is kept, because a "Date:" line under "Your
+  // interview has been confirmed" gives the time; it never makes an email an invite.
   const refusalFree = refused.length ? withoutRefusals(full, body, bodyAt, refused) : body;
   const timeBody = refused.length ? withoutPastedHeaders(refusalFree) : body;
   const timeAll = `${subj}\n${timeBody}`;
@@ -465,13 +363,13 @@ export function inviteEvidence({ subject = '', text = '', from = '', links = [],
   if (calendar) add(3, 'calendar invite', true);
   const subjectInvite = SUBJECT_INVITE.test(subj) && !RECEIPT.test(subj);
   const meeting = urls.find(isMeetingLink) || '';
-  // Prefer a time tied to the interview over unrelated dates in the same mail.
+  // A time in a sentence about the interview comes first.
   const bodyLines = timeBody.split(/\r?\n/);
-  // Keep a date such as "24. Nov." together inside an interview sentence.
+  // "24. Nov." must not end the sentence.
   const joinDates = (text) => text.replace(DAY_MONTH_WHEN, (match, dateWords) => {
     let afterMonth = match.slice(dateWords.length);
     if (MONTH_ABBREVIATION.test(dateWords)) {
-      // Lowercase time connectors continue the date. "At" can start a new sentence.
+      // A small letter after the dot continues the date. "At" can start a new sentence.
       afterMonth = afterMonth.replace(/^\.(?=[ \t,]*(?:\d|(?:at|um|в)[ \t]))/u, '');
     }
     return dateWords.replace(/^(\d{1,2})\.(?=[ \t])/, '$1') + afterMonth;
@@ -481,17 +379,15 @@ export function inviteEvidence({ subject = '', text = '', from = '', links = [],
   const bodySentences = aboutInterview(timeBody);
   const sentenceTime = (list) => list.filter((s) => !PROCESS.test(low(s))).map((s) => parseProposedTime(withoutDeadlineDates(s), date)).find(Boolean)
     || list.filter((s) => DIRECT.some((r) => r.test(low(s)))).map((s) => parseProposedTime(withoutDeadlineDates(s), date)).find(Boolean);
-  // Plain-text confirmations can put an explicitly labeled date on the next line.
+  // The date can stand on the line after "Your interview is confirmed".
   const labeledTime = (lines) => lines.filter((line, i) => TIME_LABEL.test(line) && CONFIRMED_LINE.test(lines[i - 1] || ''))
     .map((line) => parseProposedTime(line, date)).find(Boolean);
   const bareTime = subjectInvite && parseBareProposedTime(timeBody, date);
-  // A time tied to the interview (its sentence, a labeled line, a bare body),
-  // and the same read from the body alone.
   const interviewTime = sentenceTime(interviewSentences) || labeledTime(bodyLines) || bareTime;
-  // A labeled line is left out: it gives an invite its time but never makes one.
+  // Without the labeled line, which gives a time but makes no invite.
   const bodyTime = sentenceTime(bodySentences) || bareTime;
-  // Calendar notices and video invitations can put the time anywhere.
-  // After a refusal the subject is the one the reply kept, so the body's time leads.
+  // A calendar notice or a video link can have the time anywhere. After a refusal the subject is the old one that the
+  // reply kept, so the time in the body comes first.
   const when = (refused.length > 0 && (bodyTime || labeledTime(refusalFree.split(/\r?\n/)))) || interviewTime
     || ((calendar || meeting) && (parseProposedTime(subj, date) || parseProposedTime(withoutDeadlineDates(timeBody), date)));
   if (when) add(3, `proposed time ${formatWallTime(when).replace('T', ' ')}`, true);
@@ -506,26 +402,16 @@ export function inviteEvidence({ subject = '', text = '', from = '', links = [],
   if (meeting) add(1, 'video-meeting link');
   if (PERSON.test(all)) add(1, 'participants named');
   if (AVAILABILITY.test(all)) add(1, 'asks for availability');
-  // Many invites open with "thank you for your application": receipt and
-  // conditional wording count against only when nothing invites.
+  // Many invites open with "thank you for your application", so this counts only when nothing invites.
   const noInvite = !calendar && !booking && !when && !subjectInvite && !direct;
   if (RECEIPT.test(all) && noInvite) { add(-3, 'application receipt wording'); receipt = true; }
   const cond = sentences(all).find((s) => CONDITIONAL.test(low(s)));
   if (cond && noInvite) { add(-3, `conditional wording: "${cond.trim().slice(0, 80)}"`); receipt = true; }
 
-  // A body that refuses the interview ("we have decided not to invite you to
-  // interview") and invites nowhere else is no invite, whatever its subject or
-  // calendar markers say: a reply keeps an "Invitation to interview" subject.
-  // A booking or meeting link, or a time in the body outside every refusal, is
-  // an invitation of its own: "We cannot invite you to our office. Book your
-  // video interview here: <link>" still invites, and so does an interview time
-  // for one role next to "there is no invitation for the other role". The
-  // subject's time is not (a reply keeps the subject of the invitation it
-  // refuses), nor is a time the calendar fallback found outside any interview
-  // sentence ("our office is closed on ...").
+  // A refusal keeps the subject "Invitation to interview", so subject and calendar do not count against it. A link to book
+  // or meet, or a time for the interview outside the refusal, does: "We cannot invite you to our office. Book here: <link>".
   const wouldInvite = score >= 4 && (strong > 0 || direct);
-  // A reply that refuses keeps the invitation's subject, and often a copy of
-  // its body below, so a body time equal to the subject's time is that copy.
+  // A reply often holds a copy of the invitation, so a time equal to the one in the subject is that copy.
   const subjectTime = formatWallTime(parseProposedTime(subj, date));
   const liveTime = Boolean(bodyTime) && formatWallTime(bodyTime) !== subjectTime;
   const refusedOnly = wouldInvite && !direct && !booking && !meeting && refused.length > 0 && !liveTime;
@@ -537,8 +423,7 @@ export function inviteEvidence({ subject = '', text = '', from = '', links = [],
     bookingLink: invite ? booking : '',
     calendarLink: invite ? (urls.find((u) => CAL_EVENT.test(u)) || '') : '',
     meetingLink: invite ? meeting : '',
-    // Additive: whether a live direct invitation was found, for callers that
-    // weigh a refusal elsewhere in the text against it.
+    // For callers that weigh a refusal elsewhere against it.
     direct,
   };
 }
