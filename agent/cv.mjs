@@ -21,7 +21,7 @@ import { asChange, MOVES, scaleOf, secondsIn, stillInvented, wrongFigures } from
 import { fullWords } from './full-words.mjs';
 import { ownSummary, sectionOrder, withDates, yearsOn } from './grow.mjs';
 import { candidateOwnWords, voiceIssues, voiceTellMessage } from '../engine/cv-voice.mjs';
-import { CARRIES, CO_WORK, droppedCredit, flat, foreignName, historyLines, historyParts, inHistory, inOnePart, inventedLink, isTheirNode, leakedPay, ledNobody, namesOnly, newNames, newWording, problems, sameCount, saysMore, sentences, sharedWords, standsIn, unknownName, unlinked, yearsGiven, yearsIn } from './grounding.mjs';
+import { CARRIES, CO_WORK, droppedCredit, flat, foreignName, historyLines, historyParts, inHistory, inOnePart, inventedLink, isTheirTool, leakedPay, ledNobody, namesOnly, newNames, newWording, problems, sameCount, saysMore, sentences, sharedWords, standsIn, unknownName, unlinked, yearsGiven, yearsIn } from './grounding.mjs';
 import { pagePicture } from './page-picture.mjs';
 import { approvedCv, hidePrivatePay, houseRules, isBreak, isIntern, mayHaveLeft, neverSay, pagesOf, paperFor, privatePay, profileSections, readProfile } from './person.mjs';
 import { knownOf, theirWords, toldElsewhere } from './told.mjs';
@@ -501,7 +501,7 @@ export const joined = ({ kind, value, line, added }, own) => {
 export function notProven(found, payload, own, approved = null) {
   const said = inDigits(plainLines(payload).join('\n'));
   const drifted = ({ kind, added }) => kind === 'drift' && added?.length;
-  const facts = found.unsupportedFacts.filter((fact) => !isTheirNode(fact, own.join('\n')));
+  const facts = found.unsupportedFacts.filter((fact) => !isTheirTool(fact, own.join('\n')));
   const isTrue = (verb, fact) => {
     const mine = (approved?.projects ?? []).filter((project) => isMade(fact, { projects: [project] }, payload)).map((project) => `${project.name} ${project.description}`);
     const from = own.filter((line) => fact.sourceLine && flat(line).includes(flat(theirWords(fact.sourceLine))));
@@ -537,6 +537,7 @@ export async function buildCv(payload, { json, html, pdf }, most = pagesOf(), vo
     const output = outputOf(await script('engine/generate-pdf.mjs', html, pdf, `--format=${payload.page_format ?? 'a4'}`, `--max-pages=${most}`, '--strict-pages', '--allow-reorder', '--skip-fact-check').catch(async (err) => { await canDraw(); throw err; }));
     return { output, fill: Number(output.match(/Page fill: (\d+)%/)?.[1]) || null };
   };
+  const said = ({ output }, what) => output.split('\n').filter((line) => line.startsWith(`⚠️  ${what}`)).map((line) => line.replace(/^⚠️\s*/, ''));
   let printed, last, fill, unsure;
   try {
     const gaps = (payload.experience ?? []).map((job) => ['company', 'role', 'dates'].filter((field) => !String(job?.[field] ?? '').trim()).join(', '));
@@ -570,14 +571,17 @@ export async function buildCv(payload, { json, html, pdf }, most = pagesOf(), vo
     ({ fill } = printed);
     const larger = largerType();
     if (larger && fill && fill < larger.under) {
-      writeFileSync(html, injectThemeStyle(page, larger.style));
-      last = await print().catch(() => { writeFileSync(html, page); return print(); });
+      // Type that pushes a line onto one more row is no help to the reader: then only the air grows.
+      for (const style of [larger.style, { '--air': larger.style['--air'] }, null]) {
+        writeFileSync(html, style ? injectThemeStyle(page, style) : page);
+        last = await print().catch((err) => { if (!style) throw err; });
+        if (last && said(last, 'Line check').length <= said(printed, 'Line check').length) break;
+      }
     }
   } catch (err) {
     if (typeof err.code !== 'number') throw err;
     return failed(complaints(outputOf(err)) || outputOf(err).trim().slice(-900));
   }
-  const said = ({ output }, what) => output.split('\n').filter((line) => line.startsWith(`⚠️  ${what}`)).map((line) => line.replace(/^⚠️\s*/, ''));
   // Room is measured at the usual size: how much more could stand on the page. Lines are counted at the size that is printed.
   const polish = [...said(printed, 'Page fill'), ...said(last, 'Line check')].join(' ');
   return { polish: polish || null, fill, unsure };

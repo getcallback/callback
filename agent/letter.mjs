@@ -11,7 +11,7 @@ import { getCallbackRoot } from '../engine/path-resolver.mjs';
 import { byDates, toSettle } from './claims.mjs';
 import { factProblems, theirFiles } from './cv.mjs';
 import { stillInvented, wrongFigures } from './figures.mjs';
-import { flat, historyLines, inventedPay, isTheirNode, leakedPay, numbers, sameCount, saysMore, sentences, thingsIn, yearsGiven, yearsIn } from './grounding.mjs';
+import { flat, historyLines, inventedPay, isTheirTool, leakedPay, numbers, sameCount, saysMore, sentences, thingsIn, yearsGiven, yearsIn } from './grounding.mjs';
 import { loadKit } from './kits.mjs';
 import { approvedCv, paperFor, privatePay, readProfile } from './person.mjs';
 import { permitWords } from './sponsor.mjs';
@@ -81,7 +81,7 @@ export async function claimsWithoutProof(text, { kit, post = '', said = '' }, ro
     const counted = claims.filter((claim) => !isTheirs(claim) && !proven(claim) && !sameCount(claim, inDigits(text), inDigits(own)) && !byDates(claim, text, root));
     // The fact check says "₹90l" for "₹90 lakh". They see their own words.
     const asWritten = (claim) => { const [sum] = moneyIn(claim); return (sum && !sum.bare && moneyIn(text).find(({ low, high }) => low === sum.low && high === sum.high)?.said) || claim; };
-    return [...new Set([...counted.map(asWritten), ...unsupportedFacts.filter((fact) => !isTheirNode(fact, own)).map((fact) => fact.value), ...found.filter((claim) => !counted.some((said) => Number.parseFloat(said) === Number.parseFloat(claim)))])];
+    return [...new Set([...counted.map(asWritten), ...unsupportedFacts.filter((fact) => !isTheirTool(fact, own)).map((fact) => fact.value), ...found.filter((claim) => !counted.some((said) => Number.parseFloat(said) === Number.parseFloat(claim)))])];
   } finally {
     rmSync(folder, { recursive: true, force: true });
   }

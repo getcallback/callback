@@ -208,6 +208,12 @@ test('true lines in other words than theirs stay, and each one that says more is
   assert.deepEqual([left('Before that, taught chemistry for 6 years, led a choir', 3, ['taught', 'led'], { summary: 'Web developer. Before that, taught chemistry for 6 years, led a choir.' }), left('led a school', 4, ['led'], { summary }), left('Led a choir', 3, ['led'])], [[], ['led'], ['led']]);
 });
 
+test('a tool with its parts in brackets is theirs when one line of theirs has all of them', () => {
+  const left = (value, ...own) => notProven({ invented: [], unsupportedFacts: [{ kind: 'tool', value }] }, { experience: [], projects: [] }, own).unsupportedFacts.map((fact) => fact.value);
+  const [one, two] = ['hybrid search (bm25 + embeddings)', 'hybrid search (bm25 + splade)'];
+  assert.deepEqual([left(one, '- Built RAG over 60k recipes, hybrid BM25 + embeddings'), left(two, '- Built RAG over 60k recipes, hybrid BM25 + embeddings'), left(one, '- Used BM25', '- Hybrid car with embeddings'), left(one, '- I have not tried hybrid BM25 + embeddings')], [[], [two], [one], [one]]);
+});
+
 test('an A/B test in their history says that they measured, and nothing else does', () => {
   const theirs = ['- A/B test on 10% traffic: wrong orders down 23%, rolled out to all', '- Wrong orders down 23% after the new form'];
   const left = (line, i, verb) => unprovenVerbs({ line, sourceLine: theirs[i].slice(2), added: [verb] }, theirs);
@@ -329,9 +335,11 @@ test('a CV without an email takes the one they told me, and says what is missing
   const [short, sized] = [() => readFileSync(files.html, 'utf8').includes('--font-size: 10pt; --air: 2;'), { ...cv, candidate: { ...cv.candidate, email: 'tara@example.com' } }];
   const roomy = await buildCv(sized, files);
   assert.deepEqual([short(), roomy.polish.includes(`${roomy.fill}% `)], [true, true], JSON.stringify(roomy));
-  // 420 letters: three lines in the usual type, and four in the larger one, which is what they see.
-  const summary = `Engineer who ${Array(7).fill('built the search that 200 people use every day to find a claim').join(', ')}.`.slice(0, 420);
-  assert.match((await buildCv({ ...sized, summary }, files)).polish, /"Engineer who .* runs to 4 lines \(limit 3\)/);
+  // 390 letters: three lines in the usual type, and four in the larger one. So the type stays, and only the air grows.
+  const summary = `Engineer who ${Array(7).fill('built the search that 200 people use every day to find a claim').join(', ')}.`.slice(0, 390);
+  assert.doesNotMatch((await buildCv({ ...sized, summary }, files)).polish ?? '', /Line check/);
+  assert.deepEqual([short(), readFileSync(files.html, 'utf8').includes('--air: 2;')], [false, true]);
+  assert.match((await buildCv({ ...sized, summary: `${summary} ${summary}` }, files)).polish, /"Engineer who .* runs to \d lines \(limit 3\)/);
   const many = Array.from({ length: 40 }, (_, i) => lines[i % 3]);
   const full = await buildCv({ ...sized, experience: [{ ...cv.experience[0], bullets: many }] }, files);
   assert.deepEqual([short(), full.fill >= 75], [false, true], JSON.stringify(full));

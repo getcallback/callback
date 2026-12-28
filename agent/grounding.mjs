@@ -352,8 +352,16 @@ const TRADE = /^(?:engineer|developer|programmer)s?$/;
 
 /** "React and node" is Node.js. A node of a cluster is none, so another word of the web has to stand in the line. */
 const usesNode = (own) => historyLines(own).some((line) => /\bnode\.?js\b/i.test(line) || (/(?<!\b(?:no|not|never|without|(?:did|do|does|have|had)n['’]?t)\b[^,;.]{0,20})\bnode\b/i.test(line) && /\b(?:react|javascript|typescript|css|html|npm|express|angular|vue|jquery)\b/i.test(line)));
-/** What the engine's fact check says of the tool, which it compares letter by letter. */
-export const isTheirNode = ({ kind, value }, own) => kind === 'tool' && value === 'node.js' && usesNode(own);
+/** What a thing is, after its name: "search" in "hybrid search (BM25 + embeddings)". */
+const SORT_OF = /^(?:search|retrieval|pipelines?|systems?|and|with)$/;
+/** "Hybrid search (BM25 + embeddings)" is their "hybrid BM25 + embeddings": one line of theirs has all of it but the kind of thing it is. */
+function inOneLine(value, own) {
+  const [, name, parts] = value.match(/^([^()]+)\(([^()]+)\)$/) ?? [];
+  const said = words(`${name} ${parts}`).filter((word) => !SORT_OF.test(word));
+  return Boolean(name) && said.length > 1 && historyLines(own).some((line) => inHistory(said, line) && !/\b(?:no|not|never|without)\b|n['’]t\b/i.test(line));
+}
+/** Is this tool theirs in other letters? The engine's fact check compares them letter by letter. */
+export const isTheirTool = ({ kind, value }, own) => kind === 'tool' && ((value === 'node.js' && usesNode(own)) || inOneLine(value, own));
 /** Tools, employers and degrees are written with capitals. These are the ones a text has and their history does not. */
 export function newNames(line, own) {
   const known = new Set([...words(own.replace(/[-/]/g, ' ')), ...(usesNode(own) ? ['node.js'] : [])]);
