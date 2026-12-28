@@ -108,7 +108,7 @@ async function lookOnce(want, root, step, { script = runIn(lookDir(root), root),
     step('Going through employers’ own job boards');
     await writeSetup(dir, m, setup.want);
     const portals = path.join(dir, 'portals.yml');
-    writeFileSync(portals, JSON.stringify(quickPortals(loadYaml(readFileSync(portals, 'utf8')), facts))); // JSON is YAML
+    writeFileSync(portals, JSON.stringify(quickPortals(loadYaml(readFileSync(portals, 'utf8')), { ...facts, country: facts.base }))); // JSON is YAML
     const scan = await whileOnline((signal) => script('engine/scan.mjs', ['--quiet'], signal));
     progress(root, { missed: Boolean(scan?.stdout.includes(`✗ ${INDEX}: `)) }); // with --json one silent board would end the whole look
   }

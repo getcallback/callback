@@ -33,7 +33,7 @@ const intro = {
   questions: [{ kind: 'more', name: 'More of', ask: 'What do you want more of?', why: 'I look for it.', options: ['More ownership', 'Research'] }, { kind: 'proof', name: 'The scrap result', ask: 'What was that worth in a year?', about: 'Cut scrap by 12%', why: 'It makes the line stronger.', options: [] }],
 };
 const bestNames = new Set(bestEmployers({ country: 'India', remote: true }).map(({ name }) => name));
-const NOTHING = { work: [], own: null, remote: null, places: [], office_days: null, country: null, goal: null, floor: null, current: null, rules: [], avoid: [], notice: null, start: null, permit_ends: null, note: '', follow_up: null };
+const NOTHING = { work: [], own: null, remote: null, remote_from: [], places: [], office_days: null, country: null, goal: null, floor: null, current: null, rules: [], avoid: [], notice: null, start: null, permit_ends: null, note: '', follow_up: null };
 
 async function meeting(t, changes = {}) {
   const root = mkdtempSync(path.join(tmpdir(), 'first-'));
@@ -234,7 +234,7 @@ test('the country the CV names as the goal comes first and brings its permit, an
   const abroad = { country: 'Portugal', cities: ['Lisbon', 'Porto'], quote };
   const root = await meeting(t, { source: `${CV}\n${quote}`, intro: { ...intro, abroad } });
   const where = () => viewMeeting(root).questions.find((q) => q.id === 'where');
-  assert.deepEqual(where().options.map(({ name }) => name), ['Lisbon', 'Porto', 'Anywhere in Portugal', 'Remote, from India', 'Pune', 'Bengaluru', 'Anywhere in India']);
+  assert.deepEqual(where().options.map(({ name }) => name), ['Lisbon', 'Porto', 'Anywhere in Portugal', 'Remote, from Portugal', 'Remote, from India', 'Pune', 'Bengaluru', 'Anywhere in India']);
   assert.deepEqual([where().suggested, where().why.startsWith(`Your CV says “${quote}”`)], [['city:Portugal'], true]);
   await saveAnswer({ id: 'where', picked: ['city:Lisbon', 'city:Pune'] }, root);
   assert.deepEqual(factsOf(loadMeeting(root)).permits, { India: 'free', Portugal: null }, 'a tick has a country, too');
@@ -242,6 +242,33 @@ test('the country the CV names as the goal comes first and brings its permit, an
   await saveAnswer({ id: 'where', skipped: true }, root);
   assert.deepEqual(factsOf(loadMeeting(root)).cities, ['Portugal'], 'a skipped place goes by the CV');
   assert.match(checkIntro({ ...intro, abroad }, CV), /"I want to move to Portugal" is not in the CV/, 'and nothing is assumed');
+});
+
+test('remote from the country they want to move to is not remote from home, and pay there is in its money', async (t) => {
+  const abroad = { country: 'Portugal', cities: ['Lisbon'], quote: 'I want to move to Portugal' };
+  const root = await meeting(t, { intro: { ...intro, abroad, pay_in: 'Portugal', pay: [30_000, 40_000, 50_000] } });
+  const row = (id) => viewMeeting(root).questions.find((q) => q.id === id);
+  await saveAnswer({ id: 'work', picked: ['data'] }, root);
+  const said = 'Lisbon, office or remote, but not from India';
+  await saveAnswer({ id: 'where', picked: ['remote', 'city:Lisbon'], said }, root);
+  const read = { ...NOTHING, remote: true, remote_from: ['Portugal'], places: [{ name: 'Lisbon', quote: 'Lisbon', country: 'Portugal' }] };
+  assert.equal(checkAnswer(read, said, 'India'), null);
+  assert.match(checkAnswer({ ...read, remote_from: ['Spain'] }, said, 'India'), /did not say that they would work from Spain/);
+  await understood(root, 'where', { remote: true, remote_from: ['Portugal'], cities: ['Lisbon'], countries: ['Portugal'] });
+  assert.deepEqual([row('where').words, row('where').picked], ['Remote from Portugal, or Lisbon', ['city:Lisbon', 'remote:Portugal']]);
+  assert.deepEqual([row('permit:India'), row('permit:Portugal').answered], [undefined, false]);
+  assert.deepEqual([row('pay').options.map(({ name }) => name), row('pay').hint], [['€30,000', '€40,000', '€50,000'], 'This is my own guess of what good employers in Portugal pay for work and experience like yours.']);
+  for (const id of ['permit:Portugal', 'own1', 'pay', 'never', 'start']) await saveAnswer({ id, skipped: true }, root);
+  await settle({ start: () => {} }, root);
+  const file = (name) => readFileSync(path.join(root, name), 'utf8');
+  const { location, compensation } = loadYaml(file('config/profile.yml'));
+  assert.deepEqual([location.country, location.city, location.work_in, compensation.location_flexibility, compensation.currency], ['India', 'Lisbon and Portugal', ['Portugal'], 'Remote from Portugal, or an office in Lisbon', 'EUR']);
+  assert.deepEqual(loadYaml(file('portals.yml')).location_filter.always_allow, ['Portugal']);
+  assert.match(file('modes/_profile.md'), /open to people living in Portugal: score \*\*5\.0[\s\S]*A job in India: score \*\*2\.0/);
+  // From home there is no guess of mine, and a figure for another country says nothing.
+  const home = await meeting(t, { intro: { ...intro, abroad, pay_in: 'Portugal', pay: [30_000] } });
+  await saveAnswer({ id: 'where', picked: ['remote'] }, home);
+  assert.deepEqual(viewMeeting(home).questions.find((q) => q.id === 'pay').options, []);
 });
 
 test('the countries they would work in are kept, also when they do not say if they need a permit there', async (t) => {
@@ -285,6 +312,8 @@ test('a figure for fixed pay keeps the word, and one for a whole package does no
   assert.doesNotMatch(why(), /too little/);
   await saveAnswer({ id: 'pay', said: '18 LPA' }, root);
   assert.match(why(), /^You said ₹18 lakh\. .*₹30 lakh fixed or more, so you may be asking for too little/, 'somebody who asks for less than my lowest guess hears it');
+  await saveAnswer({ id: 'pay', said: '60 LPA' }, root);
+  assert.match(why(), /^You said ₹60 lakh\. .*₹30 lakh fixed to ₹40 lakh fixed, so many jobs may pay less than you ask for\. Your number stays\./, 'and so does somebody who asks for far more than my highest');
 });
 
 test('a limit on office days, said with their pay in one breath, reaches the plan, the rules and the profile', async (t) => {
@@ -342,7 +371,7 @@ test('whoever reads an answer knows what they said to the questions before it', 
   const root = await meeting(t);
   await saveAnswer({ id: 'pay', said: '28 LPA fixed' }, root);
   assert.deepEqual(await saveAnswer({ id: 'lowest', said: 'depends, what do you think?' }, root), ['answer:lowest']);
-  const read = { work: [], own: null, remote: null, places: [], office_days: null, country: null, goal: null, floor: null, current: null, rules: [], avoid: [], notice: null, start: null, permit_ends: null, note: 'Depends on the company', follow_up: null };
+  const read = { work: [], own: null, remote: null, remote_from: [], places: [], office_days: null, country: null, goal: null, floor: null, current: null, rules: [], avoid: [], notice: null, start: null, permit_ends: null, note: 'Depends on the company', follow_up: null };
   writeFileSync(path.join(root, 'claude'), `#!/bin/sh\n/bin/cat > "${path.join(root, 'asked.txt')}"\nprintf %s '${JSON.stringify({ structured_output: read })}'\n`);
   chmodSync(path.join(root, 'claude'), 0o755);
   Object.assign(process.env, { PATH: root, HTTPS_PROXY: 'http://proxy.example', CALLBACK_ROOT: root });
@@ -483,6 +512,9 @@ test('the pay example is one of the figures beside it, and "what is normal?" get
   await saveAnswer({ id: 'pay+', picked: ['₹35 lakh fixed'] }, root);
   await understood(root, 'pay+', { note: 'About ₹35 lakh' });
   assert.equal(viewMeeting(root).questions.find(({ id }) => id === 'pay').words, 'About ₹35 lakh', 'their question goes once it is answered');
+  await saveAnswer({ id: 'pay', said: '40 LPA, is that normal?' }, root);
+  await understood(root, 'pay', { ...back('My estimate is ₹35 lakh to ₹60 lakh fixed, so yes. Do you keep it?'), goal: '40 LPA' });
+  assert.equal(open(root).includes('pay+'), true, 'a figure with a question still gets its answer');
 });
 
 test('when they can start is one tap, or a month from their CV or in their own words', async (t) => {

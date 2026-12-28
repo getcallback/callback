@@ -105,7 +105,7 @@ const days = (/** @type {unknown} */ value) => (typeof value === "number" && val
 export function readForm(form) {
   const want = {
     name: text(form.name), email: text(form.email), phone: text(form.phone), linkedin: text(form.linkedin), github: text(form.github), portfolio: text(form.portfolio), location: text(form.location),
-    country: text(form.country), /** Which of RIGHTS they gave for each country. */ permits: /** @type {Record<string, string>} */ (form.permits ?? {}), permitEnds: isDay(text(form.permitEnds)) ? text(form.permitEnds) : null, cities: list(form.cities), remote: form.remote === true,
+    country: text(form.country), /** Which of RIGHTS they gave for each country. */ permits: /** @type {Record<string, string>} */ (form.permits ?? {}), permitEnds: isDay(text(form.permitEnds)) ? text(form.permitEnds) : null, cities: list(form.cities), remote: form.remote === true, /** The countries their remote work would be done from. */ from: form.remote === true ? (list(form.from).length ? list(form.from) : [text(form.country)]) : [], /** The one their pay is asked for in. */ base: text(form.base) || text(form.country),
     tracks: list(form.tracks).flatMap((id) => TRACKS.filter((track) => track.id === id)), years: Number(form.years), /** How many of them were doctoral research. Null without a doctorate. */ doctorate: typeof form.doctorate === "number" ? form.doctorate : null, goal: text(form.goal), payWords: text(form.payWords, 300), floor: text(form.floor), office: days(form.office),
     // Worded like the ones habits.mjs adds, so a job is held to it in the same way.
     rules: [...list(form.rules), ...(form.office ? [`No jobs with ${form.office + 1} or more days in the office`] : [])],
@@ -123,9 +123,12 @@ export function readForm(form) {
   return { want };
 }
 
+/** Every country they would work in: the ones they were asked about a permit for. @param {Want} want */
+const landsOf = (want) => (Object.keys(want.permits).length ? Object.keys(want.permits) : [want.country]);
+
 /** @typedef {NonNullable<ReturnType<typeof readForm>["want"]>} Want */
 
-const placesOf = (/** @type {Want} */ want) => [want.remote ? `Remote from ${placeName(want.country)}` : "", want.cities.length ? `an office in ${want.cities.join(" or ")}${want.office ? `, ${officeWords(want.office)}` : ""}` : ""].filter(Boolean).join(", or ").replace(/^an/, "An");
+const placesOf = (/** @type {Want} */ want) => [want.remote ? `Remote from ${want.from.map(placeName).join(" or ")}` : "", want.cities.length ? `an office in ${want.cities.join(" or ")}${want.office ? `, ${officeWords(want.office)}` : ""}` : ""].filter(Boolean).join(", or ").replace(/^an/, "An");
 
 /** Under this, a first job is still what they look for. Someone with a doctorate, or about to have one, is past that. @param {{ years: number | null, doctorate?: number | null }} them */
 export const isNew = ({ years, doctorate = null }) => years !== null && years < 1.5 && doctorate === null;
@@ -153,12 +156,13 @@ export function answersFor(want) {
   return {
     candidate: { full_name: want.name, email: want.email, location: want.location || [want.cities[0], want.country].filter(Boolean).join(", "), phone: want.phone, linkedin: want.linkedin, github: want.github, portfolio_url: want.portfolio, years_of_experience: want.years },
     target_roles: roles,
-    compensation: { target_range: want.goal || NO_PAY, currency: currencyIn(want.goal, homeCurrency(want.country)) ?? homeCurrency(want.country), minimum: want.floor, location_flexibility: placesOf(want) },
-    location: { country: want.country, city: want.cities.join(" and ") },
+    compensation: { target_range: want.goal || NO_PAY, currency: currencyIn(want.goal, homeCurrency(want.base)) ?? homeCurrency(want.base), minimum: want.floor, location_flexibility: placesOf(want) },
+    // The posts are read by these places, so a country they want to work from remotely is one of them.
+    location: { country: want.country, city: [...new Set([...want.cities, ...want.from.filter((name) => name !== want.country)])].join(" and ") },
     // The strongest proof in the introduction they agreed with.
     narrative: { exit_story: want.leaving.map(({ words }) => words).join(" "), superpowers: want.proof ? [want.proof] : [] },
     archetypes: want.tracks.map((track, i) => ({ name: track.roles[0], level: "", fit: i === 0 ? "primary" : "secondary" })),
-    portals: { positive: [...new Set([...want.tracks.flatMap((track) => track.titles), ...localTitles(want.tracks, [want.country, ...Object.keys(want.permits)]), ...(isNew(want) ? FIRST_JOBS : [])])], countries: [want.country], cities: want.cities, remote_regions: want.remote ? ["Worldwide", "Global"] : [] },
+    portals: { positive: [...new Set([...want.tracks.flatMap((track) => track.titles), ...localTitles(want.tracks, [want.country, ...Object.keys(want.permits)]), ...(isNew(want) ? FIRST_JOBS : [])])], countries: [...new Set([...landsOf(want).filter((name) => name === want.country), ...want.from])], cities: want.cities, remote_regions: want.remote ? ["Worldwide", "Global"] : [] },
   };
 }
 
@@ -172,10 +176,11 @@ export function notesFor(want) {
   const roles = want.tracks.flatMap((track) => track.roles);
   const rules = want.rules.map((rule) => `- ${rule}`).join("\n");
   const office = want.cities.length ? `- An office in ${want.cities.join(" or ")}${want.office ? `, ${officeWords(want.office)}` : ""}: score **${want.remote ? "4.5" : "5.0"}**.` : "- An office job: score **2.5**. They want to work remotely.";
-  const place = `${want.remote ? `- Remote, open to people living in ${want.country}: score **5.0**.\n` : ""}${office}
+  const from = want.from.join(" or ") || want.country;
+  const place = `${want.remote ? `- Remote, open to people living in ${from}: score **5.0**.\n` : ""}${office}
 - An office in another city: score **3.0**.
-- Remote with no country given, or "worldwide": score **4.0** and ask whether ${want.country} is allowed.
-- Closed to people living in ${want.country}: score **1.0**.`;
+- Remote with no country given, or "worldwide": score **4.0** and ask whether ${from} is allowed.
+- Closed to people living in ${from}: score **1.0**.${landsOf(want).includes(want.country) ? "" : `\n- A job in ${want.country}: score **2.0**. They live there now, and picked only places in other countries.`}`;
   const tracks = want.tracks.map((track) => `| **${track.roles.join(" / ")}** | ${track.about} |`).join("\n");
   const pay = [`- **Target:** ${want.goal || NO_PAY}.`, want.payWords ? `- **In their own words:** "${want.payWords}" Ask for the figure that is for this kind of job.` : "", want.floor ? `- **Walk-away:** ${want.floor}. Never tell an employer that.` : "", want.current ? `- **Current pay:** ${want.current}. Private: never tell an employer.` : "", "- **Pay not stated** is not a mark against a job. Keep it and ask."].filter(Boolean).join("\n");
   const level = isNew(want) ? `${experience(want)}. A junior, graduate, trainee or fresher job is exactly what they look for, so never pass one over for that. A job that asks for two years or more is a stretch.`

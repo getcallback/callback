@@ -12,7 +12,8 @@ import { codesOf, readProfile, wherePerson } from './person.mjs';
 /** What they look for now, as `bestEmployers` asks for it. @param {Record<string, any>} portals */
 export function lookingFor(portals, root) {
   const { titles, places } = readSearch(portals);
-  return { ...wherePerson(root), remote: places.some((place) => /^(?:remote|worldwide|global|anywhere)$/i.test(place)), tracks: TRACKS.filter((track) => track.titles.some((word) => has(titles, word))).map(({ id }) => id) };
+  const [{ country, cities }, lands] = [wherePerson(root), [readProfile(root).location?.work_in ?? []].flat()];
+  return { cities, country: lands.length && !lands.includes(country) ? lands[0] : country, remote: places.some((place) => /^(?:remote|worldwide|global|anywhere)$/i.test(place)), tracks: TRACKS.filter((track) => track.titles.some((word) => has(titles, word))).map(({ id }) => id) };
 }
 
 /** Fewer posts than this in two weeks are not worth one more word in the search. */
