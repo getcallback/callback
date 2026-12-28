@@ -42,7 +42,7 @@ import { WORTH_APPLYING } from './score.mjs';
 import { signedFor } from './settle.mjs';
 import { givesLess, isOnFiles, partOf } from './sources.mjs';
 import { plus } from './timeline.mjs';
-import { daysSinceVisit, lastCall, lookedAt, screenNow } from './today.mjs';
+import { daysSinceVisit, lastCall, lookedAt, pauseNow, screenNow } from './today.mjs';
 import { rowsLeftOut } from './unread.mjs';
 import { checkBoards } from './watching.mjs';
 import { addWork, listWork, reasonFor, startWorker } from './work.mjs';
@@ -189,9 +189,11 @@ export function schedule(root = getCallbackRoot(), now = new Date()) {
   const next = new Date(now);
   next.setHours(HOUR, 0, 0, 0);
   if (next <= now) next.setDate(next.getDate() + 1);
+  const pause = pauseNow(root, localToday(now));
+  if (pause && localToday(next) < pause.until) next.setFullYear(...pause.until.split('-').map((part, at) => Number(part) - (at === 1 ? 1 : 0)));
   const can = canRun();
   const installed = can && owner() === path.resolve(root);
-  return { can, installed, time: `${String(HOUR).padStart(2, '0')}:00`, last: readJson(morningFile(root)), next: installed ? next.toISOString() : null };
+  return { can, installed, time: `${String(HOUR).padStart(2, '0')}:00`, last: readJson(morningFile(root)), next: installed ? next.toISOString() : null, pause };
 }
 
 /** When I last looked for new jobs, whoever started it, or null, and how many posts are `left` for the next look. A whole morning also says how many it `found`, and how many were `good`. */
@@ -314,12 +316,12 @@ export async function morning(root = getCallbackRoot(), { look = lookOutside, st
     await part('Sending the alert', () => alert(text));
     return said.push({ on: localToday(), text });
   };
-  // Someone who has signed is not looking, so neither am I. They can sign while I look, and what I have not begun is then left out.
-  const signed = async () => signedFor(await applicationsNow(root), root) !== null;
-  const unlessSigned = async (name, work) => (!asked && await signed() ? null : part(name, work));
-  const searches = asked || !await signed();
+  // Someone who has signed is not looking, so neither am I, and nor on a break they planned. They can sign while I look, and what I have not begun is then left out.
+  const resting = async () => pauseNow(root) !== null || signedFor(await applicationsNow(root), root) !== null;
+  const unlessResting = async (name, work) => (!asked && await resting() ? null : part(name, work));
+  const searches = asked || !await resting();
   // The search can take hours, and by then today's interview is over. Saved at once, so a morning that starts again does not repeat it.
-  if (searches && mayTell()) {
+  if ((searches || pauseNow(root)) && mayTell()) {
     const { next, waiting } = screenNow({ applications: await applicationsNow(root), jobs: [] }, root);
     // An interview, an answer to an offer and a test say their day in the title. All that is today goes into the one alert.
     const today = [next, ...waiting].filter(({ kind, title }) => !CAN_WAIT.test(kind) && /\btoday\b/.test(title)).map(({ title }) => title);
@@ -335,18 +337,18 @@ export async function morning(root = getCallbackRoot(), { look = lookOutside, st
     return auto && away() ? 0 : Math.min(PREPARE_EACH_MORNING - prepared.length, Math.max(0, READY_AT_MOST - written));
   };
   const prepare = async (name, { most = PREPARE_EACH_MORNING, only } = {}) => {
-    if (await signed() || problems.some((line) => line.endsWith(KEEPS_FAILING))) return;
+    if (await resting() || problems.some((line) => line.endsWith(KEEPS_FAILING))) return;
     prepared.push(...await part(name, async () => prepareBest({ limit: Math.min(most, await room()), root, start, only })) ?? []);
   };
   // Employers choose among the people who came first, and the checks of the old jobs can take an hour. A new one was opened a moment ago.
   const first = () => prepare('Getting the best new job ready', { most: 1, only: isNew });
-  const { looked = false, closed = 0, quiet: noticed = [] } = searches ? await look(root, unlessSigned, { asked, step, first }) : {};
+  const { looked = false, closed = 0, quiet: noticed = [] } = searches ? await look(root, unlessResting, { asked, step, first }) : {};
   // What does nothing in their own files is said once, and again only when it changes.
   const quiet = noticed.filter((line) => !last?.old_settings?.split('\n').includes(line));
   // A row they typed by hand with too few cells is on no other screen.
   quiet.push(...rowsLeftOut(root).map(({ say, file }) => `I cannot read a row of ${file}. ${say}`));
   const old_settings = noticed.filter(isOnFiles).join('\n') || last?.old_settings;
-  const rests = await signed();
+  const rests = await resting();
   const jobsNow = () => loadJobs(root, { years: yearsOfExperience() }).map((job) => ({ ...job, view: viewOf(job) }));
   const newJobs = () => (rests && !asked ? [] : jobsNow()).filter((job) => job.view === 'best' && job.score >= WORTH_APPLYING && isNew(job));
   const good = newJobs().length;

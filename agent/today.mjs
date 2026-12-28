@@ -4,6 +4,7 @@ import { getCallbackRoot } from '../engine/path-resolver.mjs';
 import { localToday } from '../engine/lib/local-today.mjs';
 import { answerWords, atWords, chosen, offerWait } from '../web/src/lib/applications.mjs';
 import { worthSaying } from '../web/src/lib/work-result.mjs';
+import { isDay } from '../web/src/lib/you/start.mjs';
 import { DO_TEST, FIRST, lapsed, nextStep, openOffers, stillAhead, WRITE as BUTTON } from './applications.mjs';
 import { OLD_AFTER_DAYS } from './trust.mjs';
 import { lastCopy } from './backup.mjs';
@@ -13,6 +14,7 @@ import { exerciseNow, halfDone, listSessions } from './interview.mjs';
 import { isUnsaved, readJson, writeWhole } from './kits.mjs';
 import { newerVersion } from './newest.mjs';
 import { readProfile } from './person.mjs';
+import { NAUKRI_ACTIVE, naukriSince } from './profiles.mjs';
 import { questionsNow, RESTS_AFTER } from './questions.mjs';
 import { WORTH_APPLYING } from './score.mjs';
 import { settling, signedFor } from './settle.mjs';
@@ -40,12 +42,12 @@ const step = (kind, title, why, button, href, company = '', about = '', closing 
 
 /** What to say about each message whose day has come: before I have written it, once I have, and in the list. */
 const WRITE = {
-  reply: (a) => [`${a.company} replied.`, `Your reply to ${a.company} is ready.`, a.title], follow_up: (a) => [`Follow up with ${a.company}.`, `Your follow-up to ${a.company} is ready.`, a.title],
+  reply: (a) => (a.called ? [`Confirm what you agreed with ${a.company}.`, `Your note to ${a.company} is ready.`, a.title] : [`${a.company} replied.`, `Your reply to ${a.company} is ready.`, a.title]), follow_up: (a) => [`Follow up with ${a.company}.`, `Your follow-up to ${a.company} is ready.`, a.title],
   thank_you: (a) => [`Thank ${a.company} for the interview.`, `Your thank-you to ${a.company} is ready.`, `You met on ${dayWords(a.due)}`], chase: (a) => [`Ask ${a.company} for news.`, `Your note to ${a.company} is ready.`, 'Asking for news'],
   withdraw: (a) => [a.stage === 'offer' && a.waits?.on !== 'them' ? `${a.company} still waits for your answer.` : `Tell ${a.company} you are no longer applying.`, `Your note to ${a.company} is ready.`, a.staying ? 'You are staying where you are' : 'You took another job'],
   sooner: (a) => [`Ask ${a.company} to answer faster.`, `Your note to ${a.company} is ready.`, 'Asking them to answer faster'],
 };
-/** Once they have signed, only what another person is waiting for still counts. */
+/** Once they have signed, and while they take a break, only what another person is waiting for still counts. */
 const STILL_COUNTS = /^(offer|wrote|test|reply|thank-you|interview|withdraw)$/;
 /** This many notes that only ask for news are one thing to do, not a list to catch up on. */
 const TOGETHER = 3;
@@ -110,7 +112,7 @@ export function today({ applications, jobs, looks = null, daily = true, now = Da
   const withTest = (a) => (!a.test ? [offer(a)] : a.test.later ? [offer(a), doTest(a)] : [doTest(a), offer(a)]);
   steps.push(...offers.filter(hurries).flatMap(withTest));
   const settled = applications.filter((entry) => !entry.wrote);
-  const wrote = applications.filter((entry) => entry.wrote).map((a) => step('wrote', wants(a) ?? talks(a) ?? `${a.company} wrote to you.`, a.clash ? `The time they ask for overlaps with ${a.clash.company}. See it before you reply.` : a.against ? 'Something in it goes against what you told me. See it before you reply.' : `${also(a)}I have read it. See what it means, then save it.${a.answer_by >= localToday(new Date(now)) ? ` They want your answer to the offer by ${answerWords(a, new Date(now))}.` : ''}`, a.next, `/applications/${a.n}#next`, a.company, a.title));
+  const wrote = applications.filter((entry) => entry.wrote).map((a) => step('wrote', wants(a) ?? talks(a) ?? (a.called ? `You talked with ${a.company}.` : `${a.company} wrote to you.`), a.clash ? `The time they ask for overlaps with ${a.clash.company}. See it before you reply.` : a.against ? 'Something in it goes against what you told me. See it before you reply.' : `${also(a)}${a.called ? 'I have read your notes. See what I made of them, then save it.' : 'I have read it. See what it means, then save it.'}${a.answer_by >= localToday(new Date(now)) ? ` They want your answer to the offer by ${answerWords(a, new Date(now))}.` : ''}`, a.next, `/applications/${a.n}#next`, a.company, a.title));
   const tests = settled.filter((entry) => entry.test && !offers.includes(entry)).sort((x, y) => (x.test.hours_left ?? Infinity) - (y.test.hours_left ?? Infinity));
   const write = (a) => {
     const [unwritten, written, about] = WRITE[a.message.purpose](a);
@@ -119,7 +121,7 @@ export function today({ applications, jobs, looks = null, daily = true, now = Da
     return { ...step(a.message.purpose.replace('_', '-'), a.drafted ? written : unwritten, [waits, a.message.why].filter(Boolean).join(' '), a.drafted ? 'Read your message and send it' : a.next === DO_TEST ? BUTTON[a.message.purpose] : a.next, `/applications/${a.n}#next`, a.company, which(a, about)), ...(a.message.passed && { passed: true }) };
   };
   // They wait for this one, so it goes before what comes later with them. On the day itself, the interview goes first, and so does a test before a note that can wait an hour.
-  const answer = (a) => step('reply', WRITE.reply(a)[a.drafted ? 1 : 0], a.clash?.say ?? a.waits?.line ?? 'They are waiting for you.', a.drafted ? 'Read your reply and send it' : 'Reply to them', `/applications/${a.n}#next`, a.company, which(a, a.waits?.since ?? a.title));
+  const answer = (a) => step('reply', WRITE.reply(a)[a.drafted ? 1 : 0], a.clash?.say ?? a.waits?.line ?? 'They are waiting for you.', a.drafted ? (a.called ? 'Read your message and send it' : 'Read your reply and send it') : a.called ? 'Write it' : 'Reply to them', `/applications/${a.n}#next`, a.company, which(a, a.waits?.since ?? a.title));
   const theirs = (a) => (a.wrote ? null : a.owes ? answer(a) : a.due && /^(sooner|thank_you)$/.test(a.message.purpose) ? write(a) : null);
   const withAnswer = (a, first, ...rest) => (!theirs(a) ? [first, ...rest] : a.next === DO_TEST || (meeting(a) && a.interview_on === localToday(new Date(now))) ? [first, theirs(a), ...rest] : [theirs(a), first, ...rest]);
   const news = newsDue(applications, localToday(new Date(now)));
@@ -240,16 +242,38 @@ function signedToday(steps, { n, company, keeps, now, stage, start_on: start, re
   return { next, waiting, list: [], list_is: 'best', ready: 0 };
 }
 
-/** The screen for where they are: looking, or signed. */
+/** Today while they take a break: what others wait for, or else one calm line. */
+function onABreak(steps, { until }) {
+  const calm = step('quiet', `You are taking a break until ${dayWords(until)}.`, 'I look for no jobs and ask you nothing until then. An interview, an offer or a test still shows up here.', 'Change it', '/settings#morning');
+  const [next = calm, ...waiting] = steps.filter((entry) => (STILL_COUNTS.test(entry.kind) || entry.kind === 'promise') && !entry.passed);
+  return { next, waiting, list: [], list_is: 'best', ready: 0 };
+}
+
+/** The screen for where they are: looking, on a break, or signed. */
 export function screenNow({ applications, jobs, looks = null, daily = true, now = Date.now(), stood }, root = getCallbackRoot()) {
   const sessions = listSessions(root);
   const day = localToday(new Date(now));
   const screen = today({ applications, jobs, looks, daily, now, stood, work: listWork(root), start: readJson(path.join(root, 'data', 'first-meeting.json'))?.first?.id ?? null, practising: halfDone(sessions, applications), practised: new Set(sessions.filter((s) => s.kind === 'practice' && s.ended && localToday(new Date(s.ended)) === day).map((s) => s.job?.n)) });
   const signed = signedFor(applications, root);
-  return signed ? signedToday([screen.next, ...screen.waiting], { ...settling(signed.n, signed.company, root, day), n: signed.n }, day) : screen;
+  const pause = pauseNow(root, day);
+  return signed ? signedToday([screen.next, ...screen.waiting], { ...settling(signed.n, signed.company, root, day), n: signed.n }, day) : pause ? onABreak([screen.next, ...screen.waiting], pause) : screen;
 }
 
 const VISIT = 'today.json';
+/** The break they planned, while it lasts: the day it began, and the day they are back. */
+export function pauseNow(root = getCallbackRoot(), day = localToday()) {
+  const pause = readJson(path.join(root, 'data', VISIT))?.pause;
+  return pause && day < pause.until ? pause : null;
+}
+/** Begin a break, or change its last day. Without `until` it ends now, and Today says what passed meanwhile as after any other. */
+export function setPause(until, root = getCallbackRoot(), day = localToday()) {
+  if (until !== null && !(isDay(until) && until > day)) throw new Error('Choose a day after today.');
+  if (until > plus(day, 366)) throw new Error('Choose a day within a year.');
+  const file = path.join(root, 'data', VISIT);
+  const from = pauseNow(root, day)?.from ?? day;
+  const pause = until ? { from, until } : from < day ? { from, until: day } : undefined; // one that began today has nothing to say
+  writeWhole(file, JSON.stringify({ ...readJson(file), pause }));
+}
 /** Away this long, and a list of what is overdue is no way to be met. */
 const AWAY_DAYS = 6;
 
@@ -258,8 +282,9 @@ const saveVisit = (file, seen) => { try { writeWhole(file, JSON.stringify(seen))
 
 export const daysSinceVisit = (root, day) => { const last = readJson(path.join(root, 'data', VISIT))?.last; return last ? daysFrom(last, day) : 0; };
 
-/** The last time they were away for a while. It stays until they have read on Today what passed, and for the rest of that day (`told`). */
+/** The last time they were away for a while. It stays until they have read on Today what passed, and for the rest of that day (`told`). A break they planned counts from its first day, also when they looked in meanwhile (`until`: its last day). */
 function lastAway(seen, day) {
+  if (seen?.pause) return seen.pause.until <= day ? { ...seen.pause, to: day } : undefined;
   if (seen?.last && daysFrom(seen.last, day) > AWAY_DAYS) return { from: seen.last, to: day };
   const away = seen?.away;
   return away && (away.told ?? day) === day && daysFrom(away.to, day) <= AWAY_DAYS ? away : undefined;
@@ -269,7 +294,7 @@ export function visited(root = getCallbackRoot(), { day = localToday(), onToday 
   const file = path.join(root, 'data', VISIT);
   const seen = readJson(file);
   const away = lastAway(seen, day);
-  const now = { ...seen, last: day, away: onToday && away ? { ...away, told: day } : away };
+  const now = { ...seen, last: day, away: onToday && away ? { ...away, told: day } : away, pause: pauseNow(root, day) ?? undefined };
   if (JSON.stringify(now) !== JSON.stringify(seen)) saveVisit(file, now);
 }
 
@@ -322,6 +347,17 @@ export function copyDue(root, day, { visit = false, last = lastCopy(root) } = {}
   return { title: last ? `The copy of your files is ${days} days old.` : 'There is no whole copy of your files yet.', why: `${last ? 'What came after it' : 'Everything I keep for you'} is only on this computer. One button copies it.` };
 }
 
+const NAUKRI_RESTS = 30;
+/** For somebody with a profile on Naukri: a line on a quiet day, once, and not again for a month. */
+export function naukriDue(root, day, { visit = false } = {}) {
+  const file = path.join(root, 'data', VISIT);
+  const seen = readJson(file);
+  const since = naukriSince(root);
+  if (!since || [since, seen?.naukri].some((on) => on && on !== day && daysFrom(on, day) < NAUKRI_RESTS) || since === day) return null;
+  if (visit && seen?.naukri !== day) saveVisit(file, { ...seen, naukri: day });
+  return NAUKRI_ACTIVE;
+}
+
 /** When I last looked for new jobs, from what a morning wrote down. One that could not look keeps the time of the one before, and older ones only have `at`. */
 export const lookedAt = (last) => (last?.looked_at === undefined ? last?.at : last.looked_at) ?? null;
 
@@ -335,8 +371,8 @@ function datesPassed({ since, day, applications, jobs }) {
   ]).filter(([on]) => on && on >= since && on < day).sort(([a], [b]) => a.localeCompare(b)).map(([on, what]) => `${what} on ${dayWords(on)}`);
 }
 
-/** Everything that changed since `since`, in a few calm sentences: what they missed, what is new, what I got ready. `back`: the day they came back. `looked`: when I last looked for new jobs. */
-export function whileAway({ since, day = localToday(), back = day, applications, jobs, looked = null, resting = [] }) {
+/** Everything that changed since `since`, in a few calm sentences: what they missed, what is new, what I got ready. `back`: the day they came back. `looked`: when I last looked for new jobs. `until`: the last day of a break they had planned. */
+export function whileAway({ since, day = localToday(), back = day, until = null, applications, jobs, looked = null, resting = [] }) {
   const after = (at) => Boolean(at) && localToday(new Date(at)) > since;
   const good = jobs.filter((job) => /^(best|applied)$/.test(job.view) && after(job.foundAt)).length;
   const ready = applications.filter((a) => a.stage === 'ready' && !a.doubt && a.date > since).length;
@@ -346,12 +382,12 @@ export function whileAway({ since, day = localToday(), back = day, applications,
   const owed = [...new Set(applications.filter((a) => a.owes).map((a) => a.company))];
   const missed = passed.length || gone.length || owed.length || applications.some((a) => a.wrote || lapsed(a, day));
   return {
-    title: `You were away for ${plural(daysFrom(since, back), 'day')}.${missed ? '' : ' Nothing is lost.'}`,
+    title: `${until ? `You took a break of ${plural(daysFrom(since, until), 'day')}` : `You were away for ${plural(daysFrom(since, back), 'day')}`}.${missed ? '' : ' Nothing is lost.'}`,
     lines: [
       passed.length && `${passed.length === 1 ? 'One date' : 'These dates'} passed: ${and.format(passed)}. What you can still do is below.`,
       owed.length && `${and.format(owed)} still ${owed.length === 1 ? 'waits' : 'wait'} for your reply.`,
       gone.length && `${and.format(gone)} closed before you sent ${gone.length === 1 ? 'yours' : 'them'}. What I wrote is kept.`,
-      `${good ? `I found ${plural(good, 'new job')} worth your time` : after(looked) ? 'I found nothing new worth your time' : 'I have not looked for new jobs since you were last here'}${ready ? `, ${good ? 'and' : 'but'} got ${ready === good ? (ready === 1 ? 'it' : 'them all') : ready} ready to send` : ''}.`,
+      `${good ? `I found ${plural(good, 'new job')} worth your time` : after(looked) ? 'I found nothing new worth your time' : `I have not looked for new jobs since ${until ? 'it began' : 'you were last here'}`}${ready ? `, ${good ? 'and' : 'but'} got ${ready === good ? (ready === 1 ? 'it' : 'them all') : ready} ready to send` : ''}.`,
       drafts && `${count(drafts, 'message is', 'messages are')} written and waiting for you. None went out.`,
       resting.length && `I stopped asking ${resting.length === 1 ? 'one question' : `${plural(resting.length, 'question')}`}, and continued without the answer.`,
     ].filter(Boolean),
@@ -397,18 +433,21 @@ export function todayNow({ applications, jobs, schedule = null }, root = getCall
   const looks = schedule?.installed ? schedule.time : null;
   const signed = signedFor(applications, root);
   const screen = screenNow({ applications, jobs, looks, daily: schedule?.can ?? true, now, stood: hadTheirWeek(root, day) }, root);
-  const { from: since, to: back } = lastAway(readJson(path.join(root, 'data', VISIT)), day) ?? {};
+  const pause = signed ? null : pauseNow(root, day);
+  const { from: since, to: back, until } = lastAway(readJson(path.join(root, 'data', VISIT)), day) ?? {};
   if (visit) keepShown(root, day, screen.list, jobs);
-  const aside = visit ? putAsideSince(root, day, applications) : null;
+  const aside = visit && !pause ? putAsideSince(root, day, applications) : null;
   const permit = permitDay(readProfile(root).location, { today: day, company: signed?.company });
   const pace = permitPace(permit?.offer, { today: day, good: onePerCompany(jobs.filter((job) => job.view === 'best' && job.visa)).length, sent: applications.filter((a) => /^(applied|interview|offer)$/.test(a.stage) && a.applied > plus(day, -7)).length });
-  const { waiting: questions, resting } = questionsNow({ applications, jobs, quiet: screen.next.kind === 'quiet' }, root, day);
+  const { waiting: questions, resting } = pause ? { waiting: [], resting: [] } : questionsNow({ applications, jobs, quiet: screen.next.kind === 'quiet' }, root, day);
   if (screen.next.kind === 'quiet' && questions.length) Object.assign(screen.next, { title: `${count(questions.length, 'question')} for you, and nothing else today.`, why: 'I continue without the answer if you would rather not say.', button: null });
-  const held = signed ? null : stuck({ work: listWork(root), last: schedule?.last ?? null, looks, now });
+  const newer = aside || pause ? null : newerVersion(root);
+  const copy = aside || pause ? null : copyDue(root, day, { visit });
+  const held = signed || pause ? null : stuck({ work: listWork(root), last: schedule?.last ?? null, looks, now });
   return {
-    ...screen, exercise: signed || held || since ? null : exerciseToday(screen, applications, root, day), questions, signed: signed && { n: signed.n, company: signed.company, keeps: signed.keeps }, permit: permit && { ...permit, pace }, away: since && !signed ? whileAway({ since, day, back, applications, jobs, looked: lookedAt(schedule?.last), resting: resting.filter((q) => daysFrom(q.shown, since) < RESTS_AFTER) }) : null,
+    ...screen, exercise: signed || pause || held || since ? null : exerciseToday(screen, applications, root, day), questions, signed: signed && { n: signed.n, company: signed.company, keeps: signed.keeps }, pause, permit: permit && { ...permit, pace: pause ? null : pace }, away: since && !signed ? whileAway({ since, day, back, until, applications, jobs, looked: lookedAt(schedule?.last), resting: resting.filter((q) => daysFrom(q.shown, since) < RESTS_AFTER) }) : null,
     unread: unreadNow(applications, root, day, { visit }), stuck: held,
     // One line at a time: what can be said on any other day waits for the next one.
-    aside, newer: aside ? null : newerVersion(root), copy: aside ? null : copyDue(root, day, { visit }),
+    aside, newer, copy, naukri: signed || pause || since || aside || newer || copy || questions.length || screen.next.kind !== 'quiet' ? null : naukriDue(root, day, { visit }),
   };
 }

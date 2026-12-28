@@ -19,6 +19,7 @@ import { findClaude } from "@/lib/agent/claude-account";
 import { agent, kits, readToday, work } from "@/lib/agent/server";
 import { callbackRoot } from "@/lib/callback";
 import { cn } from "@/lib/cn";
+import { longDay } from "@/lib/offers.mjs";
 import { brokeOff, isLook, nameOf, newsIn, stoppedFor } from "@/lib/work-result.mjs";
 import { youKnow } from "@/lib/you/known-words.mjs";
 import { readUser } from "@/lib/you/server";
@@ -55,7 +56,7 @@ async function lastDone() {
 export default async function TodayPage({ searchParams }: { searchParams: Promise<{ all?: string }> }) {
   // Someone new starts with the first meeting. There is nothing to show them here before it.
   if (readUser() === null) redirect("/start");
-  const [{ next: first, waiting: others, list, list_is: kind, ready, open, fresh, closest, sent, questions, away, aside, stuck, unread, signed, permit, exercise, newer, copy }, { listWork }, { all: everything }, claude, done] = await Promise.all([readToday(), work(), searchParams, findClaude(), lastDone()]);
+  const [{ next: first, waiting: others, list, list_is: kind, ready, open, fresh, closest, sent, questions, away, aside, stuck, unread, signed, pause, permit, exercise, newer, copy, naukri }, { listWork }, { all: everything }, claude, done] = await Promise.all([readToday(), work(), searchParams, findClaude(), lastDone()]);
   const none = first.href === "/start";
   const works = listWork(callbackRoot());
   // What stopped without them is said whatever else waits. The note on top, or the one thing on top, has said some of it already.
@@ -71,7 +72,7 @@ export default async function TodayPage({ searchParams }: { searchParams: Promis
   // Other people wait for an answer, and what I finished for them does not. It is read here and not in the browser, so nothing moves once the page is there.
   const rows: Waiting[] = [
     ...waiting.map((item) => ({ key: item.kind + item.href, title: item.company, href: item.href, button: item.button, tile: item.company, about: item.about, closing: item.closing })),
-    ...(signed ? [] : newsIn(works)).map(({ key, say, href, label }) => ({ key, title: say, href, button: label })),
+    ...(signed || pause ? [] : newsIn(works)).map(({ key, say, href, label }) => ({ key, title: say, href, button: label })),
   ];
   const stopped: Waiting[] = broke.length > STOPPED_AT_MOST ? [{ key: "stopped", title: `${broke.length} things stopped`, href: "/activity", button: "See why", stopped: true }]
     : broke.map((item) => ({ key: item.id, title: nameOf(item), about: "This stopped.", href: "/activity", button: "See why", stopped: true }));
@@ -124,7 +125,7 @@ export default async function TodayPage({ searchParams }: { searchParams: Promis
         {aside && <Done title={aside.title} path="/api/applications/no-answer" body={{ numbers: aside.numbers }}>{aside.why}</Done>}
         <Questions questions={questions} />
         {exercise && !none && <Exercise exercise={exercise} />}
-        {signed ? <Looking {...signed} /> : !none && <section aria-labelledby="best-jobs">
+        {signed ? <Looking {...signed} /> : pause ? step.kind !== "quiet" && <p className="text-pretty text-sm text-quiet">You are taking a break until {longDay(pause.until)}, so I look for no jobs and ask you nothing. <Link href="/settings#morning" className="link">Change it</Link></p> : !none && <section aria-labelledby="best-jobs">
           <div className="flex items-baseline justify-between gap-6">
             <h2 id="best-jobs" className="text-lg font-semibold">{HEADINGS[kind]}</h2>
             {all.words && <Link href={all.href} className="link-alone -my-2 shrink-0 text-sm">{all.words}</Link>}
@@ -161,6 +162,7 @@ export default async function TodayPage({ searchParams }: { searchParams: Promis
         {!none && <p className="text-sm text-quiet">{done} <Link href="/activity" className="link">{done ? "See every day" : "See what I have done"}</Link></p>}
         {copy && <Note title={copy.title} action={<Link href="/settings#copy" className={buttonVariants({ size: "sm", variant: "secondary" })}>Keep a copy</Link>}>{copy.why}</Note>}
         {newer && <p className="text-sm text-quiet">Version {newer} of Callback is out. <Link href="/settings#update" className="link">See how to get it</Link></p>}
+        {naukri && <p className="max-w-reading text-pretty text-sm text-quiet">{naukri.says} <a href={naukri.open} target="_blank" rel="noreferrer" className="link">Open my profile</a>, or read <a href={naukri.source} target="_blank" rel="noreferrer" className="link">their page on this</a>.</p>}
       </div>
     </div>
   );

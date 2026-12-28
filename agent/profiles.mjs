@@ -147,6 +147,11 @@ const SEEN = {
   github: { says: 'Everyone can see this, your company too.', source: null },
 };
 const IN_INDIA = ['naukri', 'instahyre'];
+/** Read on 28 December 2026. Their help for recruiters calls it resume freshness: the day somebody was last active on the site. */
+export const NAUKRI_ACTIVE = { says: 'Recruiters on Naukri can search by how recently you were active there, so open your profile now and then.', source: 'https://recruiterfaq.naukri.com/2016/12/29/what-is-resume-freshness', open: 'https://www.naukri.com/mnjuser/profile' };
+const inIndia = (root) => wherePerson(root).country.toLowerCase() === 'india';
+/** The last day they pasted a text into Naukri. Null when I know of no profile there. */
+export const naukriSince = (root = getCallbackRoot()) => (inIndia(root) && Object.entries(loadProfiles(root)?.copied ?? {}).filter(([key]) => key.startsWith('naukri.')).map(([, { on }]) => on).sort().at(-1)) || null;
 
 /** Every text with its place, its limit and whether what they pasted is still right. Null before the first writing. */
 export function profileSites(root = getCallbackRoot()) {
@@ -161,14 +166,13 @@ export function profileSites(root = getCallbackRoot()) {
   };
   const skills = (site, note) => field(`${site}.skills`, 'Skills', texts.skills.slice(0, SKILLS[site]).join(', '), {}, note);
   const jobs = (site, part, most) => texts.jobs.map((entry) => field(`${site}.${entry.job}`, entry.job, entry[part], most));
-  const country = wherePerson(root).country.toLowerCase();
   const sites = [
     { id: 'linkedin', name: 'LinkedIn', open: 'https://www.linkedin.com/in/me/', fields: [field('linkedin.headline', 'Headline', texts.headline, LIMITS.headline), field('linkedin.about', 'About', texts.about, LIMITS.about), ...jobs('linkedin', 'full', LIMITS.job), skills('linkedin', 'LinkedIn takes 100, one at a time. Recruiters filter on them, so start from the left.')] },
-    { id: 'naukri', name: 'Naukri', open: 'https://www.naukri.com/mnjuser/profile', fields: [field('naukri.headline', 'Resume headline', texts.naukri_headline, LIMITS.naukri_headline), field('naukri.summary', 'Profile summary', texts.naukri_summary, LIMITS.naukri_summary), ...jobs('naukri', 'full', {}), skills('naukri', 'I could not find how many Naukri takes, so what your jobs ask for most comes first.')] },
+    { id: 'naukri', name: 'Naukri', open: NAUKRI_ACTIVE.open, active: NAUKRI_ACTIVE, fields: [field('naukri.headline', 'Resume headline', texts.naukri_headline, LIMITS.naukri_headline), field('naukri.summary', 'Profile summary', texts.naukri_summary, LIMITS.naukri_summary), ...jobs('naukri', 'full', {}), skills('naukri', 'I could not find how many Naukri takes, so what your jobs ask for most comes first.')] },
     { id: 'instahyre', name: 'Instahyre', open: 'https://www.instahyre.com/', fields: [skills('instahyre', 'Instahyre takes 10 and has no headline or summary. The rest comes from the CV you upload.')] },
     { id: 'wellfound', name: 'Wellfound', open: 'https://wellfound.com/', fields: [...jobs('wellfound', 'short', LIMITS.short), skills('wellfound', null)] },
     { id: 'github', name: 'GitHub', open: 'https://github.com/settings/profile', fields: [field('github.bio', 'Bio', texts.bio, LIMITS.bio), field('github.readme', 'Page on top of your profile', texts.readme, {}, 'Put it in README.md, in a public repository named after your username.')] },
-  ].filter(({ id }) => country === 'india' || !IN_INDIA.includes(id));
+  ].filter(({ id }) => inIndia(root) || !IN_INDIA.includes(id));
   const working = Boolean(jobNow(cv));
   // Through JSON, as the saved one went: a field that is not there is not a change.
   const cvNow = JSON.parse(JSON.stringify(publicCv(root)));

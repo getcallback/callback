@@ -168,9 +168,9 @@ const FAR_UP = 0.75;
 /**
  * What to say on the call, worked out from what was found and what they want. Nothing here is saved with the job, and
  * `sentence` never holds the least they would take. The post is read again from its words each time, so a misread
- * figure does not stay.
+ * figure does not stay. `secret`: what never goes in, for whoever asks this of every application and has read it once.
  */
-export function payTalk(kit, root = getCallbackRoot()) {
+export function payTalk(kit, root = getCallbackRoot(), secret = privatePay(root)) {
   const { target_range: goalWords = '', minimum = '' } = readProfile(root).compensation ?? {};
   const ours = ourCurrency(root);
   const [goal, floor] = [theirPay(goalWords, ours), theirPay(minimum, ours)];
@@ -196,7 +196,6 @@ export function payTalk(kit, root = getCallbackRoot()) {
   const like = post ?? wish;
   const per = !like || (like.per === 'month' && currency === 'INR') ? 'year' : like.per;
   const times = per === 'year' ? 1 : like.low / like.said[0];
-  const secret = privatePay(root);
   const sentenceFor = (year) => {
     const whole = post && year > least ? post.covers === 'total' : !wantsFixed;
     const covers = whole ? ' in all' : currency === 'INR' ? '' : currency === 'USD' && per === 'year' ? ' as base salary' : ' before tax';

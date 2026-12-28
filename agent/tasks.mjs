@@ -49,6 +49,7 @@ import { WORTH_APPLYING } from './score.mjs';
 import { sponsorOf } from './sponsor.mjs';
 import { planTalk, writeLines } from './talk.mjs';
 import { findWork } from './find-work.mjs';
+import { pauseNow } from './today.mjs';
 import { openedOn } from './trust.mjs';
 import { markAgain, says, withoutThem } from './untrue.mjs';
 import { weighAgain, weighOffers } from './weigh.mjs';
@@ -440,6 +441,7 @@ const WORK = {
   },
   /** What I do each morning, at the moment they ask for it. */
   async morning(_, step, input, { kept, addedAt }) {
+    if (input?.auto && pauseNow()) return { found: 0, good: 0 }; // one that waited for their Claude plan while they went on a break
     const since = Date.now() - Date.parse(kept?.since) < PAGES_HOLD_MS ? kept.since : addedAt; // started again after a stop, it is the same look
     step('Starting', { since });
     const { found, good } = await morning(getCallbackRoot(), { step, since, auto: Boolean(input?.auto), asked: () => WORK.find('all', step, {}, { kept }) });

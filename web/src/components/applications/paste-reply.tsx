@@ -25,6 +25,13 @@ export async function openGiven(given: { file?: File; text?: string }): Promise<
   return res?.ok && data?.text ? { text: data.text, whose: data.whose ?? [], now: data.now ?? null } : { error: data?.error ?? "Only part of it arrived. Try again." };
 }
 
+/** The name of a company and the job make an application, so what they wrote or said has a place. */
+export async function startPage(them: Job): Promise<{ n: string } | { error: string }> {
+  const res = await fetch("/api/applications", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(them) }).catch(() => null);
+  const made = (await res?.json().catch(() => null)) as { n?: string; error?: string } | null;
+  return made?.n ? { n: made.n } : { error: made?.error ?? "That did not save. Try again." };
+}
+
 type Known = Pick<Application, "n" | "company" | "title" | "stage">;
 /** They may have sent one without telling me, so every application can be picked. The ones in play come first. */
 const inPlay = ({ stage }: Known) => /^(applied|interview|offer)$/.test(stage);
@@ -35,6 +42,8 @@ const NEW = "new";
 export function PasteReply({ n, company, applications = [], main = false, asked: known = main }: { n?: string; company?: string; applications?: Known[]; main?: boolean; asked?: boolean }) {
   const router = useRouter();
   const work = useWorkItem("reply", n ?? "");
+  // I have not read their notes of a call yet, and they can try again from here.
+  const call = /^(failed|waiting)$/.test(work?.status ?? "") && Boolean(work?.input?.call);
   const [text, setText] = useDraft(`wrote-${n ?? "any"}`, work?.status);
   const [asked, setAsked] = useState<string[] | null>(null);
   /** Where they work now, when what they pasted comes from there. */
@@ -67,12 +76,10 @@ export function PasteReply({ n, company, applications = [], main = false, asked:
     setText(found.text);
     setAsked(null);
   };
-  /** Its name and the job make it an application, so what they wrote has a place. */
   const start = async () => {
-    const res = await fetch("/api/applications", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(them) }).catch(() => null);
-    const made = (await res?.json().catch(() => null)) as { n?: string; error?: string } | null;
-    if (!made?.n) setProblem(made?.error ?? "That did not save. Try again.");
-    return made?.n;
+    const made = await startPage(them);
+    if ("error" in made) setProblem(made.error);
+    return "n" in made ? made.n : undefined;
   };
   const read = async () => {
     if (text.trim().length > MAX_CV_SOURCE_CHARS) return setProblem(TOO_LONG);
@@ -91,7 +98,7 @@ export function PasteReply({ n, company, applications = [], main = false, asked:
       if (whose.length !== 1) return setAsked(whose);
       to = whose[0];
     }
-    const wrong = await askAgent("reply", to, `${company ?? applications.find((entry) => entry.n === to)?.company ?? them.company.trim()}: read what they wrote`, { text });
+    const wrong = await askAgent("reply", to, `${company ?? applications.find((entry) => entry.n === to)?.company ?? them.company.trim()}: read what they ${call ? "said" : "wrote"}`, { text, call });
     setProblem(wrong);
     if (!wrong && n) scrollTo(0, 0);
     if (wrong || n) return;
@@ -104,8 +111,8 @@ export function PasteReply({ n, company, applications = [], main = false, asked:
   const choices = asked && [...applications].sort((a, b) => Number(asked.includes(b.n)) - Number(asked.includes(a.n)) || Number(inPlay(b)) - Number(inPlay(a)));
   return (
     <form ref={form} onSubmit={sends(read)} className="space-y-4" onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)} onDrop={(e) => { e.preventDefault(); setOver(false); void take(e.dataTransfer.files[0]); }}>
-      <Field label={unnamed(known ? `What ${company ?? "they"} wrote` : `Did ${company ?? "a company"} write to you?`)} hint="Paste the email or message, or drop its file here. I will say what it means, keep the dates and write your reply. It can be from somebody you never wrote to: I also say when it reads like a scam.">
-        <Textarea mic={false} value={text} readOnly={busy} onChange={(e) => { setText(e.target.value); setAsked(null); setProblem(null); }} className={cn("field-sizing-content max-h-64 min-h-24 read-only:bg-fill", over && "border-accent")} />
+      <Field label={call ? "Your notes of the call" : unnamed(known ? `What ${company ?? "they"} wrote` : `Did ${company ?? "a company"} write to you?`)} hint={call ? "Add what is missing, in your own words." : "Paste the email or message, or drop its file here. I will say what it means, keep the dates and write your reply. It can be from somebody you never wrote to: I also say when it reads like a scam."}>
+        <Textarea mic={call} value={text} readOnly={busy} onChange={(e) => { setText(e.target.value); setAsked(null); setProblem(null); }} className={cn("field-sizing-content max-h-64 min-h-24 read-only:bg-fill", over && "border-accent")} />
       </Field>
       {choices && <Field label="Which one is it from?" hint={asked?.length ? "It could be more than one." : now ? `It reads as if it is from ${now}, where you work now. If it is not, choose another one.` : "I could not match it to one of your applications."}><Select value={picked} onChange={(e) => { setPicked(e.target.value); if (e.target.value === NEW && !them.company && !them.title) setThem(namedIn(text)); }}><option value="">Choose one</option>{choices.map((entry) => <option key={entry.n} value={entry.n}>{unnamed(`${entry.company}, ${entry.title}`)}</option>)}<option value={NEW}>Another company</option></Select></Field>}
       {picked === NEW && (
@@ -116,7 +123,7 @@ export function PasteReply({ n, company, applications = [], main = false, asked:
       )}
       {(problem ?? (work?.status === "failed" ? work.error : null)) && <Note kind="problem" title={problem ?? work?.error ?? ""} />}
       <div className="flex flex-wrap items-center gap-2 pt-2">
-        <Button type="submit" variant={main ? "primary" : "secondary"} disabled={busy || !text.trim() || Boolean(choices && !picked)}>{busy ? work?.step ?? "Reading it" : "Tell me what it means"}</Button>
+        <Button type="submit" variant={main ? "primary" : "secondary"} disabled={busy || !text.trim() || Boolean(choices && !picked)}>{busy ? work?.step ?? "Reading it" : call ? "Read my notes again" : "Tell me what it means"}</Button>
         <Button type="button" variant="ghost" disabled={busy} onClick={() => file.current?.click()}>Choose a file</Button>
         <input ref={file} type="file" aria-label="The file they sent" accept=".eml,.ics,.pdf,.docx,.txt,.md" className="hidden" onChange={(e) => { void take(e.target.files?.[0]); e.target.value = ""; }} />
       </div>

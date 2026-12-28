@@ -41,12 +41,13 @@ export function ProfilesScreen({ at, profiles, hasCv }: { at: string; profiles: 
         {behind && <Note title="Your CV has changed since I wrote these." action={button("Update them")}>{changes.join(". ")}.</Note>}
         {!behind && again > 0 && <Note title={again === 1 ? "One text you pasted has changed." : `${again} texts you pasted have changed.`}>{changes.length > 0 && `${changes.join(". ")}. `}Look for &ldquo;Paste it again&rdquo; below.</Note>}
       </div>
-      <div className="mb-6 max-w-reading">{sites.map(({ id, name, open, fields, seen }, i) => {
+      <div className="mb-6 max-w-reading">{sites.map(({ id, name, open, fields, seen, active }, i) => {
         const [copied, changed] = ["copied", "changed"].map((state) => fields.filter((field) => field.state === state).length);
         return (
           <Fold key={id} id={id} open={again ? changed > 0 : i === 0} title={<h2>{name}</h2>} side={changed ? `${changed} to paste again` : copied ? `${copied} of ${fields.length} copied` : fields.length === 1 ? "1 text" : `${fields.length} texts`}>
             <a href={open} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center gap-1 link text-sm">Open {name} <ArrowUpRight aria-hidden className="size-4" /></a>
             {seen && <p className="mb-3 text-sm text-quiet">{seen.says}{seen.source && <> <a href={seen.source} target="_blank" rel="noreferrer" className="link">Their page on this</a></>}</p>}
+            {active && <p className="mb-3 text-sm text-quiet">{active.says} <a href={active.source} target="_blank" rel="noreferrer" className="link">Their page on this</a></p>}
             <ul className="rows border-y border-line">{fields.map((field) => <Text key={field.key} field={field} />)}</ul>
           </Fold>
         );

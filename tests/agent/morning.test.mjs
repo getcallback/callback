@@ -15,6 +15,7 @@ import { NO_LINE } from '../../agent/online.mjs';
 import { isStarted, onePerCompanyFirst, prepareBest } from '../../agent/prepare-best.mjs';
 import { dueForRecheck } from '../../agent/recheck.mjs';
 import { partOf, readsAfter } from '../../agent/sources.mjs';
+import { setPause } from '../../agent/today.mjs';
 import { addWork, listWork, runQueue } from '../../agent/work.mjs';
 
 test('the alert is one sentence, about the most urgent thing', () => {
@@ -349,6 +350,12 @@ test('what has its day today is said before the search starts, and it is the onl
   saveKit('2', { company: 'Oakline', title: 'AI Engineer', replies: [{ at: `${day(-3)}T09:00:00Z`, kept: true, answer_by: day(0) }] }, root);
   writeFileSync(file, JSON.stringify({ ...before, said: [{ on: day(-3), text: 'Oakline made you an offer.' }] }));
   assert.deepEqual(await run(), ['Oakline wants your answer today. Kitebird Labs interviews you today at 11:59 pm.', 'search'], 'all that is today, in one alert, also an offer they heard of before');
+
+  setPause(day(5), root);
+  writeFileSync(file, JSON.stringify(before));
+  assert.deepEqual(await run(), ['Oakline wants your answer today. Kitebird Labs interviews you today at 11:59 pm.'], 'on a break nothing is searched, and what has its day is still said');
+  assert.equal(schedule(root).pause.until, day(5));
+  setPause(null, root);
 
   writeFileSync(path.join(root, 'data', 'applications.md'), '');
   writeFileSync(file, JSON.stringify(before));

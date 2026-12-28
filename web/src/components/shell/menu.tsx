@@ -11,7 +11,7 @@ import { brokeOff, isAt, worthSaying } from "@/lib/work-result.mjs";
 import { cn } from "@/lib/cn";
 import { Wordmark } from "@/components/shell/wordmark";
 import { AccountStatus } from "@/components/shell/account-status";
-import { WorkStatus } from "@/components/shell/work-status";
+import { LINE, WorkStatus } from "@/components/shell/work-status";
 import { stepBack } from "@/components/ui/back";
 import { markSeen, useBlocked, useNews, useWork } from "@/components/job-list/use-work";
 
@@ -61,6 +61,9 @@ function Opened() {
   return null;
 }
 
+/** The phone rings wherever they are in the app, so this is no place of its own and one press from all of them. */
+const OnTheCall = () => <Link href="/applications/call" className={cn(LINE, "text-sm font-medium text-ink")}>A recruiter is calling</Link>;
+
 const REST = [...MENU.filter(({ href }) => !IN_REACH.includes(href)), SETTINGS];
 
 export function Menu() {
@@ -89,6 +92,7 @@ export function Menu() {
         <Link href="/" aria-label="Callback, go to Today" className="press ml-5 mt-5 w-fit hover:opacity-70"><Wordmark /></Link>
         <nav aria-label="Main" className="mt-6 space-y-1 px-3">{MENU.map((item) => <Tab key={item.href} {...item} />)}</nav>
         <div className="mt-auto space-y-1 px-3 pb-3 pt-6">
+          <OnTheCall />
           <WorkStatus />
           <AccountStatus />
           <Tab {...SETTINGS} />
@@ -110,6 +114,7 @@ export function Menu() {
         className="mx-0 mb-0 mt-auto w-screen max-w-none rounded-t-3xl bg-page text-ink shadow-float backdrop:bg-black/40 md:hidden"
       >
         <div className="space-y-1 px-3 pt-3">
+          <OnTheCall />
           <WorkStatus />
           <AccountStatus />
           {REST.map((item) => <Tab key={item.href} {...item} />)}

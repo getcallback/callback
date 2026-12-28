@@ -122,8 +122,8 @@ export function NextPart({ application, kit, people, practice, planned }: { appl
   // I write the reply right after I have read their message.
   const writing = /^(queued|running)$/.test(reading?.status ?? "");
   const answer = application.owes && (
-    <Band title={WRITE.reply(company)} why={writing ? "I am writing it now. It takes about half a minute." : draft && application.clash ? `${application.clash.say}${application.clash.asked ? "" : " This reply does not, so change it before you send it."}` : undefined}>
-      {application.drafted && draft ? <Send key={draft.at} application={application} replies={kit?.replies} message={draft} people={people} main={!meeting} />
+    <Band title={application.called ? `Confirm what you agreed with ${company}.` : WRITE.reply(company)} why={writing ? "I am writing it now. It takes about half a minute." : draft && application.clash ? `${application.clash.say}${application.clash.asked ? "" : " This reply does not, so change it before you send it."}` : undefined}>
+      {application.drafted && draft ? <Send key={draft.at} application={application} replies={kit?.replies} message={draft} people={people} main={!meeting} name={application.called ? "Your note after the call" : undefined} />
         : !writing && <Write n={n} company={company} purpose="reply" people={people} received={kit?.replies?.find((reply) => reply.kept && reply.answer)?.text} main={!meeting} />}
     </Band>
   );

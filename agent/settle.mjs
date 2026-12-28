@@ -2,6 +2,7 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { parsePeriod } from '../engine/cv-experience-order.mjs';
 import { localToday } from '../engine/lib/local-today.mjs';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
 import { hasWholeWord } from '../engine/providers/_country.mjs';
@@ -13,7 +14,7 @@ import { goesOn } from './cv-text.mjs';
 import { bannedPhrase, inventedNumber, leakedPay, plainPauses, problems } from './grounding.mjs';
 import { listSessions, ROUNDS } from './interview.mjs';
 import { loadReads } from './job-reads.mjs';
-import { loadKit, saveKit } from './kits.mjs';
+import { loadKit, readJson, saveKit } from './kits.mjs';
 import { leavingRules, ruleCountry, RULED, startingRules } from './leaving-rules.mjs';
 import { approvedCv, isBreak, privatePay, readProfile, wherePerson } from './person.mjs';
 import { knownOf, theirWords } from './told.mjs';
@@ -171,6 +172,45 @@ export function settling(n, company, root = getCallbackRoot(), today = localToda
     papers: [...(now ? rules.papers.filter(({ when: at }) => at !== 'new') : []), ...startingRules(there, country, { company, now, years: null })],
     careful: now ? [...(visa && there !== country ? [{ what: `You told me that you need a visa to work in ${visa}. Ask ${company} on which day you will have it, and resign after that.`, link: null }] : []), ...rules.careful] : [], checked: rules.checked,
     interviews: listSessions(root).filter((session) => session.kind === 'real' && session.job?.n === String(Number(n)) && session.debrief).length,
+  };
+}
+
+const monthOf = ({ year, month }) => year * 12 + month;
+const EMPTY_MONTHS = 2; // a move that takes a few weeks is no gap
+/**
+ * The jobs on the CV this company got, as a background check reads them: each with its dates, and what in them somebody may ask about. Nothing here is called wrong, because only their papers can say. Null when there is no job to check.
+ * @returns {{ sent: boolean, papers: string, jobs: { company: string, role: string, dates: string, ask: string[] }[], left_out: string[] } | null} `left_out`: jobs on their own CV that this company did not see
+ */
+export function datesToCheck(n, company, root = getCallbackRoot()) {
+  const cv = approvedCv(root);
+  const kept = loadKit(n, root)?.cv?.json;
+  const sent = kept ? readJson(path.join(root, kept)) : null;
+  const page = sent?.experience?.length ? sent : cv;
+  const real = (list) => (list ?? []).filter((job) => !isBreak(job) && !sameCompany(job.company, company));
+  const own = real(cv?.experience);
+  const jobs = real(page?.experience).map((job) => ({ ...job, period: parsePeriod(job.dates), ask: [] }));
+  if (!jobs.length) return null;
+  // A break or a degree in those years says already what they did.
+  const others = [...(page.experience ?? []).filter(isBreak).map(({ dates }) => dates), ...(page.education ?? []).map(({ year }) => String(year ?? ''))].map(parsePeriod).filter(Boolean);
+  for (const job of jobs) {
+    const now = own.find((one) => sameCompany(one.company, job.company) && one.role === job.role);
+    if (now && now.dates !== job.dates) job.ask.push(`Your own CV now says ${now.dates}. Find out which of the two is on the paper.`);
+    else if (!job.period) job.ask.push('I cannot read a first and a last month here. Look them up, in case their form asks.');
+    else if ([job.period.start, job.period.end].some(({ year, month }) => month === null && year !== Infinity)) job.ask.push('One of these dates is only a year. Look up the month and the day, in case their form asks.');
+  }
+  const dated = jobs.filter(({ period }) => period?.start.month && (period.end.month || period.end.year === Infinity)).sort((a, b) => monthOf(a.period.start) - monthOf(b.period.start));
+  dated.forEach((job, i) => {
+    const before = dated.slice(0, i).sort((a, b) => monthOf(b.period.end) - monthOf(a.period.end))[0];
+    if (!before) return;
+    const empty = monthOf(job.period.start) - monthOf(before.period.end) - 1;
+    if (empty < -1) job.ask.push(`It begins before ${before.company} ends. If you did both at once, say so on their form.`);
+    else if (empty >= EMPTY_MONTHS && !others.some(({ start, end }) => start.year <= job.period.start.year && end.year >= before.period.end.year)) job.ask.push(`${empty} months lie between ${before.company} and this job. Have one true sentence ready about them.`);
+  });
+  const country = ruleCountry(wherePerson(root).country);
+  return {
+    sent: page === sent, papers: leavingRules(country, { company, now: null, years: null }).papers.find(({ id }) => id === 'check').why,
+    jobs: jobs.map(({ company: at, role, dates, ask }) => ({ company: at, role, dates, ask })),
+    left_out: page === sent ? own.filter((one) => !jobs.some((job) => sameCompany(job.company, one.company))).map(({ company: at, dates }) => `${at}, ${dates}`) : [],
   };
 }
 

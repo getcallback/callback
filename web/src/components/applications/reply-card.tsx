@@ -9,19 +9,27 @@ import { Note } from "@/components/ui/note";
 import { sends } from "@/components/ui/press";
 import type { Application, Interview, Reply } from "@/lib/agent/types";
 import { unnamed } from "@/lib/applications.mjs";
+import { leftOpen } from "@/lib/calls.mjs";
 import { longDay } from "@/lib/offers.mjs";
 import { statusName } from "@/lib/statuses.mjs";
 import { useDraft } from "@/lib/use-draft";
 import { atWords, Band, callWords, onDay, send } from "./band";
 
-function headline({ kind, scam, interview, test, start_on: start }: Reply, company: string, keeps: boolean) {
-  if (scam) return `A message from ${company} reads like a job scam.`;
+function headline({ kind, scam, interview, test, start_on: start, call, declined }: Reply, company: string, keeps: boolean) {
+  if (scam) return call ? `The call from ${company} sounds like a job scam.` : `A message from ${company} reads like a job scam.`;
+  if (declined) return `You told ${company} no.`;
   const meet = interview?.off ? "took your interview off" : (interview || kind === "interview") && `wants to meet you${interview?.on ? ` ${onDay(interview.on)}${interview.at ? ` at ${atWords(interview.at, interview.there)}` : ""}` : ""}`;
   const task = (test || kind === "test") && `sent you a test${test?.on ? `, due ${onDay(test.on)}` : ""}`;
   if (meet || task) return `${company} ${[meet, task].filter(Boolean).join(", and ")}.`;
-  if (start) return `${company} writes that you start on ${longDay(start.on)}.`;
-  return { offer: `${company} wants to ${keeps ? "keep" : "hire"} you.`, rejection: `${company} said no.`, question: `${company} needs something from you.`, receipt: `${company} has your application.`, other: `Nothing changes with ${company} for now.` }[kind as "offer"];
+  if (start) return `${company} ${call ? "says" : "writes"} that you start on ${longDay(start.on)}.`;
+  return { offer: `${company} wants to ${keeps ? "keep" : "hire"} you.`, rejection: `${company} said no.`, question: `${company} needs something from you.`, receipt: `${company} has your application.`, other: call ? `You talked with ${company}.` : `Nothing changes with ${company} for now.` }[kind as "offer"];
 }
+
+/** What reading it is called in the list of my work. */
+const readName = (company: string, call = false) => `${company}: read what they ${call ? "said" : "wrote"}`;
+
+/** What to ask about their notes of a call: the one thing that is missing. */
+const ASK = { day: "Which day did you agree on?", time: "At what time do you talk?", due: "By which day do they want it back?", hear: "Did they say by which day you will hear from them?" };
 
 /** What is known about a call: who, how long, where and what to have ready. */
 export function Meeting({ interview }: { interview: Interview }) {
@@ -45,7 +53,7 @@ function NotTheirs({ n, company, reply, variant, saving, onDone, onProblem }: { 
     onProblem(wrong);
     if (!wrong) onDone();
   };
-  const real = async () => onProblem(await askAgent("reply", n, `${company}: read what they wrote`, { text: reply.text, instead: reply.at, real: true, wrong: "This is real, not a scam." }));
+  const real = async () => onProblem(await askAgent("reply", n, readName(company, reply.call), { text: reply.text, call: reply.call, instead: reply.at, real: true, wrong: "This is real, not a scam." }));
   return <><Button variant={variant} disabled={saving} onClick={apart}>{unnamed(`It is not from ${company}`)}</Button><Button variant="ghost" disabled={saving} onClick={real}>It is real, you read it wrong</Button></>;
 }
 
@@ -91,7 +99,9 @@ export function ReplyCard({ n, company, keeps, reply, clash, times, status, firs
   const set = reply.interview ?? reply.test;
   const start = !set && reply.start_on;
   const [[date, time], setWhen] = useState([set?.on ?? "", set?.at ?? ""]);
-  const [changing, setChanging] = useState(false);
+  const open = leftOpen(reply);
+  const [changing, setChanging] = useState(open !== null && open !== "hear");
+  const [hear, setHear] = useState("");
   const [fixing, setFixing] = useState(false);
   const work = useWorkItem("reply", n);
   const [wrong, setWrong] = useDraft(`wrong-${reply.at}`, work?.status);
@@ -104,7 +114,7 @@ export function ReplyCard({ n, company, keeps, reply, clash, times, status, firs
   const keep = async ({ picked, none, start }: { picked?: { on: string; at: string }; none?: boolean; start?: boolean } = {}) => {
     setSaving(true);
     const moved = !moves || (await onStatus(reply.status!));
-    const wrong = moved ? await send(`/api/applications/${n}/reply`, "POST", { at: reply.at, none, start, ...(picked ? { date: picked.on, time: picked.at } : changing ? { date, time } : {}) }) ?? (none ? await askAgent("message", n, `${company}: draft a message`, { purpose: "reply", channel: "Email", received: reply.text }) : null) : null;
+    const wrong = moved ? await send(`/api/applications/${n}/reply`, "POST", { at: reply.at, none, start, hear_by: hear, ...(picked ? { date: picked.on, time: picked.at } : changing ? { date, time } : {}) }) ?? (none || (reply.call && reply.answer) ? await askAgent("message", n, `${company}: draft a message`, { purpose: "reply", channel: "Email", received: reply.text }) : null) : null;
     setSaving(false);
     setProblem(wrong);
     if (!moved || wrong) return;
@@ -118,14 +128,14 @@ export function ReplyCard({ n, company, keeps, reply, clash, times, status, firs
     if (!wrong) onDone();
   };
   const again = async () => {
-    setProblem(await askAgent("reply", n, `${company}: read what they wrote`, { text, wrong, instead: reply.at }));
+    setProblem(await askAgent("reply", n, readName(company, reply.call), { text, call: reply.call, wrong, instead: reply.at }));
   };
   const failed = problem ?? (work?.status === "failed" ? work.error : null);
   if (fixing) return (
     <Band title="Tell me what is wrong.">
       <form onSubmit={sends(again)} className="space-y-4">
         <Field label="What is wrong"><Input value={wrong} onChange={(event) => setWrong(event.target.value)} autoFocus placeholder="The call is on Thursday, not Tuesday" /></Field>
-        <Field label={unnamed(`What ${company} wrote`)} hint="If part of it is missing, paste it again."><Textarea mic={false} value={text} onChange={(event) => setText(event.target.value)} required className="field-sizing-content max-h-64 min-h-24" /></Field>
+        <Field label={reply.call ? "Your notes" : unnamed(`What ${company} wrote`)} hint={reply.call ? "If something is missing, add it here." : "If part of it is missing, paste it again."}><Textarea mic={Boolean(reply.call)} value={text} onChange={(event) => setText(event.target.value)} required className="field-sizing-content max-h-64 min-h-24" /></Field>
         {failed && <Note kind="problem" title={failed} />}
         <div className="flex flex-wrap items-center gap-2">
           <Button type="submit" variant="primary">Read it again</Button>
@@ -140,9 +150,13 @@ export function ReplyCard({ n, company, keeps, reply, clash, times, status, firs
       {reply.interview && <Meeting interview={reply.interview} />}
       {times && <Times times={times} disabled={saving} onPick={(picked) => keep({ picked })} />}
       {reply.asks.length > 0 && <div className="max-w-reading"><h3 className="text-sm font-semibold">They ask you to</h3><ul className="mt-1 list-disc space-y-1 pl-5 text-sm marker:text-quiet">{reply.asks.map((ask) => <li key={ask}>{ask}</li>)}</ul></div>}
+      {reply.facts && reply.facts.length > 0 && <div className="max-w-reading"><h3 className="text-sm font-semibold">What they told you</h3><ul className="mt-1 list-disc space-y-1 pl-5 text-sm marker:text-quiet">{reply.facts.map(({ says }) => <li key={says}>{says}</li>)}</ul></div>}
+      {reply.told_pay && <p className="text-sm">You told them that you want {reply.told_pay}.</p>}
       {reply.against && reply.against.length > 0 && <Note title="This goes against what you told me.">{reply.against.map((line) => <p key={line}>{line}</p>)}</Note>}
       {clash && <Overlap clash={clash} />}
-      {reply.clash && <Note title="Their date does not add up.">{reply.clash}</Note>}
+      {reply.clash && <Note title={reply.call ? "The date does not add up." : "Their date does not add up."}>{reply.clash}</Note>}
+      {open && <p id="missing" className="max-w-reading font-medium">{ASK[open]} <span className="font-normal text-quiet">If nobody said, leave it empty. The note to them then asks.</span></p>}
+      {open === "hear" && <Field label="Day" className="max-w-field"><Input type="date" value={hear} aria-describedby="missing" onChange={(e) => setHear(e.target.value)} /></Field>}
       {set && changing && (
         <div className="flex max-w-field gap-3">
           <Field label={reply.interview && reply.test ? "Day you meet" : "Day"} className="flex-1"><Input type="date" value={date} onChange={(e) => setWhen([e.target.value, time])} /></Field>
@@ -154,12 +168,12 @@ export function ReplyCard({ n, company, keeps, reply, clash, times, status, firs
         <div className="flex flex-wrap items-center gap-2">
           {times ? <Button variant="ghost" disabled={saving} onClick={() => keep({ none: true })}>{saving ? "Saving" : "None of these work"}</Button>
             : start ? <><Button variant="primary" disabled={saving} onClick={() => keep({ start: true })}>{saving ? "Saving" : "Save this first day"}</Button><Button variant="ghost" disabled={saving} onClick={() => keep()}>{first ? `Leave it at ${longDay(first)}` : "Leave the day open"}</Button></>
-            : <Button variant="primary" disabled={saving} onClick={() => keep()}>{saving ? "Saving" : calendar ? "Save it and add it to my calendar" : reply.status || set ? "Save it" : "Got it"}</Button>}
+            : <Button variant="primary" disabled={saving} onClick={() => keep()}>{saving ? "Saving" : calendar ? "Save it and add it to my calendar" : reply.status || set || reply.call ? "Save it" : "Got it"}</Button>}
           {set && !times && !changing && <Button variant="ghost" onClick={() => setChanging(true)}>{set.on ? reply.interview && reply.test ? "Change the day you meet" : "Change the day" : "Set the day"}</Button>}
           {reply.scam ? <NotTheirs n={n} company={company} reply={reply} variant="ghost" saving={saving} onDone={onDone} onProblem={setProblem} />
             : <Button variant="ghost" disabled={saving} onClick={() => setFixing(true)}>Tell me what is wrong</Button>}
         </div>
-        <p className="mt-3 text-sm text-quiet">{times ? "The time you pick goes into your reply. " : reply.answer ? "Next comes your reply to them. " : moves ? `This then says “${moves}”. ` : ""}They wrote &ldquo;{start ? start.quote : reply.quote}&rdquo;</p>
+        <p className="mt-3 text-sm text-quiet">{times ? "The time you pick goes into your reply. " : reply.answer ? (reply.call ? "Next comes a short note to them that confirms it. " : "Next comes your reply to them. ") : moves ? `This then says “${moves}”. ` : ""}{reply.call ? "From your notes:" : "They wrote"} &ldquo;{start ? start.quote : reply.quote}&rdquo;</p>
       </div>
     </Band>
   );
