@@ -817,6 +817,17 @@ test('a new version that cannot show a page the one before it could is not kept'
   assert.deepEqual([state().before, state().previous], [null, worked]);
 });
 
+test('an update first looks at every page, also when Callback starts by itself at login', NOTHING_OPENS, (t) => {
+  const { pid, git, setup, install, state, atEnd } = whole(t);
+  assert.equal(install().status, 0);
+  const server = Number(readFileSync(pid, 'utf8'));
+  atEnd(() => { try { process.kill(-server, 'SIGKILL'); } catch { /* it had ended */ } });
+  rmSync(pid); // what starts it at login writes none
+  git('remote', 'set-url', 'origin', '/nowhere/at/all'); // so it ends before anything changes
+  setup('--update');
+  assert.deepEqual(state().worked, ['/', '/jobs', '/companies', '/applications', '/interviews', '/you', '/settings']);
+});
+
 test('a file of the old version that cannot be removed yet does not undo a good update', NOTHING_OPENS, (t) => {
   const { app, put, install, state, atEnd } = whole(t);
   put('.callback/setup.json', JSON.stringify({ before: null, port: 3000 }));

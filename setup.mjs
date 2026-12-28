@@ -436,7 +436,7 @@ async function failing(pages, mine) {
   const failed = [];
   for (const page of pages) {
     const before = written();
-    await fetch(`http://127.0.0.1:${state.port}${page}`, { signal: AbortSignal.timeout(30_000) }).then((answer) => answer.text()).catch(() => {}); // a slow one is no reason to go back
+    await fetch(`http://127.0.0.1:${state.port ?? PORT}${page}`, { signal: AbortSignal.timeout(30_000) }).then((answer) => answer.text()).catch(() => {}); // a slow one is no reason to go back
     if (written() > before) failed.push(page);
   }
   return failed;
@@ -454,7 +454,8 @@ async function install() {
   if (has('--update') || has('--back')) {
     const wasRunning = running();
     const pages = [...MENU, SETTINGS].map(({ href }) => href);
-    const bad = wasRunning ? await failing(pages, mine) : pages;
+    // The one that starts at login writes no number down, so the port says whether it runs.
+    const bad = await whoAnswers(`http://127.0.0.1:${state.port ?? PORT}`, HERE) === 'ours' ? await failing(pages, mine) : pages;
     remember({ worked: pages.filter((page) => !bad.includes(page)) });
     await (has('--back') ? getPrevious() : getNewest());
     holdOn();

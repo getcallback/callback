@@ -29,7 +29,7 @@ Callback is an app for your own Mac, Windows or Linux computer. It finds jobs on
 
 ## Install it
 
-One line installs it. It downloads about 300 MB, or 500 MB on a computer without Google Chrome, and takes a few minutes. It takes longer on a slow connection or computer, or on a Mac that first has to install Apple's command line tools. On a new computer it asks up to four questions, and Enter means yes. You can read the line's script first: [install.sh](install.sh), or [install.ps1](install.ps1) for Windows, about 150 lines each.
+One line installs it. It downloads about 300 MB, or 500 MB on a computer without Google Chrome, and takes a few minutes. It takes longer on a slow connection or computer, or on a Mac that first has to install Apple's command line tools. On a new computer it asks a few questions, and Enter means yes. You can read the line's script first: [install.sh](install.sh), or [install.ps1](install.ps1) for Windows, about 150 lines each.
 
 **Mac and Linux.** Open Terminal, paste this line and press Return. On a Mac, press Command and Space and type Terminal to find it.
 
@@ -59,7 +59,7 @@ In a trial on 25 December 2026, the first real job was ready about 10 minutes af
 
   You sign in yourself, with your own plan, to Claude Code as Anthropic made it, and [Anthropic's rules](https://code.claude.com/docs/en/legal-and-compliance) leave you free to do that. They also say that an app may not send requests through the plans of its users for them, that a plan is meant for ordinary use by one person, and that Anthropic can act without telling you first. Whether Callback fits those rules is for Anthropic to say, and Anthropic does not endorse it. If you would rather pay for each use, sign Claude Code in to an Anthropic Console account with `claude auth login --console`, and Callback uses that.
 - **A Mac, Windows 10 or 11, or Linux**, with about 2 GB of disk.
-- **Chrome, Edge or Brave**, on Windows and Linux, for a window of its own. With Firefox, Callback opens in a tab and works the same.
+- **Chrome, Edge or Brave**, on Windows and Linux, for a window of its own. With Firefox, Callback opens in a tab and works the same, only without the microphone.
 
 One application, from reading about the company to a finished CV, letter and answers, uses about 8 calls to Claude and takes about 4 minutes. That was measured with three made-up jobs on 25 December 2026, and includes one draft each that the checks sent back. Finding who to write to is about 2 more calls and 1 to 2 minutes, in the background. Settings shows how much of your plan is left.
 
@@ -73,9 +73,9 @@ Git, Node.js and Claude Code are installed for you if they are missing, after yo
 </picture>
 
 - **When your CV does not say it all**, it looks through your GitHub, private repositories too, and the folders you choose. It asks you about the rest, and shows you the exact lines to add. Nothing goes in without your yes.
-- **Every morning at seven**, once you say yes to it, it looks for new jobs, reads the ones that suit you best and gets the best few ready, until six are waiting for you to send. It alerts you at most once a day, and only when something needs you.
+- **Every morning at seven**, once you say yes to it, it looks for new jobs, reads the ones that suit you best and gets the best few ready, until six are waiting for you to send. When you have not opened Callback for more than three days, it writes nothing new until you are back. It alerts you at most once a day, and only when something needs you.
 - **When LinkedIn, Naukri or another site emails you new jobs**, give it the whole email. It looks for each job at the employer, reads the ones it finds, and tells you which ones to open yourself. It never opens the links to those sites.
-- **While you fill in a form**, it opens the employer's own page and puts in what it knows. You check it and press Submit. When their page thanks you, it saves that you applied.
+- **While you fill in a form**, it opens the employer's own page and puts in what it knows. You check it and press Submit. When their page thanks you, and Callback still shows the form, it saves that you applied.
 - **After you apply**, it keeps the days: when to write to somebody there, when to follow up, and when to stop. No follow-up falls on a weekend.
 - **When a company writes back**, paste the message. It says what they mean, writes your reply, and turns the times they offer into buttons in your own time zone. One press puts the time into your reply and the interview on its day. The message can also be from a stranger with an offer, and it says when that reads like a scam.
 - **You change its CV like a Word document.** Every word, size, colour, margin and section is yours to change, and the page on the screen is the page that prints. It checks what you save against your own history.
@@ -87,7 +87,7 @@ Git, Node.js and Claude Code are installed for you if they are missing, after yo
 For each application worth sending, Callback looks up who leads the team, who hires for it, and who would be a colleague there. It names somebody only when a page that Claude's web search found says that they work there, and it shows you that page. When it is not sure of anybody, it says so.
 
 - **The message is ready before you open the job:** a short line for the LinkedIn invitation, and a message for after they accept. One press copies it and opens LinkedIn. You send it.
-- **One person at a time.** If nobody answers in three days, it brings you the next one. After two weeks, the follow-up takes over.
+- **One person at a time.** If nobody answers in three days, it brings you the next one, for up to two weeks. After one week, it is also time to follow up.
 - **People you know come first.** Give it the list of connections that LinkedIn lets you download, once, and it helps you ask them for a referral. For somebody from your college or a past employer, it gives you the LinkedIn search and writes the message once you say who you found.
 - **When a company has no job open for you**, it can work out what they seem to need, and write that note as well. It tells you when it would not send it.
 
@@ -105,13 +105,13 @@ Your CV, jobs, contacts and pay are kept in the Callback folder, which only your
 | To | What |
 |---|---|
 | Anthropic, through your own Claude Code | Your CV, your notes, what you tell Callback about yourself, your interviews and the jobs you turn down, what you want to be paid, the least you would take and what you earn now if you say so, job posts, the text of the form you fill in, the emails and offers you paste in, what you say and the code you write when you practise an interview, the letters and messages it writes and what you change in them, how your applications went, your public work on GitHub, the text of the documents and links you give it, the notes, file names, package names and change messages of the repositories you tick or link to (never the code files), a finished test you ask it to check, with its code, and the person you want to write to, with the messages between you. Claude Code sends requests to Anthropic only. Whether Anthropic may train on it is your choice, at claude.ai/settings/data-privacy-controls. |
-| Claude's web search | The company and its website, the job title, level and place, what the job is about, the link to the post, the country you live in, and skills that jobs ask for and your CV does not show. Never your CV or your notes, also when it looks for who to write to. |
+| Claude's web search | The company and its website, the job title, level and place, what the job is about, the link to the post, the country you live in, and skills that jobs ask for and your CV does not show. When it looks for who to write to, also the person that the post names. Never your CV or your notes. |
 | The employer's own page, while its form is filled in with you | Your answers, your CV and your letter. The page, and anything it loads, can see them before you press Submit, and a page can send them by itself. |
-| Job boards such as Greenhouse, Lever and Ashby, companies' own sites, links you give it, and pages Claude's web search finds | Requests for their pages, in Callback's own name. |
+| Job boards such as Greenhouse, Lever and Ashby, companies' own sites, links you give it, and pages Claude's web search finds | Requests for their pages, in Callback's own name. Himalayas also gets the country you live in, because it lists jobs by country. |
 | `storage.stapply.ai`, GitHub and gov.uk | Requests for public lists: open jobs, about 90 of the 110 MB of each search, companies that hire, and employers that can sponsor a visa. |
 | GitHub | Your username, if you give it, to read your public work. If GitHub's own program is signed in on your computer, your account, only to read what you ask Callback to look at. |
 | GitHub, once a day | The question which version of Callback is the newest, with nothing about you in it. |
-| Google, Apple or Microsoft, whichever makes your browser | Your voice, only after you press Speak or a microphone, and only when your computer cannot turn it into words itself. In Callback's own window on macOS 26 or later it never leaves your Mac. The first time, your browser or your Mac may ask them for the parts it needs for your language. |
+| Google, Apple or Microsoft, whichever makes your browser | Your voice, only after you press Speak or a microphone, and only when your computer cannot turn it into words itself. In Callback's own window it never leaves your Mac, when that window was made on macOS 26 or later with Apple's newest command line tools. The first time, your browser or your Mac may ask them for the parts it needs for your language. |
 | GitHub, npm, Playwright, nodejs.org and claude.ai | Requests for the parts, only while installing or updating. From claude.ai it is Claude's own installer, only when Claude Code is not there yet and you say yes. |
 
 Callback never reads sites whose rules keep software out, such as LinkedIn, Naukri and Glassdoor. Claude's web search can still quote them, so every fact about a company shows where it came from. When any other site refuses software or asks for a bot check, Callback stops there and gives you the link.
@@ -138,7 +138,7 @@ On Windows, in PowerShell:
 
 An update first copies your files to `.callback/copies`, in the Callback folder, and keeps those of the last two versions until you remove Callback. If it cannot copy them, it says why and asks you before it goes on. With nobody there to answer it goes on, because an update does not write over your files.
 
-An update that does not finish, because the power or the connection went, leaves you the version you had. When the computer went off in the middle, that version is put back at the next login, or when you run the update again. After an update Callback opens every main page once, and when one no longer loads you keep the version you had.
+An update that does not finish, because the power or the connection went, leaves you the version you had. When the computer went off in the middle, that version is put back when Callback starts at the next login, or when you run the update again. If Callback is open while you update it, every main page is opened once before and once after, and when one no longer loads you keep the version you had.
 
 Everything Callback makes and downloads is in the folder `callback` in your user folder, except a few things that have a place of their own:
 
