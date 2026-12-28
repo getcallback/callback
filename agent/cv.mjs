@@ -667,7 +667,7 @@ export function sameOpening(lines) {
   return often.length ? `Opening words: ${often.map(([verb, some]) => `${some.length} lines open with "${verb}"`).join(', and ')}. Two may. Open the others with what changed ("Cut", "Raised", "Replaced"), or with another verb that their history gives that work.` : null;
 }
 /**
- * What is worth another try on a page that passed every check, or null. Room is, when it shows and when the `more` things left out for room alone, at two lines each, could fill it. A half-empty page is, for any one of them.
+ * What is worth another try on a page that passed every check, or null. Room is, when it shows and when the `more` things left out for room alone, at two lines each, could fill it. A half-empty page is, for any one of them. When the writer says that nothing strong is left out, asking again only brings a filler.
  * A line that ends on one word is mended on the way, and is no reason of its own: nobody turns a person down for it.
  */
 export const workLeft = ({ polish, fill }, more) => {
@@ -755,7 +755,7 @@ export async function writeCv({ number, job, post, evaluation, step = () => {}, 
           return { ...page, projects: [...page.projects, ...more], left_out: page.left_out.filter(({ what }) => !back.has(flat(what.split(':')[0]))) };
         });
         built = { ...result, fresh: [...new Set([...result.fresh, ...result.unsure])] };
-        const polish = [workLeft(result, toldOfRoom ? 0 : result.data.left_out.filter((one) => one.for_room || (result.fill < HALF_EMPTY && !one.weak)).length || Number(result.fill > 100)), sameOpening([...result.data.experience, ...result.data.projects].flatMap((one) => one.bullets ?? []).filter((line) => !theirOwn.has(line)))].filter(Boolean).join(' ');
+        const polish = [workLeft(result, toldOfRoom ? 0 : result.data.left_out.filter((one) => one.for_room).length || Number(result.fill > 100)), sameOpening([...result.data.experience, ...result.data.projects].flatMap((one) => one.bullets ?? []).filter((line) => !theirOwn.has(line)))].filter(Boolean).join(' ');
         toldOfRoom ||= /Page fill:/.test(result.polish ?? '');
         return polish && attempt < TRIES_FOR_POLISH - 1 ? `the page needs a little work: ${polish}` : null;
       },
