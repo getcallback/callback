@@ -21,7 +21,7 @@ The app shows these four under the title "Read this 15 minutes before". A task t
 
 - `anchor`: the one sentence they should leave in the interviewer's head, first person, about their real work.
 - `remember`: exactly 3 short lines.
-- `likely`: 4 to 6 questions this round will ask, hardest first, each with `open_with`, the first sentence of their answer. The interviewer holds their page, so one of them asks about a line of it.
-- `ask_them`: 3 or 4 questions worth asking this interviewer, about this team's real problems. What they still need to know about this job comes first, when this interviewer can answer it. One is what the role should achieve in its first six months.
+- `likely`: 4 to 6 questions this round will ask, hardest first, each with `open_with`, the first sentence of their answer. The interviewer holds their page, so one of them asks about a line of it. Why they want to move and from when they can start are in the private notes, in what they said they want, so a gap in square brackets is only for what stands nowhere.
+- `ask_them`: 3 or 4 questions worth asking this interviewer, about this team's real problems. What they still need to know about this job comes first, when this interviewer can answer it. One is what the role should achieve in its first six months. When they need a permit for this job, or theirs goes with their employer, one is how soon after an offer the company files for it.
 
 Write to them as "you", in short, plain, specific sentences. They have little time, so leave out the pep talk.
