@@ -7,13 +7,13 @@ import { extractCellUrl, parseScore } from '../engine/tracker-parse.mjs';
 import { normalizeCompany } from '../engine/tracker-utils.mjs';
 import { atWords, chosen, TEST_REPLY } from '../web/src/lib/applications.mjs';
 import { loadNameBook } from './companies.mjs';
-import { offerChanges, offerFigures } from './ctc.mjs';
+import { offerChanges, offerFigures, ownProject } from './ctc.mjs';
 import { jobId } from './job-reads.mjs';
 import { lastChanges, loadJobs, plainName } from './jobs.mjs';
 import { loadKit, neverAnswered, readJson, scamFrom, studyDoubt } from './kits.mjs';
 import { ruleCountry } from './leaving-rules.mjs';
 import { firstName, GIVE_THEM, loadAsks, oneOf, placeOf, placesAsked, presentJobs } from './network.mjs';
-import { earnsNow, readProfile } from './person.mjs';
+import { approvedCv, earnsNow, readProfile } from './person.mjs';
 import { fitWords, WORTH_APPLYING } from './score.mjs';
 import { offerVisa } from './sponsor.mjs';
 import { openTests } from './test-task.mjs';
@@ -198,6 +198,7 @@ export function loadApplications(root = getCallbackRoot(), { followUps = new Map
   const tests = openTests(root);
   const { cover_letter: letters, location, compensation } = readProfile(root);
   const mine = letters?.notice_period_days ?? null;
+  const projects = (approvedCv(root)?.projects ?? []).map(({ name }) => name).filter(Boolean);
   const reportOf = (row) => row.report?.match(/\[(\d+)\]/)?.[1] ?? null;
   const { rows } = loadTrackerRows(root);
   const [wroteTo, keyOf, asks] = [askedLast(root, today), loadNameBook(root), writesFirst(root) ? placesAsked(root) : null];
@@ -208,7 +209,7 @@ export function loadApplications(root = getCallbackRoot(), { followUps = new Map
   const calls = [];
   /** What they have where they work now, to hold its offer against. */
   const haveNow = (kit) => ({ role: presentJobs(root).find((job) => oneOf([kit.company])(job.company))?.role ?? null, pay: earnsNow(root) });
-  const read = (kit) => (kit?.offer ? { ...(kit.keeps && { now: haveNow(kit) }), figures: offerFigures(kit.offer, { today, mine: kit.keeps ? null : mine, country: ruleCountry(location?.country) }), not_written: kit.offer.promised.filter((p) => p.state !== 'in the offer').length, changes: kit.offer_before ? offerChanges(kit.offer_before, kit.offer) : null, visa: kit.keeps ? [] : offerVisa(location, kit.offer, today) } : null);
+  const read = (kit) => (kit?.offer ? { ...(kit.keeps && { now: haveNow(kit) }), figures: offerFigures(kit.offer, { today, mine: kit.keeps ? null : mine, country: ruleCountry(location?.country), projects }), not_written: kit.offer.promised.filter((p) => p.state !== 'in the offer').length, changes: kit.offer_before ? offerChanges(kit.offer_before, kit.offer) : null, points: [...(kit.keeps ? [] : offerVisa(location, kit.offer, today)), ownProject(kit.offer, projects)].filter(Boolean) } : null);
   /** The offer they told me to mention to this company, while they still have it. */
   const inHand = (kit) => {
     const row = kit?.sooner && rows.find((other) => /^offer$/i.test(other.status) && String(Number(reportOf(other))) === kit.sooner.offer);

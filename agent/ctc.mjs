@@ -162,6 +162,14 @@ function inTheBank({ offer, paid, basic, said, pf, pfInside, guessed, variable, 
   };
 }
 
+/** A clause that limits work of their own, when they have a project of their own and neither the offer nor my reading settles it. For the page. @param {string[]} projects */
+export function ownProject(offer, projects) {
+  const [name] = projects;
+  const { own_work: says } = termsOf(offer.clauses, []);
+  const known = [offer.text, ...(offer.settle ?? []).map(({ what, why }) => `${what} ${why}`)].join('\n').toLowerCase();
+  return says && name && !projects.some((one) => known.includes(one.toLowerCase())) ? { what: `Your own project, ${name}`, why: `${says} Ask for their yes to ${name} in writing before you sign.` } : null;
+}
+
 /** Leaving the job they have: the last day if they resign today, and how that meets the new start date. `mine`: their notice period in days. */
 export function leaving(start, mine, today = localToday(), country = null) {
   if (!mine) return null;
@@ -181,8 +189,20 @@ const fromPay = ({ currency, fixed, variable, joining, benefits, equity }) => {
   };
 };
 
-/** Everything the page and the comparison show about the money and the dates. `offer`: as saved on the application. */
-export function offerFigures(offer, { mine = null, today = localToday(), country = null } = {}) {
+/** What an offer ties them to beside its pay, found among its clauses by the words people use for it. */
+const TERMS = {
+  compete: /\bnon-?\s?compet|\bcompetitors?\b|\bcompeting\b|\bafter\b[^.]{0,80}\b(?:may|shall|will) not (?:work|be employed)\b|wettbewerb/i,
+  on_call: /\bon[- ]?call\b|\bstand-?by\b|rufbereitschaft/i,
+  own_work: /\bopen[- ]source\b|\b(?:side|outside|other|additional|secondary) (?:paid )?(?:work|jobs?|employment|projects?|activit\w+)\b|nebent(?:ä|ae)tigkeit/i,
+};
+/** @param {string[]} projects the names of their own projects, because a clause can be about one of them by its name */
+function termsOf(clauses = [], projects) {
+  const about = (words) => projects.some((name) => words.toLowerCase().includes(name.toLowerCase()));
+  return Object.fromEntries(Object.entries(TERMS).map(([id, words]) => [id, clauses.find((clause) => { const said = `${clause.about} ${clause.quote}`; return words.test(said) || (id === 'own_work' && about(said)); })?.says ?? null]));
+}
+
+/** Everything the page and the comparison show about the money, the dates and the ties. `offer`: as saved on the application. */
+export function offerFigures(offer, { mine = null, today = localToday(), country = null, projects = [] } = {}) {
   const parts = offer.package ?? fromPay(offer.pay);
   const { stock, currency } = parts;
   return {
@@ -190,7 +210,7 @@ export function offerFigures(offer, { mine = null, today = localToday(), country
     variable_terms: parts.variable, stock_terms: stock && { ...stock, value: stock.amount ? { amount: stock.amount, currency: currencyOf(stock, currency) } : null },
     // An old offer has the place only among its clauses.
     place: parts.place?.says ?? offer.clauses?.find(({ about }) => /\b(?:place|location|office|remote)\b/i.test(about))?.says ?? null,
-    leaving: leaving(parts.start_on, mine, today, country),
+    leaving: leaving(parts.start_on, mine, today, country), terms: termsOf(offer.clauses, projects),
   };
 }
 

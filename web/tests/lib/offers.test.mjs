@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { againstNow, apart, askAboutShares, dayOff, leftOut, offerRows, sayYes } from "../../src/lib/offers.mjs";
+import { againstNow, apart, askAboutShares, dayOff, leftOut, noticeOf, offerRows, sayYes } from "../../src/lib/offers.mjs";
 
-const figures = (over) => ({ currency: "INR", total: null, paid: 4e6, fixed: 4e6, variable: null, stock: null, whole: 4e6, sure: 4e6, unsure: 0, missing: 0, kept: [], month: null, variable_terms: null, once: [], stock_terms: null, start_on: null, answer_by: null, notice: null, probation: null, bond: null, place: null, leaving: null, ...over });
+const figures = (over) => ({ currency: "INR", total: null, paid: 4e6, fixed: 4e6, variable: null, stock: null, whole: 4e6, sure: 4e6, unsure: 0, missing: 0, kept: [], month: null, variable_terms: null, once: [], stock_terms: null, start_on: null, answer_by: null, notice: null, probation: null, bond: null, place: null, leaving: null, terms: { compete: null, on_call: null, own_work: null }, ...over });
 const shares = (value) => ({ what: "0.15% in options", in_total: false, years: 4, first_months: 12, leaving: null, value });
 const joining = { name: "Joining bonus", amount: 1e6, currency: "INR", in_total: true, back: "You repay all of it if you leave within 24 months.", quote: "" };
 
@@ -34,6 +34,10 @@ test("the first day stands beside the others with whether they can make it", () 
   assert.equal(day(entry(null, { offer: { not_written: 0, figures: figures({}) } })), undefined, "no offer names a day");
 });
 
+test("a notice is counted as the offer counts it", () => {
+  assert.deepEqual([{ days: 90, quote: "three months notice to the end of a calendar month" }, { days: 30, quote: "one month" }, { days: 60, quote: "60 days in writing" }, { days: 14, quote: "2 weeks" }].map(noticeOf), ["3 months", "1 month", "60 days", "14 days"]);
+});
+
 test("a first day when nobody may be there is said", () => {
   assert.deepEqual(["2027-05-01", "2027-02-28", "2029-05-01", "2027-01-01", "2027-06-01"].map(dayOff), ["a Saturday", "a Sunday", "a holiday in many countries", "a holiday in many countries", null]);
 });
@@ -63,6 +67,10 @@ test("offers beside each other compare like with like, and a row that says nothi
   assert.deepEqual(row("In a full year"), ["₹52 lakh. ₹7.8 lakh more is variable, and not certain. ₹10 lakh on top, paid once. Without the shares", "₹40 lakh"]);
   assert.deepEqual(row("Shares"), ["$100,000 over 4 years. The first part after 1 year", "None named"]);
   assert.deepEqual(row("Answer by"), ["Tomorrow, 26 December", "Not stated"]);
+  assert.equal(row("On call"), undefined, "neither speaks of it");
+  const tied = offerRows([entry("1", null, { terms: { compete: "You may not work in payroll for 12 months.", on_call: null, own_work: null }, stock_terms: { ...shares(null), options: true, price: "at $4 each", leaving: "You lose what you have not bought after 90 days." } }), entry("2", null, {})]);
+  assert.deepEqual(tied.find(({ name }) => name === "Working for a competitor afterwards").cells.map(({ main }) => main), ["You may not work in payroll for 12 months.", "Nothing named"]);
+  assert.deepEqual(tied.find(({ name }) => name === "Shares").cells[0].notes, ["They bring you money only when a share is worth more than the price in the offer", "You lose what you have not bought after 90 days."]);
   assert.deepEqual(row("Where you work"), ["Pune, 4.5 days a week in the office", "Not stated"]);
   assert.deepEqual(row("What you would pay back"), ["Joining bonus, ₹10 lakh. You repay all of it if you leave within 24 months.", "You pay back ₹2 lakh if you leave within a year."]);
   for (const empty of ["In your bank, a month", "Promised, but missing or different", "How well it fits you"]) assert.equal(row(empty), undefined, empty);

@@ -15,7 +15,7 @@ writeFileSync(path.join(root, 'config', 'profile.yml'), 'cover_letter: { notice_
 writeFileSync(path.join(root, 'modes', '_profile.md'), '## Your Location Policy\n\n- Remote work comes before pay.\n\n## Your Negotiation Scripts\n\n- Say 55 first.\n');
 
 const held = (n, company, fixed, place) => {
-  const offer = { text: 'x', reply: 'x', pay: { currency: 'INR', fixed, notes: '' }, clauses: [{ about: 'Place of work', says: place, quote: 'x' }], promised: [], settle: [] };
+  const offer = { text: 'x', reply: 'x', pay: { currency: 'INR', fixed, notes: '' }, clauses: [{ about: 'Place of work', says: place, quote: 'x' }], promised: [], settle: [{ what: `Weeks on call at ${company}`, why: 'The offer names no pay for them.' }] };
   saveKit(n, { company, title: 'Engineer', offer }, root);
   return { n, company, title: 'Engineer', status: 'Offer', stage: 'offer', answer_by: '2999-12-28', score: 4.2, offer: { figures: offerFigures(offer), not_written: 0 } };
 };
@@ -29,6 +29,7 @@ test('offers are weighed once against what they want, and again only when an off
   let asked;
   await weighOffers(offers, { root, ask: async (request) => { asked = request; return made; } });
   assert.match(asked.prompt, /Remote work comes before pay[\s\S]+<offer name="Kite">[\s\S]+₹60 lakh[\s\S]+<offer name="Fern">[\s\S]+Remote from anywhere/);
+  assert.match(asked.prompt, /Still to settle: Weeks on call at Kite\. The offer names no pay for them\./, 'what my reading found reaches the advice');
   assert.deepEqual(asked.schema.properties.take.enum, ['Kite', 'Fern']);
   assert.equal(asked.check(made), null);
   assert.match(asked.check({ ...made, why: 'Kite pays ₹8 lakh more.' }), /8/, 'no sums of its own');

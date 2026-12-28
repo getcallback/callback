@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { checkPackage, indiaTax, leaving, offerChanges, offerFigures, packageSums } from '../../agent/ctc.mjs';
+import { checkPackage, indiaTax, leaving, offerChanges, offerFigures, ownProject, packageSums } from '../../agent/ctc.mjs';
 
 const line = (kind, amount, counted = 'in fixed', per = 'year') => ({ kind, name: kind, amount, per, counted, quote: '' });
 const offer = (over) => ({ currency: 'INR', total: null, lines: [], variable: null, once: [], stock: null, start_on: null, notice: null, probation: null, bond: null, ...over });
@@ -89,6 +89,20 @@ test('what an offer says about its shares is in its own words', () => {
 test('an offer read before this still shows its figures', () => {
   const figures = offerFigures({ pay: { currency: 'INR', fixed: 4_000_000, variable: 500_000, joining: 200_000, benefits: null, equity: 'Options' } }, { today: day });
   assert.deepEqual([figures.paid, figures.variable, figures.whole, figures.sure, figures.once[0].amount], [4_000_000, 500_000, 4_500_000, 4_000_000, 200_000]);
+});
+
+test('what an offer ties them to is found among its clauses, and a project of their own is held against it', () => {
+  const clause = (about, quote) => ({ about, says: `About ${about}.`, quote });
+  const clauses = [clause('Side work', 'Side work, also open source, needs our written agreement before.'), clause('After you leave', 'After the end of the contract you may not work for a company in payroll for 12 months.'), clause('Nights', 'You join the on-call rotation, one week in four.')];
+  const terms = (list, projects) => offerFigures({ package: offer({}), clauses: list }, { today: day, projects }).terms;
+  assert.deepEqual(terms(clauses), { compete: 'About After you leave.', on_call: 'About Nights.', own_work: 'About Side work.' });
+  assert.deepEqual(terms([clause('Duties', 'After your first month you will work with two teams.')]), { compete: null, on_call: null, own_work: null });
+  const lampion = [clause('Who owns Lampion', 'Lampion stays yours.')];
+  assert.equal(terms(lampion, ['Lampion']).own_work, 'About Who owns Lampion.');
+
+  const own = (over, projects = ['Lampion']) => ownProject({ text: 'Side work needs our agreement.', clauses, settle: [], ...over }, projects);
+  assert.match(own().why, /^About Side work\. Ask for their yes to Lampion in writing/);
+  assert.deepEqual([own({}, []), own({ text: 'Lampion stays yours.' }), own({ settle: [{ what: 'Your work on Lampion', why: '' }] }), own({ clauses: lampion })], [null, null, null, null], 'no project, or it is settled or asked already');
 });
 
 test('no variable pay is an answer, and not the same as an offer that leaves it out', () => {

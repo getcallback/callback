@@ -149,7 +149,7 @@ export type Application = {
   /** "Closes tomorrow", when the last day to apply is within a week. */
   closing: string | null;
   /** An offer I have read: its pay, how many promises it does not repeat, and what changed since the version before. */
-  offer: { figures: OfferFigures; /** What they have now, when it is from where they work. */ now?: { role: string | null; pay: string | null }; not_written: number; /** Their first answer to it has gone out, whatever came back since. */ answered: boolean; /** They asked something about it that has no answer yet. */ asked: boolean; changes: { what: string; why: string; state: string }[] | null; /** What a permit that goes with their employer asks of this offer. */ visa: { what: string; why: string; link: { name: string; url: string } }[] } | null;
+  offer: { figures: OfferFigures; /** What they have now, when it is from where they work. */ now?: { role: string | null; pay: string | null }; not_written: number; /** Their first answer to it has gone out, whatever came back since. */ answered: boolean; /** They asked something about it that has no answer yet. */ asked: boolean; changes: { what: string; why: string; state: string }[] | null; /** What I work out myself for them to settle: their permit, and a project of their own. */ points: { what: string; why: string; link?: { name: string; url: string } }[] } | null;
   /** I am going through their offer. */
   reading: boolean;
   /** The day they want an answer to the offer, from it or from the message that came with it. */
@@ -167,6 +167,7 @@ export type OfferFigures = {
   stock_terms: { what: string; in_total: boolean; years: number | null; first_months: number | null; leaving: string | null; /** The whole grant, in the currency the offer states it in. */ value: { amount: number; currency: string } | null; /** These five are not on an offer read before I looked for them. The last three are the words of the offer, or null when it does not say. */ options?: boolean; listed?: boolean; of_all?: string | null; price?: string | null; last_price?: string | null } | null;
   start_on: string | null; answer_by: string | null; notice: ({ days: number } & Quoted) | null; probation: ({ months: number; says: string } & Quoted) | null; bond: ({ says: string } & Quoted) | null; place: string | null;
   leaving: { mine: number; last_day: string; resign_by: string | null; short_by: number } | null;
+  /** What it ties them to, in the words of my reading. Null when I found no clause on it. */ terms: Record<"compete" | "on_call" | "own_work", string | null>;
 };
 
 /** Warning signs across the interviews with one company. */

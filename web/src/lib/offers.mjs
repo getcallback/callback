@@ -25,7 +25,7 @@ export const sharesWorth = (shares) => (shares?.value ? `${money(shares.value.am
 
 /**
  * What an offer with shares does not say, as questions for the company. Nothing for an offer read before I looked for it, because I cannot tell what it leaves out.
- * What is known to all about a company on a stock exchange is not asked. @param {OfferFigures["stock_terms"]} shares @returns {{ what: string, why: string }[]}
+ * What is known to all about a company on a stock exchange is not asked. That common shares are worth less than the last price: Gornall and Strebulaev, https://www.nber.org/papers/w23895. @param {OfferFigures["stock_terms"]} shares @returns {{ what: string, why: string }[]}
  */
 export function askAboutShares(shares) {
   if (shares?.listed === undefined) return [];
@@ -36,13 +36,15 @@ export function askAboutShares(shares) {
     years === null ? { what: "When do the shares become mine?", why: `The offer does not say after how many years all of them are yours${first === null ? ", or when the first part is" : ""}.` }
       : first === null && { what: "When is the first part of the shares mine?", why: "The offer does not say after how many months." },
     !leaving && { what: "What happens to my shares when I leave?", why: `The offer does not say which ones you keep${options ? ", or by when you have to buy them" : ""}.` },
-    !listed && !last && { what: "What was the last price of one share?", why: "The offer does not say what somebody last paid for one, and without it you cannot tell what yours are worth." },
+    !listed && !last && { what: "What was the last price of one share?", why: "The offer does not say. It is usually what investors paid for a kind of share with more rights than yours, so yours can be worth less." },
   ].filter((one) => one !== false && one !== undefined);
 }
 
 /** Whether the yearly sum has the shares in it. @param {OfferFigures} figures */
 export const sharesCount = ({ stock, stock_terms: shares }) => Boolean(stock && shares?.listed);
 
+/** A notice as the offer counts it: three months are not always 90 days. @param {{ days: number, quote?: string | null }} notice */
+export const noticeOf = ({ days, quote }) => days >= 30 && days % 30 === 0 && /month|monat/i.test(quote ?? "") ? months(days / 30) : `${days} days`;
 /** What the sum for a full year leaves out, as a sentence, or null when it has everything. @param {OfferFigures} figures */
 export function leftOut(figures) {
   const { once, stock, stock_terms: shares, currency } = figures;
@@ -93,11 +95,14 @@ export function offerRows(offers, today = new Date()) {
     ["In your bank, a month", ({ offer: { figures: f } }) => say(f.month && monthly(f.month)), "Not clear yet"],
     ["Fixed pay, a year", ({ offer: { figures: f, now } }) => say(f.fixed && money(f.fixed, f.currency), insideFixed(f), now?.pay && `You earn ${now.pay} now`)],
     ["In a full year", ({ offer: { figures: f } }) => say(f.sure && money(f.sure, f.currency), Boolean(f.variable) && (f.unsure ? `${money(f.unsure, f.currency)} more is variable, and not certain` : `${money(f.variable, f.currency)} of it is variable, and guaranteed`), paidOnce(f), f.stock_terms && !sharesCount(f) && "Without the shares")],
-    ["Shares", ({ offer: { figures: f } }) => say(sharesWorth(f.stock_terms) ?? f.stock_terms?.what, Boolean(f.stock_terms?.value && f.stock_terms.first_months) && `The first part after ${months(/** @type {number} */ (f.stock_terms?.first_months))}`), "None named"],
+    ["Shares", ({ offer: { figures: f } }) => say(sharesWorth(f.stock_terms) ?? f.stock_terms?.what, Boolean(f.stock_terms?.value && f.stock_terms.first_months) && `The first part after ${months(/** @type {number} */ (f.stock_terms?.first_months))}`, Boolean(f.stock_terms?.options) && "They bring you money only when a share is worth more than the price in the offer", f.stock_terms?.leaving ?? null), "None named"],
     ["Answer by", ({ answer_by: by, signed_with: signed, keeps }) => (signed && keeps ? say("You do not have to answer") : say(by && capital(lastDay(by, today))))],
     [FIRST_DAY, ({ keeps, offer: { figures: f } }) => (keeps ? say("You work there already", f.start_on && `What they offer starts on ${longDay(f.start_on)}`) : firstDay(f))],
     ["Where you work", ({ offer: { figures: f } }) => say(f.place?.match(/^.*?[^.](?=\.(?:\s|$)|$)/)?.[0])],
-    ["Notice to leave them", ({ offer: { figures: f } }) => say(f.notice && `${f.notice.days} days`)],
+    ["Notice to leave them", ({ offer: { figures: f } }) => say(f.notice && noticeOf(f.notice))],
+    ["On call", ({ offer: { figures: f } }) => say(f.terms.on_call), "Nothing named"],
+    ["Work of your own", ({ offer: { figures: f } }) => say(f.terms.own_work), "Nothing named"],
+    ["Working for a competitor afterwards", ({ offer: { figures: f } }) => say(f.terms.compete), "Nothing named"],
     ["What you would pay back", ({ offer: { figures: f } }) => say(...payBack(f)), "Nothing named"],
     ["Promised, but missing or different", ({ offer: { not_written: n } }) => say(n ? `${n} ${n === 1 ? "thing" : "things"}` : null), "Nothing"],
     ["How well it fits you", ({ score }) => say(score?.toFixed(1)), "Not scored"],
