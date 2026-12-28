@@ -59,11 +59,11 @@ const WANTS_CV = /\b(?:send|share|attach|forward|provide|e-?mail)\b(?:[ ,]+(?:(?
 
 /** What has happened with this company, as the application has it. */
 const talkOf = (on, about) => `${dayWords(on)}${about?.round_name ? `, ${about.round_name}` : ''}${about?.with?.length ? `, with ${about.with.join(' and ')}` : ''}.`;
-const soFar = ({ interview_on: on, interview, met, test, hear_by: by, offered, replies = [] }) => [
+const soFar = ({ interview_on: on, interview, met, test, no_test, hear_by: by, offered, replies = [] }) => [
   ...replies.filter(({ call, kept, scam, elsewhere }) => call && kept && !scam && !elsewhere).map(({ at, facts }) => hidePrivatePay(`They talked on the phone on ${dayWords(localToday(new Date(at)))}. ${facts.map(({ says }) => says).join(' ')}`)),
   met && `The interview before: ${talkOf(met.on, met)}`, on && `Their interview: ${talkOf(on, interview)}`,
   // I only know that nobody told me, and a talk after that day says that the company had it.
-  test?.sent ? `They sent the test on ${dayWords(test.sent)}.` : test?.on && test.on < localToday() && ![on, met?.on].some((day) => day > test.on) && `The test was due on ${dayWords(test.on)}, and I do not know whether they sent it.`, by && `The company said it would write by ${dayWords(by)}.`,
+  test?.sent ? `They sent the test on ${dayWords(test.sent)}.` : no_test ? 'They decided not to do the test.' : test?.on && test.on < localToday() && ![on, met?.on].some((day) => day > test.on) && `The test was due on ${dayWords(test.on)}, and I do not know whether they sent it.`, by && `The company said it would write by ${dayWords(by)}.`,
   offered && 'The company made them an offer.',
 ].filter(Boolean).join('\n');
 

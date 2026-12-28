@@ -1,11 +1,12 @@
 import { NextResponse } from "next/server";
 import { agent } from "@/lib/agent/server";
 import { callbackRoot } from "@/lib/callback";
+import { readJsonObject } from "@/lib/json-body";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-type TestModule = { sentTest(n: string, root: string): unknown; unsentTest(n: string, root: string): unknown };
+type TestModule = Record<"sentTest" | "unsentTest" | "declineTest" | "takeTest", (n: string, root: string) => unknown>;
 type Params = { params: Promise<{ n: string }> };
 
 async function change(what: keyof TestModule, params: Params["params"]) {
@@ -24,3 +25,9 @@ export const POST = (_: Request, { params }: Params) => change("sentTest", param
 
 /** That was a slip. */
 export const DELETE = (_: Request, { params }: Params) => change("unsentTest", params);
+
+/** They will not do it. `declined: false`: they will after all. */
+export async function PATCH(req: Request, { params }: Params) {
+  const body = await readJsonObject<{ declined?: unknown }>(req);
+  return change(body?.declined === false ? "takeTest" : "declineTest", params);
+}

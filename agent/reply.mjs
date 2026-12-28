@@ -308,8 +308,8 @@ export async function keepReply(n, at, { date = null, time = null, none = false,
   const ahead = isBooked(kit);
   const next = reply.interview && !off && !ahead && on !== kit.interview_on;
   // What stood before, for Undo.
-  const { interview_on = null, interview = null, met = null, hear_by = null, test = null } = kit;
-  const stood = { interview_on, interview, met, hear_by, test, pins, read: { interview: read.interview, test: read.test, hear_by: read.hear_by, clash: read.clash }, ...(rounds && { told_rounds: '' }), ...(start && { start_on: kit.settle?.start_on ?? null }), ...(none && { messages: (kit.messages ?? []).filter((message) => message.purpose === 'reply' && message.at >= at) }) };
+  const { interview_on = null, interview = null, met = null, hear_by = null, test = null, no_test = null } = kit;
+  const stood = { interview_on, interview, met, hear_by, test, no_test, pins, read: { interview: read.interview, test: read.test, hear_by: read.hear_by, clash: read.clash }, ...(rounds && { told_rounds: '' }), ...(start && { start_on: kit.settle?.start_on ?? null }), ...(none && { messages: (kit.messages ?? []).filter((message) => message.purpose === 'reply' && message.at >= at) }) };
   const saved = saveKit(n, (now) => ({
     replies: now.replies.map((entry) => (entry.at === at ? { ...reply, kept: new Date().toISOString(), stood } : entry.stood ? { ...entry, stood: undefined } : entry)),
     ...(next && kit.interview_on && heldBefore(kit)),

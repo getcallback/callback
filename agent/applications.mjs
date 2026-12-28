@@ -257,7 +257,7 @@ export function loadApplications(root = getCallbackRoot(), { followUps = new Map
     const been = /^interview$/i.test(at) && !ahead; // there is something else to write only once it has been
     const open = tests.get(n);
     const asked_for = /^assessment$/i.test(row.status) || (/^offer$/i.test(row.status) && Boolean(open) && testAfterOffer(kit)) || (/^interview$/i.test(row.status) && Boolean(open && kit?.test) && besideTalk(open, kit, today));
-    const test = asked_for && !kit?.test?.sent && !kit?.out_since && !scam && !signed_with ? { what: kit?.test?.what ?? open?.subject ?? null, due: open && dueWords(open), hours_left: open?.hoursLeft ?? null, on: open?.hoursLeft == null ? null : localToday(new Date(open.deadline)), soon: Boolean(open?.warn || open?.overdue) } : null;
+    const test = asked_for && !kit?.test?.sent && !kit?.no_test && !kit?.out_since && !scam && !signed_with ? { what: kit?.test?.what ?? open?.subject ?? null, due: open && dueWords(open), hours_left: open?.hoursLeft ?? null, on: open?.hoursLeft == null ? null : localToday(new Date(open.deadline)), soon: Boolean(open?.warn || open?.overdue) } : null;
     if (test) test.later = ahead && Boolean(kit.interview_on) && talkFirst(test, kit.interview_on, today);
     const due = message?.on <= today && !(test && message.purpose === 'chase') ? message.on : null; // they wait for the test, so nobody asks them for news
     const wrote = Boolean(kit?.replies?.[0] && !kit.replies[0].kept);

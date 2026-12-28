@@ -16,6 +16,18 @@ import { Copy } from "./words";
 
 const hours = (minutes: number) => (minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h${minutes % 60 ? ` ${minutes % 60} min` : ""}`);
 
+/** The quiet way out of a test. The application itself stays where it is. */
+export function NoTest({ n }: { n: string }) {
+  const router = useRouter();
+  const [problem, setProblem] = useState<string | null>(null);
+  const decline = async () => {
+    const wrong = await send(`/api/applications/${n}/test`, "PATCH", { declined: true });
+    setProblem(wrong);
+    if (!wrong) router.refresh();
+  };
+  return <><Button variant="ghost" onClick={decline}>I will not do this test</Button>{problem && <Note kind="problem" title={problem} className="basis-full" />}</>;
+}
+
 /** A test they have to do: when it is due, a plan for the hours that are left, and a check before it goes out. `main`: nothing else on the page is more pressing. `beside`: what else is on with them, above the long plan. */
 export function TestPart({ application, kit, test, main, beside }: { application: Application; kit: Kit; test: NonNullable<Kit["test"]>; main: boolean; beside?: React.ReactNode }) {
   const { n, company } = application;
@@ -44,6 +56,7 @@ export function TestPart({ application, kit, test, main, beside }: { application
           {!test.plan && <Button variant={look("plan")} disabled={busy} onClick={plan}>{busy ? "Planning it" : "Plan it with me"}</Button>}
           {next === "check" && <a href="#check" className={buttonVariants({ variant: look("check") })}>Check my finished work</a>}
           <Button variant={look("send")} onClick={sent}>I sent it in</Button>
+          <NoTest n={n} />
         </div>
       </Band>
   );

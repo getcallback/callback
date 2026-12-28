@@ -89,7 +89,7 @@ export function standing(kit, entry, counts = () => true) {
   const sent = [...(entry?.followups ?? [])].sort((a, b) => a.date.localeCompare(b.date) || a.num - b.num);
   const theirs = kit?.replies?.filter((reply) => reply.kept && !reply.scam && (reply.answer || !/^(receipt|other)$/.test(reply.kind))) ?? [];
   const since = (one) => sentSince(sent, one).filter(counts);
-  const settled = (reply) => since(reply).length > 0 || (reply.kind === 'test' && kit.test?.sent >= dayOf(reply.at));
+  const settled = (reply) => since(reply).length > 0 || (reply.kind === 'test' && [kit.test?.sent, kit.no_test].some((day) => day >= dayOf(reply.at)));
   const [word = null] = theirs;
   const asked = theirs.find((reply) => reply.answer && !settled(reply)) ?? null;
   const newest = kit?.messages?.[0];
@@ -139,7 +139,7 @@ export function whoWaits({ status, entry, kit, applied, owes, wrote, been, test,
   const promised = kit?.hear_by && !(mine > kit.hear_by) ? `They said they would write by ${day(kit.hear_by)}` : null;
   if (at === 'interview' && !meet && !answered && !promised && !calledOff(kit) && !testIn(kit, word)) return null; // they have not told me the day
   // The last thing that happened. On one day, what stands later here came later.
-  const [last, what] = [[applied, 'You applied'], [word && wroteOn(word), how(word)], [meet, 'You met'], [kit?.test?.sent, 'You sent the test in'], [mine, sent.at(-1)?.notes === MORE_TIME ? ASKED_TIME : 'You wrote']].filter(([date]) => date).sort(([a], [b]) => a.localeCompare(b)).at(-1);
+  const [last, what] = [[applied, 'You applied'], [word && wroteOn(word), how(word)], [meet, 'You met'], [kit?.test?.sent, 'You sent the test in'], [kit?.no_test, 'You said no to the test'], [mine, sent.at(-1)?.notes === MORE_TIME ? ASKED_TIME : 'You wrote']].filter(([date]) => date).sort(([a], [b]) => a.localeCompare(b)).at(-1);
   const since = promised ?? `${what} ${when(last)}`;
   return { on: 'them', since, line: `You are waiting for them. ${since}.`, ...(what === ASKED_TIME && { time: true }) };
 }
