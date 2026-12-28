@@ -48,13 +48,16 @@ const OPEN = [
   'The previous role has been filled internally and this is a second seat.',
   'This is a second seat for the same role: the previous one has been filled.',
   'The previous job posting has expired, so we post it again.',
+  'The previously advertised position has been filled, and this is a second seat.',
+  'The previously advertised Data Analyst position has been filled.', 'The previously vacant role has been filled internally.',
+  'We have filled 20 positions this year.', '20 positions have been filled this year.', 'Our previously advertised positions have been filled.', 'A previously advertised position has been filled.',
 ];
 
 // One sentence at least for each language that the rules know today.
 const CLOSED = [
   'Job not found', 'Job listing not found.', '404 - Job Not Found', "We're sorry, job not found. It may have been removed.", 'Job\n\nnot found.', 'Job not found or no longer available', 'Job not found, it may have been filled', 'Lumenfield Careers - Job not found',
   'JOB EXPIRED', 'Job expired on 12 November 2026', 'This job expired 3 days ago.',
-  'This job has expired.', 'This job has closed.', 'This vacancy has now closed.', 'This position has filled.', 'This position has been filled.', 'The Senior Backend Engineer position has been filled.', 'The position of Senior Backend Engineer has been filled.', 'The advertised position has been filled.', 'The job you are trying to apply for has been filled.', 'This posting has been removed.', 'This opening has been withdrawn.', 'This role is closed.',
+  'This job has expired.', 'This job has closed.', 'This vacancy has now closed.', 'This position has filled.', 'This position has been filled.', 'The Senior Backend Engineer position has been filled.', 'The position of Senior Backend Engineer has been filled.', 'The advertised position has been filled.', 'The previously advertised position has been filled.', 'The previously posted role has now been filled.', 'The previously advertised Senior Backend Engineer position has been filled.', 'The job you are trying to apply for has been filled.', 'This posting has been removed.', 'This opening has been withdrawn.', 'This role is closed.',
   'The job you are looking for may have closed.', 'Applications for this job are now closed.', 'This job is no longer available.', 'Posting no longer available.', 'Sorry, this job was removed at 08:47 p.m.',
   'You cannot apply for this appointment. The application deadline has passed.', 'This opportunity is currently not available.', 'No job openings match this URL',
   'Diese Stelle ist bereits besetzt.', 'Diese Stellenanzeige ist nicht mehr verfügbar.', 'Die Bewerbungsfrist ist abgelaufen.',

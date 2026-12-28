@@ -7,6 +7,7 @@
 
 import { existsSync, readFileSync } from 'fs';
 import { isIP } from 'net';
+import { loadSources, refusedEntry, refusesSoftware } from '../agent/refused.mjs';
 import { loadYaml } from './lib/yaml-document.mjs';
 import { applyEntryResponseCap } from './lib/entry-response-cap.mjs';
 import { applyEntryTimeout } from './lib/entry-timeout.mjs';
@@ -49,7 +50,7 @@ function probeRedirectTarget(err, from) {
   if (next.protocol !== 'https:' && next.protocol !== 'http:') return null;
   if (origin.protocol === 'https:' && next.protocol === 'http:') return null;
   if (next.username || next.password) return null;
-  if (isBlockedRedirectHost(next.hostname)) return null;
+  if (isBlockedRedirectHost(next.hostname) || refusesSoftware(next.href)) return null;
   return next.href;
 }
 
@@ -515,8 +516,8 @@ async function probeProvider(entry, provider, baseCtx) {
 /**
  * Check every enabled entry of portals.yml. Greenhouse, Ashby and Lever are asked directly, with other
  * slugs tried after a 404; the rest goes through the scan's own providers. An entry is `skipped` only
- * when no provider takes it. A few run at a time: one by one, a long list outlasts the time the app
- * waits. Rows keep the order of the entries.
+ * when no provider takes it, or when its site keeps software out (`refused` in agent/sources.yml). A few
+ * run at a time: one by one, a long list outlasts the time the app waits. Rows keep the order of the entries.
  *
  * @param {Array<object>} companies - portals.yml entries (tracked_companies and/or job_boards).
  * @param {{fetchJson?: Function, providers?: Map, httpCtx?: object, concurrency?: number}} [deps] - Without `providers`, only the direct checks run.
@@ -530,12 +531,13 @@ export async function verifyCompanies(
     (c) => c && typeof c === 'object' && c.enabled !== false,
   );
   if (list.length === 0) return [];
+  const sources = loadSources();
   const rows = new Array(list.length);
   let next = 0;
   const worker = async () => {
     while (next < list.length) {
       const i = next++;
-      rows[i] = await verifyOne(list[i], { fetchJson, fetchText, providers, httpCtx });
+      rows[i] = await verifyOne(list[i], { fetchJson, fetchText, providers, httpCtx, sources });
     }
   };
   const safeConcurrency = Number.isFinite(concurrency) && concurrency >= 1 ? Math.floor(concurrency) : 6;
@@ -559,11 +561,12 @@ function withEntryLimits(ctx, entry) {
  * One row for one enabled entry.
  *
  * @param {object} company
- * @param {{fetchJson: Function, fetchText: Function, providers: Map|null, httpCtx: object|null}} deps
+ * @param {{fetchJson: Function, fetchText: Function, providers: Map|null, httpCtx: object|null, sources: object}} deps
  * @returns {Promise<object>}
  */
-async function verifyOne(company, { fetchJson, fetchText, providers, httpCtx }) {
+async function verifyOne(company, { fetchJson, fetchText, providers, httpCtx, sources }) {
   const name = typeof company.name === 'string' ? company.name : '(unnamed)';
+  if (refusedEntry(company, sources)) return { name, status: 'skipped', reason: 'its rules keep software out, so I did not open it.' };
   // An unknown provider comes first, as in scan.mjs: a good URL would hide the mistyped name.
   let resolved = null;
   if (providers && providers.size > 0) {

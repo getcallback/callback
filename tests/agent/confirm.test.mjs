@@ -13,6 +13,7 @@ import { findOwners } from '../../agent/owners.mjs';
 import { jobReader } from '../../agent/read-jobs.mjs';
 import { recheck } from '../../agent/recheck.mjs';
 import { correctJob } from '../../agent/trust.mjs';
+import { capJdText } from '../../engine/lib/jd-page-fetch.mjs';
 
 const BOARD = 'https://jobs.ashbyhq.com/acme';
 const OWN = `${BOARD}/11111111-1111-4111-8111-111111111111`;
@@ -48,6 +49,15 @@ test("a job board's listing becomes the employer's own post, and either link sti
   await readJob({ ...job, id: jobId(`${LISTING}-2`), url: `${LISTING}-2` });
   assert.equal(asked, 1, 'a job I have read is not read again under another link');
   assert.equal(loadReads(root).get(jobId(LISTING)).state, 'dropped');
+});
+
+test('a post I read only the first part of says so on its job', async (t) => {
+  const long = POST.repeat(Math.ceil(30_000 / POST.length));
+  for (const [text, cut] of [[long, true], [capJdText(long, 20_000), true], [POST, false]]) {
+    const root = folder(t);
+    await jobReader(root, { open: async () => ({ text }), ask: async () => structuredClone(reading), find: async () => ({ why: 'Not there' }), askSite: async () => null, reach })(job);
+    assert.equal(loadJobs(root)[0].cut, cut, `${text.length} letters`);
+  }
 });
 
 test('a job added before they gave me a CV says what I need', async (t) => {

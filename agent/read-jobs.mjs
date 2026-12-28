@@ -170,7 +170,7 @@ export async function oraclePost(url, get = fetch) {
     if (items?.length === 0) return { closed: "The employer's own hiring system no longer has it" };
     const [post] = items ?? [];
     const body = ['ExternalDescriptionStr', 'ExternalResponsibilitiesStr', 'ExternalQualificationsStr', 'CorporateDescriptionStr'].map((part) => jdHtmlToText(post?.[part])).filter(Boolean);
-    return body.length ? { text: [post.Title, post.PrimaryLocation, ...body].filter(Boolean).join('\n\n').slice(0, POST_CAP), posted: post.ExternalPostedStartDate?.slice(0, 10) } : null;
+    return body.length ? { text: [post.Title, post.PrimaryLocation, ...body].filter(Boolean).join('\n\n'), posted: post.ExternalPostedStartDate?.slice(0, 10) } : null;
   } catch {
     return null; // the browser gets its turn
   }
@@ -392,8 +392,11 @@ export const readerPrompt = (country, places = []) => `${forCountry('read-job.md
 
 const REFUSED = "This site does not let me read it. Paste the text of the post and I will read that";
 
-/** What the code finds in a post without Claude: the words that speak against it, and the date it gives itself. */
-export const factsIn = (text, job) => ({ signs: postSigns(text, job), says_posted: saysPosted(text) });
+/** Longer than I read, or cut before it came to me: the engine writes a notice where it cuts a post (TRUNCATION_NOTICE in engine/lib/jd-page-fetch.mjs). */
+const isCut = (text) => text.length > POST_CAP || text.includes('[Job description truncated here');
+
+/** What the code finds in a post without Claude: the words that speak against it, the date it gives itself, and whether I read only its first part. */
+export const factsIn = (text, job) => ({ signs: postSigns(text, job), says_posted: saysPosted(text), cut: isCut(text) });
 
 /** What one run needs to read jobs: whose pages are whose, and the engine's search for an employer's own post. */
 export function jobReader(root, { ask, open = fetchPost, find, askSite, reach = isOnline } = {}) {
