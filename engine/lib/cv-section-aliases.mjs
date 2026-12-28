@@ -40,7 +40,7 @@ export function foldDiacritics(text) {
  * every CV rendered in those modes, and cv.sections resolves no block at all.
  *
  * Keys are folded on construction so authored diacritics match stripped input.
- * Exported, with foldDiacritics(), for tests/section-aliases-unique.test.mjs,
+ * Exported, with foldDiacritics(), for tests/cv-checks-section-aliases.test.mjs,
  * which checks that no two entries fold to the same key.
  */
 export const SECTION_ALIAS_ENTRIES = [

@@ -2,7 +2,7 @@
 // cv-section-aliases.mjs is walked, so a new title is covered.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { SECTION_ALIAS_ENTRIES, aliasSectionKey } from '../engine/lib/cv-section-aliases.mjs';
+import { SECTION_ALIAS_ENTRIES, aliasSectionKey, foldDiacritics } from '../engine/lib/cv-section-aliases.mjs';
 import { sectionKey } from '../engine/generate-pdf.mjs';
 import { findExperienceSections, isExperienceHeading } from '../engine/lib/cv-markdown.mjs';
 
@@ -14,6 +14,19 @@ test('the table is the one generate-pdf.mjs renders with', () => {
     assert.equal(aliasSectionKey(alias), key, alias);
     assert.equal(sectionKey(alias), key, alias);
   }
+});
+
+// Two names that fold alike are one key: the second would silently change what a heading in another language means.
+test('no two entries fold to the same key', () => {
+  const first = new Map();
+  const repeats = [];
+  for (const [alias, key] of SECTION_ALIAS_ENTRIES) {
+    const folded = foldDiacritics(alias);
+    const earlier = first.get(folded);
+    if (earlier) repeats.push(`"${alias}" (${key}) folds to the key of "${earlier.alias}" (${earlier.key})`);
+    else first.set(folded, { alias, key });
+  }
+  assert.deepEqual(repeats, []);
 });
 
 test('every title the table maps to experience is an Experience heading, in any case', () => {

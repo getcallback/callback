@@ -3,6 +3,7 @@
 
 import { readFileSync } from 'fs';
 import { join } from 'path';
+import { isDeepStrictEqual } from 'util';
 import { pass, fail, ROOT } from './helpers.mjs';
 import { nodeFloor, NODE_MIN, NODE_MIN_23 } from '../engine/lib/node-floor.mjs';
 
@@ -56,4 +57,11 @@ const floor = NODE_MIN.split('.').slice(0, 2).join('.');
   const lock = JSON.parse(readFileSync(join(ROOT, 'web', 'package-lock.json'), 'utf8'));
   const lockGot = lock.packages?.['']?.engines?.node;
   ok(lockGot === NODE_ENGINES, `web/package-lock.json root engines.node is "${NODE_ENGINES}" (found ${JSON.stringify(lockGot)})`);
+
+  // It restates the dependencies too. `npm ci` refuses a lock that does not fit package.json, but accepts another
+  // range that still fits, and a name that package.json no longer has.
+  const web = JSON.parse(readFileSync(join(ROOT, 'web', 'package.json'), 'utf8'));
+  for (const field of ['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies']) {
+    ok(isDeepStrictEqual(lock.packages?.['']?.[field], web[field]), `web/package-lock.json lists the same ${field} as web/package.json`);
+  }
 }

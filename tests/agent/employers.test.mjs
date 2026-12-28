@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { companyKey } from '../../agent/companies.mjs';
@@ -10,9 +10,9 @@ import { loadSources } from '../../agent/refused.mjs';
 import { refusedEntry } from '../../agent/sources.mjs';
 import { loadYaml } from '../../engine/lib/yaml-document.mjs';
 import { loadProviders, resolveProvider } from '../../engine/providers/_registry.mjs';
+import { TRACKS } from '../../web/src/lib/you/start.mjs';
 
 const ROOT = path.join(import.meta.dirname, '..', '..');
-const { TRACKS } = existsSync(path.join(ROOT, 'web', 'src')) ? await import('../../web/src/lib/you/start.mjs') : { TRACKS: [] };
 
 /** Hiring systems whose terms do not let a program read their boards, or that ask for care. */
 const NO_PROGRAMS = ['rippling', 'icims', 'ukg', 'ultipro', 'bamboohr'];

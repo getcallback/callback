@@ -4,31 +4,22 @@
 
 import { pass, fail, ROOT } from './helpers.mjs';
 import { getProfilePath as coreGetProfilePath } from '../engine/path-resolver.mjs';
-import { existsSync } from 'fs';
+import { getProfilePath as web } from '../web/src/lib/core/profile-path.mjs';
 import { join, resolve } from 'path';
-import { pathToFileURL } from 'url';
 
 console.log('\nprofile path — web mirror contract');
 
-const MIRROR = join(ROOT, 'web', 'src', 'lib', 'core', 'profile-path.mjs');
-
-// No web/ at all is skipped. web/ without the mirror means it moved, which must fail.
-if (!existsSync(join(ROOT, 'web'))) {
-  pass('profile path parity skipped: no web/ in this checkout');
-} else if (!existsSync(MIRROR)) {
-  fail('web/src/lib/core/profile-path.mjs is missing; the web has no profile.yml path resolver to check');
-} else {
-  const { getProfilePath } = await import(pathToFileURL(MIRROR).href);
+{
   const root = resolve('/fixture/data-root');
   const def = join(root, 'config', 'profile.yml');
   const override = resolve('/fixture/elsewhere/me.yml');
   const cases = [
-    ['no override resolves <root>/config/profile.yml', getProfilePath(root, { env: {} }), def],
-    ['override wins over the derived root', getProfilePath(root, { env: { CALLBACK_PROFILE: override } }), override],
-    ['override is trimmed', getProfilePath(root, { env: { CALLBACK_PROFILE: `  ${override}\n` } }), override],
-    ['blank override counts as unset', getProfilePath(root, { env: { CALLBACK_PROFILE: ' \t ' } }), def],
-    ['relative override resolves against the root the web passes', getProfilePath(root, { env: { CALLBACK_PROFILE: 'profiles/me.yml' } }), join(root, 'profiles', 'me.yml')],
-    ['absolute override is unchanged', getProfilePath(root, { env: { CALLBACK_PROFILE: override } }), override],
+    ['no override resolves <root>/config/profile.yml', web(root, { env: {} }), def],
+    ['override wins over the derived root', web(root, { env: { CALLBACK_PROFILE: override } }), override],
+    ['override is trimmed', web(root, { env: { CALLBACK_PROFILE: `  ${override}\n` } }), override],
+    ['blank override counts as unset', web(root, { env: { CALLBACK_PROFILE: ' \t ' } }), def],
+    ['relative override resolves against the root the web passes', web(root, { env: { CALLBACK_PROFILE: 'profiles/me.yml' } }), join(root, 'profiles', 'me.yml')],
+    ['absolute override is unchanged', web(root, { env: { CALLBACK_PROFILE: override } }), override],
   ];
   for (const [label, got, want] of cases) {
     if (got === want) pass(label);
@@ -38,12 +29,7 @@ if (!existsSync(join(ROOT, 'web'))) {
 
 console.log('\nprofile path — web mirror against the core helper');
 
-if (!existsSync(join(ROOT, 'web'))) {
-  pass('core comparison skipped: no web/ in this checkout');
-} else if (!existsSync(MIRROR)) {
-  fail('web profile-path mirror is missing; nothing to compare with the core helper');
-} else {
-  const { getProfilePath: web } = await import(pathToFileURL(MIRROR).href);
+{
   const { mkdirSync, mkdtempSync, realpathSync, rmSync } = await import('fs');
   const { tmpdir } = await import('os');
   const dataRoot = realpathSync(mkdtempSync(join(tmpdir(), 'web-core-profile-parity-')));
@@ -128,7 +114,7 @@ for (const [line, want] of probes) {
   else fail(`scan misclassifies (want ${want}): ${line}`);
 }
 
-if (existsSync(join(ROOT, 'web', 'src'))) {
+{
   const { execFileSync } = await import('child_process');
   const { readFileSync } = await import('fs');
   let tracked = [];

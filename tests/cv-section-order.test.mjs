@@ -98,7 +98,7 @@ function captureWarnings(fn) {
 try {
   const { cvSectionOrderFrom, readCvSectionOrder } =
     await import(pathToFileURL(join(ROOT, 'engine/theme-style.mjs')).href);
-  const { reorderCvSections, CV_SECTION_KEYS, validateCvSectionOrder, sectionKey } =
+  const { reorderCvSections, CV_SECTION_KEYS, validateCvSectionOrder } =
     await import(pathToFileURL(join(ROOT, 'engine/generate-pdf.mjs')).href);
 
   const parsed = cvSectionOrderFrom({ sections: [' Skills ', 'EDUCATION', 42, '', null] });
@@ -750,33 +750,6 @@ ${sections.join('\n')}</div>
       continue;
     }
     pass(`${label}: cv.sections reorders a Chinese CV and the section-order guard then accepts it`);
-  }
-
-  const zhKeyCases = [
-    ['個人簡介', 'summary'], ['个人简介', 'summary'],
-    ['核心競爭力', 'competencies'], ['核心竞争力', 'competencies'],
-    ['工作經驗', 'experience'], ['工作经验', 'experience'],
-    ['專案經驗', 'projects'], ['项目经验', 'projects'],
-    ['教育背景', 'education'], ['教育经历', 'education'],
-    ['專業證照', 'certifications'], ['资格认证', 'certifications'],
-    ['獲獎', 'awards'], ['荣誉', 'awards'],
-    ['技術能力', 'skills'], ['专长', 'skills'],
-    ['興趣', 'interests'], ['兴趣', 'interests'],
-    // NFD folding must leave Han characters unchanged.
-    ['專業摘要', 'summary'],
-  ];
-  const ZH_TITLES = [
-    ['个人简介', 'summary'], ['核心能力', 'competencies'], ['工作经历', 'experience'],
-    ['精选项目', 'projects'], ['教育经历', 'education'], ['认证', 'certifications'],
-    ['技术栈', 'skills'],
-  ];
-  zhKeyCases.push(...ZH_TITLES);
-
-  const zhKeyFailures = zhKeyCases.filter(([title, expected]) => sectionKey(title) !== expected);
-  if (zhKeyFailures.length === 0) {
-    pass(`sectionKey resolves all ${zhKeyCases.length} Traditional/Simplified heading spellings`);
-  } else {
-    fail(`sectionKey missed: ${zhKeyFailures.map(([t, e]) => `"${t}" => "${sectionKey(t)}" (expected "${e}")`).join(', ')}`);
   }
 } catch (e) {
   fail(`cv-section-order tests crashed: ${e.message}`);
