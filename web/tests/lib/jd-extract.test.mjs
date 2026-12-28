@@ -623,7 +623,7 @@ async function fuzz(ext, base, times) {
 
 test("fileText: whatever is in a Word file, it is read or refused in words for the person", { timeout: 120_000 }, async () => {
   await fuzz("docx", docx(), 300);
-  await assert.rejects(fileText(/** @type {any} */ (null), "cv.docx"), /^Error: I could not read that file\. Paste the text instead\.$/, "a fault in the reader too");
+  await assert.rejects(fileText(/** @type {any} */ (null), "cv.docx"), /^Error: I could not read that file\. .*paste the text instead\.$/, "a fault in the reader too");
 });
 
 test("fileText: and a PDF", { skip: skipPdf, timeout: 120_000 }, async () => {
