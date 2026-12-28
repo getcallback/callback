@@ -139,6 +139,13 @@ test('why it fits may say what the visa record, the title and the date of the li
   assert.match(wrong[2], /`fit_why` for level uses the number 23/, 'the 23rd of October is no 23 years');
 });
 
+test('the length of a job comes from its dates, and is no time with a tool', () => {
+  const about = '# Their history\n\n# Ola Brandt\n\n## Work Experience\n\n### Tidewater Ferries\n\n**Software Developer**\nSeptember 2015 - November 2020\n\n- Worked on their booking system, mostly in Java and JavaScript\n\n### Papermoon Web\n\n**Software Developer**\nJune 2008 - August 2015\n\n- Made websites for little shops in PHP\n\n## Skills\n\n- Java, PHP, Docker\n';
+  const wrong = (proof) => checkEvaluation({ needs: [{ need: 'Java', quote: 'you know Java', match: 'strong', proof }], dealbreakers: [], fit: { work: 5, skills: 5, level: 5, place: 5, company: 5 }, decision: 'Apply', closes_on: null, where: { quote: null, permission_quote: null }, legitimacy: { tier: 'High Confidence', doubt: null } }, { post: 'You know Java.', about });
+  for (const proof of ['Worked for 5 years on a ferry booking system written mostly in Java and JavaScript.', 'Worked for 5 years on a booking system, mostly in Java.', 'Worked at Tidewater Ferries for about 5 years.', 'Worked for 7 years on websites for shops.']) assert.equal(wrong(proof), null, proof);
+  for (const proof of ['5 years of Java.', 'Used Java for 5 years.', 'Worked in Java for 5 years.', 'Worked for 7 years on a ferry booking system.', 'Worked for 9 years on a booking system.', 'Worked for 5 years on a booking system with Docker.', 'Worked for 5 years on a warehouse robot.']) assert.match(wrong(proof) ?? '', /uses the number \d/, proof);
+});
+
 test('a need is a strong match only with the work that proves it', () => {
   const needs = (match, proof) => checkEvaluation({ needs: [{ need: 'Go', quote: 'you know Go', match, proof }], dealbreakers: [], fit: { work: 5, skills: 5, level: 5, place: 5, company: 5 }, decision: 'Apply', closes_on: null, where: { quote: null, permission_quote: null }, legitimacy: { tier: 'High Confidence', doubt: null } }, { post: 'You know Go.', about: 'Built 3 services in Go' });
   assert.match(needs('strong', null), /"Go" has the match "strong" and no `proof`/);

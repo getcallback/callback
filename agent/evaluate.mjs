@@ -8,12 +8,15 @@ import * as yaml from 'js-yaml';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
 import { formatReportNumber, releaseReportNumbers, reserveReportNumbers } from '../engine/reserve-report-num.mjs';
 import { asciiFold } from '../engine/lib/ascii-fold.mjs';
+import { extractSkills } from '../engine/skill-extract.mjs';
 import { loadApplications } from './applications.mjs';
 import { askClaude } from './claude.mjs';
 import { companyKey, whoHires } from './companies.mjs';
 import { moneyIn, readPay } from '../web/src/lib/money.mjs';
 import { isDay } from '../web/src/lib/you/start.mjs';
-import { asThem, inventedNumber, inventedPay, inventedQuote, problems, tooMuchCredit } from './grounding.mjs';
+import { isLength } from './claims.mjs';
+import { jobsOf } from './cv-text.mjs';
+import { asThem, inventedNumber, inventedPay, inventedQuote, problems, sharedWords, tooMuchCredit } from './grounding.mjs';
 import { loadKit, saveKit, writeWhole } from './kits.mjs';
 import { marketRules } from './market.mjs';
 import { currentEmployers, oneOf } from './network.mjs';
@@ -100,6 +103,13 @@ const unexplained = ({ legitimacy: { tier, doubt } }) => (tier === 'Suspicious' 
 const researchText = (research) => Object.entries(research).filter(([, value]) => Array.isArray(value) && value.length)
   .map(([name, entries]) => `${name.replaceAll('_', ' ')}:\n${entries.map((e) => `- ${e.fact} (${e.source})`).join('\n')}`).join('\n\n');
 
+/** "Worked for 5 years on a booking system" comes from the dates of that job, so no line of theirs has the number. "5 years of Java" is another claim, and so is a tool that the job does not name. */
+const withoutJobTime = (proof, about) => proof.replace(/\b(worked\b[^.,;\d]{0,60}?)\bfor (?:about |almost |nearly |over )?(\d+) years?\b([^.,;]{0,80})/gi, (all, before, years, after) => {
+  const work = `${before} ${after}`.replace(/\b(?:written|built|made|using|with|in|mostly)\b.*$/i, '');
+  const fits = ({ company, role, dates, bullets }) => { const job = `${company} ${role} ${bullets.join(' ')}`; return isLength(Number(years), { experience: [{ company, role, dates }] }, `${years} years of experience`) && sharedWords(work, job) > 0 && [...extractSkills(proof)].every((tool) => extractSkills(job).has(tool)); };
+  return !extractSkills(work).size && jobsOf(about).some(fits) ? all.replace(/\d+ years?/, 'years') : all;
+});
+
 /** `given`: what else stood in the request, such as the title and the visa record, and `days`: the days in it. */
 export function checkEvaluation(data, { post, about, found = '', last = false, given = '', days = [] }) {
   fitScore(data); // throws on a mark that is not from 1 to 5, so the study is asked for again
@@ -107,7 +117,7 @@ export function checkEvaluation(data, { post, about, found = '', last = false, g
     data.closes_on && !isDay(data.closes_on) && '`closes_on` must be a real day, written YYYY-MM-DD, or null.',
     inventedQuote([...data.needs.map((n) => n.quote), ...data.dealbreakers.map((d) => d.quote), data.where.quote, data.where.permission_quote], post),
     ...(last ? [] : data.needs.filter(unproven)).map((n) => `"${n.need}" has the match "strong" and no \`proof\`. Give the proof, or change the match to "partial" or "none".`),
-    inventedNumber(Object.fromEntries(data.needs.filter((n) => n.proof).map((n) => [`the proof for "${n.need}"`, n.proof])), about),
+    inventedNumber(Object.fromEntries(data.needs.filter((n) => n.proof).map((n) => [`the proof for "${n.need}"`, withoutJobTime(n.proof, about)])), about),
     data.fit_why && inventedNumber(Object.fromEntries(Object.entries(data.fit_why).map(([part, why]) => [`\`fit_why\` for ${part}`, why])), `${post} ${found} ${about} ${given}`, days),
     data.pay && inventedNumber({ '`found`': data.pay.found ?? '', '`more`': data.pay.more ?? '' }, `${post} ${found}`),
     data.pay && inventedPay({ '`stated`': data.pay.stated }, post),

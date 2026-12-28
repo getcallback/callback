@@ -73,7 +73,7 @@ function titleAbove(part, { own, jobs, given, foreign, leads }) {
 const called = (company) => { const [first] = company.split(' '); return `(?:${nameIn(company).source}${first.length > 3 ? `|${nameIn(first).source}(?! \\p{Lu})` : ''})`; };
 /** How long a job lasted, by its dates. A break counts only where they speak of time away. */
 const lasted = (jobs) => yearsOn({ experience: jobs.map((job) => ({ ...job, role: '' })) });
-function isLength(years, cv, text) {
+export function isLength(years, cv, text) {
   const jobs = (cv?.experience ?? []).filter((job) => !isBreak(job) || /\b(?:off|break|away|out|home|leave)\b/i.test(text));
   // "Nine years as a nurse" can be two jobs, and "four years at university" is none. Neither is that much experience for this job.
   const others = new RegExp(`\\b${years}\\+? years?\\b[^.,;]{0,25}\\bexperience\\b`, 'i').test(inYears(text)) ? [] : [...jobs.map((_, i) => jobs.slice(i)), ...(cv?.education ?? []).map(({ year }) => [{ dates: year }])];
