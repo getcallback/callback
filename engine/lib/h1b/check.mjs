@@ -9,17 +9,19 @@
 //   { found, employerId, displayName, hasSponsorshipHistory,
 //     totals: { n_lca, n_certified, n_pwd, n_perm, first_year, last_year, does_gc },
 //     redFlags: { staffing_shop: {...} | null },
-//     friendlinessTier, source, fetchedAt }
+//     friendlinessTier, source, installedAt, fetchedAt }
+// installedAt is the day the index came to this computer, fetchedAt the moment of this answer.
 // n_lca is what the employer filed. n_certified never takes its place: a refusal or a withdrawal does not say that the
 // employer will not sponsor. null means that the index does not have the number, which is not 0.
 
 import { num } from './api.mjs';
-import { getEmployerProfile, hasIndex, indexSource, resolveEmployer } from './index.mjs';
+import { getEmployerProfile, hasIndex, indexSource, installedAt, resolveEmployer } from './index.mjs';
 import { readCache, writeCache } from './cache.mjs';
 import { classifyTier } from './tier.mjs';
 
-// The index that answers. null until main() found one.
+// The index that answers, and since when it is here. null until main() found one.
 let source = null;
+let since = null;
 
 // The cache only saves time: a write that fails must not lose the answer.
 async function writeCacheSafe(name, data, opts) {
@@ -80,6 +82,7 @@ function buildResult(displayName, employerId, profile, fetchedAt) {
     redFlags: { staffing_shop: staffing },
     friendlinessTier: tier,
     source,
+    installedAt: since,
     fetchedAt,
   };
 }
@@ -94,6 +97,7 @@ function notFoundResult(name, fetchedAt = new Date().toISOString()) {
     redFlags: { staffing_shop: null },
     friendlinessTier: 'unknown',
     source,
+    installedAt: since,
     fetchedAt,
   };
 }
@@ -124,6 +128,7 @@ async function main() {
     );
   }
   source = await indexSource();
+  since = await installedAt();
   const cacheOpts = cacheDir ? { cacheDir } : {};
 
   const cached = await readCache(name, cacheOpts);

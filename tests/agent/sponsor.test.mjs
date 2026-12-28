@@ -1,5 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { rightWords } from '../../web/src/lib/you/start.mjs';
 import { answerVisa, checkSponsor, letterWithPermit, ownPermit, permitPace, permitTold, permitWords, ukWords, usWords, visaAnswers, visaFor, visaNeeded, workRights, filesLate, permitDay, permitEnds, countryNamed, movedTo } from '../../agent/sponsor.mjs';
 import { buildRegisterIndex, lookupSponsor, parseRegister } from '../../engine/sponsor-check.mjs';
@@ -120,6 +123,17 @@ test('says what the UK list shows, and never that a missing name means no', () =
   assert.match(words('Nobody Here').says, /did not find the name Nobody Here .* legal names, so it may be there under another one/);
 });
 
+test('a B rating for a Skilled Worker is no yes for a new person, and no other rating counts', () => {
+  const rows = ['Lumen Labs Ltd,London,,Worker (B rating),Skilled Worker', 'Lumen Labs Ltd,London,,Worker (A rating),Global Business Mobility: Senior or Specialist Worker',
+    'Corvane Ltd,Leeds,,Worker (A rating),Skilled Worker', 'Corvane Ltd,Leeds,,Worker (B rating),Skilled Worker', 'Corvane Ltd,Leeds,,Temporary Worker (B rating),Creative Worker',
+    'Northwind Ltd,Bath,,Worker (UK Expansion Worker: Provisional ),Global Business Mobility: UK Expansion Worker', 'Zephyr Ltd,Bath,,Worker,Skilled Worker'];
+  const index = buildRegisterIndex(parseRegister(`Organisation Name,Town/City,County,Type & Rating,Route\n${rows.join('\n')}\n`).organisations);
+  const words = (name) => ukWords(lookupSponsor(index, name));
+  assert.deepEqual(['Lumen Labs', 'Corvane', 'Northwind', 'Zephyr'].map((name) => words(name).good), [false, true, false, true]);
+  assert.match(words('Lumen Labs').says, /has a B rating .* cannot sponsor anyone new for a Skilled Worker visa until/);
+  assert.match(words('Northwind').says, /not the Skilled Worker visa/);
+});
+
 test('says what a US employer filed', () => {
   const found = { found: true, displayName: 'Lumen Labs', friendlinessTier: 'moderate', totals: { n_lca: 1200, first_year: 2019, last_year: 2025 } };
   assert.match(usWords(found, 'Lumen Labs').says, /filed 1,200 labor condition applications with the US Department of Labor between 2019 and 2025\.$/);
@@ -144,6 +158,28 @@ test('the list is fetched the first time it is needed, and a legal name is looke
   assert.match(says, /^LUMEN LABORATORIES CORP\. filed 95 .* That is the legal name I found for Lumen\.$/);
   assert.match((await checkSponsor('Lumen', 'US', ['Other Labs Inc'], '/nowhere', run)).says, /under the name Lumen\./, 'neither name is there, so I say theirs');
   assert.equal(await checkSponsor('Lumen', 'US', [], '/nowhere', async () => { throw new Error('offline'); }), null);
+});
+
+test('an old American list is fetched again, once a day when that fails, and the old one still answers', async (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), 'cb-list-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const ago = (days) => new Date(Date.now() - days * 86_400_000).toISOString();
+  let [since, online, gets] = [ago(99), false, []];
+  const run = async (_, [file, ...args]) => {
+    if (!file.endsWith('install.mjs')) return { stdout: JSON.stringify({ found: true, displayName: 'Lumen Labs', friendlinessTier: 'strong', totals: { n_lca: 95, first_year: 2020, last_year: 2026 }, installedAt: since }) };
+    gets.push(args);
+    if (!online) throw new Error('offline');
+    since = ago(0);
+    return { stdout: '' };
+  };
+  const at = async () => (await checkSponsor('Lumen Labs', 'US', [], root, run)).at;
+  assert.deepEqual([await at(), gets], [since, []], 'not old yet');
+  since = ago(101);
+  assert.deepEqual([await at(), await at(), gets], [since, since, [['--force']]], 'offline: asked once, and the page says from when the list is');
+  rmSync(path.join(root, 'data'), { recursive: true }); // the next day
+  online = true;
+  assert.deepEqual([await at(), await at(), gets.length], [since, since, 2]);
+  assert.ok(since > ago(1));
 });
 
 test('a line about their own permit is told from work on permits', () => {

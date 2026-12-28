@@ -103,9 +103,24 @@ export function hasIndex(file = indexPath()) {
 const SHA256_RE = /^[0-9a-f]{64}$/;
 let cachedDigest = null;
 
-/**
- * The hash of the index. install.mjs wrote it beside the file, and it counts only while the size is still the same.
- */
+/** What install.mjs wrote beside the index, or null. It counts only while the size is still the same. */
+async function readMeta(file, size) {
+  try {
+    const meta = JSON.parse(await readFile(metaPath(file), 'utf8'));
+    return Number(meta?.bytes) === size ? meta : null;
+  } catch {
+    return null;
+  }
+}
+
+/** When this index came to this computer, as an ISO date. Without a note beside it, the date of the file. */
+export async function installedAt(file = indexPath()) {
+  const { size, mtime } = statSync(file);
+  const noted = Date.parse((await readMeta(file, size))?.installedAt);
+  return new Date(Number.isNaN(noted) ? mtime : noted).toISOString();
+}
+
+/** The hash of the index: the one install.mjs wrote down, or made here. */
 async function indexDigest(file = indexPath()) {
   if (cachedDigest && cachedDigest.file === file) return cachedDigest.digest;
 
@@ -118,13 +133,8 @@ async function indexDigest(file = indexPath()) {
     throw e;
   }
 
-  let digest = null;
-  try {
-    const meta = JSON.parse(await readFile(metaPath(file), 'utf8'));
-    if (meta && SHA256_RE.test(String(meta.sha256)) && Number(meta.bytes) === size) {
-      digest = String(meta.sha256);
-    }
-  } catch { /* nothing there to read: hash the file */ }
+  const meta = await readMeta(file, size);
+  let digest = SHA256_RE.test(String(meta?.sha256)) ? String(meta.sha256) : null;
 
   if (!digest) {
     const hash = createHash('sha256');
