@@ -78,27 +78,22 @@ export function reportUrlToken(reportPath) {
  *
  * @param {string|string[]} trackerDir - From trackerLinkDirsFor(): a tracker that is itself a link has two folders.
  */
-export function findDeadReportLink(reportCell, trackerDir, dataRoot, options = {}) {
+export function findDeadReportLink(reportCell, trackerDir, dataRoot) {
   const link = firstLinkTarget(reportCell);
   if (link == null) return null;
-  const inspect = options.stat ?? statSync;
-  const errors = [];
+  let unsure = false;
   const trackerDirs = Array.isArray(trackerDir) ? trackerDir : [trackerDir];
   const candidates = [...new Set([...trackerDirs.map((dir) => join(dir, link)), join(dataRoot, link)])];
   for (const path of candidates) {
     try {
-      if (inspect(path).isFile()) return null;
+      if (statSync(path).isFile()) return null;
     } catch (err) {
       // Only these two prove that nothing is there. After any other error nobody knows, so the link does not count as
       // dead.
-      if (err?.code !== 'ENOENT' && err?.code !== 'ENOTDIR') errors.push({ path, error: err });
+      if (err?.code !== 'ENOENT' && err?.code !== 'ENOTDIR') unsure = true;
     }
   }
-  if (errors.length > 0) {
-    options.onInspectionError?.({ link, errors });
-    return null;
-  }
-  return link;
+  return unsure ? null : link;
 }
 
 /**

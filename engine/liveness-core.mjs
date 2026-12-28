@@ -521,7 +521,7 @@ const CLOSED_ON_DATE_RE = new RegExp(
 );
 
 // The patterns read the joined text, so a banner over two lines matches. Only the clause test sees the breaks.
-function firstStatedMatch(patterns, lines = '', { datedClosure = true } = {}) {
+function firstStatedMatch(patterns, lines = '') {
   const text = lines.replace(/\n/g, ' ');
   const hard = patterns.find((pattern) => {
     for (const match of text.matchAll(new RegExp(pattern, `${pattern.flags}g`))) {
@@ -531,7 +531,6 @@ function firstStatedMatch(patterns, lines = '', { datedClosure = true } = {}) {
   });
   if (hard) return hard;
   // With the line breaks: a heading above the text is not the subject of "closed on".
-  if (!datedClosure) return undefined;
   for (const match of lines.matchAll(CLOSED_ON_DATE_RE)) {
     if (!opensTimeOrConditionClause(lines, match)) return CLOSED_ON_DATE_RE;
   }

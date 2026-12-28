@@ -204,25 +204,11 @@ export function detectColumns(lines, { allowTabs = false, allowIndentation = fal
 /**
  * The columns of the header, else the original fixed ones.
  * @param {string[]} lines
- * @param {{allowTabs?: boolean, allowIndentation?: boolean, allowLegacyHeader?: boolean}} [options]
+ * @param {{allowTabs?: boolean, allowIndentation?: boolean}} [options]
  * @returns {Object<string,number>}
  */
 export function resolveColumns(lines, options) {
-  const map = detectColumns(lines, options);
-  if (map) return map;
-  if (options?.allowLegacyHeader) {
-    // An indented or tabbed header counts only right above the separator and the first row: a sample
-    // elsewhere in the file must not change the order of the columns.
-    for (let i = 0; i < lines.length; i++) {
-      if (!lines[i].startsWith('|')) continue;
-      if (i >= 2 && isSeparatorRow(splitTrackerCells(lines[i - 1]).join('|').trimStart())) {
-        const header = detectColumns([lines[i - 2]], { allowIndentation: true, allowTabs: true });
-        if (header && parseTrackerRow(lines[i], header)?.num > 0) return header;
-      }
-      if (parseTrackerRow(lines[i])?.num > 0) break;
-    }
-  }
-  return LEGACY_COLMAP;
+  return detectColumns(lines, options) ?? LEGACY_COLMAP;
 }
 
 // How many columns the header of a map has. A last column that no field claims is not in the map, and

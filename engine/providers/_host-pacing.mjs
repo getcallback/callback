@@ -38,7 +38,7 @@ const HOST_FAMILIES = Object.freeze([
 ]);
 
 // The hold after a 429 or a challenge without a usable Retry-After.
-const DEFAULT_COOLDOWN_MS = 30_000;
+const COOLDOWN_MS = 30_000;
 // A hostile or misconfigured Retry-After must not stall a scan for an hour.
 const MAX_COOLDOWN_MS = 5 * 60_000;
 // The adaptive interval never grows past base x this.
@@ -77,20 +77,12 @@ export function defaultSleep(ms, signal, setTimer = setTimeout) {
  *   requestsPerMinute: number,
  *   now?: () => number,
  *   sleep?: (ms: number, signal?: AbortSignal|null) => Promise<void>,
- *   cooldownMs?: number,
- *   maxCooldownMs?: number,
- *   maxBackoffFactor?: number,
- *   recoverAfter?: number,
  * }} options
  */
 export function createPacer({
   requestsPerMinute,
   now = () => Date.now(),
   sleep = defaultSleep,
-  cooldownMs = DEFAULT_COOLDOWN_MS,
-  maxCooldownMs = MAX_COOLDOWN_MS,
-  maxBackoffFactor = MAX_BACKOFF_FACTOR,
-  recoverAfter = RECOVER_AFTER,
 }) {
   if (!(requestsPerMinute > 0)) throw new RangeError(`requestsPerMinute must be > 0, got ${requestsPerMinute}`);
   const baseIntervalMs = 60_000 / requestsPerMinute;
@@ -133,7 +125,7 @@ export function createPacer({
     },
     onSuccess() {
       successStreak++;
-      if (successStreak >= recoverAfter && intervalMs > baseIntervalMs) {
+      if (successStreak >= RECOVER_AFTER && intervalMs > baseIntervalMs) {
         intervalMs = Math.max(baseIntervalMs, intervalMs / 2);
         successStreak = 0;
       }
@@ -149,7 +141,7 @@ export function createPacer({
       // end of the hold.
       if (now() < holdUntil) {
         if (Number.isFinite(retryAfterMs) && retryAfterMs >= 0) {
-          const until = now() + Math.min(retryAfterMs, maxCooldownMs);
+          const until = now() + Math.min(retryAfterMs, MAX_COOLDOWN_MS);
           if (until > holdUntil) {
             holdUntil = until;
             holdSeq++;
@@ -159,11 +151,11 @@ export function createPacer({
         return;
       }
       successStreak = 0;
-      intervalMs = Math.min(intervalMs * 2, baseIntervalMs * maxBackoffFactor);
+      intervalMs = Math.min(intervalMs * 2, baseIntervalMs * MAX_BACKOFF_FACTOR);
       stats.maxIntervalMs = Math.max(stats.maxIntervalMs, intervalMs);
       const hold = Number.isFinite(retryAfterMs) && retryAfterMs >= 0
-        ? Math.min(Math.max(retryAfterMs, intervalMs), maxCooldownMs)
-        : cooldownMs;
+        ? Math.min(Math.max(retryAfterMs, intervalMs), MAX_COOLDOWN_MS)
+        : COOLDOWN_MS;
       holdUntil = now() + hold;
       holdSeq++;
       nextAt = Math.max(nextAt, holdUntil);
