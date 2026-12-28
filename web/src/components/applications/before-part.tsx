@@ -22,12 +22,14 @@ export function BeforePart({ application, kit, ready, known, client, step, weigh
   const toWrite = kit?.people?.found.find((person) => person.message && !person.message.sent);
   const form = <Link href={`/applications/${n}/apply`} className={buttonVariants({ variant: act === "form" ? "primary" : "secondary" })}>Open their form</Link>;
   const prepare = <Button variant={act === "prepare" ? "primary" : "secondary"} onClick={onPrepare}>Get ready to apply</Button>;
+  const post = /^https?:/.test(url) && <a href={url} target="_blank" rel="noreferrer" className={buttonVariants()}>See the post <ArrowUpRight aria-hidden className="size-4" /></a>;
   const main = {
     form: null, none: null,
     first: <Link href={`/applications/${after?.n}`} className={buttonVariants()}>Open that one</Link>,
-    post: /^https?:/.test(url) && <a href={url} target="_blank" rel="noreferrer" className={buttonVariants()}>See the post <ArrowUpRight aria-hidden className="size-4" /></a>,
+    post,
     back: <a href="#follow-up" className={buttonVariants()}>Read your reply</a>,
     prepare, again: <Button onClick={onPrepare}>Try again</Button>,
+    stuck: <>{post}<Button variant="secondary" disabled={saving} onClick={onSkip}>Not for me</Button><Button variant="ghost" onClick={onPrepare}>Try again all the same</Button></>,
     cv: <><Button onClick={onPrepare}>Write a new CV</Button><Link href={cv} className={buttonVariants({ variant: "secondary" })}>Take it out myself</Link></>,
     choose: <>{prepare}<Button variant="secondary" disabled={saving} onClick={onSkip}>Not for me</Button></>,
     doubt: <Button variant="secondary" disabled={saving} onClick={onSkip}>Not for me</Button>,

@@ -192,14 +192,21 @@ function onCvs(root, line, edit) {
 }
 
 const NOT_SENT = /^(ready|looked)$/;
-/** Change what the CV of one application still has to say, or to leave out, and have it written again. One that was sent stays as it was. */
-function ontoCv(root, n, edit) {
+/** Change what the CV of one application still has to say, or to leave out, and have it written again. One that was sent stays as it was. `write`: false when only the page offers to write it again. */
+function ontoCv(root, n, edit, write = true) {
   const { stage, job_id, company } = loadApplications(root).find((a) => a.n === String(Number(n))) ?? {};
   if (!NOT_SENT.test(stage) || !loadKit(n, root)?.cv) return;
   const { cv } = saveKit(n, (kit) => ({ cv: { ...kit.cv, told: edit(kit.cv.told ?? []) } }), root);
   // The writer looks for more before it stops, and a request that waits must keep what it asks for.
   const under = listWork(root).filter(isWork('cv', job_id)).some((item) => /^(queued|running|waiting)$/.test(item.status));
-  if (cv.told.some((said) => !said.done) && job_id && !under) addWork({ kind: 'cv', subject: job_id, label: `${company}: CV`, input: { told: true } }, root);
+  if (write && cv.told.some((said) => !said.done) && job_id && !under) addWork({ kind: 'cv', subject: job_id, label: `${company}: CV`, input: { told: true } }, root);
+}
+
+const withoutFact = (told, fact) => told.flatMap((other) => (other.fact !== fact ? other : other.done ? { ...other, done: undefined, gone: true } : []));
+/** Does this answer show a skill the job asks for, so that its CV could say it? A no shows nothing. */
+function forItsCv({ needs = [], keywords = [] } = {}, ask, words) {
+  const asked = extractSkills([...needs.map(({ need }) => need), ...keywords].join('\n'));
+  return !/^\W*(?:no|not|never|none)\b/i.test(words) && [...extractSkills(`${ask}\n${words}`)].some((skill) => asked.has(skill));
 }
 
 /** Facts they told me, beside the CV and read with it by everything that writes for them. */
@@ -345,11 +352,15 @@ const KINDS = {
     keep({ ask, job, company }, { value }, root) {
       const line = `- ${inTheirWords([{ ask, words: value, on: localToday() }])}`;
       addFact(root, line);
+      const { n } = loadApplications(root).find((a) => a.job_id === job) ?? {};
+      if (n && forItsCv(loadKit(n, root)?.evaluation, ask, value)) ontoCv(root, n, (told) => [...told, { about: ask, words: value, fact: line }], false);
       addWork({ kind: 'evaluate', subject: job, label: `${company}: what I think of it` }, root);
       return { line };
     },
     back({ job, company }, { line }, root) {
       writeWhole(digest(root), dropLine(readText(digest(root)), line));
+      const { n } = loadApplications(root).find((a) => a.job_id === job) ?? {};
+      if (n) ontoCv(root, n, (told) => withoutFact(told, line));
       addWork({ kind: 'evaluate', subject: job, label: `${company}: what I think of it` }, root);
     },
   },
@@ -720,7 +731,7 @@ const KINDS = {
     },
     back({ n }, { said }, root) {
       writeWhole(digest(root), dropLine(readText(digest(root)), said.fact));
-      ontoCv(root, n, (told) => told.flatMap((other) => (other.fact !== said.fact ? other : other.done ? { ...said, gone: true } : [])));
+      ontoCv(root, n, (told) => withoutFact(told, said.fact));
     },
   },
   /** A line they put right on their own CV and said is true, through `putRight`. It stands in their history in place of the old one. */

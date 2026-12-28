@@ -163,6 +163,12 @@ test('every kind of question can be answered and taken back, and changes the rea
     await takeBack(id, root);
     assert.equal(await asked(), what);
     assert.doesNotMatch(history(root), /top ten of 180/);
+    const { cv } = loadKit(ready.n, root);
+    saveKit(ready.n, { evaluation: { ...evaluation, ask_you: what, keywords: ['React'] } }, root);
+    const onCv = async (words) => { await answerQuestion(id, { value: '', words }, root); const { told = [] } = loadKit(ready.n, root).cv; await takeBack(id, root); return told.map((said) => [said.words, Boolean(said.done)]); };
+    assert.deepEqual([await onCv('In the top ten of 180'), await onCv('No, I never used React'), await onCv('yes its all in react')], [[], [], [['yes its all in react', false]]], 'the page offers it for the CV only when the job asks for what it shows');
+    assert.deepEqual([loadKit(ready.n, root).cv.told, listWork(root).some((item) => item.kind === 'cv' && item.subject === ready.job_id)], [[], false], 'and nothing is written before they press');
+    saveKit(ready.n, { cv }, root);
     const { applications, jobs } = await now();
     const skipped = applications.map((a) => (a.n === ready.n ? { ...a, stage: 'looked', score: 3.3, doubt: true } : a));
     assert.equal(openQuestions({ applications: skipped, jobs }, root).find((q) => q.kind === 'study')?.what, what, 'one I would skip is asked about too, because the answer can save it');

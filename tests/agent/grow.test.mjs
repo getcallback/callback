@@ -445,7 +445,7 @@ Cricket, chess
   assert.deepEqual(degree('B.Tech, Computer Science, Example Institute of Technology (2013 - 2017)'), ['B.Tech, Computer Science', 'Example Institute of Technology']);
   assert.deepEqual(degree('Bachelor in Computer Science, Universidade do Exemplo, Campinas (2012 - 2016)'), ['Bachelor in Computer Science', 'Universidade do Exemplo, Campinas']);
   assert.deepEqual([degree('High School Diploma, Springfield'), degree('Self-taught')], [['High School Diploma', 'Springfield'], ['Self-taught', '']]);
-  assert.deepEqual(leftOff(`${cv}\nVolunteer at the library`, cv), ['My copy leaves this out: “Volunteer at the library”. Should I put it back?'], 'and what the page has no place for needs nothing from them');
+  assert.deepEqual(leftOff(`${cv}\nVolunteer at the library.`, cv), ['My copy leaves this out: “Volunteer at the library”. Should I put it back?'], 'and what the page has no place for needs nothing from them');
   assert.deepEqual(leftOff(`${cv}\nTraining and certificates\nWork & Projects:`, cv), leftOff(cv, cv), 'a section has another name in my copy, and nothing is lost');
   const away = (dates) => cv.replace('### Kitebird Labs', `### Full-time care for a parent\n\n**Career break**\n${dates}\n\n### Kitebird Labs`);
   const paused = firstCv(away('November 2023 - June 2026'));

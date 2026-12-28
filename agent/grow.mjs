@@ -549,7 +549,7 @@ const SECTION = /^(?:(?:about|academics?|accomplishments?|achievements?|addition
 /** What of theirs my copy of their CV lost, in words for them. `said`: what they are told about it already. */
 export function leftOff(source, markdown, said = []) {
   const missing = (from, into) => newWording(from.split('\n').map((line) => line.replace(/^[\s•*-]+/, '')).filter((line) => /\p{Ll}/u.test(line) && !line.startsWith('#') && !SECTION.test(line.trim()) && /\s/.test(line.trim())), [into, ...said], 1).filter((line) => !DOUBTS_SELF.test(line) && !ownPermit(line));
-  const quoted = (lines) => lines.map((line) => `“${line.length > 120 ? `${line.slice(0, 117)}...` : line}”`).join(', ');
+  const quoted = (lines) => lines.map((line) => `“${line.length > 120 ? `${line.slice(0, 117)}...` : line.replace(/\.$/, '')}”`).join(', ');
   // A line whose years my copy wrote out is still there.
   const lost = missing(source, markdown).filter((line) => missing(fullYears(line), markdown).length);
   const undated = jobsOf(markdown).filter((job) => job.role && !job.dates && !said.some((line) => line.includes(job.company))).map(({ company }) => company);

@@ -18,11 +18,11 @@ test("the top of an application says one thing, and only calls for the form when
   assert.deepEqual(says(), ["Your application to Lumen Labs is ready.", "form"]);
   assert.equal(beforeApplying({ application: entry({ unanswered: 1 }), kit, ready: true }).why, "Your CV, a letter and 2 answers are written. Read the CV and the letter now. You see every answer again before it goes into their form.");
   const unproven = { ...kit, cv: { new_wording: ["Ran the move to Kafka"] }, answers: [{ doubts: ["Rust"] }, {}] };
-  assert.match(beforeApplying({ application: entry({}), kit: unproven, ready: true }).why, /could not find 2 things in it in your history/);
-  assert.match(beforeApplying({ application: entry({}), kit: { ...kit, letter_doubts: ["Rust"] }, ready: true }).why, /could not find one thing in it.* Check it, then open/);
+  assert.match(beforeApplying({ application: entry({}), kit: unproven, ready: true }).why, /2 things in it are not clear from your history\. I marked each below\. Check them/);
+  assert.match(beforeApplying({ application: entry({}), kit: { ...kit, letter_doubts: ["Rust"] }, ready: true }).why, /One thing in it is not clear from your history\. I marked it below\. Check it, then open/);
   const twice = ["40%", "4", "I cut the time by 40%, for 3.5 million people.", { claim: "Led the 12 engineers", line: "Worked with 12 engineers" }, "12", "3"];
   assert.deepEqual(doubtsOnce(twice), ["4", ...twice.slice(2, 4), "3"], "a figure in a sentence that is there already is not said again, and 3 is not 3.5");
-  assert.match(beforeApplying({ application: entry({}), kit: { ...kit, letter_doubts: twice.slice(0, 1).concat(twice[2]) }, ready: true }).why, /could not find one thing in it/);
+  assert.match(beforeApplying({ application: entry({}), kit: { ...kit, letter_doubts: twice.slice(0, 1).concat(twice[2]) }, ready: true }).why, /One thing in it is not clear/);
   assert.deepEqual(says({ found: "It pays too little.", doubt: true }), ["Check this before you send it.", "doubt"], "letting it go stands beside their form");
   assert.deepEqual(says({ after: { n: "2", title: "ML Engineer", sent: true, chosen: false } }), ["You already applied to Lumen Labs.", "first"]);
   assert.deepEqual(says({ doubt: true, question: "Is it remote?" }), ["I would ask this before you send it.", "none"]);
@@ -39,7 +39,7 @@ test("the top of an application says one thing, and only calls for the form when
 test("before it is ready there is one button, and none while I am at work or Claude is away", () => {
   const says = (over, more) => beforeApplying({ application: entry({ stage: "looked", ...over }), kit: null, ready: false, ...more }).act;
   assert.deepEqual([says(), says({ score: 3.4 }), says({ found: "Two people say it is not real.", doubt: true })], ["prepare", "choose", "choose"]);
-  assert.deepEqual([says({}, { step: "" }), says({}, { away: "Claude is signed out." }), says({}, { failed: "The page did not open." }), says({}, { failed: "They have closed this job.", final: true })], ["none", "none", "again", "none"]);
+  assert.deepEqual([says({}, { step: "" }), says({}, { away: "Claude is signed out." }), says({}, { failed: "The page did not open." }), says({}, { failed: "They have closed this job.", final: true })], ["none", "none", "again", "stuck"], "what Claude refuses still has a way on");
   const ask = beforeApplying({ application: entry({ stage: "looked", check: true, question: "Which country is it for?" }), kit: null, ready: false });
   assert.deepEqual([ask.title, ask.why, ask.act], ["Lumen Labs fits you, with one thing to ask first.", "Which country is it for?", "prepare"]);
   const low = (more) => beforeApplying({ application: entry({ stage: "looked", score: 3.3 }), kit: null, ready: false, ...more });

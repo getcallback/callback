@@ -158,15 +158,15 @@ export function doubtsOnce(claims) {
 function written(kit, unanswered) {
   const answers = (kit?.answers?.length ?? 0) - unanswered;
   const check = [kit?.cv?.new_wording, kit?.letter_doubts, ...(kit?.answers ?? []).map((answer) => answer.doubts)].flatMap((claims) => doubtsOnce(claims ?? [])).length;
-  if (check) return `Everything is written. I could not find ${check === 1 ? "one thing in it" : `${check} things in it`} in your history, and marked ${check === 1 ? "it" : "each"} below. Check ${check === 1 ? "it" : "them"}, then open their form.`;
+  if (check) return `Everything is written. ${check === 1 ? "One thing in it is" : `${check} things in it are`} not clear from your history. I marked ${check === 1 ? "it" : "each"} below. Check ${check === 1 ? "it" : "them"}, then open their form.`;
   return answers > 0 ? `Your CV, a letter and ${plural(answers, "answer")} are written. Read the CV and the letter now. You see every answer again before it goes into their form.` : "Your CV and a letter are written. Read them once, then open their form.";
 }
 
 /**
  * Before it is sent: what stands at the top, and which button calls.
- * `form` open theirs, `first` see the other application, `post` see the post, `back` read their reply to someone there, `prepare` get it ready, `again` try once more, `cv` write another CV, `choose` apply or skip, `skip` let it go, `doubt` let it go or send it all the same, `none` nothing to press.
+ * `form` open theirs, `first` see the other application, `post` see the post, `back` read their reply to someone there, `prepare` get it ready, `again` try once more, `stuck` asking again is not likely to help, so see the post or let it go, `cv` write another CV, `choose` apply or skip, `skip` let it go, `doubt` let it go or send it all the same, `none` nothing to press.
  * @param {{ application: Application, kit: Kit | null, ready: boolean, step?: string | null, weighing?: boolean, asks?: boolean, away?: string | null, failed?: string | null, final?: boolean }} it `step`: what I am doing on it now, "" before I have begun. `weighing`: I weigh it again with what they told me. `asks`: a question for them above can change what I think of it. `away`: why it waits for Claude. `failed`: why I stopped.
- * @returns {{ title: string, why: string, act: "form" | "first" | "post" | "back" | "prepare" | "again" | "cv" | "choose" | "skip" | "doubt" | "none", ask?: string }} `ask`: `why` is a question for the employer
+ * @returns {{ title: string, why: string, act: "form" | "first" | "post" | "back" | "prepare" | "again" | "stuck" | "cv" | "choose" | "skip" | "doubt" | "none", ask?: string }} `ask`: `why` is a question for the employer
  */
 export function beforeApplying({ application, kit, ready, step = null, weighing = false, asks = false, away = null, failed = null, final = false }) {
   const { company, score, late, late_why: lateWhy, after, found, doubt, check, question, asked, unanswered } = application;
@@ -175,7 +175,7 @@ export function beforeApplying({ application, kit, ready, step = null, weighing 
   if (!ready) {
     if (step !== null) return { title: untrue.length ? `I am writing your CV for ${company} again.` : `I am getting ${company} ready.`, why: `${step ? `${step}.` : "I start in a moment."} You can leave this page.`, act: "none" };
     if (away) return { title: `${company} waits for Claude.`, why: `${away} I start on this by myself once it is back.`, act: "none" };
-    if (failed) return { title: `I could not get ${company} ready.`, why: failed, act: final ? "none" : "again" };
+    if (failed) return { title: `I could not get ${company} ready.`, why: failed, act: final ? "stuck" : "again" };
     if (untrue.length) return { title: `${company} needs a new CV.`, why: `You told me this is not true: ${untrue.map(({ line }) => `“${line.replace(/\.$/, "")}”`).join(", ")}. I can write the CV without it, or you can take it out yourself.`, act: "cv" };
   }
   if (weighing) return { title: `I am weighing ${company} again.`, why: "What you told me can change what I think of it. This takes about two minutes, and you can leave this page.", act: "none" };

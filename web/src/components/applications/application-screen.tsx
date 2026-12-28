@@ -38,6 +38,7 @@ import { NextPart } from "./next-part";
 import { PasteReply } from "./paste-reply";
 import { OnHold, ReplyCard } from "./reply-card";
 import { SentPart } from "./sent-part";
+import { NotOnPage } from "./tell-me";
 import { TestPart, TestReply } from "./their-test";
 import { isRunning, usePageWork } from "./use-page-work";
 
@@ -200,7 +201,8 @@ export function ApplicationScreen({ application, kit, past, connected, people, c
       {!before && client && stage !== "closed" && <ClientNote client={client} />}
       {(moved === status || kept) && !sent && !unread && <Note kind="good" title={moved === status ? `Saved. This now says “${statusName(status, keeps)}”.` : "Saved."} action={<Button size="sm" variant="secondary" disabled={saving} onClick={undoStatus}>Undo</Button>} />}
       {moved === null && status === "Rejected" && newest?.by_itself && !kit?.outcome && <Done title={`Saved. This now says “${statusName(status)}”.`} path={`/api/applications/${n}/reply`} method="POST" body={{ at: newest.at, undo: true }}>If I read it wrong, undo it and tell me.</Done>}
-      {stopped && !(panel && away) && !(stage === "offer" && stopped.kind === "offer" && !kit?.offer) && <Note title={stopped.error ?? "Your Claude account is used up."} action={<SwitchAccount />}>I will continue with this when it is back.</Note>}
+      {before && jobId && kit?.cv && <NotOnPage told={kit.cv.told} letter={Boolean(kit.letter)} jobId={jobId} company={company} />}
+      {stopped && !(panel && away) && !(stage === "offer" && stopped.kind === "offer" && !kit?.offer) && <Note title={stopped.error ?? "Your Claude account is used up."} action={<SwitchAccount />}>{before && ready ? "I go on with it when it is back. You can wait, or send this one now." : "I will continue with this when it is back."}</Note>}
     </div>
   );
 

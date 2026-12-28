@@ -2,7 +2,7 @@ import Link from "next/link";
 import { buttonVariants } from "@/components/ui/button";
 import { PagePicture } from "@/components/ui/page-picture";
 import { AskReview, CvReview } from "./cv-review";
-import { NotOnPage, TellMe } from "./tell-me";
+import { TellMe } from "./tell-me";
 import type { Kit } from "@/lib/agent/types";
 import { permitAdded } from "@/lib/applications.mjs";
 
@@ -50,7 +50,6 @@ export function CvPart({ n, kit, cv, jobId, company, open }: { n: string; kit: K
         <ul className="rows">{unproven.map((ask) => <li key={ask.need} className="flex flex-wrap items-center justify-between gap-x-6"><span className="min-w-0 max-md:w-full md:flex-1">{ask.need}</span>{jobId && <TellMe n={n} about={ask.need} as="need" told={cv.told} />}</li>)}</ul>
       </div>
     )}
-    {open && jobId && <NotOnPage told={cv.told} jobId={jobId} company={company} />}
     {open && jobId && cv.review && <CvReview review={cv.review} jobId={jobId} company={company} n={n} told={cv.told} />}
     </>
   );
