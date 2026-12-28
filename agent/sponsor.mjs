@@ -112,14 +112,25 @@ export function permitWords({ countries = [], permission = null } = {}, location
 }
 
 const MOVES = /([^.!?;"\n]{0,40})\b(?:move|moving|relocate|relocating) to ([^.!?;,"\n]{2,40})/gi;
+/** One place for the top of a CV: of several cities the one that the post names, or else the country they are in. "Recife and Natal, Brazil" takes the room of a line and tells an employer elsewhere no more than "Brazil". @param {string} home @param {string[]} cities @param {string} quote the place in the words of the post */
+function onePlace(home, cities, quote) {
+  const [, head, last] = String(home ?? '').match(/^(.+),\s*([^,]+)$/s) ?? [null, String(home ?? ''), ''];
+  const named = (city, text) => locationNameVariants(city).some((name) => hasWholeWord(text, name));
+  // "Newcastle, Tyne and Wear" is one city, and "Trinidad and Tobago" one country.
+  const several = (!last ? [] : /[;|]/.test(head) ? head.split(/\s*[;|]\s*/) : head.split(',')[0].split(/\s*(?:[/&]|\band\b|\bor\b)\s*/i)).filter(Boolean);
+  const here = several.length > 1 ? several : cities.filter((city) => named(city, head));
+  const there = here.find((city) => named(city, quote));
+  return here.length < 2 ? home : !there && last.length > 2 && canonicalCountryName(last) ? last : [there ?? here[0], last].filter(Boolean).join(', '); // "CA" alone says less than one of its cities
+}
 /** Where they live, for the top of a CV, with where they said they will move when this job is there: the city that the post names, or else the country. A wish to move is not said, and neither is a move they also said no to. */
-export function placeFor(home, where, root) {
+export function placeFor(place, where, root) {
   const moves = [...theirWords(`${history(root)}\n${profileSections(undefined, root)}`).replaceAll('\u2019', "'").matchAll(MOVES)];
   const willMove = (name) => {
     const said = moves.filter(([, , to]) => hasWholeWord(to, name)).map(([, before]) => before);
     return said.some((words) => /\b(?:I|we)(?:'ll|'m|'re| will| am| are)(?: \w+)? $/i.test(words)) && !said.some((words) => /\b(?:not|never|no longer)\b|n't\b/i.test(words));
   };
   const { country, cities } = wherePerson(root);
+  const home = onePlace(place, cities, where?.quote ?? '');
   const to = cities.find((city) => locationNameVariants(city).some((name) => hasWholeWord(where?.quote ?? '', name)) && willMove(city))
     ?? where?.countries?.find((land) => !sameCountry(land, country) && (willMove(land) || cities.some((city) => isPlaceIn(city, codesOf(land)) && willMove(city))));
   return to && !hasWholeWord(home, to) ? `${home} (moving to ${to})` : home;

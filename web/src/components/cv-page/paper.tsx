@@ -6,6 +6,7 @@ import { ArrowDown, ArrowUp, Bold, GripVertical, Redo2, Trash2, TriangleAlert, U
 import { cn } from "@/lib/cn";
 import { addAfter, getAt, joinWithPrevious, linesOf, moveItem, placeOf, removeItem, setAt, splitBullet } from "@/lib/cv-page/edits.mjs";
 import { SHEETS, paperHtml, plain, runsOf, toHtml, toMarkdown, toggleBold } from "@/lib/cv-page/paper.mjs";
+import { onOneRow, spread } from "@/lib/cv-page/one-row.mjs";
 import type { Cv, CvFile } from "@/lib/cv-page/types";
 import { useMac } from "@/lib/use-mac";
 import { useRouter } from "@/lib/use-router";
@@ -111,12 +112,12 @@ function select(el: HTMLElement, start: number, end = start) {
   selection?.addRange(range);
 }
 
-export function Paper({ cv, main, pages, by, css, larger, shown, onChange, onUndo, onRedo, canUndo, canRedo, onSave, save, fresh }: {
+export function Paper({ cv, main, pages, by, css, larger, smaller, shown, onChange, onUndo, onRedo, canUndo, canRedo, onSave, save, fresh }: {
   /** The CV all the others start from: longer than a page is fine there. */
   main: boolean;
   /** The most pages it may take. They are drawn as one sheet, with a line where the next one starts. */
   pages: number;
-  cv: Cv; by: ChangedBy; css: string; larger: CvFile["larger"]; shown: string | null; fresh: Set<string> | null;
+  cv: Cv; by: ChangedBy; css: string; larger: CvFile["larger"]; smaller: CvFile["smaller"]; shown: string | null; fresh: Set<string> | null;
   onChange: (cv: Cv, typedIn: string | null) => void; onUndo: () => void; onRedo: () => void; canUndo: boolean; canRedo: boolean; onSave: () => void; /** The button, where the head of the page scrolls away with it. */ save: React.ReactNode;
 }) {
   const frame = useRef<HTMLIFrameElement>(null);
@@ -163,16 +164,10 @@ export function Paper({ cv, main, pages, by, css, larger, shown, onChange, onUnd
     // The look the PDF gets, chosen as `buildCv` in agent/cv.mjs does.
     const { style } = doc.documentElement;
     const looks = Object.entries(larger?.style ?? {});
-    const usual = () => looks.forEach(([name]) => style.removeProperty(name));
-    usual();
-    if (larger && used(textLines(page)) < larger.under) {
-      looks.forEach(([name, value]) => style.setProperty(name, value));
-      if (page.getBoundingClientRect().bottom > end + 0.5) usual();
-    }
-    const lines = textLines(page);
-    const last = page.getBoundingClientRect().bottom;
-    const over = last > end + 0.5 ? Math.max(1, lines.filter((line) => line.bottom > end + 0.5).length) : 0;
-    const long = [...page.querySelectorAll("*")].flatMap((el) => {
+    const wear = (look: [string, string][]) => look.forEach(([name, value]) => style.setProperty(name, value));
+    const tooLong = () => page.getBoundingClientRect().bottom > end + 0.5;
+    const usual = () => ["--air", ...looks.map(([name]) => name)].forEach((name) => style.removeProperty(name));
+    const longLines = () => [...page.querySelectorAll("*")].flatMap((el) => {
       const limit = lineLimit(el);
       if (!limit || limit === lineLimit(el.parentElement!)) return [];
       const rows = textLines(el);
@@ -180,12 +175,28 @@ export function Paper({ cv, main, pages, by, css, larger, shown, onChange, onUnd
       const extra = rows.slice(limit);
       return [{ lines: rows.length, top: extra[0].top, left: extra[0].left, width: Math.max(...extra.map((row) => row.right)) - extra[0].left, height: extra.at(-1)!.bottom - extra[0].top }];
     });
+    usual();
+    onOneRow(doc);
+    if (smaller && tooLong()) { wear(Object.entries(smaller)); onOneRow(doc); }
+    if (larger && used(textLines(page)) < larger.under) {
+      const before = longLines().length;
+      wear(looks);
+      onOneRow(doc);
+      if (tooLong() || longLines().length > before) { usual(); onOneRow(doc); }
+    }
+    // How much more could stand there counts before the lines move apart.
+    const room = Math.floor((margin + onePage - page.getBoundingClientRect().bottom) / Number.parseFloat(getComputedStyle(doc.body).lineHeight));
+    const fill = Math.round(used(textLines(page)));
+    spread(onePage, doc);
+    const lines = textLines(page);
+    const last = page.getBoundingClientRect().bottom;
+    const over = last > end + 0.5 ? Math.max(1, lines.filter((line) => line.bottom > end + 0.5).length) : 0;
     const target = shown && (doc.querySelector(`[data-path="${shown}"]`) ?? doc.querySelector(`[data-item="${shown}"]`));
     setFit({
-      fill: Math.round(used(lines)), over, long, end, second: turnOf(page, margin + onePage), height: Math.max(sheet.height, last + margin),
-      past: lines.filter((line) => line.bottom > margin + onePage + 0.5).length, room: Math.floor((margin + onePage - last) / Number.parseFloat(getComputedStyle(doc.body).lineHeight)), shown: target ? boxOf(target) : null,
+      fill, over, long: longLines(), end, second: turnOf(page, margin + onePage), height: Math.max(sheet.height, last + margin),
+      past: lines.filter((line) => line.bottom > margin + onePage + 0.5).length, room, shown: target ? boxOf(target) : null,
     });
-  }, [doc, sheet.height, larger, shown, pages]);
+  }, [doc, sheet.height, larger, smaller, shown, pages]);
 
   const draw = useCallback((next: Cv) => {
     if (!doc) return;

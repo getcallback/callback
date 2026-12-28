@@ -15,7 +15,8 @@ import type { Cv, CvFile, LeftOut, Problem, Stays } from "./types";
 type Files = { json: string; html: string; pdf: string };
 type CvModule = {
   largerType(): CvFile["larger"];
-  buildCv(cv: Cv, files: Files, most?: number, vouched?: string): Promise<{ wrong: string; needs: string | null; facts?: Parameters<typeof inWords>[0] } | { polish: string | null; fill: number | null; unsure: string[] }>;
+  smallerType(html: string): { style: Record<string, string> } | null;
+  buildCv(cv: Cv, files: Files, most?: number, vouched?: string, was?: string): Promise<{ wrong: string; needs: string | null; facts?: Parameters<typeof inWords>[0] } | { polish: string | null; fill: number | null; unsure: string[] }>;
   publishCv(from: Files, to: Files): Promise<void>;
   draftFiles(root: string): Files & { clear(): void };
 };
@@ -73,8 +74,9 @@ export async function openCv(n: string | null): Promise<CvFile | null> {
   if (!files || !found?.cv) return null;
   const { pagesFor, pagesOf, yearsOfExperience, LONG_CAREER } = await person();
   // Their own CV says what fits on the pages of a job, so it is measured against those.
+  const { largerType, smallerType } = await agent<CvModule>("cv");
   const pages = n === null ? pagesOf() : pagesFor((await kits()).loadKit(n, callbackRoot())?.cv ?? {});
-  return { pages, mayChoose: (yearsOfExperience() ?? 0) > LONG_CAREER, cv: found.cv, version: found.version, css: await paperStyles(found.cv), larger: (await agent<CvModule>("cv")).largerType(), hasPdf: printed(files) };
+  return { pages, mayChoose: (yearsOfExperience() ?? 0) > LONG_CAREER, cv: found.cv, version: found.version, css: await paperStyles(found.cv), larger: largerType(), smaller: smallerType(files.html)?.style ?? null, hasPdf: printed(files) };
 }
 
 /** Each "left out" note with the thing it names, so the page can put it back in one click. */
@@ -111,7 +113,7 @@ export async function saveCv(n: string | null, version: string, sent: Cv, vouch:
   fs.mkdirSync(inRoot("output"), { recursive: true });
   const draft = draftFiles(callbackRoot());
   try {
-    const built = await buildCv(cv, draft, (await person()).pagesFor(n === null ? null : (await kits()).loadKit(n, callbackRoot())?.cv ?? {}), vouched.map(({ start, now }) => start + now).join("\n"));
+    const built = await buildCv(cv, draft, (await person()).pagesFor(n === null ? null : (await kits()).loadKit(n, callbackRoot())?.cv ?? {}), vouched.map(({ start, now }) => start + now).join("\n"), files.html);
     if ("wrong" in built) {
       if (/pages; the allowed maximum/.test(built.wrong)) return { status: 422, error: "It is too long for the page. Take a line out, then save again." };
       const found = (built.facts && !built.needs ? inWords(built.facts, sent) : []).map((problem) => {

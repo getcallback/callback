@@ -10,11 +10,12 @@ const outputRoot = join(SANDBOX_DATA_ROOT, 'output');
 mkdirSync(outputRoot, { recursive: true });
 const sandbox = realpathSync(mkdtempSync(join(outputRoot, 'fact-gate-test-')));
 mkdirSync(join(sandbox, 'engine', 'lib'), { recursive: true });
+mkdirSync(join(sandbox, 'web/src/lib/cv-page'), { recursive: true });
 const script = join(sandbox, 'engine/generate-pdf.mjs');
 
 // verify-cv-facts.mjs is imported lazily, so it must be copied too.
 for (const file of [
-  'engine/generate-pdf.mjs', 'engine/verify-cv-facts.mjs', 'engine/cv-lexicons.mjs', 'engine/cv-voice.mjs', 'engine/theme-style.mjs', 'engine/cv-experience-order.mjs',
+  'web/src/lib/cv-page/one-row.mjs', 'engine/generate-pdf.mjs', 'engine/verify-cv-facts.mjs', 'engine/cv-lexicons.mjs', 'engine/cv-voice.mjs', 'engine/theme-style.mjs', 'engine/cv-experience-order.mjs',
   'engine/tracker-utils.mjs', 'engine/tracker-parse.mjs', 'engine/tracker-aliases.json', 'engine/pipeline-lock.mjs',
   'engine/cv-sections-core.mjs', 'engine/path-resolver.mjs',
 ]) copyFileSync(join(ROOT, file), join(sandbox, file));

@@ -767,8 +767,9 @@ ${sections.join('\n')}</div>
   try {
     const script = join(sandbox, 'engine/generate-pdf.mjs');
     mkdirSync(join(sandbox, 'engine', 'lib'), { recursive: true });
+    mkdirSync(join(sandbox, 'web/src/lib/cv-page'), { recursive: true });
     for (const f of [
-      'engine/generate-pdf.mjs', 'engine/cv-experience-order.mjs', 'engine/theme-style.mjs', 'engine/tracker-utils.mjs',
+      'web/src/lib/cv-page/one-row.mjs', 'engine/generate-pdf.mjs', 'engine/cv-experience-order.mjs', 'engine/theme-style.mjs', 'engine/tracker-utils.mjs',
       'engine/tracker-parse.mjs', 'engine/tracker-aliases.json', 'engine/pipeline-lock.mjs',
       'engine/cv-sections-core.mjs',
     ]) {

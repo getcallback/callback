@@ -6,6 +6,7 @@ import { connection } from "next/server";
 import { Want } from "@/components/settings/want";
 import { Learned } from "@/components/corrections/learned";
 import { Avoid } from "@/components/you/avoid";
+import { CvPicture } from "@/components/you/cv-picture";
 import { Learn } from "@/components/you/learn";
 import { MakeCv } from "@/components/you/make-cv";
 import { PeopleWhoCanHelp } from "@/components/you/network";
@@ -56,7 +57,7 @@ export default async function YouPage() {
           {approved ? (
             // A4 is 794px wide. This is the page at 40%, and on a phone only its top half.
             <Link href="/you/cv" aria-label="Edit your CV" className="press block h-[225px] w-[318px] overflow-hidden rounded-paper bg-white shadow-paper hover:ring-2 hover:ring-accent/40 lg:h-[450px] max-w-full">
-              <iframe title="Your CV" src="/api/you/cv" tabIndex={-1} aria-hidden loading="lazy" className="pointer-events-none h-[1123px] w-[794px] origin-top-left scale-[0.4] border-0 bg-white" />
+              <CvPicture />
             </Link>
           ) : <MakeCv />}
           {approved && <Link href="/you/talk" className="mt-2 flex min-h-11 max-w-[318px] items-center link text-sm">{ourTalk.lines?.length ? "New lines wait for your yes" : /open/.test(states) && /answered/.test(states) ? "Go on with our talk about your work" : "Talk about your work to make it stronger"}</Link>}

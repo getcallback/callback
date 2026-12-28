@@ -120,7 +120,7 @@ const CLOSURE = {
     'engine/tracker-aliases.json',
   ],
   'engine/generate-pdf.mjs': [
-    'engine/generate-pdf.mjs', 'engine/path-resolver.mjs', 'engine/tracker-utils.mjs', 'engine/pipeline-lock.mjs', 'engine/lib/dir-lock.mjs', 'engine/lib/rename-retry.mjs', 'engine/lib/lock-path.mjs',
+    'web/src/lib/cv-page/one-row.mjs', 'engine/generate-pdf.mjs', 'engine/path-resolver.mjs', 'engine/tracker-utils.mjs', 'engine/pipeline-lock.mjs', 'engine/lib/dir-lock.mjs', 'engine/lib/rename-retry.mjs', 'engine/lib/lock-path.mjs',
     'engine/tracker-parse.mjs', 'engine/theme-style.mjs', 'engine/lib/page-format.mjs', 'engine/lib/cv-section-aliases.mjs', 'engine/lib/is-main-module.mjs', 'engine/lib/yaml-document.mjs', 'engine/lib/cv-markdown.mjs',
     'engine/lib/browser-launch.mjs',
     'engine/cv-sections-core.mjs', 'engine/cv-experience-order.mjs', 'engine/lib/local-today.mjs',
@@ -132,7 +132,7 @@ function markerFixture(script) {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'callback-marker-')));
   const codeRoot = join(dir, 'code');
   const dataRoot = join(dir, 'data');
-  for (const sub of ['engine/lib', 'templates']) mkdirSync(join(codeRoot, sub), { recursive: true });
+  for (const sub of ['engine/lib', 'templates', 'web/src/lib/cv-page']) mkdirSync(join(codeRoot, sub), { recursive: true });
   mkdirSync(join(dataRoot, 'data'), { recursive: true });
   mkdirSync(join(dataRoot, 'output'), { recursive: true });
 

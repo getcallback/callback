@@ -37,8 +37,14 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const CODE_ROOT = path.dirname(HERE);
 const TEMPLATE = path.join(CODE_ROOT, 'templates', 'one-page', 'cv-template.one-page.html');
 const designRules = () => readFileSync(path.join(CODE_ROOT, 'modes', 'pdf', 'one-page.md'), 'utf8').trim();
-/** A page with less than this on it, in percent, is printed larger and with more air: small, tight type on a half-empty page looks like a mistake. Null when they chose a size themselves. */
-export const largerType = () => (readStyleTokens()['--font-size'] ? null : { under: 75, style: { '--font-size': '10pt', '--air': '2' } });
+/** A page with less than this on it, in percent, is printed larger: small type on a half-empty page looks like a mistake. Null when they chose a size themselves. */
+export const largerType = () => (readStyleTokens()['--font-size'] ? null : { under: 75, style: { '--font-size': '10pt' } });
+/** The type a page was printed in when that is smaller than today's, or null. A page that was written to fill it keeps it for as long as it does not fit in today's. @param {string | null} html its file */
+export function smallerType(html) {
+  if (!html || readStyleTokens()['--font-size'] || !existsSync(html)) return null;
+  const [was, now] = [html, TEMPLATE].map((file) => Number([...readFileSync(file, 'utf8').matchAll(/--font-size:\s*([\d.]+)pt/g)].at(-1)?.[1]));
+  return was < now ? { style: { '--font-size': `${was}pt` }, more: now / was } : null;
+}
 /** After this many tries a page that is only a little loose is accepted. A wrong fact never is. */
 const TRIES_FOR_POLISH = 3;
 const TRIES = 5;
@@ -537,11 +543,11 @@ async function canDraw() {
 }
 
 /**
- * Check a CV and turn it into a PDF. `fill` is in percent of one page at the usual size, so 140 is a second page that is 40% full. `most`: the pages it may take, and 0 when the lines are only checked and nothing is printed. `vouched`: lines of it that they say are true, which their history does not have yet.
+ * Check a CV and turn it into a PDF. `fill` is in percent of one page at the usual size, so 140 is a second page that is 40% full. `most`: the pages it may take, and 0 when the lines are only checked and nothing is printed. `vouched`: lines of it that they say are true, which their history does not have yet. `was`: the file of this page as it was printed before.
  * @returns {Promise<{ wrong: string, needs: string | null, facts?: object } | { polish: string | null, fill: number | null, unsure: string[] }>}
  *   `wrong` must be fixed. `needs`: the same for them to read, when only they can fix it. `facts`: the claims their history does not hold. `polish` would only make the page look better. `unsure`: lines for them to check.
  */
-export async function buildCv(payload, { json, html, pdf }, most = pagesOf(), vouched = '') {
+export async function buildCv(payload, { json, html, pdf }, most = pagesOf(), vouched = '', was = null) {
   writeFileSync(json, JSON.stringify(payload, null, 1));
   const script = (name, ...args) => run(process.execPath, [path.join(CODE_ROOT, name), ...args], { cwd: getCallbackRoot(), maxBuffer: 8e6 });
   const failed = (wrong, facts) => ({ wrong, needs: onlyThey(wrong, payload), ...(facts && { facts }) });
@@ -581,15 +587,21 @@ export async function buildCv(payload, { json, html, pdf }, most = pagesOf(), vo
     if (voice) return failed(voice);
     await script('engine/verify-ats.mjs', html);
     if (!most) return { polish: null, fill: null, unsure };
-    printed = last = await print();
+    const small = smallerType(was);
+    printed = last = await print().catch((err) => {
+      if (!small || !/pages; the allowed maximum/.test(outputOf(err))) throw err;
+      writeFileSync(html, injectThemeStyle(page, small.style));
+      return print();
+    });
     ({ fill } = printed);
     const larger = largerType();
     if (larger && fill && fill < larger.under) {
-      // Type that pushes a line onto one more row is no help to the reader: then only the air grows.
-      for (const style of [larger.style, { '--air': larger.style['--air'] }, null]) {
+      // Type that pushes a line onto a third row is no help to the reader. The editor chooses the same way (paper.tsx).
+      const long = (page) => said(page, 'Line check').filter((line) => /runs to \d+ lines/.test(line)).length;
+      for (const style of [larger.style, null]) {
         writeFileSync(html, style ? injectThemeStyle(page, style) : page);
         last = await print().catch((err) => { if (!style) throw err; });
-        if (last && said(last, 'Line check').length <= said(printed, 'Line check').length) break;
+        if (last && long(last) <= long(printed)) break;
       }
     }
   } catch (err) {
@@ -719,10 +731,10 @@ export async function checkMarksAgain(root = getCallbackRoot()) {
 
 /**
  * @param {{ number: string, job: object, post: string, evaluation: object, step?: (text: string) => void, wish?: string, asked?: string | null, byThem?: boolean, now?: object, asks?: { need: string, line: string | null }[], stillWanted?: () => boolean, ask?: typeof askClaude }} input
- * `asked`: the part of `wish` in their own words, without what they told me beside the page.
+ * `asked`: the part of `wish` in their own words, without what they told me beside the page. `was`: the file of the page `now`.
  * @returns the new CV's files, or null when `stillWanted` says the user changed theirs in the meantime
  */
-export async function writeCv({ number, job, post, evaluation, step = () => {}, wish = null, asked = wish, byThem = Boolean(wish), now = null, asks = [], stillWanted = () => true, ask = askClaude }) {
+export async function writeCv({ number, job, post, evaluation, step = () => {}, wish = null, asked = wish, byThem = Boolean(wish), now = null, was = null, asks = [], stillWanted = () => true, ask = askClaude }) {
   const kept = approvedCv();
   if (!kept) throw new Error('Approve a CV first, on the You page. Every tailored CV starts from it.');
   const own = readFileSync(path.join(getCallbackRoot(), 'cv.md'), 'utf8');
@@ -741,7 +753,7 @@ export async function writeCv({ number, job, post, evaluation, step = () => {}, 
   // What they asked for is theirs to decide. On a page I change myself, only what fell off it may come back.
   const [spare, spareAwards] = [(byThem ? null : (now ?? approved).projects) ?? [], (byThem ? null : (now ?? approved).awards) ?? []];
   const theirOwn = new Set([now?.summary, ...(now?.experience ?? []).flatMap((job) => job.bullets), ...(now?.projects ?? []).flatMap(projectLines)]);
-  const room = roomFor(approved, pages);
+  const room = Math.floor(roomFor(approved, pages) * (smallerType(was)?.more ?? 1));
   const { line: permit } = permitWords(evaluation.where, readProfile().location);
   // A page that is only changed keeps the order they know.
   const { order } = now ?? { order: sectionOrder(approved) };
@@ -754,7 +766,7 @@ export async function writeCv({ number, job, post, evaluation, step = () => {}, 
     const plea = byThem && wantsPermit(asked) ? null : [data.headline, data.summary, ...data.experience.flatMap((job) => job.bullets), ...data.projects.flatMap(projectLines)].find((line) => !theirOwn.has(line) && ownPermit(line));
     const refused = problems(loose, secret, claims, yearsOfTools(data.headline, approved, facts), deniedClaim(payload, fresh), lostJobs(payload, approved), plea && `"${plea}" is about their own permit. When an employer hears of that is theirs to decide, so leave it out, and out of \`left_out\`. A line about work they did opens with the verb of that work.`);
     // Both, whatever the first one says: a fault that is only named on the next try costs a try.
-    const result = await buildCv(payload, draft);
+    const result = await buildCv(payload, draft, pages, '', was);
     return { ...result, wrong: problems(refused, result.wrong), data, payload, fresh, words: [...new Set([...(refused ? refusedWords(refused) : []), ...(result.wrong ? refusedWords(result.wrong, result.facts) : [])])] };
   };
   try {
@@ -788,7 +800,7 @@ export async function writeCv({ number, job, post, evaluation, step = () => {}, 
           for (let some = more; some.length; some = some.slice(0, -1)) {
             const fuller = await judge(add(from, some));
             if (!fuller.wrong && overTwoLines(fuller.polish, fuller.data).every((line) => theirOwn.has(line))) { result = fuller; return; }
-            if (some.length === 1) await buildCv(result.payload, draft); // the files are the ones of the page that stays
+            if (some.length === 1) await buildCv(result.payload, draft, pages, '', was); // the files are the ones of the page that stays
           }
         };
         await fill(result.data, awardsForRoom(spareAwards, result.data, result.fill), withAwards);
@@ -804,7 +816,7 @@ export async function writeCv({ number, job, post, evaluation, step = () => {}, 
     }).catch(async (err) => {
       // A page that passed every fact check and only wanted polish beats no page at all.
       if (!built) throw stop && err.fix ? theirs(stop) : err;
-      await buildCv(built.payload, draft);
+      await buildCv(built.payload, draft, pages, '', was);
     });
     if (!stillWanted()) return null;
     const files = cvFiles(number, job.company, approved.candidate.name);

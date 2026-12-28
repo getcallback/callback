@@ -1,5 +1,7 @@
 // The CV as the browser draws it, so typing shows at once what will print. build-cv-html.mjs and generate-pdf.mjs are the real renderer, and web/tests/lib/cv-page.test.mjs holds this copy to their output.
 
+import { shortPlace, shownUrl } from "./one-row.mjs";
+
 /** Sheet sizes in CSS px, 96 to the inch. */
 export const SHEETS = { a4: { width: (210 / 25.4) * 96, height: (297 / 25.4) * 96 }, letter: { width: 816, height: 1056 } };
 
@@ -143,8 +145,8 @@ const address = (url) => (/^(https?|mailto|tel):/i.test(url) ? url : /^[a-z][a-z
 const link = (url, text) => (address(url) ? `<a href="${escape(address(url))}">${text}</a>` : text);
 
 function contact({ phone, email, linkedin, github, portfolio, location, permit }) {
-  const site = (entry) => entry?.url && link(entry.url, toHtml(entry.display || entry.url));
-  return [phone && link(`tel:${String(phone).replace(/\s+/g, "")}`, toHtml(phone)), email && link(`mailto:${email}`, toHtml(email)), site(linkedin), site(github), site(portfolio), location && `<span>${toHtml(location)}</span>`, permit && `<span>${toHtml(permit)}</span>`]
+  const site = (entry) => entry?.url && link(entry.url, toHtml(entry.display || shownUrl(entry.url)));
+  return [phone && link(`tel:${String(phone).replace(/\s+/g, "")}`, toHtml(phone)), email && link(`mailto:${email}`, toHtml(email)), site(linkedin), site(github), site(portfolio), location && `<span data-short="${escape(shortPlace(location))}">${toHtml(location)}</span>`, permit && `<span class="permit">${toHtml(permit)}</span>`]
     .filter(Boolean).join("\n      ");
 }
 

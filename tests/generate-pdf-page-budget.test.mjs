@@ -32,6 +32,8 @@ writeFileSync(manifest, '', 'utf-8');
 const playwrightStub = join(sandbox, 'node_modules', 'playwright');
 
 mkdirSync(join(sandbox, 'engine', 'lib'), { recursive: true });
+mkdirSync(join(sandbox, 'web/src/lib/cv-page'), { recursive: true });
+copyFileSync(join(ROOT, 'web/src/lib/cv-page/one-row.mjs'), join(sandbox, 'web/src/lib/cv-page/one-row.mjs'));
 copyFileSync(join(ROOT, 'engine/generate-pdf.mjs'), script);
 // The sandbox is an isolated copy of the CLI, so it needs every module generate-pdf.mjs imports.
 copyFileSync(join(ROOT, 'engine/theme-style.mjs'), join(sandbox, 'engine/theme-style.mjs'));

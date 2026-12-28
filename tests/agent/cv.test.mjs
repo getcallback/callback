@@ -342,18 +342,27 @@ test('a CV without an email takes the one they told me, and says what is missing
   assert.match((await buildCv(other, files)).needs, /^Your CV says ".*2019 - now", and cv\.md does not say that any more/i);
   writeFileSync(path.join(root, 'config', 'profile.yml'), 'candidate:\n  full_name: "Tara Quill"\n  email: "tara@example.com"\n  phone: "+91 90000 00000"\n');
   assert.deepEqual([approvedCv(root).candidate.email, approvedCv(root).candidate.phone], ['tara@example.com', '+91 90000 00000']);
-  // A page with little on it is printed larger and with more air, unless they chose a size, and says how full it is at the usual one. One that is nearly full stays as it was.
-  const [short, sized] = [() => readFileSync(files.html, 'utf8').includes('--font-size: 10pt; --air: 2;'), { ...cv, candidate: { ...cv.candidate, email: 'tara@example.com' } }];
+  // A page with little on it is printed larger, unless they chose a size, and says how full it is at the usual one. One that is nearly full stays as it was.
+  const [short, sized] = [() => readFileSync(files.html, 'utf8').includes('--font-size: 10pt;'), { ...cv, candidate: { ...cv.candidate, email: 'tara@example.com' } }];
   const roomy = await buildCv(sized, files);
   assert.deepEqual([short(), roomy.polish.includes(`${roomy.fill}% `)], [true, true], JSON.stringify(roomy));
-  // 390 letters: three lines in the usual type, and four in the larger one. So the type stays, and only the air grows.
+  // One word on a second row does not stop it: that is mended by saying the line another way.
+  const word = await buildCv({ ...sized, experience: [{ ...cv.experience[0], bullets: ['Built the search that 200 people use every day to find a claim, and built the search that 200 people use every day to find', ...lines] }] }, files);
+  assert.deepEqual([short(), / ends on a line holding only a word or two/.test(word.polish)], [true, true], JSON.stringify(word));
+  // 390 letters: three lines in the usual type, and four in the larger one. So the type stays.
   const summary = `Engineer who ${Array(7).fill('built the search that 200 people use every day to find a claim').join(', ')}.`.slice(0, 390);
   assert.doesNotMatch((await buildCv({ ...sized, summary }, files)).polish ?? '', /Line check/);
-  assert.deepEqual([short(), readFileSync(files.html, 'utf8').includes('--air: 2;')], [false, true]);
+  assert.equal(short(), false);
   assert.match((await buildCv({ ...sized, summary: `${summary} ${summary}` }, files)).polish, /"Engineer who .* runs to \d lines \(limit 3\)/);
   const many = Array.from({ length: 40 }, (_, i) => lines[i % 3]);
   const full = await buildCv({ ...sized, experience: [{ ...cv.experience[0], bullets: many }] }, files);
   assert.deepEqual([short(), full.fill >= 75], [false, true], JSON.stringify(full));
+  // A page that filled the paper in smaller type keeps that type, and only for as long as it is too long in today's.
+  const before = path.join(root, 'output', 'before.html');
+  writeFileSync(before, '<style>:root { --font-size: 8pt; }</style>');
+  const kept = async (count) => { const made = await buildCv({ ...sized, experience: [{ ...cv.experience[0], bullets: Array.from({ length: count }, (_, i) => lines[i % 3]) }] }, files, 1, '', before); return made.wrong ? 'too long' : readFileSync(files.html, 'utf8').includes('--font-size: 8pt'); };
+  const fits = Math.floor((many.length * 100) / full.fill);
+  assert.deepEqual([await kept(fits - 3), await kept(fits + 3), await kept(fits * 2)], [false, true, 'too long']);
   writeFileSync(path.join(root, 'config', 'profile.yml'), 'style:\n  font_size: 9pt\n');
   assert.equal(largerType(), null);
   writeFileSync(path.join(root, 'config', 'profile.yml'), 'candidate:\n  email: "jane@example.com"\n');

@@ -19,6 +19,7 @@ import { readFile } from 'fs/promises';
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'fs';
 import { fileURLToPath, pathToFileURL } from 'url';
 import { randomUUID } from 'node:crypto';
+import { onOneRow, spread } from '../web/src/lib/cv-page/one-row.mjs';
 import { getCallbackRoot, getProfilePath, hasProfileOverride } from './path-resolver.mjs';
 import { readStyleTokens, injectThemeStyle, readCvSectionOrder, readLockedSections, readCvPageBudget } from './theme-style.mjs';
 import { loadYaml } from './lib/yaml-document.mjs';
@@ -932,7 +933,7 @@ const PAPER_PX = { a4: { width: (210 / 25.4) * 96, height: (297 / 25.4) * 96 }, 
  * @param {string} format - `a4` or `letter`.
  * @returns {Promise<number|null>} Height of the content box in px, or null when the page cannot be measured.
  */
-async function layOutAsPrinted(page, format) {
+export async function layOutAsPrinted(page, format) {
   const paper = PAPER_PX[String(format).toLowerCase()];
   if (!paper || typeof page?.evaluate !== 'function' || typeof page.setViewportSize !== 'function'
     || typeof page.emulateMedia !== 'function') return null;
@@ -1029,13 +1030,14 @@ const MIN_LAST_LINE = 0.15;
  *
  * @param {any} page - Playwright page that just painted the PDF.
  * @param {string} format - `a4` or `letter`.
+ * @param {{ text: string, rows: number, last: number }[]} [rows] - Filled with each measured line: its printed rows, and the share of the last one that has text on it.
  * @returns {Promise<string[]>} One warning per problem; [] when it cannot be measured.
  */
-export async function findLineProblems(page, format) {
+export async function findLineProblems(page, format, rows = []) {
   try {
     if (await layOutAsPrinted(page, format) === null) return [];
-    const problems = await page.evaluate((minLastLine) => {
-      const found = [];
+    const measured = await page.evaluate((minLastLine) => {
+      const [found, all] = [[], []];
       const quote = (text) => {
         const line = text.trim().replace(/\s+/g, ' ');
         return `"${line.length > 60 ? `${line.slice(0, 60)}…` : line}"`;
@@ -1060,9 +1062,11 @@ export async function findLineProblems(page, format) {
           }
         }
         const last = lines.at(-1);
+        const share = last ? (last.right - last.left) / el.getBoundingClientRect().width : 0;
+        if (last) all.push({ text: el.textContent.trim().replace(/\s+/g, ' '), rows: lines.length, last: Math.round(share * 100) / 100 });
         if (lines.length > max) {
           found.push(`${quote(el.textContent)} runs to ${lines.length} lines (limit ${max})`);
-        } else if (lines.length > 1 && last.right - last.left < minLastLine * el.getBoundingClientRect().width) {
+        } else if (lines.length > 1 && share < minLastLine) {
           found.push(`${quote(el.textContent)} ends on a line holding only a word or two`);
         }
       }
@@ -1070,9 +1074,10 @@ export async function findLineProblems(page, format) {
       for (const [link] of document.body.textContent.matchAll(/\[[^\n]{1,80}?\]\((?:[a-z]+:|[^\s()]*[./])[^\s)]*\)?/gi)) {
         found.push(`${quote(link)} printed as text: a link needs a full http(s) URL, no brackets in its label, and no link around it`);
       }
-      return found;
+      return { found, all };
     }, MIN_LAST_LINE);
-    return Array.isArray(problems) ? problems : [];
+    rows.push(...(measured?.all ?? []));
+    return measured?.found ?? [];
   } catch {
     return [];
   }
@@ -1784,6 +1789,15 @@ async function renderInPage(browser, html, outputPath, opts = {}) {
 
     await page.evaluate(() => document.fonts.ready);
 
+    // How full it is counts before its lines move apart: that is how much more could stand on it.
+    let filled = null;
+    const height = artifactKind === 'cv' ? await layOutAsPrinted(page, format).catch(() => null) : null;
+    if (height !== null) {
+      await page.evaluate(onOneRow);
+      filled = await measurePageFill(page, format);
+      await page.evaluate(spread, height);
+    }
+
     const pdfBuffer = await page.pdf({
       printBackground: true,
       margin: {
@@ -1797,9 +1811,11 @@ async function renderInPage(browser, html, outputPath, opts = {}) {
 
     const pageCount = countRenderedPdfPages(pdfBuffer);
     // A cover letter is meant to be short, and on a long CV an empty end says nothing.
-    const pageFill = pageCount <= 2 && artifactKind === 'cv' ? await measurePageFill(page, format) : null;
+    const pageFill = pageCount <= 2 ? filled : null;
     // At any length: on an overflow these are the lines to shorten first.
-    const lineProblems = artifactKind === 'cv' ? await findLineProblems(page, format) : [];
+    const rows = [];
+    const lineProblems = artifactKind === 'cv' ? await findLineProblems(page, format, rows) : [];
+    if (rows.length) console.log(`📏 Rows: ${JSON.stringify(rows)}`);
     reportLineProblems(lineProblems);
 
     // A PDF over its budget never reaches outputPath, strict or not, and gets no row in the manifest:

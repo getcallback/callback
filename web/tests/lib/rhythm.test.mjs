@@ -13,7 +13,8 @@ const steps = (kind) => [...css.matchAll(new RegExp(`--${kind}-([a-z0-9]+):`, "g
 /** What is not a step of the set, and why it may stay. */
 const ALLOWED = {
   "app/page.tsx": ["Lines up with the words after a logo.", "pl-[3.25rem]"],
-  "app/you/page.tsx": ["An A4 page, drawn at 40%.", "w-[794px] h-[1123px] scale-[0.4] w-[318px] max-w-[318px] h-[225px] h-[450px]"],
+  "app/you/page.tsx": ["An A4 page, drawn at 40%.", "w-[318px] max-w-[318px] h-[225px] h-[450px]"],
+  "components/you/cv-picture.tsx": ["The A4 page in it.", "w-[794px] h-[1123px] scale-[0.4]"],
   "app/you/loading.tsx": ["The same page, before it is there.", "w-[318px] h-[225px] h-[450px] grid-cols-[minmax(0,1fr)_318px]"],
   "components/applications/papers.tsx": ["A letter and a CV, drawn small.", "w-[13.5rem] w-[14.5rem] w-[25rem] text-[5.5px] leading-[1.7]"],
   "components/cv-page/paper.tsx": ["The line that shows where a dragged part lands on the paper.", "inset-x-[4%] h-[3px]"],
