@@ -188,7 +188,7 @@ test('after a while away the dates that passed come first, and "nothing is lost"
     application({ n: '5', company: 'Late Co', late: true, job_id: 'a' }), application({ n: '6', company: 'Ahead', stage: 'interview', status: 'Interview', interview_on: '2026-01-15' }), application({ n: '7', company: 'Before', stage: 'offer', status: 'Offer', answer_by: '2026-01-02' }),
   ], [{ ...job, read: { closes_on: '2026-01-14' } }]);
   assert.equal(title, 'You were away for 10 days.');
-  assert.equal(lines[0].replaceAll('day,', 'day'), 'These dates passed: the test from Orbit on Monday 5 January, your answer to the offer from Sol on Friday 9 January, your interview with Kite on Tuesday 13 January, and the closing date at Late Co on Wednesday 14 January. What you can still do is below.');
+  assert.equal(lines[0].replaceAll('day,', 'day'), 'These dates passed: the test from Orbit on Monday 5 January, your answer to the offer from Sol on Friday 9 January, your interview with Kite on Tuesday 13 January, and the closing date at Late Co on Wednesday 14 January. What you can still do is below, and the rest is on Applications.');
   assert.equal(lines[1], 'Tern still waits for your reply.');
   const kept = back([application(), application({ n: '2', stage: 'interview', status: 'Interview', interview_on: '2026-01-16' })]);
   assert.deepEqual([kept.title, kept.lines], ['You were away for 10 days. Nothing is lost.', ['I found nothing new worth your time.']]);

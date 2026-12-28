@@ -6,7 +6,7 @@ import { LATE_TEST, answerWords, atWords, chosen, clock, offerWait } from '../we
 import { whenBack } from '../web/src/lib/when-back.mjs';
 import { worthSaying } from '../web/src/lib/work-result.mjs';
 import { isDay } from '../web/src/lib/you/start.mjs';
-import { DO_TEST, FIRST, lapsed, nextStep, openOffers, stillAhead, WRITE as BUTTON } from './applications.mjs';
+import { DO_TEST, FIRST, lapsed, longPast, nextStep, openOffers, stillAhead, WRITE as BUTTON } from './applications.mjs';
 import { OLD_AFTER_DAYS } from './trust.mjs';
 import { lastCopy } from './backup.mjs';
 import { friendStep, shortName } from './circle.mjs';
@@ -98,7 +98,7 @@ export function today({ applications, jobs, looks = null, daily = true, now = Da
   const when = (day) => ({ [localToday(new Date(now))]: 'today', [tomorrow]: 'tomorrow' })[day] ?? `on ${dayWords(day)}`;
   const meets = (a) => `${when(a.interview_on)}${a.interview_at ? ` at ${atWords(a.interview_at, a.interview_there)}` : ''}`;
   const at = (stage) => applications.filter((entry) => entry.stage === stage);
-  const offers = at('offer').filter((entry) => !/hired/i.test(entry.status) && !entry.wrote && !entry.due && !entry.scam && !(entry.signed_with && entry.keeps));
+  const offers = at('offer').filter((entry) => !/hired/i.test(entry.status) && !entry.wrote && !entry.due && !entry.scam && !(entry.signed_with && entry.keeps) && !(longPast(entry.answer_by, localToday(new Date(now))) && !(entry.interview_on >= localToday(new Date(now)))));
   /** What was sent about an offer, once it is the company's turn. It has nothing for them to do until its last day, so it goes under what does. */
   const answered = (a) => (a.offer ? offerWait(a, new Date(now)) : null);
   // The day is in the title, so an offer I spoke of before is spoken of again when its day comes.
@@ -126,7 +126,7 @@ export function today({ applications, jobs, looks = null, daily = true, now = Da
   steps.push(...offers.filter(hurries).flatMap(withTest));
   const settled = applications.filter((entry) => !entry.wrote);
   const wrote = applications.filter((entry) => entry.wrote).map((a) => step('wrote', wants(a) ?? talks(a) ?? (a.called ? `You talked with ${a.company}.` : `${a.company} wrote to you.`), a.clash ? `The time they ask for overlaps with ${a.clash.company}. See it before you reply.` : a.against ? 'Something in it goes against what you told me. See it before you reply.' : `${also(a)}${a.called ? 'I have read your notes. See what I made of them, then save it.' : 'I have read it. See what it means, then save it.'}${a.answer_by >= localToday(new Date(now)) ? hearBy(a, 'They want your answer to the offer by') : ''}`, a.next, `/applications/${a.n}#next`, a.company, a.title));
-  const tests = settled.filter((entry) => entry.test && !offers.includes(entry)).sort((x, y) => (x.test.hours_left ?? Infinity) - (y.test.hours_left ?? Infinity));
+  const tests = settled.filter((entry) => entry.test && !longPast(entry.test.on, localToday(new Date(now))) && !offers.includes(entry)).sort((x, y) => (x.test.hours_left ?? Infinity) - (y.test.hours_left ?? Infinity));
   const write = (a) => {
     const [unwritten, written, about] = WRITE[a.message.purpose](a);
     // The title says already who waits for whom, and nobody waits for a thank-you.
@@ -164,9 +164,11 @@ export function today({ applications, jobs, looks = null, daily = true, now = Da
   const alone = settled.filter((a) => !a.test && !meeting(a) && (a.owes || (a.due && FIRST.test(a.message.purpose) && !lapsed(a, localToday(new Date(now))))));
   steps.push(...alone.map((a) => (a.owes ? answer(a) : write(a))), ...tests.filter((a) => !hasty.includes(a) && !meetings.includes(a)).flatMap((a) => withAnswer(a, doTest(a))), ...(many ? [] : news.map(write)));
   // The note they owe goes first, because it says that this is coming.
-  for (const a of settled.filter((one) => one.promised?.length && !(one.owes || (one.due && FIRST.test(one.message.purpose))))) {
-    const by = a.promised.map((one) => one.by).filter(Boolean).sort()[0];
-    steps.push(step('promise', `You promised ${a.company} something${by ? ` ${by < localToday(new Date(now)) ? `by ${dayWords(by)}, and that day has gone` : `by ${when(by).replace(/^on /, '')}`}` : ''}.`, a.promised.map(({ what }) => (/[.!?]$/.test(what) ? what : `${what}.`)).join(' '), 'See what you promised', `/applications/${a.n}#next`, a.company, which(a, by ? `Promised by ${dayWords(by)}` : 'Something you promised')));
+  for (const a of settled.filter((one) => !(one.owes || (one.due && FIRST.test(one.message.purpose))))) {
+    const promised = (a.promised ?? []).filter((one) => !longPast(one.by, localToday(new Date(now))));
+    if (!promised.length) continue;
+    const by = promised.map((one) => one.by).filter(Boolean).sort()[0];
+    steps.push(step('promise', `You promised ${a.company} something${by ? ` ${by < localToday(new Date(now)) ? `by ${dayWords(by)}, and that day has gone` : `by ${when(by).replace(/^on /, '')}`}` : ''}.`, promised.map(({ what }) => (/[.!?]$/.test(what) ? what : `${what}.`)).join(' '), 'See what you promised', `/applications/${a.n}#next`, a.company, which(a, by ? `Promised by ${dayWords(by)}` : 'Something you promised')));
   }
   // One at a time, and the next comes once this one is sent.
   const { company, title, n, person } = applications.find((entry) => entry.person) ?? {};
@@ -431,7 +433,7 @@ export function whileAway({ since, day = localToday(), back = day, until = null,
   return {
     title: `${until ? `You took a break of ${plural(daysFrom(since, until), 'day')}` : `You were away for ${plural(daysFrom(since, back), 'day')}`}.${missed ? '' : ' Nothing is lost.'}`,
     lines: [
-      passed.length && `${passed.length === 1 ? 'One date' : 'These dates'} passed: ${and.format(passed)}. What you can still do is below.`,
+      passed.length && `${passed.length === 1 ? 'One date' : 'These dates'} passed: ${and.format(passed)}. What you can still do is below, and the rest is on Applications.`,
       owed.length && `${and.format(owed)} still ${owed.length === 1 ? 'waits' : 'wait'} for your reply.`,
       gone.length && `${and.format(gone)} closed before you sent ${gone.length === 1 ? 'yours' : 'them'}. What I wrote is kept.`,
       `${good ? `I found ${plural(good, 'new job')} worth your time` : after(looked) ? 'I found nothing new worth your time' : `I have not looked for new jobs since ${until ? 'it began' : 'you were last here'}`}${ready ? `, ${good ? 'and' : 'but'} got ${ready === good ? (ready === 1 ? 'it' : 'them all') : ready} ready to send` : ''}.`,

@@ -372,3 +372,19 @@ test('a test they will not do is asked for no more, the application stays open, 
   saveKit(x.n, ({ replies }) => ({ replies: replies.slice(1) }), root);
   await x.says();
 });
+
+test('two weeks after its last day a test, a promise or an offer is brought up no more, and stays on its page', async () => {
+  const x = await company('Saltmarsh');
+  clock(320);
+  await setStatus(root, '--report', x.n, 'Applied');
+  await x.wrote('test', { test: task(323) });
+  const late = async (day, ...says) => { clock(day); return (await x.says(...says)).yours; };
+  assert.deepEqual([await late(337, "X's test is past its deadline."), await late(338)], [true, false]);
+  assert.ok((await x.find()).test, 'they can still say that they sent it');
+
+  saveKit(x.n, { test: undefined, replies: [], promised: [{ what: 'Your salary slips', by: on(340), done: null }] }, root);
+  assert.equal(await late(355), false);
+  await setStatus(root, '--report', x.n, 'Offer');
+  await x.wrote('offer', { answer_by: on(360) });
+  assert.deepEqual([await late(374, 'X made you an offer.'), await late(375)], [true, false]);
+});
