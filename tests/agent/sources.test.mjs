@@ -132,6 +132,7 @@ test('a place that gives far fewer jobs than usual is said after two looks, and 
   const count = { only_new: true };
   assert.deepEqual([saidOf([300, 4, 6], { count }), saidOf([300, 0, 0], { count })], [['', '', ''], ['', '', 'Acme (none, usually 300)']]);
   assert.deepEqual(saidOf([120, 3, 3], { receipt: { partial: [{ company: 'Acme', reason: 'fetch-error' }] } }), ['', '', ''], 'part of a board is not its number of jobs');
+  assert.deepEqual(readsAfter({ partial: Array(2).fill({ company: 'Acme', reason: 'fetch-error' }) }, {}, '2026-12-20').warnings, ['I could read only part of Acme this time.'], 'two boards of one name are said once');
   assert.deepEqual([...saidOf([50, 0, 0, 0, 0, 0])].slice(3), ['', '', ''], 'after a while the new number is the usual one');
 });
 
