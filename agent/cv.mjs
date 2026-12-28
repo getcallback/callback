@@ -12,7 +12,7 @@ import { getCallbackRoot } from '../engine/path-resolver.mjs';
 import { withPipelineLock } from '../engine/pipeline-lock.mjs';
 import { injectThemeStyle, readStyleTokens } from '../engine/theme-style.mjs';
 import { resolvePdfIndexPath, writeFileAtomic } from '../engine/tracker-utils.mjs';
-import { byFacts, lineSaying, projectLines } from '../web/src/lib/cv-page/edits.mjs';
+import { byFacts, lineSaying, loose, projectLines } from '../web/src/lib/cv-page/edits.mjs';
 import { askClaude } from './claude.mjs';
 import { loadPost } from './job-reads.mjs';
 import { readJson, saveKit } from './kits.mjs';
@@ -20,8 +20,9 @@ import { waiting } from './more-on-cvs.mjs';
 import { onPage, plainSkills, RANK, titlesIn, unheldDegree } from './claims.mjs';
 import { whoHires } from './companies.mjs';
 import { run, slug, today } from './evaluate.mjs';
-import { asChange, MOVES, scaleOf, secondsIn, stillInvented, wrongFigures } from './figures.mjs';
+import { asChange, changesIn, sameChange, MOVES, scaleOf, secondsIn, stillInvented, wrongFigures } from './figures.mjs';
 import { fullWords } from './full-words.mjs';
+import { fuller, otherWays, printed, swapLine, worthMore } from './cv-lines.mjs';
 import { ownSummary, sectionOrder, withDates, yearsOn } from './grow.mjs';
 import { candidateOwnWords, voiceIssues, voiceTellMessage } from '../engine/cv-voice.mjs';
 import { CARRIES, CO_WORK, droppedCredit, flat, foreignName, historyLines, historyParts, inHistory, inOnePart, inventedLink, isTheirTool, leakedPay, ledNobody, namesOnly, newNames, newWording, problems, sameCount, saysMore, sentences, sharedWords, standsIn, unknownName, unlinked, yearsGiven, yearsIn } from './grounding.mjs';
@@ -98,13 +99,32 @@ export function cvSchema(approved, needs = [], wish = null, summary = false, poi
   });
 }
 
+const WORK = 'engineer|developer|programmer|scientist|analyst|designer|researcher|architect|manager';
+/** What they call themselves at the top of their own CV: "Frontend developer who builds forms. Web designer at Kite" gives both. @param {string} facts */
+const callThemselves = (facts) => ownSummary(facts).split(/(?<=[.!?;])\s+|\n/).flatMap((one) => one.match(new RegExp(`^(?:(?:an?|the) )?((?:[\\p{L}\\d+#/-]+ ){0,3}(?:${WORK}))\\b`, 'iu'))?.[1] ?? []);
+/** More than this and it is no headline: it is read in one look, under the name. */
+const HEADLINE_WORDS = 10;
+/** The titles of the jobs they have had, without what stands behind them: "Backend Engineer (contract)" is "Backend Engineer". */
+const titlesHeld = ({ experience }) => [...new Set(experience.filter((job) => !isBreak(job) && !isIntern(job)).map((job) => job.role.replace(/\s*[(,|].*/, '')))];
+/** Where the title of a headline ends and the work begins: "Backend Engineer building payment APIs". */
+const ITS_WORK = /:|\s(?:who|that|for|with|(?!(?:learning|engineering|testing|computing|marketing)\b)\p{Ll}{2,}ing)\s/u;
+/** Why a new headline is no headline yet, or null. For the writer alone: what they type themselves is theirs. @param {object} approved the CV they approved */
+export function longHeadline(headline, approved) {
+  const words = headline.split(/\s+/).filter((word) => /[\p{L}\p{N}]/u.test(word)).length;
+  // "Programmer Analyst" is one title when they have held it, and "building developer tools" names none.
+  const front = titlesHeld(approved).sort((a, b) => b.length - a.length).reduce((text, title) => text.replaceAll(title.toLowerCase(), 'engineer'), headline.split(ITS_WORK)[0].toLowerCase());
+  const titles = front.match(new RegExp(`\\b(?:${WORK})s?\\b`, 'g')) ?? [];
+  return words > HEADLINE_WORDS ? `the headline "${headline}" has ${words} words, and nobody reads more than ${HEADLINE_WORDS} there. Keep one title and what they build or run that this job needs most.`
+    : titles.length > 1 ? `the headline "${headline}" gives them two titles. Keep the one that is nearer to this job: the titles of their jobs stand right below.` : null;
+}
+
 /**
- * A recruiter looks for the job title first. The place and the dates stand elsewhere on the page. @param {object} approved the CV they approved
+ * A recruiter looks for the job title first. The place and the dates stand elsewhere on the page. @param {object} approved the CV they approved @param {string} facts all they told me
  * @returns {{ fix: string, title: string, why: string } | null} `fix`: for the writer. `title` and `why`: for them, when they typed it.
  */
-function headlineFault(headline, approved) {
+function headlineFault(headline, approved, facts = '') {
   const jobs = approved.experience.filter((job) => !isBreak(job));
-  const held = [...new Set(jobs.filter((job) => !isIntern(job)).map((job) => job.role.replace(/\s*[(,|].*/, '')))];
+  const held = titlesHeld(approved);
   const said = flat(headline);
   // "Tech lead for the ledger" in a job of theirs makes them a tech lead, whatever the title of that job was.
   const done = flat(jobs.flatMap((job) => job.bullets ?? []).join('\n'));
@@ -115,7 +135,7 @@ function headlineFault(headline, approved) {
   // Someone who has not had a job yet has no title to start with, so the page starts with what they studied.
   const early = !held.length && headline.match(/\b(?:engineer|developer|programmer|scientist|analyst|designer|researcher)\b/i)?.[0];
   return early ? fault(`calls them "${early}", and they have not had such a job. Start with what they studied, as in "Computer engineering graduate".`, `Your history has no job as "${early}" yet.`, 'Start with what you studied.')
-    : held.length && !held.some((title) => said.includes(flat(title))) ? fault(`names no job title they have held. Start it with one of: ${held.join(', ')}.`, `"${headline}" names no job title from your history.`)
+    : held.length && ![...held, ...callThemselves(facts)].some((title) => said.includes(flat(title))) ? fault(`names no job title they have held. Start it with one of: ${held.join(', ')}.`, `"${headline}" names no job title from your history.`)
     : higher ? fault(`says "${higher}", which they have not been or done. Use one of the titles they have held: ${held.join(', ')}.`, `Your history does not back up "${higher}".`)
     : from && !approved.experience.some((job) => flat(job.company).includes(flat(from))) ? fault(`names "${from}", where they have not worked.`, `Your history does not say that you worked at "${from}".`, 'Take it out.')
     : /\b(?:19|20)\d\d\b/.test(headline) ? fault('has a year in it. Use the title and keywords only.', 'The headline has a year in it.', 'Your jobs below give the years.') : null;
@@ -127,7 +147,7 @@ export function yearsOfTools(headline, { experience }, facts) {
   const newer = years ? [...extractSkills(headline)].filter((tool) => used(tool) < years - 1 && !yearsGiven([tool], facts, (said) => said >= years - 1)) : [];
   return newer.length ? `the headline "${headline}" reads as ${years} years of ${newer.join(' and of ')}, and their jobs show fewer. Leave the years out: the dates below give them.` : null;
 }
-export const headlineProblem = (headline, approved) => headlineFault(headline, approved)?.fix ?? null;
+export const headlineProblem = (headline, approved, facts) => headlineFault(headline, approved, facts)?.fix ?? null;
 
 const JOB = /^(?:(?!(?:an?|the|to|of|for|by|in|as)\b)[\p{L}\d+#.-]+ ){0,3}(?:engineer|developer|programmer|scientist|analyst|designer|researcher|architect|manager)$/u;
 /** The jobs a summary opens with: "Teacher turned software developer who" has one of a kind that is hired here. */
@@ -233,14 +253,14 @@ export function unproven(payload, approved, facts, post = '') {
   const own = [...historyLines(facts), ...experience.flatMap((e) => e.bullets), ...[...projects, ...awards, ...certifications].map((item) => `${item.name ?? item.title}: ${item.description ?? item.org ?? ''}`)];
   const lines = plainLines(payload);
   const all = `${facts} ${JSON.stringify(approved)}`;
-  const { title } = payload.candidate;
+  const { title = '' } = payload.candidate;
   const figures = wrongFigures(lines, all, own);
   const skills = newSkills(payload.skills, approved, own);
   const parts = togetherIn(facts, approved);
   const claims = onPage([...lines, ...(payload.projects ?? []).filter((project) => project.badge).map((project) => project.badge)], own.join('\n\n'), approved);
   return {
     wrong: problems(
-      headlineProblem(payload.candidate.title, approved),
+      title !== (approved.candidate.title ?? '') && headlineProblem(title, approved, facts), // the one on their own CV is theirs
       foreignName([...payload.projects.map((p) => p.name), ...payload.awards.map((a) => a.title), ...payload.certifications.map((c) => c.title)], own),
       unknownName([namesOnly(title, post), ...lines], all), droppedCredit(lines, own), figures.wrong, ledNobody(lines, own), claims.wrong, plainSkills(payload.skills ?? [], facts), skills.wrong,
     ),
@@ -571,7 +591,7 @@ export async function buildCv(payload, { json, html, pdf }, most = pagesOf(), vo
     const own = [...historyLines(known), ...(approved ? plainLines(approved) : [])];
     const { invented, unsupportedFacts: unproved } = notProven(found, payload, own, approved);
     // Whoever wrote the page: I, or they, by hand. The title of their own CV is theirs already.
-    const fault = approved && payload.candidate.title !== approved.candidate.title && headlineFault(payload.candidate.title, approved);
+    const fault = approved && payload.candidate.title !== approved.candidate.title && headlineFault(payload.candidate.title, approved, known);
     const claimed = [...(fault ? [{ kind: 'headline', value: payload.candidate.title, ...fault }] : []), ...unheldTitles(payload, `${known} ${JSON.stringify(approved)}`, approved?.experience)];
     const unsupportedFacts = [...unproved, ...claimed];
     const facts = { ...found, invented, unsupportedFacts, verdict: claimed.length ? 'block' : invented.length || unsupportedFacts.length || found.forbidden.length ? found.verdict : 'pass' };
@@ -586,7 +606,7 @@ export async function buildCv(payload, { json, html, pdf }, most = pagesOf(), vo
     const voice = voiceTellMessage(voiceIssues(page, `${readFileSync(path.join(getCallbackRoot(), 'cv.md'), 'utf8')}\n${candidateOwnWords(getCallbackRoot())}`), 'the CV');
     if (voice) return failed(voice);
     await script('engine/verify-ats.mjs', html);
-    if (!most) return { polish: null, fill: null, unsure };
+    if (!most) return { polish: null, fill: null, unsure, rows: [] };
     const small = smallerType(was);
     printed = last = await print().catch((err) => {
       if (!small || !/pages; the allowed maximum/.test(outputOf(err))) throw err;
@@ -610,7 +630,7 @@ export async function buildCv(payload, { json, html, pdf }, most = pagesOf(), vo
   }
   // Room is measured at the usual size: how much more could stand on the page. Lines are counted at the size that is printed.
   const polish = [...said(printed, 'Page fill'), ...said(last, 'Line check')].join(' ');
-  return { polish: polish || null, fill, unsure };
+  return { polish: polish || null, fill, unsure, rows: JSON.parse(last.output.match(/^📏 Rows: (.+)$/m)?.[1] ?? '[]') };
 }
 
 export const theirFiles = (root = getCallbackRoot()) => ['cv.md', 'article-digest.md'].map((file) => path.join(root, file)).filter(existsSync);
@@ -689,11 +709,19 @@ export function withAwards(data, awards) {
 export function roomForMore(from, written, fill) {
   let lines = Math.floor(((97 - fill) * LINES.a4) / 100);
   const named = new Set(written.projects.map(nameOf));
+  const told = workLines(written).flatMap(changesIn);
   return fill >= 92 ? [] : from.filter((project) => {
     const takes = 1 + projectLines(project).reduce((sum, line) => sum + Math.ceil(unlinked(line).length / 125), 0);
     const weak = weakIn(written).some(({ what }) => flat(what).includes(nameOf(project).split(':')[0]));
-    return !named.has(nameOf(project)) && !weak && takes <= lines && (lines -= takes) >= 0;
+    return !named.has(nameOf(project)) && !weak && !projectLines(project).flatMap(changesIn).some((one) => told.some((other) => sameChange(one, other))) && takes <= lines && (lines -= takes) >= 0;
   });
+}
+const workLines = (page) => [...page.experience.flatMap((job) => job.bullets), ...page.projects.flatMap(projectLines)];
+/** The same change on two lines of a page is one of them too many. What to change, or null. @param {string[]} lines @param {Set<string>} [theirs] lines I did not write: two of those may repeat each other */
+export function saidTwice(lines, theirs = new Set()) {
+  const told = lines.map((line) => ({ line, changes: changesIn(line) }));
+  const pairs = told.flatMap((one, i) => told.slice(i + 1).filter((other) => !(theirs.has(one.line) && theirs.has(other.line)) && one.changes.some((a) => other.changes.some((b) => sameChange(a, b)))).map((other) => [one.line, other.line]));
+  return pairs.length ? `One result stands there twice: ${pairs.map((some) => some.map((line) => `"${line}"`).join(' and ')).join('; ')}. Say it once, where it proves most, and use the room for something else.` : null;
 }
 /** Three lines that open with "Built" read as one list, and nobody can tell them apart. What to change on such a page, or null. @param {string[]} lines the bullets of its jobs */
 export function sameOpening(lines) {
@@ -709,6 +737,9 @@ export const workLeft = ({ polish, fill }, more) => {
   const asked = more && (fill > 100 || fill < HALF_EMPTY || (fill < FULL && fill + (more * 200) / LINES.a4 >= FULL)) ? polish : polish?.replace(/Page fill:.*?(?=Line check|$)/s, '');
   return asked && !/^(?:\s*Line check: (?:(?!Line check).)* ends on a line holding only a word or two)*\s*$/s.test(asked) ? asked : null;
 };
+
+/** What they want kept, in every line I write for them. */
+export const writerRules = () => `${mayHaveLeft()}${hidePrivatePay(`${houseRules()}\n\n${profileSections(['Claims To Keep Out', 'Your Adaptive Framing'])}`)}${neverSay()}`;
 
 /** The lines on their CVs, of applications not sent yet, that wait for "Is this true of you?", checked once more. A later version of me can prove one, or something they told me since. Without Claude. */
 export async function checkMarksAgain(root = getCallbackRoot()) {
@@ -730,6 +761,25 @@ export async function checkMarksAgain(root = getCallbackRoot()) {
 }
 
 /**
+ * A checked page with the best of the other ways to say its lines. One is kept when the page passes every check with it, leaves them nothing more to look at, and prints it with less white.
+ * All at once first, because each try prints the page.
+ * @param {object} page @param {{ line: string, ways: string[] }[]} lines @param {(data: object) => Promise<object>} judge
+ */
+export async function withFuller(page, lines, judge, theirs) {
+  const doubts = (one) => new Set([...one.fresh, ...one.unsure]).size;
+  const white = (one, line) => { const row = printed(one.rows, line); return row ? 1 - row.last : 1; };
+  const good = (now, before, swaps) => !now.wrong && doubts(now) <= doubts(before) && (!saidTwice(workLines(now.data), theirs) || saidTwice(workLines(before.data), theirs)) && !overTwoLines(now.polish, now.data).some((line) => swaps.some(({ by }) => by === line))
+    && swaps.every(({ line, by }) => !loose(printed(now.rows, by)) || white(now, by) < white(before, line));
+  const put = async (before, swaps) => { const now = await judge(swaps.reduce((data, { line, by }) => swapLine(data, line, by), before.data)); return good(now, before, swaps) ? now : null; };
+  const first = lines.filter(({ ways }) => ways.length).map(({ line, ways }) => ({ line, by: ways[0] }));
+  const all = first.length > 1 && await put(page, first);
+  if (all) return all;
+  let best = page;
+  for (const { line, ways } of lines) for (const by of ways) { const now = await put(best, [{ line, by }]); if (now) { best = now; break; } }
+  return best;
+}
+
+/**
  * @param {{ number: string, job: object, post: string, evaluation: object, step?: (text: string) => void, wish?: string, asked?: string | null, byThem?: boolean, now?: object, asks?: { need: string, line: string | null }[], stillWanted?: () => boolean, ask?: typeof askClaude }} input
  * `asked`: the part of `wish` in their own words, without what they told me beside the page. `was`: the file of the page `now`.
  * @returns the new CV's files, or null when `stillWanted` says the user changed theirs in the meantime
@@ -744,6 +794,7 @@ export async function writeCv({ number, job, post, evaluation, step = () => {}, 
   const pages = pagesOf();
   const known = knownOf();
   const facts = theirWords(known);
+  const rules = writerRules();
   const { cv_plan, needs, keywords, level_plan } = evaluation;
   mkdirSync(path.join(getCallbackRoot(), 'output'), { recursive: true });
   await canDraw();
@@ -764,7 +815,7 @@ export async function writeCv({ number, job, post, evaluation, step = () => {}, 
     const secret = leakedPay(JSON.stringify(payload), privatePay());
     const { wrong: claims, fresh } = unproven(payload, approved, facts, post);
     const plea = byThem && wantsPermit(asked) ? null : [data.headline, data.summary, ...data.experience.flatMap((job) => job.bullets), ...data.projects.flatMap(projectLines)].find((line) => !theirOwn.has(line) && ownPermit(line));
-    const refused = problems(loose, secret, claims, yearsOfTools(data.headline, approved, facts), deniedClaim(payload, fresh), lostJobs(payload, approved), plea && `"${plea}" is about their own permit. When an employer hears of that is theirs to decide, so leave it out, and out of \`left_out\`. A line about work they did opens with the verb of that work.`);
+    const refused = problems(loose, secret, claims, yearsOfTools(data.headline, approved, facts), data.headline !== now?.candidate?.title && longHeadline(data.headline, approved), deniedClaim(payload, fresh), lostJobs(payload, approved), plea && `"${plea}" is about their own permit. When an employer hears of that is theirs to decide, so leave it out, and out of \`left_out\`. A line about work they did opens with the verb of that work.`);
     // Both, whatever the first one says: a fault that is only named on the next try costs a try.
     const result = await buildCv(payload, draft, pages, '', was);
     return { ...result, wrong: problems(refused, result.wrong), data, payload, fresh, words: [...new Set([...(refused ? refusedWords(refused) : []), ...(result.wrong ? refusedWords(result.wrong, result.facts) : [])])] };
@@ -773,7 +824,7 @@ export async function writeCv({ number, job, post, evaluation, step = () => {}, 
     await ask({
       task: 'write', schema: cvSchema(approved, asks.map(({ need }) => need), wish, byThem || Boolean(now?.summary) || changesWork(approved, job.title), now?.projects?.some(({ bullets }) => bullets?.length) || undefined), retries: TRIES - 1,
       system: [readFileSync(path.join(HERE, 'prompts', 'write-cv.md'), 'utf8'), `<design_rules>\n${designRules()}\n</design_rules>`,
-        `<their_rules>\n${mayHaveLeft()}${hidePrivatePay(`${houseRules()}\n\n${profileSections(['Claims To Keep Out', 'Your Adaptive Framing'])}`)}${neverSay()}\n</their_rules>`,
+        `<their_rules>\n${rules}\n</their_rules>`,
         `<their_history>\n${known}\n</their_history>`, `<approved_cv>\n${JSON.stringify(approved)}\n</approved_cv>`].join('\n\n'),
       prompt: `<post>\n${post}\n</post>\n\n<evaluation>\n${JSON.stringify({ cv_plan, needs, keywords, level_plan })}\n</evaluation>${now ? `\n\n<cv_now>\n${JSON.stringify(now)}\n</cv_now>` : ''}\n\nWrite the CV for ${job.title} at ${whoHires(job.company)}.\n\n${pages > 1 ? `${TWO_PAGES}\n\nThe two pages have` : 'The page has'} room for ${room} printed lines of bullets, projects, skill rows, awards and certificates together. A bullet or a project of up to 130 characters is one line and a longer one is two. Every other row is one. Add them up row by row in your thinking before you answer: over ${room} the page runs over and is sent back, and under ${Math.round(room * 0.85)} it has room that strong proof for this job should fill, when their history has any left. A bullet over ${THIRD_LINE} characters prints on three lines and is sent back, so write ${BULLET} or fewer.${!wish ? '' : byThem ? `\n\nThe engineer asked for this change: ${wish}${now ? '\nStart from <cv_now>, which holds their own edits. Change only what they asked for.' : ''}` : `\n\n${wish}\nThe engineer has seen none of this, so \`left_out\` and \`not_done\` never say that they asked for it.${now ? '\nStart from <cv_now>. Change only what a doubt is about, and keep the first bullet of each job first unless a doubt names it.' : ''}`}`,
       check: async (data, attempt) => {
@@ -809,7 +860,8 @@ export async function writeCv({ number, job, post, evaluation, step = () => {}, 
           return { ...page, projects: [...page.projects, ...more], left_out: page.left_out.filter(({ what }) => !back.has(flat(what.split(':')[0]))) };
         });
         built = { ...result, fresh: [...new Set([...result.fresh, ...result.unsure])] };
-        const polish = [workLeft(result, toldOfRoom ? 0 : result.data.left_out.filter((one) => one.for_room).length || Number(result.fill > 100)), sameOpening([...result.data.experience, ...result.data.projects].flatMap((one) => one.bullets ?? []).filter((line) => !theirOwn.has(line)))].filter(Boolean).join(' ');
+        const polish = [workLeft(result, toldOfRoom ? 0 : result.data.left_out.filter((one) => one.for_room).length || Number(result.fill > 100)), sameOpening([...result.data.experience, ...result.data.projects].flatMap((one) => one.bullets ?? []).filter((line) => !theirOwn.has(line))),
+          saidTwice(workLines(result.data), theirOwn)].filter(Boolean).join(' ');
         toldOfRoom ||= /Page fill:/.test(result.polish ?? '');
         return polish && attempt < TRIES_FOR_POLISH - 1 ? `the page needs a little work: ${polish}` : null;
       },
@@ -818,6 +870,22 @@ export async function writeCv({ number, job, post, evaluation, step = () => {}, 
       if (!built) throw stop && err.fix ? theirs(stop) : err;
       await buildCv(built.payload, draft, pages, '', was);
     });
+    if (!stillWanted()) return null;
+    // One more look at the lines that leave white behind them. The page is good without it, so nothing that goes wrong here stops it.
+    const [rowOf, hasRoom] = [(line) => printed(built.rows, line), built.fill < FULL];
+    const early = worthMore(workLines(built.data).filter((line) => !theirOwn.has(line)), rowOf, hasRoom);
+    if (early.length) {
+      step('Giving each line its full row');
+      const [good, files] = [built, [draft.json, draft.html, draft.pdf].map((file) => [file, readFileSync(file)])]; // each try writes over them
+      try {
+        const ways = await otherWays(early.map((line) => ({ line, want: fuller(line, rowOf(line), hasRoom) })), { page: good.payload, post, known, rules, ask });
+        const next = await withFuller(good, early.map((line, i) => ({ line, ways: ways[i] ?? [] })), judge, theirOwn);
+        if (next !== good && !(await buildCv(next.payload, draft, pages, '', was)).wrong) built = { ...next, fresh: [...new Set([...next.fresh, ...next.unsure])] };
+      } catch (err) {
+        console.error(err);
+      }
+      if (built === good) for (const [file, was] of files) writeFileSync(file, was);
+    }
     if (!stillWanted()) return null;
     const files = cvFiles(number, job.company, approved.candidate.name);
     await publishCv(draft, files, { format: approved.page_format });

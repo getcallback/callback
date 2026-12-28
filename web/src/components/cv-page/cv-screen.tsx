@@ -13,17 +13,19 @@ import { StillOld } from "@/components/you/still-old";
 import { cn } from "@/lib/cn";
 import { useDraft } from "@/lib/use-draft";
 import { useMac } from "@/lib/use-mac";
-import { getAt, linesOf, withEdits } from "@/lib/cv-page/edits.mjs";
+import { getAt, lineSaying, linesOf, setAt, withEdits } from "@/lib/cv-page/edits.mjs";
 import { openKept } from "@/lib/cv-page/kept.mjs";
 import { paperText, plain } from "@/lib/cv-page/paper.mjs";
-import type { Cv, CvFile, LeftOut, Problem, Stays } from "@/lib/cv-page/types";
+import type { Check, Cv, CvFile, LeftOut, Problem, Row, Stays } from "@/lib/cv-page/types";
+import type { Kit } from "@/lib/agent/types";
 import type { Old } from "@/lib/you/types";
 import { Copy } from "@/components/applications/words";
 import { unnamed } from "@/lib/applications.mjs";
-import { Paper, type ChangedBy } from "./paper";
+import { BareLines, LinePanel } from "./line-panel";
+import { Paper, type ChangedBy, type Pick } from "./paper";
 import { SidePanel } from "./side-panel";
 
-type ForJob = { n: string; jobId: string; company: string; title: string; asks: { need: string; line: string | null }[]; leftOut: LeftOut[]; /** What on it they said is not true. */ untrue: string[] };
+type ForJob = { n: string; jobId: string; company: string; title: string; asks: { need: string; line: string | null }[]; leftOut: LeftOut[]; /** What on it they said is not true. */ untrue: string[]; /** What I put on it in new words. */ checks: Check[]; told: NonNullable<Kit["cv"]>["told"] };
 
 type State = { cv: Cv; past: Cv[]; future: Cv[]; by: ChangedBy; last: { path: string; at: number } | null };
 type Action = { type: "change"; cv: Cv; path: string | null; at: number } | { type: "undo" } | { type: "redo" };
@@ -61,8 +63,12 @@ export function CvScreen({ file, job }: { file: CvFile; job: ForJob | null }) {
   const [aside, setOlder] = useState<Cv[]>([]);
   const older = useMemo(() => aside.filter((one) => one !== cv), [aside, cv]); // Undo can put one back on the page
   const notice = said ?? (older.length ? "outdated" : null);
-  const [picked, setPicked] = useState<{ need: string | null; path: string | null }>({ need: null, path: null });
+  const [picked, setPicked] = useState<Pick>({ need: null, path: null });
   const [fresh, setFresh] = useState<Set<string> | null>(null);
+  const [at, setAtLine] = useState<{ path: string; row: Row } | null>(null);
+  const onLine = useCallback((path: string, row: Row) => setAtLine({ path, row }), []);
+  const checks = useMemo(() => (job?.checks ?? []).flatMap((check) => { const path = lineSaying(cv, check.line); return path && plain(getAt(cv, path) as string) === plain(check.line) ? [{ ...check, path }] : []; }), [job?.checks, cv]);
+  const checkPaths = useMemo(() => checks.map(({ path }) => path), [checks]);
   const dirty = cv !== saved.cv;
   const [news, setNews] = useDraft("whats-new");
 
@@ -254,13 +260,15 @@ export function CvScreen({ file, job }: { file: CvFile; job: ForJob | null }) {
           )}
         </div>
       )}
-      <div className={cn("min-h-0 flex-1 border-t border-line lg:grid", job && "lg:grid-cols-aside")}>
-        <Paper cv={cv} main={!job} pages={pages} by={state.by} css={file.css} larger={file.larger} smaller={file.smaller} shown={picked.path} fresh={fresh} onChange={change} onUndo={undo} onRedo={redo} canUndo={state.past.length > 0} canRedo={state.future.length > 0} onSave={askSave} save={saveButton("sm")} />
-        {job && (
-          <aside aria-label="About this CV" className="min-h-0 border-line pb-10 max-lg:border-t lg:overflow-y-auto lg:border-l">
-            <SidePanel cv={cv} dirty={dirty} jobId={job.jobId} company={job.company} asks={job.asks} leftOut={job.leftOut} picked={picked.need} onPick={(need, path) => setPicked({ need, path })} onChange={(next, item) => { change(next); setPicked({ need: null, path: item }); }} />
-          </aside>
-        )}
+      <div className="min-h-0 flex-1 border-t border-line lg:grid lg:grid-cols-aside">
+        <Paper cv={cv} main={!job} pages={pages} by={state.by} css={file.css} larger={file.larger} smaller={file.smaller} pick={picked} checks={checkPaths} onLine={onLine} fresh={fresh} onChange={change} onUndo={undo} onRedo={redo} canUndo={state.past.length > 0} canRedo={state.future.length > 0} onSave={askSave} save={saveButton("sm")} />
+        <aside aria-label="About this CV" className="min-h-0 border-line pb-10 max-lg:border-t lg:overflow-y-auto lg:border-l">
+          <LinePanel n={job?.n ?? null} cv={cv} at={at} check={checks.find(({ path }) => path === at?.path) ?? null} onUse={(path, text) => change(setAt(cv, path, text))} onBack={(path) => setPicked({ need: null, path, enter: true })} />
+          {!job && <BareLines cv={cv} onPick={(path) => setPicked({ need: null, path })} />}
+          {job && (
+            <SidePanel n={job.n} told={job.told} cv={cv} dirty={dirty} jobId={job.jobId} company={job.company} asks={job.asks} leftOut={job.leftOut} picked={picked.need} onPick={(need, path) => setPicked({ need, path })} onChange={(next, item) => { change(next); setPicked({ need: null, path: item }); }} />
+          )}
+        </aside>
       </div>
     </div>
   );

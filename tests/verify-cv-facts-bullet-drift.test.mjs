@@ -42,6 +42,11 @@ for (const [bullet, word] of [
     claims.length === 1 && claims[0].kind === 'drift' && claims[0].added.includes(word), claims);
 }
 
+// "Made it one" is a change to a thing. "Made the page" claims that they made it.
+const MENU_SOURCE = '- Cut the wait for the menu page: found one query for each row, changed it to one and added an index\n';
+const menu = (words) => bulletDriftClaims(ul(`Cut the wait for the menu page: found one query for each row, ${words} and added an index`), MENU_SOURCE).some((claim) => claim.blocking && claim.added.includes('made'));
+check('"made it one" only asks, and "made the menu page" is blocked', !menu('made it one') && menu('made the menu page'), [menu('made it one'), menu('made the menu page')]);
+
 // "Learning" here is part of a name, not a verb.
 const LMS_SOURCE = '- Took ownership of the failing outsourced migration to ASP.NET, diagnosed and resolved critical issues, stabilized the platform, and successfully delivered the upgraded system.\n';
 const lms = bulletDriftClaims(ul('<strong>Learning Management System (LMS) migration,</strong> took ownership of the failing outsourced migration to ASP.NET, diagnosed and resolved critical issues, stabilized the platform and delivered the upgraded system.'), LMS_SOURCE);

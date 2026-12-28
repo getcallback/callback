@@ -63,13 +63,14 @@ async function one(who) {
   const counted = (what) => {
     const tries = [];
     let last = Date.now();
-    const ask = (request) => askClaude({ ...request, ...(process.env.ONE_DRAFT && { retries: 0 }), check: async (data, attempt) => {
+    // What it asks for single lines after the page has passed is no try at the page.
+    const ask = (request) => (request.schema.properties.lines ? askClaude(request) : askClaude({ ...request, ...(process.env.ONE_DRAFT && { retries: 0 }), check: async (data, attempt) => {
       const wrong = await request.check(data, attempt);
       tries.push({ seconds: Math.round((Date.now() - last) / 1000), wrong });
       keep(`${what}.try${tries.length}.json`, { wrong, data });
       last = Date.now();
       return wrong;
-    } });
+    } }));
     return { ask, tries, drafts: () => tries.length };
   };
   // The try that went out is the last one. A draft that passed here and was still asked for again was turned away by claude.mjs, for a word it could not write in full.

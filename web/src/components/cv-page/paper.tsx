@@ -7,7 +7,7 @@ import { cn } from "@/lib/cn";
 import { addAfter, getAt, joinWithPrevious, linesOf, moveItem, placeOf, removeItem, setAt, splitBullet } from "@/lib/cv-page/edits.mjs";
 import { SHEETS, paperHtml, plain, runsOf, toHtml, toMarkdown, toggleBold } from "@/lib/cv-page/paper.mjs";
 import { onOneRow, spread, withBars } from "@/lib/cv-page/one-row.mjs";
-import type { Cv, CvFile } from "@/lib/cv-page/types";
+import type { Cv, CvFile, Row } from "@/lib/cv-page/types";
 import { useMac } from "@/lib/use-mac";
 import { useRouter } from "@/lib/use-router";
 
@@ -28,7 +28,9 @@ body { position: relative; width: var(--sheet); padding: var(--page-margin); ove
 [data-fact] { cursor: default; }
 [data-to] { cursor: pointer; }
 [data-fact]:focus-visible { outline: 2px solid #0f5f47; outline-offset: 1px; }
+[data-here]:not(:focus) { background: rgb(15 95 71 / 0.09); box-shadow: -3px 0 0 rgb(15 95 71 / 0.09), 3px 0 0 rgb(15 95 71 / 0.09); }
 [data-new] { background: rgb(15 95 71 / 0.16); }
+[data-check] { text-decoration: underline dotted #9a5b00; text-underline-offset: 3px; }
 ::selection { background: #cfe6db; color: #0c2b20; }`;
 
 const HINTS: [RegExp, string][] = [[/bullets/, "What you did, how, and what it changed"], [/context/, "What the company does"], [/projects.*name/, "Project: what it is"], [/projects/, "What it does, and the proof it works"], [/title/, "What you do, in one line"], [/org/, "Where"], [/category/, "Kind of skill"], [/items/, "Skill | Skill | Skill"]];
@@ -112,14 +114,22 @@ function select(el: HTMLElement, start: number, end = start) {
   selection?.addRange(range);
 }
 
-export function Paper({ cv, main, pages, by, css, larger, smaller, shown, onChange, onUndo, onRedo, canUndo, canRedo, onSave, save, fresh }: {
+/** What they chose beside the page. Each choice is a new one, also of the same line. `enter`: the caret goes there too. */
+export type Pick = { need: string | null; path: string | null; enter?: boolean };
+
+export function Paper({ cv, main, pages, by, css, larger, smaller, pick, checks, onLine, onChange, onUndo, onRedo, canUndo, canRedo, onSave, save, fresh }: {
   /** The CV all the others start from: longer than a page is fine there. */
   main: boolean;
   /** The most pages it may take. They are drawn as one sheet, with a line where the next one starts. */
   pages: number;
-  cv: Cv; by: ChangedBy; css: string; larger: CvFile["larger"]; smaller: CvFile["smaller"]; shown: string | null; fresh: Set<string> | null;
+  cv: Cv; by: ChangedBy; css: string; larger: CvFile["larger"]; smaller: CvFile["smaller"]; pick: Pick; fresh: Set<string> | null;
+  /** The lines I put there in new words, for them to look at. */
+  checks: string[];
+  /** The line they are in, and how it is printed. */
+  onLine: (path: string, row: Row) => void;
   onChange: (cv: Cv, typedIn: string | null) => void; onUndo: () => void; onRedo: () => void; canUndo: boolean; canRedo: boolean; onSave: () => void; /** The button, where the head of the page scrolls away with it. */ save: React.ReactNode;
 }) {
+  const shown = pick.path;
   const frame = useRef<HTMLIFrameElement>(null);
   const desk = useRef<HTMLDivElement>(null);
   const [doc, setDoc] = useState<Document | null>(null);
@@ -244,11 +254,25 @@ export function Paper({ cv, main, pages, by, css, larger, smaller, shown, onChan
   }, [doc, measure]);
   useEffect(() => {
     if (!doc) return;
-    for (const el of doc.querySelectorAll<HTMLElement>("[data-path]")) el.toggleAttribute("data-new", Boolean(fresh?.has(el.dataset.path!)));
-  }, [doc, fresh, cv]);
+    for (const el of doc.querySelectorAll<HTMLElement>("[data-path]")) {
+      el.toggleAttribute("data-new", Boolean(fresh?.has(el.dataset.path!)));
+      el.toggleAttribute("data-check", checks.includes(el.dataset.path!));
+      el.toggleAttribute("data-here", el.dataset.path === active); // the line that "This line" is about, also while they press something beside the page
+    }
+  }, [doc, fresh, checks, active, cv]);
   useEffect(() => {
+    if (shown && doc && lineAt(shown)) setActive(shown);
+    if (pick.enter && shown && lineAt(shown)) return select(lineAt(shown)!, 0);
     if (shown && doc) (lineAt(shown) ?? itemAt(shown))?.scrollIntoView({ block: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
-  }, [doc, shown]); // Only when the pick changes, not on every edit after it.
+  }, [doc, pick]); // Only when the pick changes, not on every edit after it.
+
+  const tellLine = useEffectEvent(() => {
+    const el = active ? lineAt(active) : null;
+    const rows = el ? textLines(el) : [];
+    const last = rows.at(-1);
+    if (el && last) onLine(active!, { rows: rows.length, last: (last.right - last.left) / el.getBoundingClientRect().width });
+  });
+  useEffect(() => tellLine(), [active, fit]);
 
   /** Show a new CV and put the caret in one of its lines. */
   const commit = (next: Cv, path?: string, start = 0, end = start) => {
@@ -381,7 +405,7 @@ export function Paper({ cv, main, pages, by, css, larger, smaller, shown, onChan
       if (to && event.key === "Enter") { done(); router.push(to); }
       return;
     }
-    if (event.key === "Escape") return el.blur();
+    if (event.key === "Escape") return (document.querySelector<HTMLElement>("#this-line button") ?? { focus: () => el.blur() }).focus(); // Tab takes fifty steps from here to there
     if (event.key === "Enter") { done(); return enter(el); }
     const caret = caretIn(el);
     if (!caret || command || event.altKey) return;
@@ -450,6 +474,13 @@ export function Paper({ cv, main, pages, by, css, larger, smaller, shown, onChan
     setDrag({ item, to, y: to > at ? edge.top + edge.height : edge.top });
   };
 
+  /** The next of the lines I put there in new words. */
+  const toCheck = () => {
+    const next = checks[(checks.indexOf(active ?? "") + 1) % checks.length];
+    setActive(next);
+    lineAt(next)?.scrollIntoView({ block: "center" });
+  };
+
   const item = active ? itemOf(lineAt(active) ?? itemAt(active)) : null;
   const place = item ? placeOf(item) : null;
   const count = place ? (getAt(cv, place.list) as unknown[] | undefined)?.length ?? 0 : 0;
@@ -471,6 +502,7 @@ export function Paper({ cv, main, pages, by, css, larger, smaller, shown, onChan
           <span className={cn("inline-flex items-center gap-2", fit?.over && !main ? "font-semibold text-problem" : "text-ink")}>{Boolean(fit?.over) && !main && <TriangleAlert aria-hidden className="size-4" />}<span>{fits}</span></span>
           {fit && !fit.over && fit.fill < 90 && fit.room > 0 && <span className="text-quiet">Room for about {lineWord(fit.room)} more</span>}
           {fit && !fit.over && !main && fit.fill > 100 && fit.fill < 135 && <span className="text-careful">Take out {lineWord(fit.past)} and it is one page, or add more to the second</span>}
+          {checks.length > 0 && <button type="button" onClick={() => toCheck()} className="link">{checks.length === 1 ? "1 line to check" : `${checks.length} lines to check`}</button>}
           {fit && fit.long.length > 0 && <span className="text-careful">{fit.long.length === 1 ? "1 line is" : `${fit.long.length} lines are`} too long</span>}
         </p>
         <span role="status" className="sr-only">{fits}</span>
@@ -482,7 +514,11 @@ export function Paper({ cv, main, pages, by, css, larger, smaller, shown, onChan
         </div>
       </div>
       {/* Outside of what scrolls sideways, or it goes away with the page. */}
-      <div className="bg-canvas px-5 pt-2 sm:hidden"><button type="button" onClick={() => setZoomed(!zoomed)} className="flex min-h-11 items-center link text-sm">{zoomed ? "Fit the page to the screen" : "Zoom in to edit"}</button></div>
+      <div className="bg-canvas px-5 pt-2 lg:hidden"><div className="flex min-h-11 gap-x-6 text-sm">
+        <button type="button" onClick={() => setZoomed(!zoomed)} className="flex min-h-11 items-center link sm:hidden">{zoomed ? "Fit the page to the screen" : "Zoom in to edit"}</button>
+        {/* What I say about a line stands under the page here. */}
+        {active && <a href="#this-line" className="flex min-h-11 items-center link">Say this line better</a>}
+      </div></div>
       <div data-desk role="region" aria-label="Your CV" tabIndex={0} className="min-h-0 flex-1 overflow-auto bg-canvas px-3 py-4 md:px-5 md:py-6">
         <div ref={desk} className="relative">
           {/* Its room is kept until I know how wide the sheet can be, so nothing beside it or under it moves. */}

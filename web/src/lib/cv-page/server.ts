@@ -8,9 +8,10 @@ import { agent, engine, habits, kits, questions, readApplications } from "@/lib/
 import { inRoot, moreOnCvs, printAgain, readOwn, sponsor } from "@/lib/you/server";
 import { historyOf, namedIn } from "./left-out.mjs";
 import { getAt, linesOf as pageLines, projectLines, tidy, withEdits } from "./edits.mjs";
+import { plain } from "./paper.mjs";
 import { inWords } from "./problems.mjs";
 import { rightAt, saidBefore } from "./your-word.mjs";
-import type { Cv, CvFile, LeftOut, Problem, Stays } from "./types";
+import type { Cv, CvFile, LeftOut, Problem, Row, Stays, Way } from "./types";
 
 type Files = { json: string; html: string; pdf: string };
 type CvModule = {
@@ -87,6 +88,24 @@ export async function withSources(notes: { what: string; why: string }[], cv: Cv
     const extras = namedIn(note.what, history);
     return extras.length > 1 ? extras.map((extra) => ({ what: extra.text, why: note.why, extra })) : [{ ...note, extra: extras[0] ?? null }];
   }).filter(({ what }) => !ownPermit(what)); // what they said of their own permit is in no "Put it on the page"
+}
+
+export const HOW = ["stronger", "shorter", "other"] as const;
+export type How = (typeof HOW)[number];
+/** Other ways to say one line of the page on their screen. `told`: what they add about that work. It goes into their history first. */
+export async function sayLine(n: string | null, sent: Cv, typed: string, how: How, row: Row, told: string): Promise<Way[] | null> {
+  const files = await filesOf(n);
+  const stored = files && await readNow(n, files.json);
+  if (!stored?.cv) return null;
+  const project = sent.projects?.find((one) => projectLines(one).includes(typed)); // its line does not say which project it is about
+  const line = tidy(typed); // as it stands on the page that is checked
+  if (told) await (await questions()).tellOfLine({ line: project ? `${plain(project.name)}: ${line}` : line, of: plain(project?.name ?? sent.experience.find((job) => job.bullets.includes(typed))?.company ?? line), words: told }, callbackRoot());
+  const base = await approved();
+  const page = withEdits(stored.cv, sent, [stored.cv, ...(base ? [base] : [])]);
+  const job = n === null ? null : (await kits()).loadKit(n, callbackRoot());
+  const { loadPost } = await agent<{ loadPost(id: string, root: string): string | null }>("job-reads");
+  const { waysToSay } = await agent<{ waysToSay(input: { page: Cv; line: string; how: How; row: Row; post: string }): Promise<Way[]> }>("say-line");
+  return waysToSay({ page, line, how, row, post: (job && loadPost(job.job_id, callbackRoot())) || "" });
 }
 
 /** The lines a person rewrites on a CV: its summary, its bullets and what each project was. */

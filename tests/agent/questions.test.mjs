@@ -14,7 +14,7 @@ const { loadKit, saveKit } = await import('../../agent/kits.mjs');
 const { localToday } = await import('../../engine/lib/local-today.mjs');
 const { idOf, keepAsk } = await import('../../agent/network.mjs');
 const { history, houseRules, profileSections, readProfile } = await import('../../agent/person.mjs');
-const { answerQuestion, choose, dayNamed, openQuestions, putRight, questionsNow, studyQuestion, takeBack, told, toldOnForm } = await import('../../agent/questions.mjs');
+const { answerQuestion, choose, dayNamed, linesToAsk, openQuestions, putRight, questionsNow, studyQuestion, takeBack, told, toldOnForm } = await import('../../agent/questions.mjs');
 const { bringBack, setStatus } = await import('../../agent/status.mjs');
 const { permitDay } = await import('../../agent/sponsor.mjs');
 const { startFields } = await import('../../web/src/lib/you/notes.mjs');
@@ -268,6 +268,12 @@ test('every kind of question can be answered and taken back, and changes the rea
     mkdirSync(path.join(root, 'output'), { recursive: true });
     writeFileSync(path.join(root, 'output', 'line.json'), JSON.stringify({ experience: [{ bullets: ['Ran the migration to two regions.'] }] }));
     saveKit(ready.n, { cv: { ...cv, json: 'output/line.json', new_wording: ['Ran the migration to two regions.'] } }, root);
+    // The CV page can ask before Today did, and only while the CV is not sent.
+    const beside = linesToAsk(ready, root);
+    assert.deepEqual([beside.map(({ line }) => line), linesToAsk({ ...ready, stage: 'applied' }, root)], [['Ran the migration to two regions.'], []]);
+    await answerQuestion(beside[0].id, { value: 'yes' }, root);
+    assert.deepEqual(linesToAsk(ready, root), []);
+    await takeBack(beside[0].id, root);
     const q = await show('line:');
     await answerQuestion(q.id, { value: 'yes' }, root);
     assert.match(history(root), /- Ran the migration to two regions\./);

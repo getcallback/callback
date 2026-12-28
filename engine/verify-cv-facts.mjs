@@ -2016,7 +2016,8 @@ function predicateWords(statement) {
     if (opensWithDefinedTerm(clause)) return;
     // The first word may also describe the work ("Scalable ETL pipeline built in Python"). Then it only warns.
     if (index === 0) words.push({ word: first, certain: isVerbal(first) || /ing$/u.test(first) || takesObject(first, next) });
-    else if (isVerbal(first)) words.push({ word: first, certain: takesObject(first, next) });
+    // "found one query for each row, made it one" says what changed, and claims nothing they made.
+    else if (isVerbal(first)) words.push({ word: first, certain: takesObject(first, next) && !(first === 'made' && /^(?:it|them)$/.test(next)) });
   });
   return words;
 }

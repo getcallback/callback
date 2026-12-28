@@ -120,6 +120,8 @@ type QuestionsModule = {
   leaveOut(lines: string[], root: string): Promise<void>;
   toldOnForm(said: { question: string; options?: string[]; company: string; answer: string }, root: string): void;
   tellOnCv(said: { n: string; need: string | null; doubt: string | null; words: string }, root: string): Promise<Question>;
+  tellOfLine(said: { line: string; of: string; words: string }, root: string): Promise<Question>;
+  linesToAsk(application: Application, root: string): { line: string; id: string }[];
   putRight(line: { start: string; was: string; now: string }, root: string): Promise<unknown>;
   told(root: string): Told;
 };
