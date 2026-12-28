@@ -26,6 +26,8 @@ export const alertWork = (id: string, from: string[] = []) => ["alert", id, from
 
 /** The words they pasted for each alert, for as long as this window is open: when it was a message to them, they need not paste it twice. */
 export const pastedFor = new Map<string, string>();
+/** The link of the job whose post they want to paste. It is not in the address, because anybody can write an address and send it to them. */
+export const toPaste = { link: "" };
 const keepWords = (id: string) => { const words = pastedFor.get(id); if (words) localStorage.setItem(draftKey("wrote-any"), words); };
 
 /** The alerts they gave me: what came of each job, the newest first and the earlier ones closed. */
@@ -114,7 +116,7 @@ function ToOpen({ job }: { job: AlertJob }) {
       <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-2">
         {link && <a href={link} target="_blank" rel="noreferrer" aria-label={`${site ? `Open it on ${site}` : "Open its link"}: ${nameOf(job)}`} className={out}>{site ? `Open it on ${site}` : "Open its link"} <ArrowUpRight aria-hidden className="size-4" /></a>}
         {careers && <a href={careers} target="_blank" rel="noreferrer" aria-label={`Their careers page: ${job.company}`} className={out}>Their careers page <ArrowUpRight aria-hidden className="size-4" /></a>}
-        <a href={link ? `#add-job=${encodeURIComponent(link)}` : "#add-job"} aria-label={`Paste the post: ${nameOf(job)}`} className={buttonVariants({ size: "sm", variant: "secondary" })}>Paste the post</a>
+        <a href={link ? "#add-job=post" : "#add-job"} onClick={() => { toPaste.link = link ?? ""; }} aria-label={`Paste the post: ${nameOf(job)}`} className={buttonVariants({ size: "sm", variant: "secondary" })}>Paste the post</a>
       </div>
     </li>
   );

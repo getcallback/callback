@@ -15,12 +15,12 @@ import { cn } from "@/lib/cn";
 import { readPasted, shortName } from "@/lib/pasted.mjs";
 import { draftKey, useDraft } from "@/lib/use-draft";
 import { markOpened } from "./use-opened";
-import { alertWork, pastedFor } from "./alerts-screen";
+import { alertWork, pastedFor, toPaste } from "./alerts-screen";
 import { askAgent, dropWork, useWorkItem } from "./use-work";
 
 const OPENS = "#add-job";
 
-/** Opens wherever a link to #add-job is pressed, on any screen. With a link after it (#add-job=https...), it asks for the text of that post. `newHere`: they have not given me their CV, and how well a job fits comes from that. */
+/** Opens wherever a link to #add-job is pressed, on any screen. As #add-job=post it asks for the text of the post in `toPaste`. `newHere`: they have not given me their CV, and how well a job fits comes from that. */
 export function AddJob({ newHere }: { newHere: boolean }) {
   const router = useRouter();
   const dialog = useRef<HTMLDialogElement>(null);
@@ -40,10 +40,10 @@ export function AddJob({ newHere }: { newHere: boolean }) {
 
   useEffect(() => {
     const open = () => {
-      const link = new URLSearchParams(location.hash.slice(1)).get(OPENS.slice(1));
-      if (link === null) return dialog.current?.close(); // they pressed Back
+      if (!location.hash.startsWith(OPENS)) return dialog.current?.close(); // they pressed Back
       if (dialog.current?.open) return;
-      if (/^https?:\/\//.test(link)) {
+      const { link } = toPaste;
+      if (link && location.hash !== OPENS) {
         setGiven(link);
         setAsked(null);
         setProblem(null);
