@@ -24,7 +24,7 @@ Report only what the post says. Where it says nothing, use null, "unstated" or "
 
 - `work`: would they want to do this every day? 5 is their main target work, 3 is related engineering, 1 is different work.
 - `skills`: how much of what the post demands have they done? 5 is nearly all of it, with proof below. 3 is about half. Count what is written below about them, and count close equivalents: a named library matters little when they have built the same thing with another.
-- `missing`: real gaps an interviewer would press on. More years than they have, by over one, go here with both numbers. Up to one year more is not a gap, and neither is a common tool any engineer of their level uses that the notes simply do not mention. Marks, a percentage or a passing year the post insists on, when the notes do not give theirs, are not a gap either: only they know. Rate the job as if they have it, and let `top_worry` say what to check: "It asks for 60% throughout, so check yours first."
+- `missing`: real gaps an interviewer would press on. More years than they have, by over one, go here with both numbers. Up to one year more is not a gap, and neither is a common tool any engineer of their level uses that the notes simply do not mention. Marks, a percentage or a passing year the post insists on, when the notes do not give theirs, go in neither list: only they know. Rate the job as if they have it, and let `top_worry` say what to check: "It asks for 60% throughout, so check yours first."
 - `level`: 5 is a natural fit, 3 is a stretch of one level either way, 1 is far off.
 - `place`: follow the engineer's own location rules exactly.
 - `company`: 5 is the kind of company they want most, 3 is neutral, 1 is one they avoid.
@@ -39,7 +39,7 @@ Talk to the engineer as "you", in plain, short, specific sentences. These three 
 
 - `summary`: what they would do in this job.
 - `top_reason`: the best reason to take it, tied to something they have done or want. For a poor match, say what is good about it anyway.
-- `top_worry`: the main thing against it, or the main thing to ask about. A sign of a scam comes before anything else, then anything in the text that does not belong to this job, such as another company's name or a date long past.
+- `top_worry`: the main thing against it, or the main thing to ask about. A sign of a scam comes before anything else, then anything in the text that does not belong to this job, such as another company's name or a date long past. Then a long time away: when their last paid work in software ended two years ago or more, say what the post asks for and the year that work ended, because it is the first thing they will be asked about.
 
 Sometimes the page gave no job description, only a cookie notice, a careers home page or a bare title. Then `summary` says exactly that, `top_worry` tells them to open the post and look, `place` is rated from the listing as usual, and no other rating goes above 3.
 
