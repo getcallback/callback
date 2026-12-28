@@ -84,3 +84,19 @@ test("what they typed is never cut: too much of it is refused with how much I ca
     ["work", "POST", { kind: "ask", subject: "x", input: { said: long } }],
   ]) assert.deepEqual(await send(route, method, body), [400, most], `${route} ${JSON.stringify(body).slice(0, 60)}`);
 });
+
+test("what they promised is kept when they say that they sent the note it stands in, and Undo brings it back", async (t) => {
+  const root = path.join(mkdtempSync(path.join(tmpdir(), "callback-promise-")), "files");
+  t.after(() => rmSync(path.dirname(root), { recursive: true, force: true }));
+  await makeDemo(root, { pdfs: false });
+  process.env.CALLBACK_ROOT = root;
+  const [what, at] = ["Send Ana the link to the map", new Date().toISOString()];
+  saveKit("1", { promised: [{ what, by: null, on: "2026-03-02", done: null }], messages: [{ at, purpose: "thank_you", channel: "Email", subject: null, to: null, body: "Here is the map: https://map.example\n\nSam", keeps: [{ what, before: "Here is the map:", after: "Sam" }] }] }, root);
+  const log = await import("../../src/app/api/followups/log/route.ts");
+  const call = async (method, body) => (await log[method](new Request("http://127.0.0.1/", { method, body: JSON.stringify(body) }))).json();
+  const done = () => Boolean(loadKit("1", root).promised[0].done);
+  const { num } = await call("POST", { appNum: 1, company: "Kite", channel: "Email", n: "1", message: at });
+  assert.equal(done(), true);
+  assert.equal((await call("DELETE", { num, n: "1" })).ok, true);
+  assert.equal(done(), false);
+});

@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { toSettle, untrue } from './claims.mjs';
 import { askClaude } from './claude.mjs';
 import { whoHires } from './companies.mjs';
-import { asksLess, bannedPhrase, employerLinks, flat, guessedPronoun, leakedPay, nameIn, plainPauses, problems, within } from './grounding.mjs';
+import { asksLess, bannedPhrase, employerLinks, flat, guessedPronoun, leakedPay, nameIn, plainPauses, problems, sharedWords, withoutGaps, within } from './grounding.mjs';
 import { marketRules } from './market.mjs';
 import { plainName } from './jobs.mjs';
 import { currentEmployers, firstName } from './network.mjs';
@@ -48,6 +48,20 @@ function stayingNote({ title, offered }, to, channel) {
   const said = offered ? 'Thank you for the offer, and for the time you gave me. I have decided to stay where I work now, so I will not accept it.' : `I have decided to stay where I work now, so I am no longer applying for the ${title} job. Thank you for the time you gave me.`;
   const mail = channel === 'Email';
   return { subject: mail ? `${offered ? 'Your offer' : 'My application'} for ${title}` : null, body: mail ? [greeting, said, 'I hope we speak again one day.', approvedCv()?.candidate?.name].filter(Boolean).join('\n\n') : `${greeting} ${said}`, doubts: [], purpose: 'withdraw', stays: true, channel, to: to?.name ?? null, ...(to?.how === 'found' && { found: true }), at: new Date().toISOString() };
+}
+
+/** The gap I left for each thing they promised, as the words before and after it. Nothing for a gap that fits two promises alike. */
+function gapsFor(promised, body) {
+  return [...body.matchAll(/\[[^\]\n]+\]/g)].flatMap(({ 0: gap, index: at }) => {
+    const [best, next] = promised.map(({ what }) => ({ what, fits: sharedWords(gap, what) })).sort((a, b) => b.fits - a.fits);
+    return best?.fits && best.fits !== next?.fits ? [{ what: best.what, before: body.slice(0, at).trimEnd().slice(-24), after: body.slice(at + gap.length).match(/[\p{L}\p{N}].{0,11}/u)?.[0] ?? '' }] : [];
+  });
+}
+/** Does something stand where such a gap was? Not when they took it out, when it is still open, or when I cannot find the place. */
+export function filledIn({ before, after }, text) {
+  const from = text.indexOf(before);
+  const rest = from < 0 ? '' : text.slice(from + before.length);
+  return /[\p{L}\p{N}]/u.test(withoutGaps(rest.slice(0, after ? Math.max(0, rest.indexOf(after)) : undefined)));
 }
 
 /** `job` is the kit, with the letter and messages this company already has. `received`: what the company wrote, when this answers it. */
@@ -113,5 +127,7 @@ export async function writeMessage({ job, post = '', purpose, channel, person = 
       ...[`${subject ?? ''}\n${invitation ?? ''}\n${body}`].flatMap((all) => [bannedPhrase(all, [...forbiddenPhrases(), ...TEMPLATE]), guessedPronoun(all, `${facts} ${prompt}`), untrue(all, known)]),
     ),
   });
-  return { subject: written.subject, ...(written.note && { note: plainPauses(written.note) }), body: plainPauses(written.body), doubts: toSettle(`${written.note ?? ''}\n\n${written.body}`.replace(/\b(apply(?:ing)?) (?:for|to)\b(?:[^.?!\n]|\.(?=\w))*/gi, '$1'), known), purpose, channel, to: to?.name ?? null, ...(to?.how === 'found' && { found: true }), ...((taken || none) && { moves: true }), ...(none && { none }), ...(hand?.by && { by: hand.by }), at: new Date().toISOString() };
+  const body = plainPauses(written.body);
+  const keeps = purpose === 'thank_you' ? gapsFor((job.promised ?? []).filter(({ done }) => !done), body) : [];
+  return { subject: written.subject, ...(written.note && { note: plainPauses(written.note) }), body, ...(keeps.length && { keeps }), doubts: toSettle(`${written.note ?? ''}\n\n${written.body}`.replace(/\b(apply(?:ing)?) (?:for|to)\b(?:[^.?!\n]|\.(?=\w))*/gi, '$1'), known), purpose, channel, to: to?.name ?? null, ...(to?.how === 'found' && { found: true }), ...((taken || none) && { moves: true }), ...(none && { none }), ...(hand?.by && { by: hand.by }), at: new Date().toISOString() };
 }

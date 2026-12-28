@@ -1,5 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
+import { agent } from "@/lib/agent/server";
+import { callbackRoot } from "@/lib/callback";
 import { atomicWrite } from "@/lib/core/safe-write";
 import { parseFollowupId } from "@/lib/followup-id.mjs";
 import { followupsLogPath, withFollowupsWrite, followupsWriteError } from "@/lib/followups-server";
@@ -21,6 +23,16 @@ function cell(v: unknown, max?: number): string {
 
 const TABLE_HEADER = "| num | appNum | date | company | role | channel | contact | notes |\n|---|---|---|---|---|---|---|---|\n";
 
+/** What they promised is kept by the message that has it, and owed again when they take that message back. The line in the log stands whatever comes of this. `n`: the application. */
+async function keepPromises(n: unknown, line: number, message: unknown) {
+  if (typeof n !== "string" || !/^\d{1,6}$/.test(n)) return;
+  try {
+    (await agent<{ wentOut(n: string, line: number, at: string | null, root: string): void }>("reply")).wentOut(n, line, typeof message === "string" ? message : null, callbackRoot());
+  } catch (err) {
+    console.error("What they promised was not marked:", err);
+  }
+}
+
 // One row more in data/follow-ups.md, in the columns that engine/followup-cadence.mjs reads.
 export async function POST(req: Request) {
   const body = await readJsonObject<{
@@ -29,6 +41,8 @@ export async function POST(req: Request) {
     role?: string;
     channel?: string;
     notes?: string;
+    n?: string;
+    message?: string;
   }>(req);
   if (!body) return Response.json({ error: "bad json" }, { status: 400 });
 
@@ -53,7 +67,7 @@ export async function POST(req: Request) {
 
   const file = followupsLogPath();
   try {
-    return await withFollowupsWrite(file, () => {
+    const num = await withFollowupsWrite(file, () => {
       fs.mkdirSync(path.dirname(file), { recursive: true });
       let existing = "";
       if (fs.existsSync(file)) existing = fs.readFileSync(file, "utf8");
@@ -78,8 +92,10 @@ export async function POST(req: Request) {
       if (!hasHeader) out += TABLE_HEADER;
       out += `| ${num} | ${appNum} | ${new Date().toLocaleDateString("en-CA")} | ${company} | ${role} | ${channel} |  | ${notes} |\n`;
       fs.appendFileSync(file, out, "utf8");
-      return Response.json({ ok: true, num });
+      return num;
     });
+    if (body.message) await keepPromises(body.n, num, body.message);
+    return Response.json({ ok: true, num });
   } catch (e) {
     return followupsWriteError(e, "write failed");
   }
@@ -87,7 +103,7 @@ export async function POST(req: Request) {
 
 // Takes one row out again and leaves every other byte as it is. A bullet has no number, so it stays.
 export async function DELETE(req: Request) {
-  const body = await readJsonObject<{ num?: string | number }>(req);
+  const body = await readJsonObject<{ num?: string | number; n?: string }>(req);
   if (!body) return Response.json({ error: "bad json" }, { status: 400 });
   const num = parseFollowupId(body.num);
   if (num === null) return Response.json({ error: "num required" }, { status: 400 });
@@ -95,7 +111,7 @@ export async function DELETE(req: Request) {
   const file = followupsLogPath();
   if (!fs.existsSync(file)) return Response.json({ error: "no follow-up log" }, { status: 404 });
   try {
-    return await withFollowupsWrite(file, () => {
+    const done = await withFollowupsWrite(file, () => {
       const lines = fs.readFileSync(file, "utf8").split("\n");
       const idx = lines.findIndex((line) => new RegExp(`^\\|\\s*0*${num}\\s*\\|`).test(line));
       if (idx < 0) return Response.json({ error: `follow-up #${num} not found` }, { status: 404 });
@@ -103,6 +119,8 @@ export async function DELETE(req: Request) {
       atomicWrite(file, lines.join("\n"));
       return Response.json({ ok: true, num });
     });
+    if (done.ok) await keepPromises(body.n, num, null);
+    return done;
   } catch (e) {
     return followupsWriteError(e, "delete failed");
   }

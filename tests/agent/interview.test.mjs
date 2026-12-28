@@ -11,6 +11,8 @@ import {
 } from '../../agent/interview.mjs';
 import { cannotRun, checkCodeFeedback, checksFor, checkTested, proveTests, UNTESTED } from '../../agent/interview-code.mjs';
 import { loadKit, saveKit } from '../../agent/kits.mjs';
+import { writeMessage } from '../../agent/message.mjs';
+import { wentOut } from '../../agent/reply.mjs';
 import { plus } from '../../agent/timeline.mjs';
 import { restWords } from '../../web/src/lib/interviews/words.mjs';
 import { listWork, removeWork, runQueue } from '../../agent/work.mjs';
@@ -813,6 +815,29 @@ test('going over a real interview keeps the day they promised, and writes a than
   assert.deepEqual(kit.promised, [{ what: 'Send the design note', by: later, on: day, done: null }]);
   assert.match(readFileSync(path.join(root, 'data', 'follow-ups.md'), 'utf8'), /next #1 /);
   assert.deepEqual([listWork(root).map(({ kind, subject, input }) => [kind, subject, input.purpose]), started], [[['message', '7', 'thank_you']], 1]);
+});
+
+test('a promise is kept by the note they sent when its gap is filled in, and is owed again when they take the note back', async (t) => {
+  const root = rootWith(t);
+  const on = localToday();
+  const [map, sample] = ['Send Ana the link to the map', 'Send Ana a sample of the timetable data'].map((what) => ({ what, by: null, on, done: null }));
+  saveKit('7', { company: 'Lapwing Rail', title: 'Engineer', interview_on: on, promised: [map, sample] }, root);
+  const words = 'Hello Ana,\n\nThank you.\n\nHere is the map: [link to the map]. It is live.\n\nThe sample is here: [the timetable data]\n\nSam';
+  const written = await writeMessage({ job: loadKit('7', root), purpose: 'thank_you', channel: 'Email', ask: async () => ({ subject: 'Thank you', note: null, body: words }) });
+  const open = () => loadKit('7', root).promised.filter(({ done }) => !done).map(({ what }) => what);
+  const sent = (body) => {
+    saveKit('7', { messages: [{ ...written, body }] }, root);
+    wentOut('7', 5, written.at, root);
+    return open();
+  };
+  assert.deepEqual(sent(words), [map.what, sample.what], 'both gaps are open');
+  assert.deepEqual(sent(words.replace(' [link to the map]', '')), [map.what, sample.what], 'the gap was taken out');
+  assert.deepEqual(sent(words.replace('Here is the map: [link to the map]. It is live.\n\n', '')), [map.what, sample.what], 'and here its sentence too');
+  assert.deepEqual(sent(words.replace('[link to the map].', 'https://map.example')), [sample.what]);
+  wentOut('7', 4, null, root);
+  assert.deepEqual(open(), [sample.what], 'another note was taken back');
+  wentOut('7', 5, null, root);
+  assert.deepEqual(open(), [map.what, sample.what]);
 });
 
 test('what the interviewer hoped to hear is not put in their mouth, and nerves are not told to an employer', async (t) => {

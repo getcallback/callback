@@ -20,7 +20,7 @@ import { flat, guessedPronoun, inventedQuote, plainPauses, problems, sharedWords
 import { planAhead, ROUNDS } from './interview.mjs';
 import { loadPost } from './job-reads.mjs';
 import { loadKit, neverAnswered, readText, saveKit } from './kits.mjs';
-import { TIME_GAP, writeMessage } from './message.mjs';
+import { filledIn, TIME_GAP, writeMessage } from './message.mjs';
 import { presentJobs } from './network.mjs';
 import { comeBack } from './no-answer.mjs';
 import { reasonsFor } from './outcome.mjs';
@@ -350,7 +350,16 @@ export async function keepReview(n, { on, hear_by, thank_you, promised = [] }, r
 }
 
 /** They kept a promise, or say that they have not after all. */
-export const keptPromise = (n, what, done, root = getCallbackRoot()) => saveKit(n, ({ promised = [] }) => ({ promised: promised.map((one) => (one.what === what ? { ...one, done: done ? localToday() : null } : one)) }), root);
+export const keptPromise = (n, what, done, root = getCallbackRoot()) => saveKit(n, ({ promised = [] }) => ({ promised: promised.map((one) => (one.what === what ? { ...one, done: done ? localToday() : null, with: undefined } : one)) }), root);
+
+/** A message went out, and the log has it as `line`. What they promised is kept when it stands in that message. `at`: which message, or null when they take it back. */
+export function wentOut(n, line, at, root = getCallbackRoot()) {
+  const kit = loadKit(n, root);
+  if (!kit?.promised) return;
+  const message = kit.messages?.find((one) => one.at === at);
+  const carries = ({ what, done }) => !done && message?.keeps?.some((gap) => gap.what === what && filledIn(gap, message.body));
+  saveKit(n, ({ promised }) => ({ promised: promised.map((one) => (carries(one) ? { ...one, done: localToday(), with: line } : !at && one.with === line ? { ...one, done: null, with: undefined } : one)) }), root);
+}
 
 /** The day of an interview, set or moved by hand. What I know about the call itself stays. A day still to come, after one they had, is the next one. */
 export function setInterview(n, { date, time = null }, root = getCallbackRoot()) {
