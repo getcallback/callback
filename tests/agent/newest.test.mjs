@@ -11,6 +11,8 @@ const ANSWER = 'ccc\trefs/tags/v9.0-rc1\nbbb\trefs/tags/v1.10.0\nabc\trefs/tags/
 test('the newest release is the highest version, with the commit a signed one stands on', () => {
   assert.deepEqual(newestIn(ANSWER), { version: '1.10.0', commit: 'abc' });
   assert.equal(newestIn('ccc\trefs/tags/v9.0-rc1\n'), null);
+  const first = ['bbb\trefs/tags/v1.8^{}', 'aaa\trefs/tags/v1.8']; // git's own order
+  for (const [next, commit] of [[['ddd\trefs/tags/v1.8.1^{}', 'ccc\trefs/tags/v1.8.1'], 'ddd'], [['ccc\trefs/tags/v1.8.1'], 'ccc']]) assert.deepEqual(newestIn([first[0], ...next, first[1]].join('\n')), { version: '1.8.1', commit }, 'v1.8^{} is no newer than v1.8.1');
   assert.equal(newestIn(''), null);
 });
 

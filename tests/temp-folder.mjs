@@ -13,6 +13,9 @@ if (process.platform === 'win32') {
   syncBuiltinESMExports();
 }
 
+// With an address of its own for Claude, no test asks the internet whether Claude can be reached.
+process.env.ANTHROPIC_BASE_URL = 'http://127.0.0.1:9';
+
 // A process that this one starts is already in the folder, and leaves it to the one that made it.
 if (process.env.CALLBACK_TEST_TEMP !== tmpdir()) {
   const dir = mkdtempSync(join(tmpdir(), 'cb-test-'));
