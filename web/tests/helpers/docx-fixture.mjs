@@ -1,6 +1,5 @@
-// A real one-entry .docx for tests: word/document.xml, deflated, with
-// a correct CRC. Each line of `text` is a paragraph. `size`: how many bytes the
-// file has, as when it holds a photo.
+// A real .docx with one entry, word/document.xml. Each line of `text` is a paragraph. `size`: how many bytes the file has, as
+// when it holds a photo.
 import { crc32, deflateRawSync } from "node:zlib";
 
 /**

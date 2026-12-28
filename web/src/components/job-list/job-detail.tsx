@@ -136,7 +136,7 @@ export function JobDetail({ row, country, onPass, onApplied, unsaved, onSay, bef
   const again = failed ? "Try again" : null;
   /** Why I would leave it, or null. */
   const advice = !undecided || passedOn || row.score === null ? null : row.aside && good ? ASIDE[row.note ?? ""] ?? null : worth || (ready && !row.held) || (row.held && !row.skip && !fake) ? null : `I would skip this one.${good ? (row.skip ? " Its application says why." : "") : " A job under 4.0 usually takes more time than it is worth."}`;
-  /** I advise against it, so the way out has more weight than the way in. On a phone the row stays at the foot by the grey button in it. */
+  /** I advise against it, so the way out has more weight than the way in. */
   const leave = start && !again && advice !== null;
   return (
     <Reader

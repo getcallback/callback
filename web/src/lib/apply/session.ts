@@ -26,10 +26,8 @@ async function applyLaunch(): Promise<{ HEADED_APPLY_LAUNCH: ApplyLaunch; BUNDLE
 
 type EgressLaunch = ApplyLaunch & { proxy?: { server: string; bypass?: string } };
 
-/** The launch options with the core egress filter (engine/lib/egress-proxy.mjs) as the
- *  browser's proxy. installApplyEgressGuard's route() sees only the first URL of
- *  a redirected request; the filter sees every connection, redirect hops included,
- *  and checks the address it dials. */
+/** The launch options with the core egress filter as the browser's proxy. installApplyEgressGuard's route() sees only
+ *  the first URL of a redirected request; the filter sees every connection and checks the address it dials. */
 async function withEgressFilter(options: ApplyLaunch): Promise<EgressLaunch> {
   const file = rootFile("engine/lib/egress-proxy");
   const { egressLaunchOptions } = (await import(/* webpackIgnore: true */ pathToFileURL(file).href)) as {
@@ -38,8 +36,7 @@ async function withEgressFilter(options: ApplyLaunch): Promise<EgressLaunch> {
   return egressLaunchOptions(options);
 }
 
-/** The frame with the most interactive controls — where the agentic interpreter
- *  should look when deterministic extraction found nothing usable. */
+/** The frame with the most controls: where the interpreter looks when extraction found nothing usable. */
 async function richestControlFrame(page: Page): Promise<Frame> {
   let best = page.mainFrame();
   let bestN = -1;
@@ -53,17 +50,12 @@ async function richestControlFrame(page: Page): Promise<Frame> {
   return best;
 }
 
-/** Escape a value for use inside a double-quoted CSS attribute selector.
- *  Backslash FIRST, then quote — escaping only the quote would let a trailing
- *  backslash neutralize the closing quote (CodeQL js/incomplete-sanitization). */
+/** Escape a value for a double-quoted CSS attribute selector. Backslash FIRST: a trailing one would escape the closing quote. */
 function cssAttr(v: string): string {
   return v.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
 }
 
-/** Navigate resiliently: a transient nav error / slow ATS should not fail the
- *  whole apply. Up to 3 attempts with backoff; returns the navigation Response
- *  (status/headers feed the cheap status-block check). A blocked/private hop
- *  is not retried — it is the same SSRF miss as a first-hop-only check. */
+/** Navigate with up to 3 attempts, because a slow job board is not a failure. A blocked or private address is not retried. */
 async function gotoResilient(page: Page, url: string): Promise<Response | null> {
   let lastErr: unknown;
   for (let attempt = 0; attempt < 3; attempt++) {
@@ -88,9 +80,7 @@ function formHasPassword(form: ExtractedForm): boolean {
   return form.fields.some((f) => f.type === "password" || /\bpassword\b/i.test(f.label || ""));
 }
 
-// fieldsMeta is the extract snapshot. A sign-in dialog that opens later is on
-// the live page and missing from that snapshot, so the fill would still upload
-// and type. Count password inputs in every frame before either of those.
+// A sign-in dialog that opens after the extraction is missing from fieldsMeta, so look at the live page before the fill.
 async function pageHasPassword(page: Page): Promise<boolean> {
   for (const frame of page.frames()) {
     const count = await frame.locator('input[type="password"]').count().catch(() => 0);
@@ -117,9 +107,8 @@ function looksLikeApplicationForm(form: ExtractedForm): boolean {
   return true;
 }
 
-/** ATS forms are often embedded in an <iframe> on a company career site
- *  (greenhouse/lever/smartrecruiters embeds), sometimes cross-origin — the main
- *  frame then has 0 fields. Extract from EVERY frame and keep the richest one. */
+/** Career sites often embed the form in an <iframe>, and the main frame then has 0 fields. Extract from EVERY frame and
+ *  keep the richest one. */
 async function pickFormFrame(page: Page): Promise<{ frame: Frame; form: ExtractedForm }> {
   let best: { frame: Frame; form: ExtractedForm } = {
     frame: page.mainFrame(),
@@ -130,17 +119,16 @@ async function pickFormFrame(page: Page): Promise<{ frame: Frame; form: Extracte
       const form = await extractForm(fr);
       if (form.fields.length > best.form.fields.length) best = { frame: fr, form };
     } catch {
-      /* detached / cross-origin restriction → skip */
+      /* detached frame, or closed to us: skip it */
     }
   }
-  // Prefer the main frame's title (the posting title) when an iframe won the form.
+  // The posting title is on the main frame when an iframe won the form.
   if (best.frame !== page.mainFrame() && !best.form.title) best.form.title = await page.title().catch(() => best.form.title);
   return best;
 }
 
-/** Enrich generically-extracted fields with an ATS's published schema (clean
- *  labels, correct types, real options) — Greenhouse renders react-select
- *  widgets whose options are not in the DOM. Matched by native id/name, then label. */
+/** Take labels, types and options from the job board's published schema: Greenhouse renders react-select widgets whose
+ *  options are not in the DOM. Matched by native id or name, then by label. */
 async function enrichFromAts(url: string, fields: ApplyField[]): Promise<void> {
   const gh = parseGreenhouse(url);
   if (!gh) return;
@@ -156,13 +144,11 @@ async function enrichFromAts(url: string, fields: ApplyField[]): Promise<void> {
     if (hit.type) f.type = hit.type as ApplyField["type"];
     if (hit.options.length) f.options = hit.options;
     if (hit.required) f.required = true;
-    // Do not mark a native select or a yes/no as a menu. A combobox keeps the
-    // flag the reader already set. Typing into a menu is only for that flag.
+    // Only the reader sets the menu flag: a native select or a yes/no must not be typed into.
   }
 }
 
-// handoffHosts: the apply.handoff_hosts list read when the session opened, kept
-// so the streamed drive refuses those hosts with the same list (refusedDestination).
+// handoffHosts: apply.handoff_hosts as read when the session opened, so the drive refuses those hosts with the same list.
 type Session = { id: string; url: string; title: string; fields: ApplyField[]; context: BrowserContext; page: Page; frame: Frame; createdAt: number; handedOff?: boolean; written?: Map<string, string>; handoffHosts?: string[] };
 
 declare global {
@@ -185,8 +171,7 @@ async function headedBrowser(): Promise<Browser> {
   try {
     nb = await chromium.launch(await withEgressFilter(HEADED_APPLY_LAUNCH));
   } catch {
-    // No system Google Chrome → fall back to Playwright's bundled Chromium if
-    // present; otherwise a clear, actionable error.
+    // No Google Chrome on this computer: use Playwright's own Chromium when it is there.
     try {
       nb = await chromium.launch(await withEgressFilter(BUNDLED_HEADED_LAUNCH));
     } catch {
@@ -197,8 +182,7 @@ async function headedBrowser(): Promise<Browser> {
   return nb;
 }
 
-/** Close the headed Chrome once no sessions have been active for a while, so we
- *  do not leak a browser process. Re-armed on every prune/close; cancelled on open. */
+/** Close the browser once no session has been active for a while. */
 function scheduleIdleClose() {
   if (globalThis.__coIdleTimer) clearTimeout(globalThis.__coIdleTimer);
   globalThis.__coIdleTimer = setTimeout(() => {
@@ -215,8 +199,7 @@ function prune() {
   for (const [id, s] of SESSIONS) if (shouldPruneSession(s, now)) void closeSession(id);
 }
 
-/** Bounded scroll pass to trigger lazy/virtualized forms that only render their
- *  fields once scrolled into view, then return to the top. */
+/** Some forms render their fields only once scrolled into view. Scroll down in steps, then back to the top. */
 async function nudgeScroll(page: Page): Promise<void> {
   for (let i = 1; i <= 3; i++) {
     await page.evaluate((y) => window.scrollTo(0, y), i * 1200).catch(() => {});
@@ -232,16 +215,12 @@ type UnsupportedApplySession = { unsupported: { vendor: string; label: string; p
 const openError = (code: string) => Object.assign(new Error(code), { code });
 
 export async function openSession(url: string, onPageOpen?: () => void): Promise<OpenedApplySession | UnsupportedApplySession> {
-  // Workday, iCIMS, and UKG have no in-app fill. Refuse before Chrome starts.
-  // apply.handoff_hosts is read once, before any window opens: a broken profile
-  // throws here with nothing to clean up, and every later check in this session
-  // (landed URL, Apply trigger, empty-page diagnosis) reuses the same list
-  // instead of re-reading a file that could fail after the context exists.
+  // Read apply.handoff_hosts once, before any window opens: a broken profile throws here with nothing to clean up,
+  // and every later check in this session uses the same list.
   const handoffHosts = readHandoffHosts();
   const blockedAts = await unsupportedInAppAts(url, { handoffHosts });
   if (blockedAts) return { unsupported: blockedAts };
-  // Refuse before launching any navigation, so an obviously-internal target
-  // never reaches Playwright at all.
+  // Before any navigation, so an internal address never reaches Playwright.
   await assertSafeApplyUrl(url);
   prune();
   if (globalThis.__coIdleTimer) clearTimeout(globalThis.__coIdleTimer); // someone is active
@@ -255,9 +234,8 @@ export async function openSession(url: string, onPageOpen?: () => void): Promise
     if (SESSIONS.size === 0) scheduleIdleClose();
     throw openError(code);
   };
-  // The first of these URLs that is a refused host (Workday, iCIMS, UKG or
-  // apply.handoff_hosts) closes this window and becomes the refusal panel.
-  // Used once the page or a frame of it may have moved since navigation.
+  // The first of these URLs that is a refused host (Workday, iCIMS, UKG or apply.handoff_hosts) closes this window and
+  // becomes the refusal panel. For when the page or a frame of it may have moved.
   const refuseAt = async (...hrefs: string[]): Promise<UnsupportedApplySession | null> => {
     for (const href of hrefs) {
       const hit = await unsupportedInAppAts(href, { handoffHosts });
@@ -268,7 +246,7 @@ export async function openSession(url: string, onPageOpen?: () => void): Promise
     }
     return null;
   };
-  // 1) Navigate (resilient) → cheapest hard-block check on the Response status.
+  // 1) Navigate, then the cheapest check for a block: the status of the response.
   let resp: Response | null;
   try {
     resp = await gotoResilient(page, url);
@@ -277,8 +255,7 @@ export async function openSession(url: string, onPageOpen?: () => void): Promise
     if (SESSIONS.size === 0) scheduleIdleClose();
     throw e;
   }
-  // A career page can redirect onto a blocked portal. Close before scroll,
-  // screenshots, or the Apply click that opens a second window.
+  // A career page can redirect onto a refused portal. Close before the Apply click that opens a second window.
   const landedAts = await unsupportedInAppAts(page.url(), { handoffHosts });
   if (landedAts) {
     await context.close().catch(() => {});
@@ -289,15 +266,14 @@ export async function openSession(url: string, onPageOpen?: () => void): Promise
   if (sBlock) return abort(sBlock.code);
   onPageOpen?.();
 
-  // 2) Clear any cookie/consent overlay that hides the form (never a hard block).
+  // 2) Clear a cookie or consent overlay that hides the form (never a hard block).
   await dismissConsent(page);
 
-  // 3) Wait for real form controls to render (SPA hydrate) in ANY frame (embedded
-  //    forms), then settle. More reliable than a fixed sleep.
+  // 3) Wait for form controls to render in ANY frame, then settle.
   const formSel = 'form input, form textarea, input[type=file], [role=combobox], [class*="application-form" i], #application_form';
   await Promise.race(page.frames().map((f) => f.waitForSelector(formSel, { timeout: 12_000 }).catch(() => null))).catch(() => {});
   await page.waitForTimeout(1200);
-  await dropNewTabs(page); // make any "Apply" link/popup navigate in OUR tab
+  await dropNewTabs(page); // an Apply link has to open in OUR tab
   const settledAts = await unsupportedInAppAts(page.url(), { handoffHosts });
   if (settledAts) {
     await context.close().catch(() => {});
@@ -305,33 +281,27 @@ export async function openSession(url: string, onPageOpen?: () => void): Promise
     return { unsupported: settledAts };
   }
 
-  // 4) Extract from the richest frame; if nothing yet, try (a) a scroll pass to
-  //    trigger lazy/virtualized fields, then (b) clicking an "Apply" button (SPA;
-  //    never a submit) — re-settling and re-extracting after each.
+  // 4) Extract from the richest frame. Nothing yet: (a) scroll, for fields that render late, then (b) click an "Apply"
+  //    button (never a submit), and extract again after each.
   let { frame, form } = await pickFormFrame(page);
-  // A form embedded from a refused host gets the refusal panel, even when it
-  // is a sign-in form (checked first, so it is not reported as a login wall).
+  // Checked before the password: a refused host gets its own panel, not the login-wall message.
   const embeddedAts = await refuseAt(frame.url());
   if (embeddedAts) return embeddedAts;
-  // A password box is a login wall. Stop before scroll, Apply clicks, or the
-  // agent, so nothing is typed into the password field.
+  // A password box is a login wall. Stop here, so nothing is typed into it.
   if (formHasPassword(form)) return abort("login-wall");
-  // "no usable form yet" = 0 fields OR only non-application fields (e.g. a search
-  // box on a job-description page) — both should trigger the recovery, not just 0.
+  // A search box on a job page is no application form either, so this is not only for 0 fields.
   if (!looksLikeApplicationForm(form)) {
     await nudgeScroll(page);
     await page.waitForTimeout(400);
     ({ frame, form } = await pickFormFrame(page));
-    // The scroll can move the page. A refused host gets its own panel, not
-    // the login-wall message its password field would otherwise trigger.
+    // The scroll can move the page.
     const moved = await refuseAt(page.url(), frame.url());
     if (moved) return moved;
     if (formHasPassword(form)) return abort("login-wall");
   }
   if (!looksLikeApplicationForm(form)) {
     const trigger = await tryApplyTrigger(page, handoffHosts);
-    // The Apply control points at Workday, iCIMS, or UKG. Close this window
-    // instead of following it or handing the page to the drive agent.
+    // The Apply control points at a refused host. Close this window instead of following it.
     if (trigger && typeof trigger === "object" && "blocked" in trigger) {
       const hit = await unsupportedInAppAts(trigger.blocked, { handoffHosts });
       await context.close().catch(() => {});
@@ -355,19 +325,14 @@ export async function openSession(url: string, onPageOpen?: () => void): Promise
       if (formHasPassword(form)) return abort("login-wall");
     }
   }
-  // Recovering the form above (scroll, a second pickFormFrame) gives the page
-  // time to move on its own. Check where it is now, with the same list, before
-  // a usable form there is enriched, interpreted or registered: a refused host
-  // must not slip through just because it showed a form. The form's own frame
-  // is checked too: an unlisted page can embed a listed host's form, while an
-  // embedded form on an unlisted host stays supported.
+  // The page can move on its own while the form is recovered, so check where it is now, before the form is used. The
+  // form's own frame too: an unlisted page can embed a listed host's form.
   const finalAts = await refuseAt(page.url(), frame.url());
   if (finalAts) return finalAts;
-  await enrichFromAts(url, form.fields); // clean labels + real options for known ATS (Greenhouse)
+  await enrichFromAts(url, form.fields);
 
-  // 5) No usable application form was found. Say why. When the page has controls
-  //    but no form we recognise, keep it open: run.ts lets Claude click through to
-  //    it. A challenge, login, listing or expired page has no form to reach.
+  // 5) No usable application form. When the page has controls but no form we recognise, keep it open: run.ts lets Claude
+  //    click through to it. A challenge, login, listing or expired page has no form to reach.
   if (!looksLikeApplicationForm(form)) {
     const why = await classifyEmpty(page, url, handoffHosts);
     if (why.code === "no-form") {
@@ -379,7 +344,7 @@ export async function openSession(url: string, onPageOpen?: () => void): Promise
     return abort(why.code);
   }
 
-  // 6) Soft issues the user should know about — surfaced, never silent.
+  // 6) What the person should know about.
   const [cap, multi] = await Promise.all([captchaWarning(page), multiStepInfo(page)]);
   const issues: ApplyIssue[] = [];
   if (cap) issues.push(cap);
@@ -395,7 +360,7 @@ export function getSession(id: string): Session | undefined {
   return SESSIONS.get(id);
 }
 
-/** Extract+enrich the current page (used after the drive loop reaches a form). */
+/** Extract the page as it is now, after the drive loop reached a form. */
 export async function extractCurrent(page: Page, url: string): Promise<{ frame: Frame; form: ExtractedForm }> {
   const r = await pickFormFrame(page);
   await enrichFromAts(url, r.form.fields);
@@ -406,22 +371,17 @@ export function isApplicationFormFn(form: ExtractedForm): boolean {
   return looksLikeApplicationForm(form);
 }
 
-/** Whether an open session's page has moved onto a refused host (Workday,
- *  iCIMS, UKG or the apply.handoff_hosts read when it opened): the page itself,
- *  or the frame its form would be read from. A hit closes the session's window,
- *  as the checks in openSession do. The streamed drive calls this before its
- *  first step and between steps, so a listed site is never driven. */
+/** Whether an open session's page, or the frame its form would be read from, has moved onto a refused host. A hit closes
+ *  the session's window. The drive asks before its first step and between steps, so a listed site is never driven. */
 export async function refusedDestination(id: string): Promise<UnsupportedApplySession["unsupported"] | null> {
   const s = SESSIONS.get(id);
   if (!s) return null;
-  // A form that is already read is not read again: that hands out new field ids, and on a form that
-  // changed since, answers would be typed into other fields.
+  // A form that is already read is not read again: that hands out new field ids, and answers could be typed into other fields.
   const frame = s.fields.length ? s.frame : (await pickFormFrame(s.page)).frame;
   return refuseSessionAt(id, s, [s.page.url(), frame.url()]);
 }
 
-// The first of these URLs that is a refused host closes the session's window
-// and is returned; otherwise null.
+// The first of these URLs that is a refused host closes the session's window and is returned; otherwise null.
 async function refuseSessionAt(id: string, s: Session, hrefs: string[]): Promise<UnsupportedApplySession["unsupported"] | null> {
   for (const href of hrefs) {
     const hit = await unsupportedInAppAts(href, { handoffHosts: s.handoffHosts });
@@ -437,9 +397,7 @@ export async function finalizeDrivenSession(id: string, ask: Ask): Promise<{ tit
   const s = SESSIONS.get(id);
   if (!s) return null;
   let { frame, form } = await pickFormFrame(s.page);
-  // A drive that ended on a refused host must not leave a form to fill there.
-  // The frame checked is the one this form was read from, so nothing loaded
-  // after the check can supply the form.
+  // Check the frame this form was read from, so nothing loaded after the check can supply the form.
   const refused = await refuseSessionAt(id, s, [s.page.url(), frame.url()]);
   if (refused) return { unsupported: refused };
   await enrichFromAts(s.url, form.fields);
@@ -476,9 +434,8 @@ export async function closeSession(id: string): Promise<void> {
 
 type FillStep = { fieldId: string; ok: boolean };
 
-/** Fill the real form with verified answers.
- *  Attaches the tailored CV PDF to résumé/CV file fields (cvPath), and the letter to its own. NEVER clicks a
- *  submit/apply control — only fills/selects/checks/attaches. */
+/** Fill the real form with verified answers, and attach the CV (cvPath) and the letter to their own file fields.
+ *  NEVER clicks a submit or apply control. */
 export async function fillSession(
   id: string,
   answers: Record<string, string>,
@@ -494,9 +451,7 @@ export async function fillSession(
   }
   const byId = new Map(fieldsMeta.map((f) => [f.id, f]));
   const steps: FillStep[] = [];
-  // Belt-and-suspenders: if filling ever navigates the page (i.e. something got
-  // submitted), the URL path changes. We never submit by construction, but we
-  // report it so the caller can flag it instead of silently "succeeding".
+  // If filling ever navigates the page, something was submitted. We never submit, but the caller has to hear of it.
   const startPath = (() => {
     try {
       return new URL(s.frame.url()).pathname;
@@ -505,24 +460,20 @@ export async function fillSession(
     }
   })();
 
-  // 1) Attach the tailored CV to every résumé/CV file field (even with no text
-  //    answer), and the letter to a field for the letter. The real <input type=file> was tagged data-co-field at extract
-  //    time; setInputFiles works even when the ATS visually hides it behind a
-  //    dropzone. Other file fields (portfolio) are left to the user.
+  // 1) Attach the CV and the letter, each to its own file fields. setInputFiles works even when the job board hides the
+  //    real <input type=file> behind a dropzone. Other file fields (portfolio) are left to the person.
   const attached: Record<string, string> = {};
   for (const meta of fieldsMeta) {
     const mine = meta.type !== "file" ? null : isResumeLabel(meta.label) ? cvPath && { path: cvPath, name: cvUploadName } : isLetterLabel(meta.label) ? letter : null;
     if (!mine) continue;
     let ok = false;
     try {
-      // The employer sees the uploaded file's name, so it goes under the name
-      // given; the file on disk keeps its own.
+      // The employer sees the name of the uploaded file, so it goes under the name given.
       await s.frame.locator(`[data-co-field="${cssAttr(meta.id)}"]`).first().setInputFiles(cvUploadFile(mine.path, mine.name));
       ok = true;
       attached[meta.id] = mine.name || path.basename(mine.path);
     } catch {
-      // A replaced/missing control does not identify another upload: leave it
-      // for the user rather than attach a file to an unrelated field.
+      // The control was replaced or is gone: leave it to the person rather than attach a file to an unrelated field.
     }
     steps.push({ fieldId: meta.id, ok });
   }
@@ -531,10 +482,8 @@ export async function fillSession(
     const meta = byId.get(fid);
     const value = (raw ?? "").toString();
     if (!meta || value === "") continue;
-    if (meta.type === "file") continue; // handled above — never auto-fill other uploads
-    // Defense-in-depth: NEVER auto-tick a legal consent/agreement checkbox — the
-    // human must affirmatively accept. (The planner already flags these
-    // needs_confirmation; this guarantees it even if it slips.)
+    if (meta.type === "file") continue; // handled above
+    // NEVER tick a legal consent box: the person has to accept it. The planner flags these too, this is the guarantee.
     if (meta.type === "checkbox" && /\b(i (have )?read|i agree|i consent|i accept|consent to|privacy notice|terms|gdpr|data protection)\b/i.test(meta.label || "")) {
       steps.push({ fieldId: fid, ok: false });
       continue;
@@ -544,8 +493,7 @@ export async function fillSession(
     try {
       const loc = s.frame.locator(`[data-co-field="${cssAttr(fid)}"]`).first();
       if (meta.combobox) {
-        // react-select: open, type to filter, CLICK the matching option. We never
-        // press Enter — in a form, Enter can submit. Clicking an option cannot.
+        // react-select: type to filter, then CLICK the matching option. Never press Enter: in a form it can submit.
         await loc.scrollIntoViewIfNeeded().catch(() => {});
         await loc.click();
         await s.page.waitForTimeout(150);
@@ -561,8 +509,7 @@ export async function fillSession(
         if (pick >= 0) {
           await options.nth(pick).click();
         } else {
-          // No exact or single whole-word option: Escape closes the menu and the
-          // field is left for the person. Never Enter, never submit.
+          // No exact or single whole-word option: close the menu and leave the field to the person.
           await s.page.keyboard.press("Escape").catch(() => {});
           gaveUp = true;
         }
@@ -580,9 +527,7 @@ export async function fillSession(
         for (let i = 0; i < count; i++) {
           const box = boxes.nth(i);
           const opt = (await box.getAttribute("data-co-option")) || "";
-          // A consent option keeps its own words, or the mark set when a shared
-          // consent label was replaced by the control's value. The group title
-          // does not make the whole group consent. Leave the box untouched.
+          // A consent option is left alone. data-co-consent marks one whose label was replaced by the control's value.
           if (consent(opt) || (await box.getAttribute("data-co-consent")) === "1") continue;
           const want = checkboxOptionWanted(wanted, opt);
           const did = await confirmCheckbox(
@@ -602,8 +547,7 @@ export async function fillSession(
           await loc.setChecked(want, { timeout: 3000 });
           done = true;
         } catch {
-          // custom-styled checkbox with a hidden real <input> → click its label
-          // (native toggle + React onChange) or force as a last resort.
+          // A styled checkbox hides its real <input>: click its label, or force it as a last resort.
           if ((await loc.isChecked().catch(() => false)) === want) {
             done = true;
           } else {
@@ -617,7 +561,7 @@ export async function fillSession(
                 await loc.check({ force: true });
                 done = true;
               } catch {
-                /* leave for the user */
+                /* left to the person */
               }
             }
           }
@@ -639,10 +583,8 @@ export async function fillSession(
         const liveType = ((await loc.getAttribute("type").catch(() => "")) || "").toLowerCase();
         if (liveType === "password") continue;
         const current = (await loc.inputValue().catch(() => "")).trim();
-        // Remember only values this session wrote, without surrounding spaces.
-        // The live value is trimmed too, so a padded answer still matches on
-        // the next run and a correction in Callback can replace it. A different
-        // value already on the form was typed there, so a later run leaves it.
+        // Replace only a value that this session wrote. Another value on the form was typed there by the person, so it stays.
+        // Both sides are trimmed, so a padded answer still matches on the next run.
         const answer = value.trim();
         const remembered = s.written?.get(fid);
         if (answer && (!current || current === remembered)) {
@@ -663,22 +605,19 @@ export async function fillSession(
       return s.frame.url();
     }
   })();
-  // Read the real form back: did every answer actually land? any validation
-  // error? — so we warn the user about silent divergence before the handoff.
+  // Read the form back, so the person hears of an answer that did not land before they take over.
   const issues = await verifyFill(s.frame, fieldsMeta, { ...answers, ...attached }).catch(() => [
     { level: "warn" as const, code: "fill-unverified" },
   ] as ApplyIssue[]);
   return { steps, navigated: endPath !== startPath, issues };
 }
 
-/** Hand the real (now pre-filled) form to the HUMAN to review + submit. The
- *  window was kept OFF-SCREEN during fill, so bringToFront alone would not make it
- *  visible — we reposition it on-screen via CDP first. We never submit. */
+/** Hand the filled form to the person, who reviews and submits it. The window was kept off the screen during the fill,
+ *  and bringToFront alone does not make it visible, so it is moved first. */
 export async function handoffSession(id: string): Promise<void> {
   const s = SESSIONS.get(id);
   if (!s) throw new Error("apply session not found");
-  // A drive that is still running would act on the human's page and stop their
-  // submit. A client that lost its stream can get here through a plain fill.
+  // A drive that is still running would act on the person's page and stop their submit.
   await handOver(s.page, async () => {
     try {
       const cdp = await s.context.newCDPSession(s.page);
@@ -689,7 +628,7 @@ export async function handoffSession(id: string): Promise<void> {
       });
       await cdp.detach().catch(() => {});
     } catch {
-      /* CDP unavailable → bringToFront still raises it */
+      /* no CDP: bringToFront still raises it */
     }
     await s.page.bringToFront().catch(() => {});
   });

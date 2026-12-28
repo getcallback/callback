@@ -10,16 +10,10 @@ import { isSubmitControl } from "./submit-guard.mjs";
 
 export type { ApplyIssue };
 
-// ─────────────────────────────────────────────────────────────────────────────
-// Robust block/obstacle detection for the local Playwright form-interpreter.
-// Through-line guard (from the robustness taxonomy): only ever ABORT when there
-// is NO fillable form after settle — a captcha/cookie badge over a populated form
-// is NOT a block. Abort-level categories require ≥2 independent signal classes.
-// We never auto-solve a challenge; we hand the human a clear, actionable message.
-// ─────────────────────────────────────────────────────────────────────────────
+// What stands between the person and the form. Abort ONLY when there is no form to fill in once the page has settled:
+// a captcha or cookie badge over a form is no block. A challenge is never solved here, the person is told about it.
 
-/** Cheapest + first check: the navigation Response status/headers. Returns a hard
- *  block for auth/forbidden/geo/rate-limit/server/not-found — before any DOM work. */
+/** The first and cheapest check, before any DOM work: the status and headers of the navigation. */
 export function statusBlock(status: number | null | undefined, headers: Record<string, string>): ApplyIssue | null {
   if (!status) return null;
   const cf = headers["cf-ray"] || headers["cf-mitigated"] || headers["cf-request-id"];
@@ -46,9 +40,8 @@ const CONSENT_BUTTONS = [
 ];
 const CONSENT_NAMES = [/^(reject|decline|deny|refuse|(use )?(only )?(strictly )?(necessary|essential))/i, /^(accept|allow|agree|got it|i agree)/i];
 
-/** Click a control on a page that is only being opened. The page refuses to submit
- *  from here until showApply() hands it over, whatever the control's own script does.
- *  A control that cannot be read, or a page that cannot be blocked, is not clicked. */
+/** Click a control on a page that is only being opened. The page refuses to submit from here until showApply() hands it
+ *  over. A control that cannot be read, or a page that cannot be blocked, is not clicked. */
 async function clickToOpen(control: Locator, timeout: number): Promise<boolean> {
   const armed = await control.evaluate(armSubmitBlock, SUBMIT_WORDING).then(() => true, () => false);
   const facts = armed && (await control.evaluate(factsOf, null).catch(() => null));
@@ -57,9 +50,7 @@ async function clickToOpen(control: Locator, timeout: number): Promise<boolean> 
   return true;
 }
 
-/** Auto-dismiss a cookie/consent overlay that covers the form (it only HIDES the
- *  form, it is never a hard block). Looks inside the banner only, and refuses the
- *  cookies when the banner allows it. */
+/** Close a cookie overlay that covers the form. Looks inside the banner only, and refuses the cookies when it can. */
 export async function dismissConsent(page: Page): Promise<void> {
   try {
     const root = page.locator(CONSENT_ROOTS).first();
@@ -74,16 +65,13 @@ export async function dismissConsent(page: Page): Promise<void> {
   }
 }
 
-/** Force same-tab navigation: many "Apply" links are <a target="_blank"> (e.g.
- *  openai.com → jobs.ashbyhq.com/…/application). Without this, clicking Apply
- *  opens a NEW tab we do not follow and the loop never reaches the form. We strip
- *  target=_blank in every frame so any click/navigation stays in OUR page. */
+/** Keep every click in OUR page: many "Apply" links are <a target="_blank">, and a new tab is not followed. */
 export async function dropNewTabs(page: Page): Promise<void> {
   for (const fr of page.frames()) {
     await fr
       .evaluate(() => {
         document.querySelectorAll('a[target="_blank"], a[target="_new"], form[target]').forEach((el) => el.removeAttribute("target"));
-        // also neutralise window.open so JS "apply" handlers navigate in-tab
+        // a script's "apply" handler opens a window itself
         try {
           (window as unknown as { open: (u?: string) => Window | null }).open = (u?: string) => {
             if (u) location.href = u;
@@ -97,11 +85,8 @@ export async function dropNewTabs(page: Page): Promise<void> {
   }
 }
 
-/**
- * Absolute posting URL when this href is Workday, iCIMS, UKG, or a host in
- * apply.handoff_hosts. `handoffHosts` is the list openSession read once before
- * the window opened; without it the profile is read here.
- */
+/** The posting URL when this href is a refused host: Workday, iCIMS, UKG or one in apply.handoff_hosts. Without
+ *  `handoffHosts` the profile is read here. */
 async function blockedTriggerHref(page: Page, href: string | null, handoffHosts?: string[]): Promise<string | null> {
   if (!href) return null;
   let abs = href;
@@ -152,9 +137,8 @@ async function blockedAmong(page: Page, candidates: OpenPage[], handoffHosts?: s
   return null;
 }
 
-// Consent can leave another tab open. Only the main page, a new tab, or a tab
-// whose URL changed during this Apply action can refuse the posting. A click
-// can open its popup after click() returns, so that path looks a second time.
+// The cookie banner can leave another tab open, so only the main page, a new tab, or a tab whose URL changed during
+// this action counts. A click can open its popup after click() returns, so that path looks a second time.
 export async function blockedAfterAction(page: Page, before: Map<OpenPage, string>, retry: boolean, handoffHosts?: string[]): Promise<string | null> {
   const read = () => {
     const now = [page, ...contextPages(page)];
@@ -188,19 +172,14 @@ export async function waitForBlankPopup(page: Page, before: Map<OpenPage, string
   await page.waitForTimeout(1000).catch(() => {});
 }
 
-/** SPA / apply-behind-a-button: if no form yet, click the first visible Apply CTA
- *  (NEVER a submit) to reveal the form. If it is an <a> with an application href,
- *  NAVIGATE there directly (robust vs popups). Returns true if it acted.
- *  A Workday, iCIMS, or UKG href is returned as `{ blocked }` and is not opened. */
+/** No form yet: go to the application link, or click the first visible Apply control (NEVER a submit). A link to a
+ *  refused host is returned as `{ blocked }` and is not opened. */
 export async function tryApplyTrigger(page: Page, handoffHosts?: string[]): Promise<boolean | { blocked: string } | { followed: Map<OpenPage, string> }> {
   try {
-    // 1) Most reliable: an <a> linking straight to a known ATS application (e.g.
-    //    openai.com → jobs.ashbyhq.com/…/application). Navigate there in-tab.
-    //    A link that fails isApplicationHref (a "Powered by" logo pointing at
-    //    the vendor's homepage) is skipped, and the next one is checked.
+    // 1) An <a> straight to a known job board (openai.com links to jobs.ashbyhq.com/…/application). A link that fails
+    //    isApplicationHref, like a "Powered by" logo, is skipped.
     const atsLinks = page.locator('a[href*="ashbyhq"], a[href*="greenhouse"], a[href*="lever.co"], a[href*="smartrecruiters"], a[href*="workable"], a[href*="recruitee"], a[href*="bamboohr"], a[href*="jobvite"], a[href*="teamtailor"], a[href*="myworkdayjobs"], a[href*="myworkdaysite"], a[href*="icims.com"], a[href*="ultipro.com"], a[href*="ultipro.ca"], a[href*="/apply"], a[href*="/application"]');
-    //    The hrefs are read in one pass, so a list that changes in between
-    //    cannot skip a link or wait out a locator timeout per index.
+    // The hrefs are read in one pass, so a list that changes in between cannot skip a link.
     const hrefs = await atsLinks
       .evaluateAll((links) => links.slice(0, 20).map((a) => a.getAttribute("href")))
       .catch(() => [] as (string | null)[]);
@@ -209,12 +188,9 @@ export async function tryApplyTrigger(page: Page, handoffHosts?: string[]): Prom
       const blocked = await blockedTriggerHref(page, href, handoffHosts);
       if (blocked) return { blocked };
       const before = urlSnapshot(page);
-      // A link that fails to load can leave the posting in place, and then
-      // the Apply control below is still the way in. A marker on the posting's
-      // window tells that apart from an error page that replaced it: Chrome's
-      // error page still reports the posting's URL. The marker is read whether
-      // goto rejected or resolved: a 204 answer can resolve it with no
-      // navigation, and the posting is then still the page.
+      // When the link fails to load, the posting can still be there with its Apply control. A mark on its window tells
+      // that apart from Chrome's error page, which reports the same URL. It is read when goto resolved too: a 204
+      // answer resolves it with no navigation.
       const mark = `co-${Date.now()}-${Math.random()}`;
       await page.evaluate((m) => { (window as unknown as { __coPosting?: string }).__coPosting = m; }, mark).catch(() => {});
       await page.goto(href, { waitUntil: "domcontentloaded", timeout: 30_000 }).catch(() => null);
@@ -225,8 +201,7 @@ export async function tryApplyTrigger(page: Page, handoffHosts?: string[]): Prom
         return { followed: before };
       }
     }
-    // 2) Otherwise click a visible Apply CTA (never a submit). dropNewTabs() has
-    //    already neutralised target=_blank / window.open so it stays in-tab.
+    // 2) Otherwise click a visible Apply control. dropNewTabs() keeps it in this tab.
     const t = page
       .getByRole("button", { name: /apply|start application|begin application/i })
       .or(page.getByRole("link", { name: /apply/i }))
@@ -250,8 +225,7 @@ export async function tryApplyTrigger(page: Page, handoffHosts?: string[]): Prom
   return false;
 }
 
-/** When extraction yields 0 fields, classify WHY so the page can say the RIGHT
- *  thing (bot-challenge vs login wall vs closed posting vs unsupported). */
+/** Say WHY the extraction found no form. */
 export async function classifyEmpty(page: Page, url: string, handoffHosts?: string[]): Promise<ApplyIssue> {
   const sig = await page
     .evaluate(() => {
@@ -275,8 +249,7 @@ export async function classifyEmpty(page: Page, url: string, handoffHosts?: stri
   if (sig.hasPassword || /\/(login|sign-?in|register|sign-?up|auth|account|mfa|2fa)(\/|$|\?)/.test(u)) {
     return { level: "block", code: "login-wall" };
   }
-  // "job not found" is how Ashby renders a closed posting: the page title stays the
-  // company name, so only the body says the job is gone.
+  // "job not found" is how Ashby shows a closed posting: its page title stays the company name.
   if (/no longer accepting|position has been filled|posting is closed|no longer available|job (listing )?not found|this (job|position|posting) (is |has )?(closed|expired|been filled)/.test(sig.body) || /not found|no longer|removed|closed/.test(sig.t)) {
     return { level: "block", code: "expired" };
   }
@@ -296,10 +269,8 @@ export async function classifyEmpty(page: Page, url: string, handoffHosts?: stri
   return { level: "block", code: "no-form" };
 }
 
-/** An INTERACTIVE captcha (a checkbox/widget the user must click) present on the
- *  form → warn. We deliberately IGNORE invisible reCAPTCHA v3 (the .grecaptcha-
- *  badge that is on nearly every ATS form and needs NO user action) so the warning
- *  is not constant noise. */
+/** Warn about a captcha that the person has to click. Invisible reCAPTCHA v3 (.grecaptcha-badge) is on nearly every form
+ *  and needs no action, so it does not count. */
 export async function captchaWarning(page: Page): Promise<ApplyIssue | null> {
   const interactive = await page
     .evaluate(() => {
@@ -309,8 +280,7 @@ export async function captchaWarning(page: Page): Promise<ApplyIssue | null> {
         return (el as HTMLElement).offsetParent !== null && r.width > 40 && r.height > 20;
       };
       const some = (sel: string) => Array.from(document.querySelectorAll(sel)).some(vis);
-      // v2 checkbox (anchor iframe / visible widget), hCaptcha checkbox, Turnstile widget.
-      // NOT .grecaptcha-badge (invisible v3) and NOT the bare bframe.
+      // The v2 checkbox, the hCaptcha checkbox and the Turnstile widget. Not the bare bframe.
       return (
         some('iframe[src*="recaptcha/api2/anchor"]') ||
         some('.g-recaptcha[data-size="normal"]') ||
@@ -322,9 +292,7 @@ export async function captchaWarning(page: Page): Promise<ApplyIssue | null> {
   return interactive ? { level: "warn", code: "captcha-present" } : null;
 }
 
-/** Conservatively detect a multi-STEP form (we only read/fill page 1) so we can
- *  set the user's expectation that they will continue on the real form. Fires only
- *  on a "Step 1 of N" indicator, or a visible Next/Continue with NO Submit. */
+/** A form in steps: we read and fill only page 1. Only on a "Step 1 of N", or a visible Next with NO Submit. */
 export async function multiStepInfo(page: Page): Promise<ApplyIssue | null> {
   const ms = await page
     .evaluate(() => {
@@ -346,9 +314,8 @@ export function comboboxDisplayMatches(actual: string, intended: string): boolea
   return pickComboboxOption([actual], intended) === 0;
 }
 
-/** READ THE REAL FORM BACK after filling: did every answer land? required fields
- *  still empty? any validation error visible? — the self-verification a blind
- *  selector script cannot do. Returns warnings to show BEFORE the human submits. */
+/** Read the real form back after the fill: did every answer land, is a required field empty, does the page show an error?
+ *  The person sees these warnings BEFORE they submit. */
 export async function verifyFill(frame: Frame, fields: ApplyField[], answers: Record<string, string>): Promise<ApplyIssue[]> {
   const meta = fields.map((f) => ({ id: f.id, label: f.label || "this field", type: f.type, required: !!f.required, combobox: !!f.combobox, options: f.options ?? [] }));
   const normOption = (text: string) => text.replace(/\s+/g, " ").trim().toLowerCase();
@@ -380,17 +347,15 @@ export async function verifyFill(frame: Frame, fields: ApplyField[], answers: Re
           const intended = answers[f.id];
           const el = document.querySelector(`[data-co-field="${f.id}"]`) as HTMLElement | null;
           if (!el) {
-            // A file field is filled from the CV path, not from the answer map.
-            // Any other field we meant to fill, and every required field, has
-            // to be read back. A missing element is unverified either way.
+            // A file field is filled from the CV path, not from the answers. Any other field we meant to fill, and every
+            // required one, counts as unverified when it is gone.
             const answered = f.type !== "file" && typeof intended === "string" && intended.trim();
             if (f.required || answered) unverified.push(f.label);
             continue;
           }
           if (f.type === "file") {
-            // confirm a file actually landed on the input (the CV attach can fail
-            // silently on a custom dropzone). A page that takes the file and empties
-            // the input shows its name instead.
+            // Attaching can fail silently on a custom dropzone. A page that takes the file and empties the input shows
+            // its name instead.
             const filesEl = el as HTMLInputElement;
             const has = !!(filesEl.files && filesEl.files.length > 0) || !!(intended && document.body.innerText.includes(intended));
             if (f.required && !has) requiredEmpty.push(f.label);
@@ -409,8 +374,7 @@ export async function verifyFill(frame: Frame, fields: ApplyField[], answers: Re
           if (f.type === "checkbox") {
             const on = (el as HTMLInputElement).checked;
             if (intended && intended.trim() && checkedWord(intended) !== on) mismatches.push(f.label);
-            // An intended "false" matches an unchecked box, so the mismatch
-            // branch stays quiet. A required box still has to be checked.
+            // An intended "false" matches an unchecked box, but a required box still has to be checked.
             if (f.required && !on) requiredEmpty.push(f.label);
             continue;
           }
@@ -428,12 +392,9 @@ export async function verifyFill(frame: Frame, fields: ApplyField[], answers: Re
             continue;
           }
           if (f.combobox) {
-            // react-select keeps the chosen value in a sibling .select__single-value.
-            // The tagged input stays empty. A visible placeholder means empty.
-            // No value and no placeholder means we cannot see the choice.
-            // Whole-word comparison happens in Node: this callback cannot import
-            // the fill matcher, and exact equality flags "Springfield, IL" when
-            // the answer was "Springfield".
+            // react-select keeps the choice in a sibling .select__single-value and leaves the tagged input empty. A visible
+            // placeholder means empty; neither of the two means we cannot see the choice. Compared in Node, with the same
+            // matcher as the fill, so "Springfield" matches "Springfield, IL".
             const shell = el.closest('[class*="select-shell" i], [class*="select__container" i], [class*="select__control" i], [class*="value-container" i]') || el.parentElement?.parentElement || el.parentElement;
             const sv = shell?.querySelector('.select__single-value, [class*="single-value" i], [class*="singleValue" i], [class*="multi-value" i]');
             const ph = shell?.querySelector('.select__placeholder, [class*="placeholder" i]');

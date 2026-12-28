@@ -1,10 +1,4 @@
-// Inbox Skip must persist by checking data/pipeline.md, not only localStorage.
-//
-// applyInboxSkip / setInboxSkip flip `- [ ]` ↔ `- [x]` for one posting URL and
-// leave every other line byte-identical. The URL is a matcher, never a path.
-//
-// Run (from web/, as `npm test` does):  node --test tests/lib/inbox-skip.test.mjs
-// From the repo root:                   node --test web/tests/lib/inbox-skip.test.mjs
+// "Not for me" ticks the job's row in data/pipeline.md and leaves every other line as it is.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -163,9 +157,6 @@ test("a URL that only appears under Processed does not match as inbox Skip", () 
 });
 
 test("finds the Pending section in a non-English mode (German: Offen / Verarbeitet)", () => {
-  // Before this was fixed the heading match was hardcoded to Pending|Pendientes, so a
-  // `## Offen` pipeline.md had no recognized Pending section: the Processed
-  // scoping was lost and the duplicate under Verarbeitet flipped too.
   const GERMAN = [
     "# Pipeline — Pending URLs",
     "",
@@ -186,9 +177,7 @@ test("finds the Pending section in a non-English mode (German: Offen / Verarbeit
   assert.equal(result.matched, 1);
   assert.equal(result.changed, 1);
   const after = linesOf(result.text);
-  // The Pending (Offen) row flipped,
   assert.ok(after.includes(BETA_SKIPPED), "Offen row should be skipped");
-  // and the Processed (Verarbeitet) duplicate stayed untouched.
   assert.equal(
     after.find((l) => l === BETA_PROCESSED),
     BETA_PROCESSED,

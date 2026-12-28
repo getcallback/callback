@@ -4,9 +4,8 @@ const WITHOUT = /^(?:[a-z0-9-]+\.)+[a-z]{2,}(?::\d+)?(?:\/\S*)?$/i;
 const SHORTEST_POST = 200;
 
 /**
- * What they pasted: a link, the words of a post, or a link with the words under it. A link copied without
- * its https:// is one too. Above other words it must look like more than "Node.js". A friend's short message
- * counts as the one link in it.
+ * What they pasted: a link, the words of a post, or a link with the words under it. A link without its https:// is one too,
+ * but above other words it must look like more than "Node.js". A friend's short message counts as the one link in it.
  * @param {string} pasted
  */
 export function readPasted(pasted) {

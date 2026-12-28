@@ -1,10 +1,7 @@
 /**
- * Which option of an open combobox menu the fill step may click for an answer.
- *
- * An exact label (trimmed, case-insensitive) wins. Otherwise only a whole-word
- * match is accepted, and only when exactly one option has it: a substring
- * match let "US" click "Australia" and "Male" click "Female". -1 means leave
- * the field for the person.
+ * Which option of an open combobox menu the fill may click for an answer. An exact label wins. Otherwise only a whole word,
+ * and only when exactly one option has it: a part of a word would let "US" click "Australia" and "Male" click "Female". -1
+ * leaves the field for the person.
  */
 
 const norm = (s) => String(s ?? "").replace(/\s+/g, " ").trim().toLowerCase();

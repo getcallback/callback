@@ -5,26 +5,20 @@ import { createRequire } from "node:module";
 import { rootFile } from "./code-root.mjs";
 
 // Every write to a file of the person goes through here, so that none of them can lose it:
-//   - atomic: write a UNIQUE temp file (pid + uuid → no concurrent-write race on
-//     a single long-lived Next pid) in the SAME dir, then rename (atomic on POSIX),
-//     so a kill mid-write can never truncate the real file. The words are on the
-//     disk before the rename, so a computer that goes off cannot lose them either.
+//   - atomic: a UNIQUE temp file in the SAME folder, on the disk before it is renamed over the real one, so neither a
+//     kill nor a power cut can cut the file short.
 //   - the file stays what it was: a link stays a link, and its rights stay.
-//   - backup: optionally snapshot the prior contents to {file}.bak-{ts} before
-//     overwriting, so a bad write is recoverable even though user files are gitignored.
-//     The newest twenty stay.
+//   - backup: when asked, what was there goes to {file}.bak-{ts} first. The newest twenty stay.
 //
-// Both intermediate files carry the SAME content as the user-layer file they
-// stand in for, so both have to stay unstageable: see .gitignore's `*.bak*` and
-// `*.tmp*` rules and the probes in tests/user-layer-gitignored.test.mjs.
+// Both extra files hold the person's own words, so git must ignore them: `*.bak*` and `*.tmp*` in .gitignore, checked in
+// tests/user-layer-gitignored.test.mjs.
 
 function realWriteDirectory(directory: string): string {
   try {
     return fs.realpathSync.native(directory);
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-    // A new file can need new directories. Preserve that suffix after the
-    // existing directory has been resolved by the filesystem.
+    // A new file can need new directories: keep that part after the existing directory is resolved.
     const parent = path.dirname(directory);
     const name = path.basename(directory);
     if (parent === directory || name === "..") throw error;
@@ -32,9 +26,7 @@ function realWriteDirectory(directory: string): string {
   }
 }
 
-/** Resolve a user-selected CV or profile before replacing it. The core's
- *  userFileWriteTarget comes from the separately installed CLI and can
- *  normalize paths lexically. Web writes resolve each parent on disk here. */
+/** The real file behind a CV or profile before it is replaced. Each parent is resolved on disk, not only in the path. */
 export function resolveUserFileWriteTarget(file: string): string {
   let target = file;
   for (let hops = 0; hops < 40; hops++) {
@@ -49,8 +41,7 @@ export function resolveUserFileWriteTarget(file: string): string {
     }
     if (!stat.isSymbolicLink()) return target;
     const link = fs.readlinkSync(target);
-    // The filesystem must see the link's directory components in their
-    // original order before we join the canonical parent and filename.
+    // The system must see the link's directories in their own order, so do not normalize before joining.
     target = path.isAbsolute(link) ? link : `${parent}${path.sep}${link}`;
   }
   throw new Error(`${file}: too many levels of symbolic links`);
@@ -69,7 +60,7 @@ const rename = (from: string, to: string): void => fromEngine("engine/lib/rename
 export function atomicWrite(file: string, content: string): void {
   const target = resolveUserFileWriteTarget(file);
   fs.mkdirSync(path.dirname(target), { recursive: true });
-  // The shape of the engine's writeFileAtomic (tracker-utils.mjs), so that one rule in .gitignore covers both.
+  // The same shape as the engine's writeFileAtomic (tracker-utils.mjs), so one rule in .gitignore covers both.
   const tmp = path.join(path.dirname(target), `.${path.basename(target)}.${process.pid}.${Date.now()}.${randomUUID()}.tmp`);
   try {
     const mode = fs.statSync(/* turbopackIgnore: true */ target, { throwIfNoEntry: false })?.mode;
@@ -77,23 +68,12 @@ export function atomicWrite(file: string, content: string): void {
     if (mode !== undefined) fs.chmodSync(tmp, mode & 0o7777); // the system takes rights away from a new file
     rename(tmp, target);
   } catch (err) {
-    // MANDATORY, and the core does the same. The temp file holds a byte-for-byte
-    // copy of what was about to become cv.md / profile.yml / portals.yml, so a
-    // rename that throws — Windows contention for the destination handle, ENOSPC, a read-only mount — leaves the user's own CV lying
-    // in the repo under a second filename, one per failure, forever. Nothing
-    // else ever removes it.
-    //
-    // The cleanup gets its own catch because `force: true` only suppresses
-    // ENOENT — never EPERM/EBUSY, which is the same contention that brought us
-    // into this branch and can hold the temp file too. An unguarded rmSync
-    // would then replace the real diagnosis ("rename failed: EPERM") with a
-    // second-order one about a file the caller never asked about, and the
-    // leaked copy is still there either way. `err` is what propagates.
+    // The temp file is a full copy of the person's CV or profile, and nothing else ever removes it. The cleanup has its own
+    // catch because `force: true` only hides ENOENT, and an EPERM here would replace the real reason in `err`.
     try {
       fs.rmSync(tmp, { force: true });
     } catch {
-      // Nothing better to do: the write already failed and the caller is about
-      // to hear why. The leftover is unstageable (.gitignore `*.tmp*`).
+      // The caller is about to hear why the write failed. Git ignores what is left.
     }
     throw err;
   }
@@ -121,8 +101,7 @@ export function backup(file: string): string | null {
   if (!cur.toString("utf8").trim()) return null;
   const ts = new Date().toISOString().replace(/[:.]/g, "-");
   const bak = `${file}.bak-${ts}`;
-  // Once there is prior content, a failed backup must stop the replacement.
-  // Even ENOENT here means backup creation failed, not that no source existed.
+  // Once there is content, a failed backup must stop the replacement, also on ENOENT.
   fs.writeFileSync(bak, cur);
   return bak;
 }

@@ -1,8 +1,6 @@
-// The decisions /api/status makes around its set-status.mjs child, kept here so
-// they are testable without spawning anything.
+// What /api/status decides around its set-status.mjs child.
 import { statusName } from "./statuses.mjs";
 
-// What the caller is told when the CLI supplied no usable message of its own.
 const GENERIC_FAILURE = "That did not save. Try again.";
 
 const MOVED_ON = "This changed after you opened the page.";
@@ -39,10 +37,7 @@ export function parseCliJson(stdout) {
     return null;
   };
   for (let i = lines.length - 1; i >= 0; i--) {
-    // Column zero, not "starts with a brace once trimmed": the CLI prints its
-    // document unindented, so an indented brace belongs to something INSIDE a
-    // document — and `"    {}"` from an empty object in an array is a valid
-    // single-line candidate that would be returned in place of the result.
+    // The CLI prints its document at column zero. An indented brace is INSIDE one, and `"    {}"` would pass for it.
     if (!lines[i].startsWith("{")) continue;
     const single = asObject(lines[i].trim());
     if (single) return single;
@@ -53,12 +48,8 @@ export function parseCliJson(stdout) {
 }
 
 /**
- * The message that goes in the response body for a failed run.
- *
- * What two open tabs cause is said in the user's words. Of anything else, only the
- * CLI's own `error` string is passed through. Child stderr never is:
- * on the exit-1 crash path it is a Node stack trace carrying absolute server
- * paths.
+ * The message that goes in the response body for a failed run. Only the CLI's own `error` string is passed through, never
+ * its stderr: that can be a stack trace with paths of this computer.
  *
  * @param {Record<string, unknown> | null} parsed
  * @returns {string}
@@ -70,17 +61,8 @@ export function clientErrorMessage(parsed) {
 }
 
 /**
- * The `--row` argument for a request's row selector, or null when it names none.
- *
- * `n` arrives from untrusted JSON and is only typed as a string, so it can be an
- * array, an object, or a non-numeric string. `String(n)` turns those into
- * `"[object Object]"` and similar, which costs a process spawn and a tracker
- * lock acquisition to learn what a check here answers for free — and returns the
- * CLI's usage text rather than a message about the field.
- *
- * Not an injection concern: execFile takes an argv array and `--row` consumes
- * the next token as its value, so a flag-shaped value cannot introduce an
- * option. This is about cost and about answering the caller specifically.
+ * The `--row` argument for a request's row selector, or null when it names none. `n` comes from untrusted JSON, so it can
+ * be anything. Checked here to answer about the field without starting a process and taking the tracker's lock.
  *
  * @param {unknown} n
  * @returns {string | null}

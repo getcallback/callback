@@ -102,7 +102,7 @@ export function JobsScreen({ start, cities, country, looked: lastLook, signed }:
   const [short, setShort] = useState(false);
   /** How often they moved a job themselves. */
   const moves = useRef(0);
-  // Next builds this screen anew when it refreshes under another address, and what they are typing here would go with it.
+  // Not router.refresh(): under another address Next builds this screen anew, and what they are typing would be lost.
   const reload = useCallback(async () => {
     const before = moves.current;
     const res = await fetch("/api/jobs", { cache: "no-store" }).catch(() => null);

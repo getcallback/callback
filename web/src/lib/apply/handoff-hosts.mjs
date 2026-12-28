@@ -1,22 +1,14 @@
 /**
- * handoff-hosts.mjs — application sites the user signs in to themselves.
+ * handoff-hosts.mjs: application sites the user signs in to themselves.
  *
- * Some application forms sit behind the candidate's own login, often a social
- * or Google sign-in: every *.gupy.io tenant, LinkedIn Easy Apply, Workable's
- * apply pages. The in-app Apply browser deliberately never carries the user's
- * session (apply-scope.mjs refuses a user-data-dir, CDP attach and cookie
- * transfer), so on those hosts it always ends at a login wall after a wasted
- * browser launch, and Google refuses sign-in from an automated browser anyway.
- *
- * The user lists such hosts in config/profile.yml:
+ * Some forms sit behind the candidate's own login (every *.gupy.io tenant, LinkedIn Easy Apply). The Apply browser never
+ * carries the user's session (apply-scope.mjs), and Google refuses sign-in from an automated browser, so there it would
+ * always end at a login wall. The user lists such hosts in config/profile.yml:
  *
  *   apply:
  *     handoff_hosts: ["gupy.io", "linkedin.com", "apply.workable.com"]
  *
- * and Apply treats them like the ATSs it cannot fill (unsupported-ats.mjs): no
- * browser is opened, and the page offers the posting link
- * (opened in the user's own browser, where they are signed in) and the CV path
- * and answers. A host matches itself and any subdomain. No list → no change.
+ * Apply then opens no browser and offers the link, the CV and the answers. A host matches itself and any subdomain.
  */
 import fs from "node:fs";
 import { loadYaml } from "../core/yaml-document.mjs";
@@ -32,7 +24,6 @@ const MAX_HOSTS = 200;
  * @throws {Error} When the profile is not valid YAML: a typo must not silently switch every handoff rule off.
  */
 export function handoffHostsFrom(profileText) {
-  // Empty or comment-only text is an empty document: no hosts.
   const doc = loadYaml(profileText);
   const apply = doc && typeof doc === "object" ? /** @type {Record<string, unknown>} */ (doc).apply : null;
   const list = apply && typeof apply === "object" ? /** @type {Record<string, unknown>} */ (apply).handoff_hosts : null;
@@ -68,10 +59,8 @@ export function matchHandoffHost(url, hosts) {
 }
 
 /**
- * The hosts from the user's profile. A missing profile states no hosts; a
- * broken or unreadable one throws with the file path, the way
- * readApplyProfile() (blank-unknown.mjs) does, so a typo cannot quietly turn
- * every handoff rule off and send Apply back into a login wall.
+ * The hosts from the user's profile. No profile, no hosts. A broken or unreadable one throws with its path, so a typo cannot
+ * turn the handoff off without a word.
  *
  * @param {NodeJS.ProcessEnv} [env]
  * @returns {string[]}

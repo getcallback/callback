@@ -1,7 +1,6 @@
 /**
- * What the agent knows about the user, as the You page shows it and changes it. The facts live in
- * config/profile.yml; modes/_profile.md and modes/_brief.md are what the agent reads before it
- * judges a job, so a change has to reach all three or it changes nothing.
+ * What the agent knows about the user, as the You page shows it and changes it. The facts live in config/profile.yml, and
+ * the agent reads modes/_profile.md and modes/_brief.md before it judges a job, so a change has to reach all three.
  */
 import * as yaml from "js-yaml";
 import { loadYaml } from "../core/yaml-document.mjs";

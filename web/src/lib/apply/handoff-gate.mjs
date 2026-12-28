@@ -1,13 +1,7 @@
 /**
- * handoff-gate.mjs — whether the employer window may open.
- *
- * The person reviews answers on the Callback page first. A required
- * sponsorship, work-authorization, or compensation question the profile can
- * answer must already have a value. A résumé field this page claimed to fill
- * must have a real file. Citizenship, gender, race, disability, and veteran
- * questions are not this gate's to answer.
- *
- * Plain .mjs so node --test can import it without Playwright.
+ * handoff-gate.mjs: whether the employer's window may open. A required question about sponsorship, work authorization or pay
+ * must have its value first, and a résumé field this page claimed to fill must have a real file. Citizenship, gender, race,
+ * disability and veteran questions are not for this gate.
  */
 import { isResumeLabel } from "./resume-label.mjs";
 import { asksPresentPay } from "./sensitive-questions.mjs";
@@ -48,8 +42,7 @@ function blank(value) {
  * @returns {boolean}
  */
 export function handoffAllowed({ fields = [], answers = {}, cvAttached = false, steps = [], unmetLabels = [] } = {}) {
-  // verifyFill names empty fields by label. It does not send field ids, so one
-  // unmet label holds every field that shares that label.
+  // verifyFill names empty fields by label and not by id, so one unmet label holds every field with that label.
   const unmet = new Set(unmetLabels.filter((label) => typeof label === "string" && label));
 
   return fields.every((field) => {

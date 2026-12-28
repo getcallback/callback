@@ -22,8 +22,7 @@ const SECTION_PAIRS = [
   ["대기", "처리 완료"],
 ];
 
-// Accents and case are folded, so a hand-typed "Traitées" matches the
-// "Traitees" that modes/fr writes.
+// Without accents and case, so "Traitées" typed by hand matches the "Traitees" that modes/fr writes.
 const fold = (text) => text.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim();
 
 const KIND = new Map(SECTION_PAIRS.flatMap(([pending, processed]) => [

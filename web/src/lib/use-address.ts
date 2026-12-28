@@ -13,10 +13,9 @@ type List = { query?: string; at: number };
 const listBehind = () => (window.history.state as { list?: List } | null)?.list;
 
 /**
- * What a list shows (its filters and the row that is open) lives in the address, so Back, a reload
- * and a copied link all show the same thing. The screen changes at once; the address follows a
- * moment later, because Safari allows only 100 changes in 30 seconds. On a phone, an item opened
- * from the list is a step of its own, so Back returns to the list where they left it.
+ * What a list shows (its filters and the row that is open) lives in the address, so Back, a reload and a copied link all show the
+ * same thing. The address follows a moment after the screen, because Safari allows only 100 changes in 30 seconds. On a phone, an
+ * item opened from the list is a step of its own, so Back returns to the list where they left it.
  */
 export function useAddress(path: string) {
   const params = useSearchParams();

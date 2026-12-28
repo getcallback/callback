@@ -1,11 +1,5 @@
-// web-service.mjs — what the OS is told when the dashboard is installed as a login
-// service: the service definitions for launchd and systemd --user, and the small
-// decisions behind them (which node binary to pin, which environment to carry across).
-//
-// Pure on purpose: no file, process or OS call lives here, so every definition is
-// asserted on any platform by web/tests/lib/web-service.test.mjs. The side effects
-// are in web-service-ops.mjs (install/uninstall) and web-service-prepare.mjs
-// (install and build gating), both of which take their OS access as arguments.
+// web-service.mjs: what the system is told when the dashboard is installed as a login service (launchd, systemd --user).
+// Nothing here touches a file or a process: web-service-ops.mjs installs, web-service-prepare.mjs builds.
 
 import path from "node:path";
 
@@ -14,16 +8,11 @@ export const SERVICE = Object.freeze({
   systemdUnit: "callback-web.service",
 });
 
-// launchd and systemd both restart a crashed service immediately unless told otherwise. A broken build would then spin; 30 seconds matches what
-// the scheduled-scan agent and a hand-written KeepAlive agent use.
+// Without a pause, a broken build would be restarted again and again.
 export const RESTART_SECONDS = 30;
 
-// The only environment a service carries. A service starts with a near-empty
-// environment, so an override the user exported when installing (a data root kept
-// outside the checkout, a port) would otherwise be lost and the dashboard would
-// read a different store than the CLI. Nothing else is forwarded: the allow-list is
-// enforced again where the arguments are parsed, so a service definition cannot
-// smuggle in an arbitrary variable.
+// A service starts with a near-empty environment, so what the person set when installing (a data root, a port) would be
+// lost, and the dashboard would read another folder than the command line. parseRunArgs() lets nothing else through.
 export const CARRIED_ENV = Object.freeze([
   "CALLBACK_ROOT",
   "CALLBACK_DATA_DIR",
@@ -35,11 +24,8 @@ export const CARRIED_ENV = Object.freeze([
 ]);
 
 /**
- * The carried variables that are set in `env`, in CARRIED_ENV order.
- *
- * A value with a line break, a NUL or a double quote is refused rather than escaped:
- * the same value has to survive an XML plist and a systemd unit, and no path or host
- * name a person means to use contains one.
+ * The carried variables that are set in `env`, in CARRIED_ENV order. A line break, a NUL or a double quote is refused:
+ * the value has to survive a plist and a systemd unit.
  *
  * @param {Record<string, string | undefined>} env
  * @returns {Array<[string, string]>}
@@ -58,8 +44,7 @@ export function carriedEnv(env) {
 }
 
 /**
- * Arguments after `node` for the service process: the runner script, the `run`
- * command, and one `--env KEY=VALUE` per carried variable.
+ * The arguments after `node` for the service process.
  *
  * @param {string} runner  absolute path to web/scripts/web-service.mjs
  * @param {Array<[string, string]>} env
@@ -95,17 +80,10 @@ export function parseRunArgs(argv) {
 }
 
 /**
- * The node binary to write into the service definition.
+ * The node binary to write into the service definition. A Homebrew path names its version (.../Cellar/node/26.12.1_1/...)
+ * and `brew upgrade` deletes that folder, so use the link in .../opt/node when it points at the same binary.
  *
- * A Homebrew binary resolves to a path that names its version
- * (.../Cellar/node/26.12.1_1/bin/node) and `brew upgrade` deletes that folder, so a
- * service pinned to it would fail with "no such file" after the next upgrade. The
- * opt symlink (.../opt/node/bin/node) follows the current version; it is used when
- * it points at the same binary. Version-manager shims and per-shell paths do not
- * survive a reboot at all, which is why callers pass process.execPath rather than
- * whatever `node` happens to resolve to.
- *
- * @param {string} execPath  process.execPath
+ * @param {string} execPath  process.execPath, because the `node` of a version manager may not survive a reboot
  * @param {{ exists: (p: string) => boolean, realpath: (p: string) => string }} fs
  */
 export function stableNodePath(execPath, { exists, realpath }) {
@@ -116,7 +94,7 @@ export function stableNodePath(execPath, { exists, realpath }) {
   try {
     if (exists(stable) && realpath(stable) === realpath(execPath)) return stable;
   } catch {
-    // An unreadable link is not worth failing an install over; the real path still works today.
+    // An unreadable link: the real path still works today.
   }
   return execPath;
 }
@@ -124,10 +102,7 @@ export function stableNodePath(execPath, { exists, realpath }) {
 const xmlEscape = (s) =>
   String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
-/**
- * The launchd LaunchAgent. RunAtLoad starts it at login, KeepAlive restarts it when
- * it exits, and ThrottleInterval spaces the restarts out.
- */
+/** The launchd LaunchAgent. ThrottleInterval spaces the restarts out. */
 export function renderLaunchdPlist({ label, node, args, workDir, logPath }) {
   const argv = [node, ...args].map((arg) => `    <string>${xmlEscape(arg)}</string>`).join("\n");
   return `<?xml version="1.0" encoding="UTF-8"?>
@@ -159,16 +134,11 @@ ${argv}
 `;
 }
 
-// systemd splits an ExecStart line on whitespace, honours C-style quoting inside
-// double quotes, and expands %specifiers and $variables, so each of those has to be
-// neutralised in a value that came from a path.
+// systemd splits ExecStart on whitespace, honours C-style quoting, and expands %specifiers and $variables.
 export const systemdQuote = (s) =>
   `"${String(s).replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/%/g, "%%").replace(/\$/g, "$$$$")}"`;
 
-/**
- * The systemd user unit. Output goes to the journal (`journalctl --user -u
- * callback-web`), which is where a Linux user looks first.
- */
+/** The systemd user unit. Its output goes to the journal: `journalctl --user -u callback-web`. */
 export function renderSystemdUnit({ node, args, workDir }) {
   const exec = [node, ...args].map(systemdQuote).join(" ");
   return `[Unit]
