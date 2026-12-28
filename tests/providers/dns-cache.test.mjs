@@ -164,7 +164,7 @@ try {
     // Checked before the await: a miss would never settle.
     const secondCall = lookupOnce(lookup, 'refused.example.com');
     const skippedResolver = resolver.calls.length === 0;
-    if (!skippedResolver) resolver.flush();          // don't strand the promise
+    if (!skippedResolver) resolver.flush();          // do not strand the promise
     const second = await secondCall;
     const servedFromCache = skippedResolver && second[0] && second[0].code === 'EREFUSED';
 

@@ -26,7 +26,7 @@ try {
     ageFilter(NOW - 10 * DAY) === true && // fresh → pass
     ageFilter(NOW - 60 * DAY) === false && // older than 45d → skip
     ageFilter(NOW - 45 * DAY) === true && // exactly at the cutoff → kept (>=)
-    ageFilter(undefined) === true && // no provider date → pass (don't penalize missing data)
+    ageFilter(undefined) === true && // no provider date → pass (do not penalize missing data)
     ageFilter(Number.NaN) === true && // malformed date → pass
     ageFilter('2026-01-01') === true // non-number → pass
   ) {
