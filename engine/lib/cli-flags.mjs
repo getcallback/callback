@@ -1,22 +1,8 @@
-/**
- * cli-flags.mjs — shared CLI argv helpers.
- *
- * Two related but distinct defects, both born from scripts hand-rolling their
- * own argv parsing and independently getting it wrong the same way:
- *
- * `args.indexOf('--flag')` returns -1 for `--flag=value`, so a lookup written
- * that way silently DISCARDS the value the caller supplied and the script runs
- * with its default instead — reporting a result for inputs nobody asked for,
- * with no warning. `flagValue`/`hasFlag` are the shared fix.
- *
- * An unrecognized or mistyped flag (`--dryrun` instead of `--dry-run`)
- * silently falls through to default/live behavior instead of failing fast —
- * fixed independently, in the identical shape, in several scripts. `validateFlags` is that shape in one place.
- */
+// Reads the flags of a command. `args.indexOf('--flag')` does not see `--flag=value`, and a mistyped flag is easily
+// ignored. In both cases a script would run with its default and nobody would know.
 
 /**
- * Value of a value-taking flag, accepting both `--flag value` and
- * `--flag=value`.
+ * The value of a flag, from `--flag value` or `--flag=value`.
  *
  * @param {string[]} args - argv slice.
  * @param {string} flag - Flag name including leading dashes, e.g. '--file'.
@@ -24,8 +10,6 @@
  */
 export function flagValue(args, flag) {
   if (!Array.isArray(args)) return undefined;
-  // `--flag=value` first: indexOf() cannot see it, so checking it second would
-  // let the space-separated lookup fall through and drop the value.
   const eq = args.find((a) => typeof a === 'string' && a.startsWith(`${flag}=`));
   if (eq !== undefined) return eq.slice(flag.length + 1);
   const idx = args.indexOf(flag);
@@ -34,13 +18,8 @@ export function flagValue(args, flag) {
 }
 
 /**
- * Whether the flag appears at all, in either form.
- *
- * `flagValue` alone cannot tell an ABSENT flag from one supplied without a
- * value: both give `undefined`. A caller that treats the second as absent
- * silently falls back to its default — for `test-all --only` that meant
- * running the whole suite instead of refusing a filter it could not honour.
- * Pair the two whenever a missing value must be a usage error.
+ * Is the flag there at all? flagValue() gives `undefined` for a missing flag and also for one without a value. Use both
+ * when a missing value must be an error.
  *
  * @param {string[]} args - argv slice.
  * @param {string} flag - Flag name including leading dashes.
@@ -52,65 +31,31 @@ export function hasFlag(args, flag) {
 }
 
 /**
- * Reject an unrecognized CLI flag before it can fall through to default/live
- * behavior, then handle --help/-h.
- *
- * Several scripts hand-rolled this exact shape independently, because an unrecognized or mistyped flag (e.g. `--dryrun`
- * for `--dry-run`) was silently ignored and the script ran with its default,
- * live behavior instead of failing fast. An earlier change collects the pattern here so
- * the next script does not have to rediscover it; scan.mjs's own instance
- * (`--help` triggered a full live scan) is fixed by calling this
- * directly rather than adding a fourth hand-rolled copy.
- *
- * Order matters: the unrecognized-flag check runs BEFORE the --help check.
- * A review caught the reverse ordering as a bug on both an earlier change —
- * `--help --bogus` must still error, not exit 0 having never looked at
- * `--bogus` at all.
+ * Refuses unknown flags, then handles --help. In this order: `--help --bogus` is an error too.
  *
  * @param {string[]} args - argv slice.
  * @param {string[]} knownFlags - Every flag name this script accepts,
  *   leading dashes included (e.g. `['--dry-run', '--help', '-h']`).
  * @param {string} usage - Usage text printed for `--help`/`-h`.
  * @param {{valueFlags?: string[], requireOperand?: boolean}} [options] -
- *   `valueFlags` declares which flags take a value. List each such flag for
- *   both spellings, such as `--since 7` and `--since=7`. With a separate value,
- *   this also lets the validator consume an operand that starts with `-`,
- *   such as `-5`. Keep boolean switches out of this list so spellings like
- *   `--dry-run=1` are rejected.
+ *   `valueFlags`: the flags that take a value, as `--since 7` or `--since=7`. Leave out switches, so that `--dry-run=1`
+ *   is refused.
  *
- *   `requireOperand` turns a MISSING operand into a usage error here, before
- *   --help (the block comment at the check itself says why it is
- *   opt-in). Opt-in is a choice between two guards, never a way to have none:
- *   tests/validate-flags-value-operand.test.mjs sweeps every call site and
- *   fails CI unless the caller either passes `requireOperand: true` or is
- *   listed there with the richer validator it runs instead.
+ *   `requireOperand`: a missing value is an error. A caller that leaves it off checks this itself, and
+ *   tests/validate-flags-value-operand.test.mjs holds a list of those.
  *
- *   `usageExitCode` is the exit status for an unrecognized flag or a missing
- *   operand (default 1, so every existing caller is unchanged). A script whose
- *   exit 1 already means "the work failed" passes 2, so a caller can tell a
- *   mistyped command from a failed run.
- * @returns {void} Returns normally when every flag is recognized and --help
- *   was not requested; otherwise prints and calls `process.exit()`.
+ *   `usageExitCode`: 1 by default. A script whose 1 means "the work failed" passes 2.
+ * @returns {void} Ends the process on an error or for --help.
  *
- * CHANGING THIS SIGNATURE: tests/validate-flags-value-operand.test.mjs reads
- * call sites as TEXT — it locates `validateFlags(`, slices the arguments, and
- * inspects the 4th one for the names `valueFlags` and `requireOperand`.
- * Reordering the parameters, collapsing them into a single options object, or
- * renaming either property makes that sweep stop understanding the tree, so it
- * is part of any such diff. Most of those changes fail loudly; a few go
- * SILENTLY green while checking nothing. That test's header lists which is
- * which, measured case by case — read it before you change this line.
+ * That test reads the calls as text. Change it too when you rename or reorder these parameters: it could pass and check
+ * nothing.
  */
 export function validateFlags(args, knownFlags, usage, { valueFlags = [], requireOperand = false, rejectPositionals = false, usageExitCode = 1 } = {}) {
   if (!Array.isArray(args)) return;
 
   const isFlagToken = (arg) => arg.startsWith('--') || knownFlags.includes(arg.split('=')[0]);
 
-  // A value-taking flag's space-separated value (e.g. the `-5` in
-  // `--since -5`) must not be mistaken for an unrecognized flag just because
-  // it happens to start with `-`. Long flags and recognized short flags must
-  // remain flags, including malformed boolean forms such as `-h=1`, so they
-  // still reach unknown-flag or missing-operand validation below.
+  // The `-5` in `--since -5` is a value. A long or known flag never is.
   const consumedValueIndices = new Set();
   args.forEach((a, idx) => {
     if (valueFlags.includes(a) && args[idx + 1] !== undefined && !isFlagToken(args[idx + 1])) {
@@ -128,11 +73,7 @@ export function validateFlags(args, knownFlags, usage, { valueFlags = [], requir
     process.exit(usageExitCode);
   }
 
-  // OPT-IN (`rejectPositionals`): for CLIs that take no positional arguments at
-  // all, a bare word that is neither a known flag nor a value flag's operand is
-  // otherwise silently discarded: `summry` (dash lost in
-  // editing) printed the default output at exit 0, the typo invisible. Scripts
-  // that DO take positionals (a file path, a selector) leave this off.
+  // For commands that take no words at all: a flag that lost its dashes would be ignored.
   if (rejectPositionals) {
     const stray = args.filter((a, idx) => typeof a === 'string' && !a.startsWith('-') && !consumedValueIndices.has(idx));
     if (stray.length > 0) {
@@ -141,23 +82,7 @@ export function validateFlags(args, knownFlags, usage, { valueFlags = [], requir
     }
   }
 
-  // OPT-IN (`requireOperand`): a value-taking flag whose operand is MISSING is a
-  // usage error, caught BEFORE --help — otherwise `--since --help` prints
-  // usage and exits 0, the malformed flag is never reported, and the caller's
-  // own value validation never runs. Same ordering argument as the
-  // unrecognized-flag check above.
-  //
-  // Opt-in rather than automatic because several callers already validate this
-  // themselves and say more than a generic message can. scan.mjs's requireValue()
-  // distinguishes "no value" from a zero, a negative, a non-finite, an
-  // out-of-range cutoff and a repeated flag; firing here first would replace all
-  // five diagnostics with one line. Callers with nothing better to say opt in.
-  //
-  // Missing means: nothing follows, what follows is a long flag or a
-  // recognized short flag (including `-h`), or the value is empty in either
-  // spelling (`--flag=`, `--flag ""`). Other single-dash values such as `-5` or
-  // `-notes.txt` remain operands. The `--flag=value` form with a non-empty value
-  // carries its own operand and passes normally.
+  // Before --help, or `--since --help` would end well. Not for every caller, because some explain more than this line can.
   const missingOperand = requireOperand ? args.map((a, idx) => {
     if (typeof a !== 'string') return null;
     if (a.startsWith('--') && a.includes('=')) {
@@ -170,9 +95,6 @@ export function validateFlags(args, knownFlags, usage, { valueFlags = [], requir
     return (next === undefined || next === '' || (typeof next === 'string' && isFlagToken(next))) ? a : null;
   }).filter(Boolean) : [];
   if (missingOperand.length > 0) {
-    // Wording matches scan.mjs's own hand-rolled requireValue() (scan.mjs:2345),
-    // which already reports exactly this condition, so a caller that later
-    // switches to this path keeps the message its tests assert on.
     console.error(`Error: ${missingOperand[0]} requires a value`);
     process.exit(usageExitCode);
   }
@@ -184,22 +106,10 @@ export function validateFlags(args, knownFlags, usage, { valueFlags = [], requir
 }
 
 /**
- * A flag's value as a safe non-negative integer, or `fallback`.
+ * The value as a whole number from 0, or `fallback`.
  *
- * The rules, all load-bearing:
- *
- *   - The WHOLE string must match. parseInt reads "7abc" as 7 and "-5" as -5,
- *     and a negative threshold silently disables the guard it exists to set.
- *   - Number()/Number.isInteger() is not a substitute: Number('') is 0, so an
- *     empty value would read as a deliberate zero.
- *   - The regex alone is not enough either. It accepts a 400-digit run of
- *     nines, which Number() turns into Infinity — an infinite threshold, and
- *     JSON.stringify writes Infinity as `null`, so the metadata reports a
- *     value that is not the one in effect. An UNSAFE integer is the quiet
- *     version: 9007199254740993 becomes ...992. isSafeInteger rejects both.
- *
- * Falling back rather than exiting is deliberate: an unusable value is treated as if the flag
- * were absent. Presence is `requireOperand`'s job above; this is shape.
+ * parseInt reads "7abc" as 7, Number('') is 0, and a very long number becomes Infinity or another number. A value that is
+ * of no use counts as missing.
  *
  * @param {string|undefined} raw - The flag's value (from flagValue()).
  * @param {number} fallback - Used when absent or unusable.

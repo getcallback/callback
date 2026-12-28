@@ -1,27 +1,15 @@
-// engine/lib/rename-retry.mjs — the Windows rename-contention retry.
-//
-// Imports node:fs and nothing else, so it also works before `npm install` has
-// run. tracker-utils.mjs re-exports everything here, so callers that
-// already import from it keep working.
+// A rename that waits when Windows is busy. It imports only node:fs, so it works before `npm install`.
 
 import { renameSync } from 'node:fs';
 
-/**
- * Codes Windows raises when a rename-over-existing-file loses a race for the
- * destination handle. Same portability gap engine/lib/dir-lock.mjs documents for
- * mkdir/rm: POSIX `rename(2)` atomically replaces the destination and
- * cannot fail this way, so these never fire on Linux/macOS.
- */
+/** What Windows answers when somebody has the target open. On Linux and macOS a rename cannot fail like this. */
 const RENAME_CONTENTION_CODES = new Set(['EPERM', 'EACCES', 'EBUSY']);
 
-/** Backoff schedule for a contended rename. Worst case ~193ms, then rethrow. */
+/** About 0.2 seconds in all, then the error. */
 export const RENAME_RETRY_DELAYS_MS = [1, 2, 5, 10, 25, 50, 100];
 
 /**
- * Is this error Windows saying "the destination is busy right now"?
- *
- * Exported for the same reason `engine/lib/dir-lock.mjs` exports `isMkdirContention`
- * and `isRmContention`: one definition, testable, and no second copy to drift.
+ * Is the target only busy right now?
  *
  * @param {unknown} err - Error thrown by a rename attempt.
  * @returns {boolean} True when the rename should be retried.
@@ -31,11 +19,7 @@ export function isRenameContention(err) {
 }
 
 /**
- * Block the current thread for `ms` without an event-loop turn.
- *
- * `writeFileAtomic` in tracker-utils.mjs
- * is synchronous by contract (it runs inside a held lock), so the backoff
- * cannot be a promise.
+ * Blocks the thread: writeFileAtomic in tracker-utils.mjs runs inside a lock and cannot wait for a promise.
  *
  * @param {number} ms - Milliseconds to sleep.
  * @returns {void}
@@ -45,18 +29,8 @@ export function sleepSync(ms) {
 }
 
 /**
- * `renameSync` that survives Windows contention for the destination handle.
- *
- * Windows refuses a rename whose destination is open by anyone else at that
- * instant, and answers EPERM/EACCES/EBUSY. The holder is usually not another
- * writer of ours (they are serialized by the tracker lock) but a transient
- * reader: an antivirus scanner, the Search indexer, or a concurrent
- * `readFileSync` from a reporting script. The handle is released in
- * milliseconds, so a short backoff converts a lost write into a completed one.
- *
- * This mirrors `isMkdirContention` / `isRmContention` in engine/lib/dir-lock.mjs.
- * Same reasoning as an earlier change: treating portable-looking contention as fatal is how
- * a write gets LOST, and the tracker is the canonical store.
+ * `renameSync` that tries again. A virus scanner, the search index or a script that reads the file holds it for a few
+ * milliseconds, and giving up then would lose the write.
  *
  * @param {string} tmpPath - Source path (the fully written temporary file).
  * @param {string} path - Destination path to replace.

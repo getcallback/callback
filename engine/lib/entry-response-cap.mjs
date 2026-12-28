@@ -1,17 +1,8 @@
-// Per-entry response cap for portals.yml boards. Side-effect free on purpose: scan.mjs loads the
-// data root's .env when imported, so verify-portals.mjs takes this helper from here, not from scan.mjs.
+// Not in scan.mjs, which loads the person's .env when it is imported: verify-portals.mjs needs this too.
 
 /**
- * Apply an entry's `max_response_mb` to the ctx a provider fetches with.
- *
- * fetchJson / fetchText / fetchResponse refuse a body over
- * DEFAULT_MAX_BODY_BYTES (_http.mjs) unless the call passes `maxBytes`. A
- * board that is legitimately bigger sets `max_response_mb` on its own
- * portals.yml entry; the setting is the user's, so it wins over a `maxBytes`
- * the provider passes, and every other entry keeps the default. An entry
- * without the key leaves the ctx as it is. So does a value that is not a YAML
- * number (a quoted string, a boolean, a list) or that does not come to a whole
- * positive finite byte count, with a warning naming the entry.
+ * Lets a board of portals.yml send more than DEFAULT_MAX_BODY_BYTES (_http.mjs), by its `max_response_mb`. The person set
+ * it, so it wins over the `maxBytes` of a provider. A value that is no positive number is ignored, with a warning.
  *
  * @param {object} ctx - The per-entry ctx; its fetchers are replaced in place.
  * @param {{ name?: string, max_response_mb?: unknown }} entry

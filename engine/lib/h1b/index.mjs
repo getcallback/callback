@@ -1,9 +1,5 @@
-// The local index of the H-1B sponsorship check: a gzipped NDJSON file on disk.
-// Nothing here reaches the network, and the reason is the query rather than the
-// answer: asking whether a company sponsors says that the person asking needs a
-// visa and names the employers they are considering.
-//
-// The data is public DOL disclosure material, built into one file per release.
+// The index of the H-1B check: a file on this computer, made from public data of the US Department of Labor. Nothing here
+// uses the network: the question alone would say that this person needs a visa, and where they want to work.
 
 import { createReadStream, existsSync, statSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
@@ -15,25 +11,13 @@ import { join } from 'node:path';
 import { normalize, num, pickBestMatch, plausibleMatch } from './api.mjs';
 import { getCallbackRoot } from '../../path-resolver.mjs';
 
-// Its own directory, deliberately not the data/cache/h1b/ tree the lookup cache
-// lives in. That tree is documented as safe to delete at any time and it is:
-// every file in it is a disposable answer the next lookup would rebuild. The
-// index is not disposable in that sense. It is an 8 MiB artifact the user chose
-// to install, over the network, and re-creating it means doing that again.
-// Filing it under "cache" invites a cleanup that silently turns the check off.
+// Not in data/cache/, which may be deleted at any time: this is a download of 8 MiB, and without it the check is off.
 const CHECKOUT_INDEX = fileURLToPath(new URL('../../../data/h1b/index.ndjson.gz', import.meta.url));
 
 export const defaultIndexPath = () => join(getCallbackRoot(), 'data', 'h1b', 'index.ndjson.gz');
 
 /**
- * The data-root copy when it is there, the one installed inside the checkout
- * otherwise.
- *
- * A split install that installed the index before the move to the data root has
- * it under the checkout, and that copy is still good. Reporting it missing would
- * tell the user to download an 8 MiB artifact they already have. The data-root
- * copy wins as soon as it exists, because that is where install.mjs
- * writes now.
+ * The copy in the person's data folder, else the one in the program's folder, from before the data moved.
  *
  * @param {string} dataRootCopy
  * @param {string} checkoutCopy
@@ -44,42 +28,17 @@ export function preferredIndexPath(dataRootCopy, checkoutCopy) {
   return checkoutCopy;
 }
 
-// The staffing-shop numbers in an index record are the secondary-worksite
-// counts the publisher reports under this basis. It is a constant here because the
-// index carries one measure; the field exists so a consumer can tell which.
+// The staffing numbers of the index count jobs at a second place of work.
 const STAFFING_BASIS = 'secondary_entity_share';
 
-// Ceiling on how many non-exact candidates a resolve keeps. Without it a bare
-// query like "American" would hold every employer with that leading token in
-// memory to pick one (1,401 for "New" in the shipped index). What the cap drops
-// is decided by rank, not by arrival: see boundedTop.
+// A word like "American" matches thousands of employers.
 const MAX_CANDIDATES = 500;
 
 /**
- * Descending sponsorship evidence, then name, then key. pickBestMatch takes the
- * first exact match and otherwise the first plausible one, so with this order
- * it lands on the highest-volume match.
+ * First the employer with the most filings, then by name, then by key. The file is in order of name, and without this
+ * "Meta" would find "META 4 LLC", which filed nothing, before "Meta Platforms, Inc".
  *
- * Records come off the index in the publisher's NAME order, so without
- * this the alphabet decides the answer and a zero-filing lookalike beats the
- * company being asked about: "Meta" resolved to "META 4 LLC" (0 LCAs) over
- * "Meta Platforms, Inc" (38,117), "Google" to "Google Client Services LLC" (2)
- * over "Google LLC" (70,985). A tier of `none` for an employer that filed
- * 38,117 LCAs is precisely the confident wrong answer this check exists to
- * prevent.
- *
- * The key is the same sum classifyTier adds up, filings plus the two green card
- * steps. Ranking on any narrower number lets resolution seat an entity ahead
- * of a same-named sibling that has more evidence than it does: measured on the
- * 2026Q2 build, grouped the way this file matches names, ranking by certified
- * alone did that for 6,929 shared-name groups and by raw LCA count alone for
- * 6,617. Most of them are the 156,616 employers with green card filings and no
- * LCA rows at all, which carry zero volume under either single number and rank
- * correctly under this one.
- *
- * Plain `<` on the tie-breakers rather than localeCompare: the publisher sorts
- * in Python, whose string comparison is by code point and does not move with a
- * locale.
+ * Counts what classifyTier() counts, green card steps too: many employers have nothing else.
  */
 function evidence(rec) {
   return (num(rec && rec.filed) ?? 0) + (num(rec && rec.pwd) ?? 0) + (num(rec && rec.perm) ?? 0);
@@ -99,13 +58,7 @@ function byRank(a, b) {
 }
 
 /**
- * A list that keeps only the top `limit` records under byRank as a scan runs.
- *
- * Bounded because a broad query can match a large share of the file: the
- * two-character "in" is inside 193,292 of the shipped index's normalized names.
- * Trimmed by rank rather than by arrival because arrival order is name order,
- * and keeping the first N would put the alphabet back in charge of which
- * matches survive to be ranked, which is the defect byRank exists to remove.
+ * Keeps the best `limit` records by byRank. Not the first ones: those are only first in the alphabet.
  */
 function boundedTop(limit) {
   const items = [];
@@ -126,10 +79,7 @@ function boundedTop(limit) {
 }
 
 /**
- * Where the index lives. H1B_INDEX_PATH relocates it (a shared read-only copy,
- * a scratch fixture in the test suite). Present-but-blank is a misconfiguration
- * rather than "unset": silently falling back would read an index the user
- * believed they had replaced.
+ * H1B_INDEX_PATH can name another file. Set but empty is an error, or an index the person thinks is replaced would answer.
  */
 export function indexPath() {
   const raw = process.env.H1B_INDEX_PATH;
@@ -141,12 +91,11 @@ export function indexPath() {
   return trimmed;
 }
 
-/** The sidecar install.mjs writes beside the index. */
+/** What install.mjs writes beside the index. */
 export function metaPath(file = indexPath()) {
   return `${file}.meta.json`;
 }
 
-/** Whether a local index is installed. It never throws on a missing file. */
 export function hasIndex(file = indexPath()) {
   return existsSync(file);
 }
@@ -155,11 +104,7 @@ const SHA256_RE = /^[0-9a-f]{64}$/;
 let cachedDigest = null;
 
 /**
- * Digest of the installed index, used as the provenance stamp on cached
- * answers. The sidecar carries the digest install.mjs verified before it
- * moved the file into place, which saves re-hashing 8 MiB on every lookup; it
- * is trusted only when it still describes a file of that size, so an index
- * swapped underneath a stale sidecar gets hashed rather than mislabelled.
+ * The hash of the index. install.mjs wrote it beside the file, and it counts only while the size is still the same.
  */
 async function indexDigest(file = indexPath()) {
   if (cachedDigest && cachedDigest.file === file) return cachedDigest.digest;
@@ -179,7 +124,7 @@ async function indexDigest(file = indexPath()) {
     if (meta && SHA256_RE.test(String(meta.sha256)) && Number(meta.bytes) === size) {
       digest = String(meta.sha256);
     }
-  } catch { /* no sidecar, or an unreadable one: hash the file instead */ }
+  } catch { /* nothing there to read: hash the file */ }
 
   if (!digest) {
     const hash = createHash('sha256');
@@ -192,50 +137,23 @@ async function indexDigest(file = indexPath()) {
 }
 
 /**
- * How an answer from this index is labelled: in the `source` field of the
- * CLI output, and as the provenance key on its cache entry. Naming the digest
- * rather than the file path is what makes a refreshed index invalidate the
- * answers the previous one produced.
+ * Names the index in an answer and in the cache. By its hash, so a new index makes the old answers invalid.
  */
 export async function indexSource(file = indexPath()) {
   return `local:h1b-index@sha256-${(await indexDigest(file)).slice(0, 12)}`;
 }
 
 /**
- * Stream the index one record at a time.
+ * Reads the index line by line. Always to the end: a better match can come later (see byRank), and the file is sorted by
+ * another rule than ours. A text search before JSON.parse would lose "I.B.M." for "IBM", or be slower.
  *
- * Whole-file scan by design, and the name-matching callers read to the end.
- * The index is a single gzip member, so there is no seeking into it, and a
- * resolve cannot stop early: the file is ordered by the publisher's normalizer
- * rather than this one, so passing the query alphabetically proves nothing, and a match found
- * part-way through can still be beaten on filing volume by one further down
- * (see byRank). Measured on the shipped 335,626-record index, a lookup costs
- * ~1.9s against a ~0.95s floor for decompressing and splitting lines with no
- * work on top. Parsing every line is inside that floor's noise (~1.1s), which
- * is why there is no substring pre-filter ahead of JSON.parse: every cheap one
- * is either unsound (a raw-text filter
- * drops "I.B.M." for a query of "IBM", because normalization removes the dots
- * that the raw text still has) or, once made sound by normalizing the line
- * first, slower than the parse it was avoiding.
- *
- * A line that does not parse is skipped rather than fatal: a truncated tail is
- * a reason to lose one employer, not to fail the lookup. A source or gunzip
- * failure is fatal and surfaces as INDEX_UNREADABLE.
- *
- * A record without a `filed` field is skipped by the same rule. That is what a
- * line in the pre-release index shape looks like, the one that carried a single
- * `lca` field resolved to the certified count: reading its numbers into the
- * current fields would report an employer's certifications as its filings and
- * every green card only employer as having no evidence. Nothing has to migrate
- * such a file, because the source stamp is the index digest and the digest of a
- * rebuilt index is different, so its cached answers are already invalid.
+ * A broken line is left out, and so is one without `filed`, the older form of the index, whose numbers mean something
+ * else. A file that cannot be read is an error.
  */
 async function* readRecords(file) {
   const source = createReadStream(file);
   const gunzip = createGunzip();
-  // .pipe() does not forward errors, so without this a missing or unreadable
-  // file leaves gunzip waiting for an end that never comes and the iterator
-  // below hangs instead of failing.
+  // pipe() passes no errors on, so without this a missing file would hang here.
   source.on('error', err => gunzip.destroy(err));
   const rl = createInterface({ input: source.pipe(gunzip), crlfDelay: Infinity });
   try {
@@ -254,19 +172,14 @@ async function* readRecords(file) {
     e.code = 'INDEX_UNREADABLE';
     throw e;
   } finally {
-    // A caller that breaks out of the loop lands here. Closing the interface
-    // alone leaves the file handle open, so tear down the whole chain.
+    // Also when the caller stops early. rl.close() alone leaves the file open.
     rl.close();
     gunzip.destroy();
     source.destroy();
   }
 }
 
-// Records already read this process. check.mjs resolves a name and then reads
-// that employer's profile; without this the second call would scan the same
-// file again for a record the first call already had. Keyed by file as well as
-// id: a process that reads two different indexes (the test suite does) must not
-// answer from the wrong one.
+// What was already read, so a profile right after a name needs no second scan. By file too: a process can read two.
 const seen = new Map();
 const memoKey = (file, id) => `${file}\u0000${id}`;
 
@@ -274,21 +187,16 @@ function indexFile(opts) {
   return opts.indexPath || indexPath();
 }
 
-// The flat profile classifyTier and the CLI's output builder read. The index
-// publishes the two filing numbers separately, `filed` and `cert`: the tier
-// reads the first and the report prints both.
 function recordToProfile(rec) {
   const nPwd = num(rec.pwd) ?? 0;
   const nPerm = num(rec.perm) ?? 0;
   return {
     n_lca: num(rec.filed) ?? 0,
-    // Null, not 0, when the record does not carry it: "not reported" is not
-    // "none certified". Every published build carries it.
+    // null is "not reported", which is not 0.
     n_certified: num(rec.cert) ?? null,
     n_pwd: nPwd,
     n_perm: nPerm,
-    // The gc flag, or any GC filing at all, in case the flag ever drifts from
-    // the counts it summarizes.
+    // The counts too, in case the flag does not agree with them.
     does_gc: rec.gc === true || nPwd > 0 || nPerm > 0,
     first_year: num(rec.fy),
     last_year: num(rec.ly),
@@ -297,9 +205,6 @@ function recordToProfile(rec) {
         value: rec.sv === true,
         share: typeof rec.sh === 'number' ? rec.sh : null,
         n_secondary: num(rec.ns),
-        // The share's denominator is the filing count, so the index stopped
-        // shipping it a second time under its own field: sql/03_populate.sql
-        // builds the block as n_secondary / n_lca, and `filed` IS n_lca.
         n_total: num(rec.filed),
         basis: STAFFING_BASIS,
       },
@@ -317,28 +222,16 @@ export async function resolveEmployer(name, opts = {}) {
   const target = normalize(q);
   const exact = [];
   const plausible = boundedTop(MAX_CANDIDATES);
-  // Read to the end rather than stopping at the first exact name. Distinct
-  // employers share a normalized name often (40,635 groups in the shipped
-  // index) and the volumes inside a group are not close: stopping at the first
-  // one took "Amazon.com Services LLC" at 1 LCA over the 92,132-LCA entity of
-  // the same name, and "Bank of America N.A." at 0 over 5,142. The scan has to
-  // see every one of them for byRank to pick the right one.
+  // To the end, not to the first exact name: several employers share a name, and one of them has nearly all the filings.
   for await (const rec of readRecords(file)) {
     const isExact = normalize(rec.n) === target;
     if (!isExact && !plausibleMatch(q, rec.n)) continue;
     seen.set(memoKey(file, rec.k), rec);
-    // Exact names are kept whole rather than rank-trimmed. There are few of
-    // them (58 in the widest group of the shipped index) and one can carry a
-    // low filing count, which the plausible pool is right to drop and this one
-    // is not: an exact name wins its tier outright in pickBestMatch, so losing
-    // it to a volume trim would hand the answer to a merely plausible name.
+    // An exact name is never cut, also with few filings: it wins over any other.
     if (isExact) exact.push(rec);
     else plausible.push(rec);
   }
 
-  // One ranked list, so pickBestMatch reaches the exact normalized name first,
-  // else the first plausible one, each now the highest-volume of its kind
-  // rather than the alphabetically earliest.
   const candidates = [...exact, ...plausible.drain()].sort(byRank);
   const match = pickBestMatch(q, candidates.map(r => ({ id: String(r.k), name: String(r.n) })));
   if (!match || !match.id) return null;
@@ -358,6 +251,6 @@ export async function getEmployerProfile(id, opts = {}) {
     seen.set(memoKey(file, sanitized), rec);
     return recordToProfile(rec);
   }
-  // An id that resolves to no employer is unknown, not an employer with zero filings.
+  // Unknown, not an employer without filings.
   return null;
 }

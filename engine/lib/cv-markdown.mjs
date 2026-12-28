@@ -1,82 +1,56 @@
 /**
- * engine/lib/cv-markdown.mjs — read cv.md's structure through Pandoc-flavored
- * Markdown.
- *
- * verify-cv-facts.mjs and add-entry.mjs find cv.md's sections and entries with
- * regexes. A cv.md converted from a Word file with Pandoc carries the same
- * content as templates/cv-example.md in a different shape:
+ * Reads the structure of cv.md, also of one that Pandoc made from a Word file:
  *
  *   ## **[Professional Experience]{.smallcaps}**
- *
  *   ### **Acme Health, Inc.** --- New York, NY (Remote)
- *
  *   **Senior Director, Platform Engineering**\
  *   **09/2021 -- Present**
  *
- * This module is the one place that knows how to see through that shape, so
- * the scripts that read cv.md cannot drift apart.
- *
- * Normalization is deliberately split in two:
- *   - normalizePandocLine() keeps structure: it drops hard breaks, unwraps
- *     `[text]{.class}` spans and turns Pandoc's `---` / `--` into the em / en
- *     dash they render as, but leaves `**bold**` and backslash escapes alone,
- *     so a caller can still ask "is this whole line bold?".
- *   - toPlainText() is for a value the caller has already located (a heading,
- *     a title, a dates line): it removes emphasis markers and unescapes.
- * Unescaping last matters: `\*\*` is a literal pair of asterisks, and turning
- * it into `**` before the bold test would invent emphasis that is not there.
- *
- * Imports only engine/lib/cv-section-aliases.mjs, a table with no imports of its
- * own.
+ * In two steps. normalizePandocLine() leaves `**bold**` and escapes alone, so a caller can still ask whether a whole line
+ * is bold. toPlainText() is for a value that was already found. Escapes go last: `\*\*` is two asterisks, not bold.
  */
 import { aliasSectionKey } from './cv-section-aliases.mjs';
 
-// A whole line of three or more `-`, `*` or `_` is a thematic break (or YAML
-// front matter), and a line starting with `|` is a table row. Neither is prose
-// Pandoc would have smartened, so their dashes are left alone.
+// A line of `---` or a row of a table is no prose, so its dashes stay.
 const THEMATIC_BREAK_RE = /^\s*([-*_])(?:\s*\1){2,}\s*$/;
 const TABLE_ROW_RE = /^\s*\|/;
 
 /**
- * Unwrap Pandoc spans and hard breaks while preserving emphasis and punctuation.
+ * Takes out Pandoc's spans and line breaks. Bold and punctuation stay.
  *
  * @param {string} line
  * @returns {string}
  */
 export function unwrapPandocLine(line) {
   let s = String(line ?? '').replace(/\r$/, '');
-  // Hard line break: a single trailing backslash. `\\` at the end is an
-  // escaped literal backslash, not a break.
+  // One backslash at the end is a line break. Two are a real backslash.
   s = s.replace(/(?<!\\)((?:\\\\)*)\\\s*$/, '$1');
-  // Bracketed span with attributes: `[Experience]{.smallcaps}` → `Experience`.
+  // `[Experience]{.smallcaps}` becomes `Experience`.
   return s.replace(/\[([^\]\n]*)\]\{[^}\n]*\}/g, '$1');
 }
 
-/** Normalize one line of Pandoc Markdown, including its smart dashes. */
 export function normalizePandocLine(line) {
   let s = unwrapPandocLine(line);
   if (!THEMATIC_BREAK_RE.test(s) && !TABLE_ROW_RE.test(s)) {
-    // Pandoc's smart typography: `---` is an em dash, `--` an en dash.
+    // Pandoc writes an em dash as `---` and an en dash as `--`.
     s = s.replace(/(?<!-)---(?!-)/g, '—').replace(/(?<!-)--(?!-)/g, '–');
   }
   return s;
 }
 
-/** Decode Markdown punctuation escapes after structural markers are removed. */
 function unescapeMarkdownPunctuation(text) {
   return text.replace(/\\([!-/:-@[-`{-~])/g, '$1');
 }
 
 /**
- * Plain text of an already-located value: emphasis markers removed, backslash
- * escapes (`\|`, `\$`, `\*`, ...) resolved, whitespace collapsed.
+ * The plain text of a value: no emphasis, no escapes, single spaces.
  *
  * @param {string} text
  * @returns {string}
  */
 export function toPlainText(text) {
   const unbolded = String(text ?? '')
-    // Underscores inside a word (acme__labs) are literal, even in a bold span.
+    // In a word, underscores are only underscores (acme__labs).
     .replace(/(?<![\\\p{L}\p{N}_])__(?!\s)(.+?)(?<![\\\s])__(?![\p{L}\p{N}_])/gu, '$1')
     .replace(/(?<!\\)\*\*/g, '')
     .trim();
@@ -85,10 +59,7 @@ export function toPlainText(text) {
     .trim();
 }
 
-// A value italic from end to end (`*September 2024 - Present*`, `_2020_`, or
-// what `***x***` leaves once the bold pair is gone) loses its wrapper. Only a
-// single run is stripped: `*A* and *B*`, an escaped closer (`*x\*`) and a
-// marker touching whitespace (`* x *`) are not emphasis spans, so they stay.
+// Only when the whole value is one italic run: `*A* and *B*` and `* x *` stay as they are.
 function stripItalicWrapper(s) {
   const m = s.match(/^([*_])(?!\s)(.*?)(?<![\s\\])\1$/s);
   if (!m || m[2] === '') return s;
@@ -97,10 +68,7 @@ function stripItalicWrapper(s) {
   return inner;
 }
 
-// The Markdown source of an ATX heading of exactly `level`, or null when
-// `line` is not one. Pandoc's trailing attribute block
-// (`{#experience .unnumbered}`) and optional closing hashes are dropped;
-// links, emphasis and backslash escapes are left as written.
+// A heading of exactly `level`, without Pandoc's `{#experience .unnumbered}` and closing hashes, else null.
 function headingSource(line, level) {
   const m = String(line ?? '').match(new RegExp(`^ {0,3}#{${level}}\\s+(.+?)\\s*$`));
   if (!m) return null;
@@ -110,9 +78,7 @@ function headingSource(line, level) {
 }
 
 /**
- * The plain text of an ATX heading of exactly `level`, or null when `line` is
- * not one. Pandoc's trailing attribute block (`{#experience .unnumbered}`) and
- * optional closing hashes are dropped.
+ * The plain text of a heading of exactly `level`, or null.
  *
  * @param {string} line a line already passed through normalizePandocLine()
  * @param {number} level
@@ -124,13 +90,8 @@ export function headingText(line, level) {
 }
 
 /**
- * headingText() with each markdown link read as its text:
- * `### [Acme](https://acme.example) — Remote` reads as `Acme — Remote`.
- *
- * Links are read from the heading's source. The closing hashes and the
- * attribute block are gone by then, so a link label ending in `#` or `{US}`
- * keeps it. Backslash escapes are still unresolved:
- * once `\[Acme\]` is unescaped it reads as a link.
+ * headingText() with each link read as its text: `### [Acme](https://acme.example) — Remote` is `Acme — Remote`. Links are
+ * read before the escapes go, or `\[Acme\]` would look like one.
  *
  * @param {string} line a line already passed through normalizePandocLine()
  * @param {number} level
@@ -142,15 +103,8 @@ export function headingTextWithoutLinks(line, level) {
 }
 
 /**
- * The plain text of a line that is bold from end to end (`**Job Title**`), or
- * null. A line that is only partly bold (`**Title** · 2020`) is not a title
- * line.
- *
- * A trailing italic qualifier (`**Lyon | 2021 – 2025** *(contract signed in
- * October 2020)*`) is a note about the bold block, not prose mixed into it,
- * so the bold block still reads on its own and the note is dropped with the
- * markup. Before this, that one qualifier sent the whole line to null and the
- * entry it belonged to was never parsed at all.
+ * The text of a line that is bold from end to end, or null. A note in italics after it is allowed and left out:
+ * `**Lyon | 2021 – 2025** *(contract signed in October 2020)*`.
  *
  * @param {string} line a line already passed through normalizePandocLine()
  * @returns {string|null}
@@ -158,34 +112,13 @@ export function headingTextWithoutLinks(line, level) {
 export function boldLineText(line) {
   const m = String(line ?? '').match(/^(\*\*|__)(.+?)\1(?:\s+(?:\*[^*\s][^*]*\*|_[^_\s][^_]*_))?\s*$/);
   if (!m) return null;
-  // The lazy group grows past a closing marker to reach the last one on the
-  // line, so `**Title** · **2020**` matched as a single span. An unescaped
-  // marker of the same kind inside means the line holds several bold runs.
+  // `**Title** · **2020**` matches as one run, so bold marks inside it mean that there are more.
   if (new RegExp(`(?<!\\\\)${m[1] === '**' ? '\\*\\*' : '__'}`).test(m[2])) return null;
   return toPlainText(m[2]);
 }
 
-// The Experience section names the checks accept. Matched against the plain
-// heading text, so `## **[Professional Experience]{.smallcaps}**` qualifies.
-//
-// The Spanish aliases close the same gap the English list once had for the
-// Spanish market: a cv.md whose Experience section is `## Experiencia Laboral`
-// was read as "no Experience section" by every check built on this module.
-//
-// The Chinese names do the same. They are the ones generate-pdf.mjs's
-// SECTION_ALIASES already maps to `experience`, in both scripts, so a section
-// the PDF build reads as Experience is one these checks read too.
-//
-// The Polish, Portuguese and Italian names follow the same rule: they are the
-// ones SECTION_ALIASES maps to `experience` for modes/pl, modes/pt and
-// modes/it. A letter written with or without its accent counts, as it does
-// there, since that table folds diacritics.
-//
-// Every other language reads the table itself (engine/lib/cv-section-aliases.mjs):
-// isExperienceHeading() also accepts any title it maps to `experience`, so a
-// language added there is read here without a second list to keep in step.
-// The names below stay for the English variants the table does not carry
-// ("Employment History") and for the forms the earlier languages accept.
+// Only names that cv-section-aliases.mjs does not have ("Employment History"), and those of the first languages here.
+// Add a new language there: isExperienceHeading() reads both.
 const EXPERIENCE_HEADING_RE = /^(?:(?:work|professional)\s+)?experience$|^(?:employment|work)\s+history$|^(?:experiencia(?:\s+(?:laboral|profesional))?)$|^(?:工作|专业)(?:经历|经验)$|^(?:工作|專業)(?:經歷|經驗)$|^(?:do[śs]wiadczenie(?:\s+zawodowe)?|przebieg\s+kariery)$|^(?:experi[êe]ncias?(?:\s+profissiona(?:l|is))?|hist[óo]rico\s+profissional)$|^(?:esperienz[ae](?:\s+(?:professional[ei]|lavorativ[ae]))?|percorso\s+professionale)$/i;
 
 /**
@@ -193,20 +126,13 @@ const EXPERIENCE_HEADING_RE = /^(?:(?:work|professional)\s+)?experience$|^(?:emp
  * @returns {boolean}
  */
 export function isExperienceHeading(text) {
-  // NFC, so a heading written with combining accents ("Experie\u0302ncia")
-  // matches the precomposed names below, as SECTION_ALIASES folds both.
-  // A trailing colon ("## Experience:") is punctuation, not part of the name.
+  // NFC, for letters written as a letter and a loose accent.
   const title = String(text ?? '').normalize('NFC').trim().replace(/\s*[:\uFF1A]$/, '');
   return EXPERIENCE_HEADING_RE.test(title) || aliasSectionKey(title) === 'experience';
 }
 
 /**
- * `[text](url)` and `[text](url "title")` → `text`. Only inline links are
- * rewritten; brackets without a following `(…)` stay as written. An
- * escaped `\[text\](url)`, which Markdown renders as literal text, is left alone.
- *
- * A bracket is escaped when an odd run of backslashes precedes it. In
- * `\\[text](url)` the pair is a literal backslash, so the link still counts.
+ * `[text](url)` becomes `text`. An escaped `\[text\](url)` stays: an odd number of backslashes escapes the bracket.
  *
  * @param {string} text
  * @returns {string}
@@ -216,13 +142,7 @@ export function stripMarkdownLinks(text) {
 }
 
 /**
- * Split a `### Company {—|–|---|--|-} Location[ · descriptor]` entry heading into
- * its parts, or null when the heading has no separator. `line` is a raw
- * normalized line; anything that is not a level-3 heading returns null.
- *
- * A linked company or location (`### [Acme](https://acme.example) — Remote`)
- * is read as its link text: the markup is not part of the name a payload,
- * an ATS form or the CV page shows.
+ * Splits `### Company — Location` in two, or gives null.
  *
  * @param {string} line a line already passed through normalizePandocLine()
  * @returns {{company: string, location: string}|null}
@@ -235,9 +155,7 @@ export function parseCompanyHeading(line) {
 }
 
 /**
- * Every recognized `## Experience`-style section of cv.md, as arrays of
- * normalized lines (heading excluded). A section runs to the next level-2
- * heading; `###` entries and level-1 headings do not end it.
+ * The lines of each Experience section, without its heading. A section ends at the next `##`.
  *
  * @param {string} cvText raw cv.md content
  * @returns {string[][]}
@@ -247,8 +165,7 @@ export function findExperienceSections(cvText) {
   const sections = [];
   let current = null;
   for (const line of lines) {
-    // A linked heading ("## [Experience](#experience)", as a table-of-contents
-    // export writes it) is read as its link text.
+    // A table of contents writes "## [Experience](#experience)".
     const h2 = headingTextWithoutLinks(line, 2);
     if (h2 !== null) {
       current = isExperienceHeading(h2) ? [] : null;

@@ -1,6 +1,4 @@
-// engine/lib/template-manifest.mjs — the <!-- callback-template --> manifest block
-// a CV or cover-letter template carries, and the section vocabulary its
-// `sections:` key is checked against. build-cv-html.mjs reads both.
+// The <!-- callback-template --> block of a CV or letter design, and the sections it may name.
 
 import { readFileSync } from 'fs';
 
@@ -15,52 +13,29 @@ export function parseMeta(path) {
   if (!block) return {};
   const meta = {};
   for (const line of block[1].split(/\r?\n/)) {
-    // `(.*?)`, not `(.+?)`: a key written with a blank value is a key the
-    // author typed, and it is recorded as ''. Dropping it would put the empty
-    // declaration out of reach of every check downstream — a bare `sections:`
-    // would parse as no key at all and fall silently back to the built-in
-    // builders, which is the exact silence the sections key exists to remove.
+    // An empty value is kept as '', so that a bare `sections:` is reported and not taken for no key at all.
     const kv = line.match(/^\s*([a-zA-Z_]+)\s*:\s*(.*?)\s*$/);
     if (kv) meta[kv[1].toLowerCase()] = kv[2];
   }
   return meta;
 }
 
-// ── Section completeness ─────────────────────────────────────────────
-//
-// The CV sections build-cv-html.mjs renders from a `sections/<name>.html`
-// partial when the template ships one. The manifest key below is checked
-// against this list, and the builder imports it rather than keeping a second
-// copy, so the check and the render can never disagree about which sections
-// exist.
+// The sections that a design can draw with its own sections/<name>.html.
 export const PARTIAL_SECTIONS = Object.freeze([
   'competencies', 'experience', 'projects', 'education', 'certifications', 'awards', 'skills',
 ]);
 
-// The sections a template's manifest claims to own:
+// The sections that a design says it draws itself:
 //
 //   <!-- callback-template
 //   name: ATS Friendly
-//   sections: all                      every name in PARTIAL_SECTIONS
-//   sections: experience, education    an explicit subset
+//   sections: all                      or: experience, education
 //   -->
 //
-// Before this key existed a pack could only hope it was complete. A section
-// with no partial — or a partial with a typo in it — rendered through the
-// built-in builder, which emits exactly the DOM the pack was written to avoid,
-// and nothing in the output said so. A declared section is a checkable claim
-// instead: its partial must exist and parse, or the render fails.
-//
-// Returns null when the manifest is silent, which keeps every pack written
-// before this key on its old contract: silent fallback to the built-in
-// builder. Throws on an empty declaration or a name outside the vocabulary —
-// both mean the author meant to claim something, and a claim quietly ignored
-// is the silence this key exists to remove.
+// A missing or broken file for one of them is then an error, not a quiet use of the built-in markup. null when the design
+// says nothing. An empty or unknown name throws.
 export function declaredSections(meta) {
   const raw = meta?.sections;
-  // Only an absent key declares nothing. A present-but-blank one (`sections:`
-  // with nothing after it) reaches the empty-declaration error below, which is
-  // why parseMeta records a blank value instead of dropping the line.
   if (raw === undefined || raw === null) return null;
   const value = String(raw).trim();
   if (value.toLowerCase() === 'all') return new Set(PARTIAL_SECTIONS);
