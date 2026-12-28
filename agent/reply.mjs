@@ -23,6 +23,7 @@ import { loadKit, neverAnswered, readText, saveKit } from './kits.mjs';
 import { TIME_GAP, writeMessage } from './message.mjs';
 import { presentJobs } from './network.mjs';
 import { comeBack } from './no-answer.mjs';
+import { reasonsFor } from './outcome.mjs';
 import { houseRules, hidePrivatePay, profileSections, readProfile } from './person.mjs';
 import { list, shape } from './schema.mjs';
 import { postSigns } from './signs.mjs';
@@ -76,6 +77,11 @@ const REPLY_SCHEMA = shape({
   permit_by: orNull('When they say by which day they file or apply for a visa or a permit for the engineer. Null when they name no day', { date: maybe('YYYY-MM-DD. The last day it can be: "by the end of February" is the last day of February'), quote: text('Their words for it, copied exactly') }),
   against: list(3, shape({ says: text('What in the message goes against one of <their_limits>, and which limit that is, in one short sentence to them'), quote: text('The words of the message, copied exactly') })),
   asks: { type: 'array', maxItems: 6, items: text('One thing the company needs from the engineer, starting with a verb') },
+  ended: orNull('Only for a rejection: what the message says about how it ended', {
+    talked: { type: 'boolean', description: 'The message says that they talked with the engineer, such as thanks for a call' },
+    reason: { enum: [...reasonsFor('Rejected').filter((reason) => reason !== 'They did not say'), null], description: 'Why, only when the message says it about this engineer. Null for what every applicant is told, such as "we chose other candidates"' },
+    quote: maybe('The words that give this reason, copied exactly. Null without one'),
+  }),
   answer: { type: 'boolean', description: 'Whether the company is waiting for the engineer to write back' },
   scam: { type: 'boolean', description: 'Whether it asks for something only a fake employer asks for' },
 });
@@ -88,7 +94,7 @@ export function checkReply(data, said) {
   const zones = [data.interview?.zone, data.test?.zone].filter(Boolean);
   const people = data.interview?.with.find((name) => inventedQuote([name], said));
   return problems(
-    inventedQuote([data.quote, data.permit_by?.quote ?? null, data.start_on?.quote ?? null, ...(data.against ?? []).map(({ quote }) => quote), ...(data.interview?.says ?? [])], said)?.replace('not in the post', 'not in the message').replace(', or use null', ''),
+    inventedQuote([data.quote, data.permit_by?.quote ?? null, data.start_on?.quote ?? null, data.ended?.quote ?? null, ...(data.against ?? []).map(({ quote }) => quote), ...(data.interview?.says ?? [])], said)?.replace('not in the post', 'not in the message').replace(', or use null', ''),
     people && `"${people}" is not named in the message.`,
     guessedPronoun([data.meaning, ...(data.asks ?? []), ...(data.against ?? []).map(({ says }) => says)].join('\n'), said),
     days.some((day) => !isDay(day)) && 'every date must be a real day, written YYYY-MM-DD, or null.',
@@ -96,6 +102,7 @@ export function checkReply(data, said) {
     offered.length > 0 && data.interview.date && '`date` is null while they still offer several `times`.',
     // Node reads "BST" as Dhaka, so a short name is never good enough.
     zones.some((zone) => !(zone === 'UTC' || (zone.includes('/') && isValidZone(zone)))) && 'a time zone must be an IANA name such as Europe/Paris, or null.',
+    data.ended?.reason && !data.ended.quote && '`ended.quote` must hold the words that give the reason, or `reason` is null.',
     data.kind === 'test' && !data.test && '`test` must say what they have to do.',
   );
 }
@@ -196,7 +203,7 @@ export async function readReply({ company, title, status, received, wrong = '', 
   const start = !scam && !kit?.keeps && /^hired$/i.test(status) && data.start_on?.date >= today && data.start_on.date !== (kit?.settle?.start_on ?? kit?.offer?.package?.start_on) && settledIn(data.start_on, said) ? { on: data.start_on.date, quote: data.start_on.quote } : null;
   const clear = data.kind === 'rejection' && FITS_A_NO.test(type) && !scam && !data.answer && !data.asks.length && !data.hear_by && !data.interview && !data.test && !invites(said);
   return {
-    ...(clear && { clear }), at: new Date().toISOString(), dated: writtenOn(said, today), text: said, from: letter.from || null, kind: data.kind, scam, status: scam ? null : statusAfter(data.kind, status, { interview, kit }), meaning: plainPauses(data.meaning), quote: data.quote,
+    ...(clear && { clear }), ...(data.kind === 'rejection' && data.ended && { ended: data.ended }), at: new Date().toISOString(), dated: writtenOn(said, today), text: said, from: letter.from || null, kind: data.kind, scam, status: scam ? null : statusAfter(data.kind, status, { interview, kit }), meaning: plainPauses(data.meaning), quote: data.quote,
     interview, test, ...(start && { start_on: start }), hear_by: scam ? null : data.hear_by, answer_by: scam ? null : data.answer_by ?? null, ...(!scam && data.answer_by && data.answer_at && { answer_at: data.answer_at }), asks: scam ? [] : data.asks.map(plainPauses), against, answer: data.answer && !scam, clash: scam ? null : [data.interview?.date, data.test?.date, start?.on, ...(data.interview?.times ?? []).map(({ date }) => date)].map((day) => dayClash(day, said)).find(Boolean) ?? null, kept: null,
   };
 }

@@ -949,7 +949,7 @@ const KINDS = {
       const { outcome, replies } = loadKit(a.n, root) ?? {};
       const no = replies?.find((reply) => reply.kind === 'rejection');
       const met = a.met || a.interview_on <= localToday(no ? new Date(no.at) : new Date()); // a no can come before the day they would have met
-      return met && !outcome && !(no && daysFrom(localToday(new Date(no.at)), localToday()) < LET_IT_BE);
+      return met && !outcome && !no?.ended?.reason && !(no && daysFrom(localToday(new Date(no.at)), localToday()) < LET_IT_BE);
     }).map((a) => ({
       id: `ended:${a.n}`, by: null, company: a.company, href: `/applications/${a.n}`, link: 'It was something else', what: `Do you know why ${a.company} said no?`, why: 'You met them. If we can practise it, we will.',
       choices: ["They did not say", 'How a round went', 'A skill I lack', 'Someone else fitted better'].filter((reason) => reasonsFor('Rejected').includes(reason)).map((value) => ({ value, say: value })),
