@@ -1,12 +1,12 @@
 /** What the agent learned from each job post, one JSON line per reading in data/job-reads.jsonl. The last line for a job wins, and a line marked `note` only adds to the one before it. The posts themselves are in data/job-posts/. */
 import { createHash } from 'node:crypto';
-import { closeSync, existsSync, fstatSync, openSync, readFileSync, readSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
 import { guardPosting, unmarked } from '../engine/posting-guard.mjs';
 import { appendLedgerRows } from '../engine/tracker-utils.mjs';
 import { normalizeUrl } from '../engine/url-key.mjs';
-import { asOneStep, readText, writeWhole } from './kits.mjs';
+import { asOneStep, readShared, readText, writeWhole } from './kits.mjs';
 import { WEIGHTS } from './score.mjs';
 
 const dataDir = (root) => path.join(root ?? getCallbackRoot(), 'data');
@@ -16,29 +16,12 @@ export const jobId = (url) => createHash('sha256').update(normalizeUrl(url) || u
 /** A reading with a rating missing cannot be scored or shown. It counts as unread, so one damaged line does not stop the whole list. */
 const isWhole = ({ read }) => !read?.fit || Object.keys(WEIGHTS).every((part) => read.fit[part] >= 1 && read.fit[part] <= 5);
 
-/** The end of a file, from the middle of a line on. */
-function endOf(file, bytes) {
-  const open = openSync(file, 'r');
-  try {
-    const end = Buffer.alloc(Math.min(bytes, fstatSync(open).size));
-    return end.toString('utf8', 0, readSync(open, end, 0, end.length, fstatSync(open).size - end.length));
-  } finally {
-    closeSync(open);
-  }
-}
+/** Every job by its id. The list is the caller's own, and what it holds is only to look at. */
+export const loadReads = (root) => new Map(readShared(readsFile(root), readAll));
 
-/** `newest`: only the readings in so many bytes at the end, for a page that asks about the last days. */
-export function loadReads(root, { newest = null } = {}) {
-  const file = readsFile(root);
-  let text;
-  try {
-    text = newest ? endOf(file, newest) : readFileSync(file, 'utf8');
-  } catch (err) {
-    if (err.code === 'ENOENT') return new Map();
-    throw err;
-  }
+function readAll(file) {
   const reads = new Map();
-  for (const line of text.split('\n')) {
+  for (const line of readText(file).split('\n')) {
     if (!line.trim()) continue;
     try {
       const read = JSON.parse(line);

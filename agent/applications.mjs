@@ -10,7 +10,7 @@ import { loadNameBook } from './companies.mjs';
 import { offerChanges, offerFigures, ownProject } from './ctc.mjs';
 import { jobId } from './job-reads.mjs';
 import { lastChanges, loadJobs, plainName } from './jobs.mjs';
-import { loadKit, neverAnswered, readJson, scamFrom, studyDoubt } from './kits.mjs';
+import { loadKit, neverAnswered, readJson, scamFrom, seeKit, studyDoubt } from './kits.mjs';
 import { ruleCountry } from './leaving-rules.mjs';
 import { firstName, GIVE_THEM, loadAsks, oneOf, placeOf, placesAsked, presentJobs } from './network.mjs';
 import { approvedCv, earnsNow, readProfile } from './person.mjs';
@@ -218,7 +218,7 @@ export function loadApplications(root = getCallbackRoot(), { followUps = new Map
   return pointOutClashes(oneAtATime(rows.map((row) => {
     const report = reportOf(row);
     const n = report ? String(Number.parseInt(report, 10)) : null;
-    const kit = report ? loadKit(report, root) : null;
+    const kit = report ? seeKit(report, root) : null;
     const url = extractCellUrl(row.url) || kit?.url || '';
     const score = parseScore(row.score) || null; // "N/A" is no score, and never a bad one
     const wrong = kit?.cv?.untrue?.length > 0; // it is not ready until a CV without that line is saved

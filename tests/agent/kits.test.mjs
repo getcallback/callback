@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
@@ -8,7 +8,7 @@ import { claudeEnv } from '../../agent/account.mjs';
 import { saveOwners } from '../../agent/boards.mjs';
 import { keepEdit } from '../../agent/habits.mjs';
 import { saveRead } from '../../agent/job-reads.mjs';
-import { fromLastTime, holdsUp, loadKit, saveKit, shareAnswer, studyDoubt, whereFound, writeWhole } from '../../agent/kits.mjs';
+import { fromLastTime, holdsUp, loadKit, readJson, readShared, saveKit, shareAnswer, studyDoubt, whereFound, writeWhole } from '../../agent/kits.mjs';
 import { findLogos, loadLogos } from '../../agent/logos.mjs';
 import { markThese } from '../../agent/more-on-cvs.mjs';
 import { keepAsk } from '../../agent/network.mjs';
@@ -166,4 +166,23 @@ test('a suspicious employer always has a warning with a reason', () => {
   assert.match(what({ tier: 'Suspicious', doubt: null, signals: [] }), /found something to check/);
   assert.equal(what({ tier: 'Suspicious', doubt: { about: 'employer', what: 'It is not their post.' }, signals }), 'It is not their post.');
   assert.deepEqual([what({ tier: 'Proceed with Caution', doubt: null, signals }), what({ tier: 'High Confidence', doubt: null, signals })], [null, null]);
+});
+
+test('a file that many ask for is read again only when it changed, and nobody can change what the others got', (t) => {
+  const file = path.join(mkdtempSync(path.join(tmpdir(), 'shared-')), 'one.json');
+  t.after(() => rmSync(path.dirname(file), { recursive: true, force: true }));
+  const save = (text, secondsAgo) => { writeFileSync(file, text); const at = Date.now() / 1000 - secondsAgo; utimesSync(file, at, at); };
+  let looks = 0;
+  const look = () => readShared(file, (one) => { looks += 1; return readJson(one); });
+  assert.equal(look(), null);
+  save('{"list":[1]}', 60);
+  assert.deepEqual([look(), look(), looks], [{ list: [1] }, { list: [1] }, 2]);
+  assert.throws(() => look().list.push(2), TypeError);
+  save('{"list":[2]}', 30);
+  assert.deepEqual([look(), looks], [{ list: [2] }, 3]);
+  save('{"list":[3]}', 0); // a second save in the same moment could look the same from outside
+  look(); look();
+  assert.equal(looks, 5);
+  rmSync(file);
+  assert.equal(look(), null);
 });

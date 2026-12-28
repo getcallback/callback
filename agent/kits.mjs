@@ -41,6 +41,22 @@ export function readJson(file) {
   }
 }
 
+const lock = (one) => { if (one && typeof one === 'object') { (one instanceof Map ? [...one.values()] : Object.values(one)).forEach(lock); Object.freeze(one); } return one; };
+const kept = new Map();
+/**
+ * The same, for the files that one page looks at many times, such as every application: each is read once, until it changes. Everybody gets the same one,
+ * so it is locked, and whoever wants to change a file reads it with `readJson`. A file that was saved this moment is not kept yet, because a second save could look the same.
+ */
+export function readShared(file, read = readJson) {
+  const now = statSync(file, { throwIfNoEntry: false });
+  const mark = now && `${now.mtimeMs} ${now.size} ${now.ino}`;
+  if (mark && kept.get(file)?.mark === mark) return kept.get(file).json;
+  kept.delete(file);
+  const json = lock(read(file));
+  if (mark && Date.now() - now.mtimeMs > 100) kept.set(file, { mark, json });
+  return json;
+}
+
 /** The disk is full, or I may not write there. */
 export const isUnsaved = (err) => /^(ENOSPC|EDQUOT|EACCES|EPERM|EROFS)$/.test(err.code);
 
@@ -80,19 +96,19 @@ export function asOneStep(file, step) {
 /** Its times on the clock of this computer. What was over when it was last saved keeps the day they had it on, because what they sent and told me afterwards has days only. */
 function withTimes(kit) {
   const now = (one) => (Date.parse(one.starts) < Date.parse(kit.at) ? one : onThisClock(one));
-  for (const part of [kit, ...(kit.replies ?? [])]) {
-    const { interview, test } = part;
-    if (test) part.test = now(test);
-    if (!interview) continue;
-    part.interview = { ...now(interview), ...(interview.times && { times: interview.times.map(now) }) };
-    if (part.interview_on === interview.on) part.interview_on = part.interview.on;
-  }
-  return kit;
+  const timed = (part) => {
+    const { interview: was, test } = part;
+    const interview = was && { ...now(was), ...(was.times && { times: was.times.map(now) }) };
+    return { ...part, ...(test && { test: now(test) }), ...(was && { interview, ...(part.interview_on === was.on && { interview_on: interview.on }) }) };
+  };
+  return { ...timed(kit), ...(kit.replies && { replies: kit.replies.map(timed) }) };
 }
 
 /** Old files keep the reason for how one ended in short forms. */
-const readKit = (file) => { const kit = readJson(file); if (kit?.outcome?.reason) kit.outcome.reason = fullWords(kit.outcome.reason); return kit && withTimes(kit); };
-export const loadKit = (n, root) => readKit(fileOf(n, root));
+const readKit = (file, read) => { const kit = read(file); return kit && withTimes(kit.outcome?.reason ? { ...kit, outcome: { ...kit.outcome, reason: fullWords(kit.outcome.reason) } } : kit); };
+export const loadKit = (n, root) => readKit(fileOf(n, root), readJson);
+/** The same, only to look at: for whoever goes through many of them. */
+export const seeKit = (n, root) => readKit(fileOf(n, root), readShared);
 /** The page of the CV for this job, or null. The oldest ones kept only the PDF. */
 export const cvOf = (kit, root = getCallbackRoot()) => (kit?.cv?.json ? readJson(path.join(root, kit.cv.json)) : null);
 
@@ -103,7 +119,7 @@ export const sameQuestion = (question) => (EACH_TIME.test(question) ? null : ask
 export const takes = (item, answer) => !item.options?.length || item.options.includes(answer);
 export const allKits = (root) => {
   const folder = path.dirname(fileOf(1, root));
-  return existsSync(folder) ? readdirSync(folder).filter((name) => /^\d+\.json$/.test(name)).map((name) => readKit(path.join(folder, name))).filter(Boolean) : [];
+  return existsSync(folder) ? readdirSync(folder).filter((name) => /^\d+\.json$/.test(name)).map((name) => readKit(path.join(folder, name), readShared)).filter(Boolean) : [];
 };
 
 /** Answers only they can give, filled in from the last time they gave them, and marked so they check. */

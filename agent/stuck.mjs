@@ -6,7 +6,7 @@ import { funnelStageRank, parseStatusLogStages } from '../engine/funnel-stages.m
 import { localToday } from '../engine/lib/local-today.mjs';
 import { beforeTalk } from './applications.mjs';
 import { listSessions } from './interview.mjs';
-import { loadKit, NO_ANSWER, readText } from './kits.mjs';
+import { loadKit, NO_ANSWER, readText, seeKit } from './kits.mjs';
 import { STAGES, stageReached } from './outcome.mjs';
 import { mayHaveLeft } from './person.mjs';
 import { daysFrom } from './timeline.mjs';
@@ -43,7 +43,7 @@ export function howFar(root, today = localToday()) {
   const sessions = listSessions(root);
   return loadTrackerRows(root).rows.flatMap((row) => {
     const report = row.report?.match(/\[(\d+)\]/)?.[1];
-    const kit = report ? loadKit(report, root) : null;
+    const kit = report ? seeKit(report, root) : null;
     if (kit?.keeps) return []; // nobody applies where they work already
     // A no is an answer, and not a step further.
     const rank = Math.max(...[row.status, ...(before.get(Number(row.num)) ?? []).flatMap(({ from, to }) => [from, to])].filter((status) => !/^(rejected|skip)$/i.test(status)).map(funnelStageRank), 0);

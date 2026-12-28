@@ -4,13 +4,11 @@ import path from 'node:path';
 import { localToday } from '../engine/lib/local-today.mjs';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
 import { loadReads } from './job-reads.mjs';
-import { readJson } from './kits.mjs';
+import { readShared } from './kits.mjs';
 import { loadAsks } from './network.mjs';
 
 /** Every day since the first. */
 const ALL = '1970-01-01';
-/** shortcut: about 1,000 readings, so a day with more of them says fewer. Read further back when that happens. */
-const LAST_DAYS = 1_000_000;
 
 /**
  * `since`: only from this day on, and then only what was written since is opened, because Today asks each time it is shown.
@@ -22,9 +20,9 @@ export function finishedByDay(root = getCallbackRoot(), { since = ALL } = {}) {
   const on = (at, kind) => { if (!Number.isNaN(Date.parse(at))) add(localToday(new Date(at)), kind); };
   const names = (...folder) => (existsSync(path.join(root, ...folder)) ? readdirSync(path.join(root, ...folder)) : []);
   const from = Date.parse(`${since}T00:00`);
-  const saved = (...folder) => names(...folder).filter((name) => name.endsWith('.json')).map((name) => path.join(root, ...folder, name)).filter((file) => statSync(file, { throwIfNoEntry: false })?.mtimeMs >= from).map(readJson);
+  const saved = (...folder) => names(...folder).filter((name) => name.endsWith('.json')).map((name) => path.join(root, ...folder, name)).filter((file) => statSync(file, { throwIfNoEntry: false })?.mtimeMs >= from).map((file) => readShared(file));
 
-  for (const read of loadReads(root, { newest: since === ALL ? null : LAST_DAYS }).values()) if (read.state === 'read') on(read.at, 'read');
+  for (const read of loadReads(root).values()) if (read.state === 'read' && !(Date.parse(read.at) < from)) on(read.at, 'read');
   for (const research of saved('data', 'research')) on(research?.at, 'researched');
   for (const name of names('reports')) add(name.match(/^\d+-.+-(\d{4}-\d\d-\d\d)\.md$/)?.[1] ?? '', 'studied');
   const cvs = new Set(names('output').map((name) => name.match(/^(\d+)-.+-cv-.+-(\d{4}-\d\d-\d\d)\.pdf$/)).filter(Boolean).map(([, n, day]) => `${day} ${n}`));
