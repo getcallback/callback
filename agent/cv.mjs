@@ -399,8 +399,9 @@ function direction(line, own) {
     const [, ...said] = (share && from.match(new RegExp(BY_SHARE.replaceAll('N', share.replaceAll('.', '\\.'))))) || [];
     return said.some(Boolean) ? (DOWN.test(said.find(Boolean)) ? -1 : 1) : null;
   }
-  const at = (n) => from.search(new RegExp(`(?<![\\d.])${n.replaceAll('.', '\\.')}(?![.\\d]*\\d)`));
-  const [first, second] = [at(before), at(after)];
+  // The 1 of "it took under 1 second" is not that of "changed it to one query", so I look for it with its unit first.
+  const at = (n, unit) => { const said = String.raw`(?<![\d.])${n.replaceAll('.', '\\.')}(?![.\d]*\d)`; const there = unit ? from.search(new RegExp(`${said}\\s?${unit}`)) : -1; return there < 0 ? from.search(new RegExp(said)) : there; };
+  const [first, second] = [at(before, unit), at(after, unitAfter)];
   if (first < 0 || second < 0) return null;
   const between = from.slice(Math.min(first, second), Math.max(first, second));
   // "4 minutes against 50 by hand" and "87% (was 0)" give what it was second. "91% against 84% for the older tool" is another tool, and no before.
@@ -425,7 +426,7 @@ export function unprovenVerbs({ line = '', sourceLine = '', added = [] }, own) {
   const from = own.map(plain).find((said) => sourceLine && said.includes(plain(sourceLine)));
   // "Helped raise coverage" shares the credit itself, so what is left to prove is that coverage was raised.
   const [, next] = plain(line).match(/^helped (?:to )?(\p{L}+)/u) ?? [];
-  const tookPart = /^t(?:ook|ake) part in\b/.test(plain(line)) && /\b(?:participated|involved)\b/.test(from ?? '');
+  const tookPart = /(?:^|\band )t(?:ook|ake) part in\b/.test(plain(line)) && /\b(?:participated|involved)\b/.test(from ?? '');
   // A line that still says with whom keeps the credit where it was.
   // "Designed the service that compares our ledger" shares nothing, and "by designing the service" still says what they did.
   const sameVerb = inHistory(from?.match(/^[-*\s]*(\p{L}+)/u)?.slice(1) ?? ['-'], line);
@@ -440,10 +441,10 @@ export function unprovenVerbs({ line = '', sourceLine = '', added = [] }, own) {
   const named = (verb) => [...duty.matchAll(/(\p{L}{5,}(?:ment|tion|sion|ance|ing))(?= of\b| and\b|,)/gu)].some(([, word]) => word.slice(0, 5) === verb.slice(0, 5));
   // "From weekly releases to daily ones" has no numbers. In their own words it did move, and which way is not for me to say.
   const moved = plain(line).match(/\bfrom [^,;:]{3,80}? to [^\s,;:(]+(?: [^\s,;:(]+)?/)?.[0];
-  // "The exercise done with the SRE team" is their "exercise with the SRE team".
-  const withWhom = plain(line).match(/\bdone (with (?:\p{L}+ ){1,2}\p{L}+)/u)?.[1];
+  // "The exercise done with the SRE team", or held with them, is their "exercise with the SRE team".
+  const withWhom = plain(line).match(/\b(?:done|held) (with (?:\p{L}+ ){1,2}\p{L}+)/u)?.[1];
   // "Doubled" and "halved" are figures, and stand when their history gives them for the same thing.
-  const proven = (verb) => (/^(?:doubl|tripl|quadrupl|halv)/.test(verb) && !wrongFigures([line], own.join('\n'), own).wrong) || (verb === 'done' && withWhom && from.includes(withWhom)) || (MOVES[verb] === 0 && (way || (moved && from.includes(moved)))) || (way && MOVES[verb] === way) || named(verb) || from.includes(`-${verb}`) || (MADE.test(verb) && [from, plain(sourceLine)].some((said) => MADE.test(said)));
+  const proven = (verb) => (/^(?:doubl|tripl|quadrupl|halv)/.test(verb) && !wrongFigures([line], own.join('\n'), own).wrong) || (/^(?:done|held)$/.test(verb) && withWhom && from.includes(withWhom)) || (MOVES[verb] === 0 && (way || (moved && from.includes(moved)))) || (way && MOVES[verb] === way) || named(verb) || from.includes(`-${verb}`) || (MADE.test(verb) && [from, plain(sourceLine)].some((said) => MADE.test(said)));
   return added.filter((verb) => !(tookPart && /^t(?:ook|ake)$/.test(verb)) && !(verb === 'helped' && next ? inHistory([next], from) || [next, `${next}d`, `${next}ed`].some(proven) : proven(verb)));
 }
 

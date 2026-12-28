@@ -92,6 +92,16 @@ test('an answer belongs to what I asked about, so its figure is theirs for that 
   assert.deepEqual(Object.fromEntries(Object.keys(lines).map((line) => [line, says(line)])), lines);
 });
 
+test('two true lines in one keep each figure with its own words, and "was 0" is nothing of anything', () => {
+  const own = ['Owned the checkout web app for 4 chains, around 250,000 orders a week', 'Checkout page load from 6.8 s to 2.1 s, all 61 issues closed in 4 months', 'Responsible for release of web app every 2 weeks',
+    'Built an agent that reads loan applications, 87% go through with no human edit (was 0, all manual)'];
+  const on = (line) => { const { wrong, unsure } = wrongFigures([line], own.join('\n'), own); return wrong ? 'wrong' : unsure.length ? 'theirs to check' : 'right'; };
+  assert.equal(on('Owned the checkout web app for 4 chains, around 250,000 orders a week, and released it every 2 weeks'), 'theirs to check');
+  assert.equal(on('Owned the checkout web app for 4 chains and closed 61 issues every 2 weeks'), 'wrong');
+  assert.deepEqual(stillInvented(['0 applications'], ['Took loan applications with no human edit from 0 to 87%'], own), []);
+  assert.deepEqual(stillInvented(['3 applications'], ['Took loan applications with no human edit from 3 to 87%'], own), ['3 applications']);
+});
+
 test('a new line cannot say in words what they never gave in figures', () => {
   assert.match(wordsNeverGiven(['- Cut the wait at the clinic by half'], 'It went down by 20%'), /gives 50%, a figure their history never gives/);
   for (const line of ['- Halved the wait at the clinic', '- Cut the wait at the clinic by 40%']) assert.equal(wordsNeverGiven([line], 'It went from 10 days to 5'), null, line);

@@ -355,6 +355,15 @@ test('a result against the old way, one that another line of theirs settles, and
   assert.deepEqual(left('Reduced prep of release notes from ~2.5 days to 20 minutes per month by shipping Relay', own[6].slice(2), 'reduced'), []);
 });
 
+test('ordinary words for what they did open a line: held with a team, took part in, and a 1 that has a unit', () => {
+  const own = ['- **Canteen page** -- The page was taking 9 seconds at noon. I found that it was doing one query for each guest, changed it to one query, after that it took under 1 second',
+    '- Participated in code reviews and mentoring of 2 juniors', '- Responsible for the yearly recovery exercise with the SRE team, failover time 47 minutes -> 6 minutes'];
+  const left = (line, i, ...added) => unprovenVerbs({ line, sourceLine: own[i].slice(2), added }, own);
+  assert.deepEqual([left('Cut the page from 9 seconds to under 1 second at noon', 0, 'cut'), left('Raised the page from 9 seconds to under 1 second at noon', 0, 'raised')], [[], ['raised']]);
+  assert.deepEqual([left('Mentored 2 juniors and took part in code reviews', 1, 'took'), left('Led code reviews and took part in mentoring of 2 juniors', 1, 'led', 'took')], [[], ['led']]);
+  assert.deepEqual([left('Brought failover time from 47 minutes to 6 in the yearly exercise held with the SRE team', 2, 'held'), left('Held the SRE team together', 2, 'held')], [[], ['held']]);
+});
+
 test('a page whose lines open with the same word is sent back once, and two may', () => {
   assert.equal(sameOpening(['Built a queue', '**Built** a cache', 'Cut the wait from 9 seconds to 2', 'Ran the rota']), null);
   assert.match(sameOpening(['Built a queue', '**Built** a cache', 'built a parser', 'Ran the rota']), /3 lines open with "built"/);

@@ -5,7 +5,7 @@
 import { extractSkills } from '../engine/skill-extract.mjs';
 import { inDigits, moneyIn } from '../web/src/lib/money.mjs';
 import { isPast } from './full-words.mjs';
-import { CARRIES, digitsOnly, flat, foreignLines, historyLines, knownNumbers, MONTH, NUMBER, numbers, plainNumber, start, unlinked } from './grounding.mjs';
+import { CARRIES, digitsOnly, flat, foreignLines, historyLines, knownNumbers, MONTH, NUMBER, numbers, plainNumber, sharedWords, start, unlinked } from './grounding.mjs';
 
 /** Whether a verb says that a figure went down, up, or only that it moved. */
 export const MOVES = { cut: -1, reduced: -1, lowered: -1, shortened: -1, decreased: -1, raised: 1, increased: 1, grew: 1, lifted: 1, took: 0, brought: 0, moved: 0 };
@@ -210,7 +210,7 @@ function proofs(line, own) {
       const theirs = new Map([...part.words.keys()].map((word) => [word, 1 / far(part.words, one)(word)]));
       return about.reduce((sum, [word, mine]) => sum + mine * (theirs.get(word) ?? 0), 0) / Math.hypot(...theirs.values());
     };
-    const all = own.flatMap((part) => [...part.figures.filter(({ which }) => !which), ...(said.words ? changes(part, said.said.endsWith('fold')) : [])].filter((one) => one.kind === said.kind).map((one) => ({ part, one, true: holds(said, one) })));
+    const all = own.flatMap((part) => [...part.figures.filter(({ which }) => !which), ...(said.words ? changes(part, said.said.endsWith('fold')) : [])].filter((one) => one.kind === said.kind || (!said.value && !one.value)).map((one) => ({ part, one, true: holds(said, one) }))); // nothing is nothing in every unit
     const [right, others] = [all.filter(({ one, true: holds }) => holds && fits(said, one) && (near(said.value, one.value) || said.kind !== 'count' || shares(said, one) > 0)), all.filter((one) => !one.true)];
     const abroad = own.find((part) => part.foreign && part.figures.some(({ n, value }) => Number(n) === Number(said.n) || value === said.value));
     if (abroad) return { said, by: { said: said.said, n: said.n, kind: said.kind, nouns: said.nouns } };
@@ -224,7 +224,10 @@ function proofs(line, own) {
     const placed = (one) => said.alone && figures.some((other) => other !== said && !other.which && near(other.value, one.value) && (shares(other, one) > 0 || !one.nouns.length));
     const rivals = others.filter(({ one }) => !placed(one) && !(said.years && said.lasted === 'for' && (!one.years || CHANGED.has(one.lasted))) && (said.kind !== 'count' || shares(said, one) > 0 || (!said.nouns.length && !one.nouns.length)));
     const meant = (part, by) => !right.some((one) => one.part === part) && weight(part) > best * by;
-    if (rivals.some(({ part }) => meant(part, 1.2))) return elsewhere;
+    const apart = rivals.some(({ part }) => meant(part, 1.2));
+    // "Owned the checkout app for 4 chains, and released it every 2 weeks": what stands with the figure is all in their line on releases. Whether "it" is the same app is theirs to say.
+    const beside = apart && (line.split(/[,;:]\s+|\s+and\s+/).find((piece) => piece.includes(said.said)) ?? '').replace(said.said, ' ');
+    if (apart && !(sharedWords(beside, beside) && right.some(({ part }) => sharedWords(beside, part.line) === sharedWords(beside, beside)))) return elsewhere;
     // "5 years of experience" is said of all their work. Whether it was all in what the line names is theirs to say.
     const career = !best && said.years && right.find(({ part }) => part.has.has(start('experience')));
     if (career) return { said, why: 'unsure', by: career.one };
@@ -241,7 +244,7 @@ function proofs(line, own) {
     // "Models in dbt, about 90" where the 90 are people: what theirs counts has to stand on the line, and not with a figure of its own. A team counts people.
     const counts = said.alone && said.kind === 'count' && !said.pair && first.one.nouns.length;
     const other = counts && ((said.crew ? !first.one.crew && !first.one.nouns.some((noun) => CREW.test(noun)) : !first.one.nouns.some((noun) => words.has(noun))) || figures.some((one) => one !== said && near(one.value, said.value) && shares(one, first.one) > 0));
-    const open = other || (said.lasted === 'for' && CHANGED.has(first.one.lasted)) || (did.size && ![...did].some((word) => mine.has(word))) || (said.kind === 'count' && !nouns && said.nouns.length && first.one.nouns.length) || own.some((part) => meant(part, 2));
+    const open = apart || other || (said.lasted === 'for' && CHANGED.has(first.one.lasted)) || (did.size && ![...did].some((word) => mine.has(word))) || (said.kind === 'count' && !nouns && said.nouns.length && first.one.nouns.length) || own.some((part) => meant(part, 2));
     return { said, by: first.one, ...(open && { why: 'unsure' }) };
   }
 }
@@ -252,8 +255,8 @@ export function stillInvented(invented, lines, history) {
   const found = lines.flatMap((line) => proofs(line, own).counted);
   return invented.filter((claim) => {
     const [one] = read(claim).figures;
-    const same = one ? found.filter(({ said }) => (said.kind === one.kind && near(said.value, one.value)) || ((one.alone || one.which) && said.n === one.said)) : [];
-    return !same.length || same.some(({ said, by, why }) => (why && why !== 'unsure') || (said.kind === 'count' && said.nouns.length > 0 && !shares(said, by)));
+    const same = one ? found.filter(({ said }) => (said.kind === one.kind && near(said.value, one.value)) || (!said.value && !one.value) || ((one.alone || one.which) && said.n === one.said)) : [];
+    return !same.length || same.some(({ said, by, why }) => (why && why !== 'unsure') || (said.kind === 'count' && said.value > 0 && said.nouns.length > 0 && !shares(said, by))); // "was 0" names nothing, and is no bigger with a name
   });
 }
 
