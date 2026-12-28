@@ -139,3 +139,9 @@ test('scan records keep the provider location and append the canonical columns',
   assert.equal(row.metro, 'Austin, TX');
   assert.ok(formatPipelineOffer(offer).includes(offer.location), 'pipeline.md is unchanged');
 });
+
+test('a date that no calendar holds leaves the date out, and the job stays', () => {
+  const offer = { url: 'https://jobs.example.com/2', title: 'Analyst', company: 'Example Co', source: 'test', location: 'Oslo', postedAt: 1e20 };
+  assert.equal(parseScanHistoryLine(formatScanHistoryRow(offer, '2026-01-02')).posted_at, '');
+  assert.doesNotMatch(formatPipelineOffer(offer), /posted:/);
+});

@@ -1295,7 +1295,7 @@ const MARKDOWN_ESCAPE_CHARS = {
   ']': '\\]',
 };
 
-export function sanitizeMarkdownField(value) {
+function sanitizeMarkdownField(value) {
   return normalizeScanScalar(value)
     .replace(/[\\[\]]/g, char => MARKDOWN_ESCAPE_CHARS[char])
     .replace(/\|/g, '/');
@@ -1355,8 +1355,8 @@ export function formatPipelineOffer(offer) {
 }
 
 function postedAtIsoDate(postedAt) {
-  if (typeof postedAt !== 'number' || !Number.isFinite(postedAt) || postedAt <= 0) return '';
-  return new Date(postedAt).toISOString().slice(0, 10);
+  // 8.64e15 is the last moment that a Date can hold.
+  return typeof postedAt === 'number' && postedAt > 0 && postedAt <= 8.64e15 ? new Date(postedAt).toISOString().slice(0, 10) : '';
 }
 // The offer's own work mode ('' when unknown): workplaceType, or isRemote.
 function offerWorkMode(offer) {

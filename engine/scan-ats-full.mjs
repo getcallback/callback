@@ -1089,7 +1089,7 @@ async function main() {
       }
       log(`\n  ⛔ stopped ${name}/${resolverOutageCompany}: ${RESOLVER_FAILURE_LIMIT} consecutive DNS failures.`);
       log(`     Your resolver is refusing queries — it may be rate-limiting this host.`);
-      log(`     Lower CONCURRENCY, raise the resolver's per-client limit, or set`);
+      log(`     Raise the resolver's per-client limit, or set`);
       log(`     CALLBACK_NO_DNS_CACHE=1 only if you know the cache is at fault.`);
       if (checkpointWritten) log(`     Rerun with --resume-if-compatible once the resolver recovers — checkpointed at company ${resumePoint.resumeAt} of ${name}.`);
       break;
@@ -1132,7 +1132,7 @@ async function main() {
   if (offers.length) {
     log('\nNew offers:');
     for (const o of offers) {
-      const posted = o.postedAt ? new Date(o.postedAt).toISOString().slice(0, 10) : 'n/a';
+      const posted = isoDay(o.postedAt) ?? 'n/a';
       log(`  + [${o.source}] ${posted} | ${o.company} | ${o.title} | ${o.location || 'N/A'}\n    ${o.url}`);
     }
   }
@@ -1185,7 +1185,7 @@ async function main() {
         title: o.title,
         url: o.url,
         location: o.location || null,
-        postedAt: o.postedAt ? new Date(o.postedAt).toISOString().slice(0, 10) : null,
+        postedAt: isoDay(o.postedAt),
         dateStatus: o.postedAt ? 'dated' : 'unknown',
         source: o.source,
       })),
