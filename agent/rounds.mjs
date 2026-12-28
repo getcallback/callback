@@ -319,7 +319,7 @@ export const LANGUAGES = Object.freeze({
   Python: '    ', Java: '    ', 'C++': '    ', JavaScript: '  ', TypeScript: '  ', Go: '\t', 'C#': '    ', Kotlin: '    ', Swift: '    ', Rust: '    ', C: '    ', Ruby: '  ', PHP: '    ', Scala: '  ', Dart: '  ', SQL: '  ', Bash: '  ',
 });
 const DEFAULT = { frontend: 'TypeScript', fullstack: 'TypeScript', mobile: 'Kotlin' };
-const escaped = (name) => name.replace(/[+#]/g, '\\$&');
+const escaped = (name) => name.replace(/[\\+#]/g, '\\$&');
 
 export const languagesFor = ({ language, languages }) => (language ? [language] : languages ?? Object.keys(LANGUAGES).filter((name) => name !== 'SQL'));
 
