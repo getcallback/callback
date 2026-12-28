@@ -15,6 +15,7 @@ export default async function ApplicationsPage({ searchParams }: { searchParams:
   const [applications, { wrote }] = await Promise.all([readApplications(), searchParams]);
   const { weighed } = await agent<{ weighed(applications: Application[], root: string): Weighed | null }>("weigh");
   const { sentList } = await agent<{ sentList(applications: Application[], root: string): SentList | null }>("stuck");
+  const { byToday } = await agent<{ byToday(applications: Application[], root: string): Application[] }>("today");
   const preparing = (await work()).listWork(callbackRoot()).filter(({ kind, status, stopped }) => kind === "prepare" && status !== "done" && !stopped);
-  return <ApplicationsScreen applications={applications} weighed={typeset(weighed(applications, callbackRoot()))} wrote={wrote !== undefined} office={sentList(applications, callbackRoot())} preparing={preparing.map(({ subject, status, label }) => ({ job: subject, status, company: label.replace(/: application$/, "") }))} />;
+  return <ApplicationsScreen applications={byToday(applications, callbackRoot())} weighed={typeset(weighed(applications, callbackRoot()))} wrote={wrote !== undefined} office={sentList(applications, callbackRoot())} preparing={preparing.map(({ subject, status, label }) => ({ job: subject, status, company: label.replace(/: application$/, "") }))} />;
 }

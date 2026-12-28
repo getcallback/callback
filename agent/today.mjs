@@ -267,11 +267,21 @@ function onABreak(steps, { until }) {
   return { next, waiting, list: [], list_is: 'best', ready: 0 };
 }
 
+/** The job I said I would start with. */
+const startsWith = (root) => readJson(path.join(root, 'data', 'first-meeting.json'))?.first?.id ?? null;
+/** The applications in the order in which Today speaks of them, so both screens put the same company first. One it leaves out comes after them, in the order it had. */
+export function byToday(applications, root = getCallbackRoot(), now = Date.now()) {
+  const { next, waiting } = today({ applications, jobs: [], now, start: startsWith(root) });
+  const order = [next, ...waiting].map(({ href }) => href.match(/^\/(?:applications\/|interviews\?application=)(\d+)/)?.[1]);
+  const at = ({ n }) => (order.includes(n) ? order.indexOf(n) : order.length);
+  return applications.toSorted((a, b) => at(a) - at(b));
+}
+
 /** The screen for where they are: looking, on a break, or signed. */
 export function screenNow({ applications, jobs, looks = null, daily = true, now = Date.now(), stood, friend }, root = getCallbackRoot()) {
   const sessions = listSessions(root);
   const day = localToday(new Date(now));
-  const screen = today({ applications, jobs, looks, daily, now, stood, friend, work: listWork(root), start: readJson(path.join(root, 'data', 'first-meeting.json'))?.first?.id ?? null, practising: halfDone(sessions, applications), practised: new Set(sessions.filter((s) => s.kind === 'practice' && s.ended && localToday(new Date(s.ended)) === day).map((s) => s.job?.n)) });
+  const screen = today({ applications, jobs, looks, daily, now, stood, friend, work: listWork(root), start: startsWith(root), practising: halfDone(sessions, applications), practised: new Set(sessions.filter((s) => s.kind === 'practice' && s.ended && localToday(new Date(s.ended)) === day).map((s) => s.job?.n)) });
   const signed = signedFor(applications, root);
   const pause = pauseNow(root, day);
   return signed ? signedToday([screen.next, ...screen.waiting], { ...settling(signed.n, signed.company, root, day), n: signed.n }, day) : pause ? onABreak([screen.next, ...screen.waiting], pause) : screen;
