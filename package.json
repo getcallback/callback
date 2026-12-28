@@ -1,6 +1,6 @@
 {
   "name": "callback",
-  "version": "1.7.0",
+  "version": "1.8.0",
   "description": "A talent agent for software and AI engineers. It finds real jobs, tells you when not to apply, and gets the good ones ready. You send them.",
   "private": true,
   "engines": {
