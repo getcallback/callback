@@ -92,7 +92,18 @@ export const employerLinks = (text, company, known = loadKnown(getCallbackRoot()
 
 // "US" is a country, "us" is the engineer and their team.
 export const speaksOfThem = (sentence) => /\b(?:I|[Mm]e|[Mm]y|[Mm]ine|[Ww]e|[Oo]ur|us)\b/.test(sentence) || /^\W*(?:built|led|cut|ran|made|wrote|grew|won|took|brought|\w{3,}ed)\b/i.test(sentence);
-export const sentences = (text) => String(text).split(/(?<=[.!?])\s+|\n+/).filter(Boolean);
+const OPENS = String.raw`(?:I|It|Its|The|This|That|These|Those|They|Their|We|Our|He|His|She|Her|You|Your|My|An?|In|On|At|For|From|With|To|And|But|So|Then|When|After|Before|Since|While|As|If|There|Now|Later|Today|Both|Each|Every|All|No|Not|One)(?![\p{L}’'])`;
+/** A full stop that ends no sentence: "71% on time vs. 64%", "Dr. Rao", "Acme Ltd. in Pune", "J. Smith". One letter ends a sentence in "I wrote it in C. It ran" and in "That was plan B. Then". */
+const SHORTENED = [
+  String.raw`(?:[Vv]s|[Ee]\.g|[Ii]\.e|Dr|Mrs?|Ms|[Pp]rof|Pvt)\.`,
+  String.raw`(?:[Aa]pprox|[Ii]ncl)\.(?!\s+${OPENS})`,
+  String.raw`(?:etc|[ap]\.m)\.(?=\s+\p{Ll})`,
+  String.raw`(?:Inc|Ltd|Co|Corp)\.(?=\s+[\p{Ll}\d])`,
+  String.raw`No\.(?=\s+\d)`,
+  String.raw`(?<=(?:^|[\n(,&"“]|\p{Lu}[\p{L}.]*|\b(?:and|by|for|from|of|or|to|with))\s*)\p{Lu}\.(?=\s+(?:\p{Lu}\.|(?!${OPENS})\p{Lu}\p{L}))`,
+].join('|');
+const SENTENCE_END = new RegExp(String.raw`(?<=[.!?])(?<!(?<![\p{L}\p{N}.])(?:${SHORTENED}))\s+|\n+`, 'u');
+export const sentences = (text) => String(text).split(SENTENCE_END).filter(Boolean);
 
 /** "I want to make it fast for a person over 60" says what they would do, with the company's own figure. It claims nothing they did, have or run. */
 const WISH = /\bI\s+(?:(?:also|really|still|just)\s+)?(?:want|would|will|hope|aim|plan|intend|look forward|am (?:applying|looking|keen|ready)|can)\b/;

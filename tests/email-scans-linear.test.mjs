@@ -8,7 +8,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { auditAts } from '../engine/verify-ats.mjs';
+import { auditAts, readPage } from '../engine/verify-ats.mjs';
 const timed = (fn) => {
   const start = process.hrtime.bigint();
   const value = fn();
@@ -24,3 +24,11 @@ test('the ATS audit reads a long unbroken token quickly and still finds an addre
   assert.notDeepEqual(withEmail.checks ?? withEmail, without.checks ?? without);
 });
 
+test('the ATS audit reads a page of tags that never end quickly, and what follows them right', () => {
+  for (const broken of ['<a "', '<a<a', '<h1>']) {
+    const { value, ms } = timed(() => auditAts(broken.repeat(50000)));
+    assert.ok(ms < 2000, `${broken} took ${ms.toFixed(0)} ms`);
+    assert.ok(value.issues.some(({ id }) => id === 'email-missing'));
+  }
+  assert.equal(readPage('1 < 2 <b title="x > y">three</b> <a "').text, '1 < 2  three  <a "');
+});

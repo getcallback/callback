@@ -1,11 +1,11 @@
 // tests/followup-seed.test.mjs: a job marked Applied gets its first follow-up day, once, from the right date.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseNextOverrides } from '../engine/followup-cadence.mjs';
-import { FOLLOWUPS_HEADER, resolveAppliedDate, seedFollowup } from '../engine/followup-seed.mjs';
+import { clearNextPin, FOLLOWUPS_HEADER, replaceNextPin, resolveAppliedDate, restorePins, retractSeededPin, seedFollowup } from '../engine/followup-seed.mjs';
 import { localToday } from '../engine/lib/local-today.mjs';
 import { ROOT } from './helpers.mjs';
 
@@ -50,6 +50,25 @@ for (const [name, followups, seeded] of [
     else assert.deepEqual([result.reason, read()], ['already-seeded', followups]);
   });
 }
+
+test('every change puts a whole new file in place, and a file closed to others stays closed', { skip: process.platform === 'win32' && 'POSIX file modes' }, async (t) => {
+  const { options, read } = scratch(t, [row(1)], `${FOLLOWUPS_HEADER}\n`);
+  chmodSync(options.followupsPath, 0o600);
+  let taken;
+  for (const [name, change] of [
+    ['seed', () => seedFollowup(1, options)],
+    ['take back', async () => { taken = await retractSeededPin(1, { ...options, since: '2026-06-20', beforeWrite: true }); }],
+    ['put back', () => restorePins(1, taken, options)],
+    ['another day', () => replaceNextPin(1, { ...options, date: '2026-07-10' })],
+    ['clear', () => clearNextPin(1, options)],
+  ]) {
+    const [before, { ino }] = [read(), statSync(options.followupsPath)];
+    await change();
+    const after = statSync(options.followupsPath);
+    assert.notEqual(read(), before, name);
+    assert.deepEqual([after.mode & 0o777, after.ino !== ino], [0o600, true], name);
+  }
+});
 
 test('the apply date says where it comes from', () => {
   const noDate = { notes: 'no date here', date: '2026-01-01' };

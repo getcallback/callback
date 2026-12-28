@@ -5,6 +5,18 @@ const SHORT = /(?<![\p{L}\p{N}_]['’]?)(\p{L}+?)(n['’]t(?:['’]ve)?|['’](?
 const ASKED = /(?<![\p{L}\p{N}_]['’]?)(\p{L}+?)n['’]t(\s+)(I|you|he|she|it|we|they|this|that|these|those|there)(?![\p{L}\p{N}]|['’]\p{L})/giu;
 /** Somebody else's words, code, links, and gaps for the person to fill. */
 const KEPT = /```[\s\S]*?```|`[^`\n]*`|\[[^\]\n]*\](?:\([^)\s]*\))?|https?:\/\/\S+|"[^"\n]*"|“[^”\n]*”|(?<![\p{L}\p{N}])[‘'](?!(?:n|em|til|cause|\d\ds?)(?![\p{L}\p{N}]))(?=\S)[^'’\n]*(?:['’](?=\p{L})[^'’\n]*)*['’](?![\p{L}\p{N}])/giu;
+/** The text for KEPT to look through, with a star for what is opened and never closed on its line. Without it, each of thousands of loose quotes has the whole line after it read again. */
+const closed = (text) => text.replace(/[^\n]+/g, (line) => {
+  const [square, curly] = [line.lastIndexOf(']'), line.lastIndexOf('”')];
+  const stops = [...line.matchAll(/['’](?!\p{L})(\p{N})?/gu)]; // where a single quote has to end. Before a number it cannot
+  let next = 0;
+  return line.replace(/[[“]|[‘'](?=\p{L})/gu, (mark, at) => {
+    while (stops[next]?.index <= at) next++;
+    return (mark === '[' ? at < square : mark === '“' ? at < curly : stops[next] && !stops[next][1]) ? mark : '*';
+  });
+});
+/** How much around a short form is read: more than any sentence before it or after it needs. */
+const [BEFORE, AFTER] = [200, 1000];
 
 const PRONOUN = set('it he she that this there here what who where when how why everything something nothing anything');
 const ADVERB = set('not never already just also always only really now since recently still even often ever both all first then soon almost quite long');
@@ -97,13 +109,15 @@ function inCapitals(full, word, end) {
 export function writeOut(given, isName = () => false) {
   const unsure = [];
   const change = (text, form, work) => {
-    const kept = [...text.matchAll(KEPT)].map((match) => [match.index, match.index + match[0].length]);
+    const kept = [...closed(text).matchAll(KEPT)].map((match) => [match.index, match.index + match[0].length]);
+    let next = 0;
     return text.replace(form, (short, ...rest) => {
       const at = rest.find((part) => typeof part === 'number');
-      const after = text.slice(at + short.length);
-      const next = after.match(/^\s+\p{Lu}[\p{L}\p{N}]*/u)?.[0];
-      if (kept.some(([from, to]) => at >= from && at < to) || (next && /^\p{Lu}(?!['’]m)/u.test(short) && isName(short + next))) return short;
-      return work(short, rest, text.slice(0, at), after);
+      const after = text.slice(at + short.length, at + short.length + AFTER);
+      const name = after.match(/^\s+\p{Lu}[\p{L}\p{N}]*/u)?.[0];
+      while (kept[next]?.[1] <= at) next++;
+      if (kept[next]?.[0] <= at || (name && /^\p{Lu}(?!['’]m)/u.test(short) && isName(short + name))) return short;
+      return work(short, rest, text.slice(Math.max(0, at - BEFORE), at), after);
     });
   };
   const asked = change(String(given), ASKED, (short, [word, space, who], before, after) => {
