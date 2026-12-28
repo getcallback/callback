@@ -17,7 +17,7 @@ import { whoHires } from './companies.mjs';
 import { run } from './evaluate.mjs';
 import { jobsOf, LISTED, partsOf, plain } from './cv-text.mjs';
 import { wordsNeverGiven } from './figures.mjs';
-import { droppedCredit, flat, historyLines, inventedLink, inventedNumber, inventedQuote, newNames, newWording, plainDigits, plainPauses, problems, standsIn, tookCredit, unknownName, unlinked } from './grounding.mjs';
+import { droppedCredit, flat, historyLines, inventedLink, inventedNumber, inventedQuote, newNames, newWording, plainDigits, plainPauses, problems, sentences, standsIn, tookCredit, unknownName, unlinked } from './grounding.mjs';
 import { loadJobs, viewOf } from './jobs.mjs';
 import { allKits, readJson, readText, writeWhole } from './kits.mjs';
 import { get } from './logos.mjs';
@@ -398,8 +398,8 @@ export function afterEdit(page, was, now) {
 
 /** Two printed lines of a CV, without the marks for bold. */
 const TWO_LINES = 265;
-const ROUGH = 'about|around|roughly|approx(?:imately)?|nearly|almost|some|maybe|perhaps|probably|i think|i guess|close to|up to|more than|less than|over|under|at least|at most|~';
-const roughAt = (text, n) => new RegExp(`(?:(?<![\\p{L}])(?:${ROUGH}))\\W{0,3}(?:[\\p{L}]+\\W+){0,2}${n}(?![\\d])|(?<![\\d.,])${n}(?:\\W+[\\p{L}]+)?\\W{1,3}(?:or so|or more|more or less|i think|i guess|maybe|roughly|approx)`, 'iu').test(text);
+const ROUGH = 'about|around|roughly|approx(?:imately)?|(?:an? )?estimated|nearly|almost|some|maybe|perhaps|probably|i think|i guess|close to|up to|more than|less than|over|under|at least|at most|~';
+const roughAt = (text, n) => new RegExp(`(?:(?<![\\p{L}])(?:${ROUGH}))[^\\p{L}\\d,;:]{0,3}(?:[\\p{L}]+\\W+){0,2}${n}(?![\\d])|(?<![\\d.,])${n}(?:\\W+[\\p{L}]+)?\\W{1,3}(?:or so|or more|more or less|i think|i guess|maybe|roughly|approx)`, 'iu').test(text);
 
 /** A figure they gave as a rough one stays a rough one. @returns {string | null} */
 export function hardened(entry, theirs) {
@@ -412,7 +412,7 @@ export function hardened(entry, theirs) {
 }
 
 /** Words that make someone the one in charge, or the only one. They have to come from the person. */
-const IN_CHARGE = [['led', /\bled\b|\blead(?:ing|s)?\b|\bheaded\b/i], ['managed', /\bmanag(?:ed|es|ing)\b/i], ['owned', /\bown(?:ed|s|ing)\b/i], ['architected', /\barchitect(?:ed|s|ing)?\b/i], ['drove', /\bdr(?:ove|iven|iving)\b|\bspearhead/i], ['founded', /\bfound(?:ed|er|ing)\b/i], ['alone', /\bsingle-?handed|\bsolely\b|\balone\b|\bby myself\b/i]];
+const IN_CHARGE = [['led', /\bled\b(?! to\b)|\blead(?:ing|s)?\b(?! to\b)|\bheaded\b/i], ['managed', /\bmanag(?:ed|es|ing)\b/i], ['owned', /\bown(?:ed|s|ing)\b/i], ['architected', /\barchitect(?:ed|s|ing)?\b/i], ['drove', /\bdr(?:ove|iven|iving)\b|\bspearhead/i], ['founded', /\bfound(?:ed|er|ing)\b/i], ['alone', /\bsingle-?handed|\bsolely\b|\balone\b|\bby myself\b/i]];
 /** The line claims a part in the work that they never said they had. */
 const promoted = (entry, theirs) => { const [word] = IN_CHARGE.find(([, re]) => re.test(entry) && !re.test(theirs)) ?? []; return word ? `"${entry}" says they ${word === 'alone' ? 'did it alone' : `${word} it`}, and they never said so. Use the verb they used.` : null; };
 
@@ -454,7 +454,7 @@ export async function proposeFromAnswers(answers, root = getCallbackRoot(), ask 
           || (role && !roles.includes(role) && `"${role}" is not one of the jobs on the CV. Copy one from the list exactly, or use null.`)
           || (entry.trim().includes('\n') && `"${entry}" is more than one line. Give one line for each entry.`)
           || (long > TWO_LINES && `"${entry}" has ${long} characters, and two printed lines hold ${TWO_LINES}. Say it shorter.`)
-          || notWork([entry]) || promoted(entry, own) || hardened(entry, said) || (instead && dropped(entry, instead))
+          || notWork([entry]) || promoted(entry, own) || hardened(entry, `${said}\n${instead ?? ''}`) || (instead && dropped(entry, instead))
           || (instead && droppedCredit([entry], [instead])) || tookCredit([entry], told, instead ?? answers[about - 1]?.line ?? '')
           || inventedQuote(facts.map(({ quote }) => quote), theirs)?.replace('the post', 'what they said')
           || inventedNumber({ 'the line': entry }, theirs) || wordsNeverGiven([entry], theirs) || inventedLink(entry, theirs) || unknownName([entry], theirs)
@@ -565,12 +565,16 @@ export const DOUBTS_SELF = /^\W*(?:(?:but|and|so|well|honestly|to be honest)\b[\
 /** The name of a section and nothing else, such as "Training and certificates". My copy has its own names for them, and what stood under one is looked for line by line. */
 const SECTION = /^(?:(?:about|academics?|accomplishments?|achievements?|additional|and|awards?|background|career|certificat(?:es?|ions?)|competenc(?:e|es|ies)|contact|core|courses?|details|education|employment|expertise|experience|history|hobbies|honou?rs?|information|interests?|key|languages?|licen[cs]es?|me|objective|other|patents?|personal|professional|profile|projects?|publications?|qualifications?|references?|relevant|selected|skills?|summary|talks|technical|technolog(?:y|ies)|tools|trainings?|volunteering|work)(?:[\s,/&:]+|$))+$/i;
 
+/** What some CVs have at their end, and no employer needs to read one. My copy leaves it out, and does not ask for it back. */
+const PERSONAL = /^(?:(?:date|place) of birth|d\.?o\.?b\.?|birth ?(?:date|day)|age|gender|sex|marital status|(?:father|mother|husband|wife|spouse)(?:['\u2019]?s)? name|nationality|citizenship|religion|caste|blood group|(?:passport|aadhaa?r|pan)(?: (?:no|number|card|details))*\.?)(?:\s*:|\s+[\u2013-]\s)|\bI (?:hereby|solemnly) declare\b/i;
 /** What of theirs my copy of their CV lost, in words for them. `said`: what they are told about it already. */
 export function leftOff(source, markdown, said = []) {
-  const missing = (from, into) => newWording(from.split('\n').map((line) => line.replace(/^[\s•*-]+/, '')).filter((line) => /\p{Ll}/u.test(line) && !line.startsWith('#') && !SECTION.test(line.trim()) && /\s/.test(line.trim())), [into, ...said], 1).filter((line) => !DOUBTS_SELF.test(line) && !ownPermit(line));
+  const missing = (from, into) => newWording(from.split('\n').map((line) => line.replace(/^[\s•*-]+/, '')).filter((line) => /\p{Ll}/u.test(line) && !line.startsWith('#') && !SECTION.test(line.trim()) && /\s/.test(line.trim())), [into, ...said], 1).filter((line) => !DOUBTS_SELF.test(line) && !PERSONAL.test(line) && !ownPermit(line));
   const quoted = (lines) => lines.map((line) => `“${line.length > 120 ? `${line.slice(0, 117)}...` : line.replace(/\.$/, '')}”`).join(', ');
   // A line whose years my copy wrote out is still there.
-  const lost = missing(source, markdown).filter((line) => missing(fullYears(line), markdown).length);
+  // What they said of their permit can run over two lines, and the second one has no word of it.
+  const permits = sentences(source.replace(/\s*\n\s*(?=[\p{Ll}\d])/gu, ' ')).filter(ownPermit).map(flat);
+  const lost = missing(source, markdown).filter((line) => missing(fullYears(line), markdown).length && !permits.some((said) => said.includes(flat(line))));
   const undated = jobsOf(markdown).filter((job) => job.role && !job.dates && !said.some((line) => line.includes(job.company))).map(({ company }) => company);
   return [undated.length && `Tell me when you were at ${undated.join(' and at ')}. Employers look for that first, so I cannot finish a CV without it. A rough time is fine.`, lost.length && `My copy leaves this out: ${quoted(lost)}. Should I put it back?`].filter(Boolean);
 }
@@ -579,7 +583,9 @@ const SCHOOL = /universi|institut|college|school|academ|polytech|hochschule|facu
 /** "B.Tech, Computer Science, Example Institute, Pune": the subject has a comma before it too, so the school is found by its name. */
 function degreeOf(words) {
   const parts = words.split(', ');
-  const at = Math.max(1, parts.findIndex((part, i) => i > 0 && SCHOOL.test(part)));
+  const school = parts.findIndex((part, i) => i > 0 && SCHOOL.test(part));
+  // "React and Node, with a bit of TypeScript" names no place, and the page would say "at" before it.
+  const at = school > 0 ? school : /^\p{Lu}/u.test(parts[1] ?? '') && !extractSkills(parts[1]).size ? 1 : parts.length;
   return { title: parts.slice(0, at).join(', '), org: parts.slice(at).join(', ') };
 }
 
