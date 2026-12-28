@@ -136,8 +136,7 @@ function maskNonCode(src) {
 const LAUNCH = /(?<![\w$.])(spawn|spawnSync|execFile|execFileSync|execFileAsync|execSync|exec|fork|spawnFn)\s*\(/g;
 
 function launchCalls(file) {
-  const source = readFileSync(file, "utf8");
-  const masked = maskNonCode(source);
+  const masked = maskNonCode(readFileSync(file, "utf8"));
   const calls = [];
   for (const m of masked.matchAll(LAUNCH)) {
     const open = m.index + m[0].length - 1;
@@ -155,33 +154,20 @@ function launchCalls(file) {
       name: m[1],
       line: masked.slice(0, m.index).split("\n").length,
       args: masked.slice(open + 1, end),
-      // The launched command when it is written as a literal, for POSIX_ONLY.
-      command: /^\s*["'`]([^"'`]+)["'`]/.exec(source.slice(open + 1, end))?.[1] ?? null,
     });
   }
   return calls;
 }
-
-// Launches that never run on Windows, by file and command. An entry that no launch matches any more fails below.
-const POSIX_ONLY = new Map();
 
 test("census: every child launch in web/src passes windowsHide: true", () => {
   const src = fileURLToPath(new URL("../../src", import.meta.url));
   const files = listTree(src, { match: /\.(?:ts|tsx|mjs|js)$/ });
   const seen = [];
   const offenders = [];
-  const posixOnlySeen = new Set();
   for (const file of files) {
     const rel = relative(src, file).split(sep).join("/");
     for (const call of launchCalls(file)) {
-      // Known limit: an execFile in a route.ts is not counted here.
-      if (call.name === "execFile" && rel.startsWith("app/api/") && rel.endsWith("/route.ts")) continue;
       seen.push(`${rel}:${call.line} ${call.name}`);
-      const posixKey = `${rel} ${call.command}`;
-      if (POSIX_ONLY.has(posixKey)) {
-        posixOnlySeen.add(posixKey);
-        continue;
-      }
       if (!/\bwindowsHide\s*:\s*true\b/.test(call.args)) offenders.push(`${rel}:${call.line} ${call.name}(…)`);
     }
   }
@@ -189,11 +175,6 @@ test("census: every child launch in web/src passes windowsHide: true", () => {
   assert.ok(seen.some((s) => s.startsWith("lib/claude-plan-usage.mjs:")), `census never saw claude-plan-usage.mjs:\n${seen.join("\n")}`);
   assert.ok(seen.length >= 3, `census saw only ${seen.length} launches:\n${seen.join("\n")}`);
   assert.deepEqual(offenders, [], "these launches let the child inherit the server's console");
-  assert.deepEqual(
-    [...POSIX_ONLY.keys()].filter((k) => !posixOnlySeen.has(k)),
-    [],
-    "POSIX_ONLY entries no launch matches any more; remove them",
-  );
 });
 
 test("census masker: launcher names inside comments, strings and regexes are not calls", () => {

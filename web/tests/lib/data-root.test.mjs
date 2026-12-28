@@ -8,17 +8,7 @@ import { resolveDataRoot } from "../../src/lib/core/data-root.mjs";
 
 const CORE = path.resolve(import.meta.dirname, "../../..");
 
-/** resolveDataRoot wired to a real directory, like callbackRoot() wires it. */
-function resolve(coreRoot, env = {}) {
-  const readMarker = (p) => {
-    try {
-      return fs.readFileSync(p, "utf8");
-    } catch {
-      return null;
-    }
-  };
-  return resolveDataRoot(coreRoot, readMarker, env);
-}
+const resolve = (coreRoot, env = {}) => resolveDataRoot(coreRoot, env);
 
 function tmpdir() {
   // realpath: macOS symlinks /var → /private/var, and an unresolved base makes
@@ -69,6 +59,12 @@ test("an empty marker falls through to the core root, never resolving to it by a
   const core = tmpdir();
   fs.writeFileSync(path.join(core, ".callback-data"), "   \n");
   assert.equal(resolve(core), core);
+});
+
+test("a marker that cannot be read stops, and does not look like a new start", () => {
+  const core = tmpdir();
+  fs.mkdirSync(path.join(core, ".callback-data"));
+  assert.throws(() => resolve(core), { code: "EISDIR" });
 });
 
 test("a trailing newline in the marker is trimmed (editors add one)", () => {

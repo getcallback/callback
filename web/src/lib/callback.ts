@@ -1,5 +1,3 @@
-import fs from "node:fs";
-
 import { resolveDataRoot } from "@/lib/core/data-root.mjs";
 import { resolveCodeRoot, resolveRootScript } from "@/lib/core/code-root.mjs";
 
@@ -8,18 +6,7 @@ import { resolveCodeRoot, resolveRootScript } from "@/lib/core/code-root.mjs";
 export function callbackRoot(): string {
   // Relative values count from the checkout (see data-root.mjs). Not a fixed `..`, so that this and rootScript() start
   // from the same checkout when CALLBACK_CODE_ROOT is set.
-  const coreRoot = resolveCodeRoot(process.cwd(), process.env);
-  return resolveDataRoot(
-    coreRoot,
-    (p) => {
-      try {
-        return fs.readFileSync(p, "utf8");
-      } catch {
-        return null; // absent, unreadable or a directory: no marker
-      }
-    },
-    process.env,
-  );
+  return resolveDataRoot(resolveCodeRoot(process.cwd(), process.env), process.env);
 }
 
 /**

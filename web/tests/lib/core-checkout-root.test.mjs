@@ -32,7 +32,7 @@ test("rootScript resolves against the code checkout, not the data root", () => {
 test("callbackRoot derives the data root from the same checkout base", () => {
   const src = read("lib/callback.ts");
   const body = src.slice(src.indexOf("export function callbackRoot"), src.indexOf("export function rootScript"));
-  assert.match(body, /const coreRoot = resolveCodeRoot\(process\.cwd\(\), process\.env\)/);
+  assert.match(body, /resolveDataRoot\(resolveCodeRoot\(process\.cwd\(\), process\.env\)/);
 });
 
 // A path that only exists in the code checkout, joined onto the data root.

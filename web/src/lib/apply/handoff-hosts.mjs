@@ -66,18 +66,7 @@ export function matchHandoffHost(url, hosts) {
  * @returns {string[]}
  */
 export function readHandoffHosts(env = process.env) {
-  const root = resolveDataRoot(
-    resolveCodeRoot(process.cwd(), env),
-    (p) => {
-      try {
-        return fs.readFileSync(p, "utf8");
-      } catch {
-        return null;
-      }
-    },
-    env,
-  );
-  const file = getProfilePath(root, { env });
+  const file = getProfilePath(resolveDataRoot(resolveCodeRoot(process.cwd(), env), env), { env });
   try {
     return handoffHostsFrom(fs.readFileSync(file, "utf8"));
   } catch (err) {

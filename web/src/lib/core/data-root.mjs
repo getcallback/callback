@@ -1,3 +1,4 @@
+import fs from "node:fs";
 import path from "node:path";
 
 /**
@@ -11,14 +12,14 @@ import path from "node:path";
  * `.next/server/` once bundled. tests/lib/data-root.test.mjs holds the two together.
  *
  * @param {string} coreRoot Absolute path to the engine's checkout (path-resolver's `CODE_ROOT`).
- * @param {(p: string) => string | null} readMarker Reads a file, or null when absent/unreadable.
  * @param {NodeJS.ProcessEnv} env
  * @returns {string} Absolute data root.
  */
-export function resolveDataRoot(coreRoot, readMarker, env) {
+export function resolveDataRoot(coreRoot, env) {
+  const marker = path.join(/* turbopackIgnore: true */ coreRoot, ".callback-data");
   // An empty value is no root, as in the core.
   const chosen = env.CALLBACK_ROOT?.trim()
     || env.CALLBACK_DATA_DIR?.trim()
-    || readMarker(path.join(coreRoot, ".callback-data"))?.trim();
+    || (fs.existsSync(marker) && fs.readFileSync(marker, "utf8").trim());
   return chosen ? path.resolve(coreRoot, chosen) : coreRoot;
 }
