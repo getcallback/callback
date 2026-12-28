@@ -214,6 +214,12 @@ test('a tool with its parts in brackets is theirs when one line of theirs has al
   assert.deepEqual([left(one, '- Built RAG over 60k recipes, hybrid BM25 + embeddings'), left(two, '- Built RAG over 60k recipes, hybrid BM25 + embeddings'), left(one, '- Used BM25', '- Hybrid car with embeddings'), left(one, '- I have not tried hybrid BM25 + embeddings')], [[], [two], [one], [one]]);
 });
 
+test('"lowered by 60%" is their "cut by 60%", and "raised by 60%" is not', () => {
+  const own = ['- Cut the baking time by 60% with a second oven'];
+  const left = (verb) => unprovenVerbs({ line: `${verb} the baking time by 60% with a second oven`, sourceLine: own[0].slice(2), added: [verb.toLowerCase()] }, own);
+  assert.deepEqual([left('Lowered'), left('Raised')], [[], ['raised']]);
+});
+
 test('an A/B test in their history says that they measured, and nothing else does', () => {
   const theirs = ['- A/B test on 10% traffic: wrong orders down 23%, rolled out to all', '- Wrong orders down 23% after the new form'];
   const left = (line, i, verb) => unprovenVerbs({ line, sourceLine: theirs[i].slice(2), added: [verb] }, theirs);

@@ -139,3 +139,9 @@ test('"12.000 Kunden" in a German history is twelve thousand, also in a line tha
   assert.equal(wrongFigures(['Supported 12,000 customers'], own).wrong, null);
   assert.match(wrongFigures(['Supported 12 customers'], own).wrong, /12/);
 });
+
+test('where they give a figure of before and one of now, "now" says which one a line means', () => {
+  const own = ['Bakery app: the baker said they throw away less bread, before it was around 60 kg a day and now it is around 35 kg'];
+  const wrong = (line) => Boolean(wrongFigures([line], own.join('\n'), own).wrong);
+  assert.deepEqual(['The bakery now throws away around 35 kg of bread a day, against around 60 kg before', 'The bakery now throws away around 60 kg of bread a day, against around 35 kg before', 'The bakery now throws away around 35 kg of bread a week'].map(wrong), [false, true, true]);
+});

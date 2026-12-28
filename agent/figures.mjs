@@ -183,6 +183,7 @@ const CREW = /^(?:peopl|perso|engin|devel|desig|analy|scien|resea|stude|frien|co
 const CONTACT = /^\W*(?:phone|mobile|tel\w*|e-?mail|linkedin|github|portfolio|address)\b/i;
 /** "Raised the marks in 4 years" says how long a change took, and "taught for 9 years" how long the work was. */
 const CHANGED = new Set(['in', 'over']);
+const COMPARED = /\b(?:before|earlier|used to|was)\b.*\bnow\b|\bnow\b.*\b(?:before|earlier|used to|was)\b/i;
 /** What stands around a figure, each time it is there: the two words before it and the one after, unless that one only links. */
 const around = (text, { said }) => { const [all, own] = [text, said].map((part) => ` ${(flat(inDigits(part)).match(/[\p{L}\p{N}$€£₹%]+(?:[.,']\p{N}+)*/gu) ?? []).join(' ')} `); return all.split(own).slice(1).map((after, i) => [/^(?:before|after) /.test(after) || !LINK.test(after.split(' ')[0]) ? after.split(' ')[0] : '', all.split(own)[i].trim().split(' ').slice(-2).join(' ')]); };
 const inTheirWords = (line, said, theirs, one) => around(line, said).some((mine) => around(theirs, one).some((own) => mine.some((words, i) => words && words === own[i])));
@@ -238,11 +239,15 @@ function proofs(line, own) {
     if (career) return { said, why: 'unsure', by: career.one };
     if (!best) return elsewhere;
     // "Over 8 weeks, against 1 week before" has two lengths of time. The words right before or after one say which is meant.
-    const same = (part, one) => said.kind === 'time' && inTheirWords(line, said, part.line, one);
+    // And where theirs gives a figure of before and one of now, "now" in front of this one says which.
+    const isNow = /\bnow\b/i.test((line.split(/[,;:]\s+/).find((piece) => piece.includes(said.said)) ?? '').split(said.said)[0]);
+    const same = (part, one) => (said.kind === 'time' && inTheirWords(line, said, part.line, one)) || (isNow && one.pair && one.role === 'to' && sharedWords(line, part.line) >= 2);
     const first = top.find(({ part, one }) => same(part, one) || (one.did && shares(said, one) > 0 && ` ${flat(line)} `.includes(` ${flat(one.did)} `)) || !rivals.some((other) => other.part === part && !unlike(said, other.one) && (same(part, other.one) || (shares(said, other.one) >= shares(said, one) && inPlace(part, other.one) > inPlace(part, one) * 1.1))));
     if (!first) return elsewhere;
     // "The yearly bill" is not the monthly one.
-    const when = said.per ? (first.one.per ? [] : [said.per]) : first.part.periods.size ? [...periods] : [];
+    // In "before it was 40 kg a day, and now it is 25 kg" both are a day.
+    const alike = first.one.per || (COMPARED.test(first.part.line) && first.part.figures.some((one) => one.per === said.per && one !== first.one && shares(one, first.one) > 0));
+    const when = said.per ? (alike ? [] : [said.per]) : first.part.periods.size ? [...periods] : [];
     if (when.length && !when.some((period) => first.part.periods.has(period))) return elsewhere;
     // "40 nurses" where they have "40 screens for nurses" is the same thing in another word, or another thing. And a line that says more of a second
     // thing they did than of the one with the figure joins two true lines, or mixes them up. Only they know.
