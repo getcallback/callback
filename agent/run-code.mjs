@@ -83,7 +83,7 @@ async function withoutTypes({ code, solution, cases }) {
     const read = (name) => readFileSync(path.join(dir, 'out', `${name}.js`), 'utf8').replace(/^export \{\};$/m, '');
     return { code: read('code'), solution: solution === null ? null : read('solution'), cases: cases.map((test, i) => ({ ...test, run: read(`test${i}`) })) };
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
   }
 }
 

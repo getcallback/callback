@@ -676,7 +676,7 @@ export async function publishCv(from, to, { root = getCallbackRoot(), format = '
 
 export function draftFiles(root = getCallbackRoot()) {
   const dir = mkdtempSync(path.join(root, 'output', '.draft-'));
-  return { dir, json: path.join(dir, 'cv.json'), html: path.join(dir, 'cv.html'), pdf: path.join(dir, 'cv.pdf'), clear: () => rmSync(dir, { recursive: true, force: true }) };
+  return { dir, json: path.join(dir, 'cv.json'), html: path.join(dir, 'cv.html'), pdf: path.join(dir, 'cv.pdf'), clear: () => rmSync(dir, { recursive: true, force: true, maxRetries: 5 }) };
 }
 
 /** The needs of the last page, in their order. One that a line proved is proven for as long as that line stands, whatever the writer says of it this time. */
