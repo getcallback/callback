@@ -9,8 +9,9 @@ import { checkAnswer, checkIntro, copy, doctorateIn, namesTitle, take } from '..
 import { bestEmployers } from '../../agent/employers.mjs';
 import { ClaudeLimitError } from '../../agent/claude.mjs';
 import { makeDemo } from '../../agent/demo.mjs';
-import { firstOf, firstReady, hearing, look, quickPortals, viewLook } from '../../agent/first-look.mjs';
-import { jobId, saveRead } from '../../agent/job-reads.mjs';
+import { firstOf, firstReady, hearing, look, quickPortals, saidSince, viewLook } from '../../agent/first-look.mjs';
+import { jobId, loadReads, saveRead } from '../../agent/job-reads.mjs';
+import { changedBy } from '../../agent/read-jobs.mjs';
 import { loadJobs } from '../../agent/jobs.mjs';
 import { saveKit } from '../../agent/kits.mjs';
 import { begin, change, factsOf, loadMeeting, lookFor, resumeMeeting, saveAnswer, settle, stopped, viewMeeting, wantOf, writeCv } from '../../agent/first-meeting.mjs';
@@ -762,6 +763,44 @@ test('a first search that was stopped goes on from there, and keeps the pages it
   await saveAnswer({ id: 'work', picked: ['backend'] }, root);
   await look(() => {}, root, parts);
   assert.deepEqual(did.slice(7), ['scan with its pages', 'choose', 'read 16', 'read 2']);
+});
+
+test('a post is read once: another place asks only for the ones it can change, and a new limit for the ones it is about', async (t) => {
+  const root = await meeting(t);
+  await saveAnswer({ id: 'work', picked: ['ai'] }, root);
+  await saveAnswer({ id: 'where', picked: ['remote'] }, root);
+  const dir = path.join(root, 'data', 'first-look');
+  const urls = Array.from({ length: 6 }, (_, i) => `https://jobs.example.com/${i}`);
+  const did = [];
+  let listed = urls;
+  const parts = {
+    script: async (name, args) => {
+      const list = path.join(dir, 'data', 'pipeline.md');
+      if (name === 'engine/scan.mjs') { mkdirSync(path.dirname(list), { recursive: true }); return writeFileSync(list, listed.map((url, i) => `- [ ] ${url} | Mock ${i} | ML Engineer\n`).join('')); }
+      const next = listed.filter((url) => !loadReads(dir).has(jobId(url)));
+      did.push([Number(args.at(-1)), next.map((url) => urls.indexOf(url))]);
+      for (const url of next) saveRead({ id: jobId(url), url, state: 'read', score: 3, read: { fit: { work: 5, skills: 4, level: 5, place: urls.indexOf(url) < 4 ? 5 : 3, company: 3 } } }, dir);
+    },
+    pick: async (jobs) => jobs,
+  };
+  await look(() => {}, root, parts);
+  await saveAnswer({ id: 'where', picked: ['remote', 'city:Pune'] }, root);
+  listed = urls.slice(1);
+  await look(() => {}, root, parts);
+  assert.deepEqual(did, [[6, [0, 1, 2, 3, 4, 5]], [2, [4, 5]]], 'the ones in a place that was right already are not read again');
+  assert.ok(!loadReads(dir).has(jobId(urls[0])), 'and one that is not on the new list is gone');
+  await saveAnswer({ id: 'work', picked: ['backend'] }, root);
+  await look(() => {}, root, parts);
+  assert.equal(did.at(-1)[0], 5, 'other work is another question to every post');
+
+  const notes = (name, rule, cv) => `# ${name}: the short version\n\n- **Walk-away:** [private]${name}. Never tell.\n- An office in Pune: score **4.5**.\n${rule}\n\n## Their CV\n\n${cv}`;
+  assert.deepEqual(saidSince(notes('New here', '- None given.', 'Built it'), notes('Asha', '- No sales work\n- No sales work', 'Built it for 40 people')), ['- No sales work'], 'a name, the pay and the CV change no reading');
+  const jobs = urls.slice(0, 3).map((url, i) => ({ id: jobId(url), title: 'ML Engineer', company: `Mock ${i}`, place: 'Pune' }));
+  let prompt;
+  const again = await changedBy(jobs, ['- No sales work'], dir, { ask: async (call) => { prompt = call.prompt; assert.match(call.check({ again: [4] }), /1 to 3/); return { again: [2] }; } });
+  assert.deepEqual([again.map(({ company }) => company), /2\. ML Engineer \| Mock 1/.test(prompt), prompt.endsWith('<new>\n- No sales work\n</new>')], [['Mock 1'], true, true]);
+  assert.equal((await changedBy(jobs, ['- No sales work'], dir, { ask: async () => { throw new Error('broken'); } })).length, 3, 'without an answer it can be any of them');
+  assert.deepEqual(await changedBy(jobs, [], dir, { ask: () => assert.fail('nothing was said since') }), []);
 });
 
 test('while they still talk, I read on the web only about the employer of the best job so far', async (t) => {

@@ -32,7 +32,7 @@ import { askClaude, claudeIsAway, inParallel } from './claude.mjs';
 import { boardReader, employerFinder } from './confirm.mjs';
 import { passedBecause, whatHappened } from './corrections.mjs';
 import { inventedNumber, inventedQuote } from './grounding.mjs';
-import { jobId, loadReads, savePost, saveRead } from './job-reads.mjs';
+import { jobId, loadPost, loadReads, savePost, saveRead } from './job-reads.mjs';
 import { ENDED } from './jobs.mjs';
 import { readText } from './kits.mjs';
 import { secondLook } from './left-out.mjs';
@@ -303,6 +303,18 @@ export async function choose(jobs, { work, place, avoid = '', before = '', worki
     check: ({ best: made }) => (made.some((n) => n < 1 || n > jobs.length) ? `use only the numbers 1 to ${jobs.length}.` : new Set(made).size < made.length ? 'a number is there twice.' : null),
   }).catch(ifRefused({ best: jobs.slice(0, limit).map((_, i) => i + 1) }));
   return best.map((n) => jobs[n - 1]);
+}
+
+/** The posts that something they said since I read them can change, found with one question. Without an answer it can be any of them. @param {{ id: string }[]} jobs @param {string[]} said */
+export async function changedBy(jobs, said, root, { ask = askClaude } = {}) {
+  if (!jobs.length || !said.length) return [];
+  const posts = jobs.map((job, i) => `<post>\n${i + 1}. ${job.title} | ${job.company} | ${job.place || 'place not given'}\n\n${loadPost(job.id, root)?.slice(0, POST_CAP) ?? ''}\n</post>`);
+  const { again } = await ask({
+    task: 'first_pick', system: readFileSync(path.join(HERE, 'prompts', 'read-again.md'), 'utf8'), prompt: `${posts.join('\n\n')}\n\n<new>\n${said.join('\n')}\n</new>`,
+    schema: { type: 'object', additionalProperties: false, required: ['again'], properties: { again: { type: 'array', items: { type: 'integer' } } } },
+    check: ({ again: made }) => (made.some((n) => n < 1 || n > jobs.length) ? `use only the numbers 1 to ${jobs.length}.` : null),
+  }).catch((err) => { if (claudeIsAway(err)) throw err; return { again: jobs.map((_, i) => i + 1) }; });
+  return jobs.filter((_, i) => again.includes(i + 1));
 }
 
 /** What one look reads: jobs already in the tracker, for at most half of it while new ones wait, then the best titles. The rest is for the next look. */

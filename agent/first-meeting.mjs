@@ -512,9 +512,9 @@ export function startLooking(m, root = getCallbackRoot()) {
   startWorker(root);
 }
 
-/** What a search needs, as one line that changes when the search has to. Null while something is missing. */
+/** What a search needs, as one line that changes when the search has to, with the work first. Null while something is missing. */
 export function lookFor(m) {
   if (!m.answers?.work) return null;
   const { tracks, titles, own, remote, from, cities, country } = factsOf(m);
-  return (tracks.length || own || titles.length) && country && (remote || cities.length) ? JSON.stringify([tracks, own?.role ?? null, remote, cities, country, from, titles]) : null;
+  return (tracks.length || own || titles.length) && country && (remote || cities.length) ? JSON.stringify([[tracks, titles, own?.role ?? null], remote, cities, country, from]) : null;
 }
