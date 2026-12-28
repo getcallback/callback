@@ -158,21 +158,21 @@ const followupsMd = [
 
 const withFollowups = analyzeFromContent(trackerMd, followupsMd);
 eq(
-  'analyzeFromContent classifies app #1 cold after applied_max_followups follow-ups, app #2 stays actionable',
-  withFollowups.entries.filter((e) => e.urgency === 'cold').map((e) => e.num),
+  'analyzeFromContent gives app #1 no next date after applied_max_followups follow-ups, and app #2 one',
+  withFollowups.entries.filter((e) => !e.nextFollowupDate).map((e) => e.num),
   [1],
 );
 
 const noFollowups = analyzeFromContent(trackerMd, '');
 eq(
-  'analyzeFromContent with no follow-ups content classifies nothing as cold',
-  noFollowups.entries.some((e) => e.urgency === 'cold'),
+  'analyzeFromContent with no follow-ups content gives every app a next date',
+  noFollowups.entries.some((e) => !e.nextFollowupDate),
   false,
 );
 const missingFollowupsArg = analyzeFromContent(trackerMd);
 eq(
   'analyzeFromContent defaults followupsContent to empty string when omitted',
-  missingFollowupsArg.entries.some((e) => e.urgency === 'cold'),
+  missingFollowupsArg.entries.some((e) => !e.nextFollowupDate),
   false,
 );
 

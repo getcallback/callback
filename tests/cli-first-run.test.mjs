@@ -33,7 +33,7 @@ test('assessment-log prints its help, and names an option it does not know', () 
 });
 
 test('assessment-log keeps a value that starts with a dash', () => {
-  const added = cli('assessment-log.mjs', 'add', '--company', 'Acme-Co', '--platform', 'eSkill', '--subject', '-Data-Analysis', '--threshold', '70', '--score', '85');
+  const added = cli('assessment-log.mjs', 'add', '--kind', 'take-home', '--company', 'Acme-Co', '--platform', 'Email', '--subject', '-Data-Analysis');
   assert.equal(added.status, 0, describeSpawn(added));
   const { row } = JSON.parse(added.stdout);
   assert.deepEqual([row[1], row[4]], ['Acme-Co', '-Data-Analysis']);

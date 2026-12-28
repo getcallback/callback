@@ -1,6 +1,4 @@
-// A value-taking flag with no operand must be refused, not given the next flag
-// as its value. `add --stale --threshold 70` used to store "--threshold" as the
-// stale note, drop the 70, and append that row to the append-only ledger.
+// A flag without its value must be refused, not given the next flag as its value, or the log keeps a row that says "--report".
 import { pass, fail, ROOT, NODE } from './helpers.mjs';
 import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
@@ -28,30 +26,39 @@ function run(args) {
   }
 }
 
-const base = ['--company', 'Acme', '--platform', 'eSkill', '--subject', 'Excel'];
+const base = ['--kind', 'take-home', '--company', 'Acme', '--platform', 'Email', '--subject', 'Excel'];
 
 check('a value flag followed by another flag is refused and nothing is written', () => {
-  const { result, log } = run([...base, '--stale', '--threshold', '70', '--score', '80']);
+  const { result, log } = run([...base, '--subject', '--report', '7']);
   assert.ok(exitedNonZero(result), describeSpawn(result, 'expected a missing-operand rejection'));
-  assert.match(result.stderr, /--stale requires a value/);
+  assert.match(result.stderr, /--subject requires a value/);
   assert.equal(log, null);
 });
 
 check('a trailing value flag with no operand is refused', () => {
-  const { result, log } = run([...base, '--proof']);
+  const { result, log } = run([...base, '--deadline']);
   assert.ok(exitedNonZero(result), describeSpawn(result, 'expected a missing-operand rejection'));
-  assert.match(result.stderr, /--proof requires a value/);
+  assert.match(result.stderr, /--deadline requires a value/);
   assert.equal(log, null);
 });
 
+check('an option that is gone stops the script by name', () => {
+  for (const flag of ['--threshold', '--score', '--stale', '--requirements-url', '--proof']) {
+    const { result, log } = run([...base, flag, '70']);
+    assert.ok(exitedNonZero(result), describeSpawn(result, `${flag} was taken`));
+    assert.ok(result.stderr.includes(`unrecognized flag(s): ${flag}.`), result.stderr);
+    assert.equal(log, null);
+  }
+});
+
 check('a normal add still writes its row', () => {
-  const { result, log } = run([...base, '--threshold', '70', '--score', '80', '--stale', 'timer ran out']);
+  const { result, log } = run([...base, '--report', '7', '--deliverable', 'file']);
   assert.equal(result.status, 0, describeSpawn(result, 'expected add to succeed'));
-  assert.match(log, /\tAcme\t-\teSkill\tExcel\t70\t80\ttimer ran out\n/);
+  assert.match(log, /\tAcme\t7\tEmail\tExcel\t-\t-\t\ttake-home\t-\tfile\t-\t-\t-\n/);
 });
 
 check('the --flag=value spelling and a "-" operand still work', () => {
-  const { result, log } = run([...base, '--threshold=70', '--stale', '-']);
+  const { result, log } = run([...base, '--deliverable=file', '--report', '-']);
   assert.equal(result.status, 0, describeSpawn(result, 'expected add to succeed'));
-  assert.match(log, /\tAcme\t-\teSkill\tExcel\t70\t-\t\n/);
+  assert.match(log, /\tAcme\t-\tEmail\tExcel\t-\t-\t\ttake-home\t-\tfile\t-\t-\t-\n/);
 });

@@ -56,7 +56,7 @@ await ok('a dated Applied row gets the same follow-up as a plain one', () => {
   const cells = dated('Applied');
   const { entries } = analyzeFromContent(tracker('Applied', ...cells));
   assert.strictEqual(entries.length, cells.length + 1);
-  const schedule = ({ status, urgency, nextFollowupDate }) => ({ status, urgency, nextFollowupDate });
+  const schedule = ({ status, nextFollowupDate }) => ({ status, nextFollowupDate });
   const plain = schedule(entries.find(e => e.num === 1));
   assert.strictEqual(plain.status, 'applied');
   for (const entry of entries) assert.deepStrictEqual(schedule(entry), plain, `row #${entry.num}`);

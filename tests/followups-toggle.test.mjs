@@ -65,7 +65,6 @@ for (const c of cases) {
     const result = JSON.parse(cadence.stdout.slice(cadence.stdout.indexOf('{')));
     eq(`${c.label}: cadence entries`, result.entries.map((e) => e.num), c.enabled ? [1] : []);
     eq(`${c.label}: cadence followupsEnabled`, result.followupsEnabled, c.enabled ? undefined : false);
-    eq(`${c.label}: cadence still reports defaults`, typeof result.cadenceDefaults?.applied_first, 'number');
 
     const seed = await seedFollowup(1, { trackerPath: join(dir, 'data', 'applications.md'), followupsPath: join(dir, 'data', 'follow-ups.md'), profilePath: join(dir, 'config', 'profile.yml') });
     eq(`${c.label}: seed result`, seed.seeded, c.enabled);

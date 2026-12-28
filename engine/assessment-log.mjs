@@ -1,17 +1,13 @@
 #!/usr/bin/env node
 /**
- * The log of tests that an employer sent (HackerRank, a task to do at home), in data/assessments.tsv. Rows are only ever added:
- * `submit` writes a second row for the same task, and the newest value that is not empty counts. It sends nothing to anybody.
+ * The log of test tasks that an employer sent, in data/assessments.tsv. Rows are only ever added: `submit` writes a second row for
+ * the same task, and the newest value that is not empty counts. It sends nothing to anybody.
  *
- * Run: node engine/assessment-log.mjs add --company <name> [--report <num>] \
- *        --platform <vendor> --subject <topic> [--threshold <pct>] \
- *        [--score <pct>] [--stale "<observed staleness note>"]
- *      node engine/assessment-log.mjs add --kind take-home --company <name> \
- *        --platform <channel> --subject <topic> --deadline <ISO with offset> \
- *        [--deliverable video|file|link] [--requirements-url <url>] \
- *        [--submitted-at <ISO>] [--proof "<text or path>"]
+ * Run: node engine/assessment-log.mjs add --kind take-home --company <name> [--report <num>] \
+ *        --platform <channel> --subject <topic> [--deadline <ISO with offset>] \
+ *        [--deliverable video|file|link] [--submitted-at <ISO>]
  *      node engine/assessment-log.mjs submit --company <name> --subject <topic> \
- *        [--report <num>] --submitted-at <ISO> [--proof "<text or path>"]
+ *        [--report <num>] --submitted-at <ISO>
  *      node engine/assessment-log.mjs             (JSON)
  */
 
@@ -26,16 +22,15 @@ const CALLBACK = getCallbackRoot();
 const LOG_PATH = join(CALLBACK, 'data/assessments.tsv');
 
 const KNOWN_FLAGS = ['--help', '-h'];
-const ADD_VALUE_FLAGS = ['--company', '--report', '--platform', '--subject', '--threshold', '--score', '--stale',
-  '--kind', '--deadline', '--deliverable', '--requirements-url', '--submitted-at', '--proof'];
+const ADD_VALUE_FLAGS = ['--company', '--report', '--platform', '--subject', '--kind', '--deadline', '--deliverable', '--submitted-at'];
+// An older version also kept online tests, with a score. Those rows are still read.
 const KINDS = ['skills-test', 'take-home'];
 const DELIVERABLES = ['video', 'file', 'link'];
 const WARN_HOURS = 48;
 
 const USAGE = `Usage:
-  node engine/assessment-log.mjs add --company <name> [--report <num>] --platform <vendor> --subject <topic> [--threshold <pct>] [--score <pct>] [--stale "<note>"]
-  node engine/assessment-log.mjs add --kind take-home --company <name> --platform <channel> --subject <topic> --deadline <ISO with offset> [--deliverable video|file|link] [--requirements-url <url>] [--submitted-at <ISO>] [--proof "<text|path>"]
-  node engine/assessment-log.mjs submit --company <name> --subject <topic> [--report <num>] --submitted-at <ISO> [--proof "<text|path>"]   # records a submission you already made; submits nothing
+  node engine/assessment-log.mjs add --kind take-home --company <name> [--report <num>] --platform <channel> --subject <topic> [--deadline <ISO with offset>] [--deliverable video|file|link] [--submitted-at <ISO>]
+  node engine/assessment-log.mjs submit --company <name> --subject <topic> [--report <num>] --submitted-at <ISO>   # records a submission you already made; submits nothing
   node engine/assessment-log.mjs                         # print the assessment log as JSON
   node engine/assessment-log.mjs --help                  # print this usage block and exit (-h is an alias)`;
 
@@ -87,36 +82,6 @@ export function parseAssessments(content) {
   return { rows, malformed };
 }
 
-export function summarize(rows, malformed = []) {
-  const byPlatform = {};
-  let staleFlagged = 0;
-  for (const r of rows) {
-    // A task to do at home has no score and would only count as "not known". openTakeHomes reads those.
-    if (r.kind === 'take-home') continue;
-    byPlatform[r.platform] ??= { count: 0, staleFlagged: 0, passed: 0, failed: 0, unknownOutcome: 0 };
-    const agg = byPlatform[r.platform];
-    agg.count += 1;
-    if (r.staleNote) { agg.staleFlagged += 1; staleFlagged += 1; }
-    // A score without its threshold says nothing: vendors often hide the threshold.
-    if (r.threshold !== null && r.score !== null) {
-      if (r.score >= r.threshold) agg.passed += 1; else agg.failed += 1;
-    } else {
-      agg.unknownOutcome += 1;
-    }
-  }
-  return {
-    assessments: rows,
-    aggregates: { byPlatform },
-    quality: {
-      total: rows.length,
-      staleFlagged,
-      withoutScore: rows.filter(r => r.kind !== 'take-home' && r.score === null).length,
-      withoutThreshold: rows.filter(r => r.kind !== 'take-home' && r.threshold === null).length,
-      malformedLines: malformed,
-    },
-  };
-}
-
 export function buildRow(fields, today, { existingDeadline } = {}) {
   const req = (name) => {
     const v = String(fields[name] ?? '').trim();
@@ -129,36 +94,22 @@ export function buildRow(fields, today, { existingDeadline } = {}) {
     if (v.includes('\t') || v.includes('\n')) throw new Error(`--${name} must not contain tabs or newlines`);
     return v || '-';
   };
-  const optPct = (name) => {
-    const v = String(fields[name] ?? '').trim();
-    if (!v) return '-';
-    if (parsePct(v) === null) throw new Error(`--${name} must be a percentage (e.g. 70 or 70%), got "${v}"`);
-    return v;
-  };
-  const kind = String(fields.kind ?? '').trim() || 'skills-test';
-  if (!KINDS.includes(kind)) throw new Error(`--kind must be one of ${KINDS.join(', ')}, got "${kind}"`);
-  const base = [
-    today, req('company'), opt('report'), req('platform'), req('subject'),
-    optPct('threshold'), optPct('score'), opt('stale') === '-' ? '' : opt('stale'),
-  ];
-  const tail = ['deadline', 'deliverable', 'requirements-url', 'submitted-at', 'proof'].map(k => opt(k));
-  if (kind === 'skills-test') {
-    if (tail.some(v => v !== '-')) {
-      throw new Error('--deadline/--deliverable/--requirements-url/--submitted-at/--proof need --kind take-home');
-    }
-    return base.join('\t');
-  }
+  const kind = String(fields.kind ?? '').trim();
+  if (kind !== 'take-home') throw new Error(`--kind must be take-home, got "${kind}"`);
+  const [company, report, platform, subject] = [req('company'), opt('report'), req('platform'), req('subject')];
+  const [deadline, deliverable, submittedAt] = ['deadline', 'deliverable', 'submitted-at'].map(opt);
   // `submit` carries the deadline along, and an older version accepted other forms of it.
-  if (tail[0] !== '-' && tail[0] !== existingDeadline && !isOffsetDateTime(tail[0])) {
-    throw new Error(`--deadline must be an ISO date-time with the sender's UTC offset or Z (e.g. 2026-11-02T17:00:00-08:00), got "${tail[0]}"`);
+  if (deadline !== '-' && deadline !== existingDeadline && !isOffsetDateTime(deadline)) {
+    throw new Error(`--deadline must be an ISO date-time with the sender's UTC offset or Z (e.g. 2026-11-02T17:00:00-08:00), got "${deadline}"`);
   }
-  if (tail[1] !== '-' && !DELIVERABLES.includes(tail[1])) {
-    throw new Error(`--deliverable must be one of ${DELIVERABLES.join(', ')}, got "${tail[1]}"`);
+  if (deliverable !== '-' && !DELIVERABLES.includes(deliverable)) {
+    throw new Error(`--deliverable must be one of ${DELIVERABLES.join(', ')}, got "${deliverable}"`);
   }
-  if (tail[3] !== '-' && !isIsoDate(tail[3]) && !isLocalDateTime(tail[3]) && !isOffsetDateTime(tail[3])) {
-    throw new Error(`--submitted-at must be an ISO date or date-time, got "${tail[3]}"`);
+  if (submittedAt !== '-' && !isIsoDate(submittedAt) && !isLocalDateTime(submittedAt) && !isOffsetDateTime(submittedAt)) {
+    throw new Error(`--submitted-at must be an ISO date or date-time, got "${submittedAt}"`);
   }
-  return [...base, kind, ...tail].join('\t');
+  // The empty columns keep the others in their place: a row of an older version fills them.
+  return [today, company, report, platform, subject, '-', '-', '', kind, deadline, deliverable, '-', submittedAt, '-'].join('\t');
 }
 
 // Each field is checked, because Date.parse takes 2026-02-30 and an offset of +99:99.
@@ -235,7 +186,7 @@ function foldTakeHomes(rows) {
     const key = takeHomeKey(r);
     const prev = byKey.get(key);
     if (!prev) { byKey.set(key, { ...r }); continue; }
-    for (const f of ['deadline', 'deliverable', 'requirementsUrl', 'submittedAt', 'proof', 'platform']) {
+    for (const f of ['deadline', 'deliverable', 'submittedAt', 'platform']) {
       if (r[f]) prev[f] = r[f];
     }
   }
@@ -255,8 +206,7 @@ export function openTakeHomes(rows, { tz, now = new Date() }) {
     const hoursLeft = hasDeadline ? (deadlineAt - now.getTime()) / 3600000 : null;
     return {
       company: r.company, reportNum: r.reportNum, subject: r.subject, platform: r.platform,
-      deliverable: r.deliverable, requirementsUrl: r.requirementsUrl,
-      deadline: r.deadline,
+      deliverable: r.deliverable, deadline: r.deadline,
       deadlineLocal: hasDeadline ? formatInZone(deadlineAt, tz) : null,
       hoursLeft: hoursLeft === null ? null : Math.round(hoursLeft * 10) / 10,
       overdue: hoursLeft !== null && hoursLeft < 0,
@@ -268,11 +218,11 @@ export function openTakeHomes(rows, { tz, now = new Date() }) {
 function addEntry(args, mode = 'add') {
   const fields = {};
   for (let i = 0; i < args.length; i++) {
-    const m = args[i].match(/^--(company|report|platform|subject|threshold|score|stale|kind|deadline|deliverable|requirements-url|submitted-at|proof)(?:=([\s\S]*))?$/);
+    const m = args[i].match(/^--(company|report|platform|subject|kind|deadline|deliverable|submitted-at)(?:=([\s\S]*))?$/);
     if (m) {
       if (m[2] !== undefined) fields[m[1]] = m[2];
       else {
-        // `--stale --threshold 70` must not store "--threshold" as the note.
+        // `--subject --report 7` must not store "--report" as the subject.
         if (args[i + 1] === undefined || args[i + 1].startsWith('--')) {
           console.error(`assessment-log: --${m[1]} requires a value.`);
           console.error(USAGE);
@@ -299,7 +249,6 @@ function addEntry(args, mode = 'add') {
       existingDeadline = prior.deadline ?? '';
       fields.deadline = existingDeadline;
       fields.deliverable = prior.deliverable ?? '';
-      fields['requirements-url'] = prior.requirementsUrl ?? '';
     }
     row = buildRow(fields, today, { existingDeadline });
   } catch (e) {
@@ -330,7 +279,7 @@ function main() {
     process.exit(0);
   }
 
-  // A value can start with a dash ("-" for a percentage that is not known), and is then no flag.
+  // A value can start with a dash, and is then no flag.
   const valueFlags = args[0] === 'add' || args[0] === 'submit' ? ADD_VALUE_FLAGS : [];
   const consumedValueIndices = new Set();
   if (valueFlags.length) {
@@ -358,7 +307,7 @@ function main() {
 
   const content = existsSync(LOG_PATH) ? readFileSync(LOG_PATH, 'utf-8') : '';
   const { rows, malformed } = parseAssessments(content);
-  console.log(JSON.stringify(summarize(rows, malformed), null, 2));
+  console.log(JSON.stringify({ assessments: rows, malformedLines: malformed }, null, 2));
 }
 
 if (isMainModule(import.meta.url)) {

@@ -9,7 +9,7 @@ import { describeSpawn, exitedNonZero } from './helpers/describe-spawn.mjs';
 
 const ok = (name, fn) => { try { fn(); pass(name); } catch (e) { fail(`${name} — ${e.message}`); } };
 const mod = await import(pathToFileURL(join(ROOT, 'engine/assessment-log.mjs')).href);
-const { parseAssessments, summarize, buildRow, openTakeHomes, formatInZone, resolveTimeZone } = mod;
+const { parseAssessments, buildRow, openTakeHomes, formatInZone, resolveTimeZone } = mod;
 
 const OLD = [
   '# old-format log',
@@ -29,37 +29,26 @@ ok('old-format rows still parse as skills-test with empty take-home fields', () 
     assert.equal(r.proof, null);
   }
   assert.equal(rows[0].score, 92);
-  assert.equal(summarize(rows).aggregates.byPlatform.eSkill.passed, 1);
-});
-
-ok('skills-test buildRow output is byte-identical to the old 8-column format', () => {
-  assert.equal(
-    buildRow({ company: 'FakeCo', report: '042', platform: 'eSkill', subject: 'MS Office', threshold: '70', score: '92', stale: 'old' }, '2026-07-07'),
-    '2026-07-07\tFakeCo\t042\teSkill\tMS Office\t70\t92\told');
 });
 
 ok('take-home rows round-trip through buildRow and parseAssessments', () => {
   const row = buildRow({
     kind: 'take-home', company: 'ExampleCorp', report: '7', platform: 'candidate portal', subject: 'Demo lesson',
-    deadline: '2026-11-02T17:00:00-08:00', deliverable: 'video', 'requirements-url': 'https://example.test/guide',
-    'submitted-at': '2026-11-01T10:00:00-05:00', proof: 'output/proof-example.png',
+    deadline: '2026-11-02T17:00:00-08:00', deliverable: 'video',
+    'submitted-at': '2026-11-01T10:00:00-05:00',
   }, '2026-10-30');
   const [r] = parseAssessments(row).rows;
   assert.equal(r.kind, 'take-home');
   assert.equal(r.deadline, '2026-11-02T17:00:00-08:00');
   assert.equal(r.deliverable, 'video');
-  assert.equal(r.requirementsUrl, 'https://example.test/guide');
   assert.equal(r.submittedAt, '2026-11-01T10:00:00-05:00');
-  assert.equal(r.proof, 'output/proof-example.png');
-  assert.deepEqual(summarize([r]).aggregates.byPlatform, {});
 });
 
-ok('buildRow rejects bad deadline, deliverable, kind, and take-home fields on a skills-test', () => {
+ok('buildRow rejects a bad deadline, deliverable and kind', () => {
   const base = { kind: 'take-home', company: 'ExampleCorp', platform: 'p', subject: 's' };
   assert.throws(() => buildRow({ ...base, deadline: '2026-11-02T17:00:00' }, 'd'), /UTC offset/);
   assert.throws(() => buildRow({ ...base, deliverable: 'zip' }, 'd'), /deliverable/);
   assert.throws(() => buildRow({ ...base, kind: 'nope' }, 'd'), /--kind/);
-  assert.throws(() => buildRow({ company: 'A', platform: 'p', subject: 's', deadline: '2026-11-02T17:00:00Z' }, 'd'), /take-home/);
 });
 
 ok('deadline converts across the DST boundary (US fall-back 2026-11-01)', () => {
@@ -91,7 +80,7 @@ ok('48-hour marker warns inside the window only, flags overdue, sorts by deadlin
 ok('a submitted assignment is not listed or flagged, even when submission is a later appended row', () => {
   const rows = [
     mk({ company: 'DoneCo', report: '9', subject: 'task', deadline: '2026-11-02T12:00:00Z' }),
-    mk({ company: 'DoneCo', report: '9', subject: 'task', 'submitted-at': '2026-11-01T09:00:00Z', proof: 'saw on-screen thanks' }),
+    mk({ company: 'DoneCo', report: '9', subject: 'task', 'submitted-at': '2026-11-01T09:00:00Z' }),
     mk({ company: 'OpenCo', subject: 'task', deadline: '2026-11-02T12:00:00Z' }),
   ];
   assert.deepEqual(openTakeHomes(rows, { tz: 'UTC', now: NOW }).map(o => o.company), ['OpenCo']);
@@ -134,7 +123,7 @@ ok('CLI: add take-home, submit appends a row (append-only), and it is no longer 
     const before = readFileSync(log, 'utf-8');
     const open = (tz) => openTakeHomes(parseAssessments(readFileSync(log, 'utf-8')).rows, { tz });
     assert.deepEqual(open('America/Toronto').map(o => o.deadlineLocal), ['2099-01-01 20:00 EST']);
-    r = cli('submit', '--company', 'ExampleCorp', '--subject', 'Demo', '--submitted-at', '2098-12-30', '--proof', 'on-screen thanks');
+    r = cli('submit', '--company', 'ExampleCorp', '--subject', 'Demo', '--submitted-at', '2098-12-30');
     assert.equal(r.status, 0, describeSpawn(r));
     assert.ok(readFileSync(log, 'utf-8').startsWith(before), 'earlier rows untouched');
     assert.equal(open('UTC').length, 0);
@@ -184,12 +173,12 @@ ok('buildRow rejects an invalid --submitted-at but accepts a date, a local date-
   }
 });
 ok('CLI: --flag=value with an embedded newline or U+2028 behaves like the separated form, not dropped', () => {
-  const run = (proof, spelling) => {
+  const run = (company, spelling) => {
     const root = mkdtempSync(join(tmpdir(), 'al-eq-'));
     mkdirSync(join(root, 'data'), { recursive: true });
     try {
-      const args = ['add', '--kind', 'take-home', '--company', 'ExampleCorp', '--platform', 'portal', '--subject', 'Demo', '--deadline', '2099-01-01T17:00:00-08:00',
-        ...(spelling === 'equals' ? [`--proof=${proof}`] : ['--proof', proof])];
+      const args = ['add', '--kind', 'take-home', '--platform', 'portal', '--subject', 'Demo', '--deadline', '2099-01-01T17:00:00-08:00',
+        ...(spelling === 'equals' ? [`--company=${company}`] : ['--company', company])];
       const r = spawnSync(NODE, [join(ROOT, 'engine/assessment-log.mjs'), ...args], {
         cwd: root, encoding: 'utf-8', env: { ...process.env, CALLBACK_ROOT: root },
       });
@@ -201,7 +190,7 @@ ok('CLI: --flag=value with an embedded newline or U+2028 behaves like the separa
   const eqLf = run('see a\nb', 'equals');
   assert.ok(exitedNonZero(sepLf.r), describeSpawn(sepLf.r, 'separated form must reject'));
   assert.ok(exitedNonZero(eqLf.r), describeSpawn(eqLf.r, 'equals form must reject like the separated one'));
-  assert.match(eqLf.r.stderr, /--proof must not contain tabs or newlines/);
+  assert.match(eqLf.r.stderr, /--company must not contain tabs or newlines/);
   assert.strictEqual(eqLf.row, null);
   // `.` does not match U+2028.
   const sepLs = run('see a\u2028b', 'separated');

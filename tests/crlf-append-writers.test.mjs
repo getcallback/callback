@@ -39,7 +39,7 @@ function run(dir, script, args) {
 
 test('assessment-log add keeps a CRLF log CRLF', () => {
   withRoot({ 'data/assessments.tsv': '2026-07-01\tFakeCo\t-\teSkill\tExcel\t70\t90\t\r\n' }, (dir) => {
-    run(dir, 'engine/assessment-log.mjs', ['add', '--company', 'ExampleCorp', '--platform', 'portal', '--subject', 'Demo']);
+    run(dir, 'engine/assessment-log.mjs', ['add', '--kind', 'take-home', '--company', 'ExampleCorp', '--platform', 'portal', '--subject', 'Demo']);
     const out = readFileSync(join(dir, 'data/assessments.tsv'), 'utf-8');
     assert.match(out, /ExampleCorp/);
     assert.ok(noBareLf(out), 'every row must still end in CRLF');
@@ -57,7 +57,7 @@ test('learn adds an accepted rule to a CRLF rule file as CRLF', () => {
   }, (dir) => {
     const candidates = join(dir, 'candidates.json');
     writeFileSync(candidates, JSON.stringify({ candidates: [{
-      kind: 'house-rule',
+      kind: 'output-pref',
       change: { op: 'add', text: 'Write the PDF summary in first person.' },
       evidence: { source: 'user-message', quote: 'please stop writing my summary in third person' },
     }] }));

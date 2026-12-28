@@ -67,61 +67,6 @@ try {
   }
 
   {
-    const { analyzeFromContent, DEFAULT_CADENCE } = await import(pathToFileURL(join(ROOT, 'engine/followup-cadence.mjs')).href);
-    const emitted = analyzeFromContent(
-      '# Applications Tracker\n\n| # | Date | Company | Role | Score | Status | PDF | Report | Notes |\n' +
-      '|---|------|---------|------|-------|--------|-----|--------|-------|\n' +
-      '| 1 | 2026-06-01 | Acme | Engineer | 4.2/5 | Applied | ❌ | [1](../reports/001-acme.md) | t |\n',
-      '',
-    );
-    const defaults = emitted?.cadenceDefaults;
-    const cadKeys = Object.keys(DEFAULT_CADENCE);
-    const schemaOk = defaults && typeof defaults === 'object'
-      && cadKeys.length > 0
-      && cadKeys.every((k) => k === 'interview_followups'
-        ? defaults[k] === true
-        : Number.isInteger(defaults[k]) && defaults[k] >= 0)
-      && Object.keys(defaults).length === cadKeys.length;
-    if (schemaOk) {
-      pass('followup-cadence --json emits a complete cadenceDefaults for the web to derive from');
-    } else {
-      fail(`cadenceDefaults payload broken — the web cadence form loses its baseline: ${JSON.stringify(defaults)}`);
-    }
-    const webKeys = ['applied_first_days', 'applied_subsequent_days', 'applied_max_followups', 'responded_initial_days', 'responded_subsequent_days', 'interview_thankyou_days'];
-    const mapped = webKeys.every((k) => {
-      const coreKey = k === 'applied_max_followups' ? k : k.replace(/_days$/, '');
-      return Number.isInteger(defaults?.[coreKey]);
-    });
-    if (mapped) {
-      pass('every web PROFILE_CADENCE_KEY maps onto a core cadenceDefaults key');
-    } else {
-      fail('the web _days key mapping no longer lines up with the core cadenceDefaults keys');
-    }
-    // A first run has an empty tracker and still needs the defaults.
-    const emptyEmitted = analyzeFromContent(
-      '# Applications Tracker\n\n| # | Date | Company | Role | Score | Status | PDF | Report | Notes |\n' +
-      '|---|------|---------|------|-------|--------|-----|--------|-------|\n',
-      '',
-    );
-    const emptyDefaults = emptyEmitted?.cadenceDefaults;
-    // The defaults alone, without the overrides of the profile.
-    const emptyOk = emptyDefaults && typeof emptyDefaults === 'object'
-      && Object.keys(emptyDefaults).length === cadKeys.length
-      && cadKeys.every((k) => emptyDefaults[k] === DEFAULT_CADENCE[k]);
-    if (emptyOk) {
-      pass('followup-cadence emits cadenceDefaults even when the tracker is empty');
-    } else {
-      fail(`an empty tracker withholds cadenceDefaults, so a first-run web cadence form renders blank: ${JSON.stringify(emptyEmitted)}`);
-    }
-    // A caller reads result.error before the entries.
-    if (emptyEmitted?.error === 'No applications found in tracker.') {
-      pass('the empty-tracker payload still reports its error alongside the defaults');
-    } else {
-      fail(`the empty-tracker error was lost, so callers that branch on result.error now fall through: ${JSON.stringify(emptyEmitted)}`);
-    }
-  }
-
-  {
     const { normalizeTextKey: key } = await import(pathToFileURL(join(ROOT, 'engine/tracker-parse.mjs')).href);
     const pairs = [
       ['İstanbul Tekstil', 'Istanbul Tekstil', true, 'Turkish dotted capital: the dot is an artifact of toLowerCase, not typed'],

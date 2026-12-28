@@ -5,13 +5,12 @@
  */
 
 import { readFileSync, existsSync } from 'fs';
-import { join, dirname, relative, sep } from 'path';
+import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';
 import { loadYaml } from './lib/yaml-document.mjs';
 import { loadCanonicalStates, foldStatusInput, stripStatusDecoration } from './tracker-utils.mjs';
-import { resolveColumns, parseTrackerRow, firstLinkTarget } from './tracker-parse.mjs';
+import { resolveColumns, parseTrackerRow } from './tracker-parse.mjs';
 import { getCallbackRoot, getProfilePath, resolveTrackerPath } from './path-resolver.mjs';
-import { localToday } from './lib/local-today.mjs';
 import { validateFlags } from './lib/cli-flags.mjs';
 import { isMainModule } from './lib/is-main-module.mjs';
 import { parseStatusLog, foldObservations } from './funnel-velocity.mjs';
@@ -122,12 +121,6 @@ export function normalizeStatus(raw) {
   // stripStatusDecoration also takes off a date in brackets, as in `Applied (2026-01-02)`.
   const clean = foldStatusInput(stripStatusDecoration(raw));
   return statusAliasMap().get(clean) || clean;
-}
-
-function today() {
-  // The local calendar day, held at UTC midnight as parseDate does. The UTC day is already tomorrow on an
-  // evening west of Greenwich.
-  return new Date(localToday());
 }
 
 // The date in "Applied 2026-06-09", "applied ~2026-06-09" (an estimate) or "Applied via Ashby 2026-08-31".
@@ -383,10 +376,6 @@ export function resolveAppliedDate(app, statusLogDate = null) {
   return { appliedDate: app?.date ?? null, appDateSource: 'evaluation-date-fallback' };
 }
 
-export function daysBetween(d1, d2) {
-  return Math.floor((d2 - d1) / (1000 * 60 * 60 * 24));
-}
-
 export function addDays(date, days) {
   // parseDate gives null for an impossible date, and new Date(null) would be 1970.
   if (!(date instanceof Date) || Number.isNaN(date.getTime())) return null;
@@ -536,171 +525,8 @@ export function resolveRedirect(num, redirects, live) {
   return current;
 }
 
-// Notes often name a person without an email, for example on LinkedIn. Leaving that person out would
-// read as "nobody was contacted yet".
-// The `+` must be in the local part: job boards answer from `name+token@reply.domain`, and without it
-// the address is cut to another one that looks valid.
-const EMAIL_RE = /[\w.+%-]+@[\w.-]+\.\w+/g;
-
-// A name counts only after an outreach verb or a role word, so "Acme Corp" is never a person. A hyphen
-// or an apostrophe inside is fine ("Mary-Jane O'Brien").
-const OUTREACH_NAME_RE = /\b(?:recruiter|hiring manager|messaged|contacted|emailed|called|reached out to|spoke with|outreach)\b[\s(]*([A-Z][a-z]*(?:[-'’][A-Z]?[a-z]+)*(?:\s+[A-Z][a-z]*(?:[-'’][A-Z]?[a-z]+)*)+)/g;
-
-// Each statement on its own, or the first channel in a note is given to every contact in it. A sentence
-// ends only at a period, whitespace and a capital, so an address is not split.
-function splitStatements(notes) {
-  return String(notes).split(/[;\n]+|\.\s+(?=[A-Z])/).filter(s => s.trim());
-}
-
-/**
- * The candidate's own addresses. Notes mention them ("searched both accounts"), and they are nobody to
- * follow up with. Without a readable profile the set is empty, so no real contact is dropped.
- */
-export function loadSelfIdentities(profilePath = PROFILE_FILE) {
-  if (!profilePath || !existsSync(profilePath)) return new Set();
-  let raw;
-  try {
-    raw = loadYaml(readFileSync(profilePath, 'utf-8')) || {};
-  } catch {
-    return new Set();
-  }
-  const out = new Set();
-  const push = (v) => { if (typeof v === 'string' && v.includes('@')) out.add(v.trim().toLowerCase()); };
-  push(raw.candidate?.email);
-  // A hand-written profile can hold a mapping here, and `for...of` on it throws while the module loads.
-  const alternates = raw.candidate?.alternate_emails;
-  if (Array.isArray(alternates)) for (const alt of alternates) push(alt);
-  return out;
-}
-
-const SELF_IDENTITIES = loadSelfIdentities();
-
-export function extractContacts(notes, selfIdentities = SELF_IDENTITIES) {
-  if (!notes) return [];
-  const byEmail = new Map();  // by lowercase email
-  const byName = new Map();   // by lowercase name
-  const contacts = [];
-
-  const add = ({ name, email, channel }) => {
-    const emailKey = email ? email.toLowerCase() : null;
-    const nameKey = name ? name.toLowerCase() : null;
-
-    // The same address or name twice is one contact.
-    const byEmailHit = emailKey ? byEmail.get(emailKey) : null;
-    const byNameHit = nameKey ? byName.get(nameKey) : null;
-
-    // A name and an address recorded apart are one person once a later statement names both.
-    if (byEmailHit && byNameHit && byEmailHit !== byNameHit) {
-      byEmailHit.name = byEmailHit.name || byNameHit.name;
-      byEmailHit.email = byEmailHit.email || byNameHit.email;
-      byEmailHit.channel = byEmailHit.channel || byNameHit.channel;
-      const idx = contacts.indexOf(byNameHit);
-      if (idx !== -1) contacts.splice(idx, 1);
-      for (const [k, v] of byEmail) if (v === byNameHit) byEmail.set(k, byEmailHit);
-      for (const [k, v] of byName) if (v === byNameHit) byName.set(k, byEmailHit);
-    }
-
-    const existing = byEmailHit || byNameHit || null;
-    if (existing) {
-      if (!existing.name && name) existing.name = name;
-      if (!existing.email && email) existing.email = email;
-      if (!existing.channel && channel) existing.channel = channel;
-      if (existing.email) byEmail.set(existing.email.toLowerCase(), existing);
-      if (existing.name) byName.set(existing.name.toLowerCase(), existing);
-      return;
-    }
-
-    const contact = { name: name ?? null, email: email ?? null, channel: channel ?? null };
-    contacts.push(contact);
-    if (emailKey) byEmail.set(emailKey, contact);
-    if (nameKey) byName.set(nameKey, contact);
-  };
-
-  for (const span of splitStatements(notes)) {
-    const emails = span.match(EMAIL_RE) || [];
-    const names = [...span.matchAll(OUTREACH_NAME_RE)].map(m => m[1].trim());
-    if (!emails.length && !names.length) continue;
-    const channel = detectChannel(span, emails.length > 0);
-
-    // One person and one address in the same statement are one contact.
-    if (names.length === 1 && emails.length === 1) {
-      add({ name: names[0], email: emails[0], channel });
-      continue;
-    }
-
-    for (const email of emails) {
-      // "Emailed Name at <address>": a name next to the address without one of the listed verbs.
-      let name = null;
-      const beforeEmail = span.substring(0, span.indexOf(email));
-      const nameMatch = beforeEmail.match(/(?:emailed|contact[:\s]+|to\s+)([A-Z][a-z]+ ?[A-Z]?[a-z]*)\s*(?:at|@|$)/i);
-      if (nameMatch) name = nameMatch[1].trim();
-      add({ name, email, channel });
-    }
-    for (const name of names) add({ name, email: null, channel });
-  }
-
-  return contacts.filter((c) => !(c.email && selfIdentities.has(c.email.toLowerCase())));
-}
-
-// The channel a statement names, or null, never a guess. An address means email only when no channel
-// word says otherwise.
-function detectChannel(span, hasEmail = false) {
-  if (/\blinkedin\b/i.test(span)) return 'linkedin';
-  if (/\bphone\b|\bcalled\b/i.test(span)) return 'phone';
-  if (/\bemail(ed)?\b/i.test(span) || hasEmail) return 'email';
-  return null;
-}
-
-export function resolveReportPath(reportField, appsFile = APPS_FILE, repoRoot = CALLBACK) {
-  const target = firstLinkTarget(reportField);
-  if (target == null) return null;
-  // Two links name the same file: `(reports/file.md)` from the project's folder, and `(../reports/file.md)`
-  // from the tracker's folder. One with `..` is not tried from the project's folder, so it cannot leave
-  // reports/.
-  const candidates = [join(dirname(appsFile), target)];
-  if (!target.startsWith('/') && !target.split(/[\\/]/).includes('..')) {
-    const fromRoot = join(repoRoot, target);
-    if (fromRoot !== candidates[0]) candidates.push(fromRoot);
-  }
-  for (const fullPath of candidates) {
-    const repoRelative = relative(repoRoot, fullPath).split(sep).join('/');
-    if (repoRelative.startsWith('../') || repoRelative === '..' || !repoRelative.startsWith('reports/')) continue;
-    if (existsSync(fullPath)) return repoRelative;
-  }
-  return null;
-}
-
 // After an answer, each logged follow-up restarts the clock. An assessment runs like `responded`, an
-// interview gets a thank-you first and then the same.
-// `hasRepliableContact`: once the company has answered, a due follow-up is `urgent` when there is
-// somebody to write to and `overdue` when there is not. `applied` never gets urgent, because nobody has
-// answered yet.
-export function computeUrgency(status, daysSinceApp, daysSinceLastFollowup, followupCount, hasRepliableContact = false) {
-  const due = hasRepliableContact ? 'urgent' : 'overdue';
-  if (status === 'applied') {
-    if (followupCount >= CADENCE.applied_max_followups) return 'cold';
-    if (followupCount === 0 && daysSinceApp >= CADENCE.applied_first) return 'overdue';
-    if (followupCount > 0 && daysSinceLastFollowup !== null && daysSinceLastFollowup >= CADENCE.applied_subsequent) return 'overdue';
-    return 'waiting';
-  }
-  if (status === 'responded' || status === 'assessment') {
-    if (daysSinceLastFollowup !== null) {
-      return daysSinceLastFollowup >= CADENCE.responded_subsequent ? due : 'waiting';
-    }
-    if (daysSinceApp < CADENCE.responded_initial) return 'urgent';
-    if (daysSinceApp >= CADENCE.responded_subsequent) return due;
-    return 'waiting';
-  }
-  if (status === 'interview') {
-    if (CADENCE.interview_followups === false) return 'waiting';
-    if (daysSinceLastFollowup !== null) {
-      return daysSinceLastFollowup >= CADENCE.responded_subsequent ? due : 'waiting';
-    }
-    return daysSinceApp >= CADENCE.interview_thankyou ? due : 'waiting';
-  }
-  return 'waiting';
-}
-
+// interview gets a thank-you first and then the same. Null: nothing more is due.
 export function computeNextFollowupDate(status, appDate, lastFollowupDate, followupCount) {
   if (status === 'applied') {
     if (followupCount >= CADENCE.applied_max_followups) return null; // cold
@@ -721,33 +547,11 @@ export function computeNextFollowupDate(status, appDate, lastFollowupDate, follo
   return null;
 }
 
-// From strings, so tests use the same rules without a disk. Without follow-ups nothing is ever `cold`.
+// From strings, so tests use the same rules without a disk.
 export function analyzeFromContent(trackerContent, followupsContent = '', { enabled = true, statusLogContent = '' } = {}) {
-  if (!enabled) {
-    return {
-      followupsEnabled: false,
-      metadata: { analysisDate: today().toISOString().split('T')[0], totalTracked: 0, actionable: 0, overdue: 0, urgent: 0, cold: 0, waiting: 0, retired: 0 },
-      entries: [],
-      cadenceConfig: CADENCE,
-      cadenceDefaults: DEFAULT_CADENCE,
-    };
-  }
+  if (!enabled) return { followupsEnabled: false, entries: [], cadenceConfig: CADENCE };
   const apps = parseTrackerContent(trackerContent);
-  if (apps.length === 0) {
-    // The full shape, all zero, so the web's follow-ups page shows an empty tracker. Its cadence form needs
-    // `cadenceDefaults` most on a first run.
-    return {
-      error: 'No applications found in tracker.',
-      noData: true,
-      metadata: {
-        analysisDate: today().toISOString().split('T')[0],
-        totalTracked: 0, actionable: 0, overdue: 0, urgent: 0, cold: 0, waiting: 0, retired: 0,
-      },
-      entries: [],
-      cadenceConfig: CADENCE,
-      cadenceDefaults: DEFAULT_CADENCE,
-    };
-  }
+  if (apps.length === 0) return { error: 'No applications found in tracker.', noData: true, entries: [], cadenceConfig: CADENCE };
 
   const followups = parseFollowups(followupsContent);
   const overridesRaw = parseNextOverrides(String(followupsContent ?? ''));
@@ -778,7 +582,6 @@ export function analyzeFromContent(trackerContent, followupsContent = '', { enab
     followupsByApp.get(home).push(fu);
   }
 
-  const now = today();
   const entries = [];
 
   for (const app of apps) {
@@ -789,47 +592,20 @@ export function analyzeFromContent(trackerContent, followupsContent = '', { enab
 
     // Tells the reader a measured age from an inferred one.
     const { appliedDate, appDateSource } = resolveAppliedDate(app, appliedOn.get(app.num));
-    const appDate = parseDate(appliedDate);
-    if (!appDate) continue;
+    if (!parseDate(appliedDate)) continue;
 
-    const daysSinceApp = daysBetween(appDate, now);
     const appFollowups = followupsByApp.get(app.num) || [];
     const followupCount = appFollowups.length;
 
-    // Newest first. The web shows this history, so it needs no parser of its own.
-    let lastFollowupDate = null;
-    let daysSinceLastFollowup = null;
+    // Newest first.
     const sortedFollowups = [...appFollowups].sort((a, b) => (a.date > b.date ? -1 : 1));
-    if (sortedFollowups.length > 0) {
-      lastFollowupDate = sortedFollowups[0].date;
-      const lastDate = parseDate(lastFollowupDate);
-      if (lastDate) daysSinceLastFollowup = daysBetween(lastDate, now);
-    }
+    const lastFollowupDate = sortedFollowups[0]?.date ?? null;
 
-    // Before the urgency, which depends on it.
-    const contacts = extractContacts(app.notes);
-    const hasRepliableContact = contacts.some((c) => (c.email ? !/no-?reply|donotreply/i.test(c.email) : !!c.name));
-    let urgency = computeUrgency(normalized, daysSinceApp, daysSinceLastFollowup, followupCount, hasRepliableContact);
-    let nextFollowupDate = computeNextFollowupDate(normalized, appliedDate, lastFollowupDate, followupCount);
+    // A retirement beats a pin: no date makes a contact appear.
+    if (isRetired(cleared.get(app.num), lastFollowupDate)) continue;
 
     // A pin beats the computed date and also revives a cold application.
     const nextOverride = resolveNextOverride(overrides.get(app.num), lastFollowupDate);
-    if (nextOverride) {
-      nextFollowupDate = nextOverride;
-      urgency = daysBetween(parseDate(nextOverride), now) >= 0 ? 'overdue' : 'waiting';
-    }
-
-    // A retirement beats a pin: no date makes a contact appear.
-    const retired = isRetired(cleared.get(app.num), lastFollowupDate);
-    if (retired) {
-      urgency = 'retired';
-      nextFollowupDate = null;
-    }
-
-    const nextDate = nextFollowupDate ? parseDate(nextFollowupDate) : null;
-    const daysUntilNext = nextDate ? daysBetween(now, nextDate) : null;
-
-    const reportPath = resolveReportPath(app.report);
 
     entries.push({
       num: app.num,
@@ -844,47 +620,14 @@ export function analyzeFromContent(trackerContent, followupsContent = '', { enab
       status: normalized,
       score: app.score,
       notes: app.notes,
-      reportPath,
-      contacts,
-      daysSinceApplication: daysSinceApp,
-      daysSinceLastFollowup,
       followupCount,
       followups: sortedFollowups,
-      urgency,
-      nextFollowupDate,
+      nextFollowupDate: nextOverride ?? computeNextFollowupDate(normalized, appliedDate, lastFollowupDate, followupCount),
       nextOverride,
-      daysUntilNext,
     });
   }
 
-  const urgencyOrder = { urgent: 0, overdue: 1, waiting: 2, cold: 3 };
-  const byPressure = (a, b) =>
-    (urgencyOrder[a.urgency] ?? 9) - (urgencyOrder[b.urgency] ?? 9)
-    || (a.daysUntilNext ?? Infinity) - (b.daysUntilNext ?? Infinity)
-    || b.daysSinceApplication - a.daysSinceApplication
-    || a.num - b.num;
-  entries.sort(byPressure);
-
-  // Retired applications are counted but not listed, so the person can still think again.
-  const retiredCount = entries.filter(e => e.urgency === 'retired').length;
-  const active = entries.filter(e => e.urgency !== 'retired');
-
-  return {
-    metadata: {
-      analysisDate: now.toISOString().split('T')[0],
-      totalTracked: apps.length,
-      actionable: active.length,
-      overdue: active.filter(e => e.urgency === 'overdue').length,
-      urgent: active.filter(e => e.urgency === 'urgent').length,
-      cold: active.filter(e => e.urgency === 'cold').length,
-      waiting: active.filter(e => e.urgency === 'waiting').length,
-      retired: retiredCount,
-    },
-    entries: active,
-    cadenceConfig: CADENCE,
-    // Without the person's own settings: the web's form shows what a value goes back to.
-    cadenceDefaults: DEFAULT_CADENCE,
-  };
+  return { entries, cadenceConfig: CADENCE };
 }
 
 function analyze() {
