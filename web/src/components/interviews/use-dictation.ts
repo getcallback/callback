@@ -24,6 +24,8 @@ export function useDictation(onWords: (text: string) => void) {
   const [seconds, setSeconds] = useState(0);
   const [problem, setProblem] = useState<string | null>(null);
   const running = useRef<Recognition | null>(null);
+  /** The one started last. After a stop its last word can still come. */
+  const latest = useRef<Recognition | null>(null);
   const words = useRef("");
   const tell = useRef(onWords);
   useEffect(() => { tell.current = onWords; }, [onWords]);
@@ -37,8 +39,7 @@ export function useDictation(onWords: (text: string) => void) {
 
   /** Stop, and take no more words: the text has been sent. */
   const finish = useCallback(() => {
-    const recognition = running.current;
-    if (recognition) recognition.onresult = null;
+    if (latest.current) latest.current.onresult = null;
     stop();
   }, [stop]);
 
@@ -68,7 +69,8 @@ export function useDictation(onWords: (text: string) => void) {
       base = words.current;
       recognition.start();
     };
-    running.current = recognition;
+    if (latest.current) latest.current.onresult = null;
+    latest.current = running.current = recognition;
     recognition.start();
     setListening(true);
   }, [stop]);
