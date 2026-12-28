@@ -439,9 +439,6 @@ export function parseFollowups(content) {
   return entries;
 }
 
-// The same function under a second name that callers import.
-export { parseFollowups as parseFollowupsContent };
-
 // A pin sets the next follow-up date by hand, until a follow-up is logged after the day it was set. It
 // also revives a cold application. In data/follow-ups.md:
 //   - next #42 2026-07-10 (set 2026-07-02) — why the date was pinned

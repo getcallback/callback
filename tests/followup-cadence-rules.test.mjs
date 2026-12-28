@@ -355,15 +355,15 @@ try {
     '- 2026-06-30 · Orphan Co — no app number, must be skipped',
     'random prose line, also skipped',
   ].join('\n');
-  const parsedLog = cadence.parseFollowupsContent(mixedLog);
+  const parsedLog = cadence.parseFollowups(mixedLog);
   if (parsedLog.length === 3) {
-    pass('parseFollowupsContent reads table rows + attributable bullets, skips the rest');
+    pass('parseFollowups reads table rows + attributable bullets, skips the rest');
   } else {
-    fail(`parseFollowupsContent expected 3 entries, got ${parsedLog.length}: ${JSON.stringify(parsedLog)}`);
+    fail(`parseFollowups expected 3 entries, got ${parsedLog.length}: ${JSON.stringify(parsedLog)}`);
   }
   const tableRow = parsedLog.find(f => f.num === 1);
   if (tableRow && tableRow.appNum === 42 && tableRow.channel === 'Email' && tableRow.contact === 'jane@acme.com') {
-    pass('parseFollowupsContent keeps full fidelity for table rows');
+    pass('parseFollowups keeps full fidelity for table rows');
   } else {
     fail(`table row parsed wrong: ${JSON.stringify(tableRow)}`);
   }
@@ -371,13 +371,13 @@ try {
   if (bullet && bullet.num === null && bullet.date === '2026-07-02' &&
       bullet.company === 'Intelix.AI (client TBD -- Global FS)' &&
       bullet.channel === 'Other' && bullet.notes === 'Followed up') {
-    pass('parseFollowupsContent maps bullets to channel Other with company + note split on em-dash');
+    pass('parseFollowups maps bullets to channel Other with company + note split on em-dash');
   } else {
     fail(`bullet parsed wrong: ${JSON.stringify(bullet)}`);
   }
   const noteless = parsedLog.find(f => f.appNum === 42 && f.num === null);
   if (noteless && noteless.date === '2026-07-01' && noteless.company === 'Acme' && noteless.notes === '') {
-    pass('parseFollowupsContent accepts a bullet without the trailing — note');
+    pass('parseFollowups accepts a bullet without the trailing — note');
   } else {
     fail(`noteless bullet parsed wrong: ${JSON.stringify(noteless)}`);
   }
@@ -403,10 +403,10 @@ try {
   } else {
     fail(`pin defaults/impossible handling wrong: ${JSON.stringify([pin7, pins.has(9)])}`);
   }
-  if (cadence.parseFollowupsContent(pinContent).length === 1) {
+  if (cadence.parseFollowups(pinContent).length === 1) {
     pass('pin lines are NOT counted as follow-ups');
   } else {
-    fail('pin lines leaked into parseFollowupsContent');
+    fail('pin lines leaked into parseFollowups');
   }
   const pinCases = [
     [[pin42, null], '2026-07-12', 'active with no follow-ups logged'],
@@ -457,10 +457,10 @@ try {
   } else {
     fail(`cleared parsed wrong: ${JSON.stringify([...clearedMap])}`);
   }
-  if (cadence.parseFollowupsContent(clearedContent).length === 1) {
+  if (cadence.parseFollowups(clearedContent).length === 1) {
     pass('cleared lines are NOT counted as follow-ups');
   } else {
-    fail('cleared lines leaked into parseFollowupsContent');
+    fail('cleared lines leaked into parseFollowups');
   }
   const cleared60 = clearedMap.get(60);
   const retireCases = [
