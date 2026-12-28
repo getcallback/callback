@@ -1,12 +1,12 @@
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import type { Browser, BrowserContext, Page, Frame, Response } from "playwright-core";
+import type { Browser, BrowserContext, Page, Frame, Request, Response, Route } from "playwright-core";
 import { extractForm, type ApplyField, type ExtractedForm } from "./extract";
 import { parseGreenhouse, fetchGreenhouseSchema } from "./greenhouse";
-import { statusBlock, dismissConsent, tryApplyTrigger, blockedAfterAction, waitForBlankPopup, dropNewTabs, classifyEmpty, captchaWarning, multiStepInfo, verifyFill, type ApplyIssue } from "./diagnose";
+import { statusBlock, dismissConsent, tryApplyTrigger, blockedAfterAction, waitForBlankPopup, dropNewTabs, classifyEmpty, captchaWarning, multiStepInfo, readAnswers, verifyFill, type ApplyIssue } from "./diagnose";
 import { interpretForm } from "./agent-interpret";
 import type { Ask } from "./types";
-import { handOver } from "./drive-action.mjs";
+import { armSubmitBlock, handOver, releaseSubmitBlock, SUBMIT_WORDING } from "./drive-action.mjs";
 import { pickComboboxOption } from "./option-match.mjs";
 import { checkboxOptionWanted, checkboxSelections, confirmCheckbox } from "./checkbox-options.mjs";
 import { isLetterLabel, isResumeLabel } from "./resume-label.mjs";
@@ -152,7 +152,7 @@ async function enrichFromAts(url: string, fields: ApplyField[]): Promise<void> {
 }
 
 // handoffHosts: apply.handoff_hosts as read when the session opened, so the drive refuses those hosts with the same list.
-type Session = { id: string; url: string; title: string; fields: ApplyField[]; context: BrowserContext; page: Page; frame: Frame; createdAt: number; handedOff?: boolean; written?: Map<string, string>; handoffHosts?: string[] };
+type Session = { id: string; url: string; title: string; fields: ApplyField[]; context: BrowserContext; page: Page; frame: Frame; createdAt: number; handedOff?: boolean; written?: Map<string, string>; handoffHosts?: string[]; wall?: (route: Route) => Promise<void> };
 
 declare global {
   // eslint-disable-next-line no-var
@@ -419,7 +419,78 @@ export async function closeSession(id: string): Promise<void> {
   if (SESSIONS.size === 0) scheduleIdleClose();
 }
 
+/** Whether a request takes the page, or what is on it, to their server: a new page where the form stands, anything posted to a new page or window, or a call that says it submits. */
+function sends(request: Request, form: Set<Frame>): boolean {
+  if (!request.isNavigationRequest()) return request.method() !== "GET" && /submit/i.test(request.url());
+  if (request.method() !== "GET") return true;
+  try {
+    return form.has(request.frame());
+  } catch {
+    return true; // a new window
+  }
+}
+
+/**
+ * From here on nothing on the form's page can send it, whatever its own scripts do with what I type, attach or press. Every page
+ * of a form is filled in behind this, the first and the later ones alike. It throws when the form's own page cannot be held.
+ *
+ * shortcut: a page that saves with a call of its own while someone types is not stopped, because many sites take the CV that
+ * way and lose it otherwise. The page says so before the first form opens. Stop those too once a site is seen to send with one.
+ */
+export async function blockSending(id: string): Promise<void> {
+  const s = SESSIONS.get(id);
+  if (!s) throw new Error("apply session not found (it may have expired)");
+  const form = new Set<Frame>();
+  for (let at: Frame | null = s.frame; at; at = at.parentFrame()) form.add(at);
+  if (!s.wall) {
+    s.wall = (route) => (sends(route.request(), form) ? route.abort("aborted") : route.fallback());
+    await s.context.route("**/*", s.wall);
+  }
+  // A page around the form can submit it too. A frame that cannot be held is one I do not type in.
+  await Promise.all(s.page.frames().map((frame) => frame.locator(":root").evaluate(armSubmitBlock, SUBMIT_WORDING).catch((err) => { if (frame === s.frame) throw err; })));
+}
+
+/** Submit is the person's to press again. Opening the form can have blocked its page too. */
+export async function allowSending(id: string): Promise<void> {
+  const s = SESSIONS.get(id);
+  if (!s) return;
+  await Promise.all(s.page.frames().map((frame) => releaseSubmitBlock(frame)));
+  if (s.wall) await s.context.unroute("**/*", s.wall).catch(() => {});
+  s.wall = undefined;
+}
+
+type OpenPage = { fields: ApplyField[]; there: Record<string, string>; url: string; notes: string[] };
+
+/** The page of the form that is open now. They went on to it themselves, and its window is theirs, so this never closes it. `code`: why there is nothing here for me. */
+export async function readOpenPage(id: string): Promise<OpenPage | { code: "nothing" | "sign-in" | "refused"; name?: string }> {
+  const s = SESSIONS.get(id);
+  if (!s) throw new Error("apply session not found (it may have expired)");
+  const refusedAt = async (href: string) => { const hit = await unsupportedInAppAts(href, { handoffHosts: s.handoffHosts }); return hit && { code: "refused" as const, name: hit.label }; };
+  const landed = await refusedAt(s.page.url());
+  if (landed) return landed;
+  if (await pageHasPassword(s.page)) return { code: "sign-in" };
+  const { frame, form } = await extractCurrent(s.page, s.url);
+  const embedded = await refusedAt(frame.url());
+  if (embedded) return embedded;
+  if (formHasPassword(form)) return { code: "sign-in" };
+  if (!form.fields.length) return { code: "nothing" };
+  // What I typed on the page before says nothing about the fields of this one.
+  Object.assign(s, { frame, fields: form.fields, written: undefined });
+  const issues = await Promise.all([captchaWarning(s.page), multiStepInfo(s.page)]);
+  return { fields: form.fields, there: await readAnswers(frame), url: frame.url(), notes: [...issues.flatMap((issue) => issue?.code ?? []), ...(form.fields.some((f) => !(f.label || "").trim()) ? ["unlabeled-fields"] : [])] };
+}
+
 type FillStep = { fieldId: string; ok: boolean };
+
+/** Leave the last field, and keep the block on for a moment after that: a page hears of a change only when its field is left, and can
+ *  check it first and submit then. Left as it was, the first click of the person anywhere on the page would set that off. */
+async function settle(page: Page): Promise<void> {
+  await Promise.all(page.frames().map((frame) => frame.evaluate(() => {
+    (document.activeElement as HTMLElement | null)?.blur?.();
+    const block = (window as unknown as { __coSubmitBlock?: { actedAt: number } }).__coSubmitBlock;
+    if (block) block.actedAt = Date.now();
+  }).catch(() => {})));
+}
 
 /** Fill the real form with verified answers, and attach the CV (cvPath) and the letter to their own file fields.
  *  NEVER clicks a submit or apply control. */
@@ -475,10 +546,16 @@ export async function fillSession(
       steps.push({ fieldId: fid, ok: false });
       continue;
     }
+    // A page can turn into a sign-in while I type. Nothing more goes in then.
+    if (await pageHasPassword(s.page)) {
+      await settle(s.page);
+      return { steps, navigated: false, issues: [{ level: "block", code: "login-wall" }] };
+    }
     let ok = false;
     let gaveUp = false;
     try {
       const loc = s.frame.locator(`[data-co-field="${cssAttr(fid)}"]`).first();
+      if (!(await loc.count())) throw new Error("the page took this field away"); // waiting does not bring it back
       if (meta.combobox) {
         // react-select: type to filter, then CLICK the matching option. Never press Enter: in a form it can submit.
         await loc.scrollIntoViewIfNeeded().catch(() => {});
@@ -586,6 +663,7 @@ export async function fillSession(
     }
     steps.push({ fieldId: fid, ok });
   }
+  await settle(s.page);
   const endPath = (() => {
     try {
       return new URL(s.frame.url()).pathname;
@@ -600,8 +678,8 @@ export async function fillSession(
   return { steps, navigated: endPath !== startPath, issues };
 }
 
-/** Hand the filled form to the person, who reviews and submits it. The window was kept off the screen during the fill,
- *  and bringToFront alone does not make it visible, so it is moved first. */
+/** Hand the filled form to the person, who reviews and submits it. The window was kept off the screen during the first fill,
+ *  and bringToFront alone does not make it visible, so it is moved first. After that it stays where they put it. */
 export async function handoffSession(id: string): Promise<void> {
   const s = SESSIONS.get(id);
   if (!s) throw new Error("apply session not found");
@@ -609,11 +687,9 @@ export async function handoffSession(id: string): Promise<void> {
   await handOver(s.page, async () => {
     try {
       const cdp = await s.context.newCDPSession(s.page);
-      const { windowId } = (await cdp.send("Browser.getWindowForTarget")) as { windowId: number };
-      await cdp.send("Browser.setWindowBounds", {
-        windowId,
-        bounds: { left: 80, top: 60, width: 1280, height: 920, windowState: "normal" },
-      });
+      const { windowId, bounds } = await cdp.send("Browser.getWindowForTarget");
+      if (!s.handedOff) await cdp.send("Browser.setWindowBounds", { windowId, bounds: { left: 80, top: 60, width: 1280, height: 920, windowState: "normal" } });
+      else if (bounds.windowState === "minimized") await cdp.send("Browser.setWindowBounds", { windowId, bounds: { windowState: "normal" } });
       await cdp.detach().catch(() => {});
     } catch {
       /* no CDP: bringToFront still raises it */

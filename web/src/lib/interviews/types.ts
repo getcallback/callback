@@ -66,7 +66,7 @@ type Saved<Kind extends string> = {
   working: Partial<Record<Step, boolean>>; problems: Partial<Record<Step, Problem | null>>;
 };
 /** `story`: the title of the one they practise telling. `last_time`: what the debrief said the time before. An earlier version saved a score there. `straight`: no stop after an answer, and all feedback at the end. */
-export type Practice = Saved<"practice"> & { round: RoundId; turns: Turn[]; next: { question: string } | null; wants_next: boolean; ended: string | null; story?: string | null; debrief: PracticeDebrief | null; language?: string | null; last_time?: Verdict | number | null; straight?: boolean };
+export type Practice = Saved<"practice"> & { round: RoundId; turns: Turn[]; next: { question: string } | null; wants_next: boolean; ended: string | null; story?: string | null; debrief: PracticeDebrief | null; language?: string | null; last_time?: Verdict | number | null; straight?: boolean; short?: boolean; /** What a short exercise is about, and the day it comes back: null once it is over. */ spot?: string; back?: string | null };
 export type Real = Saved<"real"> & { round: RoundId | null; date: string; told: string; debrief: RealDebrief | null };
 /** `auto`: I chose the round and the hours. */
 export type Planned = Saved<"plan"> & { round: RoundId; date: string; hours: number; notes: string; plan: Plan | null; auto?: boolean };
@@ -80,6 +80,9 @@ export type Target = {
   n: string; job_id: string | null; company: string; title: string; status: string; day: string | null; track: string; told_rounds: string; /** What they wrote about the interview that is ahead, in their words. */ they_wrote: string[] | null; rounds: string[]; questions: { question: string; why: string; use: string }[]; gaps: { gap: string; answer: string }[];
   research: { interviews?: Fact[]; ai_work?: Fact[] } | null; notes: string;
 };
+
+/** One short exercise for a day with nothing urgent. `spot`: something that went badly before. `id`: one they stopped partway. */
+export type Exercise = { id: string | null; n: string | null; round: RoundId; spot: string | null; minutes: number; title: string; why: string };
 
 /** Start a round, for a job or for none. `story`: the title of one to practise telling. `write`: the language they picked for code. */
 export type Start = (round: RoundId, n: string | null, more?: { story?: string; write?: string }) => Promise<void>;

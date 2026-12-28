@@ -22,6 +22,7 @@ function recordingSession() {
     url: () => "about:blank",
     locator(selector) {
       const control = {
+        count: async () => 1,
         scrollIntoViewIfNeeded: async () => { calls.push({ selector, method: "scrollIntoViewIfNeeded" }); },
         click: async () => { calls.push({ selector, method: "click" }); },
         pressSequentially: async (text) => { calls.push({ selector, method: "pressSequentially", text }); },

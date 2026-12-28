@@ -46,7 +46,7 @@ export function SessionReading({ session, day = null, roundName, act, error, gon
   const over = practice && session.debrief?.move_on === "yes";
   // The evening before, one more round does harm, so nothing green asks for it, and no next round is named.
   const rest = practice && session.ended && new Date(session.ended).toLocaleDateString("en-CA") === today() ? restWords(day, true) : null;
-  const again = async () => setProblem(await startPractice(router, { ...(practice ? { round: session.round } : { after: session.id }), n: job?.n ?? null, track: session.track }));
+  const again = async () => setProblem(await startPractice(router, { ...(practice ? { round: session.round, short: session.short, spot: session.spot } : { after: session.id }), n: job?.n ?? null, track: session.track }));
 
   return (
     <Level value={inList ? "h3" : "h2"}><article className={inList ? "flex h-full min-h-0 flex-col" : undefined}>
@@ -55,11 +55,13 @@ export function SessionReading({ session, day = null, roundName, act, error, gon
         tile={job?.company} title={practice ? `${roundName}: how you did` : unnamed(`Your interview at ${job?.company ?? "?"}`)}
         facts={<>
           {practice && job && <span>{unnamed(`${job.company}, ${job.title}`)}</span>}
+          {practice && session.spot && session.spot !== roundName && <span>To practise: {session.spot}</span>}
           {!practice && roundName && <span>{roundName}</span>}
           <span>{dayWords(practice ? new Date(session.at).toLocaleDateString("en-CA") : session.date)}</span>
         </>}
       >
-        {over && !rest && <Link href={job?.n ? placeOf(session) : "/interviews"} className={buttonVariants({ variant: "primary" })}>Go to the next round</Link>}
+        {over && !rest && (practice && session.short ? <Link href="/" className={buttonVariants({ variant: "primary" })}>Back to Today</Link>
+          : <Link href={job?.n ? placeOf(session) : "/interviews"} className={buttonVariants({ variant: "primary" })}>Go to the next round</Link>)}
         {(session.round || job?.n) && <Button variant={over || rest ? "secondary" : "primary"} onClick={again}>{practice ? "Practise again" : "Practise for the next round"}</Button>}
         <DeleteButton url={`/api/interviews/${session.id}`} onDeleted={leave} onProblem={setProblem} />
       </Head>
@@ -75,7 +77,7 @@ export function SessionReading({ session, day = null, roundName, act, error, gon
           )}
           {problems.debrief && !working.debrief && <Stopped problem={problems.debrief} what="I could not finish writing how you did." safe={practice ? "Your answers are saved." : "What you told me is saved."} onRetry={() => act({ do: "debrief" })} />}
           {session.debrief && !working.debrief && (session.kind === "practice"
-            ? <PracticeDebriefBody debrief={session.debrief} before={typeof session.last_time === "string" ? session.last_time : null} />
+            ? <PracticeDebriefBody debrief={session.debrief} before={typeof session.last_time === "string" ? session.last_time : null} back={session.back} />
             : <RealDebriefBody debrief={session.debrief} job={job} />)}
           {session.debrief?.new_story && !working.debrief && <KeepStory session={session.id} story={session.debrief.new_story} from={practice ? `Practice: ${roundName}` : unnamed(`Interview at ${job?.company ?? "?"}`)} kept={session.kept} />}
           {session.kind === "practice" ? (
@@ -106,8 +108,8 @@ function Points({ title, items }: { title: string; items: string[] }) {
 /** Words to say, made from their own facts. */
 const Better = ({ title, children }: { title: string; children: string }) => <div className="mt-3 rounded-2xl bg-soft px-5 py-4 text-sm"><p className="font-semibold">{title}</p><p className="mt-1"><WithGaps text={children} /></p></div>;
 
-/** `before` is what the debrief of the same round said the last time. */
-function PracticeDebriefBody({ debrief: d, before }: { debrief: PracticeDebrief; before: Verdict | null }) {
+/** `before` is what the debrief of the same round said the last time. `back`: when what a short exercise was about comes back, null once it is over. */
+function PracticeDebriefBody({ debrief: d, before, back }: { debrief: PracticeDebrief; before: Verdict | null; back?: string | null }) {
   const good = [...(d.improved ?? []), ...d.ready];
   const words = (verdict: Verdict) => roundWords({ score: null, verdict }).toLowerCase();
   return (
@@ -115,6 +117,7 @@ function PracticeDebriefBody({ debrief: d, before }: { debrief: PracticeDebrief;
       <div>
         <p className="text-lg leading-relaxed"><strong>{MOVE_ON[d.move_on]}</strong> <Coded text={d.headline} /></p>
         {before && <p className="mt-3 text-sm">This round last time: {words(before)}. This time: {words(d.move_on)}.</p>}
+        {back !== undefined && <p className="mt-3 text-sm">{!back ? "This has gone well often enough. I will not bring it back." : back <= today() ? "It is time to practise this again." : `I bring this back from ${dayWords(back)}, on a day when nothing is urgent.`}</p>}
       </div>
       {d.say_better && d.say_better.length > 0 && (
         <section>

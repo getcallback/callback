@@ -5,7 +5,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { SIGNED_OUT } from '../../agent/claude.mjs';
 import { halfDone } from '../../agent/interview.mjs';
-import { copyDue, daysSinceVisit, stuck, today, todayNow, visited, whileAway } from '../../agent/today.mjs';
+import { copyDue, daysSinceVisit, notToday, stuck, today, todayNow, visited, whileAway } from '../../agent/today.mjs';
 import { avoider } from '../../agent/jobs.mjs';
 import { cannotSave } from '../../agent/work.mjs';
 
@@ -382,6 +382,27 @@ test('someone whose permit ends hears how many applications a week keep them on 
   const { pace } = permit(['United States']);
   assert.match(`${pace.aim} ${pace.why}`, /^Aim for 5 .* You sent 1 in the last seven days\. That covers the 9 good jobs/);
   assert.equal(permit([]).pace, null, 'nobody has to file for them');
+});
+
+test('the short exercise waits for a day when nobody waits for them, and "Not today" is an answer', (t) => {
+  const root = mkdtempSync(path.join(os.tmpdir(), 'today-exercise-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  mkdirSync(path.join(root, 'data', 'interviews'), { recursive: true });
+  const session = { id: '2026-03-01-a', kind: 'practice', at: '2026-03-01T12:00:00', ended: '2026-03-01T12:30:00', round: 'people', track: 'backend', level: 'mid', job: null, turns: [], debrief: { move_on: 'no', work_on: [{ what: 'Saying the result first', kind: 'habit' }] } };
+  writeFileSync(path.join(root, 'data/interviews/2026-03-01-a.json'), JSON.stringify(session));
+  const on = (day, applications = []) => todayNow({ applications, jobs: [] }, root, { now: Date.parse(`${day}T12:00:00`) }).exercise;
+  assert.equal(on('2026-03-03'), null, 'it comes back after three days');
+  const { title, why, minutes } = on('2026-03-04');
+  assert.deepEqual([title, minutes], ['Saying the result first', 20]);
+  assert.match(why, /^It was weak in your practice on Sunday,? 1 March/);
+  const talk = application({ stage: 'interview', status: 'Interview', interview_on: '2026-03-20' });
+  const reply = application({ stage: 'applied', status: 'Responded', due: '2026-03-04', message: { purpose: 'reply', on: '2026-03-04', why: 'x' } });
+  for (const [what, one] of Object.entries({ talk, reply, offer: application({ stage: 'offer', status: 'Offer' }) })) assert.equal(on('2026-03-04', [one]), null, what);
+  notToday(root, '2026-03-04');
+  notToday(root, '2026-03-04');
+  assert.deepEqual(['2026-03-04', '2026-03-05'].map((day) => Boolean(on(day))), [false, true], 'a second press on one day changes nothing');
+  notToday(root, '2026-03-05');
+  assert.deepEqual(['2026-03-06', '2026-03-07'].map((day) => Boolean(on(day))), [false, true], 'and said twice in a row it holds for two days');
 });
 
 test('when nothing can be saved Today still opens, because it is where I say so', { skip: process.platform === 'win32' || process.getuid() === 0 }, (t) => {

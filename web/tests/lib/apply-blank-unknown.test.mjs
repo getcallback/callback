@@ -121,9 +121,10 @@ test("what reaches the form goes through the gate", () => {
   const root = join(here, "../..");
   const run = readFileSync(join(root, "src/lib/apply/run.ts"), "utf8");
   const match = readFileSync(join(root, "src/lib/apply/match-answers.mjs"), "utf8");
-  assert.match(run, /const values = fillValues\(/);
-  assert.match(run, /await fillSession\(sessionId, values,/);
-  assert.equal(run.split("fillSession(").length - 1, 1, "one place fills the form");
+  const times = (words) => run.split(words).length - 1;
+  assert.equal(times("const values = fillValues("), 2, "the first page, and the ones after it");
+  assert.equal(times("await fillSession(sessionId, values,"), 2);
+  assert.equal(times("fillSession("), 2, "nothing else fills in a form");
   assert.match(match, /prepareFillAnswers\(/);
 });
 

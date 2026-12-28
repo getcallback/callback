@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { callbackRoot } from "@/lib/callback";
 import { tooLong } from "@/lib/cv/upload.mjs";
-import { agent as agentModule, kits, work } from "@/lib/agent/server";
+import { agent as agentModule, kits, notToday, work } from "@/lib/agent/server";
 import { interviews } from "@/lib/interviews/server";
 import { readJsonObject } from "@/lib/json-body";
 import { movedOn } from "@/lib/kept-words.mjs";
@@ -52,11 +52,16 @@ export async function POST(req: Request) {
   const track = typeof body.track === "string" && Object.hasOwn(agent.TRACKS, body.track) ? body.track : null;
   const date = typeof body.date === "string" && DAY.test(body.date) ? body.date : null;
   try {
+    if (body.do === "not_today") {
+      await notToday();
+      return NextResponse.json({ ok: true });
+    }
     if (body.do === "practice") {
       const after = typeof body.after === "string" && agent.loadSession(body.after, root)?.kind === "real" ? body.after : null;
       if (!round && !after) return refuse("Pick a round to practise.");
       const story = typeof body.story === "string" && agent.loadStories(root).some((s) => s.title === body.story) ? body.story : null;
-      const { id } = agent.startPractice({ round, after, n, story, track, write: typeof body.write === "string" ? body.write : null }, root);
+      const spot = typeof body.spot === "string" && body.spot.trim() && !tooLong(body.spot) ? body.spot : null;
+      const { id } = agent.startPractice({ round, after, n, story, short: body.short === true, spot, track, write: typeof body.write === "string" ? body.write : null }, root);
       await agent.startSteps(id, ["question"], root);
       return NextResponse.json({ id }, { status: 201 });
     }

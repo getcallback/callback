@@ -65,7 +65,8 @@ export function JobPane({ n, row, past, tracks, problem, onStart, onDebrief }: {
   const due = rounds.carry_on ? null : dueRound(plan?.plan, past, today());
   const next = every.find((round) => round.id === (due ?? rounds.start.id))!;
   // An hour of practice helps the evening before, and a second one does not.
-  const practised = past.some((entry) => entry.kind === "practice" && entry.ended === today());
+  const done = past.find((entry) => entry.kind === "practice" && entry.ended === today());
+  const practised = Boolean(done);
   const rest = restWords(target.day, practised);
   const calm = Boolean(rest) && (practised || target.day === today());
   // Enough for today, so nothing else is named to do.
@@ -104,7 +105,7 @@ export function JobPane({ n, row, past, tracks, problem, onStart, onDebrief }: {
   return (
     <Pane
       title={target.title} tile={target.company}
-      facts={<><span>{unnamed(target.company)}</span><Link href={`/applications/${target.n}`} className="link-alone">Open the application</Link>{!date && /^(interview|assessment)$/i.test(target.status) && <span>{statusName(target.status)}</span>}{date && <span>Interview: {callWords(date, row!.time, row!.there)}</span>}</>}
+      facts={<><span>{unnamed(target.company)}</span><Link href={`/applications/${target.n}`} className="link-alone">Open the application</Link>{!date && /^(interview|assessment)$/i.test(target.status) && <span>{statusName(target.status)}</span>}{date && <span>Interview: {midSentence(callWords(date, row!.time, row!.there))}</span>}</>}
       actions={<>
         {carryOn && <Link href={`/interviews/${carryOn}`} className={buttonVariants({ variant: calm || met ? "secondary" : "primary" })}>Continue</Link>}
         <Button variant={carryOn || calm || met ? "secondary" : "primary"} disabled={starting} onClick={async () => { setStarting(true); await start(next.id); setStarting(false); }}>{starting ? "Starting" : carryOn ? "Start a new one" : "Start practising"}</Button>
@@ -119,7 +120,7 @@ export function JobPane({ n, row, past, tracks, problem, onStart, onDebrief }: {
           <blockquote className="mt-3 space-y-1 border-l-2 border-line pl-4 text-lg leading-relaxed">{target.they_wrote.map((line) => <p key={line} className="break-words">&ldquo;{line}&rdquo;</p>)}</blockquote>
         </section>
       )}
-      {calm ? <p className="text-lg leading-relaxed"><strong>{rest}</strong></p> : <div className="space-y-2">
+      {calm ? <p className="text-lg leading-relaxed"><strong>{rest}</strong>{done && <> <Link href={`/interviews/${done.id}`} className="link">Open the exercise</Link></>}</p> : <div className="space-y-2">
         <p className="text-lg leading-relaxed"><strong>Next: {next.name}.</strong> {due ? "Your plan has it for today." : rounds.start.why} {rest}</p>
         {answers > 0 ? <p>{answeredWords(answers, next.questions)} {STOP}</p>
           : <p>Practice takes about {next.minutes} minutes: {next.code ? "you write code and say what you are thinking" : `about ${next.questions} questions, one at a time, spoken or typed`}. {STOP}</p>}

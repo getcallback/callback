@@ -22,6 +22,7 @@ function salaryFrame(start) {
         count: async () => 0,
         first() {
           return {
+            count: async () => 1,
             getAttribute: async (name) => (name === "type" ? "text" : null),
             inputValue: async () => values.get("salary") ?? "",
             fill: async (value) => {

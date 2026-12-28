@@ -10,16 +10,17 @@ import { useOnce } from "@/lib/use-once";
 import { useTitle } from "@/lib/use-title";
 import { dayWords, isMissing, openTitle, pastWords, roundWords } from "@/lib/interviews/words.mjs";
 import type { Application } from "@/lib/agent/types";
-import type { JobRow, PastRow, RoundSet, Start, Story, Tracks } from "@/lib/interviews/types";
+import type { Exercise, JobRow, PastRow, RoundSet, Start, Story, Tracks } from "@/lib/interviews/types";
 import { callWords } from "@/components/applications/band";
 import { PasteReply } from "@/components/applications/paste-reply";
+import { ExercisePane } from "./exercise-pane";
 import { JobPane } from "./job-pane";
 import { Pane } from "./pane";
 import { PastPane } from "./past-pane";
 import { RealForm } from "./real-form";
 import { RoundPane } from "./round-pane";
 import { PlanFilePane, StoryPane } from "./story-pane";
-import { startPractice } from "./start";
+import { startExercise, startPractice } from "./start";
 import { Button } from "@/components/ui/button";
 import { Filter } from "@/components/ui/field";
 import { BACK } from "@/components/ui/back";
@@ -51,9 +52,9 @@ function addressOf(key: string): Record<string, string> {
 }
 const hrefOf = (key: string) => `/interviews?${new URLSearchParams(addressOf(key))}`;
 
-type InterviewsData = { rounds: RoundSet; tracks: Tracks; jobs: JobRow[]; past: PastRow[]; stories: Story[]; plan: string; /** Every one, for what a company wrote. */ applications: Pick<Application, "n" | "company" | "title" | "stage">[] };
+type InterviewsData = { rounds: RoundSet; tracks: Tracks; jobs: JobRow[]; past: PastRow[]; stories: Story[]; plan: string; exercise: Exercise | null; /** Every one, for what a company wrote. */ applications: Pick<Application, "n" | "company" | "title" | "stage">[] };
 
-function groupsOf(view: View, { rounds, jobs: all, past, stories, plan }: Omit<InterviewsData, "tracks" | "applications">): Group[] {
+function groupsOf(view: View, { rounds, jobs: all, past, stories, plan, exercise }: Omit<InterviewsData, "tracks" | "applications">): Group[] {
   const jobs = all.filter((job) => !job.closed);
   const stopped = (n: string | null) => past.filter((entry) => entry.kind === "practice" && !entry.ended && entry.n === n);
   const jobRow = (job: JobRow): Row => ({ key: `job-${job.n}`, tile: job.company, title: job.title, sub: job.company, side: job.date ? callWords(job.date, job.time, job.there) : job.booked ? statusName(job.status) : stopped(job.n).length ? "Continue" : undefined });
@@ -72,15 +73,16 @@ function groupsOf(view: View, { rounds, jobs: all, past, stories, plan }: Omit<I
       { title: "Your stories", rows: stories.length
         ? stories.map((s) => ({ key: `story-${s.title}`, title: s.title, sub: s.theme || s.tags.join(", "), side: [s.situation, s.task, s.action, s.result, s.reflection].some(isMissing) ? "Unfinished" : undefined }))
         : [{ key: "round-behaviour", title: "Practise telling one", sub: "When it is a good one, I offer to keep it here." }] },
-      ...(plan ? [{ title: "Your plan", rows: [{ key: "plan", title: "Practice plan", sub: "Your weeks, design prompts and pay lines" }] }] : []),
+      ...(plan ? [{ title: "Your plan", rows: [{ key: "plan", title: "Practice plan", sub: "As you wrote it" }] }] : []),
     ];
   }
   return [
+    { title: `If you have ${exercise?.minutes} minutes`, rows: exercise ? [{ key: "exercise", title: exercise.title, sub: exercise.spot ? "It went badly before" : "A short exercise", side: exercise.id ? "Continue" : "Start here" }] : [] },
     { title: "Coming up", rows: [...jobs.filter((job) => job.booked).map(jobRow), { key: "wrote", title: "Paste what a company wrote", sub: "I keep the day and plan your practice." }] },
     { title: "For any job", tracks: true, rows: rounds.likely.map((round) => {
       const last = past.find((entry) => entry.kind === "practice" && entry.round === round.id && entry.done);
       // An interview they have booked says itself which round to start with, and it can be another one.
-      const first = round.id === rounds.start.id && !jobs.some((job) => job.booked);
+      const first = round.id === rounds.start.id && !exercise && !jobs.some((job) => job.booked);
       return { key: `round-${round.id}`, title: round.name, sub: `About ${round.minutes} minutes`, side: stopped(null).some((entry) => entry.round === round.id) ? "Continue" : first ? "Start here" : last ? `Last time: ${roundWords(last).toLowerCase()}` : undefined };
     }) },
     { title: "Your applications", rows: jobs.filter((job) => !job.booked).map(jobRow) },
@@ -95,11 +97,11 @@ export function InterviewsScreen(data: InterviewsData) {
   const view: View = picked ? viewOf(picked) : asked === "past" || asked === "stories" ? asked : "practise";
   const [problem, setProblem] = useState<string | null>(null);
   useTitle(openTitle(address, data));
-  const { rounds, tracks, jobs, past, stories, plan } = data;
+  const { rounds, tracks, jobs, past, stories, plan, exercise } = data;
   // A round that is not likely for this work is one press away, and shows by itself when a link opens it.
   const [open, setAll] = useState(false);
   const all = open || rounds.others.some((round) => `round-${round.id}` === picked);
-  const groups = useMemo(() => groupsOf(view, { rounds: all ? { ...rounds, likely: [...rounds.likely, ...rounds.others.filter((round) => round.id !== "full")] as RoundSet["likely"] } : rounds, jobs, past, stories, plan }).filter((group) => group.rows.length > 0 || group.empty), [view, rounds, all, jobs, past, stories, plan]);
+  const groups = useMemo(() => groupsOf(view, { rounds: all ? { ...rounds, likely: [...rounds.likely, ...rounds.others.filter((round) => round.id !== "full")] as RoundSet["likely"] } : rounds, jobs, past, stories, plan, exercise }).filter((group) => group.rows.length > 0 || group.empty), [view, rounds, all, jobs, past, stories, plan, exercise]);
   const rows = groups.flatMap((group) => group.rows);
   // A closed application has no row here, and still opens from its own page.
   // With nothing picked, open the newest thing on a wide screen: a past round or an interview before a form.
@@ -183,11 +185,12 @@ export function InterviewsScreen(data: InterviewsData) {
         )}
         {round && <RoundPane key={round.id} round={round} past={past} jobs={jobs} problem={problem} onStart={start} onPick={pick} />}
         {kind === "job" && <JobPane key={value} n={value} row={jobs.find((job) => job.n === value)} past={past.filter((entry) => entry.n === value)} tracks={tracks} problem={problem} onStart={start} onDebrief={() => change({ ...NOTHING, open: "real", job: value })} />}
-        {kind === "past" && <PastPane key={value} id={value} name={past.find((entry) => entry.id === value)?.title ?? null} onGone={() => reopen({ view: "past" })} />}
+        {kind === "past" && <PastPane key={value} id={value} name={past.find((entry) => entry.id === value)?.title ?? null} days={Object.fromEntries(jobs.map((job) => [job.n, job.date]))} onGone={() => reopen({ view: "past" })} />}
         {chosen === "wrote" && <Pane title="Paste what a company wrote" facts={<span>When they invite you to an interview, I keep the day and plan your practice.</span>}><PasteReply applications={data.applications} main asked /></Pane>}
         {chosen === "real" && <RealForm rounds={every} jobs={jobs} job={address.get("job")} />}
         {story && <StoryPane key={story.title} story={story} round={every.find((r) => r.id === "behaviour")!} problem={problem} onStart={() => start("behaviour", null, { story: story.title })} onMoved={(title) => reopen(title ? { story: title } : { view: "stories" })} />}
         {chosen === "plan" && <PlanFilePane plan={plan} />}
+        {chosen === "exercise" && exercise && <ExercisePane exercise={exercise} problem={problem} onStart={() => once(async () => setProblem(await startExercise(router, exercise)))} />}
         {lost && <p className="grid h-full place-items-center px-5 text-sm text-quiet max-lg:py-10">This story is not in your list any more. It has been renamed or deleted.</p>}
       </div>
     </div>

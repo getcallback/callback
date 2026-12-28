@@ -149,10 +149,20 @@ const LEVELS = {
   manager: 'a job that leads engineers: expect judgment about people, plans and systems, and less code written by hand',
 };
 
-/** One round as this person meets it. `who` is for the interviewer. `offer`: the talk is about an offer they have. An old session without a track was always an AI one. */
-export function roundFor(id, { track = 'ai', level = 'mid', offer = null } = {}) {
-  const { by, ...round } = ROUNDS[id];
-  return { id, ...round, ...by?.[track], ...by?.[level], ...(offer && by?.offer), who: `They are interviewing for ${LEVELS[level]}.` };
+/** The most minutes a short exercise takes. */
+const SHORT = 20;
+/** The same round with as many of its questions as fit in that time. */
+function shortened({ minutes, questions, ask, ...round }) {
+  if (minutes <= SHORT) return { minutes, questions, ask, ...round };
+  const fit = Math.round((questions * SHORT) / minutes);
+  return { ...round, minutes: SHORT, questions: fit, ask: `${ask}\nThis is a short exercise of ${SHORT} minutes, with ${fit === 1 ? 'one question' : `${fit} questions`} in all. Pick something that fits in that time, begin with what matters most, and leave out the talk that opens and closes a round.` };
+}
+
+/** One round as this person meets it. `who` is for the interviewer. `offer`: the talk is about an offer they have. `short`: a part of it, for one short exercise. An old session without a track was always an AI one. */
+export function roundFor(id, { track = 'ai', level = 'mid', offer = null, short = false } = {}) {
+  const { by, ...whole } = ROUNDS[id];
+  const round = { id, ...whole, ...by?.[track], ...by?.[level], ...(offer && by?.offer), who: `They are interviewing for ${LEVELS[level]}.` };
+  return short ? shortened(round) : round;
 }
 
 const TITLES = [

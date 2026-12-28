@@ -6,6 +6,7 @@ import { dayName, dayOf, daysDone } from "@/components/activity/run-days.mjs";
 import { Done } from "@/components/applications/done";
 import { Papers } from "@/components/applications/papers";
 import { offersVisa } from "@/components/job-list/job-row";
+import { Exercise } from "@/components/today/exercise";
 import { Looking } from "@/components/today/looking";
 import { Questions } from "@/components/today/questions";
 import { Stuck } from "@/components/today/stuck";
@@ -54,7 +55,7 @@ async function lastDone() {
 export default async function TodayPage({ searchParams }: { searchParams: Promise<{ all?: string }> }) {
   // Someone new starts with the first meeting. There is nothing to show them here before it.
   if (readUser() === null) redirect("/start");
-  const [{ next: first, waiting: others, list, list_is: kind, ready, open, fresh, closest, sent, questions, away, aside, stuck, unread, signed, permit, newer, copy }, { listWork }, { all: everything }, claude, done] = await Promise.all([readToday(), work(), searchParams, findClaude(), lastDone()]);
+  const [{ next: first, waiting: others, list, list_is: kind, ready, open, fresh, closest, sent, questions, away, aside, stuck, unread, signed, permit, exercise, newer, copy }, { listWork }, { all: everything }, claude, done] = await Promise.all([readToday(), work(), searchParams, findClaude(), lastDone()]);
   const none = first.href === "/start";
   const works = listWork(callbackRoot());
   // What stopped without them is said whatever else waits. The note on top, or the one thing on top, has said some of it already.
@@ -122,6 +123,7 @@ export default async function TodayPage({ searchParams }: { searchParams: Promis
         ))}
         {aside && <Done title={aside.title} path="/api/applications/no-answer" body={{ numbers: aside.numbers }}>{aside.why}</Done>}
         <Questions questions={questions} />
+        {exercise && !none && <Exercise exercise={exercise} />}
         {signed ? <Looking {...signed} /> : !none && <section aria-labelledby="best-jobs">
           <div className="flex items-baseline justify-between gap-6">
             <h2 id="best-jobs" className="text-lg font-semibold">{HEADINGS[kind]}</h2>

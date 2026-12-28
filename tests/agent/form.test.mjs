@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { formQuestions } from '../../agent/form.mjs';
+import { formQuestions, pastOf } from '../../agent/form.mjs';
 
 const ID = '4db3ad03-1d05-4bff-b371-2667a31595ed';
 const replyWith = (body) => async () => new Response(typeof body === 'string' ? body : JSON.stringify(body));
@@ -210,4 +210,24 @@ test('where they may work is answered from what they told me, and left to them f
   const answered = async (country) => (await writeAnswers({ kit: { company: 'Acme', title: 'Engineer', letter: '', evaluation: { pay: {}, where: { countries: [country] } } }, post: '', questions: asked.map((question) => ({ question, options: ['Yes', 'No'] })), ask: async () => ({ answers: asked.map((question) => ({ question, answer: 'Yes', needs_you: false })) }) })).map(({ answer, needs_you: yours }) => [answer, yours]);
   assert.deepEqual(await answered('India'), [['Yes', false], ['No', false]]);
   assert.deepEqual(await answered('Germany'), [['', true], ['', true]], 'whatever was written for it');
+});
+
+test('what a form asks about their past is read from the CV that goes with it, and nothing is guessed', () => {
+  const cv = {
+    experience: [
+      { role: 'Test Engineer', company: 'Acme', location: 'Testville', dates: 'Mar 2024 - Now', context: 'Forms for shops', bullets: ['Built **9 forms**', 'Cut errors'] },
+      { role: 'Career break', company: '', dates: '2023', bullets: [] },
+      { role: 'Tester', company: 'Farco', dates: '2019 - Feb 2022', bullets: [] },
+      { role: 'Helper', company: 'Oldco', dates: 'A long time ago', bullets: [] },
+    ],
+    education: [{ title: 'B.Tech (Hons) in Computer Science', org: 'Example Institute', year: '2019', description: 'CGPA: 8.4/10' }, { title: 'Bachelor of Arts', org: 'Example College', year: '2012 - 2015' }, { title: 'MSc Physics', org: 'Example University', year: '' }],
+    skills: [{ category: 'Languages', items: 'English (native) | Python' }, { category: 'Tools', items: 'Docker' }, { category: 'Hidden', items: '' }],
+    more: [{ id: 'm1', name: 'Spoken languages', lines: ['Hindi, fluent; German B2'] }],
+  };
+  const past = pastOf(cv);
+  assert.deepEqual(past.jobs.map(({ company, from, to, now }) => [company, from, to, now]), [['Acme', { year: 2024, month: 3 }, null, true], ['Farco', { year: 2019, month: null }, { year: 2022, month: 2 }, false], ['Oldco', null, null, false]]);
+  assert.deepEqual([past.jobs[0].did, past.jobs[2].dates], [['Forms for shops', '- Built 9 forms', '- Cut errors'], 'A long time ago']);
+  assert.deepEqual(past.schools.map(({ degree, subject, from, to, result }) => [degree, subject, from, to?.year, result]), [['B.Tech (Hons)', 'Computer Science', null, 2019, '8.4/10'], ['Bachelor of Arts', '', { year: 2012, month: null }, 2015, ''], ['MSc', 'Physics', null, undefined, '']]);
+  assert.deepEqual([past.languages, past.skills], [[{ name: 'English', level: 'native' }, { name: 'Hindi', level: 'fluent' }, { name: 'German', level: 'B2' }], 'Python, Docker']);
+  assert.deepEqual(pastOf({ ...cv, hidden: ['education', 'm1'] }).schools, [], 'what they took off the page is not in the form either');
 });

@@ -1,0 +1,115 @@
+/**
+ * Which part of their CV answers which field, where a form asks for past jobs and schools one by one.
+ * The labels are short and mean other things elsewhere ("Location", "Start date"), so each is read by the fields around it.
+ */
+
+/** @typedef {{ year: number, month: number | null } | null} Moment */
+/** @typedef {{ dates: string, from: Moment, to: Moment, now: boolean }} Span */
+/** @typedef {{ jobs: (Span & { title: string, company: string, place: string, did: string[] })[], schools: (Span & { school: string, degree: string, subject: string, result: string })[], languages: { name: string, level: string }[], skills: string }} Past what agent/form.mjs reads from the CV of this job */
+/** @typedef {{ jobs: number, schools: number }} Used how many of each the form has by now */
+
+export const questionKey = (text) => String(text ?? "").toLowerCase().replace(/\((?:optional|required)\)/g, " ").replace(/[^\p{L}\p{N}+#]+/gu, " ").trim();
+export const monthName = (month) => new Date(Date.UTC(2000, month - 1)).toLocaleDateString("en", { month: "long", timeZone: "UTC" });
+export const twoDigits = (month) => String(month).padStart(2, "0");
+
+const FROM = /^(?:start(?:ed|ing)?|from)(?: date)?(?: (?:month|year|mm yyyy))?$|^(?:month|year|date) (?:started|from)$/;
+const TO = /^(?:end(?:ed)?|to|until|left)(?: date)?(?: (?:month|year|mm yyyy))?$|^(?:month|year|date) (?:ended|left|to)$/;
+const PARTS = {
+  jobs: {
+    title: /^(?:job|position|role)(?: title)?$|^title$/,
+    company: /^(?:company|employer|organi[sz]ation)(?: name)?$/,
+    place: /^(?:job |work |office )?(?:location|city)$/,
+    from: FROM, to: TO,
+    now: /^(?:i )?(?:currently|still) (?:i )?work(?:ing)?(?: (?:here|there|in this role))?$|^(?:this is )?(?:my )?current (?:job|position|role)$/,
+    did: /^(?:(?:job|role|work) )?(?:description|responsibilities|duties)$|^(?:description|duties) (?:and|of) (?:your )?(?:responsibilities|duties|role)$|^what (?:did you do|you did)(?: there)?$/,
+  },
+  schools: {
+    school: /^(?:school|college|university|institution|institute)(?: (?:or )?(?:university|college|institution))?(?: name)?$/,
+    degree: /^(?:degree|qualification)(?: (?:type|name|obtained|earned))?$/,
+    subject: /^(?:field of study|major|discipline|subject|area of study|course of study|specialization|specialisation)$/,
+    result: /^(?:c?gpa|grade|overall result)(?: gpa)?$/,
+    from: FROM, to: new RegExp(`${TO.source}|^(?:expected )?graduation(?: (?:date|year|month))?$|^(?:year|date) of (?:graduation|passing|completion)$`),
+  },
+};
+const STARTS = { jobs: ["title", "company"], schools: ["school", "degree"] };
+const partOf = (kind, key) => Object.keys(PARTS[kind]).find((part) => PARTS[kind][part].test(key));
+
+/** The jobs and schools that the form asks for, each with its fields. Without dates or a description, "Company" and "Title" can be about somebody else, such as a referee. */
+function blocksOf(fields) {
+  const blocks = [];
+  let block = null;
+  for (const field of fields) {
+    const key = questionKey(field.label);
+    let part = block && partOf(block.kind, key);
+    const dated = block?.fields.some((one) => one.part === "from" || one.part === "to");
+    // After the dates, "Location" is where they live now.
+    if (part && ((part === "place" && dated) || block.fields.some((one) => one.key === key))) part = null;
+    if (!part) {
+      const kind = Object.keys(STARTS).find((one) => STARTS[one].includes(partOf(one, key)));
+      if (kind) blocks.push(block = { kind, fields: [] });
+      else if (dated) block = null;
+      if (!kind) continue;
+      part = partOf(kind, key);
+    }
+    block.fields.push({ field, key, part });
+  }
+  return blocks.filter(({ kind, fields: own }) => own.some(({ part }) => (kind === "jobs" ? ["from", "to", "now", "did"] : ["subject", "from", "to", "result"]).includes(part)) || (kind === "schools" && own.length > 1));
+}
+
+/** A day of theirs as this field takes it. Without a value, `note` says what the CV has. */
+function day({ type, options = [] }, key, at) {
+  if (!at) return {};
+  const whole = at.month ? `${monthName(at.month)} ${at.year}` : String(at.year);
+  if (/\byear\b|^graduation$/.test(key)) return { value: String(at.year) };
+  if (/\bmonth\b/.test(key)) {
+    if (!at.month) return { note: `Your CV gives only the year, ${at.year}.` };
+    const [name, short] = [monthName(at.month).toLowerCase(), monthName(at.month).slice(0, 3).toLowerCase()];
+    const listed = options.find((option) => { const said = option.toLowerCase(); return said.includes(name) || said === short || Number(said) === at.month; });
+    return options.length ? { value: listed, note: `Your CV says ${whole}.` } : { value: type === "select" ? monthName(at.month) : type === "number" ? String(at.month) : twoDigits(at.month) };
+  }
+  if (type === "date") return { note: `Your CV says ${whole}, and the form wants a day too.` };
+  return { value: /\bmm yyyy$/.test(key) && at.month ? `${twoDigits(at.month)}/${at.year}` : whole };
+}
+
+/** What they did there: all of it, or as many whole lines as the field takes. */
+function lines({ type, maxLength = Infinity }, did) {
+  const all = type === "textarea" ? did : [did.map((line) => line.replace(/^- /, "")).join(". ")];
+  let text = "";
+  for (const line of all) {
+    const more = text ? `${text}\n${line}` : line;
+    if (more.length > maxLength) break;
+    text = more;
+  }
+  return text ? { value: text } : did.length ? { note: `The form takes ${maxLength} letters here, and your CV says more.` } : {};
+}
+
+const NOW = /^(?:your )?(?:current|present|most recent|latest)(?: (?:or|and) (?:most recent|last|previous))? (?:(company|employer|organi[sz]ation)(?: name)?|(?:job |role )?(?:title|role|position|designation))$/;
+
+/**
+ * @param {{ id: string, label: string, type: string, options?: string[], maxLength?: number }[]} fields @param {Past | null} past @param {Used} [used] what earlier pages of the form have
+ * @returns {{ answers: Map<string, { value?: string, note?: string, blank?: boolean }>, used: Used }} `blank`: it is right to leave it empty
+ */
+export function pastAnswers(fields, past, used = { jobs: 0, schools: 0 }) {
+  const answers = new Map();
+  const after = { ...used };
+  if (!past) return { answers, used: after };
+  for (const field of fields) {
+    const key = questionKey(field.label);
+    const [asked, company] = key.match(NOW) ?? [];
+    const job = asked && (past.jobs.find((one) => one.now) ?? (/recent|latest|last|previous/.test(key) ? past.jobs[0] : null));
+    if (job && field.type !== "checkbox") answers.set(field.id, { value: company ? job.company : job.title });
+    if (/^(?:your |key |technical )?skills$/.test(key) && past.skills) answers.set(field.id, { value: past.skills });
+  }
+  for (const { kind, fields: own } of blocksOf(fields)) {
+    const [one, all] = [past[kind][after[kind]++], past[kind].length];
+    const what = kind === "jobs" ? "job" : "school";
+    for (const { field, key, part } of own) {
+      answers.set(field.id, !one ? { note: `Your CV has ${all ? `${all} ${what}${all === 1 ? "" : "s"}` : `no ${what}`}, and this asks for one more.` }
+        : part === "now" ? { value: one.now ? "Yes" : "No" }
+        : part === "to" && one.now ? { blank: true, note: kind === "jobs" ? "You work there now, so this stays empty." : "You are still there, so this stays empty." }
+        : part === "from" || part === "to" ? (one.from || one.to ? day(field, key, one[part]) : { note: one.dates ? `Your CV says “${one.dates}”.` : undefined })
+        : part === "did" ? lines(field, one.did) : { value: one[part] });
+    }
+  }
+  return { answers, used: after };
+}

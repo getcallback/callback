@@ -4,6 +4,7 @@ import { cache as oncePerPage } from "react";
 import { callbackRoot, rootScript } from "@/lib/callback";
 import { typeset } from "@/lib/typeset.mjs";
 import { isNew } from "@/components/job-list/job-row";
+import type { Exercise } from "@/lib/interviews/types";
 import type { AgentJob, Application, JobView, Kit, Looked, Question, Told, Work } from "./types";
 
 // The agent and the engine live beside the app, and are loaded at run time.
@@ -85,12 +86,13 @@ export const kits = () => agent<KitsModule>("kits");
 type NextStep = { kind: string; title: string; why: string; button: string | null; href: string; company: string; about: string; closing: string | null };
 type Schedule = { installed: boolean; time: string; last: { at: string; problems: string[] } | null };
 type TodayModule = {
+  notToday(root: string): void;
   visited(root: string, options: { onToday: boolean }): void;
   newsDue(applications: Application[]): Application[];
   todayNow(input: { applications: Application[]; jobs: AgentJob[]; schedule: Schedule }, root: string, options: { visit: boolean }): {
     next: NextStep; waiting: NextStep[]; list: { job: AgentJob; href: string; todo: string | null }[]; list_is: "new" | "best" | "ready" | "near" | "rest"; ready: number; questions: Question[];
     away: { title: string; lines: string[] } | null; /** What moved to “No answer” by itself since their last visit. */ aside: { numbers: string[]; title: string; why: string } | null; stuck: { title: string; why: string } | null; /** What I could not read of theirs, and what to do about it. */ unread: { title: string; lines: string[]; button?: string }[]; signed: { n: string; company: string; keeps: boolean } | null; /** The last day of their permit, when they gave me one and it is near. */ permit: { on: string; title: string; why: string; /** How many applications a week leave time before it, and how I count them. */ pace: { aim: string; why: string } | null } | null;
-    /** The version of Callback that waits for them. */ newer: string | null; /** Their copy is old, or there is none. */ copy: { title: string; why: string } | null;
+    exercise: Exercise | null; /** The version of Callback that waits for them. */ newer: string | null; /** Their copy is old, or there is none. */ copy: { title: string; why: string } | null;
   };
 };
 
@@ -110,6 +112,9 @@ export async function readToday() {
     fresh: jobs.filter((job) => job.view === "best" && isNew(job)).length, sent: applications.some(({ stage }) => /^(applied|interview|offer)$/.test(stage)),
   });
 }
+
+/** They would rather not practise today. */
+export const notToday = async () => (await agent<TodayModule>("today")).notToday(callbackRoot());
 
 export const visited = async (onToday: boolean) => (await agent<TodayModule>("today")).visited(callbackRoot(), { onToday });
 

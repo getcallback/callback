@@ -9,7 +9,7 @@ import { OLD_AFTER_DAYS } from './trust.mjs';
 import { lastCopy } from './backup.mjs';
 import { OUT } from './claude.mjs';
 import { fullWords } from './full-words.mjs';
-import { halfDone, listSessions } from './interview.mjs';
+import { exerciseNow, halfDone, listSessions } from './interview.mjs';
 import { isUnsaved, readJson, writeWhole } from './kits.mjs';
 import { newerVersion } from './newest.mjs';
 import { readProfile } from './person.mjs';
@@ -294,6 +294,21 @@ function unreadNow(applications, root, day, { visit = false } = {}) {
   return [...aboutRows(newRows), ...aboutFiles(newFiles, newFiles.length ? lastCopy(root) : null)];
 }
 
+/** "Not today" to the short exercise holds for a day. Said again and again, it holds twice as long each time, until they practise once more. */
+export function notToday(root = getCallbackRoot(), day = localToday()) {
+  const file = path.join(root, 'data', VISIT);
+  const seen = readJson(file);
+  const { on, times = 0 } = seen?.exercise ?? {};
+  const since = on && listSessions(root).some((s) => s.kind === 'practice' && s.ended && localToday(new Date(s.ended)) >= on);
+  if (on !== day) writeWhole(file, JSON.stringify({ ...seen, exercise: { on: day, times: since ? 1 : times + 1 } }));
+}
+/** On a day when nothing is urgent, one short exercise. What another person waits for goes first, and so does whatever holds me up. */
+function exerciseToday(screen, applications, root, day) {
+  const { on, times } = readJson(path.join(root, 'data', VISIT))?.exercise ?? {};
+  const rests = on && daysFrom(on, day) < 2 ** (times - 1);
+  return rests || [screen.next, ...screen.waiting].some(({ kind }) => STILL_COUNTS.test(kind)) ? null : exerciseNow(applications, root, day);
+}
+
 /** A copy older than this many days is worth a line, and so is having none after as many days here. */
 const COPY_AGES = 30;
 /** Said on one day, and not again for as many days. */
@@ -389,9 +404,10 @@ export function todayNow({ applications, jobs, schedule = null }, root = getCall
   const pace = permitPace(permit?.offer, { today: day, good: onePerCompany(jobs.filter((job) => job.view === 'best' && job.visa)).length, sent: applications.filter((a) => /^(applied|interview|offer)$/.test(a.stage) && a.applied > plus(day, -7)).length });
   const { waiting: questions, resting } = questionsNow({ applications, jobs, quiet: screen.next.kind === 'quiet' }, root, day);
   if (screen.next.kind === 'quiet' && questions.length) Object.assign(screen.next, { title: `${count(questions.length, 'question')} for you, and nothing else today.`, why: 'I continue without the answer if you would rather not say.', button: null });
+  const held = signed ? null : stuck({ work: listWork(root), last: schedule?.last ?? null, looks, now });
   return {
-    ...screen, questions, signed: signed && { n: signed.n, company: signed.company, keeps: signed.keeps }, permit: permit && { ...permit, pace }, away: since && !signed ? whileAway({ since, day, back, applications, jobs, looked: lookedAt(schedule?.last), resting: resting.filter((q) => daysFrom(q.shown, since) < RESTS_AFTER) }) : null,
-    unread: unreadNow(applications, root, day, { visit }), stuck: signed ? null : stuck({ work: listWork(root), last: schedule?.last ?? null, looks, now }),
+    ...screen, exercise: signed || held || since ? null : exerciseToday(screen, applications, root, day), questions, signed: signed && { n: signed.n, company: signed.company, keeps: signed.keeps }, permit: permit && { ...permit, pace }, away: since && !signed ? whileAway({ since, day, back, applications, jobs, looked: lookedAt(schedule?.last), resting: resting.filter((q) => daysFrom(q.shown, since) < RESTS_AFTER) }) : null,
+    unread: unreadNow(applications, root, day, { visit }), stuck: held,
     // One line at a time: what can be said on any other day waits for the next one.
     aside, newer: aside ? null : newerVersion(root), copy: aside ? null : copyDue(root, day, { visit }),
   };

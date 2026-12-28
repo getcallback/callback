@@ -37,6 +37,7 @@ for (const dir of ["config", "data/applications", "output", "bin"]) mkdirSync(jo
 writeFileSync(join(root, "config/profile.yml"), "candidate:\n  full_name: Ada Person\n  email: ada@example.test\nlocation:\n  city: Testville\n  needs_sponsorship: false\n");
 writeFileSync(join(root, "data/applications.md"), "| # | Date | Company | Role | Score | Status | PDF | Report | Notes |\n|---|---|---|---|---|---|---|---|---|\n| 3 | 2026-01-01 | Acme | Test Engineer | 4.5/5 | Evaluated | ✅ | [7](../reports/007-acme-2026-01-01.md) | |\n");
 writeFileSync(join(root, CV), "%PDF-1.4\n");
+writeFileSync(join(root, "output/cv-ada-test.json"), JSON.stringify({ experience: [{ role: "Tester", company: "Farco", dates: "Mar 2024 - Now", bullets: ["Built 9 forms"] }] }));
 writeFileSync(join(root, "bin/claude"), "#!/bin/sh\nexit 1\n", { mode: 0o755 }); // no real Claude, so matching by meaning fails and the page asks instead
 process.env.CALLBACK_ROOT = root;
 process.env.PATH = `${join(root, "bin")}:${process.env.PATH}`;
@@ -66,7 +67,7 @@ async function until(...phases) {
 
 beforeEach(async () => {
   await closeApply("7");
-  writeFileSync(kitFile, JSON.stringify({ n: "007", company: "Acme", url: "https://jobs.example.test/7", letter: "I build test forms.", answers, cv: { pdf: CV } }));
+  writeFileSync(kitFile, JSON.stringify({ n: "007", company: "Acme", url: "https://jobs.example.test/7", letter: "I build test forms.", answers, cv: { pdf: CV, json: "output/cv-ada-test.json" } }));
 });
 
 test("a site the app may not fill in stops with its name and everything to copy", async () => {
@@ -74,7 +75,8 @@ test("a site the app may not fill in stops with its name and everything to copy"
   await post({ do: "open" });
   const { stop, copy, cv } = await until("stopped");
   assert.deepEqual(stop, { code: "own-account", name: "Workday" });
-  assert.deepEqual(copy.map((row) => row.label).slice(-3), ["Letter", ...answers.map((a) => a.question)]);
+  assert.deepEqual(copy.map((group) => group.title), ["About you", "Job 1: Farco", "Your letter", "Questions"], "the jobs are the ones on the CV of this job");
+  assert.deepEqual(copy.at(-1).lines.flat().slice(-2).map((row) => row.label), answers.map((a) => a.question));
   assert.equal(cv.name, "Ada-Person-Test-Engineer-CV.pdf");
 });
 
@@ -106,7 +108,7 @@ test("a form does not get a CV with a line they put right after the form was ope
   t.after(() => clearTimeout(globalThis.__coIdleTimer)); // it closes an empty browser in five minutes
   let typed = false;
   globalThis.__openForm = async () => {
-    globalThis.__coApplySessions.set("x7", { id: "x7", fields: [], createdAt: Date.now(), page: { isClosed: () => false }, frame: { locator: () => { typed = true; throw new Error("the form was touched"); } }, context: { close: async () => {} } });
+    globalThis.__coApplySessions.set("x7", { id: "x7", fields: [], createdAt: Date.now(), page: { isClosed: () => false }, frame: { url: () => "", locator: () => { typed = true; throw new Error("the form was touched"); } }, context: { close: async () => {} } });
     return { id: "x7", fields: [], issues: [] };
   };
   await post({ do: "open" });
@@ -283,5 +285,180 @@ describe("with a real form", { skip: !process.env.APPLY_UPLOAD_BROWSER_TEST, con
     await page.close();
     await state();
     assert.equal((await until("stopped")).stop.code, "closed");
+  });
+});
+
+// A form of three pages that sends itself in every way a page can. Nothing may reach the server before the user presses a button.
+describe("with a form of more pages", { skip: !process.env.APPLY_UPLOAD_BROWSER_TEST, concurrency: 1 }, () => {
+  const wrap = (body, script = "") => `<!doctype html><html lang="en"><title>Test Engineer at Acme</title><p>Step 2 of 3</p>${body}<script>${script}</script></html>`;
+  const JOB = `<label>Job title * <input name="title" required></label><label>Company * <input name="company" required></label>
+    <label><input type="checkbox" name="now"> I currently work here</label>
+    <label>Start date month <select name="month"><option value="">Select</option><option>February</option><option>March</option></select></label><label>Start date year <input name="year"></label><label>End date year <input name="until"></label>
+    <label>Description <textarea name="did"></textarea></label>`;
+  const FILE = '<label>Resume/CV <input name="cv" type="file"></label>';
+  const next = '<button type="submit">Next</button>';
+  const form = (inside) => `<form action="/sent" method="post">${inside}${next}</form>`;
+  /** What the page does by itself as soon as something in it changes. */
+  const onChange = (what) => `document.addEventListener("change", () => { ${what} });`;
+  const PAGES = {
+    "/1": wrap(`<form action="/sent" method="post"><label>First name * <input name="first" required></label><label>Email * <input name="email" required></label></form><a href="/2">Next</a>`),
+    "/2": wrap(form(JOB)),
+    "/enter": wrap(`<form action="/sent" method="post">${JOB}</form>`, 'document.addEventListener("keydown", (e) => { if (e.key === "Enter") document.forms[0].submit(); });'),
+    "/submit": wrap(form(JOB + FILE), onChange("document.forms[0].submit()")),
+    "/request": wrap(form(JOB + FILE), onChange("document.forms[0].requestSubmit()")),
+    "/click": wrap(form(JOB + FILE), onChange('document.querySelector("button").click()')),
+    "/late": wrap(form(JOB + FILE), onChange("setTimeout(() => document.forms[0].submit(), 1500)")),
+    "/leave": wrap(form(JOB + FILE), onChange('location.href = "/sent?" + new URLSearchParams(new FormData(document.forms[0]))')),
+    "/window": wrap(form(JOB + FILE), onChange('window.open("/sent?" + new URLSearchParams(new FormData(document.forms[0])))')),
+    "/call": wrap(form(JOB + FILE), onChange('fetch("/api/submit-application", { method: "POST", body: new FormData(document.forms[0]) }).catch(() => {})')),
+    "/frame": wrap('<form action="/sent" method="post"><input type="hidden" name="all"></form><iframe src="/inner" width="600" height="500"></iframe>', 'addEventListener("message", (e) => { document.forms[0].all.value = e.data; document.forms[0].submit(); });'),
+    "/inner": wrap(form(JOB).replace("<form", '<form target="_top"'), onChange('parent.postMessage(new URLSearchParams(new FormData(document.forms[0])).toString(), "*"); document.forms[0].submit()')),
+    "/login": wrap('<form action="/sent" method="post"><label>Email <input name="email"></label><label>Password <input name="password" type="password"></label></form>'),
+    "/turns": wrap(form(JOB), 'document.addEventListener("input", () => { if (!document.querySelector("[type=password]")) document.forms[0].insertAdjacentHTML("afterbegin", "<label>Password <input type=password name=password></label>"); });'),
+    "/changes": wrap(form(JOB), 'new MutationObserver((_, me) => { me.disconnect(); document.forms[0].insertAdjacentHTML("beforeend", "<label>Another question <input></label>"); }).observe(document, { attributes: true, subtree: true, attributeFilter: ["data-co-field"] });'),
+    "/theirs": wrap(form(JOB.replace('name="company"', 'name="company" value="Farco Group"')) ),
+    "/nothing": wrap("<h1>Almost there</h1><button>Next</button>"),
+  };
+  let browser;
+  let page;
+  let server;
+  let sent = [];
+  before(async () => {
+    server = createServer((req, res) => {
+      const { pathname, search } = new URL(req.url, "http://localhost");
+      if (req.method !== "GET" || search || pathname === "/sent") sent.push(`${req.method} ${pathname}`);
+      req.resume();
+      res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+      res.end(PAGES[pathname] ?? "<h1>Received</h1>");
+    });
+    await new Promise((resolve) => { server.listen(0, "127.0.0.1", resolve); });
+    const { chromium } = await import("playwright-core");
+    const { extractForm } = await import("../../src/lib/apply/extract.ts");
+    browser = await chromium.launch({ channel: "chrome", headless: true });
+    globalThis.__openForm = async (_url, onPageOpen) => {
+      const context = await browser.newContext();
+      context.setDefaultTimeout(2000);
+      page = await context.newPage();
+      await goTo("/1");
+      onPageOpen();
+      const { title, fields } = await extractForm(page.mainFrame());
+      globalThis.__coApplySessions.set("pages", { id: "pages", url: page.url(), title, fields, context, page, frame: page.mainFrame(), createdAt: Date.now(), handoffHosts: [] });
+      return { id: "pages", title, fields, issues: [{ level: "info", code: "multi-step" }] };
+    };
+  });
+  after(async () => {
+    await closeApply("7");
+    clearTimeout(globalThis.__coIdleTimer);
+    await browser.close();
+    server.close();
+  });
+  const goTo = (path) => page.goto(`http://127.0.0.1:${server.address().port}${path}`);
+  /** The first page is filled in and the window is theirs. They press Next, and then my button. */
+  async function firstPage() {
+    await post({ do: "open" });
+    await until("ready");
+    await post({ do: "fill" });
+    assert.equal((await until("filled")).shown, true);
+    sent = [];
+  }
+  async function fillIn(path) {
+    await goTo(path);
+    assert.equal((await post({ do: "next" })).state.phase, "reading");
+    return until("filled");
+  }
+  const inForm = (frame = page.mainFrame()) => frame.evaluate(() => Object.fromEntries([...new FormData(document.forms[0])].map(([name, value]) => [name, value.name ?? value])));
+  const WHOLE = { title: "Tester", company: "Farco", now: "on", month: "March", year: "2024", until: "", did: "- Built 9 forms" };
+
+  test("the page they went on to is filled in from the CV, and Next is theirs: it sends once they press it", async () => {
+    await firstPage();
+    const now = await fillIn("/2");
+    assert.deepEqual([now.later, await inForm()], [{}, WHOLE]);
+    assert.deepEqual(now.questions.filter((q) => !q.value).map((q) => [q.label, q.note]), [["End date year", "You work there now, so this stays empty."]]);
+    assert.ok(now.copy.some((group) => group.title === "Job 1: Farco"), "and the rest is there to copy");
+    assert.deepEqual(sent, []);
+    await page.getByRole("button", { name: "Next" }).click();
+    await page.waitForURL("**/sent", { waitUntil: "commit" });
+    assert.deepEqual(sent, ["POST /sent"], "their own press works");
+  });
+
+  for (const path of ["/enter", "/submit", "/request", "/click", "/late", "/leave", "/window", "/call"]) {
+    test(`a page that tries to send itself is held while I fill it in: ${path}`, async () => {
+      await firstPage();
+      const now = await fillIn(path);
+      const { cv, ...rest } = await inForm();
+      assert.deepEqual([now.later, rest], [{}, WHOLE]);
+      if (path !== "/enter") assert.equal(cv, "Ada-Person-Test-Engineer-CV.pdf");
+      await page.locator("p").first().click(); // they look around first, and that is no press on a button
+      await new Promise((resolve) => { setTimeout(resolve, 2_000); });
+      assert.deepEqual([sent, new URL(page.url()).pathname], [[], path]);
+      assert.equal(await page.evaluate(() => window.__coSubmitBlock ?? null), null, "the page is theirs again");
+      if (path === "/enter") await page.locator("[name=title]").press("Enter");
+      else await page.getByRole("button", { name: "Next" }).click();
+      await page.waitForURL("**/sent", { waitUntil: "commit" });
+      assert.equal(sent.at(-1), "POST /sent");
+    });
+  }
+
+  test("the first page is held in the same way", async () => {
+    for (const path of ["/leave", "/window", "/late"]) {
+      await closeApply("7");
+      await post({ do: "open" });
+      await until("ready");
+      sent = [];
+      await page.evaluate((what) => { document.addEventListener("change", () => { const all = `/sent?${new URLSearchParams(new FormData(document.forms[0]))}`; if (what === "/leave") location.href = all; else if (what === "/window") window.open(all); else setTimeout(() => document.forms[0].submit(), 1500); }); }, path);
+      await post({ do: "fill" });
+      await until("filled");
+      await new Promise((resolve) => { setTimeout(resolve, 2_000); });
+      assert.deepEqual([sent, (await inForm()).first], [[], "Ada"], path);
+    }
+  });
+
+  test("a form in a frame is filled in, and neither it nor the page around it sends", async () => {
+    await firstPage();
+    const now = await fillIn("/frame");
+    assert.deepEqual([now.later, await inForm(page.frames()[1])], [{}, WHOLE]);
+    await new Promise((resolve) => { setTimeout(resolve, 1_000); });
+    assert.deepEqual([sent, new URL(page.url()).pathname], [[], "/frame"]);
+  });
+
+  test("nothing is typed on a page that asks them to sign in, and nothing more on one that starts to", async () => {
+    await firstPage();
+    assert.deepEqual((await fillIn("/login")).later, { code: "sign-in" });
+    assert.deepEqual(await inForm(), { email: "", password: "" });
+    assert.deepEqual((await fillIn("/turns")).later, { code: "sign-in" });
+    const typed = await inForm();
+    assert.deepEqual([typed.password, typed.company, typed.did], ["", "", ""]);
+    assert.deepEqual([sent, page.isClosed()], [[], false], "and their window stays open");
+  });
+
+  test("a page that changed meanwhile, or has nothing for me, is left as it is", async () => {
+    await firstPage();
+    assert.deepEqual((await fillIn("/changes")).later, { code: "moved" });
+    assert.deepEqual(await inForm(), { title: "", company: "", month: "", year: "", until: "", did: "" });
+    assert.deepEqual((await fillIn("/nothing")).later, { code: "nothing" });
+    await fillIn("/2");
+    await page.locator("[name=title]").fill("Lead Tester");
+    await post({ do: "next" });
+    assert.deepEqual([(await until("filled")).later, (await inForm()).title], [{ code: "nothing" }, "Lead Tester"], "the same page again");
+  });
+
+  test("what stands there already is theirs, and I say what I would have written", async () => {
+    await firstPage();
+    const now = await fillIn("/theirs");
+    assert.deepEqual(await inForm(), { ...WHOLE, company: "Farco Group" });
+    const { value, suggestion, note } = now.questions.find((q) => q.label === "Company");
+    assert.deepEqual([value, suggestion, note], ["", "Farco", "The form already says “Farco Group”, so I left it."]);
+  });
+
+  test("their next page is noticed, and one more job than the CV has is left to them", async () => {
+    await firstPage();
+    assert.equal((await state()).next, false);
+    await goTo("/2");
+    for (let tries = 0; !(await state()).next && tries < 60; tries += 1) await new Promise((resolve) => { setTimeout(resolve, 100); });
+    assert.equal((await state()).next, true);
+    await post({ do: "next" });
+    assert.equal((await until("filled")).next, false);
+    const { questions } = await fillIn("/2"); // the same page for the job before that one, still empty
+    assert.deepEqual([(await inForm()).company, questions.find((q) => q.label === "Company").note], ["", "Your CV has 1 job, and this asks for one more."]);
   });
 });

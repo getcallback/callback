@@ -13,6 +13,7 @@ import { localToday } from '../engine/lib/local-today.mjs';
 import { loadApplications } from './applications.mjs';
 import { askClaude, claudeIsAway } from './claude.mjs';
 import { whoHires } from './companies.mjs';
+import { sameQuestion, toTest } from './exercise.mjs';
 import { asksLess, asThem, bannedPhrase, flat, guessedPronoun, historyLines, inventedNumber, inventedPay, inventedQuote, leakedPay, nameIn, problems, saysMore, saysNothing, sentences, withoutGaps, within } from './grounding.mjs';
 import { answerScore, change, freshTurn, listSessions, loadSession, loadStories, loadTarget, mark, practicePlan, ROUNDS, TO_CONFIRM, viewSession, withoutUnconfirmed } from './interview.mjs';
 import { cannotRun, checkCodeFeedback, checkProblem, checksFor, checkTested, CODE_FEEDBACK, CODE_QUESTION, graded, problemRules, proveTests, runTests, TESTED_FEEDBACK, TESTED_QUESTION, testResults, UNTESTED, withCode } from './interview-code.mjs';
@@ -51,7 +52,7 @@ const FEEDBACK = shape({
 const debriefParts = {
   move_on: { enum: ['yes', 'close', 'no'] }, headline: text, ready: list(3), not_ready: { ...list(3), description: 'Only what would really cost them the job, so fewer than three, or none, after a strong round. What the question or the screen already settled is not a gap.' }, work_on: list(3, shape({ what: text, kind: { enum: ['told_badly', 'never_done', 'habit'] }, how: text, better: orNull(suggested(6)) }), 3),
   stories: list(3, shape({ story: text, use_for: text, add: maybe })), new_story: NEW_STORY,
-  improved: { ...list(2), description: 'Earlier weak spots they handled in this round: what they do better now, and the answer that shows it. The screen already says it was a weak spot before. Only from the list of earlier weak spots, and empty when that list is empty or none got better.' },
+  improved: { ...list(2, shape({ spot: { type: 'integer', description: 'Its number in the list of earlier weak spots' }, shows: { ...text, description: 'What they do better now, and the answer that shows it. The screen already says it was a weak spot before' } })), description: 'Earlier weak spots they handled in this round. Only from the list of earlier weak spots, and empty when that list is empty or none got better. One that is named here comes back later, or no more, so leave out one that still failed.' },
 };
 const DEBRIEF = shape(debriefParts);
 /** After a call about an offer, the better words stand beside what they said, so what to work on has none. */
@@ -137,15 +138,15 @@ function earlier(session, root) {
   const elsewhere = [...new Set(past.filter((s) => s.kind === 'real' && s.debrief && !real.includes(s)).slice(0, 3)
     .flatMap((s) => s.debrief.questions.filter((q) => q.went === 'gap').map((q) => `${q.question}${q.missing ? ` (missing: ${q.missing})` : ''}`).filter((gap) => !nameIn(s.job.company).test(gap))))].slice(0, 6);
   const ended = lessons(root);
-  const weak = past.filter((s) => s.kind === 'practice').slice(0, 3).flatMap((s) => s.debrief?.work_on.map((w) => w.what) ?? []);
+  const weak = session.spot ? [session.spot] : toTest(past, session.round);
   const seen = [...past.toReversed(), session].flatMap((s) => s.turns ?? []).filter((t) => t.pattern).map((t) => ({ pattern: t.pattern, works: t.feedback?.works ?? 'none' }));
   return {
-    asked, weak, seen, last_time: same.find((s) => s.debrief)?.debrief.move_on ?? null,
+    asked, weak, seen, last_time: same.find((s) => s.debrief && s.spot === session.spot)?.debrief.move_on ?? null,
     text: [
       real.length && `What their real interviews with this company showed, newest first:\n\n${real.map(showed).join('\n\n')}`,
       elsewhere.length && `What they could not answer well in real interviews at other companies. The next company is likely to find the same, so test it where this round would, in a question of your own, and never mention those interviews:\n${elsewhere.map((gap) => `- ${gap}`).join('\n')}`,
       ended.length && `Why other companies said no. Test what they doubted when it matters for this job, and never mention those companies:\n${ended.map((why) => `- ${why}`).join('\n')}`,
-      weak.length && `Their earlier weak spots:\n${weak.map((w) => `- ${w}`).join('\n')}`,
+      weak.length && `${session.spot ? 'This time they practise one thing that went badly before. It goes before the order of the round above: every question tests this, each from a new angle, and none of them names it' : 'Their earlier weak spots'}:\n${weak.map((w) => `- ${w}`).join('\n')}`,
       asked.length && `Asked in earlier practice, do not repeat:\n${asked.map((q) => `- ${q}`).join('\n')}`,
     ].filter(Boolean).join('\n\n'),
   };
@@ -214,14 +215,6 @@ const whereFrom = ({ real: number, question }, list) => {
   const { question: original, company, source, url } = list[number - 1];
   return { question: original, company, source, url, built: !sameQuestion(original, question, Math.max) };
 };
-
-const wordsOf = (question) => new Set(flat(question).match(/[a-z0-9]{3,}/g) ?? []);
-/** With `Math.max` for `measure`, a short question inside a longer one is not the same. */
-function sameQuestion(a, b, measure = Math.min) {
-  const [one, two] = [wordsOf(a), wordsOf(b)];
-  const shared = [...one].filter((word) => two.has(word)).length;
-  return shared / Math.max(1, measure(one.size, two.size)) > 0.8;
-}
 
 export function checkQuestion(data, { asked, followUps, one }) {
   if (data.question.split(/\s+/).length > (one && !asked.length ? 110 : 60)) return 'the question is too long to say out loud. Use under 45 words.';
@@ -309,12 +302,14 @@ const workProblem = ({ what, kind, how, better }, known) => {
   return kind === 'never_done' && !MAKES.test(how) ? `"${what}" was never done, so \`how\` must be something to build or measure.` : null;
 };
 
-/** `titles`: the stories by the title Claude was shown. `told`: what a new story may rest on. `backed`: the same with what they sent this company, for better words. `asked`: the questions of the round. `job`: the company's own words. */
-export function checkDebrief(data, { sources, told, backed = told, asked, job, titles, forbidden }, attempt = 0) {
+/** `titles`: the stories by the title Claude was shown. `told`: what a new story may rest on. `backed`: the same with what they sent this company, for better words. `asked`: the questions of the round. `job`: the company's own words. `weak`: the weak spots of before, as listed. */
+export function checkDebrief(data, { sources, told, backed = told, asked, job, titles, forbidden, weak = [] }, attempt = 0) {
   const off = data.stories.find((s) => !titles.has(s.story));
   if (off) return `"${off.story}" is not one of their saved stories. Use a title exactly as listed: ${[...titles.keys()].join('; ') || 'there are none, so leave `stories` empty'}.`;
+  const unlisted = data.improved.find(({ spot }) => !weak[spot - 1]);
+  if (unlisted) return `\`improved\` names weak spot ${unlisted.spot}, and ${weak.length ? `the list goes from 1 to ${weak.length}` : 'there is no list, so leave it empty'}.`;
   const better = data.work_on.map((w) => says(w.better)).join('\n');
-  return inventedNumber({ 'the new story': storyWords(data.new_story), 'ready': data.ready.join('\n'), 'not ready': data.not_ready.join('\n'), 'improved': data.improved.join('\n'), 'better words': better }, withSaid(sources)) ?? bannedPhrase(`${better}\n${storyWords(data.new_story)}`, forbidden)
+  return inventedNumber({ 'the new story': storyWords(data.new_story), 'ready': data.ready.join('\n'), 'not ready': data.not_ready.join('\n'), 'improved': data.improved.map(({ shows }) => shows).join('\n'), 'better words': better }, withSaid(sources)) ?? bannedPhrase(`${better}\n${storyWords(data.new_story)}`, forbidden)
     ?? (attempt ? null : problems(...data.work_on.map((w) => workProblem(w, { given: backed, question: asked, job })), storyProblem(data.new_story, told)));
 }
 
@@ -506,14 +501,14 @@ export function writeDebrief(id, root, ask = askClaude, run = runCases) {
     const sources = `${proven(root)} ${weak.join(' ')} ${answers} ${openFigures(session, root)} ${otherWords(others)}`;
     const better = (made) => made.say_better ?? [];
     const debrief = await ask({
-      task: 'interview', schema: near ? justOne(whole) : whole, exact: [...COPIED, 'said'], system: coach('debrief', session, root), prompt: `The round: ${roundFor(session.round, session).name}.${day ? ` Today is ${localToday()}. The real interview is on ${day}.${near ? ' That is so close that they need rest: give one thing in `work_on`, with an exercise of at most 10 minutes in all.' : ''}` : ''}\n\n${weak.length ? `<earlier_weak_spots>\n${weak.map((w) => `- ${w}`).join('\n')}\n</earlier_weak_spots>\n\n` : ''}<answers>\n${answers}\n</answers>`,
-      check: (made, attempt) => checkDebrief(made, { sources, told, backed, asked, job, titles, forbidden: forbiddenPhrases(root) }, attempt)
+      task: 'interview', schema: near || session.spot ? justOne(whole) : whole, exact: [...COPIED, 'said'], system: coach('debrief', session, root), prompt: `The round: ${roundFor(session.round, session).name}.${day ? ` Today is ${localToday()}. The real interview is on ${day}.${near ? ' That is so close that they need rest: give one thing in `work_on`, with an exercise of at most 10 minutes in all.' : ''}` : ''}${session.spot && !near ? ' It was a short exercise on the one weak spot below, so give one thing in `work_on`: what would help most with it.' : ''}\n\n${weak.length ? `<earlier_weak_spots>\n${weak.map((w, i) => `${i + 1}. ${w}`).join('\n')}\n</earlier_weak_spots>\n\n` : ''}<answers>\n${answers}\n</answers>`,
+      check: (made, attempt) => checkDebrief(made, { sources, told, backed, asked, job, titles, weak, forbidden: forbiddenPhrases(root) }, attempt)
         ?? problems(theirs(inventedQuote(better(made).map((one) => one.said), said.join('\n'))), ...[...better(made), ...made.work_on].map((one) => givesAway(says(one.better), offered, root, onPay(session, one.what))), asksUnder(better(made).map((one) => says(one.better)).join('\n'), offered, session, root), ...(attempt ? [] : [...(near ? made.work_on.map(tooLong) : []), ...better(made).map((one) => notBacked(one.better, known)), session.offer && guessedPronoun([made.headline, ...made.ready, ...made.not_ready, ...made.work_on.map((one) => one.how)].join(' '), `${offered} ${said.join(' ')}`), wrongAboutOthers([made.headline, ...made.ready, ...made.not_ready, ...made.work_on.flatMap((one) => [one.what, one.how])].join(' '), [...better(made), ...made.work_on].map((one) => says(one.better)).join(' '), others)])),
     });
     // One that is all gaps tells them nothing.
     const say_better = better(debrief).map((one) => ({ said: one.said, better: onlyKnownNumbers(spoken(one.better, known), sources) })).filter((one) => /\p{L}/u.test(withoutGaps(one.better)));
     const work_on = debrief.work_on.map((w) => ({ ...w, better: w.kind === 'told_badly' && w.better ? spoken(w.better, { given: backed, question: asked, job }) : null }));
-    return () => ({ last_time, debrief: { ...debrief, work_on, ...(debrief.say_better && { say_better }), stories: debrief.stories.map((s) => ({ ...s, story: titles.get(s.story) })), new_story: onlyTold(debrief.new_story, told) } });
+    return () => ({ last_time, debrief: { ...debrief, work_on, improved: debrief.improved.map(({ shows }) => shows), handled: debrief.improved.map(({ spot }) => weak[spot - 1]), ...(debrief.say_better && { say_better }), stories: debrief.stories.map((s) => ({ ...s, story: titles.get(s.story) })), new_story: onlyTold(debrief.new_story, told) } });
   }, root);
 }
 
@@ -553,7 +548,8 @@ async function planDays(session, root, ask) {
   const minutes = session.hours * 60;
   const past = earlier({ ...session, round: session.round }, root);
   const target = loadTarget(session.job.n, root);
-  const about = `Today is ${from}. The interview is on ${session.date}. The round: ${roundFor(session.round, target ?? {}).name}. They have ${minutes} minutes a day.${session.notes ? `\n\nWhat they know about it: ${session.notes}` : ''}\n\n${past.text}\n\nPractice rounds in this app: ${Object.keys(ROUNDS).map((key) => [key, roundFor(key, target ?? {})]).map(([key, r]) => `${key} (${r.name}, ${r.minutes} minutes)`).join('; ')}.\n\nThe plan they already follow:\n${withoutUnconfirmed(practicePlan(root), proven(root))}`;
+  const theirs = practicePlan(root);
+  const about = `Today is ${from}. The interview is on ${session.date}. The round: ${roundFor(session.round, target ?? {}).name}. They have ${minutes} minutes a day.${session.notes ? `\n\nWhat they know about it: ${session.notes}` : ''}\n\n${past.text}\n\nPractice rounds in this app: ${Object.keys(ROUNDS).map((key) => [key, roundFor(key, target ?? {})]).map(([key, r]) => `${key} (${r.name}, ${r.minutes} minutes)`).join('; ')}.${theirs ? `\n\nThe plan they already follow:\n${withoutUnconfirmed(theirs, proven(root))}` : ''}`;
   const { sent, job } = paperOf(session, root);
   const known = given([session.notes, ...sent], root);
   const plan = await ask({

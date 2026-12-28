@@ -1,10 +1,14 @@
-/** The questions an application form really asks, where the job site publishes them. */
+/** The questions an application form really asks, where the job site publishes them, and what it asks about their past. */
+import { parsePeriod } from '../engine/cv-experience-order.mjs';
 import { cutText } from '../engine/lib/cut-text.mjs';
 import { guardPosting, visibleMarkup } from '../engine/posting-guard.mjs';
 import { decodeEntities } from '../engine/providers/_html-entities.mjs';
 import { htmlToText } from '../engine/providers/_html-to-text.mjs';
 import { DEFAULT_USER_AGENT } from '../engine/user-agent.mjs';
 import { isLetterLabel } from '../web/src/lib/apply/resume-label.mjs';
+import { onPage } from '../web/src/lib/cv-page/paper.mjs';
+import { plain } from './cv-text.mjs';
+import { isBreak } from './person.mjs';
 import { refusesSoftware } from './refused.mjs';
 
 const GREENHOUSE = /(?:boards|job-boards)(?:\.eu)?\.greenhouse\.io\/(?:embed\/job_app\?for=)?([a-z0-9_-]+)\/jobs\/(\d+)/i;
@@ -79,4 +83,49 @@ export async function formQuestions(url, fetchFn = fetch) {
     }
   }
   return { real: false, questions: COMMON.map((question) => ({ question, required: false, options: [] })) };
+}
+
+/** "Mar 2024 - Now" as a form asks for it. `dates` stays as it was written when no year can be read in it. */
+function spanOf(dates) {
+  const { start: from = null, end: to = null } = parsePeriod(dates) ?? {};
+  return { dates, from, to: to?.year === Infinity ? null : to, now: to?.year === Infinity };
+}
+
+/** "B.Tech in Computer Science", "BSc, Physics" and "MSc Physics": the degree, and what it is in. Any other title is left whole. */
+function degreeOf(title) {
+  const [, degree, subject = ''] = title.match(/^((?:[^()]|\([^)]*\))+?)(?:,| in)\s+(.+)$/i) ?? title.match(/^((?:Ph\.? ?D|MBA|[BM]\.? ?(?:Sc|S|A|E|Tech|Eng|Com))\.?(?: \(Hon[^)]*\))?)\s+(?!of\b)(.+)$/i) ?? [null, title];
+  return { degree, subject };
+}
+
+// "Languages" is a heading for Python as often as for Hindi.
+const tongues = new Set(['mandarin', 'farsi', 'tagalog', 'flemish']);
+const names = new Intl.DisplayNames('en', { type: 'language', fallback: 'none' });
+for (let i = 0; i < 676; i++) tongues.add(names.of(String.fromCharCode(97 + Math.floor(i / 26), 97 + (i % 26)))?.toLowerCase());
+const isTongue = (words) => tongues.has(words.match(/^\p{L}+/u)?.[0].toLowerCase());
+/** "English (native), Hindi, fluent": each language with how well they speak it. */
+const spokenIn = (line) => line.split(/\s*[;,|]\s*(?![^(]*\))/).reduce((all, words) => {
+  if (!isTongue(words)) return all.length ? [...all.slice(0, -1), { ...all.at(-1), level: words }] : all;
+  const [, name, ...levels] = words.match(/^(.+?)\s*(?:\(([^)]+)\)|[:\u2013\u2014-]\s*(.+)|\s([ABC][12]\S*))?$/);
+  return [...all, { name, level: levels.find(Boolean) ?? '' }];
+}, []);
+
+/**
+ * What a form asks about their past, from the CV that goes with it, so both say the same.
+ * @param {object} cv the page as `cvFiles().json` keeps it
+ */
+export function pastOf(cv) {
+  const [experience, education, skills] = ['experience', 'education', 'skills'].map((part) => (onPage(cv, part) ? cv[part] : []));
+  const more = (cv.more ?? []).filter(({ id }) => onPage(cv, id));
+  const items = ({ items: all }) => (Array.isArray(all) ? all : all.split(' | ')).map(plain).filter(Boolean);
+  const tells = (name) => /languages?$/i.test(name ?? '');
+  return {
+    jobs: experience.filter((job) => !isBreak(job)).map(({ role, company, location, dates, context, bullets = [] }) => ({ title: plain(role), company: plain(company), place: plain(location ?? ''), ...spanOf(dates ?? ''), did: [context, ...bullets.map((line) => `- ${line}`)].filter(Boolean).map(plain) })),
+    schools: education.map(({ title, org, year, description }) => {
+      const { from, ...span } = spanOf(String(year ?? ''));
+      // One year alone is the one they finished in.
+      return { school: plain(org ?? ''), ...degreeOf(plain(title)), ...span, from: from === span.to ? null : from, result: description?.match(/\bC?GPA\b\W*(\d+(?:\.\d+)?(?:\s*\/\s*\d+)?)/i)?.[1] ?? '' };
+    }),
+    languages: [...skills.filter(({ category }) => tells(category)).flatMap(items), ...more.filter(({ name }) => tells(name)).flatMap(({ lines }) => lines.map(plain))].flatMap(spokenIn),
+    skills: skills.flatMap((group) => items(group).filter((words) => !tells(group.category) || !isTongue(words))).join(', '),
+  };
 }

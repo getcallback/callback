@@ -4,8 +4,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { ApplyState } from "@/lib/apply/types";
 import { STOPPED } from "@/lib/stopped";
 
-type Action = { do: "open" | "fill" | "show" | "sent" | "leave" } | { do: "answer"; id: string; value: string };
-const RESTING = ["ready", "filled", "stopped"];
+type Action = { do: "open" | "fill" | "next" | "show" | "sent" | "leave" } | { do: "answer"; id: string; value: string };
+/** When to look again. With the form in their hands, their own page can say at any moment that it was sent, or show its next page. */
+const LOOK_MS: Partial<Record<ApplyState["phase"], number>> = { ready: 10_000, stopped: 10_000, filled: 2_000 };
 
 const send = (n: string, action: Action) =>
   fetch(`/api/apply/${n}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(action), keepalive: action.do === "leave" });
@@ -37,7 +38,7 @@ export function useApply(n: string) {
         if (here) setProblem(STOPPED);
       }
       clearTimeout(timer);
-      if (here && !done.current) timer = setTimeout(look.current, next && RESTING.includes(next.phase) ? 10_000 : 1_000);
+      if (here && !done.current) timer = setTimeout(look.current, (next && LOOK_MS[next.phase]) ?? 1_000);
     };
     const leave = () => void send(n, { do: "leave" }).catch(() => {});
     const back = (event: PageTransitionEvent) => event.persisted && look.current();
