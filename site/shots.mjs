@@ -4,7 +4,7 @@
  *
  *   npm --prefix web run build && node site/shots.mjs
  *
- * Then look at the page, because the words around a picture may no longer match it. The film needs ffmpeg.
+ * Then look at the page, because the words around a picture may no longer match it. The film and the CV need ffmpeg.
  */
 import { execFileSync, spawn } from 'node:child_process';
 import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -14,6 +14,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { saveKit } from '../agent/kits.mjs';
 import { normalizeTextForATS } from '../engine/generate-pdf.mjs';
+import { onOneRow, spread } from '../web/src/lib/cv-page/one-row.mjs';
 
 const SITE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.dirname(SITE);
@@ -46,7 +47,7 @@ async function serve(root, work) {
   }
 }
 
-const browser = await chromium.launch();
+const browser = await chromium.launch({ channel: 'chromium' }); // the small one without a window, which draws the PDFs, crashes on these pages
 const painter = await browser.newPage();
 
 /** Chromium writes WebP itself, so nothing has to be installed for it. */
@@ -148,11 +149,17 @@ try {
   // The CV itself, drawn as the PDF maker draws it: that is where **bold** turns into bold.
   const cv = path.join(demo, 'output', readdirSync(path.join(demo, 'output')).find((file) => /^001-.*\.html$/.test(file)));
   writeFileSync(cv, normalizeTextForATS(readFileSync(cv, 'utf8')).html);
-  const paper = await browser.newPage({ viewport: { width: 794, height: 1123 }, deviceScaleFactor: 1.6 });
+  // Twice as large as the page shows it, and also as AVIF, because it is the first picture that everybody waits for.
+  const paper = await browser.newPage({ viewport: { width: 794, height: 1123 }, deviceScaleFactor: 944 / 794 });
   await paper.goto(`file://${cv}`);
   await paper.addStyleTag({ content: 'html { padding: var(--page-margin) }' }); // printing adds it, a screenshot does not
+  await paper.evaluate(() => document.fonts.ready);
+  await paper.evaluate(onOneRow);
+  await paper.evaluate(spread, await paper.evaluate(() => innerHeight - 2 * parseFloat(getComputedStyle(document.documentElement).paddingTop)));
   await paper.waitForTimeout(300);
-  await save('cv', await paper.screenshot());
+  const sheet = await paper.screenshot();
+  await save('cv', sheet);
+  execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-i', '-', '-frames:v', '1', '-c:v', 'libsvtav1', '-crf', '32', '-preset', '4', '-pix_fmt', 'yuv420p10le', path.join(OUT, 'cv.avif')], { input: sheet, stdio: ['pipe', 'ignore', 'ignore'] });
 
   // What a chat app and GitHub show for a link: the top of the page, without the parts nobody can press there.
   const card = await browser.newPage({ viewport: { width: 1280, height: 640 } });
