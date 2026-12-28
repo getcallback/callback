@@ -106,7 +106,7 @@ const WITH_URL = HEADER.replace(' Notes |', ' Notes | URL |');
 for (const [name, row, whole] of [
   ['closed', ROW, ROW.replace('original |', 'original | |')],
   ['open', ROW.replace(' |\n', '\n'), ROW.replace('original |', 'original | |')],
-  ['with a Windows line end', ROW.replace('\n', '\r\n'), ROW.replace('original |\n', 'original | |\r\n')],
+  ['with a Windows line end', ROW.replaceAll('\n', '\r\n'), ROW.replace('original |\n', 'original | |\r\n')],
   ['with tabs', ROW.replaceAll(' | ', '\t'), ROW.replaceAll(' | ', '\t').replace('original |', 'original \t |')],
 ]) {
   test(`a row without a cell for a new URL column is changed and written whole: ${name}`, t => {
