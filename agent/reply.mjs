@@ -30,7 +30,7 @@ import { postSigns } from './signs.mjs';
 import { filesLate, permitEnds, workRights } from './sponsor.mjs';
 import { setStatus } from './status.mjs';
 import { addTest, dropTest } from './test-task.mjs';
-import { dayWords, invitations, standsAt, workingDayAfter } from './timeline.mjs';
+import { countriesOf, dayWords, invitations, standsAt, workingDayAfter } from './timeline.mjs';
 import { addWork } from './work.mjs';
 import { addressIn } from '../web/src/lib/applications.mjs';
 import { MAX_CV_SOURCE_CHARS, TOO_LONG } from '../web/src/lib/cv/upload.mjs';
@@ -276,7 +276,7 @@ export async function answerReply(n, kit, step, { text: received, call = false, 
 const rowOf = (n, root) => loadTrackerRows(root).rows.find((entry) => Number(entry.report?.match(/\[(\d+)\]/)?.[1]) === Number(n));
 const followUps = (root) => path.join(root, 'data', 'follow-ups.md');
 /** They said they would write by this day, so asking for news waits until it has passed. */
-const waitFor = (row, day, root) => replaceNextPin(Number(row.num), { date: workingDayAfter(day), why: `they said they would write by ${day}`, followupsPath: followUps(root) });
+const waitFor = (row, day, root, kit) => replaceNextPin(Number(row.num), { date: workingDayAfter(day, countriesOf(kit)), why: `they said they would write by ${day}`, followupsPath: followUps(root) });
 
 /** A call that moves keeps what I knew about it, until the new message says otherwise. After an earlier one, or for another kind of round, it is a new call. */
 function carriedOver(before, now) {
@@ -301,7 +301,7 @@ export async function keepReply(n, at, { date = null, time = null, none = false,
   const rounds = !kit.told_rounds && !read.scam && read.facts?.filter(({ about }) => about === 'rounds').map(({ says }) => says).join('\n');
   const row = rowOf(n, root);
   const pins = row ? pinLines(readText(followUps(root)), Number(row.num)) : [];
-  if (reply.hear_by && reply.kind !== 'rejection' && row) await waitFor(row, reply.hear_by, root);
+  if (reply.hear_by && reply.kind !== 'rejection' && row) await waitFor(row, reply.hear_by, root, kit);
   else if (kit.hear_by && row && reply.status) await clearNextPin(Number(row.num), { followupsPath: followUps(root) });
   if (reply.test) await addTest(n, reply.test, root);
   const { on, off, was, link } = reply.interview ?? {};
@@ -373,7 +373,7 @@ export async function keepReview(n, { on, hear_by, thank_you, pay, promised = []
     if (kit && !(kit.review?.on > on)) saveKit(n, { review }, root); // they are past it, so its promise and its thank-you are too
     return false;
   }
-  if (hear_by) await waitFor(row, hear_by, root);
+  if (hear_by) await waitFor(row, hear_by, root, kit);
   saveKit(n, { review, ...(hear_by && { hear_by }) }, root);
   const entry = (await applicationsNow(root)).find((one) => one.n === String(Number(n)));
   const [draft] = kit?.messages ?? [];

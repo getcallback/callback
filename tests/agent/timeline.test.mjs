@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { cadence, calledOff, dueWords, nextMessage, standing, whoWaits } from '../../agent/timeline.mjs';
+import { cadence, calledOff, dueWords, nextMessage, standing, whoWaits, workingDayBy } from '../../agent/timeline.mjs';
 
 const ask = (status, over = {}) => nextMessage({ status, today: '2027-01-08', ...over });
 
@@ -17,6 +17,14 @@ test('a note to write again waits for a Monday when its day is on a weekend', ()
   assert.equal(ask('Applied', { entry: { nextFollowupDate: '2027-01-09', followups: [] } }).on, '2027-01-11');
   assert.equal(ask('Applied', { entry: { nextFollowupDate: '2027-01-08', followups: [] } }).on, '2027-01-08');
   assert.equal(ask('Interview', { kit: { interview_on: '2027-01-02' }, today: '2027-01-12' }).on, '2027-01-11');
+});
+
+test('a working day is one in the country of the job', () => {
+  const there = (...countries) => ({ evaluation: { where: { countries } } });
+  const on = (kit) => ask('Applied', { kit, entry: { nextFollowupDate: '2027-01-08', followups: [] } }).on; // a Friday
+  assert.deepEqual([there('Saudi Arabia'), there('India'), there('Israel', 'Germany'), null].map(on), ['2027-01-10', '2027-01-08', '2027-01-08', '2027-01-08']);
+  assert.deepEqual(['2027-01-10', '2027-01-06'].map((day) => [workingDayBy(day), workingDayBy(day, ['Israel'])]), [['2027-01-08', '2027-01-10'], ['2027-01-06', '2027-01-06']]);
+
 });
 
 test('a day they promised is chased once it has passed, whatever the cadence says', () => {
@@ -50,7 +58,8 @@ test('a company they want an answer from sooner is asked once, after what it is 
   const wrote = { ...kit, replies: [{ at: '2027-01-07T06:00:00Z', kept: 'x', answer: true }] };
   assert.equal(purposes('Responded', { kit: wrote })[0], 'reply');
   const sent = (notes) => ({ nextFollowupDate: null, followups: [{ date: '2027-01-08', notes }] });
-  assert.deepEqual(purposes('Responded', { kit: wrote, entry: sent('Your reply') }), ['sooner', '2027-01-09'], 'one note a day');
+  assert.deepEqual(purposes('Responded', { kit: wrote, entry: sent('Your reply') }), ['sooner', '2027-01-11'], 'one note a day, and not on a Saturday');
+  assert.deepEqual(purposes('Responded', { kit: wrote, entry: sent('Your reply'), offer: { by: '2027-01-11' } }), ['sooner', '2027-01-09'], 'unless Monday is too late');
   for (const said of ['Asking them to answer faster', 'Asking them to decide sooner']) assert.equal(purposes('Responded', { kit: wrote, entry: sent(said) })[0], 'chase');
   assert.equal(purposes('Applied', { today: '2027-01-13' })[0], undefined, 'the day has gone');
   assert.equal(purposes('Applied', { offer: null })[0], undefined, 'and so has the offer');

@@ -126,14 +126,14 @@ const UNDECIDED = /^(responded|assessment|interview)$/i;
  * The day to ask for instead, when they have to answer this offer while another company is still deciding or another offer stands, or in the next two days, which is too short to settle anything in writing:
  * a week more, or a few days after an interview that is close behind. Null when they have no need for it.
  */
-export function moreTime({ n, answer_by: by }, applications, today = localToday()) {
+export function moreTime({ n, answer_by: by, countries }, applications, today = localToday()) {
   const others = applications.filter((a) => a.n !== n && !a.scam && UNDECIDED.test(a.status));
   const offers = elsewhere(applications, n, today);
   if (!(by >= today) || !(others.length || offers.length || daysFrom(today, by) <= 2)) return null;
   const last = others.map((a) => a.interview_on).filter((day) => day && day <= plus(by, 14)).sort().at(-1);
   const until = [plus(by, 6), last && plus(last, 2)].filter(Boolean).sort().at(-1);
   const names = (list) => [...new Set(list.map((a) => a.company))];
-  return { by, until: workingDayAfter(until), others: names(others), offers: names(offers) };
+  return { by, until: workingDayAfter(until, countries), others: names(others), offers: names(offers) };
 }
 
 /** How far an offer is under the lowest they would take, and under what the post said, for them alone. Null when it is under neither, or in another currency. Fixed pay is held against the fixed pay, and any other figure against all the offer pays in a year. */
