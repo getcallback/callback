@@ -1,8 +1,4 @@
-// tests/providers/zoho-recruit.test.mjs — offline contract coverage for the
-// Zoho Recruit career-site provider: the list page's hidden `id="jobs"` input,
-// the posting page's inline `JSON.parse('…')` record, and the opt-in detail
-// enrichment. Fixtures are trimmed copies of the live page shapes with
-// fictional content.
+// tests/providers/zoho-recruit.test.mjs: offline, on trimmed copies of the live page shapes.
 import { readFileSync } from 'fs';
 import { join } from 'path';
 import { pathToFileURL } from 'url';
@@ -21,9 +17,7 @@ try {
   if (zoho.id === 'zoho-recruit') pass('zoho-recruit.id is "zoho-recruit"');
   else fail(`zoho-recruit.id=${JSON.stringify(zoho.id)}`);
 
-  // ── detect() ──
-  // Only the hostname counts: every path (none, a portal, a posting, the
-  // legacy site) and any port resolve to the fixed /jobs/Careers board.
+  // Only the hostname counts: every path and port go to /jobs/Careers.
   for (const careers_url of [
     'https://exampleco.zohorecruit.com/jobs/Careers',
     'https://exampleco.zohorecruit.com/jobs/careers/',
@@ -78,7 +72,6 @@ try {
   if (routed?.provider === zoho) pass('registry routes a zohorecruit.com careers_url to zoho-recruit');
   else fail(`registry route=${JSON.stringify(routed)}`);
 
-  // ── list page parsing ──
   const listed = (html) => zoho.fetch({ name: 'ExampleCo', careers_url: BOARD_URL }, { fetchText: async () => html });
   const jobs = await listed(fixture('zoho-recruit-list.html'));
   const byTitle = Object.fromEntries(jobs.map((job) => [job.title, job]));
@@ -103,7 +96,6 @@ try {
     pass('entity-escaped title, city/state/country, Date_Opened and list Job_Description are read');
   } else fail(`R&D posting=${JSON.stringify(rd)}`);
 
-  // The decoded title must be what the scanner's keyword match sees.
   if (jobs.some((job) => /\bR&D\b/.test(job.title)) && !jobs.some((job) => job.title.includes('&amp;'))) {
     pass('titles are entity-decoded before any keyword match');
   } else fail('a title kept an HTML entity');
@@ -123,7 +115,6 @@ try {
     pass('a repeated id yields one posting');
   } else fail('a repeated id was emitted twice');
 
-  // ── empty vs broken ──
   const empty = await listed(fixture('zoho-recruit-list-empty.html'));
   if (Array.isArray(empty) && empty.length === 0) pass('id="jobs" present with [] → [] (live, empty board)');
   else fail(`empty board=${JSON.stringify(empty)}`);
@@ -144,7 +135,6 @@ try {
     else fail(`${label}: got ${JSON.stringify(message)}`);
   }
 
-  // ── detail page parsing ──
   const detail = mod.parseZohoDetailPage(fixture('zoho-recruit-detail.html'));
   if (detail
       && detail.id === '100000000001853029'
@@ -173,7 +163,6 @@ try {
     pass('the detail literal is decoded as data, never evaluated');
   } else fail(`eval bait=${JSON.stringify(evalBait)}`);
 
-  // ── salary ──
   const salaryCases = [
     ['$75,000-$100,000 USD', undefined, { min: 75000, max: 100000, currency: 'USD' }],
     ['65.000 EUR-75.000 EUR', undefined, { min: 65000, max: 75000, currency: 'EUR' }],
@@ -194,7 +183,6 @@ try {
     else fail(`salary ${JSON.stringify(text)} → ${JSON.stringify(got)}, want ${JSON.stringify(want)}`);
   }
 
-  // ── fetch(): default path ──
   const calls = [];
   const fetched = await zoho.fetch(
     { name: 'ExampleCo', careers_url: 'https://exampleco.zohorecruit.com/jobs/Careers/100000000048333021' },
@@ -205,8 +193,7 @@ try {
     pass('default fetch is one redirect-blocked list request, no detail fetches');
   } else fail(`default fetch calls=${JSON.stringify(calls)}, jobs=${fetched.length}`);
 
-  // ── fetch(): opt-in detail enrichment ──
-  // The detail fixture's record, re-keyed to the posting the URL asks for.
+  // The detail record, re-keyed to the posting the URL asks for.
   const detailFor = (url) => fixture('zoho-recruit-detail.html').replace('100000000001853029', url.split('/').pop());
   const detailCalls = [];
   const sleeps = [];
@@ -279,7 +266,6 @@ try {
   if (manyJobs.length === 40 && manyDetailCalls === 10) pass('detailLimit: 10 issues exactly 10 detail fetches for 40 postings');
   else fail(`detailLimit run: jobs=${manyJobs.length}, detail calls=${manyDetailCalls}`);
 
-  // ── probe cooperation ──
   let probeCalls = 0;
   const probed = await zoho.fetch(
     { name: 'ExampleCo', careers_url: BOARD_URL, zohoRecruit: { fetchDetails: true } },
@@ -300,7 +286,6 @@ try {
   if (probeErr instanceof ProbePageBudgetReached) pass('a ctx.fetch* rejection during a probe propagates unwrapped');
   else fail(`probe rejection became ${probeErr?.constructor?.name}: ${probeErr?.message}`);
 
-  // ── config guards run before any request ──
   let guardedCalls = 0;
   const guardCtx = { fetchText: async () => { guardedCalls++; return fixture('zoho-recruit-list.html'); } };
   for (const [careers_url, re] of [
@@ -318,7 +303,7 @@ try {
   if (guardedCalls === 0) pass('URL guards run before fetchText');
   else fail(`refused configs caused ${guardedCalls} fetchText call(s)`);
 
-  // ── a board on the employer's own domain, which only `provider:` can name ──
+  // A board on the employer's own domain, which only `provider:` can name.
   {
     const own = { name: 'ExampleCo', provider: 'zoho-recruit', careers_url: 'https://careers.example.com/jobs/Careers' };
     const calls = [];
@@ -333,7 +318,6 @@ try {
     else fail(`http own domain: ${JSON.stringify(refused)}`);
   }
 
-  // ── any configured path reads the fixed board ──
   for (const careers_url of ['https://exampleco.zohorecruit.com/', 'https://exampleco.zohorecruit.com/recruit/Portal.na', 'https://exampleco.zohorecruit.com/jobs/Emplois']) {
     const calls = [];
     const got = await zoho.fetch(

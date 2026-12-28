@@ -1,4 +1,3 @@
-// tests/providers/workable.test.mjs — moved verbatim from test-all.mjs.
 import { pass, fail, ROOT } from '../helpers.mjs';
 import { join } from 'path';
 import { pathToFileURL } from 'url';
@@ -10,7 +9,6 @@ try {
   const workable = workableModule.default;
   const { parseWorkableMarkdown, parseWorkableWidget } = workableModule;
 
-  // detect() — auto-detection from careers_url
   if (workable.id === 'workable') pass('workable.id is "workable"');
   else fail(`workable.id is ${JSON.stringify(workable.id)}`);
 
@@ -25,7 +23,6 @@ try {
   if (miss === null) pass('workable.detect() returns null for non-workable URLs');
   else fail(`workable.detect() should return null, got ${JSON.stringify(miss)}`);
 
-  // parse() — markdown table
   const sampleMd = [
     '# AcmeWidgets — All Open Positions',
     '',
@@ -57,14 +54,12 @@ try {
     fail(`parseWorkableMarkdown should strip .md; got url=${JSON.stringify(jobs[0]?.url)}`);
   }
 
-  // Robustness
   if (parseWorkableMarkdown('', 'X').length === 0) pass('empty input → empty result');
   else fail('empty input should yield empty result');
 
   if (parseWorkableMarkdown(null, 'X').length === 0) pass('null input → empty result (no crash)');
   else fail('null input should yield empty result without crashing');
 
-  // -- widget API (primary path) ------------------------------------------
   const widgetPayload = {
     name: 'AcmeWidgets',
     jobs: [
@@ -82,9 +77,7 @@ try {
         telecommuting: true,
         published_on: '2026-03-25',
       },
-      // dropped: off-domain permalink
       { title: 'Evil Role', shortlink: 'https://evil.example/j/X', url: 'https://evil.example/j/X' },
-      // dropped: no title
       { title: '   ', shortlink: 'https://apply.workable.com/j/NOPE' },
     ],
   };
@@ -114,15 +107,8 @@ try {
     fail('parseWorkableWidget should return [] for null and {} payloads');
   }
 
-  // -- multi-country fan-out ----------------------------------------------
-  // Real shape, captured live 2026-08-21 from
-  //   apply.workable.com/api/v1/widget/accounts/digitalgenius?details=true
-  // A multi-country posting comes back as ONE ENTRY PER LOCATION, all sharing
-  // the same shortlink and differing only in city/state/country. Keeping just
-  // the first recorded "Implementation Engineer" as London/United Kingdom and
-  // dropped its three EU alternatives, so a UK block rule threw the posting
-  // away. Note the payload interleaves two fanned-out postings — the parser
-  // must key on the URL, not on adjacency.
+  // Workable sends one entry per location, all with one shortlink (apply.workable.com/api/v1/widget).
+  // Two postings are interleaved here, so the reader must group by URL, not by position.
   const fanOutPayload = {
     name: 'DigitalGenius',
     jobs: [
@@ -201,7 +187,6 @@ try {
     fail(`fanned-out location was ${JSON.stringify(implRole?.location)}, expected all four countries joined`);
   }
 
-  // The interleaved second posting must not absorb the first one's locations.
   const solutionsRole = fanOutJobs.find(j => j.title === 'Solutions Engineer');
   if (solutionsRole?.location === 'Romania · Portugal · Remote') {
     pass('parseWorkableWidget keeps interleaved fan-outs separate (keyed on URL, not adjacency)');
@@ -209,7 +194,6 @@ try {
     fail(`interleaved fan-out location was ${JSON.stringify(solutionsRole?.location)}, expected "Romania · Portugal · Remote"`);
   }
 
-  // Everything except location still comes from the first entry.
   if (implRole?.postedAt === Date.parse('2026-06-30')
       && implRole?.url === 'https://apply.workable.com/j/801183DB79'
       && (implRole?.description || '').includes('Deploy the platform')) {
@@ -218,7 +202,6 @@ try {
     fail(`merged job carried unexpected fields: ${JSON.stringify(implRole)}`);
   }
 
-  // Siblings with no location of their own add nothing, and a repeat collapses.
   const noisyFanOut = parseWorkableWidget({
     jobs: [
       { title: 'Ops Lead', shortlink: 'https://apply.workable.com/j/N1', country: 'Spain' },
@@ -233,10 +216,7 @@ try {
     fail(`noisy fan-out produced ${JSON.stringify(noisyFanOut.map(j => j.location))}, expected ["Spain · Italy"]`);
   }
 
-  // telecommuting is a per-job flag. A city-filled role used to keep only
-  // "Bend, United States", and a state with no city collapsed to the country.
-  // Hybrid is not this flag: telecommuting false stays city-only. A sibling
-  // that already contributed "Remote" must not be doubled.
+  // telecommuting is a flag on each job, and "Remote" must not appear twice.
   const placeFlags = parseWorkableWidget({
     jobs: [
       { title: 'Field Coordinator', shortlink: 'https://apply.workable.com/j/B1', city: 'Bend', state: 'Oregon', country: 'United States', telecommuting: true },
@@ -265,8 +245,7 @@ try {
     fail(`telecommuting locations = ${JSON.stringify(byTitle)}`);
   }
 
-  // The point of the fix: ask the real consumer, not a reimplementation of it.
-  // This is the config shape that parked the posting — UK blocked, EU allowed.
+  // Ask the real location filter.
   const { buildLocationFilter } = await import(pathToFileURL(join(ROOT, 'engine/scan.mjs')).href);
   const euFilter = buildLocationFilter({
     always_allow: ['Romania', 'Poland', 'Croatia'],
@@ -280,7 +259,6 @@ try {
     fail(`location_filter verdicts unexpected: pre-fix ${euFilter(beforeFix)}, merged ${euFilter(implRole?.location)}`);
   }
 
-  // fetch() prefers the widget API and never touches the markdown feed when it works.
   let apiCallHeaders = null;
   const apiJobs = await workable.fetch(
     { name: 'Smoke', careers_url: 'https://apply.workable.com/acme-widgets' },
@@ -307,7 +285,6 @@ try {
     fail(`unexpected headers on widget API call: ${JSON.stringify(apiCallHeaders)}`);
   }
 
-  // fetch() falls back to the markdown feed when the API fails with a non-retryable error.
   let feedCallHeaders = null;
   const fallbackJobs = await workable.fetch(
     { name: 'Smoke', careers_url: 'https://apply.workable.com/acme-widgets' },
@@ -356,7 +333,6 @@ try {
     else fail(`workable ${status}: status=${err?.status} after ${asked} request(s)`);
   }
 
-  // Serialization: two concurrent fetch() calls never overlap in-flight.
   let inFlight = 0;
   let overlapped = false;
   const makeSlowCtx = () => ({
@@ -378,7 +354,6 @@ try {
   if (!overlapped) pass('workable.fetch() serializes concurrent requests process-wide');
   else fail('two concurrent workable.fetch() calls overlapped in-flight');
 
-  // fetch() rejects an unresolvable careers_url (no apply.workable.com match in URL).
   let rejected = false;
   try {
     await workable.fetch(
@@ -399,15 +374,13 @@ try {
   if (rejected) pass('workable.fetch() rejects unresolvable careers_url before fetch');
   else fail('workable.fetch() should throw cannot-derive-feed-URL for non-Workable URLs');
 
-  // SSRF: malicious URL with apply.workable.com in the PATH (not hostname) must not be detected as Workable.
-  // With strict URL parsing, the hostname `evil.example` fails the check and detect() returns null.
+  // apply.workable.com in the path, not the host.
   if (workable.detect({ name: 'Spoof', careers_url: 'https://evil.example/apply.workable.com/slug' }) === null) {
     pass('workable.detect() rejects path-spoofed URLs (apply.workable.com in path, not hostname)');
   } else {
     fail('workable.detect() must NOT misdetect URLs that contain apply.workable.com in the path');
   }
 
-  // careers_url with non-string value (e.g. YAML mistake passing a number) → detect() returns null without crashing
   if (workable.detect({ name: 'X', careers_url: 42 }) === null) {
     pass('workable.detect() returns null for non-string careers_url (42)');
   } else {
@@ -430,7 +403,6 @@ try {
     fail(`stray-pipe row not handled correctly: ${JSON.stringify(strayJobs)}`);
   }
 
-  // Off-domain [View] link is dropped (URL validation)
   const offDomainMd = [
     '| Title | Department | Location | Type | Salary | Posted | Details |',
     '|---|---|---|---|---|---|---|',
@@ -445,9 +417,7 @@ try {
     fail(`expected only "Good Role" through, got ${JSON.stringify(filteredJobs.map(j => j.title))}`);
   }
 
-  // listingIdentity: the widget payload's shortcode becomes the strong
-  // ATS-native identity. It is read from the payload, never from the URL, and
-  // it sits on the posting after location rows have been merged by URL.
+  // The identity comes from the payload's shortcode, never from the URL.
   {
     const { workableListingIdentity } = workableModule;
     const { isOfferSeen, markOfferSeen, listingIdentityToken, seenJobKey } = await import(pathToFileURL(join(ROOT, 'engine/scan.mjs')).href);
@@ -463,9 +433,7 @@ try {
       { name: 'Acme', careers_url: 'https://apply.workable.com/acme-widgets' },
       widgetCtx([{
         title: 'Staff Engineer',
-        // The shortcode and the URL token differ on purpose: posting_id must
-        // be the payload field, and board_slug the resolved account, not a
-        // slug or id parsed out of either URL.
+        // The shortcode differs from the URL token on purpose.
         shortcode: '801183DB79',
         shortlink: 'https://apply.workable.com/j/URLTOKEN',
         url: 'https://apply.workable.com/other-co/jobs/view/URLTOKEN',
@@ -501,8 +469,7 @@ try {
       fail(`parsed identity = ${JSON.stringify(parsedIdentity)}`);
     }
 
-    // The same posting reached at the markdown view URL (or any other URL)
-    // is one listing. URL dedup cannot join these; only the shortcode can.
+    // The same posting at another URL: only the shortcode can join them.
     const viewPage = { ...row, url: 'https://apply.workable.com/acme-widgets/jobs/view/801183DB79' };
     const seen = new Set();
     if (seenJobKey(row.url) === seenJobKey(viewPage.url)) {
@@ -516,8 +483,6 @@ try {
       }
     }
 
-    // The same shortcode on another account is a different listing. The URLs
-    // differ too, so a pass here is the board_slug and not URL dedup.
     const [otherBoard] = await workable.fetch(
       { name: 'Other', careers_url: 'https://apply.workable.com/other-co' },
       widgetCtx([{
@@ -571,8 +536,7 @@ try {
       fail(`markdown row = ${JSON.stringify(jobs[0])}`);
     }
 
-    // Fan-out: one posting per location, merged by URL. Identity is on that
-    // one merged posting, and the locations are still all there.
+    // Identity is on the merged posting.
     const merged = parseWorkableWidget(fanOutPayload, 'DigitalGenius', 'digitalgenius');
     const impl = merged.find(j => j.title === 'Implementation Engineer');
     const solutions = merged.find(j => j.title === 'Solutions Engineer');
@@ -589,8 +553,7 @@ try {
       fail(`merged identities = ${JSON.stringify(merged.map(j => ({ title: j.title, location: j.location, listingIdentity: j.listingIdentity })))}`);
     }
 
-    // Callers that omit the slug (the existing fan-out assertions above, the
-    // public XML feed) keep today's shape: a merged row, no identity.
+    // Without a slug: a merged row and no identity.
     if (implRole && !('listingIdentity' in implRole)) {
       pass('parseWorkableWidget without a board slug still merges and leaves listingIdentity off');
     } else {
@@ -618,9 +581,7 @@ try {
     }
   }
 
-  // Share links (/j/<shortcode>) carry no account slug, and Workable API URLs
-  // (/api/v1/widget/accounts/<slug>, /api/v3/accounts/<slug>/jobs) carry the
-  // slug after /accounts/ rather than in segment 0; entry.api takes precedence.
+  // Share links carry no account slug, and API URLs carry it after /accounts/. entry.api comes first.
   {
     const { resolveWorkableSlug } = workableModule;
     const shareInputs = [

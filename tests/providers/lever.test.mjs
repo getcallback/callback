@@ -1,10 +1,4 @@
-// tests/providers/lever.test.mjs — direct provider-contract tests.
-// Covers the id/detect/fetch contract scan.mjs calls: hostname-anchored
-// detection for both jobs.lever.co and jobs.eu.lever.co, normalization from
-// the v0 postings shape (including the free description text), and malformed-input tolerance.
-// (Indirect coverage elsewhere: tests/providers/ats-ssrf-hardening.test.mjs
-// asserts the redirect:'error' guard per instance; liveness tests cover URL
-// resolution. This file tests the provider module contract itself.)
+// tests/providers/lever.test.mjs: the Lever provider's contract.
 import { pass, fail, ROOT } from '../helpers.mjs';
 import { join } from 'path';
 import { pathToFileURL } from 'url';
@@ -18,7 +12,6 @@ try {
   if (lever.id === 'lever') pass('lever.id is "lever"');
   else fail(`lever.id is ${JSON.stringify(lever.id)}`);
 
-  // detect() — positive cases, both instances.
   const hit = lever.detect({ name: 'Acme', careers_url: 'https://jobs.lever.co/acme' });
   if (hit && hit.url === 'https://api.lever.co/v0/postings/acme') {
     pass('lever.detect() resolves jobs.lever.co/<slug> → api.lever.co postings endpoint');
@@ -33,7 +26,6 @@ try {
     fail(`lever.detect(eu) returned ${JSON.stringify(hitEu)}`);
   }
 
-  // detect() — negative / spoof / degenerate cases.
   if (lever.detect({ name: 'X', careers_url: 'https://example.com/careers' }) === null) {
     pass('lever.detect() returns null for a non-lever careers_url');
   } else {
@@ -66,10 +58,7 @@ try {
     fail('lever.detect() should treat non-string careers_url as missing');
   }
 
-  // detect() — api: takes precedence over careers_url and is used verbatim
-  // when its host is on the allowlist. Lets an entry keep a human-facing
-  // corporate careers_url (e.g. https://www.coalfire.com/careers) while
-  // pinning the Lever board explicitly.
+  // api: wins over careers_url, so an entry can keep its own careers page.
   const hitApi = lever.detect({
     name: 'Pinned',
     careers_url: 'https://www.coalfire.com/careers',
@@ -81,7 +70,6 @@ try {
     fail(`lever.detect(api-pinned) returned ${JSON.stringify(hitApi)}`);
   }
 
-  // detect() — api: on the EU host is also allowlisted.
   const hitApiEu = lever.detect({ name: 'PinnedEu', api: 'https://api.eu.lever.co/v0/postings/euco' });
   if (hitApiEu && hitApiEu.url === 'https://api.eu.lever.co/v0/postings/euco') {
     pass('lever.detect() honors an allowlisted api: on the EU host');
@@ -89,29 +77,24 @@ try {
     fail(`lever.detect(api-pinned-eu) returned ${JSON.stringify(hitApiEu)}`);
   }
 
-  // detect() — api: with an untrusted host must NOT be claimed (SSRF guard).
   if (lever.detect({ name: 'Evil', api: 'https://evil.example/v0/postings/acme' }) === null) {
     pass('lever.detect() returns null for an api: on an untrusted host');
   } else {
     fail('lever.detect() must reject an untrusted api: host');
   }
 
-  // detect() — api: must be HTTPS.
   if (lever.detect({ name: 'Insecure', api: 'http://api.lever.co/v0/postings/acme' }) === null) {
     pass('lever.detect() returns null for a non-HTTPS api:');
   } else {
     fail('lever.detect() must reject an http:// api:');
   }
 
-  // detect() — malformed api: URL → null, not a crash.
   if (lever.detect({ name: 'Broken', api: 'not a url' }) === null) {
     pass('lever.detect() returns null for a malformed api: URL');
   } else {
     fail('lever.detect() must reject a malformed api: URL');
   }
 
-  // fetch() — request URL, SSRF guard, and normalization from the real v0
-  // postings shape: [{ text, hostedUrl, categories: {location}, descriptionPlain, createdAt }].
   const sample = [
     {
       id: 'lever-posting-1111',
@@ -122,15 +105,12 @@ try {
       createdAt: 1751328000000,
     },
     {
-      // no text/hostedUrl → '' ; no categories → location '' ;
-      // descriptionPlain non-string → '' ; createdAt non-number → undefined
       descriptionPlain: { html: true },
       createdAt: '2026-07-01',
     },
     {},                                                                   // fully empty posting object
     {
-      // multi-location posting: `location` carries only the primary city,
-      // `allLocations` carries the full set. Both must survive into location.
+      // `allLocations` must survive beside the primary city.
       text: 'Technical Lead - Java',
       hostedUrl: 'https://jobs.lever.co/acme/2222-technical-lead-java',
       categories: {
@@ -139,8 +119,7 @@ try {
       },
     },
     {
-      // allLocations junk: non-strings, blanks, and a case-variant dupe of the
-      // primary must all be dropped without losing the real extra location.
+      // Junk and a second spelling of the primary are dropped.
       text: 'Cloud Architect',
       hostedUrl: 'https://jobs.lever.co/acme/3333-cloud-architect',
       categories: {
@@ -149,13 +128,11 @@ try {
       },
     },
     {
-      // allLocations present but location absent → still resolves.
       text: 'DevOps Engineer',
       hostedUrl: 'https://jobs.lever.co/acme/4444-devops',
       categories: { allLocations: ['Montevideo'] },
     },
     {
-      // allLocations not an array → ignored, primary preserved.
       text: 'Security Engineer',
       hostedUrl: 'https://jobs.lever.co/acme/5555-security',
       categories: { location: 'Lisbon', allLocations: 'Lisbon' },
@@ -175,8 +152,7 @@ try {
     fail(`lever.fetch() url=${JSON.stringify(capturedUrl)} opts=${JSON.stringify(capturedOpts)}`);
   }
 
-  // A board-wide feed with inlined descriptions: a large board (jobgether,
-  // 42.8 MB) outgrows the 10s _http.mjs default.
+  // A large board outgrows the default 10s timeout.
   if (capturedOpts?.timeoutMs === 30_000) {
     pass('lever.fetch() passes the 30s Lever feed timeout, not the 10s default');
   } else {
@@ -208,9 +184,7 @@ try {
     pass('lever.fetch() maps an empty posting object to empty-string fields without crashing');
   else fail(`lever.fetch() row 2 = ${JSON.stringify(fetched[2])}`);
 
-  // description = intro + labeled lists + pay section + additional, in page order. The
-  // content filters only see what lands here, and on a real board the
-  // requirements in `lists` are most of the posting.
+  // The content filters see only this, and the requirements are often in `lists`.
   const full = leverModule.leverDescription({
     descriptionPlain: 'Build the vaults.',
     lists: [
@@ -226,15 +200,13 @@ try {
     pass('leverDescription appends the labeled lists and additionalPlain after the intro, in page order');
   else fail(`leverDescription => ${JSON.stringify(full)}`);
 
-  // Lever leaves descriptionPlain empty on some boards while description holds
-  // the HTML; an empty intro would let every posting pass a positive content gate.
+  // Some boards leave descriptionPlain empty beside an HTML description.
   const htmlOnly = leverModule.leverDescription({ descriptionPlain: '', description: '<div><b>On-chain</b> lending &amp; vaults</div>' });
   if (htmlOnly === 'On-chain lending & vaults')
     pass('leverDescription falls back to the description HTML when descriptionPlain is empty');
   else fail(`leverDescription html fallback => ${JSON.stringify(htmlOnly)}`);
 
-  // The pay section is free text, and some boards put the requirements in it,
-  // so the content filters have to see it. Page order: lists, pay, additional.
+  // Some boards put the requirements in the pay section.
   const withPay = leverModule.leverDescription({
     descriptionPlain: 'Intro.',
     lists: [{ text: 'Tasks', content: '<li>Write tests</li>' }],
@@ -259,10 +231,7 @@ try {
     pass('lever.fetch() puts the full posting text in description');
   else fail(`lever.fetch() description => ${JSON.stringify(viaFetch?.description)}`);
 
-  // categories.allLocations — the multi-location fix. Lever puts a single
-  // primary city in `location`; reading only that hides every other eligible
-  // location from scan.mjs's location_filter (a Barcelona+Montevideo req looks
-  // Barcelona-only, so a Montevideo-based filter silently drops it).
+  // Reading only `location` would hide the other eligible cities.
   if (fetched[3]?.location === 'Barcelona; Madrid; Montevideo (Hybrid)')
     pass('lever.fetch() folds categories.allLocations into location (multi-location postings stay visible to location_filter)');
   else fail(`lever.fetch() row 3 location = ${JSON.stringify(fetched[3]?.location)}`);
@@ -279,9 +248,7 @@ try {
     pass('lever.fetch() ignores a non-array allLocations and preserves the primary location');
   else fail(`lever.fetch() row 6 location = ${JSON.stringify(fetched[6]?.location)}`);
 
-  // Empty vs broken (ADDING_A_PROVIDER.md "Defensive parsing"): a bare
-  // [] is an empty board. Any other body throws on the single-response path,
-  // naming the keys (or the type) it got, as the paged path already does.
+  // A bare [] is an empty board; any other body throws (ADDING_A_PROVIDER.md, "Defensive parsing").
   const leverEntry = { name: 'Acme', careers_url: 'https://jobs.lever.co/acme' };
   const leverEmpty = await lever.fetch(leverEntry, { fetchJson: async () => [] });
   if (Array.isArray(leverEmpty) && leverEmpty.length === 0) pass('lever.fetch() returns [] for an empty postings array');
@@ -308,7 +275,6 @@ try {
   }
   if (leverBrokenOk) pass('lever.fetch() throws, naming what it got, for a body that is not an array of postings');
 
-  // fetch() — a pinned api: is used verbatim, bypassing careers_url parsing entirely.
   let pinnedUrl = null;
   await lever.fetch(
     { name: 'Coalfire', careers_url: 'https://www.coalfire.com/careers', api: 'https://api.lever.co/v0/postings/coalfire' },
@@ -320,7 +286,6 @@ try {
     fail(`lever.fetch() pinned api: requested ${JSON.stringify(pinnedUrl)}`);
   }
 
-  // fetch() — an untrusted api: host throws before any request (SSRF guard).
   let evilFetchCalled = false;
   try {
     await lever.fetch(
@@ -336,7 +301,6 @@ try {
     }
   }
 
-  // Underivable entry → typed error before any request.
   try {
     await lever.fetch(
       { name: 'NoBoard', careers_url: 'https://example.com/careers' },
@@ -351,10 +315,7 @@ try {
     }
   }
 
-  // workplaceType is a top-level flag. categories.location is the city only,
-  // so a remote London posting looks onsite to a location filter that allows
-  // "Remote". Hybrid and onsite stay city-only. A location that already says
-  // remote is not doubled.
+  // categories.location is only the city, so workplaceType must add "Remote", once.
   const remoteRows = await lever.fetch(
     { name: 'Acme', careers_url: 'https://jobs.lever.co/acme' },
     { fetchJson: async () => [
@@ -382,8 +343,6 @@ try {
     fail(`lever.fetch() workplaceType locations = ${JSON.stringify(workplaceLocs)}`);
   }
 
-  // workplaceType: dedicated field mapped to 'remote' | 'hybrid' | 'onsite'.
-  // Case/whitespace trimmed and folded, 'on-site' mapped to 'onsite'. Blank/unspecified/unknown omitted.
   const leverWtJobs = await lever.fetch(
     { name: 'Acme', careers_url: 'https://jobs.lever.co/acme' },
     {
@@ -416,11 +375,7 @@ try {
     fail(`lever.fetch() workplaceType = ${JSON.stringify(leverWtJobs.map(j => [j.title, j.workplaceType]))}`);
   }
 
-  // salaryRange — Lever's public postings API documents an optional
-  // salaryRange ({ currency, interval, min, max }) on each posting. It maps
-  // to Job.salary annualized, the way parseCompensation() in ashby.mjs does:
-  // only a real number counts, an unrecognised interval leaves salary off
-  // rather than guessing, and no extra request is made.
+  // salaryRange is annualized; an unknown interval leaves salary off.
   const salaryRows = await lever.fetch(
     { name: 'Acme', careers_url: 'https://jobs.lever.co/acme' },
     { fetchJson: async () => [
@@ -474,18 +429,14 @@ try {
     fail(`lever.fetch() currency/inverted salaries = ${JSON.stringify([salaryRows[9]?.salary, salaryRows[10]?.salary])}`);
   }
 
-  // An interval naming an inherited Object property ('constructor',
-  // 'toString') resolves to a truthy non-number on a plain lookup, which
-  // would annualize to NaN in Job.salary. The lookup must only accept own
-  // properties of the multiplier table.
+  // An interval such as 'constructor' must not be found on the multiplier table.
   if (salaryRows[11]?.salary === undefined && salaryRows[12]?.salary === undefined) {
     pass('lever.fetch() leaves salary off for an interval naming an inherited Object property');
   } else {
     fail(`lever.fetch() inherited-name salaries = ${JSON.stringify([salaryRows[11]?.salary, salaryRows[12]?.salary])}`);
   }
 
-  // A { min: 0, max: 0 } salaryRange is a placeholder seen on public Lever
-  // boards (62 postings in a 576-board sample, 2026-11-24). A 0 floor under a real maximum is a real range and stays.
+  // { min: 0, max: 0 } is a placeholder. A 0 minimum under a real maximum stays.
   const zeroRows = await lever.fetch(
     { name: 'Acme', careers_url: 'https://jobs.lever.co/acme' },
     { fetchJson: async () => [
@@ -505,7 +456,6 @@ try {
     fail(`lever.fetch() up-to salary = ${JSON.stringify(zeroRows[2]?.salary)}`);
   }
 
-  // locations and country
   const locRows = await lever.fetch(
     { name: 'Acme', careers_url: 'https://jobs.lever.co/acme' },
     {
@@ -555,7 +505,6 @@ try {
     fail(`lever.fetch() London remote = location: ${JSON.stringify(locRows[5]?.location)}, locations: ${JSON.stringify(locRows[5]?.locations)}`);
   }
 
-  // One empty row in the answer does not cost the rest of the board.
   const holed = await lever.fetch(
     { name: 'Larkspur', careers_url: 'https://jobs.lever.co/larkspur' },
     { fetchJson: async () => [null, { text: 'Baker', hostedUrl: 'https://jobs.lever.co/larkspur/1' }] },

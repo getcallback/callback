@@ -1,16 +1,5 @@
-// tests/h1b-sponsor.test.mjs: contracts for the H-1B sponsor lookup
-// (classifyTier branches, cache round-trip/expiry, the local
-// index, and the check.mjs CLI JSON envelope).
-//
-// The CLI contract is driven against a fixture index this file builds: no
-// network, no dependence on what the machine happens to have installed.
-//
-// Every spawn of check.mjs sets H1B_INDEX_PATH explicitly, at the fixture or
-// at a path with nothing in it. A developer with a real index installed must
-// get the same result as CI, and no test may read the repo's own index.
-//
-// All of these files ship, so a missing one is a real failure, not
-// a skip.
+// tests/h1b-sponsor.test.mjs: the H-1B sponsor lookup, on a fixture index built here.
+// Every spawn of check.mjs sets H1B_INDEX_PATH, so an index installed on the machine changes nothing.
 import { pass, fail, warn, run, NODE, ROOT } from './helpers.mjs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -30,16 +19,8 @@ const API_PATH = join(H1B_DIR, 'api.mjs');
 const INDEX_PATH = join(H1B_DIR, 'index.mjs');
 const CHECK_PATH = join(H1B_DIR, 'check.mjs');
 const INSTALL_PATH = join(H1B_DIR, 'install.mjs');
-// ---------- fixture index ----------
-// The shipped index is one gzipped NDJSON record per employer, sorted by name,
-// with the publisher's short field names. These fixtures use the same shape so
-// the tests exercise the real reader rather than a parallel format.
-//
-// `filed` is what the employer filed and `cert` is how much of it came back
-// certified: two fields, because the tier counts the first and the report
-// prints both. They replaced one `lca` field that carried the certified count
-// under the filing count's name, which reported an employer that filed and had
-// nothing certified as tier `none`.
+// The shape of the shipped index: one gzipped NDJSON record per employer, sorted by name.
+// `filed` is what the employer filed (the tier counts it), `cert` how much was certified.
 const YEAR = new Date().getUTCFullYear();
 const FIXTURE_RECORDS = [
   { k: '900000001', n: 'Fixture Strong Corp', fy: 2019, ly: YEAR, filed: 5000, cert: 4800, pwd: 200, perm: 150, gc: true, sv: false, sh: 0.05, ns: 12 },
@@ -60,7 +41,6 @@ async function writeFixtureIndex(file, records = FIXTURE_RECORDS, extraLines = [
 // passes for H1B_INDEX_PATH.
 const NO_INDEX = join(tmpdir(), `h1b-no-index-${randomUUID()}`, 'index.ndjson.gz');
 
-// ---------- lib/tier.mjs: classifyTier ----------
 if (!existsSync(TIER_PATH)) {
   fail('tier.mjs missing: the repository ships it');
 } else {
@@ -70,7 +50,7 @@ if (!existsSync(TIER_PATH)) {
 
     const cases = [
       { label: 'null → "unknown"', profile: null, accept: ['unknown'] },
-      // Empty object has no filings at all, so it lands on the zero-total rule.
+      // No filings at all lands on the zero-total rule.
       { label: 'empty object → "none"', profile: {}, accept: ['none'] },
       {
         label: 'staffing_shop.value:true → "staffing-shop"',
@@ -98,36 +78,31 @@ if (!existsSync(TIER_PATH)) {
         accept: ['moderate'],
       },
       {
-        // An LCA-active employer with zero GC filings must classify as
-        // moderate, not fall through to "none" because n_pwd + n_perm === 0.
+        // LCA filings with no green card filings must not fall to "none".
         label: 'LCA-only (n_lca=500, no GC) + recent + low share → "moderate"',
         profile: { does_gc: false, n_lca: 500, n_pwd: 0, n_perm: 0, last_year: currentYear, red_flags: { staffing_shop: { value: false, share: 0.1 } } },
         accept: ['moderate'],
       },
       {
-        // No last_year at all: recency cannot be established, so neither the
-        // strong nor the moderate branch can fire and it falls through to weak.
+        // No last_year: recency is unknown, so neither strong nor moderate can fire.
         label: 'high volume + does_gc but no last_year → "weak"',
         profile: { n_lca: 500, n_pwd: 10, n_perm: 5, does_gc: true },
         accept: ['weak'],
       },
       {
-        // currentYear - 3 sits in the gap between the stale bound (< year - 3)
-        // and the recent bound (>= year - 2): not stale, but not recent either.
+        // Between the stale bound and the recent bound: neither.
         label: 'high volume + does_gc + last_year = currentYear - 3 → "weak"',
         profile: { n_lca: 500, n_pwd: 10, n_perm: 5, does_gc: true, last_year: currentYear - 3 },
         accept: ['weak'],
       },
       {
-        // A staffing share between 0.2 and 0.5 blocks strong but still clears
-        // the moderate bar, even with GC evidence present.
+        // A staffing share of 0.2 to 0.5 blocks strong, not moderate.
         label: 'does_gc + recent + staffing share 0.35 → "moderate"',
         profile: { does_gc: true, n_lca: 500, n_pwd: 10, n_perm: 5, last_year: currentYear, red_flags: { staffing_shop: { value: false, share: 0.35 } } },
         accept: ['moderate'],
       },
       {
-        // The recency window is bounded above: a last_year far in the future is
-        // API drift, not a recent filing record, so it cannot mint strong.
+        // A year far in the future is a fault in the data, not a recent filing.
         label: 'does_gc + last_year = currentYear + 50 → "weak"',
         profile: { does_gc: true, n_lca: 500, n_pwd: 10, n_perm: 5, last_year: currentYear + 50, red_flags: { staffing_shop: { value: false, share: 0.05 } } },
         accept: ['weak'],
@@ -150,7 +125,6 @@ if (!existsSync(TIER_PATH)) {
   }
 }
 
-// ---------- lib/cache.mjs: cacheKey, readCache, writeCache ----------
 if (!existsSync(CACHE_PATH)) {
   fail('cache.mjs missing: the repository ships it');
 } else {
@@ -158,7 +132,6 @@ if (!existsSync(CACHE_PATH)) {
   try {
     const { cacheKey, readCache, writeCache } = await import(pathToFileURL(CACHE_PATH).href);
 
-    // cacheKey: filesystem-safe slug.
     const slug = cacheKey('Microsoft Corp');
     if (typeof slug === 'string' && /^[a-z0-9-]+$/.test(slug)) {
       pass(`cacheKey("Microsoft Corp") is a filesystem-safe slug ("${slug}")`);
@@ -166,7 +139,6 @@ if (!existsSync(CACHE_PATH)) {
       fail(`cacheKey("Microsoft Corp") = ${JSON.stringify(slug)}`);
     }
 
-    // cacheKey(''): accept any non-empty safe fallback.
     const emptySlug = cacheKey('');
     if (typeof emptySlug === 'string' && emptySlug.length > 0 && /^[a-z0-9-]+$/.test(emptySlug)) {
       pass(`cacheKey("") returns non-empty safe fallback ("${emptySlug}")`);
@@ -174,7 +146,6 @@ if (!existsSync(CACHE_PATH)) {
       fail(`cacheKey("") = ${JSON.stringify(emptySlug)}`);
     }
 
-    // Round-trip write + read.
     await writeCache('TestCo', { hello: 'world' }, { cacheDir: tmpCacheDir });
     const roundTrip = await readCache('TestCo', { cacheDir: tmpCacheDir });
     if (roundTrip && roundTrip.data && roundTrip.data.hello === 'world') {
@@ -183,7 +154,7 @@ if (!existsSync(CACHE_PATH)) {
       fail(`round-trip readCache = ${JSON.stringify(roundTrip)}`);
     }
 
-    // Expired positive entry: rewrite with an ancient fetchedAt, force TTL=1d.
+    // Expired entry: an old fetchedAt, TTL of 1 day.
     const expiredKey = cacheKey('TestCo');
     const expiredFile = join(tmpCacheDir, `${expiredKey}.json`);
     await writeFile(
@@ -195,9 +166,7 @@ if (!existsSync(CACHE_PATH)) {
     if (expired === null) pass('readCache returns null for a past-TTL positive entry');
     else fail(`expired readCache = ${JSON.stringify(expired)}`);
 
-    // Negative TTL is a separate knob: write a negative entry with a stale
-    // fetchedAt, then confirm ttlDays alone (huge) does NOT keep it alive when
-    // negativeTtlDays is tight.
+    // Negative entries have their own TTL: a huge ttlDays must not keep this one alive.
     await writeCache('NegCo', { not: 'found' }, { cacheDir: tmpCacheDir, negative: true });
     const negFile = join(tmpCacheDir, `${cacheKey('NegCo')}.json`);
     const negRaw = JSON.parse(await readFile(negFile, 'utf8'));
@@ -208,7 +177,6 @@ if (!existsSync(CACHE_PATH)) {
     if (negExpired === null) pass('readCache honors negativeTtlDays separately from ttlDays');
     else fail(`negative readCache = ${JSON.stringify(negExpired)}`);
 
-    // Missing cache directory: a cold start must return null, not throw.
     const missingDir = join(tmpdir(), `h1b-cache-missing-${randomUUID()}`);
     let missing;
     try {
@@ -251,15 +219,13 @@ if (!existsSync(CACHE_PATH)) {
   }
 }
 
-// ---------- cache fetchedAt pass-through ----------
 {
   const { mkdtemp: mkdtempTs } = await import('node:fs/promises');
   const { tmpdir: tmpdirTs } = await import('node:os');
   const { join: joinTs } = await import('node:path');
   const cacheTs = await import(new URL('../engine/lib/h1b/cache.mjs', import.meta.url).href);
   const dirTs = await mkdtempTs(joinTs(tmpdirTs(), 'h1b-ts-'));
-  // A minute in the past: old enough to prove no fresh stamp replaced it,
-  // young enough that the 90-day TTL cannot expire it out of the read.
+  // Old enough to show it was not restamped, young enough not to expire.
   const pinned = new Date(Date.now() - 60_000).toISOString();
   await cacheTs.writeCache('ts probe', { hello: 'ts' }, { cacheDir: dirTs, fetchedAt: pinned });
   const backTs = await cacheTs.readCache('ts probe', { cacheDir: dirTs });
@@ -272,8 +238,6 @@ if (!existsSync(CACHE_PATH)) {
   } else fail(`unpinned fetchedAt: ${JSON.stringify(backTs2 && backTs2.fetchedAt)}`);
 }
 
-// ---------- lib/api.mjs: name matching ----------
-// Driven directly with a candidate list.
 if (!existsSync(API_PATH)) {
   fail('api.mjs missing: the repository ships it');
 } else {
@@ -281,19 +245,15 @@ if (!existsSync(API_PATH)) {
     const api = await import(pathToFileURL(API_PATH).href);
 
     const matchCases = [
-      // Legal-suffix canonicalization, both directions: neither pair is an
-      // exact normalized match, so each one lands on plausibleMatch.
+      // Neither pair is an exact match, so both land on plausibleMatch.
       { query: 'Acme Corp', candidate: 'Acme Corporation', expect: true },
       { query: 'Acme Corporation', candidate: 'Acme Corp', expect: true },
       // Leading "the" on one side, trailing suffix on the other.
       { query: 'The Home Depot', candidate: 'Home Depot Inc', expect: true },
-      // Regression: a token prefix is not a name prefix. Stripping "Inc" must
-      // not turn this into a match.
+      // A token prefix is not a name prefix.
       { query: 'Meta', candidate: 'Metabolic Diagnostics Inc', expect: false },
-      // A name with nothing in common.
       { query: 'Acme', candidate: 'Zebra Logistics Inc', expect: false },
-      // Canonicalize, do not delete: folding the suffix to a token keeps a
-      // one-word query from swallowing a longer, unrelated same-root name.
+      // A suffix is folded, not deleted, so a one-word query does not swallow a longer name.
       { query: 'Apple Inc', candidate: 'Apple Bank For Savings', expect: false },
       { query: 'Infosys Ltd', candidate: 'Infosys BPM Limited', expect: false },
       // Distinct legal forms are distinct entities: llc is not inc, co is not corp.
@@ -301,8 +261,7 @@ if (!existsSync(API_PATH)) {
       { query: 'Delta LLC', candidate: 'Delta Corporation', expect: false },
       // A name that is only "the" plus suffixes must not resolve to anything.
       { query: 'The Company Inc', candidate: 'Google LLC', expect: false },
-      // Dotted or spaced initialisms fold into one token on both sides, so
-      // "I.B.M." reaches IBM Corporation instead of an unrelated small filer.
+      // Dotted or spaced initials fold into one token.
       { query: 'I.B.M.', candidate: 'IBM Corporation', expect: true },
       { query: 'U S Steel', candidate: 'US Steel Corporation', expect: true },
       { query: 'A B C Corp', candidate: 'ABC Corporation', expect: true },
@@ -329,7 +288,6 @@ if (!existsSync(API_PATH)) {
       }
     }
 
-    // A plausible name wins from anywhere in the list.
     const ranked = api.pickBestMatch('Acme Corp', [
       { id: 'noise-1', name: 'Zebra Logistics Inc' },
       { id: 'noise-2', name: 'Metabolic Diagnostics Inc' },
@@ -341,10 +299,7 @@ if (!existsSync(API_PATH)) {
       fail(`pickBestMatch rank independence: ${JSON.stringify(ranked)}`);
     }
 
-    // Rank independence must not cost tier precedence: an exact normalized name
-    // still beats a merely plausible one that came first. resolveEmployer on the
-    // index leans on this: its ranked candidate list can seat a high-volume
-    // plausible name ahead of the exact one, and the exact one must still win.
+    // An exact name still beats a plausible one that came first.
     const exactWins = api.pickBestMatch('Acme Corp', [
       { id: 'plausible-1', name: 'Acme Corporation Holdings' },
       { id: 'exact-1', name: 'ACME CORP.' },
@@ -355,8 +310,7 @@ if (!existsSync(API_PATH)) {
       fail(`pickBestMatch exact precedence: ${JSON.stringify(exactWins)}`);
     }
 
-    // Nothing plausible anywhere in a long list is still no match: position
-    // independence widens where a match may be found, not what counts as one.
+    // Position does not widen what counts as a match.
     const noneMatch = api.pickBestMatch('Meta', [
       { id: 'a', name: 'Metabolic Diagnostics Inc' },
       { id: 'b', name: 'Metallurgy Partners LLC' },
@@ -372,8 +326,6 @@ if (!existsSync(API_PATH)) {
   }
 }
 
-// ---------- lib/index.mjs: the local index ----------
-// Exercised against a fixture index written here.
 if (!existsSync(INDEX_PATH)) {
   fail('index.mjs missing: the repository ships it');
 } else {
@@ -382,8 +334,7 @@ if (!existsSync(INDEX_PATH)) {
   try {
     const idx = await import(pathToFileURL(INDEX_PATH).href);
     const { classifyTier } = await import(pathToFileURL(TIER_PATH).href);
-    // A line that is not JSON at all, to prove one bad record costs one
-    // employer rather than the whole lookup.
+    // A bad line costs one employer, not the whole lookup.
     await writeFixtureIndex(fixture, FIXTURE_RECORDS, ['{not json at all']);
     const opts = { indexPath: fixture };
 
@@ -400,8 +351,6 @@ if (!existsSync(INDEX_PATH)) {
       fail(`resolveEmployer exact: ${JSON.stringify(strong)}`);
     }
 
-    // Records after the malformed line must still be reachable, which is the
-    // point of skipping a bad line rather than failing the scan.
     const staffing = await idx.resolveEmployer('Fixture Staffing LLC', opts);
     if (staffing && staffing.id === '900000002') {
       pass('resolveEmployer: a malformed line is skipped, later records still resolve');
@@ -430,8 +379,7 @@ if (!existsSync(INDEX_PATH)) {
     } else {
       fail(`getEmployerProfile values: ${JSON.stringify(profile)}`);
     }
-    // n_total is the filing count: the share's denominator is `filed`, which is
-    // why the index stopped shipping the same number twice.
+    // The share is out of `filed`, the filing count.
     const shop = profile && profile.red_flags && profile.red_flags.staffing_shop;
     if (shop && shop.value === false && shop.share === 0.05 && shop.n_secondary === 12 && shop.n_total === 5000
         && shop.basis === 'secondary_entity_share') {
@@ -440,9 +388,7 @@ if (!existsSync(INDEX_PATH)) {
       fail(`getEmployerProfile staffing_shop: ${JSON.stringify(shop)}`);
     }
 
-    // A record in the pre-release shape (one `lca` field, no `filed`) is not
-    // readable as the current one: its certified count would land in the field
-    // the tier reads as filings. Skipped like any other malformed line.
+    // An old record shape (one `lca` field) is skipped: its certified count would read as filings.
     const oldShape = join(tmpDir, 'old-shape.ndjson.gz');
     await writeFixtureIndex(oldShape, [], [
       JSON.stringify({ k: '900000004', n: 'Fixture Old Shape Inc', fy: 2019, ly: YEAR, lca: 4800, pwd: 200, perm: 150, gc: true, sv: false, sh: 0, ns: 0, nt: 5000 }),
@@ -455,7 +401,6 @@ if (!existsSync(INDEX_PATH)) {
       fail(`old-shape record: resolved=${JSON.stringify(oldResolved)} profile=${JSON.stringify(oldProfile)}`);
     }
 
-    // An index record reaches classifyTier in a form it can read.
     const tierCases = [
       ['900000001', 'strong'],
       ['900000002', 'staffing-shop'],
@@ -467,7 +412,7 @@ if (!existsSync(INDEX_PATH)) {
       else fail(`classifyTier over index record ${id}: got "${got}", expected "${expected}"`);
     }
 
-    // does_gc is the gc flag, or any GC filing at all: a flag can lag its counts.
+    // does_gc is the gc flag or any green card filing: the flag can lag the counts.
     const gcFixture = join(tmpDir, 'gc-or.ndjson.gz');
     await writeFixtureIndex(gcFixture, [
       { k: '900000009', n: 'Fixture GC Lag Inc', fy: 2019, ly: YEAR, filed: 500, cert: 500, pwd: 3, perm: 0, gc: false, sv: false, sh: 0, ns: 0 },
@@ -487,8 +432,7 @@ if (!existsSync(INDEX_PATH)) {
     if (missId === null) pass('getEmployerProfile: an unknown id returns null rather than an empty profile');
     else fail(`getEmployerProfile unknown id: ${JSON.stringify(missId)}`);
 
-    // The source stamp is the digest, so a rebuilt index is a different source
-    // even at the same path. That is what scopes cached answers to one build.
+    // The source is the digest, so a rebuilt index at the same path does not reuse cached answers.
     const source = await idx.indexSource(fixture);
     if (/^local:h1b-index@sha256-[0-9a-f]{12}$/.test(source)) {
       pass(`indexSource: names the index build by digest (${source})`);
@@ -503,9 +447,7 @@ if (!existsSync(INDEX_PATH)) {
       fail('indexSource: two different indexes produced the same stamp');
     }
 
-    // A file that is not gzip at all has to fail loudly. .pipe() does not
-    // forward errors, so before the source stream was wired to destroy the
-    // gunzip this hung forever instead of throwing.
+    // .pipe() does not forward errors, so a file that is not gzip could hang instead of failing.
     const corrupt = join(tmpDir, 'corrupt.ndjson.gz');
     await writeFile(corrupt, Buffer.from('this is not gzip', 'utf8'));
     let corruptCode = null;
@@ -520,8 +462,7 @@ if (!existsSync(INDEX_PATH)) {
       fail(`corrupt index: code=${corruptCode}`);
     }
 
-    // A blank H1B_INDEX_PATH is a mistyped expansion, and reading the default index
-    // while the user believes they replaced it is the failure worth refusing.
+    // A blank path is a mistyped variable and must not fall back to the default index.
     const savedEnv = process.env.H1B_INDEX_PATH;
     try {
       process.env.H1B_INDEX_PATH = '   ';
@@ -550,16 +491,7 @@ if (!existsSync(INDEX_PATH)) {
   }
 }
 
-// ---------- lib/index.mjs: candidates are ranked by sponsorship evidence ----------
-// The index is stored in NAME order, and taking candidates off it in that order
-// let the alphabet answer: against the
-// real 335,626-record build, "Meta" resolved to a zero-filing "META 4 LLC" over
-// "Meta Platforms, Inc" (38,117 LCAs), and "Google" to "Google Client Services
-// LLC" (2) over "Google LLC" (70,985). A tier of `none` for an employer with
-// 38,117 filings is the confidently wrong answer this check exists to prevent.
-//
-// The fixture reproduces the shape rather than the size: records in name order,
-// the lookalikes ahead of the real entity, real counts.
+// The index is in name order, so candidates are ranked by filings: here the lookalikes come first.
 if (!existsSync(INDEX_PATH)) {
   fail('index.mjs missing: the repository ships it');
 } else {
@@ -570,24 +502,17 @@ if (!existsSync(INDEX_PATH)) {
     const idx = await import(pathToFileURL(INDEX_PATH).href);
     const rec = (k, n, filed, extra = {}) => ({ k, n, fy: 2019, ly: YEAR, filed, cert: filed, pwd: 0, perm: 0, gc: false, sv: false, sh: 0, ns: 0, ...extra });
     await writeFixtureIndex(fixture, [
-      // Name order, which is the order the publisher writes. Every zero- and low-volume lookalike sits ahead of the real one.
+      // Name order, as published: the small lookalikes sit ahead of the real one.
       rec('r-meta-4', 'META 4 LLC', 0),
       rec('r-meta-care', 'Meta Care, Inc.', 2),
       rec('r-meta-platforms', 'Meta Platforms, Inc', 38117),
       rec('r-google-client', 'Google Client Services LLC', 2),
       rec('r-google-inc', 'GOOGLE INC.', 0),
       rec('r-google-llc', 'Google LLC', 70985),
-      // Two records with the SAME normalized name and wildly different volumes,
-      // the small one first. Resolving stopped at the first exact name it saw,
-      // which on the real index took "Amazon.com Services LLC" at 1 LCA over the
-      // 92,132-LCA entity spelled the same way.
+      // The same name twice, the small one first.
       rec('r-amzn-small', 'AMAZON COM SERVICES LLC', 1),
       rec('r-amzn-big', 'Amazon.com Services LLC', 92132),
-      // A green card only employer and a same-named sibling with nothing at
-      // all, the empty one first. 156,616 employers in the shipped build look
-      // like this: no LCA rows, real PWD and PERM filings. Rank on any filing
-      // count alone and both of these score 0, which hands the answer back to
-      // the alphabet; the evidence sum is what separates them.
+      // A green card only employer and an empty one of the same name: only the sum of all filings tells them apart.
       rec('r-willow-shell', 'WILLOW CREEK DENTAL PC', 0),
       rec('r-willow-gc', 'Willow Creek Dental, P.C.', 0, { pwd: 3, perm: 2, gc: true }),
     ]);
@@ -607,9 +532,7 @@ if (!existsSync(INDEX_PATH)) {
       }
     }
 
-    // The specific failure worth naming: a zero-filing shell entity winning
-    // makes the CLI report tier `none`, which reads as "DOL data shows nothing"
-    // for a company with tens of thousands of filings.
+    // An empty shell that wins would report `none` for a large filer.
     const zeroLoser = await idx.resolveEmployer('Meta', opts);
     const zeroProfile = zeroLoser ? await idx.getEmployerProfile(zeroLoser.id, opts) : null;
     if (zeroProfile && zeroProfile.n_lca === 38117) {
@@ -618,10 +541,6 @@ if (!existsSync(INDEX_PATH)) {
       fail(`resolveEmployer zero-filing lookalike: ${JSON.stringify(zeroProfile)}`);
     }
 
-    // Green card evidence is evidence. Both of these file zero LCAs, so a rank
-    // key built on any filing count alone cannot tell them apart and the file's
-    // name order decides, seating the shell first. The sum classifyTier adds up
-    // is what makes the entity with 5 green card filings the answer.
     const gcOnly = await idx.resolveEmployer('Willow Creek Dental PC', opts);
     const gcProfile = gcOnly ? await idx.getEmployerProfile(gcOnly.id, opts) : null;
     if (gcOnly && gcOnly.id === 'r-willow-gc' && gcProfile && gcProfile.n_lca === 0
@@ -631,10 +550,7 @@ if (!existsSync(INDEX_PATH)) {
       fail(`resolveEmployer GC-only rank: ${JSON.stringify(gcOnly)} ${JSON.stringify(gcProfile)}`);
     }
 
-    // The candidate cap is rank-trimmed, not first-N-in-file-order. A one-token
-    // query can be plausible for well over the cap (1,401 employers lead with
-    // "New" in the shipped index), and keeping the first 500 by name would drop
-    // the only one that files.
+    // The candidate cap trims by rank, not by file order.
     const capRecords = [];
     for (let i = 0; i < 1200; i++) capRecords.push(rec(`r-fill-${i}`, `Capco Fill ${String(i).padStart(4, '0')} Inc`, 0));
     capRecords.push(rec('r-capco-real', 'Capco Zulu Inc', 9999));
@@ -652,9 +568,7 @@ if (!existsSync(INDEX_PATH)) {
   }
 }
 
-// ---------- lib/api.mjs readBoundedText: streaming byte ceiling ----------
-// res.text()/res.json() buffer a whole body before any size check can run, so
-// the reader streams and cancels mid-body instead.
+// res.text() buffers the whole body before a size check, so the reader streams and cancels.
 if (!existsSync(API_PATH)) {
   fail('api.mjs missing: the repository ships it');
 } else {
@@ -667,8 +581,7 @@ if (!existsSync(API_PATH)) {
     const res = {
       headers: { get: (h) => headers[String(h).toLowerCase()] ?? null },
       body: {
-        // A real ReadableStream has cancel(); the Content-Length short-circuit
-        // calls it to release a body it will never read.
+        // The Content-Length short cut calls cancel() on a body it never reads.
         cancel: async () => { state.bodyCancelled = true; },
         getReader: () => ({
           read: async () => {
@@ -687,11 +600,7 @@ if (!existsSync(API_PATH)) {
 
   const enc = new TextEncoder();
 
-  // Multibyte characters split across a chunk boundary must survive. Splitting
-  // at a single hand-picked index is not enough: an index that happens to land
-  // between characters leaves both halves independently valid, so the case
-  // would pass even if each chunk were decoded separately. Walk every internal
-  // byte boundary instead, which includes the ones inside a character.
+  // Split at every byte, so some splits fall inside a character.
   const full = 'Nestl\u00e9 S.A. \u65e5\u672c \ud83d\ude80 Corp';
   const allBytes = enc.encode(full);
   let splitFailures = 0;
@@ -706,14 +615,12 @@ if (!existsSync(API_PATH)) {
     fail(`readBoundedText multibyte: ${splitFailures} of ${allBytes.length - 1} boundaries corrupted`);
   }
 
-  // A chunk that cannot report its size must fail closed, not sail past the
-  // ceiling on a NaN total and hand back a truncated body as complete.
+  // A chunk without a size must fail closed, not make the total NaN.
   const nanChunk = streamRes([{ byteLength: undefined }]);
   const nanOut = await readBoundedText(nanChunk.res, 1024);
   if (nanOut.oversized === true) pass('readBoundedText: a chunk with no usable byteLength is refused');
   else fail(`readBoundedText NaN chunk: ${JSON.stringify(nanOut)}`);
 
-  // Over the ceiling: cancels the reader, reports oversized, and stops pulling.
   const big = streamRes([enc.encode('x'.repeat(600)), enc.encode('y'.repeat(600)), enc.encode('z'.repeat(600))]);
   const over = await readBoundedText(big.res, 1000);
   if (over.oversized === true && big.state.cancelled === true && big.state.delivered <= 1200) {
@@ -722,9 +629,7 @@ if (!existsSync(API_PATH)) {
     fail(`readBoundedText oversized: ${JSON.stringify(over)} cancelled=${big.state.cancelled} delivered=${big.state.delivered}`);
   }
 
-  // A Content-Length past the ceiling short-circuits before any read, and
-  // cancels the body it is walking away from. Returning without cancelling
-  // would leave the connection pinned until garbage collection.
+  // A Content-Length over the limit must cancel, or the connection stays open.
   const declared = streamRes([enc.encode('small')], { 'content-length': String(5 * 1024 * 1024) });
   const declaredOut = await readBoundedText(declared.res, 1024);
   if (declaredOut.oversized === true && declared.state.delivered === 0 && declared.state.bodyCancelled === true) {
@@ -739,15 +644,11 @@ if (!existsSync(API_PATH)) {
   if (lyingOut.oversized === true) pass('readBoundedText: streaming enforces the cap when Content-Length lies');
   else fail(`readBoundedText lying content-length: ${JSON.stringify(lyingOut)}`);
 
-  // No body at all (204-style) reads as empty rather than throwing.
   const empty = await readBoundedText({ headers: { get: () => null }, text: async () => '' }, 1024);
   if (empty.text === '') pass('readBoundedText: a body-less response reads as empty');
   else fail(`readBoundedText empty: ${JSON.stringify(empty)}`);
 
-  // The body-less fallback has no stream to count, so it measures the buffered
-  // text in BYTES. Measuring UTF-16 code units instead (what String.length
-  // reports) waves a multibyte body straight past a byte ceiling: these 400
-  // CJK characters are 400 units but 1200 bytes.
+  // Without a stream the limit counts bytes, not String.length: 400 characters here are 1200 bytes.
   const wide = '日'.repeat(400);
   const wideOut = await readBoundedText({ headers: { get: () => null }, text: async () => wide }, 1000);
   if (wideOut.oversized === true) {
@@ -758,14 +659,8 @@ if (!existsSync(API_PATH)) {
 
 }
 
-// ---------- check.mjs: no index sends nothing ----------
-// With no index installed, the CLI must report `unknown`, say how to install
-// the index, and make no request at all.
-//
-// The proof is a poisoned globalThis.fetch that records the attempt to a file
-// before throwing. A marker file rather than an in-process counter because the
-// CLI's error path ends the process itself, discarding whatever a wrapper had
-// buffered but not yet written.
+// With no index, check.mjs says `unknown` and sends nothing. The poisoned fetch writes a file,
+// because the error path ends the process and would lose a counter in memory.
 {
   const tmpDir = join(tmpdir(), `h1b-noindex-${randomUUID()}`);
   const marker = join(tmpDir, 'egress.txt');
@@ -812,14 +707,7 @@ if (!existsSync(API_PATH)) {
   }
 }
 
-// ---------- check.mjs: cached answers are scoped to the index build ----------
-// DOL republishes quarterly
-// and the refresh changes every number an employer has, so an answer from the
-// previous build must not survive into the next one. The stamp is the index
-// digest, which changes on any rebuild.
-//
-// The seeded entry carries a distinctive employer id: getting it back means it was served, and getting the fixture's
-// own id means the index was read again.
+// A cached answer from an older index build must not survive. The seeded employer id tells cache from index.
 if (!existsSync(CHECK_PATH) || !existsSync(INDEX_PATH)) {
   fail('check.mjs or index.mjs missing: the repository ships them');
 } else {
@@ -902,9 +790,6 @@ if (!existsSync(CHECK_PATH) || !existsSync(INDEX_PATH)) {
   }
 }
 
-// ---------- check.mjs: CLI JSON contract ----------
-// Driven against a fixture index. --cache-dir keeps the repo's own cache tree
-// untouched.
 if (!existsSync(CHECK_PATH)) {
   fail('check.mjs missing: the repository ships it');
 } else {
@@ -914,10 +799,7 @@ if (!existsSync(CHECK_PATH)) {
   try {
     await writeFixtureIndex(fixture, [
       ...FIXTURE_RECORDS,
-      // Filed 66, certified none of them. 3,777 employers in the shipped build
-      // are shaped like this, and every one of them reported as tier `none`
-      // while the count came from the certified column: "the DOL data shows
-      // nothing" about an employer with 66 filings on record.
+      // Filed but none certified: the tier must not be `none`.
       { k: '900000005', n: 'Fixture All Denied Inc', fy: 2019, ly: YEAR, filed: 66, cert: 0, pwd: 0, perm: 0, gc: false, sv: false, sh: 0, ns: 0 },
     ]);
 
@@ -963,10 +845,7 @@ if (!existsSync(CHECK_PATH)) {
       fail(`check.mjs envelope: ${found.out.slice(0, 240)}`);
     }
 
-    // The tier comes off what was filed, and the certified count rides along
-    // for the report to print. An employer that filed 66 times and had none of
-    // them certified is not an employer the data shows nothing about, which is
-    // exactly what `none` says and what this used to report.
+    // The tier counts what was filed, not what was certified.
     const denied = await runCli(['Fixture All Denied Inc']);
     let deniedParsed = null;
     try { deniedParsed = JSON.parse(denied.out); } catch { /* asserted below */ }
@@ -981,8 +860,7 @@ if (!existsSync(CHECK_PATH)) {
       fail(`check.mjs all-denied: ${denied.out.slice(0, 240)}`);
     }
 
-    // A name that does not resolve: still the full envelope, still exit 0, and
-    // `unknown` rather than `none`, which mean different things.
+    // `unknown` and `none` mean different things.
     const missing = await runCli(['__definitely_not_a_real_employer_xyz__']);
     let missParsed = null;
     try { missParsed = JSON.parse(missing.out); } catch { /* asserted below */ }
@@ -998,7 +876,6 @@ if (!existsSync(CHECK_PATH)) {
       fail(`check.mjs unresolved: err=${missing.err && missing.err.message} out=${missing.out.slice(0, 200)}`);
     }
 
-    // No name at all is a usage error, and must not be read as a lookup.
     await new Promise((resolve) => {
       execFile(process.execPath, [CHECK_PATH], { env: { ...process.env, H1B_INDEX_PATH: fixture }, timeout: 20_000 }, (err, _stdout, stderr) => {
         const code = (err && typeof err.code === 'number') ? err.code : 0;
@@ -1017,19 +894,8 @@ if (!existsSync(CHECK_PATH)) {
   }
 }
 
-// ---------- install.mjs: download, verify, install ----------
-// Offline: installIndex takes an injectable fetch with fetchWithTimeout's
-// shape, so every branch is testable without reaching GitHub. The one that
-// matters most is the mismatch: a download that does not hash to the published
-// digest must leave nothing behind, because whatever is on disk is what every
-// later lookup will believe.
-//
-// The release publishes index-latest.json, a pointer naming the quarter's file
-// and its sha256, plus that file. Both are read from a permanent `index-latest`
-// tag rather than GitHub's /releases/latest/download/ path, which resolves to
-// the newest release of any kind and would break every client the day the data
-// repo cuts a code release. Both facts are asserted below, because they are a
-// contract with a repo this suite cannot see.
+// install.mjs, offline through an injected fetch. A wrong digest must leave nothing behind.
+// The fixed `index-latest` tag is a contract with the data repo that this suite cannot see.
 if (!existsSync(INSTALL_PATH)) {
   fail('install.mjs missing: the repository ships it');
 } else {
@@ -1062,8 +928,7 @@ if (!existsSync(INSTALL_PATH)) {
 
     let calls = 0;
     const urls = [];
-    // `pointer` is served verbatim so a non-JSON body is expressible; pass an
-    // object to publish a well-formed one.
+    // `pointer` is served as it is, so it can be something other than JSON.
     const fakeRelease = (pointer) => async (url, _opts, consume) => {
       calls++;
       urls.push(String(url));
@@ -1094,7 +959,6 @@ if (!existsSync(INSTALL_PATH)) {
       ...over,
     });
 
-    // Mismatch: a digest that does not describe the bytes.
     const badTarget = join(tmpDir, 'bad', 'index.ndjson.gz');
     const bad = await installIndex({ fetchImpl: fakeRelease(goodPointer({ sha256: 'f'.repeat(64) })), targetPath: badTarget });
     const leftovers = (await readdir(join(tmpDir, 'bad')).catch(() => [])).filter(f => f.endsWith('.tmp'));
@@ -1104,10 +968,7 @@ if (!existsSync(INSTALL_PATH)) {
       fail(`installIndex mismatch: ${JSON.stringify(bad)} target=${existsSync(badTarget)} leftovers=${JSON.stringify(leftovers)}`);
     }
 
-    // Everything the pointer can be wrong about is refused before a byte of the
-    // index is downloaded: it names the file to fetch and carries the only
-    // digest standing between a substituted download and a lookup that trusts
-    // it, so neither field may be taken on faith.
+    // A bad pointer is refused before the index is downloaded.
     const pointerCases = [
       { label: 'a pointer that is not JSON', pointer: 'not json at all', expect: /not JSON/ },
       { label: 'a pointer with no sha256', pointer: goodPointer({ sha256: undefined }), expect: /sha256/ },
@@ -1119,7 +980,6 @@ if (!existsSync(INSTALL_PATH)) {
       const target = join(tmpDir, `reject-${randomUUID()}`, 'index.ndjson.gz');
       const before = calls;
       const got = await installIndex({ fetchImpl: fakeRelease(c.pointer), targetPath: target });
-      // Exactly one request: the pointer read, and nothing after it.
       if (!got.ok && c.expect.test(got.message) && !existsSync(target) && calls - before === 1) {
         pass(`installIndex: ${c.label} is refused before the index is downloaded`);
       } else {
@@ -1137,11 +997,7 @@ if (!existsSync(INSTALL_PATH)) {
     } else {
       fail(`installIndex happy path: ${JSON.stringify(good)}`);
     }
-    // The two URLs are the contract with the data repo: a fixed `index-latest`
-    // tag, the pointer by its documented name, then the file the pointer names.
-    // /releases/latest/download/ must never appear; it resolves to the newest
-    // release of any kind, so a code release in that repo would redirect every
-    // client here at something that is not an index.
+    // Never /releases/latest/download/: it follows the newest release of any kind, such as a code release.
     const assetUrlUsed = `https://github.com/msampath/h1b-sponsor-data/releases/download/index-latest/${ASSET_NAME}`;
     if (urls.length === 2 && urls[0] === POINTER_URL && urls[1] === assetUrlUsed) {
       pass('installIndex: reads the pointer at the fixed index-latest tag, then the file it names');
@@ -1155,8 +1011,6 @@ if (!existsSync(INSTALL_PATH)) {
     } else {
       fail(`installIndex sidecar: ${JSON.stringify(meta)}`);
     }
-    // The quarter, kept so the installed build can be named later without
-    // asking GitHub again.
     if (meta && meta.version === '2026Q2' && meta.filename === ASSET_NAME && good.version === '2026Q2') {
       pass('installIndex: the sidecar records which quarter is installed');
     } else {
@@ -1174,8 +1028,7 @@ if (!existsSync(INSTALL_PATH)) {
       fail(`installIndex source stamp: ${await idx.indexSource(goodTarget)}`);
     }
 
-    // An installed index is not replaced by accident: a re-run without --force
-    // stops before it reaches the network at all.
+    // Without --force a second run does not reach the network.
     const before = calls;
     const again = await installIndex({ fetchImpl: fakeRelease(goodPointer()), targetPath: goodTarget });
     if (!again.ok && again.exitCode === 0 && /--force/.test(again.message) && calls === before) {
@@ -1184,12 +1037,7 @@ if (!existsSync(INSTALL_PATH)) {
       fail(`installIndex no-force: ${JSON.stringify(again)} calls=${calls - before}`);
     }
 
-    // A tmp-file write failure (disk full, an unwritable target) must come
-    // back as the envelope, not escape as an uncaughtException off the write
-    // stream; the crash path also skipped the cleanup that removes the
-    // partial .tmp file. The trigger is platform-specific, an invalid
-    // filename character on Windows and an unwritable directory elsewhere;
-    // both surface as the same 'error' event a mid-write ENOSPC raises.
+    // A failed write must come back as a result, not an uncaughtException. The way to force it depends on the system.
     if (process.platform !== 'win32' && typeof process.getuid === 'function' && process.getuid() === 0) {
       warn('installIndex write-failure test skipped (root ignores directory modes)');
     } else {

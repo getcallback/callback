@@ -1,10 +1,5 @@
-// tests/set-status-help-flag.test.mjs — set-status.mjs must answer --help/-h
-// with the canonical states, exit 0, and never touch the tracker.
-//
-// HERMETIC: every run pins CALLBACK_TRACKER at a path that does not exist.
-// If --help were NOT handled before the tracker check, the run would reach
-// "No tracker found" instead of exiting on the flag itself — so that message
-// doubles as proof the tracker was consulted.
+// tests/set-status-help-flag.test.mjs: --help never touches the tracker. CALLBACK_TRACKER points at no
+// file, so "No tracker found" would show that it was read.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -90,8 +85,7 @@ test('--help wins over otherwise-invalid arguments', () => {
 });
 
 test('"--help" in a VALUE position is not a help request', () => {
-  // Must stay the pre-existing "never consume a flag as a value" error: a help
-  // screen exiting 0 would read as success to a script checking only the code.
+  // A flag taken as a value stays an error: help with exit 0 would read as success to a script.
   const r = runSetStatus('--report', '1', 'Applied', '--note', '--help');
   assert.equal(r.status, 1, describeSpawn(r, `--note --help should exit 1, got ${r.status}`));
   assert.match(r.all, /Missing value for --note/);

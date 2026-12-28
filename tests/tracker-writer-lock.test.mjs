@@ -1,15 +1,4 @@
-/**
- * Regression tests for the shared applications.md writer lock.
- *
- * A node:test suite, so test-all.mjs runs it as a child process under the
- * shared 30s cap like every other suite in tests/. It used to sit at the root
- * as tracker-writer-lock-tests.mjs with a 180s budget of its own,
- * because on Windows it spent most of its time idling: each writer case waited
- * up to 2s to SEE a recover guard that lives for well under a millisecond, and
- * every miss burned the full 2s. A waiting writer now leaves a durable marker
- * once it has created that guard, so there is nothing to miss, and
- * the suite fits the shared cap.
- */
+// The writers of applications.md share one lock.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -28,48 +17,22 @@ import { waitForContentionMarker } from './helpers/tracker-contention-marker.mjs
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 const NODE = process.execPath;
 const CONCURRENT_ROW = '| 99 | 2026-01-03 | ConcurrentCo | Keeper | 4.3/5 | Applied | ❌ | [99](reports/099-concurrent.md) | preserve me |';
-// The first writer case whose writer never left its contention marker, if
-// any. Learning that costs the writer's whole 3s lock timeout, because "not
-// yet" and "never" look the same until it gives up. When the marker is gone
-// every case pays it, which put a red run at 28s locally against a 30s cap, so
-// on a slower runner the regression would arrive as an unexplained suite kill.
-// One case pays instead, and the rest fail straight away, naming it.
+// The first case that never sees the contention marker pays the whole lock timeout.
+// The rest then fail at once and name it, so the suite stays under its 30s cap.
 let markerFirstMissed = null;
 
 const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));
-// A harness deadline raced against a child. Unref'd, because the race usually
-// ends the other way and node:test waits for the event loop to drain before
-// the file finishes: a pending 10s timer per case kept this suite alive for
-// seconds after its last test. The child being waited on keeps the loop alive
-// for as long as the deadline matters.
+// Unref'd, so a pending timer does not keep the file alive after the last test.
 const deadline = (ms) => new Promise(resolve => setTimeout(resolve, ms).unref());
 
-// How long the HARNESS waits for a spawned Node process to start, print, or
-// exit. This is not a value under test: it encodes only how fast the machine
-// is. A Windows CI runner under load routinely needs more than the 2s this
-// file once allowed, which made a correctness test fail for want of a faster
-// host, so it is generous. It is also well under the 30s test-all gives the
-// whole suite: a writer that hangs is killed here and reported as the case
-// that hung, rather than taking the suite down with the outer cap and naming
-// nothing.
-//
-// The SEMANTIC timeouts are the argument to launchWriter() (the child's
-// CALLBACK_TRACKER_LOCK_TIMEOUT_MS) and the lock's own timeoutMs / staleMs /
-// retryMs. Those are what the tests assert on.
+// How long the harness waits for a child: generous for slow Windows runners, and well under the
+// 30s cap, so a hung writer is reported as its own case. The timeouts under test are passed elsewhere.
 const HARNESS_WAIT_MS = 10_000;
 
-// The probe's lock timeout. The probe only has to time out while the lock is
-// held, and the deadline starts inside acquireTrackerLock, after the module has
-// loaded and the writer's pre-lock work is done, so a short one cannot race
-// process startup. It was 200ms, which nine probes paid in full.
+// Short is safe: the lock's deadline starts after the module has loaded.
 const PROBE_LOCK_TIMEOUT_MS = 50;
 
-// Every writer this file starts, until it closes. test-all caps a node:test
-// suite by killing `node --test`; the runner forwards SIGTERM to this process,
-// which then dies without running any per-case cleanup, and a writer it was
-// waiting on is left running. Killing them here keeps a timeout from leaving
-// strays. Best effort: Windows delivers no SIGTERM to listen for, though a
-// writer orphaned there still exits on its own lock timeout.
+// A suite killed for time sends SIGTERM here, so kill the writers too (best effort: Windows sends none).
 const liveChildren = new Set();
 
 function startNode(args, options) {
@@ -87,8 +50,7 @@ function killLiveChildren() {
 
 process.once('exit', killLiveChildren);
 for (const signal of ['SIGTERM', 'SIGINT']) {
-  // Re-raised once the children are gone: `once` has removed this listener by
-  // then, so the signal's default action ends the process as it would have.
+  // `once` removed the listener, so the signal now ends the process.
   process.once(signal, () => {
     killLiveChildren();
     process.kill(process.pid, signal);
@@ -105,12 +67,9 @@ ${rows.join('\n')}
 }
 
 /**
- * Hold the tracker lock, prove a writer contends on it, then let the writer
- * run and report what it left behind. Collects evidence only: the assertions
- * live in writerCase(), one subtest per claim. The verify callbacks run here
- * because some resolve the tracker's real path, which needs the fixture
- * directory still on disk.
- */
+//  * Hold the tracker lock, start a writer, and report what it did. The assertions are in writerCase().
+//  * The verify callbacks run here, while the fixture folder still exists.
+//  */
 async function runWhileLocked({
   name,
   script,
@@ -136,9 +95,7 @@ async function runWhileLocked({
     CALLBACK_TRACKER_DB: db,
     CALLBACK_TRACKER_LOCK: lockDir,
     CALLBACK_TRACKER_LOCK_RETRY_MS: '20',
-    // Opt-in for writers that also read sibling data files (active-interviews,
-    // follow-ups): point the data root at the fixture dir so a developer's real
-    // data can never change the outcome.
+    // For writers that read other data files too: a developer's own data must not change the result.
     ...(isolateDataRoot ? { CALLBACK_ROOT: dir, CALLBACK_DATA_DIR: '', CALLBACK_FOLLOWUPS: '' } : {}),
   };
   const launchWriter = (timeoutMs, markerPath = null) => {
@@ -149,8 +106,7 @@ async function runWhileLocked({
       cwd: ROOT,
       env: {
         ...childEnv,
-        // Test-only: acquireTrackerLock writes this marker once it has found
-        // the lock held and created the recover guard (tracker-utils.mjs).
+        // For tests only: the writer leaves this marker when it finds the lock held.
         ...(markerPath ? {
           NODE_ENV: 'test',
           CALLBACK_TRACKER_TEST_LOCK_WAIT_MARKER: markerPath,
@@ -160,8 +116,7 @@ async function runWhileLocked({
       stdio: ['pipe', 'pipe', 'pipe'],
     });
     const launchedAt = Date.now();
-    // 'exit' can come well before 'close' on a loaded runner, so a timeout can
-    // tell a writer that finished from one that did not.
+    // 'exit' can come well before 'close', so a timeout can tell a writer that finished.
     let exitedAt = null;
     child.once('exit', () => { exitedAt = Date.now(); });
     child.stdout.on('data', chunk => { stdout += chunk; });
@@ -187,7 +142,6 @@ async function runWhileLocked({
       deadline(timeoutMs).then(() => null),
     ]);
     if (result === null) {
-      // Read before the kill, which brings an exit of its own.
       const exitedBeforeKill = run.exitedAt();
       run.child.kill('SIGKILL');
       result = await run.closePromise;
@@ -228,44 +182,19 @@ async function runWhileLocked({
         }
         evidence.reachedPrompt = run.output().stdout.includes(beforeMutationOutput);
       } else {
-        // Order the mutation after the writer's own read.
-        //
-        // WHY THIS EXISTS: the fixture mutation below is what a writer with a
-        // stale pre-lock snapshot erases, so it only discriminates if it lands
-        // AFTER that writer's read. Committing it immediately after spawn()
-        // does not: a fresh Node process needs tens of milliseconds just to
-        // boot, so the row is already on disk before a buggy writer reads, and
-        // the buggy writer then reads the post-mutation file and passes. That
-        // was verified, not assumed — hoisting set-status.mjs's readFileSync
-        // above its acquireTrackerLockForCli call left this suite fully green
-        // until a wait was added.
-        //
-        // The signal is the marker the writer leaves once it has tried the
-        // lock, found it held, and created the recover guard. That instant
-        // sits after a pre-lock read and before a post-lock one, which is
-        // exactly the discrimination the mutation needs. It replaces sampling
-        // the recover guard itself with readdirSync: the guard exists for well
-        // under a millisecond per retry, Windows CI missed it in 3 of 8 cases
-        // and 0 of 8 on another leg, and each miss idled 2s before falling back
-        // to timing-dependent ordering. The marker stays on disk, so
-        // it cannot be missed, and its absence is a real failure.
-        //
-        // beforeMutationOutput entries have a stronger, script-specific
-        // ordering signal (their pre-lock review prompt), and a writer parked
-        // at that prompt has not reached the lock yet, so they skip this.
+        // The row is changed only after the writer has tried the lock. Changing it right after spawn() would
+        // land before the writer reads, and a writer that reads before locking would pass. The marker it
+        // leaves stays on disk, so it cannot be missed. Writers that stop at a prompt have not tried yet.
         evidence.watched = true;
         if (markerFirstMissed) {
           evidence.markerNotAwaited = markerFirstMissed;
         } else {
-          // Stops early once the writer has exited: no marker can arrive then.
           evidence.marker = await waitForContentionMarker(markerPath, HARNESS_WAIT_MS, { stopWhen: run.closed });
           if (evidence.marker) evidence.reachedLockAt = Date.now();
           else markerFirstMissed = name;
         }
       }
-      // Simulate the current lock owner committing another row. The waiting
-      // writer must read this fresh version after acquiring the lock; a writer
-      // that reads before locking will erase row #99 with its stale snapshot.
+      // Another writer's row: a writer that read before locking would erase it.
       const nextContent = mutateWhileLocked
         ? mutateWhileLocked(content, CONCURRENT_ROW)
         : `${content.trimEnd()}\n${CONCURRENT_ROW}\n`;
@@ -297,13 +226,7 @@ async function runWhileLocked({
     };
     return evidence;
   } finally {
-    // On windows-latest this removal sometimes fails with EPERM. Thrown
-    // from here, it replaced the evidence above, so every subtest of the case
-    // reported the EPERM and none of them what the writer did. It is recorded
-    // instead, and the case's own cleanup subtest reports it. No maxRetries:
-    // rmSync retries only a directory that is not yet empty. EPERM on the
-    // directory itself is what Node 25 reports while another process has it as
-    // its working directory (Node 22 says EBUSY), and neither is retried.
+    // Windows can refuse this removal (EPERM). Keep the error, so it does not replace what the writer did.
     try {
       rmSync(dir, { recursive: true, force: true });
     } catch (err) {
@@ -312,12 +235,7 @@ async function runWhileLocked({
   }
 }
 
-/**
- * One writer in the matrix: a test per writer, with a subtest for each claim
- * it makes (it contends on the shared lock; where the mutation is ordered on
- * the marker, it signals contention after creating the recover guard; it
- * completes against the fresh tracker once the lock is released).
- */
+// One test per writer, with a subtest for each claim.
 function writerCase({
   verifyConcurrent = after => after.includes(CONCURRENT_ROW),
   verifyOutput = () => true,
@@ -325,14 +243,10 @@ function writerCase({
   ...options
 }) {
   const { name, content } = options;
-  // Every message starts with the case's name. test-all.mjs prints the first
-  // line of a failure without the parent test, and nine cases run nine
-  // different scripts, so a message that does not say which one leaves the
-  // reader guessing.
+  // Each message names the case: test-all.mjs prints it without the parent test.
   const say = (message) => `${name}: ${message}`;
   test(name, async (t) => {
     const outcome = runWhileLocked({ ...options, verifyConcurrent, verifyOutput });
-    // Every subtest reads the one run; an error in it fails each, by name.
     outcome.catch(() => {});
 
     await t.test('contends on the shared lock before reading or writing', async () => {
@@ -345,8 +259,7 @@ function writerCase({
       assert.equal(probe.trackerAfter, content, say('lock contention probe changed the tracker without the lock'));
     });
 
-    // Only the cases that order their mutation on the marker make this claim;
-    // a writer parked at a pre-lock prompt has not reached the lock yet.
+    // A writer waiting at a prompt has not reached the lock yet.
     if (!options.beforeMutationOutput) {
       await t.test('signals contention durably after creating the recover guard', async () => {
         const { marker, markerNotAwaited, lockDir, runPid } = await outcome;
@@ -359,8 +272,7 @@ function writerCase({
           + 'longer reached on contention'));
         assert.equal(marker.lockDir, lockDir, say('the marker names a different lock'));
         assert.equal(marker.guardCreated, true, say('the marker does not record the recover guard being created'));
-        // A writer that delegates its write to set-status.mjs (reply-watch) contends in that child, so the marker is the child's. Only
-        // such a case accepts a marker whose parent is the writer.
+        // A writer that writes through set-status.mjs contends in that child.
         assert.equal(options.delegatesWrite ? marker.ppid : marker.pid, runPid,
           say('the marker came from a different process'));
       });
@@ -370,8 +282,6 @@ function writerCase({
       const { run, reachedPrompt } = await outcome;
       assert.notEqual(reachedPrompt, false, say('did not reach the pre-lock review prompt before the fixture mutation'));
       const detail = `exit=${run.code}, timedOut=${run.timedOut}\n${run.stdout}${run.stderr}\n${run.after}`;
-      // Says which of three things a timeout was, measured against a starved
-      // Windows box where none of them was a writer stuck on a handle.
       assert.equal(run.timedOut, false, say(`writer did not exit in time after lock release: `
         + `${run.timedOut ? describeWriterTimeout(run.timing) : ''} (${detail})`));
       assert.equal(run.code, 0, say(`writer failed after lock release (${detail})`));
@@ -380,8 +290,6 @@ function writerCase({
       assert.ok(run.outputMatches, say(`writer output is not what was expected (${detail})`));
     });
 
-    // Separate from the claims above, so a directory that cannot be removed is
-    // reported next to what the writer did rather than instead of it.
     await t.test('removes its fixture directory', async () => {
       const { cleanupError } = await outcome;
       assert.equal(cleanupError, null,
@@ -390,16 +298,7 @@ function writerCase({
   });
 }
 
-// set-status.mjs is the writer CLAUDE.md names as canonical — the one every
-// mode calls to move a row — so it is the single most important entry in this
-// matrix, and it was the one missing. set-status-tests.mjs already covers the
-// lock TIMEOUT (exit 4) and a non-retryable lock error, but both prove only
-// that it contends; neither can tell a writer that re-reads under the lock
-// apart from one that reads first and writes a stale snapshot back. Hoisting
-// the readFileSync above acquireTrackerLockForCli looks like a harmless
-// optimisation ("resolve the row before paying for the lock"), and the file
-// already does real pre-lock work validating the state against states.yml, so
-// the shape is inviting. This test is what makes that refactor fail.
+// set-status.mjs is the main writer. This fails if it reads the tracker before taking the lock.
 writerCase({
   name: 'set-status',
   script: 'engine/set-status.mjs',
@@ -412,37 +311,8 @@ writerCase({
   verifyOutput: stdout => stdout.includes('set Evaluated → Applied'),
 });
 
-// --- followup-seed.mjs: a separate lock namespace, deliberately -------------
-//
-// followup-seed.mjs is absent from the matrix above because it is not a
-// tracker writer. It READS applications.md to find the row and its apply date,
-// then writes only data/follow-ups.md, under its own lock keyed by the
-// FOLLOW-UPS path and prefixed `callback-followups-` (followup-seed.mjs's
-// FOLLOWUPS_LOCK_PREFIX and resolveLockDir) rather than the shared
-// `callback-merge-tracker-` lock every writer above contends on.
-//
-// That split is the safe arrangement, not an oversight:
-//   - The two locks guard two different files' critical sections. The tracker
-//     lock says nothing about follow-ups.md, so a seeder holding it would
-//     still race a second seeder; the follow-ups lock is what actually
-//     serializes the read-check-append on follow-ups.md, and
-//     followup-seed.mjs is the only writer of that file in the repo (every
-//     other consumer — followup-cadence, reply-watch, stats, company-history —
-//     only reads it).
-//   - The stale-snapshot invariant this suite exists for cannot apply. It bites
-//     when a writer writes a whole-file snapshot back; followup-seed writes no
-//     tracker bytes at all, so a row committed while it runs cannot be erased.
-//     Its pre-lock tracker read is therefore an observation that may go stale
-//     (a row could leave Applied before the pin lands), never a lost write.
-//   - Sharing the tracker lock would serialize every seed behind unrelated
-//     tracker writes and, worse, nest two locks, without buying any safety.
-//
-// The test states all of that as behaviour: it holds the TRACKER lock for the
-// whole run and asserts followup-seed (a) completes anyway rather than blocking
-// on a lock it has no reason to want, (b) seeds follow-ups.md, and (c) leaves
-// the tracker byte-for-byte as the tracker-lock holder left it, concurrent row
-// included. Give followup-seed the tracker lock and (a) fails; give it a
-// tracker write and (c) fails.
+// followup-seed.mjs only reads the tracker and writes follow-ups.md under its own lock. So it must
+// finish while the tracker lock is held, and leave the tracker byte for byte as it was.
 test('followup-seed: seeds follow-ups under its own lock while the tracker lock is held, and writes no tracker bytes', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'callback-followup-seed-lock-'));
   const tracker = join(dir, 'applications.md');
@@ -462,13 +332,9 @@ test('followup-seed: seeds follow-ups under its own lock while the tracker lock 
       tracker,
     });
 
-    // Stand in for the tracker-lock holder committing a row: if followup-seed
-    // ever wrote the tracker from a snapshot, this row is what it would erase.
     const lockedContent = `${content.trimEnd()}\n${CONCURRENT_ROW}\n`;
     writeFileSync(tracker, lockedContent);
-    // Content alone would miss a writer that replaces the tracker with bytes it
-    // happens to have read a moment earlier. writeFileAtomic renames a temp file
-    // over the target, so the mtime moves even when the bytes do not.
+    // An atomic rewrite with the same bytes still moves the mtime.
     const lockedMtimeMs = statSync(tracker).mtimeMs;
 
     let stdout = '';
@@ -484,9 +350,7 @@ test('followup-seed: seeds follow-ups under its own lock while the tracker lock 
           CALLBACK_FOLLOWUPS_LOCK: followupsLockDir,
           CALLBACK_FOLLOWUPS_LOCK_RETRY_MS: '20',
           CALLBACK_FOLLOWUPS_LOCK_TIMEOUT_MS: '3000',
-          // Short enough that a followup-seed which DID reach for the shared
-          // tracker lock would time out and fail loudly inside the harness
-          // wait, instead of hanging until the suite's own timeout.
+          // Short, so a seeder that did take the shared lock fails fast.
           CALLBACK_TRACKER_LOCK: trackerLockDir,
           CALLBACK_TRACKER_LOCK_TIMEOUT_MS: '500',
           CALLBACK_TRACKER_LOCK_RETRY_MS: '20',
@@ -503,9 +367,7 @@ test('followup-seed: seeds follow-ups under its own lock while the tracker lock 
         result = await closePromise;
       }
     } finally {
-      // Released only after the child is done, so "completed" means
-      // "completed while the tracker lock was held by someone else" — and
-      // released even when starting or waiting on the child throws.
+      // Released only after the child is done.
       lock.release();
     }
 
@@ -624,36 +486,16 @@ test('tracker transaction close preserves completed writes and reports cleanup f
   }
 });
 
-// --- Ownerless-directory grace period -------------------------------
-//
-// A lock is ownerless for the instant between its `mkdirSync` and its
-// `owner.json` write, and the recover guard is ownerless for its whole life.
-// Judging either on `age > staleMs` alone lets a caller with a small staleMs
-// delete a directory created microseconds ago. These tests pin the floor that
-// keeps a brand-new ownerless directory off-limits, and — just as importantly —
-// pin that a genuinely old one is still reclaimed, so the floor cannot be
-// satisfied by disabling recovery outright.
+// A lock has no owner.json for a moment after mkdir, so a new ownerless folder must not be reclaimed,
+// and a really old one must.
 
-// Backdate a directory's mtime so the age check sees it as genuinely old.
 function backdate(path, ms) {
   const when = new Date(Date.now() - ms);
   utimesSync(path, when, when);
 }
 
-// The two "must not reclaim" tests describe the boundary the floor creates by
-// backdating the ownerless directory into it: older than the caller's staleMs
-// (so the unfloored code reclaims on its very first pass) but far younger than
-// OWNERLESS_GRACE_MS (so the floored code must not). Stating both sides
-// explicitly keeps the tests off the wall clock — asserting against a
-// directory created "just now" would instead depend on whether a sub-
-// millisecond age drifts past a 1 ms threshold before the loop looks again,
-// which is a race, not an assertion.
-//
-// With the age relation pinned, one pass is enough in both directions, so
-// retryMs is set above timeoutMs. That also stops the loop from creating and
-// deleting the guard directory a dozen times: Windows defers a directory's
-// real removal until the last handle closes, so a tight mkdir/rmdir cycle on
-// one path can surface EPERM instead of the timeout under test.
+// The folder is backdated past staleMs but inside the grace period, so the clock cannot decide the result.
+// retryMs above timeoutMs gives one pass: fast mkdir and rmdir can raise EPERM on Windows.
 const ONE_PASS = { timeoutMs: 150, retryMs: 200 };
 const INSIDE_GRACE_MS = 100;   // ownerless for 100ms: past staleMs, well inside the 1s floor
 const SMALL_STALE_MS = 10;
@@ -662,8 +504,7 @@ test('ownerless lock inside the grace period is not stolen by a small staleMs', 
   const dir = mkdtempSync(join(tmpdir(), 'callback-ownerless-'));
   const lockDir = join(dir, 'tracker.lock');
   try {
-    // Stands in for a winner that has run mkdirSync but not yet written
-    // owner.json — live, real, and unlabelled inside its acquisition window.
+    // A winner that has made the folder and not yet written owner.json.
     mkdirSync(lockDir);
     backdate(lockDir, INSIDE_GRACE_MS);
     let acquired = null;
@@ -688,7 +529,6 @@ test('ownerless lock older than the grace period is still recovered', async () =
   const dir = mkdtempSync(join(tmpdir(), 'callback-ownerless-aged-'));
   const lockDir = join(dir, 'tracker.lock');
   try {
-    // A real orphan: ownerless *and* older than any grace period.
     mkdirSync(lockDir);
     backdate(lockDir, 60_000);
     const lock = await acquireTrackerLock(lockDir, {
@@ -706,10 +546,7 @@ test('recover guard held by a live caller is not evicted by a small staleMs', as
   const lockDir = join(dir, 'tracker.lock');
   const guardDir = `${lockDir}.recover`;
   try {
-    // The lock itself is recoverable (dead owner PID), so the only thing that
-    // can hold recovery back is the guard — which another caller is holding
-    // right now. Evicting it puts two callers inside the decide-then-delete
-    // window the guard exists to serialize.
+    // The guard is held by another caller: taking it would let two callers decide and delete at once.
     mkdirSync(lockDir);
     writeFileSync(join(lockDir, 'owner.json'), JSON.stringify({ pid: 999999999, token: 'dead', tracker: 'x' }));
     mkdirSync(guardDir);

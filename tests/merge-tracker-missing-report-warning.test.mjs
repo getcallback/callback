@@ -1,6 +1,4 @@
-// merge-tracker: a TSV row whose report link points at a missing file is still
-// merged (never lose an application record), but the merge says so.
-// Child-process CLI tests against disposable data roots; fictional data only.
+// A row whose report file is missing is still merged, with a warning.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -63,7 +61,7 @@ test('present report under an external data root (cwd = code root): no warning',
 }));
 
 test('first merge with no tracker yet: only the report that is not on disk warns', withRoot((root) => {
-  // The merge creates data/applications.md, so ../reports/ links resolve from data/.
+  // The merge creates data/applications.md, so links resolve from data/.
   rmSync(join(root, 'data'), { recursive: true });
   writeFileSync(join(root, 'reports', '001-acme-widgets-2026-07-15.md'), '# Eval\n**URL:** N/A\n');
   addTsv(root, '[1](reports/001-acme-widgets-2026-07-15.md)');
@@ -80,7 +78,6 @@ test('first merge with no tracker yet: only the report that is not on disk warns
 }));
 
 test('first merge into a symlinked data/: a report on disk does not warn', withRoot((root, t) => {
-  // data/ links into another folder; ../reports/ resolves from data/ as written.
   const privateData = join(root, 'private', 'data');
   mkdirSync(privateData, { recursive: true });
   rmSync(join(root, 'data'), { recursive: true });
@@ -109,8 +106,7 @@ test('no-report sentinels do not warn', withRoot((root) => {
 }));
 
 test('a ../../ link that only resolves after leading ../ are stripped still warns', withRoot((root) => {
-  // A file sitting at the data root, reached by a link that escapes it. Links
-  // resolve from the tracker dir and the data root only.
+  // Links resolve from the tracker folder and the data root only.
   writeFileSync(join(root, 'stray.md'), '# not a report\n');
   addTsv(root, '[1](../../stray.md)');
   const r = run(root);
@@ -130,8 +126,7 @@ test('--dry-run reports the warning and writes nothing', withRoot((root) => {
 }));
 
 test('a symlinked tracker FILE: a link that resolves from the link\'s own folder does not warn', withRoot((root, t) => {
-  // data/applications.md links into another repo; reports/ sits next to the
-  // link, not next to the target, and ../reports/ resolves from data/.
+  // reports/ sits next to the link, not next to its target.
   const privateData = join(root, 'private', 'data');
   mkdirSync(privateData, { recursive: true });
   const real = join(privateData, 'applications.md');

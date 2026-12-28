@@ -1,4 +1,3 @@
-// tests/providers/phenom.test.mjs — Phenom People CareerConnect widgets API.
 import { pass, fail, ROOT, captureConsoleErrors } from '../helpers.mjs';
 import { join } from 'path';
 import { pathToFileURL } from 'url';
@@ -12,7 +11,6 @@ try {
   if (phenom.id === 'phenom') pass('phenom.id is "phenom"');
   else fail(`phenom.id is ${JSON.stringify(phenom.id)}`);
 
-  // resolveConfig — defaults + phenom block overrides.
   const phCfg = phConfig({ api: 'https://careers.exampleco.com', phenom: { lang: 'en_global', country: 'global', urlPrefix: 'global/en', selectedFields: { country: ['Germany'] } } });
   if (
     phCfg && phCfg.widgetsApi === 'https://careers.exampleco.com/widgets' && phCfg.urlPrefix === 'global/en' && phCfg.selectedFields.country[0] === 'Germany'
@@ -25,14 +23,11 @@ try {
   if (phDefault && phDefault.lang === 'en_global' && phDefault.country === 'global' && phDefault.urlPrefix === '') pass('phenom.resolveConfig() applies en_global/global defaults and leaves the path to each job');
   else fail(`phenom.resolveConfig() defaults wrong: ${JSON.stringify(phDefault)}`);
 
-  // No detect(): every known phenompeople.com tenant host permanently
-  // redirects to its own branded domain, which this provider's fetch()
-  // cannot follow (redirect: 'error') — so there is no URL pattern worth
-  // auto-claiming. A tenant is always wired with an explicit `provider: phenom`.
+  // No detect(): phenompeople.com hosts redirect to the company's own domain, so a tenant
+  // is set with `provider: phenom`.
   if (typeof phenom.detect !== 'function') pass('phenom has no detect() — always selected via explicit provider: phenom');
   else fail('phenom should not define detect()');
 
-  // slugify — strips umlauts and specials, collapses to hyphens.
   if (slugify('Sr Economic & Financial Analyst') === 'Sr-Economic-Financial-Analyst') pass('phenom.slugify() collapses specials to hyphens');
   else fail(`phenom.slugify() wrong: ${slugify('Sr Economic & Financial Analyst')}`);
   if (slugify('München HR (m/w/d)') === 'Munchen-HR-m-w-d') pass('phenom.slugify() strips umlaut diacritics');
@@ -40,7 +35,6 @@ try {
   if (slugify('###') === 'job') pass('phenom.slugify() falls back to "job" for an all-symbol title');
   else fail(`phenom.slugify() fallback wrong: ${slugify('###')}`);
 
-  // jobLocation — prefers explicit location, else assembles city/state/country.
   if (jobLocation({ location: 'Munich, Germany' }) === 'Munich, Germany') pass('phenom.jobLocation() prefers the explicit location field');
   else fail('phenom.jobLocation() should prefer location');
   if (jobLocation({ city: 'Munich', state: 'Bavaria', country: 'Germany' }) === 'Munich, Bavaria, Germany') pass('phenom.jobLocation() assembles from city/state/country');
@@ -67,7 +61,6 @@ try {
   if (phRows[1]?.url === 'https://careers.exampleco.com/global/en/job/12%2F34/Slash-Id') pass('phenom.parseRefineSearch() percent-encodes a jobId path segment');
   else fail(`phenom.parseRefineSearch() encoding wrong: ${JSON.stringify(phRows[1]?.url)}`);
 
-  // fetch — paginates by from/size until totalHits, dedups, sends the facet.
   const mkJob = (id) => ({ jobId: String(id), title: `Job ${id}`, location: 'Germany', postedDate: '2026-05-07T18:25:30.000+0000' });
   const phPage = (ids) => ({ refineSearch: { status: 200, totalHits: 150, data: { jobs: ids.map(mkJob) } } });
   const phPages = [phPage(Array.from({ length: 100 }, (_, i) => i + 1)), phPage([100, 101, 102])];
@@ -83,12 +76,8 @@ try {
   if (phSawSort?.field === 'postedDate') pass('phenom.fetch() asks for a fixed order, so pages do not overlap');
   else fail(`phenom.fetch() sent no order: ${JSON.stringify(phSawSort)}`);
 
-  // fetch — a mid-scan failure preserves jobs already collected, never
-  // discards earlier pages. Also must NOT fire the "raise max_pages"
-  // truncation warning — this is a fetch failure, not a cap hit.
-  // Page 2 fails on every attempt, so fetchJsonWithRetry exhausts its default
-  // policy (2 retries = 3 total attempts) before the provider gives up:
-  // 1 call for page 1 + 3 calls for page 2 = 4.
+  // A later page that fails keeps the earlier jobs, without the "raise max_pages" warning.
+  // Page 2 fails all 3 attempts: 4 calls.
   let partialCalls = 0;
   const partialCtx = {
     sleep: async () => {},
@@ -115,8 +104,7 @@ try {
   if (partialJobs.phenomTruncated === true) pass('phenom.fetch() tags a fetch-error-truncated board phenomTruncated');
   else fail(`phenom fetch-error board should carry phenomTruncated, got ${partialJobs.phenomTruncated}`);
 
-  // fetch — a page that fails once (transient) then succeeds is recovered by
-  // fetchJsonWithRetry: no truncation, no warning, full board returned.
+  // A page that fails once is retried.
   let recoverCalls = 0;
   const recoverCtx = {
     sleep: async () => {},
@@ -139,8 +127,7 @@ try {
     fail(`phenom retry-recovery should be silent, got: ${JSON.stringify(recoverWarnings)}`);
   }
 
-  // fetch — a non-retryable error (4xx other than 429) fails immediately,
-  // without burning the retry budget.
+  // A 4xx other than 429 is not retried.
   let nonRetryableCalls = 0;
   const nonRetryableCtx = {
     sleep: async () => {},
@@ -165,12 +152,7 @@ try {
     fail(`phenom fetch non-retryable error wrong: threw=${nonRetryableThrew} after ${nonRetryableCalls} calls`);
   }
 
-  // fetch() pagination cap — an inflated `totalHits` must not trigger
-  // unbounded requests (DEFAULT_MAX_PAGES = 20 in engine/providers/phenom.mjs, i.e.
-  // 2,000 postings), and hitting the cap must be visible (console.error), not
-  // silent — real tenants (Allianz: ~1,900) sit close to this default, and a
-  // bigger one would previously have been silently truncated by the old
-  // fixed MAX_JOBS = 1000 cap.
+  // An inflated totalHits must not cause endless requests, and hitting the cap is said.
   let hugeCalls = 0;
   const { result: hugeJobs, errors: hugeWarnings } = await captureConsoleErrors(() =>
     phenom.fetch({ name: 'HugeCo', api: 'https://careers.hugeco.com' }, {
@@ -188,9 +170,7 @@ try {
     fail(`phenom fetch cap: expected a truncation warning, got ${JSON.stringify(hugeWarnings)}`);
   }
 
-  // max_pages: 1 on the entry: a probe's one page is also the entry's last. It
-  // is still a probe, so nothing warns and the board is not tagged. A
-  // real scan of the same entry is still cut by its own cap.
+  // A check's one page is also the entry's last: still a check, so no warning.
   const fullPhenomPage = async () => ({ refineSearch: { status: 200, totalHits: 1_000_000, data: { jobs: Array.from({ length: 100 }, (_, i) => mkJob(`p-${i}`)) } } });
   const oneEntry = { name: 'OneCo', api: 'https://careers.oneco.com', max_pages: 1 };
   const { result: probedAtCap, errors: probeAtCapWarnings } = await captureConsoleErrors(() =>
@@ -208,8 +188,6 @@ try {
     fail(`phenom scan at max_pages: 1: phenomTruncated=${scannedAtCap.phenomTruncated}, warnings ${JSON.stringify(scanAtCapWarnings)}`);
   }
 
-  // fetch() pagination cap — entry.max_pages raises the cap for a genuinely
-  // large tenant.
   let overriddenCalls = 0;
   const bigEntry = { name: 'BigCo', api: 'https://careers.bigco.com', max_pages: 50 };
   const { result: overriddenJobs } = await captureConsoleErrors(() => phenom.fetch(bigEntry, {
@@ -222,8 +200,7 @@ try {
     fail(`phenom fetch max_pages override: requests=${overriddenCalls}, total=${overriddenJobs.length} (expected 50/5000)`);
   }
 
-  // entry.max_pages is itself capped (MAX_PAGES_CAP = 300) — an absurd
-  // override cannot turn this into an unbounded scan either.
+  // entry.max_pages has its own cap.
   let absurdCalls = 0;
   const absurdEntry = { name: 'AbsurdCo', api: 'https://careers.absurdco.com', max_pages: 100_000 };
   const { result: absurdJobs } = await captureConsoleErrors(() => phenom.fetch(absurdEntry, {
@@ -236,8 +213,7 @@ try {
     fail(`phenom fetch max_pages hard cap: requests=${absurdCalls}, total=${absurdJobs.length} (expected 300/30000)`);
   }
 
-  // Invalid max_pages values (negative, zero, non-numeric) fall back to
-  // DEFAULT_MAX_PAGES, same as omitting max_pages entirely.
+  // A bad max_pages falls back to the default.
   for (const invalidMaxPages of [-5, 0, 'abc', NaN, null]) {
     let invalidCalls = 0;
     const invalidEntry = { name: 'InvalidCo', api: 'https://careers.invalidco.com', max_pages: invalidMaxPages };
@@ -253,10 +229,7 @@ try {
     }
   }
 
-  // fetch() honors ctx.maxPages (verify-portals' liveness probe passes 1) so
-  // a health check never crawls a tenant's full multi-page board. Also must
-  // NOT fire the "raise max_pages" warning — that is the entry cap's advice,
-  // meaningless for a probe-imposed stop.
+  // A health check (ctx.maxPages) must not crawl the board or warn.
   let ctxCapCalls = 0;
   const { result: ctxCapJobs, errors: ctxCapWarnings } = await captureConsoleErrors(() =>
     phenom.fetch({ name: 'ProbeCo', api: 'https://careers.probeco.com' }, {

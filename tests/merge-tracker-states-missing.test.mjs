@@ -1,12 +1,5 @@
-// merge-tracker must still merge when templates/states.yml is missing.
-//
-// The canonical states load at startup, so a broken install used to kill the
-// run on a raw ENOENT. It now warns once and keeps each status as written:
-// never an "Evaluated" the row did not claim.
-//
-// states.yml resolves beside the script (System Layer), so the only way to take
-// it away without touching the checkout is a throwaway code root: the flat
-// scripts of engine/ and agent/, node_modules linked (as in verifiers-plugin-providers).
+// Without templates/states.yml, merge-tracker warns once and keeps each status as written. states.yml is
+// found beside the script, so the scripts run from a copied code root.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -32,14 +25,9 @@ test('merge-tracker merges with the status as written when templates/states.yml 
     const dataRoot = join(tmp, 'user');
     mkdirSync(codeRoot, { recursive: true });
     for (const part of ['engine', 'agent']) cpSync(join(ROOT, part), join(codeRoot, part), { recursive: true });
-    // linkNodeModules() rather than a raw symlinkSync: a bare call leaves a
-    // dangling link when the tree is absent, so merge-tracker dies at module
-    // load and every assertion below passes vacuously. The helper returns a
-    // reason instead, and makes a junction on Windows where a 'dir' link needs
-    // a privilege a normal shell lacks.
+    // linkNodeModules() says why it failed, so a dead link cannot make the checks pass empty.
     const depsReason = linkNodeModules(codeRoot, ROOT);
     if (depsReason) return t.skip(depsReason);
-    // No templates/ at all: neither states.yml candidate exists.
 
     const tracker = join(dataRoot, 'data', 'applications.md');
     mkdirSync(dirname(tracker), { recursive: true });

@@ -1,34 +1,5 @@
-// tests/tracker-writers-seeded-roundtrip.test.mjs — seeded invariants for the
-// tracker writers (merge-tracker.mjs, set-status.mjs).
-//
-// Every other tracker suite pins one hand-picked example: the row that once
-// went missing, the URL spelling that once forked a row. Those stay the
-// precise record of each fix. This suite asks the question they cannot: does a
-// tracker built from many shapes at once still keep the documented contract?
-// A deterministic generator (mulberry32 over fixed seeds, so a failure always
-// reproduces) builds a scrambled tracker plus a mixed batch of additions, and
-// the suite checks the invariants AGENTS.md states for the writers:
-//
-//   - no row is lost or duplicated: final rows = seeded rows + new postings
-//   - `#` stays unique and the table is sorted ascending, sentinel `#` last
-//   - free-text fields round-trip through cell(), the one table sanitizer
-//   - the posting URL's dedup key survives link rendering,
-//     permuted header order, and a URL derived from
-//     the linked report when the TSV carries none
-//   - a re-evaluation under another spelling of the same URL updates its row
-//     instead of adding one, and keeps the row's status; one dated before the
-//     row's evaluation leaves the row's evaluation and records its report as
-//     superseded
-//   - rows the batch does not touch keep every byte
-//   - merged TSVs are archived; a second merge with nothing pending writes
-//     identical bytes; replaying the whole batch adds no rows
-//   - set-status changes only the Status (and Notes) cell of the selected row,
-//     and repeating the same command is a byte-identical no-op
-//
-// Hermetic: every tracker, report and lock lives under a mkdtemp directory.
-// merge-tracker runs in-process through its exported mergeTracker(); the
-// set-status cases spawn the real CLI with CALLBACK_TRACKER pointing at the
-// sandbox, as tests/set-status.test.mjs does.
+// tests/tracker-writers-seeded-roundtrip.test.mjs: invariants of merge-tracker.mjs and set-status.mjs
+// on trackers built from fixed seeds, so a failure always reproduces.
 import { pass, fail, ROOT, NODE } from './helpers.mjs';
 import { execFileSync } from 'node:child_process';
 import {
@@ -46,7 +17,7 @@ console.log('\ntracker writers — seeded round-trip invariants');
 const SEEDS = [1, 7, 42, 1337, 20261020];
 const quiet = { log() {}, warn() {}, error() {}, info() {} };
 
-/** mulberry32: a tiny deterministic PRNG, so every case replays from its seed. */
+/** mulberry32: a small seeded random number generator. */
 function mulberry32(seed) {
   let a = seed >>> 0;
   return () => {
@@ -74,16 +45,13 @@ function makeRng(seed) {
   return { int, pick, chance, shuffle };
 }
 
-// Obviously fictional vocabulary. Each company's first word is unique within a
-// run, so no two generated employers can meet in the exact or corporate-form
-// company tiers and every dedup decision is made by the posting URL.
+// Each company's first word is unique in a run, so only the posting URL decides duplicates.
 const SYLLABLES = ['ka', 'zo', 'vex', 'lum', 'tri', 'nor', 'qua', 'bel', 'dra', 'fen', 'mio', 'rux', 'sol', 'tep', 'yar', 'wix'];
 const COMPANY_TAILS = ['', '', '', ' Labs', ' Inc.', ' GmbH', ' & Sons'];
 const ROLES = ['Data Engineer', 'Platform Engineer', 'Product Manager', 'ML Engineer', 'Solutions Architect', 'Staff Backend Engineer'];
 const NOTES = ['remote ok', 'referral from meetup', 'salary band unclear', 'needs a pipe | check', 'ends with a period.', 'fixture note', ''];
 const SEED_STATUSES = ['Evaluated', 'Applied', 'Responded', 'Interview', 'Rejected', 'SKIP'];
-// Targets for set-status that start no side job (Interview triggers a JD
-// archive, Applied seeds a follow-up), from rows that are not terminal.
+// Statuses that start no side job when changed, and are not final.
 const SET_STATUS_FROM = new Set(['Evaluated', 'Applied', 'Responded']);
 const SET_STATUS_TO = ['Responded', 'Assessment', 'Rejected', 'Discarded', 'SKIP'];
 
@@ -101,8 +69,7 @@ function makePosting(rng, slug, id) {
     () => `https://jobs.ashbyhq.com/${slug}/${id}-aaaa-bbbb`,
     () => `https://jobs.lever.co/${slug}/${id}`,
     () => `https://careers.${slug}.example/jobs/${id}`,
-    // Documented edge shapes: a space is written as %20 inside a link,
-    // and parentheses must still read back to the same key.
+    // A space is %20 inside a link, and parentheses must read back to the same key.
     () => `https://careers.${slug}.example/jobs/${id}/senior role`,
     () => `https://careers.${slug}.example/jobs/${id}/eng-(remote)`,
   ];
@@ -147,7 +114,6 @@ function buildScenario(seed) {
   let nextId = 100000 + seed % 1000;
   const freshId = () => ++nextId;
 
-  // Seeded tracker rows, numbered sparsely so additions can fill gaps.
   const seedCount = rng.int(5, 9);
   const nums = rng.shuffle(Array.from({ length: 40 }, (_, i) => i + 1)).slice(0, seedCount);
   const rows = nums.map((num) => {
@@ -173,7 +139,6 @@ function buildScenario(seed) {
   const additions = [];
   const addAddition = (a) => { additions.push(a); return a; };
 
-  // Brand-new postings.
   const newCount = rng.int(4, 8);
   for (let i = 0; i < newCount; i++) {
     let num;
@@ -182,10 +147,7 @@ function buildScenario(seed) {
     const company = companyName();
     const slug = company.split(' ')[0].toLowerCase();
     const posting = makePosting(rng, slug, freshId());
-    // Known gap, kept out of this suite rather than asserted: a report's
-    // `**URL:**` token loses a trailing `)` to unwrapReportUrlToken()'s
-    // punctuation strip even when it closes a `(` inside the URL, so such a
-    // URL is only carried in the TSV here.
+    // Known gap: a report's `**URL:**` loses a trailing `)`, so such a URL is only carried in the TSV.
     const urlVia = posting.url.endsWith(')') ? 'tsv' : rng.pick(['tsv', 'tsv', 'report']);
     addAddition({
       kind: 'new', num, report: num, date: date(rng), company, role: rng.pick(ROLES),
@@ -194,8 +156,7 @@ function buildScenario(seed) {
     });
   }
 
-  // A new posting whose reserved number collides with a seeded row: it must be
-  // renumbered, never merged into the unrelated row.
+  // A number that collides with a seeded row must be renumbered, never merged.
   if (rng.chance(0.6)) {
     const company = companyName();
     const slug = company.split(' ')[0].toLowerCase();
@@ -217,7 +178,6 @@ function buildScenario(seed) {
     });
   }
 
-  // Two TSVs for one new posting in the same run: one row.
   if (rng.chance(0.7)) {
     const first = additions.find((a) => a.kind === 'new' && a.notes !== 'collision fixture');
     addAddition({
@@ -263,8 +223,7 @@ function runSetStatus(sandbox, args) {
   try {
     const stdout = execFileSync(NODE, [join(ROOT, 'engine/set-status.mjs'), ...args], {
       cwd: ROOT, encoding: 'utf-8', timeout: 30000, stdio: ['ignore', 'pipe', 'pipe'],
-      // set-status also resolves its data root and claims a session-activity
-      // sentinel; point both into the sandbox so the real checkout is untouched.
+      // set-status writes its own files too: keep them in the sandbox.
       env: {
         ...process.env,
         CALLBACK_ROOT: sandbox.root,
@@ -306,8 +265,7 @@ for (const seed of SEEDS) {
     for (const a of additions) {
       const file = `${a.report}-${a.company.split(' ')[0].toLowerCase()}-${a.date}.md`;
       reportFileOf.set(a, file);
-      // A report-derived URL must not contain a space: the report header is
-      // read with `\S+`, so only the TSV path can carry one.
+      // The report header is read with `\S+`, so it cannot hold a space.
       const reportUrl = a.urlVia === 'report' ? a.url.replace(/ /g, '%20') : 'N/A';
       if (a.urlVia === 'report') a.url = reportUrl;
       writeFileSync(join(reportsDir, file), `# ${a.company}\n\n**Score:** ${a.score} | **URL:** ${reportUrl}\n`);
@@ -316,9 +274,7 @@ for (const seed of SEEDS) {
     const original = [...TRACKER_HEADER, ...trackerLines, ''].join('\n');
     writeFileSync(appsFile, original);
 
-    // ---- Expected outcome, modelled independently of the merge -------------
-    // Additions are processed in numeric filename order; each one either
-    // updates the row that already carries its URL key or adds a row.
+    // The expected result, worked out apart from the merge.
     const expected = new Map(); // key -> expected row
     const seedByKey = new Map(rows.map((r) => [r.key, r]));
     for (const r of rows) expected.set(r.key, { ...r, touched: false, reportLink: `[${r.num}](../reports/${r.reportFile})` });
@@ -328,8 +284,7 @@ for (const seed of SEEDS) {
       const link = `[${a.report}](../reports/${reportFileOf.get(a)})`;
       const hit = expected.get(a.key);
       if (hit) {
-        // Dated before the row's evaluation: the row keeps its own, and its
-        // Notes record the late report.
+        // Older than the row's evaluation: the row keeps its own and notes the late report.
         if (a.date < hit.date) { (hit.lateReports ??= []).push(a.report); continue; }
         Object.assign(hit, { touched: true, date: a.date, score: a.score, role: a.role, company: a.company, reportLink: link, lastNotes: a.notes });
       } else {
@@ -345,7 +300,6 @@ for (const seed of SEEDS) {
     }
     const sentinelCount = trackerLines.filter((l) => /^\| (N\/A|—) \|/.test(l)).length;
 
-    // ---- First merge --------------------------------------------------------
     const code = await mergeTracker({ ...options });
     check(code === 0, `merge exited ${code}`, failures);
     const merged = readFileSync(appsFile, 'utf-8');
@@ -377,7 +331,7 @@ for (const seed of SEEDS) {
       if (want.isNew && !want.touched && late.length === 0) {
         check(got.notes === want.notes, `${who}: notes "${got.notes}", want "${want.notes}"`, failures);
       } else if (want.touched || late.length > 0) {
-        // Re-evaluation notes: the existing cell is kept verbatim and first.
+        // The old notes stay first.
         const prev = (want.notes ?? '').replace(/\s*\.\s*$/, '');
         check(got.notes.startsWith(prev) && (!want.touched || got.notes.includes(`Re-eval ${want.date}`)),
           `${who}: re-eval notes "${got.notes}" dropped the earlier "${prev}"`, failures);
@@ -386,7 +340,6 @@ for (const seed of SEEDS) {
             `${who}: notes "${got.notes}" do not record the older report [${n}]`, failures);
         }
       }
-      // Rows the batch never touched keep every byte, whatever the sort did.
       const seedRow = seedByKey.get(key);
       if (seedRow && !want.touched && late.length === 0) {
         check(table.dataLines.includes(seedLineOf(seedRow)), `${who}: untouched row was rewritten`, failures);
@@ -395,7 +348,6 @@ for (const seed of SEEDS) {
     const left = readdirSync(additionsDir).filter((f) => f.endsWith('.tsv'));
     check(left.length === 0, `TSVs left unarchived: ${left.join(', ')}`, failures);
 
-    // ---- Idempotency --------------------------------------------------------
     check(await mergeTracker({ ...options }) === 0, 'second merge failed', failures);
     check(readFileSync(appsFile, 'utf-8') === merged, 'a merge with nothing pending changed the tracker', failures);
 
@@ -410,8 +362,7 @@ for (const seed of SEEDS) {
     check(replay.rows.map(strip).join('\n') === table.rows.map(strip).join('\n'),
       'replay changed a field other than Notes', failures);
 
-    // ---- set-status ---------------------------------------------------------
-    // One row per seed: each set-status run is a node cold start (~1s).
+    // One row per seed: each set-status run is a new node process.
     const candidates = rng.shuffle(replay.rows.filter((r) => SET_STATUS_FROM.has(r.status))).slice(0, 1);
     check(candidates.length === 1, 'no row eligible for the set-status check', failures);
     for (const target of candidates) {

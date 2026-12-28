@@ -1,14 +1,5 @@
-// tests/liveness-short-page-uncertain.test.mjs — a short page with no closure
-// evidence is uncertain, not expired.
-//
-// A client-rendered posting that has not painted yet, or a slow single-page app
-// even after the browser's re-reads, comes back as a body under 300 characters
-// with no apply control. classifyLiveness used to call that `expired`
-// (insufficient_content), so a live posting was filed as closed.
-// A short page is now `uncertain` unless it carries its own closure evidence:
-// a 404/410, a closure banner, an expired-URL redirect or a listing page.
-//
-// Run:  node --test tests/liveness-short-page-uncertain.test.mjs
+// tests/liveness-short-page-uncertain.test.mjs: a short page with no sign of closure may not have
+// painted yet, so it is uncertain, not expired.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -22,8 +13,7 @@ const classify = (overrides) =>
 test('a short page with no closure evidence is uncertain, keeping the insufficient_content code', () => {
   const verdict = classify();
   assert.equal(verdict.result, 'uncertain');
-  // The code is what liveness-browser.mjs polls and retries on, and what
-  // isUnreadableVerdict() and the mode docs name, so it must not change.
+  // liveness-browser.mjs and isUnreadableVerdict() use this code.
   assert.equal(verdict.code, 'insufficient_content');
   assert.equal(isUnreadableVerdict(verdict), true);
 });

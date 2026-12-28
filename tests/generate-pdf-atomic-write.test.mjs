@@ -1,18 +1,7 @@
-// tests/generate-pdf-atomic-write.test.mjs — re-rendering a PDF replaces the
-// file instead of rewriting it in place.
-//
-// renderInPage wrote the buffer with fs/promises writeFile, which truncates
-// the existing PDF before writing. A write that failed partway left an empty
-// or partial PDF where the previous good one had been, and pdf-index.tsv kept
-// pointing Apply at it. A hard link to the old PDF shows the difference: after
-// an atomic replace it still holds the old bytes, after an in-place rewrite it
-// holds whatever the new write left behind. A link rather than an open file
-// handle, because Windows refuses to rename over a file that is open.
-//
-// Run:  node --test tests/generate-pdf-atomic-write.test.mjs
+// tests/generate-pdf-atomic-write.test.mjs: a PDF is replaced, not rewritten in place, so a failed write
+// keeps the old one. A hard link shows it: Windows refuses to rename over an open file.
 
-// helpers.mjs first: it pins the data root to a sandbox, so the render's
-// pdf-index.tsv row never lands in the real data/.
+// helpers.mjs first: it moves the data root to a sandbox.
 import './helpers.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

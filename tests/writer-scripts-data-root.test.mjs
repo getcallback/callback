@@ -1,26 +1,5 @@
-// tests/writer-scripts-data-root.test.mjs — the WRITER scripts read the user's
-// data root, not the directory they live in (the same family as
-// An earlier change and tests/analysis-scripts-data-root.test.mjs).
-//
-// Those covered readers. These two write, and each had its own spelling of the
-// bug:
-//
-//   set-status.mjs    `const CALLBACK = dirname(fileURLToPath(...))` then
-//                     `resolveTrackerPath(CALLBACK)` — the exact constant the
-//                     sibling suite's header calls out, still present in a writer.
-//                     Failed with "No tracker found at <CHECKOUT>/applications.md".
-//
-//   generate-pdf.mjs  disagreed with ITSELF: line 49 derived the tracker from
-//                     getCallbackRoot(), while refreshRootCache() derived the
-//                     containment boundary from __dirname. Every path under the
-//                     real data root then read as an escape and the PDF was
-//                     refused outright.
-//
-// Each child runs with the data root and the cwd pointed at DIFFERENT
-// directories, so a path following the cwd or the checkout cannot pass by
-// accident.
-//
-// Run:  node --test tests/writer-scripts-data-root.test.mjs
+// tests/writer-scripts-data-root.test.mjs: set-status.mjs and generate-pdf.mjs write in the user's data root,
+// not beside the scripts. The data root and the cwd differ, so neither can pass by accident.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -35,11 +14,7 @@ import { describeSpawn } from './helpers/describe-spawn.mjs';
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 
 function fixture() {
-  // realpathSync because generate-pdf.mjs compares a canonical workspace root
-  // against the paths it is handed. On macOS the temp dir is reached through a
-  // symlink (/tmp -> /private/tmp), so a lexical fixture path would be reported
-  // as outside its own workspace and the test would fail for a reason that has
-  // nothing to do with which root was used.
+  // realpath: on macOS /tmp is a link, and generate-pdf.mjs compares real paths.
   const dataRoot = realpathSync(mkdtempSync(join(tmpdir(), 'callback-writerroot-')));
   const decoyCwd = realpathSync(mkdtempSync(join(tmpdir(), 'callback-writercwd-')));
   mkdirSync(join(dataRoot, 'data'), { recursive: true });
@@ -117,17 +92,12 @@ test('generate-pdf does not treat the data root as outside its workspace', () =>
     assert.doesNotMatch(r.all, /escapes the tracker workspace/i,
       `a path inside the data root was reported as an escape:\n${r.all.slice(0, 500)}`);
 
-    // Positive proof that the containment checks actually RAN and passed, not
-    // merely that their message is absent: generate-pdf.mjs prints this line
-    // only after assertInsideWorkspace() has cleared the input and the output
-    // (generate-pdf.mjs:1325-1335). Without it a child that died earlier would
-    // satisfy both doesNotMatch assertions vacuously.
+    // generate-pdf.mjs prints this only after the path checks passed, so an early death cannot pass.
     assert.match(r.all, /\u{1F4C4} Input:/u,
       `validation never got far enough to report its input, so the assertions above prove `
       + `nothing:\n${r.all.slice(0, 500)}`);
 
-    // Past that marker the browser launches, so a machine with no Chromium may
-    // still fail here. That is tolerated; anything failing EARLIER is not.
+    // Past that line a machine with no Chromium may fail.
     if (r.status !== 0) {
       assert.match(r.all, /browser|chromium|playwright|executable|Failed to launch/i,
         `generate-pdf failed after validation for an unexpected reason:\n${r.all.slice(0, 500)}`);
@@ -135,37 +105,18 @@ test('generate-pdf does not treat the data root as outside its workspace', () =>
   } finally { cleanup(f); }
 });
 
-// ── the .callback-data marker ─────────────────────────────────────────────
-//
-// The cases above drive CALLBACK_ROOT, which is precedence rule 1. An earlier change was
-// reported against the MARKER, which is rule 3, and no existing suite exercises
-// it for either of these scripts. Both rules end at the same getCallbackRoot()
-// call, but only a marker case proves that path end to end.
-//
-// The marker has to live beside the script, so the script is run from a COPIED
-// code root rather than the checkout -- writing .callback-data into the repo
-// would leak into other tests and survive a crash.
+// The .callback-data marker. It must sit beside the script, so the scripts run from a copied code root.
 
-// Local import closure of each script, measured from its `from './...'`
-// specifiers. Small enough to copy; kept explicit so a new import that is not
-// copied fails loudly here instead of silently resolving to the checkout.
+// The files each script imports, listed by hand so a missing one fails loudly.
 const CLOSURE = {
   'engine/set-status.mjs': [
     'engine/set-status.mjs', 'engine/path-resolver.mjs', 'engine/tracker-utils.mjs', 'engine/pipeline-lock.mjs', 'engine/lib/dir-lock.mjs', 'engine/lib/rename-retry.mjs', 'engine/lib/lock-path.mjs',
     'engine/lib/yaml-document.mjs', 'engine/tracker-parse.mjs', 'engine/lib/local-today.mjs', 'engine/role-matcher.mjs', 'templates/states.yml',
-    // engine/lib/status-hooks.mjs: the hooks around a status change, and
-    // session-activity.mjs, the advisory in-progress claim it takes
-    // before the write.
     'engine/lib/status-hooks.mjs', 'engine/session-activity.mjs',
-    // --undo replays status-log.tsv through funnel-velocity.mjs.
     'engine/funnel-velocity.mjs', 'engine/followup-cadence.mjs',
-    // check-jd-archive.mjs / jd-capture.mjs: the transition into Interview
-    // triggers a JD-archive check via these two, which in turn need
-    // their own engine/lib/ helpers.
     'engine/check-jd-archive.mjs', 'engine/jd-capture.mjs', 'engine/lib/cli-flags.mjs', 'engine/lib/is-main-module.mjs',
     'engine/lib/jd-archive-section.mjs',
-    // Runtime assets, not imports: an import scan does not see these and each
-    // one only announces itself by crashing the child.
+    // Read at run time, not imported.
     'engine/tracker-aliases.json',
   ],
   'engine/generate-pdf.mjs': [
@@ -186,17 +137,9 @@ function markerFixture(script) {
   mkdirSync(join(dataRoot, 'output'), { recursive: true });
 
   for (const file of CLOSURE[script]) copyFileSync(join(ROOT, file), join(codeRoot, file));
-  // tracker-utils.mjs imports js-yaml, and a real paint loads Playwright, so
-  // without this the child dies before it can print anything
-  // and the assertions say nothing. linkNodeModules() rather than a raw
-  // symlinkSync: it uses a junction on Windows, where a 'dir' link needs a
-  // privilege a normal shell lacks, and it returns a reason instead of leaving a
-  // dangling link when the tree is absent. A swallowed EPERM here surfaced as
-  // ERR_MODULE_NOT_FOUND, which reads as a missing dependency rather than a
-  // failed link.
+  // The scripts need node_modules. linkNodeModules() uses a junction on Windows and says why it failed.
   const depsReason = linkNodeModules(codeRoot, ROOT);
 
-  // The marker: rule 3. No CALLBACK_* variable is set when this is used.
   writeFileSync(join(codeRoot, '.callback-data'), `${dataRoot}\n`);
 
   writeFileSync(join(dataRoot, 'data', 'applications.md'), [
@@ -222,7 +165,7 @@ function runFromCodeRoot(f, script, args) {
     cwd: f.dir,
     encoding: 'utf-8',
     timeout: 120_000,
-    // Every override blank on purpose: the marker must be what is doing the work.
+    // Every override blank, so only the marker can work.
     env: { ...process.env, CALLBACK_ROOT: '', CALLBACK_DATA_DIR: '', CALLBACK_TRACKER: '' },
   });
   assert.equal(r.error, undefined, `spawn failed: ${r.error?.message}`);
@@ -233,14 +176,11 @@ const markerCleanup = (f) => rmSync(f.dir, { recursive: true, force: true, maxRe
 
 test('set-status honours a .callback-data marker, not just CALLBACK_ROOT', (t) => {
   const f = markerFixture('engine/set-status.mjs');
-  // set-status reaches js-yaml through tracker-utils.mjs, so with no linked tree
-  // the child dies at module load and every assertion below passes vacuously.
+  // Without node_modules the child dies at load.
   if (f.depsReason) { markerCleanup(f); return t.skip(f.depsReason); }
   try {
     const r = runFromCodeRoot(f, 'engine/set-status.mjs', ['1', 'Interview', '--note', 'marker check']);
-    // Positive first. Every assertion below is an ABSENCE, and a child that
-    // died at module load satisfies all of them while proving nothing -- the
-    // same vacuity a review caught in the generate-pdf case.
+    // Check success first: the checks below are all absences.
     assert.equal(r.status, 0, describeSpawn(r, `set-status exited ${r.status}:\n${r.all.slice(0, 600)}`));
     assert.doesNotMatch(r.all, /No tracker found/i,
       `the marker was ignored and it looked beside the script:\n${r.all.slice(0, 400)}`);
@@ -262,16 +202,9 @@ test('generate-pdf honours a .callback-data marker for its workspace boundary', 
   } finally { markerCleanup(f); }
 });
 
-// refreshRootCache() keys on the RESOLVED workspace root, not on the
-// environment: the marker is a file on disk and can change while every
-// CALLBACK_* variable stays the same. An env-only key kept serving the first
-// data root to every later call in the same process.
+// The marker can change while every CALLBACK_* variable stays the same.
 test('generate-pdf follows a .callback-data marker that changes mid-process', (t) => {
   const f = markerFixture('engine/generate-pdf.mjs');
-  // Same vacuity as the two above, one step further in: the probe imports
-  // generate-pdf.mjs from the copied code root, so a missing dependency
-  // kills it before it prints RESULT and the assertion reports a missing line
-  // rather than the absent dependency tree.
   if (f.depsReason) { markerCleanup(f); return t.skip(f.depsReason); }
   const moved = join(f.dir, 'data-moved');
   mkdirSync(join(moved, 'output'), { recursive: true });
@@ -292,7 +225,6 @@ test('generate-pdf follows a .callback-data marker that changes mid-process', (t
       cwd: f.dir,
       encoding: 'utf-8',
       timeout: 120_000,
-      // Every override blank on purpose: only the marker moves.
       env: { ...process.env, CALLBACK_ROOT: '', CALLBACK_DATA_DIR: '', CALLBACK_TRACKER: '' },
     });
     assert.equal(r.error, undefined, `spawn failed: ${r.error?.message}`);

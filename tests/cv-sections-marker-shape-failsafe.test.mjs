@@ -1,18 +1,6 @@
-// tests/cv-sections-marker-shape-failsafe.test.mjs — a custom template whose
-// section markers are not written in the shipped shape must never cost the
-// candidate content.
-//
-// cv-sections-core.mjs recognises a boundary as `<!--\s+[A-Z][A-Z ]*-->` and
-// falls through to an end-of-input branch when the following marker is written any other way. `<!--Skills-->`,
-// `<!--SKILLS-->` and `<!-- Core Competencies -->` are all
-// templates a user can legitimately install. Stripping an empty section in one
-// of those used to delete every section after it, closing tags included: the
-// truncated document the module's Skills sentinel note says must never happen.
-//
-// The fix keeps the section instead of the run. That is the module's documented
-// trade — a bare header is survivable, a truncated CV is not — and it does not
-// loosen the boundary, so an ordinary comment inside a section body still does
-// not stop a strip (the last block below pins that down).
+// tests/cv-sections-marker-shape-failsafe.test.mjs: a custom template whose next section marker is written
+// another way (<!--Skills-->) must not lose content. The empty section is kept: a bare header is better
+// than a cut CV.
 import { pass, fail } from './helpers.mjs';
 import { stripEmptySections } from '../engine/cv-sections-core.mjs';
 
@@ -25,9 +13,7 @@ function check(label, actual, expected) {
 
 const CLOSING = '</body></html>';
 
-// --- HTML: a following marker the boundary does not recognise --------------
-// Each of these is a template with one empty section in front of a
-// populated one whose marker is written differently.
+// HTML: an empty section before one whose marker is written differently.
 
 const lowercaseMarker = `<html><body>
 <!-- WORK EXPERIENCE -->
@@ -64,8 +50,7 @@ const emptyProjects = { projects: [], certifications: [{ title: 'CKA' }] };
 const emptyCompetencies = { competencies: [], awards: [{ title: 'A' }] };
 const emptyAwards = { awards: [] };
 
-// The strip is a no-op for the section whose boundary overran, so the template
-// comes out byte-identical: the bare header survives, nothing else is lost.
+// The template comes out unchanged.
 check('html: a lowercase following marker keeps the populated section',
   stripEmptySections(lowercaseMarker, emptyExperience), lowercaseMarker);
 check('html: an unspaced following marker keeps the populated section',
@@ -79,8 +64,6 @@ check('html: the populated section is still there',
   stripEmptySections(lowercaseMarker, emptyExperience).includes('{{SKILLS}}'), true);
 check('html: the closing tags are still there',
   stripEmptySections(lowercaseMarker, emptyExperience).includes(CLOSING), true);
-
-// --- The strip still does its job on the shipped marker shape --------------
 
 const shippedShape = `<html><body>
 <!-- WORK EXPERIENCE -->
@@ -98,8 +81,6 @@ check('html: the populated section behind it survives the strip',
   shippedStripped.includes('{{SKILLS}}'), true);
 check('html: the strip leaves the rest of the document alone',
   shippedStripped.includes('<!-- SKILLS -->') && shippedStripped.includes('<!-- END -->'), true);
-
-// --- An ordinary comment inside a section body is not a boundary -----------
 
 const inBodyComment = `<html><body>
 <!-- AWARDS -->

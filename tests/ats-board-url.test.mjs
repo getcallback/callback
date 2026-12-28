@@ -1,10 +1,4 @@
-// tests/ats-board-url.test.mjs: the canonical board URL (engine/lib/ats-board-url.mjs)
-// is one every provider reads, and the one discover-ats.mjs builds.
-//
-// Without these checks a URL form the provider's own detect() does not accept
-// would be saved, and the scanner could not read it.
-//
-// Run:  node --test tests/ats-board-url.test.mjs
+// tests/ats-board-url.test.mjs: the board URL of engine/lib/ats-board-url.mjs is one its provider reads.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -56,16 +50,13 @@ const PROVIDERS = {
   taleez, teamtailor, trakstar, varbi, 'zoho-recruit': zohoRecruit, avature, jobvite, eightfold, 'adp-myjobs': adpMyjobs, oraclecloud, csod, workday,
 };
 
-// Named from a link so the person can open it, never read by a provider.
 const LINK_ONLY = ['smartrecruiters', 'rippling', 'bamboohr', 'pinpoint', 'successfactors-classic'];
 
-// The slug vendors discover-ats.mjs probes. The registry admits more: a board
-// discovery cannot guess from a name can still be contributed by its URL.
+// The vendors discover-ats.mjs guesses by name.
 const DISCOVERY_ATS = [
   'greenhouse', 'ashby', 'lever', 'workable', 'join', 'recruitee', 'breezy',
 ];
 
-// Every ATS, every region, every Workday host form, with the URL each must build.
 const FORMS = [
   [{ ats: 'greenhouse', region: 'us', board: 'acme' }, 'https://job-boards.greenhouse.io/acme'],
   [{ ats: 'greenhouse', region: 'eu', board: 'acme' }, 'https://job-boards.eu.greenhouse.io/acme'],

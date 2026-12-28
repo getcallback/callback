@@ -1,13 +1,5 @@
-// tests/cv-template-slot-warnings.test.mjs — a populated section the chosen
-// template cannot render is reported, never dropped in silence.
-//
-// Whether a section renders is a property of the template: build-cv-html fills
-// only the slots it finds. Of the shipped templates only cv-template.html has
-// an interests slot, so interests vanished with warnings: [] and valid: true.
-//
-// So for every shipped template: each populated section
-// either appears in the output or is named in a warning, never neither, and
-// never a warning for one that rendered.
+// tests/cv-template-slot-warnings.test.mjs: for every shipped template, each filled section either
+// appears or is named in a warning.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';

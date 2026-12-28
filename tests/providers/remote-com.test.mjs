@@ -8,9 +8,7 @@ console.log('\nProvider — remote-com');
 
 const API_URL = 'https://apply.remote.com/api/public/jobs';
 
-// Shape of the live /api/public/jobs payload (trimmed to the fields read, plus
-// a couple that are not, so extra keys are proven harmless). Values are
-// fictional.
+// The live /api/public/jobs shape, with two unused keys. Values are fictional.
 const row = (over) => ({
   status: 'open',
   description: '.',
@@ -35,7 +33,6 @@ try {
   if (provider.id === 'remote-com') pass('remote-com.id is "remote-com"');
   else fail(`remote-com.id is ${JSON.stringify(provider.id)}`);
 
-  // ── detect() ──
   const claims = [
     { careers_url: 'https://apply.remote.com/jobs' },
     { careers_url: 'https://apply.remote.com/' },
@@ -72,7 +69,6 @@ try {
   if (detectBad.length === 0) pass('detect() returns null (no throw) for other hosts, http, malformed and missing URLs');
   else fail(`detect() misfired on: ${detectBad.join('; ')}`);
 
-  // ── location formatting ──
   const cases = [
     ['EMEA', 'remote', 'Remote · EMEA (Europe, Middle East & Africa)'],
     ['EMEA, NORAM', 'remote', 'Remote · EMEA (Europe, Middle East & Africa) / NORAM (North America)'],
@@ -88,10 +84,7 @@ try {
   if (locBad.length === 0) pass('formatRemoteLocation keeps each region code, spells known ones out, dedupes, passes unknown codes through');
   else fail(`formatRemoteLocation mismatches: ${locBad.map(([l, w, want]) => `${JSON.stringify([l, w])} → ${JSON.stringify(formatRemoteLocation(l, w))}, want ${JSON.stringify(want)}`).join('; ')}`);
 
-  // The point of the provider: through the scanner's own filter, a Spain-based
-  // candidate's config admits EMEA (alone or combined) and rejects regions that
-  // exclude Europe. always_allow runs before block, so "EMEA, NORAM" survives
-  // the NORAM block entry.
+  // Through the real filter: EMEA is let in and regions without Europe are not. always_allow runs before block.
   const euFilter = buildLocationFilter({
     always_allow: ['EMEA', 'Europe', 'Spain'],
     allow: ['Remote'],
@@ -106,7 +99,6 @@ try {
   if (filterBad.length === 0) pass('scan.mjs location filter: EMEA / EMEA+NORAM pass, NORAM / LATAM / APAC-only blocked');
   else fail(`location filter verdicts wrong for: ${filterBad.map(([c, w]) => `${c} (want ${w})`).join(', ')}`);
 
-  // A filter written in plain region names (no Remote codes) still works.
   const namesOnly = buildLocationFilter({ allow: ['Europe'], block: ['North America'] });
   if (namesOnly(formatRemoteLocation('EMEA', 'remote')) && !namesOnly(formatRemoteLocation('NORAM', 'remote'))) {
     pass('spelled-out region names match a filter that never mentions EMEA / NORAM');
@@ -114,7 +106,6 @@ try {
     fail('spelled-out region names did not reach a names-only filter');
   }
 
-  // ── parseRemoteJobs ──
   const jobs = parseRemoteJobs({
     jobs: [
       row({ title: '  Operations Lead  ', location: 'EMEA, NORAM' }),
@@ -149,7 +140,6 @@ try {
     fail(`parseRemoteJobs filtering = ${JSON.stringify(jobs.map((j) => j.title))}`);
   }
 
-  // ── pay → salary ──
   const pay = (...rows) => ({ rows: rows.map((r) => ({ code: null, ...r })) });
   const paid = parseRemoteJobs({
     jobs: [
@@ -191,7 +181,6 @@ try {
     fail(`parseRemoteJobs malformed pay = ${JSON.stringify(odd.map((j) => j.salary))}`);
   }
 
-  // Empty vs broken envelope.
   const empty = parseRemoteJobs({ jobs: [] });
   if (Array.isArray(empty) && empty.length === 0) pass('parseRemoteJobs({jobs: []}) → []');
   else fail(`parseRemoteJobs({jobs: []}) = ${JSON.stringify(empty)}`);
@@ -206,7 +195,6 @@ try {
   if (notThrown.length === 0) pass('parseRemoteJobs throws a descriptive error on a missing / wrong-typed jobs[] envelope');
   else fail(`parseRemoteJobs did not throw descriptively for: ${notThrown.join(', ')}`);
 
-  // ── fetch() ──
   const seen = [];
   const ctx = {
     fetchJson: async (url, opts) => { seen.push({ url, opts }); return { jobs: [row({})] }; },
@@ -223,8 +211,7 @@ try {
     fail(`fetch() calls = ${JSON.stringify(seen)}, jobs = ${fetched.length}`);
   }
 
-  // The probe (ctx.maxPages: 1) is the same single request, and a rejection
-  // propagates unwrapped so verify-portals can tell a budget cut-off apart.
+  // A check is the same single request, and its rejection is not wrapped.
   class Sentinel extends Error {}
   const sentinel = new Sentinel('budget');
   let caught;

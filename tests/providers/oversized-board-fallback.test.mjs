@@ -1,5 +1,4 @@
-// Boards whose single response exceeds the body cap: Greenhouse falls back to the bare
-// list, Lever pages with limit/skip. Network is stubbed through the provider ctx.
+// Boards over the response cap: Greenhouse falls back to the bare list, Lever reads pages with limit and skip.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import greenhouse from '../../engine/providers/greenhouse.mjs';
@@ -173,7 +172,7 @@ test('lever keeps postings when a later page exhausts retries on a 503, with cou
     const out = await lever.fetch({ name: 'X', careers_url: 'https://jobs.lever.co/x' }, ctx);
     assert.equal(out.length, 200);
     assert.equal(out.leverTruncated, 'fetch-error');
-    // pages 0 and 100 once each, then the default policy: 1 attempt + 2 retries at skip=200
+    // Pages 0 and 100 once, then 3 attempts at skip=200.
     assert.deepEqual(requests, [0, 100, 200, 200, 200]);
     assert.equal(warns.filter((m) => m.includes('keeping the 200 posting(s)')).length, 1);
     assert.equal(warns.filter((m) => m.includes('ceiling')).length, 0);
@@ -186,7 +185,6 @@ test('lever keeps postings already read when a later page fails, flagged truncat
     const out = await lever.fetch({ name: 'X', careers_url: 'https://jobs.lever.co/x' }, pagedCtx(500, { failAtSkip: 200 }));
     assert.equal(out.length, 200);
     assert.equal(out.leverTruncated, 'fetch-error');
-    // the first page failing still propagates
     await assert.rejects(() => lever.fetch({ name: 'X', careers_url: 'https://jobs.lever.co/x' }, pagedCtx(500, { failAtSkip: 0 })), /HTTP 400/);
   } finally { console.warn = warn; }
 });
@@ -239,7 +237,7 @@ for (const [label, ch, charsPerPosting] of [['ascii', 'x', 300 * 1024], ['multib
         if (!u.searchParams.has('limit')) throw tooLarge();
         const limit = Number(u.searchParams.get('limit'));
         const page = Array.from({ length: limit }, (_, i) => ({ id: `p${u.searchParams.get('skip')}-${i}`, text: 'T', hostedUrl: 'https://jobs.lever.co/x/1', categories: {}, descriptionPlain: big }));
-        // Model response bytes: a page over the per-response cap is refused, as the real helper does.
+        // A page over the cap is refused, as the real helper does.
         const bytes = Buffer.byteLength(JSON.stringify(page), 'utf8');
         if (bytes > opts.maxBytes) throw tooLarge();
         pages.push({ bytes, count: limit });
@@ -271,8 +269,7 @@ test('lever warns and marks truncated when shrink retries spend the request budg
   const warns = [];
   const warn = console.warn; console.warn = (m) => warns.push(String(m));
   try {
-    // Every page of 100 or 50 is too large, so the budget is mostly burnt on shrinks;
-    // pages of 25 or less succeed full, so the board never ends on its own.
+    // Pages of 100 or 50 are too large and pages of 25 come back full, so the board never ends.
     const ctx = {
       maxPages: 2,
       sleep: async () => {},

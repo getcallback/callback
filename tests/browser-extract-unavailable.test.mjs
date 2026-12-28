@@ -1,8 +1,5 @@
-// tests/browser-extract-unavailable.test.mjs — telling a taken-down posting from
-// a page that did not render. Both leave the cleaned `text` empty; only the first
-// is terminal. The verdict comes from liveness-core's classifyLiveness, so the
-// phrase list lives in one place. The readDom() cases need headless Chromium and
-// are skipped with a warning when it cannot launch (tests/required-tools.mjs).
+// A taken-down posting and a page that did not render both leave `text` empty; only the first is closed.
+// The readDom() cases need Chromium (tests/required-tools.mjs).
 import { pass, fail, toolUnavailable, ROOT } from './helpers.mjs';
 import { join } from 'path';
 import { pathToFileURL } from 'url';
@@ -31,8 +28,7 @@ try {
   if (quoting === null) pass('a full-length JD that quotes takedown wording is not reclassified');
   else fail(`a real JD was rejected: ${JSON.stringify(quoting)}`);
 
-  // readDom() hands over at most ~4003 chars (2000 head + marker + 2000 tail);
-  // normalizeJd() must not truncate that sample and lose the tail.
+  // readDom() gives head and tail of about 4003 characters, and normalizeJd() must keep the tail.
   const sample = `${'x'.repeat(2000)}\n…\n${'y'.repeat(1979)}This job is no longer available.`;
   const tail = normalizeJd({ title: 'T', text: longJd, bodyText: sample }, 'https://x.example/j/5');
   if (tail.bodyText.includes('no longer available.') && tail.bodyText.length === sample.length) pass('normalizeJd keeps the whole head+tail body sample');
@@ -52,12 +48,11 @@ try {
       return jdFailure(normalizeJd(raw, 'https://x.example/job/9'), 12000);
     };
 
-    // The banner sits in <header>, which readDom() strips from `text`.
+    // The banner is in <header>, which readDom() drops from `text`.
     const inHeader = await classify('<body><header>This job is no longer available.</header><main></main></body>');
     if (inHeader?.code === 'unavailable') pass('end to end: a banner in the stripped <header> is classified unavailable');
     else fail(`header banner not detected: ${JSON.stringify(inHeader)}`);
 
-    // Long leading content pushes the footer banner past the first 4000 chars.
     const filler = '<p>Cookie settings and site navigation links for visitors.</p>'.repeat(120);
     const inFooter = await classify(`<body><main></main>${filler}<footer>This position has been filled.</footer></body>`);
     if (inFooter?.code === 'unavailable') pass('end to end: a footer banner beyond the first 4000 characters is still detected');

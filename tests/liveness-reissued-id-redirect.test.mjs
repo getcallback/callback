@@ -1,12 +1,5 @@
-// tests/liveness-reissued-id-redirect.test.mjs — a redirect that reissues the
-// posting under a new id scheme is still the posting.
-//
-// A board moved its postings from /careers/{uuid} to /careers/{number}/{slug}
-// and redirects the old address (measured 2026-12-04 on a live posting with a
-// Submit Application button). The requested id was gone from the final URL, so
-// the redirect guard read the posting as uncertain/redirected_off_posting.
-// The guard keeps its job for every other redirect: to a listing page, to
-// another host, and to another posting of the same id kind.
+// tests/liveness-reissued-id-redirect.test.mjs: a redirect to a new id scheme (/{uuid} to
+// /{number}/{slug}) is still the posting.
 import { pass, fail } from './helpers.mjs';
 import { classifyLiveness } from '../engine/liveness-core.mjs';
 
@@ -53,9 +46,7 @@ for (const [from, to, code, label] of cases) {
   else fail(`${label}: ${JSON.stringify(got)} (want ${code})`);
 }
 
-// A reissued redirect whose page asks the reader to sign in is the board's
-// sign-in, even with an Apply-shaped button; the same text on a posting that
-// was not redirected does not change its verdict.
+// A redirect to a page that asks to sign in is the board's sign-in, even with an Apply button.
 const signInBody = 'Please sign in to continue. ' + bodyText;
 const signInVerdict = classifyLiveness({
   status: 200,

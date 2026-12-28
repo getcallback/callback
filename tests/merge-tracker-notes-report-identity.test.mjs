@@ -1,6 +1,4 @@
-// Native headed TSV writer + merger, with fictional reports and posting IDs.
-// The first native merge creates the Notes reference in a supported layout
-// without a Report column; the second merge must read that same reference.
+// The second merge must read the report link the first one put in Notes (a layout with no Report column).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
@@ -48,8 +46,7 @@ function fixture(t, { reportColumn = false, urlColumn = true } = {}) {
     writeEvaluationArtifacts(root, { markdown, num, today: '2026-01-01', company, role: 'Product Lead', score, url, notes, reportFile: file });
     return file;
   };
-  // Replaying an already-written artifact is a TSV operation, not permission
-  // to overwrite its immutable report file (the archive writer uses wx).
+  // A replay adds a TSV; the report file is never written twice.
   const replay = ({ num = '101', url = FIRST, score = '3.7/5', file = fileFor(num) } = {}) => {
     mkdirSync(additions, { recursive: true });
     writeFileSync(join(additions, `${num}-exampleco-replay.tsv`), trackerTsvLine({ num, today: '2026-01-01', company: 'ExampleCo', role: 'Product Lead', score, url, notes: 'same-file replay', reportFile: file }));
@@ -166,8 +163,7 @@ for (const reportColumn of [false, true]) {
     const f = await existing(t, { url: FIRST }, { reportColumn });
     const before = readFileSync(f.tracker, 'utf8');
     const images = f.reportImages();
-    // A contradictory contribution cannot make this existing report belong
-    // to a second opening. The native report itself is never rewritten.
+    // A contradicting addition cannot give this report to a second opening.
     f.replay({ url: SECOND });
     const pending = flatFiles(f.additions).filter(name => name.endsWith('.tsv'));
     assert.equal(pending.length, 1);
@@ -260,8 +256,7 @@ test('a non-placeholder Report value is not replaced by a Notes reference', asyn
 
 test('the shared Markdown parser reads a parenthesized report filename in Notes', async t => {
   const f = fixture(t);
-  // Existing hand-authored filenames can contain parentheses; the current
-  // artifact writer deliberately restricts slugs for newly generated reports.
+  // Hand-made file names can hold parentheses.
   const file = '101-exampleco-(fictional-team)-2026-01-01.md';
   writeFileSync(join(f.root, 'reports', file), report(PRIMARY, FIRST));
   mkdirSync(f.additions, { recursive: true });
@@ -310,9 +305,7 @@ for (const reportColumn of [false, true]) {
       const before = `| ${columns.join(' | ')} |\n|${columns.map(() => '---').join('|')}|\n${oldRow}\n`;
       writeFileSync(tracker, before);
       const oldReport = report(publisher, FIRST);
-      // The incoming report has no official-posting declaration. Its raw ATS
-      // URL conflicts with the existing report's declared identity, regardless
-      // of the two different company labels or distinct report filenames.
+      // No official posting declared: its raw URL conflicts with the one the existing report declares.
       const incomingReport = report(SECOND, '');
       writeFileSync(join(root, 'reports', oldFile), oldReport);
       writeFileSync(join(root, 'reports', incomingFile), incomingReport);

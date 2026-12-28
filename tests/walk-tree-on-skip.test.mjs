@@ -1,17 +1,5 @@
-// tests/walk-tree-on-skip.test.mjs — a walk that skips symlinks can say which
-// ones it skipped.
-//
-// `links: 'skip'` is the right default (a symlinked directory can point outside
-// the tree), but callers that treat the returned list as "what is there" — a
-// backup, a copy — lose whatever was skipped unless the walk tells them. The
-// option is additive: no callback keeps the old silent behaviour.
-//
-// A directory junction is used rather than a file symlink because creating one
-// needs no SeCreateSymbolicLinkPrivilege on Windows, so this runs on an ordinary
-// account instead of skipping. `lstat` reports a junction as a symbolic link, so
-// the walk treats it exactly like one.
-//
-// Run:  node --test tests/walk-tree-on-skip.test.mjs
+// tests/walk-tree-on-skip.test.mjs: onSkip reports the links a walk skipped. A directory junction is
+// used because it needs no special right on Windows.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -53,7 +41,7 @@ test('onSkip does not fire when links are followed', () => {
   const root = fixture();
   try {
     const seen = [];
-    // 'other' is empty, so following the link adds no files and no cycle.
+    // 'other' is empty, so following adds no file and no cycle.
     const files = walkTree(join(root, 'data'), { links: 'follow', onSkip: (p) => seen.push(p) });
     assert.equal(files.length, 1);
     assert.deepEqual(seen, [], 'a followed link was not skipped');

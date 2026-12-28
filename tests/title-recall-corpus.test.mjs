@@ -1,24 +1,5 @@
-// tests/title-recall-corpus.test.mjs — a recall regression corpus for the shared
-// title matcher (title-keywords.mjs).
-//
-// An earlier change established the guarantee this file exists to keep: a change to
-// keyword matching must not silently stop matching real roles. Both directions of
-// that change are invisible in normal operation. A matcher that newly matches too
-// much shows up as noise someone eventually complains about; a matcher that stops
-// matching shows up as nothing at all — the scan summary reports one lower number,
-// which is indistinguishable from a quiet week on the boards. An earlier change is the same
-// observation about the title filter's single "filtered by title" counter.
-//
-// The anchoring decision on an earlier change turned on exactly this evidence: measuring a
-// proposed default against a real corpus showed it dropped "Engineering Lead -
-// Crypto and DeFi", and that one recall loss is what settled the design. Without a
-// corpus in the repo, the next such proposal has to rebuild one from scratch, in a
-// contributor's private scan history, where nobody else can check it.
-//
-// A diff in this fixture is therefore not automatically a bug. It is always a
-// decision: regenerate the fixture in the same commit that changes the matcher, and
-// say in the commit message which titles moved and why. What must not happen is
-// finding out months later.
+// tests/title-recall-corpus.test.mjs: a change to the title matcher must not silently stop matching real
+// roles. A drift is a decision: update the fixture in the same commit and say which titles moved.
 
 import { readFileSync } from 'fs';
 import { join } from 'path';
@@ -31,9 +12,7 @@ const FIXTURE = join(ROOT, 'tests', 'fixtures', 'title-recall-corpus.json');
 const corpus = JSON.parse(readFileSync(FIXTURE, 'utf-8'));
 const filter = buildTitleFilter(corpus.title_filter);
 
-// 1. The whole corpus, in one pass. Reporting the first few drifts by name matters
-//    more than the count: "12 titles changed" sends you to a diff, "Solana Program
-//    Engineer no longer matches" sends you to the cause.
+// 1. The whole corpus, naming the first titles that drifted.
 const drift = corpus.titles.filter(({ title, matches }) => filter(title) !== matches);
 if (drift.length === 0) {
   pass(`all ${corpus.titles.length} corpus titles match the recorded verdict`);
@@ -47,9 +26,7 @@ if (drift.length === 0) {
        `\n  If the change is intended, regenerate ${FIXTURE} in the same commit.`);
 }
 
-// 2. A corpus that matched nothing, or everything, would pass assertion 1 forever
-//    while guarding nothing — the fixture could be silently emptied or the filter
-//    reduced to a no-op and the suite would stay green. Pin both edges.
+// 2. A corpus that all matches or never matches would guard nothing.
 const matching = corpus.titles.filter(t => t.matches).length;
 if (matching > 0 && matching < corpus.titles.length) {
   pass(`corpus discriminates: ${matching} match, ${corpus.titles.length - matching} do not`);
@@ -57,16 +34,7 @@ if (matching > 0 && matching < corpus.titles.length) {
   fail(`corpus is degenerate: ${matching}/${corpus.titles.length} match — it can no longer detect a matcher change`);
 }
 
-// 3. The specific bleeds named earlier, and the recall case that decided an earlier change,
-//    pinned by name so a failure says which documented behaviour broke rather than
-//    just "a title drifted".
-//
-//    Most are real corpus entries. Two are synthetic controls, marked `synthetic`
-//    below: each is the positive half of a pair whose negative half IS observed
-//    ("Astar Network Rust Engineer" against the NASTAR titles, "Senior C++ Engineer"
-//    for the non-word-edge rule), and neither has turned up on a board yet.
-//    Assertion 4 checks the marking against the fixture, so the distinction cannot
-//    rot into a comment that says one thing while the data says another.
+// 3. Cases that must hold by name. `synthetic` marks a title no board has shown yet (checked by 4).
 const SYNTHETIC = 'synthetic';
 const CASES = [
   // [keyword, title, expected, why, origin?]
@@ -90,9 +58,7 @@ for (const [kw, title, want, why] of CASES) {
 }
 if (ok === CASES.length) pass(`${CASES.length} documented matching cases from an earlier change hold`);
 
-// 4. Keep the `synthetic` marking honest. A case marked synthetic that later shows
-//    up on a board should lose the marking; an unmarked case must be a real observed
-//    title, or the comment above is lying about where the evidence comes from.
+// 4. A synthetic case must not be in the corpus, and every other must be.
 const corpusTitles = new Set(corpus.titles.map(t => t.title));
 const mismarked = CASES
   .map(([, title, , , origin]) => ({ title, synthetic: origin === SYNTHETIC, observed: corpusTitles.has(title) }))

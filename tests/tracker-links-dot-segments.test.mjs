@@ -1,12 +1,5 @@
-// tests/tracker-links-dot-segments.test.mjs — a report link that carries a `..`
-// segment must be left as written, not rewritten into a path out of the tracker.
-//
-// normalizeReportLink resolves a report path against the repo root and recomputes
-// it relative to the tracker. That is correct for `reports/001-x.md` and wrong for
-// `reports/../../secret.md`: join() collapses the segment, so the rewrite used to
-// emit `../../secret.md` — a link the function itself guarantees can never exist.
-//
-// Run:  node --test tests/tracker-links-dot-segments.test.mjs
+// tests/tracker-links-dot-segments.test.mjs: a report link with `..` stays as written, never rewritten
+// to a path out of the tracker.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

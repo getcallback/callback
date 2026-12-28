@@ -1,26 +1,5 @@
-// tests/reply-matcher-company-boundary.test.mjs — what may count as a
-// company-name signal when matching a reply to an application.
-//
-// `reply-matcher.mjs` shipped with no test file at all, and the company check
-// is the load-bearing one: `isCompanyMatch` is worth 2 points, it is the
-// corroboration that lets a PARTIAL role match count, and paired with a
-// post-application keyword it raises the verdict to `high`. reply-watch then
-// proposes tracker updates from that verdict.
-//
-// Two ways it fired on text that names no company at all:
-//
-//   1. `?` is the DOCUMENTED placeholder for an unknown end employer (
-//      AGENTS.md). checkCompanyMatch opened with a bare `text.includes(company)`,
-//      so any reply containing a question mark "matched" it — and replies ask
-//      questions. Measured: a mail from an unrelated firm reading "Seriez-vous
-//      disponible pour un interview ?" attached itself to the `?` row with
-//      confidence `high`.
-//   2. The length floor (`cNorm.length > 2`) guarded only the third, normalized
-//      check. The two substring checks above it had none and no word boundary,
-//      so company `HP` matched the word `PHP`.
-//
-// The fix must not cost the short names that are real: HP, 3M and IBM all have
-// to keep matching when they appear as words.
+// What may count as a company name in a reply. A "?" (unknown employer) is no name, and a short
+// name such as HP needs a word boundary (not inside PHP), while HP, 3M and IBM still match.
 import { pass, fail, ROOT } from './helpers.mjs';
 import { join } from 'path';
 import { pathToFileURL } from 'url';
@@ -37,25 +16,21 @@ try {
     else fail(`${label} => ${JSON.stringify(actual)}, expected ${JSON.stringify(expected)}`);
   };
 
-  // ── 1. Placeholders are not names ──
   check('"?" does not match a question mark',
     checkCompanyMatch('Seriez-vous disponible pour un entretien ?', '?'), false);
   check('"?" does not match text without one',
     checkCompanyMatch('Merci de votre candidature.', '?'), false);
-  // The tracker uses these same sentinels for "no data" in other columns, and a
-  // hand-edited row can carry one in Company too.
+  // The "no data" marks can be in the Company column too.
   check('an em-dash placeholder does not match',
     checkCompanyMatch('Nous revenons vers vous — bonne journée', '—'), false);
   check('a hyphen placeholder does not match',
     checkCompanyMatch('Poste back-end senior', '-'), false);
 
-  // ── 2. A short name needs a word boundary ──
   check('"HP" does not match inside "PHP"',
     checkCompanyMatch('Nous recherchons un profil PHP senior', 'HP'), false);
   check('"#" alone does not match "C#"',
     checkCompanyMatch('Poste en C# et .NET', '#'), false);
 
-  // ── Guards: the short names that are real must keep working ──
   check('"HP" still matches when it stands as a word',
     checkCompanyMatch('Bonjour, HP Enterprise vous remercie', 'HP'), true);
   check('"3M" still matches',
@@ -111,29 +86,21 @@ try {
   check('a shorter company name inside a spaced spelling leaves the employer ambiguous',
     nestedCompanyReply?.signals.join(','), 'ambiguous-match');
 
-  // ── 2b. Scripts with no word separators keep the substring path ──
-  // A word boundary can never hold in CJK: every neighbouring character is a
-  // letter, so requiring one refuses names that are plainly present. Two-
-  // character company names are the norm there (腾讯 Tencent, 京東 JD), and this
-  // file already carries normalizeChinese() for exactly that case — a short-name
-  // early return must not skip it.
+  // Chinese and Japanese put no spaces between words, and two-character names are common.
   check('a two-character Chinese name matches inside running text',
     checkCompanyMatch('我们是腾讯的招聘团队', '腾讯'), true);
   check('a two-character Japanese name matches after 株式会社',
     checkCompanyMatch('株式会社京東グループより', '京東'), true);
   check('the Chinese suffix normalisation still works',
     checkCompanyMatch('腾讯からのご連絡', '腾讯有限公司'), true);
-  // Guard: a CJK name genuinely absent still fails, so the cases above cannot
-  // be passing because CJK matches everything.
   check('an absent Chinese name still fails',
     checkCompanyMatch('我们是阿里巴巴的招聘团队', '腾讯'), false);
-  // 京東 above is Han despite its Japanese surroundings. Exercise Hiragana
-  // and Katakana separately.
+  // Hiragana and Katakana on their own.
   check('a short Hiragana name matches inside running text',
     checkCompanyMatch('あおの採用チームです', 'あお'), true);
   check('a short Katakana name matches inside running text',
     checkCompanyMatch('テクの採用チームです', 'テク'), true);
-  // Korean separates words but attaches particles directly to names.
+  // Korean attaches particles to names.
   check('a Korean name matches when spaced as a word',
     checkCompanyMatch('네이버랩스 채용팀입니다', '네이버랩스'), true);
   check('a Korean name matches with an attached possessive particle',
@@ -192,19 +159,13 @@ try {
   check('a dependent Bengali ending retains the right boundary',
     checkCompanyMatch('গুগলেরও আবেদন করুন', 'গুগল'), false);
 
-  // ── 2c. Length is counted in CODE POINTS, not UTF-16 units ──
-  // `String.length` counts units, so a three-character name built from
-  // supplementary-plane characters reports 4 and slipped past SHORT_NAME_MAX
-  // into the substring path — the same name would be boundary-checked in the
-  // BMP.
+  // Length counts code points: these three characters have a String.length of 4.
   check('a 3-code-point astral name is treated as short, not substring-matched',
     checkCompanyMatch('prefix𐐀BCsuffix', '𐐀BC'), false);
   check('...and still matches when it stands as a word',
     checkCompanyMatch('bienvenue chez 𐐀BC', '𐐀BC'), true);
 
-  // ── 3. End to end: the reply must not land on the placeholder row ──
-  // Both applications exist; the mail belongs to neither. Before the fix it was
-  // attributed to #1 with confidence `high` on the strength of a "?".
+  // The mail belongs to neither application.
   const apps = [
     { num: 1, company: '?', role: 'Developpeur Fullstack' },
     { num: 2, company: 'Acme', role: 'Backend Engineer' },
@@ -223,8 +184,6 @@ try {
     fail(`still attached to the placeholder row: ${JSON.stringify(onPlaceholder)}`);
   }
 
-  // Guard: a reply that genuinely names a tracked company still matches, so the
-  // fix cannot be passing case 3 by matching nothing at all.
   const realMatch = matchCandidates([{
     message_id: 'm2',
     from: 'talent@acme.com',

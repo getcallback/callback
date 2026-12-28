@@ -1,16 +1,5 @@
-// tests/suite-data-root-sandbox.test.mjs — the suite runs against a data root
-// of its own, and says so when something reaches the developer's anyway.
-//
-// Three suites used to overwrite live files under the checkout's data/ and put
-// them back from memory, and with CALLBACK_ROOT exported the script smoke
-// tests appended a fixture row to the developer's real assessments log on
-// every run. tests/helpers.mjs now pins a scratch data root when it loads and
-// compares the real one with how it found it when the process exits.
-//
-// Checked from child processes that start the way a suite started from a
-// developer's shell does — WITH their data root in the environment, and
-// without the run's own sandbox variable, so each child owns a sandbox the way
-// test-all.mjs does. "Their" data root here is a temp directory.
+// tests/suite-data-root-sandbox.test.mjs: tests/helpers.mjs gives the suite its own data root and says
+// so when the developer's is written anyway. The child processes start as from a developer's shell.
 import { pass, fail, ROOT, NODE, rmSync } from './helpers.mjs';
 import { diffSnapshots, snapshotDataRoot } from './data-root-guard.mjs';
 import { spawnSync } from 'child_process';
@@ -44,8 +33,7 @@ const child = (env, ...argv) => {
 
 const dir = realpathSync(mkdtempSync(join(tmpdir(), 'co-suite-data-root-')));
 try {
-  // "The developer's" data root: outside the checkout, with a tracker and an
-  // append-only log a stray writer would add to.
+  // A stand-in for the developer's data root.
   const theirs = join(dir, 'theirs');
   mkdirSync(join(theirs, 'data'), { recursive: true });
   const seed = () => {
@@ -72,8 +60,7 @@ try {
     }
   }
 
-  // The writer that leaked: assessment-log.mjs add, run from the checkout with
-  // no env of its own.
+  // assessment-log.mjs add, with no environment of its own.
   {
     const r = child({ CALLBACK_ROOT: theirs }, 'writer');
     if (r.status === 0 && r.field('ADDED') === 'true') {
@@ -102,9 +89,7 @@ try {
     }
   }
 
-  // The sandbox variable is inherited too, so a stale export must not be taken
-  // at its word: a directory these helpers did not make is not joined, whether
-  // it is somebody's data or merely named like a sandbox somewhere else.
+  // A stale variable must not be trusted: only a folder these helpers made is joined.
   {
     const lookalike = join(dir, 'callback-test-data-lookalike');
     mkdirSync(lookalike);
@@ -144,8 +129,7 @@ try {
     seed();
   }
 
-  // An interrupted run still looks. Windows cannot deliver either signal to a
-  // handler (process.kill terminates the target outright there).
+  // An interrupted run still checks. Windows cannot deliver either signal.
   if (process.platform === 'win32') {
     pass('interrupt checks skipped on Windows: signals cannot reach a handler there');
   } else {

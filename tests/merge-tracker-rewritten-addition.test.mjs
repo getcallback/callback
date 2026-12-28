@@ -1,12 +1,4 @@
-// tests/merge-tracker-rewritten-addition.test.mjs — an addition that is
-// rewritten while the merge runs is not archived unread.
-//
-// merge-tracker reads every TSV, writes the tracker, then moves the TSVs into
-// merged/. Writers take no lock on tracker-additions/, so a worker could rewrite
-// its TSV in between. The new version went into merged/, where no re-run looks,
-// while the tracker kept the old score and the run reported success.
-//
-// Run:  node --test tests/merge-tracker-rewritten-addition.test.mjs
+// An addition rewritten while the merge runs must not be archived unread.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';

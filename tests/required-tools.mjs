@@ -1,16 +1,6 @@
-// tests/required-tools.mjs — tools a suite can need that a plain checkout lacks.
-//
-// Some suites check something only a real Chromium can show, such as the text
-// layer of a PDF. A contributor's machine may not have one, so those suites skip
-// (node:test) or warn (pass/fail) when the tool is missing, and a green run then
-// says nothing about them.
-//
-// With the variable below set to 1 the tool must be there, and its absence is a
-// failure. A suite asks with toolRequired(tool) (node:test: in its `skip`
-// condition) or toolUnavailable() from tests/helpers.mjs (pass/fail).
-//
-// Kept apart from tests/helpers.mjs on purpose: node:test suites import this,
-// and helpers.mjs sets up the pass/fail suite sandbox as it loads.
+// tests/required-tools.mjs: tools a plain checkout may lack, such as Chromium. Suites skip or warn without
+// them, unless the variable below is "1": then their absence fails. Kept apart from tests/helpers.mjs,
+// which sets up the pass/fail sandbox as it loads.
 
 /** Each tool, and the variable that turns its absence into a failure. */
 export const REQUIRED_TOOL_ENV = Object.freeze({

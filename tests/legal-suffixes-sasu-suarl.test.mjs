@@ -1,12 +1,5 @@
-// tests/legal-suffixes-sasu-suarl.test.mjs: SASU and SUARL are corporate forms,
-// like SAS and SARL.
-//
-// LEGAL_SUFFIXES (tracker-utils.mjs) carried the French SAS, SARL and EURL but
-// not SASU, the single-shareholder SAS that many French employers are, nor
-// SUARL, the single-member SARL of the OHADA law used across West and Central
-// Africa (Senegal, Côte d'Ivoire, Cameroon...). normalizeCompanyName() kept the
-// form in the key, so "Acme SASU" against the tracker's "Acme" scored 0.67
-// instead of 1.
+// tests/legal-suffixes-sasu-suarl.test.mjs: SASU and SUARL (used in French-speaking Africa) are corporate
+// forms like SAS and SARL.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { normalizeCompanyName } from '../engine/invite-match.mjs';

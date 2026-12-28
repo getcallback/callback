@@ -1,12 +1,5 @@
-// tests/scan-workday-keyword-search.test.mjs — a Workday entry with `keywords`
-// sends one CXS `searchText` query per keyword and scan.mjs reports the board
-// as keyword-scoped.
-//
-// Drives the real scan.mjs (--dry-run) against a scratch data root, with
-// globalThis.fetch replaced by an --import preload that serves a fake tenant and
-// logs each request body.
-//
-// Run: node --test tests/scan-workday-keyword-search.test.mjs
+// tests/scan-workday-keyword-search.test.mjs: a Workday entry with `keywords` sends one searchText query
+// each. The real scan.mjs runs with fetch replaced by a preload.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -45,7 +38,7 @@ function runScan(portalsYml) {
     writeFileSync(preload, PRELOAD);
     const log = join(dir, 'requests.log');
     const env = { ...process.env };
-    // Every inherited CALLBACK_* setting points at the developer's own data.
+    // Inherited CALLBACK_* settings point at the developer's data.
     for (const name of Object.keys(env)) if (name.startsWith('CALLBACK_')) delete env[name];
     const run = spawnSync(process.execPath, ['--import', pathToFileURL(preload).href, join(ROOT, 'engine/scan.mjs'), '--dry-run', '--json'], {
       cwd: dir,

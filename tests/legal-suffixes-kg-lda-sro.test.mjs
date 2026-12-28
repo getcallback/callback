@@ -1,13 +1,5 @@
-// tests/legal-suffixes-kg-lda-sro.test.mjs: the KG and OHG partnerships, the
-// Portuguese Lda, the Czech and Slovak s.r.o., the Norwegian ASA and the
-// Japanese K.K. and G.K. are corporate forms, like GmbH, Ltda, AS and AB.
-//
-// LEGAL_SUFFIXES (tracker-utils.mjs) had none of them, although Callback ships
-// German, Portuguese, Polish, Norwegian and Japanese market modes. A German
-// employer is very often a "GmbH & Co. KG", and companiesMatchIgnoringCorporateForm()
-// accepts a longer name only when every extra token is a form, so "Acme GmbH &
-// Co. KG" never matched the tracker's "Acme": dedup, merge and the reply
-// matcher each read two employers.
+// tests/legal-suffixes-kg-lda-sro.test.mjs: KG, OHG, Lda, s.r.o., ASA, K.K. and G.K. are corporate forms,
+// so "Acme GmbH & Co. KG" matches "Acme".
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { normalizeCompanyName } from '../engine/invite-match.mjs';
@@ -36,7 +28,6 @@ test('the undotted forms leave the company key', () => {
 });
 
 test('a form never stands for a substantive word', () => {
-  // The prefix rule still needs the shorter name to lead the longer one.
   assert.equal(companiesMatchIgnoringCorporateForm('Acme', 'Acme Robotics KG'), false);
   assert.equal(companiesMatchIgnoringCorporateForm('Acme Robotics KG', 'Acme Software KG'), false);
 });

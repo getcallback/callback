@@ -1,12 +1,5 @@
-// tests/generate-pdf-local-file-guard.test.mjs — what the CV page may load
-// while it renders to PDF (GHSA-m426).
-//
-// renderInPage loads the CV from file:// and its route used to let every file:
-// request through. Markup that needs no JavaScript (<iframe>, <object>,
-// <embed>) then painted any readable file into the PDF: HTML influenced by a
-// job posting could carry ~/.env or config/profile.yml to an employer. Now a
-// file: request loads only for the document itself, and for an image, font or
-// stylesheet under the CV's directory or the configured profile photo.
+// tests/generate-pdf-local-file-guard.test.mjs: the CV page must not load other local files while it
+// renders (GHSA-m426), or an <iframe> could put ~/.env into the PDF.
 import { pass, fail, toolUnavailable } from './helpers.mjs';
 import { mkdtempSync, mkdirSync, writeFileSync, symlinkSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -58,15 +51,14 @@ try {
   check(!allowed('https://example.com/x.png', 'image'), 'remote requests stay refused');
   if (linked) check(!allowed(url(join(baseDir, 'link.css')), 'stylesheet'), 'a symlink in the CV directory that points out of it is refused');
 
-  // The CSP goes first in <head>, so it governs everything after it.
+  // The CSP goes first in <head>, to govern what follows.
   const withHead = injectRenderCsp('<!doctype html><html><head><title>t</title></head><body></body></html>');
   check(withHead.includes(`<head><meta http-equiv="Content-Security-Policy" content="${RENDER_CSP}"><title>`), 'CSP is the first element of <head>');
   const noHead = injectRenderCsp('<html><body>x</body></html>');
   check(/^<html><head><meta http-equiv="Content-Security-Policy"/.test(noHead), 'a document without <head> gets one with the CSP');
   check(/frame-src 'none'/.test(RENDER_CSP) && /object-src 'none'/.test(RENDER_CSP), 'the CSP refuses frames and plugin objects');
 
-  // On Chromium itself: the resource types it reports are the ones the rule
-  // expects, and a frame, an object or an embed of a secret file never loads.
+  // On real Chromium: a frame, object or embed of a secret never loads.
   let chromium;
   try {
     ({ chromium } = await import('playwright'));
@@ -120,12 +112,10 @@ try {
         return { leaked, decisions };
       };
 
-      // Control: the old route and no CSP paint the secret, so the checks
-      // below can tell a leak from a page that showed nothing.
+      // Control: with the old route and no CSP the secret shows.
       const before = await render(body, 'old');
       check(before.leaked, 'Chromium control: with the old route and no CSP, the secret file is painted into the page');
 
-      // The route rule alone.
       const routed = await render(body, 'new');
       const secretLoads = routed.decisions.filter((d) => d.url === secret);
       check(!routed.leaked && secretLoads.length >= 1 && secretLoads.every((d) => !d.ok),
@@ -133,7 +123,6 @@ try {
       check(routed.decisions.some((d) => d.url.endsWith('/img/logo.png') && d.type === 'image' && d.ok),
         'Chromium: the image next to the CV loads, reported as an image');
 
-      // The CSP alone, under the old permissive route.
       const csp = await render(injectRenderCsp(body), 'old');
       check(!csp.leaked, 'Chromium: the CSP alone keeps the secret out, should the route ever let it through');
     } finally {

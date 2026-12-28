@@ -1,6 +1,4 @@
-// Delegated-authorship gate: a source-backed claim must not fail because an
-// unrelated delegated-party statement shares generic words with it,
-// while a claim to have personally built delegated work still blocks.
+// A backed claim must pass though a delegated statement shares words with it. Claiming delegated work as one's own blocks.
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -8,7 +6,6 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { delegatedAuthorshipClaims, verifyFacts } from '../engine/verify-cv-facts.mjs';
 
-// The fictional CV, verbatim.
 const CONTRACTOR_BULLET = "- Member of the Management Board of the project companies; directly managed the Group's two housing projects (PLN 100m sales value): land purchase, permits, general contractor selection, marketing and sales.";
 const ISSUE_CV = [
   '# Jane Example',
@@ -101,7 +98,6 @@ test('co-authorship is read as co-authorship, not sole authorship', t => {
   assert.equal(sole.verdict, 'block');
   assert.deepEqual(authorship(sole).map(claim => claim.value), ['authored pricing strategy for the retail division']);
 
-  // A flagged joint claim is reported with the verb the CV used.
   const delegatedOnly = 'Managed consultants who wrote the pricing strategy for the retail division.';
   const joint = delegatedAuthorshipClaims('Co-authored the pricing strategy for the retail division.', delegatedOnly);
   assert.deepEqual(joint.map(claim => claim.value), ['co-authored pricing strategy for the retail division']);
@@ -163,8 +159,7 @@ test('separate direct predicates cannot each supply part of delegated work', () 
   ].join('\n');
   assert.equal(delegatedAuthorshipClaims('Built the payments API.', source).length, 1);
 
-  // Each predicate shares a phrase with the claim, and together they name
-  // every word of the teammates' work item. Neither names it alone.
+  // Together the predicates name every word of the teammates' item, neither alone.
   const phrases = [
     '- Built the kiosk integration tests.',
     '- Built the integration layer for the web app.',
@@ -174,8 +169,7 @@ test('separate direct predicates cannot each supply part of delegated work', () 
 });
 
 test('a direct predicate about another artifact does not explain the shared words', () => {
-  // The direct bullet shares "retail division" with the claim and holds
-  // "payments" and "API", but in the names of other artifacts.
+  // The direct bullet holds "payments" and "API" only in the names of other things.
   const source = [
     '- Built the billing API and payments dashboard for the retail division.',
     '- Teammates built the payments API for the retail division.',
@@ -218,7 +212,7 @@ test('a one-word list item backs a reordered claim only as the whole item', () =
   assert.deepEqual(delegatedAuthorshipClaims('Implemented RBAC and SSO.', source), []);
   assert.equal(delegatedAuthorshipClaims('Built the SSO and RBAC training materials.', source).length, 1);
 
-  // "SSO" inside the name of another artifact states nothing about SSO itself.
+  // "SSO" in another thing's name says nothing about SSO.
   const named = `- Built the SSO dashboard and RBAC.\n${contractors}`;
   assert.equal(delegatedAuthorshipClaims('Implemented RBAC and SSO.', named).length, 1);
 });

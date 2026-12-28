@@ -1,18 +1,6 @@
-// tests/robots-check.test.mjs — robots-check.mjs reads robots.txt the cautious
-// RFC 9309 way and fails closed.
-//
-// Offline: every transport and resolver is injected, so no case reaches the
-// network. The parser cases are ported from the tests of the Python tool
-// (MIT, Copyright (c) 2026 Mads Lorentzen) that robots-check.mjs was ported
-// from. Cases there marked FAIL-OPEN
-// REGRESSION are ones Python's urllib.robotparser gets wrong; getting them
-// wrong here means Callback reads a site that said no.
-//
-// Not ported, because the transport they test does not exist here: the curl
-// argv, `--proto` pinning, CLI entry point, subprocess decoding cases, and the
-// second read of a refused robots.txt (this module reads it once, as Callback).
-//
-// Run:  node --test tests/robots-check.test.mjs
+// tests/robots-check.test.mjs: robots.txt is read the careful RFC 9309 way and fails closed. No network.
+// The parser cases come from the tests of the Python tool robots-check.mjs was ported from
+// (MIT, Copyright (c) 2026 Mads Lorentzen). FAIL-OPEN cases are ones Python's robotparser gets wrong.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -30,8 +18,7 @@ import {
 } from '../engine/robots-check.mjs';
 import { DEFAULT_USER_AGENT } from '../engine/user-agent.mjs';
 
-// Blank lines sit between the User-agent line and its rules. Python's
-// robotparser treats those as record separators and drops every rule.
+// Python's robotparser drops every rule after blank lines like these.
 const BLANK_LINES = 'User-agent: *\n\n\nAllow: /\n\nDisallow: /cs/\n\nSitemap: https://example.com/sitemap.xml\n';
 const API_BLOCK = 'User-agent: *\nDisallow: /api/\n';
 const PUBLIC = ['93.184.215.14'];
@@ -57,8 +44,6 @@ async function gate(url, body, { status = 200, resolver = async () => PUBLIC } =
   return { ...verdict, calls };
 }
 
-// ── Path rules ───────────────────────────────────────────────────────────
-
 test('FAIL-OPEN REGRESSION: blank lines inside a record do not end it', () => {
   assert.equal(isPathAllowed(BLANK_LINES, '*', '/cs/'), false);
   assert.equal(isPathAllowed(BLANK_LINES, '*', '/careers/'), true);
@@ -76,8 +61,7 @@ test('a longer Allow can unblock a shorter Disallow', () => {
 
 test('an equal-length Allow/Disallow tie goes to Disallow, in either order', () => {
   assert.equal(isPathAllowed('User-agent: *\nDisallow: /a\nAllow: /a\n', '*', '/a'), false);
-  // Allow first is the order that exercises the tie-break clause: without it,
-  // the first rule at a given length would win and Allow would leak through.
+  // Allow first, to exercise the tie break.
   assert.equal(isPathAllowed('User-agent: *\nAllow: /a\nDisallow: /a\n', '*', '/a'), false);
 });
 
@@ -144,8 +128,6 @@ test('CRLF line endings parse like LF', () => {
   assert.equal(isPathAllowed('User-agent: *\r\nDisallow: /jobs\r\n', '*', '/jobs/1'), false);
 });
 
-// ── Agent selection ──────────────────────────────────────────────────────
-
 test('the product token is Callback, read from DEFAULT_USER_AGENT', () => {
   assert.equal(ROBOTS_PRODUCT_TOKEN, 'callback');
   assert.match(DEFAULT_USER_AGENT, /compatible; callback\//, 'a UA edit must keep the token in sync');
@@ -155,7 +137,7 @@ test('a Callback group is obeyed over `*`', () => {
   const body = 'User-agent: callback\nDisallow: /\n\nUser-agent: *\nAllow: /\n';
   assert.equal(isPathAllowed(body, ROBOTS_PRODUCT_TOKEN, '/a'), false);
   assert.equal(isPathAllowed(body, '*', '/a'), true);
-  // ...and a Callback Allow wins over a `*` Disallow: groups do not combine.
+  // Groups do not combine.
   const permissive = 'User-agent: *\nDisallow: /\n\nUser-agent: callback\nAllow: /\n';
   assert.equal(isPathAllowed(permissive, ROBOTS_PRODUCT_TOKEN, '/a'), true);
 });
@@ -181,8 +163,6 @@ test('a named group with no rule lines falls back to `*`, never to allow-all', (
   assert.equal(isPathAllowed(body, ROBOTS_PRODUCT_TOKEN, '/a'), false);
 });
 
-// ── Soft 200 ─────────────────────────────────────────────────────────────
-
 test('FAIL-OPEN REGRESSION: an HTML or JSON error page is not a robots.txt', () => {
   assert.equal(isRobotsBody('<html><body>404 Not Found</body></html>'), false);
   assert.equal(isRobotsBody('{"error":"not found"}'), false);
@@ -201,8 +181,6 @@ test('a soft 200 skips the retry instead of allowing it', async () => {
   assert.equal(v.allowed, false);
   assert.equal(v.code, 'robots_not_robots_txt');
 });
-
-// ── Percent-encoding ─────────────────────────────────────────────────────
 
 test('FAIL-OPEN REGRESSION: an encoded rule matches the decoded path', () => {
   assert.equal(isPathAllowed('User-agent: *\nDisallow: /foo%20bar\n', '*', '/foo bar'), false);
@@ -232,8 +210,6 @@ test('a non-ASCII path is matched decoded, as the URL parser encodes it', async 
   assert.equal((await gate('https://example.com/cmp/x/reviews', body)).code, 'robots_allowed');
 });
 
-// ── Byte-order mark ──────────────────────────────────────────────────────
-
 test('FAIL-OPEN REGRESSION: a BOM does not hide the first group', async () => {
   const body = '﻿User-agent: *\nDisallow: /\n';
   assert.equal(isPathAllowed(body, '*', '/x'), false);
@@ -243,10 +219,7 @@ test('FAIL-OPEN REGRESSION: a BOM does not hide the first group', async () => {
   assert.equal(isRobotsBody('﻿'), true);
 });
 
-// ── Undecodable rules ────────────────────────────────────────────────────
-
-// What a cp1254 file reads as once decoded as UTF-8 with replacement: every
-// non-ASCII byte is invalid UTF-8 on its own, so each becomes U+FFFD.
+// A cp1254 file read as UTF-8: each byte that is not ASCII becomes U+FFFD.
 const legacy = (text) => new TextDecoder('utf-8').decode(Uint8Array.from(Array.from(text, (ch) => {
   const code = ch.codePointAt(0);
   return code < 0x80 ? code : 0xFE; // any lone high byte
@@ -295,7 +268,7 @@ test('valid UTF-8 never reads as undecodable', () => {
   assert.equal(hasUndecodableRule('User-agent: *\nDisallow: /職涯貼士/\nDisallow: /şirket/\n'), false);
 });
 
-// ── Status mapping: fail closed ─────────────────────────────────────────
+// Status codes fail closed.
 
 test('404 and 410 mean no published policy, which allows the retry', async () => {
   for (const status of [404, 410]) {
@@ -347,8 +320,6 @@ test('a body over the RFC 9309 parse floor skips the retry instead of being trun
   const v = await gate('https://example.com/jobs/1', body);
   assert.deepEqual([v.allowed, v.code], [false, 'robots_too_large']);
 });
-
-// ── Egress guard ─────────────────────────────────────────────────────────
 
 test('an unresolvable host skips the retry without a fetch', async () => {
   for (const resolver of [
@@ -412,8 +383,6 @@ test('a redirect off http(s), without a Location, or past the hop limit skips th
   assert.deepEqual([noLocation.allowed, noLocation.code], [false, 'robots_http_error']);
 });
 
-// ── Scheme and URL hardening ─────────────────────────────────────────────
-
 test('a non-http(s) URL or one with no host is refused without a request', async () => {
   const { fetchImpl, calls } = transport({});
   for (const url of ['file:///etc/passwd', 'gopher://127.0.0.1:6379/_', 'ftp://example.com/robots.txt', 'example.com/path', 'not a url']) {
@@ -433,8 +402,6 @@ test('robots.txt is requested as Callback, with DEFAULT_USER_AGENT', async () =>
   const v = await gate('https://example.com/jobs/1', 'User-agent: *\nAllow: /\n');
   assert.equal(v.calls[0].init.headers['user-agent'], DEFAULT_USER_AGENT);
 });
-
-// ── Cache ────────────────────────────────────────────────────────────────
 
 test('one robots.txt fetch per origin, shared by every path and concurrent caller', async () => {
   const { fetchImpl, calls } = transport({
@@ -468,8 +435,7 @@ test('the default cache is per process and can be cleared', async () => {
   clearRobotsCache();
 });
 
-// ── Crawl-delay ──────────────────────────────────────────────────────────
-// Not part of RFC 9309, but a reader honours a Crawl-delay the source states.
+// Crawl-delay is not in RFC 9309, but a stated one is honoured.
 
 test('Crawl-delay: the own group wins over *, and * applies when there is none', () => {
   const text = 'User-agent: *\nCrawl-delay: 5\nDisallow: /api/\n\nUser-agent: callback\nCrawl-delay: 2\nAllow: /\n';

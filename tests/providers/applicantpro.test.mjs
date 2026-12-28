@@ -1,6 +1,4 @@
-// tests/providers/applicantpro.test.mjs — offline contract coverage for the
-// ApplicantPro / isolved Talent Acquisition provider. Fictional tenant
-// `acme-example` and fictional postings only (tests/fixtures/applicantpro-*).
+// tests/providers/applicantpro.test.mjs: offline, fictional tenant and postings.
 import { readFileSync } from 'fs';
 import { join } from 'path';
 import { pathToFileURL } from 'url';
@@ -19,7 +17,7 @@ try {
   if (provider.id === 'applicantpro') pass('applicantpro.id is "applicantpro"');
   else fail(`wrong provider id ${provider.id}`);
 
-  // ── detect(): <tenant>.applicantpro.com, shallowest URL, host only trusted ──
+  // detect(): <tenant>.applicantpro.com, shallowest URL, trusted host only
   for (const [label, url] of [
     ['tenant root', 'https://acme-example.applicantpro.com'],
     ['tenant root with slash', 'https://acme-example.applicantpro.com/'],
@@ -68,7 +66,7 @@ try {
     else fail(`detect(${JSON.stringify(entry)}) claimed an entry`);
   }
 
-  // ── extractDomainId(): the listing component's id, not the social widget's ──
+  // extractDomainId(): the listing component's id, not the social widget's
   const page = fixture('applicantpro-jobs-page.html');
   if (mod.extractDomainId(page) === 70123) pass('extractDomainId reads the site id from the listing component');
   else fail(`extractDomainId=${mod.extractDomainId(page)}`);
@@ -80,7 +78,6 @@ try {
     pass('extractDomainId returns null when there is no id');
   } else fail('extractDomainId should return null without an id');
 
-  // ── parseListResponse(): normalization, gotchas, malformed rows ──
   const jobs = mod.parseListResponse(listJson(), ORIGIN, 'Acme Example');
   if (jobs.length === 4 && jobs.map((j) => j.externalId).join() === '9000001,9000002,9000003,9000004') {
     pass('keeps the four well-formed postings; drops empty title, missing id, hostile id, duplicate id and null rows');
@@ -105,7 +102,6 @@ try {
     pass('sets no requisitionId, description or employment type from the list');
   } else fail('list rows carry fields the payload does not back');
 
-  // empty vs broken
   if (mod.parseListResponse({ success: true, data: { jobs: [], jobCount: 0 } }, ORIGIN, 'A').length === 0) pass('a present-and-empty data.jobs is an empty board');
   else fail('empty board did not return []');
   for (const [label, body] of [
@@ -126,7 +122,6 @@ try {
     }
   }
 
-  // ── parseDetail(): JSON-LD gotchas ──
   const full = mod.parseDetail(fixture('applicantpro-detail-full.html'));
   if (full.title === 'Learning Coordinator'
       && /^Help build & run training for the Acme team\./.test(full.description)
@@ -142,8 +137,7 @@ try {
   if (isoClose.closesAt === '2026-11-02' && isoClose.title === 'Analyst' && !('validThrough' in isoClose)) {
     pass('parseDetail copies a real validThrough day to closesAt');
   } else fail(`iso close detail: ${JSON.stringify(isoClose)}`);
-  // Live tenants write every validThrough as "YYYY-MM-DD 00:00:00THH:MM".
-  // The full fixture carries that shape with a real deadline.
+  // Live sites write validThrough as "YYYY-MM-DD 00:00:00THH:MM".
   if (full.closesAt === '2026-11-02') pass('parseDetail reads the close day from the tenant shape "YYYY-MM-DD 00:00:00T23:59"');
   else fail(`tenant-shape close day: ${JSON.stringify(full.closesAt)}`);
   const vendorShape = (posted, through) => mod.parseDetail(`<script type="application/ld+json">{"@type":"JobPosting","title":"Analyst","datePosted":"${posted}","validThrough":"${through}"}</script>`);
@@ -164,7 +158,6 @@ try {
       && Object.keys(mod.parseDetail(null)).length === 0) pass('parseDetail tolerates pages with no or broken JSON-LD');
   else fail('parseDetail should return {} for missing/broken JSON-LD');
 
-  // ── fetch(): requests, redirect:error, probe, details, caches, errors ──
   const makeCtx = (over = {}) => {
     const calls = [];
     const delays = [];
@@ -202,19 +195,16 @@ try {
   if (fetched.every((j) => !('description' in j))) pass('no description without fetchDetails (no per-posting requests)');
   else fail('description set without opt-in');
 
-  // www sitemap-style careers_url still scans the tenant host
   const wwwCtx = makeCtx();
   await provider.fetch({ name: 'Acme', careers_url: 'https://www.applicantpro.com/openings/acme-example/jobs/9000001' }, wwwCtx);
   if (wwwCtx.calls.every((c) => new URL(c.url).origin === ORIGIN)) pass('a www /openings/<tenant>/ link scans the tenant host');
   else fail('www link was requested directly');
 
-  // pinned domainId skips the page request
   const pinCtx = makeCtx();
   await provider.fetch({ ...entry, applicantpro: { domainId: 555 } }, pinCtx);
   if (pinCtx.calls.length === 1 && pinCtx.calls[0].url === `${ORIGIN}/core/jobs/555?getParams=%7B%7D`) pass('applicantpro.domainId pins the site id (one request)');
   else fail(`pinned calls: ${JSON.stringify(pinCtx.calls.map((c) => c.url))}`);
 
-  // idCache
   const memCache = (initial = {}) => {
     const values = new Map(Object.entries(initial));
     return { values, get: (k) => values.get(k), set: (k, v) => values.set(k, v), delete: (k) => values.delete(k) };
@@ -244,7 +234,6 @@ try {
     else fail('cached id survived a 404');
   }
 
-  // no site id on the page: a markup change is loud
   try {
     await provider.fetch(entry, makeCtx({ fetchText: async () => '<html>no id</html>' }));
     fail('a /jobs/ page with no site id should throw');
@@ -252,7 +241,6 @@ try {
     if (/could not find the site id/.test(e.message)) pass('a /jobs/ page without a site id throws');
     else fail(`wrong error: ${e.message}`);
   }
-  // broken list envelope is loud
   try {
     await provider.fetch(entry, makeCtx({ fetchJson: async () => ({ success: true, data: {} }) }));
     fail('an envelope without data.jobs should throw');
@@ -260,12 +248,10 @@ try {
     if (/unexpected response/.test(e.message)) pass('fetch throws on an envelope without data.jobs');
     else fail(`wrong error: ${e.message}`);
   }
-  // empty board
   const emptyJobs = await provider.fetch(entry, makeCtx({ fetchJson: async () => ({ success: true, data: { jobs: [], jobCount: 0 } }) }));
   if (Array.isArray(emptyJobs) && emptyJobs.length === 0) pass('fetch returns [] for a tenant with no openings');
   else fail('empty tenant did not return []');
 
-  // SSRF guard before any network call
   for (const bad of ['https://evil.example/jobs/', 'http://acme-example.applicantpro.com/', 'https://www.applicantpro.com/']) {
     let calls = 0;
     const guardCtx = { fetchText: async () => { calls++; return ''; }, fetchJson: async () => { calls++; return {}; } };
@@ -278,7 +264,6 @@ try {
     }
   }
 
-  // incomplete list warning
   const warnings = [];
   const realError = console.error;
   console.error = (...a) => warnings.push(a.join(' '));
@@ -291,8 +276,7 @@ try {
   } finally { console.error = realError; }
   if (warnings.some((w) => /applicantpro: Acme Example returned 9 of 120/.test(w))) pass('warns when jobCount exceeds the rows returned');
   else fail(`no incomplete-list warning: ${JSON.stringify(warnings)}`);
-  // The rows past the response are unread: a role missing from it is not
-  // shown to be gone, so the list says it was read in part.
+  // Rows past the response are unread, so the list says it was read in part.
   const { boardTruncation } = await import(pathToFileURL(join(ROOT, 'engine/lib/board-truncation.mjs')).href);
   const cut = partial.map((jobs) => boardTruncation(jobs));
   if (cut.every((t) => t?.reason === 'unread-postings' && t.fetched === 9 && t.total === 120)) pass('a list shorter than jobCount is marked truncated, with or without fetchDetails');
@@ -301,7 +285,6 @@ try {
   if (boardTruncation(whole) === null) pass('a list as long as jobCount is not marked truncated');
   else fail(`full list marked truncated: ${JSON.stringify(boardTruncation(whole))}`);
 
-  // ── fetchDetails ──
   const detailCtx = makeCtx();
   const enriched = await provider.fetch({ ...entry, applicantpro: { fetchDetails: true, detailLimit: 2 } }, detailCtx);
   const detailCalls = detailCtx.calls.filter((c) => c.kind === 'text' && c.url !== `${ORIGIN}/jobs/`);
@@ -319,7 +302,6 @@ try {
   if (!('description' in e3)) pass('postings past detailLimit stay list-only');
   else fail('detailLimit not honoured');
 
-  // detailLimit caps however many postings exist
   const many = listJson();
   many.data.jobs = Array.from({ length: 40 }, (_, i) => ({ id: 9100000 + i, title: `Role ${i}`, jobLocation: 'X' }));
   many.data.jobCount = 40;
@@ -336,7 +318,6 @@ try {
   if (hugeCtx.calls.filter((c) => /\/jobs\/92\d+$/.test(c.url)).length === 100) pass('detailLimit is clamped to 100');
   else fail('detailLimit not clamped');
 
-  // a failing detail fetch keeps the list row
   const failCtx = makeCtx({
     fetchText: async (url, opts) => {
       if (url === `${ORIGIN}/jobs/`) return page;
@@ -348,7 +329,6 @@ try {
   if (survived.length === 4 && survived[0].title === 'Learning Coordinator' && !('description' in survived[0])) pass('a failed detail fetch keeps the list row and does not fail the target');
   else fail('detail failure was not contained');
 
-  // details off by default: no config, or fetchDetails not strictly true
   for (const cfg of [undefined, {}, { fetchDetails: 'yes' }, { detailLimit: 5 }]) {
     const c = makeCtx();
     await provider.fetch({ ...entry, ...(cfg ? { applicantpro: cfg } : {}) }, c);
@@ -356,7 +336,6 @@ try {
     else fail(`unexpected detail requests for config ${JSON.stringify(cfg)}`);
   }
 
-  // ── probe cooperation ──
   const probeCtx = makeCtx({ maxPages: 1 });
   await provider.fetch({ ...entry, applicantpro: { fetchDetails: true } }, probeCtx);
   if (probeCtx.calls.filter((c) => c.kind === 'json').length === 1 && probeCtx.calls.every((c) => c.url === `${ORIGIN}/jobs/` || c.kind === 'json')) {

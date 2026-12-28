@@ -1,10 +1,5 @@
-// tests/canonicalize-tracker-path-missing-file.test.mjs — the tracker lock is a
-// hash of the canonical tracker path. A first merge creates the tracker, so the
-// path is canonicalized once while the file is missing and again after it
-// exists. Both must give the same string, or a second writer takes a different
-// lock than the first and the two merges overwrite each other's rows. With a
-// symlinked data/ the missing-file case used to return the lexical path while
-// the existing-file case returned the real path.
+// The tracker lock hashes the canonical path, so it must be the same before and after the file exists,
+// also with a linked data/.
 import { pass, fail } from './helpers.mjs';
 import assert from 'node:assert';
 import { mkdtempSync, mkdirSync, writeFileSync, symlinkSync, realpathSync, rmSync } from 'node:fs';

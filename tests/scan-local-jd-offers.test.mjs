@@ -1,9 +1,5 @@
-// A plugin that caches the JD (apify with field_map.description) hands the
-// scanner `url: local:jds/<file>.md` plus the posting link in `_remote_url`.
-// Those offers must still reach pipeline.md and scan-history.tsv, while
-// every other non-http(s) url stays refused.
-//
-// Run:  node --test tests/scan-local-jd-offers.test.mjs
+// A plugin with a cached JD hands over `url: local:jds/<file>.md` and the link in `_remote_url`.
+// Those offers must be saved; every other non-http url stays refused.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -36,7 +32,7 @@ test('a cached-JD offer is written to the pipeline and the history', async () =>
     const written = await appendToScanHistory([offer()], '2026-11-26', 'added', { historyPath: f.scanHistoryPath });
     assert.equal(written, 1);
     assert.match(readFileSync(f.pipelinePath, 'utf8'), /- \[ \] local:jds\/clarios-commodity-manager-9d93f8d630\.md \| Clarios \| Commodity Manager/);
-    // Compare the url column itself, by position, rather than searching the row.
+    // By column position, not by searching the row.
     const [header, row] = readFileSync(f.scanHistoryPath, 'utf8').split('\n').map((line) => line.split('\t'));
     assert.strictEqual(row[header.indexOf('url')], REMOTE);
   } finally { rmSync(f.dir, { recursive: true, force: true }); }
@@ -164,9 +160,7 @@ test('a cached JD whose frontmatter has no safe posting url stays unresolved, ne
     writeFileSync(join(root, 'data', 'scan-history.tsv'), `url\tfirst_seen\tportal\ttitle\tcompany\tstatus\n${REMOTE}\t2026-11-26\tapify\tCommodity Manager\tClarios\tadded\n`);
     const seeds = (name) => {
       writeFileSync(join(root, 'data', 'pipeline.md'), `# Pipeline\n\n## Pending\n\n- [ ] local:jds/${name} | Clarios | Commodity Manager\n`);
-      // The module is imported through a file URL passed as data, so no path
-      // character can end the script string, and the child gets no data-path
-      // override from the parent's environment.
+      // The URL is passed as data so no path character can break the script, with no data path from the parent.
       const script = "import(process.env.SCAN_MODULE_URL).then((m) => { const s = m.loadDedupSnapshot({ today: '2026-11-27' }); console.log(JSON.stringify([...(s.seenCompanyRoleRequisitions.get(m.companyRoleDedupKey('Clarios', 'Commodity Manager')) ?? [])])); });";
       const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('CALLBACK_')));
       return JSON.parse(execFileSync(process.execPath, ['-e', script], { env: { ...env, CALLBACK_ROOT: root, SCAN_MODULE_URL: pathToFileURL(join(process.cwd(), 'engine/scan.mjs')).href }, encoding: 'utf8' }).trim().split('\n').pop());

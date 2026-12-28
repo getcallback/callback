@@ -1,11 +1,5 @@
-// A scan in which every target fails read nothing, yet `node engine/scan.mjs` exited
-// 0, so a cron job or the web scheduler recorded an outage as a clean run with
-// zero new offers. It now exits 2 when every target it tried failed, and keeps
-// exiting 0 when at least one target was read or nothing was tried.
-//
-// Offline: the targets are local parsers over in-repo fixtures, one that always
-// exits 1 and one that prints a job list. No provider claims their careers_url,
-// so the failing parser has no API fallback to reach for.
+// A scan in which every target failed exits 2, not 0. The targets are local parsers that no provider
+// claims, so there is no API to fall back to.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -44,8 +38,7 @@ function runScan(portalsYml, args = []) {
   mkdirSync(join(dir, 'config'), { recursive: true });
   writeFileSync(join(dir, 'config', 'profile.yml'), '{}\n');
   writeFileSync(join(dir, 'portals.yml'), portalsYml);
-  // Dropped by prefix, so a CALLBACK_* override added later cannot point the
-  // run at the developer's real data.
+  // By prefix, so a new CALLBACK_* variable cannot point at real data.
   const env = { ...process.env };
   for (const name of Object.keys(env)) if (name.toUpperCase().startsWith('CALLBACK_')) delete env[name];
   const result = spawnSync(process.execPath, [SCAN, '--quiet', ...args], {

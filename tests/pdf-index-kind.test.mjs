@@ -1,12 +1,5 @@
-// tests/pdf-index-kind.test.mjs — a report's CV and its cover letter are two
-// artifacts, and generating one must never delete the other.
-//
-// data/pdf-index.tsv held one row per report number, and both documents are
-// rendered through renderHtmlToPdf() and indexed under the same --report. The
-// second render therefore evicted the first, so the apply flow uploaded a cover
-// letter to an employer as the tailored CV. The manifest could not say what a
-// row was, so the eviction had nothing but the report number to key on. The
-// kind column is that key; these cases pin both halves of it.
+// tests/pdf-index-kind.test.mjs: a report's CV and cover letter are two rows of data/pdf-index.tsv
+// (the kind column), and making one must never drop the other.
 import { existsSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
@@ -31,8 +24,7 @@ const row = (over = {}) => ({
 const paths = (lines) => lines.map((l) => l.split('\t')[1]);
 const kinds = (lines) => lines.map((l) => l.split('\t')[5]);
 
-// The bug, in both orders. Neither order was safe before: cover-after-CV served
-// the cover as the CV, CV-after-cover left the cover unresolvable.
+// Both orders.
 {
   const out = applyManifestRow([HEADER, cvRow], row({ pdf: 'output/cover-acme-2026-09-05.pdf', kind: 'cover' }));
   const p = paths(out);
@@ -48,7 +40,6 @@ const kinds = (lines) => lines.map((l) => l.split('\t')[5]);
     : fail(`a CV evicted the cover row: ${JSON.stringify(p)}`);
 }
 
-// Superseding still works, which is the behaviour the eviction existed for.
 {
   const out = applyManifestRow([HEADER, cvRow, coverRow], row({ pdf: 'output/cv-acme-2026-09-06.pdf', kind: 'cv' }));
   const p = paths(out);
@@ -64,8 +55,7 @@ const kinds = (lines) => lines.map((l) => l.split('\t')[5]);
     : fail(`regenerated cover did not supersede cleanly: ${JSON.stringify(p)}`);
 }
 
-// A manifest written by an older version has five columns and no kind. It keeps
-// today's meaning for CV lookups, so existing manifests are not invalidated.
+// An older manifest has five columns and no kind, and still counts for CVs.
 {
   const legacy = '7\toutput/cv-old-2026-09-01.pdf\t\tletter\t2026-09-01';
   const out = applyManifestRow([HEADER, legacy], row({ pdf: 'output/cv-new-2026-09-06.pdf', kind: 'cv' }));
@@ -81,8 +71,7 @@ const kinds = (lines) => lines.map((l) => l.split('\t')[5]);
     : fail(`cover guessed at an unmarked row: ${JSON.stringify(paths(out))}`);
 }
 
-// "007" and "7" are the same report: zero-padded report-link form vs unpadded
-// tracker-# form. The kind key must not reintroduce a padding split.
+// "007" and "7" are the same report.
 {
   const padded = '007\toutput/cv-acme-2026-09-05.pdf\t\tletter\t2026-09-05\tcv';
   const out = applyManifestRow([HEADER, padded], row({ pdf: 'output/cv-acme-2026-09-06.pdf', kind: 'cv' }));
@@ -91,7 +80,6 @@ const kinds = (lines) => lines.map((l) => l.split('\t')[5]);
     : fail(`padding split the key: ${JSON.stringify(paths(out))}`);
 }
 
-// One row per PDF path, whatever kind claims it.
 {
   const out = applyManifestRow([HEADER, cvRow], row({ pdf: 'output/cv-acme-2026-09-05.pdf', kind: 'cv' }));
   paths(out).length === 1
@@ -99,8 +87,7 @@ const kinds = (lines) => lines.map((l) => l.split('\t')[5]);
     : fail(`duplicate path rows: ${JSON.stringify(paths(out))}`);
 }
 
-// The column is appended last so the five existing columns keep their index:
-// merge-tracker.mjs, outcome.mjs and the web reader all parse this file positionally.
+// Appended last: merge-tracker.mjs, outcome.mjs and the web read the columns by position.
 {
   const out = applyManifestRow([HEADER], row({ pdf: 'output/cover-acme-2026-09-06.pdf', kind: 'cover' }));
   const f = out[0].split('\t');
@@ -115,8 +102,7 @@ const kinds = (lines) => lines.map((l) => l.split('\t')[5]);
     : fail(`undeclared kind was written as ${JSON.stringify(kinds(out)[0])}`);
 }
 
-// resolveArtifactKind: a caller that forgets to declare a cover is the normal
-// case, so the default is derived from the name rather than assumed to be cv.
+// An undeclared kind is derived from the name, not assumed to be a CV.
 const kindCases = [
   ['cover', 'output/cv-acme.pdf', 'cover', 'declared', 'an explicit kind overrides the filename'],
   [undefined, 'output/cover-acme-2026-09-05.pdf', 'cover', 'name', 'a cover- prefix reads as a cover letter'],
@@ -150,12 +136,7 @@ for (const [explicit, path, wantKind, wantSource, label] of kindCases) {
     : fail(`ARTIFACT_KINDS = ${JSON.stringify(ARTIFACT_KINDS)}`);
 }
 
-// ...and the render path has to act on that null. The --kind flag and the batch
-// manifest both validate before rendering, which leaves the exported
-// renderHtmlToPdf() as the one way an unrecognized kind reaches the manifest: it
-// resolved to null, applyManifestRow() read null as 'cv', and the render
-// silently evicted the report's real CV row. Rejecting it here also keeps the
-// PDF from being written at all, so a mislabelled artifact never reaches apply.
+// An unknown kind through renderHtmlToPdf() must be refused: read as a CV it would replace the real row.
 {
   const sandbox = realpathSync(mkdtempSync(join(tmpdir(), 'callback-kind-guard-')));
   const manifestPath = join(sandbox, 'pdf-index.tsv');
@@ -217,15 +198,8 @@ for (const [explicit, path, wantKind, wantSource, label] of kindCases) {
 }
 
 
-// The READER half of the same contract. Everything above pins what the manifest
-// writer records; this pins what the map built from it hands back.
-//
-// parsePdfIndex returns one path per report, assigned inside the loop, so it is
-// last-row-wins. Once a report legitimately carries two rows, a cover letter
-// generated after its CV takes the slot. The map is not local to one caller:
-// merge-tracker.mjs sets the tracker's PDF
-// flag from it, and outcome.mjs archives from it — so the cover-letter-as-CV
-// upload this file exists to prevent comes back through the reader.
+// The reader: a cover letter made after its CV must not take the CV's place. merge-tracker.mjs and
+// outcome.mjs use this map.
 {
   const kindIndex = parsePdfIndex(
     `${HEADER}\n`
@@ -243,8 +217,7 @@ for (const [explicit, path, wantKind, wantSource, label] of kindCases) {
     ? pass('parsePdfIndex omits a report that has only a cover letter and no CV')
     : fail(`parsePdfIndex surfaced a cover-only report as a CV: ${kindIndex.get('31')}`);
 
-  // Control: without it, both cases above also pass on a parser that drops every
-  // row, and a legacy manifest written before the kind column would go dark.
+  // Control: a parser that drops every row would pass the cases above.
   kindIndex.get('32') === 'output/cv-initech.pdf'
     ? pass('parsePdfIndex treats a legacy row with no kind column as a CV (control)')
     : fail(`parsePdfIndex dropped a legacy kind-less pdf-index row: ${kindIndex.get('32')}`);

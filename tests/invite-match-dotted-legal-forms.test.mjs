@@ -1,13 +1,5 @@
-// tests/invite-match-dotted-legal-forms.test.mjs: a legal form spelled with
-// dots ("S.A.", "N.V.", "L.L.C.") strips from the invite-match company key the
-// way its undotted spelling does.
-//
-// normalizeCompanyName() turns every dot into a space before it strips the
-// trailing legal forms, so "Acme S.A." became "acme s a" and the "sa" in
-// LEGAL_SUFFIXES never matched: "Acme S.A." scored 0.5 against "Acme".
-// companiesMatchIgnoringCorporateForm() in tracker-utils.mjs already joins a
-// trailing run of single letters back into one word (collapseInitialisms);
-// this is the same rule on the invite-match side.
+// tests/invite-match-dotted-legal-forms.test.mjs: "S.A.", "N.V." and "L.L.C." are stripped from the
+// company key like their undotted spelling.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { normalizeCompanyName } from '../engine/invite-match.mjs';
@@ -19,8 +11,7 @@ test('a dotted legal form strips like its undotted spelling', () => {
   for (const name of DOTTED) assert.equal(normalizeCompanyName(name), 'acme', name);
   assert.equal(normalizeCompanyName('Globex Holdings S.A.'), normalizeCompanyName('Globex Holdings SA'));
   assert.equal(normalizeCompanyName('Acme S.A., Inc.'), 'acme');
-  // A single-letter word before the form stays in the stem: the longest run
-  // that spells a form is tried first, then shorter ones.
+  // A single letter before the form stays.
   assert.equal(normalizeCompanyName('Plan B S.A.'), 'plan b');
   assert.equal(normalizeCompanyName('Plan B S.A.S.'), 'plan b');
   assert.equal(normalizeCompanyName('Acme S.A.S.'), 'acme');
@@ -42,14 +33,12 @@ test('initials that are not a legal form, or that are the whole name, stay', () 
 });
 
 test('a dotted group is read whole: one that spells no form keeps all its letters', () => {
-  // "N.A.S.A." is one group. Its tail "S.A." is a form, but only whole groups
-  // count, so the key does not collapse onto "Acme N.A.".
+  // Only whole groups count: the tail "S.A." of "N.A.S.A." is not a form.
   assert.equal(normalizeCompanyName('Acme N.A.S.A.'), 'acme n a s a');
 });
 
 test('the invite key and companiesMatchIgnoringCorporateForm() agree on repeated and mixed forms', () => {
-  // One dotted form is stripped, as companiesMatchIgnoringCorporateForm() joins
-  // the whole dotted tail into one word: "S.A. S.A." is "sasa", no form.
+  // Only one dotted form is stripped: "S.A. S.A." reads as "sasa".
   for (const name of ['Acme S.A. S.A.', 'Acme S.A., Inc.', 'Acme SA SA', 'Acme S.A.', 'Acme N.A.S.A.']) {
     assert.equal(normalizeCompanyName(name) === 'acme', companiesMatchIgnoringCorporateForm('Acme', name), name);
   }

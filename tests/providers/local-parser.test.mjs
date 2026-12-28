@@ -8,11 +8,9 @@ try {
   const localParserModule = await import(pathToFileURL(join(ROOT, 'engine/providers/local-parser.mjs')).href);
   const localParser = localParserModule.default;
 
-  // 1. Identity
   if (localParser.id === 'local-parser') pass('localParser.id is "local-parser"');
   else fail(`localParser.id is ${JSON.stringify(localParser.id)}`);
 
-  // 2. Detect - Happy path
   const validEntry = {
     careers_url: 'https://example.com/careers',
     parser: { command: 'node', script: 'tests/providers/_fixture-local-parser.mjs' }
@@ -24,7 +22,6 @@ try {
     fail(`localParser.detect() returned ${JSON.stringify(hit)}`);
   }
 
-  // Detect - Happy path without careers_url falls back to 'local-parser'
   const hitNoUrl = localParser.detect({ parser: validEntry.parser });
   if (hitNoUrl && hitNoUrl.url === 'local-parser') {
     pass('localParser.detect() falls back to "local-parser" when careers_url is missing');
@@ -32,7 +29,6 @@ try {
     fail('localParser.detect() fallback failed');
   }
 
-  // 3. Detect - Negative paths
   if (localParser.detect({}) === null) {
     pass('localParser.detect() returns null when parser.command is missing');
   } else {
@@ -51,7 +47,6 @@ try {
     fail('localParser.detect() should reject escaped commands');
   }
 
-  // 4. Fetch - Standard output, normalization, and dropping invalid jobs
   const fetchJobs = await localParser.fetch(validEntry);
   if (fetchJobs.length === 1) {
     pass('localParser.fetch() correctly extracts valid jobs and drops invalid ones');
@@ -65,7 +60,6 @@ try {
     fail(`Fetch row 0 = ${JSON.stringify(fetchJobs[0])}`);
   }
 
-  // 5. Fetch - Arguments interpolation
   const echoEntry = {
     name: 'Acme Corp',
     careers_url: 'https://example.com/acme',
@@ -82,7 +76,6 @@ try {
     fail(`Interpolation failed, got title: ${echoJobs[0]?.title}`);
   }
 
-  // 6. Fetch - Injection Prevention (Invalid URLs or companies)
   try {
     await localParser.fetch({
       name: '-Acme', // starts with hyphen
@@ -113,7 +106,6 @@ try {
     }
   }
 
-  // 7. Fetch - Envelopes and URL resolution
   const envEntry = {
     careers_url: 'https://example.com/base/',
     parser: {
@@ -129,7 +121,6 @@ try {
     fail(`Envelope extraction failed: ${JSON.stringify(envJobs[0])}`);
   }
 
-  // 7b. Fetch - Optional postedAt coercion
   const postedEntry = {
     careers_url: 'https://example.com/careers',
     parser: {
@@ -186,7 +177,6 @@ try {
     fail(`alias fallback = ${JSON.stringify(byTitle['Bad alias falls back to good one'])}`);
   }
 
-  // 8. Fetch - Invalid JSON
   try {
     await localParser.fetch({
       parser: {

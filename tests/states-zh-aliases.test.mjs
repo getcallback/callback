@@ -1,10 +1,5 @@
-// tests/states-zh-aliases.test.mjs — Chinese status spellings resolve through
-// templates/states.yml, the way the Spanish and Turkish ones do.
-//
-// Without them a tracker addition whose status was 面试 was merged as
-// "Evaluated": merge-tracker.mjs defaults an unknown status to Evaluated, and
-// the only trace was one warning line.
-// set-status reported the same spellings as non-canonical.
+// tests/states-zh-aliases.test.mjs: Chinese status spellings resolve through templates/states.yml.
+// merge-tracker.mjs would else turn 面试 into "Evaluated".
 import { pass, fail, NODE, ROOT, rmSync } from './helpers.mjs';
 import assert from 'node:assert';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync } from 'node:fs';
@@ -17,8 +12,7 @@ const ok = (name, fn) => { try { fn(); pass(name); } catch (e) { fail(`${name} �
 
 console.log('\nstates.yml — Chinese status aliases');
 
-// [spelling, canonical label]. Simplified first, then the Traditional form
-// where it differs.
+// [spelling, canonical label], simplified before traditional.
 const ALIASES = [
   ['已评估', 'Evaluated'], ['已評估', 'Evaluated'],
   ['已投递', 'Applied'], ['已申请', 'Applied'], ['已投遞', 'Applied'], ['已申請', 'Applied'],
@@ -76,8 +70,7 @@ function mergeStatuses(statuses) {
     });
     const run = spawnSync(NODE, [join(ROOT, 'engine/merge-tracker.mjs')], {
       encoding: 'utf-8',
-      // The data root is the fixture too: the merge reads its ledgers for
-      // occupied numbers, and the developer's own would renumber these rows.
+      // Its own data root, so the developer's ledgers cannot renumber these rows.
       env: { ...process.env, CALLBACK_ROOT: work, CALLBACK_DATA_DIR: '', CALLBACK_FOLLOWUPS: '', CALLBACK_TRACKER: tracker, CALLBACK_ADDITIONS: adds },
     });
     assert.strictEqual(run.status, 0, run.stderr);

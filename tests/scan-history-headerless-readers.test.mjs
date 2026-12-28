@@ -1,13 +1,5 @@
-// tests/scan-history-headerless-readers.test.mjs — every scan-history reader
-// keeps the first row of a headerless file.
-//
-// scan-history.tsv gets its header only when the writer creates the file, so
-// a legacy file can start straight with a data row. An earlier change made collectSeenUrls
-// drop line 0 only when it is the header. The other readers kept a blind
-// `.slice(1)`, so the same file was read with its first row by the URL dedup
-// and without it by everything else: the recorded-status check re-recorded it,
-// and the company+role and requisition indexes lost it. One helper,
-// scanHistoryDataLines(), now reads line 0 the way for all of them.
+// tests/scan-history-headerless-readers.test.mjs: a legacy scan-history.tsv has no header, and every
+// reader must keep its first row (scanHistoryDataLines()).
 import { pass, fail } from './helpers.mjs';
 import assert from 'node:assert';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';

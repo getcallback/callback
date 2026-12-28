@@ -1,13 +1,5 @@
-// tests/set-status-undo-followup-pin.test.mjs — --undo of a move into Applied
-// takes back the follow-up pin that move seeded.
-//
-// Before this, the pin stayed. A later move into Applied then found it,
-// reported `already-seeded`, and kept the old date. Only a pin the seeder could
-// have written goes: no note, set on or after the undone move, due on the
-// cadence default from that move. Logged follow-ups, pins with a note, chosen
-// dates, older pins and other rows' pins stay.
-//
-// Run:  node --test tests/set-status-undo-followup-pin.test.mjs
+// --undo of a move into Applied removes the follow-up pin that move seeded, and only a pin the
+// seeder could have written: no note, set on or after that move, due on the default cadence.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -20,7 +12,7 @@ import { describeSpawn, exitedNonZero } from './helpers/describe-spawn.mjs';
 import { retractSeededPin } from '../engine/followup-seed.mjs';
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
-// A developer shell may point these at real files. The child must not.
+// A developer's shell may point these at real files.
 const CLEARED = [
   'CALLBACK_DATA_DIR', 'CALLBACK_PIPELINE', 'CALLBACK_SCAN_HISTORY',
   'CALLBACK_PORTALS', 'CALLBACK_PROFILE', 'CALLBACK_REPORTS', 'CALLBACK_CV',
@@ -144,7 +136,6 @@ function applied({ earlier = '7\t2026-02-02\tSKIP\tEvaluated\tset-status\t\n', s
     followups: `- next #7 ${due} (set 2026-02-03)\n`,
   });
   const read = (name) => readFileSync(join(s.dir, 'data', name), 'utf-8');
-  // Run with `patch`, the body of a preload script that can use fs.
   const runPatched = (patch, args) => {
     const preload = join(s.dir, 'preload.cjs');
     writeFileSync(preload, `const fs = require('fs'); const rename = fs.renameSync;\n${patch}\nrequire('module').syncBuiltinESMExports();\n`);
@@ -173,7 +164,6 @@ test('an undo stopped after any of its writes is finished by running it again', 
           const stop = `fs.renameSync = (from, to) => { rename(from, to); if (String(to).endsWith('${file}')) { fs.writeSync(1, 'KILLED'); process.kill(process.pid, 'SIGKILL'); } };`;
           const pins = s.followupsText();
           const stopped = s.runPatched(stop, ['--row', '7', '--undo']);
-          // That undo never writes follow-ups.md.
           if (options.chosen && file === 'follow-ups.md') {
             assert.equal(stopped.status, 0, describeSpawn(stopped));
             assert.equal(s.followupsText(), pins);
@@ -181,7 +171,6 @@ test('an undo stopped after any of its writes is finished by running it again', 
           }
           assert.ifError(stopped.error);
           assert.match(stopped.stdout, /KILLED$/, describeSpawn(stopped));
-          // Windows reports a killed process as exit 1, with no signal.
           if (process.platform === 'win32') assert.ok(exitedNonZero(stopped), describeSpawn(stopped));
           else assert.equal(stopped.signal, 'SIGKILL', describeSpawn(stopped));
           const again = s.run(['--row', '7', '--undo', '--json']);

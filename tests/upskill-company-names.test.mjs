@@ -1,28 +1,5 @@
-// tests/upskill-company-names.test.mjs — a company the user has evaluated must
-// never be reported as a skill they are missing.
-//
-// The bug, observed on a real marketing-operations corpus: the gap map's
-// top-ranked entry was a data-platform vendor's name, and every occurrence came
-// from PROVENANCE prose inside other reports' gap notes. Reports log a recurring
-// gap by naming the sibling companies where it was logged before, in asides
-// shaped like:
-//
-//   "RECURRING GAP, third+ occurrence (<company> logged it; <company> earlier)"
-//   "a recurring gap (4th log: <company>, <company>, now here)"
-//
-// Those vendors are legitimate tokens in SKILL_TOKENS, so the extractor matched
-// them correctly; what it could not know is that in that corpus the words named
-// companies in the user's OWN pipeline, quoted while logging a different gap
-// entirely. The tool then ranked "learn <vendor>" above every real gap —
-// including the one those very sentences were recording.
-//
-// The exclusion is deliberately narrow: a token only drops out if it matches a
-// company in the user's own tracker. And it is REPORTED, never silent. The
-// module's own hard-won lesson (see upskill.mjs's known-skills header) is that
-// "suppressed because known" being indistinguishable from "never appeared" is
-// what made the original suppression bug expensive. An engineer who genuinely
-// needs Snowflake-the-tool and once applied to Snowflake-the-company sees it
-// listed under excludedAsCompanyName rather than losing it without a trace.
+// tests/upskill-company-names.test.mjs: a company in the user's own tracker is never reported as a
+// missing skill (reports name companies in their gap notes), and the exclusion is listed, not silent.
 import { pass, fail, ROOT } from './helpers.mjs';
 import { join } from 'path';
 import { pathToFileURL } from 'url';
@@ -33,7 +10,6 @@ try {
   const { aggregateGaps, knownSkillsText } = await import(pathToFileURL(join(ROOT, 'engine/upskill.mjs')).href);
   const { extractSkills } = await import(pathToFileURL(join(ROOT, 'engine/skill-extract.mjs')).href);
 
-  // ── the reported bug, reproduced in the shape reports actually write ──────
   {
     const reports = [
       {
@@ -66,8 +42,6 @@ try {
       fail(`excludedAsCompanyName => ${JSON.stringify(excludedAsCompanyName)}`);
     }
 
-    // The gap those sentences were actually recording must now be the one that
-    // surfaces — this is the whole point of the fix.
     const abm = gaps.find(g => g.skill === 'ABM');
     if (abm && abm.reports === 2) {
       pass('ABM surfaces from the same two sentences that used to yield only the vendor name');
@@ -76,7 +50,6 @@ try {
     }
   }
 
-  // ── matching is case- and whitespace-insensitive ──────────────────────────
   {
     const { gaps } = aggregateGaps(
       [{ num: 1, score: 3.0, gapText: 'No exposure to Snowflake or Kubernetes' }],
@@ -91,10 +64,7 @@ try {
     }
   }
 
-  // ── known-skill exclusion still wins, and stays in its own bucket ─────────
-  // A company that is ALSO a genuine known skill must be reported as known, not
-  // as a company — the two buckets answer different questions ("you have this"
-  // vs "this is an employer you looked at") and collapsing them loses the first.
+  // A company that is also a known skill is listed as known.
   {
     const { excludedAsKnown, excludedAsCompanyName } = aggregateGaps(
       [{ num: 1, score: 3.0, gapText: 'Needs Salesforce administration' }],
@@ -109,8 +79,7 @@ try {
     }
   }
 
-  // ── an empty/absent company set changes nothing ──────────────────────────
-  // Callers that pass two arguments must behave exactly as before.
+  // Callers with two arguments behave the same.
   {
     const reports = [{ num: 1, score: 3.0, gapText: 'Needs Snowflake and Kubernetes' }];
     const legacy = aggregateGaps(reports, new Set());
@@ -123,11 +92,7 @@ try {
     }
   }
 
-  // ── the Demandbase trap, end to end ──────────────────────────────────────
-  // Demandbase is an ABM PLATFORM. If the vocabulary ever aliases the tool to
-  // the discipline, the CV line below puts ABM into the known-skills set and the
-  // gap disappears again — this time reading as "no gap found", which is
-  // strictly worse than the silence being fixed here.
+  // Demandbase is an ABM platform: it must not count as knowing ABM, or the gap disappears.
   {
     const knownText = knownSkillsText('## Marketing platforms\n**Paid:** Google Ads, Demandbase\n', '');
     const known = extractSkills(knownText);

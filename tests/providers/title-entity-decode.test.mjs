@@ -1,15 +1,5 @@
-// tests/providers/title-entity-decode.test.mjs — titles must be entity-decoded
-// before they reach title_filter.
-//
-// Not cosmetic. buildTitleFilter lowercases and substring-matches,
-// so an undecoded "R&amp;D Engineer" fails a positive keyword "r&d" and the
-// posting is silently dropped — it never reaches pipeline.md and the user
-// never learns it existed. A negative keyword fails the opposite way: the veto
-// never fires. Zero-token scanning is what makes this invisible; there is no
-// LLM pass downstream that would notice the mangled title.
-//
-// Numeric entities matter as much as &amp; here: many postings are German or
-// French, where "Syst&#232;mes" and "&#8211;" are routine.
+// tests/providers/title-entity-decode.test.mjs: titles are decoded before title_filter, or "R&amp;D"
+// misses the keyword "r&d" and the job is silently lost.
 import { pass, fail, ROOT } from '../helpers.mjs';
 import { join } from 'path';
 import { pathToFileURL } from 'url';
@@ -20,7 +10,6 @@ console.log('\nProviders — title entity decoding');
 try {
   const { buildTitleFilter } = await load('../title-keywords.mjs');
 
-  // The end-to-end claim: the decoded title survives the user's own filter.
   const keepsRnD = buildTitleFilter({ positive: ['r&d'], negative: [] });
   const vetoesSales = buildTitleFilter({ positive: [], negative: ['sales & marketing'] });
 
@@ -31,7 +20,6 @@ try {
     else fail(`${name} title ${JSON.stringify(title)} was dropped by positive "r&d"`);
   };
 
-  // ── csod ── (parseRequisitions -> array)
   {
     const { parseRequisitions } = await load('csod.mjs');
     const json = { data: { totalCount: 1, requisitions: [
@@ -41,7 +29,6 @@ try {
     check('csod', reqs[0].title);
   }
 
-  // ── phenom ── (parseRefineSearch -> { rows }); title AND location
   {
     const { parseRefineSearch, jobLocation } = await load('phenom.mjs');
     const json = { refineSearch: { status: 200, totalHits: 1, data: { jobs: [
@@ -54,14 +41,14 @@ try {
     else fail(`phenom location is ${JSON.stringify(loc)}, want "München"`);
   }
 
-  // ── the negative side: an undecoded title bypasses the user's veto ──
+  // An undecoded title would get past the user's veto.
   if (vetoesSales('Sales & Marketing Lead') === false && vetoesSales('Sales &amp; Marketing Lead') === true) {
     pass('an UNDECODED title bypasses a negative filter (why decoding is a filter fix)');
   } else {
     fail('negative-filter premise no longer holds — buildTitleFilter changed?');
   }
 
-  // ── hackernews: the local map decoded &#39; but no other numeric entity ──
+  // hackernews: the local map decoded &#39; but no other numeric entity
   {
     const hn = await load('hackernews.mjs');
     const out = hn.parseHnComment(

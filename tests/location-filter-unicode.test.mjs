@@ -1,5 +1,4 @@
-// Location keywords must not anchor inside Unicode words, and a
-// Workday title-only URL must not manufacture a nonempty location.
+// Location keywords must not match inside Unicode words, and a title-only Workday URL gives no location.
 import { pass, fail } from './helpers.mjs';
 import { buildLocationFilter, locationHintFromUrl } from '../engine/scan.mjs';
 
@@ -15,12 +14,8 @@ equal(issueFilter('Montréal, Quebec, CAN'), false, 'al, does not admit Montréa
 equal(issueFilter('Austin, TX, United States'), true, 'the allowed US control still passes');
 equal(issueFilter('Paris, France'), false, 'the out-of-region control still fails');
 
-// The same compiler serves all four tiers. Each row pairs a real standalone
-// match with an embedded match that must fail. Non-Latin keyword edges need
-// boundaries too; astral letters must be read as code points, not code units.
-// Han and kana edges are the exception and are covered in
-// tests/location-filter-cjk.test.mjs: those scripts put no separator between
-// words, so 東京 has to match 東京都.
+// Each row: a real match and an embedded one that must fail. Chinese and Japanese are in
+// tests/location-filter-cjk.test.mjs, since they put no spaces between words.
 const boundaryCases = [
   ['al,', 'Huntsville, AL, United States', 'Montréal, Quebec, Canada'],
   ['montr', 'Montr', 'Montréal'],
@@ -54,8 +49,7 @@ for (const tier of ['block_hard', 'always_allow', 'block', 'allow']) {
   else fail(`${label}: ${JSON.stringify(failures)}`);
 }
 
-// Punctuation at a keyword edge keeps its existing literal semantics. A dot
-// is not a wildcard, and a punctuation-ended alias needs no right boundary.
+// Punctuation at a keyword's edge is literal.
 for (const [keyword, match, miss] of [
   ['UK -', 'UK - London', 'Truck - Depot'],
   [', IND', 'Hyderabad, IND', 'Hyderabad, Indiana'],
@@ -89,9 +83,7 @@ equal(buildLocationFilter({ allow: [null, 42, '', '  東京  '], block: [false, 
 equal(buildLocationFilter({ allow: ' Montréal ' })('Montréal'), true,
   'a bare string keyword is still normalized');
 
-// US always_allow expands to USPS abbreviations through a separate matcher.
-// It needs Unicode boundaries too, while retaining its comma/trailing-token
-// policy: ordinary interior words such as "or" must not stand for Oregon.
+// US always_allow has its own state matcher, and "or" inside a sentence is not Oregon.
 const usFilter = buildLocationFilter({
   always_allow: ['United States'],
   block: ['Dublin', 'Rome', 'Indian Head'],

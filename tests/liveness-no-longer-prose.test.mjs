@@ -1,11 +1,5 @@
-// tests/liveness-no-longer-prose.test.mjs — "no longer" in a live posting's own copy
-// is not a closure notice.
-//
-// HARD_EXPIRED_PATTERNS runs before the apply-control check, so /this role no longer/
-// read "This role no longer requires on-call rotation" as expired, and the scan
-// wrote the live posting to scan-history as skipped_expired.
-//
-// Run:  node --test tests/liveness-no-longer-prose.test.mjs
+// "no longer" in a live posting's own text is not a closure notice. These patterns run before the
+// Apply check.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

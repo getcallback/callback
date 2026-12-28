@@ -1,4 +1,4 @@
-// tests/providers/join.test.mjs — join.com: company id from __NEXT_DATA__, jobs from the publicJobs GraphQL query.
+// tests/providers/join.test.mjs: the company id comes from the careers page, the jobs from the publicJobs GraphQL query.
 import { pass, fail, ROOT } from '../helpers.mjs';
 import { join as joinPath } from 'path';
 import { pathToFileURL } from 'url';
@@ -12,7 +12,6 @@ try {
   if (joinProvider.id === 'join') pass('join.id is "join"');
   else fail(`join.id is ${JSON.stringify(joinProvider.id)}`);
 
-  // extractSlug — anchored to the literal join.com host and /companies/<slug> path.
   if (extractSlug('https://join.com/companies/acme-corp') === 'acme-corp') {
     pass('join.extractSlug() extracts the slug from join.com/companies/<slug>');
   } else {
@@ -36,21 +35,18 @@ try {
   if (joinProvider.detect({}) === null && joinProvider.detect({ careers_url: null }) === null) pass('join.detect() returns null when careers_url is missing');
   else fail('join.detect() should return null when careers_url is missing');
 
-  // detect() — auto-detects from a valid join.com careers_url.
   const hit = joinProvider.detect({ careers_url: 'https://join.com/companies/acme-corp' });
   if (hit && hit.url === 'https://join.com/companies/acme-corp') pass('join.detect() resolves a join.com careers_url');
   else fail(`join.detect() wrong: ${JSON.stringify(hit)}`);
   if (joinProvider.detect({ careers_url: 'https://example.com/careers' }) === null) pass('join.detect() returns null for non-join.com URLs');
   else fail('join.detect() should return null for non-join.com URLs');
 
-  // Careers-page HTML with the company record in either frontend shape.
   const pageHtml = (company, key = 'pageData') =>
     `<html><body><script id="__NEXT_DATA__" type="application/json">${JSON.stringify({
       props: { pageProps: { [key]: { company, jobs: { items: [], pagination: { pageCount: 1 } } } } },
     })}</script></body></html>`;
   const acmeHtml = pageHtml({ id: 4242, domain: 'acme-corp' });
 
-  // extractNextData — pulls and parses the __NEXT_DATA__ JSON blob.
   const data = extractNextData(acmeHtml);
   if (data?.props?.pageProps?.pageData?.company?.id === 4242) pass('join.extractNextData() parses the embedded __NEXT_DATA__ JSON');
   else fail(`join.extractNextData() wrong: ${JSON.stringify(data)}`);
@@ -67,7 +63,6 @@ try {
     fail('join.extractNextData() should return null for non-string input');
   }
 
-  // extractCompany — reads pageData (current frontend) or initialState (cached older pages).
   if (extractCompany(extractNextData(acmeHtml))?.id === 4242) pass('join.extractCompany() reads the company from pageProps.pageData');
   else fail('join.extractCompany() should read pageProps.pageData.company');
   if (extractCompany(extractNextData(pageHtml({ id: 7, domain: 'old' }, 'initialState')))?.id === 7) {
@@ -101,14 +96,12 @@ try {
     fail('join.extractIslandData() should return null when there is nothing usable');
   }
 
-  // A GraphQL publicJobs response.
   const gqlPage = (items, pageCount = 1) => ({ data: { publicJobs: { items, pageInfo: { pageCount } } } });
   const job = (id, title = `Job ${id}`, cityName = 'Berlin') => ({ id, title, workplaceType: 'ONSITE', city: { cityName } });
 
   /**
-   * A ctx whose fetchText serves the careers page and whose fetchJson answers
-   * the GraphQL POSTs from `respond(variables, call)`. Records every request.
-   */
+  //  * A ctx that serves the careers page and answers the GraphQL POSTs from `respond(variables, call)`.
+  //  */
   const makeCtx = (respond, { html = acmeHtml, ...extra } = {}) => {
     const ctx = {
       textCalls: [],
@@ -127,7 +120,6 @@ try {
   };
   const entry = { name: 'Acme', careers_url: 'https://join.com/companies/acme-corp' };
 
-  // fetch() — the current frontend's page gives the id the GraphQL query is sent with.
   const islandCtx = makeCtx(() => gqlPage([job(1)]), { html: islandHtml({ id: 99, domain: 'acme-corp' }) });
   const islandJobs = await joinProvider.fetch(entry, islandCtx);
   if (islandJobs.length === 1 && islandCtx.textCalls.length === 1 && islandCtx.jsonCalls[0].body.variables.input.companyId === 99) {
@@ -136,7 +128,6 @@ try {
     fail('join.fetch() should read the company id from an island-page-data page');
   }
 
-  // fetch() — one careers-page request for the company id, then one GraphQL page.
   const singleCtx = makeCtx(() => gqlPage([job(16751346, 'Senior AI Engineer', 'Remote')]));
   const singleJobs = await joinProvider.fetch(entry, singleCtx);
   const firstQuery = singleCtx.jsonCalls[0];
@@ -166,7 +157,6 @@ try {
     fail(`join.fetch() job shape wrong: ${JSON.stringify(singleJobs)}`);
   }
 
-  // fetch() — postedAt from createdAt, description from descriptionHtml as plain text.
   const richCtx = makeCtx(() => gqlPage([
     { ...job(1), createdAt: '2025-03-11T09:30:00.000Z', descriptionHtml: '<p>Build <strong>Rust</strong> services &amp; tools.</p><ul><li>Visa sponsorship</li></ul>', language: { iso6391: 'en' } },
     { ...job(2), createdAt: 'not a date', descriptionHtml: '' },
@@ -191,25 +181,21 @@ try {
     fail(`join.fetch() language wrong: ${JSON.stringify(richJobs.map(j => j.language))}`);
   }
 
-  // fetch() — the URL uses the company's own domain from the page, not the careers_url slug.
   const renamedCtx = makeCtx(() => gqlPage([job(1)]), { html: pageHtml({ id: 4242, domain: 'acme-renamed' }) });
   const renamedJobs = await joinProvider.fetch(entry, renamedCtx);
   if (renamedJobs[0]?.url === 'https://join.com/companies/acme-corp/1') pass('join.fetch() builds the job URL from the careers_url slug, whatever the page reports as domain');
   else fail(`join.fetch() should use the slug in the job URL, got ${renamedJobs[0]?.url}`);
 
-  // fetch() — an item without an integer id is dropped, not turned into a broken URL.
   const noIdJobs = await joinProvider.fetch(entry, makeCtx(() => gqlPage([job(1), { title: 'No id', city: {} }, job('2')])));
   if (noIdJobs.length === 1 && noIdJobs[0].url.endsWith('/1')) pass('join.fetch() drops items without an integer id');
   else fail(`join.fetch() should drop items without an integer id, got ${JSON.stringify(noIdJobs)}`);
 
-  // fetch() — a row without a usable title is dropped; a padded title is trimmed.
   const titleJobs = await joinProvider.fetch(entry, makeCtx(() => gqlPage([
     job(1, '  Senior Engineer  '), { ...job(2), title: '   ' }, { ...job(3), title: undefined }, { ...job(4), title: 42 },
   ])));
   if (titleJobs.length === 1 && titleJobs[0].title === 'Senior Engineer') pass('join.fetch() drops rows with a missing or blank title and trims the rest');
   else fail(`join.fetch() title handling wrong: ${JSON.stringify(titleJobs.map(j => j.title))}`);
 
-  // fetch() — paginates while pageInfo.pageCount says there are more pages.
   const pagedCtx = makeCtx(({ paginationPage }) => gqlPage([job(paginationPage.page)], 3));
   const pagedJobs = await joinProvider.fetch(entry, pagedCtx);
   if (pagedJobs.length === 3 && pagedCtx.jsonCalls.map(c => c.body.variables.input.paginationPage.page).join(',') === '1,2,3') {
@@ -222,21 +208,18 @@ try {
   if (singleCtx.sleeps.length === 0) pass('join.fetch() does not wait before the first page');
   else fail(`join.fetch() should not wait before the first page: ${JSON.stringify(singleCtx.sleeps)}`);
 
-  // fetch() — an empty board (pageCount 0) is one request and an empty list.
   const emptyCtx = makeCtx(() => gqlPage([], 0));
   const emptyJobs = await joinProvider.fetch(entry, emptyCtx);
   if (Array.isArray(emptyJobs) && emptyJobs.length === 0 && emptyCtx.jsonCalls.length === 1) pass('join.fetch() returns [] for an empty board after one request');
   else fail(`join.fetch() empty board wrong: ${JSON.stringify(emptyJobs)} after ${emptyCtx.jsonCalls.length} calls`);
 
-  // fetch() — passes redirect:'error' on the careers page and every GraphQL request (SSRF hardening).
   if (pagedCtx.textCalls.every(c => c.opts?.redirect === 'error') && pagedCtx.jsonCalls.every(c => c.opts?.redirect === 'error')) {
     pass('join.fetch() passes redirect:"error" on the careers page and every GraphQL request');
   } else {
     fail(`join.fetch() redirect opts wrong: ${JSON.stringify([...pagedCtx.textCalls, ...pagedCtx.jsonCalls].map(c => c.opts?.redirect))}`);
   }
 
-  // fetch() — honors ctx.maxPages (verify-portals' liveness probe passes 1)
-  // so a health check never walks a tenant's full multi-page board.
+  // ctx.maxPages: the health check must not walk every page.
   const cappedCtx = makeCtx(({ paginationPage }) => gqlPage([job(paginationPage.page)], 2), { maxPages: 1 });
   const cappedJobs = await joinProvider.fetch(entry, cappedCtx);
   if (cappedCtx.jsonCalls.length === 1 && cappedJobs.length === 1 && cappedJobs.joinTruncated === undefined) {
@@ -245,9 +228,7 @@ try {
     fail(`join.fetch() ctx.maxPages wrong: calls=${cappedCtx.jsonCalls.length}, jobs=${cappedJobs.length}, tag=${cappedJobs.joinTruncated}`);
   }
 
-  // fetch() — DEFAULT_MAX_PAGES caps pagination even when the reported
-  // pageInfo.pageCount is far higher, and warns about it. Applies regardless
-  // of ctx.maxPages (unset here), unlike the health-check cap.
+  // The default page cap applies whatever pageCount says.
   const bigBoardCtx = makeCtx(({ paginationPage }) => gqlPage([job(paginationPage.page)], 9999));
   const bigBoardWarnings = [];
   const realConsoleError = console.error;
@@ -271,13 +252,11 @@ try {
   if (bigBoardJobs.joinTruncated === true) pass('join.fetch() tags a cap-truncated board joinTruncated');
   else fail(`join cap-truncated board should carry joinTruncated, got ${bigBoardJobs.joinTruncated}`);
 
-  // fetch() — a board that ends exactly at the cap is complete, not truncated.
   const exactCtx = makeCtx(({ paginationPage }) => gqlPage([job(paginationPage.page)], 3));
   const exactJobs = await joinProvider.fetch({ ...entry, max_pages: 3 }, exactCtx);
   if (exactJobs.length === 3 && exactJobs.joinTruncated === undefined) pass('join.fetch() does not tag a board whose pageCount equals the cap');
   else fail(`join.fetch() exact-cap board wrong: jobs=${exactJobs.length}, tag=${exactJobs.joinTruncated}`);
 
-  // fetch() — entry.max_pages overrides the default, clamped at MAX_PAGES_CAP.
   const overrideCtx = makeCtx(({ paginationPage }) => gqlPage([job(paginationPage.page)], 9999));
   const overrideJobs = await joinProvider.fetch({ ...entry, max_pages: 3 }, overrideCtx);
   if (overrideCtx.jsonCalls.length === 3 && overrideJobs.length === 3) {
@@ -311,7 +290,6 @@ try {
     fail(`join.fetch() code-only rate limit wrong: status=${codeError?.status}, calls=${codeCtx.jsonCalls.length}`);
   }
 
-  // formatLocation — mirrors the careers page labels; a remote posting drops its default city.
   const loc = (workplaceType, extra = {}) => formatLocation({
     workplaceType, city: { cityName: 'Berlin', countryName: 'Germany' }, country: { name: 'Germany' }, ...extra,
   });
@@ -329,8 +307,7 @@ try {
   if (badLocations.length === 0) pass('join.formatLocation() labels on-site, hybrid and remote postings like the careers page');
   else fail(`join.formatLocation() wrong: ${JSON.stringify(badLocations)}`);
 
-  // fetch() — a later page that fails after every retry keeps the pages read, and
-  // the "raise max_pages" warning stays silent (it is for the page cap only).
+  // A failed later page keeps the pages read, without the "raise max_pages" warning.
   const brokenPage2Ctx = makeCtx(({ paginationPage }) => {
     if (paginationPage.page === 1) return gqlPage([job(1)], 3);
     throw Object.assign(new Error('HTTP 503'), { status: 503 });
@@ -362,7 +339,6 @@ try {
   if (probeError === probeRejection) pass('join.fetch() propagates a ctx.fetchJson rejection unwrapped while ctx.maxPages is set');
   else fail(`join.fetch() should rethrow the probe rejection itself, got ${probeError?.message}`);
 
-  // fetch() — failures that must throw instead of reading as an empty board.
   const expectThrow = async (label, run) => {
     let errored = false;
     try {
@@ -395,7 +371,6 @@ try {
     else fail(`join.fetch() page 2, ${label}: ${kept.length} jobs, ${JSON.stringify(kept.truncated)}`);
   }
 
-  // ctx.idCache — the company id is kept per slug between scans.
   const memCache = (initial = {}) => {
     const values = new Map(Object.entries(initial));
     return { values, get: (k) => values.get(k), set: (k, v) => values.set(k, v), delete: (k) => values.delete(k) };
@@ -460,7 +435,6 @@ try {
     fail(`join.fetch() entry.company_id wrong: textCalls=${idEntryCtx.textCalls.length}, url=${idEntryJobs[0]?.url}`);
   }
 
-  // fetch() — a careers_url that fails extractSlug() throws before any request.
   const noRequestCtx = makeCtx(() => { throw new Error('should not be called'); }, {
     fetchText: async () => { throw new Error('should not be called'); },
   });
@@ -473,8 +447,6 @@ try {
   if (slugError && /cannot extract slug/.test(slugError.message)) pass('join.fetch() throws when careers_url is not a join.com URL');
   else fail(`join.fetch() should throw when the slug cannot be extracted, got ${slugError?.message}`);
 
-  // listingIdentity: the integer job id the payload already carries
-  // becomes the strong ATS-native identity, next to the company slug.
   {
     const { joinListingIdentity } = joinModule;
     const { isOfferSeen, markOfferSeen, listingIdentityToken } = await import(pathToFileURL(joinPath(ROOT, 'engine/scan.mjs')).href);
@@ -489,9 +461,7 @@ try {
       fail(`join identity = ${JSON.stringify(identity)}`);
     }
 
-    // join.com itself links to `<idParam>` pages (`<number>-<title>`), whose
-    // number changes on every republish. The same posting reached at one of
-    // those is the same listing; URL dedup alone cannot join the two.
+    // The number in a `<number>-<title>` page address changes on republish, so the id is the identity.
     const sitePage = { ...row, url: 'https://join.com/companies/acme-corp/13900211-senior-ai-engineer' };
     const seen = new Set();
     markOfferSeen(row, seen);

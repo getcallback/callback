@@ -1,15 +1,5 @@
-// tests/generate-pdf-pandoc-headings.test.mjs — the PDF section checks read a
-// Pandoc-converted cv.md's headings as the sections they name.
-//
-// validateCvSectionOrder() and validateLockedSections() matched cv.md headings
-// with their own regex, so `## **[Education]{.smallcaps}**` was the section
-// "[education]{.smallcaps}" and `## Education {#education}` was
-// "education {#education}". Neither matched a rendered section title:
-// - the order check found nothing to compare and stopped, so a scrambled render
-//   passed it silently;
-// - every `locked_sections` key threw "not found in cv.md", failing every PDF.
-// engine/lib/cv-markdown.mjs, which the cv.md checks read through, reads those
-// headings as plain "Education".
+// tests/generate-pdf-pandoc-headings.test.mjs: the PDF section checks read Pandoc headings such as
+// `## **[Education]{.smallcaps}**` and `## Education {#education}` as "Education".
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { validateCvSectionOrder, validateLockedSections } from '../engine/generate-pdf.mjs';
@@ -73,9 +63,7 @@ test('a Pandoc span in a locked section is compared as the text it shows', () =>
 });
 
 test('a body span that wraps the hashes is body text, not the end of the section', () => {
-  // `[## Honors]{.smallcaps}` is a smallcaps span in Education's body. Read as
-  // a heading, it ended Education before the degree, so the locked section was
-  // empty in cv.md and a render that dropped the degree compared equal to it.
+  // `[## Honors]{.smallcaps}` is a span in Education's body, not a heading.
   const source = cv(HEADINGS.plain, '[## Honors]{.smallcaps}\n\n- BS Computer Science, State University (2016)');
   const render = (education) => sec('Professional Summary', '<p>Platform engineer.</p>') + sec('Work Experience', '<p>Acme</p>')
     + sec('Education', education) + sec('Skills', '<p>Python, Go</p>');
@@ -84,9 +72,7 @@ test('a body span that wraps the hashes is body text, not the end of the section
 });
 
 test('literal braces that end a title stay in it; only an attribute block is markup', () => {
-  // `{C++, Python}` holds no Pandoc attribute, so it is part of the title, and
-  // the configured key "Tools {C++, Python}" (folded as readLockedSections
-  // folds it) still names this section.
+  // `{C++, Python}` is no Pandoc attribute, so it is part of the title.
   const source = '# Jane Doe\n\n## Tools {C++, Python}\n\n- Compilers, profilers\n';
   const render = sec('Tools {C++, Python}', '<p>Compilers, profilers</p>');
   assert.doesNotThrow(() => validateLockedSections(render, source, ['tools {c++, python}']));

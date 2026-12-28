@@ -1,24 +1,6 @@
-// tests/providers/linear-tag-strip.test.mjs — no provider strips tags in
-// quadratic time, and the linear strip removes exactly what the old one did.
-//
-// A generic tag strip such as `/<[^>]*>/g` or `/<[^>]+>/g` is quadratic on text
-// with many `<` and no closing `>`: each opener scans to the end of the input
-// before it fails, then the next opener does the same. A 50,000-character run
-// of `<` takes over a second and a 1 MiB one minutes, during a scan, on text a
-// posting supplies.
-//
-// The providers now match `/<[^>]*(>?)/g` (or `/<([^>]*)(>?)/g` for the `+`
-// form) and replace a match only when it closed. A run that never closes is
-// consumed once and handed back unchanged, so the later `<` in it are never
-// tried again. Every other match is the one the old pattern made, so the output
-// is the same on every input; only the time changes. Keeping `<` out of the tag
-// body (`[^<>]`) is also linear, but it changes what a tag is when an attribute
-// value holds a `<`, and it turns the strip-until-nothing-changes loop in
-// personio.mjs quadratic on nested `<a<a…>>` instead.
-//
-// This guard keeps the quadratic shape out of every provider, checks the two
-// forms against the patterns they replace on every short string, and times the
-// strippers on the inputs that are quadratic for one shape or the other.
+// tests/providers/linear-tag-strip.test.mjs: no provider strips tags in quadratic time. `/<[^>]*>/g` is
+// quadratic on many `<` with no `>`. The linear forms `/<[^>]*(>?)/g` and `/<([^>]*)(>?)/g` replace only
+// closed matches, so the output is the same. `[^<>]` would change what a tag is.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
@@ -71,9 +53,7 @@ test('the linear forms replace exactly what <[^>]*> and <[^>]+> replaced, on eve
 });
 
 function assertFast(label, fn) {
-  // Quadratic, each of these took from one to twenty seconds on a laptop; linear, milliseconds.
-  // A quadratic strip is slow on every run, while a loaded runner stalls one run
-  // at random, so the fastest of three runs is what the bound is checked against.
+  // The fastest of three runs, because a loaded runner can stall any one of them.
   let best = Infinity;
   for (let i = 0; i < 3 && best >= 1500; i++) {
     const started = performance.now();
@@ -95,7 +75,6 @@ test('the strip-until-nothing-changes loop stays linear on unclosed and on neste
   assertFast('personio on nested "<a…>"', () => parsePersonioHtml(personioPage(`Engineer ${'<a'.repeat(N)}${'>'.repeat(N)}`), 'Acme', 'acme.jobs.personio.de'));
 });
 
-// A deterministic string generator: the same strings on every run.
 function tokenStrings(tokens, count, maxTokens, seed) {
   let state = seed;
   const rnd = (n) => { state = (state * 1103515245 + 12345) & 0x7fffffff; return state % n; };
@@ -109,9 +88,7 @@ function tokenStrings(tokens, count, maxTokens, seed) {
   return out;
 }
 
-// The passes a review flagged next to the generic strips: workable's
-// script/style removal and Hacker News' anchor and block-tag passes.
-// Each is replaced by a linear form, checked here against the pattern it replaces.
+// workable's script and style removal and Hacker News' passes, against the patterns they replace.
 test('the script/style block strip matches the regex it replaces', () => {
   const tokens = ['<script', '<script>', '<SCRIPT', '<style', '<style>', '<Style a="x>y">', '</script>', '</SCRIPT>',
     '</style>', '</Style>', '</script >', '<scripts>', '<styles', 'İ', 'ſ', 'a', ' ', '>', '<', '/', '"', '\n'];

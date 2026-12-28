@@ -1,13 +1,5 @@
-// tests/providers/greenhouse-offices-title-gate.test.mjs — on an oversized
-// board (the plain /jobs fallback), a work-model-only posting ("Remote") gets
-// its city only when the scan keeps it: the title filter passes it and no
-// detail read already brought its offices[]. A few such postings are read one
-// by one from their own record; /offices, which repeats the whole board once
-// per office, is the fallback. Anduril's /offices answers 502 after about three
-// minutes, so asking it for one remote posting's city cost every scan a 60 s
-// wait.
-//
-// Run:  node --test tests/providers/greenhouse-offices-title-gate.test.mjs
+// tests/providers/greenhouse-offices-title-gate.test.mjs: on a very large board, a "Remote" posting's city
+// is read only when the scan keeps it, one record at a time. /offices is the fallback: it can be very slow.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

@@ -1,20 +1,6 @@
-// tests/lock-rm-contention.test.mjs
-//
-// an earlier change, the EPERM half. The mkdir side of both locks already treated
-// Windows' EPERM/EACCES answers as contention, but every rmSync of a lock
-// artifact (the lock dir, the recover guard) was bare — and on windows-latest
-// removing a directory another process is touching fails with
-// EPERM/EBUSY/ENOTEMPTY, killing the writer and losing its queued item
-// (run 32044401225: 2 of 30 concurrent adds died exactly there).
-//
-// These tests pin three things:
-//   1. the contention classifiers agree on the measured Windows codes,
-//   2. there is ONE implementation of the protocol, engine/lib/dir-lock.mjs (plus the
-//      web's byte-identical copy of it) — and the files that could hold a
-//      second one are derived from the repo, not listed here. An earlier change patched two files and declared the drift dead; there
-//      were four, and the other two carried all three faces of the bug for
-//      weeks,
-//   3. no bare rmSync of a lock artifact remains in the acquisition path.
+// tests/lock-rm-contention.test.mjs: on Windows, removing a folder another process is touching fails
+// with EPERM, EBUSY or ENOTEMPTY, which must count as contention. Also: the lock protocol lives only
+// in engine/lib/dir-lock.mjs and its web copy.
 
 import { readFileSync, mkdirSync, existsSync, rmSync, mkdtempSync } from 'fs';
 import { join } from 'path';
@@ -30,21 +16,16 @@ const ok = (cond, msg) => (cond ? pass(msg) : fail(msg));
 const DEFINITION = 'engine/lib/dir-lock.mjs';
 const PROTOCOL_FILES = [DEFINITION];
 
-// Every module git ships, minus the suites: test fixtures stamp owner.json by
-// hand on purpose, to stage the states the lock must survive.
+// Without the tests: their fixtures write owner.json by hand.
 const shippedCoreModules = () => trackedFiles(ROOT, (rel) => rel.endsWith('.mjs')
   && !rel.startsWith('tests/') && !rel.startsWith('web/tests/'))
   .map((abs) => abs.slice(ROOT.length + 1).replace(/\\/g, '/'));
 
-// Comments are stripped first: explaining what the protocol does is not
-// implementing it, and a guard that fires on prose gets silenced, not obeyed.
+// A comment that explains the protocol is not a copy of it.
 const withoutComments = (src) => src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*/g, '');
 const mkErr = (code) => Object.assign(new Error(code), { code });
 
-// ── 1. Classifier tables ─────────────────────────────────────────────
-// The codes come from measured windows-latest failures, not speculation:
-// EPERM (both halves), EACCES (mkdir mid-flight), EBUSY/ENOTEMPTY
-// (rm of a directory with an open handle inside).
+// 1. The codes seen on Windows runners.
 {
   for (const code of ['EPERM', 'EACCES', 'EBUSY', 'ENOTEMPTY']) {
     ok(isRmContention(mkErr(code)), `rm ${code} is contention`);
@@ -59,7 +40,6 @@ const mkErr = (code) => Object.assign(new Error(code), { code });
   ok(!isRmContention(undefined) && !isRmContention(null), 'no error object is not contention');
 }
 
-// ── 2. rmLockArtifactSync on a real directory ────────────────────────
 {
   const dir = mkdtempSync(join(tmpdir(), 'lockrm-'));
   const artifact = join(dir, 'x.lock');
@@ -70,28 +50,13 @@ const mkErr = (code) => Object.assign(new Error(code), { code });
   rmSync(dir, { recursive: true, force: true });
 }
 
-// ── 3. One implementation of the protocol ────────────────────────
-// An earlier change patched two files and said "one definition, no sibling drift" — and
-// there were four. An earlier change then moved the classifiers, the
-// recovery verdict, the wait policy and the identity helper into one module,
-// and the acquire/release bodies that called them were still five copies that
-// had drifted apart. So the guard is no longer "every copy imports the
-// helpers" but "there is no second copy": the protocol is engine/lib/dir-lock.mjs, and
-// any other shipped file that pairs a mkdir with an owner.json stamp has an
-// acquire loop of its own.
-//
-// The set is DERIVED from the files git ships, not listed here (lesson #52: a
-// hand-kept list ages silently, which is how two of the four copies were missed).
+// 3. No second lock loop. The files are taken from git, so a new one cannot be missed.
 {
   const shipped = shippedCoreModules();
-  // A guard that cannot look must never pass: an empty or tiny scan means the
-  // walk failed, not that the repository is clean.
+  // A scan that finds almost nothing means the walk failed.
   ok(shipped.length > 100, `scanned ${shipped.length} shipped .mjs files (the guard can see the tree)`);
 
-  // Two shapes of lock body. A mkdir paired with an owner.json stamp is this
-  // protocol's own shape, written again. An exclusive create ('wx') of a
-  // `.lock` file is the older shape: the web's chat store locked that way, with
-  // no stale recovery at all, and the mkdir rule could not see it.
+  // Two shapes of a lock: mkdir with an owner.json, or an exclusive create of a `.lock` file.
   const lockBodies = shipped.filter((rel) => {
     const src = withoutComments(readFileSync(join(ROOT, rel), 'utf-8'));
     const dirLock = /\bmkdir(?:Sync)?\(/.test(src) && src.includes('owner.json');
@@ -106,15 +71,13 @@ const mkErr = (code) => Object.assign(new Error(code), { code });
     pass(`no shipped module outside ${PROTOCOL_FILES.join(' and ')} carries a lock body`);
   }
 
-  // The scan has to be able to see the shape it exists to forbid. The chat
-  // store's own former lock line, which the mkdir rule missed:
+  // The scan must see the second shape.
   ok(
     /\b(?:openSync|writeFileSync|open)\([^;]*\.lock[`'"][^;]*['"]wx\+?['"]/.test("try { fd = openSync(`${file}.lock`, 'wx', 0o600); }"),
     'the file-lock rule recognizes an O_EXCL .lock file',
   );
 
-  // The recover guard is the protocol's other signature: nothing else in this
-  // repo takes a second atomic directory to serialize stale recovery.
+  // Only this protocol uses a recover guard.
   const guardImplementors = shipped.filter((rel) => readFileSync(join(ROOT, rel), 'utf-8').includes('recoverGuardDir'));
   ok(
     guardImplementors.length === PROTOCOL_FILES.length && PROTOCOL_FILES.every((f) => guardImplementors.includes(f)),
@@ -122,19 +85,8 @@ const mkErr = (code) => Object.assign(new Error(code), { code });
   );
 }
 
-// ── 3b. "Could not look" is never "recoverable" ──────────────────────
-// The third face: the recovery judgment's stat catch answered `true`
-// (recoverable) to EVERY stat failure, so a Windows EPERM on a mid-flight
-// directory let a caller delete a live lock created microseconds ago — its
-// winner then died with ENOENT writing owner.json. Only ENOENT (genuinely
-// vanished) may answer "nothing to recover".
-//
-// There is exactly ONE place to assert this, which is the point: section 3
-// fails on any other copy, so the rule is checked where it is decided.
-//
-// The verdict is tri-state because "vanished" and "stale" are different answers
-// and only one of them licenses a delete: acting on "it was gone when I looked"
-// destroys a lock a rival acquirer created in the interim.
+// Only ENOENT means "gone". Any other stat failure must not count as recoverable, or a new live lock
+// gets deleted. "Vanished" and "stale" differ: only stale allows a delete.
 {
   const src = readFileSync(join(ROOT, DEFINITION), 'utf-8');
   ok(
@@ -151,11 +103,7 @@ const mkErr = (code) => Object.assign(new Error(code), { code });
   );
 }
 
-// ── 4. No bare rmSync of a lock artifact in the acquisition path ─────
-// The helper is the only code allowed to rm the recover guard or the lock dir
-// while acquiring. Release's removal is the injectable `removeLock`, whose
-// contention errors release() swallows itself (work is already done by then).
-// A bare call anywhere else reintroduces the crash one refactor from now.
+// 4. While acquiring, only the helper removes the lock folder or the guard.
 {
   const src = readFileSync(join(ROOT, DEFINITION), 'utf-8');
   const guardCalls = [...src.matchAll(/rmSync\(\s*recoverGuardDir\b/g)].length;

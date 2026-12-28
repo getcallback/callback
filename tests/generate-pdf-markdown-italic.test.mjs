@@ -1,9 +1,5 @@
-// tests/generate-pdf-markdown-italic.test.mjs — normalizeTextForATS renders
-// markdown italic (_Title_) as <em>, the way it already renders **bold**.
-// cv.md writes game and product titles in italics, and tailored payloads copy
-// them verbatim, so without this the PDF showed literal underscores. Only an
-// underscore pair on word boundaries is italic: snake_case, a_b paths and
-// __double__ underscores stay as written.
+// tests/generate-pdf-markdown-italic.test.mjs: _Title_ renders as <em>. snake_case, paths and __double__
+// underscores stay.
 import { pass, fail, ROOT } from './helpers.mjs';
 import { join } from 'path';
 import { pathToFileURL } from 'url';
@@ -27,12 +23,10 @@ const cases = [
   ['Not _ spaced _ out', 'Not _ spaced _ out'],
   ['_open but never closed', '_open but never closed'],
   ['**Bold** and _italic_', '<strong>Bold</strong> and <em>italic</em>'],
-  // An address keeps its underscores: shown without them, it is no longer the
-  // address the mailto link holds, and a reader who copies it mails someone else.
+  // An address keeps its underscores, or a copied address is wrong.
   ['a+_work_@example.com', 'a+_work_@example.com'],
   ['_work_.jane@example.com', '_work_.jane@example.com'],
   ['Mail x+_y_@example.com about _Orbit_', 'Mail x+_y_@example.com about <em>Orbit</em>'],
-  // Underscores around a whole address are italics, not part of it.
   ['Write to _jane@example.com_.', 'Write to <em>jane@example.com</em>.'],
 ];
 for (const [input, want] of cases) {

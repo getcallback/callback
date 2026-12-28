@@ -1,5 +1,4 @@
-// tests/providers/dns-pacing.test.mjs — token-bucket pacing for engine/providers/_dns-cache.mjs.
-// Fake clock + manual timer: no real waiting, no network, deterministic ordering.
+// tests/providers/dns-pacing.test.mjs: the pacing in engine/providers/_dns-cache.mjs, with a fake clock and timer.
 import { pass, fail, ROOT } from '../helpers.mjs';
 import { join } from 'path';
 import { pathToFileURL } from 'url';
@@ -12,10 +11,7 @@ try {
   );
 
   /**
-   * Manual timer: records what the bucket scheduled instead of waiting for it.
-   * `fireAll()` runs everything currently pending — anything the callback
-   * schedules in turn lands in the next batch, so a test advances the clock
-   * one refill at a time and sees exactly one release per step.
+   * A timer that records instead of waiting. `fireAll()` runs what is pending now, not what that schedules.
    */
   const mkTimer = () => {
     const timers = [];
@@ -25,7 +21,6 @@ try {
     return setTimer;
   };
 
-  // --- a burst up to capacity runs immediately, the rest queues ---
   {
     let clock = 0;
     const setTimer = mkTimer();
@@ -50,7 +45,6 @@ try {
     }
   }
 
-  // --- an idle bucket refills back to capacity, and no further ---
   {
     let clock = 0;
     const setTimer = mkTimer();
@@ -68,7 +62,6 @@ try {
     }
   }
 
-  // --- stats count only the delayed calls, and how long they waited ---
   {
     let clock = 0;
     const setTimer = mkTimer();
@@ -87,7 +80,6 @@ try {
     }
   }
 
-  // --- a nonsense rate is a caller error, not a silent Infinity ---
   {
     const bad = [];
     for (const rate of [0, -5, Number.NaN]) {
@@ -102,11 +94,7 @@ try {
     }
   }
 
-  // --- a refill delay never exceeds Node's maximum timeout ---
-  // setTimeout clamps anything above 2^31-1 ms to 1ms, so an unbounded delay
-  // does not wait — it fires pump() immediately, gains no token, and re-arms,
-  // spinning at 1ms forever. A rate low enough to overflow must still schedule
-  // a real wait.
+  // setTimeout turns a delay above 2^31-1 ms into 1 ms, which would spin.
   {
     const MAX_TIMER_MS = 2_147_483_647;
     let clock = 0;
@@ -127,13 +115,11 @@ try {
     }
   }
 
-  // --- a throwing callback does not strand the queue ---
   {
     let clock = 0;
     const setTimer = mkTimer();
     const bucket = createTokenBucket({ ratePerMin: 60, capacity: 1, now: () => clock, setTimer });
 
-    // Drain the bucket so the next calls queue.
     bucket.take(() => {});
     const ran = [];
     const thrower = () => { throw new Error('test error'); };
@@ -141,18 +127,14 @@ try {
     bucket.take(() => ran.push(1)); // Second queued
     bucket.take(() => ran.push(2)); // Third queued
 
-    // Advance clock and fire timers. The first callback throws, but schedule()
-    // must still be called (via finally block) to arm the next timer. We wrap
-    // fireAll in try/catch so the error is contained and does not break the test.
+    // The first callback throws; the next timer must still be set. try/catch keeps the error here.
     clock += 1_000;
     try { setTimer.fireAll(); } catch (e) { /* Expected: thrower throws. */ }
 
-    // The thrower spent that token, so nothing else ran in the first pump.
-    // Each later refill releases exactly one queued callback.
+    // The thrower spent that token. Each later refill releases one.
     clock += 1_000;
     try { setTimer.fireAll(); } catch (e) { /* Expected: should not throw again. */ }
 
-    // Third callback runs in this pump.
     clock += 1_000;
     try { setTimer.fireAll(); } catch (e) { /* should not happen */ }
 
@@ -174,7 +156,6 @@ try {
   const lookupOnce = (fn, hostname, opts = {}) =>
     new Promise((resolve) => fn(hostname, opts, (...args) => resolve(args)));
 
-  // --- distinct hostnames are metered ---
   {
     let clock = 0;
     const setTimer = mkTimer();
@@ -198,7 +179,6 @@ try {
     }
   }
 
-  // --- coalesced waiters and cache hits are free ---
   {
     let clock = 0;
     const setTimer = mkTimer();
@@ -225,13 +205,7 @@ try {
     }
   }
 
-  // --- a negative-cached refusal is free too ---
-  // Guards the seam between negative caching (resolver refusals) and
-  // pacing: both landed separately, so nothing covered them together. A
-  // refusal held in the negative cache is answered from memory and never
-  // reaches the resolver, so it must not wait on a token either — otherwise a
-  // drained bucket would stall the very retry storm the negative cache exists
-  // to absorb.
+  // A cached refusal never reaches the resolver, so it must not wait for a token.
   {
     let clock = 0;
     const setTimer = mkTimer();
@@ -241,14 +215,11 @@ try {
       lookupsPerMin: 60, burst: 1, now: () => clock, setTimer,
     });
 
-    // The leader spends the only token and is refused; the refusal is cached.
     const first = lookupOnce(lookup, 'refused.example.com');
     resolver.flush();
     const [firstErr] = await first;
 
-    // Bucket is now empty. Deliver via callback rather than await: if the hit
-    // wrongly queued for a token it would never settle, and this must fail
-    // rather than hang.
+    // A callback, not await: a hit that wrongly queued would hang instead of failing.
     let settled = false;
     let secondErr = null;
     lookup('refused.example.com', {}, (e) => { settled = true; secondErr = e; });
@@ -263,7 +234,6 @@ try {
     }
   }
 
-  // --- pacing can be switched off entirely ---
   {
     let clock = 0;
     const setTimer = mkTimer();
@@ -283,7 +253,6 @@ try {
     }
   }
 
-  // --- env parsing: unset means the default, junk means the default, 0 means off ---
   {
     const seen = {
       unset: lookupsPerMinFromEnv({}),
@@ -302,11 +271,7 @@ try {
     }
   }
 
-  // --- whitespace must not read as 0 ---
-  // `Number(' ')` is 0, and 0 is the documented "pacing off" value, so a
-  // whitespace-only setting would silently disable the rate limiter instead of
-  // being rejected like any other junk. Silent-off is the one failure this knob
-  // must never have.
+  // Number(' ') is 0, and 0 turns pacing off, so blanks must be rejected.
   {
     const seen = {
       space: lookupsPerMinFromEnv({ CALLBACK_DNS_LOOKUPS_PER_MIN: ' ' }),
@@ -321,12 +286,10 @@ try {
     }
   }
 
-  // --- pacing is on by default, with no options passed ---
   {
     let clock = 0;
     const setTimer = mkTimer();
     const resolver = mkResolver();
-    // Only the clock and timer are injected: rate and burst take their defaults.
     const lookup = createCachedLookup(resolver, { now: () => clock, setTimer });
 
     for (let i = 0; i < 25; i++) lookupOnce(lookup, `d${i}.example.com`);
