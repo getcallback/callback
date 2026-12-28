@@ -208,6 +208,12 @@ test('true lines in other words than theirs stay, and each one that says more is
   assert.deepEqual([left('Before that, taught chemistry for 6 years, led a choir', 3, ['taught', 'led'], { summary: 'Web developer. Before that, taught chemistry for 6 years, led a choir.' }), left('led a school', 4, ['led'], { summary }), left('Led a choir', 3, ['led'])], [[], ['led'], ['led']]);
 });
 
+test('"brought down by 60%" is their "cut by 60%", and never the other way', () => {
+  const own = ['- Cut the baking time by 60% with a second oven', '- Raised the baking time by 60% with a slower oven'];
+  const left = (line, i) => unprovenVerbs({ line, sourceLine: own[i].slice(2), added: ['brought'] }, own);
+  assert.deepEqual([left('Brought the **baking time down by 60%** with a second oven', 0), left('Brought the baking time up by 60% with a second oven', 0), left('Brought in a second oven', 0), left('Brought the baking time down by 60% with a slower oven', 1)], [[], ['brought'], ['brought'], ['brought']]);
+});
+
 test('two true lines in one are theirs to check, and a stronger verb is not', () => {
   const own = '- Cut the endpoint to 140 ms by removing a lock and batching writes\n- Solved 350+ problems on LeetCode\n- Helped with the launch';
   assert.equal(joined({ kind: 'drift', value: 'own the ledger; removed a lock and batched writes', added: ['removed', 'batched'] }, own), true);

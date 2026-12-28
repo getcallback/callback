@@ -149,6 +149,8 @@ test('words in quotes that nobody said are refused, and the name of a thing is n
   refused('analyst', [['My manager called it "the best report we ever had".', /stands in quotes, and nobody said it/]]);
   shown('analyst', ['My manager called me "simply brilliant".']);
   assert.equal(untrue('Your post says "We make arms that pick fruit", and I want to see them.', as('researcher')), null);
+  assert.equal(untrue('I want to see what happens when a grower presses "pick" on the arm. Then I want to see it when they press "stop" in the field.', as('researcher')), null, 'what stands between two short names in quotes is no quote');
+  refused('analyst', [['After I made "Tide", my manager called it "the best report we ever had".', /"the best report we ever had" stands in quotes/]]);
 });
 
 test('the least they would take and what they earn are refused in words, rounded and as a share', () => {

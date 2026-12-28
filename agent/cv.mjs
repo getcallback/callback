@@ -428,6 +428,8 @@ const ENDED = /^(?:fixed|solved|resolved|ended|stopped)$/;
 /** "I changed it to send less often. After that the drivers stopped complaining" says that they fixed it. */
 const THEN_IT_ENDED = /\bi (?:changed|fixed|rewrote|added|removed|replaced|moved)\b.*\b(?:after (?:that|this)|since(?: then)?|now)\b[^.;]*\b(?:stop(?:s|ped)?|no (?:more|longer)|gone|(?:not|never)(?: \p{L}+)? again)\b/u;
 
+/** "Brought the time down by 60%" says that they cut it. */
+const CUT = new RegExp(`\\b(?:${Object.keys(MOVES).filter((verb) => MOVES[verb] === -1).join('|')})\\b`);
 /**
  * "Earlier p95 was 2.4 seconds, now it is 300 ms" says that they cut it, and "responsible for development of" says that they developed it. The engine knows only the words of the line and refuses both. The figures have to stand
  * in one line of theirs, as a before and an after, in the direction the new verb says, and that line shares the credit with nobody, or the new line names the same people.
@@ -457,7 +459,7 @@ export function unprovenVerbs({ line = '', sourceLine = '', added = [] }, own) {
   // "The exercise done with the SRE team", or held with them, is their "exercise with the SRE team".
   const withWhom = plain(line).match(/\b(?:done|held) (with (?:\p{L}+ ){1,2}\p{L}+)/u)?.[1];
   // "Doubled" and "halved" are figures, and stand when their history gives them for the same thing.
-  const proven = (verb) => (/^(?:doubl|tripl|quadrupl|halv)/.test(verb) && !wrongFigures([line], own.join('\n'), own).wrong) || (/^(?:done|held)$/.test(verb) && withWhom && from.includes(withWhom)) || (MOVES[verb] === 0 && (way || (moved && from.includes(moved)))) || (way && MOVES[verb] === way) || named(verb) || from.includes(`-${verb}`) || (MADE.test(verb) && [from, plain(sourceLine)].some((said) => MADE.test(said)))
+  const proven = (verb) => (/^(?:doubl|tripl|quadrupl|halv)/.test(verb) && !wrongFigures([line], own.join('\n'), own).wrong) || (/^(?:done|held)$/.test(verb) && withWhom && from.includes(withWhom)) || (MOVES[verb] === 0 && (way || (moved && from.includes(moved)) || (new RegExp(`\\b${verb} [^.;]*\\bdown (?:by|to)\\b`).test(plain(line)) && CUT.test(from)))) || (way && MOVES[verb] === way) || named(verb) || from.includes(`-${verb}`) || (MADE.test(verb) && [from, plain(sourceLine)].some((said) => MADE.test(said)))
     || (MADE.test(from) && tookItsPlace(verb, plain(line), from)) || (ENDED.test(verb) && THEN_IT_ENDED.test(from))
     || [...from.matchAll(/\bi (\p{L}+)\b([^.;]*)/gu)].some(([, did, what]) => did === verb && sharedWords(line, what) > 0);
   return added.filter((verb) => !(tookPart && /^t(?:ook|ake)$/.test(verb)) && !(verb === 'helped' && next ? inHistory([next], from) || [next, `${next}d`, `${next}ed`].some(proven) : proven(verb)));

@@ -393,8 +393,10 @@ function yearsUnproven(sentence, own) {
 
 export const straight = (text) => String(text).replace(/[“”„«»]/g, '"').replace(/[‘’]/g, "'");
 const PASSAGE = /(?<![\p{L}\d])(["'])(?=\S)((?:\S+\s+){3,80}?\S+?)\1(?![\p{L}\d])/gu;
+/** One to three words, such as the "settle" of a button, are no passage. Without their marks, the end of one is not taken for the start of the next. */
+const withoutShort = (text) => straight(text).replace(/(?<![\p{L}\d])"(?=\S)([^\s"]+(?:\s+[^\s"]+){0,2})"(?![\p{L}\d])/gu, '$1');
 /** The passages in quotes that nobody gave us. The name of a thing that stands in what we were given is none. */
-export const madeUpQuotes = (text, known) => [...straight(text).matchAll(PASSAGE)].map((match) => match[2]).filter((passage) => !flat(known).includes(flat(passage).replace(/[.,!?]$/, '')) && !copiedFrom(passage, known));
+export const madeUpQuotes = (text, known) => [...withoutShort(text).matchAll(PASSAGE)].map((match) => match[2]).filter((passage) => ![known, withoutShort(known)].some((given) => flat(given).includes(flat(passage).replace(/[.,!?]$/, ''))) && !copiedFrom(passage, known));
 export const DAY = /^(?:mon|tues|wednes|thurs|fri|satur|sun)days?$/i;
 const I_AM = /^I(?:['’]\w+)?$/;
 
