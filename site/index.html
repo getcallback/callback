@@ -33,16 +33,19 @@
         <code id="line" data-windows="irm https://raw.githubusercontent.com/getcallback/callback/main/install.ps1 | iex">curl -fsSL https://raw.githubusercontent.com/<wbr>getcallback/callback/main/<span>install.sh | sh</span></code>
         <button type="button" data-copy="line" hidden>Copy</button>
       </div>
-      <p class="small on-computer" data-windows="Open PowerShell from the Start menu, paste this line and press Enter.">Open Terminal, paste this line and press Return. On a Mac, press Command and Space and type Terminal to find it.</p>
+      <p class="small on-computer"><span data-windows="Open PowerShell from the Start menu, paste this line and press Enter.">Open Terminal, paste this line and press Return. On a Mac, press Command and Space and type Terminal to find it.</span> It downloads about 300 MB. You can <a href="https://github.com/getcallback/callback/blob/main/install.sh" data-windows="https://github.com/getcallback/callback/blob/main/install.ps1">read the script</a> first.</p>
       <noscript><p class="small on-computer">On Windows it is <a href="https://github.com/getcallback/callback#install-it">another line, for PowerShell</a>.</p></noscript>
       <button type="button" class="on-phone" data-link hidden>Copy this page’s link</button>
       <p class="small on-phone">You install Callback on a Mac, Windows or Linux computer, so open this page there.</p>
       <!-- The price is also in README.md and web/src/components/settings/claude.tsx. Change all three together. -->
-      <p class="small">Callback is a free app for your own computer, for software, data and AI work in any country. It needs a paid plan for Claude, the AI made by Anthropic. The cheapest, Claude Pro, costs <a href="https://claude.com/pricing">20 dollars a month</a> before tax. <a href="#cv">What happens to your CV</a></p>
+      <p class="small">Callback is free and open source, and runs on your own computer. It is for software, data and AI work in any country. It needs a paid plan for Claude, the AI made by Anthropic. The cheapest, Claude Pro, costs <a href="https://claude.com/pricing">20 dollars a month</a> before tax. <a href="#cv">What happens to your CV</a></p>
     </div>
 
     <div class="desk">
-      <img class="paper" src="img/cv.webp" width="1270" height="1797" alt="A one-page CV for Tara Quill, a made-up engineer, written for the search job at Quillstack.">
+      <picture>
+        <source type="image/avif" srcset="img/cv.avif">
+        <img class="paper" src="img/cv.webp" width="944" height="1335" fetchpriority="high" alt="A one-page CV for Tara Quill, a made-up engineer, written for the search job at Quillstack.">
+      </picture>
       <article class="note">
         <header>
           <div>
@@ -185,8 +188,8 @@
       <div>
         <h3>What it never does</h3>
         <ul>
-          <li>Press Submit, send a message or make an account for you.</li>
-          <li>Put a number, a quote, a link or a tool in your CV that is not in your own history, or say that you led what you helped with. Code checks every draft for that. Employers, titles and dates are copied, never written.</li>
+          <li>Press Submit, send a message or make an account for you. In a form, <a href="https://github.com/getcallback/callback/blob/main/web/src/lib/apply/submit-guard.mjs">code keeps it off the button</a>.</li>
+          <li>Put a number, a quote, a link or a tool in your CV that is not in your own history, or say that you led what you helped with. <a href="https://github.com/getcallback/callback/blob/main/agent/grounding.mjs">Code checks every draft</a> for that. Employers, titles and dates are copied, never written.</li>
           <li>Track you. There are no analytics.</li>
           <li>Ask for your Claude password. You sign in to Claude Code yourself, with Anthropic.</li>
         </ul>
@@ -197,7 +200,7 @@
 
   <section class="wrap last">
     <h2>One line on your computer, a few minutes</h2>
-    <p>Everything goes into one folder, except a copy of the Chromium browser, and it asks before it changes anything else. Then it is an app like any other. <a href="https://github.com/getcallback/callback#keep-it-or-remove-it">One command</a> takes it out again, and your files stay. A new Mac installs Apple’s command line tools first, which takes longer.</p>
+    <p>Everything goes into one folder, except a copy of the Chromium browser, and it asks before it changes anything else. Then it is an app like any other. It downloads about 300 MB, or 500 MB without Google Chrome, and takes up less than 2 GB. <a href="https://github.com/getcallback/callback#keep-it-or-remove-it">One command</a> takes it out again, and your files stay. A new Mac installs Apple’s command line tools first, which takes longer.</p>
     <div class="command on-computer">
       <code id="line-again" data-windows="irm https://raw.githubusercontent.com/getcallback/callback/main/install.ps1 | iex">curl -fsSL https://raw.githubusercontent.com/<wbr>getcallback/callback/main/<span>install.sh | sh</span></code>
       <button type="button" data-copy="line-again" hidden>Copy</button>

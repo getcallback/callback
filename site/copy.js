@@ -3,14 +3,14 @@ const said = document.getElementById('said');
 // The page is written for Terminal. On Windows it is another line, in another window.
 const windows = /^Win/.test(navigator.platform);
 if (windows) {
-  for (const line of document.querySelectorAll('[data-windows]')) line.textContent = line.dataset.windows;
+  for (const line of document.querySelectorAll('[data-windows]')) line[line.href ? 'href' : 'textContent'] = line.dataset.windows;
 }
 
 async function copy(button, text, then) {
   const label = button.textContent;
-  await navigator.clipboard.writeText(text);
-  button.textContent = 'Copied';
-  said.textContent = `Copied. ${then}`;
+  const done = await navigator.clipboard.writeText(text).then(() => true, () => false); // an app that shows web pages inside itself can say no
+  button.textContent = done ? 'Copied' : 'Not copied';
+  said.textContent = done ? `Copied. ${then}` : 'Not copied. Select the text and copy it yourself.';
   setTimeout(() => { button.textContent = label; }, 2000);
 }
 
