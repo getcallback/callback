@@ -11,3 +11,9 @@ test('every prompt the agent opens is in the repo, not hidden by the rule that k
   assert.ok(opened.length >= 4);
   assert.deepEqual(opened.filter((name) => !tracked.includes(`agent/prompts/${name}\n`)), []);
 });
+
+test('what only a prompt can ask for is in it', () => {
+  const says = (name) => readFileSync(new URL(`prompts/${name}`, agent), 'utf8');
+  assert.match(says('write-cv.md'), /what they did in paid work comes before what they only learned/, 'the order of the headline');
+  assert.match(says('write-cv.md'), /A limit they put on a skill never goes/);
+});
