@@ -36,7 +36,7 @@ export function Fact({ says, hint, note, missing, value, long, children, save, o
     else close();
   };
   const id = `fact-${says.toLowerCase().replace(/\W+/g, "-")}`;
-  const field = { id, autoFocus: true, value: text, "aria-describedby": `${id}-hint`, "aria-invalid": problem ? true : undefined, onChange: (e: { target: { value: string } }) => write(e.target.value) };
+  const field = { id, autoFocus: true, value: text, "aria-describedby": problem ? `${id}-wrong ${id}-hint` : `${id}-hint`, "aria-invalid": problem ? true : undefined, onChange: (e: { target: { value: string } }) => write(e.target.value) };
 
   return (
     <div className="grid items-baseline gap-x-6 gap-y-1 sm:grid-cols-names">
@@ -49,7 +49,7 @@ export function Fact({ says, hint, note, missing, value, long, children, save, o
           <form ref={unfold} onSubmit={(e) => { e.preventDefault(); void submit(); }} onKeyDown={(e) => { if (e.key === "Escape") close(); }}>
             {list ? <Textarea {...field} rows={Math.min(14, Math.max(3, lines.length + 1))} className="field-sizing-content" /> : long ? <Textarea {...field} className="field-sizing-content" /> : <Input {...field} />}
             <p id={`${id}-hint`} className="mt-1 text-xs text-quiet">{hint}</p>
-            {problem?.now !== undefined ? <Changed now={problem.now} onMine={() => void submit(problem.now)} onOther={() => { close(); router.refresh(); }} /> : problem && <p role="alert" className="mt-1 text-sm font-medium text-problem">{problem.error}</p>}
+            {problem?.now !== undefined ? <Changed now={problem.now} onMine={() => void submit(problem.now)} onOther={() => { close(); router.refresh(); }} /> : problem && <p id={`${id}-wrong`} role="alert" className="mt-1 text-sm font-medium text-problem">{problem.error}</p>}
             <div className="mt-3 flex gap-2">
               <Button type="submit" variant="secondary" disabled={saving}>{saving ? "Saving" : "Save"}</Button>
               <Button variant="ghost" onClick={close}>Cancel</Button>
