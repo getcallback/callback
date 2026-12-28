@@ -29,6 +29,14 @@ test('what they copied stays: a quote, a choice on a form, a name', () => {
   assert.match(inFull({ note: "Let's talk" }, given).unsure, /"Let's talk"\. Write them in full/);
 });
 
+test('a text with thousands of loose quotes is read at once, and its words are still written out', () => {
+  const loose = "'a ".repeat(60_000);
+  const from = performance.now();
+  assert.equal(fullWords(`${loose}\nI'm here, 'we're "in"' and it's fine`), `${loose}\nI am here, 'we're "in"' and it is fine`);
+  assert.equal(fullWords("we'd agree ".repeat(20_000)), 'we would agree '.repeat(20_000));
+  assert.ok(performance.now() - from < 3_000, `it took ${Math.round(performance.now() - from)} ms`);
+});
+
 // Any mark an apostrophe is written with: straight, curly, escaped in a string, or as HTML.
 const MARK = String.raw`(?:\\?['’]|&(?:apos|rsquo|#39|#x27);)`;
 const SHORT = new RegExp(String.raw`(?<![\p{L}\p{N}_])(?:\p{L}+n${MARK}t|I${MARK}m|\p{L}+${MARK}(?:re|ve|ll)|(?:I|you|we|they|he|she|it|that|there|here|what|who|where|when|how|why|let|this)${MARK}[sd]|\p{L}+${MARK}(?:s (?:been|not|an?|the|got|going to)|d (?:be|have|like|love|rather)))(?![\p{L}\p{N}])`, 'giu');

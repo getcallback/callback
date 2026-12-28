@@ -1,7 +1,8 @@
 /** Every job as the app shows it: the waiting list, what the agent read, and the tracker, joined into one record per opening. The files stay the source of truth, and this only reads them. */
+import { statSync } from 'node:fs';
 import path from 'node:path';
 import { loadTrackerRows } from '../engine/company-history.mjs';
-import { getCallbackRoot } from '../engine/path-resolver.mjs';
+import { getCallbackRoot, getProfilePath, resolveTrackerPath } from '../engine/path-resolver.mjs';
 import { extractCellUrl, parseScore, soleMarkdownLink } from '../engine/tracker-parse.mjs';
 import { findBlacklistEntry, parseBlacklist } from '../engine/scan.mjs';
 import { canonicalCountryName } from '../engine/providers/_country.mjs';
@@ -139,8 +140,33 @@ function verdictWith(kept, copies) {
 /** By the score they see. A job at their own level, what speaks against a job, what speaks for it and its age only decide between equals, in that order. */
 export const bestFirst = (a, b) => (b.score ?? 0) - (a.score ?? 0) || b.quality.level - a.quality.level || b.quality.order - a.quality.order || b.quality.up - a.quality.up || (a.ageDays ?? 999) - (b.ageDays ?? 999);
 
-/** @param {{ years?: number | null, now?: Date }} person `years`: null when I do not know them, and then no job is a stretch. */
+/** Every file and folder the list is made from. A file in one of the folders is always put in place whole, which changes the time of the folder. */
+const MADE_FROM = ['data/job-reads.jsonl', 'data/job-posts', 'data/pipeline.md', 'data/status-log.tsv', 'data/applications', 'data/research', 'data/blacklist.md', 'data/corrections.json', 'data/companies.json', 'data/might-be-hiring.jsonl', 'data/board-owners.json', 'data/Connections.csv', 'data/contacts.tsv', 'cv.md', 'data/cv-approved.json', 'portals.yml', 'modes/_profile.md'];
+const stampOf = (root) => [...MADE_FROM.map((file) => path.join(root, file)), resolveTrackerPath(root), getProfilePath(root)].map((file) => {
+  const stat = statSync(file, { throwIfNoEntry: false });
+  return `${file} ${stat && `${stat.mtimeMs} ${stat.size}`}`;
+}).join('\n');
+
+/** The lists made since one of those files last changed. */
+let made = { stamp: '', lists: new Map() };
+
+/**
+ * The same list comes back until a file it is made from changes, or the time is in another quarter of an hour, so an age is never old. It is shared: whoever wants a job to be different takes a copy.
+ * @param {{ years?: number | null, now?: Date }} person `years`: null when I do not know them, and then no job is a stretch.
+ */
 export function loadJobs(root = getCallbackRoot(), { years = null, now = new Date() } = {}) {
+  const stamp = stampOf(root); // taken first, so a file that changes while I read it is read again
+  if (made.stamp !== stamp) made = { stamp, lists: new Map() };
+  const { lists } = made;
+  const key = `${years} ${Math.floor(now / 900_000)}`;
+  if (!lists.has(key)) {
+    if (lists.size > 2) lists.delete(lists.keys().next().value);
+    lists.set(key, Object.freeze(makeJobs(root, { years, now }).map(Object.freeze)));
+  }
+  return lists.get(key);
+}
+
+function makeJobs(root, { years, now }) {
   const passed = passedIds(readText(path.join(root, 'data', 'pipeline.md')));
   const entries = [...loadReads(root).values()].filter((entry) => entry.state !== 'dropped');
   const rows = loadTrackerRows(root).rows;

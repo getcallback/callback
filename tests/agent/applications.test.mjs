@@ -121,7 +121,7 @@ test('one saved job with a rating missing waits to be read again, and the rest o
   const fit = { work: 5, skills: 5, place: 5, level: 5, company: 5 };
   const post = (n, over) => JSON.stringify({ id: jobId(`https://a.com/${n}`), url: `https://a.com/${n}`, company: 'Acme Inc.', title: `AI Engineer ${n}`, state: 'read', score: 5, trust: { verdict: 'verified' }, at: '2026-01-02T00:00:00Z', read: { company: 'Acme Inc.', title: `AI Engineer ${n}`, dealbreakers: [], pay_below_floor: true, fit: { ...fit, ...over } } });
   writeFileSync(path.join(root, 'data', 'job-reads.jsonl'), [post(1), post(2, { level: undefined }), post(3, { company: 9 })].join('\n'));
-  const jobs = loadJobs(root).sort((a, b) => a.title.localeCompare(b.title));
+  const jobs = [...loadJobs(root)].sort((a, b) => a.title.localeCompare(b.title));
   assert.deepEqual(jobs.map((job) => [job.state, job.read === null, viewOf(job)]), [['read', false, 'best'], ['unread', true, 'unread'], ['unread', true, 'unread']]);
 });
 

@@ -84,27 +84,68 @@ const REST = `(?:"[^"]*"|'[^']*'|[^"'>])*`;
 // A comment, a declaration, a whole script or stylesheet, or one tag. A "<" that starts none of them is text.
 const MARKUP_RE = new RegExp(
   `<!--.*?(?:--!?>|$)|<[!?][^>]*>|<(script|style)(?=[\\s/>])${REST}>(.*?)(?:</\\1(?=[\\s/>])[^>]*>|$)|<(/?)([a-z][^\\s/>]*)${REST}>`,
-  'gis',
+  'gisy',
 );
+
+/**
+ * For each place in the page, whether a tag whose name goes on there comes to its ">". Worked out once, from the
+ * end: at every "<" of a broken page, MARKUP_RE would read all the rest of it again.
+ * @param {string} html
+ * @returns {Uint8Array}
+ */
+function tagEnds(html) {
+  const inName = new Uint8Array(html.length + 1);
+  const inRest = new Uint8Array(html.length + 1);
+  const quote = { '"': html.length, "'": html.length }; // the next one of each kind
+  for (let i = html.length - 1; i >= 0; i--) {
+    const char = html[i];
+    if (char === '"' || char === "'") {
+      inRest[i] = inRest[quote[char] + 1] ?? 0;
+      quote[char] = i;
+    } else inRest[i] = char === '>' ? 1 : inRest[i + 1];
+    inName[i] = inRest[i] || (/[\s/>]/.test(char) ? 0 : inName[i + 1]);
+  }
+  return inName;
+}
+
+/**
+ * @param {string} html
+ * @returns {Generator<RegExpExecArray>} What MARKUP_RE finds, in order.
+ */
+function* markupOf(html) {
+  const ends = tagEnds(html);
+  const lastEnd = html.lastIndexOf('>');
+  const start = /<(?:(!--)|[!?]|\/?[a-z])/gi;
+  for (let opened; (opened = start.exec(html));) {
+    const [mark, comment] = opened;
+    if (!comment && !(/[a-z]$/i.test(mark) ? ends[start.lastIndex] : opened.index < lastEnd)) continue;
+    MARKUP_RE.lastIndex = opened.index;
+    const found = MARKUP_RE.exec(html);
+    if (!found) continue;
+    start.lastIndex = MARKUP_RE.lastIndex;
+    yield found;
+  }
+}
 const BLOCK_RE = /^(?:br|p|div|li|h[1-6]|section|header|footer|tr|address)$/;
 
 /**
  * The page as an employer's system reads it, without comments and scripts. A block starts a new line in `text`.
  * `body` is the text outside <header> and <footer>.
  * @param {string} html
- * @returns {{text:string, body:string, css:string[], tags:{name:string, close:boolean, source:string, start:number, end:number, inBody:boolean}[]}}
+ * @returns {{text:string, body:string, css:string[], tags:{name:string, close:boolean, source:string, start:number, end:number, inBody:boolean, closedAt?:number}[]}}
  */
 function readPage(html) {
   const page = { text: '', body: '', css: [], tags: [] };
   let cursor = 0;
   let edges = 0; // how many <header> and <footer> are open
+  const open = new Map(); // the tags of each name that wait for their closing one
   const add = (text) => {
     page.text += text;
     if (!edges) page.body += text;
   };
   // Entities are decoded: build-cv-html writes every apostrophe as &#39;.
   const addWords = (to) => add(decodeEntities(html.slice(cursor, to), { bareNumeric: true }).replace(/[\r\n]/g, ' '));
-  for (const match of html.matchAll(MARKUP_RE)) {
+  for (const match of markupOf(html)) {
     const [source, raw, content, slash, rawName] = match;
     addWords(match.index);
     cursor = match.index + source.length;
@@ -114,7 +155,13 @@ function readPage(html) {
     if (edge && !slash) edges++;
     const start = page.text.length;
     add(BLOCK_RE.test(name) ? '\n' : ' ');
-    if (name) page.tags.push({ name, close: Boolean(slash), source, start, end: page.text.length, inBody: !edges });
+    if (name) {
+      const tag = { name, close: Boolean(slash), source, start, end: page.text.length, inBody: !edges };
+      page.tags.push(tag);
+      if (!open.has(name)) open.set(name, []);
+      if (!slash) open.get(name).push(tag);
+      else if (open.get(name).length) open.get(name).pop().closedAt = start;
+    }
     if (edge && slash && edges) edges--;
   }
   addWords(html.length);
@@ -132,14 +179,9 @@ function attribute(tag, name) {
 const hasClass = (tag, name) => attribute(tag, 'class').split(/\s+/).includes(name);
 
 /** The text in the element that a tag opens. A paragraph without its </p> ends with its line. */
-function elementText({ text, tags }, open) {
-  let depth = 0;
-  for (const tag of tags.slice(tags.indexOf(open))) {
-    if (tag.name !== open.name) continue;
-    depth += tag.close ? -1 : 1;
-    if (depth === 0) return collapse(text.slice(open.end, tag.start));
-  }
-  return collapse(text.slice(open.end).split('\n')[0]);
+function elementText({ text }, { end, closedAt }) {
+  const lineEnd = text.indexOf('\n', end);
+  return collapse(text.slice(end, closedAt ?? (lineEnd < 0 ? undefined : lineEnd)));
 }
 
 // A ";" in quotes or in brackets does not end a value. The lookahead leaves out a selector like `a:hover {`.

@@ -24,6 +24,7 @@ function problems({ phone }) {
   const headings = [...document.querySelectorAll("h1, h2, h3, h4")].filter((el) => el.checkVisibility()); // one for a screen reader alone counts too
   const h1 = headings.filter((el) => el.tagName === "H1");
   if (h1.length !== 1) found.push(`${h1.length} main headings`);
+  if (!document.querySelector('meta[name="darkreader-lock"]')) found.push("Dark Reader is not told to leave the page alone, so it changes the icons before React reads them");
   headings.forEach((el, i) => { if (i && el.tagName[1] - headings[i - 1].tagName[1] > 1) found.push(`a level of headings is left out before ${words(el)}`); });
   if (document.documentElement.scrollWidth > innerWidth) found.push(`${document.documentElement.scrollWidth - innerWidth}px too wide`);
   // While a page streams in, React holds the arriving half in a hidden block for a moment.

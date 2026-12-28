@@ -63,6 +63,18 @@ process.on('exit', () => writeSync(2, asked.map((url) => 'asked ' + url + '\\n')
   assert.deepEqual([...new Set(result.stderr.match(/(?<=^asked ).*\/jobs.*$/gm))], ['https://boards-api.greenhouse.io/v1/boards/fictional-employer/jobs']);
 });
 
+test('a sweep asks for the city of a job with a wanted title only', () => {
+  const result = runScan(['--json'], { preloadBody: `const posts = ['Software Engineer', 'Nurse'].map((title, i) => ({ id: i + 1, title, absolute_url: 'https://job-boards.greenhouse.io/fictional-employer/jobs/' + (i + 1), location: { name: 'Hybrid' }, first_published: new Date().toISOString() }));
+globalThis.fetch = async (url) => {
+  requests++;
+  const one = String(url).match(/jobs\\/(\\d)$/);
+  if (one) writeSync(2, 'asked for ' + posts[one[1] - 1].title + '\\n');
+  return Response.json(one ? { ...posts[one[1] - 1], offices: [{ name: 'Oslo', location: 'Oslo, Norway' }] } : { jobs: posts });
+};` });
+  assert.equal(result.status, 0, describeSpawn(result));
+  assert.deepEqual(result.stderr.match(/(?<=^asked for ).*$/gm), ['Software Engineer']);
+});
+
 test('a sweep exits 0 after its requests, without calling process.exit', () => {
   const result = runScan([]);
   assert.equal(result.status, 0, describeSpawn(result));

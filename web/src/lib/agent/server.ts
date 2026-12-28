@@ -1,6 +1,4 @@
 import "server-only";
-import fs from "node:fs";
-import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { cache as oncePerPage } from "react";
 import { callbackRoot, rootScript } from "@/lib/callback";
@@ -39,23 +37,14 @@ type WorkModule = {
   WorkBusyError: new () => Error;
 };
 
-// Every screen starts from this list, so it is only rebuilt when one of its files changes.
-const SOURCES = ["data/job-reads.jsonl", "data/pipeline.md", "data/applications.md", "data/applications", "data/blacklist.md", "data/corrections.json", "data/companies.json", "data/board-owners.json", "data/Connections.csv", "data/contacts.tsv", "cv.md", "data/cv-approved.json", "portals.yml", "config/profile.yml", "modes/_profile.md"];
-let cache: { stamp: string; jobs: AgentJob[] } | null = null;
-
-function stampOf(root: string) {
-  return SOURCES.map((file) => {
-    const stat = fs.statSync(path.join(/* turbopackIgnore: true */ root, file), { throwIfNoEntry: false });
-    return stat ? `${stat.mtimeMs}:${stat.size}` : "none";
-  }).join("|") + new Date().toDateString();
-}
+// Every screen starts from this list. The agent gives the same one back until something in it can be different.
+let cache: { from: LoadedJob[]; jobs: AgentJob[] } | null = null;
 
 export async function readJobs(): Promise<AgentJob[]> {
   const root = callbackRoot();
-  const stamp = stampOf(root);
-  if (cache?.stamp === stamp) return cache.jobs;
   const [{ loadJobs, viewOf }, { yearsOfExperience }] = await Promise.all([agent<JobsModule>("jobs"), agent<PersonModule>("person")]);
-  cache = { stamp, jobs: loadJobs(root, { years: yearsOfExperience(root) }).map((job) => ({ ...typeset(job), view: viewOf(job), home: viewOf({ ...job, passed: false }) })) };
+  const from = loadJobs(root, { years: yearsOfExperience(root) });
+  if (cache?.from !== from) cache = { from, jobs: from.map((job) => ({ ...typeset(job), view: viewOf(job), home: viewOf({ ...job, passed: false }) })) };
   return cache.jobs;
 }
 

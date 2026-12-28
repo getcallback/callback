@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { bannedPhrase, borrowedNumber, droppedCredit, employerLinks, foreignName, guessedPronoun, hidePay, inventedLink, inventedMotive, inventedNumber, inventedQuote, leakedPay, ledNobody, newNames, overclaims, plainPauses, problems, repeatedRun, sameCount, toCheck, unknownName } from '../../agent/grounding.mjs';
+import { bannedPhrase, borrowedNumber, droppedCredit, employerLinks, foreignName, guessedPronoun, hidePay, inventedLink, inventedMotive, inventedNumber, inventedQuote, leakedPay, ledNobody, newNames, overclaims, plainPauses, problems, repeatedRun, sameCount, sentences, toCheck, unknownName } from '../../agent/grounding.mjs';
 import { unknownSource } from '../../agent/pitch.mjs';
 import { aboveGoal, privatePay, underMinimum } from '../../agent/person.mjs';
 
@@ -255,4 +255,11 @@ test('a letter that takes alone what their history shares is found, and the same
     'I built the ticket router in three weeks.', 'I built it in three weeks.', 'I wrote the matcher, and the support team merged the 3,100 duplicates it found.', 'At the Open Transit Challenge I planned bus routes. I reached 84% on-time trips in winter.',
     'I have never led a team.', 'I reported to Ana, who managed a team of engineers.', 'We moved the billing system to Go.', 'You moved the billing system to Go.', 'I want to move your billing system to Go.', 'I did not move the billing system to Go.',
   ]) assert.deepEqual(overclaims(said, own), [], said);
+});
+
+test('a sentence goes on after a short form, and a real end is still one', () => {
+  const whole = ['It arrived 71% on time vs. 64% before.', 'We used queues, e.g. Kafka, i.e. a log.', 'I ran Kafka, Spark, etc. on three clusters.', 'It took approx. 40 ms, incl. Redis.', 'I built it with Dr. Rao, Mr. Iyer, Ms. Das, Mrs. Bose and Prof. Sen.', 'It was No. 1 in the store.', 'I joined Acme Inc. in 2021 and Birch Pvt. Ltd. after it.', 'At Fernway Co. 40 people used it.', 'It was built by J. Smith and John F. Kennedy.', 'We meet at 5 p.m. on Monday.'];
+  const ends = ['I ran Kafka, Spark, etc.', 'Did it break?', 'No.', 'I left Acme Inc.', 'The tax was incl.', 'I wrote it in C.', 'It ran in R.', 'That was plan B.', 'Then we sold two TVs.', 'I have an MS.', 'It held!'];
+  for (const list of [whole, ends]) assert.deepEqual(sentences(list.join(' ')), list);
+  assert.deepEqual(sentences('71% on time vs.\n64% before'), ['71% on time vs.', '64% before']);
 });
