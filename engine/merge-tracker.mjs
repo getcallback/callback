@@ -1,16 +1,12 @@
 #!/usr/bin/env node
 /**
- * merge-tracker.mjs — Merge batch tracker additions into applications.md
+ * merge-tracker.mjs: merge the pending additions into applications.md.
  *
- * An addition is a first row of column LABELS, then one data row, separated by
- * tabs or written as Markdown table rows. Column order is irrelevant: fields
- * resolve by name through the same alias table as the tracker itself.
- *
- * Dedup: company normalized + role fuzzy match + report number match
- * A duplicate is updated in place by a re-evaluation, higher or lower score.
- * An addition the row already holds, or one older than the row's evaluation,
- * leaves the row's score, date and report as they are.
- * Validates status against states.yml (rejects non-canonical, logs warning)
+ * An addition is a row of column labels, then one data row, separated by tabs or
+ * written as Markdown table rows. Fields resolve by label, so their order is free.
+ * A duplicate is updated in place, whether its new score is higher or lower. An
+ * addition the row already holds, or one older than the row's evaluation, leaves
+ * the row's score, date and report as they are.
  *
  * Run: node engine/merge-tracker.mjs [--dry-run]
  */
@@ -24,12 +20,8 @@ import { renameSyncWithRetry } from './lib/rename-retry.mjs';
 import { roleFuzzyMatch, senioritiesAgree } from './role-matcher.mjs';
 import { parsePdfIndex, livePdfIndex, normNum } from './find.mjs';
 import { LEGACY_COLMAP, TSV_REQUIRED_FIELDS, detectColumns, isHeaderRow, isUnsetUrlCell, looksLikeTsvHeaderRow, resolveTsvColumns, looksLikeScoreCell, parseScore, normalizeVia, SEPARATOR_ROW_RE, extractReqNumber, REQ_NUMBER_RE, extractCellUrl, parseMarkdownLinks, soleMarkdownLink, unwrapReportUrlToken, extractTrackerReportLinks, NEW_TRACKER_CONTENT, parseTrackerRow, splitTrackerCells, trackerRowCells, trackerRowSeparator } from './tracker-parse.mjs';
-// The ATS vendor table shared with analyze-patterns.mjs and the scanners, so
-// the URL cell's label and the per-vendor analysis name a board identically.
 import { atsVendorOf } from './ats-vendor.mjs';
 import { resolveTrackerPath, resolveWorkspaceRoot, resolvePdfIndexPath, trackerLockDirFor, acquireTrackerLock, writeFileAtomic, backupFileAtomically, normalizeCompany, companiesMatchIgnoringCorporateForm, cell, loadCanonicalStates, findDeadReportLink, trackerLinkDirsFor, reportLinkPath, containedReportFile, reportUrlToken, resolveCanonicalStateId, stripStatusDecoration, unclearRow } from './tracker-utils.mjs';
-// Canonical posting-URL key and URL comparison, shared with the other tracker
-// scripts and scan.mjs so the definitions cannot drift apart.
 import { normalizeUrl, isLossyPostingKey, isAggregatorUrl, aggregatorDomain, aggregatorPostingId, postingUrlRelation } from './url-key.mjs';
 import { linkedInCanonicalKey } from './lib/linkedin-url.mjs';
 import { validateFlags } from './lib/cli-flags.mjs';
@@ -41,18 +33,8 @@ import { titleKey } from '../agent/same-job.mjs';
 import { occupiedTrackerNumbersFromLedgers } from './reserve-report-num.mjs';
 
 /**
- * The line index a new tracker row is inserted at.
- *
- * Directly after the separator that belongs to the TRACKER header, not after the
- * first separator in the file. `applications.md` is a user-authored document, so
- * a preamble table above the applications table is legitimate, and inserting at
- * the first separator put the new row above that table's header, where no reader
- * parses it, while the run still printed "➕ Add #N" and archived the TSV.
- *
- * The index is the line AFTER the separator, because the caller inserts with
- * `splice(index, 0, ...)`, which places the row before `index`: returning the
- * separator's own index would splice the row between the header and the `|---|`
- * line and malform the table.
+ * The index a new row goes in at: right after the separator of the TRACKER header. The person
+ * can have another table above it, and a row put there is never read.
  *
  * @param {string[]} lines - applications.md split into lines.
  * @returns {number} Insert index, or -1 when there is no readable tracker table.
@@ -70,14 +52,8 @@ Options:
   -h, --help       Show this help and exit`;
 const MERGE_TRACKER_KNOWN_FLAGS = ['--dry-run', '--help', '-h'];
 
-// applications.md is gitignored. A rewrite that changes bytes keeps the
-// previous file beside it, so a bad merge can be put back. An unchanged
-// rewrite leaves any existing backup where it is.
-// Callers rebuild the file from lines split on '\n' and join with '\n'. On a
-// file that uses CRLF the rewritten rows lose their CR and the file ends up
-// mixed, so a row the old file did not hold takes the file's own ending: CRLF
-// when CRLF lines are at least as many as bare-LF lines. A line the old file
-// already held keeps its bytes, and a file with no CRLF is returned unchanged.
+// Callers join lines with '\n', which would leave a CRLF file mixed. A row the old file did not
+// hold takes the file's own ending; a line it held keeps its bytes.
 function matchTrackerEol(file, nextText) {
   if (!existsSync(file)) return nextText;
   const prev = readFileSync(file, 'utf-8');
@@ -86,22 +62,15 @@ function matchTrackerEol(file, nextText) {
   const crlf = prevLines.filter(l => l.endsWith('\r')).length;
   const lf = prevLines.length - 1 - crlf;
   if (crlf < lf) return nextText;
-  // A last row with no line break is unterminated: once a row follows it, it
-  // is an interior row and needs its CR like the rest.
+  // A last row with no line break needs its CR once a row follows it.
   const had = new Set(prev.endsWith('\n') ? prevLines : prevLines.slice(0, -1));
   const lines = nextText.split('\n');
   return lines.map((l, i) => (i === lines.length - 1 || had.has(l) ? l : `${l.replace(/\r$/, '')}\r`)).join('\n');
 }
 
-// set-status, followup-cadence and reserve-report-num read an
-// indented row, or a row whose cells are tab-separated inside the outer pipes,
-// as a live application. Every pass in this file reads a row only when the line
-// starts with `|` and splits on `|`, so such a row was invisible here: a
-// re-evaluation of it was added as a second row, and the sort stopped at it. Rewrite those rows as plain pipe rows before any pass runs, so the
-// merge sees them and anything it writes back is in the canonical shape. The
-// header and separator rows get the same treatment, so later passes, which
-// detect columns without the legacy options, still find a custom header. Rows
-// that are already plain are returned untouched, byte for byte.
+// set-status, followup-cadence and reserve-report-num also read an indented row, or one with tabs
+// between its cells. Every pass here needs plain pipe rows, so these are rewritten first, header
+// and separator too: unseen, such a row would get a second one at its next evaluation.
 function canonicalizeLegacyTrackerRows(lines) {
   const options = { allowTabs: true, allowIndentation: true };
   const colmap = detectColumns(lines, options) || LEGACY_COLMAP;
@@ -114,8 +83,7 @@ function canonicalizeLegacyTrackerRows(lines) {
     const closed = row.trimEnd().endsWith('|');
     const cells = splitTrackerCells(row).map(c => c.trim());
     const inner = cells.slice(1, closed ? -1 : undefined);
-    // Only the separator under a tracker header: an indented separator of some
-    // other table stays as it is, so the sort still finds the tracker's own.
+    // Only the separator under a tracker header: the one of another table stays as it is.
     const isSeparator = row.startsWith('|') && inner.length > 0 && inner.every(c => /^:?-+:?$/.test(c))
       && isHeader(lines[i - 1]);
     if (!parseTrackerRow(body, colmap, options) && !detectColumns([body], options) && !isSeparator) return line;
@@ -123,6 +91,7 @@ function canonicalizeLegacyTrackerRows(lines) {
   });
 }
 
+// applications.md is not in git: the file as it was stays beside it, so a bad merge can be put back.
 function writeTrackerReplacing(file, nextText) {
   let backedUp = false;
   nextText = matchTrackerEol(file, nextText);
@@ -160,53 +129,24 @@ function putBackUnlessNewer(from, to) {
   }
 }
 
-/**
- * Pause the async merge flow for a fixed number of milliseconds.
- *
- * Used by the regression test hook (`CALLBACK_MERGE_HOLD_MS`), which
- * deliberately holds the first merge after it reads `applications.md` so a
- * second merge can try to enter the same critical section. (The lock retry
- * loop's own sleep lives in tracker-utils.mjs with the lock.)
- *
- * @param {number} ms - Milliseconds to wait before resolving.
- * @returns {Promise<void>} Resolves after the requested delay.
- */
-// A Date cell the update path can order: the tracker writes YYYY-MM-DD.
+// A Date cell that the update path can put in order.
 const ISO_DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 
-// The end of the marker mergeNotes() writes in front of an addition's notes:
-// `Re-eval {date} ({old}→{new})`, with the downgrade's superseded-report clause
-// when there is one, then `: `. The date is the addition's Date cell as it
-// arrived, which need not be ISO, so any text without parentheses or a
-// semicolon is accepted there; the `(old→new)` score clause is what makes it a
-// marker.
+// The end of the marker mergeNotes() puts before an addition's notes: `Re-eval {date} ({old}→{new})`,
+// a superseded report if any, then `: `. The date is the addition's own cell, so it need not be ISO.
 const REEVAL_MARKER_END_RE = /Re-eval\s[^();]*\([^()→]*→[^()]*\)(?: — Superseded report \[\d+\] \(was [^)]*\))?:\s+$/;
 
+/**
+ * @param {number} ms
+ * @returns {Promise<void>}
+ */
 function sleep(ms) {
   return new Promise(resolve => setTimeout(resolve, ms));
 }
 
-// ── URL cell rendering ─────────────────────────────────────────────
-//
-// Pure helpers: none reads the tracker layout, so they live at module level
-// and mergeTracker's buildRow calls them.
-
 /**
- * The display label for a posting URL: the ATS vendor when the host is a
- * multi-tenant board, otherwise the hostname minus `www.`.
- *
- * Delegates to ats-vendor.mjs, the vendor table analyze-patterns.mjs and the
- * scanners already share, so a board carries the same name in the tracker as
- * in the per-vendor advance-rate analysis. On a vendor board the host carries
- * no employer information (every posting lives under `jobs.ashbyhq.com`), so
- * the shorter vendor id loses nothing — the Company column already says whose
- * posting it is. On a company-hosted careers page the host IS the informative
- * part (`careers.snowflake.com`). A board the table does not know degrades to
- * its hostname, which is never wrong, only longer — and nothing downstream reads
- * the label: every consumer reads the href (extractCellUrl).
- *
- * Labels are DERIVED, never free text: a host and a vendor id contain no `|`,
- * `[` or `]`, so a label can never shift a column or break the link syntax.
+ * The label of a posting link: the job board's name, else the host. It is derived, never free
+ * text, so it holds no `|`, `[` or `]` that could shift a column.
  *
  * @param {string} href - An http(s) posting URL.
  * @returns {string} Label text, or '' when href is not a usable URL.
@@ -221,27 +161,8 @@ function isLinkedUrlCell(value) {
 }
 
 /**
- * Serialize a posting URL for a markdown link destination, WITHOUT changing the
- * key it produces.
- *
- * Whitespace is the hazard addressed here. A markdown destination ends at the
- * first space, so an unencoded one truncates the href on read-back — and a
- * truncated href still parses, which makes it a WRONG key rather than an
- * absent one. For most whitespace, percent-encoding is key-neutral: `new URL()`
- * encodes a space, vertical tab, form feed or Unicode space to the same bytes.
- * NOT a tab: the URL parser STRIPS ASCII tab rather than encoding it, so
- * `a\tb` keys as `ab` while `a%09b` keys as `a%09b`. That is why formatUrlCell
- * verifies the round trip instead of trusting this function — see there.
- *
- * Nothing else may be rewritten. `%7C` and a literal `|` normalize alike in the
- * query but NOT in the path, and `%28`/`%29` never normalize to `(`/`)` at all,
- * so encoding any of those would silently re-key the row. Backslash-escaping
- * them is not taken either: escapes make the stored bytes differ from the
- * href, so every reader — tracker-parse.mjs, the Go dashboard's port of it,
- * and any markdown tool a user points at the file — must undo them
- * identically to recover the key. A bare cell needs no undoing.
- * A href carrying those characters is written BARE instead — see
- * isLinkableDestination.
+ * Encode whitespace, and nothing else. A Markdown link ends at the first space, and the shorter
+ * URL read back would be a wrong key. Encoding `|` or `(` would change the key as well.
  *
  * @param {string} href
  * @returns {string} The same URL, safe to sit between `](` and `)`.
@@ -251,22 +172,8 @@ function urlForCellDestination(href) {
 }
 
 /**
- * Whether a href survives a markdown link destination byte for byte.
- *
- * Both readers find the destination's end by matching parentheses, so an
- * UNMATCHED one silently changes what comes back:
- *
- *   https://x.com/a)b  →  [x.com](https://x.com/a)b)  →  reads https://x.com/a
- *   https://x.com/a(b  →  [x.com](https://x.com/a(b)  →  reads nothing at all
- *
- * The first is the dangerous one — a shorter, still-parseable key for a broader
- * path — and the second drops the row to fuzzy matching. BALANCED parens are
- * fine and stay linked; Workday-style slugs carry them routinely.
- *
- * A backslash is excluded for a different reason: both readers undo the
- * escapes `\(`, `\)`, `\\`, `\<`, `\>` inside a destination, so a href that
- * genuinely contains one of those sequences would come back altered — a
- * changed key. Excluding every backslash is the simple superset of that.
+ * Whether a URL comes back unchanged from a Markdown link. An unmatched parenthesis cuts it short
+ * (`https://x.com/a)b` is read as `https://x.com/a`), and readers undo backslash escapes.
  *
  * @param {string} href
  * @returns {boolean}
@@ -282,127 +189,66 @@ function isLinkableDestination(href) {
 }
 
 /**
- * The `local:jds/…` reference a pasted job description's report leaves in
- * Notes (`; JD: local:jds/{file}.md`),
- * or null when there is none.
+ * The `local:jds/…` reference that the report of a pasted job description leaves in Notes, or null.
  *
  * @param {string} notes
  * @returns {string|null}
  */
 function jdReferenceNote(notes) {
-  // The name ends in .md or .txt. A period after it is mergeNotes() closing the
-  // clause (`JD: local:jds/a.md. Re-eval …`), not part of the name.
+  // A period after the name is mergeNotes() closing the clause, not part of the name.
   const m = String(notes ?? '').match(/(?:^|[;\s])JD:\s*(local:jds\/[^\s;|]+?\.(?:md|txt))(?=\.?(?:[\s;|]|$))/);
   return m ? m[1] : null;
 }
 
 /**
- * Render the tracker's URL cell.
- *
- * merge-tracker is the ONLY writer of this form. The TSV additions it reads
- * keep carrying a raw URL in their `url` field, and the first-party web writes
- * those TSVs — so the link stops at the tracker file and the TSV contract is
- * unchanged.
- *
- * The href is never altered, only wrapped: it is the dedup key, and a writer
- * that rewrote it would re-key the table.
- *
- * A URL containing a literal `|` is written BARE, through the same cell()
- * sanitization every other column uses, and is not linked. A pipe cannot live
- * in this table under any spelling — readers split rows on it, and `\|` splits
- * too (see tracker-utils.mjs cell()) — so cell() rewrites it to ` / ` and the
- * key is lost either way. That loss predates this change and is not made worse
- * here; putting the rewritten value in a link destination WOULD make it worse,
- * because the reader then truncates at the injected space and produces a
- * shorter, still-parseable key for a different posting scope.
+ * Render the tracker's URL cell as a link. The URL is the key for duplicates, so it is wrapped,
+ * never changed: one that a link or the table cannot hold is written bare.
  *
  * @param {*} raw - The row's URL value (an href, a bare URL, or a whole cell).
- * @param {string} [previousCell] - The cell being rebuilt, when there is one.
- *   A rebuild that does not change the posting keeps its cell verbatim, so a
- *   label a user hand-wrote survives PDF sync and re-evaluation.
+ * @param {string} [previousCell] - The cell being rebuilt. The same posting keeps it, with a label the person wrote.
  * @returns {string} The cell text to write.
  */
 function formatUrlCell(raw, previousCell = '') {
-  // Read the value BEFORE cell() sanitization: cell() rewrites `|` to ` / `,
-  // and a link destination built from that is truncated on read-back. The
-  // sanitized form is still what gets WRITTEN on every path that does not
-  // produce a link.
+  // The URL is read from the raw value: cell() turns `|` into ` / `, and a link made from that is
+  // cut at the space.
   const rawValue = String(raw ?? '').replace(/[\r\n]+/g, ' ').trim();
   const value = cell(rawValue);
   if (!value) return '';
   const href = extractCellUrl(rawValue);
 
-  // Anything that is not a usable posting URL — empty, `N/A`, `—`, a
-  // `local:jds/…` reference — is written verbatim. normalizeUrl() already reads
-  // all of these as "no key"; wrapping one in link syntax would only hide that.
+  // Not a posting URL (empty, `N/A`, `—`, `local:jds/…`): written as it is.
   if (!normalizeUrl(href)) return value;
 
-  // The pipe rule comes BEFORE the already-linked passthrough, not after it.
-  // An incoming value can arrive already linked — a headed TSV whose `url`
-  // column carries `[Jobs](https://…?team=eng|ml)` — and `value` is that cell
-  // with cell() having rewritten the pipe INSIDE the destination. Returning it
-  // would write malformed markdown whose href truncates at the injected space,
-  // which is the exact failure the pipe rule exists to prevent. cell(href)
-  // instead, so a pipe-bearing URL lands as a bare cell whichever form it
-  // arrived in. The label is lost with it; there is no cell that can hold both.
+  // Before the check for a link below: a value that arrives as a link can hold a `|` too.
   if (href.includes('|')) return cell(href);
 
-  // Same rule, different container: a href that cannot survive a markdown
-  // destination unchanged is written bare rather than linked. Bare costs only
-  // the readability this change is for; a lossy link costs the key.
   if (!isLinkableDestination(href)) return cell(href);
 
-  // An incoming value that is already a link keeps its label: a hand-written
-  // one survives every rebuild.
+  // A value that is already a link keeps its label.
   if (isLinkedUrlCell(value)) return value;
 
   const destination = urlForCellDestination(href);
   const previous = String(previousCell ?? '').trim();
-  // Compare NORMALIZED identities, not literal strings. Pass 0 matches a
-  // re-evaluation on the normalized key, so the incoming URL routinely differs
-  // from the stored one by a tracking param, a trailing slash, http-vs-https or
-  // host case — the same posting by the tracker's own definition. A literal
-  // comparison called that a new posting and discarded the user's label, and
-  // churned the stored href between equivalent spellings for no reason.
+  // Normalized URLs are compared: a tracking parameter or a trailing slash is not another posting,
+  // so the person's label stays.
   if (previous && isLinkedUrlCell(previous)
       && normalizeUrl(extractCellUrl(previous)) === normalizeUrl(href)) return previous;
 
   const label = trackerUrlLabel(href);
   const rendered = label ? `[${label}](${destination})` : destination;
-  // Post-condition, not reasoning. Every rule above argues that the rendered
-  // cell reads back to the same key, and one of those arguments was wrong: a
-  // tab is stripped by URL parsing, not encoded, so `%09` silently re-keyed the
-  // row. Read the cell back through the real extractor and
-  // require the identical normalized key; anything that fails is written bare,
-  // which reads back verbatim. This holds for cases nobody has thought of yet.
+  // Read the cell back to be sure of the key: the URL parser drops a tab, for one, but keeps `%09`.
   if (normalizeUrl(extractCellUrl(rendered)) !== normalizeUrl(href)) return cell(href);
   return rendered;
 }
 
 /**
- * Merge pending tracker additions into one tracker, against the paths given —
- * never against ones read from the environment.
- *
- * Every path used to be a module-scope constant read from `process.env`, which
- * is the right shape for one CLI invocation and the wrong one for anything that
- * imports the module: Node caches an ES module after its first import, so a
- * second caller in the same process silently got the first caller's paths. It also meant the only way to exercise a
- * merge was a fresh node process per case, which is most of what made
- * tracker-columns-tests 75 cold starts. The CLI branch at the bottom of
- * this file is now the one place that reads the environment; it resolves these
- * options and calls this function.
- *
- * Output goes to `logger` (any object with log/warn/error), so a caller can
- * capture exactly what the CLI would have printed.
+ * Merge the pending additions into one tracker. The paths come from the options, never from the
+ * environment: Node caches a module, so a second caller would get the first caller's paths.
  *
  * @param {object} options
  * @param {string} options.appsFile - Tracker to merge into (canonical path, see resolveTrackerPath).
  * @param {string} [options.dataRoot] - Data root; defaults to the tracker's workspace root.
- * @param {string[]} [options.trackerLinkDirs] - Directories the missing-report
- *   check resolves report links from; defaults to the tracker's own directory.
- *   The CLI passes trackerLinkDirsFor(), which adds a symlinked tracker's own
- *   folder; when the merge creates the tracker, it passes the new
- *   tracker's folder, both as written and with symlinks resolved.
+ * @param {string[]} [options.trackerLinkDirs] - Folders the missing-report check resolves links from; defaults to the tracker's own.
  * @param {string} [options.additionsDir] - Pending TSVs; defaults to `<dataRoot>/batch/tracker-additions`.
  * @param {string} [options.pdfIndexFile] - PDF manifest; defaults to `<workspace>/data/pdf-index.tsv`.
  * @param {string} [options.lockDir] - Tracker lock directory; defaults to trackerLockDirFor(appsFile).
@@ -416,8 +262,7 @@ function formatUrlCell(raw, previousCell = '') {
 export async function mergeTracker(options = {}) {
   const { appsFile, flags = {}, logger = globalThis.console } = options;
   if (!appsFile) throw new TypeError('mergeTracker: options.appsFile is required');
-  // Shadows the global for the rest of this function, so every message below
-  // — including the helpers' — reaches the caller's logger unchanged.
+  // Shadows the global, so every message below reaches the caller's logger.
   const console = logger;
 
   const APPS_FILE = appsFile;
@@ -432,38 +277,27 @@ export async function mergeTracker(options = {}) {
 
   const TRACKER_LOCK_DIR = options.lockDir ?? trackerLockDirFor(APPS_FILE);
 
-  // The reports/ dir sits at the repo root, which is the tracker's parent in the
-  // data/ layout (data/applications.md) and the tracker's own dir at root layout.
-  // Shared with sync-pdf-flags.mjs so the two agree on where a workspace's
-  // siblings live — they disagreed before this was fixed.
+  // reports/ sits beside data/, or beside the tracker when that is at the root.
   const REPORTS_ROOT = resolveWorkspaceRoot(APPS_FILE);
   const PDF_INDEX_FILE = options.pdfIndexFile ?? join(REPORTS_ROOT, 'data', 'pdf-index.tsv');
 
   /**
-   * Normalize report links before writing them into the tracker file.
-   *
-   * TSV additions use root-relative report links so they are easy for agents to
-   * generate. The tracker may live either at `data/applications.md` or at the
-   * repository root, so this wrapper binds the correct tracker and reports
-   * directories before delegating to the shared link normalizer.
+   * An addition links its report from the root, the tracker from its own folder.
    *
    * @param {string} reportField - Raw report cell from a TSV addition.
    * @returns {string} Markdown report link relative to the tracker file.
    */
   const normalizeReportLink = (reportField) => normalizeLink(reportField, TRACKER_DIR, REPORTS_ROOT);
 
-  // Ensure required directories exist (fresh setup)
   mkdirSync(join(DATA_ROOT, 'data'), { recursive: true });
   mkdirSync(ADDITIONS_DIR, { recursive: true });
-  // Canonical states — loaded from templates/states.yml, the single source of truth.
-  // Adding a state or alias there is all that is needed; no code change required here.
+  // A new state or alias needs a line in templates/states.yml, no code.
   const _CODE_ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
   const _STATES_FILE = existsSync(join(_CODE_ROOT, 'templates/states.yml'))
     ? join(_CODE_ROOT, 'templates/states.yml')
     : join(_CODE_ROOT, 'states.yml');
-  // A missing or unreadable states file is a broken install, not a reason to abort
-  // the merge on a raw ENOENT. Say so once, then merge each status as written.
-  // When the state list did load, an unknown status is refused, not stored as Evaluated.
+  // Without the list (a broken install) each status is merged as written. With it, an unknown status
+  // is refused, never stored as Evaluated.
   let _canonicalStates = [];
   try {
     _canonicalStates = loadCanonicalStates(_STATES_FILE);
@@ -473,13 +307,11 @@ export async function mergeTracker(options = {}) {
   const _aliasMap = Object.fromEntries(
     _canonicalStates.flatMap(s => s.aliases.map(a => [a.toLowerCase(), s.label]))
   );
-  // Applied and everything after it in the funnel. Rejected, Discarded, and
-  // SKIP are not in this set: this guard is about a posting already submitted.
+  // Applied and everything after it in the funnel.
   const SUBMITTED_STATUS_IDS = new Set(['applied', 'responded', 'assessment', 'interview', 'offer', 'hired']);
   const submittedStatus = (status) => {
-    // No states file: resolveCanonicalStateId cannot name an id, so every
-    // status would look unsubmitted and an Applied row could be retargeted.
-    // These English labels are still readable on the row. Aliases need the file.
+    // Without the list there are no ids, and an Applied row could be pointed at another posting.
+    // These English labels can still be read.
     if (!_canonicalStates.length) {
       return SUBMITTED_STATUS_IDS.has(stripStatusDecoration(status).toLowerCase());
     }
@@ -488,39 +320,27 @@ export async function mergeTracker(options = {}) {
   };
 
   /**
-   * Convert raw addition status text into one canonical tracker state.
-   *
-   * Batch workers and older tracker additions may emit Spanish labels, bold
-   * Markdown, legacy date suffixes, or repost markers. The merge script normalizes
-   * all of those variants here so applications.md keeps the states defined by
-   * templates/states.yml.
+   * The tracker state for an addition's status text, without bold and a trailing date.
    *
    * @param {string} status - Raw status string from a TSV or pipe-delimited row.
-   * @returns {string|null} Canonical tracker status, or null when the list is
-   *   loaded and this text is not on it. Callers leave that addition pending.
+   * @returns {string|null} Null when the list is loaded and this text is not on it: the addition stays pending.
    */
   function validateStatus(status) {
     const clean = status.replace(/\*\*/g, '').replace(/\s+\d{4}-\d{2}-\d{2}.*$/, '').trim();
     const lower = clean.toLowerCase();
 
-    // Label match (case-insensitive)
     for (const s of _canonicalStates) {
       if (s.label.toLowerCase() === lower) return s.label;
     }
 
-    // Alias match
     if (_aliasMap[lower]) return _aliasMap[lower];
 
-    // DUPLICADO/Repost → Discarded
     if (/^(duplicado|dup|repost(?:ed)?(?![\p{L}\p{M}\p{N}_]))/iu.test(lower)) return 'Discarded';
 
-    // No states loaded (see above): keep the row's own status rather than record
-    // an "Evaluated" it never claimed.
+    // No list: keep the row's own status, not an "Evaluated" it never claimed.
     if (!_canonicalStates.length && clean) return clean;
 
-    // A dash is the Discarded sentinel. states.yml does not list it, and it is
-    // also the empty score. An unknown word such as "Phone screen" still
-    // stays pending.
+    // A dash stands for Discarded, and states.yml does not list it.
     if (clean === '—' || clean === '–' || clean === '-') return 'Discarded';
 
     return null;
@@ -531,23 +351,9 @@ export async function mergeTracker(options = {}) {
     return null;
   }
 
-  // normalizeVia (Unicode-aware Via/agency key) lives in
-  // tracker-parse.mjs so merge-tracker and analyze-patterns share ONE normalizer
-  // and agency identity cannot drift between scripts. (normalizeCompany lives in
-  // tracker-utils.mjs so every tracker writer shares one company key.)
-
   /**
-   * Extract the bracketed report number from a Markdown report link.
-   *
-   * Report-number equality is an exact duplicate signal, but only after company
-   * equality is confirmed by the caller. This helper reads links such as
-   * `[123](../reports/123-company-role-date.md)` and returns the numeric id.
-   *
-   * Layouts whose header has no dedicated Report column (e.g. a customized
-   * `… | Materials | Apply Link | Follow-up | Notes` shape) embed the link in
-   * Notes prose instead (see buildRow), so the Notes cell is scanned as a
-   * fallback — scoped to links that point into reports/ so a job-posting URL in
-   * the same prose cannot match.
+   * The number in a Markdown report link. A tracker without a Report column has the link in Notes,
+   * so those are read next, only for links into reports/: a posting URL there must not match.
    *
    * @param {string} reportStr - Raw report cell from applications.md or TSV input.
    * @param {string} [notesStr] - Notes cell, scanned when the report cell has none.
@@ -564,15 +370,9 @@ export async function mergeTracker(options = {}) {
   }
 
   /**
-   * The absolute path a report cell's link names under REPORTS_ROOT, without
-   * touching the filesystem: null when there is no link or the spelling escapes
-   * REPORTS_ROOT.
-   *
-   * Deliberately the lexical half (reportLinkPath), not containedReportTarget():
-   * every use here compares two cells by path and reads neither file, and this
-   * runs once per tracker row per addition, under the lock. The canonical guard
-   * is not dropped, it lives where a report is actually read —
-   * resolveReportPath() below.
+   * The path a report cell's link names, or null without a link or outside REPORTS_ROOT. It does not
+   * look at the disk, because it runs for every row and every addition, under the lock. Where a
+   * report is read, resolveReportPath() is the guard.
    *
    * @param {string} reportField - Report cell, e.g. `[42](reports/042-acme.md)`.
    * @returns {string|null}
@@ -582,11 +382,8 @@ export async function mergeTracker(options = {}) {
   }
 
   /**
-   * Resolve a report cell to the absolute path of the report file it links to,
-   * or null when the link is missing, escapes REPORTS_ROOT, or the file does not
-   * exist. Factored out of resolveReportUrl() so the merge loop's dedup tiers
-   * can compare two report cells for literal same-file identity
-   * without also needing to read and parse the file's `**URL:**` header.
+   * The report file a cell links to, or null when there is no link, it leaves REPORTS_ROOT, or the
+   * file is not there.
    *
    * @param {string} reportField - Report cell, e.g. `[42](reports/042-acme.md)`.
    * @returns {string|null} The resolved absolute path, or null.
@@ -596,9 +393,8 @@ export async function mergeTracker(options = {}) {
   }
 
   /**
-   * The posting URL a row's linked report names (`**URL:**` header), or ''. The
-   * documented TSV has nine columns with the URL optional, so a row added
-   * through the normal batch flow gets its dedup key from here.
+   * The posting URL the linked report names (`**URL:**`), or ''. An addition need not carry a URL,
+   * so many rows get their key for duplicates from here.
    *
    * @param {string} reportField - Report cell, e.g. `[42](reports/042-acme.md)`.
    * @returns {string}
@@ -606,23 +402,14 @@ export async function mergeTracker(options = {}) {
   function resolveReportUrl(reportField) {
     const reportPath = resolveReportPath(reportField);
     if (!reportPath) return '';
-    // See reportUrlToken() for the `**URL:**` reader. Then
-    // require a real http(s) URL. `**URL:** N/A` is legitimate for
-    // recruiter-sourced roles, and normalizeUrl deliberately yields no key for
-    // it — writing the placeholder into the column would hand every such row
-    // the same key.
+    // `**URL:** N/A` is allowed, and stored as a URL it would give all such rows the same key.
     const raw = reportUrlToken(reportPath);
     return normalizeUrl(raw) ? raw : '';
   }
 
   /**
-   * The work location the linked report records in its Machine Summary
-   * (`posting_location`, the JD's own words), or '' when there is no report,
-   * no summary, or the value is null (remote, or no location stated).
-   *
-   * Evaluations write this field but not the TSV `location` field, so without
-   * this read a new row never carries its city, and the dashboard's LOCATION
-   * column shows only the work mode.
+   * The place in the linked report's Machine Summary (`posting_location`), or ''. Evaluations write
+   * it there and not in the addition.
    *
    * @param {string} reportField - Report cell, e.g. `[42](reports/042-acme.md)`.
    * @returns {string}
@@ -630,19 +417,14 @@ export async function mergeTracker(options = {}) {
   function reportPostingLocation(reportField) {
     const reportPath = resolveReportPath(reportField);
     if (!reportPath) return '';
-    // A missing or malformed optional summary does not stop the tracker merge.
+    // A missing or malformed summary does not stop the merge.
     const location = loadMachineSummary(readFileSync(reportPath, 'utf-8'))?.posting_location;
     return typeof location === 'string' ? location.trim() : '';
   }
 
-  // A row's posting URL for the URL guards: its URL cell, else the URL its
-  // report names, the same key an addition gets from its own report. The
-  // default nine-column tracker has no URL cell, so without the report the
-  // guards never see two same-titled postings as distinct. Each report is read
-  // once per run: Pass 0 reads it for every row without a URL, the guards only
-  // for rows that already match on company and title. A placeholder
-  // cell is no URL: returned as one, it hid the report, so a guard saw "unknown"
-  // and another requisition with the same title folded into this row.
+  // A row's posting URL: its cell, else the one its report names. Many trackers have no URL column,
+  // and without a URL two postings with the same title look like one. A placeholder cell counts as
+  // no URL. Each report is read once.
   const reportUrls = new Map();
   function postingUrl(app) {
     if (!isUnsetUrlCell(app.url)) return app.url;
@@ -651,10 +433,9 @@ export async function mergeTracker(options = {}) {
     return reportUrls.get(reportField);
   }
 
-  // An explicitly declared employer posting in the report's top metadata is
-  // negative evidence only. An aggregator URL is not a verified alias for it,
-  // but a different requisition on that SAME ATS board must not overwrite it
-  // merely because the company and title match. Never scan JD prose for links.
+  // The employer's own posting, as the top of the report declares it, can only keep two rows apart:
+  // another requisition on the same job board must not overwrite this one. Links in the text of the
+  // job post are never read.
   const declaredEmployerUrls = new Map();
   let resolvePostingApi = null;
   let workdayPostingKey = null;
@@ -667,15 +448,13 @@ export async function mergeTracker(options = {}) {
     return direct && !PLACEHOLDER_CELL.test(direct) ? direct : markedNotesReportField(app.notes);
   }
   function markedNotesReportField(notesCell) {
-    // With no Report column buildRow appends "Report: <link>." to Notes.
-    // Prefer that last valid marked reference over older examples/history.
+    // Without a Report column buildRow adds "Report: <link>." to Notes. The last valid one counts.
     const notes = String(notesCell ?? '');
     const markers = [...notes.matchAll(/(?:^|\s)Report:\s*(?=\[)/gi)];
     for (const marker of markers.reverse()) {
       const tail = notes.slice(marker.index + marker[0].length);
-      // Use the shared parser for escaped/balanced report filenames. A partial
-      // first link must not make a later unmarked prose link authoritative.
-      // The native writer can also append "; Location: ..." after the period.
+      // A file name can hold parentheses, and "; Location: ..." can follow the link, so each possible
+      // end is tried. A broken marked link must not hand over to a later link without the marker.
       const endings = [...tail.matchAll(/\)\.(?=;?(?:\s|$))/g)].map(match => match.index + 1);
       endings.push(tail.trimEnd().length);
       for (const end of endings) {
@@ -692,7 +471,7 @@ export async function mergeTracker(options = {}) {
     const reportPath = resolveReportPath(reportField);
     if (reportPath) {
       for (const line of readFileSync(reportPath, 'utf-8').replace(/\r\n?/g, '\n').split('\n')) {
-        // Body sections, examples, and machine-summary payloads are not metadata.
+        // Only the top of the report is metadata.
         if (/^[ \t]*(?:#{2,}(?:\s|$)|`{3,}|~{3,}|<!--)/.test(line)) break;
         const match = line.match(/^[ ]{0,3}\*\*Official employer posting:\*\*[ \t]*(\S+)/i);
         if (!match) continue;
@@ -715,12 +494,11 @@ export async function mergeTracker(options = {}) {
     if (!idField) return null;
     const scope = Object.entries(resolved.parts).filter(([key]) => key !== idField)
       .sort(([a], [b]) => a.localeCompare(b));
-    // Reuse Workday's validated trailing requisition token, not its title or
-    // location slug. Keep the resolver's tenant/shard/site as comparison scope.
+    // Workday: the requisition number at the end, not the title or the place in the address.
     const rawId = resolved.ats === 'workday'
       ? workdayPostingKey?.({ url })?.split(':').pop() : resolved.parts[idField];
     if (!rawId) return null;
-    // UUID hex is case-insensitive. Other ATS identifiers are opaque strings.
+    // A UUID ignores case. Other ids are compared as they are.
     const id = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(rawId)
       ? rawId.toLowerCase() : rawId;
     return { scope: JSON.stringify([resolved.ats, scope]), id };
@@ -735,17 +513,8 @@ export async function mergeTracker(options = {}) {
   }
 
   /**
-   * Company equality for duplicate detection.
-   *
-   * normalizeCompany() strips everything outside [a-z0-9], so a company name
-   * written entirely in a non-Latin script (CJK, Cyrillic, Arabic, …) normalizes
-   * to the empty string — and every such name would compare equal to every other
-   * one. That collapses DIFFERENT companies into one row as soon as their roles
-   * fuzzy-match (six Japanese companies posting データエンジニア → one row).
-   * When the normalized key carries no signal, fall back to raw trimmed
-   * equality so distinct non-Latin companies stay distinct; the unknown-employer
-   * `?` marker still matches itself, so the cross-channel guard keeps its
-   * existing behavior.
+   * Company equality for duplicates. normalizeCompany() leaves nothing of a name in Japanese,
+   * Cyrillic or Arabic script, so those compare by their raw text: else they would all be one company.
    *
    * @param {string} a - Company cell from one side of the comparison.
    * @param {string} b - Company cell from the other side.
@@ -759,42 +528,19 @@ export async function mergeTracker(options = {}) {
 
 
   /**
-   * Combine an existing row's Notes with a re-evaluation's Notes.
-   *
-   * The update path used to overwrite Notes with
-   * `Re-eval {date} ({old}→{new}). {new notes}`, discarding the existing cell
-   * outright. The Notes column is not decoration: it carries the
-   * `Applied YYYY-MM-DD` marker that followup-cadence.mjs prefers over the Date
-   * column (dropping it silently resets the follow-up clock to the evaluation
-   * date), the req/job number that this script's OWN sibling-req guard reads back
-   * via extractReqNumber(), contact addresses, and whatever the user wrote with
-   * `set-status --note`. None of it is recoverable: applications.md is gitignored
-   * and no .bak is written.
-   *
-   * Format: the existing notes are kept verbatim and FIRST, with the re-eval
-   * marker and any new notes appended after them. Order is deliberate, not
-   * cosmetic — parseAppliedDate() and extractReqNumber() both return their FIRST
-   * match, so leading with the established text keeps a row's apply date and req
-   * number stable across re-evaluations instead of letting each new evaluation's
-   * text take over. The cost is that Notes grows by one clause per re-evaluation.
+   * Add a re-evaluation to a row's Notes. The old text stays, and stays first: it holds the
+   * `Applied YYYY-MM-DD` date, the req number and the person's own words, and the readers of the
+   * first two take the first match.
    *
    * @param {string} existingNotes - Notes cell currently on the tracker row.
    * @param {object} addition - Parsed TSV addition (uses `notes` and `date`).
    * @param {number} oldScore - Score currently on the row.
    * @param {number} newScore - Score from the addition.
-   * @param {string} [extraMarker] - Appended to the re-eval marker, before any
-   *   incoming notes. Used by the downgrade path to record the superseded report. It rides on the marker rather than on `addition.notes` so that the
-   *   repeat detection below keeps comparing the user's own text against the
-   *   user's own text — a generated fragment in that comparison would make every
-   *   downgrade look like a new note and defeat it.
+   * @param {string} [extraMarker] - The superseded report. Part of the marker, so the repeat check below compares only the notes themselves.
    * @returns {string} Combined Notes cell.
    */
   function mergeNotes(existingNotes, addition, oldScore, newScore, extraMarker = '') {
-    // Trailing period trimmed only so the '. ' join does not produce '..'; no
-    // other character of the existing text is touched. The tracker's "no data"
-    // sentinels (the looksLikeScoreCell set minus the score-only DUP) count as
-    // empty here: a placeholder cell collapses to the marker instead of gaining
-    // a `—. ` separator the row never had.
+    // Without its last period, so that the join does not give '..'. A placeholder counts as empty.
     const prevRaw = String(existingNotes ?? '').trim();
     const prev = ['—', '-', 'N/A'].includes(prevRaw)
       ? ''
@@ -803,13 +549,8 @@ export async function mergeTracker(options = {}) {
     const marker = extraMarker
       ? `Re-eval ${addition.date} (${oldScore}→${newScore}) — ${extraMarker}`
       : `Re-eval ${addition.date} (${oldScore}→${newScore})`;
-    // Re-running the same evaluation would otherwise repeat its own text; the
-    // marker still records that the re-evaluation happened. Repeats are detected
-    // per CLAUSE — the same '. ' separator this function joins with — not by raw
-    // substring: `prev.includes(incoming)` dropped any new note that happened to
-    // appear INSIDE an existing clause ("Remote" vanished against "Remote OK").
-    // A clause equals the incoming text either bare or in the marker-prefixed
-    // form a previous run of this function appended (`{marker}: {incoming}`).
+    // The same evaluation run again does not repeat its text. Whole clauses are compared: as a
+    // substring, "Remote" would get lost in "Remote OK".
     const clause = (s) => s.replace(/\.+$/, '').trim();
     const incomingClause = clause(incoming);
     const isRepeat = incoming !== '' && prev.split(/\.\s+/).map(clause)
@@ -817,24 +558,15 @@ export async function mergeTracker(options = {}) {
         || (c.endsWith(`: ${incomingClause}`)
           && REEVAL_MARKER_END_RE.test(c.slice(0, c.length - incomingClause.length))));
     const tail = incoming && !isRepeat ? `${marker}: ${incoming}` : marker;
-    // The dashboard reads a Location label through the next semicolon.
-    // Preserve the entire place name, including punctuation such as "D.C.".
+    // A Location label runs to the next semicolon, so a name such as "D.C." keeps its period.
     if (/\blocation:[^;]*$/i.test(prevRaw)) return `${prevRaw}; ${tail}`;
     return prev ? `${prev}. ${tail}` : tail;
   }
 
   /**
-   * True when a row's Notes already carry an addition's notes, as a whole run of
-   * clauses: bare (the add path writes them as they are) or after a
-   * `Re-eval …: ` marker (mergeNotes() writes them that way; a colon after any
-   * other text is not a boundary). The match is anchored at clause
-   * boundaries, `. ` or the `; ` set-status joins its notes with, so "Remote" is
-   * not found inside "Remote OK". On a layout with no Report or Location column,
-   * buildRow() adds those values to Notes; when the Notes as they stand do not
-   * match, they are compared again with those labels dropped, so the labels do
-   * not hide the notes beside them. The first comparison keeps a `Location:`
-   * or `Report:` that the addition's own notes carry.
-   * Empty incoming notes are always held.
+   * Whether a row's Notes already hold an addition's notes as whole clauses, bare or after a
+   * `Re-eval …: ` marker. Empty notes are always held. If not, they are compared again without the
+   * `Report:` and `Location:` that buildRow() adds, and only then: the addition can carry its own.
    *
    * @param {string} existingNotes - Notes cell on the tracker row.
    * @param {string} incomingNotes - The addition's notes.
@@ -843,14 +575,13 @@ export async function mergeTracker(options = {}) {
   function notesAlreadyHold(existingNotes, incomingNotes) {
     const incoming = cell(String(incomingNotes ?? '')).trim().replace(/\.+$/, '').trim();
     if (!incoming || ['—', '-', 'N/A'].includes(incoming)) return true;
-    // A plain substring search, so the notes text never becomes a pattern.
+    // indexOf, so the notes never become a pattern.
     const holds = (prev) => {
       for (let at = prev.indexOf(incoming); at !== -1; at = prev.indexOf(incoming, at + 1)) {
         const before = prev.slice(0, at);
         const startsClause = at === 0 || /[.;]\s+$/.test(before) || REEVAL_MARKER_END_RE.test(before);
         const rest = prev.slice(at + incoming.length);
-        // The clause may end in its own period before the next separator:
-        // set-status writes `Remote.; user note` after a note that had one.
+        // set-status writes `Remote.; user note` after a note that ended in a period.
         if (startsClause && (/^\.*$/.test(rest) || /^\.*[.;]\s/.test(rest))) return true;
       }
       return false;
@@ -860,10 +591,8 @@ export async function mergeTracker(options = {}) {
   }
 
   /**
-   * Notes with every `Report: [N](…)` link buildRow() adds removed. The link's
-   * destination is scanned for balanced parentheses (a report file name may
-   * hold them, at any depth) and `\` escapes. An unbalanced one is left as it
-   * is and the search goes on after it, so a later link is still removed.
+   * Notes without the `Report: [N](…)` links buildRow() adds. A file name can hold parentheses, so
+   * they are counted. A link that never closes stays, and the search goes on after it.
    *
    * @param {string} notes
    * @returns {string}
@@ -893,24 +622,11 @@ export async function mergeTracker(options = {}) {
   }
 
   /**
-   * The Notes clause for an aggregator URL that an update kept out of the URL
-   * column, or '' when the row already records it.
+   * The note for an aggregator URL that an update kept out of the URL column, or '' when the row has it.
    *
-   * A URL is free text to extractReqNumber(). LinkedIn builds its slug from the
-   * posting title, so a "Jr." title yields `/jobs/view/jr-data-analyst-at-acme-4001`,
-   * which reads as the label `jr` followed by an id. The row would gain a req
-   * number it never had, and a req number in Notes stops later fuzzy matches
-   * against any addition carrying a real one. The clause then names the
-   * board alone. A host can read as one too: `jobg8.com` is the label `job`
-   * followed by the id `g8`. The clause then names no board at all. The full URL
-   * is still in the linked report's URL header.
-   *
-   * "Already records it" is a whole clause, split on the '. ' separator that
-   * mergeNotes() joins with, or the '; ' that follows a trailing Location
-   * label, not a substring: `…/jobs/view/4001` is inside
-   * `…/jobs/view/40010`, and the two are different listings. The clause counts
-   * bare or in the `{marker}: {text}` form mergeNotes() writes an addition's
-   * own Notes in, the same two forms its repeat check accepts.
+   * `/jobs/view/jr-data-analyst-at-acme-4001`, or the host `jobg8.com`, reads as a req number and
+   * would stop later matches. The note then names the board alone, or no board.
+   * Whole clauses are compared: `…/jobs/view/4001` is inside `…/jobs/view/40010`.
    *
    * @param {string} notes - The row's Notes cell, after mergeNotes() for this update.
    * @param {string} url - The aggregator URL the addition carried.
@@ -925,13 +641,7 @@ export async function mergeTracker(options = {}) {
   }
 
   /**
-   * True when a Score cell is a documented "no score" sentinel rather than a
-   * number. AGENTS.md names `N/A`, `—` and `-` as the values a row carries when it
-   * was added without an evaluation, or when a re-eval could not be scored.
-   *
-   * parseScore() maps all of these to 0, so the merge path cannot tell them apart
-   * from a genuine zero on its own — callers that must not treat "no score" as
-   * "scored zero" ask here first.
+   * Whether a Score cell says "no score". parseScore() gives 0 for it, the same as for a real zero.
    *
    * @param {string} s - Raw score cell.
    * @returns {boolean}
@@ -941,13 +651,8 @@ export async function mergeTracker(options = {}) {
   }
 
   /**
-   * Load the optional generated-PDF manifest.
-   *
-   * data/pdf-index.tsv is gitignored and only exists after generate-pdf.mjs has
-   * written at least one PDF. Missing manifest = nothing to sync.
-   *
-   * Only rows whose PDF is still on disk come back: every reader of this
-   * map turns a hit into a ✅, and a row outlives the file it names.
+   * The PDFs that are still on disk: a line in the index outlives its file, and every reader of this
+   * map turns a hit into a ✅.
    *
    * @returns {Map<string,string>} Normalized report# → PDF path.
    */
@@ -960,9 +665,7 @@ export async function mergeTracker(options = {}) {
     );
   }
 
-  // generate-pdf.mjs owns the manifest row rules (applyManifestRow) and the lock
-  // around its read-modify-write. It is imported here, on the rare re-key path
-  // only, because it loads Playwright.
+  // generate-pdf.mjs owns the rules for these rows. It is imported here only, because it loads Playwright.
   async function rekeyLivePdf(pdfIndex, oldReportNum, newReportNum) {
     const oldKey = normNum(oldReportNum);
     const newKey = normNum(newReportNum);
@@ -976,7 +679,7 @@ export async function mergeTracker(options = {}) {
         if (!existsSync(PDF_INDEX_FILE)) return false;
         const contents = readFileSync(PDF_INDEX_FILE, 'utf-8');
         const currentPdf = parsePdfIndex(contents).get(newKey);
-        // A render can publish the new report's CV after the initial index read.
+        // A render can add the new report's CV after the first read of the index.
         if (currentPdf && livePdfIndex(new Map([[newKey, currentPdf]]), DATA_ROOT).has(newKey)) {
           pdfIndex.set(newKey, currentPdf);
           return false;
@@ -1003,8 +706,7 @@ export async function mergeTracker(options = {}) {
   }
 
   /**
-   * Flip stale PDF cells to ✅ when the generated-PDF manifest has the row's
-   * report number.
+   * Turn ❌ into ✅ in the rows whose report has a PDF by now.
    *
    * @param {Array<object>} existingApps - Parsed tracker rows.
    * @param {string[]} appLines - Mutable tracker file lines.
@@ -1035,58 +737,27 @@ export async function mergeTracker(options = {}) {
     return changed;
   }
 
-  // Column layout for the applications.md table. The tracker may use the original
-  // 9-column layout, or a customized one with an extra/reordered column (e.g. a
-  // Location column after Role). We map columns by header NAME rather than fixed
-  // position so both work — fixed-position indexing would otherwise read, say,
-  // Location where it expects Score. Falls back to the legacy layout when no
-  // recognizable header row is found.
-  // LEGACY_COLMAP, HEADER_ALIASES and detectColumns are the shared header-name
-  // mapping, now sourced from tracker-parse.mjs so every tracker reader stays in
-  // lockstep (see imports above). COLMAP stays mutable here — it is reassigned to
-  // the detected layout once the table is read (below).
+  // Columns are found by the name in the header: the person can add or move one. Set once the table is read.
   let COLMAP = LEGACY_COLMAP;
 
-  // Total cell count of the tracker's ACTUAL header row, set once the table is
-  // read. Writes are driven by this width rather than by a hardcoded column list
-  // so a tracker carrying columns Callback has no field for (Apply Link,
-  // Follow-up, or anything else a user adds) still round-trips: the row keeps the
-  // header's shape and the unknown cells are filled with the tracker's own "no
-  // data" marker instead of being dropped. Null until detected; falls back to the
-  // width implied by COLMAP.
+  // How many cells the real header has, so a row also keeps the columns Callback does not know.
+  // Null until the table is read.
   let HEADER_WIDTH = null;
 
-  // Build a tracker row string matching the detected layout. Every field
-  // Callback knows about is placed at ITS OWN detected index, and any column
-  // the header declares but Callback has no value for becomes '—'.
-  //
-  // The previous implementation appended a fixed tail (score, status, pdf,
-  // report, notes, [url]) after the optional Via/Location columns. That silently
-  // produced a row NARROWER than the header on any tracker with extra columns —
-  // e.g. a 10-column `… | Materials | Apply Link | Follow-up | Notes` layout got
-  // 9-cell rows. Such rows are unparseable by set-status.mjs (its column map is
-  // header-derived), so those applications became unaddressable: the status could
-  // no longer be changed through the supported path.
+  // A row in the shape of the header: each known field at its own place, '—' in the other columns.
+  // set-status.mjs cannot read a row that is narrower than the header.
   function buildRow(o) {
     const width = HEADER_WIDTH ?? (Math.max(...Object.values(COLMAP)) + 2);
-    // index 0 is the empty string left of the leading pipe; index `width - 1` is
-    // the one right of the trailing pipe. Data cells live in between.
+    // Without the two empty strings outside the outer pipes.
     const cells = new Array(Math.max(0, width - 2)).fill('—');
-    // Rebuilding an EXISTING row (PDF sync, re-evaluation update):
-    // start from the row's current cells so values in columns Callback has no
-    // field for — a hand-entered Apply Link, a Follow-up date — survive the
-    // rebuild. parseAppLine only carries the mapped fields, so without this the
-    // '—' fill above would overwrite those user-owned cells on every update.
-    // Copied verbatim (empty cells included); the put() calls below then
-    // overwrite only the fields Callback owns. New rows pass no `raw` and keep
-    // the plain '—' fill.
+    // An existing row starts from its own cells, so what the person wrote in a column Callback does
+    // not know stays.
     if (o.raw) {
       const prev = (trackerRowCells(o.raw, COLMAP) ?? splitTrackerCells(o.raw)).map(s => s.trim());
       for (let i = 0; i < cells.length; i++) {
         if (prev[i + 1] !== undefined) cells[i] = prev[i + 1];
       }
-      // A row can run wider than its header. Those cells are the user's too, and
-      // no field of ours claims them, so the rebuild has no reason to drop them.
+      // Cells past the last header column are the person's too.
       const wider = prev.slice(cells.length + 1);
       if (wider.at(-1) === '') wider.pop();
       cells.push(...wider);
@@ -1110,16 +781,11 @@ export async function mergeTracker(options = {}) {
     put('score', o.score);
     put('status', o.status);
     put('pdf', o.pdf);
-    // Optional trailing URL column — the stable natural key, rendered as a
-    // markdown link so the table stays readable. The cell being replaced
-    // (copied from `o.raw` above, '—' for a new row) is passed through so an
-    // unchanged posting keeps the exact cell it had.
+    // With the cell it replaces, so that the same posting keeps it.
     const prevUrlCell = COLMAP.url != null ? (cells[COLMAP.url - 1] ?? '') : '';
     put('url', formatUrlCell(o.url, prevUrlCell));
 
-    // A layout with no dedicated Report column keeps the link in Notes, mirroring
-    // how extractReportNum already READS it back. Without this the link would be
-    // dropped outright on such trackers.
+    // No Report column: the link goes into Notes, where extractReportNum reads it back.
     let notes = cell(o.notes);
     const prevReportCell = COLMAP.report != null ? (cells[COLMAP.report - 1] ?? '') : '';
     if (!put('report', o.report) && o.report && String(o.report).trim() !== '—') {
@@ -1136,10 +802,8 @@ export async function mergeTracker(options = {}) {
       if (isLink || !/[\p{L}\p{N}]/u.test(words) || PLACEHOLDER_CELL.test(words) || cells[COLMAP[key] - 1] === words) continue;
       notes = notes ? `${notes} / ${words}` : words;
     }
-    // Same for a layout with no Location column: the value goes into Notes as a
-    // `Location:` segment, the label the dashboard already reads there. It goes
-    // last and unterminated, since the dashboard's reader takes everything up to
-    // the next `;` or the end of the cell.
+    // No Location column: the place goes into Notes, last and without a period, because its reader
+    // takes everything up to the next `;`.
     if (!locationWritten && location && location !== '—' && !/\blocation:/i.test(notes)) {
       notes = notes ? `${notes.replace(/[\s;]*$/, '')}; Location: ${location}` : `Location: ${location}`;
     }
@@ -1148,11 +812,8 @@ export async function mergeTracker(options = {}) {
     return `| ${cells.join(' | ')} |`;
   }
 
-  // Header + separator for the DETECTED layout, mirroring buildRow's column
-  // order. The abort path below prints these as repair guidance, so hard-coding
-  // the nine-column form would hand a user with a Via or Location column a
-  // header that silently drops it — repair instructions that reintroduce the
-  // drift they exist to fix.
+  // The header this tracker has, with its Via or Location column: the stop below prints it for the
+  // person to put back.
   function buildHeaderRows() {
     const labels = ['#', 'Date', 'Company'];
     if (COLMAP.via != null) labels.push('Via');
@@ -1166,11 +827,7 @@ export async function mergeTracker(options = {}) {
   }
 
   /**
-   * Parse one Markdown applications.md table row into a tracker object.
-   *
-   * Header/separator rows and malformed rows return null. Valid rows preserve the
-   * original raw line so the merge logic can locate and replace the exact tracker
-   * line when a higher-scored re-evaluation arrives.
+   * Read one row of applications.md. `raw` keeps the line as it is, to find and replace it later.
    *
    * @param {string} line - One line from applications.md.
    * @returns {object|null} Parsed tracker row, or null for non-data rows.
@@ -1182,16 +839,11 @@ export async function mergeTracker(options = {}) {
     return { via: '', location: '', ...row, raw: line };
   }
 
-  // A trailing field a generator emits for a value it does not have. By shape
-  // these are not the thing the column is for, and an absent value must read as
-  // absent rather than as some other column's content — a "N/A" url landing in
-  // the untagged bucket would be recorded as the row's LOCATION.
+  // What a generator writes for a value it does not have. It counts as empty, never as content.
   const PLACEHOLDER_CELL = /^(n\/?a|tbd|none|null|-|—|–)$/i;
 
   /**
-   * Split one addition row into cells. Tab-delimited by default; pipe-delimited
-   * (a pasted markdown table row) when the line starts with `|`, in which case the
-   * empty cells either side of the outer pipes are dropped.
+   * Split one row of an addition: at its tabs, or at its pipes for a pasted Markdown row.
    *
    * @param {string} line - One line of an addition file.
    * @returns {string[]} Trimmed cells.
@@ -1207,19 +859,8 @@ export async function mergeTracker(options = {}) {
   }
 
   /**
-   * Parse an addition's tracker number, rejecting anything that is not a whole
-   * positive integer.
-   *
-   * `parseInt` is the wrong tool: it stops at the first character that cannot
-   * continue a number, so `17oops` and `17.5` both become 17 and the row merges
-   * under a tracker number the file never claimed. The guards downstream cannot
-   * see it — by then the damage is a perfectly valid-looking number.
-   *
-   * Leading zeros are DELIBERATELY allowed, and this is the reason the obvious
-   * `/^[1-9]\d*$/` would be wrong here: `reserve-report-num.mjs` returns a
-   * zero-padded 3-digit string (`padStart(3, '0')`), and that value goes straight to the `num` cell.
-   * So `035` is the canonical shape of every report under 100, not a malformed
-   * row, and rejecting it would drop those evaluations on the floor.
+   * A whole positive number, or null. parseInt would read `17oops` and `17.5` as 17. Leading zeros
+   * are normal: reserve-report-num.mjs hands out `035`.
    *
    * @param {string} text - Raw cell contents.
    * @returns {number|null} The tracker number, or null when the cell is not one.
@@ -1232,12 +873,7 @@ export async function mergeTracker(options = {}) {
   }
 
   /**
-   * Parse a HEADED addition: a row of column labels followed by exactly one data
-   * row. Fields resolve by NAME, so no column order is privileged and the
-   * score/status pair needs no content sniffing.
-   *
-   * A row without labels cannot say which cell is which: in a discarded,
-   * never-scored row `—` is both the score and the status.
+   * Read a row of labels and its one data row. Without labels, `—` could be the score or the status.
    *
    * @param {string[]} lines - Non-empty lines of the addition file.
    * @param {string} filename - Source filename used in warning messages.
@@ -1254,9 +890,7 @@ export async function mergeTracker(options = {}) {
       return null;
     }
     if (unknown.length) {
-      // Not fatal: an unrecognized label is a column this version has no meaning
-      // for, and dropping it loses nothing the tracker could store anyway. Say so
-      // rather than swallowing it, since the usual cause is a mistyped label.
+      // Not fatal, but said: it is usually a mistyped label.
       console.warn(`⚠️  ${filename}: ignoring unrecognized header column(s): ${unknown.join(', ')}`);
     }
 
@@ -1266,24 +900,14 @@ export async function mergeTracker(options = {}) {
       return null;
     }
     if (dataLines.length > 1) {
-      // One addition per file is the contract every caller assumes (the merge
-      // loop takes one addition per TSV). Rejecting is louder than merging the
-      // first row and dropping the rest, which would lose evaluations silently.
+      // Refused: merging the first row would lose the other evaluations silently.
       console.warn(`⚠️  Skipping ${filename}: ${dataLines.length} data rows — one addition per file`);
       return null;
     }
 
     const parts = splitAdditionCells(dataLines[0]);
-    // Only the REQUIRED cells must actually be there. A row whose trailing
-    // optional value is empty is routinely written without its final tab: a
-    // writer asked for "leave the last field empty" often just stops. So
-    // demanding a cell for every label would reject canonical rows. Absent and
-    // empty read the same here, which is what the batch and web prompts already
-    // promise their writers.
-    //
-    // This is not the defense against a SHIFTED row: an omitted interior cell
-    // slides every later value one column left, which the score corroboration
-    // below catches by content regardless of the row's width.
+    // Only the required cells must be there: a writer often leaves out the last tab when the last
+    // field is empty. A row shifted by a missing cell in the middle is caught by the score check below.
     const shortLabels = Object.entries(map).filter(([, i]) => i >= parts.length).map(([k]) => k);
     const missingRequiredCells = shortLabels.filter(k => TSV_REQUIRED_FIELDS.includes(k));
     if (missingRequiredCells.length) {
@@ -1297,25 +921,15 @@ export async function mergeTracker(options = {}) {
       return PLACEHOLDER_CELL.test(v) ? '' : v;
     };
 
-    // A required cell that is PRESENT but blank is a writer that did not supply
-    // the value, and blank is never the way to say "none" here: every required
-    // field has a documented value, and the "no data" cases have sentinels
-    // (`—` / `N/A` for score, `—` for report, `❌` for pdf). Left unchecked, an
-    // empty status is not a state. Refuse it here rather than storing Evaluated.
+    // A blank required cell is a mistake: "no data" has its own signs (`—`, `N/A`, `❌`).
     const blankRequiredCells = TSV_REQUIRED_FIELDS.filter(k => at(k) === '');
     if (blankRequiredCells.length) {
       console.warn(`⚠️  Skipping ${filename}: required cell(s) present but empty: ${blankRequiredCells.join(', ')} — use the documented sentinel (— / N/A) rather than a blank cell`);
       return null;
     }
 
-    // The optional tail can only be trusted when a short row's missing cells are
-    // genuinely its LAST ones. Position cannot tell "notes omitted, url written"
-    // from "notes written, url omitted" — both are one cell short — so the one
-    // TYPED optional column is the corroboration. A cell that IS a URL, sitting
-    // under a label that is not `url` while the `url` label has no cell at all,
-    // means every optional value is one column left of its label. Merging that
-    // stores the posting URL as the row's NOTES and leaves the dedup key empty,
-    // which is precisely the mapping the header exists to protect.
+    // A URL under another label while `url` has no cell: the optional cells are shifted, and the
+    // address would be stored as notes, without a key for duplicates.
     if (map.url != null && shortLabels.includes('url')) {
       const misplacedUrl = Object.entries(map)
         .filter(([k, i]) => k !== 'url' && i < parts.length && /^https?:\/\/\S*$/i.test(String(parts[i] ?? '').trim()))
@@ -1326,14 +940,10 @@ export async function mergeTracker(options = {}) {
       }
     }
 
-    // Write-canonical: the tracker stores scores unbolded, so strip any markdown bold from the incoming cell.
+    // The tracker stores scores without bold.
     const score = at('score').replace(/\*\*/g, '').trim();
     if (!looksLikeScoreCell(score)) {
-      // Corroboration, not disambiguation: the header already said which column
-      // this is, so this can no longer pick an order — it only asks whether the
-      // labelled cell holds what the label promises. It stays a hard gate because
-      // the value it catches is an emitter that wrote its VALUES in one order and
-      // its LABELS in another, which is a silent swap of the two.
+      // The labels can be in another order than the values, which would swap score and status.
       console.warn(`⚠️  Skipping ${filename}: the column labelled "score" reads "${score}", which is not a score or a documented sentinel (X.X/5, N/A, —, -) — check the header labels match the value order`);
       return null;
     }
@@ -1358,40 +968,30 @@ export async function mergeTracker(options = {}) {
   }
 
   /**
-   * Parse a tracker-addition file into a structured addition object.
-   *
-   * The first line must be the labels of the columns. A file without them, or
-   * without a usable tracker number, is refused, so malformed output cannot
-   * corrupt applications.md.
+   * Read one addition file. Without labels or a usable number it is refused, so that it cannot
+   * damage applications.md.
    *
    * @param {string} content - Raw file content from batch/tracker-additions.
    * @param {string} filename - Source filename used in warning messages.
    * @returns {object|null} Parsed tracker addition, or null when malformed.
    */
   function parseTsvContent(content, filename) {
-    // Split the RAW content: trimming the whole file strips the data row's
-    // trailing tab, and that tab IS the final empty cell (`…\tnotes\t` for an
-    // absent url). Trimming first made a row's last column disappear, so the
-    // width check then read the row as one cell short of its own header.
+    // Not trimmed as a whole: the tab at the end is the last cell, left empty.
     const rawLines = String(content ?? '').split(/\r?\n/).filter(l => l.trim() !== '');
     if (rawLines.length === 0) {
-      // Said like every other refusal: the file is kept for a re-run and named
-      // as kept, so its reason must be on screen too.
       console.warn(`⚠️  Skipping ${filename}: the file is empty`);
       return null;
     }
 
     if (!looksLikeTsvHeaderRow(splitAdditionCells(rawLines[0]))) {
-      // The label list names the optional via/location/url columns too: a cell
-      // without its label is dropped while the file is archived.
+      // The optional columns are named too: a cell without a label is dropped while the file is archived.
       console.warn(`⚠️  Skipping ${filename}: headerless tracker-addition refused — a file without column labels cannot say which cell is the score and which is the status. Add a header row with one matching label for every populated field — num, date, company, role, status, score, pdf, report, notes, plus via, location or url when the row carries them — in the same order as the data cells, so every field resolves by name`);
       return null;
     }
 
     const addition = parseHeadedAddition(rawLines, filename);
     if (!addition) return null;
-    // Number.isSafeInteger rather than isNaN: parseTrackerNum returns null for a
-    // cell that is not a whole positive integer, and isNaN(null) is false.
+    // Not isNaN: the number can be null, and isNaN(null) is false.
     if (!Number.isSafeInteger(addition.num) || addition.num <= 0) {
       console.warn(`⚠️  Skipping ${filename}: invalid entry number`);
       return null;
@@ -1414,21 +1014,16 @@ export async function mergeTracker(options = {}) {
     console.error(`❌ ${err.message}`);
     return 1;
   }
-  // Released on every way out, a throw included. This used to be a
-  // process.once('exit') hook, which only works when the merge owns the
-  // process; release() is idempotent, so the explicit calls below stay.
+  // Released on every way out, a throw included. A second release() does nothing.
   try {
     return await mergeUnderLock();
   } finally {
     trackerLock.release();
   }
 
-  // ---- Main ----
-
   /**
-   * First-run tracker: onboarding leaves its creation to the first merge, so
-   * this writes NEW_TRACKER_CONTENT (URL column included). Returns the new
-   * content (written unless --dry-run), or null when nothing is pending.
+   * The first merge creates the tracker. Returns its content (written unless --dry-run), or null
+   * when nothing is pending.
    */
   function createMissingTracker() {
     const pending = existsSync(ADDITIONS_DIR)
@@ -1450,17 +1045,13 @@ export async function mergeTracker(options = {}) {
   }
 
   async function mergeUnderLock() {
-    // Read applications.md, creating it on the first merge. A missing tracker
-    // with pending additions used to exit 0 having merged nothing, which callers
-    // such as the web evaluate flow read as success: the score showed and the
-    // Pipeline tab stayed empty. With nothing pending, no file is created.
+    // A missing tracker with pending additions is created: ending with 0 and nothing merged would
+    // read as success in the app.
     const appContent = existsSync(APPS_FILE)
       ? readFileSync(APPS_FILE, 'utf-8')
       : createMissingTracker();
     if (appContent === null) return 0;
-    // Test-only synchronization hook: the concurrent merge test waits for the
-    // first worker to read the tracker while still holding the lock, then starts a
-    // second worker to prove the lock prevents the old lost-update race.
+    // Test hook: a second merge starts while this one holds the lock.
     if (MERGE_READY_IPC && typeof process.send === 'function') {
       process.send({ type: 'merge-tracker-ready' });
     }
@@ -1468,27 +1059,9 @@ export async function mergeTracker(options = {}) {
       await sleep(MERGE_HOLD_MS);
     }
 
-    // Keep the tracker table ordered by `#` ascending on every write.
-    //
-    // Rows used to be spliced in immediately after the separator row and never
-    // reordered, so the table ended up ordered by *when a batch was merged*: each
-    // merge froze its own internal order in place and landed on top of the previous
-    // one. Finding row #42 meant reading the whole table — the one thing an ordered
-    // `#` column should make unnecessary.
-    //
-    // Sorting happens at write time over the whole data block, so an existing
-    // tracker is repaired in place on the next merge with no separate migration.
-    // Ascending matches how rows are referred to ("row 42") and how reports/ is
-    // numbered on disk.
-    //
-    // Rows whose `#` cell is non-numeric — the backfilled `N/A` / `—` / `-`
-    // sentinels described in AGENTS.md, or a row too malformed to parse — keep a
-    // defined position at the END of the table, in their existing relative order.
-    // They are never dropped and never throw the comparator.
-    //
-    // Only the contiguous run of table rows directly after the separator is
-    // touched; any prose or second table further down the file is left alone.
-    // Returns the number of rows whose position changed.
+    // Order the rows by `#` on every write, and return how many moved. Rows without a number (`N/A`,
+    // `—`, or broken) go to the end in their old order, never dropped. Only the rows right under the
+    // separator are touched: text or another table further down stays.
     function sortTrackerRowsInPlace(lines) {
       const start = mergeInsertIndex(lines);
       if (start < 0) return 0;
@@ -1496,23 +1069,14 @@ export async function mergeTracker(options = {}) {
       while (end < lines.length && lines[end].startsWith('|')) end++;
       const block = lines.slice(start, end);
       if (block.length < 2) return 0;
-      // Bare parseInt, deliberately — the same reading of the `#` cell that
-      // parseAppLine and the usedNumbers pass use. It accepts a numeric prefix, so
-      // a malformed `12draft` cell reads as 12 here exactly as it does there: that
-      // row is #12 to dedup, to number allocation and to maxNum, so sorting it into
-      // position 12 is what keeps the table consistent with the rest of the script.
-      // A stricter full-cell test would park a row at the bottom that every other
-      // code path still calls #12 — a row you cannot find by its number, which is
-      // the problem this sort exists to solve. The sentinels that matter (`N/A`,
-      // `—`, `-`) are NaN under both readings and land at the end either way.
+      // parseInt, as in parseAppLine and usedNumbers: `12draft` is #12 to them, so it belongs at 12 here.
       const numOf = (line) => {
         const n = parseInt(splitTrackerCells(line)[COLMAP.num], 10);
         return Number.isNaN(n) ? null : n;
       };
       const decorated = block.map((line, i) => ({ line, i, num: numOf(line) }));
       decorated.sort((a, b) => {
-        // Sentinel-numbered rows sink to the bottom; ties (and sentinel-vs-sentinel)
-        // fall back to the original index so the sort is fully deterministic.
+        // Rows without a number go last. A tie keeps the old order.
         if (a.num === null || b.num === null) {
           if (a.num === b.num) return a.i - b.i;
           return a.num === null ? 1 : -1;
@@ -1527,23 +1091,12 @@ export async function mergeTracker(options = {}) {
     }
 
     const appLines = canonicalizeLegacyTrackerRows(appContent.split('\n'));
-    // Detect the tracker's column layout via header names so parsing and writing
-    // both work whether the table uses the original 9-column layout or a customized
-    // one (e.g. with a Location column after Role). Falls back to the legacy layout.
     COLMAP = detectColumns(appLines) || LEGACY_COLMAP;
-    // Capture the header's real width so buildRow emits rows of exactly that shape
-    // (see HEADER_WIDTH). Detected from the same line detectColumns matched, so the
-    // two can never disagree.
     HEADER_WIDTH = (() => {
       for (const line of appLines) {
         if (!line.startsWith('|') || !isHeaderRow(line)) continue;
-        // Counted as if the header closed with a pipe, the shape buildRow
-        // writes. A header without one (`| # | … | Notes`) is still a Markdown
-        // table header, and parseTrackerRow reads rows of that shape already
-        // (`endsWith('|') ? 2 : 1`). Counted raw it came out one short, so
-        // buildRow allocated one cell too few and put('notes'), the last
-        // column, failed silently on every row it built: a new row lost its
-        // notes and an updated row lost the notes it had.
+        // A header without its last pipe counts as if it had one: one cell too few would lose the
+        // notes of every row that is written.
         const width = splitTrackerCells(line).length;
         return line.trimEnd().endsWith('|') ? width : width + 1;
       }
@@ -1562,16 +1115,8 @@ export async function mergeTracker(options = {}) {
     let maxNum = 0;
 
     for (const line of appLines) {
-      // Skip only on the NaN check inside parseAppLine, which already rejects the
-      // header and separator rows because neither has a numeric `#` cell. The old
-      // `.includes('---') / .includes('Empresa')` heuristic was redundant for those
-      // two rows and wrong for data rows: any row whose free text contained three
-      // hyphens (a URL slug such as `Senior-Engineer---Platform-Team`, an em
-      // dash typed as `---`) or the word "Empresa" (a Spanish-market company name)
-      // never reached existingApps, so duplicate detection could not see it and a
-      // re-evaluation of that role appended a second row instead of updating it in
-      // place. An earlier change fixed the numbering half of this with the usedNumbers pass
-      // below; this is the dedup half.
+      // parseAppLine alone decides what a row is. A test on the text (such as `---`) would skip real
+      // rows, and their re-evaluations would be added as second rows.
       if (!line.startsWith('|')) continue;
       const app = parseAppLine(line);
       if (app) {
@@ -1580,15 +1125,8 @@ export async function mergeTracker(options = {}) {
       }
     }
 
-    // Full set of numbers already on the tracker. Deliberately broader than
-    // the existingApps loop above: it reserves the number from any row with a
-    // numeric # cell, including a row too malformed for parseAppLine to return.
-    // Such a row cannot participate in duplicate detection, but its number is still
-    // taken and must never be handed out again. Used below so a new entry's number
-    // is checked against every number actually on the tracker, not just the largest
-    // one the existingApps loop saw.
-    // Removed rows can still own ledger history. Both a requested number and
-    // the collision fallback must leave those identities with their old owner.
+    // Every number that is taken, also by a row too broken to parse and by a removed row whose
+    // history is still in the ledgers. None of them is handed out again.
     const usedNumbers = occupiedTrackerNumbersFromLedgers(APPS_FILE, { rootDir: DATA_ROOT });
     const MAX_COL_IDX = Math.max(...Object.values(COLMAP));
     for (const line of appLines) {
@@ -1608,9 +1146,8 @@ export async function mergeTracker(options = {}) {
     let skipped = 0;
     let missingReports = 0;
     let unwrittenNotes = 0;
-    // set-status.mjs refuses --note on a tracker with no Notes column, because a
-    // note is all that command writes. A merge carries a whole evaluation, so it
-    // goes ahead, like a row whose report is missing, and says what it left out.
+    // An evaluation is more than its note, so without a Notes column the merge goes ahead and says
+    // what it left out.
     const warnNoteUnwritten = (file, addition, notes) => {
       const text = String(notes ?? '').trim();
       if (COLMAP.notes != null || !text) return;
@@ -1621,12 +1158,9 @@ export async function mergeTracker(options = {}) {
     const pdfSynced = syncPdfFlags(existingApps, appLines, pdfIndex);
     updated += pdfSynced;
 
-    // Read tracker additions
     if (!existsSync(ADDITIONS_DIR)) {
       console.log('No tracker-additions directory found.');
-      // Nothing to merge, but an existing tracker left unsorted by earlier versions
-      // is still repaired here — that is the whole point of sorting at write
-      // time rather than at insert time.
+      // Nothing to merge, but a table that is out of order is still put right.
       const moved = DRY_RUN ? 0 : sortTrackerRowsInPlace(appLines);
       if (moved > 0) console.log(`🔢 Sorted tracker by # ascending (${moved} row(s) repositioned).`);
       if ((pdfSynced > 0 || moved > 0) && !DRY_RUN) writeTrackerReplacing(APPS_FILE, appLines.join('\n'));
@@ -1638,9 +1172,6 @@ export async function mergeTracker(options = {}) {
     const tsvFiles = readdirSync(ADDITIONS_DIR).filter(f => f.endsWith('.tsv'));
     if (tsvFiles.length === 0) {
       console.log('✅ No pending additions to merge.');
-      // Nothing to merge, but an existing tracker left unsorted by earlier versions
-      // is still repaired here — that is the whole point of sorting at write
-      // time rather than at insert time.
       const moved = DRY_RUN ? 0 : sortTrackerRowsInPlace(appLines);
       if (moved > 0) console.log(`🔢 Sorted tracker by # ascending (${moved} row(s) repositioned).`);
       if ((pdfSynced > 0 || moved > 0) && !DRY_RUN) writeTrackerReplacing(APPS_FILE, appLines.join('\n'));
@@ -1649,7 +1180,7 @@ export async function mergeTracker(options = {}) {
       return 0;
     }
 
-    // Sort files numerically for deterministic processing
+    // By number, so that every run takes them in the same order.
     tsvFiles.sort((a, b) => {
       const numA = parseInt(/^(\d+)/.exec(a)?.[1] ?? '', 10) || 0;
       const numB = parseInt(/^(\d+)/.exec(b)?.[1] ?? '', 10) || 0;
@@ -1658,30 +1189,18 @@ export async function mergeTracker(options = {}) {
 
     console.log(`📥 Found ${tsvFiles.length} pending additions`);
 
-    // Warn once per run, not per row.
     let warnedNoUrlCol = false;
     const newLines = [];
-    // TSVs whose evaluation could not be applied to the tracker. They are kept out
-    // of merged/ so a re-run picks them up, and they make the process exit non-zero
-    // instead of reporting a success that did not happen.
+    // Additions that could not be applied. They stay out of merged/, so another run takes them, and
+    // this run does not end as a success.
     const failedAdditions = [];
-    // TSVs refused before they reached the dedup: by the parser (a header that
-    // labels a column twice, a blank required cell, a possible column swap).
-    // Each refusal's warning asks the user to fix the file and re-run, so the
-    // file has to stay where a re-run looks.
-    // They still count as skipped and do not fail the run, as before; they are
-    // only no longer archived into merged/, where a re-run never looks.
+    // Additions refused with a warning. They stay as well, for the person to fix, but do not fail the run.
     const refusedAdditions = [];
     // What each addition said when it was read, checked again as it is archived.
     const readContents = new Map();
 
     /**
-     * Replace one tracker row line wherever it currently lives.
-     *
-     * A row added earlier in THIS run is still queued in `newLines` and has not
-     * been spliced into `appLines` yet, so an update targeting it would not be
-     * found by an appLines-only lookup. Searching both keeps the
-     * intra-run dedup below able to update a row it just created.
+     * Replace a row's line wherever it is now: a row added in this run still waits in `newLines`.
      *
      * @param {string} oldLine - The row line as it currently stands.
      * @param {string} updatedLine - Replacement row line.
@@ -1702,62 +1221,36 @@ export async function mergeTracker(options = {}) {
     }
 
     for (const file of tsvFiles) {
-      // NOT trimmed here: a trailing tab is the row's final empty cell, and
-      // parseTsvContent needs to see it.
+      // Not trimmed: parseTsvContent needs the tab at the end.
       const content = readFileSync(join(ADDITIONS_DIR, file), 'utf-8');
       readContents.set(file, content);
       const addition = parseTsvContent(content, file);
       if (!addition) { skipped++; refusedAdditions.push(file); continue; }
 
-      // An agency can only be stored if the tracker has a Via column — warn
-      // instead of dropping the channel silently. Clear the value too:
-      // existing rows parse with via='' on this layout, so a set addition.via would
-      // make the cross-channel duplicate guard see a channel mismatch and add a
-      // second ? row instead of updating the same-agency re-blast.
+      // Without a Via column the agency is dropped, with a warning. Left set, it would differ from
+      // every row and add a second `?` row for the same agency.
       if (addition.via && COLMAP.via == null) {
         console.warn(`⚠️  ${file}: carries via=${addition.via} but the tracker has no Via column — value dropped. Add a \`Via\` header column to keep it.`);
         addition.via = '';
       }
 
-      // If additions carry a URL but the tracker has no URL
-      // column, deterministic Pass 0 cannot engage and dedup silently falls back to
-      // the fuzzy tiers. Warn once rather than degrade invisibly.
+      // Said once a run: without a URL column, most duplicates are found by title only.
       if (addition.url && COLMAP.url == null && !warnedNoUrlCol) {
         console.warn('⚠️  Additions carry a URL but this tracker has no URL column — URL dedup is INACTIVE (fuzzy fallback). Add a `URL` header column to enable it.');
         warnedNoUrlCol = true;
       }
 
-      // Normalize the report link to be relative to the tracker file's directory.
-      // The TSV convention carries a root-relative `reports/...` link; rewrite it
-      // so it resolves correctly when clicked from applications.md.
       addition.report = normalizeReportLink(addition.report);
 
-      // Derive the key from the linked report when the TSV did not carry one, so a
-      // row added through the normal nine-column flow is born WITH its key. This
-      // must run before the dedup below reads addition.url — deriving it afterwards
-      // would populate the column while leaving Pass 0 nothing to match on, which is
-      // the original bug with extra steps.
+      // Before the search for duplicates, which needs this key.
       addition.url = postingUrl(addition);
 
-      // Check for duplicate by:
-      // 0. Exact normalized posting URL (deterministic, authoritative)
-      // 1. Exact report number match
-      // 2. Company + role fuzzy match
+      // Duplicates, in this order: the same posting URL, the same report file, report number and
+      // company, entry number and title, company and title.
       const reportNum = extractReportNum(addition.report, addition.notes);
 
-      // The report cell is copied into the tracker as-is, so a link to a
-      // report that is not on disk would otherwise go in silently and only surface
-      // when somebody follows it. Warn, but still merge: the application record is
-      // the user's data and must not be lost or rewritten because a report is
-      // missing. Cells with no link (—, N/A, empty) are the documented "no report"
-      // convention and are not flagged. Checked against two bases (the
-      // tracker's own directory, then the data root for legacy root-relative
-      // links). resolveReportPath() is NOT
-      // used: it strips leading `../` and so can accept a link that leads nowhere
-      // (e.g. `../../stray.md`).
-      // The rule itself lives in tracker-utils.mjs (findDeadReportLink):
-      // a directory (e.g. a link
-      // to `reports/`) is not a report, so a regular file is required.
+      // A dead report link gives a warning, but the row still goes in: it is the person's record.
+      // resolveReportPath() will not do here: it drops a leading `../` and accepts a link that leads nowhere.
       const deadLink = findDeadReportLink(addition.report, TRACKER_LINK_DIRS, DATA_ROOT);
       if (deadLink !== null) {
         const linked = deadLink.trim();
@@ -1766,8 +1259,7 @@ export async function mergeTracker(options = {}) {
       }
 
       const incomingReportTargets = new Set(extractTrackerReportLinks(addition.report, addition.notes).map(link => link.target));
-      // The optional metadata guard alone needs the API URL parser. Load its
-      // provider graph only for a relevant declaration, not on every merge.
+      // This loads the job board readers, so only when a declared employer posting needs them.
       if (!resolvePostingApi && (declaredEmployerUrl(addition) || existingApps.some(app =>
         (companiesMatch(app.company, addition.company)
           || companiesMatchIgnoringCorporateForm(app.company, addition.company)
@@ -1775,10 +1267,8 @@ export async function mergeTracker(options = {}) {
         await loadAtsIdentityParsers();
       }
 
-      // A report number is also a PDF/index key. If it names conflicting
-      // employer requisitions, even through the same file, appending a row
-      // would preserve the wrong shared key. Keep the artifacts and the TSV
-      // pending instead; never rename a report or overwrite the prior row.
+      // One report number for two employer postings. PDFs are filed by that number, so a second row
+      // would be wrong too: reports and addition stay as they are.
       const conflictingReportTarget = [...incomingReportTargets].find(target => existingApps.some(app =>
         extractTrackerReportLinks(app.report, app.notes).some(link => link.target === target)
         && declaredEmployerConflict(app, addition)));
@@ -1789,26 +1279,15 @@ export async function mergeTracker(options = {}) {
       }
 
       let duplicate = null;
-      // True only for a tier-1 match (report number + company): the one heuristic
-      // tier where the addition is provably the same evaluation as the existing
-      // row, so its role title may replace the row's. Tier-2 (entry num) and
-      // tier-3 (fuzzy role) matches keep the existing title — a fuzzy false
-      // positive that also rewrites the title destroys the evidence that two reqs
-      // were distinct. Pass 0 (URL) grants the same trust for the same reason; it
-      // tracks that separately in `dupReason`.
+      // The addition is provably the row's own evaluation, so its title may replace the row's. Entry
+      // number and title are guesses: a wrong one that also rewrote the title would hide the mistake.
       let reportNumMatched = false;
 
-      // Pass 0 — the posting URL is the stable natural key. When it hits it is
-      // authoritative and no heuristic runs. Tiers 1-3 below remain the fallback
-      // for rows with no URL yet. A row's key is read the way the guards below
-      // read it, from the report when the cell names no posting: the cell alone
-      // missed that row, and the title tiers then appended a second row for the
-      // same posting or updated a same-title row from another board.
+      // The same posting URL decides alone. The row's URL can come from its report: with the cell
+      // only, the search by title would add a second row for this posting.
       //
-      // A key that lost a fragment or is an index page is not a posting on its
-      // own: two hash-routed postings on one board both key to the host root.
-      // There the role must agree too, or a new evaluation renames and relinks
-      // an existing row, Applied included, to a different job.
+      // A URL that lost its fragment, or is an index page, can stand for two postings. There the
+      // title must agree too, or an Applied row is pointed at another job.
       const addUrl = normalizeUrl(addition.url);
       const addKeyLossy = isLossyPostingKey(addition.url);
       let dupReason = null;
@@ -1826,45 +1305,10 @@ export async function mergeTracker(options = {}) {
         }
       }
 
-      // Guard the report/num/fuzzy fallback against collapsing distinct postings.
-      //
-      // ONLY TWO PRESENT-AND-DIFFERENT KEYS ARE EVIDENCE. A key that is absent on
-      // either side says nothing at all, so it must let the tier proceed and decide
-      // on its own signals. This is SQL's three-valued logic: a comparison against
-      // an unknown is UNKNOWN, not "different" — the same reason `x = NULL` is never
-      // true. The earlier version returned true when the ADDITION had no key, which
-      // silently turned "I do not know" into "definitely a different posting" and
-      // made every URL-bearing row unmatchable by the documented 9-column TSV: a
-      // routine re-evaluation appended a duplicate row instead of updating, both
-      // rows pointing at the same report. Record-linkage practice names this
-      // directly — treating missing as disagreement is a known bias, not a safe
-      // default.
-      // Two present-and-different keys are PROOF the rows are distinct postings —
-      // but only while both name an EMPLOYER-CONTROLLED board, where one URL is one
-      // requisition. An aggregator re-lists a requisition the employer hosts
-      // elsewhere, so a single opening routinely carries a LinkedIn URL on the row
-      // it entered by and an Indeed or employer-ATS URL on the row a later sighting
-      // brought in. Those two keys differ because the two BOARDS differ, which is
-      // not information about the posting: it is the same UNKNOWN as an absent key,
-      // and must let the tier decide on company and title instead.
-      //
-      // WITH ONE EXCEPTION, AND IT IS THE POSTING ID. Reading the whole URL as
-      // unknown also swallowed two DIFFERENT requisitions listed on the SAME board:
-      // LinkedIn 4001 (already Applied) and LinkedIn 4002 folded into one row that
-      // still said Applied while pointing at a posting nobody had applied to, with
-      // the first report orphaned and no marker — the silent, unrecoverable
-      // direction. The narrower and correct signal is the requisition identity the
-      // URL carries: two IDs extracted from the SAME aggregator that differ are two
-      // postings. Same ID, one side unextractable, or two different aggregators all
-      // stay UNKNOWN, so slug-vs-id spellings and uk./www. region hosts keep
-      // collapsing and an earlier change is preserved. Gating on the HOST instead was measured
-      // to split one posting across two rows, which is why the ID is the gate.
-      //
-      // Between two employer-controlled URLs, a language param on ONE side is not
-      // proof of two postings: the bare URL and one that asks for a language are
-      // the same page, and the bare URL does not say which language it serves.
-      // Two known, different languages are two language versions, which stay
-      // two rows (postingUrlRelation in url-key.mjs).
+      // Only two URLs that are both there and differ prove two postings. A missing one proves
+      // nothing: taken as different, every re-evaluation without a URL would add a second row.
+      // An aggregator lists again what the employer lists elsewhere, so its URL proves nothing
+      // either, except two different ids on the same board. Nor does a language parameter on one side.
       const urlDiffers = (cand) => {
         if (!addUrl) return false;
         const candPostingUrl = postingUrl(cand);
@@ -1872,35 +1316,21 @@ export async function mergeTracker(options = {}) {
         if (isAggregatorUrl(candPostingUrl) || isAggregatorUrl(addition.url)) {
           const candId = aggregatorPostingId(candPostingUrl);
           const addId = aggregatorPostingId(addition.url);
-          // Comparable only on one board: a LinkedIn id and an Indeed id differing
-          // says the two BOARDS differ, which is the non-signal above.
           return Boolean(candId && addId && candId.domain === addId.domain && candId.id !== addId.id);
         }
         return postingUrlRelation(candPostingUrl, addition.url) === 'distinct';
       };
 
-      // The heuristic tiers additionally refuse to let an UNKEYED addition claim a
-      // row whose posting we do know. That asymmetry is the point of the whole
-      // change: tier 1 matches on the report number, which is provable identity, so
-      // an absent key there must not block — it is UNKNOWN, not "different", and
-      // treating it as different is what made a routine nine-column re-evaluation
-      // append a duplicate row. Tiers 2 and 3 match on an entry number or a fuzzy
-      // title, which are guesses; there, "this row is a specific known posting and
-      // you have not told me which posting you are" is a good reason to stay out.
-      //
-      // A language param on one side only blocks these tiers too. It is not
-      // proof of two postings, so the report tiers above may still match across
-      // it, but it is not proof of one either: a bare row SKIPped for its German
-      // text and an incoming evaluation of the English version share a title,
-      // and folding them would bury the English one under the SKIP.
+      // Entry number and title are guesses, so more stops them. An addition without a URL does not
+      // claim a row whose posting is known. A language parameter on one side stops them as well: a
+      // row skipped for its German text must not swallow the English version.
       const additionReqNum = extractReqNumber(addition.notes);
       const urlBlocksHeuristic = (cand) => {
         if (declaredEmployerConflict(cand, addition)) return true;
         if (urlDiffers(cand)) return true;
         const candPostingUrl = postingUrl(cand);
-        // An old stop with no posting, req, or report identity cannot identify
-        // a newly keyed opening merely by row number or a similar title. Keep
-        // its decision intact; the exact URL/report tiers remain authoritative.
+        // A skipped or discarded row with no URL, req number or report could be any opening. Its
+        // number or title does not make it this one.
         if ((addUrl || additionReqNum) && !normalizeUrl(candPostingUrl)
           && !extractReqNumber(cand.notes)
           && extractReportNum(cand.report, cand.notes) === null
@@ -1913,77 +1343,50 @@ export async function mergeTracker(options = {}) {
         return Boolean(normalizeUrl(candPostingUrl)) && !addUrl;
       };
 
-      // Two req IDs that are both present and differ prove two postings. A
-      // missing ID is unknown here; fuzzyTierMatch separately refuses an
-      // addition whose ID the row cannot confirm.
+      // Two different req numbers prove two postings. A missing one says nothing here.
       const reqNumDiffers = (cand) => {
         const appReqNum = extractReqNumber(cand.notes);
         return Boolean(additionReqNum && appReqNum && additionReqNum !== appReqNum);
       };
 
-      // A pasted job description has no posting URL. Its `JD:
-      // local:jds/…` note is the posting's identity instead, so two different
-      // references are two postings, the same evidence as two req numbers.
-      // Missing on either side stays unknown.
+      // A pasted job description has no URL. Its `JD: local:jds/…` note tells postings apart instead.
       const additionJdRef = jdReferenceNote(addition.notes);
       const jdRefDiffers = (cand) => {
         const appJdRef = jdReferenceNote(cand.notes);
         return Boolean(additionJdRef && appJdRef && additionJdRef !== appJdRef);
       };
 
-      // Pass 0.5 — the addition's own report link and an existing row's report
-      // link resolve to the LITERAL SAME FILE on disk. This is unambiguous proof
-      // of identity, stronger than tier 1 below (bracket-number equality): a
-      // report file is written once, for one specific posting, so two additions
-      // that reference the identical reports/*.md path cannot be two distinct
-      // postings that happen to share a number — unlike a bare number match,
-      // there is no "report-file sequence vs. tracker-row sequence drifted"
-      // explanation available here (the reason for tier 1's company guard).
-      // So this tier, unlike tier 1, does not require the company to also match.
-      //
-      // Two concurrent sessions each wrote a TSV addition for the
-      // same report, one spelled the company "Revera" and the other "Revera
-      // (Cogir Senior Living)" — different enough that tier 1's company guard
-      // refused the match, so a second tracker row was appended pointing at the
-      // exact same report file. A same-file match here needs no such guard.
+      // The same report file is the same evaluation, however the company is spelled: a report is
+      // written once, for one posting. So the company need not match here.
       if (!duplicate) {
         const addPath = resolveReportPath(addition.report);
         if (addPath) {
-          // addPath is already a confirmed file, so an existing row whose link
-          // resolves to the same string names that same file: no stat needed,
-          // and no canonical inspection either — the spelling settles it, and a
-          // row that spells addPath inherits addPath's containment. Statting (or
-          // resolving) every row here cost syscalls per tracker row for each
-          // addition, under the tracker lock.
+          // By path only: addPath is known to be a file, and looking at the disk for every row
+          // would hold the lock longer.
           duplicate = existingApps.find(app => resolveReportTarget(app.report) === addPath && !urlDiffers(app));
           if (duplicate) { dupReason = 'report-file'; reportNumMatched = true; }
         }
       }
 
       if (!duplicate && reportNum) {
-        // Report-number match must also confirm company. Report-file
-        // sequence and tracker-row sequence are independent, so the same number
-        // appearing for two different companies is sequence drift, not a duplicate.
-        // Without the company guard, a NewCo TSV with report [1] silently overwrites
-        // the existing tracker row [1] belonging to an unrelated company.
+        // The company must match too: report numbers and row numbers drift apart, and a bare number
+        // would overwrite the row of another company.
         duplicate = existingApps.find(app => {
           const existingReportNum = extractReportNum(app.report, app.notes);
-          // Provable tier: only a CONFLICT disqualifies, never a missing key.
+          // Only a conflict stops this match, never a missing URL.
           return existingReportNum === reportNum && companiesMatch(app.company, addition.company)
             && !urlDiffers(app) && !declaredEmployerConflict(app, addition);
         });
         if (duplicate) reportNumMatched = true;
       }
 
-      // True when this match would point a submitted row at a posting the URLs
-      // do not show is the same one. Exact URL, same report, same aggregator
-      // id, and an aggregator sighting of an employer URL are not retargets.
+      // Whether this match would point a submitted row at a posting that its URL does not show to
+      // be the same one.
       const wouldRetargetSubmittedRow = (row) => {
         if (dupReason === 'url' || dupReason === 'report-file' || reportNumMatched) return false;
         if (!addUrl) return false;
         const rowUrl = postingUrl(row);
-        // A placeholder, a local:jds pointer, or a report that names no posting
-        // is not a URL this guard can compare. The title match still decides.
+        // No URL on the row to compare: the title decides.
         if (!normalizeUrl(rowUrl)) return false;
         if (normalizeUrl(rowUrl) === addUrl) return false;
         if (isAggregatorUrl(rowUrl) && isAggregatorUrl(addition.url)) {
@@ -1997,12 +1400,8 @@ export async function mergeTracker(options = {}) {
         return true;
       };
 
-      // True when both rows carry a posting URL, the URLs differ, and the pair
-      // crosses boards: at least one is an aggregator, and the two are not on
-      // the same aggregator board. urlDiffers() reads such a pair as UNKNOWN, which leaves the fuzzy title as the only evidence. Two URLs on
-      // one aggregator are not a cross-board pair even when neither carries an
-      // id: urlDiffers() already separates two different ids there, and a
-      // board with no id rule (Dice) spells one posting with or without `src`.
+      // Two URLs on two boards, at least one an aggregator: only the title is left as evidence. Two
+      // on one aggregator do not count: Dice, for one, writes a posting with and without `src`.
       const crossBoardUnknown = (cand) => {
         const candPostingUrl = postingUrl(cand);
         const candUrl = normalizeUrl(candPostingUrl);
@@ -2013,9 +1412,8 @@ export async function mergeTracker(options = {}) {
         return candBoard !== addBoard;
       };
 
-      // Remember the first submitted row this posting must not retarget.
-      // Entry number and the fuzzy title search both skip it, then the search
-      // continues. Warn once, after those tiers, and only when nothing else matched.
+      // The first submitted row this posting must not take over. The search goes on past it, and the
+      // warning comes once, only when nothing else matches.
       let protectedSubmitted = null;
       const skipProtectedSubmitted = (app) => {
         if (!(submittedStatus(app.status) && wouldRetargetSubmittedRow(app))) return false;
@@ -2023,15 +1421,10 @@ export async function mergeTracker(options = {}) {
         return true;
       };
 
-      // The fuzzy company + role tier's test. The entry-number tier below runs
-      // it too, so the two tiers keep one set of guards.
+      // The test by company and title. The search by entry number uses it too.
       const fuzzyTierMatch = (app, widenToCorporateForm) => {
-        // Corporate-form variants of one employer are accepted only by the
-        // fuzzy tier's second pass (widenToCorporateForm). A report or
-        // entry number match with a wider company match would let sequence
-        // drift across two employers write to the wrong row, so the entry-number
-        // tier passes false. This test already requires a fuzzy role match, and
-        // the req-number and URL guards below still get to prove the rows distinct.
+        // "Acme Technologies" for "Acme" counts in the second pass by title only: with an entry number
+        // that drifted, it could write to the row of another employer.
         if (!companiesMatch(app.company, addition.company)
             && !(widenToCorporateForm && companiesMatchIgnoringCorporateForm(app.company, addition.company))) return false;
         if (!roleFuzzyMatch(addition.role, app.role)) return false;
@@ -2041,87 +1434,30 @@ export async function mergeTracker(options = {}) {
           || (additionReqNum && extractReqNumber(app.notes) === additionReqNum)
           || (additionJdRef && jdReferenceNote(app.notes) === additionJdRef);
         if (!comparable && titleKey(addition.role) !== titleKey(app.role)) return false;
-        // Two different posting URLs are two different postings — a fuzzy title
-        // collision must never collapse them. This is the structural version of
-        // the req-number guard, and the tier where an unkeyed addition is
-        // also held back from claiming a row whose posting is known.
         if (urlBlocksHeuristic(app)) return false;
-        // Across two boards the URLs say nothing, so the title is the only
-        // evidence left, and the leniency roleFuzzyMatch allows ("Senior" or
-        // "Principal" on one title alone) is too weak to fold two postings on.
-        // "Technical Account Manager" on Built In folded into an employer row
-        // for "Senior Technical Account Manager" with its own req number,
-        // taking over that row's report link. Fail toward a second row.
+        // Across two boards the title is the only evidence, so "Senior" on one side alone keeps them
+        // apart. A second row is the safer mistake.
         if (crossBoardUnknown(app) && !senioritiesAgree(addition.role, app.role)) return false;
-        // Cross-channel guard: unknown-employer rows (`?`) all normalize
-        // to the same empty company key, but the same role via two DIFFERENT
-        // agencies is two real submissions — merging them silently is exactly
-        // the double-submission hazard the Via column exists to surface. Only
-        // the same channel (the agency re-blasting one listing) is a duplicate.
-        // Via comparison is Unicode-aware: normalizeCompany() would
-        // collapse distinct non-Latin agency names to the same empty key.
-        //
-        // ON A TRACKER THAT HAS A VIA COLUMN, both vias must be PRESENT and equal,
-        // not merely equal. Rejecting only on a difference let two empty
-        // ones compare equal, so two unrelated `?` rows with no Via fell through
-        // to the fuzzy title match and merged. Measured: an existing
-        // `? / Program Manager` (4.2, Applied, report [1]) and an unrelated
-        // `? / Senior Program Manager` became ONE row carrying the addition's
-        // date, score, PDF flag and report link, with the surviving note calling
-        // report [1] "Superseded" — which it was not. The tracker is gitignored
-        // and no .bak is written, so nothing recovers it.
-        //
-        // This is the same three-valued logic Pass 0 states above — an absent key
-        // is UNKNOWN, never "equal" — landing the other way here, on purpose.
-        // There, company and role still carry identity, so an unknown URL must not
-        // block a tier that has other evidence. Here the company key is empty BY
-        // CONSTRUCTION: `?` means "employer not disclosed", so a fuzzy role match
-        // is all that is left, and it is not identity. With nothing to tell the
-        // channels apart, not merging is the recoverable answer — a visible
-        // duplicate row the user can fix, rather than a silent overwrite of a row
-        // whose report link now points at a different job.
-        //
-        // GATED ON THE COLUMN EXISTING, because without it every row parses with
-        // via='' and the addition's own agency is cleared on purpose (see the
-        // Via column warning above): empty-vs-empty is then the NORMAL state
-        // for a genuine same-agency re-blast, not a missing signal, and requiring
-        // a value would turn every legacy re-blast into a duplicate row. On that
-        // layout there is nothing to compare, so the pre-existing behaviour
-        // stands and a Via column is the way to get the guard.
+        // `?` is an employer that nobody named, so the company proves nothing, and one role through
+        // two agencies is two submissions. With a Via column both agencies must be there and equal:
+        // two empty ones would merge unrelated rows, and a second row is easier to mend.
         if (COLMAP.via != null
             && (String(addition.company).trim() === '?' || String(app.company).trim() === '?')) {
           const additionVia = normalizeVia(addition.via || '');
           const appVia = normalizeVia(app.via || '');
           if (!additionVia || !appVia || additionVia !== appVia) return false;
         }
-        // Legacy layout (no Via column): the original difference-only guard, which
-        // is all the information available there.
+        // Without a Via column there is no more than this to compare.
         if (COLMAP.via == null
             && (String(addition.company).trim() === '?' || String(app.company).trim() === '?')
             && normalizeVia(addition.via || '') !== normalizeVia(app.via || '')) return false;
-        // An unnamed employer is no evidence, so two addresses that differ are two jobs. A pasted post has its file as its address.
+        // An unnamed employer is no evidence, so two addresses that differ are two jobs. A pasted post has
+        // its file as its address.
         if ((String(addition.company).trim() === '?' || String(app.company).trim() === '?')
             && !isUnsetUrlCell(addition.url) && !isUnsetUrlCell(app.url)
             && (addUrl || addition.url.trim()) !== (normalizeUrl(postingUrl(app)) || app.url.trim())) return false;
-        // Req/job-number guard (widened by an earlier change): a similarly-worded
-        // title at the same company can still be a genuinely distinct posting
-        // when a req/job number in the Notes column proves it (employers like
-        // TD commonly run concurrent near-identical L&D/HR titles distinguished
-        // only by req#). Originally this only counted when BOTH sides carried
-        // an extractable number and they disagreed — an existing row written
-        // before req numbers were consistently captured has none, so a new
-        // addition FOR A GENUINELY DIFFERENT POSTING that happens to have a req
-        // number fell through to "not proven distinct" and got silently merged,
-        // corrupting the old row's date/score/report/notes.
-        //
-        // The fix is direction-sensitive, not symmetric: only block when the
-        // ADDITION carries a number the existing row cannot confirm or deny.
-        // The other direction — existing row has a req number, addition does
-        // not — is the ordinary re-evaluation shape (a fresh TSV re-scoring the
-        // same posting typically writes new commentary like "re-scored: JD
-        // refreshed" without repeating the req number already sitting in the
-        // row's Notes) and must keep merging; blocking that direction too would
-        // turn every such re-eval into a spurious duplicate row instead.
+        // A req number the row does not have can be another opening, so the addition stays apart. The
+        // other way round is a normal re-evaluation, which seldom repeats the number, and merges.
         const appReqNum = extractReqNumber(app.notes);
         if (reqNumDiffers(app)) return false;
         if (jdRefDiffers(app)) return false;
@@ -2130,42 +1466,17 @@ export async function mergeTracker(options = {}) {
       };
 
       if (!duplicate) {
-        // Exact entry number match — but only when the company also matches.
-        // The TSV `num` doubles as the tracker row id, yet report-file numbering
-        // and tracker-row numbering can drift out of sync (e.g. reports maxed at
-        // 067 while the tracker was already at #69). A bare num collision across
-        // *different* companies is that drift, not a duplicate — matching on num
-        // alone silently merges a brand-new role into an unrelated existing row.
-        //
-        // A num collision at the same company is not on its own evidence that
-        // the addition is the same posting: the number can be a
-        // hand-computed "max + 1" or a number
-        // re-reserved after its stale sentinel was collected, and a row with
-        // no URL (or an aggregator URL, which reads UNKNOWN) has
-        // nothing else to veto on. So the row must also pass the fuzzy tier's
-        // whole test (fuzzyTierMatch, exact company only): the number only
-        // picks which of the rows that pass it is updated. That includes the
-        // Via guard (one role via two agencies is two submissions) and
-        // the one-sided req guard (an addition with a req number
-        // the row cannot confirm is not proven to be that row). A visible
-        // duplicate the user can merge is safer than a silent overwrite of the
-        // row's score, date, report and notes. A legitimate re-evaluation of
-        // one posting still matches: it carries the row's title as well as its
-        // number, and a req number only when the row has the same one.
+        // The same entry number, and the whole test by title too. Numbers drift and are handed out
+        // again, so a number alone would overwrite the row of another posting: it only picks one of
+        // the rows that pass.
         duplicate = existingApps.find(app =>
           app.num === addition.num && fuzzyTierMatch(app, false) && !skipProtectedSubmitted(app)
         );
       }
 
       if (!duplicate) {
-        // Company + role fuzzy match
-        // Two passes, exact company first. With a single find() the wider
-        // corporate-form comparison let an EARLIER "Acme Technologies" row
-        // claim an addition for "Acme" while an exact "Acme" row sat further down
-        // the table: the duplicate that comparison exists to prevent was written
-        // to a second time and the exact row never updated.
-        // Skip a submitted row this posting must not retarget and keep looking,
-        // same as the entry-number tier above.
+        // The exact company first: in one pass, an "Acme Technologies" row further up would take an
+        // addition for "Acme" from the row of that name.
         const fuzzyCandidate = (app, widenToCorporateForm) => {
           if (!fuzzyTierMatch(app, widenToCorporateForm)) return false;
           return !skipProtectedSubmitted(app);
@@ -2180,8 +1491,7 @@ export async function mergeTracker(options = {}) {
         );
       }
 
-      // A protected match that still got selected is cleared here. The tiers
-      // above already skipped those rows, so this does not warn twice.
+      // A last check: a submitted row that was matched after all is let go.
       if (duplicate && submittedStatus(duplicate.status) && wouldRetargetSubmittedRow(duplicate)) {
         console.warn(
           `⚠️  ${file}: #${duplicate.num} is ${duplicate.status} and this posting is not the same URL. Left that row unchanged and added a new one.`,
@@ -2198,13 +1508,8 @@ export async function mergeTracker(options = {}) {
       }
 
       if (duplicate) {
-        // An unscoreable re-evaluation (N/A/—/-) carries no score to write through. Its
-        // score parses to 0, so the downgrade path below would read it as a genuine
-        // zero and overwrite a real score with the sentinel — unrecoverably, since
-        // the tracker is gitignored and no .bak is written. A failed fetch is
-        // "no new score", not "scored zero": leave the row's score, report and PDF as
-        // they stand. When the row itself is not yet scored there is nothing to lose,
-        // so let the normal path refresh its date/notes/report from the re-eval.
+        // No score (N/A, —, -) reads as 0 and would replace a real score. A page that could not be
+        // read is not a low score, so the row stays. A row without a score has nothing to lose.
         if (isUnscoreable(addition.score) && !isUnscoreable(duplicate.score)) {
           console.log(
             `⏭️  Skipping ${file}: re-eval of #${duplicate.num} ${addition.company} — `
@@ -2218,44 +1523,19 @@ export async function mergeTracker(options = {}) {
         const oldScore = parseScore(duplicate.score);
         const oldReportNum = extractReportNum(duplicate.report, duplicate.notes);
 
-        // The row already holds this evaluation: same report, date and score, and
-        // the addition's notes are already on the row. That is the same TSV
-        // arriving a second time: a run killed after the tracker write and before
-        // the TSVs moved to merged/, or a merged/ that could not be created. No
-        // re-evaluation happened, so the row gets no `Re-eval {date} (x→x)` marker
-        // (it would read as a real re-evaluation) and keeps its
-        // Notes as they stand, including anything set-status added since. The rest
-        // of the update still runs, so a pure replay writes the same row again
-        // while a corrected URL, title or location in the TSV still lands. An
-        // addition for the same report that brings a new note (a concurrent
-        // session's re-run) is a re-evaluation as before.
+        // The same addition a second time, after a run that stopped between the tracker and moving
+        // the files. It is no re-evaluation, so Notes get no marker. The rest is written again, so a
+        // corrected URL, title or place still lands.
         const replay = reportNum != null && reportNum === oldReportNum
           && String(addition.date).trim() === String(duplicate.date).trim()
           && newScore === oldScore
           && notesAlreadyHold(duplicate.notes, addition.notes);
 
-        // The row holds a newer evaluation of this posting than the addition.
-        // Files merge in filename order, which mixes batch offer ids with report
-        // numbers, and a stranded or late TSV can arrive after its successor. Writing
-        // it through would put the older score, date and report back on the row.
-        // The row keeps its evaluation; the late report is recorded the way a
-        // replaced one is (`Superseded report [N]`), so it still
-        // counts as referenced and the row says where it went. Only a row that
-        // carries a scored, dated evaluation with its own report is protected: an
-        // unscored row has nothing to lose, and the same day cannot be ordered
-        // from the Date column, so those keep the write-through below. An earlier
-        // date under the row's own report number is older too; there the report
-        // is already on the row, so nothing is recorded.
+        // The row has a newer evaluation. Files merge by name, not by date, so a late one must not put
+        // an older score back. The same day has no order, so that one is written.
         //
-        // The posting's identity is not part of the evaluation. When the addition
-        // matched by its report or URL, what identifies the posting and is
-        // missing from the row is kept, so a later evaluation of a different
-        // opening with the same title is not paired with this row by the fuzzy
-        // tiers: its employer URL fills an empty URL cell or replaces an
-        // aggregator one (an aggregator URL never becomes the key, as in the
-        // update below), and its `JD: local:jds/…` reference and req number go
-        // into Notes when the row has none. Any other URL the row does not
-        // already key on is named in a warning.
+        // What identifies the posting still goes in when the row lacks it (URL, `JD:` note, req
+        // number), so that a later opening with the same title is not taken for this row.
         const additionDay = String(addition.date).trim();
         const rowDay = String(duplicate.date).trim();
         if (oldReportNum != null
@@ -2270,10 +1550,8 @@ export async function mergeTracker(options = {}) {
           );
           const recordsReport = reportNum != null && reportNum !== oldReportNum;
           const provenMatch = reportNumMatched || dupReason === 'url';
-          // With no report link and a match that is a guess, the TSV may be the
-          // only record of a different opening, and archiving it would leave
-          // no trace of it. It stays in the additions
-          // folder, like any refused addition, until someone decides.
+          // Without a report link, and matched by a guess, this file can be the only record of another
+          // opening. It stays for the person to decide.
           if (reportNum == null && !provenMatch) {
             console.warn(
               `⚠️  ${file}: left in place for review. It is older than #${duplicate.num}'s evaluation, has no `
@@ -2284,19 +1562,15 @@ export async function mergeTracker(options = {}) {
             refusedAdditions.push(file);
             continue;
           }
-          // The cell must read back as the same posting: cell() rewrites a `|`
-          // in a URL to ` / `, and a key that changes on the way in is worse
-          // than the one the row has.
+          // cell() turns a `|` in a URL into ` / `. A key that changes on the way in is worse than the
+          // one the row has.
           const urlRoundTrips = Boolean(normalizeUrl(addition.url))
             && normalizeUrl(extractCellUrl(formatUrlCell(addition.url))) === normalizeUrl(addition.url);
           const fillUrl = COLMAP.url != null && provenMatch
             && (isUnsetUrlCell(duplicate.url) || isAggregatorUrl(duplicate.url))
             && urlRoundTrips && !isAggregatorUrl(addition.url);
-          // The req reader takes the first req-like token in Notes, and a file
-          // name such as `acme-job-1234.md`, in a JD reference or in the Report
-          // link buildRow() adds on a layout with no Report column, reads as one.
-          // Both sides are read without those names, and the req number is
-          // written where the row reads it back (see below).
+          // A file name such as `acme-job-1234.md` reads as a req number, so both sides are read
+          // without file names.
           const withoutFileNames = (text) => withoutReportLinks(String(text ?? '').replace(/JD:\s*local:jds\/[^\s;|]+/g, ''));
           let reqClause = '';
           let jdClause = '';
@@ -2325,14 +1599,8 @@ export async function mergeTracker(options = {}) {
               + 'add them with set-status --note if they still apply',
             );
           }
-          // Only a URL match proves a different report is this posting's
-          // history, and only when it links a different file. A report-file
-          // match is the same report file under another number, so there is no
-          // other report to record. Any other match is a
-          // guess, so the report is not attested on the row.
-          // A URL match is found before the report-file tier runs, so the same
-          // file under another number is checked here too.
-          // On a layout with no Report column the row's link is in Notes.
+          // Only a match by URL, with another report file, proves that this report is the posting's
+          // history. The same file can carry two numbers.
           const additionTarget = resolveReportTarget(reportFieldForMetadata(addition));
           const sameReportFile = Boolean(additionTarget)
             && additionTarget === resolveReportTarget(reportFieldForMetadata(duplicate));
@@ -2345,8 +1613,7 @@ export async function mergeTracker(options = {}) {
             );
           }
           if (writeNote || fillUrl || keepsIdentity) {
-            // A clause after a trailing Location label is joined with `; `, as
-            // mergeNotes() does: the dashboard reads the label to the next `;`.
+            // After a Location label with `; `, as in mergeNotes().
             const appendClause = (notes, clause) => {
               const prevNotes = String(notes ?? '').trim();
               const base = ['—', '-', 'N/A'].includes(prevNotes) ? '' : prevNotes.replace(/\s*\.\s*$/, '');
@@ -2355,8 +1622,7 @@ export async function mergeTracker(options = {}) {
             };
             let notes = duplicate.notes;
             if (reqClause) {
-              // Appended, unless a file name earlier in Notes would then be read
-              // first; the req number then leads the cell.
+              // It goes first when a file name before it would be read as the number.
               const appended = appendClause(notes, reqClause);
               notes = extractReqNumber(appended) === extractReqNumber(reqClause)
                 ? appended : `${reqClause}. ${String(notes ?? '').trim()}`;
@@ -2385,22 +1651,8 @@ export async function mergeTracker(options = {}) {
           continue;
         }
 
-        // A re-evaluation writes through in BOTH directions. A lower score is not
-        // noise to discard — it is newer information, and often the most valuable
-        // kind: a targeting/policy change, a freshly-discovered staleness signal (a
-        // requisition turning out to be a year old), or a gap re-weighted from
-        // "ramp-up item" to "decisive gate". The former `newScore > oldScore` gate
-        // sent all of those to a bare `else`, so the tracker kept asserting a stale
-        // optimistic score, the new report was orphaned, and the TSV was archived to
-        // merged/ as if it had landed. Equal scores write through too, since
-        // the notes and report link are still fresher than what the row holds.
-        //
-        // Because the fuzzy matcher can mis-pair genuinely different roles (see
-        // role-matcher.mjs — "Senior" is a stopword and short tokens are dropped), a
-        // downgrade records the superseded report number so a bad match stays
-        // recoverable from the tracker alone. mergeNotes() keeps the existing cell
-        // verbatim and first, so a second downgrade preserves the earlier marker
-        // rather than overwriting it.
+        // A lower score is written too: it is newer, and often the news that matters. The match can be
+        // wrong, so Notes then name the report that was replaced.
         const downgrade = newScore < oldScore;
         const supersededNote = downgrade && oldReportNum && oldReportNum !== reportNum
           ? `Superseded report [${oldReportNum}] (was ${oldScore}/5)`
@@ -2417,37 +1669,16 @@ export async function mergeTracker(options = {}) {
             + (downgrade ? ' — DOWNGRADE, re-eval scored lower' : ''),
           );
         }
-        // The PDF flag describes the row's report, and this branch replaces that
-        // report link. Inheriting duplicate.pdf across a report change carried the
-        // superseded report's check onto the new one: the row claimed a tailored
-        // PDF for a report that has none. A live PDF still filed under the
-        // previous report is re-keyed onto the new report first, so the formula
-        // below still means the linked report is in the index. Fall back to the
-        // existing flag only when the report is unchanged.
-        // reportChanged is "different, including one side absent". Requiring both
-        // sides to be set left a row whose report cell is `—` looking unchanged,
-        // because oldReportNum was null, and the stale check survived. A `—` row
-        // with a check is what an entry looks like before it is evaluated. Both
-        // absent stays unchanged.
+        // The ✅ belongs to the report, so another report does not inherit it. A live PDF is filed under
+        // the new number first; without one the flag turns ❌. No report before counts as changed.
         const reportChanged = String(reportNum ?? '') !== String(oldReportNum ?? '');
         if (reportChanged) await rekeyLivePdf(pdfIndex, oldReportNum, reportNum);
         const pdf = reportNum && pdfIndex.has(String(reportNum))
           ? '✅'
           : (reportChanged ? '❌' : duplicate.pdf);
-        // Which URL the row keys on after this update. The incoming URL
-        // wins by default: a re-evaluation names the posting it read, and a row
-        // that entered by an aggregator moving to the employer's own board is the
-        // direction AGENTS.md asks for. The exception is the reverse: the row
-        // already keys on an employer-controlled URL and the addition brings an
-        // aggregator listing. The employer URL is canonical ("Aggregator Listings
-        // -- Confirm at the Employer"), and an aggregator key is weaker evidence
-        // in every later merge (urlDiffers above reads it as unknown), so the row
-        // keeps its key and the aggregator URL is recorded in Notes instead.
-        //
-        // The row's key is postingUrl(), not the cell alone. A row with an empty
-        // URL cell keys on its report's URL, and this update replaces that report
-        // link, so the cell is the only place left to keep the employer URL. A
-        // tracker with no URL column has no such place, so it is left as before.
+        // The new URL wins, except an aggregator's over the employer's own: that is a weaker key, so it
+        // goes into Notes. The row's URL can come from the report this update replaces, so it is then
+        // written into the cell.
         const rowUrl = postingUrl(duplicate);
         const keepRowUrl = COLMAP.url != null
           && Boolean(normalizeUrl(rowUrl)) && !isAggregatorUrl(rowUrl)
@@ -2458,69 +1689,44 @@ export async function mergeTracker(options = {}) {
         const mergedNotes = replay
           ? String(duplicate.notes ?? '')
           : mergeNotes(duplicate.notes, addition, oldScore, newScore, supersededNote);
-        // Checked against the merged Notes, so a sighting the addition's own Notes
-        // already state in this update is not written a second time.
+        // The merged Notes are checked: the addition can name the listing itself.
         const sightingNote = keepRowUrl ? aggregatorSightingNote(mergedNotes, addition.url) : '';
-        // A trailing Location label runs to the next `;` for the dashboard's
-        // reader, so a clause after it is joined with `; `, as mergeNotes() does.
-        // Only a replay leaves Notes ending in one here.
+        // After a Location label with `; `, as in mergeNotes().
         const updatedNotes = !sightingNote ? mergedNotes
           : /\blocation:[^;]*$/i.test(mergedNotes) ? `${mergedNotes}; ${sightingNote}`
             : `${mergedNotes.replace(/\s*\.\s*$/, '')}. ${sightingNote}`;
         warnNoteUnwritten(file, addition, updatedNotes);
         const updatedLine = buildRow({
           num: duplicate.num, date: addition.date,
-          // A corporate-form match pairs the row with a VARIANT spelling of
-          // its employer, so the row keeps the name it was filed under, the same
-          // rule the fuzzy tiers apply to the role below. Renaming it breaks every
-          // company-keyed join (blacklist, follow-ups,
-          // linkedin-join) and, on a table already holding both spellings, leaves
-          // two rows under one literal name. An exact, URL or report match carries
-          // the incoming spelling, as before.
+          // Matched by another form of the company's name: the row keeps its own, because the block
+          // list, the follow-ups and linkedin-join find it by that name.
           company: (reportNumMatched || dupReason === 'url' || companiesMatch(duplicate.company, addition.company))
             ? addition.company : duplicate.company,
-          // A URL match is a CONFIRMED same-posting identity, so the incoming title
-          // is authoritative the same way a report-number match is — employers do
-          // edit a live posting's title. The fuzzy tiers stay conservative and keep
-          // the existing role, since there the pairing is only a guess.
+          // Employers edit the title of a live posting. Where the match is a guess, the row keeps its title.
           role: (reportNumMatched || dupReason === 'url') ? addition.role : duplicate.role,
           via: addition.via || duplicate.via || '—',
-          // A value already on the row (typed by hand, or an earlier merge) wins
-          // over the report's; the report only fills a row that has none.
+          // A place on the row wins over the one in the report.
           location: addition.location
             || (duplicate.location && duplicate.location !== '—' ? duplicate.location : '')
             || reportPostingLocation(addition.report) || '—',
           score: addition.score, status: duplicate.status, pdf,
           report: addition.report,
           notes: updatedNotes,
-          // Preserve the row's unmapped custom-column cells across the rebuild.
+          // For the cells of the person's own columns.
           raw: duplicate.raw,
-          // Carry the key forward. Without this the update path rewrites the row
-          // with an empty URL cell and the posting loses the very key that matched
-          // it, silently demoting every later merge back to the fuzzy tiers.
+          // Without this the row would lose the key that just matched it.
           url: keepRowUrl ? rowUrl : (addition.url || duplicate.url || ''),
         });
         if (replaceTrackerLine(duplicate.raw, updatedLine)) {
-          // Refresh the cached row from the line just written. `raw` was
-          // captured when applications.md was parsed and used to be left stale
-          // after the write, so a SECOND addition matching this same row found
-          // nothing at indexOf(), fell through a branch with no else, and was
-          // archived as merged — the evaluation was gone with no warning and no
-          // recoverable copy (the tracker is gitignored and no .bak is written).
-          // The stale `score` was just as damaging: the second comparison read
-          // the pre-update score, so which of several re-evaluations survived
-          // depended on TSV filename sort order. Re-parsing the written line is
-          // the faithful refresh — the cached row then holds exactly what a fresh
-          // read of the tracker would produce. syncPdfFlags() has always kept its
-          // cache in step this way; the update path did not.
+          // The cached row must be the line just written. A second addition for it in this run finds it
+          // by `raw` and compares with its score: with old values that evaluation would be lost.
           const refreshed = parseAppLine(updatedLine);
           if (refreshed) Object.assign(duplicate, refreshed);
           else duplicate.raw = updatedLine;
           updated++;
         } else {
-          // Unreachable once `raw` is refreshed above, but never silent again: a
-          // row we cannot locate means the addition was NOT applied, so say so,
-          // keep the TSV out of merged/, and fail the run.
+          // Should not happen, and must not be silent: the addition was not applied, so its file stays
+          // and the run fails.
           console.error(
             `❌ ${file}: could not locate tracker row #${duplicate.num} ` +
             `(${duplicate.company} — ${duplicate.role}) to update; this evaluation was NOT merged.`,
@@ -2528,11 +1734,8 @@ export async function mergeTracker(options = {}) {
           failedAdditions.push(file);
         }
       } else {
-        // New entry - preserve the TSV's reserved ID whenever it is actually
-        // free. Parallel workers can finish out of order, so a valid reservation
-        // may be lower than the current tracker maximum. Renumber only on
-        // a real collision, using the next free ID above the current maximum and
-        // warning loudly so report/tracker drift is visible.
+        // The number the addition reserved, when it is free: workers finish out of order, so it can be
+        // lower than the highest one. A number that is taken gets the next free one, with a warning.
         let entryNum;
         if (!usedNumbers.has(addition.num)) {
           entryNum = addition.num;
@@ -2555,27 +1758,13 @@ export async function mergeTracker(options = {}) {
           location: addition.location || reportPostingLocation(addition.report) || '—',
           score: addition.score, status: addition.status, pdf,
           report: addition.report, notes: addition.notes,
-          // Write the key on the way in. Backfill is the one-time EXPAND phase for
-          // rows that predate the column; a row added today must carry its own URL
-          // or Pass 0 can never match it and dedup stays fuzzy-only for new work.
+          // With its key, so that the next merge finds it by URL.
           url: addition.url || '',
         });
         newLines.push(newLine);
-        // Register the row with the dedup index right away. All
-        // three dedup tiers search `existingApps`, which only ever held rows read
-        // from the file, so two TSVs for the same company+role in ONE run both
-        // appended and the tracker gained duplicate rows — the exact outcome
-        // CLAUDE.md's "NEVER create new entries if company+role already exists"
-        // rule forbids. The parsed row's `raw` is the queued line, and
-        // replaceTrackerLine() knows how to find it in `newLines`, so a later
-        // higher-scored addition updates it in place just like a row already on
-        // disk.
+        // Known from now on, so that a second addition for this job in the same run updates it.
         const parsedNew = parseAppLine(newLine);
         if (parsedNew) {
-          // Mark the row as queued this run: tier-2 treats a num collision with a
-          // same-run row as a reservation race unless the roles also fuzzy-match
-          // (see the tier-2 guard above). Object.assign() in the update path never
-          // deletes the flag, so it survives in-place refreshes within the run.
           parsedNew.addedThisRun = true;
           existingApps.push(parsedNew);
         }
@@ -2584,22 +1773,11 @@ export async function mergeTracker(options = {}) {
       }
     }
 
-    // Insert new lines after the tracker header's separator (see mergeInsertIndex:
-    // the row's own table decides, so a preamble table cannot swallow the batch).
     if (newLines.length > 0) {
       const insertIdx = mergeInsertIndex(appLines);
       if (insertIdx < 0) {
-        // No separator row means no insert point. The old code left
-        // insertIdx at -1, skipped the splice with no else, then carried on to
-        // write the file, archive every TSV into merged/ and print "+N added" —
-        // so a tracker whose table header had been damaged (or a fresh file that
-        // only ever got its `# Applications Tracker` line) swallowed a whole batch
-        // of evaluations while reporting success. Nothing survived: the tracker is
-        // gitignored and merge-tracker keeps no .bak.
-        //
-        // Abort before writing anything. Leaving the tracker and the additions dir
-        // exactly as they were makes the run a no-op that replays cleanly once the
-        // table is repaired.
+        // No separator, no place for the rows. Stop before anything is written, so that the same run
+        // works once the table is repaired.
         console.error(`❌ Aborting merge: ${basename(APPS_FILE)} has no table separator row ("|---|------|...").`);
         console.error(`   There is no insert point for ${newLines.length} new row(s), so NOTHING was written and no TSV was archived.`);
         console.error('   Repair the tracker table header, then re-run — the pending additions in');
@@ -2614,10 +1792,8 @@ export async function mergeTracker(options = {}) {
       appLines.splice(insertIdx, 0, ...newLines);
     }
 
-    // Write back. keptEarlierBackup tells the PDF sync below not to replace
-    // a backup this write just saved, but only while the locked tracker still
-    // matches postMergeText. Another merge can replace both between the
-    // unlock here and the sync's own lock.
+    // The PDF sync below must not replace the backup this write saves. It checks the text under its own
+    // lock, because another merge can come in between.
     let keptEarlierBackup = false;
     let postMergeText = null;
     if (!DRY_RUN) {
@@ -2627,10 +1803,7 @@ export async function mergeTracker(options = {}) {
       postMergeText = matchTrackerEol(APPS_FILE, appLines.join('\n'));
       keptEarlierBackup = writeTrackerReplacing(APPS_FILE, postMergeText);
 
-      // Move processed files to merged/ — but only the ones actually applied.
-      // Archiving a TSV whose row never reached the tracker is what turns a bug
-      // into permanent data loss. The .bak beside the tracker is the previous
-      // file, so it does not contain that row either.
+      // Only files that were applied go to merged/: a row that never reached the tracker would be lost there.
       if (!existsSync(MERGED_DIR)) mkdirSync(MERGED_DIR, { recursive: true });
       const archivable = tsvFiles.filter(f => !failedAdditions.includes(f) && !refusedAdditions.includes(f));
       const rewrittenAdditions = [];
@@ -2639,19 +1812,16 @@ export async function mergeTracker(options = {}) {
         const pending = join(ADDITIONS_DIR, file);
         const archived = join(MERGED_DIR, file);
         const { dev, ino, isLink } = fileIdentity(pending);
-        // After a merge that put a version back and stopped, both names can be
-        // the same file. A rename then does nothing, and leaves it pending.
+        // After a merge that stopped, both names can be one file. A rename then does nothing and leaves
+        // it pending.
         const earlier = existsSync(archived) ? fileIdentity(archived) : null;
         if (earlier && earlier.ino === ino && earlier.dev === dev) unlinkSync(archived);
         renameSyncWithRetry(pending, archived);
         // A link may point elsewhere from merged/, so it is archived unread.
         if (isLink) continue;
-        // Writers take no lock on this directory, so a worker can rewrite its
-        // TSV after the read above. That version is not in the tracker, and in
-        // merged/ no re-run would see it. Compared after the move, when a new
-        // write lands on a new pending file; one already there is newer still,
-        // and this version then stays in merged/. Otherwise merged/ gets the
-        // version that was applied.
+        // Writers take no lock here, so a file can change after it was read, and that version is not in
+        // the tracker. It is compared after the move, when a new write lands on a new pending file. A
+        // changed version goes back, unless a newer one is there, and merged/ gets the one applied.
         let changed = false;
         let putBack = false;
         try {
@@ -2697,10 +1867,7 @@ export async function mergeTracker(options = {}) {
     if (DRY_RUN) console.log('(dry-run — no changes written)');
     trackerLock.release();
 
-    // Sync PDF flags (idempotent; takes the tracker lock again in its own
-    // transaction). In-process: it used to be a sync-pdf-flags.mjs
-    // child, one more node cold start per merge, resolving its tracker from the
-    // env rather than being handed the one just merged.
+    // It takes the tracker lock itself, so it comes after the release.
     if (!DRY_RUN) {
       try {
         const code = await syncTrackerPdfFlags({
@@ -2719,8 +1886,7 @@ export async function mergeTracker(options = {}) {
       }
     }
 
-    // Any addition that could not be applied fails the run. The TSVs stay in the
-    // additions dir, so re-running after the tracker is repaired merges them once.
+    // The files stay where they are, so a run after the repair merges them once.
     if (failedAdditions.length > 0) {
       console.error(
         `\n❌ ${failedAdditions.length} addition(s) were NOT merged and were left in ${ADDITIONS_DIR}: ` +
@@ -2733,29 +1899,15 @@ export async function mergeTracker(options = {}) {
   }
 }
 
-// ---- CLI ----
-//
-// The only place this script reads its environment. Everything below resolves
-// what the module-scope constants used to, from the same variables with the
-// same fallbacks, and hands it to mergeTracker() — so the command line behaves
-// exactly as before while an importer passes its own paths.
+// The only place that reads the environment.
 if (isMainModule(import.meta.url)) {
-  // The flags below are read with argv.includes(), so a flag this script does
-  // not know was dropped without a word: `--dryrun` ran the real merge, rewrote
-  // applications.md and moved the TSVs into merged/ -- the one outcome
-  // --dry-run exists to prevent. Reject it before anything is read or written.
+  // An unknown flag stops here: a mistyped `--dryrun` would run the real merge.
   const argv = process.argv.slice(2);
   validateFlags(argv, MERGE_TRACKER_KNOWN_FLAGS, MERGE_TRACKER_USAGE);
 
   const DATA_ROOT = getCallbackRoot();
-  // Support both layouts: data/applications.md (boilerplate) and applications.md
-  // (original). CALLBACK_TRACKER overrides the path (used by tests and
-  // non-standard layouts). Resolution lives in tracker-utils.mjs so every tracker
-  // writer agrees on the same canonical path (and therefore the same lock).
-  // When no tracker exists yet, the read path falls back to the legacy
-  // root-level applications.md; a first merge creates the tracker, so it must
-  // target the canonical write path instead (AGENTS.md: first-run creation
-  // goes to {DATA_ROOT}/data/applications.md).
+  // Reading falls back to an applications.md at the root. With no tracker at all, the first merge
+  // creates it in data/.
   const readPath = resolveTrackerPath(DATA_ROOT);
   const appsFile = existsSync(readPath)
     ? readPath
@@ -2763,11 +1915,11 @@ if (isMainModule(import.meta.url)) {
   const code = await mergeTracker({
     appsFile,
     dataRoot: DATA_ROOT,
-    // trackerLinkDirsFor() follows the read path; when the merge writes elsewhere, links resolve from the write folder, as written and with symlinks resolved.
+    // When the merge writes elsewhere than it reads, links resolve from there, as written and with symlinks resolved.
     trackerLinkDirs: appsFile === readPath
       ? trackerLinkDirsFor(DATA_ROOT)
       : [...new Set([dirname(appsFile), dirname(resolveTrackerPathForWrite(DATA_ROOT))])],
-    // CALLBACK_ADDITIONS overrides the additions dir (used by tests, mirrors CALLBACK_TRACKER).
+    // CALLBACK_ADDITIONS is for the tests.
     additionsDir: process.env.CALLBACK_ADDITIONS || join(DATA_ROOT, 'batch/tracker-additions'),
     pdfIndexFile: resolvePdfIndexPath(appsFile),
     lockDir: trackerLockDirFor(appsFile),
@@ -2780,7 +1932,6 @@ if (isMainModule(import.meta.url)) {
     holdMs: Number(process.env.CALLBACK_MERGE_HOLD_MS) || 0,
     readyIpc: process.env.CALLBACK_MERGE_READY_IPC === '1',
   });
-  // exitCode, not exit(): every path returns through mergeTracker's finally
-  // (which releases the lock), and a natural exit lets piped output flush.
+  // Not exit(): that would cut off piped output.
   process.exitCode = code;
 }

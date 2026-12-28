@@ -23,8 +23,7 @@ function object(value, name, fields) {
   }
 }
 
-// Keep board/posting identifiers opaque: no casing, Unicode normalization,
-// punctuation removal, URL decoding or numeric coercion can merge two IDs.
+// The ids are taken as they are: other case, decoding or trimming could make one of two.
 function triple(value) {
   object(value, 'strong', TRIPLE_FIELDS);
   let missing = false;
@@ -51,8 +50,7 @@ function triple(value) {
 }
 
 /**
- * The key of a posting, or null when its identity is incomplete. Unknown
- * fields and malformed values throw; the input is never modified.
+ * The key of a posting, or null when a part of it is missing. An unknown field or a wrong type throws.
  * @param {{ats_provider?: string, board_slug?: string, posting_id?: string}} identity
  * @returns {string|null}
  */

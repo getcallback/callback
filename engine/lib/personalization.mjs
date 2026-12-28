@@ -1,8 +1,6 @@
-/**
- * engine/lib/personalization.mjs — the sections of modes/_profile.md, and where each one starts and ends.
- */
+/** engine/lib/personalization.mjs: the sections of modes/_profile.md, and where each one starts and ends. */
 
-/** The nine template sections, in template order. `id` is the API/JSON key. */
+/** In the order of the template. */
 export const SECTIONS = [
   { id: "targetRoles", heading: "## Your Target Roles" },
   { id: "adaptiveFraming", heading: "## Your Adaptive Framing" },
@@ -16,11 +14,9 @@ export const SECTIONS = [
 ];
 
 /**
- * Locate every `# ` / `## ` heading by SOURCE OFFSET — nothing is normalized,
- * so a caller can splice the original string and keep every other byte.
- * A `## ` line inside a code fence is not a heading. `unsure` names the first
- * thing that makes the boundaries ambiguous (a heading-looking line inside an
- * HTML comment, a comment or fence that never closes), or is null.
+ * Every `# ` and `## ` heading with its place in the text as it is, so that a caller can replace one part
+ * and keep every other byte. Not one inside a code fence. `unsure` says what makes the borders unclear (a
+ * heading in an HTML comment, a comment or fence that never closes), or is null.
  */
 export function scanHeadings(text) {
   const heads = [];

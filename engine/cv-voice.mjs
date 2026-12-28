@@ -43,10 +43,8 @@ function norm(text) {
   return String(text).toLowerCase().replace(/\s+/g, ' ').trim();
 }
 
-// A dash between two years is how a range is written, not a stock tell.
-// A month may sit before the end year: "Mar 2020 – Dec 2022".
-// The HTML builder prints "2022–2024" from the start and end fields itself.
-// A metric such as "20–30%" is not a date, so it stays a tell.
+// A dash between two years is how a range is written, with or without a month ("Mar 2020 – Dec 2022").
+// A figure such as "20–30%" is no date, so its dash still counts.
 const MONTH = 'jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?';
 const DATE_RANGE_DASH = new RegExp(
   `((?:19|20)\\d{2})\\s*[\\u2013\\u2014]\\s*(?=(?:(?:${MONTH})\\b\\.?\\s+)?(?:(?:19|20)\\d{2}\\b|present\\b|current\\b|now\\b|today\\b))`,
@@ -55,8 +53,7 @@ const DATE_RANGE_DASH = new RegExp(
 
 function linesOf(text) {
   const broken = String(text)
-    // The <head> is not printed. Its <title> carries the template's own
-    // "Name — CV" separator, which the candidate never wrote.
+    // The <head> is not printed, and the dash in its <title> comes from the template.
     .replace(/<head[\s>][\s\S]*?<\/head>/gi, '\n')
     .replace(/<!--[\s\S]*?-->/g, '\n')
     .replace(/<li\b[^>]*>\s*/gi, '\n- ')
@@ -64,11 +61,8 @@ function linesOf(text) {
     .replace(/<br\s*\/?>/gi, '\n');
   return stripMarkup(broken, { keepLineBreaks: true })
     .split(/\n+/)
-    // stripMarkup turns each block tag into ". ", so a printed line starts with
-    // a period its source line never had. Left in, "I built it." in an answer
-    // and in the letter were two different lines, and the answer's own dash
-    // was still reported. Inside a bullet (<li><p>…) the period sits after
-    // the marker, and left there the bullet no longer read as one.
+    // stripMarkup turns a block tag into ". ", also after the marker of a bullet. Without it the line is
+    // the same as in the source again.
     .map((line) => line
       .replace(/^(?:\.\s+)+/, '')
       .replace(/^([-*+]\s+)(?:\.\s+)+/, '$1')
@@ -77,9 +71,8 @@ function linesOf(text) {
     .filter((line) => line && line !== '.' && line !== '-');
 }
 
-// The PDF path prints a long dash as "-", a curly quote as a straight one, and
-// a no-break space as a space. The phrase check reads both sides that way, so
-// "Results\u2013driven" is still "results-driven". The dash warning reads the raw line.
+// The PDF prints a long dash as "-", a curly quote as a straight one and a no-break space as a space, so
+// phrases are compared like that. The dash warning reads the line as it is.
 function wordingOf(text) {
   return String(text)
     .replace(/[\u2010\u2011\u2012\u2013\u2014\u2015\u2212]/g, '-')
@@ -88,14 +81,12 @@ function wordingOf(text) {
 }
 
 function hasPhrase(text, phrase) {
-  // stripMarkup puts a space where bold or a tag ended, so "**Results**-driven"
-  // reads "Results -driven". A space on either side of a hyphen still matches.
+  // stripMarkup leaves a space where bold ended: "**Results**-driven" reads "Results -driven".
   const body = phrase.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/-/g, ' ?- ?');
   return new RegExp(`(?<![\\p{L}\\p{N}])${body}(?![\\p{L}\\p{N}])`, 'iu').test(text);
 }
 
-// A heading that lists words to avoid is not the candidate's own wording.
-// The shipped template uses both "banned" and "patterns to avoid".
+// A heading over words to avoid, as in the shipped template: those are not the person's own words.
 function isAvoidHeading(title) {
   return /\bbanned\b/i.test(title) || /\bpatterns to avoid\b/i.test(title);
 }
@@ -140,9 +131,8 @@ function wordingFromFacts(text) {
 }
 
 /**
- * Words the candidate wrote down, outside cv.md. A missing file is normal.
- * A cv-facts.json that does not parse adds nothing, so a broken file cannot
- * allow a stock phrase by accident. forbidden_phrases stay blocked.
+ * The person's own words outside cv.md. A cv-facts.json that cannot be read adds nothing, so a broken
+ * file never allows a stock phrase.
  *
  * @param {string} root
  * @returns {string}
@@ -167,8 +157,7 @@ export function voiceIssues(generated, source) {
   const sourceLineNorms = linesOf(sourceText).map(norm);
   const sourceLines = new Set(sourceLineNorms);
   const sourceCleanLines = new Set(sourceLineNorms.map(cleanBullet));
-  // Emphasis is still the candidate's phrase: "best **practices**" matches
-  // "best practices". Line breaks stay, so two neighboring lines do not join.
+  // "best **practices**" is the person's phrase too. Line breaks stay, or two lines would join into one.
   const sourcePhrases = wordingOf(stripMarkup(sourceText, { keepLineBreaks: true }));
   const issues = [];
   const seen = new Set();
@@ -186,9 +175,8 @@ export function voiceIssues(generated, source) {
   const genLines = linesOf(generated);
 
   for (const line of genLines) {
-    // A whole source line counts at any length, so a copied "2021–2024" stays.
-    // A fragment has to be long enough, and it has to sit inside one source
-    // line. Searching the collapsed CV would join "best" and "practices".
+    // A whole line of the source counts at any length. A part of one must be long enough and inside one
+    // line, or "best" and "practices" from two lines would do.
     const lineNorm = norm(line);
     const cleanLine = cleanBullet(lineNorm);
     const alreadyInSource = sourceLines.has(lineNorm)
@@ -206,13 +194,11 @@ export function voiceIssues(generated, source) {
     }
   }
 
-  // 1. Robotic connector phrasing ("resulting in", "thereby", etc.)
   const connectorHits = genLines.filter((l) => CONNECTOR_REGEX.test(l));
   if (connectorHits.length > 0) {
     push('connector', `Found ${connectorHits.length} template connector(s) ("resulting in", "thereby", etc.)`);
   }
 
-  // 2. Four or more consecutive bullets starting with "<Verb>ed ..."
   let edStreak = 0;
   for (const line of genLines) {
     if (BULLET_VERB_ED_REGEX.test(line)) {
@@ -235,8 +221,8 @@ export function voiceIssues(generated, source) {
 }
 
 /**
- * The wording failure a renderer shows. A long dash is a warning, not a
- * failure: the PDF path already normalizes it. Null when nothing blocks.
+ * What a renderer shows when the wording fails, or null. A long dash is only a warning, because the PDF
+ * replaces it.
  *
  * @param {{kind: string, value: string}[]} issues
  * @param {string} [label]

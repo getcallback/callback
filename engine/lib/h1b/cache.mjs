@@ -1,24 +1,18 @@
-// Filesystem cache for H-1B sponsor lookups.
-// One JSON file per company under {cacheDir}/{cacheKey(name)}.json.
-// Positive entries default TTL 90d, negative (unresolved names) default 30d.
+// The H-1B answers on disk, one JSON file for each company. A name that was not found is asked again sooner.
 
 import { mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { getCallbackRoot } from '../../path-resolver.mjs';
 
-// Under the data root, like every other writer, so a split install keeps its
-// cache with the rest of the user layer instead of in the code tree. Never
-// process.cwd(): running the CLI from another directory must reuse the one cache
-// tree rather than create a stray one.
+// Under the data root, never the current folder: the command must find the same files from anywhere.
 export const defaultCacheDir = () => path.join(getCallbackRoot(), 'data', 'cache', 'h1b');
 const DEFAULT_TTL_DAYS = 90;
 const DEFAULT_NEG_TTL_DAYS = 30;
 const DAY_MS = 86_400_000;
 
-// The slug is bounded (long employer names would otherwise blow past
-// ENAMETOOLONG) and suffixed with a digest of the full name so that distinct
-// names which slugify identically ("AB C" vs "A BC") get distinct entries.
+// The name is cut, because a file name has a limit, and gets a digest, because "A&B" and "A B" would
+// else be one file.
 export function cacheKey(name) {
   const raw = typeof name === 'string' ? name : '';
   const slug = raw.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
@@ -49,15 +43,14 @@ export async function readCache(name, opts = {}) {
     return null;
   }
   if (!entry || typeof entry !== 'object' || typeof entry.fetchedAt !== 'string') return null;
-  // A well-formed entry always carries a data payload (writeCache guarantees
-  // it): an entry without one is malformed, so fail closed.
+  // writeCache always writes `data`, so an entry without it is broken.
   if (!('data' in entry)) return null;
 
   const fetchedAt = Date.parse(entry.fetchedAt);
   if (!Number.isFinite(fetchedAt)) return null;
 
   const age = Date.now() - fetchedAt;
-  // A future fetchedAt is clock skew or tampering; either way not usable.
+  // From the future: the clock is wrong, or somebody changed the file.
   if (age < 0) return null;
 
   const ttl = entry.negative === true ? negTtlDays : ttlDays;
@@ -72,8 +65,7 @@ export async function writeCache(name, data, opts = {}) {
 
   await mkdir(cacheDir, { recursive: true });
 
-  // The caller may pin the timestamp it already printed, so a later warm
-  // read serves back exactly the bytes the original run reported.
+  // The caller can pass the time it has shown already, so that a later read gives the same.
   const fetchedAt = typeof opts.fetchedAt === 'string' ? opts.fetchedAt : new Date().toISOString();
   const entry = { data, fetchedAt };
   if (negative) entry.negative = true;
@@ -84,7 +76,6 @@ export async function writeCache(name, data, opts = {}) {
     await writeFile(tmpPath, JSON.stringify(entry, null, 2), 'utf8');
     await rename(tmpPath, finalPath);
   } catch (err) {
-    // Never leave a half-written .tmp behind; surface the original failure.
     await unlink(tmpPath).catch(() => {});
     throw err;
   }

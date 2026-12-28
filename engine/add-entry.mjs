@@ -1,55 +1,31 @@
 /**
- * add-entry.mjs: puts one entry of markdown into the CV, once.
- *
- * Its caller (agent/grow.mjs) writes the entry, shows it and asks before anything
- * is saved. This only finds the section and leaves out what is already there. It
- * never makes up or rewrites a word.
+ * add-entry.mjs: puts one entry of markdown into the CV, once. agent/grow.mjs writes it and asks the
+ * person first. Nothing here makes up or rewrites a word.
  */
 
 import { normalizeTextKey } from './tracker-parse.mjs';
 import { boldLineText, headingText, isExperienceHeading, normalizePandocLine, parseCompanyHeading, toPlainText } from './lib/cv-markdown.mjs';
 import { aliasSectionKey } from './lib/cv-section-aliases.mjs';
 
-// Normalize a title/heading for duplicate detection: lowercase, collapse to
-// letters and digits. "FraudShield", "Fraud-Shield", "fraud shield" all match.
-//
-// Delegates to the shared normalizeTextKey rather than keeping a private
-// `[a-z0-9]` strip. That strip deleted every non-Latin character, so a CV
-// written in Japanese, Russian or Hindi keyed EVERY heading and dedup key to
-// '' — which made `add` unusable rather than inaccurate: the non-empty-dedupKey
-// guard below rejected a key the user had actually supplied, and two different
-// section headings both keying to '' matched each other, so an entry could land
-// under the wrong heading.
-//
-// Latin behaviour is unchanged except that an accented word now keys
-// faithfully: "Café" was truncated to "caf" (it never matched "Cafe" either
-// way), and now keys as "café".
+// "FraudShield", "Fraud-Shield" and "fraud shield" are one name. normalizeTextKey keeps every script:
+// with [a-z0-9] alone, all headings of a Japanese CV would be the same empty key.
 function normalizeKey(s) {
   return typeof s === 'string' ? normalizeTextKey(s) : '';
 }
 
-// Split a markdown doc into the block belonging to a `## <section>` heading:
-// { before, heading, body, after }. `body` runs up to the next `## ` heading
-// (or EOF). Returns null when the section is absent. Headings are read the
-// way engine/lib/cv-markdown.mjs reads cv.md, so a Pandoc-converted
-// `## **[Projects]{.smallcaps}**` or `## Projects {#projects}` is the
-// Projects section rather than a reason to append a second one, and a heading
-// indented up to three spaces both starts and ends a section.
+// Read like the rest of cv.md, so `## **[Projects]{.smallcaps}**` and `## Projects {#projects}` are the
+// Projects section too.
 const levelTwoHeading = (line) => headingText(normalizePandocLine(line), 2);
 
-// The canonical section a heading names ('experience', 'projects', …), or
-// null. "## Work Experience", "## Professional Experience" and "## Experience"
-// are one section to the rest of the CV tooling, so they are one here too.
+// The section a heading names, or null: "Work Experience" and "Experience" are one.
 function sectionKind(text) {
   const title = String(text ?? '').trim().replace(/\s*[:\uFF1A]$/, '');
   if (isExperienceHeading(title)) return 'experience';
   return aliasSectionKey(title);
 }
 
-// A heading with the same name wins; failing that, the first heading that names
-// the same section. The caller sends a role to `Work Experience`, and a CV
-// whose section is `## Experience` got a second experience section at the end
-// of the file, with the role dedup never seeing the roles already there.
+// The section with that name, else the first of the same kind: a role for `Work Experience` belongs under
+// `## Experience`, where the roles are that it could repeat. Null when there is none.
 export function locateSection(md, section) {
   const target = normalizeKey(section);
   const kind = sectionKind(section);
@@ -68,10 +44,8 @@ export function locateSection(md, section) {
   };
 }
 
-// The identifiers an entry can be recognized by within a section: bold spans
-// (**Name**) and any sub-headings (### / ####). Matching dedup against these
-// discrete names — not the raw section text — stops a short key like "AI" from
-// colliding with an unrelated substring (e.g. the "ai" inside "email").
+// The names in a section: bold text and headings below it. Only these are compared, or a key such as "AI"
+// would be found in "email".
 function extractIdentifiers(body) {
   const ids = [];
   for (const m of body.matchAll(/\*\*([^*]+)\*\*/g)) ids.push(m[1]);
@@ -79,8 +53,7 @@ function extractIdentifiers(body) {
   return ids;
 }
 
-// A role's title line: `**Senior Engineer**`, or the bold run that opens
-// `**Senior Engineer** · 2020 - 2022`. Null for any other line.
+// The title of a role: `**Senior Engineer**`, also with more behind it (`**Senior Engineer** · 2020 - 2022`).
 function roleTitleText(line) {
   const whole = boldLineText(line);
   if (whole !== null) return whole;
@@ -90,9 +63,7 @@ function roleTitleText(line) {
 
 const isHeadingUpToLevel3 = (line) => [1, 2, 3].some(level => headingText(line, level) !== null);
 
-// The roles in a block of cv.md lines: each `### Company — Location` heading
-// with the titles under it, up to the next heading of level 3 or above. One
-// employer block can hold several titles (a promotion), so `titles` is a list.
+// The roles in a text: each `### Company — Location` with the titles under it. One company can have several.
 function extractRoles(text) {
   const lines = text.split('\n').map(normalizePandocLine);
   const roles = [];
@@ -112,16 +83,9 @@ function extractRoles(text) {
   return roles;
 }
 
-// Does the named CV section already contain an entry matching dedupKey?
-// Compares the key against each entry's identifier (normalized equality), not a
-// substring of the whole section body.
-//
-// A role entry (`### Company — Location` then `**Title**`) is matched on the
-// company and the title together instead. The whole heading never equals a
-// dedupKey of "Globex" when the CV says `### Globex — Remote`, so the role was
-// added twice; and a title alone matches another employer's role with the
-// same title, so a new role was dropped as a duplicate. With no title in the
-// entry, the company alone decides.
+// Whether the section has this entry already. A role is compared by company and title together: a title
+// alone also fits another employer's role, and a heading such as `### Globex — Remote` is never equal
+// to "Globex". Without a title the company decides.
 export function cvHasEntry(md, section, dedupKey, entry) {
   const key = normalizeKey(dedupKey);
   if (!key) return false;
@@ -138,9 +102,7 @@ export function cvHasEntry(md, section, dedupKey, entry) {
   return extractIdentifiers(loc.body).some(id => normalizeKey(id) === key);
 }
 
-// Insert a pre-formatted entry under `## <section>`, creating the section at
-// end-of-file when absent. Trailing whitespace inside the section is trimmed so
-// entries stack cleanly with a single blank line between the heading and body.
+// Put the entry into its section, or into a new one at the end of the file.
 function insertIntoCvSection(md, section, entry) {
   const block = entry.replace(/\s+$/, '');
   const loc = locateSection(md, section);
@@ -157,9 +119,8 @@ function insertIntoCvSection(md, section, entry) {
 }
 
 /**
- * The CV with the entry in its section, or null when it is already there.
- * A CRLF cv.md is edited as LF and written back as CRLF, so the inserted lines
- * match the file instead of leaving mixed line endings.
+ * The CV with the entry in its section, or null when it is already there. A CRLF file is worked on as LF
+ * and goes back as CRLF, so its line endings do not get mixed.
  */
 export function addEntry(cv, { section, dedupKey, entry }) {
   if (typeof section !== 'string' || !section.trim() || /[\r\n]/.test(section) || typeof entry !== 'string' || !entry.trim()) {

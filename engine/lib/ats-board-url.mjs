@@ -1,24 +1,17 @@
 // @ts-check
 /**
- * engine/lib/ats-board-url.mjs: the canonical careers URL of an ATS board, in the
- * exact shape that ATS's provider detect() reads.
- *
- * discover-ats.mjs builds every probe candidate with BOARD_URL_BUILDERS, so a
- * board it confirms is one the scanner can later read, and re-exports
- * buildBoardUrl and SLUG_RE. engine/lib/parse-board-url.mjs reads a URL back.
+ * engine/lib/ats-board-url.mjs: the careers URL of a board, in the form that its provider's detect()
+ * reads. engine/lib/parse-board-url.mjs reads one back.
  */
 
-// Safe charset for a slug that will be interpolated into an ATS URL. Mixed
-// case is intentional: Ashby boards are case-sensitive (AlephAlpha, DeepL).
+// Safe inside a URL. Upper case stays: Ashby boards are case-sensitive (AlephAlpha, DeepL).
 export const SLUG_RE = /^[A-Za-z0-9._-]+$/;
 
 const lower = (/** @type {string} */ s) => String(s).toLowerCase();
 
 /**
- * slug → careers_url on each vendor's default host. Vendors that put the
- * company in a subdomain are matched lowercase-only by their providers, so
- * their builder lowercases the slug rather than emit a URL the provider would
- * then reject.
+ * slug → careers_url on the default host. Where the company is a subdomain, the provider accepts lower
+ * case only.
  * @type {Readonly<Record<string, (slug: string) => string>>}
  */
 export const BOARD_URL_BUILDERS = Object.freeze({
@@ -52,9 +45,7 @@ export const BOARD_URL_BUILDERS = Object.freeze({
 });
 
 /**
- * Vendors that host boards in more than one region. A board in the EU region
- * is a different board from a US one with the same slug, so the region is part
- * of the URL. `us` is the default host above.
+ * Vendors with boards in more than one region: the same slug in the EU is another board.
  * @type {Readonly<Record<string, Readonly<Record<string, (slug: string) => string>>>>}
  */
 export const REGIONAL_BOARD_URL_BUILDERS = Object.freeze({
@@ -69,13 +60,8 @@ export const REGIONAL_BOARD_URL_BUILDERS = Object.freeze({
 });
 
 /**
- * Vendors whose boards live on one default host (the builder above) or on one
- * of a few other hosts. The region names the other host; it is part of the
- * URL, and a board on the default host has no region.
- *   - Zoho Recruit: <tenant>.zohorecruit.com by default; the region names its
- *     other data-centre domains, au for .com.au and cn for .com.cn.
- *   - Personio: <tenant>.jobs.personio.de by default (the host its provider
- *     reads a bare tenant on); com for <tenant>.jobs.personio.com.
+ * Vendors with other hosts next to the default one. The region names the other host, and a board on the
+ * default host has none.
  * @type {Readonly<Record<string, Readonly<Record<string, (slug: string) => string>>>>}
  */
 export const OPTIONAL_REGION_BOARD_URL_BUILDERS = Object.freeze({
@@ -93,34 +79,26 @@ export const OPTIONAL_REGION_BOARD_URL_BUILDERS = Object.freeze({
   }),
 });
 
-/** Vendors whose board id is the company's subdomain on the vendor's host. */
+/** Vendors that have the company as a subdomain. */
 export const SUBDOMAIN_ATS = Object.freeze([
   'recruitee', 'breezy', 'bamboohr', 'pinpoint', 'applicantpro', 'hibob', 'hirehive', 'homerun', 'jazzhr', 'keka',
   'personio', 'taleez', 'teamtailor', 'trakstar', 'varbi', 'zoho-recruit', 'avature',
   'eightfold',
 ]);
 
-/**
- * The subdomain vendors whose board id the builder and the validator check as
- * one DNS label of at most 63 characters, not one of the vendor's own
- * subdomains. recruitee, breezy, bamboohr and pinpoint, admitted first, keep
- * the rule they were admitted with.
- */
+/** The ones of these whose board id must be one DNS label. The four named below have a looser rule. */
 export const DNS_LABEL_ATS = Object.freeze(
   SUBDOMAIN_ATS.filter((ats) => !['recruitee', 'breezy', 'bamboohr', 'pinpoint'].includes(ats)),
 );
 
-// The first path segments on myjobs.adp.com that are its own routes, not career sites: the list in
-// engine/providers/adp-myjobs.mjs.
+// Paths on myjobs.adp.com that are no career site, as in engine/providers/adp-myjobs.mjs.
 export const ADP_MYJOBS_RESERVED = Object.freeze(['public', 'admin', 'myadp_prefix']);
 
 // One DNS label: letters, digits and inner hyphens, at most 63 characters.
 const SUBDOMAIN_LABEL_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 
 /**
- * Subdomains a vendor runs for itself, which its provider never reads as a
- * board: each list is the one in engine/providers/<ats>.mjs. The validator and the
- * importer refuse them as board ids, and no URL is built for them.
+ * Subdomains a vendor uses for itself, never a board: the lists of engine/providers/<ats>.mjs.
  * @type {Readonly<Record<string, readonly string[]>>}
  */
 export const SUBDOMAIN_RESERVED_LABELS = Object.freeze({
@@ -135,9 +113,7 @@ export const SUBDOMAIN_RESERVED_LABELS = Object.freeze({
 });
 
 /**
- * Whether `board` is a board id a subdomain vendor can serve: one DNS label
- * (any letter case; the builders lowercase it) that is not one of the vendor's
- * own subdomains.
+ * Whether `board` is one DNS label and not one of the vendor's own subdomains.
  * @param {string} ats
  * @param {string} board
  */
@@ -147,33 +123,29 @@ function isSubdomainBoard(ats, board) {
   return !(Object.hasOwn(SUBDOMAIN_RESERVED_LABELS, ats) && SUBDOMAIN_RESERVED_LABELS[ats].includes(label));
 }
 
-// Workday needs three coordinates, not a slug: tenant, instance (wdN) and site.
-// The same board can be served from two host forms, so the form is recorded too:
+// A Workday board is "<tenant>/<wdN>/<site>". One board can have two hosts, so that is kept too:
 //   jobs: https://<tenant>.<wdN>.myworkdayjobs.com/<site>
 //   site: https://<wdN>.myworkdaysite.com/recruiting/<tenant>/<site>
 export const WORKDAY_SEGMENT_RE = /^[A-Za-z0-9_-]+$/;
 export const WORKDAY_INSTANCE_RE = /^wd[0-9]{1,3}$/;
 
-// SuccessFactors' classic career pages need three coordinates:
-// the host label (career2, career5…), the domain (.eu or .com) and the company id of ?company=. The board is
-// "<label>/<eu|com>/<company>", and its page https://<label>.successfactors.<eu|com>/career?company=<company>.
+// A SuccessFactors classic board is "<label>/<eu|com>/<company>", and its page
+// https://<label>.successfactors.<eu|com>/career?company=<company>.
 export const SF_CLASSIC_LABEL_RE = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/;
 export const SF_CLASSIC_DOMAINS = Object.freeze(['eu', 'com']);
 export const SF_CLASSIC_COMPANY_RE = /^[A-Za-z0-9_-]{1,64}$/;
 
-// Cornerstone OnDemand career sites need three coordinates, as engine/providers/csod.mjs reads them: the tenant's host label
-// on csod.com, the career site's number and the corp name of ?c=. The board is "<tenant>/<site>/<corp>", and its page
-// https://<tenant>.csod.com/ux/ats/careersite/<site>/home?c=<corp>. Reserved and test tenants are not boards.
+// A Cornerstone OnDemand board is "<tenant>/<site>/<corp>", and its page
+// https://<tenant>.csod.com/ux/ats/careersite/<site>/home?c=<corp>. Reserved and test tenants are no boards.
 export const CSOD_TENANT_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
-// A test tenant carries the token as a whole hyphen-separated part; a substring is not one (devon, trainline are real).
+// A whole part between hyphens only: devon and trainline are real tenants.
 export const CSOD_TENANT_TEST_RE = /(?:^|-)(?:test|stage|staging|stg|uat|dev|sandbox|pilot|demo|train|training)(?:-|$)/;
 export const CSOD_RESERVED_TENANTS = Object.freeze(['www', 'api', 'login', 'help', 'status']);
 export const CSOD_SITE_RE = /^[1-9][0-9]{0,2}$/;
 export const CSOD_CORP_RE = /^[A-Za-z0-9_-]{1,60}$/;
 
-// Oracle Recruiting Cloud needs two coordinates, as engine/providers/oraclecloud.mjs reads them: the tenant's host on
-// Oracle's cloud (with its region and ocs labels and the numbered apex, as the provider's ORACLE_HOST_RE) and the
-// career site's number. The board is "<host>/<siteNumber>". A tenant on a company's own domain is not admitted here.
+// An Oracle Recruiting Cloud board is "<host>/<siteNumber>", as in engine/providers/oraclecloud.mjs. A
+// tenant on a company's own domain is not supported here.
 export const ORACLECLOUD_HOST_RE = /^[a-z0-9-]+\.fa\.(?:[a-z0-9-]+\.)?(?:ocs\.)?oraclecloud(?:[1-9][0-9]?)?\.com$/;
 export const ORACLECLOUD_SITE_RE = /^[A-Za-z0-9_-]{1,64}$/;
 
@@ -181,7 +153,6 @@ export const ORACLECLOUD_SITE_RE = /^[A-Za-z0-9_-]{1,64}$/;
 export const BOARD_ATS = Object.freeze([...Object.keys(BOARD_URL_BUILDERS), 'successfactors-classic', 'oraclecloud', 'csod', 'workday']);
 
 /**
- * Build an Oracle Recruiting Cloud careers URL from its coordinates.
  * @param {{host: string, site: string}} coords
  * @returns {string|null} null when a coordinate is malformed.
  */
@@ -192,7 +163,6 @@ function oraclecloudBoardUrl({ host, site }) {
 }
 
 /**
- * Build a Cornerstone OnDemand career site URL from its coordinates.
  * @param {{tenant: string, site: string, corp: string}} coords
  * @returns {string|null} null when a coordinate is malformed, reserved or a test tenant.
  */
@@ -205,7 +175,6 @@ function csodBoardUrl({ tenant, site, corp }) {
 }
 
 /**
- * Build a SuccessFactors classic careers URL from its coordinates.
  * @param {{label: string, domain: string, company: string}} coords
  * @returns {string|null} null when a coordinate is malformed.
  */
@@ -217,7 +186,6 @@ function successfactorsClassicBoardUrl({ label, domain, company }) {
 }
 
 /**
- * Build a Workday careers URL from its coordinates.
  * @param {{tenant: string, instance: string, site: string, host?: string}} coords
  * @returns {string|null} null when a coordinate is malformed or the host form is unknown.
  */
@@ -231,16 +199,10 @@ function workdayBoardUrl({ tenant, instance, site, host = 'jobs' }) {
 }
 
 /**
- * The canonical careers URL of a board.
- *
- * `region` is required on the regional vendors (greenhouse, lever), optional on
- * personio and zoho-recruit (absent on the default host) and must be absent
- * elsewhere; `workday_host` is required on workday and must be absent
- * elsewhere; a Workday `board` is `tenant/wdN/site`; a subdomain board id
- * must be a host label its vendor serves. Anything that does not fit returns
- * null rather than a URL, so a caller never probes or stores a guess. The
- * builder checks the shape of the address only: length, numeric-only ids,
- * placeholders and letter case are checked by engine/lib/parse-board-url.mjs.
+ * The careers URL of a board, or null when anything does not fit, so that nobody probes or stores a
+ * guess. `region` is required for greenhouse and lever, optional for personio and zoho-recruit, and not
+ * allowed elsewhere. `workday_host` goes with workday only. Length, placeholders and letter case are
+ * checked in engine/lib/parse-board-url.mjs.
  *
  * @param {{ats?: unknown, region?: unknown, board?: unknown, workday_host?: unknown}} row
  * @returns {string|null}
@@ -274,8 +236,7 @@ export function buildBoardUrl({ ats, region, board, workday_host } = {}) {
     const [label, domain, company] = parts;
     return successfactorsClassicBoardUrl({ label, domain, company });
   }
-  // Own-property lookups only: a plain index would find Object.prototype keys
-  // ("constructor", "toString") and call them as builders.
+  // hasOwn, or "constructor" would be found and called as a builder.
   if (!Object.hasOwn(BOARD_URL_BUILDERS, ats)) return null;
   if (workday_host !== undefined || !SLUG_RE.test(board)) return null;
   if (DNS_LABEL_ATS.includes(ats) && !isSubdomainBoard(ats, board)) return null;

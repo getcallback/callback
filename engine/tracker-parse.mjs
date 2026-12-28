@@ -1,15 +1,8 @@
 /**
- * tracker-parse.mjs — shared header-aware column mapping for `data/applications.md`.
+ * tracker-parse.mjs: read `data/applications.md`, with its columns found by the name in the header.
  *
- * The tracker is a markdown table that several scripts read. These helpers made the
- * column layout customizable (e.g. an inserted Location column) by mapping
- * columns *by header name* instead of fixed position — but that logic only
- * lived in `merge-tracker.mjs`. This module is the single home for it, so every
- * reader (merge-tracker, followup-cadence, analyze-patterns)
- * tolerates the same layouts and cannot drift apart.
- *
- * Indexing matches `line.split('|')`: index 0 is the empty cell before the
- * leading pipe, so the first real column ("#"/num) is index 1.
+ * The person can add or move a column, so every script that reads the tracker reads it through here.
+ * An index is the one of `line.split('|')`: 0 is the empty text before the first pipe, `#` is 1.
  */
 
 import { readFileSync } from 'fs';
@@ -20,12 +13,7 @@ export const LEGACY_COLMAP = {
   num: 1, date: 2, company: 3, role: 4, score: 5, status: 6, pdf: 7, report: 8, notes: 9,
 };
 
-/**
- * The content of a tracker created from nothing, the one skeleton every
- * creator writes (the first meeting and merge-tracker.mjs). It carries the URL
- * column so posting-URL dedup works from the first merge; without it a tracker
- * falls back to fuzzy company+role matching.
- */
+/** A new tracker. Its URL column lets duplicates be found by address from the first merge on. */
 export const NEW_TRACKER_CONTENT = [
   '# Applications Tracker',
   '',
@@ -35,14 +23,8 @@ export const NEW_TRACKER_CONTENT = [
 ].join('\n');
 
 /**
- * Header text (lowercased) → canonical field name. Includes ES aliases.
- * Loaded from tracker-aliases.json, the one alias table. Add new aliases in the
- * JSON, not here.
- *
- * A missing or corrupt JSON is a broken install (the file ships alongside this
- * module in SYSTEM_PATHS/BOOTSTRAP_PATHS): fail fast with an actionable
- * message rather than degrading silently — a quiet fallback here would
- * reintroduce exactly the reader drift the shared table exists to prevent.
+ * Header text (lowercased) → canonical field name. New aliases go into tracker-aliases.json.
+ * A missing file is a broken install and stops everything: a silent fallback would read wrong columns.
  */
 const HEADER_ALIASES = (() => {
   const src = new URL('./tracker-aliases.json', import.meta.url);
@@ -57,16 +39,7 @@ const HEADER_ALIASES = (() => {
   }
 })();
 
-/**
- * A score cell in the tracker: `N/5`, `N.N/5` or `N,N/5` (any precision), or the
- * sentinels `N/A` / `DUP` / `—` (em dash) / `-` (hyphen). Markdown bold is
- * stripped first. `—`/`-` mirror the tracker's own "no data" convention used
- * in every other column (Report, PDF, etc.) —: a backfilled entry
- * with no evaluation (e.g. a rejection for a role never run through
- * `oferta`) needs a score-cell sentinel too, not just `N/A`. A status label
- * never matches this, which is what makes it a reliable discriminator between
- * the score and status columns regardless of their order.
- */
+/** `N/5`, `N.N/5` or `N,N/5`. A status never looks like this, so score and status cannot be confused. */
 const SCORE_CELL_RE = /^\d+(?:[.,]\d+)?\/5$/;
 
 /** @param {string} v @returns {boolean} whether the cell reads as a score. */
@@ -76,9 +49,8 @@ export function looksLikeScoreCell(v) {
 }
 
 function foldScoreText(s) {
-  // Fullwidth digits and a fullwidth dot or comma (a CJK keyboard, or a paste
-  // from Word) are the same number. Leaving them out made the regex skip to
-  // the ASCII "5" after the slash, and dedup then kept that row as a 5.
+  // Fullwidth digits, dot and comma (a CJK keyboard, a paste from Word) are the same number. Left as
+  // they are, only the ASCII "5" after the slash would be read as the score.
   return String(s ?? '').replace(/[\uFF10-\uFF19\uFF0E\uFF0C]/g, (ch) => {
     const code = ch.charCodeAt(0);
     if (code === 0xFF0E) return '.';
@@ -88,11 +60,7 @@ function foldScoreText(s) {
 }
 
 /**
- * Parse numeric score from a Score cell string.
- *
- * Extracts the first number (including decimals), stripping markdown bold syntax.
- * Normalizes European decimal comma to dot. Returns 0 when no numeric value is
- * present, preserving the documented tracker 'no score' sentinel.
+ * The first number in a Score cell, with a decimal comma read as a dot.
  *
  * @param {string} [s] - Raw score cell such as `4.2/5` or `**4.2/5**`.
  * @returns {number} Parsed score, or 0 when no numeric value is present.
@@ -103,13 +71,8 @@ export function parseScore(s) {
 }
 
 /**
- * A markdown table separator row: `|---|------|...|`, optionally with alignment
- * colons.
- *
- * Readers used to recognize this row with `line.includes('---')`, which also
- * matched any DATA row whose free text happened to contain three hyphens — a
- * URL slug such as `Senior-Engineer---Platform-Team`, or an em dash typed
- * as `---`. Matching the row's structure instead cannot false-positive that way.
+ * The `|---|------|` row, alignment colons allowed. The whole shape counts: a data row can hold
+ * `---` too, in a URL for example.
  */
 export const SEPARATOR_ROW_RE = /^\|(?:\s*:?-+:?\s*\|)+\s*$/;
 
@@ -122,35 +85,14 @@ export function isSeparatorRow(line) {
 const REQUIRED_HEADER_FIELDS = ['num', 'company', 'role', 'score', 'status'];
 
 /**
- * The ONE definition of "this row is the tracker header", shared by
- * `isHeaderRow` and `detectColumns`.
- *
- * A row qualifies only by labelling the whole schema — every field in
- * REQUIRED_HEADER_FIELDS. One telltale cell is not enough: a company genuinely
- * named "Company", or a note consisting of that single word, would otherwise be
- * read as table furniture and skip row-format validation, which is the same
- * class of false positive this module exists to stop.
- *
- * Extracted rather than duplicated: the two callers had
- * drifted, and a header they disagree about is one that validation skips as
- * furniture while column detection cannot parse — silently falling back to the
- * fixed legacy layout.
+ * What makes a row the tracker header: all of REQUIRED_HEADER_FIELDS. One label is not enough,
+ * because a company can be named "Company".
  *
  * @param {string[]} cells - Lowercased, trimmed cells from `line.split('|')`.
  * @returns {Object<string,number>|null} Field → column index, or null.
  */
 function headerSchemaMap(cells) {
-  // The alias table is the whole contract — no literal `company`/`role`
-  // pre-filter. There used to be one, which meant a FULLY localized header
-  // (`| # | Fecha | Empresa | Puesto | … |`) never reached the aliases that
-  // exist for exactly that case, and the tracker silently fell back to
-  // LEGACY_COLMAP. On a plain 9-column table the fallback lines up and nothing
-  // looks wrong; insert a Location column and the
-  // Score cell is read from Location instead.
-  //
-  // Requiring the full schema is what makes the pre-filter unnecessary: a data
-  // row would have to carry five different header labels in five different
-  // cells to qualify, which no real row does.
+  // Only the alias table decides: a test for the English words would miss a header in another language.
   const map = {};
   cells.forEach((c, i) => { if (HEADER_ALIASES[c] != null) map[HEADER_ALIASES[c]] = i; });
   return REQUIRED_HEADER_FIELDS.every(k => map[k] != null) ? map : null;
@@ -168,15 +110,8 @@ export function isHeaderRow(line) {
 }
 
 /**
- * The canonical fields a HEADED tracker addition must label before its header
- * is usable. Deliberately wider than REQUIRED_HEADER_FIELDS (which describes
- * `applications.md`, a file whose optional columns are the user's business):
- * an addition is machine-generated in one shot, every one of these has a
- * documented value, and a header that omits one is a broken emitter — better
- * caught at the header than silently merged as an empty cell.
- *
- * `notes`, `via`, `location` and `url` stay optional, matching the TSV contract
- * in AGENTS.md.
+ * The columns an addition must label. More than the tracker itself needs: a program writes it in one
+ * go, and each of these has a documented value, so a label that is not there is a mistake.
  */
 export const TSV_REQUIRED_FIELDS = ['num', 'date', 'company', 'role', 'score', 'status', 'pdf', 'report'];
 
@@ -184,17 +119,8 @@ export const TSV_REQUIRED_FIELDS = ['num', 'date', 'company', 'role', 'score', '
 const TSV_HEADER_MIN_LABELS = 3;
 
 /**
- * Whether the first row of an addition file is meant to be a header row.
- *
- * Separate from "is this header VALID": a row that looks like a header but does
- * not resolve must be reported, not silently reinterpreted as data and merged
- * through the positional path — that would turn a mistyped label into exactly the
- * silent column swap headers exist to prevent.
- *
- * Two signals, both required: the first cell is not a tracker number (a data
- * row always leads with one), and at least three cells carry recognized column
- * labels. A data row would have to put three different header words in three
- * different cells to false-positive.
+ * Whether the first row of an addition is meant as a header: no number in front, and three known
+ * labels. If it does not resolve it is reported, never read as data.
  *
  * @param {string[]} cells - Raw cells of the first row.
  * @returns {boolean}
@@ -211,12 +137,8 @@ export function looksLikeTsvHeaderRow(cells) {
 }
 
 /**
- * Resolve a tracker addition's header row to field name → column index, using
- * the same shared alias table as the markdown tracker (tracker-aliases.json),
- * so the two name-resolution surfaces cannot drift.
- *
- * Reports rather than throws: the caller owns the warning text and the
- * skip-this-file decision.
+ * Field name → column index for the header of an addition. It reports and does not throw: the caller
+ * decides what to say and whether to skip the file.
  *
  * @param {string[]} cells - Raw cells of the header row.
  * @returns {{map: Object<string,number>, missing: string[], duplicates: string[], unknown: string[]}}
@@ -230,9 +152,7 @@ export function resolveTsvColumns(cells) {
     if (!label) return;
     const key = HEADER_ALIASES[label.toLowerCase()];
     if (key == null) { unknown.push(label); return; }
-    // First occurrence wins for the map, but a repeat is still reported: two
-    // columns claiming the same field is an emitter bug, and picking one of
-    // them is the guess this whole path exists to avoid.
+    // A label that comes twice is reported: which one has the value would be a guess.
     if (map[key] != null) { duplicates.push(key); return; }
     map[key] = i;
   });
@@ -243,10 +163,8 @@ export function resolveTsvColumns(cells) {
 /** In a Markdown table `\|` is a pipe inside a cell, and does not end it. */
 const splitPipes = (line) => line.split(/(?<!\\)\|/);
 
-// The dashboard also reads legacy rows with a leading pipe and tab-separated
-// cells. Opt in only where readers/writers handle that format: other writers
-// still rebuild pipe rows and must not silently start accepting tab rows. A tab
-// inside a normal pipe table is ordinary whitespace, not a column delimiter.
+// Old rows can have tabs between their cells after the first pipe. Only a caller that can write such
+// a row back may ask for it. In a normal pipe row a tab is just a space.
 export function trackerRowSeparator(line) {
   return line.includes('\t') && splitPipes(line).length <= 3 ? '\t' : '|';
 }
@@ -262,10 +180,8 @@ export function splitTrackerCells(line) {
 }
 
 /**
- * Scan the table for a header row and build a field-name → column-index map.
- * Indexing matches `line.split('|')`. Returns null — caller should fall back to
- * LEGACY_COLMAP — unless the essential columns are all present, so a stray pipe
- * line cannot yield a bogus mapping.
+ * Find the header row and map field names to columns. Null when no row labels every column that
+ * is needed, so a stray line with pipes never gives a wrong map.
  *
  * @param {string[]} lines - All lines of applications.md.
  * @param {{allowTabs?: boolean, allowIndentation?: boolean}} [options] - Explicit legacy-layout support.
@@ -277,8 +193,7 @@ export function detectColumns(lines, { allowTabs = false, allowIndentation = fal
     const cells = allowTabs ? splitTrackerCells(line) : splitPipes(line);
     const map = headerSchemaMap(cells.map(s => s.trim().toLowerCase()));
     if (map) {
-      // Real cell count, not the map's highest index: an unmapped trailing
-      // column is still a column of the file.
+      // The real number of cells: a column at the end that no field claims counts too.
       COLMAP_WIDTH.set(map, cells.length - (line.trimEnd().endsWith('|') ? 2 : 1));
       return map;
     }
@@ -287,7 +202,7 @@ export function detectColumns(lines, { allowTabs = false, allowIndentation = fal
 }
 
 /**
- * Convenience: detect the header layout, falling back to the legacy fixed one.
+ * The columns of the header, else the original fixed ones.
  * @param {string[]} lines
  * @param {{allowTabs?: boolean, allowIndentation?: boolean, allowLegacyHeader?: boolean}} [options]
  * @returns {Object<string,number>}
@@ -296,9 +211,8 @@ export function resolveColumns(lines, options) {
   const map = detectColumns(lines, options);
   if (map) return map;
   if (options?.allowLegacyHeader) {
-    // Prefer a normal header. Only trust an indented or tab-separated
-    // alternative directly above the separator and first writable pipe row.
-    // A sample elsewhere in a headerless file must not reorder its columns.
+    // An indented or tabbed header counts only right above the separator and the first row: a sample
+    // elsewhere in the file must not change the order of the columns.
     for (let i = 0; i < lines.length; i++) {
       if (!lines[i].startsWith('|')) continue;
       if (i >= 2 && isSeparatorRow(splitTrackerCells(lines[i - 1]).join('|').trimStart())) {
@@ -311,19 +225,14 @@ export function resolveColumns(lines, options) {
   return LEGACY_COLMAP;
 }
 
-// The physical width of the header a column map came from. `parseTrackerRow`
-// needs it to tell a row with a stray pipe from a row that is simply wider than
-// the map: a layout whose last column is one no field claims (a user's own
-// `| Contact |`) leaves that column out of the map, so the map's highest index
-// is one short of the file's real width, and folding on it would swallow the
-// user's column into Notes. A WeakMap keeps the map's own shape unchanged -
-// every caller does `Math.max(...Object.values(colmap))` on it.
+// How many columns the header of a map has. A last column that no field claims is not in the map, and
+// counting without it would push the person's own column into Notes. Kept outside the map, because
+// callers take the highest of its values.
 const COLMAP_WIDTH = new WeakMap();
 
 /**
- * The cells of one row as they are written, in the index space of `line.split('|')`: a pipe typed into Notes is part of
- * Notes, and a URL cell that is missing at the end is there, empty. Joined again with the row's separator they give the
- * row back byte for byte, or whole when that cell was missing.
+ * The cells of one row as they are written. A pipe typed into Notes is part of Notes, and a URL cell
+ * missing at the end is there, empty. Joined again with the separator they give the row back byte for byte.
  *
  * @param {string} line - One line from applications.md.
  * @param {Object<string,number>} colmap - From resolveColumns().
@@ -334,13 +243,8 @@ export function trackerRowCells(line, colmap, { allowTabs = false } = {}) {
   const parts = allowTabs ? splitTrackerCells(line) : splitPipes(line);
   const closed = /(?<!\\)\|\s*$/.test(line);
   const last = Math.max(...Object.values(colmap));
-  // Dynamic width guard: a complete row splits into leading '' + one cell per
-  // column (+ trailing '' when the row ends with a pipe). Anything shorter is
-  // missing a cell, and a missing INTERIOR cell shifts every later column one
-  // left while the trailing empty cell keeps the count plausible — so require
-  // the full width rather than mere coverage of the highest mapped index.
-  // Hand-edited rows without the trailing pipe are one part narrower but
-  // still complete (tracker-utils rebuildRow supports them).
+  // The full width is needed: a cell missing in the middle moves every later one to the left. A row
+  // typed without its last pipe is one part shorter, but complete.
   const width = last + (closed ? 2 : 1);
   if (parts.length === width - 1 && colmap.url === last && lacksOnlyTheLast(parts, colmap)) {
     // A person who adds the URL column does not add its cell to every row.
@@ -349,16 +253,9 @@ export function trackerRowCells(line, colmap, { allowTabs = false } = {}) {
     return parts;
   }
   if (parts.length < width) return null;
-  // A pipe typed into a free-text cell splits it into extra cells, and every
-  // column to its right moves one place: `asked about C|C++` in Notes left the
-  // URL cell holding `C++`, which `extractCellUrl` then reads as no URL at all.
-  // Notes is the column users type prose into, so the extra cells fold back
-  // there and the columns the layout declares to its right keep their own
-  // values. This is the
-  // shared reader, so every script that goes through it sees the same row.
+  // A pipe typed into Notes makes extra cells and moves every column after it. They go back into
+  // Notes, so the URL cell keeps its own value.
   const notesAt = colmap.notes;
-  // The file's own column count when the map came from a header; the map's
-  // highest index only when it did not (the legacy layout, a bare colmap).
   const physical = COLMAP_WIDTH.get(colmap) ?? last;
   if (notesAt != null && parts.length > physical + (closed ? 2 : 1)) {
     const trailing = physical - notesAt;
@@ -381,10 +278,7 @@ function lacksOnlyTheLast(parts, { score, report }) {
 const cellText = (cell) => splitPipes(cell).map((part) => part.trim()).join(' | ').replaceAll('\\|', '|');
 
 /**
- * Parse one markdown table row into a tracker object using a column map.
- *
- * Header and separator rows (non-numeric `num` cell) and malformed rows return
- * null. The raw line is preserved so callers can locate/replace the exact line.
+ * Read one table row, or null when it has no number (header, separator) or is too short.
  *
  * @param {string} line - One line from applications.md.
  * @param {Object<string,number>} [colmap] - From resolveColumns(); defaults to legacy.
@@ -408,30 +302,19 @@ export function parseTrackerRow(line, colmap = LEGACY_COLMAP, { allowTabs = fals
     pdf: at('pdf'),
     report: at('report'),
     notes: at('notes'),
-    // The posting URL, always the HREF rather than the raw cell: the
-    // cell is written as a markdown link, and `normalizeUrl('[l](u)')` returns
-    // '' — which every consumer reads as "this row has no URL", not as a parse
-    // failure. Always present (''), never conditional on the column existing,
-    // so `row.url` means the same thing on every tracker layout.
+    // The address out of the link, never the raw cell: normalizeUrl() gives '' for a link, and every
+    // reader takes that for "no URL". Always there, so it means the same in every layout.
     url: extractCellUrl(at('url')),
     raw: line,
   };
   if (colmap.location != null) row.location = at('location');
   if (colmap.via != null) row.via = at('via');
-  // No `row.url = at('url')` here. `url` is set above, always the HREF, and
-  // scan.mjs's same-title requisition dedup reads it off this row:
-  // re-assigning the raw cell hands it `[label](href)`, from which no
-  // requisition id can be extracted, so two distinct openings read as one.
   return row;
 }
 
 /**
- * Hash of every parsed cell of a tracker row except Status.
- *
- * A reviewer that shows a row, asks a human, and then hands the write to
- * set-status.mjs (`--expect-row`) needs to know the row it writes is still the
- * one that was shown. Status is left out because it has its own guard
- * (`--expect-status`), and `raw` because it repeats the status cell.
+ * Hash of every cell but Status, so set-status.mjs (`--expect-row`) can tell that the row is still
+ * the one the person was shown. Status has its own guard (`--expect-status`).
  *
  * @param {object} row - parseTrackerRow output (extra keys such as lineIdx are ignored).
  * @returns {string} Lowercase SHA-256 hex digest.
@@ -442,40 +325,17 @@ export function trackerRowIdentity(row) {
   return createHash('sha256').update(JSON.stringify(cells), 'utf8').digest('hex');
 }
 
-// Matches the req/job-number labels actually seen in this tracker's free-text
-// Notes column: `R_1488728`, `Req PRACT011038`, `Req #1311`, `REQ-2026-32061`,
-// `Job 202606-116491`, `Job ID 65136`, `Posting ID 5340`, `JR00124259`,
-// `Ref R2857957`. The label is required so we do not grab an unrelated number
-// (a salary figure, a date fragment) — only text explicitly tagged as a
-// req/job/posting/reference id counts.
-//
-// One id-parameter name may sit between the label and the id (`job id gh_jid
-// 1234567`, where `gh_jid` is the Greenhouse parameter the id came from). The id
-// must contain a digit, so without this skip the parameter name ended the match
-// and the row lost its req id. Only named id parameters are skipped, never any
-// snake_case word: `job posted_at 2026-10-01` must not read the date as an id,
-// since two rows with different dates would then block a legitimate merge.
-//
-// The label may also be spelled out with "ID", "Number" or "No." (`Req ID: 1311`,
-// `Requisition Number 1311`, `Req No. 1311`). Two limits keep other text as it was:
-// - "no" is also a word, so it counts only with a `.`, `:` or `#` after it, and
-//   nothing but whitespace may sit between it and the label. Otherwise
-//   `Posting: no H1B sponsorship` would read H1B as an id.
-// - An id that starts with a label of its own is left to that label:
-//   `Req ID: JR25919` reads 25919, the same as a bare `JR25919`.
+// The number of a requisition in Notes, only behind a label: `R_1488728`, `Req #1311`, `Job ID 65136`,
+// `JR00124259`, `Ref R2857957`. Without one, a salary or a date would count.
+// - The name of an id parameter may stand between (`job id gh_jid 1234567`), but no other word:
+//   `job posted_at 2026-10-01` must not give a date.
+// - "no" counts only with `.`, `:` or `#`: `Posting: no H1B sponsorship` holds no id.
+// - An id with a label of its own is left to that one: `Req ID: JR25919` reads 25919, like `JR25919`.
 export const REQ_NUMBER_RE = /\b(?:job\s*id|posting\s*id|(?:requisition|req|job|posting|ref(?:erence)?)\s*(?:(?:id|number)(?=[\s:#])|no(?:\.|(?=\s*[:#])))(?![\s:#_-]*(?:req|jr|job|posting|ref|r_))|requisition|req|jr|job|posting|ref(?:erence)?|r_)(?:[\s:#-]+(?:gh_jid|(?:job|req|requisition|posting)_id)(?=[\s:#-]))?[\s:#_-]*([a-z][a-z0-9-]*\d[a-z0-9-]*|\d[a-z0-9-]*)\b/i;
 
 /**
- * Extract a req/job/posting number from a tracker Notes cell, if present.
- *
- * Tier-3 duplicate detection (company + fuzzy role match) has no awareness of
- * req numbers on its own, which lets two distinct postings at the same company
- * with similarly-worded titles collapse into one row (e.g. two TD Bank
- * L&D postings distinguished only by `R_1494379` vs `R_1488728`). This helper
- * pulls out that number so the caller can treat a confirmed mismatch as proof
- * the rows are NOT duplicates, without touching cases where no number is
- * present on either side. Shared by merge-tracker.mjs (tracker merge) and
- * scan.mjs (company+role scan dedupe).
+ * The req, job or posting number in a Notes cell. Two that differ prove two postings, even at one
+ * company and with titles that look alike.
  *
  * @param {string} notes - Raw Notes cell from a tracker row or TSV addition.
  * @returns {string|null} Uppercased req/job number, or null when none is found.
@@ -487,14 +347,8 @@ export function extractReqNumber(notes) {
 }
 
 /**
- * The destination of one markdown link, given everything between `](` and the
- * matching `)`.
- *
- * Deliberately not a `\(([^)]+)\)` one-liner: a destination may be wrapped in
- * angle brackets, may contain balanced parentheses, and may escape either.
- * Getting that wrong truncates the destination — and for the URL cell a
- * truncated href is worse than none at all, because normalizeUrl() still parses
- * it and it becomes a WRONG dedup key rather than an absent one.
+ * The destination of a Markdown link, from the text between `](` and its `)`. It can stand in angle
+ * brackets and hold balanced or escaped parentheses. One cut short would still parse, as a wrong key.
  *
  * @param {string} raw - Text after `](`, up to the closing paren.
  * @returns {string|null} The destination, or null when there is none.
@@ -531,15 +385,8 @@ function markdownLinkDestination(raw) {
 }
 
 /**
- * Every markdown link in a string, as `{label, target}` in encounter order.
- *
- * Shared by the two tracker cells that carry links — `Report`
- * (`[61](../reports/061-….md)`) and `URL` (`[ashby](https://…)`) — so
- * the strict destination handling above can never be half-applied to one of
- * them. Every script that reads a link out of either cell goes through here
- * (or through firstLinkTarget / soleMarkdownLink below): a private
- * `\]\(([)]+)\)` copy cut a report named `001-acme-(berlin)-….md` short at
- * the first `)`.
+ * Every Markdown link in a cell, in order. All scripts read links through here: a simple pattern cuts
+ * a report named `001-acme-(berlin)-….md` at the first `)`.
  *
  * @param {string} value - A raw tracker cell.
  * @returns {{label: string, target: string}[]}
@@ -549,8 +396,7 @@ export function parseMarkdownLinks(value) {
 }
 
 /**
- * The destination of the first markdown link in a cell, or null when the cell
- * holds none.
+ * The destination of the first Markdown link in a cell.
  *
  * @param {string} value - A raw tracker cell.
  * @returns {string|null}
@@ -560,8 +406,7 @@ export function firstLinkTarget(value) {
 }
 
 /**
- * The cell's one link, when the trimmed cell is exactly one markdown link and
- * nothing else; null otherwise (no link, two links, or text around it).
+ * The cell's link when the cell is one link and nothing else.
  *
  * @param {string} value - A raw tracker cell.
  * @returns {{label: string, target: string}|null}
@@ -589,8 +434,7 @@ function scanMarkdownLinks(value) {
         break;
       }
     }
-    // Any opener inside this label reaches the same closing bracket.
-    // Once we exhaust the cell, there is no later complete label to try.
+    // No closing bracket from here means none for any later `[` either.
     if (labelEnd === -1) break;
     if (value[labelEnd + 1] !== '(') {
       cursor = labelEnd + 1;
@@ -610,8 +454,7 @@ function scanMarkdownLinks(value) {
       }
     }
     if (linkEnd === -1) {
-      // Retry from after the label so a valid link inside a malformed
-      // destination can still be found.
+      // Go on after the label: a good link can stand inside a broken destination.
       cursor = labelEnd + 1;
       continue;
     }
@@ -624,26 +467,9 @@ function scanMarkdownLinks(value) {
 }
 
 /**
- * The posting URL a tracker `URL` cell points at, in either written form.
- *
- * The cell is written as a markdown link (`[careers.acme.com](https://…)`) so
- * the table stays readable — a raw posting URL runs to 141 characters and
- * pushes every other column off screen. Older trackers, and any row a
- * merge has not rewritten since, still carry the bare URL. Both forms must
- * produce the SAME dedup key, which is why the extraction lives HERE, in the
- * shared row parser, rather than inside merge-tracker alone.
- *
- * THE FAILURE THIS PREVENTS IS SILENT. `normalizeUrl()` (url-key.mjs) starts
- * with `new URL(s)` and returns '' when that throws, and '' means "this row has
- * no URL" — not "parse error". So handing it a markdown-wrapped cell does not
- * error: the row quietly drops out of merge-tracker's exact-match dedup tier
- * (Pass 0) and falls back to fuzzy company+role, where two genuinely distinct
- * postings at one employer merge into one row. The damage surfaces much later,
- * with nothing tying it back to a formatting change.
- *
- * The first http(s) link target wins; a cell with no link (a bare URL, `N/A`,
- * `—`, empty) is returned verbatim, so the callers' placeholder handling and
- * normalizeUrl()'s "no key is not a key" rule keep working unchanged.
+ * The posting URL in a tracker's URL cell, written as a link or bare. Both must give the same key:
+ * normalizeUrl() reads a whole link as "no URL", without an error, and two postings with one title
+ * would then merge. A cell without a link comes back as it is.
  *
  * @param {string} cellValue - Raw `URL` cell from a tracker row.
  * @returns {string} The href, or the trimmed cell when it holds no link.
@@ -658,15 +484,12 @@ export function extractCellUrl(cellValue) {
   return value;
 }
 
-// URL cells that say "no URL" in words: the tracker's em-dash and hyphen
-// empty-cell markers and N/A.
+// What stands in a URL cell for "no URL".
 const URL_PLACEHOLDER_RE = /^(?:—|-|n\/a)$/i;
 
 /**
- * Whether a URL cell names no posting: empty, or a placeholder. A reader that
- * falls back to the row's report has to ask this rather than test the cell for
- * truth: `—` is a truthy string, so it hides the report, and then nothing can
- * tell the row from another with the same title.
+ * Whether a URL cell names no posting. Ask this before falling back to the row's report: `—` is a
+ * text like any other, and taken for a URL it hides the report.
  *
  * @param {string} [cell] - A URL cell, raw or through extractCellUrl().
  * @returns {boolean}
@@ -688,28 +511,13 @@ function reportNumberFromTarget(rawTarget) {
 }
 
 /**
- * Report links a tracker row names, with the two numbers kept apart: the one
- * the link *points at* and the one the link *says*.
- *
- * `extractTrackerReportNumbers` below flattens both into one list on purpose —
- * for a membership test ("does this row reference report N?") a mismatched link
- * genuinely references both numbers, and collapsing them would hide the
- * collision that `set-status.mjs` exists to surface.
- *
- * A caller that needs report *identity* rather than membership needs the
- * opposite: `[5](../reports/006-globex-...md)` names one report, and it is the
- * target, because the target is the file whose contents the row will be joined
- * against. Treating both numbers as linked reports attached
- * two different companies' advertised figures to one row.
- *
- * The label is returned alongside so the disagreement can be reported instead
- * of silently discarded — a wrong label is a tracker typo worth fixing, and
- * only the caller knows whether it matters.
+ * The report links of a row, with the number a link points at (`target`) and the one it says
+ * (`label`). The file decides which report it is: `[5](../reports/006-globex-...md)` is report 6. A
+ * label that differs is a mistake in the tracker, so the caller gets both.
  *
  * @param {string} reportCell - Report cell, markdown link or bare path.
  * @param {string} [notesCell] - Free-form Notes cell, used when Report is empty.
- * @returns {{target: number, label: number|null}[]} One entry per resolvable
- *   link, in cell order. `label` is null when absent or non-numeric.
+ * @returns {{target: number, label: number|null}[]} In cell order. `label` is null when absent or non-numeric.
  */
 export function extractTrackerReportLinks(reportCell, notesCell = '') {
   const value = String(reportCell ?? '').trim();
@@ -729,19 +537,13 @@ export function extractTrackerReportLinks(reportCell, notesCell = '') {
     const target = reportNumberFromTarget(value);
     if (target != null) links.push({ target, label: null });
   }
-  // A layout with a Report column that simply has no link yet still falls back
-  // to Notes, so a customized tracker behaves the same whether its Report cell
-  // is absent or empty.
+  // An empty Report cell falls back to Notes, the same as a tracker without that column.
   return links.length > 0 ? links : scanNotesForReportLinks(notesCell);
 }
 
 /**
- * Extract report IDs referenced by one tracker Report cell.
- *
- * Both the numeric markdown label and the local report filename are returned.
- * Keeping both makes tracker drift visible instead of silently trusting one
- * side of a malformed link. External URLs are ignored even when their path
- * happens to contain a reports/ segment.
+ * Every report number a row names, from the label and from the file, so that a link whose two numbers
+ * differ stays visible.
  *
  * @param {string} reportCell - Raw Report cell value.
  * @returns {number[]} Unique positive report IDs in encounter order.
@@ -749,8 +551,7 @@ export function extractTrackerReportLinks(reportCell, notesCell = '') {
 export function extractTrackerReportNumbers(reportCell, notesCell = '') {
   const numbers = new Set();
   for (const { target, label } of extractTrackerReportLinks(reportCell, notesCell)) {
-    // Label first, then target: a mismatched link reports the number it claims
-    // before the number it points at, which is the order callers already saw.
+    // The label first: callers rely on this order.
     if (label != null) numbers.add(label);
     numbers.add(target);
   }
@@ -758,38 +559,19 @@ export function extractTrackerReportNumbers(reportCell, notesCell = '') {
 }
 
 export function linkedReportNumbers(reportCell, notesCell) {
-  // Link syntax decides the Notes fallback, not a parsed target: `[1](<missing)`
-  // is a present-but-invalid link and must not borrow a number from Notes. The
-  // label rule is parseMarkdownLinks': it ends at the first unescaped `]`.
+  // Any link in the cell, even a broken one such as `[1](<missing)`, rules out a number from Notes.
   if (!/\[(?:\\[\s\S]|[^\]\\])*\]\(/.test(String(reportCell ?? ''))) return extractTrackerReportNumbers(reportCell, notesCell);
-  // Reuse the tracker's canonical local-target validation. It rejects HTTP(S)
-  // and protocol-relative links, and returns both numbers on a label/target
-  // mismatch. Exactly one number therefore proves a local, self-consistent
-  // report link. A present-but-invalid link must not fall back to Notes.
+  // Exactly one number proves a local link whose label and file agree.
   const validated = extractTrackerReportNumbers(reportCell);
   return validated.length === 1 ? validated : [];
 }
 
 /**
- * Report links inside a free-form Notes cell.
- *
- * Customized trackers with no dedicated Report column embed the link in Notes
- * prose instead — the layout merge-tracker.mjs learned to read in 8668ac1, via
- * its own `extractReportNum(reportStr, notesStr)`. set-status.mjs read only the
- * Report cell, so `--report N` could not find a row merge-tracker had linked
- * happily.
- *
- * DELIBERATELY STRICTER than the Report-cell scan above, which is the same
- * scoping merge-tracker applies. The Report cell holds a report link by
- * contract, so a loose match there is safe; Notes is prose, and a link like
- * `[9](../notes/9-thing.md)` satisfies the generic `N-*.md` shape without being
- * a report at all. Requiring a `reports/` path segment is what keeps an
- * unrelated markdown link — or a job-posting URL in the same sentence — from
- * claiming to be a report number.
+ * The report links in Notes, where a tracker without a Report column has them. Stricter than for the
+ * Report cell: Notes are prose, so only a path with `reports/` counts, not `[9](../notes/9-thing.md)`.
  *
  * @param {string} [notesCell] - Free-form Notes cell.
- * @returns {{target: number, label: null}[]} One entry per report link found.
- *   `label` is always null: a number in prose is not a link label.
+ * @returns {{target: number, label: null}[]} `label` is always null: a number in prose is not a link label.
  */
 function scanNotesForReportLinks(notesCell) {
   const notes = String(notesCell ?? '').trim();
@@ -798,8 +580,7 @@ function scanNotesForReportLinks(notesCell) {
   const links = [];
   for (const link of parseMarkdownLinks(notes)) {
     const target = String(link.target).trim().replace(/^<|>$/g, '');
-    // Absolute URLs are never a local report path, and a posting URL is the
-    // most likely thing to sit next to a report link in the same note.
+    // A URL is never a local report, and a posting URL often stands in the same note.
     if (/^(?:[a-z][a-z\d+.-]*:|\/\/)/i.test(target)) continue;
     const pathname = target.split(/[?#]/, 1)[0];
     if (!/(?:^|[\\/])reports[\\/]/i.test(pathname)) continue;
@@ -814,17 +595,7 @@ function scanNotesForReportLinks(notesCell) {
 }
 
 /**
- * Unicode-aware key for Via (agency) comparison.
- *
- * normalizeCompany()-style keys strip everything outside [a-z0-9], so
- * non-Latin agency names (リクルート, パーソル, …) all collapse to the same
- * empty key — which made the cross-channel guard treat two different
- * agencies as one channel and silently merge two real submissions. Keep
- * letters and digits of any script instead; NFKC first so full-width/
- * half-width variants compare equal.
- *
- * Shared by every Via consumer (merge-tracker dedup guard, analyze-patterns
- * channel buckets) so agency identity cannot drift between scripts.
+ * The key to compare agencies (Via) by.
  *
  * @param {string} name - Raw Via cell.
  * @returns {string} Case-folded, punctuation-free, script-preserving key.
@@ -834,70 +605,31 @@ export function normalizeVia(name) {
 }
 
 /**
- * Unicode-aware grouping key for any free-text tracker/report field.
- *
- * Same rule as normalizeVia(), generalized because Via is not the only field
- * keyed this way: a check that groups tracker rows and report files by
- * company+role with the same [a-z0-9] strip, so for a non-Latin pipeline every
- * company keys to '' and every role keys to '' — three unrelated 株式会社X all
- * land in one "possible duplicates" cluster. Keep letters and digits of
- * any script; NFKC first so full-width/half-width variants compare equal.
- *
- * Combining marks are kept too (\p{M}): NFKC composes Latin diacritics into
- * single code points, but Indic matras have no precomposed form, so stripping
- * marks would make Devanagari कंपनी and कपनी — or क and का — the same key and
- * re-introduce the exact collision this function exists to prevent.
- *
- * This is the one key every grouping consumer should share, so company/role
- * identity cannot drift between scripts the way Via identity did.
- *
- * `separator` exists because not every consumer wants a solid key: scan.mjs
- * keys role titles as space-separated words so "engineer (senior)" and
- * "engineer, senior" collapse without "data engineer" and "dataengineer"
- * merging. Passing ' ' keeps that shape while sharing this exact rule, so a
- * second private [a-z0-9] strip never has to exist to get it.
+ * The key to group any free text by. It keeps letters and digits of every script: with [a-z0-9] alone,
+ * all Japanese company names would share one empty key. Marks (\p{M}) stay too, because without them
+ * two different Devanagari words become one. NFKC makes full and half width equal.
  *
  * @param {string} value - Raw cell value (company, role, agency, slug, …).
- * @param {string} [separator=''] - Replacement for each run of stripped chars.
- *   Passed straight to String.replace, so `$` is special ('$&' would re-insert
- *   the stripped run). Callers should pass a literal such as '' or ' '.
+ * @param {string} [separator=''] - Put in for each stripped run, ' ' to keep words apart. `$` is special, as in String.replace.
  * @returns {string} Case-folded, punctuation-free, script-preserving key.
  */
 export function normalizeTextKey(value, separator = '') {
-  // `value ?? ''` rather than String(value): a null/undefined cell must key to
-  // '' like any other empty field, not to the literal strings "null"/"undefined"
-  // — which would compare equal to each other and form a bogus group.
+  // `??`, because String(null) would give the key "null".
   return String(value ?? '')
     .normalize('NFKC')
     .toLowerCase()
-    // Drop the combining dot that lowercasing a Turkish dotted capital leaves
-    // behind. `'İ'.toLowerCase()` yields `i` + U+0307, not a plain `i`, so
-    // `İstanbul Tekstil` and `Istanbul Tekstil` keyed differently while reading
-    // identically on screen: the tracker treated one employer as two, and the
-    // user had no way to see why.
-    //
-    // NO `NFD` here, and that is the whole safety property. NFKC leaves ż, ė
-    // and ġ as SINGLE precomposed code points, so this strip cannot reach
-    // their dots — while `i` + U+0307 has no precomposed form and stays
-    // exposed. Decomposing first (NFD → strip → NFC) looks equivalent and is
-    // not: it collapsed Żubr/Zubr, Ėmė/Eme and Ġenerali/Generali, which is
-    // Polish, Lithuanian and Maltese losing the distinction (caught in main
-    // by callback-ui, 12-ago). The protection is structural, not a list.
+    // 'İ' in lower case is `i` and a combining dot (U+0307). The dot goes, so that `İstanbul` and
+    // `Istanbul` are one employer. No NFD before it: that would also take the dots of ż, ė and ġ,
+    // which are letters of their own.
     .replace(/̇/gu, '')
     .replace(/[^\p{L}\p{M}\p{N}]+/gu, separator)
     .trim();
 }
 
 /**
- * Strip trailing punctuation and a markdown autolink wrapper from a raw
- * `**URL:**` token. Punctuation first: `<https://…/job>,` must become the bare
- * URL, not `https://…/job>` (angle-first leaves the `>` when a comma follows).
- *
- * A trailing `)` is stripped only while the token has more `)` than `(`. One
- * that closes a `(` inside the URL is part of it: `…/eng-(remote)` must not
- * become `…/eng-(remote`, which keys differently from the same posting's URL
- * carried verbatim in a TSV and splits one posting into two tracker rows. The
- * `)` of a wrapping `(see https://…/job)` has no partner and is still dropped.
+ * A `**URL:**` token without the punctuation after it and without `<>`. Punctuation goes first, or
+ * `<https://…/job>,` keeps its `>`. A last `)` goes only when it has no partner: in `…/eng-(remote)`
+ * it is part of the address, and without it the posting would have another key.
  *
  * @param {string} token
  * @returns {string}
@@ -920,12 +652,10 @@ export function unwrapReportUrlToken(token) {
   return url.replace(/^<|>$/g, '');
 }
 
-// A date in a Status cell and whatever joins it to the state: `Applied 2026-01-02`,
-// `Applied - 2026-01-02`, `Applied: 2026-01-02`, `Applied (2026-01-02)`,
+// A date in a Status cell with what joins it to the state: `Applied - 2026-01-02`, `Applied (2026-01-02)`,
 // `Applied on 2026-01-02`. Group 1 is the text after it.
 const STATUS_DATE_RE = /\s*(?:[-–—,:/(]\s*)?(?:\bon\s+)?\d{4}-\d{2}-\d{2}\)?(.*)$/i;
-// The same date written ahead of the state: `2026-01-02 Applied`, or in
-// parentheses, `(2026-01-02) Applied`. Group 1 or group 2 is the date.
+// The date before the state: `2026-01-02 Applied` or `(2026-01-02) Applied`. Group 1 or 2 is the date.
 const LEADING_STATUS_DATE_RE = /^(?:\((\d{4}-\d{2}-\d{2})\)|(\d{4}-\d{2}-\d{2})\b)[\s,:–—-]*/;
 
 /** A Status cell without its bold or a leading date. */
@@ -934,15 +664,8 @@ function withoutBoldOrLeadingDate(input) {
 }
 
 /**
- * A raw Status cell without the decoration legacy trackers carry: markdown
- * bold and a date (`**Applied**`, `Applied 2026-01-02`, `Applied (2026-01-02)`).
- * What is left is the spelling states.yml resolves, a label or an alias,
- * unchanged.
- *
- * The read side resolves a cell through this (resolveCanonicalStateId()), so a
- * writer that copies a cell must strip it the same way. Otherwise it writes a
- * value its own readers ranked as a known state but that
- * resolveCanonicalState() reads as unknown.
+ * A Status cell without bold and date: the label or alias that states.yml knows. A writer that copies
+ * a cell must strip it like this too, or it writes a value that reads as unknown.
  *
  * @param {*} input - Raw status cell from applications.md.
  * @returns {string}
@@ -952,9 +675,8 @@ export function stripStatusDecoration(input) {
 }
 
 /**
- * What a Status cell says after its date (`Applied 2026-01-02 via referral`).
- * It is no part of any state, so a writer that strips the date has to put it
- * somewhere else. Empty when the cell has no date, or nothing after one.
+ * The text after the date in a Status cell (`Applied 2026-01-02 via referral`), or ''. It is not part
+ * of the state, so a writer that strips the date must keep it somewhere else.
  *
  * @param {*} input - Raw status cell from applications.md.
  * @returns {string}
