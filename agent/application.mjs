@@ -8,7 +8,7 @@ import { untrue } from './claims.mjs';
 import { askClaude } from './claude.mjs';
 import { sameCompany, whoHires } from './companies.mjs';
 import { formQuestions } from './form.mjs';
-import { bannedPhrase, employerLinks, flat, plainPauses, problems, repeatedRun } from './grounding.mjs';
+import { bannedPhrase, employerLinks, flat, leakedPay, plainPauses, problems, repeatedRun } from './grounding.mjs';
 import { pageText } from './cv-text.mjs';
 import { allKits, openAnswers, readJson, sameQuestion, saveKit } from './kits.mjs';
 import { asksFigure } from '../web/src/lib/apply/told-once.mjs';
@@ -20,7 +20,7 @@ import { shape } from './schema.mjs';
 import { letterWithPermit, permitTold, permitWords } from './sponsor.mjs';
 import { aboutThem, theirWords } from './told.mjs';
 import { rightToWork } from '../web/src/lib/apply/match-answers.mjs';
-import { asksPresentPay, sensitiveCategory } from '../web/src/lib/apply/sensitive-questions.mjs';
+import { aboutPay, asksPresentPay, sensitiveCategory } from '../web/src/lib/apply/sensitive-questions.mjs';
 import { deniedWords } from './untrue.mjs';
 
 const PROMPT = path.join(path.dirname(fileURLToPath(import.meta.url)), 'prompts', 'application.md');
@@ -60,6 +60,7 @@ export function checkApplication(data, { questions, sources, own = sources, comp
         maxLength && answer.length > maxLength && `the answer to "${question}" is ${answer.length} letters. The form takes ${maxLength} at most.`,
         !options.length && /\?(?:\s|$)/.test(answer) && `the answer to "${question}" asks a question. A form cannot answer back, so take it out.`,
         !daysKnown && answer && !theirsToSay && ASKS_DAYS.test(question) && `their notes give no number of days in an office, so only they can answer "${question}". Set \`needs_you\` and leave the answer empty.`,
+        aboutPay(question) && leakedPay(answer, secretPay, 0),
       ];
     }),
     words > LETTER_WORDS && `the letter is ${words} words. Cut it to 220 or fewer.`,

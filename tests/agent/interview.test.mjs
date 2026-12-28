@@ -295,6 +295,15 @@ test('what they sent this company is theirs to say, and the company\'s own words
     return stronger(said('Who is on call at night?'));
   });
   assert.equal(loadSession(id, root).turns[0].feedback.stronger, 'Who is on call at night?');
+  await nextQuestion(id, root);
+  await thinkOfQuestion(id, root, asks('What pay do you expect?'));
+  await saveAnswer(id, { text: '55' }, root);
+  await judgeAnswer(id, root, async ({ check }) => {
+    assert.match(check(stronger(said('42.')), 1), /private pay/, 'beside such a question a bare figure is pay');
+    assert.equal(check(stronger(said('55.')), 1), null);
+    return stronger(said('55.'));
+  });
+  assert.equal(loadSession(id, root).turns[1].feedback.stronger, '55.');
 });
 
 test('the interviewer is told which question is the last of the round', async (t) => {

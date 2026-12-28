@@ -123,6 +123,20 @@ test('a private figure is caught by the month, in millions and in words, and is 
   assert.equal(hidePay('- Ask 40 LPA.\n- **Walk-away:** 36 LPA fixed.\n- They would take thirty-six lakh.\n- Runs a search service with a team of 36 people.', amounts), '- Ask 40 LPA.\n- **Walk-away:** [private] fixed.\n[private]\n- Runs a search service with a team of 36 people.');
 });
 
+test('a limit for their pay is hidden without a word for pay, and a true line with the same number stays', () => {
+  const amounts = [62_000];
+  for (const note of [
+    'Never go below 62k for any job', 'Not under 62,000.', 'At least 62k', '- At least 62,000 gross', 'I would not go below 62,000.', "I won't work for less than 62k.", 'Nothing under 62k please.', 'Never below sixty-two thousand.', 'I would move for 62,000 at the very least.',
+    'Nie unter 62.000 für eine Stelle', 'Mindestens 62.000 brutto', 'Unter 62.000 gehe ich nicht.', 'Mein Gehalt soll 62.000 sein.',
+    'Asked "What pay do you expect from your next job, wherever in the world it is?" "62,000"', 'Asked "Gehaltsvorstellung" Said by them on 2027-01-02: "62.000"', 'Asked "What pay do you expect?" "It depends. Sixty-two thousand."',
+  ]) assert.doesNotMatch(hidePay(note, amounts), /62|sixty/i, note);
+  for (const line of [
+    'At least 62,000 users', 'Serves at least 62,000 users', 'Grew the list to at least 62,000', 'Latency under 62 ms', 'Errors below 62 percent', '62k requests a day', 'Never below 62k requests a second', 'Not under 62,000 rows', 'At least 62k a day', 'Load never fell below 62k', 'Cut open tickets from 62 to 40', 'A team of 62',
+    'Mindestens 62.000 Nutzer', 'Antwortzeit unter 62 ms', 'Nie unter 62.000 Anfragen am Tag', 'Unter 62.000 Zeilen läuft es nicht langsamer', 'Fehlerquote unter 62 Prozent', 'Tickets von 62 auf 40 gesenkt', 'Gehaltsabrechnung für 62.000 Mitarbeiter',
+    'Asked "How many people used it?" "62,000"',
+  ]) assert.deepEqual([hidePay(line, amounts), leakedPay(line, amounts)], [line, null]);
+});
+
 test('a claim a rule can settle is refused, one it cannot is shown, and a true one passes', () => {
   const own = '- Built search in Python and Postgres in three days, with two colleagues\n- github.com/tara/quiet';
   assert.match(inventedLink('My code is at github.com/taraquill/ranker.', own), /taraquill\/ranker/);

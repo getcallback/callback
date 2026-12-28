@@ -117,6 +117,17 @@ export function sensitiveCategory(text) {
   return PAY_WANTED.some((way) => way.test(s.toLowerCase())) || asksPresentPay(s) ? "salary" : null;
 }
 
+/** The words for pay in a question, in the languages pay is read in. Too wide to say who answers: "Which package did you write?" is here too. */
+const NAMES_PAY = /(?<!\p{L})(?:pay|paid|earn|wages?|package|gross|brut\p{L}*|ral|loon)(?!\p{L})|gehalt|gehält|vergütung|verdien(?:en|st)|lohn(?!t|en)|salair|salari(?:al|o|s)|salário|sueldo|r[ée]mun[ée]ra|retribu|stipendi|l[öø]n(?!s)|wynagrodze|zarob|oczekiwania finansowe/u;
+/**
+ * Whether a question is about pay at all, what they want or what they have, whatever else it asks. For the check that keeps their pay private.
+ * @param {string} text
+ */
+export function aboutPay(text) {
+  const s = String(text ?? "").normalize("NFC").toLowerCase();
+  return NAMES_PAY.test(s) || SENSITIVE_PATTERNS.some(({ category, pattern }) => category === "salary" && pattern.test(s)) || PAY_WANTED.some((way) => way.test(s)) || asksPresentPay(s);
+}
+
 /**
  * Whether this question or field must never be auto-answered.
  *
