@@ -73,10 +73,11 @@ export function noticeAnswer({ label, type, options = [] }, profile, today) {
   const start = ASKS_START.test(label) && !ANOTHER_START.test(label) && plainly(label);
   if (!start && !asksNotice(label) && !/^\W*notice\W*$/i.test(label)) return null;
   const notice = Number.parseInt(profile?.cover_letter?.notice_period_days, 10);
-  const from = words(profile?.cover_letter?.start_from); // a month, from someone who studies or has left their job
+  const from = words(profile?.cover_letter?.start_from); // a month, or what has to happen first
   if (!from && !(notice >= 0)) return { note: "You have not told me when you can start." };
-  // With both, they have no job to leave, and start on the day they named.
-  if (from && (start || options.length || !(notice >= 0))) return options.length || type !== "text" || /\bin days\W*$/i.test(label) ? { note: `You told me when you can start: ${from}.` } : { value: from };
+  // Their own words say more than the days of their notice. Only a list or a box for a number, about the notice itself, takes the days.
+  const byDays = !start && (notice > 0 ? options.length || type === "number" || /\bin days\W*$/i.test(label) : notice === 0 && !options.length);
+  if (from && !byDays) return options.length || type !== "text" || /\bin days\W*$/i.test(label) ? { note: `You told me when you can start: ${from}.` } : { value: from };
   const yours = notice ? `Your notice is ${days(notice)}.` : "You told me that you have no notice to serve.";
   const permitFirst = notice === 0 && profile?.location?.needs_visa_in?.length > 0; // nobody starts now where a permit comes first
   if (options.length) {

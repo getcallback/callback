@@ -63,6 +63,8 @@ export function noticeDays(said) {
   const days = Math.round((many + (half ? 0.5 : 0)) * DAYS[/** @type {keyof typeof DAYS} */ (unit?.[0].toLowerCase() ?? "d")]);
   return days <= 365 ? days : null;
 }
+/** The length they call their notice: 30 in "30 days notice, and then my visa, so maybe 3 months". @param {string} said */
+export const namedNotice = (said) => partsOf(said).filter((part) => /\bnotice\b/i.test(part)).map(noticeDays).find((days) => days !== null) ?? null;
 const MONTH = "(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)";
 /** "June 2027", "15 June", "in May", "2027-06-15". */
 const A_DATE = new RegExp(`\\b\\d{4}-\\d{2}\\b|\\b\\d{1,2}[/.]\\d{1,2}[/.]\\d{2,4}\\b|\\b${MONTH}\\b[.,]?\\s*(?:\\d|$)|\\d(?:st|nd|rd|th)?\\s+(?:of\\s+)?${MONTH}\\b|\\b(?:in|by|from|until|till|after|early|mid|late|of)[\\s-]+${MONTH}\\b`, "i");
@@ -80,11 +82,22 @@ export function startWhen(said) {
   }
   return others.find((part) => !/\b(?:ago|since|was|ended|ran)\b/i.test(part) && (A_DATE.test(part) || LENGTH.test(part) || A_TIME.test(part)))?.trim() ?? 0;
 }
-/** The fields that is kept in. With a day they named, a notice of 0 says that they have no job to leave. `left_company` is true until I know which one they left. @param {number | string} said @param {unknown} [before] the notice kept so far */
+/** The words of an answer that is a length of time and no more: "I can start in 2 months", "60 days after you sign". */
+const PLAIN = /^(?:and|can|could|may|will|would|able|start|starting|join|joining|begin|have|has|need|give|serve|notice|period|about|around|after|from|the|you|your|sign|signing|now|once|right|straight|away|immediate(?:ly)?|any|time|left|none|days?|weeks?|months?|that|with|for|per|already|just|only)$/i;
+/** All they said about when they can start, when a number of days or one part of it leaves something out: "3 months to the end of a month". "" when it does not. It goes on forms, so it is without how or when they left the last job. @param {string} said */
+export function startInFull(said) {
+  const when = startWhen(said);
+  const parts = partsOf(said), fit = parts.filter((part) => !NO_JOB.test(part) && !/\b(?:ago|since|was|ended|ran)\b/i.test(part));
+  const words = fit.length < parts.length ? fit.join(", ") : said.trim();
+  const rest = typeof when === "string" ? words.replace(when, "") : inDigits(words).replace(new RegExp(LENGTH.source, "gi"), " ");
+  return rest.match(/\p{L}{3,}/gu)?.some((word) => !PLAIN.test(word)) ? words : "";
+}
+/** The fields that is kept in: the days, and their own words when those say more. With a day they named, a notice of 0 says that they have no job to leave. `left_company` is true until I know which one they left. @param {number | string} said @param {unknown} [before] the notice kept so far */
 export function startFields(said, before) {
   const when = startWhen(String(said));
   const left = hasLeft(String(said));
-  return { ...(typeof when === "number" ? { notice_period_days: when, start_from: "" } : { notice_period_days: (before === 0 && !stillThere(String(said))) || left ? 0 : "", start_from: when ?? "" }), ...(left && { left_company: true }) };
+  const more = when === null ? "" : startInFull(String(said));
+  return { ...(typeof when === "number" ? { notice_period_days: when, start_from: more } : { notice_period_days: (before === 0 && !stillThere(String(said))) || left ? 0 : "", start_from: more || (when ?? "") }), ...(left && { left_company: true }) };
 }
 /** The years someone means by "5.5 yrs", "five" or "6+", or null. @param {string} said */
 export function yearsOf(said) {

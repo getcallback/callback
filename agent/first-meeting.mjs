@@ -16,7 +16,7 @@ import { localToday } from '../engine/lib/local-today.mjs';
 import { getCallbackRoot, getProfilePath, resolveTrackerPath, resolveTrackerPathForWrite } from '../engine/path-resolver.mjs';
 import { NEW_TRACKER_CONTENT } from '../engine/tracker-parse.mjs';
 import { homeCurrency, moneyIn, moneyOf, readPay, sayMoney } from '../web/src/lib/money.mjs';
-import { hasLeft, setField, startWhen } from '../web/src/lib/you/notes.mjs';
+import { hasLeft, setField, startInFull, startWhen } from '../web/src/lib/you/notes.mjs';
 import { answersFor, contactFrom, isDay, isNew, longDate, notesFor, officeWords, placeName, readForm, RIGHTS, rightWords, rulesFor, TRACKS } from '../web/src/lib/you/start.mjs';
 import { avoidCompany } from './companies.mjs';
 import { inHistory } from './contact.mjs';
@@ -179,7 +179,7 @@ export function factsOf(m) {
     tracks: work?.work ?? [], own: work?.own ?? null, remote: where?.remote === true, cities: where?.cities ?? [], permits, office: first('where', (a) => a.office_days)?.office_days ?? null,
     dayTold, permitEnds: /^(?:open|tied|need)$/.test(permits[country]) ? answers[`permit:${country}`]?.ends ?? dayTold?.on ?? null : null,
     goal, payWords, floor, current: details.current ? payIn(details.current, country)?.words ?? details.current : pay('', 'current'),
-    rules: all('rules'), avoid: all('avoid'), left, notice: (when.start ? null : when.notice) ?? (left ? 0 : null), start: when.start || '',
+    rules: all('rules'), avoid: all('avoid'), left, notice: when.notice ?? (left ? 0 : null), start: when.start || '',
     // Their own words about places hold more than a list of cities does ("Berlin only if it is great").
     wish: inWords('work'), place: ['where', 'where+'].flatMap(inWords),
     told: Object.fromEntries(Object.keys(KINDS).map((kind) => [kind, told(kind)])),
@@ -295,8 +295,8 @@ const ticksOf = ({ picked, read }) => [...new Set([...picked, ...(read?.work ?? 
 /** Is there more in this answer than the ticks and a plain figure? Then Claude reads it. */
 const needsReading = (id, said, country) => {
   if (!said) return false;
-  // What they can start on goes on forms as it stands, and a whole sentence may say more than an employer has to know.
-  if (id === 'start') { const when = startWhen(said); return when === null || (typeof when === 'string' && when.split(/\s+/).length > 6); }
+  // It goes on forms as it stands. A whole sentence may say more than an employer has to know, and a number of days less.
+  if (id === 'start') { const when = startWhen(said); return when === null || startInFull(said) !== '' || (typeof when === 'string' && when.split(/\s+/).length > 6); }
   if (id !== 'pay' && id !== 'lowest') return true;
   const pay = payIn(said, country);
   return !pay || /\d/.test(pay.rest) || pay.rest.split(/\s+/).filter((word) => /[a-z]{4,}/i.test(word) && !/^(fixed|base|about|around|year|yearly|month|monthly|annual|euros?|dollars|gross|total)$/i.test(word)).length > 0;
@@ -405,7 +405,7 @@ export function wantOf(m) {
   return readForm({
     name: contact.full_name, email: contact.email, phone: contact.phone, linkedin: contact.linkedin, github: contact.github, portfolio: contact.portfolio_url, location: contact.location,
     country: facts.country, permits: facts.permits, permitEnds: facts.permitEnds, cities: facts.cities, remote: facts.remote, tracks: facts.tracks, own: facts.own, years: facts.years ?? '', doctorate: facts.doctorate,
-    goal: facts.goal, payWords: facts.payWords, floor: facts.floor, current: facts.current, notice: facts.left ? 0 : later ? null : facts.notice, start: later || facts.start, office: facts.office, rules: facts.rules,
+    goal: facts.goal, payWords: facts.payWords, floor: facts.floor, current: facts.current, notice: facts.left ? 0 : later ? null : facts.notice, start: facts.start || later, office: facts.office, rules: facts.rules,
     more: [...facts.wish, ...told.more], companies: told.companies, place: facts.place, proof: m.intro?.proof, corrected: corrections(m, facts.country),
   });
 }

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { changeNote, hasLeft, noticeDays, readNotes, startFields, startWhen, yearsOf } from "../../src/lib/you/notes.mjs";
+import { changeNote, hasLeft, namedNotice, noticeDays, readNotes, startFields, startWhen, yearsOf } from "../../src/lib/you/notes.mjs";
 
 const profile = `# About me
 candidate:
@@ -127,6 +127,14 @@ test("someone who has left can start now or on the day they say, and a form neve
   assert.match(start("I was laid off, so from 1 August").profile, /notice_period_days: 0\n\s+start_from: "from 1 August"/);
   assert.match(start("June 2027", start("now")).profile, /notice_period_days: 0\n\s+start_from: "?June 2027"?/, "a later day gives nobody a job to leave");
   assert.doesNotMatch(start("June 2027").profile, /notice_period_days: \d/);
+});
+
+test("the words beside a number of days are kept with it, and never how they left", () => {
+  const kept = (said) => Object.values(startFields(said)).slice(0, 2);
+  for (const said of ["three months to the end of a month", "30 days notice, and then I wait for my visa"]) assert.deepEqual(kept(said), [noticeDays(said), said]);
+  for (const said of ["I can start in 2 months", "60 days after you sign", "I will be laid off in 2 months", "No notice to serve"]) assert.deepEqual(kept(said), [noticeDays(said), ""], said);
+  assert.deepEqual(["30 days notice, and then I wait for my visa, so maybe 3 months", "maybe 3 months", "my notice is 2 months, but they let people go after one"].map(namedNotice), [30, null, 60], "of two lengths, the one they call their notice");
+  assert.deepEqual(kept("Right away, I am not working. You only have to file my transfer first, before 14 February"), [0, "Right away, You only have to file my transfer first, before 14 February"]);
 });
 
 test("someone who still works there until a last day has not left, and a length before ago is no notice", () => {

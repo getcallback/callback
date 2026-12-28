@@ -507,13 +507,31 @@ test('when they can start is one tap, or a month from their CV or in their own w
   await settle({ start: () => {} }, root);
   const { cover_letter: letter } = loadYaml(readFileSync(path.join(root, 'config/profile.yml'), 'utf8'));
   assert.deepEqual([letter.start_from, letter.notice_period_days], ['July 2027', undefined]);
-  assert.match(noticeWords({ cover_letter: letter }), /They can start from then.*"July 2027"/);
+  assert.match(noticeWords({ cover_letter: letter }), /When they can start, in their own words: "July 2027"/);
   const now = { cover_letter: { notice_period_days: 0 } };
   assert.match(noticeWords(now), /can start at once\.$/);
   assert.match(noticeWords({ ...now, location: { needs_visa_in: ['United States'] } }), /no notice to serve\. For a job in United States say only that.*never write that they can start at once/, 'a letter never says so while a permit comes first');
   assert.equal(checkAnswer({ ...NOTHING, start: 'June 2027' }, 'from June 2027', 'India'), null);
   assert.match(checkAnswer({ ...NOTHING, start: '2 months' }, 'in 2 months', 'India'), /`start`/, 'a length of time is a notice');
   assert.match(checkIntro({ ...intro, start: 'June 2019' }, `${CV} June 2019`), /`start` is "June 2019"/, 'long over');
+});
+
+test('what stands beside a number of days is kept, and an employer reads it', async (t) => {
+  const root = await meeting(t);
+  const said = 'three months to the end of a month';
+  assert.deepEqual(await saveAnswer({ id: 'start', said }, root), ['answer:start'], 'the days alone would lose a part of it');
+  assert.equal(checkAnswer({ ...NOTHING, notice: 90, start: said }, said, 'Germany'), null);
+  await understood(root, 'start', { notice: 90, start: said });
+  assert.equal(viewMeeting(root).questions.find(({ id }) => id === 'start').words, 'Three months to the end of a month');
+  for (const id of ['work', 'where', 'own1', 'pay', 'never']) await saveAnswer({ id, skipped: true }, root);
+  await settle({ start: () => {} }, root);
+  const { cover_letter: letter } = loadYaml(readFileSync(path.join(root, 'config/profile.yml'), 'utf8'));
+  assert.deepEqual([letter.notice_period_days, letter.start_from], [90, said]);
+  assert.match(noticeWords({ cover_letter: letter }), /"three months to the end of a month"\. Their notice period is 90 days, and those words count more/);
+  // How they left stands between two parts of it, and no employer reads that.
+  const permit = 'right away, I am not working. only the new company has to file my transfer first, before 14 February';
+  assert.deepEqual(await saveAnswer({ id: 'start', said: permit }, await meeting(t)), ['answer:start']);
+  assert.equal(checkAnswer({ ...NOTHING, notice: 0, start: 'right away, only the new company has to file my transfer first, before 14 February' }, permit, 'United States'), null);
 });
 
 test('someone who has already left is asked for no notice, and no question takes a job for granted', async (t) => {
@@ -534,7 +552,7 @@ test('someone who has already left is asked for no notice, and no question takes
   assert.deepEqual((await settled({ picked: ['left'], said: '2 weeks' })).kept, [0, '14 days after you sign'], 'and a length of time is no notice');
   assert.deepEqual((await settled({ said: 'I was laid off in October, so from March 2027' })).kept, [0, 'from March 2027'], 'an employer reads when, and not why');
   assert.deepEqual((await settled({ said: 'I got laid off, my last day is 15 January' })).kept, [undefined, 'my last day is 15 January'], 'they still work there, so no form says that they have no notice');
-  assert.equal(noticeWords({ cover_letter: { notice_period_days: 0, start_from: 'March 2027' } }), 'They can start from then, in their own words: "March 2027". They have no notice to serve.');
+  assert.equal(noticeWords({ cover_letter: { notice_period_days: 0, start_from: 'March 2027' } }), 'When they can start, in their own words: "March 2027". They have no notice to serve.');
   const other = await meeting(t);
   assert.deepEqual(await saveAnswer({ id: 'start', said: 'I hand in my thesis first and may begin in March 2027' }, other), ['answer:start'], 'a whole sentence is read first, because what is kept goes on forms');
   const asked = viewMeeting(other).questions.flatMap((q) => [q.ask, q.why, q.box, ...q.options.map(({ name }) => name)]).join('\n');

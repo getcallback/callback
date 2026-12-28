@@ -177,7 +177,7 @@ export const hidePrivatePay = (text, root = getCallbackRoot()) => hidePay(text, 
 /** When they can start, as Claude is told it. 0 days: they have no job to leave, or can leave it at once, and where they need a permit first that is all it means. */
 export function noticeWords({ cover_letter: letter, location } = readProfile()) {
   const [days, from] = [letter?.notice_period_days, letter?.start_from];
-  if (from) return `They can start from then, in their own words: "${from}". ${days === 0 ? 'They have no notice to serve.' : 'They named no notice period.'}`;
+  if (from) return `When they can start, in their own words: "${from}". ${days === 0 ? 'They have no notice to serve.' : days ? `Their notice period is ${days} days, and those words count more.` : 'They named no notice period.'}`;
   if (days !== 0) return `Notice period: ${days ? `${days} days` : 'not given'}.`;
   const permit = location?.needs_visa_in?.join(' or ');
   return `They have no notice to serve${permit ? `. For a job in ${permit} say only that: a permit comes first there, so never write that they can start at once or right away.` : ' and can start at once.'}`;

@@ -259,6 +259,12 @@ test("a start they gave as a month answers when they can start, and never a fiel
   assert.deepEqual(Object.values(asked).map(({ value }) => value), ["March 2027", "None", "0", ""], "with no job to leave there is no notice, and the start is still the day they said");
 });
 
+test("a notice they gave with a condition is written in their words, and a list or a number takes its days", () => {
+  const said = "three months to the end of a month";
+  const asked = match([field("Notice period"), field("When can you start?"), field("Notice period (days)", { type: "number" }), field("Your notice period", { type: "select", options: ["1 month", "3 months"] }), field("Earliest start date", { type: "date" })], { profile: { ...profile, cover_letter: { notice_period_days: 90, start_from: said } } });
+  assert.deepEqual(Object.values(asked).map(({ value }) => value), [said, said, "90", "3 months", ""]);
+});
+
 test("a box for a number gets their notice only where the form says what it counts", () => {
   const number = (label) => match([field(label, { type: "number" })], { profile: { ...profile, cover_letter: { notice_period_days: 60 } } })[label].value;
   assert.deepEqual(["Start date", "When can you start (in days)", "When can you start (in months)", "Notice period"].map(number), ["", "60", "2", "60"]);
