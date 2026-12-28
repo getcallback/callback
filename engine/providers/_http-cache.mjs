@@ -152,7 +152,7 @@ async function readEntry(store, key) {
     const st = await lstat(target);
     if (st.isSymbolicLink() || !st.isFile()) return null;
     const raw = await readFile(target);
-    const entry = parseEntry(raw[0] === 0x1f ? (await unpack(raw)).toString('utf8') : raw.toString('utf8')); // a file from before 1.7.1 is not packed
+    const entry = parseEntry(raw[0] === 0x1f ? (await unpack(raw)).toString('utf8') : raw.toString('utf8')); // a file from before 1.8 is not packed
     if (!entry) return null;
     remember(store, key, entry);
     return unpacked(key, entry);
