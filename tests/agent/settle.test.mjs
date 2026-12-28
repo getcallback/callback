@@ -147,6 +147,11 @@ test('the first 90 days come from what interviewers said, with their words besid
   assert.match(seen.check({ ...PLAN, parts: PLAN.parts.map((part) => ({ ...part, steps: [step(null), step(null)] })) }), /come from a note/);
   assert.match(seen.check({ ...PLAN, proof: 'You cut errors by 37%' }), /37/);
   assert.doesNotMatch(readFileSync(path.join(root, 'data', 'applications', '007.json'), 'utf8'), /"plan"/, 'saving is for the worker');
+  const clause = (about, says) => ({ about, says, quote: says });
+  saveKit('7', { offer: { promised: [], package: PAY, clauses: [clause('Your role', 'You set the direction for two teams.'), clause('Holiday', 'You get 28 days.'), clause('Work after you leave', 'You may not work in payroll.')] } }, root);
+  await planFirstDays('7', { root, ask: async (input) => { seen = input; return PLAN; } });
+  assert.match(seen.prompt, /\[Your offer\] Your role: You set the direction for two teams\./, 'so it does not ask which teams');
+  assert.doesNotMatch(seen.prompt, /Holiday|payroll/);
 });
 
 const row = (n, company, status) => `| ${n} | 2027-01-02 | ${company} | AI Engineer | 4.5/5 | ${status} | ✅ | [00${n}](../reports/00${n}.md) | x | [post](https://jobs.example.com/${n}) |`;

@@ -228,7 +228,10 @@ const FIRST_DAYS_SCHEMA = shape({
 });
 
 const dayOf = (day) => fullDay(day).replace(/ \d{4}$/, '');
-/** What the company showed them, one numbered note each: their interviews first, then the study of the job and the offer. */
+/** The clauses of an offer that say what the work will be. Pay, holiday and what holds after they leave are no help on the first day. */
+const ON_THE_WORK = /\b(?:role|duties|responsib\w*|teams?|reports?|manager|on[- ]?call|hours|place|travel|title|(?:your|the) work)\b/i;
+const AFTERWARDS = /\b(?:after|leav\w*|owns?|pay\w*)\b/i;
+/** What the company showed them, one numbered note each: their interviews first, then the offer they signed and the study of the job. */
 function notesOnThem(kit, sessions) {
   const heard = sessions.flatMap(({ round, date, debrief }) => {
     const from = `Your ${round !== 'full' && ROUNDS[round] ? `${ROUNDS[round].name.toLowerCase().replace(/^your /, '')} interview` : 'interview'} on ${dayOf(date)}`;
@@ -241,11 +244,12 @@ function notesOnThem(kit, sessions) {
   const { needs = [], gaps = [], role } = kit.evaluation ?? {};
   return [
     ...heard,
+    ...(kit.offer?.promised ?? []).filter(({ state }) => state !== 'in the offer').map(({ promise }) => ({ from: 'What they promised you', note: `${promise}. The offer does not repeat it`, quote: null })),
+    ...(kit.offer?.clauses ?? []).filter(({ about }) => ON_THE_WORK.test(about) && !AFTERWARDS.test(about)).map(({ about, says, quote }) => ({ from: 'Your offer', note: `${about}: ${says}`, quote })),
+    ...(kit.offer?.package?.probation ? [{ from: 'Your offer', note: `Probation: ${kit.offer.package.probation.says}`, quote: kit.offer.package.probation.quote }] : []),
     ...needs.filter(({ importance }) => importance === 'must').map(({ need, quote, match }) => ({ from: 'The job post', note: `${need}${match === 'strong' ? '' : ' (their CV does not fully show this)'}`, quote })),
     ...gaps.map(({ gap }) => ({ from: 'A gap I found', note: gap, quote: null })),
     ...(role?.team ? [{ from: 'The team', note: role.team, quote: null }] : []),
-    ...(kit.offer?.promised ?? []).filter(({ state }) => state !== 'in the offer').map(({ promise }) => ({ from: 'What they promised you', note: `${promise}. The offer does not repeat it`, quote: null })),
-    ...(kit.offer?.package?.probation ? [{ from: 'Your offer', note: `Probation: ${kit.offer.package.probation.says}`, quote: kit.offer.package.probation.quote }] : []),
   ].slice(0, 40);
 }
 
