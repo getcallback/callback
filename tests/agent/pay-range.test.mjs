@@ -58,6 +58,12 @@ test('a figure stays only when its page shows it, and a page that refuses is onl
   assert.equal((await find([], { law: 'Pay Act', says: '', url: 'https://law.example/act', quote: 'Employers must always pay more' })).must_tell, null);
 });
 
+test('the pay at an employer whose name only holds the name of this one is not the pay here', async () => {
+  const at = async (company, page) => (await findPay({ company, title: 'AI Engineer', url: 'https://jobs.lever.co/x/1' }, { root, listBoard, fetchPage: async () => ({ bytes: Buffer.from(`<p>${page} ₹50 lakh to ₹80 lakh</p>`) }), ask: async () => ({ found: [entry()], must_tell: null }) })).figures[0].who;
+  for (const [company, page] of [['Arc', 'Monarch Money pays'], ['Lumen', 'AI Engineer at Lumenfield:']]) assert.equal(await at(company, page), 'similar', page);
+  for (const [company, page] of [['Arc', 'Pay at Arc:'], ['Lumen Labs', "Lumen Labs's engineers"], ['Lumen Labs', 'See lumenlabs.com:'], ['ルーメン', '株式会社ルーメンの年収']]) assert.equal(await at(company, page), 'company', page);
+});
+
 test('the figure to say goes up with what they pay, and never below what the person asks for', async () => {
   const say = async (found, pay) => { kitWith(pay); return payTalk(saveKit('3', { pay_range: await find(found) }, root), root); };
   const two = await say([entry(), entry({ url: 'https://b.example/lumen', low: 5.4e6, high: 8.2e6 })]);
