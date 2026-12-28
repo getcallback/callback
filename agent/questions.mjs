@@ -12,7 +12,7 @@ import { doubtsOnce } from '../web/src/lib/applications.mjs';
 import { sensitiveCategory } from '../web/src/lib/apply/sensitive-questions.mjs';
 import { tooLong } from '../web/src/lib/cv/upload.mjs';
 import { changeHistory } from '../web/src/lib/you/history.mjs';
-import { changeNote, readNotes, setField, setLine, startFields, startWhen } from '../web/src/lib/you/notes.mjs';
+import { changeNote, noSuchDay, readNotes, setField, setLine, startFields, startWhen } from '../web/src/lib/you/notes.mjs';
 import { changeSearch, readSearch } from '../web/src/lib/you/search.mjs';
 import { inTheirWords, isDay, longDate, NO_REASON_YET, RIGHTS, tidyLink } from '../web/src/lib/you/start.mjs';
 import { newestFirst } from '../engine/cv-experience-order.mjs';
@@ -60,7 +60,7 @@ export function dayNamed(text, today = localToday()) {
   const days = [...text.matchAll(NAMED)].map(([, before, month, first, after]) => {
     const inYear = (in_) => `${in_}-${String(MONTHS.indexOf((month ?? first).toLowerCase()) + 1).padStart(2, '0')}-${(before ?? after).padStart(2, '0')}`;
     return inYear(year) < today ? inYear(year + 1) : inYear(year);
-  }).filter((day) => !Number.isNaN(Date.parse(day)));
+  }).filter(isDay);
   return new Set(days).size === 1 ? days[0] : null;
 }
 
@@ -298,6 +298,7 @@ const KINDS = {
     async keep(job, { value }, root) {
       const dates = value.trim();
       if (!isDates(dates)) throw new Error('I cannot read dates in that. Write it like “Jul 2020 - Jul 2022”.');
+      if (noSuchDay(dates)) throw new Error(noSuchDay(dates));
       await setDates(root, job, dates);
       return { dates };
     },
@@ -1193,6 +1194,7 @@ export async function answerQuestion(id, { value, words = '' }, root = getCallba
   const choice = q.choices.find((other) => straight(other.value) === straight(value));
   const typed = !choice && q.words && said;
   if (typed && q.words.type === 'date' && !isDay(said)) throw new Error('Give the day.');
+  if (typed && q.to.same === NOTICE && noSuchDay(said)) throw new Error(noSuchDay(said));
   if (!typed && (!choice || (choice.words && !said))) throw new Error(q.words || choice?.words ? 'Write something first.' : 'Pick one of the answers.');
   const answer = { value: typed ? said : choice.value, say: !typed ? choice.say : q.words.type === 'date' ? dayWords(said) : said, words: choice?.words ? said : '', at: new Date().toISOString() };
   const use = async (given) => {

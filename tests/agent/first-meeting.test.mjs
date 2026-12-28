@@ -217,6 +217,7 @@ test('a job without dates is asked about before I look, because no CV can be wri
   await assert.rejects(settle({ start: () => {} }, root), /when you were at Mock Metals/);
   const job = { company: 'Mock Metals', role: 'ML Engineer' };
   await assert.rejects(dateJob(job, 'I do not remember', root), /cannot read dates/);
+  await assert.rejects(dateJob(job, '31 Feb 2020 - 1 May 2022', root), /There is no 31 Feb 2020/);
   await dateJob(job, '2021 to now', root);
   await dateJob({ ...job, was: '2021 to now' }, '2022 to now', root);
   assert.deepEqual([viewMeeting(root).missing, viewMeeting(root).jobs[0].dates], [[], '2022 to now']);
@@ -619,6 +620,8 @@ test('when they can start is one tap, or a month from their CV or in their own w
   assert.deepEqual([when(), row().words], [[45, ''], 'In 45 days']);
   assert.deepEqual(await saveAnswer({ id: 'start', said: 'ask my manager' }, root), ['answer:start']);
   await saveAnswer({ id: 'start', said: 'July 2027' }, root);
+  await assert.rejects(saveAnswer({ id: 'start', said: 'from 31 February' }, root), /There is no 31 February/);
+  assert.deepEqual(when(), [null, 'July 2027'], 'and what they said before stays');
   for (const id of ['work', 'where', 'pay', 'never']) await saveAnswer({ id, skipped: true }, root);
   const wanted = (employer) => { const { notice, start } = wantOf({ ...loadMeeting(root), answers: { ...loadMeeting(root).answers, start: { picked: ['30'], said: '', at: '' } }, intro: { ...intro, employer } }).want; return [notice, start]; };
   assert.deepEqual([wanted('Lumen Labs'), wanted(null)], [[30, ''], [null, '1 month after you sign']], 'with no job to leave, a month is no notice period');
@@ -631,6 +634,7 @@ test('when they can start is one tap, or a month from their CV or in their own w
   assert.match(noticeWords({ ...now, location: { needs_visa_in: ['United States'] } }), /no notice to serve\. For a job in United States say only that.*never write that they can start at once/, 'a letter never says so while a permit comes first');
   assert.equal(checkAnswer({ ...NOTHING, start: 'June 2027' }, 'from June 2027', 'India'), null);
   assert.match(checkAnswer({ ...NOTHING, start: '2 months' }, 'in 2 months', 'India'), /`start`/, 'a length of time is a notice');
+  assert.match(checkAnswer({ ...NOTHING, start: '31 February' }, 'from 31 February', 'India'), /`start`/, 'no calendar has that day');
   assert.match(checkIntro({ ...intro, start: 'June 2019' }, `${CV} June 2019`), /`start` is "June 2019"/, 'long over');
 });
 

@@ -3,7 +3,7 @@ import { tooLong } from "@/lib/cv/upload.mjs";
 import { readJsonObject } from "@/lib/json-body";
 import { movedOn } from "@/lib/kept-words.mjs";
 import { readPay, sayMoney, tidyPay } from "@/lib/money.mjs";
-import { DETAILS, KEYS, LISTS, startWhen, yearsOf } from "@/lib/you/notes.mjs";
+import { DETAILS, KEYS, LISTS, noSuchDay, startWhen, yearsOf } from "@/lib/you/notes.mjs";
 import { tooLoose } from "@/lib/you/search.mjs";
 import { followWish, listBusy, payCurrency, readUser, saveDetail, saveNote, savePicked } from "@/lib/you/server";
 import { tidyLink } from "@/lib/you/start.mjs";
@@ -82,7 +82,7 @@ export async function POST(req: Request) {
   if (key === "pages") return body?.value === 1 || body?.value === 2 ? NextResponse.json(saveNote(key, body.value)) : no("A CV is one page or two.");
   if (key === "notice") {
     const said = line(body?.value);
-    if (startWhen(said) === null) return no("Write when you can start, such as now or June 2027. If you have a job to leave, write your notice, such as 60 days or 2 months.");
+    if (startWhen(said) === null) return no(noSuchDay(said) || "Write when you can start, such as now or June 2027. If you have a job to leave, write your notice, such as 60 days or 2 months.");
     return NextResponse.json(saveNote(key, said));
   }
   if (LISTS.includes(key)) {

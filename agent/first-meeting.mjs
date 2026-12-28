@@ -14,7 +14,7 @@ import { localToday } from '../engine/lib/local-today.mjs';
 import { getCallbackRoot, getProfilePath, resolveTrackerPath, resolveTrackerPathForWrite } from '../engine/path-resolver.mjs';
 import { NEW_TRACKER_CONTENT } from '../engine/tracker-parse.mjs';
 import { homeCurrency, moneyIn, moneyOf, readPay, sayMoney } from '../web/src/lib/money.mjs';
-import { hasLeft, setField, startInFull, startWhen } from '../web/src/lib/you/notes.mjs';
+import { hasLeft, noSuchDay, setField, startInFull, startWhen } from '../web/src/lib/you/notes.mjs';
 import { answersFor, contactFrom, isDay, isNew, longDate, notesFor, officeWords, placeName, readForm, RIGHTS, rightWords, rulesFor, TOLD, TRACKS } from '../web/src/lib/you/start.mjs';
 import { avoidCompany } from './companies.mjs';
 import { inHistory } from './contact.mjs';
@@ -342,6 +342,7 @@ export async function saveAnswer({ id, skipped = false, from, ...given }, root =
       const now = rowWords(m, id);
       throw Object.assign(new Error(`You answered this somewhere else too: “${now}”. I kept that one. To have the answer you gave here instead, press the button again.`), { now });
     }
+    if (id.startsWith('start') && noSuchDay(said)) throw new Error(noSuchDay(said));
     // The answers to a second question are plain words, so a tapped one is read like a typed one.
     if (question.follows) [picked, said] = [[], [...picked, said].filter(Boolean).join('. ')];
     if (skipped && question.needed) throw new Error('I cannot start looking without this one.');
@@ -386,6 +387,7 @@ const jobsOn = (m) => jobsOf(m.cv?.markdown ?? '').filter(({ role }) => role).ma
 export async function dateJob({ company, role, was = '' }, said, root = getCallbackRoot()) {
   const dates = said.trim();
   if (!isDates(dates)) throw new Error('I cannot read dates in that. Write it like “Jul 2020 - Jul 2022”.');
+  if (noSuchDay(dates)) throw new Error(noSuchDay(dates));
   await change((m) => {
     const markdown = datedJob(m.cv.markdown, { company, role }, dates, was);
     if (markdown === m.cv.markdown && dates !== was) throw new Error('Your CV was changed somewhere else too. Open this page again, then look at the dates.');

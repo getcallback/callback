@@ -61,6 +61,8 @@ test('a reading may only quote the post and use numbers from the post or the not
   assert.match(checkRead(read({ permit: 'We sponsor visas' }), post, '6 agents'), /not in the post/, 'what a post says about a work permit is shown in its own words');
   assert.equal(checkRead(read({ legal_name: 'Lumen Laboratories Corp.' }), post, '6 agents'), null, 'a legal name the post does not have is dropped later, and costs no second reading');
   assert.equal((await readPost({ company: 'Lumen Labs', title: 'Engineer' }, post, { country: 'India', system: '', notes: '6 agents', ask: async () => read({ fit: fit(4), legal_name: 'Lumen Laboratories Corp.' }) })).read.legal_name, null);
+  const closing = async (closes_on) => (await readPost({ company: 'Lumen Labs', title: 'Engineer' }, post, { country: 'India', system: '', notes: '6 agents', ask: async () => read({ fit: fit(4), closes_on }) })).read.closes_on;
+  assert.deepEqual([await closing('2027-02-31'), await closing('2027-02-28')], [null, '2027-02-28'], 'a day that no calendar has');
   assert.equal(checkRead(read({ no_real_opening: 'It\'s in "Pune"' }), post, '6 agents'), null);
   const listed = (top_worry) => checkRead(read({ top_worry }), post, '6 agents', { company: 'Studio 54', title: 'Software Engineer 2', place: 'Pune', posted: '2025-10-03' });
   assert.deepEqual(['It was posted on 3 October 2025.', 'Software Engineer 2 is a step down.', 'Studio 54 is small.'].map(listed), [null, null, null], 'what the listing says is given too');
