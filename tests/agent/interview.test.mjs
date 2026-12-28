@@ -886,6 +886,8 @@ test('the pay they named in the interview is kept for the pay page, and never wh
   };
   const told = 'She asked about pay and I said I am on 51 now and I would take 58. She said the range is 55 to 63.';
   for (const pay of ['51', '55 to 63', 'I am on 51 now and I would take 58', 'I would take 60']) assert.equal(await after(told, pay, false), null);
+  assert.equal(await after('I earn 51. I said I want to earn 58.', '51', false), null);
+  assert.equal(await after('I earn 51. I said I want to earn 58.', '58', true), '€58,000');
   assert.equal(await after(told, 'I would take 58', true), '€58,000');
   assert.equal(await after('They asked about queues.', null, true, plus(day, 1)), '€58,000', 'a later talk without a figure changes nothing');
 });

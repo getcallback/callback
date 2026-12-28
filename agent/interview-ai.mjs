@@ -318,13 +318,13 @@ export function checkDebrief(data, { sources, told, backed = told, asked, job, t
     ?? (attempt ? null : problems(...data.work_on.map((w) => workProblem(w, { given: backed, question: asked, job })), storyProblem(data.new_story, told)));
 }
 
-/** Their account without the interviewer's own words and wishes: "we'd rather you asked early" says nothing about them. */
+/** Their account without the interviewer's own words and wishes: "we would rather you asked early" says nothing about them. */
 const theirPart = (told) => told.replace(/"[^"\n]*"|“[^”\n]*”|\b(?:rather|prefer|want|hope|hoping|expect|look(?:ing|ed|s)? for)\w*\b[^.,;\n"“]*/gi, (words, at) => (/\b(?:I|we)\b[^.\n]{0,12}$/i.test(told.slice(0, at)) ? words : ' '));
 const THEIRS_TO_SAY = '[what is true of you, in your own words]';
 /** The thank-you goes out in their name, so what a point says they do, did or would do has to stand in one line of theirs. The rest is a gap for them. */
 const onlyTheirs = (point, lines) => point.replace(/\[[^\]]*\]|\byou\s+(?!(?:the|a|an|their|how|what|why|that|to|about|for|with|on|in|and|or)\b)(?:\[[^\]]*\]|[^.!?;[])*/gi, (part) => (part.startsWith('[') || lines.some((line) => !saysMore(asThem(part), line, 1)) ? part : THEIRS_TO_SAY));
 
-const NOW = /\b(?:now|current(?:ly)?|today|earn\w*|make|i(?:'m| am| was) on)\b/;
+const NOW = /\b(?:now|current(?:ly)?|today|i(?:'m| am| was) (?:on|earning|making|paid)|i (?:earn|make|get))\b/;
 /** Is this the pay they named themselves? What the interviewer named, and what they earn now, is not. */
 const theirAsk = (quote, told) => flat(told).split(/[.;,?!]\s|\b(?:and|but)\b(?! ?[^ a-z])/).some((part) => part.includes(flat(quote)) && !NOW.test(part) && /\b(?:i|my)\b(?!.*\b(?:she|he|they|their)\b)/.test(part.slice(0, part.indexOf(flat(quote)) + flat(quote).length)));
 
