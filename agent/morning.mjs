@@ -46,7 +46,7 @@ import { daysSinceVisit, lastCall, lookedAt, pauseNow, screenNow } from './today
 import { aboutRows, rowsLeftOut } from './unread.mjs';
 import { checkBoards } from './watching.mjs';
 import { addWork, listWork, reasonFor, startWorker } from './work.mjs';
-import { argsIn, stableNodePath, systemdQuote } from '../web/src/lib/web-service.mjs';
+import { argsIn, carriedEnv, stableNodePath, systemdQuote } from '../web/src/lib/web-service.mjs';
 import { waitWords } from '../web/src/lib/when-back.mjs';
 
 const HERE = fileURLToPath(import.meta.url);
@@ -85,7 +85,7 @@ export function alertText({ next, waiting = [], ready = [], newJobs = [], said =
 }
 
 /** `Interactive`, because at background priority the pages it opens run out of time before they load. `RunAtLoad`: a Mac that was off at that hour starts at the login, when `isDue` says so. */
-export function launchdPlist({ node, script, workDir, root = workDir, log, hour = HOUR }) {
+export function launchdPlist({ node, script, workDir, root = workDir, log, hour = HOUR, more = [] }) {
   const xml = (text) => String(text).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
   return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -93,7 +93,7 @@ export function launchdPlist({ node, script, workDir, root = workDir, log, hour 
   <key>Label</key><string>${LABEL}</string>
   <key>ProgramArguments</key><array><string>${xml(node)}</string><string>${xml(script)}</string><string>due</string></array>
   <key>WorkingDirectory</key><string>${xml(workDir)}</string>
-  <key>EnvironmentVariables</key><dict><key>PATH</key><string>${xml(path.dirname(node))}:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string><key>CALLBACK_ROOT</key><string>${xml(root)}</string></dict>
+  <key>EnvironmentVariables</key><dict><key>PATH</key><string>${xml(path.dirname(node))}:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string><key>CALLBACK_ROOT</key><string>${xml(root)}</string>${more.map(([key, value]) => `<key>${key}</key><string>${xml(value)}</string>`).join('')}</dict>
   <key>StartCalendarInterval</key><dict><key>Hour</key><integer>${hour}</integer><key>Minute</key><integer>0</integer></dict>
   <key>RunAtLoad</key><true/>
   <key>StandardOutPath</key><string>${xml(log)}</string>
@@ -112,10 +112,10 @@ export function isDue({ last, on }, now = new Date()) {
 
 const TIMER = 'callback-morning';
 /** The same for Linux, with systemd. `Persistent`: a computer that was off at that hour starts when it is back. `KillMode`: what the run handed to the queue goes on after it. */
-export function systemdUnits({ node, script, workDir, root = workDir, log, hour = HOUR }) {
+export function systemdUnits({ node, script, workDir, root = workDir, log, hour = HOUR, more = [] }) {
   const value = (text) => String(text).replaceAll('\\', '\\\\').replaceAll('"', '\\"').replaceAll('%', '%%');
   return {
-    service: `[Unit]\nDescription=Callback looks for new jobs\n\n[Service]\nType=oneshot\nKillMode=process\nWorkingDirectory=${String(workDir).replaceAll('%', '%%')}\nEnvironment="PATH=${value(path.dirname(node))}:/usr/local/bin:/usr/bin:/bin" "CALLBACK_ROOT=${value(root)}"\nExecStart=${systemdQuote(node)} ${systemdQuote(script)}\nStandardOutput=append:${String(log).replaceAll('%', '%%')}\nStandardError=inherit\n`,
+    service: `[Unit]\nDescription=Callback looks for new jobs\n\n[Service]\nType=oneshot\nKillMode=process\nWorkingDirectory=${String(workDir).replaceAll('%', '%%')}\nEnvironment="PATH=${value(path.dirname(node))}:/usr/local/bin:/usr/bin:/bin" "CALLBACK_ROOT=${value(root)}"${more.map(([key, text]) => ` "${key}=${value(text)}"`).join('')}\nExecStart=${systemdQuote(node)} ${systemdQuote(script)}\nStandardOutput=append:${String(log).replaceAll('%', '%%')}\nStandardError=inherit\n`,
     timer: `[Unit]\nDescription=Callback looks for new jobs every morning\n\n[Timer]\nOnCalendar=*-*-* ${String(hour).padStart(2, '0')}:00:00\nPersistent=true\n\n[Install]\nWantedBy=timers.target\n`,
   };
 }
@@ -134,7 +134,7 @@ const canRun = () => MAC || WIN || (process.platform === 'linux' && existsSync('
 
 /** What this computer is told, as [file, text]. */
 function entries(root) {
-  const how = { node: stableNodePath(process.execPath, { exists: existsSync, realpath: realpathSync }), script: HERE, workDir: CODE_ROOT, root: path.resolve(root), log: path.join(path.resolve(root), 'data', 'work', 'morning.log') };
+  const how = { node: stableNodePath(process.execPath, { exists: existsSync, realpath: realpathSync }), script: HERE, workDir: CODE_ROOT, root: path.resolve(root), log: path.join(path.resolve(root), 'data', 'work', 'morning.log'), more: carriedEnv(process.env).filter(([name]) => !['CALLBACK_ROOT', 'PORT'].includes(name)) };
   if (WIN) return [[MORNING, JSON.stringify(morningPlan({ ...how, hour: HOUR }))]];
   return MAC ? [[plistFile(), launchdPlist(how)]] : Object.entries(systemdUnits(how)).map(([kind, text]) => [unit(kind), text]);
 }

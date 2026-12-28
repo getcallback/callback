@@ -136,6 +136,7 @@ test('the Mac is told to run it at 7, with awkward paths escaped', () => {
   assert.match(plist, /<key>CALLBACK_ROOT<\/key><string>\/w<\/string>/);
   assert.match(plist, /<key>ProcessType<\/key><string>Interactive</);
   assert.match(plist, /morning\.mjs<\/string><string>due<\/string><\/array>[^]*<key>RunAtLoad<\/key><true\/>/, 'and at every login, when it is still due');
+  assert.match(launchdPlist({ node: '/n', script: '/s', workDir: '/w', log: '/l', more: [['HTTPS_PROXY', 'http://proxy.example:8080/?a&b']] }), /<\/string><key>HTTPS_PROXY<\/key><string>http:\/\/proxy\.example:8080\/\?a&amp;b<\/string><\/dict>/, 'it reaches Claude the way the app does');
   const file = path.join(mkdtempSync(path.join(tmpdir(), 'plist-')), 'morning.plist');
   writeFileSync(file, plist);
   if (process.platform === 'darwin') execFileSync('plutil', ['-lint', file]);
@@ -159,6 +160,7 @@ test('Linux is told the same, and reads the folder back whatever is in its name'
   assert.match(timer, /OnCalendar=\*-\*-\* 07:00:00\nPersistent=true/);
   assert.match(service, /ExecStart="\/opt\/n\/bin\/node" "\/home\/tara\/100%% \\"mine\\"\/agent\/morning\.mjs"/);
   assert.equal(rootIn(service), work);
+  assert.match(systemdUnits({ node: '/n', script: '/s', workDir: '/w', log: '/l', more: [['HTTPS_PROXY', 'http://proxy.example/%20']] }).service, /"CALLBACK_ROOT=\/w" "HTTPS_PROXY=http:\/\/proxy\.example\/%%20"\nExecStart/);
   if (process.platform !== 'linux') return t.diagnostic('systemd reads the files itself only on Linux');
   const dir = mkdtempSync(path.join(tmpdir(), 'units-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));

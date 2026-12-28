@@ -20,6 +20,14 @@ export const CARRIED_ENV = Object.freeze([
   "CALLBACK_PROFILE",
   "CALLBACK_CODE_ROOT",
   "CALLBACK_WEB_ALLOWED_HOSTS",
+  "CALLBACK_BACKUP_DIR",
+  "CALLBACK_TRUST_PROXY_EGRESS",
+  "HTTPS_PROXY",
+  "https_proxy",
+  "HTTP_PROXY",
+  "http_proxy",
+  "NO_PROXY",
+  "no_proxy",
   "PORT",
 ]);
 
@@ -35,6 +43,7 @@ export function carriedEnv(env) {
   for (const key of CARRIED_ENV) {
     const value = env[key];
     if (value === undefined || value === "") continue;
+    if (/_proxy$/i.test(key) && value.includes("@")) continue; // a password, and every account on the computer can read what a program was started with
     if (/[\r\n\0"]/.test(value)) {
       throw new Error(`${key} must not contain a line break or a double quote`);
     }

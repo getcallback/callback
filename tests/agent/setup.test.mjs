@@ -868,6 +868,23 @@ test('a service that was stopped to look at its port runs again when setup canno
   assert.ok(existsSync(loaded));
 });
 
+test('what starts at login keeps the proxy of the terminal it was installed from, until a terminal says that there is none', ON_A_MAC, (t) => {
+  const it = whole(t);
+  const loaded = launchd(it);
+  const proxy = () => readFileSync(loaded, 'utf8').match(/HTTPS_PROXY=[^<]*/)?.[0];
+  it.env.HTTPS_PROXY = 'http://127.0.0.1:9';
+  assert.equal(it.run(process.execPath, 'web/scripts/web-service.mjs', 'install').status, 0);
+  for (const name of ['HTTPS_PROXY', 'CALLBACK_ROOT']) delete it.env[name];
+  assert.equal(it.install().status, 0);
+  assert.equal(proxy(), 'HTTPS_PROXY=http://127.0.0.1:9');
+  it.env.HTTPS_PROXY = '';
+  assert.equal(it.install().status, 0);
+  assert.equal(proxy(), undefined);
+  it.env.HTTPS_PROXY = 'http://tara:secret@127.0.0.1:9';
+  assert.match(it.install().stdout, /Your proxy has a password in its address/);
+  assert.equal(proxy(), undefined);
+});
+
 test('an update keeps the folder that the service had, and takes the place of one whose folder is gone', ON_A_MAC, async (t) => {
   const it = whole(t);
   const { app, env, run, setup, install, put } = it;
