@@ -8,10 +8,12 @@ const ONES = "zero one two three four five six seven eight nine ten eleven twelv
 const TENS = "twenty thirty forty fifty sixty seventy eighty ninety".split(" ");
 const SPELLED = new RegExp(`\\b(?:(${TENS.join("|")})(?:[ -](${ONES.slice(1, 10).join("|")}))?|(${ONES.join("|")}))(?: point (${ONES.slice(0, 10).join("|")}))?\\b`, "gi");
 const at = (/** @type {string[]} */ words, /** @type {string | undefined} */ word) => words.indexOf(word?.toLowerCase() ?? "");
-/** The same text with its number words as figures: "fifty two" is 52, "one point two" is 1.2. @param {string} text */
+/** The same text with its number words as figures: "fifty two" is 52, "one point two" is 1.2, and "two and a half thousand" is 2.5 thousand. @param {string} text */
 export const inDigits = (text) => String(text).replace(/\ba hundred\b/gi, "one hundred")
   .replace(SPELLED, (_, ten, one, alone, tenth) => `${ten ? (at(TENS, ten) + 2) * 10 + Math.max(0, at(ONES, one)) : at(ONES, alone)}${tenth ? `.${at(ONES, tenth)}` : ""}`)
-  .replace(/\b(\d+) hundred(?: and)?(?: (\d+))?\b/gi, (_, hundreds, rest) => String(hundreds * 100 + Number(rest ?? 0)));
+  .replace(/\b(\d+) hundred(?: and)?(?: (\d+))?\b/gi, (_, hundreds, rest) => String(hundreds * 100 + Number(rest ?? 0)))
+  .replace(/\b(\d+)[ -]and[ -]a[ -]half(?=[ -]?(?:k|thousand|lakhs?|crores?|million|billion)\b)/gi, "$1.5")
+  .replace(/\b(\d+)[ -]thousand(?:,? and)?[ -](\d{1,3})\b(?![.,]?\d|[ -]?(?:%|thousand|lakhs?|crores?|million)\b)/gi, (_, thousands, rest) => String(thousands * 1000 + Number(rest)));
 
 /**
  * How each currency is written, with what stands between its thousands and before its cents, and what a year's pay
@@ -355,7 +357,9 @@ export function readPay(text, { home = null, own = false, prefer = "fixed" } = {
   const { low, high, most, currency, per, said, one, open } = /** @type {any} */ (best);
   const part = quiet.match(/(?<![a-zà-öø-ɏ])(?:fixed|base)(?![a-zà-öø-ɏ])/i)?.[0].toLowerCase();
   // India counts by the year. Elsewhere a month's pay stays one, because a year can hold 12, 13 or 14 of them.
-  const words = [per === "year" || currency === "INR" ? sayMoney(low, currency, high) : sayPay(said, currency, per), covers === "fixed" ? part : ""].filter(Boolean).join(" ");
+  // Thousands they marked in their own way stay so: to somebody in Portugal, "38,000" is 38.
+  const typed = own && currency !== "INR" && !one.unit && /\d[.’'\s]\d{3}(?!\d)/.test(one.said) ? `${one.sign ? "" : CURRENCY[currency].sign ?? `${currency} `}${one.said}` : null;
+  const words = [typed ? `${typed}${per === "year" ? "" : ` ${PER_WORDS[per]}`}` : per === "year" || currency === "INR" ? sayMoney(low, currency, high) : sayPay(said, currency, per), covers === "fixed" ? part : ""].filter(Boolean).join(" ");
   return { low, high, most, currency, per, said, covers: /** @type {Pay["covers"]} */ (covers), open: Boolean(open), words, rest: `${all.slice(0, one.at)} ${all.slice(one.at + one.said.length)}` };
 }
 

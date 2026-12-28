@@ -2,7 +2,7 @@
 import path from 'node:path';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
 import { localToday } from '../engine/lib/local-today.mjs';
-import { answerWords, chosen, offerWait } from '../web/src/lib/applications.mjs';
+import { answerWords, atWords, chosen, offerWait } from '../web/src/lib/applications.mjs';
 import { lastDay } from '../web/src/lib/interviews/words.mjs';
 import { worthSaying } from '../web/src/lib/work-result.mjs';
 import { DO_TEST, FIRST, lapsed, nextStep, openOffers, stillAhead, WRITE as BUTTON } from './applications.mjs';
@@ -83,7 +83,7 @@ export function today({ applications, jobs, looks = null, daily = true, now = Da
   const steps = [];
   const tomorrow = plus(localToday(new Date(now)), 1);
   const when = (day) => ({ [localToday(new Date(now))]: 'today', [tomorrow]: 'tomorrow' })[day] ?? `on ${dayWords(day)}`;
-  const meets = (a) => `${when(a.interview_on)}${a.interview_at ? ` at ${clock(a.interview_at)}` : ''}`;
+  const meets = (a) => `${when(a.interview_on)}${a.interview_at ? ` at ${atWords(a.interview_at, a.interview_there)}` : ''}`;
   const at = (stage) => applications.filter((entry) => entry.stage === stage);
   const offers = at('offer').filter((entry) => !/hired/i.test(entry.status) && !entry.wrote && !entry.due && !entry.scam);
   /** What was sent about an offer, once it is the company's turn. It has nothing for them to do until its last day, so it goes under what does. */

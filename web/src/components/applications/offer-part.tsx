@@ -24,7 +24,7 @@ import { LookUp, type Part } from "./look-up";
 import { Money, SignsNote, tied, Ties } from "./offer-figures";
 import { openGiven } from "./paste-reply";
 import { isRunning } from "./use-page-work";
-import { Copy } from "./words";
+import { Copy, Doubts } from "./words";
 
 const SHORTEST_OFFER = 80;
 const and = new Intl.ListFormat("en", { type: "conjunction" });
@@ -176,6 +176,7 @@ export function OfferPart({ application, kit, work, pay: mine, named, backing, s
             : answered ? <div className="mt-3"><Write n={n} company={company} purpose="reply" people={people} received={kit.replies?.find((reply) => reply.kept && reply.answer)?.text} main={main && !soon} /></div>
             : <>
               <p className="mt-3 whitespace-pre-line rounded-2xl px-5 py-4 shadow-ring">{offer.lever?.reply ?? offer.reply}</p>
+              <Doubts claims={(offer.lever ?? offer).doubts} />
               <div className="mt-3 flex flex-wrap items-center gap-2">
                 <a href={`mailto:${encodeURIComponent(addressFor({}, kit.replies, people) ?? "")}?subject=${encodeURIComponent(`Your offer for ${application.title}`)}&body=${encodeURIComponent(offer.lever?.reply ?? offer.reply)}`} className={buttonVariants({ variant: main && !soon ? "primary" : "secondary" })}>Open in my email</a>
                 <Button variant="secondary" onClick={sentIt}>I sent it</Button>

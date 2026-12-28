@@ -33,7 +33,7 @@ import { setStatus } from './status.mjs';
 import { addTest, dropTest } from './test-task.mjs';
 import { dayWords, invitations, standsAt, workingDayAfter } from './timeline.mjs';
 import { addWork } from './work.mjs';
-import { addressIn } from '../web/src/lib/applications.mjs';
+import { addressIn, atWords } from '../web/src/lib/applications.mjs';
 import { holdsOffer } from '../web/src/lib/money.mjs';
 import { isDay } from '../web/src/lib/you/start.mjs';
 
@@ -137,18 +137,28 @@ function settledIn({ date, quote }, said) {
   return new RegExp(`(?<!\\d)0?${Number(date.slice(8))}(?!\\d)`).test(words) && !ASKED.test(sentence);
 }
 
+/** "London", for Europe/London. */
+const placeOf = (zone) => zone.split('/').at(-1).replaceAll('_', ' ');
+/** What the company's own clock says at that moment, "14:30 in Lisbon", or null when it says the same as theirs. */
+function clockThere(starts, home, zone) {
+  if (!zone || !isValidZone(zone)) return null;
+  const [here, there] = [home, zone].map((one) => formatInZone(starts, one));
+  if (here.date === there.date && here.time === there.time) return null;
+  return `${there.time}${there.date === here.date ? '' : ` on ${dayWords(there.date)}`} ${zone.includes('/') ? `in ${placeOf(zone)}` : zone}`;
+}
+
 /** One moment in the user's own time zone. A day without a time stays a day. */
 export function momentOf({ date, time, zone }, home, lastMinute = false) {
-  if (!date) return { on: null, at: null, starts: null };
-  if (!time && !lastMinute) return { on: date, at: null, starts: null };
+  if (!date) return { on: null, at: null, starts: null, there: null };
+  if (!time && !lastMinute) return { on: date, at: null, starts: null, there: null };
   const [[y, mo, d], [h, mi]] = [date.split('-').map(Number), (time ?? '23:59').split(':').map(Number)];
   const starts = wallToInstant({ y, mo, d, h, mi, s: 0 }, zone ?? home);
   const here = formatInZone(starts, home);
-  return { on: here.date, at: time ? here.time : null, starts: new Date(starts).toISOString() };
+  return { on: here.date, at: time ? here.time : null, starts: new Date(starts).toISOString(), there: time ? clockThere(starts, home, zone) : null };
 }
 
 /** The times they offer that are still ahead, each in the user's own time and in the company's words. */
-const offeredTimes = ({ times = [], zone = null } = {}, home, today) => times.map((time) => ({ ...momentOf({ ...time, zone }, home), theirs: `${dayWords(time.date)} at ${time.time}${zone && zone !== home ? ` ${zone.split('/').at(-1).replaceAll('_', ' ')} time` : ''}` })).filter(({ on }) => on >= today);
+const offeredTimes = ({ times = [], zone = null } = {}, home, today) => times.map((time) => ({ ...momentOf({ ...time, zone }, home), theirs: `${dayWords(time.date)} at ${time.time}${zone && zone !== home ? ` ${placeOf(zone)} time` : ''}` })).filter(({ on }) => on >= today);
 
 /** Put the time they picked where the answer leaves room for it. */
 const withTime = (message, picked) => (picked && message.purpose === 'reply' ? { ...message, body: message.body.replaceAll(TIME_GAP, picked) } : message);
@@ -163,10 +173,10 @@ const WARNINGS = {
 };
 
 /** An invite file says the time better than any sentence about it. */
-function fromInvite(said, home) {
+function fromInvite(said, home, zone = null) {
   const event = said.includes('BEGIN:VCALENDAR') ? parseIcs(said.slice(said.indexOf('BEGIN:VCALENDAR')), { displayZone: home }).event : null;
   if (!event?.start?.utc || event.cancelled) return null;
-  return { on: event.display.start.date, at: event.display.start.time, starts: event.start.utc, minutes: event.durationMinutes, link: event.meetingUrl };
+  return { on: event.display.start.date, at: event.display.start.time, starts: event.start.utc, there: clockThere(Date.parse(event.start.utc), home, event.start.tzid ?? zone), minutes: event.durationMinutes, link: event.meetingUrl };
 }
 
 /** @param {{ company: string, title: string, status: string, received: string, wrong?: string, real?: boolean, kit?: object | null, today?: string, home?: string, ask?: typeof askClaude }} input `wrong`: what I got wrong when I read it before, in their words. `real`: they say it is no scam, and they decide. `kit`: the test and the talk I know of already */
@@ -193,7 +203,7 @@ export async function readReply({ company, title, status, received, wrong = '', 
   const task = data.test && momentOf(data.test, home, true);
   const [both, known] = [data.kind === 'interview' && task && !(task.on < today), kit?.test];
   const meets = data.kind === 'interview' || (data.kind === 'test' && Boolean(data.interview && (data.interview.date || data.interview.off || data.interview.times?.length)));
-  const interview = meets && !scam ? { ...momentOf(data.interview ?? {}, home), off: data.interview?.off === true, times: offeredTimes(data.interview ?? {}, home, today), was: data.interview?.was ?? null, minutes: data.interview?.minutes ?? null, link: findMeetingUrl(said), ...fromInvite(said, home), round: data.interview?.round ?? null, round_name: ROUNDS[data.interview?.round]?.name ?? null, with: data.interview?.with ?? [], says: (data.interview?.says ?? []).filter((line) => hidePrivatePay(line) === line), notes: [isAIInterviewerPlatform(said) && 'The interviewer is a program, not a person.', ...extractConstraints(said).filter((key) => key !== 'panel' || data.interview?.with.length > 1).map((key) => WARNINGS[key])].filter(Boolean) } : null;
+  const interview = meets && !scam ? { ...momentOf(data.interview ?? {}, home), off: data.interview?.off === true, times: offeredTimes(data.interview ?? {}, home, today), was: data.interview?.was ?? null, minutes: data.interview?.minutes ?? null, link: findMeetingUrl(said), ...fromInvite(said, home, data.interview?.zone), round: data.interview?.round ?? null, round_name: ROUNDS[data.interview?.round]?.name ?? null, with: data.interview?.with ?? [], says: (data.interview?.says ?? []).filter((line) => hidePrivatePay(line) === line), notes: [isAIInterviewerPlatform(said) && 'The interviewer is a program, not a person.', ...extractConstraints(said).filter((key) => key !== 'panel' || data.interview?.with.length > 1).map((key) => WARNINGS[key])].filter(Boolean) } : null;
   const test = (data.kind === 'test' || (both && (!known || (task.on ? task.on !== known.on : known.sent)))) && !scam ? { what: data.test.what, hand_in: data.test.hand_in, ...task } : null;
   // Only the company they signed with moves their first day, and only they put it down.
   const start = !scam && !kit?.keeps && /^hired$/i.test(status) && data.start_on?.date >= today && data.start_on.date !== (kit?.settle?.start_on ?? kit?.offer?.package?.start_on) && settledIn(data.start_on, said) ? { on: data.start_on.date, quote: data.start_on.quote } : null;
@@ -248,7 +258,7 @@ const waitFor = (row, day, root) => replaceNextPin(Number(row.num), { date: work
 /** A call that moves keeps what I knew about it, until the new message says otherwise. After an earlier one, or for another kind of round, it is a new call. */
 function carriedOver(before, now) {
   if (!(before?.on >= localToday()) || (before.round && now.round && before.round !== now.round)) return now;
-  return { ...now, ...(now.on === before.on && !now.at && { at: before.at, starts: before.starts }), minutes: now.minutes ?? before.minutes, link: now.link ?? before.link, round: now.round ?? before.round, round_name: now.round_name ?? before.round_name, with: now.with.length ? now.with : before.with, notes: now.notes.length ? now.notes : before.notes };
+  return { ...now, ...(now.on === before.on && !now.at && { at: before.at, starts: before.starts, there: before.there }), minutes: now.minutes ?? before.minutes, link: now.link ?? before.link, round: now.round ?? before.round, round_name: now.round_name ?? before.round_name, with: now.with.length ? now.with : before.with, notes: now.notes.length ? now.notes : before.notes };
 }
 
 /** The talk they had, once the next one takes its place: its day, its kind and who was there stay known. */
@@ -262,7 +272,7 @@ export async function keepReply(n, at, { date = null, time = null, none = false,
   // The day as they left it on the screen, which may not be the one I read.
   const part = read.interview ? 'interview' : 'test';
   const picked = date && read.interview?.times?.find((one) => one.on === date && one.at === time);
-  const set = none ? { none } : picked ? { on: picked.on, at: picked.at, starts: picked.starts, picked: picked.theirs } : date ? momentOf({ date, time, zone: null }, resolveDisplayZone().zone, part === 'test') : null;
+  const set = none ? { none } : picked ? { on: picked.on, at: picked.at, starts: picked.starts, there: picked.there ?? null, picked: picked.theirs } : date && !(date === read[part]?.on && time === read[part]?.at) ? momentOf({ date, time, zone: null }, resolveDisplayZone().zone, part === 'test') : null;
   const reply = read[part] && set ? { ...read, [part]: { ...read[part], ...set } } : read;
   const row = rowOf(n, root);
   const pins = row ? pinLines(readText(followUps(root)), Number(row.num)) : [];
@@ -379,7 +389,7 @@ export function interviewCalendar(kit) {
   const startMs = Date.parse(interview.starts);
   return buildCalendar([{
     uid: `callback-interview-${kit.n}@callback`, startMs, endMs: startMs + (interview.minutes ?? 60) * 60_000, summary: `Interview: ${company}, ${title}`,
-    description: [interview.link, interview.with.length && `With ${interview.with.join(', ')}`, ...interview.notes].filter(Boolean).join('\n'),
+    description: [interview.there && atWords(interview.at, interview.there), interview.link, interview.with.length && `With ${interview.with.join(', ')}`, ...interview.notes].filter(Boolean).join('\n'),
   }]);
 }
 

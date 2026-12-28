@@ -8,9 +8,10 @@ import { parseContacts } from '../engine/contacts.mjs';
 import { localToday } from '../engine/lib/local-today.mjs';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
 import { applicationsNow } from './applications.mjs';
+import { toSettle, untrue } from './claims.mjs';
 import { askClaude } from './claude.mjs';
 import { companyNamed, emptyCompany, loadCompanies } from './companies.mjs';
-import { bannedPhrase, borrowedNumber, inventedLink, inventedMotive, inventedNumber, leakedPay, overclaims, plainPauses, problems, toCheck } from './grounding.mjs';
+import { bannedPhrase, plainPauses, problems } from './grounding.mjs';
 import { loadPost } from './job-reads.mjs';
 import { loadJobs, viewOf } from './jobs.mjs';
 import { readText } from './kits.mjs';
@@ -70,14 +71,15 @@ export async function writeAsk({ company, name, how = '', last = null, n = null,
   const known = before ? before.how : how.trim();
   const step = remind ? stepOf(before) : before ? next.then : !known ? 'view' : last === 'years' || (!last && person.old) ? 'hello' : 'ask';
   const job = await jobAt(company, n ?? before?.n, root);
-  const about = hidePrivatePay([whyLooking(root), profileSections(['Claims To Keep Out'], root), knownOf(root)].join('\n\n'), root);
-  const facts = theirWords(about);
+  const them = hidePrivatePay([whyLooking(root), profileSections(['Claims To Keep Out'], root), knownOf(root)].join('\n\n'), root);
+  const facts = theirWords(them);
   const stage = !job ? 'There is no open job there right now.' : `The job: ${job.title} at ${company}. ${job.applied ?? 'They have not applied yet.'}`;
   const talked = before ? soFar(before, said.trim()) : '';
   const prompt = `To: ${person.name}${person.title ? `, ${person.title}` : ''} at ${company}.\nThis message: ${KIND[step]}${remind ? ' It is a reminder, because the last one got no answer.' : ''}\n${stage}\n\n<how_they_know_each_other>\n${known || `Connected on LinkedIn. ${before ? 'They had never talked before these messages.' : 'They have never really talked.'}`}\n</how_they_know_each_other>${talked && `\n\n<so_far>\n${talked}\n</so_far>`}\n\n<post>\n${(job?.id && loadPost(job.id, root) || '').slice(0, 9000)}\n</post>`;
   const theirs = `${known} ${talked}`;
+  const about = { own: `${facts}\n${known}`, said: `${facts} ${theirs} ${stage}`, given: `${facts} ${prompt}`, links: theirs, typed: theirs, secret: privatePay(root), company, to: `${job?.title ?? ''} ${name}`, root };
   const written = await ask({
-    task: 'message', schema: ASK_SCHEMA, prompt, system: `${readFileSync(PROMPT, 'utf8')}\n\n<their_voice>\n${voice(root)}\n</their_voice>\n\n<engineer>\n${about}\n</engineer>${neverSay(TEMPLATE, root)}`,
+    task: 'message', schema: ASK_SCHEMA, prompt, system: `${readFileSync(PROMPT, 'utf8')}\n\n<their_voice>\n${voice(root)}\n</their_voice>\n\n<engineer>\n${them}\n</engineer>${neverSay(TEMPLATE, root)}`,
     check: ({ message, forward }) => {
       const all = `${message}\n${forward ?? ''}`;
       return problems(
@@ -85,8 +87,7 @@ export async function writeAsk({ company, name, how = '', last = null, n = null,
         (step !== 'ask' || remind) && forward && 'only the message that asks for a referral has a `forward`. It must be null.',
         step === 'hello' && FAVOUR.test(all) && `a greeting after years does not speak of "${all.match(FAVOUR)?.[0]}". It says hello and waits for an answer.`,
         remind && message.split(/\s+/).length > REMINDER_WORDS && 'a reminder is two or three sentences.',
-        leakedPay(all, privatePay(root)), bannedPhrase(all, [...forbiddenPhrases(root), ...TEMPLATE]),
-        inventedNumber({ 'the message': all }, `${facts} ${prompt}`), borrowedNumber(all, `${facts} ${theirs} ${stage}`), inventedLink(all, theirs), inventedMotive(all, theirs),
+        bannedPhrase(all, [...forbiddenPhrases(root), ...TEMPLATE]), untrue(all, about),
       );
     },
   });
@@ -96,7 +97,7 @@ export async function writeAsk({ company, name, how = '', last = null, n = null,
     step, reminder: remind, over: Boolean(said.trim()) && written.over, name, company, n: job ? n ?? before?.n ?? null : null, message: `${plainPauses(written.message).trim()}${link}`,
     // What they can paste into the form is still good once they have said yes.
     forward: remind || step === 'thanks' ? (written.over ? null : before.forward) : written.forward && plainPauses(written.forward),
-    doubts: [...toCheck(`${written.message}\n${written.forward ?? ''}`, `${facts} ${theirs} ${stage}`, prompt), ...overclaims(plainPauses(`${written.message}\n\n${written.forward ?? ''}`), `${facts}\n${known}`)], how: known, said: remind ? '' : said.trim(), at: new Date().toISOString(), sent: null, last: before,
+    doubts: toSettle(`${written.message}\n\n${written.forward ?? ''}`, about), how: known, said: remind ? '' : said.trim(), at: new Date().toISOString(), sent: null, last: before,
   };
   keepAsk(id, draft, root);
   return { company };

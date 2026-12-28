@@ -48,9 +48,11 @@ test("reads pay the way people write it, and says it back their way", () => {
   for (const [said, country, words] of [
     ["40 LPA", "India", "₹40 lakh"], ["40L", "India", "₹40 lakh"], ["4000000", "India", "₹40 lakh"], ["40,00,000", "India", "₹40 lakh"], ["45", "India", "₹45 lakh"], ["1.2 cr", "India", "₹1.2 crore"],
     ["40-45 lakh fixed", "India", "₹40 to 45 lakh fixed"], ["3 lakh a month", "India", "₹36 lakh"], ["$150k", "India", "$150,000"], ["150k", "United States", "$150,000"],
-    ["90.000 €", "Germany", "€90,000"], ["80k-90k", "Germany", "€80,000 to 90,000"], ["7500 per month", "Germany", "€7,500 a month"], ["CHF 140000", "Switzerland", "CHF 140’000"], ["28.000", "Portugal", "€28,000"], ["95", "Germany", "€95,000"], ["AED 30,000 a month", "United Arab Emirates", "AED 30,000 a month"],
+    ["90.000 €", "Germany", "90.000 €"], ["80k-90k", "Germany", "€80,000 to 90,000"], ["7500 per month", "Germany", "€7,500 a month"], ["CHF 140000", "Switzerland", "CHF 140’000"], ["28.000", "Portugal", "€28.000"], ["2.200 € por mês", "Portugal", "2.200 € a month"], ["35.000 - 40.000 €", "Portugal", "35.000 - 40.000 €"], ["95", "Germany", "€95,000"], ["AED 30,000 a month", "United Arab Emirates", "AED 30,000 a month"],
   ]) assert.equal(typed(said, country)?.words, words, said);
   assert.deepEqual(["sixty five", "one point two crore", "a hundred and twenty thousand", "I have one offer at 40 LPA"].map((said) => typed(said, "India")?.words), ["₹65 lakh", "₹1.2 crore", "₹1.2 lakh", "₹40 lakh"], "said out loud");
+  const [kept, again] = ["38.000 €", typed("38.000 €", "Portugal").words].map((said) => typed(said, "Portugal"));
+  assert.deepEqual([kept.low, again.low, again.words], [38_000, 38_000, "38.000 €"], "the marks they typed stay, and the figure is the same");
   for (const said of ["a good salary", "100 an hour", "", "₹2 lakh in hand a month", "25000"]) assert.ok(!typed(said, "India")?.low, said);
   for (const [amount, currency] of [[4_500_000, "INR"], [12_345_000, "INR"], [28_000, "EUR"], [145_500, "USD"], [140_000, "CHF"], [240_000, "PLN"], [650_000, "SEK"], [120_000, "SGD"], [180_000, "BRL"]]) assert.equal(readPay(sayMoney(amount, currency)).low, amount, sayMoney(amount, currency));
 });

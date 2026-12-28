@@ -5,7 +5,7 @@
 import { extractSkills } from '../engine/skill-extract.mjs';
 import { inDigits, moneyIn } from '../web/src/lib/money.mjs';
 import { isPast } from './full-words.mjs';
-import { CARRIES, digitsOnly, flat, historyLines, isForeign, knownNumbers, MONTH, NUMBER, numbers, plainNumber, start, unlinked } from './grounding.mjs';
+import { CARRIES, digitsOnly, flat, foreignLines, historyLines, knownNumbers, MONTH, NUMBER, numbers, plainNumber, start, unlinked } from './grounding.mjs';
 
 /** Whether a verb says that a figure went down, up, or only that it moved. */
 export const MOVES = { cut: -1, reduced: -1, lowered: -1, shortened: -1, decreased: -1, raised: 1, increased: 1, grew: 1, lifted: 1, took: 0, brought: 0, moved: 0 };
@@ -126,8 +126,9 @@ export function read(text) {
 /** The history, each line with its figures and the words of the heading it stands under. `answer`: they said it to me, and the question it belongs to is not there. @param {string[]} lines */
 function readHistory(lines) {
   let head = [];
+  const abroad = new Set(foreignLines(lines));
   return lines.map((line) => {
-    const foreign = isForeign(line);
+    const foreign = abroad.has(line);
     const one = { ...read(foreign ? digitsOnly(line) : line), line: line.replace(/^[-*]\s+/, ''), foreign };
     const heading = /^#{1,6} |^\*\*[^*]+\*\*$/.test(line);
     if (heading) head = [...one.words.keys()];

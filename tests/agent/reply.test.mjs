@@ -35,6 +35,16 @@ test('an invite becomes a day, a time here, a link and what to have ready', asyn
   assert.equal(reply.clash, null);
 });
 
+test('a time changed into their own keeps the one the company wrote, only when the two differ', async () => {
+  const there = (home, zone, time = '14:30') => momentOf({ date: '2027-01-06', time, zone }, home).there;
+  assert.deepEqual([there('America/Sao_Paulo', 'Europe/Lisbon'), there('America/New_York', 'Asia/Tokyo', '09:00'), there('Asia/Kolkata', 'UTC')], ['14:30 in Lisbon', '09:00 on Wednesday 6 January in Tokyo', '14:30 UTC']);
+  assert.deepEqual([there('Europe/Paris', 'Europe/Madrid'), there('Asia/Kolkata', null), there('Asia/Kolkata', 'Asia/Kolkata')], [null, null, null], 'one time is said once');
+  const invite = 'See you then.\nBEGIN:VCALENDAR\nBEGIN:VEVENT\nSUMMARY:Interview\nDTSTART;TZID=Europe/London:20270107T103000\nDTEND;TZID=Europe/London:20270107T113000\nEND:VEVENT\nEND:VCALENDAR';
+  const { interview } = await read(invite, { kind: 'interview', meaning: 'They want to meet you.', quote: 'See you then', interview: { date: '2027-01-07', time: '10:30', zone: null, minutes: 60, round: null, with: [] } });
+  assert.deepEqual([interview.at, interview.there], ['16:00', '10:30 in London'], 'the invite names its zone');
+  assert.match(interviewCalendar({ n: '1', company: 'Saltmarsh', title: 'AI Engineer', interview }).replace(/\r\n /g, ''), /4 pm your time \(10:30 in London\)/);
+});
+
 test('they offer three times, one press picks one, and it stands in the answer in the words of the company', async () => {
   const said = 'Hi Tara,\nWe would like to meet you. Could you do Wednesday 6 January at 10:00, Thursday 7 January at 16:30 or Friday 1 January at 9:00, London time?\nImran';
   const offer = { date: null, time: null, zone: 'Europe/London', minutes: 45, round: 'manager', with: ['Imran'], times: [{ date: '2027-01-06', time: '10:00' }, { date: '2027-01-07', time: '16:30' }, { date: '2027-01-01', time: '09:00' }] };
@@ -54,6 +64,7 @@ test('they offer three times, one press picks one, and it stands in the answer i
   await keepReply(n, '2027-01-02T09:00:00Z', { date: '2027-01-07', time: '22:00' }, root);
   const now = loadKit(n, root);
   assert.deepEqual([now.interview_on, now.interview.at, now.interview.starts, now.interview.picked], ['2027-01-07', '22:00', '2027-01-07T16:30:00.000Z', 'Thursday 7 January at 16:30 London time']);
+  assert.equal(loadApplications(root).find((entry) => entry.n === n).interview_there, '16:30 in London');
   assert.equal(removeWork(`plan--${n}`, root), true, 'with a day to plan for, the practice plans itself');
   assert.match(now.messages[0].body, /^Hello Imran,\n\nThursday 7 January at 16:30 London time works for me\./);
   assert.match(now.messages[1].body, /the time you pick/, 'an answer from before is left alone');
@@ -204,6 +215,10 @@ test('saving a reading sets the interview, the test and the day to ask again, an
   assert.equal(loadKit(n, root).interview_on, '2027-01-06');
   assert.match(readFileSync(path.join(root, 'data', 'follow-ups.md'), 'utf8'), new RegExp(`- next #${row} 2027-01-11`));
   assert.match(interviewCalendar(loadKit(n, root)), /DTSTART:\d{8}T\d{6}Z[\s\S]*SUMMARY:Interview: Saltmarsh/);
+
+  saveKit(n, { replies: [{ ...base, at: '2027-01-03T00:00:00Z', kind: 'other' }] }, root);
+  await keepReply(n, '2027-01-03T00:00:00Z', { date: '2027-01-07', time: '09:00' }, root);
+  assert.equal(loadKit(n, root).interview_on, '2027-01-06', 'a day sent along with a message that has none changes nothing');
 });
 
 test('a call that moves keeps its people, notes and round, and a call of another kind starts afresh', async () => {

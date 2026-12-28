@@ -90,7 +90,7 @@ For each application worth sending, Callback looks up who leads the team, who hi
 ## What it never does
 
 - Press Submit, send a message, post anything or make an account for you.
-- Put a number, a quote or a link in your CV, letter or answers that is not in your own history. Code checks every draft for that.
+- Put a number, a quote or a link in your CV that is not in your own history. A letter or an answer can also use what the job post says, but only about the job. Code checks every draft for that.
 - Track you. There are no analytics, and no server that sees your files. A company's own careers page can hold trackers, and they load when Callback opens that page to read a job, as they would in your browser.
 - Ask for your Claude password. You sign in to Claude Code yourself, with Anthropic.
 
@@ -200,7 +200,7 @@ Run it in the Callback folder once Callback is installed. It needs Node.js of yo
 
 ## How it is built
 
-**Claude does the reading and writing. Code makes the decisions that must not be wrong.** Haiku sorts titles, Sonnet reads posts and researches companies, and Opus weighs jobs, writes, reviews and coaches. Code works out the score from what Claude read, decides whether a job can be trusted, and rejects any draft with a number, quote or link that is not in your history. A rejected draft goes back with the reason and is fixed, not started again.
+**Claude does the reading and writing. Code makes the decisions that must not be wrong.** Haiku sorts titles, Sonnet reads posts and researches companies, and Opus weighs jobs, writes, reviews and coaches. Code works out the score from what Claude read, decides whether a job can be trusted, and rejects any draft with a number, quote or link that neither your history nor the job gives. A rejected draft goes back with the reason and is fixed, not started again.
 
 | To know | Read |
 |---|---|

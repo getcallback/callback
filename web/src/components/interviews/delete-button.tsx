@@ -20,5 +20,5 @@ export function DeleteButton({ url, body, words = DELETE, onDeleted, onProblem }
   };
   return asked === "no"
     ? <Button ref={button} variant="ghost" onClick={() => setAsked("sure")}>{words.ask}</Button>
-    : <span onKeyDown={(event) => { if (event.key === "Escape" && asked === "sure") setAsked("no"); }} className="flex flex-wrap items-center gap-2 text-sm"><span>{words.sure}</span><Button variant="secondary" autoFocus disabled={asked === "going"} onClick={remove}>{asked === "going" ? words.going : words.press}</Button><Button variant="ghost" disabled={asked === "going"} onClick={() => setAsked("no")}>{words.keep}</Button></span>;
+    : <span onKeyDown={(event) => { if (event.key === "Escape" && asked === "sure") { event.stopPropagation(); setAsked("no"); } }} className="flex flex-wrap items-center gap-2 text-sm"><span>{words.sure}</span><Button variant="secondary" autoFocus disabled={asked === "going"} onClick={remove}>{asked === "going" ? words.going : words.press}</Button><Button variant="ghost" disabled={asked === "going"} onClick={() => setAsked("no")}>{words.keep}</Button></span>;
 }

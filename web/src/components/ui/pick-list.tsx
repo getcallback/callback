@@ -25,13 +25,32 @@ export function walkRows(event: React.KeyboardEvent, list: HTMLElement, pane: HT
   if (pane.offsetParent !== null) pick(next.dataset.row!);
 }
 
-/** What was opened with Enter, or in place of the list, is where the keyboard and a screen reader go on from. */
+/** What was opened with Enter, or in place of the list, is where the keyboard and a screen reader go on from. What has to load first is waited for, unless they have gone elsewhere. */
 export function readOn(event: React.MouseEvent, pane: HTMLElement) {
-  if (event.detail === 0 || pane.offsetParent === null) requestAnimationFrame(() => pane.querySelector<HTMLElement>("h2")?.focus({ preventScroll: true }));
+  if (event.detail !== 0 && pane.offsetParent !== null) return;
+  const row = event.currentTarget;
+  const arrived = () => {
+    if (![row, document.body].includes(document.activeElement!)) return true;
+    const heading = pane.querySelector<HTMLElement>("h2");
+    heading?.focus({ preventScroll: true });
+    return heading !== null;
+  };
+  requestAnimationFrame(() => {
+    if (arrived()) return;
+    const loading = new MutationObserver(() => { if (arrived()) loading.disconnect(); });
+    loading.observe(pane, { childList: true, subtree: true });
+  });
 }
 
 /** Back in the list, they are on the row they came from. */
 export const backTo = (list: HTMLElement, id: string) => requestAnimationFrame(() => list.querySelector<HTMLElement>(`[data-row="${CSS.escape(id)}"]`)?.focus({ preventScroll: true }));
+
+/** Escape in what a row opened goes back to that row. In a form it does what the form says, and what closes inside keeps it with `stopPropagation`. */
+export function escapes(event: React.KeyboardEvent, list: HTMLElement, id: string | undefined, close: () => void) {
+  if (event.key !== "Escape" || !id || (event.target as HTMLElement).closest("form, input, select, textarea, dialog, [popover]")) return;
+  if (list.offsetParent === null) close();
+  backTo(list, id);
+}
 
 /** How many rows are drawn at first, and how many more each time they come near the last one. */
 const STEP = 40;
@@ -151,7 +170,7 @@ export function PickList<Row extends { id: string }>({ alone, label, asked = "",
           {!last && foot && <div className="px-3">{foot}</div>}
         </div>
       </div>
-      <div ref={pane} className={cn("relative min-h-0", !open && "max-lg:hidden")}>
+      <div ref={pane} onKeyDown={(event) => escapes(event, list.current!, chosenId, () => onPick(null))} className={cn("relative min-h-0", !open && "max-lg:hidden")}>
         {open && (
           <div className="page-edge page-top lg:hidden">
             <a href={hrefOf(null)} onClick={(event) => { event.preventDefault(); onPick(null); }} className={BACK}><ArrowLeft aria-hidden className="size-4" /> {back}</a>

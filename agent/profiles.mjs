@@ -8,9 +8,10 @@ import { fileURLToPath } from 'node:url';
 import { localToday } from '../engine/lib/local-today.mjs';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
 import { extractSkills } from '../engine/skill-extract.mjs';
+import { toSettle, untrue } from './claims.mjs';
 import { askClaude } from './claude.mjs';
 import { pageText } from './cv-text.mjs';
-import { bannedPhrase, flat, inventedLink, inventedNumber, leakedPay, overclaims, plainPauses, problems, standsIn, toCheck } from './grounding.mjs';
+import { bannedPhrase, flat, plainPauses, problems, standsIn } from './grounding.mjs';
 import { loadJobs, viewOf } from './jobs.mjs';
 import { readJson, writeWhole } from './kits.mjs';
 import { approvedCv, forbiddenPhrases, hidePrivatePay, isBreak, neverSay, privatePay, profileSections, voice, wherePerson, yearsOfExperience } from './person.mjs';
@@ -48,6 +49,7 @@ const profilesSchema = (cv) => shape({
 
 const LOOKING = /\b(?:open to (?:work|new|opportunit|roles?|offers)|(?:actively )?(?:looking|searching|seeking)\b[^.\n]{0,30}\b(?:job|role|position|opportunit|challenge)|available (?:from|immediately)|immediate joiner|serving (?:my )?notice|notice period|job[- ]hunt|next (?:role|opportunity|challenge))/i;
 
+const BULLET = /^[•*#-]+[ \t]+/gm;
 /** The texts that are too long, not from the CV, or that would tell an employer they are looking. */
 function wrong(made, cv, root) {
   const source = JSON.stringify(cv);
@@ -63,7 +65,7 @@ function wrong(made, cv, root) {
     made.skills.filter((skill) => !known.includes(flat(skill))).map((skill) => `"${skill}" is not in the CV under that name.`)[0],
     /(?:\*\*|^#+ |\]\(|`)/m.test(all.replace(made.readme, '')) && 'the sites show markdown as it is typed. Use plain text outside the GitHub page.',
     LOOKING.test(all) && `"${all.match(LOOKING)[0]}" tells their employer they are looking. Leave it out.`,
-    inventedNumber(fields, source), inventedLink(all, source), bannedPhrase(all, forbiddenPhrases(root)), leakedPay(all, privatePay(root)),
+    untrue(all.replace(BULLET, ''), { own: pageText(cv), given: null, figures: source, secret: privatePay(root), root }), bannedPhrase(all, forbiddenPhrases(root)),
   );
 }
 
@@ -155,7 +157,7 @@ export function profileSites(root = getCallbackRoot()) {
   if (!profiles) return null;
   const { texts, copied, cv } = profiles;
   const history = pageText(cv);
-  const doubts = (words) => [...toCheck(words, JSON.stringify(cv)), ...overclaims(words.replace(/^[•*#-]+[ \t]+/gm, ''), history)];
+  const doubts = (words) => toSettle(words.replace(BULLET, ''), { own: history, root });
   const field = (key, name, words, limits = {}, note = null) => {
     const was = copied[key];
     return { key, name, text: words, note, count: words.length, doubts: doubts(words), ...limits, state: !was ? 'new' : was.text === words ? 'copied' : 'changed', on: was?.on ?? null };

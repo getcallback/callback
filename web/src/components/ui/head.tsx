@@ -15,7 +15,7 @@ export function Head({ back, tile, title, titleRef, level: Title = "h1", under, 
       <div className="flex items-start gap-4">
         {tile && <Tile name={tile} className="size-11 rounded-xl text-lg md:size-14 md:rounded-2xl md:text-2xl" />}
         <div className="min-w-0 flex-1">
-          <Title ref={titleRef} tabIndex={-1} className="max-w-reading text-xl font-semibold focus:outline-none md:text-2xl">{title}</Title>
+          <Title ref={titleRef} tabIndex={-1} className="max-w-reading text-xl font-semibold md:text-2xl">{title}</Title>
           {under && <p className="mt-1 text-quiet">{under}</p>}
           {facts && <p className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-quiet">{facts}</p>}
           {scored && <p className="mt-2 sm:hidden"><Fit score={score} words={words} className="text-lg" /></p>}

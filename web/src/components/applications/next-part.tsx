@@ -10,7 +10,7 @@ import { Note } from "@/components/ui/note";
 import { sends } from "@/components/ui/press";
 import type { Application, Kit, Person } from "@/lib/agent/types";
 import { pasteAt, toWhom } from "@/lib/applications.mjs";
-import { Band, clock, onDay, send, today } from "./band";
+import { atWords, Band, onDay, send, today } from "./band";
 import { Done } from "./done";
 import { Send, SentToday, unsent, waitFor, Write } from "./message";
 import { PasteReply } from "./paste-reply";
@@ -62,7 +62,7 @@ function Coming({ application, kit, practice, planned, main }: { application: Ap
   const practise = now && planned ? <Link href={`/interviews?application=${n}`} className={buttonVariants({ variant: main ? "primary" : "secondary" })}>Read this 15 minutes before</Link>
     : <Link href={practice ? `/interviews/${practice}` : `/interviews?application=${n}${call?.round ? `&round=${call.round}` : ""}`} className={buttonVariants({ variant: main && !now ? "primary" : "secondary" })}>{practice ? "Continue your practice" : "Practise for it"}</Link>;
   return (
-    <Band title={day ? `You meet ${company} ${onDay(day)}${call?.at ? ` at ${clock(call.at)}` : ""}.` : `You have an interview with ${company}.`} why={day ? undefined : "Give me the day and I will remind you, and tell you when to thank them."}>
+    <Band title={day ? `You meet ${company} ${onDay(day)}${call?.at ? ` at ${atWords(call.at, call.there)}` : ""}.` : `You have an interview with ${company}.`} why={day ? undefined : "Give me the day and I will remind you, and tell you when to thank them."}>
       {clash && <Overlap clash={clash} />}
       {call && <Meeting interview={call} />}
       {met && <p className="text-sm text-quiet">You met {new Intl.ListFormat("en").format(met.with) || "them"} {onDay(met.on)}.{kit?.review?.on !== met.on && <> <Link href={`/interviews?open=real&job=${n}`} className="link">Go over what they asked</Link></>}</p>}

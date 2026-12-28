@@ -54,7 +54,7 @@ export function SomethingWrong({ company = false, view, onSay }: { company?: boo
   };
   // The button starts a little to the left, so that its words line up with the text. This starts where the text does.
   return (
-    <section ref={box} aria-label="What is wrong?" onKeyDown={(e) => { if (e.key === "Escape") setState("closed"); }} className="ml-4 w-[calc(100%-1rem)] rounded-2xl bg-soft px-5 py-4">
+    <section ref={box} aria-label="What is wrong?" onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); setState("closed"); } }} className="ml-4 w-[calc(100%-1rem)] rounded-2xl bg-soft px-5 py-4">
       <h3 className="font-semibold">What is wrong?</h3>
       <div className="mt-3 flex flex-wrap gap-2">
         {kinds.map((kind) => <Button key={kind} variant="secondary" disabled={state === "saving"} onClick={() => say(kind)}>{(company ? COMPANY[kind as keyof typeof COMPANY] : JOB[kind]).says}</Button>)}

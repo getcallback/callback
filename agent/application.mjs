@@ -4,10 +4,11 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { localToday } from '../engine/lib/local-today.mjs';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
+import { untrue } from './claims.mjs';
 import { askClaude } from './claude.mjs';
 import { sameCompany, whoHires } from './companies.mjs';
 import { formQuestions } from './form.mjs';
-import { bannedPhrase, borrowedNumber, employerLinks, flat, inventedLink, inventedMotive, inventedNumber, leakedPay, plainPauses, problems, repeatedRun } from './grounding.mjs';
+import { bannedPhrase, employerLinks, flat, plainPauses, problems, repeatedRun } from './grounding.mjs';
 import { pageText } from './cv-text.mjs';
 import { allKits, openAnswers, readJson, sameQuestion, saveKit } from './kits.mjs';
 import { asksFigure } from '../web/src/lib/apply/told-once.mjs';
@@ -40,13 +41,13 @@ const ASKS_DAYS = /(?=.*\b(?:on-?site|office|in[- ]person|hybrid)\b).*\b(?:days?
 const GIVES_DAYS = new RegExp(`\\b${COUNT}\\b[^.\\n]{0,30}\\bdays?\\b[^.\\n]{0,40}\\boffice\\b|\\boffice\\b[^.\\n]{0,40}\\b${COUNT}\\b[^.\\n]{0,30}\\bdays?\\b`, 'i');
 
 /**
- * @param {{ questions: object[], sources: string, own?: string, company?: string, forbidden: string[], secretPay?: number[], used?: { letters: string[], answers: string[] }, theirs?: string }} given
+ * @param {{ questions: object[], sources: string, own?: string, company?: string, title?: string, forbidden: string[], secretPay?: number[], used?: { letters: string[], answers: string[] }, theirs?: string }} given
  *   `sources` is all the writer saw, `own` only what we know about the engineer, `theirs` what they typed.
  *   `needsSponsor`: the letter may not say so, because when to tell them is the engineer's to decide.
  */
-export function checkApplication(data, { questions, sources, own = sources, company = '', forbidden, secretPay = [], used = { letters: [], answers: [] }, theirs = '', needsSponsor = false }) {
+export function checkApplication(data, { questions, sources, own = sources, company = '', title = '', forbidden, secretPay = [], used = { letters: [], answers: [] }, theirs = '', needsSponsor = false }) {
   if (data.answers.length !== questions.length) return `there are ${questions.length} questions and you answered ${data.answers.length}. Answer each once, in order.`;
-  const written = [data.letter, ...data.answers.map((a) => a.answer)].join('\n');
+  const written = [data.letter, ...data.answers.map((a) => a.answer)].join('\n\n');
   const inMyWords = [data.letter, ...data.answers.filter((_, i) => !questions[i].options.length).map((a) => a.answer)].join('\n'); // a choice is in the words of the form
   const words = data.letter.split(/\s+/).length;
   const daysKnown = GIVES_DAYS.test(`${own}\n${theirs}`);
@@ -63,8 +64,8 @@ export function checkApplication(data, { questions, sources, own = sources, comp
     }),
     words > LETTER_WORDS && `the letter is ${words} words. Cut it to 220 or fewer.`,
     needsSponsor && permitTold(data.letter) && !permitTold(theirs) && `the letter speaks of a work permit or a sponsor: "${permitTold(data.letter)}". When to tell them is the engineer's to decide, so leave it out.`,
-    // Each on its own: "30 days" of notice under an answer about pay is no pay.
-    [data.letter, ...data.answers.map((a) => a.answer)].map((part) => leakedPay(part, secretPay)).find(Boolean), bannedPhrase(inMyWords, [...forbidden, ...TELLS]), inventedNumber({ 'the application': written }, sources), borrowedNumber(written, `${own} ${theirs} ${listed(questions)}`), inventedLink(written, `${own} ${theirs} ${employerLinks(sources, company)}`), inventedMotive(written, theirs),
+    bannedPhrase(inMyWords, [...forbidden, ...TELLS]),
+    untrue(written, { own, said: `${own}\n${theirs}`, figures: `${own} ${theirs} ${listed(questions)}`, given: sources, links: `${own} ${theirs} ${employerLinks(sources, company)}`, typed: theirs, secret: secretPay, company, to: title }),
     repeatedRun(data.letter, used.letters), repeatedRun(open, used.answers), deniedWords(written, own),
   );
 }
@@ -178,7 +179,7 @@ export async function writeAnswers({ kit, post, questions, ask = askClaude }) {
   const task = `Answer these questions for ${kit.title} at ${whoHires(kit.company)}. The letter is written already and stays as it is.\n\n<questions>\n${listed(questions, own)}\n</questions>`;
   const { answers } = await ask({
     task: 'answer_form', schema: shape({ answers: ANSWERS }), prompt: `${given}${used.text}\n\n${task}`, retries: 2, system: systemWith(about, false),
-    check: (data, attempt) => checkEach(own, { questions, sources: `${facts} ${given} ${task}`, own: facts, company: kit.company, forbidden: forbiddenPhrases(), secretPay: privatePay(), used, theirs: kit.letter }, 2)({ letter: '', ...data }, attempt),
+    check: (data, attempt) => checkEach(own, { questions, sources: `${facts} ${given} ${task}`, own: facts, company: kit.company, title: kit.title, forbidden: forbiddenPhrases(), secretPay: privatePay(), used, theirs: kit.letter }, 2)({ letter: '', ...data }, attempt),
   });
   return asSaved(answers, questions, kit, { kit, post });
 }
@@ -206,7 +207,7 @@ export async function writeApplication({ job, post, evaluation, research, page =
   const written = await ask({
     task: 'write', schema: wish ? REWRITE_SCHEMA : APPLICATION_SCHEMA, prompt: `${given}${now ? '' : used.text}\n\n${task}`, retries: 3,
     system: systemWith(about),
-    check: checkEach(own, { questions, sources: `${facts} ${given} ${task}`, own: facts, company: job.company, forbidden: forbiddenPhrases(), secretPay: privatePay(), ...(now ? {} : { used }), theirs: said, needsSponsor: Boolean(permit().note) && !permitTold((evaluation.to_answer ?? []).join('\n')) }, 3),
+    check: checkEach(own, { questions, sources: `${facts} ${given} ${task}`, own: facts, company: job.company, title: job.title, forbidden: forbiddenPhrases(), secretPay: privatePay(), ...(now ? {} : { used }), theirs: said, needsSponsor: Boolean(permit().note) && !permitTold((evaluation.to_answer ?? []).join('\n')) }, 3),
   });
   const known = { kit: { ...job, research, evaluation }, post, said: wish ?? '' };
   const letter = plainPauses(written.letter);

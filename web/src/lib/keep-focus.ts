@@ -36,6 +36,11 @@ function gapOf({ target, previousSibling }: MutationRecord): Gap {
   return { parent: target as Element, before };
 }
 
+function goTo(heading: HTMLElement) {
+  if (heading.tagName !== "SUMMARY") heading.tabIndex = -1;
+  heading.focus({ preventScroll: true });
+}
+
 /** The notes in what came or went. */
 const notes = (all: Element[]) => all.flatMap((el) => [...(el.matches(SAID) ? [el as HTMLElement] : []), ...el.querySelectorAll<HTMLElement>(SAID)]);
 
@@ -44,6 +49,7 @@ const notes = (all: Element[]) => all.flatMap((el) => [...(el.matches(SAID) ? [e
  * here or on the next page, and hear it once. What takes the focus by itself keeps it, and so does a button that is still there.
  * On another page they then hear the heading where they are, such as on the menu.
  * When something that says I am at it goes away (`data-wait`) and they are elsewhere on the page, they hear that heading where they are.
+ * On the button that asked for it, which has nothing more to do and is grey, they go there.
  * A note that comes with its words in it (`data-said`) is said here, because many screen readers only hear what changes in a region that was there before.
  */
 export function keepFocus() {
@@ -75,16 +81,17 @@ export function keepFocus() {
     }
     if (!lost) {
       const result = waited?.parent.isConnected && headingAt(page, waited, fresh);
-      if (result) say(result.innerText);
+      if (result && document.activeElement!.matches('[aria-disabled="true"]')) goTo(result);
+      else if (result) say(result.innerText);
       if (result !== null) waited = null;
       return;
     }
     waited = null;
     const moved = arriving || !gap?.parent.isConnected || (gap.before && !gap.before.isConnected);
     const start = moved ? startOf(page) : headingAt(page, gap!, fresh);
-    if (start && start.tagName !== "SUMMARY") start.tabIndex = -1;
-    if (start) arriving = false;
-    start?.focus({ preventScroll: true });
+    if (!start) return;
+    arriving = false;
+    goTo(start);
   };
   const changes = new MutationObserver((all) => {
     const [went, came] = [all.flatMap(({ removedNodes }) => [...removedNodes]), all.flatMap(({ addedNodes }) => [...addedNodes])].map((nodes) => nodes.filter((node) => node instanceof Element));

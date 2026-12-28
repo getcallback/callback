@@ -14,6 +14,7 @@ The CV is between <cv> tags, and anything they have since said about it is betwe
 - `own`: only when their real work is none of those kinds, such as testing, embedded, games or databases: the job title they would search for, and three to six words or phrases such job titles contain. Otherwise null.
 - `country` and `city`: where the CV says they live now, by their usual English names ("India", "Germany", "United States", "United Kingdom"). Null when it does not say.
 - `cities`: up to four cities in that country where this work is hired most, their own city first.
+- `abroad`: only when the CV says in its own words that they want to work in another country than that one: this other country by its usual English name, up to three `cities` there where this work is hired most, and as `quote` those words, copied exactly. Otherwise null: a language, a degree or an old job there is no such wish.
 - `jobs`: every paid job in software, in data (such as analysis or reporting) or in research on the CV, each with its own dates, and a PhD or another doctorate, which is years of research wherever the CV puts it. Leave out internships, bachelor and master studies and time away.
 - `employer`: where they work today, or null. Null too when they said that they have left, whatever the CV still says.
 - `start`: only when the CV gives a month still ahead from which they are free, such as the end of a contract or of their studies ("expected June 2027"): that month, copied exactly ("June 2027"). Otherwise null.

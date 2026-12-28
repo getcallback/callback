@@ -104,7 +104,7 @@ export function JobPane({ n, row, past, tracks, problem, onStart, onDebrief }: {
   return (
     <Pane
       title={target.title} tile={target.company}
-      facts={<><span>{unnamed(target.company)}</span><Link href={`/applications/${target.n}`} className="link-alone">Open the application</Link>{!date && /^(interview|assessment)$/i.test(target.status) && <span>{statusName(target.status)}</span>}{date && <span>Interview: {callWords(date, row!.time)}</span>}</>}
+      facts={<><span>{unnamed(target.company)}</span><Link href={`/applications/${target.n}`} className="link-alone">Open the application</Link>{!date && /^(interview|assessment)$/i.test(target.status) && <span>{statusName(target.status)}</span>}{date && <span>Interview: {callWords(date, row!.time, row!.there)}</span>}</>}
       actions={<>
         {carryOn && <Link href={`/interviews/${carryOn}`} className={buttonVariants({ variant: calm || met ? "secondary" : "primary" })}>Continue</Link>}
         <Button variant={carryOn || calm || met ? "secondary" : "primary"} disabled={starting} onClick={async () => { setStarting(true); await start(next.id); setStarting(false); }}>{starting ? "Starting" : carryOn ? "Start a new one" : "Start practising"}</Button>
@@ -171,7 +171,7 @@ function PlanForm({ n, before, day, rounds, next, onPlan, onCancel }: { n: strin
   };
   return (
     <form onSubmit={plan} onKeyDown={(event) => { if (event.key === "Escape") onCancel(); }} className="border-b border-line pb-10">
-      <h3 ref={heading} tabIndex={-1} className="text-lg font-semibold focus-visible:outline-none!">Plan my practice</h3>
+      <h3 ref={heading} tabIndex={-1} className="text-lg font-semibold">Plan my practice</h3>
       <div className="mt-3 grid gap-4 sm:grid-cols-3">
         <Field label="Day of the interview"><Input type="date" required min={today()} value={date} onChange={(event) => setDate(event.target.value)} /></Field>
         <Field label="Round"><Select value={round} onChange={(event) => setRound(event.target.value as RoundId)}>{rounds.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</Select></Field>
@@ -193,7 +193,7 @@ function PlanReading({ heading, initial, past, enough, onStart, onPlan, onMade, 
   return (
     <section className="border-b border-line pb-10">
       <div className="flex items-baseline justify-between gap-6">
-        <h3 ref={heading} tabIndex={-1} className="text-lg font-semibold focus-visible:outline-none!">Your plan</h3>
+        <h3 ref={heading} tabIndex={-1} className="text-lg font-semibold">Your plan</h3>
         {!working.plan && <Button variant="ghost" size="sm" onClick={onChange}>Change it</Button>}
       </div>
       {date !== today() && !enough && <p className="text-sm text-quiet">{hours} {hours === 1 ? "hour" : "hours"} a day, until {midSentence(dayWords(date))}.</p>}

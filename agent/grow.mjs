@@ -620,7 +620,7 @@ export function firstCv(cv) {
 }
 
 /** The years on a CV in work of any kind, internships left out. */
-function yearsOn({ experience = [] }) {
+export function yearsOn({ experience = [] }) {
   const day = ({ year, month }) => (year === Infinity ? null : [year, ...(month ? [String(month).padStart(2, '0')] : [])].join('-'));
   return yearsWorked(experience.filter((job) => !isBreak(job) && !/\b(?:intern(?:ship)?|trainee)\b/i.test(job.role)).map(({ dates }) => { const at = parsePeriod(fullYears(dates)); return { dates, from: at && day(at.start), to: at && day(at.end) }; }));
 }

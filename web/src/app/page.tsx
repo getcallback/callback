@@ -173,7 +173,7 @@ const WaitingRow = ({ row: { title, href, button, tile, about, closing, again, s
       {again ? <span className="w-10" /> : tile ? <Tile name={tile} /> : <span className="grid size-10 shrink-0 place-items-center">{stopped ? <AlertTriangle aria-hidden className="size-5 text-problem" /> : <Check aria-hidden className="size-5 text-good" />}</span>}
       <span className="min-w-0 flex-1 text-xs text-quiet">
         <span className={again ? "sr-only" : cn("block text-sm font-medium text-ink", tile ? "truncate" : "text-pretty")}>{title}{again && ", "}</span>
-        {(about || closing) && <span className={cn("block", again ? "text-pretty" : "truncate")}>{closing && <span className="font-medium text-careful">{closing}. </span>}{about}</span>}
+        {(about || closing) && <span className={cn("block", again ? "text-pretty" : "line-clamp-2")}>{closing && <span className="font-medium text-careful">{closing}. </span>}{about}</span>}
       </span>
       <span className="text-sm font-medium text-ink max-sm:w-full max-sm:pl-[3.25rem]">{button}</span>
     </Link>

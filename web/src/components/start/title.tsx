@@ -15,5 +15,5 @@ export function Title({ level: Level = "h1", children, className }: { level?: "h
     if (down < window.innerHeight * (window.innerWidth < 768 ? 0.35 : 0.6)) window.scrollTo(0, 0);
     else at.scrollIntoView({ block: "start" });
   }, []);
-  return <Level ref={title} tabIndex={-1} className={cn("text-pretty font-semibold focus-visible:outline-none!", Level === "h1" ? "text-2xl" : "text-xl", className)}>{children}</Level>;
+  return <Level ref={title} tabIndex={-1} className={cn("text-pretty font-semibold", Level === "h1" ? "text-2xl" : "text-xl", className)}>{children}</Level>;
 }

@@ -87,6 +87,18 @@ test('one job says so only where they told me they need a visa, on any list and 
   assert.equal(visaNeeded(job('London'), {}), null, 'not told yet says nothing');
 });
 
+test('a job names its country by its city, by its listing or in my study of it, and a city in two countries is no guess', () => {
+  const said = { country: 'Brazil', authorized_in: ['Brazil'], needs_visa_in: ['Portugal', 'Ireland'] };
+  const at = (city, more = {}) => visaNeeded({ ...job(city), ...more }, said)?.name ?? null;
+  assert.deepEqual([at('Lisbon'), at('Porto'), at('Porto', { listed_in: 'Porto, Portugal' }), at('Porto', { countries: ['Portugal'] })], ['Portugal', null, 'Portugal', 'Portugal']);
+  assert.deepEqual([at('Dublin'), at('Dublin', { listed_in: 'London, UK; Dublin, Ireland' }), at('Dublin', { listed_in: 'Dublin, Ohio' })], [null, 'Ireland', null]);
+  assert.deepEqual([at('Lisbon', { listed_in: 'Lisbon, Ohio' }), at('Lisbon', { cities: ['Lisbon', 'Barcelona'] }), at('Lisbon', { countries: ['Portugal', 'Spain'] })], [null, null, null]);
+  assert.equal(at('Lisbon', { listed_in: 'Pune, India' }), 'Portugal', 'a listing that leaves the place out does not speak against it');
+  const open = { read: { workplace: 'office', open_to_them: 'yes' } };
+  assert.equal(visaNeeded({ ...job('London'), ...open, listed_in: 'Remote, India' }, { country: 'India', needs_visa_in: ['United Kingdom'] })?.name, 'United Kingdom', 'an office in London is not at home in India');
+  assert.deepEqual([at('Lisbon', open), at('Porto', { ...open, listed_in: 'Porto, Portugal' })], ['Portugal', 'Portugal'], 'open to someone in Brazil is not the same as done from there');
+});
+
 test('a job done from home counts where they live, whatever city it names', () => {
   const here = { country: 'United States', authorized_in: ['United States'], needs_visa_in: ['United States'] };
   const at = (one, location = here) => visaNeeded(one, location)?.country ?? null;
@@ -174,6 +186,7 @@ test('the country follows the place they live in only when that names one', () =
 
 test('what I had for the old country alone goes when they move', () => {
   assert.deepEqual(movedTo({ location: { country: 'India', authorized_in: ['Germany'] } }, 'Germany'), [['location', 'country', 'Germany']]);
+  assert.deepEqual(movedTo({ location: { country: 'India', timezone: 'Asia/Kolkata' } }, 'Germany')[1], ['location', 'timezone', null], 'an interview is shown in the time of the place they are in');
   assert.deepEqual(movedTo({ location: { country: 'India', authorized_in: ['India', 'Germany'], permit_guessed: true, permit_ends: '2027-05-01' }, language: { modes_dir: 'modes/in' } }, 'Germany').slice(1),
     [['location', 'permit_ends', null], ['location', 'permit_guessed', false], ['location', 'authorized_in', ['Germany']], ['language', 'modes_dir', 'modes']]);
 });

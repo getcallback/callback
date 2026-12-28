@@ -151,12 +151,13 @@ export function factsOf(m) {
   const country = details.country || first('where', (a) => a.country)?.country || intro?.country || '';
   const work = first('work', (a) => a.work?.length || a.own);
   // Asked, and still no place to go by: remote, or an office where they live. The last page shows it.
-  const where = first('where', (a) => a.remote === true || a.cities?.length) ?? (answers.where && !waitsForMore(answers, 'where') ? { remote: said('where')?.remote !== false, cities: intro?.city ? [intro.city] : [] } : null);
+  const where = first('where', (a) => a.remote === true || a.cities?.length) ?? (answers.where && !waitsForMore(answers, 'where') ? { remote: said('where')?.remote !== false, cities: [intro?.abroad?.country, intro?.city].filter(Boolean).slice(0, 1) } : null);
   // Every country they would work in, with what they said about a permit there. Without an answer it is null, and never guessed.
   const atHome = where?.remote || where?.cities?.some((city) => [country, intro?.city, ...(intro?.cities ?? [])].includes(city));
   // A CV can open with a whole address. An employer needs the city and the country of it, and a form asks for the city by itself.
   if (/\d/.test(contact.location) && intro?.city && country) contact.location = `${intro.city}, ${country}`;
-  const countries = [...new Set([...(atHome && country ? [country] : []), ...all('countries')])];
+  const abroad = where?.cities?.some((city) => [intro?.abroad?.country, ...(intro?.abroad?.cities ?? [])].includes(city));
+  const countries = [...new Set([...(atHome && country ? [country] : []), ...(abroad ? [intro.abroad.country] : []), ...all('countries')])];
   const permits = Object.fromEntries(countries.map((name) => { const a = answers[`permit:${name}`]; return [name, a ? a.picked[0] ?? null : plainlyFree(intro, name) ? 'free' : null]; }));
   // The last day of their permit: what they gave beside that question, and until then what they or their CV said of it.
   const dayTold = first(`permit:${country}`, (a) => a.permit_ends)?.permit_ends ?? (country === intro?.country ? intro.permit?.ends : null) ?? null;
@@ -209,6 +210,9 @@ function payPicks(guesses, lowest, country) {
 const ruledOut = (rule) => rule.replace(/^No (?=\S)/, '');
 const capital = (words) => words && words[0].toUpperCase() + words.slice(1);
 
+/** Words of theirs that I go by: the CV has them, or they told me since. */
+const whoSaid = (m, quote) => (flat(m.source).includes(flat(quote)) ? 'Your CV says' : 'You told me');
+
 /** The questions of this meeting, in order. One answered in passing is `known`: it is not asked, and what I took from it can still be changed. */
 export function questionsOf(m) {
   const { intro } = m;
@@ -216,7 +220,10 @@ export function questionsOf(m) {
   const answers = m.answers ?? {};
   const facts = factsOf(m);
   const home = facts.country;
-  const cities = joinLists(facts.cities, intro.cities);
+  /** Where the CV itself says they want to go. It comes first, and home stays there to pick. */
+  const abroad = intro.abroad?.country === home ? null : intro.abroad;
+  const anywhere = (country) => pick(`city:${country}`, `Anywhere in ${placeName(country)}`);
+  const [goals, cities] = [abroad ? [...abroad.cities.map((city) => pick(`city:${city}`, placeName(city))), anywhere(abroad.country)] : [], joinLists(facts.cities, intro.cities)];
   const [goal, floor] = [facts.goal, facts.floor].map((words) => payIn(words, home));
   // Asking for less than the lowest they gave: one of the two has to change.
   const crossed = under(facts.goal, facts.floor, home);
@@ -230,12 +237,12 @@ export function questionsOf(m) {
     { id: 'work', name: 'Work', many: true, ask: 'What work should I look for?', why: 'I ticked what I see in your CV. Change it, or say it in your own words.', box: 'Something else, or more exactly',
       options: [...(intro.own ? [pick(`own:${intro.own.role}`, intro.own.role)] : []), ...[...TRACKS].sort((a, b) => rank(intro.tracks, a.id) - rank(intro.tracks, b.id)).map((t) => pick(t.id, t.name, t.about))],
       suggested: [...(intro.own ? [`own:${intro.own.role}`] : []), ...intro.tracks.slice(0, intro.own ? 1 : 2)], needed: !intro.tracks.length && !intro.own },
-    { id: 'where', name: 'Where', many: true, ask: 'Where do you want to work?', why: 'Pick all you would say yes to. I start looking as soon as I know this.', box: 'Another place, or more exactly',
-      options: [pick('remote', home ? `Remote, from ${placeName(home)}` : 'Remote'), ...cities.map((city) => pick(`city:${city}`, placeName(city))), ...(home && !cities.includes(home) ? [pick(`city:${home}`, `Anywhere in ${placeName(home)}`)] : [])],
-      suggested: ['remote', ...(intro.city ? [`city:${intro.city}`] : [])], needed: !home },
+    { id: 'where', name: 'Where', many: true, ask: 'Where do you want to work?', why: `${abroad ? `${whoSaid(m, abroad.quote)} “${abroad.quote}”, so I ticked that. ` : ''}Pick all you would say yes to. I start looking as soon as I know this.`, box: 'Another place, or more exactly',
+      options: [...goals, pick('remote', home ? `Remote, from ${placeName(home)}` : 'Remote'), ...cities.map((city) => pick(`city:${city}`, placeName(city))).filter(({ value }) => !goals.some((goal) => goal.value === value)), ...(home && !cities.includes(home) ? [anywhere(home)] : [])],
+      suggested: abroad ? [`city:${abroad.country}`] : ['remote', ...(intro.city ? [`city:${intro.city}`] : [])], needed: !home },
     ...Object.keys(facts.permits).map((country) => {
       const right = country === home ? homeRight(intro, home) : null;
-      const said = (quote) => `${flat(m.source).includes(flat(quote)) ? 'Your CV says' : 'You told me'} “${quote}”`;
+      const said = (quote) => `${whoSaid(m, quote)} “${quote}”`;
       return { id: `permit:${country}`, name: 'Work permit', ask: `Do you need a work permit in ${placeName(country)}?`, box: '', options: RIGHTS.map(({ id, name }) => pick(id, name)), suggested: right ? [right] : [], needed: false,
         why: `${right && intro.permit ? `${said(intro.permit.quote)}, so I ticked what usually goes with that. ` : ''}Forms ask this, and only you know. A citizen or a permanent resident needs none.`,
         ...(country === home && { day: { value: answers[`permit:${home}`]?.ends ?? facts.dayTold?.on ?? '', hint: facts.dayTold ? `${said(facts.dayTold.quote)}. Change the day if I have it wrong.` : 'Leave it empty when it has none. I use it to tell you in time what has to happen before that day.' } }) };

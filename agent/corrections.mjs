@@ -98,7 +98,7 @@ const PUT_RIGHT = {
     const place = days ? [city, `${days} ${days === 1 ? 'day' : 'days'} in the office`].filter(Boolean).join(', ') : city;
     const remote = /\bremote\b/i.test(place);
     const suits = remote || placeFilters(root).some(({ words }) => words.some((word) => place.toLowerCase().includes(word)));
-    return { ...(job.read ? reread(job, { city, workplace: remote ? 'remote' : days ? 'hybrid' : 'unstated', office_days: days, fit: { ...job.read.fit, place: suits ? 5 : 2 } }) : job), place, city };
+    return { ...(job.read ? reread(job, { city, workplace: remote ? 'remote' : days ? 'hybrid' : 'unstated', office_days: days, fit: { ...job.read.fit, place: suits ? 5 : 2 } }) : job), place, city, cities: [], listed_in: '', countries: [] };
   },
 };
 

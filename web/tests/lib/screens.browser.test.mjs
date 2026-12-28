@@ -147,6 +147,28 @@ test("every screen works in light, in dark and on a phone", { skip: liveServerSk
     await page.close();
   });
 
+  await t.test("Enter goes to what it opened, with a line only the keyboard sees, and Escape goes back to the row", async () => {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    const on = () => page.evaluate(() => [document.activeElement.tagName, getComputedStyle(document.activeElement, "::before").borderLeftWidth]);
+    for (const [screen, rows] of [["/jobs", "[data-row]"], ["/interviews", '[data-row^="job-"]']]) {
+      await page.goto(new URL(screen, url).href, { waitUntil: "networkidle" });
+      const row = page.locator(rows).first();
+      await row.focus();
+      await page.keyboard.press("Enter");
+      await page.waitForFunction(() => document.activeElement.tagName === "H2");
+      assert.deepEqual(await on(), ["H2", "2px"], screen);
+      await page.keyboard.press("Tab");
+      await page.keyboard.press("Escape");
+      await page.waitForFunction((id) => document.activeElement.dataset.row === id, await row.getAttribute("data-row"));
+    }
+    await page.setViewportSize({ width: 390, height: 844 }); // here a mouse goes to the heading too
+    await page.goto(new URL("/jobs", url).href, { waitUntil: "networkidle" });
+    await page.locator("[data-row]").first().click();
+    await page.waitForFunction(() => document.activeElement.tagName === "H2");
+    assert.deepEqual(await on(), ["H2", "0px"], "no line for a mouse");
+    await page.close();
+  });
+
   await t.test("when feedback comes is chosen with the keyboard before the first answer, and kept", async () => {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
     await page.goto(new URL(`/interviews/${practice}`, url).href);

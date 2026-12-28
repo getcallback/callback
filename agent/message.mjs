@@ -2,16 +2,17 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { toSettle, untrue } from './claims.mjs';
 import { askClaude } from './claude.mjs';
 import { whoHires } from './companies.mjs';
-import { asksLess, bannedPhrase, borrowedNumber, employerLinks, guessedPronoun, inventedLink, inventedMotive, inventedNumber, leakedPay, nameIn, overclaims, plainPauses, problems, toCheck, within, withoutGaps } from './grounding.mjs';
+import { asksLess, bannedPhrase, employerLinks, guessedPronoun, leakedPay, nameIn, plainPauses, problems, within } from './grounding.mjs';
 import { marketRules } from './market.mjs';
 import { plainName } from './jobs.mjs';
 import { currentEmployers, firstName } from './network.mjs';
 import { asksPresentPay } from '../web/src/lib/apply/sensitive-questions.mjs';
 import { toWhom } from '../web/src/lib/applications.mjs';
 import { namesPay } from '../web/src/lib/money.mjs';
-import { approvedCv, forbiddenPhrases, hidePrivatePay, neverSay, noticeWords, privatePay, profileSections, TEMPLATE, voice, whatTheyEarn, whyLooking, yearsOfExperience } from './person.mjs';
+import { approvedCv, forbiddenPhrases, hidePrivatePay, neverSay, noticeWords, privatePay, profileSections, TEMPLATE, voice, whatTheyEarn, whyLooking } from './person.mjs';
 import { knownOf, theirWords } from './told.mjs';
 import { dayWords, invitations } from './timeline.mjs';
 
@@ -40,15 +41,6 @@ const soFar = ({ interview_on: on, interview, met, test, hear_by: by, offered })
   test?.sent && `They sent the test on ${dayWords(test.sent)}.`, by && `The company said it would write by ${dayWords(by)}.`,
   offered && 'The company made them an offer.',
 ].filter(Boolean).join('\n');
-
-/** Years they say they have done something, when it is neither all their years nor a figure they gave. Any other 4 in their history would back it. */
-function wrongYears(text, own) {
-  const years = yearsOfExperience();
-  const told = (n) => new RegExp(`(?<![\\d.])${n.replace('.', '\\.')}\\+?[ -]years?\\b`, 'i').test(own);
-  const bad = years === null ? null : text.split(/(?<=[.!?])\s+|\n+/).filter((sentence) => /\b(?:I|my)\b/i.test(sentence) && !/\byour?\b|\bpost\b/i.test(sentence))
-    .flatMap((sentence) => [...sentence.matchAll(/(?<![\d.])(\d+(?:\.\d+)?)(\+?)[ -]years?\b/gi)]).find(([, n, more]) => Number(n) !== years && !(more && Number(n) === Math.floor(years)) && !told(n));
-  return bad && `"${bad[0]}" is not a time they gave. ${years ? `They have ${years} years in all, so say that or leave` : 'They are new to the work, so leave'} the years out.`;
-}
 
 /** That they are out because they stay where they work now. The same few sentences fit every company, so nobody has to write them, and none says where that is or what it pays. */
 function stayingNote({ title, offered }, to, channel) {
@@ -80,14 +72,20 @@ export async function writeMessage({ job, post = '', purpose, channel, person = 
       : `The engineer picks one of the offered times after you have written. Say yes to it with the gap ${TIME_GAP}, exactly once and in these words. It turns into words such as "${times[0].theirs}", so write no day, hour or time zone beside it, and leave no other gap for the time.\n`;
   const before = purpose === 'reply' ? wroteBefore(job, received) : '';
   const against = purpose === 'reply' && job.against?.length ? `What they propose goes against what the engineer needs: ${job.against.join(' ')} Do not agree to that part. Ask for what would work instead.\n` : '';
-  const told = answers.filter((a) => a.needs_you && a.answer && !asksPresentPay(a.question)).map((a) => `- ${a.question} ${a.answer}`).join('\n');
+  const form = answers.filter((a) => a.needs_you && a.answer && !asksPresentPay(a.question));
+  const told = form.map((a) => a.answer).join('\n'); // the question is the company's, and proves nothing about them
   const sent = [job.applied !== null && job.letter, ...(job.messages ?? []).map((message) => message.body), ...(job.people?.found ?? []).filter((one) => one.message?.sent && (purpose !== 'intro' || one.name === person?.name)).map(({ message }) => message.body)].filter(Boolean).join('\n\n');
   const about = hidePrivatePay([whyLooking(), profileSections(['Claims To Keep Out', ...(purpose === 'reply' ? ['Your Negotiation Scripts', 'Your Location Policy'] : [])]), noticeWords(), knownOf()].filter(Boolean).join('\n\n'));
   const facts = theirWords(about);
   const said = `${facts} ${note} ${against} ${told} ${sent} ${carries} ${more} ${has} ${picked ?? ''} ${soFar(job)} ${job.applied ? dayWords(job.applied) : ''} ${purpose === 'reply' ? job.asks?.words ?? '' : ''}`;
-  const prompt = `${PURPOSES[purpose]}: ${job.title} at ${whoHires(job.company)}. Channel: ${channel}.${job.applied ? ` They applied on ${dayWords(job.applied)}.` : job.applied === null ? ' They have not applied yet.' : ''}\n${to?.name ? `To: ${to.name}${to.title ? `, ${to.title}` : ''}. ${to.how ? KNOWN[to.how](to) : to.notes ?? ''}` : 'To: the hiring team.'}\n${purpose === 'intro' && /^https:/.test(job.url) ? `The job's page: ${job.url}\n` : ''}${note ? `The engineer adds: ${note}` : ''}\n${soFar(job)}\n${more || has ? `${more}${has}\n` : ''}${carries ? `They went over the interview afterwards. The thank-you carries:\n${carries}\n` : ''}${taken ? 'The engineer is already taken at the time of this interview.\n' : ''}${choice}${against}${purpose === 'reply' && job.asks ? `They ask this company for ${job.asks.words}. That figure stands in place of the one in the script.\n` : purpose === 'reply' && job.evaluation?.pay?.more ? `This job pays more than the script asks for (${job.evaluation.pay.more}), so what they expect is a gap for them to fill.\n` : ''}${told ? `What they told this company on its form:\n${told}\n` : ''}\n${sent ? `<already_sent>\n${sent}\n</already_sent>\n\n` : ''}${others ? `<sent_to_others_there>\n${others}\n</sent_to_others_there>\n\n` : ''}${before ? `${within('they_wrote_before', before)}\n\n` : ''}${received ? `${within('they_wrote', received.slice(0, 9000))}\n\n` : ''}<post>\n${post.slice(0, 9000)}\n</post>`;
+  const prompt = `${PURPOSES[purpose]}: ${job.title} at ${whoHires(job.company)}. Channel: ${channel}.${job.applied ? ` They applied on ${dayWords(job.applied)}.` : job.applied === null ? ' They have not applied yet.' : ''}\n${to?.name ? `To: ${to.name}${to.title ? `, ${to.title}` : ''}. ${to.how ? KNOWN[to.how](to) : to.notes ?? ''}` : 'To: the hiring team.'}\n${purpose === 'intro' && /^https:/.test(job.url) ? `The job's page: ${job.url}\n` : ''}${note ? `The engineer adds: ${note}` : ''}\n${soFar(job)}\n${more || has ? `${more}${has}\n` : ''}${carries ? `They went over the interview afterwards. The thank-you carries:\n${carries}\n` : ''}${taken ? 'The engineer is already taken at the time of this interview.\n' : ''}${choice}${against}${purpose === 'reply' && job.asks ? `They ask this company for ${job.asks.words}. That figure stands in place of the one in the script.\n` : purpose === 'reply' && job.evaluation?.pay?.more ? `This job pays more than the script asks for (${job.evaluation.pay.more}), so what they expect is a gap for them to fill.\n` : ''}${told && `What they told this company on its form:\n${form.map((a) => `- ${a.question} ${a.answer}`).join('\n')}\n`}\n${sent ? `<already_sent>\n${sent}\n</already_sent>\n\n` : ''}${others ? `<sent_to_others_there>\n${others}\n</sent_to_others_there>\n\n` : ''}${before ? `${within('they_wrote_before', before)}\n\n` : ''}${received ? `${within('they_wrote', received.slice(0, 9000))}\n\n` : ''}<post>\n${post.slice(0, 9000)}\n</post>`;
   // What the company named is no secret to it, and neither is what they earn where they ask me to say it.
   const secret = privatePay().filter((n) => !leakedPay(`${before}\n${received}`, [n]) && !(leakedPay(note, [n]) && whatTheyEarn().includes(n)));
+  const known = {
+    own: `${facts}\n${note}\n${told}`, said, given: `${facts} ${prompt}`, typed: `${note} ${carries}`, secret, company: job.company, to: `${job.title} ${to?.name ?? ''}`, offer: Boolean(hand) || purpose === 'withdraw', asked: purpose !== 'withdraw' && (Boolean(job.offered ?? job.offer) || /\boffer/i.test(received)),
+    // A time or a day in their email can be agreed to. A share in it ("87%") is no result of the engineer's.
+    figures: `${said} ${`${before} ${received}`.replace(/\d[\d,.]*\s*(?:%|percent)/gi, '')}`, links: `${said} ${job.url ?? ''} ${employerLinks(`${post} ${before} ${received}`, job.company)}`,
+  };
   const invites = channel === 'LinkedIn' && purpose === 'intro';
   const written = await ask({
     task: 'message', schema: MESSAGE_SCHEMA, prompt, system: `${readFileSync(PROMPT, 'utf8')}\n\n<their_voice>\n${voice()}\n</their_voice>\n\n<engineer>\n${about}\n</engineer>${purpose === 'reply' ? `\n\n${marketRules('reply')}` : ''}${neverSay(TEMPLATE)}`,
@@ -107,11 +105,8 @@ export async function writeMessage({ job, post = '', purpose, channel, person = 
       ...(invitation ? currentEmployers() : []).map(plainName).filter((name) => nameIn(name).test(invitation)).map((name) => `the note names ${name}, where they work now. Leave that out: the first message can say it.`),
       channel === 'LinkedIn' && !invites && purpose !== 'reply' && body.length > LINKEDIN_LIMIT && `the message is ${body.length} characters. LinkedIn allows ${LINKEDIN_LIMIT} with an invitation, and they may not be connected yet.`,
       invitation?.length > LINKEDIN_LIMIT && `the note is ${invitation.length} characters. LinkedIn allows ${LINKEDIN_LIMIT}.`,
-      wrongYears(`${invitation ?? ''}\n${body}`, said),
-      ...[`${subject ?? ''}\n${invitation ?? ''}\n${body}`].flatMap((all) => [leakedPay(all, secret), bannedPhrase(all, [...forbiddenPhrases(), ...TEMPLATE]), inventedNumber({ 'the message': withoutGaps(all) }, `${facts} ${prompt}`), inventedLink(all, `${said} ${job.url ?? ''} ${employerLinks(`${post} ${before} ${received}`, job.company)}`),
-        // A time or a day in their email can be agreed to. A share in it ("87%") is no result of the engineer's.
-        borrowedNumber(withoutGaps(all), `${said} ${`${before} ${received}`.replace(/\d[\d,.]*\s*(?:%|percent)/gi, '')}`), inventedMotive(all, `${note} ${carries}`), guessedPronoun(all, `${facts} ${prompt}`)]),
+      ...[`${subject ?? ''}\n${invitation ?? ''}\n${body}`].flatMap((all) => [bannedPhrase(all, [...forbiddenPhrases(), ...TEMPLATE]), guessedPronoun(all, `${facts} ${prompt}`), untrue(all, known)]),
     ),
   });
-  return { subject: written.subject, ...(written.note && { note: plainPauses(written.note) }), body: plainPauses(written.body), doubts: toCheck(`${written.note ?? ''}\n${written.body}`.replace(/\b(apply(?:ing)?) (?:for|to)\b(?:[^.?!\n]|\.(?=\w))*/gi, '$1'), said, prompt).concat(overclaims(plainPauses(`${written.note ?? ''}\n\n${written.body}`), `${facts}\n${note}\n${told}`)), purpose, channel, to: to?.name ?? null, ...(to?.how === 'found' && { found: true }), ...((taken || none) && { moves: true }), ...(none && { none }), ...(hand?.by && { by: hand.by }), at: new Date().toISOString() };
+  return { subject: written.subject, ...(written.note && { note: plainPauses(written.note) }), body: plainPauses(written.body), doubts: toSettle(`${written.note ?? ''}\n\n${written.body}`.replace(/\b(apply(?:ing)?) (?:for|to)\b(?:[^.?!\n]|\.(?=\w))*/gi, '$1'), known), purpose, channel, to: to?.name ?? null, ...(to?.how === 'found' && { found: true }), ...((taken || none) && { moves: true }), ...(none && { none }), ...(hand?.by && { by: hand.by }), at: new Date().toISOString() };
 }
