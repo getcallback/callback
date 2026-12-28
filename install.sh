@@ -64,10 +64,21 @@ tie_histories() {
   its replace --force --graft "$new" "$old" || true
 }
 
-get_node() {
+# The line of the newest Node.js for this computer: its checksum, and the name of its file.
+newest_node() { curl -fsSL "$NODE_FROM/SHASUMS256.txt" | grep -- "-$OS-$1.tar.gz\$"; }
+
+# The Node.js I downloaded gets no security fixes by itself. Without an answer, or when anything goes wrong, the one that is here goes on.
+renew_node() {
+  case " $* " in *" --update "*) ;; *) return 0 ;; esac
+  newest=$(newest_node "$("$node" -p process.arch)" 2> /dev/null) || return 0
+  case $newest in *"-$("$node" -p process.version)-"*) return 0 ;; esac
+  ARGS=--yes get_node 2> /dev/null || echo "I could not get the newer Node.js, so I use the one that is here."
+}
+
+get_node() (
   case $(uname -m) in
-    arm64 | aarch64) kind=$OS-arm64 ;;
-    x86_64 | amd64) kind=$OS-x64 ;;
+    arm64 | aarch64) kind=arm64 ;;
+    x86_64 | amd64) kind=x64 ;;
     *) stop "nodejs.org has no Node.js for this kind of computer ($(uname -m)). Install Node.js 22.19 or later yourself, then run the same line again." ;;
   esac
   may_i "Callback needs Node.js 22.19 or later, and I cannot find it here. May I download it from nodejs.org? It is about 55 MB and stays inside $SHOWN." ||
@@ -76,7 +87,7 @@ get_node() {
   new=$DIR/.callback/node.new
   rm -rf "$new"
   mkdir -p "$new"
-  line=$(curl -fsSL "$NODE_FROM/SHASUMS256.txt" | grep -- "-$kind.tar.gz\$") || stop "I could not reach nodejs.org. Check your connection, then run the same line again."
+  line=$(newest_node $kind) || stop "I could not reach nodejs.org. Check your connection, then run the same line again."
   file=${line##* }
   curl -fsSL "$NODE_FROM/$file" -o "$new/$file" || stop "The Node.js download broke off. Run the same line again."
   if command -v sha256sum > /dev/null; then check=sha256sum; else check="shasum -a 256"; fi
@@ -86,7 +97,7 @@ get_node() {
   new_enough "$new/bin/node" || stop "The Node.js from nodejs.org does not run on this computer. Install Node.js 22.19 or later yourself, then run the same line again."
   rm -rf "$DIR/.callback/node"
   mv "$new" "$DIR/.callback/node"
-}
+)
 
 main() {
   ARGS=$*
@@ -132,7 +143,7 @@ irm https://raw.githubusercontent.com/$REPO/main/install.ps1 | iex" ;;
   node=$(command -v node || true)
   if [ -z "$node" ] || ! new_enough "$node" || ! command -v npm > /dev/null; then
     node=$DIR/.callback/node/bin/node
-    new_enough "$node" || get_node
+    if new_enough "$node"; then renew_node "$@"; else get_node; fi
   fi
   cd "$DIR"
   # Git that was cut off between two versions can leave setup.mjs without a file it starts with. With those back, it does the rest.

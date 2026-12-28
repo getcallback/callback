@@ -27,7 +27,7 @@ export default async function SettingsPage() {
   return (
     <Page title="Settings">
       <SettingsScreen search={await readPortals()} schedule={schedule(root)} signed={signed && chosen(signed)} broken={(loadBoardCheck(root)?.broken ?? []).map(({ name, kind, owner }) => ({ name, kind, owner }))}
-        lines={{ update: installLine("--update"), remove: installLine("--uninstall"), place: TERMINAL }} newer={newerVersion(root)}
+        lines={{ update: installLine("--update"), back: installLine("--back"), remove: installLine("--uninstall"), place: TERMINAL }} newer={newerVersion(root)}
         copy={<Backup at={at} folder={folder} shown={shortPath(folder)} copies={copies()} />} />
     </Page>
   );

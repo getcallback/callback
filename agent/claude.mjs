@@ -18,6 +18,7 @@ const WEB_TOOLS = 'WebSearch';
 const LIMIT_RE = /(?:hit|reached) your .{0,40}limit|(?:usage|hour|weekly|session) limit reached/i;
 const REFUSED_RE = /usage policy|safeguards flagged|can't help with this|content filtering|unable to respond to this request/i;
 const OLD_RE = /Claude Code [\d.]+ (?:does not support this model|or later is required)|older than the minimum version|claude_code_version_too_old/i; // code.claude.com/docs/en/errors
+const BEHIND_RE = /issue with the selected model|\bmodel '[^']*' not found|is not available with the .{0,30}plan|unknown option '--/i; // the same page, and what the program says of an option it no longer has
 const MODEL_RE = /\b(Opus|Sonnet)(?: weekly)? limit/; // a limit for one model names it, and the other models go on
 const RESET_RE = /(?:resets?|until)\s+(?:at\s+)?([^·\n.(]+)/i; // without the "(Europe/Paris)" after it: it is this computer's own time
 
@@ -36,9 +37,11 @@ export const SIGNED_OUT = `${OUT} Sign in, then try again.`; // on the screen, "
 export const BUSY = 'Claude is busy right now.';
 export const MISSING = 'Claude Code is not on this computer.';
 export const OLD = 'Claude Code has to be updated.';
+/** A model that is retired, or an option that is gone. Only a newer Callback asks for others. */
+export const BEHIND = 'Callback has to be updated.';
 /** Why Claude cannot be asked anything for now, besides a used-up account: what the error is called, what is said while work waits, and what is said when nothing waits. */
 const AWAY = [['signedOut', OUT, SIGNED_OUT], ['offline', NO_LINE, OFFLINE], ['busy', BUSY, `${BUSY} Try again in a few minutes.`], ['missing', MISSING, `${MISSING} The Settings page says how to add it.`],
-  ['old', OLD, `${OLD} The Settings page says how.`]];
+  ['old', OLD, `${OLD} The Settings page says how.`], ['behind', BEHIND, `${BEHIND} The Settings page says how. If you have the newest version already, your Claude plan does not include the model I need for this.`]];
 const away = (name, cause) => Object.assign(new Error(AWAY.find(([known]) => known === name)[2], { cause }), { [name]: true });
 /** The same reason again from words that hold it: what a script said last, or what a piece of work waits for. Null when it is another one. */
 export function awayIn(text, cause) {
@@ -104,6 +107,7 @@ function claudeProblem(text, prose = false) {
   if (refused) return Object.assign(new Error("Claude's own safety checks stopped this one, and asking again will not change that.", { cause }), { refused, final: true });
   if (prose) return new Error('Claude did not answer in the way I asked. Try again.', { cause });
   if (OLD_RE.test(text)) return away('old', cause); // first, because a version can hold a number such as 401
+  if (BEHIND_RE.test(text)) return away('behind', cause); // it can tell them to log in again
   if (/log ?in|logged out|oauth|authenticat|401|subscription access|access has not been granted/i.test(text)) return away('signedOut', cause);
   if (/overloaded|529|high load|rate.?limit|temporarily/i.test(text)) return away('busy', cause);
   if (/ENOTFOUND|ECONN|ETIMEDOUT|network|fetch failed|connection/i.test(text)) return away('offline', cause);

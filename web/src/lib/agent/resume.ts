@@ -1,8 +1,11 @@
+import { appendFileSync, mkdirSync } from "node:fs";
+import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { callbackRoot, rootScript } from "@/lib/callback";
 
 const load = (name: string) => import(/* webpackIgnore: true */ /* turbopackIgnore: true */ pathToFileURL(rootScript(name)).href);
 
+const HOUR_MS = 3_600_000;
 /** Carry on with what a crash or a restart left behind, and see to it from then on. */
 export async function resumeWork() {
   try {
@@ -10,7 +13,24 @@ export async function resumeWork() {
     const work = (await load("agent/work")) as { resumeWork(root: string): void; watchWork(root: string): void };
     work.resumeWork(callbackRoot());
     work.watchWork(callbackRoot());
+    // The morning asks too, but only of those who switched it on.
+    const { askNewest } = (await load("agent/newest")) as { askNewest(root: string): Promise<void> };
+    const ask = () => void askNewest(callbackRoot()).catch((err) => console.error("The newest version was not asked for:", err));
+    ask();
+    setInterval(ask, HOUR_MS).unref();
   } catch (err) {
     console.error("The agent’s work did not resume:", err); // the app still opens without it
+  }
+}
+
+/** One line for a page that failed: when, which one, and what kind of error. */
+export function noteFailure(page: string, error: unknown) {
+  const { name = "Error", code = "" } = error as { name?: string; code?: string };
+  try {
+    const folder = path.join(callbackRoot(), "data", "work");
+    mkdirSync(folder, { recursive: true });
+    appendFileSync(path.join(folder, "app.log"), `${new Date().toISOString()} ${page} ${name} ${code}\n`);
+  } catch (err) {
+    console.error("A page failed, and I could not write that down:", err);
   }
 }

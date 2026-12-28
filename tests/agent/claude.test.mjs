@@ -86,6 +86,20 @@ test('a Claude Code that is too old is not asked again, whatever numbers its ver
   }
 });
 
+test('a model that is gone, or an option that is gone, asks for a newer Callback and is not asked again', async () => {
+  // The first three from https://code.claude.com/docs/en/errors, the last from the program itself.
+  for (const result of [
+    "There's an issue with the selected model (claude-opus-9). It may not exist or you may not have access to it. Run --model to pick a different model.",
+    "Model 'claude-opus-9' not found",
+    'Claude Opus is not available with the Claude Pro plan. If you have updated your subscription plan recently, run /logout and /login for the plan to take effect.',
+    "error: unknown option '--json-schema'",
+  ]) {
+    const seen = [];
+    await assert.rejects(ask([{ is_error: true, result }, good({})], {}, seen), (err) => err.behind && err.message.startsWith('Callback has to be updated. The Settings page says how.'), result);
+    assert.equal(seen.length, 1);
+  }
+});
+
 test('short forms are written out, and one that can mean two things goes back once', async () => {
   const seen = [];
   const data = await ask([good({ letter: "I'm in. Let's talk.", quote: "We're hiring" }), good({ letter: "I'm in. Let's talk.", quote: "We're hiring" })], { check: (d) => (d.letter.startsWith('I am') ? null : 'the check saw a short form.') }, seen);

@@ -12,6 +12,8 @@ import { markOf } from "./src/lib/whose.mjs";
 
 const requireHere = createRequire(import.meta.url);
 
+// A company network or a virus scanner often signs every connection itself, and only the computer knows its certificate. The app and all it starts read this.
+process.env.NODE_USE_SYSTEM_CA ??= "1";
 process.umask(0o077); // everything the app writes is about one person, so only their own account may read it
 
 // Not Next's 3000, which a developer's own projects use. The Mac window opens this port.
