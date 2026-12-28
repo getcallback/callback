@@ -75,6 +75,8 @@ const same = (a, b) => a.bold === b.bold && a.em === b.em && a.href === b.href;
 
 /** The address as LINK can read it: no space in it, and no bracket that is left open. */
 const inMarkdown = (href) => ADDRESS.test(href) ? href : href.replace(/[\s()[\]<>"'\\]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase().padStart(2, "0")}`);
+/** Two stars that nothing closes would close at the next bold words, and turn all between into bold. One star is only a star. @param {string} text */
+const closed = (text) => { const at = text.lastIndexOf("**"); return text.split("**").length % 2 ? text : text.slice(0, at) + text.slice(at + 1); };
 /** @param {import("./types").Run[]} runs */
 export function toMarkdown(runs) {
   const merged = [];
@@ -90,7 +92,7 @@ export function toMarkdown(runs) {
     const { bold } = merged[i];
     for (; i < merged.length && merged[i].bold === bold; i += 1) {
       const { em, href } = merged[i];
-      const text = bold ? merged[i].text.replaceAll("*", "") : merged[i].text;
+      const text = bold ? merged[i].text.replaceAll("*", "") : merged.some((run) => run.bold) ? closed(merged[i].text) : merged[i].text;
       const word = em ? text.replace(/\S(?:[^]*\S)?/, "_$&_") : text; // a space inside the marks makes them plain signs
       inner += !href || /[[\]]/.test(word) ? word : `[${word}](${inMarkdown(href)})`; // a link cannot begin on words in square brackets
     }

@@ -72,6 +72,7 @@ test("a link is as short as people say it, and a job says its place only when th
 test("a line survives being shown and read back", () => {
   for (const text of ["Built **a timetable tool** in R&D for \"us\"", "**[Kite](https://example.com/k?a=1&b=2)** and _more_", "Plain", ""]) assert.equal(toMarkdown(runsOf(toHtml(text))), text);
   assert.equal(toMarkdown(runsOf("Built <b>a</b><strong> tool</strong>&nbsp;<br>now")), "Built **a tool** now");
+  assert.deepEqual(["2 ** 3 is <b>eight</b>", "**Cut** the <b>wait</b>", "Two ** alone"].map((html) => toMarkdown(runsOf(html))), ["2 * 3 is **eight**", "**Cut** the **wait**", "Two ** alone"], "stars they type do not turn the bold of the line inside out");
   assert.equal(toMarkdown(runsOf("Shipped <em>twice </em>a<em> </em>year")), "Shipped _twice_ a year", "with a space inside, the marks of italics would be signs on the page");
 });
 

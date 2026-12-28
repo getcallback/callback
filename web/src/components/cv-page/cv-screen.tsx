@@ -273,7 +273,7 @@ export function CvScreen({ file, job }: { file: CvFile; job: ForJob | null }) {
                 ? <p>If it is true, change it under <Link href="/you/work#all" className="link">Your work</Link> first, then save here again. If it is not, take it out. Your edits here stay.</p>
                 : <p>If it is true, <Link href="/you/work" onClick={carry} className="link">add it to Your work</Link>. I put the line there for you. If it is not, take it out. Your edits here stay.</p>)}
               {failure.problems?.map(({ path, title, why }) => (
-                <p key={title + why} className="mt-1"><span className="font-semibold text-ink">{title}</span> {why} {path && <button type="button" onClick={() => setPicked({ need: null, path })} className="link">Show the line</button>}</p>
+                <p key={title + why} className="mt-1"><span className="font-semibold text-ink">{title}</span> {why} {path && <button type="button" onClick={() => setPicked({ need: null, path, enter: true })} className="link">Show the line</button>}</p>
               ))}
               {failure.vouch && [...new Set(unproven.map(({ before }) => before))].filter(Boolean).map((before) => <p key={before} className="mt-1">Your work says: “{before}”</p>)}
               {failure.vouch && <p className="mt-1">If it is not true, take it out. Your edits here stay.</p>}
