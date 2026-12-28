@@ -33,10 +33,10 @@ const monthEnd = (day, months = 0) => { const d = utc(day); return iso(new Date(
 const monthsOn = (day, months) => [monthEnd(day, months), `${monthEnd(day, months).slice(0, 8)}${day.slice(8)}`].sort()[0];
 const fullDay = (day, locale = 'en-GB') => utc(day).toLocaleDateString(locale, { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
 
-/** The job they leave: the first on their CV that has no end. */
+/** The job they leave: the first on their CV that has no end. What the CV says in brackets after the name is no part of it: "Kitebird Labs (maps)". */
 export function jobNow(cv) {
   const job = cv?.experience?.find(({ role, dates }) => !isBreak({ role }) && goesOn(dates));
-  return job ? { company: job.company, role: job.role, dates: job.dates } : null;
+  return job ? { company: job.company.replace(/(?<=\S)\s*\([^()]*\)$/, ''), role: job.role, dates: job.dates } : null;
 }
 /** Whole years since "Mar 2024 - Now" began, or null. */
 function yearsThere({ dates }, today) {

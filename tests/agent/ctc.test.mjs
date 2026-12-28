@@ -128,6 +128,8 @@ test('shares in another currency keep their own amount, and never count as rupee
   assert.deepEqual([figures.whole, figures.missing], [5_200_000, 4_000_000], 'what they list in rupees, and what is left to explain');
   const rupees = offerFigures({ package: offer({ lines: [line('fixed', 5_200_000)], stock: { ...shares, amount: 2_000_000, quote: 'ESOPs worth INR 20,00,000' } }) }, { today: day });
   assert.deepEqual([rupees.stock, rupees.stock_terms.value.currency, rupees.whole], [500_000, 'INR', 5_200_000], 'nobody can sell them, so they are no pay for a year');
+  const euros = offerFigures({ package: offer({ currency: 'EUR', lines: [line('fixed', 60_000)], stock: { ...shares, amount: 20_000, listed: true, in_total: false, quote: 'shares worth 20,000 US dollars' } }) }, { today: day });
+  assert.deepEqual([euros.stock, euros.stock_terms.value.currency, euros.sure], [null, 'USD', 60_000], 'US dollars in words are no euros either');
   const abroad = (quote) => { const { stock, stock_terms: terms, whole } = offerFigures({ package: offer({ currency: 'USD', lines: [line('fixed', 150_000)], stock: { ...shares, amount: 200_000_000, in_total: false, quote } }) }, { today: day }); return [stock, terms.value.currency, whole]; };
   assert.deepEqual([abroad('RSUs worth KRW 200,000,000'), abroad('RSUs worth KZT 20,000,000'), abroad('RSUs worth ₸20,000,000')], [[null, 'KRW', 150_000], [null, 'KZT', 150_000], [null, '₸', 150_000]], 'a currency I have no names for is not that of the salary');
 });

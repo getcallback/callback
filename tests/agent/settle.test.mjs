@@ -74,6 +74,11 @@ test('before they resign there is one letter, and it never says where they are g
   assert.ok(now.papers.some(({ id }) => id === 'form130') && !now.papers.some(({ id }) => id === 'gratuity'));
 });
 
+test('what the CV says in brackets after the name of the company is not in the letter', () => {
+  const { now, letters } = person({ jobs: [{ ...JOB, company: 'Kitebird Labs (maps for hikers)' }] })();
+  assert.deepEqual([now.company, letters[0].to], ['Kitebird Labs', 'Kitebird Labs']);
+});
+
 test('with no notice to serve there is no job to leave, so nothing speaks of resigning', () => {
   const none = person({ days: 0 })();
   assert.deepEqual([none.stage, none.now, none.letters, none.careful], ['start', null, [], []]);
