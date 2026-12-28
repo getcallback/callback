@@ -100,7 +100,7 @@ const onlyAWish = (sentence) => WISH.test(sentence) && !saysTheyDid(sentence) &&
 
 const CLAUSE = /[;:]\s+|,\s+(?=(?:and|but|so|because|while|where|which|who|I)\b)|\s+(?=(?:and|but|so|because|while)\s+(?:I|you|we|they|the|your|my)\b)/;
 // "You will see that waiting times fell because of my service" does claim something.
-const NOT_THEM = /^\W*(?:(?:and|but|so|because|while|as|if|since|that|where|when)\s+)?(?:I (?:think|know|see|believe) (?:that )?)?(?:you|your|the (?:post|role|job|position))\b(?!.*\b(?:that (?:my|our|(?:I|we) (?!like|love|want|would|enjoy|find|know|recogni[sz]e))|(?:because of|due to|thanks to|through|by) (?:my|our|me)\b))/i;
+const NOT_THEM = /^\W*(?:(?:and|but|so|because|while|as|if|since|that|where|when)\s+)?(?:I (?:think|know|see|believe) (?:that )?)?(?:you|your|the (?:post|role|job|position))\b(?!.*\b(?:that (?:my|our|(?:I|we) (?!like|love|want|would|enjoy|find|know|recogni[sz]e))|(?:because of|due to|thanks to|through|by) (?:my|our|me)\b))|^\W*(?:(?:and|but|so)\s+)?I (?:also |fully )?understand that\b(?!.*\b(?:I|we|my|our|me|us|mine)\b)/i;
 /** The parts of a sentence about them that claim something: not what they wish, and not "You serve 300 schools" beside it. */
 export const partsOf = (sentence) => withoutGaps(sentence).split(CLAUSE).filter((part) => part?.trim() && !onlyAWish(part) && !NOT_THEM.test(part));
 
@@ -413,7 +413,7 @@ export function toCheck(draft, own, given = null) {
   const told = about.flatMap((sentence) => [
     ...[...extractSkills(sentence)].filter((skill) => !skills.has(skill) && !(skill === 'Node.js' && usesNode(own))),
     ...newNames(sentence, all).filter((word) => !I_AM.test(word) && !DAY.test(word) && !extractSkills(word).size),
-    ...(inDigits(sentence).match(/\d[\d,.]*(?:%|\s+\p{L}+)?/gu) ?? []).filter((said) => !sentence.includes(said) && !/^1\b/.test(said) && !numbered.has(plainNumber(numbers(said)[0]))), // "one of" counts nothing
+    ...(inDigits(given === null ? sentence : partsOf(sentence).join(', ')).match(/\d[\d,.]*(?:%|\s+\p{L}+)?/gu) ?? []).filter((said) => !sentence.includes(said) && !/^1\b/.test(said) && !numbered.has(plainNumber(numbers(said)[0]))), // "one of" counts nothing
   ]);
   return [...new Set([
     ...told, ...about.flatMap(sentences).filter((sentence) => yearsUnproven(sentence, own)).map((sentence) => plainPauses(sentence).replace(/[.!?]+$/, '')), ...(String(text).match(CLOCK) ?? []).filter((hour) => !seen.includes(flat(hour))), ...addresses(text, false).filter((site) => !seen.includes(bareLink(site))),

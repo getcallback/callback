@@ -113,8 +113,21 @@ function otherTeam(part, { lines }) {
   return size > 1 && !lines.filter((line) => PEOPLE.test(line)).flatMap((line) => numbers(inDigits(line)).map((n) => size - Number(plainNumber(n)))).some((more) => more === 0 || more === 1) && !/\b(?:like|best|prefer|enjoy|ideal\w*|would|want)\b/i.test(part);
 }
 const ALONE = /\bI (?!(?:\p{L}+ )?(?:learn|taught|stud))[^.;]{0,80}\b(?:alone|by myself|on my own|single-?handed(?:ly)?)\b/iu;
-/** "I wrote it alone", of work that a line of theirs shares with others. */
-const notAlone = (part, { lines }) => ALONE.test(part) && lines.some((line) => PEOPLE.test(line) && sharedWords(part, line));
+const READERS = '(?:people|persons?|students?|pupils?|teachers?|nurses?|graduates?|customers?|users?)';
+/** Who only uses a thing made it with nobody: "600 students installed it", "used by 90 people", "an app for 40 nurses". */
+const ONLY_USE = new RegExp(String.raw`\b${READERS} (?:\p{Ll}+ )?(?:(?:installed|downloaded|opened?|uses?|used|visited|read) (?:it|this|that|the (?:app|site|page|tool|website|service|system))|says? (?:if|when|what|that)|search(?:ed)? for)\b|\b(?:used|opened|installed|downloaded|visited|read) by (?:[\p{L}\d,.+]+ ){0,3}${READERS}\b|\b(?:app|site|page|tool|website|service|system) for (?:[\p{L}\d,.+]+ ){0,3}${READERS}\b|\b(?:shows|tells|lets) (?:\p{Ll}+ )?${READERS}\b|\bso (?:that )?(?:the |\d+ )?${READERS}\b|\b(?:whatsapp|telegram|chat) group\b`, 'giu');
+const BY_ONE = /\b(?:alone|by myself|on my own|single-?handed(?:ly)?)\b/i;
+/** "I wrote it alone", of work that a line of theirs shares with others. A sentence on another project is about that one, and where they say themselves that they made this one alone, only a sentence on it can say otherwise. */
+function notAlone(part, { lines, projects }) {
+  if (!ALONE.test(part)) return false;
+  const namedIn = (text) => projects.filter((name) => nameIn(name).test(text));
+  const mine = namedIn(part);
+  // What comes after "MessMate is a web app." is about MessMate until another one is named.
+  const told = lines.flatMap((line) => { let about = []; return sentences(line).map((said) => { const here = namedIn(said); about = here.length ? here : about; return { line, said, about }; }); });
+  const theirs = mine.length > 0 && mine.every((name) => told.some(({ said, about }) => about.includes(name) && BY_ONE.test(said)));
+  const onThis = (about) => about.some((name) => mine.includes(name));
+  return told.some(({ line, said, about }) => PEOPLE.test(said.replace(ONLY_USE, ' ')) && (onThis(about) || ((!mine.length || (!theirs && !about.length)) && sharedWords(part, line) > 0)));
+}
 
 const LEARNS = /\b(?:beginner|basics?|(?:am|been|still|now|currently|started) learning|learning (?:now|it|at home)|new to|studying)\b|^\W*(?:learning|exploring)\b/i;
 const STILL_NEW = /\b(?:learn\w*|beginner|basics?|study\w*|new to|at home|start(?:ed|ing)|evenings?|weekends?|spare time|side|course|tutorials?|yet|little)\b/i;

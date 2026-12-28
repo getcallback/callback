@@ -14,7 +14,7 @@ import { allKits, openAnswers, readJson, sameQuestion, saveKit } from './kits.mj
 import { asksFigure } from '../web/src/lib/apply/told-once.mjs';
 import { choiceWithoutProof, claimsWithoutProof } from './letter.mjs';
 import { marketRules } from './market.mjs';
-import { forbiddenPhrases, neverSay, privatePay, profileSections, readProfile, underMinimum, voice } from './person.mjs';
+import { forbiddenPhrases, neverSay, privatePay, readProfile, underMinimum, voice } from './person.mjs';
 import { tellable } from './research.mjs';
 import { shape } from './schema.mjs';
 import { letterWithPermit, permitTold, permitWords } from './sponsor.mjs';
@@ -96,9 +96,8 @@ export const swapRewrite = (n, root) => saveKit(n, (kit) => {
 /** What this company already has from them, so it does not get the same letter twice. Another company reads none of it, and a fact well said stays well said. */
 function alreadyUsed(job) {
   const same = allKits().filter((kit) => kit.job_id !== (job.job_id ?? job.id) && kit.letter && sameCompany(kit.company, job.company)).sort((a, b) => b.at.localeCompare(a.at));
-  const reason = profileSections(['Your Exit Narrative']);
   return {
-    letters: [reason, ...same.map((kit) => kit.letter)], answers: [reason, ...same.flatMap(openAnswers).map((a) => a.answer)],
+    letters: same.map((kit) => kit.letter), answers: same.flatMap(openAnswers).map((a) => a.answer),
     text: same.length ? `\n\n<already_used>\n${same.slice(0, 5).map((kit) => `For ${kit.title}:\n${kit.letter}\n${openAnswers(kit).map((a) => `${a.question}\n${a.answer}`).join('\n')}\n`).join('\n')}</already_used>` : '',
   };
 }

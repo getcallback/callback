@@ -34,6 +34,8 @@ const DETERMINER_LEAD_RE = /^(?:the|that|this|these|those|our|your|their|its|his
 // After "a" or "an" a word is a name only inside the phrase: "a Kubernetes cluster" claims Kubernetes. It does not make
 // the clause prose, because "using React and an ASP.NET backend" is a list.
 const ARTICLE_LEAD_RE = /^an?\s+/i;
+// "I worked with both: Java and Go" counts them, and "both Java" is Java.
+const BOTH_LEAD_RE = /^both(?:\s+|$)/i;
 // Endings that are not part of a name: "Elasticsearch's index", "Kubernetes-based". In "GPT-4" and "T-Mobile" the end
 // belongs to the name, and "C-suite" or "X-ray" is no name at all.
 const POSSESSIVE_SUFFIX_RE = /['\u2019]s$/i;
@@ -818,7 +820,7 @@ export function factClaims(text, sourceNormalized = null) {
       const declaredList = kind === 'tool' && DECLARED_TOOL_TRIGGER_RE.test(match[0]);
       const rawValues = kind === 'tool'
         // Later in a list such a word spoils only its own piece, so the names beside it are still checked.
-        ? ((!declaredList && DETERMINER_LEAD_RE.test(rawText)) ? [] : toolFragments(rawText))
+        ? ((!declaredList && DETERMINER_LEAD_RE.test(rawText)) ? [] : toolFragments(rawText).map((piece) => piece.replace(BOTH_LEAD_RE, '')))
         : [match[1] || match[2]];
       const connectorRule = kind === 'tool' && !WORKED_WITH_RE.test(match[0]);
       for (const raw of rawValues) {

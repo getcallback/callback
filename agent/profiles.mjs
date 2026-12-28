@@ -153,7 +153,7 @@ export function profileSites(root = getCallbackRoot()) {
   const profiles = loadProfiles(root);
   if (!profiles) return null;
   const { texts, copied, cv } = profiles;
-  const history = pageText(cv);
+  const history = [cv.candidate.name, pageText(cv)].join('\n');
   const doubts = (words) => toSettle(words.replace(BULLET, ''), { own: history, root });
   const field = (key, name, words, limits = {}, note = null) => {
     const was = copied[key];

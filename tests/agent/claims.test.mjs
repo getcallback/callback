@@ -90,6 +90,40 @@ test('a bigger team, work done alone and a crowd that no line counts are shown',
   shown('freelance', ['I wrote the move to one app by myself.', 'Hundreds of banks use the screens I built.']);
 });
 
+test('who only uses a thing did not make it, and what they say of one project is not about another', () => {
+  as('analyst');
+  const own = '# Aya Lind\n\n## Projects\n\n- **LanternBus** (Side Project) -- An Android app in Kotlin that shows 11 buses on a map. 600 students installed it. I did it alone in the summer\n- **PlatePlan** (Final Year Project) -- A web app in React where 340 students say if they will eat. We were 3 people in the team: I did the React part, my friend Oskar did the database\n- Second place of 64 teams in a contest, for an Android app to find parking, built by a team of 4';
+  const cv = { projects: [{ name: 'LanternBus' }, { name: 'PlatePlan' }] };
+  const doubts = (said, history = own) => toSettle(said, { own: history, given: 'We build pay apps.', cv, root });
+  assert.deepEqual(doubts('I made LanternBus alone, an Android app that shows 11 buses on a map.'), []);
+  assert.deepEqual(doubts('LanternBus, the Android app I made alone in the summer, shows students where their bus is.'), []);
+  for (const said of ['I made PlatePlan alone, a web app in React', 'I made LanternBus and PlatePlan alone', 'I built the React app by myself']) assert.deepEqual(doubts(`${said}.`), [said], said);
+  const helped = own.replace('I did it alone in the summer', 'I built it with two classmates');
+  assert.deepEqual(doubts('I made LanternBus alone.', helped), ['I made LanternBus alone'], 'the 600 students do not hide the two classmates');
+});
+
+test('what the company does, or what it wrote, is no claim about them', () => {
+  as('analyst');
+  const doubts = (said) => toSettle(said, { own: '# Aya Lind\n\n- Built the pay screens in React', given: 'Our engineers talk to two customers a month. The formal letter comes after the budget round.', root });
+  assert.deepEqual(doubts('I would like to hear from the shops, and your engineers talk to two customers a month.'), []);
+  assert.deepEqual(doubts('At my last job I talked to two customers a month.'), ['2 customers']);
+  assert.deepEqual(doubts('I understand that the formal letter has to wait for the budget round.'), []);
+  for (const said of ['I understand that I own the budget round', 'I understand that round, because I ran a budget']) assert.deepEqual(doubts(`${said}.`), [said], said);
+});
+
+test('an answer is compared with what they sent, and their reasons were never sent', async () => {
+  as('analyst');
+  const why = 'I want to build things that a small shop uses on the day it opens its doors, and I want to see the people who use them, so that I know which part of the work was worth the time and which part nobody needed, and then make the next one better';
+  put('modes/_profile.md', `## Your Exit Narrative\n\n${why}.\n`);
+  const kit = { job_id: 'x', company: 'Quillstack', title: 'Engineer', answers: [] };
+  const check = async (answer) => { let wrong; await writeAnswers({ kit, post: 'A small shop uses our app.', questions: [{ question: 'Why us?', options: [] }], ask: async (input) => { const made = { answers: [{ question: 'Why us?', answer, needs_you: false }] }; wrong = input.check(made, 0); return made; } }); return wrong; };
+  assert.equal(await check(`${why}.`), null);
+  put('data/applications/001.json', JSON.stringify({ job_id: 'y', at: '2026-01-02T00:00:00.000Z', company: 'Quillstack', title: 'Analyst', letter: 'Hello.', answers: [{ question: 'Why us?', answer: `${why}.`, options: [] }] }));
+  assert.match(await check(`${why}.`), /already in something else they sent/);
+  rmSync(path.join(root, 'data/applications'), { recursive: true });
+  rmSync(path.join(root, 'modes'), { recursive: true });
+});
+
 test('a tool they are learning is no tool they know', () => {
   refused('teacher', [['I am an expert in Kubernetes.', /learning it/], ['I run Kubernetes in production.', /learning it/]]);
   shown('teacher', ['I have used Kubernetes for our timetable.']);

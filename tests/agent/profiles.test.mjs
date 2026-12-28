@@ -101,6 +101,15 @@ test('a text that takes shared work alone has a doubt beside it, as a letter doe
   assert.deepEqual(['linkedin.Senior AI Engineer, Kitebird Labs', 'wellfound.Senior AI Engineer, Kitebird Labs', 'github.readme'].map((key) => field(key).doubts.map(({ claim }) => claim)), [['Ran the on-call rota'], [], ['Ran the on-call rota']]);
 });
 
+test('their own name is no unknown name, and another one is', async () => {
+  put('data/cv-approved.json', cvWith());
+  await write({ readme: 'I am Tara Quill.' });
+  assert.deepEqual(field('github.readme').doubts, []);
+  put('data/cv-approved.json', cvWith({ projects: [] }));
+  await write({ readme: 'I am Tara Quill, and I worked with Brindle.' });
+  assert.deepEqual(field('github.readme').doubts, ['Brindle']);
+});
+
 test('a new graduate without a job gets the texts from their projects, and an empty CV gets none', async () => {
   put('data/cv-approved.json', cvWith({ experience: [] }));
   await write({ jobs: [], about: 'I build things that check quotes.' });
