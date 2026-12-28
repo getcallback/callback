@@ -6,7 +6,8 @@ import { readJsonObject } from "@/lib/json-body";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-type TestModule = Record<"sentTest" | "unsentTest" | "declineTest" | "takeTest", (n: string, root: string) => unknown>;
+type Change = (n: string, root: string) => unknown;
+type TestModule = { sentTest: Change; unsentTest: Change; declineTest: Change; takeTest: Change };
 type Params = { params: Promise<{ n: string }> };
 
 async function change(what: keyof TestModule, params: Params["params"]) {
