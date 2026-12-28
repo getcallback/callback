@@ -449,6 +449,27 @@ test("every screen works in light, in dark and on a phone", { skip: liveServerSk
     await page.close();
   });
 
+  await t.test("a page is not read again after a save that failed", async () => {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    await page.goto(new URL("/applications/5", url).href, { waitUntil: "networkidle" });
+    await page.getByRole("button", { name: "Tell me what is wrong" }).click();
+    await page.getByRole("button", { name: "The pay is wrong" }).click();
+    const undo = page.getByRole("button", { name: "Undo", exact: true });
+    await undo.waitFor();
+    await page.waitForLoadState("networkidle");
+    await page.route("**/api/corrections", (route) => route.fulfill({ status: 500, json: {} }));
+    let read = 0;
+    page.on("request", (request) => { if (/\/applications\/5\?_rsc=/.test(request.url()) && !request.headers()["next-router-prefetch"]) read += 1; });
+    await undo.click();
+    await page.getByText("That did not save. Try again.").waitFor();
+    await page.waitForTimeout(500);
+    assert.equal(read, 0);
+    await page.unrouteAll({ behavior: "wait" });
+    await undo.click();
+    await undo.waitFor({ state: "detached" });
+    await page.close();
+  });
+
   await t.test("on a phone Back in the same moment as the tap still shows the list", async () => {
     const phone = await browser.newPage({ viewport: { width: 375, height: 812 }, hasTouch: true });
     for (const list of ["/jobs", "/companies?list=all", "/interviews"]) {

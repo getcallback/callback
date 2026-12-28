@@ -16,7 +16,7 @@ import type { Known } from "@/lib/you/types";
 import { whereToWrite } from "@/lib/apply/where-to-write.mjs";
 import { doubtsOnce, pasteAt, pasteName, stillNew, unnamed, WORTH_APPLYING } from "@/lib/applications.mjs";
 import { STATUSES, statusName } from "@/lib/statuses.mjs";
-import { STOPPED, whyNotSaved } from "@/lib/stopped";
+import { whyNotSaved } from "@/lib/stopped";
 import { whenBack } from "@/lib/when-back.mjs";
 import { Band, Busy, today } from "./band";
 import { BeforePart } from "./before-part";
@@ -129,8 +129,9 @@ export function ApplicationScreen({ application, kit, past, connected, people, c
   const unsay = async () => {
     const wrong = await takeBack(right!.id);
     setProblem(wrong);
-    if (!wrong) setRight(null);
-    if (wrong !== STOPPED) router.refresh();
+    if (wrong) return;
+    setRight(null);
+    router.refresh();
   };
 
   const { unanswered } = application;
