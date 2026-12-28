@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { bestToRead, checkRead, choose, describes, fetchPost, firstPosted, leftFor, oneEach, openPost, oraclePost, placesAbroad, readerPrompt, readPost, saysClosed, waitingJobs, worthAnotherTry, sortTitles } from '../../agent/read-jobs.mjs';
+import { bestToRead, checkRead, choose, describes, fetchPost, firstPosted, leftFor, oneEach, openPost, oraclePost, placesAbroad, readerPrompt, readPost, saysClosed, trackedJobs, waitingJobs, worthAnotherTry, sortTitles } from '../../agent/read-jobs.mjs';
 import { fitScore, fitWords, mostAgainst, scoreChange, scoreWords } from '../../agent/score.mjs';
 import { closingWords, pastClosing } from '../../agent/trust.mjs';
 
@@ -111,6 +111,17 @@ test('a look reads the best titles of all that wait, never the first on the list
   assert.match(asked[0], /^90\. ML Engineer/m, 'every title is weighed');
   assert.equal((await bestToRead({ tracked, waiting: waiting.slice(0, 39) }, 40, { ask })).length, 40);
   assert.equal(asked.length, 1, 'and few enough need no choosing');
+});
+
+test('jobs already in the tracker leave half of a look for new ones, and one that has ended takes no place', async () => {
+  const rows = (many, status) => Array.from({ length: many }, (_, i) => ({ url: `https://b.example/${status}/${i}`, company: status, role: 'ML Engineer', status }));
+  const tracked = trackedJobs([...['Rejected', 'Discarded', 'SKIP', 'Hired'].flatMap((status) => rows(20, status)), ...rows(45, 'Evaluated')]);
+  assert.deepEqual([tracked.length, tracked[0].company], [45, 'Evaluated']);
+  const waiting = Array.from({ length: 90 }, (_, i) => ({ url: `https://a.example/${i}`, company: `New ${i}`, title: 'ML Engineer', posted: null }));
+  const ask = async ({ schema }) => ({ best: Array.from({ length: schema.properties.best.maxItems }, (_, i) => i + 1) });
+  const fresh = async (left) => (await bestToRead({ tracked, waiting: waiting.slice(0, left) }, 40, { ask })).filter(({ company }) => company.startsWith('New')).length;
+  assert.deepEqual([await fresh(90), await fresh(5), await fresh(0)], [20, 5, 0]);
+  assert.equal((await bestToRead({ tracked, waiting: [] }, 40, { ask })).length, 40, 'all of it when nothing new waits');
 });
 
 test('the first pick hears their hard rules, so no place goes to a job the next step would drop', async (t) => {
