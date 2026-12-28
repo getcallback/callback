@@ -3,8 +3,8 @@ export type RoundId = "full" | "recruiter" | "recorded" | "test" | "dsa" | "codi
 export type Round = { id: RoundId; name: string; minutes: number; questions: number; about: string; listens: string[]; code?: boolean; tested?: boolean; starts?: boolean; language?: string; languages?: string[]; turned_down?: TurnedDown[] };
 /** Why someone else was turned down: one person's account, `by` whom and where. */
 type TurnedDown = { why: string; company: string | null; by: string; url: string };
-/** The question from a real interview that a question is, or is `built` on. */
-export type Reported = { question: string; company: string | null; source: string; url: string; built: boolean };
+/** What a question comes from, and the page that says so: what people said of interviews at this company, or, with a `source`, a question that somebody was asked, which it is or is `built` on. */
+export type Reported = { question: string; url: string; company?: string | null; source?: string; built?: boolean };
 /** A round this job is likely to hold: where I learned it, in whose words, and the day they had the real one. */
 export type LikelyRound = Round & { from: "you" | "post" | "reports" | "study" | "typical"; said: string | null; link: string | null; held: string | null };
 /** `start` is the one they need most. */

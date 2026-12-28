@@ -6,7 +6,7 @@ import { lstatSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSyn
 import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { withHttpCache, httpCacheStats } from '../../engine/providers/_http-cache.mjs';
+import { cachedText, withHttpCache, httpCacheStats } from '../../engine/providers/_http-cache.mjs';
 
 test('withHttpCache refuses symlinks on prune/read/write and rejects negative storedAt entries', async (t) => {
   const cacheDir = mkdtempSync(join(tmpdir(), 'co-http-cache-sec-'));
@@ -66,4 +66,17 @@ test('withHttpCache refuses symlinks on prune/read/write and rejects negative st
     assert.equal(res, 'valid-body');
     assert.equal(fetched, 1);
   });
+});
+
+test('a saved answer is packed, and one from before that is still read', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'co-http-cache-packed-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const keyOf = (url) => createHash('sha256').update(`GET\n${url}\n\n\n`).digest('hex');
+  const [old, fresh] = ['https://boards-api.greenhouse.io/v1/boards/old/jobs', 'https://boards-api.greenhouse.io/v1/boards/fresh/jobs'];
+  writeFileSync(join(dir, keyOf(old)), JSON.stringify({ storedAt: 400, body: 'from before', etag: null }));
+  const read = (url) => withHttpCache({ dir, ttlMs: 60_000, now: () => 500 }, () => cachedText(url, {}, async () => ({ body: 'José '.repeat(2000), etag: null })));
+  assert.equal(await read(old), 'from before');
+  assert.equal(await read(fresh), await read(fresh));
+  assert.equal(await read(fresh), 'José '.repeat(2000));
+  assert.ok(readFileSync(join(dir, keyOf(fresh))).length < 1000);
 });

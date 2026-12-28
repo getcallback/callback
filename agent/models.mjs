@@ -22,6 +22,7 @@ const TASKS = Object.freeze({
   first_answer: { model: MODELS.sonnet, effort: 'low', timeoutMs: 60_000 },
   first_pick: { model: MODELS.sonnet, effort: 'low', timeoutMs: 120_000 },
   first_meeting: { model: MODELS.opus, effort: 'medium', timeoutMs: 300_000 },
+  read_alert: { model: MODELS.sonnet, effort: 'low', timeoutMs: 180_000 },
   read_job: { model: MODELS.sonnet, effort: 'medium', timeoutMs: 180_000 },
   research: { model: MODELS.sonnet, effort: 'medium', timeoutMs: 600_000, web: true },
   evaluate: { model: MODELS.opus, effort: 'medium', timeoutMs: 1_200_000 },

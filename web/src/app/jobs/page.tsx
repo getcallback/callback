@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { readRows } from "@/app/api/jobs/load";
-import { lastLook, placeFilters, readJobs, readSigned, wherePerson } from "@/lib/agent/server";
+import { agent, lastLook, placeFilters, readJobs, readSigned, wherePerson } from "@/lib/agent/server";
+import { callbackRoot } from "@/lib/callback";
 import { readUser } from "@/lib/you/server";
 import { startOf } from "@/components/job-list/job-row";
 import { JobsScreen } from "@/components/job-list/jobs-screen";
@@ -17,9 +18,9 @@ export const dynamic = "force-dynamic";
 
 export default async function JobsPage({ searchParams }: Props) {
   if (readUser() === null) redirect("/start");
-  const [rows, cities, { country }, looked, signed, { job, view }] = await Promise.all([readRows(), placeFilters(), wherePerson(), lastLook(), readSigned(), searchParams]);
+  const [rows, cities, { country }, looked, signed, { loadAlerts }, { job, view }] = await Promise.all([readRows(), placeFilters(), wherePerson(), lastLook(), readSigned(), agent<{ loadAlerts(root: string): unknown[] }>("alert"), searchParams]);
   // One they applied to is among their applications.
   const applied = rows.find((row) => row.view === "applied" && row.ids.includes(job ?? ""))?.application;
   if (applied || (view === "applied" && !job)) redirect(applied ? `/applications/${applied}` : "/applications");
-  return <JobsScreen cities={cities} country={country} start={startOf(rows, job)} looked={looked} signed={signed} />;
+  return <JobsScreen cities={cities} country={country} start={startOf(rows, job)} looked={looked} signed={signed} alerts={loadAlerts(callbackRoot()).length > 0} />;
 }
