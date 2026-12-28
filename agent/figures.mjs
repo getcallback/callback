@@ -44,6 +44,10 @@ const spelled = (text) => inDigits(unlinked(text).replaceAll('**', '').replace(/
   .replace(/(\d)(?=(?:[-–]| to )\d[\d.,]*\s?%)/g, '$1%').replace(/\b(\d+) ?h(?:ours?|rs?)? (?:and )?(\d+) ?m(?:in(?:ute)?s?)?\b/gi, (_, hours, minutes) => `${hours * 60 + Number(minutes)} minutes`);
 
 const TIME = '(?:ms|milliseconds?|s|secs?|seconds?|mins?|minutes?|h|hrs?|hours?|days?|weeks?|months?|quarters?|years?|yrs?)';
+/** "9 seconds to load before and 2 after" and "so they wait 2 minutes and not 2 days" are a before and an after, and read as "from 9 seconds to load to 2" and "from 2 days to 2 minutes". "9 orders before noon and 2 after lunch" is none. */
+export const asChange = (text) => text
+  .replace(/(?<![\d.,]|\b(?:from|to|of) )(\d[\d.,]*[^\n.,;:\d]{0,40}?),? before(?: (?:that|this|it))?(?:,? (?:and|but)|[,;])(?: (?:only|just|now))? (\d[\d.,]*(?: ?(?!after\b)[\p{L}%]+){0,3}),? (?:after(?=\s*(?:[.,;:)]|$)|(?: (?:that|this|it|I|we)\b))|afterwards\b)/giu, 'from $1 to $2')
+  .replace(new RegExp(`(\\b(?:so|now|which means)\\b[^\\n.;:\\d]{0,60}?)(\\d[\\d.,]*\\s?${TIME}\\b),? (?:(?:and |but )?not|rather than|instead of) (\\d[\\d.,]*\\s?${TIME}\\b)`, 'giu'), '$1from $3 to $2');
 const END = '(?![\\p{L}\\p{N}])';
 const TOKEN = new RegExp([
   `(?<sign>(?:[A-Z]{0,2}[$€£₹¥]|\\b(?:USD|EUR|GBP|INR|CHF|SGD|AUD|CAD|AED|[Rr]s\\.?)(?!\\p{L}))\\s?)?(?<n>${NUMBER})(?<scale>[kKmMbBlL]${END}|\\s?(?:[KM]|[mb]n|Bn|[Cc]r|[Tt]housand|[Mm]illion|[Bb]illion|[Ll]akhs?|[Cc]rores?)${END})?`
@@ -65,7 +69,7 @@ const says = (word) => word.length > 2 && !LINK.test(word) && !CARRIES.has(word)
  * `kind`: what the figure can be compared with. `role`: "by", "from" or "to". `which`: a number that only names something, such as a year, "S3" or "Java 17".
  */
 export function read(text) {
-  const all = spelled(text);
+  const all = asChange(spelled(text));
   const tokens = [...all.matchAll(TOKEN)];
   const [figures, words, periods] = [[], new Map(), new Set()];
   let at = 0;
@@ -105,7 +109,7 @@ export function read(text) {
     figures.push({
       said: token[0].trim(), n: plainNumber(n), kind, at, nouns, words: Boolean(mark), many: mark === '≳', bound: mark === '≳' ? 'least' : plus ? 'least' : bound ?? (mark ? 'part' : null),
       size: (scale ? scaleOf(scale.trim().toLowerCase()) ?? 1 : 1) * (time ? secondsIn(time.toLowerCase()) : bytes ? 1000 ** ' KMGTP'.indexOf(bytes) : 1), value: kind === '%' && !share ? value * 100 : value,
-      currency: kind === 'money' ? moneyIn(token[0])[0]?.currency : null, years: /^y/i.test(time ?? ''), across: kind === 'count' && /\bover$/i.test(front), alone: loose && !nouns.length, scaled: Boolean(scale), joined: /^-\p{L}/u.test(tail) && !time,
+      currency: kind === 'money' ? moneyIn(token[0])[0]?.currency : null, years: /^y/i.test(time ?? ''), lasted: lead.match(/\b(for|in|over)(?: (?:about|around|over|nearly|almost|more than|the (?:last|past)))?\s+$/i)?.[1].toLowerCase(), who: /^y/i.test(time ?? '') ? rest.match(/.*\b(?:who|which|that|where)\b([^.;:]*)$/is)?.[1] : null, across: kind === 'count' && /\bover$/i.test(front), alone: loose && !nouns.length, scaled: Boolean(scale), joined: /^-\p{L}/u.test(tail) && !time,
       per: tail.match(/^(?:\s+[\p{L}-]+){0,4}?\s*(?:\b(?:per|an?|each|every)\s+|\/\s?)(second|sec|s|minute|min|hour|day|week|month|quarter|year)\b/iu)?.[1].toLowerCase().replace(/^(?:s|sec|min)$/, (short) => (short === 'min' ? 'minute' : 'second')) ?? null,
       role: /^(?:\s+[\p{L}-]+){0,3}\s*(?:->|→)/u.test(tail) || /\b(?:from|(?:was|were)(?: taking| at)?|against|versus|vs\.?|instead of)$|\b(?:before (?:this|that|it)|earlier)\b[^.,;]{0,30}$/i.test(rest) || /^[^.;\d]{0,30}\bnow\b/i.test(tail) ? 'from' : /(?:\b(?:to|now(?: (?:it )?(?:is|takes?|at))?)|->|→)$|\bafter (?:this|that|it)\b[^.,;]{0,20}$/i.test(rest) ? 'to'
         : /\b(?:by|down|up)$/i.test(rest) || new RegExp(`^\\s*(?:${CHANGE}|down|up|${MOVE})\\b`, 'i').test(tail) ? 'by' : null,
@@ -131,13 +135,20 @@ export function read(text) {
   return { figures, words, periods };
 }
 
+const MONTHS = 'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(' ');
+/** "Measured over October and November" gives two months, and "from March to August 2024" six. */
+const withLength = (line) => line.replace(new RegExp(`\\b(${MONTHS.join('|')})[a-z]*\\.?( \\d{4})? (and|to|until|[-–]) (${MONTHS.join('|')})[a-z]*\\.?( \\d{4})?(?!\\w)`, 'g'), (all, first, year, link, last, end) => {
+  const months = MONTHS.indexOf(last) - MONTHS.indexOf(first) + 1;
+  return months < 2 || (link === 'and' && months > 2) || (year && year !== end) ? all : `${all} ${months} months`;
+});
+
 /** The history, each line with its figures and the words of the heading it stands under. `answer`: they said it to me, and the question it belongs to is not there. @param {string[]} lines */
 function readHistory(lines) {
   let head = [];
   const abroad = new Set(foreignLines(lines));
   return lines.map((line) => {
     const foreign = abroad.has(line);
-    const one = { ...read(foreign ? digitsOnly(line) : line), line: line.replace(/^[-*]\s+/, ''), foreign };
+    const one = { ...read(foreign ? digitsOnly(line) : withLength(line)), line: line.replace(/^[-*]\s+/, ''), foreign };
     const heading = /^#{1,6} |^\*\*[^*]+\*\*$/.test(line);
     if (heading) head = [...one.words.keys()];
     return { ...one, has: new Set([...one.words.keys(), ...head]), answer: /(?:^\W*|: )".*"$/.test(line) };
@@ -165,6 +176,8 @@ function holds(said, own) {
   if (said.bound === 'nearly') return own.value < said.value && own.value >= said.value * (said.words ? 0.9 : 0.95);
   return said.bound === 'about' && near(said.value, own.value, 0.07);
 }
+/** "Raised the marks in 4 years" says how long a change took, and "taught for 9 years" how long the work was. */
+const CHANGED = new Set(['in', 'over']);
 const unlike = (one, other) => one.role && other.role && one.role !== other.role;
 const fits = (said, own) => !unlike(said, own) && !(said.per && own.per && said.per !== own.per);
 const shares = (one, other) => one.nouns.filter((noun) => other.nouns.includes(noun)).length;
@@ -180,7 +193,7 @@ function proofs(line, own) {
   const far = (all, one) => (places) => Math.min(...(all.get(places) ?? [Infinity]).map((at) => Math.abs(at - one.at)));
   // "Two-factor login" names a kind of login. "A three-person team" is a figure, because their history counts such a team.
   // "In one year" is "in a year", and the 17 of "from Angular 9 to 17" is a version when it is one there.
-  const names = (one) => one.which || (one.alone && one.kind === 'count' && !one.pair && own.some((part) => part.figures.some((other) => other.which && other.said === one.said))) || (one.joined && !own.some((part) => part.figures.some((other) => !other.which && shares(one, other)))) || (one.kind === 'count' && one.value < 2)
+  const names = (one) => one.which || (one.alone && one.kind === 'count' && !one.pair && own.some((part) => part.figures.some((other) => other.which && other.said === one.said))) || (one.joined && !own.some((part) => part.figures.some((other) => !other.which && shares(one, other)))) || (one.kind === 'count' && one.value < 2 && !one.pair)
     || (one.kind === 'time' && one.n === '1' && one.size > 3600 && !one.role && !line.includes(one.said));
   return { named: figures.filter(names), counted: figures.filter((one) => !names(one)).map(prove) };
 
@@ -203,7 +216,7 @@ function proofs(line, own) {
     const top = right.filter(({ part }) => weight(part) === best);
     const elsewhere = told ? { said, why: 'unsure', by: told.one } : { said, why: 'elsewhere', from: top[0].part.line };
     const nouns = Math.max(...right.map(({ one }) => shares(said, one)));
-    const rivals = others.filter(({ one }) => said.kind !== 'count' || shares(said, one) > 0 || (!said.nouns.length && !one.nouns.length));
+    const rivals = others.filter(({ one }) => !(said.years && said.lasted === 'for' && (!one.years || CHANGED.has(one.lasted))) && (said.kind !== 'count' || shares(said, one) > 0 || (!said.nouns.length && !one.nouns.length)));
     const meant = (part, by) => !right.some((one) => one.part === part) && weight(part) > best * by;
     if (rivals.some(({ part }) => meant(part, 1.2))) return elsewhere;
     // "5 years of experience" is said of all their work. Whether it was all in what the line names is theirs to say.
@@ -217,7 +230,9 @@ function proofs(line, own) {
     if (when.length && !when.some((period) => first.part.periods.has(period))) return elsewhere;
     // "40 nurses" where they have "40 screens for nurses" is the same thing in another word, or another thing. And a line that says more of a second
     // thing they did than of the one with the figure joins two true lines, or mixes them up. Only they know.
-    const open = (said.kind === 'count' && !nouns && said.nouns.length && first.one.nouns.length) || own.some((part) => meant(part, 2));
+    // In "web developer who taught physics for 9 years" the years are those of the teacher.
+    const [did, mine] = [first.one.who ?? '', line].map((text) => new Set(flat(text).match(/\p{L}[\p{L}\p{N}+#]*/gu)?.filter((word) => !LINK.test(word) && !CARRIES.has(word)).map(start)));
+    const open = (said.lasted === 'for' && CHANGED.has(first.one.lasted)) || (did.size && ![...did].some((word) => mine.has(word))) || (said.kind === 'count' && !nouns && said.nouns.length && first.one.nouns.length) || own.some((part) => meant(part, 2));
     return { said, by: first.one, ...(open && { why: 'unsure' }) };
   }
 }

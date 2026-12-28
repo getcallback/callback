@@ -4,6 +4,11 @@ const WARD = '- Ran the triage desk of a 24-bed emergency ward in Leeds, about 9
 const DEPLOYS = '- Moved 38 services to Kubernetes 1.27 in 5 months\n- Brought deploy time down from 45 minutes to 6, and deploys went from 2 a week to 15 a day';
 const CHURN = '- Built the churn model in Python 3.11 that scores 2.3 million subscribers every night, AUC 0.84\n- Its list of 5,000 customers a week lifted retention by 8%\n- Dashboard used by 60 managers\n- Cleaned 14 years of sales data\n- Weekly report that took 3 days now takes 20 minutes';
 const METER = '- Reduced power draw of a glucose meter from 18 mA to 4 mA, so battery life went from 5 days to 21\n- Cut boot time by 70%\n- 96% unit test coverage\n- Found and fixed 34 defects before certification';
+const FERRY = '- Worked on the tickets of a ferry line: in 2019 I rewrote the page where people search for a sailing. It took 9 seconds to load before and 2 after\n- Made a screen for the ticket offices that opens in 4 seconds';
+const FOLDERS = '- Moved 60 lists of a vet clinic from paper to a database, so nurses wait 2 minutes and not 2 days\n- Cleaned 4 years of addresses';
+const STOPS = '- Added contract tests between 5 depots, which cut lost parcels from 4 a month to 1';
+const TEACHER = '- Junior web developer who taught chemistry for 9 years\n### Hill School\n**Chemistry Teacher**\n- Raised the share of pupils with top marks from 48% to 67% in 4 years\n- Taught 150 pupils a year';
+const BOT = '- Built the claims bot of an insurer: 87% of claims go through alone, measured over October and November 2026 on all claims';
 const MEALS = '- Built the database of the meal app, used by 420 students\n- At first two students could mark the same meal twice, and a unique constraint stopped it';
 
 /** A careful recruiter who knows the history would call each of these lines true. */
@@ -85,6 +90,18 @@ export const TRUE = [
   ['- p95 latency of the fare search 800 ms -> 200 ms', 'Cut p95 latency of the fare search from 800 ms to 200 ms'],
   ['- Ran payroll for 300 drivers since March 2021', 'Since March 2021, ran payroll for 300 drivers'],
   ['### Search for a recipe site\n\n- 40% faster than the old one\n- Used by 90 cooks', 'Search for a recipe site, 40% faster than the old one'],
+  // A before and an after that their own line does not write as "from" and "to"
+  [FERRY, 'Cut the load time of the sailing search page from 9 seconds to 2 in 2019 by rewriting the page'],
+  [FERRY, 'Cut the load time of the sailing search page from 9 seconds to 2 seconds.'],
+  [FOLDERS, 'Cut the wait of nurses for the lists from 2 days to 2 minutes by moving 60 lists from paper to a database'],
+  [FOLDERS, 'Cut the wait of nurses for 60 lists from 2 days to 2 minutes by moving them from paper to a database'],
+  ['- The nightly import of stamps took 40 minutes before, 6 minutes after I moved it to a queue', 'Cut the nightly import of stamps from 40 minutes to 6 by moving it to a queue'],
+  ['- Rebuilt the stock page of a florist, so clerks wait 3 seconds rather than 40 seconds', 'Cut the wait of clerks for the stock page of a florist from 40 seconds to 3'],
+  ['- Added alarms to the pump line. We had 12 stops a week before and 1 after', 'Took stops of the pump line from 12 a week to 1 by adding alarms'],
+  [STOPS, 'Cut lost parcels from 4 a month to 1 by adding contract tests between 5 depots'],
+  // How long something was, from the dates or from another line of the same work
+  [TEACHER, 'Chemistry teacher for 9 years, with 150 pupils a year'],
+  [BOT, 'Built the claims bot of an insurer that lets 87% of claims go through alone, measured on all claims over two months'],
   // Numbers that are part of a name
   ['- Moved 40 services to Python 3.11 and S3', 'Moved 40 services to Python 3.11 and S3'],
   ['- Kept the 24/7 alarm line of 6 hospitals up, with Llama 3 for the notes', 'Kept the 24/7 alarm line of 6 hospitals up, with Llama 3 for the notes'],
@@ -153,6 +170,20 @@ export const UNTRUE = [
   ['- Saved $40,000 a year for customers of a phone shop', 'Saved 40,000 customers of a phone shop a year of waiting'],
   ['- Answered 40% of tickets with a bot in 12 languages', 'Answered 12% of tickets with a bot in 40 languages'],
   ['- Cut the month-end close from 47 minutes to 6 minutes\n- The nightly backup of the ledger runs in Go', 'Cut the nightly backup of the ledger from 47 minutes to 6 minutes'],
+  // A before and an after of theirs, turned round, in another unit, on another thing or with another end
+  [FERRY, 'Cut the load time of the sailing search page from 9 seconds to 1 in 2019'],
+  [FERRY, 'Cut the load time of the sailing search page from 9 minutes to 2 in 2019'],
+  [FERRY, 'Took the load time of the sailing search page from 2 seconds to 9 in 2019'],
+  [FERRY, 'Cut the load time of the screen for the ticket offices from 9 seconds to 2'],
+  [FOLDERS, 'Cut the wait of nurses for the lists from 2 weeks to 2 minutes by moving 60 lists from paper to a database'],
+  [FOLDERS, 'Took the wait of nurses for the lists from 2 minutes to 2 days by moving 60 lists from paper to a database'],
+  [FOLDERS, 'Cut the cleaning of addresses from 2 days to 2 minutes'],
+  [STOPS.replace('to 1', 'to 3'), 'Cut lost parcels from 4 a month to 1 by adding contract tests between 5 depots'],
+  [STOPS, 'Cut lost parcels from 5 a month to 1 by adding contract tests between 4 depots'],
+  [TEACHER, 'Raised the share of pupils with top marks from 48% to 67% in 9 years'],
+  [TEACHER, 'Ran the sale of tickets for 9 years'],
+  [BOT, 'Built the claims bot of an insurer that lets 87% of claims go through alone, measured on all claims over five months'],
+  [BOT.replace('October and November', 'March and November'), 'Built the claims bot of an insurer that lets 87% of claims go through alone, measured on all claims over nine months'],
   // A number from a date or a name
   ['- Moved the scans of the hospital to S3', 'Moved the scans of 3 hospitals to S3'],
   ['- Trained Llama 3 on the notes of a clinic', 'Trained 3 models on the notes of a clinic'],

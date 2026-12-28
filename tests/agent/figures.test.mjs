@@ -35,6 +35,24 @@ test('a figure that is bigger than theirs, or belongs to something else, never r
   assert.deepEqual(UNTRUE.filter(([history, line]) => !wrongFigures([line], history).wrong).map(([, line]) => line), [], 'the figure is the reason');
 });
 
+test('two figures side by side are no before and after, and a change that went the other way or had help is refused', () => {
+  const page = '- Worked on the tickets of a ferry line: the search page took 9 seconds to load before and 2 after.';
+  const lies = [
+    ['- The night rota covers 2 days and not 5 days a week', 'Cut the night rota from 5 days a week to 2 days'],
+    ['- Took 9 phone orders at the shop desk before noon and 2 after lunch', 'Cut phone orders at the shop desk from 9 to 2'],
+    ['- Moved 60 lists of a vet clinic to a database, so nurses wait 2 minutes and not 2 days', 'Raised the wait of nurses for 60 lists of a vet clinic from 2 days to 2 minutes'],
+    [`${page} I wrote the manual`, 'Cut the load time of the search page of a ferry line from 9 seconds to 2'],
+    [`${page.replace(':', ' with an agency:')} I wrote the search page`, 'Cut the load time of the search page of a ferry line from 9 seconds to 2'],
+  ];
+  assert.deepEqual(lies.filter(([history, line]) => !refused(history, line)).map(([, line]) => line), []);
+  assert.equal(refused(`${page} I wrote the search page`, 'Cut the load time of the search page of a ferry line from 9 seconds to 2'), null);
+});
+
+test('years of one work are not years of another in the same line', () => {
+  const own = '- Junior web developer who taught chemistry for 9 years\n### Hill School\n**Chemistry Teacher**\n- Raised the marks of the lab class in 4 years';
+  assert.deepEqual(['Taught chemistry for 9 years', 'Web developer for 9 years', 'Chemistry teacher for 4 years'].map((line) => wrongFigures([line], own).unsure.length), [0, 1, 1]);
+});
+
 test('what is wrong with a figure is said with the line it belongs to', () => {
   const own = '- Failover time in the yearly exercise 47 minutes -> 6 minutes\n- The month-end close runs every night\n- Merged 3,100 duplicate records';
   assert.match(wrongFigures(['Cut the month-end close from 47 minutes to 6 minutes'], own).wrong, /puts 47 minutes on something else than their history does: “Failover time/);

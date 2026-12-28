@@ -17,7 +17,7 @@ import { askClaude } from './claude.mjs';
 import { onPage, plainSkills, RANK, titlesIn, unheldDegree } from './claims.mjs';
 import { whoHires } from './companies.mjs';
 import { run, slug, today } from './evaluate.mjs';
-import { MOVES, scaleOf, secondsIn, stillInvented, wrongFigures } from './figures.mjs';
+import { asChange, MOVES, scaleOf, secondsIn, stillInvented, wrongFigures } from './figures.mjs';
 import { fullWords } from './full-words.mjs';
 import { ownSummary, sectionOrder, withDates, yearsOn } from './grow.mjs';
 import { candidateOwnWords, voiceIssues, voiceTellMessage } from '../engine/cv-voice.mjs';
@@ -370,7 +370,7 @@ export const countedThere = (claim, lines) => {
 
 /** "S$", "US$" and "Rs" are money as "$" is. */
 const MONEY = String.raw`(?:(?:[a-z]{1,3})?[$€£₹]|rs\.? ?)?`;
-const FROM_TO = new RegExp(String.raw`\bfrom (?:\p{L}+ ){0,2}?${MONEY}(\d[\d.]*)\s?(%|\p{L}+)?[^.;]{0,60}? to (?:\p{L}+ ){0,2}?${MONEY}(\d[\d.]*)\s?(%|\p{L}+)?`, 'iu');
+const FROM_TO = new RegExp(String.raw`\bfrom (?:\p{L}+ ){0,2}?${MONEY}(\d(?:[\d.]*\d)?)\s?(%|\p{L}+)?[^.;]{0,60}? to (?:\p{L}+ ){0,2}?${MONEY}(\d(?:[\d.]*\d)?)\s?(%|\p{L}+)?`, 'iu');
 const TIMES = { one: 1, once: 1, two: 2, twice: 2, three: 3 };
 const OFTEN = String.raw`(?:about |around )?(\d[\d.]*|${Object.keys(TIMES).join('|')})(?: \p{L}+){0,3}? (?:per|an?|each|every) (hour|day|week|month|quarter|year)\b`;
 /** "From one release per quarter to one per week" went up, though both numbers are one. Null when their line does not say the same. */
@@ -389,7 +389,8 @@ const DOWN = /down|lower|fewer|less/;
 const NOT_ALONE = new RegExp(String.raw`\b(?:involved|participated|helped|assisted|supported|contributed|worked (?:on|with)|under|guidance|we|our|(?<!(?<!\bwith )\b(?:every|each|all|\d+) (?:\p{L}+ )?)teams?|together|joint(?:ly)?|${CO_WORK}|vendors?|agenc(?:y|ies)|contractors?|outsourced)\b`, 'iu');
 
 /** Which way the figures of `line` went: 1, -1, or null when `from`, a line of their history, does not give them as a before and an after. */
-function direction(line, from) {
+function direction(line, own) {
+  const from = asChange(own);
   const often = oftener(line, from);
   if (often) return often;
   const [, before, unit, after, unitAfter] = line.match(FROM_TO) ?? [];
@@ -400,12 +401,12 @@ function direction(line, from) {
   }
   const at = (n) => from.search(new RegExp(`(?<![\\d.])${n.replaceAll('.', '\\.')}(?![.\\d]*\\d)`));
   const [first, second] = [at(before), at(after)];
-  if (first < 0 || second < 0 || first === second) return null;
+  if (first < 0 || second < 0) return null;
   const between = from.slice(Math.min(first, second), Math.max(first, second));
   // "4 minutes against 50 by hand" and "87% (was 0)" give what it was second. "91% against 84% for the older tool" is another tool, and no before.
   const turned = !/;|\.\s/.test(between) && (/\b(?:instead of|down from|up from)\b|\b(?:was|previously):? $/.test(between) || (/\b(?:against|versus|vs)\b/.test(between) && /^\S+(?: \p{L}+)? (?:by hand|manually|before|earlier|previously)\b/u.test(from.slice(first))));
-  const asSaid = [...from.matchAll(new RegExp(FROM_TO, 'giu'))].some((said) => said[1] === before && said[3] === after);
-  if (!asSaid && (second < first ? !turned : !/->|→|\b(?:now|after)\b/.test(between))) return null;
+  const asSaid = [...from.matchAll(new RegExp(FROM_TO, 'giu'))].some((said) => said[1] === before && said[3] === after && [[said[2], unit], [said[4], unitAfter]].every((units) => new Set(units.map(secondsIn).filter(Boolean)).size < 2));
+  if (!asSaid && (first === second || (second < first ? !turned : !/->|→|\b(?:now|after)\b/.test(between)))) return null;
   // "From 1.1 million to 40,000" names the scale once, and "from 2 to 5 million" means it for both.
   const scaled = [unit, unitAfter].map(scaleOf);
   const units = scaled.some(Boolean) ? [unit, unitAfter] : [unit ?? unitAfter, unitAfter ?? unit];
@@ -428,7 +429,9 @@ export function unprovenVerbs({ line = '', sourceLine = '', added = [] }, own) {
   // A line that still says with whom keeps the credit where it was.
   // "Designed the service that compares our ledger" shares nothing, and "by designing the service" still says what they did.
   const sameVerb = inHistory(from?.match(/^[-*\s]*(\p{L}+)/u)?.slice(1) ?? ['-'], line);
-  const shared = [...from?.matchAll(new RegExp(NOT_ALONE, 'giu')) ?? []].map(([word]) => word).filter((word) => !(word === 'our' && sameVerb));
+  // "Worked on the booking system: I rewrote the search page" says who rewrote the page.
+  const byThem = [...from?.matchAll(/\bi (?:did|made|built|coded|created|(?:re)?(?:wrote|designed)|developed|implemented)\b([^.;:]*)/gu) ?? []].some(([, what]) => sharedWords(line, what) > 0);
+  const shared = [...from?.matchAll(new RegExp(NOT_ALONE, 'giu')) ?? []].map(([word]) => word).filter((word) => !(word === 'our' && sameVerb) && !(word === 'worked on' && byThem));
   const taken = shared.length && !shared.every((word) => plain(line).includes(word));
   if (!from || (!next && !tookPart && taken) || saysMore(line, from)) return added;
   // "62% to 90% exact match" may be a range. Another line of theirs about the same work, their approved CV included, can say that it went from one to the other.
