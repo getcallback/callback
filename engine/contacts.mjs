@@ -18,8 +18,7 @@ export function parseContacts(content) {
     const t = line.trim();
     if (!t || t.startsWith('#')) continue;
     const cells = line.split('\t').map(c => unescapeFormulaCell(c.trim()));
-    if (cells.length < 4) continue;
-    const [name, company, type, title = '', phone = '', email = '', linkedin = '', tracker = ''] = cells;
+    const [name, company, type = '', title = '', phone = '', email = '', linkedin = '', tracker = ''] = cells;
     // Notes come last, so a tab inside a note only adds cells, which are joined again.
     const notes = cells.slice(8).join(' ');
     if (!name || !company) continue;

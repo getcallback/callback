@@ -97,7 +97,7 @@ test('a row of the list that cannot be read is named after the morning', async (
   writeFileSync(path.join(root, 'data', 'applications.md'), '| # | Date | Company | Role | Score | Status | PDF | Report | Notes |\n|---|---|---|---|---|---|---|---|---|\n| 2 | 2026-01-02 | Globex | Analyst | 4.1/5 | Applied |\n');
   const { quiet } = await morning(root, { asked: true, start: () => {}, ask: async () => ({ habits: [], limits: [] }), look: async () => ({ looked: true, quiet: [] }) });
   assert.equal(quiet.length, 1);
-  assert.match(quiet[0], /^I cannot read a row of data\/applications\.md\. Row #2 is not written like the others: "\| 2 \| 2026-01-02 \| Globex \| Analyst \| 4\.1\/5 \| Applied \|"/);
+  assert.match(quiet[0], /^I cannot read one row of data\/applications\.md\. Row #2 is not written like the others: "\| 2 \| 2026-01-02 \| Globex \| Analyst \| 4\.1\/5 \| Applied \|"/);
 });
 
 test('messages are written the day before, and never twice', (t) => {

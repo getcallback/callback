@@ -57,12 +57,13 @@ console.log('\n--- 3. malformed rows ---');
 
 const bad = parseContacts([
   row(['Good Row', 'Acme', 'recruiter', '']),
-  row(['Too', 'Few']),
+  row(['Only', 'TwoCells']),
+  'Spaces  NoTab  recruiter',
   row(['', 'NoName GmbH', 'other', '']),
   row(['No Company', '', 'other', '']),
   row(['Typo Type', 'Hooli', 'recruter', '']),
 ].join('\n'));
-eq('valid rows kept alongside malformed ones, an unknown type too', bad.contacts.map(c => c.name), ['Good Row', 'Typo Type']);
+eq('a name and a company are enough, an unknown type too', bad.contacts.map(c => c.name), ['Good Row', 'Only', 'Typo Type']);
 eq('empty type is allowed', parseContacts(row(['A One', 'Acme', '', ''])).contacts.length, 1);
 
 // notes is the last column, so a stray tab folds back into it.

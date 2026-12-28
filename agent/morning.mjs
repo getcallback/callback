@@ -43,7 +43,7 @@ import { signedFor } from './settle.mjs';
 import { givesLess, isOnFiles, partOf } from './sources.mjs';
 import { plus } from './timeline.mjs';
 import { daysSinceVisit, lastCall, lookedAt, pauseNow, screenNow } from './today.mjs';
-import { rowsLeftOut } from './unread.mjs';
+import { aboutRows, rowsLeftOut } from './unread.mjs';
 import { checkBoards } from './watching.mjs';
 import { addWork, listWork, reasonFor, startWorker } from './work.mjs';
 import { argsIn, stableNodePath, systemdQuote } from '../web/src/lib/web-service.mjs';
@@ -346,8 +346,8 @@ export async function morning(root = getCallbackRoot(), { look = lookOutside, st
   const { looked = false, closed = 0, quiet: noticed = [] } = searches ? await look(root, unlessResting, { asked, step, first }) : {};
   // What does nothing in their own files is said once, and again only when it changes.
   const quiet = noticed.filter((line) => !last?.old_settings?.split('\n').includes(line));
-  // A row they typed by hand with too few cells is on no other screen.
-  quiet.push(...rowsLeftOut(root).map(({ say, file }) => `I cannot read a row of ${file}. ${say}`));
+  // Today says it for a week, and here it stays.
+  quiet.push(...aboutRows(rowsLeftOut(root)).map(({ title, lines }) => [title, ...lines].join(' ')));
   const old_settings = noticed.filter(isOnFiles).join('\n') || last?.old_settings;
   const rests = await resting();
   const jobsNow = () => loadJobs(root, { years: yearsOfExperience() }).map((job) => ({ ...job, view: viewOf(job) }));
