@@ -395,7 +395,11 @@ export async function verifyFill(frame: Frame, fields: ApplyField[], answers: Re
         for (const f of meta) {
           const intended = answers[f.id];
           const el = document.querySelector(`[data-co-field="${f.id}"]`) as HTMLElement | null;
+          // Attaching can fail silently on a custom dropzone. A page that takes the file and empties the input, or takes it away,
+          // shows its name instead.
+          const named = f.type === "file" && !!intended && document.body.innerText.includes(intended);
           if (!el) {
+            if (named) continue;
             // A file field is filled from the CV path, not from the answers. Any other field we meant to fill, and every
             // required one, counts as unverified when it is gone.
             const answered = f.type !== "file" && typeof intended === "string" && intended.trim();
@@ -403,10 +407,8 @@ export async function verifyFill(frame: Frame, fields: ApplyField[], answers: Re
             continue;
           }
           if (f.type === "file") {
-            // Attaching can fail silently on a custom dropzone. A page that takes the file and empties the input shows
-            // its name instead.
             const filesEl = el as HTMLInputElement;
-            const has = !!(filesEl.files && filesEl.files.length > 0) || !!(intended && document.body.innerText.includes(intended));
+            const has = !!(filesEl.files && filesEl.files.length > 0) || named;
             if (f.required && !has) requiredEmpty.push(f.id);
             else if (intended && !has) mismatches.push(f.id);
             continue;

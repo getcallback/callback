@@ -102,3 +102,9 @@ chrome("a list without the answer is left, and the box that the form stands in s
     <script>document.onkeydown = (e) => { if (e.key === "Escape") document.querySelector("#box").hidden = true; };</script>`, { "Full name": "Tara Quill", "Where are you": "Lisbon", Phone: "+351 900 000 000" });
   assert.deepEqual([inForm, said], [{ name: "Tara Quill", place: "", phone: "+351 900 000 000" }, { "fill-unverified": ["Where are you based?"] }]);
 });
+
+chrome("a page that shows the name of the CV in place of its upload has taken the CV", async (t) => {
+  const html = `<form>${NAME}<label>Resume * <input type="file" id="cv" required></label></form><script>document.querySelector("#cv").onchange = ({ target }) => { target.parentElement.outerHTML = "<p>" + target.files[0].name + "</p>"; };</script>`;
+  const { issues } = await fill(t, html, { "Full name": "Tara Quill" }, { cv });
+  assert.deepEqual(issues, []);
+});
