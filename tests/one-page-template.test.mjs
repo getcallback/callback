@@ -98,7 +98,7 @@ try {
         const words = (how) => execFileSync('pdftotext', [how, file, '-'], { encoding: 'utf-8' }).split(/\s+/).length;
         check(words('-raw') >= words('-layout') - 2, `${format}: a reader that goes by the gaps keeps the words apart`, [words('-raw'), words('-layout')]);
         const drawn = execFileSync('pdftotext', ['-raw', file, '-'], { encoding: 'utf-8' }).replace(/\s+/g, ' ').slice(0, 130);
-        check(/^Jane ?Smith Staff Platform Engineer Toronto, Canada \| jane@example\.com/.test(drawn), `${format}: a reader that goes by the order of drawing sees the contact details at the top`, drawn);
+        check(drawn.startsWith('Jane Smith Staff Platform Engineer Toronto, Canada | jane@example.com'), `${format}: a reader that goes by the order of drawing sees two names, and the contact details at the top`, drawn);
       }
     }
 
