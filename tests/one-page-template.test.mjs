@@ -119,7 +119,7 @@ try {
           const [items, permit] = [[...document.querySelectorAll('.contact-row > :not(.permit, .up)')], document.querySelector('.permit')];
           const [words, up] = ['.header-title', '.beside'].map((one) => { const range = document.createRange(); const el = document.querySelector(one); if (el) range.selectNodeContents(el); return range.getBoundingClientRect(); });
           const line = document.querySelector('.contact-row').getBoundingClientRect();
-          return { nameSize: parseFloat(getComputedStyle(document.querySelector('h1')).fontSize), name: Math.round(document.querySelector('h1').getBoundingClientRect().height / parseFloat(getComputedStyle(document.querySelector('h1')).fontSize)), middle: Math.abs(words.left - line.left - (line.right - up.right)) < 2, rows: new Set(items.map(top)).size, place: document.querySelector('[data-short]').textContent, beside: permit && Math.abs(top(permit) - top(document.querySelector('.header-title'))) < 6, size: document.querySelector('.contact-row').style.fontSize };
+          return { down: parseFloat(getComputedStyle(document.querySelector('h1')).paddingTop), nameSize: parseFloat(getComputedStyle(document.querySelector('h1')).fontSize), name: Math.round(document.querySelector('h1').getBoundingClientRect().height / parseFloat(getComputedStyle(document.querySelector('h1')).fontSize)), middle: Math.abs(words.left - line.left - (line.right - up.right)) < 2, rows: new Set(items.map(top)).size, place: document.querySelector('[data-short]').textContent, beside: permit && Math.abs(top(permit) - top(document.querySelector('.header-title'))) < 6, size: document.querySelector('.contact-row').style.fontSize };
         });
       } finally {
         await page.close();
@@ -134,6 +134,8 @@ try {
 
     const longest = await header({ ...LONG, name: 'Maximiliane Theodora Wackernagel-Hohenlohe Papadopoulos', email: 'maximiliane.wackernagel-hohenlohe@example.com', linkedin: { url: 'https://linkedin.com/in/maximiliane-wackernagel-hohenlohe' } });
     check(longest.rows === 1 && longest.name === 1 && usual.name === 1, 'the longest name and details stay on one row each', longest);
+    const accents = [await header({ name: 'Jane Źródłowska' }), await header({ name: 'Nguyễn Thị Hồng' }), usual].map(({ down }) => down);
+    check(accents[0] > 0 && accents[1] > 0 && accents[2] === 0, 'a name with an accent on a tall letter goes down, so the margin does not cut it off', accents);
     // A name that they made larger is as tall as two rows, and still one.
     const larger = await header({ name: 'Jane Smith' }, { name: 4 });
     check(larger.nameSize > usual.nameSize * 1.4, 'a name they make larger gets larger', { larger: larger.nameSize, usual: usual.nameSize });

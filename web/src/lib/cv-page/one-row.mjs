@@ -47,6 +47,20 @@ export function onOneRow(doc = document) {
     name.style.whiteSpace = "nowrap";
     largest(name, Array.from({ length: 20 }, (_, n) => `${(full * (0.98 - n * 0.02)).toFixed(2)}px`), () => box(name).width > name.clientWidth);
     name.style.whiteSpace = "";
+    // Print cuts off what stands over the margin, and the accents of a tall letter do: the "Ź" of a Polish name, a Vietnamese and a Hindi one. The name goes down by as much.
+    name.style.paddingTop = "";
+    const pen = doc.createElement("canvas").getContext("2d");
+    const texts = doc.createTreeWalker(name, 4); // text only
+    let over = 0;
+    while (pen && texts.nextNode()) {
+      const { fontStyle, fontWeight, fontSize, fontFamily } = getComputedStyle(/** @type {Element} */ (texts.currentNode.parentElement));
+      pen.font = `${fontStyle} ${fontWeight} ${fontSize} ${fontFamily}`;
+      const { fontBoundingBoxAscent, actualBoundingBoxAscent } = pen.measureText(texts.currentNode.textContent ?? "");
+      const range = doc.createRange();
+      range.selectNodeContents(texts.currentNode);
+      over = Math.max(over, name.getBoundingClientRect().top - range.getBoundingClientRect().top - fontBoundingBoxAscent + actualBoundingBoxAscent);
+    }
+    if (over > 0) name.style.paddingTop = `${Math.ceil(over)}px`;
   }
   const row = /** @type {HTMLElement | null} */ (doc.querySelector(".contact-row"));
   if (!row) return;
