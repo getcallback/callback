@@ -139,8 +139,9 @@ try {
     const accents = [await header({ name: 'Jane Źródłowska' }), await header({ name: 'Nguyễn Thị Hồng' }), usual].map(({ down }) => down);
     check(accents[0] > 0 && accents[1] > 0 && accents[2] === 0, 'a name with an accent on a tall letter goes down, so the margin does not cut it off', accents);
     const site = (host) => ({ url: `https://${host}/maximiliane-theodora-wackernagel-hohenlohe` });
-    const most = await header({ ...LONG, email: 'maximiliane.theodora.wackernagel@engineering.example.com', linkedin: site('linkedin.com/in'), github: site('github.com'), portfolio: { url: 'https://maximiliane-theodora-wackernagel.example.com' } });
-    check(most.rows === 1, 'five long details still take one row', most);
+    const five = { ...LONG, email: 'maximiliane.theodora.wackernagel@engineering.example.com', linkedin: site('linkedin.com/in'), github: site('github.com'), portfolio: { url: 'https://maximiliane-theodora-wackernagel.example.com' } };
+    const most = [await header(five), await header(five, { size: 12 })];
+    check(most.every(({ rows }) => rows === 1), 'five long details still take one row, also in large type', most);
     // A name that they made larger is as tall as two rows, and still one.
     const larger = await header({ name: 'Jane Smith' }, { name: 4 });
     check(larger.nameSize > usual.nameSize * 1.4, 'a name they make larger gets larger', { larger: larger.nameSize, usual: usual.nameSize });
