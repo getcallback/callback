@@ -10,8 +10,9 @@ test.after(() => rmSync(root, { recursive: true, force: true }));
 const put = (name, text) => { mkdirSync(path.dirname(path.join(root, name)), { recursive: true }); writeFileSync(path.join(root, name), text); };
 const get = (name) => readFileSync(path.join(root, name), 'utf8');
 const { companyNamed, emptyCompany, loadCompanies } = await import('../../agent/companies.mjs');
-const { currentEmployers, firstName, firstNamed, forgetConnections, backToSent, idOf, keepAsk, knownAt, knownByJob, loadAsks, othersAt, saveConnections, whereTheyKnowSomeone } = await import('../../agent/network.mjs');
+const { currentEmployers, firstName, firstNamed, forgetConnections, backToSent, idOf, keepAsk, knownAt, knownByJob, loadAsks, othersAt, saveConnections, waitingAsks, whereTheyKnowSomeone } = await import('../../agent/network.mjs');
 const { markSent, writeAsk } = await import('../../agent/ask.mjs');
+const { savePerson } = await import('../../agent/circle.mjs');
 const { companyTokens, matchCompany } = await import('../../engine/linkedin-join.mjs');
 const company = (name) => companyNamed(loadCompanies([], root), name) ?? emptyCompany(name);
 const at = (name) => knownAt(company(name), root);
@@ -34,6 +35,9 @@ test('the export is kept without email addresses, and anything else is refused',
   assert.equal(saveConnections(EXPORT, root), 5);
   assert.doesNotMatch(get('data/Connections.csv'), /@example\.com|Email/);
   assert.match(get('data/Connections.csv'), /"Talent Partner, India"/);
+  const german = EXPORT.replace(/^First.*$/m, 'Vorname,Nachname,URL,E-Mail-Adresse,Unternehmen,Position,Verbunden am');
+  assert.equal(saveConnections(german, root), 5);
+  assert.doesNotMatch(get('data/Connections.csv'), /@example\.com|mail/i);
 });
 
 test('says who they know at a company, whoever does the work first, and never anyone where they work now', () => {
@@ -154,4 +158,22 @@ test('a name finds the first company that goes by it, under any of its names', (
 
 test('a title in front of a name is no first name', () => {
   assert.deepEqual(['Mira Okafor', 'Noor', 'Mira Okafor, PhD', 'Noor, Talent Team', 'Ms Mira Okafor', 'Mr Okafor', 'Prof Mira Okafor', 'Dr. Okafor', 'M. Okafor', 'mira okafor'].map(firstName), ['Mira', 'Noor', 'Mira', 'Noor', null, null, null, null, null, null]);
+});
+
+test('a friend with a new name stays one person, with the message that went out under the old one', async () => {
+  const sent = { step: 'ask', at: '2026-11-02T10:00:00Z', sent: '2026-11-02', last: null, name: 'Mina Vale', company: 'Brightloom' };
+  put('data/contacts.tsv', 'Mina Vale\tBrightloom\tinternal-referral\tEngineer\t\t\t\t-\tWrote to them\nOmar Finch\tBrightloom\tpeer\tEngineer\t\t\t\t-\t\n');
+  savePerson({ name: 'Mina Vale', how: 'We studied together', company: 'Brightloom' }, root);
+  keepAsk(idOf('Mina Vale', 'Brightloom', root), sent, root);
+  savePerson({ was: 'Mina Vale', name: 'Mina Ortega', how: 'We studied together', company: 'Brightloom' }, root);
+  assert.deepEqual(at('Brightloom').map(({ name, title, draft }) => [name, title, draft?.sent]), [['Mina Ortega', 'Engineer', '2026-11-02']]);
+  assert.deepEqual(othersAt({ ...company('Brightloom'), people: [{ name: 'Mina Vale' }, { name: 'Omar Finch' }] }, root).map(({ name }) => name), ['Omar Finch']);
+  assert.deepEqual(waitingAsks(root, '2026-11-08').map(({ name }) => name), ['Mina Ortega']);
+});
+
+test('a message kept under the key an older version made is still the message to that person', () => {
+  const sent = { step: 'ask', at: '2026-11-02T10:00:00Z', sent: '2026-11-02', last: null, name: 'Mina Vale', company: 'Fern and Tern' };
+  put('data/contacts.tsv', 'Mina Vale\tFern and Tern\tinternal-referral\tEngineer\t\t\t\t-\tWrote to them\n');
+  keepAsk('mina vale, fernandtern', sent, root);
+  assert.equal(at('Fern and Tern').find(({ name }) => name === 'Mina Vale')?.draft?.sent, '2026-11-02');
 });

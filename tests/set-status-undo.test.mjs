@@ -181,3 +181,16 @@ test('undo takes no state argument', () => {
     assert.equal(s.status7(), 'Evaluated');
   } finally { s.cleanup(); }
 });
+
+test('an undo takes the note back that came with the change, and leaves the others', () => {
+  const s = sandbox();
+  const notes = () => readFileSync(join(s.dir, 'data', 'applications.md'), 'utf-8').split('\n').find(l => l.startsWith('| 7 |')).split('|')[9].trim();
+  try {
+    s.run('--row', '7', 'Applied', '--note', 'their form has a video');
+    s.run('--row', '7', 'Rejected', '--note', 'Pay, after: The first call');
+    assert.equal(notes(), 'their form has a video; Pay, after: The first call');
+    const r = s.run('--row', '7', '--undo', '--drop-note', 'Pay, after: The first call');
+    assert.equal(r.status, 0, describeSpawn(r));
+    assert.deepEqual([s.status7(), notes()], ['Applied', 'their form has a video']);
+  } finally { s.cleanup(); }
+});

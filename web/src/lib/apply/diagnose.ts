@@ -1,7 +1,8 @@
 import type { Page, Frame, Locator } from "playwright-core";
 import type { ApplyField } from "./extract";
 import type { ApplyIssue } from "./issue";
-import { ONLY_A_START, pickComboboxOption, sameAnswer } from "./option-match.mjs";
+import { asksPlace, ONLY_A_START, pickOption, pickPlace, sameAnswer, sameChoices, showsFile } from "./option-match.mjs";
+import { phoneParts } from "./phone.mjs";
 import { checkboxSelections } from "./checkbox-options.mjs";
 import { unsupportedInAppAts } from "./unsupported-ats.mjs";
 import { pickApplicationHref } from "./apply-link.mjs";
@@ -308,7 +309,8 @@ export async function captchaWarning(page: Page): Promise<ApplyIssue | null> {
         some('iframe[src*="recaptcha/api2/anchor"]') ||
         some('.g-recaptcha[data-size="normal"]') ||
         some('iframe[src*="hcaptcha.com"][src*="frame=checkbox"], .h-captcha iframe') ||
-        some('.cf-turnstile')
+        some('.cf-turnstile') ||
+        some('input[name*="captcha" i]:not([type="hidden"]), input[id*="captcha" i]:not([type="hidden"])')
       );
     })
     .catch(() => false);
@@ -333,21 +335,37 @@ export async function multiStepInfo(page: Page): Promise<ApplyIssue | null> {
 }
 
 /** True when the displayed combobox text is the option fill would click. */
-export function comboboxDisplayMatches(actual: string, intended: string): boolean {
-  return pickComboboxOption([actual], intended) === 0;
+export function comboboxDisplayMatches(actual: string, intended: string, label?: string): boolean {
+  return pickOption(label, [actual], intended) === 0;
+}
+
+/** Whether a site took the code of a country out of the number and shows it in front of the box. */
+async function codeIsBeside(frame: Frame, { id, actual }: { id: string; actual: string }, intended: string): Promise<boolean> {
+  const { code, rest } = phoneParts(intended) ?? {};
+  return Boolean(code) && sameAnswer(actual, rest!) && (await frame.locator(`[data-co-field="${id}"]`).evaluate((el, code) => {
+    let box = el.parentElement;
+    for (let out = 0; out < 3 && box && box.tagName !== "FORM"; out++, box = box.parentElement) {
+      const texts = document.createTreeWalker(box, NodeFilter.SHOW_TEXT);
+      for (let text = texts.nextNode(); text; text = texts.nextNode()) {
+        if (text.textContent?.trim().replace(/[()]/g, "") === code && text.parentElement!.tagName !== "OPTION" && text.parentElement!.checkVisibility()) return true;
+      }
+    }
+    return false;
+  }, code!).catch(() => false));
 }
 
 /** What each field says now, for a page the person had open before me: theirs, or filled in by the site. An empty one is left out. */
 export async function readAnswers(frame: Frame): Promise<Record<string, string>> {
-  const found = await frame.evaluate(() => {
+  const found = await frame.locator("[data-co-field]").evaluateAll((all) => {
     const flat = (text: string | null | undefined) => (text ?? "").replace(/\s+/g, " ").trim();
     const found: Record<string, string> = {};
-    for (const el of Array.from(document.querySelectorAll<HTMLElement>("[data-co-field]"))) {
+    for (const el of all as HTMLElement[]) {
       const id = el.getAttribute("data-co-field")!;
       const field = el as HTMLInputElement;
       const choice = flat(el.getAttribute("data-co-option")) || "yes";
       let says = "";
-      if (el.tagName === "BUTTON" && !el.hasAttribute("data-co-option")) says = /^(please )?(select|choose)|^--/i.test(flat(el.innerText)) ? "" : flat(el.innerText);
+      const list = el.getAttribute("role") === "combobox" && el.tagName !== "INPUT"; // one that is opened with a click
+      if (list || (el.tagName === "BUTTON" && !el.hasAttribute("data-co-option"))) says = /^[^\p{L}\p{N}]*((please )?(select|choose|make a selection)\b|$)|^--/iu.test(flat(el.innerText)) ? "" : flat(el.innerText);
       else if (el.tagName === "BUTTON") says = el.getAttribute("aria-pressed") === "true" ? choice : "";
       else if (field.type === "radio" || field.type === "checkbox") says = field.checked ? choice : "";
       else if (field.type === "file") says = field.files?.[0]?.name ?? "";
@@ -357,7 +375,10 @@ export async function readAnswers(frame: Frame): Promise<Record<string, string>>
         const list = el as HTMLSelectElement;
         const text = flat(list.selectedOptions[0]?.textContent);
         says = list.value && (list.selectedIndex > 0 || list.selectedOptions[0].defaultSelected) && !/^(select|choose|please|--)/i.test(text) ? text : "";
-      } else if (el.getAttribute("role") === "combobox") says = flat(el.closest('[class*="select-shell" i], [class*="select__control" i]')?.querySelector('[class*="single-value" i], [class*="singleValue" i], [class*="multi-value" i]')?.textContent) || field.value.trim();
+      } else if (el.getAttribute("role") === "combobox") {
+        const chosen = Array.from(el.closest('[class*="select-shell" i], [class*="select__control" i]')?.querySelectorAll('[class*="single-value" i], [class*="singleValue" i], [class*="multi-value" i]') ?? []);
+        says = chosen.filter((one) => !chosen.some((other) => other !== one && one.contains(other))).map((one) => flat(one.textContent)).filter(Boolean).join(", ") || field.value.trim();
+      }
       else says = (el.isContentEditable ? el.innerText : field.value).trim();
       if (says) found[id] = found[id] ? `${found[id]}, ${says}` : says;
     }
@@ -369,32 +390,36 @@ export async function readAnswers(frame: Frame): Promise<Record<string, string>>
 /** Read the real form back after the fill: did every answer land, is a required field empty, does the page show an error?
  *  The person sees these warnings BEFORE they submit. */
 export async function verifyFill(frame: Frame, fields: ApplyField[], answers: Record<string, string>): Promise<ApplyIssue[]> {
-  const meta = fields.map((f) => ({ id: f.id, label: f.label || "this field", type: f.type, required: !!f.required, combobox: !!f.combobox, options: f.options ?? [] }));
+  const meta = fields.map((f) => ({ id: f.id, label: f.label || "this field", type: f.type, required: !!f.required, combobox: !!f.combobox, many: !!f.many, options: f.options ?? [] }));
   const normOption = (text: string) => text.replace(/\s+/g, " ").trim().toLowerCase();
   const checkboxWanted = Object.fromEntries(
     meta
       .filter((f) => f.type === "checkbox" && f.options.length)
       .map((f) => [f.id, checkboxSelections(answers[f.id] || "", f.options).map(normOption)]),
   );
-  type Shown = { id: string; intended: string; actual: string; required: boolean };
+  type Shown = { id: string; intended: string; actual: string; required: boolean; many?: string[] };
   type R = { mismatches: string[]; requiredEmpty: string[]; unverified: string[]; flagged: boolean; comboboxes: Shown[]; texts: Shown[] };
   let readFailed = false;
-  const res = await frame
-    .evaluate(
-      ({ meta, answers, checkboxWanted }): R => {
+  // The words in a part that keeps them to itself (shadow DOM) are not among those of the page.
+  const text = await frame.locator("body, body *").evaluateAll((all) => [document.body, ...new Set(all.map((el) => el.getRootNode()).filter((root) => root !== document).flatMap((root) => Array.from((root as ShadowRoot).children)))].map((el) => (el as HTMLElement).innerText ?? "").join("\n")).catch(() => "");
+  const shownFiles = meta.filter((f) => f.type === "file" && answers[f.id] && showsFile(text, answers[f.id])).map(({ id }) => id);
+  const res = await frame.locator("[data-co-field]")
+    .evaluateAll(
+      (marked, { meta, answers, checkboxWanted, shownFiles }): R => {
+        const parts = (id: string) => marked.filter((el) => el.getAttribute("data-co-field") === id);
         const norm = (s: string | null | undefined) => (s || "").replace(/\s+/g, " ").trim().toLowerCase();
         const checkedWord = (s: string | null | undefined) => /^(true|yes|1|on|checked)$/.test(norm(s));
         const mismatches: string[] = [];
         const requiredEmpty: string[] = [];
         const unverified: string[] = [];
-        const comboboxes: { id: string; intended: string; actual: string; required: boolean }[] = [];
+        const comboboxes: { id: string; intended: string; actual: string; required: boolean; many?: string[] }[] = [];
         const texts: typeof comboboxes = [];
         for (const f of meta) {
           const intended = answers[f.id];
-          const el = document.querySelector(`[data-co-field="${f.id}"]`) as HTMLElement | null;
+          const el = (parts(f.id)[0] ?? null) as HTMLElement | null;
           // Attaching can fail silently on a custom dropzone. A page that takes the file and empties the input, or takes it away,
           // shows its name instead.
-          const named = f.type === "file" && !!intended && document.body.innerText.includes(intended);
+          const named = shownFiles.includes(f.id);
           if (!el) {
             if (named) continue;
             // A file field is filled from the CV path, not from the answers. Any other field we meant to fill, and every
@@ -410,8 +435,25 @@ export async function verifyFill(frame: Frame, fields: ApplyField[], answers: Re
             else if (intended && !has) mismatches.push(f.id);
             continue;
           }
+          if (f.combobox) {
+            // react-select keeps the choice in a sibling .select__single-value and leaves the tagged input empty, and others keep
+            // it in the input. A visible placeholder means empty; neither of the two means we cannot see the choice. Compared in Node, with the same
+            // matcher as the fill, so "Springfield" matches "Springfield, IL".
+            const shell = el.closest('[class*="select-shell" i], [class*="select__container" i], [class*="select__control" i], [class*="value-container" i]') || el.parentElement?.parentElement || el.parentElement;
+            const sv = shell?.querySelector('.select__single-value, [class*="single-value" i], [class*="singleValue" i], [class*="multi-value" i], [class*="value-label" i]');
+            const ph = shell?.querySelector('.select__placeholder, [class*="placeholder" i]');
+            const own = el.tagName === "INPUT" ? (el as HTMLInputElement).value : el.innerText.replace(/^[^\p{L}\p{N}]*((please )?(select|choose|make a selection)\b|$).*|^\s*--.*/iu, "");
+            const many = Array.from(shell?.querySelectorAll('[class*="multi-value" i]') ?? []).filter((one) => !one.querySelector('[class*="multi-value" i]')).map((one) => one.textContent?.trim() ?? "").filter(Boolean);
+            const svText = (sv?.textContent || own || "").trim();
+            const intendedText = typeof intended === "string" ? intended : "";
+            if (svText) comboboxes.push({ id: f.id, intended: intendedText, actual: svText, required: f.required, ...(f.many && { many }) });
+            // A list that is opened with a click says itself that nothing is chosen.
+            else if ((ph && (ph as HTMLElement).offsetParent !== null) || el.tagName !== "INPUT") comboboxes.push({ id: f.id, intended: intendedText, actual: "", required: f.required });
+            else if (f.required || intendedText.trim()) unverified.push(f.id);
+            continue;
+          }
           if (f.type === "checkbox" && Array.isArray(f.options) && f.options.length) {
-            const grp = Array.from(document.querySelectorAll(`[data-co-field="${f.id}"]`)) as HTMLInputElement[];
+            const grp = parts(f.id) as HTMLInputElement[];
             const selected = el.tagName === "SELECT" ? Array.from((el as HTMLSelectElement).selectedOptions, (option) => norm(option.textContent))
               : grp.filter((box) => box.checked).map((box) => norm(box.getAttribute("data-co-option") || box.value || ""));
             const wanted = checkboxWanted[f.id] || [];
@@ -428,7 +470,7 @@ export async function verifyFill(frame: Frame, fields: ApplyField[], answers: Re
             continue;
           }
           if (f.type === "radio") {
-            const grp = Array.from(document.querySelectorAll(`[data-co-field="${f.id}"]`)) as HTMLInputElement[];
+            const grp = parts(f.id) as HTMLInputElement[];
             const chosen = grp.find((r) => r.checked || r.getAttribute("aria-pressed") === "true");
             const actual = chosen ? (chosen.getAttribute("data-co-option") || chosen.value || "") : "";
             const matches = !!(intended && intended.trim() && chosen && (norm(actual) === norm(intended) || norm(chosen.value) === norm(intended)));
@@ -438,21 +480,6 @@ export async function verifyFill(frame: Frame, fields: ApplyField[], answers: Re
               // A selected radio with no intended answer was not one we listed.
               mismatches.push(f.id);
             } else if (f.required && !chosen) requiredEmpty.push(f.id);
-            continue;
-          }
-          if (f.combobox) {
-            // react-select keeps the choice in a sibling .select__single-value and leaves the tagged input empty, and others keep
-            // it in the input. A visible placeholder means empty; neither of the two means we cannot see the choice. Compared in Node, with the same
-            // matcher as the fill, so "Springfield" matches "Springfield, IL".
-            const shell = el.closest('[class*="select-shell" i], [class*="select__container" i], [class*="select__control" i], [class*="value-container" i]') || el.parentElement?.parentElement || el.parentElement;
-            const sv = shell?.querySelector('.select__single-value, [class*="single-value" i], [class*="singleValue" i], [class*="multi-value" i], [class*="value-label" i]');
-            const ph = shell?.querySelector('.select__placeholder, [class*="placeholder" i]');
-            const own = el.tagName === "BUTTON" ? el.innerText.replace(/^\s*((please )?(select|choose)|--).*/i, "") : (el as HTMLInputElement).value;
-            const svText = (sv?.textContent || own || "").trim();
-            const intendedText = typeof intended === "string" ? intended : "";
-            if (svText) comboboxes.push({ id: f.id, intended: intendedText, actual: svText, required: f.required });
-            else if (ph && (ph as HTMLElement).offsetParent !== null) comboboxes.push({ id: f.id, intended: intendedText, actual: "", required: f.required });
-            else if (f.required || intendedText.trim()) unverified.push(f.id);
             continue;
           }
           if ((el as HTMLSelectElement).tagName === "SELECT") {
@@ -478,17 +505,19 @@ export async function verifyFill(frame: Frame, fields: ApplyField[], answers: Re
         });
         return { mismatches, requiredEmpty, unverified, flagged, comboboxes, texts };
       },
-      { meta, answers, checkboxWanted },
+      { meta, answers, checkboxWanted, shownFiles },
     )
     .catch(() => {
       readFailed = true;
       return { mismatches: [], requiredEmpty: [], unverified: meta.map((f) => f.id), flagged: false, comboboxes: [], texts: [] } as R;
     });
 
-  for (const [shown, same] of [[res.comboboxes, comboboxDisplayMatches], [res.texts, sameAnswer]] as const) for (const box of shown ?? []) {
+  const texts = (actual: string, intended: string, label: string) => sameAnswer(actual, intended) || (asksPlace(label) && pickPlace([actual], intended) === 0);
+  for (const [shown, same] of [[res.comboboxes, comboboxDisplayMatches], [res.texts, texts]] as const) for (const box of shown ?? []) {
+    const { label, options } = meta.find((f) => f.id === box.id)!;
     const intended = box.intended.trim();
     if (intended) {
-      if (!same(box.actual, intended)) res.mismatches.push(box.id);
+      if (!(box.many ? sameChoices(box.many, intended, options, label) : same(box.actual, intended, label)) && !(await codeIsBeside(frame, box, intended))) res.mismatches.push(box.id);
     } else if (box.required && !box.actual.trim()) {
       res.requiredEmpty.push(box.id);
     }

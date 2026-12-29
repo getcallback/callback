@@ -20,7 +20,7 @@ if (leaked.length === 0) {
   fail(`support-agent titles leaked through: ${JSON.stringify(leaked)}`);
 }
 
-const mustKeep = ['AI Agents Manager: Customer Care', 'AI Support Delivery Manager: Customer Care'];
+const mustKeep = ['AI Agents Engineer: Customer Care', 'AI Support Architect: Customer Care'];
 const dropped = mustKeep.filter((t) => matches(t) !== true);
 if (dropped.length === 0) {
   pass('a senior AI role naming customer care as its domain is not vetoed');

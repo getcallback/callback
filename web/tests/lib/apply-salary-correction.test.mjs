@@ -20,6 +20,7 @@ function salaryFrame(start) {
     locator(selector) {
       return {
         count: async () => 0,
+        evaluateAll: async (_fn, asked) => (asked ? { mismatches: [], requiredEmpty: [], flagged: false } : ["salary"]),
         first() {
           return {
             count: async () => 1,
@@ -33,7 +34,7 @@ function salaryFrame(start) {
         },
       };
     },
-    evaluate: async () => ({ mismatches: [], requiredEmpty: [], flagged: false }),
+    evaluate: async () => 0,
   };
   const page = {
     screenshot: async () => Buffer.from("fixture"),

@@ -3,10 +3,15 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { GIVE_THEM } from "../../../agent/network.mjs";
 import { plus } from "../../../agent/timeline.mjs";
-import { addressFor, arranged, beforeApplying, doubtsOnce, clock, clockAt, grouped, namedIn, offerTurn, pasteAt, pasteName, referenceNote, rowOf, senderIn, showRest, stillNew, toWhom, unnamed } from "../../src/lib/applications.mjs";
+import { addressFor, arranged, beforeApplying, clock, clockAt, doubtsOnce, grouped, hintUnder, leftUnsaid, namedIn, offerTurn, passedWords, pasteAt, pasteName, referenceNote, rowOf, senderIn, showRest, stillNew, toWhom, unnamed } from "../../src/lib/applications.mjs";
 
 const entry = (over = {}) => ({ n: "1", job_id: "a1b2c3d4e5f6", company: "Lumen Labs", title: "AI Engineer", status: "Evaluated", stage: "ready", next: "Check it and apply", yours: true, score: 4.5, unanswered: 0, doubt: false, late: false, found: null, question: null, after: null, asked: null, wrote: false, owes: false, test: null, message: null, due: null, clash: null, closing: null, answer_by: null, interview_on: null, interview_at: null, ...over });
 const kit = { cv: {}, letter: "Hello", answers: [{}, {}, {}] };
+
+test("above a reply stands what it leaves out, and what they can do", () => {
+  assert.equal(leftUnsaid(["what you earn now"]), "They also asked for what you earn now, and this reply does not say it. You keep your pay private. Add it yourself if you want them to know, or they may ask again.");
+  assert.doesNotMatch(leftUnsaid(["the names of two references"]), /private/);
+});
 
 test("a time is written one way, from a clock or from a moment", () => {
   assert.deepEqual(["07:00", "12:05", "00:30"].map(clock), ["7 am", "12:05 pm", "12:30 am"]);
@@ -49,6 +54,7 @@ test("the page of an offer opens with whose turn it is, and the last day comes f
   assert.deepEqual(turn({ answer_by: "2027-01-05" }), ["They wanted your answer by Tuesday 5 January.", "Ask them if the offer still stands."]);
   assert.deepEqual([turn({}), turn({ waits: wrote })], [["Brindle waits for your answer.", "I found no last day for it."], ["You are waiting for Brindle.", "You wrote on Tue 5 Jan."]]);
   assert.equal(turn({ agreed: "2027-01-06" })[0], "You said yes to Brindle.");
+  assert.doesNotMatch(turn({ agreed: "2027-01-06" })[1], /resign/, "they may have no job to resign from");
 });
 
 test("the list goes by its groups, by a day, by their last word or by the company, and what is done rests behind one button", () => {
@@ -139,6 +145,10 @@ test("a note goes to the person it is for, or to whoever wrote last, and says wh
   assert.deepEqual([addressFor({ to: "Noor Haddad" }, replies, people), addressFor({ to: null }, replies, people)], ["noor@kite.example", "mira@kite.example"]);
   assert.deepEqual([addressFor({ to: "Sol Arden" }, replies, people), addressFor({ to: null }, [{ from: "fake@kite.example", scam: "x" }], people), addressFor({ to: null }, undefined, people)], [null, null, null]);
   assert.equal(addressFor({ to: "Mira Oste" }, replies, people), "mira@kite.example", "it stands in what they wrote");
+  const greets = (body) => addressFor({ to: null, body }, [{ from: "Tom Reuter <tom@kite.example>" }, ...replies], people);
+  assert.deepEqual(["Guten Tag Mira Oste,\n\nja, gern.", "Hi Mira,\n\nYes.", "Sehr geehrte Frau Oste,\n\nja.", "Hola, Noor:\n\nSí."].map(greets), ["mira@kite.example", "mira@kite.example", "mira@kite.example", "noor@kite.example"], "to whom the note greets, also when somebody else wrote since");
+  assert.deepEqual([greets("Hi Dana,\n\nYes."), greets("Hello Tom Weber,\n\nYes.")], [null, null], "and to nobody when I have no address of that name");
+  for (const body of ["Hello,\n\nWednesday works.", "Hi Kite team,\n\nYes.", "Sehr geehrte Damen und Herren,\n\nja.", "Dear Hiring Manager,\n\nYes.", "Yes, that works."]) assert.equal(greets(body), "tom@kite.example", body);
 });
 
 test("a note is for whoever wrote, then whom they wrote to, then the person I found, and only then the hiring team", () => {
@@ -205,4 +215,19 @@ test("beside a test or a talk, every note says whether its button is the green o
   const notes = readFileSync(new URL("../../src/components/applications/next-part.tsx", import.meta.url), "utf8").match(/<(?:Send|Write) .*?\/>/g);
   assert.equal(notes.length, 4);
   for (const note of notes) assert.match(note, / main=\{/, note);
+});
+
+test("a note that asks for an answer stands there while the box is empty, before and after it was saved", () => {
+  const note = "Say what you would ask for here.";
+  const open = { note, answer: "", needs_you: true };
+  assert.deepEqual([hintUnder(open, "", false), hintUnder(open, "$180", false), hintUnder({ ...open, answer: "$180,000" }, "$180,000", true), hintUnder({ ...open, answer: "$180,000" }, "", true)], [note, undefined, undefined, note]);
+  assert.deepEqual([hintUnder({ needs_you: true, answer: "" }, "", false), hintUnder({ needs_you: true, answer: "Yes", from_last: true }, "Yes", false)], ["Only you can answer this one.", "From your last application. Check that it is still true."]);
+});
+
+test("a message that was not saved in time says what to do now", () => {
+  const says = (what, told) => passedWords({ on: "2027-01-06", what }, new Date(2027, 0, 8), told);
+  assert.equal(says("talk"), "They wanted to talk to you on Wed 6 Jan. If you talked, save it. If not, ask them for a new day.");
+  assert.equal(says("talk", true), "That day has passed. If you talked, save it. If not, ask them for a new day.");
+  assert.match(says("times", true), /^The last time they offered was on Wed 6 Jan\. Ask them for new ones\.$/);
+  assert.match(says("test"), /^Their test was due on Wed 6 Jan\. If you sent it, save this\./);
 });

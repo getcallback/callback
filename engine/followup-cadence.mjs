@@ -344,6 +344,14 @@ export function isRealCalendarDate(iso) {
 
 // A row that was past Applied and is put back there was a wrong status put right. It was not sent again that day.
 const ALREADY_SENT = /^(Responded|Assessment|Interview|Offer|Hired)$/;
+// The same after an ending that was a mistake: it had been sent before that. Later than this they applied once more.
+const ENDING_PUT_RIGHT_DAYS = 30;
+function putRight(timeline, move) {
+  if (ALREADY_SENT.test(move.from)) return true;
+  if (!/^(Rejected|Discarded)$/.test(move.from)) return false;
+  const ending = timeline.slice(0, timeline.indexOf(move)).findLast(o => o.to === move.from);
+  return Boolean(ending) && (ending.from === 'Applied' || ALREADY_SENT.test(ending.from)) && addDays(parseDate(ending.date), ENDING_PUT_RIGHT_DAYS) >= move.date;
+}
 
 // The day each row moved to Applied, read by the rules of funnel-velocity.mjs, so both reports agree.
 export function statusLogAppliedDates(statusLogContent) {
@@ -358,7 +366,7 @@ export function statusLogAppliedDates(statusLogContent) {
   }
   for (const [num, timeline] of foldObservations(parseStatusLog(statusLogContent, states).observations)) {
     const moves = timeline.filter(o => o.to === 'Applied' && o.dayMath && isRealCalendarDate(o.date));
-    const applied = moves.findLast(o => !ALREADY_SENT.test(o.from)) ?? moves.at(-1);
+    const applied = moves.findLast(o => !putRight(timeline, o)) ?? moves.at(-1);
     if (applied) dates.set(num, applied.date);
   }
   return dates;

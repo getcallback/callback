@@ -15,7 +15,7 @@
  * This file has to start on an old Node, to say so: anything newer is imported after the check.
  */
 import { spawn, spawnSync } from 'node:child_process';
-import { appendFileSync, chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { appendFileSync, chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { connect } from 'node:net';
 import { homedir } from 'node:os';
 import path from 'node:path';
@@ -79,13 +79,20 @@ function ask(question) {
   });
 }
 
+/** What to do when nothing answers. A proxy that was saved at work does not answer at home, and who installs at work may not know that there is one. */
+export function online(again, { HTTPS_PROXY, https_proxy: proxy = HTTPS_PROXY } = env, windows = WIN) {
+  if (proxy) return `Your connection goes through the proxy ${proxy.replace(/\/\/.*@/, '//')}. When that answers again, run: ${again}\nIf you need no proxy here, run: ${windows ? "$env:NO_PROXY = '*'; " : 'HTTPS_PROXY= '}${again}`;
+  return `When your connection is back, run: ${again}${state.port ? '' : '\nOn the network of a company, first put the address of its proxy in HTTPS_PROXY.'}`;
+}
+
 /** The one thing to do about a step that failed, from what the tools printed. */
 export function whatToDo(printed, again = has('--back') ? `${AGAIN} --back` : has('--update') || has('--updated') ? `${AGAIN} --update` : AGAIN, log = short(LOG)) {
   if (/ENOSPC|no space left|out of diskspace|unable to write/i.test(printed)) return `The disk is full. Free up about 2 GB, then run: ${again}`;
   if (/connect E(?:ACCES|PERM)\b|FetchError[^]*\bE(?:ACCES|PERM)\b/.test(printed)) return `A firewall or a virus scanner on this computer does not let Node.js reach the internet. Allow that, then run: ${again}`;
   if (WIN && /EACCES|EPERM|EBUSY|permission denied/i.test(printed)) return `Windows would not let me change a file, because another program has it open. Close Callback and any editor that has this folder open, then run: ${again}`;
   if (/EACCES|EPERM|permission denied/i.test(printed)) return `Something in this folder belongs to another user, often after using sudo. Make it yours with: sudo chown -R $(whoami) ${short(HERE)}   Then run: ${again}`;
-  if (/ENOTFOUND|EAI_AGAIN|ENETUNREACH|EHOSTUNREACH|ETIMEDOUT|ECONNRESET|ECONNREFUSED|ERR_SOCKET_TIMEOUT|could not resolve host/i.test(printed)) return `I lost the internet connection. When it is back, run: ${again}`;
+  if (/\b407\b[^\n]*Proxy|Proxy Authentication/i.test(printed)) return `The proxy of your company asks for a name and a password, and I have none. Ask whoever looks after this computer for a proxy without them, put its address in HTTPS_PROXY, then run: ${again}`;
+  if (/ENOTFOUND|EAI_AGAIN|ENETUNREACH|EHOSTUNREACH|ETIMEDOUT|ECONNRESET|ECONNREFUSED|ERR_SOCKET_TIMEOUT|could not resolve host/i.test(printed)) return `I lost the internet connection. ${online(again)}`;
   return `Run it once more: ${again}\nIf it stops here again, the reason is at the end of ${log}. Open an issue with those lines and we will fix it.`;
 }
 
@@ -152,8 +159,9 @@ function atLogin() {
   const { status, printed } = service('status');
   if (status === 3) return 'none';
   if (status !== 0) return 'never';
-  if (printed.includes(WIN ? OPENER : SERVICE)) return 'ours';
   const [script] = loginEntry();
+  // A computer without a language writes the letters of Zoë as numbers, and what it was told has them as they are.
+  if ([script, printed].some((said) => said?.includes(WIN ? OPENER : SERVICE))) return 'ours';
   return script && !existsSync(script) ? 'gone' : 'other';
 }
 
@@ -168,8 +176,9 @@ function carryOver() {
   const folder = given.CALLBACK_ROOT ?? given.CALLBACK_DATA_DIR;
   if (who === 'gone' && folder && !existsSync(path.resolve(HERE, folder))) return; // it moved along with the rest
   if (who === 'gone' && ['cv.md', 'data/applications.md'].some((file) => existsSync(path.join(HERE, file)))) return; // that was another copy, and this one has files of its own
-  // An empty proxy in the terminal says that there is none any more.
-  const unknown = (name) => (/_proxy$/i.test(name) ? process.env[name] === undefined : !process.env[name]);
+  // An empty proxy in the terminal says that there is none any more. PowerShell cannot say that, so there it is NO_PROXY=*
+  const none = (process.env.NO_PROXY ?? process.env.no_proxy) === '*';
+  const unknown = (name) => (/_proxy$/i.test(name) ? process.env[name] === undefined && !none : !process.env[name]);
   for (const name of CARRIED_ENV) if (name !== 'PORT' && given[name] && unknown(name)) env[name] = process.env[name] = given[name];
 }
 
@@ -177,9 +186,12 @@ function carryOver() {
 function loginAsBefore(had) {
   if (!had.length || String(had) === String(loginEntry())) return;
   const given = namesGiven(had);
-  for (const name of CARRIED_ENV) if (!(name in given)) delete env[name];
+  for (const name of CARRIED_ENV) if (!(name in given)) delete env[name]; else if (name !== 'PORT') env[name] = given[name];
   service('install');
 }
+
+/** Windows and a Mac open a folder by its name in any capitals, and a Mac also with its accents written in another way. */
+const alike = (file) => file.normalize('NFC').toLowerCase();
 
 /** Whether this process is still what it was when its number was written down: numbers are used again. */
 const runs = (pid, what) => Boolean(pid) && pid !== process.pid && commandLine(pid).includes(what);
@@ -418,7 +430,7 @@ async function keepCopy() {
 async function getNewest() {
   if (git('rev-parse', '@{upstream}') === null) throw new Stop(`This copy of Callback is not connected to a place that has newer versions. Get it again with git clone, and move cv.md, config, data, reports, output and interview-prep across.`);
   const newest = git('fetch', '--quiet') === null ? null : newestRelease();
-  if (newest === null) throw new Stop(`I could not reach the place new versions come from. When your connection is back, run: ${AGAIN} --update`);
+  if (newest === null) throw new Stop(`I could not reach the place new versions come from. ${online(`${AGAIN} --update`)}`);
   if (!newest) throw new Stop('The place new versions come from has no release yet, so there is nothing to update to. I changed nothing.');
   const before = git('rev-parse', 'HEAD').trim();
   const goesOnFrom = (older, newer) => git('merge-base', '--is-ancestor', older, newer) !== null;
@@ -471,7 +483,7 @@ async function install() {
   // Said now, and not after all the downloads.
   if (asked && !(Number.isInteger(Number(asked)) && asked >= 1 && asked <= 65535)) throw new Stop(`PORT is set to “${asked}”, and it has to be a number from 1 to 65535, such as: ${withPort(PORT)}`);
   if (has('--update') || has('--back')) {
-    const wasRunning = running();
+    const [wasRunning, had] = [running(), loginEntry()];
     const pages = [...MENU, SETTINGS].map(({ href }) => href);
     // The one that starts at login writes no number down, so the port says whether it runs.
     const bad = await whoAnswers(`http://127.0.0.1:${state.port ?? PORT}`, HERE) === 'ours' ? await failing(pages, mine) : pages;
@@ -484,9 +496,11 @@ async function install() {
     state = setupState();
     const wasNewer = Boolean(state.before);
     putBack();
+    loginAsBefore(had); // the version it could not go on to may know fewer of the names, such as the proxy
     if (atLogin() === 'ours') service('restart');
     else if (wasRunning) { await stopRunning(); startHere(); }
-    say(wasNewer ? '\nThe update did not finish, so Callback is back on the version you had, and works as it did before.' : '\nI put everything back as it was before.');
+    if (!existsSync(path.join(HERE, 'web', '.next', 'BUILD_ID'))) say('\nCallback is not installed yet.'); // a first install that stopped, and the same line once more
+    else say(wasNewer ? '\nThe update did not finish, so Callback is back on the version you had, and works as it did before.' : '\nI put everything back as it was before.');
     return;
   }
   const notes = [];
@@ -670,6 +684,11 @@ async function uninstall() {
 async function main() {
   // --updated is this script calling itself after --update.
   validateFlags(args, ['--update', '--back', '--updated', '--put-back', '--uninstall', '--yes', '--dry-run', '--help', '-h'], 'Usage: node setup.mjs [--update | --back | --uninstall] [--yes] [--dry-run]', { rejectPositionals: true });
+  const written = realpathSync.native(SELF);
+  if (written !== SELF && alike(written) === alike(SELF)) { // typed with other capitals. To what starts at login, that would be another copy
+    process.exitCode = spawnSync(process.execPath, [written, ...args], { stdio: 'inherit', cwd: path.dirname(written) }).status ?? 1;
+    return;
+  }
   mkdirSync(OURS, { recursive: true });
   if (!has('--put-back')) carryOver(); // the service asks for that one, and has it all
   if (has('--uninstall')) return uninstall();

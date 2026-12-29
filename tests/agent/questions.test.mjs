@@ -12,13 +12,18 @@ const { loadJobs, viewOf } = await import('../../agent/jobs.mjs');
 const { schedule } = await import('../../agent/morning.mjs');
 const { loadKit, saveKit } = await import('../../agent/kits.mjs');
 const { localToday } = await import('../../engine/lib/local-today.mjs');
+const { loadYaml } = await import('../../engine/lib/yaml-document.mjs');
+const { buildTitleFilter } = await import('../../engine/title-keywords.mjs');
 const { idOf, keepAsk } = await import('../../agent/network.mjs');
 const { history, houseRules, profileSections, readProfile } = await import('../../agent/person.mjs');
-const { answerQuestion, choose, dayNamed, formsFollow, keepMeeting, linesToAsk, openQuestions, putRight, questionsNow, studyQuestion, takeBack, told, toldOnForm } = await import('../../agent/questions.mjs');
+const { answerQuestion, choose, dayNamed, followByHand, formsFollow, keepMeeting, linesToAsk, openQuestions, putRight, questionsNow, studyQuestion, takeBack, told, toldOnForm } = await import('../../agent/questions.mjs');
+const { unsaid } = await import('../../agent/unsaid.mjs');
 const { bringBack, setStatus } = await import('../../agent/status.mjs');
+const { leavesAnyway, saveSettle } = await import('../../agent/settle.mjs');
 const { permitDay } = await import('../../agent/sponsor.mjs');
+const { screenNow } = await import('../../agent/today.mjs');
 const { setField, startFields } = await import('../../web/src/lib/you/notes.mjs');
-const { toldElsewhere } = await import('../../agent/told.mjs');
+const { everythingTold, toldElsewhere } = await import('../../agent/told.mjs');
 const { listWork } = await import('../../agent/work.mjs');
 const { saveCorrection } = await import('../../agent/corrections.mjs');
 const { lookForLimits, passPatterns, wrongLimit } = await import('../../agent/habits.mjs');
@@ -135,6 +140,32 @@ test('every kind of question can be answered and taken back, and changes the rea
     const left = await show('permit:');
     assert.match(left.why, /up to 60 days, usually counted from the last day you were paid for.*the earlier of the two days/, 'they have no job any more');
     assert.match(left.href, /^https:\/\/www\.uscis\.gov\//);
+    const approved = path.join(root, 'data', 'cv-approved.json');
+    const cv = readFileSync(approved, 'utf8');
+    const lived = async (experience, year) => { writeFileSync(approved, JSON.stringify({ ...JSON.parse(cv), experience, education: [{ title: 'M.Sc. Informatics', org: 'Northpier University', year }] })); return /60 days/.test((await show('permit:')).why); };
+    const job = (role, dates) => ({ role, company: 'Saltmarsh', dates, bullets: [] });
+    assert.deepEqual([await lived([], '2026'), await lived([job('Working Student', 'Mar 2025 - Aug 2026')], '2024 - 2026'), await lived([job('Data Engineer', '2021 - 2023')], '2026')], [false, false, false], 'a graduate lost no job, so that rule is not theirs');
+    assert.deepEqual([await lived([job('Data Engineer', '2021 - 2026')], '2020'), await lived([job('Data Engineer', '2021 - 2026')], '')], [true, true]);
+    const [day, month] = [(days) => new Date(Date.now() + days * 86_400_000).toLocaleDateString('en-CA'), new Date().toLocaleDateString('en-US', { month: 'short', year: 'numeric' })];
+    const gave = async (ends, dates = `Mar 2022 - ${month}`) => {
+      live({ needs_visa_in: ['United States'], permit_ends: ends });
+      writeFileSync(approved, JSON.stringify({ ...JSON.parse(cv), experience: [job('Data Engineer', dates)], education: [] }));
+      const q = await show('permit:').catch(() => null);
+      return q && [q.what, q.choices.map(({ value }) => value).join(' ')];
+    };
+    const what = 'What is your last day in the US, now that your job has ended?';
+    assert.deepEqual([await gave(day(700)), await gave(day(-40))], [[what, 'no skip'], [what, 'skip']], 'a day further off than 60 days, or from before that job, is not their last day any more');
+    assert.deepEqual([await gave(day(50)), await gave(day(700), 'Mar 2022 - Now'), await gave(day(700), 'Mar 2019 - Jun 2020')], [null, null, null], 'it fits, they still work there, or it is long ago');
+    const lastJob = (dates, year = '') => writeFileSync(approved, JSON.stringify({ ...JSON.parse(cv), experience: [job('Data Engineer', dates)], education: [{ title: 'MBA', org: 'Northpier University', year }] }));
+    live({ needs_visa_in: ['United States'], permit_ends: day(700) });
+    lastJob(`Mar 2022 - ${month}`, `2024 - ${new Date().getFullYear() + 1}`);
+    assert.equal((await show('permit:')).what, what, 'a job that ended just now counts more than studies beside it');
+    writeFileSync(profile, working); // with a notice to give again
+    // An EU Blue Card in Germany is their own, and the office wants to hear of the end of a job all the same.
+    const office = async (location, dates = `Mar 2022 - ${month}`) => { lastJob(dates); live({ country: 'Germany', authorized_in: ['Germany'], ...location }); return (await show('permit-told:').catch(() => null))?.what ?? null; };
+    assert.equal(await office({ open_permit_in: ['Germany'], permit_ends: day(700) }), 'Does the immigration office know that your job has ended?');
+    assert.deepEqual([await office({}), await office({ open_permit_in: ['Germany'] }, 'Mar 2022 - Now'), await office({ open_permit_in: ['Germany'] }, 'Mar 2019 - Jun 2020')], [null, null, null], 'a citizen, somebody at work, and a job from long ago');
+    writeFileSync(approved, cv);
     writeFileSync(profile, working);
     await assert.rejects(answerQuestion(id, { value: '', words: '2027-02-30' }, root), /Give the day/);
     for (const value of ['skip', 'no']) {
@@ -262,7 +293,10 @@ test('every kind of question can be answered and taken back, and changes the rea
     }
     await answerQuestion(q.id, { value: 'skip' }, root);
     assert.deepEqual(await held(), [false, 'closed']);
+    const tracker = () => readFileSync(path.join(root, 'data', 'applications.md'), 'utf8');
+    assert.match(tracker(), /Let go after a doubt/);
     await takeBack(q.id, root);
+    assert.doesNotMatch(tracker(), /Let go/, 'the note goes with the ending');
     saveKit(ready.n, { replies: [] }, root);
   });
 
@@ -558,6 +592,41 @@ test('every kind of question can be answered and taken back, and changes the rea
     writeFileSync(profile, before);
   });
 
+  await t.test('they resigned, and then the job was taken back: I ask if they still leave, and forms, Today and the CV go by it', async () => {
+    const offer = others.find((a) => a.stage === 'offer');
+    const lost = { ...offer, status: 'Rejected', stage: 'closed', next: 'They said no', due: null, message: null, yours: false, wrote: false, offer: null };
+    const inDays = (days) => new Date(Date.now() + days * 86_400_000).toLocaleDateString('en-CA');
+    const [profile, cv, approved] = [path.join(root, 'config', 'profile.yml'), path.join(root, 'cv.md'), path.join(root, 'data', 'cv-approved.json')];
+    const before = [profile, cv, approved].map((file) => readFileSync(file, 'utf8'));
+    const asked = () => openQuestions({ applications: [lost], jobs: [] }, root).find((q) => q.kind === 'settle');
+    const answer = async (given) => { const q = asked(); questionsNow({ applications: [lost], jobs: [] }, root); await answerQuestion(q.id, given, root); return q.id; };
+    const { settle } = loadKit(lost.n, root);
+    saveKit(lost.n, { settle: { start_on: inDays(40) } }, root);
+    assert.equal(asked(), undefined, 'they never resigned');
+    saveKit(lost.n, { settle: { start_on: inDays(40), resigned_on: inDays(-3) } }, root);
+    const { off, stage, letters, papers } = leavesAnyway(lost, root);
+    assert.deepEqual([off, stage, letters, papers.some(({ when }) => when === 'old'), papers.some(({ when }) => when === 'new'), leavesAnyway({ ...lost, status: 'Hired' }, root)], [true, 'notice', [], true, false, null], 'the page of the job keeps what is for leaving, and nothing for a start there');
+    assert.match(asked().why, /^You resigned on .+ for the job at Brindle, and that one is off\. By your notice your last day is /);
+    saveKit(lost.n, { settle: { start_on: inDays(-50), resigned_on: inDays(-90) } }, root);
+    assert.deepEqual([asked().what, asked().why.replace(/ on .+, and/, ', and').replace(/was .+/, 'was then.')], ['Your CV says that you still work at Kitebird Labs. When was your last day there?', 'You resigned, and by your notice it was then.'], 'nobody is still leaving once that day has gone');
+    saveKit(lost.n, { settle: { start_on: inDays(40), resigned_on: inDays(-3) } }, root);
+    const id = await answer({ value: '', words: inDays(9) });
+    const { notice_period_days: days, start_from: from } = readProfile(root).cover_letter;
+    assert.ok(!days && /^(?:From )?\d{1,2} \p{L}+ 20\d\d$/u.test(from), `${days} ${from}`);
+    const { next, waiting } = screenNow({ applications: [lost], jobs: [] }, root);
+    assert.match([next, ...waiting].map((step) => `${step.title} ${step.why}`).join('\n'), /Your last day at Kitebird Labs is .+\. See to these before you go\. Relieving letter and experience letter\./);
+    await takeBack(id, root);
+    assert.deepEqual([loadKit(lost.n, root).settle.last_day, readProfile(root).cover_letter.notice_period_days], [null, 30]);
+    await answer({ value: 'stay' });
+    assert.deepEqual([loadKit(lost.n, root).settle.resigned_on, asked()], [null, undefined]);
+    await takeBack(id, root);
+    saveSettle(lost.n, { last_day: inDays(-1) }, root);
+    await answer({ value: 'yes' });
+    assert.deepEqual([readProfile(root).cover_letter.notice_period_days, asked()], [0, undefined], 'they have left, and their CV says so');
+    [profile, cv, approved].forEach((file, i) => writeFileSync(file, before[i]));
+    saveKit(lost.n, { settle }, root);
+  });
+
   await t.test('what the first meeting left open comes days later: the morning switch, and why they would move', { skip: process.platform !== 'darwin' }, async (t) => {
     // A home of its own, and a launchctl that does nothing: the morning run of this Mac is never touched.
     const home = path.join(root, 'home');
@@ -655,6 +724,42 @@ test('every kind of question can be answered and taken back, and changes the rea
   });
 });
 
+test('lines that do not say what they did are one question, and each answer changes its own line', async (t) => {
+  const own = mkdtempSync(path.join(tmpdir(), 'unsaid-'));
+  t.after(() => rmSync(own, { recursive: true, force: true }));
+  mkdirSync(path.join(own, 'data'));
+  const cv = '# CV -- Ira Sample\n\n## Work Experience\n\n### Old Mill -- Pune\n\n**Engineer**\n2018 - 2020\n\n- Websites for hotels and an insurance broker\n\n### Mock Metals -- Pune\n\n**ML Engineer**\n2021 - Present\n\n- REST API for the presses, used in 3 plants\n- Intake of the scan events over Kafka\n- Led the audit for the line\n';
+  writeFileSync(path.join(own, 'cv.md'), cv);
+  const ask = (day) => questionsNow({ applications: [], jobs: [] }, own, day).waiting.filter(({ kind }) => kind === 'unsaid');
+  const [q, ...more] = ask('2026-01-01');
+  assert.deepEqual([more, q.what, q.lines.map(({ quote }) => quote.split(' ')[0])], [[], 'These 3 lines do not say what you did.', ['REST', 'Intake', 'Websites']], 'the newest job first');
+  assert.equal(readFileSync(path.join(own, 'cv.md'), 'utf8'), cv, 'asking changes nothing');
+  const [api, intake, sites] = q.lines;
+  await answerQuestion(api.id, { value: 'ran' }, own);
+  await answerQuestion(intake.id, { value: 'leave' }, own);
+  await answerQuestion(sites.id, { value: '', words: 'Made four hotel websites' }, own);
+  assert.equal(readFileSync(path.join(own, 'cv.md'), 'utf8'), cv.replace('- REST API for', '- Maintained a REST API for').replace('Websites for hotels and an insurance broker', 'Made four hotel websites'));
+  assert.deepEqual(ask('2026-01-02'), [], 'asked once');
+  await takeBack(sites.id, own);
+  await takeBack(api.id, own);
+  assert.equal(readFileSync(path.join(own, 'cv.md'), 'utf8'), cv);
+});
+
+test('a line is only asked about when it names a thing and nothing in it says what they did', () => {
+  const asked = (line) => unsaid(`## Work Experience\n\n### Mock Metals\n\n**Engineer**\n2020 - 2022\n\n- ${line}\n`)[0]?.ways[0].line.slice(2) ?? null;
+  for (const [line, built] of [
+    ['REST APIs that the shops use to ask for a price', 'Built REST APIs that the shops use to ask for a price'], ['API gateway for 12 services with rate limits', 'Built an API gateway for 12 services with rate limits'],
+    ['Small command line tool in Go to replay events, still in use when I left', 'Built a small command line tool in Go to replay events, still in use when I left'], ['Intake of the scan events over Kafka: consumers in Kotlin', 'Built the intake of the scan events over Kafka: consumers in Kotlin'],
+    ['Websites and booking forms for hotels in Java', 'Built websites and booking forms for hotels in Java'], ['Android app for field engineers, offline first', 'Built an Android app for field engineers, offline first'],
+  ]) assert.equal(asked(line), built);
+  for (const line of [
+    'Docker, Kubernetes (as a user, not admin), GitLab CI, Grafana', 'Java, Spring Boot, REST APIs for banking clients', 'Member of the hiring panel, around 120 interviews', 'Responsible for the backend of the web app', 'On call every fifth week, wrote the runbooks for the service',
+    'Overnight reports: from about 5 hours to 40 minutes', 'Latency of the API from 400 ms to 80 ms', 'Design system for internal apps used by 5 teams', 'Automated pipeline for 12 services', 'Split the order service from one monolith into 5 services', 'Website for a hotel, built with PHP', 'Tech lead for the ledger platform of the bank',
+    'Written SQL queries for backend data validation', 'Drawn screens for the booking app of a hotel',
+    'Webservices in Java für Banken und Versicherungen', 'Outil en ligne de commande pour rejouer les messages', 'API REST para el portal de clientes de la tienda',
+  ]) assert.equal(asked(line), null, line);
+});
+
 test('every question says why, what I do without an answer, and ends in a button or a box', async () => {
   for (const q of await open()) {
     assert.ok(q.what && q.why && q.otherwise && (q.choices.length || q.words), q.id);
@@ -693,6 +798,55 @@ test('after five quiet days I ask once whether to look wider, with what I counte
   assert.match(portals(), /positive:\n +- "Backend"\n +- "Software Engineer"\n/);
   await answerQuestion('wider', { value: 'no' }, folder);
   assert.doesNotMatch(portals(), /Software Engineer/);
+});
+
+test('someone who set up with version 1.8 is asked once about all the newer names for their work, and a yes adds only those', async (t) => {
+  const folder = mkdtempSync(path.join(tmpdir(), 'names-'));
+  t.after(() => rmSync(folder, { recursive: true, force: true }));
+  const put = (name, text) => { mkdirSync(path.dirname(path.join(folder, name)), { recursive: true }); writeFileSync(path.join(folder, name), text); };
+  const portals = () => readFileSync(path.join(folder, 'portals.yml'), 'utf8');
+  const day = (days) => localToday(new Date(Date.now() - days * 86_400_000));
+  // They took "Software Developer" out themselves, and "SRE" is theirs.
+  const before = '# my list\ntitle_filter:\n  positive:\n    # what I do\n    - "Backend"\n    - "Software Engineer"\n    - "SRE"\n  negative:\n    - "Manager"\nlocation_filter:\n  allow:\n    - "India"\nadded_by_hand:\n  titles:\n    - "SRE"\n';
+  put('portals.yml', before);
+  put('cv.md', '# Asha Rao\n\n- Python services for a made-up bank');
+  put('config/profile.yml', 'candidate:\n  years_of_experience: 6\nlocation:\n  country: India\n');
+  put('data/first-meeting.json', JSON.stringify({ done: new Date(Date.now() - 9 * 86_400_000).toISOString() }));
+  const ask = () => openQuestions({ applications: [], jobs: [] }, folder).find((q) => q.kind === 'names');
+  const onToday = (days) => questionsNow({ applications: [], jobs: [] }, folder, day(days)).waiting.some(({ id }) => id === 'names');
+  const titles = () => loadYaml(portals()).title_filter.positive;
+
+  const q = ask();
+  assert.equal(q.what, 'I know more names for your kind of work now, such as “Software Architect” and “Python”. Shall I look for those too?');
+  const waitForIt = () => { for (let days = 0; !onToday(-days); days += 1) assert.ok(days < 60); };
+  waitForIt();
+  await answerQuestion('names', { value: 'yes' }, folder);
+  assert.deepEqual(titles().slice(0, 3), ['Backend', 'Software Engineer', 'SRE']);
+  assert.ok(['SWE', 'Staff Engineer', 'Python'].every((name) => titles().includes(name)));
+  assert.ok(!titles().includes('Software Developer'), 'a name from before that they do not have may be one they took out');
+  assert.match(portals(), /^# my list\n[\s\S]*# what I do\n[\s\S]*added_by_hand:\n {2}titles:\n {4}- "SRE"\n$/);
+  assert.equal(ask(), undefined);
+
+  await takeBack('names', folder);
+  assert.equal(portals(), before);
+  await answerQuestion('names', { value: 'no' }, folder);
+  assert.equal(portals(), before);
+  assert.equal(onToday(-60), false, 'a no is for good');
+
+  rmSync(path.join(folder, 'data', 'questions.json'));
+  put('data/first-meeting.json', JSON.stringify({ done: new Date(Date.now() - 9 * 86_400_000).toISOString(), names: true }));
+  assert.equal(ask(), undefined, 'a set-up of today has them all, so one that is missing they took out');
+
+  // With two years, a junior job is theirs too, and version 1.8 skipped it.
+  const skips = before.replace('- "Manager"', '- "Manager"\n    - "Junior"');
+  put('portals.yml', skips);
+  put('config/profile.yml', 'candidate:\n  years_of_experience: 2\nlocation:\n  country: India\n');
+  put('data/first-meeting.json', JSON.stringify({ done: new Date(Date.now() - 9 * 86_400_000).toISOString() }));
+  waitForIt();
+  await answerQuestion('names', { value: 'yes' }, folder);
+  assert.ok(buildTitleFilter(loadYaml(portals()).title_filter)('Junior Backend Engineer'));
+  await takeBack('names', folder);
+  assert.equal(portals(), skips);
 });
 
 test('after twenty applications without a call I propose one change, from their own files, once for each stretch of silence', async (t) => {
@@ -859,9 +1013,25 @@ test('a form that has not gone out says what the You page says now, and what the
   const written = [['Expected CTC', '₹65,00,000 a year'], ['Expected salary', 'About ₹40 lakh to start with'], ['Which city do you currently live in?', 'Bengaluru'], ['Why us?', 'I like the maps of Bengaluru.']];
   const now = readFileSync(profile, 'utf8');
   saveKit(n, { answers: written.map(([question, answer]) => ({ question, answer, needs_you: false })) }, own);
+  writeFileSync(profile, setField(now, 'candidate', 'location', 'Bengaluru, India'));
+  followByHand(own);
+  // Changed in the file itself, where no page sees it.
   writeFileSync(profile, setField(setField(now, 'compensation', 'target_range', '₹70 lakh'), 'candidate', 'location', 'Pune, India'));
-  formsFollow(setField(now, 'candidate', 'location', 'Bengaluru, India'), own);
+  followByHand(own);
   assert.deepEqual(loadKit(n, own).answers.map(({ answer }) => answer), ['₹70 lakh', 'About ₹40 lakh to start with', 'Pune', 'I like the maps of Bengaluru.']);
+  rmSync(profile);
+  followByHand(own);
+  assert.equal(loadKit(n, own).answers[0].answer, '₹70 lakh', 'a profile that is gone empties no form');
+  writeFileSync(profile, now);
+  // "Address" is the street alone where the form asks for the postcode too, and what they typed for one employer stays.
+  const lives = (street, text = now) => setField(setField(text, 'location', 'street', street), 'location', 'postcode', '411001');
+  saveKit(n, { answers: [['Address', '12 Example Road'], ['Postcode', '411001'], ['Home address', '99 Typed Lane', true]].map(([question, answer, from_you]) => ({ question, answer, needs_you: false, from_you })) }, own);
+  writeFileSync(profile, lives('12 Example Road'));
+  followByHand(own);
+  writeFileSync(profile, lives('3 New Street'));
+  assert.deepEqual(formsFollow(lives('12 Example Road'), own), [{ company: 'Quillstack', says: '3 New Street' }]);
+  assert.deepEqual(loadKit(n, own).answers.map(({ answer }) => answer), ['3 New Street', '411001', '99 Typed Lane']);
+  assert.doesNotMatch(everythingTold(own), /Typed Lane|New Street/, 'no question to Claude has an address in it');
   saveKit(n, { answers: answers.map((a) => ({ ...a })) }, own);
   toldOnForm({ question: 'What is your notice period?', company: 'Lumen Labs', answer: '60 days' }, own);
   assert.deepEqual(loadKit(n, own).answers.slice(1, 3).map(({ answer }) => answer), ['60 days', '60'], 'also when they said it on another form');

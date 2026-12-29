@@ -27,8 +27,8 @@ const linesOf = (part) => part.split('\n').slice(1).reduce((all, line, i, raw) =
   const goesOn = /^\s/.test(line) && raw[i - 1]?.trim() && LISTED.test(all.at(-1) ?? '') && !LISTED.test(words) && !/^(?:<!--|```|\||#)/.test(words);
   return !words ? all : goesOn ? all.with(-1, `${all.at(-1)} ${words}`) : [...all, words];
 }, []);
-/** Two parts with one name are one here. */
-export const partsOf = (cv) => cv.split(/^## /m).slice(1).reduce((parts, part) => { const name = part.split('\n')[0].trim(); return { ...parts, [name]: [...(parts[name] ?? []), ...linesOf(part)] }; }, {});
+/** Two parts with one name are one here. What they put inside a remark is out of use, and no page may bring it back. */
+export const partsOf = (cv) => cv.replace(/<!--[\s\S]*?-->/g, '').split(/^## /m).slice(1).reduce((parts, part) => { const name = part.split('\n')[0].trim(); return { ...parts, [name]: [...(parts[name] ?? []), ...linesOf(part)] }; }, {});
 export function jobsOf(cv) {
   const parts = partsOf(cv);
   const experience = [];

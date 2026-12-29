@@ -2,6 +2,7 @@
 import { cleanDesign, readable } from "./design.mjs";
 import { inBrackets, siteText } from "./one-row.mjs";
 import { asPrinted, cut, lineRuns, marksOf, onPage, orderOf, paperHtml, plain, toMarkdown, usualName, wholeOrder } from "./paper.mjs";
+import { datesAlike, periodKey } from "./periods.mjs";
 
 /** @typedef {import("./types").Cv} Cv */
 
@@ -310,11 +311,12 @@ export const removeTogether = (cv, { list, from, to }) => Array.from({ length: t
 
 /**
  * What they picked across several lines goes. Bullets and entries with nothing left go too, and what is left of the first and the last bullet of one list becomes one line.
- * @param {Cv} cv @param {{ path: string, start: number, end: number }[]} parts in page order @param {boolean} [writes] something comes in their place @returns {{ cv: Cv, path: string | null, offset: number }} where the caret goes
+ * @param {Cv} cv @param {{ path: string, start: number, end: number }[]} parts in page order @param {boolean} [writes] something comes in their place @returns {{ cv: Cv, path: string, offset: number }} where the caret goes
  */
 export function cutAcross(cv, parts, writes = false) {
   const [first, last] = [parts[0], /** @type {typeof parts[0]} */ (parts.at(-1))];
-  let next = parts.reduce((page, { path, start, end }) => putIn(page, path, start, end, []), cv);
+  const emptied = parts.reduce((page, { path, start, end }) => putIn(page, path, start, end, []), cv);
+  let next = emptied;
   const inOneList = first !== last && isBullet(first.path) && isBullet(last.path) && placeOf(first.path).list === placeOf(last.path).list;
   if (inOneList) {
     const { list, at } = placeOf(first.path);
@@ -334,14 +336,17 @@ export function cutAcross(cv, parts, writes = false) {
     if (!first.path.startsWith(`more.${n}.`)) next = relist(next, "more", without(next.more, n));
     else if (!own.length) next = setAt(next, `more.${n}.lines`, [""]); // the caret goes there, and what they write next
   }
-  // A whole section with its heading: what they write now is its first entry, under the name it had. One that only their history can fill goes, and nothing is written.
-  const [, key] = first.path.match(/^sections\.(\w+)$/) ?? [];
-  if (key && !onPage(next, key)) {
-    const { [key]: _gone, ...sections } = next.sections ?? {};
-    const named = { ...next, sections: cv.sections?.[key] === undefined ? sections : { ...sections, [key]: cv.sections[key] } };
-    const added = writes && key in EMPTY ? addTo(named, key) : null;
-    if (!writes) return { cv: named, path: first.path, offset: 0 };
-    return added ? { cv: added.cv, path: typeof EMPTY[key] === "string" ? added.item : `${added.item}.${Object.keys(EMPTY[key])[0]}`, offset: 0 } : { cv: named, path: null, offset: 0 };
+  // A whole section with its heading keeps the name it had. What they write now is its first line: in the heading it would be gone with the next save, which hides a section that has nothing in it.
+  const gone = (/** @type {string} */ key) => (key === "summary" ? !next.summary : key === "experience" ? next.experience.every((_, n) => empty(`experience.${n}`)) : !onPage(next, key));
+  const [key, ...others] = parts.map(({ path }) => path.match(/^sections\.(\w+)$/)?.[1]);
+  for (const one of [key, ...others]) if (one && gone(one)) { const { [one]: _gone, ...sections } = next.sections ?? {}; next = { ...next, sections: cv.sections?.[one] === undefined ? sections : { ...sections, [one]: cv.sections[one] } }; }
+  if (key && gone(key)) {
+    if (key === "experience") return { cv: next, path: "experience.0.role", offset: 0 };
+    if (key === "summary") return { cv: next, path: key, offset: 0 };
+    if (!writes) return { cv: next, path: first.path, offset: 0 };
+    if (!(key in EMPTY)) return { cv: { ...next, [key]: [emptied[key][0]] }, path: `${key}.0.title`, offset: 0 }; // a school or a certificate is one of their history, and a save asks about what they changed in it
+    const added = addTo(next, key);
+    return { cv: added.cv, path: typeof EMPTY[key] === "string" ? added.item : `${added.item}.${Object.keys(EMPTY[key])[0]}`, offset: 0 };
   }
   return { cv: next, path: first.path, offset: first.start };
 }
@@ -352,6 +357,9 @@ export function canSay(cv, path) {
   const more = { projects: [["description", "What it does"], ["badge", "Its date or kind"]], awards: [["org", "Who gave it"], ["year", "Its year"]], skills: [["category", "The kind of skill"]] }[kind] ?? [];
   return more.filter(([field]) => getAt(cv, item)?.[field] === undefined && !(field === "description" && getAt(cv, item)?.bullets?.length)).map(([field, say]) => ({ path: `${item}.${field}`, say }));
 }
+
+/** The CV as the editor draws it, with an empty place for all that an entry can also say. Nothing of it is saved or printed. @param {Cv} cv @returns {Cv} */
+export const withPlaces = (cv) => ["projects", "awards", "skills"].flatMap((kind) => (cv[kind] ?? []).flatMap((_, n) => canSay(cv, `${kind}.${n}.`))).reduce((page, { path }) => setAt(page, path, ""), cv);
 
 /** Where the caret goes: to this line, or to the closest one above when a place or a date with nothing in it is not drawn any more. @param {string[]} before the lines as they stood @param {string[]} after as they stand now @param {string} path @returns {string | undefined} */
 export const lineNear = (before, after, path) => (after.includes(path) ? path : before.slice(0, Math.max(0, before.indexOf(path))).findLast((one) => after.includes(one)));
@@ -425,7 +433,7 @@ export function lineHolding(cv, claim) {
 /** Whether a need stands only in a list of words there. That a tool is named proves no work with it. @param {string | null} path what `lineSaying` found */
 export const onlyListed = (path) => /^(?:skills|competencies)\./.test(path ?? "");
 
-const asDates = (text) => plain(text).toLowerCase().replace(/[–—]/g, "-").replace(/\s+/g, "");
+const asDates = (text) => periodKey(plain(text)).replace(/\s+/g, "");
 /** What proves a need when no line of `linesOf` says it, because it cannot be edited: when they worked ("4+ years"), or what they studied. @param {Cv} cv @returns {"dates" | "studies" | null} */
 export function byFacts(cv, quote) {
   if (quote && ["education", "certifications"].flatMap((key) => (onPage(cv, key) ? cv[key] : [])).some((one) => overlap(quote, [one.title, one.org, one.year, one.description].join(" ")) >= 0.6)) return "studies";
@@ -437,11 +445,11 @@ export function byFacts(cv, quote) {
 export const tidy = (text) => String(text ?? "").replace(/\*\*(\s*)([^*]*?)(\s*)\*\*/g, (_, before, inner, after) => (inner ? `${before}**${inner}**${after}` : before || after)).replace(/\s+/g, " ").trim();
 const tidyAll = (entry, keys) => Object.fromEntries(keys.map((key) => [key, tidy(entry[key])]).filter(([, value]) => value));
 /** A CV as the page opens it. A field that is empty on disk is not on paper, and a save drops it, so it is no line here either. @param {Cv} cv @returns {Cv} */
-export const opened = (cv) => ({ ...cv, ...Object.fromEntries(["projects", "skills"].filter((kind) => cv[kind]).map((kind) => [kind, cv[kind].map((entry) => Object.fromEntries(Object.entries(entry).filter(([, value]) => value !== "")))])) });
+export const opened = (cv) => datesAlike({ ...cv, ...Object.fromEntries(["projects", "skills"].filter((kind) => cv[kind]).map((kind) => [kind, cv[kind].map((entry) => Object.fromEntries(Object.entries(entry).filter(([, value]) => value !== "")))])) });
 const lines = (all) => (Array.isArray(all) ? all : []).map(tidy).filter(Boolean);
 const list = (value) => (Array.isArray(value) ? value.filter((entry) => entry && typeof entry === "object") : []);
 export const KEYS = { experience: ["company", "role", "dates"], education: ["title", "org", "year"], certifications: ["title", "org", "year"] };
-const keyOf = (kind, entry) => KEYS[kind].map((fact) => String(entry[fact] ?? "").toLowerCase().replace(/[–—]/g, "-").replace(/\s+/g, " ").trim()).join("|"); // their history may write a date with another dash
+const keyOf = (kind, entry) => KEYS[kind].map((fact) => periodKey(entry[fact])).join("|"); // their history may write a date in another way
 const allSites = (value) => (value && typeof value === "object" ? { url: tidy(value.url), display: tidy(value.display || value.url).replace(/\/$/, "") } : tidy(value));
 /** The facts they changed on the page: those that are not what they were when they began. @param {string} kind @param {any} entry @returns {Record<string, any>} */
 const changedFacts = (kind, entry) => (entry?.was && typeof entry.was === "object" ? Object.fromEntries(FACTS[kind].filter((fact) => JSON.stringify(allSites(entry[fact])) !== JSON.stringify(allSites(entry.was[fact]))).map((fact) => [fact, allSites(entry[fact])])) : {});
@@ -552,6 +560,6 @@ export function withEdits(stored, sent, known, { unsaved = false } = {}) {
     ...(sent.moved === true && { moved: true }),
     ...(cleanDesign(sent.design) && { design: cleanDesign(sent.design) }),
   };
-  const marks = cleanMarks(sent.marks, cv);
+  const marks = cleanMarks(sent.marks, datesAlike(cv)); // as the lines stand on the page
   return { ...cv, ...(Array.isArray(sent.order) && { order: wholeOrder({ ...cv, order: lines(sent.order) }) }), ...(marks && { marks }) };
 }

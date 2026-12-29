@@ -242,3 +242,19 @@ test('a file they keep elsewhere, with a link to it here, is written there', { s
   writeWhole(link, 'new');
   assert.deepEqual([readFileSync(real, 'utf8'), readlinkSync(link), readdirSync(root).length + readdirSync(path.dirname(real)).length], ['new', real, 3]);
 });
+
+test('a folder that was deleted while I work is not made again, and one that is there gets the folders it needs', () => {
+  const root = mkdtempSync(path.join(tmpdir(), 'gone-'));
+  const before = process.env.CALLBACK_ROOT;
+  process.env.CALLBACK_ROOT = root;
+  try {
+    writeWhole(path.join(root, 'data', 'work', 'a.json'), '{}');
+    rmSync(root, { recursive: true });
+    assert.throws(() => writeWhole(path.join(root, 'data', 'work', 'a.json'), '{}'), /I cannot find the folder/);
+    assert.throws(() => asOneStep(path.join(root, 'data', 'work', 'queue'), () => {}), /I cannot find the folder/);
+    assert.equal(existsSync(root), false);
+  } finally {
+    if (before === undefined) delete process.env.CALLBACK_ROOT; else process.env.CALLBACK_ROOT = before;
+    rmSync(root, { recursive: true, force: true });
+  }
+});

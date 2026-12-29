@@ -73,7 +73,7 @@ export function SettingsScreen({ search: loaded, schedule, signed, broken, copy,
         {part("general", <>
           <Block title="Light or dark"><Look /></Block>
           <Block title={newer ? `Version ${newer} is out` : "Updates"}>
-            <p>{!newer && `You have version ${version}. `}A new version comes with one command in {lines.place}. I copy your files first, and they stay as they are.</p>
+            <p>{!newer && `You have version ${version}. `}A new version comes with one command in {lines.place}. I copy your files first.</p>
             <Typed id="update" open={Boolean(newer)} title="Show the command">
               <Command>{lines.update}</Command>
               <p className="text-quiet">It also puts back what I need and cannot find, such as the browser that draws your PDFs.</p>
@@ -83,7 +83,7 @@ export function SettingsScreen({ search: loaded, schedule, signed, broken, copy,
         </>)}
         {part("morning", <>
           <Morning schedule={schedule} signed={signed} />
-          <section id="where" className="mt-10"><h3 className="mb-2 font-semibold">Where I look</h3>{!search ? <NoSearch /> : "error" in search ? <Note kind="problem" title={search.error} /> : <Watching search={search} broken={broken} onChange={setSearch} />}</section>
+          <section id="where" className="mt-10"><h3 className="mb-2 font-semibold">Where I look</h3>{!search ? <NoSearch /> : "error" in search ? <Note title="I cannot read these now.">What to mend is at the top of this page.</Note> : <Watching search={search} broken={broken} onChange={setSearch} />}</section>
         </>)}
         {part("claude", <Claude />)}
         {part("privacy", <>

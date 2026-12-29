@@ -3,8 +3,10 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { avoidCompany, boardHint, companyKey, companyNamed, hiresHere, loadCompanies, markAvoided, nameBook, stopAvoiding } from '../../agent/companies.mjs';
+import { avoidCompany, boardHint, companyFile, companyKey, companyNamed, hiresHere, loadCompanies, markAvoided, nameBook, stopAvoiding } from '../../agent/companies.mjs';
+import { avoider } from '../../agent/jobs.mjs';
 import { researchCompany } from '../../agent/research.mjs';
+import { parseBlacklist } from '../../engine/scan.mjs';
 
 function scratch(t, files = {}) {
   const root = mkdtempSync(path.join(os.tmpdir(), 'callback-companies-'));
@@ -128,4 +130,26 @@ test('a large employer is one company under both of its names', async (t) => {
   assert.deepEqual(marked.filter(({ avoid }) => avoid).map(({ name }) => name).sort(), ['Cognizant Technology Solutions India Pvt Ltd', 'EY', 'Tata Consultancy Services Ltd']);
   const keyOf = nameBook([{ name: 'Tata Consultancy Services' }], []);
   assert.equal(keyOf('TCS'), keyOf('Tata Consultancy Services'), 'also when their notes have the long name');
+});
+
+test('a company is avoided however its name is written, and another one is not', async (t) => {
+  const root = scratch(t);
+  for (const name of ['Smith & Sons', 'globexlabs.com', 'CTS']) await avoidCompany(name, root);
+  const seen = (names) => markAvoided(loadCompanies(names.map((company, id) => ({ id: String(id), company })), root), root).then((all) => Object.fromEntries(all.map(({ name, avoid }) => [name, avoid?.company ?? null])));
+  assert.deepEqual(await seen(['Smith and Sons', 'Globexlabs Limited', 'Cognizant', 'CTS Corporation']), { 'Smith and Sons': 'Smith & Sons', 'Globexlabs Limited': 'globexlabs.com', Cognizant: 'CTS', 'CTS Corporation': null });
+  const avoids = avoider(avoidList(root), nameBook([], ['Globexlabs Limited']));
+  assert.deepEqual(['Smith and Sons', 'Globexlabs Limited', 'CTS Corporation', 'Lever'].map((name) => avoids(name, '')), [true, true, false, false]);
+  assert.equal(companyFile('Smith and Sons'), 'smithandsons.json', 'what I kept about it before is still found');
+});
+
+test('a reason they wrote for avoiding a company is there again when they avoid it again', async (t) => {
+  const root = scratch(t);
+  const row = (since) => `| Acme | ${since} | company | They never paid my friend |`;
+  writeFileSync(path.join(root, 'data', 'blacklist.md'), `| Company | Since | Scope | Reason |\n|---|---|---|---|\n${row('2026-01-02')}\n| Hooli | 2026-01-02 | company | |\n`);
+  for (const name of ['Acme', 'Hooli']) assert.equal(await stopAvoiding(name, root), true);
+  assert.deepEqual(parseBlacklist(avoidList(root)).size, 0, 'none of them is avoided now');
+  assert.doesNotMatch(avoidList(root), /Hooli/);
+  await avoidCompany('ACME', root, new Date(2026, 5, 7));
+  assert.match(avoidList(root), /\| ACME \| 2026-06-07 \| company \| They never paid my friend \|\n/);
+  assert.doesNotMatch(avoidList(root), /not any more/);
 });

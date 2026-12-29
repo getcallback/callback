@@ -122,12 +122,13 @@ export function foldLatin1Accents(name) {
 }
 
 /**
- * One employer can be written with "The" in front, with an accent ("Café"), or with "N.A." after a bank. Only the
- * accents of Latin-1 go: ż, ė, ġ and š are letters of their own.
+ * One employer can be written with "The" in front, with an accent ("Café"), with "N.A." after a bank, or with "and" for
+ * its "&". Only the accents of Latin-1 go: ż, ė, ġ and š are letters of their own.
  */
 export function foldCompanyText(name) {
   return foldLatin1Accents(name)
     .replace(NATIONAL_ASSOCIATION_RE, '')
+    .replace(/\s+(?:and|und|et|y)(?=\s+\S)/giu, ' &')
     .replace(/^the(?:\s+|[^\p{L}\p{N}\p{Ps}]+)(?=\S)/iu, '');
 }
 
@@ -615,6 +616,9 @@ export function hasNoteEntry(notes, entry) {
   const kept = String(notes ?? '').trim();
   return kept === entry || kept.startsWith(`${entry}; `) || kept.endsWith(`; ${entry}`) || kept.includes(`; ${entry}; `);
 }
+
+/** The same Notes without one whole entry. */
+export const withoutNoteEntry = (notes, entry) => `; ${String(notes ?? '').trim()}; `.replace(`; ${entry}; `, () => '; ').slice(2, -2);
 
 /** The id of a state (`interview`) for a Status cell, also with a date in it (`Rejected 2026-06-01`), or null. */
 export function resolveCanonicalStateId(input, states) {

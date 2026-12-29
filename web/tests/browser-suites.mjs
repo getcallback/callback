@@ -13,6 +13,7 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { pauseWork } from "../../agent/work.mjs";
 import { REQUIRE_WEB_SERVER_ENV } from "./helpers/live-server.mjs";
 
 const WEB = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -29,7 +30,7 @@ const SUITES = {
   sizes: { url: "SIZES_TEST_URL", root: "SIZES_TEST_ROOT", fixture: "demo" },
   window: { url: "WINDOW_TEST_URL", root: "WINDOW_TEST_ROOT", fixture: "demo" },
   "apply-drive-submit-block": { url: "APPLY_DRIVE_BLOCK_TEST_URL", fixture: "blank" },
-  "proxy-gate": { url: "PROXY_GATE_TEST_URL", fixture: "blank" },
+  "proxy-gate": { url: "PROXY_GATE_TEST_URL", root: "PROXY_GATE_TEST_ROOT", fixture: "blank" },
 };
 
 // Cleared for every suite, so a value from the caller's shell cannot point one at another server.
@@ -173,6 +174,7 @@ async function attempt(name) {
     problem = { message: err.message, retryable: true };
   } finally {
     if (server) await stop(server);
+    if (root) await pauseWork(root); // the worker goes on without the server, as it does for a person
     if (problem && logPath && fs.existsSync(logPath)) {
       console.log(`--- ${name} server log ---\n${fs.readFileSync(logPath, "utf8").slice(-8_000)}`);
     }

@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
+import { localToday } from '../../engine/lib/local-today.mjs';
 
 process.env.CALLBACK_ROOT = mkdtempSync(path.join(tmpdir(), 'message-'));
 const { writeMessage } = await import('../../agent/message.mjs');
@@ -11,6 +12,7 @@ const { readPackage } = await import('../../agent/ctc.mjs');
 const { saveKit } = await import('../../agent/kits.mjs');
 const { readOffer } = await import('../../agent/offer.mjs');
 const { hidePrivatePay, privatePay } = await import('../../agent/person.mjs');
+const { dayWords, plus } = await import('../../agent/timeline.mjs');
 const { everythingTold, knownOf } = await import('../../agent/told.mjs');
 
 test('a note asking for news knows what happened, and never has a gap in it', async () => {
@@ -40,6 +42,10 @@ test('a note asking for news knows what happened, and never has a gap in it', as
   Object.assign(job, { review: { on: '2026-01-05', thank_you: ['Put right the answer about tests: [what you really do].'] } });
   assert.match((await asked('thank_you', 'Hello Mina,\n\nThank you. I would delete the test.'))[1], /only they can say what stands in \[what you really do\]/);
   assert.equal((await asked('thank_you', 'Hello Mina,\n\nThank you. [What you really do].'))[1], null);
+  const german = (gap) => asked('thank_you', `Guten Tag Mina,\n\nvielen Dank für das Gespräch. Zu den Tests möchte ich noch etwas sagen: ${gap}.`).then(([, wrong]) => wrong);
+  assert.equal(await german('[was bei den Tests stimmt]'), null, 'a gap is in the language of the message');
+  assert.match(await german('[what you really do]'), /a gap in it is in English/);
+  assert.match(await german('Ich lösche den Test'), /Leave each as a gap in square brackets, in the language of the message/);
   assert.match((await asked('after_no', 'Hello [name],\n\nThank you for the time you gave me.'))[1], /gap in brackets/);
 });
 
@@ -75,6 +81,18 @@ test('an answer to several times leaves one gap for the one they pick, then says
   assert.equal(wrong, null);
   assert.match((await about({ none: true }, 'Hello,\n\nNone of these times works for me.'))[1], /Ask for others/);
   assert.equal((await about({ none: true }, 'Hello,\n\nNone of these works for me. Could we do [times that suit you]?'))[2].none, true);
+});
+
+test('an answer to one time says yes to it, and leaves no choice between yes and no', async () => {
+  const on = plus(localToday(), 3);
+  const about = async (more, body = 'Hello,\n\n[Keep one: Yes, that works for me. / No, I cannot make it.]') => { let said; await writeMessage({ job: { company: 'Sol', title: 'AI Engineer', choice: { on, at: '20:30', times: [] }, ...more }, purpose: 'reply', channel: 'Email', received: 'Can we prepone it to 8:30 PM?', ask: async ({ prompt, check }) => { said = [/They talk on (.*), and that suits the engineer/.exec(prompt)?.[1], check({ subject: null, note: null, body, left_out: [] })]; return { subject: null, body }; } }); return said; };
+  const [day, wrong] = await about();
+  assert.equal(day, `${dayWords(on)} at 20:30`);
+  assert.match(wrong, /choice between yes and no/);
+  assert.equal((await about({}, 'Hello,\n\nYes, 8:30 PM works for me.'))[1], null);
+  assert.equal((await about({ clash: { company: 'Kite' } }))[0], undefined, 'they are taken then');
+  assert.equal((await about({ against: ['It is on a Sunday.'] }))[0], undefined);
+  assert.equal((await about({ against: ['It is on a Sunday.'], interview_on: on }))[0], day, 'they saved it all the same');
 });
 
 test('whoever they will meet is no client that the post names', async () => {
@@ -131,6 +149,10 @@ test('that they stay where they work is said in fixed words, and never where tha
   assert.match(offered.body, /^Hi Noor,\n\nThank you for the offer, .*I have decided to stay where I work now, so I will not accept it\./);
   assert.match(applied.body, /^Hello,\n\nI have decided to stay where I work now, so I am no longer applying for the AI Engineer job\./);
   assert.ok(short.subject === null && short.body.length <= 200, 'LinkedIn takes no more with an invitation');
+  const german = { replies: [{ from: 'Noor Haddad <noor@sol.example>', kind: 'offer', text: 'Wir möchten Ihnen die Stelle gern anbieten. Bitte geben Sie uns bis Freitag Bescheid.' }] };
+  const [said, brief] = [await note({ ...german, offered: true }), await note(german, { channel: 'LinkedIn' })];
+  assert.deepEqual([said.subject, said.body.split('\n\n').slice(0, 2).join(' ')], ['Angebot: AI Engineer', 'Guten Tag Noor Haddad, Vielen Dank für das Angebot und für die Zeit, die sich alle genommen haben. Ich habe mich entschieden, bei meinem jetzigen Arbeitgeber zu bleiben, und nehme es deshalb nicht an.'], 'in the language they wrote in');
+  assert.ok(/ziehe meine Bewerbung für die Stelle „AI Engineer“ zurück\.$/.test(brief.body) && brief.body.length <= 200);
 });
 
 test('a note asking for more time names the day, and never the other company', async () => {
@@ -181,12 +203,12 @@ test('what they earn now goes to nobody they did not tell it to, also from what 
 
   const write = async (body, given = {}) => {
     let said;
-    await writeMessage({ job: { company: 'Sol', title: 'AI Engineer' }, purpose: 'reply', channel: 'Email', received: 'What do you earn now?', answers: [{ question: 'Current CTC', answer: '18 LPA', needs_you: true, from_last: true }, { question: 'Notice period', answer: '45 days', needs_you: true }], ...given, ask: async ({ prompt, system, check }) => { said = [`${system}\n${prompt}`, check({ subject: 'x', note: null, body }) ?? '']; return { subject: 'x', body }; } });
+    await writeMessage({ job: { company: 'Sol', title: 'AI Engineer' }, purpose: 'reply', channel: 'Email', received: 'What do you earn now?', answers: [{ question: 'Current CTC', answer: '18 LPA', needs_you: true, from_last: true }, { question: 'Notice period', answer: '45 days', needs_you: true }, { question: 'Home address', answer: '99 Typed Lane', needs_you: true }], ...given, ask: async ({ prompt, system, check }) => { said = [`${system}\n${prompt}`, check({ subject: 'x', note: null, body }) ?? '']; return { subject: 'x', body }; } });
     return said;
   };
   const [seen, leaked] = await write('Hello,\n\nI am on 18 LPA now.');
   assert.match(seen, /45 days/);
-  assert.doesNotMatch(seen, /18 LPA|14 lakh/);
+  assert.doesNotMatch(seen, /18 LPA|14 lakh|Typed Lane/);
   assert.match(leaked, /private pay/);
   assert.doesNotMatch((await write('Hello,\n\nI am on 18 LPA now.', { note: 'Tell them I am on 18 LPA.' }))[1], /private pay/, 'they asked me to say it');
   assert.doesNotMatch((await write('Hello,\n\nThe 18 LPA you offer is under the band.', { received: 'We can offer 18 LPA.' }))[1], /private pay/, 'the company named it');
@@ -198,6 +220,15 @@ test('what they earn now goes to nobody they did not tell it to, also from what 
   const [hushed, wrong] = await write(gap);
   assert.match(hushed, /earns now is private/);
   assert.match(wrong, /Leave that question out/);
+  const leaves = async (received, more) => (await writeMessage({ job: { company: 'Sol', title: 'AI Engineer' }, purpose: 'reply', channel: 'Email', received, ask: async ({ schema }) => { assert.ok(schema.required.includes('left_out')); return { subject: 'x', body: 'Hello,', left_out: ['your current CTC', 'the names of two references'] }; }, ...more })).left_out;
+  assert.deepEqual(await leaves('Hi,\nCurrent CTC:\nNotice period:'), ['what you earn now', 'the names of two references'], 'they hear once that I left it out');
+  assert.deepEqual(await leaves('What pay do you expect?'), ['the names of two references']);
+  assert.deepEqual(await leaves('Current CTC?', { note: 'Say what I earn, I will fill it in.' }), ['your current CTC', 'the names of two references']);
+  const papers = (body, job, more) => write(body, { received: 'Kindly send payslips of last 3 months.', job: { company: 'Sol', title: 'AI Engineer', wants: ['Send your payslips for the last 3 months'], ...job }, ...more });
+  assert.match((await papers('Hello,\n\nI keep my pay private, so I will not be sharing these.'))[1], /once there is an offer/);
+  for (const later of ['I will gladly send my payslips once there is an offer.', 'Meine Gehaltsabrechnungen schicke ich Ihnen gern, sobald ein Angebot vorliegt.']) assert.equal((await papers(`Hello,\n\n${later}`))[1], '', later);
+  assert.doesNotMatch((await papers('Hello,\n\nThey are on their way.', { offered: true })).join(''), /once there is an offer\.\n|Say that they get them/, 'with an offer they are due');
+  assert.equal(await leaves('Kindly send payslips of last 3 months.').then((left) => left.includes('what you earn now')), false, 'the reply does answer that');
   assert.doesNotMatch((await write(gap, { note: 'Say what I earn, I will fill it in.' }))[1], /Leave that question out/, 'they asked for it this time');
 
   // Nobody writes an answer to such a question, and a rewrite does not read what they typed there.
@@ -223,6 +254,12 @@ test('in the answer to a question about pay every figure is pay, on a form and i
   const reply = async (body, received) => { let wrong; await writeMessage({ job: { company: 'Sol', title: 'AI Engineer' }, purpose: 'reply', channel: 'Email', received, ask: async ({ check }) => { wrong = check({ subject: 'x', note: null, body }) ?? ''; return { subject: 'x', body }; } }); return wrong; };
   assert.match(await reply('Hello,\n\nI am looking for 62,000.', 'What pay do you expect?'), /private pay/);
   assert.doesNotMatch(await reply('Hello,\n\nCould it be more than 62,000?', 'We pay 62,000. What do you say?'), /private pay/, 'the company named it');
+});
+
+test('a message that nobody reads to its end is sent back', async () => {
+  const wrong = async (words) => { let said; const body = `Hello,\n\n${'I look forward to it. '.repeat(words / 5)}`; await writeMessage({ job: { company: 'Sol', title: 'AI Engineer' }, purpose: 'intro', channel: 'Email', ask: async ({ check }) => { said = check({ subject: 'x', note: null, body }) ?? ''; return { subject: 'x', body }; } }); return said; };
+  assert.match(await wrong(400), /the message is 401 words\. Cut it to 180 or fewer/);
+  assert.doesNotMatch(await wrong(150), /words\. Cut it/);
 });
 
 test('the text of an email or an offer stays inside its own marks', async () => {

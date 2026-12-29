@@ -1,0 +1,20 @@
+<!doctype html>
+<!-- My own copy of how a Recruitee form is built, from what I know of it and not from a real page: names with dots, a tile over a hidden file box, yes and no as tiles, a list that is typed into, a box for the letter behind a button. The company is made up. -->
+<meta charset="utf-8"><title>Data Engineer - Northwind</title>
+<style>.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}</style>
+<main><h2>Apply for this job</h2><form novalidate action="/submitted" method="post">
+  <section><h3>My information</h3><p>Fill out the information below.</p>
+    <div class="sc-a"><label for="input-candidate.name-5"><span>Full name</span><span aria-hidden="true">*</span></label><input id="input-candidate.name-5" name="candidate.name" required aria-required="true"></div>
+    <div class="sc-a"><label for="input-candidate.email-6"><span>Email address</span><span aria-hidden="true">*</span></label><input id="input-candidate.email-6" name="candidate.email" type="email" required></div>
+    <div class="sc-a"><label for="input-candidate.phone-7"><span>Phone number</span><span aria-hidden="true">*</span></label><div class="sc-tel"><button type="button" aria-haspopup="listbox" aria-label="Country: Poland"><img alt="Poland"></button><input id="input-candidate.phone-7" name="candidate.phone" type="tel" value="+48 " required></div></div>
+  </section>
+  <section><h3>CV or resume<span aria-hidden="true">*</span></h3><p>Upload your CV or resume file</p>
+    <div class="sc-drop"><label for="input-candidate.cv-8"><span>Upload a file</span></label><span> or drag and drop here</span><input class="sr" id="input-candidate.cv-8" name="candidate.cv" type="file" required accept=".pdf,.docx"></div></section>
+  <section><h3>Cover letter</h3><p>Insert your cover letter here</p>
+    <div class="sc-drop"><label for="input-candidate.coverLetterFile-9"><span>Upload a file</span></label><span> or drag and drop here</span><input class="sr" id="input-candidate.coverLetterFile-9" name="candidate.coverLetterFile" type="file"></div></section>
+  <section><h3>Questions</h3><p>Please fill in additional questions</p>
+    <fieldset><legend>Do you need a visa to work in Poland?<span aria-hidden="true">*</span></legend><div role="radiogroup"><label><input class="sr" type="radio" name="candidate.openQuestionAnswers.0.flag" value="true" required><span>Yes</span></label><label><input class="sr" type="radio" name="candidate.openQuestionAnswers.0.flag" value="false"><span>No</span></label></div></fieldset>
+    <div class="sc-a"><label for="input-candidate.openQuestionAnswers.1.content-12"><span>What is your notice period?</span></label><input id="input-candidate.openQuestionAnswers.1.content-12" name="candidate.openQuestionAnswers.1.content"></div>
+  </section>
+  <section><h3>Legal agreements</h3><label><input type="checkbox" name="candidate.agreements.0.consent" required><span>Yes, Northwind may keep my details for one year.*</span></label></section>
+  <button type="submit">Send</button></form></main>

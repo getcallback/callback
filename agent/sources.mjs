@@ -14,7 +14,6 @@ import { atsVendorOf, KNOWN_ATS_VENDORS } from '../engine/ats-vendor.mjs';
 import { validateFlags } from '../engine/lib/cli-flags.mjs';
 import { isMainModule } from '../engine/lib/is-main-module.mjs';
 import { fromTheirFiles, notASite } from '../engine/lib/scan-settings.mjs';
-import { loadYaml } from '../engine/lib/yaml-document.mjs';
 import { resolveAtsApi } from '../engine/liveness-api.mjs';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
 import { countryCodeOf } from '../engine/providers/_country.mjs';
@@ -26,7 +25,8 @@ import { loadProviders, resolveProvider } from '../engine/providers/_registry.mj
 import { SYSTEMS } from '../engine/providers/stapply.mjs';
 import { isAggregatorUrl } from '../engine/url-key.mjs';
 import { DEFAULT_USER_AGENT } from '../engine/user-agent.mjs';
-import { readJson, readText, writeWhole } from './kits.mjs';
+import { searchSettings } from './boards.mjs';
+import { readJson, writeWhole } from './kits.mjs';
 import { wherePerson } from './person.mjs';
 import { KEEP_OUT, loadSources, refusedEntry, refusesSoftware } from './refused.mjs';
 import { sayWhy } from './work.mjs';
@@ -186,7 +186,7 @@ const lookedFor = ({ title_filter, location_filter, tracked_companies, job_board
 /** Looks at each place back to the last time it was read to its end, and at all of it once after they changed what they look for. */
 export async function scanSources({ root = getCallbackRoot(), today = new Date().toLocaleDateString('en-CA'), scan = runScan } = {}) {
   const kept = readJson(readsFile(root)) ?? {};
-  const portals = loadYaml(readText(path.join(root, 'portals.yml'))) ?? {};
+  const portals = searchSettings(root, { search: true });
   const mark = lookedFor(portals);
   const same = kept[LAST_LOOK]?.mark === mark;
   const before = same ? kept : Object.fromEntries(Object.entries(kept).map(([name, { whole: _, cut: _cut, ...read }]) => [name, read]));

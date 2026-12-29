@@ -46,6 +46,7 @@ test('a folder is listed by its repositories and documents, without what tools m
   assert.deepEqual(found.repos.map(({ name, owner, own, mine: n }) => [name, owner, own, n]).sort(), [['orders', 'northwind', false, 1], ['rooms', 'mira', true, 1]]);
   assert.deepEqual(found.papers.map(({ name, work: tick }) => [name, tick]), [['Thesis.md', true], ['shopping.txt', false]]);
   assert.deepEqual((await inFolder(path.join(work, 'rooms'), mine)).repos.map(({ name }) => name), ['rooms'], 'a repository by itself');
+  for (const quote of ['"', "'"]) assert.equal((await inFolder(`${quote}${path.join(work, 'rooms')}${quote}`, mine)).repos.length, 1, 'the path stood in quotes');
   assert.deepEqual((await inFolder(path.join(work, 'Thesis.md'), mine)).papers.map(({ name }) => name), ['Thesis.md'], 'a document by itself');
   assert.deepEqual((await inFolder(path.dirname(mine), mine)).papers.filter(({ id }) => id.includes(`${path.sep}mine${path.sep}`)), [], 'my own files are not their work');
   await assert.rejects(inFolder('/', mine), /everything on this computer/);

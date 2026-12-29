@@ -134,6 +134,23 @@ test("an answer typed on the form keeps what the agent saved at that moment", as
   assert.deepEqual(JSON.parse(readFileSync(kitFile, "utf8")).answers.slice(answers.length).map((a) => [a.question, a.answer]), [["Do you have a badge?", "No"], ["Do you have a car?", "Yes"]]);
 });
 
+test("a form that is open follows what they change under You", async (t) => {
+  const profile = join(root, "config/profile.yml");
+  const was = readFileSync(profile, "utf8");
+  t.after(() => { writeFileSync(profile, was); clearTimeout(globalThis.__coIdleTimer); });
+  const fields = [{ id: "notice", label: "Notice period", type: "text", required: true }];
+  globalThis.__openForm = async () => {
+    globalThis.__coApplySessions.set("n7", { id: "n7", fields, createdAt: Date.now(), page: { isClosed: () => false }, frame: { url: () => "" }, context: { close: async () => {} } });
+    return { id: "n7", fields, issues: [] };
+  };
+  const notice = (days) => writeFileSync(profile, `${was}cover_letter:\n  notice_period_days: ${days}\n`);
+  notice(60);
+  await post({ do: "open" });
+  assert.equal((await until("ready")).questions[0].value, "60 days");
+  notice(30);
+  assert.equal((await state()).questions[0].value, "30 days");
+});
+
 test("what they typed about a referee is not kept as an answer about themselves", async (t) => {
   t.after(() => { clearTimeout(globalThis.__coIdleTimer); globalThis.__applyRuns.delete("7"); });
   const run = { state: { phase: "ready", questions: [{ id: "mine", label: "Email", type: "email" }, { id: "theirs", label: "Email", type: "email", another: true }] }, sessionId: "x7" };

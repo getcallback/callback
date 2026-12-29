@@ -155,7 +155,7 @@ export function JobPane({ n, round, jobs, past, tracks, problem, onStart, onDebr
     >
       {problem && <Note kind="problem" title={problem} />}
       {asking && <HowItWent key={n} rounds={every} jobs={jobs} job={n} titled />}
-      {(talk === "today" || talk === "during") && meeting && !link && <Note title="I have no link to it.">If you meet online, look in their last message.</Note>}
+      {(talk === "today" || talk === "during") && meeting && !link && <Note title={target.app ? `It is on ${target.app}. I have no link to it.` : "I have no link to it."}>{target.app ? "Look for the link in their messages or in your calendar." : "If you meet online, look in their last message."}</Note>}
       {target.they_wrote && target.they_wrote.length > 0 && !asking && (
         <section>
           <h3 className="text-lg font-semibold">What they wrote about it</h3>

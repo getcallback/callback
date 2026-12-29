@@ -8,7 +8,7 @@ import { readInterviews } from "@/lib/interviews/server";
 import { dayWords } from "@/lib/interviews/words.mjs";
 import { statusName } from "@/lib/statuses.mjs";
 import { typeset } from "@/lib/typeset.mjs";
-import { yearsWords } from "@/lib/you/start.mjs";
+import { yearsShown } from "@/lib/you/start.mjs";
 import { readUser } from "@/lib/you/server";
 
 /** What they told me about themselves, and other words for it. Pay that no employer sees has no value here either: somebody may look over their shoulder. */
@@ -44,7 +44,7 @@ export async function readItems(): Promise<Item[]> {
     ...past.map(({ id, kind, title, company, at }): Item => ({ kind: "round", id: `/interviews?past=${id}`, name: title, more: [company && unnamed(company), kind === "practice" ? "practice" : "the real one", dayWords(at)].filter(Boolean).join(", ") })),
     ...[...rounds.likely, ...rounds.others].map(({ id, name }): Item => ({ kind: "round", id: `/interviews?round=${id}`, name, more: "To practise" })),
     ...(notes ? FACTS.flatMap(([key, name, part, also]): Item[] => {
-      const value = key === "years" ? (notes.years === null ? "" : yearsWords({ years: notes.years }).replace(" of experience", "")) : [notes[key]].flat().join(", ");
+      const value = key === "years" ? yearsShown(notes.years) : [notes[key]].flat().join(", ");
       return value ? [{ kind: "fact", id: `/you#${part}`, name, more: PRIVATE.includes(key) ? "No employer sees this" : value.replace(/\s+/g, " ").slice(0, 120), ...(also && { also: also.split(" ") }) }] : [];
     }) : []),
   ]);

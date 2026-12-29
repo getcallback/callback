@@ -22,10 +22,11 @@ process.env.CALLBACK_ROOT = root;
 after(() => rmSync(root, { recursive: true, force: true }));
 const { applicationsNow } = await import('../../agent/applications.mjs');
 const { makeDemo } = await import('../../agent/demo.mjs');
+const { planAhead } = await import('../../agent/interview.mjs');
 const { loadKit, saveKit } = await import('../../agent/kits.mjs');
 const { alertText } = await import('../../agent/morning.mjs');
-const { openQuestions } = await import('../../agent/questions.mjs');
-const { answerReply, interviewCalendar, keepReply, keepReview, keptPromise, setInterview, undoReply } = await import('../../agent/reply.mjs');
+const { answerQuestion, openQuestions, questionsNow, takeBack } = await import('../../agent/questions.mjs');
+const { answerReply, interviewCalendar, keepReply, keepReview, keptPromise, moveTest, setInterview, undoReply } = await import('../../agent/reply.mjs');
 const { stageReached } = await import('../../agent/outcome.mjs');
 const { setStatus } = await import('../../agent/status.mjs');
 const { declineTest, sentTest, takeTest } = await import('../../agent/test-task.mjs');
@@ -121,6 +122,66 @@ test('in the order of the diary: times sent and silence, a talk, a test before i
   await x.says('X interviews you today at 10 am.', "X's test is due on Tuesday at 6 pm.");
   clock(48, 12);
   await x.says('Thank X for the interview.', "X's test is due on Tuesday at 6 pm.");
+});
+
+test('more time for a test is asked for once their message sounds like it, and kept with the plan', async () => {
+  const x = await company('Saltmarsh');
+  clock(56);
+  await x.wrote('test', { test: task(58) });
+  saveKit(x.n, { test: { ...loadKit(x.n, root).test, plan: { steps: [] } } }, root);
+  await x.wrote('other', { meaning: 'They have your message.', quote: 'Got it, thanks' });
+  await x.says("X's test is due on Wednesday at 6 pm.");
+  await x.wrote('other', { meaning: 'They give you until Friday.', quote: 'Sure, take until Friday.' });
+  const { applications } = { applications: [await x.find()] };
+  const [q] = questionsNow({ applications, jobs: [] }, root).waiting.filter(({ what }) => /more time/.test(what));
+  assert.match(q.why, /^They wrote “Sure, take until Friday”\. I have it as due on Wednesday/);
+  await answerQuestion(q.id, { value: '', words: on(60) }, root);
+  assert.deepEqual([loadKit(x.n, root).test.on, loadKit(x.n, root).test.plan, (await x.find()).test.on], [on(60), { steps: [] }, on(60)]);
+  await takeBack(q.id, root);
+  assert.deepEqual([loadKit(x.n, root).test.on, (await x.find()).test.on], [on(58), on(58)]);
+  // They can also set it on the page of the job, and then there is nothing to ask.
+  await moveTest(x.n, { date: on(61), time: '12:00' }, root);
+  const moved = await x.find();
+  assert.deepEqual([moved.test.on, openQuestions({ applications: [moved], jobs: [] }, root).some(({ what }) => /more time/.test(what))], [on(61), false]);
+});
+
+test('a message that was never saved does not speak of its day as if it was still ahead', async () => {
+  const x = await company('Paperlantern');
+  const why = async () => today({ applications: [await x.find()], jobs: [], now: Date.now() }).next.why;
+  clock(60);
+  saveKit(x.n, { replies: [{ at: new Date().toISOString(), kind: 'interview', meaning: 'They want to meet you.', asks: [], interview: { on: on(62), at: '10:00', with: [], notes: [] } }] }, root);
+  clock(62);
+  assert.match(await why(), /^I have read it\. See what it means, then save it\.$/);
+  clock(63);
+  assert.match(await why(), /^They wanted to talk to you yesterday\. If you talked, save it\. If not, ask them for a new day\.$/);
+  const [{ at: when }] = loadKit(x.n, root).replies;
+  await keepReply(x.n, when, { none: true }, root);
+  assert.equal(loadKit(x.n, root).interview_on ?? null, null, 'a talk that did not happen is no talk they had');
+  await undoReply(x.n, when, root);
+  assert.equal(loadKit(x.n, root).replies[0].interview.on, on(62));
+  saveKit(x.n, { replies: [{ at: new Date().toISOString(), kind: 'interview', meaning: 'They offer times.', asks: [], interview: { on: null, times: [{ on: on(61), at: '10:00' }, { on: on(62), at: '10:00' }] } }] }, root);
+  assert.match(await why(), /^The last time they offered was yesterday\./);
+  saveKit(x.n, { replies: [{ at: new Date().toISOString(), kind: 'test', meaning: 'A test.', asks: [], interview: null, test: { what: 'A small search box', on: on(62) } }] }, root);
+  assert.match(await why(), /^Their test was due yesterday\. If you sent it, save this\./);
+});
+
+test('a talk late in the evening goes on after midnight, and what to practise for it goes when it is over', async () => {
+  const x = await company('Oakline Health');
+  clock(51);
+  await x.wrote('interview', { interview: talk(52, { time: '23:30', minutes: 60 }) });
+  assert.equal(planAhead(x.n, root).date, on(52));
+  clock(52, 23);
+  await x.says('X interviews you today at 11:30 pm.');
+  clock(53, 0);
+  await x.says('You are interviewing with X.');
+  clock(53, 1);
+  await x.says('Thank X for the interview.');
+  x.sent('Your thank-you');
+  await x.wrote('interview', { interview: talk(55) });
+  clock(55, 10);
+  assert.equal(planAhead(x.n, root).date, on(55), 'they can still be waiting for the call');
+  clock(55, 20);
+  assert.equal(planAhead(x.n, root), null);
 });
 
 test('a test before the interview, which then moves past it', async () => {
@@ -245,6 +306,9 @@ test('a no before the talk, and invited after all: the talk that never was is no
   await setStatus(root, '--report', x.n, 'Rejected');
   assert.equal(stageReached(loadKit(x.n, root)), 'The first call', 'the no from before the talk took nothing away from it');
   assert.ok(openQuestions({ applications: [await x.find()], jobs: [] }, root).some(({ id }) => id === `ended:${x.n}`), 'and I ask why it ended');
+  saveKit(x.n, { offer: { at: new Date().toISOString(), text: 'x', promised: [], pay: { currency: 'INR', fixed: null, variable: null, joining: null, benefits: null, equity: null } } }, root);
+  assert.ok(!openQuestions({ applications: [await x.find()], jobs: [] }, root).some(({ kind }) => kind === 'ended'), 'they had made an offer, so no round was the reason');
+  saveKit(x.n, { offer: undefined }, root);
 
   // The same when they tell me the new days by hand.
   saveKit(x.n, ({ replies }) => ({ replies: replies.filter(({ kind }) => kind === 'rejection'), interview_on: null, interview: null }), root);

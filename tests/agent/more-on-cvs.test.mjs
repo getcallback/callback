@@ -107,6 +107,7 @@ test('a number they put right is found wherever I still say the old one, and suc
   assert.deepEqual(marks(), [[], [], [], []], 'taken back');
   assert.deepEqual(at(stillOld(own(150), CV, root)).map(([company, , now]) => [company, now]), [[null, null], ['Northwind', null], ['Oakline', null]], 'a line they took out of their history');
   assert.deepEqual(stillOld(CV, CV.replace('2022 - 2023', '2021 - 2023'), root), [], 'a date is printed again, and no words change');
+  assert.deepEqual(stillOld(CV.replace('2022 - 2023', '03/2022 - 2023'), CV.replace('2022 - 2023', 'March 2022 – 2023'), root), [], 'and the same month in another form corrects nothing');
   says(2, 'Moved training to a pipeline');
   assert.deepEqual(at(stillOld(CV, CV.replace('### Fernway', '### Fernway Labs'), root)).filter(([company]) => company === 'Kitebird'), [['Kitebird', 'Engineer, Fernway', 'Engineer, Fernway Labs']]);
 });

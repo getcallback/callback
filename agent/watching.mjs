@@ -1,5 +1,5 @@
 /** The companies I check on every search: which of their job pages stopped working, and which companies belong on the list because a job of theirs fits. */
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildCandidateUrls, dedupeAgainstPortals, insertIntoTrackedCompanies, renderPortalEntry, splicedCorrectly } from '../engine/discover-ats.mjs';
@@ -14,16 +14,17 @@ import { loadProviders, resolveProvider } from '../engine/providers/_registry.mj
 import { replaceUserFile } from '../engine/tracker-utils.mjs';
 import { ATS, parseAtsSlug, verifyPortalsFile } from '../engine/verify-portals.mjs';
 import { switchEntry } from '../web/src/lib/you/search.mjs';
-import { checkedBoards, isNamedIn, loadOwners, whoseBoard } from './boards.mjs';
+import { checkedBoards, isNamedIn, loadOwners, searchSettings, whoseBoard } from './boards.mjs';
 import { companyKey, loadCompanies, markAvoided } from './companies.mjs';
 import { bestEmployers, loadEmployers, renderEmployer } from './employers.mjs';
 import { readJson, readText, writeWhole } from './kits.mjs';
 import { firstNamed, oneOf, whereMostWork } from './network.mjs';
 import { isOnline } from './online.mjs';
+import { experienceOf, readProfile } from './person.mjs';
 import { refusesSoftware } from './refused.mjs';
 import { run } from './run.mjs';
 import { listFile, scanList } from './sources.mjs';
-import { lookingFor } from './wishes.mjs';
+import { lookingFor, noLongerNew, skipBesideTheirs } from './wishes.mjs';
 
 const CODE_ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const PROVIDERS = path.join(CODE_ROOT, 'engine', 'providers');
@@ -100,6 +101,9 @@ export const changeList = (root, change, { resize = false } = {}) => withPipelin
   replaceUserFile(portalsFile(root), after);
 });
 
+/** What an earlier version wrote wrong into the words to skip, and what was right only while they were new to the work. */
+export const mendSkips = async (root = getCallbackRoot()) => { if (existsSync(portalsFile(root))) await changeList(root, (before) => noLongerNew(skipBesideTheirs(before, readText(path.join(root, 'cv.md'))), experienceOf(readProfile(root)))); };
+
 /** Use the new page where I found one, and stop checking the others. `names`: the ones to fix; the rest are left as they are and not brought up again. */
 export async function fixBoards(names, root = getCallbackRoot()) {
   const check = loadBoardCheck(root);
@@ -146,7 +150,7 @@ const ENOUGH_PEOPLE = 3;
 export async function knownCompanies(root = getCallbackRoot()) {
   const most = whereMostWork(ENOUGH_PEOPLE, root);
   if (!most.length) return [];
-  const portals = loadYaml(readText(portalsFile(root))) ?? {};
+  const portals = searchSettings(root);
   const mine = portals.tracked_companies ?? [];
   const followed = oneOf(mine.map(({ name }) => name));
   const notes = await markAvoided(loadCompanies([], root), root);

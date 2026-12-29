@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -31,6 +31,24 @@ test("what a second window sends is never saved as the answer to the next questi
   assert.deepEqual(await send({ at: 1, text: " " }), [400, "Say or type an answer first."], "the question that is open takes an answer");
   await finish(id, root);
   assert.match((await send({ at: 1, text: "From the second window." }))[1], /finished in another window\. What you wrote/);
+});
+
+test("in a folder that cannot be written an answer is refused with the reason, and trying their code goes on", { skip: process.platform === "win32" || process.getuid() === 0 }, async (t) => {
+  const [{ proxy }, { POST }, { NextRequest }] = await Promise.all([import("@/proxy.ts"), import("@/app/api/interviews/[id]/route.ts"), import("next/server.js")]);
+  const { id } = startPractice({ round: "coding" }, root);
+  await change(id, () => ({ turns: [question("Double it.")] }), root);
+  const send = async (body) => {
+    const asked = new NextRequest(`http://127.0.0.1:3100/api/interviews/${id}`, { method: "POST", headers: { host: "127.0.0.1:3100" }, body: JSON.stringify(body) });
+    const guard = proxy(asked);
+    const res = guard.headers.has("x-middleware-next") ? await POST(asked, { params: Promise.resolve({ id }) }) : guard;
+    return [res.status, (await res.json()).error];
+  };
+  chmodSync(join(root, "data"), 0o500);
+  t.after(() => chmodSync(join(root, "data"), 0o700));
+  const [status, why] = await send({ do: "answer", at: 0, text: "Two times n." });
+  assert.deepEqual([status, /does not let me write in .*, so I did not save that/.test(why)], [507, true]);
+  assert.equal(loadSession(id, root).turns[0].answer, null);
+  assert.deepEqual(await send({ do: "run", code: { language: "Python", text: "print(2)" } }), [400, "I cannot run this one in Python."], "nothing of a try is saved, so it is only this problem that has no tests");
 });
 
 test("a window that is behind goes to the question that is open, or to how they did", async () => {

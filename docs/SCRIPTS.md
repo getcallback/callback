@@ -108,7 +108,7 @@ Nobody needs these for a normal installation. Set one in the terminal, then run 
 | `CALLBACK_ROOT`\* | The folder of your own files. [DATA_CONTRACT.md](DATA_CONTRACT.md#custom-data-directory) has this one, and the ones for a single file |
 | `CALLBACK_BACKUP_DIR`\* | Where the button in Settings saves a copy of your files, instead of `Callback backup` in your user folder. A folder that is copied to the internet is refused |
 | `CALLBACK_WEB_ALLOWED_HOSTS`\* | The names or addresses under which another device may open the app, with a comma between them. Everyone who can reach it can read and change your files |
-| `HTTPS_PROXY`\*, `HTTP_PROXY`\*, `NO_PROXY`\* | The proxy of your company, for Claude Code and downloads. An address with a password in it is not kept, because other accounts on the computer could read it. To take a proxy away on a Mac or Linux, run the line with `HTTPS_PROXY=` in front of it |
+| `HTTPS_PROXY`\*, `HTTP_PROXY`\*, `NO_PROXY`\* | The proxy of your company, for Claude Code and downloads. An address with a password in it is not kept, because other accounts on the computer could read it. To take a proxy away on a Mac or Linux, run the line with `HTTPS_PROXY=` in front of it. On Windows, first run `$env:NO_PROXY = '*'` |
 | `CALLBACK_TRUST_PROXY_EGRESS`\* | `1` sends a search through that proxy too. [.env.example](../.env.example) says when |
 
 For what you start from the terminal yourself, `CLAUDE_CONFIG_DIR` names the Claude Code sign-in to use, and in the app you choose it in Settings. `H1B_INDEX_PATH` names another place for the list of H-1B employers.

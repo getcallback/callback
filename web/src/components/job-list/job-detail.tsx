@@ -157,7 +157,7 @@ export function JobDetail({ row, country, onPass, onApplied, unsaved, onSay, bef
   useCommand(applies && !saving && { id: "applied", title: "I applied", run: applied });
   // In a very wide window what the post says stands beside what I say about it.
   return (
-    <div className="@two/page:h-full @three/page:grid @three/page:grid-cols-aside">
+    <div className="@two/page:h-full @three/page:grid @three/page:grid-cols-post">
     <div className="@container min-h-0 min-w-0 @two/page:h-full">
     <Reader
       name={`${row.title}, ${row.company}`}

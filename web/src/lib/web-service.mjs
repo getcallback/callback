@@ -31,6 +31,9 @@ export const CARRIED_ENV = Object.freeze([
   "PORT",
 ]);
 
+/** Whether a terminal says that nothing goes through a proxy. @param {Record<string, string | undefined>} env */
+const noProxy = (env) => (env.NO_PROXY ?? env.no_proxy) === "*";
+
 /**
  * The carried variables that are set in `env`, in CARRIED_ENV order. A line break, a NUL or a double quote is refused:
  * the value has to survive a plist and a systemd unit.
@@ -43,7 +46,7 @@ export function carriedEnv(env) {
   for (const key of CARRIED_ENV) {
     const value = env[key];
     if (value === undefined || value === "") continue;
-    if (/_proxy$/i.test(key) && value.includes("@")) continue; // a password, and every account on the computer can read what a program was started with
+    if (/_proxy$/i.test(key) && (noProxy(env) || value.includes("@"))) continue; // a password, and every account on the computer can read what a program was started with
     if (/[\r\n\0"]/.test(value)) {
       throw new Error(`${key} must not contain a line break or a double quote`);
     }

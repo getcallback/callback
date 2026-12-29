@@ -4,7 +4,7 @@ import { loadTrackerRows } from '../engine/company-history.mjs';
 import { resolveAppliedDate, statusLogAppliedDates } from '../engine/followup-cadence.mjs';
 import { funnelStageRank, parseStatusLogStages } from '../engine/funnel-stages.mjs';
 import { localToday } from '../engine/lib/local-today.mjs';
-import { beforeTalk } from './applications.mjs';
+import { beforeTalk, QUIET_DAYS } from './applications.mjs';
 import { listSessions } from './interview.mjs';
 import { loadKit, NO_ANSWER, readText, seeKit } from './kits.mjs';
 import { STAGES, stageReached } from './outcome.mjs';
@@ -18,8 +18,6 @@ import { longDate } from '../web/src/lib/you/start.mjs';
 const [SENT, CALL, ROUNDS, OFFER] = [0, 1, 2, 3];
 /** Each step with how many must have come to it before I say anything, and the share getting past it at which I say so. For applications that is an ordinary share, so it is no verdict on them. Above that share it can be luck, and I do not know what is usual for them. */
 const STEPS = [{ from: SENT, least: 20, low: 0.05 }, { from: CALL, least: 8, low: 0.2 }, { from: ROUNDS, least: 8, low: 0.2 }];
-/** An application that heard nothing for this long is not going to. */
-export const QUIET_DAYS = 30;
 
 /**
  * @param {{ reached: number, over: boolean, unsure?: boolean }[]} applications `over`: nothing more will come of it. `unsure`: I do not know how far past the first call it went.

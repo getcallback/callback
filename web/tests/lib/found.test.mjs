@@ -26,6 +26,6 @@ test("no more is ticked than I read in one go", () => {
 });
 
 test("a place on this computer is told apart from words about their work", () => {
-  for (const place of ["~/Projects", "/srv/papers", "C:\\Users\\mira\\work", '"C:\\my work"', "~", " ~/a b/c.pdf "]) assert.equal(placeIn(place), place.trim(), place);
+  for (const place of ["~/Projects", "/srv/papers", "C:\\Users\\mira\\work", '"C:\\my work"', "'/home/mira/My work'", "~", " ~/a b/c.pdf "]) assert.equal(placeIn(place), place.trim(), place);
   for (const words of ["I finished a tool", "https://github.com/a/b", "/ or not. I built it", "~/x\nand more", "//no", ""]) assert.equal(placeIn(words), null, words);
 });

@@ -12,7 +12,7 @@ import { getCallbackRoot } from '../engine/path-resolver.mjs';
 import { askClaude, inParallel } from './claude.mjs';
 import { companyKey, sameCompany, whoHires } from './companies.mjs';
 import { boardReader } from './confirm.mjs';
-import { currencyIn, likely, moneyAt, moneyIn, readPay, sayMoney, sayPay } from '../web/src/lib/money.mjs';
+import { currencyIn, likely, moneyAt, moneyIn, paysByDay, readPay, sayMoney, sayPay } from '../web/src/lib/money.mjs';
 import { placeName } from '../web/src/lib/you/start.mjs';
 import { flat, inventedQuote, leakedPay, nameIn } from './grounding.mjs';
 import { jobId } from './job-reads.mjs';
@@ -107,14 +107,15 @@ function statedPay(text, home) {
 function statedIn(kit, post) {
   const words = kit.evaluation?.pay?.stated;
   const home = paidIn(kit.evaluation);
-  const pay = words ? readPay(words, { home }) : null;
+  const day = paysByDay(post ?? '');
+  const pay = words ? readPay(words, { home, day }) : null;
   if (!pay || !post) return pay && { words, currency: pay.currency };
   const amounts = moneyIn(words);
   const isIn = (text) => { const known = new Set(figuresOn(text)); return amounts.every(({ low, high }) => known.has(Math.round(low)) && known.has(Math.round(high))); };
   if (!isIn(post)) return null;
   const near = linesOf(post).flatMap((line, i, all) => (isIn(line) ? [line, `${all[i - 1] ?? ''} ${line}`] : []));
-  const from = [...(inventedQuote([words], post) ? [] : [words]), ...near, amounts[0]?.said ?? words].find((text) => readPay(text, { home })?.low);
-  return { words: from ?? near[0] ?? words, currency: readPay(from ?? words, { home })?.currency ?? pay.currency };
+  const from = [...(inventedQuote([words], post) ? [] : [words]), ...near, amounts[0]?.said ?? words].find((text) => readPay(text, { home, day })?.low);
+  return { words: from ?? near[0] ?? words, currency: readPay(from ?? words, { home })?.currency ?? pay.currency, ...(day && { day }) };
 }
 
 const ALIKE = 0.5;
@@ -166,11 +167,14 @@ function rangeOf(figures, currency, covers) {
 const roundTo = (amount, currency, per) => { const step = currency === 'INR' && per === 'year' ? 100_000 : amount >= 100_000 ? 5000 : amount >= 20_000 ? 1000 : amount >= 1000 ? 100 : 1; return Math.round(amount / step) * step; };
 const PER = { year: 'a year', month: 'a month', week: 'a week', day: 'a day', hour: 'an hour' };
 
+/** Do they name what they want as all of the pay? Without a word on it, it is what comes as salary. */
+export const wantsAll = (goal) => /\b(?:total|ctc|all in|overall|package)\b/i.test(goal ?? '');
+
 /** The pay they want and the least they would take, as they told me. */
 export function wishes(root) {
   const { target_range: goalWords = '', minimum = '' } = readProfile(root).compensation ?? {};
   const ours = ourCurrency(root);
-  return { ours, goal: theirPay(goalWords, ours), floor: theirPay(minimum, ours), wantsFixed: !/\b(?:total|ctc|all in|overall|package)\b/i.test(goalWords) };
+  return { ours, goal: theirPay(goalWords, ours), floor: theirPay(minimum, ours), wantsFixed: !wantsAll(goalWords) };
 }
 
 const FAR_UP = 0.75;
@@ -184,7 +188,7 @@ export function payTalk(kit, root = getCallbackRoot(), secret = privatePay(root)
   const read = (words) => readPay(words, { home: paidIn(kit.evaluation) ?? ours, prefer: wantsFixed ? 'fixed' : 'total' });
   // What the company said on the phone counts before its post: it is newer, and said to them. All of one call is read together, or a bonus that they named first would be the pay.
   const heard = kit?.replies?.flatMap(({ call, kept, scam, facts }) => (call && kept && !scam ? [facts.filter(({ about }) => about === 'pay').map(({ says }) => says.replace(/\.$/, '')).join('. ')] : [])).map(read).find((pay) => pay?.low);
-  const said = heard ?? (found?.post_says ? readPay(found.post_says.words, { home: paidIn(kit.evaluation), prefer: wantsFixed ? 'fixed' : 'total' }) : null);
+  const said = heard ?? (found?.post_says ? readPay(found.post_says.words, { home: paidIn(kit.evaluation), day: found.post_says.day, prefer: wantsFixed ? 'fixed' : 'total' }) : null);
   const post = said?.low ? said : null;
   // Two places, two currencies: pay is said in the one the job is paid in.
   const currency = post?.currency ?? found?.currency ?? ours;
@@ -221,7 +225,6 @@ export function payTalk(kit, root = getCallbackRoot(), secret = privatePay(root)
     fixed, total, on: found?.on ?? null, place: found?.place ?? null, figures, links: found?.links ?? [], must_tell: found?.must_tell ?? null,
     asks: year ? sentenceFor(year) : null,
     sentence: year ? `I am looking for ${sentenceFor(year)}. Does that fit your budget for this role?` : 'What is the budget for this role?',
-    told: theirPay(kit?.review?.pay, currency)?.words ?? null,
     now_line: currency === 'INR' && year ? `I would rather talk about what this role is worth. I am looking for ${sentenceFor(year)}.` : null,
     // For their eyes only, on their own page. `too_far`: a figure was there, and more than one and a half times this.
     too_far: wanted.length && !year ? (post ? 'post' : 'goal') : null,

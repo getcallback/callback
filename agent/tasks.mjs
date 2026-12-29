@@ -192,7 +192,7 @@ async function improve(kit, step, asked = false) {
     // A line that is not true, or something they told me or put right, is on the new page only.
     const owed = mine === 'right' || loadKit(n).cv.untrue?.length || before.untrue?.length || before.told?.some((said) => !said.done) || historyNow() !== history;
     if (!mine || owed || !readsWorse(again, found) || readText(at(after).json) !== page) return;
-    await publishCv(kept, at(before), { format: readJson(kept.json).page_format });
+    await publishCv(kept, at(before));
     saveKit(n, (now) => ({ cv: { ...before, told: now.cv.told, review: { ...found, improving: undefined, kept: true } } }));
   } finally {
     kept.clear();
@@ -204,7 +204,7 @@ export async function letterWithout(untrue, kit, step) {
   if (kit.letter == null) return;
   step('Taking it out of the letter');
   const { left_out, ...written } = await writeApplication({ ...kit, page: pageText(cvOf(kit)), wish: `${withoutThem(untrue)}\nIt was on the CV. Where the letter or an answer says it, put that right. Everything else stays word for word.`, now: { letter: kit.letter, answers: kit.answers } });
-  saveKit(kit.n, (now) => (now.letter === kit.letter ? { ...written, ...(kit.letter === '' && { letter: '', letter_doubts: [] }), letter_before: undefined, answers: keepTyped(written.answers, now.answers) } : {}));
+  saveKit(kit.n, (now) => (now.letter === kit.letter ? { ...written, ...(kit.letter === '' && { letter: '', letter_doubts: [] }), letter_before: undefined, answers: answeredBefore(keepTyped(written.answers, now.answers), { kit: now, profile: readProfile() }) } : {}));
 }
 
 async function application({ n, job, post, evaluation, research, letter, answers, cv: made }, step, wish) {
@@ -312,7 +312,7 @@ const WORK = {
     const message = await writeMessage({ job: { ...kit, against: kit.replies?.[0]?.against, wants: kit.replies?.[0]?.asks, choice: kit.replies?.[0]?.interview }, post: loadPost(kit.job_id) ?? '', answers: kit.answers, ...(input.purpose === 'more_time' && kit.offer && { received: kit.offer.text }), ...input });
     const { sent } = (await applicationsNow()).find((entry) => entry.n === String(Number(n)));
     // They may have pressed Undo, or picked a time, while I wrote.
-    saveKit(n, ({ messages = [], replies }) => { const fits = input.purpose === 'reply' ? asChosen(message, replies?.[0]?.interview) : message; return fits ? { messages: [{ ...fits, logged: sent.length }, ...messages] } : {}; });
+    saveKit(n, ({ messages = [], replies }) => { const fits = input.purpose === 'reply' ? asChosen(message, replies?.[0]?.interview, kit.replies?.[0]?.interview) : message; return fits ? { messages: [{ ...fits, logged: sent.length }, ...messages] } : {}; });
   },
   /** Find who to write to about this job, and write to the first of them. With a `name`, only the message to that person. */
   async people(n, step, input, { kept } = {}) {

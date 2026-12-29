@@ -119,10 +119,10 @@ try {
         await page.evaluate(onOneRow);
         return await page.evaluate(() => {
           const top = (el) => Math.round(el.getBoundingClientRect().bottom);
-          const [items, permit] = [[...document.querySelectorAll('.contact-row > :not(.permit, .up)')], document.querySelector('.permit')];
+          const [items, permit] = [[...document.querySelectorAll('.contact-row > :not(.permit, .up, .out)')], document.querySelector('.permit')];
           const [words, up] = ['.header-title', '.beside'].map((one) => { const range = document.createRange(); const el = document.querySelector(one); if (el) range.selectNodeContents(el); return range.getBoundingClientRect(); });
           const line = document.querySelector('.contact-row').getBoundingClientRect();
-          return { down: parseFloat(getComputedStyle(document.querySelector('h1')).paddingTop), nameSize: parseFloat(getComputedStyle(document.querySelector('h1')).fontSize), name: Math.round(document.querySelector('h1').getBoundingClientRect().height / parseFloat(getComputedStyle(document.querySelector('h1')).fontSize)), middle: Math.abs(words.left - line.left - (line.right - up.right)) < 2, rows: new Set(items.map(top)).size, place: document.querySelector('[data-short]').textContent, beside: permit && Math.abs(top(permit) - top(document.querySelector('.header-title'))) < 6, size: document.querySelector('.contact-row').style.fontSize };
+          return { out: [...document.querySelectorAll('.out')].map((one) => one.textContent), px: parseFloat(getComputedStyle(document.querySelector('.contact-row')).fontSize), down: parseFloat(getComputedStyle(document.querySelector('h1')).paddingTop), nameSize: parseFloat(getComputedStyle(document.querySelector('h1')).fontSize), name: Math.round(document.querySelector('h1').getBoundingClientRect().height / parseFloat(getComputedStyle(document.querySelector('h1')).fontSize)), middle: Math.abs(words.left - line.left - (line.right - up.right)) < 2, rows: new Set(items.map(top)).size, place: document.querySelector('[data-short]').textContent, beside: permit && Math.abs(top(permit) - top(document.querySelector('.header-title'))) < 6, size: document.querySelector('.contact-row').style.fontSize };
         });
       } finally {
         await page.close();
@@ -137,12 +137,28 @@ try {
 
     const longest = await header({ ...LONG, name: 'Maximiliane Theodora Wackernagel-Hohenlohe Papadopoulos', email: 'maximiliane.wackernagel-hohenlohe@example.com', linkedin: { url: 'https://linkedin.com/in/maximiliane-wackernagel-hohenlohe' } });
     check(longest.rows === 1 && longest.name === 1 && usual.name === 1, 'the longest name and details stay on one row each', longest);
-    const accents = [await header({ name: 'Jane Źródłowska' }), await header({ name: 'Nguyễn Thị Hồng' }), usual].map(({ down }) => down);
+    const alone = await browser.newPage();
+    await alone.setContent(await inlineLocalFonts(built));
+    // A letter that the font has is as wide whatever stands behind the font.
+    const strange = await alone.evaluate(async () => {
+      await Promise.all([400, 500, 600, 700, 800].map((weight) => document.fonts.load(`${weight} 80px Barlow`)));
+      const pen = document.createElement('canvas').getContext('2d');
+      const wide = (letter, weight, behind) => { pen.font = `${weight} 80px Barlow, ${behind}`; return pen.measureText(letter).width; };
+      const letters = 'ạảấầẩẫậắằẳẵặẹẻẽếềểễệỉịọỏốồổỗộớờởỡợụủứừửữựỳỵỷỹđĩũàáâãèéêìíòóôõùúýăơưßäöüéèçñłśźżčřšőűşğı';
+      return [...letters + letters.toUpperCase()].filter((letter) => [400, 500, 600, 700, 800].some((weight) => wide(letter, weight, 'monospace') !== wide(letter, weight, 'serif'))).join('');
+    });
+    await alone.close();
+    check(strange === '', 'every letter of a Vietnamese and of a European name is in the font of the page, in each of its weights', strange);
+    const accents = [await header({ name: 'Jane Źródłowska' }), await header({ name: 'Ấn Nguyễn' }), usual].map(({ down }) => down);
     check(accents[0] > 0 && accents[1] > 0 && accents[2] === 0, 'a name with an accent on a tall letter goes down, so the margin does not cut it off', accents);
     const site = (host) => ({ url: `https://${host}/maximiliane-theodora-wackernagel-hohenlohe` });
     const five = { ...LONG, email: 'maximiliane.theodora.wackernagel@engineering.example.com', linkedin: site('linkedin.com/in'), github: site('github.com'), portfolio: { url: 'https://maximiliane-theodora-wackernagel.example.com' } };
-    const most = [await header(five), await header(five, { size: 12 }), await header(five, { size: 12, margin: 25 })];
-    check(most.every(({ rows }) => rows === 1), 'five long details still take one row, also in large type', most);
+    const most = [await header(five), await header(five, { size: 12 }), await header(five, { size: 12, margin: 25 }), await header({ ...five, title: 'Head of Support' })];
+    check(most.every(({ rows, px }) => rows === 1 && px >= 9.8), 'five long details never take a second row, and never type that nobody can read, also in a larger design', most);
+    check([most[0], most[3]].map(({ out }) => out.map((one) => one.split(/[/-]/)[0]).join()).join('; ') === 'linkedin,maximiliane; github,maximiliane', 'what has no room is left out: their site, then LinkedIn for who writes code and GitHub for who does not', most.map(({ out }) => out));
+    const site2 = await header({ ...LONG, portfolio: { url: 'https://janealexandrasmith.example.com/what/i/made/last/year/for/schools' } });
+    check(site2.rows === 1 && site2.out.join() === '/what/i/made/last/year/for/schools', 'their own site is as true without the rest of its address', site2);
+    check([usual, long, longest].every(({ px }) => px >= 9.8) && !usual.out.length && !long.out.length && longest.out.length === 1, 'and nothing is left out while there is room', [usual, long, longest]);
     // A letter has the same head, in a narrower column.
     const [page, paper] = [join(dir, 'their-letter.html'), join(dir, 'their-letter.pdf')];
     writeFileSync(page, letterHtml({ company: 'Pine Lab', letter: 'Good day.' }, { full_name: 'Maximiliane Theodora Wackernagel-Hohenlohe', email: five.email, phone: five.phone, linkedin: five.linkedin.url }));
@@ -150,12 +166,19 @@ try {
     let head = null;
     try { head = execFileSync('pdftotext', ['-raw', paper, '-'], { encoding: 'utf-8' }).split('\n'); } catch { warn('letter: head check skipped, pdftotext is not installed'); }
     if (head) check(head[1].startsWith(five.email) && head[2].startsWith('Hi Pine Lab'), 'the name and the contact details of a letter take one row each', head.slice(0, 4));
+    const letter = await browser.newPage();
+    await letter.setContent(await inlineLocalFonts(letterHtml({ company: 'Pine Lab', letter: 'Good day.' }, { full_name: 'Jane Smith', email: `${'jane.alexandra.'.repeat(5)}smith@example.com`, phone: five.phone, linkedin: five.linkedin.url })));
+    await letter.evaluate(() => document.fonts.ready);
+    await letter.evaluate(onOneRow);
+    const reach = await letter.evaluate(() => { const row = document.querySelector('.contact'); return { gone: getComputedStyle(row.querySelector('.last')).display, high: row.getBoundingClientRect().height / parseFloat(getComputedStyle(row).fontSize), px: parseFloat(getComputedStyle(row).fontSize) }; });
+    await letter.close();
+    check(reach.gone === 'none' && reach.high < 2 && reach.px >= 9.8, 'in a letter the link gives way before the type gets too small', reach);
     // A name that they made larger is as tall as two rows, and still one.
     const larger = await header({ name: 'Jane Smith' }, { name: 4 });
     check(larger.nameSize > usual.nameSize * 1.4, 'a name they make larger gets larger', { larger: larger.nameSize, usual: usual.nameSize });
 
     // What they set in the editor is what prints, over the look in the profile.
-    writeFileSync(input, JSON.stringify({ ...PAYLOAD, design: { size: 8, margin: 15, top: 'center', bullet: 'dash', color: '#1d4ed8' }, marks: { 'Staff Platform Engineer': [[6, 14, { c: '#b42318', u: 1, s: 1.2 }]], 'Stock Counts': [[0, 5, { u: 1 }, 1]], 'Toronto, Canada': [[0, 7, { u: 1 }], [9, 12, { i: 1 }]] }, competencies: Array(3).fill('Stock Counts') }));
+    writeFileSync(input, JSON.stringify({ ...PAYLOAD, design: { size: 8, margin: 15, top: 'center', bullet: 'dash', dates: 'after', color: '#1d4ed8' }, marks: { 'Staff Platform Engineer': [[6, 14, { c: '#b42318', u: 1, s: 1.2 }]], 'Stock Counts': [[0, 5, { u: 1 }, 1]], 'Toronto, Canada': [[0, 7, { u: 1 }], [9, 12, { i: 1 }]] }, competencies: Array(3).fill('Stock Counts') }));
     execFileSync(NODE, ['engine/build-cv-html.mjs', input, output, TEMPLATE], { cwd: ROOT, stdio: 'pipe' });
     const designed = await browser.newPage();
     await designed.setContent(await inlineLocalFonts(injectPrintPageCss(normalizeTextForATS(readFileSync(output, 'utf-8')).html, 'a4')));
@@ -175,8 +198,36 @@ try {
       city.push(await designed.evaluate(() => { const place = document.querySelector('[data-short]'); return [place.textContent, ...[...place.querySelectorAll('[data-mark]')].map((one) => one.textContent).filter(Boolean)].join('/'); }));
     }
     check(city.join() === 'Canada/Can,Toronto, Canada/Toronto/Can', 'the parts of the place keep their looks when the city goes and when it comes back', city);
+    // The gap after larger letters, and the one before dates that stand after the role, read as one space.
+    writeFileSync(join(dir, 'designed.pdf'), await designed.pdf({ printBackground: true, preferCSSPageSize: true }));
+    try {
+      const [drawn, usual] = [['-raw'], []].map((how) => execFileSync('pdftotext', [...how, join(dir, 'designed.pdf'), '-'], { encoding: 'utf-8' }).split('\n'));
+      check(drawn.includes('Staff Platform Engineer'), 'a word that they made larger stays apart from the next one', drawn.slice(0, 4));
+      check(usual.includes('Software Engineer at Sample Works (Remote) Jul 2020 - Feb 2023'), 'dates after the role are in its line for every reader', usual.filter((line) => /Engineer|20\d\d/.test(line)));
+    } catch { warn('designed: text check skipped, pdftotext is not installed'); }
     await designed.close();
     check(looks.join() === 'Platform,Staff Platform Engineer,rgb(180, 35, 24),underline,1.2,center,rgb(29, 78, 216),180,8.0,"\u2013\u00a0\u00a0"', 'the design and the looks of a CV are on the printed page', looks);
+
+    // The line of a job and of a school takes one row: first goes what the company does, then the place, and then the type gets smaller.
+    const heads = async (home, jobs, schools) => {
+      writeFileSync(input, JSON.stringify({ ...PAYLOAD, candidate: { ...PAYLOAD.candidate, location: home }, experience: jobs.map(([role, company, location]) => ({ role, company, location, dates: 'Mar 2020 - Apr 2024', bullets: ['Kept it going'] })), education: schools.map(([title, org]) => ({ title, org, year: '2012 - 2017' })) }));
+      execFileSync(NODE, ['engine/build-cv-html.mjs', input, output, TEMPLATE], { cwd: ROOT, stdio: 'pipe' });
+      const page = await browser.newPage();
+      await page.setContent(await inlineLocalFonts(injectPrintPageCss(readFileSync(output, 'utf-8'), 'a4')));
+      await page.evaluate(() => document.fonts.ready);
+      await layOutAsPrinted(page, 'a4');
+      await page.evaluate(onOneRow);
+      await page.evaluate(onOneRow); // the editor measures again and again
+      const seen = await page.evaluate(() => [...document.querySelectorAll('.job-heading, .edu-title')].map((one) => ({ says: one.innerText, all: one.textContent, rows: Math.round(one.getBoundingClientRect().height / parseFloat(getComputedStyle(one).lineHeight)), px: parseFloat(getComputedStyle(one).fontSize) })));
+      await page.close();
+      return seen;
+    };
+    const firm = 'Harbourfront Parcel and Letter Tracking Laboratories GmbH';
+    const lines = await heads('Berlin (Mitte)', [['Senior Engineer', 'Pine Lab GmbH', 'Berlin (parcel tracking for online shops, ca. 180 people)'], ['Senior Engineer', firm, 'Berlin (parcel tracking for online shops, ca. 180 people)'], ['Web Developer', 'Olive Studio', 'Tunis (web agency, 9 people)'], ['Senior Engineer', firm, 'Tunis (web agency for hotels and shops)'], ['Senior Engineer for the Platform', `${firm} and Co`, 'Tunis']],
+      [["Dipl\u00f4me National d'Ing\u00e9nieur, G\u00e9nie Logiciel, INSAT", 'Institut National des Sciences Appliqu\u00e9es et de Technologie, Tunis'], ['BSc, INSAT', 'Institut National des Sciences Appliqu\u00e9es et de Technologie'], ['BSc in Computing', 'Example University']]);
+    check(lines.every(({ rows }) => rows === 1), 'the line of a job and of a school takes one row, always', lines);
+    check(lines.map(({ says }) => says.match(/\(.*\)$/)?.[0] ?? '').join('; ') === '(parcel tracking for online shops, ca. 180 people); ; (Tunis, web agency, 9 people); (Tunis); ; ; ; ', 'what the company does is kept when it fits, and the place when the top of the page does not say it', lines);
+    check(!lines[5].says.includes('INSAT') && lines[5].says.endsWith('Tunis') && lines[5].px > lines[7].px * 0.85 && lines[6].says.includes('INSAT') && lines[7].px === lines[0].px, 'a school that is named twice gives its short name away, and only when there is no room', lines);
 
     // A page with room lets its lines stand apart, and one that is full stays as it was.
     const airOf = async (jobs, design) => {

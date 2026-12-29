@@ -1,6 +1,7 @@
 // Finds the thing a "left out" note talks about, in the approved CV or cv.md, so one click can put it on the page. The last part does the same for all that their history has and the page has not.
 import { KEYS, addAfter, hide, isBlank, linesOf, overlap, projectLines, relook } from "./edits.mjs";
 import { plain } from "./paper.mjs";
+import { datesAlike, periodKey } from "./periods.mjs";
 
 /** @typedef {import("./types").Cv} Cv @typedef {import("./types").Extra} Extra @typedef {import("./types").History} History */
 
@@ -76,12 +77,12 @@ export function namedIn(what, history) {
 /** Put it where it belongs: its own job, its own section, or the skills row on the same subject. @param {Cv} cv @param {Extra} extra @returns {{ cv: Cv, item: string }} */
 export function putOnPage(cv, extra) {
   const put = placed(cv, extra);
-  return { ...put, cv: relook(cv, put.cv) };
+  return { ...put, cv: relook(cv, datesAlike(put.cv)) };
 }
 /** @param {Cv} cv @param {Extra} extra @returns {{ cv: Cv, item: string }} */
 function placed(cv, extra) {
   if (extra.list === "experience") {
-    const at = cv.experience.findIndex((job) => job.role === extra.job?.role && job.dates === extra.job?.dates);
+    const at = cv.experience.findIndex((job) => job.role === extra.job?.role && periodKey(job.dates) === periodKey(extra.job?.dates));
     if (at >= 0) {
       const bullets = [...cv.experience[at].bullets.filter(Boolean), /** @type {string} */ (extra.entry)];
       return { cv: { ...cv, experience: cv.experience.map((job, n) => (n === at ? { ...job, bullets } : job)) }, item: `experience.${at}.bullets.${bullets.length - 1}` };
@@ -115,7 +116,7 @@ const BACK = /** @type {const} */ (["experience", "projects", "education", "cert
 /** Where each entry of their history stands in the same list of the page, or -1. @param {Cv} cv @param {History} history @param {Off["list"]} list @returns {number[]} */
 function placesOn(cv, history, list) {
   const page = (cv[list] ?? []).map((/** @type {any} */ entry) => ({ ...entry, ...entry.was }));
-  const says = (/** @type {any} */ entry, /** @type {string[]} */ facts) => flat(facts.map((fact) => plain(entry[fact] ?? "")).join("|"));
+  const says = (/** @type {any} */ entry, /** @type {string[]} */ facts) => flat(facts.map((fact) => periodKey(plain(entry[fact] ?? ""))).join("|"));
   const all = (/** @type {any} */ entry) => ["title", "org", "year", "name", "description"].map((fact) => entry[fact] ?? "").join(" ");
   const ways = list === "experience" ? [KEYS.experience, KEYS.experience.slice(0, 2)].map((facts) => (/** @type {any} */ one, /** @type {any} */ other) => says(one, facts) === says(other, facts))
     : [(/** @type {any} */ one, /** @type {any} */ other) => says(one, ["name", "title"]) === says(other, ["name", "title"]), (/** @type {any} */ one, /** @type {any} */ other) => overlap(all(one), all(other)) >= 0.8];
@@ -135,5 +136,6 @@ export function putBack(cv, history, { list, at }) {
   const all = /** @type {any[]} */ (page[list] ?? []);
   const after = placesOn(page, history, list).slice(at + 1).filter((place) => place >= 0);
   const to = after.length ? Math.min(...after) : all.length;
-  return /** @type {{ cv: Cv, item: string }} */ (addAfter({ ...page, [list]: all }, `${list}.${to - 1}`, history[list]?.[at]));
+  const put = /** @type {{ cv: Cv, item: string }} */ (addAfter({ ...page, [list]: all }, `${list}.${to - 1}`, history[list]?.[at]));
+  return { ...put, cv: relook(put.cv, datesAlike(put.cv)) };
 }

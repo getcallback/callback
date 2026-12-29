@@ -7,7 +7,7 @@ import { patchProfileText } from "../profile-yaml-edit.mjs";
 
 const strings = (/** @type {unknown} */ value) => (Array.isArray(value) ? value.map(String) : []);
 /** "exact:Remote" and "word:ML" are how the scanner is told to match a word on its own. */
-const shown = (/** @type {string} */ entry) => entry.replace(/(^|\+\s+)(exact|word|stem):/g, "$1");
+export const shown = (/** @type {string} */ entry) => entry.replace(/(^|\+\s+)(exact|word|stem):/g, "$1");
 
 const AND = /(?:^|\s+)\+(?:\s+|$)/;
 /** R and C are languages. Every other letter alone is part of almost any word. */

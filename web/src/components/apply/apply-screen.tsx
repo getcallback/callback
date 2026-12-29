@@ -61,7 +61,7 @@ function stopWords({ code, name }: { code: string; name?: string }, site: string
 const STEPS: [ApplyState["phase"], string][] = [["opening", "Open the form"], ["reading", "Read its questions"], ["matching", "Find your answers"], ["writing", "Write the answers that are missing"]];
 
 const NOTES: Record<string, string> = {
-  "captcha-present": "Tick the box that checks you are a person.",
+  "captcha-present": "Do the check that you are a person.",
   "ai-interpreted": "Look at each answer once more. This form is built in an unusual way.",
   "unlabeled-fields": "Look at the boxes with no name. I could not tell what they ask.",
   moved: "Check which page you are on. The form moved while I was filling it in.",

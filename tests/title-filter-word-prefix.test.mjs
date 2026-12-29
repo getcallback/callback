@@ -144,7 +144,7 @@ if (dead.length === 0) {
 }
 
 const example = shipped;
-const exampleKeep = ['Internal Tools Engineer', 'International AI Program Manager'];
+const exampleKeep = ['Internal Tools Engineer', 'International AI Program Engineer'];
 const exampleDrop = ['AI Engineer Intern', 'Machine Learning Internship'];
 const exampleWrong = [
   ...exampleKeep.filter((t) => example(t) !== true),

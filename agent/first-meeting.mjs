@@ -16,8 +16,9 @@ import { getCallbackRoot, getProfilePath, resolveTrackerPath, resolveTrackerPath
 import { NEW_TRACKER_CONTENT } from '../engine/tracker-parse.mjs';
 import { countWords } from '../web/src/lib/dictation.mjs';
 import { homeCurrency, likely, moneyIn, moneyOf, namesPay, readPay, sayMoney } from '../web/src/lib/money.mjs';
+import { changeHistory } from '../web/src/lib/you/history.mjs';
 import { hasLeft, noSuchDay, setField, startInFull, startWhen } from '../web/src/lib/you/notes.mjs';
-import { answersFor, contactFrom, isDay, isEmail, isNew, longDate, notesFor, officeWords, placeName, readForm, RIGHTS, rightWords, rulesFor, TOLD, TRACKS } from '../web/src/lib/you/start.mjs';
+import { answersFor, contactFrom, isDay, isEmail, isNew, longDate, notesFor, officeWords, placeName, readForm, rightHint, RIGHTS, rightWords, rulesFor, TOLD, TRACKS } from '../web/src/lib/you/start.mjs';
 import { avoidCompany } from './companies.mjs';
 import { inHistory } from './contact.mjs';
 import { datedJob, isDates, jobsOf } from './cv-text.mjs';
@@ -27,11 +28,12 @@ import { flat } from './grounding.mjs';
 import { mark, resumeSteps, viewSession } from './interview.mjs';
 import { readJson, readText, writeWhole } from './kits.mjs';
 import { marketOf } from './market.mjs';
-import { keepMeeting } from './questions.mjs';
+import { answerTo, asOne, keepLines, keepMeeting, lineSaid, linesUnsaid, shown } from './questions.mjs';
 import { run } from './run.mjs';
 import { answerVisa, sameCountry, wouldMove } from './sponsor.mjs';
 import { askInTalk, queuePlan } from './talk.mjs';
 import { keepKinds } from './wishes.mjs';
+import { AT_MOST } from './unsaid.mjs';
 import { addWork, startWorker } from './work.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -261,7 +263,7 @@ export function questionsOf(m) {
       const right = country === home ? homeRight(intro, home) : null;
       const said = (quote) => `${whoSaid(m, quote)} “${quote}”`;
       return { id: `permit:${country}`, name: 'Work permit', ask: `Do you need a work permit in ${placeName(country)}?`, box: '', options: RIGHTS.map(({ id, name }) => pick(id, name)), suggested: right ? [right] : [], needed: false,
-        why: `${right && intro.permit ? `${said(intro.permit.quote)}, so I ticked what usually goes with that. ` : ''}Forms ask this. A citizen or a permanent resident needs none.`,
+        why: `${right && intro.permit ? `${said(intro.permit.quote)}, so I ticked what usually goes with that. ` : ''}Forms ask this. A citizen or a permanent resident needs none. ${rightHint(country)}`.trim(),
         ...(country === home && { day: { value: answers[`permit:${home}`]?.ends ?? facts.dayTold?.on ?? '', hint: facts.dayTold ? `${said(facts.dayTold.quote)}. Change the day if I have it wrong.` : 'Leave it empty if it has none. I tell you in time what has to happen before that day.' } }) };
     }),
     ...intro.questions.flatMap((q, i) => (CAN_WAIT.includes(q.kind) ? [] : [{ id: `own${i + 1}`, name: q.name || KINDS[q.kind], ask: q.ask, why: q.why, box: 'In your own words', options: q.options.map((o) => pick(o)), suggested: [], needed: false }])),
@@ -401,6 +403,27 @@ export async function dateJob({ company, role, was = '' }, said, root = getCallb
   }, root);
 }
 
+/** The lines of their jobs that do not say what they did, with what they said of them here. One they changed by hand since is no question any more. No other line takes the place of one with an answer. */
+function linesOf({ cv, lines = [] }) {
+  if (!cv) return [];
+  const rows = cv.markdown.split(/\r?\n/);
+  const at = ({ q, undo }) => rows.indexOf(undo?.line ?? q.to.was);
+  const said = lines.filter((one) => at(one) >= 0);
+  const open = linesUnsaid(cv.markdown).filter(({ id }) => !said.some(({ q }) => q.id === id)).map((q) => ({ q, answer: null, undo: null }));
+  return [...said, ...open.slice(0, Math.max(0, AT_MOST - said.length))].sort((a, b) => at(a) - at(b));
+}
+
+/** What they did in one of these lines. Without a `value` it is as it was. */
+export const sayLine = ({ id, value = null, words = '' }, root = getCallbackRoot()) => change((m) => {
+  const lines = linesOf(m);
+  const one = lines.find(({ q }) => q.id === id);
+  const answer = one && value !== null ? answerTo(one.q, { value, words }) : null;
+  const line = answer && lineSaid(one.q, answer);
+  const markdown = one && changeHistory(m.cv.markdown, one.undo?.line ?? one.q.to.was, line ?? one.q.to.was);
+  if (!markdown) throw new Error('Your CV was changed somewhere else too. Open this page again, then look at the line.');
+  return { cv: { ...m.cv, markdown }, lines: [...(m.lines ?? []).filter(({ q }) => q.id !== id), ...(answer ? [{ q: one.q, answer, undo: { line } }] : [])] };
+}, root);
+
 /** Where the meeting is, for the screen. */
 export function viewMeeting(root = getCallbackRoot()) {
   const m = loadMeeting(root);
@@ -416,20 +439,20 @@ export function viewMeeting(root = getCallbackRoot()) {
   const reading = COPY.some((step) => working[step]);
   // Both parts can be there a moment before the step that wrote them ends. Until they have said something, that is still the first reading.
   const moment = m.done ? 'job' : !m.cv || !m.intro || (!m.agreed && reading && !m.fixes.length) ? 'reading' : !m.agreed ? 'introduction' : open ? 'talk' : 'plan';
-  const jobs = jobsOn(m);
+  const [jobs, lines] = [jobsOn(m), linesOf(m)];
   const missing = [!facts.contact.full_name && 'name', !isEmail(facts.contact.email) && 'email', !facts.country && 'country', facts.years === null && 'years', ...jobs.map(({ dates }, i) => !dates && `dates-${i}`)].filter(Boolean);
   return {
     moment, first: m.first, file: m.file, count: m.words, copied: Boolean(m.cv), introduced: Boolean(m.intro),
     reading, problem: COPY.map((step) => problems[step]).find(Boolean) ?? null, behind: m.cv && isBehind(m) ? { working: working.copy ?? false, problem: problems.copy ?? null } : null,
-    cv: m.cv && { markdown: m.cv.markdown, street: withoutStreet(m, facts) }, intro: m.intro && { text: m.intro.text, proof: m.intro.proof, unsure: doubtsOf(m) }, questions,
-    facts: { contact: facts.contact, country: facts.country, years: facts.years, doctorate: facts.doctorate, current: facts.current }, jobs, missing,
+    cv: m.cv && { markdown: m.cv.markdown, street: withoutStreet(m, facts) }, intro: m.intro && { text: m.intro.text, proof: m.intro.proof, unsure: doubtsOf(m), again: Boolean(m.fixes?.some(({ earlier }) => !earlier)) }, questions,
+    facts: { contact: facts.contact, country: facts.country, years: facts.years, doctorate: facts.doctorate, current: facts.current }, jobs, missing, unsaid: lines.length ? asOne(lines.map(shown)) : null,
   };
 }
 
-/** Each new introduction finds something more to ask. After two answers what is still open waits for the questions that come later, or they never get past it. */
-const ROUNDS = 2;
+/** Each new introduction and each new copy finds something more to ask. After two answers what is still open waits for the questions that come later, or they never get past it. */
+export const askedEnough = (fixes = []) => fixes.filter(({ earlier }) => !earlier).length >= 2;
 /** What I could not work out, on their CV or in my copy of it. One box answers all of it. */
-export const doubtsOf = ({ intro, cv, fixes = [] }) => [...(fixes.filter(({ earlier }) => !earlier).length < ROUNDS ? intro?.unsure ?? [] : []).map(({ what }) => what), ...(cv?.check ?? [])];
+export const doubtsOf = ({ intro, cv, fixes }) => [...(!askedEnough(fixes) ? intro?.unsure ?? [] : []).map(({ what }) => what), ...(cv?.check ?? [])];
 
 /** What they are told when I leave their street out. */
 const withoutStreet = (m, { contact }) => (['', contact.location].includes(contactFrom(m.cv.markdown).location) ? null : `Your CV gives your street. I will take it out and write only “${contact.location}”, because an employer needs no more before an offer.`);
@@ -513,10 +536,13 @@ export async function settle({ start = startWorker, without = false } = {}, root
   if (!want) throw new Error(error);
   const undated = jobsOn(m).find(({ dates }) => !dates);
   if (undated) throw new Error(`Tell me when you were at ${undated.company}. Employers look for that first, so I cannot write a CV without it.`);
+  const names = !existsSync(path.join(root, 'portals.yml')); // their search has every name I know, so I never offer them (the question `names`)
   await writeSetup(root, m, want);
   const asked = (all, ask) => all.map((one) => ({ ...one, ask: one.ask || ask }));
   keepMeeting([...asked(want.more, 'What work should I look for?'), ...want.companies, ...asked(want.place, 'Where do you want to work?'), ...asked(want.corrected, 'What is not right in how I introduce you?'),
     ...(want.payWords ? [{ ask: 'What pay should I ask for?', words: want.payWords }] : [])], root);
+  const lines = linesOf(m);
+  keepLines(lines, root);
   // The house rules, the voice guide and the tracker start as the engine's own.
   for (const [file, template] of [['modes/_custom.md', 'modes/_custom.template.md'], ['voice-dna.md', 'templates/voice-dna.template.md']]) putNew(root, file, readFileSync(path.join(HERE, '..', template), 'utf8'));
   if (!existsSync(resolveTrackerPath(root))) putNew(root, path.relative(root, resolveTrackerPathForWrite(root)), NEW_TRACKER_CONTENT);
@@ -525,9 +551,10 @@ export async function settle({ start = startWorker, without = false } = {}, root
   await addEmployers({ country: base, remote, cities, tracks, limit: BEST_EMPLOYERS }, { root }).catch((err) => console.error('no employers added:', err.message));
   // The You page offers this again, so it must not undo a setup that worked.
   if (!existsSync(path.join(root, 'data', 'cv-approved.json'))) await approveFirstCv(root, m.cv.markdown).catch((err) => console.error('no approved CV:', err.message));
-  const saved = await change(() => ({ done: new Date().toISOString() }), root);
+  const saved = await change(() => ({ done: new Date().toISOString(), names }), root);
   // The results I wondered about when I read their CV are there to be asked at once. The rest is chosen while I look.
-  askInTalk(m.intro.questions.filter(({ kind }) => kind === 'proof').map(({ ask, about }) => ({ ask, line: about, kind: 'changed', quick: true })), root);
+  const since = (about) => lines.find(({ q, undo }) => undo?.line && q.quote === about)?.undo.line ?? about; // a line that says what they did by now
+  askInTalk(m.intro.questions.filter(({ kind }) => kind === 'proof').map(({ ask, about }) => ({ ask, line: since(about), kind: 'changed', quick: true })), root);
   queuePlan(root);
   addWork({ kind: 'first', subject: FIRST }, root);
   start(root);

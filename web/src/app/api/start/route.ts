@@ -7,7 +7,7 @@ import { readJsonObject } from "@/lib/json-body";
 import { movedOn } from "@/lib/kept-words.mjs";
 import { readGiven } from "@/lib/you/document";
 import { sponsor } from "@/lib/you/server";
-import { isEmail } from "@/lib/you/start.mjs";
+import { isEmail, tidyLink } from "@/lib/you/start.mjs";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -82,7 +82,7 @@ export async function POST(req: Request) {
       }
       case "details": {
         const { contact, country, years, current } = body as { contact?: Record<string, unknown>; country?: unknown; years?: unknown; current?: unknown };
-        const named = Object.fromEntries(["full_name", "email", "phone"].flatMap((key) => (typeof contact?.[key] === "string" ? [[key, text(contact[key], 200)]] : [])));
+        const named = Object.fromEntries(["full_name", "email", "phone"].flatMap((key) => (typeof contact?.[key] === "string" ? [[key, tidyLink(text(contact[key], 200), key)]] : [])));
         if (named.full_name === "") return no("I need your name for your CV.");
         if (named.email === "") return no("I need your email address for your CV.");
         if ("email" in named && !isEmail(named.email)) return no("That email address does not look right.");
@@ -103,6 +103,9 @@ export async function POST(req: Request) {
       }
       case "dates":
         await m.dateJob({ company: text(body.company), role: text(body.role), was: text(body.was) }, text(body.dates, 80), root);
+        break;
+      case "line":
+        await m.sayLine({ id: text(body.id, 200), value: typeof body.value === "string" ? body.value : null, words: text(body.said) }, root);
         break;
       case "go":
         await m.settle({ without: body.without === true }, root);

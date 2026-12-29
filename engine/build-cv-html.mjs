@@ -13,6 +13,7 @@ import { resolve, dirname, basename, join, extname, isAbsolute } from 'path';
 import { fileURLToPath } from 'url';
 import { styleOf } from '../web/src/lib/cv-page/design.mjs';
 import { elsewhere, shortPlace, shownUrl, withBars } from '../web/src/lib/cv-page/one-row.mjs';
+import { datesAlike } from '../web/src/lib/cv-page/periods.mjs';
 import { loadYaml } from './lib/yaml-document.mjs';
 import { stripEmptySections } from './cv-sections-core.mjs';
 import { getCallbackRoot, getProfilePath } from './path-resolver.mjs';
@@ -628,7 +629,8 @@ function buildTitle(candidate) {
   return title ? `<div class="header-title">${escapeHtml(title)}</div>` : '';
 }
 
-function renderReport(payload, partials) {
+function renderReport(given, partials) {
+  const payload = datesAlike(given);
   const sectionTitles = { ...DEFAULT_SECTION_TITLES, ...(payload.sections || {}) };
   const candidate = payload.candidate || {};
   const placed = (list) => (Array.isArray(list) ? list.map((one) => (one?.location ? { ...one, location: elsewhere(String(one.location), candidate.location) } : one)) : list);

@@ -272,7 +272,8 @@ title_filter:
     - "Transformation"
   negative:
     # [CUSTOMIZE] Add keywords for roles you want to exclude
-    - "Junior"
+    - "Junior unless Intermediate | Mid | word:Middle | Medior | Senior"
+    - "word:Jr unless Pl | Pleno | Mid | Middle | Sr | Ssr"
     # Whole-word: a bare "Intern" is a substring, so it also rejected every
     # "Internal" and "International" title and made the "Internal Tools"
     # positive above unmatchable. The next two entries are the other half of
@@ -302,6 +303,64 @@ title_filter:
     - "Oracle EBS"
     - "Mainframe"
     - "COBOL"
+    # Work in security, now that a plain "Tester" is looked for.
+    - "Penetration Test"
+    # Engineers of another trade, now that a plain "Senior Engineer" or "Engineer II" is looked for.
+    - "Mechanical Engineer"
+    - "Civil Engineer"
+    - "Electrical Engineer"
+    - "Structural Engineer"
+    - "Chemical Engineer"
+    - "Process Engineer"
+    - "Manufacturing Engineer"
+    - "Field Service Engineer"
+    - "HVAC"
+    - "Site Engineer"
+    - "word:Lecturer"
+    - "Data Centre Engineer"
+    - "Data Center Engineer"
+    - "Maintenance Engineer"
+    - "Industrial Engineer"
+    # It sells. It stays in for somebody who wants to work with customers.
+    - "Sales Engineer"
+    # -- Jobs that lead people --
+    # They stay in for somebody who looks for such a job. A manager who still builds says so.
+    - "word:Manager unless word:Engineer | Developer | Scientist | Analyst | Architect | Assistant | Deputy | Associate | Hands-on | Player"
+    - "Head of"
+    - "Director of"
+    - "VP of"
+    - "Vice President of"
+    - "stem:Leiter unless Leiterplatte"
+    - "word:Leitung"
+    - "Teamleit"
+    - "Entwicklungsleit"
+    - "word:Responsable"
+    - "word:Responsabile"
+    - "word:Gerente"
+    - "word:Coordenador"
+    - "word:Jefe"
+    - "word:Jefa"
+    - "word:Kierownik"
+    # These lead no engineers, or engineers of another trade.
+    - "Product Manager unless word:Engineer | Developer"
+    - "Program Manager unless word:Engineer | Developer"
+    - "Programme Manager"
+    - "Project Manager unless word:Engineer | Developer"
+    - "Account Manager unless word:Engineer | Developer"
+    - "Sales Manager"
+    - "Business Development"
+    - "Product Development Manager"
+    - "Property Development"
+    - "Land Development"
+    - "Learning & Development"
+    - "Training & Development"
+    - "Talent Acquisition unless word:Engineer | Developer"
+    - "Facilities unless Software"
+    - "Mechanical unless word:Engineer | Developer | Software"
+    - "Civil unless word:Engineer | Developer | Software"
+    - "Electrical unless word:Engineer | Developer | Software"
+    - "Construction unless word:Engineer | Developer | Software"
+    - "word:Plant unless word:Engineer | Developer | Software"
     # -- German student / apprenticeship postings (DACH market) --
     # Large DACH employers publish these in volume, and the German AI keywords
     # in title_filter.positive ("KI", "Künstliche Intelligenz") match them, so
@@ -315,6 +374,64 @@ title_filter:
     - "PreMaster"
     - "Duales Studium"
     - "Ausbildung"
+    - "Azubi"
+    - "Auszubildende"
+    - "Studentische"
+    # -- Students and apprentices in other languages --
+    # "Stage" is an internship in French, Dutch and Italian, and "early-stage" in English is not.
+    - "word:Stage unless Early | Late | Growth | Seed | Multi | Series"
+    - "Stagiair"
+    - "Stagista"
+    - "Alternance"
+    - "Alternant"
+    - "word:Apprenti"
+    - "word:Apprentie"
+    - "Apprentice"
+    - "Tirocinio"
+    - "Tirocinante"
+    - "Prácticas"
+    - "word:Practicante"
+    - "word:Becario"
+    - "word:Becaria"
+    - "word:Pasante"
+    - "Pasantía"
+    - "Estágio"
+    - "Estagiári"
+    - "word:Aprendiz"
+    - "Afstudeer"
+    - "word:Staż"
+    - "Stażyst"
+    - "Praktykant"
+    - "Praktyki"
+    - "Exjobb"
+    - "Examensarbete"
+    - "Working Student"
+    - "Magang"
+    - "インターン"
+    - "인턴"
+    - "实习"
+    - "實習"
+    - "Thực tập"
+    - "Stajyer"
+    - "word:Staj"
+    - "stem:Stáž"
+    - "Gyakornok"
+    - "word:Stagiar"
+    - "Harjoittelija"
+    - "Studentermedhjælper"
+    - "Sommerjobb"
+    - "Learnership"
+    - "word:Co-op"
+    # First jobs. They stay in for somebody who is new to the work.
+    - "word:Trainee"
+    - "word:Graduate unless PhD"
+    - "New Grad unless PhD"
+    - "word:Fresher"
+    - "Absolvent"
+    - "Młodszy"
+    - "Berufseinsteiger"
+    # The head of a company or of one of its parts.
+    - "word:Chief unless word:Engineer | Architect | Scientist"
     # Qualified rather than a bare "Thesis": keywords longer than three
     # characters match as plain substrings, so "Thesis" would also reject
     # "Speech Synthesis Engineer" — and "Speech" is a positive keyword above.
@@ -328,7 +445,8 @@ title_filter:
     # rejected senior AI roles that name customer care as the area they serve -
     # measured on a 2,399-title corpus: "AI Agents Manager: Customer Care" and
     # "AI Support Delivery Manager: Customer Care". Both are AI roles for a
-    # support organisation, not support-agent jobs. The support titles the bare
+    # support organisation, not support-agent jobs. Both lead people, so today the
+    # manager's line above skips them for another reason. The support titles the bare
     # form was meant to catch - "Customer Care Onboarding", "Customer Care
     # Operations" - carry no positive keyword at all, so they were already
     # excluded and the shorter negative bought nothing for them.

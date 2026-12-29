@@ -17,6 +17,7 @@ import { permitWords } from './sponsor.mjs';
 import { aboutThem, theirWords } from './told.mjs';
 import { tellable } from './research.mjs';
 import { classifyApplyQuestion, holdsYears } from '../web/src/lib/apply/blank-unknown.mjs';
+import { aroundLetter } from '../web/src/lib/apply/around-letter.mjs';
 import { aboutPay, asksPresentPay, isSensitiveQuestion } from '../web/src/lib/apply/sensitive-questions.mjs';
 import { shownUrl } from '../web/src/lib/cv-page/one-row.mjs';
 import { inDigits, moneyIn } from '../web/src/lib/money.mjs';
@@ -28,16 +29,15 @@ const LETTER_STYLE = 'body{line-height:1.5}.page{padding:.5in .55in}.contact{mar
 
 const escape = (text) => String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
-/** The name people use: "Acme Labs Private Limited" is Acme Labs. */
-export const shortCompany = (name) => String(name).replace(/(?:[,\s]+(?:private|pvt|pte|pty|limited|ltd|inc|incorporated|llc|llp|plc|gmbh|corp|corporation)\b\.?)+$/i, '');
-
 export function letterHtml({ company, title, letter, letter_to: to }, { full_name: name, email, phone, linkedin } = {}, paper = 'a4', size = 11) {
   const style = readFileSync(TEMPLATE, 'utf8').match(/<style>([\s\S]*?)<\/style>/)[1].replace('{{PAGE_WIDTH}}', PAGE_WIDTHS[paper]);
   // "linkedin/ada" is no address, so the whole one is behind it, as on the CV.
   const site = linkedin && `<a href="https://${escape(linkedin.replace(/^https?:\/\//i, '')).replace(/"/g, '&quot;')}">${escape(shownUrl(linkedin))}</a>`;
-  const contact = [email && escape(email), phone && escape(spacedPhone(String(phone))), site].filter(Boolean).join(' &nbsp;|&nbsp; ');
-  const body = [title && `Application for ${title}`, `Hi ${to ?? `${shortCompany(company)} team`},`, ...letter.trim().split(/\n{2,}/), `Kind regards,\n${name ?? ''}`].filter(Boolean).map((part) => `<p>${escape(part).replace(/\n/g, '<br>')}</p>`).join('\n');
-  return `<!DOCTYPE html>\n<html lang="en"><head><meta charset="UTF-8"><title>${escape(name)}, letter to ${escape(company)}</title><style>${style}${LETTER_STYLE}body{font-size:${size}pt}</style></head>\n<body><div class="page"><h1>${escape(name)}</h1><div class="contact">${contact}</div>\n${body}\n</div></body></html>\n`;
+  const [bar, reach] = [' &nbsp;|&nbsp; ', [email && escape(email), phone && escape(spacedPhone(String(phone)))].filter(Boolean)];
+  const contact = reach.join(bar) + (site ? `<span class="last">${reach.length ? bar : ''}${site}</span>` : '');
+  const { lang, subject, greeting, close } = aroundLetter({ letter, letter_to: to, company });
+  const body = [title && `${subject} ${title}`, greeting, ...letter.trim().split(/\n{2,}/), `${close}\n${name ?? ''}`].filter(Boolean).map((part) => `<p>${escape(part).replace(/\n/g, '<br>')}</p>`).join('\n');
+  return `<!DOCTYPE html>\n<html lang="${lang}"><head><meta charset="UTF-8"><title>${escape(name)}, letter to ${escape(company)}</title><style>${style}${LETTER_STYLE}body{font-size:${size}pt}</style></head>\n<body><div class="page"><h1>${escape(name)}</h1><div class="contact">${contact}</div>\n${body}\n</div></body></html>\n`;
 }
 
 /** Whether a question asks for their own terms. What they type there is the answer itself, and their history cannot confirm it. */
@@ -164,6 +164,8 @@ export async function letterPdf(n, root = getCallbackRoot()) {
       await run(process.execPath, [path.join(CODE_ROOT, 'engine/generate-pdf.mjs'), `${base}.html`, `${base}.pdf`, `--format=${paper}`, '--kind=cover', `--report=${n}`, '--max-pages=1', '--strict-pages', '--skip-fact-check'], { cwd: root, maxBuffer: 8e6 });
       return `${base}.pdf`;
     } catch (err) {
+      const [, letters] = err.stderr?.match(/No font on this computer has these letters: (.+)/) ?? [];
+      if (letters) throw Object.assign(new Error(`This computer has no font for these letters in your letter: ${letters.slice(0, 60)}. They would print as empty boxes. Write those words in Latin letters, then open it again.`), { tooLong: true });
       if (!/pages; the allowed maximum/.test(err.stderr)) throw err;
     }
   }

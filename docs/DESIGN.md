@@ -143,6 +143,7 @@ Every question lives in one queue, `agent/questions.mjs`, and is answered on Tod
 - Jobs stand on Today for a week and then make room for the next. While an offer is open, none are listed: they wait on Jobs.
 - It is asked once. The answer is kept with its date, used everywhere, and changed or taken back under You.
 - When its reason goes, so does the question.
+- Lines of their jobs that name a thing and not what they did with it (`agent/unsaid.mjs`) are one question, five lines at most, with an answer and an Undo for each. It comes on the last page of the first start, before the first CV, or once on Today. A press changes that one line in `cv.md`. When I am not sure that a line is one of these, I do not ask.
 - After twenty applications without a call, one question proposes one change: how the CV starts, another title, or a note to someone first. It says which facts of theirs it follows from, stays away while an offer is open, an interview is a day off or a no is new, and comes once for each such stretch.
 - One question is for me and not for them: a star on GitHub. It comes on one day only, from the day after their first application, behind everything else, and never on a day that has nothing else for them. Either answer ends it, and they press the star themselves.
 - One part of the queue is asked elsewhere: the talk about their work (`agent/talk.mjs`), up to eight questions one after the other at `/you/talk`, when they choose to. They stop at any moment and go on another day. What they said goes on the CV only as a line they have said yes to.

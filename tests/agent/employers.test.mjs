@@ -60,6 +60,8 @@ test('the best come first, for this person, and nothing they already have comes 
   assert.deepEqual(names(bestEmployers({ employers, tracks: ['backend'], cities: ['Bangalore'] })), ['Acme', 'Initech', 'Hooli', 'Globex', 'Wayne', 'Wayne']);
   const last = bestEmployers({ employers: [employers.at(-1), employers[1]], limit: 2, tracks: ['backend'] });
   assert.deepEqual([names(last), new Set(last.map((entry) => entry.careers_url)).size], [['Acme', 'Wayne', 'Wayne'], 3], 'two boards are one company');
+  assert.deepEqual(names(bestEmployers({ employers, tracks: ['testing'], limit: 1 })), ['Acme'], 'testers work where products are built');
+  assert.deepEqual(names(bestEmployers({ employers: [employer('Hooli', 1, { tracks: ['research'] }), employer('Acme', 2)], tracks: ['leading'], limit: 1 })), ['Acme'], 'every team has somebody who leads it');
   assert.deepEqual(names(bestEmployers({ employers, remote: true, limit: 9 })).includes('Stark'), true);
   assert.deepEqual(names(bestEmployers({ employers, country: 'Germany' })), ['Umbrella', 'Stark']);
   const sydney = [employer('Oscorp', 1, { india: [], remote: ['Australia'] }), employer('Umbrella', 1, { india: [], remote: ['Asia Pacific'] })];

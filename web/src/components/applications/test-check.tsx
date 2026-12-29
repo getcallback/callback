@@ -125,7 +125,7 @@ function Found({ n, check, main, back, plan, onAgain }: { n: string; check: Test
       </div>
     ) },
     Boolean(plan) && { id: "plan", name: "Your plan", body: plan },
-    check.left.length > 0 && { id: "unread", name: `What I did not read (${check.left.length})`, body: <ul className="rows max-w-reading">{check.left.map(({ name, why }) => <li key={name} className="text-sm"><span className="break-all font-medium">{name}</span><span className="block text-quiet">{why}</span></li>)}</ul> },
+    check.left.length > 0 && { id: "unread", name: `What I did not read (${check.left.length})`, body: <ul className="rows max-w-reading">{check.left.map(({ name, why }) => <li key={name} className="text-sm"><span className="[overflow-wrap:anywhere] font-medium">{name}</span><span className="block text-quiet">{why}</span></li>)}</ul> },
     check.skipped.length > 0 && { id: "skipped", name: `Lines of their task that I did not check (${check.skipped.length})`, body: <ul className="rows max-w-reading">{check.skipped.map((line) => <li key={line} className="text-sm">“{line}”</li>)}</ul> },
   ];
   return (

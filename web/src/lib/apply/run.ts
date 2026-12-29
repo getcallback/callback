@@ -1,6 +1,6 @@
 import path from "node:path";
 import { existsSync } from "node:fs";
-import { agent, givesAway, kits, readApplications } from "@/lib/agent/server";
+import { agent, givesAway, kits, questions, readApplications } from "@/lib/agent/server";
 import type { Kit } from "@/lib/agent/types";
 import { callbackRoot } from "@/lib/callback";
 import { getProfilePath } from "@/lib/core/profile-path.mjs";
@@ -10,7 +10,7 @@ import { classifyEmpty } from "./diagnose";
 import { driveSession } from "./drive";
 import { handoffAllowed } from "./handoff-gate.mjs";
 import type { ApplyIssue } from "./issue";
-import { answerIndex, copyList, fillValues, fitted, matchByMeaning, matchFields, stillAsked, unwritten, withTheirs, withWritten } from "./match-answers.mjs";
+import { answerIndex, copyList, fillValues, fitted, hasTheirName, matchByMeaning, matchFields, renewed, stillAsked, unwritten, withTheirs, withWritten } from "./match-answers.mjs";
 import { type Past, pastAnswers, type Used } from "./past-fields.mjs";
 import { isLetterLabel, isResumeLabel } from "./resume-label.mjs";
 import { saysSent } from "./sent-words.mjs";
@@ -25,6 +25,8 @@ type Run = {
   last?: { print: string; before?: Used; used: Used };
   /** The first page of the form that had their name. A name on any other one is somebody else's. */
   named?: string;
+  /** What I knew of them when I answered the questions. */
+  told?: { profile: object; answers: string };
 };
 
 declare global {
@@ -136,6 +138,7 @@ async function read(run: Run, n: string) {
   const root = callbackRoot();
   const application = (await readApplications()).find((entry) => entry.n === n);
   const right = await mayLeave(n);
+  (await questions()).followByHand(root);
   const kit = (await kits()).loadKit(n, root);
   const url = kit?.url || application?.url;
   if (!application || !url) return stop(run, n, { code: "no-link" });
@@ -177,6 +180,23 @@ async function known(n: string, fields: Fields, named: boolean, before?: Used) {
   return { questions, used, kit, profile };
 }
 
+/** Their notice, their pay or their phone can change under You while a form is open. What came from there follows, until I fill the form in. */
+export async function renewApply(n: string) {
+  const run = RUNS.get(n);
+  if (run?.state.phase !== "ready" || !run.told) return;
+  try {
+    const root = callbackRoot();
+    const told = { profile: readApplyProfile(root), answers: JSON.stringify((await kits()).loadKit(n, root)?.answers) };
+    if (JSON.stringify(told) === JSON.stringify(run.told)) return;
+    const { questions } = await known(n, getSession(run.sessionId!)?.fields ?? [], Boolean(run.named) && run.named !== run.last?.print);
+    if (run.state.phase !== "ready") return;
+    run.state.questions = renewed(run.state.questions, questions, run.told.profile, told.profile);
+    run.told = told;
+  } catch (err) {
+    console.error(`apply ${n}: I could not look again at what they told me:`, err); // half written, so the next look finds it
+  }
+}
+
 /** What I know for these fields of the form. What is missing is written, and the rest is theirs. `print`: what printOf() says of the page. `before`: the jobs and schools the form has by now. */
 async function answer(run: Run, n: string, fields: Fields, print: string, ask: Ask, before?: Used): Promise<Used> {
   const { state } = run;
@@ -184,7 +204,8 @@ async function answer(run: Run, n: string, fields: Fields, print: string, ask: A
   state.unanswered = null;
   const { questions, used, kit, profile } = await known(n, fields, Boolean(run.named) && run.named !== print, before);
   state.questions = questions;
-  if (state.questions.some((q) => q.from === "profile" && /\bname\b/i.test(q.label))) run.named ??= print;
+  run.told = { profile, answers: JSON.stringify(kit?.answers) };
+  if (hasTheirName(state.questions)) run.named ??= print;
   try {
     state.questions = await matchByMeaning({ questions: state.questions, kit, profile, ask });
   } catch (err) {
@@ -270,7 +291,8 @@ export async function answerApply(n: string, id: string, answer: string) {
 }
 
 /** Fill the form in the background. The page follows along through readApply. */
-export function fillApply(n: string) {
+export async function fillApply(n: string) {
+  await renewApply(n);
   const run = ready(n);
   if (run.state.questions.some((q) => q.must && !q.value)) throw new ApplyProblem("Answer the questions marked as needed first.");
   Object.assign(run.state, { phase: "filling", done: [] });
@@ -424,10 +446,10 @@ function watch(run: Run & { sessionId: string }) {
   const look = async () => {
     if (run.ended || run.state.sent || page.isClosed()) return;
     try {
-      const frames = await Promise.all(page.frames().map((frame) => frame.evaluate((fields) => {
-        const open = [...document.querySelectorAll(fields)].filter((field) => field.getClientRects().length > 0);
+      const frames = await Promise.all(page.frames().map((frame) => frame.locator(TO_FILL_IN).evaluateAll((fields) => {
+        const open = fields.filter((field) => field.getClientRects().length > 0);
         return { form: open.length > 0, read: open.some((field) => field.hasAttribute("data-co-field")), text: document.body?.innerText ?? "" };
-      }, TO_FILL_IN).catch(() => null)));
+      }).catch(() => null)));
       // A frame that did not answer is one that is loading, so this look says nothing.
       if (!frames.includes(null) && run.state.phase === "filled") {
         const form = frames.some((frame) => frame!.form);

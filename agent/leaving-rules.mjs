@@ -18,6 +18,8 @@ const everywhere = [
   item('stock', 'before', 'Ask about your stock options, if you have any', 'There is often a last day to buy them after you leave.'),
 ];
 const check = (more) => item('check', 'new', 'What a background check asks for', `They compare your CV with your papers. Have your degree certificate and ${more} from each job ready, and check that the dates match.`);
+/** By section 18g of the German residence act. */
+export const BLUE_CARD = 'With an EU Blue Card, a new job needs no approval. In the first twelve months of the work you have it for, you have to tell the immigration office about the change, and it has 30 days to stop it.';
 const visa = { what: 'If you are there on a work visa, ask before you resign what a new employer means for it.', link: null };
 
 /** How much notice an employee gives, where that is the only rule I have read. Each one was read on NOTICE_CHECKED, on the page it links to. */
@@ -36,9 +38,9 @@ const NOTICE = {
 };
 
 const RULES = {
-  india: ({ company, now, years }) => ({
+  india: ({ now, years }) => ({
     papers: [
-      item('letters', 'old', 'Relieving letter and experience letter', `${company} will probably ask for both. I found no law that promises you a relieving letter, so ask when you resign, and get the day they will send it in writing.`),
+      item('letters', 'old', 'Relieving letter and experience letter', `The next company will probably ask for both. I found no law that promises you a relieving letter, so ask when you resign, and get the day they will send it in writing.`),
       item('settlement', 'old', 'Full and final settlement', 'The law gives them two working days to pay your last wages. Bonus, leave and gratuity can come later, so ask for a sheet with every amount and its date.', CODE_ON_WAGES),
       item('form130', 'old', 'Form 130, the yearly tax statement', 'It took the place of Form 16 for pay from April 2026. It comes by 15 June after the tax year, so give HR an email address you will still have.', page('Income Tax Department, Form 130', 'https://www.incometaxindia.gov.in/documents/d/guest/form-130-faqs', true)),
       ...(years >= GRATUITY_YEARS ? [item('gratuity', 'old', 'Gratuity', `It is owed after five years without a break, and you have been at ${now.company} about that long. They have 30 days to pay it.`, SOCIAL_SECURITY)] : []),
@@ -86,7 +88,9 @@ const RULES = {
     careful: [
       { what: 'Resign on paper, signed by hand. An email does not count, and leaving earlier than your notice also needs paper with both signatures.', link: page('BGB, section 623', 'https://www.gesetze-im-internet.de/bgb/__623.html') },
       { what: 'The law asks for four weeks, to the 15th or the end of a month. Your contract can ask for more, so check the date I worked out against it.', link: page('BGB, section 622', 'https://www.gesetze-im-internet.de/bgb/__622.html') },
-      { what: 'If your contract limits where you can work next, ask an employment lawyer before you resign.', link: null }, visa,
+      { what: 'If your contract limits where you can work next, ask an employment lawyer before you resign.', link: null },
+      // Read on 29 December 2026.
+      { what: `${BLUE_CARD} So in those months, resign once it has said nothing for 30 days. With another permit for work, ask the office before you resign.`, link: page('AufenthG, section 18g', 'https://www.gesetze-im-internet.de/aufenthg_2004/__18g.html') },
     ],
   }),
   'united states': () => ({

@@ -8,6 +8,7 @@ import { beforeTalk, isBooked, loadApplications } from './applications.mjs';
 import { whoHires } from './companies.mjs';
 import { run } from './evaluate.mjs';
 import { allKits, loadKit, NO_ANSWER, readText, saveKit } from './kits.mjs';
+import { setStatus } from './status.mjs';
 
 const SCRIPT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'engine/outcome.mjs');
 export const STAGES = ['No call yet', 'The first call', 'Their test', 'The later rounds', 'The last round'];
@@ -25,10 +26,15 @@ export function whyEnded(kit, status) {
   const at = kit?.out_since ?? (last?.purpose === 'withdraw' ? last.at : null);
   return kit?.outcome ?? (at && status === 'Discarded' ? { stage: null, reason: kit.messages?.some(({ stays }) => stays) ? 'I stayed in my job' : 'I took another job', said: null, at } : undefined);
 }
+/** What the tracker says of it, next to the status. */
+const noteOf = ({ reason, stage }) => `${reason}${stage ? `, after: ${stage}` : ''}`;
 /** The reason belongs to one ending. After that one was taken back, or before another one, it is the reason for nothing. `row`: its number in the tracker. */
-export function forgetWhy(row, root = getCallbackRoot()) {
-  const n = loadApplications(root).find((entry) => entry.row === String(row))?.n;
-  if (n && loadKit(n, root)?.outcome) saveKit(n, { outcome: undefined }, root);
+export async function forgetWhy(row, root = getCallbackRoot()) {
+  const { n, status } = loadApplications(root).find((entry) => entry.row === String(row)) ?? {};
+  const outcome = n && loadKit(n, root)?.outcome;
+  if (!outcome) return;
+  saveKit(n, { outcome: undefined }, root);
+  if (outcome.reason) await setStatus(root, '--row', String(row), status, '--drop-note', noteOf(outcome));
 }
 
 /** What the status of a row in the tracker was before now. */
@@ -69,7 +75,7 @@ export async function fileOutcome(n, { row, status }, root = getCallbackRoot()) 
   const type = /hired/i.test(status) ? 'hired' : REASONS[status]?.[reason];
   if (!type) return false;
   const plain = (text) => text.replace(/\s+/g, ' ').replace(/^-+/, '').trim();
-  const file = run(process.execPath, [SCRIPT, String(row), type, '--json', '--expect-status', status, ...(stage ? ['--stage', stage] : []), ...(reason ? ['--note', `${reason}${stage ? `, after: ${stage}` : ''}`] : []), ...(said ? ['--feedback', plain(said)] : []), ...(kit?.cv ? ['--cv', path.join(root, kit.cv.pdf)] : [])], { cwd: root, env: { ...process.env, CALLBACK_ROOT: root }, timeout: 120_000, maxBuffer: 8e6 });
+  const file = run(process.execPath, [SCRIPT, String(row), type, '--json', '--expect-status', status, ...(stage ? ['--stage', stage] : []), ...(reason ? ['--note', noteOf({ reason, stage })] : []), ...(said ? ['--feedback', plain(said)] : []), ...(kit?.cv ? ['--cv', path.join(root, kit.cv.pdf)] : [])], { cwd: root, env: { ...process.env, CALLBACK_ROOT: root }, timeout: 120_000, maxBuffer: 8e6 });
   try {
     await file;
   } catch (err) {

@@ -1,6 +1,8 @@
 "use client";
 
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
+import { flushSync } from "react-dom";
+import { type Keep, Lines } from "@/components/today/questions";
 import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/field";
 import { Note } from "@/components/ui/note";
@@ -25,7 +27,7 @@ export function Plan({ view, act, busy, error, onNext, onBack }: { view: Meeting
   const { questions, facts, jobs, missing, look, behind } = view;
   const [open, setOpen] = useState<string | null>(null);
   const list = useRef<HTMLUListElement>(null);
-  const close = () => { backTo(list.current!, open!); setOpen(null); };
+  const close = () => { const row = open!; flushSync(() => setOpen(null)); backTo(list.current!, row); }; // the row has to stand there before the keyboard can go to it
   const [going, setGoing] = useState(false);
   const about = useRef<HTMLDetailsElement>(null);
   /** What I could not find comes first, where nobody can miss it. It stays there while they fill it in, and is only wrong once they go on without it. */
@@ -77,9 +79,16 @@ export function Plan({ view, act, busy, error, onNext, onBack }: { view: Meeting
   if (!byHand && behind && !behind.working && !behind.problem?.limit) setByHand(true);
   const [clash, setClash] = useState(false);
   const [editing, setEditing] = useState(false);
+  /** The boxes that are open under their lines. */
+  const [writing, setWriting] = useState(0);
+  const onWriting = useCallback((by: 1 | -1) => setWriting((open) => open + by), []);
+  const keepLine: Keep = async ({ id, value, words }) => {
+    const next = await act({ do: "line", id, value, said: words });
+    return { data: (next && "unsaid" in next && next.unsaid?.lines?.find((line) => line.id === id)) || null, error: next ? null : "" };
+  };
   const looking = progress(look);
   const button = more ? "Next" : "Yes, get my first application ready";
-  const keys = useCommand(open === null && !going && !pending && !behind && { id: "open", title: button, main: true, run: () => go() });
+  const keys = useCommand(open === null && !writing && !going && !pending && !behind && { id: "open", title: button, main: true, run: () => go() });
   const who = (
     <details ref={about} open={Boolean(incomplete) || undefined} className={cn("border-line [&_:is(summary,input)]:scroll-mb-40", incomplete ? "mt-6 border-b" : "border-y")}>
       <summary className="press py-3 text-sm font-medium hover:text-link">{incomplete || `Your name, ${[facts.contact.phone ? "email, phone" : "email", (facts.years || facts.doctorate) && yearsWords({ years: facts.years ?? 0, doctorate: facts.doctorate })].filter(Boolean).join(" and ")}, as employers will see them`}</summary>
@@ -106,6 +115,8 @@ export function Plan({ view, act, busy, error, onNext, onBack }: { view: Meeting
         </Note>)}
       {byHand && <CvAsRead view={view} act={act} busy={busy} clash={clash} onClash={setClash} onOpen={setEditing} />}
       {incomplete && who}
+      {/* Not while a correction goes in: it would write over what they press here. */}
+      {view.unsaid && !behind && <section className="mt-6 rounded-2xl bg-soft px-5 py-4 [&_:is(button,textarea)]:scroll-mb-40"><Lines question={view.unsaid} heading="h2" keep={keepLine} onWriting={onWriting} /></section>}
       {/* The button stays at the bottom, so what has the focus stops above it. */}
       <ul ref={list} className={cn("divide-y divide-line [&_:is(button,input,textarea)]:scroll-mb-40", !incomplete && "mt-6")}>
         {questions.filter((q) => q.answered && !q.follows).map((q) => (
@@ -130,7 +141,7 @@ export function Plan({ view, act, busy, error, onNext, onBack }: { view: Meeting
       {failed && !error && <Note kind={failed.limit ? "plain" : "problem"} title={`I could not read your answer about “${failed.name}”. ${failed.problem}`} className="mt-6" action={!failed.final && <Button size="sm" variant="secondary" disabled={busy} onClick={() => act({ do: "retry" })}>{failed.limit ? "Try now" : "Try again"}</Button>} />}
       <Foot>
         {/* An open answer has its own button. Going on over it would lose what they are writing there. */}
-        {open !== null || editing ? null : behind && !behind.working && !pending && !going ? <Button variant="secondary" disabled={busy} onClick={() => go(true)}>Continue without my correction</Button>
+        {open !== null || editing || writing ? null : behind && !behind.working && !pending && !going ? <Button variant="secondary" disabled={busy} onClick={() => go(true)}>Continue without my correction</Button>
           : <Button disabled={going || pending || Boolean(behind)} aria-keyshortcuts={keys} onClick={() => go()}>{going ? "Starting" : pending ? "Saving your answer" : button}</Button>}
         {(more || looking) && <p className="w-full text-pretty text-sm text-quiet">{more ? "What you filled in leads to one more question." : looking}</p>}
       </Foot>

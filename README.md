@@ -29,9 +29,9 @@ Callback is an app for your own Mac, Windows or Linux computer. It finds jobs on
 
 ## Install it
 
-One line installs it. It downloads about 300 MB, or 500 MB on a computer without Google Chrome, and takes a few minutes. It takes longer on a slow connection or computer, or on a Mac that first has to install Apple's command line tools. On a new computer it asks a few questions, and Enter means yes. You can read the line's script first: [install.sh](install.sh), or [install.ps1](install.ps1) for Windows, about 150 lines each.
+One line installs it. It downloads about 300 MB, or 500 MB on a computer without Google Chrome, and takes a few minutes. It takes longer on a slow connection or computer, or on a Mac that first has to install Apple's command line tools. On a new computer it asks a few questions, and Enter means yes. You can read the line's script first: [install.sh](install.sh), or [install.ps1](install.ps1) for Windows, each under 150 lines.
 
-**Mac and Linux.** Open Terminal, paste this line and press Return. On a Mac, press Command and Space and type Terminal to find it.
+**Mac and Linux.** Open Terminal, paste this line and press Return. On a Mac, press Command and Space and type Terminal to find it. On Ubuntu and Debian, first run `sudo apt install curl git`.
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/getcallback/callback/main/install.sh | sh
@@ -44,6 +44,8 @@ irm https://raw.githubusercontent.com/getcallback/callback/main/install.ps1 | ie
 ```
 
 If it stops, it says why. Paste the same line again, and it goes on from there.
+
+If your company reaches the internet through a proxy, tell the terminal its address first, and Callback keeps it: `export HTTPS_PROXY=http://proxy.example.com:8080`, or in PowerShell `$env:HTTPS_PROXY = 'http://proxy.example.com:8080'`.
 
 Callback is an app now, with its own window: in the Applications folder of your user folder on a Mac, in the Start menu on Windows, and in the list of apps on Linux. It opens by itself the first time, and takes you through this:
 

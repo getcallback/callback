@@ -35,12 +35,13 @@ function recordingSession() {
       };
       return {
         count: async () => 0,
+        evaluateAll: async (_fn, asked) => (asked ? { mismatches: [], requiredEmpty: [], flagged: false } : ["sponsorship", "location", "department"]),
         first: () => control,
         allInnerTexts: async () => (selector.includes("select__menu") ? ["Engineering"] : []),
         nth: (index) => ({ click: async () => { calls.push({ selector, method: "optionClick", index }); } }),
       };
     },
-    evaluate: async () => ({ mismatches: [], requiredEmpty: [], flagged: false }),
+    evaluate: async () => 0,
   };
   const page = {
     screenshot: async () => Buffer.from("fixture"),

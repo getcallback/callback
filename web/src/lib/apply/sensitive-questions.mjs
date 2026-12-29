@@ -6,8 +6,11 @@
  * sends the employer an invented one.
  */
 
+import { addressPart } from "./address.mjs";
+import { questionKey } from "./past-fields.mjs";
+
 /**
- * @typedef {"visa" | "work-authorization" | "salary" | "demographic" | "legal" | "consent"} SensitiveCategory
+ * @typedef {"address" | "visa" | "work-authorization" | "salary" | "demographic" | "legal" | "consent"} SensitiveCategory
  */
 
 /** A permit to work, in the languages that pay is read in. "Visto" alone is also "seen", and "Sponsoring" a job in marketing. */
@@ -125,6 +128,9 @@ export function asksPresentPay(text) {
   return PAY_NOW.some((way) => way.test(q)) || (!WANTED.test(q) && PAY_THEY_HAVE.some((way) => way.test(q)));
 }
 
+/** Whether a label asks where they live beyond the city. That goes on a form and nowhere else: Claude does not read it. @param {string} text */
+export const asksAddress = (text) => addressPart(questionKey(text)) !== null;
+
 /**
  * Which sensitive category a question or field label falls into, or null.
  *
@@ -137,6 +143,7 @@ export function sensitiveCategory(text) {
   for (const { category, pattern } of SENSITIVE_PATTERNS) {
     if (pattern.test(s)) return category;
   }
+  if (asksAddress(s)) return "address";
   return PAY_WANTED.some((way) => way.test(s.toLowerCase())) || asksPresentPay(s) ? "salary" : null;
 }
 

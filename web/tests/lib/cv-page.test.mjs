@@ -6,7 +6,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { cleanDesign, readable, styleOf, tighter } from "../../src/lib/cv-page/design.mjs";
-import { addAfter, addBullet, addTo, afterSave, around, byFacts, canSay, cutAcross, factsIn, format, has, hide, joinWithPrevious, lineNear, lineSaying, moveItem, moveTogether, moveWords, onlyListed, opened, pastedLines, putIn, putLines, removeItem, removeTogether, runsAt, setAt, setRuns, splitBullet, strangerOn, textAt, together, withEdits, withLookOf, withoutFigure } from "../../src/lib/cv-page/edits.mjs";
+import { addAfter, addBullet, addTo, afterSave, around, byFacts, canSay, cutAcross, factsIn, format, has, hide, joinWithPrevious, lineNear, lineSaying, moveItem, moveTogether, moveWords, onlyListed, opened, pastedLines, putIn, putLines, removeItem, removeTogether, runsAt, setAt, setRuns, splitBullet, strangerOn, textAt, together, withEdits, withLookOf, withoutFigure, withPlaces } from "../../src/lib/cv-page/edits.mjs";
 import { historyOf, inBold, namedIn, offPage, putBack, putOnPage, standing } from "../../src/lib/cv-page/left-out.mjs";
 import { orderOf, paperHtml, paperText, runsOf, toHtml, toMarkdown } from "../../src/lib/cv-page/paper.mjs";
 import { between, elsewhere, shownUrl, siteText } from "../../src/lib/cv-page/one-row.mjs";
@@ -41,7 +41,9 @@ test("the page in the editor is the page that prints", (t) => {
   const theirs = { ...CV, more: [{ id: "own1", name: "Outside work & more", lines: ["**Rows** a boat", "Sings"] }], hidden: ["awards", "summary"] };
   for (const cv of [CV, { ...CV, order: orderOf({ order: ["education", "experience", "awards"] }) }, { ...CV, certifications: [], order: orderOf({ order: ["experience", "awards"] }) }, { ...CV, candidate: { ...CV.candidate, permit: "May work in Germany without a sponsor" }, summary: "Teacher who built a **timetable tool** \u2013 used by 25 teachers." },
     { ...theirs, hidden: ["own1"] },
+    { ...CV, experience: CV.experience.map((job, n) => ({ ...job, dates: ["April 2023 - Present", "08/2020 - March 2023"][n] })) },
     { ...CV, projects: [{ name: "Night Bus Map", badge: "", description: "" }], skills: [{ category: "", items: "SQL | dbt" }] },
+    { ...CV, projects: [{ name: "Night Bus Map", badge: "", description: "\uF0A3 Saved ₹2.4 crore and ₩40 a rider" }] },
     { ...theirs, summary: "Hidden", order: orderOf({ ...theirs, order: ["skills", "own1", "experience"] }), design: { size: 8.4, bullet: "dash", color: "#1d4ed8" }, marks: { Sings: [[0, 5, { c: "#1d4ed8" }]] } }]) {
     writeFileSync(path.join(dir, "cv.json"), JSON.stringify(cv));
     execFileSync(process.execPath, [path.join(ROOT, "engine/build-cv-html.mjs"), path.join(dir, "cv.json"), path.join(dir, "cv.html"), path.join(ROOT, "templates/one-page/cv-template.one-page.html")], { stdio: "pipe" });
@@ -52,6 +54,22 @@ test("the page in the editor is the page that prints", (t) => {
     if (cv.design) assert.match(printed, /<html [^>]*style="--font-size: 8\.4pt; --bullet: &quot;\\2013\\a0\\a0&quot;; --accent-color: #1d4ed8"[^>]* data-marks="&#123;&quot;Sings&quot;/);
     else assert.doesNotMatch(printed, /<html [^>]*(?:style|data-marks)=/);
   }
+});
+
+test("dates written in many ways are written one way on the page, and nowhere else", () => {
+  const dated = (...dates) => ({ ...CV, projects: [], experience: dates.slice(0, -1).map((words, n) => ({ company: `Firm ${n}`, role: "Engineer", dates: words, bullets: [`Line ${n}`] })), education: [{ title: "BSc", org: "A school", year: dates.at(-1) }] });
+  const seen = (...dates) => { const cv = opened(dated(...dates)); return [...cv.experience.map((job) => job.dates), cv.education[0].year]; };
+  assert.deepEqual(seen("April 2024 - 11/2026", "08/2020 - March 2022", "2018 - Dec. 2019", "2008-12", "Since May 2023", "Summer 2016", "2012-2017"), ["Apr 2024 – Nov 2026", "Aug 2020 – Mar 2022", "2018 – Dec 2019", "2008-12", "May 2023 – Present", "Summer 2016", "2012 – 2017"], "no month that they did not give, and what can mean two things stays");
+  for (const alike of [["04/2024 - 11/2026", "2018 - 12/2019", "2012 - 2017"], ["May 2024 - now", "January 2020 - April 2024", "2016"], ["Mar. 2020 – Aug. 2021", "May 2018 – Jan. 2020", ""]]) assert.deepEqual(seen(...alike), alike, "theirs are alike, so theirs stay");
+  const stored = dated("April 2024 - 11/2026", "08/2020 - March 2022", "2012 - 2017");
+  const page = opened(stored);
+  assert.equal(strangerOn(stored, page, [stored]), null);
+  assert.deepEqual(withEdits(stored, setAt(page, "experience.0.bullets.0", "Better"), [stored]).experience.map((job) => [job.dates, job.bullets[0]]), [["April 2024 - 11/2026", "Better"], ["08/2020 - March 2022", "Line 1"]], "the file keeps their way");
+  assert.deepEqual(offPage(page, stored), []);
+  assert.equal(putBack({ ...page, experience: page.experience.slice(0, 1) }, stored, { list: "experience", at: 1 }).cv.experience[1].dates, "Aug 2020 – Mar 2022");
+  assert.equal(byFacts(page, "08/2020 - March 2022"), "dates");
+  const history = "## Work Experience\n\n### Firm 1\n\n**Engineer**\n08/2020 - March 2022\n\n- Line 1\n";
+  assert.equal(factPutRight(history, { company: "Firm 1", role: "Engineer", dates: "Aug 2020 – Mar 2022" }, { dates: "Aug 2020 – May 2022" }), history.replace("08/2020 - March 2022", "Aug 2020 – May 2022"));
 });
 
 test("the room between the margins is a whole px, as a browser prints it", () => {
@@ -142,7 +160,7 @@ test("a look changes no fact: a link leads where it did, and a date is written a
   const cv = { ...CV, candidate: { ...CV.candidate, portfolio: { url: "https://asha.example/cv?from=paper", display: "asha.example" } }, experience: [{ ...CV.experience[0], dates: "Mar 2023 – Present" }] };
   const all = ["candidate.portfolio", "experience.0.dates"].map((path) => ({ path, start: 0, end: 4 }));
   const next = format(cv, all, { underline: true });
-  assert.deepEqual([next.candidate.portfolio, next.experience[0].dates, next.marks], [cv.candidate.portfolio, cv.experience[0].dates, { "asha.example": [[0, 4, { u: 1 }]], "Mar 2023 - Present": [[0, 4, { u: 1 }]] }]);
+  assert.deepEqual([next.candidate.portfolio, next.experience[0].dates, next.marks], [cv.candidate.portfolio, cv.experience[0].dates, { "asha.example": [[0, 4, { u: 1 }]], "Mar 2023 – Present": [[0, 4, { u: 1 }]] }]);
   assert.deepEqual(setRuns(cv, "candidate.portfolio", runsOf("asha.example/work")).candidate.portfolio, { url: "https://asha.example/work", display: "asha.example/work" });
   assert.equal(format(CV, [{ path: "projects.0.name", start: 0, end: 4 }], { href: null }).projects[0].name, "Kite: Fast Builds", "a link they take off is off");
 });
@@ -324,7 +342,7 @@ test("a section of their own that they write over from its name on stays, with a
   assert.deepEqual(putIn(cv, path, offset, offset, runsOf("Talks")).more, [{ id: "own1", name: "Talks", lines: [""] }]);
 });
 
-test("words they write over a whole section are its first entry, under the name it had, and over one that only their history can fill they are not written", () => {
+test("words they write over a whole section are its first line, under the name it had, and never in a heading that a save hides", () => {
   const over = (page, paths, writes) => cutAcross(page, paths.map((path) => ({ path, start: 0, end: textAt(page, path).length })), writes);
   const awards = ["sections.awards", "awards.0.title", "awards.0.org", "awards.1.title"];
   const { cv, path, offset } = over(CV, awards, true);
@@ -332,7 +350,13 @@ test("words they write over a whole section are its first entry, under the name 
   const gone = over(CV, awards);
   assert.deepEqual([gone.cv.awards, gone.cv.sections, gone.path], [[], CV.sections, "sections.awards"], "without new words it only goes");
   const school = over(CV, ["sections.education", "education.0.title", "education.0.org", "education.0.year", "education.0.description"], true);
-  assert.deepEqual([school.cv.education, school.path], [[], null]);
+  assert.deepEqual([school.path, school.cv.education[0].was.title], ["education.0.title", CV.education[0].title], "and a save asks about a school they changed");
+  const page = { ...CV, summary: "Builds search." };
+  const lines = [...paperHtml(page).matchAll(/ data-path="([^"]+)"/g)].map(([, path]) => path);
+  for (const [key, at] of [["summary", "summary"], ["experience", "experience.0.role"]]) {
+    const put = cutAcross(page, lines.filter((path) => path === `sections.${key}` || path.startsWith(key)).map((path) => ({ path, start: 0, end: 999 })), true);
+    assert.deepEqual([put.path, put.cv.sections], [at, CV.sections]);
+  }
 });
 
 test("lines of two lists move with all that is around them: whole jobs, or whole sections", () => {
@@ -349,7 +373,8 @@ test("lines of two lists move with all that is around them: whole jobs, or whole
 test("what an entry can also say has a way onto the page after a save has left it out", () => {
   const saved = withEdits(CV, { ...CV, projects: [{ name: "Kite", description: "" }], awards: [{ title: "Won", org: "" }], skills: [{ category: "", items: "SQL" }] }, [CV]);
   assert.deepEqual(["projects.0.name", "awards.0.title", "skills.0.items", "experience.0.role"].map((path) => canSay(saved, path).map((one) => one.path)), [["projects.0.description", "projects.0.badge"], ["awards.0.org", "awards.0.year"], ["skills.0.category"], []]);
-  for (const { path } of canSay(saved, "projects.0.name")) assert.ok(paperHtml(setAt(saved, path, "")).includes(` data-path="${path}"`), path);
+  const drawn = paperHtml(withPlaces(saved));
+  for (const path of ["projects.0.description", "projects.0.badge", "awards.0.org", "awards.0.year", "skills.0.category"]) assert.deepEqual([drawn, paperHtml(saved)].map((page) => page.includes(` data-path="${path}"`)), [true, false], `${path} has a place in the editor, and none on paper`);
 });
 
 test("Take it out brings back what a line said, and only what was never there goes", () => {
@@ -374,6 +399,12 @@ test("what a save would leave out is asked for when they wrote something in it",
   assert.deepEqual([own("Volunteering", [""]), own("Volunteering", []), own("", ["Rows a boat"]), own("", [""]), own("Volunteering", ["Rows a boat"])], ["more.0.lines.0", "more.0.name", "more.0.name", null, null]);
   assert.deepEqual([asked({ projects: [CV.projects[1], { name: " ", description: "Counts stock" }] }), asked({ awards: [{ title: "", org: "Example Journal" }] }), asked({ skills: [{ category: "Data", items: "" }] })], ["projects.1.name", "awards.0.title", "skills.0.items"]);
   assert.deepEqual([asked({ projects: [{ name: "", description: "" }], awards: [{ title: "", org: "" }], skills: [{ category: "", items: "" }] }), asked({ skills: undefined })], [null, null], "what they only began goes without a word");
+});
+
+test("dates that end before they begin are asked about, and no other", () => {
+  const asked = (dates) => missingOn(CV, { ...CV, experience: [{ ...CV.experience[0], dates }] })?.path ?? null;
+  for (const dates of ["2022 - 2020", "Mar 2023 – Jan 2021", "Aug 2021 - Mar 2021", "08/2021 - 03/2021", "03.2021 - 10.2018", "Okt 2021 - März 2021"]) assert.equal(asked(dates), "experience.0.dates", dates);
+  for (const dates of ["2020 - 2022", "2021 - 2021", "Mar 2021 - Aug 2021", "Mar 2023 - Present", "März 2021 – Mai 2021", "2022 (school until 2018)", "Jun - Aug 2022", "10/2018 - 02/2021", ""]) assert.notEqual(missingOn(CV, { ...CV, experience: [{ ...CV.experience[0], dates }] })?.title.includes("before it begins"), true, dates);
 });
 
 test("a hidden section proves nothing, and has no line to look at", () => {

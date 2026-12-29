@@ -187,5 +187,7 @@ test('a doubt comes with their own line for that work, as they wrote it', () => 
 test('a line of a CV leads people only when their history says so, however the people are named', () => {
   const history = ['- Mentored 2 juniors', '- Shipped the release with the platform team'];
   for (const line of ["Led the team's engineers", "Managed the data team's 6 analysts", 'Led the four new backend engineers', 'Led 8 manual testers']) assert.match(ledNobody([line], history) ?? '', /no line of their history says so/, line);
+  for (const line of ['Ran the nightly import for the data team', 'Led the move to Kafka with the platform team', 'Managed the releases of three teams', 'Cut the running cost for the team']) assert.match(ledNobody(['Led a team'], [line]) ?? '', /says they led team/, `${line}: they led no team`);
+  for (const line of ['Ran the platform team of five', 'Tech lead of a team of 5', 'Team lead for the payouts team', 'Grew the team I led from 3 to 7', 'Managing the data team since 2022']) assert.equal(ledNobody(['Led a team'], [line]), null, line);
   assert.equal(ledNobody(["Managed the team's release notes", 'Led the redesign that people use', 'Managed releases while engineers slept'], history), null);
 });

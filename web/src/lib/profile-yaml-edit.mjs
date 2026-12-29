@@ -1,4 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
+import * as yaml from "js-yaml";
 
 import { loadYaml } from "./core/yaml-document.mjs";
 
@@ -60,6 +61,15 @@ function trailingComment(value) {
   return "";
 }
 
+/** The line behind the last one of the section that starts here. @param {string[]} lines @param {number} start */
+function endOf(lines, start) {
+  let end = start + 1;
+  while (end < lines.length && (isBlankOrComment(lines[end]) || /^\s/.test(lines[end]))) end++;
+  // Comment lines at column 0 just before the next section belong to that one.
+  while (end > start + 1 && (lines[end - 1].trim() === "" || /^#/.test(lines[end - 1]))) end--;
+  return end;
+}
+
 /**
  * The lines of one top-level block mapping, `[start, end)`. -1 when the section is absent, null when its header is not
  * a plain `section:` line.
@@ -70,12 +80,19 @@ function findSection(lines, section) {
   const headers = lines.flatMap((line, i) => (line.startsWith(`${section}:`) ? [i] : []));
   if (headers.length === 0) return -1;
   if (headers.length > 1 || !/^\s*(#.*)?$/.test(lines[headers[0]].slice(section.length + 1))) return null;
-  const start = headers[0];
-  let end = start + 1;
-  while (end < lines.length && (isBlankOrComment(lines[end]) || /^\s/.test(lines[end]))) end++;
-  // Comment lines at column 0 just before the next section belong to that one.
-  while (end > start + 1 && (lines[end - 1].trim() === "" || /^#/.test(lines[end - 1]))) end--;
-  return { start, end };
+  return { start: headers[0], end: endOf(lines, headers[0]) };
+}
+
+/**
+ * Write one section anew, for a shape that setSection does not place. Its comments stand above its lines, and every other section stays as it is.
+ * @param {string[]} lines @param {string} section @param {unknown} value
+ */
+function rewriteSection(lines, section, value) {
+  const start = lines.findIndex((line) => line.startsWith(`${section}:`));
+  if (start === -1) return;
+  const end = endOf(lines, start);
+  const comments = lines.slice(start, end).map((line) => (line.trim().startsWith("#") ? line : trailingComment(line.replace(/^[^\s"'#:]+:(?=\s|$)/, ""))).trim()).filter(Boolean);
+  lines.splice(start, end - start, ...comments, ...yaml.dump({ [section]: value }, { lineWidth: 100, noRefs: true }).trimEnd().split("\n"));
 }
 
 /**
@@ -199,9 +216,10 @@ function setSection(lines, section, values) {
 /**
  * Set `section.key` values in profile.yml text, keeping every other line.
  *
- * The edited text must parse to exactly `expected`, what the route's own merge gave. When it does not, or the file has a
- * shape this edit does not place (a flow `section: { … }`, an anchor), this returns null and the caller
- * writes `yaml.dump(expected)` instead.
+ * The edited text must parse to exactly `expected`, what the route's own merge gave. When it does not, or a section has a
+ * shape this edit does not place (a flow `section: { … }`, an anchor), only the changed sections are written anew. When
+ * that does not give `expected` either (another section points at an anchor in this one), this returns null and the
+ * caller writes `yaml.dump(expected)` instead.
  *
  * @param {string} source the profile text the route parsed
  * @param {Record<string, Record<string, ProfileValue>>} patch section → key → value
@@ -210,16 +228,20 @@ function setSection(lines, section, values) {
  */
 export function patchProfileText(source, patch, expected) {
   const eol = source.includes("\r\n") ? "\r\n" : "\n";
-  const lines = source.split(/\r?\n/);
-  for (const [section, values] of Object.entries(patch)) {
-    if (!setSection(lines, section, values)) return null;
-  }
-  if (lines[lines.length - 1] !== "") lines.push("");
-  const text = lines.join(eol);
-  try {
-    return isDeepStrictEqual(loadYaml(text), expected) ? text : null;
-  } catch {
-    return null;
-  }
+  const sections = Object.entries(patch);
+  /** @param {(lines: string[]) => boolean} edit */
+  const by = (edit) => {
+    const lines = source.split(/\r?\n/);
+    if (!edit(lines)) return null;
+    if (lines[lines.length - 1] !== "") lines.push("");
+    const text = lines.join(eol);
+    try {
+      return isDeepStrictEqual(loadYaml(text), expected) ? text : null;
+    } catch {
+      return null;
+    }
+  };
+  return by((lines) => sections.every(([section, values]) => setSection(lines, section, values)))
+    ?? by((lines) => { for (const [section] of sections) rewriteSection(lines, section, /** @type {Record<string, unknown>} */ (expected)[section]); return true; });
 }
 

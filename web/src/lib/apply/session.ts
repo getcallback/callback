@@ -1,14 +1,14 @@
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
-import type { Browser, BrowserContext, Page, Frame, Request, Response, Route } from "playwright-core";
+import type { Browser, BrowserContext, Page, Frame, Locator, Request, Response, Route } from "playwright-core";
 import { extractForm, type ApplyField, type ExtractedForm } from "./extract";
 import { parseGreenhouse, fetchGreenhouseSchema } from "./greenhouse";
 import { statusBlock, dismissConsent, tryApplyTrigger, blockedAfterAction, waitForBlankPopup, dropNewTabs, giveNewTabsBack, classifyEmpty, captchaWarning, multiStepInfo, readAnswers, verifyFill, type ApplyIssue } from "./diagnose";
 import { interpretForm } from "./agent-interpret";
 import type { Ask } from "./types";
 import { armSubmitBlock, handOver, releaseSubmitBlock, SUBMIT_WORDING } from "./drive-action.mjs";
-import { ONLY_A_START, pickComboboxOption } from "./option-match.mjs";
+import { asksPlace, ONLY_A_START, pickOption, pickPlace, placeSearches } from "./option-match.mjs";
 import { checkboxOptionWanted, checkboxSelections, confirmCheckbox } from "./checkbox-options.mjs";
 import { isLetterLabel, isResumeLabel } from "./resume-label.mjs";
 import { cvUploadFile } from "./upload-name.mjs";
@@ -148,13 +148,14 @@ async function enrichFromAts(url: string, fields: ApplyField[]): Promise<void> {
     if (hit.label) f.label = hit.label;
     if (hit.type) f.type = hit.type as ApplyField["type"];
     if (hit.options.length) f.options = hit.options;
+    if (f.many && f.options?.length) f.type = "checkbox"; // so that they can tick more than one
     if (hit.required) f.required = true;
     // Only the reader sets the menu flag: a native select or a yes/no must not be typed into.
   }
 }
 
 // handoffHosts: apply.handoff_hosts as read when the session opened, so the drive refuses those hosts with the same list.
-type Session = { id: string; url: string; title: string; fields: ApplyField[]; context: BrowserContext; page: Page; frame: Frame; createdAt: number; handedOff?: boolean; written?: Map<string, string>; handoffHosts?: string[]; wall?: (route: Route) => Promise<void> };
+type Session = { id: string; url: string; title: string; fields: ApplyField[]; context: BrowserContext; page: Page; frame: Frame; createdAt: number; handedOff?: boolean; written?: Map<string, string>; handoffHosts?: string[]; wall?: (route: Route) => Promise<void>; held?: number };
 
 declare global {
   // eslint-disable-next-line no-var
@@ -429,9 +430,16 @@ export async function closeSession(id: string): Promise<void> {
   if (SESSIONS.size === 0) scheduleIdleClose();
 }
 
+/** Whether an address is one that submits. "submit.example.test" is only a name, and "/submit/upload-cv" takes the file. */
+function saysSubmit(url: string): boolean {
+  const { pathname, search } = new URL(url);
+  const last = pathname.split("/").filter(Boolean).at(-1) ?? "";
+  return /submit/i.test(search) || (/submit/i.test(pathname) && (/submit/i.test(last) || !/upload|attach|parse|draft|autosave|autofill/i.test(last)));
+}
+
 /** Whether a request takes the page, or what is on it, to their server: a new page where the form stands, anything posted to a new page or window, or a call that says it submits. */
 function sends(request: Request, form: Set<Frame>): boolean {
-  if (!request.isNavigationRequest()) return request.method() !== "GET" && /submit/i.test(request.url());
+  if (!request.isNavigationRequest()) return request.method() !== "GET" && saysSubmit(request.url());
   if (request.method() !== "GET") return true;
   try {
     return form.has(request.frame());
@@ -454,7 +462,9 @@ export async function blockSending(id: string): Promise<void> {
     s.wall = (route) => {
       const form = new Set<Frame>();
       for (let at: Frame | null = s.frame; at; at = at.parentFrame()) form.add(at);
-      return sends(route.request(), form) ? route.abort("aborted") : route.fallback();
+      if (!sends(route.request(), form)) return route.fallback();
+      if (route.request().method() !== "GET") s.held = (s.held ?? 0) + 1;
+      return route.abort("aborted");
     };
     await s.context.route("**/*", s.wall);
   }
@@ -494,14 +504,51 @@ export async function readOpenPage(id: string): Promise<OpenPage | { code: "noth
 
 /** The choices of the list I just opened: react-select, and any other that says what they are. One that was on the page before is of another question. */
 const CHOICES = ".select__menu .select__option:visible:not([data-co-seen]), [role=option]:visible:not([data-co-seen])";
-const markSeen = (frame: Frame) => frame.evaluate(() => { for (const one of document.querySelectorAll(".select__option, [role=option]")) one.toggleAttribute("data-co-seen", one.getClientRects().length > 0); });
+const markSeen = (frame: Frame, all = ".select__option, [role=option]") => frame.locator(all).evaluateAll((there) => { for (const one of there) one.toggleAttribute("data-co-seen", one.getClientRects().length > 0); });
+
+/** What a list that takes several choices has by now. */
+const manyShown = (loc: Locator) => loc.evaluate((el) => Array.from(el.closest('[class*="is-multi" i]')?.querySelectorAll('[class*="multi-value" i]') ?? []).filter((one) => !one.querySelector('[class*="multi-value" i]') && one.textContent?.trim()).map((one) => one.textContent!.trim())).catch(() => [] as string[]);
+
+/** Anything a page can draw a suggestion with, under a box that says nothing about it: Google's map, Lever and their like. */
+const SUGGESTED = ':is(li, .pac-item, [role=option], [class*="location" i], [class*="result" i], [class*="suggest" i], [class*="option" i], [class*="item" i]):visible:not([data-co-seen], a[href], [type=submit]):not(:has(input, textarea, select))';
+/**
+ * Type a place, and choose the suggestion that fits: a box for a place can take only what is chosen from under it, and a site is
+ * then left without one. What was typed stays when nothing fits. Says what stands in the box.
+ */
+async function typePlace(s: Session, box: Locator, answer: string): Promise<string> {
+  await markSeen(s.frame, "body *");
+  const lists = await box.evaluate((el) => el.matches('[autocomplete="off"], [aria-autocomplete], [list], [class*="location" i], [class*="autocomplete" i], [class*="pac-" i]'));
+  for (const typed of lists ? placeSearches(answer) : [answer]) {
+    await box.fill("");
+    await box.pressSequentially(typed, { delay: 15 }); // some of them wait for a key
+    for (const end = Date.now() + 1_500; Date.now() < end;) {
+      await sleep(250);
+      const all = s.frame.locator(SUGGESTED);
+      // A list and its lines, or a line and its parts, are all found. Only the lines have a text here, and Google writes theirs without a comma.
+      const texts = await all.evaluateAll((found) => {
+        const says = (one: Element) => (one.matches(".pac-item") ? Array.from(one.children, (part) => part.textContent?.trim()).filter(Boolean).join(", ") : (one as HTMLElement).innerText.trim());
+        return found.map((one) => {
+          const text = says(one);
+          const part = found.some((other) => other !== one && other.contains(one) && (other.matches(".pac-item") || says(other) === text));
+          return part || (!one.matches(".pac-item") && found.some((other) => other !== one && one.contains(other) && says(other) !== text)) ? "" : text;
+        });
+      });
+      const pick = pickPlace(texts, answer);
+      if (pick < 0) continue;
+      await all.nth(pick).click();
+      return (await box.inputValue()).trim();
+    }
+  }
+  if ((await box.inputValue()).trim() !== answer) await box.fill(answer);
+  return answer;
+}
 
 type FillStep = { fieldId: string; ok: boolean };
 
 /** A page can load or draw its form again, and what I marked goes away with the old one. Finds it again, and holds it as the one before. */
 async function findAgain(s: Session, fields: ApplyField[]): Promise<void> {
-  const there = await s.frame.evaluate((ids) => ids.every((id) => document.querySelector(`[data-co-field="${id}"]`)), fields.map(({ id }) => id)).catch(() => false);
-  if (there) return;
+  const there = await s.frame.locator("[data-co-field]").evaluateAll((all) => all.map((el) => el.getAttribute("data-co-field"))).catch((): (string | null)[] => []);
+  if (fields.every(({ id }) => there.includes(id))) return;
   const { frame } = await pickFormFrame(s.page, fields);
   if (await unsupportedInAppAts(frame.url(), { handoffHosts: s.handoffHosts })) return;
   s.frame = frame;
@@ -516,29 +563,49 @@ async function sinceAsked(s: Session, fields: ApplyField[]): Promise<ApplyField[
   return now.filter(({ id }) => id.startsWith("new") && !there[id]);
 }
 
+/** What a page loads to look like something, or sends to count its visits. None of it brings what a site read in a CV. */
+const NO_READING = /^(?:image|media|font|stylesheet|ping|manifest|texttrack|cspviolationreport)$/;
+
 /** Do this with a file, and wait until the page is done with it: many sites send the CV off, read it, and write into the form what they found.
+ *  Some keep a line to their server open for ever, or call it every second. So once the site wrote into the form and then left it alone for three seconds, it is done.
+ *  `read`: what the form says now. `before`: what it said without the file.
  *
  *  shortcut: a site that asks for the result less than once in a second is not waited for. The form is read back at the end, so that is told. */
-async function whenRead(page: Page, attach: () => Promise<void>): Promise<void> {
+async function whenRead(page: Page, attach: () => Promise<void>, read: () => Promise<Record<string, string>>, before: Record<string, string>): Promise<void> {
   const open = new Set<Request>();
   let last = 0;
-  const began = (request: Request) => { open.add(request); };
+  const began = (request: Request) => { if (!NO_READING.test(request.resourceType())) open.add(request); };
   const over = (request: Request) => { if (open.delete(request)) last = Date.now(); };
   page.on("request", began).on("requestfinished", over).on("requestfailed", over);
   try {
     await attach();
     last = Date.now();
-    for (const end = last + 20_000; Date.now() < end && (open.size || Date.now() - last < 1_000);) await sleep(100);
+    let [said, wrote] = [before, Infinity];
+    for (const end = last + 20_000; Date.now() < end && (open.size || Date.now() - last < 1_000) && Date.now() - wrote < 3_000;) {
+      await sleep(100);
+      const now = await read();
+      // A form that is emptied or taken away while the site reads is not written yet.
+      if (Object.entries(now).some(([id, text]) => text !== said[id])) wrote = Date.now();
+      said = now;
+    }
   } finally {
     page.off("request", began).off("requestfinished", over).off("requestfailed", over);
   }
+}
+
+/** How much of what the page wanted to send off was stopped by now. The form itself, stopped on its way to a new page, is not counted: a file stays in it. */
+async function heldBack(s: Session): Promise<number> {
+  const framed = await Promise.all(s.page.frames().map((frame) => frame.evaluate(() => (window as unknown as { __coSubmitBlock?: { framed: number } }).__coSubmitBlock?.framed ?? 0).catch(() => 0)));
+  return framed.reduce((all, one) => all + one, s.held ?? 0);
 }
 
 /** Leave the last field, and keep the block on for a moment after that: a page hears of a change only when its field is left, and can
  *  check it first and submit then. Left as it was, the first click of the person anywhere on the page would set that off. */
 async function settle(page: Page): Promise<void> {
   await Promise.all(page.frames().map((frame) => frame.evaluate(() => {
-    (document.activeElement as HTMLElement | null)?.blur?.();
+    let at = document.activeElement as HTMLElement | null;
+    while (at?.shadowRoot?.activeElement) at = at.shadowRoot.activeElement as HTMLElement;
+    at?.blur?.();
     const block = (window as unknown as { __coSubmitBlock?: { actedAt: number } }).__coSubmitBlock;
     if (block) block.actedAt = Date.now();
   }).catch(() => {})));
@@ -581,8 +648,12 @@ export async function fillSession(
   });
   /** What the site wrote by itself from the CV, which is nobody's answer. In a window that is theirs already it can be theirs, so there it stays. */
   let siteWrote: Record<string, string> = {};
+  let stopped = false;
   if (uploads.length) {
-    const before = await readAnswers(s.frame).catch(() => ({}) as Record<string, string>);
+    const held = await heldBack(s);
+    // In a window that is theirs already, what is new in the form can be theirs. The name of a file is no answer.
+    const says = async () => (s.handedOff ? {} : Object.fromEntries(Object.entries(await readAnswers(s.frame).catch(() => ({}))).filter(([field]) => byId.get(field)?.type !== "file")));
+    const before = await says();
     await whenRead(s.page, async () => {
       for (const { id: field, path: file, name } of uploads) {
         let ok = false;
@@ -597,10 +668,10 @@ export async function fillSession(
         steps.push({ fieldId: field, ok });
         if (ok) tell(field);
       }
-    });
+    }, says, before);
+    stopped = (await heldBack(s)) > held;
     await findAgain(s, fieldsMeta);
-    const now = s.handedOff ? {} : await readAnswers(s.frame).catch(() => ({}));
-    siteWrote = Object.fromEntries(Object.entries(now).filter(([field, text]) => text !== before[field]));
+    siteWrote = Object.fromEntries(Object.entries(await says()).filter(([field, text]) => text !== before[field]));
   }
 
   for (const [fid, raw] of Object.entries(answers)) {
@@ -628,32 +699,44 @@ export async function fillSession(
       if (meta.combobox) {
         // react-select: type to filter, then CLICK the matching option. Never press Enter: in a form it can submit.
         await loc.scrollIntoViewIfNeeded().catch(() => {});
-        await markSeen(s.frame);
-        await loc.click();
-        await s.page.waitForTimeout(150);
-        // No line breaks reach the keyboard: an Enter in a form can submit it.
-        const typed = String(value).replace(/[\r\n]+/g, " ");
-        // A list that can only be chosen from takes no letters. A space could choose in it.
-        if (await loc.isEditable().catch(() => false)) await loc.pressSequentially(typed, { delay: 15 }).catch(async () => {
-          await s.page.keyboard.insertText(typed);
-        });
-        // Suggestions can come from the site's server, so they get a moment.
-        let options = s.frame.locator(CHOICES);
-        let pick = -1;
-        for (const end = Date.now() + 3_000; pick < 0 && Date.now() < end;) {
-          await s.page.waitForTimeout(300);
-          const list = (await loc.getAttribute("aria-controls")) ?? (await loc.getAttribute("aria-owns"));
-          const own = list && s.frame.locator(`[id="${cssAttr(list)}"] [role="option"]:visible`);
-          options = own && (await own.count()) ? own : s.frame.locator(CHOICES);
-          pick = pickComboboxOption(await options.allInnerTexts(), value);
-        }
-        if (pick >= 0) {
-          await options.nth(pick).click();
-        } else {
+        const choose = async (one: string) => {
+          await markSeen(s.frame);
+          await loc.click();
+          await s.page.waitForTimeout(150);
+          const typing = await loc.isEditable().catch(() => false); // a list that can only be chosen from takes no letters. A space could choose in it.
+          // No line breaks reach the keyboard: an Enter in a form can submit it. The code of a country is found by its name.
+          const wanted = one.replace(/[\r\n]+/g, " ").replace(/ \(\+\d{1,3}\)$/, "");
+          const searches = typing && asksPlace(meta.label) ? placeSearches(wanted) : [wanted];
+          for (const typed of searches) {
+            if (typing) {
+              if (typed !== wanted) await loc.fill("");
+              await loc.pressSequentially(typed, { delay: 15 }).catch(async () => {
+                await s.page.keyboard.insertText(typed);
+              });
+            }
+            // Suggestions can come from the site's server, so they get a moment.
+            for (const end = Date.now() + (typed === searches.at(-1) ? 3_000 : 1_500); Date.now() < end;) {
+              await s.page.waitForTimeout(300);
+              const list = (await loc.getAttribute("aria-controls")) ?? (await loc.getAttribute("aria-owns"));
+              const own = list && s.frame.locator(`[id="${cssAttr(list)}"] [role="option"]:visible`);
+              const options = own && (await own.count()) ? own : s.frame.locator(CHOICES);
+              const pick = pickOption(meta.label, await options.allInnerTexts(), one);
+              if (pick >= 0) {
+                await options.nth(pick).click();
+                return true;
+              }
+            }
+          }
           // No exact or single whole-word option: leave the field to the person. Not with Escape, which also closes the box a form can stand in.
           await loc.blur().catch(() => {});
-          gaveUp = true;
-        }
+          return false;
+        };
+        if (meta.many) {
+          const there = await manyShown(loc);
+          const wanted = checkboxSelections(value, meta.options ?? []);
+          const whole = wanted.length > 1 && !meta.options?.length && asksPlace(meta.label) && await choose(value); // "Bengaluru, India" is one choice
+          for (const one of whole ? [] : wanted) if (!there.some((text) => pickOption(meta.label, [text], one) === 0) && !(await choose(one))) gaveUp = true;
+        } else gaveUp = !(await choose(value));
       } else if (meta.type === "select") {
         // extract.ts shows the first 160 letters of a choice, so a longer one is found by its start.
         const long = value.length < 159 ? -1 : (await loc.locator("option").allTextContents()).findIndex((text) => text.replace(/\s+/g, " ").trim().startsWith(value));
@@ -736,8 +819,9 @@ export async function fillSession(
         const answer = value.trim();
         const remembered = s.written?.get(fid);
         if (answer && (!current || (ONLY_A_START.test(current) && answer[0] === current[0]) || current === remembered || current === siteWrote[fid]?.trim())) {
-          if (current !== answer) await loc.fill(answer);
-          (s.written ??= new Map()).set(fid, answer);
+          const place = current !== answer && meta.type === "text" && asksPlace(meta.label);
+          if (current !== answer && !place) await loc.fill(answer);
+          (s.written ??= new Map()).set(fid, place ? await typePlace(s, loc, answer) : answer);
         }
       }
       ok = !gaveUp;
@@ -761,6 +845,9 @@ export async function fillSession(
   const issues = await verifyFill(s.frame, fieldsMeta, { ...answers, ...attached }).catch(() => [
     { level: "warn" as const, code: "fill-unverified" },
   ] as ApplyIssue[]);
+  // What I held back while the file went in can have been the file, so nobody is told that it is there.
+  const files = stopped ? Object.keys(attached) : [];
+  if (files.length) issues.push({ level: "warn", code: "fill-unverified", ids: files, labels: files.map((id) => byId.get(id)!.label) });
   return { steps, navigated: endPath !== startPath, issues, more };
 }
 

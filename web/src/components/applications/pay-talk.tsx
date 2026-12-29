@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Note } from "@/components/ui/note";
 import type { PayFigure, PayTalk } from "@/lib/agent/types";
 import { unnamed } from "@/lib/applications.mjs";
-import { sayMoney } from "@/lib/money.mjs";
+import { readPay, sayMoney } from "@/lib/money.mjs";
 import { whenBack } from "@/lib/when-back.mjs";
 import { onDay } from "./band";
 import { Copy } from "./words";
@@ -38,12 +38,13 @@ export function PayPart({ n, company, talk, named }: { n: string; company: strin
     {work?.status === "waiting" && <Note title={work.error!} action={<SwitchAccount />}>I will look {whenBack(work.error)}.</Note>}
   </>;
   const said = named?.trim().replace(/[.,;]+$/, "");
-  // What they say on a call is the figure they gave. An answer that is a sentence of its own has none to repeat.
-  const wants = said && said.length <= 60 && !/\b(?:i|my|we|is|am|are|would|want|looking)\b/i.test(said) ? `I am looking for ${said}.` : null;
+  // What they say on a call is the figure alone, whatever the language they gave it in. Words with no figure that I can read have none to repeat.
+  const pay = said ? readPay(said, { home: talk.currency, own: true }) : null;
+  const figure = pay?.low ? pay.words : null;
+  const wants = figure && `I am looking for ${figure}.`;
   const sentence = said ? wants && `${wants} Does that fit your budget for this role?` : talk.sentence;
   const nowLine = said ? talk.now_line && wants && `I would rather talk about what this role is worth. ${wants}` : talk.now_line;
-  const later = talk.told && !said?.includes(talk.told) ? `In the interview you said ${talk.told}.` : null;
-  const told = said ? <Note title={unnamed(`You told ${company} ${said}.`)}>{`${later ? `${later} I use the first figure` : "I use that figure"} in every letter and practice for them, and never a lower one.`}</Note> : later && <Note title={later} />;
+  const told = said && <Note title={unnamed(`You told ${company} ${figure ?? said}.`)}>I use that figure in every letter and practice for them, and never a lower one.</Note>;
   if (!talk.on) return <div className="max-w-reading space-y-4">{told}<p>{unnamed(`I can look up what ${company} pays for this job in that place,`)} and tell you one number to say on the first call. It takes about a minute.</p>{wrong}{again}</div>;
   const { say, currency, fixed, total, figures, links, must_tell: law, warn, too_far: tooFar, post } = talk;
   const others = links.filter(({ site }) => !figures.some((figure) => figure.site === site));

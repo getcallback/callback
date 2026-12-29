@@ -89,7 +89,7 @@ const work = () => runQueue(worker, root, { idleMs: 1 });
 /** What the companies do, by day. Day 0 is a Monday, and Tara is away from day 11 to day 17. */
 const WORLD = {
   0: () => { post('Alder Maps', 'Senior Search Engineer', { missing: ['Kubernetes'] }); post('Tin Whistle', 'AI Engineer', { city: 'Bengaluru', days: 5, missing: ['Kubernetes'] }); },
-  1: () => { post('Harbour Desk', 'AI Engineer', {}); post('Copper Gate', 'ML Engineer', { city: 'Pune', days: 5 }); },
+  1: () => { post('Harbour Desk', 'AI Engineer', {}); post('Copper Gate', 'ML Engineer', { city: 'Bengaluru', days: 5 }); },
   2: () => post('Fenwick Rail', 'Search Engineer', { closes: new Date(Date.now() + 4 * DAY).toLocaleDateString('en-CA') }),
   3: () => post('Grey Heron', 'AI Engineer, Claims', { city: 'Hyderabad', days: 5 }),
   4: () => post('Lantern Grid', 'Senior AI Engineer', {}),

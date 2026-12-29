@@ -293,12 +293,15 @@ export const armSubmitBlock = (el, wording) => {
     const current = win.__coSubmitBlock;
     if (!current) return original.apply(this, args);
     current.stopped++;
+    // An old site sends a file off through a frame of its own. That is stopped as well, and the file is not there then.
+    if (/** @type {any} */ (this)?.target && win.document.getElementsByName(/** @type {any} */ (this).target)[0]?.tagName === "IFRAME") current.framed++;
   };
   const heldSubmit = guarded(submit);
   const heldRequest = guarded(requestSubmit);
   const gesture = ["pointerdown", "mousedown", "pointerup", "mouseup", "click"];
   const block = {
     stopped: 0,
+    framed: 0,
     // How many of `stopped` were already reported. `late` holds the unreported ones of earlier blocks.
     read: 0,
     late,

@@ -50,27 +50,54 @@ function Test-Node($Exe) {
   $LASTEXITCODE -eq 0
 }
 
-function Install-Node($Folder, $Flags) {
-  $processor = if ($env:PROCESSOR_ARCHITEW6432) { $env:PROCESSOR_ARCHITEW6432 } else { $env:PROCESSOR_ARCHITECTURE }
-  $kind = @{ AMD64 = 'win-x64'; ARM64 = 'win-arm64' }[$processor]
-  if (-not $kind) { throw "nodejs.org has no Node.js for this kind of computer ($processor). Callback needs Windows with 64 bits." }
-  if (-not (Get-Yes "Callback needs Node.js 22.19 or later, and I cannot find it here. May I download it from nodejs.org? It is about 40 MB and stays inside $Folder." $Flags)) { throw 'Install Node.js from https://nodejs.org, then run the same line again.' }
-  Write-Host 'Downloading Node.js'
+# The newest Node.js for this kind of computer: its checksum, and the name of its file.
+function Get-Newest($Kind) {
   [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+  $line = (Invoke-WebRequest -UseBasicParsing "$NodeFrom/SHASUMS256.txt").Content -split "`n" | Where-Object { $_.Trim().EndsWith("-$Kind.zip") } | Select-Object -First 1
+  $line.Trim() -split '\s+'
+}
+
+# Downloads it into the folder node.new, and tries it there.
+function Get-Node($Folder, $Kind) {
+  Write-Host 'Downloading Node.js'
   $new = "$Folder\.callback\node.new"
   Remove-Item -LiteralPath $new -Recurse -Force -ErrorAction SilentlyContinue
   New-Item -ItemType Directory -Force $new | Out-Null
   try {
-    $line = (Invoke-WebRequest -UseBasicParsing "$NodeFrom/SHASUMS256.txt").Content -split "`n" | Where-Object { $_.Trim().EndsWith("-$kind.zip") } | Select-Object -First 1
-    $sum, $file = $line.Trim() -split '\s+'
+    $sum, $file = Get-Newest $Kind
     Invoke-WebRequest -UseBasicParsing "$NodeFrom/$file" -OutFile "$new\$file"
   } catch { throw 'I could not get Node.js from nodejs.org. Check your connection, then run the same line again.' }
   if ((Get-FileHash -LiteralPath "$new\$file" -Algorithm SHA256).Hash -ne $sum) { throw 'The Node.js download does not match the checksum nodejs.org publishes, so I did not use it. Run the same line again.' }
   & "$env:SystemRoot\System32\tar.exe" -xf "$new\$file" -C $new --strip-components 1
   Remove-Item -LiteralPath "$new\$file"
   if (-not (Test-Node "$new\node.exe")) { throw 'The Node.js from nodejs.org does not run on this computer. Install Node.js 22.19 or later yourself, then run the same line again.' }
+}
+
+# The Node.js I downloaded gets no security fixes by itself. When anything goes wrong, the one that is here goes on.
+function Update-Node($Folder, $Flags) {
+  if ($Flags -notcontains '--update') { return }
+  $own = "$Folder\.callback\node"
+  $kind = "win-$(& "$own\node.exe" -p 'process.arch')"
+  try { $sum, $file = Get-Newest $kind } catch { return }
+  if ($file -like "*-$(& "$own\node.exe" -p 'process.version')-*") { return }
+  try {
+    Get-Node $Folder $kind
+    # Callback may be running on it. Windows lets a program that runs take another name, but not go away. The npm beside it works with every Node.js 24.
+    Remove-Item -LiteralPath "$own\node.old.exe" -Force -ErrorAction SilentlyContinue
+    Move-Item -LiteralPath "$own\node.exe" "$own\node.old.exe"
+    try { Move-Item -LiteralPath "$Folder\.callback\node.new\node.exe" "$own\node.exe" } catch { Move-Item -LiteralPath "$own\node.old.exe" "$own\node.exe"; throw }
+    Remove-Item -LiteralPath "$Folder\.callback\node.new" -Recurse -Force -ErrorAction SilentlyContinue
+  } catch { Write-Host 'I could not get the newer Node.js, so I use the one that is here.' }
+}
+
+function Install-Node($Folder, $Flags) {
+  $processor = if ($env:PROCESSOR_ARCHITEW6432) { $env:PROCESSOR_ARCHITEW6432 } else { $env:PROCESSOR_ARCHITECTURE }
+  $kind = @{ AMD64 = 'win-x64'; ARM64 = 'win-arm64' }[$processor]
+  if (-not $kind) { throw "nodejs.org has no Node.js for this kind of computer ($processor). Callback needs Windows with 64 bits." }
+  if (-not (Get-Yes "Callback needs Node.js 22.19 or later, and I cannot find it here. May I download it from nodejs.org? It is about 40 MB and stays inside $Folder." $Flags)) { throw 'Install Node.js from https://nodejs.org, then run the same line again.' }
+  Get-Node $Folder $kind
   Remove-Item -LiteralPath "$Folder\.callback\node" -Recurse -Force -ErrorAction SilentlyContinue
-  Move-Item -LiteralPath $new "$Folder\.callback\node"
+  Move-Item -LiteralPath "$Folder\.callback\node.new" "$Folder\.callback\node"
 }
 
 function Start-Setup($Here, $Flags) {
@@ -93,7 +120,15 @@ function Start-Setup($Here, $Flags) {
       else { try { Remove-Item -LiteralPath $folder -Force } catch { $new = $folder } }
     }
     & git clone --quiet --single-branch --no-checkout "https://github.com/$Repo.git" $new
-    if ($LASTEXITCODE -ne 0) { throw "I could not download Callback into $folder. Check your connection, the room on the disk and that you may write there, then run the same line again." }
+    # A company can sign every connection itself, with a certificate that only Windows knows. Told so, git asks Windows, here and in every update.
+    if ($LASTEXITCODE -ne 0) { & git clone --quiet --single-branch --no-checkout -c http.sslBackend=schannel "https://github.com/$Repo.git" $new }
+    if ($LASTEXITCODE -ne 0) {
+      # Windows knows the proxy of a company, but git and Node.js only know the one in HTTPS_PROXY.
+      $site = [uri]"https://github.com/$Repo"
+      $proxy = [Net.WebRequest]::GetSystemWebProxy().GetProxy($site)
+      if (-not $env:HTTPS_PROXY -and $proxy -and $proxy.Host -ne $site.Host) { throw "I could not download Callback. This computer reaches the internet through a proxy, and git does not know it. First run: `$env:HTTPS_PROXY = '$($proxy.AbsoluteUri)'`nThen run the same line again." }
+      throw "I could not download Callback into $folder. Check your connection, the room on the disk and that you may write there, then run the same line again."
+    }
     # The newest release: what reached main after it is not released yet. The whole history comes along, so an update can tell which release goes on from which.
     $release = @(& git -C $new tag --list '--sort=-v:refname' 'v[0-9]*' | Where-Object { $_ -match '^v[0-9]+(\.[0-9]+)*$' })[0]
     if ($release) { & git -C $new reset --quiet --hard $release }
@@ -113,7 +148,7 @@ function Start-Setup($Here, $Flags) {
   $node = Get-Command node -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1 | ForEach-Object { & $_.Source -p 'process.execPath' }
   if (-not (Test-Node $node)) {
     $node = "$folder\.callback\node\node.exe"
-    if (-not (Test-Node $node)) { Install-Node $folder $Flags }
+    if (Test-Node $node) { Update-Node $folder $Flags } else { Install-Node $folder $Flags }
   }
   # Git that was cut off between two versions can leave setup.mjs without a file it starts with. With those back, it does the rest.
   foreach ($match in Select-String -LiteralPath "$folder\setup.mjs" -Pattern "^import .* from '\./(.+)';$") {

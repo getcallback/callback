@@ -8,7 +8,11 @@
 /** @typedef {{ jobs: (Span & { title: string, company: string, place: string, did: string[] })[], schools: (Span & { school: string, degree: string, subject: string, result: string })[], languages: { name: string, level: string }[], skills: string }} Past what agent/form.mjs reads from the CV of this job */
 /** @typedef {{ jobs: number, schools: number }} Used how many of each the form has by now */
 
-export const questionKey = (text) => String(text ?? "").toLowerCase().replace(/\((?:optional|required)\)/g, " ").replace(/[^\p{L}\p{N}+#]+/gu, " ").trim();
+import { addressPart } from "./address.mjs";
+
+/** What a form writes behind a question to say whether it needs an answer. */
+const NEEDED = /\((?:optional|required|freiwillig|pflichtfeld|erforderlich|facultatif|obligatoire|opcional|obligatori[oa]|obrigatóri[oa]|optioneel|verplicht|facoltativo)\)/g;
+export const questionKey = (text) => String(text ?? "").normalize("NFC").toLowerCase().replace(NEEDED, " ").replace(/[^\p{L}\p{N}+#]+/gu, " ").trim();
 export const monthName = (month) => new Date(Date.UTC(2000, month - 1)).toLocaleDateString("en", { month: "long", timeZone: "UTC" });
 export const twoDigits = (month) => String(month).padStart(2, "0");
 
@@ -47,7 +51,7 @@ function blocksOf(fields) {
     let part = block && partOf(block.kind, key);
     const dated = block?.fields.some((one) => one.part === "from" || one.part === "to");
     if (part && block.fields.some((one) => one.key === key)) part = null;
-    else if (block && WHERE.test(key) && (dated || !part)) { block.where.push({ field, key, part: part ?? "where" }); continue; }
+    else if (block && (WHERE.test(key) || addressPart(key)) && (dated || !part)) { block.where.push({ field, key, part: part ?? "where" }); continue; }
     if (!part) {
       const kind = Object.keys(STARTS).find((one) => STARTS[one].includes(partOf(one, key)));
       if (kind) { between(block); blocks.push(block = { kind, fields: [], where: [] }); }

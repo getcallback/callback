@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -8,7 +8,7 @@ const root = process.env.CALLBACK_ROOT = mkdtempSync(path.join(tmpdir(), 'callba
 test.after(() => rmSync(root, { recursive: true, force: true }));
 mkdirSync(path.join(root, 'config'));
 writeFileSync(path.join(root, 'config', 'profile.yml'), "location: { country: India, city: 'Pune, Mumbai' }\ncompensation: { minimum: 36 LPA }\ncover_letter: { notice_period_days: 60 }\n");
-const { hasHeard, heardOf, moreTime, payToAsk, readOffer, reasonToGive, replyWithReason, shortfall, withReason } = await import('../../agent/offer.mjs');
+const { hasHeard, heardOf, moreTime, namedPay, payToAsk, readOffer, reasonToGive, replyWithReason, shortfall, withReason } = await import('../../agent/offer.mjs');
 
 test('an offer is read with the rules of their country, and the reply never gives their limit away', async () => {
   let asked;
@@ -39,6 +39,20 @@ test('an offer from where they work now speaks of no notice and no first day', a
   assert.doesNotMatch(asked, /If they resign today|Their notice there/);
 });
 
+test('what they refuse is held against the offer, without the least they would take', async () => {
+  const file = path.join(root, 'modes', '_profile.md');
+  const was = existsSync(file) ? readFileSync(file, 'utf8') : null;
+  mkdirSync(path.dirname(file), { recursive: true });
+  writeFileSync(file, '## Dealbreakers (hard no)\n\n- No regular night shifts\n');
+  let asked;
+  const read = (keeps) => readOffer({ company: 'Lumen Labs', title: 'Engineer', offer: 'You may be required to work in shifts.', keeps, ask: async (given) => { asked = given.prompt; return { reply: 'Thank you.' }; } });
+  await read();
+  assert.match(asked, /<their_limits>\n[\s\S]*No regular night shifts[\s\S]*<\/their_limits>/);
+  await read(true);
+  assert.doesNotMatch(asked, /their_limits/, 'they know the job they have');
+  was === null ? rmSync(file) : writeFileSync(file, was);
+});
+
 test('what the company wrote before is held against the offer, and its figures may be named', async () => {
   let asked;
   const read = (reply, wrote) => readOffer({ company: 'Lumen Labs', title: 'Engineer', offer: 'Fixed pay is 45 LPA.', wrote, ask: async (given) => { asked = given; const data = { summary: 'x', clauses: [], promised: [], reply, settle: [], questions_for_them: [], lawyer_questions: [] }; return { ...data, wrong: given.check(data) }; } });
@@ -63,6 +77,8 @@ test('every letter to a company asks for one figure: what they named to it, or w
   const asked = (question, answer) => payToAsk({ answers: [{ question, answer }], evaluation: { pay: {} } }, '1', root);
   assert.deepEqual(asked('Expected salary (USD)', '180000'), { words: '$180,000', low: 180_000, currency: 'USD' }, 'the question names the currency');
   assert.deepEqual([asked('Expected monthly salary', '4.5 lakh'), asked('Expected variable pay', '9 lakh')], [null, null], 'neither is a year of pay');
+  const told = (answer) => namedPay({ answers: [{ question: 'What is your expected pay?', answer }] }, '1', root);
+  assert.deepEqual([told('Meine Gehaltsvorstellung liegt bei 82.000 €.'), told('Je souhaite 48 000 € brut par an.'), told('I would rather hear your budget of 2027 first.')], ['82.000 €', '48 000 €', 'I would rather hear your budget of 2027 first.'], 'the figure alone, in any language, and words with none stay');
   const found = { pay_range: { on: '2027-01-04', currency: 'INR', post_says: { words: '₹45,00,000 to ₹60,00,000 fixed a year' }, figures: [] } };
   assert.match(named('', found).words, /^₹\d+ lakh fixed a year$/, 'what I told them to say');
   assert.equal(named('36,00,000', found).words, named('', found).words, 'not their lowest, typed as a bare figure');
@@ -73,12 +89,32 @@ test('every letter to a company asks for one figure: what they named to it, or w
   assert.equal(await wrong('The offer has ₹48 lakh fixed and a ₹4 lakh bonus. Could the fixed pay be ₹55 lakh?'), null);
 });
 
+test('what they last told this company is the figure for it: in a message that went out, or in an interview', () => {
+  const log = path.join(root, 'data', 'follow-ups.md');
+  mkdirSync(path.dirname(log), { recursive: true });
+  writeFileSync(log, '| num | appNum | date | company | role | channel | contact | notes |\n|---|---|---|---|---|---|---|---|\n| 1 | 71 | 2027-01-05 | Kite | Engineer | Email |  | Your reply |\n');
+  const note = (body, logged = 0) => ({ messages: [{ at: '2027-01-05T09:00:00Z', logged, purpose: 'reply', body }] });
+  const asks = (kit, row = '71') => payToAsk({ evaluation: { pay: {} }, answers: [{ question: 'Expected salary', answer: '50 lakh' }], ...kit }, row, root)?.words;
+  const said = note('Hi Asha,\n\nTotal experience: 5 years\nCurrent CTC: 41 LPA\nExpected CTC: 58 to 60 LPA fixed, open to discuss\nNotice period: 90 days');
+  assert.equal(asks(said), '₹58 to 60 lakh fixed');
+  assert.equal(asks({ ...said, messages: [{ ...said.messages[0], logged: 1 }] }), '₹50 lakh', 'a draft has told them nothing');
+  assert.equal(asks(note('Your offer has ₹48 lakh, and I was looking for ₹55 lakh.')), '₹50 lakh', 'two amounts: one of them is theirs');
+  assert.equal(asks({ ...said, review: { on: '2027-01-06', pay: '62 lakh fixed' } }), '₹62 lakh fixed', 'the interview came after it');
+  assert.equal(asks({ ...said, review: { on: '2027-01-02', pay: '62 lakh fixed' } }), '₹58 to 60 lakh fixed');
+  assert.equal(asks({ ...said, review: { on: '2027-01-06', pay: '36 lakh fixed' } }), '₹58 to 60 lakh fixed', 'a figure they keep private never comes back');
+  assert.equal(namedPay(note('Meine Gehaltsvorstellung liegt bei 82.000 € im Jahr.'), '71', root), '82.000 €');
+  rmSync(log);
+});
+
 test('an offer under their lowest or under the post says by how much, to them alone', () => {
   const offer = { paid: 3_800_000, whole: 4_100_000, currency: 'INR' };
   const floor = { minimum: '₹42 lakh fixed', currency: 'INR' };
   assert.equal(shortfall(offer, '₹40 to 55 lakh fixed', floor), 'The fixed pay is ₹4 lakh under the lowest you said you would take, and under the ₹40 to 55 lakh fixed in their post.');
   assert.equal(shortfall(offer, '₹45 to 60 lakh a year', {}), 'Everything they pay in a year is ₹4 lakh under the least their post named, which was ₹45 to 60 lakh.');
-  assert.equal(shortfall(offer, '₹35 to 45 lakh', { minimum: '40 LPA' }), null, 'a figure that may mean everything is held against everything');
+  assert.equal(shortfall(offer, '₹35 to 45 lakh', { minimum: '40 LPA' }), 'What comes as salary is ₹2 lakh under the lowest you said you would take.', 'the 3 lakh of PF and insurance are no salary');
+  assert.equal(shortfall({ ...offer, variable: 300_000, variable_terms: { promised: true } }, null, { minimum: '40 LPA' }), null, 'a variable part that they guarantee is');
+  for (const more of [{ minimum: '40 LPA CTC' }, { minimum: '40 LPA', target_range: '45 LPA total' }]) assert.equal(shortfall(offer, null, more), null, 'who names a total means all of it');
+  assert.equal(shortfall(offer, '₹40 to 45 lakh', {}), null, 'a post that does not say may mean everything');
   assert.equal(shortfall({ ...offer, currency: 'EUR' }, null, floor), null, 'two currencies are never compared');
 });
 
@@ -94,7 +130,7 @@ test('more time is worth asking for while another company is still deciding, ano
   const held = (over) => moreTime(offer, [other({ status: 'Offer', company: 'Fern', ...over })], '2026-12-24');
   assert.deepEqual([held({ answer_by: '2027-01-15' }).others, held({ answer_by: '2027-01-15' }).offers], [[], ['Fern']]);
   assert.equal(held({ answer_by: '2026-12-20' }), null, 'that one has run out');
-  assert.equal(moreTime({ n: '1', answer_by: '2026-12-25' }, [], '2026-12-24').until, '2027-01-01', 'one day is not enough to settle anything in writing');
+  assert.equal(moreTime({ n: '1', answer_by: '2026-12-25' }, [], '2026-12-24').until, '2027-01-04', 'one day is not enough to settle anything in writing, and nobody works on the first of January');
   assert.equal(moreTime({ n: '1', answer_by: '2026-12-25', countries: ['Egypt'] }, [], '2026-12-24').until, '2027-01-03', 'nobody works there on a Friday');
 });
 

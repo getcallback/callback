@@ -148,7 +148,7 @@ export function matchCompany(a, b) {
  * @param {string} text
  * @returns {string[][]}
  */
-export function parseCsv(text) {
+export function parseCsv(text, between = ',') {
   const s = String(text || '').replace(/^﻿/, '');
   const rows = [];
   let row = [];
@@ -167,7 +167,7 @@ export function parseCsv(text) {
       field += c; i++; continue;
     }
     if (c === '"') { inQuotes = true; i++; continue; }
-    if (c === ',') { row.push(field); field = ''; i++; continue; }
+    if (c === between) { row.push(field); field = ''; i++; continue; }
     if (c === '\r') { i++; continue; }
     if (c === '\n') { row.push(field); rows.push(row); row = []; field = ''; i++; continue; }
     field += c; i++;
@@ -176,18 +176,47 @@ export function parseCsv(text) {
   return rows;
 }
 
+/** The columns as LinkedIn names them, in English and in German. */
+const COLUMNS = {
+  first: ['first name', 'vorname'],
+  last: ['last name', 'nachname'],
+  url: ['url'],
+  email: ['email address', 'e-mail-adresse'],
+  company: ['company', 'unternehmen', 'firma'],
+  position: ['position'],
+  connected: ['connected on', 'verbunden am', 'vernetzt am'],
+};
+/** Where each column is in this row, or -1. */
+const columnsOf = (row) => {
+  const names = row.map(c => c.trim().toLowerCase());
+  return Object.fromEntries(Object.entries(COLUMNS).map(([key, called]) => [key, names.findIndex(name => called.includes(name))]));
+};
+
 /** The header row, found by its names: a "Notes:" text of changing length stands above it. */
-export function findHeaderRow(rows) {
-  for (let i = 0; i < rows.length; i++) {
-    const lower = rows[i].map(c => c.trim().toLowerCase());
-    if (lower.includes('first name') && lower.includes('company')) return i;
+export const findHeaderRow = (rows) => rows.findIndex(row => { const { first, company } = columnsOf(row); return first !== -1 && company !== -1; });
+
+/** The people in an export, and where its columns are. A spreadsheet of a country that writes 3,5 puts semicolons between the cells when it saves the file again. */
+function readExport(text) {
+  for (const between of [',', ';', '\t']) {
+    const rows = parseCsv(text, between);
+    const at = findHeaderRow(rows);
+    if (at !== -1) return { rows: rows.slice(at + 1), columns: columnsOf(rows[at]) };
   }
-  return -1;
+  return null;
+}
+
+/** The same people as LinkedIn writes them in English, without their email addresses and without a column I do not know. */
+export function plainExport(text) {
+  const { rows, columns } = readExport(text);
+  const kept = Object.keys(COLUMNS).filter(key => key !== 'email' && columns[key] !== -1);
+  const cell = (value) => `"${String(value ?? '').replaceAll('"', '""')}"`;
+  return `${[kept.map(key => COLUMNS[key][0].replace(/\b[a-z]/g, letter => letter.toUpperCase())), ...rows.map(row => kept.map(key => row[columns[key]]))].map(row => row.map(cell).join(',')).join('\n')}\n`;
 }
 
 const MONTHS = {
   jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6,
   jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12,
+  mär: 3, mrz: 3, mai: 5, okt: 10, dez: 12,
 };
 
 /** True when an ISO yyyy-mm-dd names a day that actually exists. */
@@ -196,7 +225,7 @@ function isRealDate(iso) {
   return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === iso;
 }
 
-/** Parse LinkedIn's "03 Aug 2026" (or an ISO date) into `{iso, year, raw}`. */
+/** Parse LinkedIn's "03 Aug 2026" (an ISO date, or the 03.08.2026 of a German spreadsheet) into `{iso, year, raw}`. */
 export function parseConnectedOn(value) {
   const s = String(value || '').trim();
   if (!s) return { iso: null, year: null, raw: '' };
@@ -204,9 +233,9 @@ export function parseConnectedOn(value) {
   let m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
   if (m) return isRealDate(s) ? { iso: s, year: Number(m[1]), raw: s } : { iso: null, year: null, raw: s };
 
-  m = /^(\d{1,2})\s+([A-Za-z]{3,})\s+(\d{4})$/.exec(s);
+  m = /^(\d{1,2})\.?\s*(\p{L}{3,}|\d{1,2})\.?\s*(\d{4})$/u.exec(s);
   if (m) {
-    const month = MONTHS[m[2].slice(0, 3).toLowerCase()];
+    const month = MONTHS[m[2].slice(0, 3).toLowerCase()] ?? (/^\d{1,2}\.\d{1,2}\./.test(s) ? Number(m[2]) : null);
     if (month) {
       const iso = `${m[3]}-${String(month).padStart(2, '0')}-${String(Number(m[1])).padStart(2, '0')}`;
       // "31 Feb" has the right form too, and later sums would take it for a real day.
@@ -223,28 +252,15 @@ export function parseConnectedOn(value) {
  */
 export function parseConnections(text) {
   const quality = { noHeader: false, noCompany: 0, noName: 0, unparsedDates: 0 };
-  const rows = parseCsv(text);
-  const headerIdx = findHeaderRow(rows);
-  if (headerIdx === -1) {
+  const read = readExport(text);
+  if (!read) {
     quality.noHeader = true;
     return { connections: [], quality };
   }
-
-  const header = rows[headerIdx].map(c => c.trim().toLowerCase());
-  const col = (name) => header.indexOf(name);
-  const idx = {
-    first: col('first name'),
-    last: col('last name'),
-    url: col('url'),
-    email: col('email address'),
-    company: col('company'),
-    position: col('position'),
-    connected: col('connected on'),
-  };
+  const { rows, columns: idx } = read;
 
   const connections = [];
-  for (let i = headerIdx + 1; i < rows.length; i++) {
-    const cells = rows[i];
+  for (const cells of rows) {
     if (!cells.length || cells.every(c => !c.trim())) continue;
     const get = (k) => (idx[k] !== -1 && cells[idx[k]] != null ? String(cells[idx[k]]).trim() : '');
 

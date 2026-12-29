@@ -105,6 +105,11 @@ function asksIfSponsorshipRequired(q) {
     || /\bsponsor\w*\b[^.]{0,40}\b(?:required|needed)\b/.test(q);
 }
 
+/** "Can you work here without the need for a visa?" asks the opposite, and "Do you need to renew your visa?" asks about one they have. */
+const TURNED = /\b(?:without|no need|no longer|never)\b|(?<!\bor )\bnot\b|n['\u2019]t\b|\b(?:renew|exten[ds]|transfer|change)/i;
+/** "Do you need a visa to work in Germany?" and "Will you require a work permit?" ask the same as a question about a sponsor, without the word. */
+export const asksIfVisaNeeded = (label) => !mentionsSponsorship(String(label).toLowerCase()) && !TURNED.test(label) && /\b(?:need|require)\b[^.?]{0,25}\b(?:visa|(?:work|residence) permit)\b/i.test(label);
+
 function visaQuestionKind(q) {
   if (sponsorshipDeclined(q)) return "work-authorization";
   if (asksIfSponsorshipRequired(q)) return "sponsorship";
@@ -112,7 +117,7 @@ function visaQuestionKind(q) {
     if (mentionsSponsorship(q)) return "auth-unresolved";
     return "work-authorization";
   }
-  if (mentionsSponsorship(q)) return "sponsorship";
+  if (mentionsSponsorship(q) || asksIfVisaNeeded(q)) return "sponsorship";
   return null;
 }
 

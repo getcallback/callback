@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { loadPortalsDocument, PortalsConfigError, watchedCompanies } from "../../src/lib/portals-config.mjs";
+import { howToMend, loadPortalsDocument, PortalsConfigError, watchedCompanies } from "../../src/lib/portals-config.mjs";
 
 const dir = mkdtempSync(path.join(tmpdir(), "callback-portals-"));
 const file = path.join(dir, "portals.yml");
@@ -34,4 +34,12 @@ test("watchedCompanies lists scanned companies first, then paused ones, with the
     { name: "Globex", enabled: false, host: "jobs.example.test" },
   ]);
   assert.deepEqual(watchedCompanies({ title_filter: {} }), []);
+});
+
+test("a mistake in portals.yml is named with its line and what stands there, so they can mend it alone", () => {
+  const said = (/** @type {string} */ text) => { writeFileSync(file, text); try { loadPortalsDocument(file); return ""; } catch (err) { return howToMend(/** @type {PortalsConfigError} */ (err)); } };
+  assert.match(said('title_filter:\n  positive: ["AI"\n  negative: []\n'), /portals\.yml in your Callback folder.* I stop at line 3, "negative: \[\]"\. The mistake is there or a little above it\./);
+  assert.match(said('title_filter:\n  negative: []\nbroken: [one\n\n'), /I stop at line 3, "broken: \[one"/, "a bracket that nobody closed is found at the end of the file");
+  assert.match(said("title_filter:\r\n\tpositive: [AI]\r\n"), /line 2, "positive: \[AI\]"\. It begins with a tab/);
+  assert.doesNotMatch(said("- just\n- a list\n"), /line/);
 });

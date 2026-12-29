@@ -11,7 +11,7 @@ import { Note } from "@/components/ui/note";
 import { sends } from "@/components/ui/press";
 import { Source } from "@/components/ui/source";
 import type { Doubt, Fact, Kit } from "@/lib/agent/types";
-import { doubtsOnce, permitAdded, permitSentence } from "@/lib/applications.mjs";
+import { doubtsOnce, hintUnder, permitAdded, permitSentence } from "@/lib/applications.mjs";
 import { cn } from "@/lib/cn";
 import { copyText } from "@/lib/copy";
 import { leftBy } from "@/lib/kept-words.mjs";
@@ -55,7 +55,7 @@ export function useSaved(name: string, initial: string, save: (text: string, fro
       // Unsaved words stay on the screen, whatever the page loads next.
       dirty.current ??= next;
       setState(left);
-      if (left === "waiting" && open.current) timer.current = setTimeout(() => void latest.current(), AGAIN_AFTER_MS);
+      if ((left === "waiting" || "again" in left) && open.current) timer.current = setTimeout(() => void latest.current(), AGAIN_AFTER_MS);
       return false;
     }
     from.current = next;
@@ -182,7 +182,9 @@ export function LetterPart({ n, kit, letter, jobId, company, locked, sent, sourc
   const rewrite = useWorkItem("letter", jobId ?? "");
   const [wish, setWish] = useDraft(`wish-${n}`, rewrite?.status);
   const wrong = problem ?? (rewrite?.status === "failed" ? rewrite.error : null);
-  const permit = kit.letter_permit && permitSentence(kit.letter_permit).replace(/\.$/, "");
+  const line = kit.letter_permit;
+  // A German letter from an earlier version says it in English.
+  const permit = line && [permitSentence(line, text), permitSentence(line)].map((said) => said.replace(/\.$/, "")).find((said) => text.includes(said));
   return (
     <div className="max-w-reading">
       {locked ? <Locked lock={locked} /> : !sent && <Rewritten n={n} kit={kit} />}
@@ -191,7 +193,7 @@ export function LetterPart({ n, kit, letter, jobId, company, locked, sent, sourc
       {/* A sheet of paper is white in the dark too, and as long as what is on it. */}
       <div className={cn("grid", letter && "aspect-[210/297]")}><Textarea aria-label="Letter" readOnly={locked !== null || sent} value={text} onChange={(e) => change(e.target.value)} onBlur={flush} className={`${grow} h-full min-h-64 resize-none rounded-paper border-transparent bg-white px-6 py-8 leading-relaxed text-[#1c1c1e] shadow-paper @reading:px-14 @reading:py-14`} /></div>
       <NotSaved of={saved} />
-      {!sent && permit && text.includes(permit) && <p className="mt-2 text-sm">{permitAdded(permit, kit.evaluation?.where)} You can take it out here.</p>}
+      {!sent && permit && <p className="mt-2 text-sm">{permitAdded(permit, kit.evaluation?.where)} You can take it out here.</p>}
       <Doubts claims={kit.letter_doubts} />
       {sources.length > 0 && (
         <div className="mt-6">
@@ -220,7 +222,7 @@ function Answer({ n, item, locked, sent }: { n: string; item: NonNullable<Kit["a
   const fixed = locked !== null || (sent && !blank);
   return (
     <li className="py-6 first:pt-0 last:pb-0">
-      <Field label={spoken(item.question)} hint={item.note ? item.note : item.needs_you && !text ? "Only you can answer this one." : item.from_last && text === item.answer && !sent ? "From your last application. Check that it is still true." : undefined}>
+      <Field label={spoken(item.question)} hint={hintUnder(item, text, sent)}>
         {item.options.length ? (
           <Select value={text} disabled={fixed} onChange={(e) => change(e.target.value)} onBlur={flush}><option value="">Choose one</option>{item.options.map((option) => <option key={option}>{option}</option>)}</Select>
         ) : (

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "@/lib/use-router";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -18,23 +18,34 @@ import { Part } from "./part";
 /** A form can offer a hundred countries. Past this many answers, buttons are harder to read than a list. */
 const BUTTONS_MAX = 6;
 
-/** The answers to one question: buttons, and a box when only words will do. */
-export function Answers({ question: { id, choices, words, what }, onAnswer, onCancel }: { question: Asked; onAnswer: (answer: QuestionAnswer) => void; onCancel?: () => void }) {
+/** Keeps one answer. Without a `value` it takes the answer back. An empty `error` is one that the page says itself. */
+export type Keep = (change: { id: string; value?: string; words?: string }) => Promise<{ data: Asked | null; error: string | null }>;
+const keepHere: Keep = (change) => send<Asked>("/api/questions", change, change.value === undefined ? "DELETE" : "POST");
+
+/** The answers to one question: buttons, and a box when only words will do. `onWriting`: a box is open, or closed again. */
+export function Answers({ question: { id, choices, words, what, quote }, size, keep = keepHere, onAnswer, onCancel, onWriting }: { question: Asked; size?: "sm"; keep?: Keep; onAnswer: (answer: QuestionAnswer) => void; onCancel?: () => void; onWriting?: (by: 1 | -1) => void }) {
   // Which box is open: one choice's own, or the free one. A question without choices starts with it, and so does one they answered in words of their own.
   const [open, setOpen] = useState<{ value: string; label: string; date: boolean; pick?: { name: string; on: boolean }[] } | null>(choices.length && !words?.value ? null : { value: "", label: words!.label, date: words!.type === "date" });
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  const [typed, setTyped] = useDraft(`question-${id}`, undefined, words?.value);
+  const start = words?.value ?? words?.start;
+  const [typed, setTyped] = useDraft(`question-${id}`, undefined, start);
+  const writing = Boolean(open);
+  useEffect(() => {
+    if (!writing || !onWriting) return;
+    onWriting(1);
+    return () => onWriting(-1);
+  }, [writing, onWriting]);
   const give = async (value: string, said = "") => {
     setSaving(true);
     setProblem(null);
-    const { data, error } = await send<Asked>("/api/questions", { id, value, words: said });
+    const { data, error } = await keep({ id, value, words: said });
     setSaving(false);
-    if (data) { setTyped(words?.value ?? ""); onAnswer(data.answer!); }
+    if (data) { setTyped(start ?? ""); onAnswer(data.answer!); }
     else setProblem(error);
   };
   return (
-    <div role="group" aria-label={what}>
+    <div role="group" aria-label={quote ? `${what} ${quote}` : what}>
       {open?.pick ? (
         <form onSubmit={(event) => { event.preventDefault(); void give(open.value, open.pick!.filter(({ on }) => on).map(({ name }) => name).join(", ")); }}>
           <fieldset>
@@ -66,14 +77,61 @@ export function Answers({ question: { id, choices, words, what }, onAnswer, onCa
             // A page outside the app opens in their browser, and that press is the answer.
             ? <a key={value} href={href} target="_blank" rel="noreferrer" className={buttonVariants({ variant: "secondary" })} onClick={() => give(value)}>{say}</a>
             : <Link key={value} href={href} className={buttonVariants({ variant: "secondary" })}>{say}</Link>) : (
-            <Button key={value} variant={best || !choices.some((other) => other.best) ? "secondary" : "ghost"} className="max-w-full whitespace-normal text-left" disabled={saving} onClick={() => (more ? setOpen({ value, label: more.label, date: false, pick: more.pick }) : give(value))}>{say}</Button>
+            <Button key={value} size={size} variant={best || !choices.some((other) => other.best) ? "secondary" : "ghost"} className="max-w-full whitespace-normal text-left" disabled={saving} onClick={() => (more ? setOpen({ value, label: more.label, date: false, pick: more.pick }) : give(value))}>{say}</Button>
           )))}
-          {words && <Button variant={choices.some((choice) => choice.best) ? "ghost" : "secondary"} disabled={saving} onClick={() => setOpen({ value: "", label: words.label, date: words.type === "date" })}>{words.label}</Button>}
+          {words && <Button size={size} variant={choices.some((choice) => choice.best) ? "ghost" : "secondary"} disabled={saving} onClick={() => setOpen({ value: "", label: words.label, date: words.type === "date" })}>{words.label}</Button>}
           {onCancel && <Button variant="ghost" onClick={onCancel}>Cancel</Button>}
         </div>
       )}
       {problem && <p role="alert" className="mt-2 text-sm font-medium text-problem">{problem}</p>}
     </div>
+  );
+}
+
+/** One line of theirs. What they press stands in it at once, and one press takes it back. `now`: the one they pressed last. */
+function OneLine({ line, answer, now, keep, onAnswer, onWriting }: { line: Asked; answer: QuestionAnswer | null; now: boolean; keep: Keep; onAnswer: (answer: QuestionAnswer | null) => void; onWriting?: (by: 1 | -1) => void }) {
+  const [problem, setProblem] = useState<string | null>(null);
+  const undo = async () => {
+    const { error } = await keep({ id: line.id });
+    setProblem(error);
+    if (error === null) onAnswer(null);
+  };
+  const keys = useCommand(now && answer && { id: "undo", title: "Undo", key: "mod+z", run: undo });
+  const says = answer && (line.choices.find(({ value }) => value === answer.value) ?? { makes: answer.value.replaceAll("**", "") }).makes;
+  return (
+    <li className="py-4">
+      <p key={String(Boolean(answer))} ref={now ? focusHere : undefined} tabIndex={-1} className="mb-3 border-l-2 border-line pl-4 text-pretty break-words outline-none">{says || line.quote}</p>
+      {answer ? (
+        <div className="flex flex-wrap items-baseline gap-x-4">
+          <p className="text-sm font-medium text-good">{answer.done}</p>
+          <Press type="button" onClick={undo} aria-label={`Undo: ${line.quote}`} aria-keyshortcuts={keys} className="link min-h-11 text-sm">Undo</Press>
+        </div>
+      ) : <Answers question={line} size="sm" keep={keep} onAnswer={onAnswer} onWriting={onWriting} />}
+      {problem && <p role="alert" className="mt-2 text-sm font-medium text-problem">{problem}</p>}
+    </li>
+  );
+}
+
+/** Lines of their CV that do not say what they did, all together. `onChange` gets the last answer once every line has one, and null before. */
+export function Lines({ question: { what, why, otherwise, lines = [] }, heading: Heading = "p", keep = keepHere, onChange, onWriting }: { question: Asked; heading?: "p" | "h2"; keep?: Keep; onChange?: (answer: QuestionAnswer | null) => void; onWriting?: (by: 1 | -1) => void }) {
+  const [answers, setAnswers] = useState<Record<string, QuestionAnswer | null | undefined>>(() => Object.fromEntries(lines.map(({ id, answer }) => [id, answer])));
+  const [last, setLast] = useState<string | null>(null);
+  const open = lines.some(({ id }) => !answers[id]);
+  const answered = (id: string, answer: QuestionAnswer | null) => {
+    const next = { ...answers, [id]: answer };
+    setAnswers(next);
+    setLast(id);
+    onChange?.(lines.every((line) => next[line.id]) ? answer : null);
+  };
+  return (
+    <>
+      <Heading className="text-pretty font-medium">{open ? what : "Thank you. This is what your CV says now."}</Heading>
+      {open && <p className="mt-1 text-pretty text-sm text-quiet">{why}</p>}
+      <ul className="divide-y divide-line">
+        {lines.map((line) => <OneLine key={line.id} line={line} answer={answers[line.id] ?? null} now={last === line.id} keep={keep} onAnswer={(answer) => answered(line.id, answer)} onWriting={onWriting} />)}
+      </ul>
+      {open && <p className="text-xs text-quiet">Without an answer: {otherwise}</p>}
+    </>
   );
 }
 
@@ -85,6 +143,7 @@ function Row({ question, answer, onBegin, onChange }: { question: Asked; answer:
     if (!error) onChange(null);
   };
   const keys = useCommand(answer && { id: "undo", title: "Undo", key: "mod+z", run: undo });
+  if (question.lines) return <li onInput={onBegin}><Lines question={question} onChange={onChange} /></li>;
   return (
     <li onInput={onBegin}>
       <p className="text-pretty font-medium">{question.what}</p>

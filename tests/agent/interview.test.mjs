@@ -7,19 +7,20 @@ import { test } from 'node:test';
 import { setTimeout as wait } from 'node:timers/promises';
 import { awayIn, BUSY, ClaudeLimitError } from '../../agent/claude.mjs';
 import {
-  addStory, change, answerAgain, answerScore, choosePace, editStory, exerciseNow, finish, freshTurn, listSessions, loadSession, loadStories, loadTarget, nextQuestion, planAhead, planId, removeStory, renameStory, resumeSession, roundsFor, saveAnswer, sessionScore, startPlan, startPractice, startReal, unconfirmedNumbers, viewSession, withoutUnconfirmed,
+  addStory, change, answerAgain, answerScore, choosePace, editStory, exerciseNow, finish, freshTurn, listSessions, loadSession, loadStories, loadTarget, meetsOn, nextQuestion, planAhead, planId, removeStory, renameStory, resumeSession, roundsFor, saveAnswer, sessionScore, startPlan, startPractice, startReal, unconfirmedNumbers, viewSession, withoutUnconfirmed,
 } from '../../agent/interview.mjs';
 import { loadApplications } from '../../agent/applications.mjs';
 import { cannotRun, checkCodeFeedback, checksFor, checkTested, proveTests, UNTESTED } from '../../agent/interview-code.mjs';
 import { loadKit, saveKit } from '../../agent/kits.mjs';
 import { writeMessage } from '../../agent/message.mjs';
-import { payTalk } from '../../agent/pay-range.mjs';
+import { namedPay, payToAsk } from '../../agent/offer.mjs';
 import { wentOut } from '../../agent/reply.mjs';
 import { plus } from '../../agent/timeline.mjs';
 import { restWords } from '../../web/src/lib/interviews/words.mjs';
 import { listWork, removeWork, runQueue } from '../../agent/work.mjs';
 import { localToday } from '../../engine/lib/local-today.mjs';
 import { notBacked } from '../../agent/suggest.mjs';
+import { spoken } from '../../agent/suggest.mjs';
 import { checkDebrief, checkFeedback, checkPlan, checkQuestion, judgeAnswer, debriefReal, onlyKnownNumbers, saidNumbers, thinkOfQuestion, writeDebrief, writePlan } from '../../agent/interview-ai.mjs';
 
 const CV = '# Sam Example\n\n- Built a search service used by 12 teams, with 91% recall.\n';
@@ -80,6 +81,7 @@ test('numbers said aloud count as numbers they gave', () => {
   assert.deepEqual(saidNumbers('from eighty five minutes to three'), [85, 3]);
   assert.ok(saidNumbers('temperature zero point seven').includes(0.7));
   assert.equal(onlyKnownNumbers('I set it to 0.7 on GPT-4 for 512 tokens.', 'zero point seven'), 'I set it to 0.7 on GPT-4 for [your number] tokens.');
+  assert.equal(onlyKnownNumbers('Ich habe es für 512 Kunden mit einer Kollegin gebaut.', ''), 'Ich habe es für [Zahl einsetzen] Kunden mit einer Kollegin gebaut.', 'a gap is in the language of the answer');
 });
 
 test('a number only the story bank has never reaches a model as a fact', (t) => {
@@ -289,6 +291,13 @@ test('a suggested answer says only what they gave, and the rest is left for them
     return made;
   });
   assert.equal(loadSession(id, root).turns[0].feedback.stronger, 'I wanted lighter reviews on my own changes, and he wanted long ones. [I could not find this part in your history: say what is true] I wanted this because [your reason].');
+});
+
+test('a sentence that nothing of theirs shows is a gap in the language of the answer', () => {
+  const says = (...lines) => spoken({ asks_about: 'them', sentences: lines.map((line) => ({ says: line, from: [] })) }, { given: '', question: '' });
+  assert.match(says('I led a team of nine people in Lisbon.'), /^\[I could not find this part/);
+  assert.match(says('Nobody knows what I shipped to nine countries.', 'Die Prüfung und der Umbau waren nicht für mich.'), /^\[/);
+  assert.match(says('Das ist der Teil, für den ich mit einer Kollegin die Tests und die Kafka Consumer in Lissabon geschrieben habe.'), /^\[Dazu habe ich nichts gefunden/);
 });
 
 test('what they sent this company is theirs to say, and the company\'s own words never say what they did', async (t) => {
@@ -526,6 +535,16 @@ test('a test is kept only where the solution, when run, agrees with the answer w
   assert.match(shown.problem, /it gives 11, and you wrote that it should give 10/);
   assert.match((await proveTests({ solution: null, cases: null }, about, fakeRun)).problem, /needs both/);
   assert.deepEqual(await proveTests({ solution: null, cases: null }, { ...about, needed: false }, fakeRun), { checks: null, problem: null });
+});
+
+test('the order of an answer is free only where the problem says so', async () => {
+  const free = async (question) => Boolean((await proveTests({ question, solution: '1:10 2:20', cases: test3() }, { language: 'Python', needed: true }, fakeRun)).checks.any_order);
+  for (const said of ['Return the pairs in any order.', 'You can return the answer in any order.', 'The order of the result does not matter.']) assert.equal(await free(said), true, said);
+  for (const said of ['Return the pairs, largest first.', 'Return the names by count. Ties can come in any order.', 'The events arrive in any order. Return the last one.']) assert.equal(await free(said), false, said);
+  const mixed = [{ what: 'Pairs', ok: false, mixed: true, got: '21', should: '12' }];
+  const say = (works, ran) => checkTested({ works, breaks: 'b', breaks_at: null, breaks_with: null, solution: null }, { code: '1:10', changed: true, ran, checks: {}, found: [] }, fakeRun);
+  assert.deepEqual([await say('yes', mixed), await say('no', mixed)], [null, null], 'the interviewer has read the problem, and says whether the order counts');
+  assert.match(await say('yes', [...mixed, { what: 'One', ok: false, got: '3', should: '4' }]), /cannot be "yes"/);
 });
 
 test('a follow-up is tested as the problem was, until it changes the rule', () => {
@@ -905,14 +924,15 @@ test('the pay they named in the interview is kept for the pay page, and never wh
       else assert.match(check(made(pay), 0), /^`pay` must be one run of their own words/, pay);
       return made(pay);
     });
-    return payTalk(loadKit('7', root), root).told;
+    return namedPay(loadKit('7', root), '7', root);
   };
   const told = 'She asked about pay and I said I am on 51 now and I would take 58. She said the range is 55 to 63.';
   for (const pay of ['51', '55 to 63', 'I am on 51 now and I would take 58', 'I would take 60']) assert.equal(await after(told, pay, false), null);
   assert.equal(await after('I earn 51. I said I want to earn 58.', '51', false), null);
-  assert.equal(await after('I earn 51. I said I want to earn 58.', '58', true), '€58,000');
-  assert.equal(await after(told, 'I would take 58', true), '€58,000');
-  assert.equal(await after('They asked about queues.', null, true, plus(day, 1)), '€58,000', 'a later talk without a figure changes nothing');
+  assert.equal(await after('I earn 51. I said I want to earn 58.', '58', true), '58');
+  assert.equal(await after(told, 'I would take 58', true), 'I would take 58');
+  assert.equal(await after('They asked about queues.', null, true, plus(day, 1)), 'I would take 58', 'a later talk without a figure changes nothing');
+  assert.equal(payToAsk(loadKit('7', root), '7', root).words, '€58,000', 'the figure that every practice and every reply asks for');
 });
 
 test('what people report of interviews at this company is offered once, and the turn keeps the report and its page', async (t) => {
@@ -1101,4 +1121,11 @@ test('the examples the coach is given for a suggested answer are ones the check 
     assert.ok(told.includes(says.replace(/\.$/, '')), `the prompt no longer warns off "${says}"`);
     assert.match(alone(says), /says more than they gave you/);
   }
+});
+
+test('the app they meet in is the one a message names', () => {
+  const on = (...texts) => meetsOn(texts.map((text) => ({ kind: 'interview', text })));
+  assert.equal(on('Can we prepone it to today? Same Teams link will work.', 'We would like to schedule it over Microsoft Teams'), 'Microsoft Teams');
+  assert.equal(on('We meet via google meet'), 'Google Meet');
+  assert.equal(on('Our Teams in Pune are growing'), null);
 });

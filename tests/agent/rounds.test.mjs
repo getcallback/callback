@@ -9,6 +9,8 @@ test('a job title says the kind of work and the level', () => {
   const titles = {
     'Senior Backend Engineer': 'backend', 'Frontend Engineer, React': 'frontend', 'Full Stack Developer': 'fullstack', 'Android Engineer': 'mobile', 'Site Reliability Engineer': 'platform',
     'Data Engineer II': 'data', 'Power BI Developer': 'data', 'Bi-lingual Backend Engineer': 'backend', 'Application Security Engineer': 'security', 'Machine Learning Engineer': 'ai', 'Research Engineer': 'research', 'Forward Deployed Engineer': 'forward', 'Software Engineer': null,
+    'QA Automation Engineer': 'testing', 'Software Engineer in Test': 'testing', 'Embedded Software Engineer': 'embedded', 'Penetration Tester': 'security', 'Latest Backend Engineer': 'backend',
+    'Backend Engineer, Embedded Finance': 'backend', 'Backend Engineer, A/B Testing': 'backend', 'Data Engineer, Embedded Analytics': 'data', 'SDET, Payments': 'testing', 'Manual Tester': 'testing', 'Engineering Manager': 'leading', 'Software Development Manager': 'leading', 'Engineering Manager, Data Platform': 'data', 'Business Development Manager': null, 'Test Engineer, Mobile': 'testing',
   };
   assert.deepEqual(Object.fromEntries(Object.keys(titles).map((title) => [title, trackOf(title)])), titles);
   assert.deepEqual([levelOf('Software Engineer', 0), levelOf('Software Engineer', 4), levelOf('SDE 1', 4), levelOf('Senior Engineer', 4), levelOf('Member of Technical Staff', 4)], ['early', 'mid', 'early', 'senior', 'mid']);

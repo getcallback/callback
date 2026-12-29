@@ -15,14 +15,14 @@ import { bannedPhrase, inventedNumber, leakedPay, plainPauses, problems } from '
 import { listSessions, ROUNDS } from './interview.mjs';
 import { loadReads } from './job-reads.mjs';
 import { loadKit, readJson, saveKit } from './kits.mjs';
-import { leavingRules, ruleCountry, RULED, startingRules } from './leaving-rules.mjs';
+import { BLUE_CARD, leavingRules, ruleCountry, RULED, startingRules } from './leaving-rules.mjs';
 import { papersLeftOut } from './offer-papers.mjs';
 import { approvedCv, isBreak, privatePay, readProfile, wherePerson } from './person.mjs';
 import { knownOf, theirWords } from './told.mjs';
 import { shape } from './schema.mjs';
-import { countryOf, visaAnswers } from './sponsor.mjs';
+import { countryOf, permitAtHome, visaAnswers } from './sponsor.mjs';
 import { howFar } from './stuck.mjs';
-import { countriesOf, onWeekend, plus, workingDayAfter } from './timeline.mjs';
+import { countriesOf, daysFrom, isDayOff, plus, workingDayAfter } from './timeline.mjs';
 import { restWork, wakeWork } from './work.mjs';
 import { isDay } from '../web/src/lib/you/start.mjs';
 
@@ -39,6 +39,18 @@ const fullDay = (day, locale = 'en-GB') => utc(day).toLocaleDateString(locale, {
 export function jobNow(cv) {
   const job = cv?.experience?.find(({ role, dates }) => !isBreak({ role }) && goesOn(dates));
   return job ? { company: job.company.replace(/(?<=\S)\s*\([^()]*\)$/, ''), role: job.role, dates: job.dates } : null;
+}
+/** The month their last job ended in, "2027-07". Null while one goes on, and when the CV names no month. */
+export function lastMonth(cv) {
+  const ends = jobNow(cv) ? [] : (cv?.experience ?? []).filter((job) => !isBreak(job)).map(({ dates }) => parsePeriod(dates)?.end).filter((end) => end?.month);
+  return ends.map(({ year, month }) => `${year}-${String(month).padStart(2, '0')}`).sort().at(-1) ?? null;
+}
+/** They come from their studies and not from a job: no job on their CV but those beside the studies, or none that ended in a later year or in the last six months. In the same year nothing else says which came last. */
+export function fromStudies(cv, today = localToday()) {
+  const lastYear = (all) => Math.max(...all.map((dates) => parsePeriod(dates)?.end.year ?? -Infinity));
+  const jobs = (cv?.experience ?? []).filter(({ role }) => !isBreak({ role }) && !/\bintern(?:ship)?\b|\btrainee\b|\b(?:working |werk)student|\bstudent\b/i.test(role));
+  if (daysFrom(`${lastMonth({ experience: jobs }) ?? '1970-01'}-01`, today) < 184) return false;
+  return Boolean(cv) && lastYear((cv.education ?? []).map(({ org, year }) => String(year || org || ''))) >= lastYear(jobs.map(({ dates }) => dates));
 }
 /** Whole years since "Mar 2024 - Now" began, or null. */
 function yearsThere({ dates }, today) {
@@ -71,7 +83,7 @@ const registerBy = (last, resigned) => { const by = monthsOn(last, -3); return b
 
 /** The latest working day to resign and still be free the day before `start`. Null when that day has gone. */
 function resignBy(country, start, days, today) {
-  for (let day = plus(start, -1); day >= today; day = plus(day, -1)) if (!onWeekend(day, [country]) && lastDay(country, day, days) < start) return day;
+  for (let day = plus(start, -1); day >= today; day = plus(day, -1)) if (!isDayOff(day, [country]) && lastDay(country, day, days) < start) return day;
   return null;
 }
 
@@ -89,17 +101,38 @@ const IF_THEY_ASK = 'They may offer you more to stay. Decide before the talk wha
 /** The first line of the reply to the offer, which has the name of whoever sent it. */
 const GREETING = /^(?:hi|hello|dear) [^\n,]{1,60},(?=\s*\n)/i;
 
+/** The words of an offer that hold only while a check of their past finds nothing: "This offer is subject to satisfactory background verification". */
+const A_CHECK = /\b(?:background|references?|employment|criminal|pre-?employment)\b[^.\n]{0,24}\b(?:checks?|verifications?|screening)\b|\bBGV\b|\b(?:Führungszeugnis|Referenzprüfung|Hintergrund(?:über)?prüfung)/iu;
+const DEPENDS = /\b(?:subject to|conditional|contingent|conditions?|depends?|provided|satisfactory|successful|clearance|withdraw\w*|revoke\w*|vorbehaltlich|Vorbehalt|Bedingung|sofern)\b/i;
+export const onACheck = (offer) => String(offer ?? '').split(/(?<=[.!?])\s+(?=\p{Lu})|\n+/u).some((line) => A_CHECK.test(line) && DEPENDS.test(line));
+
+/** What the company asked for beside their answer when it sent the offer, such as payslips. The answer itself they have had. */
+const askedWithOffer = ({ replies = [] }) => (replies.find(({ kind, scam, call }) => kind === 'offer' && !scam && !call)?.asks ?? []).filter((ask) => !/\b(?:decision|decide|accept (?:the|this|or)|if you accept|whether|your answer|signed (?:copy|offer|letter)|check that)\b/i.test(ask));
+
+/** Days between today and the day they can resign: to agree on a start, and for a check that is still open. */
+const TO_AGREE = 7;
+const TO_CHECK = 21;
+
 /** The letters, in plain templates: nothing in them can be made up, and none says where they are going. */
-function letters({ country, now, company, name, dates: { last_day: last, gap }, start, resigned, hello, there }) {
+function letters({ country, now, company, name, dates: { last_day: last, gap }, start, resigned, hello, there, today, days, check, asked }) {
   const manager = '[your manager’s name]';
   const german = country === 'germany';
   const india = country === 'india';
   const free = start ? plus(start, -1) : null;
+  const late = gap !== null && gap < 0;
+  const hi = hello ?? 'Hi [the person who sent your offer],';
+  // They have not resigned, so no notice runs yet, and a date that needs them to resign today is no help.
+  const spare = check ? TO_CHECK : TO_AGREE;
+  const begin = late && fullDay(workingDayAfter(resigned || !days ? last : lastDay(country, plus(today, spare), days), there));
   const papers = india ? 'my relieving letter, my experience letter and the full and final settlement' : 'anything else you need from me';
   return [
-    gap !== null && gap < 0 && {
-      id: 'start', to: company, name: `Ask ${company} for a later start`, subject: `My start date`, note: resigned ? 'Send it today, so they know the day you can come.' : 'Send this one before you resign, so the new date is agreed first.',
-      body: `${hello ?? 'Hi [the person who sent your offer],'}\n\nI am looking forward to joining. My notice where I am now runs until ${fullDay(last)}, so I cannot be with you on ${fullDay(start)}.\n\nCould we move my start to ${fullDay(workingDayAfter(last, there))}? I will also ask to leave earlier, and tell you as soon as I know.\n\n${name}`,
+    late && {
+      id: 'start', to: company, name: `Ask ${company} for a later start`, subject: `My start date`, note: resigned ? 'Send it today, so they know the day you can come.' : `Send this one before you resign, so the new date is agreed first. The day in it leaves you ${spare / 7 === 1 ? 'a week' : 'three weeks'} to ${check ? 'hear about the check and resign' : 'agree and resign'}.`,
+      body: `${hi}\n\nI am looking forward to joining. ${resigned || !days ? `My notice where I am now runs until ${fullDay(last)}` : `My notice where I am now is ${days} days, and I resign once we have agreed on the date${check ? ' and the background check is done' : ''}`}, so I cannot be with you on ${fullDay(start)}.\n\nCould we move my start to ${begin}? I will also ask to leave earlier, and tell you as soon as I know.\n\n${name}`,
+    },
+    check && !late && {
+      id: 'check', to: company, name: `Ask ${company} to finish the check first`, subject: 'The background check', note: 'Your job is safe until they have told you the result.',
+      body: `${hi}\n\nThank you for the offer. It depends on the background check, so I would like to resign once that is done. Could you tell me when you expect the result?\n\n${asked.some((ask) => /resign/i.test(ask)) ? 'You asked for the email that accepts my resignation. I will send it to you after that.\n\n' : ''}${name}`,
     },
     !resigned && {
       id: 'resign', to: now.company, name: 'Your resignation', subject: german ? null : `Resignation, ${name}`,
@@ -108,7 +141,7 @@ function letters({ country, now, company, name, dates: { last_day: last, gap }, 
         ? `${name}\n[Ihre Adresse]\n\n${now.company}\n[Adresse der Firma]\n\n[Ort], [Datum]\n\nKündigung meines Arbeitsverhältnisses\n\nSehr geehrte Damen und Herren,\n\nhiermit kündige ich mein Arbeitsverhältnis fristgerecht zum ${last ? fullDay(last, 'de-DE') : '[Datum]'}, hilfsweise zum nächstmöglichen Termin.\n\nBitte bestätigen Sie mir den Erhalt dieses Schreibens und das Datum meines letzten Arbeitstags schriftlich. Außerdem bitte ich um ein qualifiziertes Arbeitszeugnis.\n\nVielen Dank für die gute Zusammenarbeit.\n\nMit freundlichen Grüßen\n\n\n${name}`
         : `Hi ${manager},\n\nI am resigning from my role as ${now.role}. ${last ? `Going by my notice period, my last working day is ${fullDay(last)}.` : 'Please tell me what my last working day will be, going by my notice period.'}\n\nI will hand my work over properly before then. Tell me who should take over what, and I will start with that.\n\nCould you ask HR to confirm the date in writing, and to tell me how and when I will get ${papers}?\n\nThank you for the time here.\n\n${name}`,
     },
-    gap !== null && gap < 0 && {
+    late && {
       id: 'early', to: now.company, name: `Ask ${now.company} to let you go earlier`, subject: 'My last working day',
       note: `${india ? 'Many contracts let you pay for the days you do not serve. ' : ''}If it costs you something, ask ${company} whether they will cover it before you agree.`,
       body: `Hi ${manager},\n\nMy notice runs until ${fullDay(last)}. Could my last working day be ${fullDay(free)} instead? I will finish the handover by then.\n\nIf the days in between cannot be waived, please tell me what my contract asks me to pay for them, so I can decide.\n\n${name}`,
@@ -165,15 +198,20 @@ export function settling(n, company, root = getCallbackRoot(), today = localToda
   // Their own words about a permit. Nothing here guesses that somebody needs one.
   const visa = visaAnswers(profile.location).find(({ name, needs }) => needs && ruleCountry(name) === there)?.where ?? null;
   const months = kit.offer?.package?.probation?.months;
+  const check = Boolean(now) && stage === 'resign' && !saved.checked_on && onACheck(kit.offer?.text);
+  const asked = askedWithOffer(kit);
   return {
     company, now, country: place, start_on: start, notice_days: days, stage, ...when, resigned_on: saved.resigned_on ?? null, looking: saved.looking === true, done: saved.done ?? [], plan: saved.plan ?? null,
-    letters: now && stage !== 'start' ? letters({ country, now, company, name, dates: begun ? { ...when, gap: null } : when, start, resigned: saved.resigned_on, hello: kit.offer?.reply?.match(GREETING)?.[0], there: countriesOf(kit) }) : [], // nobody asks for a later start once that day has come
+    letters: now && stage !== 'start' ? letters({ country, now, company, name, dates: begun ? { ...when, gap: null } : when, start, resigned: saved.resigned_on, hello: kit.offer?.reply?.match(GREETING)?.[0], there: countriesOf(kit), today, days, check, asked }) : [], // nobody asks for a later start once that day has come
     // No day to resign holds while one of these can still fall through. A yes on the phone is not signed either.
-    wait: `Do not resign while a signature, a background check or ${visa ? 'your' : 'a'} visa is still open.${when.resign_by ? ` If that takes longer${visa ? ` than ${dayOf(when.resign_by)}` : ''}, ask ${company} for a later start.` : ''}`, visa,
+    wait: check && !visa ? `Their offer depends on a background check, so let them finish it before you resign.${when.resign_by ? ` If it takes longer than ${dayOf(when.resign_by)}, ask ${company} for a later start.` : ''} If they check only after you start, ask for that in writing.`
+      : `Do not resign while a signature${saved.checked_on ? '' : ', a background check'} or ${visa ? 'your' : 'a'} visa is still open.${when.resign_by ? ` If that takes longer${visa ? ` than ${dayOf(when.resign_by)}` : ''}, ask ${company} for a later start.` : ''}`, visa, check,
     probation_ends: start && months ? monthsOn(start, months) : null,
-    papers: [...papersLeftOut(kit.offer).map((name) => ({ id: name, when: 'new', what: `${name} of your offer`, why: `The offer points to it, and I have not seen it. If you do not have it, ask ${whoHires(company)} for it, and keep it with your contract.`, link: null })), ...(now ? rules.papers.filter(({ when: at }) => at !== 'new') : []),
+    papers: [...(kit.promised ?? []).flatMap((one, i) => (one.done ? [] : [{ id: `promise-${i + 1}`, when: 'new', what: one.what.replace(/[.!]$/, ''), why: `You promised ${company} this.`, link: null, ...(one.by && { by: one.by }) }])),
+      ...asked.map((ask, i) => ({ id: `asked-${i + 1}`, when: 'new', what: ask, why: `${company} asked for it with the offer.`, link: null })), ...papersLeftOut(kit.offer).map((name) => ({ id: name, when: 'new', what: `${name} of your offer`, why: `The offer points to it, and I have not seen it. If you do not have it, ask ${whoHires(company)} for it, and keep it with your contract.`, link: null })), ...(now ? rules.papers.filter(({ when: at }) => at !== 'new') : []),
       // Who has a job to leave reads about the permit beside the day to resign.
-      ...(visa && !now && !begun ? [{ id: 'permit', when: 'new', what: `Your permit to work in ${visa}`, why: `You told me that you need one for a new job. Ask ${company} who applies for it and when, and do not start before you have it.`, link: null }] : []), ...startingRules(there, country, { company, now, years: null })],
+      ...(visa && !now && !begun ? [{ id: 'permit', when: 'new', what: `Your permit to work in ${visa}`, why: `You told me that you need one for a new job. Ask ${company} who applies for it and when, and do not start before you have it.`, link: null }] : []),
+      ...(!visa && !now && !begun && there === 'germany' && country === there && permitAtHome(profile.location) ? [{ id: 'permit', when: 'new', what: 'Tell the immigration office about the new job', why: `${BLUE_CARD} With another permit for work, ask it before you start.`, link: { name: 'AufenthG, section 18g', url: 'https://www.gesetze-im-internet.de/aufenthg_2004/__18g.html' } }] : []), ...startingRules(there, country, { company, now, years: null })],
     careful: now ? [...(visa && there !== country ? [{ what: `You told me that you need a visa to work in ${visa}. Ask ${company} on which day you will have it, and resign after that.`, link: null }] : []), ...rules.careful] : [], checked: rules.checked,
     interviews: listSessions(root).filter((session) => session.kind === 'real' && session.job?.n === String(Number(n)) && session.debrief).length,
   };
@@ -218,6 +256,14 @@ export function datesToCheck(n, company, root = getCallbackRoot()) {
   };
 }
 
+/** They resigned for a job, and that one was taken back or came to nothing. What is left of it is leaving the old job: its last day and its papers. Null when they can stay there, or when none of this is so. `agreed`: they told me the last day themselves. */
+export function leavesAnyway({ n, company, status }, root = getCallbackRoot(), today = localToday()) {
+  const { keeps, settle } = loadKit(n, root) ?? {};
+  if (!/^(rejected|discarded)$/i.test(status) || keeps || !settle?.resigned_on) return null;
+  const s = settling(n, company, root, today);
+  return s.now && s.last_day ? { ...s, off: true, stage: 'notice', agreed: Boolean(settle.last_day), start_on: null, gap: null, probation_ends: null, plan: null, letters: [], papers: s.papers.filter(({ when }) => when !== 'new') } : null;
+}
+
 /** The job they signed for. The search rests from then on, until they say they are looking again. */
 export const signedFor = (applications, root = getCallbackRoot()) => applications.find((a) => /^hired$/i.test(a.status) && !loadKit(a.n, root)?.settle?.looking) ?? null;
 
@@ -235,12 +281,19 @@ export async function followSigning(root = getCallbackRoot(), { row = null, ...h
 /** The interviews one company booked with them and that have been. One they moved to another day is the same round. */
 const metOnce = (n, root) => new Set((loadKit(n, root)?.replies ?? []).filter(({ kept, interview }) => kept && interview?.on <= localToday()).map(({ interview }) => interview.round)).size;
 
+/** Their calls that nobody had planned, one for each day. A call on the day of a booked interview, or of one they told me about, is that one. */
+const rangOnce = (n, told, root) => {
+  const kept = (loadKit(n, root)?.replies ?? []).filter((reply) => reply.kept && !reply.scam && !reply.elsewhere);
+  const planned = [...kept.map(({ interview }) => interview?.on), ...told.map(({ date }) => date)];
+  return new Set(kept.filter(({ call }) => call).map(({ at }) => localToday(new Date(at))).filter((day) => !planned.includes(day))).size;
+};
+
 /** What the search took, for the moment they sign: how many went out, and how many times they met. Null when a company met them and I know of no round, because then the count is wrong. */
 export function itTook(applications, root = getCallbackRoot()) {
   const rounds = listSessions(root).filter((session) => session.kind === 'real' && session.debrief);
-  const told = (n) => rounds.filter(({ job }) => String(Number(job?.n)) === n).length;
-  const untold = (n) => Math.max(0, metOnce(n, root) - told(n));
-  const missing = applications.some((a) => !a.keeps && /^(interview|offer|hired)$/i.test(a.status) && !told(a.n) && !untold(a.n));
+  const told = (n) => rounds.filter(({ job }) => String(Number(job?.n)) === n);
+  const untold = (n) => Math.max(0, metOnce(n, root) - told(n).length) + rangOnce(n, told(n), root);
+  const missing = applications.some((a) => !a.keeps && /^(interview|offer|hired)$/i.test(a.status) && !told(a.n).length && !untold(a.n));
   return missing ? null : { applications: howFar(root).length, conversations: applications.reduce((sum, a) => sum + untold(a.n), rounds.length) };
 }
 
@@ -248,7 +301,7 @@ export function itTook(applications, root = getCallbackRoot()) {
 export function saveSettle(n, change, root = getCallbackRoot()) {
   return saveKit(n, (kit) => {
     const settle = { ...kit.settle };
-    for (const key of ['resigned_on', 'last_day', 'start_on']) {
+    for (const key of ['resigned_on', 'last_day', 'start_on', 'checked_on']) {
       if (change[key] === undefined) continue;
       if (change[key] !== null && !isDay(change[key])) throw new Error('Give the day as a date.');
       settle[key] = change[key];

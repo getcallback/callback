@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
+import { jobId } from '../../agent/job-reads.mjs';
+import { loadJobs } from '../../agent/jobs.mjs';
 import { loadSources, refusedEntry } from '../../agent/refused.mjs';
 import { boardFacts, dueSources, givesLess, placesIRead, readsAfter, scanList, scanSources } from '../../agent/sources.mjs';
 import { buildStaffingAgencyFilter } from '../../engine/lib/staffing-agency-filter.mjs';
@@ -284,4 +286,15 @@ test('a link that a hiring system sends on is followed, but only to another page
   assert.equal(good?.company, 'Acme');
   assert.deepEqual(others, [null, null, null, null]);
   assert.deepEqual(asked.sort(), [...Object.keys(sentOn), 'https://apply.workable.com/acme/j/1'].sort(), 'only a web address that the hiring system sends the link on to is asked');
+});
+
+test('a mistake in portals.yml stops the search with what to mend, and every screen still has the jobs', async (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), 'sources-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  mkdirSync(path.join(root, 'data'));
+  const url = 'https://careers.harbourline.com/jobs/1';
+  writeFileSync(path.join(root, 'data', 'job-reads.jsonl'), `${JSON.stringify({ id: jobId(url), url, company: 'Harbourline', title: 'AI Engineer', at: new Date().toISOString(), state: 'read', score: 4.4, trust: { verdict: 'verified', reasons: [] }, read: { company: 'Harbourline', title: 'AI Engineer', workplace: 'remote' } })}\n`);
+  writeFileSync(path.join(root, 'portals.yml'), 'title_filter:\n\tpositive: [AI]\n');
+  assert.deepEqual(loadJobs(root).map(({ company }) => company), ['Harbourline']);
+  await assert.rejects(scanSources({ root, scan: () => assert.fail('nothing is searched') }), /portals\.yml in your Callback folder.*line 2/);
 });

@@ -17,7 +17,7 @@ export const CHOICES = {
   caps: { no: {}, yes: { "--heading-case": "uppercase" } },
   bullet: { dot: {}, dash: { "--bullet": '"\\2013\\a0\\a0"' }, square: { "--bullet": "square" }, none: { "--bullet": "none", "--bullet-room": "0in" } },
   edge: { ragged: {}, straight: { "--text-align": "justify" } },
-  dates: { right: {}, after: { "--dates": "flex-start" } },
+  dates: { right: {}, after: { "--dates": "flex-start", "--dates-room": "0.06in" } }, // with more room a reader of the PDF takes the dates for a column of their own
   links: { line: {}, plain: { "--link-line": "0" } },
 };
 

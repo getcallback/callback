@@ -36,4 +36,4 @@ export function groupsOf({ repos, papers = [] }, today) {
 }
 
 /** A place on this computer that they put in the box, or null when they told me something. @param {string} text */
-export const placeIn = (text) => (/^"?(?:~(?:[\\/]|$)|\/(?!\/)|[A-Z]:\\)[^\n]*$/i.test(text.trim()) && !/\.\s+\S/.test(text) ? text.trim() : null);
+export const placeIn = (text) => (/^["']?(?:~(?:[\\/]|$)|\/(?!\/)|[A-Z]:\\)[^\n]*$/i.test(text.trim()) && !/\.\s+\S/.test(text) ? text.trim() : null);

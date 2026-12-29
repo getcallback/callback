@@ -11,7 +11,7 @@ const { makeDemo } = await import('../../agent/demo.mjs');
 const { applicationsNow, loadApplications } = await import('../../agent/applications.mjs');
 const { loadKit, saveKit } = await import('../../agent/kits.mjs');
 const { endedLate } = await import('../../web/src/lib/applications.mjs');
-const { afterNo, leftToDo, fileOutcome, lessons, reasonsFor, stageReached, STAGES, statusesBefore, whyEnded } = await import('../../agent/outcome.mjs');
+const { afterNo, leftToDo, fileOutcome, forgetWhy, lessons, reasonsFor, stageReached, STAGES, statusesBefore, whyEnded } = await import('../../agent/outcome.mjs');
 test.after(() => rmSync(root, { recursive: true, force: true }));
 
 test('how it ended is filed with Callback, leaves the status alone and comes back in practice', async () => {
@@ -25,6 +25,10 @@ test('how it ended is filed with Callback, leaves the status alone and comes bac
   assert.match(journal, /The first call[\s\S]*more hands-on Spark/);
   assert.equal(loadApplications(root).find((entry) => entry.n === no.n).status, 'Rejected');
   assert.match(lessons(root)[0], new RegExp(`${no.company}, at "The first call": A skill I lack. They wrote: "more hands-on Spark"`));
+  const tracker = () => readFileSync(path.join(root, 'data', 'applications.md'), 'utf8');
+  assert.match(tracker(), /A skill I lack, after: The first call/);
+  await forgetWhy(no.row, root);
+  assert.deepEqual([/A skill I lack/.test(tracker()), loadKit(no.n, root).outcome], [false, undefined], 'an ending that is taken back takes its reason along');
 });
 
 test('when they change their mind while I file it, the newer status stays and is filed instead', async () => {

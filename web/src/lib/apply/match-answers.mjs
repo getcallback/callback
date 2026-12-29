@@ -5,14 +5,18 @@
  * beside the field and nothing is filled until the user takes it. The one exception is a fact they
  * told me themselves, such as whether they need a visa, their notice or the pay they want.
  */
+import { fromAbroad } from "./abroad.mjs";
+import { addressAnswer, addressOf, addressPart, SECOND, wholeAddress } from "./address.mjs";
 import { isAboutAiHere, isAiDirectedField } from "./ai-directed-field.mjs";
-import { classifyApplyQuestion, prepareFillAnswers, statedAnswer } from "./blank-unknown.mjs";
+import { aroundLetter } from "./around-letter.mjs";
+import { asksIfVisaNeeded, classifyApplyQuestion, prepareFillAnswers, statedAnswer } from "./blank-unknown.mjs";
 import { checkboxOptionWanted, checkboxSelections } from "./checkbox-options.mjs";
 import { screeningKind } from "./handoff-gate.mjs";
-import { pickComboboxOption } from "./option-match.mjs";
+import { pickOption } from "./option-match.mjs";
 import { monthName, questionKey, twoDigits } from "./past-fields.mjs";
+import { dialAnswer, dialFields, phoneAnswer, phoneParts } from "./phone.mjs";
 import { isLetterLabel, isResumeLabel } from "./resume-label.mjs";
-import { asksPresentPay, isSensitiveQuestion, sensitiveCategory } from "./sensitive-questions.mjs";
+import { asksAddress, asksPresentPay, isSensitiveQuestion, sensitiveCategory } from "./sensitive-questions.mjs";
 import { asksNotice, namesAnother, namesPlace, noticeAnswer, officeAnswer, othersIn, payAnswer } from "./told-once.mjs";
 import { isDay } from "../you/start.mjs";
 
@@ -35,7 +39,7 @@ export function fitted(field, answer) {
     const wanted = checkboxSelections(text, options);
     return wanted.every((one) => options.some((option) => checkboxOptionWanted([one], option))) ? wanted.join(", ") : null;
   }
-  if (options.length) return options[pickComboboxOption(options, text)] ?? null;
+  if (options.length) return options[pickOption(field.label, options, text)] ?? null;
   if (field.type === "checkbox") return /^(yes|no)$/i.test(text) ? text.toLowerCase() : null;
   if (field.type === "number") return /^-?\d+(\.\d+)?$/.test(text) ? text : null;
   if (field.type === "date") return isDay(text) ? text : null;
@@ -48,10 +52,30 @@ export function fitted(field, answer) {
 const words = (value) => (typeof value === "string" ? value.trim() : "");
 const link = (value) => (words(value) && !/^https?:\/\//i.test(words(value)) ? `https://${words(value)}` : words(value));
 
-/** What the profile says about the person, with the labels forms use for each. */
+const YOUR = "(?:(?:(?:what (?:is|s) )?your|my|ihre?|deine?|votre|ton|tu|su|seu|sua|je|jouw|uw) )?";
+/** The labels forms use for what the profile says, in English and in the languages of most forms in Europe and Latin America. */
+const ASKS = {
+  first: /^(?:legal )?(?:first|given) name$|^(?:forename|vorname|prénom|prenom|voornaam)s?$|^vornamen$|^nombre de pila$|^primeiro nome$|^nome próprio$/,
+  last: /^(?:legal )?last name$|^surname$|^family name$|^(?:nach|familien)name$|^nom de famille$|^apellidos?$|^sobrenome$|^cognome$|^(?:achter|familie)naam$/,
+  full: new RegExp(`^${YOUR}(?:(?:full|legal|full legal) )?name$|^first (?:and )?last name$|^${YOUR}(?:nom|nombre|nome|naam)$|^(?:vollständiger name|vor und nachname|(?:vorname|nachname) (?:und )?(?:vorname|nachname)|nom complet|(?:nom|prénom) (?:et )?(?:nom|prénom)|nombres? (?:completo|y apellidos?)|nome (?:completo|e (?:cognome|sobrenome))|volledige naam|voor en achternaam)$`),
+  email: new RegExp(`^(?:(?:please )?(?:confirm|verify|re ?enter|retype|repeat) )?${YOUR}(?:(?:personal|contact) )?(?:e ?mail(?: ?(?:address|id|adres(?:se)?))?|mail|courriel|correo(?: electrónico)?|(?:adresse|indirizzo) (?:e ?mail|mail|électronique)|(?:dirección|endereço) de (?:e ?mail|correo(?: electrónico)?))(?: (?:confirm(?:ation)?|again|bestätigen|bestätigung|wiederholen))?$`),
+  phone: new RegExp(`^${YOUR}(?:(?:contact|mobile|cell|primary|best|preferred) )?(?:phone|mobile|telephone|cell(?:phone)?)(?: phone)?(?: (?:number|no|nr))?(?: (?:(?:with|incl(?:uding)?) )?(?:country|dial(?:l?ing)?) code)?$|^contact (?:number|no)$|^(?:best |phone |mobile |contact )*number (?:where )?(?:we can |to )?(?:call|reach|contact) you(?: (?:on|at))?$|^best number to (?:call|reach)$|^(?:you can )?call me (?:on|at)$|^${YOUR}(?:telefon|handy|mobil|ruf|telefoon|mobiel|gsm)(?: ?(?:nummer|telefon|nr|mobil))?$|^(?:mobiel nummer|mobiele telefoon)$|^(?:(?:numéro|número|numero|n) d[ei] )?(?:téléphone|teléfono|telefone|telefono)(?: (?:portable|mobile|móvil|celular|de conta[ct]to))?$|^(?:portable|móvil|celular|telemóvel|cellulare)$`),
+  location: /^(?:your )?(?:current )?location(?: city| city country)?$|^where (?:are you|do you) (?:currently )?(?:based|located|live)$|^(?:current )?city (?:and )?country$|^(?:aktueller )?(?:standort|wohnort)$|^lieu de résidence$|^ubicación(?: actual)?$|^localização(?: atual)?$/,
+  city: /^(?:your |current )?city$|^(?:what|which) city (?:are you|do you) (?:currently |now )?(?:based|located|live)(?: in)?(?: now| currently| today)?$|^(?:stadt|ort|ville|ciudad|cidade|stad|woonplaats|città)$/,
+  country: /^(?:your |current )?country(?: of residence)?$|^(?:land|pays|país|paese)(?: (?:de|di) (?:résidence|residencia|residência|residenza))?$/,
+};
+/** "Name" beside "Vorname" asks for the last name, and "Nombre" beside "Apellidos" for the first. */
+const HALF = [[/^(?:name|nom|naam)$/, /^(?:vornamen?|prénoms?|prenoms?|voorna(?:am|men))$/, ASKS.last, "last name"], [/^(?:nombres?|nome)$/, /^(?:apellidos?|sobrenome|cognome|apelido)$/, ASKS.first, "first name"]];
+/** What each field asks, as `ASKS` reads it. Two fields can only be read together, so this takes the whole form. */
+function askedBy(fields) {
+  const keys = fields.map(({ label }) => questionKey(String(label ?? "").replace(/(?<=\p{L})\((?:s|n|en|es)\)/gu, "").replace(/\([^)]*\b(?:(?:call|text|reach|contact) you|10[- ]?digits?|without (?:the )?country code)\b[^)]*\)|^10[- ]?digits? /i, "")));
+  return new Map(fields.map(({ id }, i) => [id, HALF.find(([half, beside, whole]) => half.test(keys[i]) && keys.some((key) => beside.test(key)) && !keys.some((key) => whole.test(key)))?.[3] ?? keys[i]]));
+}
+
 /** What stands around a name, such as "Dr." or ", PhD", and is no part of the first or the last one. */
 const TITLE = /^(?:(?:dr|prof|mr|mrs|ms|mx|er|herr|frau|dipl\.?-?ing)\.\s*|(?:dr|prof|professor|mr|mrs|ms|herr|frau)\s+)+(?=\S)/i;
 const DEGREE = /,?\s+(?:Ph\.?\s?D|MBA|[MB]\.?(?:Sc|Tech|Eng|CA)|PMP|CFA|CPA)\.?(?:,.*)?$/;
+/** What the profile says about the person, with the labels forms use for each. */
 function profileFacts(profile) {
   const { candidate = {}, location = {} } = profile ?? {};
   const name = words(candidate?.full_name);
@@ -63,38 +87,53 @@ function profileFacts(profile) {
   // `location.city` can be every place they would work in, and a form asks where they live.
   const city = [words(candidate?.location).split(",")[0].trim(), words(location?.city)].find((place) => place && place !== words(location?.country) && !/\bremote\b| and /i.test(place)) ?? "";
   return [
-    { name: "First name", asks: /^(legal )?first name$|^given name$/, value: first },
-    { name: "Last name", asks: /^(legal )?last name$|^surname$|^family name$/, value: rest.join(" ") },
-    { name: "Full name", asks: /^(your |full |legal |full legal |your full )?name$|^first (and )?last name$/, value: name },
-    { name: "Email", asks: /^(your |personal |contact )?e ?mail( address| id)?$/, value: words(candidate?.email) },
-    { name: "Phone", asks: /^(your |contact |mobile |cell )?(phone|mobile|telephone)( phone)?( number| no)?$|^contact number$/, value: words(candidate?.phone) },
-    { name: "Location", asks: /^(your )?(current )?location( city| city country)?$|^where (are you|do you) (currently )?(based|located|live)$|^(current )?city (and )?country$/, value: words(candidate?.location) },
-    { name: "City", asks: /^(your |current )?city$|^(what|which) city (are you|do you) (currently |now )?(based|located|live)( in)?( now| currently| today)?$/, value: city },
-    { name: "Country", asks: /^(your |current )?country( of residence)?$/, value: words(location?.country) },
-    { name: "LinkedIn", asks: /^(your )?linked ?in( profile)?( url| link)?$/, value: link(candidate?.linkedin) },
-    { name: "GitHub", asks: /^(your )?git ?hub( profile)?( url| link)?$/, value: link(candidate?.github) },
+    { name: "First name", asks: ASKS.first, value: first },
+    { name: "Last name", asks: ASKS.last, value: rest.join(" ") },
+    { name: "Full name", asks: ASKS.full, value: name },
+    { name: "Email", asks: ASKS.email, value: words(candidate?.email) },
+    { name: "Phone", asks: ASKS.phone, value: words(candidate?.phone) },
+    { name: "Location", asks: ASKS.location, value: words(candidate?.location) },
+    { name: "City", asks: ASKS.city, value: city },
+    { name: "Country", asks: ASKS.country, value: words(location?.country) },
+    { name: "LinkedIn", asks: /^(your |ihr |dein )?linked ?in( profile?)?( url| link)?$/, value: link(candidate?.linkedin) },
+    { name: "GitHub", asks: /^(your |ihr |dein )?git ?hub( profile?)?( url| link)?$/, value: link(candidate?.github) },
     { name: "Website", asks: /^(your |personal )?(website|portfolio)( or portfolio| portfolio| website)?( url| link)?$/, value: link(candidate?.portfolio_url) },
     { name: "Notice period", asks: /^(what is your |your )?(current )?notice period( in days)?$/, value: notice },
   ].filter((fact) => fact.value);
 }
 
-const factFor = (facts, field) => {
-  const key = questionKey(field.label);
-  return facts.find((one) => one.asks.test(key))?.value;
-};
+const factFor = (facts, key) => facts.find((one) => one.asks.test(key));
 
-const ANOTHER_PERSON = /\b(?:refer\w*|emergency|manager|supervisor|spouse|father|mother|parent|guardian|nominee)\b.*\bname\b|\bname\b.*\b(?:refer\w*|emergency|manager|supervisor|spouse|father|mother|parent|guardian|nominee)\b/;
-/** The fields for a name, an email or a phone that come a second time, or after the name of another person. They are for a referee or somebody to call, and I know only theirs. */
-function forAnother(fields, facts, before) {
+const OTHERS = "(?:refer\\p{L}*|référen\\p{L}*|emergency|emerg[eê]ncia|emergenza|urgence|notfall\\p{L}*|noodgeval\\p{L}*|manager|supervisor|vorgesetzt\\p{L}*|ansprechpartner\\p{L}*|leidinggevende|responsable|gestora?|jef[ea]|chefe?|spouse|father|mother|parent|guardian|nominee)";
+const A_NAME = "\\p{L}*(?:name|naam|nom|nombre|nome)";
+const ANOTHER_PERSON = new RegExp(`(?<!\\p{L})${OTHERS}(?!\\p{L}).*(?<!\\p{L})${A_NAME}(?!\\p{L})|(?<!\\p{L})${A_NAME}(?!\\p{L}).*(?<!\\p{L})${OTHERS}(?!\\p{L})|\\b(?:emergency contact|next of kin|notfallkontakt)\\b`, "u");
+const OF_A_FIRM = /(?<!\p{L})(?:compan(?:y|ies)|employers?|business|office|work(?:place)?|school|university|college|organi[sz]ation|institution|firma|firmen\p{L}*|unternehmens?|arbeitgebers?|entreprise|employeur|société|empresa|emplead\p{L}*|empregador\p{L}*|bedrijfs?\p{L}*|werkgevers?)(?!\p{L})/u;
+const AN_ADDRESS = /(?<!\p{L})(?:\p{L}*address|\p{L}*adresse?|\p{L}*anschrift|dirección|endereço|morada|indirizzo)(?!\p{L})/u;
+/** Which part of where they live a key asks for, with "city" for the parts that every CV has too. */
+const placePart = (key) => addressPart(key) ?? (ASKS.city.test(key) || ASKS.country.test(key) ? "city" : null);
+/** The fields for a name, an email, a phone or an address that come a second time, or after the name of another person. They are for a referee or somebody to call, and I know only theirs. */
+function forAnother(fields, asked, facts, before) {
   const seen = new Set();
-  let another = false;
-  return new Set(fields.filter(({ label }) => {
-    const key = questionKey(label);
-    const { name } = facts.find((one) => one.asks.test(key)) ?? {};
+  let another = false, away = false, elsewhere = false;
+  return new Set(fields.filter(({ id }) => {
+    const key = asked.get(id);
+    const { name } = factFor(facts, key) ?? {};
     const named = before || seen.has("Full name") || (seen.has("First name") && seen.has("Last name"));
     if (named && ANOTHER_PERSON.test(key)) another = true;
+    // "Company address, Street, Postcode": from here on it is not where they live, until the form asks for their own name.
+    if (ANOTHER_PERSON.test(key) || (OF_A_FIRM.test(key) && AN_ADDRESS.test(key))) elsewhere = away = true;
+    else if (/name$/.test(name ?? "")) elsewhere = false;
+    const own = /^(?:(?:what (?:is|s) )?your|ihre?|deine?|votre|tu|su|seu|sua|uw)\b/.test(key);
+    const part = placePart(key);
+    if (part) {
+      const begins = /^(?:whole|street)$/.test(part);
+      if (begins || part === "other") away = !own && (part === "other" || another || elsewhere || seen.has("home"));
+      const theirs = away || (!own && part !== "city" && (another || elsewhere || seen.has(key)));
+      if (!theirs) seen.add(key);
+      if (begins) seen.add("home");
+      return theirs;
+    }
     if (!/name$|^(?:Email|Phone)$/.test(name ?? "") || /\blegal\b/.test(key)) return false;
-    const own = /\byour\b/.test(key);
     if (!own && /name$/.test(name) && (named || seen.has(name))) another = true;
     const theirs = !own && (another || seen.has(key));
     seen.add(name).add(key);
@@ -102,8 +141,15 @@ function forAnother(fields, facts, before) {
   }).map(({ id }) => id));
 }
 
+/** Whether these fields have their own name in them, so that a name on any other page of the form is somebody else's. */
+export const hasTheirName = (questions) => questions.some(({ from, label }) => from === "profile" && [ASKS.first, ASKS.last, ASKS.full].some((way) => way.test(questionKey(label))));
+
 /** The letter as it is sent. The kit keeps only its body. */
-const fullLetter = (kit, profile) => (kit?.letter ? `Hi ${kit.letter_to ?? `${kit.company} team`},\n\n${kit.letter.trim()}\n\nKind regards,\n${words(profile?.candidate?.full_name)}`.trim() : "");
+const fullLetter = (kit, profile) => {
+  if (!kit?.letter) return "";
+  const { greeting, close } = aroundLetter(kit);
+  return `${greeting}\n\n${kit.letter.trim()}\n\n${close}\n${words(profile?.candidate?.full_name)}`.trim();
+};
 
 const isConsentBox = (field) => field.type === "checkbox" && [field.label, ...(field.options ?? [])].some((text) => sensitiveCategory(text) === "consent");
 
@@ -130,7 +176,10 @@ function countryMeant(label, { evaluation, company, beside } = {}, home) {
 const spelled = (label) => label.replace(/\bU\.?S\.?A?\.?(?!\p{L})/gu, "United States");
 
 /** The words that ask whether they may work there or need a sponsor, and nothing else: not the past, not until when, not which paper, not "unable". */
-const RIGHT_WORDS = "are is do does did will would can you your the a an any be have has now or in at of to and for from by with on as if this that legally legal lawfully currently presently current authorized authorised authorization authorisation eligible eligibility allowed permitted entitled permission able right rights work working employed employment employee employer job role position location country future time point later need require requires required requirement requiring visa visas sponsorship sponsor sponsored support immigration related permit status without unrestricted restriction restrictions full part company our us we they where which is located based will hired e g i eg ie such example h h1b 1b hire live reside residence join continue obtain maintain extend commence begin start there which applying apply applied business order remain remaining either etc citizen confirm could so asked provide documentation listed take s anticipated date";
+const RIGHT_WORDS = "are is do does did will would can you your the a an any be have has now or in at of to and for from by with on as if this that legally legal lawfully currently presently current authorized authorised authorization authorisation eligible eligibility allowed permitted entitled permission able right rights work working employed employment employee employer job role position location country future time point later need require requires required requirement requiring visa visas sponsorship sponsor sponsored support immigration related permit status without unrestricted restriction restrictions full part company our us we they where which is located based will hired e g i eg ie such example h h1b 1b hire live reside residence join continue obtain maintain extend commence begin start there which applying apply applied business order remain remaining either etc citizen confirm could so asked provide documentation listed take s anticipated date renew renewal case order employ sometimes called";
+const THE_US = /^(?:the )?(?:US|USA|United States(?: of America)?)$/i;
+const EXAMPLE = /\s*\((?:e\.?\s?g\b|i\.?\s?e\b|for example|for instance|such as)[^()]*\)/gi;
+const US_PERMITS = /\b(?:H-?1B|H-?4|L-?1|O-?1|E-?[23]|F-?1|J-?1|TN|OPT|CPT)\b/g;
 const TWISTED = /\b(?<!without (?:any )?)restrict\w*|\b(?:current|present) employer\b|^\W*(?:(?:your|current|legal) )*(?:work|visa|immigration|employment|residen\w+)\b.*\bstatus\b|\b(?:are|is|ca)n[\u2019']t\b|^\W*(?:in )?(?:which|what|how|when|where)\b/i;
 
 /**
@@ -139,7 +188,7 @@ const TWISTED = /\b(?<!without (?:any )?)restrict\w*|\b(?:current|present) emplo
  */
 function tiedNote(label, needs) {
   if (/\bany (?:\w+ )?employer\b/i.test(label)) return "They ask about any employer, and your permit is for one employer only.";
-  if (!needs.some((place) => /^(?:the )?(?:US|USA|United States(?: of America)?)$/i.test(place.trim()) && namesPlace(label, place))) return "Your permit goes with the employer, so neither yes nor no is the whole answer.";
+  if (!needs.some((place) => THE_US.test(place.trim()) && namesPlace(label, place))) return "Your permit goes with the employer, so neither yes nor no is the whole answer.";
   return "People on an H-1B who have a job usually answer yes here, and yes when a form asks if they need a sponsor. If no job holds your visa now, you may not work until a new employer files for you, so ask an immigration lawyer before you answer.";
 }
 
@@ -147,9 +196,13 @@ function tiedNote(label, needs) {
  * Whether they need a visa depends on the country. So this is answered only for a country they told me about,
  * named in the question or meant by it, and is theirs otherwise. `about` is the country I took it to mean.
  */
-function visaAnswer(category, asked, { location, ...profile } = {}, kit = null) {
+function visaAnswer(category, given, { location, ...profile } = {}, kit = null) {
+  const asked = { ...given, label: given.label.replace(/[\s([-]*\byes\s*(?:\/|or)\s*no\b[\s)\].?*]*$/i, "") };
   const told = [...location?.authorized_in ?? [], ...location?.needs_visa_in ?? []];
-  const field = told.some((place) => namesPlace(asked.label, place)) ? asked : { ...asked, label: spelled(asked.label) };
+  const read = told.some((place) => namesPlace(asked.label, place)) ? asked : { ...asked, label: spelled(asked.label) };
+  // "(e.g., H-1B)" is an example of a permit of the United States and no other place, so for a job there it says nothing more.
+  const plain = read.label.replace(EXAMPLE, (one) => { const rest = one.replace(US_PERMITS, " "); return rest !== one && !othersIn(rest, `${RIGHT_WORDS} other`).length ? "" : one; });
+  const field = THE_US.test(told.find((place) => namesPlace(plain, place)) ?? countryMeant(plain, kit ?? {}, location?.country) ?? "") ? { ...read, label: plain } : read;
   const meant = told.some((place) => namesPlace(field.label, place)) ? null : countryMeant(field.label, kit ?? {}, location?.country);
   const label = meant ? `${field.label} (${meant})` : field.label;
   const names = (places) => (places ?? []).some((place) => namesPlace(label, place));
@@ -159,9 +212,11 @@ function visaAnswer(category, asked, { location, ...profile } = {}, kit = null) 
   // About the paper itself, and a citizen has none.
   if (/\b(?:hold|have|possess) (?:an? )?(?:\w+ ){0,3}(?:visa|permit)\b/i.test(field.label)) return { note: "This asks which permit you hold, and I do not know that." };
   // Many forms ask about "now or in the future", so where their own permit can end, only they can answer.
-  if (/sponsor/i.test(field.label) && (names(location?.open_permit_in) || (!needs && location?.permit_ends && names([location.country])))) return { note: "Your permit can end, and after that you may need a sponsor. So this answer is yours." };
+  const asksNeed = asksIfVisaNeeded(field.label);
+  if ((asksNeed || /sponsor/i.test(field.label)) && (names(location?.open_permit_in) || (!needs && location?.permit_ends && names([location.country])))) return { note: "Your permit can end, and after that you may need a sponsor. So this answer is yours." };
   if (TWISTED.test(field.label) || othersIn(field.label, RIGHT_WORDS, [kit?.company, ...told]).length || (category === "sponsorship" && /\bnot\b|n[\u2019']t\b/i.test(field.label))) return { note: "This may ask something else than whether you may work there, so the answer is yours." };
-  if (needs && !/sponsor/i.test(field.label)) return { note: can ? tiedNote(label, location.needs_visa_in) : "You told me you need a permit there. How you say that is yours." };
+  if (asksNeed && needs && can) return { note: "Your permit goes with the employer, so neither yes nor no is the whole answer." };
+  if (needs && !asksNeed && !/sponsor/i.test(field.label)) return { note: can ? tiedNote(label, location.needs_visa_in) : "You told me you need a permit there. How you say that is yours." };
   return { value: statedAnswer(category, { ...field, label }, { ...profile, location: { ...location, needs_sponsorship: needs } }), note: "None of their choices is plainly yours." };
 }
 
@@ -173,9 +228,11 @@ const RIGHT_TO_WORK = /^(?:sponsorship|work-authorization|auth-unresolved)$/;
  * @param {{ profile: Record<string, any>, kit?: object | null }} known
  */
 export function rightToWork(field, { profile, kit = null }) {
-  const category = classifyApplyQuestion(field);
+  const abroad = fromAbroad(field, profile, kit?.company);
+  const category = classifyApplyQuestion(abroad?.field ?? field);
   if (!RIGHT_TO_WORK.test(category ?? "")) return { about: false, answer: null };
-  const { value, note } = visaAnswer(category, field, profile, kit);
+  const answer = visaAnswer(category, abroad?.field ?? field, profile, kit);
+  const { value, note } = abroad?.back(answer) ?? answer;
   return { about: true, answer: fitted(field, value), note };
 }
 
@@ -220,13 +277,19 @@ export function matchFields({ fields: read, kit, profile, asks = null, history =
   const fields = read.map((field) => ({ ...field, label: plainLabel(field.label) }));
   const answers = kit?.answers ?? [];
   const facts = profileFacts(profile);
-  const others = forAnother(fields, facts, named);
-  const { authorized_in: can = [], needs_visa_in: needed = [] } = profile?.location ?? {};
+  const asked = askedBy(fields);
+  const others = forAnother(fields.filter(({ id }) => !history.has(id)), asked, facts, named);
+  const dials = dialFields(fields, ({ id }) => ASKS.phone.test(asked.get(id)));
+  const home = profile?.location?.country;
+  const parts = fields.filter(({ id }) => !others.has(id) && !history.has(id)).map(({ id }) => (ASKS.country.test(asked.get(id)) ? null : placePart(asked.get(id))));
+  const city = facts.find(({ name }) => name === "City")?.value ?? "";
+  const dialled = (field) => dialAnswer(field, words(profile?.candidate?.phone), home);
+  const [can, needed] = [profile?.location?.authorized_in ?? [], profile?.location?.needs_visa_in ?? []];
   // A permit tied to one employer stands in both lists, and it is one country.
   const beside = [...new Set([...can, ...needed])].filter((place) => fields.some((field) => RIGHT_TO_WORK.test(classifyApplyQuestion(field) ?? "") && (namesPlace(field.label, place) || namesPlace(spelled(field.label), place))));
   return fields.filter((field) => !(field.type === "file" && isResumeLabel(field.label))).map((field) => {
     const { id, type, label, required, options = [], maxLength } = field;
-    const question = { id, type, label: label || (type === "file" ? "A file with no name" : "A question I could not read"), required: Boolean(required), options, maxLength, value: "", from: null, yours: true };
+    const question = { id, type, label: label || (type === "file" ? "A file with no name" : "A question I could not read"), required: Boolean(required), options, maxLength, value: "", from: null, yours: true, ...(others.has(id) && { another: true }) };
     const answered = (value, from) => ({ ...question, value, from, yours: false });
     const aboutAi = isAboutAiHere(field);
     if (type === "file") return { ...question, by_hand: "file", ...(label ? {} : { why: "unread" }), ...(aboutAi ? { why: "ai_rule" } : kit?.letter && isLetterLabel(label) && { letter: "waiting", doubts: kit.letter_doubts }) };
@@ -244,26 +307,63 @@ export function matchFields({ fields: read, kit, profile, asks = null, history =
       return value ? answered(value, "cv") : past.blank ? { ...answered("", "cv"), note: past.note } : { ...question, why: "personal", note: past.note ?? (past.value ? undefined : "Your CV does not say."), ...(past.value && { suggestion: past.value, fits: false }) };
     }
 
-    const category = classifyApplyQuestion(field);
+    const abroad = fromAbroad(field, profile, kit?.company);
+    const asksFor = abroad?.field ?? field;
+    const category = classifyApplyQuestion(asksFor);
     const visa = RIGHT_TO_WORK.test(category ?? "");
-    const once = asksPay(label) ? payAnswer(field, profile, { answers: answers.filter((a) => asksPay(a.question)), asks })
-      : visa ? visaAnswer(category, field, profile, { ...kit, beside }) : officeAnswer(field, profile, { place: placeOf(kit), company: kit?.company }) ?? noticeAnswer(field, profile, today);
+    const part = addressPart(asked.get(id));
+    const theirs = others.has(id) && { note: placePart(asked.get(id)) ? SECOND : "This looks like it is for another person, such as a referee, and I know only yours." };
+    const told = part ? theirs || addressAnswer(field, part, parts, { profile, city })
+      : asksPay(label) ? payAnswer(field, profile, { answers: answers.filter((a) => asksPay(a.question)), asks })
+      : visa ? visaAnswer(category, asksFor, profile, { ...kit, beside }) : officeAnswer(field, profile, { place: placeOf(kit), company: kit?.company }) ?? noticeAnswer(asksFor, profile, today);
+    const once = abroad && told ? abroad.back(told) : told;
     const said = once ? once.value : category && !/^(?:salary|start-date)$/.test(category) ? statedAnswer(category, field, profile) : null;
     const stated = fitted(field, said);
     const isLetter = isLetterLabel(label);
     const draft = saved?.answer || (isLetter ? fullLetter(kit, profile) : "");
     const offered = (why, suggestion) => ({ ...question, why, note: once?.note ?? saved?.note ?? (suggestion ? undefined : whyTheirs(label, category)), ...(suggestion ? { suggestion, fits: fitted(field, suggestion) !== null } : {}) });
     const fromThem = stated && { ...answered(stated, once?.from ?? "profile"), ...(once?.matched && { matched: once.matched }), ...(!visa && once?.note && { note: once.note }) };
-    if (isPersonal(field)) return fromThem || offered("personal", once ? once.suggestion : draft || said);
+    if (isPersonal(asksFor)) return fromThem || offered("personal", once && !part ? once.suggestion : draft || said);
 
     if (saved?.needs_you || isGuess(saved) || (once && !stated && !draft)) return fromThem || offered("personal", draft || once?.suggestion);
     const value = fitted(field, draft);
     if (value) return { ...answered(value, saved?.answer ? "kit" : "letter"), doubts: saved?.answer ? saved.doubts : kit?.letter_doubts };
     if (fromThem) return fromThem;
     if (draft) return offered("fit", draft);
-    if (others.has(id)) return { ...question, another: true, why: "personal", note: "This looks like it is for another person, such as a referee, and I know only yours." };
-    const fact = fitted(field, factFor(facts, field));
+    if (others.has(id)) return { ...question, why: "personal", ...theirs };
+    if (dials.has(id)) {
+      const code = fitted(field, dialled(field));
+      return code ? answered(code, "profile") : { ...question, why: "personal", note: "I could not tell which of these is the code of your number." };
+    }
+    const { name, value: known } = factFor(facts, asked.get(id)) ?? {};
+    if (name === "Phone") {
+      const at = fields.indexOf(field);
+      const split = [fields[at - 1], fields[at + 1]].some((other) => other && dials.has(other.id) && dialled(other));
+      const { value: number, note } = phoneAnswer(field, { phone: known, split, countries: kit?.evaluation?.where?.countries ?? [], home });
+      return number ? answered(number, "profile") : { ...question, ...(note && { why: "personal", note, suggestion: known, fits: false }) };
+    }
+    const fact = fitted(field, known);
     return fact ? answered(fact, "profile") : question;
+  });
+}
+
+/**
+ * The questions of a form that is open, after a change under You. What came from there follows it. What they typed on the form stays, but for their notice:
+ * that is one fact for all, and the last they said of it holds. `fresh` is what matchFields() says now, `was` and `now` are the profile before the change and with it.
+ */
+export function renewed(questions, fresh, was, now) {
+  const anew = new Map(fresh.map((q) => [q.id, q]));
+  const [before, facts] = [was, now].map((profile) => new Map(profileFacts(profile).map(({ name, value }) => [name, value])));
+  return questions.map((q) => {
+    const next = anew.get(q.id);
+    if (!next || q.by_hand || q.there || (q.from === "you" && next.from !== "you" && !(next.value && asksNotice(q.label)))) return q;
+    // Claude found that this asks for a fact of theirs, and the fact is another one now.
+    if (!next.value && before.get(q.matched) !== facts.get(q.matched)) {
+      const [fact, value] = [facts.get(q.matched), fitted(q, facts.get(q.matched))];
+      return value ? { ...q, value } : fact ? { ...next, why: "fit", suggestion: fact, fits: false } : next;
+    }
+    const says = next.value || next.note || next.suggestion || q.from === "profile";
+    return says && ["value", "note", "suggestion"].some((key) => next[key] !== q[key]) ? next : q;
   });
 }
 
@@ -301,7 +401,7 @@ export async function matchByMeaning({ questions, kit, profile, ask }) {
   return questions.map((q) => {
     const hit = found.get(q.id);
     if (!hit) return q;
-    const value = hit.option ?? fitted(q, hit.value);
+    const value = hit.option ?? fitted(q, hit.name === "Phone" ? phoneAnswer(q, { phone: hit.value, split: false, countries: kit?.evaluation?.where?.countries ?? [], home: profile?.location?.country }).value : hit.value);
     return value ? { ...q, value, from: "kit", matched: hit.name, doubts: hit.doubts, yours: false } : { ...q, why: "fit", suggestion: hit.value, fits: false };
   });
 }
@@ -354,7 +454,8 @@ const span = ({ dates, from, to, now }, still) => (from || to || now ? [parts("F
 /** The two questions nearly every form asks about their right to work, for each country of this job. The ones that have an answer already stand with the others. */
 function workRows(kit, profile) {
   const answered = new Set((kit?.answers ?? []).map((a) => classifyApplyQuestion({ label: a.question })));
-  const { country, authorized_in: can = [], needs_visa_in: needs = [] } = profile?.location ?? {};
+  const { country, authorized_in, needs_visa_in } = profile?.location ?? {};
+  const [can, needs] = [authorized_in ?? [], needs_visa_in ?? []];
   const places = kit?.evaluation?.where?.countries?.length ? kit.evaluation.where.countries : [country].filter(Boolean);
   return places.flatMap((place) => [`Are you authorized to work in ${place}?`, `Will you need visa sponsorship to work in ${place}?`]).filter((label) => !answered.has(classifyApplyQuestion({ label }))).map((label) => {
     const told = [...can, ...needs].some((one) => namesPlace(label, one));
@@ -373,17 +474,20 @@ export function copyList({ kit, profile, past = null, questions = [] }) {
   const facts = profileFacts(profile);
   const answers = kit?.answers ?? [];
   const row = (name) => facts.filter((fact) => fact.name === name && !answers.some((a) => fact.asks.test(questionKey(a.question)))).map(({ value }) => ({ label: name, value }));
-  const [, code, number] = row("Phone")[0]?.value.match(/^(\+\d{1,3})[\s-]+(.+)$/) ?? [];
+  const lives = addressOf(profile);
+  const address = answers.some((a) => asksAddress(a.question)) ? [] : [{ label: "Street", value: lives.street }, { label: "Postcode", value: lives.postcode }, { label: "State", value: lives.state }];
+  const whole = address.length ? wholeAddress(lives, row("City")[0]?.value) : "";
+  const { code, rest: number } = phoneParts(row("Phone")[0]?.value) ?? {};
   const read = questions.length > 0;
   const groups = [
     read ? { title: "Your answers", lines: questions.filter((q) => !q.by_hand).map((q) => [{ label: q.label, value: q.value || q.suggestion || "", ...(!q.value && !q.suggestion && { note: q.note }), doubts: q.doubts }]) }
-      : { title: "About you", lines: [[...row("First name"), ...row("Last name")], row("Full name"), row("Email"), row("Phone"), code ? [{ label: "Phone, country code", value: code }, { label: "Phone, the rest", value: number }] : [], row("Location"), [...row("City"), ...row("Country")]] },
+      : { title: "About you", lines: [[...row("First name"), ...row("Last name")], row("Full name"), row("Email"), row("Phone"), code ? [{ label: "Phone, country code", value: code }, { label: "Phone, the rest", value: number }] : [], row("Location"), [...row("City"), ...row("Country")], address, [{ label: "Whole address", value: whole }]] },
     ...(past?.jobs ?? []).map((job, i) => ({ title: `Job ${i + 1}: ${job.company}`, lines: [[{ label: "Job title", value: job.title }], [{ label: "Company", value: job.company }], [{ label: "Place", value: job.place }], ...span(job, "You work there now, so tick the box that says so."), [{ label: "What you did there", value: job.did.join("\n"), long: true }]] })),
     ...(past?.schools ?? []).map((one, i) => ({ title: `School ${i + 1}${one.school && `: ${one.school}`}`, lines: [[{ label: "School", value: one.school }], [{ label: "Degree", value: one.degree }], [{ label: "Subject", value: one.subject }], [{ label: "Grade", value: one.result }], ...span(one, "You are still there.")] })),
     { title: "Languages and skills", lines: [...(past?.languages ?? []).map(({ name, level }) => [{ label: "Language", value: name }, { label: "How well", value: level }]), [{ label: "Skills", value: past?.skills ?? "", long: true }]] },
     ...(read ? [] : [{ title: "Links", lines: ["LinkedIn", "GitHub", "Website"].map((name) => row(name)) }]),
     ...(kit?.letter && !questions.some((q) => q.from === "letter") ? [{ title: "Your letter", lines: [[{ label: "Letter", value: fullLetter(kit, profile), long: true, doubts: kit.letter_doubts }]] }] : []),
-    ...(read ? [] : [{ title: "Questions", lines: [...workRows(kit, profile), row("Notice period"), ...answers.map((a) => [{ label: a.question, value: a.answer || (factFor(facts, { label: a.question }) ?? ""), ...(!a.answer && { note: a.note }), doubts: a.doubts }])] }]),
+    ...(read ? [] : [{ title: "Questions", lines: [...workRows(kit, profile), row("Notice period"), ...answers.map((a) => [{ label: a.question, value: a.answer || (factFor(facts, questionKey(a.question))?.value ?? ""), ...(!a.answer && { note: a.note }), doubts: a.doubts }])] }]),
   ];
   const asked = ["Your answers", "Questions"]; // a question without an answer still stands there, because the form will ask it
   return groups.map(({ title, lines }) => ({ title, lines: lines.map((line) => line.filter((cell) => cell.value || cell.note || asked.includes(title))).filter((line) => line.length) })).filter(({ lines }) => lines.length);

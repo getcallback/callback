@@ -11,6 +11,16 @@ private final class Table: NSTableView {
   override func resignFirstResponder() -> Bool { left(); return super.resignFirstResponder() }
 }
 
+/// A button that takes a second line when its words do not fit in one. By itself it only gets wider.
+private final class Words: NSButton {
+  private var wide: CGFloat = 0
+  override func layout() { super.layout(); if wide != bounds.width { wide = bounds.width; invalidateIntrinsicContentSize() } }
+  override var intrinsicContentSize: NSSize {
+    let one = super.intrinsicContentSize.height
+    return NSSize(width: NSView.noIntrinsicMetric, height: wide > 0 ? min(cell!.cellSize(forBounds: NSRect(x: 0, y: 0, width: wide, height: 1000)).height, 2 * one) : one)
+  }
+}
+
 final class Sidebar: NSViewController, NSTableViewDataSource, NSTableViewDelegate {
   let table: NSTableView = Table()
   let foot = NSStackView()
@@ -57,7 +67,9 @@ final class Sidebar: NSViewController, NSTableViewDataSource, NSTableViewDelegat
     if next == says, !foot.views.isEmpty { return }
     says = next
     let lines = next.enumerated().map { at, said in
-      let title = button(said.title ?? said.line, at)
+      let title = button(said.title ?? said.line, at, Words.self)
+      title.cell?.wraps = true
+      title.cell?.truncatesLastVisibleLine = true
       title.isEnabled = said.href != nil
       title.toolTip = [said.title, said.line].compactMap { $0 }.joined(separator: ". ")
       title.setAccessibilityLabel(title.toolTip)
@@ -74,6 +86,7 @@ final class Sidebar: NSViewController, NSTableViewDataSource, NSTableViewDelegat
       both.orientation = .vertical
       both.alignment = .leading
       both.spacing = 1
+      title.widthAnchor.constraint(equalTo: both.widthAnchor).isActive = true
       return both
     }
     let settings = button("Settings", -1)
@@ -85,14 +98,13 @@ final class Sidebar: NSViewController, NSTableViewDataSource, NSTableViewDelegat
     settings.imageHugsTitle = true
     settings.contentTintColor = .labelColor
     foot.setViews(lines + [settings], in: .top)
-    for line in lines { line.widthAnchor.constraint(lessThanOrEqualTo: foot.widthAnchor, constant: -28).isActive = true }
+    for line in lines { line.widthAnchor.constraint(equalTo: foot.widthAnchor, constant: -28).isActive = true }
   }
-  private func button(_ title: String, _ tag: Int) -> NSButton {
-    let made = NSButton(title: title, target: self, action: #selector(said))
+  private func button(_ title: String, _ tag: Int, _ kind: NSButton.Type = NSButton.self) -> NSButton {
+    let made = kind.init(title: title, target: self, action: #selector(said))
     made.isBordered = false
     made.alignment = .left
     made.tag = tag
-    made.lineBreakMode = .byTruncatingMiddle // the end says whether it is ready
     made.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
     return made
   }

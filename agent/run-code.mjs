@@ -72,6 +72,20 @@ function runInPage({ job, bootMs, eachMs }) {
   });
 }
 
+/** A worker has room for half the calls that Node has. A page has ten times as much, so a test that went too deep runs there once more. Null when it does not end, or takes the page down. */
+async function inPage(context, job, i, ms) {
+  const page = await context.newPage();
+  try {
+    await page.goto(PAGE);
+    await page.addScriptTag({ url: '/worker.js' });
+    return await Promise.race([page.evaluate(({ job, i }) => globalThis.script(job, job.cases[i], () => {}), { job, i }), pause(ms, null, { ref: false })]);
+  } catch {
+    return null;
+  } finally {
+    await page.close();
+  }
+}
+
 /** Take the types away with the compiler the app is built with. A line it cannot read is their mistake, said with its number. */
 async function withoutTypes({ code, solution, cases }) {
   const dir = mkdtempSync(path.join(tmpdir(), `callback-${process.pid}-`));
@@ -93,18 +107,18 @@ async function withoutTypes({ code, solution, cases }) {
 const plain = (source) => source.replace(/^export\s*\{[^}]*\}/gm, '').replace(/^export\s+(?:default\s+|(?=(?:async|function|class|const|let|var)\b))/gm, '');
 
 /**
- * Run `code` on every test. With a `solution`, an answer is right when it equals the solution's; without one, when it equals the test's own `expect`. `run` is code whose last line gives the value, or for SQL the tables.
- * @param {{ language: string, code: string, solution?: string | null, cases: { run: string, expect?: string | null }[] }} job
+ * Run `code` on every test. With a `solution`, an answer is right when it equals the solution's; without one, when it equals the test's own `expect`. `run` is code whose last line gives the value, or for SQL the tables. `any_order`: the problem says that the order of a list does not matter.
+ * @param {{ language: string, code: string, solution?: string | null, any_order?: boolean, cases: { run: string, expect?: string | null }[] }} job
  * @returns {Promise<{ ok: boolean, got?: string, should?: string, error?: string, line?: number | null, ms?: number, printed?: string,
- *   stopped?: number, skipped?: boolean, broken?: string }[]>} one for each test, in order. `broken`: the test itself is at fault. `stopped`: the seconds it had.
- *   `skipped`: I had to stop before it.
+ *   stopped?: number, skipped?: boolean, broken?: string, mixed?: boolean }[]>} one for each test, in order. `broken`: the test itself is at fault. `stopped`: the seconds it had.
+ *   `skipped`: I had to stop before it. `mixed`: not right, and only because the same things come in another order.
  */
-export async function runCases({ language, code, solution = null, cases }, { eachMs = 5_000, allMs = 120_000 } = {}) {
-  let job = { language, code, solution, cases: cases.map(({ run, expect = null }) => ({ run, expect })) };
+export async function runCases({ language, code, solution = null, any_order = false, cases }, { eachMs = 5_000, allMs = 120_000 } = {}) {
+  let job = { language, code, solution, any_order, cases: cases.map(({ run, expect = null }) => ({ run, expect })) };
   if (language === 'TypeScript') {
     const { problem, ...stripped } = await withoutTypes(job);
     if (problem) return cases.map(() => problem);
-    job = { language, ...stripped };
+    job = { ...job, ...stripped };
   }
   if (/Script$/.test(language)) job = { ...job, code: plain(job.code), solution: job.solution && plain(job.solution) };
   const browser = await chromium.launch(browserLaunchOptions({ headless: true, proxy: { server: 'http://127.0.0.1:9' }, args: [`--js-flags=--max-old-space-size=512 --stack-size=${STACK} --wasm-stack-switching-stack-size=${STACK}`] }));
@@ -130,6 +144,7 @@ export async function runCases({ language, code, solution = null, cases }, { eac
     const error = await Promise.race([page.evaluate(runInPage, { job, bootMs: BOOT_MS, eachMs }).catch(() => crashed), crashed, quiet, late]);
     if (error) results[results.length] = { ok: false, error }; // the one it was on
     const all = cases.map((_, i) => results[i] ?? { ok: false, skipped: true });
+    for (const [i, { error, broken = error }] of all.entries()) if (/^RangeError: Maximum call stack/.test(broken)) all[i] = await inPage(context, job, i, 2 * eachMs) ?? all[i];
     return language === 'TypeScript' ? all.map(({ line, ...rest }) => rest) : all; // without the types, the lines have moved
   } finally {
     await browser.close();

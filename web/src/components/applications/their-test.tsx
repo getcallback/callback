@@ -5,10 +5,13 @@ import { useRouter } from "@/lib/use-router";
 import { askAgent, useWorkItem } from "@/components/job-list/use-work";
 import { Points } from "@/components/interviews/pane";
 import { Button, buttonVariants } from "@/components/ui/button";
+import { Field, Input } from "@/components/ui/field";
 import { Note } from "@/components/ui/note";
+import { sends } from "@/components/ui/press";
 import type { Application, Kit, Person } from "@/lib/agent/types";
 import { LATE_TEST, TEST_REPLY } from "@/lib/applications.mjs";
 import { aiRule, briefOf } from "@/lib/their-task.mjs";
+import { useOpener } from "@/lib/use-opener";
 import { Band, send, today } from "./band";
 import { Send, SentToday } from "./message";
 import { CheckTest } from "./test-check";
@@ -28,6 +31,33 @@ export function NoTest({ n }: { n: string }) {
   return <><Button variant="ghost" onClick={decline}>I will not do this test</Button>{problem && <Note kind="problem" title={problem} className="basis-full" />}</>;
 }
 
+/** Another last day for it, from a call or a message that says so. Without a time it is the whole day. */
+function Longer({ n, day, onDone }: { n: string; day: string | null; onDone: () => void }) {
+  const router = useRouter();
+  const [[date, time], setUntil] = useState([day ?? "", ""]);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const save = async () => {
+    setSaving(true);
+    const wrong = await send(`/api/applications/${n}/test`, "PATCH", { date, time: time || null });
+    setSaving(false);
+    setProblem(wrong);
+    if (wrong) return;
+    onDone();
+    router.refresh();
+  };
+  return (
+    <form onSubmit={sends(save)} className="space-y-4">
+      <div className="flex max-w-field flex-wrap gap-3">
+        <Field label="They want it by" className="min-w-0 flex-1"><Input type="date" required autoFocus min={today()} value={date} onChange={(e) => setUntil([e.target.value, time])} /></Field>
+        <Field label="Your time, if any" className="min-w-0 flex-1"><Input type="time" value={time} onChange={(e) => setUntil([date, e.target.value])} /></Field>
+      </div>
+      {problem && <Note kind="problem" title={problem} />}
+      <div className="flex flex-wrap items-center gap-2"><Button type="submit" variant="primary" disabled={!date || saving}>{saving ? "Saving" : "Save this day"}</Button><Button variant="ghost" onClick={onDone}>Go back</Button></div>
+    </form>
+  );
+}
+
 /** A test they have to do: when it is due, a plan for the hours that are left, and a check before it goes out. `main`: nothing else on the page is more pressing. `beside`: what else is on with them, above the long plan. */
 export function TestPart({ application, kit, test, main, beside }: { application: Application; kit: Kit; test: NonNullable<Kit["test"]>; main: boolean; beside?: React.ReactNode }) {
   const { n, company } = application;
@@ -43,6 +73,9 @@ export function TestPart({ application, kit, test, main, beside }: { application
     if (!failed) router.refresh();
   };
   const due = application.test?.due;
+  const dated = Boolean(due) && !/no deadline/.test(due!);
+  const [moving, setMoving] = useState(false);
+  const longer = useOpener(moving);
   const brief = briefOf(kit);
   const missing = test.check?.requirements.some((one) => one.state === "missing") ?? false;
   const check = <CheckTest n={n} company={company} test={test} brief={brief} main={main && missing} plan={test.plan && <Plan plan={test.plan} />} />;
@@ -50,14 +83,15 @@ export function TestPart({ application, kit, test, main, beside }: { application
   const next = missing ? "again" : test.check ? "send" : !test.plan ? "plan" : aiRule(brief)?.bans ? "send" : "check";
   const look = (what: typeof next) => (main && next === what ? "primary" : "secondary");
   const band = (
-      <Band title={due && !/no deadline/.test(due) ? `The test from ${company} is ${application.test!.hours_left! < 0 ? "" : "due "}${due}.` : `${company} sent you a test.`} why={(application.test?.hours_left ?? 0) < 0 ? `${LATE_TEST} ${test.what}` : test.what}>
+      <Band title={dated ? `The test from ${company} is ${application.test!.hours_left! < 0 ? "" : "due "}${due}.` : `${company} sent you a test.`} why={(application.test?.hours_left ?? 0) < 0 ? `${LATE_TEST} ${test.what}` : test.what}>
         {wrong && <Note kind="problem" title={wrong} />}
-        <div className="flex flex-wrap items-center gap-2">
+        {moving ? <Longer n={n} day={test.on} onDone={() => setMoving(false)} /> : <div className="flex flex-wrap items-center gap-2">
           {!test.plan && <Button variant={look("plan")} disabled={busy} onClick={plan}>{busy ? "Planning it" : "Plan it with me"}</Button>}
           {next === "check" && <a href="#check" className={buttonVariants({ variant: look("check") })}>Check my finished work</a>}
           <Button variant={look("send")} onClick={sent}>I sent it</Button>
+          <Button ref={longer} variant="ghost" onClick={() => setMoving(true)}>{dated ? "They gave me more time" : "Set the day"}</Button>
           <NoTest n={n} />
-        </div>
+        </div>}
       </Band>
   );
   return (

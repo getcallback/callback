@@ -5,6 +5,7 @@
 // Run it with `npm run build`, then `npm run test:browser proxy-gate`; or start the built server on made-up data
 // (node tests/fixtures/blank.mjs) and PROXY_GATE_TEST_URL=http://127.0.0.1:3000 node --test this-file.mjs.
 import assert from "node:assert/strict";
+import { existsSync, renameSync } from "node:fs";
 import http from "node:http";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -86,4 +87,17 @@ test("the built app's proxy refuses cross-site and foreign-Host requests and let
     assert.ok(res.status < 500, `${route.method} ${route.path} same-origin answered ${res.status}`);
     assert.equal(res.headers[FOLDER_HEADER], markOf(fileURLToPath(new URL("../../../", import.meta.url))), `${route.path}: says which copy this is`);
   }
+});
+
+test("while their folder is gone every page says so, nothing is saved, and no new folder takes its place", { skip: process.platform === "win32" || liveServerSkip("PROXY_GATE_TEST_URL", "PROXY_GATE_TEST_ROOT"), timeout: 60_000 }, async (t) => {
+  const [base, root] = [new URL(url), process.env.PROXY_GATE_TEST_ROOT];
+  const own = { Host: base.host, "Sec-Fetch-Site": "same-origin", Origin: `http://${base.host}` };
+  renameSync(root, `${root}.away`);
+  t.after(() => renameSync(`${root}.away`, root));
+  const page = await send(base, { method: "GET", path: "/applications" }, own);
+  assert.match(page.body, /Your files are not here[^]*connect that disk/);
+  const saved = await send(base, { method: "POST", path: "/api/you/note" }, own);
+  assert.equal(saved.status, 507);
+  assert.match(JSON.parse(saved.body).error, /I cannot find that folder/);
+  assert.equal(existsSync(root), false);
 });

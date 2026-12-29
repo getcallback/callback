@@ -17,5 +17,7 @@ test('what only a prompt can ask for is in it', () => {
   assert.match(says('write-cv.md'), /What they did in paid work comes before what they only learned/, 'the order of the headline');
   assert.match(says('write-cv.md'), /A limit they put on a skill never goes/);
   assert.match(says('application.md'), /When the post welcomes people who come back after a break[^.]*, the letter says it in one calm sentence[^.]*no reason unless they gave one for employers/);
+  for (const name of ['application.md', 'message.md']) assert.match(says(name), /In a language other than English, write as somebody who grew up with it writes at work/, name);
+  assert.match(says('message.md'), /Payslips are never refused[^.]*: they come once there is an offer/);
   assert.match(says('application.md'), /use a wish only where the post offers just that, and never say why they have it/);
 });

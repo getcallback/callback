@@ -12,14 +12,15 @@ import { factsIn, getAt, linesOf as pageLines, opened, projectLines, strangerOn,
 import { plain } from "./paper.mjs";
 import { flat, inWords, missingOn } from "./problems.mjs";
 import { factPutRight, rightAt, saidBefore, swaps } from "./your-word.mjs";
-import type { Cv, CvFile, History, LeftOut, Problem, Row, Stays, Way } from "./types";
+import type { Cv, CvFile, History, LeftOut, LeftOutNote, Problem, Row, Stays, Way } from "./types";
 
 type Files = { json: string; html: string; pdf: string };
 type CvModule = {
   largerType(): CvFile["larger"];
   smallerType(html: string): { style: Record<string, string> } | null;
-  buildCv(cv: Cv, files: Files, most?: number, vouched?: string, was?: string, history?: string | null): Promise<{ wrong: string; needs: string | null; facts?: Parameters<typeof inWords>[0] } | { polish: string | null; fill: number | null; unsure: string[] }>;
+  buildCv(cv: Cv, files: Files, most?: number, vouched?: string, was?: string, history?: string | null): Promise<{ wrong: string; needs: string | null; facts?: Parameters<typeof inWords>[0] } | { polish: string | null; fill: number | null; unsure: string[]; links_out: string[] }>;
   publishCv(from: Files, to: Files): Promise<void>;
+  withLinks(leftOut: LeftOutNote[] | undefined, links: string[]): LeftOutNote[];
   draftFiles(root: string): Files & { clear(): void };
 };
 type UntrueModule = { says(cv: Cv, line: string): boolean; markAgain(n: string, root: string): unknown };
@@ -41,10 +42,12 @@ export const pdfOf = async (n: string | null) => (await filesOf(n))?.pdf ?? null
 /** The PDF says what the page says. A line added since it was made is on the page only. */
 const printed = ({ json, pdf }: Files) => fs.existsSync(pdf) && fs.statSync(pdf).mtimeMs >= fs.statSync(json).mtimeMs;
 
-const versionOf = (json: string) => createHash("sha256").update(json).digest("hex").slice(0, 16);
-const readCv = (file: string) => {
+const contact = () => agent<{ withDetails(cv: Cv, approved: Cv, study: unknown, root: string): Cv; withoutDetails(cv: Cv): unknown }>("contact");
+/** `version` says which words they opened. I print a CV again by myself when a detail of theirs changes, and that is no other CV. */
+const readCv = async (file: string) => {
   const json = readOwn(file);
-  return json === null ? null : { cv: JSON.parse(json) as Cv | null, version: versionOf(json) };
+  const cv = json === null ? null : JSON.parse(json) as Cv | null;
+  return json === null ? null : { cv, json, version: createHash("sha256").update(JSON.stringify(cv && (await contact()).withoutDetails(cv))).digest("hex").slice(0, 16) };
 };
 
 /** The template's own styles and the user's theme, with the fonts served by this app. */
@@ -52,7 +55,8 @@ async function paperStyles(cv: Cv): Promise<string> {
   const { readStyleTokens, injectThemeStyle } = await engine<{ readStyleTokens(): Record<string, string>; injectThemeStyle(html: string, tokens: Record<string, string>): string }>("theme-style");
   const template = injectThemeStyle(fs.readFileSync(path.join(/* turbopackIgnore: true */ resolveCodeRoot(process.cwd(), process.env), TEMPLATE), "utf8"), readStyleTokens());
   return [...template.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g)].map(([, css]) => css).join("\n")
-    .replaceAll("./fonts/", "/api/cv-page/fonts/").replaceAll("{{PAGE_WIDTH}}", cv.page_format === "letter" ? "8.5in" : "210mm");
+    .replace(/\.\/fonts\/([\w.-]+)/g, "/api/cv-page/fonts/$1?2") // a browser keeps a font for a year, so this counts up when the files change
+    .replaceAll("{{PAGE_WIDTH}}", cv.page_format === "letter" ? "8.5in" : "210mm");
 }
 
 const person = () => agent<{ approvedCv(root: string): Cv | null; pagesFor(made: { fill?: number | null } | null): number; pagesOf(): number; yearsOfExperience(): number | null; LONG_CAREER: number }>("person");
@@ -68,13 +72,13 @@ async function theirHistory(): Promise<History> {
 
 /** A CV with their contact details as they are now. One already sent stays as the employer has it. */
 async function readNow(n: string | null, file: string) {
-  const found = readCv(file);
+  const found = await readCv(file);
   const main = found?.cv ? await approved() : null;
   if (!found?.cv || !main) return found;
   if (n === null) return { ...found, cv: main };
   const stage = (await readApplications()).find((entry) => entry.n === String(Number(n)))?.stage;
   if (stage !== "ready" && stage !== "looked") return found;
-  const { withDetails } = await agent<{ withDetails(cv: Cv, approved: Cv, study: unknown, root: string): Cv }>("contact");
+  const { withDetails } = await contact();
   return { ...found, cv: withDetails(found.cv, main, (await kits()).loadKit(n, callbackRoot())?.evaluation, callbackRoot()) };
 }
 
@@ -90,11 +94,11 @@ export async function openCv(n: string | null): Promise<CvFile | null> {
 }
 
 /** Each "left out" note with the thing it names, so the page can put it back in one click. */
-export async function withSources(notes: { what: string; why: string }[], cv: Cv): Promise<LeftOut[]> {
+export async function withSources(notes: LeftOutNote[], cv: Cv): Promise<LeftOut[]> {
   const history = historyOf(readOwn(inRoot("cv.md")) ?? "", (await approved()) ?? cv);
   const { ownPermit } = await sponsor();
   return notes.flatMap((note) => {
-    const extras = namedIn(note.what, history);
+    const extras = note.link ? [] : namedIn(note.what, history);
     return extras.length > 1 ? extras.map((extra) => ({ what: extra.text, why: note.why, extra })) : [{ ...note, extra: extras[0] ?? null }];
   }).filter(({ what }) => !ownPermit(what)); // what they said of their own permit is in no "Put it on the page"
 }
@@ -137,9 +141,9 @@ export async function saveCv(n: string | null, version: string, sent: Cv, vouch:
   const files = await filesOf(n);
   const stored = files && await readNow(n, files.json);
   if (!files || !stored?.cv) return { status: 404, error: "This CV is not here any more. Make it again from the application." };
-  if (stored.version !== version) return { status: 409, stale: true, error: "This CV changed after you opened it, so I did not save over it." };
+  if (stored.version !== version) return { status: 409, stale: true, error: "This CV changed after you opened it, so I did not save over it. Show the new version, and I keep your edits for you to bring back." };
   const missing = missingOn(stored.cv, sent);
-  if (missing) return { status: 422, error: "Something is missing, so I did not save it.", problems: [missing] };
+  if (missing) return { status: 422, error: "One thing is not right yet, so I did not save it.", problems: [missing] };
   const base = await approved();
   const history = readOwn(inRoot("cv.md")) ?? "";
   const known = [await theirHistory(), stored.cv, ...(base ? [base] : [])];
@@ -166,7 +170,7 @@ export async function saveCv(n: string | null, version: string, sent: Cv, vouch:
   const asked = facts.filter(({ key }) => !vouch.includes(key));
   if (next !== history && asked.length) return { status: 422, error: "You changed what Your work says about you.", problems: asked.map(({ path, before, after, key }) => ({ path, title: after ? `“${after}” in place of “${before}”. Is it true?` : `“${before}” is gone. Is that right?`, why: n === null ? "" : "Your main CV changes with it.", before, vouch: key })) };
   if (n !== null && Object.keys(contact).length) cv.candidate.own = { ...stored.cv.candidate.own, ...contact }; // on their main CV it goes everywhere, and here it stays here
-  const { buildCv, publishCv, draftFiles } = await agent<CvModule>("cv");
+  const { buildCv, publishCv, draftFiles, withLinks } = await agent<CvModule>("cv");
   fs.mkdirSync(inRoot("output"), { recursive: true });
   const draft = draftFiles(callbackRoot());
   try {
@@ -181,13 +185,13 @@ export async function saveCv(n: string | null, version: string, sent: Cv, vouch:
       });
       return { status: 422, error: problems.length ? "Your work does not say this yet, so it is not saved." : built.needs ?? `The CV did not pass its checks. ${built.wrong}`, problems };
     }
-    if (readCv(files.json)?.version !== version) return { status: 409, stale: true, error: "This CV changed while I was checking yours, so I did not save over it." };
+    if ((await readCv(files.json))?.json !== stored.json) return await saveCv(n, version, sent, vouch); // it changed while I was checking theirs: with new details of theirs I check it again, and with other words it is not theirs to save over
     if (facts.length) await editHistory(factsRight, n === null);
     for (const line of vouched) await (await questions()).putRight(line, callbackRoot());
     for (const words of told) { const { line, of } = workOf(cv, words); await (await questions()).tellOfLine({ line, of: of || "On my CV", words: plain(words).replace(/[^.!?]$/, "$&.") }, callbackRoot()); }
     await publishCv(draft, files);
     if (n === null) for (const [field, value] of Object.entries(contact)) await saveDetail(field as DetailKey, typeof value === "string" ? value : value.url);
-    const saved = readCv(files.json)!.version;
+    const saved = (await readCv(files.json))!.version;
     const wrong = vouched.length || facts.length ? (await moreOnCvs()).stillOld(history, readOwn(inRoot("cv.md")) ?? "", callbackRoot()) : [];
     if (vouched.length || facts.length) await printAgain();
     if (n === null && JSON.stringify(old.map(({ text }) => text)) !== JSON.stringify(lines.map(({ text }) => text))) {
@@ -201,7 +205,7 @@ export async function saveCv(n: string | null, version: string, sent: Cv, vouch:
       if (kit) (await habits()).keepEdit({ key: `${kit.n}:cv`, what: "the lines of a CV", company: kit.company, before: linesOf(stored.cv), after: linesOf(cv) }, callbackRoot());
       const { says, markAgain } = await agent<UntrueModule>("untrue");
       // The review was of the old page, and a line they took out themselves needs no answer.
-      if (kit?.cv) saveKit(n, { cv: { ...kit.cv, fill: built.fill, polish: built.polish, review: undefined, new_wording: kit.cv.new_wording?.filter((line) => says(cv, line)) } }, callbackRoot());
+      if (kit?.cv) saveKit(n, { cv: { ...kit.cv, fill: built.fill, polish: built.polish, left_out: withLinks(kit.cv.left_out, built.links_out), review: undefined, new_wording: kit.cv.new_wording?.filter((line) => says(cv, line)) } }, callbackRoot());
       if (kit?.cv) markAgain(n, callbackRoot());
     }
     return { version: saved, fill: built.fill };

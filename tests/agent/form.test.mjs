@@ -149,14 +149,42 @@ test('a letter goes out as plain text, never empty, with one greeting and nothin
   const write = (letter, more = {}, answer = '') => writeApplication({ job, post: '', evaluation: { needs: [], gaps: [], strengths: [] }, research: {}, ...more,
     ask: async ({ check }) => { const made = { letter, answers: usual.map(() => ({ answer, needs_you: false })), left_out: [] }; wrong = check(made, 0); return made; } });
   for (const [letter, why] of [['', /letter is empty/], ['I build **search tools**.', /marks/], ['# Letter\n\nI build tools.', /marks/], ['<p>I build tools.</p>', /marks/], ['I build tools.\\n\\nYou do too.', /marks/],
-    ['Dear Hiring Manager,\n\nI build tools.', /added for you/], ['I build tools.\n\nKind regards,\nTara Quill', /added for you/], ['Good morning,\n\nI build tools.', /added for you/], ['I build tools.\n\nThanks and regards,\nTara Quill\n98765 43210', /added for you/], ['I build tools. [Say why you want this job]', /fills that in/]]) { await write(letter); assert.match(wrong ?? '', why, letter); }
+    ['Dear Hiring Manager,\n\nI build tools.', /added for you/], ['I build tools.\n\nKind regards,\nTara Quill', /added for you/], ['Good morning,\n\nI build tools.', /added for you/], ['I build tools.\n\nThanks and regards,\nTara Quill\n98765 43210', /added for you/], ['Ich baue Werkzeuge.\n\nMit freundlichen Grüßen\nTara Quill', /added for you/], ['I build tools. [Say why you want this job]', /fills that in/]]) { await write(letter); assert.match(wrong ?? '', why, letter); }
   for (const letter of ['I build tools.\n\nThank you for reading this.', 'I read rows[i] twice, and 2 ** 10 is 1,024.']) { await write(letter); assert.doesNotMatch(wrong ?? '', /marks|added for you|fills/, letter); }
+  const named = { post: 'You build our tools. Please send the cover letter in German and the CV in English.' };
+  await write('I build tools for the team.', named); assert.match(wrong, /the post asks for the letter in German/);
+  await write('Ich baue Werkzeuge für das Team und schreibe die Tests.', named); assert.doesNotMatch(wrong ?? '', /language|letter in/, 'the letter is in the language they name, and not in the one of the post');
+  await write('I build tools for the team.', { ...named, wish: 'Write it in English' }); assert.doesNotMatch(wrong ?? '', /letter in German/, 'what the person asks for comes first');
   await write('Dear Asha,\n\nI build tools.', { wish: 'Shorter', now: { letter: 'Dear Asha,\n\nI build many tools.', answers: [] } });
   assert.doesNotMatch(wrong ?? '', /added for you/, 'a greeting that they typed stays');
   assert.deepEqual((await write('I build tools.')).answers.map((a) => a.needs_you), usual.map(() => true), 'an answer that is empty is theirs to give');
   const message = (body) => writeMessage({ job, purpose: 'intro', channel: 'Email', ask: async ({ check }) => { const made = { subject: 'Hello', note: null, body }; wrong = check(made); return made; } });
   await message(''); assert.match(wrong, /message is empty/);
   await message('**Hello**, I build tools.'); assert.match(wrong, /marks/);
+});
+
+test('that they can start at once is never left out as not shown, when they have no notice and need no permit', async (t) => {
+  const { writeApplication } = await import('../../agent/application.mjs');
+  const root = mkdtempSync(path.join(tmpdir(), 'at-once-'));
+  const was = process.env.CALLBACK_ROOT;
+  process.env.CALLBACK_ROOT = root;
+  t.after(() => { if (was === undefined) delete process.env.CALLBACK_ROOT; else process.env.CALLBACK_ROOT = was; rmSync(root, { recursive: true, force: true }); });
+  mkdirSync(path.join(root, 'config'));
+  const job = { url: 'https://wellfound.com/jobs/1', title: 'Engineer', company: 'Acme', place: 'Pune' };
+  const { questions: usual } = await formQuestions(job.url);
+  const wrong = async (profile, leftOut, attempt = 0) => {
+    writeFileSync(path.join(root, 'config', 'profile.yml'), profile);
+    let said;
+    await writeApplication({ job, post: '', evaluation: { needs: [], gaps: [], strengths: [] }, research: {}, wish: 'Say that I can start immediately', now: { letter: 'I build tools.', answers: [] },
+      ask: async ({ check }) => { const made = { letter: 'I build tools.', answers: usual.map(() => ({ answer: '', needs_you: true })), left_out: [leftOut] }; said = check(made, attempt); return made; } });
+    return said ?? '';
+  };
+  const free = 'cover_letter: { notice_period_days: 0 }\n';
+  assert.match(await wrong(free, 'that you can start immediately'), /you left out that they can start at once/);
+  assert.doesNotMatch(await wrong(free, 'the team of 25'), /left out/);
+  assert.doesNotMatch(await wrong(free, 'that you can start immediately', 3), /left out/, 'the last try is kept');
+  assert.doesNotMatch(await wrong('cover_letter: { notice_period_days: 30 }\n', 'that you can start immediately'), /left out/);
+  assert.doesNotMatch(await wrong(`${free}location: { needs_visa_in: [Germany] }\n`, 'that you can start immediately'), /left out/, 'a permit comes first there');
 });
 
 test('the writer hears what they want of a job, without the reason at home, the pay or the question I asked', async (t) => {
@@ -203,6 +231,7 @@ test('questions in the post come first, once each, and one the post does not hol
 
 test('a question about pay is left to them when the job pays more than they planned to ask for', async (t) => {
   const { writeAnswers } = await import('../../agent/application.mjs');
+  const { aboveGoal } = await import('../../agent/person.mjs');
   const root = mkdtempSync(path.join(tmpdir(), 'cb-pay-'));
   const before = process.env.CALLBACK_ROOT;
   process.env.CALLBACK_ROOT = root;
@@ -213,6 +242,8 @@ test('a question about pay is left to them when the job pays more than they plan
   assert.deepEqual(await answered('about ₹22 LPA fixed'), [{ question: 'Expected CTC', options: [], answer: '', needs_you: true, note: 'This job may pay more than the ₹6 lakh you planned to ask for. I found about ₹22 LPA fixed.' }]);
   assert.equal((await answered('₹22 LPA', 'Current CTC'))[0].note, undefined, 'what they earn now does not depend on the job');
   assert.equal((await answered(null))[0].answer, '₹6 lakh', 'their own figure stays theirs');
+  assert.deepEqual(['₹22 lakh for an SDE 2 there', '₹22 to 40 lakh for a Data Engineer there, a different role', '₹22 lakh, from another job title'].map((pay) => aboveGoal(pay)), [true, false, false], 'pay for other work says nothing about this job');
+  assert.deepEqual((await answered(null, 'Street address'))[0], { question: 'Street address', options: [], answer: '', needs_you: true }, 'where they live comes from their profile or from them');
   const posted = (stated, where) => writeAnswers({ kit: { company: 'Acme', title: 'Engineer', letter: '', evaluation: { pay: { more: null, stated }, where } }, post: '', questions: [{ question: 'Expected CTC', options: [] }], ask: async () => ({ answers: [{ question: 'x', answer: '₹6 lakh', needs_you: false }] }) }).then(([one]) => [one.answer, one.note]);
   assert.deepEqual(await posted('₹3 to 4 lakh a year'), ['', 'Their post says ₹3 to 4 lakh a year, and you planned to ask for ₹6 lakh. Say what you would ask for here.']);
   assert.deepEqual(await posted('₹5 to 7 lakh a year'), ['₹6 lakh', undefined], 'a range that reaches theirs changes nothing');

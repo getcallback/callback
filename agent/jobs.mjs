@@ -40,7 +40,7 @@ export function passedIds(pipeline) {
 /** Whether they avoid a job's company, under any of its names or by its website: the list the engine skips when it looks for jobs. */
 export function avoider(blacklist, keyOf = normalizeCompany) {
   const rows = parseBlacklist(blacklist);
-  const names = new Set([...rows.values()].filter(({ scope }) => scope !== 'domain').map(({ company }) => keyOf(company)));
+  const names = new Set([...rows].filter(([, { scope }]) => scope !== 'domain').flatMap(([key, { company }]) => [key, keyOf(company)])); // "infosys.com" has a key of its own for Infosys
   return (company, url) => names.has(keyOf(company)) || Boolean(findBlacklistEntry(rows, company, url));
 }
 
@@ -195,7 +195,7 @@ function makeJobs(root, { years, now }) {
   if (lowest.theirs !== theirs) lowest = { theirs, tooLow: belowMinimum(compensation ?? {}) };
   const listings = entries.map((entry) => {
     // Older readings asked about India. The lowest pay they would take can change after I read a post.
-    const read = entry.read ? { ...entry.read, open_to_them: entry.read.open_to_them ?? entry.read.open_to_india, permit: aboutPermit(entry.read.permit), pay_below_floor: lowest.tooLow(entry.read.pay) } : null;
+    const read = entry.read ? { ...entry.read, open_to_them: entry.read.open_to_them ?? entry.read.open_to_india, permit: aboutPermit(entry.read.permit), pay_below_floor: lowest.tooLow(entry.read.pay, entry.read.pays_by_day) } : null;
     const word = saidOf(entry);
     const company = nameOf(entry);
     const avoided = avoids(entry.read?.company || entry.company, entry.url) || avoids(company, entry.url); // or by the shorter name they see

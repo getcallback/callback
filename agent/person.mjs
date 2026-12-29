@@ -10,7 +10,7 @@ import { asksPresentPay } from '../web/src/lib/apply/sensitive-questions.mjs';
 import { inDigits, moneyIn, readPay } from '../web/src/lib/money.mjs';
 import { readNotes } from '../web/src/lib/you/notes.mjs';
 import { spacedPhone, TOLD } from '../web/src/lib/you/start.mjs';
-import { hidePay, sentences } from './grounding.mjs';
+import { aloneIn, hidePay, sentences } from './grounding.mjs';
 import { allKits, readJson, readText } from './kits.mjs';
 
 export const readProfile = (root) => loadYaml(readText(getProfilePath(root))) ?? {};
@@ -154,25 +154,31 @@ export function whatTheyEarn(root = getCallbackRoot()) {
 export const keepsPay = (root = getCallbackRoot()) => /^- \*\*Current pay:\*\*.*\bPrivate\b/m.test(readText(path.join(root, 'modes', '_profile.md')));
 
 /** The same in their own words, which only mean that among their notes on pay: "I earn 28 LPA now", "At least 40 LPA". */
-const OWN_WORDS = /\b(?:walk away|(?:not|nothing|never|less|\w+n['’]t)(?: (?:go(?:ing)?|tak(?:e|ing)|accept(?:ing)?|consider(?:ing)?|work(?:ing)?|for|anything|less))* (?:below|under|than)|(?:would|could|can|will|['’]d) (?:take|live with)|at least|minimum|lowest|bottom line|down to|my (?:ctc|pay|salary|package)|I(?: am|['’]m)? (?:(?:only|just|still|now|currently) )*(?:earn|paid|get|getting|make|making|draw|drawing|on|at))\b[^\d$₹€£\n]{0,40}([$₹€£]?\s?\d[^\n]{0,32})/gi;
+const OWN_WORDS = /\b(?:walk away|(?:not|cannot|nothing|never|less|\w+n['’]t)(?: (?:go(?:ing)?|tak(?:e|ing)|accept(?:ing)?|consider(?:ing)?|work(?:ing)?|for|anything|less))* (?:below|under|than)|(?:would|could|can|will|['’]d) (?:take|live with)|at least|minimum|lowest|bottom line|down to|my (?:ctc|pay|salary|package)|I(?: am|['’]m)? (?:(?:only|just|still|now|currently) )*(?:earn|paid|get|getting|make|making|draw|drawing|on|at))\b[^\d$₹€£\n]{0,40}([$₹€£]?\s?\d[^\n]{0,32})/gi;
 /** "40 LPA minimum", "40 LPA is the least I would take", "45 LPA would be ok". */
 const LEAST_AFTER = /([$₹€£]?\s?\d(?:[^\n;.,]|[.,](?=\d)){0,24}?)\b(?:minimum|floor|least|lowest|bottom line|walk-?away|(?:is|would be|would also be) (?:ok|okay|fine|enough|acceptable))\b/gi;
 /** Where they are now, in a part of a sentence that asks for nothing: "Now at 28 LPA, want 55", "in hand 1.6 lakh a month". */
-const NOW = /\b(?:now|current(?:ly)?|present(?:ly)?|at the moment|today|in[- ]hand|take[- ]home|earning|drawing|last drawn|(?:last|latest|recent) (?:hike|raise|appraisal|increment)|earned|drew|was (?:on|at|paid|getting|making))\b|^\W*(?:(?:total|fixed|annual) )?ctc\b/i;
+const NOW = /\b(?:now|current(?:ly)?|present(?:ly)?|at the moment|today|in[- ]hand|take[- ]home|earning|drawing|last drawn|(?:last|latest|recent) (?:hike|raise|appraisal|increment)|earned|drew|was (?:on|at|paid|getting|making)|derzeit\w*|aktuell\w*|zurzeit|momentan|jetzt|jetzige\w*|zuletzt|bisher\w*|letztes gehalt|jahresbrutto|fixgehalt)\b|^\W*(?:(?:total|fixed|annual) )?c?ctc\b/i;
 /** What others pay is no secret: "Companies now pay 60 LPA". */
 const OTHERS = /\b(?:market|companies|employers|roles|they(?!.*\bme\b))\b/i;
-const WANT = /\b(?:want|expect|ask|target|goal|aim|look|need|hop[ei]|should|(?:would|['’]d) (?:like|love))/i;
+const WANT = /\b(?:want|expect|ask|target|goal|aim|look|need|hop[ei]|should|(?:would|['’]d) (?:like|love)|wünsch|möchte|ziel|such|gehaltsv|gehaltsw|vorstell|strebe)/i;
 const paidNow = (notes) => notes.split(/\n|[;.](?!\d)|,(?!\d)|\b(?:and|but)\b/i).map((part) => part.split(WANT)[0]).filter((part) => NOW.test(part) && !OTHERS.test(part))
-  .flatMap((part) => { const clear = clearAmounts(part); return clear.length || !/\b(?:at|on|earning|drawing|making|getting)\s+\d[\d.]*\W*$/i.test(part) ? clear : moneyIn(part).slice(0, 1); }).flatMap(({ could }) => could);
+  .flatMap((part) => { const clear = clearAmounts(part); return clear.length || !/\b(?:at|on|earning|drawing|making|getting|now|c?ctc|comp)\W+\d[\d.]*(?: (?:base|basic|fixed))?\W*$/i.test(part) ? clear : moneyIn(part).slice(0, 1); }).flatMap(({ could }) => could);
+/** The rest of what they say of their own pay, with a figure and nothing that it counts: "I make 28", "I would join at 36", "Nothing under 36", "Unter 70.000 wechsle ich nicht". */
+const THEIRS = /\b(?:I|my|mine|me|ich|mein\w*|mir|minimum|floor|nothing|even|a must|at least|(?:or|and) (?:more|above)|upwards|north of|mindestens|wenigstens|schmerzgrenze|untergrenze)\b/i;
+const ownPay = (notes) => notes.split(/\n|[;.](?!\d)|,(?!\d)|\bbut\b/i).filter((part) => THEIRS.test(part) && !WANT.test(part) && !OTHERS.test(part.replace(/\bthey (?:pay|have|give) me\b/i, ''))).flatMap(aloneIn).flatMap(({ could }) => could);
+/** Any other sum of money in these notes that they do not ask for: "Below 36 LPA is a no", "Tarn pays 28 LPA". One too many here is only a figure I do not name. */
+const ALSO = /\b(?:bonus|relocation|joining|sign(?:ing)?[- ]on|stock|equity|esops?|bands?|range)\b/i;
+const otherSums = (notes) => notes.split(/\n|[;.](?!\d)/).filter((part) => !WANT.test(part) && !OTHERS.test(part) && !ALSO.test(part)).flatMap(clearAmounts).flatMap(({ could }) => could);
 /** Pay an employer must never read, as plain numbers: where they would walk away, what they would settle for, and what they earn now. A figure they also ask for in the open is no secret. */
 export function privatePay(root = getCallbackRoot()) {
   const { compensation: { minimum, target_range: goal } = {} } = readProfile(root);
   const said = [...readText(path.join(root, 'modes', '_profile.md')).matchAll(/(?:walk-away|never below|\baccept|say yes to|settle for|\b(?:current|present|last|previous)(?: drawn| fixed| annual| base)? (?:ctc|pay|salary|package|in-hand|take-home|compensation))[^\d$₹€£\n]{0,40}([$₹€£]?\s?\d[^\n]{0,32})/gi)];
   const could = (words, most) => moneyIn(words ?? '').slice(0, most).flatMap((one) => one.could);
   const open = could(goal);
-  const notes = profileSections(['Your Comp Targets'], root);
+  const notes = profileSections(['Your Comp Targets'], root).replace(/\bbottom line\b|\bneed (?=\S+ to (?:move|leave|join|make this work)\b)/gi, 'minimum '); // "I need 36 to move" is no wish
   const own = [OWN_WORDS, LEAST_AFTER].flatMap((words) => [...notes.matchAll(words)]).flatMap((match) => clearAmounts(match[1]).slice(0, 1).flatMap((one) => one.could));
-  return [...new Set([...could(minimum), ...said.flatMap((match) => could(match[1], 1)), ...own, ...paidNow(notes), ...whatTheyEarn(root)])].filter((n) => !open.includes(n));
+  return [...new Set([...could(minimum), ...said.flatMap((match) => could(match[1], 1)), ...own, ...paidNow(notes), ...ownPay(notes), ...otherSums(notes), ...whatTheyEarn(root)])].filter((n) => !open.includes(n));
 }
 
 /** What they want or need, as an amount for a year, or null when there is none I am sure of. `currency`: theirs, for a figure without one. */
@@ -187,25 +193,29 @@ export function earnsNow(root = getCallbackRoot()) {
   return new Set(told.map(({ low, currency: money }) => `${low} ${money}`)).size === 1 ? told[0].words : null;
 }
 
-/** Whether the most that a stated pay can mean is still under the least they would take. Two currencies are never compared. This one is for many jobs: to read a pay takes long, so the same words are read once. @returns {(stated: string | null) => boolean} */
+/** Whether the most that a stated pay can mean is still under the least they would take. Two currencies are never compared. This one is for many jobs: to read a pay takes long, so the same words are read once. `day`: the post pays by the day. @returns {(stated: string | null, day?: boolean) => boolean} */
 export function belowMinimum({ minimum, currency } = readProfile().compensation ?? {}, home = null) {
   const least = theirPay(minimum, currency);
   const known = new Map();
-  return (stated) => {
+  return (stated, day = false) => {
     if (!least) return false;
-    if (!known.has(stated)) {
-      const pay = readPay(stated, { home });
-      known.set(stated, Boolean(pay && pay.currency === least.currency && pay.most < least.low));
+    const key = `${day} ${stated}`;
+    if (!known.has(key)) {
+      const pay = readPay(stated, { home, day });
+      known.set(key, Boolean(pay && pay.currency === least.currency && pay.most < least.low));
     }
-    return known.get(stated);
+    return known.get(key);
   };
 }
 /** The same for one job. */
-export const underMinimum = (stated, compensation, home) => belowMinimum(compensation, home)(stated);
+export const underMinimum = (stated, compensation, home, day) => belowMinimum(compensation, home)(stated, day);
 
 const CLEARLY = 1.1;
+/** Pay that is said to be for other work than this: it tells nothing about what this job pays. */
+const OTHER_WORK = /\b(?:different|another|other|unrelated) (?:\w+ )?(?:role|job|title|position|kind of (?:work|job|role))s?\b/i;
 /** Whether what a job pays reaches clearly above the most they plan to ask for. Two currencies are never compared. */
 export function aboveGoal(pay, { target_range: goal, currency } = readProfile().compensation ?? {}, home = null) {
+  if (OTHER_WORK.test(pay ?? '')) return false;
   const [wanted, found] = [theirPay(goal, currency), readPay(pay, { home })];
   return Boolean(wanted && found?.low && found.currency === wanted.currency && found.high >= wanted.high * CLEARLY);
 }

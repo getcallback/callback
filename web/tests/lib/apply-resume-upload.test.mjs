@@ -32,6 +32,9 @@ const cover = { id: "cover", type: "file", label: "Cover letter", required: fals
 /** A page that asks its server for nothing. */
 const quiet = { on() { return this; }, off() { return this; } };
 
+/** Its fields are where they were, and say what they should when they are read back: only the reading has something to compare them with. */
+const read = { evaluateAll: async (_fn, asked) => (asked ? { mismatches: [], requiredEmpty: [], flagged: false } : ["resume", "cover", "other"]) };
+
 async function withSession(frame, page, fn) {
   const id = `fixture-${crypto.randomUUID()}`;
   globalThis.__coApplySessions.set(id, { id, frame, page });
@@ -47,14 +50,15 @@ for (const exactFails of [false, true]) {
     const uploads = [];
     const frame = {
       url: () => "about:blank",
+      evaluate: async () => 0,
       locator: (selector) => ({
         count: async () => 0,
+        ...read,
         first: () => ({ setInputFiles: async (file) => {
           if (exactFails && selector === '[data-co-field="resume"]') throw new Error("tagged input replaced");
           uploads.push({ selector, file });
         } }),
       }),
-      evaluate: async () => ({ mismatches: [], requiredEmpty: [], flagged: false }),
     };
     const page = { ...quiet, frames: () => [frame] };
     const result = await withSession(frame, page, (id) => fillSession(id, {}, [cover, resume], "/fixture/cv.pdf"));
@@ -72,8 +76,8 @@ test("the letter goes to the field for the letter, and the CV to its own", async
   const uploads = {};
   const frame = {
     url: () => "about:blank",
-    locator: (selector) => ({ count: async () => 0, first: () => ({ setInputFiles: async ({ name, buffer }) => { uploads[selector.match(/"(.+)"/)[1]] = [name, String(buffer)]; } }) }),
-    evaluate: async () => ({ mismatches: [], requiredEmpty: [], flagged: false }),
+    evaluate: async () => 0,
+    locator: (selector) => ({ count: async () => 0, ...read, first: () => ({ setInputFiles: async ({ name, buffer }) => { uploads[selector.match(/"(.+)"/)[1]] = [name, String(buffer)]; } }) }),
   };
   const fields = [cover, resume, { id: "other", type: "file", label: "Letter of recommendation" }];
   await withSession(frame, { ...quiet, frames: () => [frame] }, (id) => fillSession(id, {}, fields, cv, "Jane-CV.pdf", { path: letter, name: "Jane-Letter-Acme.pdf" }));
@@ -92,11 +96,12 @@ test("CV upload carries the display name and leaves the file on disk as it was",
   const uploads = [];
   const frame = {
     url: () => "about:blank",
+    evaluate: async () => 0,
     locator: (selector) => ({
       count: async () => 0,
+      ...read,
       first: () => ({ setInputFiles: async (file) => { uploads.push({ selector, file }); } }),
     }),
-    evaluate: async () => ({ mismatches: [], requiredEmpty: [], flagged: false }),
   };
   const page = { ...quiet, frames: () => [frame] };
   const result = await withSession(frame, page, (id) => fillSession(id, {}, [resume], onDisk, "Jane-Doe-Data-Engineer-CV.pdf"));
@@ -114,11 +119,12 @@ test("CV upload without a display name still sends the path", async () => {
   const uploads = [];
   const frame = {
     url: () => "about:blank",
+    evaluate: async () => 0,
     locator: (selector) => ({
       count: async () => 0,
+      ...read,
       first: () => ({ setInputFiles: async (file) => { uploads.push(file); } }),
     }),
-    evaluate: async () => ({ mismatches: [], requiredEmpty: [], flagged: false }),
   };
   const page = { ...quiet, frames: () => [frame] };
   await withSession(frame, page, (id) => fillSession(id, {}, [resume], "/fixture/cv.pdf"));

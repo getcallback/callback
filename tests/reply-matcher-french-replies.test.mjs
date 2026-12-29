@@ -111,3 +111,23 @@ test('an assessment that may come later is a receipt, not a Need Action', () => 
   assert.equal(type('Votre candidature', 'Nous avons bien reçu votre candidature. Si votre profil correspond à nos besoins, nous vous inviterons à réaliser un test technique.'), 'Auto-confirmation');
   assert.equal(type('Votre candidature', 'Nous avons bien reçu votre candidature. Merci de compléter le questionnaire en ligne.'), 'Need Action');
 });
+
+test('a plain receipt is one in other languages too, and next to a no or an invitation nothing is said', () => {
+  for (const body of [
+    'Vielen Dank für Ihre Bewerbung. Wir haben Ihre Bewerbung erhalten und melden uns in Kürze.',
+    'Hiermit bestätigen wir den Eingang Ihrer Bewerbung als Data Engineer.',
+    'Bedankt! We hebben je sollicitatie goed ontvangen.',
+    'Hemos recibido tu candidatura y la revisaremos pronto.',
+    'Recebemos a sua candidatura. Obrigado!',
+    'Abbiamo ricevuto la tua candidatura.',
+    'この度はご応募いただき、誠にありがとうございます。応募を受け付けました。書類選考の結果は後日ご連絡いたします。',
+    '지원해 주셔서 감사합니다. 지원서가 정상적으로 접수되었습니다.',
+  ]) assert.equal(type('', body), 'Auto-confirmation', body);
+  for (const body of [
+    'Wir haben Ihre Bewerbung erhalten. Leider müssen wir Ihnen heute absagen.',
+    'Wir haben Ihre Bewerbung erhalten und möchten Sie gern zu einem Gespräch einladen.',
+    '応募を受け付けました。つきましては面接の日程をご相談させてください。',
+    '応募書類を拝受しました。慎重に検討した結果、今回は見送りとさせていただきます。',
+    'Hemos recibido tu candidatura. Lamentamos decirte que seguimos con otros candidatos.',
+  ]) assert.notEqual(type('', body), 'Auto-confirmation', body);
+});

@@ -1,4 +1,4 @@
-import { answerApply, ApplyProblem, fillApply, leaveApply, leaveSent, nextApply, openApply, readApply, showApply } from "@/lib/apply/run";
+import { answerApply, ApplyProblem, fillApply, leaveApply, leaveSent, nextApply, openApply, readApply, renewApply, showApply } from "@/lib/apply/run";
 import { readJsonObject } from "@/lib/json-body";
 
 export const runtime = "nodejs";
@@ -8,7 +8,9 @@ type Params = { params: Promise<{ n: string }> };
 
 /** Where filling in the form for one application stands. */
 export async function GET(_req: Request, { params }: Params) {
-  return Response.json({ state: readApply((await params).n) });
+  const { n } = await params;
+  await renewApply(n);
+  return Response.json({ state: readApply(n) });
 }
 
 /** Open the form, save an answer, fill it in, page after page, or show it, and say that it is sent or that the page went away. There is no way to submit it from here. */
@@ -19,7 +21,7 @@ export async function POST(req: Request, { params }: Params) {
   try {
     if (body.do === "open") openApply(n);
     else if (body.do === "answer" && typeof body.id === "string" && typeof body.value === "string") await answerApply(n, body.id, body.value);
-    else if (body.do === "fill") fillApply(n);
+    else if (body.do === "fill") await fillApply(n);
     else if (body.do === "next") nextApply(n);
     else if (body.do === "show") await showApply(n);
     else if (body.do === "sent") leaveSent(n);

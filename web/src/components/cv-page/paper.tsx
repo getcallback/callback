@@ -9,7 +9,7 @@ import { cn } from "@/lib/cn";
 import { say } from "@/lib/keep-focus";
 import { fits as hasRoom } from "@/lib/room";
 import { VARIABLES, styleOf, tighter } from "@/lib/cv-page/design.mjs";
-import { addAfter, addBullet, addTo, around, cutAcross, format, getAt, has, isBullet, joinWithPrevious, lineNear, linkable, moveItem, moveTogether, moveWords, nthOf, pastedLines, placeOf, putIn, putLines, removeItem, removeTogether, runsAt, setRuns, sizeOf, splitBullet, textAt, together } from "@/lib/cv-page/edits.mjs";
+import { addAfter, addBullet, addTo, around, cutAcross, format, getAt, has, isBullet, joinWithPrevious, lineNear, linkable, moveItem, moveTogether, moveWords, nthOf, pastedLines, placeOf, putIn, putLines, removeItem, removeTogether, runsAt, setRuns, sizeOf, splitBullet, textAt, together, withPlaces } from "@/lib/cv-page/edits.mjs";
 import { offPage, putBack, type Off } from "@/lib/cv-page/left-out.mjs";
 import { SHEETS, cut, lineHtml, onPage, orderOf, paperHtml, plain, runsOf, usualName } from "@/lib/cv-page/paper.mjs";
 import { between, onOneRow, paint, shortPlace, spread } from "@/lib/cv-page/one-row.mjs";
@@ -25,7 +25,7 @@ type Zoom = "fit" | number;
 /** What changed the CV last: "undo" puts the caret back at the change, the rest leave it alone. */
 export type ChangedBy = "typing" | "undo" | "saved" | "other";
 type Box = { top: number; left: number; width: number; height: number };
-type Fit = { /** In percent of one page: 140 is a second page that is 40% full. */ fill: number; /** Where the second page starts. */ second: number | null; over: number; /** Lines on the second page. */ past: number; /** Lines that still fit on the first. */ room: number; /** The row with their contact details is printed in less than 7 points. */ tiny: boolean; end: number; height: number; long: (Box & { lines: number })[]; shown: Box | null };
+type Fit = { /** In percent of one page: 140 is a second page that is 40% full. */ fill: number; /** Where the second page starts. */ second: number | null; over: number; /** Lines on the second page. */ past: number; /** Lines that still fit on the first. */ room: number; /** The row with their contact details is printed in less than 7 points. */ tiny: boolean; /** The links that this row has no room for. */ noRoom: string[]; end: number; height: number; long: (Box & { lines: number })[]; shown: Box | null };
 
 // The paper is white in both themes, as it prints, so its two tints are fixed here and not theme tokens.
 const EDITING = `
@@ -38,6 +38,8 @@ body { position: relative; width: var(--sheet); padding: var(--page-margin); ove
 [data-path]:focus { background: rgb(15 95 71 / 0.12); box-shadow: -3px 0 0 #0f5f47, 3px 0 0 rgb(15 95 71 / 0.12); }
 [data-path]:empty::before { content: attr(data-hint); font-weight: 400; color: #5e5e62; }
 .award-item:not(:hover):not(:focus-within) .award-org:empty::before { content: ""; }
+[data-item]:not(:focus-within) [data-add]:empty, [data-bare] [data-add]:empty { position: absolute; opacity: 0; pointer-events: none; }
+@media print { [data-path]:empty::before { content: none; } [data-add]:empty { display: none; } }
 [data-fact] { cursor: default; }
 [data-to] { cursor: pointer; }
 [data-fact]:focus-visible { outline: 2px solid #0f5f47; outline-offset: 1px; }
@@ -89,6 +91,8 @@ function turnOf(page: Element, end: number) {
   return at < 0 ? null : blocks[at].getBoundingClientRect().top - 3;
 }
 
+/** What `onOneRow` can cut short or take from view. */
+const CUT = "[data-short], .place, .school, .edu-org";
 const TEXTS = "h1, .header-title, .contact-row, .section-title, .summary-text, .competencies-grid, .job-heading, .job-period, .job-context, .project-title, .project-badge, .project-desc, .project-tech, .edu-title, .edu-year, .edu-desc, .award-title, .award-meta, .skill-item, .cv-consent, li, .section:has(> .cert-item)";
 let cuts: boolean | null = null;
 /** WebKit, which draws the window on a Mac, cuts each row down to a whole px: more than a line over a page. Chromium, which prints, cuts the size of the type to a hundredth of one, and a row can break elsewhere for it. So here each block gets the size that prints and the height that its rows lack. */
@@ -103,7 +107,7 @@ function asPrinter(page: HTMLElement) {
   if (!cuts) return;
   const blocks = [...page.querySelectorAll<HTMLElement>(TEXTS)];
   const own = (el: Element) => el.matches("h1, .contact-row, .section"); // the first two have the size that `onOneRow` found, and the last holds other blocks
-  for (const el of blocks) { el.style.paddingBlockEnd = ""; if (!own(el)) el.style.fontSize = ""; }
+  for (const el of blocks) { el.style.paddingBlockEnd = ""; if (!own(el) && !el.matches(".job-heading, .edu-title")) el.style.fontSize = ""; } // `onOneRow` has just set these two
   const styles = blocks.map((el) => { const { fontSize, lineHeight } = getComputedStyle(el); return [Number.parseFloat(fontSize), Number.parseFloat(lineHeight)]; });
   blocks.forEach((el, n) => { if (!own(el)) el.style.fontSize = `${Math.floor(styles[n][0] * 100) / 100}px`; });
   const lacks = blocks.map((el, n) => {
@@ -207,6 +211,7 @@ export function Paper({ cv, main, pages, by, css, larger, smaller, pick, checks,
   const measure = useCallback(() => {
     const page = doc?.querySelector<HTMLElement>(".page");
     if (!doc || !page) return 0;
+    doc.documentElement.toggleAttribute("data-bare", true);
     const design = drawn.current?.design;
     // The look the PDF gets, chosen as `buildCv` in agent/cv.mjs does.
     const { style } = doc.documentElement;
@@ -229,7 +234,8 @@ export function Paper({ cv, main, pages, by, css, larger, smaller, pick, checks,
       const extra = rows.slice(limit);
       return [{ lines: rows.length, top: extra[0].top, left: extra[0].left, width: Math.max(...extra.map((row) => row.right)) - extra[0].left, height: extra.at(-1)!.bottom - extra[0].top }];
     });
-    const lay = () => { doc.querySelector<HTMLElement>(".header-title")?.style.removeProperty("font-size"); onOneRow(doc); asPrinter(page); }; // the row is measured beside a headline of its own size
+    let noRoom: string[] = [];
+    const lay = () => { doc.querySelector<HTMLElement>(".header-title")?.style.removeProperty("font-size"); noRoom = onOneRow(doc) ?? []; asPrinter(page); }; // the row is measured beside a headline of its own size
     lay();
     if (small && tooLong()) { wear(Object.entries(small)); lay(); }
     if (bigger && used(textLines(page)) < bigger.under) {
@@ -248,8 +254,9 @@ export function Paper({ cv, main, pages, by, css, larger, smaller, pick, checks,
     const target = shown && (doc.querySelector(`[data-path="${shown}"]`) ?? doc.querySelector(`[data-item="${shown}"]`));
     setFit({
       fill, over, long: longLines(), end, second: turnOf(page, margin + onePage), height: Math.max(sheet.height, last + margin),
-      past: lines.filter((line) => line.bottom > margin + onePage + 0.5).length, room, tiny: Number.parseFloat(getComputedStyle(doc.querySelector(".contact-row") ?? doc.body).fontSize) < 9.3, shown: target ? boxOf(target) : null,
+      past: lines.filter((line) => line.bottom > margin + onePage + 0.5).length, room, tiny: Number.parseFloat(getComputedStyle(doc.querySelector(".contact-row") ?? doc.body).fontSize) < 9.3, noRoom, shown: target ? boxOf(target) : null,
     });
+    doc.documentElement.toggleAttribute("data-bare", false);
     return over;
   }, [doc, sheet, larger, smaller, shown, pages]);
 
@@ -265,7 +272,8 @@ export function Paper({ cv, main, pages, by, css, larger, smaller, pick, checks,
     const root = doc.documentElement;
     for (const name of VARIABLES) root.style.removeProperty(name);
     root.dataset.marks = JSON.stringify(next.marks ?? {});
-    doc.body.innerHTML = paperHtml(next);
+    const placed = withPlaces(next);
+    doc.body.innerHTML = paperHtml(placed);
     drawn.current = next;
     drawnIn.current = doc;
     paint(doc);
@@ -277,6 +285,7 @@ export function Paper({ cv, main, pages, by, css, larger, smaller, pick, checks,
       el.setAttribute("aria-label", nameOf(path, next));
       if (small) el.inputMode = "none";
       el.dataset.hint = hintOf(path);
+      el.toggleAttribute("data-add", getAt(next, path) !== getAt(placed, path)); // it shows while they are in its entry, and is in no measure of the page
     }
     for (const el of doc.querySelectorAll<HTMLElement>("[data-fact]")) {
       el.tabIndex = 0;
@@ -611,10 +620,9 @@ export function Paper({ cv, main, pages, by, css, larger, smaller, pick, checks,
     const [one] = parts;
     return parts.length > 1 ? cutAcross(now(), parts, writes) : one ? { cv: putIn(now(), one.path, one.start, one.end, []), path: one.path, offset: one.start } : null;
   };
-  const cutPicked = (put: Run[] = []) => {
-    const left = withoutPicked(put.length > 0);
+  const cutPicked = (put: Run[] = [], writes = put.length > 0) => {
+    const left = withoutPicked(writes);
     if (!left) return;
-    if (left.path === null) { say("Removed. Only Your work can fill that section."); return commit(left.cv); }
     const at = left.offset + put.reduce((sum, { text }) => sum + text.length, 0);
     commit(put.length ? putIn(left.cv, left.path, left.offset, left.offset, put) : left.cv, left.path, at, at, put.length ? left.path : null); // what they go on typing there is one step to undo with it
   };
@@ -659,7 +667,7 @@ export function Paper({ cv, main, pages, by, css, larger, smaller, pick, checks,
     if (wide()) {
       const parts = pickedIn(doc!);
       const back = event.key === "ArrowLeft" || event.key === "ArrowUp";
-      if (event.key === "Process" || event.keyCode === 229) return cutPicked(); // a keyboard that writes words from several keys starts on an empty place
+      if (event.key === "Process" || event.keyCode === 229) return cutPicked([], true); // a keyboard that writes words from several keys starts on an empty place
       if (event.key === "Escape" || (event.key.startsWith("Arrow") && !event.shiftKey && !command)) { done(); const { path, start, end } = parts.at(back ? 0 : -1)!; wide()!.removeAttribute("contenteditable"); select(lineAt(path)!, back ? start : end); }
       return;
     }
@@ -733,7 +741,6 @@ export function Paper({ cv, main, pages, by, css, larger, smaller, pick, checks,
     const left = withoutPicked(true);
     if (!pasted.length || !left) return;
     const { cv: rest, path, offset } = left;
-    if (path === null) return cutPicked(pasted[0]);
     // A cell of a table ends with a new line too: over a word they picked it is only another word.
     const whole = /\n\s*$/.test(data.getData("text/plain")) && (pasted.length > 1 || (!offset && !picked));
     if (!isBullet(path) || (pasted.length < 2 && !whole)) return cutPicked(pasted.flatMap((line, n) => (n ? [...wordsOf(" "), ...line] : line)));
@@ -813,7 +820,7 @@ export function Paper({ cv, main, pages, by, css, larger, smaller, pick, checks,
   const layAgain = () => {
     later.current = false;
     const el = doc!.activeElement as HTMLElement | null;
-    const caret = el?.dataset.short === undefined ? null : caretIn(el);
+    const caret = el?.matches(CUT) ? caretIn(el) : null;
     const fromEnd = caret && [length(el!) - caret.start, length(el!) - caret.end];
     measure();
     if (fromEnd) select(el!, ...fromEnd.map((left) => Math.max(0, length(el!) - left)) as [number, number]);
@@ -823,7 +830,7 @@ export function Paper({ cv, main, pages, by, css, larger, smaller, pick, checks,
     const el = event.target as HTMLElement;
     if (event.type === "click") { if (el.closest("a")) event.preventDefault(); return; }
     if (event.type === "focusin" && el !== wide()) { const next = el.dataset?.path ?? el.dataset?.item ?? null; if (next !== active) onLeave(); setActive(next); }
-    if (event.type.startsWith("focus") && el.dataset?.short !== undefined) { if (picking.current) later.current = true; else layAgain(); }
+    if (event.type.startsWith("focus") && el.matches?.(CUT)) { if (picking.current) later.current = true; else layAgain(); }
     const over = event.type === "mouseover" || event.type === "focusin";
     const fact = over ? el.closest<HTMLElement>("[data-fact]") : null;
     const next = fact && !el.closest("[data-path]") ? { text: fact.dataset.fact!, to: fact.dataset.to, box: boxOf(fact), stays: event.type === "focusin" } : null;
@@ -924,6 +931,7 @@ export function Paper({ cv, main, pages, by, css, larger, smaller, pick, checks,
         <p className="flex min-h-9 max-w-none flex-1 flex-wrap items-center gap-x-4 text-xs finger:min-h-11 @max-[19.5rem]/page:shrink-0 @max-[19.5rem]/page:flex-nowrap @max-[19.5rem]/page:*:whitespace-nowrap">
           <span className={cn("inline-flex items-center gap-2", fit?.over && !main ? "font-semibold text-problem" : "text-ink")}>{Boolean(fit?.over) && !main && <TriangleAlert aria-hidden className="size-4" />}{fits}</span>
           {left}
+          {fit && fit.noRoom.length > 0 && <span className="text-careful">No room for {fit.noRoom.join(" and ")} beside your contact details. Shorten one and it comes back</span>}
           {fit?.tiny && <span className="text-careful">Your contact details are very small. Shorten one, or take one out</span>}
           {checks.length > 0 && <button type="button" onClick={() => toCheck()} className="link min-h-6 finger:min-h-11">{checks.length === 1 ? "1 claim to check" : `${checks.length} claims to check`}</button>}
           {fit && fit.long.length > 0 && <span className="text-careful">{fit.long.length === 1 ? "1 line is" : `${fit.long.length} lines are`} too long</span>}

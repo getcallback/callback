@@ -4,11 +4,13 @@
  */
 import { extractSkills } from '../engine/skill-extract.mjs';
 import { inDigits, moneyIn } from '../web/src/lib/money.mjs';
+import { longDate } from '../web/src/lib/you/start.mjs';
 import { changeCheck, givesChanges } from './figures.mjs';
 import { fullWords } from './full-words.mjs';
 import { yearsOn } from './grow.mjs';
-import { borrowedNumber, DAY, flat, foreignLines, historyLines, historyParts, inventedLink, inventedMotive, inventedNumber, knownNumbers, leakedPay, madeUpQuotes, MONTH, nameIn, newNames, numbers, overclaims, partsOf, plainNumber, plainPauses, problems, saysMore, saysTheyDid, sentences, sharedWords, speaksOfThem, standsIn, straight, toCheck, withoutGaps } from './grounding.mjs';
+import { borrowedNumber, DAY, flat, foreignLines, historyLines, historyParts, inventedLink, inventedMotive, inventedNumber, knownNumbers, leakedPay, madeUpQuotes, MONTH, nameIn, newNames, numbers, overclaims, partsOf, plainNumber, plainPauses, problems, saysMore, saysTheyDid, sentences, sharedWords, speaksOfThem, standsIn, start, straight, thingsIn, toCheck, withoutGaps } from './grounding.mjs';
 import { approvedCv, isBreak, yearsOfExperience } from './person.mjs';
+import { betterSpoken } from './spoken.mjs';
 
 /** Each degree with the ways to write it that claim it, and the ways a history may have it. "180 ms" and "MS Office" are none. */
 const DEGREES = [
@@ -44,21 +46,56 @@ const HOLDINGS = [
   { what: 'a certificate', named: true, ways: [new RegExp(`(?<!\\b${COMPUTER_PART} )\\bcertif|\\blicen[cs]ed\\b`, 'i')], sure: (_, said) => /certified/i.test(said),
     says: new RegExp(`\\b(?:am|was|been|as|became|got) (?:an? |now |also |fully )*(?:[\\p{L}\\d-]+ ){0,2}?certified\\b|^\\W*certified\\b|\\b(?:hold|holds|have|has|earned|passed|completed|got|received|my|with)\\b(?![^.;]{0,60}\\b${COMPUTER_PART}\\b)[^.;]{0,40}\\bcertificat(?:e|es|ion|ions)\\b`, 'iu') },
   { what: 'being the first or the only one', ways: [new RegExp(`\\b(?:first|only|sole|founding)\\b[^.;]{0,30}\\b${ONE_OF_THEM}\\b|\\bfounding\\b`, 'i')], says: new RegExp(`\\b(?:am|was|been|became|as) (?:the|their|its) (?:very )?(?:first|only|sole) (?:[\\p{L}-]+ ){0,2}?${ONE_OF_THEM}\\b`, 'iu') },
-  // Beside what they studied, not beside every line: a software engineer can have a degree in physics. "Informatics" is computer science.
-  { from: 'studied', says: /\b(?:comput\w+|software|informati\w+) (?:\w+ )?degree\b|\bdegree in (?:comput|software|informati)/i, ways: [/\bcomput(?:er|ing)\b|\bcse?\b|\binformati[ck]|\binformation tech|\bsoftware eng/i] },
-  { from: 'studied', says: /\b(?:(mathematics|statistics|physics|economics|design) degree|degree in (mathematics|statistics|physics|economics|design))\b/i },
   { says: /\bI\b(?:(?!\byour\b)[^.;]){0,80}\b(published|founded|co-?founded|internships?|patents?|books?|conferences?|budgets?|startup)\b/i }, // what a history would say, had it happened
 ];
 /** "Work with two PhD researchers" and "I do not have a master's degree" give them neither. */
 const isTheirs = (line, ways) => ways.some((way) => { const at = line.match(way); return at && !DENIED.test(line.slice(0, at.index)) && !new RegExp(`^['’]?s?\\s+${SOMEBODY}\\b`, 'i').test(line.slice(at.index + at[0].length)); });
 function holdings(part, known) {
-  return HOLDINGS.map(({ what, says, named, sure = () => false, ways, from = 'lines' }) => {
+  return HOLDINGS.map(({ what, says, named, sure = () => false, ways }) => {
     const said = part.match(says);
     if (!said || DENIED.test(part.slice(0, said.index + said[0].length)) || new RegExp(`\\b(?!(?<=\\b(?:my|our) )team)${SOMEBODY}\\s+$`, 'i').test(part.slice(0, said.index))) return false;
-    const has = known[from].filter((line) => isTheirs(line, ways ?? [new RegExp(`\\b${said.slice(1).find(Boolean).replace(/(?:ed|ships?|s)$/i, '')}(?:ed|er|ing|s|ships?)?\\b`, 'i')]));
+    const has = known.lines.filter((line) => isTheirs(line, ways ?? [new RegExp(`\\b${said.slice(1).find(Boolean).replace(/(?:ed|ships?|s)$/i, '')}(?:ed|er|ing|s|ships?)?\\b`, 'i')]));
     if (!has.length) return known.foreign || !sure(known.lines.join('\n'), said[0]) || `it speaks of ${what}, and no line of their history does. Leave it out`;
     return named && saysMore(part, has.join('\n')) && !has.some((line) => sharedWords(part, line, [what, says.source]) || [...extractSkills(part)].some((tool) => extractSkills(line).has(tool)));
   });
+}
+
+/** What people study, each with its other names. A software engineer can have a degree in physics, so a subject is held to what they studied, and not to every line. */
+const SUBJECTS = [
+  /\bcomput(?:er|ers|ing)\b|\bcse?\b|\binformati[ckq]|\binformation (?:tech|sys)|\bsoftware/i, /\belectr|\belektr|\be[ce]e\b|\btelecom|\bnachrichtentech/i, /\bmechan|\bmaschinenbau|\bmechatron|\bautomo/i, /\bcivil\b|\bbauing/i, /\bchemi/i,
+  /\bphysi[ckq](?!al)/i, /\bmath|\bstatisti/i, /\becono|\bvolkswirt|\bvwl\b/i, /\bbusiness\b|\bbetriebswirt|\bbwl\b|\bcommerce\b|\bmanagement\b|\bfinance\b|\baccount|\bb\.?com\b|\b[mb]ba\b/i, /\bbio/i, /\bdesign/i, /\bphiloso/i,
+  /\blinguist|\bliterature\b/i, /\bpsycholog/i, /\bmedicine\b|\bnursing\b|\bpharma/i, /\blaw\b|\bjura\b/i, /\bdata science\b|\bmachine learning\b|\bartificial intelligence\b/i,
+];
+const subjectsIn = (text) => SUBJECTS.filter((one) => one.test(text));
+const A_DEGREE = String.raw`(?:degrees?|diploma|(?:bachelor|master)(?:'?s)?|[bm]\.?\s?(?:tech|sc|eng|com|ca)|[bm]\.\s?(?:ed|[aes])|b[as]|ma|mba|ph\.?\s?d|doctorate|graduate)(?![\w'’])`;
+const STUDIED = new RegExp(`\\b(?:${A_DEGREE}|graduat\\w+|studie[ds]|studying|university|college)`, 'i');
+/** "A degree in physics", "a physics degree", "I studied physics". */
+const IN_SUBJECT = new RegExp(`\\b${A_DEGREE} (?:degree )?(?:in|of) ((?:(?!(?:at|from|with|which|that|where|and I|but|to|for|on|in)\\b)[\\p{L}&-]+ ?){1,5})|\\b((?:[\\p{L}-]+ ){1,2})(?:degree|graduate)\\b(?! (?:in|of)\\b)|\\bI (?:have )?(?:studied|majored in) ((?:(?!(?:at|from|with|which|that|where|how|and I|but|to|for|on|in|the|an?)\\b)[\\p{L}&-]+ ?){1,4})`, 'iu');
+/** What a subject can have in its name beside itself. "I studied design systems" names none. */
+const WHOLE = /^(?:science|sciences|engineering|studies|technology|applied|administration|and|&)$/i;
+/** A subject they never studied: wrong for sure when it is said of a degree, and each of theirs is in a subject I know. */
+function otherSubject(part, { studied, lines, foreign }) {
+  const [, of, before, alone] = part.match(IN_SUBJECT) ?? [];
+  const said = (of ?? before ?? alone ?? '').trim();
+  const claimed = subjectsIn(said);
+  if (!claimed.length || DENIED.test(part) || /\b(?:institute|university|school|college|academy)\b/i.test(said) || (alone && !said.split(' ').every((word) => WHOLE.test(word) || subjectsIn(word).length))) return false;
+  const theirs = [...studied, ...lines.filter((line) => STUDIED.test(line))];
+  if (claimed.some((one) => theirs.some((line) => one.test(line)))) return false;
+  return foreign || Boolean(alone) || !studied.length || !studied.every((one) => subjectsIn(one).length) || 'it names a subject that they did not study. Use the one in their history';
+}
+const FINISHED = new RegExp(`\\b(?:(graduated|graduating|graduation|class of|(?:finished|completed|earned|received|got) (?:(?!I\\b)[\\p{L}.'’-]+ ){0,4}?(?:${A_DEGREE}|studies|university|college))|(?:my|an?|have|hold) (?:[\\p{L}.'’-]+ ){0,3}?${A_DEGREE})(?:(?!\\bI\\b|\\b(?:\\p{L}{2,}ed|then|before|after|since|went|took|began|was|had|been|led|ran|built|wrote|made|came|left|taught|gave|thesis|project)\\b)[^.;]){0,60}?\\b((?:19|20)\\d\\d)\\b`, 'iu');
+const yearsOf = (text) => [...text.matchAll(/\b((?:19|20)\d\d)(?:\s*[-–—/]\s*(\d\d)\b(?!\d))?/g)].flatMap(([, year, short]) => [Number(year), ...(short ? [Number(year.slice(0, 2) + short)] : [])]);
+/** Another year for their degree than the one in their history. */
+function otherYearOfStudy(part, { studied, lines, foreign }) {
+  const [, finished, year] = part.match(FINISHED) ?? [];
+  const named = DEGREES.filter(([, claimed]) => new RegExp(`\\b(?:${claimed})(?!\\w)`, 'i').test(part));
+  // A bachelor from 2019 does not make it right that the master is from 2019 too.
+  const isIt = (line) => !named.length || named.some(([, , ways]) => names(ways, line));
+  if (!year || lines.some((line) => STUDIED.test(line) && yearsOf(line).includes(Number(year)) && !(finished && new RegExp(`${year}\\s*[-–—]`).test(line)) && (isIt(line) || !DEGREES.some(([, , ways]) => names(ways, line))))) return false;
+  const kind = studied.filter(isIt);
+  const spans = (kind.length ? kind : studied).map((one) => ({ years: yearsOf(one), open: /\b(?:present|now|today|current|expected|ongoing|heute)\b/i.test(one) })).filter(({ years }) => years.length);
+  const fits = ({ years, open }) => { const [from, to] = [Math.min(...years), Math.max(...years)]; return (open && year >= from) || Number(year) === to || (!finished && year >= from && year <= to); };
+  return !spans.some(fits) && (foreign || !spans.length || `it gives ${year} for their studies, and their history gives ${spans.map(({ years }) => Math.max(...years)).join(' and ')}. Use that`);
 }
 
 const CALLS_THEM = String.raw`(?:(?<!\bappl\w+ )\bas|\bi am|\bi was|\bi ha(?:ve|d) been|\bi became|\bmy (?:job )?(?:title|role|position) (?:is|was)|\bpromoted to|\btitle of)(?: (?:an?|the|our|now|currently|also))*`;
@@ -282,7 +319,33 @@ function offerTalk(sentence, { said, typed, offer, asked }) {
   return !(open && would) && (!asked || open || would || /\blook forward\b/i.test(sentence) || 'it answers the offer for them. Only they say yes or no to it, so leave that out');
 }
 
-const BY_PART = [holdings, titleAbove, (part, known) => tooLong(part, known) || otherYears(part, known), otherTeam, notAlone, learnedAsKnown, borrowedName, borrowedFigure, usedTheirs, nothingWrong, movedTool, otherNotice];
+const MADE = /\b(?:architected|designed|built|rebuilt|wrote|rewrote|created|developed|made|migrated|moved|ran|owned|led|set up|automated|planned|redesigned)\b/i;
+const ALL_OF = /\b(?:architected (?:the |our |a )?|architecture (?:of|for|behind) (?:the |our |a )?|(?:the|our|an?|its) (?:whole|entire|complete|full) )(?:(?:whole|entire|complete|full) )?((?:[\p{L}\d-]+ ){0,2}?[\p{L}\d-]+)(?=\s*(?:$|[.,;:!?)]|(?:of|for|with|in|on|at|from|to|and|by|that|which|where|behind|myself|alone)\b))/iu;
+/** "The whole platform", where their line has a part of it: "the retry queue of the platform". A line that says they made just that thing gives all of it. */
+function wholeThing(part, { lines }) {
+  const [, thing] = (MADE.test(part) && !DENIED.test(part) && part.match(ALL_OF)) || [];
+  if (!thing || PEOPLE.test(thing) || !sharedWords(thing, thing)) return false;
+  const last = start(flat(thing).split(' ').at(-1));
+  return !lines.some((line) => /\b(?:whole|entire|complete|architect\w*|end[- ]to[- ]end|from scratch)\b/i.test(line) ? sharedWords(thing, line) > 0
+    : line.split(/[.;]\s+|,\s+(?:and )?/).some((one) => new RegExp(`${MADE.source}(?: (?!of\\b|for\\b|in\\b|on\\b|to\\b|with\\b|from\\b)[\\p{L}\\d'’*-]+){0,4}? \\**${last}`, 'iu').test(flat(one))));
+}
+const OFTEN = [/\b(?:every (?:single )?(?:day|night|morning|evening)|daily|nightly|each day)\b/i, /\b(?:every (?:single )?week|weekly|each week|every weekend)\b/i, /\b(?:every (?:single )?month|monthly|each month)\b/i, /\b(?:around the clock|24\/7|day and night|at all hours)\b/i];
+const ON_CALL = /\bon[- ]call\b|\bpager\b|\brota\b/i;
+/** "On call every week for four years", where their line says one week in six, or since last June. */
+function moreOften(part, { lines }) {
+  const near = ON_CALL.test(part) ? lines.filter((line) => ON_CALL.test(line)) : [];
+  if (!near.length) return false;
+  if (OFTEN.some((often) => often.test(part) && !near.some((line) => often.test(line)))) return true;
+  const year = (text) => Number(text.match(SINCE)?.[1] ?? 0);
+  const [first, years] = [Math.min(...near.map(year)), Number(inYears(part).match(new RegExp(`\\bfor (?:[a-z]+ ){0,3}${YEARS}`, 'i'))?.[1] ?? 0)];
+  return first > 0 && ((year(part) > 0 && year(part) < first) || (years > 0 && new Date().getFullYear() - years < first - 1));
+}
+const SINCE = /\bsince (?:\p{L}+\.? )?((?:19|20)\d\d)\b/iu;
+/** Where they come from, or have family. A place they want to work in, or that the post names, says nothing of that. */
+const ROOTS = /\b(?:grew up|was born|were born|raised|born and raised|childhood|(?:my|have|has) (?:\p{L}+ )?(?:family|parents|wife|husband|partner|relatives|roots)|my home ?town|native of|used to live|lived)\b[^.;]{0,30}?\b(?:in|from|is|near) (\p{Lu}[\p{L}-]+)/iu;
+const cameFrom = (part, { own }) => { const [, place] = part.match(ROOTS) ?? []; return Boolean(place) && /^\p{Lu}/u.test(place) && !historyLines(own).some((line) => nameIn(place).test(line) && /\b(?:grew up|born|raised|childhood|family|parents|wife|husband|partner|relatives|roots|home ?town|native|lived?|living|based|address|location|moved from|from)\b/i.test(line)); };
+
+const BY_PART = [holdings, otherSubject, otherYearOfStudy, titleAbove, (part, known) => tooLong(part, known) || otherYears(part, known), otherTeam, notAlone, learnedAsKnown, borrowedName, borrowedFigure, usedTheirs, nothingWrong, movedTool, otherNotice, wholeThing, moreOften, cameFrom];
 /** "The role asks for a team lead, which I was for years" says it of them too. */
 const ASKED = /^\W*(?:you|your (?:post|team)|the (?:post|role|job|position)) (?:\p{L}+ )?(?:asks?|asked|wants?|needs?|looks?|calls?|mentions?|names?|says|lists?|describes?)(?: for)? (.{3,150}?),? (?:(?:which|and that)(?: is (?:what|who))?|and|as) I (?:am|was|hold|have|did)(?: done| been| one)?(?=\W*$|,| (?:for|at|since)\b)/iu;
 /**
@@ -299,7 +362,7 @@ function claimed(text, { own, said = own, given = null, company = '', to = '', t
   return sentences(text).flatMap((sentence, i, all) => {
     const mine = fullWords(asMine(sentence));
     const [, want] = (given !== null && mine.match(ASKED)) || [];
-    return [...(given === null || speaksOfThem(mine) ? partsOf(mine) : []).flatMap(byPart), ...[businessResult, manyMore, movedFigure, otherChange, shortQuote].map((check) => check(mine, known, all[i - 1] ?? '')), given !== null && offerTalk(mine, known), Boolean(want) && byPart(`I had been ${want}`).length > 0]
+    return [...(given === null || speaksOfThem(mine) ? partsOf(mine) : []).flatMap(byPart), ...[businessResult, manyMore, movedFigure, otherChange, shortQuote].map((check) => check(mine, known, all[i - 1] ?? '')), betterSpoken(mine, lines), given !== null && offerTalk(mine, known), Boolean(want) && byPart(`I had been ${want}`).length > 0]
       .filter(Boolean).map((why) => ({ why: why !== true && why, claim: plainPauses(sentence).replace(/[.!?]+$/, '').trim() }));
   });
 }
@@ -314,6 +377,16 @@ const payInOtherWords = (text, secret, typed) => (secret.length && !THEIR_PAY.te
 const MARKS = /\*\*[^\s*][^*\n]*\*\*|^#{1,6} \S.*|```|<\/(?:p|div|span|b|i|u|a|em|strong|ul|ol|li|h\d)>|<br ?\/?>|&(?:nbsp|amp|lt|gt|quot|#\d+);|\[[^\]\n]+\]\(https?:[^)\s]*\)|\\n\\n/im;
 const inMarks = (text, typed) => { const [mark] = String(text).match(MARKS) ?? []; return mark && !typed.includes(mark) && `it has marks that the reader sees as they stand, such as "${mark}". Write plain text without any.`; };
 
+/** "{number}", "<company>" and "___" are left to fill in. `rows{i}` and `Promise<string>` are code. */
+const LEFT_OPEN = /(?<![\p{L}\p{N}_)\]$])(?:\{\{?\s*\p{L}[^{}\n:;=]{0,40}\}\}?|<\p{L}[\p{L}\p{N} _-]{0,40}>)|_{3,}|\b(?:TBD|X{3,})\b/u;
+/** What a writer says to whoever asked, and no employer should read: "Here is the letter:". */
+const TO_THE_ASKER = /^\W*(?:(?:sure|certainly|of course|absolutely)[,!.]?\s*)?(?:(?:here (?:is|are)|here['’]s|below is) (?:the|your|a|an|my) (?:[\p{L}-]+ ){0,4}?(?:letter|message|email|e-mail|answers?|reply|draft|note|version|text)\b[^.\n]{0,60}:|(?:word count|words):? ?\d+|(?:let me know if|I can also) you(?:['’]d| would| want)?[^.\n]{0,40}\b(?:change|adjust|shorter|longer|version)[^\n]*)/imu;
+const notForThem = (text, known) => {
+  const [open] = String(text).match(LEFT_OPEN) ?? [];
+  const [aside] = String(text).match(TO_THE_ASKER) ?? [];
+  return problems(open && !known.includes(open) && `it leaves "${open}" to fill in, and nobody fills that in. Say it without that.`, aside && !known.includes(aside.trim()) && `"${aside.trim()}" is said to whoever asked for the text, and the employer would read it. Leave it out.`);
+};
+
 const unsaid = (text, known, why) => { const quotes = madeUpQuotes(text, known).map((quote) => `"${quote}"`).join(' and '); return quotes && `${quotes} stands in quotes, and ${why}`; };
 /**
  * What is wrong for sure in a text that goes out under their name, for whoever wrote it, or null. Beside what `claimed` takes: `figures`, where a number about them may come from,
@@ -323,7 +396,7 @@ export function untrue(text, about) {
   const { own, said = own, figures = said, given, links = figures, typed = '', secret = [], root } = about;
   const words = withoutTimes(withoutGaps(text), root);
   return problems(
-    given !== null && inMarks(text, typed), // a page such as their GitHub profile is made of them
+    given !== null && notForThem(text, `${typed}\n${own}`), given !== null && inMarks(text, typed), // a page such as their GitHub profile is made of them
     // Each paragraph on its own: "30 days" of notice under an answer about pay is no pay.
     String(text).split(/\n\s*\n/).map((part) => leakedPay(part, secret)).find(Boolean), payInOtherWords(text, secret, typed), inventedNumber({ 'the text': words }, given ?? figures), given !== null && borrowedNumber(words, figures), inventedLink(text, links), given !== null && inventedMotive(text, typed, own),
     unsaid(text, `${said}\n${given ?? ''}`, "nobody said it in what you were given. Say it without the quotes and as no one's words, or leave it out."),
@@ -331,12 +404,18 @@ export function untrue(text, about) {
   );
 }
 
+/** A day I counted, such as their last one, stands in figures: "2027-03-29". Its month in words is no name that nobody knows. */
+const daysInWords = (text) => text.replace(/(?<![\d-])(?:19|20)\d\d-\d\d-\d\d(?![\d-])/g, (day) => `${day}, ${longDate(day)}`);
+
 /** What only they can settle in a text about to go out under their name, to show beside it. In one they typed that is all of it, because nothing they type is refused. */
 export function toSettle(text, about, asMine = String) {
   const { own, said = own, given = null, company = '', to = '', root } = about;
   const credit = overclaims(plainPauses(text), own, asMine);
   const whole = claimed(text, about, asMine).map(({ claim }) => claim);
-  const found = new Set([...toCheck(asMine(text), said, given === null ? null : `${given}\n${company} ${to}`).filter((claim) => !byDates(claim, text, root) && !(/^\d/.test(claim) && whole.some((one) => inDigits(one).includes(claim.replace(/[.,]$/, ''))))), ...whole]);
+  // A tool that stands with a job was theirs to use for as long as that job lasted.
+  const parts = historyParts(own);
+  const withTool = (claim) => { const tools = thingsIn(claim); const n = Number(inYears(claim).match(new RegExp(YEARS, 'i'))?.[1] ?? Infinity); const jobs = (approvedCv(root)?.experience ?? []).filter((job) => !isBreak(job)); return tools.length > 0 && !newNames(claim, said).length && tools.every((tool) => lasted(jobs.filter((job) => job.company && [...parts.filter((one) => nameIn(job.company).test(one.split('\n')[0])), (job.bullets ?? []).join('\n')].some((one) => extractSkills(one).has(tool)))) >= n); };
+  const found = new Set([...toCheck(asMine(text), said, given === null ? null : `${daysInWords(given)}\n${company} ${to}`).filter((claim) => !byDates(claim, text, root) && !withTool(claim) && !(/^\d/.test(claim) && whole.some((one) => inDigits(one).includes(claim.replace(/[.,]$/, ''))))), ...whole]);
   return [...[...found].filter((claim) => !credit.some((one) => (one.claim ?? one) === claim)), ...credit];
 }
 

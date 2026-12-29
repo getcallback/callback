@@ -97,14 +97,14 @@ export function SidePanel({ n, cv, dirty, jobId, company, asks, told, leftOut, p
         <section className="pt-6">
           <h2 className="px-5 text-base font-semibold">What I left out</h2>
           <ul className="rows px-5">
-            {leftOut.map(({ what, why, extra }) => {
+            {leftOut.map(({ what, why, extra, link }) => {
               const state = standing(cv, what, extra);
               return (
                 <li key={what} className="text-sm">
                   <span className="font-medium">{what}</span>
                   <span className="block text-xs text-quiet">{why}</span>
                   {state === "on" ? <span className="flex min-h-8 items-center text-quiet">On the page</span>
-                    : <Button variant="ghost" size="sm" className="-ml-3 text-link" aria-label={`${state === "off" ? "Put it on the page" : "Ask for it back"}: ${what}`} onClick={() => { if (state === "detail" || !extra) return askFor(what); const put = putOnPage(cv, extra); onChange(put.cv, put.item); }}>{state === "off" ? "Put it on the page" : "Ask for it back"}</Button>}
+                    : !link && <Button variant="ghost" size="sm" className="-ml-3 text-link" aria-label={`${state === "off" ? "Put it on the page" : "Ask for it back"}: ${what}`} onClick={() => { if (state === "detail" || !extra) return askFor(what); const put = putOnPage(cv, extra); onChange(put.cv, put.item); }}>{state === "off" ? "Put it on the page" : "Ask for it back"}</Button>}
                 </li>
               );
             })}

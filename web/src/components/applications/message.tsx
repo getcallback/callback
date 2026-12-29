@@ -8,7 +8,7 @@ import { Field, Input, Select, Textarea } from "@/components/ui/field";
 import { Note } from "@/components/ui/note";
 import { sends } from "@/components/ui/press";
 import type { Application, Kit, Message, Person } from "@/lib/agent/types";
-import { addressFor, toWhom, unnamed } from "@/lib/applications.mjs";
+import { addressFor, leftUnsaid, toWhom, unnamed } from "@/lib/applications.mjs";
 import { mailLink } from "@/lib/mail-link.mjs";
 import { useCommand } from "@/lib/use-command";
 import { useDraft } from "@/lib/use-draft";
@@ -44,8 +44,9 @@ export function Send({ application, replies, message, people, main = true, name 
   const { text, change, flush } = saved;
   const gaps = [...new Set(text.match(/\[[^\]]+\]/g))];
   const [problem, setProblem] = useState<string | null>(null);
-  const email = addressFor(message, replies, people);
-  const other = !email && message.to ? addressFor({}, replies, people) : null;
+  const email = addressFor({ ...message, body: text }, replies, people);
+  const last = addressFor({}, replies, people);
+  const other = !email && last;
   const where = useId();
   const mail = message.channel === "Email" && mailLink({ to: email, subject: message.subject, body: text });
   const keys = useCommand(main && mail && { id: "open", title: "Open in my email", main: true, run: () => { location.href = mail; } });
@@ -59,11 +60,12 @@ export function Send({ application, replies, message, people, main = true, name 
   };
   return (
     <div className="rounded-2xl bg-page px-5 py-4 shadow-ring">
+      {message.left_out && <p className="mb-3 text-sm font-medium">{leftUnsaid(message.left_out)}</p>}
       <Written message={message}><Textarea aria-label="Your message" value={text} onChange={(e) => change(e.target.value)} onBlur={flush} className="field-sizing-content mt-3 min-h-24" /></Written>
       <Doubts claims={message.doubts?.filter((doubt) => text.includes(typeof doubt === "string" ? doubt : doubt.claim))} />
       <NotSaved of={saved} />
       {problem && <Note className="mt-4" kind="problem" title={problem} />}
-      {mail && <p id={where} className="mt-4 text-sm text-quiet [overflow-wrap:anywhere]">{email ? <>It goes to {email}{!message.to && ", who wrote to you last"}.</> : `I do not have ${message.to ? `the address of ${message.to}` : "their address"}, so you put it in yourself.${other ? ` ${unnamed(`${company} wrote to you from ${other}.`)}` : ""}`}</p>}
+      {mail && <p id={where} className="mt-4 text-sm text-quiet [overflow-wrap:anywhere]">{email ? <>It goes to {email}{!message.to && email === last && ", who wrote to you last"}.</> : `I do not have ${message.to ? `the address of ${message.to}` : "their address"}, so you put it in yourself.${other ? ` ${unnamed(`${company} wrote to you from ${other}.`)}` : ""}`}</p>}
       {message.cv && <p className="mt-4 text-sm font-medium">Attach your CV before you send it. <a href={`/api/applications/${n}/file?download`} className="link">Download it</a></p>}
       {message.found && <p className="mt-4 text-sm text-quiet">I found {message.to} on the web, and the two of you have never been in touch. If you know somebody better, change the name before you send it.</p>}
       <div className="mt-4 flex flex-wrap items-center gap-2">

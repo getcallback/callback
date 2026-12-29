@@ -64,6 +64,9 @@ function entryFor(employer, board, country) {
 
 const boardId = (url) => String(url ?? '').trim().toLowerCase().replace(/^https?:\/\/(?:www\.)?/, '').replace(/^(?:job-)?boards\.(?:eu\.)?greenhouse/, 'greenhouse').replace(/[/?#]+$/, '');
 
+/** The list does not say who hires testers or leads. Testers work where products are built, and a team of engineers has a lead everywhere. */
+const WORKS_WITH = { testing: ['backend', 'frontend', 'fullstack', 'mobile'], leading: ['backend', 'frontend', 'fullstack', 'mobile', 'platform', 'data', 'ai'] };
+
 /**
  * The boards to search for this person, best employer first, as entries for portals.yml.
  * `mine` is their own list: a company on it, on or off, by any of its names or boards, is not repeated.
@@ -86,7 +89,7 @@ export function bestEmployers({ country = 'India', remote = false, cities = [], 
       const place = (office && employer.india.some((city) => near.includes(city))) || (remote && away);
       // A job done from anywhere does not name India, so asking a board for India would miss it.
       const ask = office || !india ? country : undefined;
-      return { employer, ask, score: -2 * employer.tier + (tracks.some((track) => employer.tracks.includes(track)) ? 3 : 0) + (place ? 1 : 0) };
+      return { employer, ask, score: -2 * employer.tier + (tracks.flatMap((track) => WORKS_WITH[track] ?? [track]).some((track) => employer.tracks.includes(track)) ? 3 : 0) + (place ? 1 : 0) };
     })
     .filter((found) => found && ![found.employer.name, ...(found.employer.also ?? [])].some((name) => names.has(companyKey(name))) && !found.employer.boards.some((board) => boards.has(boardId(board.careers_url))))
     .sort((a, b) => b.score - a.score)

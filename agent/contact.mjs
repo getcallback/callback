@@ -6,11 +6,12 @@ import { isExperienceHeading } from '../engine/lib/cv-markdown.mjs';
 import { aliasSectionKey } from '../engine/lib/cv-section-aliases.mjs';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
 import { loadApplications } from './applications.mjs';
-import { buildCv, draftFiles, publishCv } from './cv.mjs';
+import { buildCv, draftFiles, publishCv, withLinks } from './cv.mjs';
 import { site, withDates } from './grow.mjs';
 import { loadKit, readJson, readText, saveKit } from './kits.mjs';
 import { approvedCv, pagesFor, readProfile } from './person.mjs';
 import { letterWithPermit, permitWords, placeFor } from './sponsor.mjs';
+import { sameButForm } from './untrue.mjs';
 import { reasonFor } from './work.mjs';
 import { spacedPhone } from '../web/src/lib/you/start.mjs';
 
@@ -64,6 +65,9 @@ export function withDetails(cv, approved, study, root) {
   return { ...cv, candidate: { ...kept, ...details, ...(details.location && { location: placeFor(details.location, study?.where, root) }), ...(permit && { permit }), ...cv.candidate.own }, experience, ...(education && { education }) };
 }
 
+/** The rest of it: what no print with newer details changes. */
+export const withoutDetails = (cv) => ({ ...cv, candidate: Object.fromEntries(Object.entries(cv.candidate ?? {}).filter(([field]) => !SHOWN.includes(field))), experience: cv.experience?.map(({ dates, location, ...job }) => job), education: cv.education?.map(({ year, ...one }) => one) });
+
 const detailsOf = ({ candidate, experience = [], education = [] }) => [...SHOWN.map((field) => candidate[field]), ...experience.flatMap(({ dates, location }) => [dates, location]), ...education.map(({ year }) => year)].map((one) => one || null);
 
 /** Every CV that still shows older details, and every letter whose words about their permit are no longer true. One already sent stays as the employer has it. `only`: the number of one application. `was`: the file as it was just before I read it. */
@@ -87,7 +91,7 @@ function outdated(root, only = null) {
     const now = cv && withDetails(cv, asWritten, evaluation, root);
     const is = now ? detailsOf(now) : [];
     const pairs = (cv ? detailsOf(cv) : []).map((was, i) => [was, is[i]]).filter((both) => new Set(both.map((one) => JSON.stringify(one))).size > 1);
-    const untrue = pairs.filter(([was, now]) => was && spacedPhone(String(was)) !== now).map((both) => { const [line, instead] = both.map((one) => one?.display ?? one?.url ?? one); return { line, instead }; });
+    const untrue = pairs.filter(([was, now]) => was && spacedPhone(String(was)) !== now).map((both) => { const [line, instead] = both.map((one) => one?.display ?? one?.url ?? one); return { line, instead }; }).filter(({ line, instead }) => !instead || !sameButForm(line, instead)); // the old page is still true then
     const old = pairs.length > 0;
     return !old && !letter ? [] : [{ n: entry.n, letter, ...(old && { files: { json: file(made.json), html: file(made.html), pdf: file(made.pdf) }, was, cv: now, untrue, name: `Your CV for ${entry.company}`, most: pagesFor(made) }) }];
   })];
@@ -110,12 +114,15 @@ export async function refreshCvs(step, root = getCallbackRoot(), only = null) {
     if (!files || failed.has(files.json)) continue;
     const draft = draftFiles(root);
     try {
-      const { wrong, needs } = await buildCv(cv, draft, most, '', files.html);
+      const { wrong, needs, links_out: links } = await buildCv(cv, draft, most, '', files.html);
       // Someone who edited this CV since I read it keeps their edit, and it is printed on the next turn.
       if (readFileSync(files.json, 'utf8') !== before) continue;
       if (wrong && n) saveKit(n, (kit) => ({ cv: { ...kit.cv, untrue } }), root);
       if (wrong) failed.set(files.json, needs ?? (/pages; the allowed maximum/.test(wrong) ? `${name} no longer fits with your new details. Open it, take a line out and save it.` : `${name} did not pass my checks with your new details. Open it, change a line and save it, and I say what is wrong.`));
-      else await publishCv(draft, files, { root, format: cv.page_format });
+      else {
+        await publishCv(draft, files, { root });
+        if (n) saveKit(n, (kit) => ({ cv: { ...kit.cv, left_out: withLinks(kit.cv.left_out, links) } }), root);
+      }
       done += wrong ? 0 : 1;
     } finally {
       draft.clear();

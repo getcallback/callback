@@ -73,6 +73,11 @@ compensation:
 location:
   country: "United States"
   city: "San Francisco"
+  # Optional, and only for forms that ask. Never on a CV, in a letter or in what Claude reads.
+  # Keep the quotes: without them a postcode such as "01067" loses its zero.
+  # street: "1 Example Street"
+  # postcode: "94105"
+  # state: "CA"
   visa_status: "No sponsorship needed"   # note
   # Countries/regions where you ALREADY hold work authorization (no sponsorship
   # needed there). Drives the work-authorization check of every job.

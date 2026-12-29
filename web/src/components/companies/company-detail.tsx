@@ -241,7 +241,7 @@ function Watch({ company, watched: loaded }: { company: string; watched: boolean
   if (board) {
     return (
       <Note title={`I found a job board with ${board.jobs} open ${board.jobs === 1 ? "job" : "jobs"}. Is it theirs?`} className="w-full" action={<Button size="sm" variant="secondary" disabled={busy} onClick={() => ask(true)}>{busy ? "Adding it" : "Yes, watch it"}</Button>}>
-        <a href={board.url} target="_blank" rel="noreferrer" className="break-all link">{board.url.replace(/^https:\/\//, "")}</a>
+        <a href={board.url} target="_blank" rel="noreferrer" className="[overflow-wrap:anywhere] link">{board.url.replace(/^https:\/\//, "")}</a>
       </Note>
     );
   }

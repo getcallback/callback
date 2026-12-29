@@ -9,7 +9,7 @@ import { awayIn, ClaudeLimitError } from '../../agent/claude.mjs';
 import { loadEmployers } from '../../agent/employers.mjs';
 import { keepEdit } from '../../agent/habits.mjs';
 import { saveKit } from '../../agent/kits.mjs';
-import { alertArgs, alertText, draftMessages, findMissingPeople, install, isDue, lastLook, launchdPlist, lookOutside, morning, online, renew, rootIn, runsNow, schedule, systemdUnits, throughQueue, uninstall, wentQuiet } from '../../agent/morning.mjs';
+import { alertArgs, alertText, draftMessages, findMissingPeople, install, isDue, isUntold, lastLook, launchdPlist, lookOutside, morning, online, renew, rootIn, runsNow, schedule, systemdUnits, throughQueue, uninstall, wentQuiet } from '../../agent/morning.mjs';
 import { jobId, savePost } from '../../agent/job-reads.mjs';
 import { NO_LINE } from '../../agent/online.mjs';
 import { isStarted, onePerCompanyFirst, prepareBest } from '../../agent/prepare-best.mjs';
@@ -473,6 +473,32 @@ test('a morning that was cut off goes on from when it began, so what it had read
   writeFileSync(path.join(root, 'data', 'work', 'morning.pid'), '1');
   utimesSync(path.join(root, 'data', 'work', 'morning.pid'), began, began);
   assert.equal(runsNow(root), undefined, 'a whole morning ended since');
+});
+
+test('an alert that was not sent before the computer went off is sent at the next start, once', async (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), 'morning-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  mkdirSync(path.join(root, 'data'));
+  const url = 'https://careers.newton.com/jobs/1';
+  const look = async () => {
+    savePost(jobId(url), 'Build a search box.', root);
+    appendFileSync(path.join(root, 'data', 'job-reads.jsonl'), `${JSON.stringify({ id: jobId(url), url, posted: localToday(), company: 'Newton', title: 'AI Engineer', at: new Date().toISOString(), state: 'read', score: 4.5, trust: { verdict: 'verified', reasons: [] }, read: { company: 'Newton', title: 'AI Engineer' } })}\n`);
+    return { looked: true };
+  };
+  const last = () => JSON.parse(readFileSync(path.join(root, 'data', 'morning.json'), 'utf8'));
+  const alerts = [];
+  const emptied = () => rmSync(path.join(root, 'data', 'work'), { recursive: true, force: true });
+  const how = { everyMs: 1, start: emptied, alert: async (text) => alerts.push(text), ask: async () => ({ habits: [], limits: [] }) };
+  let kept;
+  await morning(root, { ...how, look, alert: async () => { kept = readFileSync(path.join(root, 'data', 'morning.json')); } });
+  assert.equal(isUntold(last()), false, 'told, so nothing is left to tell');
+  writeFileSync(path.join(root, 'data', 'morning.json'), kept); // as it stood when the computer went off
+  assert.deepEqual([isUntold(last()), isUntold(last(), new Date(Date.now() + 86_400_000))], [true, false]);
+  await morning(root, { ...how, tellOnly: true, look: () => assert.fail('it does not look for jobs again') });
+  assert.deepEqual([alerts, isUntold(last()), last().good], [['One new job is worth your time: Newton.'], false, 1]);
+  writeFileSync(path.join(root, 'data', 'morning.json'), kept);
+  await morning(root, { ...how, look: async () => ({ looked: true }) });
+  assert.equal(alerts.length, 2, 'the next morning still tells it, when that is the next start');
 });
 
 test('a job I have read does not become new when I meet a second page for it', async (t) => {
