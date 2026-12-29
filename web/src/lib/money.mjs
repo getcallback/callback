@@ -156,7 +156,7 @@ const NEXT_IS_PERIOD = new RegExp(`^[\\s,;(\\[/–-]*(?:${FILLER}[\\s,/]*)*(?=${
 const BEFORE_IS_PERIOD = new RegExp(`(?:${PERIOD.source.replace(/\?<\w+>/g, "?:")})[\\s)\\]:]*(?:\\(?(?:${SIGN})\\)?)?[\\s:)–-]*$`, "i");
 const MONTHS = new RegExp(`(?<!${LETTER})(?:${PER[1][1]})(?!${LETTER})`, "i");
 
-const NETTO = /(?<![a-zà-öø-ɏ.])(?:nett?[oaei]?s?|in[- ]?hand|take[- ]?home|after tax|l[ií]quido)(?![a-zà-öø-ɏ])/i;
+const NETTO = /(?<![a-zà-öø-ɏ.])(?:nett?[oaei]?s?|in[- ]?hand|take[- ]?home|(?:after|post)[- ]?tax(?:es)?|l[ií]quido)(?![a-zà-öø-ɏ])/i;
 const LABELS = /** @type {[string, RegExp][]} */ ([
   ["other", /(?<![a-zà-öø-ɏ])(?:variable|bonus(?:es)?|incentives?|sign[- ]?(?:on|ing)|joining|relocation|equity|stock|esops?|options|rsus?|shares|grants?|budget|allowance|stipend|fees?|fund(?:s|ing|ed)?|rais(?:e|ed|ing)|seed|revenue|arr|turnover|spending|bills?|costs?(?![ -]to[ -](?:the[ -])?company)|sav(?:e|es|ed|ing)|valu(?:ation|ed)|insur(?:ance|ed)|cover(?:ed|age)?|gratuity|provident|pf|epf|pension|learning|training|wellness|gym|meals?|lunch|vouchers?|benefits|referral|commission|savings|transactions?|processed|prize|penalty|deposit|equipment|internet|phone|laptop|books?|conferences?|bond|liquidated|budgets?|spend)(?![a-zà-öø-ɏ])/i],
   ["fixed", /(?<![a-zà-öø-ɏ])(?:fixed|base|basic|grundgehalt|fix[eoa]?|fijo)(?![a-zà-öø-ɏ])/i],

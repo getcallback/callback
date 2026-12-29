@@ -43,6 +43,8 @@ const WAYS = [
   ["India", "between 30 and 37 lacs, for 4 to 6 years of experience", "INR 3000000 to 3700000"],
   ["India", "₹50,000 to ₹70,000, period not given", UNSURE],
   ["India", "₹2 lakh in hand per month", UNSURE],
+  ["India", "₹2 lakh per month post tax", UNSURE],
+  ["United States", "$9,000 a month after taxes", UNSURE],
   ["India", "₹45 LPA in Pune, ₹60 LPA in Bengaluru", UNSURE],
   // The euro
   ["Portugal", "€24,000 to €29,000 gross a year, in 14 payments", "EUR 24000 to 29000"],
