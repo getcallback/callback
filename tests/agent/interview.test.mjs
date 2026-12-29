@@ -477,6 +477,14 @@ test('a coding round gives a problem, reads the code, and remembers the techniqu
   assert.match(asked.system, /needs this technique: sliding window/);
 });
 
+test('an answer they mostly typed is not said to be spoken in the few seconds they spoke', async (t) => {
+  const root = rootWith(t);
+  const { id } = startPractice({ round: 'behaviour' }, root);
+  await change(id, () => ({ turns: [freshTurn({ question: 'q', tests: 't', follow_up: false })] }), root);
+  const kept = async (text, seconds) => { await saveAnswer(id, { text, seconds }, root); return loadSession(id, root).turns[0].seconds; };
+  assert.deepEqual([await kept('one two '.repeat(50), 4), await kept('one two '.repeat(50), 40), await kept('Yes.', null)], [null, 40, null]);
+});
+
 test('a new round opens in the language of their newest answer', async (t) => {
   const root = rootWith(t);
   for (const [day, language] of [['01', 'Python'], ['20', 'Java']]) {

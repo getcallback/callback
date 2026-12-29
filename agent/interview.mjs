@@ -368,8 +368,9 @@ export function startPractice({ round: picked, after = null, n = null, story = n
 /** `straight`: no stop after an answer, and all feedback at the end. A practice they have begun to answer stays as it is. */
 export const choosePace = (id, straight, root) => change(id, (s) => (s.turns.some((t) => t.answer !== null) ? {} : { straight }), root);
 
-/** `seconds` they spoke for, and `spent` on the question in all. `code` is { language, text }. */
-export function saveAnswer(id, { text: said, seconds = null, spent = null, code = null }, root) {
+/** `seconds` they spoke for, and `spent` on the question in all. `code` is { language, text }. Nobody says over 5 words a second: then most of it was typed, or said before they left the page, and the time says nothing. */
+export function saveAnswer(id, { text: said, seconds: spoke = null, spent = null, code = null }, root) {
+  const seconds = spoke && (said.match(/\S+/g)?.length ?? 0) <= spoke * 5 ? spoke : null;
   return change(id, (s) => ({ turns: s.turns.map((t, i) => (i === s.turns.length - 1 ? { ...t, answer: said, seconds, spent, code } : t)), next: null, ...(s.straight && { wants_next: true }), ...(code && { language: code.language }) }), root);
 }
 
