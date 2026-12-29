@@ -42,7 +42,7 @@
   --text-xl: 1.5rem;
   --text-xl--line-height: 1.25;
   --text-xl--letter-spacing: -0.022em;
-  --text-2xl: 1.75rem;
+  --text-2xl: min(1.75rem, 14vw); /* with very large letters "Companies" still fits on the narrowest phone */
   --text-2xl--line-height: 1.18;
   --text-2xl--letter-spacing: -0.024em;
   --text-3xl: 2.625rem;

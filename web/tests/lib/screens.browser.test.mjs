@@ -131,7 +131,8 @@ test("every screen works in light, in dark and on a phone", { skip: liveServerSk
       await page.goto(new URL(screen, url).href, { waitUntil: "load" });
       await page.locator("h1").first().waitFor({ state: "attached", timeout: 15_000 });
       await page.locator(".skeleton").first().waitFor({ state: "detached", timeout: 15_000 });
-      await page.evaluate(() => { document.documentElement.style.fontSize = "32px"; });
+      // The letters of Linux are wider than those of a Mac, and what is folded has to fit once it is opened.
+      await page.evaluate(() => { document.documentElement.style.fontSize = "32px"; document.body.style.fontFamily = "Helvetica, Arial, sans-serif"; document.querySelectorAll("main details").forEach((part) => { part.open = true; }); });
       for (const width of screen === "/" ? [390] : [390, 320]) { // on the narrowest phone the words beside a score on Today need more room than there is
         await page.setViewportSize({ width, height: 844 });
         const over = await tooWide(page);
