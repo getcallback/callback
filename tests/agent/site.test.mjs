@@ -1,28 +1,90 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import test from 'node:test';
-import vm from 'node:vm';
+import test, { after } from 'node:test';
+import { makeDemo } from '../../agent/demo.mjs';
+import { whatIsIt as appSays } from '../../agent/goto.mjs';
+import { historyLines, inventedNumber, ledNobody, unknownName } from '../../agent/grounding.mjs';
+import { kebab } from '../../engine/lib/output-names.mjs';
+import { newClaim, PLACES, whatIsIt, whyNot } from '../../site/rules.mjs';
+import { unsupportedInAppAts } from '../../web/src/lib/apply/unsupported-ats.mjs';
 import { LEAVES, LEAVES_NOTES } from '../../web/src/lib/leaves.mjs';
 
 const read = (name) => readFileSync(new URL(`../../${name}`, import.meta.url), 'utf8');
 const page = read('site/index.html');
 const text = (html) => html.replace(/<[^>]+>/g, '').replaceAll('’', "'").trim();
 
-test('the website says about each job what the demo says', () => {
-  const demo = read('agent/demo.mjs').replaceAll("\\'", "'");
-  const quoted = [...page.matchAll(/<blockquote>(.+?)<\/blockquote>/g), ...page.split('<dl>')[1].split('</dl>')[0].matchAll(/<dd>.+?“(.+?)”/g)].map(([, words]) => text(words));
-  assert.equal(quoted.length, 4);
-  for (const words of quoted) assert.ok(demo.includes(words), words);
-  const jobs = [...page.matchAll(/<p class="job">(.+?)<\/p>/g)].map(([, job]) => job);
-  for (const sign of ['€', '$', '₹']) assert.ok(jobs.some((job) => job.includes(sign)), `the examples are from more than one country: ${sign}`);
-  for (const job of jobs) {
-    const [, title, place] = job.match(/^(.+) at (.+)$/);
-    const [company, ...more] = place.split(', ');
-    const row = demo.split('\n').find((line) => line.includes(`['${company}', '${title}',`)) ?? '';
-    for (const words of [title, ...more]) assert.ok(row.includes(`'${words}'`), `${job}: ${words}`);
+const demo = mkdtempSync(path.join(tmpdir(), 'callback-site-'));
+after(() => rmSync(demo, { recursive: true, force: true }));
+await makeDemo(demo, { pdfs: false });
+const saved = (file) => readFileSync(path.join(demo, file), 'utf8');
+
+const sheet = [...page.split('<article class="sheet"')[1].split('</article>')[0].matchAll(/<li([^>]*)>(.+?)<\/li>/g)].map(([, where, line]) => ({ where, line: text(line) }));
+const buttons = (kind) => [...page.matchAll(new RegExp(`data-${kind}="([^"]+)"`, 'g'))].map(([, said]) => said);
+
+test('without a script the twenty-four posts stand as three wishes leave them, and each one that goes has its reason', () => {
+  const posts = [...page.split('<ul class="posts"')[1].split('</ul>')[0].matchAll(/<li([^>]*)>(.+)<\/li>/g)].map(([, given, row]) => ({
+    ...Object.fromEntries([...given.matchAll(/data-(\w+)="([^"]+)"/g)].map(([, key, value]) => [key, value])),
+    gone: /class="gone"/.test(given), why: row.match(/class="why">(.*?)</)[1],
+  }));
+  assert.equal(posts.length, 24);
+  const home = page.match(/name="home" value="([^"]+)" checked/)[1];
+  const { least, most, step, start, say } = PLACES[home];
+  assert.ok(page.includes(`>${say(start)}</output> <input id="least" type="range" name="least" min="${least}" max="${most}" step="${step}" value="${start}" aria-valuetext="${say(start)}">`));
+  for (const post of posts) assert.deepEqual([post.gone, post.why], [Boolean(post.why), whyNot(post, { home, remote: true, least: start }) ?? ''], JSON.stringify(post));
+  assert.ok(page.includes(`<b>${posts.filter(({ gone }) => !gone).length} of 24</b>`));
+  // Wherever somebody lives, there is something for them, and a post that states no pay never goes because of it.
+  for (const [place, { start: usual, most: all }] of Object.entries(PLACES)) {
+    const stay = (least) => posts.filter((post) => !whyNot(post, { home: place, remote: true, least }));
+    assert.ok(stay(usual).length >= 5, place);
+    assert.ok(stay(all).every(({ pay }) => !pay || pay >= all * PLACES[place].worth), place);
+    assert.equal(posts.filter((post) => !whyNot(post, { home: place, remote: false, least: 0 })).some((post) => post.place !== place), false, place);
   }
+});
+
+test('a line that somebody writes on the website is judged as the app judges it', () => {
+  const history = saved('cv.md');
+  const app = (line) => (inventedNumber({ line }, history) ? 'number' : unknownName([line], history) ? 'tool' : ledNobody([line], historyLines(history)) ? 'led' : undefined);
+  const more = [...read('site/page.js').split('const told = ')[1].split('];')[0].matchAll(/'([A-Z][^']+)'/g)].map(([, line]) => line);
+  const told = [...sheet.map(({ line }) => line), ...more];
+  assert.equal(more.length, 2);
+  for (const line of more) assert.ok(historyLines(history).some((hers) => hers.replaceAll('**', '').includes(line)), line);
+  const tried = [...buttons('line').map((line) => line.replaceAll('&amp;', '&')), 'Managed a team', 'Managed 6 engineers', 'Led the reranker project', 'Headed the search team', 'Built it in 2 weeks', 'Saved $2,000,000 a year', 'Used Go and Rust daily', 'Moved it to Kubernetes', 'Runs FastAPI on Docker', 'I made coffee'];
+  for (const line of tried) assert.equal(newClaim(line, told)?.kind, app(line), line);
+  assert.deepEqual(buttons('line').map((line) => newClaim(line, told)?.kind), ['number', 'tool', 'led', undefined]);
+  assert.equal(newClaim('Led a team of 6', told, ['led a team']), null, 'what they said is true stays');
+});
+
+test('both pages of the CV say only what the made-up engineer told, and each job finds its three proofs on its page', () => {
+  const history = saved('cv.md');
+  const plain = history.replaceAll('**', '');
+  for (const { line } of sheet) assert.equal(inventedNumber({ line }, history) || unknownName([line], history) || ledNobody([line], historyLines(history)), null, line);
+  // A line may be shorter than hers, and it may not have a word of its own.
+  for (const { line } of sheet) for (const word of line.replace(/, a tool with (?=640 stars)/, ' ').match(/[a-z]{4,}|\d[\d,.]*/gi)) assert.ok(plain.toLowerCase().includes(word.toLowerCase()), `${word}: ${line}`);
+  for (const job of ['search', 'papers']) {
+    const here = sheet.filter(({ where }) => where.includes(` data-${job}=`));
+    assert.deepEqual(here.flatMap(({ where }) => where.match(new RegExp(`data-${job}-ask="(\\d)"`))?.[1] ?? []).sort(), ['1', '2', '3'], job);
+    assert.ok(here.length < sheet.length, job);
+  }
+});
+
+test('the field on the website says what a thing is in the words of the app', () => {
+  const applications = [['3', 'Redthread Legal', 'applied'], ['7', 'Brindle', 'offer'], ['2', 'Oakline Health', 'interview'], ['1', 'Quillstack', 'evaluated']].map(([n, company, stage]) => ({ n, company, title: 'Engineer', stage, status: stage, url: '' }));
+  const others = ['https://github.com/tara-quill/ledgerlark', 'https://example.com/about', 'I built a small tool that checks quotes in answers', 'Hi, are you open to new roles?', 'Quillstack', 'hello world', 'Dear Tara,\n\nunfortunately we decided not to proceed.\n\nQuillstack', 'Hi Tara,\n\ncan we do a phone screen on Friday?\n\nQuillstack', 'About the role\nWhat you will do: build search.\nRequirements: 4 years of experience with Python. Apply now.'];
+  for (const given of [...buttons('give'), ...others]) {
+    const says = appSays({ text: given }, { applications, jobs: [], root: demo }).says;
+    assert.equal(whatIsIt(given)[0], says, given);
+  }
+});
+
+test('the window on the page is the one of live.html', () => {
+  // After a change of the window: UPDATE=1 node --test tests/site-live.test.mjs tests/agent/site.test.mjs
+  const window = read('site/live.html').trim();
+  const now = page.replace(/(?<=<h2 class="sr" id="live-name">.+<\/h2>\n)[^]*?(?=\n {2}<\/section>\n)/, () => window);
+  if (process.env.UPDATE) writeFileSync(new URL('../../site/index.html', import.meta.url), now);
+  else assert.ok(page === now && page.includes(window), 'run UPDATE=1 node --test tests/site-live.test.mjs tests/agent/site.test.mjs');
+  assert.match(read('site/.vercelignore'), /^live\.html$/m, 'by itself it is no page');
 });
 
 test('the README, the website and Settings say the same about what leaves the computer', () => {
@@ -51,40 +113,45 @@ test('Settings names what is left after Callback is removed, as setup does', () 
   assert.ok(!leave.includes('delete everything') && /A copy that you saved with the button above stays, and so does Claude Code\./.test(leave));
 });
 
-/** Runs copy.js on a page with only these parts, in this browser. */
-function open(navigator, parts = {}) {
-  const document = { title: 'Callback', documentElement: { classList: { add() {} } }, getElementById: () => ({}), querySelectorAll: (which) => parts[which] ?? [] };
-  vm.runInNewContext(read('site/copy.js'), { document, navigator, location: { href: 'https://callback.example/?from=mail#cv' }, setTimeout() {} });
-}
-
-test('on a phone, which has no Terminal, the button passes the page on', async () => {
-  const press = async (navigator) => {
-    const button = { dataset: {}, textContent: 'Copy this page’s link', addEventListener(_, run) { this.click = run; } };
-    open(navigator, { '[data-link]': [button] });
-    if (!button.hidden) await button.click();
-    return button;
+test('the page names the forms I fill in and the ones I may not, as the code decides it', async () => {
+  const said = page.split('Whose forms can you fill in?')[1].split('</details>')[0];
+  const ADDRESSES = {
+    Greenhouse: 'https://boards.greenhouse.io/kite/jobs/1', Lever: 'https://jobs.lever.co/kite/1', Ashby: 'https://jobs.ashbyhq.com/kite/1',
+    Workday: 'https://kite.wd1.myworkdayjobs.com/jobs/job/1', iCIMS: 'https://careers-kite.icims.com/jobs/1/job', UKG: 'https://recruiting.ultipro.com/KITE/JobBoard/1',
+    SmartRecruiters: 'https://jobs.smartrecruiters.com/kite/1', BambooHR: 'https://kite.bamboohr.com/careers/1', Amazon: 'https://www.amazon.jobs/en/jobs/1', Apple: 'https://jobs.apple.com/en-us/details/1', Meta: 'https://www.metacareers.com/jobs/1',
   };
-  const sent = [];
-  assert.equal((await press({ clipboard: { writeText: async (words) => sent.push(words) } })).textContent, 'Copied');
-  assert.equal((await press({ share: async ({ url }) => sent.push(url) })).textContent, 'Send this page to your computer');
-  assert.deepEqual(sent, ['https://callback.example/', 'https://callback.example/']);
-  assert.equal((await press({})).hidden, true);
-  assert.equal(page.match(/class="install on-computer"/g).length, page.match(/data-link/g).length);
+  const [mine, theirs] = said.split(' Not Workday');
+  for (const [name, url] of Object.entries(ADDRESSES)) {
+    const hit = await unsupportedInAppAts(url, { handoffHosts: [] });
+    assert.equal(hit?.label, mine.includes(name) ? undefined : name, name);
+    assert.ok(mine.includes(name) || ` Not Workday${theirs}`.includes(name), name);
+  }
 });
 
-test('each computer gets its own line first, and every line is the one in the README', () => {
-  for (const [platform, chosen] of [['MacIntel', 'mac'], ['Win32', 'windows'], ['Linux x86_64', 'linux'], [undefined, 'mac']]) {
-    const systems = ['mac', 'windows', 'linux', 'mac', 'windows', 'linux'].map((value) => ({ value, addEventListener() {} }));
-    open({ platform }, { '[name^="on"]': systems });
-    assert.deepEqual(systems.filter((one) => one.checked).map((one) => one.value), [chosen, chosen], String(platform));
-  }
-  const [unix, windows] = ['bash', 'powershell'].map((kind) => read('README.md').split('## Install it')[1].split(`\`\`\`${kind}\n`)[1].split('\n')[0]);
-  assert.deepEqual([...page.matchAll(/<code>(.+?)<\/code>/g)].map(([, line]) => text(line)), [unix, windows, unix, windows]);
+test('the files it shows on their computer have the names that the app gives them', () => {
+  const [cv, tracker, pdf, stories, ...more] = [...page.split('class="files"')[1].split('</ul>')[0].matchAll(/<li>(.+?)<\/li>/g)].map(([, name]) => name);
+  assert.deepEqual([cv, tracker, stories, more.length], ['cv.md', 'data/applications.md', 'interview-prep/story-bank.md', 0]);
+  const contract = read('docs/DATA_CONTRACT.md');
+  for (const name of ['`cv.md`', '`data/applications.md`', '`interview-prep/*`', '`story-bank.md`', '`output/*`']) assert.ok(contract.includes(name), name);
+  assert.match(pdf, new RegExp(`^output/\\d{3}-${kebab('Quillstack')}-cv-${kebab('Tara Quill')}-\\d{4}-\\d\\d-\\d\\d\\.pdf$`));
+});
+
+test('the page says that a post looks fake, never that it is', () => {
+  assert.doesNotMatch(page, /\b(?:is|are) (?:a )?fake\b/i);
+});
+
+test('every line to install is the one in the README', () => {
+  const readme = read('README.md');
+  const [unix, windows] = ['bash', 'powershell'].map((kind) => readme.split('## Install it')[1].split(`\`\`\`${kind}\n`)[1].split('\n')[0]);
+  const lines = [...page.matchAll(/<code>(.+?)<\/code>/g)].map(([, line]) => text(line));
+  assert.deepEqual(lines.slice(0, 6), [unix, windows, unix, windows, unix, windows], 'for a computer, folded on a phone, and at the end');
+  assert.equal(lines.length, 10);
+  for (const line of lines.slice(6)) assert.ok(readme.includes(`\`${line}\``), line);
 });
 
 test('every file the website, the README and CONTRIBUTING.md show is there', () => {
   for (const html of [page, read('site/404.html')]) {
-    for (const [, kind, value] of html.matchAll(/(src|srcset|href|poster)="((?!https?:|\/"|#)[^"]+)"/g)) {
+    for (const [, kind, value] of html.matchAll(/(src|srcset|href|poster)="((?!https?:|mailto:|\/"|#)[^"]+)"/g)) {
       for (const file of kind === 'srcset' ? value.split(', ').map((one) => one.split(' ')[0]) : [value]) assert.ok(existsSync(new URL(`../../site/${file}`, import.meta.url)), file);
     }
   }
@@ -92,8 +159,24 @@ test('every file the website, the README and CONTRIBUTING.md show is there', () 
   assert.equal(read('site/icon.svg'), read('web/src/app/icon.svg'));
 });
 
-test('every picture on the website has its size, so nothing jumps while it loads', () => {
-  for (const [tag] of page.matchAll(/<(?:img|video) [^>]+>/g)) assert.match(tag, / width="\d+" height="\d+"/, tag);
+test('every class that has a look in style.css is on the page or set by its script', () => {
+  const named = read('site/style.css').replace(/\/\*[^]*?\*\/|"[^"]*"|url\([^)]*\)/g, '').matchAll(/\.([a-z][\w-]*)/g);
+  const there = `${[...page.matchAll(/class="([^"]*)"/g)].map(([, names]) => names).join(' ')} ${read('site/page.js')}`;
+  assert.deepEqual([...new Set([...named].map(([, name]) => name))].filter((name) => !new RegExp(`(?<![\\w-])${name}(?![\\w-])`).test(there)), []);
+});
+
+test('every picture on the website has its size, so nothing jumps, and a chat can show the one for the link', () => {
+  for (const [tag] of page.matchAll(/<img [^>]+>/g)) assert.match(tag, / width="\d+" height="\d+"/, tag);
+  const card = readFileSync(new URL('../../site/img/share.png', import.meta.url));
+  assert.deepEqual(['width', 'height'].map((side) => Number(page.match(new RegExp(`og:image:${side}" content="(\\d+)"`))[1])), [card.readUInt32BE(16), card.readUInt32BE(20)]);
+  assert.ok(card.length < 300_000, 'some chats show no picture that is larger');
+});
+
+test('the website speaks as Callback does: no contraction, no long dash, and only one name', () => {
+  const words = text(page.split('<body>')[1].replace(/ – (?=Now|\w{3} \d{4})/g, ' ')); // the dates on the paper are written as a CV writes them
+  assert.doesNotMatch(words, /\b\w+n't\b|\b(?:I|you|we|they)'(?:m|re|ve|ll|d)\b|\b(?:it|that|there|what|here)'s\b|[—–]/i);
+  assert.equal(page.match(/^ {8}<p><a href="https:\/\/github\.com\/[\w-]+">[^<]+<\/a><\/p>$/gm)?.length, 1, 'the check before a push looks for this line');
+  assert.doesNotMatch(page.replaceAll('tara@example.com', ''), /[\w.]+@[\w.]+\.\w+|mailto:(?!\?)|tel:/);
 });
 
 test('the website has one address, and the old one leads to it', () => {
