@@ -84,9 +84,10 @@ function formHasPassword(form: ExtractedForm): boolean {
 }
 
 // A sign-in dialog that opens after the extraction is missing from fieldsMeta, so look at the live page before the fill.
+// Many sites keep one hidden in their header on every page, and that one asks nothing.
 async function pageHasPassword(page: Page): Promise<boolean> {
   for (const frame of page.frames()) {
-    const count = await frame.locator('input[type="password"]').count().catch(() => 0);
+    const count = await frame.locator('input[type="password"]:visible').count().catch(() => 0);
     if (count > 0) return true;
   }
   return false;

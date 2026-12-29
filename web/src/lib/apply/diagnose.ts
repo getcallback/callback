@@ -236,7 +236,7 @@ export async function classifyEmpty(page: Page, url: string, handoffHosts?: stri
     .evaluate(() => {
       const t = (document.title || "").toLowerCase();
       const body = (document.body?.innerText || "").toLowerCase().slice(0, 6000);
-      const hasPassword = !!document.querySelector('input[type="password"]');
+      const hasPassword = Array.from(document.querySelectorAll('input[type="password"]')).some((box) => box.checkVisibility({ visibilityProperty: true }));
       const challengeDom = !!document.querySelector(
         '#challenge-running, #challenge-form, .cf-browser-verification, iframe[src*="challenges.cloudflare.com"], .g-recaptcha, .h-captcha, #px-captcha, [class*="datadome" i], #cf-please-wait',
       );
