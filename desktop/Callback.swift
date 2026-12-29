@@ -161,6 +161,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
   func applicationDidFinishLaunching(_ note: Notification) {
     let config = WKWebViewConfiguration()
     config.preferences.isElementFullscreenEnabled = true
+    config.preferences.tabFocusesLinks = true // without it Tab passes by every link, so by the whole menu
     #if compiler(>=6.2)
     if #available(macOS 26, *) {
       ears = Ears { [weak self] said in
