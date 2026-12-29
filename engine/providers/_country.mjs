@@ -117,7 +117,7 @@ const COUNTRY_ALIASES = [
   ['TR', 'turkey'], ['CZ', 'czech republic'], ['CI', 'ivory coast'], ['AE', 'uae'], ['HK', 'hong kong'], ['MO', 'macau'], ['MO', 'macao'], ['PS', 'palestine'], ['MM', 'myanmar'], ['MM', 'burma'],
   // The country in the language of the board, without accents. Words that are also everyday words or US places are left out.
   ...Object.entries({
-    DE: 'deutschland|allemagne|alemania|germania|duitsland|tyskland|niemcy|alemanha',
+    DE: 'deutschland|deutschlandweit|bundesweit|allemagne|alemania|germania|duitsland|tyskland|niemcy|alemanha',
     AT: 'osterreich|autriche|oostenrijk|osterrike|ausztria',
     CH: 'schweiz|suisse|suiza|svizzera|zwitserland|szwajcaria|suica',
     ES: 'spanien|espagne|spagna|espanha|spanje|hiszpania',
@@ -222,7 +222,8 @@ const PLACE_ALIASES = [
 // Cities in the language of the board.
 PLACE_ALIASES.push(
   ...Object.entries({
-    DE: 'munchen|koln|nurnberg|hannover|frankfurt am main|dusseldorf',
+    DE: 'munchen|muenchen|koln|koeln|nurnberg|nuernberg|hannover|frankfurt|dusseldorf|duesseldorf|leipzig|karlsruhe|mannheim|dortmund|essen|bonn|darmstadt|aachen',
+    IN: 'ahmedabad|jaipur|kochi|cochin|coimbatore|indore|thiruvananthapuram|trivandrum|chandigarh|mohali|bhubaneswar|nagpur|mysuru|mysore|mangaluru|mangalore|vadodara|visakhapatnam|vizag|faridabad|ghaziabad|lucknow|thane|secunderabad|goa',
     AT: 'wien|salzburg|graz|innsbruck',
     CH: 'genf|geneve|zurigo',
     CZ: 'praha|prag|praga',
@@ -236,7 +237,7 @@ PLACE_ALIASES.push(
     ES: 'sevilla',
   }).flatMap(([code, names]) => names.split('|').map((name) => [code, name])),
 );
-const AMBIGUOUS_CITIES = [['GB', 'london'], ['FR', 'paris'], ['IE', 'dublin'], ['DE', 'berlin'], ['GB', 'manchester'], ['GB', 'birmingham'], ['GB', 'cambridge'], ['AU', 'perth'], ['AU CA', 'victoria'], ['AT', 'vienna'], ['IT', 'rome'], ['RU', 'moscow'], ['PE', 'lima'], ['EG', 'cairo'], ['GR', 'athens']]
+const AMBIGUOUS_CITIES = [['GB', 'london'], ['FR', 'paris'], ['IE', 'dublin'], ['DE', 'berlin'], ['DE', 'hamburg'], ['DE', 'stuttgart'], ['DE', 'dresden'], ['DE', 'bremen'], ['DE', 'heidelberg'], ['GB', 'manchester'], ['GB', 'birmingham'], ['GB', 'cambridge'], ['AU', 'perth'], ['AU CA', 'victoria'], ['AT', 'vienna'], ['IT', 'rome'], ['RU', 'moscow'], ['PE', 'lima'], ['EG', 'cairo'], ['GR', 'athens']]
   .map(([codes, name]) => ({ name, codes: codes.split(' '), match: word(name) }));
 const PLACES = [...COUNTRY_NAMES, ...COUNTRY_ALIASES].map(c => ({ codes: [c.code], match: c.match }))
   .concat(PLACE_ALIASES.map(([code, name]) => ({ codes: [code], match: word(name) })));
