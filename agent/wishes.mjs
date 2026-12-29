@@ -76,7 +76,7 @@ const finds = (word, title) => [title, SHORT.reduce((text, [long, short]) => tex
 
 /** A language or a framework their CV names is in many titles that name no kind of work: "Python Developer", "Technical Lead - Java". `word:` where another word holds it, as in "Zero Trust". */
 const LANGUAGES = [['Python', 'Python', 'Django'], ['Java', 'word:Java', 'Spring Boot'], ['Go', 'Golang', 'word:Go Engineer', 'word:Go Developer'], ['Golang', 'Golang', 'word:Go Engineer', 'word:Go Developer'], ['TypeScript', 'TypeScript', 'JavaScript'], ['JavaScript'], ['Node.js', 'word:Node', 'NodeJS'], ['React', 'React + Engineer', 'React + Developer'], ['Angular'], ['Vue', 'word:Vue', 'Vue.js'], ['C#'], ['C++'], ['.NET'], ['Rust', 'word:Rust'], ['Scala', 'word:Scala'], ['Kotlin'], ['Ruby', 'word:Ruby', 'word:Rails'], ['PHP', 'PHP', 'Laravel'], ['Elixir']];
-const languagesOn = (cv) => LANGUAGES.filter(([name]) => new RegExp(`(?<![\\p{L}\\p{N}.])${name.replace(/[.+]/g, '\\$&')}(?![\\p{L}\\p{N}+#]|[- ]to[- ])`, 'u').test(cv));
+const languagesOn = (cv) => LANGUAGES.filter(([name]) => new RegExp(`(?<![\\p{L}\\p{N}.])${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}+#]|[- ]to[- ])`, 'u').test(cv));
 /** The kinds of work that are posted by a language too, and by which. All other work has a name of its own: a "Java Developer" is no tester, whatever a tester writes tests in. */
 const POSTED_BY = { backend: /./, frontend: /./, fullstack: /./, mobile: /^Kotlin$/, embedded: /^C\+\+$/, ai: /^Python$/, data: /^(?:Scala|Python)$/ };
 const languageTitles = (cv, tracks) => [...new Set(languagesOn(cv).filter(([name]) => tracks.some(({ id }) => POSTED_BY[id]?.test(name))).flatMap(([name, ...titles]) => (titles.length ? titles : [name])))];

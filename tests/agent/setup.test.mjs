@@ -896,9 +896,9 @@ const ON_A_MAC = { ...NOTHING_OPENS, skip: NOTHING_OPENS.skip || (process.platfo
 function launchd({ app, env, put, standIn, atEnd }) {
   const [loaded, pid] = ['loaded', 'loaded.pid'].map((name) => path.join(app, '..', name));
   put('../launchd.mjs', `import { spawn } from 'node:child_process'; import { readFileSync, writeFileSync } from 'node:fs'; import { argsIn } from './app/web/src/lib/web-service.mjs';
-const child = spawn(process.execPath, argsIn(readFileSync(${JSON.stringify(loaded)}, 'utf8')), { detached: true, stdio: 'ignore', env: { HOME: process.env.HOME, PATH: process.env.PATH } }); child.on('error', () => {}).unref(); writeFileSync(${JSON.stringify(pid)}, String(child.pid));`);
+const child = spawn(process.execPath, argsIn(readFileSync(process.argv[2], 'utf8')), { detached: true, stdio: 'ignore', env: { HOME: process.env.HOME, PATH: process.env.PATH } }); child.on('error', () => {}).unref(); writeFileSync(process.argv[3], String(child.pid));`);
   const end = `[ -e '${inSh(pid)}' ] && kill -9 -$(cat '${inSh(pid)}') 2> /dev/null; rm -f '${inSh(pid)}' '${inSh(loaded)}'`;
-  standIn('launchctl', `case $1 in\nprint) cat '${inSh(loaded)}' 2> /dev/null || exit 113 ;;\nbootout) ${end} ;;\nbootstrap) cp "$3" '${inSh(loaded)}'; '${process.execPath}' '${inSh(path.join(app, '..', 'launchd.mjs'))}' ;;\nkickstart) [ -e '${inSh(loaded)}' ] || exit 113 ;;\nesac`);
+  standIn('launchctl', `case $1 in\nprint) cat '${inSh(loaded)}' 2> /dev/null || exit 113 ;;\nbootout) ${end} ;;\nbootstrap) cp "$3" '${inSh(loaded)}'; '${process.execPath}' '${inSh(path.join(app, '..', 'launchd.mjs'))}' '${inSh(loaded)}' '${inSh(pid)}' ;;\nkickstart) [ -e '${inSh(loaded)}' ] || exit 113 ;;\nesac`);
   atEnd(() => spawnSync(path.join(app, '..', 'bin', 'launchctl'), ['bootout'], { env }));
   return loaded;
 }

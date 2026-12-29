@@ -201,7 +201,7 @@ async function changeAvoidFile(root, change) {
 
 const ASIDE = '<!-- not any more: ';
 /** The row in a line of a company they avoided before, or ''. */
-const setAside = (line) => (line.startsWith(ASIDE) ? line.slice(ASIDE.length).replace(/\s*-->\s*$/, '') : '');
+const setAside = (line) => { const row = line.startsWith(ASIDE) ? line.slice(ASIDE.length).trimEnd() : ''; return row.endsWith('-->') ? row.slice(0, -3).trimEnd() : row; };
 const companyCell = (line) => (line.trim().startsWith('|') ? line.split('|')[1]?.trim() ?? '' : '');
 const isCompanyRow = (line, name, keyOf = companyKey) => keyOf(companyCell(line)) !== '' && keyOf(companyCell(line)) === keyOf(name) && line.split('|')[3]?.trim().toLowerCase() !== 'domain';
 
