@@ -89,6 +89,8 @@ test('a talk shows in their message and in the status, and the reason in their m
   const [{ n, row }] = loadApplications(root);
   const no = { kind: 'rejection', at: '2026-01-20T12:00:00Z', kept: 'x', ended: { talked: true, reason: 'More experience', quote: 'more recent experience with React' } };
   assert.equal(stageReached({ replies: [no] }), 'The first call', 'they thank them for the talk');
+  const [silent, rang, task] = [{ ...no, ended: { talked: false } }, { at: '2026-01-10T09:00', kept: 'x', call: true, kind: 'other' }, (at) => ({ at, kept: 'x', kind: 'test', test: {} })];
+  assert.deepEqual([[silent], [silent, rang], [silent, { ...rang, elsewhere: 'Larkspur' }], [silent, task('2026-01-10T15:00'), rang], [silent, rang, task('2026-01-10T08:00')]].map((replies) => stageReached({ replies })), ['No call yet', 'The first call', 'No call yet', 'Their test', 'The first call'], 'a recruiter who rang spoke to them, whatever their no says');
   const log = path.join(root, 'data', 'status-log.tsv');
   writeFileSync(log, `${existsSync(log) ? readFileSync(log, 'utf8') : ''}${row}\t2026-01-12\tApplied\tInterview\tweb\n${row}\t2026-01-20\tInterview\tRejected\tweb\n`);
   const before = statusesBefore(row, root);

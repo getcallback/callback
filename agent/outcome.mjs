@@ -39,11 +39,14 @@ export function stageReached(kit, sessions = [], before = []) {
   const [no, task] = [theirNo(kit), kit?.replies?.find((reply) => reply.kept && reply.test)];
   const real = sessions.filter((session) => session.kind === 'real' && Number(session.job?.n) === Number(kit?.n));
   const held = Boolean(kit?.interview_on) && !isBooked(kit) && !(no && beforeTalk(kit, no.at));
-  const talked = Boolean(no?.ended?.talked) || (!kit?.interview_on && before.some((status) => /^(interview|offer)$/i.test(status)));
+  const rang = kit?.replies?.findLast(({ call, kept, scam, elsewhere }) => call && kept && !scam && !elsewhere); // the first call whose notes they saved
+  const talked = Boolean(no?.ended?.talked || rang) || (!kit?.interview_on && before.some((status) => /^(interview|offer)$/i.test(status)));
   const calls = Math.max(real.length, Number(held) + Number(Boolean(kit?.met)), Number(talked));
   if (calls > 1) return STAGES[3];
   if (!calls) return kit?.test ? STAGES[2] : STAGES[0];
-  return task && !beforeTalk(held ? kit : { interview_on: kit.met?.on ?? real[0]?.date }, task.at) ? STAGES[2] : STAGES[1];
+  const day = kit?.met?.on ?? real[0]?.date;
+  const afterCall = (at) => (held || day || !rang ? !beforeTalk(held ? kit : { interview_on: day }, at) : at > rang.at);
+  return task && afterCall(task.at) ? STAGES[2] : STAGES[1];
 }
 
 const and = new Intl.ListFormat('en', { type: 'conjunction' });
