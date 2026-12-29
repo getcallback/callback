@@ -79,7 +79,7 @@ export function setRuns(cv, path, typed) {
   const text = toMarkdown(linked ? runs.map((run) => ({ ...run, href: null })) : runs);
   const same = !linkable(path) && text === plain(textAt(cv, path)); // only its look is new, so the file keeps what it says: a link its whole address
   let next = setAt(cv, path, same ? getAt(cv, path) : home === "candidate" && LINKS.includes(field) ? { url: fullUrl(text), display: text } : text);
-  if (linked) next = setAt(next, `${home}.url`, runs.find((run) => run.href)?.href);
+  if (linked && linkable(path)) next = setAt(next, `${home}.url`, runs.find((run) => run.href)?.href);
   if (FACTS[keys[0]]?.includes(field) && !getAt(cv, home).was) next = setAt(next, `${home}.was`, Object.fromEntries(FACTS[keys[0]].map((fact) => [fact, getAt(cv, home)[fact]])));
   const marks = marksOf(runs);
   return cv.marks || marks.length ? withLooks(next, looksOf(cv).set(path, marks)) : next;
@@ -411,7 +411,7 @@ const allSites = (value) => (value && typeof value === "object" ? { url: tidy(va
 const changedFacts = (kind, entry) => (entry?.was && typeof entry.was === "object" ? Object.fromEntries(FACTS[kind].filter((fact) => JSON.stringify(allSites(entry[fact])) !== JSON.stringify(allSites(entry.was[fact]))).map((fact) => [fact, allSites(entry[fact])])) : {});
 
 /** The only job, after they took it off: its place stays on the page, with nothing in it. @param {any} entry */
-export const isBlank = (entry) => Object.entries(entry).every(([key, value]) => key === "was" || (Array.isArray(value) ? value.every((one) => !tidy(one)) : typeof value === "string" && !tidy(value)));
+export const isBlank = (entry) => Object.entries(entry).every(([key, value]) => key === "was" || key === "url" || (Array.isArray(value) ? value.every((one) => !tidy(one)) : typeof value === "string" && !tidy(value)));
 /** @param {Cv} sent */
 const contactIn = (sent) => { const { name, ...others } = changedFacts("candidate", sent.candidate); return name ? { name, ...others } : others; }; // nobody has no name
 

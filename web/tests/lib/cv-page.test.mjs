@@ -202,6 +202,12 @@ test("a new version keeps what they changed in how the page looks, and has all t
   assert.equal(withLookOf(theirs, was, { ...was, marks: undefined }).marks, undefined, "a look they took off stays off");
 });
 
+test("a certificate keeps its link when its name is written again, on the page as in the file", () => {
+  const typed = setRuns(setRuns(CV, "certifications.0.title", []), "certifications.0.title", runsOf("Machine Learning"));
+  assert.deepEqual([typed.certifications[0].url, withEdits(CV, typed, [CV]).certifications[0].url], ["https://example.com/ml", "https://example.com/ml"]);
+  assert.equal(withEdits(CV, setRuns(CV, "certifications.0.title", []), [CV]).certifications.length, 1, "one with no words is gone");
+});
+
 test("a design is only what can be set, and can be read", () => {
   assert.deepEqual(cleanDesign({ size: 99, margin: 1, lines: "x", bullet: "dash", top: "left", rule: "}body{", color: "#ffff00", ink: "#1e3a5f", font: "Comic Sans" }), { size: 12, margin: 5, bullet: "dash", ink: "#1e3a5f" });
   assert.deepEqual([cleanDesign({ top: "left" }), cleanDesign(null), readable("#ffffff"), readable("#008080"), readable("red")], [undefined, undefined, false, true, false]);
