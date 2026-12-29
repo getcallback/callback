@@ -175,6 +175,8 @@ check('the connector works on the worked-at branch too',
   ['employer:initech', 'title:head of data']);
 check('ordinary prose is not a claim', kinds('Worked at the office as a manager'), []);
 check('ordinary prose, lowercase', kinds('joined the team as a contractor'), []);
+check('an employer ends with its sentence', factClaims('I worked at Kitebird Software. I built the search. In 2023 I joined Lumen.io. There I led a team.').filter(({ kind }) => kind === 'employer').map(({ value }) => value), ['kitebird software', 'lumen.io']);
+check('a made-up employer is still found', factClaims('I worked at Initech. I built it.', 'he worked at kitebird software').filter(({ kind }) => kind === 'employer').map(({ value }) => value), ['initech']);
 
 check('a title does not chain across a list-item boundary',
   kinds('<ul><li>Worked at Initech as a Principal Engineer</li><li>Built pipelines</li></ul>'),
