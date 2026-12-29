@@ -96,7 +96,7 @@ export function nameBook(notes, names = []) {
   const own = new Set(notes.map((c) => companyKey(c.name)));
   const wellKnown = KNOWN_AS.flatMap((all) => { const main = all.find((key) => own.has(key)) ?? all[0]; return all.filter((key) => key !== main).map((key) => [key, main]); });
   const other = new Map([...wellKnown, ...notes.flatMap((c) => (c.also ?? []).map((name) => [companyKey(name), companyKey(c.name)]))]);
-  const listed = new Set([...own, ...KNOWN_AS.flat(), ...names.map(companyKey)]);
+  const listed = new Set([...own, ...KNOWN_AS.flat(), ...[...new Set(names)].map(companyKey)]); // a company can have hundreds of jobs
   const book = new Map();
   return (name) => {
     if (book.has(name)) return book.get(name);
@@ -136,12 +136,15 @@ export function loadCompanies(jobs, root = getCallbackRoot()) {
   const where = wherePerson(root);
   const signals = loadSignals(root);
   const keyOf = nameBook(notes, [...jobs, ...people, ...signals].map((entry) => entry.company));
+  const byName = new Map();
   const at = (name) => {
+    if (byName.has(name)) return byName.get(name);
     const key = keyOf(name);
     if (!byKey.has(key)) byKey.set(key, { ...emptyCompany(name), key });
     const company = byKey.get(key);
     const said = companyKey(name);
     if (said !== key && !company.also.includes(said)) company.also.push(said);
+    byName.set(name, company);
     return company;
   };
   for (const c of notes) {
