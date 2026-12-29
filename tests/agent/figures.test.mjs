@@ -5,7 +5,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { verifyFacts } from '../../engine/verify-cv-facts.mjs';
 import { cvPayload, joined, notProven, unproven } from '../../agent/cv.mjs';
-import { stillInvented, wordsNeverGiven, wrongFigures } from '../../agent/figures.mjs';
+import { changeCheck, stillInvented, wordsNeverGiven, wrongFigures } from '../../agent/figures.mjs';
 import { historyLines } from '../../agent/grounding.mjs';
 import { theirWords } from '../../agent/told.mjs';
 import { TRUE, UNTRUE } from './figures.mjs';
@@ -173,4 +173,10 @@ test('where they give a figure of before and one of now, "now" says which one a 
   const own = ['Bakery app: the baker said they throw away less bread, before it was around 60 kg a day and now it is around 35 kg'];
   const wrong = (line) => Boolean(wrongFigures([line], own.join('\n'), own).wrong);
   assert.deepEqual(['The bakery now throws away around 35 kg of bread a day, against around 60 kg before', 'The bakery now throws away around 60 kg of bread a day, against around 35 kg before', 'The bakery now throws away around 35 kg of bread a week'].map(wrong), [false, true, true]);
+});
+
+test('"by half in a year" says how long it took, and not how often', () => {
+  const own = '- Introduced code reviews, and bugs found by customers fell by half in one year\n- The import handles 300 files a year';
+  for (const line of ['After code reviews the bugs that customers found fell by half in a year', 'The import handles 300 files a year']) assert.equal(wrongFigures([line], own, historyLines(own)).wrong, null, line);
+  assert.match(wrongFigures(['The import handles 300 files a day'], own, historyLines(own)).wrong ?? '', /300/);
 });
