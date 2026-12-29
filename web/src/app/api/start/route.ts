@@ -6,6 +6,7 @@ import { MAX_CV_SOURCE_CHARS, tooLong } from "@/lib/cv/upload.mjs";
 import { readJsonObject } from "@/lib/json-body";
 import { movedOn } from "@/lib/kept-words.mjs";
 import { readGiven } from "@/lib/you/document";
+import { sponsor } from "@/lib/you/server";
 import { isEmail } from "@/lib/you/start.mjs";
 
 export const runtime = "nodejs";
@@ -86,13 +87,16 @@ export async function POST(req: Request) {
         if (named.email === "") return no("I need your email address for your CV.");
         if ("email" in named && !isEmail(named.email)) return no("That email address does not look right.");
         if (years !== undefined && !(typeof years === "number" && years >= 0 && years <= 60)) return no("Give your years of experience as a number.");
+        const typedCountry = typeof country === "string" ? text(country, 60) : "";
+        const known = typedCountry && (await sponsor()).countryTyped(typedCountry);
+        if (known === null) return no("I do not know a country by that name. Write its usual name in English.");
         const { facts } = m.viewMeeting(root) as Meeting;
         const [[name, typed]] = Object.entries({ ...named, country, years, current }).filter(([, value]) => value !== undefined).concat([["", ""]]);
         const other = name && movedOn(body.from, ({ ...facts.contact, country: facts.country, years: facts.years, current: facts.current } as Record<string, unknown>)[name], typed);
         if (other) return NextResponse.json({ ...other, error: `This was changed somewhere else too. It says “${other.now}” there, and I kept that. To have yours instead, save it once more.` }, { status: 409 });
         await m.change((now) => ({ details: {
           ...now!.details, contact: { ...now!.details.contact, ...named },
-          ...(typeof country === "string" && { country: text(country, 60) }), ...(typeof years === "number" && { years }), ...(typeof current === "string" && { current: text(current, 100) }),
+          ...(typeof country === "string" && { country: known }), ...(typeof years === "number" && { years }), ...(typeof current === "string" && { current: text(current, 100) }),
         } }), root);
         m.startLooking(m.loadMeeting(root), root);
         break;

@@ -195,6 +195,7 @@ export async function printAgain() {
 type Location = Record<string, string | boolean | string[]>;
 type SponsorModule = {
   countryNamed(place: string): string | null;
+  countryTyped(said: string): string | null;
   movedTo(profile: { location?: Location }, country: string): [section: string, name: string, value: string | boolean | string[] | null][];
   sameCountry(a: string, b: string): boolean;
   visaAnswers(location?: Location): VisaAnswer[];
