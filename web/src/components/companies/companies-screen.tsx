@@ -8,6 +8,7 @@ import { Field, Filter, Input, Search } from "@/components/ui/field";
 import { Empty } from "@/components/ui/note";
 import { PickList, PickRow } from "@/components/ui/pick-list";
 import { onDay } from "@/lib/interviews/words.mjs";
+import { searchFor } from "@/lib/search.mjs";
 import { useAddress } from "@/lib/use-address";
 import { useTitle } from "@/lib/use-title";
 import { CompanyDetail } from "./company-detail";
@@ -54,8 +55,8 @@ export function CompaniesScreen({ rows: loaded, country, open }: { rows: Company
 
   const list = LISTS.find((l) => l.id === listId)!;
   const found = useMemo(() => {
-    const words = search.toLowerCase().split(/\s+/).filter(Boolean);
-    return rows.filter((row) => (place === "any" || row.hiresHere) && words.every((word) => row.name.toLowerCase().includes(word)));
+    const fits = searchFor(search);
+    return rows.filter((row) => (place === "any" || row.hiresHere) && fits(row.name));
   }, [rows, place, search]);
   const shown = useMemo(() => {
     const here = found.filter((row) => list.has(row) || row.id === changed);

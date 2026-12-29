@@ -9,6 +9,7 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { PickList, PickRow } from "@/components/ui/pick-list";
 import { send } from "@/components/you/post";
 import { cn } from "@/lib/cn";
+import { searchable, searchFor } from "@/lib/search.mjs";
 import { useAddress } from "@/lib/use-address";
 import { useTitle } from "@/lib/use-title";
 import type { Correction, JobView, Looked } from "@/lib/agent/types";
@@ -37,13 +38,13 @@ type City = { name: string; words: string[] };
 /** How often the list reads itself again while the agent is finding jobs. */
 const REFRESH_MS = 15_000;
 
-function matches(row: JobRow, place: string, city: City | undefined, words: string[]) {
+function matches(row: JobRow, place: string, city: City | undefined, fits: (text: string) => boolean) {
   if (place === "remote" && !row.remote) return false;
   if (place === "new" && !row.isNew) return false;
   // Typing a city's old name finds it too.
-  const text = `${row.title} ${row.company} ${row.place}`.toLowerCase().replace("bengaluru", "bengaluru bangalore").replace("gurugram", "gurugram gurgaon");
-  if (city && !city.words.some((name) => text.includes(name))) return false;
-  return words.every((word) => text.includes(word));
+  const text = searchable(`${row.title} ${row.company} ${row.place}`).replace("bengaluru", "bengaluru bangalore").replace("gurugram", "gurugram gurgaon");
+  if (city && !city.words.some((name) => text.includes(searchable(name)))) return false;
+  return fits(text);
 }
 
 /** The one thing that sets a row apart: what runs out first, then what I did, then what to be careful about. The job itself says the rest. */
@@ -83,8 +84,8 @@ export function JobsScreen({ start, cities, country, looked: lastLook, signed, a
   const query = address.get("q") ?? "";
   const search = useDeferredValue(query);
   const shown = useMemo(() => {
-    const words = search.toLowerCase().split(/\s+/).filter(Boolean);
-    const here = rows.filter((row) => listOf(row.view) === view && matches(row, place, city, words));
+    const fits = searchFor(search);
+    const here = rows.filter((row) => listOf(row.view) === view && matches(row, place, city, fits));
     return view === "rest" ? restOf(here).flatMap((part) => part.rows) : here;
   }, [rows, view, place, city, search]);
   // Said on a row only while it tells one job from another.
@@ -213,16 +214,15 @@ export function JobsScreen({ start, cities, country, looked: lastLook, signed, a
 
   const next = chosen && after(chosen);
   const { label, about } = LISTS.find((list) => list.id === view)!;
-  const words = search.toLowerCase().split(/\s+/).filter(Boolean);
   const narrowed = Boolean(query) || place !== "any";
   /** A list they can see whole needs no search. */
   const many = narrowed || rows.length > AT_FIRST;
   // A search that finds nothing here says where it would.
-  const found = shown.length || !narrowed ? [] : rows.filter((row) => matches(row, place, city, words));
+  const found = shown.length || !narrowed ? [] : rows.filter((row) => matches(row, place, city, searchFor(search)));
   const elsewhere = LISTS.map((list) => ({ ...list, found: found.filter((row) => listOf(row.view) === list.id).length })).filter((list) => list.found);
   const sent = found.filter((row) => row.view === "applied" && row.application);
   /** No list has what they search for. */
-  const nowhere = whole && Boolean(words.length) && !shown.length && !elsewhere.length && !sent.length;
+  const nowhere = whole && Boolean(search.trim()) && !shown.length && !elsewhere.length && !sent.length;
   const fresh = place === "new";
   /** The best ones have their new ones under them, and so has any other list that a link or a search opened on its new ones. */
   const newOf = fresh ? view : "best";

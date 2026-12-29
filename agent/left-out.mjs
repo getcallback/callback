@@ -5,6 +5,7 @@ import { localToday } from '../engine/lib/local-today.mjs';
 import { loadYaml } from '../engine/lib/yaml-document.mjs';
 import { getCallbackRoot, getProfilePath } from '../engine/path-resolver.mjs';
 import { extractCellUrl } from '../engine/tracker-parse.mjs';
+import { searchFor } from '../web/src/lib/search.mjs';
 import { readNotes } from '../web/src/lib/you/notes.mjs';
 import { readSearch } from '../web/src/lib/you/search.mjs';
 import { jobId, loadReads } from './job-reads.mjs';
@@ -26,8 +27,8 @@ function everyOne(root) {
 
 /** The newest of them that have every word of `query`, for the Jobs page, and how many there are. */
 export function leftOut(root = getCallbackRoot(), query = '') {
-  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
-  const found = everyOne(root).filter(({ title, company, place }) => { const text = `${title} ${company} ${place ?? ''}`.toLowerCase(); return words.every((word) => text.includes(word)); });
+  const fits = searchFor(query);
+  const found = everyOne(root).filter(({ title, company, place }) => fits(`${title} ${company} ${place ?? ''}`));
   return { total: found.length, jobs: found.slice(0, AT_ONCE).map(({ id, title, company, place, why }) => ({ id, title, company, place, why })) };
 }
 
