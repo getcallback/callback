@@ -82,8 +82,8 @@ function payIn(line, job, root) {
 }
 /** Where they say it is not: "not remote", "Pune, not Bengaluru", "remote is not possible". */
 const NOT_THERE = /(?:\b(?:remote|it)\s+(?:is\s+)?)?\b(?:not?(?!\.|\s+(?:more|far)\b)|never|isn['’]t)\b.*?(?=[,.;]|\bbut\b|\bit\b|$)/gi;
-/** "Work from home" is how many say remote. With a number of days beside it, it is only a part of the week. */
-const asRemote = (line) => (/\bdays?\b/i.test(line) ? line : line.replace(/\b(?:wfh|work(?:ing)?[ -]from[ -]home)\b/gi, 'Remote'));
+/** "Work from home" is how many say remote. With days beside it, or "hybrid" or "sometimes", it is only a part of the time. */
+const asRemote = (line) => (/days?\b|\b(?:week|month|hybrid|some|part|occasional|until\b|till\b)/i.test(line) ? line : line.replace(/\b(?:wfh|work(?:ing)?[ -]from[ -]home)\b/gi, 'Remote'));
 const PUT_RIGHT = {
   not_them: (job, { line }) => (line ? { ...job, company: line } : job),
   pay(job, { line }, root) {
