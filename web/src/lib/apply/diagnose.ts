@@ -1,7 +1,7 @@
 import type { Page, Frame, Locator } from "playwright-core";
 import type { ApplyField } from "./extract";
 import type { ApplyIssue } from "./issue";
-import { pickComboboxOption } from "./option-match.mjs";
+import { pickComboboxOption, sameAnswer } from "./option-match.mjs";
 import { checkboxSelections } from "./checkbox-options.mjs";
 import { unsupportedInAppAts } from "./unsupported-ats.mjs";
 import { pickApplicationHref } from "./apply-link.mjs";
@@ -373,8 +373,8 @@ export async function verifyFill(frame: Frame, fields: ApplyField[], answers: Re
       .filter((f) => f.type === "checkbox" && f.options.length)
       .map((f) => [f.id, checkboxSelections(answers[f.id] || "", f.options).map(normOption)]),
   );
-  type Combo = { id: string; intended: string; actual: string; required: boolean };
-  type R = { mismatches: string[]; requiredEmpty: string[]; unverified: string[]; flagged: boolean; comboboxes: Combo[] };
+  type Shown = { id: string; intended: string; actual: string; required: boolean };
+  type R = { mismatches: string[]; requiredEmpty: string[]; unverified: string[]; flagged: boolean; comboboxes: Shown[]; texts: Shown[] };
   let readFailed = false;
   const res = await frame
     .evaluate(
@@ -385,13 +385,7 @@ export async function verifyFill(frame: Frame, fields: ApplyField[], answers: Re
         const requiredEmpty: string[] = [];
         const unverified: string[] = [];
         const comboboxes: { id: string; intended: string; actual: string; required: boolean }[] = [];
-        const note = (id: string, intended: string | undefined, actual: string, required: boolean) => {
-          if (intended && intended.trim()) {
-            if (norm(actual) !== norm(intended)) mismatches.push(id);
-          } else if (required && !norm(actual)) {
-            requiredEmpty.push(id);
-          }
-        };
+        const texts: typeof comboboxes = [];
         for (const f of meta) {
           const intended = answers[f.id];
           const el = document.querySelector(`[data-co-field="${f.id}"]`) as HTMLElement | null;
@@ -470,26 +464,26 @@ export async function verifyFill(frame: Frame, fields: ApplyField[], answers: Re
             } else if (f.required && (blankish(value) || texts.length === 0)) requiredEmpty.push(f.id);
             continue;
           }
-          note(f.id, intended, (el as HTMLInputElement).value || "", f.required);
+          texts.push({ id: f.id, intended: intended ?? "", actual: (el as HTMLInputElement).value || "", required: f.required });
         }
         const errSel = '[aria-invalid="true"], [role="alert"], [class*="error" i]:not([class*="clear" i]):not([class*="error-free" i])';
         const flagged = (Array.from(document.querySelectorAll(errSel)) as HTMLElement[]).some((e) => {
           const txt = (e.textContent || "").replace(/\s+/g, " ").trim();
           return txt.length > 2 && txt.length < 160 && e.offsetParent !== null;
         });
-        return { mismatches, requiredEmpty, unverified, flagged, comboboxes };
+        return { mismatches, requiredEmpty, unverified, flagged, comboboxes, texts };
       },
       { meta, answers, checkboxWanted },
     )
     .catch(() => {
       readFailed = true;
-      return { mismatches: [], requiredEmpty: [], unverified: meta.map((f) => f.id), flagged: false, comboboxes: [] } as R;
+      return { mismatches: [], requiredEmpty: [], unverified: meta.map((f) => f.id), flagged: false, comboboxes: [], texts: [] } as R;
     });
 
-  for (const box of res.comboboxes ?? []) {
+  for (const [shown, same] of [[res.comboboxes, comboboxDisplayMatches], [res.texts, sameAnswer]] as const) for (const box of shown ?? []) {
     const intended = box.intended.trim();
     if (intended) {
-      if (!comboboxDisplayMatches(box.actual, intended)) res.mismatches.push(box.id);
+      if (!same(box.actual, intended)) res.mismatches.push(box.id);
     } else if (box.required && !box.actual.trim()) {
       res.requiredEmpty.push(box.id);
     }

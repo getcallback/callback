@@ -108,3 +108,9 @@ chrome("a page that shows the name of the CV in place of its upload has taken th
   const { issues } = await fill(t, html, { "Full name": "Tara Quill" }, { cv });
   assert.deepEqual(issues, []);
 });
+
+chrome("a pay that the site writes with its commas is told as filled in, and one it cuts short is not", async (t) => {
+  const box = (label, name, after) => `<label>${label} <input name="${name}" onblur="this.value = ${after}"></label>`;
+  const { inForm, said } = await fill(t, `<form>${box("Pay you want", "pay", "Number(this.value).toLocaleString('en-IN')")}${box("Pay you have", "now", "this.value.slice(0, 5)")}</form>`, { "Pay you want": "2000000", "Pay you have": "1500000" });
+  assert.deepEqual([inForm, said], [{ pay: "20,00,000", now: "15000" }, { "fill-mismatch": ["Pay you have"] }]);
+});

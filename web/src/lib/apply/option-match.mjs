@@ -24,3 +24,20 @@ export function pickComboboxOption(optionTexts, value) {
   const hits = texts.flatMap((t, i) => (word.test(t) || place(t) ? [i] : []));
   return hits.length === 1 ? hits[0] : -1;
 }
+
+/** What a site leaves of an answer when it writes a phone, an amount or a link in its own way. */
+const bare = (s) => norm(s)
+  .replace(/^https?:\/\/|\/$|\p{Sc} ?/gu, "")
+  .replace(/(?<=\d)[.,'’ ](?=(\d{2,3}[.,'’ ])*\d{3}(?!\d))/g, "");
+const digits = (s) => s.replace(/\D/g, "");
+
+/**
+ * Whether a box holds the answer that was typed, also as "+91 98765-43210" or "20,00,000". A letter or a digit less is another answer.
+ *
+ * @param {string} actual
+ * @param {string} intended
+ */
+export function sameAnswer(actual, intended) {
+  if (/^\+?[\d\s()./-]{7,}$/.test(intended.trim()) && /^\+?[\d\s()./-]*$/.test(actual.trim())) return digits(actual) === digits(intended);
+  return bare(actual) === bare(intended);
+}
