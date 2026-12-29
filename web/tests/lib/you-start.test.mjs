@@ -5,7 +5,7 @@ import { loadYaml } from "../../../engine/lib/yaml-document.mjs";
 import { buildPortals, normalizeAnswers } from "../../../engine/onboard-write.mjs";
 import { buildTitleFilter } from "../../../engine/title-keywords.mjs";
 import { homeCurrency, readPay, sayMoney } from "../../src/lib/money.mjs";
-import { answersFor, companiesIn, contactFrom, localTitles, notesFor, readForm, spacedPhone, tidyLink, TRACKS } from "../../src/lib/you/start.mjs";
+import { answersFor, companiesIn, contactFrom, isEmail, localTitles, notesFor, readForm, spacedPhone, tidyLink, TRACKS } from "../../src/lib/you/start.mjs";
 import { changeNote, readNotes } from "../../src/lib/you/notes.mjs";
 
 const form = { name: "Asha Example", email: "asha@example.com", country: "India", cities: ["Pune", "Pune"], remote: true, tracks: ["ai", "backend"], years: "4", goal: "40 LPA", floor: "30 LPA", rules: ["No regular night shifts"] };
@@ -149,4 +149,9 @@ test("ten figures of a phone number in a row get spaces, and any other number st
 test("companies to avoid written on one line are more than one, and a legal form is part of its name", () => {
   assert.deepEqual(companiesIn(["Acme, Globex and Initech", "Hooli; Umbra", " "]), ["Acme", "Globex", "Initech", "Hooli", "Umbra"]);
   assert.deepEqual(companiesIn(["Acme, Inc.", "Globex, Pvt Ltd", "Stone and Reed", "Acme, Inc."]), ["Acme, Inc.", "Globex, Pvt Ltd", "Stone and Reed"]);
+});
+
+test("an email address goes on every CV, so what came along when they copied it is seen", () => {
+  assert.deepEqual(["mira@mail.example", "mira.k+jobs@mail.co.example", "zoë@mail.example"].filter((said) => !isEmail(said)), []);
+  assert.deepEqual(["mira@mail.example,", "mira@mail.example.", "<mira@mail.example>", "mailto:mira@mail.example", "mira@@mail.example", "mira@mail.example/m@b.example", "mira@mail"].filter(isEmail), []);
 });

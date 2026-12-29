@@ -16,7 +16,7 @@ import { NEW_TRACKER_CONTENT } from '../engine/tracker-parse.mjs';
 import { countWords } from '../web/src/lib/dictation.mjs';
 import { homeCurrency, likely, moneyIn, moneyOf, readPay, sayMoney } from '../web/src/lib/money.mjs';
 import { hasLeft, noSuchDay, setField, startInFull, startWhen } from '../web/src/lib/you/notes.mjs';
-import { answersFor, contactFrom, isDay, isNew, longDate, notesFor, officeWords, placeName, readForm, RIGHTS, rightWords, rulesFor, TOLD, TRACKS } from '../web/src/lib/you/start.mjs';
+import { answersFor, contactFrom, isDay, isEmail, isNew, longDate, notesFor, officeWords, placeName, readForm, RIGHTS, rightWords, rulesFor, TOLD, TRACKS } from '../web/src/lib/you/start.mjs';
 import { avoidCompany } from './companies.mjs';
 import { inHistory } from './contact.mjs';
 import { datedJob, isDates, jobsOf } from './cv-text.mjs';
@@ -412,7 +412,7 @@ export function viewMeeting(root = getCallbackRoot()) {
   // Both parts can be there a moment before the step that wrote them ends. Until they have said something, that is still the first reading.
   const moment = m.done ? 'job' : !m.cv || !m.intro || (!m.agreed && reading && !m.fixes.length) ? 'reading' : !m.agreed ? 'introduction' : open ? 'talk' : 'plan';
   const jobs = jobsOn(m);
-  const missing = [!facts.contact.full_name && 'name', !/^\S+@\S+\.\S+$/.test(facts.contact.email) && 'email', !facts.country && 'country', facts.years === null && 'years', ...jobs.map(({ dates }, i) => !dates && `dates-${i}`)].filter(Boolean);
+  const missing = [!facts.contact.full_name && 'name', !isEmail(facts.contact.email) && 'email', !facts.country && 'country', facts.years === null && 'years', ...jobs.map(({ dates }, i) => !dates && `dates-${i}`)].filter(Boolean);
   return {
     moment, first: m.first, file: m.file, count: m.words, copied: Boolean(m.cv), introduced: Boolean(m.intro),
     reading, problem: COPY.map((step) => problems[step]).find(Boolean) ?? null, behind: m.cv && isBehind(m) ? { working: working.copy ?? false, problem: problems.copy ?? null } : null,

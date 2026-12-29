@@ -6,7 +6,7 @@ import { readPay, sayMoney, tellsOtherPay, tidyPay } from "@/lib/money.mjs";
 import { DETAILS, KEYS, LISTS, noSuchDay, startWhen, yearsOf } from "@/lib/you/notes.mjs";
 import { tooLoose } from "@/lib/you/search.mjs";
 import { followWish, listBusy, payCurrency, readUser, saveDetail, saveNote, savePicked } from "@/lib/you/server";
-import { tidyLink } from "@/lib/you/start.mjs";
+import { isEmail, tidyLink } from "@/lib/you/start.mjs";
 import type { DetailKey, NoteKey, Notes, SearchWas } from "@/lib/you/types";
 
 export const runtime = "nodejs";
@@ -22,7 +22,7 @@ const isLink = (value: string) => /^\S+\.\S+$/.test(value) && URL.canParse(/^htt
 /** What is wrong with a contact detail, or null. A phone and the links may be left out. */
 function wrongDetail(key: DetailKey, value: string): string | null {
   if (key === "name" || key === "location") return value ? null : "Write something first.";
-  if (key === "email") return /^\S+@\S+\.\S+$/.test(value) ? null : "That email address does not look right.";
+  if (key === "email") return isEmail(value) ? null : "That email address does not look right.";
   if (!value) return null;
   if (key === "phone") return /^\+?[\d\s().-]+$/.test(value) && value.replace(/\D/g, "").length >= 7 ? null : "That phone number does not look right.";
   return isLink(value) ? null : "That does not look like a web address.";

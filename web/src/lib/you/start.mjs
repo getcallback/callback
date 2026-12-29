@@ -72,6 +72,9 @@ export const longDate = (day) => new Date(`${day}T00:00`).toLocaleDateString("en
 /** @param {number} days the most they would go in, each week */
 export const officeWords = (days) => `at most ${days} ${days === 1 ? "day" : "days"} a week in the office`;
 
+/** One address and nothing beside it: a comma or a "mailto:" that came along when they copied it would be on every CV. @param {string} said */
+export const isEmail = (said) => /^[^\s@,;:<>/]+@[^\s@,;:<>/]+\.[^\s@.,;:<>/]+$/.test(said);
+
 const PROFILES = { linkedin: "linkedin.com/in/", github: "github.com/" };
 /**
  * A LinkedIn or GitHub link without what a share button adds to it. When it is only their name there, the whole link.
@@ -126,7 +129,7 @@ export function readForm(form) {
   if (others.length) want.tracks.unshift({ id: "named", name: others.join(", "), about: "In their own words", roles: others, titles: others });
   if (!want.tracks.length) return { error: "Pick at least one kind of work." };
   if (!want.name) return { error: "Tell me your name." };
-  if (!/^\S+@\S+\.\S+$/.test(want.email)) return { error: want.email ? "That email address does not look right." : "I need your email address for your CV." };
+  if (!isEmail(want.email)) return { error: want.email ? "That email address does not look right." : "I need your email address for your CV." };
   if (!want.country) return { error: "Tell me which country you work from." };
   if (!want.remote && !want.cities.length) return { error: "Add a city, or say you will work remotely." };
   if (form.years === "" || !Number.isFinite(want.years) || want.years < 0 || want.years > 60) return { error: "Give your years of experience as a number." };

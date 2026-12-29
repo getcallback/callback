@@ -6,6 +6,7 @@ import { MAX_CV_SOURCE_CHARS, tooLong } from "@/lib/cv/upload.mjs";
 import { readJsonObject } from "@/lib/json-body";
 import { movedOn } from "@/lib/kept-words.mjs";
 import { readGiven } from "@/lib/you/document";
+import { isEmail } from "@/lib/you/start.mjs";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -83,7 +84,7 @@ export async function POST(req: Request) {
         const named = Object.fromEntries(["full_name", "email", "phone"].flatMap((key) => (typeof contact?.[key] === "string" ? [[key, text(contact[key], 200)]] : [])));
         if (named.full_name === "") return no("I need your name for your CV.");
         if (named.email === "") return no("I need your email address for your CV.");
-        if ("email" in named && !/^\S+@\S+\.\S+$/.test(named.email)) return no("That email address does not look right.");
+        if ("email" in named && !isEmail(named.email)) return no("That email address does not look right.");
         if (years !== undefined && !(typeof years === "number" && years >= 0 && years <= 60)) return no("Give your years of experience as a number.");
         const { facts } = m.viewMeeting(root) as Meeting;
         const [[name, typed]] = Object.entries({ ...named, country, years, current }).filter(([, value]) => value !== undefined).concat([["", ""]]);
