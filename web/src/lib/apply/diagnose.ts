@@ -351,6 +351,7 @@ export async function readAnswers(frame: Frame): Promise<Record<string, string>>
       else if (el.tagName === "BUTTON") says = el.getAttribute("aria-pressed") === "true" ? choice : "";
       else if (field.type === "radio" || field.type === "checkbox") says = field.checked ? choice : "";
       else if (field.type === "file") says = field.files?.[0]?.name ?? "";
+      else if (el.tagName === "SELECT" && el.hasAttribute("multiple")) says = Array.from((el as unknown as HTMLSelectElement).selectedOptions, (option) => flat(option.textContent)).join(", ");
       else if (el.tagName === "SELECT") {
         // The browser itself picks the first choice of a list, so that one is nobody's answer.
         const list = el as HTMLSelectElement;
@@ -411,7 +412,8 @@ export async function verifyFill(frame: Frame, fields: ApplyField[], answers: Re
           }
           if (f.type === "checkbox" && Array.isArray(f.options) && f.options.length) {
             const grp = Array.from(document.querySelectorAll(`[data-co-field="${f.id}"]`)) as HTMLInputElement[];
-            const selected = grp.filter((box) => box.checked).map((box) => norm(box.getAttribute("data-co-option") || box.value || ""));
+            const selected = el.tagName === "SELECT" ? Array.from((el as HTMLSelectElement).selectedOptions, (option) => norm(option.textContent))
+              : grp.filter((box) => box.checked).map((box) => norm(box.getAttribute("data-co-option") || box.value || ""));
             const wanted = checkboxWanted[f.id] || [];
             const same = selected.length === wanted.length && wanted.every((part) => selected.includes(part));
             if (wanted.length && !same) mismatches.push(f.id);

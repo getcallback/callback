@@ -185,3 +185,9 @@ chrome("a needed question over a list that is drawn from nothing I know is liste
   assert.deepEqual(fields.map(({ label, type }) => [label, type]), [["Full name *", "text"], ["City", "text"], ["Need a visa? *", "select"], ["Resume", "file"], ["Notice period *", "text"], ["Photo upload *", "file"]], "the CV has its box in a form of its own");
   assert.deepEqual(said, { "fill-unverified": ["Notice period *", "Photo upload *"] });
 });
+
+chrome("a list that takes more than one choice gets them all", async (t) => {
+  const { page, fields, issues } = await fill(t, `<form>${NAME}<label>Where can you work? * <select name="places" multiple><option>Lisbon</option><option>Porto</option><option>Faro, Algarve</option></select></label></form>`, { "Where can": "Faro, Algarve, Lisbon" });
+  assert.deepEqual([fields[1].type, fields[1].options.length, issues], ["checkbox", 3, []]);
+  assert.deepEqual(await readAnswers(page.mainFrame()), { co1: "Lisbon, Faro, Algarve" });
+});

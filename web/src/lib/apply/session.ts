@@ -655,6 +655,8 @@ export async function fillSession(
         else await loc.selectOption({ label: value }).catch(async () => {
           await loc.selectOption(value);
         });
+      } else if (meta.type === "checkbox" && meta.options?.length && (await loc.getAttribute("multiple")) !== null) {
+        await loc.selectOption(checkboxSelections(value, meta.options).map((label) => ({ label })));
       } else if (meta.type === "checkbox" && meta.options?.length) {
         const wanted = checkboxSelections(value, meta.options);
         const boxes = s.frame.locator(`[data-co-field="${cssAttr(fid)}"]`);

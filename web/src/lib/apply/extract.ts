@@ -447,7 +447,8 @@ export async function extractForm(ctx: Page | Frame, known: ApplyField[] = []): 
         const options = choices(el);
         const selectRaw = labelFor(el);
         const selectLabel = title(selectRaw);
-        fields.push({ id: fid, type: "select", label: selectLabel, required: requiredFor(selectRaw), options, nativeId, nativeName });
+        // A list that takes more than one choice is asked as boxes to tick.
+        fields.push({ id: fid, type: (el as HTMLSelectElement).multiple ? "checkbox" : "select", label: selectLabel, required: requiredFor(selectRaw), options, nativeId, nativeName });
         continue;
       }
       const type = tag === "textarea" || rich(el) ? "textarea" : ["email", "tel", "url", "number", "date", "checkbox", "file", "password"].includes(itype) ? itype : "text";
