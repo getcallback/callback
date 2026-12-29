@@ -702,6 +702,12 @@ if (!undone && statusChanged && newStatus === 'Applied') {
   });
 }
 
+// Back to not sent, by hand and not with --undo: that follow-up goes too, or the next move to Applied keeps its day.
+if (!undone && statusChanged && newStatus === 'Evaluated' && statusKey(oldStatus) === 'Applied' && !numberShared) {
+  const since = readLedgerTimeline(target.num).findLast(({ to }) => to === 'Applied')?.date;
+  if (since) followupRetracted = await retractFollowupOnUndo(target.num, { trackerPath: APPS_FILE, since, authoredNotes, quiet: flags.json });
+}
+
 // Reported and not planned: the person can have removed the follow-up on purpose.
 const followupMissing = retriedApplied && !numberShared
   && await isFollowupMissing(target.num, { trackerPath: APPS_FILE });
