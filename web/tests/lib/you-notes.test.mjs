@@ -112,6 +112,15 @@ test("a new pay or new years change no word they said, and not what they earn no
   assert.match(older, /^6 years of experience\./m);
 });
 
+test("what they said about pay in their own words is not shown as the pay they would accept, and a change keeps it", () => {
+  const own = '- **In their own words:** "I want 40 LPA, but I would accept 32 LPA for a remote job" Ask for the figure that is for this kind of job.';
+  const mine = `## Your Comp Targets\n\n- **Target:** 40 LPA.\n${own}\n`;
+  assert.equal(readNotes(profile, mine).happy, "");
+  const { notes: next } = changeNote({ profile, notes: mine, brief }, "happy", "36 LPA").files;
+  assert.ok(next.includes(own), next);
+  assert.equal(readNotes(profile, next).happy, "36 LPA");
+});
+
 test("the notice period is kept in days, and said in days", () => {
   const { files } = changeNote({ profile: "candidate:\n  full_name: Tara Quill\n", notes: "", brief: "" }, "notice", 60);
   assert.match(files.profile, /cover_letter:\n\s+notice_period_days: 60/);

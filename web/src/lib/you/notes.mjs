@@ -13,7 +13,7 @@ const RULES = "Dealbreakers (hard no)";
 const ROLES = "Your Target Roles";
 const PLACES = "Your Location Policy";
 const PAY = "Your Comp Targets";
-const HAPPY = /^- .*?\baccept:?\**\s+(.+?)\.?(?:\*\*|\.\s|$)/i;
+const HAPPY = /^- [^"]*?\baccept:?\**\s+(.+?)\.?(?:\*\*|\.\s|$)/i;
 // The lowest pay has its own private line on the page, so it is not shown again among the rules.
 const FLOOR_RULE = /^- \**walk-?away/i;
 
