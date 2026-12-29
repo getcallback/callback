@@ -3,7 +3,11 @@ import { plain } from "../cv-page/paper.mjs";
 
 /** @typedef {{ title: string, sub: string, text: string, at?: number }} Item `text`: its lines in the file, exactly. `at`: how many lines stand above it there. @typedef {{ name: string, items: Item[] }} Part */
 
-const bare = (/** @type {string} */ line) => plain(line).trim().replace(/^(?:[-*+•]|#{1,6})\s+/, "").replace(/^<!--.*-->$/, "").replace(/\s+/g, " ").trim();
+/** The words of a line, without its signs. A remark is no words of theirs. */
+const bare = (/** @type {string} */ line) => {
+  const words = plain(line).trim().replace(/^(?:[-*+•]|#{1,6})\s+/, "").replace(/\s+/g, " ").trim();
+  return words.startsWith("<!--") && words.endsWith("-->") ? "" : words;
+};
 const DATES = /^(?:[A-Z][a-z]{2,8}\.? )?\d{4}\b.{0,30}$|^\d{1,2}\/\d{4}\b.{0,30}$/;
 
 /** Stands before each line that goes on inside a remark or a piece of code: a title or a list in there is none, and half a remark would hide all that comes after it. */
