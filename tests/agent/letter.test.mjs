@@ -163,6 +163,9 @@ test('a degree, a certificate, a language or a field that is not in their histor
   for (const question of ["Do you have a Bachelor's degree?", "Do you have a Bachelor's or a Master's degree?", 'Do you speak German?', 'Do you speak English?', 'Are you a Certified Kubernetes Administrator?', 'Have you worked on refunds?']) assert.equal(left('Yes', question), 0, question);
   for (const question of ["Do you have a Master's degree?", 'Are you AWS certified?', 'Do you have a driving licence?', 'Do you speak French?', 'Have you worked in healthcare before?', 'Have you worked at a bank?']) assert.equal(left('Yes', question), 1, question);
   assert.equal(left('No', "Do you have a Master's degree?"), 0);
+  const diploma = '- Diploma in Computer Engineering, Example Polytechnic (2019)';
+  assert.deepEqual(["Master's", 'PhD'].map((answer) => choiceWithoutProof({ question: 'Highest degree', options: degrees }, answer, diploma).length), [1, 1], 'a diploma is no degree of a master');
+  assert.equal(choiceWithoutProof({ question: 'Highest degree', options: degrees }, "Master's", '- Diplom in Informatik, Universität Beispielstadt (2012)').length, 0);
 });
 
 test('work they shared and take alone is shown beside every text that goes out, and the true sentence is not', async (t) => {

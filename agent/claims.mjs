@@ -14,7 +14,7 @@ import { approvedCv, isBreak, yearsOfExperience } from './person.mjs';
 const DEGREES = [
   ['a doctorate', String.raw`ph\.?\s?d|doctorate|dphil`, [/\bph\.?\s?d\b|\bdoctora|\bd\.?phil\b|\bdr\.[- ]?(?:ing|rer|phil|med)\b/i]],
   ['an MBA', 'mba', [/\bmba\b|\bbusiness administration\b/i]],
-  ["a master's degree", String.raw`m\.?\s?(?:tech|sc|eng|ed|phil)|master'?s`, [/\bmaster(?:'?s\b| of\b| in\b| degree)|\bmba\b|\bm\.?\s?(?:tech|sc|eng|ed|phil|res|ca)\b|\bdiplom|\bmagist/i, /\bM\.?[SA]\b(?! (?:Office|SQL|Excel|Word|Teams|Access|Project|Azure|Windows))/]],
+  ["a master's degree", String.raw`m\.?\s?(?:tech|sc|eng|ed|phil)|master'?s`, [/\bmaster(?:'?s\b| of\b| in\b| degree)|\bmba\b|\bm\.?\s?(?:tech|sc|eng|ed|phil|res|ca)\b|\bdiplom(?!as?\b)|\bmagist/i, /\bM\.?[SA]\b(?! (?:Office|SQL|Excel|Word|Teams|Access|Project|Azure|Windows))/]],
   ["a bachelor's degree", String.raw`b\.?\s?(?:tech|sc|eng|ed)|bachelor'?s`, [/\bbachelor|\bb\.?\s?(?:tech|sc|eng|ed|com|ca|arch)\b/i, /\bB\.?[EAS]\b/]],
 ];
 const names = (ways, text) => ways.some((way) => way.test(text));
