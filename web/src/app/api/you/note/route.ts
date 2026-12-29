@@ -5,7 +5,7 @@ import { movedOn } from "@/lib/kept-words.mjs";
 import { readPay, sayMoney, tellsOtherPay, tidyPay } from "@/lib/money.mjs";
 import { DETAILS, KEYS, LISTS, noSuchDay, startWhen, yearsOf } from "@/lib/you/notes.mjs";
 import { tooLoose } from "@/lib/you/search.mjs";
-import { followWish, listBusy, payCurrency, readUser, saveDetail, saveNote, savePicked } from "@/lib/you/server";
+import { followWish, listBusy, payCurrency, readPortals, readUser, saveDetail, saveNote, savePicked } from "@/lib/you/server";
 import { isEmail, isLinkedIn, tidyLink } from "@/lib/you/start.mjs";
 import type { DetailKey, NoteKey, Notes, SearchWas } from "@/lib/you/types";
 
@@ -71,6 +71,9 @@ export async function POST(req: Request) {
   if (!KEYS.includes(key)) return no("I do not keep a note like that.");
   const now = readUser();
   if (!now) return NextResponse.json({ error: "Set up your profile first, on the start page." }, { status: 409 });
+  // The forms and the search follow what is saved here. With a search I cannot read, the change would stop halfway.
+  const search = await readPortals();
+  if (search && "error" in search) return NextResponse.json({ error: search.error }, { status: 409 });
   const long = [body?.value].flat().map((value) => tooLong(line(value), LONGEST)).find(Boolean);
   if (long) return no(long);
   const other = movedOn(body?.from, now[key], body?.value);
