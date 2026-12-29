@@ -69,6 +69,13 @@ test("every question a form uses to ask something protected is refused", () => {
   }
 });
 
+test("what forms in India and in the rest of Europe ask about the person is theirs too", () => {
+  for (const label of ["Caste", "Category (General / OBC / SC / ST)", "DOB (dd/mm/yyyy)", "Age", "Are you married?", "Blood group", "Do you identify as transgender?", "Title (Mr/Ms)", "Geschlecht", "Anrede", "Geburtsdatum", "Familienstand", "Sind Sie schwerbehindert?", "Date de naissance", "Fecha de nacimiento", "Geboortedatum"]) assert.equal(sensitiveCategory(label), "demographic", label);
+  for (const label of ["Aadhaar number", "PAN card number", "Passport number", "Haben Sie Vorstrafen?"]) assert.equal(sensitiveCategory(label), "legal", label);
+  for (const label of ["Ich habe die Datenschutzerklärung gelesen und stimme zu.", "Hiermit willige ich ein, dass meine Daten gespeichert werden"]) assert.equal(sensitiveCategory(label), "consent", label);
+  for (const label of ["How do you manage a team at this stage?", "Was behindert Sie bei der Arbeit am meisten?", "Welche Erfahrung haben Sie mit Datenschutz?", "What do you broadcast?", "Job title", "How do you handle an age-old codebase?"]) assert.equal(sensitiveCategory(label), null, label);
+});
+
 test("ordinary free-text questions are still draftable", () => {
   for (const question of MUST_ALLOW) {
     assert.equal(sensitiveCategory(question), null, `must stay draftable: ${question}`);

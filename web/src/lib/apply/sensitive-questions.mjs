@@ -13,6 +13,9 @@
 /** A permit to work, in the languages that pay is read in. "Visto" alone is also "seen", and "Sponsoring" a job in marketing. */
 const PERMIT_ABROAD = new RegExp(String.raw`(?<!\p{L})(?:visum|arbeits(?:erlaubnis|genehmigung|berechtig\p{L}*)|aufenthalts\p{L}+|staats(?:angehörigkeit|bürgerschaft)|permis de travail|titre de séjour|nationalité|visado|permiso de (?:trabajo|residencia)|nacionalidad|(?:um|o|de|com|sem|con|senza|un|il|di) visto|visto (?:de|di|per|para) (?:trabalho|residência|lavoro|trabalhar|lavorare)|permissão de trabalho|título de residência|nacionalidade|permesso di (?:soggiorno|lavoro)|cittadinanza|nazionalità|(?:werk|verblijfs|tewerkstellings)vergunning|nationaliteit|(?:arbets|uppehålls)tillstånd|medborgarskap|(?:arbejds|opholds)tilladelse|(?:arbeids|oppholds)tillatelse|statsborgersk[ae][bp]|wiz(?:a|y|ę)|(?:pozwoleni|zezwoleni)[ea] na (?:pracę|pobyt)|kart[aęy] pobytu|obywatelstw\p{L}*|auto(?:ris|riz)\p{L}*[^.?!]{0,20} (?:travail|trabaj|trabalh|lavor)\p{L}*)(?!\p{L})`, "iu");
 
+/** What the English list leaves out: what forms in India ask, and the same questions elsewhere in Europe. "Behindert" alone is also "hinders". */
+const PERSONAL_MORE = new RegExp(String.raw`(?<!\p{L})(?:dob|d\.o\.b|castes?|sc ?/ ?st|obc|transgender|lgbt\p{L}*|differently[- ]abled|married|blood group|salutation|mr\.? ?/ ?m(?:r?s|x)|geschlecht|geburts(?:datum|tag|ort|jahr)|familienstand|schwerbehinder\p{L}*|behinderung|konfession|anrede|date de naissance|situation (?:familiale|matrimoniale)|fecha de nacimiento|estado civil|género|gênero|data de nascimento|data di nascita|stato civile|geboorte(?:datum|plaats)|geslacht|burgerlijke staat|födelsedatum|fødselsdato|data urodzenia|płeć)(?!\p{L})|^\W*age\W*$`, "iu");
+
 /**
  * Category patterns, in the order they are tried. Never with a `g` flag: it keeps `lastIndex` between `.test()` calls,
  * and the pattern would miss every other question.
@@ -46,17 +49,18 @@ export const SENSITIVE_PATTERNS = [
     pattern:
       /\b(gender|sex|race|racial|ethnicity|ethnic|disabilit(?:y|ies)|veterans?|sexual orientation|pronouns|marital status|religion|religious|date of birth|birth ?date|your age|age range|age group|how old are you|eeoc?|equal (?:employment )?opportunity|protected (?:veteran|class)|self-?identif|reasonable accommodation|adjustments? (?:we can|to (?:assist|help|support)|(?:for|during) (?:the|your|an?) (?:interview|hiring|application))|medical condition|pregnan)/i,
   },
+  { category: "demographic", pattern: PERSONAL_MORE },
   {
     category: "legal",
     pattern:
-      /\b(criminal|convicted|convictions?|felony|felonies|misdemeanou?rs?|background check|drug (?:test|screen)|security clearance|clearance level|non-?compete|non-?disclosure|nda|terminated for cause|arrested|lawsuits?|litigation)\b/i,
+      /\b(aadhaa?r|pan (?:card|no|number)|passport (?:no|number)|social security|ssn|vorstrafen?|vorbestraft|führungszeugnis|criminal|convicted|convictions?|felony|felonies|misdemeanou?rs?|background check|drug (?:test|screen)|security clearance|clearance level|non-?compete|non-?disclosure|nda|terminated for cause|arrested|lawsuits?|litigation)\b/i,
   },
   {
     // Accepting is for the person. A checkbox can be labelled only "Terms *", so the bare word counts, but not in "In
     // terms of impact, what are you proudest of?".
     category: "consent",
     pattern:
-      /\b(i (?:have )?read|i agree|i consent|i accept|consent to|(?:be|being) recorded|privacy (?:notice|policy|statement)|(?<!\bin )terms\b|gdpr|data protection|personal (?:information|data) (?:policy|protection)|processing of (?:my |your )?personal (?:data|information))\b/i,
+      /\b(datenschutz(?:erklärung|bestimmungen|hinweise?|richtlinien?|informationen)|einwilligung|ich (?:stimme|willige)|willige ich|i (?:have )?read|i agree|i consent|i accept|consent to|(?:be|being) recorded|privacy (?:notice|policy|statement)|(?<!\bin )terms\b|gdpr|data protection|personal (?:information|data) (?:policy|protection)|processing of (?:my |your )?personal (?:data|information))\b/i,
   },
 ];
 
