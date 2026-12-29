@@ -116,6 +116,9 @@ test('they stop avoiding a company under the shorter name its next post gives', 
   assert.equal(await stopAvoiding('Ferngate', root), true);
   assert.doesNotMatch(avoidList(root), /Ferngate/);
   assert.match(avoidList(root), /Globex/);
+  await avoidCompany('Globex Labs', root);
+  await stopAvoiding('Globex Labs', root);
+  assert.match(avoidList(root), /\| Globex \|/, 'the company next to it, which may be another one, stays on the list');
 });
 
 test('a large employer is one company under both of its names', async (t) => {

@@ -218,7 +218,9 @@ export function avoidCompany(name, root, today = new Date()) {
 /** Take a company off that list. False when no row names it, for example when its whole website is on the list. */
 export const stopAvoiding = (name, root) => changeAvoidFile(root, (text) => {
   const lines = text.split('\n');
-  const keyOf = loadNameBook(root, [name, ...lines.map(companyCell)]); // "Acme India" is the row of "Acme" too, as on the screens
+  // Without a row of its own, "Acme India" is the row of "Acme", as on the screens.
+  const same = loadNameBook(root, []);
+  const keyOf = lines.some((line) => isCompanyRow(line, name, same)) ? same : loadNameBook(root, [name, ...lines.map(companyCell)]);
   return lines.filter((line) => !isCompanyRow(line, name, keyOf)).join('\n');
 });
 
