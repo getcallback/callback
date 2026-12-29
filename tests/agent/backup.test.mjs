@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { backupFolder, compareCopy, copies, lastCopy, nextFolder, restoreCopy, saveCopy } from '../../agent/backup.mjs';
@@ -24,6 +24,21 @@ test('a copy comes back whole into an empty folder, and unfinished work does not
   assert.deepEqual(['cv.md', 'data/Connections.csv', 'reports/001-a.md', 'data/work/cv--a.json', 'data/work/cv--b.json', 'data/work/worker.pid', 'data/cache/x'].map((file) => existsSync(path.join(empty, file))), [true, true, true, true, false, false, false]);
   assert.equal(nextFolder({ base, root: empty }), base, 'what came back whole goes on in the same copy');
   assert.throws(() => restoreCopy({ from: root }, { base, root: empty }), /could not find that copy/);
+});
+
+test('a disk that is not connected is said, and not that there is no room', async () => {
+  const [root, disk] = [temp(), path.join(temp(), 'disk')];
+  put(root, { 'cv.md': '# CV -- Tara Quill' });
+  await assert.rejects(saveCopy({}, { base: path.join(disk, 'copy'), root }), { message: `I saved nothing, because the folder ${disk} is not there. If it is on another disk, connect that, then try again.` });
+  assert.equal(existsSync(disk), false);
+});
+
+test('a file that this account may not read is named with what to look at, and the rest is copied', { skip: (process.platform === 'win32' || process.getuid?.() === 0) && 'there everything can be read' }, async () => {
+  const [root, base] = [temp(), path.join(temp(), 'copy')];
+  put(root, { 'cv.md': '# CV -- Tara Quill', 'output/cv.pdf': 'pdf' });
+  chmodSync(path.join(root, 'output/cv.pdf'), 0o000);
+  await assert.rejects(saveCopy({}, { base, root }), { message: 'I copied everything except output/cv.pdf. Check that your account may read and write there, then try again.' });
+  assert.equal(read(base, 'cv.md'), '# CV -- Tara Quill');
 });
 
 test('what is here is never written over unless they ask for it', async () => {

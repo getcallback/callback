@@ -45,6 +45,8 @@ const args = process.argv.slice(2);
 const has = (flag) => args.includes(flag);
 const dry = has('--dry-run');
 const AGAIN = installLine();
+/** The same with another port, as each terminal takes it. */
+export const withPort = (port, windows = WIN) => `${windows ? `$env:PORT = ${port}; ` : `PORT=${port} `}${AGAIN}`;
 
 // npm and npx start with `#!/usr/bin/env node`, so the Node running this has to be the first one they find.
 // What npm downloads stays in this folder, so removing Callback removes it, and a repair can do without the internet.
@@ -80,9 +82,10 @@ function ask(question) {
 /** The one thing to do about a step that failed, from what the tools printed. */
 export function whatToDo(printed, again = has('--back') ? `${AGAIN} --back` : has('--update') || has('--updated') ? `${AGAIN} --update` : AGAIN, log = short(LOG)) {
   if (/ENOSPC|no space left|out of diskspace|unable to write/i.test(printed)) return `The disk is full. Free up about 2 GB, then run: ${again}`;
+  if (/connect E(?:ACCES|PERM)\b|FetchError[^]*\bE(?:ACCES|PERM)\b/.test(printed)) return `A firewall or a virus scanner on this computer does not let Node.js reach the internet. Allow that, then run: ${again}`;
   if (WIN && /EACCES|EPERM|EBUSY|permission denied/i.test(printed)) return `Windows would not let me change a file, because another program has it open. Close Callback and any editor that has this folder open, then run: ${again}`;
   if (/EACCES|EPERM|permission denied/i.test(printed)) return `Something in this folder belongs to another user, often after using sudo. Make it yours with: sudo chown -R $(whoami) ${short(HERE)}   Then run: ${again}`;
-  if (/ENOTFOUND|EAI_AGAIN|ETIMEDOUT|ECONNRESET|ECONNREFUSED|ERR_SOCKET_TIMEOUT|could not resolve host/i.test(printed)) return `I lost the internet connection. When it is back, run: ${again}`;
+  if (/ENOTFOUND|EAI_AGAIN|ENETUNREACH|EHOSTUNREACH|ETIMEDOUT|ECONNRESET|ECONNREFUSED|ERR_SOCKET_TIMEOUT|could not resolve host/i.test(printed)) return `I lost the internet connection. When it is back, run: ${again}`;
   return `Run it once more: ${again}\nIf it stops here again, the reason is at the end of ${log}. Open an issue with those lines and we will fix it.`;
 }
 
@@ -141,6 +144,9 @@ function loginEntry() {
   try { return argsIn(readFileSync(definitionPath({ platform: process.platform, home: homedir(), xdgConfigHome: process.env.XDG_CONFIG_HOME }), 'utf8')); } catch { return []; } // it is not there
 }
 
+/** What such an entry gives to the script, by name. */
+const namesGiven = (entry) => Object.fromEntries(entry.filter((_, at) => entry[at - 1] === '--env').map((pair) => [pair.slice(0, pair.indexOf('=')), pair.slice(pair.indexOf('=') + 1)]));
+
 /** Who starts Callback at login: 'ours', 'gone' (a folder that was moved or deleted), 'other' (another folder), 'none', or 'never' when this system cannot. */
 function atLogin() {
   const { status, printed } = service('status');
@@ -158,13 +164,21 @@ const personalFolder = async () => (await import('./engine/path-resolver.mjs')).
 function carryOver() {
   const who = atLogin();
   if (!['ours', 'gone'].includes(who) || process.env.CALLBACK_ROOT || process.env.CALLBACK_DATA_DIR) return;
-  const given = Object.fromEntries(loginEntry().filter((_, at, all) => all[at - 1] === '--env').map((pair) => [pair.slice(0, pair.indexOf('=')), pair.slice(pair.indexOf('=') + 1)]));
+  const given = namesGiven(loginEntry());
   const folder = given.CALLBACK_ROOT ?? given.CALLBACK_DATA_DIR;
   if (who === 'gone' && folder && !existsSync(path.resolve(HERE, folder))) return; // it moved along with the rest
   if (who === 'gone' && ['cv.md', 'data/applications.md'].some((file) => existsSync(path.join(HERE, file)))) return; // that was another copy, and this one has files of its own
   // An empty proxy in the terminal says that there is none any more.
   const unknown = (name) => (/_proxy$/i.test(name) ? process.env[name] === undefined : !process.env[name]);
   for (const name of CARRIED_ENV) if (name !== 'PORT' && given[name] && unknown(name)) env[name] = process.env[name] = given[name];
+}
+
+/** After an update that did not finish: the version that is put back does not start when it is given a name that only this one knows. */
+function loginAsBefore(had) {
+  if (!had.length || String(had) === String(loginEntry())) return;
+  const given = namesGiven(had);
+  for (const name of CARRIED_ENV) if (!(name in given)) delete env[name];
+  service('install');
 }
 
 /** Whether this process is still what it was when its number was written down: numbers are used again. */
@@ -195,7 +209,7 @@ const startHere = (port = state.port ?? PORT) => startServer([], { ...env, PORT:
 
 async function choosePort() {
   const wanted = Number(process.env.PORT || state.port || PORT);
-  if (process.env.PORT && await taken(wanted)) throw new Stop(`Something else is using port ${wanted}. Choose another: PORT=${wanted + 1} ${AGAIN}`);
+  if (process.env.PORT && await taken(wanted)) throw new Stop(`Something else is using port ${wanted}. Choose another: ${withPort(wanted + 1)}`);
   let port = wanted;
   while (await taken(port)) port++;
   return port;
@@ -232,7 +246,7 @@ async function getClaude() {
 /** Google Chrome fills in the forms, where it is. Then the smaller part of Chromium that draws the PDFs is enough, and 200 MB less to download. */
 export const browserParts = (chrome = hasChrome()) => ['install', ...(chrome ? ['--only-shell'] : []), 'chromium'];
 /** The line that gets that browser. The download can be what failed. PowerShell takes a path in quotes for a program only after `&`, and Playwright gets system libraries only with apt. */
-export const browserLine = (node = process.execPath, windows = WIN, apt = existsSync('/usr/bin/apt-get')) => `${windows && /\s/.test(node) ? '& ' : ''}${short(node)} ${short(PLAYWRIGHT)} install ${apt ? '--with-deps ' : ''}chromium`;
+export const browserLine = (node = process.execPath, windows = WIN, apt = existsSync('/usr/bin/apt-get')) => `${windows && short(node).startsWith('"') ? '& ' : ''}${short(node)} ${short(PLAYWRIGHT)} install ${apt ? '--with-deps ' : ''}chromium`;
 
 const DRAWS = ['--input-type=module', '-e', "import { chromium } from 'playwright'; await (await chromium.launch()).close();"];
 /** A download that breaks off is tried once more. */
@@ -455,7 +469,7 @@ async function install() {
   if (!existsSync(mine)) throw new Stop(`Your files belong in ${short(mine)}, and that folder is not there. If it is on another disk, connect that. Otherwise make the folder, or set CALLBACK_ROOT to the right one. Then run: ${AGAIN}`);
   const { PORT: asked } = process.env;
   // Said now, and not after all the downloads.
-  if (asked && !(Number.isInteger(Number(asked)) && asked >= 1 && asked <= 65535)) throw new Stop(`PORT is set to “${asked}”, and it has to be a number from 1 to 65535, such as: PORT=${PORT} ${AGAIN}`);
+  if (asked && !(Number.isInteger(Number(asked)) && asked >= 1 && asked <= 65535)) throw new Stop(`PORT is set to “${asked}”, and it has to be a number from 1 to 65535, such as: ${withPort(PORT)}`);
   if (has('--update') || has('--back')) {
     const wasRunning = running();
     const pages = [...MENU, SETTINGS].map(({ href }) => href);
@@ -669,7 +683,10 @@ async function main() {
     if (state.by) putBack({ stop: false }); // what asked for this is the server itself
     return;
   }
-  if (has('--updated')) return install(); // the script that called this one puts things back
+  if (has('--updated')) { // the script that called this one puts things back
+    const had = loginEntry();
+    return install().catch((err) => { loginAsBefore(had); throw err; });
+  }
   if (busy()) throw new Stop('Callback is being installed or updated already, in another window. Wait until that is done.');
   const { before } = state;
   const was = running();

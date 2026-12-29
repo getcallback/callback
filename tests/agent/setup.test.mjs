@@ -9,7 +9,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { nodeFloor } from '../../engine/lib/node-floor.mjs';
-import { browserLine, browserParts, taken, whatToDo } from '../../setup.mjs';
+import { browserLine, browserParts, taken, whatToDo, withPort } from '../../setup.mjs';
 import { hasChrome } from '../../engine/lib/computer.mjs';
 import { addWork, listWork, pauseWork } from '../../agent/work.mjs';
 import { argsIn } from '../../web/src/lib/web-service.mjs';
@@ -20,6 +20,8 @@ test('a failed step names the one thing to do', () => {
   assert.match(whatToDo('npm error code ENOSPC', 'again', 'log'), /disk is full/);
   assert.match(whatToDo('npm error EACCES: permission denied', 'again', 'log'), process.platform === 'win32' ? /Close Callback and any editor/ : /chown/);
   assert.match(whatToDo('npm error code ENOTFOUND', 'again', 'log'), /internet connection/);
+  assert.match(whatToDo('npm error code EHOSTUNREACH', 'again', 'log'), /internet connection/);
+  assert.match(whatToDo('npm error code EACCES\nnpm error FetchError: request to https://registry.npmjs.org/yaml failed, reason: connect EACCES 192.0.2.1:443', 'again', 'log'), /firewall/, 'no file is closed to them, the way out is');
   const unknown = whatToDo('Type error: nope', 'again', 'the log');
   assert.match(unknown, /again/);
   assert.match(unknown, /the log/);
@@ -31,6 +33,12 @@ test('the line that repairs the browser downloads it too, and is one that the te
   assert.equal(line('/n/node', false, true), '/n/node cli install --with-deps chromium');
   assert.equal(line('C:\\n\\node.exe', true, false), 'C:\\n\\node.exe cli install chromium');
   assert.equal(line('C:\\Program Files\\node.exe', true, false), '& "C:\\Program Files\\node.exe" cli install chromium');
+  assert.equal(line("C:\\O'Brien\\node.exe", true, false), '& "C:\\O\'Brien\\node.exe" cli install chromium');
+});
+
+test('the line with another port is one that the terminal takes', () => {
+  assert.match(withPort(3101, true), /^\$env:PORT = 3101; \S/);
+  assert.match(withPort(3101, false), /^PORT=3101 \S/);
 });
 
 test('the whole browser is downloaded only where no Google Chrome can fill in the forms', () => {
@@ -911,6 +919,20 @@ test('what starts at login keeps the proxy of the terminal it was installed from
   it.env.HTTPS_PROXY = 'http://tara:secret@127.0.0.1:9';
   assert.match(it.install().stdout, /Your proxy has a password in its address/);
   assert.equal(proxy(), undefined);
+});
+
+test('an update that is not kept leaves what starts at login as the version before it wrote it', ON_A_MAC, (t) => {
+  const it = whole(t);
+  const loaded = launchd(it);
+  it.env.PORT = '3100';
+  assert.equal(it.run(process.execPath, 'web/scripts/web-service.mjs', 'install').status, 0);
+  delete it.env.PORT;
+  const had = argsIn(readFileSync(loaded, 'utf8')).filter((word) => !word.startsWith('PORT='));
+  it.env.HTTPS_PROXY = 'http://127.0.0.1:9'; // versions until 1.7 do not start with this name
+  it.put('web/server.mjs', readFileSync(path.join(it.app, 'web', 'server.mjs'), 'utf8').replace('(_, answer) => {', "(_, answer) => { mkdirSync(`${process.env.CALLBACK_ROOT}/data/work`, { recursive: true }); appendFileSync(`${process.env.CALLBACK_ROOT}/data/work/app.log`, 'TypeError\\n');").replace(/^/, "import { appendFileSync, mkdirSync } from 'node:fs';\n"));
+  it.put('.callback/setup.json', JSON.stringify({ before: it.worked, worked: ['/jobs'] }));
+  assert.match(it.install('--updated').stderr, /This version cannot show \/jobs/);
+  assert.deepEqual(argsIn(readFileSync(loaded, 'utf8')).filter((word) => !word.startsWith('PORT=')), had);
 });
 
 test('an update keeps the folder that the service had, and takes the place of one whose folder is gone', ON_A_MAC, async (t) => {

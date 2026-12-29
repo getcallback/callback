@@ -108,6 +108,7 @@ export async function saveCopy({ fresh = false } = {}, { base = backupFolder(), 
   try { assertContactsNotSynced(folder, true); } catch (cause) {
     throw new Error(`I saved nothing, because ${shortPath(folder)} is copied to the internet, and a copy has other people's contact details in it. Set CALLBACK_BACKUP_DIR to a folder that stays on this computer, such as ${backupFolder({})}, start Callback again, then save the copy.`, { cause });
   }
+  if (!existsSync(path.dirname(folder))) throw new Error(`I saved nothing, because the folder ${shortPath(path.dirname(folder))} is not there. If it is on another disk, connect that, then try again.`);
   const ran = await promisify(execFile)(process.execPath, [SCRIPT, '--dest', folder, '--include-contacts', '--json'], { env: { ...process.env, CALLBACK_ROOT: root }, maxBuffer: 32e6 }).catch((err) => err);
   // Kept even when a file failed, so trying again carries on in the same folder.
   const last = lastBackup(folder);
@@ -117,7 +118,8 @@ export async function saveCopy({ fresh = false } = {}, { base = backupFolder(), 
   if (!result?.ok) {
     const files = result?.failed?.map((file) => file.path) ?? [];
     console.error(`backup.mjs did not copy everything: ${files.length} files failed, code ${ran.code ?? 'none'}`); // no names of files, because one can hold theirs
-    throw new Error(`${files.length ? `I copied everything except ${files.slice(0, 2).join(' and ')}${files.length > 2 ? ` and ${files.length - 2} more` : ''}.` : "I could not save the copy."} Check that there is room on this computer, then try again.`);
+    const closed = files.length && result.failed.every(({ error }) => /^E(ACCES|PERM)\b/.test(error));
+    throw new Error(`${files.length ? `I copied everything except ${files.slice(0, 2).join(' and ')}${files.length > 2 ? ` and ${files.length - 2} more` : ''}.` : "I could not save the copy."} Check that ${closed ? 'your account may read and write there' : 'there is room on this computer'}, then try again.`);
   }
   writeFileSync(path.join(folder, NOTE), noteFor(folder));
   const gone = fresh ? filesIn(folder).filter((file) => !existsSync(path.join(root, file))) : [];

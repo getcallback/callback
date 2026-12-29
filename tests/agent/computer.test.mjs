@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { commandsFor, programIn } from '../../desktop/open.mjs';
-import { commandLine, desktopEntry, isMorning, makeShortcut, morningPlan, npmCommand, readShortcut, startApart, WIN, withFolders, words } from '../../engine/lib/computer.mjs';
+import { commandLine, desktopEntry, isMorning, makeShortcut, morningPlan, npmCommand, readShortcut, short, startApart, WIN, withFolders, words } from '../../engine/lib/computer.mjs';
 
 const ON_WINDOWS = { skip: !WIN && 'only Windows has these' };
 function folder(t, name = 'callback computer') {
@@ -23,6 +23,15 @@ test('folders are added to PATH whatever its name is written like, and it stays 
   const sep = path.delimiter;
   assert.deepEqual(withFolders({ Path: 'b', A: '1' }, ['a'], ['c']), { Path: `a${sep}b${sep}c`, A: '1' });
   assert.deepEqual(withFolders({}, ['a']), { PATH: 'a' });
+});
+
+test('a path in a line to paste reaches the program whole, whatever the folder is called', { skip: WIN && 'it has no sh' }, () => {
+  const home = '/people/tara';
+  for (const name of ['callback', 'Noël', 'राज', "O'Brien", 'a b', 'jobs&more', 'jobs(2)', 'a;b']) {
+    const line = `printf %s ${short(`${home}/${name}/install.sh`, home)}`;
+    assert.equal(spawnSync('sh', ['-c', line], { encoding: 'utf8', env: { ...process.env, HOME: home } }).stdout, `${home}/${name}/install.sh`, name);
+  }
+  assert.equal(short(`${home}/callback/install.sh`, home), '~/callback/install.sh');
 });
 
 test('npm starts on this computer', () => {
