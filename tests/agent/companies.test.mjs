@@ -54,6 +54,17 @@ test('avoiding a company keeps the rest of the list, happens once, and can be un
   assert.equal(avoidList(root), before);
 });
 
+test('they stop avoiding a company under the shorter name its next post gives', async (t) => {
+  const root = scratch(t);
+  await avoidCompany('Ferngate India', root);
+  await avoidCompany('Globex', root);
+  const [here] = await markAvoided(loadCompanies([{ id: 'j1', company: 'Ferngate' }], root), root);
+  assert.equal(here.avoid?.company, 'Ferngate India');
+  assert.equal(await stopAvoiding('Ferngate', root), true);
+  assert.doesNotMatch(avoidList(root), /Ferngate/);
+  assert.match(avoidList(root), /Globex/);
+});
+
 test('the first company to avoid creates the list', async (t) => {
   const root = scratch(t);
   await avoidCompany('Acme', root, new Date(2026, 0, 5));

@@ -209,7 +209,11 @@ export function avoidCompany(name, root, today = new Date()) {
 }
 
 /** Take a company off that list. False when no row names it, for example when its whole website is on the list. */
-export const stopAvoiding = (name, root) => changeAvoidFile(root, (text) => text.split('\n').filter((line) => !isCompanyRow(line, name, loadNameBook(root))).join('\n'));
+export const stopAvoiding = (name, root) => changeAvoidFile(root, (text) => {
+  const lines = text.split('\n');
+  const keyOf = loadNameBook(root, [name, ...lines.map(companyCell)]); // "Acme India" is the row of "Acme" too, as on the screens
+  return lines.filter((line) => !isCompanyRow(line, name, keyOf)).join('\n');
+});
 
 /** What discover-ats needs to try the right job board first: its name in the address, or the whole address for Workday. */
 export function boardHint(url) {
