@@ -75,6 +75,21 @@ test("undo after a hand edit is a 409", async () => {
   assert.equal(body.code, "undo-stale");
 });
 
+test("a second no does not keep the reason of the first one, and Undo of an invitation does", async () => {
+  seed("Rejected", null);
+  writeFileSync(tracker, readFileSync(tracker, "utf8").replace("| ❌ | |", "| ❌ | [007](../reports/007-fixture.md) |"));
+  const kit = join(dataRoot, "data", "applications", "007.json");
+  mkdirSync(dirname(kit), { recursive: true });
+  writeFileSync(kit, JSON.stringify({ n: "007", company: "Fixture Alpha", outcome: { reason: "A skill I lack", stage: "No call yet", said: null, at: "2026-02-04T10:00:00Z" } }));
+  const reason = () => JSON.parse(readFileSync(kit, "utf8")).outcome?.reason;
+  await post({ n: "7", status: "Interview" });
+  await post({ n: "7", undo: true });
+  assert.deepEqual([rowStatus(), reason()], ["Rejected", "A skill I lack"]);
+  await post({ n: "7", status: "Interview" });
+  await post({ n: "7", status: "Rejected" });
+  assert.deepEqual([rowStatus(), reason()], ["Rejected", undefined]);
+});
+
 test("a status write still needs a status", async () => {
   seed("Evaluated", null);
   const { status } = await post({ n: "7" });

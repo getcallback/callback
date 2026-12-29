@@ -546,7 +546,9 @@ test('a clear no is saved as it is pasted, Undo asks again, and a no with anythi
     await answerReply(n, loadKit(n, root), () => {}, { text, ...more }, async ({ schema }) => (schema.properties.kind ? no : { subject: 'x', body: 'Hello,\n\nYes, gladly.\n\nTara' }));
     return [now().status, now().wrote];
   };
+  saveKit(n, { outcome: { reason: 'A skill I lack', stage: 'No call yet', said: null, at: '2026-12-01T10:00:00Z' } }, root); // from a no before they were invited after all
   assert.deepEqual(await paste('We went with somebody else this time. Good luck with your search.'), ['Rejected', false]);
+  assert.equal(loadKit(n, root).outcome, undefined, 'the old reason is not the reason of this no');
   assert.match(readFileSync(path.join(root, 'data', 'status-log.tsv'), 'utf8').trim().split('\n').at(-1), /\tApplied\tRejected\t/, 'through the engine, with its log');
   const [{ at, kept, by_itself }] = loadKit(n, root).replies;
   assert.deepEqual([Boolean(kept), by_itself], [true, true]);

@@ -6,7 +6,7 @@ import { getCallbackRoot } from '../engine/path-resolver.mjs';
 import { beforeTalk, isBooked, loadApplications } from './applications.mjs';
 import { whoHires } from './companies.mjs';
 import { run } from './evaluate.mjs';
-import { allKits, loadKit, NO_ANSWER, readText } from './kits.mjs';
+import { allKits, loadKit, NO_ANSWER, readText, saveKit } from './kits.mjs';
 
 const SCRIPT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'engine/outcome.mjs');
 export const STAGES = ['No call yet', 'The first call', 'Their test', 'The later rounds', 'The last round'];
@@ -17,11 +17,17 @@ const REASONS = {
 };
 /** `offered`: they made an offer, so nobody can say that they never answered. */
 export const reasonsFor = (status, offered = false) => Object.keys(REASONS[status] ?? {}).filter((reason) => !(offered && reason === NO_ANSWER));
-/** Why it ended, as they said it. Once they told this company that they took another job, or stay in theirs, I know it, and nobody asks them. */
+/** Why it ended, as they said it, for as long as it has ended. Once they told this company that they took another job, or stay in theirs, I know it, and nobody asks them. */
 export function whyEnded(kit, status) {
+  if (!(status in REASONS)) return undefined;
   const [last] = kit?.messages ?? [];
   const at = kit?.out_since ?? (last?.purpose === 'withdraw' ? last.at : null);
   return kit?.outcome ?? (at && status === 'Discarded' ? { stage: null, reason: kit.messages?.some(({ stays }) => stays) ? 'I stayed in my job' : 'I took another job', said: null, at } : undefined);
+}
+/** It ends a second time, after they opened it again: the reason from the first time is not the reason now. `row`: its number in the tracker. */
+export function endsAgain(row, root = getCallbackRoot()) {
+  const n = loadApplications(root).find((entry) => entry.row === String(row))?.n;
+  if (n && loadKit(n, root)?.outcome) saveKit(n, { outcome: undefined }, root);
 }
 
 /** What the status of a row in the tracker was before now. */
