@@ -931,6 +931,25 @@ test('a wish that changes while I look is looked for at once, not after all of t
   assert.deepEqual(chosen.slice(0, 2), [16, 20], 'the page never says that it read more than it chose');
 });
 
+test('one job that I found is spoken of as one', async (t) => {
+  const root = await meeting(t);
+  await saveAnswer({ id: 'work', picked: ['ai'] }, root);
+  await saveAnswer({ id: 'where', picked: ['remote'] }, root);
+  const dir = path.join(root, 'data', 'first-look');
+  const url = 'https://jobs.example.com/1';
+  const said = [];
+  await look((words) => said.push(words), root, {
+    script: async (name) => {
+      if (name !== 'engine/scan.mjs') return saveRead({ id: jobId(url), url, state: 'read', score: 4, read: { fit: { work: 5, skills: 4, level: 5, place: 5, company: 3 } } }, dir);
+      mkdirSync(path.join(dir, 'data'), { recursive: true });
+      writeFileSync(path.join(dir, 'data', 'pipeline.md'), `- [ ] ${url} | Mock | ML Engineer\n`);
+    },
+    pick: async (jobs) => jobs,
+    research: async () => {},
+  });
+  assert.deepEqual(said.filter((words) => /openings?|posts?$/.test(words)), ['Choosing the best of 1 opening', 'Reading 1 post']);
+});
+
 test('what the first search found joins their files, and its calls to Claude join the list of calls', async (t) => {
   const root = await meeting(t);
   const dir = path.join(root, 'data', 'first-look', 'data');

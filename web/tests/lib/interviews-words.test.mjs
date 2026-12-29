@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { answeredWords, byQuestion, clock, dayAndPlace, dayWords, dueRound, gradeWords, isMissing, isNear, lastDay, longDay, noStop, notOnCv, onDay, openTitle, pastWords, restWords, scoreWords, starterOf, stillOpen, testsWords, timeWords, trend } from '../../src/lib/interviews/words.mjs';
+import { answeredWords, byQuestion, clock, dayAndPlace, dayWords, dueRound, gradeWords, isMissing, isNear, lastDay, lengthWords, longDay, noStop, notOnCv, onDay, openTitle, pastWords, restWords, scoreWords, starterOf, stillOpen, testsWords, timeWords, trend } from '../../src/lib/interviews/words.mjs';
 
 test('a score reads as one plain word', () => {
   assert.deepEqual([4, 3.9, 3, 2.9, 2.2, 2.1].map(scoreWords), ['Strong', 'Good', 'Good', 'Fair', 'Fair', 'Weak']);
@@ -68,6 +68,7 @@ test('the evening before an interview says when to stop', () => {
   assert.match(said('2026-03-02', false), /is today\. Read the likely questions once more/);
   assert.match(said('2026-03-02', true), /is today\. Do the one short exercise from your practice, and read the likely questions once more, then rest/);
   assert.deepEqual([answeredWords(3, 6), answeredWords(6, 6)], ['You have answered 3 of about 6 questions.', 'You have answered 6 questions, so you can finish it.']);
+  assert.deepEqual(['Yes.', 'I would ask first', null].map(lengthWords), ['1 word', '4 words', '0 words']);
 });
 
 test('a second try is the same question, and keeps its number', () => {

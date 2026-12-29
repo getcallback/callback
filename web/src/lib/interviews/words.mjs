@@ -115,6 +115,12 @@ export function restWords(day, practised, today = new Date()) {
 /** How far a practice they stopped had come. @param {number} answers @param {number} questions about how many it has */
 export const answeredWords = (answers, questions) => (answers < questions ? `You have answered ${answers} of about ${questions} questions.` : `You have answered ${answers} questions, so you can finish it.`);
 
+/** How long an answer is: "84 words". @param {string | null} answer */
+export function lengthWords(answer) {
+  const words = answer?.match(/\S+/g)?.length ?? 0;
+  return `${words} ${words === 1 ? "word" : "words"}`;
+}
+
 /** Somebody's words without a full stop of their own, where the sentence around them has one. @param {string} text */
 export const noStop = (text) => text.trim().replace(/\.+$/, "");
 
