@@ -31,6 +31,8 @@ test('a closure sentence closes the posting whichever noun names it', () => {
     'The posting you are looking for is no longer available.',
     'Posting no longer available.',
     'This job posting is no longer open for applications.',
+    'This opportunity is no longer available.',
+    'This opportunity is closed.',
   ]) {
     assert.equal(classify(body), 'expired', body);
   }
@@ -51,6 +53,8 @@ test('live copy about the region, the applicant group or the channel stays activ
     'This posting is closed to external applicants; internal candidates can still apply.',
     'This posting is not available for remote work in the EU.',
     'This listing is no longer available in London; it remains open in Leeds.',
+    'This opportunity is closed to agencies.',
+    'You take the opportunity to own closed source models.',
     'This posting is no longer advertised on LinkedIn; apply on our website.',
     'This posting is closed-loop control of the platform.',
     'This posting is not available in all states.',
