@@ -164,7 +164,7 @@ function Signals({ signals, client }: { signals: Signal[]; client: boolean | "ma
     <section>
       <h3 className="text-lg font-semibold">Why it might be hiring</h3>
       <p className="mt-1 text-sm text-quiet">This is only a sign. Nobody there has confirmed a job.</p>
-      <ul className="rows">
+      <ul role="list" className="rows">
         {signals.map((signal) => (
           <li key={signal.signal}>
             {signal.signal}
@@ -187,7 +187,7 @@ function Jobs({ jobs, fake, passed, company, watched: loaded, avoided }: { jobs:
       <h3 className="text-lg font-semibold">Open jobs there</h3>
       {jobs.length === 0 && <p className="mt-3 text-quiet">{fake ? "None that I trust." : passed ? <>Only what is on your <Link href="/jobs?view=passed" className="link">Not for me</Link> list.</> : "I have not found one."}</p>}
       {jobs.length > 0 && (
-        <ul className="mt-1">
+        <ul role="list" className="mt-1">
           {(all ? jobs : jobs.slice(0, JOBS_AT_FIRST)).map((job) => (
             <li key={job.id}>
               <Link href={`/jobs?job=${job.id}`} className="row -mx-3 grid grid-cols-ends gap-x-6 text-sm">
@@ -242,7 +242,7 @@ function People({ people, company, application }: { people: Person[]; company: s
   return (
     <section>
       <h3 className="text-lg font-semibold">People at {company}</h3>
-      <ul className="rows">
+      <ul role="list" className="rows">
         {people.map((person) => (
           <li key={`${person.name} ${person.link}`} className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1 text-sm">
             <span>
@@ -271,7 +271,7 @@ function Found({ research, onAgain }: { research: Research; onAgain?: () => void
         {FOUND.filter(([part]) => research[part]?.length).map(([part, title]) => (
           <div key={part}>
             <h4 className="text-sm font-semibold">{title}</h4>
-            <ul className="rows text-sm">
+            <ul role="list" className="rows text-sm">
               {research[part]!.map(({ fact, source, figures }: Fact) => <li key={fact}>{fact}{figures?.some(({ whose }) => whose === "not clear") && " The page does not say whose figure this is."} <Source href={source} /></li>)}
             </ul>
           </div>

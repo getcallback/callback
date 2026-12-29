@@ -144,7 +144,7 @@ export function CallScreen({ applications, about, pay, notice, why, away, asks, 
           <section aria-labelledby="ask" className={shows("ask")}>
             {chosen && <Job entry={chosen} className="mb-4 @sentence/page:hidden" />}
             <h2 id="ask" className="font-semibold">Good questions to ask</h2>
-            <ol className="mt-1 divide-y divide-line text-pretty">{(chosen?.asks ?? asks).map((ask) => <li key={ask} className="py-1">{ask}</li>)}</ol>
+            <ol role="list" className="mt-1 divide-y divide-line text-pretty">{(chosen?.asks ?? asks).map((ask) => <li key={ask} className="py-1">{ask}</li>)}</ol>
           </section>
           <div className={cn("@sentence/page:hidden", part !== (chosen ? "ask" : "say") && "hidden")}><Real signs={fake} open={!chosen} /></div>
         </div>

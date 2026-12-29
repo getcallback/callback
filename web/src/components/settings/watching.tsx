@@ -62,7 +62,7 @@ function SwitchList({ title, list, entries, onChange }: { title: string; list: "
         {entries.length > SHOWN && <Input type="search" aria-label={`Find in ${title.toLowerCase()}`} placeholder="Find one" value={find} onChange={(e) => setFind(e.target.value)} className="@sentence:w-1/3" />}
       </div>
       {problem && <p role="alert" className="mt-3 text-sm font-medium text-problem">{problem}</p>}
-      <ul className="mt-1 divide-y divide-line">
+      <ul role="list" className="mt-1 divide-y divide-line">
         {(all || words ? matches : matches.slice(0, SHOWN)).map((entry) => (
           <li key={entry.name}>
             <label className="row -mx-3 flex min-h-11 cursor-pointer items-center gap-3">

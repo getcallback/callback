@@ -158,7 +158,7 @@ export default async function TodayPage() {
                       {all.words && <Link href={all.href} className="link-alone -my-2 shrink-0 text-sm">{all.words}</Link>}
                     </div>
                     {kind === "near" && <p className="mt-1 text-pretty text-sm text-quiet">{list.length === 1 ? "This one scores" : "These score"} a little under 4.0. Have a look if the reason is fine for you.</p>}
-                    <ul className="-mx-3 mt-1">
+                    <ul role="list" className="-mx-3 mt-1">
                       {jobs.map(({ job, href, todo }) => (
                         <li key={href}>
                           <Link href={href} className="row flex items-start gap-3">

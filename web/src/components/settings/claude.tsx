@@ -140,7 +140,7 @@ export function Claude() {
       {others.length > 0 && (
         <div className="mt-6">
           <h3 className="text-sm font-semibold">Switch to another account</h3>
-          <ul className="mt-1">
+          <ul role="list" className="mt-1">
             {others.map((entry) => (
               <li key={entry.dir} className="flex min-h-11 items-center justify-between gap-6">
                 <span className="min-w-0 truncate">{entry.email}</span>

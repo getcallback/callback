@@ -48,7 +48,7 @@ export function Lines({ entries, talk = false, found = false, onAdded, onNone, c
   return (
     <>
       <p>{found ? "I keep a line under Your work, and use it in every CV for a job that asks for it." : "Nothing goes on your CV until you add it."} Change any word, and deselect a line that no employer should read.</p>
-      <ol className="rows mt-1">{drafts.map((draft, i) => <Line key={i} draft={draft} proposed={entries[i].entry} onEdit={(change) => edit(entries[i].entry, change)} />)}</ol>
+      <ol role="list" className="rows mt-1">{drafts.map((draft, i) => <Line key={i} draft={draft} proposed={entries[i].entry} onEdit={(change) => edit(entries[i].entry, change)} />)}</ol>
       {children}
       {problem && <Note kind="problem" title={problem} className="mt-4" />}
       <div className="mt-6 flex flex-wrap gap-2">
@@ -78,7 +78,7 @@ function Line({ draft, proposed, onEdit }: { draft: Draft; proposed: string; onE
           : <Textarea aria-label={`The ${draft.instead ? "new line" : "line"} for ${draft.title}`} value={wordsOf(draft.entry.slice(kept.length))} disabled={!draft.on} onChange={(e) => onEdit({ entry: kept + inFile(proposed.slice(kept.length), e.target.value) })} rows={Math.min(12, Math.ceil(draft.entry.length / 62) + 1)} className="mt-2 min-h-0 field-sizing-content text-sm" />}
         <details className="mt-1 text-sm">
           <summary className="font-medium text-link">Where each fact came from<span className="sr-only">, for {draft.title}</span></summary>
-          <ul className="space-y-2">{draft.facts.map((fact) => <li key={fact.fact}>{fact.fact}<q className="block border-l-2 border-line pl-4 text-quiet">{fact.quote}</q></li>)}</ul>
+          <ul role="list" className="space-y-2">{draft.facts.map((fact) => <li key={fact.fact}>{fact.fact}<q className="block border-l-2 border-line pl-4 text-quiet">{fact.quote}</q></li>)}</ul>
         </details>
       </div>
     </li>

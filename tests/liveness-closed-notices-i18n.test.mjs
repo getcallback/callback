@@ -10,7 +10,7 @@ const PAD = 'Senior engineer. We build things for customers. '.repeat(10);
 const classify = (bodyText, applyControls = []) =>
   classifyLiveness({ status: 200, requestedUrl: URL, finalUrl: URL, bodyText, applyControls, now: NOW });
 
-test('closed-posting notices in eight more languages read as expired', () => {
+test('closed-posting notices in more languages read as expired', () => {
   const notices = [
     'This posting is closed',
     'This posting is no longer available',
@@ -25,6 +25,11 @@ test('closed-posting notices in eight more languages read as expired', () => {
     'Questo annuncio non è più online',
     'Deze vacature is niet meer beschikbaar',
     'Deze vacature is vervuld',
+    'Annonsen är inte längre aktiv', 'Den här tjänsten är tillsatt.', 'Ansökningstiden har gått ut',
+    'Stillingen er besat', 'Jobopslaget er ikke længere aktivt', 'Ansøgningsfristen er udløbet',
+    'Ta oferta pracy jest nieaktualna', 'Rekrutacja została zakończona', 'Ogłoszenie jest już nieaktywne',
+    'Bu ilan yayından kaldırılmıştır.', 'İlanın başvuru süresi dolmuştur',
+    '마감된 공고입니다', '본 채용공고는 마감되었습니다', '이 공고는 이미 종료되었습니다',
     'Данная вакансия закрыта',
     'Эта вакансия в архиве',
     'この求人は掲載を終了しました',
@@ -50,6 +55,8 @@ test('copy that only talks about a closure, or a card badge, is not a closure', 
     'Cuando esta vacante ha sido cubierta te avisamos',
     'Quando questa posizione è chiusa ti avvisiamo',
     'Zodra deze vacature vervuld is, nemen we contact op',
+    'Om tjänsten är tillsatt hör vi av oss', 'När annonsen har gått ut går vi igenom ansökningarna', 'Når stillingen er besat, får du besked', 'Hvis stillingen er besat, skriver vi',
+    'Jeśli rekrutacja została zakończona, damy znać', 'Rekrutacja zakończona', 'Annons avslutad', 'Bu ilan yayından kaldırılmıştır ise bize yazın', '공고는 채용이 완료되면 마감됩니다', '이 공고가 마감되면 알려 드립니다',
     'Пока эта вакансия закрыта не пишите',
     'Ofertas cerradas',
     'Vagas encerradas',

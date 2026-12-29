@@ -56,7 +56,7 @@ export function RoundPane({ round, past, jobs, problem, onStart, onPick }: {
       {tried.length > 0 && (
         <section>
           <h3 className="text-lg font-semibold">Your last rounds</h3>
-          <ul className="mt-1">
+          <ul role="list" className="mt-1">
             {tried.slice(0, 5).map((entry) => (
               <li key={entry.id}>
                 <button type="button" onClick={() => onPick(`past-${entry.id}`)} className="row -mx-3 flex min-h-11 w-[calc(100%+1.5rem)] items-baseline justify-between gap-6 text-left text-sm">
@@ -71,7 +71,7 @@ export function RoundPane({ round, past, jobs, problem, onStart, onPick }: {
       {round.turned_down && round.turned_down.length > 0 && (
         <FoldRow title="Why others were rejected">
           <p className="text-sm text-quiet">Each comes from one person, so it may not be true for you.</p>
-          <ul className="rows">
+          <ul role="list" className="rows">
             {round.turned_down.map(({ why, company, by, url }) => <li key={why}>{company && `${company}. `}{why} <a href={url} target="_blank" rel="noreferrer" className="link">Said by {by}</a></li>)}
           </ul>
         </FoldRow>

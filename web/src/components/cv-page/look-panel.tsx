@@ -84,7 +84,7 @@ export function LookPanel({ cv, main, onChange, onAdd, children }: { /** What el
 
       <h2 className="mt-8 text-base font-semibold">Sections</h2>
       <p className="text-sm text-quiet">To give one another name, click its heading on the page.</p>
-      <ul className="mt-2">
+      <ul role="list" className="mt-2">
         {sections.map((key) => {
           const shown = onPage(cv, key);
           const at = order.indexOf(key); // the summary and the strengths stay at the top

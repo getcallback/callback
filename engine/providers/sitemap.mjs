@@ -140,7 +140,7 @@ function warn(message) {
  * @param {unknown} raw
  * @returns {URL|null}
  */
-function resolveSitemapUrl(raw) {
+export function resolveSitemapUrl(raw) {
   let parsed;
   try {
     parsed = new URL(text(raw));

@@ -91,7 +91,7 @@ export function SessionReading({ session, day = null, roundName, act, error, gon
       {session.kind === "practice" ? (
         <section>
           <Title>Every question</Title>
-          <ol className="divide-y divide-line">
+          <ol role="list" className="divide-y divide-line">
             {byQuestion(session.turns).map((tries, i) => <Question key={i} number={i + 1} tries={tries} over={Boolean(session.debrief)} />)}
           </ol>
         </section>
@@ -112,7 +112,7 @@ function Points({ title, items }: { title: string; items: string[] }) {
   return (
     <div>
       <Title>{title}</Title>
-      <ul className="rows">{items.map((item) => <li key={item}><Coded text={item} /></li>)}</ul>
+      <ul role="list" className="rows">{items.map((item) => <li key={item}><Coded text={item} /></li>)}</ul>
     </div>
   );
 }
@@ -134,7 +134,7 @@ function PracticeDebriefBody({ debrief: d, before, back }: { debrief: PracticeDe
       {d.say_better && d.say_better.length > 0 && (
         <section>
           <Title>What to say better</Title>
-          <ul className="rows">
+          <ul role="list" className="rows">
             {d.say_better.map(({ said, better }) => <li key={said} className="space-y-1"><p className="text-sm text-quiet">You said: “{said}”</p><p><span className="font-semibold">Say:</span> <WithGaps text={better} /></p></li>)}
           </ul>
         </section>
@@ -143,7 +143,7 @@ function PracticeDebriefBody({ debrief: d, before, back }: { debrief: PracticeDe
       {d.move_on !== "yes" && d.not_ready.length > 0 && <Points title="What is not ready yet" items={d.not_ready.slice(0, 3)} />}
       <section>
         <Title>{d.work_on.length === 1 ? "Work on this" : "Work on these"}</Title>
-        <ol className="rows">
+        <ol role="list" className="rows">
           {d.work_on.map(({ what, how, kind, better }, i) => (
             <li key={what} className="flex items-baseline gap-3">
               <span className="text-sm tabular-nums">{i + 1}</span>
@@ -155,7 +155,7 @@ function PracticeDebriefBody({ debrief: d, before, back }: { debrief: PracticeDe
       {d.stories.length > 0 && (
         <section>
           <Title>Stories to prepare</Title>
-          <ul className="rows">
+          <ul role="list" className="rows">
             {d.stories.map(({ story, use_for, add }) => (
               <li key={story}>
                 <Link href={`/interviews?story=${encodeURIComponent(story)}`} className="link @max-reading:link-alone">{story}</Link>
@@ -176,7 +176,7 @@ function RealDebriefBody({ debrief: d, job }: { debrief: RealDebrief; job: Real[
       <p className="text-lg leading-relaxed">{d.headline}</p>
       <section>
         <Title>Do this next</Title>
-        <ol className="rows">
+        <ol role="list" className="rows">
           {d.do_next.map((item, i) => <li key={item} className="flex items-baseline gap-3"><span className="text-sm tabular-nums">{i + 1}</span><span>{item}</span></li>)}
         </ol>
         {d.hear_by && <p className="mt-3 text-sm">They said they would write by {dayWords(d.hear_by)}.</p>}
@@ -189,7 +189,7 @@ function RealDebriefBody({ debrief: d, job }: { debrief: RealDebrief; job: Real[
       )}
       <section>
         <Title>What they asked</Title>
-        <ul className="divide-y divide-line">
+        <ul role="list" className="divide-y divide-line">
           {d.questions.map((q, i) => (
             <li key={i}>
               <FoldRow open={q.went === "gap"} title={q.question} side={WENT[q.went]} className="space-y-3 text-sm">
@@ -206,14 +206,14 @@ function RealDebriefBody({ debrief: d, job }: { debrief: RealDebrief; job: Real[
       <div>
         {d.they_care_about.length > 0 && (
           <FoldRow title="What they care about">
-            <ul className="space-y-4">
+            <ul role="list" className="space-y-4">
               {d.they_care_about.map((x) => <li key={x.what}><p className="font-semibold">{x.what}</p>{x.quote && <p className="my-1 border-l-2 border-line pl-4 text-sm">&ldquo;{x.quote}&rdquo;</p>}<p className="text-sm">Talk about: {x.use}</p></li>)}
             </ul>
           </FoldRow>
         )}
         {d.about_them.length > 0 && (
           <FoldRow title="What it says about them">
-            <ul className="space-y-4">
+            <ul role="list" className="space-y-4">
               {d.about_them.map((x) => <li key={x.sign}><p>{x.sign}</p><p className="my-1 border-l-2 border-line pl-4 text-sm">&ldquo;{x.quote}&rdquo;</p><p className="text-sm">Ask next time: {x.ask}</p></li>)}
             </ul>
           </FoldRow>

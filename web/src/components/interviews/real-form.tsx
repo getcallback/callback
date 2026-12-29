@@ -89,7 +89,7 @@ export function HowItWent({ rounds, jobs, job, titled = false }: Props) {
       </div>}
       <section>
         <h3 className="text-lg font-semibold">{ASK}</h3>
-        <ul className="mb-4 mt-3 space-y-1 text-sm text-quiet">
+        <ul role="list" className="mb-4 mt-3 space-y-1 text-sm text-quiet">
           <li>Every question you remember, and what you said.</li>
           <li>Where they disagreed or got interested.</li>
           <li>What comes next, and anything you promised to send.</li>

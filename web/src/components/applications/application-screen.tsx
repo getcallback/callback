@@ -196,7 +196,7 @@ export function ApplicationScreen({ application, kit, past, connected, people, c
   const wrote: Part = { id: "messages", name: "Messages", about: pasteName(company), open: notRead, body: (
     <div className="max-w-reading space-y-6">
       {paste !== "top" && <div id="wrote" role="group" aria-label={pasteName(company)} className="scroll-mt-6 space-y-4"><PasteReply n={n} company={company} asked /><p className="text-sm"><Link href={`/applications/call?n=${n}`} className="link-alone">They called me</Link></p></div>}
-      {count > 0 && <ul className="divide-y divide-line">
+      {count > 0 && <ul role="list" className="divide-y divide-line">
         {[...messages.map((message) => ({ at: message.at, body: <><Written message={message} /><Copy text={message.body} what="what you wrote" /></> })), ...received.map((entry) => ({ at: entry.at, body: <><p className="text-sm text-quiet">{entry.posed ? unnamed(`Somebody else ${entry.call ? "called" : "wrote this"} in the name of ${company}`) : entry.call ? "Your notes of the call" : "They wrote"}</p><p className="mt-2 whitespace-pre-line break-words">{entry.text}</p></> }))].sort((a, b) => b.at.localeCompare(a.at)).map(({ at, body }) => <li key={at} className="py-6">{body}</li>)}
       </ul>}
     </div>

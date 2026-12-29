@@ -58,7 +58,7 @@ export function Fact({ says, hint, note, missing, value, long, names, children, 
           <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-3">
             {!lines.length ? <p className="text-quiet">{missing}</p>
               : names ? <p className="min-w-0 flex-1 basis-40 break-words">{lines.join(lines.some((line) => line.includes(",")) ? "; " : ", ")}</p>
-              : <ul className="min-w-0 flex-1 basis-40 space-y-1 break-words">{lines.map((line) => <li key={line}>{line}</li>)}</ul>}
+              : <ul role="list" className="min-w-0 flex-1 basis-40 space-y-1 break-words">{lines.map((line) => <li key={line}>{line}</li>)}</ul>}
             <Change ref={change} onClick={() => { onOpen?.(); setOpen(true); }} aria-label={`${lines.length ? "Change" : "Tell me"}: ${says}`}>{lines.length ? "Change" : "Tell me"}</Change>
           </div>
         )}

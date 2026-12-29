@@ -728,6 +728,7 @@ Dev loop: `node tests/test-all.mjs --only providers/{name}`. Before you commit: 
 | Retry/backoff via the shared helper, default policy | `engine/providers/a16z-speedrun-talent.mjs` |
 | Retry/backoff via the shared helper, policy override | `engine/providers/workday.mjs`, `engine/providers/oraclecloud.mjs` |
 | Detecting a clamped `total`, recovering it via query fan-out + dedup | `engine/providers/workday.mjs` (facet split) |
+| Employer careers page with one card for each job, read by a pattern in the entry | `engine/providers/careers-page.mjs` |
 | Employer careers-site sitemap, robots.txt checked before every fetch | `engine/providers/sitemap.mjs` |
 
 `fetchJsonWithRetry` / `fetchTextWithRetry` (`engine/providers/_http.mjs`) take an

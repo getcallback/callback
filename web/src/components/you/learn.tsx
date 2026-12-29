@@ -69,7 +69,7 @@ function Skill({ gap: { skill, jobs, no }, advice, open }: { gap: Gap; advice?: 
           </div>
         )}
         {jobs.length > 0 && <h3 className={advice || no ? "mt-6 text-sm font-semibold" : "sr-only"}>Jobs that ask for it</h3>}
-        <ul className="-mx-3 mt-1">
+        <ul role="list" className="-mx-3 mt-1">
           {(all ? jobs : jobs.slice(0, JOBS_SHOWN)).map((job) => (
             <li key={job.id}><Link href={`/jobs?job=${job.id}`} className="row grid min-h-11 grid-cols-ends items-center gap-x-6 text-sm"><span className="font-medium">{job.title}, {job.company}</span><Fit score={job.score} /></Link></li>
           ))}

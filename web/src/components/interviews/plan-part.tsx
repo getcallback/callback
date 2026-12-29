@@ -82,13 +82,13 @@ export function PlanPart({ heading, initial, past, enough, fold, onStart, onPlan
 function Days({ plan, past, enough, onStart }: { plan: Plan; past: PastRow[]; enough: boolean; onStart: (round: RoundId) => Promise<void> }) {
   const now = today();
   return (
-    <ol className="rows">
+    <ol role="list" className="rows">
       {plan.days.filter((day) => (enough ? day.date > now : day.date >= now)).map((day) => (
         <li key={day.date} className="grid items-baseline gap-x-6 gap-y-1 @sentence:grid-cols-dates">
           <p className={`text-sm ${day.date === now ? "font-semibold" : ""}`}>{dayWords(day.date)}</p>
           <div>
             <p className="font-semibold">{day.focus}</p>
-            <ul className="mt-1 space-y-1 text-sm">
+            <ul role="list" className="mt-1 space-y-1 text-sm">
               {day.tasks.map((task) => (
                 <li key={task.do} className="flex items-baseline gap-3">
                   <span className="w-14 shrink-0 text-quiet">{task.minutes} min</span>

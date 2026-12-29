@@ -214,6 +214,15 @@ const HARD_EXPIRED_PATTERNS = [
   /\b(?:questa|questo|quest'|l'|la|il) ?(?:offerta(?: di lavoro)?|posizione|inserzione|annuncio|ricerca) (?:di lavoro )?(?:non e piu (?:disponibile|online|attiv[ao]|valid[ao]|visibile)|e (?:scadut[ao]|chius[ao]|stat[ao] (?:chius[ao]|rimoss[ao]))|risulta (?:scadut[ao]|chius[ao]))\b/i,
   // Dutch.
   /\bdeze vacature (?:is )?(?:niet meer (?:beschikbaar|online|actief|open)|vervuld|gesloten|verlopen|(?:reeds|al|inmiddels) (?:ingevuld|vervuld|gesloten))\b/i,
+  // Swedish and Danish. "Om tjänsten är tillsatt" and "Når stillingen er besat" are no closures.
+  /(?<!\b(?:om|nar|hvis|innan|for) )\b(?:(?:den har |denna )?(?:annonsen|tjansten|jobbannonsen|annons|tjanst) (?:ar (?:inte langre (?:aktiv|tillganglig|oppen|ledig)|(?:redan |nu )?(?:tillsatt|stangd|avslutad))|har (?:gatt ut|utgatt|stangts|tagits bort))|ansokningstiden har gatt ut)\b/i,
+  /(?<!\b(?:nar|hvis|om) )\b(?:(?:stillingen|jobopslaget|opslaget|jobannoncen) er (?:ikke l(?:æ|ae)ngere (?:ledig|aktiv|aktivt|tilg(?:æ|ae)ngelig[t]?)|(?:nu |allerede )?(?:besat|udl[øo]bet|lukket))|ans[øo]gningsfristen er udl[øo]bet)\b/i,
+  // Polish, beside the archive notices above. "Rekrutacja zakończona" without a verb is also a badge on the card of another job.
+  /(?<!\b(?:jesli|gdy|jezeli|kiedy|czy) )\b(?:ta |ten )?(?:oferta(?: pracy)?|og[łl]oszenie|rekrutacja) (?:(?:jest|zosta[łl][ao]) (?:juz )?(?:nieaktualn[ae]|nieaktywn[ae]|zakonczon[ae]|zamkniet[ae])|(?:juz )?wygas[łl][ao])(?![\p{L}])/iu,
+  // Turkish. A condition ends in "ise" or "-ırsa", so a full stop or the end has to follow.
+  /(?<![\p{L}])(?:bu |is )?ilan(?:[ıi]n)?(?: basvuru)?(?: suresi)? (?:yayindan kaldirilmistir|yay[ıi]ndan kald[ıi]r[ıi]lm[ıi]st[ıi]r|dolmustur|sona ermistir|kapanm[ıi]st[ıi]r)(?=\s*(?:[.!]|$|\n))/iu,
+  // Korean. NFD takes its letters apart, so the pattern is taken apart too. "마감되면" (when it closes) is no closure.
+  new RegExp('(?:(?:이|본|해당) ?(?:채용 ?)?공고(?:는|가)? ?(?:이미 )?(?:마감|종료)(?:되었습니다|됐습니다)|(?:마감|종료)된 (?:채용 ?)?공고입니다)'.normalize('NFD'), 'u'),
   // Russian. "й" arrives as "и". \b knows only ASCII letters, hence the lookarounds.
   /(?<![\p{L}\p{N}])(?:данная|эта|указанная) вакансия (?:уже )?(?:закрыта|в архиве|больше не актуальна|неактуальна|снята с публикации|не актуальна)(?![\p{L}\p{N}])/iu,
   // Japanese, in unvoiced kana ("すでに" arrives as "すてに"). A notice about an earlier cycle (昨年の募集は…) is history.

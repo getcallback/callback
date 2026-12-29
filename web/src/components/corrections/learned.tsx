@@ -27,7 +27,7 @@ export function Learned({ corrections }: { corrections: Correction[] }) {
   };
   return (
     <div className="max-w-reading">
-      <ul className="rows border-b border-line">
+      <ul role="list" className="rows border-b border-line">
         {(all ? corrections : corrections.slice(0, AT_FIRST)).map(({ id, kind, line, at, company, title, now }) => (
           <li key={id} className="group flex items-start justify-between gap-6">
             <div className="min-w-0">

@@ -48,7 +48,7 @@ export function CvReview({ review, jobId, company, n, told }: { review: Review; 
       {review.doubts.length > 0 && (
         <>
           <h4 className="mt-6 font-semibold">What they may not believe</h4>
-          <ul className="rows">{review.doubts.map((d) => <li key={d.doubt}>{d.quote && <p className="mb-1 truncate text-sm text-quiet" title={d.quote}>&ldquo;{d.quote}&rdquo;</p>}<p className="font-medium">{d.doubt}</p><p className="text-sm">{d.fix}</p>{d.needs_fact && <TellMe n={n} about={d.doubt} as="doubt" told={told} />}</li>)}</ul>
+          <ul role="list" className="rows">{review.doubts.map((d) => <li key={d.doubt}>{d.quote && <p className="mb-1 truncate text-sm text-quiet" title={d.quote}>&ldquo;{d.quote}&rdquo;</p>}<p className="font-medium">{d.doubt}</p><p className="text-sm">{d.fix}</p>{d.needs_fact && <TellMe n={n} about={d.doubt} as="doubt" told={told} />}</li>)}</ul>
         </>
       )}
       <p className="mt-4 text-sm"><span className="font-semibold">Their first question:</span> {review.first_question}</p>

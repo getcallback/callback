@@ -154,7 +154,7 @@ function ByHand({ title, state, extra = [] }: { title: string; state: ApplyState
   if (!own.length && !notes.length && !extra.length) return null;
   return (
     <Section title={title}>
-      <ul className="divide-y divide-line">
+      <ul role="list" className="divide-y divide-line">
         {extra.map((q) => <Left key={q.id} question={q} />)}
         {own.map((q) => {
           const todo = q.why === "unread" ? "Look at the form to see what goes there." : q.by_hand === "file" ? "A file only you have. Attach it in the form." : "Read it, then tick it yourself.";
@@ -305,9 +305,9 @@ export function ApplyScreen({ application, says }: { application: Application; /
           {!state.closed && <p className="mb-6 hidden text-sm font-medium finger:@max-two/page:block">Go to your computer: the form is open there.</p>}
           {later && state.unanswered && <Note title="I could not answer every question this time." className="mb-6">{state.unanswered}</Note>}
           <ByHand title="Still for you in the form" state={state} extra={[...todo, ...differs]} />
-          {blank.length > 0 && <Fold title={`${count(blank.length, "question")} you can leave blank`}><ul className="divide-y divide-line">{blank.map((q) => <Left key={q.id} question={q} />)}</ul></Fold>}
+          {blank.length > 0 && <Fold title={`${count(blank.length, "question")} you can leave blank`}><ul role="list" className="divide-y divide-line">{blank.map((q) => <Left key={q.id} question={q} />)}</ul></Fold>}
           <Cv n={n} state={state} />
-          {inForm.length > 0 && <Fold title={later ? "What I filled in on this page" : "What I filled in"}><ul className="divide-y divide-line">{inForm.map((q) => <FilledRow key={q.id} question={q} />)}</ul></Fold>}
+          {inForm.length > 0 && <Fold title={later ? "What I filled in on this page" : "What I filled in"}><ul role="list" className="divide-y divide-line">{inForm.map((q) => <FilledRow key={q.id} question={q} />)}</ul></Fold>}
           {state.copy.length > 0 && !state.closed && (byHand
             ? <Section title="To copy" intro={COPYING}><CopyList groups={state.copy} /></Section>
             : <Fold title="Everything to copy" open={more}><p className="mb-4 text-sm text-quiet">{COPYING}</p><CopyList groups={state.copy} /></Fold>)}
@@ -337,7 +337,7 @@ export function ApplyScreen({ application, says }: { application: Application; /
   // What I wrote for this company is what they have not read yet. The rest is the same on every form.
   const mine = questions.filter((q) => !q.yours && q.value && (q.type === "textarea" || q.doubts?.length));
   const rest = questions.filter((q) => !q.yours && !mine.includes(q));
-  const answers = (all: ApplyQuestion[]) => <ul className="divide-y divide-line">{all.map((q) => <AnswerRow key={q.id} question={q} save={save} />)}</ul>;
+  const answers = (all: ApplyQuestion[]) => <ul role="list" className="divide-y divide-line">{all.map((q) => <AnswerRow key={q.id} question={q} save={save} />)}</ul>;
   return (
     <>
       <Header application={application} heading={open ? `${count(open, "question")} left for you` : "Ready to fill in"}

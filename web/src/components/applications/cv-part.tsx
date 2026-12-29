@@ -41,7 +41,7 @@ export function CvPart({ n, kit, cv, jobId, company, open }: { n: string; kit: K
         <div className="text-sm">
           <h3 className="font-semibold">New wording, please check</h3>
           <p className="mt-1 text-quiet">Your work does not say this clearly.</p>
-          <ul className="rows">{doubtsOnce(cv.new_wording).map((line) => <li key={line}>{line}</li>)}</ul>
+          <ul role="list" className="rows">{doubtsOnce(cv.new_wording).map((line) => <li key={line}>{line}</li>)}</ul>
         </div>
       )}
       <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm">
@@ -60,7 +60,7 @@ export function CvPart({ n, kit, cv, jobId, company, open }: { n: string; kit: K
           {cv.left_out.length > 0 && (
             <details>
               <summary className="font-semibold">What I left out ({cv.left_out.length})</summary>
-              <ul className="mt-1 space-y-3">{cv.left_out.map((item) => <li key={item.what}><span className="font-medium">{item.what}</span><span className="block text-quiet">{item.why}</span></li>)}</ul>
+              <ul role="list" className="mt-1 space-y-3">{cv.left_out.map((item) => <li key={item.what}><span className="font-medium">{item.what}</span><span className="block text-quiet">{item.why}</span></li>)}</ul>
             </details>
           )}
           {jobId && !cv.review && <AskReview jobId={jobId} company={company} />}
@@ -71,7 +71,7 @@ export function CvPart({ n, kit, cv, jobId, company, open }: { n: string; kit: K
       <div className="mt-10">
         <h3 className="font-semibold">What they ask for and your CV does not show</h3>
         {jobId && <p className="mt-3">If you have done one of these, tell me, and I write your CV again with it.</p>}
-        <ul className="rows">{unproven.map((ask) => <li key={ask.need} className="flex flex-wrap items-center justify-between gap-x-6"><span className="min-w-0 @max-reading:w-full @reading:flex-1">{ask.need}</span>{jobId && <TellMe n={n} about={ask.need} as="need" told={cv.told} />}</li>)}</ul>
+        <ul role="list" className="rows">{unproven.map((ask) => <li key={ask.need} className="flex flex-wrap items-center justify-between gap-x-6"><span className="min-w-0 @max-reading:w-full @reading:flex-1">{ask.need}</span>{jobId && <TellMe n={n} about={ask.need} as="need" told={cv.told} />}</li>)}</ul>
       </div>
     )}
     {open && jobId && cv.review && <CvReview review={cv.review} jobId={jobId} company={company} n={n} told={cv.told} />}

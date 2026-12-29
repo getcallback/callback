@@ -81,7 +81,7 @@ export function OnHold({ n, company, reply, why, sent, saving, onLetGo, onDone }
 const Times = ({ times, disabled, onPick }: { times: NonNullable<Application["times"]>; disabled: boolean; onPick: (time: { on: string; at: string }) => void }) => (
   <div className="max-w-field">
     <h3 className="text-sm font-semibold">Pick a time</h3>
-    <ul className="mt-2 space-y-2">
+    <ul role="list" className="mt-2 space-y-2">
       {times.map((time) => {
         const other = time.taken ? `You meet ${time.taken} then` : time.theirs.endsWith(" time") ? time.theirs.split(" at ")[1] : time.there;
         return (

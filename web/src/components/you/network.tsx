@@ -54,7 +54,7 @@ export function PeopleWhoCanHelp({ network }: { network: Network | null }) {
     <div className="max-w-reading">
       <p>{companies.length ? `You know someone at ${companies.length} ${companies.length === 1 ? "company that has" : "companies that have"} a job for you.` : "None of your connections work at a company that has a job for you right now. I check again whenever I find new jobs."}</p>
       {companies.length > 0 && (
-        <ul className="-mx-3 mt-1">
+        <ul role="list" className="-mx-3 mt-1">
           {(all ? companies : companies.slice(0, SHOWN)).map(({ name, people }) => (
             <li key={name}><Link href={`/companies?company=${encodeURIComponent(name)}`} className="row grid min-h-11 items-baseline gap-x-6 text-sm @sentence:grid-cols-names"><span className="font-medium wrap-anywhere">{name}</span><span className="text-quiet wrap-anywhere">{named(people)}</span></Link></li>
           ))}

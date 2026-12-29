@@ -50,7 +50,7 @@ export function ProfilesScreen({ at, profiles, hasCv }: { at: string; profiles: 
             <a href={open} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center gap-1 link text-sm">Open {name} <ArrowUpRight aria-hidden className="size-4" /></a>
             {seen && <p className="mb-3 text-sm text-quiet">{seen.says}{seen.source && <> <a href={seen.source} target="_blank" rel="noreferrer" className="link">Their page on this</a></>}</p>}
             {active && <p className="mb-3 text-sm text-quiet">{active.says} <a href={active.source} target="_blank" rel="noreferrer" className="link">Their page on this</a></p>}
-            <ul className="rows border-y border-line">{fields.map((field) => <Text key={field.key} field={field} />)}</ul>
+            <ul role="list" className="rows border-y border-line">{fields.map((field) => <Text key={field.key} field={field} />)}</ul>
           </Fold>
         );
       })}</div>

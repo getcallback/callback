@@ -73,7 +73,7 @@ function Working({ look }: { look: Look }) {
       {look.best.length > 0 && look.stage !== "prepare" && (
         <section aria-labelledby="best-so-far" className="mt-10">
           <h2 id="best-so-far" className="text-sm font-semibold">The best so far</h2>
-          <ul className="mt-3 space-y-3">
+          <ul role="list" className="mt-3 space-y-3">
             {look.best.map(({ company, title }) => <li key={company + title} className="flex items-center gap-3"><Tile name={company} /><span className="min-w-0"><span className="block text-sm font-medium">{title}</span><span className="block text-xs text-quiet">{company}</span></span></li>)}
           </ul>
         </section>

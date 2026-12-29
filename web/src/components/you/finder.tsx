@@ -121,7 +121,7 @@ function Picker({ list, busy, onRead }: { list: Listing; busy: boolean; onRead: 
                 <span className="min-w-0 flex-1 wrap-anywhere">{name}</span><span className="text-sm font-normal text-quiet">{ticked} of {ids.length}</span>
               </label>
               {note && <p className="pl-8 text-sm text-quiet">{note}</p>}
-              <ul className="rows">
+              <ul role="list" className="rows">
                 {(whole.includes(name) ? items : items.slice(0, FEW)).map(({ id, name: title, about }) => (
                   <li key={id}><label className="flex items-baseline gap-3"><input type="checkbox" checked={on.has(id)} onChange={(event) => flip([id], event.target.checked)} /><span className="min-w-0"><span className="block wrap-anywhere">{title}</span><span className="block text-sm text-quiet">{about}</span></span></label></li>
                 ))}

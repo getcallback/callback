@@ -204,7 +204,7 @@ export function LetterPart({ n, kit, letter, jobId, company, locked, sent, sourc
         <div className="mt-6">
           <h3 className="font-semibold">Read this before you send it</h3>
           <p className="text-sm text-quiet">The letter uses facts from {sources.length === 1 ? "this page" : "these pages"}, so they may ask you about {sources.length === 1 ? "it" : "them"}.</p>
-          <ul className="rows text-sm">{sources.map(({ fact, source }) => <li key={source}>{fact} <Source href={source} /></li>)}</ul>
+          <ul role="list" className="rows text-sm">{sources.map(({ fact, source }) => <li key={source}>{fact} <Source href={source} /></li>)}</ul>
         </div>
       )}
       {jobId && (
@@ -247,7 +247,7 @@ export function AnswersPart({ n, answers, intro, locked, sent }: { n: string; an
     <div className="max-w-reading">
       {intro && <p className="mb-4 text-sm text-quiet">{intro}</p>}
       {locked && <Locked lock={locked} />}
-      <ul className="divide-y divide-line">{[...yours, ...mine].map((item) => <Answer key={item.question} n={n} item={item} locked={locked} sent={sent} />)}</ul>
+      <ul role="list" className="divide-y divide-line">{[...yours, ...mine].map((item) => <Answer key={item.question} n={n} item={item} locked={locked} sent={sent} />)}</ul>
     </div>
   );
 }

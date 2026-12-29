@@ -118,7 +118,7 @@ export function Plan({ view, act, busy, error, onNext, onBack }: { view: Meeting
       {/* Not while a correction goes in: it would write over what they press here. */}
       {view.unsaid && !behind && <section className="mt-6 rounded-2xl bg-soft px-5 py-4 [&_:is(button,textarea)]:scroll-mb-40"><Lines question={view.unsaid} heading="h2" keep={keepLine} onWriting={onWriting} /></section>}
       {/* The button stays at the bottom, so what has the focus stops above it. */}
-      <ul ref={list} className={cn("divide-y divide-line [&_:is(button,input,textarea)]:scroll-mb-40", !incomplete && "mt-6")}>
+      <ul role="list" ref={list} className={cn("divide-y divide-line [&_:is(button,input,textarea)]:scroll-mb-40", !incomplete && "mt-6")}>
         {questions.filter((q) => q.answered && !q.follows).map((q) => (
           <li key={q.id}>
             {open === q.id ? (

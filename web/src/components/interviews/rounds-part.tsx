@@ -59,11 +59,11 @@ export function RoundsPart({ target, rounds, tracks, past, fold, onStart, onChan
   return (
     <Part title="The rounds I expect" fold={fold}>
       <p className="text-sm text-quiet">{FROM[main]}</p>
-      <ol className="rows">{rounds.likely.map(row)}</ol>
-      <FoldRow title="Other rounds you can practise"><ul className="rows">{rounds.others.map(row)}</ul></FoldRow>
+      <ol role="list" className="rows">{rounds.likely.map(row)}</ol>
+      <FoldRow title="Other rounds you can practise"><ul role="list" className="rows">{rounds.others.map(row)}</ul></FoldRow>
       {!target.told_rounds && !rounds.likely.some((round) => round.held) && (
         <FoldRow title="What to ask on the first call">
-          <ul className="rows text-sm">{FIRST_CALL.map((question) => <li key={question}>{question}</li>)}</ul>
+          <ul role="list" className="rows text-sm">{FIRST_CALL.map((question) => <li key={question}>{question}</li>)}</ul>
           <p className="mt-2 text-sm text-quiet">Then tell me what they said, and I prepare you for those rounds.</p>
         </FoldRow>
       )}

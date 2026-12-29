@@ -207,7 +207,7 @@ function Searches() {
       {sites.map(({ site, searches }) => (
         <div key={site} className="grid gap-x-4 gap-y-1 strip:grid-cols-dates">
           <span className="font-medium">{site}</span>
-          <ul className="flex flex-wrap gap-x-4 gap-y-1">{searches.map(({ title, url }) => <li key={url}><a href={url} target="_blank" rel="noreferrer" className="link inline-flex items-center finger:min-h-11">{title}</a></li>)}</ul>
+          <ul role="list" className="flex flex-wrap gap-x-4 gap-y-1">{searches.map(({ title, url }) => <li key={url}><a href={url} target="_blank" rel="noreferrer" className="link inline-flex items-center finger:min-h-11">{title}</a></li>)}</ul>
         </div>
       ))}
     </section>

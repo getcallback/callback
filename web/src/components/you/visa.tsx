@@ -67,7 +67,7 @@ export function VisaFacts({ visas: loaded }: { visas: VisaAnswer[] }) {
     <div id="visa" className="group grid items-baseline gap-x-6 gap-y-1 @sentence:grid-cols-names">
       <dt className="text-sm text-quiet">Work permit</dt>
       <dd className="min-w-0">
-        <ul className="space-y-4">
+        <ul role="list" className="space-y-4">
           {visas.map((row) => (
             <li key={row.name} onKeyDown={(event) => { if (event.key === "Escape" && open === row.name) close(); }}>
               <div className="flex items-baseline justify-between gap-6">

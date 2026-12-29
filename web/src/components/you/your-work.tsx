@@ -80,7 +80,7 @@ export function YourWork({ initial, hasGithub, folders, open }: { initial: Found
               <div className={lines.length ? "mt-10" : undefined}>
                 {lines.length > 0 && <h3 className="font-semibold">{view.stories.length === 1 ? "A story" : "Stories"} for your interviews</h3>}
                 <p className="text-sm text-quiet">Keep the ones that are true. You can change every word later, and fill in what is yours to add.</p>
-                <ul className="rows mt-1">
+                <ul role="list" className="rows mt-1">
                   {view.stories.map((story) => (
                     <li key={story.title}>
                       <details>
@@ -99,7 +99,7 @@ export function YourWork({ initial, hasGithub, folders, open }: { initial: Found
             {!view.reading && view.left.length > 0 && (
               <details open={!lines.length && !view.stories.length} className="mt-6 text-sm">
                 <summary className="font-medium">{many(view.left.length, "thing")} I could not read</summary>
-                <ul className="space-y-2">{view.left.map(({ id, name, why }) => <li key={id}><span className="font-medium">{name}</span> <span className="text-quiet">{why}</span></li>)}</ul>
+                <ul role="list" className="space-y-2">{view.left.map(({ id, name, why }) => <li key={id}><span className="font-medium">{name}</span> <span className="text-quiet">{why}</span></li>)}</ul>
                 <Button size="sm" variant="ghost" className="mt-2" onClick={() => act({ do: "seen" })}>Remove {view.left.length === 1 ? "it" : "them"}</Button>
               </details>
             )}

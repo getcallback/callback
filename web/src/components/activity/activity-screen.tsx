@@ -114,7 +114,7 @@ export function ActivityScreen({ loaded, past, full, runs, morning, loadedAt }: 
       <div className="divide-y divide-line border-line not-empty:border-t">
         {running.length + queued.length > 0 && (
           <Part name="Right now" words>
-            <ul className="rows">
+            <ul role="list" className="rows">
               {running.map((item) => {
                 const took = now - Date.parse(item.startedAt ?? item.addedAt);
                 const stuck = took > STUCK_AFTER_MS;
@@ -131,7 +131,7 @@ export function ActivityScreen({ loaded, past, full, runs, morning, loadedAt }: 
             {queued.length > 0 && (
               <details className={cn(running.length > 0 && "border-t border-line")}>
                 <summary className="text-sm font-semibold">{queued.length} waiting to start</summary>
-                <ul className="rows pl-5">{queued.map((item) => <Row key={keyOf(item)} title={nameOf(item)} actions={<Remove item={item} onRemove={remove} />} />)}</ul>
+                <ul role="list" className="rows pl-5">{queued.map((item) => <Row key={keyOf(item)} title={nameOf(item)} actions={<Remove item={item} onRemove={remove} />} />)}</ul>
               </details>
             )}
           </Part>
@@ -177,7 +177,7 @@ export function ActivityScreen({ loaded, past, full, runs, morning, loadedAt }: 
               <div className="max-w-sentence space-y-2 pt-1 empty:hidden">
                 {looked && <p className="text-pretty text-lg">I looked for jobs at {clockAt(looked.at)} and found {looked.found ? `${posts(looked.found)}, ${looked.good || "none"} of them worth your time` : "nothing new"}.{looked.closed > 0 && ` ${looked.closed} on your list had closed.`}</p>}
                 {looked?.quiet?.map((text) => <p key={text} className="text-pretty text-sm text-quiet">{text}</p>)}
-                {looked && looked.problems.length > 0 && <Note kind="problem" title={`${looked.problems.length === 1 ? "One part" : `${looked.problems.length} parts`} of that did not work.`}><ul>{looked.problems.map((text) => <li key={text}>{text}</li>)}</ul></Note>}
+                {looked && looked.problems.length > 0 && <Note kind="problem" title={`${looked.problems.length === 1 ? "One part" : `${looked.problems.length} parts`} of that did not work.`}><ul role="list">{looked.problems.map((text) => <li key={text}>{text}</li>)}</ul></Note>}
                 {run?.did && <p className="text-pretty text-lg">{run.did}</p>}
               </div>
               {items.length > 0 && (
@@ -223,7 +223,7 @@ function Rows({ items, render }: { items: Work[]; render: (item: Work) => React.
   const [all, setAll] = useState(false);
   return (
     <>
-      <ul className="rows">{(all ? items : items.slice(0, ROWS_AT_FIRST)).map(render)}</ul>
+      <ul role="list" className="rows">{(all ? items : items.slice(0, ROWS_AT_FIRST)).map(render)}</ul>
       {!all && items.length > ROWS_AT_FIRST && <button type="button" className={cn(link, "mr-6 text-sm")} onClick={() => setAll(true)}>Show all {items.length}</button>}
     </>
   );

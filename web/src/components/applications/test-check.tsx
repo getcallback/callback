@@ -89,7 +89,7 @@ const STATE = { missing: ["Missing", "text-careful"], "cannot tell": ["I cannot 
 
 function Requirements({ list }: { list: TestCheck["requirements"] }) {
   return (
-    <ul className="rows">
+    <ul role="list" className="rows">
       {list.map(({ quote, what, state, why }) => (
         <li key={quote + what}>
           <div className="flex items-baseline justify-between gap-6"><span className="font-medium"><Coded text={what} /></span><span className={`shrink-0 text-sm font-medium ${STATE[state][1]}`}>{STATE[state][0]}</span></div>
@@ -119,14 +119,14 @@ function Found({ n, check, main, back, plan, onAgain }: { n: string; check: Test
     met.length > 0 && { id: "met", name: `What is there (${met.length})`, body: listed(met) },
     { id: "they-ask", name: "What they may ask about your test", body: (
       <div className="max-w-reading">
-        <ol className="rows">{check.questions.map(({ question, why }) => <li key={question}><p className="font-medium"><Coded text={question} /></p><p className="text-sm text-quiet"><Coded text={why} /></p></li>)}</ol>
+        <ol role="list" className="rows">{check.questions.map(({ question, why }) => <li key={question}><p className="font-medium"><Coded text={question} /></p><p className="text-sm text-quiet"><Coded text={why} /></p></li>)}</ol>
         {problem && <Note className="mt-3" kind="problem" title={problem} />}
         <div className="mt-4"><Button variant="secondary" disabled={starting} onClick={practise}>{starting ? "Starting" : "Practise answering them"}</Button></div>
       </div>
     ) },
     Boolean(plan) && { id: "plan", name: "Your plan", body: plan },
-    check.left.length > 0 && { id: "unread", name: `What I did not read (${check.left.length})`, body: <ul className="rows max-w-reading">{check.left.map(({ name, why }) => <li key={name} className="text-sm"><span className="[overflow-wrap:anywhere] font-medium">{name}</span><span className="block text-quiet">{why}</span></li>)}</ul> },
-    check.skipped.length > 0 && { id: "skipped", name: `Lines of their task that I did not check (${check.skipped.length})`, body: <ul className="rows max-w-reading">{check.skipped.map((line) => <li key={line} className="text-sm">“{line}”</li>)}</ul> },
+    check.left.length > 0 && { id: "unread", name: `What I did not read (${check.left.length})`, body: <ul role="list" className="rows max-w-reading">{check.left.map(({ name, why }) => <li key={name} className="text-sm"><span className="[overflow-wrap:anywhere] font-medium">{name}</span><span className="block text-quiet">{why}</span></li>)}</ul> },
+    check.skipped.length > 0 && { id: "skipped", name: `Lines of their task that I did not check (${check.skipped.length})`, body: <ul role="list" className="rows max-w-reading">{check.skipped.map((line) => <li key={line} className="text-sm">“{line}”</li>)}</ul> },
   ];
   return (
     <section id="check">

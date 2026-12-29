@@ -45,7 +45,7 @@ export function CopyList({ groups }: { groups: CopyGroup[] }) {
       {groups.map(({ title, lines }, i) => (
         <div key={i}>
           <h3 className="mb-1 font-semibold wrap-anywhere">{title}</h3>
-          <ul className="-mx-3">
+          <ul role="list" className="-mx-3">
             {lines.map((line, row) => (
               <li key={row} className="flex">
                 {line.map((cell) => {
