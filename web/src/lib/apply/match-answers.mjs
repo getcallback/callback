@@ -81,13 +81,13 @@ const factFor = (facts, field) => {
 
 const ANOTHER_PERSON = /\b(?:refer\w*|emergency|manager|supervisor|spouse|father|mother|parent|guardian|nominee)\b.*\bname\b|\bname\b.*\b(?:refer\w*|emergency|manager|supervisor|spouse|father|mother|parent|guardian|nominee)\b/;
 /** The fields for a name, an email or a phone that come a second time, or after the name of another person. They are for a referee or somebody to call, and I know only theirs. */
-function forAnother(fields, facts) {
+function forAnother(fields, facts, before) {
   const seen = new Set();
   let another = false;
   return new Set(fields.filter(({ label }) => {
     const key = questionKey(label);
     const { name } = facts.find((one) => one.asks.test(key)) ?? {};
-    const named = seen.has("Full name") || (seen.has("First name") && seen.has("Last name"));
+    const named = before || seen.has("Full name") || (seen.has("First name") && seen.has("Last name"));
     if (named && ANOTHER_PERSON.test(key)) another = true;
     if (!/name$|^(?:Email|Phone)$/.test(name ?? "") || /\blegal\b/.test(key)) return false;
     const own = /\byour\b/.test(key);
@@ -206,14 +206,14 @@ export function answeredBefore(answers, { kit, profile }) {
 /**
  * The form's fields as the questions the page shows. `yours` stays as it is once set, so a question
  * does not move while the user types. `by_hand` marks what only the user can do, in the form itself.
- * `asks` is the pay I told them to ask this company for. `history` is what their CV says about the jobs and schools the form asks for.
- * @param {{ fields: object[], kit: object | null, profile: object, asks?: string | null, history?: ReturnType<typeof import("./past-fields.mjs").pastAnswers>["answers"], today?: string }} given
+ * `asks` is the pay I told them to ask this company for. `history` is what their CV says about the jobs and schools the form asks for. `named`: an earlier page of the form has their name.
+ * @param {{ fields: object[], kit: object | null, profile: object, asks?: string | null, history?: ReturnType<typeof import("./past-fields.mjs").pastAnswers>["answers"], named?: boolean, today?: string }} given
  */
-export function matchFields({ fields: read, kit, profile, asks = null, history = new Map(), today = new Date().toLocaleDateString("en-CA") }) {
+export function matchFields({ fields: read, kit, profile, asks = null, history = new Map(), named = false, today = new Date().toLocaleDateString("en-CA") }) {
   const fields = read.map((field) => ({ ...field, label: plainLabel(field.label) }));
   const answers = kit?.answers ?? [];
   const facts = profileFacts(profile);
-  const others = forAnother(fields, facts);
+  const others = forAnother(fields, facts, named);
   const { authorized_in: can = [], needs_visa_in: needed = [] } = profile?.location ?? {};
   // A permit tied to one employer stands in both lists, and it is one country.
   const beside = [...new Set([...can, ...needed])].filter((place) => fields.some((field) => RIGHT_TO_WORK.test(classifyApplyQuestion(field) ?? "") && (namesPlace(field.label, place) || namesPlace(spelled(field.label), place))));
@@ -254,7 +254,7 @@ export function matchFields({ fields: read, kit, profile, asks = null, history =
     if (value) return { ...answered(value, saved?.answer ? "kit" : "letter"), doubts: saved?.answer ? saved.doubts : kit?.letter_doubts };
     if (fromThem) return fromThem;
     if (draft) return offered("fit", draft);
-    if (others.has(id)) return { ...question, why: "personal", note: "This looks like it is for another person, such as a referee, and I know only yours." };
+    if (others.has(id)) return { ...question, another: true, why: "personal", note: "This looks like it is for another person, such as a referee, and I know only yours." };
     const fact = fitted(field, factFor(facts, field));
     return fact ? answered(fact, "profile") : question;
   });

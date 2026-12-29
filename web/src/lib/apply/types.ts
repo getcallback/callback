@@ -10,6 +10,8 @@ export type ApplyQuestion = {
   yours: boolean; why?: "personal" | "ai" | "ai_rule" | "fit" | "unread"; suggestion?: string; fits?: boolean;
   /** Why it is empty, or what they told me that answers it. */
   note?: string;
+  /** It is about somebody else, such as a referee, so it answers no other question with the same words. */
+  another?: boolean;
   /** What in it I cannot find in their history. */
   doubts?: Doubt[];
   /** What they typed gives away pay they keep to themselves. */

@@ -41,6 +41,8 @@ test("the name, email and phone of another person are never the ones of the pers
   assert.deepEqual(filled("Full name", "Email", "Phone number", "Name", "Email", "Phone"), ["Ada Test Person", mail, phone, "", "", ""]);
   assert.deepEqual(filled("Your name", "Your email", "Name", "Email"), ["Ada Test Person", mail, "", ""]);
   assert.deepEqual(filled("Last name", "First name", "Legal first name", "Email", "Phone", "City", "Emergency contact name", "Phone", "GitHub", "Your full name"), ["Test Person", "Ada", "Ada", mail, phone, "Testville", "", "", "", "Ada Test Person"]);
+  const later = matchFields({ fields: ["Name", "Company", "Email"].map((label) => field(label)), kit, profile, named: true });
+  assert.deepEqual(later.map(({ value, another }) => [value, another]), [["", true], ["", undefined], ["", true]], "an earlier page has the name of the person");
   assert.deepEqual(filled("Name of the employee who referred you", "Preferred first name", "First name", "Last name", "Email"), ["", "", "Ada", "Test Person", mail]);
 });
 
