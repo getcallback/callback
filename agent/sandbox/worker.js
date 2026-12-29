@@ -32,8 +32,9 @@ function same(one, other) {
         if (!(b instanceof Date && +a === +b)) return false;
       } else if (a instanceof Map || a instanceof Set) { // what is in it, whatever went in first
         if (a.constructor !== b.constructor || a.size !== b.size) return false;
-        const rest = [...b];
-        if (![...a].every((it) => { const at = rest.findIndex((its) => same(it, its)); return at >= 0 && rest.splice(at, 1); })) return false;
+        const is = a instanceof Map ? ([key, value], its) => its.has(key) && same(value, its.get(key)) : (it, its) => its.has(it); // quick, for a list of a hundred thousand
+        const rest = [...b].filter((it) => !is(it, a));
+        if (![...a].filter((it) => !is(it, b)).every((it) => { const at = rest.findIndex((its) => same(it, its)); return at >= 0 && rest.splice(at, 1); })) return false;
       } else {
         const keys = Object.keys(a);
         if (keys.length !== Object.keys(b).length || !keys.every((key) => key in b)) return false;
