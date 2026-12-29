@@ -649,7 +649,10 @@ export async function fillSession(
           gaveUp = true;
         }
       } else if (meta.type === "select") {
-        await loc.selectOption({ label: value }).catch(async () => {
+        // extract.ts shows the first 160 letters of a choice, so a longer one is found by its start.
+        const long = value.length < 159 ? -1 : (await loc.locator("option").allTextContents()).findIndex((text) => text.replace(/\s+/g, " ").trim().startsWith(value));
+        if (long >= 0) await loc.selectOption({ index: long });
+        else await loc.selectOption({ label: value }).catch(async () => {
           await loc.selectOption(value);
         });
       } else if (meta.type === "checkbox" && meta.options?.length) {

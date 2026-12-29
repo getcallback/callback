@@ -461,7 +461,7 @@ export async function verifyFill(frame: Frame, fields: ApplyField[], answers: Re
               .map((part) => (part || "").replace(/\s+/g, " ").trim())
               .filter((part) => !blankish(part));
             if (intended && intended.trim()) {
-              if (!texts.some((part) => norm(part) === norm(intended))) mismatches.push(f.id);
+              if (!texts.some((part) => norm(part) === norm(intended) || (intended.length >= 159 && norm(part).startsWith(norm(intended))))) mismatches.push(f.id);
             } else if (f.required && (blankish(value) || texts.length === 0)) requiredEmpty.push(f.id);
             continue;
           }

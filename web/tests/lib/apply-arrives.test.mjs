@@ -128,3 +128,9 @@ chrome("a plain form in a table, without one label, is read by the words beside 
   assert.deepEqual(fields.map((field) => [field.label, field.required, field.options]), [["Full Name *", true, undefined], ["Mobile No", false, undefined], ["Resume *", true, undefined], ["Can you travel?", false, ["Yes", "No"]]]);
   assert.deepEqual([inForm.fname, inForm.txt1, inForm.file1, issues], ["Tara Quill", "900 000 000", "C:\\fakepath\\Tara-Quill-CV.pdf", []]);
 });
+
+chrome("a choice of many words is chosen in a list, and 'Please select' is none", async (t) => {
+  const long = (end) => `${"I have worked with this for years. ".repeat(6)}${end}`;
+  const { fields, inForm, issues } = await fill(t, `<form>${NAME}<label>How well do you know it? <select name="know"><option value="">Please select</option><option value="a">Not at all</option><option value="b">${long("I can teach it.")}</option></select></label></form>`, {}, { also: ([, know]) => ({ [know.id]: know.options.at(-1) }) });
+  assert.deepEqual([fields[1].options.length, inForm.know, issues], [2, "b", []]);
+});

@@ -418,7 +418,7 @@ export async function extractForm(ctx: Page | Frame, known: ApplyField[] = []): 
       el.setAttribute("data-co-field", fid);
 
       if (tag === "select") {
-        const options = Array.from((el as HTMLSelectElement).options).map((o) => clean(o.textContent)).filter((o) => o && !/^(select|choose|--)/i.test(o));
+        const options = Array.from((el as HTMLSelectElement).options).map((o) => clean(o.textContent)).filter((o) => o && !/^((please )?(select|choose)|--)/i.test(o));
         const selectRaw = labelFor(el);
         const selectLabel = title(selectRaw);
         fields.push({ id: fid, type: "select", label: selectLabel, required: requiredFor(selectRaw), options, nativeId, nativeName });
