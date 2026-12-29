@@ -166,7 +166,7 @@ async function read(run: Run, n: string) {
 }
 
 /** The answers that need no Claude. `named`: their own name stands elsewhere in this form, so a name asked for here is somebody else's. */
-async function known(run: Run, n: string, fields: Fields, named: boolean, before?: Used) {
+async function known(n: string, fields: Fields, named: boolean, before?: Used) {
   const root = callbackRoot();
   const profile = readApplyProfile(root);
   const kit = (await kits()).loadKit(n, root);
@@ -182,7 +182,7 @@ async function answer(run: Run, n: string, fields: Fields, print: string, ask: A
   const { state } = run;
   state.phase = "matching";
   state.unanswered = null;
-  const { questions, used, kit, profile } = await known(run, n, fields, Boolean(run.named) && run.named !== print, before);
+  const { questions, used, kit, profile } = await known(n, fields, Boolean(run.named) && run.named !== print, before);
   state.questions = questions;
   if (state.questions.some((q) => q.from === "profile" && /\bname\b/i.test(q.label))) run.named ??= print;
   try {
@@ -321,7 +321,7 @@ async function fill(run: Run & { sessionId: string }, n: string) {
 /** The form asks these only since the answers before them went in, so nobody has seen them. They are left in the form, with my words when I have them. */
 async function addAsked(run: Run, n: string, more: Fields) {
   if (!more.length) return;
-  const { questions } = await known(run, n, more, Boolean(run.named));
+  const { questions } = await known(n, more, Boolean(run.named));
   run.state.questions.push(...questions.map((q) => ({ ...q, missed: Boolean(q.value) })));
 }
 
