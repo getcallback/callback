@@ -192,3 +192,13 @@ test('the ratchet grades tracked CLIs only, not a plugin installed into plugins.
   // The control: tracked, the same source is reported.
   assert.deepEqual(helpFlagFindings(dir), { offenders: ['shipped-cli.mjs'], fixed: [] });
 });
+
+test('docs/SCRIPTS.md names the scripts that take --dry-run or --write, and no other script there does', () => {
+  const page = readFileSync(join(ROOT, 'docs/SCRIPTS.md'), 'utf-8');
+  const line = page.split('\n').find((one) => one.includes('take `--dry-run`')) ?? '';
+  const [dry, write] = line.split('changes nothing.').map((part) => [...part.matchAll(/`([a-z][a-z-]+)`/g)].map(([, name]) => name).sort());
+  const named = [...new Set([...page.matchAll(/node engine\/([a-z\d-]+)\.mjs/g)].map(([, name]) => name))].sort();
+  const taking = (flag) => named.filter((name) => new RegExp(`['"]${flag}['"]`).test(readFileSync(join(ROOT, 'engine', `${name}.mjs`), 'utf-8')));
+  assert.deepEqual(dry, taking('--dry-run'));
+  assert.deepEqual(write, taking('--write'));
+});
