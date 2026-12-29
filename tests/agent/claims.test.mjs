@@ -266,6 +266,21 @@ test('a name without its accents, a degree with a dot and a notice in months are
   assert.equal(unknownName(['Built the tracking API with the Sao Paulo office'], own), null, 'on a CV that was refused');
 });
 
+test('a tool of another job, and being the first one there, are shown to them, in a letter and on a CV', async () => {
+  const text = '# CV -- Nikhil Rao\n\n## Work Experience\n\n### Zorvex Pay -- Pune\n\n**Software Engineer**\nJul 2022 - Present\n\n- Built the refunds service in Go and PostgreSQL\n- Moved the nightly reports to Kafka\n\n### Tarn Freight -- Pune\n\n**Junior Engineer**\nAug 2020 - Jun 2022\n\n- Wrote the route planner in Python and Django\n\n## Skills\n\n- **Languages:** Go, Python\n';
+  put('cv.md', text);
+  put('article-digest.md', '');
+  put('config/profile.yml', 'candidate:\n  years_of_experience: 6\n');
+  const cv = firstCv(text);
+  put('data/cv-approved.json', JSON.stringify(cv));
+  const own = theirWords(aboutThem());
+  const about = { own, given: own, figures: own, secret: [], company: 'Quarrystone', to: 'Engineer' };
+  for (const said of ['I wrote the route planner in Go', 'I built the refunds service with Python and Django', 'I was the first engineer at Zorvex Pay']) assert.deepEqual(toSettle(`${said}.`, about), [said]);
+  for (const said of ['I wrote the route planner in Python.', 'I built the refunds service on PostgreSQL, with Kafka for the nightly reports.', 'I know Python from the route planner, and I built the refunds service in Go.', 'My first engineering job was at Tarn Freight.']) assert.deepEqual(toSettle(said, about), [], said);
+  const page = ['Wrote the route planner in Go', 'Built the refunds service as the first engineer', 'Built the refunds service in Go'];
+  assert.deepEqual(onPage(page, own, cv).unsure, page.slice(0, 2));
+});
+
 test('every text that goes out is held to it', async () => {
   as('staff');
   saveConnections('First Name,Last Name,URL,Email Address,Company,Position,Connected On\nNoor,Ashby,https://www.linkedin.com/in/noor-example,,Quillstack,Engineer,12 Mar 2022\n', root);

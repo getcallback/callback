@@ -257,7 +257,7 @@ export function unproven(payload, approved, facts, post = '') {
   const figures = wrongFigures(lines, all, own);
   const skills = newSkills(payload.skills, approved, own);
   const parts = togetherIn(facts, approved);
-  const claims = onPage([...lines, ...(payload.projects ?? []).filter((project) => project.badge).map((project) => project.badge)], own.join('\n\n'), approved);
+  const claims = onPage([...lines, ...(payload.projects ?? []).filter((project) => project.badge).map((project) => project.badge)], own.join('\n\n'), approved, facts);
   return {
     wrong: problems(
       title !== (approved.candidate.title ?? '') && headlineProblem(title, approved, facts), // the one on their own CV is theirs

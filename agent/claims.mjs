@@ -29,6 +29,7 @@ export const titlesIn = (words) => flat(words).match(TITLE) ?? [];
 const DENIED = /\b(?:no|not(?! only)|never|without|neither|nor|cannot|rather than|instead of)\b/i;
 const HOLDS = '(?:hold|holds|holding|have|has|had|earned|completed|finished|got|did|doing|received|my|am|(?<!\\bwork(?:ed|ing)? )with)';
 const SOMEBODY = '(?:students?|candidates?|colleagues?|researchers?|interns?|graduates?|holders?|engineers?|scientists?|friends?|managers?|mentors?|people|someone|teams?|levels?)';
+const ONE_OF_THEM = '(?:engineer|developer|programmer|designer|scientist|analyst|tester|hire|employee)';
 const COMPUTER_PART = '(?:tls|ssl|client|root|server|renew\\w*|rotat\\w*|expir\\w*)';
 /** What nobody has unless a line of their history says so. `named`: there can be several, so another one than theirs is shown. `sure`: whether a history without it settles it. */
 const HOLDINGS = [
@@ -39,6 +40,7 @@ const HOLDINGS = [
   { what: 'a security clearance', ways: [/\bclearance\b|\b(?:sc|dv|security)[- ](?:cleared|vetted)\b/i], sure: () => true, says: /(?<!\b(?:eligible|apply|applying|need|willing|ready|get|through|pass)\b[^.;]{0,60})\b(?:security|sc|dv|nato|secret|government) (?:clearance|cleared|vetted)\b|\b(?:active|current|valid) clearance\b/i },
   { what: 'a certificate', named: true, ways: [new RegExp(`(?<!\\b${COMPUTER_PART} )\\bcertif|\\blicen[cs]ed\\b`, 'i')], sure: (_, said) => /certified/i.test(said),
     says: new RegExp(`\\b(?:am|was|been|as|became|got) (?:an? |now |also |fully )*(?:[\\p{L}\\d-]+ ){0,2}?certified\\b|^\\W*certified\\b|\\b(?:hold|holds|have|has|earned|passed|completed|got|received|my|with)\\b(?![^.;]{0,60}\\b${COMPUTER_PART}\\b)[^.;]{0,40}\\bcertificat(?:e|es|ion|ions)\\b`, 'iu') },
+  { what: 'being the first or the only one', ways: [new RegExp(`\\b(?:first|only|sole|founding)\\b[^.;]{0,30}\\b${ONE_OF_THEM}\\b|\\bfounding\\b`, 'i')], says: new RegExp(`\\b(?:am|was|been|became|as) (?:the|their|its) (?:very )?(?:first|only|sole) (?:[\\p{L}-]+ ){0,2}?${ONE_OF_THEM}\\b`, 'iu') },
   // Beside what they studied, not beside every line: a software engineer can have a degree in physics. "Informatics" is computer science.
   { from: 'studied', says: /\b(?:comput\w+|software|informati\w+) (?:\w+ )?degree\b|\bdegree in (?:comput|software|informati)/i, ways: [/\bcomput(?:er|ing)\b|\bcse?\b|\binformati[ck]|\binformation tech|\bsoftware eng/i] },
   { from: 'studied', says: /\b(?:(mathematics|statistics|physics|economics|design) degree|degree in (mathematics|statistics|physics|economics|design))\b/i },
@@ -215,6 +217,16 @@ function movedFigure(sentence, { own, projects }) {
   const about = [...historyLines(own), ...historyParts(own).filter((part) => nameIn(here).test(part.split('\n')[0]))].filter((line) => nameIn(here).test(line)).join('\n');
   return numbers(inDigits(sentence)).map(plainNumber).some((n) => n > 12 && !/^(?:19|20)\d\d$/.test(n) && !knownNumbers(about).has(n) && knownNumbers(own).has(n));
 }
+const TOOLS_USED = /\b(?:in|with|on|using) ((?:\p{Lu}[\p{L}\d+#.]*(?: \p{Lu}[\p{L}\d+#.]*)*(?:, and |, | and )?)+)/gu;
+/** "I wrote the route planner in Go", when they wrote it in Python and used Go at another job. A tool that stands with that work, or anywhere in that job, is theirs there. */
+function movedTool(part, { lines, parts, given }) {
+  if (DENIED.test(part) || !(given === null || saysTheyDid(part))) return false;
+  const tools = [...part.matchAll(TOOLS_USED)].flatMap(([, named]) => [...extractSkills(named)]);
+  const isOn = (line) => sharedWords(part, line, tools) > 1;
+  const about = tools.length ? [...lines.filter(isOn), ...parts.filter((one) => one.split('\n').some(isOn))] : [];
+  return about.length > 0 && tools.some((tool) => lines.some((line) => extractSkills(line).has(tool)) && !about.some((one) => extractSkills(one).has(tool)));
+}
+
 /** A change or an amount of their work that their history gives otherwise. In a sentence about the company it is the company's. */
 function otherChange(sentence, { given, changes }) {
   if (given === null || (!saysTheyDid(sentence) && /\b(?:I|you|yours?)\b/i.test(sentence))) return false;
@@ -241,19 +253,19 @@ function offerTalk(sentence, { said, typed, offer, asked }) {
   return !(open && would) && (!asked || open || would || /\blook forward\b/i.test(sentence) || 'it answers the offer for them. Only they say yes or no to it, so leave that out');
 }
 
-const BY_PART = [holdings, titleAbove, (part, known) => tooLong(part, known) || otherYears(part, known), otherTeam, notAlone, learnedAsKnown, borrowedName, borrowedFigure, usedTheirs, nothingWrong];
+const BY_PART = [holdings, titleAbove, (part, known) => tooLong(part, known) || otherYears(part, known), otherTeam, notAlone, learnedAsKnown, borrowedName, borrowedFigure, usedTheirs, nothingWrong, movedTool];
 /** "The role asks for a team lead, which I was for years" says it of them too. */
 const ASKED = /^\W*(?:you|your (?:post|team)|the (?:post|role|job|position)) (?:\p{L}+ )?(?:asks?|asked|wants?|needs?|looks?|calls?|mentions?|names?|says|lists?|describes?)(?: for)? (.{3,150}?),? (?:(?:which|and that)(?: is (?:what|who))?|and|as) I (?:am|was|hold|have|did)(?: done| been| one)?(?=\W*$|,| (?:for|at|since)\b)/iu;
 /**
  * What a text claims that their history does not hold. Each rule says why, when it is wrong for sure, or only true, when it is theirs to settle. `own`: what is known about them. `said`: that, and what the two have settled in this conversation.
  * `given`: the post and the research, which never prove anything about them, or null for a page about nobody else. `asMine` turns a text that speaks to them into their own words.
  */
-function claimed(text, { own, said = own, given = null, company = '', to = '', typed = '', offer = false, asked = false, root, cv = approvedCv(root) }, asMine = String) {
+function claimed(text, { own, said = own, given = null, company = '', to = '', typed = '', offer = false, asked = false, root, facts = own, cv = approvedCv(root) }, asMine = String) {
   const jobs = (cv?.experience ?? []).filter((job) => !isBreak(job));
   const projects = (cv?.projects ?? []).map(({ name }) => name);
   const lines = [...historyLines(own).filter((line) => !/^#/.test(line)), ...(cv?.certifications ?? []).map(({ title }) => `Certificate: ${title}`), ...(cv?.awards ?? []).map(({ title, org }) => `Award: ${title}, ${org ?? ''}`), ...jobs.filter((job) => job.company && jobs.some((other) => other.company === job.company && other.role !== job.role)).map((job) => `Promoted at ${job.company}`)];
   // I cannot read a history in another language, so there nothing is wrong for sure.
-  const known = { cv, own, said, given, company, to: `${company} ${to}`, typed, offer, asked, root, jobs, lines, studied: (cv?.education ?? []).map((one) => Object.values(one).join(' ')), foreign: foreignLines(lines).length > lines.length / 2, leads: LED_TEAM.test(own), learned: onlyLearned(lines), projects, changes: changeCheck([...historyLines(own), ...sentences(typed.replaceAll('\\n', '\n'))]), named: projects.filter((name) => nameIn(name).test(text)) };
+  const known = { cv, own, said, given, company, to: `${company} ${to}`, typed, offer, asked, root, jobs, lines, studied: (cv?.education ?? []).map((one) => Object.values(one).join(' ')), foreign: foreignLines(lines).length > lines.length / 2, leads: LED_TEAM.test(own), learned: onlyLearned(lines), projects, parts: historyParts(facts), changes: changeCheck([...historyLines(own), ...sentences(typed.replaceAll('\\n', '\n'))]), named: projects.filter((name) => nameIn(name).test(text)) };
   const byPart = (part) => BY_PART.flatMap((check) => check(part, known)).filter(Boolean);
   return sentences(text).flatMap((sentence) => {
     const mine = fullWords(asMine(sentence));
@@ -299,9 +311,9 @@ export function toSettle(text, about, asMine = String) {
   return [...[...found].filter((claim) => !credit.some((one) => (one.claim ?? one) === claim)), ...credit];
 }
 
-/** The same for the lines of a CV, where every line is about them: what is `wrong`, and the lines that are theirs to settle. */
-export function onPage(lines, own, cv) {
-  const all = lines.map((line) => ({ line, found: claimed(line, { own, cv }) }));
+/** The same for the lines of a CV, where every line is about them (`facts`: their history as it stands, job by job): what is `wrong`, and the lines that are theirs to settle. */
+export function onPage(lines, own, cv, facts = own) {
+  const all = lines.map((line) => ({ line, found: claimed(line, { own, cv, facts }) }));
   return {
     wrong: problems(unsaid(lines.join('\n'), own, 'nothing in their history says it. Leave it out.'), ...all.flatMap(({ line, found }) => found.filter(({ why }) => why).map(({ why }) => `"${line}": ${why}.`))),
     unsure: all.filter(({ line, found }) => found.some(({ why }) => !why) || toCheck(line, own).length).map(({ line }) => line),
