@@ -23,8 +23,8 @@ type Run = {
   state: ApplyState; sessionId?: string; cvPath?: string; leaving?: ReturnType<typeof setTimeout>; ended?: boolean;
   /** The page I filled in last, and how many of their jobs and schools the form had before it and with it. A later page goes on from there. */
   last?: { print: string; before?: Used; used: Used };
-  /** A page of the form had their name, so a name on a later one is somebody else's. */
-  named?: boolean;
+  /** The first page of the form that had their name. A name on any other one is somebody else's. */
+  named?: string;
 };
 
 declare global {
@@ -160,13 +160,13 @@ async function read(run: Run, n: string) {
   state.notes = form.issues.map((issue) => issue.code).filter((code) => NOTES.includes(code));
   if (run.cvPath && !form.fields.some((field) => field.type === "file" && isResumeLabel(field.label))) state.cv.state = "unasked";
   const print = printOf(getSession(opened.id)?.frame.url() ?? "", form.fields);
-  run.last = { print, used: await answer(run, n, form.fields, askClaude) };
+  run.last = { print, used: await answer(run, n, form.fields, print, askClaude) };
   await leaveOutUnasked(run, n);
   state.phase = "ready";
 }
 
-/** What I know for these fields of the form. What is missing is written, and the rest is theirs. `before`: the jobs and schools the form has by now. */
-async function answer(run: Run, n: string, fields: Fields, ask: Ask, before?: Used): Promise<Used> {
+/** What I know for these fields of the form. What is missing is written, and the rest is theirs. `print`: what printOf() says of the page. `before`: the jobs and schools the form has by now. */
+async function answer(run: Run, n: string, fields: Fields, print: string, ask: Ask, before?: Used): Promise<Used> {
   const { state } = run;
   state.phase = "matching";
   state.unanswered = null;
@@ -176,8 +176,8 @@ async function answer(run: Run, n: string, fields: Fields, ask: Ask, before?: Us
   const row = (await readApplications()).find((entry) => entry.n === n)!.row;
   const { payToAsk } = await agent<{ payToAsk(kit: Kit | null, row: string, root: string): { words: string } | null }>("offer");
   const { answers: history, used } = pastAnswers(fields, await pastOn(kit), before);
-  state.questions = matchFields({ fields, kit, profile, asks: payToAsk(kit, row, root)?.words, history, named: run.named });
-  run.named ||= state.questions.some((q) => q.from === "profile" && /\bname\b/i.test(q.label));
+  state.questions = matchFields({ fields, kit, profile, asks: payToAsk(kit, row, root)?.words, history, named: Boolean(run.named) && run.named !== print });
+  if (state.questions.some((q) => q.from === "profile" && /\bname\b/i.test(q.label))) run.named ??= print;
   try {
     state.questions = await matchByMeaning({ questions: state.questions, kit, profile, ask });
   } catch (err) {
@@ -359,7 +359,7 @@ async function later(run: Run & { sessionId: string }, n: string): Promise<Apply
   const again = print === run.last?.print && Object.keys(page.there).length > 0;
   const before = again ? run.last?.before : run.last?.used;
   const { askClaude } = await agent<{ askClaude: Ask }>("claude");
-  const used = await answer(run, n, page.fields, askClaude, before);
+  const used = await answer(run, n, page.fields, print, askClaude, before);
   const letter = await letterFile(run, n);
   // They can have put something right in their history while the form was open.
   if (!(await mayLeave(n))) return { code: "untrue" };
