@@ -230,7 +230,8 @@ export async function openSession(url: string, onPageOpen?: () => void): Promise
   prune();
   if (globalThis.__coIdleTimer) clearTimeout(globalThis.__coIdleTimer); // someone is active
   const browser = await headedBrowser();
-  const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  // Not a size of our own: the page has to follow its window, or the end of the form, with Submit, is cut off on a small screen.
+  const context = await browser.newContext({ viewport: null });
   await installApplyEgressGuard(context);
   context.setDefaultTimeout(8000); // no single action hangs the whole open/fill
   const page = await context.newPage();
@@ -750,7 +751,8 @@ export async function handoffSession(id: string): Promise<void> {
     try {
       const cdp = await s.context.newCDPSession(s.page);
       const { windowId, bounds } = await cdp.send("Browser.getWindowForTarget");
-      if (!s.handedOff) await cdp.send("Browser.setWindowBounds", { windowId, bounds: { left: 80, top: 60, width: 1280, height: 920, windowState: "normal" } });
+      const [wide, high] = await s.page.evaluate(() => [screen.availWidth, screen.availHeight]).catch(() => [0, 0]);
+      if (!s.handedOff) await cdp.send("Browser.setWindowBounds", { windowId, bounds: { left: 80, top: 60, width: Math.min(1280, (wide || 1360) - 80), height: Math.min(920, (high || 980) - 60), windowState: "normal" } });
       else if (bounds.windowState === "minimized") await cdp.send("Browser.setWindowBounds", { windowId, bounds: { windowState: "normal" } });
       await cdp.detach().catch(() => {});
     } catch {

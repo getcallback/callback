@@ -17,7 +17,7 @@ register(`data:text/javascript,${encodeURIComponent(`
 const { allowSending, blockSending, closeSession, getSession, handoffSession, openSession } = await import("../../src/lib/apply/session.ts");
 
 let browser;
-before(async () => { browser = await chromium.launch({ channel: "chrome", headless: true }).catch((err) => { if (toolRequired("browser")) throw err; }); });
+before(async () => { browser = await chromium.launch({ channel: "chrome", headless: true, args: ["--screen-info={1280x720}"] }).catch((err) => { if (toolRequired("browser")) throw err; }); });
 after(() => browser?.close());
 
 /** Open this form as the app does. `sent`: what reached its server. */
@@ -66,4 +66,15 @@ chrome("a link that opens beside the form does so again, and does not take the p
     await tab.close();
   }
   assert.equal(new URL(page.url()).pathname, "/7");
+});
+
+chrome("on a small screen the window ends on the screen, and the form in it can be read to its end", async (t) => {
+  const { id, page } = await open(t, '<div style="height: 2000px"></div>');
+  await allowSending(id);
+  await handoffSession(id);
+  await new Promise((resolve) => { setTimeout(resolve, 300); });
+  await page.getByRole("button", { name: "Submit" }).scrollIntoViewIfNeeded();
+  const [top, height, bottom, inside] = await page.evaluate(() => [screenY, outerHeight, document.querySelector("form > button").getBoundingClientRect().bottom, innerHeight]);
+  assert.ok(top + height <= 720, `the window ends at ${top + height}`);
+  assert.ok(inside < height && bottom <= inside, `${bottom} of ${inside} in a window of ${height}`);
 });
