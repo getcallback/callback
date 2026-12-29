@@ -74,6 +74,12 @@ chrome("a form that the page loads or draws again gets its answers, and another 
   assert.deepEqual([news.inForm, news.steps.some((step) => step.ok), await news.page.locator("[data-co-field]").count()], [{ email: "" }, false, 0], "so it can be told that their next page is open");
 });
 
+chrome("a form that is drawn again with a referee in front does not get my email for theirs", async (t) => {
+  const mine = `${NAME}<label>Email <input name="email"></label><label>Phone <input name="phone"></label>`;
+  const { inForm, more } = await fill(t, `<form>${mine}</form>`, { "Full name": "Tara Quill", Email: "tara@example.test" }, { meanwhile: (page) => page.evaluate((html) => { document.forms[0].innerHTML = `<label>Email <input name="referee"></label>${html}`; }, mine) });
+  assert.deepEqual([inForm, more.map(({ label, nativeName }) => [label, nativeName])], [{ referee: "", name: "Tara Quill", email: "tara@example.test", phone: "" }, [["Email", "referee"]]]);
+});
+
 chrome("of two fields with the same words, only the one that did not take its answer is told", async (t) => {
   const { issues, fields } = await fill(t, `<form>${NAME}<label>Year you started <input name="job"></label><label>Year you started <input name="school" onblur="this.value = ''"></label></form>`, { "Full name": "Tara Quill" }, { also: ([, job, school]) => ({ [job.id]: "2019", [school.id]: "2015" }) });
   assert.deepEqual(issues, [{ level: "warn", code: "fill-mismatch", ids: [fields[2].id], labels: ["Year you started"] }]);

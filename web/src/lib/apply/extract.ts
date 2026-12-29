@@ -514,10 +514,12 @@ export async function extractForm(ctx: Page | Frame, known: ApplyField[] = []): 
     if (known.length) {
       const plain = (label: unknown) => String(label).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
       const parts = fields.map((field) => document.querySelectorAll(`[data-co-field="${field.id}"]`));
-      const left = known.map(({ id, label }) => ({ id, label: plain(label) }));
-      const take = (is: (one: { id: string; label: string }) => boolean) => { const at = left.findIndex(is); return at < 0 ? null : left.splice(at, 1)[0].id; };
+      const left = known.map(({ id, label, name }) => ({ id, label: plain(label), name }));
+      const take = (is: (one: (typeof left)[number]) => boolean) => { const at = left.findIndex(is); return at < 0 ? null : left.splice(at, 1)[0].id; };
       const same = parts.map(([el]) => take(({ id }) => !!el && id === tagged.get(el)));
-      const ids = same.map((id, i) => id ?? take(({ label }) => label === plain(fields[i].label)));
+      // A new question can have the words of an old one, such as "Email" for a referee. So the one with the same name in the page goes first.
+      const byName = same.map((id, i) => id ?? take(({ label, name }) => label === plain(fields[i].label) && name === (fields[i].nativeName ?? fields[i].nativeId)));
+      const ids = byName.map((id, i) => id ?? take(({ label }) => label === plain(fields[i].label)));
       // With less than half of it here, this is another page, and an answer for "Email" is not for every box of that name.
       const again = left.length <= known.length / 2;
       fields.forEach((field, i) => {
@@ -528,7 +530,7 @@ export async function extractForm(ctx: Page | Frame, known: ApplyField[] = []): 
       if (again) for (const [el, id] of tagged) if (!el.hasAttribute("data-co-field") && left.some((one) => one.id === id)) el.setAttribute("data-co-field", id);
     }
     return { title: document.title, fields };
-  }, known.map(({ id, label }) => ({ id, label })));
+  }, known.map(({ id, label, nativeName, nativeId }) => ({ id, label, name: nativeName ?? nativeId })));
 
   return { title: data.title, url: ctx.url(), fields: data.fields as ApplyField[] };
 }
