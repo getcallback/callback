@@ -152,8 +152,12 @@ test("a re-rendered resume field never receives its CV through the cover input",
 
   // ATS hydration replaces an input after extraction, losing data-co-field.
   await page.locator("#resume").evaluate((el) => el.outerHTML = '<input id="resume" type="file">');
+  const again = await withSession(page.mainFrame(), page, (id) => fillSession(id, {}, form.fields, pdf));
+  assert.equal(await page.locator("#cover").evaluate((el) => el.files.length), 0, "the CV must not land in the cover-letter field");
+  assert.equal(await page.locator("#resume").evaluate((el) => el.files.length), 1, "its words say which one it is");
+  assert.equal(again.steps[0].ok, true);
+  await page.locator("#resume").evaluate((el) => { el.labels[0].remove(); el.remove(); });
   const failed = await withSession(page.mainFrame(), page, (id) => fillSession(id, {}, form.fields, pdf));
   assert.equal(await page.locator("#cover").evaluate((el) => el.files.length), 0, "the CV must not land in the cover-letter field");
-  assert.equal(await page.locator("#resume").evaluate((el) => el.files.length), 0);
   assert.equal(failed.steps[0].ok, false);
 });
