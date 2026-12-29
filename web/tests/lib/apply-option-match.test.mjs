@@ -20,6 +20,11 @@ test("an ambiguous partial match is left for the person", () => {
   assert.equal(pickComboboxOption(["Yes, I need sponsorship", "Yes, I do not need sponsorship"], "Yes"), -1);
 });
 
+test("a place is found when the option says more about it, and not when it is another one", () => {
+  assert.equal(pickComboboxOption(["Lisbon, Ohio, United States", "Lisbon, Lisbon District, Portugal"], "Lisbon, Portugal"), 1);
+  assert.equal(pickComboboxOption(["Lisbon, Ohio, United States"], "Lisbon, Portugal"), -1);
+});
+
 test("regex characters in the answer are literal", () => {
   assert.equal(pickComboboxOption(["C++ (expert)", "C (expert)"], "C++"), 0);
   assert.equal(pickComboboxOption(["a.b"], "."), -1);

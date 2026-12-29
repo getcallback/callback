@@ -490,6 +490,9 @@ export async function readOpenPage(id: string): Promise<OpenPage | { code: "noth
   return { fields: form.fields, there: await readAnswers(frame), url: frame.url(), notes: [...issues.flatMap((issue) => issue?.code ?? []), ...(form.fields.some((f) => !(f.label || "").trim()) ? ["unlabeled-fields"] : [])] };
 }
 
+/** The choices of a list that is open: react-select, and any other that says what they are. */
+const CHOICES = '.select__menu .select__option:visible, [role="option"]:visible';
+
 type FillStep = { fieldId: string; ok: boolean };
 
 /** A page can load or draw its form again, and what I marked goes away with the old one. Finds it again, and holds it as the one before. */
@@ -624,13 +627,20 @@ export async function fillSession(
         await s.page.waitForTimeout(150);
         // No line breaks reach the keyboard: an Enter in a form can submit it.
         const typed = String(value).replace(/[\r\n]+/g, " ");
-        await loc.pressSequentially(typed, { delay: 15 }).catch(async () => {
+        // A list that can only be chosen from takes no letters. A space could choose in it.
+        if ((await loc.getAttribute("readonly")) === null) await loc.pressSequentially(typed, { delay: 15 }).catch(async () => {
           await s.page.keyboard.insertText(typed);
         });
-        await s.page.waitForTimeout(300);
-        const menu = '.select__menu .select__option, .select__menu-list [role="option"], [class*="menu" i] [role="option"]';
-        const options = s.frame.locator(menu);
-        const pick = pickComboboxOption(await options.allInnerTexts(), value);
+        // Suggestions can come from the site's server, so they get a moment.
+        let options = s.frame.locator(CHOICES);
+        let pick = -1;
+        for (const end = Date.now() + 3_000; pick < 0 && Date.now() < end;) {
+          await s.page.waitForTimeout(300);
+          const list = (await loc.getAttribute("aria-controls")) ?? (await loc.getAttribute("aria-owns"));
+          const own = list && s.frame.locator(`[id="${cssAttr(list)}"] [role="option"]:visible`);
+          options = own && (await own.count()) ? own : s.frame.locator(CHOICES);
+          pick = pickComboboxOption(await options.allInnerTexts(), value);
+        }
         if (pick >= 0) {
           await options.nth(pick).click();
         } else {

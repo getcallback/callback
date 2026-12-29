@@ -78,3 +78,21 @@ chrome("of two fields with the same words, only the one that did not take its an
   const { issues, fields } = await fill(t, `<form>${NAME}<label>Year you started <input name="job"></label><label>Year you started <input name="school" onblur="this.value = ''"></label></form>`, { "Full name": "Tara Quill" }, { also: ([, job, school]) => ({ [job.id]: "2019", [school.id]: "2015" }) });
   assert.deepEqual(issues, [{ level: "warn", code: "fill-mismatch", ids: [fields[2].id], labels: ["Year you started"] }]);
 });
+
+/** A box that lists what fits a moment after something is typed, and keeps only what was chosen from its list. */
+const LIST = (choices) => `<label>Where are you based? <input name="place" role="combobox"></label><script>{
+  const box = document.querySelector("[name=place]"); let list, chosen = "";
+  box.oninput = () => setTimeout(() => {
+    list?.remove();
+    list = document.createElement("ul");
+    for (const text of ${JSON.stringify(choices)}) if (text.includes(box.value.split(",")[0])) list.insertAdjacentHTML("beforeend", '<li role="option">' + text);
+    list.onmousedown = (e) => { e.preventDefault(); box.value = chosen = e.target.textContent; list.remove(); };
+    document.body.append(list);
+  }, 700);
+  box.onblur = () => { list?.remove(); box.value = chosen; };
+}</script>`;
+
+chrome("a list whose suggestions come late, and that is no react-select, gets the one that fits", async (t) => {
+  const { inForm, issues, steps } = await fill(t, `<form>${NAME}${LIST(["Lisbon, Lisbon District, Portugal", "Lisbon, Ohio, United States"])}</form>`, { "Full name": "Tara Quill", "Where are you": "Lisbon, Portugal" });
+  assert.deepEqual([inForm.place, issues, steps.every((step) => step.ok)], ["Lisbon, Lisbon District, Portugal", [], true]);
+});

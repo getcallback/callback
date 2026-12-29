@@ -441,13 +441,13 @@ export async function verifyFill(frame: Frame, fields: ApplyField[], answers: Re
             continue;
           }
           if (f.combobox) {
-            // react-select keeps the choice in a sibling .select__single-value and leaves the tagged input empty. A visible
-            // placeholder means empty; neither of the two means we cannot see the choice. Compared in Node, with the same
+            // react-select keeps the choice in a sibling .select__single-value and leaves the tagged input empty, and others keep
+            // it in the input. A visible placeholder means empty; neither of the two means we cannot see the choice. Compared in Node, with the same
             // matcher as the fill, so "Springfield" matches "Springfield, IL".
             const shell = el.closest('[class*="select-shell" i], [class*="select__container" i], [class*="select__control" i], [class*="value-container" i]') || el.parentElement?.parentElement || el.parentElement;
-            const sv = shell?.querySelector('.select__single-value, [class*="single-value" i], [class*="singleValue" i], [class*="multi-value" i]');
+            const sv = shell?.querySelector('.select__single-value, [class*="single-value" i], [class*="singleValue" i], [class*="multi-value" i], [class*="value-label" i]');
             const ph = shell?.querySelector('.select__placeholder, [class*="placeholder" i]');
-            const svText = (sv?.textContent || "").trim();
+            const svText = (sv?.textContent || (el as HTMLInputElement).value || "").trim();
             const intendedText = typeof intended === "string" ? intended : "";
             if (svText) comboboxes.push({ id: f.id, intended: intendedText, actual: svText, required: f.required });
             else if (ph && (ph as HTMLElement).offsetParent !== null) comboboxes.push({ id: f.id, intended: intendedText, actual: "", required: f.required });
