@@ -217,7 +217,7 @@ function setRules(notes, rules) {
 // A figure can be both the goal and the lowest: each change stays on the lines about its own.
 const LOWEST = /walk-?\s?away|never (?:go )?below|at least|minimum|floor|lowest/i;
 /** What they earn, or would accept, can be the same figure as the goal. */
-const OTHER_PAY = /\b(?:current|present|last|previous) (?:ctc|pay|salary|package|compensation)\b/i;
+const OTHER_PAY = /\b(?:current|present|last|previous) (?:ctc|pay|salary|package|compensation)\b|\bI(?: now| still| currently| only)* (?:earn|make|get|draw)\b|\b(?:earned|earning|drew|drawing|last drawn|in[- ]hand|take[- ]home|now (?:at|on)|offered)\b|^\W*ctc\b/i;
 /** A change of a line that leaves the words in quotes alone: they said those on a day, and they stay as they were said. @param {string} line @param {(part: string) => string} edit */
 const besideQuotes = (line, edit) => line.split(/("[^"]*")/).map((part, i) => (i % 2 ? part : edit(part))).join("");
 

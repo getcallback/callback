@@ -122,7 +122,7 @@ test("new years of experience reach the notes, and a line they say out loud is l
 
 test("a new pay or new years change no word they said, and not what they earn now or would accept", () => {
   const quoted = 'Asked "Why would you leave?" Said by them on 2026-12-01: "I spent 5 years at Globex, and earn 40 LPA"';
-  const more = "- **Current pay:** 40 LPA. Private: never tell an employer.\n- **They would happily accept 40 LPA.** Never tell an employer that.\n";
+  const more = "- **Current pay:** 40 LPA. Private: never tell an employer.\n- **They would happily accept 40 LPA.** Never tell an employer that.\n- I earn 40 LPA now\n- CTC 40 LPA\n- Last drawn 40 LPA at Farco\n";
   const files = { profile: profile.replace("40+ LPA fixed", "40 LPA"), notes: `# Me\n\n5 years of experience.\n\n${quoted}\n\n## Your Comp Targets\n\n- **Target:** 40 LPA.\n${more}`, brief };
   const asked = changeNote(files, "goal", "50 LPA").files.notes;
   assert.ok(asked.includes(quoted) && asked.includes(more), asked);
