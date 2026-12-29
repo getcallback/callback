@@ -52,6 +52,7 @@ test("a title or a degree is no part of the first or the last name", () => {
   assert.deepEqual(parts("Prof. Dr. Ada Test Person"), ["Ada", "Test Person", "Prof. Dr. Ada Test Person"]);
   assert.deepEqual(["Ada Test, PhD", "Ada Test, M.Tech, PMP", "Ada Test MBA"].map((name) => parts(name)[1]), ["Test", "Test", "Test"]);
   assert.deepEqual(parts("Test, Ada").slice(0, 2), ["", ""], "I cannot tell which one is the first");
+  assert.deepEqual(parts("MS Test").slice(0, 2), ["MS", "Test"], "two initials are no title");
   assert.deepEqual(["Er Test", "Drew Msc Person", "Mira Phd"].map((name) => parts(name).slice(0, 2).join("|")), ["Er|Test", "Drew|Msc Person", "Mira|Phd"], "a name that only looks like one stays");
 });
 
