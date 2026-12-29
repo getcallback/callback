@@ -206,7 +206,7 @@ function Row({ title, actions, children }: { title: string; actions?: React.Reac
         <p className="break-words font-semibold">{title}</p>
         {children && <div className="text-quiet">{children}</div>}
       </div>
-      {actions && <div className="flex shrink-0 gap-6">{actions}</div>}
+      {actions && <div className="flex max-w-full shrink-0 flex-wrap gap-x-6">{actions}</div>}
     </li>
   );
 }

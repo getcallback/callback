@@ -37,7 +37,7 @@ function Break({ pause, installed, onChange }: { pause: Schedule["pause"]; /** I
       <h3 id="break" className="font-semibold">{pause ? `You are taking a break until ${longDay(pause.until)}` : "Take a break"}</h3>
       <p>{pause ? "I look for no jobs and ask you nothing. An interview, an offer, a test or a reply that cannot wait still shows up on Today." : "For a wedding, exams or a trip. I look for no jobs and ask you nothing, and I still tell you about an interview, an offer or a test."} On the day you are back, {installed && "I go on by myself, and "}Today says what passed.</p>
       <form onSubmit={sends(() => save(day))} className="flex flex-wrap items-end gap-2">
-        <Field label="The day you are back" className="min-w-40 max-w-field flex-1"><Input type="date" required min={tomorrow()} value={day} onChange={(event) => { setDay(event.target.value); setProblem(null); }} /></Field>
+        <Field label="The day you are back" className="min-w-0 max-w-field flex-1 basis-40"><Input type="date" required min={tomorrow()} value={day} onChange={(event) => { setDay(event.target.value); setProblem(null); }} /></Field>
         <Button type="submit" variant="secondary" className="min-h-11" disabled={busy || day === pause?.until}>{busy ? "Saving" : pause ? "Change the day" : "Take a break"}</Button>
         {pause && <Button variant="ghost" className="min-h-11" disabled={busy} onClick={() => save(null)}>End it now</Button>}
       </form>

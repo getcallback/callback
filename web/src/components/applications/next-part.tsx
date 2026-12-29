@@ -36,7 +36,7 @@ function DayForm({ n, day, at, onSaved }: { n: string; day: string; at: string; 
   return (
     <>
       <form onSubmit={sends(save)} className="flex max-w-field flex-wrap items-end gap-3">
-        <Field label="Day" className="min-w-40 flex-1"><Input type="date" required value={date} onChange={(e) => setWhen([e.target.value, time])} /></Field>
+        <Field label="Day" className="min-w-0 flex-1 basis-40"><Input type="date" required value={date} onChange={(e) => setWhen([e.target.value, time])} /></Field>
         <Field label="Your time" className="min-w-24 flex-1"><Input type="time" value={time} onChange={(e) => setWhen([date, e.target.value])} /></Field>
         <Button type="submit" variant="secondary" className="min-h-11">Save the day</Button>
       </form>

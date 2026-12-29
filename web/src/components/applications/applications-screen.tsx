@@ -55,7 +55,7 @@ export function ApplicationsScreen({ applications, weighed, wrote, office, prepa
       <KeepPlace />
       <ToPart />
       <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
-        <h1 className="text-2xl font-semibold">Applications</h1>
+        <h1 className="min-w-0 text-2xl font-semibold">Applications</h1>
         <div className="flex flex-wrap gap-2">
           <Link href="/applications/call" className={buttonVariants({ variant: "secondary" })}>A recruiter is calling</Link>
           <Button variant="secondary" aria-expanded={pasting} onClick={() => setPasting(!pasting)}>Paste what a company wrote</Button>

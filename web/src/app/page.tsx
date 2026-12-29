@@ -113,7 +113,7 @@ export default async function TodayPage({ searchParams }: { searchParams: Promis
         {(shown.length > 0 || sent) && (
           <section aria-label="Waiting for you">
             {shown.length > 0 && <>
-              <div className="flex items-baseline justify-between gap-6">
+              <div className="flex flex-wrap items-baseline justify-between gap-x-6">
                 <h2 className="text-lg font-semibold">{kind === "ready" ? "Also waiting for you" : "Waiting for you"}</h2>
                 {companies.length > WAITING_AT_FIRST && <Link href={everything === undefined ? "/?all" : "/"} scroll={false} className="link-alone -my-2 shrink-0 text-sm">{everything === undefined ? `See all ${rows.length + stopped.length}` : "See fewer"}</Link>}
               </div>
