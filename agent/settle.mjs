@@ -171,7 +171,9 @@ export function settling(n, company, root = getCallbackRoot(), today = localToda
     // No day to resign holds while one of these can still fall through. A yes on the phone is not signed either.
     wait: `Do not resign while a signature, a background check or ${visa ? 'your' : 'a'} visa is still open.${when.resign_by ? ` If that takes longer${visa ? ` than ${dayOf(when.resign_by)}` : ''}, ask ${company} for a later start.` : ''}`, visa,
     probation_ends: start && months ? monthsOn(start, months) : null,
-    papers: [...papersLeftOut(kit.offer).map((name) => ({ id: name, when: 'new', what: `${name} of your offer`, why: `The offer points to it, and I have not seen it. If you do not have it, ask ${whoHires(company)} for it, and keep it with your contract.`, link: null })), ...(now ? rules.papers.filter(({ when: at }) => at !== 'new') : []), ...startingRules(there, country, { company, now, years: null })],
+    papers: [...papersLeftOut(kit.offer).map((name) => ({ id: name, when: 'new', what: `${name} of your offer`, why: `The offer points to it, and I have not seen it. If you do not have it, ask ${whoHires(company)} for it, and keep it with your contract.`, link: null })), ...(now ? rules.papers.filter(({ when: at }) => at !== 'new') : []),
+      // Who has a job to leave reads about the permit beside the day to resign.
+      ...(visa && !now && !begun ? [{ id: 'permit', when: 'new', what: `Your permit to work in ${visa}`, why: `You told me that you need one for a new job. Ask ${company} who applies for it and when, and do not start before you have it.`, link: null }] : []), ...startingRules(there, country, { company, now, years: null })],
     careful: now ? [...(visa && there !== country ? [{ what: `You told me that you need a visa to work in ${visa}. Ask ${company} on which day you will have it, and resign after that.`, link: null }] : []), ...rules.careful] : [], checked: rules.checked,
     interviews: listSessions(root).filter((session) => session.kind === 'real' && session.job?.n === String(Number(n)) && session.debrief).length,
   };
