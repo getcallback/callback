@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { avoidCompany, boardHint, companyKey, companyNamed, hiresHere, loadCompanies, markAvoided, stopAvoiding } from '../../agent/companies.mjs';
+import { avoidCompany, boardHint, companyKey, companyNamed, hiresHere, loadCompanies, markAvoided, nameBook, stopAvoiding } from '../../agent/companies.mjs';
 import { researchCompany } from '../../agent/research.mjs';
 
 function scratch(t, files = {}) {
@@ -63,6 +63,15 @@ test('they stop avoiding a company under the shorter name its next post gives', 
   assert.equal(await stopAvoiding('Ferngate', root), true);
   assert.doesNotMatch(avoidList(root), /Ferngate/);
   assert.match(avoidList(root), /Globex/);
+});
+
+test('a large employer is one company under both of its names', async (t) => {
+  const root = scratch(t);
+  for (const name of ['TCS', 'Ernst & Young', 'CTS']) await avoidCompany(name, root);
+  const marked = await markAvoided(loadCompanies(['Tata Consultancy Services Ltd', 'Tata Consultancy Services', 'EY', 'Cognizant Technology Solutions India Pvt Ltd', 'Tata Motors', 'HCL Technologies'].map((company, id) => ({ id: String(id), company })), root), root);
+  assert.deepEqual(marked.filter(({ avoid }) => avoid).map(({ name }) => name).sort(), ['Cognizant Technology Solutions India Pvt Ltd', 'EY', 'Tata Consultancy Services Ltd']);
+  const keyOf = nameBook([{ name: 'Tata Consultancy Services' }], []);
+  assert.equal(keyOf('TCS'), keyOf('Tata Consultancy Services'), 'also when their notes have the long name');
 });
 
 test('the first company to avoid creates the list', async (t) => {

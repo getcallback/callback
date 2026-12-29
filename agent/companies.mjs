@@ -85,11 +85,18 @@ function shorterKeys(name) {
   return keys.filter(({ key }) => key.length > 2);
 }
 
+/** Large employers that posts and people call by two names. Only pairs that can mean nobody else. */
+const KNOWN_AS = [
+  ['TCS', 'Tata Consultancy Services'], ['Cognizant', 'CTS', 'Cognizant Technology Solutions'], ['HCL', 'HCLTech', 'HCL Technologies'], ['LTIMindtree', 'LTI Mindtree', 'Mindtree', 'Larsen & Toubro Infotech'],
+  ['IBM', 'International Business Machines'], ['EY', 'Ernst & Young'], ['PwC', 'PricewaterhouseCoopers'], ['BCG', 'Boston Consulting Group'], ['HPE', 'Hewlett Packard Enterprise'], ['JPMorgan', 'JPMC', 'JP Morgan', 'JPMorgan Chase', 'JPMorgan Chase & Co', 'JP Morgan Chase & Co'],
+].map((names) => names.map(companyKey));
+
 /** Every name with its company's key: Merck in one post is MSD in the next. The notes say which names are one company. `names` are all the names on the lists: a shorter name counts only when it is one of them, so "Acme Labs" alone stays itself. */
 export function nameBook(notes, names = []) {
   const own = new Set(notes.map((c) => companyKey(c.name)));
-  const other = new Map(notes.flatMap((c) => (c.also ?? []).map((name) => [companyKey(name), companyKey(c.name)])));
-  const listed = new Set([...own, ...names.map(companyKey)]);
+  const wellKnown = KNOWN_AS.flatMap((all) => { const main = all.find((key) => own.has(key)) ?? all[0]; return all.filter((key) => key !== main).map((key) => [key, main]); });
+  const other = new Map([...wellKnown, ...notes.flatMap((c) => (c.also ?? []).map((name) => [companyKey(name), companyKey(c.name)]))]);
+  const listed = new Set([...own, ...KNOWN_AS.flat(), ...names.map(companyKey)]);
   const book = new Map();
   return (name) => {
     if (book.has(name)) return book.get(name);
