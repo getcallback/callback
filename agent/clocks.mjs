@@ -3,6 +3,7 @@
  * it was said in, and is worked out again each time it is read. Kits.mjs needs this, so it may import nothing from node_modules.
  */
 import { formatInZone } from '../engine/ics-interview.mjs';
+import { localToday } from '../engine/lib/local-today.mjs';
 
 /** A time zone by the name this computer has for it. Without one, the zone of the computer itself. */
 export const zoneOf = (zone) => new Intl.DateTimeFormat('en', { timeZone: zone ?? undefined }).resolvedOptions().timeZone;
@@ -29,9 +30,9 @@ function offsetOf({ on, at, starts }) {
 /** A saved call or test, as the clock of this computer has it now. A day without an hour stays the day they were told. */
 export function onThisClock(one) {
   if (!one.starts) return one;
-  const starts = Date.parse(one.starts);
-  const { date: on, time: at } = formatInZone(starts);
+  const starts = new Date(one.starts);
+  const [on, at] = [localToday(starts), starts.toTimeString().slice(0, 5)]; // formatInZone() takes twenty times as long, and a page reads the times of every application
   if (!one.at) return { ...one, on }; // due by the end of a day
   const zone = one.zone ?? (one.there || (on === one.on && at === one.at) ? null : offsetOf(one));
-  return { ...one, on, at, ...(zone && { zone, there: clockThere(starts, zone) }) };
+  return { ...one, on, at, ...(zone && { zone, there: clockThere(starts.getTime(), zone) }) };
 }
