@@ -16,7 +16,7 @@ import { draftKey, useDraft } from "@/lib/use-draft";
 import { useRouter } from "@/lib/use-router";
 import { atWords, Band, callWords, onDay, send } from "./band";
 
-function headline({ kind, scam, interview, test, start_on: start, call, declined, elsewhere }: Reply, company: string, keeps: boolean) {
+function headline({ kind, scam, interview, test, start_on: start, answer_by: by, call, declined, elsewhere }: Reply, company: string, keeps: boolean) {
   if (scam) return call ? `The call from ${company} sounds like a job scam.` : `A message from ${company} reads like a job scam.`;
   if (declined) return `You told ${company} no.`;
   if (elsewhere) return `That call was not about ${company}.`;
@@ -24,6 +24,7 @@ function headline({ kind, scam, interview, test, start_on: start, call, declined
   const task = (test || kind === "test") && `sent you a test${test?.on ? `, due ${onDay(test.on)}` : ""}`;
   if (meet || task) return `${company} ${[meet, task].filter(Boolean).join(", and ")}.`;
   if (start) return `${company} ${call ? "says" : "writes"} that you start on ${longDay(start.on)}.`;
+  if (kind === "other" && by) return `${company} wants your answer by ${longDay(by)}.`;
   return { offer: `${company} wants to ${keeps ? "keep" : "hire"} you.`, rejection: `${company} said no.`, question: `${company} needs something from you.`, receipt: `${company} has your application.`, other: call ? `You talked with ${company}.` : `Nothing changes with ${company} for now.` }[kind as "offer"];
 }
 
