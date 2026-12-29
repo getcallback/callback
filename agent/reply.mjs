@@ -453,10 +453,18 @@ export function fromWhereTheyWork(received, root = getCallbackRoot()) {
   return job ? { company: job.company, title: job.role } : null;
 }
 
+/** "We have an open role" is not from Open: a name of one word that stands in the message only as that word, and in no address there. */
+function onlyAWord(company, received) {
+  if (!/^\p{Lu}\p{Ll}+$/u.test(company)) return false;
+  const [word, end] = [company.toLowerCase(), '(?![\\p{L}\\p{N}])'];
+  return new RegExp(`(?<![\\p{L}\\p{N}])${word}${end}`, 'u').test(received)
+    && !new RegExp(`(?<![\\p{L}\\p{N}])(?:${company}|${company.toUpperCase()})${end}|[@./]${word}|${word}\\.[a-z]|\\b(?:from|at|join|team|appl\\w+ to) ${word}${end}`, 'u').test(received);
+}
+
 /** Which application a message is about, by its sender, company and role. More than one when it cannot tell. One they sent comes before one the tracker has as not sent, which may be behind. When it names no company, an address that wrote before says which. */
 export function whoWrote(received, applications) {
   const letter = normalizeCandidate(parseFileInput(received));
-  const among = (list) => matchCandidates([letter], list.map((entry) => ({ num: entry.n, company: entry.company, role: entry.title, status: entry.status, date: entry.date, notes: '', url: entry.url }))).filter((match) => match.application_num);
+  const among = (list) => matchCandidates([letter], list.filter(({ company }) => !onlyAWord(company, received)).map((entry) => ({ num: entry.n, company: entry.company, role: entry.title, status: entry.status, date: entry.date, notes: '', url: entry.url }))).filter((match) => match.application_num);
   const sent = among(applications.filter((entry) => entry.stage !== 'looked'));
   const found = sent.length ? sent : among(applications);
   const from = addressIn(letter.from);
