@@ -67,9 +67,13 @@ export function onOneRow(doc = document) {
   row.style.fontSize = "";
   // Measured again after each edit, and once more when the type has loaded, so what was cut is put back first.
   const say = (/** @type {string} */ words) => {
-    if (!place || place.textContent === words) return; // the caret can stand in it
-    const look = place.querySelector("[data-mark]");
-    (look?.textContent === place.textContent ? look : place).textContent = words;
+    const text = place?.textContent ?? "";
+    if (!place || text === words) return; // the caret can stand in it
+    if (words === place.dataset.long && place.dataset.whole) { place.innerHTML = place.dataset.whole; return; }
+    place.dataset.whole = place.innerHTML; // with its looks, for when there is room again
+    if (!text.endsWith(words)) { const look = place.querySelector("[data-mark]"); (look?.textContent === text ? look : place).textContent = words; return; } // a dash in it prints as another one
+    const texts = doc.createTreeWalker(place, 4); // text only
+    for (let left = text.length - words.length; left > 0 && texts.nextNode();) { const node = /** @type {Text} */ (texts.currentNode); const cut = Math.min(left, node.length); node.deleteData(0, cut); left -= cut; }
   };
   if (place) say(place.dataset.long ??= place.textContent ?? "");
   title?.style.removeProperty("padding-inline-end");
