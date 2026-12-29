@@ -159,3 +159,18 @@ test("notice and years are read the way people write them", () => {
   assert.deepEqual(["", "many", "61", "-1"].map(yearsOf), [null, null, null, null]);
   assert.deepEqual(["5 months", "9 months", "18 months"].map(yearsOf), [0.42, 0.75, 1.5]);
 });
+
+test("a number is days only when nothing beside it says otherwise", () => {
+  const read = (all) => Object.fromEntries(all.map((said) => [said, startWhen(said)]));
+  assert.deepEqual(read(["60", "30 notice", "90, negotiable to 30", "one calendar month", "3 full months", "2 mos", "3 mths", "6 wks", "30 working days"]), { 60: 60, "30 notice": 30, "90, negotiable to 30": 90, "one calendar month": 30, "3 full months": 90, "2 mos": 60, "3 mths": 90, "6 wks": 42, "30 working days": 42 });
+  assert.deepEqual(read(["after Q2", "from the 15th", "week 20", "I have 2 offers", "3 terms"]), { "after Q2": "after Q2", "from the 15th": null, "week 20": null, "I have 2 offers": null, "3 terms": null }, "what is not clear is asked again");
+});
+
+test("days, weeks and months are read in the language they are written in", () => {
+  const read = (all) => all.map((said) => startWhen(said));
+  assert.deepEqual(read(["3 Monate", "4 semanas", "2 mois", "3 miesiące", "30 de zile", "8 týdnů", "3か月", "2 месяца"]), [90, 28, 60, 90, 30, 56, 90, 60]);
+  assert.deepEqual(read(["15. März 2027", "15 de marzo de 2027", "1er mars", "15 listopada 2027", "im März", "ab 1. April"]), ["15 March 2027", "15 March 2027", "1 March", "15 November 2027", "im März", "ab 1. April"]);
+  assert.equal(noSuchDay("31. Februar"), "There is no 31 February. Write the day again, or only the month.");
+  assert.deepEqual(startFields("3 Monate zum Quartalsende"), { notice_period_days: 90, start_from: "3 Monate zum Quartalsende" });
+  assert.equal(startWhen("after Julio returns"), "after Julio returns");
+});
