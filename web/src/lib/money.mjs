@@ -420,5 +420,7 @@ export const money = (value, currency) => (value === null ? "Not stated" : curre
 
 /** What they earn now, or a rise on it: "current CTC 35", "30% hike on", "twice my". */
 const EARNS_NOW = /\b(?:current(?:ly)?|present(?:ly)?|existing|now|hike|raise|increment|twice|double|triple)\b|\bI (?:earn|make|get)\b|\d\s*%\s*(?:more|above|over|higher)\b|\+\s*\d+\s*%\W*$/i;
+/** The same words about what they ask for: "currently looking for", "with a yearly raise". */
+const ASKS_NOW = /\b(?:currently (?:looking|expecting|asking)|for now|(?:yearly|annual) (?:hike|raise|increment))\b/gi;
 /** Does it tell another amount beside the one they ask for? `rest`: their words without that one. A part of the same pay is none: "40 fixed + 10 variable". @param {string} rest */
-export const tellsOtherPay = (rest) => EARNS_NOW.test(rest) || (/\d(?![\d.,]*\s*%)/.test(rest) && !/\b(?:total|ctc|bonus|stock|variable)\b/i.test(rest));
+export const tellsOtherPay = (rest) => EARNS_NOW.test(/\d/.test(rest) ? rest : rest.replace(ASKS_NOW, "")) || (/\d(?![\d.,]*\s*%)/.test(rest) && !/\b(?:total|ctc|bonus|stock|variable)\b/i.test(rest));
