@@ -16,7 +16,7 @@ import { jobId, loadReads, saveRead } from '../../agent/job-reads.mjs';
 import { changedBy } from '../../agent/read-jobs.mjs';
 import { loadJobs } from '../../agent/jobs.mjs';
 import { saveKit } from '../../agent/kits.mjs';
-import { begin, change, dateJob, factsOf, loadMeeting, lookFor, resumeMeeting, saveAnswer, settle, stopped, viewMeeting, wantOf, writeCv } from '../../agent/first-meeting.mjs';
+import { begin, change, dateJob, factsOf, liveAsTold, loadMeeting, lookFor, resumeMeeting, saveAnswer, settle, stopped, viewMeeting, wantOf, writeCv } from '../../agent/first-meeting.mjs';
 import { earnsNow, noticeWords, privatePay, whyLooking, yearsWorked } from '../../agent/person.mjs';
 import { answerQuestion, takeBack, told } from '../../agent/questions.mjs';
 import { permitToAsk } from '../../agent/sponsor.mjs';
@@ -531,6 +531,23 @@ test('somebody whose CV names no place has the one where they live on it, and ne
   assert.deepEqual(await placed({}), ['Pune, India', 'Pune, India']);
   assert.deepEqual(await placed({ intro: { ...intro, city: null } }), ['India', 'India']);
   assert.deepEqual(await placed({ details: { country: 'Nepal' } }), ['Nepal', 'Nepal'], 'the city was of the other country');
+});
+
+test('somebody an older version has living in the first city they picked for work lives where they said, unless they changed it themselves', async (t) => {
+  const homeless = CV.replace('**Location:** Pune, India\n', '');
+  const root = await meeting(t, { source: homeless, cv: { markdown: homeless, check: [] } });
+  await saveAnswer({ id: 'work', picked: ['ai'] }, root);
+  await saveAnswer({ id: 'where', picked: ['remote', 'city:Bengaluru', 'city:Pune'] }, root);
+  await settle({ start: () => {} }, root);
+  const [profile, history] = ['config/profile.yml', 'cv.md'].map((name) => path.join(root, name));
+  const made = readFileSync(profile, 'utf8');
+  const after = (place, cv = homeless) => {
+    writeFileSync(profile, made.replace('location: "Pune, India"', `location: "${place}"`));
+    writeFileSync(history, cv);
+    liveAsTold(root);
+    return loadYaml(readFileSync(profile, 'utf8')).candidate.location;
+  };
+  assert.deepEqual([after('Bengaluru, India'), after('Goa, India'), after(''), after('Bengaluru, India', CV.replace('Pune, India', 'Bengaluru, India'))], ['Pune, India', 'Goa, India', '', 'Bengaluru, India']);
 });
 
 test('a street stays off the CV and the forms, and what they said about their CV is kept with its day', async (t) => {

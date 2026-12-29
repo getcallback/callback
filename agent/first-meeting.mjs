@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { startApart } from '../engine/lib/computer.mjs';
 import { acquireDirLock, releaseOrWarn } from '../engine/lib/dir-lock.mjs';
 import { localToday } from '../engine/lib/local-today.mjs';
+import { loadYaml } from '../engine/lib/yaml-document.mjs';
 import { getCallbackRoot, getProfilePath, resolveTrackerPath, resolveTrackerPathForWrite } from '../engine/path-resolver.mjs';
 import { NEW_TRACKER_CONTENT } from '../engine/tracker-parse.mjs';
 import { countWords } from '../web/src/lib/dictation.mjs';
@@ -482,6 +483,16 @@ export async function writeSetup(root, m, want) {
   const left = m.intro?.employer && start && !start.skipped && (start.picked.includes(LEFT) || hasLeft(start.said));
   const fields = [['location', 'work_in', Object.keys(want.permits)], ...(market ? [['language', 'modes_dir', market]] : []), ...Object.entries(permits).map(([name, value]) => ['location', name, value]), ...(guessed ? [['location', 'permit_guessed', true]] : []), ...(wouldMove(m.source ?? '') ? [['location', 'willing_to_relocate', true]] : []), ...(want.permitEnds ? [['location', 'permit_ends', want.permitEnds]] : []), ...(want.doctorate !== null ? [['candidate', 'doctoral_years', want.doctorate]] : []), ...(want.start ? [['cover_letter', 'start_from', want.start]] : []), ...(left ? [['cover_letter', 'left_company', m.intro.employer]] : [])];
   writeWhole(file, fields.reduce((made, [section, name, value]) => setField(made, section, name, value), text));
+}
+
+/** Without a place on their CV, versions before 1.8 wrote that they live in the first city they picked for work, and a form says so to an employer. What they told me stands instead, until they say it under You, which puts it in their history too. */
+export function liveAsTold(root = getCallbackRoot()) {
+  const m = loadMeeting(root);
+  if (!m?.done || contactFrom(readText(path.join(root, 'cv.md'))).location) return;
+  const { contact, cities, country } = factsOf(m);
+  const [file, picked] = [getProfilePath(root), [cities[0], country].filter(Boolean).join(', ')];
+  const text = readText(file);
+  if (contact.location !== picked && loadYaml(text)?.candidate?.location === picked) writeWhole(file, setField(text, 'candidate', 'location', contact.location));
 }
 
 /** What they put right about themselves on the last page goes on the CV too. */

@@ -13,6 +13,8 @@ export async function resumeWork() {
     const work = (await load("agent/work")) as { resumeWork(root: string): void; watchWork(root: string): void };
     work.resumeWork(callbackRoot());
     work.watchWork(callbackRoot());
+    const { liveAsTold } = (await load("agent/first-meeting")) as { liveAsTold(root: string): void };
+    try { liveAsTold(callbackRoot()); } catch (err) { console.error("Where they live was not looked at:", err); } // such as a profile that cannot be read
     // The morning asks too, but only of those who switched it on.
     const { askNewest } = (await load("agent/newest")) as { askNewest(root: string): Promise<void> };
     const ask = () => void askNewest(callbackRoot()).catch((err) => console.error("The newest version was not asked for:", err));
