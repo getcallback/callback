@@ -143,7 +143,7 @@ function plainNumber(said, unit) {
 
 const PER = /** @type {[string, string][]} */ ([
   ["year", "per annum|annum|p\\.?\\s?a\\.?|annual(?:ly|i[sz]ed)?|year(?:ly)?|yr|jahr(?:es[a-zà-öø-ɏ]*)?|jährlich|(?:par |/\\s?)an|annuel(?:le)?s?|anual(?:es)?|año|ano|annu[oia]|ral|rocznie|jaar(?:lijks)?|år"],
-  ["month", "month(?:ly)?|mo|p\\.\\s?m\\.?|pm|pcm|monat(?:lich|s[a-zà-öø-ɏ]*)?|mois|mensuel(?:le)?s?|mes|mês|mensual(?:es)?|mensa(?:l|is)|mese|mensil[ei]|miesięcznie|mies|maand|mån(?:ad)?"],
+  ["month", "month(?:ly)?|mn?ths?|mo|(?:per |p?/\\s?)m(?:on)?|mtl|p\\.\\s?m\\.?|pm|pcm|monat(?:lich|s[a-zà-öø-ɏ]*)?|mois|mensuel(?:le)?s?|mes|mês|mensual(?:es)?|mensa(?:l|is)|mese|mensil[ei]|miesięcznie|mies|maand|mån(?:ad)?"],
   ["week", "week(?:ly)?|wk"],
   ["day", "day|daily|diem|pd|jour|tag(?:essatz)?|tjm|día|dia"],
   ["hour", "hour(?:ly)?|hr|h|ph|stunde|heure|hora|godz"],
