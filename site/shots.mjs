@@ -51,15 +51,17 @@ const browser = await chromium.launch({ channel: 'chromium' }); // the small one
 const painter = await browser.newPage();
 
 /** Chromium writes WebP itself, so nothing has to be installed for it. */
-async function save(name, png) {
-  const url = await painter.evaluate(async (data) => {
+async function save(name, png, part = 1) {
+  const url = await painter.evaluate(async ([data, part]) => {
     const image = new Image();
     image.src = `data:image/png;base64,${data}`;
     await image.decode();
-    const canvas = Object.assign(document.createElement('canvas'), { width: image.width, height: image.height });
-    canvas.getContext('2d').drawImage(image, 0, 0);
+    const canvas = Object.assign(document.createElement('canvas'), { width: image.width * part, height: image.height * part });
+    const pen = canvas.getContext('2d');
+    pen.imageSmoothingQuality = 'high';
+    pen.drawImage(image, 0, 0, canvas.width, canvas.height);
     return canvas.toDataURL('image/webp', 0.84);
-  }, png.toString('base64'));
+  }, [png.toString('base64'), part]);
   writeFileSync(path.join(OUT, `${name}.webp`), Buffer.from(url.split(',')[1], 'base64'));
 }
 
@@ -72,7 +74,9 @@ async function shoot(screens) {
         await page.goto(`http://localhost:${PORT}${url}`, { waitUntil: 'networkidle' });
         await page.waitForTimeout(500);
         await page.evaluate(() => document.activeElement?.blur()); // where the keyboard is belongs in no picture
-        await save(`${name}-${size}-${colorScheme}`, await page.screenshot());
+        const picture = await page.screenshot();
+        await save(`${name}-${size}-${colorScheme}`, picture);
+        if (size === 'wide') await save(`${name}-${size}-${colorScheme}-1200`, picture, 1 / 2); // for a screen with ordinary density
       }
       await context.close();
     }
@@ -162,11 +166,17 @@ try {
   execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-i', '-', '-frames:v', '1', '-c:v', 'libsvtav1', '-crf', '32', '-preset', '4', '-pix_fmt', 'yuv420p10le', path.join(OUT, 'cv.avif')], { input: sheet, stdio: ['pipe', 'ignore', 'ignore'] });
 
   // What a chat app and GitHub show for a link: the top of the page, without the parts nobody can press there.
-  const card = await browser.newPage({ viewport: { width: 1280, height: 640 } });
+  const card = await browser.newPage({ viewport: { width: 1200, height: 630 } });
   await card.goto(`file://${path.join(SITE, 'index.html')}`);
-  await card.addStyleTag({ content: '.wrap { width: 72rem } .top { height: 6rem } .top .link, .command, .hero .small { display: none } .hero { padding: 0 } .brand { font-size: 1.75rem } .brand img { width: 44px; height: 44px } .paper { width: 27rem } .note { bottom: 6rem }' });
+  await card.addStyleTag({ content: '.wrap { width: 68rem } .top { padding-block: 1.5rem } .top .link, .install, .facts { display: none } .hero { padding: 0 } .brand { font-size: 1.75rem } .brand img { width: 44px; height: 44px } .paper { width: 27rem } .note { bottom: 6rem }' });
   await card.waitForTimeout(300);
   await card.screenshot({ path: path.join(OUT, 'share.png') });
+
+  // The icon on a phone's home screen: the phone rounds the corners itself.
+  const icon = await browser.newPage({ viewport: { width: 180, height: 180 } });
+  await icon.goto(`file://${path.join(SITE, 'icon.svg')}`);
+  await icon.evaluate(() => document.querySelector('rect').removeAttribute('rx'));
+  await icon.screenshot({ path: path.join(SITE, 'apple-touch-icon.png') });
 } finally {
   await browser.close();
   for (const folder of [demo, fresh]) rmSync(folder, { recursive: true, force: true });

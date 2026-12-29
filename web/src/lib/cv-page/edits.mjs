@@ -410,6 +410,8 @@ export function byFacts(cv, quote) {
 
 export const tidy = (text) => String(text ?? "").replace(/\*\*(\s*)([^*]*?)(\s*)\*\*/g, (_, before, inner, after) => (inner ? `${before}**${inner}**${after}` : before || after)).replace(/\s+/g, " ").trim();
 const tidyAll = (entry, keys) => Object.fromEntries(keys.map((key) => [key, tidy(entry[key])]).filter(([, value]) => value));
+/** A CV as the page opens it. A field that is empty on disk is not on paper, and a save drops it, so it is no line here either. @param {Cv} cv @returns {Cv} */
+export const opened = (cv) => ({ ...cv, ...Object.fromEntries(["projects", "skills"].filter((kind) => cv[kind]).map((kind) => [kind, cv[kind].map((entry) => Object.fromEntries(Object.entries(entry).filter(([, value]) => value !== "")))])) });
 const lines = (all) => (Array.isArray(all) ? all : []).map(tidy).filter(Boolean);
 const list = (value) => (Array.isArray(value) ? value.filter((entry) => entry && typeof entry === "object") : []);
 export const KEYS = { experience: ["company", "role", "dates"], education: ["title", "org", "year"], certifications: ["title", "org", "year"] };

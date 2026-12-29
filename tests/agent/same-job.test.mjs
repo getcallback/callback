@@ -1,21 +1,21 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { nameBook, sameCompany } from '../../agent/companies.mjs';
-import { jobId } from '../../agent/job-reads.mjs';
+import { jobId, seePost } from '../../agent/job-reads.mjs';
 import { aboutPermit, bestFirst, loadJobs, viewOf } from '../../agent/jobs.mjs';
 import { quality } from '../../agent/quality.mjs';
-import { openings, plainTitle, titleKey } from '../../agent/same-job.mjs';
+import { inPost, openings, plainTitle, titleKey } from '../../agent/same-job.mjs';
 
 const keyOf = nameBook([], ['Acme', 'Acme Technologies', 'Globex']);
 const words = (from, count = 60) => Array.from({ length: count }, (_, i) => `word${from + i}`).join(' ');
 /** Each listing is [url, title, post, company, city]; the answer is how they fall into openings. */
 const sort = (...rows) => {
   const listings = rows.map(([url, listed, , company = 'Acme', city = null], i) => ({ id: String(i), url: `https://${url}`, listed, company, city }));
-  return openings(listings, { keyOf, post: (id) => rows[Number(id)][2] ?? null }).map((group) => group.map(({ id }) => Number(id)).sort()).sort();
+  return openings(listings, { keyOf, post: (id) => inPost(rows[Number(id)][2]) }).map((group) => group.map(({ id }) => Number(id)).sort()).sort();
 };
 
 test('one job written two ways is one opening', () => {
@@ -24,6 +24,23 @@ test('one job written two ways is one opening', () => {
     ['careers.acme.com/job/R123456?utm_source=x', 'Senior AI Engineer - Bangalore, India', words(500), 'Acme Technologies', 'Bengaluru'],
     ['himalayas.app/companies/acme/jobs/senior-ai-engineer', 'AI Engineer, Senior (Remote)', words(0, 58)],
   ), [[0, 1, 2]]);
+});
+
+test('a post is split into words once, and again as soon as it says something else', () => {
+  const root = mkdtempSync(path.join(tmpdir(), 'posts-'));
+  mkdirSync(path.join(root, 'data', 'job-posts'), { recursive: true });
+  const save = (text, secondsAgo) => {
+    const file = path.join(root, 'data', 'job-posts', 'a.txt');
+    writeFileSync(file, text);
+    utimesSync(file, Date.now() / 1000 - secondsAgo, Date.now() / 1000 - secondsAgo);
+  };
+  assert.equal(seePost('a', root), null);
+  save('Build pumps in Rust. Req R12345.', 60);
+  const first = seePost('a', root);
+  assert.deepEqual([[...first.words].includes('rust'), first.numbers], [true, ['12345']]);
+  assert.equal(seePost('a', root), first);
+  save('Build pumps in Go today. Req R67890.', 30);
+  assert.deepEqual([[...seePost('a', root).words].includes('rust'), seePost('a', root).numbers], [false, ['67890']]);
 });
 
 test('levels, teams and other companies stay apart', () => {

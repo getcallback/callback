@@ -5,7 +5,7 @@ import { loadNameBook } from './companies.mjs';
 import { listSessions } from './interview.mjs';
 import { jobId } from './job-reads.mjs';
 import { plainName } from './jobs.mjs';
-import { loadKit } from './kits.mjs';
+import { seeKit } from './kits.mjs';
 import { firstWroteThere } from './network.mjs';
 import { STAGES, stageReached, statusesBefore, whyEnded } from './outcome.mjs';
 import { daysSent, howFar } from './stuck.mjs';
@@ -16,7 +16,7 @@ function sentOnes(root) {
   return loadTrackerRows(root).rows.flatMap((row) => {
     const n = String(Number(row.report?.match(/\[(\d+)\]/)?.[1]));
     if (!far.has(n)) return [];
-    const kit = loadKit(n, root);
+    const kit = seeKit(n, root);
     const url = extractCellUrl(row.url) || kit?.url;
     return [{ ...far.get(n), row: String(row.num), job: url ? jobId(url) : null, company: plainName(row.company), title: row.role, status: row.status, studied: row.date, on: days.get(String(row.num)) ?? null, kit }];
   });

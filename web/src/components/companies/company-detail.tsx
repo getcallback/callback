@@ -259,7 +259,7 @@ function People({ people, company, application }: { people: Person[]; company: s
               <span className="block">{person.title}</span>
               <span className="block text-xs text-quiet">{[ROLES[person.type], person.notes].filter(Boolean).join(". ")}</span>
             </span>
-            <span className="flex shrink-0 gap-6">
+            <span className="flex max-w-full shrink-0 flex-wrap gap-6">
               {application && <Link href={`/applications/${application}?to=${encodeURIComponent(person.name)}#follow-up`} aria-label={`Write to ${person.name}`} className="link-alone -my-3">Write to them</Link>}
               <PersonLink person={person} />
             </span>

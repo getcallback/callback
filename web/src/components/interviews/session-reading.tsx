@@ -8,7 +8,6 @@ import { Fold } from "@/components/ui/fold";
 import { Head } from "@/components/ui/head";
 import { Note } from "@/components/ui/note";
 import { Skeleton } from "@/components/ui/skeleton";
-import { cn } from "@/lib/cn";
 import { byQuestion, dayWords, restWords, roundWords } from "@/lib/interviews/words.mjs";
 import type { NewStory, Practice, PracticeDebrief, Real, RealDebrief, Verdict } from "@/lib/interviews/types";
 import { DeleteButton } from "./delete-button";
@@ -16,7 +15,7 @@ import { today } from "@/components/applications/band";
 import { unnamed } from "@/lib/applications.mjs";
 import { StoryWords } from "./story-words";
 import { Coded, Question, Stopped, WithGaps } from "./feedback";
-import { FoldRow } from "./pane";
+import { Beside, FoldRow } from "./pane";
 import { placeOf, startPractice } from "./start";
 import { send } from "./use-session";
 
@@ -48,53 +47,57 @@ export function SessionReading({ session, day = null, roundName, act, error, gon
   const rest = practice && session.ended && new Date(session.ended).toLocaleDateString("en-CA") === today() ? restWords(day, true) : null;
   const again = async () => setProblem(await startPractice(router, { ...(practice ? { round: session.round, story: session.story ?? undefined, short: session.short, spot: session.spot } : { after: session.id }), n: job?.n ?? null, track: session.track }));
 
-  return (
-    <Level value={inList ? "h3" : "h2"}><article className={inList ? "flex h-full min-h-0 flex-col" : undefined}>
-      <Head
-        {...(inList ? { level: "h2" as const } : { back: { href: placeOf(session), label: "Interviews" } })}
-        tile={job?.company} title={practice ? `${roundName}: how you did` : unnamed(`Your interview at ${job?.company ?? "?"}`)}
-        facts={<>
-          {practice && job && <span>{unnamed(`${job.company}, ${job.title}`)}</span>}
-          {practice && session.spot && session.spot !== roundName && <span>To practise: {session.spot}</span>}
-          {!practice && roundName && <span>{roundName}</span>}
-          <span>{dayWords(practice ? new Date(session.at).toLocaleDateString("en-CA") : session.date)}</span>
-        </>}
-      >
-        {over && !rest && (practice && session.short ? <Link href="/" className={buttonVariants({ variant: "primary" })}>Back to Today</Link>
-          : <Link href={job?.n ? placeOf(session) : "/interviews"} className={buttonVariants({ variant: "primary" })}>Go to the next round</Link>)}
-        {(session.round || job?.n) && <Button variant={over || rest ? "secondary" : "primary"} onClick={again}>{practice ? "Practise again" : "Practise for the next round"}</Button>}
-        <DeleteButton url={`/api/interviews/${session.id}`} onDeleted={leave} onProblem={setProblem} />
-      </Head>
-      <div className={cn("page-edge", inList ? "reading" : "pb-24 pt-6 md:pt-10")}>
-        <div className="max-w-reading space-y-10">
-          {(error ?? problem) && <Note kind="problem" title={(error ?? problem)!} action={gone && <Button size="sm" variant="secondary" onClick={leave}>Back to Interviews</Button>} />}
-          {rest && <Note title={rest} />}
-          {/* It is there before the wait and after it, so a screen reader hears that the wait is over. */}
-          <p role="status" className="sr-only">{session.debrief && !working.debrief ? "How you did is on this page now." : ""}</p>
-          {working.debrief && !gone && (
-            <div data-said data-wait>
-              <p className="text-quiet">{unread ? `Reading your answers, ${all - unread} of ${all} done. This takes about half a minute for each.` : practice ? "Writing down how you did. This takes about half a minute." : "Going through what happened. This takes about a minute."} It continues if you leave.</p>
-              <div className="mt-4 space-y-3"><Skeleton className="h-8 w-full" /><Skeleton className="h-8 w-4/5" /><Skeleton className="h-40 w-full" /></div>
-            </div>
-          )}
-          {problems.debrief && !working.debrief && <Stopped problem={problems.debrief} what="I could not finish writing how you did." safe={practice ? "Your answers are saved." : "What you told me is saved."} onRetry={() => act({ do: "debrief" })} />}
-          {session.debrief && !working.debrief && (session.kind === "practice"
-            ? <PracticeDebriefBody debrief={session.debrief} before={typeof session.last_time === "string" ? session.last_time : null} back={session.back} />
-            : <RealDebriefBody debrief={session.debrief} job={job} />)}
-          {session.debrief?.new_story && !working.debrief && <KeepStory session={session.id} story={session.debrief.new_story} from={practice ? `Practice: ${roundName}` : unnamed(`Interview at ${job?.company ?? "?"}`)} kept={session.kept} />}
-          {session.kind === "practice" ? (
-            <section>
-              <Title>Every question</Title>
-              <ol className="divide-y divide-line">
-                {byQuestion(session.turns).map((tries, i) => <Question key={i} number={i + 1} tries={tries} over={Boolean(session.debrief)} />)}
-              </ol>
-            </section>
-          ) : (
-            <Fold title="What you told me"><p className="whitespace-pre-line break-words text-sm">{session.told}</p></Fold>
-          )}
+  const title = practice ? `${roundName}: how you did` : unnamed(`Your interview at ${job?.company ?? "?"}`);
+  const head = (
+    <Head
+      {...(inList ? { level: "h2" as const } : { back: { href: placeOf(session), label: "Interviews" } })}
+      tile={job?.company} title={title}
+      facts={<>
+        {practice && job && <span>{unnamed(`${job.company}, ${job.title}`)}</span>}
+        {practice && session.spot && session.spot !== roundName && <span>To practise: {session.spot}</span>}
+        {!practice && roundName && <span>{roundName}</span>}
+        <span>{dayWords(practice ? new Date(session.at).toLocaleDateString("en-CA") : session.date)}</span>
+      </>}
+    >
+      {over && !rest && (practice && session.short ? <Link href="/" className={buttonVariants({ variant: "primary" })}>Back to Today</Link>
+        : <Link href={job?.n ? placeOf(session) : "/interviews"} className={buttonVariants({ variant: "primary" })}>Go to the next round</Link>)}
+      {(session.round || job?.n) && <Button variant={over || rest ? "secondary" : "primary"} onClick={again}>{practice ? "Practise again" : "Practise for the next round"}</Button>}
+      <DeleteButton url={`/api/interviews/${session.id}`} onDeleted={leave} onProblem={setProblem} />
+    </Head>
+  );
+  const body = (
+    <>
+      {(error ?? problem) && <Note kind="problem" title={(error ?? problem)!} action={gone && <Button size="sm" variant="secondary" onClick={leave}>Back to Interviews</Button>} />}
+      {rest && <Note title={rest} />}
+      {/* It is there before the wait and after it, so a screen reader hears that the wait is over. */}
+      <p role="status" className="sr-only">{session.debrief && !working.debrief ? "How you did is on this page now." : ""}</p>
+      {working.debrief && !gone && (
+        <div data-said data-wait>
+          <p className="text-quiet">{unread ? `Reading your answers, ${all - unread} of ${all} done. This takes about half a minute for each.` : practice ? "Writing down how you did. This takes about half a minute." : "Going through what happened. This takes about a minute."} It continues if you leave.</p>
+          <div className="mt-4 space-y-3"><Skeleton className="h-8 w-full" /><Skeleton className="h-8 w-4/5" /><Skeleton className="h-40 w-full" /></div>
         </div>
-      </div>
-    </article></Level>
+      )}
+      {problems.debrief && !working.debrief && <Stopped problem={problems.debrief} what="I could not finish writing how you did." safe={practice ? "Your answers are saved." : "What you told me is saved."} onRetry={() => act({ do: "debrief" })} />}
+      {session.debrief && !working.debrief && (session.kind === "practice"
+        ? <PracticeDebriefBody debrief={session.debrief} before={typeof session.last_time === "string" ? session.last_time : null} back={session.back} />
+        : <RealDebriefBody debrief={session.debrief} job={job} />)}
+      {session.debrief?.new_story && !working.debrief && <KeepStory session={session.id} story={session.debrief.new_story} from={practice ? `Practice: ${roundName}` : unnamed(`Interview at ${job?.company ?? "?"}`)} kept={session.kept} />}
+      {session.kind === "practice" ? (
+        <section>
+          <Title>Every question</Title>
+          <ol className="divide-y divide-line">
+            {byQuestion(session.turns).map((tries, i) => <Question key={i} number={i + 1} tries={tries} over={Boolean(session.debrief)} />)}
+          </ol>
+        </section>
+      ) : (
+        <Fold title="What you told me"><p className="whitespace-pre-line break-words text-sm">{session.told}</p></Fold>
+      )}
+    </>
+  );
+  return (
+    <Level value={inList ? "h3" : "h2"}>
+      {inList ? <Beside name={title} head={head}>{body}</Beside> : <article>{head}<div className="page-edge pb-24 pt-6 md:pt-10"><div className="max-w-reading space-y-10">{body}</div></div></article>}
+    </Level>
   );
 }
 

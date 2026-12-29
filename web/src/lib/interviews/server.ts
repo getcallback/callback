@@ -76,7 +76,8 @@ export const readInterviews = oncePerPage(async (track: string | null = null): P
     rounds: module.roundsFor({ track }, root), tracks: module.TRACKS, stories: module.loadStories(root), plan: module.practicePlan(root), exercise: module.exerciseNow(applications, root), applications: applications.map(({ n, company, title, stage }) => ({ n, company, title, stage })),
     jobs: applications.filter((entry) => entry.stage !== "closed" || entry.status === "Rejected").map(({ n, company, title, status, stage, off, signed_with, test, waits, interview_on: day, interview_at: time, interview_there: there, interview_round: next, met }) => {
       const hired = status === "Hired"; // once they signed there, no talk is ahead and nothing is left to practise
-      const date = hired ? null : ahead(day);
+      const told = sessions.some((s) => s.kind === "real" && s.job?.n === n && s.date === day && [next, null, "full"].includes(s.round)); // it is ahead until they tell me how it went, even on its own day
+      const date = hired || told ? null : ahead(day);
       const testOver = status === "Assessment" && (test ? (test.hours_left ?? 0) < 0 : waits?.on === "them"); // sent in, or past its day
       return { n, company, title, status, booked: !signed_with && (Boolean(date) || (stage === "interview" && !day && !off && !testOver)), date, time, there, ...(day && day <= today ? { met: day, round: next as RoundId | null } : { met: met?.on ?? null, round: (met ? met.round : next) as RoundId | null }), closed: hired || stage === "closed" };
     })

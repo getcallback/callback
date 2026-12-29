@@ -185,14 +185,13 @@ function isAssignedCountryCode(code) {
   return COUNTRY_KEYWORD_CODES.has(code);
 }
 
+/** The code of each country by every name it has here. One Map, because the names of thousands of companies are looked up in it word by word. */
+const CODE_BY_NAME = new Map([...COUNTRY_NAMES, ...COUNTRY_ALIASES].filter(({ code }) => isAssignedCountryCode(code)).reverse().map(({ code, name }) => [name, code]));
+
 /** Exact country name, alias or ISO token in a config list, not a city or region.
  * @param {unknown} value
  */
-export function isCountryKeyword(value) {
-  const name = countryValue(fold(value));
-  return COUNTRY_NAMES.some(country => COUNTRY_KEYWORD_CODES.has(country.code) && country.name === name)
-    || COUNTRY_ALIASES.some(country => country.name === name);
-}
+export const isCountryKeyword = (value) => countryCodeOf(value) !== '';
 
 /** Display name of an exact country name, alias or ISO code ("USA" -> "United States"), or ''.
  * @param {unknown} value
@@ -206,8 +205,7 @@ export function canonicalCountryName(value) {
  * @param {unknown} value
  */
 export function countryCodeOf(value) {
-  const name = countryValue(fold(value));
-  return [...COUNTRY_NAMES, ...COUNTRY_ALIASES].find(country => isAssignedCountryCode(country.code) && country.name === name)?.code ?? '';
+  return CODE_BY_NAME.get(countryValue(fold(value))) ?? '';
 }
 
 // "Remote" says nothing about where, so location text is read against the home countries of the person's lists: "Remote (Hong

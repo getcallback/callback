@@ -17,7 +17,13 @@ export async function GET(req: Request, { params }: { params: Promise<{ n: strin
   const kit = /^\d{1,6}$/.test(n) ? (await kits()).loadKit(n, root) : null;
   const letter = query.has("letter");
   if (kit?.cv && !letter) await mayLeave(n); // with their details as they are now
-  const made = letter ? kit && await (await agent<{ letterPdf(n: string, root: string): Promise<string | null> }>("letter")).letterPdf(n, root) : kit?.cv?.pdf;
+  let made;
+  try {
+    made = letter ? kit && await (await agent<{ letterPdf(n: string, root: string): Promise<string | null> }>("letter")).letterPdf(n, root) : kit?.cv?.pdf;
+  } catch (err) {
+    if (!(err as { tooLong?: boolean }).tooLong) throw err;
+    return new Response((err as Error).message, { status: 422 });
+  }
   if (!made || !kit) return new Response(`There is no ${letter ? "letter" : "CV"} for this job yet.`, { status: 404 });
   const fullName = (readApplyProfile(root) as { candidate?: { full_name?: string } }).candidate?.full_name;
   const name = letter ? letterUploadName({ fullName, company: kit.company }) : cvUploadName({ fullName, role: kit.title });

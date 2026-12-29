@@ -89,6 +89,7 @@ sections: all
     font-weight: 800;
     line-height: 1;
     letter-spacing: -0.012em;
+    word-spacing: 0.04em; /* the one of the body is measured in its small type, and here the two names became one word */
     color: #050607;
   }
 
@@ -112,6 +113,7 @@ sections: all
 
   /* What stands at the end of the headline and not in the row: onOneRow in web/src/lib/cv-page/one-row.mjs decides. */
   .contact-row { position: relative; }
+  .section, .cv-consent { position: relative; } /* a browser draws what is positioned last, and in the PDF the email then came after the education */
   .contact-row > .up { position: absolute; right: 0; bottom: calc(100% + 0.07in); }
   .contact-row > .beside::before { content: "|"; position: absolute; left: -10px; color: #5e6570; }
   .contact-row > .up::after, .contact-row > :has(+ .up)::after { content: none !important; }
@@ -184,7 +186,7 @@ sections: all
   html[lang|="en"] .job:has(li) .job-company::before, html[lang|="en"] .edu-org::before { content: "at "; }
 
   .job-location, .edu-location { font-weight: 400; }
-  .award-org + .award-year::before { content: "| "; font-weight: 400; }
+  .award-org:not(:empty) + .award-year::before { content: "| "; font-weight: 400; }
 
   /* === BODY TEXT ===
      --max-lines is read by generate-pdf.mjs, which warns when an element runs

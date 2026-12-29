@@ -6,7 +6,6 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { performance } from 'node:perf_hooks';
 import {
   loadDedupSnapshot,
   collectSeenUrls,
@@ -29,14 +28,14 @@ function snapshotOf(historyText) {
   writeFileSync(history, historyText);
   writeFileSync(pipeline, '');
   writeFileSync(apps, '');
-  const started = performance.now();
+  const started = process.cpuUsage(); // its own work, so a busy computer is not a slow parser
   const snap = loadDedupSnapshot({
     scanHistoryPath: history,
     pipelinePath: pipeline,
     applicationsPath: apps,
     today: '2026-02-01',
   });
-  const ms = performance.now() - started;
+  const ms = process.cpuUsage(started).user / 1000;
   rmSync(root, { recursive: true, force: true });
   return { snap, ms, historyText };
 }

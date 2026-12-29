@@ -149,7 +149,7 @@ test('a letter goes out as plain text, never empty, with one greeting and nothin
   const write = (letter, more = {}, answer = '') => writeApplication({ job, post: '', evaluation: { needs: [], gaps: [], strengths: [] }, research: {}, ...more,
     ask: async ({ check }) => { const made = { letter, answers: usual.map(() => ({ answer, needs_you: false })), left_out: [] }; wrong = check(made, 0); return made; } });
   for (const [letter, why] of [['', /letter is empty/], ['I build **search tools**.', /marks/], ['# Letter\n\nI build tools.', /marks/], ['<p>I build tools.</p>', /marks/], ['I build tools.\\n\\nYou do too.', /marks/],
-    ['Dear Hiring Manager,\n\nI build tools.', /added for you/], ['I build tools.\n\nKind regards,\nTara Quill', /added for you/], ['I build tools. [Say why you want this job]', /fills that in/]]) { await write(letter); assert.match(wrong ?? '', why, letter); }
+    ['Dear Hiring Manager,\n\nI build tools.', /added for you/], ['I build tools.\n\nKind regards,\nTara Quill', /added for you/], ['Good morning,\n\nI build tools.', /added for you/], ['I build tools.\n\nThanks and regards,\nTara Quill\n98765 43210', /added for you/], ['I build tools. [Say why you want this job]', /fills that in/]]) { await write(letter); assert.match(wrong ?? '', why, letter); }
   for (const letter of ['I build tools.\n\nThank you for reading this.', 'I read rows[i] twice, and 2 ** 10 is 1,024.']) { await write(letter); assert.doesNotMatch(wrong ?? '', /marks|added for you|fills/, letter); }
   await write('Dear Asha,\n\nI build tools.', { wish: 'Shorter', now: { letter: 'Dear Asha,\n\nI build many tools.', answers: [] } });
   assert.doesNotMatch(wrong ?? '', /added for you/, 'a greeting that they typed stays');
@@ -213,9 +213,12 @@ test('a question about pay is left to them when the job pays more than they plan
   assert.deepEqual(await answered('about ₹22 LPA fixed'), [{ question: 'Expected CTC', options: [], answer: '', needs_you: true, note: 'This job may pay more than the ₹6 lakh you planned to ask for. I found about ₹22 LPA fixed.' }]);
   assert.equal((await answered('₹22 LPA', 'Current CTC'))[0].note, undefined, 'what they earn now does not depend on the job');
   assert.equal((await answered(null))[0].answer, '₹6 lakh', 'their own figure stays theirs');
-  const posted = (stated) => writeAnswers({ kit: { company: 'Acme', title: 'Engineer', letter: '', evaluation: { pay: { more: null, stated } } }, post: '', questions: [{ question: 'Expected CTC', options: [] }], ask: async () => ({ answers: [{ question: 'x', answer: '₹6 lakh', needs_you: false }] }) }).then(([one]) => [one.answer, one.note]);
+  const posted = (stated, where) => writeAnswers({ kit: { company: 'Acme', title: 'Engineer', letter: '', evaluation: { pay: { more: null, stated }, where } }, post: '', questions: [{ question: 'Expected CTC', options: [] }], ask: async () => ({ answers: [{ question: 'x', answer: '₹6 lakh', needs_you: false }] }) }).then(([one]) => [one.answer, one.note]);
   assert.deepEqual(await posted('₹3 to 4 lakh a year'), ['', 'Their post says ₹3 to 4 lakh a year, and you planned to ask for ₹6 lakh. Say what you would ask for here.']);
-  assert.deepEqual([await posted('₹5 to 7 lakh a year'), await posted('$50,000')], [['₹6 lakh', undefined], ['₹6 lakh', undefined]], 'a range that reaches theirs, and another currency, change nothing');
+  assert.deepEqual(await posted('₹5 to 7 lakh a year'), ['₹6 lakh', undefined], 'a range that reaches theirs changes nothing');
+  assert.deepEqual(await posted('€50,000 to €60,000'), ['', 'Their post says €50,000 to €60,000, and you told me ₹6 lakh. Say what you would ask for here, in their money.']);
+  assert.deepEqual(await posted(null, { countries: ['Germany'] }), ['', 'This job pays in other money, and you told me ₹6 lakh. Say what you would ask for here, in their money.']);
+  assert.deepEqual(await posted(null, { countries: ['India'] }), ['₹6 lakh', undefined]);
 });
 
 test('a real question is kept even when it mentions a CV, a website or race', async () => {

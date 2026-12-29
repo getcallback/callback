@@ -73,7 +73,7 @@ Git, Node.js and Claude Code are installed for you if they are missing, after yo
 </picture>
 
 - **When your CV does not say it all**, it looks through your GitHub, private repositories too, and the folders you choose. It asks you about the rest, and shows you the exact lines to add. Nothing goes in without your yes.
-- **Every morning at seven**, once you say yes to it, it looks for new jobs, reads the ones that suit you best and gets the best few ready, until six are waiting for you to send. When you have not opened Callback for more than three days, it writes nothing new until you are back. It alerts you at most once a day, and only when something needs you.
+- **Every morning at seven**, once you say yes to it, it looks for new jobs, reads the ones that suit you best and gets the best few ready, until six are waiting for you to send. When you have not opened Callback for more than three days, it gets no more of them ready until you are back. It alerts you at most once a day, and only when something needs you.
 - **When LinkedIn, Naukri or another site emails you new jobs**, give it the whole email. It looks for each job at the employer, reads the ones it finds, and tells you which ones to open yourself. It never opens the links to those sites.
 - **While you fill in a form**, it opens the employer's own page and puts in what it knows. You check it and press Submit. When their page thanks you, and Callback still shows the form, it saves that you applied.
 - **After you apply**, it keeps the days: when to write to somebody there, when to follow up, and when to stop. No follow-up falls on a weekend.

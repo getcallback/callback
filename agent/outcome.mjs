@@ -39,11 +39,14 @@ export function stageReached(kit, sessions = [], before = []) {
   const [no, task] = [theirNo(kit), kit?.replies?.find((reply) => reply.kept && reply.test)];
   const real = sessions.filter((session) => session.kind === 'real' && Number(session.job?.n) === Number(kit?.n));
   const held = Boolean(kit?.interview_on) && !isBooked(kit) && !(no && beforeTalk(kit, no.at));
-  const talked = Boolean(no?.ended?.talked) || (!kit?.interview_on && before.some((status) => /^(interview|offer)$/i.test(status)));
+  const rang = kit?.replies?.findLast(({ call, kept, scam, elsewhere }) => call && kept && !scam && !elsewhere); // the first call whose notes they saved
+  const talked = Boolean(no?.ended?.talked || rang) || (!kit?.interview_on && before.some((status) => /^(interview|offer)$/i.test(status)));
   const calls = Math.max(real.length, Number(held) + Number(Boolean(kit?.met)), Number(talked));
   if (calls > 1) return STAGES[3];
   if (!calls) return kit?.test ? STAGES[2] : STAGES[0];
-  return task && !beforeTalk(held ? kit : { interview_on: kit.met?.on ?? real[0]?.date }, task.at) ? STAGES[2] : STAGES[1];
+  const day = kit?.met?.on ?? real[0]?.date;
+  const afterCall = (at) => (held || day || !rang ? !beforeTalk(held ? kit : { interview_on: day }, at) : at > rang.at);
+  return task && afterCall(task.at) ? STAGES[2] : STAGES[1];
 }
 
 const and = new Intl.ListFormat('en', { type: 'conjunction' });
@@ -55,6 +58,9 @@ export function afterNo(stage, applications) {
   const still = say(at('offer', 'interview'), 'is still talking to you', 'are still talking to you') || say(at('applied'), 'has your application', 'have your application') || say(at('ready'), 'is ready for you to send', 'are ready for you to send');
   return `${stage === STAGES[0] ? 'They never spoke to you, so it says little about how you would do the job.' : 'They liked what you sent, so your CV did its work.'}${still ? ` ${still}.` : ''}`;
 }
+
+/** What is left for them after a no. A job that both had signed may still bind the company. `before`: the statuses it had, the newest last. */
+export const leftToDo = (before) => (/^hired$/i.test(before.at(-2) ?? '') ? 'You had both signed, so this may not be over. Ask an employment lawyer before you answer them.' : 'You have nothing to do here.');
 
 /** File it the way the engine does: the outcome journal, with the CV, the letter and the post as they were sent. */
 export async function fileOutcome(n, { row, status }, root = getCallbackRoot()) {

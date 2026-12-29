@@ -164,6 +164,27 @@ test('someone who leaves no job, or lives where I know no rules, gets only what 
   assert.ok(person({ jobs: [{ ...JOB, dates: 'Feb 2022 - Now' }] })().papers.some(({ id }) => id === 'gratuity'));
 });
 
+test('a job in one of the cities they look in is not at home when that city is abroad', () => {
+  const now = person();
+  const ids = () => now().papers.filter(({ when }) => when === 'new').map(({ id }) => id);
+  put('config/profile.yml', 'location:\n  country: India\n  city: Pune and Berlin\n  authorized_in: [India]\n  needs_visa_in: [Germany]\ncover_letter:\n  notice_period_days: 60\n');
+  const offered = (says, countries) => saveKit('7', { offer: { promised: [], package: { ...PAY, start_on: '2027-04-01', place: { says, quote: says } } }, evaluation: { needs: [], gaps: [], where: { countries } } }, root);
+  offered('Pune', ['India']);
+  const atHome = ids();
+  offered('Berlin', ['Germany']);
+  assert.deepEqual([now().visa, now().papers.some(({ what }) => /UAN|PF moved/.test(what)), atHome.length > 0], ['Germany', false, true]);
+  assert.match(now().careful[0].what, /you need a visa to work in Germany/);
+  assert.notDeepEqual(ids(), atHome);
+});
+
+test('somebody who leaves no job and needs a permit reads that it comes before the first day', () => {
+  person({ jobs: [] });
+  put('config/profile.yml', 'location:\n  country: Germany\n  city: Dortmund\n  authorized_in: []\n  needs_visa_in: [Germany]\ncover_letter:\n  notice_period_days: 0\n');
+  saveKit('7', { evaluation: { needs: [], gaps: [], where: { countries: ['Germany'] } } }, root);
+  const permit = (today) => settling('7', 'Lumen Labs', root, today).papers.filter(({ id }) => id === 'permit').map(({ when, what }) => [when, what]);
+  assert.deepEqual([permit(TODAY), permit('2027-04-01')], [[['new', 'Your permit to work in Germany']], []]);
+});
+
 const step = (from) => ({ do: 'Read how they check answers today', from });
 const PLAN = { proof: 'Every release is measured.', parts: ['Before the first day', 'Days 1 to 30', 'Days 31 to 60', 'Days 61 to 90'].map((when) => ({ when, goal: 'You know the system', steps: [step(1), step(null)] })), ask: ['Who decides?', 'What broke last?'] };
 

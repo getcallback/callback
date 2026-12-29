@@ -10,6 +10,7 @@ import { Tile } from "@/components/ui/tile";
 import { ToPart } from "@/components/ui/to-part";
 import type { Application, Weighed } from "@/lib/agent/types";
 import { grouped, rowOf, underOffers, unnamed } from "@/lib/applications.mjs";
+import { useOpener } from "@/lib/use-opener";
 import { today } from "./band";
 import { CompareOffers } from "./compare-offers";
 import { PasteReply } from "./paste-reply";
@@ -44,6 +45,7 @@ function Row({ entry, work }: { entry: Application; work?: string }) {
 export function ApplicationsScreen({ applications, weighed, wrote, office, preparing }: { applications: Application[]; weighed: Weighed | null; wrote: boolean; /** Null for somebody who is not out of work. */ office: SentList | null; /** What I am getting ready, or stopped halfway. */ preparing: { job: string; status: string; company: string }[] }) {
   const [pasting, setPasting] = useState(wrote);
   const paste = useRef<HTMLElement>(null);
+  const opener = useOpener(pasting);
   useEffect(() => { if (wrote) setPasting(true); }, [wrote]);
   useEffect(() => { if (pasting) paste.current?.querySelector("textarea")?.focus(); }, [pasting]);
   const groups = grouped(applications);
@@ -55,14 +57,14 @@ export function ApplicationsScreen({ applications, weighed, wrote, office, prepa
       <KeepPlace />
       <ToPart />
       <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
-        <h1 className="text-2xl font-semibold">Applications</h1>
+        <h1 className="min-w-0 text-2xl font-semibold">Applications</h1>
         <div className="flex flex-wrap gap-2">
           <Link href="/applications/call" className={buttonVariants({ variant: "secondary" })}>A recruiter is calling</Link>
-          <Button variant="secondary" aria-expanded={pasting} onClick={() => setPasting(!pasting)}>Paste what a company wrote</Button>
+          <Button ref={opener} variant="secondary" aria-expanded={pasting} onClick={() => setPasting(!pasting)}>Paste what a company wrote</Button>
         </div>
       </div>
       {pasting && (
-        <section ref={paste} aria-label="Paste what a company wrote" className="panel mt-6 bg-canvas">
+        <section ref={paste} aria-label="Paste what a company wrote" onKeyDown={(event) => { if (event.key === "Escape") setPasting(false); }} className="panel mt-6 bg-canvas">
           <PasteReply applications={applications} main asked />
         </section>
       )}

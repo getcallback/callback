@@ -100,6 +100,13 @@ export function Menu() {
     pages?.addEventListener("navigate", hold);
     return () => pages?.removeEventListener("navigate", hold);
   }, []);
+  // A window made wider hides More, and what is hidden and still open lets nobody press anything.
+  useEffect(() => {
+    const wide = matchMedia("(min-width: 48rem)");
+    const close = () => more.current?.close();
+    wide.addEventListener("change", close);
+    return () => wide.removeEventListener("change", close);
+  }, []);
   // A page left open says what was true on the day it was read.
   useEffect(() => eachDay({
     read: async () => { await answers(); router.refresh(); },
@@ -125,7 +132,7 @@ export function Menu() {
           return <Link key={href} href={href} onClick={goTo} aria-current={here ? "page" : undefined} className={spot(here)}><Icon aria-hidden strokeWidth={1.75} className="size-5" />{label}</Link>;
         })}
         <button type="button" aria-haspopup="dialog" aria-label={mark ? `More, ${mark.say}` : undefined} onClick={() => more.current?.showModal()} className={spot(REST.some(({ href }) => isHere(href, path)))}>
-          <span className="relative"><Ellipsis aria-hidden strokeWidth={1.75} className="size-5" />{mark && <span aria-hidden className={cn("absolute -right-2 top-0 size-2", mark.shape)} />}</span>
+          <span className="relative"><Ellipsis aria-hidden strokeWidth={1.75} className="size-5" />{mark && <span aria-hidden className={cn("absolute right-[max(-0.5rem,-8px)] top-0 size-2", mark.shape)} />}</span>
           More
         </button>
       </nav>

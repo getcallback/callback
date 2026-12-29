@@ -37,7 +37,7 @@ export function SettingsScreen({ search: loaded, schedule, signed, broken, copy,
       </Section>
       <Section title="Leave Callback">
         <div className="space-y-4">
-          <p>To delete everything, run this in {lines.place}, and say no when it asks whether to keep your files. The older versions I keep of your CV and profile go with them.</p>
+          <p>To delete Callback and your files, run this in {lines.place}, and say no when it asks whether to keep them. The older versions I keep of your CV and profile go too. A copy that you saved with the button above stays, and so does Claude Code.</p>
           <Command>{lines.remove}</Command>
         </div>
       </Section>

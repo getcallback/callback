@@ -2,6 +2,7 @@
   "name": "callback",
   "version": "1.8.0",
   "description": "A talent agent for software and AI engineers. It finds real jobs, tells you when not to apply, and gets the good ones ready. You send them.",
+  "homepage": "https://getcallback.xyz",
   "private": true,
   "engines": {
     "node": "^22.19.0 || >=23.4.0"

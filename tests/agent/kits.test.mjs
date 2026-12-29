@@ -8,6 +8,7 @@ import { claudeEnv } from '../../agent/account.mjs';
 import { saveOwners } from '../../agent/boards.mjs';
 import { keepEdit } from '../../agent/habits.mjs';
 import { saveRead } from '../../agent/job-reads.mjs';
+import { onThisClock } from '../../agent/clocks.mjs';
 import { asOneStep, fromLastTime, holdsUp, loadKit, readJson, readShared, saveKit, shareAnswer, studyDoubt, whereFound, writeWhole } from '../../agent/kits.mjs';
 import { findLogos, loadLogos } from '../../agent/logos.mjs';
 import { markThese } from '../../agent/more-on-cvs.mjs';
@@ -198,6 +199,18 @@ test('a suspicious employer always has a warning with a reason', () => {
   assert.match(what({ tier: 'Suspicious', doubt: null, signals: [] }), /found something to check/);
   assert.equal(what({ tier: 'Suspicious', doubt: { about: 'employer', what: 'It is not their post.' }, signals }), 'It is not their post.');
   assert.deepEqual([what({ tier: 'Proceed with Caution', doubt: null, signals }), what({ tier: 'High Confidence', doubt: null, signals })], [null, null]);
+});
+
+test('the times of an application are put on this clock without a new calendar for each', (t) => {
+  let made = 0;
+  const Real = Intl.DateTimeFormat;
+  t.mock.method(Intl, 'DateTimeFormat', function (...how) { made += 1; return new Real(...how); });
+  const starts = '2026-12-31T10:05:00.000Z';
+  const here = new Date(starts);
+  const two = (n) => String(n).padStart(2, '0');
+  const call = { starts, on: `${here.getFullYear()}-${two(here.getMonth() + 1)}-${two(here.getDate())}`, at: `${two(here.getHours())}:${two(here.getMinutes())}` };
+  assert.deepEqual(onThisClock(call), call);
+  assert.equal(made, 0, 'a page reads the times of every application, and a calendar takes long to make');
 });
 
 test('a file that many ask for is read again only when it changed, and nobody can change what the others got', (t) => {

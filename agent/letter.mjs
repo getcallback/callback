@@ -6,10 +6,10 @@ import { fileURLToPath } from 'node:url';
 import { kebab } from '../engine/lib/output-names.mjs';
 import { PAGE_WIDTHS } from '../engine/lib/page-format.mjs';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
-import { byDates, noSuchDegree, toSettle } from './claims.mjs';
+import { byDates, noSuchDegree, saysOfWork, toSettle } from './claims.mjs';
 import { factProblems, theirFiles } from './cv.mjs';
 import { changeCheck, stillInvented, wrongFigures } from './figures.mjs';
-import { flat, historyLines, inventedPay, isTheirTool, leakedPay, numbers, sameCount, saysMore, saysTheyDid, sentences, sharedWords, thingsIn, yearsGiven, yearsIn } from './grounding.mjs';
+import { flat, historyLines, inventedPay, isTheirTool, leakedPay, numbers, sameCount, saysMore, sentences, sharedWords, thingsIn, yearsGiven, yearsIn } from './grounding.mjs';
 import { loadKit } from './kits.mjs';
 import { approvedCv, paperFor, privatePay, readProfile } from './person.mjs';
 import { run } from './run.mjs';
@@ -24,18 +24,20 @@ import { spacedPhone } from '../web/src/lib/you/start.mjs';
 
 const CODE_ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const TEMPLATE = path.join(CODE_ROOT, 'templates', 'one-page', 'cv-template.one-page.html');
-const LETTER_STYLE = 'body{font-size:11pt;line-height:1.5}.page{padding:.5in .55in}.contact{margin:.08in 0 .5in;font-size:9pt}p{margin-bottom:.16in}.page h1{font-size:20pt;font-weight:800;line-height:1}';
+const LETTER_STYLE = 'body{line-height:1.5}.page{padding:.5in .55in}.contact{margin:.08in 0 .5in;font-size:9pt}.contact a{border:0}p{margin-bottom:.16in}.page h1{font-size:20pt;font-weight:800;line-height:1}';
 
 const escape = (text) => String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
 /** The name people use: "Acme Labs Private Limited" is Acme Labs. */
 export const shortCompany = (name) => String(name).replace(/(?:[,\s]+(?:private|pvt|pte|pty|limited|ltd|inc|incorporated|llc|llp|plc|gmbh|corp|corporation)\b\.?)+$/i, '');
 
-export function letterHtml({ company, title, letter, letter_to: to }, { full_name: name, email, phone, linkedin } = {}, paper = 'a4') {
+export function letterHtml({ company, title, letter, letter_to: to }, { full_name: name, email, phone, linkedin } = {}, paper = 'a4', size = 11) {
   const style = readFileSync(TEMPLATE, 'utf8').match(/<style>([\s\S]*?)<\/style>/)[1].replace('{{PAGE_WIDTH}}', PAGE_WIDTHS[paper]);
-  const contact = [email, phone && spacedPhone(String(phone)), linkedin && shownUrl(linkedin)].filter(Boolean).map(escape).join(' &nbsp;|&nbsp; ');
+  // "linkedin/ada" is no address, so the whole one is behind it, as on the CV.
+  const site = linkedin && `<a href="https://${escape(linkedin.replace(/^https?:\/\//i, '')).replace(/"/g, '&quot;')}">${escape(shownUrl(linkedin))}</a>`;
+  const contact = [email && escape(email), phone && escape(spacedPhone(String(phone))), site].filter(Boolean).join(' &nbsp;|&nbsp; ');
   const body = [title && `Application for ${title}`, `Hi ${to ?? `${shortCompany(company)} team`},`, ...letter.trim().split(/\n{2,}/), `Kind regards,\n${name ?? ''}`].filter(Boolean).map((part) => `<p>${escape(part).replace(/\n/g, '<br>')}</p>`).join('\n');
-  return `<!DOCTYPE html>\n<html lang="en"><head><meta charset="UTF-8"><title>${escape(name)}, letter to ${escape(company)}</title><style>${style}${LETTER_STYLE}</style></head>\n<body><div class="page"><h1>${escape(name)}</h1><div class="contact">${contact}</div>\n${body}\n</div></body></html>\n`;
+  return `<!DOCTYPE html>\n<html lang="en"><head><meta charset="UTF-8"><title>${escape(name)}, letter to ${escape(company)}</title><style>${style}${LETTER_STYLE}body{font-size:${size}pt}</style></head>\n<body><div class="page"><h1>${escape(name)}</h1><div class="contact">${contact}</div>\n${body}\n</div></body></html>\n`;
 }
 
 /** Whether a question asks for their own terms. What they type there is the answer itself, and their history cannot confirm it. */
@@ -63,7 +65,7 @@ export async function claimsWithoutProof(text, { kit, post = '', said = '' }, ro
   };
   // "The work I want to do at Snowflake" names the company. "I built it in Snowflake" names the tool.
   const theCompany = (claim) => flat(kit.company ?? '').split(' ').includes(flat(claim)) && flat(text).split(flat(claim)).slice(0, -1).every((before) => /\b(?:at|join|joining|for)\s$/.test(before));
-  const found = toSettle(text, { own, given, company: kit.company, to: `${kit.title} ${kit.place}`, root }).filter((claim) => typeof claim !== 'string' || ((saysTheyDid(claim) || !isTheirs(claim)) && !theCompany(claim)));
+  const found = toSettle(text, { own, given, company: kit.company, to: `${kit.title} ${kit.place}`, root }).filter((claim) => typeof claim !== 'string' || ((saysOfWork(claim) || !isTheirs(claim)) && !theCompany(claim)));
   if (!/\d/.test(inDigits(text))) return found;
   const folder = mkdtempSync(path.join(tmpdir(), 'callback-words-'));
   try {
@@ -78,26 +80,30 @@ export async function claimsWithoutProof(text, { kit, post = '', said = '' }, ro
     // "My two projects" counts what stands on their CV.
     const myProjects = (claim) => /^\d+ projects?$/.test(claim) && Number.parseInt(claim, 10) <= (approvedCv(root)?.projects ?? []).length;
     const proven = (claim) => myProjects(claim) || !stillInvented([claim], lines, history).length && !unsure.some((line) => numbers(inDigits(line)).includes(numbers(claim)[0]));
-    const counted = claims.filter((claim) => !isTheirs(claim) && !proven(claim) && !sameCount(claim, inDigits(text), inDigits(own)) && !byDates(claim, text, root));
+    // "I can join in 2 months", from somebody with 60 days of notice.
+    const isNotice = (claim) => /^\d+ months?$/.test(claim) && new RegExp(`\\b${Number.parseInt(claim, 10) * 30} days\\b`).test(own) && lines.some((line) => /\b(?:notice|start|join|leave|available)\b/i.test(line) && inDigits(line).includes(claim));
+    const counted = claims.filter((claim) => !isTheirs(claim) && !isNotice(claim) && !proven(claim) && !sameCount(claim, inDigits(text), inDigits(own)) && !byDates(claim, text, root));
     // The fact check says "₹90l" for "₹90 lakh". They see their own words.
     const asWritten = (claim) => { const [sum] = moneyIn(claim); return (sum && !sum.bare && moneyIn(text).find(({ low, high }) => low === sum.low && high === sum.high)?.said) || claim; };
     // One doubt for one figure, also when its whole sentence is in doubt for it.
     const once = changeCheck(history);
-    const twice = (claim) => counted.some((said) => Number.parseFloat(said) === Number.parseFloat(claim) || (typeof claim === 'string' && inDigits(claim).includes(said) && once(claim)));
+    const twice = (claim) => counted.some((said) => Number.parseFloat(said) === Number.parseFloat(claim) || (typeof claim === 'string' && inDigits(claim).includes(said) && (once(claim) || /\bnotice\b/i.test(claim))));
     return [...new Set([...counted.map(asWritten), ...unsupportedFacts.filter((fact) => !isTheirTool(fact, own)).map((fact) => fact.value), ...found.filter((claim) => !twice(claim))])];
   } finally {
     rmSync(folder, { recursive: true, force: true, maxRetries: 5 });
   }
 }
 
-const ASKS_WORK = /\bexperience\b|\bhave you\b|\b(?:proficien|familiar|skill|expert|hands-on|certif|licen[cs]e|(?:speak|fluen)(?!.*\benglish\b))/i; // whoever has an English CV is not asked about English
+const ASKS_WORK = /\bexperience\b|\bhave you\b|\b(?:proficien|familiar|skill|expert|hands-on|certif|licen[cs]e|(?:speak|fluen)(?!.*\benglish\b))|\b(?:german|french|spanish|italian|dutch|portuguese|polish|swedish|danish|norwegian|finnish|japanese|chinese|mandarin|arabic|hindi)\b/i; // whoever has an English CV is not asked about English
 const PAPER = /\b(?:certif|licen[cs]e)/i;
 /** What a question can share with any line. */
-const ANY_LINE = ['work worked working before currently ever your'];
+const ANY_LINE = ['work worked working before currently ever your experience experienced relevant similar role'];
+/** A number, or the level of a language. */
+const FIGURE = /\b[ABC][12]\b|\d+(?:\.\d+)?/g;
 /** What they would do is theirs to wish. */
 const ASKS_WISH = /\b(?:would you(?! rate| describe)|interested|willing|want|open to|happy to|like to)\b/i;
 /** Words of a question that claim nothing. */
-const FILLS = /\b(?:at least|minimum|total|overall|professional(?:ly)?|(?:any|one|some|which) of the following)\b/gi;
+const FILLS = /\b(?:at least|minimum|total|overall|professional(?:ly)?|speak|languages?|levels?|or (?:better|above|higher|more)|(?:any|one|some|which) of the following)\b/gi;
 /** What the question gives as examples. The tools in them are looked for by name. What comes after them is asked for: "such as designers, for more than three years". */
 const EXAMPLES = /[\s,(]+(?:such as|for example|e\.g\.)\s[^?.;)]*?(?=,\s+(?:(?:for|with|in|at)\b|and \p{L}+ing\b)|[?.;)]|$)/giu;
 /** "Large Language Models (LLMs)" is one thing, said twice. */
@@ -109,11 +115,11 @@ const saidOnce = (text) => text.replace(/((?:\p{L}+[ -]){2,6})\((\p{Lu}{2,6})s?\
 const claimOf = (question) => saidOnce(question).replace(EXAMPLES, ' ').replace(FILLS, ' ');
 /** A choice from a list, a "Yes" or a number says something about them only beside its question. The two together, when no line of theirs backs that, for them to check. @param {string} own what we know of them */
 export function choiceWithoutProof({ question, options = [] }, answer, own) {
-  if (isSensitiveQuestion(question) || ASKS_WISH.test(question) || /^\W*(?:no|none|not|never|0)\b/i.test(answer)) return [];
+  if (isSensitiveQuestion(question) || ASKS_WISH.test(question) || /^\W*(?:no|none|n\/?a|not|never|0)\b/i.test(answer)) return [];
   const said = `${question.replace(/[\s*:]+$/, '')} ${answer}`;
   const kind = classifyApplyQuestion({ label: question, options });
   if (noSuchDegree(said, own)) return [said];
-  const [things, lines, number] = [thingsIn(question), historyLines(own).flatMap(sentences), inDigits(answer).match(/\d+(?:\.\d+)?/g) ?? []];
+  const [things, lines, number] = [thingsIn(question), historyLines(own).flatMap(sentences), inDigits(answer).match(FIGURE) ?? []];
   const backs = (line) => !saysMore(`${claimOf(question)} ${answer}`, line) && (!PAPER.test(question) || (PAPER.test(line) && things.every((thing) => thingsIn(line).includes(thing))));
   let shown;
   if (kind === 'years-specific') {
@@ -124,7 +130,8 @@ export function choiceWithoutProof({ question, options = [] }, answer, own) {
   } else {
     if (kind === 'years' || !(options.length || answer.split(/\s+/).length < 5) || !(things.length || ASKS_WORK.test(question))) return [];
     const known = thingsIn(own);
-    shown = things.every((thing) => known.includes(thing)) && lines.some((line) => backs(line) && (things.length || sharedWords(claimOf(question), line, ANY_LINE)) && number.every((n) => (inDigits(line).match(/\d+(?:\.\d+)?/g) ?? []).includes(n)));
+    if (!things.length && !sharedWords(claimOf(question), question, ANY_LINE)) return []; // "Do you have relevant work experience?"
+    shown = things.every((thing) => known.includes(thing)) && lines.some((line) => backs(line) && (things.length || sharedWords(`${claimOf(question)} ${answer}`, line, ANY_LINE)) && number.every((n) => (inDigits(line).match(FIGURE) ?? []).includes(n)));
   }
   return shown ? [] : [said];
 }
@@ -144,14 +151,21 @@ export function leansOn({ letter, company, research }) {
   return found.filter((fact, i) => found.findIndex(({ source }) => source === fact.source) === i).slice(0, 3).map(({ fact, source }) => ({ fact, source }));
 }
 
-/** Make the PDF from the letter as it stands now. @returns {Promise<string | null>} its path, or null without a letter */
+/** Make the PDF from the letter as it stands now, on one page. A long one gets the type of a CV before it is refused. @returns {Promise<string | null>} its path, or null without a letter */
 export async function letterPdf(n, root = getCallbackRoot()) {
   const kit = loadKit(n, root);
   if (!kit?.letter) return null;
   const base = path.join(root, 'output', `${n}-${kebab(kit.company)}-letter`);
   mkdirSync(path.dirname(base), { recursive: true });
   const [profile, paper] = [readProfile(), paperFor(kit.evaluation?.where)];
-  writeFileSync(`${base}.html`, letterHtml(kit, profile.candidate, paper));
-  await run(process.execPath, [path.join(CODE_ROOT, 'engine/generate-pdf.mjs'), `${base}.html`, `${base}.pdf`, `--format=${paper}`, '--kind=cover', `--report=${n}`, '--max-pages=1', '--strict-pages', '--skip-fact-check'], { cwd: root, maxBuffer: 8e6 });
-  return `${base}.pdf`;
+  for (const size of [11, 10, 9.2]) {
+    writeFileSync(`${base}.html`, letterHtml(kit, profile.candidate, paper, size));
+    try {
+      await run(process.execPath, [path.join(CODE_ROOT, 'engine/generate-pdf.mjs'), `${base}.html`, `${base}.pdf`, `--format=${paper}`, '--kind=cover', `--report=${n}`, '--max-pages=1', '--strict-pages', '--skip-fact-check'], { cwd: root, maxBuffer: 8e6 });
+      return `${base}.pdf`;
+    } catch (err) {
+      if (!/pages; the allowed maximum/.test(err.stderr)) throw err;
+    }
+  }
+  throw Object.assign(new Error('This letter is too long for one page. Take a part out, then open it again.'), { tooLong: true });
 }

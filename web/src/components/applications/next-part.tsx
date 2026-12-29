@@ -36,7 +36,7 @@ function DayForm({ n, day, at, onSaved }: { n: string; day: string; at: string; 
   return (
     <>
       <form onSubmit={sends(save)} className="flex max-w-field flex-wrap items-end gap-3">
-        <Field label="Day" className="min-w-40 flex-1"><Input type="date" required value={date} onChange={(e) => setWhen([e.target.value, time])} /></Field>
+        <Field label="Day" className="min-w-0 flex-1 basis-40"><Input type="date" required value={date} onChange={(e) => setWhen([e.target.value, time])} /></Field>
         <Field label="Your time" className="min-w-24 flex-1"><Input type="time" value={time} onChange={(e) => setWhen([date, e.target.value])} /></Field>
         <Button type="submit" variant="secondary" className="min-h-11">Save the day</Button>
       </form>
@@ -84,7 +84,7 @@ function Coming({ application, kit, practice, planned, main }: { application: Ap
   // On the day itself they read, and no longer practise.
   const now = day === today();
   const practise = now && planned ? <Link href={`/interviews?application=${n}`} className={buttonVariants({ variant: main ? "primary" : "secondary" })}>Read this 15 minutes before</Link>
-    : <Link href={practice ? `/interviews/${practice}` : `/interviews?application=${n}${call?.round ? `&round=${call.round}` : ""}`} className={buttonVariants({ variant: main && !now ? "primary" : "secondary" })}>{practice ? "Continue your practice" : "Practise for it"}</Link>;
+    : <Link href={practice ? `/interviews/${practice}` : `/interviews?application=${n}`} className={buttonVariants({ variant: main && !now ? "primary" : "secondary" })}>{practice ? "Continue your practice" : "Practise for it"}</Link>;
   return (
     <Band title={day ? `You meet ${company} ${onDay(day)}${call?.at ? ` at ${atWords(call.at, call.there)}` : ""}.` : `You have an interview with ${company}.`} why={day ? undefined : "Give me the day and I will remind you, and tell you when to thank them."}>
       {clash && <Overlap clash={clash} />}

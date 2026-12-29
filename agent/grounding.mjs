@@ -261,7 +261,7 @@ const giveItBack = (taken) => taken && `"${taken.line}" leaves out "${taken.cred
 export const droppedCredit = (lines, history, around = null) => giveItBack(takenCredit(lines, history, around));
 
 const LEADS = '(?:led|leads?|leading|managed|manages?|managing|headed|heads?|ran|runs?|running|supervised|directed)';
-const LED = '(?:teams?|engineers?|developers?|designers?|scientists?|analysts?|people|reports|staff|interns?|juniors?|squads?|department|organi[sz]ation)';
+const LED = '(?:teams?|engineers?|developers?|testers?|designers?|scientists?|analysts?|people|reports|staff|interns?|juniors?|squads?|department|organi[sz]ation)';
 /** Leading the work is not leading people. "Led the ML teams" needs a line of theirs that says they led, managed or ran such people. @param {string[]} history its lines */
 export function ledNobody(lines, history) {
   for (const line of lines) {

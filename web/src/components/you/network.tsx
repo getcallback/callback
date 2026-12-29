@@ -45,7 +45,7 @@ export function PeopleWhoCanHelp({ network }: { network: Network | null }) {
           <Button variant="secondary" disabled={busy} onClick={() => picker.current?.click()}>Choose a file</Button>
         </div>
         {problem && <Note kind="problem" title={problem} className="mt-4" />}
-        <p className="mt-3 text-sm text-quiet">I keep names, companies, job titles and profile links, only on this computer. I leave the email addresses out, and I never write to anyone myself.</p>
+        <p className="mt-3 text-sm text-quiet">I keep names, companies, job titles and profile links on this computer, and leave the email addresses out. For a message to one of them, Claude reads that name, title and company. You send it yourself.</p>
       </div>
     );
   }

@@ -22,7 +22,7 @@ const ALLOWED = {
   "components/start/introduction.tsx": ["Their whole CV in a frame, on any screen.", "h-[60dvh]"],
   "components/cv-page/cv-screen.tsx": ["As tall as the sheet.", "h-[calc(100dvh-1rem)]"],
   "components/ui/pick-list.tsx": ["As tall as the sheet.", "h-[calc(100dvh-1rem)]"],
-  "components/shell/menu.tsx": ["The menu, as wide as the room the sheet leaves for it.", "w-[14rem]"],
+  "components/shell/menu.tsx": ["The menu, as wide as the room the sheet leaves for it. The mark on More, never past the edge of a phone.", "w-[14rem] right-[max(-0.5rem,-8px)]"],
   "components/route-progress.tsx": ["The thin line while a page loads.", "h-[2px]"],
   "components/interviews/round-pane.tsx": ["A row is wider than its text.", "w-[calc(100%+1.5rem)]"],
   "components/corrections/wrong.tsx": ["Starts where the text does, not where its button did.", "w-[calc(100%-1rem)]"],

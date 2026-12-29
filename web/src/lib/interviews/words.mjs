@@ -13,19 +13,22 @@ export const clock = (seconds) => `${Math.floor(seconds / 60)}:${String(Math.rou
 function placed(day, today) {
   const [y, m, d] = (day.length > 10 ? new Date(day).toLocaleDateString("en-CA") : day).split("-").map(Number);
   const date = new Date(y, m - 1, d);
-  return { date, y, away: Math.round((date.getTime() - new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime()) / 86_400_000) };
+  return { date, y, utc: Date.UTC(y, m - 1, d), away: Math.round((date.getTime() - new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime()) / 86_400_000) };
 }
 
 /** A day in another year only names it when it is far away. @param {{ y: number, away: number }} day @param {Date} today @returns {{ year?: "numeric" }} */
 const yearOf = ({ y, away }, today) => (y === today.getFullYear() || Math.abs(away) < 180 ? {} : { year: "numeric" });
 
+/** Kept, because a list has hundreds of days and a calendar takes longer to make than to use. In UTC, so that it holds when the computer moves to another time zone. */
+const SHORT = [{}, { year: /** @type {"numeric"} */ ("numeric") }].map((year) => new Intl.DateTimeFormat("en-GB", { weekday: "short", day: "numeric", month: "short", ...year, timeZone: "UTC" }));
+
 /** "Thu 24 Dec", for a list and a fact. @param {string} day */
 export function dayWords(day, today = new Date()) {
-  const { date, y, away } = placed(day, today);
+  const { utc, y, away } = placed(day, today);
   if (away === 0) return "Today";
   if (away === 1) return "Tomorrow";
   if (away === -1) return "Yesterday";
-  return date.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", ...yearOf({ y, away }, today) }).replace(",", ""); // it writes a comma only before a year
+  return SHORT[yearOf({ y, away }, today).year ? 1 : 0].format(utc).replace(",", ""); // it writes a comma only before a year
 }
 
 /** The same in a sentence: "today", "tomorrow", "on Wed 6 Jan". @param {string} day */
@@ -98,8 +101,10 @@ export const stillOpen = (shown, saved) => !saved.ended && saved.turns[shown.tur
  * @template {string} R
  * @param {{ days: { date: string, tasks: { round: R | null }[] }[] } | null | undefined} plan
  * @param {{ kind: string, round: string | null, ended: string | null }[]} past @param {string} day
+ * @param {{ booked: string | null, day: string | null } | null} [target] the interview itself. From the day before, only the round the company named is worth the evening.
  */
-export function dueRound(plan, past, day) {
+export function dueRound(plan, past, day, target = null) {
+  if (target?.booked && restWords(target.day, false)) return null;
   const done = past.filter((entry) => entry.kind === "practice" && entry.ended === day).map(({ round }) => round);
   return plan?.days.find(({ date }) => date === day)?.tasks.find(({ round }) => round && !done.includes(round))?.round ?? null;
 }

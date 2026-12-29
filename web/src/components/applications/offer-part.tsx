@@ -119,6 +119,8 @@ export function OfferPart({ application, kit, work, pay: mine, named, backing, s
   const wrote = offerWait(application);
   /** With a test open they wait for that, and I for their word on the offer. */
   const waiting = answered && (wrote !== null || (application.test !== null && !application.offer.asked));
+  /** On the last days it is their turn again, whatever they wrote before. */
+  const runsOut = Boolean(answer) && application.yours && /^to(day|morrow)/.test(answerWords(application));
   const abroad = figures.stock_terms?.in_total && !figures.stock ? figures.stock_terms.value : null;
   const settle = [
     ...offer.promised.filter((item) => item.state !== "in the offer").map((item) => ({ what: item.promise, why: item.note, state: item.state === "missing" ? "Not written" : "Written differently" })),
@@ -181,7 +183,7 @@ export function OfferPart({ application, kit, work, pay: mine, named, backing, s
         {against.length > 0 && <div><h3 className="text-lg font-semibold">What it changes for you</h3><Points items={against} /></div>}
         {kit.signs && <SignsNote signs={kit.signs} company={company} />}
         <div>
-          <h3 className="text-lg font-semibold">{waiting && !newer && !writing ? unnamed(`You are waiting for ${company}`) : application.test ? "Your reply about the offer" : "Your reply to them"}</h3>
+          <h3 className="text-lg font-semibold">{waiting && !newer && !writing ? unnamed(runsOut ? `${company} wants your answer by ${answerWords(application)}` : `You are waiting for ${company}`) : application.test ? "Your reply about the offer" : "Your reply to them"}</h3>
           {soon && <p className="mt-1 max-w-sentence text-sm font-medium">Send the note above first. This one can wait for their answer.</p>}
           {newer ? <div className="mt-3"><Send key={newer.at} application={application} replies={kit.replies} message={newer} people={people} main={main && !soon} /></div>
             : writing ? <p data-said data-wait className="mt-1 text-quiet">I am writing it now. It takes about half a minute.</p>

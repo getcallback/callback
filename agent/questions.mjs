@@ -36,7 +36,7 @@ import { markThese, stillOld, writeMarked } from './more-on-cvs.mjs';
 import { reasonsFor, stageReached } from './outcome.mjs';
 import { install, lastLook, schedule, uninstall } from './morning.mjs';
 import { backToSent, firstName, oneOf, personKey, placesAsked, waitingAsks } from './network.mjs';
-import { approvedCv, history, houseRules, isBreak, noNotice, ownVoice, readProfile, voice, withMore } from './person.mjs';
+import { approvedCv, history, houseRules, isBreak, noNotice, ownVoice, readProfile, theirPay, voice, withMore } from './person.mjs';
 import { markScam, setInterview } from './reply.mjs';
 import { WORTH_APPLYING } from './score.mjs';
 import { jobNow, notOnCv, saveSettle, settling, signedFor } from './settle.mjs';
@@ -173,6 +173,8 @@ const noticeKnown = (root) => /\d/.test(String(readProfile(root).cover_letter?.n
 const PRIVATE = /^(demographic|legal|consent|salary)$/;
 /** Asks for a story, which takes thought and room. It waits on the application's own page. */
 const STORY = /\b(?:tell us|describe|walk (?:us|me)|explain|share (?:an?|your)|an example|(?:hard|proud|bigg|great)est|how did you|why (?:do|are|did) you)\b/i;
+/** The box for the link that the question `linkedin` asks for, once for every form. */
+const LINKEDIN = /^(?:your )?linked ?in(?: profile)?(?: url| link)?$/;
 /** Something only they can answer, and safe to give again. Who they are, what they earn and what they agree to stay on the form. */
 const isFact = (q) => q.needs_you && sameQuestion(q.question) !== null && !PRIVATE.test(sensitiveCategory(q.question)) && !/\bnationality\b/i.test(q.question) && !(STORY.test(q.question) && !q.options?.length);
 function factQuestion({ same, question, options, company }) {
@@ -195,6 +197,13 @@ function onForms(root, same, edit) {
   }
 }
 
+/** What I wrote as an answer is what their profile said, in the same words or with some around it: "₹48 lakh fixed", "€52,000" for "52.000 €". */
+function fromProfile(answer, old, currency) {
+  if (answer === old || (/\d/.test(old) && answer.includes(old))) return true;
+  const [mine, theirs] = [answer, old].map((words) => theirPay(words, currency));
+  return Boolean(mine && theirs) && mine.currency === theirs.currency && mine.low >= theirs.low && mine.high <= theirs.high;
+}
+
 /** What I put on a form from their profile, such as the pay to ask for, follows the profile until that form goes out. What they wrote to one employer stays. Only their notice is one fact for all, and the last they said of it holds. `before`: the text of the profile before the change. */
 export function formsFollow(before, root = getCallbackRoot(), said = null) {
   const [was, now] = [loadYaml(before) ?? {}, readProfile(root)];
@@ -206,7 +215,7 @@ export function formsFollow(before, root = getCallbackRoot(), said = null) {
       const notice = sameQuestion(q.question) === NOTICE;
       if (!q.answer || q.answer === said || (q.from_you && !notice)) return q;
       const [old, next] = [from(was, q), from(now, q)];
-      return old.answer === next.answer || (!notice && q.answer !== old.answer) ? q : next;
+      return old.answer === next.answer || (!notice && !fromProfile(q.answer, old.answer, was.compensation?.currency)) ? q : next;
     };
     if (kit.answers.some((q) => follow(q) !== q)) saveKit(n, ({ answers = [] }) => ({ answers: answers.map(follow) }), root);
   }
@@ -289,7 +298,7 @@ const KINDS = {
   fact: {
     weight: 80,
     from({ applications, ready, closes, root }) {
-      const open = ready.filter((a) => !a.doubt && !a.late).flatMap((a) => (seeKit(a.n, root)?.answers ?? []).filter((q) => isFact(q) && !q.answer).map((q) => ({ ...q, a })));
+      const open = ready.filter((a) => !a.doubt && !a.late).flatMap((a) => (seeKit(a.n, root)?.answers ?? []).filter((q) => isFact(q) && !q.answer && !LINKEDIN.test(sameQuestion(q.question))).map((q) => ({ ...q, a })));
       const asked = [...Map.groupBy(open, (q) => sameQuestion(q.question)).entries()].map(([same, all]) => {
         const names = all.map(({ a }) => a.company);
         return { ...factQuestion({ same, question: all[0].question, options: all[0].options, company: names[0] }), now: true, by: closes(all[0].a), href: `/applications/${all[0].a.n}`, why: `${few(names)} ${new Set(names).size === 1 ? 'asks' : 'ask'} on the form, and only you know.` };

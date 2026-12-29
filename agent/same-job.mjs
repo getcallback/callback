@@ -58,10 +58,12 @@ export const employerKey = (keyOf) => (company) => {
 const digits = (text) => text.replace(/\D/g, '').replace(/^0+/, '');
 /** The number in the address, which cannot be about another job. */
 export const numberInUrl = (url) => digits(String(url).match(/(?:^|[^a-z0-9])([a-z]{0,3}-?\d{6,})(?:-\d{1,4})?(?=$|[/?#])/i)?.[1] ?? '');
+/** What of a post is compared with another: its words, and the numbers of jobs that it prints. @param {string | null} text */
+export const inPost = (text) => (text ? { words: tokenize(text), numbers: (text.match(/\b(?:JR|REQ|R)[-_]?\d{4,}\b/g) ?? []).map(digits) } : null);
 /** Requisition numbers in the address or the title, and else the ones the post itself prints. */
 function requisitions({ url, listed }, post) {
   const own = `${listed} ${String(url).split(/[?#]/)[0]}`.match(/(?<![a-z0-9])(?:JR|REQ|R)[-_]?\d{4,}(?=$|[^a-z0-9])/gi);
-  return new Set((own ?? post.match(/\b(?:JR|REQ|R)[-_]?\d{4,}\b/g) ?? []).map(digits));
+  return new Set(own?.map(digits) ?? post()?.numbers);
 }
 export const hostOf = (url) => { try { return new URL(url).hostname.toLowerCase(); } catch { return ''; } };
 const shares = (a, b) => [...a].some((entry) => b.has(entry));
@@ -75,16 +77,16 @@ const levels = (words) => [...words].filter((word) => SENIORITY_TOKENS.has(word)
 /**
  * Sort listings into openings.
  * @param {{ id: string, url: string, company: string, listed: string, city?: string | null, place?: string }[]} listings `listed` is the title the site gives
- * @param {{ keyOf: (company: string) => string, post: (id: string) => string | null }} from
+ * @param {{ keyOf: (company: string) => string, post: (id: string) => ReturnType<typeof inPost> }} from
  */
 export function openings(listings, { keyOf, post }) {
   const places = placesIn(listings);
   const unit = employerKey(keyOf);
   const nodes = listings.map((listing) => ({ listing, company: keyOf(listing.company), unit: unit(listing.company), key: titleKey(listing.listed, places), host: hostOf(listing.url) }));
   const lazy = (name, make) => (node) => (node[name] === undefined ? (node[name] = make(node)) : node[name]);
-  const text = lazy('text', ({ listing }) => { const words = post(listing.id); return words ? tokenize(words) : null; });
-  const numbers = lazy('numbers', ({ listing }) => requisitions(listing, post(listing.id) ?? ''));
-  const alike = (a, b) => (text(a) && text(b) ? jaccardSimilarity(text(a), text(b)) : null);
+  const said = lazy('said', ({ listing }) => post(listing.id));
+  const numbers = lazy('numbers', (node) => requisitions(node.listing, () => said(node)));
+  const alike = (a, b) => (said(a) && said(b) ? jaccardSimilarity(said(a).words, said(b).words) : null);
 
   const leader = new Map(nodes.map((node) => [node, node]));
   const find = (node) => { let top = node; while (leader.get(top) !== top) top = leader.get(top); leader.set(node, top); return top; };

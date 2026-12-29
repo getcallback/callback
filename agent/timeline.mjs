@@ -19,6 +19,8 @@ const GOODBYE = /^Withdrawing your application$/;
 /** What the log says about a note that asked them to decide sooner, and about a thank-you (`NAMES` in message.tsx). */
 const SOONER = /^Asking them to (?:answer faster|decide sooner)$/; // the second stands in older logs
 const THANKS = 'Your thank-you';
+/** The note that goes out after a phone call. It thanks them for the call. */
+const AFTER_CALL = 'Your note after the call';
 /** What it says about a note that asks for more time. It answers nothing. */
 const MORE_TIME = 'Asking for more time';
 const ASKED_TIME = 'You asked for more time';
@@ -210,9 +212,10 @@ export function nextMessage({ status, entry, kit, offer = null, today }) {
     if (!day) return calledOff(kit) ? ask(heard, sentSince(sent, word), 'They took the interview off and named no new day. Ask for one.')
       : testIn(kit, word) ? askTest() : word && sentSince(sent, word).length ? ask(heard, sentSince(sent, word), 'They have not named a day yet. Ask for one.') : null;
     if (day > today) return sooner;
+    const round = kit.interview?.on === day ? kit.interview.round : null;
     // On the day itself, an answer about the time or the place is no thank-you.
-    const after = sent.filter(({ date, notes }) => date > day || (date === day && (!notes || notes === THANKS)));
-    const alone = kit.interview?.on === day && kit.interview.round === 'recorded'; // nobody was in the room to thank
+    const after = sent.filter(({ date, notes }) => date > day || (date === day && (!notes || notes === THANKS || (notes === AFTER_CALL && round === 'recruiter'))));
+    const alone = round === 'recorded'; // nobody was in the room to thank
     if (!alone && !after.length && today <= plus(day, THANKS_WITHIN)) return { purpose: 'thank_you', on: day, why: `${today <= plus(day, 1) ? 'Send it within a day.' : 'A few days later is still fine.'} Name one thing you talked about.` };
     return sooner ?? promise ?? (kit.test?.sent > day ? askTest() : ask(day, after, 'You can ask for news after an interview.', week));
   }

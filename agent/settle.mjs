@@ -118,12 +118,14 @@ function letters({ country, now, company, name, dates: { last_day: last, gap }, 
 
 /** The country the new job is in, as the rules name it: the offer says it best, then my study, then the post. '' when none of them does. */
 function jobCountry(kit, home, root) {
-  const words = (country) => [...locationNameVariants(country), ...(country === home ? wherePerson(root).cities : [])];
+  const studied = (kit.evaluation?.where?.countries ?? []).map(ruleCountry);
+  // They can look for work in a city abroad too, so one of their cities is no home when my study names another country.
+  const cities = studied.length && !studied.includes(home) ? [] : wherePerson(root).cities;
+  const words = (country) => [...locationNameVariants(country), ...(country === home ? cities : [])];
   const inPlace = (place) => {
     const found = place ? [...new Set([home, ...RULED])].filter((country) => country && (ruleCountry(countryOf(place)?.name) === country || words(country).some((word) => hasWholeWord(place, word)))) : [];
     return found.length === 1 ? found[0] : null;
   };
-  const studied = (kit.evaluation?.where?.countries ?? []).map(ruleCountry);
   const post = kit.job_id ? loadReads(root).get(kit.job_id) : null;
   return inPlace(kit.offer?.package?.place?.says) ?? (studied.includes(home) ? home : studied.length === 1 ? studied[0] : null) ?? inPlace(post?.read?.city) ?? inPlace(post?.place) ?? '';
 }
@@ -169,7 +171,9 @@ export function settling(n, company, root = getCallbackRoot(), today = localToda
     // No day to resign holds while one of these can still fall through. A yes on the phone is not signed either.
     wait: `Do not resign while a signature, a background check or ${visa ? 'your' : 'a'} visa is still open.${when.resign_by ? ` If that takes longer${visa ? ` than ${dayOf(when.resign_by)}` : ''}, ask ${company} for a later start.` : ''}`, visa,
     probation_ends: start && months ? monthsOn(start, months) : null,
-    papers: [...papersLeftOut(kit.offer).map((name) => ({ id: name, when: 'new', what: `${name} of your offer`, why: `The offer points to it, and I have not seen it. If you do not have it, ask ${whoHires(company)} for it, and keep it with your contract.`, link: null })), ...(now ? rules.papers.filter(({ when: at }) => at !== 'new') : []), ...startingRules(there, country, { company, now, years: null })],
+    papers: [...papersLeftOut(kit.offer).map((name) => ({ id: name, when: 'new', what: `${name} of your offer`, why: `The offer points to it, and I have not seen it. If you do not have it, ask ${whoHires(company)} for it, and keep it with your contract.`, link: null })), ...(now ? rules.papers.filter(({ when: at }) => at !== 'new') : []),
+      // Who has a job to leave reads about the permit beside the day to resign.
+      ...(visa && !now && !begun ? [{ id: 'permit', when: 'new', what: `Your permit to work in ${visa}`, why: `You told me that you need one for a new job. Ask ${company} who applies for it and when, and do not start before you have it.`, link: null }] : []), ...startingRules(there, country, { company, now, years: null })],
     careful: now ? [...(visa && there !== country ? [{ what: `You told me that you need a visa to work in ${visa}. Ask ${company} on which day you will have it, and resign after that.`, link: null }] : []), ...rules.careful] : [], checked: rules.checked,
     interviews: listSessions(root).filter((session) => session.kind === 'real' && session.job?.n === String(Number(n)) && session.debrief).length,
   };

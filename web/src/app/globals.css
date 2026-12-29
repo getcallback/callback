@@ -42,7 +42,7 @@
   --text-xl: 1.5rem;
   --text-xl--line-height: 1.25;
   --text-xl--letter-spacing: -0.022em;
-  --text-2xl: 1.75rem;
+  --text-2xl: min(1.75rem, 14vw); /* with very large letters "Companies" still fits on the narrowest phone */
   --text-2xl--line-height: 1.18;
   --text-2xl--letter-spacing: -0.024em;
   --text-3xl: 2.625rem;
@@ -234,9 +234,6 @@ h1, h2, h3 { text-wrap: balance; }
   letter-spacing: 0;
 }
 
-/* What you read under a header that stays put. Words fade out before they reach it. */
-.reading { min-height: 0; flex: 1; overflow-y: auto; padding-block: 1.5rem 6rem; mask-image: linear-gradient(transparent 0.25rem, #000 1.5rem); }
-
 /* The page is a sheet on the desk. It scrolls behind a frame, so its corners stay put. */
 @media screen and (width >= 48rem) {
   .sheet { --menu: 14rem; --frame: 0.5rem calc(0.5rem + env(safe-area-inset-right)) 0.5rem calc(var(--menu) + env(safe-area-inset-left)); margin: 0.5rem 0.5rem 0.5rem 0; min-height: calc(100dvh - 1rem); background: var(--page); }
@@ -289,9 +286,19 @@ input:is([type="checkbox"], [type="radio"]):checked::before { scale: 1; }
 input[type="checkbox"]:indeterminate::before { scale: 1; clip-path: inset(40% 5% round 1px); } /* some of what it stands for */
 input:disabled { cursor: default; opacity: 0.5; }
 
+/* Somebody asked their computer for more contrast: quiet words at 7 to 1 or more, links with their line, and an edge around what is chosen. */
+@media (prefers-contrast: more) {
+  :root { --quiet: #3a4440; --edge: #3a4440; --line: rgb(18 40 32 / 0.5); --fill-strong: rgb(18 40 32 / 0.16); --careful: #5f3f05; --problem: #8a2015; }
+  .link { text-decoration-color: currentColor; }
+  :is([aria-current]:not([aria-current="false"]), [aria-pressed="true"]) { box-shadow: inset 0 0 0 2px var(--accent); }
+}
+@media screen and (prefers-contrast: more) {
+  .dark { --quiet: #cdd5d1; --edge: #cdd5d1; --line: rgb(230 245 238 / 0.45); --fill-strong: rgb(230 245 238 / 0.18); --careful: #e0b66a; --problem: #f2937f; }
+}
+
 /* In the colours of the computer, as in a high contrast theme, every ground and shadow goes. What only they showed gets an edge, and a tick box is the browser's own. */
 @media (forced-colors: active) {
-  button:not(.link, .link-alone), select, dialog, [popover] { border: 1px solid; }
+  :where(button, a.press.justify-center):not(.link, .link-alone), select, dialog, [popover] { border: 1px solid; }
   :is([aria-pressed="true"], [aria-current]:not([aria-current="false"])) { border: 3px solid Highlight; }
   input:is([type="checkbox"], [type="radio"]) { appearance: auto; }
   input:is([type="checkbox"], [type="radio"])::before { content: none; }

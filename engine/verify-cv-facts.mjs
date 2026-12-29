@@ -801,8 +801,8 @@ export function factClaims(text, sourceNormalized = null) {
   const claims = [];
   const patterns = [
     // Only the first word may be in either case ("- Worked at"). The name needs its capital, or "worked at the office"
-    // would claim an employer.
-    ['employer', /\b(?:[Ww]orked [Aa]t|[Jj]oined|[Ee]mployer\s*:\s*|[Cc]ompany\s*:\s*)\s*([A-Z][\w&.'-]*(?:\s+[A-Z][\w&.'-]*){0,4})/g],
+    // would claim an employer. A dot before a space ends it: "I worked at Acme Software. I built …".
+    ['employer', /\b(?:[Ww]orked [Aa]t|[Jj]oined|[Ee]mployer\s*:\s*|[Cc]ompany\s*:\s*)\s*([A-Z](?:[\w&'-]|\.(?!\s))*(?:\s+[A-Z](?:[\w&'-]|\.(?!\s))*){0,4})/g],
     // With small words between ("Head of Data"), or it would equal "Head of Engineering". The first word has two letters
     // or more, because in "this role: I do not have" the "I" is no title.
     ['title', /\b(?:[Ss]erved [Aa]s|[Ww]orked [Aa]s|[Tt]itle\s*:\s*|[Rr]ole\s*:\s*)\s*(?:an?\s+|the\s+)?([A-Z][\w/-]+(?:\s+(?:of|for|and|the)\s+[A-Z][\w/-]*|\s+[A-Z][\w/-]*){0,4})|\b(?:[Ww]orked [Aa]t|[Jj]oined)\s+[A-Z][\w&.'-]*(?:\s+[A-Z][\w&.'-]*){0,4}\s+[Aa]s\s+(?:an?\s+|the\s+)?([A-Z][\w/-]+(?:\s+(?:of|for|and|the)\s+[A-Z][\w/-]*|\s+[A-Z][\w/-]*){0,4})/g],

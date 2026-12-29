@@ -90,7 +90,7 @@ export function PutRight({ about, kind, entry, title, onLine, onUndo }: { about:
       {entry?.now}
       {state === "closed" ? null : state === "saved" ? <p className="mt-1">You told me: &ldquo;{entry?.line}&rdquo;</p> : (
         <form onSubmit={save} className="mt-3 flex max-w-field flex-wrap items-end gap-2">
-          <label className="min-w-40 flex-1 text-ink"><span className="mb-2 block font-medium">{asks}</span><Input autoFocus value={line} onChange={(e) => setLine(e.target.value)} /></label>
+          <label className="min-w-0 flex-1 basis-40 text-ink"><span className="mb-2 block font-medium">{asks}</span><Input autoFocus value={line} onChange={(e) => setLine(e.target.value)} /></label>
           <Button type="submit" variant="secondary" className="min-h-11" disabled={!line.trim() || state === "saving"}>{state === "saving" ? "Saving" : "Save"}</Button>
           {problem && <p role="alert" className="w-full font-medium text-problem">{problem}</p>}
         </form>

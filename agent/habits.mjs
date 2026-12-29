@@ -50,7 +50,8 @@ export function passPatterns(jobs, explained = new Set()) {
   const passed = jobs.filter((job) => !job.ids?.some((id) => explained.has(id)) && job.view === 'passed' && !job.avoided && !job.ruled);
   const kept = jobs.filter((job) => ['best', 'stretch', 'weak'].includes(job.view) && !job.tracked);
   const applied = jobs.filter((job) => job.tracked && (job.tracked.no_answer || !/^(evaluated|skip|discarded)$/i.test(job.tracked.status)));
-  const having = (list, id) => list.filter((job) => traitsOf(job).some((trait) => trait.id === id));
+  const ids = new Map(jobs.map((job) => [job, new Set(traitsOf(job).map(({ id }) => id))])); // once for each job, and not again for each trait
+  const having = (list, id) => list.filter((job) => ids.get(job).has(id));
   const found = [...new Map(passed.flatMap(traitsOf).map((trait) => [trait.id, trait])).values()].map((trait) => ({ ...trait, passed: having(passed, trait.id), hides: having(kept, trait.id) }))
     .filter(({ id, passed: these, hides }) => these.length >= TIMES && !having(applied, id).length && hides.length / (kept.length || 1) <= these.length / passed.length / 2);
   // The same jobs say one thing: a second rule for them would ask the same question twice.

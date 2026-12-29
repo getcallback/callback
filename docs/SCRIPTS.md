@@ -3,7 +3,7 @@
 The app and the agent start these by name, and you can run them yourself. `node <script> --help` says what each one takes, and the comment at the top of the file says how it works. This page says which one to reach for.
 
 - Run them in the Callback folder. They find your files through `engine/path-resolver.mjs`, so `CALLBACK_ROOT=<folder>` runs any of them on another folder, such as the made-up one from `node agent/demo.mjs <folder>`.
-- Most scripts that change a file of yours take `--dry-run`. Some only show what they would do until you say `--write` or `--fix`; the tables say which.
+- `scan`, `scan-ats-full`, `merge-tracker`, `sync-pdf-flags`, `archive-posting` and `backup` take `--dry-run`, which shows what they would do and changes nothing. `discover-ats` changes nothing until you say `--write`. The others do their work at once.
 
 ## Setting up and keeping it healthy
 

@@ -201,7 +201,7 @@ function Reading({ detail: { job, how, ask, post, known, people, before }, n, co
       <h3 className="text-lg font-semibold">People at {job.company}</h3>
       <ul className="rows">
         {people.slice(0, 5).map((person) => (
-          <li key={person.name} className="flex items-baseline justify-between gap-6 text-sm">
+          <li key={person.name} className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1 text-sm">
             <span><span className="font-medium">{person.name}</span><span className="block text-quiet">{person.title}</span></span>
             <PersonLink person={person} />
           </li>

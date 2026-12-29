@@ -11,6 +11,7 @@ function ok(label, cond) {
 ok('tokenization is case-insensitive', tokenize('React react TypeScript').size === 2);
 ok('tokenization keeps technical punctuation', tokenize('Node.js C++ C# F#').has('node.js'));
 ok('tokenization preserves plus/hash language suffixes', ['c++', 'c#', 'f#'].every(token => tokenize(`Build with ${token}`).has(token)));
+ok('dots and dashes around a word are no part of it', [...tokenize('-ci/cd- and node.js. (pre-train) ... --')].join() === 'ci/cd,node.js,pre-train');
 ok('identical text scores 1', jaccardSimilarity('Vue React Node', 'Vue React Node') === 1);
 ok('unrelated text scores 0', jaccardSimilarity('Flutter mobile', '法律 财务') === 0);
 

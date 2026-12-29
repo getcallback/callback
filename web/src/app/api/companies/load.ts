@@ -1,4 +1,5 @@
 import "server-only";
+import { cache as oncePerPage } from "react";
 import { callbackRoot } from "@/lib/callback";
 import { agent, readJobs } from "@/lib/agent/server";
 import type { AgentJob, Person } from "@/lib/agent/types";
@@ -23,11 +24,12 @@ export const refusesSoftware = async (url: string) => (await agent<{ refusesSoft
 /** The hiring systems I may look for a company's board on. */
 export const openSystems = async () => (await agent<{ openSystems(): string }>("watching")).openSystems();
 
-export async function readDesk(): Promise<{ companies: CompanyRecord[]; jobs: AgentJob[] }> {
+// A page with several employers on it, such as the follow-ups, asks for each of them.
+export const readDesk = oncePerPage(async (): Promise<{ companies: CompanyRecord[]; jobs: AgentJob[] }> => {
   const jobs = await readJobs();
   const { loadCompanies, markAvoided } = await companiesModule();
   return { jobs, companies: await markAvoided(loadCompanies(jobs, callbackRoot()), callbackRoot()) };
-}
+});
 
 /** The company of that name, or an empty one, so any employer can be looked up. */
 export async function findCompany(companies: CompanyRecord[], name: string): Promise<CompanyRecord> {

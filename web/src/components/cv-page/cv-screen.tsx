@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useDeferredValue, useEffect, useEffectEvent, useMemo, useReducer, useRef, useState } from "react";
+import { startTransition, useCallback, useDeferredValue, useEffect, useEffectEvent, useMemo, useReducer, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "@/lib/use-router";
 import { useWorkItem } from "@/components/job-list/use-work";
@@ -77,7 +77,8 @@ export function CvScreen({ file, job }: { file: CvFile; job: ForJob | null }) {
   const [side, setSide] = useState<"words" | "look">("words");
   const [fresh, setFresh] = useState<Set<string> | null>(null);
   const [at, setAtLine] = useState<{ path: string; row: Row } | null>(null);
-  const onLine = useCallback((path: string, row: Row) => setAtLine({ path, row }), []);
+  // Not urgent, or 50 letters without a pause between them (a key held down on a slow computer) look to React like a circle that never ends.
+  const onLine = useCallback((path: string, row: Row) => startTransition(() => setAtLine({ path, row })), []);
   /** What stands beside the page follows a moment later, so a key press never waits for it. */
   const calm = useDeferredValue(cv);
   const checks = useMemo(() => (job?.checks ?? []).flatMap((check) => { const path = lineHolding(calm, check.line); return path ? [{ ...check, path }] : []; }), [job?.checks, calm]);
@@ -163,6 +164,7 @@ export function CvScreen({ file, job }: { file: CvFile; job: ForJob | null }) {
   const save = useEffectEvent(async (vouch?: string[]) => {
     if (saving || (!dirty && saved.hasPdf)) return;
     setSaving(true);
+    say("Checking the facts.");
     if (!vouch) setFailure(null);
     setStays(null);
     setNotice(null);
@@ -237,7 +239,7 @@ export function CvScreen({ file, job }: { file: CvFile; job: ForJob | null }) {
   const saveButton = (size?: "sm") => (
     <>
       {dirty && !saving && <span className="whitespace-nowrap text-sm text-careful max-sm:sr-only">Not saved yet</span>}
-      <Button size={size} variant={upToDate ? "ghost" : "primary"} className={cn(upToDate && "aria-disabled:opacity-100")} aria-disabled={saving || upToDate} onClick={() => askSave()} title={mac ? "⌘S" : "Ctrl+S"}>{saving ? "Checking the facts" : upToDate ? "Saved" : "Save"}</Button>
+      <Button size={size} variant={upToDate ? "ghost" : "primary"} className={cn((upToDate || saving) && "aria-disabled:opacity-100")} aria-disabled={saving || upToDate} onClick={() => askSave()} title={mac ? "⌘S" : "Ctrl+S"}>{saving ? "Checking the facts" : upToDate ? "Saved" : "Save"}</Button>
     </>
   );
   const copy = useMemo(() => <Copy text={paperText(calm)} label="Copy as text" />, [calm]);

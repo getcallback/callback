@@ -6,6 +6,9 @@ import { cn } from "@/lib/cn";
 import { Microphone } from "./microphone";
 import { useDictation } from "./use-dictation";
 
+/** For a list that saves what they pick at once. On a Mac one letter changes a list that is closed, so a slip of the hand would be saved. Open, it still finds by letters. */
+export const noLetters = (event: React.KeyboardEvent) => { if (event.key.length === 1 && event.key !== " " && !event.metaKey && !event.ctrlKey && !event.altKey) event.preventDefault(); };
+
 /** A list that waits for what was picked stays where the keyboard is, and takes no other choice until then. */
 const waits = ({ disabled, onChange }: React.SelectHTMLAttributes<HTMLSelectElement>) => ({ "aria-disabled": disabled || undefined, onChange: disabled ? () => {} : onChange });
 

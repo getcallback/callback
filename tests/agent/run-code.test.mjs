@@ -93,6 +93,13 @@ test('an object of their own class is held against the one of the solution by wh
   assert.equal(js.ok, true, js.error ?? 'the same in JavaScript');
 });
 
+test('a class with __slots__, an Enum, a set of their own objects and d.values() are right when they hold the same', async () => {
+  const code = (last) => `from dataclasses import dataclass\nfrom enum import Enum\nclass Node:\n    __slots__ = ('value',)\n    def __init__(self, value):\n        self.value = value\nclass Light(Enum):\n    RED, GREEN = 1, 2\n@dataclass(frozen=True)\nclass Spot:\n    x: int\ndef slots(): return Node(${last})\ndef light(): return Light(${last})\ndef spots(): return {Spot(5), Spot(${last}), 0.1 + 0.2}\ndef words(): return {'a': [1], 'b': [${last}]}.values()`;
+  const cases = ['slots()', 'light()', 'spots()', 'words()'].map((run) => ({ run }));
+  const ask = async (last) => oks(await runCases({ language: 'Python', code: code(last), solution: code(2).replace("{'a': [1], 'b': [2]}.values()", '[[1], [2]]').replace('0.1 + 0.2', '0.3'), cases }));
+  assert.deepEqual([await ask(2), await ask(1)], [[true, true, true, true], [false, false, false, false]]);
+});
+
 test('input() says that nobody types here', async () => {
   const [asks] = await runCases({ language: 'Python', code: 'def f():\n    return int(input())', cases: [{ run: 'f()', expect: '1' }] });
   assert.deepEqual([asks.error, asks.line], ['EOFError: EOF when reading a line', 2]);
@@ -102,6 +109,8 @@ test('a Set and a Map are the same in any order, and an array is not', async () 
   const code = 'const a = () => new Set([2, 1]), b = () => new Map([[2, new Set([1])], [1, null]]), c = () => [2, 1];';
   const cases = [['a()', 'new Set([1, 2])'], ['b()', 'new Map([[1, null], [2, new Set([1])]])'], ['a()', 'new Set([1, 3])'], ['a()', 'new Set([1])'], ['c()', '[1, 2]']].map(([run, expect]) => ({ run, expect }));
   assert.deepEqual(oks(await runCases({ language: 'JavaScript', code, cases })), [true, true, false, false, false]);
+  const large = [`const f = (n) => new Set(Array.from({ length: n }, (_, i) => i));`, `const f = (n) => new Set(Array.from({ length: n }, (_, i) => n - 1 - i));`];
+  assert.deepEqual(oks(await runCases({ language: 'JavaScript', code: large[1], solution: large[0], cases: [{ run: 'f(200000)' }] })), [true], 'also when it is large');
 });
 
 test('an export on a line of its own changes nothing', async () => {

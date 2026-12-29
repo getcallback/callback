@@ -7,7 +7,8 @@ import { writeAnswers } from '../../agent/application.mjs';
 import { writeAsk } from '../../agent/ask.mjs';
 import { emptyCompany } from '../../agent/companies.mjs';
 import { evaluateJob } from '../../agent/evaluate.mjs';
-import { asksTerms, choiceWithoutProof, claimsWithoutProof, givesAway, leansOn, letterHtml, shortCompany } from '../../agent/letter.mjs';
+import { asksTerms, choiceWithoutProof, claimsWithoutProof, givesAway, leansOn, letterHtml, letterPdf, shortCompany } from '../../agent/letter.mjs';
+import { saveKit } from '../../agent/kits.mjs';
 import { writeMessage } from '../../agent/message.mjs';
 import { loadAsks, saveConnections } from '../../agent/network.mjs';
 import { writePitch } from '../../agent/pitch.mjs';
@@ -16,9 +17,20 @@ import { theirWords } from '../../agent/told.mjs';
 test('the letter page greets, signs and never lets text become markup', () => {
   const html = letterHtml({ company: 'A&B', title: 'Data <Lead>', letter: 'First <b>part</b>.\n\nSecond\nline.' }, { full_name: 'Ada Test', email: 'ada@example.test', linkedin: 'https://www.linkedin.com/in/ada/' });
   assert.match(html, /<p>Application for Data &lt;Lead&gt;<\/p>\n<p>Hi A&amp;B team,<\/p>\n<p>First &lt;b&gt;part&lt;\/b&gt;\.<\/p>\n<p>Second<br>line\.<\/p>\n<p>Kind regards,<br>Ada Test<\/p>/);
-  assert.match(html, /ada@example\.test &nbsp;\|&nbsp; linkedin\/ada</);
+  assert.match(html, /ada@example\.test &nbsp;\|&nbsp; <a href="https:\/\/www\.linkedin\.com\/in\/ada\/">linkedin\/ada<\/a></);
   assert.doesNotMatch(html, /\{\{/);
   assert.deepEqual([html.includes('width: 210mm'), letterHtml({ company: 'A', letter: 'B' }, {}, 'letter').includes('width: 8.5in')], [true, true]);
+});
+
+test('a long letter fits on its page in smaller type, and one that cannot says so in words', async (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), 'cb-long-'));
+  const was = process.env.CALLBACK_ROOT;
+  process.env.CALLBACK_ROOT = root;
+  t.after(() => { if (was === undefined) delete process.env.CALLBACK_ROOT; else process.env.CALLBACK_ROOT = was; rmSync(root, { recursive: true, force: true }); });
+  const part = 'I moved the timetable of nine schools to one page that every teacher can read on a phone, and the calls about it went from forty a week to three. ';
+  const print = (parts) => { saveKit('1', { company: 'Pine Lab', letter: Array(parts).fill(part.repeat(2)).join('\n\n') }, root); return letterPdf('1', root); };
+  assert.match(await print(8), /1-pine-lab-letter\.pdf$/, 'over 400 words');
+  await assert.rejects(print(30), { tooLong: true, message: /too long for one page\. Take a part out/ });
 });
 
 test('a letter greets a company by the name people use', () => {
@@ -162,7 +174,13 @@ test('a degree, a certificate, a language or a field that is not in their histor
   for (const [question, options] of [['Highest degree', degrees], ['What is your highest level of education?', degrees]]) assert.deepEqual([left("Bachelor's", question, options), left("Master's", question, options), left('PhD', question, options)], [0, 1, 1], question);
   for (const question of ["Do you have a Bachelor's degree?", "Do you have a Bachelor's or a Master's degree?", 'Do you speak German?', 'Do you speak English?', 'Are you a Certified Kubernetes Administrator?', 'Have you worked on refunds?']) assert.equal(left('Yes', question), 0, question);
   for (const question of ["Do you have a Master's degree?", 'Are you AWS certified?', 'Do you have a driving licence?', 'Do you speak French?', 'Have you worked in healthcare before?', 'Have you worked at a bank?']) assert.equal(left('Yes', question), 1, question);
-  assert.equal(left('No', "Do you have a Master's degree?"), 0);
+  assert.deepEqual(['No', 'N/A'].map((answer) => left(answer, "Do you have a Master's degree?")), [0, 0]);
+  const levels = ['None', 'A2', 'B2', 'C1'];
+  for (const [question, answer, options] of [['What is your level of German?', 'B2', levels], ['Do you speak German at B2 level or higher?', 'Yes', yesNo], ['Which languages do you speak?', 'German', []], ['Do you have relevant work experience?', 'Yes', yesNo]]) assert.equal(left(answer, question, options), 0, question);
+  for (const [question, answer, options] of [['What is your level of German?', 'C1', levels], ['What is your level of French?', 'B2', levels], ['Do you have experience in healthcare?', 'Yes', yesNo]]) assert.equal(left(answer, question, options), 1, question);
+  const diploma = '- Diploma in Computer Engineering, Example Polytechnic (2019)';
+  assert.deepEqual(["Master's", 'PhD'].map((answer) => choiceWithoutProof({ question: 'Highest degree', options: degrees }, answer, diploma).length), [1, 1], 'a diploma is no degree of a master');
+  assert.equal(choiceWithoutProof({ question: 'Highest degree', options: degrees }, "Master's", '- Diplom in Informatik, Universität Beispielstadt (2012)').length, 0);
 });
 
 test('work they shared and take alone is shown beside every text that goes out, and the true sentence is not', async (t) => {

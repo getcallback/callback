@@ -35,11 +35,32 @@ test('the README, the website and Settings say the same about what leaves the co
   for (const note of LEAVES_NOTES.map(flat)) assert.ok(readme.includes(note) && site.includes(note), note);
 });
 
+test('the README and Settings say the same about the days they are away: messages that are due are still written', () => {
+  for (const file of ['README.md', 'web/src/components/settings/morning.tsx']) assert.match(read(file), /for more than three days, (?:it gets|I get) no more of them ready until you are back\./, file);
+});
+
+test('nothing that Claude reads too is said to stay with them alone', () => {
+  // The least they would take goes along when two offers are compared, and a connection when they write to that person.
+  assert.doesNotMatch(read('web/src/components/you/notes.tsx'), /only you see/i);
+  assert.doesNotMatch(read('web/src/components/you/network.tsx'), /only on this computer/i);
+});
+
+test('Settings names what is left after Callback is removed, as setup does', () => {
+  assert.match(read('setup.mjs'), /A copy of your files is still in[^]+Claude Code stays/);
+  const leave = read('web/src/components/settings/settings-screen.tsx').split('title="Leave Callback"')[1];
+  assert.ok(!leave.includes('delete everything') && /A copy that you saved with the button above stays, and so does Claude Code\./.test(leave));
+});
+
+/** Runs copy.js on a page with only these parts, in this browser. */
+function open(navigator, parts = {}) {
+  const document = { title: 'Callback', documentElement: { classList: { add() {} } }, getElementById: () => ({}), querySelectorAll: (which) => parts[which] ?? [] };
+  vm.runInNewContext(read('site/copy.js'), { document, navigator, location: { href: 'https://callback.example/?from=mail#cv' }, setTimeout() {} });
+}
+
 test('on a phone, which has no Terminal, the button passes the page on', async () => {
   const press = async (navigator) => {
     const button = { dataset: {}, textContent: 'Copy this page’s link', addEventListener(_, run) { this.click = run; } };
-    const document = { title: 'Callback', getElementById: () => ({}), querySelectorAll: (which) => (which === '[data-link]' ? [button] : []) };
-    vm.runInNewContext(read('site/copy.js'), { document, navigator, location: { href: 'https://callback.example/' }, setTimeout() {} });
+    open(navigator, { '[data-link]': [button] });
     if (!button.hidden) await button.click();
     return button;
   };
@@ -48,13 +69,46 @@ test('on a phone, which has no Terminal, the button passes the page on', async (
   assert.equal((await press({ share: async ({ url }) => sent.push(url) })).textContent, 'Send this page to your computer');
   assert.deepEqual(sent, ['https://callback.example/', 'https://callback.example/']);
   assert.equal((await press({})).hidden, true);
-  assert.equal(page.match(/class="command on-computer"/g).length, page.match(/data-link/g).length);
+  assert.equal(page.match(/class="install on-computer"/g).length, page.match(/data-link/g).length);
+});
+
+test('each computer gets its own line first, and every line is the one in the README', () => {
+  for (const [platform, chosen] of [['MacIntel', 'mac'], ['Win32', 'windows'], ['Linux x86_64', 'linux'], [undefined, 'mac']]) {
+    const systems = ['mac', 'windows', 'linux', 'mac', 'windows', 'linux'].map((value) => ({ value, addEventListener() {} }));
+    open({ platform }, { '[name^="on"]': systems });
+    assert.deepEqual(systems.filter((one) => one.checked).map((one) => one.value), [chosen, chosen], String(platform));
+  }
+  const [unix, windows] = ['bash', 'powershell'].map((kind) => read('README.md').split('## Install it')[1].split(`\`\`\`${kind}\n`)[1].split('\n')[0]);
+  assert.deepEqual([...page.matchAll(/<code>(.+?)<\/code>/g)].map(([, line]) => text(line)), [unix, windows, unix, windows]);
 });
 
 test('every file the website, the README and CONTRIBUTING.md show is there', () => {
-  for (const [, file] of page.matchAll(/(?:src|srcset|href)="((?!https?:|\/|#)[^"]+)"/g)) assert.ok(existsSync(new URL(`../../site/${file}`, import.meta.url)), file);
+  for (const html of [page, read('site/404.html')]) {
+    for (const [, kind, value] of html.matchAll(/(src|srcset|href|poster)="((?!https?:|\/"|#)[^"]+)"/g)) {
+      for (const file of kind === 'srcset' ? value.split(', ').map((one) => one.split(' ')[0]) : [value]) assert.ok(existsSync(new URL(`../../site/${file}`, import.meta.url)), file);
+    }
+  }
   for (const [, a, b] of `${read('README.md')}${read('CONTRIBUTING.md')}`.matchAll(/(?:src|srcset)="([^"]+)"|\]\((?!https?:|#)([^)#]+)[^)]*\)/g)) assert.ok(existsSync(new URL(`../../${a ?? b}`, import.meta.url)), a ?? b);
   assert.equal(read('site/icon.svg'), read('web/src/app/icon.svg'));
+});
+
+test('every picture on the website has its size, so nothing jumps while it loads', () => {
+  for (const [tag] of page.matchAll(/<(?:img|video) [^>]+>/g)) assert.match(tag, / width="\d+" height="\d+"/, tag);
+});
+
+test('the website has one address, and the old one leads to it', () => {
+  const home = 'https://getcallback.xyz/';
+  assert.equal(page.match(/<link rel="canonical" href="(.+?)">/)[1], home);
+  assert.equal(page.match(/<meta property="og:url" content="(.+?)">/)[1], home);
+  assert.ok(existsSync(new URL(`../../site/${page.match(/<meta property="og:image" content="(.+?)">/)[1].replace(home, '')}`, import.meta.url)));
+  assert.equal(JSON.parse(page.match(/<script type="application\/ld\+json">(.+?)<\/script>/s)[1]).url, home);
+  assert.equal(`${JSON.parse(read('package.json')).homepage}/`, home);
+  assert.deepEqual([...read('site/sitemap.xml').matchAll(/<loc>(.+?)<\/loc>/g)].map(([, url]) => url), [home]);
+  assert.ok(read('site/robots.txt').includes(`Sitemap: ${home}sitemap.xml`));
+  const [{ has: [{ type, value }], destination, permanent }, ...more] = JSON.parse(read('site/vercel.json')).redirects;
+  assert.deepEqual([more.length, type, destination, permanent], [0, 'host', `${home}:path*`, true]);
+  const host = new RegExp(`^${value}$`);
+  assert.deepEqual(['getcallback-app.vercel.app', 'getcallback.xyz', 'www.getcallback.xyz'].map((name) => host.test(name)), [true, false, false], 'no loop');
 });
 
 test('the made-up offer in the pictures keeps the rules an offer is read by', async (t) => {

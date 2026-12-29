@@ -13,7 +13,7 @@ import { Band, send } from "./band";
 import { Send, SentToday, unsent, Write } from "./message";
 
 /** What the user can say about how it ended. `stage` is my guess at how far it got. `theirs`: the reason I read in their message. `after`: what a no does and does not mean, and who is still in play. */
-export type Ending = { reasons: string[]; stages: string[]; stage: string; theirs: string | null; after: string };
+export type Ending = { reasons: string[]; stages: string[]; stage: string; theirs: string | null; after: string; left: string };
 
 /** An application that is over: why, in one tap, and what to do with it. */
 export function Closed({ application, kit, people, ending }: { application: Application; kit: Kit | null; people: Person[]; ending: Ending | null }) {
@@ -56,7 +56,7 @@ export function Closed({ application, kit, people, ending }: { application: Appl
   );
   const why = <div role="group" aria-label="Why it ended" className="flex flex-wrap gap-2">{ending.reasons.map((reason) => <Button key={reason} variant="secondary" className="aria-pressed:bg-wash aria-pressed:text-link" aria-pressed={reason === (kept?.reason ?? ending.theirs)} onClick={() => keep(reason)}>{reason}</Button>)}</div>;
   return (
-    <Band title={title} why={no ? `${ending.after} ${reply ? `${company} asked you something, and your reply is ready.` : "You have nothing to do here."}` : "Tell me why, and I will look for better ones."}>
+    <Band title={title} why={no ? `${ending.after} ${reply ? `${company} asked you something, and your reply is ready.` : ending.left}` : "Tell me why, and I will look for better ones."}>
       {said && <blockquote className="max-w-reading text-sm text-quiet">{last?.call ? "From your notes:" : "They wrote"} &ldquo;{said}&rdquo;</blockquote>}
       {no ? (
         <details open={changing}>

@@ -4,7 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "@/lib/use-router";
 import { Button, buttonVariants } from "@/components/ui/button";
-import { Field, Input, Select, Textarea } from "@/components/ui/field";
+import { Field, Input, noLetters, Select, Textarea } from "@/components/ui/field";
 import { Press } from "@/components/ui/press";
 import { send } from "@/components/you/post";
 import { cn } from "@/lib/cn";
@@ -54,7 +54,7 @@ export function Answers({ question: { id, choices, words, what }, onAnswer, onCa
           {choices.length > 0 && <Button variant="ghost" className="min-h-11" onClick={() => setOpen(null)}>Back</Button>}
         </form>
       ) : choices.length > BUTTONS_MAX ? (
-        <Select aria-label={what} defaultValue="" disabled={saving} className="max-w-field" onChange={(event) => void give(event.target.value)}>
+        <Select aria-label={what} defaultValue="" disabled={saving} className="max-w-field" onKeyDown={noLetters} onChange={(event) => void give(event.target.value)}>
           <option value="" disabled>Choose an answer</option>
           {choices.map(({ value, say }) => <option key={value} value={value}>{say}</option>)}
         </Select>

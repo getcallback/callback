@@ -125,15 +125,37 @@ test("every screen works in light, in dark and on a phone", { skip: liveServerSk
   await t.test("with letters twice as large, a phone still shows every page and the whole menu", { timeout: 90_000 }, async () => {
     const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true });
     const bad = [];
-    for (const screen of screens) {
+    await page.goto(new URL("/jobs", url).href, { waitUntil: "load" });
+    const job = await page.locator('a[href*="?job="]').first().getAttribute("href");
+    for (const screen of [...screens, job, "/companies?company=Quillstack"]) {
       await page.goto(new URL(screen, url).href, { waitUntil: "load" });
       await page.locator("h1").first().waitFor({ state: "attached", timeout: 15_000 });
       await page.locator(".skeleton").first().waitFor({ state: "detached", timeout: 15_000 });
-      await page.evaluate(() => { document.documentElement.style.fontSize = "32px"; });
-      const over = await tooWide(page);
-      if (over > 0) bad.push(`${screen}: ${over}px too wide`);
+      // The letters of Linux are wider than those of a Mac, and what is folded has to fit once it is opened.
+      await page.evaluate(() => { document.documentElement.style.fontSize = "32px"; document.body.style.fontFamily = "Helvetica, Arial, sans-serif"; document.querySelectorAll("main details").forEach((part) => { part.open = true; }); });
+      for (const width of screen === "/" ? [390] : [390, 320]) { // on the narrowest phone the words beside a score on Today need more room than there is
+        await page.setViewportSize({ width, height: 844 });
+        const over = await tooWide(page);
+        if (over > 0) bad.push(`${screen}: ${over}px too wide for ${width}`);
+      }
+      if (await page.evaluate(() => [...document.querySelectorAll("main a.inline-flex.justify-center")].some((link) => getComputedStyle(link).textAlign !== "center"))) bad.push(`${screen}: the second line of a link that is a button stands at the side`);
     }
     assert.deepEqual(bad, []);
+    await page.close();
+  });
+
+  await t.test("with larger letters the mark on More is whole on a phone", async () => {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true });
+    await page.goto(new URL("/jobs", url).href, { waitUntil: "networkidle" });
+    await page.evaluate(() => { document.documentElement.style.fontSize = "32px"; });
+    await page.context().setOffline(true);
+    await page.locator("nav.bar a", { hasText: "Applications" }).click({ noWaitAfter: true });
+    const mark = page.locator("nav.bar button span[aria-hidden]");
+    await mark.waitFor({ state: "attached" });
+    for (const width of [390, 320]) {
+      await page.setViewportSize({ width, height: 844 });
+      assert.ok(await mark.evaluate((el) => el.getBoundingClientRect().right <= innerWidth), `${width}`);
+    }
     await page.close();
   });
 
@@ -205,6 +227,37 @@ test("every screen works in light, in dark and on a phone", { skip: liveServerSk
     await page.locator("[data-row]").first().click();
     await page.waitForFunction(() => document.activeElement.tagName === "H2");
     assert.deepEqual(await on(), ["H2", "0px"], "no line for a mouse");
+    await page.close();
+  });
+
+  await t.test("a letter never moves an application on, the keys scroll what a row opened, and Escape closes the box for what a company wrote", async () => {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 600 } });
+    const saves = [];
+    page.on("request", (request) => { if (request.method() !== "GET" && !request.url().endsWith("/api/visit")) saves.push(request.url()); });
+    await page.goto(new URL("/applications/5", url).href, { waitUntil: "networkidle" });
+    const stage = page.getByRole("combobox", { name: "Where this stands" });
+    const was = await stage.inputValue();
+    await stage.focus();
+    for (const letter of "ions") await page.keyboard.press(letter);
+    await page.waitForTimeout(500);
+    assert.deepEqual([await stage.inputValue(), saves], [was, []]);
+
+    await page.goto(new URL("/interviews", url).href, { waitUntil: "networkidle" });
+    await page.locator('[data-row^="job-"]').first().press("Enter");
+    await page.waitForFunction(() => document.activeElement.tagName === "H2");
+    await page.keyboard.press("PageDown");
+    await page.waitForFunction(() => document.activeElement.closest("article").scrollTop > 0);
+    assert.ok(await page.evaluate(() => document.activeElement.getBoundingClientRect().top) >= 0, "and the title stays in sight");
+
+    await page.goto(new URL("/applications", url).href, { waitUntil: "networkidle" });
+    const paste = page.getByRole("button", { name: "Paste what a company wrote" });
+    await paste.press("Enter");
+    await page.locator("textarea:focus").pressSequentially("We would like to meet you");
+    await page.keyboard.press("Escape");
+    assert.equal(await page.evaluate(() => document.activeElement.textContent), "Paste what a company wrote");
+    await paste.press("Enter");
+    await page.waitForFunction(() => document.activeElement.value === "We would like to meet you", null, { timeout: 5_000 }); // what they typed is still there
+    await page.locator("textarea:focus").fill("");
     await page.close();
   });
 
@@ -508,6 +561,20 @@ test("every screen works in light, in dark and on a phone", { skip: liveServerSk
     await page.close();
   });
 
+  await t.test("a key held down in the CV, with no pause between the letters, breaks nothing", async () => {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    const errors = [];
+    page.on("pageerror", (err) => errors.push(err.message));
+    await page.goto(new URL("/you/cv", url).href, { waitUntil: "networkidle" });
+    const line = page.frameLocator("iframe").locator('[data-path="experience.0.bullets.0"]');
+    await line.click();
+    await page.keyboard.press("End");
+    await line.evaluate(async (el) => { for (let n = 0; n < 120; n += 1) { el.ownerDocument.execCommand("insertText", false, "a"); await null; } });
+    assert.match(await line.textContent(), /a{120}/);
+    assert.deepEqual(errors, []);
+    await page.close();
+  });
+
   await t.test("two lines picked over the CV move as one, and stay picked", async () => {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
     await page.goto(new URL("/you/cv", url).href, { waitUntil: "networkidle" });
@@ -529,6 +596,8 @@ test("every screen works in light, in dark and on a phone", { skip: liveServerSk
     const edge = (name) => page.getByRole("button", { name, exact: true }).evaluate((el) => parseFloat(getComputedStyle(el).borderTopWidth));
     assert.ok(await edge("Past") >= 1);
     assert.ok(await edge("Practise") > await edge("Past"), "the one that is chosen");
+    await page.goto(new URL("/applications", url).href, { waitUntil: "networkidle" });
+    assert.ok(await page.getByRole("link", { name: "A recruiter is calling" }).last().evaluate((el) => parseFloat(getComputedStyle(el).borderTopWidth)) >= 1, "and a link that is a button");
     await page.goto(new URL("/settings", url).href, { waitUntil: "networkidle" });
     assert.equal(await page.locator("input[type=checkbox]").first().evaluate((el) => getComputedStyle(el).appearance), "auto");
     await page.close();
@@ -565,6 +634,10 @@ test("every screen works in light, in dark and on a phone", { skip: liveServerSk
     await phone.getByRole("dialog", { name: "More" }).getByRole("link", { name: "Companies" }).click();
     await phone.waitForURL("**/companies");
     assert.equal(await phone.locator("dialog[open]").count(), 0, "More closes once they have picked a place");
+    await phone.getByRole("button", { name: /^More/ }).click();
+    await phone.setViewportSize({ width: 1100, height: 664 });
+    await phone.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Jobs" }).click({ timeout: 5_000 });
+    await phone.waitForURL("**/jobs");
     await phone.close();
   });
 

@@ -12,6 +12,7 @@ console.log('\nOne-page template — clean text, one page, and the line check');
 const { onOneRow, paint, spread } = await import('../web/src/lib/cv-page/one-row.mjs');
 const { findLineProblems, layOutAsPrinted, injectPrintPageCss, inlineLocalFonts, measurePageFill, normalizeTextForATS } =
   await import(pathToFileURL(join(ROOT, 'engine/generate-pdf.mjs')).href);
+const { letterHtml } = await import('../agent/letter.mjs');
 const TEMPLATE = join(ROOT, 'templates', 'one-page', 'cv-template.one-page.html');
 
 const check = (ok, name, detail) => (ok ? pass(name) : fail(`${name}: ${JSON.stringify(detail)}`));
@@ -97,6 +98,8 @@ try {
         // A reader that goes by the gaps alone sees a narrow space as none.
         const words = (how) => execFileSync('pdftotext', [how, file, '-'], { encoding: 'utf-8' }).split(/\s+/).length;
         check(words('-raw') >= words('-layout') - 2, `${format}: a reader that goes by the gaps keeps the words apart`, [words('-raw'), words('-layout')]);
+        const drawn = execFileSync('pdftotext', ['-raw', file, '-'], { encoding: 'utf-8' }).replace(/\s+/g, ' ').slice(0, 130);
+        check(drawn.startsWith('Jane Smith Staff Platform Engineer Toronto, Canada | jane@example.com'), `${format}: a reader that goes by the order of drawing sees two names, and the contact details at the top`, drawn);
       }
     }
 
@@ -119,7 +122,7 @@ try {
           const [items, permit] = [[...document.querySelectorAll('.contact-row > :not(.permit, .up)')], document.querySelector('.permit')];
           const [words, up] = ['.header-title', '.beside'].map((one) => { const range = document.createRange(); const el = document.querySelector(one); if (el) range.selectNodeContents(el); return range.getBoundingClientRect(); });
           const line = document.querySelector('.contact-row').getBoundingClientRect();
-          return { nameSize: parseFloat(getComputedStyle(document.querySelector('h1')).fontSize), name: Math.round(document.querySelector('h1').getBoundingClientRect().height / parseFloat(getComputedStyle(document.querySelector('h1')).fontSize)), middle: Math.abs(words.left - line.left - (line.right - up.right)) < 2, rows: new Set(items.map(top)).size, place: document.querySelector('[data-short]').textContent, beside: permit && Math.abs(top(permit) - top(document.querySelector('.header-title'))) < 6, size: document.querySelector('.contact-row').style.fontSize };
+          return { down: parseFloat(getComputedStyle(document.querySelector('h1')).paddingTop), nameSize: parseFloat(getComputedStyle(document.querySelector('h1')).fontSize), name: Math.round(document.querySelector('h1').getBoundingClientRect().height / parseFloat(getComputedStyle(document.querySelector('h1')).fontSize)), middle: Math.abs(words.left - line.left - (line.right - up.right)) < 2, rows: new Set(items.map(top)).size, place: document.querySelector('[data-short]').textContent, beside: permit && Math.abs(top(permit) - top(document.querySelector('.header-title'))) < 6, size: document.querySelector('.contact-row').style.fontSize };
         });
       } finally {
         await page.close();
@@ -134,6 +137,19 @@ try {
 
     const longest = await header({ ...LONG, name: 'Maximiliane Theodora Wackernagel-Hohenlohe Papadopoulos', email: 'maximiliane.wackernagel-hohenlohe@example.com', linkedin: { url: 'https://linkedin.com/in/maximiliane-wackernagel-hohenlohe' } });
     check(longest.rows === 1 && longest.name === 1 && usual.name === 1, 'the longest name and details stay on one row each', longest);
+    const accents = [await header({ name: 'Jane Źródłowska' }), await header({ name: 'Nguyễn Thị Hồng' }), usual].map(({ down }) => down);
+    check(accents[0] > 0 && accents[1] > 0 && accents[2] === 0, 'a name with an accent on a tall letter goes down, so the margin does not cut it off', accents);
+    const site = (host) => ({ url: `https://${host}/maximiliane-theodora-wackernagel-hohenlohe` });
+    const five = { ...LONG, email: 'maximiliane.theodora.wackernagel@engineering.example.com', linkedin: site('linkedin.com/in'), github: site('github.com'), portfolio: { url: 'https://maximiliane-theodora-wackernagel.example.com' } };
+    const most = [await header(five), await header(five, { size: 12 }), await header(five, { size: 12, margin: 25 })];
+    check(most.every(({ rows }) => rows === 1), 'five long details still take one row, also in large type', most);
+    // A letter has the same head, in a narrower column.
+    const [page, paper] = [join(dir, 'their-letter.html'), join(dir, 'their-letter.pdf')];
+    writeFileSync(page, letterHtml({ company: 'Pine Lab', letter: 'Good day.' }, { full_name: 'Maximiliane Theodora Wackernagel-Hohenlohe', email: five.email, phone: five.phone, linkedin: five.linkedin.url }));
+    execFileSync(NODE, ['engine/generate-pdf.mjs', page, paper, '--kind=cover', '--skip-fact-check'], { cwd: ROOT, stdio: 'pipe', env: { ...process.env, CALLBACK_ROOT: dir } });
+    let head = null;
+    try { head = execFileSync('pdftotext', ['-raw', paper, '-'], { encoding: 'utf-8' }).split('\n'); } catch { warn('letter: head check skipped, pdftotext is not installed'); }
+    if (head) check(head[1].startsWith(five.email) && head[2].startsWith('Hi Pine Lab'), 'the name and the contact details of a letter take one row each', head.slice(0, 4));
     // A name that they made larger is as tall as two rows, and still one.
     const larger = await header({ name: 'Jane Smith' }, { name: 4 });
     check(larger.nameSize > usual.nameSize * 1.4, 'a name they make larger gets larger', { larger: larger.nameSize, usual: usual.nameSize });
@@ -203,6 +219,12 @@ try {
     const bar = await lone.evaluate(() => getComputedStyle(document.querySelector('.edu-item .school'), '::after').content);
     await lone.close();
     check(!bar.includes('|'), 'no bar stands after a school with nothing beside it', { bar });
+    // The page they edit keeps a place for where a talk was given, and there the year had a bar before it that no paper has.
+    const talk = await browser.newPage();
+    await talk.setContent(readFileSync(TEMPLATE, 'utf-8').replace('{{AWARDS}}', '<span class="award-org">Oslo</span> <span class="award-year">2024</span> <span class="award-org"></span> <span class="award-year">2025</span>'));
+    const years = await talk.evaluate(() => [...document.querySelectorAll('.award-year')].map((one) => getComputedStyle(one, '::before').content));
+    await talk.close();
+    check(years[0].includes('|') && !years[1].includes('|'), 'a year has a bar before it only after a place', years);
 
     const li = (text) => `<ul><li>${text}</li></ul>`;
     const flaws = [

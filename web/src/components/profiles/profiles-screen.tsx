@@ -68,7 +68,7 @@ function Text({ field: { key, name, text, note, count, most, state, on, doubts }
     const wrong = await copyText(text);
     if (wrong) return setProblem(wrong);
     setCopied(true);
-    setTimeout(() => setCopied(false), 1600);
+    setTimeout(() => setCopied(false), 5000);
     const { error } = await send("/api/you/profiles", { copied: key });
     setProblem(error);
     if (!error) router.refresh();
