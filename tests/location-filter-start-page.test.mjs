@@ -46,3 +46,12 @@ test('a city under its older name is the city they picked', () => {
   const wants = buildLocationFilter({ allow: ['Thiruvananthapuram', 'Kochi', 'Mysuru'] });
   for (const label of ['Trivandrum', 'Cochin, Kerala', 'Mysore']) assert.equal(wants(label), true, label);
 });
+
+test('a label that names no place is as good as no location, and hides nothing the address says', () => {
+  const wants = buildLocationFilter(listFor('India', 'Bengaluru', false));
+  for (const label of ['', 'Hybrid', 'In-Office', 'On-site', 'Multiple Locations', '3 Locations', 'N/A']) assert.equal(wants(label, '', 'Engineer', {}), true, label);
+  for (const label of ['Remote', 'Hybrid, Europe', 'Hybrid - London']) assert.equal(wants(label, '', 'Engineer', {}), false, label);
+  assert.equal(wants('3 Locations', 'https://acme.wd1.myworkdayjobs.com/en-US/jobs/job/Austin-TX/Engineer_R1', 'Engineer', {}), false);
+  assert.equal(buildLocationFilter({ ...listFor('India', 'Bengaluru', false), strict: true })('Hybrid', '', 'Engineer', {}), false);
+  assert.equal(buildLocationFilter({ ...listFor('India', 'Bengaluru', false), block: ['Hybrid'] })('Hybrid', '', 'Engineer', {}), false);
+});

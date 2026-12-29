@@ -397,6 +397,9 @@ const US_CITY_LABELS = new Set(['san francisco', 'san francisco bay area', 'sf b
 // "Los Angeles, USA": a place in the country, and not only "Remote, USA".
 const CITY_IN_US = /^(?!.*\bremote)[\p{L}\p{M}.' ]+,\s*(?:usa|us|u\.s\.a?\.?)$/u;
 
+// How they work or how many places there are, and not one place: as good as no location.
+const NO_PLACE_LABEL = /^(?:hybrid|on[- ]?site|in[- ]?office|flexible|n\/a|(?:multiple|various|several|\d+\+?) (?:locations|cities|offices))$/;
+
 const WORLDWIDE_KEYWORD = /^(?:worldwide|global)$/;
 const GENERIC_REMOTE_ALLOW = new Set(['remote', 'remote work', 'work from home', 'anywhere', 'distributed', ...locationNameVariants('remote')]);
 const US_STATE_NAMES = new Set(USPS_STATES.map(([name]) => name).filter(name => !US_STATE_NAMES_ALSO_COUNTRIES.has(name)));
@@ -490,6 +493,7 @@ export function buildLocationFilter(locationFilter) {
     if (allowHits.some(m => !genericRemoteAllow.has(m))) return true;
     if (matchesMetro(original, [...alwaysAllow, ...allow].filter(m => !m.isExact))) return true;
     if (allowHits.length > 0) return !outsideHome(original, hint);
+    if (hint === '' && NO_PLACE_LABEL.test(lower)) return !strict;
     const mayBeRemote = ['', 'remote'].includes(offerWorkMode(offer));
     if (usHome && BARE_US_LABELS.has(lower) && (remoteHome.size ? mayBeRemote : offerWorkMode(offer) === 'remote')) return true;
     if (usHome && isRemoteUsLabel(lower) && mayBeRemote) return true;
