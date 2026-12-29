@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 // From this file and not the cwd: test-all.mjs runs these suites from the repo root, and every core case would skip.
@@ -46,21 +47,19 @@ function makeTracker() {
   return { root, file };
 }
 
-/** The route's read-modify-write. The pause makes two callers overlap. */
-function setStatus(file, rowNum, status, pauseMs) {
+/** The route's read-modify-write. What it waits for in between, a promise, makes two callers overlap. */
+async function setStatus(file, rowNum, status, meanwhile) {
   const lines = fs.readFileSync(file, "utf8").split("\n");
-  return new Promise((resolve) => setTimeout(() => {
-    for (let i = 0; i < lines.length; i++) {
-      const parts = lines[i].split("|");
-      if (parts.length < 8 || parts[1].trim() !== String(rowNum)) continue;
-      parts[6] = ` ${status} `;
-      lines[i] = parts.join("|");
-    }
-    const tmp = `${file}.tmp`;
-    fs.writeFileSync(tmp, lines.join("\n"));
-    fs.renameSync(tmp, file);
-    resolve();
-  }, pauseMs));
+  await meanwhile;
+  for (let i = 0; i < lines.length; i++) {
+    const parts = lines[i].split("|");
+    if (parts.length < 8 || parts[1].trim() !== String(rowNum)) continue;
+    parts[6] = ` ${status} `;
+    lines[i] = parts.join("|");
+  }
+  const tmp = `${file}.tmp`;
+  fs.writeFileSync(tmp, lines.join("\n"));
+  fs.renameSync(tmp, file);
 }
 
 const statusOf = (file, n) =>
@@ -69,7 +68,8 @@ const statusOf = (file, n) =>
 test("WITHOUT a lock, two concurrent writers lose one update silently", async () => {
   const { root, file } = makeTracker();
   try {
-    await Promise.all([setStatus(file, 1, "Applied", 60), setStatus(file, 2, "Interview", 10)]);
+    const quick = setStatus(file, 2, "Interview");
+    await setStatus(file, 1, "Applied", quick); // it has read the file already, and writes last
     assert.equal(statusOf(file, 1), "Applied");
     assert.equal(statusOf(file, 2), "Evaluated", "expected the classic lost update to reproduce");
     assert.equal(fs.readFileSync(file, "utf8").split("\n").filter(Boolean).length, 4, "file stayed well-formed");
@@ -84,7 +84,7 @@ test("WITH the core lock, both updates survive", { skip: skipCore }, async () =>
   const guarded = async (rowNum, status, pauseMs) => {
     const lock = await acquireTrackerLock(trackerLockDirFor(file), { timeoutMs: 5_000, retryMs: 25, tracker: file });
     try {
-      await setStatus(file, rowNum, status, pauseMs);
+      await setStatus(file, rowNum, status, sleep(pauseMs));
     } finally {
       await lock.release();
     }
