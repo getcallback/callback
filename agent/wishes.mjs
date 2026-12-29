@@ -1,7 +1,7 @@
 /** What they want on the You page, as the words the search uses. What they said there is looked for, and what they took away there is not, unless they added it to the search by hand. The places also go to their profile, for whoever reads the posts. */
 import path from 'node:path';
 import { loadYaml } from '../engine/lib/yaml-document.mjs';
-import { namesPlaceOutsideHome } from '../engine/providers/_country.mjs';
+import { knownCity, namesPlaceOutsideHome } from '../engine/providers/_country.mjs';
 import { buildTitleFilter } from '../engine/title-keywords.mjs';
 import { changeSearch, readSearch } from '../web/src/lib/you/search.mjs';
 import { localTitles, TRACKS } from '../web/src/lib/you/start.mjs';
@@ -98,6 +98,13 @@ const STATES = /\b(?:New (?:Jersey|Mexico)|Georgia)\b/gi; // in the US, and each
 const COUNTRIES = [...new Set(codes.map((code) => names.of(code)).filter((name) => name && name !== 'Georgia'))];
 const says = (text, place) => new RegExp(`(?<!\\p{L})${place.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?!\\p{L})`, 'iu').test(text);
 
+/** The well-known cities they typed without a capital letter: "berlin or remote". */
+function smallLetters(text) {
+  const words = text.split(/[^\p{L}'-]+/u);
+  const runs = words.flatMap((_, i) => [3, 2, 1].map((n) => words.slice(i, i + n).join(' ')));
+  return runs.filter((run) => run === run.toLowerCase() && knownCity(run) && !citiesIn(run).length).map((run) => run.replace(/(?<!\p{L})\p{L}/gu, (letter) => letter.toUpperCase()));
+}
+
 /** The places a sentence of theirs names. It has no fixed shape, so this goes by capital letters, and by the cities and countries I know. */
 function placesIn(text) {
   const countries = COUNTRIES.filter((country) => says(text.replace(STATES, ' '), country));
@@ -106,7 +113,7 @@ function placesIn(text) {
     while (NO_PLACE.test(rest)) rest = rest.replace(NO_PLACE, '');
     return rest;
   });
-  return [...countries, ...citiesIn(text), ...written].filter((name, i, all) => name.length > 1 && !has(all.slice(0, i), name));
+  return [...countries, ...citiesIn(text), ...written, ...smallLetters(text)].filter((name, i, all) => name.length > 1 && !has(all.slice(0, i), name));
 }
 
 /** What a change to where they will work says: the places named now, and whether one was named before and is not any more. @param {string} before @param {string} after */
