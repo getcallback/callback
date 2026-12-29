@@ -126,7 +126,7 @@ const EACH_TIME = /\b(hear|heard|learn|learned|find|found)\b.*\b(about|us|this|j
 /** About this one employer or job: "Have you worked here before?", "Do you know anyone on our team?" The answer for one is wrong for the next. */
 const ABOUT_THEM = /^\W*(?:have|has|do|does|did|are|were|is|was|can|could|will|would|who)\b.*\b(?:here|ours?|(?<!\btell )us|this (?:company|employer|firm|organi[sz]ation|role|position|job|team|office))\b/i;
 /** The same question on another form. Every form asks for the notice period in its own words. */
-export const sameQuestion = (question) => (EACH_TIME.test(question) ? null : asksNotice(question) ? 'notice period' : ABOUT_THEM.test(question) ? null : question.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim());
+export const sameQuestion = (question) => (EACH_TIME.test(question) ? null : asksNotice(question) ? 'notice period' : ABOUT_THEM.test(question.replace(/\bUS\b/g, 'USA')) ? null : question.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim());
 export const takes = (item, answer) => !item.options?.length || item.options.includes(answer);
 export const allKits = (root) => {
   const folder = path.dirname(fileOf(1, root));
