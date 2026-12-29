@@ -132,6 +132,21 @@ test('the right pay and place change the score, by their own cities and lowest f
   assert.equal(learned(root).length, 2, 'a newer word on the pay takes the place of the older one');
 });
 
+test('a remote job that they call hybrid stays on the list', () => {
+  const marrow = putUp('Marrow', { read: { city: null, workplace: 'remote' } });
+  tell('place', marrow, 'Hybrid');
+  assert.deepEqual([marrow().place, marrow().city, marrow().read.fit.place], ['Hybrid', null, 2]);
+});
+
+test('a place it is not in is not read as the place', () => {
+  const marrow = putUp('Marrow', { read: { city: null, workplace: 'remote' } });
+  const after = (line) => { tell('place', marrow, line); const { place, city, read } = marrow(); return [place, city, read.workplace, read.fit.place]; };
+  assert.deepEqual(after('Not remote'), ['Not remote', null, 'unstated', 2]);
+  for (const line of ['Not remote, it is in Pune', 'Pune, not Bengaluru', 'Remote is not possible, Pune']) assert.deepEqual(after(line), ['Pune', 'Pune', 'unstated', 2], line);
+  assert.deepEqual(after('Not fully remote, 2 days in Bengaluru'), ['Bengaluru, 2 days in the office', 'Bengaluru', 'hybrid', 5]);
+  assert.deepEqual(after('Not in Pune, remote').slice(2), ['remote', 5]);
+});
+
 test('a job under the wrong name gets the right one when they know it', () => {
   const quill = putUp('Quill', { site: 'cutshort.io' });
   tell('not_them', quill, 'Tidewell');

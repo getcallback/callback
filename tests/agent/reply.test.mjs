@@ -174,6 +174,8 @@ test('what they propose is held against the limits of the engineer, and a filing
 
 test('a weekday that does not match its date is pointed out', () => {
   assert.match(dayClash('2027-01-06', 'on Tuesday, January 6 at 3pm'), /Tuesday.*Wednesday/);
+  for (const words of ['Tuesday, January 6th', 'Tuesday, 06 January', 'Tue, Jan 06']) assert.match(dayClash('2027-01-06', words) ?? '', /Tuesday.*Wednesday/, words);
+  assert.equal(dayClash('2027-01-06', 'on Tuesday, January 16th or January 60'), null);
   assert.equal(dayClash('2027-01-06', 'on Wed 6th January'), null);
   assert.equal(dayClash('2027-01-06', 'on Tuesday or on 6 January'), null);
 });
@@ -202,6 +204,9 @@ test('a message finds its application by the company it names', () => {
   saveKit(later, { replies: before }, root);
   const looked = list.find((entry) => entry.stage === 'looked');
   assert.deepEqual(whoWrote(`Subject: Your application to ${looked.company}\n\nCan we talk?`, list), [looked.n], 'one they sent without telling me');
+  const open = [...list, { ...list[0], n: '99', company: 'Open', title: 'Platform Engineer', stage: 'applied' }];
+  for (const word of ['We have an open role for you. Can we talk?', 'Are you open to a call tomorrow?']) assert.deepEqual(whoWrote(word, open), [], word);
+  for (const word of ['Thank you for applying to Open. Can we talk?', 'thanks for applying to open', 'From: Devika <devika@open.example>\nSubject: Hello\n\nAre you open to a call?']) assert.deepEqual(whoWrote(word, open), ['99'], word);
 });
 
 test('saving a reading sets the interview, the test and the day to ask again, and each shows up as the next step', async () => {

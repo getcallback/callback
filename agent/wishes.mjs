@@ -1,7 +1,7 @@
 /** What they want on the You page, as the words the search uses. What they said there is looked for, and what they took away there is not, unless they added it to the search by hand. The places also go to their profile, for whoever reads the posts. */
 import path from 'node:path';
 import { loadYaml } from '../engine/lib/yaml-document.mjs';
-import { namesPlaceOutsideHome } from '../engine/providers/_country.mjs';
+import { knownCity, namesPlaceOutsideHome } from '../engine/providers/_country.mjs';
 import { buildTitleFilter } from '../engine/title-keywords.mjs';
 import { changeSearch, readSearch } from '../web/src/lib/you/search.mjs';
 import { localTitles, TRACKS } from '../web/src/lib/you/start.mjs';
@@ -90,12 +90,20 @@ const NOT = /\b(?:not|never|no|except|excluding|without|avoid)\b(?! more than)[^
 const REMOTE = /\bremote|\bwfh\b|\bfrom home\b/i;
 const ANYWHERE = ['Worldwide', 'Global']; // how posts say it
 const NAME = /\p{Lu}[\p{L}'-]*(?: (?:(?:de|da|do|del|la|am) )?\p{Lu}[\p{L}'-]*)*/gu;
-const NO_PLACE = /^(?:an?|any|anywhere|at|full|flexible|from|happy|home|hybrid|i|in|no|office|on|on-?site|only|open|or|prefer\w*|remote\w*|the|wfh|will\w*|within|work\w*|yes|(?:mon|tues|wednes|thurs|fri|satur|sun)days?)\b\s*/i;
+// "PAN India" is all of India and no Panama, "EST" a clock and no Estonia, and "My" no Malaysia.
+const NO_PLACE = /^(?:also|an?|any|anywhere|at|close|from|full|flexible|happy|home|hours?|hybrid|i|in|metros?|my|near|no|office|on|on-?site|only|open|or|pan|prefer\w*|remote\w*|the|tier|time|wfh|will\w*|within|work\w*|world|yes|e[sd]t|p[sd]t|c[es]t|ist|gmt|utc|(?:mon|tues|wednes|thurs|fri|satur|sun)days?)\b\s*/i;
 const codes = Array.from({ length: 676 }, (_, i) => String.fromCharCode(65 + Math.floor(i / 26), 65 + (i % 26)));
 const names = new Intl.DisplayNames('en', { type: 'region', fallback: 'none' });
 const STATES = /\b(?:New (?:Jersey|Mexico)|Georgia)\b/gi; // in the US, and each reads like a country
 const COUNTRIES = [...new Set(codes.map((code) => names.of(code)).filter((name) => name && name !== 'Georgia'))];
 const says = (text, place) => new RegExp(`(?<!\\p{L})${place.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?!\\p{L})`, 'iu').test(text);
+
+/** The well-known cities they typed without a capital letter: "berlin or remote". */
+function smallLetters(text) {
+  const words = text.split(/[^\p{L}'-]+/u);
+  const runs = words.flatMap((_, i) => [3, 2, 1].map((n) => words.slice(i, i + n).join(' ')));
+  return runs.filter((run) => run === run.toLowerCase() && knownCity(run) && !citiesIn(run).length).map((run) => run.replace(/(?<!\p{L})\p{L}/gu, (letter) => letter.toUpperCase()));
+}
 
 /** The places a sentence of theirs names. It has no fixed shape, so this goes by capital letters, and by the cities and countries I know. */
 function placesIn(text) {
@@ -105,7 +113,7 @@ function placesIn(text) {
     while (NO_PLACE.test(rest)) rest = rest.replace(NO_PLACE, '');
     return rest;
   });
-  return [...countries, ...citiesIn(text), ...written].filter((name, i, all) => name.length > 1 && !has(all.slice(0, i), name));
+  return [...countries, ...citiesIn(text), ...written, ...smallLetters(text)].filter((name, i, all) => name.length > 1 && !has(all.slice(0, i), name));
 }
 
 /** What a change to where they will work says: the places named now, and whether one was named before and is not any more. @param {string} before @param {string} after */

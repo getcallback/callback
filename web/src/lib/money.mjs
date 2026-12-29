@@ -143,7 +143,7 @@ function plainNumber(said, unit) {
 
 const PER = /** @type {[string, string][]} */ ([
   ["year", "per annum|annum|p\\.?\\s?a\\.?|annual(?:ly|i[sz]ed)?|year(?:ly)?|yr|jahr(?:es[a-zà-öø-ɏ]*)?|jährlich|(?:par |/\\s?)an|annuel(?:le)?s?|anual(?:es)?|año|ano|annu[oia]|ral|rocznie|jaar(?:lijks)?|år"],
-  ["month", "month(?:ly)?|mo|p\\.\\s?m\\.?|pm|pcm|monat(?:lich|s[a-zà-öø-ɏ]*)?|mois|mensuel(?:le)?s?|mes|mês|mensual(?:es)?|mensa(?:l|is)|mese|mensil[ei]|miesięcznie|mies|maand|mån(?:ad)?"],
+  ["month", "month(?:ly)?|mn?ths?|mo|(?:per |p?/\\s?)m(?:on)?|mtl|p\\.\\s?m\\.?|pm|pcm|monat(?:lich|s[a-zà-öø-ɏ]*)?|mois|mensuel(?:le)?s?|mes|mês|mensual(?:es)?|mensa(?:l|is)|mese|mensil[ei]|miesięcznie|mies|maand|mån(?:ad)?"],
   ["week", "week(?:ly)?|wk"],
   ["day", "day|daily|diem|pd|jour|tag(?:essatz)?|tjm|día|dia"],
   ["hour", "hour(?:ly)?|hr|h|ph|stunde|heure|hora|godz"],
@@ -156,7 +156,7 @@ const NEXT_IS_PERIOD = new RegExp(`^[\\s,;(\\[/–-]*(?:${FILLER}[\\s,/]*)*(?=${
 const BEFORE_IS_PERIOD = new RegExp(`(?:${PERIOD.source.replace(/\?<\w+>/g, "?:")})[\\s)\\]:]*(?:\\(?(?:${SIGN})\\)?)?[\\s:)–-]*$`, "i");
 const MONTHS = new RegExp(`(?<!${LETTER})(?:${PER[1][1]})(?!${LETTER})`, "i");
 
-const NETTO = /(?<![a-zà-öø-ɏ.])(?:nett?[oaei]?s?|in[- ]?hand|take[- ]?home|after tax|l[ií]quido)(?![a-zà-öø-ɏ])/i;
+const NETTO = /(?<![a-zà-öø-ɏ.])(?:nett?[oaei]?s?|in[- ]?hand|take[- ]?home|(?:after|post)[- ]?tax(?:es)?|l[ií]quido)(?![a-zà-öø-ɏ])/i;
 const LABELS = /** @type {[string, RegExp][]} */ ([
   ["other", /(?<![a-zà-öø-ɏ])(?:variable|bonus(?:es)?|incentives?|sign[- ]?(?:on|ing)|joining|relocation|equity|stock|esops?|options|rsus?|shares|grants?|budget|allowance|stipend|fees?|fund(?:s|ing|ed)?|rais(?:e|ed|ing)|seed|revenue|arr|turnover|spending|bills?|costs?(?![ -]to[ -](?:the[ -])?company)|sav(?:e|es|ed|ing)|valu(?:ation|ed)|insur(?:ance|ed)|cover(?:ed|age)?|gratuity|provident|pf|epf|pension|learning|training|wellness|gym|meals?|lunch|vouchers?|benefits|referral|commission|savings|transactions?|processed|prize|penalty|deposit|equipment|internet|phone|laptop|books?|conferences?|bond|liquidated|budgets?|spend)(?![a-zà-öø-ɏ])/i],
   ["fixed", /(?<![a-zà-öø-ɏ])(?:fixed|base|basic|grundgehalt|fix[eoa]?|fijo)(?![a-zà-öø-ɏ])/i],
@@ -417,3 +417,8 @@ export const sayPay = ([low, high], currency, per) => `${sayMoney(low, currency,
 
 /** One figure on a screen. Without a currency there is no sign, because a guess would be wrong. @param {number | null} value @param {string | null} currency */
 export const money = (value, currency) => (value === null ? "Not stated" : currency ? sayMoney(value, currency) : value.toLocaleString("en-US", { maximumFractionDigits: 0 }));
+
+/** What they earn now, or a rise on it: "current CTC 35", "30% hike on", "twice my". */
+const EARNS_NOW = /\b(?:current(?:ly)?|present(?:ly)?|existing|now|hike|raise|increment|twice|double|triple)\b|\bI (?:earn|make|get)\b|\d\s*%\s*(?:more|above|over|higher)\b|\+\s*\d+\s*%\W*$/i;
+/** Does it tell another amount beside the one they ask for? `rest`: their words without that one. A part of the same pay is none: "40 fixed + 10 variable". @param {string} rest */
+export const tellsOtherPay = (rest) => EARNS_NOW.test(rest) || (/\d(?![\d.,]*\s*%)/.test(rest) && !/\b(?:total|ctc|bonus|stock|variable)\b/i.test(rest));

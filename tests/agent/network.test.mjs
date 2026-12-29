@@ -10,7 +10,7 @@ test.after(() => rmSync(root, { recursive: true, force: true }));
 const put = (name, text) => { mkdirSync(path.dirname(path.join(root, name)), { recursive: true }); writeFileSync(path.join(root, name), text); };
 const get = (name) => readFileSync(path.join(root, name), 'utf8');
 const { companyNamed, emptyCompany, loadCompanies } = await import('../../agent/companies.mjs');
-const { currentEmployers, firstNamed, forgetConnections, backToSent, idOf, keepAsk, knownAt, knownByJob, loadAsks, othersAt, saveConnections, whereTheyKnowSomeone } = await import('../../agent/network.mjs');
+const { currentEmployers, firstName, firstNamed, forgetConnections, backToSent, idOf, keepAsk, knownAt, knownByJob, loadAsks, othersAt, saveConnections, whereTheyKnowSomeone } = await import('../../agent/network.mjs');
 const { markSent, writeAsk } = await import('../../agent/ask.mjs');
 const { companyTokens, matchCompany } = await import('../../engine/linkedin-join.mjs');
 const company = (name) => companyNamed(loadCompanies([], root), name) ?? emptyCompany(name);
@@ -150,4 +150,8 @@ test('a name finds the first company that goes by it, under any of its names', (
   const list = [{ name: 'Tin Whistle', also: ['Penny Whistle'] }, { name: 'Alder Maps', also: ['Tin Whistle Group'] }, { name: 'Quillstack' }];
   const find = firstNamed(list, ({ name, also = [] }) => [name, ...also]);
   assert.deepEqual(['TIN WHISTLE Pvt. Ltd.', 'Penny Whistle', 'Alder Maps Inc.', 'Quillstack', 'Quill', ''].map((name) => find(name)?.name), ['Tin Whistle', 'Tin Whistle', 'Alder Maps', 'Quillstack', undefined, undefined]);
+});
+
+test('a title in front of a name is no first name', () => {
+  assert.deepEqual(['Mira Okafor', 'Noor', 'Mira Okafor, PhD', 'Noor, Talent Team', 'Ms Mira Okafor', 'Mr Okafor', 'Prof Mira Okafor', 'Dr. Okafor', 'M. Okafor', 'mira okafor'].map(firstName), ['Mira', 'Noor', 'Mira', 'Noor', null, null, null, null, null, null]);
 });

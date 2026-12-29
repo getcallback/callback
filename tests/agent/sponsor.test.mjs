@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { rightWords } from '../../web/src/lib/you/start.mjs';
-import { answerVisa, askAboutFiling, checkSponsor, letterWithPermit, ownPermit, permitPace, permitTold, permitWords, offerVisa, ukWords, usWords, visaAnswers, visaFor, visaNeeded, workRights, filesLate, permitDay, permitEnds, countryNamed, movedTo, placeFor, wantsPermit, wouldMove } from '../../agent/sponsor.mjs';
+import { answerVisa, askAboutFiling, checkSponsor, letterWithPermit, ownPermit, permitPace, permitTold, permitWords, offerVisa, ukWords, usWords, visaAnswers, visaFor, visaNeeded, workRights, filesLate, permitDay, permitEnds, countryNamed, countryTyped, movedTo, placeFor, wantsPermit, wouldMove } from '../../agent/sponsor.mjs';
 import { paperFor } from '../../agent/person.mjs';
 import { buildRegisterIndex, lookupSponsor, parseRegister } from '../../engine/sponsor-check.mjs';
 
@@ -248,6 +248,8 @@ test('an offer in the US says by when both have to sign, so that the petition is
 test('the country follows the place they live in only when that names one', () => {
   assert.deepEqual(['Berlin, Germany', 'Berlin (Deutschland)', 'Leeds, UK', 'Edinburgh, Scotland', 'Utrecht, the Netherlands', 'Boston, MA, USA'].map(countryNamed), ['Germany', 'Germany', 'United Kingdom', 'United Kingdom', 'Netherlands', 'United States']);
   for (const place of ['Berlin', 'London', 'Atlanta, GA', 'Atlanta, Georgia', 'Goa, IN', 'Remote', '']) assert.equal(countryNamed(place), null, place);
+  assert.deepEqual(['india', 'Deutschland', 'England', 'usa', 'Pune, India', 'Georgia', 'Scotland', 'Viet Nam', 'the Democratic Republic of the Congo'].map(countryTyped), ['India', 'Germany', 'United Kingdom', 'United States', 'India', 'Georgia', 'United Kingdom', 'Vietnam', 'Congo - Kinshasa'], 'as the only thing in a box');
+  assert.deepEqual(['Inida', 'Dubai', 'Earth'].filter(countryTyped), []);
 });
 
 test('what I had for the old country alone goes when they move', () => {

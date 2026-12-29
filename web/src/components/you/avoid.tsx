@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { companiesIn } from "@/lib/you/start.mjs";
 import { Fact, type Refused } from "./fact";
 import { send } from "./post";
 
@@ -8,7 +9,7 @@ import { send } from "./post";
 export function Avoid({ names }: { names: string[] }) {
   const [avoided, setAvoided] = useState(names);
   const save = async (value: string | string[]): Promise<Refused> => {
-    const wanted = [...new Set((value as string[]).map((name) => name.trim()).filter(Boolean))];
+    const wanted = companiesIn(value as string[]);
     for (const [company, on] of [...wanted.filter((name) => !avoided.includes(name)).map((name) => [name, true] as const), ...avoided.filter((name) => !wanted.includes(name)).map((name) => [name, false] as const)]) {
       const { error } = await send("/api/companies/avoid", { company, avoid: on });
       if (error) return { error };

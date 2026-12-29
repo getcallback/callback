@@ -114,7 +114,7 @@ const COUNTRY_ALIASES = [
   ['GB', 'uk'], ['GB', 'u.k.'], ['GB', 'great britain'], ['GB', 'england'],
   ['ES', 'espana'], ['ES', 'esp'],
   // The everyday English name, where CLDR has a long or a local one ("Türkiye", "Hong Kong SAR China").
-  ['TR', 'turkey'], ['CZ', 'czech republic'], ['CI', 'ivory coast'], ['AE', 'uae'], ['HK', 'hong kong'], ['MO', 'macau'], ['MO', 'macao'], ['PS', 'palestine'], ['MM', 'myanmar'], ['MM', 'burma'],
+  ['TR', 'turkey'], ['CZ', 'czech republic'], ['CI', 'ivory coast'], ['AE', 'uae'], ['HK', 'hong kong'], ['MO', 'macau'], ['MO', 'macao'], ['PS', 'palestine'], ['MM', 'myanmar'], ['MM', 'burma'], ['VN', 'viet nam'], ['SZ', 'swaziland'], ['CD', 'democratic republic of the congo'], ['CD', 'dr congo'], ['CD', 'drc'], ['CG', 'republic of the congo'], ['CG', 'congo republic'],
   // The country in the language of the board, without accents. Words that are also everyday words or US places are left out.
   ...Object.entries({
     DE: 'deutschland|allemagne|alemania|germania|duitsland|tyskland|niemcy|alemanha',

@@ -120,7 +120,7 @@ test("a month, a day or an event is an answer to when they can start, and takes 
 });
 
 test("a day that no calendar has is no day to start, however it is written", () => {
-  for (const said of ["31 February", "from 30 Feb", "31st of June", "February 31", "Feb. 30, 2027", "29 February 2027", "2027-02-31", "31/02/2027", "31.4.27", "I left, and can start on 31 April"]) assert.deepEqual([startWhen(said), noSuchDay(said).slice(0, 12)], [null, "There is no "], said);
+  for (const said of ["31 February", "from 30 Feb", "31st of June", "February 31", "Feb. 30, 2027", "29 February 2027", "2027-02-31", "31/02/2027", "31-02-2027", "31.4.27", "I left, and can start on 31 April"]) assert.deepEqual([startWhen(said), noSuchDay(said).slice(0, 12)], [null, "There is no "], said);
   assert.match(noSuchDay("from 31 february on"), /^There is no 31 February\./);
   for (const said of ["28 February", "29 February", "29 February 2028", "31 May", "June 2027", "12/31/2027", "31/12/2027", "2027-06-15", "in 60 days", "my notice ends in Feb, 30 days from now", "after Feb 30 days"]) assert.equal(noSuchDay(said), "", said);
 });
@@ -160,10 +160,23 @@ test("notice and years are read the way people write them", () => {
   assert.deepEqual(["5 months", "9 months", "18 months"].map(yearsOf), [0.42, 0.75, 1.5]);
 });
 
+test("two lengths beside each other are one notice, and of a range the longer end counts", () => {
+  assert.deepEqual(["1 month 15 days", "one month and two weeks", "2 weeks to 1 month", "a week or two", "2 months, 1 month if I buy it out", "30 days and 60 days"].map(noticeDays), [45, 44, 30, 14, 60, 30]);
+  assert.deepEqual(["three (3) months", "3 (three) months", "sixty (60) days"].map(noticeDays), [90, 90, 60], "said twice, as a contract does");
+  assert.deepEqual(startFields("1 month 15 days"), { notice_period_days: 45, start_from: "" });
+});
+
+test("no part of a word is read as a length of time", () => {
+  assert.deepEqual(["any time", "I am available now", "I am free immediately"].map(startWhen), [0, 0, 0]);
+  assert.deepEqual(["I am on notice", "flexible and open", "at the end of a project"].map(startWhen), [null, null, null], "asked again");
+});
+
 test("a number is days only when nothing beside it says otherwise", () => {
   const read = (all) => Object.fromEntries(all.map((said) => [said, startWhen(said)]));
   assert.deepEqual(read(["60", "30 notice", "90, negotiable to 30", "one calendar month", "3 full months", "2 mos", "3 mths", "6 wks", "30 working days"]), { 60: 60, "30 notice": 30, "90, negotiable to 30": 90, "one calendar month": 30, "3 full months": 90, "2 mos": 60, "3 mths": 90, "6 wks": 42, "30 working days": 42 });
   assert.deepEqual(read(["after Q2", "from the 15th", "week 20", "I have 2 offers", "3 terms"]), { "after Q2": "after Q2", "from the 15th": null, "week 20": null, "I have 2 offers": null, "3 terms": null }, "what is not clear is asked again");
+  assert.deepEqual(read(["15-01-2027", "15 01 2027", "last day 31-1-27", "Jan'27"]), { "15-01-2027": "15-01-2027", "15 01 2027": "15 01 2027", "last day 31-1-27": "last day 31-1-27", "Jan'27": "Jan'27" }, "a date is no number of days");
+  assert.deepEqual(read(["15/1", "15-1", "30-60", "60 - 90"]), { "15/1": null, "15-1": null, "30-60": null, "60 - 90": null }, "a day or a range: only they know");
 });
 
 test("days, weeks and months are read in the language they are written in", () => {

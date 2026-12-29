@@ -53,31 +53,44 @@ const stillThere = (/** @type {string} */ said) => partsOf(said).some((part) => 
 /** Do they say that they have no job to leave? @param {string} said */
 export const hasLeft = (said) => partsOf(said).some(saysLeft) && !stillThere(said);
 const AT_ONCE = /\b(?:now|immediate(?:ly)?|at once|(?:right|straight) away|any ?time|no notice)\b|^(?:none|nil|no)\b\W*$/i;
-const COUNT = "\\d+(?:[.,]\\d+)?|half an?|an?";
+// The word has to end there: "and" is not "an d", a day, and "I am" not "a m", a month.
+const COUNT = "\\d+(?:[.,]\\d+)?|(?:half )?an?(?![a-z])";
 /** "One calendar month", "30 working days". */
 const WHOLE = "(?:calendar|working|business|full|whole|clear|complete|consecutive)";
 const LENGTH = new RegExp(`\\b(?:(?:${COUNT})\\s*(?:-|–|to|or)\\s*)?(${COUNT})(\\s+and\\s+a\\s+half)?[\\s-]*(?:${WHOLE}[\\s-]+)?(d(?:ays?)?|w(?:(?:ee)?ks?)?|m(?:onths?|n?ths?|os?)?|y(?:ea)?r?s?)\\b`, "i");
-/** A number is days when nothing beside it says that it is something else: "60" and "90, negotiable", but not "after Q2", "the 15th" or "3 terms". */
-const ALONE = /(?<![-\d.\p{L}]|\b(?:week|month|day|quarter|phase)\s)\d+(?![\d\p{L}]|[.,]\d)(?!\s*(?!(?:notice|period|and|but|or|if|as|with|for|per|from|after|negotiable|maximum|max|minimum|at|in|once)\b)\p{L})/iu;
-/** Their notice in days, from their own words: the first length they name, and the longer end of a range. 0 when they can start at once or have no job to leave, null when they name none. @param {string} said */
+/** A number is days when nothing beside it says that it is something else: "60" and "90, negotiable", but not "after Q2", "the 15th", "3 terms", "15/1" or "30-60". */
+const ALONE = /(?<![-/’'\d.\p{L}]|\d[-–/\s]+|\b(?:week|month|day|quarter|phase)\s)\d+(?![\d\p{L}]|[.,]\d|[-–/\s]+\d)(?!\s*(?!(?:notice|period|and|but|or|if|as|with|for|per|from|after|negotiable|maximum|max|minimum|at|in|once)\b)\p{L})/iu;
+const inDays = (/** @type {string[]} */ [length, count, half, unit]) => {
+  const many = (/^half/i.test(count) ? 0.5 : /^an?$/i.test(count) ? 1 : Number(count.replace(",", "."))) + (half ? 0.5 : 0);
+  return many * (/working|business/i.test(length) ? 7 / 5 : 1) * DAYS[/** @type {keyof typeof DAYS} */ (unit[0].toLowerCase())]; // five working days are a week
+};
+/** Their notice in days, from their own words: the first length they name, with what is added to it ("1 month 15 days"), and the longer end of a range. 0 when they can start at once or have no job to leave, null when they name none. @param {string} said */
 export function noticeDays(said) {
   if (hasLeft(said)) return 0;
-  const words = inDigits(inEnglish(said)).replace(new RegExp(`${LENGTH.source}\\s+ago\\b`, "gi"), ""); // "2 weeks ago" is no notice
-  const [length = "", count, half, unit] = words.match(LENGTH) ?? [];
-  if (!unit && AT_ONCE.test(said)) return 0;
-  const many = /^half/i.test(count ?? "") ? 0.5 : /^an?$/i.test(count ?? "") ? 1 : Number((count ?? words.match(ALONE)?.[0])?.replace(",", "."));
-  const week = /working|business/i.test(length) ? 7 / 5 : 1; // five of them are a week
-  const days = Math.round((many + (half ? 0.5 : 0)) * week * DAYS[/** @type {keyof typeof DAYS} */ (unit?.[0].toLowerCase() ?? "d")]);
-  return days <= 365 ? days : null;
+  const words = inDigits(inEnglish(said)).replace(new RegExp(`${LENGTH.source}\\s+ago\\b`, "gi"), "") // "2 weeks ago" is no notice
+    .replace(/\b(\d+) ?\( ?\1 ?\)/g, "$1") // "three (3) months", as a contract says it
+    .replace(/\ban? (day|week|month) or 2\b/gi, "2 $1s");
+  const first = words.match(LENGTH);
+  if (!first && AT_ONCE.test(said)) return 0;
+  let days = first ? inDays(first) : Number(words.match(ALONE)?.[0] ?? NaN);
+  if (first) {
+    const rest = words.slice(/** @type {number} */ (first.index) + first[0].length);
+    const [gap, or] = /** @type {RegExpMatchArray} */ (rest.match(/^\s*(?:(-|–|to|or)|and|plus|[+&])?\s*/i));
+    const next = rest.slice(gap.length).match(LENGTH);
+    const more = next?.index === 0 ? inDays(next) : 0;
+    if (or) days = Math.max(days, more);
+    else if (more < days) days += more;
+  }
+  return days <= 365 ? Math.round(days) : null;
 }
 /** The length they call their notice: 30 in "30 days notice, and then my visa, so maybe 3 months". @param {string} said */
 export const namedNotice = (said) => partsOf(said).filter((part) => /\bnotice\b/i.test(part)).map(noticeDays).find((days) => days !== null) ?? null;
 const MONTH = "(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)";
-/** "June 2027", "15 June", "in May", "2027-06-15". */
-const A_DATE = new RegExp(`\\b\\d{4}-\\d{2}\\b|\\b\\d{1,2}[/.]\\d{1,2}[/.]\\d{2,4}\\b|\\b${MONTH}\\b[.,]?\\s*(?:\\d|$)|\\d(?:st|nd|rd|th)?\\s+(?:of\\s+)?${MONTH}\\b|\\b(?:in|by|from|until|till|after|early|mid|late|of)[\\s-]+${MONTH}\\b`, "i");
+/** "June 2027", "15 June", "in May", "2027-06-15", "15-06-2027". */
+const A_DATE = new RegExp(`\\b\\d{4}-\\d{2}\\b|\\b\\d{1,2}[-/.]\\d{1,2}[-/.]\\d{2,4}\\b|\\b${MONTH}\\b[.,]?\\s*(?:['’]?\\d|$)|\\d(?:st|nd|rd|th)?\\s+(?:of\\s+)?${MONTH}\\b|\\b(?:in|by|from|until|till|after|early|mid|late|of)[\\s-]+${MONTH}\\b`, "i");
 const NOT_A_LENGTH = "(?![\\s-]*(?:days?|weeks?|months?)\\b)";
 /** A day with its month, in each order people write it: "31st of June 2027", "Feb. 30", "2027-02-31", "31/02/2027". */
-const A_DAY = new RegExp(`(?<!\\d)(?<d>[0-3]?\\d)(?:st|nd|rd|th)?\\s+(?:of\\s+)?(?<m>${MONTH})\\b(?:[.,]?\\s+(?<y>\\d{4}))?|\\b(?<m2>${MONTH})\\b\\.?\\s+(?<d2>[0-3]?\\d)(?:st|nd|rd|th)?\\b${NOT_A_LENGTH}(?:,?\\s+(?<y2>\\d{4}))?|\\b(?<iso>\\d{4}-\\d\\d-\\d\\d)\\b|(?<![\\d/.])(?<one>\\d{1,2})[/.](?<two>\\d{1,2})[/.](?<y3>\\d{4}|\\d\\d)(?!\\d)`, "gi");
+const A_DAY = new RegExp(`(?<!\\d)(?<d>[0-3]?\\d)(?:st|nd|rd|th)?\\s+(?:of\\s+)?(?<m>${MONTH})\\b(?:[.,]?\\s+(?<y>\\d{4}))?|\\b(?<m2>${MONTH})\\b\\.?\\s+(?<d2>[0-3]?\\d)(?:st|nd|rd|th)?\\b${NOT_A_LENGTH}(?:,?\\s+(?<y2>\\d{4}))?|\\b(?<iso>\\d{4}-\\d\\d-\\d\\d)\\b|(?<![-\\d/.])(?<one>\\d{1,2})[-/.](?<two>\\d{1,2})[-/.](?<y3>\\d{4}|\\d\\d)(?!\\d)`, "gi");
 const MONTHS = "janfebmaraprmayjunjulaugsepoctnovdec";
 /** Without a year it can be a leap year. @param {string | number} day @param {string | number} month @param {string} [year] */
 const isReal = (day, month, year = "2028") => isDay(`${year.padStart(4, "20")}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`);

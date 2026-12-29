@@ -309,6 +309,11 @@ test("what they told me once answers the same question on a form, in the way tha
   assert.equal(ask("Are you willing and able to come into our Testville office three days a week?", YES_NO).value, "Yes");
   assert.deepEqual([ask("Can you work from our office 2 days a week?", YES_NO, limited).value, ask("Can you work from our office 3 days a week?", YES_NO, limited).note], ["Yes", "You told me at most 2 days a week in an office. They ask for 3."]);
   assert.match(ask("Can you work from our Farville office?", YES_NO).note, /cannot tell whether this one is there/);
+  // They changed the sentence by hand, and it is not a plain yes any more.
+  for (const words of ["Remote, or an office in Testville, no more than 2 days a week", "An office in Testville, hybrid", "Never an office in Testville"]) {
+    const { value, note } = ask("Can you work from our Testville office 5 days a week?", YES_NO, { profile: { compensation: { location_flexibility: words } } });
+    assert.deepEqual([value, note], ["", `You told me: “${words}”. I cannot tell if that is a yes to this.`]);
+  }
   assert.equal(ask("Can you work from our office, or do you need to be remote?", YES_NO).value, "");
   for (const more of ["6 days a week", "and sign a two year bond", "and start immediately", "on Saturdays", "for an interview", "without relocation help"]) assert.equal(ask(`Are you willing to work from our Testville office ${more}?`, YES_NO).value, "", more);
   assert.equal(ask("Are you able to work from our farville office?", YES_NO).value, "", "a city I do not know, in small letters");

@@ -194,8 +194,8 @@ export function firstWroteThere(root) {
   return days;
 }
 const longAgo = (since) => !since || plus(since, LONG_AGO) <= localToday();
-/** "Noor", or null when it does not read like a first name. */
-export const firstName = (name) => String(name ?? '').split(/[\s,]+/)[0].match(/^\p{Lu}[\p{L}'’-]+$/u)?.[0] ?? null;
+/** "Noor", or null when it does not read like a first name: "Hi Ms," is worse than "Hello,". */
+export const firstName = (name) => String(name ?? '').split(/[\s,]+/)[0].match(/^(?!(?:M[RrSsXx]|M[Rr][Ss]|Miss|D[Rr]|Prof|Professor|Shri|Smt|Herr|Frau)$)\p{Lu}[\p{L}'’-]+$/u)?.[0] ?? null;
 /** An older draft says only how they know each other. */
 export const stepOf = (draft) => draft.step ?? (draft.how ? 'ask' : 'view');
 

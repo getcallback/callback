@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { asChanged, currencyIn, holdsOffer, homeCurrency, isNewVersion, money, moneyAt, moneyIn, moneyOf, namesPay, partsOf, readPay, sayMoney, tidyPay } from "../../src/lib/money.mjs";
+import { asChanged, currencyIn, holdsOffer, homeCurrency, isNewVersion, money, moneyAt, moneyIn, moneyOf, namesPay, partsOf, readPay, sayMoney, tellsOtherPay, tidyPay } from "../../src/lib/money.mjs";
 
 const UNSURE = "not sure";
 const NONE = "no pay";
@@ -27,6 +27,10 @@ const WAYS = [
   ["India", "90 lakh to 1.1 cr", "INR 9000000 to 11000000"],
   ["India", "1 crore 20 lakh", "INR 12000000"],
   ["India", "₹3.5 lakh per month", "INR 4200000, said by the month"],
+  ["India", "₹3.5L/m", "INR 4200000, said by the month"],
+  ["India", "₹3.5 lakh p/m", "INR 4200000, said by the month"],
+  ["India", "₹3,50,000 per mth", "INR 4200000, said by the month"],
+  ["Germany", "5.500 € mtl. brutto", "EUR 66000, said by the month"],
   ["India", "3 LPM", "INR 3600000, said by the month"],
   ["India", "INR 1,50,000 to 2,00,000 a month", "INR 1800000 to 2400000, said by the month"],
   ["India", "₹45 LPA fixed + ₹10 LPA variable", "INR 4500000, fixed"],
@@ -39,6 +43,8 @@ const WAYS = [
   ["India", "between 30 and 37 lacs, for 4 to 6 years of experience", "INR 3000000 to 3700000"],
   ["India", "₹50,000 to ₹70,000, period not given", UNSURE],
   ["India", "₹2 lakh in hand per month", UNSURE],
+  ["India", "₹2 lakh per month post tax", UNSURE],
+  ["United States", "$9,000 a month after taxes", UNSURE],
   ["India", "₹45 LPA in Pune, ₹60 LPA in Bengaluru", UNSURE],
   // The euro
   ["Portugal", "€24,000 to €29,000 gross a year, in 14 payments", "EUR 24000 to 29000"],
@@ -208,4 +214,10 @@ test("a short answer about an offer is read with the offer it changes, and a who
   const isNew = (message) => isNewVersion(message, once);
   assert.deepEqual([isNew("The letter with the joining bonus of ₹5,00,000 comes tomorrow."), isNew("The joining bonus is now ₹6,00,000."), isNew(letter), isNew("We hold it until Friday."), isNewVersion("It is ₹5,00,000.", `We raise it from ₹3,00,000 to ₹5,00,000. ${letter}`)], [false, true, true, false, false], "a figure they repeat changes nothing");
   assert.equal(asChanged("The joining bonus is ₹5,00,000.", undefined), "The joining bonus is ₹5,00,000.");
+});
+
+test("the pay to ask for goes on forms in their words, so one that tells what they earn now is seen", () => {
+  const tells = (said) => tellsOtherPay(readPay(said, { home: "INR", own: true }).rest);
+  for (const said of ["current CTC 35 LPA, expected 50 LPA", "55 LPA, now at 42 LPA CTC", "I earn 35 and want 50 LPA CTC", "30% hike on 35 LPA", "30% hike on my CTC of 35 LPA", "35 LPA + 30%", "30% more than 35 LPA", "twice my 20 LPA", "50 LPA, was 35"]) assert.equal(tells(said), true, said);
+  for (const said of ["50 LPA", "45-50 lakhs fixed", "40 LPA + 10% variable", "40 LPA fixed + 5 LPA bonus", "50 LPA (40 fixed + 10 variable)", "50 LPA, 100% fixed", "45 LPA total CTC, 40 fixed", "at least 40 LPA", "I want to earn 50 LPA"]) assert.equal(tells(said), false, said);
 });

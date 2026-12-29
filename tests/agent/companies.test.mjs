@@ -54,6 +54,13 @@ test('avoiding a company keeps the rest of the list, happens once, and can be un
   assert.equal(avoidList(root), before);
 });
 
+test('a company with a name of two letters is avoided with its legal form too', async (t) => {
+  const root = scratch(t);
+  await avoidCompany('QZ', root);
+  const marked = await markAvoided(loadCompanies(['QZ Inc.', 'QZ LLP', 'QZ Labs'].map((company, id) => ({ id: String(id), company })), root), root);
+  assert.deepEqual(marked.map(({ name, avoid }) => [name, Boolean(avoid)]), [['QZ Inc.', true], ['QZ Labs', false]]);
+});
+
 test('the first company to avoid creates the list', async (t) => {
   const root = scratch(t);
   await avoidCompany('Acme', root, new Date(2026, 0, 5));

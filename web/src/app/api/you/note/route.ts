@@ -2,11 +2,11 @@ import { NextResponse } from "next/server";
 import { tooLong } from "@/lib/cv/upload.mjs";
 import { readJsonObject } from "@/lib/json-body";
 import { movedOn } from "@/lib/kept-words.mjs";
-import { readPay, sayMoney, tidyPay } from "@/lib/money.mjs";
+import { readPay, sayMoney, tellsOtherPay, tidyPay } from "@/lib/money.mjs";
 import { DETAILS, KEYS, LISTS, noSuchDay, startWhen, yearsOf } from "@/lib/you/notes.mjs";
 import { tooLoose } from "@/lib/you/search.mjs";
 import { followWish, listBusy, payCurrency, readUser, saveDetail, saveNote, savePicked } from "@/lib/you/server";
-import { tidyLink } from "@/lib/you/start.mjs";
+import { isEmail, tidyLink } from "@/lib/you/start.mjs";
 import type { DetailKey, NoteKey, Notes, SearchWas } from "@/lib/you/types";
 
 export const runtime = "nodejs";
@@ -22,7 +22,7 @@ const isLink = (value: string) => /^\S+\.\S+$/.test(value) && URL.canParse(/^htt
 /** What is wrong with a contact detail, or null. A phone and the links may be left out. */
 function wrongDetail(key: DetailKey, value: string): string | null {
   if (key === "name" || key === "location") return value ? null : "Write something first.";
-  if (key === "email") return /^\S+@\S+\.\S+$/.test(value) ? null : "That email address does not look right.";
+  if (key === "email") return isEmail(value) ? null : "That email address does not look right.";
   if (!value) return null;
   if (key === "phone") return /^\+?[\d\s().-]+$/.test(value) && value.replace(/\D/g, "").length >= 7 ? null : "That phone number does not look right.";
   return isLink(value) ? null : "That does not look like a web address.";
@@ -35,7 +35,7 @@ function wrongPay(key: "goal" | "floor" | "happy", value: string, now: Notes): s
   if (!said) return `Write it as a number, such as ${payCurrency() === "INR" ? "₹40 lakh" : sayMoney(80_000, payCurrency() ?? "USD")} a year.`;
   if (!said.low) return "I cannot tell what that comes to in a year before tax. Write the pay before tax with its currency, and add “a month” if it is for a month.";
   // This goes on forms as it stands, so a second amount, such as what they earn now, would go with it.
-  if (key !== "happy" && /\d(?![\d.,]*\s*%)/.test(said.rest) && !/\b(?:total|ctc|bonus|stock|variable)\b/i.test(said.rest)) return "Write one amount. I put it on forms in your words, so leave out what you earn now.";
+  if (key !== "happy" && tellsOtherPay(said.rest)) return "Write one amount. I put it on forms in your words, so leave out what you earn now.";
   const [ask, least] = [key === "goal" ? value : now.goal, key === "floor" ? value : now.floor];
   const [most, lowest] = [read(ask), read(least)];
   if (key === "happy" || !most?.low || !lowest?.low || most.currency !== lowest.currency || most.high >= lowest.low) return null;

@@ -35,9 +35,11 @@ const daysIn = (text) => { const [, low, high] = text.match(HOW_OFTEN) ?? []; re
 export function officeAnswer({ label }, profile, { place = "", company = "" } = {}) {
   if (!OFFICE.test(label) || !CAN_THEY.test(label)) return null;
   const where = words(profile?.compensation?.location_flexibility);
-  const [, offices, limit] = where.match(/\ban office in (.+?)(?:, at most (\d) days? a week in the office)?\.?$/i) ?? [];
-  if (!offices) return { note: /^remote\b/i.test(where) ? "You told me you want to work remotely." : "You have not told me which office suits you." };
+  if (!/\ban office in /i.test(where)) return { note: /^remote\b/i.test(where) ? "You told me you want to work remotely." : "You have not told me which office suits you." };
+  // Only the sentence I write myself is a plain yes. They can change it by hand: "no more than 2 days a week", "never an office in Pune".
+  const [, offices = "", limit] = where.match(/^(?:remote\b.*?,? or )?an office in (.+?)(?:, at most (\d) days? a week in the office)?\.?$/i) ?? [];
   const cities = offices.split(/ or |, /);
+  if (!cities.every((city) => /^(?:anywhere in )?(?:the )?\p{Lu}[^\d.]*$/u.test(city))) return { note: `You told me: “${where}”. I cannot tell if that is a yes to this.` };
   const more = othersIn(label, OFFICE_WORDS, [company, words(profile?.location?.country), ...cities]);
   if (more.some((word) => !/^\p{Lu}/u.test(word)) || (more.length && cities.some((one) => namesPlace(label, one)))) return null;
   const city = cities.find((one) => namesPlace(label, one)) ?? (namesAnother(label, company) ? undefined : cities.find((one) => namesPlace(place, one)));
