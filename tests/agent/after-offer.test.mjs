@@ -88,6 +88,12 @@ test('two offers at once: what I sent, who waits, and the no to the second one',
   assert.deepEqual([row(top(sent), 'Brindle').title, row(top(sent), 'Brindle').why], ['Brindle wants your answer tomorrow.', 'You wrote on Tue 5 Jan. They want to hear by tomorrow, 8 January, so ask today if you need longer.']);
   const time = row(top({ 1: [...sent[1], ['2027-01-07', 'Asking for more time']] }), 'Brindle');
   assert.deepEqual([time.title, time.why], ['You are waiting for Brindle.', 'You asked for more time today. They want to hear by tomorrow, 8 January.'], 'it is asked already');
+  const asked = { 1: [['2027-01-07', 'Asking for more time']] };
+  const turn = (sent) => { const { waits, yours } = list(sent).find(({ company }) => company === 'Brindle'); return [waits.on, yours]; };
+  assert.deepEqual(turn(asked), ['them', false]);
+  saveKit('1', { replies: [{ at: '2027-01-07T04:31:00Z', logged: 1, kept: '2027-01-07T04:31:00Z', kind: 'other', answer_by: '2027-01-20' }] }, root);
+  assert.deepEqual([turn(asked), turn({ 1: [...asked[1], ['2027-01-07', 'Asking for more time']] }), turn({ 1: [...asked[1], ['2027-01-07', 'Your reply to the offer']] })], [['you', true], ['them', false], ['them', false]], 'they gave more time, so it is my turn again, until I write again');
+  saveKit('1', { replies: [] }, root);
   on('2027-01-08');
   assert.deepEqual([top(sent).next.title, /make sure today that they have your yes or no/.test(top(sent).next.why)], ['Brindle wants your answer today.', true]);
   on('2027-01-11');
@@ -182,6 +188,21 @@ test('the last day in the old job reads as such, and its papers stay one press a
   assert.match(top().next.why, /still missing/);
   for (const id of paperIds('old')) saveSettle('1', { done: { id, on: true } }, root);
   assert.doesNotMatch(top().next.why, /missing/, 'and not when they have them all');
+});
+
+test('the signing falls through: nobody is told to say goodbye any more, and a company that asks them back is no company they are done with', () => {
+  person({ days: 30 });
+  on('2027-01-07');
+  saveKit('2', { company: 'Paperlantern', title: 'AI Engineer', interview_on: '2027-01-12', interview: { on: '2027-01-12', at: '15:00', with: [], notes: [] }, out_since: '2027-01-05', messages: [{ purpose: 'withdraw', at: '2027-01-05T10:00:00Z', body: 'x' }, { purpose: 'reply', at: '2027-01-04T10:00:00Z', body: 'x' }] }, root);
+  const says = (brindle, sent) => { tracker([1, 'Brindle', brindle], [2, 'Paperlantern', 'Interview']); const { next, draft, yours } = list(sent).find(({ company }) => company === 'Paperlantern'); return [next, draft, yours]; };
+  const goodbye = ['Tell them you are no longer applying', '2027-01-05T10:00:00Z', true];
+  assert.deepEqual(says('Hired'), goodbye);
+  for (const status of ['Offer', 'Discarded']) assert.deepEqual(says(status), ['Reply to them', '2027-01-04T10:00:00Z', true], status);
+  assert.deepEqual(says('Offer', { 2: [['2027-01-05', 'Withdrawing your application']] }), ['Practise for the interview', null, true], 'it went out, and they asked them back');
+  saveSettle('1', { looking: true }, root);
+  assert.equal(says('Hired')[0], 'Reply to them', 'the same when they look again');
+  saveSettle('1', { looking: false }, root);
+  assert.deepEqual(says('Hired'), goodbye, 'and it is there again once they sign');
 });
 
 test('laid off: the new job keeps its place while another offer waits for a no', () => {

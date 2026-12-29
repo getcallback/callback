@@ -184,8 +184,10 @@ function pointOutClashes(list, calls) {
   const over = ({ starts, minutes }) => Date.parse(starts) + (minutes ?? 60) * 60_000;
   // Of the times a company offers, the ones that are taken already.
   for (const { n, times } of list) for (const time of times ?? []) time.taken = calls.find((call) => call.n !== n && Date.parse(call.starts) < over(time) && Date.parse(time.starts) < over(call))?.company ?? null;
+  /** One company asks for the same hour about two of its jobs: that is one call. Two employers without a name are not one company. */
+  const oneCall = (a, b) => normalizeCompany(a.company) && normalizeCompany(a.company) === normalizeCompany(b.company) && Date.parse(a.starts) === Date.parse(b.starts);
   for (const mine of calls) {
-    const other = calls.find((call) => call !== mine && Date.parse(call.starts) < over(mine) && Date.parse(mine.starts) < over(call));
+    const other = calls.find((call) => call !== mine && !oneCall(call, mine) && Date.parse(call.starts) < over(mine) && Date.parse(mine.starts) < over(call));
     if (!other) continue;
     const { n, company } = other;
     const asked = mine.asks ? { draft: ', so your reply asks for another time.', sent: '. You asked for another time.' }[mine.asks]
@@ -221,7 +223,9 @@ export function loadApplications(root = getCallbackRoot(), { followUps = new Map
   return pointOutClashes(oneAtATime(rows.map((row) => {
     const report = reportOf(row);
     const n = report ? String(Number.parseInt(report, 10)) : null;
-    const kit = report ? seeKit(report, root) : null;
+    const seen = report ? seeKit(report, root) : null;
+    // A goodbye is for somebody who signed. When that is off, or they look again, this company counts as it did before.
+    const kit = seen && !signed && (seen.out_since || seen.messages?.some(({ purpose }) => purpose === 'withdraw')) ? { ...seen, out_since: undefined, messages: seen.messages?.filter(({ purpose }) => purpose !== 'withdraw') } : seen;
     const url = extractCellUrl(row.url) || kit?.url || '';
     const score = parseScore(row.score) || null; // "N/A" is no score, and never a bad one
     const wrong = kit?.cv?.untrue?.length > 0; // it is not ready until a CV without that line is saved

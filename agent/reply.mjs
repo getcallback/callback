@@ -12,7 +12,7 @@ import { getCallbackRoot } from '../engine/path-resolver.mjs';
 import { buildCalendar } from '../engine/plan-ics.mjs';
 import { classifyReply, matchCandidates } from '../engine/reply-matcher.mjs';
 import { loadTrackerRows } from '../engine/company-history.mjs';
-import { applicationsNow, isBooked } from './applications.mjs';
+import { applicationsNow, beforeTalk, isBooked } from './applications.mjs';
 import { askClaude } from './claude.mjs';
 import { onThisClock, placeOf, zoneOf } from './clocks.mjs';
 import { sameCompany, whoHires } from './companies.mjs';
@@ -23,7 +23,7 @@ import { loadKit, neverAnswered, readText, saveKit } from './kits.mjs';
 import { filledIn, TIME_GAP, writeMessage } from './message.mjs';
 import { presentJobs } from './network.mjs';
 import { comeBack } from './no-answer.mjs';
-import { reasonsFor } from './outcome.mjs';
+import { forgetWhy, reasonsFor } from './outcome.mjs';
 import { houseRules, hidePrivatePay, profileSections, readProfile } from './person.mjs';
 import { list, shape } from './schema.mjs';
 import { postSigns } from './signs.mjs';
@@ -32,7 +32,7 @@ import { setStatus } from './status.mjs';
 import { addTest, dropTest } from './test-task.mjs';
 import { countriesOf, dayWords, invitations, standsAt, workingDayAfter } from './timeline.mjs';
 import { addWork } from './work.mjs';
-import { addressIn } from '../web/src/lib/applications.mjs';
+import { addressIn, theirNo } from '../web/src/lib/applications.mjs';
 import { MAX_CV_SOURCE_CHARS, TOO_LONG } from '../web/src/lib/cv/upload.mjs';
 import { holdsOffer, inDigits } from '../web/src/lib/money.mjs';
 import { isDay } from '../web/src/lib/you/start.mjs';
@@ -172,6 +172,8 @@ const offeredTimes = ({ times = [], zone = null } = {}, today) => times.map((tim
 
 /** Put the time they picked where the answer leaves room for it. */
 const withTime = (message, picked) => (picked && message.purpose === 'reply' ? { ...message, body: message.body.replaceAll(TIME_GAP, picked) } : message);
+/** An answer beside what they chose while I wrote it, with `choice` the interview as they left it: the time they picked goes in. Null when it says that no time works and one may, or the other way round. */
+export const asChosen = (message, choice) => (Boolean(choice?.none) === Boolean(message.none) ? withTime(message, choice?.picked) : null);
 
 const LAST_TRY = 2; // askClaude asks three times
 /** Costs that a real employer writes about too, so on these Claude has the last word. */
@@ -270,7 +272,7 @@ export async function answerReply(n, kit, step, { text: received, call = false, 
   const asRead = (now) => now?.replies?.find((entry) => entry.at === reply.at)?.interview;
   const message = await writeMessage({ job: { ...kit, ...without(kit, instead), clash, against: reply.against, wants: reply.asks, choice: asRead(loadKit(n)) }, post: loadPost(kit.job_id) ?? '', answers: kit.answers, purpose: 'reply', channel: 'Email', received: reply.text, ask });
   // They may have picked a time while I wrote. When none works for them, the answer that says so is on its way.
-  saveKit(n, (now) => (asRead(now)?.none && !message.none ? {} : { messages: [{ ...withTime(message, asRead(now)?.picked), logged: sent.length }, ...(now.messages ?? [])] }));
+  saveKit(n, (now) => { const fits = asChosen(message, asRead(now)); return fits ? { messages: [{ ...fits, logged: sent.length }, ...(now.messages ?? [])] } : {}; });
 }
 
 const rowOf = (n, root) => loadTrackerRows(root).rows.find((entry) => Number(entry.report?.match(/\[(\d+)\]/)?.[1]) === Number(n));
@@ -284,8 +286,13 @@ function carriedOver(before, now) {
   return { ...now, ...(now.on === before.on && !now.at && { at: before.at, starts: before.starts, zone: before.zone, there: before.there }), minutes: now.minutes ?? before.minutes, link: now.link ?? before.link, round: now.round ?? before.round, round_name: now.round_name ?? before.round_name, with: now.with.length ? now.with.map((name) => before.with.find((full) => full.startsWith(`${name} `)) ?? name) : before.with, notes: now.notes.length ? now.notes : before.notes };
 }
 
-/** The talk they had, once the next one takes its place: its day, its kind and who was there stay known. */
-const heldBefore = ({ interview_on: on, interview }) => ({ met: { on, ...(interview?.on === on ? { round: interview.round, round_name: interview.round_name, with: interview.with } : { round: null, round_name: null, with: [] }) } });
+/** The talk they had, once the next one takes its place: its day, its kind and who was there stay known. One that a no took away was none. */
+function heldBefore(kit) {
+  const { interview_on: on, interview } = kit;
+  const no = theirNo(kit);
+  if (no && beforeTalk(kit, no.at)) return {};
+  return { met: { on, ...(interview?.on === on ? { round: interview.round, round_name: interview.round_name, with: interview.with } : { round: null, round_name: null, with: [] }) } };
+}
 
 /** Save what a message set: the interview, the test and the day to write again. `none`: none of the times they offer works. `start`: the first day at work it names is theirs from now on. `hear_by`: the day by which they hear from the company, when only the person knew it. The status is saved apart, through the tracker's own route. */
 export async function keepReply(n, at, { date = null, time = null, none = false, start = false, hear_by: promised = null } = {}, root = getCallbackRoot()) {
@@ -399,7 +406,7 @@ export function setInterview(n, { date, time = null }, root = getCallbackRoot())
   const kit = loadKit(n, root);
   const next = kit?.interview_on && !isBooked(kit) && date > kit.interview_on && date >= localToday();
   const before = next ? null : kit?.interview;
-  const saved = saveKit(n, { ...(next && heldBefore(kit)), interview_on: date, interview: date ? { minutes: null, link: null, round: null, round_name: null, with: [], notes: [], ...before, ...momentOf({ date, time }) } : null }, root);
+  const saved = saveKit(n, { ...(next && heldBefore(kit)), interview_on: date, interview: date ? { minutes: null, link: null, round: null, round_name: null, with: [], notes: [], ...before, ...momentOf({ date, time }), told_at: new Date().toISOString() } : null }, root);
   planIt(n, root);
   return saved;
 }
@@ -416,6 +423,7 @@ async function saveNo(n, at, status, root = getCallbackRoot()) {
   } catch (err) {
     return console.error('A clear no', n, err);
   }
+  forgetWhy(rowOf(n, root)?.num, root);
   keptAs(n, at, { kept: new Date().toISOString(), by_itself: true }, root);
 }
 

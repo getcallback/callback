@@ -109,7 +109,9 @@ export function OfferPart({ application, kit, work, pay: mine, named, backing, s
   const figures = application.offer.figures;
   const { month, total, currency, sure, unsure, leaving, missing } = figures;
   const answer = application.answer_by;
-  const later = kit.messages?.find((message) => message.purpose === "more_time");
+  const asked = kit.messages?.find((message) => message.purpose === "more_time");
+  // Once they name a day after it, that note is answered, and a new one can ask again.
+  const later = asked && kit.replies?.some((reply) => reply.kept && !reply.scam && reply.answer_by && reply.at > asked.at) ? undefined : asked;
   const draft = unsent(kit, application);
   /** My reply to what they wrote after the offer. The first one asks for what that message settled, so it does not come back. */
   const newer = draft && draft !== later ? draft : null;

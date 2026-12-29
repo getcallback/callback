@@ -37,6 +37,12 @@ Thank you.
 ${name}`.trim());
 }
 
+/** The no it ended with. A no from before they invited the person after all ended nothing, and took no later talk away. @param {Partial<Kit> | null} [kit] */
+export const theirNo = (kit) => {
+  const word = kit?.replies?.find(({ kept, scam, kind }) => kept && !scam && /^(?:rejection|interview|test|offer)$/.test(kind));
+  return word?.kind === "rejection" && !(kit?.interview?.told_at && kit.interview.told_at > word.at) ? word : null;
+};
+
 /** After a no in one of the last two of `STAGES` in agent/outcome.mjs they know each other, so a thank-you is worth a minute. @param {string} status @param {string} stage */
 export const endedLate = (status, stage) => status === "Rejected" && /^The (?:later rounds|last round)$/.test(stage);
 
@@ -279,7 +285,7 @@ export function rowOf(entry, today, work = null) {
   if (entry.signed_with && !yours) return say(null, null);
   if (after) return say(next);
   const since = waits?.since ?? null;
-  if (test && !wrote && !test.later && next !== "Thank them") return say(test.hours_left < 0 ? "Past its deadline" : test.due ? `Due ${test.due}` : since);
+  if (test && !wrote && !test.later && next !== "Thank them") return say(test.hours_left < 0 ? "Past its deadline" : test.due && test.hours_left !== null ? `Due ${test.due}` : since);
   // Their day runs also while the company has the word.
   if (stage === "offer") return say(waits?.on === "them" && !yours ? by && by >= today && !signed(entry) ? `They want to hear by ${answerWords(entry, new Date(`${today}T12:00`))}` : waits.since : by && !signed(entry) ? by >= today ? `Answer by ${answerWords(entry, new Date(`${today}T12:00`))}` : `They wanted to hear by ${midSentence(dayWords(by, new Date(`${today}T12:00`)))}` : waits?.since ?? null);
   if (wrote) return say(since);

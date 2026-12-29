@@ -85,6 +85,14 @@ test('they offer three times, one press picks one, and it stands in the answer i
   fresh();
   await keepReply(n, '2027-01-02T09:00:00Z', { none: true }, root);
   assert.deepEqual([loadKit(n, root).interview_on, loadKit(n, root).replies[0].interview.none, loadKit(n, root).messages.length], [null, true, 1], 'the answer that said yes is gone');
+
+  // They press Undo while the answer that turns the times down is still being written, and pick one after all.
+  const writes = (body, meanwhile) => doWork({ kind: 'message', subject: n, input: { purpose: 'reply', channel: 'Email', received: said, ask: async () => { await meanwhile?.(); return { subject: null, body }; } } }, () => {});
+  const back = () => undoReply(n, '2027-01-02T09:00:00Z', root);
+  await writes('Hello Imran,\n\nThose times do not work for me. Could we do [your times]?\n\nTara', back);
+  assert.deepEqual(loadKit(n, root).messages.map(({ body }) => /do not work/.test(body)), [false, false], 'it does not land on top of the one that says yes');
+  await writes('Hello Imran,\n\n[the time you pick] works for me.\n\nTara', () => keepReply(n, '2027-01-02T09:00:00Z', { date: '2027-01-07', time: '22:00' }, root));
+  assert.match(loadKit(n, root).messages[0].body, /Thursday 7 January at 16:30 London time works for me/, 'and the time they pick meanwhile goes in');
   saveKit(n, { replies, messages, interview_on, interview }, root);
 });
 
@@ -269,6 +277,12 @@ test('two calls at the same hour are said on both, and your reply asks for anoth
   assert.deepEqual(now().map(({ clash }) => clash.say), ['Kestrel Maps is at 11 am the same day, so your reply asks for another time.', 'Saltmarsh is at 11:30 am the same day. Your reply to Saltmarsh asks for another time.']);
   saveKit(a.n, { replies: [{ at: `${day}T00:02:00Z`, kept: null, kind: 'interview', interview: call('12:00') }] }, root);
   assert.deepEqual(now().map(({ clash }) => clash), [null, null], 'one right after the other is fine');
+  const tracker = path.join(root, 'data', 'applications.md');
+  const rows = readFileSync(tracker, 'utf8');
+  writeFileSync(tracker, rows.replace('Kestrel Maps', 'Saltmarsh'));
+  const clashes = (at) => { saveKit(a.n, { replies: [{ at: `${day}T00:03:00Z`, kept: null, kind: 'interview', interview: call(at) }] }, root); return loadApplications(root).filter(({ clash }) => clash).length; };
+  assert.deepEqual([clashes('11:00'), clashes('11:30')], [0, 2], 'the same hour at the same company is one call about both jobs');
+  writeFileSync(tracker, rows);
   saveKit(b.n, { interview_on: null, interview: null }, root);
   await setStatus(b.row, 'Applied');
 });
@@ -551,7 +565,9 @@ test('a clear no is saved as it is pasted, Undo asks again, and a no with anythi
     await answerReply(n, loadKit(n, root), () => {}, { text, ...more }, async ({ schema }) => (schema.properties.kind ? no : { subject: 'x', body: 'Hello,\n\nYes, gladly.\n\nTara' }));
     return [now().status, now().wrote];
   };
+  saveKit(n, { outcome: { reason: 'A skill I lack', stage: 'No call yet', said: null, at: '2026-12-01T10:00:00Z' } }, root); // from a no before they were invited after all
   assert.deepEqual(await paste('We went with somebody else this time. Good luck with your search.'), ['Rejected', false]);
+  assert.equal(loadKit(n, root).outcome, undefined, 'the old reason is not the reason of this no');
   assert.match(readFileSync(path.join(root, 'data', 'status-log.tsv'), 'utf8').trim().split('\n').at(-1), /\tApplied\tRejected\t/, 'through the engine, with its log');
   const [{ at, kept, by_itself }] = loadKit(n, root).replies;
   assert.deepEqual([Boolean(kept), by_itself], [true, true]);

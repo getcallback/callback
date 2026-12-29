@@ -12,6 +12,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'fs';
 import { join } from 'path';
 import { tmpdir } from 'os';
 import { pass, fail, ROOT } from './helpers.mjs';
+import { statusLogAppliedDates } from '../engine/followup-cadence.mjs';
 import { localToday } from '../engine/lib/local-today.mjs';
 
 console.log('\nfollowup-cadence.mjs — apply date from status-log.tsv');
@@ -91,4 +92,13 @@ function entryAfterApplying(notes, appliedOn) {
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+}
+
+{
+  const line = (date, from, to) => `1\t${date}\t${from}\t${to}\tweb\t\n`;
+  const day = (...lines) => statusLogAppliedDates(lines.join('')).get(1);
+  const sent = line('2026-02-03', 'Evaluated', 'Applied');
+  eq('a wrong status put right keeps the day it was sent', day(sent, line('2026-02-11', 'Applied', 'Interview'), line('2026-02-11', 'Interview', 'Applied')), '2026-02-03');
+  eq('sent on a later day after all counts from that day', day(sent, line('2026-02-05', 'Applied', 'Evaluated'), line('2026-02-09', 'Evaluated', 'Applied')), '2026-02-09');
+  eq('with no other day known, the day it was put back still counts', day(line('2026-02-11', 'Interview', 'Applied')), '2026-02-11');
 }

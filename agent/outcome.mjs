@@ -3,10 +3,11 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseStatusLogStages } from '../engine/funnel-stages.mjs';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
+import { theirNo } from '../web/src/lib/applications.mjs';
 import { beforeTalk, isBooked, loadApplications } from './applications.mjs';
 import { whoHires } from './companies.mjs';
 import { run } from './evaluate.mjs';
-import { allKits, loadKit, NO_ANSWER, readText } from './kits.mjs';
+import { allKits, loadKit, NO_ANSWER, readText, saveKit } from './kits.mjs';
 
 const SCRIPT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'engine/outcome.mjs');
 export const STAGES = ['No call yet', 'The first call', 'Their test', 'The later rounds', 'The last round'];
@@ -17,11 +18,17 @@ const REASONS = {
 };
 /** `offered`: they made an offer, so nobody can say that they never answered. */
 export const reasonsFor = (status, offered = false) => Object.keys(REASONS[status] ?? {}).filter((reason) => !(offered && reason === NO_ANSWER));
-/** Why it ended, as they said it. Once they told this company that they took another job, or stay in theirs, I know it, and nobody asks them. */
+/** Why it ended, as they said it, for as long as it has ended. Once they told this company that they took another job, or stay in theirs, I know it, and nobody asks them. */
 export function whyEnded(kit, status) {
+  if (!(status in REASONS)) return undefined;
   const [last] = kit?.messages ?? [];
   const at = kit?.out_since ?? (last?.purpose === 'withdraw' ? last.at : null);
   return kit?.outcome ?? (at && status === 'Discarded' ? { stage: null, reason: kit.messages?.some(({ stays }) => stays) ? 'I stayed in my job' : 'I took another job', said: null, at } : undefined);
+}
+/** The reason belongs to one ending. After that one was taken back, or before another one, it is the reason for nothing. `row`: its number in the tracker. */
+export function forgetWhy(row, root = getCallbackRoot()) {
+  const n = loadApplications(root).find((entry) => entry.row === String(row))?.n;
+  if (n && loadKit(n, root)?.outcome) saveKit(n, { outcome: undefined }, root);
 }
 
 /** What the status of a row in the tracker was before now. */
@@ -29,8 +36,7 @@ export const statusesBefore = (row, root = getCallbackRoot()) => parseStatusLogS
 
 /** How far it got, as far as I can tell. A call counts once it has been: not while it is ahead, and not when their no came before it. `before`: what its status was, which they may have set without telling me a day. */
 export function stageReached(kit, sessions = [], before = []) {
-  const last = (is) => kit?.replies?.find((reply) => reply.kept && is(reply));
-  const [no, task] = [last(({ kind }) => kind === 'rejection'), last(({ test }) => test)];
+  const [no, task] = [theirNo(kit), kit?.replies?.find((reply) => reply.kept && reply.test)];
   const real = sessions.filter((session) => session.kind === 'real' && Number(session.job?.n) === Number(kit?.n));
   const held = Boolean(kit?.interview_on) && !isBooked(kit) && !(no && beforeTalk(kit, no.at));
   const talked = Boolean(no?.ended?.talked) || (!kit?.interview_on && before.some((status) => /^(interview|offer)$/i.test(status)));

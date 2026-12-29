@@ -10,7 +10,7 @@ import { loadKit, NO_ANSWER, readText, seeKit } from './kits.mjs';
 import { STAGES, stageReached } from './outcome.mjs';
 import { mayHaveLeft } from './person.mjs';
 import { daysFrom } from './timeline.mjs';
-import { unnamed } from '../web/src/lib/applications.mjs';
+import { theirNo, unnamed } from '../web/src/lib/applications.mjs';
 import { statusName } from '../web/src/lib/statuses.mjs';
 import { longDate } from '../web/src/lib/you/start.mjs';
 
@@ -87,9 +87,9 @@ export function sentList(applications, root) {
   const sent = applications.filter(({ status, keeps }) => !keeps && !/^(evaluated|skip)$/i.test(status)).map((a) => ({ ...a, day: days.get(a.row) }));
   const known = sent.filter(({ day }) => day).sort((a, b) => a.day.localeCompare(b.day));
   const talks = ({ n }) => {
-    const { met, replies = [], ...kit } = loadKit(n, root) ?? {};
-    const no = replies.find(({ kind, kept }) => kind === 'rejection' && kept);
-    return [met?.on, kit.interview_on && !(no && beforeTalk(kit, no.at)) && kit.interview_on].filter(Boolean).map(longDate).join(', ');
+    const kit = loadKit(n, root) ?? {};
+    const no = theirNo(kit);
+    return [kit.met?.on, kit.interview_on && !(no && beforeTalk(kit, no.at)) && kit.interview_on].filter(Boolean).map(longDate).join(', ');
   };
   const rows = known.map((a) => [longDate(a.day), unnamed(a.company), a.title, a.url, talks(a), a.no_answer ? 'No answer' : statusName(a.status)]);
   return { count: known.length, undated: sent.filter((a) => !known.includes(a) && !/^discarded$/i.test(a.status)).length, text: [['Applied on', 'Company', 'Job', 'Address', 'Interview', 'Where it stands'], ...rows].map((row) => row.map(cell).join('\t')).join('\n') };

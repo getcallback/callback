@@ -137,7 +137,10 @@ export function whoWaits({ status, entry, kit, applied, owes, wrote, been, test,
     const theirs = kit?.offer && !(kit.offer.at <= about?.at) ? kit.offer : about;
     const on = kit?.interview_on;
     const talk = on > today || (on === today && Date.parse(kit.interview?.starts) > Date.now()) ? `You talk to them ${when(on)}` : null;
-    if (!theirs || !sentSince(sent, theirs).some(({ notes }) => notes !== TEST_REPLY)) return you([by ? `They ${by < today ? 'wanted' : 'want'} your answer by ${day(by)}` : word && theyWrote(word), talk].filter(Boolean).join('. ') || null);
+    // They have answered a note for more time once they name a day after it, and then it is the user's turn again.
+    const named = kit?.replies?.find((reply) => reply.kept && !reply.scam && reply.answer_by);
+    const settles = (note) => note.notes !== TEST_REPLY && (note.notes !== MORE_TIME || !named || sentSince(sent, named).includes(note));
+    if (!theirs || !sentSince(sent, theirs).some(settles)) return you([by ? `They ${by < today ? 'wanted' : 'want'} your answer by ${day(by)}` : word && theyWrote(word), talk].filter(Boolean).join('. ') || null);
   }
   if (owes) return you(word && theyWrote(asked ?? word));
   const task = test && kit?.replies?.find((reply) => reply.kept && !reply.scam && reply.test);

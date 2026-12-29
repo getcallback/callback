@@ -66,6 +66,7 @@ test('a thank-you after a no is offered only when it came late, and is never som
 test('one they closed because they took another job is not asked about', () => {
   assert.equal(whyEnded({ out_since: '2027-01-02' }, 'Discarded').reason, 'I took another job');
   assert.equal(whyEnded({ out_since: '2027-01-02', outcome: { reason: 'They never answered' } }, 'Discarded').reason, 'They never answered', 'their own words come first');
+  assert.equal(whyEnded({ outcome: { reason: 'I turned the offer down' } }, 'Hired'), undefined, 'they came back with a better one, and it is over no longer');
   assert.deepEqual([whyEnded({}, 'Discarded'), whyEnded({ out_since: '2027-01-02' }, 'Rejected'), whyEnded(null, 'Discarded')], [undefined, undefined, undefined]);
 });
 

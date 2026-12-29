@@ -68,6 +68,21 @@ test('undo of a move into Applied removes the seeded pin, so re-applying seeds a
   } finally { s.cleanup(); }
 });
 
+test('a row put back to Evaluated by hand loses the seeded pin too, and one that moves on keeps it', () => {
+  const s = sandbox();
+  try {
+    assert.equal(s.run(['--row', '7', 'Applied', '--on', '2026-02-03']).status, 0);
+    assert.match(s.pins(7)[0], /^- next #7 2026-02-10 /);
+    assert.equal(s.run(['--row', '7', 'Interview']).status, 0);
+    assert.equal(s.pins(7).length, 1);
+    assert.equal(s.run(['--row', '7', 'Applied', '--on', '2026-02-03']).status, 0);
+    assert.equal(s.run(['--row', '7', 'Evaluated']).status, 0);
+    assert.deepEqual(s.pins(7), []);
+    assert.equal(s.run(['--row', '7', 'Applied', '--on', '2026-02-09']).status, 0);
+    assert.match(s.pins(7)[0], /^- next #7 2026-02-16 /);
+  } finally { s.cleanup(); }
+});
+
 test('undo keeps logged follow-ups and every pin the seeder did not write for that move', () => {
   const s = sandbox({
     status: 'Applied',
