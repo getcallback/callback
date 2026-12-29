@@ -155,6 +155,15 @@ test("the place of a job with brackets of its own is changed as it stands on the
   assert.equal(putIn(cv, path, 12, 12, runsOf(" Nord")).experience[0].location, "Halle, Saale Nord");
 });
 
+test("Bold goes on and off in a bullet for words that came from a line which keeps its bold beside them", () => {
+  const strong = format(CV, [{ path: "candidate.location", start: 0, end: 4 }], { bold: true });
+  const moved = moveWords(strong, { path: "candidate.location", start: 0, end: 4 }, "projects.0.bullets.1", 0).cv;
+  const part = { path: "projects.0.bullets.1", start: 0, end: 4 };
+  const off = format(moved, [part], { bold: true });
+  assert.deepEqual([has(moved, part, { bold: true }), has(off, part, { bold: true }), off.projects[0].bullets[1]], [true, false, "Pune Used by 2 teams"]);
+  assert.equal(format(off, [part], { bold: true }).projects[0].bullets[1], "**Pune** Used by 2 teams");
+});
+
 test("a design is only what can be set, and can be read", () => {
   assert.deepEqual(cleanDesign({ size: 99, margin: 1, lines: "x", bullet: "dash", top: "left", rule: "}body{", color: "#ffff00", ink: "#1e3a5f", font: "Comic Sans" }), { size: 12, margin: 5, bullet: "dash", ink: "#1e3a5f" });
   assert.deepEqual([cleanDesign({ top: "left" }), cleanDesign(null), readable("#ffffff"), readable("#008080"), readable("red")], [undefined, undefined, false, true, false]);

@@ -114,15 +114,15 @@ export function format(cv, parts, format) {
   const change = (run, { path, heavy }) => {
     if (format.clear) return { ...run, bold: false, em: false, look: null };
     if ("href" in format) return { ...run, href: format.href || null };
-    if (format.bold && !heavy && !PLAIN.test(path)) return { ...run, bold: on };
     const look = { ...run.look };
     const put = (key, value) => { if (value) look[key] = value; else delete look[key]; };
-    if (format.bold) put("w", heavy ? !on && 400 : on && 700);
+    const inWords = !heavy && !PLAIN.test(path); // its bold stands in the words
+    if (format.bold) put("w", !inWords && (heavy ? !on && 400 : on && 700));
     if (format.italic) put("i", on && 1);
     if (format.underline) put("u", on && 1);
     if ("color" in format) put("c", format.color);
     if (format.scale) { const size = Math.round(Math.min(2, Math.max(0.7, (look.s ?? 1) * format.scale)) * 100) / 100; put("s", Math.abs(size - 1) > 0.03 && size); }
-    return { ...run, em: format.italic ? false : run.em, look: Object.keys(look).length ? look : null };
+    return { ...run, bold: format.bold && inWords ? on : run.bold, em: format.italic ? false : run.em, look: Object.keys(look).length ? look : null };
   };
   return parts.filter(({ path }) => !("href" in format) || linkable(path)).reduce((next, part) => {
     const [before, rest] = cut(runsAt(next, part.path), part.start);
