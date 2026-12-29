@@ -7,7 +7,8 @@ import { writeAnswers } from '../../agent/application.mjs';
 import { writeAsk } from '../../agent/ask.mjs';
 import { emptyCompany } from '../../agent/companies.mjs';
 import { evaluateJob } from '../../agent/evaluate.mjs';
-import { asksTerms, choiceWithoutProof, claimsWithoutProof, givesAway, leansOn, letterHtml, shortCompany } from '../../agent/letter.mjs';
+import { asksTerms, choiceWithoutProof, claimsWithoutProof, givesAway, leansOn, letterHtml, letterPdf, shortCompany } from '../../agent/letter.mjs';
+import { saveKit } from '../../agent/kits.mjs';
 import { writeMessage } from '../../agent/message.mjs';
 import { loadAsks, saveConnections } from '../../agent/network.mjs';
 import { writePitch } from '../../agent/pitch.mjs';
@@ -19,6 +20,17 @@ test('the letter page greets, signs and never lets text become markup', () => {
   assert.match(html, /ada@example\.test &nbsp;\|&nbsp; linkedin\/ada</);
   assert.doesNotMatch(html, /\{\{/);
   assert.deepEqual([html.includes('width: 210mm'), letterHtml({ company: 'A', letter: 'B' }, {}, 'letter').includes('width: 8.5in')], [true, true]);
+});
+
+test('a long letter fits on its page in smaller type, and one that cannot says so in words', async (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), 'cb-long-'));
+  const was = process.env.CALLBACK_ROOT;
+  process.env.CALLBACK_ROOT = root;
+  t.after(() => { if (was === undefined) delete process.env.CALLBACK_ROOT; else process.env.CALLBACK_ROOT = was; rmSync(root, { recursive: true, force: true }); });
+  const part = 'I moved the timetable of nine schools to one page that every teacher can read on a phone, and the calls about it went from forty a week to three. ';
+  const print = (parts) => { saveKit('1', { company: 'Pine Lab', letter: Array(parts).fill(part.repeat(2)).join('\n\n') }, root); return letterPdf('1', root); };
+  assert.match(await print(8), /1-pine-lab-letter\.pdf$/, 'over 400 words');
+  await assert.rejects(print(30), { tooLong: true, message: /too long for one page\. Take a part out/ });
 });
 
 test('a letter greets a company by the name people use', () => {

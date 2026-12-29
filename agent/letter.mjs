@@ -24,18 +24,18 @@ import { spacedPhone } from '../web/src/lib/you/start.mjs';
 
 const CODE_ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const TEMPLATE = path.join(CODE_ROOT, 'templates', 'one-page', 'cv-template.one-page.html');
-const LETTER_STYLE = 'body{font-size:11pt;line-height:1.5}.page{padding:.5in .55in}.contact{margin:.08in 0 .5in;font-size:9pt}p{margin-bottom:.16in}.page h1{font-size:20pt;font-weight:800;line-height:1}';
+const LETTER_STYLE = 'body{line-height:1.5}.page{padding:.5in .55in}.contact{margin:.08in 0 .5in;font-size:9pt}p{margin-bottom:.16in}.page h1{font-size:20pt;font-weight:800;line-height:1}';
 
 const escape = (text) => String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
 /** The name people use: "Acme Labs Private Limited" is Acme Labs. */
 export const shortCompany = (name) => String(name).replace(/(?:[,\s]+(?:private|pvt|pte|pty|limited|ltd|inc|incorporated|llc|llp|plc|gmbh|corp|corporation)\b\.?)+$/i, '');
 
-export function letterHtml({ company, title, letter, letter_to: to }, { full_name: name, email, phone, linkedin } = {}, paper = 'a4') {
+export function letterHtml({ company, title, letter, letter_to: to }, { full_name: name, email, phone, linkedin } = {}, paper = 'a4', size = 11) {
   const style = readFileSync(TEMPLATE, 'utf8').match(/<style>([\s\S]*?)<\/style>/)[1].replace('{{PAGE_WIDTH}}', PAGE_WIDTHS[paper]);
   const contact = [email, phone && spacedPhone(String(phone)), linkedin && shownUrl(linkedin)].filter(Boolean).map(escape).join(' &nbsp;|&nbsp; ');
   const body = [title && `Application for ${title}`, `Hi ${to ?? `${shortCompany(company)} team`},`, ...letter.trim().split(/\n{2,}/), `Kind regards,\n${name ?? ''}`].filter(Boolean).map((part) => `<p>${escape(part).replace(/\n/g, '<br>')}</p>`).join('\n');
-  return `<!DOCTYPE html>\n<html lang="en"><head><meta charset="UTF-8"><title>${escape(name)}, letter to ${escape(company)}</title><style>${style}${LETTER_STYLE}</style></head>\n<body><div class="page"><h1>${escape(name)}</h1><div class="contact">${contact}</div>\n${body}\n</div></body></html>\n`;
+  return `<!DOCTYPE html>\n<html lang="en"><head><meta charset="UTF-8"><title>${escape(name)}, letter to ${escape(company)}</title><style>${style}${LETTER_STYLE}body{font-size:${size}pt}</style></head>\n<body><div class="page"><h1>${escape(name)}</h1><div class="contact">${contact}</div>\n${body}\n</div></body></html>\n`;
 }
 
 /** Whether a question asks for their own terms. What they type there is the answer itself, and their history cannot confirm it. */
@@ -149,14 +149,21 @@ export function leansOn({ letter, company, research }) {
   return found.filter((fact, i) => found.findIndex(({ source }) => source === fact.source) === i).slice(0, 3).map(({ fact, source }) => ({ fact, source }));
 }
 
-/** Make the PDF from the letter as it stands now. @returns {Promise<string | null>} its path, or null without a letter */
+/** Make the PDF from the letter as it stands now, on one page. A long one gets the type of a CV before it is refused. @returns {Promise<string | null>} its path, or null without a letter */
 export async function letterPdf(n, root = getCallbackRoot()) {
   const kit = loadKit(n, root);
   if (!kit?.letter) return null;
   const base = path.join(root, 'output', `${n}-${kebab(kit.company)}-letter`);
   mkdirSync(path.dirname(base), { recursive: true });
   const [profile, paper] = [readProfile(), paperFor(kit.evaluation?.where)];
-  writeFileSync(`${base}.html`, letterHtml(kit, profile.candidate, paper));
-  await run(process.execPath, [path.join(CODE_ROOT, 'engine/generate-pdf.mjs'), `${base}.html`, `${base}.pdf`, `--format=${paper}`, '--kind=cover', `--report=${n}`, '--max-pages=1', '--strict-pages', '--skip-fact-check'], { cwd: root, maxBuffer: 8e6 });
-  return `${base}.pdf`;
+  for (const size of [11, 10, 9.2]) {
+    writeFileSync(`${base}.html`, letterHtml(kit, profile.candidate, paper, size));
+    try {
+      await run(process.execPath, [path.join(CODE_ROOT, 'engine/generate-pdf.mjs'), `${base}.html`, `${base}.pdf`, `--format=${paper}`, '--kind=cover', `--report=${n}`, '--max-pages=1', '--strict-pages', '--skip-fact-check'], { cwd: root, maxBuffer: 8e6 });
+      return `${base}.pdf`;
+    } catch (err) {
+      if (!/pages; the allowed maximum/.test(err.stderr)) throw err;
+    }
+  }
+  throw Object.assign(new Error('This letter is too long for one page. Take a part out, then open it again.'), { tooLong: true });
 }
