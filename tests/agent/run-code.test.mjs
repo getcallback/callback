@@ -78,6 +78,12 @@ test('money as a Decimal is the same as 0.3', async () => {
   assert.deepEqual(oks(await runCases({ language: 'Python', code: 'from decimal import Decimal', cases })), [true, false]);
 });
 
+test('an object of their own class is held against the one of the solution by what is in it', async () => {
+  const code = (last) => `class Node:\n    def __init__(self, value, next=None):\n        self.value, self.next = value, next\ndef chain():\n    return Node(1, Node(${last}))`;
+  const ask = async (last) => (await runCases({ language: 'Python', code: code(last), solution: code(2), cases: [{ run: 'chain()' }] }))[0].ok;
+  assert.deepEqual([await ask(2), await ask(3)], [true, false]);
+});
+
 test('input() says that nobody types here', async () => {
   const [asks] = await runCases({ language: 'Python', code: 'def f():\n    return int(input())', cases: [{ run: 'f()', expect: '1' }] });
   assert.deepEqual([asks.error, asks.line], ['EOFError: EOF when reading a line', 2]);

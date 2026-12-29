@@ -31,6 +31,8 @@ def same(a, b):
         return len(a) == len(b) and all(map(same, a, b))
     if isinstance(a, dict) and isinstance(b, dict):
         return a.keys() == b.keys() and all(same(a[key], b[key]) for key in a)
+    if type(a) is not type(b) and type(a).__name__ == type(b).__name__ and hasattr(a, '__dict__'):  # a class of theirs, and the solution's own of that name
+        return same(vars(a), vars(b))
     return a == b
 
 
