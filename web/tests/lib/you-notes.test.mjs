@@ -71,6 +71,20 @@ test("changing the rules keeps untouched lines and the words around them, and te
   assert.match(files.brief, /- Night shifts\n- \*\*Their hard rules now, in place of older ones here:\*\* Never a night shift; No crypto\./);
 });
 
+test("limits they wrote by hand count and stay whole, over two lines and in any kind of list", () => {
+  const mine = (list) => `# Me\n\n## Dealbreakers (hard no)\n\nMine.\n\n${list}\n\n## Your Location Policy\n\n- Pune\n`;
+  const long = "- No bond, and no\n  notice above 60 days\n- No crypto";
+  assert.deepEqual(readNotes(profile, mine(long)).rules, ["No bond, and no notice above 60 days", "No crypto"]);
+  const save = (list, rules) => changeNote({ profile, notes: mine(list), brief }, "rules", rules).files;
+  assert.equal(save(long, ["No bond, and no notice above 60 days", "No crypto", "No night shift"]).notes, mine(`${long}\n- No night shift`), "the second line stays with its limit");
+  assert.equal(save(long, ["No crypto"]).notes, mine("- No crypto"), "and goes with it");
+  for (const [one, two] of [["*", "*"], ["+", "+"], ["1.", "2."]]) {
+    const list = `${one} No bond\n${two} No crypto\n${one} **Walk-away:** 30 LPA fixed`;
+    assert.deepEqual(readNotes(profile, mine(list)).rules, ["No bond", "No crypto"], "the lowest pay is private in any list");
+    assert.match(save(list, ["No bond", "No crypto", "No night shift"]).brief, /in place of older ones here:\*\* No bond; No crypto; No night shift\./);
+  }
+});
+
 test("with every limit taken away, the brief says that there are none now", () => {
   const { files } = changeNote({ profile, notes, brief }, "rules", []);
   assert.deepEqual(readNotes(files.profile, files.notes).rules, []);

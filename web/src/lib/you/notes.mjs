@@ -15,7 +15,8 @@ const PLACES = "Your Location Policy";
 const PAY = "Your Comp Targets";
 const HAPPY = /^- [^"]*?\baccept:?\**\s+(.+?)\.?(?:\*\*|\.\s|$)/i;
 // The lowest pay has its own private line on the page, so it is not shown again among the rules.
-const FLOOR_RULE = /^- \**walk-?away/i;
+const POINT = /^(?:[-*+]|\d+[.)]) +/;
+const FLOOR_RULE = new RegExp(`${POINT.source}\\**walk-?away`, "i");
 
 const FIELDS = {
   roles: ["target_roles", "primary"],
@@ -158,7 +159,13 @@ function sectionAt(lines, heading) {
 }
 
 const plain = (words) => words.replace(/\*\*|`/g, "").trim();
-const rule = (line) => plain(line.slice(2)).replace(/\s*data\/blacklist\.md holds the names\./, "");
+const rule = (point) => plain(point.replace(POINT, "").replace(/\s*\n\s*(?:[-*+] +)?/g, " ")).replace(/\s*data\/blacklist\.md holds the names\./, "");
+/** The points of a list, however they wrote it, each with the lines below that belong to it. */
+const pointsOf = (lines, at) => lines.slice(at?.start ?? 0, at?.end ?? 0).reduce((points, line, i, all) => {
+  if (POINT.test(line)) points.push(line);
+  else if (points.length && /^\s+\S/.test(line) && all[i - 1].trim()) points.push(`${points.pop()}\n${line}`);
+  return points;
+}, /** @type {string[]} */ ([]));
 const bulletsOf = (lines, at) => (at ? lines.slice(at.start, at.end).filter((line) => line.startsWith("- ")) : []);
 
 /** @param {string} profileText @param {string} notes the text of modes/_profile.md */
@@ -171,7 +178,7 @@ export function readNotes(profileText, notes) {
     roles: (at("roles") ?? []).map(String), places: String(at("places") ?? ""), goal: String(at("goal") ?? ""), floor: String(at("floor") ?? ""),
     happy: happy ? plain(happy) : "", strengths: (at("strengths") ?? []).map(String), years: at("years") ?? null, doctorate: doc.candidate?.doctoral_years ?? null, pages: Number(at("pages")) >= 2 ? 2 : 1, notice: doc.cover_letter?.start_from ? String(doc.cover_letter.start_from) : [null, undefined, ""].includes(at("notice")) ? "" : at("notice") === 0 ? (doc.location?.needs_visa_in?.length ? "No notice to serve" : "Now") : `${at("notice")} days after you sign`,
     ...Object.fromEntries(DETAILS.map((key) => [key, String(at(key) ?? "")])),
-    rules: bulletsOf(lines, sectionAt(lines, RULES)).filter((line) => !FLOOR_RULE.test(line)).map(rule),
+    rules: pointsOf(lines, sectionAt(lines, RULES)).filter((line) => !FLOOR_RULE.test(line)).map(rule),
   };
 }
 
@@ -196,10 +203,12 @@ function setRules(notes, rules) {
   const lines = notes.split("\n");
   const at = sectionAt(lines, RULES);
   if (!at) return `${notes.trimEnd()}\n\n## ${RULES}\n\n${rules.map((words) => `- ${words}`).join("\n")}\n`;
-  const written = new Map(bulletsOf(lines, at).map((line) => [rule(line), line]));
-  const first = lines.findIndex((line, i) => i > at.start && i < at.end && line.startsWith("- "));
-  const kept = lines.slice(at.start, at.end).filter((line) => !line.startsWith("- "));
-  const block = [...rules.map((words) => written.get(words) ?? `- ${words}`), ...bulletsOf(lines, at).filter((line) => FLOOR_RULE.test(line))];
+  const points = pointsOf(lines, at);
+  const written = new Map(points.map((point) => [rule(point), point]));
+  const first = lines.findIndex((line, i) => i > at.start && i < at.end && POINT.test(line));
+  const theirs = points.flatMap((point) => point.split("\n"));
+  const kept = lines.slice(at.start, at.end).filter((line) => line !== theirs[0] || !theirs.shift());
+  const block = [...rules.map((words) => written.get(words) ?? `- ${words}`), ...points.filter((point) => FLOOR_RULE.test(point))];
   const before = first < 0 ? kept.length : first - at.start;
   while (kept.length > before && !kept.at(-1).trim()) kept.pop();
   return [...lines.slice(0, at.start), ...kept.slice(0, before), ...(first < 0 ? [""] : []), ...block, ...kept.slice(before), "", ...lines.slice(at.end)].join("\n");
