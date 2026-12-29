@@ -93,7 +93,11 @@ test('two offers at once: what I sent, who waits, and the no to the second one',
   assert.deepEqual(turn(asked), ['them', false]);
   saveKit('1', { replies: [{ at: '2027-01-07T04:31:00Z', logged: 1, kept: '2027-01-07T04:31:00Z', kind: 'other', answer_by: '2027-01-20' }] }, root);
   assert.deepEqual([turn(asked), turn({ 1: [...asked[1], ['2027-01-07', 'Asking for more time']] }), turn({ 1: [...asked[1], ['2027-01-07', 'Your reply to the offer']] })], [['you', true], ['them', false], ['them', false]], 'they gave more time, so it is my turn again, until I write again');
-  saveKit('1', { replies: [] }, root);
+  const note = { at: '2027-01-07T04:00:00Z', purpose: 'more_time', channel: 'Email', subject: '', body: 'Could I answer by 20 January?', logged: 0 };
+  const draftNow = (messages, replies) => { saveKit('1', { messages, replies }, root); return list({}).find(({ company }) => company === 'Brindle').draft; };
+  const day = { at: '2027-01-07T04:31:00Z', logged: 0, kept: '2027-01-07T04:31:00Z', kind: 'other', answer_by: '2027-01-20' };
+  assert.deepEqual([draftNow([note], []), draftNow([note], [day]), draftNow([{ ...note, at: '2027-01-07T05:00:00Z' }], [day])], [note.at, null, '2027-01-07T05:00:00Z'], 'a note that asks for a day they gave already is not the reply to send now');
+  saveKit('1', { messages: [], replies: [] }, root);
   on('2027-01-08');
   assert.deepEqual([top(sent).next.title, /make sure today that they have your yes or no/.test(top(sent).next.why)], ['Brindle wants your answer today.', true]);
   on('2027-01-11');
