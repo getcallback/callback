@@ -10,7 +10,7 @@ import { addAfter, addBullet, addTo, afterSave, byFacts, cutAcross, factsIn, for
 import { historyOf, inBold, namedIn, offPage, putBack, putOnPage, standing } from "../../src/lib/cv-page/left-out.mjs";
 import { orderOf, paperHtml, paperText, runsOf, toHtml, toMarkdown } from "../../src/lib/cv-page/paper.mjs";
 import { between, elsewhere, shownUrl, siteText } from "../../src/lib/cv-page/one-row.mjs";
-import { dressed, runsFrom } from "../../src/lib/cv-page/pasted.mjs";
+import { copiedHtml, dressed, runsFrom } from "../../src/lib/cv-page/pasted.mjs";
 import { inWords, missingOn } from "../../src/lib/cv-page/problems.mjs";
 import { factPutRight, rightAt, saidBefore } from "../../src/lib/cv-page/your-word.mjs";
 import { firstCv } from "../../../agent/grow.mjs";
@@ -258,6 +258,12 @@ test("the bold, italics and links of a page elsewhere are read, and nothing else
   assert.equal(read(`<style>p{color:red}</style><p class=MsoNormal><b><span style='font-family:"Arial"'>Led</span></b> <i>two</i><br> teams<o:p></o:p><script>window.ran = 1</script></p>`), "Led bold, two italic, teams", "Word");
   assert.equal(read('<a href="https://example.com/a?b=1&amp;c=2" onclick="x()"><strong>R&amp;D</strong></a> <a href="javascript:x()">there</a><img src="https://example.com/x.png" onerror="x()"> and'), "R&D bold https://example.com/a?b=1&c=2, there, and", "a web page");
   assert.equal(read("<b>One <i>two</b> three</i> 3 < 4 &#99999999;"), "One bold, two bold italic, three, 3, 4 &#99999999;", "a page that is not well made");
+});
+
+test("what they copy is bold, italic and underlined elsewhere too, also where its look stands beside the words", () => {
+  const strong = format(CV, [{ path: "candidate.location", start: 0, end: 4 }], { bold: true });
+  assert.equal(copiedHtml(runsAt(format(strong, [{ path: "candidate.location", start: 0, end: 4 }], { underline: true }), "candidate.location")), "<u><b>Pune</b></u>, India");
+  assert.equal(copiedHtml(runsOf('<a href="https://example.com/a?b=1&amp;c"><em>R&amp;D</em></a> <strong>now</strong>')), '<a href="https://example.com/a?b=1&amp;c"><i>R&amp;D</i></a> <b>now</b>');
 });
 
 test("whole lines pasted before a line do not run into it", () => {

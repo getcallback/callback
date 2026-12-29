@@ -9,9 +9,9 @@ import { say } from "@/lib/keep-focus";
 import { VARIABLES, styleOf, tighter } from "@/lib/cv-page/design.mjs";
 import { addAfter, addBullet, addTo, cutAcross, format, getAt, has, isBullet, joinWithPrevious, lineNear, linkable, moveItem, moveTogether, moveWords, nthOf, pastedLines, placeOf, putIn, putLines, removeItem, removeTogether, runsAt, setRuns, splitBullet, textAt, together } from "@/lib/cv-page/edits.mjs";
 import { offPage, putBack, type Off } from "@/lib/cv-page/left-out.mjs";
-import { SHEETS, cut, lineHtml, onPage, orderOf, paperHtml, plain, runsOf, toHtml, usualName } from "@/lib/cv-page/paper.mjs";
+import { SHEETS, cut, lineHtml, onPage, orderOf, paperHtml, plain, runsOf, usualName } from "@/lib/cv-page/paper.mjs";
 import { between, onOneRow, paint, shortPlace, spread } from "@/lib/cv-page/one-row.mjs";
-import { dressed, runsFrom } from "@/lib/cv-page/pasted.mjs";
+import { copiedHtml, dressed, runsFrom } from "@/lib/cv-page/pasted.mjs";
 import type { Cv, CvFile, Format, Row, Run, Together } from "@/lib/cv-page/types";
 import { useRouter } from "@/lib/use-router";
 import { caretIn, length, lineOf, pickedIn, select, selectAcross, spotAt, textLines, type Part } from "./caret";
@@ -648,7 +648,7 @@ export function Paper({ cv, main, pages, by, css, larger, smaller, pick, checks,
     if (!parts.length || !event.clipboardData) return;
     event.preventDefault();
     const runs = parts.map(({ path, start, end }) => cut(cut(runsAt(now(), path), start)[1], end - start)[0]);
-    const [plainText, html] = [runs.map((line) => line.map(({ text }) => text).join("")), runs.map((line) => line.map(({ text, bold, em, href }) => { const words = [bold && "b", em && "i"].filter(Boolean).reduce((inner, tag) => `<${tag}>${inner}</${tag}>`, toHtml(text)); return href ? `<a href="${toHtml(href)}">${words}</a>` : words; }).join(""))];
+    const [plainText, html] = [runs.map((line) => line.map(({ text }) => text).join("")), runs.map(copiedHtml)];
     const all = parts.length > 1;
     const whole = all && parts.at(-1)!.end === length(lineAt(parts.at(-1)!.path)!) ? "\n" : ""; // as Word and a web page end a list
     event.clipboardData.setData("text/plain", plainText.map((text, n) => (all && isBullet(parts[n].path) ? `- ${text}` : text)).join("\n") + whole);
