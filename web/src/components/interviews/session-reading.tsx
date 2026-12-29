@@ -46,7 +46,7 @@ export function SessionReading({ session, day = null, roundName, act, error, gon
   const over = practice && session.debrief?.move_on === "yes";
   // The evening before, one more round does harm, so nothing green asks for it, and no next round is named.
   const rest = practice && session.ended && new Date(session.ended).toLocaleDateString("en-CA") === today() ? restWords(day, true) : null;
-  const again = async () => setProblem(await startPractice(router, { ...(practice ? { round: session.round, short: session.short, spot: session.spot } : { after: session.id }), n: job?.n ?? null, track: session.track }));
+  const again = async () => setProblem(await startPractice(router, { ...(practice ? { round: session.round, story: session.story ?? undefined, short: session.short, spot: session.spot } : { after: session.id }), n: job?.n ?? null, track: session.track }));
 
   return (
     <Level value={inList ? "h3" : "h2"}><article className={inList ? "flex h-full min-h-0 flex-col" : undefined}>

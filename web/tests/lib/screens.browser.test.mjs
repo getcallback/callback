@@ -86,7 +86,7 @@ test("every screen works in light, in dark and on a phone", { skip: liveServerSk
   const { id: practice } = startPractice({ round: "dsa", track: "backend" }, root);
   const checks = { language: "Python", solution: "def double(n): return n * 2", cases: [{ what: "The example", run: "double(4)", expect: "8", shown: true }] };
   await change(practice, () => ({ language: "Python", wants_next: false, turns: [freshTurn({ question: "Give me twice the number.", shown: "double(4) -> 8", tests: "Nothing", follow_up: false, checks })] }), root);
-  const { id: finished } = startPractice({ round: "manager", track: "backend" }, root);
+  const { id: finished } = startPractice({ round: "manager", track: "backend", story: "The night the queue filled" }, root);
   await change(finished, () => ({ ended: new Date().toISOString(), wants_next: false, turns: [], debrief: { move_on: "close", headline: "Say the number first.", ready: ["You explain it well."], not_ready: [], work_on: [{ kind: "told_badly", what: "The result comes last", how: "Start with it.", better: "Wrong answers fell from 14% to 3%." }], stories: [], new_story: null } }), root);
   const screens = [
     "/", "/jobs", "/companies", "/applications", "/interviews", "/you", "/you/work", "/you/cv", "/settings", "/start", "/activity",
@@ -244,6 +244,16 @@ test("every screen works in light, in dark and on a phone", { skip: liveServerSk
     await page.waitForURL(`**/interviews/${practice}`);
     assert.deepEqual(saved, ["/api/interviews"]);
     await page.unrouteAll({ behavior: "wait" });
+    await page.close();
+  });
+
+  await t.test("practising a story again is about the same story", async () => {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    const asked = page.waitForRequest((request) => request.method() === "POST" && request.url().endsWith("/api/interviews"));
+    await page.route("**/api/interviews", (route) => (route.request().method() === "POST" ? route.fulfill({ json: { id: practice } }) : route.continue()));
+    await page.goto(new URL(`/interviews/${finished}`, url).href);
+    await page.getByRole("button", { name: "Practise again" }).click();
+    assert.equal((await asked).postDataJSON().story, "The night the queue filled");
     await page.close();
   });
 
