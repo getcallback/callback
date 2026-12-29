@@ -45,6 +45,12 @@ test('nothing that Claude reads too is said to stay with them alone', () => {
   assert.doesNotMatch(read('web/src/components/you/network.tsx'), /only on this computer/i);
 });
 
+test('Settings names what is left after Callback is removed, as setup does', () => {
+  assert.match(read('setup.mjs'), /A copy of your files is still in[^]+Claude Code stays/);
+  const leave = read('web/src/components/settings/settings-screen.tsx').split('title="Leave Callback"')[1];
+  assert.ok(!leave.includes('delete everything') && /A copy that you saved with the button above stays, and so does Claude Code\./.test(leave));
+});
+
 test('on a phone, which has no Terminal, the button passes the page on', async () => {
   const press = async (navigator) => {
     const button = { dataset: {}, textContent: 'Copy this page’s link', addEventListener(_, run) { this.click = run; } };
