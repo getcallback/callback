@@ -135,11 +135,20 @@ test("a list of mappings is replaced whole, nested keys included", () => {
   assert.equal(edit(source, { target_roles: { primary: [] } }), "target_roles:\n  primary: []\n  other: e\n");
 });
 
+test("a value that goes on over more lines is replaced whole, and the comments around it stay", () => {
+  const around = (value) => `# mine\nsearch:\n  where: ${value}\n    # about the next one\n  other: 1 # keep\n`;
+  // Under > or | the line with a # is a part of the text, and goes with it.
+  for (const value of [">\n    Remote, or\n\n    # two days in Pune", "|- # their words\n    Remote", "Remote, or\n    two days in Pune", '"Remote, or\n    two days in Pune"']) {
+    const out = edit(around(value), { search: { where: "Remote" } });
+    assert.equal(out?.replace(" # their words", ""), around('"Remote"').replace(/^ {4}# about.*\n/m, /^[>|]/.test(value) ? "" : "$&"), value);
+  }
+  assert.equal(edit(around("[Pune, # home\n    Goa]"), { search: { where: ["Remote"] } }), around('["Remote"] # home'));
+});
+
 test("shapes the line edit does not place return null, so the route falls back to yaml.dump", () => {
   for (const [shape, source, patch] of [
     ["flow section", "candidate: { full_name: A }\n", { candidate: { full_name: "B" } }],
     ["scalar section", "follow_ups: off\n", { follow_ups: { enabled: true } }],
-    ["block scalar value", "candidate:\n  full_name: |\n    A\n", { candidate: { full_name: "B" } }],
     ["mapping value", "candidate:\n  location:\n    city: A\n", { candidate: { location: "B" } }],
     ["document end marker", "candidate:\n  full_name: A\n...\n", { follow_ups: { enabled: true } }],
   ]) {
