@@ -160,6 +160,11 @@ test("notice and years are read the way people write them", () => {
   assert.deepEqual(["5 months", "9 months", "18 months"].map(yearsOf), [0.42, 0.75, 1.5]);
 });
 
+test("two lengths beside each other are one notice, and of a range the longer end counts", () => {
+  assert.deepEqual(["1 month 15 days", "one month and two weeks", "2 weeks to 1 month", "a week or two", "2 months, 1 month if I buy it out", "30 days and 60 days"].map(noticeDays), [45, 44, 30, 14, 60, 30]);
+  assert.deepEqual(startFields("1 month 15 days"), { notice_period_days: 45, start_from: "" });
+});
+
 test("no part of a word is read as a length of time", () => {
   assert.deepEqual(["any time", "I am available now", "I am free immediately"].map(startWhen), [0, 0, 0]);
   assert.deepEqual(["I am on notice", "flexible and open", "at the end of a project"].map(startWhen), [null, null, null], "asked again");

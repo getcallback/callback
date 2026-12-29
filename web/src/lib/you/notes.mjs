@@ -60,16 +60,27 @@ const WHOLE = "(?:calendar|working|business|full|whole|clear|complete|consecutiv
 const LENGTH = new RegExp(`\\b(?:(?:${COUNT})\\s*(?:-|–|to|or)\\s*)?(${COUNT})(\\s+and\\s+a\\s+half)?[\\s-]*(?:${WHOLE}[\\s-]+)?(d(?:ays?)?|w(?:(?:ee)?ks?)?|m(?:onths?|n?ths?|os?)?|y(?:ea)?r?s?)\\b`, "i");
 /** A number is days when nothing beside it says that it is something else: "60" and "90, negotiable", but not "after Q2", "the 15th", "3 terms", "15/1" or "30-60". */
 const ALONE = /(?<![-/’'\d.\p{L}]|\d[-–/\s]+|\b(?:week|month|day|quarter|phase)\s)\d+(?![\d\p{L}]|[.,]\d|[-–/\s]+\d)(?!\s*(?!(?:notice|period|and|but|or|if|as|with|for|per|from|after|negotiable|maximum|max|minimum|at|in|once)\b)\p{L})/iu;
-/** Their notice in days, from their own words: the first length they name, and the longer end of a range. 0 when they can start at once or have no job to leave, null when they name none. @param {string} said */
+const inDays = (/** @type {string[]} */ [length, count, half, unit]) => {
+  const many = (/^half/i.test(count) ? 0.5 : /^an?$/i.test(count) ? 1 : Number(count.replace(",", "."))) + (half ? 0.5 : 0);
+  return many * (/working|business/i.test(length) ? 7 / 5 : 1) * DAYS[/** @type {keyof typeof DAYS} */ (unit[0].toLowerCase())]; // five working days are a week
+};
+/** Their notice in days, from their own words: the first length they name, with what is added to it ("1 month 15 days"), and the longer end of a range. 0 when they can start at once or have no job to leave, null when they name none. @param {string} said */
 export function noticeDays(said) {
   if (hasLeft(said)) return 0;
-  const words = inDigits(inEnglish(said)).replace(new RegExp(`${LENGTH.source}\\s+ago\\b`, "gi"), ""); // "2 weeks ago" is no notice
-  const [length = "", count, half, unit] = words.match(LENGTH) ?? [];
-  if (!unit && AT_ONCE.test(said)) return 0;
-  const many = /^half/i.test(count ?? "") ? 0.5 : /^an?$/i.test(count ?? "") ? 1 : Number((count ?? words.match(ALONE)?.[0])?.replace(",", "."));
-  const week = /working|business/i.test(length) ? 7 / 5 : 1; // five of them are a week
-  const days = Math.round((many + (half ? 0.5 : 0)) * week * DAYS[/** @type {keyof typeof DAYS} */ (unit?.[0].toLowerCase() ?? "d")]);
-  return days <= 365 ? days : null;
+  const words = inDigits(inEnglish(said)).replace(new RegExp(`${LENGTH.source}\\s+ago\\b`, "gi"), "") // "2 weeks ago" is no notice
+    .replace(/\ban? (day|week|month) or 2\b/gi, "2 $1s");
+  const first = words.match(LENGTH);
+  if (!first && AT_ONCE.test(said)) return 0;
+  let days = first ? inDays(first) : Number(words.match(ALONE)?.[0] ?? NaN);
+  if (first) {
+    const rest = words.slice(/** @type {number} */ (first.index) + first[0].length);
+    const [gap, or] = /** @type {RegExpMatchArray} */ (rest.match(/^\s*(?:(-|–|to|or)|and|plus|[+&])?\s*/i));
+    const next = rest.slice(gap.length).match(LENGTH);
+    const more = next?.index === 0 ? inDays(next) : 0;
+    if (or) days = Math.max(days, more);
+    else if (more < days) days += more;
+  }
+  return days <= 365 ? Math.round(days) : null;
 }
 /** The length they call their notice: 30 in "30 days notice, and then my visa, so maybe 3 months". @param {string} said */
 export const namedNotice = (said) => partsOf(said).filter((part) => /\bnotice\b/i.test(part)).map(noticeDays).find((days) => days !== null) ?? null;
