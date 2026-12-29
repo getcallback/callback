@@ -1,7 +1,7 @@
 // Changes to a CV. Each takes the CV and returns a new one, so undo only has to keep the old ones.
 import { cleanDesign, readable } from "./design.mjs";
 import { inBrackets, siteText } from "./one-row.mjs";
-import { asPrinted, cut, lineRuns, marksOf, onPage, orderOf, paperHtml, plain, toMarkdown, usualName } from "./paper.mjs";
+import { asPrinted, cut, lineRuns, marksOf, onPage, orderOf, paperHtml, plain, toMarkdown, usualName, wholeOrder } from "./paper.mjs";
 
 /** @typedef {import("./types").Cv} Cv */
 
@@ -142,12 +142,16 @@ const without = (all, at) => all.map((_, n) => n).filter((n) => n !== at);
 /** @param {Cv} cv @returns {{ cv: Cv, item: string } | null} null when it is already at the end */
 export function moveItem(cv, item, to) {
   const { list, at } = placeOf(item);
-  const from = list === "order" ? { ...cv, order: orderOf(cv), moved: true } : cv; // from now on the order is theirs
-  const all = getAt(from, list);
+  const all = list === "order" ? orderOf(cv) : getAt(cv, list);
   if (to < 0 || to >= all.length || to === at) return null;
+  if (list === "order") {
+    const order = wholeOrder(cv).filter((key) => key !== all[at]);
+    order.splice(order.indexOf(all[to]) + (to > at ? 1 : 0), 0, all[at]);
+    return { cv: relook(cv, { ...cv, order, moved: true }), item: `${list}.${to}` }; // from now on the order is theirs
+  }
   const next = without(all, at);
   next.splice(to, 0, at);
-  return { cv: relist(from, list, next), item: `${list}.${to}` };
+  return { cv: relist(cv, list, next), item: `${list}.${to}` };
 }
 
 /** A job keeps one empty bullet, and the page one empty job, so there is always a line to click. A section of ours is hidden with all that is in it, and one of theirs goes. @param {Cv} cv */
@@ -505,5 +509,5 @@ export function withEdits(stored, sent, known, { unsaved = false } = {}) {
     ...(cleanDesign(sent.design) && { design: cleanDesign(sent.design) }),
   };
   const marks = cleanMarks(sent.marks, cv);
-  return { ...cv, ...(Array.isArray(sent.order) && { order: orderOf({ ...cv, order: lines(sent.order) }) }), ...(marks && { marks }) };
+  return { ...cv, ...(Array.isArray(sent.order) && { order: wholeOrder({ ...cv, order: lines(sent.order) }) }), ...(marks && { marks }) };
 }

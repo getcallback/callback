@@ -205,10 +205,14 @@ export const lineHtml = (path, text, url) => (/^skills\.\d+\.items$/.test(path) 
 const ORDER = ["experience", "projects", "skills", "awards", "certifications", "education"];
 /** Whether a section is on the page: it has something in it, and they did not hide it. @param {Partial<import("./types").Cv>} cv @param {string} key */
 export const onPage = (cv, key) => !cv.hidden?.includes(key) && Boolean(cv.more?.some(({ id }) => id === key) || (Array.isArray(cv[key]) ? cv[key].length : has(cv[key])));
-/** The sections of a CV from top to bottom, theirs too: first what is on the page, then the rest. One saved without an order of its own gets the usual one. @param {Partial<import("./types").Cv>} cv @returns {string[]} */
-export const orderOf = (cv) => {
+/** The order of a CV as it is kept: what is hidden or empty has its place there too, for when it comes back. One saved without an order of its own gets the usual one. @param {Partial<import("./types").Cv>} cv @returns {string[]} */
+export const wholeOrder = (cv) => {
   const all = [...ORDER, ...(cv.more ?? []).map(({ id }) => id)];
-  const order = [...new Set([...(cv.order ?? []).filter((key) => all.includes(key)), ...all])];
+  return [...new Set([...(cv.order ?? []).filter((key) => all.includes(key)), ...all])];
+};
+/** The sections of a CV from top to bottom, theirs too: first what is on the page, then the rest. @param {Partial<import("./types").Cv>} cv @returns {string[]} */
+export const orderOf = (cv) => {
+  const order = wholeOrder(cv);
   return [...order.filter((key) => onPage(cv, key)), ...order.filter((key) => !onPage(cv, key))];
 };
 /** What a section is called when they gave it no name. */

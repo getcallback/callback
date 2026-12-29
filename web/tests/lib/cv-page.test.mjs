@@ -175,6 +175,16 @@ test("bold and italics change no word: a star of their own stays, and a part of 
   assert.deepEqual([words(part), [6, 7, 9].map((at) => has(part, { path, start: at, end: at + 1 }, { italic: true }))], ["Wrote all of it", [true, false, true]]);
 });
 
+test("a hidden section comes back where it was, after a move and after a save", () => {
+  const cv = { ...CV, order: ["experience", "skills", "projects", "awards", "certifications", "education"] };
+  const off = hide(cv, "skills");
+  const saved = withEdits(cv, off, [cv]);
+  assert.deepEqual(orderOf(hide(saved, "skills", false)), cv.order);
+  const moved = moveItem(saved, "order.2", 1).cv; // the awards go over the projects
+  assert.deepEqual(orderOf(moved), ["experience", "awards", "projects", "certifications", "education", "skills"], "what is on the page comes first, as the page counts it");
+  assert.deepEqual(orderOf(hide(withEdits(cv, moved, [cv]), "skills", false)), ["experience", "skills", "awards", "projects", "certifications", "education"]);
+});
+
 test("a design is only what can be set, and can be read", () => {
   assert.deepEqual(cleanDesign({ size: 99, margin: 1, lines: "x", bullet: "dash", top: "left", rule: "}body{", color: "#ffff00", ink: "#1e3a5f", font: "Comic Sans" }), { size: 12, margin: 5, bullet: "dash", ink: "#1e3a5f" });
   assert.deepEqual([cleanDesign({ top: "left" }), cleanDesign(null), readable("#ffffff"), readable("#008080"), readable("red")], [undefined, undefined, false, true, false]);
