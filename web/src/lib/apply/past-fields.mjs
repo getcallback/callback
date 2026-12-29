@@ -58,7 +58,8 @@ function blocksOf(fields) {
     block.fields.push({ field, key, part });
   }
   for (const one of blocks) one.fields.push(...one.where.filter(({ key }) => blocks.some((other) => other !== one && other.kind === one.kind && other.fields.some((field) => field.key === key))));
-  return blocks.filter(({ kind, fields: own }) => own.some(({ part }) => (kind === "jobs" ? ["from", "to", "now", "did"] : ["subject", "from", "to", "result"]).includes(part)) || (kind === "schools" && own.length > 1));
+  // "Position" with no company is the job they apply for, and then "Start date" is when they could start.
+  return blocks.filter(({ kind, fields: own }) => (kind === "schools" || own.some(({ part }) => part === "company")) && own.some(({ part }) => (kind === "jobs" ? ["from", "to", "now", "did"] : ["subject", "from", "to", "result"]).includes(part)) || (kind === "schools" && own.length > 1));
 }
 
 /** A day of theirs as this field takes it. Without a value, `note` says what the CV has. */

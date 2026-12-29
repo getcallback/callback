@@ -31,6 +31,7 @@ test("each job on the form gets one job of the CV, with its dates as each field 
 test("the same words about something else are left alone", () => {
   assert.deepEqual(said(fields("Referee name", "Company", "Title", "Email")), Array(4).fill(undefined), "a referee has a company too");
   assert.deepEqual(said(fields("Start date", "Location", "Current company", "Skills")), [undefined, undefined, "Farco", "Python, Docker"]);
+  assert.deepEqual(said(fields("Position", "First name", "Last name", "City", "Start date")), Array(5).fill(undefined), "the job they apply for, and when they could start");
   assert.equal(said(fields("Company", "Title", "From", "To", "Location")).at(-1), undefined, "after the dates it is where they live");
 });
 
