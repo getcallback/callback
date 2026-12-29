@@ -22,6 +22,7 @@ test("a pasted profile link loses what the share button added, and a name alone 
   assert.equal(tidyLink("https://github.com/asha?tab=repositories"), "https://github.com/asha");
   assert.deepEqual([tidyLink("@asha", "github"), tidyLink("asha-example", "linkedin"), tidyLink("asha", "portfolio")], ["github.com/asha", "linkedin.com/in/asha-example", "asha"]);
   assert.equal(tidyLink("https://asha.example/?page=2", "portfolio"), "https://asha.example/?page=2");
+  assert.deepEqual([tidyLink("https://github.com/asha/search,", "github"), tidyLink("asha.example;", "portfolio"), tidyLink("Remote.", "places")], ["https://github.com/asha/search", "asha.example", "Remote."], "a comma copied along from a list is no part of a link");
   assert.equal(contactFrom("**LinkedIn:** [Asha](https://linkedin.com/in/asha/?trk=x)\n**GitHub:** asha\n").linkedin, "[Asha](https://linkedin.com/in/asha)");
   assert.equal(contactFrom("**GitHub:** asha\n").github, "github.com/asha");
   assert.equal(contactFrom("# CV\n").github, "");

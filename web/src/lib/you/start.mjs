@@ -77,11 +77,11 @@ export const isEmail = (said) => /^[^\s@,;:<>/]+@[^\s@,;:<>/]+\.[^\s@.,;:<>/]+$/
 
 const PROFILES = { linkedin: "linkedin.com/in/", github: "github.com/" };
 /**
- * A LinkedIn or GitHub link without what a share button adds to it. When it is only their name there, the whole link.
+ * A LinkedIn or GitHub link without what a share button adds to it. When it is only their name there, the whole link. A link of theirs also loses a comma behind it.
  * @param {string} link @param {string} [kind] which of the two it was asked for as
  */
 export const tidyLink = (link, kind = "") => (kind in PROFILES && /^@?[\w-]+$/.test(link) ? `${PROFILES[/** @type {keyof typeof PROFILES} */ (kind)]}${link.replace("@", "")}`
-  : link.replace(/((?:linkedin|github)\.com\/[^\s?#)]*?)\/*(?:[?#][^\s)]*)?(?=[\s)]|$)/gi, "$1"));
+  : (/^(?:linkedin|github|portfolio)$/.test(kind) ? link.replace(/[\s,;.]+$/, "") : link).replace(/((?:linkedin|github)\.com\/[^\s?#)]*?)\/*(?:[?#][^\s)]*)?(?=[\s)]|$)/gi, "$1"));
 
 /** The source of someone with no CV, who said what they did in their own words. */
 export const TOLD = "what you told me";
