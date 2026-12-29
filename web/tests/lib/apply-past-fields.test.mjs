@@ -34,6 +34,17 @@ test("the same words about something else are left alone", () => {
   assert.equal(said(fields("Company", "Title", "From", "To", "Location")).at(-1), undefined, "after the dates it is where they live");
 });
 
+test("the place of a job or a school is never the one where they live", () => {
+  const at = ["Your CV says “Testville”.", "Your CV does not say where this job is."];
+  assert.deepEqual(said(fields("Company", "Title", "City", "Country", "From", "To")).slice(2, 4), ["Testville", at[0]]);
+  assert.deepEqual(said(fields("School", "City", "Country", "Degree", "Graduation year")), ["Example Institute", ...Array(2).fill("Your CV does not say where this school is."), "BSc", "2019"]);
+  const job = ["Company", "Title", "From", "To", "Location", "Country"];
+  assert.deepEqual(said(fields(...job, ...job)).filter((_, i) => i % 6 > 3), ["Testville", at[0], null, at[1]], "each job has the field, so the last one is no other question");
+  assert.deepEqual(said(fields("Company", "Title", "From", "To", "Location", "Description")).slice(-2), ["Testville", "Built 9 forms. Cut errors"]);
+  assert.deepEqual(said(fields("Company", "Title", "From", "To", "Country", "Why us?")).slice(-2), [undefined, undefined], "after the last dates it is where they live");
+  assert.deepEqual(said(fields("Name", "City", "Country", "School", "Degree")).slice(0, 3), Array(3).fill(undefined));
+});
+
 test("what the CV says is typed, and on a later page neither over their words nor with a doubt in it", () => {
   const all = fields("Company", "Job title", "Start date year", "End date year", "Why us?", "How would you test a form?");
   const kit = { company: "Acme", answers: [{ question: "Why us?", answer: "I led 90 people.", options: [], doubts: [{ quote: "90 people" }] }, { question: "How would you test a form?", answer: "By hand first.", options: [] }] };
