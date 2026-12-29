@@ -82,7 +82,7 @@ function shorterKeys(name) {
   if (glued) keys.push({ key: normalizeCompany(glued), sure: false });
   const first = String(name).split(' / ')[0];
   if (first !== name) keys.push({ key: companyKey(first), sure: false });
-  return keys.filter(({ key }) => key.length > 2);
+  return keys.filter(({ key, sure }) => key && (sure || key.length > 2)); // "HP Inc." is HP for sure, and "HP Labs" may not be
 }
 
 /** Every name with its company's key: Merck in one post is MSD in the next. The notes say which names are one company. `names` are all the names on the lists: a shorter name counts only when it is one of them, so "Acme Labs" alone stays itself. */
