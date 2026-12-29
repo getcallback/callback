@@ -272,7 +272,7 @@ export function changeNote(files, key, value) {
   if (key === "happy") notes = setLine(notes, PAY, HAPPY, `- **They would happily accept ${value}.** Never tell an employer that.`);
   if (key === "rules") {
     notes = setRules(notes, /** @type {string[]} */ (value));
-    if (brief) brief = setLine(brief, "Hard DQ Criteria", NEVER, `${NEVER} ${/** @type {string[]} */ (value).map((words) => words.replace(/\.$/, "")).join("; ")}.`);
+    if (brief) brief = setLine(brief, "Hard DQ Criteria", NEVER, `${NEVER} ${/** @type {string[]} */ (value).map((words) => words.replace(/\.$/, "")).join("; ") || "none"}.`);
   }
   if (key === "goal" || key === "floor") {
     const isAbout = (line) => (key === "floor" ? LOWEST.test(line) : ![LOWEST, OTHER_PAY, HAPPY].some((other) => other.test(line)));

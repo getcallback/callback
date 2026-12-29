@@ -71,6 +71,12 @@ test("changing the rules keeps untouched lines and the words around them, and te
   assert.match(files.brief, /- Night shifts\n- \*\*Their hard rules now, in place of older ones here:\*\* Never a night shift; No crypto\./);
 });
 
+test("with every limit taken away, the brief says that there are none now", () => {
+  const { files } = changeNote({ profile, notes, brief }, "rules", []);
+  assert.deepEqual(readNotes(files.profile, files.notes).rules, []);
+  assert.match(files.brief, /in place of older ones here:\*\* none\.$/m);
+});
+
 test("a second change replaces the first instead of piling up", () => {
   let files = { profile, notes, brief };
   for (const value of [["A"], ["B", "C"]]) ({ files } = changeNote(files, "roles", value));
