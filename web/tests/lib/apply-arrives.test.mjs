@@ -177,3 +177,10 @@ chrome("a form that marks what it needs with a class, and names a file beside it
     <div><span>Resume</span> <label for="cv">Upload</label><input id="cv" type="file" style="display: none"></div><div><span>Cover letter</span> <label for="l">Upload</label><input id="l" type="file" style="display: none"></div></form>`, {});
   assert.deepEqual(fields.map(({ label, required }) => [label, required]), [["First name", true], ["Phone", false], ["Can you travel?", true], ["Resume", false], ["Cover letter", false]]);
 });
+
+chrome("a needed question over a list that is drawn from nothing I know is listed, and a heading with a star is not", async (t) => {
+  const { fields, said } = await fill(t, `<form><div><div class="label">Full name *</div><input name="name"></div><div><div class="label">Notice period *</div><div><x-list tabindex="0"><span>None</span></x-list><input type="hidden"></div></div>
+    <div><label>Resume *</label><div tabindex="0">Drop your file here</div></div><div><p class="label">About you *</p><div><label>City <input name="city"></label></div></div><div><label>Shoe size</label><div tabindex="0">None</div></div></form>`, { "Full name": "Tara Quill", Notice: "30 days" });
+  assert.deepEqual(fields.map(({ label, type }) => [label, type]), [["Full name *", "text"], ["City", "text"], ["Notice period *", "text"], ["Resume *", "file"]]);
+  assert.deepEqual(said, { "fill-unverified": ["Notice period *", "Resume *"] });
+});

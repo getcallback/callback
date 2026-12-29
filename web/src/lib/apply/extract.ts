@@ -471,6 +471,16 @@ export async function extractForm(ctx: Page | Frame, known: ApplyField[] = []): 
       const label = normalize(pure(el.labels?.[0] ?? null) || el.getAttribute("aria-label") || el.placeholder || (el.getRootNode() as ShadowRoot).textContent).slice(0, 300);
       if (isVisibleNode(el) && el.type !== "hidden" && (el.required || starred(label))) fields.push({ id: `co${n++}`, type: ["textarea", "file", "checkbox", "radio"].includes(el.type) ? el.type : el.matches("select") ? "select" : "text", label, required: true, options: choices(el) });
     }
+    // A needed question over a list or a drop area that is drawn from nothing I know. It is listed the same way, or nobody hears of it.
+    const real = "input:not([type=hidden]), textarea, select";
+    for (const node of Array.from(document.querySelectorAll('form label, form legend, form [class*="label" i]'))) {
+      const label = pure(node);
+      if (label.length > 200 || !/[*\u2731]$|\(required\)$/i.test(label) || !isVisibleNode(node) || node.querySelector('label, [class*="label" i]') || node.parentElement?.closest('[class*="label" i]')) continue;
+      let box = node.parentElement;
+      while (box && box.tagName !== "FORM" && pure(box) === label && !box.querySelector(real)) box = box.parentElement;
+      if (!box || box.tagName === "FORM" || box.querySelector(`${real}, [data-co-field]`) || fields.some((field) => normalize(String(field.label)) === label)) continue;
+      fields.push({ id: `co${n++}`, type: /\b(cv|resume|upload|file)\b/i.test(label) ? "file" : "text", label, required: true });
+    }
     if (known.length) {
       const plain = (label: unknown) => String(label).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
       const parts = fields.map((field) => document.querySelectorAll(`[data-co-field="${field.id}"]`));
