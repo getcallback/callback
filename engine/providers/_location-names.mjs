@@ -55,8 +55,13 @@ const LOCATION_NAME_GROUPS = Object.freeze([
   ['bruges', 'brügge', 'brugge', 'brujas', 'bruges'],
   ['antwerp', 'antwerpen', 'amberes', 'anvers', 'anversa', 'antuérpia', 'antuerpia'],
   // the new name and the old one
-  ['bengaluru', 'bangalore'],
+  ['bengaluru', 'bangalore', 'blr'],
   ['gurugram', 'gurgaon'],
+  ['kochi', 'cochin'],
+  ['thiruvananthapuram', 'trivandrum'],
+  ['mysuru', 'mysore'],
+  ['mangaluru', 'mangalore'],
+  ['visakhapatnam', 'vizag'],
   // work arrangement: the generic "remote" allow token
   ['remote', 'homeoffice', 'home office', 'home-office', 'telearbeit', 'remoto', 'teletrabajo', 'teletrabalho', 'trabajo remoto', 'trabalho remoto', 'télétravail', 'teletravail', 'à distance', 'a distance', 'lavoro da remoto', 'da remoto', 'thuiswerk', 'thuiswerken', 'op afstand', 'distansarbete', 'hemarbete', 'på distans', 'pa distans', 'praca zdalna', 'zdalnie'],
 ]);

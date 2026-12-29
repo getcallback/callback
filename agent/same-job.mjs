@@ -113,7 +113,8 @@ export function openings(listings, { keyOf, post }) {
   joinBy((node) => postingKey(node.listing.url));
   joinBy((node) => { const number = numberInUrl(node.listing.url); return number && [`${number}|${node.company}`, `${number}||${node.key}`]; });
 
-  for (const company of group(nodes, (node) => node.company)) {
+  // Two posts that do not name the employer can be from anyone.
+  for (const company of group(nodes.filter((node) => node.company), (node) => node.company)) {
     const known = new Map();
     for (const same of group(company, (node) => node.key)) {
       // One site lists the title twice: seats of one job when the text is the same, and two jobs when it is not.

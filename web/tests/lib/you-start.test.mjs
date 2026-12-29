@@ -112,6 +112,12 @@ test("the data choice finds analysts of data, and no other analysts", () => {
   for (const title of ["Business Analyst", "Financial Analyst", "Marketing Analytics Manager", "Mobile Engineer", "Bi-lingual Customer Support Agent", "Bi-weekly Cleaner"]) assert.ok(!wanted(title), title);
 });
 
+test("the backend choice finds a software engineer whose title is SDE or Software Development Engineer", () => {
+  const wanted = buildTitleFilter(answersFor(readForm({ ...form, tracks: ["backend"] }).want).portals);
+  for (const title of ["SDE 2", "SDE-III, Payments", "Senior SDE", "Software Development Engineer II", "Sr. Software Development Engineer"]) assert.ok(wanted(title), title);
+  for (const title of ["Business Development Engineer", "Sales Development Executive"]) assert.ok(!wanted(title), title);
+});
+
 test("where jobs are posted in another language, the usual titles there are looked for too, and other jobs are not", () => {
   const search = (country, track, permits = {}) => answersFor(readForm({ ...form, country, permits, tracks: [track] }).want).portals;
   for (const [country, track, yes, no] of [

@@ -68,6 +68,6 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
     await (passed ? setStatus(root, "--report", job.tracked.report, "SKIP") : bringBack(root, job.tracked.report));
     return NextResponse.json({ ok: true });
   }
-  const { ok } = await setInboxSkip(path.join(root, "data", "pipeline.md"), job.listing, passed);
+  const { ok } = await setInboxSkip(path.join(root, "data", "pipeline.md"), job.listings, passed);
   return ok ? NextResponse.json({ ok }) : NextResponse.json({ error: "That did not save. Try again." }, { status: 409 });
 }

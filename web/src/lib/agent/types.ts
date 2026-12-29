@@ -27,6 +27,8 @@ export type AgentJob = {
   own: boolean;
   /** What to tell the site when they pass on it: the link it was first listed under. */
   listing: string;
+  /** The same for every copy of this opening. */
+  listings: string[];
   /** The post's own name for the job, when it is not the title. */
   called: string | null;
   /** The post is so long that I read only its first part. */

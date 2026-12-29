@@ -133,10 +133,10 @@ export function trustVerdict({ closed, url, company, page, signs = [], elsewhere
 /** The day I last opened a job's page, or null when I never have. An old reading of a site that refuses software counts for nothing. */
 export const openedOn = (entry) => (entry.opened === null || refusesSoftware(entry.url) ? null : entry.opened ?? entry.checked ?? entry.at);
 
-/** Days since the employer posted it, or null when only a job board gives a date: theirs is the day it was copied. */
+/** Days since the employer posted it, or null when only a job board gives a date: theirs is the day it was copied. A day that is still to come is no such date, and it is tomorrow already in some places. */
 export function ageOf(entry, page, now = new Date()) {
   const at = Date.parse([page.jobBoard ? null : entry.posted, entry.says_posted].filter(Boolean).sort()[0] ?? '');
-  return Number.isNaN(at) ? null : Math.max(0, Math.floor((now - at) / 86_400_000));
+  return Number.isNaN(at) || at - now > 86_400_000 ? null : Math.max(0, Math.floor((now - at) / 86_400_000));
 }
 
 /** What the person can tell me about a job. They looked, so it beats anything I found. */

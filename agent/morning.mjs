@@ -9,7 +9,7 @@
  *   node agent/morning.mjs install     every day at 07:00
  *   node agent/morning.mjs uninstall
  */
-import { existsSync, mkdirSync, realpathSync, rmSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, realpathSync, rmSync, statSync, utimesSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import tls from 'node:tls';
@@ -284,9 +284,20 @@ async function settled(root, everyMs, forMs = 2 * 60 * 60_000) {
   for (let waited = 0; waited < forMs && listWork(root).some((item) => /^(queued|running)$/.test(item.status)); waited += everyMs) await new Promise((resolve) => setTimeout(resolve, everyMs));
 }
 
+/** This run in a file, so that signing can end it. One that was cut off leaves the file behind, and with it the time it began: what it had read is still news. @returns {string | undefined} that time, unless a whole morning ended since */
+export function runsNow(root = getCallbackRoot()) {
+  const file = path.join(root, 'data', 'work', 'morning.pid');
+  const cut = statSync(file, { throwIfNoEntry: false })?.mtime;
+  const goesOn = cut && !(Date.parse(readJson(morningFile(root))?.at) > cut);
+  writeWhole(file, String(process.pid));
+  if (goesOn) utimesSync(file, cut, cut); // it can be cut off again
+  process.on('exit', () => rmSync(file, { force: true }));
+  return goesOn ? cut.toISOString() : undefined;
+}
+
 /**
  * `look`, `start`, `alert` and `ask` are the four things that reach outside this folder, so a test can stand in for them.
- * `asked` and `step`: they pressed the button, so they read how far I am, and need no alert. `since`: when they did, for a morning that waited halfway for their Claude plan. `auto`: such a morning that nobody pressed for.
+ * `asked` and `step`: they pressed the button, so they read how far I am, and need no alert. `since`: when they did, for a morning that waited halfway for their Claude plan, or when one began that was cut off. `auto`: such a morning that nobody pressed for.
  */
 export async function morning(root = getCallbackRoot(), { look = lookOutside, start = startWorker, alert = showAlert, ask, everyMs = 5_000, asked, auto = !asked, since, step = () => {} } = {}) {
   const last = readJson(morningFile(root));
@@ -394,11 +405,6 @@ if (isMainModule(import.meta.url)) {
     tls.setDefaultCACertificates?.([...tls.getCACertificates('default'), ...tls.getCACertificates('system')]);
   }
   await import('./keep-out.mjs');
-  if (work === morning) {
-    const pid = path.join(getCallbackRoot(), 'data', 'work', 'morning.pid'); // so that signing can end it
-    writeWhole(pid, String(process.pid));
-    process.on('exit', () => rmSync(pid, { force: true }));
-  }
-  await work();
+  await (work === morning ? morning(getCallbackRoot(), { since: runsNow() }) : work());
   console.log('Done.'); // what came of it is in data/morning.json, and its words are about them
 }

@@ -5,7 +5,8 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { nameBook, sameCompany } from '../../agent/companies.mjs';
-import { aboutPermit, bestFirst, viewOf } from '../../agent/jobs.mjs';
+import { jobId } from '../../agent/job-reads.mjs';
+import { aboutPermit, bestFirst, loadJobs, viewOf } from '../../agent/jobs.mjs';
 import { quality } from '../../agent/quality.mjs';
 import { openings, plainTitle, titleKey } from '../../agent/same-job.mjs';
 
@@ -33,6 +34,16 @@ test('levels, teams and other companies stay apart', () => {
   ), [[0], [1], [2], [3]], 'the same text never joins two levels or two companies');
   assert.deepEqual(sort(['jobs.lever.co/acme/1', 'AI Engineer', words(0)], ['jobs.lever.co/acme/2', 'AI Engineer', words(30)]), [[0], [1]], 'one title for two teams on one site');
   assert.deepEqual(sort(['a.com/x', 'AI Engineer', words(0), 'Acme', 'Pune'], ['b.com/x', 'AI Engineer', words(50), 'Acme', 'Chennai']), [[0], [1]], 'two cities and two texts');
+});
+
+test('two posts that do not name the employer are two jobs, and neither is the one they applied to', () => {
+  assert.deepEqual(sort(['a.com/x', 'AI Engineer', words(0), ''], ['b.com/x', 'AI Engineer', words(500), '']), [[0], [1]]);
+  const root = mkdtempSync(path.join(tmpdir(), 'no-name-'));
+  mkdirSync(path.join(root, 'data'));
+  writeFileSync(path.join(root, 'data', 'applications.md'), '| # | Date | Company | Role | Score | Status | PDF | Report | Notes | URL |\n|---|---|---|---|---|---|---|---|---|---|\n| 1 | 2026-12-01 | ? | AI Engineer | N/A | Applied | ❌ | — |  | [post](https://a.example/jobs/1) |\n');
+  const url = 'https://b.example/jobs/2';
+  writeFileSync(path.join(root, 'data', 'job-reads.jsonl'), JSON.stringify({ id: jobId(url), url, company: '', title: 'AI Engineer', posted: '2026-12-10', at: '2026-12-11T05:00:00.000Z', state: 'read', score: 4.5, read: { title: 'AI Engineer' } }));
+  assert.equal(loadJobs(root)[0].tracked, null);
 });
 
 test('two requisitions with one text are one row', () => {

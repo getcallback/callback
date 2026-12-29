@@ -31,7 +31,7 @@ const JA_PAST_YEARS = (() => {
 const JA_CLOSURE_BODY = '(?:この|本)?(?:求人|募集|ホシション)は?(?:既に|すてに)?(?:掲載を|募集を)?(?:終了|受付終了)(?:しました|いたしました|となりました)(?!ら|か[?？]|[?？])';
 
 // The noun by which an English closure sentence names the job. Every closure pattern shares it.
-const CLOSURE_NOUN = String.raw`(?:job|position|role|posting|listing|opening|vacancy|advert(?:isement)?|requisition|req)`;
+const CLOSURE_NOUN = String.raw`(?:job|position|role|opportunity|posting|listing|opening|vacancy|advert(?:isement)?|requisition|req)`;
 const CLOSURE_SUBJECT = String.raw`\b(?:this|the|that)\s+${CLOSURE_NOUN}(?:\s+(?:posting|listing|advert(?:isement)?|opening|vacancy))?(?:\s+you(?:'re| are)?\s+(?:looking|searching)\s+for)?`;
 // Without "this" or "the" ("Posting no longer available.") a notice counts only at the start of a line:
 // in a sentence the noun belongs to something else ("The former posting has expired").

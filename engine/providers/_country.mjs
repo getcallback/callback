@@ -117,7 +117,7 @@ const COUNTRY_ALIASES = [
   ['TR', 'turkey'], ['CZ', 'czech republic'], ['CI', 'ivory coast'], ['AE', 'uae'], ['HK', 'hong kong'], ['MO', 'macau'], ['MO', 'macao'], ['PS', 'palestine'], ['MM', 'myanmar'], ['MM', 'burma'], ['VN', 'viet nam'], ['SZ', 'swaziland'], ['CD', 'democratic republic of the congo'], ['CD', 'dr congo'], ['CD', 'drc'], ['CG', 'republic of the congo'], ['CG', 'congo republic'],
   // The country in the language of the board, without accents. Words that are also everyday words or US places are left out.
   ...Object.entries({
-    DE: 'deutschland|allemagne|alemania|germania|duitsland|tyskland|niemcy|alemanha',
+    DE: 'deutschland|deutschlandweit|bundesweit|allemagne|alemania|germania|duitsland|tyskland|niemcy|alemanha',
     AT: 'osterreich|autriche|oostenrijk|osterrike|ausztria',
     CH: 'schweiz|suisse|suiza|svizzera|zwitserland|szwajcaria|suica',
     ES: 'spanien|espagne|spagna|espanha|spanje|hiszpania',
@@ -155,7 +155,7 @@ const REMOTE_LOCAL = 'remoto|trabajo remoto|trabalho remoto|home ?office|telearb
 // Partly remote is hybrid work ("télétravail partiel", "teilweise Homeoffice"), so it counts as an office.
 const OFFICE_LOCAL = 'hybride|hibrido|ibrido|hybrydowa|hybrydowo|hybridarbete|teilweise home ?office|teletravail partiel|teletrabajo parcial|teletrabalho parcial|lavoro parziale da remoto|thuiswerk deels|delvis distansarbete|vor ort|presencial|sur site|sur place|presentiel|in sede|in presenza|op locatie|pa plats|stacjonarnie';
 // "Home based - Worldwide" is how some Greenhouse boards (Canonical) name a remote job. "Office based" stays an office.
-const REMOTE_WORDS = `remote|work from (?:home|anywhere)|home[ -]?based|distributed|${REMOTE_LOCAL}`;
+const REMOTE_WORDS = `remote(?:[ -]first)?|wfh|telecommut(?:e|ing)|work from (?:home|anywhere)|home[ -]?based|distributed|${REMOTE_LOCAL}`;
 const OFFICE_WORDS = `hybrid|on[ -]?site|in[ -]?office|office[ -]?based|${OFFICE_LOCAL}`;
 const REMOTE = new RegExp(String.raw`\b(?:${REMOTE_WORDS})\b`);
 // The words of a work mode can read as a country code: "på distans" folds to "pa distans", and PA is Panama.
@@ -222,7 +222,8 @@ const PLACE_ALIASES = [
 // Cities in the language of the board.
 PLACE_ALIASES.push(
   ...Object.entries({
-    DE: 'munchen|koln|nurnberg|hannover|frankfurt am main|dusseldorf',
+    DE: 'munchen|muenchen|koln|koeln|nurnberg|nuernberg|hannover|frankfurt|dusseldorf|duesseldorf|leipzig|karlsruhe|mannheim|dortmund|essen|bonn|darmstadt|aachen|freiburg|augsburg|regensburg|erlangen|walldorf|wolfsburg|bielefeld|wiesbaden|mainz|bochum|duisburg',
+    IN: 'ahmedabad|jaipur|kochi|cochin|coimbatore|indore|thiruvananthapuram|trivandrum|chandigarh|mohali|bhubaneswar|nagpur|mysuru|mysore|mangaluru|mangalore|vadodara|visakhapatnam|vizag|faridabad|ghaziabad|lucknow|thane|secunderabad|goa|blr|koramangala|indiranagar|electronic city|gachibowli|hitec city|powai',
     AT: 'wien|salzburg|graz|innsbruck',
     CH: 'genf|geneve|zurigo',
     CZ: 'praha|prag|praga',
@@ -236,10 +237,15 @@ PLACE_ALIASES.push(
     ES: 'sevilla',
   }).flatMap(([code, names]) => names.split('|').map((name) => [code, name])),
 );
-const AMBIGUOUS_CITIES = [['GB', 'london'], ['FR', 'paris'], ['IE', 'dublin'], ['DE', 'berlin'], ['GB', 'manchester'], ['GB', 'birmingham'], ['GB', 'cambridge'], ['AU', 'perth'], ['AU CA', 'victoria'], ['AT', 'vienna'], ['IT', 'rome'], ['RU', 'moscow'], ['PE', 'lima'], ['EG', 'cairo'], ['GR', 'athens']]
+const AMBIGUOUS_CITIES = [['GB', 'london'], ['FR', 'paris'], ['IE', 'dublin'], ['DE', 'berlin'], ['DE', 'hamburg'], ['DE', 'stuttgart'], ['DE', 'dresden'], ['DE', 'bremen'], ['DE', 'heidelberg'], ['DE', 'potsdam'], ['DE', 'kiel'], ['DE', 'ulm'], ['DE', 'jena'], ['GB', 'manchester'], ['GB', 'birmingham'], ['GB', 'cambridge'], ['AU', 'perth'], ['AU CA', 'victoria'], ['AT', 'vienna'], ['IT', 'rome'], ['RU', 'moscow'], ['PE', 'lima'], ['EG', 'cairo'], ['GR', 'athens']]
   .map(([codes, name]) => ({ name, codes: codes.split(' '), match: word(name) }));
+// Some boards give only the state. It is no city: "Bengaluru, Karnataka" is one place, not two.
+const STATES_ALONE = Object.entries({
+  IN: 'karnataka|maharashtra|telangana|tamil nadu|kerala|haryana|gujarat|uttar pradesh|andhra pradesh|west bengal',
+  DE: 'bayern|bavaria|baden-wurttemberg|nordrhein-westfalen|hessen',
+}).flatMap(([code, names]) => names.split('|').map((name) => [code, name]));
 const PLACES = [...COUNTRY_NAMES, ...COUNTRY_ALIASES].map(c => ({ codes: [c.code], match: c.match }))
-  .concat(PLACE_ALIASES.map(([code, name]) => ({ codes: [code], match: word(name) })));
+  .concat([...PLACE_ALIASES, ...STATES_ALONE].map(([code, name]) => ({ codes: [code], match: word(name) })));
 // The known cities of a country in every spelling: "Muenchen" and "Munchen" are Munich too.
 const citySpellings = (code) => [...new Set(PLACE_ALIASES.filter(([c]) => c === code)
   .flatMap(([, name]) => locationNameVariants(name)).map(name => escape(fold(name))))].join('|');
@@ -542,6 +548,7 @@ const REGION_COUNTRIES = new Map(Object.entries({
   'south america': SOUTH_AMERICA, latam: LATIN_AMERICA, 'latin america': LATIN_AMERICA,
   'north america': 'US CA MX', americas: `US CA ${LATIN_AMERICA}`, 'the americas': `US CA ${LATIN_AMERICA}`,
   dach: 'DE AT CH', nordics: 'DK FI IS NO SE',
+  ist: 'IN LK IE IL', cet: EU, // a clock their day has to fit: India, Ireland and Israel each call theirs IST
 }).map(([region, codes]) => [region, new Set(codes.split(' '))]));
 
 /**
@@ -553,7 +560,7 @@ const REGION_COUNTRIES = new Map(Object.entries({
 export function isRemoteAtHome(label, home) {
   const text = fold(label);
   if (!text || OFFICE.test(text) || NOT_REMOTE.test(text)) return false;
-  const parts = stripWorkMode(text).replace(/asia-pacific/g, 'asia pacific').split(/[()[\],;:|/·&\u2013\u2014-]+|\s(?:or|and)\s|\b(?:only|fully|anywhere(?: in the world)?)\b|100%/).map(part => part.trim()).filter(Boolean);
+  const parts = stripWorkMode(text).replace(/asia-pacific/g, 'asia pacific').split(/[()[\],;:|/·&\u2013\u2014-]+|\s(?:or|and)\s|\b(?:only|fully|flexible|(?:within|across|from|the) |in (?=eu\b|[a-z]{3})|anywhere(?: in the world)?|(?:time ?zones?|(?:working |business )?hours))\b|100%/).map(part => part.trim()).filter(Boolean);
   if (!parts.length) return REMOTE.test(text) || /\banywhere\b/.test(text);
   return parts.every(part => REGION_COUNTRIES.has(part)) && parts.some(part => [...home].some(code => REGION_COUNTRIES.get(part).has(code)));
 }

@@ -51,7 +51,8 @@ function trackerByJob(rows, openingKey, listed, changed) {
     const url = extractCellUrl(row.url) || '';
     const report = soleMarkdownLink(row.report)?.text ?? row.report?.match(/\[(\d+)\]/)?.[1];
     const entry = { n: String(row.num), report: report ? String(Number.parseInt(report, 10)) : null, status: row.status, score: parseScore(row.score), date: row.date, changed: changed.get(String(row.num)) ?? row.date, url };
-    if (!url || !listed.has(jobId(url))) byJob.set(openingKey({ company: row.company, title: row.role }), entry);
+    const key = openingKey({ company: row.company, title: row.role });
+    if (key && (!url || !listed.has(jobId(url)))) byJob.set(key, entry);
     if (url) byJob.set(jobId(url), entry);
   }
   return byJob;
@@ -121,7 +122,7 @@ function asOneJob(copies, cityNames, outOf) {
   const cities = [...new Set(copies.flatMap((copy) => citiesOf(copy.city, cityNames)))];
   const seats = new Set(copies.filter((copy) => copy.trust.verdict !== 'closed' && hostOf(copy.url) === hostOf(kept.url)).map((copy) => numberInUrl(copy.url) || copy.id));
   return {
-    ...kept, tracked, score, words: score === null ? null : fitWords(score), ids: [...new Set([kept.id, ...copies.flatMap((copy) => copy.ids)])], copies: copies.length, seats: Math.max(1, seats.size),
+    ...kept, tracked, score, words: score === null ? null : fitWords(score), ids: [...new Set([kept.id, ...copies.flatMap((copy) => copy.ids)])], copies: copies.length, listings: [...new Set(copies.map((copy) => copy.listing))], seats: Math.max(1, seats.size),
     cities, listed_in: [...new Set(copies.map((copy) => copy.listed_in).filter(Boolean))].join('; '),
     place: cities.length > 1 && !/^remote$/i.test(kept.place) ? `${/^remote/i.test(kept.place) ? 'Remote, ' : ''}${anyOf.format(cities.slice(0, 3))}` : kept.place,
     posted: own.ageDays === null ? null : own.posted, ageDays: own.ageDays, trust,
@@ -177,7 +178,7 @@ function makeJobs(root, { years, now }) {
   const plain = new Map(entries.map(said).filter((name) => companyKey(name) === keyOf(name) && !name.includes('(')).sort((a, b) => written(a) - written(b)).map((name) => [keyOf(name), name]));
   const nameOf = (entry) => { const name = said(entry); return name.includes('(') ? name : plain.get(keyOf(name)) ?? name; };
   const employer = employerKey(keyOf);
-  const openingKey = ({ company, title }) => `${employer(company)}|${titleKey(title)}`;
+  const openingKey = ({ company, title }) => employer(company) && `${employer(company)}|${titleKey(title)}`; // empty without an employer: a title alone is no proof
   const avoids = avoider(readText(path.join(root, 'data', 'blacklist.md')), keyOf);
   const rules = ruler(root);
   const outOf = outOfPlace(root);

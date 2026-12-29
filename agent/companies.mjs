@@ -85,11 +85,18 @@ function shorterKeys(name) {
   return keys.filter(({ key, sure }) => key && (sure || key.length > 2)); // "HP Inc." is HP for sure, and "HP Labs" may not be
 }
 
+/** Large employers that posts and people call by two names. Only pairs that can mean nobody else. */
+const KNOWN_AS = [
+  ['TCS', 'Tata Consultancy Services'], ['Cognizant', 'CTS', 'Cognizant Technology Solutions'], ['HCL', 'HCLTech', 'HCL Technologies'], ['LTIMindtree', 'LTI Mindtree', 'Mindtree', 'Larsen & Toubro Infotech'],
+  ['IBM', 'International Business Machines'], ['EY', 'Ernst & Young'], ['PwC', 'PricewaterhouseCoopers'], ['BCG', 'Boston Consulting Group'], ['HPE', 'Hewlett Packard Enterprise'], ['JPMorgan', 'JPMC', 'JP Morgan', 'JPMorgan Chase', 'JPMorgan Chase & Co', 'JP Morgan Chase & Co'],
+].map((names) => names.map(companyKey));
+
 /** Every name with its company's key: Merck in one post is MSD in the next. The notes say which names are one company. `names` are all the names on the lists: a shorter name counts only when it is one of them, so "Acme Labs" alone stays itself. */
 export function nameBook(notes, names = []) {
   const own = new Set(notes.map((c) => companyKey(c.name)));
-  const other = new Map(notes.flatMap((c) => (c.also ?? []).map((name) => [companyKey(name), companyKey(c.name)])));
-  const listed = new Set([...own, ...names.map(companyKey)]);
+  const wellKnown = KNOWN_AS.flatMap((all) => { const main = all.find((key) => own.has(key)) ?? all[0]; return all.filter((key) => key !== main).map((key) => [key, main]); });
+  const other = new Map([...wellKnown, ...notes.flatMap((c) => (c.also ?? []).map((name) => [companyKey(name), companyKey(c.name)]))]);
+  const listed = new Set([...own, ...KNOWN_AS.flat(), ...names.map(companyKey)]);
   const book = new Map();
   return (name) => {
     if (book.has(name)) return book.get(name);
@@ -209,7 +216,11 @@ export function avoidCompany(name, root, today = new Date()) {
 }
 
 /** Take a company off that list. False when no row names it, for example when its whole website is on the list. */
-export const stopAvoiding = (name, root) => changeAvoidFile(root, (text) => text.split('\n').filter((line) => !isCompanyRow(line, name, loadNameBook(root))).join('\n'));
+export const stopAvoiding = (name, root) => changeAvoidFile(root, (text) => {
+  const lines = text.split('\n');
+  const keyOf = loadNameBook(root, [name, ...lines.map(companyCell)]); // "Acme India" is the row of "Acme" too, as on the screens
+  return lines.filter((line) => !isCompanyRow(line, name, keyOf)).join('\n');
+});
 
 /** What discover-ats needs to try the right job board first: its name in the address, or the whole address for Workday. */
 export function boardHint(url) {

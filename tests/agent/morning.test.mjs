@@ -9,7 +9,7 @@ import { awayIn, ClaudeLimitError } from '../../agent/claude.mjs';
 import { loadEmployers } from '../../agent/employers.mjs';
 import { keepEdit } from '../../agent/habits.mjs';
 import { saveKit } from '../../agent/kits.mjs';
-import { alertArgs, alertText, draftMessages, findMissingPeople, install, isDue, lastLook, launchdPlist, lookOutside, morning, online, renew, rootIn, schedule, systemdUnits, throughQueue, uninstall, wentQuiet } from '../../agent/morning.mjs';
+import { alertArgs, alertText, draftMessages, findMissingPeople, install, isDue, lastLook, launchdPlist, lookOutside, morning, online, renew, rootIn, runsNow, schedule, systemdUnits, throughQueue, uninstall, wentQuiet } from '../../agent/morning.mjs';
 import { jobId, savePost } from '../../agent/job-reads.mjs';
 import { NO_LINE } from '../../agent/online.mjs';
 import { isStarted, onePerCompanyFirst, prepareBest } from '../../agent/prepare-best.mjs';
@@ -454,6 +454,25 @@ test('a job that failed for good makes room for the next one, until its post cha
   savePost(refused, 'Build a search box and its index.', root);
   utimesSync(file, ago(-1), ago(-1));
   assert.deepEqual(pick(), [refused], 'it is another post now');
+});
+
+test('a morning that was cut off goes on from when it began, so what it had read is still told', async (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), 'morning-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  assert.equal(runsNow(root), undefined, 'nothing was cut off');
+  const began = new Date(Date.now() - 3_600_000);
+  utimesSync(path.join(root, 'data', 'work', 'morning.pid'), began, began);
+  const url = 'https://careers.newton.com/jobs/1';
+  savePost(jobId(url), 'Build a search box.', root);
+  appendFileSync(path.join(root, 'data', 'job-reads.jsonl'), `${JSON.stringify({ id: jobId(url), url, posted: localToday(), company: 'Newton', title: 'AI Engineer', at: new Date(Date.now() - 1_800_000).toISOString(), state: 'read', score: 4.5, trust: { verdict: 'verified', reasons: [] }, read: { company: 'Newton', title: 'AI Engineer' } })}\n`);
+  assert.deepEqual([runsNow(root), runsNow(root)], [began.toISOString(), began.toISOString()], 'also when it is cut off twice');
+  const alerts = [];
+  const { found, good } = await morning(root, { since: runsNow(root), look: async () => ({ looked: true }), start: () => rmSync(path.join(root, 'data', 'work'), { recursive: true, force: true }), alert: async (text) => alerts.push(text), ask: async () => ({ habits: [], limits: [] }) });
+  assert.deepEqual([found, good, alerts], [1, 1, ['One new job is worth your time: Newton.']]);
+  mkdirSync(path.join(root, 'data', 'work'), { recursive: true });
+  writeFileSync(path.join(root, 'data', 'work', 'morning.pid'), '1');
+  utimesSync(path.join(root, 'data', 'work', 'morning.pid'), began, began);
+  assert.equal(runsNow(root), undefined, 'a whole morning ended since');
 });
 
 test('a job I have read does not become new when I meet a second page for it', async (t) => {

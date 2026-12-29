@@ -10,7 +10,7 @@ import { saveKit } from '../../agent/kits.mjs';
 import { askTheirSite, findOwners } from '../../agent/owners.mjs';
 import { factsIn } from '../../agent/read-jobs.mjs';
 import { postSigns } from '../../agent/signs.mjs';
-import { correctJob, judge, loadKnown, ownPage, signsOf, trustVerdict } from '../../agent/trust.mjs';
+import { ageOf, correctJob, judge, loadKnown, ownPage, signsOf, trustVerdict } from '../../agent/trust.mjs';
 import { ASKS_MONEY, BAD, HONEST, NO_FEE, NOT_YET } from './posts.mjs';
 
 const NOW = new Date('2026-12-24T12:00:00');
@@ -164,4 +164,12 @@ test('one very long line is checked as fast as a long post, and to its end', () 
   }
   assert.deepEqual(kinds(`${'x'.repeat(5000)} call 98765 43210 on WhatsApp`), ['whatsapp']);
   assert.deepEqual(kinds(`${'1'.repeat(5000)} write to acme.jobs@gmail.com or jobs@acme-careers.com`), ['mailbox', 'mail']);
+});
+
+test('a posting date that is still to come does not make a job new', () => {
+  const now = new Date('2026-12-10T20:00:00Z');
+  const age = (posted, says_posted) => ageOf({ posted, says_posted }, {}, now);
+  assert.deepEqual([age('2026-12-10'), age('2026-12-11'), age('2026-12-01')], [0, 0, 9], 'it is tomorrow already in some places');
+  assert.deepEqual([age('2027-02-01'), age(null), age('soon')], [null, null, null]);
+  assert.equal(age('2027-02-01', '2026-12-01'), 9, 'the day the post itself gives still counts');
 });
