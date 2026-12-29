@@ -20,6 +20,8 @@ test('a failed step names the one thing to do', () => {
   assert.match(whatToDo('npm error code ENOSPC', 'again', 'log'), /disk is full/);
   assert.match(whatToDo('npm error EACCES: permission denied', 'again', 'log'), process.platform === 'win32' ? /Close Callback and any editor/ : /chown/);
   assert.match(whatToDo('npm error code ENOTFOUND', 'again', 'log'), /internet connection/);
+  assert.match(whatToDo('npm error code EHOSTUNREACH', 'again', 'log'), /internet connection/);
+  assert.match(whatToDo('npm error code EACCES\nnpm error FetchError: request to https://registry.npmjs.org/yaml failed, reason: connect EACCES 192.0.2.1:443', 'again', 'log'), /firewall/, 'no file is closed to them, the way out is');
   const unknown = whatToDo('Type error: nope', 'again', 'the log');
   assert.match(unknown, /again/);
   assert.match(unknown, /the log/);

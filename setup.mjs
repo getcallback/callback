@@ -80,9 +80,10 @@ function ask(question) {
 /** The one thing to do about a step that failed, from what the tools printed. */
 export function whatToDo(printed, again = has('--back') ? `${AGAIN} --back` : has('--update') || has('--updated') ? `${AGAIN} --update` : AGAIN, log = short(LOG)) {
   if (/ENOSPC|no space left|out of diskspace|unable to write/i.test(printed)) return `The disk is full. Free up about 2 GB, then run: ${again}`;
+  if (/connect E(?:ACCES|PERM)\b|FetchError[^]*\bE(?:ACCES|PERM)\b/.test(printed)) return `A firewall or a virus scanner on this computer does not let Node.js reach the internet. Allow that, then run: ${again}`;
   if (WIN && /EACCES|EPERM|EBUSY|permission denied/i.test(printed)) return `Windows would not let me change a file, because another program has it open. Close Callback and any editor that has this folder open, then run: ${again}`;
   if (/EACCES|EPERM|permission denied/i.test(printed)) return `Something in this folder belongs to another user, often after using sudo. Make it yours with: sudo chown -R $(whoami) ${short(HERE)}   Then run: ${again}`;
-  if (/ENOTFOUND|EAI_AGAIN|ETIMEDOUT|ECONNRESET|ECONNREFUSED|ERR_SOCKET_TIMEOUT|could not resolve host/i.test(printed)) return `I lost the internet connection. When it is back, run: ${again}`;
+  if (/ENOTFOUND|EAI_AGAIN|ENETUNREACH|EHOSTUNREACH|ETIMEDOUT|ECONNRESET|ECONNREFUSED|ERR_SOCKET_TIMEOUT|could not resolve host/i.test(printed)) return `I lost the internet connection. When it is back, run: ${again}`;
   return `Run it once more: ${again}\nIf it stops here again, the reason is at the end of ${log}. Open an issue with those lines and we will fix it.`;
 }
 
