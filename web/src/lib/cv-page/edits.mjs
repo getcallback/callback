@@ -24,10 +24,10 @@ export function placeOf(item) {
   return { list: item.slice(0, dot), at: Number(item.slice(dot + 1)) };
 }
 
-/** The words of a line. A link in the contact row is there as people say it. @param {Cv} cv @returns {string} */
+/** The words of a line. A link in the contact row is there as people say it, and a heading that they gave no name has its usual one. @param {Cv} cv @returns {string} */
 export function textAt(cv, path) {
-  const value = getAt(cv, path);
-  return value && typeof value === "object" ? siteText(value) : String(value ?? "");
+  const value = getAt(cv, path) ?? (path.startsWith("sections.") ? usualName(path.slice(9)) : "");
+  return value && typeof value === "object" ? siteText(value) : String(value);
 }
 
 /** The lines that have a place, by their words: from the top of the page down, as `paint` counts them, and what is hidden after that. @param {Cv} cv @returns {Map<string, string[]>} */

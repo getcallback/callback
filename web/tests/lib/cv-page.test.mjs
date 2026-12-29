@@ -129,6 +129,14 @@ test("two lines with the same words each have a look of their own, wherever they
   assert.deepEqual([runsAt(hide(twice, "summary"), "projects.0.bullets.1")[0].look, runsAt(hide(hide(twice, "summary"), "summary", false), "projects.0.bullets.1")[0].look], [{ u: 1 }, { u: 1 }], "a section that goes or comes back above it changes nothing");
 });
 
+test("a heading with its usual name can have a look, and keeps its name", () => {
+  const underlined = format(CV, [{ path: "sections.certifications", start: 0, end: 14 }], { underline: true });
+  assert.deepEqual([textAt(underlined, "sections.certifications"), underlined.marks], ["Certifications", { Certifications: [[0, 14, { u: 1 }]] }]);
+  assert.equal(textAt(putIn(CV, "sections.certifications", 14, 14, runsOf(" and courses")), "sections.certifications"), "Certifications and courses");
+  const row = format({ ...CV, skills: [{ category: "Certifications", items: "SQL" }] }, [{ path: "skills.0.category", start: 0, end: 14 }], { underline: true });
+  assert.deepEqual(Object.values(row.marks), [[[0, 14, { u: 1 }, 0]]], "a row of skills with the same words has a look of its own");
+});
+
 test("a design is only what can be set, and can be read", () => {
   assert.deepEqual(cleanDesign({ size: 99, margin: 1, lines: "x", bullet: "dash", top: "left", rule: "}body{", color: "#ffff00", ink: "#1e3a5f", font: "Comic Sans" }), { size: 12, margin: 5, bullet: "dash", ink: "#1e3a5f" });
   assert.deepEqual([cleanDesign({ top: "left" }), cleanDesign(null), readable("#ffffff"), readable("#008080"), readable("red")], [undefined, undefined, false, true, false]);
