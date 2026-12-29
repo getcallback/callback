@@ -99,6 +99,8 @@ test('a word from them starts the count again, and three notes with no answer ar
   assert.deepEqual(next('Interview', { interview_on: '2026-12-30', replies: [thu] }, day('2026-12-31', '2027-01-02', '2027-01-05')), ['chase', '2027-01-14']);
   assert.equal(next('Interview', { interview_on: '2026-12-30' }, day('2026-12-31', '2027-01-02', '2027-01-05')), 'stop');
   assert.deepEqual(next('Interview', { interview_on: '2027-01-08' }, { nextFollowupDate: '2027-01-11', followups: [{ num: 1, date: '2027-01-08', notes: 'Your reply' }] }), ['thank_you', '2027-01-08'], 'an answer that morning is no thank-you');
+  const wrote = (round) => next('Interview', { interview_on: '2027-01-08', interview: { on: '2027-01-08', round } }, { nextFollowupDate: '2027-01-15', followups: [{ num: 1, date: '2027-01-08', notes: 'Your note after the call' }] });
+  assert.deepEqual([wrote('recruiter'), wrote('design')], [['chase', '2027-01-15'], ['thank_you', '2027-01-08']], 'the note after a call with the recruiter thanks them for it, and it is no thank-you to others');
 });
 
 test('what they wrote lately makes a draft for before it out of date, and a test that is in answers the message it came with', () => {
