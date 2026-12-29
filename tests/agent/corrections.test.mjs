@@ -132,6 +132,12 @@ test('the right pay and place change the score, by their own cities and lowest f
   assert.equal(learned(root).length, 2, 'a newer word on the pay takes the place of the older one');
 });
 
+test('a remote job that they call hybrid stays on the list', () => {
+  const marrow = putUp('Marrow', { read: { city: null, workplace: 'remote' } });
+  tell('place', marrow, 'Hybrid');
+  assert.deepEqual([marrow().place, marrow().city, marrow().read.fit.place], ['Hybrid', null, 2]);
+});
+
 test('a job under the wrong name gets the right one when they know it', () => {
   const quill = putUp('Quill', { site: 'cutshort.io' });
   tell('not_them', quill, 'Tidewell');

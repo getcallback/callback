@@ -91,7 +91,7 @@ const PUT_RIGHT = {
     if (!line) return against(job, 'check', 'You told me the place is wrong. Ask where the work is');
     const days = Number(line.match(/\b([1-5])\s*days?\b/i)?.[1]) || null;
     const city = cityName(line.replace(/\b[1-5]\s*days?\b(?:\s*(?:a|per)\s*week)?(?:\s*(?:in|at|from)\s+(?:the\s+)?office)?|\bhybrid\b/gi, '').replace(/^[\s,(]*(?:(?:in|at)\b\s*)?|[\s,(]+$/gi, '')) ?? job.city;
-    const place = days ? [city, `${days} ${days === 1 ? 'day' : 'days'} in the office`].filter(Boolean).join(', ') : city;
+    const place = days ? [city, `${days} ${days === 1 ? 'day' : 'days'} in the office`].filter(Boolean).join(', ') : city ?? line; // "Hybrid", for a remote job, names no city
     const remote = /\bremote\b/i.test(place);
     const suits = remote || placeFilters(root).some(({ words }) => words.some((word) => place.toLowerCase().includes(word)));
     return { ...(job.read ? reread(job, { city, workplace: remote ? 'remote' : days ? 'hybrid' : 'unstated', office_days: days, fit: { ...job.read.fit, place: suits ? 5 : 2 } }) : job), place, city, cities: [], listed_in: '', countries: [] };
