@@ -417,3 +417,8 @@ export const sayPay = ([low, high], currency, per) => `${sayMoney(low, currency,
 
 /** One figure on a screen. Without a currency there is no sign, because a guess would be wrong. @param {number | null} value @param {string | null} currency */
 export const money = (value, currency) => (value === null ? "Not stated" : currency ? sayMoney(value, currency) : value.toLocaleString("en-US", { maximumFractionDigits: 0 }));
+
+/** What they earn now, or a rise on it: "current CTC 35", "30% hike on", "twice my". */
+const EARNS_NOW = /\b(?:current(?:ly)?|present(?:ly)?|existing|now|hike|raise|increment|twice|double|triple)\b|\bI (?:earn|make|get)\b|\d\s*%\s*(?:more|above|over|higher)\b|\+\s*\d+\s*%\W*$/i;
+/** Does it tell another amount beside the one they ask for? `rest`: their words without that one. A part of the same pay is none: "40 fixed + 10 variable". @param {string} rest */
+export const tellsOtherPay = (rest) => EARNS_NOW.test(rest) || (/\d(?![\d.,]*\s*%)/.test(rest) && !/\b(?:total|ctc|bonus|stock|variable)\b/i.test(rest));
