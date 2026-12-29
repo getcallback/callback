@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -7,6 +7,8 @@ import { setTimeout as wait } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import "../helpers/web-ts-alias-loader.mjs";
 import { acquireDirLock } from "../../../engine/lib/dir-lock.mjs";
+import { saveKit } from "../../../agent/kits.mjs";
+import { addTest, sentTest } from "../../../agent/test-task.mjs";
 import { change, finish, freshTurn, loadSession, nextQuestion, removeSession, saveAnswer, startPractice } from "../../../agent/interview.mjs";
 
 const root = mkdtempSync(join(tmpdir(), "co-interviews-"));
@@ -72,4 +74,18 @@ test("a practice deleted in another window while this one saves is said to be de
   lock.release();
   const res = await saving;
   assert.deepEqual([res.status, (await res.json()).error], [404, "This one was deleted."]);
+});
+
+test("a test that is sent in, or past its day, is not coming up", async () => {
+  mkdirSync(join(root, "data"), { recursive: true });
+  const row = (n) => `| ${n} | 2026-02-02 | Fixture ${n} | Engineer | 4.2/5 | Assessment | ✅ | [00${n}](../reports/00${n}-x.md) | |`;
+  writeFileSync(join(root, "data", "applications.md"), ["| # | Date | Company | Role | Score | Status | PDF | Report | Notes |", "|---|---|---|---|---|---|---|---|---|", row(1), row(2), row(3), ""].join("\n"));
+  const inDays = (days) => new Date(Date.now() + days * 86_400_000).toISOString();
+  for (const [n, days] of [["1", 3], ["2", 3], ["3", -9]]) {
+    saveKit(n, { company: `Fixture ${n}`, title: "Engineer" }, root);
+    await addTest(n, { what: "Build a small search box.", hand_in: null, on: null, at: null, starts: inDays(days) }, root);
+  }
+  await sentTest("2", root);
+  const { readInterviews } = await import("@/lib/interviews/server.ts");
+  assert.deepEqual((await readInterviews()).jobs.map(({ n, booked }) => [n, booked]).sort(), [["1", true], ["2", false], ["3", false]]);
 });
