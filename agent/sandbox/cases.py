@@ -10,6 +10,8 @@ import time
 import traceback
 import types
 from collections import deque
+from collections.abc import MappingView, Set
+from enum import Enum
 from numbers import Number
 
 
@@ -20,28 +22,41 @@ class Printed(io.StringIO):
         return super().write(text[:max(0, 2000 - self.tell())]) and len(text)
 
 
+LISTS = (list, tuple, deque, MappingView)  # `return d.values()` is a list to whoever asked for one
+
+
+def held(thing):
+    """What an object of their own class holds, also one with __slots__."""
+    if isinstance(thing, Enum):
+        return thing.name
+    state = object.__getstate__(thing)
+    return {key: value for part in (state if isinstance(state, tuple) else (state,)) for key, value in (part or {}).items()}
+
+
 def same(a, b):
     """Step by step, and no pair twice: a list of nodes can be long, or lead back to its start."""
-    todo, seen = [(a, b)], set()
+    todo, seen = [(a, b)], {}
     while todo:
         a, b = todo.pop()
         if (id(a), id(b)) in seen:
             continue
-        seen.add((id(a), id(b)))
+        seen[id(a), id(b)] = a, b  # kept, so that no other object gets its id
         if isinstance(a, bool) or isinstance(b, bool):
             alike = a is b
         elif isinstance(a, int) and isinstance(b, int):  # a count that is one too high is wrong, however large it is
             alike = a == b
         elif isinstance(a, Number) and isinstance(b, Number):  # Decimal and Fraction too
             alike = a == b or cmath.isclose(a, b, rel_tol=1e-6, abs_tol=1e-9) or (a != a and b != b)
-        elif isinstance(a, (list, tuple, deque)) and isinstance(b, (list, tuple, deque)):
+        elif isinstance(a, Set) and isinstance(b, Set):
+            alike = a == b or isinstance(a, (set, frozenset)) and isinstance(b, (set, frozenset)) and same_rows(a - b, b - a)
+        elif isinstance(a, LISTS) and isinstance(b, LISTS):
             alike = len(a) == len(b)
             todo += zip(a, b)
         elif isinstance(a, dict) and isinstance(b, dict):
             alike = a.keys() == b.keys()
             todo += [(a[key], b[key]) for key in a if alike]
-        elif type(a) is not type(b) and type(a).__name__ == type(b).__name__ and hasattr(a, '__dict__'):  # a class of theirs, and the solution's own of that name
-            todo.append((vars(a), vars(b)))
+        elif type(a) is not type(b) and type(a).__name__ == type(b).__name__:  # a class of theirs, and the solution's own of that name
+            todo.append((held(a), held(b)))
             alike = True
         else:
             alike = a == b

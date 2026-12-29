@@ -93,6 +93,13 @@ test('an object of their own class is held against the one of the solution by wh
   assert.equal(js.ok, true, js.error ?? 'the same in JavaScript');
 });
 
+test('a class with __slots__, an Enum, a set of their own objects and d.values() are right when they hold the same', async () => {
+  const code = (last) => `from dataclasses import dataclass\nfrom enum import Enum\nclass Node:\n    __slots__ = ('value',)\n    def __init__(self, value):\n        self.value = value\nclass Light(Enum):\n    RED, GREEN = 1, 2\n@dataclass(frozen=True)\nclass Spot:\n    x: int\ndef slots(): return Node(${last})\ndef light(): return Light(${last})\ndef spots(): return {Spot(5), Spot(${last}), 0.1 + 0.2}\ndef words(): return {'a': [1], 'b': [${last}]}.values()`;
+  const cases = ['slots()', 'light()', 'spots()', 'words()'].map((run) => ({ run }));
+  const ask = async (last) => oks(await runCases({ language: 'Python', code: code(last), solution: code(2).replace("{'a': [1], 'b': [2]}.values()", '[[1], [2]]').replace('0.1 + 0.2', '0.3'), cases }));
+  assert.deepEqual([await ask(2), await ask(1)], [[true, true, true, true], [false, false, false, false]]);
+});
+
 test('input() says that nobody types here', async () => {
   const [asks] = await runCases({ language: 'Python', code: 'def f():\n    return int(input())', cases: [{ run: 'f()', expect: '1' }] });
   assert.deepEqual([asks.error, asks.line], ['EOFError: EOF when reading a line', 2]);
