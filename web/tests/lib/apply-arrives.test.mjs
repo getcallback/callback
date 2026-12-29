@@ -170,3 +170,10 @@ chrome("a needed box in a part that the page keeps to itself is listed, and told
   const { fields, issues } = await fill(t, `<form>${NAME}${part('<label for="p">Phone number *</label><input id="p">')}${part("<p>Nickname</p><input>")}</form>${part("<p>Search *</p><input>")}`, { "Full name": "Tara Quill", "Phone number": "900 000 000" });
   assert.deepEqual([fields.map((field) => field.label), issues.map(({ code, labels }) => [code, labels])], [["Full name", "Phone number *"], [["fill-unverified", ["Phone number *"]]]]);
 });
+
+chrome("a form that marks what it needs with a class, and names a file beside its button, is read so", async (t) => {
+  const { fields } = await fill(t, `<form><label class="form-label required" for="n">First name</label><input id="n"><label class="form-label" for="p">Phone</label><input id="p">
+    <fieldset class="field"><label class="required">Can you travel?</label><div><input type="radio" name="r" id="y"><label for="y">Yes</label><input type="radio" name="r" id="o"><label for="o">No</label></div></fieldset>
+    <div><span>Resume</span> <label for="cv">Upload</label><input id="cv" type="file" style="display: none"></div><div><span>Cover letter</span> <label for="l">Upload</label><input id="l" type="file" style="display: none"></div></form>`, {});
+  assert.deepEqual(fields.map(({ label, required }) => [label, required]), [["First name", true], ["Phone", false], ["Can you travel?", true], ["Resume", false], ["Cover letter", false]]);
+});

@@ -154,6 +154,7 @@ export async function extractForm(ctx: Page | Frame, known: ApplyField[] = []): 
       let words = "";
       for (let node = walk.previousNode(); node; node = walk.previousNode()) {
         const at = node.nodeType === Node.TEXT_NODE ? node.parentElement! : node as Element;
+        if ((el as HTMLInputElement).type === "file" && at.closest("label, button") && onlyUpload(at.closest("label, button")!.textContent || "")) continue; // its own button
         if (at.closest("label, h1, h2, button, select, textarea, script, style, [contenteditable]") || (node === at && at.matches("input, form, table"))) break;
         if (node !== at && isVisibleNode(at)) words = node.textContent + words;
         else if (/[\p{L}\p{N}]/u.test(words) && getComputedStyle(at).display !== "inline") break;
@@ -315,9 +316,8 @@ export async function extractForm(ctx: Page | Frame, known: ApplyField[] = []): 
 
       const domRequired = (el as HTMLInputElement).required || el.getAttribute("aria-required") === "true";
       // Ashby draws the mark with CSS, so there only a class on the question's label says it.
-      const mark = fieldGroup(el)?.querySelector("label, legend");
-      const marked = !!mark && /(^|[_\s-])required([_\s-]|$)/i.test(mark.getAttribute("class") || "")
-        && [null, el].includes(document.getElementById((mark as HTMLLabelElement).htmlFor || ""));
+      const marked = [(el as HTMLInputElement).labels?.[0], fieldGroup(el)?.querySelector("label, legend")].some((mark) => !!mark && /(^|[_\s-])required([_\s-]|$)/i.test(mark.getAttribute("class") || "")
+        && [null, el].includes(document.getElementById((mark as HTMLLabelElement).htmlFor || "")));
       const requiredFor = (label: string) => domRequired || marked || starred(label);
       const nativeId = (el as HTMLElement).id || undefined;
       const nativeName = (el as HTMLInputElement).name || undefined;
