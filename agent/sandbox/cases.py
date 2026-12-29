@@ -31,6 +31,17 @@ def same(a, b):
     return a == b
 
 
+def same_rows(a, b):
+    """The same rows in any order. Sorted first only for speed, because 10 and 10.0 do not sort alike."""
+    rest = sorted(b, key=repr)
+    for row in sorted(a, key=repr):
+        at = next((i for i, other in enumerate(rest) if same(row, other)), None)
+        if at is None:
+            return False
+        del rest[at]
+    return not rest
+
+
 def python(source, run):
     """Run their code, then the test after it. The value of the test's last line is the answer."""
     module = sys.modules['answer'] = types.ModuleType('answer')
@@ -56,7 +67,8 @@ def sql(source, tables):
 
 
 def in_order(source):
-    """Does the query itself promise an order? One inside brackets does not count."""
+    """Does the query itself promise an order? One inside brackets, a comment or quotes does not count."""
+    source = re.sub(r"'[^']*'|--.*|/\*[\s\S]*?\*/", '', source)
     while (flat := re.sub(r'\([^()]*\)', '', source)) != source:
         source = flat
     return bool(re.search(r'\border\s+by\b', source, re.I))
@@ -102,6 +114,5 @@ def one(language, code, solution, run, expect, started):
     if 'error' in got:
         return json.dumps({**result, 'ok': False})
     a, b = got['value'], wanted['value']
-    if language == 'SQL' and a and b and not in_order(solution or code):
-        a, b = sorted(a, key=repr), sorted(b, key=repr)
-    return json.dumps({**result, 'got': show(got['value'], language), 'ok': anything or same(a, b)})
+    alike = same_rows if language == 'SQL' and a and b and not in_order(solution or code) else same
+    return json.dumps({**result, 'got': show(got['value'], language), 'ok': anything or alike(a, b)})

@@ -59,6 +59,15 @@ test('a query that ends in a comment gives its rows, and a quote that never ends
   assert.match((await run("SELECT id FROM t WHERE 'a = 1")).error, /^OperationalError: unrecognized token/);
 });
 
+test('rows without an order are the same when 10 is written 10.0, and never when one is there twice', async () => {
+  const run = 'CREATE TABLE t (a INT); INSERT INTO t VALUES (1), (10), (2);';
+  const ask = async (code, solution) => (await runCases({ language: 'SQL', code, solution, cases: [{ run }] }))[0].ok;
+  assert.equal(await ask('SELECT a * 1.0 FROM t', 'SELECT a FROM t'), true);
+  assert.equal(await ask('SELECT a FROM t ORDER BY a', 'SELECT a FROM t -- no order by here'), true);
+  assert.equal(await ask('SELECT a FROM t', 'SELECT a FROM t ORDER BY a'), false);
+  assert.equal(await ask('SELECT MIN(a, 2) FROM t', 'SELECT MAX(1, MIN(a, 2)) - (a = 10) FROM t'), false);
+});
+
 test('their code cannot reach the network, this computer or the app', async (t) => {
   const asked = [];
   const server = createServer((req, res) => { asked.push(req.url); res.setHeader('access-control-allow-origin', '*').end('hello'); });
