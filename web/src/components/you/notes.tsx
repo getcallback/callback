@@ -85,7 +85,7 @@ export function Notes({ notes: loaded, details = false, after = {} }: { notes: N
     <dl className="rows">
       {rows.filter(({ key }) => key !== "happy" || notes.happy).map(({ key, secret, ...row }) => (
         <Fragment key={key}>
-          <Fact {...row} note={secret ? "Only you see this" : key === "years" && notes.doctorate ? "Your doctorate is counted in it" : undefined} value={shown(notes, key)} onOpen={() => { setSaved(null); setProblem(null); }} save={save(key)}>
+          <Fact {...row} note={secret ? "No employer sees this" : key === "years" && notes.doctorate ? "Your doctorate is counted in it" : undefined} value={shown(notes, key)} onOpen={() => { setSaved(null); setProblem(null); }} save={save(key)}>
             {saved?.key === key && (
               <p data-said className="mt-1 text-pretty text-sm">
                 <span className="font-medium text-good">Saved.</span>{saved.cvs ? ` I am ${shown(saved.notes, key).length ? "putting it on" : "taking it off"} ${saved.cvs === 1 ? "your CV" : `your ${saved.cvs} unsent CVs`} now.` : ""}{saved.searched && ` ${searchWords(key, saved.searched)}`}{saved.country && ` ${countryWords(saved.country)}`}

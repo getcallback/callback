@@ -39,6 +39,12 @@ test('the README and Settings say the same about the days they are away: message
   for (const file of ['README.md', 'web/src/components/settings/morning.tsx']) assert.match(read(file), /for more than three days, (?:it gets|I get) no more of them ready until you are back\./, file);
 });
 
+test('nothing that Claude reads too is said to stay with them alone', () => {
+  // The least they would take goes along when two offers are compared, and a connection when they write to that person.
+  assert.doesNotMatch(read('web/src/components/you/notes.tsx'), /only you see/i);
+  assert.doesNotMatch(read('web/src/components/you/network.tsx'), /only on this computer/i);
+});
+
 test('on a phone, which has no Terminal, the button passes the page on', async () => {
   const press = async (navigator) => {
     const button = { dataset: {}, textContent: 'Copy this page’s link', addEventListener(_, run) { this.click = run; } };
