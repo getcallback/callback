@@ -89,6 +89,11 @@ test('a Set and a Map are the same in any order, and an array is not', async () 
   assert.deepEqual(oks(await runCases({ language: 'JavaScript', code, cases })), [true, true, false, false, false]);
 });
 
+test('an export on a line of its own changes nothing', async () => {
+  const cases = [{ run: 'f(1)', expect: '2' }];
+  for (const [language, code] of [['JavaScript', 'const f = (n) => n + 1;\nexport default f;'], ['JavaScript', 'const f = (n) => n + 1;\nexport { f };'], ['TypeScript', 'const f = (n: number) => n + 1;\nexport { f };\nexport default f;']]) assert.deepEqual(oks(await runCases({ language, code, cases })), [true], code);
+});
+
 test('their code cannot reach the network, this computer or the app', async (t) => {
   const asked = [];
   const server = createServer((req, res) => { asked.push(req.url); res.setHeader('access-control-allow-origin', '*').end('hello'); });

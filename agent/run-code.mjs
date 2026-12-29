@@ -90,7 +90,7 @@ async function withoutTypes({ code, solution, cases }) {
   }
 }
 
-const plain = (source) => source.replace(/^export\s+(?:default\s+)?(?=(?:async|function|class|const|let|var)\b)/gm, '');
+const plain = (source) => source.replace(/^export\s*\{[^}]*\}/gm, '').replace(/^export\s+(?:default\s+|(?=(?:async|function|class|const|let|var)\b))/gm, '');
 
 /**
  * Run `code` on every test. With a `solution`, an answer is right when it equals the solution's; without one, when it equals the test's own `expect`. `run` is code whose last line gives the value, or for SQL the tables.
