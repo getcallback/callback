@@ -6,7 +6,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { cleanDesign, readable, styleOf, tighter } from "../../src/lib/cv-page/design.mjs";
-import { addAfter, addBullet, addTo, afterSave, byFacts, cutAcross, factsIn, format, has, hide, joinWithPrevious, lineSaying, moveItem, moveTogether, moveWords, onlyListed, pastedLines, putIn, putLines, removeItem, removeTogether, runsAt, setRuns, splitBullet, strangerOn, textAt, together, withEdits, withoutFigure } from "../../src/lib/cv-page/edits.mjs";
+import { addAfter, addBullet, addTo, afterSave, byFacts, cutAcross, factsIn, format, has, hide, joinWithPrevious, lineSaying, moveItem, moveTogether, moveWords, onlyListed, pastedLines, putIn, putLines, removeItem, removeTogether, runsAt, setRuns, splitBullet, strangerOn, textAt, together, withEdits, withLookOf, withoutFigure } from "../../src/lib/cv-page/edits.mjs";
 import { historyOf, inBold, namedIn, offPage, putBack, putOnPage, standing } from "../../src/lib/cv-page/left-out.mjs";
 import { orderOf, paperHtml, paperText, runsOf, toHtml, toMarkdown } from "../../src/lib/cv-page/paper.mjs";
 import { between, elsewhere, shownUrl, siteText } from "../../src/lib/cv-page/one-row.mjs";
@@ -190,6 +190,16 @@ test("a save keeps every line, also of a long list", () => {
   const bullets = awards.map(({ title }) => title);
   const saved = withEdits(CV, { ...CV, awards, more: [{ id: "own1", name: "Talks", lines: bullets }] }, [CV]);
   assert.deepEqual([saved.awards, saved.more[0].lines], [awards, bullets]);
+});
+
+test("a new version keeps what they changed in how the page looks, and has all the rest of its own", () => {
+  const was = { ...CV, design: { size: 9 }, marks: { "Plain Tool": [[0, 5, { i: 1 }]] } };
+  const mine = format({ ...was, design: { size: 9, margin: 9 }, hidden: ["awards"] }, [{ path: "projects.0.bullets.1", start: 0, end: 4 }], { underline: true });
+  const theirs = { ...was, summary: "New words", sections: { awards: "Papers" }, more: [{ id: "own1", name: "Languages", lines: ["Hindi"] }], marks: { "Asha Rao": [[0, 4, { u: 1 }]] } };
+  const next = withLookOf(theirs, was, mine);
+  assert.deepEqual([next.summary, next.sections, next.more, next.hidden, next.design], ["New words", theirs.sections, theirs.more, ["awards"], { size: 9, margin: 9 }]);
+  assert.deepEqual(next.marks, { "Asha Rao": [[0, 4, { u: 1 }]], "Used by 2 teams": [[0, 4, { u: 1 }]] });
+  assert.equal(withLookOf(theirs, was, { ...was, marks: undefined }).marks, undefined, "a look they took off stays off");
 });
 
 test("a design is only what can be set, and can be read", () => {

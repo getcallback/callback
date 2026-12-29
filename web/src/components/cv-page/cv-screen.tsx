@@ -14,7 +14,7 @@ import { cn } from "@/lib/cn";
 import { say } from "@/lib/keep-focus";
 import { useDraft } from "@/lib/use-draft";
 import { useMac } from "@/lib/use-mac";
-import { addTo, afterSave, getAt, hide, lineHolding, linesOf, lookOf, sectionOf, setAt, withEdits } from "@/lib/cv-page/edits.mjs";
+import { addTo, afterSave, getAt, hide, lineHolding, linesOf, lookOf, sectionOf, setAt, withEdits, withLookOf } from "@/lib/cv-page/edits.mjs";
 import { openKept } from "@/lib/cv-page/kept.mjs";
 import { paperText, plain } from "@/lib/cv-page/paper.mjs";
 import type { Check, Cv, CvFile, LeftOut, Problem, Row, Stays } from "@/lib/cv-page/types";
@@ -132,7 +132,7 @@ export function CvScreen({ file, job }: { file: CvFile; job: ForJob | null }) {
     if (dirty) setOlder([...older, cv]);
     // What they changed in how it looks stays: I wrote its words again.
     const [was, now] = [saved.cv, cv].map((one) => JSON.stringify(lookOf(one)));
-    change(dirty && was !== now ? { ...file.cv, ...lookOf(cv) } : file.cv);
+    change(dirty && was !== now ? withLookOf(file.cv, saved.cv, cv) : file.cv);
     setSaved({ cv: file.cv, version: file.version, hasPdf: file.hasPdf });
     setFresh(new Set(linesOf(file.cv).filter(({ text }) => !before.has(text)).map(({ path }) => path)));
     setPicked({ need: null, path: null });

@@ -134,6 +134,14 @@ export function format(cv, parts, format) {
 
 /** What of a page is look and not words: a page I write again keeps it. @param {Cv} cv @returns {Partial<Cv>} */
 export const lookOf = ({ order, moved, sections, hidden, more, design, marks }) => ({ order, moved, sections, hidden, more, design, marks });
+/** `next` with each thing of `now` that is not as it `was`, one by one. */
+const withChanges = (next = {}, was = {}, now = {}) => Object.fromEntries([...new Set([...Object.keys(next), ...Object.keys(now)])].map((key) => {
+  const [theirs, old, mine] = [next, was, now].map((one) => one[key]);
+  if (JSON.stringify(old) === JSON.stringify(mine)) return [key, theirs];
+  return [key, mine && typeof mine === "object" && !Array.isArray(mine) ? withChanges(theirs, old, mine) : mine];
+}).filter(([, value]) => value !== undefined));
+/** A new version of the page, with what they changed in how it looks since the one that `was` there. @param {Cv} next @param {Cv} was @param {Cv} now @returns {Cv} */
+export const withLookOf = (next, was, now) => ({ ...next, ...lookOf(withChanges(lookOf(next), lookOf(was), lookOf(now))) });
 
 export const isBullet = (item) => /^(?:(?:experience|projects)\.\d+\.bullets|more\.\d+\.lines)\.\d+$/.test(item);
 const EMPTY = { projects: { name: "", description: "" }, awards: { title: "", org: "" }, skills: { category: "", items: "" }, competencies: "" };
