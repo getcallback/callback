@@ -349,6 +349,7 @@ test("what they told me once answers the same question on a form, in the way tha
   // Their notice.
   const notice = { type: "select", options: ["Immediately", "15 to 30 days", "1 to 3 months", "More than 3 months"] };
   assert.deepEqual([ask("Notice period", notice).value, ask("Notice period (in months)", { type: "number" }).value, ask("How soon can you start?").value], ["1 to 3 months", "2", "After my notice period of 60 days"]);
+  assert.deepEqual([["< 60 days", "> 60 days"], ["< 30 days", "> 30 days"]].map((options) => ask("Notice period", { type: "select", options }).value), ["", "> 30 days"], "60 days is neither less nor more than 60 days");
   assert.equal(ask("What is your notice period?", {}, { profile: { cover_letter: {} } }).note, "You have not told me when you can start.");
   for (const other of ["When can you start interviewing?", "Start date (most recent employer)", "Start date year", "Joining date at present company", "What was the notice period at your last company?", "How soon can you join if we buy out your notice?"]) assert.equal(ask(other).value, "", other);
   assert.deepEqual([ask("When can you start?", { type: "date" }).value, ask("When can you start?", { type: "date" }).suggestion], ["", "2030-03-02"], "the day depends on theirs, so it is only offered");

@@ -25,6 +25,12 @@ test("a place is found when the option says more about it, and not when it is an
   assert.equal(pickComboboxOption(["Lisbon, Ohio, United States"], "Lisbon, Portugal"), -1);
 });
 
+test("an option that turns the answer around is not the answer", () => {
+  for (const option of ["Less than 30 days", "More than 30 days", "> 30 days", "<30 days", "Under 30 days", "Not 30 days"]) assert.equal(pickComboboxOption([option, "None of these"], "30 days"), -1, option);
+  assert.equal(pickComboboxOption(["Not in India", "In India"], "India"), 1);
+  assert.equal(pickComboboxOption(["Up to 30 days", "Longer"], "30 days"), 0);
+});
+
 test("regex characters in the answer are literal", () => {
   assert.equal(pickComboboxOption(["C++ (expert)", "C (expert)"], "C++"), 0);
   assert.equal(pickComboboxOption(["a.b"], "."), -1);

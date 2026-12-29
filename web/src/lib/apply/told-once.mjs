@@ -67,8 +67,8 @@ function daysOf(option) {
   const [, low, high, plus, unit] = option.match(new RegExp(`(\\d+|${COUNT})\\s*(?:(?:-|–|to)\\s*(\\d+|${COUNT}))?\\s*(\\+)?\\s*(day|week|month)`, "i")) ?? [];
   if (!unit) return /immediate|right away|\bnow\b|^\W*(?:none|no notice)\b/i.test(option) ? [0, 0] : null;
   const [from, to] = [low, high ?? low].map((n) => count(n) * IN_DAYS[unit.toLowerCase()]);
-  if (plus || /\b(?:more than|over|above|or more|at least)\b/i.test(option)) return [/more than|over|above/i.test(option) ? from + 1 : from, Infinity];
-  if (/\b(?:less than|under|below|up to|within|or less|or fewer|at most|immediate\w*)\b/i.test(option)) return [0, /less than|under|below/i.test(option) ? to - 1 : to];
+  if (plus || /\b(?:(?:more|longer|greater) than|over|above|or more|at least)\b|>|≥/i.test(option)) return [/than|over|above|>(?!=)/i.test(option) ? from + 1 : from, Infinity];
+  if (/\b(?:(?:less|fewer|shorter) than|under|below|up to|within|or less|or fewer|at most|immediate\w*)\b|<|≤/i.test(option)) return [0, /than|under|below|<(?!=)/i.test(option) ? to - 1 : to];
   return [from, to];
 }
 
